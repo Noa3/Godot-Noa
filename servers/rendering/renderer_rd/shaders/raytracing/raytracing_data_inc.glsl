@@ -90,6 +90,13 @@ struct InstanceMotionData {
 #define RT_MAT_FLAG_UV2_TRIPLANAR 32768u
 #define RT_MAT_FLAG_UV2_TRIPLANAR_WORLD 65536u
 #define RT_MAT_FLAG_INSTANCE_FADE 131072u
+#define RT_MAT_FLAG_SSS_SKIN 262144u
+#define RT_MAT_FLAG_DETAIL 524288u
+#define RT_MAT_FLAG_DETAIL_UV2 1048576u
+#define RT_MAT_FLAG_HEIGHTMAP 2097152u
+#define RT_MAT_FLAG_HEIGHTMAP_DEEP 4194304u
+#define RT_MAT_FLAG_HEIGHTMAP_INVERT 8388608u
+#define RT_MAT_FLAG_DETAIL_WHITEOUT 16777216u
 
 // Multi-bit fields fill the top bits so new single-bit flags can grow upward.
 // Blend class of transparent surfaces (bits 25-27). Opaque surfaces leave 0.
@@ -143,6 +150,29 @@ struct MaterialData {
 	uint metallic_texture; // texture_metallic, or texture_orm for ORMMaterial3D.
 	uint ao_texture; // AO texture when AO is enabled; 0 (white) otherwise.
 	float emission_indirect; // BaseMaterial3D emission_indirect_energy, see MaterialResult::emission_indirect.
+	vec3 backlight_color; // BaseMaterial3D backlight plus transmittance, linear.
+	float subsurface_strength; // BaseMaterial3D subsurface_scattering_strength, 0 = off.
+	vec4 transmittance_color; // BaseMaterial3D transmittance_color (linear rgb, strength in alpha), alpha 0 = off.
+	float transmittance_depth;
+	float transmittance_boost;
+	float clearcoat; // BaseMaterial3D clearcoat strength, 0 = off.
+	float clearcoat_roughness;
+	uint detail_albedo_texture; // BaseMaterial3D detail layers: texture_detail_albedo, _normal, _mask.
+	uint detail_normal_texture;
+	uint detail_mask_texture;
+	uint heightmap_texture; // texture_heightmap (red channel).
+	float heightmap_scale;
+	uint heightmap_flip; // fp16x2.
+	uint heightmap_layers; // Deep parallax: min layers in the low 16 bits, max layers in the high 16 bits.
+	uint detail_blend_mode; // 0 mix, 1 add, 2 sub, 3 mul.
+	float rim; // BaseMaterial3D rim, 0 = off.
+	float rim_tint;
+	float anisotropy; // BaseMaterial3D anisotropy ratio, 0 = off.
+	uint anisotropy_flowmap_texture;
+	float alpha_scissor_threshold; // -1 = not a scissor material.
+	float alpha_hash_scale; // 0 = not a hash material.
+	float glass_ior; // 0 = not glass.
+	float alpha_padding1;
 };
 
 // Bindless index of a MaterialData *_texture.
@@ -167,6 +197,29 @@ float rt_entry_alpha(MaterialData p_mat, float p_alpha, float p_scissor_threshol
 		p_alpha = (p_mat.flags & RT_MAT_FLAG_ALPHA_SCISSOR) != 0u && p_alpha < p_scissor_threshold ? 0.0 : 1.0;
 	}
 	return p_alpha * rt_instance_alpha(p_mat);
+}
+
+// Alpha-test cutoff of the default hit group: the scissor threshold, or for alpha hash a random value in (0, 1) so a
+// pixel stays with probability alpha (like the rasterizer's dithered coverage); 0.5 for anything else.
+float rt_alpha_cutoff(MaterialData p_mat, float p_random) {
+	if (p_mat.alpha_hash_scale > 0.0) {
+		return max(p_random, 1.0 / 255.0);
+	}
+	return p_mat.alpha_scissor_threshold >= 0.0 ? p_mat.alpha_scissor_threshold : 0.5;
+}
+
+// Light that leaks past the terminator of a BaseMaterial3D. The path tracer has no screen-space blur, so
+// backlight and subsurface scattering become a soft glow past the terminator. Transmittance is not part of
+// it: it needs the thickness along the light (lights_transmittance_term()).
+vec3 rt_sss_backlight(vec3 p_albedo, float p_strength, bool p_skin) {
+	vec3 tint = p_skin ? vec3(1.0, 0.45, 0.3) : vec3(1.0);
+	return p_albedo * tint * (0.35 * p_strength);
+}
+
+// Backlight of the fixed-function StandardMaterial3D path: its backlight and transmittance colours (folded
+// into backlight_color on the CPU) plus subsurface scattering.
+vec3 rt_material_backlight(MaterialData p_mat, vec3 p_albedo) {
+	return p_mat.backlight_color + rt_sss_backlight(p_albedo, p_mat.subsurface_strength, (p_mat.flags & RT_MAT_FLAG_SSS_SKIN) != 0u);
 }
 
 // BaseMaterial3D roughness, metallic, specular (x, y, z).

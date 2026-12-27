@@ -38,6 +38,7 @@
 #include "core/templates/self_list.h"
 #include "drivers/gles3/storage/light_storage.h"
 #include "drivers/gles3/storage/material_storage.h"
+#include "servers/rendering/render_list_sort.h"
 #include "servers/rendering/renderer_scene_render.h"
 #include "servers/rendering/rendering_server_enums.h"
 #include "servers/rendering/rendering_server_types.h"
@@ -229,7 +230,8 @@ private:
 		float light_position[3];
 		float shadow_normal_bias;
 
-		float pad[3];
+		float shadow_bias; // Spot lights: added to the depth of the lookup, like the other renderers.
+		float pad[2];
 		float shadow_atlas_pixel_size;
 	};
 	static_assert(sizeof(ShadowData) % 16 == 0, "ShadowData size must be a multiple of 16 bytes");
@@ -409,6 +411,13 @@ private:
 	void _geometry_instance_add_surface(GeometryInstanceGLES3 *ginstance, uint32_t p_surface, RID p_material, RID p_mesh);
 	void _geometry_instance_update(RenderGeometryInstance *p_geometry_instance);
 	void _update_dirty_geometry_instances();
+
+	// Add the first shadowed light to the base light in linear space (rendering/gl_compatibility/linear_shadowed_light_sum).
+	bool linear_additive_sum = false;
+	// Seven weighted glow levels instead of four equal ones (rendering/gl_compatibility/wide_glow).
+	bool wide_glow = false;
+	// Sky light stored as linear floats instead of sRGB in 10 bits (same setting, if the device can render to floats).
+	bool hdr_sky_light = false;
 
 	struct SceneState {
 		struct UBO {
@@ -704,22 +713,12 @@ private:
 			elements.clear();
 		}
 
-		//should eventually be replaced by radix
-
-		struct SortByKey {
-			_FORCE_INLINE_ bool operator()(const GeometryInstanceSurface *A, const GeometryInstanceSurface *B) const {
-				return (A->sort.sort_key2 == B->sort.sort_key2) ? (A->sort.sort_key1 < B->sort.sort_key1) : (A->sort.sort_key2 < B->sort.sort_key2);
-			}
-		};
-
 		void sort_by_key() {
-			SortArray<GeometryInstanceSurface *, SortByKey> sorter;
-			sorter.sort(elements.ptr(), elements.size());
+			RenderListKeySort::sort(elements.ptr(), elements.size());
 		}
 
 		void sort_by_key_range(uint32_t p_from, uint32_t p_size) {
-			SortArray<GeometryInstanceSurface *, SortByKey> sorter;
-			sorter.sort(elements.ptr() + p_from, p_size);
+			RenderListKeySort::sort(elements.ptr() + p_from, p_size);
 		}
 
 		struct SortByDepth {

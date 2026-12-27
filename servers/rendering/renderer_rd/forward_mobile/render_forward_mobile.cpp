@@ -1639,7 +1639,11 @@ void RenderForwardMobile::_render_shadow_append(RID p_framebuffer, const PagedAr
 	if (viewport_size == Size2()) {
 		viewport_size = screen_size;
 	}
-	_setup_environment(&render_data, true, screen_size, viewport_size, Color(), false, p_use_pancake);
+	// Pancaking clamps the depth of casters between the light and the shadow frustum. Doing it per fragment
+	// with the depth clamp is exact, while clamping the vertices in the vertex shader distorts the depth of
+	// triangles with vertices far outside the frustum (a large roof then leaves the ground lit).
+	const bool use_depth_clamp = p_use_pancake && !p_use_dp && RD::get_singleton()->has_feature(RD::SUPPORTS_DEPTH_CLAMP);
+	_setup_environment(&render_data, true, screen_size, viewport_size, Color(), false, p_use_pancake && !use_depth_clamp);
 
 	if (get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLE_LOD) {
 		scene_data.screen_mesh_lod_threshold = 0.0;
@@ -1666,6 +1670,7 @@ void RenderForwardMobile::_render_shadow_append(RID p_framebuffer, const PagedAr
 		shadow_pass.element_count = render_list_size;
 		shadow_pass.flip_cull = flip_cull;
 		shadow_pass.pass_mode = pass_mode;
+		shadow_pass.use_depth_clamp = use_depth_clamp;
 
 		shadow_pass.rp_uniform_set = RID(); //will be filled later when instance buffer is complete
 		shadow_pass.screen_mesh_lod_threshold = scene_data.screen_mesh_lod_threshold;
@@ -1701,6 +1706,7 @@ void RenderForwardMobile::_render_shadow_end() {
 
 	for (SceneState::ShadowPass &shadow_pass : scene_state.shadow_passes) {
 		RenderListParameters render_list_parameters(render_list[RENDER_LIST_SECONDARY].elements.ptr() + shadow_pass.element_from, render_list[RENDER_LIST_SECONDARY].element_info.ptr() + shadow_pass.element_from, shadow_pass.element_count, shadow_pass.flip_cull, shadow_pass.pass_mode, shadow_pass.rp_uniform_set, scene_shader.default_specialization, false, Vector2(), shadow_pass.lod_distance_multiplier, shadow_pass.screen_mesh_lod_threshold, 1, shadow_pass.element_from);
+		render_list_parameters.use_depth_clamp = shadow_pass.use_depth_clamp;
 		_render_list_with_draw_list(&render_list_parameters, shadow_pass.framebuffer, shadow_pass.clear_depth ? RD::DRAW_CLEAR_DEPTH : RD::DRAW_DEFAULT_ALL, Vector<Color>(), 0.0f, 0, shadow_pass.rect);
 	}
 
@@ -2640,6 +2646,7 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 		pipeline_key.wireframe = p_params->force_wireframe;
 		pipeline_key.render_pass = p_params->subpass;
 		pipeline_key.ubershader = 0;
+		pipeline_key.depth_clamp = p_params->use_depth_clamp;
 
 		bool emulate_point_size = shader->uses_point_size && scene_shader.emulate_point_size;
 
@@ -3667,6 +3674,29 @@ RenderForwardMobile::RenderForwardMobile() {
 	bool specular_occlusion = GLOBAL_GET("rendering/reflections/specular_occlusion/enabled");
 	if (!specular_occlusion) {
 		defines += "\n#define SPECULAR_OCCLUSION_DISABLED\n";
+	}
+
+	bool multi_bounce_occlusion = GLOBAL_GET("rendering/lights_and_shadows/multi_bounce_occlusion/enabled");
+	if (multi_bounce_occlusion) {
+		defines += "\n#define MULTI_BOUNCE_OCCLUSION_ENABLED\n";
+	}
+
+	bool specular_occlusion_relative = GLOBAL_GET("rendering/reflections/specular_occlusion/relative_to_environment");
+	if (specular_occlusion_relative) {
+		defines += "\n#define SPECULAR_OCCLUSION_RELATIVE\n";
+	}
+
+	if (GLOBAL_GET("rendering/reflections/specular_dfg/height_correlated")) {
+		defines += "\n#define SPECULAR_DFG_HEIGHT_CORRELATED\n";
+	}
+
+	if (GLOBAL_GET("rendering/shading/burley_diffuse/energy_conserving")) {
+		defines += "\n#define DIFFUSE_BURLEY_ENERGY\n";
+	}
+
+	bool multiscatter_specular = GLOBAL_GET("rendering/lights_and_shadows/multiscatter_specular/enabled");
+	if (multiscatter_specular) {
+		defines += "\n#define MULTISCATTER_SPECULAR_ENABLED\n";
 	}
 
 	{

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ContentUnityImport" inherits="Object" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Makes [ContentGroups] from the Addressables setup of a Unity project.
+	</brief_description>
+	<description>
+		Reads the group files in [code]Assets/AddressableAssetsData[/code] of a Unity project that is open in the editor (the Unity project folder is the Godot project). Group names, addresses and labels are taken over. A group whose load path is a Remote path becomes a [constant ContentGroup.DELIVERY_REMOTE_PACK] group; other groups become [constant ContentGroup.DELIVERY_BUNDLED] groups, because Unity's local groups are part of the game. Groups that are not included in the Unity build are left out.
+		Unity's own asset bundles are not read. The packs are built again from the project files when the game is exported. You can also use the menu entry [b]Project > Tools > Content Packs: Import Unity Addressables[/b].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="has_addressables" qualifiers="static">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the project has a Unity Addressables setup.
+			</description>
+		</method>
+		<method name="import_addressables" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="save_path" type="String" default="&quot;&quot;" />
+			<param index="1" name="overwrite" type="bool" default="false" />
+			<description>
+				Reads the Addressables setup and saves the content groups in [param save_path] (the default groups file if empty). A file that exists is only replaced if [param overwrite] is [code]true[/code]. Returns a Dictionary with [code]ok[/code] ([bool]), [code]groups[/code] ([int]), [code]entries[/code] ([int]), [code]report[/code] ([String], what was taken over and what was skipped) and [code]saved_path[/code] ([String]).
+			</description>
+		</method>
+	</methods>
+</class>

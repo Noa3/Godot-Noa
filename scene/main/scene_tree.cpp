@@ -795,6 +795,7 @@ void SceneTree::process_timers(double p_delta, bool p_physics_frame) {
 	_THREAD_SAFE_METHOD_
 	const List<Ref<SceneTreeTimer>>::Element *L = timers.back(); // Last element.
 	const double unscaled_delta = Engine::get_singleton()->get_process_step();
+	LocalVector<Ref<SceneTreeTimer>> expired;
 
 	for (List<Ref<SceneTreeTimer>>::Element *E = timers.front(); E;) {
 		List<Ref<SceneTreeTimer>>::Element *N = E->next();
@@ -813,13 +814,21 @@ void SceneTree::process_timers(double p_delta, bool p_physics_frame) {
 		timer->set_time_left(time_left);
 
 		if (time_left <= 0) {
-			E->get()->emit_signal(SNAME("timeout"));
+			// The timer leaves the list before its signal is sent. A handler can run the main loop again
+			// (for example by opening a progress dialog), and that loop must not find the timer a second time.
+			expired.push_back(timer);
 			timers.erase(E);
 		}
 		if (E == L) {
 			break; // Break on last, so if new timers were added during list traversal, ignore them.
 		}
 		E = N;
+	}
+
+	// The signals are sent after the traversal: a handler that runs the main loop can remove other
+	// timers from the list, which would leave the traversal above with a dangling element.
+	for (const Ref<SceneTreeTimer> &timer : expired) {
+		timer->emit_signal(SNAME("timeout"));
 	}
 }
 

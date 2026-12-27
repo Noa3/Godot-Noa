@@ -300,17 +300,33 @@
 		<member name="animation/warnings/check_invalid_track_paths" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], [AnimationMixer] prints the warning of no matching object of the track path in the scene.
 		</member>
+		<member name="application/boot_splash/animation" type="int" setter="" getter="" default="0">
+			[b]Godot-Noa:[/b] Animation of the boot splash logo: [code]0[/code] None, [code]1[/code] Fade In, [code]2[/code] Pulse, [code]3[/code] Reveal (a soft wipe from left to right), [code]4[/code] Shimmer (a band of light crossing the logo). Any animation keeps the splash on screen and moving while the autoloads and the main scene load on worker threads, so the game does not go "loading, splash, loading". With [code]None[/code] and no other option below the splash is one still picture, as in Godot.
+			[b]Note:[/b] Scenes and scripts still run on the main thread when they are instantiated, so the splash stands still for that part. Not available on the Web platform.
+		</member>
 		<member name="application/boot_splash/bg_color" type="Color" setter="" getter="" default="Color(0.14, 0.14, 0.14, 1)">
 			Background color for the boot splash.
+		</member>
+		<member name="application/boot_splash/custom_animation_script" type="String" setter="" getter="" default="&quot;&quot;">
+			[b]Godot-Noa:[/b] Path to a script that draws the splash itself. The script must extend [RefCounted] and have a function [code]_get_frame(elapsed: float, progress: float) -> Image[/code]. It is called whenever the splash is redrawn; [code]elapsed[/code] is the time in seconds since the splash appeared and [code]progress[/code] goes from 0 to 1 while the game loads. The returned image is shown with [member application/boot_splash/stretch_mode]. The first picture is always the logo, because scripts are not available yet at that moment. If the function returns [code]null[/code], the logo is drawn as usual.
+		</member>
+		<member name="application/boot_splash/fade_out_time" type="int" setter="" getter="" default="0">
+			[b]Godot-Noa:[/b] Time in milliseconds the splash needs to fade out to [member application/boot_splash/bg_color] once the game is loaded. [code]0[/code] cuts directly to the game. The time is added to the start of the game, so keep it short. If the background color is the same as the game's clear color, the fade-out looks seamless.
 		</member>
 		<member name="application/boot_splash/image" type="String" setter="" getter="" default="&quot;&quot;">
 			Path to an image used as the boot splash. If left empty, the default Godot Engine splash will be displayed instead.
 			[b]Note:[/b] Only effective if [member application/boot_splash/show_image] is [code]true[/code].
-			[b]Note:[/b] The only supported format is PNG. Using another image format will result in an error.
+			[b]Note:[/b] The supported formats are PNG and SVG. An SVG is rasterised at the real window size, so it stays sharp on every display; with [member application/boot_splash/stretch_mode] set to disabled it is drawn at its own size. If the SVG module is left out of an export template, the exporter stores a rasterised copy of the SVG and that is used instead.
 			[b]Note:[/b] The image will also show when opening the project in the editor. If you want to display the default splash image in the editor, add an empty override for [code]editor_hint[/code] feature.
 		</member>
 		<member name="application/boot_splash/minimum_display_time" type="int" setter="" getter="" default="0">
 			Minimum boot splash display time (in milliseconds). It is not recommended to set too high values for this setting.
+		</member>
+		<member name="application/boot_splash/progress_bar" type="bool" setter="" getter="" default="false">
+			[b]Godot-Noa:[/b] If [code]true[/code], the boot splash shows a thin progress bar below the logo. It shows the real progress of loading the autoloads and the main scene and then moves smoothly to the end.
+		</member>
+		<member name="application/boot_splash/progress_bar_color" type="Color" setter="" getter="" default="Color(1, 1, 1, 0.9)">
+			[b]Godot-Noa:[/b] Color of the splash's progress bar.
 		</member>
 		<member name="application/boot_splash/show_image" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], displays the image specified in [member application/boot_splash/image] when the engine starts. If [code]false[/code], only displays the plain color specified in [member application/boot_splash/bg_color].
@@ -420,6 +436,10 @@
 		<member name="application/run/main_scene" type="String" setter="" getter="" default="&quot;&quot;">
 			Path to the main scene file that will be loaded when the project runs.
 		</member>
+		<member name="application/run/main_script" type="String" setter="" getter="" default="&quot;&quot;">
+			Path to a script that runs as the main loop when no [member application/run/main_scene] is set. The script must extend [SceneTree] or [MainLoop], exactly like a script passed with the [code]--script[/code] command line argument. This allows a project to consist of a single script file, without a scene.
+			If a main scene is set, it is used and this setting is ignored.
+		</member>
 		<member name="application/run/max_fps" type="int" setter="" getter="" default="0">
 			Maximum number of frames per second allowed. A value of [code]0[/code] means "no limit". The actual number of frames per second may still be below this value if the CPU or GPU cannot keep up with the project logic and rendering.
 			Limiting the FPS can be useful to reduce system power consumption, which reduces heat and noise emissions (and improves battery life on mobile devices).
@@ -464,6 +484,9 @@
 		<member name="audio/driver/mix_rate.web" type="int" setter="" getter="" default="0">
 			Safer override for [member audio/driver/mix_rate] in the Web platform. Here [code]0[/code] means "let the browser choose" (since some browsers do not like forcing the mix rate).
 		</member>
+		<member name="audio/driver/speaker_mode" type="int" setter="" getter="" default="-1">
+			The speaker setup that the game mixes for. [code]-1[/code] (automatic) uses the setup of the sound device. With another value, the game mixes for that setup and converts the result to the device: more channels than the device are mixed down (the center and the rear channels go into left and right), fewer channels are played on the front speakers only. Can be changed while the game runs with [method AudioServer.set_speaker_mode_override]. Useful to offer a speaker choice in the options of a game, or to hear how a 5.1 mix sounds on two speakers.
+		</member>
 		<member name="audio/driver/output_latency" type="int" setter="" getter="" default="15">
 			Specifies the preferred output latency in milliseconds for audio. Lower values will result in lower audio latency at the cost of increased CPU usage. Low values may result in audible crackling on slower hardware.
 			Audio output latency may be constrained by the host operating system and audio hardware drivers. If the host can not provide the specified audio output latency then Godot will attempt to use the nearest latency allowed by the host. As such you should always use [method AudioServer.get_output_latency] to determine the actual audio output latency.
@@ -476,6 +499,9 @@
 		<member name="audio/general/2d_panning_strength" type="float" setter="" getter="" default="0.5">
 			The base strength of the panning effect for all [AudioStreamPlayer2D] nodes. The panning strength can be further scaled on each Node using [member AudioStreamPlayer2D.panning_strength]. A value of [code]0.0[/code] disables stereo panning entirely, leaving only volume attenuation in place. A value of [code]1.0[/code] completely mutes one of the channels if the sound is located exactly to the left (or right) of the listener.
 			The default value of [code]0.5[/code] is tuned for headphones which means that the opposite side channel goes no lower than 50% of the volume of the nearside channel. You may find that you can set this value higher for speakers to have the same effect since both ears can hear from each speaker.
+		</member>
+		<member name="audio/general/3d_binaural_headphones" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], an [AudioStreamPlayer3D] gives its sound a small delay and a muffling to the ear that is turned away from it, as a head does, when the output is stereo. This helps to hear where a sound is on headphones, also when it is in front or behind. It is meant for headphones and does not suit speakers. It costs a little for each playing 3D sound and does not change music, interface sounds and 2D sounds. Can be changed while the game runs with [method AudioServer.set_binaural_headphones].
 		</member>
 		<member name="audio/general/3d_panning_strength" type="float" setter="" getter="" default="0.5">
 			The base strength of the panning effect for all [AudioStreamPlayer3D] nodes. The panning strength can be further scaled on each Node using [member AudioStreamPlayer3D.panning_strength]. A value of [code]0.0[/code] disables stereo panning entirely, leaving only volume attenuation in place. A value of [code]1.0[/code] completely mutes one of the channels if the sound is located exactly to the left (or right) of the listener.
@@ -501,8 +527,24 @@
 			If [code]true[/code], text-to-speech support is enabled on startup, otherwise it is enabled the first time any TTS method is used. See also [method DisplayServer.tts_get_voices] and [method DisplayServer.tts_speak].
 			[b]Note:[/b] Enabling TTS can cause additional idle CPU usage and interfere with the sleep mode, so consider disabling it if TTS is not used.
 		</member>
+		<member name="audio/occlusion/max_queries_per_frame" type="int" setter="" getter="" default="64">
+			The most physics ray queries per physics frame that all [AudioOcclusion2D] and [AudioOcclusion3D] nodes together may use. When there are more nodes than the budget allows, each node updates less often. The sound changes smoothly in between. Each node uses about two queries per ray.
+		</member>
 		<member name="audio/video/video_delay_compensation_ms" type="int" setter="" getter="" default="0">
 			Setting to hardcode audio delay when playing video. Best to leave this unchanged unless you know what you are doing.
+		</member>
+		<member name="audio/voices/inaudible_threshold_db" type="float" setter="" getter="" default="-120.0">
+			A sound from [AudioStreamPlayer2D] or [AudioStreamPlayer3D] whose loudest channel is below this level is set to silence. The default is far below anything that can be heard. Values around [code]-70[/code] give the audio server more sounds that it can leave out when [member audio/voices/virtual_loops] is enabled, with no audible change in most games.
+		</member>
+		<member name="audio/voices/max_per_sound" type="int" setter="" getter="" default="0">
+			If above [code]0[/code], at most this many sounds that use the same stream are audible at the same time (for example [code]8[/code] for footsteps). The others are muted, the least important and quietest first, see [member AudioStreamPlayer3D.priority]. Applies to [AudioStreamPlayer2D] and [AudioStreamPlayer3D]. [code]0[/code] means no limit.
+		</member>
+		<member name="audio/voices/max_real_voices" type="int" setter="" getter="" default="0">
+			If above [code]0[/code], at most this many [AudioStreamPlayer2D] and [AudioStreamPlayer3D] sounds are audible at the same time. The others are muted, the least important and quietest first, see [member AudioStreamPlayer3D.priority]. Muted sounds keep playing silently; with [member audio/voices/virtual_loops] they are not even decoded. [code]0[/code] means no limit.
+			Suggested values: about [code]128[/code] for desktop games and [code]32[/code] for phones. At 2000 playing sounds, the audio thread went from 60% of a CPU core to 14% with a limit of 128, 9% with 64 and 7% with 32 (measured in the cloud with the dummy audio driver; phones have slower cores, so test there). A limit also helps against many copies of the same sound, see [member audio/voices/max_per_sound].
+		</member>
+		<member name="audio/voices/virtual_loops" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], a looping sound that is silent (for example because it is out of range, see [member AudioStreamPlayer3D.max_distance], or below [member audio/voices/inaudible_threshold_db]) is not decoded or mixed. When it becomes audible again it continues at the place where it would be if it had been playing all the time. Works for [AudioStreamWAV] (PCM, forward loop), [AudioStreamOggVorbis] and [AudioStreamMP3]. This saves CPU time in scenes with many ambient sources. Requires a restart. It is off here for existing projects, so that they sound as before. New projects created in the editor get it turned on, together with [member audio/voices/inaudible_threshold_db] at [code]-70[/code].
 		</member>
 		<member name="collada/use_ambient" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], ambient lights will be imported from COLLADA models as [DirectionalLight3D]. If [code]false[/code], ambient lights will be ignored.
@@ -1145,6 +1187,9 @@
 		</member>
 		<member name="editor/import/atlas_max_width" type="int" setter="" getter="" default="2048">
 			The maximum width to use when importing textures as an atlas. The value will be rounded to the nearest power of two when used. Use this to prevent imported textures from growing too large in the other direction.
+		</member>
+		<member name="editor/import/background_import" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], the import that follows a file change while the editor is open (for example after switching back to the editor window) runs in the background and the editor stays usable. Play and export wait for it, and a scene that uses files that are not imported yet is saved when the import is done. If [code]false[/code], the import blocks the editor with a progress dialog, as in Godot.
 		</member>
 		<member name="editor/import/reimport_missing_imported_files" type="bool" setter="" getter="" default="true">
 		</member>
@@ -2624,8 +2669,17 @@
 			Default solver bias for all physics contacts. Defines how much bodies react to enforce contact separation. See [constant PhysicsServer2D.SPACE_PARAM_CONTACT_DEFAULT_BIAS].
 			Individual shapes can have a specific bias value (see [member Shape2D.custom_solver_bias]).
 		</member>
+		<member name="physics/2d/solver/joint_split_impulse" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], [PinJoint2D] corrects its position error with temporary velocities that are dropped after the position update (split impulse) instead of adding it to the real velocity. This removes the energy that the default correction puts into chains and into joints that carry a much heavier body, which can make them fold up or fly apart. Combine it with [member physics/2d/solver/substeps] of 2 or more. The default [code]false[/code] keeps the behavior of existing projects. [GrooveJoint2D] is not affected.
+		</member>
+		<member name="physics/2d/solver/stable_joints" type="bool" setter="" getter="" default="false">
+			Simple switch for stable 2D joints: turns on [member physics/2d/solver/joint_split_impulse] and steps the simulation at least twice per physics tick, but only in ticks where an active body has a joint. Scenes without joints pay nothing. Chains, ropes and joints that carry a much heavier body stay connected instead of folding up or flying apart. In a scene with joints the simulation costs about two to three times as much. The default [code]false[/code] keeps the behavior of existing projects.
+		</member>
 		<member name="physics/2d/solver/solver_iterations" type="int" setter="" getter="" default="16">
 			Number of solver iterations for all contacts and constraints. The greater the number of iterations, the more accurate the collisions will be. However, a greater number of iterations requires more CPU power, which can decrease performance. See [constant PhysicsServer2D.SPACE_PARAM_SOLVER_ITERATIONS].
+		</member>
+		<member name="physics/2d/solver/substeps" type="int" setter="" getter="" default="1">
+			Number of times the 2D physics simulation is stepped (with a shorter time step each) per physics tick. A higher value makes joints, chains and stacks much stiffer without changing [member physics/common/physics_ticks_per_second], so scripts keep running at the same rate. The cost grows with the value: each substep repeats collision detection and solving. [code]2[/code] is a good start for scenes with joints; see also [member physics/2d/solver/joint_split_impulse].
 		</member>
 		<member name="physics/2d/time_before_sleep" type="float" setter="" getter="" default="0.5">
 			Time (in seconds) of inactivity before which a 2D physics body will put to sleep. See [constant PhysicsServer2D.SPACE_PARAM_BODY_TIME_TO_SLEEP].
@@ -2771,14 +2825,14 @@
 			The maximum angular velocity that a [RigidBody3D] can reach, in radians per second.
 			This is mainly used as a fail-safe, to prevent the simulation from exploding, as fast-moving objects colliding with complex physics structures can otherwise cause them to go out of control. Fast-moving objects can also cause a lot of stress on the collision detection system, which can slow down the simulation considerably.
 		</member>
-		<member name="physics/jolt_physics_3d/limits/max_bodies" type="int" setter="" getter="" default="10240">
+		<member name="physics/jolt_physics_3d/limits/max_bodies" type="int" setter="" getter="" default="65536">
 			The maximum number of [PhysicsBody3D] to support at the same time, awake or sleeping. When this limit is exceeded, an error is reported and anything past that point is undefined behavior.
 			[b]Note:[/b] This limit also applies within the editor.
 		</member>
-		<member name="physics/jolt_physics_3d/limits/max_body_pairs" type="int" setter="" getter="" default="65536">
+		<member name="physics/jolt_physics_3d/limits/max_body_pairs" type="int" setter="" getter="" default="262144">
 			The maximum number of body pairs to allow processing of. When this limit is exceeded, a warning is reported and collisions will randomly be ignored while bodies pass through each other.
 		</member>
-		<member name="physics/jolt_physics_3d/limits/max_contact_constraints" type="int" setter="" getter="" default="20480">
+		<member name="physics/jolt_physics_3d/limits/max_contact_constraints" type="int" setter="" getter="" default="102400">
 			The maximum number of contact constraints to allow processing of. When this limit is exceeded, a warning is reported and collisions will randomly be ignored while bodies pass through each other.
 		</member>
 		<member name="physics/jolt_physics_3d/limits/max_linear_velocity" type="float" setter="" getter="" default="500.0">
@@ -2901,6 +2955,10 @@
 			[b]Note:[/b] [Control] nodes are snapped to the nearest pixel by default. This is controlled by [member gui/common/snap_controls_to_pixels].
 			[b]Note:[/b] It is not recommended to use this setting together with [member rendering/2d/snap/snap_2d_transforms_to_pixel], as movement may appear even less smooth. Prefer only enabling that setting instead.
 		</member>
+		<member name="rendering/2d/sorting/layers" type="PackedStringArray" setter="" getter="" default="PackedStringArray(&quot;Default&quot;)">
+			The ordered list of sorting layers for 2D nodes. Names further down the list are drawn in front of the ones above. A node uses a layer through [member CanvasItem.sorting_layer] and [member CanvasItem.order_in_layer]. Nodes without a sorting layer keep using [member CanvasItem.z_index].
+			The list is turned into Z index ranges, so the more layers there are, the smaller the range of [member CanvasItem.order_in_layer] inside each layer (up to 8 layers allow about [code]-511[/code] to [code]511[/code]). The layer named [code]"Default"[/code] sits at Z index [code]0[/code], where nodes without a sorting layer also are.
+		</member>
 		<member name="rendering/anti_aliasing/quality/msaa_2d" type="int" setter="" getter="" default="0">
 			Sets the number of multisample antialiasing (MSAA) samples to use for 2D/Canvas rendering (as a power of two). MSAA is used to reduce aliasing around the edges of polygons. A higher MSAA value results in smoother edges but can be significantly slower on some hardware, especially integrated graphics due to their limited memory bandwidth. This has no effect on shader-induced aliasing or texture aliasing.
 			[b]Note:[/b] MSAA is only supported in the Forward+ and Mobile rendering methods, not Compatibility.
@@ -3016,6 +3074,22 @@
 		<member name="rendering/environment/ssil/quality" type="int" setter="" getter="" default="2">
 			Sets the quality of the screen-space indirect lighting effect. Higher values take more samples and so will result in better quality, at the cost of performance. Setting to [code]Ultra[/code] will use the [member rendering/environment/ssil/adaptive_target] setting.
 		</member>
+		<member name="rendering/environment/subsurface_scattering/depth_aware" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the subsurface scattering blur compares the depth of each sample with the depth of the pixel it blurs and ignores samples behind a depth jump, so light of one object no longer spreads over the edge onto another object behind it. Costs one more depth fetch per sample. Off by default so existing projects look the same; on in new projects.
+			[b]Note:[/b] Forward+ only. Changing this requires restarting.
+		</member>
+		<member name="rendering/environment/subsurface_scattering/exact_thickness" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the thickness used for transmittance (light shining through a thin part) is corrected for the [member Light3D.shadow_transmittance_bias]: the shadow map is read at a point pushed into the surface by that bias, which made every part look at least about as thick as the bias (5 cm by default), so transmittance depths in the centimeter range did nothing. With the correction a thin leaf reads as thin and the transmitted light follows [code]exp(-(8.25 * thickness / depth)^2)[/code]. Applies to directional, omni and area lights; spot lights are unchanged. Off by default so existing projects look the same; on in new projects.
+			[b]Note:[/b] Forward+ only. Changing this requires restarting.
+		</member>
+		<member name="rendering/environment/subsurface_scattering/round_kernel" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the vertical pass of the subsurface scattering blur is as wide in pixels as the horizontal one. Without it the vertical blur is narrower by the aspect ratio of the screen (1.78 times at 16:9). Off by default so existing projects look the same; on in new projects.
+			[b]Note:[/b] Forward+ only. Changing this requires restarting.
+		</member>
+		<member name="rendering/environment/subsurface_scattering/wrap_light" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], materials with subsurface scattering get a cheap stand-in for the screen-space blur in the Mobile and Compatibility renderers: light wraps a little past the terminator of every light, red furthest for the skin profile. The strength is the subsurface scattering strength of the material. The shadow of a light still cuts it off, so shadow edges stay hard. Costs a few extra instructions in the light function of materials that use subsurface scattering only.
+			[b]Note:[/b] Forward+ has the real blur and ignores this setting. Compatibility uses it for per-pixel lighting only. Changing this requires restarting.
+		</member>
 		<member name="rendering/environment/subsurface_scattering/subsurface_scattering_depth_scale" type="float" setter="" getter="" default="0.01">
 			Scales the depth over which the subsurface scattering effect is applied. A high value may allow light to scatter into a part of the mesh or another mesh that is close in screen space but far in depth. See also [member rendering/environment/subsurface_scattering/subsurface_scattering_scale].
 			[b]Note:[/b] This property is only read when the project starts. To set the subsurface scattering depth scale at runtime, call [method RenderingServer.sub_surface_scattering_set_scale] instead.
@@ -3100,6 +3174,15 @@
 		<member name="rendering/gl_compatibility/item_buffer_size" type="int" setter="" getter="" default="16384">
 			Maximum number of canvas items commands that can be drawn in a single viewport update. If more render commands are issued they will be ignored. Decreasing this limit may improve performance on bandwidth limited devices. Increase this limit if you find that not all objects are being drawn in a frame.
 		</member>
+		<member name="rendering/gl_compatibility/linear_shadowed_light_sum" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the Compatibility renderer adds the first light that casts shadows (a [DirectionalLight3D], or an [OmniLight3D] or [SpotLight3D] when no directional light casts shadows) to the other light in linear color space, and encodes the sum once. Without this, both are encoded separately and added, which makes surfaces lit by a shadow-casting light brighter than in Forward+ and Mobile. Further shadow-casting lights on the same object are still added after encoding. Requires a restart.
+		</member>
+		<member name="rendering/gl_compatibility/hdr_look" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the Compatibility renderer gets closer to the look of Forward+ and Mobile in two places:
+			- [b]Glow[/b] uses seven blur levels with the glow level weights of the [Environment], so it spreads far from bright objects. Without this it uses four levels with equal weight, which hugs the object.
+			- [b]Sky light[/b] (reflections and ambient light from the sky) is stored in a floating point texture (11, 11 and 10 bits) instead of a 10-bit texture that clips every value above 1.0, so bright parts of a sky, such as a sun or the soft boxes of a studio, light and reflect in their full strength. This part is used only if the device can render to floating point textures (OpenGL ES 3.0 with [code]EXT_color_buffer_float[/code], WebGL 2 with the same extension, desktop OpenGL).
+			Costs a little GPU time and memory (about one extra half-resolution pass and 2.5 megabytes at 1080p for the glow, and the sky light texture grows from 4 to 4 bytes per pixel only if [code]EXT_color_buffer_float[/code] is present: R11F_G11F_B10F has the same size as RGB10_A2). Turn it on for new projects; existing projects keep their look. Requires a restart.
+		</member>
 		<member name="rendering/gl_compatibility/nvidia_disable_threaded_optimization" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], disables the threaded optimization feature from the NVIDIA drivers, which are known to cause stuttering in most OpenGL applications.
 			[b]Note:[/b] This setting only works on Windows, as threaded optimization is disabled by default on other platforms.
@@ -3133,9 +3216,15 @@
 			The maximum number of rays that can be thrown per pass when baking dynamic object lighting in [LightmapProbe]s with [LightmapGI]. Depending on the scene, adjusting this value may result in higher GPU utilization when baking lightmaps, leading to faster bake times.
 			[b]Note:[/b] Using a value that is too high for your system can cause crashes due to the GPU being unresponsive for long periods of time, and the graphics driver being reset by the OS.
 		</member>
+		<member name="rendering/lightmapping/bake_performance/max_submit_time_ms" type="int" setter="" getter="" default="150">
+			Longest time, in milliseconds, that one submission of work to the graphics card may take while [LightmapGI] bakes. The baker queues several short passes per submission until it reaches about this time, so the card is not left idle between passes. The result does not change. Lower it if the graphics driver resets the device during a bake (a bake on a slow card or in a very large scene); [code]0[/code] submits and waits after every pass, which is the slowest setting.
+		</member>
 		<member name="rendering/lightmapping/bake_performance/max_transparency_rays" type="int" setter="" getter="" default="8">
 			The maximum number of retry rays that can be thrown per pass when hitting a transparent surface when baking lightmaps with [LightmapGI]. Depending on the scene, reducing this value may lead to faster bake times.
 			[b]Note:[/b] Using a value that is too high for your system can cause crashes due to the GPU being unresponsive for long periods of time, and the graphics driver being reset by the OS.
+		</member>
+		<member name="rendering/lightmapping/bake_performance/use_ray_queries" type="bool" setter="" getter="" default="false">
+			If [code]true[/code] and the graphics card supports ray queries, [LightmapGI] traces the bake rays with the card's hardware acceleration structure instead of the built-in grid, which is much faster on cards with ray tracing hardware. The picture is the same within noise (rays that touch the edge of a triangle can resolve differently). If the card has no support, or building the structure fails, the built-in grid is used.
 		</member>
 		<member name="rendering/lightmapping/bake_performance/region_size" type="int" setter="" getter="" default="512">
 			The region size to use when baking lightmaps with [LightmapGI]. The specified value is rounded up to the nearest power of 2.
@@ -3200,6 +3289,15 @@
 		<member name="rendering/lights_and_shadows/directional_shadow/16_bits" type="bool" setter="" getter="" default="true">
 			Use 16 bits for the directional shadow depth map. Enabling this results in shadows having less precision and may result in shadow acne, but can lead to performance improvements on some devices.
 		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/automatic_splits" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], [DirectionalLight3D] nodes whose [member DirectionalLight3D.directional_shadow_split_mode] is [constant DirectionalLight3D.SPLIT_MODE_PROJECT_DEFAULT] compute their shadow split distances (see [constant DirectionalLight3D.SPLIT_MODE_AUTOMATIC]). If [code]false[/code], they use the distances set by hand (see [constant DirectionalLight3D.SPLIT_MODE_MANUAL]).
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/narrow_split_blend" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], soft directional light shadows blend into the next shadow split only over the last 10% of a split, as the hard shadows and the Mobile and Compatibility renderers do. If [code]false[/code], the soft shadows of the Forward+ renderer blend over the whole split when [member DirectionalLight3D.directional_shadow_blend_splits] is enabled, so a split only has its sharp shadows at its very start. The narrow blend is also cheaper, because the next split is only sampled where it is blended in.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Only affects the Forward+ renderer. Changing this setting requires a restart.
+		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/size" type="int" setter="" getter="" default="4096">
 			The directional shadow's size in pixels. Higher values will result in sharper shadows, at the cost of performance. The value is rounded up to the nearest power of 2.
 		</member>
@@ -3216,7 +3314,12 @@
 		</member>
 		<member name="rendering/lights_and_shadows/multi_bounce_occlusion/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], approximates local multi-bounce global illumination in ambient occlusion by integrating albedo information.
-			[b]Note:[/b] Multi-bounce occlusion is only supported in the Forward+ rendering method.
+			Supported in all rendering methods. [b]Note:[/b] Mobile and Compatibility only apply it from this version on, so a project that had it enabled there will look brighter in occluded places. Needs ambient occlusion from a texture ([member BaseMaterial3D.ao_enabled]) or from an Environment ambient occlusion effect (Forward+ only).
+		</member>
+		<member name="rendering/lights_and_shadows/multiscatter_specular/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], adds the light that a rough specular reflection loses when it scatters more than once on the surface. Without it, rough metals are too dark. The Forward+ renderer always does this. With this setting, the Mobile and Compatibility renderers do it too, so rough metals look the same in all three renderers. The effect is largest on metals with high roughness. It costs a few arithmetic instructions per pixel.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
 		</member>
 		<member name="rendering/lights_and_shadows/positional_shadow/atlas_16_bits" type="bool" setter="" getter="" default="true">
 			Use 16 bits for the omni/spot shadow depth map. Enabling this results in shadows having less precision and may result in shadow acne, but can lead to performance improvements on some devices.
@@ -3343,8 +3446,18 @@
 		<member name="rendering/reflections/sky_reflections/texture_array_reflections.mobile" type="bool" setter="" getter="" default="false">
 			Lower-end override for [member rendering/reflections/sky_reflections/texture_array_reflections] on mobile devices, due to performance concerns or driver support.
 		</member>
+		<member name="rendering/reflections/specular_dfg/height_correlated" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the lookup table for the energy of specular reflections (Forward+) uses the height-correlated Smith masking-shadowing function, the same family the direct light already uses, instead of the uncorrelated Schlick-GGX one. The uncorrelated table loses up to 30 % of the energy at grazing angles on rough surfaces, which makes the multiple-scattering compensation and the indirect reflections too strong there. In the Mobile and Compatibility renderers there is no such table, so the setting changes only one thing there: the energy compensation of the [i]direct[/i] light (sun, lamps) of [member rendering/lights_and_shadows/multiscatter_specular/enabled], and only while that setting is on. Their indirect reflections use an analytic approximation that does not depend on it, and without [member rendering/lights_and_shadows/multiscatter_specular/enabled] it changes nothing in those two renderers.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
+		</member>
 		<member name="rendering/reflections/specular_occlusion/enabled" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], reduces reflections based on ambient light.
+		</member>
+		<member name="rendering/reflections/specular_occlusion/relative_to_environment" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the brightness of the ambient light that reduces reflections (see [member rendering/reflections/specular_occlusion/enabled]) is measured relative to the ambient light of the [Environment] and not as an absolute value. With the absolute value, reflections fade out when the [member Environment.ambient_light_energy] is low or the ambient light is dark, even in places that are not occluded. Places that are occluded (ambient occlusion, GI that is darker than the environment) still reduce reflections. Only changes the case without a bent normal map.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
 		</member>
 		<member name="rendering/renderer/rendering_method" type="String" setter="" getter="" default="&quot;forward_plus&quot;">
 			Sets the renderer that will be used by the project. Options are:
@@ -3487,6 +3600,9 @@
 		<member name="rendering/scaling_3d/mode.macos" type="int" setter="" getter="">
 			macOS override for [member rendering/scaling_3d/mode]. This allows selecting the MetalFX spatial and MetalFX temporal scaling modes, which are exclusive to platforms where the Metal rendering driver is used.
 		</member>
+		<member name="rendering/scaling_3d/plugin" type="String" setter="" getter="" default="&quot;&quot;">
+			Name of the upscaler package that [constant Viewport.SCALING_3D_MODE_PLUGIN] uses, for example [code]"dlss"[/code]. If empty, the first installed package that runs on the player's GPU is used. A game can change it while running with [method UpscalerRegistry.set_active_plugin]. See [UpscalerRegistry].
+		</member>
 		<member name="rendering/scaling_3d/scale" type="float" setter="" getter="" default="1.0">
 			Scales the 3D render buffer based on the viewport size uses an image filter specified in [member rendering/scaling_3d/mode] to scale the output image to the full viewport size. Values lower than [code]1.0[/code] can be used to speed up 3D rendering at the cost of quality (undersampling). Values greater than [code]1.0[/code] are only valid for bilinear mode and can be used to improve 3D rendering quality at a high performance cost (supersampling). See also [member rendering/anti_aliasing/quality/msaa_3d] for multi-sample antialiasing, which is significantly cheaper but only smooths the edges of polygons.
 			[b]Note:[/b] When using the [b]Nearest[/b] scaling mode, to avoid uneven pixel scaling, it's highly recommended to use a value equal to an integer divisor with a dividend of [code]1[/code]. For example, it's best to use a scale of [code]0.5[/code] (1/2), [code]0.3333[/code] (1/3), [code]0.25[/code] (1/4), [code]0.2[/code] (1/5), and so on.
@@ -3501,6 +3617,11 @@
 		<member name="rendering/shader_compiler/shader_cache/strip_debug.release" type="bool" setter="" getter="" default="true">
 		</member>
 		<member name="rendering/shader_compiler/shader_cache/use_zstd_compression" type="bool" setter="" getter="" default="true">
+		</member>
+		<member name="rendering/shading/burley_diffuse/energy_conserving" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the Burley diffuse model ([constant BaseMaterial3D.DIFFUSE_BURLEY], the default of [StandardMaterial3D]) is scaled so that it no longer gives back more light than it receives. Without it a white, rough surface reflects up to 1.04 times the light head-on and up to 1.38 times at a grazing view (and 1.5 at the very edge), so that it glows at its silhouette. The factor depends on the roughness and the view angle only; where the Burley term is below 1 (smooth surfaces and grazing views of medium roughness) it stays as it was. Applies to direct light in Forward+, Mobile and Compatibility. Other diffuse modes and the indirect (ambient) light are not affected.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
 		</member>
 		<member name="rendering/shading/overrides/force_lambert_over_burley" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], uses faster but lower-quality Lambert material lighting model instead of Burley.
@@ -3576,6 +3697,16 @@
 		</member>
 		<member name="rendering/textures/streaming/min_lod" type="int" setter="" getter="" default="0">
 			The minimum LOD (mipmap level) that streamed textures start at when loaded. Higher values result in lower initial resolution and faster loading. Valid values are [code]0[/code] (full resolution) to [code]13[/code] (lowest resolution).
+		</member>
+		<member name="rendering/textures/detail_normal/whiteout_blend" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the detail normal map of a [BaseMaterial3D] is laid on top of its normal map with the whiteout method, so both keep their shape. If [code]false[/code], the detail normal map replaces the normal map wherever the detail layer is visible.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart. Does not change materials with their own [ShaderMaterial] shader.
+		</member>
+		<member name="rendering/textures/triplanar/whiteout_normal_blend" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], [BaseMaterial3D] materials with [member BaseMaterial3D.uv1_triplanar] and a normal map blend the three projections of the normal map in world (or object) space with the whiteout method, and tilt each one by the surface normal. If [code]false[/code], the three tangent-space normals are averaged in the tangent frame of the mesh, which is only right for the projection along the dominant axis of each vertex, so slopes, rounded shapes and CSG are lit wrongly.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart. Does not change materials with their own [ShaderMaterial] shader, or materials with [member BaseMaterial3D.detail_enabled].
 		</member>
 		<member name="rendering/textures/vram_compression/cache_gpu_compressor" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the GPU texture compressor will cache the local RenderingDevice and its resources (shaders and pipelines), making subsequent imports faster at the cost of increased memory usage.

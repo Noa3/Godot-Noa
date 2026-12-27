@@ -1,0 +1,16 @@
+; Godot-Noa test project for DirectionalLight3D.directional_shadow_split_mode (see docs/godot-noa/SHADOW_CHECKS.md)
+config_version=5
+
+[application]
+
+config/name="Directional shadow splits test"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+
+[rendering]
+
+lights_and_shadows/directional_shadow/automatic_splits=false

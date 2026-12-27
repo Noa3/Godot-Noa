@@ -127,6 +127,15 @@ int AudioStreamPlaybackMP3::get_loop_count() const {
 	return loops;
 }
 
+bool AudioStreamPlaybackMP3::get_loop_range(double &r_begin, double &r_end) const {
+	if (mp3_stream.is_null() || !(looping_override ? looping : mp3_stream->loop)) {
+		return false;
+	}
+	r_begin = mp3_stream->get_loop_offset();
+	r_end = mp3_stream->get_length();
+	return r_end > r_begin;
+}
+
 double AudioStreamPlaybackMP3::get_playback_position() const {
 	return double(frames_mixed) / mp3_stream->sample_rate;
 }

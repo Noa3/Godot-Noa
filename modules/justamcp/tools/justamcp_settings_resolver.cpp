@@ -32,9 +32,11 @@
 #include "../justamcp_cli_args.h"
 
 #include "core/config/engine.h"
+#include "core/debugger/engine_debugger.h"
 #include "core/config/project_settings.h"
 
 #ifdef TOOLS_ENABLED
+#include "core/os/os.h"
 #include "core/templates/hash_map.h"
 #include "editor/settings/editor_settings.h"
 #endif
@@ -192,9 +194,25 @@ bool JustAMCPSettingsResolver::resolve_server_enabled() {
 	return resolve_bool("blazium/justamcp/server_enabled", false);
 }
 
+// A game started by an editor that runs with --enable-mcp-game-control gets JUSTAMCP_GAME_CONTROL=debugger in its
+// environment. Such a game answers the editor's commands over the debugger connection and opens no port of its own.
+// Only a game that the editor debugs honors it; an exported game ignores the variable.
+bool JustAMCPSettingsResolver::runtime_debugger_only() {
+	if (!EngineDebugger::is_active() || !OS::get_singleton()) {
+		return false;
+	}
+	if (OS::get_singleton()->get_environment("JUSTAMCP_GAME_CONTROL") != "debugger") {
+		return false;
+	}
+	return !JustAMCPCliArgs::enable_mcp_game_control() && !resolve_bool("blazium/justamcp/game_control_enabled", false);
+}
+
 bool JustAMCPSettingsResolver::resolve_runtime_enabled() {
 	if (JustAMCPCliArgs::disable_game_mcp() || resolve_bool("blazium/justamcp/disable_game_mcp", false)) {
 		return false;
+	}
+	if (runtime_debugger_only()) {
+		return true;
 	}
 	if (JustAMCPCliArgs::enable_mcp_game_control()) {
 		return true;

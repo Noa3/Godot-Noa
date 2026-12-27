@@ -91,6 +91,11 @@ public:
 
 	static Result analyze(const Input &p_input);
 
+	// What the export uses to read files, shared with the project checker: everything in a file that can name another
+	// file (see Input::read_text), and "uid://..." to a path (empty if unknown).
+	static String read_file_text(const String &p_path, Input::ReadKind &r_kind);
+	static String resolve_uid_path(const String &p_uid);
+
 private:
 	struct Scan {
 		HashSet<String> paths; // Every "res://..." string.

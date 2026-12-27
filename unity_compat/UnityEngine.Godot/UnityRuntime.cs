@@ -1,0 +1,68 @@
+using System;
+using System.Collections.Generic;
+
+namespace UnityEngine
+{
+    // Single driver that gives Unity's frame order: Awake -> Start -> Update -> coroutines -> LateUpdate -> end of frame.
+    public static class UnityRuntime
+    {
+        internal static Godot.SceneTree Tree;
+        static Driver early, late;
+        static readonly List<MonoBehaviour> behaviours = new List<MonoBehaviour>();
+        static readonly List<(float time, Action action)> delayed = new List<(float, Action)>();
+        static readonly List<Godot.Node> pendingAdds = new List<Godot.Node>();
+
+        public static void EnsureStarted(Godot.SceneTree tree)
+        {
+            if (early != null && Godot.GodotObject.IsInstanceValid(early)) return;
+            Tree = tree;
+            early = new Driver { Name = "UnityRuntime", ProcessPriority = -10000, Late = false };
+            late = new Driver { Name = "UnityRuntimeLate", ProcessPriority = 10000, Late = true };
+            tree.Root.AddChild(early);
+            tree.Root.AddChild(late);
+        }
+
+        internal static void RegisterBehaviour(MonoBehaviour mb)
+        {
+            mb.Bind();
+            behaviours.Add(mb);
+            mb.RunAwake();
+        }
+        internal static void UnregisterBehaviour(MonoBehaviour mb) { behaviours.Remove(mb); mb.RunDestroy(); }
+        internal static void AddToScene(Godot.Node n) { if (Tree?.CurrentScene != null) Tree.CurrentScene.AddChild(n); else pendingAdds.Add(n); }
+        internal static void After(float seconds, Action a)
+        {
+            if (seconds <= 0f) a(); else delayed.Add((Time.time + seconds, a));
+        }
+
+        sealed partial class Driver : Godot.Node
+        {
+            public bool Late;
+            public override void _Process(double delta)
+            {
+                if (!Late)
+                {
+                    Time.InternalBeginFrame((float)delta);
+                    Input.InternalTick((float)delta);
+                    foreach (var p in pendingAdds) if (Tree.CurrentScene != null) Tree.CurrentScene.AddChild(p);
+                    pendingAdds.RemoveAll(p => p.GetParent() != null);
+                    for (int i = delayed.Count - 1; i >= 0; i--)
+                        if (delayed[i].time <= Time.time) { var a = delayed[i].action; delayed.RemoveAt(i); a(); }
+                    foreach (var b in behaviours.ToArray()) b.RunFrame(false);
+                    foreach (var b in behaviours.ToArray()) b.TickCoroutines(false, false);
+                }
+                else
+                {
+                    foreach (var b in behaviours.ToArray()) b.RunFrame(true);
+                    foreach (var b in behaviours.ToArray()) b.TickCoroutines(true, false);
+                }
+            }
+            public override void _PhysicsProcess(double delta)
+            {
+                if (Late) return;
+                foreach (var b in behaviours.ToArray()) b.RunFixed();
+                foreach (var b in behaviours.ToArray()) b.TickCoroutines(false, true);
+            }
+        }
+    }
+}

@@ -26,7 +26,7 @@ Priorität: A = blockiert den Umstieg, B = spürbar, C = nice to have.
 | Timeline | AnimationPlayer (keine Multi-Track-Timeline über Objekte) | ❌ | B | eigenes Modul `timeline` |
 | Cinemachine | Camera2D/3D, keine Virtual Cameras | ❌ | B | Modul `virtual_camera` (Priorität, Blends, Follow/LookAt) |
 | UI Toolkit / uGUI (Canvas, RectTransform, Anchors) | Control-Nodes | ✅ | – | Doku-Mapping |
-| Input System (Actions, Maps, Rebinding) | InputMap | ✅ | – | Doku-Mapping |
+| Input System (Actions, Maps, Rebinding) | InputMap (Aktionen, aber keine Maps, Composites, Interaktionen, Control Schemes) | 🟡 | A | Modul `input_system`, siehe `INPUT.md`. **Altes System (`InputManager`) erledigt**; neues System in Stufen B bis E |
 | Physics (Rigidbody, Collider, Layer-Matrix) | CharacterBody/RigidBody/Area, Layer-Bitmasken | 🟡 | B | Layer-Collision-Matrix im Editor |
 | Particle System (Module-Inspector) | GPUParticles/CPUParticles | ✅ | – | |
 | Post-Processing (Volume, Profile, Overrides) | `Environment` + `CompositorEffect` per Skript, kein Volume-System | ❌ | B | **Stufe 1 erledigt**: Modul `post_process` (Volume, Profile, Vignette, Farbsaum, Filmkorn), siehe `POSTPROCESSING.md`. Offen: eigene Effekte im visuellen Editor (Stufe 2), Partikel-Graph (Stufe 3) |
@@ -37,6 +37,7 @@ Priorität: A = blockiert den Umstieg, B = spürbar, C = nice to have.
 | Addressables / AssetBundles | PCK/DLC-Pakete | 🟡 | C | |
 | Console (Collapse, Clear on Play, Error Pause, Filter) | Output-Dock hat Collapse (aufeinanderfolgende), Typfilter, Clear-on-Play; fehlt: Error Pause | 🟡 | B | **Error Pause erledigt** (Projekt → Werkzeuge → Console: Toggle Error Pause); Ort/Aussehen gehört dem Editor-Thread |
 | Profiler / Frame Debugger | Debugger-Profiler, kein Frame Debugger | 🟡 | C | |
+| Project Auditor (findet Probleme vor dem Build) | nichts Vergleichbares | ❌ | B | **Stufe 1 erledigt**: Modul `project_checker` (Projekt → Tools → Project Checker, auch per Kommandozeile), siehe `PROJECT_CHECKER.md` |
 | Build Profiles (Szenenliste, Plattform, Overrides) | Export-Presets | 🟡 | A | **Stufe 1 erledigt**: Dialog Projekt → Tools → Build Profiles (Szenenliste, Export-Presets), Export nimmt nur Szenen der Liste plus Abhängigkeiten und Hauptszene. Offen: Unity-Overrides je Profil, Abschnitt „ungenutzten Code weglassen“ (Export-Thread) |
 | Editor-Skripting (`[MenuItem]`, CustomEditor, Gizmos, `[ExecuteInEditMode]`) | EditorPlugin, `@tool` | ✅ | – | Doku-Mapping |
 

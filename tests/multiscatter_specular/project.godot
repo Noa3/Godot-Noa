@@ -1,0 +1,16 @@
+; Godot-Noa test project for the multiple-scattering specular compensation (see docs/godot-noa/MATERIAL_CHECKS.md)
+config_version=5
+
+[application]
+
+config/name="Multiscatter specular test"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=1000
+window/size/viewport_height=300
+
+[rendering]
+
+lights_and_shadows/multiscatter_specular/enabled=false

@@ -41,6 +41,9 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_icons.h"
 
+bool (*ProjectOperations::unity_project_detect)(const String &p_dir) = nullptr;
+Error (*ProjectOperations::unity_project_prepare)(const String &p_dir) = nullptr;
+
 static bool is_zip_file(const Ref<DirAccess> &p_d, const String &p_path) {
 	return p_path.has_extension("zip") && p_d->file_exists(p_path);
 }
@@ -115,6 +118,11 @@ Error ProjectOperations::validate_origin_folder(const String &p_path, String &r_
 	Ref<DirAccess> d = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 
 	if (d->dir_exists(p_path) && d->file_exists(p_path.path_join("project.godot"))) {
+		return OK;
+	}
+
+	if (unity_project_detect && unity_project_prepare && unity_project_detect(p_path)) {
+		// A Unity project: project.godot is created when the import is confirmed.
 		return OK;
 	}
 
@@ -253,6 +261,8 @@ Error ProjectOperations::create_project(const String &p_path, const HashMap<Stri
 		project_features.push_back("GL Compatibility");
 		// Also change the default renderer for the mobile override.
 		initial_settings["rendering/renderer/rendering_method.mobile"] = "gl_compatibility";
+		// New Compatibility projects get the HDR look (seven glow levels, floating point sky light). Existing projects keep the old look.
+		initial_settings["rendering/gl_compatibility/hdr_look"] = true;
 	} else {
 		WARN_PRINT(vformat("Unknown renderer type: %s. Please report this as a bug on GitHub.", renderer_type));
 	}
@@ -416,7 +426,8 @@ Error ProjectOperations::edit_existing_project_settings(const HashMap<String, Va
 }
 
 String ProjectOperations::get_default_project_path() {
-	const String path = EDITOR_GET("_default_project_path");
+	// The setting only exists once the user has created a project, so a fresh settings folder has none.
+	const String path = EditorSettings::get_singleton()->has_setting("_default_project_path") ? String(EditorSettings::get_singleton()->get_setting("_default_project_path")) : String();
 	if (path.is_empty()) {
 		return OS::get_singleton()->has_environment("HOME") ? OS::get_singleton()->get_environment("HOME") : OS::get_singleton()->get_system_dir(OS::SYSTEM_DIR_DOCUMENTS);
 	}

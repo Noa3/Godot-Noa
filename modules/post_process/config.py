@@ -1,15 +1,21 @@
 def can_build(env, platform):
     # Post-processing runs as a compositor effect on the 3D renderers (Forward+ and Mobile).
-    return not env["disable_3d"]
+    return not env["disable_3d"] and env["rendering_device"]
 
 
 def configure(env):
     pass
 
 
+def can_disable_if_unused():
+    # A slim build leaves the module out when the project uses none of its classes (see SLIM_EXPORT.md).
+    return True
+
+
 def get_doc_classes():
     return [
         "PostProcess",
+        "PostProcessAmbientOcclusion",
         "PostProcessChromaticAberration",
         "PostProcessFilmGrain",
         "PostProcessLocalExposure",

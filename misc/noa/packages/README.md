@@ -1,0 +1,35 @@
+# Optionale Pakete
+
+Pakete für den Paketmanager von Godot-Noa, die nicht im Editor mitkommen. Der Entwickler wählt sie im Paketmanager under **Extensions...**, der Editor lädt das ZIP und prüft den SHA-256 aus dem Katalog. Alles darunter ist Quelltext, das ZIP und der Katalogeintrag werden daraus gebaut.
+
+| Paket | Inhalt |
+| --- | --- |
+| `decal_kit` | Decals: ein Aufruf setzt Einschuss, Blut oder Fußabdruck nach Fläche und Wetter; Pool, Budget, projizierte und geschnittene Mesh-Decals, am Knochen, Spuren, Pfützen, Malen im Editor |
+| `physics_kit` | 2D-Effektoren und -Gelenke wie in Unity: Area, Point, Buoyancy, Surface und Platform Effector; Distance-, Fixed-, Target- und Friction-Gelenk (auf Godots 2D-Physik) |
+| `puppeteer` | Animated 2D figures like Live2D with an open `.puppet` format: layered art on meshes, sliders with key shapes shown in the Inspector, warp deformers, masks, spring physics, expressions, motions, eye blink, look at the mouse, lip sync |
+| `spline_kit` | Kurvenwerkzeuge auf Path3D/Curve3D: Linien und Spuren wie Unitys Line und Trail Renderer (runde Ecken und Enden, Texturmodi, auch Reifenspuren am Boden), Netze entlang einer Kurve (Straße, Zaun, Rohr, Mauer, Flussbett) mit Kollision und Abschnitten |
+| `stage_kit` | A few calls for a good-looking 3D scene made from code (Forward+, Mobile, Compatibility): look presets studio, day with clouds, dusk, space; gold, car-paint and thick-glass materials; torus knot, icosphere, lathe; instancing, glowing point clouds, terrain and water. Three demos of 15 to 37 lines, test script `tools/godot-noa/test_stage_kit.sh` |
+| `vehicle_kit` | Radkollider wie in Unity: `WheelCollider3D` mit Federung und Dämpfer, Reibungskurven vorwärts und seitwärts, Antriebs- und Bremsmoment, Lenkung, Bodenkontakt mit Schlupf für Reifenspuren |
+| `zoom_detail` | Stepless zoom into a material: cloth from 1 m down to a single fibre, skin down to pores and cell plates. Detail bands chosen by pixel footprint, unresolved detail folded into roughness, 64-bit anchor for nanometer pixels; ZoomSurface node and demo |
+| `wind_kit` | Ein Wind für Gras, Bäume, Partikel und Wasser: Windmodell mit Böenbändern, globale Shader-Parameter, fertige Gras- und Baum-Shader, Demo |
+
+## Aufbau eines Pakets
+
+```
+misc/noa/packages/<id>/
+	package.json          id, Name, Version, Beschreibung, Zielordner (res://addons/<id>)
+	project.godot         kleines Test- und Demo-Projekt (wird nicht ausgeliefert)
+	tests/                Prüfungen (werden nicht ausgeliefert)
+	addons/<id>/          das, was im ZIP landet: Skripte, Shader, README.md, Demo
+```
+
+Pakete sind GDScript und Shader ohne C#-Abhängigkeit, damit sie in jedem Build des Forks laufen, und tragen nur eigene Arbeit oder frei lizenziertes Material mit Quellenangabe (CC0 mit Link im README des Pakets). Größere Texturen kommen nicht ins Repository: sie werden beim Installieren oder per Skript von ihrer CC0-Quelle geholt oder als eigener Download angeboten.
+
+## ZIP und Katalog bauen
+
+```bash
+python3 tools/godot-noa/make_package.py          # baut ZIPs und Katalogeinträge
+python3 tools/godot-noa/make_package.py --check  # prüft, dass beides zu den Quellen passt
+```
+
+Das schreibt `misc/noa/extensions/packages/<id>-<version>.zip`, den Eintrag `misc/noa/extensions/catalog/<id>.json` und nimmt ihn in `index.json` auf. Der Download-Link zeigt auf `raw.githubusercontent.com/Noa3/Godot-Noa/master/...` und gilt daher erst, wenn die Dateien auf `master` liegen. Ändert sich ein Paket, die Version in `package.json` erhöhen und neu bauen: ein ZIP mit anderem Inhalt unter derselben Adresse würde bei jedem, der es schon geladen hat, den SHA-256 nicht mehr erfüllen.

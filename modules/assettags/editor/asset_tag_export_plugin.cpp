@@ -32,21 +32,35 @@
 #include "asset_tag_export_plugin.h"
 
 #include "../asset_tag_runtime.h"
+#include "../asset_tag_storage.h"
+
+#include "core/config/project_settings.h"
 
 void EditorExportAssetTags::_export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) {
 	(void)p_features;
 	(void)p_debug;
 	(void)p_flags;
-	export_output_path = p_path.get_base_dir();
+	String output_dir = p_path.get_base_dir();
+	if (!output_dir.is_empty() && output_dir.is_relative_path()) {
+		// A relative export path (for example from the command line) is relative to the project.
+		output_dir = ProjectSettings::get_singleton()->globalize_path("res://").path_join(output_dir);
+	}
+	export_output_path = output_dir;
 }
 
 void EditorExportAssetTags::_export_end() {
 	if (export_output_path.is_empty()) {
 		return;
 	}
+	// Nothing to bake without any tags: stay silent instead of warning.
+	HashMap<String, Vector<String>> index;
+	if (AssetTagStorage::load_index(index) && index.is_empty()) {
+		export_output_path = String();
+		return;
+	}
 	const Error err = AssetTagRuntime::bake_tags_for_export(export_output_path);
 	if (err != OK) {
-		WARN_PRINT("AssetTagExportPlugin: failed to bake tags for export.");
+		WARN_PRINT("AssetTagExportPlugin: failed to bake tags for export (error " + itos(err) + ").");
 	}
 	export_output_path = String();
 }

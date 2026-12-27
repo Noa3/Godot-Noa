@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="InputControlScheme" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Names a kind of control (keyboard and mouse, gamepad, touch) and the devices it needs.
+	</brief_description>
+	<description>
+		Bindings with the same [member binding_group] belong to the scheme. Each entry of [member devices] is a [Dictionary] with [code]device_path[/code] (such as [code]&lt;Gamepad&gt;[/code]), [code]optional[/code] and [code]or[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="name" type="String" setter="set_scheme_name" getter="get_scheme_name">
+			The name of the scheme.
+		</member>
+		<member name="binding_group" type="String" setter="set_binding_group" getter="get_binding_group">
+			The group name bindings use to belong to this scheme.
+		</member>
+		<member name="devices" type="Array" setter="set_devices" getter="get_devices">
+			The devices the scheme needs.
+		</member>
+	</members>
+</class>

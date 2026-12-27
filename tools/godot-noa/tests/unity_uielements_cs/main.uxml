@@ -6,5 +6,12 @@
     <ui:Toggle name="mute" />
     <ui:Slider name="vol" low-value="0" high-value="10" />
     <ui:ListView name="items" fixed-item-height="20" style="height: 100px" />
+    <ui:TextField name="named" label="Name" value="Ada" />
+    <ui:IntegerField name="count" label="Count" value="3" />
+    <ui:FloatField name="ratio" value="0.5" />
+    <ui:MinMaxSlider name="range" label="Range" min-value="2" max-value="6" low-limit="0" high-limit="10" />
+    <ui:RadioButtonGroup name="mode" label="Mode" choices="Easy,Normal,Hard" value="1" />
+    <ui:DropdownField name="drop" choices="a,b,c" index="1" />
+    <ui:TreeView name="tree" fixed-item-height="20" style="height: 100px" />
   </ui:VisualElement>
 </ui:UXML>

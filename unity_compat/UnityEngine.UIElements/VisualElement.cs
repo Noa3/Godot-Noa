@@ -53,7 +53,17 @@ namespace UnityEngine.UIElements
                 case "ScrollView": return new ScrollView(c);
                 case "TemplateContainer": return new TemplateContainer(c);
                 case "ListView": return new ListView(c);
+                case "TreeView": return new TreeView(c);
+                case "RadioButton": return new RadioButton(c);
+                case "RadioButtonGroup": return new RadioButtonGroup(c);
+                case "IntegerField": return new IntegerField(c);
+                case "LongField": return new LongField(c);
+                case "FloatField": return new FloatField(c);
+                case "DoubleField": return new DoubleField(c);
+                case "EnumField": return new EnumField(c);
+                case "MinMaxSlider": return new MinMaxSlider(c);
             }
+            if (c is Godot.TreeView) return new TreeView(c);
             if (c is Godot.ListView) return new ListView(c);
             return new VisualElement(c, null);
         }
@@ -134,11 +144,36 @@ namespace UnityEngine.UIElements
         // ---- Hierarchy --------------------------------------------------------------------------------------------
 
         public virtual VisualElement contentContainer => this;
-        public VisualElement parent => Wrap(control.GetParent() as Godot.Control);
+        // A field with a label sits in a "BaseField" row (caption + field). The row is an implementation detail: the field is
+        // what Unity code sees as the child, and the parent of the field is the container around the row.
+        internal static bool IsFieldRow(Godot.Node n) => n is Godot.VisualElement ve && Godot.UIElements.GetElementType(ve) == "BaseField";
+        internal static Godot.Control FieldIn(Godot.Control row)
+        {
+            foreach (var c in row.GetChildren()) if (c is Godot.Control ctl && Godot.UIElements.ClassListContains(ctl, "unity-base-field__input")) return ctl;
+            return null;
+        }
+        internal static Godot.Control OuterOf(Godot.Control c)
+        {
+            var p = c.GetParent() as Godot.Control;
+            return p != null && IsFieldRow(p) && FieldIn(p) == c ? p : c;
+        }
+        internal Godot.Control outer => OuterOf(control);
+
+        public VisualElement parent => Wrap(outer.GetParent() as Godot.Control);
         public int childCount => ChildControls(contentContainer.control).Count();
         public VisualElement this[int index] => Wrap(ChildControls(contentContainer.control).ElementAt(index));
 
         static IEnumerable<Godot.Control> ChildControls(Godot.Node node)
+        {
+            foreach (var c in node.GetChildren())
+            {
+                if (!(c is Godot.Control ctl)) continue;
+                if (IsFieldRow(ctl)) { var field = FieldIn(ctl); if (field != null) yield return field; }
+                else yield return ctl;
+            }
+        }
+
+        static IEnumerable<Godot.Control> RawChildren(Godot.Node node)
         {
             foreach (var c in node.GetChildren()) if (c is Godot.Control ctl) yield return ctl;
         }
@@ -153,18 +188,21 @@ namespace UnityEngine.UIElements
             if (child == null) throw new ArgumentNullException(nameof(child));
             child.RemoveFromHierarchy();
             var host = contentContainer.control;
-            host.AddChild(child.control);
+            host.AddChild(child.outer);
             var existing = ChildControls(host).ToList();
             existing.Remove(child.control);
-            if (index < existing.Count) host.MoveChild(child.control, existing[index].GetIndex());
-            if (child.control.IsInsideTree()) Godot.UIElements.Restyle(child.control);
+            if (index < existing.Count) host.MoveChild(child.outer, OuterOf(existing[index]).GetIndex());
+            child.OnAttached(this);
+            if (child.control.IsInsideTree()) Godot.UIElements.Restyle(child.outer);
         }
-        public void Remove(VisualElement child) { if (child != null && child.control.GetParent() == contentContainer.control) contentContainer.control.RemoveChild(child.control); }
+        // Lets a control react to getting a parent (a RadioButton joins the group it is added to).
+        internal virtual void OnAttached(VisualElement newParent) { }
+        public void Remove(VisualElement child) { if (child != null && child.outer.GetParent() == contentContainer.control) contentContainer.control.RemoveChild(child.outer); }
         public void RemoveAt(int index) => Remove(this[index]);
-        public void Clear() { foreach (var c in ChildControls(contentContainer.control).ToList()) { contentContainer.control.RemoveChild(c); c.QueueFree(); } }
-        public void RemoveFromHierarchy() { control.GetParent()?.RemoveChild(control); }
-        public void BringToFront() { control.GetParent()?.MoveChild(control, -1); }
-        public void SendToBack() { control.GetParent()?.MoveChild(control, 0); }
+        public void Clear() { foreach (var c in ChildControls(contentContainer.control).ToList()) { var o = OuterOf(c); contentContainer.control.RemoveChild(o); o.QueueFree(); } }
+        public void RemoveFromHierarchy() { outer.GetParent()?.RemoveChild(outer); }
+        public void BringToFront() { outer.GetParent()?.MoveChild(outer, -1); }
+        public void SendToBack() { outer.GetParent()?.MoveChild(outer, 0); }
         public bool Contains(VisualElement child) { for (var e = child; e != null; e = e.parent) if (e == this) return true; return false; }
         public VisualElement panel => control.IsInsideTree() ? this : null;
 
@@ -178,13 +216,14 @@ namespace UnityEngine.UIElements
 
         internal IEnumerable<VisualElement> Descendants()
         {
+            // Walks the raw tree; a field row is skipped but its caption and field are visited.
             var stack = new Stack<Godot.Control>();
-            foreach (var c in ChildControls(control).Reverse()) stack.Push(c);
+            foreach (var c in RawChildren(control).Reverse()) stack.Push(c);
             while (stack.Count > 0)
             {
                 var c = stack.Pop();
-                yield return Wrap(c);
-                foreach (var ch in ChildControls(c).Reverse()) stack.Push(ch);
+                if (!IsFieldRow(c)) yield return Wrap(c);
+                foreach (var ch in RawChildren(c).Reverse()) stack.Push(ch);
             }
         }
 

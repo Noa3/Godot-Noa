@@ -418,6 +418,15 @@ uniform float diffuse_strength : hint_range(0.0, 2.0, 0.01) = 1.0;
 uniform float scatter : hint_range(0.0, 1.0, 0.01) = 0.5;
 uniform float shadow_leak : hint_range(0.0, 1.0, 0.01) = 0.0;
 
+group_uniforms strand_variation;
+// Every strand gets its own brightness and highlight position (from UV.x, which the mesh keeps constant per strand), so that
+// neighboring strands do not all shine alike.
+uniform float strand_variation : hint_range(0.0, 1.0, 0.01) = 0.0;
+// Occlusion baked into COLOR.a (1 = open, 0 = buried in the hair), for example from the strand density around each vertex.
+// It darkens all strand lighting and the ambient light; real strand shadows are far too fine for a shadow map.
+uniform float occlusion_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
+uniform float occlusion_power : hint_range(0.5, 4.0, 0.05) = 1.5;
+
 group_uniforms strand_shape;
 uniform float strand_width = 0.00028;
 uniform float tip_width_scale : hint_range(0.0, 1.0, 0.01) = 0.1;
@@ -427,11 +436,18 @@ uniform bool tip_at_v_one = true;
 varying vec3 strand_tangent_view;
 varying float strand_t;
 varying float strand_coverage;
+varying float strand_id;
+varying float strand_occlusion;
 
 void vertex() {
 	float t = tip_at_v_one ? UV.y : 1.0 - UV.y;
 	strand_t = t;
 	strand_coverage = 1.0;
+	strand_id = UV.x;
+	strand_occlusion = 1.0;
+	if (occlusion_strength > 0.0) {
+		strand_occlusion = pow(clamp(mix(1.0, COLOR.a, occlusion_strength), 0.0, 1.0), occlusion_power);
+	}
 	if (min_width_pixels > 0.0) {
 		// Ribbons thinner than min_width_pixels are widened to it and made see-through by the same ratio, so that the strand keeps
 		// its coverage (its mean brightness) but no longer breaks up into single pixels. Needs TANGENT = strand direction (model space) and UV2.x = +1 on the ribbon side that lies in the direction of cross(TANGENT, NORMAL), -1 on the other.
@@ -475,7 +491,12 @@ void fragment() {
 	}
 	float root = 1.0 - smoothstep(0.0, max(root_length, 0.001), strand_t);
 	base *= mix(vec3(1.0), root_color.rgb, root * root_darkening);
+	if (strand_variation > 0.0) {
+		base *= mix(1.0, 0.35 + 1.3 * fract(strand_id * 91.7 + 0.31), strand_variation);
+	}
 	ALBEDO = base;
+	AO = strand_occlusion;
+	AO_LIGHT_AFFECT = 0.0;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 	ALPHA = strand_coverage;
@@ -512,6 +533,10 @@ void light() {
 	// Longitudinal widths and shifts: R is the shifted primary highlight, TT passes through the strand, TRT is the tinted secondary highlight.
 	float beta = mix(0.035, 0.35, primary_roughness);
 	float alpha = radians(cuticle_tilt_degrees);
+	if (strand_variation > 0.0) {
+		// Each strand tilts its cuticle a little differently, which moves its highlight along the strand.
+		alpha *= 1.0 + 1.2 * strand_variation * (fract(strand_id * 53.3 + 0.77) - 0.5);
+	}
 	float m_r = gaussian(beta, theta_h + 2.0 * alpha);
 	float m_tt = gaussian(0.5 * beta, theta_h - alpha);
 	float m_trt = gaussian(2.0 * beta, theta_h - 4.0 * alpha);
@@ -532,6 +557,7 @@ void light() {
 	spec += a_tt * m_tt * n_tt * transmission_strength;
 	spec += a_trt * m_trt * n_trt * secondary_strength;
 	spec *= inv_cos2 * cos_i;
+	atten *= strand_occlusion;
 	SPECULAR_LIGHT += spec * LIGHT_COLOR * atten / PI;
 
 	// Soft body of the hair (multiple scattering between strands): Kajiya-Kay term lifted towards 1 by `scatter`, wrapped a little around the strand.

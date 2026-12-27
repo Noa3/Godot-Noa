@@ -94,10 +94,28 @@ func _gradient() -> ImageTexture:
 			img.set_pixel(x, y, Color(g, g, g))
 	return ImageTexture.create_from_image(img)
 
+# A flat sky instead of a background colour: the rasterizer reflects a sky but not a background colour (reflection source
+# "background" with a colour reflects nothing there), so a colour made the cornea's mirror image appear in PT only.
+func _set_background(p_grey: float) -> void:
+	var sky_material := ProceduralSkyMaterial.new()
+	var c := Color(p_grey, p_grey, p_grey)
+	sky_material.sky_top_color = c
+	sky_material.sky_horizon_color = c
+	sky_material.ground_horizon_color = c
+	sky_material.ground_bottom_color = c
+	sky_material.sky_curve = 0.0001
+	sky_material.ground_curve = 0.0001
+	sky_material.sun_angle_max = 0.0
+	sky_material.sun_curve = 0.0001
+	var sky := Sky.new()
+	sky.sky_material = sky_material
+	_env.background_mode = Environment.BG_SKY
+	_env.sky = sky
+
 func _apply(v: String) -> void:
 	var mat := EyeMaterial.new()
 	_eye.rotation_degrees = Vector3.ZERO
-	_env.background_color = Color(0.1, 0.1, 0.1)
+	_set_background(0.1)
 	match v:
 		"iris_tex":
 			mat.set_shader_parameter("iris_texture", _checker())
@@ -118,7 +136,7 @@ func _apply(v: String) -> void:
 			_eye.rotation_degrees = Vector3(0, 50, 0)
 			mat.set_shader_parameter("cornea_refraction_index", 1.34)
 		"cornea_gloss":
-			_env.background_color = Color(0.9, 0.9, 0.9)
+			_set_background(0.9)
 	_eye.material_override = mat
 
 # Mean linear luminance over a screen disc.

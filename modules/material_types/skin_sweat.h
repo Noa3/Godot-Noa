@@ -31,7 +31,9 @@
 #pragma once
 
 #include "core/math/random_pcg.h"
+#include "core/math/vector3i.h"
 #include "core/object/worker_thread_pool.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "scene/3d/node_3d.h"
 #include "scene/resources/image_texture.h"
@@ -86,6 +88,9 @@ private:
 	LocalVector<Vector2> UV;
 	LocalVector<int> IDX;
 	LocalVector<Vector3> tu, tv, tn;
+	// Where two islands of the UV2 layout meet on the skin (same place in 3D, different place in UV): the triangle and edge on the other side.
+	LocalVector<int> seam_tri, seam_edge, weld;
+	int seam_crossings = 0;
 	LocalVector<uint8_t> bad;
 	LocalVector<LocalVector<int>> grid;
 	int G = 128;
@@ -145,6 +150,8 @@ private:
 	void _cap(const Vector2 &p, float r_px, const Vector2 &dir0, float tail, float seed, float k);
 	void _compose();
 	void _compose_prepare();
+	Vector2 _uv_per_mm(int p_tri, const Vector3 &p_v) const;
+	bool _cross_seam(int p_tri, const Vector2 &p_from, const Vector2 &p_to, const Vector2 &p_duv, float p_mm, Vector2 &r_exit, Vector2 &r_pos, Vector2 &r_target, Vector2 &r_dir);
 	void _compose_work();
 	void _wait_compose();
 	static void _compose_task_static(void *p_self);

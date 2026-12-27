@@ -68,8 +68,18 @@ Vorher (alles auf dem Hauptthread): 1024: 34 ms, 2048: 65 + 6 ms, 4096: 139 + 30
 (dort lohnt eine geringere Aktualisierungsrate).
 `get_statistics()` liefert zusätzlich `avg_step_ms`, `avg_compose_ms`, `avg_upload_ms`.
 
-Streifen: Perlen und Drüsen werden nicht mehr dort gesetzt, wo das UV2-Layout gestreckt ist (Verhältnis der Texelachsen über 1,8),
+Streifen: Perlen und Drüsen werden nicht mehr dort gesetzt, wo das UV2-Layout gestreckt ist (Verhältnis der Texelachsen über 2,6; bei 1,8 blieb die Stirn mit ihren Falten fast leer),
 weil sie dort als kurze Striche erscheinen.
+
+### Nähte zwischen UV2-Inseln
+
+Das UV2-Layout des Kopfes besteht aus mehreren Inseln (Zylinder, Nase, Scheitel, Ohren). Wo ein Tropfen den Rand einer Insel erreicht,
+sucht die Simulation die Kante auf der anderen Seite (gleiche Position im 3D, andere im UV; beim Aufbau über zusammengeschweißte
+Eckpunkte gefunden), setzt den Tropfen an dieselbe Stelle der Kante, übernimmt die 3D-Richtung und die restliche Strecke, und er läuft
+weiter. Masse und Größe bleiben gleich (Größe in mm, die Karte rechnet pro Texel um). Gibt es keine Fortsetzung (Rand der Haut oder
+ein übersprungenes Dreieck), verschwindet der Tropfen wie vorher. `get_statistics()["seam_crossings"]` zählt die Übergänge.
+Grenze: ein großer Tropfen auf der Naht wird dort an der Inselkante abgeschnitten (die Kappe wird nur auf einer Seite gezeichnet).
+Test: `tests/skin_sweat_seam` (Wand mit und ohne Schnitt, gleich viel Nässe unterhalb des Schnitts).
 
 ## Pfadverfolgung
 

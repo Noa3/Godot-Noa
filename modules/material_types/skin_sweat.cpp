@@ -87,6 +87,81 @@ Vector3 SkinSweat::_downhill(int p_tri, const Vector3 &p_down) const {
 	return Vector3(gu / gl, gv / gl, gl);
 }
 
+// UV displacement per mm of travel for a 3D direction lying in (or projected onto) the triangle.
+Vector2 SkinSweat::_uv_per_mm(int p_tri, const Vector3 &p_v) const {
+	const Vector3 &n = tn[p_tri];
+	Vector3 v = p_v - n * n.dot(p_v);
+	float a00 = tu[p_tri].dot(tu[p_tri]);
+	float a01 = tu[p_tri].dot(tv[p_tri]);
+	float a11 = tv[p_tri].dot(tv[p_tri]);
+	float b0 = tu[p_tri].dot(v);
+	float b1 = tv[p_tri].dot(v);
+	float det = a00 * a11 - a01 * a01;
+	if (Math::abs(det) < 1e-12f) {
+		return Vector2();
+	}
+	return Vector2((b0 * a11 - b1 * a01) / det, (a00 * b1 - a01 * b0) / det);
+}
+
+// A drop that runs off the edge of an island carries on on the island that continues the skin there: same place on the edge,
+// same direction in 3D, same remaining distance. All positions in texels, p_duv in UV per mm, p_mm = length of the step.
+bool SkinSweat::_cross_seam(int p_tri, const Vector2 &p_from, const Vector2 &p_to, const Vector2 &p_duv, float p_mm, Vector2 &r_exit, Vector2 &r_pos, Vector2 &r_target, Vector2 &r_dir) {
+	Vector2 f = p_from / float(size), t = p_to / float(size);
+	Vector2 d = t - f;
+	float best = 2.0f;
+	int be = -1;
+	float ba = 0.0f;
+	for (int e = 0; e < 3; e++) {
+		if (seam_tri[p_tri * 3 + e] < 0) {
+			continue;
+		}
+		const Vector2 &A = UV[IDX[p_tri * 3 + e]];
+		const Vector2 &B = UV[IDX[p_tri * 3 + (e + 1) % 3]];
+		Vector2 eB = B - A;
+		float den = d.x * eB.y - d.y * eB.x;
+		if (Math::abs(den) < 1e-14f) {
+			continue;
+		}
+		Vector2 w = A - f;
+		float s = (w.x * eB.y - w.y * eB.x) / den;
+		float a = (w.x * d.y - w.y * d.x) / den;
+		if (s >= -1e-4f && s <= 1.0001f && a >= -1e-4f && a <= 1.0001f && s < best) {
+			best = s;
+			be = e;
+			ba = CLAMP(a, 0.0f, 1.0f);
+		}
+	}
+	if (be < 0) {
+		return false;
+	}
+	int t2 = seam_tri[p_tri * 3 + be];
+	int e2 = seam_edge[p_tri * 3 + be];
+	if (bad[t2]) {
+		return false;
+	}
+	int va = IDX[p_tri * 3 + be];
+	int a2 = IDX[t2 * 3 + e2], b2 = IDX[t2 * 3 + (e2 + 1) % 3];
+	if (weld[a2] != weld[va]) {
+		SWAP(a2, b2); // the other triangle runs along the shared edge the other way round
+	}
+	Vector2 q = UV[a2] + (UV[b2] - UV[a2]) * ba;
+	Vector3 dir3 = tu[p_tri] * p_duv.x + tv[p_tri] * p_duv.y;
+	Vector2 duv2 = _uv_per_mm(t2, dir3);
+	if (duv2.length_squared() < 1e-14f) {
+		return false;
+	}
+	Vector2 c2 = (UV[IDX[t2 * 3]] + UV[IDX[t2 * 3 + 1]] + UV[IDX[t2 * 3 + 2]]) / 3.0f;
+	Vector2 inward = (c2 - q).normalized();
+	float rem = (1.0f - best) * p_mm;
+	r_exit = (f + d * best) * float(size);
+	r_pos = q * float(size) + inward * 0.8f;
+	Vector2 tg = r_pos + duv2 * rem * float(size);
+	r_target = _find_tri(tg / float(size)) >= 0 ? tg : r_pos;
+	r_dir = duv2.normalized();
+	seam_crossings++;
+	return true;
+}
+
 float SkinSweat::_lookup(const LocalVector<uint8_t> &p_map, const Vector2 &p) const {
 	int x = CLAMP(int(p.x), 0, size - 1);
 	int y = CLAMP(int(p.y), 0, size - 1);
@@ -109,7 +184,7 @@ bool SkinSweat::_spot_ok(const Vector2 &p) const {
 		return false;
 	}
 	float lu = tu[t].length(), lv = tv[t].length();
-	return MAX(lu, lv) < 1.8f * MIN(lu, lv);
+	return MAX(lu, lv) < 2.6f * MIN(lu, lv);
 }
 
 float SkinSweat::_hash(int x, int y) const {
@@ -331,23 +406,39 @@ void SkinSweat::_step(double dt, const Vector3 &p_down) {
 				Vector2 duv = Vector2(dh.x, dh.y).rotated(wander);
 				dr.dir = duv.normalized();
 				Vector2 np = p + duv * s * float(size);
+				// Running off an island: carry on on the island that continues the skin there (if there is none, the drop is gone).
+				bool crossed = false;
+				Vector2 x_exit, x_pos, x_target, x_dir;
 				if (_find_tri(np / float(size)) < 0) {
-					dr.mass = 0.0f; // left the skin that is simulated
-					continue;
+					if (!_cross_seam(t, p, np, duv, s, x_exit, x_pos, x_target, x_dir)) {
+						dr.mass = 0.0f; // left the skin that is simulated
+						continue;
+					}
+					crossed = true;
 				}
 				float trail_r = CLAMP(0.8f * r, 0.25f, 1.1f) / mm_per_texel;
-				int steps = MAX(int(p.distance_to(np) / MAX(trail_r * 0.4f, 0.5f)), 1);
-				for (int q = 0; q < steps; q++) {
-					Vector2 sp = p.lerp(np, (q + 1.0f) / steps);
-					_stamp_trail(sp, trail_r);
-					if (_rand() < 0.05f * trail_r * mm_per_texel * 3.0f && _spot_ok(sp)) {
-						Vector2 side = Vector2(-dr.dir.y, dr.dir.x) * Math::lerp(-1.6f, 1.6f, _rand()) * trail_r;
-						Bead b;
-						b.pos = sp + side;
-						float rb = MAX(Math::lerp(0.05f, 0.14f, _rand()), 2.0f * mm_per_texel);
-						b.mass = rb * rb * rb;
-						beads.push_back(b);
+				auto run_trail = [&](const Vector2 &p_a, const Vector2 &p_b) {
+					int steps = MAX(int(p_a.distance_to(p_b) / MAX(trail_r * 0.4f, 0.5f)), 1);
+					for (int q = 0; q < steps; q++) {
+						Vector2 sp = p_a.lerp(p_b, (q + 1.0f) / steps);
+						_stamp_trail(sp, trail_r);
+						if (_rand() < 0.05f * trail_r * mm_per_texel * 3.0f && _spot_ok(sp)) {
+							Vector2 side = Vector2(-dr.dir.y, dr.dir.x) * Math::lerp(-1.6f, 1.6f, _rand()) * trail_r;
+							Bead b;
+							b.pos = sp + side;
+							float rb = MAX(Math::lerp(0.05f, 0.14f, _rand()), 2.0f * mm_per_texel);
+							b.mass = rb * rb * rb;
+							beads.push_back(b);
+						}
 					}
+				};
+				if (crossed) {
+					run_trail(p, x_exit);
+					dr.dir = x_dir;
+					run_trail(x_pos, x_target);
+					np = x_target;
+				} else {
+					run_trail(p, np);
 				}
 				dr.pos = np;
 				m -= 0.03f * s;
@@ -694,6 +785,54 @@ bool SkinSweat::_setup() {
 			}
 		}
 	}
+	// Welded vertex ids (position), then the edges that two triangles share in 3D but not in UV.
+	weld.resize(P.size());
+	HashMap<Vector3i, int> wmap;
+	for (uint32_t i = 0; i < P.size(); i++) {
+		Vector3i k(int(Math::round(P[i].x * 100.0f)), int(Math::round(P[i].y * 100.0f)), int(Math::round(P[i].z * 100.0f)));
+		HashMap<Vector3i, int>::Iterator it = wmap.find(k);
+		if (it) {
+			weld[i] = it->value;
+		} else {
+			int id = wmap.size();
+			wmap.insert(k, id);
+			weld[i] = id;
+		}
+	}
+	seam_tri.resize(size_t(nt) * 3);
+	seam_edge.resize(size_t(nt) * 3);
+	for (uint32_t i = 0; i < seam_tri.size(); i++) {
+		seam_tri[i] = -1;
+		seam_edge[i] = -1;
+	}
+	HashMap<uint64_t, int> emap;
+	for (uint32_t t = 0; t < nt; t++) {
+		for (int e = 0; e < 3; e++) {
+			uint32_t w0 = weld[IDX[t * 3 + e]], w1 = weld[IDX[t * 3 + (e + 1) % 3]];
+			if (w0 == w1) {
+				continue;
+			}
+			uint64_t key = (uint64_t(MIN(w0, w1)) << 32) | uint64_t(MAX(w0, w1));
+			HashMap<uint64_t, int>::Iterator it = emap.find(key);
+			if (!it) {
+				emap.insert(key, int(t * 3 + e));
+				continue;
+			}
+			int o = it->value;
+			int t2 = o / 3, e2 = o % 3;
+			// the same edge in UV on both sides = no seam
+			Vector2 a1 = UV[IDX[t * 3 + e]], b1 = UV[IDX[t * 3 + (e + 1) % 3]];
+			Vector2 a2 = UV[IDX[t2 * 3 + e2]], b2 = UV[IDX[t2 * 3 + (e2 + 1) % 3]];
+			bool same = (a1.distance_squared_to(a2) < 1e-12f && b1.distance_squared_to(b2) < 1e-12f) || (a1.distance_squared_to(b2) < 1e-12f && b1.distance_squared_to(a2) < 1e-12f);
+			if (!same) {
+				seam_tri[t * 3 + e] = t2;
+				seam_edge[t * 3 + e] = e2;
+				seam_tri[t2 * 3 + e2] = int(t);
+				seam_edge[t2 * 3 + e2] = e;
+			}
+		}
+	}
+	seam_crossings = 0;
 	if (n_l == 0) {
 		ERR_PRINT("SkinSweat: no usable triangles in UV2 (all overlap or are degenerate).");
 		return false;
@@ -836,6 +975,7 @@ Dictionary SkinSweat::get_statistics() const {
 	d["largest_drop_radius_mm"] = biggest;
 	d["time"] = sim_time;
 	d["mm_per_texel"] = mm_per_texel;
+	d["seam_crossings"] = seam_crossings;
 	d["avg_step_ms"] = n_step ? t_step_us / 1000.0 / n_step : 0.0;
 	d["avg_compose_ms"] = n_compose ? t_compose_us / 1000.0 / n_compose : 0.0;
 	d["avg_upload_ms"] = n_upload ? t_upload_us / 1000.0 / n_upload : 0.0;

@@ -15,7 +15,7 @@
 		<method name="get_statistics" qualifiers="const">
 			<return type="Dictionary" />
 			<description>
-				Returns [code]beads[/code], [code]drops[/code], [code]largest_drop_radius_mm[/code], [code]time[/code] (seconds simulated), [code]mm_per_texel[/code], and the average time per simulation step, per map compose (on a worker thread) and per upload to the GPU in milliseconds ([code]avg_step_ms[/code], [code]avg_compose_ms[/code], [code]avg_upload_ms[/code]).
+				Returns [code]beads[/code], [code]drops[/code], [code]largest_drop_radius_mm[/code], [code]time[/code] (seconds simulated), [code]mm_per_texel[/code], [code]seam_crossings[/code] (drops that ran over a seam between two islands of the UV2 layout), and the average time per simulation step, per map compose (on a worker thread) and per upload to the GPU in milliseconds ([code]avg_step_ms[/code], [code]avg_compose_ms[/code], [code]avg_upload_ms[/code]).
 			</description>
 		</method>
 		<method name="get_sweat_texture" qualifiers="const">

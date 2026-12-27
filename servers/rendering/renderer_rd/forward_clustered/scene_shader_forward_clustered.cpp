@@ -417,7 +417,7 @@ void SceneShaderForwardClustered::ShaderData::set_code_rt(const String &p_code_r
 	rt->uses_depth_prepass_alpha = local_uses_depth_prepass_alpha;
 	rt->uses_blend_alpha = blend_mode_uses_blend_alpha(BlendMode(rt->blend_mode));
 	// Strand hair coverage is stochastic (alpha hash in the any-hit shader), not a peeled transparent layer.
-	rt->force_opaque = local_rt_force_opaque || local_rt_strand_hair;
+	rt->force_opaque = local_rt_force_opaque; // bisect A: strand hair not forced opaque
 	rt->force_transparent = local_rt_force_transparent;
 
 	rt->uses_screen_texture = rt_gen_code.uses_screen_texture;

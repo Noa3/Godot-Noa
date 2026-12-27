@@ -316,7 +316,7 @@
 		<member name="application/boot_splash/image" type="String" setter="" getter="" default="&quot;&quot;">
 			Path to an image used as the boot splash. If left empty, the default Godot Engine splash will be displayed instead.
 			[b]Note:[/b] Only effective if [member application/boot_splash/show_image] is [code]true[/code].
-			[b]Note:[/b] The supported formats are PNG and SVG. An SVG is rasterised at the real window size, so it stays sharp on every display; with [member application/boot_splash/stretch_mode] set to disabled it is drawn at its own size. If the SVG module is left out of an export template, the exporter stores a rasterised copy of the SVG and that is used instead.
+			[b]Note:[/b] The supported formats are PNG and SVG. An SVG is rasterized at the real window size, so it stays sharp on every display; with [member application/boot_splash/stretch_mode] set to disabled it is drawn at its own size. If the SVG module is left out of an export template, the exporter stores a rasterized copy of the SVG and that is used instead.
 			[b]Note:[/b] The image will also show when opening the project in the editor. If you want to display the default splash image in the editor, add an empty override for [code]editor_hint[/code] feature.
 		</member>
 		<member name="application/boot_splash/minimum_display_time" type="int" setter="" getter="" default="0">
@@ -3273,6 +3273,10 @@
 		<member name="rendering/lightmapping/probe_capture/update_speed" type="float" setter="" getter="" default="15">
 			The framerate-independent update speed when representing dynamic object lighting from [LightmapProbe]s. Higher values make dynamic object lighting update faster. Higher values can prevent fast-moving objects from having "outdated" indirect lighting displayed on them, at the cost of possible flickering when an object moves from a bright area to a shaded area.
 			[b]Note:[/b] This property is only read when the project starts. To adjust the BVH build quality at runtime, use [method RenderingServer.lightmap_set_probe_capture_update_speed].
+		</member>
+		<member name="rendering/lights_and_shadows/area_light/shadow_penumbra_from_size" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the soft shadows of an [AreaLight3D] get the shape and size of its rectangle: the penumbra widens with the distance between occluder and receiver in proportion to [member AreaLight3D.area_size], wider along the longer side. If [code]false[/code], the penumbra only follows [member Light3D.light_size] (zero by default, so the shadow stays sharp however large the area is).
+			[b]Note:[/b] Only has an effect if [member Light3D.shadow_blur] is above zero and the positional shadow filter quality is a soft one ([member rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality]). Forward+ and Mobile only.
 		</member>
 		<member name="rendering/lights_and_shadows/contact_shadow/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], screen-space contact shadows are enabled. These catch small-scale shadows that shadow maps miss, such as foliage, crevices, and the contact points where objects meet surfaces. Contact shadows are also cast by objects that have their [member GeometryInstance3D.cast_shadow] property set to [constant GeometryInstance3D.SHADOW_CASTING_SETTING_OFF], which can be useful for performance reasons.

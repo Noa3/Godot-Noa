@@ -7,7 +7,7 @@ skin, lashes and the lid lines stay in step:
   upper lid skin (phi above the upper margin) is rotated down by UPPER degrees, lower lid skin (below the lower margin) up by LOWER degrees,
   with smooth weights towards the brow/cheek and towards the eye corners. Radius from the eye centre is kept, so nothing sinks into the eyeball.
 Positions and normals are written as sparse accessors (only the moved vertices), the file stays about as large as the source.
-Usage: blend_blink.py <in old_man.glb> <out old_man.glb> [upper_deg=28] [lower_deg=11]
+Usage: blend_blink.py <in old_man.glb> <out old_man.glb> [upper_deg=24] [lower_deg=8] [crease_shift_deg=-19]
 """
 import json
 import struct
@@ -25,38 +25,79 @@ def ss(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def angle_shift(p, upper, lower):
-    """Per-vertex rotation angle (radians) about the eye axis for positions p (n,3); also returns the eye centre per vertex."""
+_G = np.arange(-120.0, 120.5, 0.5)
+
+
+def _smooth(v, width_deg):
+    k = int(width_deg / 0.5) | 1
+    pad = np.pad(v, (k // 2, k // 2), mode="edge")
+    return np.convolve(pad, np.ones(k) / k, mode="valid")
+
+
+def shift_table(upper, lower, crease):
+    """Angle change (degrees) as a function of phi for the upper strip (lid margin at phi 0 goes to -upper, the fold at 22 deg to crease, the brow side fixed)
+    and the lower strip (lower margin at -25 goes up by lower)."""
+    du = _smooth(np.interp(_G, [0.0, 22.0, 50.0], [-upper, crease, 0.0]), 6.0)
+    dl = _smooth(np.interp(_G, [-50.0, -25.0], [0.0, lower]), 6.0)
+    return du, dl
+
+
+def deform(p, upper, lower, crease, tabs):
+    """Position-only closing function. The skin between the fold and the lid edge is moved along the eyeball (angle remap around the x axis through the
+    eye centre), both eye corners and everything from the brow up stay, the fold flattens, the lid gets the bulge of the cornea."""
+    du, dl = tabs
     side = np.where(p[:, 0] >= 0, 1.0, -1.0)
     c = np.stack([side * EYE[0], np.full(len(p), EYE[1]), np.full(len(p), EYE[2])], 1)
     d = p - c
+    dx = d[:, 0]
+    r = np.hypot(d[:, 1], d[:, 2])
     phi = np.degrees(np.arctan2(d[:, 1], d[:, 2]))
-    wx = 1.0 - ss(0.0115, 0.021, np.abs(d[:, 0]))
-    wr = 1.0 - ss(0.015, 0.028, np.hypot(d[:, 1], d[:, 2]))   # skin far from the eye (brow, cheek) moves little: the lid crease is about 2 cm out
-    wu = ss(-8.0, 0.0, phi) * (1.0 - ss(35.0, 80.0, phi))
-    wl = ss(-12.0, -22.0, phi) * (1.0 - ss(-50.0, -85.0, phi))
-    alpha = (np.radians(-upper) * wu + np.radians(lower) * wl) * wx * wr
-    return alpha, c
+    sx = 1.0 - ss(0.008, 0.0135, np.abs(dx))      # 0 at the eye corners: the lid line becomes a gentle curve
+    sx2 = 1.0 - ss(0.008, 0.020, np.abs(dx))
+    wr = 1.0 - ss(0.035, 0.055, r)
+    t = ss(-18.0, -6.0, phi)                       # 0 = lower lid, 1 = upper lid (the eye opening itself has no skin)
+    delta = (1 - t) * np.interp(phi, _G, dl) + t * np.interp(phi, _G, du)
+    phi2 = phi + delta * sx * wr
+    # skin of the fold flattens towards the eyeball; the lid in front of the cornea bulges
+    flat = ss(8.0, 20.0, phi) * (1.0 - ss(30.0, 60.0, phi)) * sx2
+    r2 = r - 0.0 * np.maximum(r - 0.0150, 0.0) * flat   # no flattening: hairs (Brows) share this function and would shrink with the relief; the fold keeps its shape
+    rho = np.hypot(dx, r2 * np.sin(np.radians(phi2)))
+    wup = ss(-8.0, 0.0, phi) * (1.0 - ss(14.0, 26.0, phi)) * sx
+    wlo = ss(-12.0, -22.0, phi) * (1.0 - ss(-34.0, -48.0, phi)) * sx
+    r2 = r2 + (0.0022 * (1.0 - ss(0.0, 0.0068, rho)) * wup + 0.0007 * wlo)
+    a = np.radians(phi2)
+    q = c.copy()
+    q[:, 0] = c[:, 0] + dx
+    q[:, 1] = c[:, 1] + r2 * np.sin(a)
+    q[:, 2] = c[:, 2] + r2 * np.cos(a)
+    return q
 
 
-def morph(p, n, upper, lower):
-    alpha, c = angle_shift(p, upper, lower)
-    d = p - c
-    ca, sa = np.cos(alpha), np.sin(alpha)
-    # rotation in the (z, y) plane: z' = z cos - y sin, y' = z sin + y cos
-    q = p.copy()
-    q[:, 2] = c[:, 2] + d[:, 2] * ca - d[:, 1] * sa
-    q[:, 1] = c[:, 1] + d[:, 2] * sa + d[:, 1] * ca
+def morph(p, n, upper, lower, crease):
+    tabs = shift_table(upper, lower, crease)
+    q = deform(p, upper, lower, crease, tabs)
+    # normals of the deformed surface: n' = normalize(J^-T n), J from finite differences of the same function
+    h = 2e-5
+    J = np.zeros((len(p), 3, 3))
+    for k in range(3):
+        e = np.zeros(3)
+        e[k] = h
+        J[:, :, k] = (deform(p + e, upper, lower, crease, tabs) - deform(p - e, upper, lower, crease, tabs)) / (2 * h)
+    det = np.linalg.det(J)
+    ok = np.abs(det) > 1e-6
     m = n.copy()
-    m[:, 2] = n[:, 2] * ca - n[:, 1] * sa
-    m[:, 1] = n[:, 2] * sa + n[:, 1] * ca
+    Jit = np.transpose(np.linalg.inv(np.where(ok[:, None, None], J, np.eye(3))), (0, 2, 1))
+    mm = np.einsum("nij,nj->ni", Jit, n)
+    mm /= np.linalg.norm(mm, axis=1, keepdims=True) + 1e-12
+    m[ok] = mm[ok]
     return q - p, m - n
 
 
 def main():
     src, dst = sys.argv[1], sys.argv[2]
-    upper = float(sys.argv[3]) if len(sys.argv) > 3 else 28.0
-    lower = float(sys.argv[4]) if len(sys.argv) > 4 else 11.0
+    upper = float(sys.argv[3]) if len(sys.argv) > 3 else 24.0
+    lower = float(sys.argv[4]) if len(sys.argv) > 4 else 8.0
+    crease = float(sys.argv[5]) if len(sys.argv) > 5 else -19.0   # change of the fold (phi 22 deg) in degrees, see shift_table
     raw = open(src, "rb").read()
     jl = struct.unpack("<I", raw[12:16])[0]
     j = json.loads(raw[20:20 + jl])
@@ -82,7 +123,7 @@ def main():
         prim = mesh["primitives"][0]
         p = read(prim["attributes"]["POSITION"]).astype(np.float64)
         n = read(prim["attributes"]["NORMAL"]).astype(np.float64) if "NORMAL" in prim["attributes"] else np.zeros_like(p)
-        dp, dn = morph(p, n, upper, lower)
+        dp, dn = morph(p, n, upper, lower, crease)
         idx = np.nonzero(np.abs(dp).max(1) > 1e-7)[0].astype(np.uint32)
         print(mesh["name"], "vertices", len(p), "moved", len(idx), "max move mm %.2f" % (np.abs(dp).max() * 1000))
         if len(idx) == 0:

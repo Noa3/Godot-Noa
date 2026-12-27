@@ -230,6 +230,7 @@ func _load_character(path: String) -> void:
 	var skin := _arg("skin", "std")
 	var skin_mat: Material = mats.skin_noa(_skin_opts()) if skin == "noa" else mats.skin_std(_skin_opts())
 	(_find("Head") as MeshInstance3D).set_surface_override_material(0, skin_mat)
+	mats.eye_cornea_roughness = float(_arg("cornea_rough", "0.04"))
 	var eye_mat: Material = mats.eye_noa() if _arg("eye", "std") == "noa" else mats.eye_std(_arg("clearcoat", "1") != "0")
 	(_find("Eye_L") as MeshInstance3D).set_surface_override_material(0, eye_mat)
 	(_find("Eye_R") as MeshInstance3D).set_surface_override_material(0, eye_mat)
@@ -398,8 +399,9 @@ func _add_strand_data(mi: MeshInstance3D) -> void:
 	arr[Mesh.ARRAY_TANGENT] = tan
 	arr[Mesh.ARRAY_TEX_UV2] = uv2
 	var mat := am.surface_get_material(0)
+	var bsh := am.surface_get_blend_shape_arrays(0)   # a mesh with morph targets (Brows in assets_v21_blink) must get them back, or the new surface is dropped (blend shape count mismatch) and the hair vanishes
 	am.clear_surfaces()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, bsh)
 	print("OLDMAN strand data ", mi.name, ": ", n, " cross-sections, ", mism, " with the second vertex on the -cross(t,n) side")
 	if mat:
 		am.surface_set_material(0, mat)
@@ -435,6 +437,10 @@ func _build_camera() -> void:
 			look = Vector3(0, 0.8949 - 0.115, 0)
 			var yaw := 30.0 if view == "v36three" else 0.0
 			pos = look + Vector3(sin(deg_to_rad(yaw)), 0.0, cos(deg_to_rad(yaw))) * 1.1
+		"eyes3":   # both eyes from the side (three-quarter), for the blink
+			look = Vector3(0.02, 0.79, 0.12)
+			pos = look + Vector3(sin(deg_to_rad(38.0)), 0.0, cos(deg_to_rad(38.0))) * 0.55
+			cam.fov = 9.0
 		"eyes":
 			look = Vector3(0, 0.79, 0.12)
 			pos = Vector3(0.0, 0.79, 0.62)
@@ -556,7 +562,27 @@ func _box_stats(img: Image, r: Rect2i) -> Vector2:
 	var m := s / maxf(k, 1)
 	return Vector2(m, sqrt(maxf(s2 / maxf(k, 1) - m * m, 0.0)))
 
+var _blink_series: Array = []
+var _blink_series_started := false
+
 func _finish() -> void:
+	if args.has("blink_series"):   # --blink_series=0,0.25,0.5,0.75,1: one picture per blink value in one run (out_path gets _b0.25 etc.)
+		if not _blink_series_started:
+			_blink_series_started = true
+			for v_ in String(_arg("blink_series", "0,1")).split(",", false):
+				_blink_series.append(float(v_))
+			rig.blink_override = _blink_series[0]
+			rig.apply(t)
+			frames = settle - 6
+			return
+		var cur := rig.blink_override
+		get_viewport().get_texture().get_image().save_png(out_path.get_basename() + "_b%.2f.png" % cur)
+		_blink_series.pop_front()
+		if _blink_series.size() > 0:
+			rig.blink_override = _blink_series[0]
+			rig.apply(t)
+			frames = settle - 6
+			return
 	var img := get_viewport().get_texture().get_image()
 	var err := img.save_png(out_path)
 	if img.get_size() == Vector2i(1050, 1320):   # the boxes of the PC comparison (FACE, SHIRT, HAIR TOP, BEARD)

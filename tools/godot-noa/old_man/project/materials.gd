@@ -133,6 +133,8 @@ func eye_std(clearcoat := true) -> BaseMaterial3D:
 	m.metallic_specular = 0.6
 	return m
 
+var eye_cornea_roughness := 0.04
+
 func eye_noa() -> Material:
 	var m = ClassDB.instantiate("EyeMaterial")
 	if m == null:
@@ -144,6 +146,7 @@ func eye_noa() -> Material:
 	m.set_shader_parameter("sclera_color", Color(1, 1, 1))
 	m.set_shader_parameter("pupil_size", 0.3)
 	m.set_shader_parameter("redness", 0.35)
+	m.set_shader_parameter("cornea_roughness", eye_cornea_roughness)   # the catchlight is the reflection of the softbox: a rougher cornea softens its edges
 	if has_tex("eye_sclera_shade.png"):   # PR 659: multiplier map for the sclera (corners, upper-lid shade, vessels); older builds only log a note
 		var has_param := false
 		if m.shader != null:

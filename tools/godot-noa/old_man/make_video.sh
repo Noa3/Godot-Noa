@@ -2,11 +2,11 @@
 # One command for the 15 s clip (1920x1080, 60 fps): slow push-in and orbit, breathing, head and eye movement from FaceRig, sweat from SkinSweat.
 # Usage: make_video.sh <godot editor binary> <assets dir> <out.mp4> [raster|pt] [spp]
 # Needs: a GodotN build with SkinSweat (PR 638/646) for the sweat, StrandHairMaterial (PR 624) for the hair; without them the clip still renders (std hair, no sweat).
-# Environment: LS (light scale, default 1.15), SWEAT (amount, default 0.7, 0 = off), HAIRFILL (default 0.3, 0 = off), CRF (default 14).
+# Environment: LS (light scale, default 1.15), SWEAT (amount, default 0.7, 0 = off), HAIRFILL (default 0 = off: the copied side strands read as a grey sheet over the temple; try 0.3 to test), CRF (default 14).
 set -eu
 GODOT=${1:?godot binary}; ASSETS=${2:?assets dir}; OUT=${3:?out.mp4}; MODE=${4:-raster}; SPP=${5:-16}
 SKINARGS=${SKINARGS:-}   # extra skin options for experiments, e.g. SKINARGS="--oil=0.6"
-LS=${LS:-1.15}; SWEAT=${SWEAT:-0.7}; HAIRFILL=${HAIRFILL:-0.3}; CRF=${CRF:-14}
+LS=${LS:-1.15}; SWEAT=${SWEAT:-0.7}; HAIRFILL=${HAIRFILL:-0}; CRF=${CRF:-14}
 HERE=$(cd "$(dirname "$0")" && pwd)
 TMP=$(mktemp -d)
 EXTRA=""

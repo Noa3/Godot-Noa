@@ -3297,6 +3297,9 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 	GLES3::MaterialStorage *material_storage = GLES3::MaterialStorage::get_singleton();
 	GLES3::Config *config = GLES3::Config::get_singleton();
 
+	// The buffer for runs of merged objects is replaced at the first run of every pass.
+	merged_buffer_orphaned = false;
+
 	GLuint prev_vertex_array_gl = 0;
 	GLuint prev_index_array_gl = 0;
 
@@ -3451,6 +3454,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 
 		// Following elements that look exactly the same are drawn together with one instanced draw call.
 		uint32_t run_count = 1;
+		uint32_t run_buffer_offset = 0;
 		if constexpr (p_pass_mode != PASS_MODE_MATERIAL && p_pass_mode != PASS_MODE_MOTION_VECTORS) {
 			if (merge_identical_instances && !shader->uses_object_data && _can_merge_instance(inst)) {
 				while (i + run_count < p_to_element && run_count < MAX_MERGED_INSTANCES) {
@@ -3488,6 +3492,10 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				}
 			}
 		}
+		if (run_count < merge_min_run) {
+			// Short runs cost more than they save (upload, switch to the instancing shader and back).
+			run_count = 1;
+		}
 		if (run_count > 1) {
 			// Upload the transforms of all objects of the run as per instance data, laid out like a MultiMesh.
 			merged_instance_data.resize(run_count * 12);
@@ -3508,11 +3516,24 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				dst[11] = t.origin.z;
 				dst += 12;
 			}
+			// All runs of one pass are appended to one buffer, which is replaced (orphaned) once at the start of the pass,
+			// so the driver does not have to allocate storage for every run or wait for draws of the last frame.
 			if (merged_instance_buffer == 0) {
 				glGenBuffers(1, &merged_instance_buffer);
 			}
 			glBindBuffer(GL_ARRAY_BUFFER, merged_instance_buffer);
-			glBufferData(GL_ARRAY_BUFFER, run_count * 12 * sizeof(float), merged_instance_data.ptr(), GL_STREAM_DRAW);
+			const uint32_t run_bytes = run_count * 12 * sizeof(float);
+			if (!merged_buffer_orphaned || merged_buffer_offset + run_bytes > merged_buffer_size) {
+				if (run_bytes * 2 > merged_buffer_size) {
+					merged_buffer_size = MAX(run_bytes * 2, merged_buffer_size);
+				}
+				glBufferData(GL_ARRAY_BUFFER, merged_buffer_size, nullptr, GL_STREAM_DRAW);
+				merged_buffer_offset = 0;
+				merged_buffer_orphaned = true;
+			}
+			glBufferSubData(GL_ARRAY_BUFFER, merged_buffer_offset, run_bytes, merged_instance_data.ptr());
+			run_buffer_offset = merged_buffer_offset;
+			merged_buffer_offset += run_bytes;
 		}
 
 		// TODOS
@@ -4194,7 +4215,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 
 			if (run_count > 1) {
 				// Run of identical objects, one instanced draw call.
-				mesh_storage->multimesh_vertex_attrib_setup(merged_instance_buffer, 12, false, false, 12);
+				mesh_storage->multimesh_vertex_attrib_setup(merged_instance_buffer, 12, false, false, 12, run_buffer_offset);
 
 				if (use_wireframe) {
 					glDrawElementsInstanced(GL_LINES, count, GL_UNSIGNED_INT, nullptr, run_count);
@@ -4808,6 +4829,7 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 	cull_argument.set_page_pool(&cull_argument_pool);
 
 	merge_identical_instances = GLOBAL_GET("rendering/limits/opengl/merge_identical_instances");
+	merge_min_run = MAX(2, (int)GLOBAL_GET("rendering/limits/opengl/merge_min_run_length"));
 	linear_additive_sum = GLOBAL_GET("rendering/gl_compatibility/linear_shadowed_light_sum");
 	wide_glow = GLOBAL_GET("rendering/gl_compatibility/hdr_look");
 	hdr_sky_light = wide_glow && config->float_texture_supported;

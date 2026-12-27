@@ -38,3 +38,5 @@ Empfehlung: Teilfix einschalten (Standard später auf an, wenn auf dem PC bestä
 ## Prüfen
 
 Testprojekt `tests/compat_light_sum` (Ebene plus Lichter, Mittelpixel auslesen). Mit `--sun=1|0|none --sun2=… --omni=N --omni_shadow=1 --tonemap=N --fog=1 --transparent=1` in Compat und Forward+ ausführen und die Zeile `PIXEL` vergleichen.
+
+With `rendering/gl_compatibility/hdr_look` on, the first shadowed light is summed linearly as well, even when this setting is off (see `COMPAT_HDR_LOOK.md`).

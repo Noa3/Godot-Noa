@@ -43,6 +43,7 @@ static func look(parent: Node, preset: String = "studio", options: Dictionary = 
 				env.background_energy_multiplier = 4.0
 			else:
 				mat.set_shader_parameter("radiance_scale", 1.0)
+				mat.set_shader_parameter("encode_srgb", _is_compatibility())
 			env.sky = Sky.new()
 			env.sky.sky_material = mat
 			# The lights of the "room" are hidden behind a plain colour: a BG_SKY background could not be
@@ -148,9 +149,10 @@ static func _compat_srgb_value(linear: float) -> float:
 	return (low + high) * 0.5
 
 
-const COMPAT_DAY_EXPOSURE := 0.7 # Compatibility lights the sun-lit ground brighter than Forward+; the sky shader makes up for it
+const COMPAT_DAY_EXPOSURE := 0.94 # Compatibility lights the sun-lit ground brighter than Forward+; the sky shader makes up for it
 const POINT_CELL := 0.35 # metres: size of the cells in which the points are counted
-const POINT_OVERLAP := 0.02 # points on one pixel per point in a cell
+const POINT_OVERLAP := 0.1 # points on one pixel per point in a cell
+const POINT_SPARSE := 4.0 # sparse regions (outer stars) hardly overlap: this many of them are ignored
 
 
 static func _is_compatibility() -> bool:
@@ -369,7 +371,7 @@ static func points(parent: Node, positions: PackedVector3Array, colors: PackedCo
 	if exact_srgb:
 		# Compatibility adds the sRGB values of overlapping points: tell the shader how many points share a spot.
 		for i in positions.size():
-			uvs[i].y = maxf(1.0, float(cells[Vector3i((positions[i] / POINT_CELL).floor())]) * POINT_OVERLAP)
+			uvs[i].y = maxf(1.0, float(cells[Vector3i((positions[i] / POINT_CELL).floor())]) * POINT_OVERLAP - POINT_SPARSE)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = positions

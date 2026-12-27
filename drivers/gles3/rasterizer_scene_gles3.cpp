@@ -3305,6 +3305,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				}
 				if (wide_glow) {
 					base_spec_constants |= SceneShaderGLES3::CLEARCOAT_IBL;
+					base_spec_constants |= SceneShaderGLES3::AERIAL_FOG_SKY;
 				}
 			}
 			glBindTexture(GL_TEXTURE_CUBE_MAP, texture_to_bind);
@@ -4708,8 +4709,10 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 
 	cull_argument.set_page_pool(&cull_argument_pool);
 
-	linear_additive_sum = GLOBAL_GET("rendering/gl_compatibility/linear_shadowed_light_sum");
 	wide_glow = GLOBAL_GET("rendering/gl_compatibility/hdr_look");
+	// The HDR look also adds the first shadowed light to the base light while both are linear: with a spot or omni light in the scene
+	// a lit surface is otherwise about 1.7 times too bright and the glow then picks that up.
+	linear_additive_sum = wide_glow || bool(GLOBAL_GET("rendering/gl_compatibility/linear_shadowed_light_sum"));
 	hdr_sky_light = wide_glow && config->float_texture_supported;
 
 	// Quality settings.

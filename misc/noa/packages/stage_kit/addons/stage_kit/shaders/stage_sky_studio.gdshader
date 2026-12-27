@@ -22,6 +22,8 @@ float soft_box(vec3 d, vec3 c, vec3 up, vec2 size, float soft) {
 // would flatten the soft boxes. The sky is written divided by radiance_scale and Stage.look multiplies the
 // light of the sky by the same number again (background_energy_multiplier). Only Compatibility needs it.
 uniform float radiance_scale = 4.0;
+// Compatibility with hdr_look decodes the colour of a sky shader as sRGB before it lights the scene: Stage sets this there.
+uniform bool encode_srgb = false;
 
 void sky() {
 	vec3 d = EYEDIR;
@@ -37,4 +39,7 @@ void sky() {
 	col += vec3(0.8, 0.8, 0.85) * soft_box(d, normalize(vec3(0.0, 0.1, 1.0)), vec3(0.0, 1.0, 0.0), vec2(1.6, 0.8), 0.8);
 	col += vec3(1.0, 0.9, 0.8) * soft_box(d, vec3(0.0, -1.0, 0.0), vec3(0.0, 0.0, 1.0), vec2(1.3, 1.3), 0.8);
 	COLOR = col * energy / radiance_scale;
+	if (encode_srgb) {
+		COLOR = max(vec3(1.055) * pow(max(COLOR, vec3(0.0)), vec3(0.416666667)) - vec3(0.055), vec3(0.0));
+	}
 }

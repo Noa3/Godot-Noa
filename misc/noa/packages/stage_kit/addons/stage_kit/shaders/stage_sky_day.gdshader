@@ -41,7 +41,7 @@ void sky() {
 	if (!AT_CUBEMAP_PASS) {
 		COLOR *= view_gain;
 	}
-	if (encode_srgb && !AT_CUBEMAP_PASS) { // lighting (cubemap pass) stays linear
+	if (encode_srgb) { // the engine decodes it again, also for the cubemap that lights the scene
 		COLOR = max(vec3(1.055) * pow(max(COLOR, vec3(0.0)), vec3(0.416666667)) - vec3(0.055), vec3(0.0));
 	}
 }

@@ -62,6 +62,19 @@ construction:
 * **Fallback**: without `EXT_color_buffer_float` (some old mobile GPUs, rare on WebGL2) the sky stays RGB10_A2 and
   only the wide glow is used. With the setting off nothing changes at all, including memory.
 
+## More things `hdr_look` changes
+
+- **Shadowed lights are summed in linear space.** Additive light passes (the spot and omni lights with shadows) were
+  added to the sRGB-encoded scene buffer, which made the lit surface about 1.7 times too bright once glow is on. With
+  `hdr_look` the first shadowed light is summed linearly (it switches on `linear_shadowed_light_sum`, see
+  `COMPAT_LIGHT_SUM.md`).
+- **Aerial perspective of the fog** (`fog_aerial_perspective`) is evaluated like in Forward+: the fog takes the colour of
+  the sky radiance cubemap in the viewing direction. Without `hdr_look` the setting still has no effect.
+- **Sky shaders must write sRGB.** The engine decodes the `COLOR` of a sky shader with `srgb_to_linear` in every pass,
+  also the pass that fills the radiance cubemap, so a sky shader that writes linear values makes reflections and
+  ambient light far too dark (a metal floor reflected black, water had no sky in it). Encode the colour at the end of
+  `sky()` when running in Compatibility (Stage Kit's `stage_sky_day` and `stage_sky_studio` have an `encode_srgb` uniform).
+
 ## Stage Kit
 
 `Stage` reads the setting. With it off, Stage keeps its workarounds (studio sky written at a quarter and

@@ -20,6 +20,7 @@ USE_SUN_SCATTER = false
 USE_RADIANCE_MAP = true
 RADIANCE_IS_LINEAR = false
 CLEARCOAT_IBL = false
+AERIAL_FOG_SKY = false
 USE_LIGHTMAP = false
 USE_SH_LIGHTMAP = false
 USE_LIGHTMAP_CAPTURE = false
@@ -2151,19 +2152,15 @@ void light_process_spot(uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 f
 vec4 fog_process(vec3 vertex) {
 	vec3 fog_color = scene_data_block.data.fog_light_color;
 
-#ifdef USE_RADIANCE_MAP
-/*
-		if (scene_data_block.data.fog_aerial_perspective > 0.0) {
-		vec3 sky_fog_color = vec3(0.0);
-		vec3 cube_view = scene_data_block.data.radiance_inverse_xform * vertex;
-		// mip_level always reads from the second mipmap and higher so the fog is always slightly blurred
+#if defined(USE_RADIANCE_MAP) && defined(AERIAL_FOG_SKY)
+	// Aerial perspective like Forward+ (Godot-Noa, only with rendering/gl_compatibility/hdr_look): the fog takes the colour of the sky in the viewing direction.
+	if (scene_data_block.data.fog_aerial_perspective > 0.0 && scene_data_block.data.use_reflection_cubemap) {
+		vec3 cube_view = mat3(scene_data_block.data.radiance_inverse_xform) * vertex;
+		// The mip level always reads from the second mipmap and higher, so the fog is always slightly blurred.
 		float mip_level = mix(1.0 / MAX_ROUGHNESS_LOD, 1.0, 1.0 - (abs(vertex.z) - scene_data_block.data.z_near) / (scene_data_block.data.z_far - scene_data_block.data.z_near));
-
-		sky_fog_color = textureLod(radiance_map, cube_view, mip_level * RADIANCE_MAX_LOD).rgb;
-
+		vec3 sky_fog_color = radiance_to_linear(textureLod(radiance_map, cube_view, mip_level * RADIANCE_MAX_LOD).rgb) * scene_data_block.data.ambient_light_color_energy.a;
 		fog_color = mix(fog_color, sky_fog_color, scene_data_block.data.fog_aerial_perspective);
 	}
-	*/
 #endif
 
 #ifdef USE_SUN_SCATTER

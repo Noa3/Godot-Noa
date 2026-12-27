@@ -77,6 +77,7 @@ private:
 	int steps = 24;
 	bool receive_light = true;
 	bool receive_shadows = true;
+	bool use_shadow_maps = true;
 	float light_glow = 1.0f;
 	int max_lamps = 3;
 	int shadow_steps = 12;
@@ -164,6 +165,8 @@ public:
 	bool get_receive_light() const;
 	void set_receive_shadows(bool p_receive);
 	bool get_receive_shadows() const;
+	void set_use_shadow_maps(bool p_use);
+	bool get_use_shadow_maps() const;
 	void set_light_glow(float p_glow);
 	float get_light_glow() const;
 	void set_max_lamps(int p_max);

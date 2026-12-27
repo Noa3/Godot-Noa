@@ -569,6 +569,7 @@ func _facing(args: PackedStringArray, frames: int) -> void:
 		var front: float = results[[amount, "front"]]
 		print("HAIR facing diffuse_facing=%.1f mean: front=%.4f side=%.4f behind=%.4f | share of front: side=%.3f behind=%.3f" % [amount, front,
 			results[[amount, "side"]], results[[amount, "behind"]], results[[amount, "side"]] / front, results[[amount, "behind"]] / front])
+	get_tree().quit()
 
 # Scene color: gray in, gray out. The material is the class, its settings are written with set(name, value) (no "shader_parameter/").
 func _color(frames: int) -> void:

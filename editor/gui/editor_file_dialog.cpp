@@ -100,6 +100,12 @@ void EditorFileDialog::_bind_methods() {
 #endif
 }
 
+EditorFileDialog::EditorFileDialog() {
+	// The editor creates dozens of these at start and most are never shown: build the 160 nodes of the dialog
+	// but only put them in the scene tree when it is shown.
+	_detach_ui();
+}
+
 void EditorFileDialog::_validate_property(PropertyInfo &p_property) const {
 	// Hide properties controlled by editor settings.
 	if (p_property.name == "use_native_dialog" || p_property.name == "show_hidden_files" || p_property.name == "display_mode") {

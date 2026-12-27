@@ -30,6 +30,8 @@
 
 #include "scene_tree.h"
 
+#include "core/os/startup_timeline.h"
+
 STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 
 #include "core/config/engine.h"
@@ -588,6 +590,8 @@ void SceneTree::initialize() {
 	GodotProfileZone("SceneTree::initialize");
 	ERR_FAIL_NULL(root);
 	MainLoop::initialize();
+	StartupTimelineScope timeline_scope("SceneTree::initialize");
+	StartupTimeline::mark("scene_tree_initialize_begin");
 	root->_set_tree(this);
 }
 
@@ -713,11 +717,17 @@ bool SceneTree::process(double p_time) {
 
 	emit_signal(SNAME("process_frame"));
 
-	MessageQueue::get_singleton()->flush(); //small little hack
+	{
+		StartupTimelineScope scope("frame.deferred_calls");
+		MessageQueue::get_singleton()->flush(); //small little hack
+	}
 
 	flush_transform_notifications();
 
-	_process(false);
+	{
+		StartupTimelineScope scope("frame.process_nodes");
+		_process(false);
+	}
 
 	_flush_ugc();
 	MessageQueue::get_singleton()->flush(); //small little hack
@@ -1246,6 +1256,23 @@ void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 			}
 			if (n->is_physics_processing()) {
 				n->notification(Node::NOTIFICATION_PHYSICS_PROCESS);
+			}
+		} else if (StartupTimeline::is_enabled() && Thread::is_main_thread()) {
+			// Same as below, but says which node was slow (`--startup-timeline`).
+			const uint64_t timeline_start = OS::get_singleton()->get_ticks_usec();
+			const String timeline_name = n->get_class();
+			if (n->is_processing_internal()) {
+				n->notification(Node::NOTIFICATION_INTERNAL_PROCESS);
+			}
+			if (n->is_processing()) {
+				n->notification(Node::NOTIFICATION_PROCESS);
+			}
+			const uint64_t duration = OS::get_singleton()->get_ticks_usec() - timeline_start;
+			if (duration >= 1000) {
+				StartupTimeline::add("process." + timeline_name, duration, duration);
+				if (duration >= 20000) {
+					StartupTimeline::span("process " + timeline_name, timeline_start, duration);
+				}
 			}
 		} else {
 			if (n->is_processing_internal()) {

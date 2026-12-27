@@ -162,3 +162,12 @@ texture's UV).
 - Checked against the uGUI scripts' guids found in an MIT licensed sample project (only guids compared, nothing copied):
   Horizontal/Vertical layout group guids are right; the Grid group is told by `m_CellSize` as a fallback. The importer
   recognizes components by their serialized fields and uses guids only for the layout group type.
+
+### 3D playthrough test (2026-12-27)
+
+`tools/godot-noa/tests/unity_3d/run.sh` imports a small Unity-style 3D arena (scene text written by `make_scene.py`, five
+scripts) and plays it headless like the 2D platformer: a rigid-body ball with `AddForce` (force and impulse), a downward
+`Physics.Raycast` ground check with a layer mask, `OnTriggerEnter` pickups that `Destroy` themselves, `OnCollisionEnter`
+against a tagged hazard, `Transform.Rotate`/`Translate` (world space) in `Update`, a coroutine with `WaitForSeconds`, and a
+`LateUpdate` follow camera with `LookAt` and `Camera.main`. The run found one gap, now closed: the
+`Physics.Raycast(origin, direction, maxDistance, layerMask)` overload (plus `Linecast` and `Raycast(Ray, ...)` without `out`).

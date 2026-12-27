@@ -72,4 +72,27 @@ TEST_CASE("[FogZone3D] a preset copies its values, custom changes nothing") {
 	memdelete(zone);
 }
 
+TEST_CASE("[FogZone3D] light and shadow switches and limits") {
+	FogZone3D *zone = memnew(FogZone3D);
+	CHECK(zone->get_receive_light());
+	CHECK(zone->get_receive_shadows());
+	CHECK(zone->get_max_lamps() == 3);
+	CHECK(zone->get_shadow_steps() == 12);
+
+	zone->set_receive_light(false);
+	zone->set_receive_shadows(false);
+	CHECK_FALSE(zone->get_receive_light());
+	CHECK_FALSE(zone->get_receive_shadows());
+
+	zone->set_max_lamps(40);
+	zone->set_shadow_steps(500);
+	zone->set_shadow_distance(-5.0f);
+	zone->set_shadow_thickness(0.0f);
+	CHECK(zone->get_max_lamps() == 4);
+	CHECK(zone->get_shadow_steps() == 24);
+	CHECK(zone->get_shadow_distance() == doctest::Approx(1.0f));
+	CHECK(zone->get_shadow_thickness() == doctest::Approx(0.1f));
+	memdelete(zone);
+}
+
 } // namespace TestFogZone3D

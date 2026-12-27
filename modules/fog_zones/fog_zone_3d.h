@@ -75,6 +75,13 @@ private:
 	float anisotropy = 0.5f;
 	float max_opacity = 0.95f;
 	int steps = 24;
+	bool receive_light = true;
+	bool receive_shadows = true;
+	float light_glow = 1.0f;
+	int max_lamps = 3;
+	int shadow_steps = 12;
+	float shadow_distance = 30.0f;
+	float shadow_thickness = 3.0f;
 
 	struct State {
 		bool visible = false;
@@ -82,8 +89,13 @@ private:
 		Vector3 size;
 		Vector3 sun_direction; // Towards the sun, world space.
 		Color sun_color; // Colour times energy; black without a sun.
+		int lamp_count = 0;
+		PackedVector4Array lamp_pos; // xyz position, w 1 / range.
+		PackedVector4Array lamp_color;
+		PackedVector4Array lamp_dir;
+		PackedVector4Array lamp_extra;
 		bool operator==(const State &p_other) const {
-			return visible == p_other.visible && shape == p_other.shape && size == p_other.size && sun_direction == p_other.sun_direction && sun_color == p_other.sun_color;
+			return visible == p_other.visible && shape == p_other.shape && size == p_other.size && sun_direction == p_other.sun_direction && sun_color == p_other.sun_color && lamp_count == p_other.lamp_count && lamp_pos == p_other.lamp_pos && lamp_color == p_other.lamp_color && lamp_dir == p_other.lamp_dir && lamp_extra == p_other.lamp_extra;
 		}
 	};
 	State applied;
@@ -93,6 +105,8 @@ private:
 	Ref<ShaderMaterial> material;
 	ObjectID sun_id;
 	uint64_t sun_scan_frame = 0;
+	Vector<ObjectID> lamp_ids;
+	uint64_t lamp_scan_frame = 0;
 
 	static Ref<Shader> box_shader;
 	static Ref<Shader> sphere_shader;
@@ -102,6 +116,7 @@ private:
 	void _ensure_instance();
 	void _push_parameters();
 	DirectionalLight3D *_find_sun();
+	void _find_lamps();
 	State _compute_state();
 	void _update(bool p_force);
 
@@ -145,6 +160,20 @@ public:
 	float get_max_opacity() const;
 	void set_steps(int p_steps);
 	int get_steps() const;
+	void set_receive_light(bool p_receive);
+	bool get_receive_light() const;
+	void set_receive_shadows(bool p_receive);
+	bool get_receive_shadows() const;
+	void set_light_glow(float p_glow);
+	float get_light_glow() const;
+	void set_max_lamps(int p_max);
+	int get_max_lamps() const;
+	void set_shadow_steps(int p_steps);
+	int get_shadow_steps() const;
+	void set_shadow_distance(float p_distance);
+	float get_shadow_distance() const;
+	void set_shadow_thickness(float p_thickness);
+	float get_shadow_thickness() const;
 
 	FogZone3D();
 };

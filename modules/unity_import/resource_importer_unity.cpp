@@ -30,6 +30,7 @@
 
 #include "resource_importer_unity.h"
 
+#include "unity_asset.h"
 #include "unity_audio_mixer.h"
 #include "unity_import_report.h"
 #include "unity_scene_converter.h"
@@ -118,6 +119,53 @@ Error ResourceImporterUnityMaterial::import(ResourceUID::ID p_source_id, const S
 	}
 	ERR_FAIL_COND_V_MSG(mat.is_null(), ERR_PARSE_ERROR, vformat("Could not convert Unity material '%s'.", p_source_file));
 	return ResourceSaver::save(mat, p_save_path + ".res");
+}
+
+String ResourceImporterUnityAsset::get_importer_name() const {
+	return "unity_asset";
+}
+
+String ResourceImporterUnityAsset::get_visible_name() const {
+	return "Unity Asset";
+}
+
+void ResourceImporterUnityAsset::get_recognized_extensions(List<String> *p_extensions) const {
+	p_extensions->push_back("asset");
+}
+
+String ResourceImporterUnityAsset::get_save_extension() const {
+	return "res";
+}
+
+String ResourceImporterUnityAsset::get_resource_type() const {
+	return "Resource";
+}
+
+void ResourceImporterUnityAsset::get_import_options(const String &p_path, List<ImportOption> *r_options, int p_preset) const {
+}
+
+Error ResourceImporterUnityAsset::import(ResourceUID::ID p_source_id, const String &p_source_file, const String &p_save_path, const HashMap<StringName, Variant> &p_options, List<String> *r_platform_variants, List<String> *r_gen_files, Variant *r_metadata) {
+	UnityImportReport::begin_file(p_source_file);
+	Dictionary asset;
+	const Error err = UnityAsset::read(p_source_file, asset);
+	if (err == ERR_UNAVAILABLE) {
+		UnityImportReport::count("asset:binary serialization (not readable, kept as an empty resource)");
+	} else if (err == ERR_OUT_OF_MEMORY) {
+		UnityImportReport::count("asset:larger than 16 MB (not read, kept as an empty resource)");
+	} else if (err != OK) {
+		UnityImportReport::count("asset:could not be parsed (kept as an empty resource)");
+	} else if (!String(asset["script"]).is_empty()) {
+		UnityImportReport::count("asset:ScriptableObject with script");
+	} else {
+		UnityImportReport::count("asset:" + String(asset["type"]));
+	}
+	UnityImportReport::end_file();
+	if (err != OK) {
+		asset["type"] = "Unreadable";
+		asset["script"] = "";
+		asset["fields"] = Dictionary();
+	}
+	return ResourceSaver::save(UnityAsset::make_resource(asset), p_save_path + ".res");
 }
 
 String ResourceImporterUnityAudioMixer::get_importer_name() const {

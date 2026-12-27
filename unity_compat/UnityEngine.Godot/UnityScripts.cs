@@ -85,7 +85,7 @@ namespace UnityEngine
             foreach (var e in entries)
             {
                 e.behaviour.enabled = e.enabled;
-                Inject(e.behaviour, e.fields, e.node);
+                InjectFields(e.behaviour, e.fields, e.node);
             }
             // 3. Awake of all, then OnEnable of all.
             foreach (var e in entries) UnityRuntime.AddBehaviour(e.behaviour);
@@ -108,9 +108,9 @@ namespace UnityEngine
             return null;
         }
 
-        static void Inject(MonoBehaviour target, Godot.Collections.Dictionary fields, Godot.Node owner)
+        internal static void InjectFields(object target, Godot.Collections.Dictionary fields, Godot.Node owner)
         {
-            for (var type = target.GetType(); type != null && type != typeof(MonoBehaviour); type = type.BaseType)
+            for (var type = target.GetType(); type != null && type != typeof(MonoBehaviour) && type != typeof(ScriptableObject) && type != typeof(object); type = type.BaseType)
                 foreach (var f in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                 {
                     bool serialized = (f.IsPublic && f.GetCustomAttribute<NonSerializedAttribute>() == null) || f.GetCustomAttribute<SerializeField>() != null;
@@ -129,9 +129,9 @@ namespace UnityEngine
             {
                 var path = (string)d["path"];
                 if (fieldType == typeof(GameObject) || path.EndsWith(".prefab")) return GameObject.Prefab(path);
-                Debug.LogWarning($"Asset reference {path} for a field of type {fieldType.Name} is not supported yet.");
-                return null;
+                return UnityAssets.Load(path, fieldType);
             }
+            if (owner == null) return null;
             var target = owner.GetNodeOrNull((string)d["path"]);
             var go = GameObject.FromNode(target);
             if (go == null) return null;

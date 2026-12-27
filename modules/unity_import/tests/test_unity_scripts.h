@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "../unity_asset.h"
 #include "../unity_import_report.h"
 #include "../unity_project.h"
 #include "../unity_scene_converter.h"
@@ -117,6 +118,35 @@ TEST_CASE("[UnityScripts] A project with scripts gets the compatibility sources,
 	CHECK(FileAccess::exists(dir.path_join("addons/unity_compat/GameObject.cs")));
 	CHECK(FileAccess::exists(dir.path_join("addons/unity_compat/Vector3.cs")));
 	CHECK(FileAccess::exists(dir.path_join("unity_scripts_project.csproj")));
+}
+
+TEST_CASE("[SceneTree][UnityScripts] A ScriptableObject asset keeps script, fields and references") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_asset_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Weapon.cs";
+	UnityProject::test_paths["tttt"] = "res://Assets/Textures/gun.png";
+	TestUnity2D::write_text("user://unity_asset_test/Weapon.asset",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!114 &11400000\nMonoBehaviour:\n  m_ObjectHideFlags: 0\n  m_Name: Pistol\n"
+			"  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  damage: 12\n  label: Pistol\n  icon: {fileID: 21300000, guid: tttt, type: 3}\n"
+			"  upgrades:\n  - {fileID: 11400000, guid: tttt, type: 2}\n  - {fileID: 0}\n");
+	Dictionary asset;
+	REQUIRE(UnityAsset::read("user://unity_asset_test/Weapon.asset", asset) == OK);
+	CHECK(String(asset["script"]) == "res://Assets/Weapon.cs");
+	CHECK(String(asset["name"]) == "Pistol");
+	Dictionary f = asset["fields"];
+	CHECK(int(f["damage"]) == 12);
+	CHECK(String(Dictionary(f["icon"])["path"]) == "res://Assets/Textures/gun.png");
+	Array up = f["upgrades"];
+	REQUIRE(up.size() == 2);
+	CHECK(String(Dictionary(up[1])["__ref"]) == "none");
+	CHECK(!f.has("m_Script"));
+
+	TestUnity2D::write_text("user://unity_asset_test/Bin.asset", "not yaml at all\n");
+	Dictionary bin;
+	CHECK(UnityAsset::read("user://unity_asset_test/Bin.asset", bin) == ERR_UNAVAILABLE);
+	Ref<Resource> res = UnityAsset::make_resource(asset);
+	CHECK(res->has_meta("unity_asset"));
+	UnityProject::test_paths.clear();
 }
 
 } // namespace TestUnityScripts

@@ -339,7 +339,8 @@ def main():
     me2 = bpy.data.meshes.new_from_object(shirt.evaluated_get(dg))
     shirt.modifiers.clear(); shirt.data = me2
     hair_objs.append(shirt)
-    for nm, (tv, tf) in hair_mod.tear_lines(jp, lashes).items():
+    rim_parts = {**hair_mod.tear_lines(jp, lashes), **hair_mod.tear_lines(jp, lashes, radius=0.00062, seg=8, prefix="LidRim", back=0.00032, gaps=False)}
+    for nm, (tv, tf) in rim_parts.items():
         bv = np.stack([tv[:, 0], -tv[:, 2], tv[:, 1]], 1)
         me = bpy.data.meshes.new(nm)
         me.from_pydata(bv.tolist(), [], tf.tolist())

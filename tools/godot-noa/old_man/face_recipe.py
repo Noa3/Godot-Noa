@@ -24,8 +24,8 @@ FACE = [
     ("eyes/l-eye-bag-height-incr", 0.3), ("eyes/r-eye-bag-height-incr", 0.4),
     ("eyes/l-eye-eyefold-down", 0.12), ("eyes/r-eye-eyefold-down", 0.1),
     ("eyes/l-eye-corner2-down", 0.3), ("eyes/r-eye-corner2-down", 0.25),
-    ("eyes/l-eye-height1-incr", 0.35), ("eyes/r-eye-height1-incr", 0.3),
-    ("eyes/l-eye-height2-incr", 0.3), ("eyes/r-eye-height2-incr", 0.3),
+    ("eyes/l-eye-height1-incr", 0.12), ("eyes/r-eye-height1-incr", 0.1),
+    ("eyes/l-eye-height2-incr", 0.1), ("eyes/r-eye-height2-incr", 0.1),
     ("nose/nose-hump-incr", 0.45),
     ("nose/nose-scale-vert-incr", 0.35),
     ("nose/nose-point-down", 0.5),
@@ -50,7 +50,7 @@ FACE = [
 ]
 
 # Units baked into the neutral face (an alert old man does not have half-closed eyes by default).
-BAKED_UNITS = [("eye-left-opened-up", 0.18), ("eye-right-opened-up", 0.15)]
+BAKED_UNITS = [("eye-left-opened-up", 0.0), ("eye-right-opened-up", 0.0)]
 
 # The 34 FACS-like units of MakeHuman (CC0) used as the base of our blend shape set.
 EXPRESSION_UNITS = [

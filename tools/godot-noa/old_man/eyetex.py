@@ -59,15 +59,15 @@ def main(out, n=1024, seed=17):
     Image.fromarray((np.clip(d2, 0, 1) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "eye_iris_pupil.png"))
     # sclera: yellowish old white with fine red vessels; periodic so it can tile (EyeMaterial samples UV * 4)
     m = 1024
-    base = np.array([0.85, 0.84, 0.81])
+    base = np.array([0.70, 0.66, 0.60])  # old, warm sclera (linear albedo about 0.65, not paper white)
     f = np.random.default_rng(9).standard_normal((m, m)).astype(np.float32)
     lowf = ndi.gaussian_filter(f, 40, mode="wrap")
     lowf = (lowf - lowf.mean()) / lowf.std()
     ridge = 1 - np.abs(ndi.gaussian_filter(np.random.default_rng(10).standard_normal((m, m)).astype(np.float32), 6, mode="wrap") * 90)
     veins = smooth(0.93, 0.995, np.clip(ridge, 0, 1)) * smooth(-0.3, 0.9, lowf)
     sc = base[None, None, :] * (1 + 0.015 * lowf[..., None])
-    sc = sc * (1 - 0.35 * veins[..., None] * np.array([0.1, 1.0, 1.0])) + 0.0
-    sc[..., 0] += 0.05 * veins
+    sc = sc * (1 - 0.42 * veins[..., None] * np.array([0.1, 1.0, 1.0])) + 0.0
+    sc[..., 0] += 0.06 * veins
     Image.fromarray((np.clip(sc, 0, 1) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "eye_sclera.png"))
     # Baked single texture for StandardMaterial3D eyes (planar UV from the front, iris radius 0.2034 in UV).
     ir = 0.2034
@@ -80,6 +80,11 @@ def main(out, n=1024, seed=17):
     iv = np.clip(((v - 0.5) / (2 * ir) + 0.5) * n, 0, n - 1).astype(int)
     irr = d2[iv, iu]
     mask = smooth(ir * 1.02, ir * 0.97, r_uv)[..., None]
+    # baked eye (planar UV): darker and more vascular towards the corners, redder in the tear duct, grey rim under the lids
+    cdist = np.abs(u - 0.5)
+    corner = smooth(0.14, 0.34, cdist)
+    scl = scl * (1 - 0.30 * corner[..., None]) * (1 - 0.12 * smooth(0.12, 0.30, np.abs(v - 0.5))[..., None])
+    scl = scl + corner[..., None] * np.array([0.03, -0.01, -0.02])
     comp = scl * (1 - mask) + irr * mask
     Image.fromarray((np.clip(comp, 0, 1) ** (1 / 2.2) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "eye_albedo.png"))
 

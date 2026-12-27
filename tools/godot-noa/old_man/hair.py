@@ -233,12 +233,12 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     return out
 
 
-def tear_lines(joints, lashes, radius=0.00017, seg=5):
+def tear_lines(joints, lashes, radius=0.00017, seg=5, prefix="TearLine", back=0.0, gaps=True):
     """Thin tubes along the lid margins (upper row inner->outer, lower row outer->inner): the wet rim / tear meniscus.
     Positions come from the lash helper rows of the base mesh. Returns dict name -> (verts, faces)."""
     out = {}
-    for side, e, k1, k2, nm in ((1, np.array(joints["joint-l-eye"]), "l_eyelashes_1", "l_eyelashes_2", "TearLine_L"),
-                                (-1, np.array(joints["joint-r-eye"]), "r_eyelashes_1", "r_eyelashes_2", "TearLine_R")):
+    for side, e, k1, k2, nm in ((1, np.array(joints["joint-l-eye"]), "l_eyelashes_1", "l_eyelashes_2", prefix + "_L"),
+                                (-1, np.array(joints["joint-r-eye"]), "r_eyelashes_1", "r_eyelashes_2", prefix + "_R")):
         def margin(H):
             d = np.linalg.norm(H - e, axis=1)
             r = H[d < np.percentile(d, 50)]
@@ -251,6 +251,7 @@ def tear_lines(joints, lashes, radius=0.00017, seg=5):
         up = margin(lashes[k2])
         lo = margin(lashes[k1])[::-1]
         loop = np.concatenate([up, lo])
+        loop = loop - np.array([0.0, 0.0, back])  # a thick rim sits partly behind the margin line
         V, F = [], []
         n_pts = len(loop)
         t = unit(np.gradient(loop, axis=0))
@@ -262,7 +263,7 @@ def tear_lines(joints, lashes, radius=0.00017, seg=5):
                 V.append(loop[i] + (a * np.cos(ang) + b * np.sin(ang)) * radius)
         grng = np.random.default_rng(31 + side)
         gap = np.zeros(n_pts, bool)
-        for _ in range(4):  # the wet line is partly broken, not a closed wire
+        for _ in range(4 if gaps else 0):  # the wet line is partly broken, not a closed wire
             g0 = int(grng.integers(0, n_pts - 5))
             gap[g0:g0 + int(grng.integers(3, 7))] = True
         for i in range(n_pts - 1):

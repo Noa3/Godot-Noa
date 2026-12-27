@@ -264,7 +264,7 @@ def main():
         lips = np.where(valid, reg["lips_solid"], reg["lips_solid"][idx[0], idx[1]])
         lids = np.where(valid, reg["eyelids_solid"], reg["eyelids_solid"][idx[0], idx[1]])
         scalp = np.where(valid, reg["scalp_solid"], reg["scalp_solid"][idx[0], idx[1]])
-    lips_f = ndi.gaussian_filter(lips.astype(np.float32), 2.5 / mm_px * 0.5)  # ~1 mm feather
+    lips_f = ndi.gaussian_filter(lips.astype(np.float32), 2.5 / mm_px * 1.1)  # ~2.2 mm feather: soft colour transition into the skin
     lids_f = ndi.gaussian_filter(lids.astype(np.float32), 3)
     scalp_f = ndi.gaussian_filter(scalp.astype(np.float32), 8)
     facefront = smooth(ez - 0.045, ez - 0.005, z)  # 1 on the front of the head
@@ -313,10 +313,13 @@ def main():
     # vertical lip lines (smoker/age lines) around the mouth
     lip_win = smooth(0.030, 0.022, np.abs(x)) * (smooth(my - 0.022, my - 0.004, y) * smooth(my + 0.022, my + 0.004, y))
     lip_win *= 1 - 0.8 * smooth(0.0035, 0.0, np.abs(y - my))
+    lip_crease = np.zeros_like(H)   # same lines as a colour map: the creases are slightly darker and redder
     for i in range(18):
         xi = rng.uniform(-0.026, 0.026)
         wob = 0.0012 * (nz1(8, 700 + i) - 0.5) * 2
-        H += facefront * lip_win * groove(np.abs(x - xi - wob), 0.0003, 0.5) * np.clip(nz1(6, 800 + i) * 2 - 0.2, 0, 1)
+        ln_ = facefront * lip_win * groove(np.abs(x - xi - wob), 0.0003, 0.5) * np.clip(nz1(6, 800 + i) * 2 - 0.2, 0, 1)
+        H += ln_
+        lip_crease = np.maximum(lip_crease, -ln_)
     # the seam between the lips (a real lip line instead of a flat bar) with slightly sagging corners
     seam_y = my + 0.0006 - 0.0016 * (np.abs(x) / 0.024) ** 2 + 0.0004 * (nz1(10, 990) - 0.5) * 2
     H += facefront * smooth(0.028, 0.020, np.abs(x)) * groove(np.abs(y - seam_y), 0.00055, 1.4)
@@ -408,9 +411,12 @@ def main():
     alb[..., 1] *= 1 - 0.16 * ves * near_eye
     alb[..., 2] *= 1 - 0.08 * ves * near_eye
     # lips
-    lipc = np.array([0.44, 0.21, 0.17], np.float32)
+    lipc = np.array([0.40, 0.23, 0.19], np.float32)
     lip_var = 0.9 + 0.2 * noise2d(n, 5 / mm_px, 31)
-    alb = alb * (1 - 0.8 * lips_f[..., None]) + lipc * lip_var[..., None] * 0.8 * lips_f[..., None]
+    alb = alb * (1 - 0.7 * lips_f[..., None]) + lipc * lip_var[..., None] * 0.7 * lips_f[..., None]
+    lc_ = np.clip(lip_crease / (lip_crease.max() + 1e-9), 0, 1) * (1 - 0.5 * smooth(0.0035, 0.0, np.abs(y - my)))
+    alb *= 1 - 0.34 * lc_[..., None] * np.array([0.35, 0.8, 0.75], np.float32)
+    del lip_crease, lc_
     seam_c = smooth(0.0016, 0.0, np.abs(y - (my + 0.0006 - 0.0016 * (np.abs(x) / 0.024) ** 2))) * smooth(0.028, 0.02, np.abs(x)) * facefront
     alb *= (1 - 0.45 * seam_c[..., None] * np.array([0.5, 0.8, 0.8], np.float32))
     border = np.clip(ndi.gaussian_filter(lips_f, 1.2 / mm_px) - lips_f, 0, 1)  # paler vermilion border just outside the lips
@@ -445,7 +451,7 @@ def main():
     temple = np.maximum(temple, 0.5 * smooth(0.022, 0.012, np.hypot(np.abs(x) - 0.03, y - (ey - 0.022))) * facefront)
     vein_r = 1 - np.abs(2 * noise2d(n, 14 / mm_px, 81, 2) - 1)
     # veins lie below the skin: wide and blurred (a soft bluish-green shade), not painted lines
-    veins = np.clip(ndi.gaussian_filter(smooth(0.90, 0.985, vein_r), 1.0 / mm_px) * 2.2, 0, 1) * temple
+    veins = np.clip(ndi.gaussian_filter(smooth(0.90, 0.985, vein_r), 1.7 / mm_px) * 1.5, 0, 1) * temple
     del vein_r
     vein_map = np.stack([veins, cap, np.zeros_like(veins)], -1).astype(np.float16)
     # white / grey stubble: bluish-grey underlay + light specks (the strands themselves are hair cards in the engine)
@@ -479,7 +485,7 @@ def main():
     rough -= 0.12 * np.clip(oily, 0, 1)
     rough += 0.10 * beard + 0.06 * smooth(0.05, 0.1, ey + 0.03 - y) * (1 - lips_f)
     rough = rough - 0.09 * np.maximum(top_f, scalp_f) * (1 - beard)   # fine shine on the bald top
-    rough = rough * (1 - lips_f) + 0.42 * lips_f
+    rough = rough * (1 - lips_f) + 0.58 * lips_f
     rough += 0.10 * smooth(0.1, 0.5, -H) + 0.16 * (noise2d(n, 6 / mm_px, 71, 3) - 0.5) + 0.06 * (noise2d(n, 1.2 / mm_px, 72, 2) - 0.5)
     rough = np.clip(rough, 0.2, 0.8)
     nrm = height_to_normal(H, mm_px, 1.0)

@@ -88,7 +88,7 @@ func skin_noa(opts: Dictionary) -> Material:
 	m.set_shader_parameter("roughness", 0.5)
 	m.set_shader_parameter("detail_normal_texture", tex("skin_detail_normal.png", true, true))
 	m.set_shader_parameter("detail_scale", skin_info.get("detail_scale", 30.0))
-	m.set_shader_parameter("detail_strength", opts.get("detail", 0.8))
+	m.set_shader_parameter("detail_strength", opts.get("detail", 0.55))   # 0.8 read as tree bark on the PC (forehead, shadow side)
 	m.set_shader_parameter("sss_strength", opts.get("sss", 0.4))
 	m.set_shader_parameter("fuzz", 0.1)
 	# SkinMaterial v2 layers (each is skipped when the asset folder is older and lacks the file)
@@ -97,14 +97,15 @@ func skin_noa(opts: Dictionary) -> Material:
 		m.set_shader_parameter("detail_normal_forehead", tex("skin_detail_normal_fore.png", true, true))
 		m.set_shader_parameter("detail_region", tex("skin_region.png"))
 		m.set_shader_parameter("use_detail_regions", true)
-		m.set_shader_parameter("micro_strength", opts.get("micro", 0.35))
+		m.set_shader_parameter("micro_strength", opts.get("micro", 0.22))
 	m.set_shader_parameter("roughness_texture", tex("skin_roughness.png"))
 	m.set_shader_parameter("roughness_texture_weight", 1.0)
 	m.set_shader_parameter("oil_strength", opts.get("oil", 0.22))
 	if has_tex("skin_veins.png"):
 		m.set_shader_parameter("vein_texture", tex("skin_veins.png"))
-		m.set_shader_parameter("vein_strength", opts.get("veins", 0.6))
-		m.set_shader_parameter("vein_relief", 0.12)
+		m.set_shader_parameter("vein_strength", opts.get("veins", 0.35))
+		m.set_shader_parameter("vein_relief", 0.30)   # veins mostly as slight relief, the colour part is soft and bluish
+		m.set_shader_parameter("vein_color", Color(0.74, 0.82, 0.90))
 		m.set_shader_parameter("vein_smoothing", 0.1)
 		m.set_shader_parameter("capillary_strength", opts.get("caps", 0.7))
 	if has_tex("skin_sss.png"):

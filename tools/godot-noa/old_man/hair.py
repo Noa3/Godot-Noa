@@ -178,9 +178,9 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full", loose_
     cand = cand[~only_side | (rng.random(len(cand)) < smooth(ez - 0.025, ez - 0.055, Z[cand]))]   # soft front edge of the sideburn / temple hair
     # gradual hairline: dense from 3.5 cm above it, thin in the last centimetres, a few single hairs below it
     d_hl = Y[cand] - hl[cand]
-    front_zone = (Z[cand] > ez - 0.05) & (Y[cand] < hl[cand] + 0.050)
     p_hl = np.where(d_hl < 0, 0.04, 0.10 + 0.90 * smooth(0.0, 0.050, d_hl) ** 1.3)
-    cand = cand[~front_zone | (rng.random(len(cand)) < p_hl)]
+    fz = smooth(ez - 0.066, ez - 0.040, Z[cand]) * smooth(hl[cand] + 0.062, hl[cand] + 0.045, Y[cand])   # soft zone instead of a hard edge at the temple
+    cand = cand[rng.random(len(cand)) < 1 - fz * (1 - p_hl)]
     ear_d = np.hypot(Z - (ez - 0.075), Y - (ey - 0.017))
     cand = cand[rng.random(len(cand)) > smooth(0.062, 0.046, ear_d[cand]) * (np.abs(X[cand]) > 0.05)]  # ragged, not hard-edged, hair line above the ear
     # thin on top: the crown and the top of the head keep only part of their hairs, in patches (the scalp shows between)
@@ -230,12 +230,14 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full", loose_
     edge = my + 0.004 + 0.026 * smooth(0.03, 0.09, np.abs(X)) + 0.007 * wob(X, Z)   # soft, irregular cheek line
     cheek = (Y < edge) & (np.abs(X) < 0.092) & (Z > ez - 0.075) & (Y > my - 0.01 - 0.0 * X) & True
     lower = (Y < my + 0.004) & (Y > 0.652) & (np.abs(X) < 0.085) & (Z > ez - 0.075) & (vn[:, 2] > -0.2)
-    mous = (Y > my + 0.0085) & (Y < my + 0.0175) & (np.abs(X) < 0.031) & (Z > ez - 0.01) & (vn[:, 1] < 0.9)
-    lips = ((X / (0.038 + 0.003 * wob(X, Z))) ** 2 + ((Y - (my - 0.005)) / 0.0150) ** 2) < 1.0   # vermilion of both lips plus a margin stays free
+    mous = (Y > my + 0.0085) & (Y < my + 0.0175 + 0.0025 * wob(X * 2.3, Z)) & (np.abs(X) < 0.031) & (Z > ez - 0.01) & (vn[:, 1] < 0.9)
+    lips = ((X / (0.034 + 0.003 * wob(X, Z))) ** 2 + ((Y - (my - 0.0065)) / 0.0125) ** 2) < 1.0   # vermilion of both lips stays free; hair grows right up to its edge
     nostril = (Y > my + 0.016) & (np.abs(X) < 0.02) & (vn[:, 1] < -0.2)
     beard = ((cheek & (Y < my + 0.04)) | lower | mous) & ~lips & ~nostril & ~ear & (Y < ey - 0.03)
     beard |= mous & ~nostril
-    beard &= ~((np.abs(X) < 0.034) & (Y > my + 0.0175) & (Z > ez + 0.02))  # nothing on the nose and its flanks
+    mous_sp = (Y > my + 0.0175) & (Y < my + 0.027) & (np.abs(X) < 0.031) & (Z > ez - 0.01) & ~nostril & (vn[:, 1] < 0.9)   # single hairs on the skin above the moustache
+    beard |= mous_sp & (rng.random(len(Y)) < 0.10)
+    beard &= ~((np.abs(X) < 0.034) & (Y > my + 0.0215 + 0.0040 * np.sin(X * 410 + 0.7) * np.sin(X * 170 + 2.1)) & (Z > ez + 0.02))  # nothing on the nose and its flanks (ragged lower limit: the old straight cut showed)
     cand = np.nonzero(beard)[0]
     # thin out towards the upper edge of the cheeks and the neck
     prob = min(0.97, 0.85 * beard_density) * (1 - 0.97 * smooth(edge[cand] - 0.042, edge[cand], Y[cand]) ** 0.8 * smooth(0.030, 0.050, np.abs(X[cand]))) * (0.40 + 0.60 * smooth(0.652, 0.69, Y[cand])) * (0.75 + 0.25 * wob(X[cand] * 1.7, Z[cand]))
@@ -281,12 +283,12 @@ def build_all(head_v, head_t, joints, lashes, seed=5, beard_style="full", loose_
         refs.append(n_)
     # No hair on the nose or its flanks, whatever the emitter did: drop strands whose root or any point lies there.
     def in_nose(p):  # hard box: the nose bridge and the nostril flanks, never any hair
-        return (np.abs(p[..., 0]) < 0.034) & (p[..., 1] > my + 0.0175) & (p[..., 2] > ez + 0.02)
+        return (np.abs(p[..., 0]) < 0.034) & (p[..., 1] > my + 0.0215 + 0.0040 * np.sin(p[..., 0] * 410 + 0.7) * np.sin(p[..., 0] * 170 + 2.1)) & (p[..., 2] > ez + 0.02)
     def fade_w(p):  # soft ragged fade at the upper edge of the moustache and on the cheeks beside the nose
         w_ = smooth(my + 0.012, my + 0.030, p[..., 1]) * smooth(0.09, 0.05, np.abs(p[..., 0])) * (p[..., 2] > ez - 0.03)
         return float(w_.max())
     strands = push_out(strands, tree, head_v, vn, 0.0012)
-    keep = [i for i, s_ in enumerate(strands) if not in_nose(s_).any() and rng.random() >= fade_w(s_) ** 0.8]
+    keep = [i for i, s_ in enumerate(strands) if not in_nose(s_).any() and rng.random() >= 0.93 * fade_w(s_) ** 0.8]
     strands = [strands[i] for i in keep]
     refs = [refs[i] for i in keep]
     print("beard strands %d, with a root or point in the nose box: %d" % (len(strands), sum(int(in_nose(s_).any()) for s_ in strands)))

@@ -100,7 +100,8 @@ layer and then selects the new node so its points can be dragged (Key shapes tab
 `hair back`, `Hair Side L`, `lip lower`, `Mouth open`, `Nose`, `Face`, `Body`, ... camelCase, spaces and underscores all work) and adds:
 head tilt, turn and nod (`ParamAngleZ/X/Y`: features slide over the face, the nose most, hair in front a little and hair at the back
 the other way for depth; the tilt turns the whole head about the chin), blink per eye (`ParamEyeLOpen/ROpen`, an eye with its
-iris and lashes), gaze (`ParamEyeBallX/Y`), mouth (`ParamMouthOpenY`: lower lip drops, the inside opens), breathing, and hair sway
+iris and lashes; a layer named like "Eye closed L" is the drawn shut eye and fades in at the end of the blink, without one a 8x14 lattice bends the upper
+lash line down onto the lower lid as one curve and squeezes the white and iris away), gaze (`ParamEyeBallX/Y`), mouth (`ParamMouthOpenY`: lower lip drops, the inside opens), breathing, and hair sway
 (`ParamHairSway`: lattices for back and front hair, curves for side locks, plus a spring that follows `ParamAngleX`). All of it is
 one undoable step; a preset whose slider already exists is skipped, so running it twice changes nothing. The numbers (how far
 things slide, in head heights) are own choices written for anime style figures, with the proportions of the Iki project's auto-rig
@@ -401,6 +402,7 @@ What was taken over (in GDScript, tested):
   gestures between glances (tilt, nod, shake), rests of 2.5 to 6 s, off while the mouse is followed or a motion plays. Time-based:
   critically damped springs solved exactly, and actions start at their nominal time, so it is the same at 30, 60 and 144 fps and a
   3 s frame does not throw the head. Off by default; existing figures are unchanged.
+- `PuppeteerFigure.random_seed`: 0 (default) = random as before; any other value makes blink times and calm idle repeatable.
 
 `THIRD_PARTY_NOTICES.md` in the package keeps the copyright notices and the licence texts of layered-avatar-studio, of
 mesh-avatar-studio (its base and the origin of the cue format) and of Keshin2D (the origin of the lip analysis).
@@ -460,6 +462,24 @@ key shapes that fight). A whole layer squashed to a line (an eye shutting) is no
   `godot --headless --editor --quit --path <project>` first.
 
 The kinds of measurement follow mesh-avatar-studio's `docs/quality.md` (MIT, see `THIRD_PARTY_NOTICES.md`).
+
+## Building figures with an AI agent (0.17.0)
+
+Optional, for developers who work with their own AI agent (Claude Code or another). Nothing here is in the engine, the player or an export; the agent
+runs in the developer's own tools and account.
+
+- `addons/puppeteer/skills/create-figure/SKILL.md` is a skill (written for Puppeteer's tools) that walks an agent from layered art to a rigged,
+  checked figure: prepare layers, import, presets, key shapes, hair/skirt chains, expressions and motions, deformation check, pictures to look at.
+  Copy it to where the agent reads skills (for example `.claude/skills/puppeteer-create-figure/SKILL.md`) or point the agent at the file. The export filter leaves
+  `addons/puppeteer/skills/` out of games.
+- `addons/puppeteer/editor/puppet_cli.gd` is the command line the skill uses; every step prints plain text, says in words what went wrong, and exits with
+  0, 1 or 2: `info`, `validate`, `import-layers`, `import-psd`, `presets`, `points`, `methods`, `call` (runs any editing step of the document, for example
+  `add_group`, `set_key_value`, `add_chain`, `add_expression`, `add_motion`; refused steps change nothing), `check` and `render` (poses side by side into a
+  PNG; needs a display, for example `xvfb-run`). Run `... -- help`.
+- `import-layers` reads a folder of PNG pictures described by a `layers.json` (see `FORMAT.md`), so an agent does not need to write a PSD. Running it again
+  updates the figure and keeps the rig, as with a PSD.
+- The editor's MCP server (`--enable-mcp`) needs nothing new: the skill uses it only to look at the editor (`wait_for_idle`, `editor_get_errors`,
+  `reimport_files`, `editor_ui_screenshot`). Building runs on the command line, so no second interface and no code evaluation in the editor is needed.
 
 ## Not done yet
 

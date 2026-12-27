@@ -94,6 +94,23 @@ the slider's value like the output of a spring; use it in key shapes (a rotate o
 single mesh with several rows under the curve bends smoothly, like a lock of hair or a skirt, instead of turning in separate pieces. A chain with
 `bend` may have no outputs.
 
+## layers.json (pictures instead of a PSD)
+
+`editor/puppet_cli.gd import-layers` (and `PuppeteerRigBuilder.import_layers`) makes a figure from a folder of PNG pictures described by one file:
+
+```json
+{"width": 1024, "height": 1536, "layers": [
+  {"name": "Hair back", "file": "hair_back.png", "x": 180, "y": 40},
+  {"name": "Face", "file": "face.png", "x": 300, "y": 220, "group": "Head"},
+  {"name": "Eye L", "file": "eye_l.png", "x": 380, "y": 420, "group": "Head", "visible": true, "opacity": 1.0}
+]}
+```
+
+Layers are listed from the back-most to the front-most. `x`, `y` place the picture's top left corner on the canvas (default 0, 0); `group` is a
+path (`"Head"` or `"Head/Hair"`) and becomes a part; names (with the group) must be unique, because the names are how the figure is kept in step
+with the pictures when the import is run again (the rig is kept, as with a PSD). Files must lie inside the folder of `layers.json`.
+The figure's origin is the middle of the canvas, y points down.
+
 ## hit_areas, standard
 
 `hit_areas`: `{"id", "node"}`, a mesh that counts as a clickable region. `standard` maps the usual names to this figure's

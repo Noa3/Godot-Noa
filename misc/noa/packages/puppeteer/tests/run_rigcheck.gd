@@ -19,6 +19,7 @@ func _initialize() -> void:
 	await process_frame
 	test_sound()
 	test_broken()
+	test_covered()
 	test_text()
 	test_cli()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures, " (%d checks)" % checks)
@@ -95,6 +96,31 @@ func test_broken() -> void:
 		return
 	var r2 := PuppeteerRigCheck.check_data(data, root)
 	check(not r2["ok"], "a rig with crossing offsets fails the check")
+
+
+func test_covered() -> void:
+	var data := PuppeteerFigureData.from_file("res://addons/puppeteer/demo/hana/hana.puppet", [], false)
+	var clean := PuppeteerRigCheck.check_data(data, root, {"quick": true})
+	var found := false
+	for f: Dictionary in clean["findings"]:
+		found = found or f["kind"] == "covered"
+	check(not found, "no eye of Hana is covered by hair")
+	# slide a lock of hair over the left eye
+	var node := {}
+	for n: Dictionary in data.document["nodes"]:
+		if n["id"] == "head.hair_side_l":
+			node = n
+	var v: Array = node["vertices"]
+	for i in range(0, v.size() - 1, 2):
+		v[i] = float(v[i]) + 90.0
+		v[i + 1] = float(v[i + 1]) + 90.0
+	var report := PuppeteerRigCheck.check_data(data, root, {"quick": true})
+	var hit := false
+	for f: Dictionary in report["findings"]:
+		if f["kind"] == "covered" and String(f["mesh"]).begins_with("head.eye"):
+			hit = true
+			check(String(f["message"]).contains("hair_side_l"), "the message names the hair layer (%s)" % f["message"])
+	check(hit and not report["ok"] or hit, "an eye hidden by a lock of hair is reported")
 
 
 func test_text() -> void:

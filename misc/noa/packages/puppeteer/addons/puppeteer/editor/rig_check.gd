@@ -18,9 +18,12 @@ const DEFAULT_LIMITS := {
 	"stretch_warn": 3.0, # a triangle drawn 3 times longer in its longest direction than it was drawn
 	"stretch_error": 8.0,
 	"area_warn": 0.1, # a triangle crushed to a tenth of its area while most of its layer is not (a whole layer squashed is intended)
+	"flat_ratio": 0.05, # a triangle squashed to this fraction of its area, either way round, is folded flat (a shut eye), not turned inside out
 	"collapse_ratio": 0.02, # below this a triangle counts as folded flat on purpose (an eyelid shutting), not as a fault
 	"displacement_warn": 0.6, # a vertex that travels more than this fraction of the figure's height
 	"jitter_warn": 0.015, # a vertex whose second difference over one frame exceeds this fraction of the figure's height
+	"cover_warn": 0.15, # an eye (or iris) of which this fraction is hidden by hair drawn in front of it
+	"cover_error": 0.35,
 }
 
 const _EPS_AREA := 1e-4
@@ -33,6 +36,7 @@ var _figure_size := 1.0
 var _pose_count := 0
 var _findings: Array = []
 var _stats := {}
+var _eyes: Array = [] # {id, indices, hair: [mesh ids drawn in front]}
 
 
 ## Checks the figure of [param data]. A temporary figure is made under [param host] (a node in the scene tree) and freed again.
@@ -82,6 +86,7 @@ func _run(figure: PuppeteerFigure, doc: Dictionary, options: Dictionary) -> Dict
 	for pose: Dictionary in poses:
 		_apply_pose(pose)
 		_measure_pose(pose, "")
+		_measure_eyes(pose, "")
 	_pose_count = poses.size()
 	var motions := {}
 	if bool(options.get("motions", true)) and not quick:
@@ -198,18 +203,38 @@ func _collect_meshes(doc: Dictionary) -> void:
 	_meshes.clear()
 	_stats.clear()
 	_findings.clear()
+	_eyes.clear()
+	var order: Array = doc.get("nodes", [])
+	for ni in order.size():
+		var en: Dictionary = order[ni]
+		if not ["eye_l", "eye_r", "eye", "iris"].has(PuppeteerPresets.role_of(en)):
+			continue
+		var hair := []
+		for oi in range(ni + 1, order.size()):
+			if String(PuppeteerPresets.role_of(order[oi])).begins_with("hair_"):
+				hair.append(String(order[oi]["id"]))
+		var eidx := PackedInt32Array()
+		for i in en.get("indices", []):
+			eidx.append(int(i))
+		if not hair.is_empty() and eidx.size() >= 3:
+			_eyes.append({"id": String(en["id"]), "indices": eidx, "hair": hair})
 	for n: Dictionary in doc.get("nodes", []):
 		if String(n.get("type", "")) != "mesh":
 			continue
 		var id := String(n["id"])
-		var rest := _rt.get_mesh_vertices(id).duplicate()
+		# The reference is the picture as it was drawn (the file's vertices), not the figure at its default pose: a layer the rig keeps
+		# squashed at rest (a shut mouth) must not count as stretched when it opens.
+		var rest := PackedVector2Array()
+		var flat: Array = n.get("vertices", [])
+		for i in range(0, flat.size() - 1, 2):
+			rest.append(Vector2(float(flat[i]), float(flat[i + 1])))
 		var idx := PackedInt32Array()
 		for i in n.get("indices", []):
 			idx.append(int(i))
-		if rest.is_empty() or idx.size() < 3:
+		if rest.is_empty() or idx.size() < 3 or rest.size() != _rt.get_mesh_vertices(id).size():
 			continue
 		_meshes.append({"id": id, "indices": idx, "rest": rest})
-		_stats[id] = {"triangles": idx.size() / 3, "flipped": 0, "collapsed": 0, "stretch_max": 1.0, "area_min": 1.0,
+		_stats[id] = {"covered": 0.0, "covered_by": "", "triangles": idx.size() / 3, "flipped": 0, "collapsed": 0, "stretch_max": 1.0, "area_min": 1.0,
 				"displacement_max": 0.0, "jitter_max": 0.0, "worst": {}}
 
 
@@ -220,7 +245,7 @@ func _measure_pose(pose: Dictionary, tag: String) -> void:
 		var id: String = m["id"]
 		var cur := _rt.get_mesh_vertices(id)
 		var rest: PackedVector2Array = m["rest"]
-		if cur.size() != rest.size() or cur == rest:
+		if cur.size() != rest.size():
 			continue
 		var s: Dictionary = _stats[id]
 		var idx: PackedInt32Array = m["indices"]
@@ -248,7 +273,7 @@ func _measure_pose(pose: Dictionary, tag: String) -> void:
 			var mc := (d1.y * e2.y - d2.y * e1.y) * inv
 			var md := (d2.y * e1.x - d1.y * e2.x) * inv
 			var det := ma * md - mb * mc
-			if det < 0.0:
+			if det < -float(_limits["flat_ratio"]):
 				flipped += 1
 				continue
 			if det < float(_limits["collapse_ratio"]):
@@ -284,6 +309,59 @@ func _measure_pose(pose: Dictionary, tag: String) -> void:
 			s["worst_displacement"] = {"pose": pose, "label": label}
 
 
+## How much of each eye is hidden by hair that is drawn in front of it in the pose that is posed now.
+func _measure_eyes(pose: Dictionary, tag: String) -> void:
+	var label := tag if tag != "" else (_pose_text(pose) if not pose.is_empty() else "rest")
+	for e: Dictionary in _eyes:
+		var ev := _rt.get_mesh_vertices(e["id"])
+		var eidx: PackedInt32Array = e["indices"]
+		if ev.is_empty():
+			continue
+		var box := Rect2(ev[0], Vector2.ZERO)
+		for p in ev:
+			box = box.expand(p)
+		var centers := PackedVector2Array()
+		for t in range(0, eidx.size() - 2, 3):
+			centers.append((ev[eidx[t]] + ev[eidx[t + 1]] + ev[eidx[t + 2]]) / 3.0)
+		var hidden := {}
+		for hid: String in e["hair"]:
+			var hv := _rt.get_mesh_vertices(hid)
+			if hv.is_empty():
+				continue
+			var hbox := Rect2(hv[0], Vector2.ZERO)
+			for p in hv:
+				hbox = hbox.expand(p)
+			if not hbox.intersects(box):
+				continue
+			var hidx: PackedInt32Array = _mesh_indices(hid)
+			for ci in centers.size():
+				if hidden.has(ci):
+					continue
+				var c := centers[ci]
+				for t in range(0, hidx.size() - 2, 3):
+					var a := hv[hidx[t]]
+					var b := hv[hidx[t + 1]]
+					var d := hv[hidx[t + 2]]
+					if c.x < minf(a.x, minf(b.x, d.x)) or c.x > maxf(a.x, maxf(b.x, d.x)) or c.y < minf(a.y, minf(b.y, d.y)) or c.y > maxf(a.y, maxf(b.y, d.y)):
+						continue
+					if Geometry2D.point_is_inside_triangle(c, a, b, d):
+						hidden[ci] = hid
+						break
+		var fraction := float(hidden.size()) / float(maxi(centers.size(), 1))
+		var s: Dictionary = _stats[e["id"]]
+		if fraction > s["covered"]:
+			s["covered"] = fraction
+			s["covered_by"] = hidden.values()[0] if not hidden.is_empty() else ""
+			s["worst_cover"] = {"pose": pose, "label": label}
+
+
+func _mesh_indices(id: String) -> PackedInt32Array:
+	for m: Dictionary in _meshes:
+		if m["id"] == id:
+			return m["indices"]
+	return PackedInt32Array()
+
+
 func _check_motions() -> Dictionary:
 	var out := {}
 	for id: String in _rt.get_motions():
@@ -301,6 +379,7 @@ func _check_motions() -> Dictionary:
 			var t := float(f + 1) / 60.0
 			if f % 5 == 4:
 				_measure_pose({}, "motion %s t=%s" % [id, String.num(t, 2)])
+				_measure_eyes({}, "motion %s t=%s" % [id, String.num(t, 2)])
 			for m: Dictionary in _meshes:
 				var mid: String = m["id"]
 				var cur := _rt.get_mesh_vertices(mid).duplicate()
@@ -358,8 +437,12 @@ func _report(motions: Dictionary) -> Dictionary:
 		if s["jitter_max"] >= float(_limits["jitter_warn"]) * _figure_size:
 			_finding("warning", id, "jitter", s["worst_jitter"], s["jitter_max"],
 					"%s: a vertex jumps %.1f px against its own path in one frame during %s. The motion has a kink or two key shapes fight." % [id, s["jitter_max"], s["worst_jitter"]["label"]])
+		if s["covered"] >= float(_limits["cover_error"]):
+			_finding("error", id, "covered", s["worst_cover"], s["covered"], "%s: %.0f%% of it is hidden by %s at %s. Move or narrow that hair layer, or reduce how far the head turn slides the eyes and the hair." % [id, s["covered"] * 100.0, s["covered_by"], s["worst_cover"]["label"]])
+		elif s["covered"] >= float(_limits["cover_warn"]):
+			_finding("warning", id, "covered", s["worst_cover"], s["covered"], "%s: %.0f%% of it is hidden by %s at %s." % [id, s["covered"] * 100.0, s["covered_by"], s["worst_cover"]["label"]])
 		var entry := {}
-		for k: String in ["triangles", "flipped", "collapsed", "stretch_max", "area_min", "displacement_max", "jitter_max"]:
+		for k: String in ["covered", "triangles", "flipped", "collapsed", "stretch_max", "area_min", "displacement_max", "jitter_max"]:
 			entry[k] = s[k]
 		meshes[id] = entry
 	for f: Dictionary in _findings:

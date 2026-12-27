@@ -1996,7 +1996,7 @@ void EditorInspectorCategory::_notification(int p_what) {
 			int hs = theme_cache.horizontal_separation;
 			int icon_size = theme_cache.class_icon_size;
 
-			if (!is_favorite) {
+			if (NoaUIMode::is_unity() && !is_favorite) {
 				Ref<Texture2D> arrow = folded ? theme_cache.icon_arrow_collapsed : theme_cache.icon_arrow;
 				if (arrow.is_valid()) {
 					Point2 arrow_pos = Point2(sb->get_content_margin(SIDE_LEFT) + hs, (get_size().height - arrow->get_height()) / 2).round();

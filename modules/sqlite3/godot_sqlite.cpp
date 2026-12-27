@@ -2,10 +2,9 @@
 /*  godot_sqlite.cpp                                                      */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
 /* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
 /* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
@@ -629,6 +628,7 @@ bool SQLiteAccess::open_buffered(const String &name, const PackedByteArray &buff
 	if (!buffers.size() || !size) {
 		return false;
 	}
+	ERR_FAIL_COND_V_MSG(size < 0 || size > buffers.size(), false, "The size must not be negative or larger than the buffer.");
 
 	spmembuffer_t *p_mem = (spmembuffer_t *)calloc(1, sizeof(spmembuffer_t));
 	p_mem->total = p_mem->used = size;

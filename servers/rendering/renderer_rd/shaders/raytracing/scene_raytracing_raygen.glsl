@@ -1070,7 +1070,9 @@ void main() {
 		hit_alpha = albedo_tex.a * mat.albedo_color.a;
 		hit_tint = clamp(albedo_tex.rgb * mat.albedo_color.rgb, vec3(0.0), vec3(1.0));
 		if (!transparent) {
-			uint hash_state = pcg_hash(gl_LaunchIDEXT.x ^ pcg_hash(gl_LaunchIDEXT.y ^ pcg_hash(uint(get_rt_param(RT_PARAM_FRAME_INDEX)) ^ uint(gl_PrimitiveID))));
+			// The ray's random state differs per pixel, sample and frame; the primitive keeps layers of one ray apart.
+			PathState hash_ps = path_unpack(payload);
+			uint hash_state = pcg_hash(hash_ps.rng_state ^ pcg_hash(uint(gl_PrimitiveID) + 1u));
 			scissor_threshold = rt_alpha_cutoff(mat, float(hash_state >> 8u) * (1.0 / 16777216.0));
 		}
 	}

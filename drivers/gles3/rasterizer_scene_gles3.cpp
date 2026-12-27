@@ -3301,6 +3301,9 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				if (hdr_sky_light) {
 					base_spec_constants |= SceneShaderGLES3::RADIANCE_IS_LINEAR;
 				}
+				if (wide_glow) {
+					base_spec_constants |= SceneShaderGLES3::CLEARCOAT_IBL;
+				}
 			}
 			glBindTexture(GL_TEXTURE_CUBE_MAP, texture_to_bind);
 		}

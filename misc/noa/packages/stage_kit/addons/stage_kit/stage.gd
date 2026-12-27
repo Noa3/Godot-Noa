@@ -337,7 +337,7 @@ static func points(parent: Node, positions: PackedVector3Array, colors: PackedCo
 	var mat := ShaderMaterial.new()
 	mat.shader = load(DIR + "shaders/stage_points.gdshader")
 	mat.set_shader_parameter("spin", options.get("spin", 0.0))
-	mat.set_shader_parameter("brightness", options.get("brightness", 0.75) * (1.8 if _is_compatibility() else 1.0))
+	mat.set_shader_parameter("brightness", options.get("brightness", 0.75) * (1.8 if _needs_glow_help() else 1.2))
 	mat.set_shader_parameter("alpha", options.get("alpha", 0.5))
 	return add(parent, points_mesh, mat)
 
@@ -359,14 +359,12 @@ static func terrain(parent: Node, size: float, segments: int, height_fn: Callabl
 			var dx: float = (height_fn.call(wx + step, wz) as float) - (height_fn.call(wx - step, wz) as float)
 			var dz: float = (height_fn.call(wx, wz + step) as float) - (height_fn.call(wx, wz - step) as float)
 			var slope := clampf(sqrt(dx * dx + dz * dz) / (2.0 * step) * 0.5, 0.0, 1.0)
-			var color: Color
 			if not color_fn.is_valid():
-				color = _land_color(h, slope, noise.get_noise_2d(wx, wz))
-			elif color_fn.get_argument_count() >= 2:
-				color = color_fn.call(h, slope)
+				# The default colours are computed per pixel by the material, from height, slope and noise.
+				st.set_uv(Vector2(h, slope))
+				st.set_uv2(Vector2(noise.get_noise_2d(wx, wz), 0.0))
 			else:
-				color = color_fn.call(h)
-			st.set_color(color)
+				st.set_color(color_fn.call(h, slope) if color_fn.get_argument_count() >= 2 else color_fn.call(h))
 			st.add_vertex(Vector3(wx, h, wz))
 	for z in segments:
 		for x in segments:
@@ -378,28 +376,15 @@ static func terrain(parent: Node, size: float, segments: int, height_fn: Callabl
 			st.add_index(i + segments + 2)
 			st.add_index(i + segments + 1)
 	st.generate_normals()
+	if not color_fn.is_valid():
+		var terrain_mat := ShaderMaterial.new()
+		terrain_mat.shader = load(DIR + "shaders/stage_terrain.gdshader")
+		return add(parent, st.commit(), terrain_mat)
 	var mat := StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo = true
 	mat.vertex_color_is_srgb = true
 	mat.roughness = 0.9
 	return add(parent, st.commit(), mat)
-
-
-## Natural ground colour from height, slope and a noise value in -1..1 that breaks up every border.
-static func _land_color(h: float, slope: float, n: float) -> Color:
-	var sand := Color("d8c590")
-	var wet := Color("8a7a58")
-	var grass := Color("386418").lerp(Color("224410"), smoothstep(2.0, 40.0, h))
-	var forest := Color("173a0e")
-	var rock := Color("57524b")
-	var snow := Color("f4f6f8")
-	var hn := h + n * 2.5 # the noise moves every border, so none of them is a straight line
-	var c := wet.lerp(sand, smoothstep(-1.0, 0.8, hn))
-	c = c.lerp(grass, smoothstep(1.6, 4.5, hn))
-	c = c.lerp(forest, smoothstep(12.0, 28.0, hn) * (1.0 - smoothstep(55.0, 68.0, hn)))
-	c = c.lerp(rock, maxf(smoothstep(0.55, 0.85, slope + n * 0.08), smoothstep(62.0, 78.0, hn)))
-	c = c.lerp(snow, smoothstep(88.0, 100.0, hn + n * 5.0) * (1.0 - smoothstep(0.6, 0.85, slope)))
-	return c * (0.9 + n * 0.12)
 
 
 ## Large water plane at `level` (y). options: color, size (metres), wave_size (metres per normal-map repeat), strength.

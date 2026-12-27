@@ -24,11 +24,21 @@ three.js with the same scene:
 | Glow levels | 4 (`/2 /4 /8 /16`), only widest survives | 7 (`/2` to `/128`), each scaled by its Environment glow level weight and added up like Forward+ |
 | Composite | `glow_buffers[0]` | the summed result of all levels |
 | Glow threshold | compared with the sRGB encoded value (a linear highlight of 4.0 counts as about 2.2) | compared with linear brightness, like Forward+ |
+| Glow maths | the chain averages sRGB encoded values, so a small bright spot loses most of its energy in the wide levels (about 30 times less at 80 px) | each sample is converted to linear light first, every level is blurred with Forward+'s 5 tap gaussian (two linear filtered reads per direction), the sum is added to the linear colour before tonemapping |
+| Glow textures | the scene format (10 bit, scaled by 0.25 unless `use_hdr_2d`) | `R11F_G11F_B10F` (32 bit, same memory) when the GPU can render to floats, so the faint tails of the wide levels survive and the 10 bit headroom of 4.0 no longer caps bright spots; the luminance cap is Forward+'s 12 |
+| Clearcoat | direct lights only | also reflects the sky like Forward+ (the coat takes its Fresnel share of the reflection, the layer below gets the rest), the base layer's `f0` is recomputed for the IOR 1.5 coating, and the direct specular `f90` has the metallic floor Forward+ uses (a car paint no longer shows a white blob where a light hits) |
 
 The scene shader gets a specialisation constant `RADIANCE_IS_LINEAR`; reflections, ambient light and
-the sky cubemap filter skip the sRGB conversion when it is set. Nothing else in the lit path changes.
+the sky cubemap filter skip the sRGB conversion when it is set. A second one, `CLEARCOAT_IBL`, switches on the clearcoat
+changes of the table. Nothing else in the lit path changes.
+
+Measured with a bright square on black (display value at a distance, hdr_look on, `use_hdr_2d`, intensity 0.2, threshold 1.0, brightness 3 / 30):
+Forward+ 245 / 255 at 40 px, 123 / 142 at 80 px, 60 / 70 at 160 px, 16 / 20 at 400 px; Compatibility 254 / 255, 128 / 133, 63 / 66, 16 / 17.
+Before the change Compatibility gave 86, 38, 14, 0 for both brightness values.
 
 Not done: Forward+ multiplies the glow input by the tonemap exposure before the threshold; Compatibility does not (about 10 % at exposure 1.1).
+Forward+ also squeezes very bright samples before it averages them (the first pass of its glow); Compatibility averages first and caps afterwards, so a spot that is only a few pixels wide and hotter than about 10 glows up to 15 % weaker in the far tails.
+Compatibility still adds blended particles in sRGB space (an additive point cloud gets brighter than in Forward+), and the sky of a sky shader is read as sRGB (a shader colour needs the `OUTPUT_IS_SRGB` branch, see `shaders/stage_terrain.gdshader`).
 
 ## Cost
 
@@ -37,14 +47,16 @@ construction:
 
 * **GPU time, glow** (only with glow enabled): the old chain was 4 downsample + 3 upsample passes at
   shrinking sizes. The new chain is 7 downsample passes plus, for each of levels 0 to 5, one weighted copy and one
-  additive upsample. That is about one extra half resolution pass (level 0 copy) plus tiny passes for the three
-  new smallest levels. Expect well below 0.3 ms at 1080p on a mid-range GPU; to be measured.
+  additive upsample, plus a two pass blur (horizontal, vertical, 5 filtered reads each) on each of the 7 levels. That is about
+  one extra half resolution pass (level 0 copy), one half resolution blur pair, and tiny passes for the smaller levels
+  (the blur of level 0 is the largest, about four times the cost of the old level 0 downsample). The filter pass decodes
+  sRGB in 5 taps (a `pow` each). Expect below 0.5 ms at 1080p on a mid-range GPU; to be measured.
 * **GPU time, sky**: the same number of cubemap passes as before; one texture format changed. No cost per frame
   unless the sky is re-rendered (realtime sky or changed sky shader).
 * **Memory, sky**: R11F_G11F_B10F is 32 bits per texel, exactly as RGB10_A2, so the radiance cubemaps do not
   grow (RGBA16F would double them; it is not used).
-* **Memory, glow** (only with glow enabled): result textures for levels 0 to 5, about 1.33x the size of level 0
-  (about 2.8 MB at 1080p in 10 bit, 5.5 MB with `use_hdr_2d`), plus about 1.3 % for the three extra levels.
+* **Memory, glow** (only with glow enabled): result textures for all 7 levels (the blur needs a temporary texture), about 1.33x the size of
+  level 0 on top of the level textures (about 2.8 MB at 1080p, each at 32 bit now, `use_hdr_2d` no longer doubles it), plus about 1.3 % for the three extra levels.
 * **Fallback**: without `EXT_color_buffer_float` (some old mobile GPUs, rare on WebGL2) the sky stays RGB10_A2 and
   only the wide glow is used. With the setting off nothing changes at all, including memory.
 
@@ -62,7 +74,7 @@ tests/compat_hdr_look/run.sh <godotn binary>
 ```
 
 Runs the same scene twice in the Compatibility renderer. Off: sky energy 1 and 4 render the same (clipped), glow is
-zero 30 px from a small bright dot. On: energy 4 is about 3.7 times brighter and the glow reaches 30 px.
+zero 30 px from a small bright dot. On: energy 4 is about 3.7 times brighter, the glow reaches 30 px and still has 0.05 or more at 100 px (Forward+ about 0.22).
 
 To measure the cost on the PC, run any glow scene (`tools/godot-noa/test_stage_kit.sh`) with the setting on
 and off and compare frame times in the visual profiler (`Render > Glow` entries) or with GPU timestamps.

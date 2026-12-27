@@ -90,15 +90,18 @@ func _run() -> void:
 		img.save_png(OS.get_environment("HDR_TEST_PNG"))
 	# Brightness 30 pixels away from the dot (its own size is about 15 pixels).
 	var ratio := img.get_pixel(128 + 30, 128).get_luminance()
+	var tail := img.get_pixel(128 + 100, 128).get_luminance()
 	print("METRIC glow_at_50px ", img.get_pixel(128 + 50, 128).get_luminance(), " glow_at_20px ", img.get_pixel(128 + 20, 128).get_luminance())
 	print("METRIC sky_energy1 ", _sky_low)
 	print("METRIC sky_energy4 ", _sky_high)
 	print("METRIC glow_at_30px ", ratio)
+	print("METRIC glow_at_100px ", tail)
 	var sky_ok := _sky_high > _sky_low * 1.4
-	var glow_ok := ratio > 0.02
+	# The glow is built from linear brightness: the widest levels still contribute at 100 px (Forward+ gives about 0.22 here).
+	var glow_ok := ratio > 0.02 and tail > 0.05
 	if _mode == "old":
 		sky_ok = not sky_ok
-		glow_ok = not glow_ok
+		glow_ok = not (ratio > 0.02)
 	print("RESULT: ", "PASS" if sky_ok and glow_ok else "FAIL")
 	quit(0 if sky_ok and glow_ok else 1)
 

@@ -19,6 +19,7 @@ USE_DEPTH_FOG = false
 USE_SUN_SCATTER = false
 USE_RADIANCE_MAP = true
 RADIANCE_IS_LINEAR = false
+CLEARCOAT_IBL = false
 USE_LIGHTMAP = false
 USE_SH_LIGHTMAP = false
 USE_LIGHTMAP_CAPTURE = false
@@ -1681,6 +1682,13 @@ float SchlickFresnel(float u) {
 	return m2 * m2 * m; // pow(m,5)
 }
 
+#ifdef CLEARCOAT_IBL
+vec3 f0_clear_coat_to_surface(vec3 f0) {
+	// Same approximation as in Forward+: the base layer sits under an IOR 1.5 coating instead of air.
+	return clamp(f0 * (f0 * (0.941892 - 0.263008 * f0) + 0.346479) - 0.0285998, 0.0, 1.0);
+}
+#endif
+
 #ifdef DIFFUSE_BURLEY_ENERGY
 // The Burley diffuse term is not normalized: with roughness 1 its albedo is 1.04 head-on and 1.38 at a grazing view (white furnace test),
 // rough white surfaces glow at their edges. This factor removes the surplus (the albedo of the term is computed numerically for the
@@ -1858,7 +1866,11 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 #endif
 	// Calculate Fresnel using cheap approximate specular occlusion term from Filament:
 	// https://google.github.io/filament/Filament.html#lighting/occlusion/specularocclusion
+#ifdef CLEARCOAT_IBL
+	float f90 = clamp(50.0 * f0.g, metallic, 1.0); // As in Forward+.
+#else
 	float f90 = clamp(50.0 * f0.g, 0.0, 1.0);
+#endif
 	vec3 F = f0 + (f90 - f0) * cLdotH5;
 
 #ifdef MULTISCATTER_SPECULAR_ENABLED
@@ -2650,6 +2662,9 @@ void main() {
 	// TODO Backlight and transmittance when used
 #ifndef MODE_UNSHADED
 	vec3 f0 = F0(metallic, specular, albedo);
+#if defined(CLEARCOAT_IBL) && defined(LIGHT_CLEARCOAT_USED)
+	f0 = mix(f0, f0_clear_coat_to_surface(f0), clearcoat);
+#endif
 	vec3 specular_light = vec3(0.0, 0.0, 0.0);
 	vec3 lightmap_specular_light = vec3(0.0);
 	vec3 diffuse_light = vec3(0.0, 0.0, 0.0);
@@ -2943,6 +2958,21 @@ void main() {
 #endif
 		specular_light *= env.x * f0 + env.y * clamp(50.0 * f0.g, metallic, 1.0);
 #endif
+
+#if defined(CLEARCOAT_IBL) && defined(USE_RADIANCE_MAP)
+		// Clearcoat layer: reflects the sky like in Forward+, and lets only the rest through to the layers below.
+		if (clearcoat > 0.0 && scene_data_block.data.use_reflection_cubemap) {
+			float cc_roughness = mix(0.001, 0.1, clearcoat_roughness);
+			vec3 cc_ref_vec = reflect(-view, geo_normal);
+			cc_ref_vec = mix(cc_ref_vec, geo_normal, cc_roughness);
+			cc_ref_vec = mat3(scene_data_block.data.radiance_inverse_xform) * cc_ref_vec;
+			vec3 cc_light = radiance_to_linear(textureLod(radiance_map, cc_ref_vec, sqrt(cc_roughness) * RADIANCE_MAX_LOD).rgb);
+			cc_light *= scene_data_block.data.ambient_light_color_energy.a;
+			float cc_fresnel = mix(0.04, 1.0, pow(1.0 - max(dot(geo_normal, view), 0.0001), 5.0)) * clearcoat;
+			ambient_light *= 1.0 - cc_fresnel;
+			specular_light = specular_light * (1.0 - cc_fresnel) + cc_light * cc_fresnel;
+		}
+#endif // CLEARCOAT_IBL && USE_RADIANCE_MAP
 	}
 #endif // !AMBIENT_LIGHT_DISABLED
 	specular_light += lightmap_specular_light;

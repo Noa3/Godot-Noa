@@ -210,6 +210,8 @@ Every number says where it was measured. Cloud means a 4-core container, "author
 
 Also merged without a number on this page: imports scenes in the background and stepped per frame, scene groups updated in the background, thumbnails made only when the editor is idle, limit for scenes imported at once by memory, work for many changed scripts spread over frames and cores (see [MULTICORE_EDITOR.md](MULTICORE_EDITOR.md)).
 
+Measuring tools: `tests/frame_cost` and `tools/godot-noa/bench/frame_cost/run.py` measure the cost of a frame (CPU and GPU split per pass) and back the frame reuse plan in [FRAME_REUSE.md](FRAME_REUSE.md). They are development tools, not part of exported games (PR #555).
+
 ## Export
 
 Everything here changes only the exported copy, never the project files.

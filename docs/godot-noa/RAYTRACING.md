@@ -150,7 +150,7 @@ never set that parameter, so those switches were always off in the path tracer; 
 
 - Back lighting: the backlight colour leaks light past the terminator, like the rasterizer (the backlight texture is not used).
 - Transmittance: same model as the rasterizer's `SSS()`: a Gaussian of the distance the light travels inside the object (`exp(-(8.25 * t / depth)^2)`, or the multi-Gaussian skin profile in skin mode), times `clamp(boost - NdotL, 0, 1) / pi`, tinted with the transmittance colour and albedo. The rasterizer reads the distance from the shadow map; the path tracer traces a ray from the surface along the light direction and takes the distance to where it leaves the object (`lights_translucent_thickness()`), then casts the shadow ray from that exit point. Thick parts (a head seen from the shadow side) get nothing, thin parts (ears, nose edge, leaves) glow. It costs one extra ray per light sample, only on surfaces with transmittance and only where `NdotL < boost`. Earlier versions folded transmittance into the backlight, which added a flat glow everywhere and turned skin orange.
-- Subsurface scattering: the rasterizer blurs diffuse light on screen; the path tracer adds an albedo-coloured soft glow past the terminator (redder in skin mode). Exact blur radii are not reproduced.
+- Subsurface scattering: the rasterizer blurs diffuse light on screen; the path tracer replaces part of the diffuse term (up to 80 %, `0.5 * strength`) by an energy-neutral wrapped version of it on the smooth vertex normal (wrap 0.7 / 0.35 / 0.2 for r / g / b in skin mode, 0.4 otherwise). Light reaches past the terminator and pore-scale normal-map shading is softened, as after the blur, but the surface does not get brighter and no coloured pattern follows the normal map (an earlier version added an albedo-tinted glow from the shading normal, which showed pink patches in the detail-normal tiles and made skin about 7 % brighter). Exact blur radii are not reproduced.
 - Rim (`rim`, `rim_tint`): added to the diffuse light of every light like the rasterizer; the rim texture (`texture_rim`) is not used.
 
 Test: lavapipe sphere lit from behind, mean colour of the dark side: none 0.7/0.5/0.4, backlight 10.8/3.3/1.6, SSS 9.0/3.3/1.9, skin 9.0/2.1/0.9, transmittance 13.0/3.0/1.7 (8 bit).
@@ -240,7 +240,7 @@ Read from the code; `tools/godot-noa/raytracing_map_check.gd` renders one sphere
 | Clear coat | Works (PR 548) | Coat lobe and mirror bounce. |
 | Anisotropy / flow map | Missing | Declared for custom shaders, not used by the BRDF. |
 | Backlight | Works | Backlight texture unused. |
-| Subsurface scattering | Differs | Soft glow past the terminator instead of the screen-space blur. |
+| Subsurface scattering | Differs | Energy-neutral wrap of the diffuse term on the smooth normal instead of the screen-space blur. |
 | Transmittance | Works | Ray-traced thickness. |
 | Refraction | Missing | No screen-space refraction in the path tracer; use alpha or real glass. |
 | Alpha scissor | Works | Any-hit test. |

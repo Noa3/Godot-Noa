@@ -300,6 +300,7 @@ struct MaterialProperties {
 	float3 geometricNormal; // The coat ignores the normal map, like raster.
 	float rim; // Rim light strength (raster RIM), 0 = off.
 	float rimTint;
+	float sssStrength; // Subsurface scattering strength (SSS_STRENGTH / subsurface_scattering_strength), 0 = off. Smooths the diffuse term, see evalCombinedBRDFSeparate().
 	uint diffuseMode; // GODOT_DIFFUSE_*
 	uint specularMode; // GODOT_SPECULAR_*
 };
@@ -982,7 +983,7 @@ float3 godotSpecularNdotL(const BrdfData data, uint specularMode, float3 energyC
 
 // True when a light behind the shading normal can still contribute.
 bool godotShadesBackfacingLight(MaterialProperties material) {
-	return any(greaterThan(material.backlight, float3(0.0f, 0.0f, 0.0f))) || material.transmittanceColor.a > 0.0f || material.rim > 0.0f ||
+	return any(greaterThan(material.backlight, float3(0.0f, 0.0f, 0.0f))) || material.sssStrength > 0.0f || material.transmittanceColor.a > 0.0f || material.rim > 0.0f ||
 			material.diffuseMode == GODOT_DIFFUSE_LAMBERT_WRAP || material.diffuseMode == GODOT_DIFFUSE_TOON ||
 			material.specularMode == GODOT_SPECULAR_TOON;
 }
@@ -1120,7 +1121,18 @@ void evalCombinedBRDFSeparate(float3 N, float3 L, float3 V, MaterialProperties m
 	const BrdfData data = prepareBRDFData(N, L, V, material);
 	float diffuseNdotL = godotDiffuseNdotL(data, dot(N, L), material.diffuseMode);
 	float3 backlit = material.backlight * (ONE_OVER_PI - diffuseNdotL);
-	outDiffuse = data.diffuseReflectance * (float3(diffuseNdotL, diffuseNdotL, diffuseNdotL) + backlit);
+	float3 diffuseTerm = float3(diffuseNdotL, diffuseNdotL, diffuseNdotL);
+	if (material.sssStrength > 0.0f) {
+		// Stand-in for the rasterizer's screen-space blur of the diffuse light: part of the diffuse term is replaced by a
+		// wrapped version of it on the smooth (interpolated vertex) normal, so light reaches past the terminator and
+		// pore-scale normal-map shading is softened. Red wraps further than blue in skin. The wrap is normalised (it has
+		// the same mean over all light directions as Lambert), so the surface does not get brighter, light only moves.
+		const float3 wrap = material.transmittanceSkin ? float3(0.7f, 0.35f, 0.2f) : float3(0.4f, 0.4f, 0.4f);
+		const float c = dot(material.geometricNormal, L);
+		const float3 wrapped = max(float3(0.0f, 0.0f, 0.0f), (float3(c, c, c) + wrap) / (1.0f + wrap)) / (1.0f + wrap) * ONE_OVER_PI;
+		diffuseTerm = mix(diffuseTerm, wrapped, clamp(0.5f * material.sssStrength, 0.0f, 0.8f));
+	}
+	outDiffuse = data.diffuseReflectance * (diffuseTerm + backlit);
 	outSpecular = godotSpecularNdotL(data, material.specularMode, material.energyCompensation);
 }
 

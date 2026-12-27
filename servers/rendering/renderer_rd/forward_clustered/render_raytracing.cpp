@@ -3309,8 +3309,8 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 	// Also weights unshaded albedo, so it is read with the emission feature disabled.
 	mat.emission_indirect = get_float("emission_indirect_energy", 1.0f);
 
-	// Back lighting and subsurface scattering. The path tracer has no screen-space blur, so both feed one soft
-	// light leak past the terminator (see rt_material_backlight()). Transmittance is handled separately.
+	// Back lighting. Subsurface scattering is not folded in here: the path tracer has no screen-space blur and smooths
+	// the diffuse term instead (see evalCombinedBRDFSeparate()). Transmittance is handled separately.
 	auto get_color = [&](const StringName &p_param, const Color &p_default) -> Color {
 		const Variant v = material_storage->material_get_param(p_material_rid, p_param);
 		return v.get_type() == Variant::COLOR ? ((Color)v).srgb_to_linear() : p_default;

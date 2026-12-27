@@ -753,9 +753,7 @@ void main() {
 	m.emissive = emission * scene_data_block.data.emissive_exposure_normalization;
 	m.emission_indirect = emission_indirect;
 	m.backlight = backlight;
-	if (sss_strength > 0.0) {
-		m.backlight += rt_sss_backlight(albedo, sss_strength, (rt_entry_material_flags(h.geometry_idx) & RT_MAT_FLAG_SSS_SKIN) != 0u);
-	}
+	m.sss_strength = sss_strength;
 	m.transmittance_color = transmittance_color;
 	m.transmittance_depth = transmittance_depth;
 	m.transmittance_boost = transmittance_boost;
@@ -858,7 +856,8 @@ void main() {
 	m.emissive = emissive;
 	m.emission_indirect = mat.emission_indirect;
 	m.normal = final_normal;
-	m.backlight = rt_material_backlight(mat, albedo);
+	m.backlight = mat.backlight_color;
+	m.sss_strength = mat.subsurface_strength;
 	m.transmittance_color = mat.transmittance_color;
 	m.transmittance_depth = mat.transmittance_depth;
 	m.transmittance_boost = mat.transmittance_boost;

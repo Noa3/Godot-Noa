@@ -1,13 +1,14 @@
 # Gelände (BBTerrain)
 
-Stufe 1 des Geländes: ein Höhenfeld mit Detailstufen (LOD), vier Texturen pro Punkt, Steigungsregel und Kollision. Stufe 2 (dieser Stand) ergänzt das Malwerkzeug im Editor. Es gibt noch keine Vegetation (Stufe 3). Das Konzept steht in `TERRAIN_KONZEPT.md` im Projektordner.
+Stufe 1 des Geländes: ein Höhenfeld mit Detailstufen (LOD), vier Texturen pro Punkt, Steigungsregel und Kollision. Stufe 2 ergänzt das Malwerkzeug im Editor, Stufe 3 (dieser Stand) die Vegetation (`BBTerrainFoliage`). Das Konzept steht in `TERRAIN_KONZEPT.md` im Projektordner.
 
 Das Gelände ist ein eigenes, abschaltbares Modul (`modules/terrain`). Bestehende Projekte ändern sich nicht, solange kein `BBTerrain`-Knoten in einer Szene steht.
 
-## Die zwei Klassen
+## Die Klassen
 
 - **`BBTerrainData`** (Resource): die Höhen (ein Float pro Punkt) und vier Texturgewichte (RGBA, je ein Byte pro Punkt). Punkt `(x, z)` liegt bei `(x * cell_size, Höhe, z * cell_size)`. Mit `resolution = 513` und `cell_size = 2` ist das Gelände 1024 m breit. Speichern am besten als `.res` (die Textform `.tres` schreibt jede Höhe als Text).
 - **`BBTerrain`** (Node3D): zeichnet die Daten, bringt die Textur-Ebenen mit und legt zur Laufzeit die Kollision an.
+- **`BBTerrainFoliage`** (Node3D, Kind eines `BBTerrain`): lässt Gras, Büsche oder Bäume auf dem Gelände wachsen (siehe unten).
 
 ## Benutzen
 
@@ -54,6 +55,19 @@ Derselbe Pinsel steht in Skripten bereit: `data.apply_brush(BBTerrainData.BRUSH_
 
 Das Werkzeug gibt es nur im Editor-Build. Exportierte Spiele enthalten es nicht. `module_terrain_enabled=no` entfernt Gelände und Werkzeug.
 
+## Vegetation (Stufe 3)
+
+`BBTerrainFoliage` als Kind von `BBTerrain` einfügen (oder per `terrain_path` auf eines zeigen) und ein `mesh` zuweisen. Pro Pflanzenart ein Knoten, zum Beispiel einer für Gras auf Ebene 0 und einer für Bäume auf Ebene 1.
+
+- **Wo es wächst:** `layer` (0 bis 3, -1 überall): nur dort, wo diese Textur-Ebene gemalt ist; das gemalte Gewicht skaliert die Dichte, unter `min_layer_weight` wächst nichts. Dazu `max_slope` (Grad), `min_height`/`max_height`. Wer mit dem Pinsel eine Ebene malt, sieht die Pflanzen danach wachsen (kurz verzögert).
+- **Wie viele:** `density` (Pflanzen pro m²), zufällige Größe (`scale_min`/`scale_max`), Drehung (`random_yaw`), Neigung mit dem Boden (`align_to_normal`, 0 für Bäume, 1 für Gras), `seed`. Dieselben Einstellungen ergeben immer dieselben Pflanzen. Es wird nichts in der Szene gespeichert.
+- **Entfernung:** Die Pflanzen entstehen in Quadraten (`chunk_size`, 32 m) um die Kamera, je ein MultiMesh. Weiter als `draw_distance` gibt es nichts (die Quadrate werden gar nicht erst erzeugt, und beim Entfernen verworfen), am Rand blendet es gerastert aus (`fade_margin`). Ab `near_distance` kann ein einfacheres `far_mesh` (z. B. ein Billboard) mit `far_density_factor` der Pflanzen benutzt werden; es sind dieselben Pflanzen wie nah, nur weniger davon, nichts springt. Pro Bild entstehen höchstens `max_chunks_per_frame` Quadrate, damit schnelle Kamerafahrten nicht ruckeln.
+- **Wind:** `wind_enabled` schaltet ein eingebautes Material an (`albedo_texture`, `albedo_color`, `alpha_scissor`), das die Pflanze mit der Höhe über der Wurzel zunehmend schwingen lässt (`wind_strength`, `wind_speed`, `wind_scale`, `wind_height`). Wer ein eigenes Material will, setzt `material_override` (zum Beispiel einen eigenen ShaderMaterial mit Wind). Ohne beides behält das Mesh seine eigenen Materialien.
+- **Schatten:** `shadow_mode` (Standard aus). Gras wirft sinnvollerweise keine Schatten, Bäume schon.
+- **Kosten:** eine Zeichenanweisung pro sichtbarem Quadrat; die Zahl der Quadrate steigt mit dem Quadrat der `draw_distance`. Gras mit 1,5 Pflanzen pro m² und 160 m Sichtweite sind mehrere zehntausend Instanzen. Das Erzeugen eines Quadrats geschieht auf der CPU (für 32 m und 1,5 pro m² etwa 1500 Pflanzen). Bildzeit auf echter Grafikkarte ist nicht gemessen.
+
+Aus der Pflanzenart ein eigenes Billboard als `far_mesh` bauen, Bäume mit mehreren Detailstufen (BBMesh) und Kollision der Bäume sind noch nicht dabei.
+
 ## Wie es gezeichnet wird
 
 - **Clipmap.** Um die Kamera liegen Ringe aus Dreiecken. Jeder Ring hat die halbe Auflösung des inneren. Die Dreieckszahl hängt nur von `lod_grid` und `lod_levels` ab, nicht von der Geländegröße. Standard: 64 Zellen pro Ring, 8 Ringe, etwa 200 000 Dreiecke und bei 1 m Zellgröße 4 km Sichtweite.
@@ -67,7 +81,8 @@ Das Werkzeug gibt es nur im Editor-Build. Exportierte Spiele enthalten es nicht.
 - Nur die Position des Knotens zählt, Drehung und Skalierung werden ignoriert.
 - Quadratisches Gelände, ein Stück (keine Regionen, kein Nachladen). 8193 × 8193 ist die Obergrenze, praktisch sind 1025 bis 2049 sinnvoll (Hochladen bei jeder Änderung: 4 bis 16 MB).
 - Der Detailmittelpunkt folgt der aktiven Kamera, im Editor der Kamera von 3D-Ansicht 1. Mit `target` lässt er sich an einen Knoten (z. B. den Spieler) binden.
-- Keine Löcher (Höhlen), kein Wasser, keine Vegetation. Das sind die Stufen 3 und 4.
+- Keine Löcher (Höhlen), kein Wasser. Das ist Stufe 4 (und das Wasser ein eigenes Modul).
+- Vegetation: keine Kollision für Bäume, kein automatischer Fern-Ersatz (das `far_mesh` bringt man selbst mit), kein Malen einzelner Pflanzen (nur über die Textur-Ebenen und die Regeln), Wind nur im eingebauten oder eigenen Material, nicht in der Mesh-Datei.
 - Werkzeug: kein Pinsel-Bild (Alpha-Textur), kein Importieren/Exportieren von Höhenkarten per Menü (per Skript `import_heightmap`), kein Anlegen neuer Daten per Knopf (Auflösung der `BBTerrainData` im Inspektor setzen). Die Kollision wird beim Malen im Editor nicht angelegt.
 - GI: ob SDFGI und VoxelGI die im Shader verschobenen Höhen sauber erfassen, ist nicht geprüft.
 
@@ -91,8 +106,11 @@ Das Werkzeug gibt es nur im Editor-Build. Exportierte Spiele enthalten es nicht.
 | `--ray` | prüft Physik-Strahl, `get_height_at` und `intersect_ray` gegeneinander |
 | `--lifecycle` | Knoten entfernen und wieder einfügen, Daten tauschen, LOD ändern |
 | `--brush` | prüft den Pinsel (Anheben, Absenken, Glätten, Flatten, Malen, Rückgängig per Region, Pinsel außerhalb) und malt einen Hügel und einen Fleck auf das Gelände |
+| `--foliage` | lässt Gras (mit Wind) und Bäume wachsen und prüft Anzahl, gleiche Pflanzen nach `refresh`, Steigungsregel, Ebenenregel, Malen ändert die Pflanzen, Dichte 0 |
 | `--wire` | Drahtgitter (nur Forward+ und Mobile) |
 
 In der Cloud (Software-Vulkan, lavapipe) getestet: Forward+, Mobile und Compatibility zeigen dasselbe Bild. Strahlentest: 12 von 12 Treffern, größte Abweichung 0,58 m (die Physik nutzt die Dreiecke des Höhenfelds, `get_height_at` die bilineare Höhe). Echte Grafikkarte, Bildzeit und große Geländedaten sind nicht getestet.
 
 **Stufe 2:** Der Pinsel (`--brush`) läuft in der Cloud durch (alle Prüfungen ok, Bild: `/mnt/project-files/gelaende/pinsel-vorher-nachher.png`). Das Editor-Plugin ist kompiliert; ob Bedienung, Ring-Anzeige und Rückgängig im echten Editor so funktionieren wie geplant, ist hier nicht getestet (kein Bildschirm, keine Mausbedienung) und muss auf Noas PC angesehen werden.
+
+**Stufe 3:** `--foliage` läuft in der Cloud in Forward+, Mobile und Compatibility durch (alle Prüfungen ok); die Pflanzen sehen in allen drei gleich aus. Bild: `/mnt/project-files/gelaende/vegetation-forward.png`. Nicht geprüft: echte Grafikkarte, Bildzeit, große Dichten, Verhalten im Editor mit Malen (Neuaufbau beim Malen ist auf 0,3 s nach der letzten Änderung gedrosselt).

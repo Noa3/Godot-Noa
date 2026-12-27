@@ -172,4 +172,13 @@ func _report() -> void:
 		print("%-18s %.4f      %.4f    %.4f    %.4f              %.2f %s" % [v, r, p, analytic, analytic * pow(d, 2.0 - att), ratio, "OK" if absf(ratio - 1.0) <= 0.1 else "DIFFERS"])
 		var rw := _penumbra(rfree, _results["%s/0/1" % v], d)
 		var pw := _penumbra(pfree, _results["%s/2/1" % v], d)
+		# Profile of occluded / free along the wall (x in metres from the edge), to see where a wrong width comes from.
+		var profile := ""
+		var mpp := _metres_per_pixel(d)
+		var roc: PackedFloat32Array = _results["%s/0/1" % v]
+		var poc: PackedFloat32Array = _results["%s/2/1" % v]
+		for k in range(-8, 9):
+			var px := clampi(c + int(float(k) * 0.25 / mpp), 0, rfree.size() - 1)
+			profile += " %+.2f:%.2f/%.2f" % [float(k) * 0.25, roc[px] / maxf(rfree[px], 0.00001), poc[px] / maxf(pfree[px], 0.00001)]
+		print("%-18s ratio occluded/free raster/PT at x:%s" % [v, profile])
 		print("%-18s penumbra raster %.3f m  PT %.3f m  (about 0.8 * size = %.2f m)  PT/raster %.2f" % [v, rw, pw, 0.8 * size, pw / rw if rw > 0.0 else -1.0])

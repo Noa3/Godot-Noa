@@ -1,5 +1,30 @@
 fileFormatVersion: 2
 guid: d0000000000000000000000000000001
 TextureImporter:
-  spriteMode: 1
+  spriteMode: 2
   spritePixelsToUnits: 100
+  spriteSheet:
+    serializedVersion: 2
+    sprites:
+    - serializedVersion: 2
+      name: coin_0
+      rect:
+        serializedVersion: 2
+        x: 0
+        y: 0
+        width: 4
+        height: 4
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      internalID: 5000
+    - serializedVersion: 2
+      name: coin_1
+      rect:
+        serializedVersion: 2
+        x: 4
+        y: 0
+        width: 4
+        height: 4
+      alignment: 9
+      pivot: {x: 0.25, y: 0.75}
+      internalID: 5001

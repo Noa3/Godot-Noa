@@ -129,7 +129,7 @@ namespace UnityEngine
             {
                 var path = (string)d["path"];
                 if (fieldType == typeof(GameObject) || path.EndsWith(".prefab")) return GameObject.Prefab(path);
-                return UnityAssets.Load(path, fieldType);
+                return UnityAssets.Load(path, fieldType, d);
             }
             if (owner == null) return null;
             var target = owner.GetNodeOrNull((string)d["path"]);

@@ -84,7 +84,7 @@ public partial class Playthrough : Node
         Check(Coin.Collected == 4, $"four coins collected (got {Coin.Collected}); the inactive one stayed out");
         Check(!GameManager.CheatsRan, "the disabled script never ran Update");
         Check(UnityEngine.GameObject.Find("Enemy") == null, "enemy was destroyed by the stomp");
-        Check(Coin.IconWidth == 4, $"Sprite field of a coin points at the 4x4 texture (got {Coin.IconWidth})");
+        Check(Coin.IconWidth == 4 && Coin.IconSheetWidth == 8 && Mathf.Abs(Coin.PivotX - 1f) < 0.01f, $"Sprite field of a coin is the second 4x4 region of the 8x4 sheet with its pivot (got {Coin.IconWidth}, sheet {Coin.IconSheetWidth}, pivot {Coin.PivotX})");
         Check(Coin.ClipLength > 0.4f && Coin.ClipLength < 0.6f, $"AudioClip field has the length of the wav, 0.5 s (got {Coin.ClipLength})");
         Check(MenuController.LoadedEvents == 1 && UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Level", "the menu loaded the Level scene by name and sceneLoaded fired once");
         Check(UnityEngine.UnityScripts.Problems.ContainsKey("res://Assets/Scripts/Fancy.cs"), "the script that did not compile was reported as not attached");

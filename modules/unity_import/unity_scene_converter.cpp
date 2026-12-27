@@ -31,6 +31,7 @@
 #include "unity_scene_converter.h"
 
 #include "unity_2d_converter.h"
+#include "unity_asset.h"
 #include "unity_audio_mixer.h"
 #include "unity_import_report.h"
 #include "unity_lighting_converter.h"
@@ -938,6 +939,10 @@ Variant UnitySceneConverter::_resolve_field_value(const Variant &p_value, const 
 				ref["__ref"] = "asset";
 				ref["path"] = asset;
 				ref["id"] = id;
+				const Dictionary sprite = UnityAsset::sprite_data(asset, id);
+				if (!sprite.is_empty()) {
+					ref["sprite"] = sprite;
+				}
 			}
 		} else if (id != 0) {
 			Node3D *target = nullptr;

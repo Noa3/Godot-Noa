@@ -149,4 +149,23 @@ TEST_CASE("[SceneTree][UnityScripts] A ScriptableObject asset keeps script, fiel
 	UnityProject::test_paths.clear();
 }
 
+TEST_CASE("[SceneTree][UnityScripts] A sprite of a sheet is described by rect, pivot and pixels per unit") {
+	DirAccess::make_dir_recursive_absolute("user://unity_sheet_test");
+	TestUnity2D::write_text("user://unity_sheet_test/sheet.png", "x");
+	TestUnity2D::write_text("user://unity_sheet_test/sheet.png.meta",
+			"fileFormatVersion: 2\nguid: shgd\nTextureImporter:\n  spriteMode: 2\n  spritePixelsToUnits: 50\n  spriteSheet:\n    sprites:\n"
+			"    - name: a\n      rect: {x: 0, y: 0, width: 4, height: 4}\n      alignment: 0\n      internalID: 7\n"
+			"    - name: b\n      rect: {x: 4, y: 0, width: 4, height: 6}\n      alignment: 9\n      pivot: {x: 0.25, y: 0.75}\n      internalID: 8\n");
+	Dictionary b = UnityAsset::sprite_data("user://unity_sheet_test/sheet.png", 8);
+	REQUIRE(!b.is_empty());
+	CHECK(String(b["name"]) == "b");
+	Array r = b["rect"];
+	CHECK(double(r[0]) == 4.0);
+	CHECK(double(r[3]) == 6.0);
+	Array pv = b["pivot"];
+	CHECK(double(pv[0]) == 0.25);
+	CHECK(double(b["ppu"]) == 50.0);
+	CHECK(UnityAsset::sprite_data("user://unity_sheet_test/sheet.png", 99).is_empty());
+}
+
 } // namespace TestUnityScripts

@@ -336,24 +336,32 @@ static func _blink(doc: Dictionary, roles: Dictionary) -> String:
 		var eye := _ids(roles, ["eye_" + side])
 		if eye.is_empty():
 			continue
+		var irises := _iris_of_side(doc, roles, side, _box(doc, eye))
 		var all := eye.duplicate()
-		all.append_array(_iris_of_side(doc, roles, side, _box(doc, eye)))
+		all.append_array(irises)
 		var box := _box(doc, all)
 		var eye_box := _box(doc, eye)
+		# The iris is not squeezed with the white: it keeps its round shape and is clipped by the eye (a mask), so a half-closed
+		# eye shows a round iris behind the lid. Only the lash line and the white move.
+		_clip_to_eye(doc, irises, eye)
 		var lids := _lids_of_side(doc, roles, side, eye_box)
 		_ensure_param(doc, pid, "Eye %s open" % side.to_upper(), "Eyes", 0.0, 1.0, 1.0)
 		if not lids.is_empty():
 			# A drawn closed eye (a curved lash line): the open eye flattens while the closed one fades in at the end of the blink.
-			for g: String in _groups(doc, all, "blink", "Blink " + side.to_upper(), Vector2(box.get_center().x, box.position.y + box.size.y * 0.15)):
+			for g: String in _groups(doc, eye, "blink", "Blink " + side.to_upper(), Vector2(box.get_center().x, box.position.y + box.size.y * 0.15)):
 				_bind(doc, g, "scale", [pid], [0.0, 0.3, 1.0], [[1.0, 0.3], [1.0, 0.3], [1.0, 1.0]])
 				_bind(doc, g, "opacity", [pid], [0.0, 0.3], [0.0, 1.0])
 				done += 1
 			for lid: String in lids:
 				_bind(doc, lid, "opacity", [pid], [0.0, 0.3], [1.0, 0.0])
+			for iris: String in irises:
+				_bind(doc, iris, "opacity", [pid], [0.0, 0.3], [0.0, 1.0])
 			continue
 		# No drawn closed eye: a lattice bends the upper lash line down onto the lower lid as one curve that keeps its thickness; the white
 		# and the iris below it are squeezed away to nothing.
-		for d: String in _deformers(doc, all, "blink", func(group: Array) -> String: return PuppeteerDeformers.add_lattice(doc, group, _BLINK_COLS, _BLINK_ROWS, "preset_blink_lattice")):
+		for iris: String in irises:
+			_bind(doc, iris, "opacity", [pid], [0.0, 0.25], [0.0, 1.0])
+		for d: String in _deformers(doc, eye, "blink", func(group: Array) -> String: return PuppeteerDeformers.add_lattice(doc, group, _BLINK_COLS, _BLINK_ROWS, "preset_blink_lattice")):
 			var rect: Array = _find(doc, d)["rect"]
 			var spacing: float = float(rect[3]) / float(_BLINK_ROWS)
 			var band := spacing * 2.0
@@ -372,6 +380,16 @@ static func _blink(doc: Dictionary, roles: Dictionary) -> String:
 			_bind(doc, d, "offsets", [pid], [0.0, 1.0], [offsets, zero])
 			done += 1
 	return "" if done > 0 else "No layers named \"Eye L\" and \"Eye R\" (or eye_l, eye_r) found, or the sliders exist."
+
+
+## Clips every iris in [param irises] to the eye layers [param eye] (the iris is only drawn where the eye is opaque). An iris that has
+## masks or occlusion of its own is left as it is.
+static func _clip_to_eye(doc: Dictionary, irises: Array, eye: Array) -> void:
+	for iris: String in irises:
+		var n := _find(doc, iris)
+		if n.is_empty() or not (n.get("masks", []) as Array).is_empty() or not (n.get("occluded_by", []) as Array).is_empty():
+			continue
+		n["masks"] = eye.duplicate()
 
 
 const _BLINK_COLS := 8

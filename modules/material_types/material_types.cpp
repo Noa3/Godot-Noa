@@ -283,7 +283,12 @@ void fragment() {
 		vein = texture(vein_texture, uv).rgb;
 		// Absorption below the skin: less red comes back, so the shade is cool and soft instead of a painted line.
 		base *= mix(vec3(1.0), vein_color.rgb, clamp(vein.r * vein_strength, 0.0, 1.0));
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		// Compatibility multiplies colors in sRGB space (textures and ALBEDO are sRGB there), so a linear factor must be encoded first.
+		base *= mix(vec3(1.0), vec3(1.0, 0.805, 0.805), clamp(vein.g * capillary_strength, 0.0, 1.0));
+#else
 		base *= mix(vec3(1.0), vec3(1.0, 0.62, 0.62), clamp(vein.g * capillary_strength, 0.0, 1.0));
+#endif
 	}
 	// Cavities are not just darker, they are redder: blood shows through the thin skin there.
 	ALBEDO = base * mix(ao_tint.rgb, vec3(1.0), ao);

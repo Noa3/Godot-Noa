@@ -1,0 +1,13 @@
+; Godot-Noa test project for the export of BBLight mesh fields (tests/bblight_export/check_export.sh)
+config_version=5
+
+[application]
+
+config/name="BBLight export test"
+run/main_scene="res://s.tscn"
+
+[rendering]
+
+global_illumination/bblight/enabled=true
+global_illumination/bblight/dynamic_objects=true
+renderer/rendering_method="forward_plus"

@@ -202,11 +202,16 @@ func _collect_meshes(doc: Dictionary) -> void:
 		if String(n.get("type", "")) != "mesh":
 			continue
 		var id := String(n["id"])
-		var rest := _rt.get_mesh_vertices(id).duplicate()
+		# The reference is the picture as it was drawn (the file's vertices), not the figure at its default pose: a layer the rig keeps
+		# squashed at rest (a shut mouth) must not count as stretched when it opens.
+		var rest := PackedVector2Array()
+		var flat: Array = n.get("vertices", [])
+		for i in range(0, flat.size() - 1, 2):
+			rest.append(Vector2(float(flat[i]), float(flat[i + 1])))
 		var idx := PackedInt32Array()
 		for i in n.get("indices", []):
 			idx.append(int(i))
-		if rest.is_empty() or idx.size() < 3:
+		if rest.is_empty() or idx.size() < 3 or rest.size() != _rt.get_mesh_vertices(id).size():
 			continue
 		_meshes.append({"id": id, "indices": idx, "rest": rest})
 		_stats[id] = {"triangles": idx.size() / 3, "flipped": 0, "collapsed": 0, "stretch_max": 1.0, "area_min": 1.0,
@@ -220,7 +225,7 @@ func _measure_pose(pose: Dictionary, tag: String) -> void:
 		var id: String = m["id"]
 		var cur := _rt.get_mesh_vertices(id)
 		var rest: PackedVector2Array = m["rest"]
-		if cur.size() != rest.size() or cur == rest:
+		if cur.size() != rest.size():
 			continue
 		var s: Dictionary = _stats[id]
 		var idx: PackedInt32Array = m["indices"]

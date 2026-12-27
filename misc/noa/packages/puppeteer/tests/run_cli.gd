@@ -25,6 +25,7 @@ func _initialize() -> void:
 	test_import()
 	test_cli()
 	test_skill()
+	test_hana()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures, " (%d checks)" % checks)
 	quit(1 if failures > 0 else 0)
 
@@ -174,3 +175,31 @@ func test_skill() -> void:
 	var methods := _cli(["methods"])["text"] as String
 	for m in ["add_parameter", "set_key_value", "add_offsets", "add_lattice", "add_curve", "add_chain", "add_expression", "set_expression_entry", "add_motion", "set_motion_key", "set_curve_interp"]:
 		check(text.contains(m) and methods.contains(m + "("), "the skill's step %s is a real editing step" % m)
+
+
+func test_hana() -> void:
+	# The demo character that was built only with the steps of the skill.
+	var path := "res://addons/puppeteer/demo/hana/hana.puppet"
+	var doc := PuppeteerDocument.load_file(path)
+	check(doc != null and PuppeteerFigureData.validate(doc.document).is_empty(), "hana.puppet is valid")
+	if doc == null:
+		return
+	check((doc.document["chains"] as Array).size() == 3 and (doc.document["expressions"] as Array).size() == 3 and (doc.document["motions"] as Array).size() == 3, "hana has 3 chains, 3 expressions, 3 motions")
+	var roles := PuppeteerPresets.find_roles(doc.document)
+	check(roles.has("hair_side_l") and roles.has("eye_l") and roles.has("mouth_inner"), "its layers were found by name")
+	var report := PuppeteerRigCheck.check_data(doc.make_figure_data(), root, {"quick": true})
+	check(report["ok"] and report["warnings"] == 0, "the deformation check of hana is clean (%s)" % PuppeteerRigCheck.describe(report).get_slice("\n", 0))
+	var f := PuppeteerFigure.new()
+	f.data = doc.make_figure_data()
+	f.set_process(false)
+	root.add_child(f)
+	var rt := f.get_backend() as PuppeteerRuntime
+	rt.play_motion("shake")
+	var start := rt.get_mesh_vertices("head.hair_side_l").duplicate()
+	var moved := 0.0
+	for i in 60:
+		rt.advance(1.0 / 60.0)
+		var v := rt.get_mesh_vertices("head.hair_side_l")
+		moved = maxf(moved, v[v.size() - 1].distance_to(start[v.size() - 1]))
+	check(moved > 10.0, "the hair of hana swings when the head shakes (%f px)" % moved)
+	f.queue_free()

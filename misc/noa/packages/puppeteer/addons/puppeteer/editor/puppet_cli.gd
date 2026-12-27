@@ -28,8 +28,9 @@ const HELP := """Puppeteer command line (godot --headless --path <project> -s re
                                            call hero.puppet add_chain '["hair", [{"param":"angle_x","kind":"x"}], [], {"segments":4,"length":200,"bend":"hair_curve"}]'
   check <figure.puppet> [--json file] [--quick] [--no-motions]
                                            the deformation check (flipped, stretched, crushed, jittering triangles per layer and pose)
-  render <figure.puppet> <out.png> [--pose a=1,b=-0.5]... [--motion id@seconds] [--size 512]
-                                           draws the figure into a picture; every --pose adds one tile next to the others
+  render <figure.puppet> <out.png> [--pose a=1,b=-0.5]... [--motion id@seconds]... [--size 512] [--physics]
+                                           draws the figure into a picture; every --pose or --motion adds one tile next to the others;
+                                           --physics plays the motion frame by frame so hair, skirts and springs swing
 """
 
 const _ALLOWED := ["add_", "set_", "remove_", "capture_", "apply_presets", "update_from_psd"]
@@ -380,6 +381,7 @@ func _render(args: PackedStringArray) -> int:
 	var pos := _positional(args, ["--pose", "--motion", "--size"])
 	if pos.size() != 2:
 		return _wrong("render needs a figure file and a picture file")
+	var physics := args.has("--physics")
 	if DisplayServer.get_name() == "headless":
 		return _fail("rendering needs a display. Run it under a virtual one: xvfb-run -a godot --rendering-driver opengl3 --rendering-method gl_compatibility --path <project> -s res://addons/puppeteer/editor/puppet_cli.gd -- render ...")
 	var doc := _load(pos[0])
@@ -390,15 +392,23 @@ func _render(args: PackedStringArray) -> int:
 	for i in args.size():
 		if args[i] == "--pose" and i + 1 < args.size():
 			poses.append(_parse_pose(args[i + 1]))
+	var motions: Array = []
+	for i in args.size():
+		if args[i] == "--motion" and i + 1 < args.size():
+			motions.append(args[i + 1])
+	var tiles := maxi(poses.size(), motions.size())
+	while poses.size() < tiles:
+		poses.append(poses[poses.size() - 1] if not poses.is_empty() else {})
 	if poses.is_empty():
 		poses.append({})
-	var motion := _flag(args, "--motion")
+		tiles = 1
 	var sheet := Image.create(tile * poses.size(), tile, false, Image.FORMAT_RGB8)
 	for t in poses.size():
+		var motion: String = motions[t] if t < motions.size() else ""
 		var view := PuppeteerFramePicture.new(doc, Vector2i(tile, tile))
 		view.render_target_update_mode = SubViewport.UPDATE_ONCE
 		root.add_child(view)
-		view.figure.physics_enabled = false
+		view.figure.physics_enabled = physics
 		for i in 2:
 			await process_frame
 		var rt := view.figure.get_backend() as PuppeteerRuntime
@@ -418,7 +428,12 @@ func _render(args: PackedStringArray) -> int:
 			if rt.play_motion(parts[0]) < 0.0:
 				view.queue_free()
 				return _fail("no motion named \"%s\"." % parts[0])
-			rt.advance(float(parts[1]) if parts.size() > 1 else 0.0)
+			var until := float(parts[1]) if parts.size() > 1 else 0.0
+			if physics:
+				for k in int(round(until * 60.0)):
+					rt.advance(1.0 / 60.0)
+			else:
+				rt.advance(until)
 		else:
 			rt.advance(0.0)
 		view.frame()
@@ -435,7 +450,7 @@ func _render(args: PackedStringArray) -> int:
 		return _fail("cannot write " + pos[1])
 	var names := PackedStringArray()
 	for t in poses.size():
-		names.append("tile %d: %s" % [t + 1, _describe_pose(poses[t], motion)])
+		names.append("tile %d: %s" % [t + 1, _describe_pose(poses[t], motions[t] if t < motions.size() else "")])
 	print("OK: wrote %s (%dx%d). %s" % [pos[1], sheet.get_width(), sheet.get_height(), "; ".join(names)])
 	return 0
 

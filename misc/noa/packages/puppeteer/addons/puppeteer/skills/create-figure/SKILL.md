@@ -15,8 +15,8 @@ Work in small steps and **look at the result after each step** (`info`, `check`,
 ## 0. What you need
 
 - A GodotN project with `addons/puppeteer` in it (Project Settings > Plugins). `GODOT` below is the editor program.
-- Once per project: `GODOT --headless --editor --quit --path .` (makes Godot read the addon's classes). Run it again after you add files that Godot
-  must import (pictures are read by the tool itself and need no import).
+- Once per project: `GODOT --headless --editor --quit --path .` (makes Godot read the addon's classes; without it every step fails with "Identifier
+  ... not declared"). Run it again after you add or change scripts of the addon. Pictures are read by the tool itself and need no import.
 - All steps are `GODOT --headless --path . -s res://addons/puppeteer/editor/puppet_cli.gd -- <command> ...`. Call this `PCLI`.
   `PCLI help` lists every command. Exit code 0 = worked, 1 = problem (read the text), 2 = wrong use.
 - Pictures need a display: `xvfb-run -a GODOT --rendering-driver opengl3 --rendering-method gl_compatibility --path . -s ... -- render ...`.
@@ -33,7 +33,8 @@ describe them in `layers.json` (format in `FORMAT.md`, "layers.json"). Rules:
    are the character's own sides, the same side on every layer):
    `Face`, `Eye L`, `Eye R` (white of the eye and lids; closed eyes are made by squashing it), `Iris L`, `Iris R` (or pupil), `Brow L/R`, `Nose`, `Mouth`
    (closed mouth/lips), `Mouth open` (the dark inside, teeth, tongue), `Blush`, `Hair front` (bangs), `Hair back`, `Hair side L`, `Hair side R`, `Body`
-   (neck, torso, arms - or `Torso`, `Arm L`...). Anything else is just a layer and stays where it is, but you can still rig it by hand.
+   (neck, torso, arms - or `Torso`, `Arm L`...). **A layer without a role is not moved by the head presets** (a hair ribbon would stay behind when the
+   head turns): give it a name with a role, for example `Hair front ribbon` moves with the bangs. A skirt or legs may stay without a role.
 2. **Draw each thing complete.** The back hair is a whole shape behind the head; the eye white is a whole ellipse under the iris; the
    mouth-open picture is a whole mouth. Parts that move must not leave holes when they move.
 3. **Eyes:** the iris must be fully inside the eye white at rest (the eye white masks it in the presets' blink). Lids are part of the eye layer.
@@ -127,8 +128,12 @@ problem with the layer and the pose, for example `ERROR: head.hair_front: 14 of 
 - *crushed*: part of a layer is squashed while the rest is not; usually one lattice point moved too far.
 - *travels ... of the figure's height*: a layer moves too far for the slider's range; lower the key's value.
 - *jumps in one frame during a motion*: a kink in the motion's keys or two key shapes that fight; smooth the keys (`set_curve_interp '["<motion>","<slider>","smooth"]'`).
-`render` writes the poses side by side (tile 1, 2, ...). Open the picture and **look at it**: eyes inside the face, hair not through the face, mouth where it
+`render` writes the poses side by side (tile 1, 2, ...); `--motion idle@1.5` draws a motion at 1.5 s, and with `--physics` the motion is played frame by frame
+so hair, skirts and springs are swinging in the picture (`--motion` can be given several times for several tiles). Open the picture and **look at it**: eyes inside the face, hair not through the face, mouth where it
 belongs, no layer missing. Compare with the artwork. Only a clean `check` **and** a picture that looks right is done.
+
+A worked example: `addons/puppeteer/demo/hana/build.sh` draws a character from code (`make_art.py`) and builds it with exactly the steps of this skill
+(import, presets, own sliders and groups, hair and skirt chains, three expressions, three motions, check). Read it for the ids and arguments.
 
 ## 8. Use it in a game
 

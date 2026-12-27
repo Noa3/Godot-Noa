@@ -4,6 +4,9 @@
 Measured on the web template of a 2D game (wasm 21.05 MB after the slim profile, see docs/godot-noa/SLIM_PARTS.md):
   mbedtls (TLS, Crypto)  -478 KB (-2.3 %)
   jpg (JPEG codec)       -384 KB (-1.8 %)
+and on a code-only 3D demo (wasm 17.2 MB with full LTO):
+  advanced GUI classes (Tree, RichTextLabel, PopupMenu, ...)  -870 KB (-5.0 %)
+  glTF/FBX at run time, EXR and Basis Universal textures      about -0.4 MB (-2.2 %)
 Parts below 1 % each (WebP is 1.1 % but needed by default, see the document) are not handled here.
 
 A part is only reported as removable when the scan is complete (no C# code, no GDExtension) and every rule below holds.
@@ -43,6 +46,54 @@ NETWORK_CLASSES = {"HTTPRequest", "HTTPClient", "WebSocketPeer", "ENetConnection
 # loaded at run time (their textures can be JPEG without the name appearing anywhere).
 PACK_USE = re.compile(r"load_resource_pack|ContentPacks|ContentGroups|ContentDownloadScreen|ContentOperation")
 MODEL_USE = re.compile(r"GLTFDocument|GLTFState|FBXDocument|FBXState|append_from_file|append_from_buffer")
+
+# Classes that the SCons option disable_advanced_gui removes (the GDREGISTER block "ADVANCED_GUI_DISABLED" in
+# scene/register_scene_types.cpp) plus the ones whose pop-ups or tab handling depend on it.
+ADVANCED_GUI_CLASSES = {
+    "AcceptDialog",
+    "ConfirmationDialog",
+    "FileDialog",
+    "PopupMenu",
+    "Tree",
+    "TreeItem",
+    "TextEdit",
+    "CodeEdit",
+    "SyntaxHighlighter",
+    "CodeHighlighter",
+    "MenuBar",
+    "MenuButton",
+    "OptionButton",
+    "SpinBox",
+    "ColorPicker",
+    "ColorPickerButton",
+    "RichTextLabel",
+    "RichTextEffect",
+    "CharFXTransform",
+    "SubViewportContainer",
+    "SplitContainer",
+    "HSplitContainer",
+    "VSplitContainer",
+    "GraphElement",
+    "GraphNode",
+    "GraphFrame",
+    "GraphEdit",
+    "FoldableGroup",
+    "FoldableContainer",
+    "VirtualJoystick",
+    # Not removed, but their context menus and pop-ups are not handled without the advanced GUI.
+    "LineEdit",
+    "ItemList",
+    "TabBar",
+    "TabContainer",
+    "Popup",
+    "PopupPanel",
+}
+# Fork modules that build nodes from those classes in C++ (module sources use memnew(RichTextLabel) and the like).
+ADVANCED_GUI_USER_MODULES = ("autowork", "large_world", "justamcp", "ui_toolkit", "content_packs")
+# Classes can also be made from strings.
+DYNAMIC_CLASS_USE = re.compile(r"\bClassDB\b")
+# Run-time image loading that could meet an EXR (or any file the scan does not know) and textures stored as Basis Universal.
+IMAGE_FILE_USE = re.compile(r"exr|basis|ktx|load_from_file|\bImage\s*\.\s*load\b|\.load\s*\(\s*\"user://", re.I)
 
 JPEG_USE = re.compile(
     r"jpe?g|load_from_file|\bload_jpg|\bsave_jpg|Image\s*\.\s*load\b|\.load\s*\(\s*\"user://|ResourceLoader\s*\.\s*load",
@@ -137,6 +188,62 @@ def parts_to_drop(project, profile_data, platform="web"):
         ))
     else:
         notes.append("TLS kept (the project uses " + ", ".join(tls_used[:4]) + ").")
+
+    # glTF and FBX documents: imported models are stored as scenes, so the module is only for models read at run time.
+    gltf_names = sorted(n for n in used if n.startswith(("GLTF", "FBX")))
+    if pack_code:
+        notes.append(
+            f"glTF/FBX kept: {pack_code[0].relative_to(project).as_posix()} loads extra packs, whose scripts are unknown."
+        )
+    elif model_code or gltf_names:
+        notes.append("glTF/FBX kept (the project names " + ", ".join(gltf_names[:3] or ["a model loader"]) + ").")
+    else:
+        drop.append(("gltf", "no script or scene names GLTFDocument, FBXDocument or append_from_*, and no extra packs"))
+
+    # EXR decoder; the Basis Universal transcoder needs it and the KTX loader needs the transcoder, so they go together.
+    exr_files = [p for p in files if p.suffix.lower() in (".exr", ".basis", ".ktx", ".ktx2")]
+    import_files = [p for p in files if p.suffix.lower() == ".import"]
+    basis_imports = []
+    for path in import_files:
+        try:
+            if re.search(r"^compress/mode=4\b", path.read_text(encoding="utf-8", errors="ignore"), re.M):
+                basis_imports.append(path)
+        except OSError:
+            pass
+    image_code = [
+        p for p, t in texts.items() if p.suffix.lower() in (".gd", ".cs", ".tscn", ".tres") and IMAGE_FILE_USE.search(t)
+    ]
+    if pack_code or exr_files or basis_imports or image_code:
+        why = (pack_code or exr_files or basis_imports or image_code)[0].relative_to(project).as_posix()
+        notes.append(f"EXR and Basis Universal kept ({why}).")
+    else:
+        drop.append((
+            "tinyexr",
+            "no .exr, .basis or .ktx file, no texture imported as Basis Universal, no script that loads picture files, no packs",
+        ))
+
+    # Advanced GUI classes: the option is not a module, so the name starts with "option:".
+    binary_scenes = [p for p in files if p.suffix.lower() in (".scn", ".res")]
+    gui_used = sorted(ADVANCED_GUI_CLASSES & used)
+    for module in ADVANCED_GUI_USER_MODULES:
+        gui_used += sorted(module_classes(module) & used)
+    dynamic = [p for p, t in texts.items() if DYNAMIC_CLASS_USE.search(t)]
+    if gui_used:
+        notes.append("Advanced GUI classes kept (the project uses " + ", ".join(gui_used[:4]) + ").")
+    elif binary_scenes:
+        notes.append(
+            f"Advanced GUI classes kept: {binary_scenes[0].relative_to(project).as_posix()} is a binary scene or resource, "
+            "which the scan cannot read."
+        )
+    elif dynamic:
+        notes.append(f"Advanced GUI classes kept: {dynamic[0].relative_to(project).as_posix()} uses ClassDB.")
+    elif pack_code:
+        notes.append("Advanced GUI classes kept: extra packs are loaded at run time, whose scenes are unknown.")
+    else:
+        drop.append((
+            "option:disable_advanced_gui",
+            "no Tree, TextEdit, RichTextLabel, PopupMenu, OptionButton, SplitContainer, LineEdit or similar class in use",
+        ))
     return drop, notes
 
 

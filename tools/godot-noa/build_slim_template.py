@@ -30,6 +30,10 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 
+# Engine parts that cannot work without another part: the Basis Universal transcoder needs the EXR decoder and the KTX
+# loader needs the transcoder (module dependencies), FBX is built on glTF.
+PART_DEPENDENTS = {"tinyexr": ("basis_universal", "ktx"), "gltf": ("fbx",)}
+
 # Build options a dedicated server does not need (value False = off). Keep in step with
 # editor/export/godot_noa_slim_template.cpp.
 SERVER_DISABLED_OPTIONS = [
@@ -125,8 +129,14 @@ def main():
     ap.add_argument(
         "--keep-all-parts",
         action="store_true",
-        help="Web: do not leave out the JPEG decoder and TLS/Crypto (mbedtls) even if the project provably does not use "
-        "them (about 2 % and 2.3 % of the wasm, see slim_parts_scan.py).",
+        help="Web: do not leave out the JPEG decoder, TLS/Crypto (mbedtls), glTF/FBX, EXR/Basis Universal or the "
+        "advanced GUI classes even if the project provably does not use them (see slim_parts_scan.py).",
+    )
+    ap.add_argument(
+        "--lto",
+        choices=["none", "thin", "full"],
+        help="Link-time optimization. Web default (without --web-extensions): full, which makes the wasm about 5 % smaller than none (thin gives "
+        "nothing at optimize=size) and costs about 3 more minutes of linking. Other platforms: the SCons default.",
     )
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--export-preset", help="Also export the project with this preset using the slim template.")
@@ -174,7 +184,12 @@ def main():
         drop_parts, notes = slim_parts_scan.parts_to_drop(
             project, json.loads(profile.read_text(encoding="utf-8")), "web"
         )
-        drop_parts = [(m, why) for m, why in drop_parts if m not in wanted_keep]
+        # "--keep-modules advanced_gui" keeps the advanced GUI classes ("option:disable_advanced_gui").
+        drop_parts = [
+            (m, why)
+            for m, why in drop_parts
+            if m.split(":")[-1].replace("disable_", "") not in wanted_keep and m not in wanted_keep
+        ]
         for module, why in drop_parts:
             print(f"Leaving out engine part {module}: {why}")
         for note in notes:
@@ -197,7 +212,14 @@ def main():
             if "used_classes" in data:
                 data["used_classes"] = sorted(set(data["used_classes"]) | set(SERVER_KEEP_CLASSES))
         for module, _why in drop_parts:
-            data.setdefault("disabled_build_options", {})[f"module_{module}_enabled"] = False
+            options = data.setdefault("disabled_build_options", {})
+            if module.startswith("option:"):
+                options[module.split(":", 1)[1]] = True
+                continue
+            options[f"module_{module}_enabled"] = False
+            # Modules that cannot work without it: the transcoder needs the EXR decoder, FBX is built on glTF.
+            for dependent in PART_DEPENDENTS.get(module, ()):
+                options[f"module_{dependent}_enabled"] = False
         if fallback_text:
             options = data.setdefault("disabled_build_options", {})
             options["module_text_server_adv_enabled"] = False
@@ -237,6 +259,10 @@ def main():
             f"threads={'yes' if args.web_threads else 'no'}",
             f"dlink_enabled={'yes' if args.web_extensions else 'no'}",
         ]
+        # Full LTO is only measured without GDExtension support; with it the SCons default stays unless --lto is given.
+        wanted_lto = args.lto or (None if args.web_extensions else "full")
+        if wanted_lto and not any(a.startswith("lto=") for a in args.scons_args):
+            extra.append(f"lto={wanted_lto}")
         run([*base, "arch=wasm32", *extra, *args.scons_args], cwd=REPO)
         zips = sorted((REPO / "bin").glob(f"godot.web.{args.target}.*.zip"), key=os.path.getmtime)
         if not zips:

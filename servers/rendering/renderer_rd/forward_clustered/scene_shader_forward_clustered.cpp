@@ -416,7 +416,7 @@ void SceneShaderForwardClustered::ShaderData::set_code_rt(const String &p_code_r
 	rt->uses_alpha_antialiasing = local_uses_alpha_antialiasing;
 	rt->uses_depth_prepass_alpha = local_uses_depth_prepass_alpha;
 	rt->uses_blend_alpha = blend_mode_uses_blend_alpha(BlendMode(rt->blend_mode));
-	// Strand hair coverage is stochastic (alpha hash in the any-hit shader), not a peeled transparent layer.
+	// Strand hair is opaque geometry of its real width (its coverage alpha only compensates the raster widening), not a peeled transparent layer.
 	rt->force_opaque = local_rt_force_opaque || local_rt_strand_hair;
 	rt->force_transparent = local_rt_force_transparent;
 

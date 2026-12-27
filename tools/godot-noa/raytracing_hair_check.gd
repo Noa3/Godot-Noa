@@ -5,8 +5,8 @@
 #   band_front / band_back / band_side   one wide ribbon, light from the camera side, from behind (transmission lobe), from the side
 #   band_tilted                          the same ribbon turned around its axis (azimuth terms)
 #   cov_100 .. cov_10                    one strand of coverage 1, 0.5, 0.25, 0.1 (pt/raster should stay 1 for all)
-#   thin_1 .. thin_128                   N coincident, much thinner than a pixel strands (min_width_pixels widens them and makes
-#                                        them see-through by the same ratio): shows how many overlapping see-through layers PT keeps
+#   thin_1 .. thin_128                   N much thinner than a pixel strands at random positions over the patch (min_width_pixels widens them and makes
+#                                        them see-through by the same ratio): the expected coverage must agree
 #   leak                                 a ribbon behind a blocker with shadow_leak 0.5 (the leak must let half the light through)
 #
 # godot --rendering-driver vulkan --path <project with rendering/raytracing/enabled=true> -s raytracing_hair_check.gd -- --shader=res://strand_hair.gdshader
@@ -116,8 +116,14 @@ func _apply(v: String) -> void:
 	elif v.begins_with("thin_"):
 		var n := int(v.substr(5))
 		var mat := _material(1.2, 0.0006, 0.0)
+		# Spread over the measured patch at random (fixed seed): the expected coverage is then the same for a widened,
+		# see-through ribbon (raster) and for the real width (path tracer); strands exactly behind each other are not.
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
 		for i in n:
-			_root3d.add_child(_ribbon(0.0006, -0.0001 * i, mat))
+			var ribbon := _ribbon(0.0006, 0.0, mat)
+			ribbon.position.x = rng.randf_range(-0.9, 0.9)
+			_root3d.add_child(ribbon)
 	elif v.begins_with("cov_"):
 		# One strand whose ribbon is widened to min_width_pixels with coverage alpha = real width / widened width. If the
 		# path tracer counts the coverage twice (widened BLAS and alpha, or alpha twice), pt/raster follows alpha, not 1.

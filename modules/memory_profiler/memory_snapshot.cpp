@@ -260,9 +260,11 @@ void MemorySnapshot::collect(MemorySnapshot &r_snapshot) {
 			if (script_name.is_empty()) {
 				script_name = script->get_path().get_file();
 			}
+#ifdef TOOLS_ENABLED
 			if (script_name.is_empty()) {
 				script_name = script->get_doc_class_name();
 			}
+#endif
 			if (!script_name.is_empty()) {
 				type += " (" + script_name + ")";
 			}

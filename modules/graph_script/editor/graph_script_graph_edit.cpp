@@ -91,10 +91,10 @@ PackedVector2Array GraphScriptGraphEdit::route(const Vector2 &p_from, const Vect
 	// Only what is near the wire matters.
 	const float left = MIN(x0, x1) - gap;
 	const float right = MAX(x0, x1) + gap;
-	Vector<Rect2> near;
+	Vector<Rect2> nearby;
 	for (const Rect2 &r : p_obstacles) {
 		if (r.position.x < right && r.position.x + r.size.x > left) {
-			near.push_back(r);
+			nearby.push_back(r);
 		}
 	}
 
@@ -109,7 +109,7 @@ PackedVector2Array GraphScriptGraphEdit::route(const Vector2 &p_from, const Vect
 			line.push_back(p_from);
 			line.push_back(p_to);
 		}
-		if (!path_hits(line, near, inset)) {
+		if (!path_hits(line, nearby, inset)) {
 			return PackedVector2Array();
 		}
 	}
@@ -120,7 +120,7 @@ PackedVector2Array GraphScriptGraphEdit::route(const Vector2 &p_from, const Vect
 	Vector<float> candidates;
 	candidates.push_back(p_from.y);
 	candidates.push_back(p_to.y);
-	for (const Rect2 &r : near) {
+	for (const Rect2 &r : nearby) {
 		candidates.push_back(r.position.y - gap - lane);
 		candidates.push_back(r.position.y + r.size.y + gap + lane);
 	}
@@ -135,7 +135,7 @@ PackedVector2Array GraphScriptGraphEdit::route(const Vector2 &p_from, const Vect
 		path.push_back(Vector2(x1, y));
 		path.push_back(Vector2(x1, p_to.y));
 		path.push_back(p_to);
-		if (path_hits(path, near, inset)) {
+		if (path_hits(path, nearby, inset)) {
 			continue;
 		}
 		const float cost = Math::abs(y - p_from.y) + Math::abs(y - p_to.y);

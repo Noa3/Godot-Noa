@@ -221,7 +221,11 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 		// A relay for MCP clients that talk over stdin/stdout; no editor is started.
 		const int exit_code = JustAMCPStdioProxy::run();
 		fflush(stdout);
+#ifdef WINDOWS_ENABLED
+		_exit(exit_code); // MinGW has no quick_exit; _exit skips the engine's shutdown as well
+#else
 		std::quick_exit(exit_code); // skip the engine's shutdown: nothing was started that needs it
+#endif
 	}
 #endif
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {

@@ -123,8 +123,10 @@ func test_lids() -> void:
 	check(rt._effective_opacity(rt._nodes[rt._node_index["l_lidr"]]) < 0.01, "the other side does not follow")
 	check(rt._effective_opacity(rt._nodes[rt._node_index["l_eyel"]]) < 0.01, "the open eye is gone when the eye is shut")
 	pose(rt, {"ParamEyeLOpen": 0.15})
+	check(rt._effective_opacity(rt._nodes[rt._node_index["l_lidl"]]) < 0.01 and rt._effective_opacity(rt._nodes[rt._node_index["l_eyel"]]) > 0.99, "no cross-fade: above the last few percent the open eye shows alone")
+	pose(rt, {"ParamEyeLOpen": 0.055})
 	var o := rt._effective_opacity(rt._nodes[rt._node_index["l_lidl"]])
-	check(o > 0.3 and o < 0.7, "the closed eye is half faded in at the end of the blink (%.2f)" % o)
+	check(o > 0.1 and o < 0.9, "the closed eye takes over within the last few percent (%.2f)" % o)
 
 
 func test_roles() -> void:

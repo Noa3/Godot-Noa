@@ -222,16 +222,16 @@ def make_eye(cx, mirror):
 
 
 def make_eye_closed(cx, mirror):
-    """The eye when it is shut: a lash line that curves down, with the same flick at the outer corner."""
+    """The eye when it is shut: a lash line on the lower lid that curves down, with the same flick at the outer corner."""
     img = blank()
     s = -1 if mirror else 1
     stroke(
         img,
-        [(cx - 50 * s, 362), (cx - 26 * s, 376), (cx + 6 * s, 381), (cx + 36 * s, 376), (cx + 54 * s, 364)],
+        [(cx - 50 * s, 376), (cx - 26 * s, 389), (cx + 6 * s, 394), (cx + 36 * s, 389), (cx + 54 * s, 378)],
         6.0,
         (58, 34, 44),
     )
-    stroke(img, [(cx - 46 * s, 362), (cx - 64 * s, 354)], 3.2, (58, 34, 44))
+    stroke(img, [(cx - 46 * s, 376), (cx - 64 * s, 368)], 3.2, (58, 34, 44))
     return img
 
 

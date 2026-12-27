@@ -27,5 +27,10 @@ void vertex() {
 void fragment() {
 	ALBEDO = mix(base_color.rgb, tip_color.rgb, tip);
 	ROUGHNESS = roughness;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// ALBEDO is an sRGB value in Compatibility, BACKLIGHT is linear in all renderers.
+	BACKLIGHT = pow(ALBEDO, vec3(2.2)) * 0.35;
+#else
 	BACKLIGHT = ALBEDO * 0.35;
+#endif
 }

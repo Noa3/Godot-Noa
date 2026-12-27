@@ -41,12 +41,12 @@
 // <folder>/queue and the test finishes them.
 struct ContentBackground {
 	enum Status {
-		STATUS_UNKNOWN,
-		STATUS_WAITING,
-		STATUS_RUNNING,
-		STATUS_PAUSED,
-		STATUS_SUCCESSFUL,
-		STATUS_FAILED,
+		BACKGROUND_UNKNOWN,
+		BACKGROUND_PENDING,
+		BACKGROUND_RUNNING,
+		BACKGROUND_PAUSED,
+		BACKGROUND_SUCCESSFUL,
+		BACKGROUND_FAILED,
 	};
 
 	static bool is_supported();

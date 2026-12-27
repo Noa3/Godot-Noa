@@ -1305,7 +1305,7 @@ void ContentPacks::_background_cancel_file(const String &p_file) {
 	}
 	int64_t bytes, total;
 	const ContentBackground::Status s = ContentBackground::query(it->value, bytes, total);
-	if (s == ContentBackground::STATUS_WAITING || s == ContentBackground::STATUS_RUNNING || s == ContentBackground::STATUS_PAUSED) {
+	if (s == ContentBackground::BACKGROUND_PENDING || s == ContentBackground::BACKGROUND_RUNNING || s == ContentBackground::BACKGROUND_PAUSED) {
 		ContentBackground::cancel(it->value);
 	}
 	background_ids.remove(it);
@@ -1377,7 +1377,7 @@ Dictionary ContentPacks::start_background_download(const String &p_key, bool p_w
 		if (background_ids.has(g->file)) {
 			int64_t b, t;
 			const ContentBackground::Status s = ContentBackground::query(background_ids[g->file], b, t);
-			if (s == ContentBackground::STATUS_WAITING || s == ContentBackground::STATUS_RUNNING || s == ContentBackground::STATUS_PAUSED) {
+			if (s == ContentBackground::BACKGROUND_PENDING || s == ContentBackground::BACKGROUND_RUNNING || s == ContentBackground::BACKGROUND_PAUSED) {
 				running++;
 				continue;
 			}
@@ -1440,8 +1440,8 @@ Dictionary ContentPacks::get_background_status(const String &p_key) {
 			const ContentBackground::Status s = ContentBackground::query(background_ids[g->file], b, t);
 			t = t > 0 ? t : g->size;
 			switch (s) {
-				case ContentBackground::STATUS_WAITING:
-				case ContentBackground::STATUS_PAUSED:
+				case ContentBackground::BACKGROUND_PENDING:
+				case ContentBackground::BACKGROUND_PAUSED:
 					state = "waiting";
 					any_waiting = true;
 					any_queued = true;

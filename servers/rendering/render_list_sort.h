@@ -30,6 +30,8 @@
 
 #pragma once
 
+#include <cstdlib>
+
 #include "core/os/memory.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/sort_array.h"
@@ -78,9 +80,14 @@ public:
 		thread_local LocalVector<Item> scratch;
 		items.resize(p_count);
 		scratch.resize(p_count);
+		// TEST ONLY (branch claude/sort-tie-test, never merge): GODOT_SORT_TIES=reverse feeds the sort in reverse
+		// order, so surfaces with equal keys end up in the opposite order. A picture that changes with it depends
+		// on the order of equal keys.
+		static const bool reverse_ties = getenv("GODOT_SORT_TIES") != nullptr;
 		for (uint32_t i = 0; i < p_count; i++) {
-			const T *e = p_elements[i];
-			items[i] = { e->sort.sort_key2, e->sort.sort_key1, (void *)p_elements[i] };
+			const uint32_t src = reverse_ties ? p_count - 1 - i : i;
+			const T *e = p_elements[src];
+			items[i] = { e->sort.sort_key2, e->sort.sort_key1, (void *)p_elements[src] };
 		}
 		_radix(items.ptr(), scratch.ptr(), p_count);
 		for (uint32_t i = 0; i < p_count; i++) {

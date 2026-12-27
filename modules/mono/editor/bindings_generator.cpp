@@ -123,7 +123,9 @@ StringBuilder &operator<<(StringBuilder &r_sb, const char *p_cstring) {
 
 // Types that will be ignored by the generator and won't be available in C#.
 // This must be kept in sync with `ignored_types` in csharp_script.cpp
-const Vector<String> ignored_types = {};
+// Mathf is the Unity-style helper class of the unity_api module (all static, GDScript). GodotSharp has its own
+// `Godot.Mathf`, so a generated class of the same name would clash with it.
+const Vector<String> ignored_types = { "Mathf" };
 
 // Special [code] keywords to wrap with <see langword="code"/> instead of <c>code</c>.
 // Don't check against all C# reserved words, as many cases are GDScript-specific.
@@ -4521,13 +4523,22 @@ bool BindingsGenerator::_arg_default_value_from_variant(const Variant &p_val, Ar
 				r_iarg.default_argument = p_val.operator String();
 			}
 			break;
-		case Variant::FLOAT:
-			r_iarg.default_argument = p_val.operator String();
+		case Variant::FLOAT: {
+			const double value = p_val;
+			const String cs_float = r_iarg.type.cname == name_cache.type_float ? "float" : "double";
+			if (Math::is_inf(value)) {
+				// "inf" is not a C# literal.
+				r_iarg.default_argument = cs_float + (value < 0 ? ".NegativeInfinity" : ".PositiveInfinity");
+			} else if (Math::is_nan(value)) {
+				r_iarg.default_argument = cs_float + ".NaN";
+			} else {
+				r_iarg.default_argument = p_val.operator String();
 
-			if (r_iarg.type.cname == name_cache.type_float) {
-				r_iarg.default_argument += "f";
+				if (r_iarg.type.cname == name_cache.type_float) {
+					r_iarg.default_argument += "f";
+				}
 			}
-			break;
+		} break;
 		case Variant::STRING:
 		case Variant::STRING_NAME:
 		case Variant::NODE_PATH:

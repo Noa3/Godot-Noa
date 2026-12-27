@@ -244,7 +244,7 @@ Read from the code; `tools/godot-noa/raytracing_map_check.gd` renders one sphere
 | Transmittance | Works | Ray-traced thickness. |
 | Refraction | Missing | The rasterizer's screen-space refraction has no counterpart; the material is traced as an alpha-blended surface without bending. Planned: real transmission (see "Planned: glass"). |
 | Alpha scissor | Works | Any-hit test with the material's own threshold. |
-| Alpha hash | Works | Random coverage per pixel and frame (a pixel stays with probability alpha), averaged by the denoiser; the rasterizer's world-space dither pattern is not reproduced. |
+| Alpha hash | Works | BaseMaterial3D and custom shaders (`ALPHA_HASH_SCALE`): random coverage per pixel and frame (a pixel stays with probability alpha), averaged by the denoiser; the rasterizer's world-space dither pattern is not reproduced. |
 | Alpha blend | Works | Layers are peeled. |
 | Vertex colour as albedo | Works | Through a custom hit group (compiles in the background). |
 | Unshaded, toon/Burley diffuse, toon specular | Works | Shading mode flags. |

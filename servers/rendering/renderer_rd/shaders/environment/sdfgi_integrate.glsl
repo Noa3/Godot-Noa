@@ -386,14 +386,22 @@ void main() {
 				t_end = min(ltmax.x, min(ltmax.y, ltmax.z)) / cascades.data[last].to_cell;
 			}
 
+			// The cascades live in a space stretched along y (y_mult), the scene acceleration structure in world space.
+			float ym = params.y_mult;
+			vec3 w_origin = vec3(ray_pos.x, ray_pos.y / ym, ray_pos.z);
+			vec3 w_dir = normalize(vec3(ray_dir.x, ray_dir.y / ym, ray_dir.z));
+			vec3 g_end = ray_pos + ray_dir * t_end;
+			float t_w_end = length(vec3(g_end.x, g_end.y / ym, g_end.z) - w_origin);
+
 			rayQueryEXT rq;
-			rayQueryInitializeEXT(rq, tlas, gl_RayFlagsOpaqueEXT, 0xFF, ray_pos, 0.0, ray_dir, max(t_end, 0.001));
+			rayQueryInitializeEXT(rq, tlas, gl_RayFlagsOpaqueEXT, 0xFF, w_origin, 0.0, w_dir, max(t_w_end, 0.001));
 			while (rayQueryProceedEXT(rq)) {
 			}
 			if (rayQueryGetIntersectionTypeEXT(rq, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
 				rt_any_hit = true;
 				float t_hit = rayQueryGetIntersectionTEXT(rq, true);
-				vec3 hit_pos = ray_pos + ray_dir * t_hit;
+				vec3 hit_w = w_origin + w_dir * t_hit;
+				vec3 hit_pos = vec3(hit_w.x, hit_w.y * ym, hit_w.z);
 
 				// Geometric normal of the triangle, turned to the ray.
 				GeometryData geom = geometries[RT_RQ_GEOMETRY_IDX(rq, true)];
@@ -406,7 +414,8 @@ void main() {
 				vec3 p2 = vec3(vb.v[i2 * stride_floats], vb.v[i2 * stride_floats + 1u], vb.v[i2 * stride_floats + 2u]);
 				vec3 ng = cross(p1 - p0, p2 - p0);
 				ng = dot(ng, ng) > 1e-30 ? normalize(ng * mat3(rayQueryGetIntersectionWorldToObjectEXT(rq, true))) : -ray_dir;
-				rt_hit_normal = dot(ng, ray_dir) > 0.0 ? -ng : ng;
+				ng = dot(ng, w_dir) > 0.0 ? -ng : ng;
+				rt_hit_normal = normalize(vec3(ng.x, ng.y / ym, ng.z)); // Normals change with the inverse transpose of the stretch.
 
 				// The light cache of the finest cascade (not finer than the probe's own) that holds the hit, read a little inside the surface.
 				for (uint j = params.cascade; j < params.max_cascades; j++) {

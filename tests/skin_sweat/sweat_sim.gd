@@ -19,7 +19,9 @@ var tu := PackedVector3Array()       # d position / d u per triangle (mm per UV 
 var tv := PackedVector3Array()
 var tn := PackedVector3Array()
 var grid := []
-const G := 128
+var bad := PackedByteArray()          # 1 = triangle whose layout is stretched or coarse (ratio of u to v scale above 4, or more than max_texel_mm per texel): treated as no skin
+var max_texel_mm := 1.0e9
+var G := 128
 
 var catch_map := PackedByteArray()   # size*size, 0..255 friction
 var rate_map := PackedByteArray()    # size*size, 0..255 sweat rate
@@ -50,6 +52,7 @@ var trail_loss := 0.012              # drop mass lost per mm run
 var evaporation := 0.002             # mm^3 per second
 var trail_film := 0.5
 var gland_count := 140
+var bead_min_mm := 0.05             # smallest residual bead (a few texels, or the map cannot hold its shape)
 
 func setup(mesh: ArrayMesh, p_size: int, p_mm_per_texel: float, seed_: int) -> void:
 	size = p_size
@@ -66,6 +69,8 @@ func setup(mesh: ArrayMesh, p_size: int, p_mm_per_texel: float, seed_: int) -> v
 	tu.resize(nt)
 	tv.resize(nt)
 	tn.resize(nt)
+	bad.resize(nt)
+	bad.fill(0)
 	grid.resize(G * G)
 	for i in grid.size():
 		grid[i] = PackedInt32Array()
@@ -87,6 +92,11 @@ func setup(mesh: ArrayMesh, p_size: int, p_mm_per_texel: float, seed_: int) -> v
 			tu[t] = (e1 * d2.y - e2 * d1.y) / det
 			tv[t] = (e2 * d1.x - e1 * d2.x) / det
 			tn[t] = e1.cross(e2).normalized()
+		var lu := tu[t].length() / size
+		var lvv := tv[t].length() / size
+		if maxf(lu, lvv) > 4.0 * minf(lu, lvv) or maxf(lu, lvv) > max_texel_mm:
+			bad[t] = 1
+			continue
 		var lo := UV[a].min(UV[b]).min(UV[c])
 		var hi := UV[a].max(UV[b]).max(UV[c])
 		for gy in range(clampi(int(lo.y * G), 0, G - 1), clampi(int(hi.y * G), 0, G - 1) + 1):
@@ -150,10 +160,10 @@ func add_beads(count: int) -> void:
 	while added < count and tries < count * 6:
 		tries += 1
 		var p := Vector2(rng.randf_range(8.0, size - 8.0), rng.randf_range(8.0, size - 8.0))
-		if rng.randf() > _lookup(rate_map, p):
+		if rng.randf() > _lookup(rate_map, p) or find_tri(p / float(size)) < 0:
 			continue
 		bpos.append(p)
-		bmass.append(pow(0.05 + 0.45 * pow(rng.randf(), 4.5), 3.0))
+		bmass.append(pow(maxf(0.05 + 0.45 * pow(rng.randf(), 4.5), bead_min_mm), 3.0))
 		bgland.append(0)
 		added += 1
 
@@ -164,7 +174,7 @@ func add_glands() -> void:
 	while added < n and tries < n * 20:
 		tries += 1
 		var p := Vector2(rng.randf_range(8.0, size - 8.0), rng.randf_range(8.0, size - 8.0))
-		if rng.randf() > _lookup(rate_map, p) * _lookup(rate_map, p):
+		if rng.randf() > _lookup(rate_map, p) * _lookup(rate_map, p) or find_tri(p / float(size)) < 0:
 			continue
 		bpos.append(p)
 		bmass.append(pow(rng.randf_range(0.15, 0.9), 3.0))
@@ -179,6 +189,13 @@ func _vnoise(x: float, y: float) -> float:
 	fx = fx * fx * (3.0 - 2.0 * fx)
 	fy = fy * fy * (3.0 - 2.0 * fy)
 	return lerpf(lerpf(_hash(ix, iy), _hash(ix + 1, iy), fx), lerpf(_hash(ix, iy + 1), _hash(ix + 1, iy + 1), fx), fy)
+
+# mm per texel along u and v at a texel position, relative to the nominal mm_per_texel (UV layouts are not isotropic)
+func local_scale(p: Vector2) -> Vector2:
+	var t := find_tri(p / float(size))
+	if t < 0:
+		return Vector2.ONE
+	return Vector2(tu[t].length(), tv[t].length()) / (float(size) * mm_per_texel)
 
 func _hash(x: int, y: int) -> float:
 	var h := (x * 374761393 + y * 668265263) & 0x7fffffff
@@ -309,7 +326,7 @@ func step(dt: float, down_world: Vector3, node: Node3D) -> void:
 					if rng.randf() < 0.08 * trail_r * mm_per_texel * 3.0:
 						var side := Vector2(-ddir[d].y, ddir[d].x) * rng.randf_range(-1.6, 1.6) * trail_r
 						bpos.append(sp + side)
-						bmass.append(pow(rng.randf_range(0.05, 0.14), 3.0))
+						bmass.append(pow(maxf(rng.randf_range(0.05, 0.14), bead_min_mm), 3.0))
 						bgland.append(0)
 				dpos[d] = np
 				m -= trail_loss * s
@@ -366,6 +383,8 @@ func step(dt: float, down_world: Vector3, node: Node3D) -> void:
 var hsum := PackedFloat32Array()     # sum of height^P per texel
 var hfade := PackedFloat32Array()    # normal strength: 0 for tiny beads, 1 from about 3.5 texels radius
 var hmark := PackedByteArray()
+var hsx := PackedFloat32Array()      # texel scale along u / v of the cap that wrote the texel (for the slope in mm)
+var hsy := PackedFloat32Array()
 var touched := PackedInt32Array()
 const HP := 4.0
 
@@ -374,7 +393,9 @@ func _touch(i: int) -> void:
 		hmark[i] = 1
 		touched.append(i)
 
-func _cap(p: Vector2, r_px: float, dir: Vector2, tail: float, seed_: float, k: float) -> void:
+func _cap(p: Vector2, r_px: float, dir0: Vector2, tail: float, seed_: float, k: float) -> void:
+	var sc := local_scale(p)
+	var dir := Vector2(dir0.x * sc.x, dir0.y * sc.y).normalized()
 	var asp := 0.78 + 0.22 * fposmod(seed_ * 7.3, 1.0)
 	var a_front := r_px * (1.0 + 0.1 * tail)
 	var a_back := r_px * (1.0 + 2.4 * tail)
@@ -383,17 +404,17 @@ func _cap(p: Vector2, r_px: float, dir: Vector2, tail: float, seed_: float, k: f
 	var ph2 := seed_ * 17.0
 	var ph3 := seed_ * 41.0
 	var ext := a_back * 1.4 + 3.0
-	var x0 := maxi(int(p.x - ext), 1)
-	var x1 := mini(int(p.x + ext), size - 2)
-	var y0 := maxi(int(p.y - ext), 1)
-	var y1 := mini(int(p.y + ext), size - 2)
+	var x0 := maxi(int(p.x - ext / sc.x), 1)
+	var x1 := mini(int(p.x + ext / sc.x), size - 2)
+	var y0 := maxi(int(p.y - ext / sc.y), 1)
+	var y1 := mini(int(p.y + ext / sc.y), size - 2)
 	var irregular := clampf(0.3 - 0.025 * r_px, 0.07, 0.3)
 	var fade := clampf((r_px - 1.8) / 2.0, 0.0, 1.0)
 	var k0 := sqrt(1.0 - k * k)
 	for y in range(y0, y1 + 1):
-		var dy := (y + 0.5) - p.y
+		var dy := ((y + 0.5) - p.y) * sc.y
 		for x in range(x0, x1 + 1):
-			var dx := (x + 0.5) - p.x
+			var dx := ((x + 0.5) - p.x) * sc.x
 			var sa := dx * dir.x + dy * dir.y
 			var ta := -dx * dir.y + dy * dir.x
 			var a := a_front if sa >= 0.0 else a_back
@@ -407,6 +428,8 @@ func _cap(p: Vector2, r_px: float, dir: Vector2, tail: float, seed_: float, k: f
 				var o := y * size + x
 				hsum[o] += pow(h, HP)
 				hfade[o] = maxf(hfade[o], fade)
+				hsx[o] = sc.x
+				hsy[o] = sc.y
 				_touch(o)
 				_touch(o - 1)
 				_touch(o + 1)
@@ -421,6 +444,8 @@ func compose() -> PackedByteArray:
 	if hsum.size() != size * size:
 		hsum.resize(size * size)
 		hfade.resize(size * size)
+		hsx.resize(size * size)
+		hsy.resize(size * size)
 		hmark.resize(size * size)
 		hsum.fill(0.0)
 		hfade.fill(0.0)
@@ -448,8 +473,8 @@ func compose() -> PackedByteArray:
 		var f := hfade[o]
 		var q := o * 4
 		if h0 > 0.0:
-			buf[q] = clampi(128 - int(gx * 127.0 * f * 1.6), 0, 255)
-			buf[q + 1] = clampi(128 + int(gy * 127.0 * f * 1.6), 0, 255)
+			buf[q] = clampi(128 - int(gx / hsx[o] * 127.0 * f * 1.6), 0, 255)
+			buf[q + 1] = clampi(128 + int(gy / hsy[o] * 127.0 * f * 1.6), 0, 255)
 			buf[q + 2] = tb
 			buf[q + 3] = 255
 	for o in touched:

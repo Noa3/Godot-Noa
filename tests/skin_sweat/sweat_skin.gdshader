@@ -10,6 +10,7 @@ uniform vec4 albedo : source_color = vec4(0.80, 0.55, 0.46, 1.0);
 uniform sampler2D albedo_texture : source_color, filter_linear_mipmap, hint_default_white;
 uniform float roughness : hint_range(0.0, 1.0, 0.01) = 0.55;
 uniform sampler2D sweat_map : filter_linear, repeat_disable;
+uniform bool use_uv2 = false;   // sweat map in UV2 (a head: UV2 is the non-overlapping layout); the tangent frame then comes from the UV2 derivatives
 uniform float sweat_time = 0.0;
 uniform float time_window = 600.0;
 uniform float dry_time = 25.0;
@@ -22,11 +23,29 @@ uniform float sweat_caustic : hint_range(0.0, 2.0, 0.01) = 0.7;
 uniform float sss_strength : hint_range(0.0, 1.0, 0.01) = 0.4;
 
 void fragment() {
-	vec4 s = texture(sweat_map, UV);
+	vec2 suv = use_uv2 ? UV2 : UV;
+	vec4 s = texture(sweat_map, suv);
+	vec3 Tn = TANGENT;
+	vec3 Bn = BINORMAL;
+	if (use_uv2) {
+		vec3 dp1 = dFdx(VERTEX);
+		vec3 dp2 = dFdy(VERTEX);
+		vec2 duv1 = dFdx(UV2);
+		vec2 duv2 = dFdy(UV2);
+		vec3 dp2perp = cross(dp2, NORMAL);
+		vec3 dp1perp = cross(NORMAL, dp1);
+		vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+		vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+		float invmax = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-20));
+		Tn = T * invmax;
+		Bn = -B * invmax;   // the map's G channel points to -v
+	}
 	float wet = s.a * exp(-max(sweat_time - s.b * time_window, 0.0) / dry_time);
 	vec2 nxy = (s.rg * 2.0 - 1.0) * sweat_relief;
 	vec3 n = normalize(vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.05))));
-	NORMAL_MAP = n * 0.5 + 0.5;
+	if (!use_uv2) {
+		NORMAL_MAP = n * 0.5 + 0.5;
+	}
 	// Water has hardly any shading of its own: the diffuse light sees only a weak dome; the highlight is added below with the full dome.
 	NORMAL_MAP_DEPTH = 0.3;
 	// A trail shows as gloss, not as a stripe: it takes the roughness down early but darkens the skin only a little. Beads and drops
@@ -42,9 +61,13 @@ void fragment() {
 	// side is focused onto the skin on the other side (a brighter spot), while the highlight itself comes from the glossy cap.
 	float drop = smoothstep(0.7, 0.95, s.a);
 	float edge = smoothstep(0.12, 0.5, length(nxy));
-	vec3 nv = normalize(TANGENT * nxy.x + BINORMAL * nxy.y + NORMAL * n.z);
+	vec3 nv = normalize(Tn * nxy.x + Bn * nxy.y + NORMAL * n.z);
+	vec3 N0 = NORMAL;
+	if (use_uv2) {
+		NORMAL = normalize(mix(NORMAL, nv, 0.3));
+	}
 	vec3 to_light = normalize((VIEW_MATRIX * vec4(-key_dir_world, 0.0)).xyz);
-	vec3 tilt = nv - NORMAL * dot(nv, NORMAL);
+	vec3 tilt = nv - N0 * dot(nv, N0);
 	float away = clamp(-dot(tilt, to_light) * 2.5, 0.0, 1.0);
 	ALBEDO *= 1.0 - 0.35 * edge * drop;
 	vec3 hv = normalize(to_light + VIEW);

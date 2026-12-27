@@ -3242,6 +3242,10 @@
 			[b]Note:[/b] This only affects [Light3D] nodes whose [member Light3D.light_bake_mode] is [constant Light3D.BAKE_DYNAMIC] (which is the default). Consider making non-moving lights use the [constant Light3D.BAKE_STATIC] bake mode to improve performance.
 			[b]Note:[/b] This property is only read when the project starts. To control SDFGI light update speed at runtime, call [method RenderingServer.environment_set_sdfgi_frames_to_update_light] instead.
 		</member>
+		<member name="rendering/global_illumination/sdfgi/stagger_cascade_scroll" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], at most one SDFGI cascade is moved with the camera per frame, finest cascade first. Without it, several cascades can move in the same frame, which shows up as a slow frame while the camera moves. A cascade that has to wait lags behind the camera by a few cells for a few frames; when the camera is far past the point where the cascade would move (fast movement, teleporting), it moves at once. The position after the last move is the same as without this setting.
+			[b]Note:[/b] This property is only read when the project starts.
+		</member>
 		<member name="rendering/global_illumination/sdfgi/probe_ray_count" type="int" setter="" getter="" default="1">
 			The number of rays to throw per frame when computing signed distance field global illumination. Higher values lead to a less noisy result, at the cost of performance. See also [member rendering/global_illumination/sdfgi/frames_to_converge] and [member rendering/global_illumination/sdfgi/frames_to_update_lights].
 			[b]Note:[/b] This property is only read when the project starts. To control SDFGI quality at runtime, call [method RenderingServer.environment_set_sdfgi_ray_count] instead.

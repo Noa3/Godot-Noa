@@ -4210,8 +4210,10 @@ void FileSystemDock::_add_create_options(PopupMenu *p_popup, const String &p_bas
 	p_popup->add_icon_item(get_editor_theme_icon(SNAME("TextFile")), prefix_new ? TTRC("New TextFile...") : TTRC("TextFile..."), FILE_MENU_NEW_TEXTFILE);
 	p_popup->set_item_shortcut(-1, ED_GET_SHORTCUT("filesystem_dock/new_textfile"));
 	// Unity-style entries: created at once with a default name, then renamed in place.
-	p_popup->add_separator();
-	for (int k = 0; k < ProjectQuickCreate::KIND_MAX; k++) {
+	if (NoaUIMode::is_unity()) {
+		p_popup->add_separator();
+	}
+	for (int k = 0; NoaUIMode::is_unity() && k < ProjectQuickCreate::KIND_MAX; k++) {
 		const ProjectQuickCreate::Kind kind = (ProjectQuickCreate::Kind)k;
 		if (ProjectQuickCreate::is_available(kind)) {
 			p_popup->add_icon_item(get_editor_theme_icon(ProjectQuickCreate::get_icon(kind)), TTR(ProjectQuickCreate::get_label(kind)), QUICK_CREATE_BASE + k);
@@ -5086,6 +5088,7 @@ FileSystemDock::FileSystemDock() {
 		p->connect("about_to_popup", callable_mp(this, &FileSystemDock::_layout_menu_prepare));
 		p->connect(SceneStringName(id_pressed), callable_mp(this, &FileSystemDock::_layout_menu_pressed));
 	}
+	layout_menu_button->set_visible(NoaUIMode::is_unity()); // Godot mode: Godot's own display mode button.
 	toolbar_hbc->add_child(layout_menu_button);
 
 	toolbar2_hbc = memnew(HBoxContainer);
@@ -5148,6 +5151,7 @@ FileSystemDock::FileSystemDock() {
 	split_box->add_child(file_list_vb);
 
 	breadcrumb_hb = memnew(HBoxContainer);
+	breadcrumb_hb->set_visible(NoaUIMode::is_unity());
 	file_list_vb->add_child(breadcrumb_hb);
 
 	path_hb = memnew(HBoxContainer);

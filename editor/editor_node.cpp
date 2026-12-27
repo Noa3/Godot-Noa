@@ -6623,7 +6623,7 @@ void EditorNode::_save_editor_layout() {
 	Ref<ConfigFile> config;
 	config.instantiate();
 	// Load and amend existing config if it exists.
-	config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join("editor_layout.cfg"));
+	config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join(NoaUIMode::get_layout_file_name()));
 
 	editor_dock_manager->save_docks_to_config(config, "docks");
 	_save_open_scenes_to_config(config);
@@ -6631,7 +6631,7 @@ void EditorNode::_save_editor_layout() {
 	_save_window_settings_to_config(config, "EditorWindow");
 	editor_data.get_plugin_window_layout(config);
 
-	config->save(EditorPaths::get_singleton()->get_project_settings_dir().path_join("editor_layout.cfg"));
+	config->save(EditorPaths::get_singleton()->get_project_settings_dir().path_join(NoaUIMode::get_layout_file_name()));
 }
 
 void EditorNode::_save_open_scenes_to_config(Ref<ConfigFile> p_layout) {
@@ -6658,7 +6658,7 @@ void EditorNode::_load_editor_layout() {
 	ep.step(TTR("Loading editor layout..."), 0, true);
 	Ref<ConfigFile> config;
 	config.instantiate();
-	Error err = config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join("editor_layout.cfg"));
+	Error err = config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join(NoaUIMode::get_layout_file_name()));
 	if (err != OK) { // No config.
 		// If config is not found, expand the res:// folder and favorites by default.
 		TreeItem *root = FileSystemDock::get_singleton()->get_tree_control()->get_item_with_metadata("res://", 0);
@@ -6671,7 +6671,6 @@ void EditorNode::_load_editor_layout() {
 			favorites->set_collapsed(false);
 		}
 
-		EditorSettings::get_singleton()->set_project_metadata("noa", "ui_mode_applied", NoaUIMode::is_unity() ? NoaUIMode::MODE_UNITY : NoaUIMode::MODE_GODOT);
 		if (overridden_default_layout) {
 			_layout_menu_option(LAYOUT_DEFAULT);
 		} else {
@@ -6681,15 +6680,7 @@ void EditorNode::_load_editor_layout() {
 		}
 	} else {
 		ep.step(TTR("Loading docks..."), 1, true);
-		// Godot-Noa: after a switch of the editor look the saved dock layout of this project is not used once.
-		const int ui_mode = NoaUIMode::is_unity() ? NoaUIMode::MODE_UNITY : NoaUIMode::MODE_GODOT;
-		const int applied_ui_mode = EditorSettings::get_singleton()->get_project_metadata("noa", "ui_mode_applied", ui_mode);
-		if (applied_ui_mode == ui_mode) {
-			editor_dock_manager->load_docks_from_config(config, "docks", true);
-		} else {
-			editor_dock_manager->load_docks_from_config(default_layout, "docks", true);
-		}
-		EditorSettings::get_singleton()->set_project_metadata("noa", "ui_mode_applied", ui_mode);
+		editor_dock_manager->load_docks_from_config(config, "docks", true);
 
 		ep.step(TTR("Reopening scenes..."), 2, true);
 		_load_open_scenes_from_config(config);
@@ -6817,7 +6808,7 @@ bool EditorNode::has_scenes_in_session() {
 	}
 	Ref<ConfigFile> config;
 	config.instantiate();
-	Error err = config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join("editor_layout.cfg"));
+	Error err = config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join(NoaUIMode::get_layout_file_name()));
 	if (err != OK) {
 		return false;
 	}

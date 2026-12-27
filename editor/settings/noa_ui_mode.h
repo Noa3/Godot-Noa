@@ -49,4 +49,10 @@ inline bool is_unity() {
 	}
 	return int(EDITOR_GET("interface/ui_mode")) == MODE_UNITY;
 }
+
+// Each look keeps its own dock layout per project, so switching back restores the arrangement. The Unity look
+// keeps the file name the editor has always used here, so existing layouts stay.
+inline const char *get_layout_file_name() {
+	return is_unity() ? "editor_layout.cfg" : "editor_layout_godot.cfg";
+}
 } // namespace NoaUIMode

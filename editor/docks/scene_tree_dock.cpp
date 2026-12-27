@@ -1701,6 +1701,10 @@ void SceneTreeDock::_show_create_menu() {
 	if (!profile_allow_editing) {
 		return;
 	}
+	if (!NoaUIMode::is_unity()) {
+		_tool_selected(TOOL_NEW); // Godot mode: the Create New Node dialog, as in upstream.
+		return;
+	}
 	create_menu->set_position(button_add->get_screen_position() + Vector2(0, button_add->get_size().height));
 	create_menu->reset_size();
 	create_menu->popup();
@@ -5340,7 +5344,9 @@ SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selec
 	VBoxContainer *main_vbox = memnew(VBoxContainer);
 	add_child(main_vbox);
 
-	main_vbox->add_child(memnew(PrefabBreadcrumb));
+	if (NoaUIMode::is_unity()) {
+		main_vbox->add_child(memnew(PrefabBreadcrumb));
+	}
 
 	HBoxContainer *filter_hbc = memnew(HBoxContainer);
 	filter_hbc->add_theme_constant_override("separate", 0);

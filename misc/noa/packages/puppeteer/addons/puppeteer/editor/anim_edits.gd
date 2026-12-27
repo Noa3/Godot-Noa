@@ -121,6 +121,94 @@ static func remove_spring(doc: Dictionary, id: String) -> bool:
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# Chains
+
+## See [method PuppeteerDocument.add_chain]. A slider that a spring or another chain writes to is refused as an output, as is a slider that
+## is its own input (no feedback).
+static func add_chain(doc: Dictionary, id: String, inputs: Array, outputs: Array, config: Dictionary) -> bool:
+	var list := _list(doc, "chains")
+	var segments := int(config.get("segments", 3))
+	if id.is_empty() or not _find(list, id).is_empty() or inputs.is_empty() or outputs.is_empty() or segments < 1 or segments > 8:
+		return false
+	if float(config.get("length", 300.0)) <= 0.0:
+		return false
+	var in_ids := {}
+	var in_entries := []
+	for inp: Dictionary in inputs:
+		var kind := String(inp.get("kind", "x"))
+		if not _has_param(doc, String(inp["param"])) or not kind in ["x", "angle"]:
+			return false
+		in_ids[String(inp["param"])] = true
+		in_entries.append({"param": String(inp["param"]), "weight": float(inp.get("weight", 1.0)), "kind": kind})
+	var taken := {}
+	for p: Dictionary in _list(doc, "physics"):
+		taken[String(p["output"]["param"])] = true
+	for ch: Dictionary in list:
+		for o: Dictionary in ch["outputs"]:
+			taken[String(o["param"])] = true
+	var out_entries := []
+	for o: Dictionary in outputs:
+		var param := String(o["param"])
+		var seg: Variant = o.get("segment", "tip")
+		var ok_segment: bool = (seg is String and seg == "tip") or ((seg is int or seg is float) and int(seg) >= 0 and int(seg) < segments)
+		if not _has_param(doc, param) or in_ids.has(param) or taken.has(param) or not ok_segment:
+			return false
+		taken[param] = true
+		var oe := {"segment": seg if seg is String else int(seg), "param": param, "scale": float(o.get("scale", 1.0))}
+		if o.get("relative", false):
+			oe["relative"] = true
+		out_entries.append(oe)
+	var entry := {"id": id, "segments": segments, "length": float(config.get("length", 300.0)), "drag": clampf(float(config.get("drag", 0.4)), 0.0, 1.0),
+			"inputs": in_entries, "outputs": out_entries}
+	if config.has("frequency"):
+		entry["frequency"] = clampf(float(config["frequency"]), 0.05, 20.0)
+	else:
+		entry["stiffness"] = String(config.get("stiffness", "mid"))
+		if not entry["stiffness"] in ["soft", "low", "mid", "high"]:
+			return false
+	for key: String in ["wind", "intensity", "reach", "tilt"]:
+		if config.has(key):
+			entry[key] = float(config[key])
+	list.append(entry)
+	return true
+
+
+static func set_chain_value(doc: Dictionary, id: String, field: String, value: float) -> bool:
+	var c := _find(_list(doc, "chains"), id)
+	if c.is_empty():
+		return false
+	match field:
+		"length": value = maxf(1.0, value)
+		"frequency": value = clampf(value, 0.05, 20.0)
+		"drag", "wind": value = clampf(value, 0.0, 1.0)
+		"intensity": value = clampf(value, 0.0, 2.0)
+		"reach", "tilt": pass
+		"scale":
+			var changed := false
+			for o: Dictionary in c["outputs"]:
+				if not is_equal_approx(float(o["scale"]), value):
+					o["scale"] = value
+					changed = true
+			return changed
+		_: return false
+	if c.has(field) and is_equal_approx(float(c[field]), value):
+		return false
+	if field == "frequency":
+		c.erase("stiffness")
+	c[field] = value
+	return true
+
+
+static func remove_chain(doc: Dictionary, id: String) -> bool:
+	var list := _list(doc, "chains")
+	for i in list.size():
+		if String(list[i].get("id", "")) == id:
+			list.remove_at(i)
+			return true
+	return false
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # Expressions
 
 static func add_expression(doc: Dictionary, id: String, fade := 0.3) -> bool:

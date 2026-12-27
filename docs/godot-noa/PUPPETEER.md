@@ -407,6 +407,33 @@ mesh-avatar-studio (its base and the origin of the cue format) and of Keshin2D (
 `tests/run_speech.gd` has 97 checks. Not done: speaking is not in the Studio yet (preview with a sound), and Ogg or MP3 sounds
 need a vowel file with `vol` (only WAV can be measured).
 
+## Chain physics (0.14.0)
+
+Hair, skirts and tails need more than one spring: they are a row of parts that swing one after the other. `chains` in the figure
+file (see FORMAT.md) adds a chain of 1 to 8 rods per entry, opt-in: a figure without `chains` is untouched, and the existing springs
+move exactly as before (one change: a frame longer than 0.1 s now counts as 0.1 s for them, so a loading hitch cannot throw a spring;
+nothing differs below that).
+
+- `PuppeteerChain` (own code, method of layered-avatar-studio's physics, MIT, notices in the package): position-based rods under gravity
+  in the space of a root, driven by how the root shifts (`x` inputs) and tilts (`angle` inputs). Output per rod and at the tip, from -1 to 1
+  (1 = 45 degrees), also relative to the rod before it (`"relative": true`, for parts that hang one from the other), written to
+  sliders like the output of a spring, so key shapes (rotate, lattice) do the drawing.
+- Frame rate: fixed step 1/120 s, the leftover time carried over and the output interpolated between the last two steps (smooth at
+  144 fps), the root input interpolated across the frame (the same path at 30 or 144 fps), a frame is at most 0.1 s, and the root
+  particle moves at most a quarter of the chain per step (a jump of the input slides instead of tearing the rods). Tested: 30 and
+  144 fps follow 60 fps within 0.08 of the full range over 10 s with wind and a moving root; irregular frame times give the motion of
+  a steady run; frames of 5 s, 100 s, 0, negative, INF and NAN leave the chain sane; the rods keep their length under hard shaking.
+- Document edits (`add_chain`, `set_chain_value`, `remove_chain`, undo, cleanup when a slider is deleted) and validation. Not done: a
+  Studio panel for chains (the Physics tab shows springs only); chains are made by script or by hand in the file for now.
+- `.iki`: an Iki angular-pendulum chain is imported as a chain (inputs from the rotation and horizontal key shapes of its anchor deformer,
+  outputs in degrees as in Iki, frequency and drag from the first segment). The two solvers differ, so it is reported as approximated, and
+  the direction of the output is not checked against Iki's own player. Saving a figure with chains as `.iki` reports them as not saved.
+- Live2D: a Cubism model plays through the SDK with its own physics, so nothing is converted there.
+- Demo: `demo/make_pomi_swing.gd` makes "Pomi (swing)" from Pomi: two side tufts of three rods and a two-tier frill hang on chains
+  (code only, original art). `tests/shot_chains.gd` renders the frames; with the chains on the tufts and the frill lag behind the head and
+  body and swing back, with them off they only turn with their parent (pictures `chains-swing.png` and `chains-off.png` in the project files).
+  `tests/run_chains.gd`: 70 checks.
+
 ## Not done yet
 
 Chain physics from `.iki` (only if a real figure uses them or hair and tails clearly gain over the springs we have; none of the example models does), `.inp` import, an MCP route for the AI helper, moving a pin by dragging.

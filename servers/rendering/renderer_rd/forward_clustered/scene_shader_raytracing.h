@@ -461,6 +461,8 @@ public:
 		bool needs_full_any_hit = false; // Blend-transparent or alpha: per-HG any-hit for peel/scissor evaluation
 		bool uses_scene_depth = false; // Reads SCENE_DEPTH; gates the rt_scene_depth imageLoad
 		bool uses_instance_custom = false; // Gates the MultiMesh custom-data buffer read.
+		bool uses_strand_hair = false; // render_mode rt_strand_hair: direct lights use the strand hair lobe (see raytracing_strand_hair_inc.glsl).
+		HashSet<StringName> strand_hair_uniforms; // Float/bool uniforms of the strand hair parameter contract that the shader declares.
 		bool is_procedural = false; // Uses intersection shader instead of triangle geometry
 		uint32_t alpha_texture_buffer_offset = UINT32_MAX; // Byte offset of hint_alpha texture index in CustomMaterialUniforms UBO; UINT32_MAX if absent
 	};

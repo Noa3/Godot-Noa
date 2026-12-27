@@ -776,18 +776,24 @@ void main() {
 	m.emissive = emission * scene_data_block.data.emissive_exposure_normalization;
 	m.emission_indirect = emission_indirect;
 	m.backlight = backlight;
-	if (sss_strength > 0.0) {
-		m.backlight += rt_sss_backlight(albedo, sss_strength, (rt_entry_material_flags(h.geometry_idx) & RT_MAT_FLAG_SSS_SKIN) != 0u);
-	}
+	m.sss_strength = sss_strength;
 	m.transmittance_color = transmittance_color;
 	m.transmittance_depth = transmittance_depth;
 	m.transmittance_boost = transmittance_boost;
 	m.clearcoat = clearcoat;
 	m.clearcoat_roughness = clearcoat_roughness;
 	m.rim = rim;
+	m.ao = clamp(ao, 0.0, 1.0);
+	m.ao_light_affect = clamp(ao_light_affect, 0.0, 1.0);
 	m.rim_tint = rim_tint;
 	m.anisotropy = anisotropy;
 	m.anisotropy_flow = anisotropy_flow;
+#ifdef RT_STRAND_HAIR
+	m.hair_a = rt_hair_a;
+	m.hair_b = rt_hair_b;
+	m.hair_c = rt_hair_c;
+	m.hair_tangent = rt_hair_strand_tangent(h.tangent);
+#endif
 	// view space -> world space
 	mat3 view_to_world = mat3(inv_view_matrix);
 	m.normal = normalize(view_to_world * normal);
@@ -883,13 +889,16 @@ void main() {
 	m.emissive = emissive;
 	m.emission_indirect = mat.emission_indirect;
 	m.normal = final_normal;
-	m.backlight = rt_material_backlight(mat, albedo);
+	m.backlight = mat.backlight_color;
+	m.sss_strength = mat.subsurface_strength;
 	m.transmittance_color = mat.transmittance_color;
 	m.transmittance_depth = mat.transmittance_depth;
 	m.transmittance_boost = mat.transmittance_boost;
 	m.clearcoat = mat.clearcoat;
 	m.clearcoat_roughness = mat.clearcoat_roughness;
 	m.rim = mat.rim;
+	m.ao = clamp(material_ao(mat, muv), 0.0, 1.0);
+	m.ao_light_affect = clamp(mat.ao_light_affect, 0.0, 1.0);
 	m.rim_tint = mat.rim_tint;
 	m.glass_ior = mat.glass_ior;
 	if (mat.anisotropy != 0.0) {

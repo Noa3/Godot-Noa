@@ -273,8 +273,7 @@ per overlapping occluder, which the PC test measured at about 2.7 extra draw cal
 can change the picture: with an amount of 0, with no occluder that overlaps the layer's bounds, or with an occluder that is
 see-through (opacity under 0.46), the layer is drawn like any other mesh (batched, no group). While it is used, only the overlapping occluders are drawn
 and each one is given the area it can matter in as its rectangle, so the buffer is not fitted to a big occluder such as a head. What stays:
-a group per layer while an occluder covers it, and in Compatibility a full-size buffer clear per group (the engine clears the whole back buffer
-for each group). Layers with the same occluder are not merged into one group: they can have different amounts, and a merge would change the draw
+a group per layer while an occluder covers it (since 0.12.7 the buffer clear of that group covers only its own rectangle, see below). Layers with the same occluder are not merged into one group: they can have different amounts, and a merge would change the draw
 order when other layers sit between them. In a headless run (dummy renderer) the shader is not set. `tests/measure_occlusion.gd` counts it: for the same 200 figures in the cloud (GL Compatibility, software rendering) the draw calls went from
 960 to 2040 (2.7 per layer) before 0.12.6 and to 1680 (1.8 per layer, the layers whose occluder always overlaps) after, the frame time (software, only comparable between the runs)
 from 105 ms to 319 ms before and 191 ms after; the GPU numbers of the PC test are the ones to go by. The importer sets it from `.iki` and the exporter writes it back.
@@ -284,6 +283,29 @@ a see-through occluder, something drawn behind, and a key shape on a slider; 16 
 
 Not carried over from `.iki` after this step: chain physics (`physicsChains`; none of the twelve example models uses them, and a chain needs
 a physics type of its own), which stay in the report.
+
+### Cost per figure and what 0.12.7 changed
+
+What occlusion costs, to plan crowds by (PC numbers from the 0.12.6 test, 200 Pomi figures with 2 occluded layers each, so 400 groups; the GPU
+was shared with another program, so treat them as rough): about 8 to 11 ms more per frame in Forward+ and 7.5 to 8 ms in Mobile and Compatibility,
+that is **about 0.04 ms (40 microseconds) per figure, 0.02 ms per occluded layer that an occluder currently covers**. That is nothing for a
+scene with a few figures and noticeable for a crowd. Layers that nothing covers at the moment cost nothing extra (they are drawn like any other
+mesh), so a crowd in which the occluder is mostly away from the layer is cheaper than this worst case. For a crowd, a figure without the occluded
+layers (or without the `occluded_by` entry) costs the normal price.
+
+0.12.7 takes out the largest part of the fixed price of a group that could be found without changing the picture. Both canvas renderers cleared
+the **whole back buffer** (the full screen, 5.7 MB at 1600x900) once for every group; the clear is now limited to the group's own rectangle plus a 2 pixel
+margin (`drivers/gles3/rasterizer_canvas_gles3.cpp`, `servers/rendering/renderer_rd/renderer_canvas_render_rd.cpp`), which is all the group
+composite reads, so the picture is the same. The region path of the OpenGL clear now turns blending off while it fills (it was never used before and
+would have blended; `drivers/gles3/storage/texture_storage.cpp`, `drivers/gles3/effects/copy_effects.*`). The bounds of a layer's points, which
+decide whether an occluder overlaps, are found with four `PackedMath` calls instead of a loop in the script. In the cloud (GL Compatibility on software
+rendering, only comparable between runs) the 200 figures went from +86 ms to +28 ms of frame time with occlusion; the PC numbers will be lower
+and are the ones to go by. The Vulkan renderers (Forward+, Mobile) could not be built or run in the cloud, so that change is untested there until the PC test.
+
+Looked at and not done: merging the groups of different layers into one (an occluder would then also erase the other layer's pixels, and
+the draw order between the layers changes), baking a figure that does not move into a texture (not the same picture, and it needs a rebuild at every
+change), testing triangles instead of bounds (more script time than it saves in a moving crowd), and a switch that turns occlusion off for far
+figures (it changes the picture, so it would have to be an option the developer turns on; not built).
 
 ### Soft edges in Compatibility (0.12.6)
 

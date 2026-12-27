@@ -4462,7 +4462,12 @@ void TextureStorage::render_target_clear_back_buffer(RID p_render_target, const 
 			return; //nothing to do
 		}
 		glBindFramebuffer(GL_FRAMEBUFFER, rt->backbuffer_fbo);
-		GLES3::CopyEffects::get_singleton()->set_color(p_color, region);
+		glDisable(GL_BLEND); // Replace the contents, do not blend with them.
+		Rect2 normalized_region = region;
+		normalized_region.position = normalized_region.position / Size2(rt->size);
+		normalized_region.size = normalized_region.size / Size2(rt->size);
+		GLES3::CopyEffects::get_singleton()->set_color(p_color, normalized_region);
+		glEnable(GL_BLEND); // 2D starts with blend enabled.
 	}
 }
 

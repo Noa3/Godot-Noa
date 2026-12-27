@@ -171,7 +171,7 @@ struct MaterialData {
 	uint anisotropy_flowmap_texture;
 	float alpha_scissor_threshold; // -1 = not a scissor material.
 	float alpha_hash_scale; // 0 = not a hash material.
-	float alpha_padding0;
+	float glass_ior; // 0 = not glass.
 	float alpha_padding1;
 };
 

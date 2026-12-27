@@ -891,6 +891,7 @@ void main() {
 	m.clearcoat_roughness = mat.clearcoat_roughness;
 	m.rim = mat.rim;
 	m.rim_tint = mat.rim_tint;
+	m.glass_ior = mat.glass_ior;
 	if (mat.anisotropy != 0.0) {
 		// Flowmap like the generated fragment code: .rga with b the strength; the flat default is (1, 0.5, 1).
 		vec3 flow_tex = vec3(1.0, 0.5, 1.0);

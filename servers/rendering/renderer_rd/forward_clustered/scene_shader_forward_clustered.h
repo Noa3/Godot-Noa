@@ -385,8 +385,13 @@ public:
 			return has_alpha || no_depth_draw || no_depth_test;
 		}
 
+		// BaseMaterial3D with refraction: traced as glass (a dielectric that bends rays), not as a blended surface.
+		_FORCE_INLINE_ bool rt_is_glass() const {
+			return uniforms.has(SNAME("texture_refraction")) && uniforms.has(SNAME("refraction"));
+		}
+
 		_FORCE_INLINE_ RTBlendClass rt_blend_class() const {
-			if (!rt_uses_alpha_pass()) {
+			if (!rt_uses_alpha_pass() || rt_is_glass()) {
 				return RT_BLEND_OPAQUE;
 			}
 			const int bm = rt ? rt->blend_mode : blend_mode;

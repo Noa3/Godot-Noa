@@ -23,6 +23,7 @@ struct MaterialResult {
 	float rim_tint; // RIM_TINT
 	float anisotropy; // ANISOTROPY, 0 = off.
 	vec2 anisotropy_flow; // ANISOTROPY_FLOW
+	float glass_ior; // Index of refraction when the surface is glass (BaseMaterial3D refraction), 0 = not glass.
 };
 
 // Sensible default for a mid-grey diffuse surface.
@@ -46,6 +47,7 @@ MaterialResult default_material_result(vec3 geometry_normal) {
 	r.rim_tint = 0.0;
 	r.anisotropy = 0.0;
 	r.anisotropy_flow = vec2(1.0, 0.0);
+	r.glass_ior = 0.0;
 	return r;
 }
 

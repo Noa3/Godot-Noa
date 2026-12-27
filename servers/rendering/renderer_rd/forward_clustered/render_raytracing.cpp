@@ -3350,6 +3350,11 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 			mat.alpha_hash_scale = MAX((float)hash_var, 0.01f);
 		}
 	}
+	mat.glass_ior = 0.0f;
+	if (rt_state.refraction) {
+		// The refraction value (-1..1) strength maps to an index of refraction between 1.0 (clear) and 1.6.
+		mat.glass_ior = 1.0f + 0.6f * CLAMP(Math::abs(get_float("refraction", 0.05f)) * 10.0f, 0.0f, 1.0f);
+	}
 	if (rt_state.anisotropy) {
 		mat.anisotropy = get_float("anisotropy_ratio", 0.0f);
 		set_texture(mat.anisotropy_flowmap_texture, get_texture_idx("texture_flowmap"), RT_TEXTURE_CHANNEL_RED);

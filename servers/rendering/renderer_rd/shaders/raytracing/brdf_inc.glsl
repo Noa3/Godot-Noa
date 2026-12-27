@@ -300,6 +300,8 @@ struct MaterialProperties {
 	float3 geometricNormal; // The coat ignores the normal map, like raster.
 	float rim; // Rim light strength (raster RIM), 0 = off.
 	float rimTint;
+	float glassIor; // Index of refraction of a glass surface, 0 = not glass.
+	float3 glassTint; // Albedo of the glass, applied to light that enters it.
 	float anisotropy; // Raster ANISOTROPY, 0 = off.
 	float3 anisotropyTangent; // Tangent and bitangent of the anisotropic lobe (flow applied), world space.
 	float3 anisotropyBitangent;

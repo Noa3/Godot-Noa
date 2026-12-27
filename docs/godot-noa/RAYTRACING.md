@@ -242,7 +242,7 @@ Read from the code; `tools/godot-noa/raytracing_map_check.gd` renders one sphere
 | Backlight | Works | Backlight texture unused. |
 | Subsurface scattering | Differs | Soft glow past the terminator instead of the screen-space blur. |
 | Transmittance | Works | Ray-traced thickness. |
-| Refraction | Missing | The rasterizer's screen-space refraction has no counterpart; the material is traced as an alpha-blended surface without bending. Planned: real transmission (see "Planned: glass"). |
+| Refraction | Glass | Real refraction instead of the screen-space trick (see "Glass"); smooth glass only, no absorption by thickness yet. |
 | Alpha scissor | Works | Any-hit test with the material's own threshold. |
 | Alpha hash | Works | Random coverage per pixel and frame (a pixel stays with probability alpha), averaged by the denoiser; the rasterizer's world-space dither pattern is not reproduced. |
 | Alpha blend | Works | Layers are peeled. |
@@ -266,22 +266,19 @@ Everything below is what the path tracer itself does; another pass (a compute or
 - **From C++.** Build and update go through `RenderRaytracing::build_tlas`; a pass that runs in the same frame uses the viewport state's `tlas` RID in its uniform set. Whether the structure exists is `RenderingServer` raytracing availability, off when `rendering/raytracing/enabled` is false or the build uses `raytracing=no`, so a baker needs its own fallback.
 
 
-## Planned: glass (real refraction)
+## Glass (BaseMaterial3D refraction)
 
-Design for materials with `refraction` on (BaseMaterial3D) and later for eyes with a cornea. Not implemented yet.
+A BaseMaterial3D with `refraction` on is traced as glass instead of imitating the rasterizer's screen-space trick:
 
-- **Not the screen-space trick.** The rasterizer offsets a lookup into the opaque screen texture. The path tracer instead
-  bends the ray: at a glass surface the continuation direction is `refract(dir, N, 1/ior)` with the refraction value mapped to
-  an index of refraction (0 = 1.0, 1 = about 1.5), Fresnel decides between reflection and transmission.
-- **Transparency lane.** Glass stays in the transparent camera lane. A peel ray that hits glass reports alpha (coverage), the
-  tint and the bent direction; raygen continues the segment from the exit side instead of walking straight on. Thick glass
-  traces the inside (second hit on the back face, absorption by `exp(-sigma * distance)` with sigma from albedo and the
-  material's depth); thin glass (single surface, no back face in the mesh) only bends once and takes a thickness setting.
-- **Layer budget.** A bent ray counts as one layer of `max_transparency_layers`; the reflection and indirect budgets stay as
-  they are. A path leaving the glass restarts with the normal bounce rules, so the bounce limit applies to the whole path.
-- **Denoiser guides.** The first glass layer on the primary segment owns the guides only when it is mostly opaque; otherwise
-  the guides (albedo, normal, roughness, depth, motion) come from what is seen through it, as for alpha blending, with the
-  specular guide taken from the glass reflection. Depth and velocity are those of the first surface behind the glass for
-  rays that bend strongly.
-- **Open points** to decide with the first GPU runs: how to bound the number of internal bounces, whether thin glass needs a
-  mesh flag, and how shadow rays treat glass (today stochastic coverage, tinted).
+- The surface is an ordinary (opaque lane) surface with a smooth dielectric continuation: at each hit the path reflects with
+  the Fresnel probability, otherwise it refracts into the surface (`refract` with the index of refraction, total internal
+  reflection reflects) and the ray origin moves to the other side. Glass has no diffuse; it keeps the specular highlight of
+  lights. The albedo tints the light that enters the glass (once per entry, so a closed sphere is tinted once, a thin shell once
+  per pass).
+- The index of refraction follows the refraction value: 1.0 (clear) at 0 up to 1.6 at |refraction| of 0.1 or more.
+- Costs path length: a solid sphere needs two bounces to look through it, so use at least 3 bounces (the default). With
+  max bounces 0 glass shows only its reflection.
+- Not done yet: absorption by thickness (Beer's law), rough glass (the roughness value is ignored, glass is smooth), glass in
+  the transparent lane, denoiser guides from behind the glass (the first glass surface owns them), shadows (glass casts a full
+  shadow, like the raster material).
+- Custom shaders are not glass; they keep using alpha blending.

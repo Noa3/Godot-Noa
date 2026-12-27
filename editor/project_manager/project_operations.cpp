@@ -261,6 +261,8 @@ Error ProjectOperations::create_project(const String &p_path, const HashMap<Stri
 		project_features.push_back("GL Compatibility");
 		// Also change the default renderer for the mobile override.
 		initial_settings["rendering/renderer/rendering_method.mobile"] = "gl_compatibility";
+		// New Compatibility projects get the HDR look (seven glow levels, floating point sky light). Existing projects keep the old look.
+		initial_settings["rendering/gl_compatibility/hdr_look"] = true;
 	} else {
 		WARN_PRINT(vformat("Unknown renderer type: %s. Please report this as a bug on GitHub.", renderer_type));
 	}

@@ -92,3 +92,20 @@ instead of 62 s (+10 %). On Medium the same preview cost 19 s of 68 s, which is 
 
 Test: `mode=preview` (screenshots while baking; `preview=0|1` switches the setting), `mode=window` (prints `BACKGROUND frames_during_bake=...`), `mode=cancel`, and `mode=edit|close|switch` (change the
 scene while the bake runs) in `tools/godot-noa/tests/lightmap_bake`.
+
+## Is the lighting still up to date?
+
+The top of the scene information says whether the baked light still matches the scene: "not baked yet", "up to date",
+or "out of date: 3 meshes moved or changed, 1 light changed, bake settings changed". A bake stores a hash per static
+mesh (position, mesh, texel scale, material overrides), per baked light (position, energy, colour, range, bake mode),
+the probe positions and the bake settings (quality, bounces, denoiser, environment, ...) in the light data
+(`LightmapGIData.bake_inputs`, internal). The window compares the scene against it every time it refreshes.
+
+What it does not do: bake only the changed objects. The lightmapper solves one atlas for the whole scene and the
+bounces connect all objects, so a moved box also changes the light on its neighbours; a partial bake would give a
+picture that differs from a full one without anyone noticing. The window therefore tells *what* changed and a bake
+recomputes everything. Not tracked: changes inside a material (albedo texture, emission) and sky textures, only the
+identity of the material and the sky resource is. Light data baked by an older version has no hashes; the window says
+so and tracks changes after the next bake.
+
+Test: `mode=stale` in `tools/godot-noa/tests/lightmap_bake` (screenshots `stale_0..2`, prints the saved hashes).

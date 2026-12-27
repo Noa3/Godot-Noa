@@ -95,6 +95,12 @@ func _run() -> void:
 		lg.light_data = cdata
 		await _cancel_check(root, lg)
 		return
+	if mode == "stale":
+		var sdata := LightmapGIData.new()
+		sdata.take_over_path("res://" + out + ".lmbake")
+		lg.light_data = sdata
+		await _stale_check(root, lg, out)
+		return
 	if mode == "preview":
 		var pdata := LightmapGIData.new()
 		pdata.take_over_path("res://" + out + ".lmbake")
@@ -150,6 +156,40 @@ func _cancel_check(root: Node, lg: LightmapGI) -> void:
 		await get_tree().process_frame
 	print("CANCEL stopped=", not dock.call("is_baking"), " after_msec=", Time.get_ticks_msec() - t1, " light_data_textures=", lg.light_data.get_class() if lg.light_data else "none")
 	print("RESULT: ", "PASS" if not dock.call("is_baking") and frames > 10 else "FAIL")
+	get_tree().quit(0)
+
+# Bakes, then changes the scene step by step and looks at the "up to date" line of the Lighting window.
+func _stale_check(root: Node, lg: LightmapGI, out: String) -> void:
+	for i in 5:
+		await get_tree().process_frame
+	var dock := _find_class(EditorInterface.get_base_control(), "LightingWindow")
+	dock.call("make_visible")
+	dock.call("refresh")
+	await _shot("stale_0_not_baked")
+	dock.call("bake")
+	while dock.call("is_baking"):
+		await get_tree().process_frame
+	for i in 5:
+		await get_tree().process_frame
+	dock.call("refresh")
+	await _shot("stale_1_fresh")
+	var reloaded = ResourceLoader.load("res://" + out + ".lmbake", "", ResourceLoader.CACHE_MODE_IGNORE)
+	var inputs: Dictionary = reloaded.get("bake_inputs") if reloaded else {}
+	print("STALE saved_inputs meshes=", inputs.get("meshes", {}).size(), " lights=", inputs.get("lights", {}).size(), " has_settings=", inputs.has("settings"))
+	var moved := false
+	for n in root.get_children():
+		if n is MeshInstance3D and not moved:
+			n.position += Vector3(0.3, 0, 0)
+			moved = true
+		elif n is Light3D:
+			n.light_energy *= 2.0
+			break
+	lg.bounces = 1
+	await get_tree().process_frame
+	dock.call("refresh")
+	await get_tree().process_frame
+	await _shot("stale_2_changed")
+	print("RESULT: ", "PASS" if inputs.get("meshes", {}).size() > 0 else "FAIL")
 	get_tree().quit(0)
 
 # Watches a background bake with the progressive preview: screenshots during the bake and after it.
@@ -220,6 +260,8 @@ func _find_class(node: Node, cls: String) -> Node:
 	return null
 
 func _shot(name: String) -> void:
+	# The editor only draws when something asks for it; without this the wait below can last forever.
+	EditorInterface.get_base_control().queue_redraw()
 	await RenderingServer.frame_post_draw
 	var img := EditorInterface.get_base_control().get_viewport().get_texture().get_image()
 	img.save_png("/tmp/" + name + ".png")

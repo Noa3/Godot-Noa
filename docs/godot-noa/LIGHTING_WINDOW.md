@@ -67,4 +67,14 @@ step. Cancelling stops at the next step boundary of the lightmapper (about a sec
 lightmaps. The old modal dialog is still there when the setting is off.
 
 What the scene looked like when the bake started is what is baked: edits made during the bake show up in the next one.
-Test: `mode=window` (prints `BACKGROUND frames_during_bake=...`) and `mode=cancel` in `tools/godot-noa/tests/lightmap_bake`.
+The bake settings are copied when the scene is read, so changing quality or directional mode during a bake cannot
+mix two sets of settings in the result. When the bake ends, the result is checked against the scene again:
+
+- The scene was closed, or the node deleted: nothing is written, a warning says so.
+- The scene was switched away from (the node is not in the tree): the result is discarded with a warning.
+- Meshes, lights or probes were moved or changed meanwhile: the result is applied, a warning says it may not match
+  the scene and a new bake is advised.
+- The editor is quit: the bake is cancelled and the thread joined before anything is freed.
+
+Test: `mode=window` (prints `BACKGROUND frames_during_bake=...`), `mode=cancel`, and `mode=edit|close|switch` (change the
+scene while the bake runs) in `tools/godot-noa/tests/lightmap_bake`.

@@ -294,7 +294,9 @@ private:
 	void _plot_triangle_into_octree(GenProbesOctree *p_cell, float p_cell_size, const Vector3 *p_triangle);
 	void _gen_new_positions_from_octree(const GenProbesOctree *p_cell, float p_cell_size, const Vector<Vector3> &probe_positions, LocalVector<Vector3> &new_probe_positions, HashMap<Vector3i, bool> &positions_used, const AABB &p_bounds);
 
-	BakeError _save_and_reimport_atlas_textures(const Ref<Lightmapper> p_lightmapper, const String &p_base_name, TypedArray<TextureLayered> &r_textures, bool p_is_shadowmask = false) const;
+	BakeError _save_and_reimport_atlas_textures(const Ref<Lightmapper> p_lightmapper, const String &p_base_name, TypedArray<TextureLayered> &r_textures, bool p_is_shadowmask, bool p_supersampling, float p_supersampling_factor) const;
+	uint32_t _hash_bake_inputs(const Vector<MeshesFound> &p_meshes, const Vector<LightsFound> &p_lights, const Vector<Vector3> &p_probes) const;
+	String last_bake_note;
 	void _build_area_light_texture_atlas(const Vector<LightmapGI::LightsFound> &lights_found, HashMap<Ref<Texture2D>, AreaLightAtlasTexture> &r_texture_rects, Size2i &r_atlas_size, int &r_mipmaps) const;
 
 protected:
@@ -376,6 +378,7 @@ public:
 
 	// Serves the parts of a bake on another thread that must run on the main thread. Call it every frame while one runs.
 	static void run_main_thread_jobs();
+	String get_last_bake_note() const { return last_bake_note; }
 	BakeError bake(Node *p_from_node, String p_image_data_path = "", Lightmapper::BakeStepFunc p_bake_step = nullptr, void *p_bake_userdata = nullptr);
 
 	// Timing and size numbers of the last bake of this node: "total_msec", "phases" (array of {name, msec}),

@@ -39,6 +39,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/gui/editor_file_dialog.h"
+#include "editor/gui/editor_toaster.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/3d/lightmap_gi.h"
 #include "scene/main/scene_tree.h"
@@ -226,8 +227,23 @@ void LightmapGIEditorPlugin::_finish_background_bake() {
 	_update_bake_button();
 	bake_func_end(background.time_started);
 	LightmapGI *gi = Object::cast_to<LightmapGI>(ObjectDB::get_instance(background.lightmap_id));
-	if (gi) {
-		_handle_bake_result(gi, background.result);
+	if (!gi) {
+		// The node was deleted or its scene closed while baking; nothing was written.
+		print_verbose("Lightmap bake note: the node was removed while baking.");
+		EditorToaster::get_singleton()->popup_str(TTR("The lightmap bake was discarded because its scene was closed or the node was removed."), EditorToaster::SEVERITY_WARNING);
+		return;
+	}
+	const String note = gi->get_last_bake_note();
+	if (!note.is_empty()) {
+		print_verbose("Lightmap bake note: " + note);
+	}
+	if (background.result == LightmapGI::BAKE_ERROR_USER_ABORTED && !note.is_empty()) {
+		EditorToaster::get_singleton()->popup_str(note, EditorToaster::SEVERITY_WARNING);
+		return;
+	}
+	_handle_bake_result(gi, background.result);
+	if (background.result == LightmapGI::BAKE_ERROR_OK && !note.is_empty()) {
+		EditorToaster::get_singleton()->popup_str(note, EditorToaster::SEVERITY_WARNING);
 	}
 }
 

@@ -93,6 +93,12 @@ func _run() -> void:
 		lg.light_data = cdata
 		await _cancel_check(root, lg)
 		return
+	if mode == "edit" or mode == "close" or mode == "switch":
+		var edata := LightmapGIData.new()
+		edata.take_over_path("res://" + out + ".lmbake")
+		lg.light_data = edata
+		await _change_check(root, lg, mode)
+		return
 	if mode == "window":
 		var data := LightmapGIData.new()
 		data.take_over_path("res://" + out + ".lmbake")
@@ -136,6 +142,38 @@ func _cancel_check(root: Node, lg: LightmapGI) -> void:
 		await get_tree().process_frame
 	print("CANCEL stopped=", not dock.call("is_baking"), " after_msec=", Time.get_ticks_msec() - t1, " light_data_textures=", lg.light_data.get_class() if lg.light_data else "none")
 	print("RESULT: ", "PASS" if not dock.call("is_baking") and frames > 10 else "FAIL")
+	get_tree().quit(0)
+
+# Changes the scene while a background bake runs: "edit" moves a mesh, "close" frees the scene, "switch" only takes it out of the tree.
+func _change_check(root: Node, lg: LightmapGI, mode: String) -> void:
+	for i in 5:
+		await get_tree().process_frame
+	var dock := _find_class(EditorInterface.get_base_control(), "LightingWindow")
+	dock.call("make_visible")
+	dock.call("refresh")
+	dock.call("bake")
+	var t0 := Time.get_ticks_msec()
+	while dock.call("is_baking") and Time.get_ticks_msec() - t0 < float(_arg("change_after_ms", "3000")):
+		await get_tree().process_frame
+	var still: bool = dock.call("is_baking")
+	var lg_id := lg.get_instance_id()
+	if mode == "edit":
+		for n in root.get_children():
+			if n is MeshInstance3D:
+				n.position += Vector3(0.5, 0, 0)
+				break
+	else:
+		root.get_parent().remove_child(root)
+		if mode == "close":
+			root.queue_free()
+	var t1 := Time.get_ticks_msec()
+	while dock.call("is_baking") and Time.get_ticks_msec() - t1 < 120000:
+		await get_tree().process_frame
+	for i in 10:
+		await get_tree().process_frame
+	var alive := is_instance_valid(instance_from_id(lg_id))
+	print("CHANGE mode=", mode, " was_baking=", still, " finished=", not dock.call("is_baking"), " node_alive=", alive, " has_textures=", alive and lg.light_data != null and lg.light_data.get_class() != "" and lg.light_data.get("lightmap_textures") != null)
+	print("RESULT: ", "PASS" if still and not dock.call("is_baking") else "FAIL")
 	get_tree().quit(0)
 
 func _find_class(node: Node, cls: String) -> Node:

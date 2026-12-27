@@ -865,7 +865,45 @@ void LightmapGI::_gen_new_positions_from_octree(const GenProbesOctree *p_cell, f
 	}
 }
 
-LightmapGI::BakeError LightmapGI::_save_and_reimport_atlas_textures(const Ref<Lightmapper> p_lightmapper, const String &p_base_name, TypedArray<TextureLayered> &r_textures, bool p_is_shadowmask) const {
+uint32_t LightmapGI::_hash_bake_inputs(const Vector<MeshesFound> &p_meshes, const Vector<LightsFound> &p_lights, const Vector<Vector3> &p_probes) const {
+	uint32_t h = HASH_MURMUR3_SEED;
+	auto add_xform = [&](const Transform3D &p_xf) {
+		for (int i = 0; i < 3; i++) {
+			for (int j = 0; j < 3; j++) {
+				h = hash_murmur3_one_real(p_xf.basis[i][j], h);
+			}
+		}
+		h = hash_murmur3_one_real(p_xf.origin.x, h);
+		h = hash_murmur3_one_real(p_xf.origin.y, h);
+		h = hash_murmur3_one_real(p_xf.origin.z, h);
+	};
+	for (const MeshesFound &mf : p_meshes) {
+		h = hash_murmur3_one_32(mf.node_path.hash(), h);
+		h = hash_murmur3_one_32(uint32_t(mf.subindex), h);
+		h = hash_murmur3_one_64(mf.mesh.is_valid() ? mf.mesh->get_rid().get_id() : 0, h);
+		h = hash_murmur3_one_float(mf.lightmap_scale, h);
+		add_xform(mf.xform);
+	}
+	for (const LightsFound &lf : p_lights) {
+		add_xform(lf.xform);
+		h = hash_murmur3_one_64(lf.light->get_instance_id(), h);
+		h = hash_murmur3_one_float(lf.light->get_param(Light3D::PARAM_ENERGY), h);
+		h = hash_murmur3_one_float(lf.light->get_param(Light3D::PARAM_INDIRECT_ENERGY), h);
+		h = hash_murmur3_one_float(lf.light->get_param(Light3D::PARAM_RANGE), h);
+		const Color c = lf.light->get_color();
+		h = hash_murmur3_one_float(c.r, h);
+		h = hash_murmur3_one_float(c.g, h);
+		h = hash_murmur3_one_float(c.b, h);
+	}
+	for (const Vector3 &v : p_probes) {
+		h = hash_murmur3_one_real(v.x, h);
+		h = hash_murmur3_one_real(v.y, h);
+		h = hash_murmur3_one_real(v.z, h);
+	}
+	return h;
+}
+
+LightmapGI::BakeError LightmapGI::_save_and_reimport_atlas_textures(const Ref<Lightmapper> p_lightmapper, const String &p_base_name, TypedArray<TextureLayered> &r_textures, bool p_is_shadowmask, bool p_supersampling, float p_supersampling_factor) const {
 	Vector<Ref<Image>> images;
 	images.resize(p_is_shadowmask ? p_lightmapper->get_shadowmask_texture_count() : p_lightmapper->get_bake_texture_count());
 
@@ -917,8 +955,8 @@ LightmapGI::BakeError LightmapGI::_save_and_reimport_atlas_textures(const Ref<Li
 
 		config->save(config_path);
 
-		if (supersampling_enabled) {
-			texture_image->resize(texture_image->get_width() / supersampling_factor, texture_image->get_height() / supersampling_factor, Image::INTERPOLATE_TRILINEAR);
+		if (p_supersampling) {
+			texture_image->resize(texture_image->get_width() / p_supersampling_factor, texture_image->get_height() / p_supersampling_factor, Image::INTERPOLATE_TRILINEAR);
 		}
 
 		// Save the file.
@@ -1255,7 +1293,49 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 	Basis environment_transform;
 	float exposure_normalization = 1.0;
 
+	// A background bake runs for a while and the user keeps working. The settings are copied while the
+	// scene is read, so what is written at the end matches what was baked, whatever is changed meanwhile.
+	struct BakeSettings {
+		int quality = 0;
+		bool denoiser = false;
+		float denoiser_strength = 0.0;
+		int denoiser_range = 0;
+		int bounces = 0;
+		float bounce_indirect_energy = 0.0;
+		float bias = 0.0;
+		int max_texture_size = 0;
+		bool directional = false;
+		LightmapGIData::ShadowmaskMode shadowmask_mode = LightmapGIData::SHADOWMASK_MODE_NONE;
+		bool texture_for_bounces = false;
+		int probes = 0;
+		bool interior = false;
+		bool supersampling = false;
+		float supersampling_factor = 1.0;
+	} cfg;
+	uint32_t scanned_inputs_hash = 0;
+	Node *scanned_root = nullptr;
+	ObjectID scanned_root_id;
+	const bool in_background = !Thread::is_main_thread();
+	last_bake_note = String();
+
 	BakeError prepare_err = _run_on_main_thread(get_instance_id(), [&]() -> BakeError {
+		cfg.quality = bake_quality;
+		cfg.denoiser = use_denoiser;
+		cfg.denoiser_strength = denoiser_strength;
+		cfg.denoiser_range = denoiser_range;
+		cfg.bounces = bounces;
+		cfg.bounce_indirect_energy = bounce_indirect_energy;
+		cfg.bias = bias;
+		cfg.max_texture_size = max_texture_size;
+		cfg.directional = directional;
+		cfg.shadowmask_mode = shadowmask_mode;
+		cfg.texture_for_bounces = use_texture_for_bounces;
+		cfg.probes = gen_probes;
+		cfg.interior = interior;
+		cfg.supersampling = supersampling_enabled;
+		cfg.supersampling_factor = supersampling_factor;
+		scanned_root = p_from_node ? p_from_node : get_parent();
+		scanned_root_id = scanned_root ? scanned_root->get_instance_id() : ObjectID();
 		step(0.0, RTR("Finding meshes, lights and probes"), true, "geometry");
 		/* STEP 1, FIND MESHES, LIGHTS AND PROBES */
 		Vector<Lightmapper::MeshData> mesh_data;
@@ -1263,11 +1343,12 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 		Vector<Vector3> probes_found;
 		{
 			Vector<MeshesFound> meshes_found;
-			_find_meshes_and_lights(p_from_node ? p_from_node : get_parent(), meshes_found, lights_found, probes_found);
+			_find_meshes_and_lights(scanned_root, meshes_found, lights_found, probes_found);
 
 			if (meshes_found.is_empty()) {
 				return BAKE_ERROR_NO_MESHES;
 			}
+			scanned_inputs_hash = _hash_bake_inputs(meshes_found, lights_found, probes_found);
 			recorder.mesh_count = meshes_found.size();
 			recorder.light_count = lights_found.size();
 			for (int i = 0; i < lights_found.size(); i++) {
@@ -1654,9 +1735,9 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 		return prepare_err;
 	}
 
-	Lightmapper::BakeError bake_err = lightmapper->bake(Lightmapper::BakeQuality(bake_quality), use_denoiser, denoiser_strength, denoiser_range, bounces,
-			bounce_indirect_energy, bias, max_texture_size, directional, shadowmask_mode != LightmapGIData::SHADOWMASK_MODE_NONE, use_texture_for_bounces,
-			Lightmapper::GenerateProbes(gen_probes), environment_image, environment_transform, _lightmap_bake_step_function, &bsud, exposure_normalization, (supersampling_enabled ? supersampling_factor : 1));
+	Lightmapper::BakeError bake_err = lightmapper->bake(Lightmapper::BakeQuality(cfg.quality), cfg.denoiser, cfg.denoiser_strength, cfg.denoiser_range, cfg.bounces,
+			cfg.bounce_indirect_energy, cfg.bias, cfg.max_texture_size, cfg.directional, cfg.shadowmask_mode != LightmapGIData::SHADOWMASK_MODE_NONE, cfg.texture_for_bounces,
+			Lightmapper::GenerateProbes(cfg.probes), environment_image, environment_transform, _lightmap_bake_step_function, &bsud, exposure_normalization, (cfg.supersampling ? cfg.supersampling_factor : 1));
 
 	if (bake_err == Lightmapper::BAKE_ERROR_TEXTURE_EXCEEDS_MAX_SIZE) {
 		return BAKE_ERROR_TEXTURE_SIZE_TOO_SMALL;
@@ -1671,6 +1752,21 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 	}
 
 	return _run_on_main_thread(get_instance_id(), [&]() -> BakeError {
+		if (in_background) {
+			// The scene may have been switched, closed or edited while the bake ran.
+			if (!is_inside_tree() || !scanned_root || !ObjectDB::get_instance(scanned_root_id)) {
+				last_bake_note = RTR("The scene was closed or switched away from while baking. The result was discarded.");
+				return BAKE_ERROR_USER_ABORTED;
+			}
+			Vector<MeshesFound> meshes_now;
+			Vector<LightsFound> lights_now;
+			Vector<Vector3> probes_now;
+			_find_meshes_and_lights(scanned_root, meshes_now, lights_now, probes_now);
+			if (_hash_bake_inputs(meshes_now, lights_now, probes_now) != scanned_inputs_hash) {
+				last_bake_note = RTR("Meshes, lights or probes were changed or moved while baking. The result was applied, but it may not match the scene. Bake again.");
+			}
+		}
+
 		// POSTBAKE: Save Textures.
 		recorder.timeline.mark(RTR("Saving and importing lightmap textures"), "save");
 		TypedArray<TextureLayered> lightmap_textures;
@@ -1678,15 +1774,15 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 
 		const String texture_filename = p_image_data_path.get_basename();
 		const int shadowmask_texture_count = lightmapper->get_shadowmask_texture_count();
-		const bool save_shadowmask = shadowmask_mode != LightmapGIData::SHADOWMASK_MODE_NONE && shadowmask_texture_count > 0;
+		const bool save_shadowmask = cfg.shadowmask_mode != LightmapGIData::SHADOWMASK_MODE_NONE && shadowmask_texture_count > 0;
 
 		// Save the lightmap atlases.
-		BakeError save_err = _save_and_reimport_atlas_textures(lightmapper, texture_filename, lightmap_textures, false);
+		BakeError save_err = _save_and_reimport_atlas_textures(lightmapper, texture_filename, lightmap_textures, false, cfg.supersampling, cfg.supersampling_factor);
 		ERR_FAIL_COND_V(save_err != BAKE_ERROR_OK, save_err);
 
 		if (save_shadowmask) {
 			// Save the shadowmask atlases.
-			save_err = _save_and_reimport_atlas_textures(lightmapper, texture_filename + "_shadow", shadowmask_textures, true);
+			save_err = _save_and_reimport_atlas_textures(lightmapper, texture_filename + "_shadow", shadowmask_textures, true, cfg.supersampling, cfg.supersampling_factor);
 			ERR_FAIL_COND_V(save_err != BAKE_ERROR_OK, save_err);
 		}
 
@@ -1711,8 +1807,8 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 			gi_data->clear_shadowmask_textures();
 		}
 
-		gi_data->set_uses_spherical_harmonics(directional);
-		gi_data->_set_uses_packed_directional(directional); // New SH lightmaps are packed automatically.
+		gi_data->set_uses_spherical_harmonics(cfg.directional);
+		gi_data->_set_uses_packed_directional(cfg.directional); // New SH lightmaps are packed automatically.
 
 		for (int i = 0; i < lightmapper->get_bake_mesh_count(); i++) {
 			Dictionary d = lightmapper->get_bake_mesh_userdata(i);
@@ -1864,9 +1960,9 @@ LightmapGI::BakeError LightmapGI::bake(Node *p_from_node, String p_image_data_pa
 #endif
 			}
 
-			gi_data->set_capture_data(bounds, interior, Vector<Vector3>(probe_points), Vector<Color>(probe_sh), tetrahedrons, bsp_array, exposure_normalization, bake_probe_hash);
+			gi_data->set_capture_data(bounds, cfg.interior, Vector<Vector3>(probe_points), Vector<Color>(probe_sh), tetrahedrons, bsp_array, exposure_normalization, bake_probe_hash);
 		} else {
-			gi_data->set_capture_data(bounds, interior, Vector<Vector3>(probe_points), Vector<Color>(probe_sh), gi_data->get_capture_tetrahedra(), gi_data->get_capture_bsp_tree(), exposure_normalization, bake_probe_hash);
+			gi_data->set_capture_data(bounds, cfg.interior, Vector<Vector3>(probe_points), Vector<Color>(probe_sh), gi_data->get_capture_tetrahedra(), gi_data->get_capture_bsp_tree(), exposure_normalization, bake_probe_hash);
 		}
 
 		recorder.timeline.mark(RTR("Saving light data"), "other");

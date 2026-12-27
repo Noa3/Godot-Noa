@@ -561,6 +561,29 @@ void main() {
 		sky_color = radiance_octmap_sample(sky_uv, 0.0);
 		sky_color *= scene_data_block.data.IBL_exposure_normalization;
 
+		if (get_total_bounces(ps.packed_bounces_flags) == 0u && rt_params[RT_PARAM_BACKGROUND_COLOR >> 2].w > 0.5) {
+			// A plain colour background: the camera sees that colour even if a Sky is assigned for lighting.
+			sky_color = rt_params[RT_PARAM_BACKGROUND_COLOR >> 2].rgb;
+		} else if (get_total_bounces(ps.packed_bounces_flags) > 0u) {
+			// Indirect light follows the rasterizer's environment settings, not just the sky texture: a diffuse bounce
+			// sees the ambient (colour mixed with the sky by the sky contribution), a specular bounce the reflection
+			// source. Without a Sky resource the texture is black, so colour ambient still lights the scene.
+			uint env_flags = scene_data_block.data.flags;
+			vec4 ambient_color_energy = scene_data_block.data.ambient_light_color_energy;
+			if ((ps.packed_bounces_flags & LAST_BOUNCE_DIFFUSE_FLAG) != 0u) {
+				vec3 ambient = vec3(0.0);
+				if ((env_flags & SCENE_DATA_FLAGS_USE_AMBIENT_LIGHT) != 0u) {
+					ambient = ambient_color_energy.rgb;
+					if ((env_flags & SCENE_DATA_FLAGS_USE_AMBIENT_CUBEMAP) != 0u) {
+						ambient = mix(ambient, sky_color * ambient_color_energy.a, scene_data_block.data.ambient_color_sky_mix);
+					}
+				}
+				sky_color = ambient;
+			} else if ((env_flags & SCENE_DATA_FLAGS_USE_REFLECTION_CUBEMAP) == 0u) {
+				sky_color = (env_flags & SCENE_DATA_FLAGS_USE_REFLECTION_COLOR) != 0u ? scene_data_block.data.reflection_color : vec3(0.0);
+			}
+		}
+
 		if ((RT_FLAGS & RT_FLAG_FOG_ENABLED) != 0u) {
 			vec3 fog_color = scene_data_block.data.fog_light_color;
 

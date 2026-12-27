@@ -635,7 +635,18 @@ vec3 ambient_approx(vec3 N, vec3 V, MaterialResult m, MaterialProperties materia
 		}
 	}
 
-	return baseColorToDiffuseReflectance(material.baseColor, material.metalness) * ambient + specular;
+	vec3 result_diffuse = baseColorToDiffuseReflectance(material.baseColor, material.metalness) * ambient;
+	if (material.clearcoat > 0.0 && (flags & SCENE_DATA_FLAGS_USE_REFLECTION_CUBEMAP) != 0u) {
+		// Clear coat like the rasterizer: the coat reflects the sky along the geometric normal with its Fresnel weight,
+		// the layers below get the rest.
+		float coat_rough = mix(0.001, 0.1, material.clearcoatRoughness);
+		vec3 Ng = material.geometricNormal;
+		float coat_fresnel = mix(0.04, 1.0, pow(1.0 - max(dot(Ng, V), 1e-4), 5.0)) * material.clearcoat;
+		vec3 coat_ref = normalize(mix(reflect(-V, Ng), Ng, coat_rough));
+		vec3 coat_specular = radiance_octmap_sample(rt_sky_oct_uv(coat_ref), sqrt(coat_rough)) * sky_scale;
+		return (result_diffuse + specular) * (1.0 - coat_fresnel) + coat_specular * coat_fresnel;
+	}
+	return result_diffuse + specular;
 }
 
 #ifdef RT_LIGHT_REUSE_ENABLED
@@ -799,18 +810,23 @@ bool sample_surface_continuation(HitData h, MaterialResult m, vec3 N, vec3 V, in
 
 	MaterialProperties material = material_properties_from_result(h, m, N, V);
 	if (material.clearcoat > 0.0) {
-		// The coat reflects with probability F (its Fresnel weight), the layers below with 1 - F. The weights equal the
-		// probabilities, so the throughput does not change. Like raster the coat mirrors around the geometric normal.
+		// The coat reflects with weight F (its Fresnel term), the layers below get 1 - F. At normal incidence F is only
+		// 0.04, so choosing the coat by F alone leaves it a rare, noisy sample that the denoiser wipes out. The coat is
+		// chosen at least a quarter of the time (scaled by the coat strength) and the throughput is corrected by weight / probability. Like raster the
+		// coat mirrors around the geometric normal.
 		float f5 = pow(1.0 - max(dot(h.geometry_normal, V), 1e-4), 5.0);
 		float coat_fresnel = mix(0.04, 1.0, f5) * material.clearcoat;
-		if (rand(ps.rng_state) < coat_fresnel) {
+		float coat_pick = clamp(coat_fresnel, 0.25 * material.clearcoat, 0.75);
+		if (rand(ps.rng_state) < coat_pick) {
 			float a = mix(0.001, 0.1, material.clearcoatRoughness);
 			vec3 coat_dir = normalize(mix(reflect(-V, h.geometry_normal), h.geometry_normal, a));
+			ps.throughput *= coat_fresnel / coat_pick;
 			ps.packed_bounces_flags = inc_total_bounce(ps.packed_bounces_flags) & ~LAST_BOUNCE_DIFFUSE_FLAG;
 			ps.offset_normal = h.geometry_normal;
 			ps.next_ray_dir = coat_dir;
 			return true;
 		}
+		ps.throughput *= (1.0 - coat_fresnel) / (1.0 - coat_pick);
 	}
 	vec3 specular_f0 = baseColorToSpecularF0(material.baseColor, material.metalness, material.dielectricF0);
 	vec3 diffuse_reflectance = baseColorToDiffuseReflectance(material.baseColor, material.metalness);

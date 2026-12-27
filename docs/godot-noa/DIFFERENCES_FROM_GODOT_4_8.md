@@ -257,6 +257,7 @@ Only publicly documented behaviour is used, no Unity code or assets.
 - **Unity project import** (module `unity_import`, **tool**). Scenes, prefabs, materials and the project folder; navigation agents, obstacles and off-mesh links; splines, `TrailRenderer` and `LineRenderer`; particle systems become `ParticleSystem3D`. Whatever cannot be converted is named in an import report. [UNITY_LINES_IMPORT.md](UNITY_LINES_IMPORT.md), [UNITY_PARTICLES_IMPORT.md](UNITY_PARTICLES_IMPORT.md)
 - **C# compatibility.** Only a feasibility study and a first tested slice (`unity_compat/UnityEngine.Core`). Unity `MonoBehaviour` scripts do not run 1:1. [UNITY_CSHARP_COMPAT.md](UNITY_CSHARP_COMPAT.md)
 - **C# runtime.** .NET 10 / C# 14 are already in upstream; this repository documents the runtime per platform. [DOTNET.md](DOTNET.md)
+- **C# fixes** (**bug fix**). The C# glue skips method and property aliases that would get the same C# name, writes infinite float defaults as `float.PositiveInfinity` and leaves out the unity_api `Mathf`, finds the bundled `Godot.NET.Sdk` without editing the user's NuGet config, and refreshes the cached GodotSharp packages when the bundled ones change (PRs #598, #599, #600, #606). A fresh settings folder no longer prints an error for the missing default project path (#601).
 
 ## AI and automation tooling (third party)
 

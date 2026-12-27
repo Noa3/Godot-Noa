@@ -81,7 +81,7 @@ void fragment() {
 	// rougher surface, before any furrow can be drawn.
 	float w_pre = zoom_fine_weight(1.6e-3, f) * zoom_near_weight(1.0e-3, hit.screen) * amount;
 	if ((zoom_band_mask & 2) == 0) { w_pre = 0.0; }
-	if (w_pre > 0.002) {
+	if (w_pre > 0.01 && w1 < 0.99) { // the precursor is replaced by band 1 once that is fully there
 		vec2 gp;
 		float pn = zoom_gnoise(c1, l1, 77u, gp);
 		float dots = smoothstep(0.3, 0.5, pn) * (1.0 - w1);
@@ -89,7 +89,7 @@ void fragment() {
 		rough_add += w_pre * (0.1 * dots + 0.05 * (1.0 - w1) * (zoom_gnoise(c1, l1, 78u, gp) + 0.5));
 		redness += w_pre * (1.0 - w1) * 0.3 * zoom_gnoise(c1, l1, 79u, gp);
 	}
-	if (w1 > 0.002) {
+	if (w1 > 0.01) {
 		// Fields of about 0.47 mm: a finer lattice built from integer indices (never from c1 * 0.5).
 		vec2 q1 = l1 * 2.0;
 		vec2 f1 = floor(q1);
@@ -158,11 +158,14 @@ void fragment() {
 	vec2 c3 = c2;
 	vec2 l3 = l2;
 	zoom_refine(c3, l3, 13.0);
-	if (w3 > 0.002) {
+	if (w3 > 0.01) {
 		// In patches while they are still small: the first plates show up here and there, weakly, not everywhere at once.
-		vec2 gpt;
-		float patch = mix(0.3, 1.0, smoothstep(-0.25, 0.3, zoom_gnoise(c2, l2, 94u, gpt)));
-		w3 *= mix(1.0, patch * patch, smoothstep(1.0e-6, 4.0e-6, f)) * mix(1.0, w3, 0.5);
+		float patch_amount = smoothstep(1.0e-6, 4.0e-6, f);
+		if (patch_amount > 0.01) { // the patch noise is only needed while the plates are still coming in
+			vec2 gpt;
+			float patch = mix(0.3, 1.0, smoothstep(-0.25, 0.3, zoom_gnoise(c2, l2, 94u, gpt)));
+			w3 *= mix(1.0, patch * patch, patch_amount) * mix(1.0, w3, 0.5);
+		}
 		float T3 = T0 / 1248.0;
 		vec2 gw3;
 		vec2 warp3 = 0.18 * vec2(zoom_gnoise(c3, l3, 85u, gw3), zoom_gnoise(c3, l3, 86u, gw3));
@@ -197,7 +200,7 @@ void fragment() {
 	vec2 c4 = c3;
 	vec2 l4 = l3;
 	zoom_refine(c4, l4, 10.0);
-	if (w4 > 0.002) {
+	if (w4 > 0.01) {
 		float T4 = T0 / 12480.0;
 		vec2 ga;
 		float a = zoom_gnoise(c4, l4, 91u, ga);

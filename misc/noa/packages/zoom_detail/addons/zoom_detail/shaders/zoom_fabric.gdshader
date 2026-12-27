@@ -93,11 +93,15 @@ void fragment() {
 	vec2 q = sqrt(max(1.0 - tt * tt, vec2(0.0)) + 0.02);
 	vec2 prof = q - sqrt(0.02);
 	vec2 dprof = -tt / q * step(abs(tt), vec2(1.0));
-	float hw = R * prof.x + A * sw;    // warp yarn, runs along t
-	float hf = R * prof.y - A * sf;    // weft yarn, runs along s
+	// A yarn flattens and sinks where it dives under the next one: its crown is lower there, so its end is round, not cut.
+	float dive_w = 0.55 + 0.45 * smoothstep(-0.8, 0.8, sw);
+	float dive_f = 0.55 + 0.45 * smoothstep(-0.8, 0.8, -sf);
+	float hw = R * prof.x * dive_w + A * sw;    // warp yarn, runs along t
+	float hf = R * prof.y * dive_f - A * sf;    // weft yarn, runs along s
 	vec2 gw = vec2(R * dprof.x / (hw2.x * P0), -A * dsw * -kw / P0);
 	vec2 gf = vec2(-A * dsf * kw / P0, R * dprof.y / (hw2.y * P0));
-	float wA = 1.0 / (1.0 + exp(-(hw - hf) / 4.0e-5));
+	float wA = 1.0 / (1.0 + exp(-(hw - hf) / 7.0e-5));
+	float contact = smoothstep(0.0, 1.3e-4, abs(hw - hf)); // 0 where the two yarns meet in height
 	float height = mix(hf, hw, wA);
 	vec2 g0 = mix(gf, gw, wA);
 	g0 = g0 / max(1.0, length(g0) / 2.5); // the sides of a yarn are steep, not vertical
@@ -203,14 +207,15 @@ void fragment() {
 		float fiber_tint = 1.0 + fibre_variation * (r3 - 0.5) * 2.0;
 		float gap = (1.0 - present);
 		// A second family of fibres lies across the first (loose, fuzzy fibres of a real yarn).
-		float sc2 = along - 2.0 * across;
+		float sc2 = along - 2.0 * across + 0.05 * sin(PI2 * (2.0 * across) + 1.3 * yarn_id);
 		float x2b = sc2 * 28.0;
 		float fib2 = floor(x2b);
 		float lb = x2b - fib2;
 		vec2 fid2 = vec2(fib2 + 28.0 * c1a, yarn_id * 2.0 + (warp_top ? 0.0 : 1.0) + 7919.0);
 		float q1b = zoom_rand(fid2, 41u);
 		float q2b = zoom_rand(fid2, 42u);
-		float present_b = step(0.7, q2b);
+		float segb = floor(across * 5.0 + q1b * 5.0); // each of these fibres ends after a part of the yarn width
+		float present_b = step(0.7, q2b) * step(0.45, zoom_rand(vec2(fid2.x, segb + 17.0 * fid2.y), 43u));
 		float fhb = fibre_height_m * (0.5 + 0.9 * q1b) * present_b;
 		float tb = 2.0 * lb - 1.0;
 		float hb = fhb * (1.0 - tb * tb) + fibre_height_m * (q1b - 0.4);
@@ -249,6 +254,7 @@ void fragment() {
 	// Occlusion: a yarn is darker where it dips under the next one and at its sides, the holes are nearly black.
 	float cav = clamp(0.5 + 0.5 * height / (yarn_height_m + yarn_radius_m), 0.0, 1.0);
 	float weave_ao = mix(0.35, 1.0, cav) * (1.0 - 0.35 * side) * (1.0 - 0.8 * gap);
+	weave_ao *= mix(0.5, 1.0, contact);
 	ao = mix(0.8, weave_ao, w0) * ao;
 	// Colour differences between yarns are only drawn while single yarns can be told apart.
 	vec3 base = mix(0.5 * (warp_color + weft_color), warp_top ? warp_color : weft_color, w0);
@@ -256,10 +262,11 @@ void fragment() {
 	ALBEDO = base * mix(1.0, tint_yarn, w0) * ply_shade * tint * edge_dark * (1.0 + 0.5 * ws * streak);
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.6;
-	ROUGHNESS = clamp(zoom_fold_roughness(roughness, var_unresolved) + 0.45 * ws * streak, 0.05, 1.0);
+	float far = (1.0 - w0) * amount;
+	ROUGHNESS = clamp(zoom_fold_roughness(roughness, var_unresolved) + 0.45 * ws * streak + 0.2 * far, 0.05, 1.0);
 	SPECULAR = 0.25;
-	RIM = sheen * (1.0 + 1.2 * ws * streak);
-	RIM_TINT = 0.6;
+	RIM = clamp(sheen * (1.0 + 1.2 * ws * streak) * (1.0 + 1.3 * far), 0.0, 1.0);
+	RIM_TINT = mix(0.6, 0.9, far);
 	if (zoom_debug != 0) {
 		// Debug views are drawn as emission only (use a linear tone mapper to read the numbers).
 		ALBEDO = vec3(0.0);

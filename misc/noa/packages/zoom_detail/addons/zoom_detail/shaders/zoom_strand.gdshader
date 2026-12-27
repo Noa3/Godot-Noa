@@ -17,9 +17,11 @@ void vertex() {
 	float lift = INSTANCE_CUSTOM.x;
 	float side = INSTANCE_CUSTOM.y;
 	float len_m = length(MODEL_MATRIX[0].xyz);
-	float rad = max(INSTANCE_CUSTOM.z, 0.5 * pixel_m / len_m) * fade * (1.0 - 0.8 * t);
-	vec3 c = vec3(t, lift * t * t, side * t * t);
-	vec3 tan_ = normalize(vec3(1.0, 2.0 * lift * t, 2.0 * side * t));
+	float rad = max(INSTANCE_CUSTOM.z, 0.5 * pixel_m / len_m) * fade * (1.0 - 0.95 * t);
+	float bend = t * t * (1.0 + 1.5 * t); // curls more towards the free end
+	float dbend = 2.0 * t + 4.5 * t * t;
+	vec3 c = vec3(t, lift * bend, side * bend);
+	vec3 tan_ = normalize(vec3(1.0, lift * dbend, side * dbend));
 	vec3 b1 = normalize(cross(tan_, vec3(0.0, 1.0, 0.0)));
 	vec3 b2 = cross(b1, tan_);
 	vec3 n = cs.x * b1 + cs.y * b2;

@@ -36,7 +36,7 @@ const SALT_SITE := 81
 	set(value):
 		density = value
 		_dirty = true
-## Scales the length of the fibres (1 = 60 to 320 micrometers).
+## Scales the length of the fibres (1 = 40 to 210 micrometers).
 @export var length_scale := 1.0:
 	set(value):
 		length_scale = value
@@ -223,8 +223,10 @@ static func weave_height(s: float, t: float, settings: Dictionary) -> Vector2:
 	var base := sqrt(0.02)
 	var px := sqrt(maxf(1.0 - ttx * ttx, 0.0) + 0.02) - base
 	var py := sqrt(maxf(1.0 - tty * tty, 0.0) + 0.02) - base
-	var hw := r * px + a * sw
-	var hf := r * py - a * sf
+	var dive_w := 0.55 + 0.45 * smoothstep(-0.8, 0.8, sw)
+	var dive_f := 0.55 + 0.45 * smoothstep(-0.8, 0.8, -sf)
+	var hw := r * px * dive_w + a * sw
+	var hf := r * py * dive_f - a * sf
 	return Vector2(maxf(hw, hf), 1.0 if hw > hf else 0.0)
 
 
@@ -279,10 +281,10 @@ static func plan_fabric(cs: float, ct: float, radius: float, max_count: int, set
 						"s": s_pos, "t": t_pos,
 						"height": wh.x + 0.2 * r_yarn * press * 0.6,
 						"dir": dir,
-						"length": (60.0e-6 + 260.0e-6 * r4 * r4) * length_scale,
+						"length": (40.0e-6 + 170.0e-6 * r4 * r4) * length_scale,
 						"radius": 1.2e-6 + 1.2e-6 * r5,
 						"up": -0.2 + 1.0 * r6 * r6,
-						"side": (r7 - 0.5) * 1.2,
+						"side": (r7 - 0.5) * 2.0,
 						"shade": (0.0 if warp else 1.0) + 0.99 * rand_cell(key, j, SALT_SITE + 8),
 						"d2": d2,
 					})

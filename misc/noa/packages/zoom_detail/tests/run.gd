@@ -138,7 +138,7 @@ func test_strands() -> void:
 		var h: float = d["height"]
 		check(h > -2.0 * st["yarn_height"] and h < st["yarn_height"] + st["yarn_radius"] * 1.2, "a fibre root sits on the fabric surface (height %s)" % h)
 		check(absf((d["dir"] as Vector2).length() - 1.0) < 1e-5, "direction is a unit vector")
-		check(d["radius"] > 0.5e-6 and d["radius"] < 4e-6 and d["length"] > 50e-6 and d["length"] < 400e-6, "fibre size in range")
+		check(d["radius"] > 0.5e-6 and d["radius"] < 4e-6 and d["length"] > 30e-6 and d["length"] < 400e-6, "fibre size in range")
 	# Off by default, and nothing is built without a focus.
 	var node := ZoomStrands.new()
 	check(not node.enabled, "strands are off by default")

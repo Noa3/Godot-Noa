@@ -3,7 +3,7 @@ extends SceneTree
 ##   xvfb-run -a godot --path misc/noa/packages/zoom_detail --resolution 640x360 -s tests/cost.gd -- --kind=skin
 ## On a machine without a GPU (lavapipe) the numbers are CPU time of the software rasteriser, so only the *differences*
 ## between lines say something (the pixel count is the same in every line). On a real GPU use --frames=200 and a larger
-## --resolution, and compare the same lines. Options: --kind=fabric|skin, --f=<pixel sizes>, --frames=<n>.
+## --resolution, and compare the same lines. Options: --kind=fabric|skin, --f=<pixel sizes>, --frames=<n>, --strands[=<budget>] (fabric: also the cost of ZoomStrands).
 ##
 ## Columns: standard = StandardMaterial3D, flat = zoom shader with zoom_amount 0, context = shader with all bands masked off
 ## (only the cheap coordinate and frame code runs), full = all bands, then each band alone minus context.
@@ -54,13 +54,15 @@ func _run() -> void:
 	surf.mesh = ZoomDemoMeshes.cloth() if kind_name == "fabric" else ZoomDemoMeshes.skin()
 	surf.uv_scale_m = 0.4 if kind_name == "fabric" else 0.3
 	root.add_child(surf)
-	var bands := 4 if kind_name == "fabric" else 5
+	var bands := 5
 	var std := StandardMaterial3D.new()
 	var zoom_mat := surf.get_zoom_material()
 	var H := float(root.size.y)
 	var header := "f(m/px)   standard   flat    context   full  |"
 	for b in bands:
 		header += "  band%d" % b
+	if args.has("strands") and kind_name == "fabric":
+		header += "  strands"
 	print(header)
 	for fs in String(args.get("f", "1e-3,1e-4,1e-5,1e-6,1e-7,1e-8")).split(","):
 		var f := float(fs)
@@ -85,5 +87,17 @@ func _run() -> void:
 			zoom_mat.set_shader_parameter("zoom_band_mask", 1 << b)
 			line += " %+6.1f" % (_frame_ms(frames) - t_ctx)
 		zoom_mat.set_shader_parameter("zoom_band_mask", 255)
+		if args.has("strands") and kind_name == "fabric":
+			# the strand geometry (ZoomStrands, off by default): full frame with it minus the same without it
+			var node := ZoomStrands.new()
+			node.enabled = true
+			node.max_strands = int(args["strands"]) if int(args["strands"]) > 1 else 1500
+			surf.add_child(node)
+			for i in 4:
+				await process_frame
+			var t_with := _frame_ms(frames)
+			line += "  %+6.1f (%d fibres)" % [t_with - t_full, node.get_strand_count()]
+			node.queue_free()
+			await process_frame
 		print(line)
 	quit()

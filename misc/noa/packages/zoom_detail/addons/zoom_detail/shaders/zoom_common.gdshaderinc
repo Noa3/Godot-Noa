@@ -82,14 +82,12 @@ float zoom_vnoise(vec2 cell, vec2 l, uint salt, out vec2 g) {
 float zoom_gnoise(vec2 cell, vec2 l, uint salt, out vec2 g) {
 	vec2 w = l * l * l * (l * (l * 6.0 - 15.0) + 10.0);
 	vec2 dw = 30.0 * l * l * (l - 1.0) * (l - 1.0);
-	float ta = 6.2831853 * zoom_rand(cell, salt);
-	float tb = 6.2831853 * zoom_rand(cell + vec2(1.0, 0.0), salt);
-	float tc = 6.2831853 * zoom_rand(cell + vec2(0.0, 1.0), salt);
-	float td = 6.2831853 * zoom_rand(cell + vec2(1.0, 1.0), salt);
-	vec2 ga = vec2(cos(ta), sin(ta));
-	vec2 gb = vec2(cos(tb), sin(tb));
-	vec2 gc = vec2(cos(tc), sin(tc));
-	vec2 gd = vec2(cos(td), sin(td));
+	// Gradients from one hash per corner (two 16-bit halves), no sine and cosine: a little less regular than unit
+	// vectors, but several times cheaper, and this noise is evaluated many times per pixel.
+	vec2 ga = (zoom_rand2(cell, salt) * 2.0 - 1.0) * 1.3;
+	vec2 gb = (zoom_rand2(cell + vec2(1.0, 0.0), salt) * 2.0 - 1.0) * 1.3;
+	vec2 gc = (zoom_rand2(cell + vec2(0.0, 1.0), salt) * 2.0 - 1.0) * 1.3;
+	vec2 gd = (zoom_rand2(cell + vec2(1.0, 1.0), salt) * 2.0 - 1.0) * 1.3;
 	float va = dot(ga, l);
 	float vb = dot(gb, l - vec2(1.0, 0.0));
 	float vc = dot(gc, l - vec2(0.0, 1.0));

@@ -269,7 +269,12 @@ def main():
         scalp = np.where(valid, reg["scalp_solid"], reg["scalp_solid"][idx[0], idx[1]])
     lips_f = ndi.gaussian_filter(lips.astype(np.float32), 2.5 / mm_px * 1.1)  # ~2.2 mm feather: soft colour transition into the skin
     lids_f = ndi.gaussian_filter(lids.astype(np.float32), 3)
-    scalp_f = ndi.gaussian_filter(scalp.astype(np.float32), 8)
+    if geo and "--v22" in argv:
+        # v22 (opt-in): the hard z edge of the scalp mask (z < ez - 0.025 down to the cheek) left a vertical line of grey-tinted scalp skin about 2 cm in front of the ear
+        # (the pale smear at the temple); the same mask as soft ramps of 3-4 cm.
+        scalp_f = ndi.gaussian_filter(np.clip(np.maximum(smooth(hl - 0.018, hl - 0.002, y), smooth(ez - 0.005, ez - 0.045, z) * smooth(ey - 0.080, ey - 0.060, y)) * smooth(ez + 0.105, ez + 0.095, z), 0, 1).astype(np.float32), 8)
+    else:
+        scalp_f = ndi.gaussian_filter(scalp.astype(np.float32), 8)
     facefront = smooth(ez - 0.045, ez - 0.005, z)  # 1 on the front of the head
     rng = np.random.default_rng(11)
 
@@ -385,7 +390,13 @@ def main():
     # haemoglobin: cheeks, nose, ears, bald scalp; weaker forehead
     cheek = smooth(0.035, 0.015, np.abs(np.abs(x) - 0.045)) * smooth(ey - 0.065, ey - 0.02, y) * smooth(my + 0.01, my + 0.03, y)
     nose = smooth(0.026, 0.012, np.hypot(x, (y - (ey - 0.025)) * 0.5)) * smooth(ez + 0.005, ez + 0.03, z)
-    ear = smooth(0.072, 0.082, np.abs(x)) * smooth(ez - 0.09, ez - 0.07, z) * smooth(ez - 0.02, ez - 0.04, z) * smooth(ey - 0.05, ey - 0.03, y)
+    # v22: the ear window sat 4-5 cm too far forward (MakeHuman head) and had no upper edge, so on the Blender-base head it covered the temple and cheek in
+    # front of the ear (and the whole side of the skull above it): the ear recess below drew a pale, ear-shaped ghost with a vertical edge there. Measured on the
+    # Blender-base head: ear z from ez-0.126 to ez-0.069, y from ey-0.069 to ey+0.011.
+    if geo:
+        ear = smooth(0.079, 0.085, np.abs(x)) * smooth(ez - 0.132, ez - 0.120, z) * smooth(ez - 0.068, ez - 0.078, z) * smooth(ey - 0.075, ey - 0.062, y) * smooth(ey + 0.018, ey + 0.006, y)   # |x| from 0.079: the skull side in front of the ear is at 0.075-0.079
+    else:
+        ear = smooth(0.072, 0.082, np.abs(x)) * smooth(ez - 0.09, ez - 0.07, z) * smooth(ez - 0.02, ez - 0.04, z) * smooth(ey - 0.05, ey - 0.03, y)
     top_f = smooth(ey + 0.035, ey + 0.075, y) * facefront   # high forehead, temples and the scalp above
     red = 0.32 * cheek + 0.26 * nose + 0.38 * ear + 0.05 * scalp_f + 0.06 + 0.30 * blotch.clip(0, 1) * (0.4 + cheek + nose)
     red = red * (1 - 0.65 * np.maximum(top_f, scalp_f))

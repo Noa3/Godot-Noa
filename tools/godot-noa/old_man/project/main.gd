@@ -231,6 +231,19 @@ func _load_character(path: String) -> void:
 	add_child(rig)
 	var skin := _arg("skin", "std")
 	var skin_mat: Material = mats.skin_noa(_skin_opts()) if skin == "noa" else mats.skin_std(_skin_opts())
+	if skin.begins_with("diag_"):   # texture diagnosis: diag_grey (lit grey, no textures), diag_normal (lit grey + normal map), diag_albedo / diag_ao / diag_rough (that texture unshaded)
+		var dm := StandardMaterial3D.new()
+		dm.albedo_color = Color(0.7, 0.7, 0.7)
+		dm.roughness = 0.6
+		match skin:
+			"diag_normal":
+				dm.normal_enabled = true
+				dm.normal_texture = mats.tex("skin_normal.png", true, true)
+			"diag_albedo", "diag_ao", "diag_rough":
+				dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				dm.albedo_color = Color.WHITE
+				dm.albedo_texture = mats.tex({"diag_albedo": "skin_albedo.png", "diag_ao": "skin_ao.png", "diag_rough": "skin_roughness.png"}[skin])
+		skin_mat = dm
 	(_find("Head") as MeshInstance3D).set_surface_override_material(0, skin_mat)
 	for pn_ in ["LidPatch_L", "LidPatch_R"]:   # the closing upper lid (assets_v21_blink): same skin material
 		var pm_ := _find(pn_) as MeshInstance3D

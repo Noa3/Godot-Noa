@@ -89,6 +89,8 @@ func _ready() -> void:
 	rig.apply(t)
 	if args.has("video"):
 		_video_apply(t)
+	if args.has("sweat_clip"):
+		_tilt_head(t)   # stills at --t= get the same head roll as the clip frame
 	_set_mode(_arg("mode", "raster"))
 	var vp := get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp, true)
@@ -270,6 +272,12 @@ func _load_character(path: String) -> void:
 		var hm_ := _find(hn_) as Node3D
 		if hm_:
 			hm_.visible = false
+	if float(_arg("hair_lift", "-0.007")) != 0.0:   # hair.py keeps every strand 1.6 mm above the scalp (push_out); seen edge-on that shell is the dark band along the crown silhouette. Scaling the Hair mesh about the head centre by -0.7 % pulls it about 0.8 mm in (cloud: band gone; --hair_lift=0 switches it off, a v22 hair asset should use a smaller margin instead)
+		var hl_ := _find("Hair") as Node3D
+		if hl_:
+			var sc_ := 1.0 + float(_arg("hair_lift", "-0.007"))
+			var pv_ := Vector3(0.0, 0.78, 0.03)
+			hl_.transform = Transform3D(Basis().scaled(Vector3.ONE * sc_), pv_ - pv_ * sc_)
 	if args.has("hair_fill") and not hair_off:
 		_hair_fill(_find("Hair") as MeshInstance3D, float(_arg("hair_fill", "0.3")))
 	for n in ["Brows", "Lashes", "Hair", "HairFill", "Beard"]:
@@ -283,13 +291,24 @@ func _load_character(path: String) -> void:
 		var col := Color(0.82, 0.82, 0.82) * hs
 		if n == "Lashes":
 			col = Color(0.20, 0.18, 0.16)
+		if n == "Hair" and args.has("hair_group"):
+			_hair_group(mi, _arg("hair_group", "all"))
 		if args.has("strand_data_test") and n != "Lashes":   # cloud check of the tangent / UV2 data without the material class
 			_add_strand_data(mi)
 		if _arg("hair", "std") == "strand" and n != "Lashes" and ClassDB.class_exists("StrandHairMaterial"):
 			# StrandHairMaterial (PR 624): strand lighting + minimum width in pixels. Needs TANGENT (root to tip) and UV2.x = +-1 on the ribbon sides.
 			_add_strand_data(mi)
 			var sm = ClassDB.instantiate("StrandHairMaterial")
-			var hc := float(_arg("hair_color", "0.8"))   # grey value (sRGB). Cloud sweep on v21 (beard box mean, Cycles 0.374): 0.55 -> 0.168, 0.8 -> 0.383, 1.0 -> 0.630; root_darkening, scatter, primary_strength and min_width_pixels changed nothing visible. The shader default (brown) was 2.6x too dark
+			var sh_ = sm.get("shader")   # engines with PR 672/675 (strand lobes under area lights, multiple_scattering): hair_color 1.0 = vertex colour as Cycles uses it; older engines keep the cloud-calibrated 0.8
+			var ms_ok: bool = sh_ is Shader and (sh_ as Shader).code.contains("multiple_scattering")
+			if _arg("hair_engine", "auto") != "auto":
+				ms_ok = _arg("hair_engine", "auto") == "new"   # --hair_engine=new|old forces the choice when the shader cannot be inspected
+			if n == "Hair":
+				print("OLDMAN strand hair: shader inspectable=%s, multiple_scattering parameter=%s" % [str(sh_ is Shader), str(ms_ok)])
+			var hc := float(_arg("hair_color", "1.0" if ms_ok else "0.8"))
+			if ms_ok:
+				sm.set_shader_parameter("multiple_scattering", float(_arg("hp_multiple_scattering", "0.8")))
+			# hair_color is a grey value (sRGB). Cloud sweep (old engine) on v21 (beard box mean, Cycles 0.374): 0.55 -> 0.168, 0.8 -> 0.383, 1.0 -> 0.630; root_darkening, scatter, primary_strength and min_width_pixels changed nothing visible. The shader default (brown) was 2.6x too dark
 			sm.set_shader_parameter("hair_color", Color(hc, hc, hc))   # set() would be ignored: shader parameters are only reachable through set_shader_parameter (the default hair_color is brown)
 			sm.set_shader_parameter("min_width_pixels", float(_arg("min_width_pixels", "1.0")))
 			sm.set_shader_parameter("strand_width", {"Beard": 0.00027, "Brows": 0.00010}.get(n, 0.00016))   # widths of the ribbons in hair.py (v20)
@@ -308,6 +327,61 @@ func _load_character(path: String) -> void:
 			hm.vertex_color_use_as_albedo = true
 		mi.set_surface_override_material(0, hm)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+## --hair_group=main|loose|crown|notcrown|short|long|tall (diagnosis): keeps only the strands of one group of the Hair mesh (loose = the last 320 strands of hair.py,
+## crown = root above y 0.855 and |x| < 0.07, short = arc length < 2 cm, tall = root-to-tip rise above 1 cm). Prints the strand counts of every group.
+func _hair_group(mi: MeshInstance3D, mode: String) -> void:
+	var am := mi.mesh as ArrayMesh
+	var arr := am.surface_get_arrays(0)
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var sections := v.size() / 2
+	var strand_of := PackedInt32Array()
+	strand_of.resize(sections)
+	var first: Array[int] = []
+	for p in sections:
+		if uv[2 * p].y < 1e-6:
+			first.append(p)
+		strand_of[p] = first.size() - 1
+	var ns := first.size()
+	var keep := PackedByteArray()
+	keep.resize(ns)
+	var cnt := {"main": 0, "loose": 0, "crown": 0, "short": 0, "tall": 0}
+	for si in ns:
+		var p0 := first[si]
+		var p1 := first[si + 1] if si + 1 < ns else sections
+		var root := (v[2 * p0] + v[2 * p0 + 1]) * 0.5
+		var tip := (v[2 * (p1 - 1)] + v[2 * (p1 - 1) + 1]) * 0.5
+		var arc := 0.0
+		for p in range(p0 + 1, p1):
+			arc += ((v[2 * p] + v[2 * p + 1]) * 0.5 - (v[2 * (p - 1)] + v[2 * (p - 1) + 1]) * 0.5).length()
+		var loose := si >= ns - 320
+		var crown := root.y > 0.855 and absf(root.x) < 0.07
+		var sh := arc < 0.02
+		var tall := tip.y - root.y > 0.01
+		cnt["loose" if loose else "main"] += 1
+		cnt["crown"] += 1 if crown else 0
+		cnt["short"] += 1 if sh else 0
+		cnt["tall"] += 1 if tall else 0
+		var k := true
+		match mode:
+			"main": k = not loose
+			"loose": k = loose
+			"crown": k = crown and not loose
+			"notcrown": k = not crown and not loose
+			"short": k = sh and not loose
+			"long": k = not sh and not loose
+			"tall": k = tall and not loose
+		keep[si] = 1 if k else 0
+	var ni := PackedInt32Array()
+	for i in range(0, idx.size(), 3):
+		if keep[strand_of[idx[i] >> 1]] == 1:
+			ni.append(idx[i]); ni.append(idx[i + 1]); ni.append(idx[i + 2])
+	arr[Mesh.ARRAY_INDEX] = ni
+	am.clear_surfaces()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	print("OLDMAN hair_group %s: %d strands total, groups %s, kept triangles %d" % [mode, ns, str(cnt), ni.size() / 3])
 
 ## --hair_fill=0.3: more hair at the sides without a new asset. A copy of a fraction (0..1 of the side strands, |root x| > 4.5 cm) of the Hair strands,
 ## every copy shifted by up to 1.4 mm in a fixed random direction, as its own mesh "HairFill" (same material handling as Hair).
@@ -445,6 +519,10 @@ func _build_camera() -> void:
 			look = Vector3(0.02, 0.79, 0.12)
 			pos = look + Vector3(sin(deg_to_rad(38.0)), 0.0, cos(deg_to_rad(38.0))) * 0.55
 			cam.fov = 9.0
+		"scalp":   # top of the head seen like the clip camera at 3.5 s (yaw -9, slightly above), for the ring / speckle repro
+			look = Vector3(0.0, 0.86, 0.02)
+			pos = look + Vector3(sin(deg_to_rad(-9.0)), 0.12, cos(deg_to_rad(-9.0))).normalized() * 0.7
+			cam.fov = 13.0
 		"eyes":
 			look = Vector3(0, 0.79, 0.12)
 			pos = Vector3(0.0, 0.79, 0.62)

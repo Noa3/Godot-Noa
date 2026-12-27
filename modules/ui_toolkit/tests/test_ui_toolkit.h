@@ -976,6 +976,10 @@ TEST_CASE("[UIToolkit][SceneTree] TreeView expands, collapses and keeps the sele
 	SceneTree::get_singleton()->process(0);
 	// Collapsed: only the two top-level rows.
 	CHECK(tree->get_items_source().size() == 2);
+	REQUIRE_MESSAGE(tree->get_item_element(0) != nullptr, "Rows are created for the visible items.");
+	Label *first = Object::cast_to<Label>(tree->get_item_element(0)->get_child(2));
+	REQUIRE(first != nullptr);
+	CHECK(first->get_text() == "Gear");
 	CHECK(tree->get_id_for_index(1) == 2);
 	CHECK(tree->has_children(1));
 	CHECK_FALSE(tree->has_children(11));
@@ -1109,6 +1113,62 @@ TEST_CASE("[UIToolkit][SceneTree] State pseudo-classes work for elements created
 	SceneTree::get_singleton()->process(0);
 	CHECK_MESSAGE(button->get_modulate().a == doctest::Approx(0.5), "focus_entered restyles the element.");
 	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit] Saving keeps the original text of everything that was not edited") {
+	const String source = String("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n") +
+			"<engine:UXML xmlns:engine=\"UnityEngine.UIElements\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:noNamespaceSchemaLocation=\"../UIElementsSchema/UIElements.xsd\">\n" +
+			"    <!-- header -->\n" +
+			"    <Style src=\"a.uss\" />\n" +
+			"    <engine:VisualElement name=\"a\"   class=\"x\">\n" +
+			"        <engine:Label text=\"Hi\" /><engine:Label text=\"Two\" />\n" +
+			"        <Bindings><engine:DataBinding property=\"text\" /></Bindings>\n" +
+			"    </engine:VisualElement>\n" +
+			"</engine:UXML>\n";
+	Ref<VisualTreeAsset> asset;
+	asset.instantiate();
+	REQUIRE(asset->parse(source) == OK);
+	REQUIRE(asset->get_node_count() == 7);
+	CHECK_MESSAGE(asset->serialize() == source, "Nothing edited: the text comes back byte for byte.");
+
+	asset->set_node_attribute(3, "text", "Hello & <you>");
+	CHECK(asset->serialize() == source.replace("text=\"Hi\"", "text=\"Hello &amp; &lt;you&gt;\""));
+
+	asset->set_node_attribute(3, "text", "Hi");
+	CHECK_MESSAGE(asset->serialize() == source, "Editing back to the old value leaves no trace.");
+
+	asset->set_node_attribute(4, "name", "second");
+	CHECK(asset->serialize() == source.replace("<engine:Label text=\"Two\" />", "<engine:Label text=\"Two\" name=\"second\" />"));
+	asset->set_node_attribute(4, "name", "");
+
+	asset->set_node_attribute(2, "class", "");
+	CHECK(asset->serialize() == source.replace("name=\"a\"   class=\"x\">", "name=\"a\">"));
+	asset->set_node_attribute(2, "class", "x");
+
+	// A new element is written like its neighbours: same prefix, same indentation, on its own line.
+	const int button = asset->add_node(2, "Button", 2);
+	asset->set_node_attribute(button, "text", "Go");
+	CHECK(asset->serialize() == source.replace("        <Bindings>", "        <engine:Button text=\"Go\" />\n        <Bindings>"));
+
+	// Removing an element takes its text with it and leaves the rest alone.
+	asset->remove_node(button);
+	asset->remove_node(5);
+	CHECK(asset->serialize() == source.replace("        <Bindings><engine:DataBinding property=\"text\" /></Bindings>\n", ""));
+
+	// An element without children gets some, and loses them again.
+	Ref<VisualTreeAsset> second;
+	second.instantiate();
+	REQUIRE(second->parse(source) == OK);
+	const int child = second->add_node(3, "Label");
+	second->set_node_attribute(child, "text", "in");
+	const String grown = second->serialize();
+	CHECK(grown.contains("<engine:Label text=\"Hi\">\n            <engine:Label text=\"in\" />\n        </engine:Label>"));
+	Ref<VisualTreeAsset> reread;
+	reread.instantiate();
+	REQUIRE(reread->parse(grown) == OK);
+	CHECK(reread->get_node_count() == 8);
+	second->remove_node(child);
+	CHECK_MESSAGE(second->serialize() == source, "Children that were added and removed again leave the element as it was.");
 }
 
 TEST_CASE("[UIToolkit] Editing a UXML asset and writing it back") {

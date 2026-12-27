@@ -34,6 +34,7 @@
 
 #include "../ui_list_view.h"
 #include "../ui_style_engine.h"
+#include "../ui_tree_view.h"
 
 #include "core/input/input_event.h"
 #include "core/io/dir_access.h"
@@ -146,6 +147,10 @@ const UIBuilderDock::StyleField UIBuilderDock::style_fields[] = {
 	{ "Background", "background-color", FIELD_COLOR, "" },
 	{ "Background", "background-image", FIELD_TEXT, "" },
 	{ "Background", "-unity-background-scale-mode", FIELD_ENUM, "stretch-to-fill,scale-and-crop,scale-to-fit" },
+	{ "Background", "-unity-background-image-tint-color", FIELD_COLOR, "" },
+	{ "Background", "background-size", FIELD_TEXT, "" },
+	{ "Background", "background-position", FIELD_TEXT, "" },
+	{ "Background", "background-repeat", FIELD_ENUM, "no-repeat,repeat,repeat-x,repeat-y" },
 	{ "Border", "border-width", FIELD_TEXT, "" },
 	{ "Border", "border-color", FIELD_COLOR, "" },
 	{ "Border", "border-radius", FIELD_TEXT, "" },
@@ -154,15 +159,30 @@ const UIBuilderDock::StyleField UIBuilderDock::style_fields[] = {
 	{ "Text", "-unity-font-style", FIELD_ENUM, "normal,italic,bold,bold-and-italic" },
 	{ "Text", "-unity-text-align", FIELD_ENUM, "upper-left,upper-center,upper-right,middle-left,middle-center,middle-right,lower-left,lower-center,lower-right" },
 	{ "Text", "white-space", FIELD_ENUM, "normal,nowrap" },
+	{ "Text", "text-overflow", FIELD_ENUM, "clip,ellipsis" },
+	{ "Text", "text-shadow", FIELD_TEXT, "" },
+	{ "Text", "-unity-text-outline-width", FIELD_TEXT, "" },
+	{ "Text", "-unity-text-outline-color", FIELD_COLOR, "" },
+	{ "Text", "letter-spacing", FIELD_TEXT, "" },
+	{ "Text", "word-spacing", FIELD_TEXT, "" },
 	{ "Appearance", "opacity", FIELD_TEXT, "" },
 	{ "Appearance", "display", FIELD_ENUM, "flex,none" },
 	{ "Appearance", "visibility", FIELD_ENUM, "visible,hidden" },
 	{ "Appearance", "overflow", FIELD_ENUM, "visible,hidden" },
+	{ "Transform", "translate", FIELD_TEXT, "" },
+	{ "Transform", "rotate", FIELD_TEXT, "" },
+	{ "Transform", "scale", FIELD_TEXT, "" },
+	{ "Transform", "transform-origin", FIELD_TEXT, "" },
+	{ "Transition", "transition", FIELD_TEXT, "" },
+	{ "Transition", "transition-property", FIELD_TEXT, "" },
+	{ "Transition", "transition-duration", FIELD_TEXT, "" },
+	{ "Transition", "transition-delay", FIELD_TEXT, "" },
+	{ "Transition", "transition-timing-function", FIELD_ENUM, "ease,linear,ease-in,ease-out,ease-in-out,ease-in-sine,ease-out-sine,ease-in-cubic,ease-out-cubic,ease-out-back,ease-out-elastic,ease-out-bounce" },
 	{ nullptr, nullptr, FIELD_TEXT, "" },
 };
 
-static const char *const LIBRARY_CONTAINERS[] = { "VisualElement", "Box", "GroupBox", "ScrollView", "Foldout", "TwoPaneSplitView", "TabView", nullptr };
-static const char *const LIBRARY_CONTROLS[] = { "Label", "Button", "TextField", "Toggle", "Slider", "SliderInt", "ProgressBar", "DropdownField", "ListView", "Image", nullptr };
+static const char *const LIBRARY_CONTAINERS[] = { "VisualElement", "Box", "GroupBox", "ScrollView", "Foldout", "TwoPaneSplitView", "TabView", "RadioButtonGroup", nullptr };
+static const char *const LIBRARY_CONTROLS[] = { "Label", "Button", "RepeatButton", "TextField", "IntegerField", "LongField", "FloatField", "DoubleField", "Toggle", "RadioButton", "Slider", "SliderInt", "MinMaxSlider", "ProgressBar", "DropdownField", "EnumField", "ListView", "TreeView", "Image", nullptr };
 
 static const Vector2i PREVIEW_SIZES[] = { Vector2i(1920, 1080), Vector2i(1280, 720), Vector2i(800, 600), Vector2i(390, 844), Vector2i(844, 390) };
 static const char *const PREVIEW_SIZE_NAMES[] = { "1920 x 1080", "1280 x 720", "800 x 600", "Phone portrait 390 x 844", "Phone landscape 844 x 390" };
@@ -175,10 +195,18 @@ static String _icon_for_tag(const String &p_tag) {
 		return "Button";
 	} else if (p_tag == "TextField") {
 		return "LineEdit";
-	} else if (p_tag == "Toggle") {
+	} else if (p_tag == "IntegerField" || p_tag == "LongField" || p_tag == "FloatField" || p_tag == "DoubleField") {
+		return "SpinBox";
+	} else if (p_tag == "Toggle" || p_tag == "RadioButton") {
 		return "CheckBox";
-	} else if (p_tag == "Slider" || p_tag == "SliderInt") {
+	} else if (p_tag == "RadioButtonGroup") {
+		return "VBoxContainer";
+	} else if (p_tag == "Slider" || p_tag == "SliderInt" || p_tag == "MinMaxSlider") {
 		return "HSlider";
+	} else if (p_tag == "EnumField") {
+		return "OptionButton";
+	} else if (p_tag == "TreeView") {
+		return "Tree";
 	} else if (p_tag == "ProgressBar") {
 		return "ProgressBar";
 	} else if (p_tag == "DropdownField") {
@@ -207,6 +235,56 @@ static String _icon_for_tag(const String &p_tag) {
 		return "CanvasLayer";
 	}
 	return "Control";
+}
+
+// The attributes that make sense for an element type, offered in the inspector's "Add attribute" list.
+static Vector<String> _attributes_for_tag(const String &p_tag) {
+	Vector<String> out;
+	const auto add = [&](std::initializer_list<const char *> p_names) {
+		for (const char *name : p_names) {
+			out.push_back(name);
+		}
+	};
+	if (p_tag == "Label" || p_tag == "Button" || p_tag == "RepeatButton") {
+		add({ "text" });
+	} else if (p_tag == "TextField") {
+		add({ "label", "value", "multiline", "password", "readonly", "max-length" });
+	} else if (p_tag == "IntegerField" || p_tag == "LongField" || p_tag == "FloatField" || p_tag == "DoubleField") {
+		add({ "label", "value", "readonly" });
+	} else if (p_tag == "Toggle" || p_tag == "RadioButton") {
+		add({ "label", "value" });
+	} else if (p_tag == "RadioButtonGroup") {
+		add({ "choices", "value" });
+	} else if (p_tag == "Slider" || p_tag == "SliderInt") {
+		add({ "label", "value", "low-value", "high-value", "direction" });
+	} else if (p_tag == "MinMaxSlider") {
+		add({ "label", "min-value", "max-value", "low-limit", "high-limit" });
+	} else if (p_tag == "ProgressBar") {
+		add({ "value", "low-value", "high-value" });
+	} else if (p_tag == "DropdownField" || p_tag == "EnumField") {
+		add({ "label", "choices", "index" });
+	} else if (p_tag == "ListView" || p_tag == "TreeView") {
+		add({ "fixed-item-height", "selection-type", "show-alternating-row-backgrounds" });
+		if (p_tag == "ListView") {
+			add({ "item-template" });
+		}
+	} else if (p_tag == "ScrollView") {
+		add({ "mode" });
+	} else if (p_tag == "TwoPaneSplitView") {
+		add({ "orientation" });
+	} else if (p_tag == "Foldout") {
+		add({ "text", "value" });
+	} else if (p_tag == "Tab") {
+		add({ "label" });
+	} else if (p_tag == "Image") {
+		add({ "image", "src" });
+	} else if (p_tag == "Instance" || p_tag == "Template") {
+		add({ "template", "src" });
+	}
+	if (p_tag != "Style" && p_tag != "Template" && p_tag != "UXML") {
+		add({ "tooltip", "focusable", "picking-mode", "enabled", "binding-path", "data-source", "data-source-path" });
+	}
+	return out;
 }
 
 const VisualTreeAsset::Node *UIBuilderDock::_node(int p_index) const {
@@ -525,6 +603,8 @@ void UIBuilderDock::_rebuild_preview() {
 	document->set_visual_tree_asset(asset);
 	document->rebuild();
 	_add_sample_data();
+	// The document may rebuild once more in a deferred call; the samples are added to the new elements then.
+	callable_mp(this, &UIBuilderDock::_add_sample_data).call_deferred();
 	_apply_zoom_and_size();
 	callable_mp(this, &UIBuilderDock::_update_overlay).call_deferred();
 }
@@ -538,6 +618,26 @@ void UIBuilderDock::_add_sample_data() {
 	Vector<Control *> all;
 	_collect_controls(document->get_root_visual_element(), all);
 	for (Control *c : all) {
+		if (TreeView *tree = Object::cast_to<TreeView>(c)) {
+			if (tree->get_root_items().is_empty() && tree->get_make_item().is_null() && tree->get_item_template().is_null()) {
+				Array roots;
+				for (int i = 1; i <= 3; i++) {
+					Array children;
+					for (int j = 1; j <= 2; j++) {
+						Dictionary child;
+						child["data"] = vformat("Item %d.%d", i, j);
+						children.push_back(child);
+					}
+					Dictionary root;
+					root["data"] = vformat("Group %d", i);
+					root["children"] = children;
+					roots.push_back(root);
+				}
+				tree->set_root_items(roots);
+				tree->expand_item(1);
+			}
+			continue;
+		}
 		ListView *list = Object::cast_to<ListView>(c);
 		if (list != nullptr && list->get_items_source().is_empty() && list->get_item_template().is_null()) {
 			Array items;
@@ -733,10 +833,9 @@ void UIBuilderDock::_rebuild_inspector() {
 	// Attributes this element type knows about and that are not set yet.
 	OptionButton *add = memnew(OptionButton);
 	add->add_item(TTR("Add attribute..."));
-	static const char *const COMMON[] = { "text", "value", "label", "tooltip", "focusable", "picking-mode", "enabled", "binding-path", "src", "image", "choices", "low-value", "high-value", "multiline", "password", "readonly", "mode", "orientation", "template", "data-source-path", "fixed-item-height", "selection-type", "show-alternating-row-backgrounds", "item-template", nullptr };
-	for (int i = 0; COMMON[i] != nullptr; i++) {
-		if (!n->has_attribute(COMMON[i])) {
-			add->add_item(COMMON[i]);
+	for (const String &attribute_name : _attributes_for_tag(n->tag)) {
+		if (!n->has_attribute(attribute_name)) {
+			add->add_item(attribute_name);
 		}
 	}
 	add->connect("item_selected", callable_mp(this, &UIBuilderDock::_add_attribute_selected).bind(add));
@@ -1046,6 +1145,43 @@ void UIBuilderDock::_sheet_selected(int p_index) {
 	}
 }
 
+// Completion in the USS editor: property names inside a rule, the values of enum properties after a colon, and the
+// pseudo-classes after a colon outside a rule.
+void UIBuilderDock::_uss_completion_requested() {
+	const int line = uss_edit->get_caret_line();
+	const String prefix = uss_edit->get_line(line).substr(0, uss_edit->get_caret_column());
+	int depth = 0;
+	for (int l = 0; l < line; l++) {
+		const String text = uss_edit->get_line(l);
+		depth += text.count("{") - text.count("}");
+	}
+	depth += prefix.count("{") - prefix.count("}");
+	const Color color = Color(0.7f, 0.85f, 1.0f);
+	const int colon = prefix.rfind(":");
+	if (depth <= 0) {
+		if (colon >= 0) {
+			for (const char *pseudo : { "hover", "active", "focus", "checked", "disabled" }) {
+				uss_edit->add_code_completion_option(CodeEdit::KIND_CONSTANT, pseudo, pseudo, color);
+			}
+		}
+	} else if (colon < 0 || prefix.rfind(";") > colon) {
+		for (const char *const *name = get_known_properties(); *name != nullptr; name++) {
+			uss_edit->add_code_completion_option(CodeEdit::KIND_MEMBER, *name, String(*name) + ": ", color);
+		}
+	} else {
+		const String property = prefix.substr(0, colon).strip_edges().get_slice(";", prefix.substr(0, colon).strip_edges().get_slice_count(";") - 1).strip_edges();
+		for (int i = 0; style_fields[i].section != nullptr; i++) {
+			if (property == style_fields[i].property && style_fields[i].kind == FIELD_ENUM) {
+				for (const String &option : String(style_fields[i].options).split(",", false)) {
+					uss_edit->add_code_completion_option(CodeEdit::KIND_CONSTANT, option, option + ";", color);
+				}
+			}
+		}
+		uss_edit->add_code_completion_option(CodeEdit::KIND_VARIABLE, "var(--", "var(--", color);
+	}
+	uss_edit->update_code_completion_options(false);
+}
+
 void UIBuilderDock::_uss_text_changed() {
 	if (current_sheet_path.is_empty() || updating) {
 		return;
@@ -1183,10 +1319,31 @@ int UIBuilderDock::_add_element(const String &p_tag, int p_parent, int p_positio
 	}
 	if (p_tag == "Label" || p_tag == "Button") {
 		asset->set_node_attribute(index, "text", p_tag);
+	} else if (p_tag == "RepeatButton") {
+		asset->set_node_attribute(index, "text", "Repeat");
 	} else if (p_tag == "TextField") {
 		asset->set_node_attribute(index, "label", "Text Field");
+	} else if (p_tag == "IntegerField" || p_tag == "LongField" || p_tag == "FloatField" || p_tag == "DoubleField") {
+		asset->set_node_attribute(index, "label", p_tag.replace("Field", ""));
+		asset->set_node_attribute(index, "value", "0");
 	} else if (p_tag == "Toggle") {
 		asset->set_node_attribute(index, "label", "Toggle");
+	} else if (p_tag == "RadioButton") {
+		asset->set_node_attribute(index, "label", "Option");
+	} else if (p_tag == "RadioButtonGroup") {
+		asset->set_node_attribute(index, "choices", "A,B,C");
+	} else if (p_tag == "EnumField") {
+		asset->set_node_attribute(index, "label", "Enum");
+		asset->set_node_attribute(index, "choices", "A,B,C");
+	} else if (p_tag == "MinMaxSlider") {
+		asset->set_node_attribute(index, "label", "Range");
+		asset->set_node_attribute(index, "low-limit", "0");
+		asset->set_node_attribute(index, "high-limit", "100");
+		asset->set_node_attribute(index, "min-value", "20");
+		asset->set_node_attribute(index, "max-value", "80");
+	} else if (p_tag == "TreeView") {
+		asset->set_node_attribute(index, "fixed-item-height", "22");
+		asset->set_node_attribute(index, "style", "height: 120px");
 	} else if (p_tag == "Foldout") {
 		asset->set_node_attribute(index, "text", "Foldout");
 	} else if (p_tag == "Slider" || p_tag == "SliderInt") {
@@ -1257,7 +1414,7 @@ void UIBuilderDock::_move_selected(int p_direction) {
 
 void UIBuilderDock::_new_file() {
 	asset.instantiate();
-	asset->parse("<ui:UXML xmlns:ui=\"UnityEngine.UIElements\">\n</ui:UXML>\n", String());
+	asset->parse("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<ui:UXML xmlns:ui=\"UnityEngine.UIElements\" xmlns:uie=\"UnityEditor.UIElements\">\n</ui:UXML>\n", String());
 	asset_path = String();
 	undo_stack.clear();
 	redo_stack.clear();
@@ -1956,6 +2113,9 @@ UIBuilderDock::UIBuilderDock() {
 	uss_edit->set_draw_line_numbers(true);
 	uss_edit->set_line_folding_enabled(false);
 	uss_edit->connect("text_changed", callable_mp(this, &UIBuilderDock::_uss_text_changed));
+	uss_edit->set_code_completion_enabled(true);
+	uss_edit->set_code_completion_prefixes({ "-", ":" });
+	uss_edit->connect("code_completion_requested", callable_mp(this, &UIBuilderDock::_uss_completion_requested));
 	uss_tab->add_child(uss_edit);
 	uss_status = memnew(RichTextLabel);
 	uss_status->set_use_bbcode(true);

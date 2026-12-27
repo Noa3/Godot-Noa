@@ -355,6 +355,10 @@ static const char *const IGNORED_PROPERTIES[] = {
 	nullptr
 };
 
+const char *const *get_known_properties() {
+	return KNOWN_PROPERTIES;
+}
+
 bool is_known_property(const String &p_name) {
 	if (p_name.begins_with("--")) {
 		return true;

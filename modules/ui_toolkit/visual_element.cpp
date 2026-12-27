@@ -229,8 +229,9 @@ void VisualElement::_draw_background_image(const Rect2 &p_inner) {
 	}
 	// Position: a percentage aligns that point of the image with the same point of the box.
 	const Vector2 free = p_inner.size - size;
-	Vector2 origin = p_inner.position + Vector2(background_position[0].unit == Length::PERCENT ? free.x * background_position[0].value / 100.0f : background_position[0].resolve(0),
-												 background_position[1].unit == Length::PERCENT ? free.y * background_position[1].value / 100.0f : background_position[1].resolve(0));
+	Vector2 origin = p_inner.position;
+	origin.x += background_position[0].unit == Length::PERCENT ? free.x * background_position[0].value / 100.0f : background_position[0].resolve(0);
+	origin.y += background_position[1].unit == Length::PERCENT ? free.y * background_position[1].value / 100.0f : background_position[1].resolve(0);
 	int nx_before = 0, nx_after = 0, ny_before = 0, ny_after = 0;
 	if (background_repeat[0]) {
 		nx_before = (int)Math::ceil((origin.x - p_inner.position.x) / size.x);

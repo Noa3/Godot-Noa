@@ -215,6 +215,7 @@ class UIBuilderDock : public EditorDock {
 	void _uxml_apply();
 	void _uss_picked(int p_index);
 	void _uss_text_changed();
+	void _uss_completion_requested();
 	void _uss_apply();
 	void _uss_save();
 	void _load_sheet_text(const String &p_path);

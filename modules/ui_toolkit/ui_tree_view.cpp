@@ -3,6 +3,7 @@
 /**************************************************************************/
 
 #include "ui_tree_view.h"
+
 #include "ui_style_engine.h"
 #include "visual_tree_asset.h"
 
@@ -350,6 +351,7 @@ void TreeView::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_selected_id", "id"), &TreeView::set_selected_id);
 	ClassDB::bind_method(D_METHOD("get_selected_id"), &TreeView::get_selected_id);
 
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "root_items", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_root_items", "get_root_items");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "item_indent", PROPERTY_HINT_RANGE, "0,100,1,or_greater"), "set_item_indent", "get_item_indent");
 	ADD_SIGNAL(MethodInfo("item_expanded_changed", PropertyInfo(Variant::INT, "id"), PropertyInfo(Variant::BOOL, "expanded")));
 }

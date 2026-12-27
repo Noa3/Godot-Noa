@@ -270,6 +270,8 @@ Vector<String> split_values(const String &p_value);
 bool parse_length(const String &p_text, Length &r_length);
 bool parse_color(const String &p_text, Color &r_color);
 
+// The names of all properties USS applies, ending with nullptr (used for completion in the UI Builder).
+const char *const *get_known_properties();
 // True when USS knows the property name (including the extensions of this fork).
 bool is_known_property(const String &p_name);
 // True when the name is valid USS (Unity supports it) but this module does not apply it yet.

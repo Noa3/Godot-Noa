@@ -61,6 +61,8 @@ class VisualElement : public Container {
 	void _queue_restyle();
 
 	const UITK::UIComputedStyle &_self_style() const;
+	void _fit_child(Control *p_control, const Rect2 &p_rect);
+	static void _apply_transform(Control *p_control, const UITK::UIComputedStyle &p_style, const Size2 &p_size);
 
 protected:
 	void _notification(int p_what);
@@ -79,6 +81,7 @@ public:
 	static void cleanup();
 
 	virtual Size2 get_minimum_size() const override;
+	Size2 get_preferred_size() const;
 
 	void set_element_name(const String &p_name);
 	String get_element_name() const;

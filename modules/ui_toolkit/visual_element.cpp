@@ -43,6 +43,8 @@ struct VisualElement::Item {
 	Control *control = nullptr;
 	Ref<UIComputedStyle> style;
 	Size2 min_size;
+	// What the element wants when its size is auto: its content including children with a definite width or height.
+	Size2 preferred;
 	// Along the main axis. margin_start/end are the margins on the main axis, cross_* on the cross axis.
 	float margin_main_start = 0, margin_main_end = 0;
 	float margin_cross_start = 0, margin_cross_end = 0;
@@ -73,7 +75,7 @@ void VisualElement::cleanup() {
 }
 
 const UIComputedStyle &VisualElement::_self_style() const {
-	const Ref<UIComputedStyle> s = Element::get_style(this);
+	const Ref<UIComputedStyle> s = Element::get_displayed_style(this);
 	if (s.is_valid()) {
 		return *s.ptr();
 	}
@@ -195,12 +197,16 @@ void VisualElement::_measure_children(Vector<Item> &r_items, Vector<Item> &r_abs
 		}
 		Item item;
 		item.control = c;
-		item.style = Element::get_style(c);
+		item.style = Element::get_displayed_style(c);
 		if (item.style.is_null()) {
 			item.style = _default_style();
 		}
 		const UIComputedStyle &s = *item.style.ptr();
 		item.min_size = c->get_combined_minimum_size();
+		item.preferred = item.min_size;
+		if (const VisualElement *ve = Object::cast_to<VisualElement>(c)) {
+			item.preferred = item.preferred.max(ve->get_preferred_size());
+		}
 		if (s.position == POSITION_ABSOLUTE) {
 			r_absolute.push_back(item);
 			continue;
@@ -219,8 +225,8 @@ void VisualElement::_measure_children(Vector<Item> &r_items, Vector<Item> &r_abs
 		const Length &max_main_len = row ? s.max_width : s.max_height;
 		const Length &min_cross_len = row ? s.min_height : s.min_width;
 		const Length &max_cross_len = row ? s.max_height : s.max_width;
-		const float min_content_main = row ? item.min_size.x : item.min_size.y;
-		const float min_content_cross = row ? item.min_size.y : item.min_size.x;
+		const float min_content_main = row ? item.preferred.x : item.preferred.y;
+		const float min_content_cross = row ? item.preferred.y : item.preferred.x;
 
 		if (s.flex_basis.is_definite()) {
 			item.base = s.flex_basis.resolve(main_basis);
@@ -241,6 +247,33 @@ void VisualElement::_measure_children(Vector<Item> &r_items, Vector<Item> &r_abs
 		item.align = s.align_self != ALIGN_AUTO ? s.align_self : p_self.align_items;
 		r_items.push_back(item);
 	}
+}
+
+// The size the element takes when nothing else decides: like the minimum size, but children with a fixed width or height
+// count with it (the minimum lets them shrink, the preferred size is what an auto-sized container grows to).
+Size2 VisualElement::get_preferred_size() const {
+	const UIComputedStyle &self = _self_style();
+	const bool row = self.flex_direction == DIR_ROW || self.flex_direction == DIR_ROW_REVERSE;
+	Vector<Item> items, absolute;
+	_measure_children(items, absolute, self, 0, 0);
+	const float main_gap = row ? self.column_gap : self.row_gap;
+	float main = 0, cross = 0;
+	for (int i = 0; i < items.size(); i++) {
+		const Item &it = items[i];
+		// item.base and item.cross hold the definite size or the content size of the child.
+		const float item_main = it.base + it.margin_main_start + it.margin_main_end;
+		const float item_cross = it.cross + it.margin_cross_start + it.margin_cross_end;
+		if (self.flex_wrap != WRAP_NONE) {
+			main = MAX(main, item_main);
+		} else {
+			main += item_main + (i > 0 ? main_gap : 0);
+		}
+		cross = MAX(cross, item_cross);
+	}
+	Size2 size = row ? Size2(main, cross) : Size2(cross, main);
+	size.x += self.padding_px(0, 0) + self.padding_px(2, 0) + self.border_width[0] + self.border_width[2];
+	size.y += self.padding_px(1, 0) + self.padding_px(3, 0) + self.border_width[1] + self.border_width[3];
+	return size.max(get_minimum_size());
 }
 
 Size2 VisualElement::get_minimum_size() const {
@@ -435,7 +468,8 @@ void VisualElement::_layout() {
 			}
 			const float cross_pos = cross_cursor + cross_offset + it.margin_cross_start;
 			const Rect2 rect = row ? Rect2(content.position + Point2(main_pos, cross_pos), Size2(it.main, cross_size)) : Rect2(content.position + Point2(cross_pos, main_pos), Size2(cross_size, it.main));
-			fit_child_in_rect(it.control, rect);
+			_fit_child(it.control, rect);
+			_apply_transform(it.control, *it.style.ptr(), rect.size);
 			main_cursor += it.outer_main() + main_gap + extra;
 		}
 		cross_cursor += lc + cross_gap;
@@ -467,10 +501,38 @@ void VisualElement::_layout() {
 		} else if (!Math::is_nan(bottom)) {
 			y = padding_box.size.y - bottom - h;
 		}
-		fit_child_in_rect(it.control, Rect2(padding_box.position + Point2(x, y), Size2(w, h)));
+		_fit_child(it.control, Rect2(padding_box.position + Point2(x, y), Size2(w, h)));
+		_apply_transform(it.control, s, Size2(w, h));
 	}
 
 	layout_in_progress = false;
+}
+
+// Godot's own controls (ProgressBar, sliders) ask the container not to stretch them vertically and then ignore the height
+// they are given. Inside a flex container the style decides the size, so every child fills the rect.
+void VisualElement::_fit_child(Control *p_control, const Rect2 &p_rect) {
+	if (!(p_control->get_h_size_flags() & SIZE_FILL)) {
+		p_control->set_h_size_flags(p_control->get_h_size_flags() | SIZE_FILL);
+	}
+	if (!(p_control->get_v_size_flags() & SIZE_FILL)) {
+		p_control->set_v_size_flags(p_control->get_v_size_flags() | SIZE_FILL);
+	}
+	fit_child_in_rect(p_control, p_rect);
+}
+
+// `translate`, `rotate`, `scale` and `transform-origin` move and turn the element after layout, so siblings stay where they
+// are, like in Unity. Godot's fit_child_in_rect has just reset rotation and scale.
+void VisualElement::_apply_transform(Control *p_control, const UIComputedStyle &p_style, const Size2 &p_size) {
+	const bool moved = p_style.translate[0].value != 0.0f || p_style.translate[1].value != 0.0f;
+	if (!moved && p_style.rotate == 0.0f && p_style.scale[0] == 1.0f && p_style.scale[1] == 1.0f) {
+		return;
+	}
+	if (moved) {
+		p_control->set_position(p_control->get_position() + Vector2(p_style.translate[0].resolve(p_size.x), p_style.translate[1].resolve(p_size.y)));
+	}
+	p_control->set_pivot_offset(Vector2(p_style.transform_origin[0].resolve(p_size.x, p_size.x * 0.5f), p_style.transform_origin[1].resolve(p_size.y, p_size.y * 0.5f)));
+	p_control->set_rotation(Math::deg_to_rad(p_style.rotate));
+	p_control->set_scale(Vector2(p_style.scale[0], p_style.scale[1]));
 }
 
 void VisualElement::_queue_restyle() {

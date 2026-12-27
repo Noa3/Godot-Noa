@@ -378,22 +378,24 @@ void ListView::gui_input(const Ref<InputEvent> &p_event) {
 		}
 	}
 
-	Ref<InputEventKey> key = p_event;
-	if (key.is_valid() && key->is_pressed() && has_focus()) {
+	// Keys, gamepad buttons and sticks all arrive as input actions (ui_down, ui_accept, ...).
+	if (p_event.is_valid() && p_event->is_pressed() && has_focus()) {
+		Ref<InputEventWithModifiers> modified = p_event;
+		const bool shift = modified.is_valid() && modified->is_shift_pressed();
 		const int page = MAX(1, (int)(viewport->get_size().y / fixed_item_height) - 1);
-		if (key->is_action("ui_down", true)) {
-			_move_cursor(1, key->is_shift_pressed());
-		} else if (key->is_action("ui_up", true)) {
-			_move_cursor(-1, key->is_shift_pressed());
-		} else if (key->is_action("ui_page_down", true)) {
-			_move_cursor(page, key->is_shift_pressed());
-		} else if (key->is_action("ui_page_up", true)) {
-			_move_cursor(-page, key->is_shift_pressed());
-		} else if (key->is_action("ui_home", true)) {
-			_move_cursor(-items_source.size(), key->is_shift_pressed());
-		} else if (key->is_action("ui_end", true)) {
-			_move_cursor(items_source.size(), key->is_shift_pressed());
-		} else if (key->is_action("ui_accept", false) && cursor >= 0) {
+		if (p_event->is_action("ui_down", true)) {
+			_move_cursor(1, shift);
+		} else if (p_event->is_action("ui_up", true)) {
+			_move_cursor(-1, shift);
+		} else if (p_event->is_action("ui_page_down", true)) {
+			_move_cursor(page, shift);
+		} else if (p_event->is_action("ui_page_up", true)) {
+			_move_cursor(-page, shift);
+		} else if (p_event->is_action("ui_home", true)) {
+			_move_cursor(-items_source.size(), shift);
+		} else if (p_event->is_action("ui_end", true)) {
+			_move_cursor(items_source.size(), shift);
+		} else if (p_event->is_action("ui_accept", false) && cursor >= 0) {
 			emit_signal(SNAME("item_chosen"), cursor);
 		} else {
 			return;

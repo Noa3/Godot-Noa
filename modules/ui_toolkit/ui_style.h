@@ -144,6 +144,14 @@ enum TextAlign {
 	TEXT_LOWER_RIGHT,
 };
 
+// One entry of `transition` / `transition-property` & co.
+struct Transition {
+	String property; // "all" or a property name
+	float duration = 0.0f; // seconds
+	float delay = 0.0f;
+	String easing = "ease";
+};
+
 // Everything USS can set on one element, after the cascade. One of these lives in the metadata `_uitk_style` of every
 // element so the flex layout of the parent can read it.
 class UIComputedStyle : public RefCounted {
@@ -184,6 +192,26 @@ public:
 	float border_radius[4] = { 0, 0, 0, 0 }; // top-left, top-right, bottom-right, bottom-left
 	float opacity = 1.0f;
 
+	// Transform. Applied after layout, so it never moves siblings. The origin defaults to the center like in Unity.
+	Length translate[2];
+	float rotate = 0.0f; // degrees, clockwise
+	float scale[2] = { 1.0f, 1.0f };
+	Length transform_origin[2] = { Length::percent(50), Length::percent(50) };
+
+	// Transitions (from the style after the change, as in CSS). The four lists cycle like in CSS.
+	Vector<String> transition_property;
+	Vector<float> transition_duration;
+	Vector<float> transition_delay;
+	Vector<String> transition_easing;
+	Vector<Transition> get_transitions() const;
+
+	// Text effects.
+	Color text_shadow_color = Color(0, 0, 0, 0);
+	Vector2 text_shadow_offset;
+	Color text_outline_color = Color(0, 0, 0, 0);
+	float text_outline_width = 0.0f;
+	bool text_overflow_ellipsis = false;
+
 	// Inherited.
 	Color color = Color(0.82f, 0.82f, 0.82f, 1);
 	String font;
@@ -202,6 +230,8 @@ public:
 
 	// A new style for a child: inherited values from p_parent (may be null), everything else initial.
 	void inherit_from(const UIComputedStyle *p_parent);
+	// Copies every field (Object has no copy assignment). Keep in sync when adding fields.
+	void copy_from(const UIComputedStyle &p_other);
 
 	float margin_px(int p_side, float p_basis) const { return margin[p_side].resolve(p_basis, 0.0f); }
 	float padding_px(int p_side, float p_basis) const { return padding[p_side].resolve(p_basis, 0.0f); }

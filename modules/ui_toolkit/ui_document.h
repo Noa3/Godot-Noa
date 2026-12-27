@@ -45,6 +45,7 @@ public:
 	enum ScaleMode {
 		SCALE_CONSTANT_PIXEL_SIZE,
 		SCALE_WITH_SCREEN_SIZE,
+		SCALE_CONSTANT_PHYSICAL_SIZE,
 	};
 	enum ScreenMatchMode {
 		MATCH_WIDTH_OR_HEIGHT,
@@ -58,6 +59,9 @@ private:
 	Vector2i reference_resolution = Vector2i(1200, 800);
 	ScreenMatchMode screen_match_mode = MATCH_WIDTH_OR_HEIGHT;
 	float match = 0.0f;
+	float reference_dpi = 96.0f;
+	float fallback_dpi = 96.0f;
+	bool use_safe_area = false;
 	Ref<StyleSheet> theme_style_sheet;
 
 protected:
@@ -74,6 +78,13 @@ public:
 	ScreenMatchMode get_screen_match_mode() const { return screen_match_mode; }
 	void set_match(float p_match);
 	float get_match() const { return match; }
+	void set_reference_dpi(float p_dpi);
+	float get_reference_dpi() const { return reference_dpi; }
+	void set_fallback_dpi(float p_dpi);
+	float get_fallback_dpi() const { return fallback_dpi; }
+	// Keeps the UI out of display cutouts and system bars (phones, TVs with overscan).
+	void set_use_safe_area(bool p_enable);
+	bool get_use_safe_area() const { return use_safe_area; }
 	void set_theme_style_sheet(const Ref<StyleSheet> &p_sheet);
 	Ref<StyleSheet> get_theme_style_sheet() const { return theme_style_sheet; }
 
@@ -98,6 +109,8 @@ class UIDocument : public Control {
 	void _queue_rebuild();
 	void _do_rebuild();
 	void _update_scale();
+	Rect2 _get_safe_margins() const;
+	bool navigation_focus = true;
 
 protected:
 	void _notification(int p_what);
@@ -122,6 +135,14 @@ public:
 	// The object the bindings of this document read from and write to (see UIBinding).
 	void set_data_source(const Variant &p_source);
 	Variant get_data_source() const { return data_source; }
+
+	// Keyboard and gamepad: when nothing is focused, the first press of a navigation key (arrows, Tab, d-pad, accept)
+	// focuses the first focusable element of this document, like Unity's navigation does. Focus then moves by position.
+	void set_navigation_focus(bool p_enable) { navigation_focus = p_enable; }
+	bool get_navigation_focus() const { return navigation_focus; }
+	// Focuses the first focusable element (null when there is none).
+	Control *focus_first();
+	virtual void unhandled_input(const Ref<InputEvent> &p_event) override;
 
 	UIDocument();
 };

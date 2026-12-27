@@ -40,6 +40,90 @@ UIComputedStyle::UIComputedStyle() {
 		padding[i] = Length::px(0);
 		border_color[i] = Color(0, 0, 0, 1);
 	}
+	translate[0] = Length::px(0);
+	translate[1] = Length::px(0);
+}
+
+void UIComputedStyle::copy_from(const UIComputedStyle &p_other) {
+	width = p_other.width;
+	height = p_other.height;
+	min_width = p_other.min_width;
+	min_height = p_other.min_height;
+	max_width = p_other.max_width;
+	max_height = p_other.max_height;
+	for (int i = 0; i < 4; i++) {
+		margin[i] = p_other.margin[i];
+		padding[i] = p_other.padding[i];
+		border_width[i] = p_other.border_width[i];
+		inset[i] = p_other.inset[i];
+		slice[i] = p_other.slice[i];
+		border_color[i] = p_other.border_color[i];
+		border_radius[i] = p_other.border_radius[i];
+	}
+	flex_grow = p_other.flex_grow;
+	flex_shrink = p_other.flex_shrink;
+	flex_basis = p_other.flex_basis;
+	align_self = p_other.align_self;
+	align_items = p_other.align_items;
+	align_content = p_other.align_content;
+	justify_content = p_other.justify_content;
+	flex_direction = p_other.flex_direction;
+	flex_wrap = p_other.flex_wrap;
+	position = p_other.position;
+	row_gap = p_other.row_gap;
+	column_gap = p_other.column_gap;
+	z_index = p_other.z_index;
+	display_none = p_other.display_none;
+	overflow_hidden = p_other.overflow_hidden;
+	background_color = p_other.background_color;
+	background_tint = p_other.background_tint;
+	background_image = p_other.background_image;
+	background_scale = p_other.background_scale;
+	opacity = p_other.opacity;
+	for (int i = 0; i < 2; i++) {
+		translate[i] = p_other.translate[i];
+		scale[i] = p_other.scale[i];
+		transform_origin[i] = p_other.transform_origin[i];
+	}
+	rotate = p_other.rotate;
+	transition_property = p_other.transition_property;
+	transition_duration = p_other.transition_duration;
+	transition_delay = p_other.transition_delay;
+	transition_easing = p_other.transition_easing;
+	text_shadow_color = p_other.text_shadow_color;
+	text_shadow_offset = p_other.text_shadow_offset;
+	text_outline_color = p_other.text_outline_color;
+	text_outline_width = p_other.text_outline_width;
+	text_overflow_ellipsis = p_other.text_overflow_ellipsis;
+	color = p_other.color;
+	font = p_other.font;
+	font_size = p_other.font_size;
+	font_style = p_other.font_style;
+	text_align = p_other.text_align;
+	white_space_nowrap = p_other.white_space_nowrap;
+	visible = p_other.visible;
+	letter_spacing = p_other.letter_spacing;
+	word_spacing = p_other.word_spacing;
+	variables = p_other.variables;
+}
+
+Vector<Transition> UIComputedStyle::get_transitions() const {
+	Vector<Transition> out;
+	for (int i = 0; i < transition_property.size(); i++) {
+		Transition t;
+		t.property = transition_property[i];
+		if (!transition_duration.is_empty()) {
+			t.duration = transition_duration[i % transition_duration.size()];
+		}
+		if (!transition_delay.is_empty()) {
+			t.delay = transition_delay[i % transition_delay.size()];
+		}
+		if (!transition_easing.is_empty()) {
+			t.easing = transition_easing[i % transition_easing.size()];
+		}
+		out.push_back(t);
+	}
+	return out;
 }
 
 void UIComputedStyle::inherit_from(const UIComputedStyle *p_parent) {
@@ -248,6 +332,9 @@ static const char *const KNOWN_PROPERTIES[] = {
 	"overflow", "-unity-overflow-clip-box", "opacity", "visibility", "display",
 	"color", "-unity-font", "-unity-font-definition", "font-size", "-unity-font-style", "-unity-text-align",
 	"white-space", "letter-spacing", "word-spacing", "cursor",
+	"translate", "rotate", "scale", "transform-origin",
+	"transition", "transition-property", "transition-duration", "transition-delay", "transition-timing-function",
+	"text-shadow", "-unity-text-outline", "-unity-text-outline-color", "-unity-text-outline-width", "text-overflow",
 	// Extensions of this fork. Unity's USS has no equivalent yet.
 	"gap", "row-gap", "column-gap", "z-index",
 	nullptr
@@ -255,10 +342,7 @@ static const char *const KNOWN_PROPERTIES[] = {
 
 // Valid in Unity, accepted here, but without effect yet. They are reported once when a style sheet loads.
 static const char *const IGNORED_PROPERTIES[] = {
-	"transition", "transition-property", "transition-duration", "transition-delay", "transition-timing-function",
-	"translate", "rotate", "scale", "transform-origin",
-	"text-shadow", "-unity-text-outline", "-unity-text-outline-color", "-unity-text-outline-width",
-	"-unity-paragraph-spacing", "-unity-text-overflow-position", "text-overflow", "-unity-text-generator",
+	"-unity-paragraph-spacing", "-unity-text-overflow-position", "-unity-text-generator",
 	"-unity-editor-text-rendering-mode", "-unity-text-auto-size",
 	nullptr
 };
@@ -433,6 +517,85 @@ static bool _parse_align(const String &p_text, AlignItems &r_align) {
 		return false;
 	}
 	return true;
+}
+
+// "0.3s", "300ms".
+static bool _parse_time(const String &p_text, float &r_seconds) {
+	const String t = p_text.strip_edges().to_lower();
+	if (t.ends_with("ms") && t.substr(0, t.length() - 2).is_valid_float()) {
+		r_seconds = t.substr(0, t.length() - 2).to_float() / 1000.0f;
+		return true;
+	}
+	if (t.ends_with("s") && t.substr(0, t.length() - 1).is_valid_float()) {
+		r_seconds = t.substr(0, t.length() - 1).to_float();
+		return true;
+	}
+	return false;
+}
+
+// "45deg", "0.25turn", "1rad", "100grad".
+static bool _parse_angle(const String &p_text, float &r_degrees) {
+	const String t = p_text.strip_edges().to_lower();
+	struct Unit {
+		const char *suffix;
+		float factor;
+	};
+	static const Unit units[] = { { "deg", 1.0f }, { "grad", 0.9f }, { "rad", 57.29577951f }, { "turn", 360.0f } };
+	for (const Unit &u : units) {
+		if (t.ends_with(u.suffix)) {
+			const String n = t.substr(0, t.length() - String(u.suffix).length());
+			if (n.is_valid_float()) {
+				r_degrees = n.to_float() * u.factor;
+				return true;
+			}
+		}
+	}
+	return t == "0";
+}
+
+// Splits at commas that are not inside brackets: "opacity 1s, cubic-bezier(0, 1, 1, 0) 2s".
+static Vector<String> _split_commas(const String &p_text) {
+	Vector<String> out;
+	String current;
+	int depth = 0;
+	for (int i = 0; i < p_text.length(); i++) {
+		const char32_t c = p_text[i];
+		if (c == '(') {
+			depth++;
+		} else if (c == ')') {
+			depth = MAX(0, depth - 1);
+		}
+		if (c == ',' && depth == 0) {
+			out.push_back(current.strip_edges());
+			current = String();
+		} else {
+			current += c;
+		}
+	}
+	if (!current.strip_edges().is_empty()) {
+		out.push_back(current.strip_edges());
+	}
+	return out;
+}
+
+static bool _is_easing(const String &p_text) {
+	static const char *const NAMES[] = {
+		"ease", "linear", "ease-in", "ease-out", "ease-in-out",
+		"ease-in-sine", "ease-out-sine", "ease-in-out-sine", "ease-in-cubic", "ease-out-cubic", "ease-in-out-cubic",
+		"ease-in-circ", "ease-out-circ", "ease-in-out-circ", "ease-in-elastic", "ease-out-elastic", "ease-in-out-elastic",
+		"ease-in-back", "ease-out-back", "ease-in-out-back", "ease-in-bounce", "ease-out-bounce", "ease-in-out-bounce",
+		nullptr
+	};
+	const String t = p_text.to_lower();
+	if (t.begins_with("cubic-bezier(") && t.ends_with(")")) {
+		return true;
+	}
+	for (int i = 0; NAMES[i] != nullptr; i++) {
+		if (t == NAMES[i]) {
+			return true;
+		}
+	}
+	return false;
 }
 
 bool apply_declaration(UIComputedStyle &r_style, const String &p_property, const String &p_value, const DeclarationContext &p_context, String &r_error) {
@@ -883,6 +1046,202 @@ bool apply_declaration(UIComputedStyle &r_style, const String &p_property, const
 			return fail(String());
 		}
 		(p == "letter-spacing" ? r_style.letter_spacing : r_style.word_spacing) = v;
+		return true;
+	}
+	if (p == "translate") {
+		if (parts.size() < 1 || parts.size() > 2) {
+			return fail(String());
+		}
+		Length x, y = Length::px(0);
+		if (!parse_length(parts[0], x) || (parts.size() == 2 && !parse_length(parts[1], y))) {
+			return fail(String());
+		}
+		r_style.translate[0] = x;
+		r_style.translate[1] = y;
+		return true;
+	}
+	if (p == "rotate") {
+		float deg;
+		if (lower == "none" || lower == "initial") {
+			deg = 0.0f;
+		} else if (parts.size() != 1 || !_parse_angle(parts[0], deg)) {
+			return fail("expected an angle such as 45deg");
+		}
+		r_style.rotate = deg;
+		return true;
+	}
+	if (p == "scale") {
+		if (lower == "none" || lower == "initial") {
+			r_style.scale[0] = r_style.scale[1] = 1.0f;
+			return true;
+		}
+		if (parts.size() < 1 || parts.size() > 2 || !parts[0].is_valid_float() || (parts.size() == 2 && !parts[1].is_valid_float())) {
+			return fail(String());
+		}
+		r_style.scale[0] = parts[0].to_float();
+		r_style.scale[1] = parts.size() == 2 ? parts[1].to_float() : r_style.scale[0];
+		return true;
+	}
+	if (p == "transform-origin") {
+		if (parts.is_empty() || parts.size() > 2) {
+			return fail(String());
+		}
+		Length out[2] = { Length::percent(50), Length::percent(50) };
+		bool x_set = false, y_set = false;
+		for (int i = 0; i < parts.size(); i++) {
+			const String k = parts[i].to_lower();
+			Length l;
+			int axis = -1;
+			if (k == "left" || k == "right") {
+				axis = 0;
+				l = Length::percent(k == "left" ? 0 : 100);
+			} else if (k == "top" || k == "bottom") {
+				axis = 1;
+				l = Length::percent(k == "top" ? 0 : 100);
+			} else if (k == "center") {
+				l = Length::percent(50);
+			} else if (!parse_length(k, l) || !l.is_definite()) {
+				return fail(String());
+			}
+			if (axis < 0) {
+				axis = (i == 0 && !x_set) ? 0 : 1;
+				if (axis == 0 && x_set) {
+					axis = 1;
+				}
+			}
+			if ((axis == 0 && x_set) || (axis == 1 && y_set)) {
+				return fail(String());
+			}
+			out[axis] = l;
+			(axis == 0 ? x_set : y_set) = true;
+		}
+		r_style.transform_origin[0] = out[0];
+		r_style.transform_origin[1] = out[1];
+		return true;
+	}
+	if (p == "transition") {
+		r_style.transition_property.clear();
+		r_style.transition_duration.clear();
+		r_style.transition_delay.clear();
+		r_style.transition_easing.clear();
+		if (lower == "none" || lower == "initial") {
+			return true;
+		}
+		for (const String &item : _split_commas(value)) {
+			String property = "all", easing = "ease";
+			float duration = 0.0f, delay = 0.0f;
+			bool have_duration = false;
+			for (const String &token : split_values(item)) {
+				float t;
+				if (_parse_time(token, t)) {
+					(have_duration ? delay : duration) = t;
+					have_duration = true;
+				} else if (_is_easing(token)) {
+					easing = token.to_lower();
+				} else {
+					property = token.to_lower();
+				}
+			}
+			r_style.transition_property.push_back(property);
+			r_style.transition_duration.push_back(duration);
+			r_style.transition_delay.push_back(delay);
+			r_style.transition_easing.push_back(easing);
+		}
+		return true;
+	}
+	if (p == "transition-property") {
+		r_style.transition_property.clear();
+		if (lower != "none" && lower != "initial") {
+			for (const String &item : _split_commas(value)) {
+				r_style.transition_property.push_back(item.to_lower());
+			}
+		}
+		return true;
+	}
+	if (p == "transition-duration" || p == "transition-delay") {
+		Vector<float> times;
+		for (const String &item : _split_commas(value)) {
+			float t;
+			if (!_parse_time(item, t)) {
+				return fail("expected a time such as 0.3s or 300ms");
+			}
+			times.push_back(t);
+		}
+		(p == "transition-duration" ? r_style.transition_duration : r_style.transition_delay) = times;
+		return true;
+	}
+	if (p == "transition-timing-function") {
+		Vector<String> easings;
+		for (const String &item : _split_commas(value)) {
+			if (!_is_easing(item)) {
+				return fail(String());
+			}
+			easings.push_back(item.to_lower());
+		}
+		r_style.transition_easing = easings;
+		return true;
+	}
+	if (p == "text-shadow") {
+		if (lower == "none" || lower == "initial") {
+			r_style.text_shadow_color = Color(0, 0, 0, 0);
+			return true;
+		}
+		Vector<float> numbers;
+		Color shadow = Color(0, 0, 0, 0.5f);
+		for (const String &token : parts) {
+			float n;
+			Color c;
+			if (_parse_unit_number(token, n)) {
+				numbers.push_back(n);
+			} else if (parse_color(token, c)) {
+				shadow = c;
+			} else {
+				return fail(String());
+			}
+		}
+		if (numbers.size() < 2 || numbers.size() > 3) {
+			return fail("expected offset-x offset-y [blur] [color]");
+		}
+		r_style.text_shadow_offset = Vector2(numbers[0], numbers[1]); // The blur radius is not drawn.
+		r_style.text_shadow_color = shadow;
+		return true;
+	}
+	if (p == "-unity-text-outline") {
+		float n;
+		Color c;
+		if (lower == "none" || lower == "initial") {
+			r_style.text_outline_width = 0.0f;
+			return true;
+		}
+		if (parts.size() != 2 || !_parse_unit_number(parts[0], n) || !parse_color(parts[1], c)) {
+			return fail("expected width color");
+		}
+		r_style.text_outline_width = n;
+		r_style.text_outline_color = c;
+		return true;
+	}
+	if (p == "-unity-text-outline-width") {
+		float n;
+		if (parts.size() != 1 || !_parse_unit_number(parts[0], n)) {
+			return fail(String());
+		}
+		r_style.text_outline_width = n;
+		return true;
+	}
+	if (p == "-unity-text-outline-color") {
+		if (!parse_color(value, r_style.text_outline_color)) {
+			return fail(String());
+		}
+		return true;
+	}
+	if (p == "text-overflow") {
+		if (lower == "clip") {
+			r_style.text_overflow_ellipsis = false;
+		} else if (lower == "ellipsis") {
+			r_style.text_overflow_ellipsis = true;
+		} else {
+			return fail(String());
+		}
 		return true;
 	}
 	if (p == "cursor") {

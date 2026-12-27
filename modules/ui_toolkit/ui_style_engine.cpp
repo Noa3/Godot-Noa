@@ -30,15 +30,18 @@
 
 #include "ui_style_engine.h"
 
+#include "ui_transitions.h"
 #include "visual_element.h"
 
 #include "core/io/resource_loader.h"
+#include "core/object/callable_mp.h"
 #include "scene/gui/base_button.h"
 #include "scene/gui/button.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/progress_bar.h"
 #include "scene/gui/scroll_container.h"
+#include "scene/gui/spin_box.h"
 #include "scene/gui/text_edit.h"
 #include "scene/resources/font.h"
 #include "scene/resources/style_box_flat.h"
@@ -55,7 +58,9 @@ namespace UITK {
 // by object id (ids are never reused). Dead entries are swept when the table has doubled.
 struct Runtime {
 	Ref<UIComputedStyle> style;
+	Ref<UIComputedStyle> shown; // Set only while a transition runs.
 	uint32_t state = 0;
+	bool hooked = false;
 	bool root = false;
 	bool hidden_by_style = false;
 	String inline_text;
@@ -247,6 +252,22 @@ void set_computed_style(Control *p_element, const Ref<UIComputedStyle> &p_style)
 	_runtime(p_element).style = p_style;
 }
 
+Ref<UIComputedStyle> get_displayed_style(const Control *p_element) {
+	const Runtime *r = _runtime_if_any(p_element);
+	if (r == nullptr) {
+		return Ref<UIComputedStyle>();
+	}
+	return r->shown.is_valid() ? r->shown : r->style;
+}
+
+void set_displayed_style(Control *p_element, const Ref<UIComputedStyle> &p_style) {
+	_runtime(p_element).shown = p_style;
+}
+
+void set_states_hooked(Control *p_element) {
+	_runtime(p_element).hooked = true;
+}
+
 String get_inline_style_cached(const Control *p_element) {
 	const Runtime *r = _runtime_if_any(p_element);
 	return r ? r->inline_text : String();
@@ -343,6 +364,53 @@ void StyleEngine::_collect_sheets(const Ref<StyleSheet> &p_sheet, Vector<Ref<Sty
 		_collect_sheets(imported, r_out, p_depth + 1);
 	}
 	r_out.push_back(p_sheet);
+}
+
+void StyleEngine::_state_changed(uint64_t p_object_id, int p_state_bit, bool p_on) {
+	Control *c = Object::cast_to<Control>(ObjectDB::get_instance(ObjectID(p_object_id)));
+	if (c == nullptr || !c->is_inside_tree()) {
+		return;
+	}
+	if ((Element::get_state(c) & (uint32_t)p_state_bit) == (p_on ? (uint32_t)p_state_bit : 0u)) {
+		return;
+	}
+	Element::set_state_bit(c, p_state_bit, p_on);
+	restyle(c);
+}
+
+void StyleEngine::_toggled(bool p_on, uint64_t p_object_id) {
+	_state_changed(p_object_id, STATE_CHECKED, p_on);
+}
+
+// Makes :hover, :focus, :active and :checked work for elements created in code (UXML-built ones are hooked when the
+// tree is built; those are marked as hooked and skipped here).
+void StyleEngine::_ensure_state_hooks(Control *p_element) {
+	Runtime &r = _runtime(p_element);
+	if (r.hooked) {
+		return;
+	}
+	r.hooked = true;
+	const uint64_t id = p_element->get_instance_id();
+	auto bind = [&](const StringName &p_signal, int p_bit, bool p_on) {
+		p_element->connect(p_signal, callable_mp_static(&StyleEngine::_state_changed).bind(id, p_bit, p_on));
+	};
+	bind("mouse_entered", STATE_HOVER, true);
+	bind("mouse_exited", STATE_HOVER, false);
+	bind("focus_entered", STATE_FOCUS, true);
+	bind("focus_exited", STATE_FOCUS, false);
+	if (BaseButton *button = Object::cast_to<BaseButton>(p_element)) {
+		bind("button_down", STATE_ACTIVE, true);
+		bind("button_up", STATE_ACTIVE, false);
+		if (button->is_toggle_mode()) {
+			button->connect("toggled", callable_mp_static(&StyleEngine::_toggled).bind(id));
+			if (button->is_pressed()) {
+				r.state |= STATE_CHECKED;
+			}
+		}
+		if (button->is_disabled()) {
+			r.state |= STATE_DISABLED;
+		}
+	}
 }
 
 void StyleEngine::restyle(Control *p_element) {
@@ -457,8 +525,13 @@ void StyleEngine::_restyle_recursive(Control *p_element, const Vector<Ref<StyleS
 		}
 	}
 
+	const Ref<UIComputedStyle> previous = Element::get_style(p_element);
+	const Ref<UIComputedStyle> previous_shown = Element::get_displayed_style(p_element);
 	Element::set_computed_style(p_element, style);
-	_apply_to_control(p_element, *style.ptr());
+	_ensure_state_hooks(p_element);
+	const Ref<UIComputedStyle> shown = Transitions::update(p_element, previous, previous_shown, style);
+	Element::set_displayed_style(p_element, shown == style ? Ref<UIComputedStyle>() : shown);
+	_apply_to_control(p_element, *shown.ptr());
 
 	for (int i = 0; i < p_element->get_child_count(); i++) {
 		if (Control *child = Object::cast_to<Control>(p_element->get_child(i))) {
@@ -515,6 +588,8 @@ static void _apply_text(Control *p_element, const UIComputedStyle &p_style, cons
 		p_element->add_theme_color_override(p_color_items[i], p_style.color);
 	}
 	p_element->add_theme_font_size_override("font_size", (int)Math::round(p_style.font_size));
+	p_element->add_theme_color_override("font_outline_color", p_style.text_outline_color);
+	p_element->add_theme_constant_override("outline_size", (int)Math::round(p_style.text_outline_width));
 	const Ref<Font> font = _make_font(p_element, p_style);
 	if (font.is_valid()) {
 		p_element->add_theme_font_override("font", font);
@@ -577,6 +652,7 @@ void StyleEngine::_apply_to_control(Control *p_element, const UIComputedStyle &p
 		_apply_text(button, p_style, colors, 6);
 		if (Button *b = Object::cast_to<Button>(button)) {
 			b->set_text_alignment(_h_align(p_style.text_align));
+			b->set_text_overrun_behavior(p_style.text_overflow_ellipsis ? TextServer::OVERRUN_TRIM_ELLIPSIS : TextServer::OVERRUN_NO_TRIMMING);
 		}
 	} else if (Label *label = Object::cast_to<Label>(p_element)) {
 		label->add_theme_style_override("normal", _make_box(p_style));
@@ -584,6 +660,10 @@ void StyleEngine::_apply_to_control(Control *p_element, const UIComputedStyle &p
 		_apply_text(label, p_style, colors, 1);
 		label->set_horizontal_alignment(_h_align(p_style.text_align));
 		label->set_vertical_alignment(_v_align(p_style.text_align));
+		label->add_theme_color_override("font_shadow_color", p_style.text_shadow_color);
+		label->add_theme_constant_override("shadow_offset_x", (int)Math::round(p_style.text_shadow_offset.x));
+		label->add_theme_constant_override("shadow_offset_y", (int)Math::round(p_style.text_shadow_offset.y));
+		label->set_text_overrun_behavior(p_style.text_overflow_ellipsis ? TextServer::OVERRUN_TRIM_ELLIPSIS : TextServer::OVERRUN_NO_TRIMMING);
 		// A label only wraps when its width is known. Wrapping inside a flex parent without a fixed width needs a
 		// two-pass measure that is not implemented yet.
 		label->set_autowrap_mode(!p_style.white_space_nowrap && p_style.width.is_definite() ? TextServer::AUTOWRAP_WORD_SMART : TextServer::AUTOWRAP_OFF);
@@ -602,8 +682,34 @@ void StyleEngine::_apply_to_control(Control *p_element, const UIComputedStyle &p
 		text_edit->add_theme_style_override("read_only", box);
 		const char *const colors[] = { "font_color", "caret_color" };
 		_apply_text(text_edit, p_style, colors, 2);
+	} else if (SpinBox *spin = Object::cast_to<SpinBox>(p_element)) {
+		LineEdit *edit = spin->get_line_edit();
+		const Ref<StyleBoxFlat> box = _make_box(p_style);
+		edit->add_theme_style_override("normal", box);
+		edit->add_theme_style_override("read_only", box);
+		edit->add_theme_style_override("focus", box);
+		const char *const colors[] = { "font_color", "font_selected_color", "font_uneditable_color", "caret_color" };
+		_apply_text(edit, p_style, colors, 4);
+		edit->set_horizontal_alignment(_h_align(p_style.text_align));
 	} else if (ProgressBar *bar = Object::cast_to<ProgressBar>(p_element)) {
 		bar->add_theme_style_override("background", _make_box(p_style));
+		// The filled part: `--fill-color` (extension of this fork; Unity styles an inner element we do not have).
+		Ref<StyleBoxFlat> fill;
+		fill.instantiate();
+		Color fill_color(0.23f, 0.47f, 0.73f, 1.0f);
+		HashMap<String, String>::ConstIterator fill_var = p_style.variables.find("--fill-color");
+		if (fill_var != p_style.variables.end()) {
+			String resolved, error;
+			if (substitute_variables(fill_var->value, p_style.variables, resolved, error)) {
+				parse_color(resolved, fill_color);
+			}
+		}
+		fill->set_bg_color(fill_color);
+		for (int corner = 0; corner < 4; corner++) {
+			fill->set_corner_radius((Corner)corner, (int)Math::round(p_style.border_radius[corner]));
+		}
+		fill->set_anti_aliased(true);
+		bar->add_theme_style_override("fill", fill);
 		const char *const colors[] = { "font_color" };
 		_apply_text(bar, p_style, colors, 1);
 	} else if (ScrollContainer *scroll = Object::cast_to<ScrollContainer>(p_element)) {

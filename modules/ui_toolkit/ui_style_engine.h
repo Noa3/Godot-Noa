@@ -73,6 +73,11 @@ bool is_root(const Control *p_element);
 void set_root(Control *p_element, bool p_root);
 
 Ref<UIComputedStyle> get_style(const Control *p_element);
+// The style that is drawn and laid out: the computed style, or the interpolated one while a transition runs.
+Ref<UIComputedStyle> get_displayed_style(const Control *p_element);
+void set_displayed_style(Control *p_element, const Ref<UIComputedStyle> &p_style);
+// Marks an element whose state signals are already connected (UXML-built elements).
+void set_states_hooked(Control *p_element);
 void set_computed_style(Control *p_element, const Ref<UIComputedStyle> &p_style);
 String get_inline_style_cached(const Control *p_element);
 Ref<StyleSheet> get_inline_sheet(const Control *p_element);
@@ -93,8 +98,15 @@ class StyleEngine {
 	static void _collect_sheets(const Ref<StyleSheet> &p_sheet, Vector<Ref<StyleSheet>> &r_out, int p_depth);
 	static void _restyle_recursive(Control *p_element, const Vector<Ref<StyleSheet>> &p_sheets, const UIComputedStyle *p_parent_style);
 	static void _apply_to_control(Control *p_element, const UIComputedStyle &p_style);
+	static void _ensure_state_hooks(Control *p_element);
+	static void _state_changed(uint64_t p_object_id, int p_state_bit, bool p_on);
+	static void _toggled(bool p_on, uint64_t p_object_id);
 
 public:
+	// Applies a style to the control without running the cascade (used while a transition runs).
+	static void apply_style(Control *p_element, const UIComputedStyle &p_style) { _apply_to_control(p_element, p_style); }
+	static void apply_style(Control *p_element, const Ref<UIComputedStyle> &p_style) { _apply_to_control(p_element, *p_style.ptr()); }
+
 	static bool matches(const Selector &p_selector, const Control *p_element) { return !p_selector.parts.is_empty() && _matches_from(p_selector, p_selector.parts.size() - 1, p_element); }
 
 	// Resolves the cascade for p_element and everything below it and applies the result to the controls.

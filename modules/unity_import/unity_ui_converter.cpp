@@ -58,12 +58,13 @@ Ref<Resource> UnityUIConverter::convert_panel_settings(const Dictionary &p_data,
 	const int unity_mode = UnityYAML::to_int(p_data.get("m_ScaleMode", 0));
 	if (unity_mode == 2) {
 		settings->set("scale_mode", 1);
+	} else if (unity_mode == 1) {
+		settings->set("scale_mode", 2);
+		settings->set("reference_dpi", UnityYAML::to_float(p_data.get("m_ReferenceDpi", 96.0), 96.0));
+		settings->set("fallback_dpi", UnityYAML::to_float(p_data.get("m_FallbackDpi", 96.0), 96.0));
 	} else {
 		settings->set("scale_mode", 0);
 		settings->set("scale", UnityYAML::to_float(p_data.get("m_Scale", 1.0), 1.0));
-		if (unity_mode == 1) {
-			r_warnings.push_back("PanelSettings uses 'Constant Physical Size'. Godot has no per-screen DPI scaling here, so it was converted to 'Constant Pixel Size' with the scale value; adjust the scale if the UI looks too small or large.");
-		}
 	}
 	const Variant resolution = p_data.get("m_ReferenceResolution", Variant());
 	if (resolution.get_type() == Variant::DICTIONARY) {

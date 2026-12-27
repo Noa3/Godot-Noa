@@ -40,7 +40,10 @@ func _ready() -> void:
 
 Elements: `VisualElement`, `Box`, `GroupBox`, `Label`, `Button`, `RepeatButton`, `TextField` (also `multiline`, `password`,
 `readonly`, `max-length`), `Toggle`, `Slider`, `SliderInt`, `ProgressBar`, `DropdownField`, `Foldout`, `ScrollView`, `Image`,
-`TwoPaneSplitView`, `TabView`/`Tab`. Anything else becomes an empty `VisualElement` with a warning.
+`TwoPaneSplitView`, `TabView`/`Tab`, `ListView`, `RadioButton`, `RadioButtonGroup` (`choices`, `value`), `IntegerField`,
+`LongField`, `FloatField`, `DoubleField`, `EnumField` (entries from `choices`). Anything else becomes an empty `VisualElement`
+with a warning that names the UXML file and line. Attributes that Unity has and we ignore (`tabindex`, `delegates-focus`,
+`usage-hints`, `language-direction`) are reported the same way.
 
 **USS:** selectors `Type`, `.class`, `#name`, `*`, compound (`Button.big`), descendant (space) and child (`>`), lists with `,`.
 Pseudo-classes `:hover :active :inactive :focus :disabled :enabled :checked :selected :root`, plus `:first-child` and
@@ -49,7 +52,11 @@ Properties: sizes (`width`, `min-*`, `max-*`), `margin`/`padding`/`border-width`
 `flex-shrink`, `flex-basis`, `flex-direction`, `flex-wrap`, `align-*`, `justify-content`), `position`, `left/top/right/bottom`,
 `background-color`, `background-image`, `-unity-background-scale-mode`, `-unity-background-image-tint-color`,
 `-unity-slice-*`, `border-color`, `border-radius`, `overflow`, `opacity`, `visibility`, `display`, `color`, `font-size`,
-`-unity-font`, `-unity-font-style`, `-unity-text-align`, `white-space`, `letter-spacing`, `word-spacing`.
+`-unity-font`, `-unity-font-style`, `-unity-text-align`, `white-space`, `letter-spacing`, `word-spacing`,
+`translate`, `rotate`, `scale`, `transform-origin` (applied after layout, siblings stay put), `transition` and its four
+long forms (see below), `text-shadow` (offset and color, no blur), `-unity-text-outline`, `-unity-text-outline-width`,
+`-unity-text-outline-color`, `text-overflow: ellipsis`. A `--fill-color` variable colors the filled part of a `ProgressBar`
+(extension of this fork; Unity styles an inner element that does not exist here).
 Units `px` and `%`, colors `#rgb #rrggbb #rrggbbaa rgb() rgba()` and names.
 
 ## UI Builder window (editor only)
@@ -177,16 +184,55 @@ The field names follow Unity's documented serialization and still have to be com
 
 - UI Builder window: no mock data for bindings, no per-click signal wiring, no editing of `<Template>` content in place
   (open the template file instead), no copy and paste between files, `<AttributeOverrides>` can only be edited as text.
-- No data binding, no transitions (`transition-*`), no transforms (`translate`, `rotate`,
-  `scale`), no `margin: auto`, no `:hover` on parents while the mouse is over a child.
-- Elements: `ListView`, `TreeView`, `RadioButton`, `MinMaxSlider`, `Hash128Field` and editor fields are missing. The `label`
-  attribute of `TextField`/`Slider` is not shown yet.
+- No `margin: auto`, no `:hover` on parents while the mouse is over a child, no text-shadow blur, no `background-size/position/repeat`.
+- Elements: `TreeView`, `MinMaxSlider`, `Scroller`, `Hash128Field` and editor fields are missing. The `label` attribute of
+  `TextField`, `Slider` and the number fields is not shown yet (put a `Label` next to the field).
+- Transitions animate `opacity`, colors, `translate`, `rotate`, `scale`, sizes, `left/top/right/bottom`, `margin`, `padding`,
+  `border-width`, `border-radius`, `flex-grow`, `font-size`, `letter-spacing`, and only between values of the same unit.
+  Any other property named in `transition-property` changes at once and warns once.
 - Text only wraps when the label has a fixed `width`. Without a fixed width Godot needs a second measuring pass.
 - The built-in default theme is our own neutral dark look, not Unity's theme. Replace it with `PanelSettings.theme_style_sheet`.
 - The C# side (`rootVisualElement.Q<Button>("x").clicked += ...`) lives in the C# compatibility layer, see "C# (Unity API)".
 - Checked on the cloud machine with software rendering (Mesa lavapipe under Xvfb): the window opens, opens files, selects by click,
   adds, duplicates, deletes, undoes, applies UXML and USS text, saves and reopens. Not yet seen on a real GPU and display; the
   feel of drag and drop is not checked.
+
+## Transitions, transforms and the look of a state change
+
+```css
+.menu-button { transition: background-color 120ms ease-out, scale 120ms ease-out; }
+.menu-button:hover { background-color: #36405e; scale: 1.03; }
+```
+
+`transition` and `transition-property`, `-duration`, `-delay`, `-timing-function` work like in Unity: the rule of the style
+*after* the change decides which properties animate. Easing names: `ease`, `linear`, `ease-in`, `ease-out`, `ease-in-out`,
+`cubic-bezier(...)` and Unity's `ease-in-sine`, `ease-out-cubic`, `ease-in-out-circ`, `ease-in-back`, `ease-out-bounce`,
+`ease-in-elastic` and the rest of that family. The computed style is always the target value; while a transition runs, the
+element is drawn and laid out with the interpolated one. `:hover`, `:focus`, `:active` and `:checked` also work for elements
+created in code (`new Button()`), not only for UXML-built ones.
+
+A common pattern for menus: remove `display: none` first, add a "shown" class one tick later so the transition has an old value,
+and put `display: none` back after the fade (see the game UI example).
+
+## Keyboard and gamepad
+
+Focus moves by position with the arrow keys, Tab and the d-pad (Godot's focus navigation); `focusable="true"` makes any element
+focusable, and `:focus` styles it. When nothing is focused, the first navigation press focuses the first focusable element
+of the document (`UIDocument.navigation_focus`, or call `UIDocument.focus_first()` when a menu opens). A document binds the
+gamepad's south button to `ui_accept` and the east button to `ui_cancel` as Unity does, if the project has not bound a gamepad
+button to them (the built-in actions have none). `ListView` follows the same actions.
+
+## Screen scaling and safe area
+
+`PanelSettings.scale_mode` has `Constant Pixel Size`, `Scale With Screen Size` and `Constant Physical Size` (screen DPI divided
+by `reference_dpi`, `fallback_dpi` when the screen reports none). `use_safe_area` keeps the UI out of display cutouts and bars.
+The Unity import maps `m_ScaleMode` 1 to Constant Physical Size.
+
+## Game UI example
+
+`docs/godot-noa/examples/ui_toolkit_game` is a HUD, a pause menu, an inventory and an options panel built from UXML, USS and C#
+only, playable with mouse, keyboard and gamepad. `--selftest=<folder>` plays through it with simulated input, checks
+the results and writes screenshots. It needs the C# layer below.
 
 ## C# (Unity API)
 
@@ -225,4 +271,4 @@ UXML building, cascade/pseudo-classes, flex layout, UIDocument, editing and writ
 
 2. Done: UI Builder window. Still open there: preview with test data, signals per click.
 3. Done: Unity import of UIDocument and PanelSettings (see above), `ListView`, data binding, C# `rootVisualElement` code (own PR).
-4. Later: grid layout, world-space UI, transitions, dynamic row height, drag-reorder in `ListView`.
+4. Done: transitions, transforms, text effects, radio buttons and number fields, gamepad navigation, safe area. Later: grid layout, world-space UI, dynamic row height, drag-reorder in `ListView`, field labels.

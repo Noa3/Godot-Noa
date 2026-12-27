@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SkinSweat" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Sweat on skin: beads that grow and join, drops that run down and stick, a wet film that dries.
+	</brief_description>
+	<description>
+		Simulates sweat on one surface of a [MeshInstance3D] that uses a [SkinMaterial]. Sweat glands grow beads, touching beads join, a drop that gets heavy enough runs along gravity (it follows the node's real orientation, so tilting the head changes the way), sticks where the [member friction_texture] is high (wrinkles, hair) and leaves a thin film that dries. The result is one RGBA8 map in the [code]UV2[/code] layout of the surface, which the shader of [member SkinMaterial.sweat_enabled] reads; the node turns that on for its target.
+		[code]UV2[/code] must be a layout of the skin without overlaps. Parts of it that are very stretched or coarse are treated as no skin.
+		The simulation runs in the physics process. The map is uploaded about twenty times per second. [member map_size] 2048 suits portraits; use 4096 for close-ups of a face (about 0.1 mm per texel).
+		This is part of an optional module. It does not change existing projects unless you use it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_statistics" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns [code]beads[/code], [code]drops[/code], [code]largest_drop_radius_mm[/code], [code]time[/code] (seconds simulated) and [code]mm_per_texel[/code].
+			</description>
+		</method>
+		<method name="get_sweat_texture" qualifiers="const">
+			<return type="Texture2D" />
+			<description>
+				Returns the map the shader reads, or [code]null[/code] before the simulation has started.
+			</description>
+		</method>
+		<method name="reset">
+			<return type="void" />
+			<description>
+				Starts again with dry skin (and the same [member random_seed], so a run repeats exactly).
+			</description>
+		</method>
+		<method name="simulate">
+			<return type="void" />
+			<param index="0" name="seconds" type="float" />
+			<description>
+				Advances the simulation by [param seconds] at once and updates the map. Useful for tests, and to start a scene with sweat that is already there.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="amount" type="float" setter="set_amount" getter="get_amount" default="0.6">
+			How much it sweats, from 0 (dry) to 1 (soaked).
+		</member>
+		<member name="density" type="float" setter="set_density" getter="get_density" default="1.0">
+			Scales the number of glands and beads for the size of the surface.
+		</member>
+		<member name="drop_radius_mm" type="float" setter="set_drop_radius_mm" getter="get_drop_radius_mm" default="1.0">
+			Footprint radius in millimeters at which a bead lets go and starts to run (more where the friction is high).
+		</member>
+		<member name="dry_time" type="float" setter="set_dry_time" getter="get_dry_time" default="25.0">
+			Seconds in which the wet film fades to a fraction (the value of [code]exp(-1)[/code]).
+		</member>
+		<member name="friction_texture" type="Texture2D" setter="set_friction_texture" getter="get_friction_texture">
+			Grayscale map in the [code]UV2[/code] layout: where it is bright, drops stick (wrinkles, hair, brows). Without it nothing sticks.
+		</member>
+		<member name="map_size" type="int" setter="set_map_size" getter="get_map_size" enum="SkinSweat.MapSize" default="2048">
+			Resolution of the sweat map.
+		</member>
+		<member name="random_seed" type="int" setter="set_random_seed" getter="get_random_seed" default="3">
+			Seed of the random numbers. The same seed gives the same sweat.
+		</member>
+		<member name="rate_texture" type="Texture2D" setter="set_rate_texture" getter="get_rate_texture">
+			Grayscale map in the [code]UV2[/code] layout: where it is bright, there is more sweat (forehead, nose). Without it the sweat is even.
+		</member>
+		<member name="running" type="bool" setter="set_running" getter="is_running" default="true">
+			If [code]false[/code], the simulation only advances through [method simulate].
+		</member>
+		<member name="surface" type="int" setter="set_surface" getter="get_surface" default="0">
+			The surface of the target mesh.
+		</member>
+		<member name="target" type="NodePath" setter="set_target" getter="get_target" default="NodePath(&quot;&quot;)">
+			The [MeshInstance3D] with the skin.
+		</member>
+	</members>
+	<constants>
+		<constant name="MAP_SIZE_1024" value="1024" enum="MapSize">
+		</constant>
+		<constant name="MAP_SIZE_2048" value="2048" enum="MapSize">
+		</constant>
+		<constant name="MAP_SIZE_4096" value="4096" enum="MapSize">
+		</constant>
+	</constants>
+</class>

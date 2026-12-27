@@ -31,6 +31,7 @@
 #include "register_types.h"
 
 #include "material_types.h"
+#include "skin_sweat.h"
 
 #include "core/object/class_db.h"
 
@@ -62,6 +63,7 @@ void initialize_material_types_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(TranslucentMaterial);
 	GDREGISTER_CLASS(HairMaterial);
 	GDREGISTER_CLASS(EyeMaterial);
+	GDREGISTER_CLASS(SkinSweat);
 }
 
 void uninitialize_material_types_module(ModuleInitializationLevel p_level) {

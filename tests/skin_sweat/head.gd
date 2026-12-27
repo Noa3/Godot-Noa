@@ -7,7 +7,7 @@ extends Node3D
 # User arguments (after "--"):
 #   --dir=/mnt/project-files/old-man/assets_v17_sweat  --size=2048 (sweat map)  --seconds=12 --fps=20 --amount=0.6 --seed=3
 #   --out=/tmp/sweat_head  (frames and stills, as in main.gd)  --stills=3,9  --fast=1  --tilt=30 (head tilt about the view axis, 5 to 6.5 s)
-#   --view=1000x1100  --cam=0.5 (distance in m)  --fov=15  --box=-0.075,0.075,0.69,0.875,0.07 (x0,x1,y0,y1,zmin of the crop, metres)
+#   --view=1000x1100  --cam=0.5 (distance in m)  --fov=15  --box=-0.075,0.075,0.69,0.875,0.07 (x0,x1,y0,y1,zmin of the crop, meters)
 
 const Sim := preload("res://sweat_sim.gd")
 const SKIN := preload("res://sweat_skin.gdshader")
@@ -127,9 +127,9 @@ func _ready() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-	var centre := Vector3(0, 0.78, 0.1)
+	var center := Vector3(0, 0.78, 0.1)
 	var cam := Camera3D.new()
-	cam.position = centre + Vector3(0, 0, float(arg("cam", 0.5)))
+	cam.position = center + Vector3(0, 0, float(arg("cam", 0.5)))
 	cam.fov = float(arg("fov", 15))
 	add_child(cam)
 	cam.current = true
@@ -143,7 +143,7 @@ func _ready() -> void:
 	add_child(rim)
 
 	var pivot := Node3D.new()
-	pivot.position = centre
+	pivot.position = center
 	add_child(pivot)
 	var node := MeshInstance3D.new()
 	node.mesh = mesh

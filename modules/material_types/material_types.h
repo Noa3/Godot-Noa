@@ -78,10 +78,16 @@ public:
 class SkinMaterial : public ShaderPresetMaterial {
 	GDCLASS(SkinMaterial, ShaderPresetMaterial);
 
+	bool sweat_enabled = false;
+
 protected:
-	static void _bind_methods() {}
+	static void _bind_methods();
 
 public:
+	// Switches to the shader with the sweat layer (needs UV2 without overlaps and a SkinSweat node that fills the map).
+	void set_sweat_enabled(bool p_enabled);
+	bool is_sweat_enabled() const;
+
 	SkinMaterial();
 };
 

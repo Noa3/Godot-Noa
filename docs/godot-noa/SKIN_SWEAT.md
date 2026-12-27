@@ -71,10 +71,29 @@ Falten. Bei 5 s kippt der Ausschnitt um 70 Grad, die Tropfen laufen danach in di
 `godot --path tests/skin_sweat -- --seconds=14 --fps=20 --size=1024 --amount=0.6 --out=/tmp/sweat/a --stills=3,4.9,9,13.5`
 (schreibt Einzelbilder und Standbilder, der Clip entsteht mit ffmpeg). `--amount` ist die Schweißmenge 0..1.
 
+## Einbau in die Engine (Modul `material_types`)
+
+- `SkinSweat` (Node, C++, `skin_sweat.cpp`): dieselbe Simulation wie der Prototyp. Ziel `target` (MeshInstance3D, Fläche `surface`), Layout
+  = UV2 (ohne Überlappung), optionale Karten `rate_texture` (wie viel Schweiß) und `friction_texture` (wo Tropfen haften), `amount`,
+  `density`, `drop_radius_mm`, `dry_time`, `random_seed`, `map_size` (1024/2048/4096). Läuft im Physik-Prozess, lädt die Karte
+  ca. 20-mal je Sekunde hoch. Die Schwerkraft ist die Welt-Abwärtsrichtung, in den Objektraum gedreht: Kippen des Kopfes ändert den Weg.
+  `simulate(s)` rechnet sofort, `reset()` beginnt trocken mit demselben Seed (Läufe wiederholen sich exakt).
+- `SkinMaterial.sweat_enabled`: zweiter Shader derselbe Klasse (`#define SKIN_SWEAT`), also kein Aufpreis ohne Schweiß. Liest die Karte
+  in UV2, baut den Tangentenrahmen aus den UV2-Ableitungen, setzt Normale (60 % der Wasserkuppe), Rauheit, Clearcoat; die Dunkelung am
+  Rand ist klein und verschwindet, wenn eine Perle kleiner als ein Pixel wird. Highlights kommen von den echten Lichtern und der
+  Umgebung (kein eigener Schein mehr wie im Prototyp).
+- Verhalten, das der Koordinator verlangt hat: wenige Tropfen gleichzeitig (Obergrenze nach Fläche und `amount`), Freigabe der Perle nur
+  mit Wahrscheinlichkeit, Haft-Gleit-Wechsel durch Rauschen auf der Reibung, unregelmäßiger Weg, weiche breite Spuren (nur im Glanz).
+- Test: `tests/skin_sweat_node` (Kugelausschnitt mit UV2 = UV, fester Seed). Zeilen `SWEATNODE`: Perlen/Tropfen nach 4 und 10 s,
+  Nassanteil, `shader_variant=true picture_changed=true`, `repeat ... same=true` (dieselbe Zahl nach `reset()`).
+- Kopf-Test (nicht im Repo, Bilder in `/mnt/project-files/old-man/engine_sweat/v2/`): Stirn/Nase des alten Manns, 4096-Karte
+  (0,08 x 0,11 mm je Texel im Gesicht), Himmel als Umgebung. Zwei Bänder des UV2 sind unbrauchbar (Brauen/Augenhöhlen, Nasenunterseite,
+  Dehnung bis 500-fach); gestreckte Dreiecke zählen als keine Haut.
+
 ## Offen
 
 - Wunsch "dünner Film zwischen den Tropfen": die Spur ist schon ein Film; ob eine Grundnässe im Gesicht dazukommt, entscheidet das Bild.
 - Brechung in den Tropfen (Haut leicht vergrößert darunter) und Licht, das durch große Tropfen fällt: später, braucht Tiefenzugriff.
 - Fremdkörper wie Haare, die Tropfen führen (Bart): Reibungskarte genügt für den ersten Schritt.
-- Einbau: C++-Knoten `SkinSweat` im Modul `material_types`, Shader-Variante des SkinMaterial, Test mit festem Seed (Zahl der Tropfen,
-  Strecke, Richtung nach dem Kippen) in `tests/skin_sweat`.
+- Mobile/Compatibility: der Shader nutzt nur Textur, Ableitungen und Standardausgaben; auf dem PC noch ungeprüft.
+- Pfadverfolgung: Karte in einer Trefferschattierung lesen (der RT-Thread kennt das Format: RG Normale, B Zeit, A Nässe).

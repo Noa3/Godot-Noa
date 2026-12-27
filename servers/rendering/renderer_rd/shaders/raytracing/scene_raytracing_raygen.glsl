@@ -984,10 +984,13 @@ void main() {
 layout(location = 0) rayPayloadInEXT PathPayload payload;
 
 // Random number for stochastic alpha coverage (alpha hash). The ray's random state differs per pixel, sample and
-// frame; the primitive keeps layers of one ray apart.
+// frame; instance, primitive and hit distance keep the layers of one ray apart. Instances that share a mesh have the
+// same primitive ids and, stacked, nearly the same distance, so the instance index and the distance bits are mixed in
+// too; with the primitive alone, N coincident strands all drew the same number and N strands covered as much as one.
 float rt_any_hit_random() {
 	PathState hash_ps = path_unpack(payload);
-	uint hash_state = pcg_hash(hash_ps.rng_state ^ pcg_hash(uint(gl_PrimitiveID) + 1u));
+	uint layer_key = pcg_hash(uint(gl_PrimitiveID) + 1u) ^ pcg_hash(uint(gl_InstanceID) * 2654435761u + 7u) ^ pcg_hash(floatBitsToUint(gl_HitTEXT));
+	uint hash_state = pcg_hash(hash_ps.rng_state ^ layer_key);
 	return float(hash_state >> 8u) * (1.0 / 16777216.0);
 }
 

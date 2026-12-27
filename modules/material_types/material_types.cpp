@@ -760,13 +760,13 @@ void light() {
 	spec += a_tt * m_tt * n_tt * transmission_strength;
 	spec += a_trt * m_trt * n_trt * secondary_strength;
 	spec *= inv_cos2 * cos_i;
-	float atten_open = atten;
-	atten *= strand_occlusion;
-	SPECULAR_LIGHT += spec * LIGHT_COLOR * atten * light_scale / PI;
+	// The light that reaches a buried strand is the open light times strand_transmit (the plain occlusion unless multiple_scattering lifts it);
+	// all lobes and the soft body see the same light.
+	SPECULAR_LIGHT += spec * LIGHT_COLOR * atten * strand_transmit * light_scale / PI;
 
 	// Soft body of the hair (multiple scattering between strands): Kajiya-Kay term lifted towards 1 by `scatter`, wrapped a little around the strand.
 	float kk = mix(cos_i, 1.0, scatter);
-	DIFFUSE_LIGHT += diffuse_strength * kk * LIGHT_COLOR * atten_open * strand_transmit * light_scale / PI;
+	DIFFUSE_LIGHT += diffuse_strength * kk * LIGHT_COLOR * atten * strand_transmit * light_scale / PI;
 }
 )GDSHADER";
 

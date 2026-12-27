@@ -213,7 +213,7 @@ uniform float capillary_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
 
 group_uniforms subsurface;
 uniform float sss_strength : hint_range(0.0, 1.0, 0.01) = 0.6;
-// Per region scattering: ears, nostrils and lips white (wide, red), cheeks and forehead grey. Also scales the thickness light
+// Per region scattering: ears, nostrils and lips white (wide, red), cheeks and forehead gray. Also scales the thickness light
 // travels through for transmittance.
 uniform sampler2D sss_mask : filter_linear_mipmap, repeat_enable, hint_default_white;
 uniform vec4 transmittance_color : source_color = vec4(0.85, 0.2, 0.12, 1.0);
@@ -224,6 +224,7 @@ uniform float transmittance_boost : hint_range(0.0, 1.0, 0.01) = 0.2;
 group_uniforms fuzz;
 uniform float fuzz : hint_range(0.0, 1.0, 0.01) = 0.25;
 
+// The pore tiles repeat over the mesh UV (not scaled by uv_scale, as before); the region weights use the same UV.
 vec3 skin_detail(vec2 uv) {
 	vec2 duv = uv * detail_scale;
 	vec3 d = texture(detail_normal_texture, duv).rgb * 2.0 - 1.0;
@@ -264,12 +265,12 @@ void fragment() {
 	float pore_depth = 0.0;
 	if (detail_strength > 0.0) {
 		// Pores and fine wrinkles: a second normal map at a small scale, added to the first.
-		vec3 d = skin_detail(uv);
+		vec3 d = skin_detail(UV);
 		n = normalize(vec3(n.xy + d.xy * detail_strength, n.z));
 		pore_depth = clamp(length(d.xy) * 3.0, 0.0, 1.0);
 		if (micro_strength > 0.0) {
 			// Third scale: the same tile rotated and 3.7 times finer, so the pattern never repeats visibly.
-			vec2 m_uv = mat2(vec2(0.857, 0.515), vec2(-0.515, 0.857)) * (uv * detail_scale * 3.7);
+			vec2 m_uv = mat2(vec2(0.857, 0.515), vec2(-0.515, 0.857)) * (UV * detail_scale * 3.7);
 			vec3 m = texture(detail_normal_texture, m_uv).rgb * 2.0 - 1.0;
 			n = normalize(vec3(n.xy + m.xy * micro_strength * detail_strength, n.z));
 		}

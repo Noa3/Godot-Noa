@@ -507,6 +507,7 @@ TranslucentMaterial::TranslucentMaterial() {
 }
 
 void TranslucentMaterial::set_preset(Preset p_preset) {
+	ERR_FAIL_INDEX(int(p_preset), int(PRESET_MAX));
 	preset = p_preset;
 	// Light distance in cm is the e-fold distance of the transmitted light. Skin and marble follow the diffusion lengths of
 	// Jensen et al. 2001 (about 0.4 cm and 0.85 cm for red), wax, leaf and snow are artistic estimates.

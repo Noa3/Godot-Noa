@@ -24,7 +24,7 @@ void vertex() {
 
 void fragment() {
 	highp float fold = 0.5 + 0.5 * sin(v_u * 9.0 + sin(v_v * 5.0) * 1.5);
-	highp vec3 c = cloth * 0.8 * (0.7 + 0.4 * fold);
+	highp vec3 c = cloth * 0.55 * (0.7 + 0.4 * fold);
 	// a bright hem
 	c = mix(c, cloth * 1.5 + vec3(0.05), smoothstep(0.93, 1.0, v_v));
 	ALBEDO = c;

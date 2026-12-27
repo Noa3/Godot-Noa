@@ -97,7 +97,7 @@ static func _setup() -> void:
 	spray_proc.scale_min = 1.8
 	spray_proc.scale_max = 4.6
 	spray_proc.scale_curve = _curve(0.4, 1.0)
-	spray_proc.color_ramp = _ramp(Color(1.0, 0.82, 0.56), Color(0.95, 0.72, 0.46), 0.12, 0.7)
+	spray_proc.color_ramp = _ramp(Color(0.9, 0.74, 0.54), Color(0.84, 0.66, 0.46), 0.12, 0.75)
 	spray_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
 	spray_proc.emission_sphere_radius = 1.6
 
@@ -112,10 +112,10 @@ static func _setup() -> void:
 	wake_proc.damping_max = 1.0
 	wake_proc.angle_min = -180.0
 	wake_proc.angle_max = 180.0
-	wake_proc.scale_min = 2.5
-	wake_proc.scale_max = 6.5
+	wake_proc.scale_min = 3.0
+	wake_proc.scale_max = 8.0
 	wake_proc.scale_curve = _curve(0.5, 1.3)
-	wake_proc.color_ramp = _ramp(Color(0.98, 0.78, 0.52), Color(0.92, 0.7, 0.46), 0.2, 0.42)
+	wake_proc.color_ramp = _ramp(Color(0.86, 0.7, 0.52), Color(0.8, 0.64, 0.46), 0.2, 0.55)
 	wake_proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 	wake_proc.emission_box_extents = Vector3(1.8, 0.3, 4.0)
 
@@ -141,8 +141,8 @@ static func _setup() -> void:
 	wind_proc = ParticleProcessMaterial.new()
 	wind_proc.direction = Vector3(0.82, 0.04, 0.57)
 	wind_proc.spread = 6.0
-	wind_proc.initial_velocity_min = 9.0
-	wind_proc.initial_velocity_max = 18.0
+	wind_proc.initial_velocity_min = 14.0
+	wind_proc.initial_velocity_max = 28.0
 	wind_proc.gravity = Vector3(0, -0.2, 0)
 	wind_proc.scale_min = 0.25
 	wind_proc.scale_max = 0.8
@@ -172,7 +172,7 @@ static func make_dust(amount: int) -> GPUParticles3D:
 
 static func make_wake(amount: int) -> GPUParticles3D:
 	_setup()
-	return _node(amount, 2.8, quad_wake, wake_proc, AABB(Vector3(-60, -10, -60), Vector3(120, 40, 120)))
+	return _node(amount, 3.6, quad_wake, wake_proc, AABB(Vector3(-60, -10, -60), Vector3(120, 40, 120)))
 
 
 static func make_burst() -> GPUParticles3D:

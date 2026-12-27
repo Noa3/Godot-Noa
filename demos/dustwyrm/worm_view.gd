@@ -63,7 +63,7 @@ func setup() -> void:
 		var b := Fx.make_burst()
 		add_child(b)
 		bursts.append(b)
-	wind = Fx.make_wind(260)
+	wind = Fx.make_wind(380)
 	add_child(wind)
 
 
@@ -123,7 +123,7 @@ func _make_view(w: Worm) -> Dictionary:
 		ropes.append({"p": pts, "q": prv, "init": true})
 	var dust := Fx.make_dust(56 if w.is_player else 26)
 	add_child(dust)
-	var wake := Fx.make_wake(48 if w.is_player else 22)
+	var wake := Fx.make_wake(90 if w.is_player else 30)
 	add_child(wake)
 	var label := Label3D.new()
 	label.text = w.wname

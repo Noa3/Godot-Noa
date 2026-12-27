@@ -48,7 +48,7 @@ void fragment() {
 	col *= 0.95 + 0.08 * scale;
 	col = mix(col, col * vec3(1.15, 1.05, 0.9) + vec3(0.03), back * 0.4);
 	// dorsal band of darker plates
-	col = mix(col, col * vec3(0.8, 0.68, 0.6), smoothstep(0.6, 1.0, v_loc.y) * 0.3);
+	col = mix(col, col * vec3(0.62, 0.5, 0.42), smoothstep(0.45, 1.0, v_loc.y) * 0.6);
 	// pale underside dusted with sand
 	col = mix(col, vec3(0.78, 0.56, 0.36), belly * 0.55);
 	ALBEDO = col * 0.66;

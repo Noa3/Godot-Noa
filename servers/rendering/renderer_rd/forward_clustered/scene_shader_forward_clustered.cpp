@@ -327,6 +327,7 @@ void SceneShaderForwardClustered::ShaderData::set_code_rt(const String &p_code_r
 	bool local_uses_depth_prepass_alpha = false;
 	bool local_rt_force_opaque = false;
 	bool local_rt_force_transparent = false;
+	bool local_rt_strand_hair = false;
 
 	ShaderCompiler::IdentifierActions actions;
 	actions.entry_point_stages["vertex"] = ShaderCompiler::STAGE_VERTEX;
@@ -343,6 +344,7 @@ void SceneShaderForwardClustered::ShaderData::set_code_rt(const String &p_code_r
 
 	actions.render_mode_flags["rt_force_opaque"] = &local_rt_force_opaque;
 	actions.render_mode_flags["rt_force_transparent"] = &local_rt_force_transparent;
+	actions.render_mode_flags["rt_strand_hair"] = &local_rt_strand_hair;
 
 	actions.render_mode_values["alpha_to_coverage"] = Pair<int *, int>(&alpha_antialiasing_modei, ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE);
 	actions.render_mode_values["alpha_to_coverage_and_one"] = Pair<int *, int>(&alpha_antialiasing_modei, ALPHA_ANTIALIASING_ALPHA_TO_COVERAGE_AND_TO_ONE);
@@ -414,7 +416,8 @@ void SceneShaderForwardClustered::ShaderData::set_code_rt(const String &p_code_r
 	rt->uses_alpha_antialiasing = local_uses_alpha_antialiasing;
 	rt->uses_depth_prepass_alpha = local_uses_depth_prepass_alpha;
 	rt->uses_blend_alpha = blend_mode_uses_blend_alpha(BlendMode(rt->blend_mode));
-	rt->force_opaque = local_rt_force_opaque;
+	// Strand hair coverage is stochastic (alpha hash in the any-hit shader), not a peeled transparent layer.
+	rt->force_opaque = local_rt_force_opaque || local_rt_strand_hair;
 	rt->force_transparent = local_rt_force_transparent;
 
 	rt->uses_screen_texture = rt_gen_code.uses_screen_texture;

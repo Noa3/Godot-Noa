@@ -322,6 +322,10 @@ Binding it: `RTSceneInfo` hands out resources, not sets, because a uniform set b
 
 Strand hair shadow rays that would leave the ribbon through its own plane (a light in the plane of the ribbon, the jitter of a soft light) are bent to lie just above it, so a ribbon does not shadow itself at grazing angles; light behind a strand is not touched.
 
+## Strand hair coverage
+
+Hit groups with `render_mode rt_strand_hair` are not traced as transparent layers. Their `ALPHA` (strand coverage, from `min_width_pixels` and the tip width) is applied as an alpha hash in the any-hit shader: a strand hit stays with probability alpha, for camera, reflection and shadow rays alike. A pixel covered by N sub-pixel strands therefore converges to the same front-to-back blend as the rasterizer without using peel layers (the old limit was `rendering/pathtracing/max_transparency_layers`, default 4), and the inside of dense hair darkens through the shadow rays. The price is noise, which the accumulation and the denoiser remove. `raytracing_hair_check.gd` rows `thin_8`, `thin_32` and `thin_128` check it.
+
 ## Baked AO (AO texture, `AO`, `AO_LIGHT_AFFECT`)
 
 Path tracing finds occlusion from geometry, but an AO texture holds cavities and creases the mesh does not have (skin wrinkles, fabric folds), so it is applied like raster does, **once, at the hit the camera sees** (bounce hits do not apply theirs):

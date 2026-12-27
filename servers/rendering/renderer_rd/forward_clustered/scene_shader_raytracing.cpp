@@ -655,7 +655,7 @@ bool SceneShaderRaytracing::_preprocess_shader(RID p_material, bool p_is_procedu
 	}
 
 	r_entry.is_procedural = p_is_procedural;
-	r_entry.uses_alpha_clip = detected_alpha_clip;
+	r_entry.uses_alpha_clip = detected_alpha_clip || (uses_strand_hair && !p_is_procedural); // Strand hair: coverage by alpha hash, see the strand hair prefix.
 	r_entry.needs_full_any_hit = detected_alpha || blend_modei != RendererRD::MaterialStorage::ShaderData::BLEND_MODE_MIX;
 	r_entry.uses_scene_depth = uses_scene_depth;
 	r_entry.uses_instance_custom = uses_instance_custom;
@@ -1396,7 +1396,9 @@ SceneShaderRaytracing::PipelineBuildTask *SceneShaderRaytracing::_make_pipeline_
 			const auto uniform_or = [&](const char *p_name, const char *p_default) {
 				return entry.strand_hair_uniforms.has(p_name) ? String("float(material.m_") + p_name + ")" : String(p_default);
 			};
-			fragment_code = "rt_hair_a = vec4(" + uniform_or("primary_roughness", "0.3") + ", " + uniform_or("cuticle_tilt_degrees", "3.0") + ", " +
+			// Coverage (ALPHA) is stochastic: the any-hit shader keeps a hit with probability alpha, like ALPHA_HASH_SCALE, so any
+			// number of overlapping strands blend correctly without spending peel layers, and shadow rays see the same coverage.
+			fragment_code = "alpha_hash_scale = 1.0;\n" "rt_hair_a = vec4(" + uniform_or("primary_roughness", "0.3") + ", " + uniform_or("cuticle_tilt_degrees", "3.0") + ", " +
 					uniform_or("primary_strength", "1.0") + ", " + uniform_or("transmission_strength", "1.0") + ");\n" +
 					"rt_hair_b = vec4(" + uniform_or("secondary_strength", "1.0") + ", " + uniform_or("diffuse_strength", "1.0") + ", " +
 					uniform_or("scatter", "0.5") + ", " + uniform_or("shadow_leak", "0.0") + ");\n" +

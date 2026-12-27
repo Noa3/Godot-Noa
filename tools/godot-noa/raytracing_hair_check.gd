@@ -147,4 +147,7 @@ func _report() -> void:
 	for v in ROWS:
 		var r: float = _results["%s/0" % v]
 		var p: float = _results["%s/2" % v]
-		print("%-12s raster %.5f | pt %.5f | pt/raster %.2f" % [v, r, p, p / maxf(r, 0.00001)])
+		var ratio := p / maxf(r, 0.00001)
+		# Every row must agree with the rasterizer within 10 %; thin_N rows stack N overlapping sub-pixel strands (coverage is
+		# stochastic in the path tracer, so they need no peel layers).
+		print("%-12s raster %.5f | pt %.5f | pt/raster %.2f %s" % [v, r, p, ratio, "OK" if absf(ratio - 1.0) <= 0.1 else "DIFFERS"])

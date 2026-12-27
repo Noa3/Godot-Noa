@@ -105,6 +105,7 @@ list.item_chosen.connect(func(index): print("double click or Enter on ", index))
 
 Rows use the Unity class names `unity-collection-view__item`, `--selected` and `--alternative-background`, so USS written for
 Unity lists works. Mouse (click, Ctrl, Shift, wheel) and keyboard (arrows, Page Up/Down, Home/End, Enter) are handled.
+In the UI Builder preview a list without items shows twelve sample rows (the file is not changed).
 Not supported yet, reported as import warnings: `DynamicHeight`, `reorderable`, `show-add-remove-footer`, `show-foldout-header`.
 
 ## Data binding

@@ -37,7 +37,7 @@ void GodotNoaCompressFilesPlugin::_get_export_options(const Ref<EditorExportPlat
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_COMPRESS), false));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::INT, OPTION_LEVEL, PROPERTY_HINT_ENUM, "Fast,Balanced,Strong,Maximum"), 2));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_CACHE), true));
-	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_EXCLUDE, PROPERTY_HINT_MULTILINE_TEXT), "*.ogv, *.webm, *.mp4, *.mkv, *.mov"));
+	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_EXCLUDE, PROPERTY_HINT_MULTILINE_TEXT), "*.ogv, *.webm, *.mp4, *.mkv, *.mov, *.audiodata"));
 }
 
 String GodotNoaCompressFilesPlugin::_get_export_option_warning(const Ref<EditorExportPlatform> &p_platform, const String &p_option) const {

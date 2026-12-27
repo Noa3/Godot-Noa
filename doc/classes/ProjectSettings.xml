@@ -536,6 +536,9 @@
 		<member name="audio/voices/inaudible_threshold_db" type="float" setter="" getter="" default="-120.0">
 			A sound from [AudioStreamPlayer2D] or [AudioStreamPlayer3D] whose loudest channel is below this level is set to silence. The default is far below anything that can be heard. Values around [code]-70[/code] give the audio server more sounds that it can leave out when [member audio/voices/virtual_loops] is enabled, with no audible change in most games.
 		</member>
+		<member name="audio/streaming/buffer_ms" type="int" setter="" getter="" default="500">
+			How much audio, in milliseconds, is decoded ahead for each sound that is streamed from disk (see the [b]Load Mode[/b] import option of MP3 and Ogg Vorbis files). A larger value is safer on slow storage and costs memory: 500 ms of stereo audio at 44.1 kHz are about 180 KiB per playing sound. Takes effect for sounds that start afterwards.
+		</member>
 		<member name="audio/voices/max_per_sound" type="int" setter="" getter="" default="0">
 			If above [code]0[/code], at most this many sounds that use the same stream are audible at the same time (for example [code]8[/code] for footsteps). The others are muted, the least important and quietest first, see [member AudioStreamPlayer3D.priority]. Applies to [AudioStreamPlayer2D] and [AudioStreamPlayer3D]. [code]0[/code] means no limit.
 		</member>

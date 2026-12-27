@@ -1547,7 +1547,7 @@ Vector<String> EditorExportPlatform::get_forced_export_files(const Ref<EditorExp
 		files.push_back(splash);
 	}
 	if (splash.get_extension().to_lower() == "svg" && FileAccess::exists(splash)) {
-		// Godot-Noa: an SVG splash is rasterised at the real window size at run time. Export templates built without
+		// Godot-Noa: an SVG splash is rasterized at the real window size at run time. Export templates built without
 		// the SVG module cannot do that, so a picture of it goes into the export as a fallback.
 		const String baked_path = BootSplash::get_baked_image_path();
 		const Vector<uint8_t> svg_bytes = FileAccess::get_file_as_bytes(splash);
@@ -1695,6 +1695,31 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 			}
 
 			_export_find_dependencies(ResourceUID::ensure_path(autoload_path), paths);
+		}
+	}
+
+	if (!is_extra_pack) {
+		// Godot-Noa: audio imported with Load Mode "Streamed From Disk" is played from a file next to the imported
+		// resource (res://.godot/imported/*.audiodata). The resource lists it as a dependency, but only the export
+		// filters that follow dependencies would take it along, so add it for every imported file that needs one.
+		HashSet<String> stream_files;
+		for (const String &path : paths) {
+			if (!path.has_extension("mp3") && !path.has_extension("mp2") && !path.has_extension("mp1") && !path.has_extension("ogg")) {
+				continue;
+			}
+			int file_idx = 0;
+			EditorFileSystemDirectory *dir = EditorFileSystem::get_singleton()->find_file(path, &file_idx);
+			if (!dir) {
+				continue;
+			}
+			for (const String &dep : dir->get_file_deps(file_idx)) {
+				if (dep.begins_with("res://.godot/imported/") && dep.has_extension("audiodata")) {
+					stream_files.insert(dep);
+				}
+			}
+		}
+		for (const String &stream_file : stream_files) {
+			paths.insert(stream_file);
 		}
 	}
 

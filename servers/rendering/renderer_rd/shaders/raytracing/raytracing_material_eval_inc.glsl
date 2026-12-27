@@ -17,6 +17,8 @@ struct MaterialResult {
 	vec4 transmittance_color; // SSS_TRANSMITTANCE_COLOR (linear rgb, strength in alpha), alpha 0 = off.
 	float transmittance_depth; // SSS_TRANSMITTANCE_DEPTH
 	float transmittance_boost; // SSS_TRANSMITTANCE_BOOST
+	float clearcoat; // CLEARCOAT, 0 = off.
+	float clearcoat_roughness; // CLEARCOAT_ROUGHNESS
 };
 
 // Sensible default for a mid-grey diffuse surface.
@@ -34,6 +36,8 @@ MaterialResult default_material_result(vec3 geometry_normal) {
 	r.transmittance_color = vec4(0.0);
 	r.transmittance_depth = 0.1;
 	r.transmittance_boost = 0.0;
+	r.clearcoat = 0.0;
+	r.clearcoat_roughness = 0.5;
 	return r;
 }
 

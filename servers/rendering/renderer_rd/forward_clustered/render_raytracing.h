@@ -222,7 +222,8 @@ struct alignas(16) RT_MaterialData {
 	float transmittance_color[4]; // BaseMaterial3D transmittance_color, linear rgb and strength (alpha); alpha 0 = off.
 	float transmittance_depth; // BaseMaterial3D transmittance_depth.
 	float transmittance_boost; // BaseMaterial3D transmittance_boost.
-	float transmittance_padding[2];
+	float clearcoat; // BaseMaterial3D clearcoat strength, 0 = off.
+	float clearcoat_roughness;
 };
 static_assert(sizeof(RT_MaterialData) == 176, "RT_MaterialData must be 176 bytes for std430, with every bitfield struct in one uint");
 static_assert(BindlessBlock::MAX_BINDLESS_TEXTURES <= (1u << RT_MaterialData::TEXTURE_INDEX_BITS), "Bindless texture indices must fit RT_MaterialData textures");

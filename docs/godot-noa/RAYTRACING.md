@@ -217,6 +217,10 @@ Limits:
 - The values are per hit, not per pixel quad: there is no 2x2 quantization, so `Coarse` and `Fine`
   are the same.
 
+## Clear coat
+
+`clearcoat` and `clearcoat_roughness` of BaseMaterial3D (and `CLEARCOAT` / `CLEARCOAT_ROUGHNESS` in custom shaders) are rendered like the rasterizer does: a second near-mirror GGX layer on the geometric normal (the coat ignores the normal map) with Kelemen visibility and an IOR 1.5 Fresnel, the base specular scaled by `1 - Fr`, and the base F0 recomputed for the coat interface. Direct light adds the coat lobe next to the base lobe. For bounces, each path picks the coat with probability equal to its Fresnel weight (the weights cancel, so the throughput is unchanged) and follows the mirror direction around the geometric normal; otherwise it continues with the base layer. Not covered: the coat's own tint or thickness (BaseMaterial3D has none), and area-light projections.
+
 ## Scene requests: a TLAS for other passes
 
 `servers/rendering/rt_scene_request.h` lets any pass (BBLight probes, the light baker) ask the renderer for the scene acceleration structure while path tracing is off. Nothing is built unless somebody asked in the last 4 frames; a request that is not renewed expires. The whole interface is part of the path tracer units, so `raytracing=no` removes it (the virtuals on `RendererSceneRender` then answer false and requesters keep their own path).

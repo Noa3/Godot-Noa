@@ -3332,6 +3332,10 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 		mat.transmittance_depth = get_float("transmittance_depth", 0.1f);
 		mat.transmittance_boost = get_float("transmittance_boost", 0.0f);
 	}
+	if (rt_state.clearcoat) {
+		mat.clearcoat = get_float("clearcoat", 1.0f);
+		mat.clearcoat_roughness = get_float("clearcoat_roughness", 0.5f);
+	}
 
 
 	if (rt_state.subsurface) {

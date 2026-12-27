@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="LightBeam3D" inherits="Node3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A visible beam of light for a [SpotLight3D] or a glow around an [OmniLight3D].
+	</brief_description>
+	<description>
+		Add it as a child of a [SpotLight3D] to get a light cone (a flashlight, a stage light, a lamp in a dusty hall), or as a child of an [OmniLight3D] to get a soft glow around the lamp. By default it follows its parent light: colour, energy, range and spot angle are taken from the light, and the beam goes out when the light is hidden or its energy is 0.
+		The beam is a volume that is ray-marched in a shader: it looks right from the side, from the front and from the inside, light that comes toward the viewer is scattered more (see [member anisotropy]), and optional drifting dust makes it look alive. It is cut off where the scene is in the way (it ends at the floor and is hidden behind walls).
+		It works in the Forward+, Mobile and Compatibility renderers. It needs no volumetric fog.
+		[b]Note:[/b] The beam does not know the shadow map of the light. An object that stands inside the cone does not cut a shadow into the beam; the beam only ends where the object hides it from the camera. For beams that carry the shadows of the light (a window with bars, trees), use the volumetric fog of [Environment] (Forward+ only) with a shadow-casting light.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="angle" type="float" setter="set_angle" getter="get_angle" default="0.0">
+			Half angle of the cone, in degrees. [code]0[/code] takes the angle of the [SpotLight3D]. Only used for the cone shape.
+		</member>
+		<member name="anisotropy" type="float" setter="set_anisotropy" getter="get_anisotropy" default="0.3">
+			How much more light is scattered toward the viewer when the viewer looks into the light. [code]0[/code] is the same from every side, higher values make the beam brighter when looking at the lamp.
+		</member>
+		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(1, 1, 1, 1)">
+			Tint of the beam. With [member follow_light] it is multiplied with the colour of the light.
+		</member>
+		<member name="core_size" type="float" setter="set_core_size" getter="get_core_size" default="0.3">
+			Sphere shape only: how big the bright core around the lamp is, in meters. Outside it the glow falls off quickly.
+		</member>
+		<member name="dust" type="float" setter="set_dust" getter="get_dust" default="0.3">
+			How much drifting dust or mist modulates the beam. [code]0[/code] is a smooth beam.
+		</member>
+		<member name="dust_scale" type="float" setter="set_dust_scale" getter="get_dust_scale" default="1.5">
+			Size of the dust structures: the higher the value, the finer they are.
+		</member>
+		<member name="dust_speed" type="float" setter="set_dust_speed" getter="get_dust_speed" default="0.1">
+			How fast the dust rises, in noise units per second.
+		</member>
+		<member name="edge_softness" type="float" setter="set_edge_softness" getter="get_edge_softness" default="0.6">
+			Cone shape only: how soft the side of the cone is. [code]0[/code] is a hard edge, [code]1[/code] fades out from the middle.
+		</member>
+		<member name="falloff" type="float" setter="set_falloff" getter="get_falloff" default="1.5">
+			How fast the beam fades toward its far end (cone) or toward the edge of the glow (sphere). Higher values make a shorter beam.
+		</member>
+		<member name="follow_light" type="bool" setter="set_follow_light" getter="get_follow_light" default="true">
+			If [code]true[/code], colour, energy, range and spot angle come from the parent [Light3D] and the beam is hidden with it. If [code]false[/code], the beam uses only its own values (range 10 m and angle 30° where [member range] and [member angle] are [code]0[/code]).
+		</member>
+		<member name="near_fade" type="float" setter="set_near_fade" getter="get_near_fade" default="1.0">
+			The beam fades in over this many meters in front of the camera, so it does not blind when the camera is inside it.
+		</member>
+		<member name="range" type="float" setter="set_range" getter="get_range" default="0.0">
+			Length of the cone, or radius of the sphere, in meters. [code]0[/code] takes the range of the light.
+		</member>
+		<member name="shape" type="int" setter="set_shape" getter="get_shape" enum="LightBeam3D.Shape" default="0">
+			The shape of the beam. [constant SHAPE_AUTO] makes a cone for a [SpotLight3D] (and without a light) and a sphere for an [OmniLight3D].
+		</member>
+		<member name="steps" type="int" setter="set_steps" getter="get_steps" default="20">
+			Number of ray-marching steps per pixel. Fewer steps are faster and show banding in long, bright beams.
+		</member>
+		<member name="strength" type="float" setter="set_strength" getter="get_strength" default="1.0">
+			Brightness of the beam. The energy of the light is multiplied in when [member follow_light] is on.
+		</member>
+	</members>
+	<constants>
+		<constant name="SHAPE_AUTO" value="0" enum="Shape">
+			A cone for a [SpotLight3D] (or no light), a sphere for an [OmniLight3D].
+		</constant>
+		<constant name="SHAPE_CONE" value="1" enum="Shape">
+			A cone, pointing along the -Z axis of the node, like a spot light.
+		</constant>
+		<constant name="SHAPE_SPHERE" value="2" enum="Shape">
+			A glow ball around the node.
+		</constant>
+	</constants>
+</class>

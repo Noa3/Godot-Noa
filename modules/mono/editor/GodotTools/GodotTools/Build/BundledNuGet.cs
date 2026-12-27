@@ -44,6 +44,7 @@ namespace GodotTools.Build
                     return;
 
                 string fallbackDir = EnsureFallbackFolder(nupkgsDir, FallbackDir);
+                RefreshGlobalPackages(nupkgsDir);
 
                 string existing = startInfo.Environment.TryGetValue(FallbackVariable, out string? value) ? value ?? string.Empty : string.Empty;
                 startInfo.EnvironmentVariables[FallbackVariable] = string.IsNullOrEmpty(existing) ?
@@ -65,6 +66,48 @@ namespace GodotTools.Build
                 // The build still runs; it only fails for versions that are not on nuget.org.
                 GD.PushWarning("Could not prepare the bundled NuGet packages: " + e.Message);
             }
+        }
+
+        /// <summary>
+        /// The packages of a development build keep the same version string (<c>4.9.0-dev</c>) from build to build.
+        /// NuGet copies them into the global packages folder once and then reuses that copy, so after an engine update
+        /// the project would still compile against the old GodotSharp. This puts the bundled packages into the global
+        /// packages folder in NuGet's own layout whenever the copy there is missing or differs (by hash) from the
+        /// bundled file. Only exactly these packages and versions are replaced, so a later restore, also one from an
+        /// IDE that never sees the editor's build arguments, finds the current assemblies.
+        /// </summary>
+        public static void RefreshGlobalPackages(string nupkgsDir)
+        {
+            string? globalPackages = GlobalPackagesFolder();
+            if (globalPackages != null)
+                EnsureFallbackFolder(nupkgsDir, globalPackages);
+        }
+
+        /// <summary>Called when the C# plugin starts, so an IDE build after an engine update is current too.</summary>
+        public static void RefreshOnStartup()
+        {
+            try
+            {
+                string nupkgsDir = NupkgsDir;
+                if (Directory.Exists(nupkgsDir))
+                    RefreshGlobalPackages(nupkgsDir);
+            }
+            catch (Exception e)
+            {
+                GD.PushWarning("Could not refresh the bundled NuGet packages: " + e.Message);
+            }
+        }
+
+        // The folder NuGet restores packages into: NUGET_PACKAGES, else ~/.nuget/packages. A folder set in a
+        // NuGet.Config (globalPackagesFolder) is not followed.
+        private static string? GlobalPackagesFolder()
+        {
+            string? fromEnvironment = System.Environment.GetEnvironmentVariable("NUGET_PACKAGES");
+            if (!string.IsNullOrWhiteSpace(fromEnvironment))
+                return fromEnvironment;
+
+            string home = System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
+            return string.IsNullOrEmpty(home) ? null : Path.Combine(home, ".nuget", "packages");
         }
 
         /// <summary>

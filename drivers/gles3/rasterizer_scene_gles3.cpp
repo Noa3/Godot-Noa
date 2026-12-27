@@ -2640,6 +2640,9 @@ void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_
 
 	_fill_render_list(RENDER_LIST_OPAQUE, &render_data, PASS_MODE_COLOR);
 	render_list[RENDER_LIST_OPAQUE].sort_by_key();
+	if (merge_identical_instances && render_data.lightmaps != nullptr && render_data.lightmaps->size() > 0) {
+		_group_elements_by_lightmap(render_list[RENDER_LIST_OPAQUE]);
+	}
 	render_list[RENDER_LIST_ALPHA].sort_by_reverse_depth_and_priority();
 
 	bool draw_sky = false;
@@ -3269,9 +3272,72 @@ void RasterizerSceneGLES3::_render_post_processing(const RenderDataGLES3 *p_rend
 	glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-bool RasterizerSceneGLES3::_can_merge_instance(const GeometryInstanceGLES3 *p_inst) const {
+void RasterizerSceneGLES3::_group_elements_by_lightmap(RenderList &p_list) {
+	// The sort key does not contain the lightmap, so elements that are equal in the key come in any order. Put the ones that use
+	// the same lightmap next to each other (keeping their order otherwise), so a run of equal objects is not cut by every change of lightmap.
+	GeometryInstanceSurface **elements = p_list.elements.ptr();
+	const uint32_t count = p_list.elements.size();
+	uint32_t run_start = 0;
+	while (run_start < count) {
+		const GeometryInstanceSurface *first = elements[run_start];
+		uint32_t run_end = run_start + 1;
+		bool any_lightmap = first->owner->uses_lightmap;
+		bool mixed = false;
+		const uint32_t first_id = first->owner->uses_lightmap ? first->owner->lightmap_instance.get_id() : 0;
+		while (run_end < count && elements[run_end]->sort.sort_key1 == first->sort.sort_key1 && elements[run_end]->sort.sort_key2 == first->sort.sort_key2) {
+			const GeometryInstanceGLES3 *owner = elements[run_end]->owner;
+			any_lightmap = any_lightmap || owner->uses_lightmap;
+			mixed = mixed || (owner->uses_lightmap ? owner->lightmap_instance.get_id() : 0) != first_id;
+			run_end++;
+		}
+		if (any_lightmap && mixed) {
+			lightmap_group_scratch.clear();
+			for (uint32_t i = run_start; i < run_end; i++) {
+				const GeometryInstanceGLES3 *owner = elements[i]->owner;
+				// Index as the tie breaker, so the order within a lightmap stays as it was.
+				lightmap_group_scratch.push_back({ owner->uses_lightmap ? owner->lightmap_instance.get_id() : 0, i - run_start });
+			}
+			SortArray<LightmapGroupEntry> sorter;
+			sorter.sort(lightmap_group_scratch.ptr(), lightmap_group_scratch.size());
+			lightmap_group_surfaces.clear();
+			for (uint32_t i = 0; i < lightmap_group_scratch.size(); i++) {
+				lightmap_group_surfaces.push_back(elements[run_start + lightmap_group_scratch[i].index]);
+			}
+			for (uint32_t i = 0; i < lightmap_group_surfaces.size(); i++) {
+				elements[run_start + i] = lightmap_group_surfaces[i];
+			}
+		}
+		run_start = run_end;
+	}
+}
+
+bool RasterizerSceneGLES3::_pack_lightmap_instance(const GeometryInstanceGLES3 *p_inst, uint32_t r_packed[4]) {
+	if (p_inst->lightmap_slice_index >= 4096) {
+		return false;
+	}
+	const uint32_t slice = p_inst->lightmap_slice_index;
+	const float rect[4] = { p_inst->lightmap_uv_scale.position.x, p_inst->lightmap_uv_scale.position.y, p_inst->lightmap_uv_scale.size.x, p_inst->lightmap_uv_scale.size.y };
+	for (int i = 0; i < 4; i++) {
+		uint32_t bits;
+		memcpy(&bits, &rect[i], sizeof(uint32_t));
+		if ((bits & 7u) != 0) {
+			return false; // Would lose precision, draw this object on its own.
+		}
+		r_packed[i] = bits | ((slice >> (3 * i)) & 7u);
+	}
+	return true;
+}
+
+bool RasterizerSceneGLES3::_can_merge_instance(const GeometryInstanceGLES3 *p_inst, bool p_lightmaps) const {
 	// Only plain meshes whose per object state is the transform and a few values that can be compared.
-	return p_inst->instance_count < 0 && p_inst->store_transform_cache && !p_inst->mesh_instance.is_valid() && !p_inst->uses_lightmap && p_inst->lightmap_sh == nullptr && p_inst->light_passes.is_empty() && p_inst->reflection_probe_rid_cache.is_empty() && p_inst->decals_count == 0;
+	if (p_inst->instance_count >= 0 || !p_inst->store_transform_cache || p_inst->mesh_instance.is_valid() || p_inst->lightmap_sh != nullptr || !p_inst->light_passes.is_empty() || !p_inst->reflection_probe_rid_cache.is_empty() || p_inst->decals_count != 0) {
+		return false;
+	}
+	if (p_lightmaps && p_inst->uses_lightmap) {
+		uint32_t packed[4];
+		return _pack_lightmap_instance(p_inst, packed);
+	}
+	return true;
 }
 
 static bool _light_cache_equal(const LocalVector<uint32_t> &p_a, const LocalVector<uint32_t> &p_b) {
@@ -3286,8 +3352,9 @@ static bool _light_cache_equal(const LocalVector<uint32_t> &p_a, const LocalVect
 	return true;
 }
 
-bool RasterizerSceneGLES3::_instances_can_merge(const GeometryInstanceGLES3 *p_a, const GeometryInstanceGLES3 *p_b) const {
-	return _can_merge_instance(p_b) && p_a->flags_cache == p_b->flags_cache && p_a->mirror == p_b->mirror && p_a->layer_mask == p_b->layer_mask && p_a->shader_uniforms_offset == p_b->shader_uniforms_offset && _light_cache_equal(p_a->omni_light_gl_cache, p_b->omni_light_gl_cache) && _light_cache_equal(p_a->spot_light_gl_cache, p_b->spot_light_gl_cache) && _light_cache_equal(p_a->area_light_gl_cache, p_b->area_light_gl_cache);
+bool RasterizerSceneGLES3::_instances_can_merge(const GeometryInstanceGLES3 *p_a, const GeometryInstanceGLES3 *p_b, bool p_lightmaps) const {
+	// Objects that use a lightmap are only drawn together with objects of the same lightmap (same texture and settings).
+	return _can_merge_instance(p_b, p_lightmaps) && (!p_lightmaps || (p_a->uses_lightmap == p_b->uses_lightmap && (!p_a->uses_lightmap || p_a->lightmap_instance == p_b->lightmap_instance))) && p_a->flags_cache == p_b->flags_cache && p_a->mirror == p_b->mirror && p_a->layer_mask == p_b->layer_mask && p_a->shader_uniforms_offset == p_b->shader_uniforms_offset && _light_cache_equal(p_a->omni_light_gl_cache, p_b->omni_light_gl_cache) && _light_cache_equal(p_a->spot_light_gl_cache, p_b->spot_light_gl_cache) && _light_cache_equal(p_a->area_light_gl_cache, p_b->area_light_gl_cache);
 }
 
 template <PassMode p_pass_mode>
@@ -3450,9 +3517,12 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 		uses_additive_lighting = uses_additive_lighting && !shader->unshaded;
 
 		// Following elements that look exactly the same are drawn together with one instanced draw call.
+		// Only the color passes read lightmaps, there the lightmap slice and rect travel with each object.
+		constexpr bool merge_lightmaps = p_pass_mode == PASS_MODE_COLOR || p_pass_mode == PASS_MODE_COLOR_TRANSPARENT;
 		uint32_t run_count = 1;
+		bool run_lightmap_instanced = false;
 		if constexpr (p_pass_mode != PASS_MODE_MATERIAL && p_pass_mode != PASS_MODE_MOTION_VECTORS) {
-			if (merge_identical_instances && !shader->uses_object_data && _can_merge_instance(inst)) {
+			if (merge_identical_instances && !shader->uses_object_data && _can_merge_instance(inst, merge_lightmaps)) {
 				while (i + run_count < p_to_element && run_count < MAX_MERGED_INSTANCES) {
 					GeometryInstanceSurface *next = p_params->elements[i + run_count];
 					GeometryInstanceGLES3 *next_inst = next->owner;
@@ -3481,7 +3551,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 						next_mesh_surface = next->surface;
 					}
 
-					if (next_shader != shader || next_material_data != material_data || next_mesh_surface != mesh_surface || next->lod_index != surf->lod_index || next->index_count != surf->index_count || next->primitive != surf->primitive || next->flags != surf->flags || !_instances_can_merge(inst, next_inst)) {
+					if (next_shader != shader || next_material_data != material_data || next_mesh_surface != mesh_surface || next->lod_index != surf->lod_index || next->index_count != surf->index_count || next->primitive != surf->primitive || next->flags != surf->flags || !_instances_can_merge(inst, next_inst, merge_lightmaps)) {
 						break;
 					}
 					run_count++;
@@ -3490,7 +3560,10 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 		}
 		if (run_count > 1) {
 			// Upload the transforms of all objects of the run as per instance data, laid out like a MultiMesh.
-			merged_instance_data.resize(run_count * 12);
+			// Runs of objects with a lightmap carry four more values per object: the slice and UV rect, see _pack_lightmap_instance.
+			run_lightmap_instanced = merge_lightmaps && inst->uses_lightmap;
+			const uint32_t run_stride = run_lightmap_instanced ? 16 : 12;
+			merged_instance_data.resize(run_count * run_stride);
 			float *dst = merged_instance_data.ptr();
 			for (uint32_t r = 0; r < run_count; r++) {
 				const Transform3D &t = p_params->elements[i + r]->owner->transform;
@@ -3506,13 +3579,18 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				dst[9] = t.basis.rows[2][1];
 				dst[10] = t.basis.rows[2][2];
 				dst[11] = t.origin.z;
-				dst += 12;
+				if (run_lightmap_instanced) {
+					uint32_t packed[4];
+					_pack_lightmap_instance(p_params->elements[i + r]->owner, packed);
+					memcpy(dst + 12, packed, sizeof(packed));
+				}
+				dst += run_stride;
 			}
 			if (merged_instance_buffer == 0) {
 				glGenBuffers(1, &merged_instance_buffer);
 			}
 			glBindBuffer(GL_ARRAY_BUFFER, merged_instance_buffer);
-			glBufferData(GL_ARRAY_BUFFER, run_count * 12 * sizeof(float), merged_instance_data.ptr(), GL_STREAM_DRAW);
+			glBufferData(GL_ARRAY_BUFFER, run_count * run_stride * sizeof(float), merged_instance_data.ptr(), GL_STREAM_DRAW);
 		}
 
 		// TODOS
@@ -3956,6 +4034,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 							GLES3::Lightmap *lm = GLES3::LightStorage::get_singleton()->get_lightmap(li->lightmap);
 
 							material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::LIGHTMAP_SLICE, inst->lightmap_slice_index, shader->version, instance_variant, spec_constants);
+							material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::LIGHTMAP_INSTANCED, run_lightmap_instanced, shader->version, instance_variant, spec_constants);
 
 							Vector4 uv_scale(inst->lightmap_uv_scale.position.x, inst->lightmap_uv_scale.position.y, inst->lightmap_uv_scale.size.x, inst->lightmap_uv_scale.size.y);
 							material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::LIGHTMAP_UV_SCALE, uv_scale, shader->version, instance_variant, spec_constants);
@@ -4010,6 +4089,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 						glBindTexture(GL_TEXTURE_2D_ARRAY, tex);
 
 						material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::LIGHTMAP_SLICE, inst->lightmap_slice_index, shader->version, instance_variant, spec_constants);
+						material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::LIGHTMAP_INSTANCED, run_lightmap_instanced, shader->version, instance_variant, spec_constants);
 
 						Vector4 uv_scale(inst->lightmap_uv_scale.position.x, inst->lightmap_uv_scale.position.y, inst->lightmap_uv_scale.size.x, inst->lightmap_uv_scale.size.y);
 						material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::LIGHTMAP_UV_SCALE, uv_scale, shader->version, instance_variant, spec_constants);
@@ -4194,7 +4274,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 
 			if (run_count > 1) {
 				// Run of identical objects, one instanced draw call.
-				mesh_storage->multimesh_vertex_attrib_setup(merged_instance_buffer, 12, false, false, 12);
+				mesh_storage->multimesh_vertex_attrib_setup(merged_instance_buffer, run_lightmap_instanced ? 16 : 12, false, run_lightmap_instanced, 12);
 
 				if (use_wireframe) {
 					glDrawElementsInstanced(GL_LINES, count, GL_UNSIGNED_INT, nullptr, run_count);

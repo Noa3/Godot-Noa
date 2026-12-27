@@ -1401,6 +1401,7 @@ bool GI::SDFGI::bblight_rt_prepare(RID &r_scene_set, RID &r_bindless_set, bool &
 		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 2, info.material_buffer));
 		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 3, RendererRD::MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED)));
 		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 4, lights_buffer));
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 5, RendererRD::TextureStorage::get_singleton()->area_light_atlas_get_texture()));
 		s.integrate_rt_set = rd->uniform_set_create(uniforms, shader_rid, 2);
 		s.integrate_rt_set_tlas = info.tlas;
 		s.integrate_rt_set_geometry = info.geometry_buffer;

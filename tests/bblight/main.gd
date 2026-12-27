@@ -48,6 +48,9 @@ extends Node3D
 #   --wallcol=r,g,b   wall colour (default 0.7,0.7,0.7)
 #   --room=<w>,<h>    room width and height in metres (default 6,3); the camera inside scales with it
 #   --lamp=<energy>   an omni lamp with shadows inside the room (use with --nosun for a lamp-lit room)
+#   --area=<energy>   a 1.5 x 1.5 m area light on the ceiling of the room (use with --nosun)
+#   --areasize=<m>    side of the --area light (default 1.5)
+#   --nogi            SDFGI off: only the direct light of the raster renderer and the ambient light (the part of a picture that GI does not touch)
 #   --pt=<bounces>    render with the path tracer (ground truth for the GI pictures; needs a raytracing build and a GPU with ray tracing pipelines), <bounces> = 1..8,
 #                     16 samples per pixel; --samples=<n> changes that. SDFGI and BBLight are then not used
 #   --react=<lamp|move>  reaction test: lamp = an omni lamp is switched on, move = a red box jumps next to a wall; prints the image value every 4 frames and the
@@ -66,6 +69,9 @@ var wall_col := Color(0.7, 0.7, 0.7)
 var room_w := 6.0
 var room_h := 3.0
 var lamp_energy := 0.0
+var area_energy := 0.0
+var area_size := 1.5
+var nogi := false
 
 func _box(pos: Vector3, size: Vector3, col: Color) -> void:
 	var mi := MeshInstance3D.new()
@@ -224,6 +230,12 @@ func _ready() -> void:
 			var rs := a.substr(7).split(",")
 			room_w = float(rs[0])
 			room_h = float(rs[1])
+		elif a.begins_with("--areasize="):
+			area_size = float(a.substr(11))
+		elif a == "--nogi":
+			nogi = true
+		elif a.begins_with("--area="):
+			area_energy = float(a.substr(7))
 		elif a.begins_with("--lamp="):
 			lamp_energy = float(a.substr(7))
 		elif a.begins_with("--pt="):
@@ -254,7 +266,7 @@ func _ready() -> void:
 	sky_material.sky_energy_multiplier = sky_scale
 	sky.sky_material = sky_material
 	env.sky = sky
-	env.sdfgi_enabled = true
+	env.sdfgi_enabled = not nogi
 	env.sdfgi_cascades = 3
 	env.sdfgi_use_occlusion = false
 	env.sdfgi_bounce_feedback = bouncefb
@@ -302,6 +314,15 @@ func _ready() -> void:
 		lamp.light_energy = lamp_energy
 		lamp.shadow_enabled = true
 		add_child(lamp)
+	if area_energy > 0.0:
+		var area := AreaLight3D.new()
+		area.position = Vector3(w * 0.25, h - 0.05, -w * 0.25)
+		area.rotation_degrees = Vector3(-90, 0, 0) # looks down
+		area.area_size = Vector2(area_size, area_size)
+		area.area_range = w * 1.5
+		area.light_energy = area_energy
+		area.shadow_enabled = true
+		add_child(area)
 	# Something to look at inside.
 	_box(Vector3(0, 0.5, -0.5), Vector3(1, 1, 1), Color(0.6, 0.3, 0.3))
 

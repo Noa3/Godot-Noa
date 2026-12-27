@@ -81,6 +81,11 @@ float bblight_omni_attenuation(float distance, float inv_range, float decay) {
 	return nd * pow(max(distance, 0.0001), -decay);
 }
 
+// Area lights: the same LTC diffuse integral as the lighting of the SDFGI light cache and the scene, here with the real surface normal of the hit.
+layout(set = 2, binding = 5) uniform texture2D area_light_atlas;
+
+#include "../area_lights_inc.glsl"
+
 // Light i of SDFGI at a surface point, before the shadow test: colour x energy x attenuation x cosine, the same light model as the direct light
 // pass of the light cache. p_world is in world space, p_ym is the y stretch of the cascades. Returns false when the light does not reach the point.
 bool bblight_rt_light_term(uint i, vec3 p_world, vec3 p_normal, float p_ym, out vec3 r_term, out vec3 r_to_light, out float r_distance) {
@@ -105,8 +110,46 @@ bool bblight_rt_light_term(uint i, vec3 p_world, vec3 p_normal, float p_ym, out 
 			float spot_rim = max(0.0001, (1.0 - scos) / (1.0 - lights.data[i].cos_spot_angle));
 			attenuation *= 1.0 - pow(spot_rim, lights.data[i].inv_spot_attenuation);
 		}
+	} else if (type == LIGHT_TYPE_AREA) {
+		// World space: the area vectors are world vectors, position and direction are stretched like the cascades.
+		vec3 area_width = lights.data[i].area_width.xyz;
+		vec3 area_height = lights.data[i].area_height.xyz;
+		if (dot(area_width, area_width) < 1e-7 || dot(area_height, area_height) < 1e-7) {
+			return false;
+		}
+		vec3 area_dir = normalize(vec3(lights.data[i].direction.x, lights.data[i].direction.y / p_ym, lights.data[i].direction.z));
+		vec3 center = vec3(lights.data[i].position.x, lights.data[i].position.y / p_ym, lights.data[i].position.z);
+		if (dot(area_dir, p_world - center) <= 0.0) {
+			return false; // behind the light
+		}
+		vec3 w_norm = normalize(area_width);
+		vec3 h_norm = normalize(area_height);
+		vec3 rel_pos = p_world - center;
+		vec2 local_xy = vec2(dot(rel_pos, w_norm), dot(rel_pos, h_norm));
+		vec2 closest = clamp(local_xy, -0.5 * vec2(length(area_width), length(area_height)), 0.5 * vec2(length(area_width), length(area_height)));
+		vec3 rel_closest = center + closest.x * w_norm + closest.y * h_norm - p_world;
+		r_distance = length(rel_closest);
+		r_to_light = r_distance < 1e-4 ? area_dir : rel_closest / r_distance;
+		if (r_distance * lights.data[i].inv_spot_attenuation >= 1.0) {
+			return false; // out of range
+		}
+		vec3 points[4];
+		points[0] = center - 0.5 * area_width - 0.5 * area_height - p_world;
+		points[1] = center + 0.5 * area_width - 0.5 * area_height - p_world;
+		points[2] = center + 0.5 * area_width + 0.5 * area_height - p_world;
+		points[3] = center - 0.5 * area_width + 0.5 * area_height - p_world;
+		float ltc = 0.0;
+		vec3 tex_color = vec3(1.0);
+		ltc_evaluate_diff(p_normal, points, lights.data[i].area_projector_rect, lights.data[i].cos_spot_angle, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_REPEAT, ltc, tex_color);
+		float area_attenuation = bblight_omni_attenuation(r_distance, 1.0 / lights.data[i].radius, lights.data[i].attenuation - 2.0) * ltc;
+		if (area_attenuation < 0.001) {
+			return false;
+		}
+		// The LTC integral already holds the cosine. The factor pi / 2 is measured, not derived: against the path tracer (one bounce, closed room with a ceiling light) the raw integral is 1.59 times too dark.
+		r_term = lights.data[i].color * lights.data[i].energy * tex_color * (area_attenuation * 1.5708);
+		return true;
 	} else {
-		return false; // Area lights: not yet.
+		return false;
 	}
 	float n_dot_l = max(dot(p_normal, r_to_light), 0.0);
 	if (attenuation * n_dot_l < 0.001) {

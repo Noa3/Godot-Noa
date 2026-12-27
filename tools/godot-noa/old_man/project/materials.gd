@@ -81,13 +81,35 @@ func skin_noa(opts: Dictionary) -> Material:
 	m.set_shader_parameter("albedo_texture", tex("skin_albedo.png"))
 	m.set_shader_parameter("normal_texture", tex("skin_normal.png", true, true))
 	m.set_shader_parameter("ao_texture", tex("skin_ao.png"))
-	m.set_shader_parameter("ao_tint", Color(0.75, 0.45, 0.4))
+	m.set_shader_parameter("ao_tint", Color(0.92, 0.80, 0.76))  # cavities only slightly darker/redder: no painted lines in the wrinkles
 	m.set_shader_parameter("roughness", 0.5)
 	m.set_shader_parameter("detail_normal_texture", tex("skin_detail_normal.png", true, true))
 	m.set_shader_parameter("detail_scale", skin_info.get("detail_scale", 30.0))
-	m.set_shader_parameter("detail_strength", 0.8)
+	m.set_shader_parameter("detail_strength", opts.get("detail", 0.8))
 	m.set_shader_parameter("sss_strength", opts.get("sss", 0.4))
+	m.set_shader_parameter("fuzz", 0.1)
+	# SkinMaterial v2 layers (each is skipped when the asset folder is older and lacks the file)
+	if has_tex("skin_detail_normal_nose.png") and has_tex("skin_region.png"):
+		m.set_shader_parameter("detail_normal_nose", tex("skin_detail_normal_nose.png", true, true))
+		m.set_shader_parameter("detail_normal_forehead", tex("skin_detail_normal_fore.png", true, true))
+		m.set_shader_parameter("detail_region", tex("skin_region.png"))
+		m.set_shader_parameter("use_detail_regions", true)
+		m.set_shader_parameter("micro_strength", opts.get("micro", 0.35))
+	m.set_shader_parameter("roughness_texture", tex("skin_roughness.png"))
+	m.set_shader_parameter("roughness_texture_weight", 1.0)
+	m.set_shader_parameter("oil_strength", opts.get("oil", 0.22))
+	if has_tex("skin_veins.png"):
+		m.set_shader_parameter("vein_texture", tex("skin_veins.png"))
+		m.set_shader_parameter("vein_strength", opts.get("veins", 0.6))
+		m.set_shader_parameter("vein_relief", 0.12)
+		m.set_shader_parameter("vein_smoothing", 0.1)
+		m.set_shader_parameter("capillary_strength", opts.get("caps", 0.7))
+	if has_tex("skin_sss.png"):
+		m.set_shader_parameter("sss_mask", tex("skin_sss.png"))
 	return m
+
+func has_tex(file: String) -> bool:
+	return FileAccess.file_exists(tex_dir.path_join(file))
 
 func eye_std(clearcoat := true) -> BaseMaterial3D:
 	var m := StandardMaterial3D.new()

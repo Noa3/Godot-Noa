@@ -121,13 +121,23 @@ def regions_from_json(data_dir, names, quad_orig, tri_base_of_pix):
     return out
 
 
-def detail_tile(n=1024, tile_mm=8.0, seed=3):
+# Pore/furrow recipes per skin region (cheeks: sparse round pores; nose: larger open pores without ridges;
+# forehead: fine crossing lines with few pores).
+TILE_KINDS = {
+    "cheek": dict(furrow=0.008, density=0.7, radius=(0.09, 0.20), depth=0.085, cell=1.1),
+    "nose": dict(furrow=0.0, density=1.6, radius=(0.14, 0.32), depth=0.13, cell=1.1),
+    "fore": dict(furrow=0.020, density=0.5, radius=(0.07, 0.16), depth=0.055, cell=1.5),
+}
+
+
+def detail_tile(n=1024, tile_mm=8.0, seed=3, kind="cheek"):
     """Tileable skin micro relief: pores (pits) plus a network of fine furrows. Returns height (n,n) in mm."""
     rng = np.random.default_rng(seed)
     px_mm = tile_mm / n
     h = np.zeros((n, n), np.float32)
     # furrow network: periodic Voronoi edges, cells about 0.9 mm
-    cells = int(round(tile_mm / 0.9))
+    K = TILE_KINDS[kind]
+    cells = int(round(tile_mm / K['cell']))
     pts = (np.stack(np.meshgrid(np.arange(cells), np.arange(cells), indexing="ij"), -1) + rng.random((cells, cells, 2)))
     gx = (np.arange(n) + 0.5) / n * cells
     X, Y = np.meshgrid(gx, gx, indexing="ij")
@@ -164,9 +174,9 @@ def detail_tile(n=1024, tile_mm=8.0, seed=3):
     edge = np.clip((f2 - f1) / 0.22, 0, 1)  # 0 on cell borders
     furrow = -(1 - edge) ** 2
     # pores: pits at jittered points, density ~ 2.2 per mm^2, radius 0.09 .. 0.17 mm
-    npore = int(1.3 * tile_mm ** 2)
+    npore = int(K['density'] * tile_mm ** 2)
     P = rng.random((npore, 2)) * n
-    R = rng.uniform(0.07, 0.24, npore) ** 1.0 / px_mm
+    R = rng.uniform(K['radius'][0], K['radius'][1], npore) / px_mm
     A = rng.uniform(0.25, 1.0, npore) ** 1.5
     pit = np.zeros((n, n), np.float32)
     for (x, y), r, a in zip(P, R, A):
@@ -176,7 +186,7 @@ def detail_tile(n=1024, tile_mm=8.0, seed=3):
         xx, yy = np.meshgrid(xs, ys, indexing="ij")
         g = a * np.exp(-((xx + 0.5 - x) ** 2 + (yy + 0.5 - y) ** 2) / (2 * (r * 0.55) ** 2))
         pit[np.ix_(ys % n, xs % n)] = np.minimum(pit[np.ix_(ys % n, xs % n)], -g.T if False else -g)
-    h = 0.032 * furrow + 0.085 * pit  # mm: furrows 35 micrometer, pores 55 micrometer deep
+    h = K['furrow'] * furrow + K['depth'] * pit  # mm: furrows 35 micrometer, pores 55 micrometer deep
     h += 0.01 * (noise2d(n, 40, seed + 1) - 0.5)
     return h.astype(np.float32), px_mm
 
@@ -264,7 +274,7 @@ def main():
     for k in range(6):
         yk = ey + 0.036 + 0.0105 * k + 0.0032 * (1 - (x / 0.07) ** 2) + 0.0042 * (nz1(26, 100 + k) - 0.5) * 2 + 0.0028 * (nz1(8, 120 + k) - 0.5) * 2
         amp = np.clip((nz1(16, 200 + k) - 0.30) * 2.6, 0, 1)
-        H += fh_win * amp * (1.0 - 0.09 * k) * groove(np.abs(y - yk), 0.0012 + 0.0002 * k, (0.60 + 0.35 * nz1(14, 320 + k)) * (0.85 + 0.2 * (nz1(40, 300 + k) - 0.5)))
+        H += fh_win * amp * (1.0 - 0.09 * k) * groove(np.abs(y - yk), 0.0012 + 0.0002 * k, 0.55 * (0.60 + 0.35 * nz1(14, 320 + k)) * (0.85 + 0.2 * (nz1(40, 300 + k) - 0.5)))
     # fine secondary forehead creases between the main lines
     for k in range(7):
         yk = ey + 0.041 + 0.0105 * k + 0.0030 * (1 - (x / 0.07) ** 2) + 0.0050 * (nz1(20, 150 + k) - 0.5) * 2
@@ -311,7 +321,7 @@ def main():
         H += neck_win * groove(np.abs(y - yk), 0.0014, 1.1) * np.clip(nz1(25, 910 + k) * 2.0 - 0.1, 0, 1)
     # general crepey fine wrinkles (aged skin): anisotropic noise that is weak on the scalp and lips
     crepe = (ndi.gaussian_filter(rng.standard_normal((n, n)).astype(np.float32), (0.5 / mm_px, 0.25 / mm_px)))
-    H += 0.07 * crepe / (crepe.std() + 1e-6) * (1 - 0.35 * scalp_f) * (1 - 0.7 * lips_f)
+    H += 0.025 * crepe / (crepe.std() + 1e-6) * (1 - 0.35 * scalp_f) * (1 - 0.7 * lips_f)
     # orange-peel relief (about 0.8 to 1.6 mm cells): breaks up smooth cheeks and the nose
     def nz_xy(cell_x_mm, cell_y_mm, seed):
         # value noise in the 3D face frame (x lateral, y up), so the grain can be stretched along the face, not along UV axes
@@ -333,7 +343,7 @@ def main():
     w_cheek = np.clip(1 - w_fore - w_nose - w_fine, 0, 1)
     wsum = w_fore + w_nose + w_fine + w_cheek + 1e-6
     peel = (w_fore * peel_fore + w_nose * peel_nose + w_fine * peel_fine + w_cheek * peel_cheek) / np.sqrt(wsum)
-    H += 0.07 * peel * (1 - 0.3 * scalp_f) * (1 - 0.85 * lips_f)
+    H += 0.03 * peel * (1 - 0.3 * scalp_f) * (1 - 0.85 * lips_f)
     del peel, peel_fine, peel_nose, peel_fore, peel_cheek, w_fore, w_nose, w_fine, w_cheek, wsum
     import gc; gc.collect()
     # weathered leather network: short crossing fine creases on cheeks, temples and under the eyes
@@ -343,7 +353,7 @@ def main():
     for si, cell in enumerate((2.8, 4.5)):
         rg = 1 - np.abs(2 * noise2d(n, cell / mm_px, 91 + si, 2) - 1)
         net = smooth(0.90, 0.985, rg)
-        H += -0.17 * net * zone * (0.5 + 0.5 * noise2d(n, 9 / mm_px, 95 + si))
+        H += -0.08 * net * zone * (0.5 + 0.5 * noise2d(n, 9 / mm_px, 95 + si))
     log("macro height done")
 
     # ---------------- colour ----------------
@@ -361,6 +371,7 @@ def main():
     alb[..., 0] *= 1 + 0.06 * red
     alb[..., 1] *= 1 - 0.19 * red
     alb[..., 2] *= 1 - 0.14 * red
+    alb *= 1 - scalp_f[..., None] * np.array([0.22, 0.32, 0.30], np.float32)  # the scalp under white hair is greyer and darker, so it does not glow pink through the hair
     # dark circles / bluish veins under the eyes and at the temples
     for e in (eL, eR):
         under = smooth(0.022, 0.008, np.hypot((x - e[0]) * 0.8, (y - (e[1] - 0.010)) * 1.3)) * smooth(e[1] + 0.002, e[1] - 0.006, y) * facefront
@@ -381,6 +392,10 @@ def main():
     lipc = np.array([0.44, 0.21, 0.17], np.float32)
     lip_var = 0.9 + 0.2 * noise2d(n, 5 / mm_px, 31)
     alb = alb * (1 - 0.8 * lips_f[..., None]) + lipc * lip_var[..., None] * 0.8 * lips_f[..., None]
+    seam_c = smooth(0.0016, 0.0, np.abs(y - (my + 0.0006 - 0.0016 * (np.abs(x) / 0.024) ** 2))) * smooth(0.028, 0.02, np.abs(x)) * facefront
+    alb *= (1 - 0.45 * seam_c[..., None] * np.array([0.5, 0.8, 0.8], np.float32))
+    border = np.clip(ndi.gaussian_filter(lips_f, 1.2 / mm_px) - lips_f, 0, 1)  # paler vermilion border just outside the lips
+    alb = alb * (1 - 0.7 * border[..., None] * np.array([0.0, 0.05, 0.12], np.float32)) + 0.02 * border[..., None]
     # age spots (two size classes) weighted by region
     w_spot = (0.35 + 1.1 * smooth(ey + 0.03, ey + 0.07, y) + 0.8 * scalp_f + 0.5 * smooth(0.06, 0.075, np.abs(x))) * (1 - lips_f) * (1 - lids_f)
     spots = np.zeros((n, n), np.float32)
@@ -400,9 +415,7 @@ def main():
     # broken capillaries on nose and cheeks: thin ridged-noise lines
     rid = 1 - np.abs(2 * noise2d(n, 5 / mm_px, 51, 3) - 1)
     cap = smooth(0.93, 0.985, rid) * (0.9 * nose + 0.6 * cheek)
-    alb[..., 0] *= 1 + 0.05 * cap
-    alb[..., 1] *= 1 - 0.30 * cap
-    alb[..., 2] *= 1 - 0.18 * cap
+    # (applied only to the Cycles reference copy at the end: the engine adds capillaries and veins with SkinMaterial's vein layer)
     # mid-scale mottling (1-3 cm): sun damage, uneven redness; sallow yellow-grey overall
     lf3 = noise2d(n, 9 / mm_px, 24, 3)
     alb[..., 0] *= 1 + 0.07 * (lf3 - 0.5) * 2
@@ -415,10 +428,11 @@ def main():
     # veins lie below the skin: wide and blurred (a soft bluish-green shade), not painted lines
     veins = np.clip(ndi.gaussian_filter(smooth(0.90, 0.985, vein_r), 1.0 / mm_px) * 2.2, 0, 1) * temple
     del vein_r
-    alb = alb * (1 - 0.30 * veins[..., None]) + np.array([0.30, 0.36, 0.40], np.float32) * 0.30 * veins[..., None] * alb.mean(-1, keepdims=True) * 2.2
+    vein_map = np.stack([veins, cap, np.zeros_like(veins)], -1).astype(np.float16)
     # white / grey stubble: bluish-grey underlay + light specks (the strands themselves are hair cards in the engine)
     beard = smooth(ey - 0.045, ey - 0.06, y) * smooth(0.082, 0.07, np.abs(x)) * facefront * (1 - lips_f) * (1 - lids_f) * smooth(my + 0.032, my + 0.018, y) \
         + facefront * smooth(my + 0.012, my + 0.002, y) * smooth(0.032, 0.024, np.abs(x)) * smooth(my + 0.016, my + 0.010, y) * (1 - lips_f)
+    beard = beard * (1 - smooth(0.036, 0.022, np.abs(x)) * smooth(my + 0.008, my + 0.018, y))  # no stubble tint beside the nostrils
     beard = np.clip(beard, 0, 1) * (0.55 + 0.45 * noise2d(n, 12 / mm_px, 61, 2)) * smooth(0.0, 0.015, ez - 0.0 + z - 0.0 + 0.0)
     spk = np.zeros((n, n), np.float32)
     dens = beard.mean() + 1e-6
@@ -431,6 +445,9 @@ def main():
     alb = alb * (1 - 0.11 * beard[..., None] * np.array([0.95, 1.0, 0.85], np.float32))
     alb = alb * (1 - 0.65 * spk[..., None]) + np.array([0.50, 0.49, 0.47], np.float32) * 0.65 * spk[..., None]
     alb = np.clip(alb, 0, 1)
+    save_rgb(os.path.join(out, "skin_veins.png"), vein_map)
+    del vein_map, veins, cap
+    import gc; gc.collect()
     log("colour done")
 
     # ---------------- normal / roughness / ao ----------------
@@ -450,17 +467,29 @@ def main():
     log("maps done")
 
     save_rgb(os.path.join(out, "skin_albedo.png"), lin2srgb(alb))
+    del alb; gc.collect()
+    sss = np.clip(0.5 + 0.5 * ear + 0.25 * nose + 0.35 * lips_f + 0.2 * lids_f - 0.1 * scalp_f, 0.3, 1.0)
+    Image.fromarray((sss * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "skin_sss.png"))
     save_rgb(os.path.join(out, "skin_normal.png"), nrm * 0.5 + 0.5)
+    del nrm; gc.collect()
     Image.fromarray((np.clip(rough, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "skin_roughness.png"))
     Image.fromarray((np.clip(ao, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "skin_ao.png"))
     # pore strength mask (0 on lips and scalp, strongest on nose/cheeks), wrinkle-height preview
     pore = (0.45 + 0.35 * noise2d(n, 7 / mm_px, 75, 3) + 0.2 * np.clip(nose + cheek * 0.7 + oily * 0.5, 0, 1)) * (1 - lips_f * 0.9) * (1 - 0.3 * scalp_f) * (1 - 0.5 * lids_f)
     Image.fromarray((np.clip(pore, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "skin_pore_mask.png"))
-    hh, pmm = detail_tile(1024, 8.0)
-    dn = height_to_normal(hh, pmm, 1.0)
-    save_rgb(os.path.join(out, "skin_detail_normal.png"), dn * 0.5 + 0.5)
-    # the same tile as a height image (0.5 = flat, +-0.12 mm full range), used by the Cycles reference render
-    Image.fromarray((np.clip(hh / 0.24 + 0.5, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "skin_detail_height.png"))
+    for kind, suffix, sd in (("cheek", "", 3), ("nose", "_nose", 5), ("fore", "_fore", 7)):
+        hh, pmm = detail_tile(1024, 8.0, sd, kind)
+        dn = height_to_normal(hh, pmm, 1.0)
+        save_rgb(os.path.join(out, "skin_detail_normal%s.png" % suffix), dn * 0.5 + 0.5)
+        # the same tile as a height image (0.5 = flat, +-0.12 mm full range), used by the Cycles reference render
+        Image.fromarray((np.clip(hh / 0.24 + 0.5, 0, 1) * 255 + 0.5).astype(np.uint8)).save(os.path.join(out, "skin_detail_height%s.png" % suffix))
+    # region weights for the three tiles: R = nose, G = forehead, B = everything else (cheeks, chin, temples)
+    r_fore = smooth(ey + 0.03, ey + 0.05, y) * facefront
+    r_nose = np.clip(smooth(0.03, 0.012, np.abs(x)) * smooth(ey + 0.01, ey - 0.02, y) * smooth(my, my + 0.02, y), 0, 1)
+    r_cheek = np.clip(1 - r_fore - r_nose, 0, 1)
+    reg = np.stack([r_nose, r_fore, r_cheek], -1)
+    reg = reg / np.maximum(reg.sum(-1, keepdims=True), 1e-6)
+    save_rgb(os.path.join(out, "skin_region.png"), np.asarray(Image.fromarray((reg * 255 + 0.5).astype(np.uint8)).resize((2048, 2048), Image.BILINEAR)).astype(np.float32) / 255)
     json.dump({"texels_mm": mm_px, "size": n, "detail_tile_mm": 8.0,
                "detail_scale": float(n * mm_px / 8.0),
                "eye_y": float(ey), "mouth_y": float(my)}, open(os.path.join(out, "skin_info.json"), "w"), indent=1)

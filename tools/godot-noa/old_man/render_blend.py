@@ -44,16 +44,42 @@ def skin_with_textures(d):
     def img(name, cs):
         t = nt.nodes.new("ShaderNodeTexImage"); t.image = bpy.data.images.load(os.path.join(d, name)); t.image.colorspace_settings.name = cs
         t.interpolation = "Cubic"; return t
-    a = img("skin_albedo.png", "sRGB"); nt.links.new(a.outputs["Color"], b.inputs["Base Color"])
+    a = img("skin_albedo.png", "sRGB"); base_out = a.outputs["Color"]
+    if os.path.exists(os.path.join(d, "skin_veins.png")):
+        # same layer as SkinMaterial v2: veins absorb red (cool shade), capillaries redden
+        vm = img("skin_veins.png", "Non-Color"); vsep = nt.nodes.new("ShaderNodeSeparateColor"); nt.links.new(vm.outputs["Color"], vsep.inputs["Color"])
+        for ch, col, k in (("Red", (0.62, 0.74, 0.80, 1), 0.8), ("Green", (1.0, 0.62, 0.62, 1), 0.7)):
+            mx = nt.nodes.new("ShaderNodeMix"); mx.data_type = "RGBA"; mx.blend_type = "MULTIPLY"
+            sc_ = nt.nodes.new("ShaderNodeMath"); sc_.operation = "MULTIPLY"; sc_.inputs[1].default_value = k
+            nt.links.new(vsep.outputs[ch], sc_.inputs[0]); nt.links.new(sc_.outputs[0], mx.inputs[0])
+            nt.links.new(base_out, mx.inputs[6]); mx.inputs[7].default_value = col; base_out = mx.outputs[2]
+    nt.links.new(base_out, b.inputs["Base Color"])
     r = img("skin_roughness.png", "Non-Color"); nt.links.new(r.outputs["Color"], b.inputs["Roughness"])
     nm = img("skin_normal.png", "Non-Color"); nmn = nt.nodes.new("ShaderNodeNormalMap"); nmn.inputs["Strength"].default_value = 1.0
     nt.links.new(nm.outputs["Color"], nmn.inputs["Color"])
-    dh = img("skin_detail_height.png", "Non-Color"); dh.interpolation = "Linear"; dh.extension = "REPEAT"
     uvn = nt.nodes.new("ShaderNodeUVMap"); mp = nt.nodes.new("ShaderNodeMapping")
     mp.inputs["Scale"].default_value = (info["detail_scale"], info["detail_scale"], 1)
-    nt.links.new(uvn.outputs["UV"], mp.inputs["Vector"]); nt.links.new(mp.outputs["Vector"], dh.inputs["Vector"])
+    nt.links.new(uvn.outputs["UV"], mp.inputs["Vector"])
+    def tile(name):
+        h_ = img(name, "Non-Color"); h_.interpolation = "Linear"; h_.extension = "REPEAT"; nt.links.new(mp.outputs["Vector"], h_.inputs["Vector"]); return h_
+    if os.path.exists(os.path.join(d, "skin_region.png")):
+        # three pore tiles (cheek, nose, forehead) blended by the region map
+        reg = img("skin_region.png", "Non-Color"); reg.interpolation = "Linear"
+        nt.links.new(uvn.outputs["UV"], reg.inputs["Vector"])
+        sep = nt.nodes.new("ShaderNodeSeparateColor"); nt.links.new(reg.outputs["Color"], sep.inputs["Color"])
+        acc = None
+        for name, ch in (("skin_detail_height_nose.png", "Red"), ("skin_detail_height_fore.png", "Green"), ("skin_detail_height.png", "Blue")):
+            hn = tile(name); mu = nt.nodes.new("ShaderNodeMath"); mu.operation = "MULTIPLY"
+            nt.links.new(hn.outputs["Color"], mu.inputs[0]); nt.links.new(sep.outputs[ch], mu.inputs[1])
+            if acc is None: acc = mu
+            else:
+                ad = nt.nodes.new("ShaderNodeMath"); ad.operation = "ADD"
+                nt.links.new(acc.outputs[0], ad.inputs[0]); nt.links.new(mu.outputs[0], ad.inputs[1]); acc = ad
+        dh = acc
+    else:
+        dh = tile("skin_detail_height.png")
     bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Distance"].default_value = 0.00024; bump.inputs["Strength"].default_value = 1.0
-    nt.links.new(dh.outputs["Color"], bump.inputs["Height"]); nt.links.new(nmn.outputs["Normal"], bump.inputs["Normal"])
+    nt.links.new(dh.outputs["Color" if dh.bl_idname == "ShaderNodeTexImage" else "Value"], bump.inputs["Height"]); nt.links.new(nmn.outputs["Normal"], bump.inputs["Normal"])
     nt.links.new(bump.outputs["Normal"], b.inputs["Normal"])
     b.inputs["Subsurface Weight"].default_value = 0.7
     b.inputs["Subsurface Radius"].default_value = (1.0, 0.35, 0.2)

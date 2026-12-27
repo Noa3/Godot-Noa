@@ -146,8 +146,13 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
 
     # ---- scalp hair: tousled white hair from the hairline back, longer at the sides
     hl = ey + 0.064 - 0.030 * smooth(0.05, 0.078, np.abs(X))
-    scalp = ((Y > hl) | ((Z < ez - 0.05) & (Y > ey - 0.07))) & ~ear & (Z < ez + 0.10)
+    scalp = ((Y > hl - 0.014) | ((Z < ez - 0.05) & (Y > ey - 0.07))) & ~ear & (Z < ez + 0.10)
     cand = np.nonzero(scalp)[0]
+    # gradual hairline: dense from 3.5 cm above it, thin in the last centimetres, a few single hairs below it
+    d_hl = Y[cand] - hl[cand]
+    front_zone = (Z[cand] > ez - 0.05) & (Y[cand] < hl[cand] + 0.035)
+    p_hl = np.where(d_hl < 0, 0.05, 0.12 + 0.88 * smooth(0.0, 0.035, d_hl))
+    cand = cand[~front_zone | (rng.random(len(cand)) < p_hl)]
     ear_d = np.hypot(Z - (ez - 0.075), Y - (ey - 0.017))
     cand = cand[rng.random(len(cand)) > smooth(0.062, 0.046, ear_d[cand]) * (np.abs(X[cand]) > 0.05)]  # ragged, not hard-edged, hair line above the ear
     pick = rng.choice(cand, size=min(80000, 6 * len(cand)), replace=True)
@@ -177,7 +182,7 @@ def build_all(head_v, head_t, joints, lashes, seed=5):
     edge = my + 0.010 + 0.026 * smooth(0.03, 0.09, np.abs(X))
     cheek = (Y < edge) & (np.abs(X) < 0.092) & (Z > ez - 0.075) & (Y > my - 0.01 - 0.0 * X) & True
     lower = (Y < my + 0.004) & (Y > 0.652) & (np.abs(X) < 0.085) & (Z > ez - 0.075) & (vn[:, 2] > -0.2)
-    mous = (Y > my + 0.006) & (Y < my + 0.0165) & (np.abs(X) < 0.031) & (Z > ez - 0.01) & (vn[:, 1] < 0.9)
+    mous = (Y > my + 0.002) & (Y < my + 0.0165) & (np.abs(X) < 0.031) & (Z > ez - 0.01) & (vn[:, 1] < 0.9)
     lips = (np.abs(X) < 0.029) & (Y > my - 0.0135) & (Y < my + 0.006)
     nostril = (Y > my + 0.016) & (np.abs(X) < 0.02) & (vn[:, 1] < -0.2)
     beard = ((cheek & (Y < my + 0.04)) | lower | mous) & ~lips & ~nostril & ~ear & (Y < ey - 0.03)

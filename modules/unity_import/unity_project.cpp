@@ -306,6 +306,7 @@ Error UnityProject::prepare_godot_project(const String &p_dir) {
 		}
 	}
 	String main_scene;
+	Vector<String> build_scenes; // All enabled scenes in build order (SceneManager.LoadScene by index).
 	{
 		Vector<UnityYAML::Document> docs;
 		if (UnityYAML::parse_file(p_dir.path_join("ProjectSettings/EditorBuildSettings.asset"), docs) == OK) {
@@ -317,8 +318,10 @@ Error UnityProject::prepare_godot_project(const String &p_dir) {
 				for (const Variant &s : scenes) {
 					Dictionary sd = s;
 					if (UnityYAML::to_int(sd.get("enabled", 0)) != 0 && String(sd.get("path", "")).begins_with("Assets/")) {
-						main_scene = "res://" + String(sd["path"]);
-						break;
+						if (main_scene.is_empty()) {
+							main_scene = "res://" + String(sd["path"]);
+						}
+						build_scenes.push_back("res://" + String(sd["path"]));
 					}
 				}
 			}
@@ -367,6 +370,13 @@ Error UnityProject::prepare_godot_project(const String &p_dir) {
 	f->store_line("[unity_import]");
 	f->store_line("");
 	f->store_line("source_unity_version=\"" + unity_version.c_escape() + "\"");
+	if (!build_scenes.is_empty()) {
+		String list;
+		for (const String &scene : build_scenes) {
+			list += String(list.is_empty() ? "" : ", ") + "\"" + scene.c_escape() + "\"";
+		}
+		f->store_line("build_scenes=PackedStringArray(" + list + ")");
+	}
 	f->store_line("");
 	// Input: the old Input Manager axes and the Input System action asset (a no-op for the engine without the
 	// input_system module, where these settings are only stored).

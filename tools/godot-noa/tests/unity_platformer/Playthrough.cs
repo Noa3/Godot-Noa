@@ -9,6 +9,7 @@ public partial class Playthrough : Node
     int releaseSpaceAt = -1;
     bool leftDone;
     int failures;
+    bool menuStarted;
     bool finished;
     const float JumpDistance = 3.2f; // Horizontal distance to an approaching enemy at which the jump starts.
 
@@ -20,7 +21,12 @@ public partial class Playthrough : Node
         if (finished) return;
         frame++;
         var gm = GameManager.Instance;
-        if (gm == null) { if (frame > 120) Finish("GameManager never awoke"); return; }
+        if (gm == null)
+        {
+            if (MenuController.Instance != null && !menuStarted) { menuStarted = true; MenuController.Instance.StartGame(); }
+            if (frame > 300) Finish("GameManager never awoke");
+            return;
+        }
         var player = UnityEngine.GameObject.Find("Player");
         if (player == null) return;
         var pos = player.transform.position;
@@ -71,13 +77,16 @@ public partial class Playthrough : Node
         Check(gm != null && gm.won, "the goal was reached");
         if (gm != null)
         {
-            Check(gm.score == 1 + 2 + 5 + 10 + 100, $"score = coins 1+2+5+10 and a stomped enemy (got {gm.score})");
+            Check(gm.score == 1 + 2 + 5 + 10 + 100 + 50, $"score = coins 1+2+5+10, a stomped enemy and the goal bonus 50 from the ScriptableObject asset (got {gm.score})");
             Check(gm.lives == 3, $"no life lost (lives {gm.lives})");
             Check(gm.awakeIndex == 1, "Awake ran once");
         }
         Check(Coin.Collected == 4, $"four coins collected (got {Coin.Collected}); the inactive one stayed out");
         Check(!GameManager.CheatsRan, "the disabled script never ran Update");
         Check(UnityEngine.GameObject.Find("Enemy") == null, "enemy was destroyed by the stomp");
+        Check(Coin.IconWidth == 4, $"Sprite field of a coin points at the 4x4 texture (got {Coin.IconWidth})");
+        Check(Coin.ClipLength > 0.4f && Coin.ClipLength < 0.6f, $"AudioClip field has the length of the wav, 0.5 s (got {Coin.ClipLength})");
+        Check(MenuController.LoadedEvents == 1 && UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Level", "the menu loaded the Level scene by name and sceneLoaded fired once");
         Check(UnityEngine.UnityScripts.Problems.ContainsKey("res://Assets/Scripts/Fancy.cs"), "the script that did not compile was reported as not attached");
         GD.Print(failures == 0 ? "ALL OK" : "FAILURES: " + failures);
         GetTree().Quit(failures == 0 ? 0 : 1);

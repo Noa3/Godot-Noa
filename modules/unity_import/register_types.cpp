@@ -51,6 +51,10 @@ static void _editor_init() {
 	material_importer.instantiate();
 	ResourceFormatImporter::get_singleton()->add_importer(material_importer);
 
+	Ref<ResourceImporterUnityAsset> asset_importer;
+	asset_importer.instantiate();
+	ResourceFormatImporter::get_singleton()->add_importer(asset_importer);
+
 	Ref<ResourceImporterUnityAudioMixer> mixer_importer;
 	mixer_importer.instantiate();
 	ResourceFormatImporter::get_singleton()->add_importer(mixer_importer);
@@ -63,6 +67,7 @@ void initialize_unity_import_module(ModuleInitializationLevel p_level) {
 	GLOBAL_DEF("unity_import/report/summary_only", false);
 	GDREGISTER_CLASS(ResourceImporterUnityScene);
 	GDREGISTER_CLASS(ResourceImporterUnityMaterial);
+	GDREGISTER_CLASS(ResourceImporterUnityAsset);
 	GDREGISTER_CLASS(ResourceImporterUnityAudioMixer);
 	EditorNode::add_init_callback(_editor_init);
 

@@ -98,3 +98,18 @@ leaves out the files with errors (`unity_excluded_scripts.props`) and lists them
 `tools/godot-noa/tests/unity_platformer` imports a small Unity-style 2D platformer, builds it and plays it with a bot.
 Not yet: UI (uGUI/UI Toolkit scripts), assets as field types (Sprite, AudioClip, Material), SceneManager, `Physics`
 (3D) overlap helpers beyond what exists, async/await helpers, ScriptableObjects.
+
+### Assets in fields, ScriptableObjects, scenes (2026-12-27)
+
+- `.asset` files are imported one file at a time (`unity_asset` importer): the result is a `Resource` with meta
+  `unity_asset` = `{type, script, name, fields}`; references inside are `{__ref: asset, path}`. Binary files and files
+  above 16 MB become empty resources and are counted in the report. Memory use does not depend on the project size and an
+  interrupted import continues with the files that have no `.import` yet. `UnityAsset::read_guid(guid)` is the generic
+  reader other converters can use.
+- Fields of type `Sprite`, `Texture2D`, `AudioClip`, `Material` and `ScriptableObject` (also derived classes, one shared
+  instance per file) are filled from the imported resources. `AudioSource` and `SpriteRenderer` wrap the Godot nodes.
+- `SceneManager.LoadScene(name | index)`, `GetActiveScene`, `sceneLoaded`: the build list comes from
+  `unity_import/build_scenes` in `project.godot` (written from `EditorBuildSettings.asset`).
+- Shipping: the editor looks for the folder `unity_compat` next to the executable, one or two folders above it (so
+  `bin/godot...` inside the repository works) or in `GODOTN_UNITY_COMPAT`. A packaged editor must contain `unity_compat/`
+  (the two folders `UnityEngine.Core`, `UnityEngine.Godot`, `UnityEngine.UIElements` if present, `*.cs` files only).

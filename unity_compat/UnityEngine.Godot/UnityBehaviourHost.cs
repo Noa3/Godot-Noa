@@ -81,7 +81,7 @@ namespace UnityEngine
                 if (t == typeof(Vector2)) return new Vector2(F("x"), F("y"));
                 if (t == typeof(Quaternion)) return new Quaternion(F("x"), F("y"), F("z"), F("w", 1f));
                 if (t == typeof(Color)) return new Color(F("r", 1f), F("g", 1f), F("b", 1f), F("a", 1f));
-                if (d.ContainsKey("__ref")) return owner != null ? UnityScripts.ResolveReference(d, t, owner) : null;
+                if (d.ContainsKey("__ref")) return UnityScripts.ResolveReference(d, t, owner);
                 if (t == typeof(LayerMask)) return new LayerMask { value = d.ContainsKey("m_Bits") ? unchecked((int)System.Convert.ToUInt32(System.Convert.ToDouble(d["m_Bits"].Obj))) : 0 };
                 // A [Serializable] class or struct of the user's: fill its fields the same way.
                 if ((t.IsClass || (t.IsValueType && !t.IsPrimitive)) && t != typeof(string) && !typeof(Object).IsAssignableFrom(t) && t.GetConstructor(Type.EmptyTypes) != null || t.IsValueType && !t.IsPrimitive)

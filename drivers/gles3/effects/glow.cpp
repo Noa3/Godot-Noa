@@ -92,6 +92,7 @@ void Glow::_draw_screen_triangle() {
 void Glow::process_glow(GLuint p_source_color, Size2i p_size, const Glow::Level *p_glow_buffers, uint32_t p_view, bool p_use_multiview) {
 	ERR_FAIL_COND(p_source_color == 0);
 	ERR_FAIL_COND(p_glow_buffers[3].color == 0);
+	p_glow_buffers[0].output_color = 0;
 
 	// Reset some OpenGL state...
 	glDisable(GL_BLEND);
@@ -171,31 +172,30 @@ void Glow::process_glow(GLuint p_source_color, Size2i p_size, const Glow::Level 
 		// Every level has its own weight, like the glow levels of the other renderers: the result of a level is
 		// its weighted picture plus the upsampled result of the next smaller level. The smallest level has no
 		// result texture, it enters through the upsample scale.
-		for (int i = level_count - 2; i >= 0; i--) {
+		// A first level without weight adds nothing of its own: its result would only be the smooth upsample of the second level's, which the
+		// composite pass reads with linear filtering anyway. Leaving it out saves the most expensive upsample of the chain.
+		const int first_result_level = (level_weights[0] == 0.0f && level_count > 2) ? 1 : 0;
+		p_glow_buffers[0].output_color = p_glow_buffers[first_result_level].result_color;
+		for (int i = level_count - 2; i >= first_result_level; i--) {
 			const bool next_is_last = i + 1 == level_count - 1;
 
 			glDisable(GL_BLEND);
 			glBindFramebuffer(GL_FRAMEBUFFER, p_glow_buffers[i].result_fbo);
 			glViewport(0, 0, p_glow_buffers[i].size.x, p_glow_buffers[i].size.y);
-			if (!glow.shader.version_bind_shader(glow.shader_version, GlowShaderGLES3::MODE_SCALE, 0)) {
+			if (!glow.shader.version_bind_shader(glow.shader_version, GlowShaderGLES3::MODE_COMBINE, 0)) {
 				return;
 			}
 			glActiveTexture(GL_TEXTURE0);
 			glBindTexture(GL_TEXTURE_2D, p_glow_buffers[i].color);
-			glow.shader.version_set_uniform(GlowShaderGLES3::LEVEL_WEIGHT, level_weights[i], glow.shader_version, GlowShaderGLES3::MODE_SCALE);
-			_draw_screen_triangle();
-
-			glEnable(GL_BLEND);
-			glBlendFunc(GL_ONE, GL_ONE);
-			if (!glow.shader.version_bind_shader(glow.shader_version, GlowShaderGLES3::MODE_UPSAMPLE, 0)) {
-				return;
-			}
-			glActiveTexture(GL_TEXTURE0);
+			glActiveTexture(GL_TEXTURE1);
 			glBindTexture(GL_TEXTURE_2D, next_is_last ? p_glow_buffers[i + 1].color : p_glow_buffers[i + 1].result_color);
-			glow.shader.version_set_uniform(GlowShaderGLES3::PIXEL_SIZE, 1.0 / p_glow_buffers[i].size.x, 1.0 / p_glow_buffers[i].size.y, glow.shader_version, GlowShaderGLES3::MODE_UPSAMPLE);
-			glow.shader.version_set_uniform(GlowShaderGLES3::UPSAMPLE_SCALE, next_is_last ? level_weights[i + 1] : 1.0f, glow.shader_version, GlowShaderGLES3::MODE_UPSAMPLE);
+			glow.shader.version_set_uniform(GlowShaderGLES3::PIXEL_SIZE, 1.0 / p_glow_buffers[i].size.x, 1.0 / p_glow_buffers[i].size.y, glow.shader_version, GlowShaderGLES3::MODE_COMBINE);
+			glow.shader.version_set_uniform(GlowShaderGLES3::LEVEL_WEIGHT, level_weights[i], glow.shader_version, GlowShaderGLES3::MODE_COMBINE);
+			glow.shader.version_set_uniform(GlowShaderGLES3::UPSAMPLE_SCALE, next_is_last ? level_weights[i + 1] : 1.0f, glow.shader_version, GlowShaderGLES3::MODE_COMBINE);
 			_draw_screen_triangle();
-			glDisable(GL_BLEND);
+			glActiveTexture(GL_TEXTURE1);
+			glBindTexture(GL_TEXTURE_2D, 0);
+			glActiveTexture(GL_TEXTURE0);
 		}
 	} else {
 		// Now upsample

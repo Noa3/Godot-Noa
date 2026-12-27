@@ -75,6 +75,17 @@ construction:
   ambient light far too dark (a metal floor reflected black, water had no sky in it). Encode the colour at the end of
   `sky()` when running in Compatibility (Stage Kit's `stage_sky_day` and `stage_sky_studio` have an `encode_srgb` uniform).
 
+## Cost of the wide glow
+
+Passes per frame with seven levels: filter (half resolution, 5 reads), 6 downsamples, 12 blur passes (5 reads each, levels 1 to 6),
+6 combine passes (weighted level plus the 8 read upsample of the next smaller result). Savings that leave the picture the same:
+
+- The filter pass decodes its five reads with the polynomial of the scene shaders instead of `pow()` (15 `pow()` per pixel of a
+  half resolution frame). The glow of values above 1.0 is up to a few percent stronger than with the exact curve, closer to what the scene was lit with.
+- The weighted copy and the upsample of a level are one pass (they were two passes with blending before).
+- A first level with weight 0 (the default of a new Environment) is not upsampled at all: the composite pass reads the
+  result of the second level with linear filtering.
+
 ## Stage Kit
 
 `Stage` reads the setting. With it off, Stage keeps its workarounds (studio sky written at a quarter and
@@ -102,5 +113,5 @@ Expected: all identical except `spot`, which must differ (the spot shadow bias f
 
 ## Frame time
 
-`tests/compat_hdr_look/bench.sh <binary> [runs]` measures the median frame time of a sky, reflection and glow scene at
+`tests/compat_hdr_look/bench.sh <binary> [runs]` measures the median frame time (off and on alternate) of a sky, reflection and glow scene at
 1920x1080, vsync off, with `hdr_look` off and on. Run it on a real GPU; the result has never been measured on one.

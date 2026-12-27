@@ -65,7 +65,6 @@ Alter Mann (Projektkopf b51a879a0a, Forward+, 700x880, Flächenlichter, linear; 
 | 1,0 | 0,8 | 0,292 / 0,189 | 0,302 |
 | 1,0 | 1,0 | 0,473 / 0,303 | 0,302 |
 | 0,8 | 0 | 0,117 / 0,106 | 0,299 |
-| 0,8 | 1,0 (alte Abstimmung) | 0,170 / 0,113 | 0,299 |
 | 0,8 | Verdeckung aus | 0,401 / 0,249 | 0,300 |
 
 Mit 0,8 bei `hair_color` 1,0 trifft der Bart Mittel und Kontrast von Cycles (0,292 gegen 0,329, Streuung 0,189 gegen 0,194), ohne dass `hair_color` gehoben wird. Der Haaransatz (0,30 gegen 0,53) hängt nicht an der Verdeckung und bleibt: dort fehlen Strähnen (Mesh), nicht Streuung.

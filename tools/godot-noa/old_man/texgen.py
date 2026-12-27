@@ -254,7 +254,10 @@ def main():
     geo = "--geo" in argv   # Blender-base head: regions from geometry (no MakeHuman vertex groups)
     if geo:
         facez = z > ez - 0.045
-        lips = (((x / 0.031) ** 2 + ((y - my) / 0.0100) ** 2) < 1.0) & facez
+        _ax = np.abs(x) / 0.034                                # lens: both ends taper into the mouth corners, thinner upper lip
+        _cl = np.clip(1 - _ax ** 2, 0, 1) ** 0.7
+        _yc = my - 0.0004 - 0.0018 * _ax ** 2
+        lips = (_ax < 1) & ((y - _yc) < 0.0064 * _cl) & ((_yc - y) < 0.0100 * _cl) & facez
         lids = ((((np.abs(x) - ex) / 0.027) ** 2 + ((y - ey) / 0.0125) ** 2) < 1.0) & facez
         hl = ey + 0.082 + 0.016 * smooth(0.012, 0.05, np.abs(x)) * (1 - smooth(0.052, 0.078, np.abs(x))) - 0.046 * smooth(0.064, 0.088, np.abs(x))   # as hair.py
         scalp = ((y > hl - 0.010) | ((z < ez - 0.025) & (y > ey - 0.07))) & (z < ez + 0.10)
@@ -314,8 +317,8 @@ def main():
     lip_win = smooth(0.030, 0.022, np.abs(x)) * (smooth(my - 0.022, my - 0.004, y) * smooth(my + 0.022, my + 0.004, y))
     lip_win *= 1 - 0.8 * smooth(0.0035, 0.0, np.abs(y - my))
     lip_crease = np.zeros_like(H)   # same lines as a colour map: the creases are slightly darker and redder
-    for i in range(18):
-        xi = rng.uniform(-0.026, 0.026)
+    for i in range(34):
+        xi = rng.uniform(-0.027, 0.027)
         wob = 0.0012 * (nz1(8, 700 + i) - 0.5) * 2
         ln_ = facefront * lip_win * groove(np.abs(x - xi - wob), 0.0003, 0.5) * np.clip(nz1(6, 800 + i) * 2 - 0.2, 0, 1)
         H += ln_
@@ -331,7 +334,8 @@ def main():
         H += neck_win * groove(np.abs(y - yk), 0.0016, 1.3) * np.clip(nz1(25, 910 + k) * 2.0 - 0.1, 0, 1)
     neck_f = smooth(0.662, 0.50, y) * smooth(0.14, 0.05, np.abs(x))   # all around the neck (the earlier z factor had the wrong sign and left a light band at the front)  # neck region for the colour
     # general crepey fine wrinkles (aged skin): anisotropic noise that is weak on the scalp and lips
-    crepe = (ndi.gaussian_filter(rng.standard_normal((n, n)).astype(np.float32), (0.5 / mm_px, 0.25 / mm_px)))
+    _cr = rng.standard_normal((n, n)).astype(np.float32)   # isotropic: the old (0.5, 0.25) mm filter gave a vertical brushed grain on cheeks and forehead
+    crepe = ndi.gaussian_filter(_cr, 0.28 / mm_px) + 0.7 * ndi.gaussian_filter(_cr, 0.6 / mm_px) * 2.0
     H += 0.025 * crepe / (crepe.std() + 1e-6) * (1 - 0.35 * scalp_f) * (1 - 0.7 * lips_f)
     # orange-peel relief (about 0.8 to 1.6 mm cells): breaks up smooth cheeks and the nose
     def nz_xy(cell_x_mm, cell_y_mm, seed):
@@ -413,7 +417,9 @@ def main():
     # lips
     lipc = np.array([0.40, 0.23, 0.19], np.float32)
     lip_var = 0.9 + 0.2 * noise2d(n, 5 / mm_px, 31)
-    alb = alb * (1 - 0.7 * lips_f[..., None]) + lipc * lip_var[..., None] * 0.7 * lips_f[..., None]
+    lip_var = lip_var * (0.92 + 0.16 * noise2d(n, 1.6 / mm_px, 33, 2))
+    lip_w = lips_f * np.clip(0.50 + 0.30 * noise2d(n, 3.5 / mm_px, 34, 2) + 0.20 * np.exp(-(x / 0.012) ** 2) - 0.25 * smooth(0.020, 0.032, np.abs(x)), 0.2, 0.9)   # redder in the middle, paler and less uniform towards the corners
+    alb = alb * (1 - lip_w[..., None]) + lipc * lip_var[..., None] * lip_w[..., None]
     lc_ = np.clip(lip_crease / (lip_crease.max() + 1e-9), 0, 1) * (1 - 0.5 * smooth(0.0035, 0.0, np.abs(y - my)))
     alb *= 1 - 0.34 * lc_[..., None] * np.array([0.35, 0.8, 0.75], np.float32)
     del lip_crease, lc_
@@ -478,15 +484,15 @@ def main():
     # ---------------- normal / roughness / ao ----------------
     cav = ndi.gaussian_filter(H, 2.5 / mm_px) - H  # positive in grooves
     ao = 1 - np.clip(cav * 1.8, 0, 0.8)
-    rough = np.full((n, n), 0.52, np.float32)
+    rough = np.full((n, n), 0.58, np.float32)
     oily = smooth(0.04, 0.0, np.abs(x)) * smooth(ey - 0.03, ey + 0.0, y) * smooth(my + 0.0, ey - 0.03, y) * 0 + \
         smooth(0.028, 0.012, np.abs(x)) * smooth(ey + 0.09, ey + 0.05, y) * smooth(ey + 0.01, ey + 0.04, y)  # forehead centre
     oily += nose * 0.9 + cheek * 0.25
-    rough -= 0.12 * np.clip(oily, 0, 1)
+    rough -= 0.06 * np.clip(oily, 0, 1)   # was 0.12: forehead and nose read as wet plastic
     rough += 0.10 * beard + 0.06 * smooth(0.05, 0.1, ey + 0.03 - y) * (1 - lips_f)
     rough = rough - 0.09 * np.maximum(top_f, scalp_f) * (1 - beard)   # fine shine on the bald top
     rough = rough * (1 - lips_f) + 0.58 * lips_f
-    rough += 0.10 * smooth(0.1, 0.5, -H) + 0.16 * (noise2d(n, 6 / mm_px, 71, 3) - 0.5) + 0.06 * (noise2d(n, 1.2 / mm_px, 72, 2) - 0.5)
+    rough += 0.10 * smooth(0.1, 0.5, -H) + 0.26 * (noise2d(n, 6 / mm_px, 71, 3) - 0.5) + 0.10 * smooth(0.012, 0.0, np.minimum(np.abs(y - (ey - 0.020)), 0.05)) * facefront + 0.06 * (noise2d(n, 1.2 / mm_px, 72, 2) - 0.5)
     rough = np.clip(rough, 0.2, 0.8)
     nrm = height_to_normal(H, mm_px, 1.0)
     log("maps done")

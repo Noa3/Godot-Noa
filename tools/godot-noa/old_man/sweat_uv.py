@@ -44,7 +44,7 @@ def _plane_axes(d):
 
 def layout_uv2(co_b, q, size=SIZE, verbose=True):
     """Per-corner UV2 for the quads q (n,4) of the head (vertices co_b, Blender frame, z up, face towards -y).
-    Returns (uv (n*4, 2), island (n,) 0 = cylinder, 1 = crown, 2 = under nose / upper lip, 3 = left ear, 4 = right ear)."""
+    Returns (uv (n*4, 2), island (n,) 0 = cylinder, 1 = crown, 2 = under nose / upper lip, 3 = left ear, 4 = right ear, 5 = lips and chin)."""
     nq = len(q)
     P = co_b[q]                                                    # (n,4,3)
     c = P.mean(1)
@@ -61,8 +61,11 @@ def layout_uv2(co_b, q, size=SIZE, verbose=True):
     crown = (nrm[:, 2] > 0.62) & (c[:, 2] > 0.82)
     isl[crown] = 1
     dn = np.array([0.0, -0.5, -0.85]); dn /= np.linalg.norm(dn)
-    nose = (np.abs(c[:, 0]) < 0.034) & (c[:, 2] > 0.714) & (c[:, 2] < 0.750) & (c[:, 1] < -0.130) & ((nrm @ dn) > 0.45)
+    nose = (np.abs(c[:, 0]) < 0.052) & (c[:, 2] > 0.712) & (c[:, 2] < 0.752) & (c[:, 1] < -0.120) & ((nrm @ dn) > 0.20)   # v20: wider, takes the nose flanks and the nasolabial folds
     isl[nose & ~crown] = 2
+    dl = np.array([0.0, -0.93, -0.37]); dl /= np.linalg.norm(dl)
+    lipchin = (np.abs(c[:, 0]) < 0.046) & (c[:, 2] > 0.640) & (c[:, 2] <= 0.712) & (c[:, 1] < -0.115) & ((nrm @ dl) > 0.25)   # lips and chin as one island, seen from the front and slightly below
+    isl[lipchin & (isl == 0)] = 5
     ear = (np.abs(c[:, 0]) > 0.066) & (np.abs(nrm[:, 0]) > 0.5) & (c[:, 1] > -0.060) & (c[:, 1] < 0.012) & (c[:, 2] > 0.725) & (c[:, 2] < 0.815)
     isl[ear & (isl == 0) & (c[:, 0] > 0)] = 3
     isl[ear & (isl == 0) & (c[:, 0] < 0)] = 4
@@ -73,7 +76,7 @@ def layout_uv2(co_b, q, size=SIZE, verbose=True):
     # planar islands, packed left to right in the strip above the cylinder (rows 0 .. (1-STRIP)*size)
     strip_px = (1 - STRIP) * size - 12
     x0 = 6.0
-    for k, axis, dens_mm in ((1, (0.0, 0.0, 1.0), 0.21), (2, tuple(dn), 0.10), (3, (1.0, 0.0, 0.0), 0.15), (4, (-1.0, 0.0, 0.0), 0.15)):
+    for k, axis, dens_mm in ((1, (0.0, 0.0, 1.0), 0.21), (2, tuple(dn), 0.11), (5, tuple(dl), 0.12), (3, (1.0, 0.0, 0.0), 0.15), (4, (-1.0, 0.0, 0.0), 0.15)):
         m = isl == k
         if not m.any():
             continue

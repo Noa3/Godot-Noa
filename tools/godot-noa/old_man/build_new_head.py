@@ -113,7 +113,7 @@ def main():
     er = bcm.make_eye("Eye_R", Vector(eR), radius=eye_r)
     hair_objs = []
     if "--no-hair" not in argv:
-        for nm, (hv, hf, huv, hcol) in hair_mod.build_all(gv, tr, jp, lashes, beard_style="stubble" if "--stubble" in argv else "full", beard_density=float(argv[argv.index("--beard-density") + 1]) if "--beard-density" in argv else 1.4).items():
+        for nm, (hv, hf, huv, hcol) in hair_mod.build_all(gv, tr, jp, lashes, beard_style="stubble" if "--stubble" in argv else "full", beard_density=float(argv[argv.index("--beard-density") + 1]) if "--beard-density" in argv else 1.7).items():
             bv = g2b(hv)
             me = bpy.data.meshes.new(nm)
             me.from_pydata(bv.tolist(), [], hf.tolist())

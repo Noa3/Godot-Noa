@@ -80,7 +80,7 @@ def skin_with_textures(d):
         dh = tile("skin_detail_height.png")
     bump = nt.nodes.new("ShaderNodeBump"); bump.inputs["Distance"].default_value = 0.00024; bump.inputs["Strength"].default_value = 1.0
     nt.links.new(dh.outputs["Color" if dh.bl_idname == "ShaderNodeTexImage" else "Value"], bump.inputs["Height"]); nt.links.new(nmn.outputs["Normal"], bump.inputs["Normal"])
-    nt.links.new(bump.outputs["Normal"], b.inputs["Normal"])
+    nt.links.new((nmn if "--nodetail" in argv else bump).outputs["Normal"], b.inputs["Normal"])   # --nodetail: baked normal map only (diagnosis)
     b.inputs["Subsurface Weight"].default_value = 0.0 if "--nosss" in argv else 0.7
     if os.path.exists(os.path.join(d, "skin_sss.png")) and "--nosss" not in argv:
         # the same per-region scattering mask the engine uses (thin lids and the eye corners scatter little)

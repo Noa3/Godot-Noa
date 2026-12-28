@@ -31,4 +31,4 @@ Assertions: `assert_true`, `assert_false`, `assert_eq`, `assert_ne`, `assert_alm
 godot --headless --path <project> -s res://addons/test_framework/cli.gd -- --dir=res://tests --junit=user://results.xml --filter=player
 ```
 
-Prints one line per test and a summary. Exit code 1 if a test failed. Own code, written from the documented behavior of unit test frameworks in general.
+Searches subfolders too. Prints one line per test and a summary. Exit code 1 if a test failed, 2 if no test was found. Own code, written from the documented behavior of unit test frameworks in general.

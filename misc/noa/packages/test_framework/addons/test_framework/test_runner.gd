@@ -30,7 +30,7 @@ static func find_scripts(dir_path: String) -> PackedStringArray:
 		if entry.begins_with("."):
 			continue
 		var path := dir_path.path_join(entry)
-		if da.current_is_dir() and DirAccess.dir_exists_absolute(path):
+		if DirAccess.dir_exists_absolute(path):
 			found.append_array(find_scripts(path))
 		elif entry.ends_with(".gd") and (entry.begins_with("test_") or entry.ends_with("_test.gd")):
 			found.append(path)

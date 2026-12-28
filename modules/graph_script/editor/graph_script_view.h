@@ -120,6 +120,7 @@ class GraphScriptView : public VBoxContainer {
 	LineEdit *new_value_edit = nullptr;
 	Label *new_value_label = nullptr;
 	CheckBox *new_export_check = nullptr;
+	Label *new_info_label = nullptr;
 	Label *new_error_label = nullptr;
 	GraphScriptAddDialog *add_dialog = nullptr;
 	// Set when the Add menu was opened by pulling a wire into empty space: the node the wire

@@ -1041,6 +1041,23 @@ void GraphScriptView::_new_menu_pressed(int p_id) {
 			new_dialog->set_title(vformat(TTR("New Parameter for %s"), current->name));
 			break;
 	}
+	switch (new_kind) {
+		case NEW_FUNCTION:
+			new_info_label->set_text(TTR("Adds a function at the end of the script."));
+			break;
+		case NEW_VARIABLE:
+			new_info_label->set_text(TTR("Adds a variable below the other variables of the script."));
+			break;
+		case NEW_SIGNAL:
+			new_info_label->set_text(TTR("Adds a signal at the top of the script."));
+			break;
+		case NEW_CONSTANT:
+			new_info_label->set_text(TTR("Adds a constant at the top of the script."));
+			break;
+		case NEW_PARAMETER:
+			new_info_label->set_text(vformat(TTR("Adds a parameter to %s. Calls of the function are not changed."), current->name));
+			break;
+	}
 	new_type_label->set_text(new_kind == NEW_FUNCTION ? TTR("Return type:") : TTR("Type:"));
 	new_type_edit->set_placeholder(new_kind == NEW_FUNCTION ? TTR("optional, for example int") : TTR("optional, for example float"));
 	new_parameters_edit->set_placeholder(new_kind == NEW_SIGNAL ? TTR("optional, for example amount: int") : TTR("optional, for example delta: float"));
@@ -1145,7 +1162,7 @@ void GraphScriptView::_new_confirmed() {
 					last = line;
 				}
 			}
-			_fail(vformat(TTR("Added parameter %s. These calls do not pass it yet and need an argument (script lines): %s. Calls from other scripts are not checked. Undo with Ctrl+Z in the script editor."), name, lines_text));
+			_fail(vformat(TTR("Added parameter %s. These calls need an argument now (script lines %s). Calls from other scripts are not checked."), name, lines_text));
 		} break;
 	}
 }
@@ -1311,6 +1328,7 @@ GraphScriptView::GraphScriptView() {
 
 	new_button = memnew(MenuButton);
 	new_button->set_text(TTR("New"));
+	new_button->set_flat(false);
 	new_button->set_tooltip_text(TTR("Create a new function or variable in the script"));
 	new_button->set_disabled(true);
 	new_button->get_popup()->add_item(TTR("Function..."), 0);
@@ -1403,6 +1421,10 @@ GraphScriptView::GraphScriptView() {
 
 	VBoxContainer *new_box = memnew(VBoxContainer);
 	new_dialog->add_child(new_box);
+	new_info_label = memnew(Label);
+	new_info_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	new_info_label->set_custom_minimum_size(Size2(440, 0) * EDSCALE);
+	new_box->add_child(new_info_label);
 	GridContainer *new_grid = memnew(GridContainer);
 	new_grid->set_columns(2);
 	new_box->add_child(new_grid);

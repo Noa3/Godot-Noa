@@ -405,6 +405,7 @@ void GraphScriptView::_update_buttons() {
 	code_button->set_disabled(!(node && node->range.is_valid()));
 	add_button->set_disabled(_get_current_function() == nullptr);
 	new_button->set_disabled(script_path.is_empty() || !result.errors.is_empty());
+	new_button->get_popup()->set_item_disabled(new_button->get_popup()->get_item_index(NEW_PARAMETER), _get_current_function() == nullptr);
 
 	TextEdit *te = _find_text_edit();
 	undo_button->set_disabled(!te || !te->has_undo());
@@ -712,10 +713,9 @@ void GraphScriptView::_add_for_wire(int p_node, int p_port) {
 			fitting.push_back(made);
 		}
 	}
-	if (GraphScriptClassMembers::has_members(out.type)) {
-		// The methods and properties of the value's own class come with it.
-		GraphScriptClassMembers::collect(out.type, value_text, fitting);
-	}
+	// The methods and properties of the value's own class come with it, for scripts with a
+	// class_name also what the script defines.
+	GraphScriptNodes::collect_class_members(GraphScriptClassMembers::get_base_type(out.type), value_text, script_path, fitting);
 	if (fitting.is_empty()) {
 		_fail(TTR("Nothing in the Add menu takes this value."));
 		return;
@@ -994,6 +994,9 @@ void GraphScriptView::_add_pressed() {
 	add_from_flow = false;
 	Vector<GraphScriptNodeEntry> entries = GraphScriptNodes::get_builtin_entries();
 	GraphScriptNodes::collect_project(script_path, source_text, entries);
+	// What the script inherits: the functions and variables of the classes it extends and
+	// the methods and properties of the engine class at the end of the chain.
+	GraphScriptNodes::collect_class_members(result.extends_class, String(), script_path, entries);
 	add_dialog->popup_entries(entries);
 }
 
@@ -1013,16 +1016,43 @@ void GraphScriptView::_add_picked(const String &p_code, bool p_custom) {
 // the script, the variable block), checked like every other edit.
 
 void GraphScriptView::_new_menu_pressed(int p_id) {
-	new_kind = p_id == 0 ? NEW_FUNCTION : NEW_VARIABLE;
-	const bool is_function = new_kind == NEW_FUNCTION;
-	new_dialog->set_title(is_function ? TTR("New Function") : TTR("New Variable"));
-	new_type_label->set_text(is_function ? TTR("Return type:") : TTR("Type:"));
-	new_type_edit->set_placeholder(is_function ? TTR("optional, for example int") : TTR("optional, for example float"));
-	new_parameters_label->set_visible(is_function);
-	new_parameters_edit->set_visible(is_function);
-	new_value_label->set_visible(!is_function);
-	new_value_edit->set_visible(!is_function);
-	new_export_check->set_visible(!is_function);
+	new_kind = (NewKind)p_id;
+	const GraphScriptFunction *current = _get_current_function();
+	if (new_kind == NEW_PARAMETER && !current) {
+		return;
+	}
+	const bool has_type = new_kind != NEW_SIGNAL;
+	const bool has_parameters = new_kind == NEW_FUNCTION || new_kind == NEW_SIGNAL;
+	const bool has_value = new_kind == NEW_VARIABLE || new_kind == NEW_CONSTANT || new_kind == NEW_PARAMETER;
+	switch (new_kind) {
+		case NEW_FUNCTION:
+			new_dialog->set_title(TTR("New Function"));
+			break;
+		case NEW_VARIABLE:
+			new_dialog->set_title(TTR("New Variable"));
+			break;
+		case NEW_SIGNAL:
+			new_dialog->set_title(TTR("New Signal"));
+			break;
+		case NEW_CONSTANT:
+			new_dialog->set_title(TTR("New Constant"));
+			break;
+		case NEW_PARAMETER:
+			new_dialog->set_title(vformat(TTR("New Parameter for %s"), current->name));
+			break;
+	}
+	new_type_label->set_text(new_kind == NEW_FUNCTION ? TTR("Return type:") : TTR("Type:"));
+	new_type_edit->set_placeholder(new_kind == NEW_FUNCTION ? TTR("optional, for example int") : TTR("optional, for example float"));
+	new_parameters_edit->set_placeholder(new_kind == NEW_SIGNAL ? TTR("optional, for example amount: int") : TTR("optional, for example delta: float"));
+	new_value_label->set_text(new_kind == NEW_VARIABLE ? TTR("Initial value:") : (new_kind == NEW_CONSTANT ? TTR("Value:") : TTR("Default value:")));
+	new_value_edit->set_placeholder(new_kind == NEW_CONSTANT ? TTR("for example 10") : (new_kind == NEW_PARAMETER ? TTR("optional, calls without it keep working") : TTR("optional, for example 1.5")));
+	new_type_label->set_visible(has_type);
+	new_type_edit->set_visible(has_type);
+	new_parameters_label->set_visible(has_parameters);
+	new_parameters_edit->set_visible(has_parameters);
+	new_value_label->set_visible(has_value);
+	new_value_edit->set_visible(has_value);
+	new_export_check->set_visible(new_kind == NEW_VARIABLE);
 	new_name_edit->clear();
 	new_type_edit->clear();
 	new_parameters_edit->clear();
@@ -1041,17 +1071,37 @@ void GraphScriptView::_new_confirmed() {
 		return;
 	}
 	const String name = new_name_edit->get_text().strip_edges();
-	const bool is_function = new_kind == NEW_FUNCTION;
+	const String type = new_type_edit->get_text();
+	const String parameters = new_parameters_edit->get_text();
+	const String value = new_value_edit->get_text();
 	GraphScriptChange change;
 	String new_source;
 	String error;
-	bool ok;
-	if (is_function) {
-		ok = GraphScriptEdit::plan_add_function(current, name, new_parameters_edit->get_text(), new_type_edit->get_text(), change, error) &&
-				GraphScriptEdit::check_change(current, change, new_source, error, GraphScriptEdit::ADDITION_FUNCTION, name);
-	} else {
-		ok = GraphScriptEdit::plan_add_variable(current, name, new_type_edit->get_text(), new_value_edit->get_text(), new_export_check->is_pressed(), change, error) &&
-				GraphScriptEdit::check_change(current, change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, name);
+	bool ok = false;
+	int broken_calls = 0;
+	Vector<int> call_lines;
+	switch (new_kind) {
+		case NEW_FUNCTION:
+			ok = GraphScriptEdit::plan_add_function(current, name, parameters, type, change, error) &&
+					GraphScriptEdit::check_change(current, change, new_source, error, GraphScriptEdit::ADDITION_FUNCTION, name);
+			break;
+		case NEW_VARIABLE:
+			ok = GraphScriptEdit::plan_add_variable(current, name, type, value, new_export_check->is_pressed(), change, error) &&
+					GraphScriptEdit::check_change(current, change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, name);
+			break;
+		case NEW_SIGNAL:
+			ok = GraphScriptEdit::plan_add_signal(current, name, parameters, change, error) &&
+					GraphScriptEdit::check_change(current, change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, name);
+			break;
+		case NEW_CONSTANT:
+			ok = GraphScriptEdit::plan_add_constant(current, name, type, value, change, error) &&
+					GraphScriptEdit::check_change(current, change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, name);
+			break;
+		case NEW_PARAMETER: {
+			const GraphScriptFunction *func = _get_current_function();
+			ok = func && GraphScriptEdit::plan_add_parameter(current, *func, name, type, value, change, broken_calls, call_lines, error) &&
+					GraphScriptEdit::check_change(current, change, new_source, error, GraphScriptEdit::ADDITION_NONE, String(), broken_calls);
+		} break;
 	}
 	if (!ok) {
 		// Stay in the dialog so the input can be corrected.
@@ -1059,14 +1109,45 @@ void GraphScriptView::_new_confirmed() {
 		return;
 	}
 	new_dialog->hide();
-	if (!_apply_change(change, new_source, false)) {
-		return;
-	}
-	if (is_function) {
+	if (new_kind == NEW_FUNCTION) {
 		select_after_reload = name;
 	}
+	if (!_apply_change(change, new_source, false)) {
+		select_after_reload = String();
+		return;
+	}
 	_reload();
-	_set_status(vformat(is_function ? TTR("Created function %s at the end of the script. Undo with Ctrl+Z in the script editor, save with Ctrl+S.") : TTR("Created variable %s. Undo with Ctrl+Z in the script editor, save with Ctrl+S."), name), false);
+
+	switch (new_kind) {
+		case NEW_FUNCTION:
+			_set_status(vformat(TTR("Created function %s at the end of the script. Undo with Ctrl+Z in the script editor, save with Ctrl+S."), name), false);
+			break;
+		case NEW_VARIABLE:
+			_set_status(vformat(TTR("Created variable %s. Undo with Ctrl+Z in the script editor, save with Ctrl+S."), name), false);
+			break;
+		case NEW_SIGNAL:
+			_set_status(vformat(TTR("Created signal %s. Undo with Ctrl+Z in the script editor, save with Ctrl+S."), name), false);
+			break;
+		case NEW_CONSTANT:
+			_set_status(vformat(TTR("Created constant %s. Undo with Ctrl+Z in the script editor, save with Ctrl+S."), name), false);
+			break;
+		case NEW_PARAMETER: {
+			if (broken_calls == 0) {
+				_set_status(vformat(TTR("Added parameter %s. Undo with Ctrl+Z in the script editor, save with Ctrl+S."), name), false);
+				break;
+			}
+			// Several calls in one line are listed once.
+			String lines_text;
+			int last = -1;
+			for (int line : call_lines) {
+				if (line != last) {
+					lines_text += (lines_text.is_empty() ? String() : ", ") + itos(line);
+					last = line;
+				}
+			}
+			_fail(vformat(TTR("Added parameter %s. These calls do not pass it yet and need an argument (script lines): %s. Calls from other scripts are not checked. Undo with Ctrl+Z in the script editor."), name, lines_text));
+		} break;
+	}
 }
 
 void GraphScriptView::_undo() {
@@ -1234,6 +1315,10 @@ GraphScriptView::GraphScriptView() {
 	new_button->set_disabled(true);
 	new_button->get_popup()->add_item(TTR("Function..."), 0);
 	new_button->get_popup()->add_item(TTR("Variable..."), 1);
+	new_button->get_popup()->add_item(TTR("Signal..."), NEW_SIGNAL);
+	new_button->get_popup()->add_item(TTR("Constant..."), NEW_CONSTANT);
+	new_button->get_popup()->add_separator();
+	new_button->get_popup()->add_item(TTR("Parameter for the Shown Function..."), NEW_PARAMETER);
 	new_button->get_popup()->connect("id_pressed", callable_mp(this, &GraphScriptView::_new_menu_pressed));
 	toolbar->add_child(new_button);
 

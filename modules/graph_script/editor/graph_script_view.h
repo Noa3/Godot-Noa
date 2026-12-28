@@ -86,6 +86,9 @@ class GraphScriptView : public VBoxContainer {
 	enum NewKind {
 		NEW_FUNCTION,
 		NEW_VARIABLE,
+		NEW_SIGNAL,
+		NEW_CONSTANT,
+		NEW_PARAMETER, // For the function that is shown.
 	};
 	NewKind new_kind = NEW_FUNCTION;
 	String select_after_reload; // Function to show after the next reload (a function just created).

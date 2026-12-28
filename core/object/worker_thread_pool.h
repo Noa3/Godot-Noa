@@ -61,6 +61,8 @@ private:
 	};
 
 	// Group scheduling: aim for this many batches per worker, and never claim more than the cap in one go.
+	// A thread runs the elements of its batch one after the other, so an element that waits for another element of the same
+	// group can block for good (documented in WorkerThreadPool.xml).
 	static const uint32_t GROUP_BATCHES_PER_WORKER = 16;
 	static const uint32_t GROUP_MAX_BATCH = 1024;
 

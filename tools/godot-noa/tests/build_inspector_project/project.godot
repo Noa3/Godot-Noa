@@ -1,0 +1,9 @@
+; Engine configuration file.
+; Test project for tools/godot-noa/test_build_inspector.py (Godot-Noa: Build Size Inspector).
+
+config_version=5
+
+[application]
+
+config/name="BuildInspectorTest"
+run/main_scene="res://main.tscn"

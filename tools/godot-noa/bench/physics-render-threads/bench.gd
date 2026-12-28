@@ -18,6 +18,7 @@ var tracer: Object
 var camera: Camera3D
 
 var elapsed := 0.0
+var drawn_at_start := -1
 var frame_ms: PackedFloat64Array = []
 var steps: PackedFloat64Array = []
 var physics_ms_sum := 0.0
@@ -47,6 +48,10 @@ func _ready() -> void:
 			warmup = float(arg.get_slice("=", 1))
 		elif arg.begins_with("--bodies="):
 			body_count = int(arg.get_slice("=", 1))
+	if DisplayServer.get_name() != "headless":
+		# A hidden or covered window can get no frame callbacks from the compositor and is then throttled or not drawn.
+		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP, true)
+		DisplayServer.window_move_to_foreground()
 	_build_3d()
 	_build_2d()
 	_build_modules()
@@ -195,6 +200,8 @@ func _process(delta: float) -> void:
 	elapsed += delta
 	if elapsed < warmup:
 		return
+	if drawn_at_start < 0:
+		drawn_at_start = Engine.get_frames_drawn()
 	frame_ms.append(delta * 1000.0)
 	physics_ms_sum += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
 	process_ms_sum += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
@@ -256,7 +263,12 @@ func _finish() -> void:
 	var sorted := frame_ms.duplicate()
 	sorted.sort()
 	var s3 := _smooth(steps)
+	# Frames that were really drawn; below 1.0 means the window was throttled or hidden and the timings are not valid.
+	var headless := DisplayServer.get_name() == "headless"
+	var drawn := Engine.get_frames_drawn() - drawn_at_start
 	var result := {
+		"display": DisplayServer.get_name(),
+		"drawn_ratio": 1.0 if headless else snappedf(float(drawn) / maxf(frame_ms.size(), 1.0), 0.001),
 		"frames": frame_ms.size(),
 		"fps": snappedf(frame_ms.size() / (seconds), 0.1),
 		"frame_ms_avg": snappedf(_mean(frame_ms), 0.001),

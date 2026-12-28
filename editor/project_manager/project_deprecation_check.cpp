@@ -137,6 +137,114 @@ bool _is_identifier_char(char32_t p_char) {
 	return is_ascii_alphanumeric_char(p_char) || p_char == '_';
 }
 
+void _skip_spaces(const String &p_text, int &r_index) {
+	while (r_index < p_text.length() && (p_text[r_index] == ' ' || p_text[r_index] == '\t')) {
+		r_index++;
+	}
+}
+
+// Reads the identifier at r_index and moves behind it.
+String _read_word(const String &p_text, int &r_index) {
+	const int start = r_index;
+	while (r_index < p_text.length() && _is_identifier_char(p_text[r_index])) {
+		r_index++;
+	}
+	return p_text.substr(start, r_index - start);
+}
+
+// Position of a whole word, or -1.
+int _find_word(const String &p_text, const String &p_word, int p_from) {
+	int at = p_text.find(p_word, p_from);
+	while (at >= 0) {
+		const bool left_ok = at == 0 || !_is_identifier_char(p_text[at - 1]);
+		const int right = at + p_word.length();
+		const bool right_ok = right >= p_text.length() || !_is_identifier_char(p_text[right]);
+		if (left_ok && right_ok) {
+			return at;
+		}
+		at = p_text.find(p_word, at + 1);
+	}
+	return -1;
+}
+
+// The source with the text of strings and comments replaced by spaces (new lines and positions stay), so that
+// names inside them are never found. GDScript: "#" comments and """ / ' ' ' blocks. C#: "//" and "/* */".
+String _blank_strings_and_comments(const String &p_text, bool p_is_cs) {
+	String out;
+	const int length = p_text.length();
+	char32_t quote = 0; // The quote that closes the current string.
+	bool triple = false;
+	bool line_comment = false;
+	bool block_comment = false;
+	for (int i = 0; i < length; i++) {
+		const char32_t c = p_text[i];
+		const char32_t next = i + 1 < length ? p_text[i + 1] : 0;
+		if (c == '\n') {
+			out += c;
+			line_comment = false;
+			if (quote && !triple) {
+				quote = 0; // An unclosed single-line string ends with the line.
+			}
+			continue;
+		}
+		if (line_comment || block_comment || quote) {
+			if (block_comment && c == '*' && next == '/') {
+				out += "  ";
+				i++;
+				block_comment = false;
+				continue;
+			}
+			if (quote) {
+				if (c == '\\' && next != '\n') {
+					out += "  ";
+					i++;
+					continue;
+				}
+				if (c == quote) {
+					if (triple) {
+						if (next == quote && i + 2 < length && p_text[i + 2] == quote) {
+							out += "   ";
+							i += 2;
+							quote = 0;
+							triple = false;
+							continue;
+						}
+					} else {
+						out += ' ';
+						quote = 0;
+						continue;
+					}
+				}
+			}
+			out += ' ';
+			continue;
+		}
+		if ((!p_is_cs && c == '#') || (p_is_cs && c == '/' && next == '/')) {
+			line_comment = true;
+			out += ' ';
+			continue;
+		}
+		if (p_is_cs && c == '/' && next == '*') {
+			block_comment = true;
+			out += ' ';
+			continue;
+		}
+		if (c == '"' || (!p_is_cs && c == '\'')) {
+			quote = c;
+			triple = !p_is_cs && next == c && i + 2 < length && p_text[i + 2] == c;
+			if (triple) {
+				out += "   ";
+				i += 2;
+			} else {
+				out += ' ';
+			}
+			continue;
+		}
+		out += c;
+	}
+	return out;
+}
+
 // True when p_class is p_ancestor or derives from it.
 bool _derives_from(const StringName &p_class, const StringName &p_ancestor) {
 	return p_class == p_ancestor || (ClassDB::class_exists(p_class) && ClassDB::is_parent_class(p_class, p_ancestor));
@@ -174,50 +282,162 @@ void ProjectDeprecationCheck::check(const Input &p_input, const Vector<Member> &
 		finding.uses.push_back({ p_file, p_line });
 	};
 
-	// Scripts.
+	// What each script extends, to find the engine class behind a chain of the project's own classes.
+	HashMap<String, String> extends_of_path; // Project-relative path -> extends target.
+	HashMap<String, String> extends_of_name; // class_name / C# class name -> extends target.
+	HashMap<String, String> source_by_path; // Blanked source of every script, filled in the first pass.
 	for (const String &rel : p_input.scripts) {
-		const String ext = rel.get_extension().to_lower();
-		const bool is_cs = ext == "cs";
+		const bool is_cs = rel.get_extension().to_lower() == "cs";
 		Ref<FileAccess> file = FileAccess::open(p_input.project_path.path_join(rel), FileAccess::READ);
 		if (file.is_null() || file->get_length() > MAX_SCRIPT_SIZE) {
 			continue;
 		}
-		const String text = file->get_as_text();
+		const String code = _blank_strings_and_comments(file->get_as_text(), is_cs);
+		source_by_path[rel] = code;
+
+		String class_name;
+		String extends_target;
+		if (is_cs) {
+			// First "class Name : Base".
+			const int at = _find_word(code, "class", 0);
+			if (at >= 0) {
+				int i = at + 5;
+				_skip_spaces(code, i);
+				const String name = _read_word(code, i);
+				_skip_spaces(code, i);
+				if (i < code.length() && code[i] == ':') {
+					i++;
+					_skip_spaces(code, i);
+					class_name = name;
+					extends_target = _read_word(code, i);
+				}
+			}
+		} else {
+			for (const String &line : code.split("\n", true)) {
+				int i = 0;
+				if (line.begins_with("class_name ")) {
+					i = 11;
+					_skip_spaces(line, i);
+					class_name = _read_word(line, i);
+					_skip_spaces(line, i);
+				}
+				if (line.substr(i).begins_with("extends ")) {
+					i += 8;
+					_skip_spaces(line, i);
+					// A path was blanked with its quotes, so nothing is left to read: take it from the original text.
+					extends_target = _read_word(line, i);
+					if (extends_target.is_empty()) {
+						extends_target = "?path";
+					}
+					break;
+				}
+			}
+			// A path after "extends" needs the unblanked text.
+			if (extends_target == "?path") {
+				extends_target = String();
+				for (const String &line : file->get_as_text().split("\n", true)) {
+					if (line.begins_with("extends ") || line.contains(" extends \"")) {
+						const int q = line.find_char('"');
+						const int q2 = q >= 0 ? line.find_char('"', q + 1) : -1;
+						if (q >= 0 && q2 > q) {
+							extends_target = line.substr(q + 1, q2 - q - 1);
+						}
+						break;
+					}
+				}
+			}
+		}
+		extends_of_path[rel] = extends_target;
+		if (!class_name.is_empty()) {
+			extends_of_name[class_name] = extends_target;
+		}
+	}
+
+	// The engine class a script derives from, or an empty string when the chain leaves the project or is unknown.
+	const auto native_base = [&](const String &p_rel) {
+		String target = extends_of_path.has(p_rel) ? extends_of_path[p_rel] : String();
+		for (int depth = 0; depth < 16 && !target.is_empty(); depth++) {
+			if (ClassDB::class_exists(target)) {
+				return target;
+			}
+			if (extends_of_name.has(target)) {
+				target = extends_of_name[target];
+			} else if (target.begins_with("res://") && extends_of_path.has(target.trim_prefix("res://"))) {
+				target = extends_of_path[target.trim_prefix("res://")];
+			} else {
+				break;
+			}
+		}
+		return String();
+	};
+
+	// Scripts.
+	for (const String &rel : p_input.scripts) {
+		if (!source_by_path.has(rel)) {
+			continue;
+		}
+		const bool is_cs = rel.get_extension().to_lower() == "cs";
+		const String &code = source_by_path[rel];
+		const String base_class = native_base(rel);
 
 		// Classes the file names, to decide whether a member name can belong to a deprecated one.
 		HashSet<String> named_classes;
-		String extends_class;
-		{
+		if (!base_class.is_empty()) {
+			named_classes.insert(base_class);
+		}
+		// Names the file declares itself (variables, parameters, signals...): a bare use of one of them is the script's
+		// own, not an inherited member. A "func" is not counted: defining a deprecated virtual method is a use of it.
+		HashSet<String> declared;
+		const Vector<String> lines = code.split("\n", true);
+		for (const String &line : lines) {
+			String previous;
+			int previous_end = 0;
 			int i = 0;
-			while (i < text.length()) {
-				if (!_is_identifier_char(text[i])) {
+			while (i < line.length()) {
+				if (!_is_identifier_char(line[i])) {
 					i++;
 					continue;
 				}
-				int end = i;
-				while (end < text.length() && _is_identifier_char(text[end])) {
-					end++;
-				}
-				const String word = text.substr(i, end - i);
+				const int word_start = i;
+				const String word = _read_word(line, i);
 				if (is_ascii_upper_case(word[0]) && ClassDB::class_exists(word)) {
 					named_classes.insert(word);
 				}
-				if (word == "extends" && extends_class.is_empty()) {
-					int j = end;
-					while (j < text.length() && (text[j] == ' ' || text[j] == '\t')) {
-						j++;
+				// C#: "Type Name" (only spaces between) declares Name, except after keywords that take an expression.
+				if (is_cs && !previous.is_empty() && previous != "return" && previous != "new" && previous != "throw" && previous != "await" && previous != "in" && previous != "is" && previous != "as" && previous != "case" && previous != "else" && previous != "using") {
+					bool only_spaces = true;
+					for (int k = previous_end; k < word_start; k++) {
+						if (line[k] != ' ' && line[k] != '\t') {
+							only_spaces = false;
+						}
 					}
-					int k = j;
-					while (k < text.length() && _is_identifier_char(text[k])) {
-						k++;
+					if (only_spaces) {
+						declared.insert(word);
 					}
-					extends_class = text.substr(j, k - j);
 				}
-				i = end;
+				if (!is_cs && (previous == "var" || previous == "const" || previous == "signal" || previous == "enum" || previous == "class" || previous == "for")) {
+					declared.insert(word);
+				}
+				previous = word;
+				previous_end = i;
 			}
-		}
-		if (!extends_class.is_empty() && ClassDB::class_exists(extends_class)) {
-			named_classes.insert(extends_class);
+			if (!is_cs) {
+				const String trimmed = line.strip_edges(true, false);
+				if (trimmed.begins_with("func ") || trimmed.begins_with("static func ")) {
+					const int open = line.find_char('(');
+					const int close = line.rfind_char(')');
+					if (open >= 0 && close > open) {
+						int j = open + 1;
+						while (j < close) {
+							if (_is_identifier_char(line[j])) {
+								declared.insert(_read_word(line, j));
+							} else {
+								j++;
+							}
+						}
+					}
+				}
+			}
 		}
 		const auto plausible = [&](const Member &p_member) {
 			for (const String &named : named_classes) {
@@ -229,43 +449,69 @@ void ProjectDeprecationCheck::check(const Input &p_input, const Vector<Member> &
 		};
 
 		const HashMap<String, Vector<int>> &names = is_cs ? cs_names : gd_names;
-		const Vector<String> lines = text.split("\n", true);
 		for (int l = 0; l < lines.size(); l++) {
 			const String &line = lines[l];
-			const String trimmed = line.strip_edges(true, false);
-			if (trimmed.begins_with(is_cs ? "//" : "#")) {
-				continue;
-			}
 			int i = 0;
 			while (i < line.length()) {
 				if (!_is_identifier_char(line[i])) {
 					i++;
 					continue;
 				}
-				int end = i;
-				while (end < line.length() && _is_identifier_char(line[end])) {
-					end++;
-				}
-				const String word = line.substr(i, end - i);
-				const bool after_dot = i > 0 && line[i - 1] == '.';
-				// Class.CONSTANT: the class name stands in front of the dot.
+				const int start = i;
+				const String word = _read_word(line, i);
+				const int end = i;
 				HashMap<String, Vector<int>>::ConstIterator it = names.find(word);
-				if (it && (after_dot || (!is_cs && !extends_class.is_empty() && end < line.length() && line[end] == '('))) {
-					for (int index : it->value) {
-						const Member &member = p_members[index];
-						if (member.kind == "constant") {
-							if (after_dot && i >= member.class_name.length() + 1 && line.substr(i - member.class_name.length() - 1, member.class_name.length()) == member.class_name) {
-								add_use(index, rel, l + 1);
-							}
-						} else if (plausible(member)) {
-							// Without a dot only a call in a script that extends the class counts.
-							if (after_dot || (end < line.length() && line[end] == '(')) {
-								add_use(index, rel, l + 1);
-							}
+				if (!it) {
+					continue;
+				}
+				// What stands before and after the name.
+				int before = start - 1;
+				while (before >= 0 && (line[before] == ' ' || line[before] == '\t')) {
+					before--;
+				}
+				const bool after_dot = start > 0 && line[start - 1] == '.';
+				const char32_t previous_char = before >= 0 ? line[before] : 0;
+				int after = end;
+				while (after < line.length() && (line[after] == ' ' || line[after] == '\t')) {
+					after++;
+				}
+				const char32_t next_char = after < line.length() ? line[after] : 0;
+				// In C# a type or "new" in front means a declaration.
+				const bool declaration_like = is_cs && (_is_identifier_char(previous_char) || previous_char == '>');
+
+				for (int index : it->value) {
+					const Member &member = p_members[index];
+					if (member.kind == "constant") {
+						if (is_cs) {
+							continue;
 						}
+						if (after_dot) {
+							// Class.CONSTANT: the class name stands in front of the dot.
+							const int class_length = member.class_name.length();
+							if (start >= class_length + 1 && line.substr(start - class_length - 1, class_length) == member.class_name) {
+								add_use(index, rel, l + 1);
+							}
+						} else if (!declared.has(word) && plausible(member)) {
+							add_use(index, rel, l + 1);
+						}
+						continue;
+					}
+					if (after_dot) {
+						if (plausible(member)) {
+							add_use(index, rel, l + 1);
+						}
+						continue;
+					}
+					// Bare name: it must be an inherited member of the script's own base class.
+					if (base_class.is_empty() || declared.has(word) || declaration_like || !_derives_from(base_class, member.class_name)) {
+						continue;
+					}
+					const bool is_call = next_char == '(';
+					const bool is_signal_use = next_char == '.';
+					if ((member.kind == "method" && is_call) || (member.kind == "property" && !is_call) || (member.kind == "signal" && is_signal_use)) {
+						add_use(index, rel, l + 1);
 					}
 				}
-				i = end;
 			}
 		}
 	}

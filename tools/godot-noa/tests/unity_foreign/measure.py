@@ -137,11 +137,11 @@ result["scenes"] = len(scenes)
 result["scenes_ok"] = sum(
     1 for s in scenes if glob.glob(os.path.join(out, ".godot", "imported", os.path.basename(s) + "-*.scn"))
 )
-result["import_errors"] = len([l for l in (imp.stdout + imp.stderr).splitlines() if "ERROR" in l])
+result["import_errors"] = len([ln for ln in (imp.stdout + imp.stderr).splitlines() if "ERROR" in ln])
 lines = []
 if os.path.exists(rep):
-    for l in open(rep, errors="ignore").read().splitlines():
-        m = re.match(r"\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(.+?)\s*\|", l)
+    for ln in open(rep, errors="ignore").read().splitlines():
+        m = re.match(r"\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(.+?)\s*\|", ln)
         if m:
             lines.append((int(m.group(1)), m.group(3)))
     lines.sort(reverse=True)
@@ -160,13 +160,13 @@ if main and not a.no_start:
     except subprocess.TimeoutExpired as e:
         text, code = (e.stdout.decode(errors="ignore") if isinstance(e.stdout, bytes) else (e.stdout or "")), "timeout"
     bad = [
-        l
-        for l in text.splitlines()
-        if re.search(r"ERROR|Exception", l)
-        and "leaked" not in l
-        and "still in use" not in l
-        and "Pages in use" not in l
+        ln
+        for ln in text.splitlines()
+        if re.search(r"ERROR|Exception", ln)
+        and "leaked" not in ln
+        and "still in use" not in ln
+        and "Pages in use" not in ln
     ]
-    kinds = collections.Counter(re.sub(r"\d+", "N", re.sub(r"'[^']*'", "'..'", l.strip()))[:140] for l in bad)
+    kinds = collections.Counter(re.sub(r"\d+", "N", re.sub(r"'[^']*'", "'..'", ln.strip()))[:140] for ln in bad)
     result["start"] = {"exit": code, "error_lines": len(bad), "top": kinds.most_common(8), "main": main}
 print(json.dumps(result, indent=1))

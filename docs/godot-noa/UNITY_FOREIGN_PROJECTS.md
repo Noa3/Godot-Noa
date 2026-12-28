@@ -5,20 +5,25 @@ imports it with the mono editor, compiles its C# through `unity_compat`, and sta
 scene of the build settings headless. It prints one JSON object. Nothing of the measured projects is
 stored in this repository; only names, licences and numbers are below.
 
-| Project | Licence | Scripts | Runtime scripts compiling (before -> after) | Scenes imported | Import warnings | Main scene starts |
+| Project | Licence | Runtime scripts | Compiling before | Compiling after (of which with disabled statements) | Scenes imported | Main scene |
 |---|---|---|---|---|---|---|
-| UniTask (`src/UniTask`) | MIT | 178 | 134/178 -> 128/159 | 2/2 | 3 -> 3 | yes (clean exit) |
-| UniRx | MIT | 274 | 52/274 -> 53/228 | 3/3 | 3 -> 3 | yes |
-| Mirror | MIT | 924 | 252/924 -> 130/397 | 45/45 | 76 -> 76 | yes |
-| ML-Agents `Project` | Apache-2.0 | 70 (+ package) | 14 -> see note | 25/25 | 209 -> 209 | yes |
-| open-project-1 `UOP1_Project` | Apache-2.0 (code) | 311 | 48/311 -> 64/275 | 50/50 | 1255 -> 1255 | yes, but see crash |
+| UniTask (`src/UniTask`) | MIT | 159 | 126 | 144 (11) | 2/2 | loads, 120 frames, no exception |
+| UniRx | MIT | 228 | 47 | 215 (3) | 3/3 | loads, 120 frames, no exception |
+| Mirror | MIT | 397 | 78 | 316 (71) | 45/45 | loads, 120 frames, 1 exception (KcpTransport.Awake overflow) |
+| ML-Agents `Project` (+ package sources) | Apache-2.0 | 228 | 35 | 115 (28) | 25/25 | loads, 120 frames, no exception |
+| open-project-1 `UOP1_Project` | Apache-2.0 (code) | 275 | 11 | 213 (60) | 50/50 | loads, 120 frames, no exception |
 
-"Runtime" excludes Editor folders, Editor-only asmdefs and test code, which the build script now
-leaves out on its own. The "before" numbers counted those files, so raw counts are not comparable.
-Files that still fail mostly fail because of a missing neighbour (one broken base class drops all of its
-subclasses), not because of many different gaps.
+"Before" is the compatibility layer of the previous branch with whole-script exclusion, "after" is this
+branch; both count the same set of runtime scripts (Editor folders, Editor-only asmdefs and test code
+are left out in both). The headless build has no renderer, so "loads" means the main scene is instantiated
+and runs 120 frames (`check_scene.gd`); script exceptions are counted from the log.
 
-Most common gaps in all five (by files affected), after the fixes of this branch:
+When a script uses an API the compatibility layer does not have, the build script now disables only that
+statement or member (the file keeps its line numbers, the import report lists them) instead of leaving
+the whole script out, so a missing API in one base class no longer drops every subclass. A script with
+more than 40% of its code disabled is left out as before.
+
+Most common gaps still left (by files affected):
 packages not in `Assets` (Unity.Collections/Mathematics, InputSystem, Localization, Addressables,
 Cinemachine, ProBuilder, Inference Engine), `Google.Protobuf`/BouncyCastle DLLs, `InputAction`,
 `ParticleSystem`, `NavMeshAgent`, `LineRenderer`, `Joint2D`, `UnityEngine.Networking`,
@@ -30,6 +35,7 @@ interfaces, FindObjectsOfType family, GetComponents family, SendMessage, PlayerL
 GUI/GUILayout stubs, ...), `unsafe` code allowed, editor/test code excluded, built-in Unity sprite
 GUIDs no longer warn per use.
 
-Known finding: importing open-project-1 for the first time ends with SIGSEGV in the process exit
-handlers (after the import has finished; a second run exits normally). Not traced yet.
+Fixed: importing open-project-1 for the first time ended with SIGSEGV at process exit. A function-local
+`static Ref<Shader>` in the uGUI converter was destroyed after `ObjectDB::cleanup`; it is now released in
+`uninitialize_unity_import_module`.
 Event interfaces (IDragHandler and so on) compile but are not yet wired to Godot input.

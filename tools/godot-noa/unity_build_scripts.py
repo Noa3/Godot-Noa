@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -42,6 +43,117 @@ def failing_files(output, project):
             continue  # A problem in the compatibility layer itself is not a user script problem.
         failed.setdefault(path, f"{m.group('code')}: {m.group('msg')} (line {m.group('line')})")
     return failed
+
+
+PATCH_DIR = ".unity_patched"
+# Errors that mean the file's structure is broken: blanking single lines cannot repair them.
+SYNTAX_CODES = {
+    "CS1002",
+    "CS1003",
+    "CS1513",
+    "CS1514",
+    "CS1519",
+    "CS1022",
+    "CS1031",
+    "CS1026",
+    "CS1525",
+    "CS1597",
+    "CS8124",
+}
+MAX_PATCHED_LINES = 25
+MAX_BLANK_SHARE = 0.4  # a script with more than this share of its code disabled is left out instead
+
+
+def file_errors(output, project):
+    """{script path: [(line, code, message)]} for scripts of the project (overlay copies map back to the original)."""
+    found = {}
+    for line in output.splitlines():
+        m = ERROR_RE.match(line.strip())
+        if not m:
+            continue
+        f = m.group("file")
+        path = os.path.relpath(os.path.join(project, f) if not os.path.isabs(f) else f, project).replace(os.sep, "/")
+        if path.startswith(PATCH_DIR + "/"):
+            path = path[len(PATCH_DIR) + 1 :]
+        if path.startswith("addons/unity_compat/"):
+            continue
+        entry = (int(m.group("line")), m.group("code"), m.group("msg"))
+        if entry not in found.setdefault(path, []):
+            found[path].append(entry)
+    return found
+
+
+_STRING_RE = re.compile(r'@?"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'')
+
+
+def _code_of(line):
+    """The line without string literals and // comments, for counting brackets."""
+    line = _STRING_RE.sub('""', line)
+    return line.split("//")[0]
+
+
+def statement_range(text, index):
+    """Zero-based [start, end] lines of the statement or member that contains text[index].
+
+    A single-line statement is just that line. A header such as a method or an if is extended over its
+    body, and an if body is followed by an else, so that blanking the range keeps the file balanced.
+    """
+    depth = 0
+    i = index
+    while i < len(text):
+        code = _code_of(text[i])
+        for ch in code:
+            if ch in "({[":
+                depth += 1
+            elif ch in ")}]":
+                depth -= 1
+        stripped = code.strip()
+        if depth <= 0 and stripped.endswith((";", "}")):
+            nxt = i + 1
+            while nxt < len(text) and not text[nxt].strip():
+                nxt += 1
+            if stripped.endswith("}") and nxt < len(text) and re.match(r"\s*(else|catch|finally)\b", text[nxt]):
+                i = nxt
+                continue
+            return index, i
+        i += 1
+    return index, index
+
+
+def blank_lines(text, error_lines):
+    blank = set()
+    for n in error_lines:
+        if not 0 < n <= len(text) or n - 1 in blank:
+            continue
+        a, b = statement_range(text, n - 1)
+        # A statement of more than 400 lines is most likely a misparse; blank only the line.
+        if b - a > 400:
+            b = a
+        blank.update(range(a, b + 1))
+    return blank
+
+
+def write_patched(project, patched):
+    """Copies of scripts with the statements that use missing Unity APIs blanked; the line count stays the same.
+
+    Returns {script: number of lines blanked}.
+    """
+    shutil.rmtree(os.path.join(project, PATCH_DIR), ignore_errors=True)
+    counts = {}
+    sizes = {}
+    for rel, lines in patched.items():
+        with open(os.path.join(project, rel), encoding="utf-8-sig", errors="replace") as f:
+            text = f.read().split("\n")
+        blank = blank_lines(text, lines)
+        for i in blank:
+            text[i] = "// [unity_import] disabled: it uses an API the compatibility layer does not have"
+        counts[rel] = len(blank)
+        sizes[rel] = sum(1 for t in text if t.strip() and not t.strip().startswith("//")) or 1
+        dest = os.path.join(project, PATCH_DIR, rel)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "w", encoding="utf-8") as f:
+            f.write("\n".join(text))
+    return counts, sizes
 
 
 def _asmdef_for(path, project):
@@ -98,17 +210,30 @@ def editor_and_test_scripts(project):
     return found
 
 
-def write_props(project, excluded):
-    items = "".join(f'    <Compile Remove="{p}" />\n' for p in sorted(excluded))
+def write_props(project, excluded, patched=None):
+    patched = patched or {}
+    items = f'    <Compile Remove="{PATCH_DIR}/**" />\n'
+    items += "".join(f'    <Compile Remove="{p}" />\n' for p in sorted(excluded))
+    items += "".join(
+        f'    <Compile Remove="{p}" />\n    <Compile Include="{PATCH_DIR}/{p}" />\n' for p in sorted(patched)
+    )
     with open(os.path.join(project, "unity_excluded_scripts.props"), "w") as f:
         f.write(f"<Project>\n  <ItemGroup>\n{items}  </ItemGroup>\n</Project>\n")
 
 
-def write_report(project, excluded, summary, not_in_build=0):
+def write_report(project, excluded, summary, not_in_build=0, patched=None, blanked_total=0):
+    patched = patched or {}
     path = os.path.join(project, "unity_import_report.md")
     section = "\n## Scripts that did not compile\n\n"
     if not_in_build:
         section += f"{not_in_build} editor or test script(s) are not part of a game build (Editor folders, editor/test assemblies) and were not compiled.\n\n"
+    if patched:
+        n = blanked_total
+        section += f"{n} line(s) in {len(patched)} script(s) were disabled (whole statements or members that use Unity APIs the compatibility layer does not have); the rest of those scripts runs.\n\n"
+        if not summary:
+            for p, v in sorted(patched.items()):
+                section += f"- `{p}`: statements at lines {', '.join(str(x) for x in sorted(v))}\n"
+            section += "\n"
     if not excluded:
         section += "All scripts compiled.\n"
     elif summary:
@@ -131,27 +256,52 @@ def main():
     ap.add_argument("project")
     ap.add_argument("--summary", action="store_true")
     ap.add_argument("--dotnet", default="dotnet")
+    ap.add_argument("--no-patch", action="store_true", help="leave whole scripts out instead of disabling single lines")
     a = ap.parse_args()
     not_in_build = editor_and_test_scripts(a.project)
     excluded = dict(not_in_build)
-    for _ in range(50):
-        write_props(a.project, excluded)
+    patched = {}
+    for _ in range(60):
+        blanked, sizes = write_patched(a.project, patched)
+        mostly = [r for r in blanked if blanked[r] > MAX_BLANK_SHARE * sizes[r]]
+        if mostly:
+            for r in mostly:
+                excluded[r] = "most of the script uses APIs the compatibility layer does not have"
+                patched.pop(r)
+            continue
+        write_props(a.project, excluded, patched)
         code, out = build(a.project, a.dotnet)
+        left_out = {k: v for k, v in excluded.items() if k not in not_in_build}
         if code == 0:
-            write_report(
-                a.project, {k: v for k, v in excluded.items() if k not in not_in_build}, a.summary, len(not_in_build)
-            )
+            write_report(a.project, left_out, a.summary, len(not_in_build), patched, sum(blanked.values()))
             print(
-                f"build succeeded, {len(not_in_build)} editor/test script(s) not in the build, {len(excluded) - len(not_in_build)} script(s) left out"
+                f"build succeeded, {len(not_in_build)} editor/test script(s) not in the build, {len(left_out)} script(s) left out, "
+                f"{sum(blanked.values())} line(s) disabled in {len(patched)} script(s)"
             )
             return 0
-        failed = {p: w for p, w in failing_files(out, a.project).items() if p not in excluded}
-        if not failed:
+        progress = False
+        for path, errs in file_errors(out, a.project).items():
+            if path in excluded:
+                continue
+            lines = {e[0] for e in errs}
+            now = patched.get(path, set())
+            bad = (
+                any(e[1] in SYNTAX_CODES for e in errs)
+                or not (lines - now)
+                or len(now | lines) > (0 if a.no_patch else MAX_PATCHED_LINES)
+            )
+            if bad:
+                first = errs[0]
+                excluded[path] = f"{first[1]}: {first[2]} (line {first[0]})"
+                patched.pop(path, None)
+            else:
+                patched[path] = now | lines
+            progress = True
+        if not progress:
             print(out)
             print("build failed for a reason that is not a single script; nothing more to leave out")
             return 1
-        excluded.update(failed)
-    print("gave up after 50 rounds")
+    print("gave up after 60 rounds")
     return 1
 
 

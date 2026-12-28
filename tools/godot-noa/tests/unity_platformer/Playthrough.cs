@@ -240,7 +240,7 @@ public partial class Playthrough : Node
         Check(menuButtonFound, "the imported Play button started the game (onClick -> MenuController.StartGame)");
         Check(scoreLabel != null && scoreLabel.Text == "Score: " + (gm?.score ?? -1), $"the score text shows the score (got '{scoreLabel?.Text}')");
         Check(scoreLabel != null && scoreLabel.OffsetLeft == 20 && scoreLabel.OffsetTop == 20 && scoreLabel.AnchorTop == 0f && scoreLabel.GetThemeFontSize("font_size") == 24, "the score text is anchored at the top left with margin 20 and font size 24");
-        Check(UnityEngine.UnityScripts.Problems.ContainsKey("res://Assets/Scripts/Fancy.cs"), "the script that did not compile was reported as not attached");
+        Check(!UnityEngine.UnityScripts.Problems.ContainsKey("res://Assets/Scripts/Fancy.cs"), "the script that uses an unsupported API still compiled, with that statement disabled (and the level plays)");
         GD.Print(failures == 0 ? "ALL OK" : "FAILURES: " + failures);
         GetTree().Quit(failures == 0 ? 0 : 1);
     }

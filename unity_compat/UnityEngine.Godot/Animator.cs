@@ -4,7 +4,7 @@ namespace UnityEngine
 {
     // Unity's Animator over the AnimationTree the Unity import puts next to the GameObject's node. The parameters
     // are the Unity ones (same names); Animators (unity_api module) finds them in the tree or in its AnimatorVariables.
-    public class Animator : Component
+    public partial class Animator : Component
     {
         static readonly Dictionary<int, string> names = new Dictionary<int, string>();
 

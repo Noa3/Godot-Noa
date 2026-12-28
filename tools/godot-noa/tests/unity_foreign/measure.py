@@ -34,6 +34,8 @@ ap.add_argument("--godot", default=os.path.join(ROOT, "bin", "godot.linuxbsd.edi
 ap.add_argument("--seconds", type=int, default=20)
 ap.add_argument("--main-scene", default="")
 ap.add_argument("--no-start", action="store_true")
+ap.add_argument("--compat", default="", help="unity_compat folder to use (default: the one in this checkout)")
+ap.add_argument("--no-patch", action="store_true", help="leave whole scripts out instead of disabling lines")
 a = ap.parse_args()
 
 out = os.path.join(a.out, a.name)
@@ -56,7 +58,7 @@ if os.path.exists(manifest):
             dst = os.path.join(out, "Packages", pkg)
             if os.path.isdir(src) and not os.path.exists(dst):
                 shutil.copytree(src, dst, ignore=shutil.ignore_patterns(".git", "Tests~", "Documentation~"))
-compat = os.path.join(ROOT, "unity_compat")
+compat = a.compat or os.path.join(ROOT, "unity_compat")
 os.makedirs(os.path.join(out, "addons", "unity_compat"))
 for sub in ("UnityEngine.Core", "UnityEngine.Godot"):
     for f in glob.glob(os.path.join(compat, sub, "*.cs")):
@@ -104,12 +106,15 @@ open(os.path.join(out, a.name + ".csproj"), "w").write("""<Project Sdk="Godot.NE
 """)
 
 result = {"name": a.name}
-all_scripts = glob.glob(os.path.join(out, "Assets", "**", "*.cs"), recursive=True)
+all_scripts = glob.glob(os.path.join(out, "Assets", "**", "*.cs"), recursive=True) + glob.glob(
+    os.path.join(out, "Packages", "**", "*.cs"), recursive=True
+)
 result["scripts"] = len(all_scripts)
 
 # 1. Compile.
 r = subprocess.run(
-    [sys.executable, os.path.join(ROOT, "tools", "godot-noa", "unity_build_scripts.py"), out],
+    [sys.executable, os.path.join(ROOT, "tools", "godot-noa", "unity_build_scripts.py"), out]
+    + (["--no-patch"] if a.no_patch else []),
     capture_output=True,
     text=True,
     cwd=out,
@@ -120,7 +125,12 @@ result["build"] = (r.stdout.strip().splitlines() or [r.stderr[-200:]])[-1]
 m = re.search(r"(\d+) editor/test script\(s\) not in the build, (\d+) script", result["build"])
 result["not_in_build"] = int(m.group(1)) if m else 0
 result["failed_to_compile"] = int(m.group(2)) if m else len(excluded)
-result["compiled"] = result["scripts"] - result["not_in_build"] - result["failed_to_compile"]
+m2 = re.search(r"(\d+) line\(s\) disabled in (\d+) script", result["build"])
+result["disabled_lines"] = int(m2.group(1)) if m2 else 0
+result["patched_scripts"] = int(m2.group(2)) if m2 else 0
+result["runtime_scripts"] = result["scripts"] - result["not_in_build"]
+result["compiled"] = result["runtime_scripts"] - result["failed_to_compile"]
+result["fully_compiled"] = result["compiled"] - result["patched_scripts"]
 rep = os.path.join(out, "unity_import_report.md")
 errs: collections.Counter[str] = collections.Counter()
 if os.path.exists(rep):
@@ -151,17 +161,24 @@ result["report"] = lines[:25]
 if main and not a.no_start:
     try:
         st = subprocess.run(
-            [a.godot, "--headless", "--path", out, "--quit-after", str(a.seconds * 60), "--fixed-fps", "60"],
+            [
+                a.godot,
+                "--headless",
+                "--path",
+                out,
+                "--fixed-fps",
+                "60",
+                "-s",
+                os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_scene.gd"),
+            ],
             capture_output=True,
             text=True,
             timeout=a.seconds * 6 + 120,
         )
         text, code = st.stdout + st.stderr, st.returncode
     except subprocess.TimeoutExpired as e:
-        text, code = (
-            (e.stdout.decode(errors="ignore") if isinstance(e.stdout, bytes) else str(e.stdout or "")),
-            "timeout",
-        )
+        text = e.stdout.decode(errors="ignore") if isinstance(e.stdout, bytes) else str(e.stdout or "")
+        code = -1  # timeout
     bad = [
         ln
         for ln in text.splitlines()
@@ -171,5 +188,15 @@ if main and not a.no_start:
         and "Pages in use" not in ln
     ]
     kinds = collections.Counter(re.sub(r"\d+", "N", re.sub(r"'[^']*'", "'..'", ln.strip()))[:140] for ln in bad)
-    result["start"] = {"exit": code, "error_lines": len(bad), "top": kinds.most_common(8), "main": main}
+    chk = re.search(r"FOREIGN_CHECK (.*)", text)
+    result["start"] = {
+        "exit": code,
+        "error_lines": len(bad),
+        "top": kinds.most_common(8),
+        "main": main,
+        "check": chk.group(1) if chk else "no summary line (scene did not load)",
+        "script_exceptions": len([
+            ln for ln in text.splitlines() if re.search(r"Unhandled exception|Exception:|\bat .*\.cs:line", ln)
+        ]),
+    }
 print(json.dumps(result, indent=1))

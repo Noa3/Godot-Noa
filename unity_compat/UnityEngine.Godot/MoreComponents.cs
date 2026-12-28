@@ -1,0 +1,243 @@
+// Components that other projects use a lot and that the importer already maps to Godot nodes:
+// NavMeshAgent (NavigationMover3D), ParticleSystem (GPUParticles3D/CPUParticles3D), LineRenderer,
+// 2D joints and AnimatorStateInfo. Modules the C# glue does not know are reached by name (Call/Get/Set).
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace UnityEngine
+{
+    public struct AnimatorStateInfo
+    {
+        internal string stateName;
+        public float normalizedTime { get; internal set; }
+        public float length { get; internal set; }
+        public float speed { get; internal set; }
+        public int shortNameHash => Animator.StringToHash(stateName ?? "");
+        public int fullPathHash => shortNameHash;
+        public bool loop { get; internal set; }
+        public bool IsName(string name) => stateName == name;
+        public bool IsTag(string tag) => false;
+    }
+
+    public partial class Animator
+    {
+        public AnimatorStateInfo GetCurrentAnimatorStateInfo(int layerIndex)
+        {
+            string current = null;
+            var pb = Playback();
+            if (pb != null) current = pb.GetCurrentNode();
+            return new AnimatorStateInfo { stateName = current, speed = 1f, normalizedTime = pb != null ? (float)(pb.GetCurrentPlayPosition() / Math.Max(0.0001, pb.GetCurrentLength())) : 0f, length = pb != null ? (float)pb.GetCurrentLength() : 0f };
+        }
+        public AnimatorStateInfo GetNextAnimatorStateInfo(int layerIndex) => default;
+        public bool IsInTransition(int layerIndex) => Playback()?.GetFadingFromNode().ToString() is string s && s.Length > 0;
+    }
+
+    public enum NavMeshPathStatus { PathComplete, PathPartial, PathInvalid }
+
+    public class NavMeshAgent : Behaviour
+    {
+        [System.Runtime.CompilerServices.ModuleInitializer]
+        internal static void Register() =>
+            GameObject.RegisterBuiltin(typeof(NavMeshAgent), go => Mover(go) != null ? new NavMeshAgent() : null);
+
+        static Godot.Node Mover(GameObject go)
+        {
+            foreach (var c in go.node.GetChildren()) if (c.GetClass() == "NavigationMover3D") return c;
+            return go.node.GetClass() == "NavigationMover3D" ? go.node : null;
+        }
+        Godot.Node M => Mover(gameObject);
+        public float speed { get => (float)(M?.Get("speed") ?? 0f); set => M?.Set("speed", value); }
+        public float angularSpeed { get => (float)(M?.Get("angular_speed") ?? 0f); set => M?.Set("angular_speed", value); }
+        public float acceleration { get => (float)(M?.Get("acceleration") ?? 0f); set => M?.Set("acceleration", value); }
+        public float stoppingDistance { get => (float)(M?.Get("stopping_distance") ?? 0f); set => M?.Set("stopping_distance", value); }
+        public bool autoBraking { get => (bool)(M?.Get("auto_braking") ?? true); set => M?.Set("auto_braking", value); }
+        public bool isStopped { get => (bool)(M?.Get("stopped") ?? false); set => M?.Set("stopped", value); }
+        public bool updatePosition { get => (bool)(M?.Get("update_position") ?? true); set => M?.Set("update_position", value); }
+        public bool updateRotation { get => (bool)(M?.Get("update_rotation") ?? true); set => M?.Set("update_rotation", value); }
+        public bool SetDestination(Vector3 target) { M?.Call("set_destination", Convert.ToGodot(target)); return M != null; }
+        public Vector3 destination { get => M == null ? Vector3.zero : Convert.ToUnity((Godot.Vector3)M.Call("get_destination")); set => SetDestination(value); }
+        public void ResetPath() => M?.Call("reset_path");
+        public bool Warp(Vector3 position) { gameObject.transform.position = position; return true; }
+        public bool hasPath => M != null && (bool)M.Call("has_path");
+        public float remainingDistance => M == null ? 0f : (float)M.Call("get_remaining_distance");
+        public bool pathPending => false;
+        public Vector3 velocity => M == null ? Vector3.zero : Convert.ToUnity((Godot.Vector3)M.Call("get_current_velocity"));
+        public Vector3 desiredVelocity => velocity;
+        public NavMeshPathStatus pathStatus => hasPath ? NavMeshPathStatus.PathComplete : NavMeshPathStatus.PathInvalid;
+        public float radius { get; set; } = 0.5f;
+        public float height { get; set; } = 2f;
+        public int areaMask { get; set; } = -1;
+        public void Move(Vector3 offset) => gameObject.transform.position += offset;
+        public void Stop() => isStopped = true;
+        public void Resume() => isStopped = false;
+    }
+
+    public class ParticleSystem : Component
+    {
+        [System.Runtime.CompilerServices.ModuleInitializer]
+        internal static void Register() =>
+            GameObject.RegisterBuiltin(typeof(ParticleSystem), go => Find(go) != null ? new ParticleSystem() : null);
+
+        static Godot.Node Find(GameObject go)
+        {
+            if (go.node is Godot.GpuParticles3D || go.node is Godot.CpuParticles3D || go.node is Godot.GpuParticles2D || go.node is Godot.CpuParticles2D) return go.node;
+            return go.node.GetChildren().FirstOrDefault(c => c is Godot.GpuParticles3D || c is Godot.CpuParticles3D || c is Godot.GpuParticles2D || c is Godot.CpuParticles2D);
+        }
+        Godot.Node P => Find(gameObject);
+        public bool isPlaying => P != null && (bool)P.Get("emitting");
+        public bool isEmitting => isPlaying;
+        public bool isStopped => !isPlaying;
+        public bool isPaused { get; private set; }
+        public int particleCount => isPlaying ? (int)(P.Get("amount")) : 0;
+        public float time { get; set; }
+        public void Play() { Play(true); }
+        public void Play(bool withChildren) { isPaused = false; P?.Set("emitting", true); }
+        public void Stop() { P?.Set("emitting", false); }
+        public void Stop(bool withChildren) => Stop();
+        public void Stop(bool withChildren, ParticleSystemStopBehavior behavior) { P?.Set("emitting", false); if (behavior == ParticleSystemStopBehavior.StopEmittingAndClear) Clear(); }
+        public void Pause() { isPaused = true; P?.Set("speed_scale", 0.0); }
+        public void Clear() { P?.Call("restart"); P?.Set("emitting", false); }
+        public void Emit(int count) { P?.Call("restart"); P?.Set("emitting", true); }
+        public MainModule main { get; } = new MainModule();
+        public EmissionModule emission { get; } = new EmissionModule();
+
+        public struct MinMaxCurve
+        {
+            public float constant;
+            public float constantMin, constantMax;
+            public MinMaxCurve(float c) { constant = c; constantMin = c; constantMax = c; }
+            public static implicit operator MinMaxCurve(float c) => new MinMaxCurve(c);
+        }
+        public class MainModule
+        {
+            public bool loop { get; set; } = true;
+            public float duration { get; set; } = 5f;
+            public MinMaxCurve startLifetime { get; set; } = 5f;
+            public MinMaxCurve startSpeed { get; set; } = 5f;
+            public MinMaxCurve startSize { get; set; } = 1f;
+            public Color startColorValue { get; set; } = Color.white;
+            public float simulationSpeed { get; set; } = 1f;
+            public bool playOnAwake { get; set; } = true;
+            public MinMaxCurve gravityModifier { get; set; } = 0f;
+            public int maxParticles { get; set; } = 1000;
+        }
+        public class EmissionModule
+        {
+            public bool enabled { get; set; } = true;
+            public MinMaxCurve rateOverTime { get; set; } = 10f;
+            public MinMaxCurve rateOverDistance { get; set; } = 0f;
+        }
+    }
+
+    public enum ParticleSystemStopBehavior { StopEmittingAndClear, StopEmitting }
+
+    public class LineRenderer : Renderer
+    {
+        readonly List<Vector3> points = new List<Vector3>();
+        public int positionCount { get => points.Count; set { while (points.Count < value) points.Add(Vector3.zero); while (points.Count > value) points.RemoveAt(points.Count - 1); } }
+        public void SetPosition(int index, Vector3 position) { if (index >= 0 && index < points.Count) points[index] = position; }
+        public Vector3 GetPosition(int index) => index >= 0 && index < points.Count ? points[index] : Vector3.zero;
+        public void SetPositions(Vector3[] positions) { points.Clear(); points.AddRange(positions); }
+        public int GetPositions(Vector3[] positions) { int n = Math.Min(positions.Length, points.Count); for (int i = 0; i < n; i++) positions[i] = points[i]; return n; }
+        public float startWidth { get; set; } = 1f;
+        public float endWidth { get; set; } = 1f;
+        public float widthMultiplier { get; set; } = 1f;
+        public bool loop { get; set; }
+        public bool useWorldSpace { get; set; } = true;
+        public Color startColor { get; set; } = Color.white;
+        public Color endColor { get; set; } = Color.white;
+        public int numCornerVertices { get; set; }
+        public int numCapVertices { get; set; }
+        public void Simplify(float tolerance) { }
+    }
+
+    public abstract class Joint2D : Behaviour
+    {
+        public Rigidbody2D connectedBody { get; set; }
+        public bool enableCollision { get; set; }
+        public float breakForce { get; set; } = float.PositiveInfinity;
+        public float breakTorque { get; set; } = float.PositiveInfinity;
+        public Vector2 anchor { get; set; }
+        public Vector2 connectedAnchor { get; set; }
+        public bool autoConfigureConnectedAnchor { get; set; } = true;
+    }
+    public class HingeJoint2D : Joint2D { public bool useMotor { get; set; } public bool useLimits { get; set; } }
+    public class SpringJoint2D : Joint2D { public float frequency { get; set; } = 1f; public float dampingRatio { get; set; } public float distance { get; set; } }
+    public class FixedJoint2D : Joint2D { public float frequency { get; set; } public float dampingRatio { get; set; } }
+    public class DistanceJoint2D : Joint2D { public float distance { get; set; } = 1f; public bool maxDistanceOnly { get; set; } }
+    public class SliderJoint2D : Joint2D { public float angle { get; set; } public bool useLimits { get; set; } }
+    public class WheelJoint2D : Joint2D { public bool useMotor { get; set; } }
+}
+
+namespace UnityEngine.InputSystem
+{
+    public enum InputActionPhase { Disabled, Waiting, Started, Performed, Canceled }
+
+    // Reads the Godot input action of the same name (the importer maps Unity input actions to the InputMap).
+    public class InputAction
+    {
+        public string name { get; }
+        public InputAction(string name = null, InputActionType type = InputActionType.Value, string binding = null) { this.name = name ?? ""; }
+        public struct CallbackContext
+        {
+            internal InputAction action;
+            public InputActionPhase phase { get; internal set; }
+            public InputAction.CallbackContext Self => this;
+            public T ReadValue<T>() where T : struct => action.ReadValue<T>();
+            public bool ReadValueAsButton() => action.IsPressed();
+            public bool performed => phase == InputActionPhase.Performed;
+            public bool started => phase == InputActionPhase.Started;
+            public bool canceled => phase == InputActionPhase.Canceled;
+        }
+        public event Action<CallbackContext> started, performed, canceled;
+        public bool enabled { get; private set; }
+        public void Enable() { enabled = true; }
+        public void Disable() { enabled = false; }
+        bool Has => name.Length > 0 && Godot.InputMap.HasAction(name);
+        public bool IsPressed() => enabled && Has && Godot.Input.IsActionPressed(name);
+        public bool WasPressedThisFrame() => enabled && Has && Godot.Input.IsActionJustPressed(name);
+        public bool WasReleasedThisFrame() => enabled && Has && Godot.Input.IsActionJustReleased(name);
+        public bool triggered => WasPressedThisFrame();
+        public T ReadValue<T>() where T : struct
+        {
+            if (!enabled || !Has) return default;
+            object v;
+            if (typeof(T) == typeof(float)) v = Godot.Input.GetActionStrength(name);
+            else if (typeof(T) == typeof(bool)) v = Godot.Input.IsActionPressed(name);
+            else if (typeof(T) == typeof(Vector2))
+            {
+                // A 2D action reads the four directional actions "<name>_left/_right/_up/_down" when they exist.
+                bool four = Godot.InputMap.HasAction(name + "_left");
+                var g = four ? Godot.Input.GetVector(name + "_left", name + "_right", name + "_down", name + "_up") : Godot.Vector2.Zero;
+                v = new Vector2(g.X, g.Y);
+            }
+            else v = default(T);
+            return (T)v;
+        }
+    }
+    public enum InputActionType { Value, Button, PassThrough }
+
+    public class InputActionReference { public InputAction action { get; set; } public static implicit operator InputAction(InputActionReference r) => r?.action; }
+
+    public class InputActionMap
+    {
+        public string name { get; set; }
+        readonly Dictionary<string, InputAction> actions = new Dictionary<string, InputAction>();
+        public InputAction FindAction(string actionName, bool throwIfNotFound = false) { if (!actions.TryGetValue(actionName, out var a)) actions[actionName] = a = new InputAction(actionName); return a; }
+        public InputAction this[string actionName] => FindAction(actionName);
+        public void Enable() { foreach (var a in actions.Values) a.Enable(); }
+        public void Disable() { foreach (var a in actions.Values) a.Disable(); }
+    }
+
+    public class InputActionAsset : ScriptableObject
+    {
+        readonly Dictionary<string, InputActionMap> maps = new Dictionary<string, InputActionMap>();
+        public InputActionMap FindActionMap(string mapName, bool throwIfNotFound = false) { if (!maps.TryGetValue(mapName, out var m)) maps[mapName] = m = new InputActionMap { name = mapName }; return m; }
+        public InputAction FindAction(string actionName, bool throwIfNotFound = false) => FindActionMap("").FindAction(actionName);
+        public void Enable() { foreach (var m in maps.Values) m.Enable(); }
+        public void Disable() { foreach (var m in maps.Values) m.Disable(); }
+    }
+
+    public struct InputBinding { public string path; public string action; }
+}

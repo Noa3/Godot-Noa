@@ -3962,3 +3962,27 @@ msgstr ""
 msgid "probe positions changed"
 msgstr ""
 
+
+#: editor/inspector/editor_inspector.cpp
+msgid "Apply to Prefab"
+msgstr ""
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "Could not load the prefab '%s'."
+msgstr ""
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "Could not open the prefab '%s'."
+msgstr ""
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "Could not pack the prefab '%s'."
+msgstr ""
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "Could not save the prefab '%s'."
+msgstr ""
+
+#: editor/inspector/editor_inspector.cpp
+msgid "Applied '%s' to the prefab '%s'."
+msgstr ""

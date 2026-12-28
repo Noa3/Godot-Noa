@@ -3990,3 +3990,27 @@ msgstr ""
 #: editor/inspector/prefab_override_support.cpp
 msgid "'%s' is open with unsaved changes. Save or close it first, then apply again."
 msgstr ""
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Draw mode"
+msgstr ""
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Switch between a flat orthogonal view and the perspective view."
+msgstr ""
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Audio: hear the scene from the viewport camera."
+msgstr ""
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Effects: show the environment and sky."
+msgstr ""
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Gizmos: show the icons and handles of nodes."
+msgstr ""
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Grid: show the ground grid."
+msgstr ""

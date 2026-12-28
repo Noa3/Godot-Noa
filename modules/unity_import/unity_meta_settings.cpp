@@ -32,6 +32,7 @@
 
 #include "unity_import_report.h"
 #include "unity_project.h"
+#include "unity_script_builder.h"
 #include "unity_yaml.h"
 
 #include "core/io/file_access.h"
@@ -164,6 +165,7 @@ void UnityMetaSettings::map_model(const Dictionary &p_importer, HashMap<StringNa
 }
 
 void UnityMetaSettings::apply_first_import(const String &p_file, const String &p_importer, HashMap<StringName, Variant> &r_params) {
+	UnityScriptBuilder::maybe_start(); // Once per session; compiles the C# scripts of the converted project.
 	if (!FileAccess::exists(p_file + ".meta")) {
 		return;
 	}

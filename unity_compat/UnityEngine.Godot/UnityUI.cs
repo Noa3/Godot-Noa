@@ -126,6 +126,37 @@ namespace UnityEngine.Events
         public void RemoveAllListeners() { listeners.Clear(); }
         public void Invoke(T0 a) { persistent?.Invoke(a); foreach (var l in listeners.ToArray()) l(a); }
     }
+
+    public delegate void UnityAction<T0, T1>(T0 a, T1 b);
+    public delegate void UnityAction<T0, T1, T2>(T0 a, T1 b, T2 c);
+    public delegate void UnityAction<T0, T1, T2, T3>(T0 a, T1 b, T2 c, T3 d);
+
+    public class UnityEvent<T0, T1>
+    {
+        readonly List<UnityAction<T0, T1>> listeners = new List<UnityAction<T0, T1>>();
+        public void AddListener(UnityAction<T0, T1> call) { listeners.Add(call); }
+        public void RemoveListener(UnityAction<T0, T1> call) { listeners.Remove(call); }
+        public void RemoveAllListeners() { listeners.Clear(); }
+        public void Invoke(T0 a, T1 b) { foreach (var l in listeners.ToArray()) l(a, b); }
+    }
+
+    public class UnityEvent<T0, T1, T2>
+    {
+        readonly List<UnityAction<T0, T1, T2>> listeners = new List<UnityAction<T0, T1, T2>>();
+        public void AddListener(UnityAction<T0, T1, T2> call) { listeners.Add(call); }
+        public void RemoveListener(UnityAction<T0, T1, T2> call) { listeners.Remove(call); }
+        public void RemoveAllListeners() { listeners.Clear(); }
+        public void Invoke(T0 a, T1 b, T2 c) { foreach (var l in listeners.ToArray()) l(a, b, c); }
+    }
+
+    public class UnityEvent<T0, T1, T2, T3>
+    {
+        readonly List<UnityAction<T0, T1, T2, T3>> listeners = new List<UnityAction<T0, T1, T2, T3>>();
+        public void AddListener(UnityAction<T0, T1, T2, T3> call) { listeners.Add(call); }
+        public void RemoveListener(UnityAction<T0, T1, T2, T3> call) { listeners.Remove(call); }
+        public void RemoveAllListeners() { listeners.Clear(); }
+        public void Invoke(T0 a, T1 b, T2 c, T3 d) { foreach (var l in listeners.ToArray()) l(a, b, c, d); }
+    }
 }
 
 namespace UnityEngine.EventSystems
@@ -137,12 +168,20 @@ namespace UnityEngine.EventSystems
         public InputButton button { get; internal set; }
         public int clickCount { get; internal set; }
         public GameObject pointerEnter { get; internal set; }
+        public GameObject pointerDrag { get; internal set; }
+        public GameObject pointerPress { get; internal set; }
+        public Vector2 delta { get; internal set; }
+        public Vector2 pressPosition { get; internal set; }
+        public Vector2 scrollDelta { get; internal set; }
+        public bool dragging { get; internal set; }
+        public int pointerId { get; internal set; }
+        public bool IsPointerMoving() => delta.sqrMagnitude > 0f;
     }
-    public interface IPointerClickHandler { void OnPointerClick(PointerEventData eventData); }
-    public interface IPointerDownHandler { void OnPointerDown(PointerEventData eventData); }
-    public interface IPointerUpHandler { void OnPointerUp(PointerEventData eventData); }
-    public interface IPointerEnterHandler { void OnPointerEnter(PointerEventData eventData); }
-    public interface IPointerExitHandler { void OnPointerExit(PointerEventData eventData); }
+    public interface IPointerClickHandler : IEventSystemHandler { void OnPointerClick(PointerEventData eventData); }
+    public interface IPointerDownHandler : IEventSystemHandler { void OnPointerDown(PointerEventData eventData); }
+    public interface IPointerUpHandler : IEventSystemHandler { void OnPointerUp(PointerEventData eventData); }
+    public interface IPointerEnterHandler : IEventSystemHandler { void OnPointerEnter(PointerEventData eventData); }
+    public interface IPointerExitHandler : IEventSystemHandler { void OnPointerExit(PointerEventData eventData); }
 
     public class EventSystem : MonoBehaviour
     {
@@ -456,7 +495,6 @@ namespace UnityEngine
                 edit.TextSubmitted += t => { a.onEndEdit.Invoke(t); b.onEndEdit.Invoke(t); };
             }
             if (node is Godot.Control scrollNode && ui != null && (ui.ContainsKey("Scroll") || ui.ContainsKey("Scrollbar") || ui.ContainsKey("Dropdown"))) UnityScroll.Wire(scrollNode, go);
-            if (node is Godot.Control control && node.HasMeta("unity_components")) WirePointer(control, go);
             if (node is Godot.Control layoutNode && ui != null && (ui.ContainsKey("Layout") || ui.ContainsKey("Fitter"))) UnityLayoutEngine.Register(layoutNode);
             if (node is Godot.CanvasLayer layer && node.HasMeta("unity_canvas_scaler")) WireScaler(layer);
         }
@@ -583,29 +621,88 @@ namespace UnityEngine
             layer.ChildEnteredTree += _ => Godot.Callable.From(Apply).CallDeferred();
         }
 
+        // Called after the scripts of the nodes were created: only then it is known which pointer handlers an object has.
+        internal static void WirePointerLate(Godot.Node node)
+        {
+            if (!(node is Godot.Control control) || node.HasMeta("_unity_ptr_wired")) return;
+            var go = GameObject.FromNode(node);
+            if (go == null) return;
+            node.SetMeta("_unity_ptr_wired", true);
+            WirePointer(control, go);
+        }
+
         static void WirePointer(Godot.Control control, GameObject go)
         {
             bool Has<T>() => go.AllComponents().Any(c => c is T);
-            if (!(Has<EventSystems.IPointerClickHandler>() || Has<EventSystems.IPointerDownHandler>() || Has<EventSystems.IPointerUpHandler>() || Has<EventSystems.IPointerEnterHandler>() || Has<EventSystems.IPointerExitHandler>())) return;
+            if (!(Has<EventSystems.IPointerClickHandler>() || Has<EventSystems.IPointerDownHandler>() || Has<EventSystems.IPointerUpHandler>() || Has<EventSystems.IPointerEnterHandler>() || Has<EventSystems.IPointerExitHandler>()
+                  || Has<EventSystems.IBeginDragHandler>() || Has<EventSystems.IDragHandler>() || Has<EventSystems.IEndDragHandler>() || Has<EventSystems.IDropHandler>() || Has<EventSystems.IScrollHandler>()
+                  || Has<EventSystems.ISelectHandler>() || Has<EventSystems.IDeselectHandler>() || Has<EventSystems.ISubmitHandler>())) return;
             if (control.MouseFilter == Godot.Control.MouseFilterEnum.Ignore) control.MouseFilter = Godot.Control.MouseFilterEnum.Stop;
+            Vector2 ToUnityScreen(Godot.Vector2 p) => new Vector2(p.X, control.GetViewportRect().Size.Y - p.Y);
             EventSystems.PointerEventData Data(Godot.InputEventMouse e, int clicks = 1) => new EventSystems.PointerEventData
             {
-                position = new Vector2(e.GlobalPosition.X, control.GetViewportRect().Size.Y - e.GlobalPosition.Y),
+                position = ToUnityScreen(e.GlobalPosition),
                 button = e is Godot.InputEventMouseButton mb ? (mb.ButtonIndex == Godot.MouseButton.Right ? EventSystems.PointerEventData.InputButton.Right : mb.ButtonIndex == Godot.MouseButton.Middle ? EventSystems.PointerEventData.InputButton.Middle : EventSystems.PointerEventData.InputButton.Left) : EventSystems.PointerEventData.InputButton.Left,
                 clickCount = clicks, pointerEnter = go,
             };
             void Each<T>(Action<T> a) { foreach (var c in go.AllComponents()) if (c is T t && (c as Behaviour)?.enabled != false) a(t); }
+            // Drag state: Unity starts a drag after the pointer moved pixelDragThreshold (10) pixels with the button down.
+            EventSystems.PointerEventData press = null;
+            bool dragging = false;
             control.GuiInput += ev =>
             {
-                if (ev is Godot.InputEventMouseButton mb && (mb.ButtonIndex == Godot.MouseButton.Left || mb.ButtonIndex == Godot.MouseButton.Right || mb.ButtonIndex == Godot.MouseButton.Middle))
+                if (ev is Godot.InputEventMouseButton mb && (mb.ButtonIndex == Godot.MouseButton.WheelUp || mb.ButtonIndex == Godot.MouseButton.WheelDown) && mb.Pressed)
                 {
-                    var d = Data(mb, mb.DoubleClick ? 2 : 1);
-                    if (mb.Pressed) Each<EventSystems.IPointerDownHandler>(h => h.OnPointerDown(d));
-                    else { Each<EventSystems.IPointerUpHandler>(h => h.OnPointerUp(d)); Each<EventSystems.IPointerClickHandler>(h => h.OnPointerClick(d)); }
+                    var sd = Data(mb); sd.scrollDelta = new Vector2(0f, mb.ButtonIndex == Godot.MouseButton.WheelUp ? 1f : -1f);
+                    Each<EventSystems.IScrollHandler>(h => h.OnScroll(sd));
                 }
+                else if (ev is Godot.InputEventMouseButton mb2 && (mb2.ButtonIndex == Godot.MouseButton.Left || mb2.ButtonIndex == Godot.MouseButton.Right || mb2.ButtonIndex == Godot.MouseButton.Middle))
+                {
+                    var d = Data(mb2, mb2.DoubleClick ? 2 : 1);
+                    if (mb2.Pressed)
+                    {
+                        d.pressPosition = d.position; d.pointerPress = go; press = d; dragging = false;
+                        Each<EventSystems.IInitializePotentialDragHandler>(h => h.OnInitializePotentialDrag(d));
+                        Each<EventSystems.IPointerDownHandler>(h => h.OnPointerDown(d));
+                    }
+                    else
+                    {
+                        Each<EventSystems.IPointerUpHandler>(h => h.OnPointerUp(d));
+                        if (dragging)
+                        {
+                            d.dragging = true; d.pointerDrag = go; d.pressPosition = press?.pressPosition ?? d.position;
+                            Each<EventSystems.IEndDragHandler>(h => h.OnEndDrag(d));
+                            // The drop goes to whatever is under the pointer.
+                            var under = control.GetViewport().Call("gui_get_hovered_control").Obj as Godot.Control;
+                            var target = under != null ? GameObject.FromNode(under) : null;
+                            if (target != null && target != go) foreach (var c in target.AllComponents()) if (c is EventSystems.IDropHandler dh) dh.OnDrop(d);
+                        }
+                        else Each<EventSystems.IPointerClickHandler>(h => h.OnPointerClick(d));
+                        press = null; dragging = false;
+                    }
+                }
+                else if (ev is Godot.InputEventMouseMotion mm && press != null)
+                {
+                    var d = Data(mm);
+                    d.delta = new Vector2(mm.Relative.X, -mm.Relative.Y); d.pressPosition = press.pressPosition; d.pointerDrag = go; d.dragging = true;
+                    if (!dragging && (d.position - press.pressPosition).magnitude >= 10f)
+                    {
+                        dragging = true;
+                        Each<EventSystems.IBeginDragHandler>(h => h.OnBeginDrag(d));
+                    }
+                    if (dragging) Each<EventSystems.IDragHandler>(h => h.OnDrag(d));
+                }
+                else if (ev.IsActionPressed("ui_accept") && control.HasFocus())
+                    Each<EventSystems.ISubmitHandler>(h => h.OnSubmit(new EventSystems.BaseEventData()));
             };
             control.MouseEntered += () => { var d = new EventSystems.PointerEventData { pointerEnter = go }; Each<EventSystems.IPointerEnterHandler>(h => h.OnPointerEnter(d)); };
             control.MouseExited += () => { var d = new EventSystems.PointerEventData { pointerEnter = go }; Each<EventSystems.IPointerExitHandler>(h => h.OnPointerExit(d)); };
+            if (Has<EventSystems.ISelectHandler>() || Has<EventSystems.IDeselectHandler>() || Has<EventSystems.ISubmitHandler>())
+            {
+                if (control.FocusMode == Godot.Control.FocusModeEnum.None) control.FocusMode = Godot.Control.FocusModeEnum.All;
+                control.FocusEntered += () => Each<EventSystems.ISelectHandler>(h => h.OnSelect(new EventSystems.BaseEventData()));
+                control.FocusExited += () => Each<EventSystems.IDeselectHandler>(h => h.OnDeselect(new EventSystems.BaseEventData()));
+            }
         }
     }
 }

@@ -43,6 +43,7 @@ P
 cat > "$OUT/Platformer.csproj" <<'P'
 <Project Sdk="Godot.NET.Sdk/4.9.0-dev">
   <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TargetFramework>net10.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <ImplicitUsings>disable</ImplicitUsings>
@@ -54,6 +55,6 @@ cat > "$OUT/Platformer.csproj" <<'P'
 P
 cd "$OUT"
 python3 "$HERE/../../unity_build_scripts.py" "$OUT"
-grep -A3 "did not compile" unity_import_report.md || true
+grep -A3 "were disabled" unity_import_report.md || true
 "$GODOT" --headless --path "$OUT" --import >/tmp/platformer_import.log 2>&1 || true
-timeout 300 "$GODOT" --headless --path "$OUT" --fixed-fps 60 2>&1 | grep -vE "^$|WARNING: Falling back|physics_server" 
+timeout 300 "$GODOT" --headless --path "$OUT" --fixed-fps 60 2>&1 | grep -vE "^$|WARNING: Falling back|physics_server"

@@ -216,6 +216,10 @@ Ref<Texture2D> UnitySceneConverter::_load_texture(const Variant &p_ref) {
 	}
 	const String tex_path = UnityProject::get_path(guid);
 	if (tex_path.is_empty()) {
+		if (guid.begins_with("0000000000000000")) {
+			UnityImportReport::count("builtin:Unity's built-in texture has no file in the project and stays empty");
+			return Ref<Texture2D>();
+		}
 		_warn("Texture with GUID " + guid + " was not found in the project.");
 		return Ref<Texture2D>();
 	}

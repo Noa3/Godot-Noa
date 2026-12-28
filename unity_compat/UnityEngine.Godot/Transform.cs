@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace UnityEngine
 {
-    public class Component : Object
+    public partial class Component : Object
     {
         public GameObject gameObject { get; private set; }
         public Transform transform => gameObject.transform;

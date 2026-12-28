@@ -35,6 +35,8 @@
 #include "unity_import_report.h"
 #include "unity_meta_settings.h"
 #include "unity_project.h"
+#include "unity_script_builder.h"
+#include "unity_ugui_converter.h"
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
@@ -45,6 +47,27 @@
 #include "editor/project_manager/project_operations.h"
 
 static Ref<UnityHumanoidPostImport> humanoid_plugin;
+
+// Does what the project manager's import does for a Unity folder (copy it, then create project.godot and the C# project),
+// for scripts and tests that run without the window.
+class UnityProjectImport : public Object {
+	GDCLASS(UnityProjectImport, Object);
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_static_method("UnityProjectImport", D_METHOD("import_folder", "source", "destination"), &UnityProjectImport::import_folder);
+	}
+
+public:
+	static int import_folder(const String &p_source, const String &p_destination) {
+		ERR_FAIL_COND_V(!UnityProject::is_unity_project(p_source), ERR_FILE_NOT_FOUND);
+		Error err = ProjectOperations::duplicate_project(p_source, p_destination);
+		if (err != OK) {
+			return err;
+		}
+		return UnityProject::prepare_godot_project(p_destination);
+	}
+};
 
 static void _editor_init() {
 	Ref<ResourceImporterUnityScene> scene_importer;
@@ -77,6 +100,7 @@ void initialize_unity_import_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(ResourceImporterUnityMaterial);
 	GDREGISTER_CLASS(ResourceImporterUnityAsset);
 	GDREGISTER_CLASS(ResourceImporterUnityAudioMixer);
+	GDREGISTER_CLASS(UnityProjectImport);
 	EditorNode::add_init_callback(_editor_init);
 
 	// "<asset>.meta" files follow their asset (move, rename, delete) and give the first import its settings.
@@ -93,6 +117,8 @@ void uninitialize_unity_import_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	UnityImportReport::flush(true);
+	UnityUGUIConverter::release_statics();
+	UnityScriptBuilder::release_statics();
 	if (humanoid_plugin.is_valid()) {
 		ResourceImporterScene::remove_post_importer_plugin(humanoid_plugin);
 		humanoid_plugin.unref();

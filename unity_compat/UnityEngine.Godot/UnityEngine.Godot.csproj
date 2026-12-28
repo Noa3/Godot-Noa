@@ -1,5 +1,6 @@
-<Project Sdk="Godot.NET.Sdk/4.9.0-dev">
+﻿<Project Sdk="Godot.NET.Sdk/4.9.0-dev">
   <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>UnityEngine</RootNamespace>
     <Nullable>disable</Nullable>

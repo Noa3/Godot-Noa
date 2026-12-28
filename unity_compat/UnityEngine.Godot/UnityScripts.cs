@@ -87,6 +87,7 @@ namespace UnityEngine
                     entries.Add(new Entry { behaviour = mb, fields = d.ContainsKey("fields") ? (Godot.Collections.Dictionary)d["fields"] : new Godot.Collections.Dictionary(), node = node, enabled = !d.ContainsKey("enabled") || (bool)d["enabled"] });
                 }
             }
+            foreach (var node in nodes) UnityUI.WirePointerLate(node);
             // 2. Fields (references can point at any behaviour created above).
             foreach (var e in entries)
             {

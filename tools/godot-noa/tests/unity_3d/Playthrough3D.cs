@@ -94,6 +94,16 @@ public partial class Playthrough3D : Node
             var toBall = (ballGo.transform.position - camGo.transform.position).normalized;
             Check(UnityEngine.Vector3.Dot(camGo.transform.forward, toBall) > 0.99f, "LookAt points the camera at the ball");
         }
+        // LineRenderer made at run time draws a camera-facing ribbon: 2 segments of 2 triangles = 12 vertices.
+        var lineGo = new UnityEngine.GameObject("Rope");
+        var lr = lineGo.AddComponent<UnityEngine.LineRenderer>();
+        lr.positionCount = 3;
+        lr.SetPosition(0, new UnityEngine.Vector3(0, 1, 0)); lr.SetPosition(1, new UnityEngine.Vector3(2, 1, 0)); lr.SetPosition(2, new UnityEngine.Vector3(2, 3, 0));
+        lr.startWidth = 0.2f; lr.endWidth = 0.1f;
+        var drawn = lineGo.node.GetNodeOrNull<Godot.MeshInstance3D>("LineRendererMesh");
+        var im = drawn?.Mesh as Godot.ImmediateMesh;
+        Check(im != null && im.GetSurfaceCount() == 1 && im.GetAabb().Size.Y > 1.5f, $"LineRenderer drew its ribbon (surfaces {im?.GetSurfaceCount()}, height {im?.GetAabb().Size.Y:0.0})");
+        Check(lr.positionCount == 3 && lr.GetPosition(1).x == 2f, "LineRenderer keeps its positions");
         GD.Print(failures == 0 ? "ALL OK" : "FAILURES: " + failures);
         GetTree().Quit(failures == 0 ? 0 : 1);
     }

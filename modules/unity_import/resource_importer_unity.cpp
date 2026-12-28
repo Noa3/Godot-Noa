@@ -34,6 +34,7 @@
 #include "unity_audio_mixer.h"
 #include "unity_import_report.h"
 #include "unity_scene_converter.h"
+#include "unity_script_builder.h"
 
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
@@ -64,6 +65,7 @@ void ResourceImporterUnityScene::get_import_options(const String &p_path, List<I
 }
 
 Error ResourceImporterUnityScene::import(ResourceUID::ID p_source_id, const String &p_source_file, const String &p_save_path, const HashMap<StringName, Variant> &p_options, List<String> *r_platform_variants, List<String> *r_gen_files, Variant *r_metadata) {
+	UnityScriptBuilder::maybe_start();
 	Vector<String> warnings;
 	UnityImportReport::begin_file(p_source_file);
 	Node *root = UnitySceneConverter::convert_file(p_source_file, warnings);

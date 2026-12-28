@@ -71,6 +71,7 @@ public:
 
 	static constexpr const char *STASH_META = "_unity_ui";
 
+	static void release_statics();
 	static Kind kind_of(const UnityYAML::Document &p_doc);
 	// "Horizontal", "Vertical" or "Grid" for a LAYOUT_GROUP component.
 	static String layout_group_type(const UnityYAML::Document &p_doc);

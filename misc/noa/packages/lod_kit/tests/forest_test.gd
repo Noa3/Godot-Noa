@@ -94,15 +94,31 @@ func _initialize() -> void:
 		print("%-9s %4d MultiMeshes, %d chunks, shared possible: %s" % [mode, counts[mode], forest.get_chunk_count(), forest.can_share_impostors()])
 		viewport.queue_free()
 		await process_frame
+	# nothing drawn at all (a shader that fails to compile draws nothing) must not pass as "equal"
+	for mode: String in shots:
+		var drawn := _drawn(shots[mode])
+		print("%-9s %d pixels differ from the background" % [mode, drawn])
+		check(drawn > 500, "%s build draws something (%s renderer)" % [mode, RenderingServer.get_current_rendering_method()])
 	check(counts["shared"] < counts["per model"], "the shared build uses fewer MultiMeshes")
 	check(counts["fallback"] == counts["per model"], "an atlas that does not fit falls back to the per-model build")
 	var diff_shared := _diff(shots["per model"], shots["shared"])
 	var diff_fallback := _diff(shots["per model"], shots["fallback"])
 	print("pixels that differ: shared %d, fallback %d of %d" % [diff_shared, diff_fallback, 320 * 180])
-	check(diff_shared == 0, "shared build draws the same picture")
-	check(diff_fallback == 0, "fallback draws the same picture")
+	check(diff_shared <= 10, "shared build draws the same picture (at most 10 of 57600 pixels may differ, depth ties)")
+	check(diff_fallback <= 10, "fallback draws the same picture")
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)
+
+
+func _drawn(image: Image) -> int:
+	var background := Color(0.5, 0.6, 0.8)
+	var n := 0
+	for y in image.get_height():
+		for x in image.get_width():
+			var c := image.get_pixel(x, y)
+			if absf(c.r - background.r) + absf(c.g - background.g) + absf(c.b - background.b) > 0.1:
+				n += 1
+	return n
 
 
 func _diff(a: Image, b: Image) -> int:

@@ -57,11 +57,21 @@ pair() { # folder single-name double-name
 pair dots godot.linuxbsd.editor.x86_64 godot.linuxbsd.editor.double.x86_64
 pair underscores Godot_v4.9_linux.x86_64 Godot_v4.9_linux_double.x86_64
 pair dashes godot-noa-linux godot-noa-double-linux
+pair noext_dash godot-b63-opt godot-b63-opt-double
+pair noext_underscore godot-b63-opt godot-b63-opt_double
+pair noext_dot godot-b63-opt godot-b63-opt.double
+pair ext_end Godot_v4.9_linux.x86_64 Godot_v4.9_linux.x86_64-double
 mkdir -p "$BIN/alone" && ln "$SINGLE" "$BIN/alone/godot.linuxbsd.editor.x86_64"
 
 out=$(run_check "$BIN/dots/godot.linuxbsd.editor.x86_64" "$WORK/p_flag");  expect "single editor + double next to it (dots): project manager uses it" "$out" "opens it with the double precision editor" 1
 out=$(run_check "$BIN/underscores/Godot_v4.9_linux.x86_64" "$WORK/p_flag"); expect "single editor + double next to it (underscore): project manager uses it" "$out" "opens it with the double precision editor" 1
 out=$(run_check "$BIN/dashes/godot-noa-linux" "$WORK/p_flag");             expect "single editor + double next to it (dash): project manager uses it" "$out" "opens it with the double precision editor" 1
+out=$(run_check "$BIN/noext_dash/godot-b63-opt" "$WORK/p_flag");            expect "no extension, double at the end with a dash" "$out" "opens it with the double precision editor" 1
+out=$(run_check "$BIN/noext_underscore/godot-b63-opt" "$WORK/p_flag");       expect "no extension, double at the end with an underscore" "$out" "opens it with the double precision editor" 1
+out=$(run_check "$BIN/noext_dot/godot-b63-opt" "$WORK/p_flag");              expect "no extension, double at the end with a dot" "$out" "opens it with the double precision editor" 1
+out=$(run_check "$BIN/ext_end/Godot_v4.9_linux.x86_64" "$WORK/p_flag");      expect "name with extension, double at the very end" "$out" "opens it with the double precision editor" 1
+out=$(run_check "$BIN/noext_dash/godot-b63-opt-double" "$WORK/p_normal");    expect "double editor without extension finds the normal one" "$out" "The project manager opens it with the editor" 1
+out=$(run_check "$BIN/noext_dot/godot-b63-opt.double" "$WORK/p_normal");     expect "double editor named .double finds the normal one" "$out" "The project manager opens it with the editor" 1
 out=$(run_check "$BIN/alone/godot.linuxbsd.editor.x86_64" "$WORK/p_flag"); expect "single editor alone: says what is missing" "$out" "No double precision editor was found next to this one (looked for \"godot.linuxbsd.editor.double.x86_64\")" 1
 out=$(run_check "$BIN/dots/godot.linuxbsd.editor.double.x86_64" "$WORK/p_normal"); expect "double editor + normal next to it: project manager uses it" "$out" "The project manager opens it with the editor" 1
 out=$(run_check "$BIN/dots/godot.linuxbsd.editor.double.x86_64" "$WORK/p_flag"); expect "double editor, double project: stays" "$out" "opens it with" 0

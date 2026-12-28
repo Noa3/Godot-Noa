@@ -3998,3 +3998,1487 @@ msgstr "Gizmos: Symbole und Griffe der Nodes anzeigen."
 #: editor/scene/3d/noa_scene_toolbar.cpp
 msgid "Grid: show the ground grid."
 msgstr "Grid: Das Bodenraster anzeigen."
+#: modules/humanoid_setup/editor/humanoid_setup_editor.cpp
+msgid " and %d more"
+msgstr " und %d weitere"
+
+#: editor/export/godot_noa_hdr_hint.cpp
+msgid "%d HDR textures are stored uncompressed and take %s. Importing them as \"VRAM Compressed\" (Import dock, Compress > Mode) stores them about four times smaller (BC6H on desktop) with hardly any visible difference. This was not changed. The biggest:"
+msgstr "%d HDR-Texturen sind unkomprimiert gespeichert und belegen %s. Als \"VRAM Compressed\" importiert (Import-Dock, Compress > Mode), sind sie etwa viermal kleiner (BC6H auf dem Desktop), kaum sichtbar schlechter. Das wurde nicht geändert. Die größten:"
+
+#: modules/humanoid_setup/editor/humanoid_setup_editor.cpp
+msgid "%d of %d humanoid bones found."
+msgstr "%d von %d Humanoid-Bones gefunden."
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "%d of %d objects shown."
+msgstr "%d von %d Objekten angezeigt."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "%d of them had been changed after the conversion."
+msgstr "%d davon wurden nach der Umwandlung geändert."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "%d rules."
+msgstr "%d Regeln."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "%d rules. Unsaved changes."
+msgstr "%d Regeln. Ungespeicherte Änderungen."
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "%d scripts load a path that is kept in a variable (%s). Every path that is written as text in the project is kept, so this does not stop \"Leave Out\". Paths that code builds from other data are not known: add them to \"Keep Files\"."
+msgstr "%d Skripte laden einen Pfad, der in einer Variable steht (%s). Jeder Pfad, der im Projekt als Text steht, bleibt erhalten, daher verhindert das \"Leave Out\" nicht. Pfade, die Code aus anderen Daten zusammensetzt, sind unbekannt: Füge sie unter \"Keep Files\" hinzu."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "%d textures of this project can use texture streaming. Open Project > Tools > Convert 3D Textures to Streamed... to see them and convert them (it can be undone)."
+msgstr "%d Texturen dieses Projekts können Texture Streaming nutzen. Öffne Project > Tools > Convert 3D Textures to Streamed..., um sie zu sehen und umzuwandeln (rückgängig machbar)."
+
+#: modules/unity_api/editor/layer_matrix_editor.cpp
+msgid "%s collides with %s"
+msgstr "%s kollidiert mit %s"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "%s compared with %s. Highest growth first."
+msgstr "%s verglichen mit %s. Größter Zuwachs zuerst."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "%s dispatches"
+msgstr "%s Dispatches"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "%s draw calls"
+msgstr "%s Draw Calls"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "%s draw calls, %s primitives, %d render passes, %d compute dispatches"
+msgstr "%s Draw Calls, %s Primitive, %d Render Passes, %d Compute Dispatches"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "%s draw calls, %s primitives."
+msgstr "%s Draw Calls, %s Primitive."
+
+#: editor/scene/editor_scene_recovery.cpp
+msgid "(new scene, not saved yet)"
+msgstr "(neue Szene, noch nicht gespeichert)"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "(no label)"
+msgstr "(keine Beschriftung)"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "(none)"
+msgstr ""
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "- Different material or textures: %d"
+msgstr "- Anderes Material oder andere Texturen: %d"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "- Different mesh: %d"
+msgstr "- Anderes Mesh: %d"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "- Different render state: %d"
+msgstr "- Anderer Render-Zustand: %d"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "- Different shader: %d"
+msgstr "- Anderer Shader: %d"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "- Only per-draw values or other data: %d"
+msgstr "- Nur Werte pro Draw oder andere Daten: %d"
+
+#: modules/hdr_calibration/hdr_calibration.cpp
+msgid "1. Peak brightness: %d nits"
+msgstr "1. Spitzenhelligkeit: %d Nits"
+
+#: modules/hdr_calibration/hdr_calibration.cpp
+msgid "2. Paper white: %d nits"
+msgstr "2. Papierweiß: %d Nits"
+
+#: editor/scene/canvas_item_editor_plugin.cpp
+msgid "2D"
+msgstr ""
+
+#: editor/scene/3d/node_3d_editor_plugin.cpp
+msgid "3D"
+msgstr ""
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "A node cannot use its own value."
+msgstr "Ein Node kann seinen eigenen Wert nicht verwenden."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "A statement cannot be moved into its own block."
+msgstr "Eine Anweisung kann nicht in ihren eigenen Block verschoben werden."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "A statement cannot follow itself."
+msgstr "Eine Anweisung kann nicht auf sich selbst folgen."
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "Add IK Handle"
+msgstr "IK-Handle hinzufügen"
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "Add IK Handle..."
+msgstr "IK-Handle hinzufügen..."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Add a Style Sheet"
+msgstr "Style Sheet hinzufügen"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Add a style sheet in the StyleSheets list to edit it here."
+msgstr "Füge in der Liste StyleSheets ein Style Sheet hinzu, um es hier zu bearbeiten."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Add after this Statement"
+msgstr "Nach dieser Anweisung einfügen"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Add an existing style sheet"
+msgstr "Vorhandenes Style Sheet hinzufügen"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Add attribute..."
+msgstr "Attribut hinzufügen..."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Add class for the preview..."
+msgstr "Klasse für die Vorschau hinzufügen..."
+
+#: editor/import/godot_noa_streaming_convert.cpp
+msgid "Already streamed."
+msgstr "Bereits gestreamt."
+
+#: editor/import/godot_noa_streaming_convert.cpp
+msgid "Also used outside of 3D materials (%s); streaming could leave it blurry there."
+msgstr "Wird auch außerhalb von 3D-Materialien verwendet (%s); Streaming könnte dort unscharf wirken."
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "App ID"
+msgstr "App ID"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Applied."
+msgstr "Angewendet."
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Apply this override to the base prefab (changes all variants and instances of the base)"
+msgstr "Diese Überschreibung auf das Basis-Prefab anwenden (ändert alle Varianten und Instanzen der Basis)"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Attributes"
+msgstr "Attribute"
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "Bake IK Pose to Bone Keys"
+msgstr "IK-Pose in Bone-Keys backen"
+
+#: modules/ik_posing_2d/editor/ik_posing_2d_editor.cpp
+msgid "Bone: %s"
+msgstr "Bone: %s"
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "Bones in chain"
+msgstr "Bones in der Kette"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "By Type"
+msgstr "Nach Typ"
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "CCD (long chain)"
+msgstr "CCD (lange Kette)"
+
+#: modules/graph_script/graph_script_class_members.cpp
+msgid "Calls the method and keeps what it returns in a new variable."
+msgstr "Ruft die Methode auf und legt das Ergebnis in einer neuen Variable ab."
+
+#: modules/graph_script/graph_script_class_members.cpp
+msgid "Calls the method."
+msgstr "Ruft die Methode auf."
+
+#: editor/import/godot_noa_streaming_convert.cpp
+msgid "Can be converted."
+msgstr "Kann umgewandelt werden."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Can be converted: %d. Kept as they are, with the reason: %d. Already streamed: %d. Converted by this tool, can be reverted: %d."
+msgstr "Kann umgewandelt werden: %d. Mit Begründung unverändert gelassen: %d. Bereits gestreamt: %d. Von diesem Tool umgewandelt, rückgängig machbar: %d."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Cannot load this style sheet."
+msgstr "Dieses Style Sheet kann nicht geladen werden."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Cannot open '%s' as UXML. Check the file for errors."
+msgstr "'%s' kann nicht als UXML geöffnet werden. Prüfe die Datei auf Fehler."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Cannot open '%s' as a style sheet."
+msgstr "'%s' kann nicht als Style Sheet geöffnet werden."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Cannot write '%s'."
+msgstr "'%s' kann nicht geschrieben werden."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Capture Frame"
+msgstr "Frame aufnehmen"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Change"
+msgstr ""
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "Changed %d objects. Undo reverts all of them."
+msgstr "%d Objekte geändert. Rückgängig macht alle rückgängig."
+
+#: modules/unity_api/editor/layer_matrix_editor.cpp
+msgid "Check All"
+msgstr "Alle auswählen"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Classes from the style sheets..."
+msgstr "Klassen aus den Style Sheets..."
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Clear"
+msgstr ""
+
+#: modules/unity_api/editor/layer_matrix_editor.cpp
+msgid "Clear All"
+msgstr ""
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Click to select. The preview is not interactive while you edit."
+msgstr "Zum Auswählen klicken. Die Vorschau ist beim Bearbeiten nicht interaktiv."
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Compare with:"
+msgstr "Vergleichen mit:"
+
+#: platform/web/export/export_plugin.cpp
+msgid "Compressed \"%s\" for download: %s -> %s."
+msgstr "\"%s\" für den Download komprimiert: %s -> %s."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Compute"
+msgstr "Compute"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Compute pass with %d dispatches."
+msgstr "Compute Pass mit %d Dispatches."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Compute passes have no picture."
+msgstr "Compute Passes haben kein Bild."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Containers"
+msgstr "Container"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Controls"
+msgstr "Controls"
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Convert 3D Textures to Streamed"
+msgstr "3D-Texturen in Streaming umwandeln"
+
+#: editor/editor_node.cpp
+msgid "Convert 3D Textures to Streamed..."
+msgstr "3D-Texturen in Streaming umwandeln..."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Convert Selected"
+msgstr "Ausgewählte umwandeln"
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Converted %d textures to streamed (rendering/textures/streaming/auto_import/mode). Project > Tools > Convert 3D Textures to Streamed... can revert them."
+msgstr "%d Texturen in Streaming umgewandelt (rendering/textures/streaming/auto_import/mode). Mit Project > Tools > Convert 3D Textures to Streamed... lässt sich das rückgängig machen."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Converted %d textures. The editor imports them in the background."
+msgstr "%d Texturen umgewandelt. Der Editor importiert sie im Hintergrund."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Converting textures failed (%s). Nothing was left half-converted; use \"Revert All Converted\" to restore the original settings."
+msgstr "Umwandeln der Texturen fehlgeschlagen (%s). Nichts blieb halb umgewandelt; stelle mit \"Revert All Converted\" die ursprünglichen Einstellungen wieder her."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Converting textures to streamed"
+msgstr "Texturen werden in Streaming umgewandelt"
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Converting textures to streamed failed (%s). Nothing was left half-converted; Project > Tools > Convert 3D Textures to Streamed... can revert."
+msgstr "Umwandeln der Texturen in Streaming fehlgeschlagen (%s). Nichts blieb halb umgewandelt; Project > Tools > Convert 3D Textures to Streamed... kann es rückgängig machen."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Converting..."
+msgstr "Wird umgewandelt..."
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "Could not find the default key location in this export template; it may predate this feature, or already be a custom-built template. The key was NOT written into the exported binary automatically. If the binary doesn't already have this exact key compiled in, the exported game will fail to start."
+msgstr "Der Standard-Speicherort des Schlüssels wurde in diesem Export-Template nicht gefunden; es ist vielleicht älter als dieses Feature oder schon ein selbst gebautes Template. Der Schlüssel wurde NICHT automatisch in die exportierte Binärdatei geschrieben. Ist genau dieser Schlüssel nicht schon einkompiliert, startet das exportierte Spiel nicht."
+
+#: platform/web/export/export_plugin.cpp
+msgid "Could not read HTML shell: \"%s\"."
+msgstr ""
+
+#: platform/web/export/export_plugin.cpp
+msgid "Could not read file: \"%s\"."
+msgstr ""
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Count"
+msgstr ""
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Create Steam build scripts after desktop exports"
+msgstr "Steam-Build-Skripte nach Desktop-Exporten erstellen"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Create a new style sheet"
+msgstr "Neues Style Sheet erstellen"
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "Create pole target (where the elbow or knee points)"
+msgstr "Pole Target erstellen (wohin Ellbogen oder Knie zeigen)"
+
+#: modules/humanoid_setup/editor/humanoid_setup_editor.cpp
+msgid "Creates a Bone Map with the humanoid profile and guesses the bones from their names. Animations of other humanoid models can then be used on this one."
+msgstr "Erstellt eine Bone Map mit dem Humanoid-Profil und errät die Bones anhand ihrer Namen. Animationen anderer Humanoid-Modelle lassen sich dann auf diesem verwenden."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Delete (Delete)"
+msgstr "Löschen (Delete)"
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Depot ID"
+msgstr "Depot ID"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Different index buffer"
+msgstr "Anderer Index Buffer"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Different material or textures (uniform set 3)"
+msgstr "Anderes Material oder andere Texturen (Uniform Set 3)"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Different mesh"
+msgstr "Anderes Mesh"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Different pass data (uniform set 1)"
+msgstr "Andere Pass-Daten (Uniform Set 1)"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Different per-draw values"
+msgstr "Andere Werte pro Draw"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Different render state (blending, depth, culling)"
+msgstr "Anderer Render-Zustand (Blending, Depth, Culling)"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Different scene data (uniform set 0)"
+msgstr "Andere Szenendaten (Uniform Set 0)"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Different scissor rectangle"
+msgstr "Anderes Scissor-Rechteck"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Different shader"
+msgstr "Anderer Shader"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Different transforms (uniform set 2)"
+msgstr "Andere Transforms (Uniform Set 2)"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Different uniform set %d"
+msgstr "Anderes Uniform Set %d"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Different viewport"
+msgstr "Anderer Viewport"
+
+#: editor/scene/editor_scene_recovery.cpp
+msgid "Discard"
+msgstr ""
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Dispatch %d"
+msgstr "Dispatch %d"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Double-click or drag an entry to add it."
+msgstr "Doppelklicken oder ziehen, um einen Eintrag hinzuzufügen."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Draw call %d"
+msgstr "Draw Call %d"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Duplicate (Ctrl+D)"
+msgstr "Duplizieren (Ctrl+D)"
+
+#: editor/editor_node.cpp
+msgid "Editor"
+msgstr ""
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "Emissive Materials"
+msgstr "Emissive Materialien"
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Empty: App ID + 1"
+msgstr "Leer: App ID + 1"
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "Energy"
+msgstr "Energie"
+
+#: editor/import/godot_noa_streaming_convert.cpp
+msgid "Excluded by \"%s\" in the project settings."
+msgstr "Ausgeschlossen durch \"%s\" in den Projekteinstellungen."
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "FABRIK (long chain, tail, tentacle)"
+msgstr "FABRIK (lange Kette, Schwanz, Tentakel)"
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "Failed to write the project's encryption key into the exported binary."
+msgstr "Der Verschlüsselungsschlüssel des Projekts konnte nicht in die exportierte Binärdatei geschrieben werden."
+
+#: editor/docks/filesystem_dock.cpp
+msgid "FileSystem"
+msgstr ""
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Filter by path or type"
+msgstr "Nach Pfad oder Typ filtern"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "First draw call of the pass"
+msgstr "Erster Draw Call des Passes"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "First in pass"
+msgstr "Erster im Pass"
+
+#: modules/ik_posing_2d/editor/ik_posing_2d_editor.cpp
+msgid "Flip bend direction (elbow or knee the other way)"
+msgstr "Biegerichtung umkehren (Ellbogen oder Knie andersherum)"
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "Flow wires are changed by connecting the statement to its new place."
+msgstr "Flow-Verbindungen ändern sich, indem die Anweisung an ihre neue Stelle gehängt wird."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Frame %d, %s"
+msgstr "Frame %d, %s"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Frame Debugger"
+msgstr "Frame Debugger"
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "GDExtension \"%s\" only has libraries for double precision (\"double\" in the entry name), but this build uses normal precision. Use a double precision build of Godot-Noa, or an extension build for normal precision."
+msgstr "Die GDExtension \"%s\" hat nur Bibliotheken für doppelte Genauigkeit (\"double\" im Eintragsnamen), dieser Build nutzt aber normale Genauigkeit. Nutze einen Double-Precision-Build von GodotN oder einen Extension-Build für normale Genauigkeit."
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "GDExtension \"%s\": this build uses double precision, but the library entry for it has no \"double\" tag. A library built for normal precision crashes or misbehaves here. Build it with precision=double and add a \"double\" entry."
+msgstr "GDExtension \"%s\": Dieser Build nutzt doppelte Genauigkeit, der Bibliothekseintrag dafür hat aber kein \"double\"-Tag. Eine Bibliothek für normale Genauigkeit stürzt hier ab oder verhält sich falsch. Baue sie mit precision=double und füge einen \"double\"-Eintrag hinzu."
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "GPU memory"
+msgstr "GPU-Speicher"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "GPU memory without a resource"
+msgstr "GPU-Speicher ohne Ressource"
+
+#: editor/export/project_export.cpp
+msgid "Generate & Protect"
+msgstr "Erzeugen & Schützen"
+
+#: editor/export/project_export.cpp
+msgid "Generates a random project key and, where supported, writes it into the exported binary automatically. This only obscures scripts and assets against casual viewing; it is not unbreakable."
+msgstr "Erzeugt einen zufälligen Projektschlüssel und schreibt ihn, wo unterstützt, automatisch in die exportierte Binärdatei. Das verschleiert Skripte und Assets nur gegen flüchtiges Ansehen; es ist nicht unknackbar."
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Grew"
+msgstr "Gewachsen"
+
+#: editor/export/godot_noa_hdr_hint.cpp
+msgid "HDR Textures"
+msgstr "HDR-Texturen"
+
+#: modules/hdr_calibration/hdr_calibration.cpp
+msgid "HDR calibration"
+msgstr "HDR-Kalibrierung"
+
+#: modules/hdr_calibration/hdr_calibration.cpp
+msgid "HDR output is not active. Turn on HDR in the system settings and enable it for this game."
+msgstr "HDR-Ausgabe ist nicht aktiv. Schalte HDR in den Systemeinstellungen ein und aktiviere es für dieses Spiel."
+
+#: editor/import/godot_noa_streaming_convert.cpp
+msgid "Has no mipmaps; streaming needs them."
+msgstr "Hat keine Mipmaps; Streaming braucht sie."
+
+#: editor/import/godot_noa_streaming_convert.cpp
+msgid "Has transparency and \"Fix Alpha Border\" is on; the streamed importer cannot do that, the edges would change."
+msgstr "Hat Transparenz und \"Fix Alpha Border\" ist an; der Streaming-Importer kann das nicht, die Ränder würden sich ändern."
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "IK Pole"
+msgstr "IK Pole"
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "IK Target"
+msgstr "IK Target"
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "IK pose written as bone rotation keys. Turn off the IK modifier (Active) so the baked keys play back unchanged."
+msgstr "IK-Pose als Bone-Rotations-Keys geschrieben. Schalte den IK-Modifier aus (Active), damit die gebackenen Keys unverändert abgespielt werden."
+
+#: modules/ik_posing_2d/editor/ik_posing_2d_editor.cpp
+msgid "IK pose written as bone rotation keys. Turn off the modification stack (Enabled) so the baked keys play back unchanged."
+msgstr "IK-Pose als Bone-Rotations-Keys geschrieben. Schalte den Modification Stack aus (Enabled), damit die gebackenen Keys unverändert abgespielt werden."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Index buffer"
+msgstr "Index Buffer"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Indices"
+msgstr "Indizes"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Indirect"
+msgstr "Indirect"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Indirect (work groups decided on the GPU)"
+msgstr "Indirect (Work Groups werden auf der GPU bestimmt)"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Indirect draw (count decided on the GPU)"
+msgstr "Indirect Draw (Anzahl wird auf der GPU bestimmt)"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Instances"
+msgstr "Instanzen"
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "Internal check failed: function %s would change. Nothing was changed."
+msgstr "Interne Prüfung fehlgeschlagen: Die Funktion %s würde sich ändern. Es wurde nichts geändert."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "Internal check failed: member %s would change. Nothing was changed."
+msgstr "Interne Prüfung fehlgeschlagen: Das Member %s würde sich ändern. Es wurde nichts geändert."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "Internal check failed: the change reaches outside its range."
+msgstr "Interne Prüfung fehlgeschlagen: Die Änderung reicht über ihren Bereich hinaus."
+
+#: editor/import/godot_noa_streaming_convert.cpp
+msgid "Its path appears in a script, so how it is used is not known."
+msgstr "Sein Pfad kommt in einem Skript vor, daher ist unbekannt, wie es verwendet wird."
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "Jacobian (long chain)"
+msgstr "Jacobian (lange Kette)"
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "Key IK Handles"
+msgstr "IK-Handles keyen"
+
+#: modules/ik_posing_2d/editor/ik_posing_2d_editor.cpp
+msgid "Key IK Targets"
+msgstr "IK-Targets keyen"
+
+#: modules/unity_api/editor/layer_matrix_editor.cpp
+msgid "Layers get their names in Project Settings > Layer Names. Without any names all 32 layers are shown."
+msgstr "Layer bekommen ihre Namen unter Project Settings > Layer Names. Ohne Namen werden alle 32 Layer gezeigt."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Library"
+msgstr "Bibliothek"
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "Light Overview"
+msgstr "Light Overview"
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "Light Overview..."
+msgstr "Light Overview..."
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "Lights"
+msgstr "Lichter"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Loading picture..."
+msgstr "Bild wird geladen..."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Looking for textures that can stream"
+msgstr "Suche nach Texturen, die streamen können"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Main memory"
+msgstr "Hauptspeicher"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Matching Rules"
+msgstr "Passende Regeln"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Measure"
+msgstr "Messen"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Measure the memory of resources and nodes of the running game."
+msgstr "Misst den Speicher von Ressourcen und Nodes des laufenden Spiels."
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Memory"
+msgstr "Speicher"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Memory that no resource owns (scripts, nodes, caches, engine data): about %s."
+msgstr "Speicher, den keine Ressource besitzt (Skripte, Nodes, Caches, Engine-Daten): etwa %s."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Mesh"
+msgstr ""
+
+#: modules/humanoid_setup/editor/humanoid_setup_editor.cpp
+msgid "Missing: %s"
+msgstr "Fehlt: %s"
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "Move IK Handle"
+msgstr "IK-Handle verschieben"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Move down"
+msgstr "Nach unten"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Move up"
+msgstr "Nach oben"
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "Multiplies the current values instead of setting them."
+msgstr "Multipliziert die aktuellen Werte, statt sie zu setzen."
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "Multiply"
+msgstr "Multiplizieren"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "New"
+msgstr ""
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "New Style Sheet"
+msgstr "Neues Style Sheet"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "New UXML file"
+msgstr "Neue UXML-Datei"
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "New statements can only be added after another statement."
+msgstr "Neue Anweisungen können nur nach einer anderen Anweisung eingefügt werden."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "New statements can only be added before another statement."
+msgstr "Neue Anweisungen können nur vor einer anderen Anweisung eingefügt werden."
+
+#: editor/import/godot_noa_streaming_convert.cpp
+msgid "No 3D material that uses it was found in the text scenes and resources."
+msgstr "In den Textszenen und Ressourcen wurde kein 3D-Material gefunden, das sie verwendet."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "No UXML file open"
+msgstr "Keine UXML-Datei geöffnet"
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "No account name or password is stored here or written to the scripts. SteamCMD asks for them when you upload."
+msgstr "Hier werden weder Kontoname noch Passwort gespeichert oder in die Skripte geschrieben. SteamCMD fragt beim Hochladen danach."
+
+#: modules/humanoid_setup/editor/humanoid_setup_editor.cpp
+msgid "No humanoid mapping yet."
+msgstr "Noch keine Humanoid-Zuordnung."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "No picture available."
+msgstr "Kein Bild verfügbar."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "No style rule applies to this element."
+msgstr "Auf dieses Element passt keine Style-Regel."
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Nodes in a tree"
+msgstr "Nodes in einem Tree"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Nodes in no tree"
+msgstr "Nodes in keinem Tree"
+
+#: editor/scene/editor_scene_recovery.cpp
+msgid "Not Now"
+msgstr "Jetzt nicht"
+
+#: editor/import/godot_noa_streaming_convert.cpp
+msgid "Not VRAM compressed, so it is not a 3D texture yet (the importer converts it when it first appears in 3D)."
+msgstr "Nicht VRAM-komprimiert, daher noch keine 3D-Textur (der Importer wandelt sie um, sobald sie zum ersten Mal in 3D auftaucht)."
+
+#: editor/import/godot_noa_streaming_convert.cpp
+msgid "Not imported as a plain texture (other importer)."
+msgstr "Nicht als einfache Textur importiert (anderer Importer)."
+
+#: editor/import/godot_noa_streaming_convert.cpp
+msgid "Not imported yet, or the imported file cannot be read."
+msgstr "Noch nicht importiert, oder die importierte Datei ist nicht lesbar."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Nothing in the Add menu takes this value."
+msgstr "Nichts im Add-Menü nimmt diesen Wert."
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Now"
+msgstr "Jetzt"
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Number from Steamworks"
+msgstr "Nummer aus Steamworks"
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "On"
+msgstr ""
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Only changes"
+msgstr "Nur Änderungen"
+
+#: modules/unity_api/editor/layer_matrix_editor.cpp
+msgid "Only named layers"
+msgstr "Nur benannte Layer"
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "Only statements can be deleted."
+msgstr "Nur Anweisungen können gelöscht werden."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "Only statements can be moved."
+msgstr "Nur Anweisungen können verschoben werden."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "Only values can be moved to another input."
+msgstr "Nur Werte können an einen anderen Eingang verschoben werden."
+
+#: editor/docks/scene_tree_dock.cpp
+msgid "Open Prefab"
+msgstr "Prefab öffnen"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Open UXML or USS"
+msgstr "UXML oder USS öffnen"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Open a UXML file to see its style sheets here."
+msgstr "Öffne eine UXML-Datei, um hier ihre Style Sheets zu sehen."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Open a UXML or USS file"
+msgstr "Eine UXML- oder USS-Datei öffnen"
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "Open an animation first: select an AnimationPlayer, pick or create an animation and turn on keying."
+msgstr "Öffne zuerst eine Animation: Wähle einen AnimationPlayer, wähle oder erstelle eine Animation und schalte Keying ein."
+
+#: editor/editor_log.cpp
+msgid "Output"
+msgstr ""
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Pass / Draw Call"
+msgstr "Pass / Draw Call"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Pass data"
+msgstr "Pass-Daten"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Pass: %s"
+msgstr "Pass: %s"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Pause the game while capturing"
+msgstr "Spiel beim Aufnehmen pausieren"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Per-draw values"
+msgstr "Werte pro Draw"
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "Pick the bone that should reach the target, for example a hand or a foot."
+msgstr "Wähle den Bone, der das Target erreichen soll, zum Beispiel eine Hand oder einen Fuß."
+
+#: modules/hdr_calibration/hdr_calibration.cpp
+msgid "Pick the brightest square that you can still tell from the background."
+msgstr "Wähle das hellste Quadrat, das du noch vom Hintergrund unterscheiden kannst."
+
+#: modules/hdr_calibration/hdr_calibration.cpp
+msgid "Pick the level at which white text on black is comfortable in your room."
+msgstr "Wähle die Stufe, bei der weißer Text auf Schwarz in deinem Raum angenehm ist."
+
+#: modules/humanoid_setup/editor/humanoid_setup_editor.cpp
+msgid "Pick the missing bones by hand in the Bone Map below."
+msgstr "Wähle die fehlenden Bones von Hand in der Bone Map unten."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Press \"Capture Frame\" while the game runs with the Forward+ or Mobile renderer."
+msgstr "Drücke \"Frame aufnehmen\", während das Spiel mit dem Forward+- oder Mobile-Renderer läuft."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Preview classes"
+msgstr "Klassen der Vorschau"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Preview size"
+msgstr "Größe der Vorschau"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Primitives"
+msgstr "Primitive"
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "Range"
+msgstr "Bereich"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Read the text again and update the preview and the hierarchy."
+msgstr "Den Text neu lesen und Vorschau und Hierarchy aktualisieren."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Record every render pass and draw call of the next frame."
+msgstr "Jeden Render Pass und Draw Call des nächsten Frames aufzeichnen."
+
+#: editor/scene/editor_scene_recovery.cpp
+msgid "Recover"
+msgstr "Wiederherstellen"
+
+#: editor/scene/editor_scene_recovery.cpp
+msgid "Recover Unsaved Scenes"
+msgstr "Ungespeicherte Szenen wiederherstellen"
+
+#: editor/scene/editor_scene_recovery.cpp
+msgid "Recovered scenes open as unsaved tabs. Nothing is overwritten until you save them."
+msgstr "Wiederhergestellte Szenen öffnen sich als ungespeicherte Tabs. Nichts wird überschrieben, bis du sie speicherst."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Redo (Ctrl+Y)"
+msgstr "Wiederholen (Ctrl+Y)"
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "Reflection Probes"
+msgstr "Reflection Probes"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Remove attribute"
+msgstr "Attribut entfernen"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Remove the selected style sheet from this UXML file"
+msgstr "Das ausgewählte Style Sheet aus dieser UXML-Datei entfernen"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Removed"
+msgstr ""
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Render state"
+msgstr "Render-Zustand"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Render target: %s"
+msgstr "Render Target: %s"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Reset preview classes"
+msgstr "Klassen der Vorschau zurücksetzen"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Resource"
+msgstr ""
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Resources"
+msgstr ""
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Restore the original import settings of %d textures? Changes made to their import settings after the conversion are lost."
+msgstr "Die ursprünglichen Importeinstellungen von %d Texturen wiederherstellen? Änderungen an ihren Importeinstellungen nach der Umwandlung gehen verloren."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Restored the original import settings of %d textures. The editor imports them again in the background."
+msgstr "Die ursprünglichen Importeinstellungen von %d Texturen wurden wiederhergestellt. Der Editor importiert sie im Hintergrund erneut."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Result"
+msgstr "Ergebnis"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Resume Game"
+msgstr "Spiel fortsetzen"
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Revert"
+msgstr ""
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Revert All Converted..."
+msgstr "Alle Umgewandelten zurücksetzen..."
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Revert this override to the base"
+msgstr "Diese Überschreibung auf die Basis zurücksetzen"
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Reverting failed (%s). The backup is kept; you can try again."
+msgstr "Zurücksetzen fehlgeschlagen (%s). Die Sicherung bleibt erhalten; du kannst es erneut versuchen."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Reverting textures to the original import"
+msgstr "Texturen werden auf den ursprünglichen Import zurückgesetzt"
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Reverting..."
+msgstr "Wird zurückgesetzt..."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Same state"
+msgstr "Gleicher Zustand"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Same state as the previous draw call"
+msgstr "Gleicher Zustand wie der vorherige Draw Call"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Save (Ctrl+S)"
+msgstr "Speichern (Ctrl+S)"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Save USS"
+msgstr "USS speichern"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Save UXML"
+msgstr "UXML speichern"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Saved %s."
+msgstr "%s gespeichert."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Scan canceled."
+msgstr "Scan abgebrochen."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Scanning textures and scenes..."
+msgstr "Texturen und Szenen werden durchsucht..."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Scanning textures for streaming"
+msgstr "Texturen für Streaming werden durchsucht"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Scene data"
+msgstr "Szenendaten"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Scissor"
+msgstr "Scissor"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Screen"
+msgstr "Bildschirm"
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "Script Encryption Key"
+msgstr "Script-Verschlüsselungsschlüssel"
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "Search lights, probes and materials"
+msgstr "Lichter, Probes und Materialien suchen"
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "Select All"
+msgstr ""
+
+#: editor/docks/scene_tree_dock.cpp
+msgid "Select Prefab Asset"
+msgstr "Prefab-Asset auswählen"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Select a pass or draw call to see the render target right after it."
+msgstr "Wähle einen Pass oder Draw Call, um das Render Target direkt danach zu sehen."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Select an element in the hierarchy or in the preview."
+msgstr "Wähle ein Element in der Hierarchy oder in der Vorschau."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Select an element to see which style rules apply to it."
+msgstr "Wähle ein Element, um zu sehen, welche Style-Regeln darauf passen."
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Select an instanced prefab in the scene tree first, or open a prefab variant."
+msgstr "Wähle zuerst ein instanziertes Prefab im Szenenbaum oder öffne eine Prefab-Variante."
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "Select rows first (Ctrl or Shift for several)."
+msgstr "Wähle zuerst Zeilen (Ctrl oder Shift für mehrere)."
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "Selected rows:"
+msgstr "Ausgewählte Zeilen:"
+
+#: modules/graph_script/graph_script_class_members.cpp
+msgid "Set %s"
+msgstr ""
+
+#: modules/humanoid_setup/editor/humanoid_setup_editor.cpp
+msgid "Set Up Humanoid"
+msgstr "Humanoid einrichten"
+
+#: modules/graph_script/graph_script_class_members.cpp
+msgid "Sets the property %s."
+msgstr "Setzt die Eigenschaft %s."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Shader / Target"
+msgstr "Shader / Target"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Shader: %s"
+msgstr "Shader: %s"
+
+#: modules/unity_api/editor/light_overview_panel.cpp
+msgid "Shadows"
+msgstr "Schatten"
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Show textures that are kept"
+msgstr "Behaltene Texturen anzeigen"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Show:"
+msgstr "Zeigen:"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Shrank"
+msgstr "Geschrumpft"
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Size"
+msgstr ""
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Sizes of resources are estimates: arrays, strings and image data they hold, plus GPU memory of textures and meshes."
+msgstr "Die Größen von Ressourcen sind Schätzungen: enthaltene Arrays, Strings und Bilddaten plus GPU-Speicher von Texturen und Meshes."
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "Skeleton: %s"
+msgstr "Skeleton: %s"
+
+#: editor/import/godot_noa_streaming_convert.cpp
+msgid "Smaller than the minimum size; streaming saves little here."
+msgstr "Kleiner als die Mindestgröße; Streaming spart hier wenig."
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Snapshot %d (%s)"
+msgstr "Snapshot %d (%s)"
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "Solver"
+msgstr "Solver"
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Steam"
+msgstr "Steam"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Stops the game so the frame stays the same while you look at it."
+msgstr "Hält das Spiel an, damit der Frame gleich bleibt, während du ihn ansiehst."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Style Sheet"
+msgstr "Style Sheet"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "StyleSheets"
+msgstr "StyleSheets"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Summary"
+msgstr ""
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Switches classes on or off in the preview only. The file is not changed."
+msgstr "Schaltet Klassen nur in der Vorschau an oder aus. Die Datei wird nicht geändert."
+
+#: modules/hdr_calibration/hdr_calibration.cpp
+msgid "Tab: switch test    Left/Right: change    Ctrl: fine steps    R: system values    Enter: done    Esc: cancel"
+msgstr "Tab: Test wechseln    Links/Rechts: ändern    Ctrl: feine Schritte    R: Systemwerte    Enter: fertig    Esc: abbrechen"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Take Snapshot"
+msgstr "Snapshot aufnehmen"
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Taking snapshot..."
+msgstr "Snapshot wird aufgenommen..."
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Texture"
+msgstr ""
+
+#: editor/import/godot_noa_streaming_convert_dialog.cpp
+msgid "Texture streaming loads the small mipmaps of a texture first and the sharp ones when they are needed. It only works on textures imported as \"Texture2D Streamed\". Only the .import files are changed; the original import settings are kept in .noa/ and can be restored."
+msgstr "Texture Streaming lädt zuerst die kleinen Mipmaps einer Textur und die scharfen erst, wenn sie gebraucht werden. Es funktioniert nur bei Texturen, die als \"Texture2D Streamed\" importiert sind. Nur die .import-Dateien werden geändert; die ursprünglichen Importeinstellungen bleiben in .noa/ erhalten und lassen sich wiederherstellen."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "That is where the value already goes."
+msgstr "Dorthin geht der Wert bereits."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "The Frame Debugger needs the Forward+ or Mobile renderer. The Compatibility renderer is not supported yet."
+msgstr "Der Frame Debugger braucht den Forward+- oder Mobile-Renderer. Der Compatibility-Renderer wird noch nicht unterstützt."
+
+#: editor/export/godot_noa_texture_streaming.cpp
+msgid "The Web export only runs the Compatibility renderer, which has no texture streaming. Textures are loaded in full."
+msgstr "Der Web-Export läuft nur mit dem Compatibility-Renderer, der kein Texture Streaming hat. Texturen werden komplett geladen."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "The captured frame could not be read."
+msgstr "Der aufgenommene Frame konnte nicht gelesen werden."
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "The chain is the picked bone, its parent and the parent's parent (hand, forearm, upper arm)."
+msgstr "Die Kette besteht aus dem gewählten Bone, seinem Parent und dessen Parent (Hand, Unterarm, Oberarm)."
+
+#: modules/ik_posing_2d/editor/ik_posing_2d_editor.cpp
+msgid "The chain is the selected bone and the bones above it. The target is created at the tip of the selected bone."
+msgstr "Die Kette besteht aus dem ausgewählten Bone und den Bones darüber. Das Target wird an der Spitze des ausgewählten Bones erstellt."
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "The chain starts that many bones above the picked bone."
+msgstr "Die Kette beginnt so viele Bones über dem gewählten Bone."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The change does not fit the script."
+msgstr "Die Änderung passt nicht zum Skript."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The edit would add an error, for example a name that is not known at this place. Nothing was changed."
+msgstr "Die Änderung würde einen Fehler hinzufügen, zum Beispiel einen Namen, der an dieser Stelle unbekannt ist. Es wurde nichts geändert."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The edit would add or remove a function or member. Nothing was changed."
+msgstr "Die Änderung würde eine Funktion oder ein Member hinzufügen oder entfernen. Es wurde nichts geändert."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The edit would make the script invalid (%s). Nothing was changed."
+msgstr "Die Änderung würde das Skript ungültig machen (%s). Es wurde nichts geändert."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The edit would rename or reorder a function. Nothing was changed."
+msgstr "Die Änderung würde eine Funktion umbenennen oder umsortieren. Es wurde nichts geändert."
+
+#: editor/scene/editor_scene_recovery.cpp
+msgid "The editor was not closed properly last time. These scenes had changes that were not saved. The editor kept a copy of them:"
+msgstr "Der Editor wurde beim letzten Mal nicht richtig beendet. Diese Szenen hatten ungespeicherte Änderungen. Der Editor hat eine Kopie davon behalten:"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "The game is not running."
+msgstr "Das Spiel läuft nicht."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The graph is out of date."
+msgstr "Der Graph ist veraltet."
+
+#: editor/import/godot_noa_streaming_convert.cpp
+msgid "The import option \"%s\" is not supported by the streamed importer."
+msgstr "Die Importoption \"%s\" wird vom Streaming-Importer nicht unterstützt."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The indentation of this statement is not regular. Edit it in the code."
+msgstr "Die Einrückung dieser Anweisung ist unregelmäßig. Bearbeite sie im Code."
+
+#: editor/export/godot_noa_texture_streaming.cpp
+msgid "The memory budget has no effect while texture streaming is off for this export."
+msgstr "Das Speicherbudget hat keine Wirkung, solange Texture Streaming für diesen Export aus ist."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The order of statements is changed in the code for now. Only values can be connected."
+msgstr "Die Reihenfolge der Anweisungen wird vorerst im Code geändert. Nur Werte können verbunden werden."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "The previous state could not be restored."
+msgstr "Der vorherige Zustand konnte nicht wiederhergestellt werden."
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project uses double precision floats, but this build uses single precision. Opening it may lose data. Open it with a double precision build of Godot-Noa (see docs/godot-noa/PRECISION.md)."
+msgstr "Das Projekt nutzt Double-Precision-Floats, dieser Build aber einfache Genauigkeit. Beim Öffnen können Daten verloren gehen. Öffne es mit einem Double-Precision-Build von GodotN (siehe docs/godot-noa/PRECISION.md)."
+
+#: editor/export/godot_noa_texture_streaming.cpp
+msgid "The project uses the Compatibility renderer, which has no texture streaming. Textures are loaded in full."
+msgstr "Das Projekt nutzt den Compatibility-Renderer, der kein Texture Streaming hat. Texturen werden komplett geladen."
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project was saved with normal precision, this build uses double precision. Saving it here marks it as a double precision project; builds with normal precision will warn when they open it."
+msgstr "Das Projekt wurde mit normaler Genauigkeit gespeichert, dieser Build nutzt doppelte Genauigkeit. Wenn du es hier speicherst, wird es als Double-Precision-Projekt markiert; Builds mit normaler Genauigkeit warnen dann beim Öffnen."
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "The project's script encryption key will be written into the exported binary automatically, so no custom-built export template is needed. This only obscures the game's scripts and assets against casual viewing; it does not make the game unbreakable, and a determined person can still extract the key from the binary. Do not enable this for projects that must support third-party mods or DLC added after export, since those files won't be encrypted with the same key by default."
+msgstr "Der Script-Verschlüsselungsschlüssel des Projekts wird automatisch in die exportierte Binärdatei geschrieben, daher ist kein selbst gebautes Export-Template nötig. Das verschleiert die Skripte und Assets des Spiels nur gegen flüchtiges Ansehen; das Spiel wird dadurch nicht unknackbar, und jemand Entschlossenes kann den Schlüssel trotzdem aus der Binärdatei holen. Aktiviere das nicht für Projekte, die Mods von Dritten oder nach dem Export hinzugefügte DLCs unterstützen müssen, da diese Dateien standardmäßig nicht mit demselben Schlüssel verschlüsselt sind."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The result of a statement can only be used through a variable. Store it in a variable in the code first."
+msgstr "Das Ergebnis einer Anweisung kann nur über eine Variable verwendet werden. Speichere es zuerst im Code in einer Variable."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The script has errors (%s). Fix them in the code first."
+msgstr "Das Skript hat Fehler (%s). Behebe sie zuerst im Code."
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "The skeleton belongs to an instanced scene. Turn on \"Editable Children\" for it (right-click the scene in the Hierarchy) so the IK nodes can be added and saved."
+msgstr "Das Skeleton gehört zu einer instanzierten Szene. Schalte dafür \"Editable Children\" ein (Rechtsklick auf die Szene in der Hierarchy), damit die IK-Nodes hinzugefügt und gespeichert werden können."
+
+#: modules/ik_posing_2d/editor/ik_posing_2d_editor.cpp
+msgid "The skeleton belongs to an instanced scene. Turn on \"Editable Children\" for it (right-click the scene in the Hierarchy) so the IK target can be added and saved."
+msgstr "Das Skeleton gehört zu einer instanzierten Szene. Schalte dafür \"Editable Children\" ein (Rechtsklick auf die Szene in der Hierarchy), damit das IK-Target hinzugefügt und gespeichert werden kann."
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "The snapshot could not be read."
+msgstr "Der Snapshot konnte nicht gelesen werden."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The statement before shares its line with other code. Edit it in the code."
+msgstr "Die vorherige Anweisung teilt ihre Zeile mit anderem Code. Bearbeite sie im Code."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The statement is already there."
+msgstr "Die Anweisung ist schon da."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The statement there shares its line with other code. Edit it in the code."
+msgstr "Die Anweisung dort teilt ihre Zeile mit anderem Code. Bearbeite sie im Code."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The two inputs are part of the same expression. Edit it in the code."
+msgstr "Die beiden Eingänge gehören zum selben Ausdruck. Bearbeite ihn im Code."
+
+#: modules/ik_posing_2d/editor/ik_posing_2d_editor.cpp
+msgid "There are only %d bone(s) in this chain, %d are needed."
+msgstr "In dieser Kette gibt es nur %d Bone(s), es werden %d gebraucht."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "There is no statement in that branch to put it in front of. Add one in the code first."
+msgstr "In diesem Zweig gibt es keine Anweisung, vor die sie gesetzt werden kann. Füge zuerst im Code eine hinzu."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "There is nothing to add."
+msgstr "Es gibt nichts hinzuzufügen."
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "This bone only has %d bone(s) above it, the chain needs %d."
+msgstr "Über diesem Bone gibt es nur %d Bone(s), die Kette braucht %d."
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "This has no effect unless \"Encrypt Exported PCK\" is also enabled, in the Resources tab."
+msgstr "Das hat keine Wirkung, solange nicht auch \"Encrypt Exported PCK\" im Tab Resources aktiviert ist."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "This input has no value in the code yet. Write it in the code first."
+msgstr "Dieser Eingang hat im Code noch keinen Wert. Schreibe ihn zuerst im Code."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "This input has no value in the code."
+msgstr "Dieser Eingang hat im Code keinen Wert."
+
+#: modules/hdr_calibration/hdr_calibration.cpp
+msgid "This is reference white."
+msgstr "Das ist das Referenzweiß."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "This node has no place in the source text."
+msgstr "Dieser Node hat keine Stelle im Quelltext."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "This pass renders into a multisampled target."
+msgstr "Dieser Pass rendert in ein Multisampling-Target."
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "This skeleton has too few bones for an IK handle."
+msgstr "Dieses Skeleton hat zu wenige Bones für ein IK-Handle."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "This statement shares its line with other code. Edit it in the code."
+msgstr "Diese Anweisung teilt ihre Zeile mit anderem Code. Bearbeite sie im Code."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "This value is part of an expression. Store it in a variable in the code first, then use the variable."
+msgstr "Dieser Wert ist Teil eines Ausdrucks. Speichere ihn zuerst im Code in einer Variable und verwende dann die Variable."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "To add a statement at the start of a branch, add it after another statement and connect it there."
+msgstr "Um eine Anweisung an den Anfang eines Zweigs zu setzen, füge sie nach einer anderen Anweisung ein und verbinde sie dort."
+
+#: modules/memory_profiler/editor/memory_profiler_panel.cpp
+msgid "Total"
+msgstr "Gesamt"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Transforms"
+msgstr "Transforms"
+
+#: modules/ik_posing/editor/ik_posing_editor.cpp
+msgid "Two Bone (arm or leg)"
+msgstr "Two Bone (Arm oder Bein)"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "UI Builder"
+msgstr "UI Builder"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "UI Builder..."
+msgstr "UI Builder..."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "UI Toolkit files"
+msgstr "UI-Toolkit-Dateien"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "USS"
+msgstr "USS"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "UXML"
+msgstr "UXML"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Undo (Ctrl+Z)"
+msgstr "Rückgängig (Ctrl+Z)"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Undo every class switched on or off in the preview. The file is not affected."
+msgstr "Jede in der Vorschau an- oder ausgeschaltete Klasse zurücksetzen. Die Datei bleibt unberührt."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Uniform set %d"
+msgstr "Uniform Set %d"
+
+#: editor/export/godot_noa_strip_unused.cpp
+msgid "Unity project: the folders \"Resources\" and \"StreamingAssets\" and %d scripts named by link.xml, [Preserve], [RuntimeInitializeOnLoadMethod] or AlwaysLinkAssembly are kept, as Unity does."
+msgstr "Unity-Projekt: Die Ordner \"Resources\" und \"StreamingAssets\" sowie %d Skripte, die in link.xml, [Preserve], [RuntimeInitializeOnLoadMethod] oder AlwaysLinkAssembly genannt sind, bleiben erhalten, wie bei Unity."
+
+#: editor/docks/scene_tree_dock.cpp
+msgid "Unpack Prefab"
+msgstr "Unpack Prefab"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Unsaved UXML"
+msgstr "Ungespeichertes UXML"
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Unsaved changes."
+msgstr "Ungespeicherte Änderungen."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Unset"
+msgstr "Nicht gesetzt"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Use %s"
+msgstr "%s verwenden"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Use %s (%s)"
+msgstr "%s verwenden (%s)"
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Variant overrides: %s (base: %s)"
+msgstr "Variant-Überschreibungen: %s (Basis: %s)"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Vertices"
+msgstr "Vertices"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Vertices: %s, indices: %s, instances: %s, primitives: %s"
+msgstr "Vertices: %s, Indizes: %s, Instanzen: %s, Primitive: %s"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Viewport"
+msgstr "Viewport"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Waiting for the next frame..."
+msgstr "Warte auf den nächsten Frame..."
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Why a new draw call"
+msgstr "Warum ein neuer Draw Call"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Why draw calls could not be merged with the one before (first reason found):"
+msgstr "Warum Draw Calls nicht mit dem davor zusammengelegt werden konnten (erster gefundener Grund):"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Why it starts a new draw call:"
+msgstr "Warum ein neuer Draw Call beginnt:"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Work groups: %d x %d x %d"
+msgstr "Work Groups: %d x %d x %d"
+
+#: modules/frame_debugger/editor/frame_debugger_panel.cpp
+msgid "Work groups: decided on the GPU (indirect dispatch)"
+msgstr "Work Groups: werden auf der GPU bestimmt (Indirect Dispatch)"
+
+#: modules/unity_api/editor/build_profiles.cpp
+msgid "Writes a SteamCMD script into a steam_build folder next to the export folder. Debug exports also get steam_appid.txt next to the executable."
+msgstr "Schreibt ein SteamCMD-Skript in einen Ordner steam_build neben dem Export-Ordner. Debug-Exporte bekommen außerdem steam_appid.txt neben der ausführbaren Datei."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "Zoom"
+msgstr ""
+
+#: editor/export/project_export.cpp
+msgid "\"Generate & Protect\" creates a per-project key and, on Windows/Linux exports, writes it into the exported binary automatically — no custom-built export template needed. This is obfuscation, not unbreakable protection: it raises the bar against casual inspection, but a determined person can still recover the key from the exported game."
+msgstr "\"Generate & Protect\" erzeugt einen Schlüssel pro Projekt und schreibt ihn bei Windows/Linux-Exporten automatisch in die exportierte Binärdatei, ein selbst gebautes Export-Template ist nicht nötig. Das ist Verschleierung, kein unknackbarer Schutz: Es erschwert flüchtiges Ansehen, aber jemand Entschlossenes kann den Schlüssel trotzdem aus dem exportierten Spiel holen."
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "\"Insert key into exported binary automatically\" is on, but no valid 256-bit encryption key is set. Nothing was patched; the exported PCK will still be encrypted with whatever key the template already has compiled in (zero by default), which will not match and will fail to load."
+msgstr "\"Insert key into exported binary automatically\" ist an, aber es ist kein gültiger 256-Bit-Verschlüsselungsschlüssel gesetzt. Es wurde nichts gepatcht; die exportierte PCK wird weiterhin mit dem Schlüssel verschlüsselt, der im Template schon einkompiliert ist (standardmäßig null), und das passt nicht und lässt sich nicht laden."
+
+#: modules/ui_toolkit/editor/ui_builder_dock.cpp
+msgid "preview only"
+msgstr "nur Vorschau"
+

@@ -45,7 +45,8 @@ public:
 
 	// Entries that use p_value_text (an expression of type p_type). Methods become calls
 	// (`value.method(...)`, with `var result = ` in front when the method returns something),
-	// properties become assignments (`value.property = ...`). The entries are in the order they
+	// properties become assignments (`value.property = ...`). With an empty p_value_text they
+	// are used on the script itself (`method()`, `property = ...`). The entries are in the order they
 	// should be shown: the common ones first, then the class itself, then its base classes.
 	static void collect(const String &p_type, const String &p_value_text, Vector<GraphScriptNodeEntry> &r_entries);
 

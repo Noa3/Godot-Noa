@@ -78,6 +78,17 @@ public:
 	// static functions. Functions that start with "_" are private and left out.
 	static void read_functions(const String &p_source, const String &p_prefix, bool p_static_only, const String &p_default_category, Vector<GraphScriptNodeEntry> &r_entries);
 
+	// The variables of one script as "Set x" entries (`prefix x = placeholder`). Names that
+	// start with "_" are left out.
+	static void read_variables(const String &p_source, const String &p_prefix, const String &p_category, Vector<GraphScriptNodeEntry> &r_entries);
+
+	// The members of a script class and of everything it extends. p_type is a `class_name` or a
+	// script path; the chain ends with the engine class and its members from the class
+	// database. p_value_text is the value the members are used on ("enemy"); empty for the
+	// open script itself (`self`, calls without a prefix). The functions and variables of
+	// p_current_path are left out, they are already in "This Script".
+	static void collect_class_members(const String &p_type, const String &p_value_text, const String &p_current_path, Vector<GraphScriptNodeEntry> &r_entries);
+
 	// The functions the open script, the autoloads and the global classes offer.
 	static void collect_project(const String &p_current_path, const String &p_current_source, Vector<GraphScriptNodeEntry> &r_entries);
 

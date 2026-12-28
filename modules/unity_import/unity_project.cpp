@@ -272,6 +272,7 @@ bool UnityProject::setup_csharp(const String &p_dir, const String &p_project_nam
 																	"    <ImplicitUsings>disable</ImplicitUsings>\n"
 																	"    <Nullable>disable</Nullable>\n"
 																	"    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>\n"
+																	"    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>\n"
 																	"    <AssemblyName>" +
 					assembly + "</AssemblyName>\n"
 							   "  </PropertyGroup>\n"

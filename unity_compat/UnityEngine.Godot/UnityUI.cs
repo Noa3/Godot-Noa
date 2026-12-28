@@ -126,6 +126,37 @@ namespace UnityEngine.Events
         public void RemoveAllListeners() { listeners.Clear(); }
         public void Invoke(T0 a) { persistent?.Invoke(a); foreach (var l in listeners.ToArray()) l(a); }
     }
+
+    public delegate void UnityAction<T0, T1>(T0 a, T1 b);
+    public delegate void UnityAction<T0, T1, T2>(T0 a, T1 b, T2 c);
+    public delegate void UnityAction<T0, T1, T2, T3>(T0 a, T1 b, T2 c, T3 d);
+
+    public class UnityEvent<T0, T1>
+    {
+        readonly List<UnityAction<T0, T1>> listeners = new List<UnityAction<T0, T1>>();
+        public void AddListener(UnityAction<T0, T1> call) { listeners.Add(call); }
+        public void RemoveListener(UnityAction<T0, T1> call) { listeners.Remove(call); }
+        public void RemoveAllListeners() { listeners.Clear(); }
+        public void Invoke(T0 a, T1 b) { foreach (var l in listeners.ToArray()) l(a, b); }
+    }
+
+    public class UnityEvent<T0, T1, T2>
+    {
+        readonly List<UnityAction<T0, T1, T2>> listeners = new List<UnityAction<T0, T1, T2>>();
+        public void AddListener(UnityAction<T0, T1, T2> call) { listeners.Add(call); }
+        public void RemoveListener(UnityAction<T0, T1, T2> call) { listeners.Remove(call); }
+        public void RemoveAllListeners() { listeners.Clear(); }
+        public void Invoke(T0 a, T1 b, T2 c) { foreach (var l in listeners.ToArray()) l(a, b, c); }
+    }
+
+    public class UnityEvent<T0, T1, T2, T3>
+    {
+        readonly List<UnityAction<T0, T1, T2, T3>> listeners = new List<UnityAction<T0, T1, T2, T3>>();
+        public void AddListener(UnityAction<T0, T1, T2, T3> call) { listeners.Add(call); }
+        public void RemoveListener(UnityAction<T0, T1, T2, T3> call) { listeners.Remove(call); }
+        public void RemoveAllListeners() { listeners.Clear(); }
+        public void Invoke(T0 a, T1 b, T2 c, T3 d) { foreach (var l in listeners.ToArray()) l(a, b, c, d); }
+    }
 }
 
 namespace UnityEngine.EventSystems

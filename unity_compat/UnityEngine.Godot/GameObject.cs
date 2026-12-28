@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace UnityEngine
 {
-    public class Object
+    public partial class Object
     {
         public string name { get; set; }
         public static void Destroy(Object obj, float t = 0f)
@@ -54,7 +54,7 @@ namespace UnityEngine
         internal virtual bool IsAlive() => true;
     }
 
-    public class GameObject : Object
+    public partial class GameObject : Object
     {
         // One GameObject wraps one Godot Node3D (3D scenes) or Node2D (imported 2D scenes, marked with the meta
         // "unity_go"). Several scripts on one Unity object live in UnityBehaviourHost child nodes and resolve back to

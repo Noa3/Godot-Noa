@@ -173,6 +173,11 @@ Unity2DConverter::SpriteInfo Unity2DConverter::resolve_sprite(const Variant &p_s
 	}
 	info.texture_path = _guid_path(guid);
 	if (info.texture_path.is_empty()) {
+		if (guid.begins_with("0000000000000000")) {
+			// Unity's built-in resources (default UI sprites, Knob, Checkmark...) are not files of the project.
+			UnityImportReport::count("builtin:Unity's built-in sprite has no file in the project and stays empty");
+			return info;
+		}
 		if (p_host) {
 			p_host->warn("Sprite with GUID " + guid + " was not found in the project.");
 		}

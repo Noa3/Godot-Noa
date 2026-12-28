@@ -32,7 +32,7 @@ namespace UnityEngine
         public float length => native != null ? (float)native.GetLength() : 0f;
     }
 
-    public class Material : Object
+    public partial class Material : Object
     {
         internal Godot.Material native;
         public Color color
@@ -253,13 +253,6 @@ namespace UnityEngine.SceneManagement
         public int buildIndex { get; internal set; }
         public bool isLoaded { get; internal set; }
         public bool IsValid() => path != null;
-    }
-
-    public class AsyncOperation
-    {
-        public bool isDone { get; internal set; }
-        public float progress => isDone ? 1f : 0.9f;
-        public bool allowSceneActivation { get; set; } = true;
     }
 
     public static class SceneManager

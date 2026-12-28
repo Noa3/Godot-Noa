@@ -31,8 +31,10 @@
 #include "editor_export_platform_pc.h"
 
 #include "core/config/project_settings.h"
+#include "core/crypto/crypto_core.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/pck_integrity_markers.h"
 #include "core/io/script_encryption_key_markers.h"
 #include "core/io/zip_io.h"
 #include "core/os/os.h"
@@ -82,6 +84,10 @@ void EditorExportPlatformPC::get_export_options(List<ExportOption> *r_options) c
 	// Godot-Noa: off by default. Only meaningful together with "Encrypt
 	// Exported PCK" in the Resources tab; see get_export_option_warning().
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "binary_format/auto_protect_script_key"), false));
+
+	// Godot-Noa: off by default; only covers a separate .pck file, not an
+	// embedded one; see get_export_option_warning().
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "binary_format/auto_detect_tamper"), false));
 }
 
 String EditorExportPlatformPC::get_export_option_warning(const EditorExportPreset *p_preset, const StringName &p_name) const {
@@ -90,6 +96,12 @@ String EditorExportPlatformPC::get_export_option_warning(const EditorExportPrese
 			return TTR("This has no effect unless \"Encrypt Exported PCK\" is also enabled, in the Resources tab.");
 		}
 		return TTR("The project's script encryption key will be written into the exported binary automatically, so no custom-built export template is needed. This only obscures the game's scripts and assets against casual viewing; it does not make the game unbreakable, and a determined person can still extract the key from the binary. Do not enable this for projects that must support third-party mods or DLC added after export, since those files won't be encrypted with the same key by default.");
+	}
+	if (p_name == "binary_format/auto_detect_tamper" && bool(p_preset->get("binary_format/auto_detect_tamper"))) {
+		if (bool(p_preset->get("binary_format/embed_pck"))) {
+			return TTR("Not supported with \"Embed PCK\" on; this only checks a separate .pck file next to the executable. Nothing will be patched or checked while \"Embed PCK\" is enabled.");
+		}
+		return TTR("The exported game refuses to start if its .pck file does not match what was exported (checked by a hash written into the executable). This only detects that the .pck changed after export; it does not stop someone who also recomputes and patches that hash. Do not enable this for projects that ship separate content updates by replacing the .pck file directly, since the game would then refuse to start with the updated file.");
 	}
 	if (p_name == "shader_baker/enabled" && bool(p_preset->get("shader_baker/enabled"))) {
 		String export_renderer = GLOBAL_GET("rendering/renderer/rendering_method");
@@ -232,6 +244,21 @@ Error EditorExportPlatformPC::export_project(const Ref<EditorExportPreset> &p_pr
 	if (err == OK) {
 		err = export_project_data(p_preset, p_debug, p_path, p_flags);
 	}
+	if (err == OK && bool(p_preset->get("binary_format/auto_detect_tamper"))) {
+		if (bool(p_preset->get("binary_format/embed_pck"))) {
+			add_message(EXPORT_MESSAGE_WARNING, TTR("Tamper Detection"), TTR("Tamper detection is on, but has no effect with \"Embed PCK\" also on; nothing was checked or patched."));
+		} else {
+			String pck_path = p_path.get_basename() + ".pck";
+			Error hash_err = _patch_pck_integrity_hash(p_path, pck_path);
+			if (hash_err == ERR_SKIP) {
+				add_message(EXPORT_MESSAGE_WARNING, TTR("Tamper Detection"),
+						TTR("Could not find this feature's marker in the export template; it may predate this feature. Nothing was patched; the game will start normally without this check."));
+			} else if (hash_err != OK) {
+				add_message(EXPORT_MESSAGE_ERROR, TTR("Tamper Detection"), TTR("Failed to write the .pck's integrity hash into the exported binary."));
+				err = hash_err;
+			}
+		}
+	}
 
 	return err;
 }
@@ -282,6 +309,68 @@ Error EditorExportPlatformPC::_patch_script_encryption_key(const String &p_path,
 
 	f->seek(found_at + marker_size);
 	f->store_buffer(p_key.ptr(), key_size);
+
+	Error err = f->get_error();
+	f.unref();
+	return err;
+}
+
+Error EditorExportPlatformPC::_patch_pck_integrity_hash(const String &p_path, const String &p_pck_path) const {
+	Ref<FileAccess> pck_f = FileAccess::open(p_pck_path, FileAccess::READ);
+	if (pck_f.is_null()) {
+		return ERR_CANT_OPEN;
+	}
+	uint64_t pck_len = pck_f->get_length();
+	Vector<uint8_t> pck_data;
+	pck_data.resize(pck_len);
+	if (pck_len > 0) {
+		pck_f->get_buffer(pck_data.ptrw(), pck_len);
+	}
+	pck_f.unref();
+
+	unsigned char hash[GodotNoaPckIntegrity::HASH_SIZE];
+	if (CryptoCore::sha256(pck_data.ptr(), pck_data.size(), hash) != OK) {
+		return FAILED;
+	}
+
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ_WRITE);
+	if (f.is_null()) {
+		return ERR_CANT_OPEN;
+	}
+
+	const uint64_t file_len = f->get_length();
+	Vector<uint8_t> data;
+	data.resize(file_len);
+	if (file_len > 0) {
+		f->seek(0);
+		f->get_buffer(data.ptrw(), file_len);
+	}
+
+	constexpr int64_t block_size = GodotNoaPckIntegrity::BLOCK_SIZE;
+	constexpr int64_t hash_size = GodotNoaPckIntegrity::HASH_SIZE;
+	constexpr int64_t marker_size = GodotNoaPckIntegrity::MARKER_SIZE;
+	const uint8_t *bytes = data.ptr();
+
+	int64_t found_at = -1;
+	for (int64_t i = 0; i + block_size <= (int64_t)file_len; i++) {
+		if (memcmp(bytes + i, GodotNoaPckIntegrity::MARKER_BEGIN, marker_size) != 0) {
+			continue;
+		}
+		if (memcmp(bytes + i + marker_size + hash_size, GodotNoaPckIntegrity::MARKER_END, marker_size) != 0) {
+			continue;
+		}
+		if (found_at != -1) {
+			return ERR_FILE_CORRUPT;
+		}
+		found_at = i;
+	}
+
+	if (found_at == -1) {
+		return ERR_SKIP;
+	}
+
+	f->seek(found_at + marker_size);
+	f->store_buffer(hash, hash_size);
 
 	Error err = f->get_error();
 	f.unref();

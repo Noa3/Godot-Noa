@@ -82,6 +82,10 @@ enum PackFileFlags {
 	PACK_FILE_COMPRESSED = 1 << 8, // Godot-Noa: stored with Zstandard; the directory size is the unpacked size.
 };
 
+// Godot-Noa: optional PCK tamper-detection hash, all zero unless the export
+// step patched it in; see core/io/pck_integrity_markers.h.
+extern uint8_t *pck_integrity_hash;
+
 class PackSource;
 
 class PackedData {

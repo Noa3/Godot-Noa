@@ -5498,3 +5498,467 @@ msgstr ""
 msgid "preview only"
 msgstr ""
 
+#: editor/project_manager/project_compat_check.cpp
+msgid " (counted in the first files only)"
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "%d file(s) could not be upscaled:"
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "%d file(s) saved."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "%d large 3D textures (about %s of graphics memory) could use texture streaming"
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "%d picture file(s). The results are saved as new PNG files next to the originals (name_x2.png); the originals are not changed."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "%d texture .import files will get a new line (export/lower_resolution) when the project is opened%s. Version control shows them as changed once."
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "%dx larger"
+msgstr ""
+
+#: editor/project_manager/project_deprecation_check.cpp
+msgid "%s.%s (%s) is deprecated and may be used in %s."
+msgstr ""
+
+#: editor/project_manager/project_deprecation_check.cpp
+msgid ", +%d more files"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "A slice needs a name that no other slice has."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Add Sprite from Sprite Editor"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Add Sprite to Scene"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Add the selected slice as a Sprite2D whose origin is the pivot. It goes under the selected node, or the scene root."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Added \"%s\" to the scene."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "After it was opened and saved here, do not open the project with the older Godot version again. Settings of the older editor, such as the Android SDK path, are not taken over."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Alpha Threshold"
+msgstr ""
+
+#: editor/export/godot_noa_compress_files.cpp
+msgid "Block textures (BC1, BC3, BC4, BC5, ETC2; BC7 only in a build that includes it) are re-ordered before they are compressed (smaller by about 4 to 5 points). A pack made this way can only be read by a GodotN build that contains the texture transform; older builds and builds without it refuse the textures with a message. Only has an effect when Compress Files is on."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Border L/T"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Border R/B"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Cell Size"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Clear Slices"
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Color picture (albedo, emission, UI)"
+msgstr ""
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "Could not find this feature's marker in the export template; it may predate this feature. Nothing was patched; the game will start normally without this check."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Could not save \"%s\"."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Create a new function or variable in the script"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Created function %s at the end of the script. Undo with Ctrl+Z in the script editor, save with Ctrl+S."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Created variable %s. Undo with Ctrl+Z in the script editor, save with Ctrl+S."
+msgstr ""
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Creating autoload scripts..."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Cut %d slices by grid."
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Data map (roughness, metallic, masks)"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Drag on empty space to cut a new slice. Drag a slice to move it, drag its handles to resize it. Delete removes it."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Drag the red pivot and the green 9-slice border lines of the selected slice."
+msgstr ""
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "Failed to write the .pck's integrity hash into the exported binary."
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Filter and sharpen"
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Filter, sharpen and fine grain"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Found %d slices."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Function..."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Generate Outline"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Generate Outline for All"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Initial value:"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Merge Distance"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Minimum Size"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Name Prefix"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Name:"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "New Function"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "New Variable"
+msgstr ""
+
+#: editor/project_manager/project_manager.cpp
+msgid "No double precision editor was found next to this one (looked for \"%s\"). Put it in the same folder, or set its path in Editor Settings > Project Manager > Godot Noa.\n\n"
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Normal map"
+msgstr ""
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "Not supported with \"Embed PCK\" on; this only checks a separate .pck file next to the executable. Nothing will be patched or checked while \"Embed PCK\" is enabled."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Offset"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Outline Alpha/Detail"
+msgstr ""
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Overdraw"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Packages the project asks for"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Padding"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Parameters:"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Pivot"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Pivot & Borders"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Pivot X/Y"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Position"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Redo (Ctrl+Shift+Z or Ctrl+Y in the picture)."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Remove Slice"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Replace existing slices"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Return type:"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Save the slices to %s."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Saved %d slices to \"%s\"."
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Seamless (edges wrap around, for tiling textures)"
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Select picture files (png, jpg, webp, bmp, tga) in the FileSystem dock first."
+msgstr ""
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Shaded"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Show in the Inspector (@export)"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Skip empty cells"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Slice Automatically"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Slice Automatically..."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Slice by Grid"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Slice by Grid..."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Slices"
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Smooth filter only"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Sprite Editor..."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Sprite Editor: %s"
+msgstr ""
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Starting file scan..."
+msgstr ""
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "Tamper Detection"
+msgstr ""
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "Tamper detection is on, but has no effect with \"Embed PCK\" also on; nothing was checked or patched."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Texture streaming keeps only the sharp levels of a texture that are seen up close, and loads the small ones first, so a big scene starts faster and needs less graphics memory. It works on textures imported as \"Texture2D Streamed\". Open Project > Tools > Convert 3D Textures to Streamed... : it lists these textures, says why it keeps back the ones it cannot convert (transparency, 2D use, ...), and can undo everything. Streaming is then switched on under Project Settings > Rendering > Textures > Streaming. Nothing is changed by this check."
+msgstr ""
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "The exported game refuses to start if its .pck file does not match what was exported (checked by a hash written into the executable). This only detects that the .pck changed after export; it does not stop someone who also recomputes and patches that hash. Do not enable this for projects that ship separate content updates by replacing the .pck file directly, since the game would then refuse to start with the updated file."
+msgstr ""
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The name must start with a letter or an underscore and may only contain letters, digits and underscores."
+msgstr ""
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The new function was not found in the result. Nothing was changed."
+msgstr ""
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The new variable was not found in the result. Nothing was changed."
+msgstr ""
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The parameters and the return type must be on one line."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project has export presets, but no export templates for \"%s\" are installed. Install them (Editor > Manage Export Templates) before exporting."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project uses double precision floats, but this build uses single precision. Opening it may lose data. No double precision editor was found next to this one (looked for \"%s\"); see docs/godot-noa/PRECISION.md."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project uses double precision floats. The project manager opens it with the double precision editor \"%s\"."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project was saved with normal precision. The project manager opens it with the editor \"%s\"."
+msgstr ""
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The script already has a function named %s."
+msgstr ""
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The script already has a member named %s."
+msgstr ""
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The type and the value must be on one line."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "The whole file stays in memory while the game runs (about its file size). Music, long speech and ambience can be played from disk instead: set \"Load Mode\" to \"Streamed From Disk\" in the import settings, which keeps only a small buffer in memory. Short sound effects should stay In Memory. This is a note only; nothing is changed automatically. Streaming does not apply to a project that exports an encrypted PCK, where the track is loaded into memory anyway."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Trace the visible pixels of the selected slice. The outline is used as collision when adding the sprite to the scene."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Track of about %d min %02d s is imported In Memory"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Type:"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Undo the last change in this window (Ctrl+Z in the picture)."
+msgstr ""
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Unshaded"
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Upscale"
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Upscale Textures"
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Upscale Textures..."
+msgstr ""
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Upscaling started. A message tells you when the files are ready."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Variable..."
+msgstr ""
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Verifying GDExtensions..."
+msgstr ""
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Wireframe"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "With collision from outline"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Wrap the sprite in a StaticBody2D with a CollisionPolygon2D made from the outline."
+msgstr ""
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "\"%s\" uses Godot.NET.Sdk %s. The editor changes it to the version of this build when it opens the project, and C# code that uses removed or obsolete members needs fixing (the build lists them as warnings and errors)."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "optional, for example 1.5"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "optional, for example delta: float"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "optional, for example float"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "optional, for example int"
+msgstr ""
+
+
+#: editor/translations/editor/de.po
+msgid "Revert Value"
+msgstr ""
+
+#: editor/translations/editor/de.po
+msgid "Revert Bone"
+msgstr ""

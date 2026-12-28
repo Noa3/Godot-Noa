@@ -11,7 +11,7 @@ The root `README.md` is a separate, later piece of work. This page is the detail
 1. **Upstream's own 4.9-dev work.** It is not ours and is not listed here. Look at upstream's changelog for it. Everything that is already in 4.8 (for example `Trail3D`, texture streaming, the `net10.0` / C# 14 move) is upstream's too.
 2. **GodotN's work**, which is what this page lists. A few entries are ported upstream pull requests or third-party code, and they say so.
 
-**What counts as "available".** Only what is merged into `master` of `Noa3/Godot-Noa` at the time of writing (head `98bea2fa40`, 2026-12-28) is listed in the main sections. Work that is still in an open pull request is only named in [In testing](#in-testing-not-in-master-yet). Merged does not mean tested on every platform, see [Known limits](#known-limits).
+**What counts as "available".** Only what is merged into `master` of `Noa3/Godot-Noa` at the time of writing (head `898acd7cca`, 2026-12-28) is listed in the main sections. Work that is still in an open pull request is only named in [In testing](#in-testing-not-in-master-yet). Merged does not mean tested on every platform, see [Known limits](#known-limits).
 
 **Status tags**
 
@@ -312,6 +312,17 @@ A second tested bundle (#763; Linux PC suite 2614/2614, cloud mono suite 2618/26
 - **Editor.** Recorder window (**tool**, #506), Sprite Editor undo/redo (#460), Check Compatibility lists deprecated calls (**tool**, #730), project manager opens each project with the editor of its precision (#447), Project Checker suggests texture streaming (#491), MCP `render_snapshot` options (#741).
 - **Rendering and export.** FSR, FSR 2 and MetalFX keep truncating the internal 3D size as in Godot 4.8, measured pixel-identical on the PC (#732); FSR 3 rounds up like DLSS. Optional texture transform for Compress Files (**option**, #558). Hair check coverage rows (#733), DLSS check script (#738).
 - **Audio, physics, build.** Encrypted-PCK fallback for audio streaming (#607), Jolt temporary memory default raised from 32 to 64 MiB because our raised body-pair and contact limits needed it (#750), `scu_build=yes` repaired (#745), atlas measurements and a draw-call test (#736).
+
+## Merged on 2026-12-28 (test bundle 64)
+
+A third tested bundle (#769). On the Linux PC the suite passed 2619/2619 and the checks for the spot-light bounce, shared impostor batches, faster cold start, the icons and the toolbar passed; the cloud mono suite was 2623/2624 (only the container's IPv6 lookup case fails). **Only tested in the cloud so far, not on a PC:** the inspector prefab override look (#742), creating functions and variables from the visual script graph (#747) and the optional PCK tamper check (#758).
+
+- **BBLight.** Spot, omni and area lights contribute to the RT probes again when they reach the outermost cascade (#752).
+- **LOD Kit 1.1** (**package**, #740): full-sphere impostors, a shared side array, thin views, compression, parallax; shared build for forests (#749).
+- **Editor.** Unity-style scene view toolbar (**tool**, #754), prefab override look and Apply to Prefab (#742), visual script: create functions and variables from the graph (#747), own SVG icons for the fork's classes (#753), "Upscale Textures..." tool (#743), faster first scan (#746), German translations (#757).
+- **Start-up and shaders.** An editor shader cache that ships next to the binary, with a script that fills it (**option**, #751).
+- **Smoke clouds** (#744): rough outline, floor layer, cloud shadow, no dither pattern.
+- **Export.** Optional integrity check of a separate `.pck` at game start (**option**, off by default, #758). It detects accidental or crude changes; it is not copy protection, because anyone who patches the stored hash as well gets past it.
 
 ## Known limits
 

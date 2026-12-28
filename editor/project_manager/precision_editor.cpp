@@ -88,6 +88,10 @@ String PrecisionEditor::_find_next_to_this_editor(bool p_double, String *r_looke
 				candidates.push_back(file.substr(0, i) + String::chr(separators[s]) + "double" + file.substr(i));
 			}
 		}
+		// "godot-b63-opt" -> "godot-b63-opt-double" (names without an extension: the new word goes at the end)
+		for (int s = 0; s < separators.length(); s++) {
+			candidates.push_back(file + String::chr(separators[s]) + "double");
+		}
 	} else {
 		// "godot.linuxbsd.editor.double.x86_64" -> "godot.linuxbsd.editor.x86_64"
 		for (int s = 0; s < separators.length(); s++) {
@@ -111,7 +115,7 @@ String PrecisionEditor::_find_next_to_this_editor(bool p_double, String *r_looke
 		// The name to show in messages: "double" goes before the last dot ("...editor.double.x86_64"), or comes off.
 		const int last_dot = file.rfind_char('.');
 		if (p_double) {
-			*r_looked_for = last_dot > 0 ? file.substr(0, last_dot) + ".double" + file.substr(last_dot) : file + ".double";
+			*r_looked_for = last_dot > 0 ? file.substr(0, last_dot) + ".double" + file.substr(last_dot) : file + "-double";
 		} else {
 			*r_looked_for = candidates.is_empty() ? file : candidates[0];
 		}

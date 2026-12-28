@@ -45,6 +45,21 @@ git tag -a GodotN_4.9-1 -m "GodotN 4.9-1"
 git push origin GodotN_4.9-1
 ```
 
+### Editor shader cache (one extra step per release build)
+
+Without a cache, the first start of every project compiles the editor's shaders (about 0.5 to 1 s of the start,
+measured cold in the cloud: Servers: Rendering 1.3 s -> 0.8 s, start 0.8 s sooner). After building the editor, run
+
+```bash
+python3 tools/godot-noa/shader_cache/bake_editor_shader_cache.py --godot <editor binary>
+# per extra driver you ship, e.g. on Windows:
+python3 tools/godot-noa/shader_cache/bake_editor_shader_cache.py --godot <editor.exe> --driver d3d12
+```
+
+and ship the resulting `editor_shader_cache/` folder (about 4 MiB per driver) next to the editor binary. The editor
+reads it after the project's own cache. A cache from another commit or driver is never found (the file name holds the
+hash of the shader source) and a damaged file is recompiled, so a stale folder is harmless; it only stops helping.
+
 ## Tests / CI
 
 Die von Godot geerbten GitHub-Actions-Workflows laufen **nicht** mehr automatisch bei `push`, `pull_request` oder `merge_group`

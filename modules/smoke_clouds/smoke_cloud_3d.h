@@ -63,6 +63,9 @@ private:
 	float density = 2.5f;
 	float erosion = 0.6f;
 	float billows = 0.45f;
+	float edge_roughness = 0.6f;
+	float base_spread = 0.5f;
+	float surface_shadow = 0.8f;
 	Color shade_color = Color(0.9f, 0.95f, 1.0f);
 	float noise_scale = 0.8f;
 	float noise_speed = 0.15f;
@@ -182,6 +185,12 @@ public:
 	float get_erosion() const;
 	void set_billows(float p_billows);
 	float get_billows() const;
+	void set_edge_roughness(float p_roughness);
+	float get_edge_roughness() const;
+	void set_base_spread(float p_spread);
+	float get_base_spread() const;
+	void set_surface_shadow(float p_shadow);
+	float get_surface_shadow() const;
 	void set_shade_color(const Color &p_color);
 	Color get_shade_color() const;
 	void set_noise_scale(float p_scale);

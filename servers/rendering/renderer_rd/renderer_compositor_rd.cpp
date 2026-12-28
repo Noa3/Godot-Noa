@@ -364,6 +364,15 @@ RendererCompositorRD::RendererCompositorRD() {
 		if (res_da.is_valid()) {
 			ShaderRD::set_shader_cache_res_dir(shader_cache_res_dir);
 		}
+
+		// The editor can ship a shader cache next to its binary (tools/godot-noa/shader_cache), so the first start of a project
+		// does not compile every shader. The bundled cache is only ever read.
+		if (Engine::get_singleton()->is_editor_hint()) {
+			const String bundled_dir = OS::get_singleton()->get_executable_path().get_base_dir().path_join("editor_shader_cache");
+			if (DirAccess::dir_exists_absolute(bundled_dir)) {
+				ShaderRD::set_shader_cache_bundled_dir(bundled_dir);
+			}
+		}
 	}
 
 	ERR_FAIL_COND_MSG(singleton != nullptr, "A RendererCompositorRD singleton already exists.");
@@ -395,7 +404,7 @@ RendererCompositorRD::RendererCompositorRD() {
 			ERR_PRINT(vformat("Cannot instantiate RenderingDevice-based renderer with renderer type '%s'. Attempting to fallback to the to Forward+ renderer.", rendering_method));
 		}
 #ifdef FORWARD_RD_ENABLED
-		#ifndef RAYTRACING_DISABLED
+#ifndef RAYTRACING_DISABLED
 		scene = memnew(RendererSceneRenderImplementation::RenderForwardClusteredPT());
 #else
 		scene = memnew(RendererSceneRenderImplementation::RenderForwardClustered());
@@ -413,4 +422,5 @@ RendererCompositorRD::~RendererCompositorRD() {
 	memdelete(framebuffer_cache);
 	ShaderRD::set_shader_cache_user_dir(String());
 	ShaderRD::set_shader_cache_res_dir(String());
+	ShaderRD::set_shader_cache_bundled_dir(String());
 }

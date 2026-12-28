@@ -54,6 +54,12 @@ private:
 	// another error on an I/O or data problem.
 	Error _patch_script_encryption_key(const String &p_path, const Vector<uint8_t> &p_key) const;
 
+	// Godot-Noa: patches the SHA-256 of an already-written, separate .pck
+	// file into the marker-wrapped tamper-detection slot of the exported
+	// binary (see core/io/pck_integrity_markers.h). Same return convention
+	// as _patch_script_encryption_key.
+	Error _patch_pck_integrity_hash(const String &p_path, const String &p_pck_path) const;
+
 public:
 	virtual void get_preset_features(const Ref<EditorExportPreset> &p_preset, List<String> *r_features) const override;
 	virtual void get_export_options(List<ExportOption> *r_options) const override;

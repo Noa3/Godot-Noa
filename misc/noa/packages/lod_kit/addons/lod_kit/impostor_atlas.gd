@@ -1,24 +1,72 @@
 @tool
 class_name ImpostorAtlas
 extends Resource
-## The baked pictures of one or more objects ("variants") seen from grid x grid directions, plus what
+## The baked pictures of one or more objects ("variants") seen from up to grid x grid directions, plus what
 ## the impostor shader needs to draw them. Made by [ImpostorBaker]; save it with [method save_to] and
 ## load it as a normal resource.
+##
+## Format: the pictures of all variants live in one shared array of pages ([member albedo], [member normal]).
+## A page holds [member page_frames] x [member page_frames] frames. Which slot of the pages holds the
+## picture of a view is listed per variant in "slots" (-1 = this view was not baked, the shader then uses the
+## nearest baked one). Atlases saved by the first version of this package (no [member page_frames], one
+## layer per variant with the full grid) still load: they are read as identity slots.
 
-## Frames per side: the atlas of one variant is grid x grid pictures.
+## Frames per side: a variant is seen from at most grid x grid directions.
 @export var grid := 8
 ## Pixels per picture.
 @export var frame := 128
-## Albedo (sRGB) with coverage in alpha, one layer per variant.
+## Frames per page side. 0 = first format: one layer per variant, page_frames = grid.
+@export var page_frames := 0
+## Albedo (sRGB) with coverage in alpha, one layer per page.
 @export var albedo: Texture2DArray
-## Object-space normals (n * 0.5 + 0.5), alpha = coverage, one layer per variant.
+## Object-space normals (n * 0.5 + 0.5). Alpha = depth along the view direction when the variant has
+## "parallax" > 0 (0 = nearest to the camera, 1 = farthest, across the bounding sphere's diameter).
 @export var normal: Texture2DArray
-## Per variant: {center: Vector3, radius: float, height: float, through: float}. Center and radius
-## are the bounding sphere in model units, height is the model height in meters.
+## Per variant: {center: Vector3, radius: float, height: float, through: float,
+## sphere: bool (views from all sides, else the upper hemisphere), parallax: float (0 = off),
+## slots: PackedInt32Array (grid x grid, -1 = not baked; absent = all baked, first format)}.
+## Center and radius are the bounding sphere in model units, height is the model height in meters.
 @export var variants: Array[Dictionary] = []
 
 const MAX_VARIANTS := 64
 const SHADER := preload("res://addons/lod_kit/impostor.gdshader")
+
+
+## Frames per page side as the shader sees it.
+func get_page_frames() -> int:
+	return page_frames if page_frames > 0 else grid
+
+
+## The slot of view [param k] (= i + j * grid) of variant [param variant], or -1.
+func get_slot(variant: int, k: int) -> int:
+	var slots: PackedInt32Array = variants[variant].get("slots", PackedInt32Array())
+	if slots.is_empty():
+		return variant * grid * grid + k
+	return slots[k]
+
+
+## How many pictures are stored.
+func get_frame_count() -> int:
+	var n := 0
+	for i in variants.size():
+		for k in grid * grid:
+			if get_slot(i, k) >= 0:
+				n += 1
+	return n
+
+
+## The lookup table of the shader: one row per variant, one pixel per view: slot in R (low) and G (high),
+## B = 255 when the view exists.
+func make_view_table() -> Image:
+	var image := Image.create_empty(grid * grid, maxi(variants.size(), 1), false, Image.FORMAT_RGBA8)
+	for i in variants.size():
+		for k in grid * grid:
+			var slot := get_slot(i, k)
+			if slot >= 0:
+				image.set_pixel(k, i, Color8(slot & 255, (slot >> 8) & 255, 255, 255))
+			else:
+				image.set_pixel(k, i, Color8(0, 0, 0, 255))
+	return image
 
 
 ## A ready ShaderMaterial for the impostor quads. [param band] is the distance band of the impostors for
@@ -33,14 +81,17 @@ func make_material(band := Vector4(130.0, 150.0, 5600.0, 6000.0)) -> ShaderMater
 		var v := variants[i]
 		var c: Vector3 = v.get("center", Vector3.ZERO)
 		info[i] = Vector4(c.x, c.y, c.z, float(v.get("radius", 1.0)))
-		lod_info[i] = Vector4(float(v.get("height", 10.0)), float(v.get("through", 0.0)), 0.0, 0.0)
+		lod_info[i] = Vector4(float(v.get("height", 10.0)), float(v.get("through", 0.0)),
+				1.0 if v.get("sphere", false) else 0.0, float(v.get("parallax", 0.0)))
 	var material := ShaderMaterial.new()
 	material.shader = SHADER
 	material.set_shader_parameter("albedo_tex", albedo)
 	material.set_shader_parameter("normal_tex", normal)
+	material.set_shader_parameter("view_table", ImageTexture.create_from_image(make_view_table()))
 	material.set_shader_parameter("variant_info", info)
 	material.set_shader_parameter("variant_lod", lod_info)
 	material.set_shader_parameter("grid", float(grid))
+	material.set_shader_parameter("page_frames", float(get_page_frames()))
 	material.set_shader_parameter("band", band)
 	return material
 

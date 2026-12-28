@@ -652,6 +652,12 @@ bool ShaderRD::_load_from_cache(Version *p_version, int p_group) {
 		f = FileAccess::open(_get_cache_file_path(p_version, p_group, api_safe_name, false), FileAccess::READ);
 	}
 
+	if (f.is_null() && !shader_cache_bundled_dir.is_empty()) {
+		// A file from another build or driver simply is not found (the name holds the hash of the shader source), and
+		// one that does not load is recompiled by _load_variant_from_cache.
+		f = FileAccess::open(shader_cache_bundled_dir.path_join(_get_cache_file_relative_path(p_version, p_group, api_safe_name)), FileAccess::READ);
+	}
+
 	if (f.is_null()) {
 		const String &sha1 = _version_get_sha1(p_version);
 		print_verbose(vformat("Shader cache miss for %s", name.path_join(group_sha256[p_group]).path_join(sha1)));
@@ -739,7 +745,7 @@ void ShaderRD::_compile_version_start(Version *p_version, int p_group) {
 	p_version->dirty = false;
 
 #if ENABLE_SHADER_CACHE
-	if (shader_cache_user_dir_valid || shader_cache_res_dir_valid) {
+	if (shader_cache_user_dir_valid || shader_cache_res_dir_valid || !shader_cache_bundled_dir.is_empty()) {
 		if (_load_from_cache(p_version, p_group)) {
 			return;
 		}
@@ -1183,6 +1189,10 @@ const String &ShaderRD::get_shader_cache_user_dir() {
 	return shader_cache_user_dir;
 }
 
+void ShaderRD::set_shader_cache_bundled_dir(const String &p_dir) {
+	shader_cache_bundled_dir = p_dir;
+}
+
 void ShaderRD::set_shader_cache_res_dir(const String &p_dir) {
 	shader_cache_res_dir = p_dir;
 }
@@ -1276,6 +1286,7 @@ PackedByteArray ShaderRD::save_shader_cache_bytes(const LocalVector<int> &p_vari
 
 String ShaderRD::shader_cache_user_dir;
 String ShaderRD::shader_cache_res_dir;
+String ShaderRD::shader_cache_bundled_dir;
 bool ShaderRD::shader_cache_save_compressed = true;
 bool ShaderRD::shader_cache_save_compressed_zstd = true;
 bool ShaderRD::shader_cache_save_debug = true;

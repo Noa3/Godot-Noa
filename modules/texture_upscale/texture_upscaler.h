@@ -77,6 +77,7 @@ private:
 		bool restore_original_size = true;
 		bool use_gpu = true;
 		bool gpu_background = false;
+		bool load_source_files = false;
 		bool compress = true;
 		bool srgb = true;
 		bool use_cache = true;
@@ -114,6 +115,7 @@ private:
 	bool restore_original_size = true;
 	bool use_gpu = true;
 	bool gpu_background = false;
+	bool load_source_files = false;
 	bool compress = true;
 	bool srgb = true;
 	bool use_cache = true;
@@ -178,6 +180,8 @@ public:
 	bool get_restore_original_size() const { return restore_original_size; }
 	void set_use_gpu(bool p_enable) { use_gpu = p_enable; }
 	bool get_use_gpu() const { return use_gpu; }
+	void set_load_source_files(bool p_enable) { load_source_files = p_enable; }
+	bool get_load_source_files() const { return load_source_files; }
 	void set_gpu_background(bool p_enable) { gpu_background = p_enable; }
 	bool get_gpu_background() const { return gpu_background; }
 	void set_compress(bool p_enable) { compress = p_enable; }

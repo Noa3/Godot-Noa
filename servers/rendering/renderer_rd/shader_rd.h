@@ -150,6 +150,7 @@ private:
 
 	static String shader_cache_user_dir;
 	static String shader_cache_res_dir;
+	static String shader_cache_bundled_dir;
 	static bool shader_cache_cleanup_on_start;
 	static bool shader_cache_save_compressed;
 	static bool shader_cache_save_compressed_zstd;
@@ -259,6 +260,8 @@ public:
 	static void set_shader_cache_user_dir(const String &p_dir);
 	static const String &get_shader_cache_user_dir();
 	static void set_shader_cache_res_dir(const String &p_dir);
+	// Read-only cache that ships next to the editor binary (see tools/godot-noa/shader_cache). Looked at after the user and res caches.
+	static void set_shader_cache_bundled_dir(const String &p_dir);
 	static const String &get_shader_cache_res_dir();
 	static void set_shader_cache_save_compressed(bool p_enable);
 	static void set_shader_cache_save_compressed_zstd(bool p_enable);

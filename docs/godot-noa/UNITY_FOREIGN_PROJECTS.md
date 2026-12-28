@@ -39,3 +39,10 @@ Fixed: importing open-project-1 for the first time ended with SIGSEGV at process
 `static Ref<Shader>` in the uGUI converter was destroyed after `ObjectDB::cleanup`; it is now released in
 `uninitialize_unity_import_module`.
 Event interfaces (IDragHandler and so on) compile but are not yet wired to Godot input.
+
+Disabled statements are never silent: the build script writes `unity_disabled_statements.json`, and the
+game logs one warning per disabled place with file and line when it starts (editor Debugger > Errors).
+The Mirror exception in the table (`KcpTransport.Awake` overflow) was a compatibility-layer bug: `uint`,
+`ushort`, `byte` and other integer fields were not converted from the scene and stayed 0. Fixed.
+Pointer handlers on UI objects now cover drag (begin, drag, end, drop), scroll, select/deselect and
+submit besides click/enter/exit; `LineRenderer` created by scripts draws a camera-facing ribbon.

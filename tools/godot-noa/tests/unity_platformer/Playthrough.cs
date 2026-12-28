@@ -10,6 +10,30 @@ public partial class Playthrough : Node
     int releaseSpaceAt = -1;
     bool leftDone;
     int failures;
+
+    // Synthetic mouse events on the Play button: drag, scroll, select; the DragProbe script on it counts what it receives.
+    void PointerProbe()
+    {
+        var play = GetTree().CurrentScene.FindChild("Play", true, false) as Godot.Control;
+        if (play == null) { Check(false, "Play button exists for the pointer probe"); return; }
+        void Mouse(bool pressed, Godot.Vector2 p) => play.EmitSignal(Godot.Control.SignalName.GuiInput, new Godot.InputEventMouseButton { ButtonIndex = Godot.MouseButton.Left, Pressed = pressed, Position = p, GlobalPosition = p });
+        void Move(Godot.Vector2 p, Godot.Vector2 rel) => play.EmitSignal(Godot.Control.SignalName.GuiInput, new Godot.InputEventMouseMotion { Position = p, GlobalPosition = p, Relative = rel });
+        Mouse(true, new Godot.Vector2(50, 20));
+        Move(new Godot.Vector2(52, 20), new Godot.Vector2(2, 0)); // below the 10 px threshold: no drag yet
+        Check(DragProbe.Begins == 0, "a 2 px move does not start a drag");
+        Move(new Godot.Vector2(70, 20), new Godot.Vector2(18, 0));
+        Move(new Godot.Vector2(90, 20), new Godot.Vector2(20, 0));
+        Mouse(false, new Godot.Vector2(90, 20));
+        Check(DragProbe.Begins == 1 && DragProbe.Drags == 2 && DragProbe.Ends == 1, $"drag handlers: begin {DragProbe.Begins}, drag {DragProbe.Drags}, end {DragProbe.Ends} (expected 1, 2, 1)");
+        Check(Mathf.Abs(DragProbe.DragDeltaX - 38f) < 0.01f && DragProbe.Clicks == 0, $"drag delta {DragProbe.DragDeltaX} and no click after a drag (clicks {DragProbe.Clicks})");
+        Mouse(true, new Godot.Vector2(50, 20)); Mouse(false, new Godot.Vector2(50, 20));
+        Check(DragProbe.Clicks == 1, $"a click without movement is a click (got {DragProbe.Clicks})");
+        play.EmitSignal(Godot.Control.SignalName.GuiInput, new Godot.InputEventMouseButton { ButtonIndex = Godot.MouseButton.WheelUp, Pressed = true });
+        Check(DragProbe.Scrolls == 1, $"scroll handler called once (got {DragProbe.Scrolls})");
+        play.EmitSignal(Godot.Control.SignalName.FocusEntered);
+        play.EmitSignal(Godot.Control.SignalName.FocusExited);
+        Check(DragProbe.Selects == 1 && DragProbe.Deselects == 1, $"select/deselect handlers called (got {DragProbe.Selects}/{DragProbe.Deselects})");
+    }
     bool menuStarted;
     bool menuButtonFound;
     bool finished;
@@ -32,6 +56,7 @@ public partial class Playthrough : Node
         if (gm == null)
         {
             if (MenuController.Instance != null && frame == 10) CheckMenuLayout();
+            if (MenuController.Instance != null && frame == 12) PointerProbe();
             if (MenuController.Instance != null && frame > 10 && scrollPhase < 99) ScrollSteps();
             if (MenuController.Instance != null && !menuStarted && scrollPhase >= 99)
             {

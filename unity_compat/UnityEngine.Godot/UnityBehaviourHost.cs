@@ -69,6 +69,15 @@ namespace UnityEngine
             if (v == null) return t.IsValueType ? Activator.CreateInstance(t) : null;
             if (t == typeof(int)) return (int)System.Convert.ToDouble(v);
             if (t == typeof(long)) return (long)System.Convert.ToDouble(v);
+            // The other integer types of C# fields (Mirror's KcpTransport has uint window sizes, 0 before this was added).
+            if (t == typeof(uint)) return (uint)System.Convert.ToDouble(v);
+            if (t == typeof(ulong)) return (ulong)System.Convert.ToDouble(v);
+            if (t == typeof(short)) return (short)System.Convert.ToDouble(v);
+            if (t == typeof(ushort)) return (ushort)System.Convert.ToDouble(v);
+            if (t == typeof(byte)) return (byte)System.Convert.ToDouble(v);
+            if (t == typeof(sbyte)) return (sbyte)System.Convert.ToDouble(v);
+            if (t == typeof(decimal)) return (decimal)System.Convert.ToDouble(v);
+            if (t == typeof(char)) return (char)(int)System.Convert.ToDouble(v);
             if (t == typeof(float)) return System.Convert.ToSingle(v);
             if (t == typeof(double)) return System.Convert.ToDouble(v);
             if (t == typeof(bool)) return System.Convert.ToDouble(v) != 0.0;
@@ -79,6 +88,9 @@ namespace UnityEngine
                 float F(string k, float def = 0f) => d.ContainsKey(k) ? System.Convert.ToSingle(d[k].Obj) : def;
                 if (t == typeof(Vector3)) return new Vector3(F("x"), F("y"), F("z"));
                 if (t == typeof(Vector2)) return new Vector2(F("x"), F("y"));
+                if (t == typeof(Vector4)) return new Vector4(F("x"), F("y"), F("z"), F("w"));
+                if (t == typeof(Vector2Int)) return new Vector2Int((int)F("x"), (int)F("y"));
+                if (t == typeof(Vector3Int)) return new Vector3Int((int)F("x"), (int)F("y"), (int)F("z"));
                 if (t == typeof(Quaternion)) return new Quaternion(F("x"), F("y"), F("z"), F("w", 1f));
                 if (t == typeof(Color)) return new Color(F("r", 1f), F("g", 1f), F("b", 1f), F("a", 1f));
                 if (d.ContainsKey("__ref")) return UnityScripts.ResolveReference(d, t, owner);

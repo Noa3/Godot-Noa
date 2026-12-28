@@ -132,24 +132,101 @@ namespace UnityEngine
 
     public enum ParticleSystemStopBehavior { StopEmittingAndClear, StopEmitting }
 
+    // Draws the polyline as camera-facing quads (Unity's default alignment "View") in an ImmediateMesh under the object.
     public class LineRenderer : Renderer
     {
         readonly List<Vector3> points = new List<Vector3>();
-        public int positionCount { get => points.Count; set { while (points.Count < value) points.Add(Vector3.zero); while (points.Count > value) points.RemoveAt(points.Count - 1); } }
-        public void SetPosition(int index, Vector3 position) { if (index >= 0 && index < points.Count) points[index] = position; }
+        Godot.MeshInstance3D drawer;
+        Godot.ImmediateMesh mesh;
+        bool hooked;
+        float startW = 1f, endW = 1f, mult = 1f;
+        Color startC = Color.white, endC = Color.white;
+        bool isLoop, worldSpace = true;
+
+        public int positionCount { get => points.Count; set { while (points.Count < value) points.Add(Vector3.zero); while (points.Count > value) points.RemoveAt(points.Count - 1); Touch(); } }
+        public void SetPosition(int index, Vector3 position) { if (index >= 0 && index < points.Count) { points[index] = position; Touch(); } }
         public Vector3 GetPosition(int index) => index >= 0 && index < points.Count ? points[index] : Vector3.zero;
-        public void SetPositions(Vector3[] positions) { points.Clear(); points.AddRange(positions); }
+        public void SetPositions(Vector3[] positions) { points.Clear(); points.AddRange(positions); Touch(); }
         public int GetPositions(Vector3[] positions) { int n = Math.Min(positions.Length, points.Count); for (int i = 0; i < n; i++) positions[i] = points[i]; return n; }
-        public float startWidth { get; set; } = 1f;
-        public float endWidth { get; set; } = 1f;
-        public float widthMultiplier { get; set; } = 1f;
-        public bool loop { get; set; }
-        public bool useWorldSpace { get; set; } = true;
-        public Color startColor { get; set; } = Color.white;
-        public Color endColor { get; set; } = Color.white;
+        public float startWidth { get => startW; set { startW = value; Touch(); } }
+        public float endWidth { get => endW; set { endW = value; Touch(); } }
+        public float widthMultiplier { get => mult; set { mult = value; Touch(); } }
+        public bool loop { get => isLoop; set { isLoop = value; Touch(); } }
+        public bool useWorldSpace { get => worldSpace; set { worldSpace = value; Touch(); } }
+        public Color startColor { get => startC; set { startC = value; Touch(); } }
+        public Color endColor { get => endC; set { endC = value; Touch(); } }
         public int numCornerVertices { get; set; }
         public int numCapVertices { get; set; }
         public void Simplify(float tolerance) { }
+
+        void Touch()
+        {
+            if (gameObject == null || gameObject.node == null) return;
+            if (drawer == null || !Godot.GodotObject.IsInstanceValid(drawer))
+            {
+                mesh = new Godot.ImmediateMesh();
+                drawer = new Godot.MeshInstance3D
+                {
+                    Name = "LineRendererMesh",
+                    Mesh = mesh,
+                    CastShadow = Godot.GeometryInstance3D.ShadowCastingSetting.Off,
+                    MaterialOverride = new Godot.StandardMaterial3D
+                    {
+                        ShadingMode = Godot.BaseMaterial3D.ShadingModeEnum.Unshaded,
+                        VertexColorUseAsAlbedo = true,
+                        CullMode = Godot.BaseMaterial3D.CullModeEnum.Disabled,
+                        Transparency = Godot.BaseMaterial3D.TransparencyEnum.Alpha,
+                    },
+                };
+                gameObject.node.AddChild(drawer);
+            }
+            if (!hooked) { hooked = true; Godot.RenderingServer.Singleton.FramePreDraw += Rebuild; }
+            Rebuild();
+        }
+
+        void Rebuild()
+        {
+            if (drawer == null || !Godot.GodotObject.IsInstanceValid(drawer)) { if (hooked) { Godot.RenderingServer.Singleton.FramePreDraw -= Rebuild; hooked = false; } return; }
+            mesh.ClearSurfaces();
+            int n = points.Count;
+            if (n < 2 || !drawer.IsInsideTree()) return;
+            var cam = drawer.GetViewport()?.GetCamera3D();
+            var camPos = cam != null ? cam.GlobalPosition : new Godot.Vector3(0, 0, 10);
+            var toWorld = gameObject.node as Godot.Node3D;
+            // Points in Godot world space.
+            var w = new Godot.Vector3[n];
+            for (int i = 0; i < n; i++)
+                w[i] = worldSpace ? Convert.ToGodot(points[i]) : (toWorld != null ? toWorld.GlobalTransform * Convert.ToGodot(points[i]) : Convert.ToGodot(points[i]));
+            // The mesh lives under the object, so vertices are given in the drawer's local space.
+            var inv = drawer.GlobalTransform.AffineInverse();
+            int segs = isLoop ? n : n - 1;
+            var verts = new List<(Godot.Vector3, Godot.Color)>();
+            for (int i = 0; i < segs; i++)
+            {
+                int j = (i + 1) % n;
+                var a = w[i]; var b = w[j];
+                float ta = n > 1 ? (float)i / (n - 1) : 0f, tb = n > 1 ? (float)(i + 1) / (n - 1) : 1f;
+                float wa = Mathf.Lerp(startW, endW, ta) * mult * 0.5f, wb = Mathf.Lerp(startW, endW, tb) * mult * 0.5f;
+                var dir = (b - a);
+                if (dir.LengthSquared() < 1e-12f) continue;
+                var side = dir.Cross(camPos - (a + b) * 0.5f);
+                if (side.LengthSquared() < 1e-12f) side = dir.Cross(Godot.Vector3.Up);
+                if (side.LengthSquared() < 1e-12f) side = dir.Cross(Godot.Vector3.Right);
+                side = side.Normalized();
+                Godot.Color ca = Lerp(startC, endC, ta), cb = Lerp(startC, endC, tb);
+                var a1 = inv * (a + side * wa); var a2 = inv * (a - side * wa);
+                var b1 = inv * (b + side * wb); var b2 = inv * (b - side * wb);
+                void V(Godot.Vector3 p, Godot.Color c) => verts.Add((p, c));
+                V(a1, ca); V(a2, ca); V(b1, cb);
+                V(b1, cb); V(a2, ca); V(b2, cb);
+            }
+            if (verts.Count == 0) return;
+            mesh.SurfaceBegin(Godot.Mesh.PrimitiveType.Triangles);
+            foreach (var (p, c) in verts) { mesh.SurfaceSetColor(c); mesh.SurfaceAddVertex(p); }
+            mesh.SurfaceEnd();
+        }
+
+        static Godot.Color Lerp(Color a, Color b, float t) => new Godot.Color(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t);
     }
 
     public abstract class Joint2D : Behaviour

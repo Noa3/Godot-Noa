@@ -141,6 +141,7 @@ def write_patched(project, patched):
     shutil.rmtree(os.path.join(project, PATCH_DIR), ignore_errors=True)
     counts = {}
     sizes = {}
+    spans = {}
     for rel, lines in patched.items():
         with open(os.path.join(project, rel), encoding="utf-8-sig", errors="replace") as f:
             text = f.read().split("\n")
@@ -148,12 +149,13 @@ def write_patched(project, patched):
         for i in blank:
             text[i] = "// [unity_import] disabled: it uses an API the compatibility layer does not have"
         counts[rel] = len(blank)
+        spans[rel] = sorted(i + 1 for i in blank)
         sizes[rel] = sum(1 for t in text if t.strip() and not t.strip().startswith("//")) or 1
         dest = os.path.join(project, PATCH_DIR, rel)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         with open(dest, "w", encoding="utf-8") as f:
             f.write("\n".join(text))
-    return counts, sizes
+    return counts, sizes, spans
 
 
 def _asmdef_for(path, project):
@@ -262,7 +264,7 @@ def main():
     excluded = dict(not_in_build)
     patched = {}
     for _ in range(60):
-        blanked, sizes = write_patched(a.project, patched)
+        blanked, sizes, spans = write_patched(a.project, patched)
         mostly = [r for r in blanked if blanked[r] > MAX_BLANK_SHARE * sizes[r]]
         if mostly:
             for r in mostly:
@@ -274,6 +276,9 @@ def main():
         left_out = {k: v for k, v in excluded.items() if k not in not_in_build}
         if code == 0:
             write_report(a.project, left_out, a.summary, len(not_in_build), patched, sum(blanked.values()))
+            # The game logs one warning per disabled statement when it starts (UnityBootstrap reads this file).
+            with open(os.path.join(a.project, "unity_disabled_statements.json"), "w") as f:
+                json.dump(spans, f, indent=1, sort_keys=True)
             print(
                 f"build succeeded, {len(not_in_build)} editor/test script(s) not in the build, {len(left_out)} script(s) left out, "
                 f"{sum(blanked.values())} line(s) disabled in {len(patched)} script(s)"

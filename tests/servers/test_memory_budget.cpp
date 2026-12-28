@@ -178,6 +178,22 @@ TEST_CASE("[MemoryBudget] Nothing happens without a budget, and with one the poo
 	MemoryBudget::unregister_consumer(&a);
 }
 
+TEST_CASE("[MemoryBudget] An update with an earlier time than the last one still runs") {
+	FakeConsumer a;
+	a.name = "a";
+	a.used = 5 * 1024 * 1024;
+	a.can_free[MemoryBudget::LEVEL_CACHE] = a.used;
+	MemoryBudget::register_consumer(&a);
+
+	// The scene tree calls update() with the real clock; a later call with a smaller time must not be skipped.
+	MemoryBudget::update(900000000);
+	ProjectSettings::get_singleton()->set_setting("godot_noa/memory/budget/ram_mb", 2);
+	MemoryBudget::update(1000);
+	CHECK_EQ(a.asked, 1);
+	ProjectSettings::get_singleton()->set_setting("godot_noa/memory/budget/ram_mb", 0);
+	MemoryBudget::unregister_consumer(&a);
+}
+
 TEST_CASE("[MemoryBudget] Texture streaming keeps half of the VRAM budget and gets what the others do not hold") {
 	FakeConsumer others;
 	others.name = "others";

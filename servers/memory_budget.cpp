@@ -175,7 +175,8 @@ uint64_t MemoryBudget::reclaim_pool(Pool p_pool, uint64_t p_wanted, Level p_max_
 }
 
 void MemoryBudget::update(uint64_t p_now_msec) {
-	if (p_now_msec < last_update_msec + UPDATE_INTERVAL_MSEC) {
+	// A clock that went back (or a caller that passes its own time) must not block the update until it catches up.
+	if (p_now_msec >= last_update_msec && p_now_msec < last_update_msec + UPDATE_INTERVAL_MSEC) {
 		return;
 	}
 	last_update_msec = p_now_msec;

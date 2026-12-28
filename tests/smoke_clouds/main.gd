@@ -16,6 +16,7 @@ extends Node3D
 #   --self=<n>            self shadow steps (default 3)
 #   --shadows=0|1         shadow maps of the lights cut shadows into the smoke (default 1)
 #   --density=<x>, --erosion=<x>   override the look of the smoke
+#   --rough=<x>, --spread=<x>, --surf=<x>   edge_roughness, base_spread, surface_shadow (0 = the old look)
 #   --probe               print the density along a column and a row
 #   --hole                make a hole in the smoke after the spread (a shot)
 #   --steps=<n>           ray-march steps (default 32)
@@ -58,6 +59,9 @@ func _ready() -> void:
 	var sun_dir := Vector3(0.55, 0.6, 0.35)
 	var density := -1.0
 	var erosion := -1.0
+	var rough := -1.0
+	var spread := -1.0
+	var surf := -1.0
 	var steps := 32
 	var scale := 1.0
 	var timing := 0
@@ -92,6 +96,12 @@ func _ready() -> void:
 			scene_name = a.substr(8)
 		elif a.begins_with("--density="):
 			density = float(a.substr(10))
+		elif a.begins_with("--rough="):
+			rough = float(a.substr(8))
+		elif a.begins_with("--spread="):
+			spread = float(a.substr(9))
+		elif a.begins_with("--surf="):
+			surf = float(a.substr(7))
 		elif a.begins_with("--erosion="):
 			erosion = float(a.substr(10))
 		elif a == "--probe":
@@ -180,6 +190,12 @@ func _ready() -> void:
 		smoke.density = density
 	if erosion >= 0.0:
 		smoke.erosion = erosion
+	if rough >= 0.0:
+		smoke.edge_roughness = rough
+	if spread >= 0.0:
+		smoke.base_spread = spread
+	if surf >= 0.0:
+		smoke.surface_shadow = surf
 	match color_name:
 		"red":
 			smoke.color = Color(0.85, 0.42, 0.36)

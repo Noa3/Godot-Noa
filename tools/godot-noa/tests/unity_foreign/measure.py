@@ -122,7 +122,7 @@ result["not_in_build"] = int(m.group(1)) if m else 0
 result["failed_to_compile"] = int(m.group(2)) if m else len(excluded)
 result["compiled"] = result["scripts"] - result["not_in_build"] - result["failed_to_compile"]
 rep = os.path.join(out, "unity_import_report.md")
-errs = collections.Counter()
+errs: collections.Counter[str] = collections.Counter()
 if os.path.exists(rep):
     for line in open(rep, errors="ignore"):
         m = re.match(r"- `.*?`: (CS\d+: .*?) \(line \d+\)", line)
@@ -158,7 +158,10 @@ if main and not a.no_start:
         )
         text, code = st.stdout + st.stderr, st.returncode
     except subprocess.TimeoutExpired as e:
-        text, code = (e.stdout.decode(errors="ignore") if isinstance(e.stdout, bytes) else (e.stdout or "")), "timeout"
+        text, code = (
+            (e.stdout.decode(errors="ignore") if isinstance(e.stdout, bytes) else str(e.stdout or "")),
+            "timeout",
+        )
     bad = [
         ln
         for ln in text.splitlines()

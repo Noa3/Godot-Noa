@@ -35,7 +35,9 @@
 #include "virtual_camera_3d.h"
 #endif
 #ifndef _2D_DISABLED
+#include "camera_brain_2d.h"
 #include "pixel_perfect_camera_2d.h"
+#include "virtual_camera_2d.h"
 #endif
 
 #include "core/object/class_db.h"
@@ -47,6 +49,8 @@ void initialize_virtual_camera_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(CameraBrain3D);
 #endif
 #ifndef _2D_DISABLED
+		GDREGISTER_CLASS(VirtualCamera2D);
+		GDREGISTER_CLASS(CameraBrain2D);
 		GDREGISTER_CLASS(PixelPerfectCamera2D);
 #endif
 	}

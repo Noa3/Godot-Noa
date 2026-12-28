@@ -8,8 +8,10 @@ def configure(env):
 
 def get_doc_classes():
     return [
+        "CameraBrain2D",
         "CameraBrain3D",
         "PixelPerfectCamera2D",
+        "VirtualCamera2D",
         "VirtualCamera3D",
     ]
 

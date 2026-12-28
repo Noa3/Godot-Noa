@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/math/math_funcs.h"
+#include "core/math/rect2.h"
 #include "core/math/vector2.h"
 #include "core/math/vector2i.h"
 
@@ -90,6 +91,19 @@ inline Vector2 snap_to_pixel(const Vector2 &p_position, float p_zoom) {
 		return p_position;
 	}
 	return (p_position * p_zoom).round() / p_zoom;
+}
+
+// Keeps a camera position inside a rectangle so that the view (given size in world units, centered on the
+// position) stays inside it. If the view is bigger than the rectangle on an axis, the rectangle's middle is used.
+inline Vector2 confine_to_rect(const Vector2 &p_position, const Rect2 &p_rect, const Vector2 &p_view_size) {
+	Vector2 out = p_position;
+	const Vector2 half = p_view_size * 0.5f;
+	for (int i = 0; i < 2; i++) {
+		const float lo = p_rect.position[i] + half[i];
+		const float hi = p_rect.position[i] + p_rect.size[i] - half[i];
+		out[i] = lo > hi ? (p_rect.position[i] + p_rect.size[i] * 0.5f) : CLAMP(p_position[i], lo, hi);
+	}
+	return out;
 }
 
 } // namespace CameraBlendMath

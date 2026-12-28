@@ -2,10 +2,11 @@
 /*  justamcp_category_schemas.cpp                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -536,6 +537,8 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "preset_name", "string", "preset_index", "number", "debug", "boolean" }, Vector<String>{}, "required");
 	add_schema("get_export_info", "Returns metadata regarding absolute template directions and binary configurations.",
 			Vector<String>{}, Vector<String>{});
+	add_schema("inspect_build", "Reads a finished build (.pck, .zip, .apk, a program with the pack inside, or the .html of a web export; give path, or preset_name to use that preset's export path and know which export options are on) and returns where its size is: file_bytes, engine_bytes, the game data by type and by folder, the biggest files (top, default 30) each with stored_bytes (what it takes in the build), unpacked_bytes, source (file in the project), used_by, info (for textures size and format), hints (advice with the option that helps and saves_bytes), files stored more than once, and hints summed per kind. Only reads, nothing is changed. A pack with an encrypted file list needs the key in the environment variable GODOT_SCRIPT_ENCRYPTION_KEY.",
+			Vector<String>{ "path", "string", "preset_name", "string", "top", "number" }, Vector<String>{});
 	add_schema("list_android_devices", "Lists Android devices visible to adb.",
 			Vector<String>{}, Vector<String>{}, "required");
 	add_schema("get_android_preset_info", "Reads Android export preset metadata.",

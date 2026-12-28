@@ -40,6 +40,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
 #include "editor/export/editor_export_platform_pc.h"
+#include "editor/export/godot_noa_build_inspector_dialog.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/import/resource_importer_texture_settings.h"
@@ -1498,6 +1499,8 @@ void ProjectExportDialog::_export_pck_zip_selected(const String &p_path) {
 	EditorSettings::get_singleton()->set_project_metadata("export_options", "export_debug", export_debug);
 	EditorSettings::get_singleton()->set_project_metadata("export_options", "export_as_patch", export_as_patch);
 
+	last_export_path = p_path;
+	last_export_preset = current;
 	if (p_path.ends_with(".zip")) {
 		if (export_as_patch) {
 			platform->export_zip_patch(current, export_debug, p_path);
@@ -1512,6 +1515,32 @@ void ProjectExportDialog::_export_pck_zip_selected(const String &p_path) {
 		}
 	} else {
 		ERR_FAIL_MSG("Path must end with .pck or .zip");
+	}
+}
+
+// Godot-Noa: the Build Size Inspector on what was exported last (or on the current preset's export path).
+void ProjectExportDialog::_inspect_last_export() {
+	if (last_export_path.is_empty() || !FileAccess::exists(last_export_path)) {
+		EditorNode::get_singleton()->show_warning(TTR("Nothing was exported in this session yet. Export first, or use Project > Tools > Build Size Inspector to open a build."));
+		return;
+	}
+	if (GodotNoaBuildInspectorPlugin *plugin = GodotNoaBuildInspectorPlugin::get_singleton()) {
+		plugin->inspect_export(last_export_path, last_export_preset);
+	}
+}
+
+void ProjectExportDialog::_inspect_current_preset() {
+	Ref<EditorExportPreset> current = get_current_preset();
+	if (current.is_null()) {
+		return;
+	}
+	const String path = current->get_export_path();
+	if (path.is_empty() || !FileAccess::exists(path)) {
+		EditorNode::get_singleton()->show_warning(TTR("The export path of this preset does not exist yet. Export the preset first."));
+		return;
+	}
+	if (GodotNoaBuildInspectorPlugin *plugin = GodotNoaBuildInspectorPlugin::get_singleton()) {
+		plugin->inspect_export(path, current);
 	}
 }
 
@@ -1576,6 +1605,10 @@ void ProjectExportDialog::_export_project_to_path(const String &p_path) {
 	EditorSettings::get_singleton()->set_project_metadata("export_options", "export_debug", export_debug);
 
 	Error err = platform->export_project(current, export_debug, current->get_export_path(), 0);
+	if (err == OK) {
+		last_export_path = current->get_export_path();
+		last_export_preset = current;
+	}
 	result_dialog_log->clear();
 	if (err != ERR_SKIP) {
 		if (platform->fill_log_messages(result_dialog_log, err)) {
@@ -1627,6 +1660,10 @@ void ProjectExportDialog::_export_all(bool p_debug) {
 			platform->clear_messages();
 			preset->update_value_overrides();
 			Error err = platform->export_project(preset, p_debug, preset->get_export_path(), 0);
+			if (err == OK) {
+				last_export_path = preset->get_export_path();
+				last_export_preset = preset;
+			}
 			if (err == ERR_SKIP) {
 				exporting = false;
 				return;
@@ -2123,6 +2160,10 @@ ProjectExportDialog::ProjectExportDialog() {
 	export_all_dialog->add_button(TTRC("Release"), true, "release");
 	export_all_dialog->connect("custom_action", callable_mp(this, &ProjectExportDialog::_export_all_dialog_action));
 
+	inspect_button = add_button(TTRC("Inspect Size..."), false, "inspect");
+	inspect_button->set_tooltip_text(TTRC("Show where the size of the exported build comes from: every file, sorted by size, with advice. Needs an export of this preset."));
+	inspect_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectExportDialog::_inspect_current_preset));
+
 	export_all_button = add_button(TTRC("Export All..."), !DisplayServer::get_singleton()->get_swap_cancel_ok(), "export");
 	export_all_button->connect(SceneStringName(pressed), callable_mp(this, &ProjectExportDialog::_export_all_dialog));
 	export_all_button->set_disabled(true);
@@ -2167,6 +2208,8 @@ ProjectExportDialog::ProjectExportDialog() {
 	result_dialog_log = memnew(RichTextLabel);
 	result_dialog_log->set_custom_minimum_size(Size2(300, 80) * EDSCALE);
 	result_dialog->add_child(result_dialog_log);
+	result_dialog->add_button(TTRC("Inspect Size..."), false, "inspect");
+	result_dialog->connect("custom_action", callable_mp(this, &ProjectExportDialog::_inspect_last_export).unbind(1));
 
 	main_vb->add_child(result_dialog);
 	result_dialog->hide();

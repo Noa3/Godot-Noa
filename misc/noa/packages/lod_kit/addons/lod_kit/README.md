@@ -35,6 +35,7 @@ forest.build(transforms, variants)             # Array[Transform3D], PackedInt32
 | `switch_start` / `switch_end` | Bereich der Überblendung für einen 25 m hohen Baum (Standard 130 / 150). Höhere Bäume wechseln später, niedrigere früher (Faktor 0,35 bis 1,6). |
 | `far_start` / `far_end` | Ab hier blenden die Impostoren aus (0 = nie). |
 | `chunk_size` | Seitenlänge eines Würfels. |
+| `shared_impostor_batches` | Alle Modelle eines Würfels teilen sich ein Impostor-MultiMesh (ein Draw-Call je Würfel statt je Modell und Würfel). Fällt auf den Aufbau je Modell zurück, wenn der Atlas nicht passt (mehr als 64 Varianten oder mehr Seiten als `max_shared_pages`, Standard 256, das Limit von Handys und Compatibility). Gleiches Bild, gemessen. |
 | `near_casts_shadows` | Das nahe Modell wirft Schatten, Impostoren nie. |
 | `debug_tint` | Färbt die Impostoren rot, um zu sehen, wo sie gezeichnet werden (Taste `I` in der Demo). |
 
@@ -72,5 +73,7 @@ Die schwebende Insel (Ansicht von oben, von der Seite, von unten; dünne Ansicht
 ```
 godot --rendering-driver vulkan --path misc/noa/packages/lod_kit -s tests/island_test.gd -- --out=/tmp/island
 ```
+
+`tests/forest_test.gd` prüft, dass der gemeinsame Aufbau von `LodForest` pixelgleich zum Aufbau je Modell zeichnet. `tests/run_gpu_bench.sh` misst Draw-Calls, CPU-/GPU-Zeit und Überzeichnung für 10 und 50 Modelle in Forward+, Mobile und Compatibility (auf einem Rechner mit GPU).
 
 Gibt `RESULT: PASS` aus. Das prüft die Rechenseite (Ansichtsrichtungen und ihre Umkehrung, Bänder und Raster, Kameraausrichtung). Was die Grafikkarte zeichnet, prüft man mit der Demo-Szene.

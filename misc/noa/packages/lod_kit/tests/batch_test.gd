@@ -1,9 +1,10 @@
 extends SceneTree
 ## Draw calls and frame cost of impostor crowds: one MultiMesh per (cell, model) as LodForest builds them,
 ## against one MultiMesh per cell shared by all models (the model is INSTANCE_CUSTOM.x).
-##   godot --rendering-driver vulkan --path misc/noa/packages/lod_kit -s tests/batch_test.gd -- --models=50 --instances=100000
-## On software Vulkan the frame time is CPU rasterization, so only the draw calls and the CPU share are
-## meaningful; run it on a GPU for real numbers.
+##   godot --rendering-method forward_plus --path misc/noa/packages/lod_kit -s tests/batch_test.gd -- --models=50 --instances=100000
+## Prints draw calls, CPU and GPU time of the viewport, and an overdraw index. tests/run_gpu_bench.sh runs
+## it for 10 and 50 models in Forward+, Mobile and Compatibility. On software Vulkan the frame time is CPU
+## rasterization, so only the draw calls are meaningful there; run it on a GPU for real numbers.
 
 const AREA := 1536.0
 const CELL := 128.0
@@ -69,7 +70,9 @@ func _initialize() -> void:
 		kinds.append(rng.randi() % models)
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
-	var cells := int(AREA / CELL)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-50, 30, 0)
+	root.add_child(sun)
 	for mode in ["per cell and model", "per cell, shared"]:
 		var holder := Node3D.new()
 		root.add_child(holder)
@@ -103,8 +106,13 @@ func _initialize() -> void:
 			holder.add_child(instance)
 		var viewport := SubViewport.new()
 		viewport.size = Vector2i(640, 360)
+		var env := Environment.new()
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color(0, 0, 0)
 		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		RenderingServer.viewport_set_measure_render_time(viewport.get_viewport_rid(), true)
 		var camera := Camera3D.new()
+		camera.environment = env
 		camera.far = 6000.0
 		viewport.add_child(camera)
 		root.add_child(viewport)
@@ -118,7 +126,29 @@ func _initialize() -> void:
 			await RenderingServer.frame_post_draw
 		var ms := float(Time.get_ticks_usec() - t0) / 1000.0 / frames
 		var calls := RenderingServer.viewport_get_render_info(viewport.get_viewport_rid(), RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
-		print("%-20s models %2d instances %6d: %5d MultiMeshes, %5d draw calls in the view, %7.1f ms per frame (software)" % [mode, models, instances, groups.size(), calls, ms])
+		var rid := viewport.get_viewport_rid()
+		var gpu_ms := RenderingServer.viewport_get_measured_render_time_gpu(rid)
+		var cpu_ms := RenderingServer.viewport_get_measured_render_time_cpu(rid)
+		# Overdraw: projected area of all quads in the view divided by the pixels that are really covered (the
+		# drawn trees are thinner than their quads, so this is an upper bound of the layers per covered pixel).
+		var covered := 0
+		var image := viewport.get_texture().get_image()
+		for y in image.get_height():
+			for x in image.get_width():
+				var px := image.get_pixel(x, y)
+				if px.r + px.g + px.b > 0.03:
+					covered += 1
+		var focal := viewport.size.y / (2.0 * tan(deg_to_rad(camera.fov) * 0.5))
+		var quad_pixels := 0.0
+		for i in instances:
+			var to_point := points[i] - camera.global_position
+			var depth := to_point.dot(-camera.global_transform.basis.z)
+			if depth > 1.0 and camera.is_position_in_frustum(points[i]):
+				var side := 2.0 * float(atlas.variants[kinds[i]].radius) / depth * focal
+				quad_pixels += side * side
+		var overdraw := Vector2(float(covered) / float(viewport.size.x * viewport.size.y), quad_pixels / maxf(covered, 1.0))
+		print("RESULT %s | %-19s | models %2d | instances %6d | MultiMeshes %5d | draw calls %5d | frame %7.1f ms | viewport CPU %6.2f ms | GPU %6.2f ms | covered %.4f, quad area per covered pixel %.2f" % [
+				RenderingServer.get_current_rendering_method(), mode, models, instances, groups.size(), calls, ms, cpu_ms, gpu_ms, overdraw.x, overdraw.y])
 		viewport.queue_free()
 		holder.queue_free()
 		await process_frame

@@ -31,6 +31,8 @@ Das Original des Entwicklers wird dabei nicht verändert, wenn man das nicht aus
 - jede `.gdextension`: fehlende Pflichtfelder, `compatibility_minimum` neuer als diese Version, `compatibility_maximum` älter als diese Version, keine Bibliothek für dieses System, Bibliotheksdatei fehlt
 - Klassen in `.tscn`/`.tres`, die dieser Build nicht kennt (zum Beispiel weil sie aus einem Build ohne das Modul stammen). Hat das Projekt GDExtensions, ist das nur eine Info, weil deren Klassen im Projektmanager nicht geladen sind.
 
+Ebenfalls gemeldet (nur Info, 2026-12-28): ein C#-Projekt mit anderer `Godot.NET.Sdk`-Version in der `.csproj` im Projektordner (der Editor ändert sie beim Öffnen), Textur-`.import`-Dateien, die beim Öffnen die neue Zeile `export/lower_resolution` bekommen, fehlende Export-Vorlagen für diese Version, wenn das Projekt Export-Voreinstellungen hat, und der Hinweis, ein umgewandeltes Projekt nicht mehr mit der älteren Version zu öffnen. Veraltete API-Aufrufe (zum Beispiel `SpinBox.Suffix`) meldet bei C# weiterhin der Compiler (CS0618); eine eigene Suche danach gibt es noch nicht.
+
 Wurde eine Klasse in Godot 4 umbenannt (Tabelle des 3→4-Konverters), steht der neue Name in der Meldung, z. B. „`AudioStreamRandomPitch` … neuer Name `AudioStreamRandomizer`“. Klassen ohne Nachfolger (z. B. `FontData` aus frühen 4.0-Vorabversionen) bekommen nur die Meldung „nicht vorhanden“.
 
 Aufruf im Projektmanager: Projekt wählen → Öffnen → im Dialog „Check Compatibility“ (erscheint, wenn das Projekt umgewandelt oder aktualisiert werden müsste).

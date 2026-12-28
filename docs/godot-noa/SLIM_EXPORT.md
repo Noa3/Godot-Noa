@@ -48,6 +48,13 @@ and link errors. If you add a module or feature, it must be switchable (SCons op
 `module_<name>_enabled`, with `#ifdef` guards at every use outside the module) so that this check passes.
 Typical failure: core/scene/editor code that references a disabled module's classes without a guard.
 
+Developers can also switch whole areas off (2D only, 3D without physics, without navigation, ...). A guard
+that is missing there only shows up in that combination, so before a release run
+
+    python3 tools/godot-noa/check_slim_build.py --editor bin/godot.linuxbsd.editor.x86_64 --combo all
+
+(or `--combo 3d-no-physics --combo no-navigation`, see `--help`). Every combination is a full build.
+
 ## Modules that switch themselves off
 
 A Godot-Noa module can opt in by adding `can_disable_if_unused()` (returns `True`) to its `config.py`. The project scan writes all classes it found into the build profile (`used_classes`, including `RefCounted` and `Object` classes, because the GDScript scan finds class names), and SCons leaves out an opt-in module when none of the classes in its `get_doc_classes()` is in that list. The developer does not have to think of it.
@@ -60,6 +67,8 @@ What the scan cannot see, so these keep modules in:
 
 Modules that also provide project settings, importers or other things without a class must not opt in.
 
+The modules `post_process` and `particle_effects` opt in. (The opt-in itself is only the `can_disable_if_unused()` line; a build with a profile that lists none of their classes was not run for these two.)
+
 Checked with an editor build and four small projects (empty, GDScript using `SQLite`, a scene with `AtmosphereSkyMaterial`, a project with a `.cs` file): the empty project leaves out `sqlite3`, `json_module` and `dragonbones`, the `SQLite` project keeps `sqlite3`, the scene project keeps `atmosphere`, the C# project keeps everything, and `keep_modules` keeps what it names.
 
 ## Measured results (Noa's PC, Linux/Vulkan, 16 jobs)
@@ -68,3 +77,57 @@ Checked with an editor build and four small projects (empty, GDScript using `SQL
 - 3D project (Forward+, RigidBody3D): slim template 38.7 MB; game starts on an RTX 5090 and draws frames.
 - Template build: about 1:35 min with 16 jobs.
 - Not yet tested: the "Slim Template" option in the export dialog with the source path set in the GUI, and the Cancel button.
+
+## Android and Web templates (script only, not yet built or measured)
+
+`build_slim_template.py` also builds slim templates for Android and Web. Same idea, same project scan; the
+"Slim Template" checkbox in the export dialog is still Windows/Linux only (the editor option is a follow-up once
+this is verified on a real build).
+
+    # Android: needs ANDROID_HOME (SDK + NDK) and Java. Several architectures: --arch arm64,x86_64
+    python3 tools/godot-noa/build_slim_template.py --editor bin/godot.linuxbsd.editor.x86_64 \
+        --project ~/MyGame --platform android --arch arm64
+    # Web: needs Emscripten (emsdk) on the PATH. Threads and GDExtension support are off unless asked for.
+    python3 tools/godot-noa/build_slim_template.py --editor bin/godot.linuxbsd.editor.x86_64 \
+        --project ~/MyGame --platform web
+
+Android: the script runs SCons once per architecture and packs the result with Gradle into `bin/android_release.apk`
+(`--target template_debug` gives `android_debug.apk`). Set it as Custom Template (release/debug) in the Android
+preset (non-Gradle export). With `--android-minify` (SCons `android_minify=yes`) the Java/Kotlin code of that APK is
+also shrunk with R8. Only code is shrunk, not resources: the exporter finds the launcher icons and strings in the
+APK by their original names. Expect a small gain, the native library is the big part. Test on a device.
+
+Web: the script builds `bin/godot.web.template_release.wasm32.nothreads.zip` (name differs with `--web-threads`
+and `--web-extensions`). Set it as Custom Template in the Web preset. Combine with `Godot Noa > Compress Download`
+(see `EXPORT_SIZE.md`).
+
+Measure the result with `tools/godot-noa/measure_export_size.py`.
+
+Unknown until someone builds it: whether a minimal profile compiles for Android and Web (platform code such as the
+Java class wrapper or the JavaScript bridge may reference classes that a profile disables). Run it and report
+errors; `check_slim_build.py` only covers the Linux editor/template build so far.
+
+## Fallback text server (smaller web and Android templates)
+
+The advanced text server (ICU, HarfBuzz, Graphite, Brotli) is a big part of the engine that a 2D game without right-to-left
+or complex scripts does not need. `build_slim_template.py --fallback-text-server` builds the template with the fallback text
+server instead (`module_text_server_adv_enabled=no`). It is **never switched on automatically**: without the advanced
+server, Arabic, Hebrew, Indic scripts, Thai, Khmer, Myanmar and the like are drawn wrongly (no shaping, wrong direction).
+CJK, Latin, Cyrillic and Greek are fine.
+
+Before it builds, `tools/godot-noa/text_server_scan.py` reads the project's text files (translations, scenes, resources,
+scripts, `project.godot`) and names every script that needs the advanced server, with the files where its characters or
+its language code are found, for example `Arabic: ui/menu.tscn (12 characters), i18n/ar.po (language code 'ar')`. If it
+finds any, the build stops; `--force-fallback-text-server` builds anyway. **Text that the game gets at run time (user
+input, downloads, other files than the project's) cannot be known**: if it can be in such a script, keep the advanced
+server.
+
+Measured in the cloud (web template, `optimize=size lto=none`, no threads, emsdk 6.0.12, the 2D platformer demo, slim
+profile): wasm 21.0 MB with the advanced text server, **19.4 MB with the fallback one** (-1.6 MB, -7.6 %); gzip -9
+6.5 MB against 5.9 MB. The game starts and draws in Chromium with both. So it is a small gain compared with the slim
+profile itself (see below), worth it only for projects that are sure to have no such text.
+
+Web template sizes with identical flags (same machine, `optimize=size lto=none threads=no`): full template wasm 32.3 MB
+(zip 9.85 MB); slim 2D 21.0 MB (zip 6.57 MB, -35 %); slim 3D (`truck_town`) 23.8 MB (zip 7.34 MB, -26 %).
+
+See `SLIM_PARTS.md` for what each engine part costs in the web template and which ones are left out automatically.

@@ -1,0 +1,16 @@
+; Godot-Noa test project for rendering/lights_and_shadows/directional_shadow/narrow_split_blend (see docs/godot-noa/MATERIAL_CHECKS.md)
+config_version=5
+
+[application]
+
+config/name="Directional shadow blend test"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=480
+
+[rendering]
+
+lights_and_shadows/directional_shadow/narrow_split_blend=false

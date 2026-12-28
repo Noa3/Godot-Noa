@@ -23,10 +23,13 @@ Priorität: A = blockiert den Umstieg, B = spürbar, C = nice to have.
 | `Mathf` (SmoothDamp, Repeat, DeltaAngle, MoveTowardsAngle …) | `@GlobalScope`-Mathe, kein SmoothDamp | 🟡 | B | **erledigt**: Modul `unity_api`, Klasse `Mathf` |
 | Tags & Layers (Tag-Liste, Layer-Manager) | Gruppen, Layer-Namen je Typ | 🟡 | B | Einheitlicher Tag/Layer-Editor in Project Settings |
 | Animator (State Machine, Parameter, Transitions) | AnimationTree + StateMachine | 🟡 vorhanden, Bedienung anders | B | Editor-Ansicht angleichen |
+| 2D-Rigging und IK (Bones, IK-Ziele ziehen) | `Skeleton2D`/`Bone2D` + IK-Stapel, nur per Inspector einzurichten | 🟡 | B | **Stufe 1 erledigt**: Modul `ik_posing_2d` (Add IK Handle, Key IK Targets), siehe `IK_POSING_2D.md`. Offen: Sprite-Editor und Gewichte (Thread 2D) |
+| Animation Rigging (IK-Ziele ziehen, Constraints, Rig Builder) | `Skeleton3D` + IK-Modifier (4.6), Ziele per Hand als Nodes anlegen | 🟡 | B | **Stufe 1 erledigt**: Modul `ik_posing` (Add IK Handle, ziehbare Griffe, Key IK Handles), siehe `IK_POSING.md`. Offen: Humanoid-Einrichtung, 2D-Rigging/IK |
+| Humanoid-Rig (Avatar, Auto-Konfiguration) | `BoneMap` + `SkeletonProfileHumanoid`, Auto-Mapping per Hand im Import | 🟡 | B | **Stufe 1 erledigt**: Modul `humanoid_setup` (Knopf „Set Up Humanoid“ im Import-Dialog), siehe `HUMANOID_SETUP.md` |
 | Timeline | AnimationPlayer (keine Multi-Track-Timeline über Objekte) | ❌ | B | eigenes Modul `timeline` |
 | Cinemachine | Camera2D/3D, keine Virtual Cameras | ✅ 3D | B | Modul `virtual_camera` (Priorität, Blends, Follow/LookAt, Shake); 2D folgt |
 | UI Toolkit / uGUI (Canvas, RectTransform, Anchors) | Control-Nodes | ✅ | – | Doku-Mapping |
-| Input System (Actions, Maps, Rebinding) | InputMap | ✅ | – | Doku-Mapping |
+| Input System (Actions, Maps, Rebinding) | InputMap (Aktionen, aber keine Maps, Composites, Interaktionen, Control Schemes) | 🟡 | A | Modul `input_system`, siehe `INPUT.md`. **Altes System (`InputManager`) erledigt**; neues System in Stufen B bis E |
 | Physics (Rigidbody, Collider, Layer-Matrix) | CharacterBody/RigidBody/Area, Layer-Bitmasken | 🟡 | B | Layer-Collision-Matrix im Editor |
 | Particle System (Module-Inspector) | GPUParticles/CPUParticles | ✅ | – | |
 | Post-Processing (Volume, Profile, Overrides) | `Environment` + `CompositorEffect` per Skript, kein Volume-System | ❌ | B | **Stufe 1 erledigt**: Modul `post_process` (Volume, Profile, Vignette, Farbsaum, Filmkorn), siehe `POSTPROCESSING.md`. Offen: eigene Effekte im visuellen Editor (Stufe 2), Partikel-Graph (Stufe 3) |
@@ -37,6 +40,7 @@ Priorität: A = blockiert den Umstieg, B = spürbar, C = nice to have.
 | Addressables / AssetBundles | PCK/DLC-Pakete | 🟡 | C | |
 | Console (Collapse, Clear on Play, Error Pause, Filter) | Output-Dock hat Collapse (aufeinanderfolgende), Typfilter, Clear-on-Play; fehlt: Error Pause | 🟡 | B | **Error Pause erledigt** (Projekt → Werkzeuge → Console: Toggle Error Pause); Ort/Aussehen gehört dem Editor-Thread |
 | Profiler / Frame Debugger | Debugger-Profiler, kein Frame Debugger | 🟡 | C | |
+| Project Auditor (findet Probleme vor dem Build) | nichts Vergleichbares | ❌ | B | **Stufe 1 erledigt**: Modul `project_checker` (Projekt → Tools → Project Checker, auch per Kommandozeile), siehe `PROJECT_CHECKER.md` |
 | Build Profiles (Szenenliste, Plattform, Overrides) | Export-Presets | 🟡 | A | **Stufe 1 erledigt**: Dialog Projekt → Tools → Build Profiles (Szenenliste, Export-Presets), Export nimmt nur Szenen der Liste plus Abhängigkeiten und Hauptszene. Offen: Unity-Overrides je Profil, Abschnitt „ungenutzten Code weglassen“ (Export-Thread) |
 | Editor-Skripting (`[MenuItem]`, CustomEditor, Gizmos, `[ExecuteInEditMode]`) | EditorPlugin, `@tool` | ✅ | – | Doku-Mapping |
 

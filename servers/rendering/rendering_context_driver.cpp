@@ -33,6 +33,41 @@
 RenderingContextDriver::~RenderingContextDriver() {
 }
 
+static uint32_t _device_type_score(RenderingContextDriver::DeviceType p_type, bool p_prefer_integrated) {
+	switch (p_type) {
+		case RenderingContextDriver::DEVICE_TYPE_INTEGRATED_GPU:
+			return p_prefer_integrated ? 5 : 4;
+		case RenderingContextDriver::DEVICE_TYPE_DISCRETE_GPU:
+			return p_prefer_integrated ? 4 : 5;
+		case RenderingContextDriver::DEVICE_TYPE_VIRTUAL_GPU:
+			return 3;
+		case RenderingContextDriver::DEVICE_TYPE_CPU:
+			return 2;
+		case RenderingContextDriver::DEVICE_TYPE_OTHER:
+		default:
+			return 1;
+	}
+}
+
+int32_t RenderingContextDriver::pick_best_device(const Vector<Device> &p_devices, const Vector<bool> &p_usable, bool p_prefer_integrated) {
+	int32_t best_index = -1;
+	uint32_t best_score = 0;
+	uint64_t best_memory = 0;
+	for (int32_t i = 0; i < p_devices.size(); i++) {
+		if (i < p_usable.size() && !p_usable[i]) {
+			continue;
+		}
+		const uint32_t score = _device_type_score(p_devices[i].type, p_prefer_integrated);
+		// A device that doesn't report its memory (0) never replaces one found earlier.
+		if (score > best_score || (score == best_score && p_devices[i].memory_size > best_memory)) {
+			best_index = i;
+			best_score = score;
+			best_memory = p_devices[i].memory_size;
+		}
+	}
+	return best_index;
+}
+
 RenderingContextDriver::SurfaceID RenderingContextDriver::surface_get_from_window(DisplayServerEnums::WindowID p_window) const {
 	HashMap<DisplayServerEnums::WindowID, SurfaceID>::ConstIterator it = window_surface_map.find(p_window);
 	if (it != window_surface_map.end()) {

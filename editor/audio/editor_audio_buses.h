@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "editor/audio/audio_bus_meter_debugger.h"
 #include "editor/docks/editor_dock.h"
 #include "editor/plugins/editor_plugin.h"
 #include "scene/gui/button.h"
@@ -310,6 +311,10 @@ class AudioBusesEditorPlugin : public EditorPlugin {
 	GDCLASS(AudioBusesEditorPlugin, EditorPlugin);
 
 	EditorAudioBuses *audio_bus_editor = nullptr;
+	Ref<AudioBusMeterDebugger> meter_debugger;
+
+protected:
+	void _notification(int p_what);
 
 public:
 	virtual String get_plugin_name() const override { return "SampleLibrary"; }

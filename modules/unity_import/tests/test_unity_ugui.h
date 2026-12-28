@@ -1,0 +1,225 @@
+/**************************************************************************/
+/*  test_unity_ugui.h                                                       */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "../unity_import_report.h"
+#include "../unity_project.h"
+#include "../unity_scene_converter.h"
+#include "test_unity_2d.h"
+
+#include "scene/gui/button.h"
+#include "scene/gui/color_rect.h"
+#include "scene/gui/label.h"
+#include "scene/gui/option_button.h"
+#include "scene/main/canvas_layer.h"
+#include "tests/test_macros.h"
+
+namespace TestUnityUGUI {
+
+inline String rect_doc(int64_t p_id, int64_t p_go, const String &p_amin, const String &p_amax, const String &p_pos, const String &p_size, const String &p_pivot, int64_t p_father, const String &p_children) {
+	return vformat("--- !u!224 &%d\nRectTransform:\n  m_GameObject: {fileID: %d}\n  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}\n  m_LocalPosition: {x: 0, y: 0, z: 0}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: %d}\n  m_Children: %s\n  m_AnchorMin: %s\n  m_AnchorMax: %s\n  m_AnchoredPosition: %s\n  m_SizeDelta: %s\n  m_Pivot: %s\n", p_id, p_go, p_father, p_children, p_amin, p_amax, p_pos, p_size, p_pivot);
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] A Canvas becomes a CanvasLayer with anchored Controls") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Menu.cs";
+	TestUnity2D::write_text("user://unity_ui_test/Menu.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}\n  - {fileID: 31}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n  m_SortingOrder: 3\n" +
+					TestUnity2D::go_doc(20, "Panel", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					rect_doc(21, 20, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: -40, y: -20}", "{x: 0.5, y: 0.5}", 11, "[]") +
+					"--- !u!114 &22\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}\n  m_Color: {r: 1, g: 0, b: 0, a: 0.5}\n  m_Sprite: {fileID: 0}\n  m_Type: 0\n  m_RaycastTarget: 1\n" +
+					TestUnity2D::go_doc(30, "Play", "  - component: {fileID: 31}\n  - component: {fileID: 32}\n  - component: {fileID: 33}\n  - component: {fileID: 34}\n  - component: {fileID: 35}\n") +
+					rect_doc(31, 30, "{x: 0.5, y: 0}", "{x: 0.5, y: 0}", "{x: 10, y: 30}", "{x: 160, y: 40}", "{x: 0, y: 0}", 11, "[]") +
+					"--- !u!114 &32\nMonoBehaviour:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}\n  m_Color: {r: 1, g: 1, b: 1, a: 1}\n  m_Sprite: {fileID: 0}\n  m_Type: 0\n  m_RaycastTarget: 1\n"
+					"--- !u!114 &33\nMonoBehaviour:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 4e29b1a8efbd4b44bb3f3716e73f07ff, type: 3}\n  m_Interactable: 1\n  m_OnClick:\n    m_PersistentCalls:\n      m_Calls:\n      - m_Target: {fileID: 35}\n        m_MethodName: StartGame\n        m_Mode: 1\n        m_Arguments: {m_IntArgument: 0}\n        m_CallState: 2\n"
+					"--- !u!114 &34\nMonoBehaviour:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  title: Menu\n"
+					"--- !u!114 &35\nMonoBehaviour:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/Menu.unity", warnings);
+	REQUIRE(root != nullptr);
+	CanvasLayer *layer = Object::cast_to<CanvasLayer>(root->get_node_or_null(NodePath("Canvas")));
+	REQUIRE(layer != nullptr);
+	CHECK(layer->get_layer() == 3);
+	ColorRect *panel = Object::cast_to<ColorRect>(layer->get_node_or_null(NodePath("Panel")));
+	REQUIRE(panel != nullptr);
+	CHECK(panel->get_color().is_equal_approx(Color(1, 0, 0, 0.5)));
+	// Stretched in both directions with a margin of 20 / 10 pixels (sizeDelta -40 / -20).
+	CHECK(panel->get_anchor(SIDE_LEFT) == 0);
+	CHECK(panel->get_anchor(SIDE_RIGHT) == 1);
+	CHECK(panel->get_offset(SIDE_LEFT) == 20);
+	CHECK(panel->get_offset(SIDE_RIGHT) == -20);
+	CHECK(panel->get_offset(SIDE_TOP) == 10);
+	CHECK(panel->get_offset(SIDE_BOTTOM) == -10);
+	Button *play = Object::cast_to<Button>(layer->get_node_or_null(NodePath("Play")));
+	REQUIRE(play != nullptr);
+	// Anchored at the bottom center; pivot bottom-left; y up becomes y down.
+	CHECK(play->get_anchor(SIDE_LEFT) == 0.5);
+	CHECK(play->get_anchor(SIDE_TOP) == 1);
+	CHECK(play->get_anchor(SIDE_BOTTOM) == 1);
+	CHECK(play->get_offset(SIDE_LEFT) == 10);
+	CHECK(play->get_offset(SIDE_RIGHT) == 170);
+	CHECK(play->get_offset(SIDE_BOTTOM) == -30);
+	CHECK(play->get_offset(SIDE_TOP) == -70);
+	REQUIRE(play->has_meta("unity_ui"));
+	Dictionary ui = play->get_meta("unity_ui");
+	Dictionary info = ui["Button"];
+	Array calls = info["calls"];
+	REQUIRE(calls.size() == 1);
+	Dictionary call = calls[0];
+	CHECK(String(call["method"]) == "StartGame");
+	Dictionary target = Dictionary(call["target"]);
+	CHECK(String(target["__ref"]) == "scene");
+	CHECK(int64_t(target["id"]) == 35);
+	// The scripts on the same object stay scripts; the Image and Button components are not listed as scripts.
+	Array scripts = play->get_meta("unity_components");
+	CHECK(scripts.size() == 2);
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] Layout groups, fitters, layout elements and the canvas scaler keep their settings") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	TestUnity2D::write_text("user://unity_ui_test/Layout.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n"
+					"--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 0cd44c1031e13a943bb63640046fad76, type: 3}\n  m_UiScaleMode: 1\n  m_ReferenceResolution: {x: 1920, y: 1080}\n  m_ScreenMatchMode: 0\n  m_MatchWidthOrHeight: 1\n" +
+					TestUnity2D::go_doc(20, "List", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n  - component: {fileID: 23}\n  - component: {fileID: 24}\n") +
+					rect_doc(21, 20, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 11, "[]") +
+					"--- !u!114 &22\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 30649d3a9faa99c48a7b1166b86bf2a0, type: 3}\n  m_Padding: {m_Left: 5, m_Right: 6, m_Top: 7, m_Bottom: 8}\n  m_ChildAlignment: 4\n  m_Spacing: 12\n  m_ChildForceExpandWidth: 0\n  m_ChildControlHeight: 0\n"
+					"--- !u!114 &23\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 3245ec927659c4140ac4f8d17403cc18, type: 3}\n  m_HorizontalFit: 2\n  m_VerticalFit: 1\n"
+					"--- !u!114 &24\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 306cc8c2b49d7114eaa3623786fc2126, type: 3}\n  m_MinWidth: 30\n  m_MinHeight: -1\n  m_PreferredWidth: -1\n  m_PreferredHeight: 70\n  m_FlexibleWidth: 1\n  m_FlexibleHeight: -1\n  m_IgnoreLayout: 0\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/Layout.unity", warnings);
+	REQUIRE(root != nullptr);
+	CanvasLayer *layer = Object::cast_to<CanvasLayer>(root->get_node_or_null(NodePath("Canvas")));
+	REQUIRE(layer != nullptr);
+	REQUIRE(layer->has_meta("unity_canvas_scaler"));
+	Dictionary scaler = layer->get_meta("unity_canvas_scaler");
+	CHECK(int(scaler["mode"]) == 1);
+	CHECK(Vector2(scaler["reference_resolution"]) == Vector2(1920, 1080));
+	CHECK(double(scaler["match"]) == 1.0);
+	Control *list = Object::cast_to<Control>(layer->get_node_or_null(NodePath("List")));
+	REQUIRE(list != nullptr);
+	Dictionary ui = list->get_meta("unity_ui");
+	Dictionary l = ui["Layout"];
+	CHECK(String(l["type"]) == "Horizontal");
+	CHECK(int(l["spacing"]) == 12);
+	CHECK(int(l["alignment"]) == 4);
+	CHECK(!bool(l["expand_w"]));
+	CHECK(bool(l["expand_h"]));
+	CHECK(!bool(l["control_h"]));
+	CHECK(int(Dictionary(l["padding"])["m_Top"]) == 7);
+	CHECK(int(Dictionary(ui["Fitter"])["horizontal"]) == 2);
+	Dictionary e = ui["LayoutElement"];
+	CHECK(double(e["MinWidth"]) == 30.0);
+	CHECK(double(e["PreferredHeight"]) == 70.0);
+	CHECK(double(e["PreferredWidth"]) == -1.0);
+	memdelete(root);
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] ScrollRect, Scrollbar and Dropdown keep their settings and references") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	TestUnity2D::write_text("user://unity_ui_test/Scroll.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}\n  - {fileID: 41}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n" +
+					TestUnity2D::go_doc(20, "View", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					rect_doc(21, 20, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 11, "\n  - {fileID: 31}") +
+					"--- !u!114 &22\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Content: {fileID: 31}\n  m_Horizontal: 0\n  m_Vertical: 1\n  m_MovementType: 2\n  m_Elasticity: 0.3\n  m_Inertia: 0\n  m_DecelerationRate: 0.5\n  m_ScrollSensitivity: 25\n  m_Viewport: {fileID: 0}\n  m_HorizontalScrollbar: {fileID: 0}\n  m_VerticalScrollbar: {fileID: 0}\n  m_VerticalScrollbarVisibility: 2\n" + TestUnity2D::go_doc(30, "Content", "  - component: {fileID: 31}\n") +
+					rect_doc(31, 30, "{x: 0, y: 1}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 400}", "{x: 0, y: 1}", 21, "[]") +
+					TestUnity2D::go_doc(40, "Quality", "  - component: {fileID: 41}\n  - component: {fileID: 42}\n") +
+					rect_doc(41, 40, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 160, y: 30}", "{x: 0, y: 0}", 11, "[]") +
+					"--- !u!114 &42\nMonoBehaviour:\n  m_GameObject: {fileID: 40}\n  m_Enabled: 1\n  m_Template: {fileID: 0}\n  m_CaptionText: {fileID: 0}\n  m_Value: 2\n  m_Options:\n    m_Options:\n    - m_Text: Low\n    - m_Text: Medium\n    - m_Text: High\n  m_OnValueChanged:\n    m_PersistentCalls:\n      m_Calls: []\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/Scroll.unity", warnings);
+	REQUIRE(root != nullptr);
+	Control *view = Object::cast_to<Control>(root->find_child("View", true, false));
+	REQUIRE(view != nullptr);
+	Dictionary ui = view->get_meta("unity_ui");
+	REQUIRE(ui.has("Scroll"));
+	Dictionary s = ui["Scroll"];
+	CHECK(!bool(s["horizontal"]));
+	CHECK(bool(s["vertical"]));
+	CHECK(int(s["movement_type"]) == 2);
+	CHECK(!bool(s["inertia"]));
+	CHECK(double(s["sensitivity"]) == 25.0);
+	CHECK(double(s["elasticity"]) == doctest::Approx(0.3));
+	CHECK(int(s["vertical_visibility"]) == 2);
+	CHECK(String(s["content"]) == "Content");
+	OptionButton *quality = Object::cast_to<OptionButton>(root->find_child("Quality", true, false));
+	REQUIRE(quality != nullptr);
+	CHECK(quality->get_item_count() == 3);
+	CHECK(quality->get_item_text(1) == "Medium");
+	CHECK(quality->get_selected() == 2);
+	CHECK(Dictionary(Dictionary(quality->get_meta("unity_ui"))["Dropdown"]).has("options"));
+	memdelete(root);
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] A scene with uGUI and a UI Toolkit UIDocument imports both") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	TestUnity2D::write_text("user://unity_ui_test/Both.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n" +
+					TestUnity2D::go_doc(20, "Play", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					rect_doc(21, 20, "{x: 0.5, y: 0.5}", "{x: 0.5, y: 0.5}", "{x: 0, y: 0}", "{x: 100, y: 30}", "{x: 0.5, y: 0.5}", 11, "[]") +
+					"--- !u!114 &22\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Interactable: 1\n  m_OnClick:\n    m_PersistentCalls:\n      m_Calls: []\n" +
+					TestUnity2D::go_doc(30, "Document", "  - component: {fileID: 31}\n  - component: {fileID: 32}\n") +
+					TestUnity2D::transform_doc(31, 30, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!114 &32\nMonoBehaviour:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_PanelSettings: {fileID: 11400000, guid: bbbb, type: 2}\n  m_ParentUI: {fileID: 0}\n  sourceAsset: {fileID: 9197481963319205126, guid: cccc, type: 3}\n  m_SortingOrder: 7\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/Both.unity", warnings);
+	REQUIRE(root != nullptr);
+	CHECK(Object::cast_to<Button>(root->find_child("Play", true, false)) != nullptr);
+	if (ClassDB::can_instantiate("UIDocument")) {
+		Node *holder = root->find_child("Document", true, false);
+		REQUIRE(holder != nullptr);
+		bool found = holder->get_class() == "UIDocument";
+		for (int i = 0; i < holder->get_child_count(); i++) {
+			found = found || holder->get_child(i)->get_class() == "UIDocument";
+		}
+		CHECK(found);
+	}
+	memdelete(root);
+}
+
+} // namespace TestUnityUGUI

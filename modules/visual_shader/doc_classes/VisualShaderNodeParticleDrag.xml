@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeParticleDrag" inherits="VisualShaderNodeParticleForce" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Slows a particle down in proportion to its speed.
+	</brief_description>
+	<description>
+		Gives a force against the current velocity, like air or water resistance. [code]drag[/code] is how strong it is.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

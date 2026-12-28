@@ -70,7 +70,12 @@ ist. Das ist lokales Tonemapping, nur ohne Änderung am Renderer, daher im Modul
   Log2-Helligkeit verkleinert (ein Texel je 8×8 Pixel), 2) die Karte wird zweimal (waagerecht, senkrecht) unscharf
   gerechnet, wobei Texel mit stark anderer Helligkeit weniger zählen (Kantenschutz gegen Lichthöfe), 3) ein
   Referenzwert (Durchschnitt der Karte) wird gebildet, 4) jedes Pixel wird um
-  `-(lokal - Referenz) * Stärke` Blendenstufen belichtet, begrenzt auf `max_stops`.
+  `-(lokal - Referenz) * Stärke` Blendenstufen belichtet, begrenzt auf `max_stops`. Die Karte hat nur ein Texel je
+  8×8 Pixel; beim Lesen pro Pixel zählen die vier nächsten Texel nach ihrer Ähnlichkeit zur Helligkeit des Pixels
+  selbst (bilaterales Hochskalieren mit der ungeglätteten Karte). So bleibt eine Kante zwischen Hell und Dunkel
+  pixelscharf und es entsteht keine 5–6 Pixel breite helle Linie entlang von Wänden und Dachkanten. Gemessen am
+  Testbild (Verhältnis mit/ohne Effekt entlang der Kante): vorher rund 8 Pixel Übergang, jetzt 0. `edge_preserve`=0
+  liest die Karte wieder als einfachen bilinearen Filter.
 - Einstellungen: `shadows` (wie stark Dunkles aufgehellt wird), `highlights` (wie stark Helles abgedunkelt wird),
   `max_stops`, `blur_radius` (Reichweite der „Umgebung“ als Anteil der Bildhöhe), `edge_preserve`. Die Standardwerte
   sind mild. `intensity` blendet den Effekt ein und aus (und zwischen Volumes über).
@@ -90,6 +95,14 @@ ist. Das ist lokales Tonemapping, nur ohne Änderung am Renderer, daher im Modul
   Fleck schlüpfen könnte). Messung: ein heller Fleck (0,4 Einheiten, Helligkeit 30) wandert in 120 Bildern durchs
   Bild; ein fester Bildausschnitt ändert sich dabei höchstens um 0,01 Stufen (8 Bit) von Bild zu Bild, in Forward+
   und Mobile. Eine zeitliche Glättung war deshalb nicht nötig.
+- Banding in Mobile: Der Farbpuffer von Mobile hat 10 Bit linear (Forward+: 16 Bit Fließkomma). Im Dunkeln sind seine
+  Stufen nach der sRGB-Kurve rund drei 8-Bit-Stufen breit; hellt der Effekt Schatten auf, werden sie sichtbar
+  (Rautenmuster, vor allem bei 2,5-facher Aufhellung des Bildes). Der Effekt mischt deshalb, nur in Mobile und nur
+  dort, wo er aufhellt, vor der Verstärkung Rauschen von einer halben Pufferstufe zu (Dreiecksverteilung, je Bild
+  neu); wo nichts aufgehellt wird, bleibt das Bild unverändert. Das verwischt die Stufenkanten (Testverlauf: 10 statt
+  59 unterschiedliche Werte ohne Rauschen gegenüber 50 mit), macht aber den Verlauf nicht so glatt wie in Forward+
+  (36 Werte), denn Rauschen nach der Quantisierung kann die Stufen nur verdecken. Echt beheben lässt sich das nur mit
+  einem genaueren Farbpuffer in Mobile (betrifft die ganze Engine, nicht Teil dieses Effekts).
 - Grenzen: Der Referenzwert ist der Durchschnitt des ganzen Bildes, nicht die Belichtung der Kamera
   (`CameraAttributes`). Beides lässt sich kombinieren, die automatische Belichtung wirkt danach. Es gibt keine zeitliche
   Glättung: bei einem Kameraschnitt wirkt der Effekt sofort (gewollt). Compatibility-Renderer: keine Compositor-Effekte,
@@ -144,3 +157,13 @@ Spieler-Option: `PostProcess.enabled = false`. Für das ganze Projekt: Projektei
 - **Qualitätsstufen** (`RenderQuality`): Stufe 4 hängt Effekte an die Stufen. Bis dahin steuert das Spiel es selbst.
 - **Slim Export**: Das Modul ist wie jedes andere abschaltbar. Ein Eintrag im Build-Profil (Erkennung „Projekt
   benutzt keine Volumes“) kommt, wenn die Stufe-2-Klassen feststehen.
+
+## Ambient Occlusion im Volume (`PostProcessAmbientOcclusion`)
+
+Die Verdeckung selbst bleibt im Renderer (SSAO und GTAO, `Environment.ssao_*`, nur Forward+); ins Postprocessing kommt nur der Regler. Ein Volume kann damit Methode, Radius, Stärke, Potenz und Direktlicht-Anteil ändern, zum Beispiel enge, starke Verdeckung in einer Höhle und keine im Freien. Überblenden und Priorität wie bei den anderen Overrides.
+
+- Mechanik: Solange ein Volume mit diesem Override die Kamera erreicht, rendert die Kamera mit einer Kopie ihres `Environment` (aus `Camera3D.environment`, sonst aus der Welt). In der Kopie sind die Verdeckungs-Werte vom Wert des `Environment` Richtung Wert des Overrides verschoben, um `intensity` mal Gewicht des Volumes, Volumes mit niedriger Priorität zuerst. Gesetzt wird die Kopie direkt am RenderingServer (`camera_set_environment`), am Kamera-Knoten ändert sich nichts und nichts wird gespeichert. Ein Volume mit dem Override schaltet die Verdeckung ein, wenn das `Environment` sie aus hat. Änderungen am `Environment` und ein Wechsel von `Camera3D.environment` werden verfolgt.
+- Die Methode wird nicht gemischt: es gilt die des Volumes mit Anteil ab 0,5.
+- Ohne Volume, das die Kamera erreicht, ist alles wie vorher; Mobile und Compatibility haben keine Bildschirm-Verdeckung, dort passiert nichts. Ohne `Environment` (weder an der Kamera noch in der Welt) gibt es eine Warnung und keinen Effekt.
+- Messung (Forward+, Cloud, `tests/ao_volume`, weißer Boden an weißer Wand, Verdeckung am Boden in 0,25 / 0,5 / 1,0 / 2,0 m Abstand zur Wand): direkt am `Environment` 0,659 / 0,781 / 0,921 / 0,991, Volume mit gleichen Werten genau gleich, Volume-Box außerhalb der Kamera 1,000, Kamera mit eigenem `Environment` 0,659 / … gleich, `Environment` auf Ambient-Energie 0,5 gestellt: 0,330 / 0,389 / 0,460 / 0,491 (die Kopie folgt, genau die Hälfte), Volume entfernt wieder 1,000. Mit Intensität 0,5 liegen die Werte auf halbem Weg (Radius 1,5, Potenz 1,25): 0,645 / 0,804 / 0,952 / 0,991.
+- Kosten: eine `Environment`-Kopie je Kamera, solange das Override wirkt, und sechs Vergleiche je Frame; gerechnet wird nichts zusätzlich.

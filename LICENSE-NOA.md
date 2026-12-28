@@ -1,13 +1,13 @@
-# Godot-Noa: Additional Terms for Noa's Additions
+# GodotN: Additional Terms for Noa's Additions
 
-Copyright (c) 2026-present Noa (GitHub: Noa3) and the contributors of Godot-Noa.
+Copyright (c) 2026-present Noa (GitHub: Noa3) and the contributors of GodotN.
 
 > **Draft, not legal advice.** Have a lawyer review these terms before relying on them.
 
 ## 1. Scope
 
 These terms apply **only** to code, assets, documentation and other material
-that was newly written for Godot-Noa and whose rights are held by Noa
+that was newly written for GodotN and whose rights are held by Noa
 (the "Licensor"), the "Noa Additions".
 
 They do **not** apply to:
@@ -45,12 +45,12 @@ Noa Additions.
 
 ## 4. What stays allowed
 
-- **Making games and applications with Godot-Noa, with or without AI tools.**
+- **Making games and applications with GodotN, with or without AI tools.**
   Game projects, their code, assets and exports are yours, and AI-assisted
   development of them is explicitly allowed. These terms put no obligation on
   your games.
 - Using an AI assistant at inference time, under the control of a human, to
-  read, explain, fix or extend code (including contributions to Godot-Noa),
+  read, explain, fix or extend code (including contributions to GodotN),
   as long as nothing is retained for training under section 3.
 - Pull requests that were written with the help of AI, if a human submits and
   answers for them, and the AI tool used does not train on the code.

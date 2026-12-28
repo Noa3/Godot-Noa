@@ -30,11 +30,14 @@
 #include "register_types.h"
 
 #include "justamcp_cli_args.h"
+
+#include <cstdlib>
 #include "justamcp_perf_collector.h"
 #include "justamcp_project_registry.h"
 #include "justamcp_project_settings.h"
 #include "justamcp_runtime.h"
 #include "justamcp_server.h"
+#include "justamcp_stdio_proxy.h"
 #include "tools/justamcp_settings_resolver.h"
 
 #include "core/config/engine.h"
@@ -113,6 +116,7 @@
 #include "tests/test_justamcp_agent_helpers.cpp"
 #include "tests/test_justamcp_analysis_read_cap.cpp"
 #include "tests/test_justamcp_asset_tags_tools.cpp"
+#include "tests/test_justamcp_render_snapshot.cpp"
 #include "tests/test_justamcp_autowork_read_cap.cpp"
 #include "tests/test_justamcp_bridge_execute_no_main_block.cpp"
 #include "tests/test_justamcp_bridge_no_main_wait.cpp"
@@ -212,6 +216,18 @@ static void _register_all_toolsets() {
 #endif
 
 void initialize_justamcp_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE && JustAMCPStdioProxy::is_requested() && JustAMCPCliArgs::is_headless()) {
+		// A relay for MCP clients that talk over stdin/stdout; no editor is started.
+		const int exit_code = JustAMCPStdioProxy::run();
+		fflush(stdout);
+#ifdef WINDOWS_ENABLED
+		_exit(exit_code); // MinGW has no quick_exit; _exit skips the engine's shutdown as well
+#else
+		std::quick_exit(exit_code); // skip the engine's shutdown: nothing was started that needs it
+#endif
+	}
+#endif
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		GDREGISTER_CLASS(JustAMCPRuntime);
 		GDREGISTER_CLASS(JustAMCPServer);
@@ -229,6 +245,8 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 			Engine::get_singleton()->add_singleton(Engine::Singleton("JustAMCP", runtime));
 			runtime->set_enabled(true);
 		}
+		// Games started from this editor inherit game control and answer over the debugger connection.
+		JustAMCPCliArgs::export_game_control_to_games(JustAMCPCliArgs::enable_mcp_game_control());
 		JustAMCPPerfCollector::register_debugger_capture();
 		JustAMCPPerfCollector::attach_telemetry_observers();
 	}

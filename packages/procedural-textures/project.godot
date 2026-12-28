@@ -1,0 +1,25 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="Procedural textures package"
+run/main_scene="res://tests/run_tests.tscn"
+config/features=PackedStringArray("4.8")
+
+[autoload]
+
+mm_logger="*res://addons/noa_textures/engine/logger.gd"
+mm_io_types="*res://addons/noa_textures/engine/io_types.gd"
+mm_loader="*res://addons/noa_textures/engine/loader.gd"
+mm_deps="*res://addons/noa_textures/engine/dependencies.gd"
+mm_renderer="*res://addons/noa_textures/engine/multi_renderer.gd"
+mm_preprocessor="*res://addons/noa_textures/engine/preprocessor.gd"
+TextureGraphs="*res://addons/noa_textures/runtime/texture_graphs.gd"

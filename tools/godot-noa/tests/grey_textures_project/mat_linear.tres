@@ -1,0 +1,16 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://grey_rough.png" id="1"]
+[ext_resource type="Texture2D" path="res://grey_alpha.png" id="2"]
+[ext_resource type="Texture2D" path="res://colour_rough.png" id="3"]
+[ext_resource type="Texture2D" path="res://grey_excluded.png" id="4"]
+[ext_resource type="Texture2D" path="res://grey_script.png" id="5"]
+[ext_resource type="Texture2D" path="res://grey_srgb.png" id="6"]
+
+[resource]
+roughness_texture = ExtResource("1")
+ao_texture = ExtResource("2")
+metallic_texture = ExtResource("3")
+heightmap_texture = ExtResource("4")
+rim_texture = ExtResource("5")
+detail_mask = ExtResource("6")

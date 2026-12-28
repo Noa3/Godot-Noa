@@ -50,6 +50,9 @@ class SceneState : public RefCounted {
 
 	int base_scene_idx = -1;
 
+	bool _are_indices_valid() const;
+	static bool _is_node_id_valid(int p_id, int p_node_count, int p_path_count);
+
 	enum {
 		NO_PARENT_SAVED = 0x7FFFFFFF,
 		NAME_INDEX_BITS = 18,

@@ -206,6 +206,7 @@ public:
 	int total_draw_calls_used = 0;
 
 	int num_viewports_with_motion_vectors = 0;
+	uint32_t upscaler_registry_generation = 0; // Last seen state of the upscaler package registry.
 
 private:
 	Vector<Viewport *> _sort_active_viewports();

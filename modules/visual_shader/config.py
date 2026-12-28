@@ -8,6 +8,10 @@ def configure(env):
 
 def get_doc_classes():
     return [
+        "GraphBlackboard",
+        "GraphFloatingPanel",
+        "GraphInspector",
+        "GraphSearchPopup",
         "VisualShader",
         "VisualShaderNode",
         "VisualShaderNodeBillboard",

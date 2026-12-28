@@ -12,6 +12,7 @@ Optional:
 
 - `apply_to_light(licht, basis_energie)` färbt das Sonnenlicht so, wie die Atmosphäre es bei der aktuellen Sonnenhöhe übrig lässt (warm am Abend, schwarz unter dem Horizont). Dann `use_light_color = false` setzen, damit der Himmel das gefärbte Licht nicht doppelt nutzt.
 - Entfernte Objekte: im `Environment` Nebel mit „Aerial Perspective“ einschalten. Der Nebel liest die Himmelsfarbe, es gibt keinen zweiten Nebelmodus.
+- Wolken: `clouds` auf eine `CloudLayer` setzen (siehe `CLOUDS.md`); ohne Ebene ist der Shader unverändert.
 - `get_sky_color` und `get_sun_transmittance` liefern dieselben Werte auf der CPU, zum Beispiel für Werkzeuge oder eine Tageszeit-Steuerung.
 
 ## Verhalten
@@ -33,5 +34,5 @@ Geprüft mit Software-Vulkan (lavapipe) und Software-OpenGL: Mittag, Sonne bei 4
 
 ## Bekannte Grenzen
 
-- Keine Wolken (kommen als eigener Baustein) und kein Planet von außen.
+- Kein Planet von außen. Wolken gibt es als `CloudLayer` (siehe `CLOUDS.md`).
 - Im Compatibility-Renderer wird der Himmel nur in der Radianz-Karte gefiltert wie bei jedem Himmels-Shader; sehr feine Farbverläufe können dort leicht stufig sein.

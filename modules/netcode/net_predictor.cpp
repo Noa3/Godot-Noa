@@ -38,6 +38,7 @@
 #include "core/object/class_db.h"
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/multiplayer_peer.h"
+#include "scene/main/scene_tree.h"
 
 namespace {
 constexpr int INITIAL_LEAD_ADJUST = 3;
@@ -804,9 +805,16 @@ void NetPredictor::_notification(int p_what) {
 			set_process_internal(false);
 		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
-			_apply_visual_offset(get_process_delta_time());
+			// With physics interpolation the picture is moved in the physics frame instead (see below), so that
+			// the interpolation can smooth it like the character; moved here it would only change once per tick.
+			if (!SceneTree::is_fti_enabled()) {
+				_apply_visual_offset(get_process_delta_time());
+			}
 		} break;
 		case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
+			if (SceneTree::is_fti_enabled()) {
+				_apply_visual_offset(get_physics_process_delta_time());
+			}
 			NetClock *clock = NetClock::get_active();
 			if (!clock || !clock->is_synchronized()) {
 				return;

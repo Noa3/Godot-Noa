@@ -1,0 +1,76 @@
+/**************************************************************************/
+/*  unity_script_builder.h                                                */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "core/object/ref_counted.h"
+#include "core/string/ustring.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/vector.h"
+
+class EditorBackgroundTask;
+
+// Compiles the C# scripts of an imported Unity project (the converted copy, never the original Unity folder).
+// Scripts that use an API the UnityEngine compatibility layer does not have are not dropped: only the statements
+// or members that fail are disabled, and every such place is reported as a warning with file and line.
+// Port of tools/godot-noa/unity_build_scripts.py, which stays as the reference for the tests.
+class UnityScriptBuilder {
+public:
+	struct Result {
+		bool ok = false;
+		bool sdk_missing = false;
+		String message; // Why it failed, or a one line summary.
+		int editor_test = 0;
+		int left_out = 0;
+		int disabled_statements = 0;
+		int patched_scripts = 0;
+		// {script path: [line numbers]} of disabled statements.
+		HashMap<String, Vector<int>> disabled;
+	};
+
+	// Starts the build once per project and session when the project is a converted Unity project with C# that was
+	// not built yet. In the editor it runs as a background task; without a window (headless import) it blocks.
+	static void maybe_start();
+
+	// The build itself. `p_task` may be null.
+	static Result build(const String &p_project_dir, const Ref<EditorBackgroundTask> &p_task);
+
+	// Releases the regular expressions held at file scope; call before the engine shuts down.
+	static void release_statics();
+
+	// Pure helpers (unit tested).
+	static void statement_range(const Vector<String> &p_lines, int p_index, int &r_start, int &r_end);
+	static Vector<int> blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines);
+
+private:
+	static void _work(const Ref<EditorBackgroundTask> &p_task, const String &p_dir);
+	static void _finished(const Ref<EditorBackgroundTask> &p_task);
+	static void _present(const String &p_dir, const Result &p_result);
+};

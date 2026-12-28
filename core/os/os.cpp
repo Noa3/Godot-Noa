@@ -35,6 +35,7 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/os/midi_driver.h"
+#include "core/os/startup_timeline.h"
 #include "core/version_generated.gen.h"
 
 #include <cstdarg>
@@ -51,10 +52,6 @@
 
 OS *OS::singleton = nullptr;
 uint64_t OS::target_ticks = 0;
-
-OS *OS::get_singleton() {
-	return singleton;
-}
 
 bool OS::prefer_meta_over_ctrl() {
 #if defined(MACOS_ENABLED) || defined(APPLE_EMBEDDED_ENABLED)
@@ -690,17 +687,25 @@ uint64_t OS::get_frame_delay(bool p_can_draw) const {
 
 	// Add a dynamic frame delay to decrease CPU/GPU usage. This takes the
 	// previous frame time into account for a smoother result.
-	uint64_t dynamic_delay = 0;
-	if (is_in_low_processor_usage_mode() || !p_can_draw) {
-		dynamic_delay = get_low_processor_usage_mode_sleep_usec();
-	}
-	const int max_fps = Engine::get_singleton()->get_max_fps();
-	if (max_fps > 0 && !Engine::get_singleton()->is_editor_hint()) {
-		// Override the low processor usage mode sleep delay if the target FPS is lower.
-		dynamic_delay = MAX(dynamic_delay, (uint64_t)(1000000 / max_fps));
-	}
+	const uint64_t dynamic_delay = get_min_frame_time_usec(is_in_low_processor_usage_mode() || !p_can_draw, get_low_processor_usage_mode_sleep_usec(), Engine::get_singleton()->get_max_fps(), Engine::get_singleton()->get_max_fps_unfocused(), is_application_unfocused(), Engine::get_singleton()->is_editor_hint());
 
 	return frame_delay + dynamic_delay;
+}
+
+uint64_t OS::get_min_frame_time_usec(bool p_low_processor_or_cannot_draw, uint64_t p_low_processor_sleep_usec, int p_max_fps, int p_max_fps_unfocused, bool p_unfocused, bool p_editor_hint) {
+	uint64_t delay = 0;
+	if (p_low_processor_or_cannot_draw) {
+		delay = p_low_processor_sleep_usec;
+	}
+	if (p_max_fps > 0 && !p_editor_hint) {
+		// Override the low processor usage mode sleep delay if the target FPS is lower.
+		delay = MAX(delay, (uint64_t)(1000000 / p_max_fps));
+	}
+	if (p_unfocused && p_max_fps_unfocused > 0 && !p_editor_hint) {
+		// A second, usually lower, limit while the game is in the background.
+		delay = MAX(delay, (uint64_t)(1000000 / p_max_fps_unfocused));
+	}
+	return delay;
 }
 
 void OS::add_frame_delay(bool p_can_draw, bool p_wake_for_events) {
@@ -774,6 +779,11 @@ void OS::benchmark_begin_measure(const String &p_context, const String &p_what) 
 	ERR_FAIL_COND_MSG(benchmark_marks_from.has(mark_key), vformat("Benchmark key '%s:%s' already exists.", p_context, p_what));
 
 	benchmark_marks_from[mark_key] = OS::get_singleton()->get_ticks_usec();
+#else
+	// Exported games only keep the marks for the startup timeline (`--startup-timeline`).
+	if (StartupTimeline::is_enabled()) {
+		benchmark_marks_from[Pair<String, String>(p_context, p_what)] = OS::get_singleton()->get_ticks_usec();
+	}
 #endif
 }
 void OS::benchmark_end_measure(const String &p_context, const String &p_what) {
@@ -784,6 +794,15 @@ void OS::benchmark_end_measure(const String &p_context, const String &p_what) {
 	uint64_t total = OS::get_singleton()->get_ticks_usec() - benchmark_marks_from[mark_key];
 	double total_f = double(total) / double(1000000);
 	benchmark_marks_final[mark_key] = total_f;
+	StartupTimeline::span(vformat("%s: %s", p_context, p_what), benchmark_marks_from[mark_key], total);
+#else
+	if (StartupTimeline::is_enabled()) {
+		const Pair<String, String> mark_key(p_context, p_what);
+		const uint64_t *from = benchmark_marks_from.getptr(mark_key);
+		if (from) {
+			StartupTimeline::span(vformat("%s: %s", p_context, p_what), *from, OS::get_singleton()->get_ticks_usec() - *from);
+		}
+	}
 #endif
 }
 

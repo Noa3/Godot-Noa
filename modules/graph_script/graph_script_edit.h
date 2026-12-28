@@ -74,6 +74,14 @@ public:
 	// replaced by the source's variable name or expression text.
 	static bool plan_connect(const String &p_source, const GraphScriptFunction &p_function, int p_from_node, int p_from_port, int p_to_node, int p_to_port, GraphScriptChange &r_change, String &r_error);
 
+	// The text that stands for an output when it is used elsewhere: the variable's name or the
+	// expression of a value node. Fails for the result of a statement (store it in a variable).
+	static bool get_value_text(const String &p_source, const GraphScriptFunction &p_function, int p_node, int p_port, String &r_text, String &r_error);
+	// Insert statements that use the output of p_from_node (`print(x)` for a variable x):
+	// right after the statement that makes the value, or at the start of the function for
+	// parameters. The snippet is built by the caller with the text from get_value_text.
+	static bool plan_insert_for_value(const String &p_source, const GraphScriptFunction &p_function, int p_from_node, const String &p_snippet, GraphScriptChange &r_change, String &r_error);
+
 	// Take a value away from an input: the expression is replaced by a value that is valid
 	// for the input's type (`null`, `0`, `false`, ...).
 	static bool plan_disconnect(const String &p_source, const GraphScriptFunction &p_function, int p_to_node, int p_to_port, GraphScriptChange &r_change, String &r_error);

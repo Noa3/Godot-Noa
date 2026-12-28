@@ -104,7 +104,7 @@ protected:
 #endif
 
 public:
-	static RenderingServer *get_singleton();
+	static RenderingServer *get_singleton() { return singleton; }
 	static RenderingServer *create();
 
 	/* TEXTURE API */
@@ -341,6 +341,7 @@ public:
 
 	virtual void light_directional_set_shadow_mode(RID p_light, RSE::LightDirectionalShadowMode p_mode) = 0;
 	virtual void light_directional_set_blend_splits(RID p_light, bool p_enable) = 0;
+	virtual void light_directional_set_split_mode(RID p_light, RSE::LightDirectionalSplitMode p_mode) = 0;
 	virtual void light_directional_set_sky_mode(RID p_light, RSE::LightDirectionalSkyMode p_mode) = 0;
 
 	virtual void light_area_set_size(RID p_light, const Vector2 &p_size) = 0;
@@ -780,6 +781,7 @@ public:
 	virtual void instance_set_visibility_parent(RID p_instance, RID p_parent_instance) = 0;
 
 	virtual void instance_set_ignore_culling(RID p_instance, bool p_enabled) = 0;
+	virtual void instance_set_cull_hidden(RID p_instance, bool p_hidden, bool p_keep_shadows = true) = 0;
 
 	// Don't use these in a game!
 	virtual Vector<ObjectID> instances_cull_aabb(const AABB &p_aabb, RID p_scenario = RID()) const = 0;
@@ -1076,6 +1078,8 @@ public:
 	virtual bool is_low_end() const = 0;
 
 	virtual void set_print_gpu_profile(bool p_enable) = 0;
+	// Prints the passes of every frame whose GPU time is p_factor times the running average (0 = off).
+	virtual void set_print_gpu_profile_spikes(float p_factor) = 0;
 
 	virtual Size2i get_maximum_viewport_size() const = 0;
 
@@ -1151,6 +1155,7 @@ VARIANT_BITFIELD_CAST_EXT(RSE::ShadowRenderer, RenderingServer::ShadowRenderer);
 VARIANT_ENUM_CAST_EXT(RSE::LightBakeMode, RenderingServer::LightBakeMode);
 VARIANT_ENUM_CAST_EXT(RSE::LightOmniShadowMode, RenderingServer::LightOmniShadowMode);
 VARIANT_ENUM_CAST_EXT(RSE::LightDirectionalShadowMode, RenderingServer::LightDirectionalShadowMode);
+VARIANT_ENUM_CAST_EXT(RSE::LightDirectionalSplitMode, RenderingServer::LightDirectionalSplitMode);
 VARIANT_ENUM_CAST_EXT(RSE::LightDirectionalSkyMode, RenderingServer::LightDirectionalSkyMode);
 VARIANT_ENUM_CAST_EXT(RSE::LightProjectorFilter, RenderingServer::LightProjectorFilter);
 VARIANT_ENUM_CAST_EXT(RSE::ReflectionProbeUpdateMode, RenderingServer::ReflectionProbeUpdateMode);

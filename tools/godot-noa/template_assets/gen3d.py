@@ -328,7 +328,7 @@ add(
     "Camera",
     "Camera3D",
     ".",
-    f'transform = {look_at((6.6, 1.9, 7.4), (-1.2, 1.15, -1.8))}\nfov = 62.0\nscript = ExtResource("script_cam")\n',
+    f'transform = {look_at((6.6, 1.9, 7.4), (-1.2, 1.15, -1.8))}\nfov = 62.0\nphysics_interpolation_mode = 2\nscript = ExtResource("script_cam")\n',
 )
 add("UI", "CanvasLayer", ".")
 add(

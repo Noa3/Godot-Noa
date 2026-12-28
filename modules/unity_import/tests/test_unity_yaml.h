@@ -144,4 +144,21 @@ TEST_CASE("[UnityYAML] Meta files without document header") {
 	CHECK(String(Dictionary(table[0])["second"]) == "Idle");
 }
 
+TEST_CASE("[UnityYAML] Mismatched flow brackets end instead of looping forever") {
+	const char *texts[] = {
+		"--- !u!1 &1\nGameObject:\n  m_List: [1, }\n",
+		"--- !u!1 &1\nGameObject:\n  m_List: [1, 2, }, 3]\n",
+		"--- !u!1 &1\nGameObject:\n  m_List: [{a: [}], b]\n",
+		"--- !u!1 &1\nGameObject:\n  m_Map: {a: [1, }\n",
+	};
+	for (const char *text : texts) {
+		Vector<UnityYAML::Document> docs;
+		ERR_PRINT_OFF;
+		UnityYAML::parse_documents(String(text), docs);
+		ERR_PRINT_ON;
+		// Only has to return.
+		CHECK(docs.size() <= 1);
+	}
+}
+
 } // namespace TestUnityYAML

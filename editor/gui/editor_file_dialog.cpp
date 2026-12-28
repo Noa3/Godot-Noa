@@ -33,6 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/os/os.h"
 #include "editor/docks/filesystem_dock.h"
+#include "editor/editor_string_names.h"
 #include "editor/file_system/dependency_editor.h"
 #include "editor/settings/editor_settings.h"
 
@@ -98,6 +99,14 @@ void EditorFileDialog::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_overwrite_warning_disabled"), &EditorFileDialog::is_overwrite_warning_disabled);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "disable_overwrite_warning", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_disable_overwrite_warning", "is_overwrite_warning_disabled");
 #endif
+}
+
+EditorFileDialog::EditorFileDialog() {
+	set_translation_domain(EditorStringName(godot_editor));
+
+	// The editor creates dozens of these at start and most are never shown: build the 160 nodes of the dialog
+	// but only put them in the scene tree when it is shown.
+	_detach_ui();
 }
 
 void EditorFileDialog::_validate_property(PropertyInfo &p_property) const {

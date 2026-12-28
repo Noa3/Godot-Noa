@@ -30,10 +30,12 @@
 
 #include "export_plugin.h"
 
+#include "loading_bar_html.gen.h"
 #include "logo_svg.gen.h"
 #include "run_icon_svg.gen.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/compression.h"
 #include "core/io/dir_access.h"
 #include "core/io/zip_io.h"
 #include "core/os/os.h"
@@ -101,6 +103,37 @@ Error EditorExportPlatformWeb::_extract_template(const String &p_template, const
 
 	} while (unzGoToNextFile(pkg) == UNZ_OK);
 	unzClose(pkg);
+	return OK;
+}
+
+Error EditorExportPlatformWeb::_compress_download_file(const String &p_path, uint64_t &r_size) {
+	Error err;
+	Vector<uint8_t> data = FileAccess::get_file_as_bytes(p_path, &err);
+	if (err != OK) {
+		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not read file: \"%s\"."), p_path));
+		return err;
+	}
+	r_size = data.size();
+	if (data.size() < 2 || data.size() > INT32_MAX) {
+		return OK; // Nothing to gain, or too large for gzip. The loader accepts uncompressed files, too.
+	}
+
+	Vector<uint8_t> packed;
+	packed.resize(Compression::get_max_compressed_buffer_size(data.size(), Compression::MODE_GZIP));
+	const int previous_level = Compression::gzip_level;
+	Compression::gzip_level = 9;
+	const int64_t packed_size = Compression::compress(packed.ptrw(), data.ptr(), data.size(), Compression::MODE_GZIP);
+	Compression::gzip_level = previous_level;
+	if (packed_size <= 0 || packed_size >= data.size()) {
+		return OK;
+	}
+
+	err = _write_or_error(packed.ptr(), (int)packed_size, p_path);
+	if (err != OK) {
+		return err;
+	}
+	add_message(EXPORT_MESSAGE_INFO, TTR("Export"), vformat(TTR("Compressed \"%s\" for download: %s -> %s."), p_path.get_file(), String::humanize_size(data.size()), String::humanize_size(packed_size)));
+	r_size = packed_size;
 	return OK;
 }
 
@@ -183,6 +216,10 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 	godot_splash_classes.push_back("use-filter--" + String(get_project_setting(p_preset, "application/boot_splash/use_filter")));
 	replaces["$GODOT_SPLASH_CLASSES"] = String(" ").join(godot_splash_classes);
 	replaces["$GODOT_SPLASH"] = p_name + ".png";
+
+	// Godot-Noa: settings of the loading bar pages (ignored by other pages).
+	replaces["$GODOT_LOADING_STYLE"] = int(p_preset->get("html/template")) == 2 ? "thin" : "full";
+	replaces["$GODOT_LOADING_COLOR"] = "#" + Color(p_preset->get("html/loading_bar_color")).to_html(false);
 
 	if (p_preset->get("variant/thread_support")) {
 		replaces["$GODOT_THREADS_ENABLED"] = "true";
@@ -373,11 +410,15 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "variant/extensions_support"), false)); // GDExtension support.
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "variant/thread_support"), false, true)); // Thread support (i.e. run with or without COEP/COOP headers).
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "godot_noa/compress_download"), false)); // Godot-Noa: gzip the wasm and pck files (smaller download, unpacked by the page's loader).
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_desktop"), true)); // S3TC
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_mobile"), false)); // ETC or ETC2, depending on renderer
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "html/export_icon"), true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "html/custom_html_shell", PROPERTY_HINT_FILE, "*.html"), ""));
+	// Godot-Noa: ready-made pages with a loading bar (like the WebGL templates in Unity). "Classic" is the page that Godot has always exported.
+	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "html/template", PROPERTY_HINT_ENUM, "Classic,Loading Bar,Thin Loading Bar"), 1));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::COLOR, "html/loading_bar_color", PROPERTY_HINT_COLOR_NO_ALPHA), Color(1.0, 0.769, 0.271)));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "html/head_include", PROPERTY_HINT_MULTILINE_TEXT, "monospace,no_wrap"), ""));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "html/canvas_resize_policy", PROPERTY_HINT_ENUM, "None,Project,Adaptive"), 2));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "html/focus_canvas_on_start"), true));
@@ -400,6 +441,14 @@ bool EditorExportPlatformWeb::get_export_option_visibility(const EditorExportPre
 	bool advanced_options_enabled = p_preset->are_advanced_options_enabled();
 	if (p_option == "custom_template/debug" || p_option == "custom_template/release") {
 		return advanced_options_enabled;
+	}
+
+	if (p_option == "html/template") {
+		return p_preset->get("html/custom_html_shell").operator String().is_empty();
+	}
+
+	if (p_option == "html/loading_bar_color") {
+		return p_preset->get("html/custom_html_shell").operator String().is_empty() && int(p_preset->get("html/template")) > 0;
 	}
 
 	if (p_option == "threads/godot_pool_size" || p_option == "threads/emscripten_pool_size") {
@@ -550,7 +599,21 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 		return error;
 	}
 
+	// Godot-Noa: optionally store wasm and pck gzip-compressed (the page's loader unpacks them in the browser).
+	if (p_preset->get("godot_noa/compress_download")) {
+		uint64_t unused_size;
+		error = _compress_download_file(base_path + ".wasm", unused_size);
+		if (error != OK) {
+			return error;
+		}
+		error = _compress_download_file(pck_path, unused_size);
+		if (error != OK) {
+			return error;
+		}
+	}
+
 	// Parse generated file sizes (pck and wasm, to help show a meaningful loading bar).
+	// These are the sizes that are downloaded, so the compressed sizes when "Compress Download" is on.
 	Dictionary file_sizes;
 	Ref<FileAccess> f = FileAccess::open(pck_path, FileAccess::READ);
 	if (f.is_valid()) {
@@ -560,18 +623,25 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	if (f.is_valid()) {
 		file_sizes[base_name + ".wasm"] = (uint64_t)f->get_length();
 	}
+	f.unref();
 
-	// Read the HTML shell file (custom or from template).
-	const String html_path = custom_html.is_empty() ? base_path + ".html" : custom_html;
+	// Read the HTML shell file (custom, one of the Godot-Noa loading bar pages, or from template).
 	Vector<uint8_t> html;
-	f = FileAccess::open(html_path, FileAccess::READ);
-	if (f.is_null()) {
-		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not read HTML shell: \"%s\"."), html_path));
-		return ERR_FILE_CANT_READ;
+	if (custom_html.is_empty() && int(p_preset->get("html/template")) > 0) {
+		const size_t shell_length = strlen(_web_loading_bar_html);
+		html.resize(shell_length);
+		memcpy(html.ptrw(), _web_loading_bar_html, shell_length);
+	} else {
+		const String html_path = custom_html.is_empty() ? base_path + ".html" : custom_html;
+		f = FileAccess::open(html_path, FileAccess::READ);
+		if (f.is_null()) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Could not read HTML shell: \"%s\"."), html_path));
+			return ERR_FILE_CANT_READ;
+		}
+		html.resize(f->get_length());
+		f->get_buffer(html.ptrw(), html.size());
+		f.unref(); // close file.
 	}
-	html.resize(f->get_length());
-	f->get_buffer(html.ptrw(), html.size());
-	f.unref(); // close file.
 
 	// Generate HTML file with replaced strings.
 	_fix_html(html, p_preset, base_name, p_debug, p_flags, shared_objects, file_sizes);

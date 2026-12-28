@@ -119,6 +119,58 @@ TEST_CASE("[GraphScriptNodes] built-in entries end with Custom Code") {
 	CHECK(entries[0].category == "Basics");
 }
 
+TEST_CASE("[GraphScriptNodes] a dragged value goes into the first parameter that takes it") {
+	Vector<GraphScriptNodeEntry> entries;
+	GraphScriptNodes::read_functions(SOURCE, "Healing.", true, "Classes/Healing", entries);
+	const GraphScriptNodeEntry *heal = find_entry(entries, "heal");
+	REQUIRE(heal != nullptr);
+	GraphScriptNodeEntry made;
+
+	// An int skips `target: Node` and fills `amount`.
+	REQUIRE(GraphScriptNodes::make_entry_for_value(*heal, "int", "hp", made));
+	CHECK(made.code == "Healing.heal(null, hp)");
+	// A Node2D is a Node.
+	REQUIRE(GraphScriptNodes::make_entry_for_value(*heal, "Node2D", "player", made));
+	CHECK(made.code == "Healing.heal(player, 0)");
+	// A value of unknown type goes into the first parameter.
+	REQUIRE(GraphScriptNodes::make_entry_for_value(*heal, "", "x", made));
+	CHECK(made.code == "Healing.heal(x, 0)");
+	// The defaulted parameter takes a Color; a Vector3 fits nothing.
+	CHECK_FALSE(GraphScriptNodes::make_entry_for_value(*heal, "Vector3", "v", made));
+	REQUIRE(GraphScriptNodes::make_entry_for_value(*heal, "Color", "c", made));
+	CHECK(made.code == "Healing.heal(null, 0, c)");
+
+	// A function without parameters takes no value.
+	const GraphScriptNodeEntry *plain = find_entry(entries, "plain");
+	REQUIRE(plain != nullptr);
+	CHECK_FALSE(GraphScriptNodes::make_entry_for_value(*plain, "int", "n", made));
+
+	// Basics: Print takes anything, If takes a bool.
+	const Vector<GraphScriptNodeEntry> basics = GraphScriptNodes::get_builtin_entries();
+	const GraphScriptNodeEntry *print = find_entry(basics, "Print");
+	const GraphScriptNodeEntry *if_entry = find_entry(basics, "If");
+	REQUIRE(print != nullptr);
+	REQUIRE(if_entry != nullptr);
+	REQUIRE(GraphScriptNodes::make_entry_for_value(*print, "Vector3", "pos", made));
+	CHECK(made.code == "print(pos)");
+	CHECK_FALSE(GraphScriptNodes::make_entry_for_value(*if_entry, "String", "s", made));
+	REQUIRE(GraphScriptNodes::make_entry_for_value(*if_entry, "bool", "alive", made));
+	CHECK(made.code == "if alive:\n\tpass");
+}
+
+TEST_CASE("[GraphScriptNodes] type compatibility") {
+	CHECK(GraphScriptNodes::types_compatible("", "int"));
+	CHECK(GraphScriptNodes::types_compatible("Variant", "String"));
+	CHECK(GraphScriptNodes::types_compatible("float", "int"));
+	CHECK_FALSE(GraphScriptNodes::types_compatible("int", "float"));
+	CHECK_FALSE(GraphScriptNodes::types_compatible("String", "int"));
+	CHECK(GraphScriptNodes::types_compatible("Node", "Label"));
+	CHECK_FALSE(GraphScriptNodes::types_compatible("Label", "Node"));
+	// A script class is not known here: allowed.
+	CHECK(GraphScriptNodes::types_compatible("Enemy", "Boss"));
+	CHECK_FALSE(GraphScriptNodes::types_compatible("Vector2", "Enemy"));
+}
+
 } // namespace TestGraphScriptNodes
 
 #endif // MODULE_GDSCRIPT_ENABLED

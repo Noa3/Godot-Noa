@@ -51,6 +51,10 @@ uniform sampler2D glow_color; // texunit:1
 uniform vec2 pixel_size;
 uniform float glow_intensity;
 uniform float srgb_white;
+// True if the glow textures hold linear light (rendering/gl_compatibility/hdr_look): the glow is then added after the scene is converted to linear.
+uniform bool linear_glow;
+// What the glow textures are scaled by: luminance_multiplier for 10 bit ones, 1.0 for floating point ones.
+uniform float glow_output_multiplier;
 
 vec4 get_glow_color(vec2 uv) {
 	vec2 half_pixel = pixel_size * 0.5;
@@ -135,29 +139,44 @@ void main() {
 	// scene, so it only makes sense to add this glow to an equally
 	// nonlinear sRGB-encoded scene.
 
-	vec4 glow = get_glow_color(uv_interp) * glow_intensity;
+	if (!linear_glow) {
+		vec4 glow = get_glow_color(uv_interp) * glow_intensity;
 
-	// Glow always uses the screen blend mode in the Compatibility renderer:
+		// Glow always uses the screen blend mode in the Compatibility renderer:
 
-	// Glow cannot be above 1.0 after normalizing and should be non-negative
-	// to produce expected results. It is possible that glow can be negative
-	// if negative lights were used in the scene.
-	// We clamp to srgb_white because glow will be normalized to this range.
-	// Note: srgb_white cannot be smaller than the maximum output value (1.0).
-	glow.rgb = clamp(glow.rgb, 0.0, srgb_white);
+		// Glow cannot be above 1.0 after normalizing and should be non-negative
+		// to produce expected results. It is possible that glow can be negative
+		// if negative lights were used in the scene.
+		// We clamp to srgb_white because glow will be normalized to this range.
+		// Note: srgb_white cannot be smaller than the maximum output value (1.0).
+		glow.rgb = clamp(glow.rgb, 0.0, srgb_white);
 
-	// Normalize to srgb_white range.
-	//glow.rgb /= srgb_white;
-	//color.rgb /= srgb_white;
-	//color.rgb = (color.rgb + glow.rgb) - (color.rgb * glow.rgb);
-	// Expand back to original range.
-	//color.rgb *= srgb_white;
+		// Normalize to srgb_white range.
+		//glow.rgb /= srgb_white;
+		//color.rgb /= srgb_white;
+		//color.rgb = (color.rgb + glow.rgb) - (color.rgb * glow.rgb);
+		// Expand back to original range.
+		//color.rgb *= srgb_white;
 
-	// The following is a mathematically simplified version of the above.
-	color.rgb = color.rgb + glow.rgb - (color.rgb * glow.rgb / srgb_white);
+		// The following is a mathematically simplified version of the above.
+		color.rgb = color.rgb + glow.rgb - (color.rgb * glow.rgb / srgb_white);
+	}
 #endif // USE_GLOW
 
 	color.rgb = srgb_to_linear(color.rgb);
+
+#ifdef USE_GLOW
+	if (linear_glow) {
+		// Same as Forward+: the glow is added to the linear, not yet tonemapped colour.
+		vec3 linear_glow_color = get_glow_color(uv_interp).rgb * glow_intensity;
+#ifdef USE_LUMINANCE_MULTIPLIER
+		linear_glow_color *= luminance_multiplier; // get_glow_color() divided by it
+#endif
+		linear_glow_color /= glow_output_multiplier;
+		linear_glow_color = clamp(linear_glow_color, 0.0, srgb_white);
+		color.rgb = color.rgb + linear_glow_color - (color.rgb * linear_glow_color / srgb_white);
+	}
+#endif // USE_GLOW
 
 #if defined(USE_SOME_SSAO)
 	// Putting SSAO after the conversion to linear color, though it might be better before the glow.

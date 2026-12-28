@@ -149,6 +149,10 @@ func _initialize() -> void:
 		var overdraw := Vector2(float(covered) / float(viewport.size.x * viewport.size.y), quad_pixels / maxf(covered, 1.0))
 		print("RESULT %s | %-19s | models %2d | instances %6d | MultiMeshes %5d | draw calls %5d | frame %7.1f ms | viewport CPU %6.2f ms | GPU %6.2f ms | covered %.4f, quad area per covered pixel %.2f" % [
 				RenderingServer.get_current_rendering_method(), mode, models, instances, groups.size(), calls, ms, cpu_ms, gpu_ms, overdraw.x, overdraw.y])
+		if overdraw.x <= 0.0:
+			print("FAIL: nothing is drawn (%s renderer, %s)" % [RenderingServer.get_current_rendering_method(), mode])
+			quit(1)
+			return
 		viewport.queue_free()
 		holder.queue_free()
 		await process_frame

@@ -9,6 +9,6 @@ HERE="$(cd "$(dirname "$0")/.." && pwd)"
 : > lod_kit_bench.txt
 for method in forward_plus mobile gl_compatibility; do
 	for models in 10 50; do
-		"$GODOT" --rendering-method "$method" --path "$HERE" -s tests/batch_test.gd -- --models=$models --instances=$INSTANCES 2>&1 | grep "^RESULT" | tee -a lod_kit_bench.txt
+		"$GODOT" --rendering-method "$method" --path "$HERE" -s tests/batch_test.gd -- --models=$models --instances=$INSTANCES 2>&1 | grep "^RESULT\|^FAIL\|SHADER ERROR" | tee -a lod_kit_bench.txt
 	done
 done

@@ -8,6 +8,6 @@ OUT="${OUT:-/tmp/unity_humanoid}"
 rm -rf "$OUT"; mkdir -p "$OUT"
 python3 "$HERE/make_rigs.py" "$OUT"
 cp "$HERE/check.gd" "$OUT/"
-printf 'config_version=5\n[application]\nconfig/name="Humanoid"\n' > "$OUT/project.godot"
+printf 'config_version=5\n[application]\nconfig/name="Humanoid"\n\n[unity_import]\nsource_unity_version="2022.3.10f1"\n' > "$OUT/project.godot"
 "$GODOT" --headless --path "$OUT" --import 2>&1 | grep -v "^$" | tail -15 || true
 "$GODOT" --headless --path "$OUT" --script res://check.gd 2>&1 | tail -20

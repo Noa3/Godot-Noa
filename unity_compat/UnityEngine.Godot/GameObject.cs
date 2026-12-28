@@ -19,12 +19,16 @@ namespace UnityEngine
         public static GameObject Instantiate(GameObject original, Transform parent) => InstantiateGo(original, null, null, parent);
         public static T Instantiate<T>(T original) where T : Object => (T)InstantiateAny(original, null, null);
         public static T Instantiate<T>(T original, Vector3 position, Quaternion rotation) where T : Object => (T)InstantiateAny(original, position, rotation);
-        static Object InstantiateAny(Object original, Vector3? p, Quaternion? r)
+        public static GameObject Instantiate(GameObject original, Vector3 position, Quaternion rotation, Transform parent) => InstantiateGo(original, position, rotation, parent);
+        public static GameObject Instantiate(GameObject original, Transform parent, bool instantiateInWorldSpace) => InstantiateGo(original, null, null, parent);
+        public static T Instantiate<T>(T original, Transform parent) where T : Object => (T)InstantiateAny(original, null, null, parent);
+        public static T Instantiate<T>(T original, Vector3 position, Quaternion rotation, Transform parent) where T : Object => (T)InstantiateAny(original, position, rotation, parent);
+        static Object InstantiateAny(Object original, Vector3? p, Quaternion? r, Transform parent = null)
         {
-            if (original is GameObject go) return InstantiateGo(go, p, r, null);
+            if (original is GameObject go) return InstantiateGo(go, p, r, parent);
             if (original is Component c)
             {
-                var clone = InstantiateGo(c.gameObject, p, r, null);
+                var clone = InstantiateGo(c.gameObject, p, r, parent);
                 return (Object)clone.GetComponentOfType(c.GetType());
             }
             throw new System.ArgumentException("Instantiate needs a GameObject or a component.");

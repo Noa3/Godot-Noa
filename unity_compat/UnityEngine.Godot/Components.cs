@@ -4,6 +4,15 @@ using System.Collections.Generic;
 namespace UnityEngine
 {
     public enum ForceMode { Force, Impulse, VelocityChange, Acceleration }
+    public enum RigidbodyInterpolation { None, Interpolate, Extrapolate }
+    public enum CollisionDetectionMode { Discrete, Continuous, ContinuousDynamic, ContinuousSpeculative }
+    public enum LocalPhysicsMode { None = 0, Physics2D = 1, Physics3D = 2 }
+    [Flags]
+    public enum RigidbodyConstraints
+    {
+        None = 0, FreezePositionX = 2, FreezePositionY = 4, FreezePositionZ = 8, FreezeRotationX = 16, FreezeRotationY = 32, FreezeRotationZ = 64,
+        FreezePosition = 14, FreezeRotation = 112, FreezeAll = 126,
+    }
 
     // Built-in components are thin wrappers over the Godot node of their GameObject (created on first GetComponent).
     public class Rigidbody : Component
@@ -19,6 +28,62 @@ namespace UnityEngine
         {
             get => body.Freeze && body.FreezeMode == Godot.RigidBody3D.FreezeModeEnum.Kinematic;
             set { body.FreezeMode = Godot.RigidBody3D.FreezeModeEnum.Kinematic; body.Freeze = value; }
+        }
+        public Vector3 linearVelocity { get => velocity; set => velocity = value; }
+        public float linearDamping { get => drag; set => drag = value; }
+        public float angularDamping { get => angularDrag; set => angularDrag = value; }
+        public bool detectCollisions { get; set; } = true;
+        public RigidbodyInterpolation interpolation { get; set; }
+        public CollisionDetectionMode collisionDetectionMode
+        {
+            get => body.ContinuousCd ? CollisionDetectionMode.Continuous : CollisionDetectionMode.Discrete;
+            set => body.ContinuousCd = value != CollisionDetectionMode.Discrete;
+        }
+        RigidbodyConstraints constraintsState;
+        public RigidbodyConstraints constraints
+        {
+            get => constraintsState;
+            set
+            {
+                constraintsState = value;
+                body.AxisLockLinearX = (value & RigidbodyConstraints.FreezePositionX) != 0;
+                body.AxisLockLinearY = (value & RigidbodyConstraints.FreezePositionY) != 0;
+                body.AxisLockLinearZ = (value & RigidbodyConstraints.FreezePositionZ) != 0;
+                body.AxisLockAngularX = (value & RigidbodyConstraints.FreezeRotationX) != 0;
+                body.AxisLockAngularY = (value & RigidbodyConstraints.FreezeRotationY) != 0;
+                body.AxisLockAngularZ = (value & RigidbodyConstraints.FreezeRotationZ) != 0;
+            }
+        }
+        public Vector3 centerOfMass
+        {
+            get => Convert.ToUnity(body.CenterOfMass);
+            set { body.CenterOfMassMode = Godot.RigidBody3D.CenterOfMassModeEnum.Custom; body.CenterOfMass = Convert.ToGodot(value); }
+        }
+        public Vector3 worldCenterOfMass => Convert.ToUnity(body.GlobalTransform * body.CenterOfMass);
+        public void ResetCenterOfMass() => body.CenterOfMassMode = Godot.RigidBody3D.CenterOfMassModeEnum.Auto;
+        public float maxAngularVelocity { get; set; } = 7f;
+        public float maxDepenetrationVelocity { get; set; } = 10f;
+        public float sleepThreshold { get; set; } = 0.005f;
+        public int solverIterations { get; set; } = 6;
+        public int solverVelocityIterations { get; set; } = 1;
+        public bool IsSleeping() => body.Sleeping;
+        public void Sleep() => body.Sleeping = true;
+        public void WakeUp() => body.Sleeping = false;
+        public void AddForceAtPosition(Vector3 force, Vector3 position, ForceMode mode = ForceMode.Force)
+        {
+            var f = Convert.ToGodot(force);
+            var offset = Convert.ToGodot(position) - body.GlobalPosition;
+            if (mode == ForceMode.Impulse || mode == ForceMode.VelocityChange) body.ApplyImpulse(f, offset); else body.ApplyForce(f, offset);
+        }
+        public void AddExplosionForce(float explosionForce, Vector3 explosionPosition, float explosionRadius, float upwardsModifier = 0f, ForceMode mode = ForceMode.Force)
+        {
+            var dir = position - explosionPosition;
+            float dist = dir.magnitude;
+            if (explosionRadius > 0f && dist > explosionRadius) return;
+            dir = dist > 1e-5f ? dir / dist : Vector3.up;
+            if (upwardsModifier != 0f) dir = (dir + Vector3.up * upwardsModifier).normalized;
+            float falloff = explosionRadius > 0f ? 1f - dist / explosionRadius : 1f;
+            AddForce(dir * explosionForce * falloff, mode);
         }
         public Vector3 position { get => transform.position; set => transform.position = value; }
         public Quaternion rotation { get => transform.rotation; set => transform.rotation = value; }
@@ -57,13 +122,73 @@ namespace UnityEngine
             }
         }
         public bool enabled { get => shape != null && !shape.Disabled; set { var s = shape; if (s != null) s.Disabled = !value; } }
-        public bool isTrigger => gameObject.node is Godot.Area3D;
+        bool? triggerOverride;
+        // A trigger is an Area3D in the imported scene; a script cannot turn a body into an area afterwards, so a change is only remembered.
+        public bool isTrigger { get => triggerOverride ?? gameObject.node is Godot.Area3D; set => triggerOverride = value; }
         public Rigidbody attachedRigidbody => gameObject.GetComponent<Rigidbody>();
+        internal Godot.CollisionShape3D Shape3D => shape;
+        public bool contactOffsetUsed => false;
+        public float contactOffset { get; set; } = 0.01f;
+        public PhysicMaterial sharedMaterial { get; set; }
+        public PhysicMaterial material { get => sharedMaterial; set => sharedMaterial = value; }
+
+        // World-space box around the collider's shape.
+        public Bounds bounds
+        {
+            get
+            {
+                var s = shape;
+                if (s?.Shape == null) return new Bounds(transform.position, Vector3.zero);
+                var mesh = s.Shape.GetDebugMesh();
+                var box = mesh.GetAabb();
+                var t = s.GlobalTransform;
+                bool first = true; Vector3 min = Vector3.zero, max = Vector3.zero;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = box.Position + new Godot.Vector3((i & 1) != 0 ? box.Size.X : 0f, (i & 2) != 0 ? box.Size.Y : 0f, (i & 4) != 0 ? box.Size.Z : 0f);
+                    var w = Convert.ToUnity(t * corner);
+                    if (first) { min = max = w; first = false; } else { min = Vector3.Min(min, w); max = Vector3.Max(max, w); }
+                }
+                var b = new Bounds(); b.SetMinMax(min, max); return b;
+            }
+        }
+        public Vector3 ClosestPoint(Vector3 position)
+        {
+            var b = bounds;
+            return new Vector3(Mathf.Clamp(position.x, b.min.x, b.max.x), Mathf.Clamp(position.y, b.min.y, b.max.y), Mathf.Clamp(position.z, b.min.z, b.max.z));
+        }
     }
-    public class BoxCollider : Collider { }
-    public class SphereCollider : Collider { }
-    public class CapsuleCollider : Collider { }
-    public class MeshCollider : Collider { }
+    public class PhysicMaterial : Object
+    {
+        public float dynamicFriction { get; set; } = 0.6f;
+        public float staticFriction { get; set; } = 0.6f;
+        public float bounciness { get; set; }
+    }
+    public class BoxCollider : Collider
+    {
+        Godot.BoxShape3D S => Shape3D?.Shape as Godot.BoxShape3D;
+        public Vector3 size { get => S == null ? Vector3.zero : new Vector3(S.Size.X, S.Size.Y, S.Size.Z); set { if (S != null) S.Size = new Godot.Vector3(value.x, value.y, value.z); } }
+        public Vector3 center { get => Shape3D == null ? Vector3.zero : Convert.ToUnity(Shape3D.Position); set { if (Shape3D != null) Shape3D.Position = Convert.ToGodot(value); } }
+    }
+    public class SphereCollider : Collider
+    {
+        Godot.SphereShape3D S => Shape3D?.Shape as Godot.SphereShape3D;
+        public float radius { get => S?.Radius ?? 0f; set { if (S != null) S.Radius = value; } }
+        public Vector3 center { get => Shape3D == null ? Vector3.zero : Convert.ToUnity(Shape3D.Position); set { if (Shape3D != null) Shape3D.Position = Convert.ToGodot(value); } }
+    }
+    public class CapsuleCollider : Collider
+    {
+        Godot.CapsuleShape3D S => Shape3D?.Shape as Godot.CapsuleShape3D;
+        public float radius { get => S?.Radius ?? 0f; set { if (S != null) S.Radius = value; } }
+        public float height { get => S?.Height ?? 0f; set { if (S != null) S.Height = value; } }
+        // 0 = X, 1 = Y, 2 = Z axis.
+        public int direction { get; set; } = 1;
+        public Vector3 center { get => Shape3D == null ? Vector3.zero : Convert.ToUnity(Shape3D.Position); set { if (Shape3D != null) Shape3D.Position = Convert.ToGodot(value); } }
+    }
+    public class MeshCollider : Collider
+    {
+        public bool convex { get => Shape3D?.Shape is Godot.ConvexPolygonShape3D; set { } }
+    }
 
     public class Camera : Behaviour
     {
@@ -86,6 +211,12 @@ namespace UnityEngine
                 return go.GetComponent<Camera>();
             }
         }
+        public RenderTexture targetTexture { get; set; }
+        public Rect rect { get; set; } = new Rect(0, 0, 1, 1);
+        public float depth { get => cam.GetMeta("unity_depth", 0f).AsSingle(); set => cam.SetMeta("unity_depth", value); }
+        public int cullingMask { get => (int)cam.CullMask; set => cam.CullMask = (uint)value; }
+        public float aspect { get; set; } = 16f / 9f;
+        public void Render() { }
         public float fieldOfView { get => cam.Fov; set => cam.Fov = value; }
         public float nearClipPlane { get => cam.Near; set => cam.Near = value; }
         public float farClipPlane { get => cam.Far; set => cam.Far = value; }
@@ -133,6 +264,17 @@ namespace UnityEngine
     public static class Physics
     {
         public const int DefaultRaycastLayers = ~(1 << 2);
+        public static int defaultSolverIterations { get; set; } = 6;
+        public static int defaultSolverVelocityIterations { get; set; } = 1;
+        public static bool reuseCollisionCallbacks { get; set; } = true;
+        public static bool autoSimulation { get; set; } = true;
+        public static bool queriesHitTriggers { get; set; } = true;
+        public static float bounceThreshold { get; set; } = 2f;
+        public static float defaultContactOffset { get; set; } = 0.01f;
+        public static void SyncTransforms() { }
+        public static void IgnoreLayerCollision(int layer1, int layer2, bool ignore = true) { }
+        public static bool GetIgnoreLayerCollision(int layer1, int layer2) => false;
+        public static void IgnoreCollision(Collider a, Collider b, bool ignore = true) { }
         public static Vector3 gravity
         {
             get

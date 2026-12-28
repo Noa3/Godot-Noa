@@ -85,7 +85,55 @@ namespace UnityEngine
         public static bool Button(Rect position, string text) => false;
         public static void Box(Rect position, string text) { }
         public static string TextField(Rect position, string text) => text;
+        public static void Label(Rect position, GUIContent content) { }
+        public static void Label(Rect position, string text, GUIStyle style) { }
+        public static bool Button(Rect position, GUIContent content) => false;
+        public static bool Button(Rect position, string text, GUIStyle style) => false;
+        public static void Box(Rect position, GUIContent content) { }
+        public static bool Toggle(Rect position, bool value, string text) => value;
+        public static float HorizontalSlider(Rect position, float value, float leftValue, float rightValue) => value;
+        public static void DrawTexture(Rect position, Texture image) { }
+        public static void BeginGroup(Rect position) { }
+        public static void EndGroup() { }
+        public static Color contentColor = new Color(1, 1, 1, 1);
+        public static Color backgroundColor = new Color(1, 1, 1, 1);
+        public static int depth;
+        public static GUISkin skin = new GUISkin();
     }
+
+    public class GUISkin
+    {
+        public GUIStyle label = new GUIStyle(), box = new GUIStyle(), button = new GUIStyle(), textField = new GUIStyle(), toggle = new GUIStyle(), window = new GUIStyle();
+        public GUIStyle GetStyle(string name) => new GUIStyle();
+    }
+    public class GUIStyleState { public Color textColor = Color.white; public Texture2D background; }
+    public enum FontStyle { Normal, Bold, Italic, BoldAndItalic }
+    public enum TextClipping { Overflow, Clip }
+    public class GUIStyle
+    {
+        public GUIStyle() { }
+        public GUIStyle(GUIStyle other) { fontSize = other.fontSize; fontStyle = other.fontStyle; alignment = other.alignment; }
+        public int fontSize;
+        public FontStyle fontStyle;
+        public TextAnchor alignment;
+        public bool wordWrap, richText, stretchWidth = true, stretchHeight;
+        public TextClipping clipping;
+        public float fixedWidth, fixedHeight;
+        public GUIStyleState normal = new GUIStyleState(), hover = new GUIStyleState(), active = new GUIStyleState(), focused = new GUIStyleState();
+        public static implicit operator GUIStyle(string name) => new GUIStyle();
+        public Vector2 CalcSize(GUIContent content) => new Vector2((content?.text?.Length ?? 0) * Mathf.Max(1, fontSize == 0 ? 14 : fontSize) * 0.5f, fontSize == 0 ? 20f : fontSize + 6f);
+    }
+    public class GUIContent
+    {
+        public string text = "", tooltip = ""; public Texture image;
+        public GUIContent() { }
+        public GUIContent(string text) { this.text = text; }
+        public GUIContent(string text, string tooltip) { this.text = text; this.tooltip = tooltip; }
+        public GUIContent(Texture image) { this.image = image; }
+        public static GUIContent none = new GUIContent();
+        public static implicit operator GUIContent(string text) => new GUIContent(text);
+    }
+    public class GUILayoutOption { }
 
     public static class GUILayout
     {
@@ -98,6 +146,20 @@ namespace UnityEngine
         public static void EndHorizontal() { }
         public static void BeginVertical(params object[] options) { }
         public static void EndVertical() { }
+        public static void Label(GUIContent content, params object[] options) { }
+        public static bool Button(GUIContent content, params object[] options) => false;
+        public static void Box(string text, params object[] options) { }
+        public static void Box(GUIContent content, params object[] options) { }
+        public static bool Toggle(bool value, string text, params object[] options) => value;
+        public static float HorizontalSlider(float value, float leftValue, float rightValue, params object[] options) => value;
+        public static Vector2 BeginScrollView(Vector2 scrollPosition, params object[] options) => scrollPosition;
+        public static void EndScrollView() { }
+        public static GUILayoutOption Width(float width) => new GUILayoutOption();
+        public static GUILayoutOption Height(float height) => new GUILayoutOption();
+        public static GUILayoutOption MinWidth(float width) => new GUILayoutOption();
+        public static GUILayoutOption MaxWidth(float width) => new GUILayoutOption();
+        public static GUILayoutOption ExpandWidth(bool expand) => new GUILayoutOption();
+        public static GUILayoutOption ExpandHeight(bool expand) => new GUILayoutOption();
         public static void Space(float pixels) { }
         public static void FlexibleSpace() { }
     }

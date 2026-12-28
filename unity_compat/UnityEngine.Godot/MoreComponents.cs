@@ -55,6 +55,7 @@ namespace UnityEngine
         public bool isStopped { get => (bool)(M?.Get("stopped") ?? false); set => M?.Set("stopped", value); }
         public bool updatePosition { get => (bool)(M?.Get("update_position") ?? true); set => M?.Set("update_position", value); }
         public bool updateRotation { get => (bool)(M?.Get("update_rotation") ?? true); set => M?.Set("update_rotation", value); }
+        public bool isOnNavMesh => M != null;
         public bool SetDestination(Vector3 target) { M?.Call("set_destination", Convert.ToGodot(target)); return M != null; }
         public Vector3 destination { get => M == null ? Vector3.zero : Convert.ToUnity((Godot.Vector3)M.Call("get_destination")); set => SetDestination(value); }
         public void ResetPath() => M?.Call("reset_path");

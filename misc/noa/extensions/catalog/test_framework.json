@@ -11,7 +11,7 @@
 		"Own code, written from the documented behavior of Unity's Test Framework (test classes, set-up and tear-down, runner window). No Unity code, no third-party code or assets."
 	],
 	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/test_framework-1.0.0.zip",
-	"sha256": "b7a055c197a6b4e669e2a860f2438d192528bf5ac2767ca0ed65061ebbd3d283",
+	"sha256": "46ea68e789d6d2cdcafddc067e1e7d59da829bd3ffd1d53303feea334af749ee",
 	"category": "Tools",
 	"tags": [
 		"test",

@@ -137,6 +137,15 @@ static func heal(target: Node, amount: int, tint: Color = Color.RED) -> void:
 
 Die Funktionen der Engine selbst (Methoden von `Node`, `Input`, ...) kommen als eigener Schritt aus der Klassen-Datenbank. **Vorlagen** (mehrere Knoten, die zusammen gehören) können später als `.gd`-Schnipsel im Projekt liegen.
 
+## Neue Funktionen und Variablen anlegen
+
+In der Werkzeugleiste öffnet **New** zwei Dialoge, **Function...** und **Variable...**. Beides ist wie jede andere Änderung eine einzelne Textänderung im offenen Skript-Editor (Undo mit Strg+Z dort), vorher geprüft von `GraphScriptEdit::check_change`.
+
+- **Funktion:** Name, optional Parameter (`delta: float`) und Rückgabetyp. Die Funktion kommt ans Ende des Skripts, mit zwei Leerzeilen davor und dem Rumpf `pass`. Mit Rückgabetyp steht im Rumpf ein typischer Standardwert (`return 0.0`), damit das Skript gültig bleibt. Danach zeigt der Graph die neue Funktion, und sie steht im Hinzufügen-Menü unter "This Script".
+- **Variable:** Name, optional Typ und Startwert, optional `@export`. Sie kommt hinter die letzte Variable am Anfang des Skripts, sonst hinter Konstanten/Signale, sonst hinter `extends`.
+- Der Name muss frei sein (Funktionen und Member). Passt der Startwert nicht zum Typ, oder sind die Parameter ungültig, bleibt der Dialog offen und zeigt die Meldung. Das Skript wird in dem Fall nicht verändert.
+- `check_change` lässt dabei genau **eine** neue Funktion oder **ein** neues Member zu (`ADDITION_FUNCTION`, `ADDITION_MEMBER`, mit dem Namen); alles andere muss wie vorher bleiben.
+
 ## Vergleich mit Unity Visual Scripting
 
 Aus der öffentlichen Dokumentation übernehmen wir den Arbeitsablauf, nicht den Code: Script Graph mit Ablauf- und Wertanschlüssen, Knoten nach Kategorien, eigene Bausteine als normale Funktionen. Unity speichert den Graphen als eigenes Asset. Hier ist es das Skript selbst, deshalb gibt es auch keinen "Graph oder Text"-Streit.
@@ -149,6 +158,7 @@ Das Modul `modules/graph_script` ist **nur im Editor** (`env.editor_build`). Exp
 
 - Noch nicht auf Noas PC ausprobiert. Der Parser-Teil und das Bearbeiten haben Tests (`tests/test_graph_script.h`, `tests/test_graph_script_edit.h`).
 - Typen der Anschlüsse stammen nur aus dem, was im Code steht (`: int`, `as T`), nicht aus der Typanalyse des Compilers.
+- Neue Parameter an bestehenden Funktionen, Signale und Konstanten legt der Graph noch nicht an.
 - Port-Namen von Aufrufen sind `arg0`, `arg1`, ... Die echten Parameternamen kommen mit der Klassen-Datenbank.
 - Die Ansicht folgt dem Text im Skript-Editor (kurz nach dem Tippen). Gelesen wird nur ein Skript ohne Fehler zum Bearbeiten.
 - `match`, Lambdas und innere Funktionen von Lambdas erscheinen als Code-Block.

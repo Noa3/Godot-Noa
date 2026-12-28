@@ -554,6 +554,139 @@ TEST_CASE("[GraphScriptEdit] a statement that uses a value is inserted where the
 	CHECK(lines_of(new_source)[3] == "\tprint(speed)");
 }
 
+TEST_CASE("[GraphScriptEdit] a new function is added at the end") {
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	REQUIRE(GraphScriptEdit::plan_add_function(SAMPLE, "fresh", "delta: float", "float", change, error));
+	REQUIRE(GraphScriptEdit::check_change(SAMPLE, change, new_source, error, GraphScriptEdit::ADDITION_FUNCTION, "fresh"));
+	CHECK(new_source.begins_with(SAMPLE));
+	const Vector<String> lines = lines_of(new_source);
+	const int count = lines.size();
+	CHECK(lines[count - 4] == "");
+	CHECK(lines[count - 3] == "func fresh(delta: float) -> float:");
+	CHECK(lines[count - 2] == "\treturn 0.0");
+
+	GraphScriptResult result;
+	GraphScriptReader::read(new_source, "res://s.gd", result);
+	CHECK(result.errors.is_empty());
+	CHECK(find_function(result, "fresh") != nullptr);
+	CHECK(find_function(result, "run") != nullptr);
+
+	// Without a return type the body is `pass`, and without parameters the brackets stay.
+	REQUIRE(GraphScriptEdit::plan_add_function(SAMPLE, "idle", "", "", change, error));
+	REQUIRE(GraphScriptEdit::check_change(SAMPLE, change, new_source, error, GraphScriptEdit::ADDITION_FUNCTION, "idle"));
+	CHECK(new_source.contains("func idle():\n\tpass\n"));
+
+	// The same edit is refused when nobody announced a new function.
+	REQUIRE(GraphScriptEdit::plan_add_function(SAMPLE, "idle", "", "", change, error));
+	CHECK_FALSE(GraphScriptEdit::check_change(SAMPLE, change, new_source, error));
+}
+
+TEST_CASE("[GraphScriptEdit] a new function needs a free valid name and valid parameters") {
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	CHECK_FALSE(GraphScriptEdit::plan_add_function(SAMPLE, "run", "", "", change, error));
+	CHECK_FALSE(GraphScriptEdit::plan_add_function(SAMPLE, "1abc", "", "", change, error));
+	CHECK_FALSE(GraphScriptEdit::plan_add_function(SAMPLE, "has space", "", "", change, error));
+	CHECK_FALSE(GraphScriptEdit::plan_add_function(SAMPLE, "", "", "", change, error));
+
+	// Broken parameters are caught by the check, line breaks are refused when planning.
+	REQUIRE(GraphScriptEdit::plan_add_function(SAMPLE, "broken", "a b", "", change, error));
+	CHECK_FALSE(GraphScriptEdit::check_change(SAMPLE, change, new_source, error, GraphScriptEdit::ADDITION_FUNCTION, "broken"));
+	CHECK_FALSE(GraphScriptEdit::plan_add_function(SAMPLE, "twice", "): pass\nfunc more(", "", change, error));
+	CHECK_FALSE(GraphScriptEdit::plan_add_variable(SAMPLE, "twice", "", "1\nvar more = 2", false, change, error));
+}
+
+TEST_CASE("[GraphScriptEdit] a new function in a script without functions or a trailing newline") {
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	REQUIRE(GraphScriptEdit::plan_add_function("extends Node", "go", "", "", change, error));
+	REQUIRE(GraphScriptEdit::check_change("extends Node", change, new_source, error, GraphScriptEdit::ADDITION_FUNCTION, "go"));
+	CHECK(new_source == "extends Node\n\n\nfunc go():\n\tpass\n");
+
+	REQUIRE(GraphScriptEdit::plan_add_function("", "go", "", "", change, error));
+	REQUIRE(GraphScriptEdit::check_change("", change, new_source, error, GraphScriptEdit::ADDITION_FUNCTION, "go"));
+	CHECK(new_source == "func go():\n\tpass\n");
+}
+
+TEST_CASE("[GraphScriptEdit] a new variable goes after the last variable") {
+	const String source =
+			"extends Node\n"
+			"\n"
+			"signal done\n"
+			"const LIMIT = 3\n"
+			"var a = 1\n"
+			"var b: int = 2\n"
+			"\n"
+			"\n"
+			"func run():\n"
+			"\tvar c = 1\n"
+			"\tprint(c)\n"
+			"\n"
+			"class Inner:\n"
+			"\tvar z = 1\n";
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	REQUIRE(GraphScriptEdit::plan_add_variable(source, "speed", "float", "1.5", true, change, error));
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, "speed"));
+	const Vector<String> lines = lines_of(new_source);
+	CHECK(lines[5] == "var b: int = 2");
+	CHECK(lines[6] == "@export var speed: float = 1.5");
+	CHECK(lines[7] == "");
+	CHECK(lines.size() == lines_of(source).size() + 1);
+
+	GraphScriptResult result;
+	GraphScriptReader::read(new_source, "res://s.gd", result);
+	CHECK(result.errors.is_empty());
+	bool found = false;
+	for (const GraphScriptMember &m : result.members) {
+		found = found || m.name == "speed";
+	}
+	CHECK(found);
+
+	// Without a type and value, and a name that exists already.
+	REQUIRE(GraphScriptEdit::plan_add_variable(source, "plain", "", "", false, change, error));
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, "plain"));
+	CHECK(lines_of(new_source)[6] == "var plain");
+	CHECK_FALSE(GraphScriptEdit::plan_add_variable(source, "a", "", "", false, change, error));
+	CHECK_FALSE(GraphScriptEdit::plan_add_variable(source, "run", "", "", false, change, error));
+	CHECK_FALSE(GraphScriptEdit::plan_add_variable(source, "LIMIT", "", "", false, change, error));
+
+	// A value that does not fit the type is refused by the type check.
+	REQUIRE(GraphScriptEdit::plan_add_variable(source, "wrong", "int", "\"text\"", false, change, error));
+	CHECK_FALSE(GraphScriptEdit::check_change(source, change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, "wrong"));
+}
+
+TEST_CASE("[GraphScriptEdit] a new variable in scripts without members") {
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	REQUIRE(GraphScriptEdit::plan_add_variable(SAMPLE, "speed", "float", "", false, change, error));
+	REQUIRE(GraphScriptEdit::check_change(SAMPLE, change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, "speed"));
+	Vector<String> lines = lines_of(new_source);
+	CHECK(lines[0] == "extends Node");
+	CHECK(lines[1] == "");
+	CHECK(lines[2] == "var speed: float");
+	CHECK(lines[3] == "");
+	CHECK(lines[4] == "# Keep this comment.");
+
+	REQUIRE(GraphScriptEdit::plan_add_variable("extends Node", "speed", "", "1", false, change, error));
+	REQUIRE(GraphScriptEdit::check_change("extends Node", change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, "speed"));
+	CHECK(new_source == "extends Node\n\nvar speed = 1\n");
+
+	REQUIRE(GraphScriptEdit::plan_add_variable("func go():\n\tpass\n", "speed", "", "1", false, change, error));
+	REQUIRE(GraphScriptEdit::check_change("func go():\n\tpass\n", change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, "speed"));
+	CHECK(new_source == "var speed = 1\n\nfunc go():\n\tpass\n");
+
+	REQUIRE(GraphScriptEdit::plan_add_variable("", "speed", "", "", false, change, error));
+	REQUIRE(GraphScriptEdit::check_change("", change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, "speed"));
+	CHECK(new_source == "var speed\n");
+}
+
 } // namespace TestGraphScriptEdit
 
 #endif // MODULE_GDSCRIPT_ENABLED

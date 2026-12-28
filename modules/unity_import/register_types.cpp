@@ -35,6 +35,7 @@
 #include "unity_import_report.h"
 #include "unity_meta_settings.h"
 #include "unity_project.h"
+#include "unity_ugui_converter.h"
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
@@ -93,6 +94,7 @@ void uninitialize_unity_import_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	UnityImportReport::flush(true);
+	UnityUGUIConverter::release_statics();
 	if (humanoid_plugin.is_valid()) {
 		ResourceImporterScene::remove_post_importer_plugin(humanoid_plugin);
 		humanoid_plugin.unref();

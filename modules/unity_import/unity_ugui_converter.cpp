@@ -51,6 +51,14 @@
 #include "scene/resources/style_box_flat.h"
 #include "scene/resources/style_box_texture.h"
 
+// Held at file scope so it can be released before the engine shuts down; a function-local static
+// would be destroyed after ObjectDB::cleanup and crash at process exit.
+static Ref<Shader> fill_shader_cache;
+
+void UnityUGUIConverter::release_statics() {
+	fill_shader_cache.unref();
+}
+
 namespace {
 
 UnityYAML::Document _doc_from(const Variant &p_entry) {
@@ -394,7 +402,7 @@ Control *_make_image(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 	}
 	if (type == 3) {
 		// Filled Image (health bars, cooldowns): a shader hides the part that is not filled; scripts change "fill".
-		static Ref<Shader> fill_shader;
+		Ref<Shader> &fill_shader = fill_shader_cache;
 		if (fill_shader.is_null()) {
 			fill_shader.instantiate();
 			fill_shader->set_code(

@@ -83,14 +83,19 @@ namespace GodotTools.Build
                 EnsureFallbackFolder(nupkgsDir, globalPackages);
         }
 
-        /// <summary>Called when the C# plugin starts, so an IDE build after an engine update is current too.</summary>
+        /// <summary>Called when the C# plugin starts, so an IDE or command line build after an engine update is current too.</summary>
         public static void RefreshOnStartup()
         {
             try
             {
                 string nupkgsDir = NupkgsDir;
                 if (Directory.Exists(nupkgsDir))
+                {
+                    // The fallback folder too, so that `dotnet build` and IDEs find Godot.NET.Sdk after the editor was
+                    // started once with a C# project (see tools/godot-noa/prepare_nuget.sh), not only after a build.
+                    EnsureFallbackFolder(nupkgsDir, FallbackDir);
                     RefreshGlobalPackages(nupkgsDir);
+                }
             }
             catch (Exception e)
             {

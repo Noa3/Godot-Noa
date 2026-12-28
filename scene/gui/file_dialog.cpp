@@ -52,7 +52,35 @@
 #include "scene/theme/theme_db.h"
 #include "servers/display/display_server.h"
 
+void FileDialog::_detach_ui() {
+	if (ui_detached) {
+		return;
+	}
+	Node *const ui_nodes[] = { main_vbox, confirm_save, delete_dialog, make_dir_dialog, mkdirerr, exterr, item_menu };
+	for (Node *n : ui_nodes) {
+		if (n && n->get_parent() == this) {
+			remove_child(n);
+		}
+	}
+	ui_detached = true;
+}
+
+void FileDialog::_attach_ui() {
+	if (!ui_detached) {
+		return;
+	}
+	ui_detached = false;
+	// The same order as in the constructor, so the internal children end up where they were.
+	Node *const ui_nodes[] = { main_vbox, confirm_save, delete_dialog, make_dir_dialog, mkdirerr, exterr, item_menu };
+	for (Node *n : ui_nodes) {
+		if (n && !n->get_parent()) {
+			add_child(n, false, INTERNAL_MODE_FRONT);
+		}
+	}
+}
+
 void FileDialog::popup_file_dialog() {
+	_attach_ui();
 	popup_centered_clamped(Vector2(1050, 700) * get_theme_default_base_scale(), 0.8f);
 	_focus_file_text();
 }
@@ -104,6 +132,7 @@ Vector2i FileDialog::_get_list_mode_icon_size() const {
 }
 
 void FileDialog::_popup_base(const Rect2i &p_screen_rect) {
+	_attach_ui();
 #ifdef TOOLS_ENABLED
 	if (is_part_of_edited_scene()) {
 		ConfirmationDialog::_popup_base(p_screen_rect);
@@ -125,6 +154,7 @@ void FileDialog::_clear_changed_status() {
 
 void FileDialog::set_visible(bool p_visible) {
 	if (p_visible) {
+		_attach_ui();
 		_update_option_controls();
 	}
 
@@ -268,6 +298,7 @@ void FileDialog::_notification(int p_what) {
 
 		case NOTIFICATION_VISIBILITY_CHANGED: {
 			if (is_visible()) {
+				_attach_ui();
 				_update_favorite_list();
 				_update_recent_list();
 				invalidate(); // Put it here to preview in the editor.
@@ -2718,5 +2749,14 @@ FileDialog::FileDialog() {
 FileDialog::~FileDialog() {
 	if (unregister_func) {
 		unregister_func(this);
+	}
+	if (ui_detached) {
+		// Not in the tree, so nobody else frees them.
+		Node *const ui_nodes[] = { main_vbox, confirm_save, delete_dialog, make_dir_dialog, mkdirerr, exterr, item_menu };
+		for (Node *n : ui_nodes) {
+			if (n && !n->get_parent()) {
+				memdelete(n);
+			}
+		}
 	}
 }

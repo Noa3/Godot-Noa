@@ -106,6 +106,8 @@ class EditorExportPlatformWeb : public EditorExportPlatform {
 	Error _add_manifest_icon(const Ref<EditorExportPreset> &p_preset, const String &p_path, const String &p_icon, int p_size, Array &r_arr);
 	Error _build_pwa(const Ref<EditorExportPreset> &p_preset, const String p_path, const Vector<SharedObject> &p_shared_objects);
 	Error _write_or_error(const uint8_t *p_content, int p_len, String p_path);
+	// Godot-Noa: replaces a file with its gzip-compressed version when that is smaller. Sets r_size to the final size.
+	Error _compress_download_file(const String &p_path, uint64_t &r_size);
 
 	Error _export_project(const Ref<EditorExportPreset> &p_preset, int p_debug_flags);
 	Error _launch_browser(const String &p_bind_host, uint16_t p_bind_port, bool p_use_tls);

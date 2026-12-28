@@ -119,7 +119,7 @@ public:
 	constexpr static uint32_t RT_MAX_RECURSION_DEPTH = 2;
 
 	// Size of the float params buffer, injected into the RT shaders as RT_PARAM_COUNT.
-	static constexpr int RT_PARAM_COUNT = 24;
+	static constexpr int RT_PARAM_COUNT = 32;
 	static_assert(RT_PARAM_COUNT % 4 == 0, "rt_params is a std140 vec4 array.");
 
 	// Pathtracing parameter indices for the params buffer.
@@ -150,6 +150,8 @@ public:
 	static constexpr int RT_PARAM_SELF_SHADOW_MASK = 21; // RTShadowGroupTable::self_shadow_bit.
 	static constexpr int RT_PARAM_VOLUMETRIC_FOG_SAMPLING = 22; // RSE::EnvironmentVolumetricFogSampling.
 	static constexpr int RT_PARAM_LIGHT_REUSE_PARITY = 23; // Frame parity of the light reservoir images.
+	static constexpr int RT_PARAM_BURLEY_ENERGY = 28; // 1 = rendering/shading/burley_diffuse/energy_conserving.
+	static constexpr int RT_PARAM_BACKGROUND_COLOR = 24; // rgb + a = 1 when the visible background is a plain colour (not the sky).
 	// Which path vertices receive decals (rendering/pathtracing/decals). Must match RT_DECAL_MODE_* in GLSL.
 	enum RTDecalMode {
 		RT_DECAL_MODE_ALL_HITS = 0,
@@ -460,6 +462,8 @@ public:
 		bool needs_full_any_hit = false; // Blend-transparent or alpha: per-HG any-hit for peel/scissor evaluation
 		bool uses_scene_depth = false; // Reads SCENE_DEPTH; gates the rt_scene_depth imageLoad
 		bool uses_instance_custom = false; // Gates the MultiMesh custom-data buffer read.
+		bool uses_strand_hair = false; // render_mode rt_strand_hair: direct lights use the strand hair lobe (see raytracing_strand_hair_inc.glsl).
+		HashSet<StringName> strand_hair_uniforms; // Float/bool uniforms of the strand hair parameter contract that the shader declares.
 		bool is_procedural = false; // Uses intersection shader instead of triangle geometry
 		uint32_t alpha_texture_buffer_offset = UINT32_MAX; // Byte offset of hint_alpha texture index in CustomMaterialUniforms UBO; UINT32_MAX if absent
 	};

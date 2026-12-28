@@ -362,8 +362,10 @@ Error AudioDriverWASAPI::audio_device_init(AudioDeviceWASAPI *p_device, bool p_i
 	p_device->bits_per_sample = pwfex->wBitsPerSample;
 	p_device->frame_size = (p_device->bits_per_sample / 8) * p_device->channels;
 
+	p_device->channel_mask = 0;
 	if (p_device->format_tag == WAVE_FORMAT_EXTENSIBLE) {
 		WAVEFORMATEXTENSIBLE *wfex = (WAVEFORMATEXTENSIBLE *)pwfex;
+		p_device->channel_mask = wfex->dwChannelMask;
 
 		if (wfex->SubFormat == KSDATAFORMAT_SUBTYPE_PCM) {
 			p_device->format_tag = WAVE_FORMAT_PCM;
@@ -507,27 +509,12 @@ Error AudioDriverWASAPI::init_output_device(bool p_reinit) {
 		return err;
 	}
 
-	switch (audio_output.channels) {
-		case 1: // Mono
-		case 3: // Surround 2.1
-		case 5: // Surround 5.0
-		case 7: // Surround 7.0
-			// We will downmix as required.
-			channels = audio_output.channels + 1;
-			break;
-
-		case 2: // Stereo
-		case 4: // Surround 3.1
-		case 6: // Surround 5.1
-		case 8: // Surround 7.1
-			channels = audio_output.channels;
-			break;
-
-		default:
-			WARN_PRINT("WASAPI: Unsupported number of channels: " + itos(audio_output.channels));
-			channels = 2;
-			break;
-	}
+	// The device channels are in the order of the speaker mask (front left, front right, center, LFE, back left,
+	// back right, ..., side left, side right), which is only the order of Godot's channels for some layouts.
+	// Work out how to mix Godot's channels into the ones of this device.
+	channel_map = AudioChannelMap::build(audio_output.channel_mask, audio_output.channels);
+	channels = channel_map.godot_channels;
+	print_verbose("WASAPI: speaker mask = 0x" + String::num_int64(audio_output.channel_mask, 16) + ", mixing " + itos(channels) + " channels" + (channel_map.identity ? "" : " with a channel matrix"));
 
 	// Sample rate is independent of channels (ref: https://stackoverflow.com/questions/11048825/audio-sample-frequency-rely-on-channels)
 	samples_in.resize(buffer_frames * channels);
@@ -782,33 +769,23 @@ void AudioDriverWASAPI::thread_func(void *p_udata) {
 						hr = ad->audio_output.render_client->GetBuffer(write_frames, &buffer);
 						if (hr == S_OK) {
 							// We're using WASAPI Shared Mode so we must convert the buffer
-							if (ad->channels == ad->audio_output.channels) {
+							if (ad->channel_map.identity) {
 								for (unsigned int i = 0; i < write_frames * ad->channels; i++) {
 									ad->write_sample(ad->audio_output.format_tag, ad->audio_output.bits_per_sample, buffer, i, ad->samples_in[write_ofs++]);
 								}
-							} else if (ad->channels == ad->audio_output.channels + 1) {
-								// Pass all channels except the last two as-is, and then mix the last two
-								// together as one channel. E.g. stereo -> mono, or 3.1 -> 2.1.
-								unsigned int last_chan = ad->audio_output.channels - 1;
-								for (unsigned int i = 0; i < write_frames; i++) {
-									for (unsigned int j = 0; j < last_chan; j++) {
-										ad->write_sample(ad->audio_output.format_tag, ad->audio_output.bits_per_sample, buffer, i * ad->audio_output.channels + j, ad->samples_in[write_ofs++]);
-									}
-									int32_t l = ad->samples_in[write_ofs++];
-									int32_t r = ad->samples_in[write_ofs++];
-									int32_t c = (int32_t)(((int64_t)l + (int64_t)r) / 2);
-									ad->write_sample(ad->audio_output.format_tag, ad->audio_output.bits_per_sample, buffer, i * ad->audio_output.channels + last_chan, c);
-								}
 							} else {
+								// The channels of the device are not the channels of Godot: mix them with the matrix.
+								const AudioChannelMap::Map &map = ad->channel_map;
 								for (unsigned int i = 0; i < write_frames; i++) {
-									for (unsigned int j = 0; j < MIN(ad->channels, ad->audio_output.channels); j++) {
-										ad->write_sample(ad->audio_output.format_tag, ad->audio_output.bits_per_sample, buffer, i * ad->audio_output.channels + j, ad->samples_in[write_ofs++]);
-									}
-									if (ad->audio_output.channels > ad->channels) {
-										for (unsigned int j = ad->channels; j < ad->audio_output.channels; j++) {
-											ad->write_sample(ad->audio_output.format_tag, ad->audio_output.bits_per_sample, buffer, i * ad->audio_output.channels + j, 0);
+									for (int d = 0; d < map.device_channels; d++) {
+										double sum = 0.0;
+										for (int g = 0; g < map.godot_channels; g++) {
+											sum += (double)map.gains[d][g] * (double)ad->samples_in[write_ofs + g];
 										}
+										const int32_t sample = (int32_t)CLAMP(sum, -2147483648.0, 2147483647.0);
+										ad->write_sample(ad->audio_output.format_tag, ad->audio_output.bits_per_sample, buffer, i * ad->audio_output.channels + d, sample);
 									}
+									write_ofs += map.godot_channels;
 								}
 							}
 

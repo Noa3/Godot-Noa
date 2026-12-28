@@ -1,0 +1,12 @@
+; Godot-Noa test project for the Neutral tonemapper (see docs/godot-noa/TOON.md)
+config_version=5
+
+[application]
+
+config/name="Neutral tonemapper test"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=1000
+window/size/viewport_height=700

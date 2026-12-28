@@ -57,12 +57,14 @@
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
 #include "editor/export/editor_export_plugin.h"
+#include "editor/export/godot_noa_texture_streaming.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/gui/editor_stall_log.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "main/boot_splash.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/main/node.h"
 #include "scene/resources/packed_scene.h"
@@ -438,7 +440,9 @@ static constexpr int64_t COMPRESS_MIN_SIZE = 1024;
 static constexpr int64_t COMPRESS_MAX_SIZE = 1024LL * 1024 * 1024; // The file is unpacked into memory when it is opened.
 static constexpr int64_t COMPRESS_CHUNKED_FROM = 1024 * 1024; // Files this big are stored in chunks (method 2).
 static constexpr int64_t COMPRESS_SINGLE_TRY_UP_TO = 32 * 1024 * 1024; // Files up to this size are also tried as one block (see _compress_pending_file).
-static constexpr int64_t COMPRESS_CHUNK_SIZE = 256 * 1024; // Small enough to unpack many at once, big enough to lose little compression (about 1 point).
+static constexpr int64_t COMPRESS_CHUNK_SIZE = 1024 * 1024; // Other files: independent chunks of this size (256 KiB lost 3 points against big chunks on VRAM textures).
+static constexpr int64_t COMPRESS_TEXTURE_CHUNK_SIZE = 4 * 1024 * 1024; // Textures: chunks of up to this size inside one mip level; every mip level starts a new chunk.
+static constexpr int64_t COMPRESS_MIP_CHUNK_MIN = 64 * 1024; // Mip levels smaller than this share a chunk with the levels after them.
 static constexpr uint64_t COMPRESS_BATCH_BYTES = 256ULL * 1024 * 1024;
 static constexpr uint64_t COMPRESS_CACHE_LIMIT = 4ULL * 1024 * 1024 * 1024;
 
@@ -460,6 +464,68 @@ bool EditorExportPlatform::_wants_compression(const Ref<EditorExportPreset> &p_p
 	return true;
 }
 
+// Where the mip levels of a .ctex file with raw GPU-compressed data start (offsets into the file). Empty for anything else.
+static Vector<int64_t> _texture_mip_starts(const String &p_path, const Vector<uint8_t> &p_data) {
+	Vector<int64_t> starts;
+	if (!p_path.ends_with(".ctex") || p_data.size() < 52 || p_data[0] != 'G' || p_data[1] != 'S' || p_data[2] != 'T' || p_data[3] != '2') {
+		return starts;
+	}
+	const uint8_t *d = p_data.ptr();
+	const uint32_t data_format = decode_uint32(d + 36);
+	const uint32_t w = decode_uint16(d + 40);
+	const uint32_t h = decode_uint16(d + 42);
+	const uint32_t mipmaps = decode_uint32(d + 44);
+	const uint32_t format = decode_uint32(d + 48);
+	if (data_format != 0 || format >= Image::FORMAT_MAX || w == 0 || h == 0 || mipmaps == 0) {
+		return starts;
+	}
+	const Image::Format fmt = Image::Format(format);
+	if (Image::get_image_data_size(w, h, fmt, true) + 52 != p_data.size()) {
+		return starts; // Not the layout we expect: no hints.
+	}
+	const int levels = Image::get_image_required_mipmaps(w, h, fmt) + 1;
+	for (int i = 0; i < levels; i++) {
+		starts.push_back(52 + Image::get_image_mipmap_offset(w, h, fmt, i));
+	}
+	return starts;
+}
+
+// Cuts a file into the chunks that are compressed on their own. Textures: a new chunk at the start of every mip level
+// that is big enough (a game that streams mip levels then unpacks nothing it does not need), chunks of up to
+// COMPRESS_TEXTURE_CHUNK_SIZE inside a level. Everything else: chunks of COMPRESS_CHUNK_SIZE.
+Vector<int64_t> EditorExportPlatform::_plan_chunks(const String &p_path, const Vector<uint8_t> &p_data) {
+	const int64_t size = p_data.size();
+	Vector<int64_t> lengths;
+	auto add_segment = [&](int64_t p_from, int64_t p_to, int64_t p_max) {
+		const int64_t len = p_to - p_from;
+		const int64_t pieces = (len + p_max - 1) / p_max;
+		for (int64_t i = 0; i < pieces; i++) {
+			const int64_t a = p_from + len * i / pieces;
+			const int64_t b = p_from + len * (i + 1) / pieces;
+			lengths.push_back(b - a);
+		}
+	};
+	const Vector<int64_t> mips = _texture_mip_starts(p_path, p_data);
+	if (mips.is_empty()) {
+		add_segment(0, size, COMPRESS_CHUNK_SIZE);
+		return lengths;
+	}
+	// Segment borders: the header goes with the first level, small levels go together with the ones after them.
+	Vector<int64_t> borders;
+	borders.push_back(0);
+	for (int i = 1; i < mips.size(); i++) {
+		const int64_t level_size = (i + 1 < mips.size() ? mips[i + 1] : size) - mips[i];
+		if (level_size >= COMPRESS_MIP_CHUNK_MIN) {
+			borders.push_back(mips[i]);
+		}
+	}
+	borders.push_back(size);
+	for (int i = 0; i + 1 < borders.size(); i++) {
+		add_segment(borders[i], borders[i + 1], COMPRESS_TEXTURE_CHUNK_SIZE);
+	}
+	return lengths;
+}
+
 // Runs on a worker thread: fills stored/compressed of one pending file, from the cache if possible.
 void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_index) {
 	PackData *pd = (PackData *)p_userdata;
@@ -472,7 +538,7 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 	for (int i = 0; i < 16; i++) {
 		key += String::num_int64(hash[i], 16, false).lpad(2, "0");
 	}
-	key += vformat("_%d_%d_c%d_%d_s%d", (int64_t)data.size(), pf.level, (int)(COMPRESS_CHUNKED_FROM / 1024), (int)(COMPRESS_CHUNK_SIZE / 1024), (int)(COMPRESS_SINGLE_TRY_UP_TO / (1024 * 1024)));
+	key += vformat("_%d_%d_c%d_%d_%d_s%d_v3", (int64_t)data.size(), pf.level, (int)(COMPRESS_CHUNKED_FROM / 1024), (int)(COMPRESS_CHUNK_SIZE / 1024), (int)(COMPRESS_TEXTURE_CHUNK_SIZE / 1024), (int)(COMPRESS_SINGLE_TRY_UP_TO / (1024 * 1024)));
 	const String cache_file = pf.cache_dir.path_join(key + ".gnz");
 	const String cache_raw = pf.cache_dir.path_join(key + ".raw"); // Remembers that the file is not worth compressing.
 
@@ -484,7 +550,7 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 		Ref<FileAccess> cf = FileAccess::open(cache_file, FileAccess::READ);
 		if (cf.is_valid() && cf->get_length() > PACK_COMPRESSED_HEADER_SIZE && cf->get_length() < (uint64_t)data.size()) {
 			Vector<uint8_t> blob = cf->get_buffer(cf->get_length());
-			if (decode_uint32(blob.ptr()) == PACK_COMPRESSED_MAGIC && (decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD || decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD_CHUNKED) && decode_uint64(blob.ptr() + 8) == (uint64_t)blob.size() - PACK_COMPRESSED_HEADER_SIZE) {
+			if (decode_uint32(blob.ptr()) == PACK_COMPRESSED_MAGIC && (decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD || decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD_CHUNKED || decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD_CHUNKS) && decode_uint64(blob.ptr() + 8) == (uint64_t)blob.size() - PACK_COMPRESSED_HEADER_SIZE) {
 				pf.stored = blob;
 				pf.compressed = true;
 				pf.cached = true;
@@ -501,17 +567,19 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 	Vector<uint8_t> chunked; // Empty when not tried or not worth it.
 	if (data.size() >= COMPRESS_CHUNKED_FROM) {
 		// Independent chunks: a game unpacks only what it reads, and several chunks at the same time.
-		const int64_t count = (data.size() + COMPRESS_CHUNK_SIZE - 1) / COMPRESS_CHUNK_SIZE;
+		const Vector<int64_t> lengths = _plan_chunks(pf.simplified_path, data);
+		const int64_t count = lengths.size();
 		Vector<Vector<uint8_t>> chunks;
 		chunks.resize(count);
-		int64_t total = 8 + count * 4;
+		int64_t total = 4 + count * 8;
 		bool failed = false;
+		int64_t start = 0;
 		for (int64_t c = 0; c < count && !failed; c++) {
-			const int64_t start = c * COMPRESS_CHUNK_SIZE;
-			const int64_t len = MIN(COMPRESS_CHUNK_SIZE, data.size() - start);
+			const int64_t len = lengths[c];
 			Vector<uint8_t> buf;
 			buf.resize(Compression::get_max_compressed_buffer_size(len, Compression::MODE_ZSTD));
 			const int64_t n = Compression::compress_zstd(buf.ptrw(), data.ptr() + start, len, pf.level);
+			start += len;
 			if (n <= 0) {
 				failed = true;
 				break;
@@ -524,16 +592,16 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 			chunked.resize(PACK_COMPRESSED_HEADER_SIZE + total);
 			uint8_t *dst = chunked.ptrw();
 			encode_uint32(PACK_COMPRESSED_MAGIC, dst);
-			encode_uint32(PACK_COMPRESSED_METHOD_ZSTD_CHUNKED, dst + 4);
+			encode_uint32(PACK_COMPRESSED_METHOD_ZSTD_CHUNKS, dst + 4);
 			encode_uint64(total, dst + 8);
 			dst += PACK_COMPRESSED_HEADER_SIZE;
-			encode_uint32(COMPRESS_CHUNK_SIZE, dst);
-			encode_uint32(count, dst + 4);
-			dst += 8;
+			encode_uint32(count, dst);
+			dst += 4;
 			for (int64_t c = 0; c < count; c++) {
-				encode_uint32(chunks[c].size(), dst + c * 4);
+				encode_uint32(lengths[c], dst + c * 8);
+				encode_uint32(chunks[c].size(), dst + c * 8 + 4);
 			}
-			dst += count * 4;
+			dst += count * 8;
 			for (int64_t c = 0; c < count; c++) {
 				memcpy(dst, chunks[c].ptr(), chunks[c].size());
 				dst += chunks[c].size();
@@ -545,7 +613,9 @@ void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_i
 	// huge is also tried as one block, and that wins when it is clearly smaller than the chunks (10%) or when the
 	// chunks were not worth it at all.
 	Vector<uint8_t> single;
-	if (data.size() < COMPRESS_CHUNKED_FROM || data.size() <= COMPRESS_SINGLE_TRY_UP_TO) {
+	// Textures are left out: a game streams their mip levels and unpacks them on several cores, which one block rules out.
+	const bool keep_chunks = !chunked.is_empty() && pf.simplified_path.ends_with(".ctex");
+	if (!keep_chunks && (data.size() < COMPRESS_CHUNKED_FROM || data.size() <= COMPRESS_SINGLE_TRY_UP_TO)) {
 		single.resize(PACK_COMPRESSED_HEADER_SIZE + Compression::get_max_compressed_buffer_size(data.size(), Compression::MODE_ZSTD));
 		const int64_t packed_size = Compression::compress_zstd(single.ptrw() + PACK_COMPRESSED_HEADER_SIZE, data.ptr(), data.size(), pf.level);
 		if (is_worth(packed_size)) {
@@ -708,7 +778,7 @@ Error EditorExportPlatform::_flush_pending_compression(const Ref<EditorExportPre
 		return OK;
 	}
 	pd->ep->step(TTR("Compressing files..."), 2, false);
-	WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_native_group_task(&EditorExportPlatform::_compress_pending_file, pd, pd->pending.size(), -1, true, "Godot-Noa: compress files for the pack");
+	WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_native_group_task(&EditorExportPlatform::_compress_pending_file, pd, pd->pending.size(), -1, true, "GodotN: compress files for the pack");
 	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
 
 	Vector<PackData::PendingFile> pending = pd->pending;
@@ -1545,6 +1615,23 @@ Vector<String> EditorExportPlatform::get_forced_export_files(const Ref<EditorExp
 	if (!splash.is_empty() && FileAccess::exists(splash) && icon != splash) {
 		files.push_back(splash);
 	}
+	if (splash.get_extension().to_lower() == "svg" && FileAccess::exists(splash)) {
+		// Godot-Noa: an SVG splash is rasterized at the real window size at run time. Export templates built without
+		// the SVG module cannot do that, so a picture of it goes into the export as a fallback.
+		const String baked_path = BootSplash::get_baked_image_path();
+		const Vector<uint8_t> svg_bytes = FileAccess::get_file_as_bytes(splash);
+		const Size2 svg_size = BootSplash::get_svg_size(svg_bytes);
+		const float scale = (svg_size.x > 0 && svg_size.y > 0) ? 1280.0f / MAX(svg_size.x, svg_size.y) : 1.0f;
+		Ref<Image> baked;
+		baked.instantiate();
+		if (ImageLoader::load_image(splash, baked, Ref<FileAccess>(), ImageFormatLoader::FLAG_NONE, scale) == OK && !baked->is_empty()) {
+			const String baked_global = ProjectSettings::get_singleton()->globalize_path(baked_path);
+			DirAccess::make_dir_recursive_absolute(baked_global.get_base_dir());
+			if (baked->save_png(baked_global) == OK) {
+				files.push_back(baked_path);
+			}
+		}
+	}
 
 	String extension_list_config_file = GDExtension::get_extension_list_config_file();
 	if (FileAccess::exists(extension_list_config_file)) {
@@ -1681,6 +1768,31 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 	}
 
 	if (!is_extra_pack) {
+		// Godot-Noa: audio imported with Load Mode "Streamed From Disk" is played from a file next to the imported
+		// resource (res://.godot/imported/*.audiodata). The resource lists it as a dependency, but only the export
+		// filters that follow dependencies would take it along, so add it for every imported file that needs one.
+		HashSet<String> stream_files;
+		for (const String &path : paths) {
+			if (!path.has_extension("mp3") && !path.has_extension("mp2") && !path.has_extension("mp1") && !path.has_extension("ogg")) {
+				continue;
+			}
+			int file_idx = 0;
+			EditorFileSystemDirectory *dir = EditorFileSystem::get_singleton()->find_file(path, &file_idx);
+			if (!dir) {
+				continue;
+			}
+			for (const String &dep : dir->get_file_deps(file_idx)) {
+				if (dep.begins_with("res://.godot/imported/") && dep.has_extension("audiodata")) {
+					stream_files.insert(dep);
+				}
+			}
+		}
+		for (const String &stream_file : stream_files) {
+			paths.insert(stream_file);
+		}
+	}
+
+	if (!is_extra_pack) {
 		//add native icons to non-resource include list
 		_edit_filter_list(paths, String("*.icns"), false);
 		_edit_filter_list(paths, String("*.ico"), false);
@@ -1691,6 +1803,19 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 
 	// Ignore import files, since these are automatically added to the jar later with the resources
 	_edit_filter_list(paths, String("*.import"), true);
+
+	// Metadata files of other tools that sit next to a file (e.g. "<file>.meta" from a Unity project) are never exported.
+	{
+		Vector<String> meta_files;
+		for (const String &path : paths) {
+			if (path.ends_with(".meta") && FileAccess::exists(path.trim_suffix(".meta"))) {
+				meta_files.push_back(path);
+			}
+		}
+		for (const String &path : meta_files) {
+			paths.erase(path);
+		}
+	}
 
 	EditorExportSaveProxy save_proxy(p_save_func, p_remove_func != nullptr);
 
@@ -2156,6 +2281,7 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 	String config_file = "project.binary";
 	String engine_cfb = EditorPaths::get_singleton()->get_temp_dir().path_join("tmp" + config_file);
 	ProjectSettings::CustomMap custom_map = get_custom_project_settings(p_preset);
+	GodotNoaTextureStreamingPlugin::apply_to_project_settings(p_preset, get_features(p_preset, p_debug), custom_map);
 	ProjectSettings::get_singleton()->save_custom(engine_cfb, custom_map, custom_list);
 	Vector<uint8_t> data = FileAccess::get_file_as_bytes(engine_cfb);
 	DirAccess::remove_file_or_error(engine_cfb);
@@ -2717,7 +2843,7 @@ Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, b
 		}
 		f->store_32(pack_flags);
 		f->seek(end_pos);
-		add_message(EXPORT_MESSAGE_INFO, TTR("Compress Files"), vformat(TTR("Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by Godot-Noa."), pd.compress_count, pd.compress_cached, String::humanize_size(pd.compress_saved), String::humanize_size(pd.compress_before), String::humanize_size(pd.compress_before - pd.compress_saved)));
+		add_message(EXPORT_MESSAGE_INFO, TTR("Compress Files"), vformat(TTR("Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by GodotN."), pd.compress_count, pd.compress_cached, String::humanize_size(pd.compress_saved), String::humanize_size(pd.compress_before), String::humanize_size(pd.compress_before - pd.compress_saved)));
 	}
 
 	int dir_padding = _get_pad(PCK_PADDING, f->get_position());

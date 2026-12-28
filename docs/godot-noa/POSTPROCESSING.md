@@ -70,7 +70,12 @@ ist. Das ist lokales Tonemapping, nur ohne Änderung am Renderer, daher im Modul
   Log2-Helligkeit verkleinert (ein Texel je 8×8 Pixel), 2) die Karte wird zweimal (waagerecht, senkrecht) unscharf
   gerechnet, wobei Texel mit stark anderer Helligkeit weniger zählen (Kantenschutz gegen Lichthöfe), 3) ein
   Referenzwert (Durchschnitt der Karte) wird gebildet, 4) jedes Pixel wird um
-  `-(lokal - Referenz) * Stärke` Blendenstufen belichtet, begrenzt auf `max_stops`.
+  `-(lokal - Referenz) * Stärke` Blendenstufen belichtet, begrenzt auf `max_stops`. Die Karte hat nur ein Texel je
+  8×8 Pixel; beim Lesen pro Pixel zählen die vier nächsten Texel nach ihrer Ähnlichkeit zur Helligkeit des Pixels
+  selbst (bilaterales Hochskalieren mit der ungeglätteten Karte). So bleibt eine Kante zwischen Hell und Dunkel
+  pixelscharf und es entsteht keine 5–6 Pixel breite helle Linie entlang von Wänden und Dachkanten. Gemessen am
+  Testbild (Verhältnis mit/ohne Effekt entlang der Kante): vorher rund 8 Pixel Übergang, jetzt 0. `edge_preserve`=0
+  liest die Karte wieder als einfachen bilinearen Filter.
 - Einstellungen: `shadows` (wie stark Dunkles aufgehellt wird), `highlights` (wie stark Helles abgedunkelt wird),
   `max_stops`, `blur_radius` (Reichweite der „Umgebung“ als Anteil der Bildhöhe), `edge_preserve`. Die Standardwerte
   sind mild. `intensity` blendet den Effekt ein und aus (und zwischen Volumes über).
@@ -90,6 +95,14 @@ ist. Das ist lokales Tonemapping, nur ohne Änderung am Renderer, daher im Modul
   Fleck schlüpfen könnte). Messung: ein heller Fleck (0,4 Einheiten, Helligkeit 30) wandert in 120 Bildern durchs
   Bild; ein fester Bildausschnitt ändert sich dabei höchstens um 0,01 Stufen (8 Bit) von Bild zu Bild, in Forward+
   und Mobile. Eine zeitliche Glättung war deshalb nicht nötig.
+- Banding in Mobile: Der Farbpuffer von Mobile hat 10 Bit linear (Forward+: 16 Bit Fließkomma). Im Dunkeln sind seine
+  Stufen nach der sRGB-Kurve rund drei 8-Bit-Stufen breit; hellt der Effekt Schatten auf, werden sie sichtbar
+  (Rautenmuster, vor allem bei 2,5-facher Aufhellung des Bildes). Der Effekt mischt deshalb, nur in Mobile und nur
+  dort, wo er aufhellt, vor der Verstärkung Rauschen von einer halben Pufferstufe zu (Dreiecksverteilung, je Bild
+  neu); wo nichts aufgehellt wird, bleibt das Bild unverändert. Das verwischt die Stufenkanten (Testverlauf: 10 statt
+  59 unterschiedliche Werte ohne Rauschen gegenüber 50 mit), macht aber den Verlauf nicht so glatt wie in Forward+
+  (36 Werte), denn Rauschen nach der Quantisierung kann die Stufen nur verdecken. Echt beheben lässt sich das nur mit
+  einem genaueren Farbpuffer in Mobile (betrifft die ganze Engine, nicht Teil dieses Effekts).
 - Grenzen: Der Referenzwert ist der Durchschnitt des ganzen Bildes, nicht die Belichtung der Kamera
   (`CameraAttributes`). Beides lässt sich kombinieren, die automatische Belichtung wirkt danach. Es gibt keine zeitliche
   Glättung: bei einem Kameraschnitt wirkt der Effekt sofort (gewollt). Compatibility-Renderer: keine Compositor-Effekte,

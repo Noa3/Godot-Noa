@@ -54,10 +54,6 @@
 #include "modules/modules_enabled.gen.h" // For mono.
 #endif // TOOLS_ENABLED
 
-ProjectSettings *ProjectSettings::get_singleton() {
-	return singleton;
-}
-
 String ProjectSettings::get_project_data_dir_name() const {
 	return project_data_dir_name;
 }
@@ -1742,6 +1738,7 @@ ProjectSettings::ProjectSettings() {
 	GLOBAL_DEF_BASIC("application/config/version", "");
 	GLOBAL_DEF_INTERNAL(PropertyInfo(Variant::STRING, "application/config/tags"), PackedStringArray());
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "application/run/main_scene", PROPERTY_HINT_FILE, "*.tscn,*.scn,*.res"), "");
+	GLOBAL_DEF(PropertyInfo(Variant::STRING, "application/run/main_script", PROPERTY_HINT_FILE, "*.gd,*.cs"), "");
 	GLOBAL_DEF("application/run/disable_stdout", false);
 	GLOBAL_DEF("application/run/disable_stderr", false);
 	GLOBAL_DEF("application/run/print_header", true);

@@ -1,0 +1,248 @@
+/**************************************************************************/
+/*  test_unity_animation.h                                                */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "../unity_animation_converter.h"
+#include "../unity_import_report.h"
+#include "test_unity_2d.h"
+
+#include "scene/animation/animation_blend_tree.h"
+#include "scene/animation/animation_node_state_machine.h"
+#include "scene/animation/animation_player.h"
+#include "scene/animation/animation_tree.h"
+
+namespace TestUnityAnimation {
+
+using TestUnity2D::go_doc;
+using TestUnity2D::prepare_sprite_sheet;
+using TestUnity2D::transform_doc;
+using TestUnity2D::write_text;
+
+TEST_CASE("[Unity2D][Animation] Condition expressions") {
+	Array conditions;
+	conditions.push_back(UnityYAML::parse_map("m_ConditionMode: 3\nm_ConditionEvent: speed\nm_EventTreshold: 0.5\n"));
+	conditions.push_back(UnityYAML::parse_map("m_ConditionMode: 2\nm_ConditionEvent: grounded\nm_EventTreshold: 0\n"));
+	CHECK(UnityAnimationConverter::condition_expression(conditions) == "speed > 0.5 and not grounded");
+	CHECK(UnityAnimationConverter::condition_expression(Array()) == "");
+	CHECK(UnityAnimationConverter::variable_name("Is Grounded") == "Is_Grounded");
+	CHECK(UnityAnimationConverter::variable_name("2fast") == "_fast");
+}
+
+TEST_CASE("[SceneTree][Unity2D][Animation] Animator with clips, sprite swaps and a state machine") {
+	prepare_sprite_sheet();
+	Unity2DConverter::test_guid_paths["cccc"] = "user://unity2d_test/Hero.controller";
+	Unity2DConverter::test_guid_paths["dddd"] = "user://unity2d_test/Idle.anim";
+	Unity2DConverter::test_guid_paths["eeee"] = "user://unity2d_test/Run.anim";
+	const String sprite_ref = "{fileID: 100, guid: aaaa, type: 3}";
+	write_text("user://unity2d_test/Idle.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: Idle\n"
+			"  m_PositionCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: {x: 0, y: 0, z: 0}, outSlope: {x: 0, y: 0, z: 0}}\n      - {time: 1, value: {x: 1, y: 2, z: 0}, outSlope: {x: 0, y: 0, z: 0}}\n    path: Arm\n"
+			"  m_PPtrCurves:\n  - curve:\n    - {time: 0, value: " +
+					sprite_ref + "}\n    - {time: 0.5, value: " + sprite_ref + "}\n    attribute: m_Sprite\n    path: \n    classID: 212\n"
+																			   "  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: 1, outSlope: Infinity}\n      - {time: 1, value: 0, outSlope: Infinity}\n    attribute: m_IsActive\n    path: Arm\n    classID: 1\n"
+																			   "  - curve:\n      m_Curve:\n      - {time: 0, value: 1, outSlope: 0}\n    attribute: m_SomeScriptField\n    path: \n    classID: 114\n"
+																			   "  m_Events:\n  - {time: 0.5, functionName: Step}\n"
+																			   "  m_AnimationClipSettings:\n    m_StartTime: 0\n    m_StopTime: 1\n    m_LoopTime: 1\n");
+	write_text("user://unity2d_test/Run.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: Run\n"
+			"  m_EulerCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: {x: 0, y: 0, z: 0}}\n      - {time: 0.4, value: {x: 0, y: 0, z: 90}}\n    path: Arm\n"
+			"  m_AnimationClipSettings:\n    m_StopTime: 0.4\n    m_LoopTime: 0\n");
+	write_text("user://unity2d_test/Hero.controller",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Hero\n"
+			"  m_AnimatorParameters:\n  - m_Name: speed\n    m_Type: 1\n    m_DefaultFloat: 0\n  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: 1100}\n"
+			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_States:\n  - serializedVersion: 1\n    m_State: {fileID: 1101}\n    m_Position: {x: 10, y: 20, z: 0}\n"
+			"  - serializedVersion: 1\n    m_State: {fileID: 1102}\n    m_Position: {x: 30, y: 20, z: 0}\n  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
+			"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Idle\n  m_Speed: 1\n  m_Transitions:\n  - {fileID: 1201}\n  m_Motion: {fileID: 7400000, guid: dddd, type: 2}\n"
+			"--- !u!1102 &1102\nAnimatorState:\n  m_Name: Run\n  m_Speed: 1\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: eeee, type: 2}\n"
+			"--- !u!1101 &1201\nAnimatorStateTransition:\n  m_Conditions:\n  - {m_ConditionMode: 3, m_ConditionEvent: speed, m_EventTreshold: 0.1}\n  m_DstStateMachine: {fileID: 0}\n  m_DstState: {fileID: 1102}\n"
+			"  m_HasExitTime: 0\n  m_TransitionDuration: 0.25\n  m_HasFixedDuration: 1\n");
+	write_text("user://unity2d_test/Anim.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Hero", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 21}") +
+					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: " + sprite_ref + "\n"
+																																 "--- !u!95 &13\nAnimator:\n  m_GameObject: {fileID: 10}\n  m_Controller: {fileID: 9100000, guid: cccc, type: 2}\n" +
+					go_doc(20, "Arm", "  - component: {fileID: 21}\n") +
+					transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 11, "[]"));
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Anim.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *hero = root->find_child("Hero", true, false);
+	REQUIRE(hero != nullptr);
+	AnimationPlayer *player = Object::cast_to<AnimationPlayer>(hero->find_child("AnimationPlayer", false, false));
+	REQUIRE(player != nullptr);
+	CHECK(player->get_root_node() == NodePath(".."));
+
+	Ref<Animation> idle = player->get_animation("Idle");
+	REQUIRE(idle.is_valid());
+	CHECK(idle->get_length() == doctest::Approx(1.0));
+	CHECK(idle->get_loop_mode() == Animation::LOOP_LINEAR);
+	const int pos_track = idle->find_track(NodePath("Arm:position"), Animation::TYPE_VALUE);
+	REQUIRE(pos_track >= 0);
+	CHECK(idle->track_get_key_count(pos_track) == 2);
+	CHECK(Vector2(idle->track_get_key_value(pos_track, 1)).is_equal_approx(Vector2(100, -200))); // Pixels, y down.
+	const int tex_track = idle->find_track(NodePath("Sprite:texture"), Animation::TYPE_VALUE);
+	REQUIRE(tex_track >= 0);
+	CHECK(idle->value_track_get_update_mode(tex_track) == Animation::UPDATE_DISCRETE);
+	CHECK(idle->track_get_key_count(tex_track) == 2);
+	CHECK(Object::cast_to<AtlasTexture>(Object::cast_to<Object>(idle->track_get_key_value(tex_track, 0))) != nullptr);
+	const int vis_track = idle->find_track(NodePath("Arm:visible"), Animation::TYPE_VALUE);
+	REQUIRE(vis_track >= 0);
+	CHECK(idle->track_get_interpolation_type(vis_track) == Animation::INTERPOLATION_NEAREST);
+	CHECK(idle->find_track(NodePath("."), Animation::TYPE_METHOD) >= 0);
+
+	Ref<Animation> run = player->get_animation("Run");
+	REQUIRE(run.is_valid());
+	CHECK(run->get_loop_mode() == Animation::LOOP_NONE);
+	const int rot_track = run->find_track(NodePath("Arm:rotation"), Animation::TYPE_VALUE);
+	REQUIRE(rot_track >= 0);
+	CHECK(double(run->track_get_key_value(rot_track, 1)) == doctest::Approx(-Math::PI / 2)); // Unity z 90 degrees, y flipped.
+
+	AnimationTree *tree = Object::cast_to<AnimationTree>(hero->find_child("AnimationTree", false, false));
+	REQUIRE(tree != nullptr);
+	CHECK(tree->get_animation_player() == NodePath("../AnimationPlayer"));
+	if (ClassDB::can_instantiate("AnimatorVariables")) {
+		CHECK(tree->get_advance_expression_base_node() == NodePath("../AnimatorVariables"));
+		Node *vars = hero->get_node_or_null(NodePath("AnimatorVariables"));
+		REQUIRE(vars != nullptr);
+		CHECK(vars->get("speed").operator double() == doctest::Approx(0.0)); // Default of the parameter.
+	} else {
+		CHECK(tree->get_advance_expression_base_node() == NodePath(".."));
+	}
+	Ref<AnimationNodeStateMachine> sm = tree->get_root_animation_node();
+	REQUIRE(sm.is_valid());
+	CHECK(sm->has_node("Idle"));
+	CHECK(sm->has_node("Run"));
+	CHECK(sm->has_transition("Start", "Idle"));
+	REQUIRE(sm->has_transition("Idle", "Run"));
+	bool found = false;
+	for (int i = 0; i < sm->get_transition_count(); i++) {
+		if (sm->get_transition_from(i) == "Idle" && sm->get_transition_to(i) == "Run") {
+			Ref<AnimationNodeStateMachineTransition> t = sm->get_transition(i);
+			CHECK(t->get_advance_expression() == "speed > 0.1");
+			CHECK(t->get_xfade_time() == doctest::Approx(0.25));
+			CHECK(t->get_switch_mode() == AnimationNodeStateMachineTransition::SWITCH_MODE_IMMEDIATE);
+			found = true;
+		}
+	}
+	CHECK(found);
+	Array params = tree->get_meta("unity_animator_parameters");
+	REQUIRE(params.size() == 1);
+	CHECK(String(Dictionary(params[0])["name"]) == "speed");
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+}
+
+
+TEST_CASE("[SceneTree][Unity3D][Animation] 3D Animator with two layers, an additive blend and a transform mask") {
+	DirAccess::make_dir_recursive_absolute("user://unity3d_anim_test");
+	Unity2DConverter::test_guid_paths["c3d1"] = "user://unity3d_anim_test/Door.controller";
+	Unity2DConverter::test_guid_paths["c3d2"] = "user://unity3d_anim_test/Spin.anim";
+	Unity2DConverter::test_guid_paths["c3d3"] = "user://unity3d_anim_test/Lift.anim";
+	Unity2DConverter::test_guid_paths["c3d4"] = "user://unity3d_anim_test/ArmOnly.mask";
+	write_text("user://unity3d_anim_test/Spin.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: Spin\n"
+			"  m_EulerCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: {x: 0, y: 0, z: 0}}\n      - {time: 1, value: {x: 0, y: 90, z: 0}}\n    path: \n"
+			"  m_AnimationClipSettings:\n    m_StopTime: 1\n    m_LoopTime: 1\n");
+	write_text("user://unity3d_anim_test/Lift.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: Lift\n"
+			"  m_PositionCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: {x: 0, y: 0, z: 0}}\n      - {time: 1, value: {x: 1, y: 2, z: 3}}\n    path: Arm\n"
+			"  m_ScaleCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: {x: 1, y: 1, z: 1}}\n      - {time: 1, value: {x: 2, y: 2, z: 2}}\n    path: \n"
+			"  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: 0}\n      - {time: 1, value: 1}\n    attribute: m_LocalPosition.z\n    path: Arm\n    classID: 4\n"
+			"  m_AnimationClipSettings:\n    m_StopTime: 1\n    m_LoopTime: 1\n");
+	write_text("user://unity3d_anim_test/ArmOnly.mask",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!319 &31900000\nAvatarMask:\n  m_Name: ArmOnly\n  m_Mask: 01000000010000000100000001000000\n"
+			"  m_Elements:\n  - m_Path: \n    m_Weight: 0\n  - m_Path: Arm\n    m_Weight: 1\n");
+	write_text("user://unity3d_anim_test/Door.controller",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Door\n"
+			"  m_AnimatorParameters: []\n  m_AnimatorLayers:\n"
+			"  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: 1100}\n    m_DefaultWeight: 0\n    m_BlendingMode: 0\n"
+			"  - serializedVersion: 5\n    m_Name: Lifting\n    m_StateMachine: {fileID: 1200}\n    m_DefaultWeight: 0.5\n    m_BlendingMode: 1\n    m_AvatarMask: {fileID: 31900000, guid: c3d4, type: 2}\n"
+			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_States:\n  - serializedVersion: 1\n    m_State: {fileID: 1101}\n    m_Position: {x: 0, y: 0, z: 0}\n  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
+			"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Spinning\n  m_Speed: 1\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: c3d2, type: 2}\n"
+			"--- !u!1107 &1200\nAnimatorStateMachine:\n  m_Name: Lifting\n  m_States:\n  - serializedVersion: 1\n    m_State: {fileID: 1201}\n    m_Position: {x: 0, y: 0, z: 0}\n  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_DefaultState: {fileID: 1201}\n"
+			"--- !u!1102 &1201\nAnimatorState:\n  m_Name: Raised\n  m_Speed: 1\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: c3d3, type: 2}\n");
+	write_text("user://unity3d_anim_test/Door.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Door", "  - component: {fileID: 11}\n  - component: {fileID: 13}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 21}") +
+					"--- !u!95 &13\nAnimator:\n  m_GameObject: {fileID: 10}\n  m_Controller: {fileID: 9100000, guid: c3d1, type: 2}\n" +
+					go_doc(20, "Arm", "  - component: {fileID: 21}\n") +
+					transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 11, "[]"));
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity3d_anim_test/Door.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *door = root->find_child("Door", true, false);
+	if (!door) {
+		door = root;
+	}
+	AnimationPlayer *player = Object::cast_to<AnimationPlayer>(door->find_child("AnimationPlayer", false, false));
+	REQUIRE(player != nullptr);
+
+	// Rotation about Y: Unity's left-handed Z is mirrored, so +90 degrees about y becomes -90 degrees about Godot's y.
+	Ref<Animation> spin = player->get_animation("Spin");
+	REQUIRE(spin.is_valid());
+	const int rot = spin->find_track(NodePath(".:quaternion"), Animation::TYPE_VALUE);
+	REQUIRE(rot >= 0);
+	Quaternion q = spin->track_get_key_value(rot, 1);
+	CHECK(q.is_equal_approx(Quaternion(Vector3(0, 1, 0), -Math::PI / 2)));
+
+	Ref<Animation> lift = player->get_animation("Lift");
+	REQUIRE(lift.is_valid());
+	const int pos = lift->find_track(NodePath("Arm:position"), Animation::TYPE_VALUE);
+	REQUIRE(pos >= 0);
+	CHECK(Vector3(lift->track_get_key_value(pos, 1)).is_equal_approx(Vector3(1, 2, -3)));
+	const int posz = lift->find_track(NodePath("Arm:position:z"), Animation::TYPE_VALUE);
+	REQUIRE(posz >= 0);
+	CHECK(double(lift->track_get_key_value(posz, 1)) == doctest::Approx(-1.0));
+	CHECK(lift->find_track(NodePath(".:scale"), Animation::TYPE_VALUE) >= 0);
+
+	AnimationTree *tree = Object::cast_to<AnimationTree>(door->find_child("AnimationTree", false, false));
+	REQUIRE(tree != nullptr);
+	Ref<AnimationNodeBlendTree> bt = tree->get_root_animation_node();
+	REQUIRE(bt.is_valid());
+	CHECK(bt->has_node("Layer0"));
+	CHECK(bt->has_node("Layer1"));
+	Ref<AnimationNodeAdd2> add = bt->get_node("Mix1");
+	REQUIRE(add.is_valid()); // Additive blending mode.
+	CHECK(add->is_filter_enabled());
+	CHECK(add->is_path_filtered(NodePath("Arm:position")));
+	CHECK_FALSE(add->is_path_filtered(NodePath(".:scale"))); // Root element has weight 0 in the mask.
+	CHECK(double(tree->get("parameters/Mix1/add_amount")) == doctest::Approx(0.5));
+	Array layers = tree->get_meta("unity_layers");
+	REQUIRE(layers.size() == 1);
+	CHECK(String(Dictionary(layers[0])["node"]) == "Mix1");
+	CHECK(bool(Dictionary(layers[0])["additive"]));
+	memdelete(root);
+	Unity2DConverter::test_guid_paths.clear();
+}
+
+} // namespace TestUnityAnimation

@@ -489,6 +489,13 @@ The bounce light of direct mode uses the environment's bounce feedback (0.5): it
 Test options: `tests/bblight --rt=2 --rtshade=0|1 [--react=lamp|move --nosun] [--pt=4]` (path tracer as reference), scene options `--wallcol=r,g,b --room=w,h --lamp=energy --sky=f --sun=f`. Cloud numbers (lavapipe with `BBLIGHT_EMU=1`) are guides, real
 numbers come from the PC.
 
+### RT probes and the light list
+
+The RT probe rays shade a hit with the lights of SDFGI. The light lists of the cascades leave out lights above their maximum cascade (`sdfgi_max_cascade`, default 2), so
+the list of the outermost cascade is empty of positional lights with the default of four cascades. The RT probes therefore use a list of their own (every light that reaches the outermost cascade,
+`bblight_rt_lights_buffer`). Before, spot, omni and area lights gave no bounce light in RT mode with four cascades (a test with three cascades, like `tests/bblight`, did not show it;
+`tests/bblight_spot` has the default four).
+
 ### Dropped experiment: depth moments
 
 Branch `claude/bblight-rt-depth` keeps a variant that stores, per probe, a mean and a mean square of the ray distance (Chebyshev test as in

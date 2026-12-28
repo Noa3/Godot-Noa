@@ -362,7 +362,7 @@ Vector<uint8_t> GodotNoaVramCompressPlugin::_convert_imported_file(const String 
 	return out;
 }
 
-static String _format_size(int64_t p_bytes) {
+static String _format_size_vram(int64_t p_bytes) {
 	if (p_bytes >= 1024 * 1024) {
 		return vformat("%.2f MiB", p_bytes / (1024.0 * 1024.0));
 	}
@@ -391,14 +391,14 @@ void GodotNoaVramCompressPlugin::_export_end() {
 			vram_before += item.vram_before;
 			vram_after += item.vram_after;
 		}
-		report = vformat(TTR("%d lossless textures stored VRAM compressed: graphics memory %s -> %s, file size %s -> %s."), stats.items.size(), _format_size(vram_before), _format_size(vram_after), _format_size(file_before), _format_size(file_after));
+		report = vformat(TTR("%d lossless textures stored VRAM compressed: graphics memory %s -> %s, file size %s -> %s."), stats.items.size(), _format_size_vram(vram_before), _format_size_vram(vram_after), _format_size_vram(file_before), _format_size_vram(file_after));
 		struct BiggestSaving {
 			bool operator()(const Item &a, const Item &b) const { return (a.vram_before - a.vram_after) > (b.vram_before - b.vram_after); }
 		};
 		Vector<Item> items = stats.items;
 		items.sort_custom<BiggestSaving>();
 		for (const Item &item : items) {
-			report += vformat("\n  %s (%dx%d): graphics memory %s -> %s, file %s -> %s, error %.2f (99%% of pixels, mean %.2f) of limit %.2f %s", item.path, item.width, item.height, _format_size(item.vram_before), _format_size(item.vram_after), _format_size(item.file_before), _format_size(item.file_after), item.error.p99, item.error.mean, item.limit, error_unit(item.kind));
+			report += vformat("\n  %s (%dx%d): graphics memory %s -> %s, file %s -> %s, error %.2f (99%% of pixels, mean %.2f) of limit %.2f %s", item.path, item.width, item.height, _format_size_vram(item.vram_before), _format_size_vram(item.vram_after), _format_size_vram(item.file_before), _format_size_vram(item.file_after), item.error.p99, item.error.mean, item.limit, error_unit(item.kind));
 		}
 	}
 	if (!stats.held_back.is_empty()) {
@@ -408,7 +408,7 @@ void GodotNoaVramCompressPlugin::_export_end() {
 			for (const Item &item : kv.value) {
 				saved += item.vram_before - item.vram_after;
 			}
-			report += vformat("\n  %d x %s (%s of graphics memory could be saved)", kv.value.size(), kv.key, _format_size(saved));
+			report += vformat("\n  %d x %s (%s of graphics memory could be saved)", kv.value.size(), kv.key, _format_size_vram(saved));
 			for (int i = 0; i < MIN(MAX_LISTED, kv.value.size()); i++) {
 				const Item &item = kv.value[i];
 				report += "\n    " + item.path;

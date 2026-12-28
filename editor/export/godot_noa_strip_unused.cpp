@@ -675,7 +675,7 @@ static void _collect_unlisted_matches(const String &p_dir, const Vector<String> 
 	da->list_dir_end();
 }
 
-static Vector<String> _split_patterns(const String &p_text) {
+static Vector<String> _split_patterns_strip(const String &p_text) {
 	Vector<String> patterns;
 	for (const String &line : p_text.replace(",", "\n").split("\n")) {
 		const String pattern = line.strip_edges();
@@ -939,7 +939,7 @@ void GodotNoaStripUnusedPlugin::_export_begin(const HashSet<String> &p_features,
 	// Always needed: project settings, GDExtensions (the GDExtension export plugin handles those), addons, the
 	// default bus layout (loaded without being named), and whatever the preset includes by pattern.
 	input.root_paths.push_back("res://project.godot");
-	const Vector<String> include_patterns = _split_patterns(preset->get_include_filter());
+	const Vector<String> include_patterns = _split_patterns_strip(preset->get_include_filter());
 	// Files that the engine or one of its modules loads by a fixed name (or a name from a project setting), which no
 	// file of the project names: the content groups (their files are only reached by address when the game runs) and
 	// the server runtime's config file.
@@ -1023,7 +1023,7 @@ void GodotNoaStripUnusedPlugin::_export_begin(const HashSet<String> &p_features,
 			input.class_to_path[String(cn)] = path;
 		}
 	}
-	input.keep_patterns = _split_patterns(preset->get(OPTION_KEEP));
+	input.keep_patterns = _split_patterns_strip(preset->get(OPTION_KEEP));
 
 	const GodotNoaStripUnused::Result result = GodotNoaStripUnused::analyze(input);
 

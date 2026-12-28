@@ -18,6 +18,8 @@ namespace UnityEngine
         public void Normalize() { float m = magnitude; if (m > 1E-05f) { x /= m; y /= m; } else { x = y = 0f; } }
         public static float Dot(Vector2 a, Vector2 b) => a.x * b.x + a.y * b.y;
         public static float Distance(Vector2 a, Vector2 b) => (a - b).magnitude;
+        public static float SqrMagnitude(Vector2 v) => v.x * v.x + v.y * v.y;
+        public static Vector2 LerpUnclamped(Vector2 a, Vector2 b, float t) => new Vector2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
         public static Vector2 Lerp(Vector2 a, Vector2 b, float t) { t = Mathf.Clamp01(t); return new Vector2(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t); }
         public static Vector2 MoveTowards(Vector2 c, Vector2 t, float d) { var v = t - c; float m = v.magnitude; return m <= d || m == 0f ? t : c + v / m * d; }
         public static Vector2 Scale(Vector2 a, Vector2 b) => new Vector2(a.x * b.x, a.y * b.y);

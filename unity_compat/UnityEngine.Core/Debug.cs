@@ -21,6 +21,14 @@ namespace UnityEngine
 		public static void LogException(Exception exception, object context) => LogError(exception);
 		public static void DrawLine(Vector3 start, Vector3 end) { }
 		public static void DrawLine(Vector3 start, Vector3 end, Color color) { }
+		public static void DrawLine(Vector3 start, Vector3 end, Color color, float duration) { }
+		public static void DrawLine(Vector3 start, Vector3 end, Color color, float duration, bool depthTest) { }
+		public static void DrawRay(Vector3 start, Vector3 dir, Color color, float duration) { }
+		public static void DrawRay(Vector3 start, Vector3 dir, Color color, float duration, bool depthTest) { }
+		public static void AssertFormat(bool condition, string format, params object[] args) { if (!condition) LogError(string.Format(format, args)); }
+		public static void Assert(bool condition, object message, object context) { if (!condition) LogError(message); }
+		public static void ClearDeveloperConsole() { }
+		public static void Break() { }
 		public static void DrawRay(Vector3 start, Vector3 dir) { }
 		public static void DrawRay(Vector3 start, Vector3 dir, Color color) { }
 		public static bool isDebugBuild => true;

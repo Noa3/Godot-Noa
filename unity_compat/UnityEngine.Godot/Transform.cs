@@ -120,6 +120,34 @@ namespace UnityEngine
             if (relativeTo == Space.Self) localRotation = localRotation * q;
             else rotation = q * rotation;
         }
+        public void Rotate(Vector3 axis, float angle, Space relativeTo = Space.Self)
+        {
+            var q = Quaternion.AngleAxis(angle, axis.normalized);
+            if (relativeTo == Space.Self) localRotation = localRotation * q;
+            else rotation = q * rotation;
+        }
+        public void SetPositionAndRotation(Vector3 position, Quaternion rotation) { this.position = position; this.rotation = rotation; }
+        public void SetLocalPositionAndRotation(Vector3 localPosition, Quaternion localRotation) { this.localPosition = localPosition; this.localRotation = localRotation; }
+        // Position among the siblings that are GameObjects.
+        public int GetSiblingIndex()
+        {
+            var p = node.GetParent();
+            if (p == null) return 0;
+            int i = 0;
+            foreach (var ch in p.GetChildren()) { if (ch == node) return i; if (GameObject.IsGameObjectNode(ch)) i++; }
+            return 0;
+        }
+        public void SetSiblingIndex(int index)
+        {
+            var p = node.GetParent();
+            if (p == null) return;
+            var others = new List<Godot.Node>();
+            foreach (var ch in p.GetChildren()) if (ch != node && GameObject.IsGameObjectNode(ch)) others.Add(ch);
+            index = Mathf.Clamp(index < 0 ? others.Count : index, 0, others.Count);
+            p.MoveChild(node, index < others.Count ? others[index].GetIndex() : p.GetChildCount() - 1);
+        }
+        public void SetAsFirstSibling() => SetSiblingIndex(0);
+        public void SetAsLastSibling() => SetSiblingIndex(int.MaxValue);
         public void Rotate(float xAngle, float yAngle, float zAngle, Space relativeTo = Space.Self) => Rotate(new Vector3(xAngle, yAngle, zAngle), relativeTo);
         public void RotateAround(Vector3 point, Vector3 axis, float angle)
         {

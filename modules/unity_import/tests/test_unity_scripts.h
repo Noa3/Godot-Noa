@@ -214,4 +214,12 @@ TEST_CASE("[SceneTree][UnityScripts] A sprite of a sheet is described by rect, p
 	CHECK(UnityAsset::sprite_data("user://unity_sheet_test/sheet.png", 99).is_empty());
 }
 
+TEST_CASE("[UnityScripts] The project file defines platform symbols but no Unity version or editor symbols") {
+	const String line = UnityProject::define_constants("2022.3.10f1");
+	CHECK(line.contains("UNITY_STANDALONE_LINUX"));
+	CHECK(line.contains("ENABLE_MONO"));
+	CHECK_FALSE(line.contains("OR_NEWER"));
+	CHECK_FALSE(line.contains("UNITY_EDITOR"));
+}
+
 } // namespace TestUnityScripts

@@ -381,6 +381,8 @@ namespace UnityEngine
         public static ResourceRequest LoadAsync(string path, Type type) { var r = new ResourceRequest { asset = Load(path, type) }; r.Complete(); return r; }
         public static AsyncOperation UnloadUnusedAssets() { var op = new AsyncOperation(); op.Complete(); return op; }
         public static void UnloadAsset(Object asset) { }
+        public static T[] FindObjectsOfTypeAll<T>() where T : Object => Object.FindObjectsOfType<T>(true);
+        public static Object[] FindObjectsOfTypeAll(Type type) => Object.FindObjectsOfType(type, true);
     }
 
     // ---- Editor-only helpers that exist in player builds as no-ops ----
@@ -418,6 +420,8 @@ namespace UnityEngine
         Material[] cache;
         public bool enabled { get => Geo != null && Geo.Visible; set { if (Geo != null) Geo.Visible = value; } }
         public bool isVisible => Geo != null && Geo.IsVisibleInTree();
+        public bool isPartOfStaticBatch => false;
+        public int staticBatchIndex => 0;
         public ShadowCastingMode shadowCastingMode
         {
             get => Geo == null ? ShadowCastingMode.On : Geo.CastShadow == Godot.GeometryInstance3D.ShadowCastingSetting.Off ? ShadowCastingMode.Off : Geo.CastShadow == Godot.GeometryInstance3D.ShadowCastingSetting.ShadowsOnly ? ShadowCastingMode.ShadowsOnly : Geo.CastShadow == Godot.GeometryInstance3D.ShadowCastingSetting.DoubleSided ? ShadowCastingMode.TwoSided : ShadowCastingMode.On;
@@ -635,6 +639,8 @@ namespace UnityEngine
         public float radius { get; set; } = 0.5f;
         public Vector3 center { get; set; }
         public bool detectCollisions { get; set; } = true;
+        public float minMoveDistance { get; set; } = 0.001f;
+        public bool enableOverlapRecovery { get; set; } = true;
 
         // Moves by the motion (a displacement, not a speed) and slides along what it hits.
         public CollisionFlags Move(Vector3 motion)
@@ -674,6 +680,8 @@ namespace UnityEngine.Profiling
     {
         public static void BeginSample(string name) { }
         public static void EndSample() { }
+        public static void BeginThreadProfiling(string threadGroupName, string threadName) { }
+        public static void EndThreadProfiling() { }
         public static bool enabled { get; set; }
         public static long GetTotalAllocatedMemoryLong() => 0;
         public static long GetMonoUsedSizeLong() => GC.GetTotalMemory(false);

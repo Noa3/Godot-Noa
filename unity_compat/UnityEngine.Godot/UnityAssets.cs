@@ -9,10 +9,102 @@ namespace UnityEngine
     public class Texture : Object
     {
         internal Godot.Texture2D native;
-        public int width => native?.GetWidth() ?? 0;
-        public int height => native?.GetHeight() ?? 0;
+        public virtual int width { get => native?.GetWidth() ?? 0; set { } }
+        public virtual int height { get => native?.GetHeight() ?? 0; set { } }
+        public FilterMode filterMode { get; set; } = FilterMode.Bilinear;
+        public TextureWrapMode wrapMode { get; set; } = TextureWrapMode.Repeat;
+        public int anisoLevel { get; set; } = 1;
+        public Vector2 texelSize => new Vector2(width > 0 ? 1f / width : 0f, height > 0 ? 1f / height : 0f);
     }
-    public class Texture2D : Texture { }
+    public enum FilterMode { Point, Bilinear, Trilinear }
+    public enum TextureWrapMode { Repeat, Clamp, Mirror, MirrorOnce }
+    public enum TextureFormat
+    {
+        Alpha8 = 1, ARGB4444 = 2, RGB24 = 3, RGBA32 = 4, ARGB32 = 5, RGB565 = 7, R16 = 9, DXT1 = 10, DXT5 = 12, RGBA4444 = 13, BGRA32 = 14,
+        RHalf = 15, RGHalf = 16, RGBAHalf = 17, RFloat = 18, RGFloat = 19, RGBAFloat = 20, R8 = 63,
+    }
+    public enum RenderTextureFormat { ARGB32, Depth, ARGBHalf, Shadowmap, RGB565, ARGB4444, ARGB1555, Default, ARGB2101010, DefaultHDR, ARGB64, ARGBFloat, RGFloat, RGHalf, RFloat, RHalf, R8, ARGBInt, RGInt, RInt, BGRA32, RGB111110Float = 22, RG32, RGBAUShort, RG16, BGRA10101010_XR, BGR101010_XR, R16 }
+
+    // A picture in memory (Godot.Image). Unity's y axis points up, so row 0 of the Unity API is the bottom row of the image.
+    public class Texture2D : Texture
+    {
+        Godot.Image image;
+        public Texture2D() { }
+        public Texture2D(int width, int height) : this(width, height, TextureFormat.RGBA32, true) { }
+        public Texture2D(int width, int height, TextureFormat format, bool mipChain) { Create(width, height, format); }
+        public Texture2D(int width, int height, TextureFormat format, bool mipChain, bool linear) { Create(width, height, format); }
+        public TextureFormat format { get; private set; } = TextureFormat.RGBA32;
+        public bool isReadable => true;
+        void Create(int w, int h, TextureFormat f)
+        {
+            format = f;
+            image = Godot.Image.CreateEmpty(Mathf.Max(1, w), Mathf.Max(1, h), false, f == TextureFormat.RGB24 ? Godot.Image.Format.Rgb8 : f == TextureFormat.RFloat ? Godot.Image.Format.Rf : Godot.Image.Format.Rgba8);
+            Apply();
+        }
+        Godot.Image Img
+        {
+            get
+            {
+                if (image == null && native != null) { image = native.GetImage(); if (image != null && image.IsCompressed()) image.Decompress(); }
+                return image;
+            }
+        }
+        public override int width { get => Img?.GetWidth() ?? 0; set { } }
+        public override int height { get => Img?.GetHeight() ?? 0; set { } }
+        int Row(int y) => Img.GetHeight() - 1 - y;
+        public Color GetPixel(int x, int y) { var c = Img.GetPixel(x, Row(y)); return new Color(c.R, c.G, c.B, c.A); }
+        public void SetPixel(int x, int y, Color c) => Img.SetPixel(x, Row(y), new Godot.Color(c.r, c.g, c.b, c.a));
+        public Color GetPixelBilinear(float u, float v) => GetPixel(Mathf.Clamp((int)(u * width), 0, width - 1), Mathf.Clamp((int)(v * height), 0, height - 1));
+        public Color[] GetPixels()
+        {
+            int w = width, h = height; var a = new Color[w * h];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) a[y * w + x] = GetPixel(x, y);
+            return a;
+        }
+        public Color32[] GetPixels32() { var c = GetPixels(); var a = new Color32[c.Length]; for (int i = 0; i < c.Length; i++) a[i] = c[i]; return a; }
+        public void SetPixels(Color[] colors) { int w = width, h = height; for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) SetPixel(x, y, colors[y * w + x]); }
+        public void SetPixels32(Color32[] colors) { int w = width, h = height; for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) SetPixel(x, y, colors[y * w + x]); }
+        public void SetPixelData<T>(T[] data, int mipLevel) where T : struct { }
+        public byte[] GetRawTextureData() => Img?.GetData() ?? new byte[0];
+        public void LoadRawTextureData(byte[] data) { if (Img != null) image = Godot.Image.CreateFromData(width, height, false, Img.GetFormat(), data); }
+        public void Apply(bool updateMipmaps = true, bool makeNoLongerReadable = false) { if (image != null) native = Godot.ImageTexture.CreateFromImage(image); }
+        public bool Reinitialize(int width, int height) { Create(width, height, format); return true; }
+        public bool Resize(int width, int height) { Create(width, height, format); return true; }
+        public void ReadPixels(Rect source, int destX, int destY, bool recalculateMipMaps = true) { }
+        public byte[] EncodeToPNG() => Img?.SavePngToBuffer() ?? new byte[0];
+        public byte[] EncodeToJPG(int quality = 75) => Img?.SaveJpgToBuffer(quality / 100f) ?? new byte[0];
+        public bool LoadImage(byte[] data, bool markNonReadable = false)
+        {
+            var i = new Godot.Image();
+            if (i.LoadPngFromBuffer(data) != Godot.Error.Ok && i.LoadJpgFromBuffer(data) != Godot.Error.Ok) return false;
+            image = i; Apply(); return true;
+        }
+        public static Texture2D whiteTexture { get { var t = new Texture2D(4, 4); var c = new Color[16]; for (int i = 0; i < 16; i++) c[i] = Color.white; t.SetPixels(c); t.Apply(); return t; } }
+        public static Texture2D blackTexture { get { var t = new Texture2D(4, 4); var c = new Color[16]; for (int i = 0; i < 16; i++) c[i] = Color.black; t.SetPixels(c); t.Apply(); return t; } }
+    }
+
+    // Off-screen target. It has a size, but this runtime does not draw into it: cameras keep drawing to the window.
+    public class RenderTexture : Texture
+    {
+        int w, h;
+        public RenderTexture(int width, int height, int depth) { w = width; h = height; this.depth = depth; }
+        public RenderTexture(int width, int height, int depth, RenderTextureFormat format) : this(width, height, depth) { this.format = format; }
+        public RenderTexture(int width, int height, int depth, RenderTextureFormat format, int readWrite) : this(width, height, depth, format) { }
+        public override int width { get => w; set => w = value; }
+        public override int height { get => h; set => h = value; }
+        public int depth { get; set; }
+        public RenderTextureFormat format { get; set; }
+        public bool enableRandomWrite { get; set; }
+        public bool useMipMap { get; set; }
+        public bool autoGenerateMips { get; set; } = true;
+        public int antiAliasing { get; set; } = 1;
+        public bool Create() => true;
+        public bool IsCreated() => true;
+        public void Release() { }
+        public static RenderTexture active { get; set; }
+        public static RenderTexture GetTemporary(int width, int height, int depthBuffer = 0, RenderTextureFormat format = RenderTextureFormat.Default) => new RenderTexture(width, height, depthBuffer, format);
+        public static void ReleaseTemporary(RenderTexture temp) { }
+    }
 
     public class Sprite : Object
     {
@@ -245,6 +337,7 @@ namespace UnityEngine
 namespace UnityEngine.SceneManagement
 {
     public enum LoadSceneMode { Single, Additive }
+    public struct CreateSceneParameters { public LocalPhysicsMode localPhysicsMode; public CreateSceneParameters(LocalPhysicsMode mode) { localPhysicsMode = mode; } }
 
     public struct Scene
     {
@@ -253,6 +346,26 @@ namespace UnityEngine.SceneManagement
         public int buildIndex { get; internal set; }
         public bool isLoaded { get; internal set; }
         public bool IsValid() => path != null;
+        public int rootCount => IsValid() ? UnityRuntime.Tree?.CurrentScene?.GetChildCount() ?? 0 : 0;
+        public GameObject[] GetRootGameObjects()
+        {
+            var list = new List<GameObject>();
+            var cur = UnityRuntime.Tree?.CurrentScene;
+            if (cur != null && GameObject.IsGameObjectNode(cur)) list.Add(GameObject.FromNode(cur));
+            if (cur != null) foreach (var ch in cur.GetChildren()) if (GameObject.IsGameObjectNode(ch)) list.Add(GameObject.FromNode(ch));
+            return list.ToArray();
+        }
+        public bool Equals(Scene o) => path == o.path && name == o.name;
+        public override bool Equals(object o) => o is Scene s && Equals(s);
+        public override int GetHashCode() => (path ?? "").GetHashCode();
+        public static bool operator ==(Scene a, Scene b) => a.Equals(b);
+        public static bool operator !=(Scene a, Scene b) => !a.Equals(b);
+    }
+    public struct LoadSceneParameters
+    {
+        public LoadSceneMode loadSceneMode; public LocalPhysicsMode localPhysicsMode;
+        public LoadSceneParameters(LoadSceneMode mode) { loadSceneMode = mode; localPhysicsMode = LocalPhysicsMode.None; }
+        public LoadSceneParameters(LoadSceneMode mode, LocalPhysicsMode physics) { loadSceneMode = mode; localPhysicsMode = physics; }
     }
 
     public static class SceneManager
@@ -283,6 +396,18 @@ namespace UnityEngine.SceneManagement
             buildIndex = Array.IndexOf(BuildScenes, path), isLoaded = true,
         };
 
+        public static int sceneCount => 1;
+        public static int loadedSceneCount => 1;
+        public static Scene GetSceneAt(int index) => GetActiveScene();
+        public static Scene GetSceneByPath(string path) => Describe(Resolve(path) ?? path);
+        public static bool SetActiveScene(Scene scene) => true;
+        public static Scene CreateScene(string sceneName, CreateSceneParameters parameters = default) => new Scene { name = sceneName, path = "", isLoaded = true, buildIndex = -1 };
+        public static void MoveGameObjectToScene(GameObject go, Scene scene) { }
+        public static AsyncOperation UnloadSceneAsync(string sceneName) { var op = new AsyncOperation(); sceneUnloaded?.Invoke(GetSceneByName(sceneName)); op.isDone = true; return op; }
+        public static AsyncOperation UnloadSceneAsync(int sceneBuildIndex) { var op = new AsyncOperation(); op.isDone = true; return op; }
+        public static AsyncOperation UnloadSceneAsync(Scene scene) { var op = new AsyncOperation(); sceneUnloaded?.Invoke(scene); op.isDone = true; return op; }
+        public static AsyncOperation LoadSceneAsync(string name, LoadSceneParameters p) => LoadSceneAsync(name, p.loadSceneMode);
+        public static Scene LoadScene(string name, LoadSceneParameters p) { LoadScene(name, p.loadSceneMode); return GetSceneByName(name); }
         public static Scene GetActiveScene() => Describe(UnityRuntime.Tree?.CurrentScene?.SceneFilePath);
         public static Scene GetSceneByName(string name) => Describe(Resolve(name));
         public static Scene GetSceneByBuildIndex(int i) => Describe(i >= 0 && i < BuildScenes.Length ? BuildScenes[i] : null);
@@ -303,6 +428,7 @@ namespace UnityEngine.SceneManagement
             {
                 if (old != null) sceneUnloaded?.Invoke(Describe(old));
                 Time.timeScale = 1f;
+                Time.InternalLevelLoaded();
                 tree.CallDeferred(Godot.SceneTree.MethodName.ChangeSceneToFile, path);
             }
             else

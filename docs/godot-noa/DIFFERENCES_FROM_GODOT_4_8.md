@@ -11,7 +11,7 @@ The root `README.md` is a separate, later piece of work. This page is the detail
 1. **Upstream's own 4.9-dev work.** It is not ours and is not listed here. Look at upstream's changelog for it. Everything that is already in 4.8 (for example `Trail3D`, texture streaming, the `net10.0` / C# 14 move) is upstream's too.
 2. **GodotN's work**, which is what this page lists. A few entries are ported upstream pull requests or third-party code, and they say so.
 
-**What counts as "available".** Only what is merged into `master` of `Noa3/Godot-Noa` at the time of writing (head `bcef06efde`, 2026-12-28) is listed in the main sections. Work that is still in an open pull request is only named in [In testing](#in-testing-not-in-master-yet). Merged does not mean tested on every platform, see [Known limits](#known-limits).
+**What counts as "available".** Only what is merged into `master` of `Noa3/Godot-Noa` at the time of writing (head `98bea2fa40`, 2026-12-28) is listed in the main sections. Work that is still in an open pull request is only named in [In testing](#in-testing-not-in-master-yet). Merged does not mean tested on every platform, see [Known limits](#known-limits).
 
 **Status tags**
 
@@ -301,6 +301,17 @@ About 180 pull requests were merged together as one tested bundle (#734; cloud s
 - **Stability fixes** (**bug fix**). Damaged binary resources, bundled scenes, BMP, Tiled, VMF and Unity YAML no longer crash or loop (#698, #699, #703, #714 to #717), OpenXR inset viewport, BlitMaterial and TranslucentMaterial range fixes (#689 to #691), SQLite, BBMesh and atmosphere guards (#718 to #720, #721 for clouds).
 - **Packages.** Thermal Kit (#414), LOD Kit (#565), Zoom Detail Kit 1.0.1 (#573), procedural textures tuned against CC0 scans (#567, #571), further package ZIPs rebuilt by the integration branches.
 - **Untested or known gaps.** D3D12 changes (#708) were not compiled in the cloud; Windows editor/templates were built by the export thread. FSR 3 under MinGW is fixed by #722. Real-window checks of Unity import were done on the PC in both UI modes.
+
+## Merged on 2026-12-28 (test bundle 63)
+
+A second tested bundle (#763; Linux PC suite 2614/2614, cloud mono suite 2618/2619 with only the container's IPv6 lookup case failing, `scu_build=yes` editor build checked in the cloud).
+
+- **Cameras.** Virtual cameras and a camera brain for 3D (**module**, #148) and 2D (#739), pixel-perfect 2D camera (#409), Model2D: 3D models among 2D nodes (**module**, #142).
+- **Packages.** Aseprite Importer (#417), PSD Importer (#418) and Test Framework (#425) as optional **packages**; the package manager can write `packages.wanted.json` from a Unity import (#415) and the importer ships an overview and map of Unity packages (#402).
+- **Unity import.** Console wording, quiet first-open autoload and YAML `.anim` files (#735). The Unity importers now do nothing in a project that was not converted from Unity (#748), so an ordinary Godot project gets no extra files.
+- **Editor.** Recorder window (**tool**, #506), Sprite Editor undo/redo (#460), Check Compatibility lists deprecated calls (**tool**, #730), project manager opens each project with the editor of its precision (#447), Project Checker suggests texture streaming (#491), MCP `render_snapshot` options (#741).
+- **Rendering and export.** FSR, FSR 2 and MetalFX keep truncating the internal 3D size as in Godot 4.8, measured pixel-identical on the PC (#732); FSR 3 rounds up like DLSS. Optional texture transform for Compress Files (**option**, #558). Hair check coverage rows (#733), DLSS check script (#738).
+- **Audio, physics, build.** Encrypted-PCK fallback for audio streaming (#607), Jolt temporary memory default raised from 32 to 64 MiB because our raised body-pair and contact limits needed it (#750), `scu_build=yes` repaired (#745), atlas measurements and a draw-call test (#736).
 
 ## Known limits
 

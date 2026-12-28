@@ -353,7 +353,8 @@ void EditorFileSystem::_first_scan_filesystem() {
 	// Important to do it in the first scan so custom types, new class names, custom importers, etc...
 	// from extensions are ready to go before plugins, autoloads and resources validation/importation.
 	// At this point, a restart of the editor should not be needed so we don't use the return value.
-	ep.step(TTR("Verifying GDExtensions..."), 2, true);
+	// Steps that are usually quick do not force a redraw (each one runs a whole nested editor frame); the 200 ms throttle still shows them when the phase before took long.
+	ep.step(TTR("Verifying GDExtensions..."), 2, false);
 	{
 		EDITOR_STALL_SCOPE("EditorFileSystem::_first_scan: GDExtensions");
 		GDExtensionManager::get_singleton()->ensure_extensions_loaded(extensions);
@@ -362,7 +363,7 @@ void EditorFileSystem::_first_scan_filesystem() {
 	// Now that all the global class names should be loaded, create autoloads and plugins.
 	// This is done after loading the global class names because autoloads and plugins can use
 	// global class names.
-	ep.step(TTR("Creating autoload scripts..."), 3, true);
+	ep.step(TTR("Creating autoload scripts..."), 3, false);
 	{
 		EDITOR_STALL_SCOPE("EditorFileSystem::_first_scan: autoloads");
 		ProjectSettingsEditor::get_singleton()->init_autoloads();
@@ -374,7 +375,7 @@ void EditorFileSystem::_first_scan_filesystem() {
 		EditorNode::get_singleton()->init_plugins();
 	}
 
-	ep.step(TTR("Starting file scan..."), 5, true);
+	ep.step(TTR("Starting file scan..."), 5, false);
 }
 
 void EditorFileSystem::_first_scan_process_scripts(const ScannedDirectory *p_scan_dir, List<String> &p_gdextension_extensions, HashSet<String> &p_existing_class_names, HashSet<String> &p_extensions) {

@@ -106,8 +106,19 @@ Grenzen:
 - Nicht für Projekte geeignet, die Inhalte nachträglich durch Ersetzen der
   `.pck`-Datei ausliefern (eigene DLC/Patches direkt über die Haupt-PCK) —
   das Spiel würde die neue Datei dann als manipuliert ablehnen. Godots
-  eingebautes PCK-Patch-System (`patches`-Liste, zusätzliche Dateien) ist
-  davon nicht betroffen, nur die Haupt-PCK wird geprüft.
+  eigenes PCK-Nachladen (`ProjectSettings.load_resource_pack()`, z. B. für
+  wöchentliche Updates oder Inhalte, die erst bei Bedarf geladen werden)
+  ist davon **nicht** betroffen: geprüft wird ausschließlich die
+  Haupt-`.pck`, die beim Start automatisch geladen wird; ein später per
+  Skript nachgeladenes Zusatz-Paket wird nie gehasht oder geprüft.
+  Mit echtem Build geprüft: Haupt-PCK mit aktivierter Prüfung + ein
+  separates, nicht geprüftes Zusatz-Paket, das zur Laufzeit per
+  `ProjectSettings.load_resource_pack()` nachgeladen wird — lädt und liest
+  sich normal, keine Störung durch die Manipulationserkennung.
+- Das stoppt nur beiläufige Veränderungen an der `.pck`-Datei. Wer bereit
+  ist, auch die ausführbare Datei selbst zu patchen, kann den erwarteten
+  Hash dort ebenso ändern und kommt daran vorbei — siehe auch der Hinweis
+  oben, dass das keine Verhinderung ist.
 - Mit echtem Build getestet (siehe unten): korrektes PCK startet normal,
   manipuliertes PCK (ein Bit geändert) verweigert den Start mit klarer
   Meldung, Feature aus = keine Änderung am bisherigen Verhalten.

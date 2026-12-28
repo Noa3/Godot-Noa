@@ -372,6 +372,12 @@
 		<member name="application/config/quit_on_go_back" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the application quits automatically when navigating back (e.g. using the system "Back" button on Android).
 		</member>
+		<member name="application/config/safe_file_writes" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], files opened with [constant FileAccess.WRITE] are first written to a temporary file in the same folder. The temporary file replaces the target when the [FileAccess] is closed. If the game crashes, is killed or loses power while saving, the previous version of the file stays intact instead of being cut off halfway. This protects save games, settings and any other file the game writes, including [ConfigFile], [JSON] and [method ResourceSaver.save].
+			New projects created in the editor have this enabled. It is disabled by default for projects that do not set it, so their behavior does not change.
+			[b]Note:[/b] While a file is being written, its changes are not visible to other readers until the file is closed. Writing is slightly slower because every file is moved into place on close. Some antivirus programs can briefly lock files on Windows, which may make closing a file fail; in that case, disable this setting.
+			[b]Note:[/b] The game's log file is not affected, so it still contains everything up to a crash. This setting does not apply to the editor, which has its own [code]filesystem/on_save/safe_save_on_backup_then_rename[/code] editor setting. It is also equivalent to calling [method OS.set_use_file_access_save_and_swap] at startup.
+		</member>
 		<member name="application/config/use_custom_user_dir" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the project will save user data to its own user directory. If [member application/config/custom_user_dir_name] is empty, [code]&lt;OS user data directory&gt;/&lt;project name&gt;[/code] directory will be used. If [code]false[/code], the project will save user data to [code]&lt;OS user data directory&gt;/Godot/app_userdata/&lt;project name&gt;[/code].
 			See also [url=$DOCS_URL/tutorials/io/data_paths.html#accessing-persistent-user-data-user]File paths in Godot projects[/url]. This setting is only effective on desktop platforms.
@@ -449,6 +455,11 @@
 			See also [member physics/common/physics_ticks_per_second].
 			This setting can be overridden using the [code]--max-fps &lt;fps&gt;[/code] command line argument (including with a value of [code]0[/code] for unlimited framerate).
 			[b]Note:[/b] This property is only read when the project starts. To change the rendering FPS cap at runtime, set [member Engine.max_fps] instead.
+		</member>
+		<member name="application/run/max_fps_unfocused" type="int" setter="" getter="" default="0">
+			Maximum number of frames per second while none of the game's windows has the focus (the player switched to another program). A value of [code]0[/code] means "no extra limit": the game runs as it does with focus, which is the default and the behavior of earlier versions. The lower of this value and [member application/run/max_fps] applies.
+			Useful to save power and keep the computer quiet while the game is in the background but must keep running (for example a multiplayer game). Games that should stop completely can pause the scene tree instead.
+			Has no effect in the editor. This property is only read when the project starts. To change it at runtime, set [member Engine.max_fps_unfocused] instead.
 		</member>
 		<member name="application/run/print_header" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the engine header is printed in the console on startup. This header describes the current version of the engine, as well as the renderer being used. This behavior can also be disabled on the command line with the [code]--no-header[/code] option.
@@ -535,6 +546,9 @@
 		</member>
 		<member name="audio/voices/inaudible_threshold_db" type="float" setter="" getter="" default="-120.0">
 			A sound from [AudioStreamPlayer2D] or [AudioStreamPlayer3D] whose loudest channel is below this level is set to silence. The default is far below anything that can be heard. Values around [code]-70[/code] give the audio server more sounds that it can leave out when [member audio/voices/virtual_loops] is enabled, with no audible change in most games.
+		</member>
+		<member name="audio/streaming/buffer_ms" type="int" setter="" getter="" default="500">
+			How much audio, in milliseconds, is decoded ahead for each sound that is streamed from disk (see the [b]Load Mode[/b] import option of MP3 and Ogg Vorbis files). A larger value is safer on slow storage and costs memory: 500 ms of stereo audio at 44.1 kHz are about 180 KiB per playing sound. Takes effect for sounds that start afterwards.
 		</member>
 		<member name="audio/voices/max_per_sound" type="int" setter="" getter="" default="0">
 			If above [code]0[/code], at most this many sounds that use the same stream are audible at the same time (for example [code]8[/code] for footsteps). The others are muted, the least important and quietest first, see [member AudioStreamPlayer3D.priority]. Applies to [AudioStreamPlayer2D] and [AudioStreamPlayer3D]. [code]0[/code] means no limit.
@@ -3242,6 +3256,10 @@
 			[b]Note:[/b] This only affects [Light3D] nodes whose [member Light3D.light_bake_mode] is [constant Light3D.BAKE_DYNAMIC] (which is the default). Consider making non-moving lights use the [constant Light3D.BAKE_STATIC] bake mode to improve performance.
 			[b]Note:[/b] This property is only read when the project starts. To control SDFGI light update speed at runtime, call [method RenderingServer.environment_set_sdfgi_frames_to_update_light] instead.
 		</member>
+		<member name="rendering/global_illumination/sdfgi/stagger_cascade_scroll" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], at most one SDFGI cascade is moved with the camera per frame, finest cascade first. Without it, several cascades can move in the same frame, which shows up as a slow frame while the camera moves. A cascade that has to wait lags behind the camera by a few cells for a few frames; when the camera is far past the point where the cascade would move (fast movement, teleporting), it moves at once. The position after the last move is the same as without this setting.
+			[b]Note:[/b] This property is only read when the project starts.
+		</member>
 		<member name="rendering/global_illumination/sdfgi/probe_ray_count" type="int" setter="" getter="" default="1">
 			The number of rays to throw per frame when computing signed distance field global illumination. Higher values lead to a less noisy result, at the cost of performance. See also [member rendering/global_illumination/sdfgi/frames_to_converge] and [member rendering/global_illumination/sdfgi/frames_to_update_lights].
 			[b]Note:[/b] This property is only read when the project starts. To control SDFGI quality at runtime, call [method RenderingServer.environment_set_sdfgi_ray_count] instead.
@@ -3321,7 +3339,7 @@
 		</member>
 		<member name="rendering/lights_and_shadows/area_light/shadow_penumbra_from_size" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the soft shadows of an [AreaLight3D] get the shape and size of its rectangle: the penumbra widens with the distance between occluder and receiver in proportion to [member AreaLight3D.area_size], wider along the longer side. If [code]false[/code], the penumbra only follows [member Light3D.light_size] (zero by default, so the shadow stays sharp however large the area is).
-			[b]Note:[/b] Only has an effect if [member Light3D.shadow_blur] is above zero and the positional shadow filter quality is a soft one ([member rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality]). Forward+ and Mobile only.
+			[b]Note:[/b] Only has an effect if [member Light3D.shadow_blur] is above zero and the positional shadow filter quality is a soft one ([member rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality]). Forward+ and Mobile only (the Compatibility renderer draws no area light shadows at all).
 		</member>
 		<member name="rendering/lights_and_shadows/contact_shadow/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], screen-space contact shadows are enabled. These catch small-scale shadows that shadow maps miss, such as foliage, crevices, and the contact points where objects meet surfaces. Contact shadows are also cast by objects that have their [member GeometryInstance3D.cast_shadow] property set to [constant GeometryInstance3D.SHADOW_CASTING_SETTING_OFF], which can be useful for performance reasons.
@@ -3440,6 +3458,12 @@
 		<member name="rendering/limits/opengl/max_lights_per_object" type="int" setter="" getter="" default="8">
 			Max number of omnilights and spotlights renderable per object. At the default value of 8, this means that each surface can be affected by up to 8 omnilights and 8 spotlights. This is further limited by hardware support and [member rendering/limits/opengl/max_renderable_lights]. Setting this low will slightly reduce memory usage, may decrease shader compile times, and may result in faster rendering on low-end, mobile, or web devices.
 			[b]Note:[/b] This setting is only effective when using the Compatibility rendering method, not Forward+ and Mobile.
+		</member>
+		<member name="rendering/limits/opengl/merge_identical_instances" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], objects that use the same mesh, material and lights and follow each other in the draw order are drawn with one instanced draw call instead of one draw call each. This reduces CPU time in scenes with many repeated objects. Objects with a skeleton, blend shapes, lightmaps, reflection probes, decals or shadowed positional lights, MultiMesh, particles, and materials whose shader reads [code]MODEL_MATRIX[/code], [code]MODEL_NORMAL_MATRIX[/code], [code]NODE_POSITION_WORLD[/code], [code]NODE_POSITION_VIEW[/code] or [code]INSTANCE_ID[/code] are always drawn one by one. Only used with the Compatibility renderer.
+		</member>
+		<member name="rendering/limits/opengl/merge_min_run_length" type="int" setter="" getter="" default="4">
+			The smallest number of objects that are drawn with one instanced draw call when [member rendering/limits/opengl/merge_identical_instances] is [code]true[/code]. Shorter runs of identical objects are drawn one by one, because switching to the instancing shader and uploading the data costs more than the saved draw calls. Only used with the Compatibility renderer.
 		</member>
 		<member name="rendering/limits/opengl/max_renderable_elements" type="int" setter="" getter="" default="65536">
 			Max number of elements renderable in a frame. If more elements than this are visible per frame, they will not be drawn. Keep in mind elements refer to mesh surfaces and not meshes themselves. Setting this low will slightly reduce memory usage and may decrease shader compile times, particularly on web. For most uses, the default value is suitable, but consider lowering as much as possible on web export.
@@ -3740,6 +3764,15 @@
 		<member name="rendering/textures/lossless_compression/force_png" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the texture importer will import lossless textures using the PNG format. Otherwise, it will default to using WebP.
 		</member>
+		<member name="rendering/textures/streaming/auto_import/exclude" type="PackedStringArray" setter="" getter="" default="PackedStringArray(&quot;res://addons/*&quot;)">
+			Source paths (wildcards, for example [code]res://ui/*[/code]) that [b]Project &gt; Tools &gt; Convert 3D Textures to Streamed...[/b] never converts. They are listed there as kept, with this as the reason. Only used by the editor.
+		</member>
+		<member name="rendering/textures/streaming/auto_import/min_size" type="int" setter="" getter="" default="512">
+			Textures whose longer side is smaller than this many pixels are not converted by [b]Project &gt; Tools &gt; Convert 3D Textures to Streamed...[/b], because streaming saves little for them. Only used by the editor.
+		</member>
+		<member name="rendering/textures/streaming/auto_import/mode" type="int" setter="" getter="" default="0">
+			What the editor does about 3D textures that could use texture streaming, once the project is imported when it opens (once per editor session, on a background task). [code]0[/code] (Off) does nothing; the command [b]Project &gt; Tools &gt; Convert 3D Textures to Streamed...[/b] is always there. [code]1[/code] (Suggest) shows how many textures qualify. [code]2[/code] (Convert) converts the ones that qualify to the streamed importer; the original import files are kept and can be restored with the same command. Textures that were reverted there are not converted again. Only used by the editor.
+		</member>
 		<member name="rendering/textures/streaming/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables texture streaming. This system dynamically loads and unloads texture mipmaps based on visibility, reducing VRAM usage. Useful for projects with many large textures.
 		</member>
@@ -3780,6 +3813,15 @@
 			If [code]true[/code], the texture importer will utilize the GPU for compressing textures, improving the import time of large images.
 			[b]Note:[/b] This only functions on a device which supports either Vulkan, Direct3D 12, or Metal as a rendering driver.
 			[b]Note:[/b] Currently this only affects certain compressed formats (BC1, BC3, BC4, BC5, and BC6), all of which are exclusive to desktop platforms and consoles.
+		</member>
+		<member name="rendering/textures/streaming/start_small/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], streamed textures start at the first mip level whose longer side is at most [member rendering/textures/streaming/start_small/max_size] and get sharper levels when the shader feedback asks for them, the ones that cover most of the screen first. See [member TextureStreaming.start_small].
+		</member>
+		<member name="rendering/textures/streaming/start_small/max_mb_per_second" type="int" setter="" getter="" default="0">
+			Limits the texture data that streaming reads and uploads per second while [member rendering/textures/streaming/start_small/enabled] is on, in megabytes. [code]0[/code] means no limit.
+		</member>
+		<member name="rendering/textures/streaming/start_small/max_size" type="int" setter="" getter="" default="128">
+			The size in pixels used by [member rendering/textures/streaming/start_small/enabled]. A texture whose longer side is [code]4096[/code] starts at [code]128[/code]; a texture smaller than this stays as it is.
 		</member>
 		<member name="rendering/textures/vram_compression/import_etc2_astc" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the texture importer will import VRAM-compressed textures using the Ericsson Texture Compression 2 algorithm for lower quality textures and normal maps and Adaptable Scalable Texture Compression algorithm for high quality textures (in 4×4 block size).

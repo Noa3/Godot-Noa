@@ -159,6 +159,7 @@ Not switchable, they only remove wrong results: NaN in box-projected reflections
 - **AudioOcclusion3D / 2D.** Walls between source and listener damp the sound, with a per-frame query budget (`audio/occlusion/max_queries_per_frame`, default 64).
 - **Many sources, cheaper.** Virtual loops and a voice limit (new projects get virtual loops), measurements in [AUDIO_MESSUNG.md](AUDIO_MESSUNG.md).
 - **Speaker and headphone modes.** `audio/driver/speaker_mode` (default Automatic) for stereo, 3.1, 5.1 and 7.1, centre and LFE level per source, and a binaural headphone mode (`audio/general/3d_binaural_headphones`, **option**).
+- **Streaming audio from disk** (MP3 and Ogg Vorbis, import option **Load Mode**, **option**, default In Memory). Long music or ambience is decoded ahead on a worker thread and read from the file instead of living in RAM; the audio thread never waits for disk. [AUDIO_STREAMING.md](AUDIO_STREAMING.md)
 
 ## Physics and navigation
 

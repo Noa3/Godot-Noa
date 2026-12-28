@@ -479,6 +479,10 @@ public:
 	// How many lightmaps (LightmapGI nodes) can be drawn with baked light at the same time.
 	static uint32_t get_max_visible_lightmaps(uint32_t p_capacity);
 
+	// The lightmap instances to draw: all of them in their order when they fit, otherwise the ones nearest to the
+	// camera (distance to the baked bounds, 0 inside), so that only far parts of a level lose their baked light.
+	void select_nearest_lightmaps(const PagedArray<RID> &p_lightmaps, const Vector3 &p_camera_position, uint32_t p_max, LocalVector<RID> &r_selected);
+
 	LightStorage();
 	virtual ~LightStorage();
 
@@ -877,6 +881,9 @@ public:
 	void free_light_data();
 	void set_max_lights(const uint32_t p_max_lights);
 	RID get_omni_light_buffer() { return omni_light_buffer; }
+	// How many omni and spot lights the buffers hold for the render that was set up last (see update_light_buffers).
+	uint32_t get_omni_light_count() const { return omni_light_count; }
+	uint32_t get_spot_light_count() const { return spot_light_count; }
 	RID get_spot_light_buffer() { return spot_light_buffer; }
 	RID get_area_light_buffer() { return area_light_buffer; }
 	RID get_directional_light_buffer() { return directional_light_buffer; }

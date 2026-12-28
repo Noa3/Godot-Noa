@@ -484,6 +484,7 @@ void RenderRaytracing::initialize(RenderForwardClustered *p_owner) {
 #ifdef RT_VALIDATION_ENABLED
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/strict_validation"), false);
 #endif
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/log_custom_materials"), false);
 
 	// Initialize merged MultiMesh BLAS compute shader.
 	Vector<String> merge_modes;
@@ -3204,6 +3205,18 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 				}
 			}
 
+			const bool log_custom_materials = GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials");
+			if (log_custom_materials) {
+				print_line(vformat("RT material %d: custom shader slot %d, uniform buffer %d bytes, rebuilt in frame %d",
+						(int)p_material_rid.get_id(), (int)mat_data->rt_sbt_offset, (int)cse->uniform_total_size, (int)current_frame));
+				for (const KeyValue<StringName, ShaderLanguage::ShaderNode::Uniform> &kv : cse->uniforms) {
+					if (!SceneShaderRaytracing::is_material_buffer_uniform(kv.value, cse->uniform_offsets)) {
+						continue;
+					}
+					print_line(vformat("  uniform %s @%d = %s", String(kv.key), (int)cse->uniform_offsets[kv.value.order],
+							String(material_storage->material_get_param(p_material_rid, kv.key))));
+				}
+			}
 			RendererRD::TextureStorage *ts = RendererRD::TextureStorage::get_singleton();
 			for (int ti = 0; ti < cse->texture_uniforms.size(); ti++) {
 				const SceneShaderRaytracing::TextureUniformInfo &tui = cse->texture_uniforms[ti];
@@ -3255,6 +3268,10 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 					}
 				}
 
+				if (log_custom_materials) {
+					print_line(vformat("RT material %d: texture '%s' -> bindless %d (param type %d)", (int)p_material_rid.get_id(), String(tui.name),
+							(int)bindless_idx, (int)material_storage->material_get_param(p_material_rid, tui.name).get_type()));
+				}
 				RT_VALIDATE(rt_validation().check_texture_slot(tui.name, tui.buffer_offset, cse->uniform_total_size, bindless_idx,
 						bindless_block ? bindless_block->get_texture_count() : 0));
 				if (tui.buffer_offset + 4 <= cse->uniform_total_size) {

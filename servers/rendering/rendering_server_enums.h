@@ -488,7 +488,7 @@ enum ViewportScaling3DMode {
 	VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL,
 	VIEWPORT_SCALING_3D_MODE_NEAREST,
 	VIEWPORT_SCALING_3D_MODE_DLSS,
-	// 7 is reserved (FSR 3.1).
+	VIEWPORT_SCALING_3D_MODE_FSR3 = 7, // AMD FSR 3.1 temporal upscaler (no frame generation). Appended so that existing values keep their meaning.
 	VIEWPORT_SCALING_3D_MODE_PLUGIN = 8, // A temporal upscaler from a downloadable package, see UpscalerRegistry.
 	VIEWPORT_SCALING_3D_MODE_MAX,
 	VIEWPORT_SCALING_3D_MODE_OFF = 255, // for internal use only
@@ -504,7 +504,7 @@ enum ViewportScaling3DType {
 inline ViewportScaling3DType scaling_3d_mode_type(ViewportScaling3DMode p_mode) {
 	if (p_mode == VIEWPORT_SCALING_3D_MODE_NEAREST || p_mode == VIEWPORT_SCALING_3D_MODE_BILINEAR || p_mode == VIEWPORT_SCALING_3D_MODE_FSR || p_mode == VIEWPORT_SCALING_3D_MODE_METALFX_SPATIAL) {
 		return VIEWPORT_SCALING_3D_TYPE_SPATIAL;
-	} else if (p_mode == VIEWPORT_SCALING_3D_MODE_FSR2 || p_mode == VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL || p_mode == VIEWPORT_SCALING_3D_MODE_DLSS || p_mode == VIEWPORT_SCALING_3D_MODE_PLUGIN) {
+	} else if (p_mode == VIEWPORT_SCALING_3D_MODE_FSR2 || p_mode == VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL || p_mode == VIEWPORT_SCALING_3D_MODE_DLSS || p_mode == VIEWPORT_SCALING_3D_MODE_FSR3 || p_mode == VIEWPORT_SCALING_3D_MODE_PLUGIN) {
 		return VIEWPORT_SCALING_3D_TYPE_TEMPORAL;
 	}
 	return VIEWPORT_SCALING_3D_TYPE_NONE;
@@ -727,6 +727,7 @@ enum EnvironmentToneMapper {
 	ENV_TONE_MAPPER_FILMIC,
 	ENV_TONE_MAPPER_ACES,
 	ENV_TONE_MAPPER_AGX,
+	ENV_TONE_MAPPER_NEUTRAL,
 };
 
 enum EnvironmentSSRRoughnessQuality {

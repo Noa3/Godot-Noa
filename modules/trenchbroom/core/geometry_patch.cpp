@@ -66,6 +66,11 @@ void TrenchbroomGeometryGenerator::create_patch_mesh(const LocalVector<PatchData
 		if (control_width < 2 || control_height < 2) {
 			continue;
 		}
+		// The size comes from the file: it has to match the control points that were read, and stay in a sane range.
+		if (control_width > 256 || control_height > 256 || (int64_t)control_width * control_height > patch.points.size()) {
+			ERR_PRINT(vformat("Invalid patch size %d x %d for %d control points, skipping the patch.", control_width, control_height, patch.points.size()));
+			continue;
+		}
 
 		const int subdivisions = 3;
 		const int sample_width = (control_width - 1) * subdivisions + 1;

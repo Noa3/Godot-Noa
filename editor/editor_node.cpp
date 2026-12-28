@@ -45,6 +45,7 @@
 #include "core/object/class_db.h"
 #include "core/os/keyboard.h"
 #include "core/os/os.h"
+#include "core/os/startup_timeline.h"
 #include "core/os/time.h"
 #include "core/string/print_string.h"
 #include "core/string/translation_server.h"
@@ -79,9 +80,11 @@
 #include "editor/export/gdextension_export_plugin.h"
 #include "editor/export/godot_noa_compress_files.h"
 #include "editor/export/godot_noa_grey_textures.h"
+#include "editor/export/godot_noa_hdr_hint.h"
 #include "editor/export/godot_noa_strip_unused.h"
 #include "editor/export/godot_noa_texture_scale.h"
 #include "editor/export/godot_noa_vram_compress.h"
+#include "editor/export/godot_noa_texture_streaming.h"
 #include "editor/export/project_export.h"
 #include "editor/export/project_zip_packer.h"
 #include "editor/export/register_exporters.h"
@@ -91,6 +94,7 @@
 #include "editor/gui/editor_background_tasks.h"
 #include "editor/gui/editor_background_tasks_panel.h"
 #include "editor/gui/editor_bottom_panel.h"
+#include "editor/gui/editor_status_line.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
 #include "editor/gui/editor_quick_open_dialog.h"
@@ -107,6 +111,7 @@
 #include "editor/import/audio_stream_import_settings.h"
 #include "editor/import/dynamic_font_import_settings.h"
 #include "editor/import/fbx_importer_manager.h"
+#include "editor/import/godot_noa_streaming_convert_dialog.h"
 #include "editor/import/resource_importer_bitmask.h"
 #include "editor/import/resource_importer_bmfont.h"
 #include "editor/import/resource_importer_csv_translation.h"
@@ -144,6 +149,7 @@
 #include "editor/scene/3d/root_motion_editor_plugin.h"
 #include "editor/scene/canvas_item_editor_plugin.h"
 #include "editor/scene/editor_hidden_nodes.h"
+#include "editor/scene/editor_scene_recovery.h"
 #include "editor/scene/editor_scene_tabs.h"
 #include "editor/scene/material_editor_plugin.h"
 #include "editor/scene/particle_process_material_editor_plugin.h"
@@ -158,6 +164,7 @@
 #include "editor/settings/editor_layouts_dialog.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/settings/editor_settings_dialog.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/settings/project_settings_editor.h"
 #include "editor/settings/unity_layout_presets.h"
 #include "editor/settings/unity_shortcut_preset.h"
@@ -503,6 +510,19 @@ void EditorNode::shortcut_input(const Ref<InputEvent> &p_event) {
 void EditorNode::_update_vsync_mode() {
 	const DisplayServerEnums::VSyncMode window_vsync_mode = DisplayServerEnums::VSyncMode(int(EDITOR_GET("interface/editor/display/vsync_mode")));
 	DisplayServer::get_singleton()->window_set_vsync_mode(window_vsync_mode);
+}
+
+void EditorNode::_apply_ui_mode() {
+	// Godot-Noa: one choice switches theme, spacing, shortcuts and Inspector blocks together. Each of them can be changed
+	// on its own afterwards. The parts that build the window (menus, dock names, title bar) follow after a restart.
+	const bool unity = NoaUIMode::is_unity();
+	EditorSettings *es = EditorSettings::get_singleton();
+	es->set("interface/theme/style", unity ? "Unity" : "Modern");
+	es->set("interface/theme/spacing_preset", unity ? "Compact" : "Default");
+	es->set("interface/keyboard_shortcuts/preset", unity ? 0 : 1);
+	es->set("interface/inspector/unity_style_blocks", unity);
+	es->save();
+	show_warning(TTR("The editor look is switched. Menus, window names and the dock layout change after the editor restarts."), TTR("Editor Look"));
 }
 
 void EditorNode::_update_from_settings() {
@@ -1000,7 +1020,12 @@ void EditorNode::_notification(int p_what) {
 			ResourceImporterTexture::get_singleton()->update_imports();
 			ResourceImporterStreamedTexture::get_singleton()->update_imports();
 
-			if (requested_first_scan) {
+			if (requested_first_scan && first_scan_delay_frames > 0) {
+				first_scan_delay_frames--;
+				if (first_scan_delay_frames == 0) {
+					StartupTimeline::mark("editor_first_scan_begins");
+				}
+			} else if (requested_first_scan) {
 				requested_first_scan = false;
 
 				OS::get_singleton()->benchmark_begin_measure("Editor", "First Scan");
@@ -1186,6 +1211,9 @@ void EditorNode::_notification(int p_what) {
 		} break;
 
 		case EditorSettings::NOTIFICATION_EDITOR_SETTINGS_CHANGED: {
+			if (EditorSettings::get_singleton()->check_changed_settings_in_group("interface/ui_mode")) {
+				callable_mp(this, &EditorNode::_apply_ui_mode).call_deferred();
+			}
 			if (EditorSettings::get_singleton()->check_changed_settings_in_group("filesystem/file_dialog")) {
 				FileDialog::set_default_show_hidden_files(EDITOR_GET("filesystem/file_dialog/show_hidden_files"));
 				FileDialog::set_default_display_mode(EDITOR_GET("filesystem/file_dialog/display_mode"));
@@ -1651,6 +1679,7 @@ void EditorNode::_sources_changed(bool p_exist) {
 		waiting_for_first_scan = false;
 
 		OS::get_singleton()->benchmark_end_measure("Editor", "First Scan");
+		StartupTimeline::mark("editor_first_scan_done");
 
 		for (const String &arg : OS::get_singleton()->get_cmdline_args()) {
 			if (arg == "--run-upgrade-tool") {
@@ -1673,6 +1702,7 @@ void EditorNode::_sources_changed(bool p_exist) {
 
 			OS::get_singleton()->benchmark_end_measure("Editor", "Load Scene");
 			OS::get_singleton()->benchmark_dump();
+			StartupTimeline::mark("editor_scene_opened");
 		}
 
 		// Start preview thread now that it's safe.
@@ -1694,6 +1724,11 @@ void EditorNode::_sources_changed(bool p_exist) {
 		}
 
 		get_tree()->create_timer(1.0f)->connect("timeout", callable_mp(this, &EditorNode::_remove_lock_file));
+
+		// Godot-Noa: offer to restore scenes that were lost when the editor crashed last time.
+		if (scene_recovery) {
+			scene_recovery->offer_recovery();
+		}
 	}
 }
 
@@ -4309,9 +4344,18 @@ void EditorNode::_check_system_theme_changed() {
 	}
 }
 
+void EditorNode::_streaming_convert_auto_pass() {
+	// Waits for the import of the project to finish, so the imported textures (and their sizes) exist.
+	if (EditorFileSystem::get_singleton()->is_scanning() || EditorFileSystem::get_singleton()->is_importing()) {
+		return;
+	}
+	streaming_convert_dialog->run_auto_pass();
+}
+
 void EditorNode::_tool_menu_option(int p_idx) {
 	switch (tool_menu->get_item_id(p_idx)) {
 		case TOOLS_ORPHAN_RESOURCES: {
+			ensure_dialog_in_tree(orphan_resources);
 			orphan_resources->show();
 		} break;
 		case TOOLS_BUILD_PROFILE_MANAGER: {
@@ -4322,6 +4366,9 @@ void EditorNode::_tool_menu_option(int p_idx) {
 		} break;
 		case TOOLS_CLEAR_PROJECT_CACHE: {
 			clear_cache_dialog->popup_centered();
+		} break;
+		case TOOLS_STREAMING_CONVERT: {
+			streaming_convert_dialog->popup_dialog();
 		} break;
 		case TOOLS_CUSTOM: {
 			if (tool_menu->get_item_submenu(p_idx) == "") {
@@ -4401,6 +4448,9 @@ int EditorNode::_next_unsaved_scene(bool p_valid_filename, int p_start) {
 void EditorNode::_exit_editor(int p_exit_code) {
 	exiting = true;
 	waiting_for_first_scan = false;
+	if (scene_recovery) {
+		scene_recovery->clear_all(); // Godot-Noa: a normal exit needs no crash backups.
+	}
 	resource_preview->stop(); // Stop early to avoid crashes.
 	_save_editor_layout();
 
@@ -6549,6 +6599,9 @@ void EditorNode::_begin_first_scan() {
 		return;
 	}
 	requested_first_scan = true;
+	// The scan shows a modal progress dialog and runs on the main thread. Let the editor window be drawn once first,
+	// so the first picture is the editor and not the splash screen. Not for command line runs, nobody looks at those.
+	first_scan_delay_frames = cmdline_mode ? 0 : 2;
 }
 
 void EditorNode::detect_build_profile_and_exit(const String &p_path) {
@@ -6606,7 +6659,7 @@ void EditorNode::_save_editor_layout() {
 	Ref<ConfigFile> config;
 	config.instantiate();
 	// Load and amend existing config if it exists.
-	config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join("editor_layout.cfg"));
+	config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join(NoaUIMode::get_layout_file_name()));
 
 	editor_dock_manager->save_docks_to_config(config, "docks");
 	_save_open_scenes_to_config(config);
@@ -6614,7 +6667,7 @@ void EditorNode::_save_editor_layout() {
 	_save_window_settings_to_config(config, "EditorWindow");
 	editor_data.get_plugin_window_layout(config);
 
-	config->save(EditorPaths::get_singleton()->get_project_settings_dir().path_join("editor_layout.cfg"));
+	config->save(EditorPaths::get_singleton()->get_project_settings_dir().path_join(NoaUIMode::get_layout_file_name()));
 }
 
 void EditorNode::_save_open_scenes_to_config(Ref<ConfigFile> p_layout) {
@@ -6641,7 +6694,7 @@ void EditorNode::_load_editor_layout() {
 	ep.step(TTR("Loading editor layout..."), 0, true);
 	Ref<ConfigFile> config;
 	config.instantiate();
-	Error err = config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join("editor_layout.cfg"));
+	Error err = config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join(NoaUIMode::get_layout_file_name()));
 	if (err != OK) { // No config.
 		// If config is not found, expand the res:// folder and favorites by default.
 		TreeItem *root = FileSystemDock::get_singleton()->get_tree_control()->get_item_with_metadata("res://", 0);
@@ -6791,7 +6844,7 @@ bool EditorNode::has_scenes_in_session() {
 	}
 	Ref<ConfigFile> config;
 	config.instantiate();
-	Error err = config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join("editor_layout.cfg"));
+	Error err = config->load(EditorPaths::get_singleton()->get_project_settings_dir().path_join(NoaUIMode::get_layout_file_name()));
 	if (err != OK) {
 		return false;
 	}
@@ -8554,6 +8607,7 @@ void EditorNode::_build_project_menu(bool p_dark_mode) {
 		tool_menu->add_shortcut(ED_GET_SHORTCUT("editor/engine_compilation_configuration_editor"), TOOLS_BUILD_PROFILE_MANAGER);
 		tool_menu->add_shortcut(ED_GET_SHORTCUT("editor/upgrade_project"), TOOLS_PROJECT_UPGRADE);
 		tool_menu->add_shortcut(ED_GET_SHORTCUT("editor/clear_project_cache"), TOOLS_CLEAR_PROJECT_CACHE);
+		tool_menu->add_item(TTRC("Convert 3D Textures to Streamed..."), TOOLS_STREAMING_CONVERT);
 		// Modules add their windows and actions here (Project > Tools > Modules).
 		blazium_module_menu = memnew(BlaziumModuleMenu);
 		tool_menu->add_submenu_node_item(TTRC("Modules"), blazium_module_menu->get_menu(), TOOLS_CUSTOM);
@@ -8912,6 +8966,7 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["display/window/stretch/mode"] = "canvas_items";
 	settings["gui/common/auto_focus_strategy"] = Control::AutoFocusStrategy::STRATEGY_BALLOON;
 	settings["input_devices/joypads/ignore_joypad_on_unfocused_application"] = true;
+	settings["application/config/safe_file_writes"] = true;
 	settings["physics/3d/physics_engine"] = PhysicsServer3DManager::JOLT_PHYSICS_NAME;
 	settings["rendering/rendering_device/driver.windows"] = "d3d12";
 	settings["rendering/lights_and_shadows/directional_shadow/automatic_splits"] = true;
@@ -8932,9 +8987,21 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	return settings;
 }
 
+static bool _editor_startup_timeline_busy() {
+	EditorNode *en = EditorNode::get_singleton();
+	if (!en || !en->is_editor_ready()) {
+		return true;
+	}
+	EditorFileSystem *efs = EditorFileSystem::get_singleton();
+	return efs && (efs->is_scanning() || efs->is_importing() || efs->doing_first_scan());
+}
+
 EditorNode::EditorNode() {
 	DEV_ASSERT(!singleton);
 	singleton = this;
+
+	StartupTimeline::set_busy_function(_editor_startup_timeline_busy);
+	StartupTimeline::mark("editor_node_constructing");
 
 	background_tasks = memnew(EditorBackgroundTasks);
 
@@ -9214,13 +9281,16 @@ EditorNode::EditorNode() {
 		plugin.instantiate();
 		EditorInspector::add_inspector_plugin(plugin);
 
-		Ref<NodeHeaderInspectorPlugin> node_header;
-		node_header.instantiate();
-		EditorInspector::add_inspector_plugin(node_header);
+		if (NoaUIMode::is_unity()) {
+			Ref<NodeHeaderInspectorPlugin> node_header;
+			node_header.instantiate();
+			EditorInspector::add_inspector_plugin(node_header);
+		}
 	}
 
 	editor_selection = memnew(EditorSelection);
 
+	StartupTimeline::mark("editor_ctor: settings and importers done");
 	EditorFileSystem *efs = memnew(EditorFileSystem);
 	add_child(efs);
 
@@ -9258,6 +9328,7 @@ EditorNode::EditorNode() {
 
 	force_textfile_extensions.insert("csv"); // CSV translation source, has `Translation` resource type, but not loadable as resource.
 
+	StartupTimeline::mark("editor_ctor: file system and theme done");
 	resource_preview = memnew(EditorResourcePreview);
 	add_child(resource_preview);
 	progress_dialog = memnew(ProgressDialog);
@@ -9312,6 +9383,7 @@ EditorNode::EditorNode() {
 	main_vsplit->set_vertical(true);
 	main_vsplit->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	main_vbox->add_child(main_vsplit);
+	main_vbox->add_child(memnew(EditorStatusLine));
 
 	main_hsplit = memnew(DockSplitContainer);
 	main_hsplit->set_name("DockHSplitMain");
@@ -9440,6 +9512,7 @@ EditorNode::EditorNode() {
 		dock_slots.push_back(dock_container);
 	}
 
+	StartupTimeline::mark("editor_ctor: layout containers done");
 	editor_dock_manager = memnew(EditorDockManager);
 
 	// Save the splits for easier access.
@@ -9496,6 +9569,9 @@ EditorNode::EditorNode() {
 
 	editor_main_screen = memnew(EditorMainScreen);
 	srt->add_child(editor_main_screen);
+	if (!NoaUIMode::is_unity()) { // Godot mode: exactly as upstream. In Unity mode the tabs are moved to the left later.
+		title_bar->set_center_control(editor_main_screen->get_internal_container());
+	}
 
 	editor_dock_manager->register_dock_slot(editor_main_screen);
 
@@ -9512,46 +9588,58 @@ EditorNode::EditorNode() {
 	save_accept->connect(SceneStringName(confirmed), callable_mp(this, &EditorNode::_menu_option).bind((int)MenuOptions::SCENE_SAVE_AS_SCENE));
 
 	project_export = memnew(ProjectExportDialog);
-	gui_base->add_child(project_export);
+	_add_lazy_dialog(project_export);
+	StartupTimeline::mark("editor_ctor dialog: project_export");
 
 	dependency_error = memnew(DependencyErrorDialog);
 	gui_base->add_child(dependency_error);
+	StartupTimeline::mark("editor_ctor dialog: dependency_error");
 
 	editor_settings_dialog = memnew(EditorSettingsDialog);
 	gui_base->add_child(editor_settings_dialog);
+	StartupTimeline::mark("editor_ctor dialog: editor_settings_dialog");
 	editor_settings_dialog->connect("restart_requested", callable_mp(this, &EditorNode::restart_editor).bind(false));
 
 	project_settings_editor = memnew(ProjectSettingsEditor(&editor_data));
 	gui_base->add_child(project_settings_editor);
+	StartupTimeline::mark("editor_ctor dialog: project_settings_editor");
 
 	scene_import_settings = memnew(SceneImportSettingsDialog);
-	gui_base->add_child(scene_import_settings);
+	_add_lazy_dialog(scene_import_settings);
+	StartupTimeline::mark("editor_ctor dialog: scene_import_settings");
 
 	audio_stream_import_settings = memnew(AudioStreamImportSettingsDialog);
 	gui_base->add_child(audio_stream_import_settings);
+	StartupTimeline::mark("editor_ctor dialog: audio_stream_import_settings");
 
 	fontdata_import_settings = memnew(DynamicFontImportSettingsDialog);
 	gui_base->add_child(fontdata_import_settings);
+	StartupTimeline::mark("editor_ctor dialog: fontdata_import_settings");
 
 	export_template_manager = memnew(ExportTemplateManager);
 	gui_base->add_child(export_template_manager);
+	StartupTimeline::mark("editor_ctor dialog: export_template_manager");
 
 	feature_profile_manager = memnew(EditorFeatureProfileManager);
 	gui_base->add_child(feature_profile_manager);
+	StartupTimeline::mark("editor_ctor dialog: feature_profile_manager");
 
 	build_profile_manager = memnew(EditorBuildProfileManager);
 	gui_base->add_child(build_profile_manager);
+	StartupTimeline::mark("editor_ctor dialog: build_profile_manager");
 
 	feature_profile_manager->connect("current_feature_profile_changed", callable_mp(this, &EditorNode::_feature_profile_changed));
 
 #if !defined(ANDROID_ENABLED) && !defined(WEB_ENABLED)
 	fbx_importer_manager = memnew(FBXImporterManager);
 	gui_base->add_child(fbx_importer_manager);
+	StartupTimeline::mark("editor_ctor dialog: fbx_importer_manager");
 #endif
 
 #ifndef ANDROID_ENABLED
 	android_sdk_manager = memnew(AndroidSDKManager);
 	gui_base->add_child(android_sdk_manager);
+	StartupTimeline::mark("editor_ctor dialog: android_sdk_manager");
 #endif
 
 	warning = memnew(AcceptDialog);
@@ -9559,6 +9647,7 @@ EditorNode::EditorNode() {
 	warning->add_button(TTRC("Copy Text"), true, "copy");
 	warning->connect("custom_action", callable_mp(this, &EditorNode::_copy_warning));
 
+	StartupTimeline::mark("editor_ctor: dialogs done");
 	clear_cache_dialog = memnew(ConfirmationDialog);
 	clear_cache_dialog->set_autowrap(true);
 	clear_cache_dialog->set_text(TTRC("Clear all caches for the current project, including the cache for imported assets, exported assets, shaders, UIDs, scripts, and scene groups. New caches will be built upon restarting or exporting the project.\n\nNote that clearing the cache is almost always a workaround for a bug. If you can consistently reproduce the invalid cache or unexpected behavior that is solved by clearing the cache, please report this bug (\"Help > Report a Bug\") with reproduction steps."));
@@ -9684,21 +9773,30 @@ EditorNode::EditorNode() {
 	file_menu = memnew(PopupMenu);
 	file_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
 	file_menu->connect("about_to_popup", callable_mp(this, &EditorNode::_update_file_menu_opened));
-	_add_to_main_menu(TTRC("File"), file_menu);
+	const bool unity_ui = NoaUIMode::is_unity(); // Godot-Noa: read once; the window parts follow a mode change after a restart.
+	_add_to_main_menu(unity_ui ? TTRC("File") : TTRC("Scene"), file_menu);
 
 	settings_menu = memnew(PopupMenu);
 	settings_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
-	_add_to_main_menu(TTRC("Edit"), settings_menu);
+	if (unity_ui) {
+		_add_to_main_menu(TTRC("Edit"), settings_menu);
+	}
 
 	project_menu = memnew(PopupMenu);
 	project_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
 	_add_to_main_menu(TTRC("Project"), project_menu);
 
-	_build_unity_menus();
+	if (unity_ui) {
+		_build_unity_menus();
+	}
 
 	debug_menu = memnew(PopupMenu);
 	// Options are added and handled by DebuggerEditorPlugin, do not rebuild.
 	_add_to_main_menu(TTRC("Debug"), debug_menu);
+
+	if (!unity_ui) {
+		_add_to_main_menu(TTRC("Editor"), settings_menu);
+	}
 
 	help_menu = memnew(PopupMenu);
 	help_menu->connect(SceneStringName(id_pressed), callable_mp(this, &EditorNode::_menu_option));
@@ -9722,27 +9820,42 @@ EditorNode::EditorNode() {
 	project_title->set_visible(can_expand && menu_type == MENU_TYPE_GLOBAL);
 	left_spacer->add_child(project_title);
 
-	// Unity-style: the Play / Pause / Stop buttons are centered in the title bar.
-	project_run_bar = memnew(EditorRunBar);
-	project_run_bar->set_mouse_filter(Control::MOUSE_FILTER_STOP);
-	title_bar->add_child(project_run_bar);
-	title_bar->set_center_control(project_run_bar);
-	project_run_bar->connect("play_pressed", callable_mp(this, &EditorNode::_project_run_started));
-	project_run_bar->connect("stop_pressed", callable_mp(this, &EditorNode::_project_run_stopped));
-
-	// Spacer to keep the run bar centered.
+	// Spacer to center 2D / 3D / Script buttons (Godot mode) or to keep the run bar centered (Unity mode).
 	right_spacer = memnew(Control);
 	right_spacer->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
 	right_spacer->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	title_bar->add_child(right_spacer);
+
+	project_run_bar = memnew(EditorRunBar);
+	project_run_bar->set_mouse_filter(Control::MOUSE_FILTER_STOP);
+	if (unity_ui) {
+		// Unity-style: the Play / Pause / Stop buttons are centered in the title bar.
+		title_bar->add_child(project_run_bar);
+		title_bar->set_center_control(project_run_bar);
+		title_bar->add_child(right_spacer);
+	} else {
+		title_bar->add_child(right_spacer);
+		title_bar->add_child(project_run_bar);
+	}
+	project_run_bar->connect("play_pressed", callable_mp(this, &EditorNode::_project_run_started));
+	project_run_bar->connect("stop_pressed", callable_mp(this, &EditorNode::_project_run_stopped));
+
+	if (!cmdline_mode) {
+		// Not for command line runs (e.g. exporting): they must not touch the backups of an editor window that is open.
+		scene_recovery = memnew(EditorSceneRecovery);
+		add_child(scene_recovery);
+	}
 
 	right_menu_hb = memnew(HBoxContainer);
 	right_menu_hb->set_mouse_filter(Control::MOUSE_FILTER_STOP);
 	title_bar->add_child(right_menu_hb);
 
-	// The 2D / 3D / Script / Game tabs live on the left, next to the menus.
-	editor_main_screen->get_internal_container()->reparent(left_spacer);
-	left_spacer->move_child(editor_main_screen->get_internal_container(), 0);
+	if (unity_ui) {
+		// The 2D / 3D / Script / Game tabs live on the left, next to the menus.
+		editor_main_screen->get_internal_container()->reparent(left_spacer);
+		left_spacer->move_child(editor_main_screen->get_internal_container(), 0);
+	} else {
+		title_bar->move_child(editor_main_screen->get_internal_container(), left_spacer->get_index());
+	}
 
 	renderer = memnew(OptionButton);
 	renderer->set_flat(true);
@@ -9815,13 +9928,16 @@ EditorNode::EditorNode() {
 	_update_update_spinner();
 
 	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the editor is built.
+	StartupTimeline::mark("editor_ctor: menus and toolbar done");
 	// Instantiate and place editor docks.
 
 	memnew(SceneTreeDock(scene_root, editor_selection, editor_data));
 	editor_dock_manager->add_dock(SceneTreeDock::get_singleton());
+	StartupTimeline::mark("editor_ctor dock: SceneTreeDock");
 
 	memnew(ImportDock);
 	editor_dock_manager->add_dock(ImportDock::get_singleton());
+	StartupTimeline::mark("editor_ctor dock: ImportDock");
 
 	FileSystemDock *filesystem_dock = memnew(FileSystemDock);
 	filesystem_dock->connect("inherit", callable_mp(this, &EditorNode::_inherit_request));
@@ -9830,9 +9946,11 @@ EditorNode::EditorNode() {
 	filesystem_dock->connect("file_removed", callable_mp(this, &EditorNode::_file_removed));
 	get_project_settings()->connect_filesystem_dock_signals(filesystem_dock);
 	editor_dock_manager->add_dock(filesystem_dock);
+	StartupTimeline::mark("editor_ctor dock: FileSystemDock");
 
 	memnew(InspectorDock(editor_data));
 	editor_dock_manager->add_dock(InspectorDock::get_singleton());
+	StartupTimeline::mark("editor_ctor dock: InspectorDock");
 
 	memnew(SignalsDock);
 	editor_dock_manager->add_dock(SignalsDock::get_singleton());
@@ -9842,6 +9960,7 @@ EditorNode::EditorNode() {
 
 	history_dock = memnew(HistoryDock);
 	editor_dock_manager->add_dock(history_dock);
+	StartupTimeline::mark("editor_ctor dock: HistoryDock");
 
 	// Add some offsets to make LEFT_R and RIGHT_L docks wider than minsize.
 	const int dock_hsize = 280;
@@ -9859,6 +9978,7 @@ EditorNode::EditorNode() {
 
 	log = memnew(EditorLog);
 	editor_dock_manager->add_dock(log);
+	StartupTimeline::mark("editor_ctor dock: EditorLog");
 
 	center_split->connect(SceneStringName(resized), callable_mp(this, &EditorNode::_vp_resized));
 
@@ -9866,7 +9986,11 @@ EditorNode::EditorNode() {
 	gui_base->add_child(native_shader_source_visualizer);
 
 	orphan_resources = memnew(OrphanResourcesDialog);
-	gui_base->add_child(orphan_resources);
+	_add_lazy_dialog(orphan_resources);
+
+	streaming_convert_dialog = memnew(GodotNoaStreamingConvertDialog);
+	gui_base->add_child(streaming_convert_dialog);
+	EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &EditorNode::_streaming_convert_auto_pass));
 
 	confirmation = memnew(ConfirmationDialog);
 	confirmation_button = confirmation->add_button(TTRC("Don't Save"), DisplayServer::get_singleton()->get_swap_cancel_ok(), "discard");
@@ -10004,9 +10128,19 @@ EditorNode::EditorNode() {
 
 	gui_base->add_child(project_data_missing);
 
-	add_editor_plugin(memnew(CanvasItemEditorPlugin));
-	add_editor_plugin(memnew(Node3DEditorPlugin));
-	add_editor_plugin(memnew(ScriptEditorPlugin));
+	StartupTimeline::mark("editor_ctor: docks and file dialogs done");
+	{
+		STARTUP_SCOPE(scope_2d, "editor.plugin.CanvasItemEditorPlugin");
+		add_editor_plugin(memnew(CanvasItemEditorPlugin));
+	}
+	{
+		STARTUP_SCOPE(scope_3d, "editor.plugin.Node3DEditorPlugin");
+		add_editor_plugin(memnew(Node3DEditorPlugin));
+	}
+	{
+		STARTUP_SCOPE(scope_script, "editor.plugin.ScriptEditorPlugin");
+		add_editor_plugin(memnew(ScriptEditorPlugin));
+	}
 
 	if (!Engine::get_singleton()->is_recovery_mode_hint()) {
 		add_editor_plugin(get_game_view_plugin());
@@ -10034,9 +10168,18 @@ EditorNode::EditorNode() {
 
 	add_editor_plugin(memnew(AudioBusesEditorPlugin(audio_bus_editor)));
 
+	StartupTimeline::mark("editor_ctor: core plugins done");
 	for (int i = 0; i < EditorPlugins::get_plugin_count(); i++) {
-		add_editor_plugin(EditorPlugins::create(i));
+		const uint64_t plugin_start = StartupTimeline::is_enabled() ? OS::get_singleton()->get_ticks_usec() : 0;
+		EditorPlugin *module_plugin = EditorPlugins::create(i);
+		const String plugin_class = StartupTimeline::is_enabled() ? module_plugin->get_class() : String();
+		add_editor_plugin(module_plugin);
+		if (StartupTimeline::is_enabled()) {
+			const uint64_t plugin_usec = OS::get_singleton()->get_ticks_usec() - plugin_start;
+			StartupTimeline::add("editor.plugin." + plugin_class, plugin_usec, plugin_usec);
+		}
 	}
+	StartupTimeline::mark("editor_ctor: module plugins done");
 
 	for (const StringName &extension_class_name : GDExtensionEditorPlugins::get_extension_classes()) {
 		add_extension_editor_plugin(extension_class_name);
@@ -10125,6 +10268,7 @@ EditorNode::EditorNode() {
 	EditorExport::get_singleton()->add_export_plugin(godot_noa_strip_unused_plugin);
 
 	// Godot-Noa: options for compressing files inside the exported pack.
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::BOOL, GodotNoaCompressFilesPlugin::SETTING_DEFAULT_ON), false);
 	Ref<GodotNoaCompressFilesPlugin> godot_noa_compress_files_plugin;
 	godot_noa_compress_files_plugin.instantiate();
 
@@ -10147,6 +10291,18 @@ EditorNode::EditorNode() {
 	godot_noa_vram_compress_plugin.instantiate();
 
 	EditorExport::get_singleton()->add_export_plugin(godot_noa_vram_compress_plugin);
+
+	// Godot-Noa: points at HDR textures that are stored uncompressed (message only).
+	Ref<GodotNoaHdrHintPlugin> godot_noa_hdr_hint_plugin;
+	godot_noa_hdr_hint_plugin.instantiate();
+
+	EditorExport::get_singleton()->add_export_plugin(godot_noa_hdr_hint_plugin);
+
+	// Godot-Noa: per export preset switch for texture streaming and its memory budget.
+	Ref<GodotNoaTextureStreamingPlugin> godot_noa_texture_streaming_plugin;
+	godot_noa_texture_streaming_plugin.instantiate();
+
+	EditorExport::get_singleton()->add_export_plugin(godot_noa_texture_streaming_plugin);
 
 #ifdef RD_ENABLED
 	Ref<ShaderBakerExportPlugin> shader_baker_export_plugin;
@@ -10300,8 +10456,13 @@ EditorNode::EditorNode() {
 		const String filesystem_key = filesystem_dock->get_effective_layout_key();
 		const String history_key = history_dock->get_effective_layout_key();
 		const String console_key = log->get_effective_layout_key();
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM_L), vformat("%s,%s,%s", filesystem_key, console_key, history_key));
-		default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM_L) + "_selected_tab_idx", 0);
+		if (NoaUIMode::is_unity()) {
+			default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM_L), vformat("%s,%s,%s", filesystem_key, console_key, history_key));
+			default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_BOTTOM_L) + "_selected_tab_idx", 0);
+		} else {
+			default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_LEFT_BR), vformat("%s,%s", filesystem_key, history_key));
+			default_layout->set_value(docks_section, DockTabContainer::get_config_key(EditorDock::DOCK_SLOT_LEFT_BR) + "_selected_tab_idx", 0);
+		}
 	}
 	{
 		const String inspector_key = InspectorDock::get_singleton()->get_effective_layout_key();
@@ -10347,6 +10508,7 @@ EditorNode::EditorNode() {
 		default_layout->set_value(EDITOR_NODE_CONFIG_SECTION, "bottom_panel_offsets", offsets);
 	}
 
+	StartupTimeline::mark("editor_ctor: resource plugins and layout done");
 	UnityShortcutPreset::apply();
 
 	// Editor-only hiding of nodes (H / Shift+H).
@@ -10355,9 +10517,58 @@ EditorNode::EditorNode() {
 	hidden_nodes->connect("hidden_changed", callable_mp(this, &EditorNode::_editor_hidden_changed));
 
 	_update_layouts_menu();
+	StartupTimeline::mark("editor_ctor: done");
+	if (StartupTimeline::is_enabled()) {
+		struct Counter {
+			static int count(Node *p_node) {
+				int c = 1;
+				for (int i = 0; i < p_node->get_child_count(true); i++) {
+					c += count(p_node->get_child(i, true));
+				}
+				return c;
+			}
+		};
+		HashMap<String, int> per_class;
+		HashMap<String, int> instances;
+		int total = 0;
+		for (int i = 0; i < gui_base->get_child_count(true); i++) {
+			Node *child = gui_base->get_child(i, true);
+			const int c = Counter::count(child);
+			per_class[child->get_class()] += c;
+			instances[child->get_class()]++;
+			total += c;
+		}
+		for (const KeyValue<String, int> &E : per_class) {
+			if (E.value >= 100) {
+				StartupTimeline::note("nodes." + E.key, vformat("%d nodes in %d", E.value, instances[E.key]));
+			}
+		}
+		StartupTimeline::note("nodes.gui_base_total", itos(total));
+		StartupTimeline::note("nodes.editor_node_total", itos(Counter::count(this)));
+	}
+}
+
+void EditorNode::_add_lazy_dialog(Window *p_dialog) {
+	// Not added to the tree: a dialog's widgets cost about 0.1 ms per node to enter it, which the user waits for at start.
+	lazy_dialogs.push_back(p_dialog);
+}
+
+void EditorNode::ensure_dialog_in_tree(Window *p_dialog) {
+	if (!p_dialog || p_dialog->is_inside_tree() || p_dialog->get_parent()) {
+		return;
+	}
+	STARTUP_SCOPE(lazy_scope, "editor.lazy_dialog.enter_tree");
+	gui_base->add_child(p_dialog);
 }
 
 EditorNode::~EditorNode() {
+	for (Window *dialog : lazy_dialogs) {
+		if (!dialog->get_parent()) {
+			memdelete(dialog);
+		}
+	}
+	lazy_dialogs.clear();
+
 	if (blazium_module_menu) {
 		memdelete(blazium_module_menu);
 		blazium_module_menu = nullptr;

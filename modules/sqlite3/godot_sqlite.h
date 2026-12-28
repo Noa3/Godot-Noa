@@ -270,6 +270,7 @@ public:
 
 protected:
 	void _configure_hooks();
+	void _discard_failed_handle();
 	static void _bind_methods();
 
 public:

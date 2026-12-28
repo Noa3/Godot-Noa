@@ -1,0 +1,337 @@
+/**************************************************************************/
+/*  surface_state_shaders.h                                               */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+// Godot-Noa: compute shaders and the material include of the surface state map. All of it is written for this module.
+
+static const char *SURFACE_STATE_COMMON_GLSL = R"(
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+ivec2 wrap_cell(ivec2 c, int size) {
+	return ivec2(((c.x % size) + size) % size, ((c.y % size) + size) % size);
+}
+)";
+
+// Events that change the state of cells in place: stamp, wet, clear.
+static const char *SURFACE_STATE_EVENT_GLSL = R"(
+layout(rgba16f, set = 0, binding = 0) uniform coherent image2D img_a;
+layout(rgba16f, set = 0, binding = 1) uniform coherent image2D img_b;
+
+layout(push_constant, std430) uniform Params {
+	ivec2 rect_min;
+	ivec2 rect_size;
+	int size;
+	int mode; // 0 stamp, 1 wet, 2 clear
+	float cell;
+	float pad;
+	vec4 p0; // stamp: centre x, centre z, yaw, pattern | wet: centre x, centre z, radius, amount
+	vec4 p1; // stamp: half length, half width, depth, compaction
+	vec4 p2; // stamp: mud, flatten, moisture, lip
+	vec4 p3; // stamp: tread period, tread depth share, tread phase, softness
+}
+pc;
+
+// Returns how far a point is inside the shape (1 at the middle, 0 at and beyond the edge) and writes the distance
+// measure rr (1 at the edge). `e` is the position in units of the half sizes.
+float shape_weight(vec2 e, int pattern, float soft, out float rr) {
+	if (pattern == 1) {
+		rr = max(abs(e.x), abs(e.y));
+	} else if (pattern == 2) {
+		float rf = length((e - vec2(0.30, 0.0)) / vec2(0.70, 0.96));
+		float rh = length((e - vec2(-0.74, 0.0)) / vec2(0.24, 0.70));
+		rr = min(rf, rh);
+	} else {
+		rr = length(e);
+	}
+	return 1.0 - smoothstep(1.0 - soft, 1.0, rr);
+}
+
+void main() {
+	ivec2 g = ivec2(gl_GlobalInvocationID.xy);
+	if (g.x >= pc.rect_size.x || g.y >= pc.rect_size.y) {
+		return;
+	}
+	ivec2 c = pc.rect_min + g;
+	ivec2 t = wrap_cell(c, pc.size);
+	vec4 a = imageLoad(img_a, t);
+	vec4 b = imageLoad(img_b, t);
+	vec2 wp = (vec2(c) + 0.5) * pc.cell;
+
+	if (pc.mode == 2) {
+		a = vec4(0.0);
+		b = vec4(0.0, 0.0, 1.0, 0.0);
+	} else if (pc.mode == 1) {
+		float r = length(wp - pc.p0.xy) / max(pc.p0.z, 1e-4);
+		float w = 1.0 - smoothstep(0.6, 1.0, r);
+		a.g = max(a.g, clamp(pc.p0.w, 0.0, 1.0) * w);
+	} else {
+		float yaw = pc.p0.z;
+		vec2 d = wp - pc.p0.xy;
+		float cs = cos(yaw);
+		float sn = sin(yaw);
+		// Local axes: x along the print's length, y across.
+		vec2 l = vec2(d.x * cs + d.y * sn, -d.x * sn + d.y * cs);
+		vec2 e = l / max(pc.p1.xy, vec2(1e-4));
+		float rr;
+		float soft = clamp(pc.p3.w, 0.02, 1.0);
+		float w = shape_weight(e, int(pc.p0.w + 0.5), soft, rr);
+		float depth = pc.p1.z;
+		// Tread: bars across the print (boot) or herringbone (tyre). Too fine for this level's cells: faded out.
+		float period = max(pc.p3.x, 1e-4);
+		float bar = 0.0;
+		if (pc.p3.y > 0.0) {
+			float along = l.x + pc.p3.z;
+			if (int(pc.p0.w + 0.5) == 1) {
+				along += abs(l.y) * 0.6;
+			}
+			bar = step(0.5, fract(along / period));
+		}
+		float resolvable = smoothstep(1.0, 2.0, period / pc.cell);
+		float tread = pc.p3.y * bar * resolvable * smoothstep(0.0, 0.5, w);
+		float target = -depth * w * (1.0 - tread);
+		float lip = smoothstep(1.0, 1.12, rr) * (1.0 - smoothstep(1.12, 1.4, rr)) * pc.p2.w * depth;
+		if (w > 0.001) {
+			a.r = min(a.r, target);
+			float moist_old = a.g;
+			a.g = max(a.g, clamp(pc.p2.z, 0.0, 1.0) * w);
+			b.r = max(b.r, pc.p1.w * w);
+			// Mud forms where the ground was wet before this print.
+			b.g = max(b.g, pc.p2.x * w * clamp(moist_old * 1.5, 0.0, 1.0));
+			b.b = min(b.b, 1.0 - clamp(pc.p2.y, 0.0, 1.0) * w);
+			b.a = w > 0.1 ? 0.0 : b.a;
+		} else if (lip > 1e-6 && a.r > -0.25 * depth) {
+			a.r = max(a.r, lip);
+		}
+	}
+	imageStore(img_a, t, a);
+	imageStore(img_b, t, b);
+}
+)";
+
+// Time step: rain, drying, water running to low places, recovery of loose ground, plants standing up.
+static const char *SURFACE_STATE_STEP_GLSL = R"(
+layout(rgba16f, set = 0, binding = 0) uniform restrict readonly image2D a_in;
+layout(rgba16f, set = 0, binding = 1) uniform restrict writeonly image2D a_out;
+layout(rgba16f, set = 0, binding = 2) uniform restrict image2D img_b;
+
+layout(push_constant, std430) uniform Params {
+	int size;
+	float dt;
+	float rain; // 0..1 intensity
+	float rain_depth_rate; // metres of water per second at intensity 1
+	float dry_rate; // moisture lost per second
+	float evaporation; // metres of standing water lost per second
+	float flow; // 0..0.5, share of the height difference that moves per step
+	float recover; // per second, loose ground fills its prints
+	float regrow; // per second, plants stand up
+	float pad0;
+	float pad1;
+	float pad2;
+}
+pc;
+
+void main() {
+	ivec2 t = ivec2(gl_GlobalInvocationID.xy);
+	if (t.x >= pc.size || t.y >= pc.size) {
+		return;
+	}
+	vec4 a = imageLoad(a_in, t);
+	vec4 b = imageLoad(img_b, t);
+
+	// Standing water: outflow to lower neighbours, inflow from higher ones (mass is conserved).
+	float total = a.r + a.b;
+	float out_w = 0.0;
+	float in_w = 0.0;
+	const ivec2 offs[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+	for (int i = 0; i < 4; i++) {
+		vec4 n = imageLoad(a_in, wrap_cell(t + offs[i], pc.size));
+		float total_n = n.r + n.b;
+		out_w += clamp(pc.flow * (total - total_n), 0.0, a.b * 0.25);
+		in_w += clamp(pc.flow * (total_n - total), 0.0, n.b * 0.25);
+	}
+	float water = max(a.b - out_w + in_w, 0.0);
+
+	// Rain wets the surface and, once it is soaked, adds standing water.
+	float m = a.g;
+	m += pc.rain * pc.dt * 0.5 * (1.0 - m);
+	if (m > 0.85) {
+		water += pc.rain * pc.dt * pc.rain_depth_rate;
+	}
+	water = max(water - pc.evaporation * pc.dt, 0.0);
+	if (water > 1e-4) {
+		m = 1.0;
+	} else {
+		m = max(m - pc.dry_rate * pc.dt * (1.0 - 0.5 * b.r), 0.0);
+	}
+
+	// Loose ground (low compaction) slowly fills its prints; mud dries with the ground.
+	float disp = a.r;
+	disp += (0.0 - disp) * min(pc.recover * pc.dt * (1.0 - b.r), 1.0);
+	float mud = b.g;
+	if (m < 0.3) {
+		mud = max(mud - pc.dry_rate * pc.dt * 0.5, 0.0);
+	}
+	b.g = mud;
+	b.b = min(b.b + pc.regrow * pc.dt, 1.0);
+	b.a = b.a + pc.dt;
+
+	imageStore(a_out, t, vec4(disp, m, water, a.a));
+	imageStore(img_b, t, b);
+}
+)";
+
+// The include for materials. It is saved by the developer next to the shader (see SurfaceStateMap.save_shader_include).
+static const char *SURFACE_STATE_INCLUDE = R"(// Surface state map: reads what the SurfaceStateMap node keeps about the ground (prints, wetness, water, mud).
+// Usage in a spatial shader:
+//   #include "res://surface_state.gdshaderinc"
+//   void fragment() {
+//       vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+//       SurfaceState s = sample_surface_state(wp);
+//       apply_surface_state(s, ALBEDO, ROUGHNESS);
+//       NORMAL = surface_state_normal(NORMAL, wp, s, VIEW_MATRIX);
+//   }
+// Without a SurfaceStateMap node in the scene `s.weight` is 0 and nothing changes.
+
+global uniform sampler2D surface_state_a0 : filter_linear, repeat_enable;
+global uniform sampler2D surface_state_b0 : filter_linear, repeat_enable;
+global uniform sampler2D surface_state_a1 : filter_linear, repeat_enable;
+global uniform sampler2D surface_state_b1 : filter_linear, repeat_enable;
+// x, y: centre of the window in metres (world x and z); z: size of the window in metres; w: 1 when the level is in use.
+global uniform vec4 surface_state_coarse;
+global uniform vec4 surface_state_fine;
+
+struct SurfaceState {
+	float weight; // 0 outside the map (or without one), 1 inside
+	float displacement; // metres, negative = pressed in
+	float moisture; // 0..1
+	float water; // metres of standing water
+	float snow; // metres
+	float compaction; // 0..1
+	float mud; // 0..1
+	float stand; // 1 = plants upright, 0 = flat
+	float cell; // size of one texel in metres in the level that was read
+	float age; // seconds since the last print
+};
+
+float surface_state_level_weight(vec4 level, vec2 xz) {
+	float half_size = level.z * 0.5;
+	vec2 d = abs(xz - level.xy) / max(half_size, 1e-4);
+	float edge = max(d.x, d.y);
+	return level.w * (1.0 - smoothstep(0.85, 1.0, edge));
+}
+
+SurfaceState sample_surface_state(vec3 wp) {
+	SurfaceState s;
+	s.weight = 0.0;
+	s.displacement = 0.0;
+	s.moisture = 0.0;
+	s.water = 0.0;
+	s.snow = 0.0;
+	s.compaction = 0.0;
+	s.mud = 0.0;
+	s.stand = 1.0;
+	s.cell = 1.0;
+	s.age = 0.0;
+	float wf = surface_state_level_weight(surface_state_fine, wp.xz);
+	float wc = surface_state_level_weight(surface_state_coarse, wp.xz);
+	vec4 a;
+	vec4 b;
+	if (wf > 0.0) {
+		vec2 uv = wp.xz / surface_state_fine.z;
+		a = textureLod(surface_state_a1, uv, 0.0);
+		b = textureLod(surface_state_b1, uv, 0.0);
+		s.weight = wf;
+		s.cell = surface_state_fine.z / float(textureSize(surface_state_a1, 0).x);
+	} else if (wc > 0.0) {
+		vec2 uv = wp.xz / surface_state_coarse.z;
+		a = textureLod(surface_state_a0, uv, 0.0);
+		b = textureLod(surface_state_b0, uv, 0.0);
+		s.weight = wc;
+		s.cell = surface_state_coarse.z / float(textureSize(surface_state_a0, 0).x);
+	} else {
+		return s;
+	}
+	s.displacement = a.r;
+	s.moisture = a.g;
+	s.water = a.b;
+	s.snow = a.a;
+	s.compaction = b.r;
+	s.mud = b.g;
+	s.stand = b.b;
+	s.age = b.a;
+	return s;
+}
+
+// Darkens wet ground, turns muddy ground brown, makes standing water mirror-like.
+void apply_surface_state(SurfaceState s, inout vec3 albedo, inout float roughness) {
+	float wet = s.weight * smoothstep(0.0, 0.8, s.moisture);
+	albedo *= mix(1.0, 0.62, wet);
+	roughness = mix(roughness, roughness * 0.55, wet);
+	float mud = s.weight * s.mud;
+	albedo = mix(albedo, albedo * vec3(0.55, 0.45, 0.35), mud);
+	roughness = mix(roughness, 0.35, mud * 0.6);
+	float compacted = s.weight * s.compaction;
+	albedo *= mix(1.0, 0.9, compacted);
+	float water = s.weight * smoothstep(0.0005, 0.004, s.water);
+	albedo = mix(albedo, albedo * 0.45, water);
+	roughness = mix(roughness, 0.04, water);
+}
+
+// Normal of the pressed-in ground, in view space. `base` is the surface's own normal in view space; this is exact for
+// ground that faces up (the usual case for prints) and a good approximation for gentle slopes.
+vec3 surface_state_normal(vec3 base, vec3 wp, SurfaceState s, mat4 view_matrix) {
+	if (s.weight <= 0.0) {
+		return base;
+	}
+	float e = s.cell;
+	bool fine = surface_state_level_weight(surface_state_fine, wp.xz) > 0.0;
+	float hx0;
+	float hx1;
+	float hz0;
+	float hz1;
+	if (fine) {
+		hx0 = textureLod(surface_state_a1, (wp.xz - vec2(e, 0.0)) / surface_state_fine.z, 0.0).r;
+		hx1 = textureLod(surface_state_a1, (wp.xz + vec2(e, 0.0)) / surface_state_fine.z, 0.0).r;
+		hz0 = textureLod(surface_state_a1, (wp.xz - vec2(0.0, e)) / surface_state_fine.z, 0.0).r;
+		hz1 = textureLod(surface_state_a1, (wp.xz + vec2(0.0, e)) / surface_state_fine.z, 0.0).r;
+	} else {
+		hx0 = textureLod(surface_state_a0, (wp.xz - vec2(e, 0.0)) / surface_state_coarse.z, 0.0).r;
+		hx1 = textureLod(surface_state_a0, (wp.xz + vec2(e, 0.0)) / surface_state_coarse.z, 0.0).r;
+		hz0 = textureLod(surface_state_a0, (wp.xz - vec2(0.0, e)) / surface_state_coarse.z, 0.0).r;
+		hz1 = textureLod(surface_state_a0, (wp.xz + vec2(0.0, e)) / surface_state_coarse.z, 0.0).r;
+	}
+	vec3 world_n = normalize(vec3(-(hx1 - hx0) / (2.0 * e), 1.0, -(hz1 - hz0) / (2.0 * e)));
+	vec3 view_n = normalize((view_matrix * vec4(world_n, 0.0)).xyz);
+	return normalize(mix(base, view_n, s.weight));
+}
+)";

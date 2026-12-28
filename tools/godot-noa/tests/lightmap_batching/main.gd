@@ -135,14 +135,31 @@ func _ready() -> void:
 			data.lightmap_textures = [tex]
 			for i in range(from, to):
 				data.add_user(gi.get_path_to(meshes_all[i]), Rect2(0, 0, 1, 1), i - from, -1)
+			# bounds=1: give the lightmap real bounds (needs one probe point), as a bake with probes does.
+			if int(_arg("bounds", "1")) == 1:
+				var box := AABB()
+				var first := true
+				for i in range(from, to):
+					var mi := meshes_all[i]
+					var wb: AABB = mi.global_transform * mi.mesh.get_aabb()
+					box = wb if first else box.merge(wb)
+					first = false
+				var sh := PackedColorArray()
+				for k in 9:
+					sh.append(Color(0, 0, 0, 0))
+				data.set("probe_data", {"bounds": box, "interior": true, "points": PackedVector3Array([box.get_center()]), "sh": sh, "tetrahedra": PackedInt32Array(), "bsp": PackedInt32Array(), "baked_exposure": 1.0})
 			gi.light_data = data
 	var sun := DirectionalLight3D.new()
 	sun.light_bake_mode = Light3D.BAKE_STATIC
 	sun.shadow_enabled = int(_arg("shadows", "0")) == 1
 	add_child(sun)
 	var cam := Camera3D.new()
-	cam.position = Vector3(25, 60, 60)
-	cam.look_at_from_position(cam.position, Vector3(25, 0, 20))
+	var cpos := Vector3(25, 60, 60)
+	var look := Vector3(25, 0, 20)
+	if _arg("cam", "") == "room0":
+		cpos = Vector3(0, 6, 0)
+		look = Vector3(8, 0, 8)
+	cam.look_at_from_position(cpos, look)
 	cam.far = 500
 	add_child(cam)
 	cam.current = true

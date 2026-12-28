@@ -141,6 +141,14 @@ void RenderForwardClustered::RenderBufferDataForwardClustered::ensure_fsr2(Rende
 	}
 }
 
+#ifndef FSR3_DISABLED
+void RenderForwardClustered::RenderBufferDataForwardClustered::ensure_fsr3(RendererRD::FSR3Effect *effect) {
+	if (fsr3_context == nullptr) {
+		fsr3_context = effect->create_context(render_buffers->get_internal_size(), render_buffers->get_target_size());
+	}
+}
+#endif // FSR3_DISABLED
+
 void RenderForwardClustered::RenderBufferDataForwardClustered::ensure_dlss(RendererRD::DLSSEffect *effect) {
 	if (dlss_context == nullptr) {
 		dlss_context = effect->create_context(render_buffers->get_internal_size(), render_buffers->get_target_size());
@@ -202,6 +210,13 @@ void RenderForwardClustered::RenderBufferDataForwardClustered::free_data() {
 		memdelete(fsr2_context);
 		fsr2_context = nullptr;
 	}
+
+#ifndef FSR3_DISABLED
+	if (fsr3_context) {
+		memdelete(fsr3_context);
+		fsr3_context = nullptr;
+	}
+#endif // FSR3_DISABLED
 
 #ifdef METAL_MFXTEMPORAL_ENABLED
 	if (mfx_temporal_context) {
@@ -1366,15 +1381,13 @@ void RenderForwardClustered::_setup_lightmaps(const RenderDataRD *p_render_data,
 	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
 
 	scene_state.lightmaps_used = 0;
-	for (int i = 0; i < (int)p_lightmaps.size(); i++) {
-		if (i >= (int)scene_state.max_lightmaps) {
-			break;
-		}
-
-		RID lightmap = light_storage->lightmap_instance_get_lightmap(p_lightmaps[i]);
+	LocalVector<RID> selected_lightmaps;
+	light_storage->select_nearest_lightmaps(p_lightmaps, p_cam_transform.origin, scene_state.max_lightmaps, selected_lightmaps);
+	for (int i = 0; i < (int)selected_lightmaps.size(); i++) {
+		RID lightmap = light_storage->lightmap_instance_get_lightmap(selected_lightmaps[i]);
 
 		// Transform (for directional lightmaps).
-		Basis to_lm = light_storage->lightmap_instance_get_transform(p_lightmaps[i]).basis.inverse() * p_cam_transform.basis;
+		Basis to_lm = light_storage->lightmap_instance_get_transform(selected_lightmaps[i]).basis.inverse() * p_cam_transform.basis;
 		to_lm = to_lm.inverse().transposed(); //will transform normals
 		RendererRD::MaterialStorage::store_transform_3x3(to_lm, scene_state.lightmaps[i].normal_xform_and_specular_intensity);
 
@@ -1392,7 +1405,7 @@ void RenderForwardClustered::_setup_lightmaps(const RenderDataRD *p_render_data,
 			scene_state.lightmaps[i].exposure_normalization = enf / baked_exposure;
 		}
 
-		scene_state.lightmap_ids[i] = p_lightmaps[i];
+		scene_state.lightmap_ids[i] = selected_lightmaps[i];
 		scene_state.lightmap_has_sh[i] = light_storage->lightmap_uses_spherical_harmonics(lightmap);
 
 		float &specular_intensity = scene_state.lightmaps[i].normal_xform_and_specular_intensity[3];
@@ -1964,6 +1977,10 @@ RenderForwardClustered::Scale3DMode RenderForwardClustered::_resolve_scale_3d_mo
 			return SCALE_3D_FSR2;
 		case RSE::VIEWPORT_SCALING_3D_MODE_DLSS:
 			return SCALE_3D_DLSS;
+#ifndef FSR3_DISABLED
+		case RSE::VIEWPORT_SCALING_3D_MODE_FSR3:
+			return SCALE_3D_FSR3;
+#endif // FSR3_DISABLED
 		case RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN: {
 			UpscalerRegistry *registry = UpscalerRegistry::get_singleton();
 			if (registry && registry->get_active_plugin().is_valid() && plugin_upscaler_effect) {
@@ -1981,6 +1998,15 @@ RenderForwardClustered::Scale3DMode RenderForwardClustered::_resolve_scale_3d_mo
 		default:
 			return SCALE_3D_NONE;
 	}
+}
+
+bool RenderForwardClustered::_plugin_supports_ray_reconstruction() const {
+	UpscalerRegistry *registry = UpscalerRegistry::get_singleton();
+	if (!registry) {
+		return false;
+	}
+	Ref<UpscalerPlugin> plugin = registry->get_active_plugin();
+	return plugin.is_valid() && plugin->get_features().has_flag(UpscalerPlugin::FEATURE_RAY_RECONSTRUCTION);
 }
 
 void RenderForwardClustered::_render_3d_upscaling(const RenderDataRD *p_render_data, Scale3DMode p_scale_type, bool p_using_taa, double p_time_step, const DLSSRRGuideBuffers &p_dlss_rr) {
@@ -2093,6 +2119,65 @@ void RenderForwardClustered::_render_3d_upscaling(const RenderDataRD *p_render_d
 			rb->set_upscaler_ready(dlss_effect->is_ready(rb_data->get_dlss_context()));
 			dlss_effect->upscale(params);
 		}
+#ifndef FSR3_DISABLED
+	} else if (p_scale_type == SCALE_3D_FSR3) {
+		if (fsr3_effect == nullptr) {
+			fsr3_effect = memnew(RendererRD::FSR3Effect);
+		}
+		rb_data->ensure_fsr3(fsr3_effect);
+
+		RendererRD::FSR3Context *fsr3_context = rb_data->get_fsr3_context();
+		if (fsr3_context == nullptr) {
+			// The context could not be created, so there is nothing that could upscale the image.
+			rb->set_upscaler_ready(false);
+			return;
+		}
+
+		RID exposure;
+		if (RSG::camera_attributes->camera_attributes_uses_auto_exposure(p_render_data->camera_attributes)) {
+			exposure = luminance->get_current_luminance_buffer(rb);
+		}
+
+		RD::get_singleton()->draw_command_begin_label("FSR3");
+		RENDER_TIMESTAMP("FSR3");
+
+		for (uint32_t v = 0; v < rb->get_view_count(); v++) {
+			real_t fov = p_render_data->scene_data->cam_projection.get_fov();
+			real_t aspect = p_render_data->scene_data->cam_projection.get_aspect();
+			real_t fovy = p_render_data->scene_data->cam_projection.get_fovy(fov, 1.0 / aspect);
+			Vector2 jitter = p_render_data->scene_data->taa_jitter * Vector2(rb->get_internal_size()) * 0.5f;
+			RendererRD::FSR3Effect::Parameters params;
+			params.context = fsr3_context;
+			params.internal_size = rb->get_internal_size();
+			params.sharpness = CLAMP(1.0f - (rb->get_fsr_sharpness() / 2.0f), 0.0f, 1.0f);
+			params.color = rb->get_internal_texture(v);
+			params.depth = rb->get_depth_texture(v);
+			params.velocity = rb->get_velocity_buffer(false, v);
+			params.reactive = rb->get_internal_texture_reactive(v);
+			params.exposure = exposure;
+			params.output = rb->get_upscaled_texture(v);
+			params.z_near = p_render_data->scene_data->z_near;
+			params.z_far = p_render_data->scene_data->z_far;
+			params.fovy = fovy;
+			params.jitter = jitter;
+			params.delta_time = float(p_time_step);
+			params.reset_accumulation = false; // FIXME: The engine does not provide a way to reset the accumulation.
+
+			Projection correction;
+			correction.set_depth_correction(true, true, false);
+
+			const Projection &prev_proj = p_render_data->scene_data->prev_cam_projection;
+			const Projection &cur_proj = p_render_data->scene_data->cam_projection;
+			const Transform3D &prev_transform = p_render_data->scene_data->prev_cam_transform;
+			const Transform3D &cur_transform = p_render_data->scene_data->cam_transform;
+			params.reprojection = (correction * prev_proj) * prev_transform.affine_inverse() * cur_transform * (correction * cur_proj).inverse();
+
+			rb->set_upscaler_ready(true);
+			fsr3_effect->upscale(params);
+		}
+
+		RD::get_singleton()->draw_command_end_label();
+#endif // FSR3_DISABLED
 	} else if (p_scale_type == SCALE_3D_PLUGIN) {
 		Ref<UpscalerPlugin> plugin = UpscalerRegistry::get_singleton()->get_active_plugin();
 		RENDER_TIMESTAMP("Upscaler Plugin");
@@ -3949,8 +4034,8 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 		for (uint32_t i = 0; i < scene_state.max_lightmaps * 2; i++) {
 			uint32_t current_lightmap_index = i < scene_state.max_lightmaps ? i : i - scene_state.max_lightmaps;
 
-			if (p_render_data && current_lightmap_index < p_render_data->lightmaps->size()) {
-				RID base = light_storage->lightmap_instance_get_lightmap((*p_render_data->lightmaps)[current_lightmap_index]);
+			if (p_render_data && current_lightmap_index < scene_state.lightmaps_used) {
+				RID base = light_storage->lightmap_instance_get_lightmap(scene_state.lightmap_ids[current_lightmap_index]);
 				RID texture;
 
 				if (i < scene_state.max_lightmaps) {
@@ -5940,6 +6025,13 @@ RenderForwardClustered::~RenderForwardClustered() {
 		memdelete(fsr2_effect);
 		fsr2_effect = nullptr;
 	}
+
+#ifndef FSR3_DISABLED
+	if (fsr3_effect) {
+		memdelete(fsr3_effect);
+		fsr3_effect = nullptr;
+	}
+#endif // FSR3_DISABLED
 
 	if (motion_vectors_store) {
 		memdelete(motion_vectors_store);

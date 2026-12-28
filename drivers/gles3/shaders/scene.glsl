@@ -525,6 +525,18 @@ uniform highp vec3 compressed_aabb_position;
 uniform highp vec3 compressed_aabb_size;
 uniform highp vec4 uv_scale;
 uniform highp uint instance_offset;
+
+#ifdef USE_LIGHTMAP
+// The lightmap slice and UV rect come from uniforms, or, for a run of objects drawn together (see
+// RasterizerSceneGLES3::_render_list_template), from the per instance data, and go to the fragment shader as flat values.
+uniform lowp uint lightmap_slice;
+uniform highp vec4 lightmap_uv_scale;
+#ifdef USE_INSTANCING
+uniform bool lightmap_instanced;
+#endif
+flat out highp vec4 lightmap_uv_scale_interp;
+flat out highp uint lightmap_slice_interp;
+#endif
 uniform highp uint layer_mask;
 
 #if defined(RENDER_MOTION_VECTORS)
@@ -996,6 +1008,16 @@ void main() {
 	vec4 clip_position;
 #endif // defined(RENDER_MOTION_VECTORS)
 
+#ifdef USE_INSTANCING
+	highp uvec4 main_instance_color_custom_data = instance_color_custom_data;
+#ifdef USE_LIGHTMAP
+	if (lightmap_instanced) {
+		// The slot holds the lightmap data of the object. Color and custom data are the defaults, as for any run of objects.
+		main_instance_color_custom_data = uvec4(0x3C003C00u, 0x3C003C00u, 0u, 0u);
+	}
+#endif
+#endif
+
 	vertex_shader(vertex_angle_attrib,
 			compressed_aabb_size,
 			compressed_aabb_position,
@@ -1004,7 +1026,7 @@ void main() {
 			scene_data_block.data,
 #ifdef USE_INSTANCING
 			instance_xform0, instance_xform1, instance_xform2,
-			instance_color_custom_data,
+			main_instance_color_custom_data,
 #endif
 #ifdef NORMAL_USED
 			axis_tangent_attrib,
@@ -1025,6 +1047,21 @@ void main() {
 #endif
 			uv_scale,
 			clip_position);
+
+#ifdef USE_LIGHTMAP
+#ifdef USE_INSTANCING
+	if (lightmap_instanced) {
+		// The three low bits of each float of the UV rect hold the slice, see RasterizerSceneGLES3::_pack_lightmap_instance.
+		uvec4 packed_lightmap = instance_color_custom_data;
+		lightmap_slice_interp = (packed_lightmap.x & 7u) | ((packed_lightmap.y & 7u) << 3u) | ((packed_lightmap.z & 7u) << 6u) | ((packed_lightmap.w & 7u) << 9u);
+		lightmap_uv_scale_interp = uintBitsToFloat(packed_lightmap & uvec4(0xFFFFFFF8u));
+	} else
+#endif
+	{
+		lightmap_slice_interp = lightmap_slice;
+		lightmap_uv_scale_interp = lightmap_uv_scale;
+	}
+#endif
 
 	gl_Position = clip_position;
 }
@@ -1527,8 +1564,8 @@ float sample_shadow(highp sampler2DShadow shadow, float shadow_pixel_size, vec4 
 #ifdef USE_LIGHTMAP
 uniform mediump sampler2DArray lightmap_textures; //texunit:-4
 uniform lowp sampler2DArray shadowmask_textures; //texunit:-5
-uniform lowp uint lightmap_slice;
-uniform highp vec4 lightmap_uv_scale;
+flat in highp vec4 lightmap_uv_scale_interp;
+flat in highp uint lightmap_slice_interp;
 uniform float lightmap_exposure_normalization;
 uniform uint lightmap_shadowmask_mode;
 
@@ -2795,8 +2832,8 @@ void main() {
 #ifdef USE_LIGHTMAP
 	{
 		vec3 uvw;
-		uvw.xy = uv2 * lightmap_uv_scale.zw + lightmap_uv_scale.xy;
-		uvw.z = float(lightmap_slice);
+		uvw.xy = uv2 * lightmap_uv_scale_interp.zw + lightmap_uv_scale_interp.xy;
+		uvw.z = float(lightmap_slice_interp);
 
 #ifdef USE_SH_LIGHTMAP
 		uvw.z *= 4.0; // SH textures use 4 times more data.
@@ -3191,8 +3228,8 @@ void main() {
 
 	if (lightmap_shadowmask_mode != SHADOWMASK_MODE_NONE) {
 		vec3 uvw;
-		uvw.xy = uv2 * lightmap_uv_scale.zw + lightmap_uv_scale.xy;
-		uvw.z = float(lightmap_slice);
+		uvw.xy = uv2 * lightmap_uv_scale_interp.zw + lightmap_uv_scale_interp.xy;
+		uvw.z = float(lightmap_slice_interp);
 
 #ifdef LIGHTMAP_BICUBIC_FILTER
 		shadowmask = textureArray_bicubic(shadowmask_textures, uvw, lightmap_texture_size).x;

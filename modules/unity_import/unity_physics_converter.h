@@ -70,6 +70,7 @@ public:
 		CLASS_SPHERE_COLLIDER = 135,
 		CLASS_CAPSULE_COLLIDER = 136,
 		CLASS_CHARACTER_CONTROLLER = 143,
+		CLASS_WHEEL_COLLIDER = 146,
 	};
 
 	// Classes that convert_3d() / convert_hinge_joint() handle.
@@ -124,6 +125,16 @@ public:
 	// Returns a HingeJoint3D that is meant to be a child of the object's RigidBody3D (node_a is "..").
 	// r_connected_body is the file id of the connected Rigidbody component, or 0 for "connected to the world".
 	Node3D *convert_hinge_joint(const UnityYAML::Document &p_joint, int64_t &r_connected_body);
+
+	// Converts a WheelCollider to a WheelCollider3D of the optional Vehicle Kit package (vehicle_kit). The returned
+	// node is meant to be a child of the object's node. Without the package it is a plain Node3D: the values are
+	// kept in the meta "unity_wheel_collider" and a warning says that the package is missing. p_has_body: a
+	// Rigidbody was found on this object or above it.
+	Node3D *convert_wheel_collider(const UnityYAML::Document &p_wheel, const String &p_name, bool p_has_body);
+
+	// Script paths of the Vehicle Kit package (the tests point them at their own scripts).
+	static String wheel_collider_script;
+	static String wheel_friction_script;
 
 	// p_scale is the GameObject's scale (Unity colliders are scaled with the object).
 	Result2D convert_2d(const Vector<const UnityYAML::Document *> &p_components, const String &p_name, int p_layer, const Vector2 &p_scale, const Space2D &p_space, bool p_compound_child);

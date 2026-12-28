@@ -33,7 +33,9 @@
 #include "unity_project.h"
 
 #include "core/config/engine.h"
+#include "core/io/resource_loader.h"
 #include "core/math/geometry_2d.h"
+#include "core/object/script_language.h"
 #include "scene/2d/physics/area_2d.h"
 #include "scene/2d/physics/collision_polygon_2d.h"
 #include "scene/2d/physics/collision_shape_2d.h"
@@ -105,6 +107,7 @@ bool UnityPhysicsConverter::is_handled_3d_class(int p_class_id) {
 		case CLASS_SPHERE_COLLIDER:
 		case CLASS_CAPSULE_COLLIDER:
 		case CLASS_CHARACTER_CONTROLLER:
+		case CLASS_WHEEL_COLLIDER:
 			return true;
 		default:
 			return false;
@@ -479,6 +482,103 @@ Node3D *UnityPhysicsConverter::convert_hinge_joint(const UnityYAML::Document &p_
 		_warn("HingeJoint break force/torque was not converted (joints do not break in Godot).");
 	}
 	return joint;
+}
+
+// ---------------------------------------------------------------------------------------------
+// WheelCollider
+// ---------------------------------------------------------------------------------------------
+
+String UnityPhysicsConverter::wheel_collider_script = "res://addons/vehicle_kit/wheel_collider_3d.gd";
+String UnityPhysicsConverter::wheel_friction_script = "res://addons/vehicle_kit/wheel_friction_curve.gd";
+
+namespace {
+
+// One WheelFrictionCurve as a dictionary with the kit's property names (Unity's defaults for missing values).
+Dictionary read_friction_curve(const Variant &p_curve, bool p_forward) {
+	Dictionary d;
+	if (p_curve.get_type() == Variant::DICTIONARY) {
+		d = p_curve;
+	}
+	Dictionary out;
+	out["extremum_slip"] = field_float(d, "m_ExtremumSlip", "extremumSlip", p_forward ? 0.4 : 0.2);
+	out["extremum_value"] = field_float(d, "m_ExtremumValue", "extremumValue", 1.0);
+	out["asymptote_slip"] = field_float(d, "m_AsymptoteSlip", "asymptoteSlip", p_forward ? 0.8 : 0.5);
+	out["asymptote_value"] = field_float(d, "m_AsymptoteValue", "asymptoteValue", p_forward ? 0.5 : 0.75);
+	out["stiffness"] = field_float(d, "m_Stiffness", "stiffness", 1.0);
+	return out;
+}
+
+Ref<Resource> make_friction_curve(const Ref<Script> &p_script, const Dictionary &p_values) {
+	Ref<Resource> curve;
+	curve.instantiate();
+	curve->set_script(p_script);
+	for (const Variant &key : p_values.keys()) {
+		curve->set(key, p_values[key]);
+	}
+	return curve;
+}
+
+} // namespace
+
+Node3D *UnityPhysicsConverter::convert_wheel_collider(const UnityYAML::Document &p_wheel, const String &p_name, bool p_has_body) {
+	const Dictionary &d = p_wheel.data;
+	Dictionary spring;
+	if (d.get("m_SuspensionSpring", Variant()).get_type() == Variant::DICTIONARY) {
+		spring = d["m_SuspensionSpring"];
+	}
+
+	// Everything the project data holds, in the kit's units and names (Unity's units are the same: metres, kilograms, N/m).
+	Dictionary values;
+	values["radius"] = field_float(d, "m_Radius", nullptr, 0.5);
+	values["mass"] = field_float(d, "m_Mass", nullptr, 20.0);
+	values["wheel_damping_rate"] = field_float(d, "m_WheelDampingRate", nullptr, 0.25);
+	values["suspension_distance"] = field_float(d, "m_SuspensionDistance", nullptr, 0.3);
+	values["suspension_spring"] = field_float(spring, "spring", nullptr, 35000.0);
+	values["suspension_damper"] = field_float(spring, "damper", nullptr, 4500.0);
+	values["suspension_target_position"] = field_float(spring, "targetPosition", nullptr, 0.5);
+	values["forward_friction"] = read_friction_curve(d.get("m_ForwardFriction", Variant()), true);
+	values["sideways_friction"] = read_friction_curve(d.get("m_SidewaysFriction", Variant()), false);
+	const double force_point = field_float(d, "m_ForceAppPointDistance", nullptr, 0.0);
+	const bool enabled = field_int(d, "m_Enabled", 1) != 0;
+
+	Node3D *node = memnew(Node3D);
+	node->set_name("WheelCollider3D");
+	// The wheel's centre is the top of the suspension travel in the kit as well; Unity's Z axis is mirrored.
+	node->set_position(to_godot_position(UnityYAML::to_vector3(d.get("m_Center", Variant()))));
+	node->set_meta("unity_wheel_collider", values);
+
+	Ref<Script> wheel_script;
+	Ref<Script> friction_script;
+	if (ResourceLoader::exists(wheel_collider_script) && ResourceLoader::exists(wheel_friction_script)) {
+		wheel_script = ResourceLoader::load(wheel_collider_script, "Script");
+		friction_script = ResourceLoader::load(wheel_friction_script, "Script");
+	}
+	if (wheel_script.is_valid() && friction_script.is_valid()) {
+		node->set_script(wheel_script);
+		for (const Variant &key : values.keys()) {
+			const Variant &v = values[key];
+			if (v.get_type() == Variant::DICTIONARY) {
+				node->set(key, make_friction_curve(friction_script, v));
+			} else {
+				node->set(key, v);
+			}
+		}
+		// Unity's wheel raycasts against every layer.
+		node->set("collision_mask", (int64_t)0xFFFFFFFF);
+	} else {
+		_warn("WheelCollider on '" + p_name + "': the Vehicle Kit package (vehicle_kit) is not installed in this project, so the wheel is an empty node. All values are stored in its meta \"unity_wheel_collider\" and nothing is lost; install the package and import the scene again to get a working WheelCollider3D.");
+	}
+	if (!enabled) {
+		node->set_process_mode(Node::PROCESS_MODE_DISABLED);
+	}
+	if (!p_has_body) {
+		_warn("WheelCollider on '" + p_name + "': no Rigidbody was found on this object or above it in this file; a WheelCollider3D needs a RigidBody3D as an ancestor.");
+	}
+	if (force_point != 0.0) {
+		_warn("WheelCollider on '" + p_name + "': Force App Point Distance has no counterpart (the force acts at the wheel's hub).");
+	}
+	_warn("WheelCollider: motor torque, brake torque and steer angle are set from scripts in Unity and are not part of the project data. Unity C# scripts are not converted, so the wheels do not drive until a script sets motor_torque, brake_torque and steer_angle on the WheelCollider3D (motorTorque, brakeTorque, steerAngle; GetWorldPose is get_world_pose(), GetGroundHit is get_ground_hit()). The wheel's radius and travel are not scaled by the object's scale.");
+	return node;
 }
 
 // ---------------------------------------------------------------------------------------------

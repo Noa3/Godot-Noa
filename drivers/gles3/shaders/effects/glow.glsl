@@ -8,6 +8,7 @@ mode_downsample = #define MODE_DOWNSAMPLE
 mode_upsample = #define MODE_UPSAMPLE
 mode_scale = #define MODE_SCALE
 mode_blur = #define MODE_BLUR
+mode_combine = #define MODE_COMBINE
 
 #[specializations]
 
@@ -66,6 +67,14 @@ uniform sampler2D source_color; // texunit:0
 uniform float level_weight;
 #endif // MODE_SCALE
 
+#ifdef MODE_COMBINE
+uniform sampler2D source_color; // texunit:0
+uniform sampler2D next_color; // texunit:1
+uniform vec2 pixel_size;
+uniform float level_weight;
+uniform float upsample_scale;
+#endif // MODE_COMBINE
+
 #ifdef MODE_BLUR
 uniform sampler2D source_color; // texunit:0
 // One texel in the direction of the blur.
@@ -73,8 +82,11 @@ uniform vec2 blur_step;
 #endif // MODE_BLUR
 
 #ifdef MODE_FILTER
-vec3 srgb_to_linear_exact(vec3 c) {
-	return mix(pow((max(c, vec3(0.0)) + vec3(0.055)) / 1.055, vec3(2.4)), c / 12.92, lessThanEqual(c, vec3(0.04045)));
+// The polynomial of the scene shaders (within 1 % of the exact curve, and the same one the scene was lit with): a pow() per
+// channel and tap would make this pass many times more expensive.
+vec3 srgb_to_linear_fast(vec3 c) {
+	c = max(c, vec3(0.0));
+	return c * (c * (c * vec3(0.305306011) + vec3(0.682171111)) + vec3(0.012522878));
 }
 
 #ifdef USE_MULTIVIEW
@@ -83,7 +95,7 @@ vec3 filter_tap(vec3 uv) {
 vec3 filter_tap(vec2 uv) {
 #endif
 	vec3 c = textureLod(source_color, uv, 0.0).rgb / luminance_multiplier;
-	return linear_glow ? srgb_to_linear_exact(c) : c;
+	return linear_glow ? srgb_to_linear_fast(c) : c;
 }
 #endif // MODE_FILTER
 
@@ -152,6 +164,24 @@ void main() {
 #ifdef MODE_SCALE
 	frag_color = vec4(textureLod(source_color, uv_interp, 0.0).rgb * level_weight, 1.0);
 #endif // MODE_SCALE
+
+#ifdef MODE_COMBINE
+	// Weighted picture of this level plus the upsampled result of the next smaller one, in a single pass (MODE_SCALE and
+	// MODE_UPSAMPLE with blending did the same in two).
+	vec2 half_pixel = pixel_size * 0.5;
+
+	vec3 up = textureLod(next_color, uv_interp + vec2(-half_pixel.x * 2.0, 0.0), 0.0).rgb;
+	up += textureLod(next_color, uv_interp + vec2(-half_pixel.x, half_pixel.y), 0.0).rgb * 2.0;
+	up += textureLod(next_color, uv_interp + vec2(0.0, half_pixel.y * 2.0), 0.0).rgb;
+	up += textureLod(next_color, uv_interp + vec2(half_pixel.x, half_pixel.y), 0.0).rgb * 2.0;
+	up += textureLod(next_color, uv_interp + vec2(half_pixel.x * 2.0, 0.0), 0.0).rgb;
+	up += textureLod(next_color, uv_interp + vec2(half_pixel.x, -half_pixel.y), 0.0).rgb * 2.0;
+	up += textureLod(next_color, uv_interp + vec2(0.0, -half_pixel.y * 2.0), 0.0).rgb;
+	up += textureLod(next_color, uv_interp + vec2(-half_pixel.x, -half_pixel.y), 0.0).rgb * 2.0;
+
+	vec3 own = level_weight > 0.0 ? textureLod(source_color, uv_interp, 0.0).rgb * level_weight : vec3(0.0);
+	frag_color = vec4(own + up / 12.0 * upsample_scale, 1.0);
+#endif // MODE_COMBINE
 
 #ifdef MODE_BLUR
 	// The 9 tap gaussian of the Forward+ glow (0.2024, 0.1790, 0.1240, 0.0672, 0.0285) with linear filtering: five reads.

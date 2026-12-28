@@ -68,7 +68,18 @@ bool BBMeshInstance::_get_view(View &r_view) const {
 
 // Re-select only when the camera moved by more than 2 % of its distance to the mesh surface,
 // or when settings changed. At a 1 px threshold this changes the projected error by about 2 %.
+bool BBMeshInstance::_ray_tracing_active() {
+	return (bool)GLOBAL_GET("rendering/bb_mesh/enabled") && RS::get_singleton()->get_effective_raytracing_mode() != RSE::RAYTRACING_MODE_OFF;
+}
+
 bool BBMeshInstance::_needs_update(const View &p_view, float p_global_threshold) const {
+	if (_ray_tracing_active()) {
+		// Ray tracing: the geometry must not change with the camera (it would rebuild the BLAS).
+		return dirty || dynamic_mesh.is_null() || !rt_stable;
+	}
+	if (rt_stable) {
+		return true; // Ray tracing was switched off: go back to the camera dependent selection.
+	}
 	if (dirty || dynamic_mesh.is_null() || p_view.factor != last_factor) {
 		return true;
 	}
@@ -80,10 +91,13 @@ bool BBMeshInstance::_needs_update(const View &p_view, float p_global_threshold)
 	return (p_view.local - last_local).length() > 0.02f * dist;
 }
 
-void BBMeshInstance::_create_surface(int p_count) {
+void BBMeshInstance::_create_surface(int p_count, bool p_exact) {
 	// Capacity with some slack, so later selections usually fit without recreating the surface.
 	capacity = MIN(((int)(p_count * 1.6f) / 3 + 1) * 3, MAX(cluster_data->get_total_index_count(), 3));
 	capacity = MAX(capacity, p_count);
+	if (p_exact) {
+		capacity = p_count; // No padding triangles in the ray tracing geometry.
+	}
 	const int stride = index16 ? 2 : 4;
 	// The vertex data is converted only once per BBMeshData; here only the index data is filled in.
 	RenderingServerTypes::SurfaceData sd = cluster_data->get_surface_cache();
@@ -105,6 +119,27 @@ void BBMeshInstance::_create_surface(int p_count) {
 
 void BBMeshInstance::_apply(const View &p_view, float p_global_threshold) {
 	const bool enabled = GLOBAL_GET("rendering/bb_mesh/enabled");
+	if (enabled && _ray_tracing_active()) {
+		// Stable simplified version for the acceleration structures: camera independent, built once.
+		index16 = true;
+		PackedVector3Array rt_verts = cluster_data->get_surface_arrays()[Mesh::ARRAY_VERTEX];
+		index16 = rt_verts.size() <= 65536;
+		const int rt_needed = cluster_data->get_total_index_count() * (index16 ? 2 : 4);
+		if (scratch.size() < rt_needed) {
+			scratch.resize(rt_needed);
+		}
+		const float max_error = (float)(double)GLOBAL_GET("rendering/bb_mesh/rt_error_fraction") * cluster_data->get_bounding_radius();
+		const int rt_count = cluster_data->select_stable_into(max_error, scratch.ptrw(), index16);
+		dirty = false;
+		rt_stable = true;
+		last_update_frame = Engine::get_singleton()->get_process_frames();
+		selected_indices = rt_count;
+		if (rt_count > 0) {
+			_create_surface(rt_count, true);
+		}
+		return;
+	}
+	rt_stable = false;
 	// The pixel threshold is the quality target. Budgets only cap the triangle count by raising it.
 	float thr = error_threshold_px;
 	if (!enabled) {
@@ -137,7 +172,7 @@ void BBMeshInstance::_apply(const View &p_view, float p_global_threshold) {
 	}
 
 	if (dynamic_mesh.is_null() || count > capacity || count < capacity / 3) {
-		_create_surface(count);
+		_create_surface(count, false);
 		return;
 	}
 	// Fits: rewrite only the index region (selected indices + zero padding over the previous tail).

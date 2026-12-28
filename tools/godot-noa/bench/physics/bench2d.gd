@@ -8,6 +8,7 @@ const Harness := preload("res://harness.gd")
 
 var _world: Node2D
 var _end_mass := 20.0
+var _count := 1000 # Bodies in the pile scenario (count=N).
 
 
 func _init() -> void:
@@ -21,6 +22,8 @@ func _start() -> void:
 			name = a.substr(9)
 		elif a.begins_with("endmass="):
 			_end_mass = float(a.substr(8))
+		elif a.begins_with("count="):
+			_count = int(a.substr(6))
 	var list: Array = ["stack", "heavy", "pyramid", "pile", "tunnel", "chain", "hang", "ghost", "roll", "query", "determinism"] if name == "all" else [name]
 	for s in list:
 		_world = Node2D.new()
@@ -149,7 +152,7 @@ func pile() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	var bodies: Array = []
-	for i in 1000:
+	for i in _count:
 		var p := Vector2((i % 28 - 13.5) * 70.0 + rng.randf_range(-3, 3), -300 - (i / 28) * 70.0)
 		if i % 2 == 0:
 			var b := _box(p, Vector2(60, 60))

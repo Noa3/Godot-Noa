@@ -46,6 +46,7 @@
 #include "editor/run/game_view_plugin.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/settings/project_settings_editor.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
@@ -686,6 +687,7 @@ EditorRunBar::EditorRunBar() {
 	step_button->set_theme_type_variation("RunBarButton");
 	step_button->set_tooltip_text(TTRC("Step the paused project's execution."));
 	step_button->set_disabled(true);
+	step_button->set_visible(NoaUIMode::is_unity());
 	ED_SHORTCUT("editor/step_running_project", TTRC("Step Running Project"), KeyModifierMask::SHIFT | Key::F7);
 	step_button->set_shortcut(ED_GET_SHORTCUT("editor/step_running_project"));
 	step_button->connect(SceneStringName(pressed), callable_mp(this, &EditorRunBar::_step_pressed));

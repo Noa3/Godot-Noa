@@ -287,8 +287,17 @@ void SQLiteBlob::close() {
 SQLiteAccess::SQLiteAccess() {
 }
 
+void SQLiteAccess::_discard_failed_handle() {
+	// A failed sqlite3_open() still returns a handle that must be closed, it is not usable.
+	if (db) {
+		sqlite3_close_v2(db);
+		db = nullptr;
+	}
+}
+
 bool SQLiteAccess::open_in_memory() {
 	if (sqlite3_open_v2(":memory:", &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) != SQLITE_OK) {
+		_discard_failed_handle();
 		return false;
 	}
 	_configure_hooks();
@@ -518,6 +527,7 @@ bool SQLiteAccess::open(const String &path) {
 		_configure_hooks();
 		return true;
 	}
+	_discard_failed_handle();
 	return false;
 }
 
@@ -629,6 +639,7 @@ bool SQLiteAccess::open_buffered(const String &name, const PackedByteArray &buff
 	if (!buffers.size() || !size) {
 		return false;
 	}
+	ERR_FAIL_COND_V_MSG(size < 0 || size > buffers.size(), false, "The size must not be negative or larger than the buffer.");
 
 	spmembuffer_t *p_mem = (spmembuffer_t *)calloc(1, sizeof(spmembuffer_t));
 	p_mem->total = p_mem->used = size;

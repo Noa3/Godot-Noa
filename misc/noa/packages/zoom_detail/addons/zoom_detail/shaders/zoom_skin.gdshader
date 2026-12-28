@@ -235,12 +235,16 @@ void fragment() {
 	SPECULAR = specular;
 	// Screen-space scattering blurs over a fixed number of pixels, so it is faded out once a pixel is much smaller
 	// than the scattering distance of skin (about a millimeter). Left on it would smear the fine detail.
+#ifndef ZOOM_NO_SSS
 	SSS_STRENGTH = sss_strength * smoothstep(4.0e-5, 4.0e-4, f);
+#endif
 	if (zoom_debug != 0) {
 		ALBEDO = vec3(0.0);
 		SPECULAR = 0.0;
 		AO = 1.0;
+#ifndef ZOOM_NO_SSS
 		SSS_STRENGTH = 0.0;
+#endif
 		if (zoom_debug == 1) {
 			EMISSION = vec3(w0 + w1, w2, w3 + w4);
 		} else if (zoom_debug == 7) {

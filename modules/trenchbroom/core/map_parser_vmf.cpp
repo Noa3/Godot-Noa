@@ -180,6 +180,10 @@ bool TrenchbroomMapParser::_parse_vmf(const PackedStringArray &p_map_data, const
 				if (scope > 1) {
 					if (key == "plane") {
 						PackedStringArray plane_tokens = value.replace("(", "").split(")", false);
+						if (plane_tokens.size() < 3) {
+							ERR_PRINT(vformat("Invalid plane \"%s\" in VMF brush side, skipping the side.", value));
+							continue;
+						}
 						PackedVector3Array points;
 						points.resize(3);
 						for (int i = 0; i < 3; i++) {

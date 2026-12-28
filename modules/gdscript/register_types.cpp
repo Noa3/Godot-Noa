@@ -41,6 +41,7 @@
 #ifdef TOOLS_ENABLED
 #include "editor/gdscript_editor_language.h"
 #include "editor/gdscript_highlighter.h"
+#include "editor/gdscript_identifier_obfuscator.h"
 #include "editor/gdscript_native_export.h"
 #include "editor/gdscript_precompiled_export.h"
 #include "editor/gdscript_translation_parser_plugin.h"
@@ -89,7 +90,15 @@ class GDScriptExportPlugin : public EditorExportPlugin {
 
 	static constexpr EditorExportPreset::ScriptExportMode DEFAULT_SCRIPT_MODE = EditorExportPreset::MODE_SCRIPT_BINARY_TOKENS_COMPRESSED;
 	static constexpr const char *OPTION_PRECOMPILED = "gdscript/precompiled_scripts";
+	static constexpr const char *OPTION_OBFUSCATE_LOCALS = "gdscript/obfuscate_local_names";
 	EditorExportPreset::ScriptExportMode script_mode = DEFAULT_SCRIPT_MODE;
+
+	// Build protection, step 3, level 1: off unless the export preset turns it on.
+	bool obfuscate_locals = false;
+	String obfuscate_mapping_path;
+	int obfuscate_renamed_total = 0;
+	int obfuscate_skipped_total = 0;
+	Vector<String> obfuscate_mapping;
 
 	// Precompiled scripts: off unless the export preset turns it on.
 	bool precompile = false;
@@ -193,6 +202,15 @@ protected:
 		// Functions marked `@native` become machine code in the export. Only has an effect if the project uses `@native`.
 		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, GDScriptNativeExport::OPTION_ENABLED), true));
 		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, GDScriptNativeExport::OPTION_COMPILER, PROPERTY_HINT_GLOBAL_FILE, "*"), ""));
+		// Build protection, step 3, level 1 ("local names"). Off by default; see docs/godot-noa/BUILD_PROTECTION.md.
+		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_OBFUSCATE_LOCALS), false));
+	}
+
+	virtual String _get_export_option_warning(const Ref<EditorExportPlatform> &p_export_platform, const String &p_option_name) const override {
+		if (p_option_name == OPTION_OBFUSCATE_LOCALS) {
+			return TTR("Renames local variables, parameters, loop and match/pattern variables to short generated names, so the exported scripts are harder to read. Only names that can never be reached by a string (no local has a string-based lookup in GDScript) are renamed; member variables, functions and class names never change. A mapping file is written next to the export so error reports can be translated back; do not ship it with the game. This only makes the exported scripts harder to read, it does not encrypt or hide them.");
+		}
+		return String();
 	}
 
 	virtual void _export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) override {
@@ -202,6 +220,12 @@ protected:
 		if (preset.is_valid()) {
 			script_mode = preset->get_script_export_mode();
 		}
+
+		obfuscate_locals = bool(get_option(OPTION_OBFUSCATE_LOCALS));
+		obfuscate_mapping_path = p_path.get_basename() + "_locals_mapping.txt";
+		obfuscate_renamed_total = 0;
+		obfuscate_skipped_total = 0;
+		obfuscate_mapping.clear();
 
 		precompile = false;
 		precompile_stats = GDScriptPrecompiledExport::Stats();
@@ -220,6 +244,21 @@ protected:
 	}
 
 	virtual void _export_end() override {
+		if (obfuscate_locals && !obfuscate_mapping.is_empty()) {
+			Ref<FileAccess> f = FileAccess::open(obfuscate_mapping_path, FileAccess::WRITE);
+			if (f.is_valid()) {
+				f->store_line("Godot-Noa build protection: local name mapping for this export. Do not ship this file with the game.");
+				f->store_line(vformat("%d name(s) renamed, %d declaration(s) left unchanged (could not be verified safely).", obfuscate_renamed_total, obfuscate_skipped_total));
+				f->store_line("");
+				for (const String &line : obfuscate_mapping) {
+					f->store_line(line);
+				}
+				print_line(vformat("GDScript local names: %d renamed, %d left unchanged; mapping written to %s (do not ship it).", obfuscate_renamed_total, obfuscate_skipped_total, obfuscate_mapping_path));
+			} else {
+				print_line(vformat("GDScript local names: %d renamed, but the mapping file could not be written to %s.", obfuscate_renamed_total, obfuscate_mapping_path));
+			}
+		}
+
 		if (!precompile) {
 			return;
 		}
@@ -243,7 +282,31 @@ protected:
 		}
 
 		String source = String::utf8(reinterpret_cast<const char *>(file.ptr()), file.size());
+		bool source_changed = false;
+
+		if (obfuscate_locals) {
+			GDScriptIdentifierObfuscator::Result result;
+			String skip_reason;
+			GDScriptIdentifierObfuscator::obfuscate(p_path, source, result, skip_reason);
+			if (!skip_reason.is_empty()) {
+				_tell(vformat("local names not renamed in %s: %s.", p_path, skip_reason));
+			} else {
+				source = result.source;
+				source_changed = result.renamed_count > 0;
+				obfuscate_renamed_total += result.renamed_count;
+				obfuscate_skipped_total += result.skipped_count;
+				for (const String &line : result.mapping) {
+					obfuscate_mapping.push_back(p_path + ": " + line);
+				}
+			}
+		}
+
 		if (script_mode == EditorExportPreset::MODE_SCRIPT_TEXT) {
+			if (source_changed) {
+				// Otherwise the file is exported unchanged by the platform itself; here we are the
+				// ones replacing it, since the renamed text must reach the export, not just the hash below.
+				add_file(p_path, source.to_utf8_buffer(), true);
+			}
 			if (precompile) {
 				_precompile_script(p_path, p_path, GDScriptPrecompiled::hash_source(source, Vector<uint8_t>()));
 			}

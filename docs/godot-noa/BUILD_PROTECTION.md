@@ -65,19 +65,78 @@ oder versehentlichem Teilen der Datei), keinen gezielten Angriff.
 Alte Presets mit Klartext-Schlüssel werden beim nächsten Speichern
 automatisch migriert.
 
+Schritt 1 und 2 wurden in der Cloud auf einem echten Linux-Build von aktuellem
+master geprüft (Editor + Export-Template selbst gebaut, Export mit und ohne
+Schutz, Export mit auf Null gesetztem Schlüssel schlägt beim Start fehl wie
+erwartet). Details und das Build-Rezept stehen in der Projekt-Erinnerung
+(`build-schutz-export.md`), nicht in diesem Dokument.
+
+## Schritt 3, Stufe 1: Lokale Namen umbenennen
+
+Neue Export-Option `gdscript/obfuscate_local_names` (Standard: **aus**),
+umgesetzt in `modules/gdscript/editor/gdscript_identifier_obfuscator.h/.cpp`
+und eingehängt in `GDScriptExportPlugin::_export_file()`
+(`modules/gdscript/register_types.cpp`), vor dem Tokenisieren/Schreiben der
+Export-Datei — für alle drei Skript-Export-Modi (Text, Binär-Tokens,
+komprimierte Binär-Tokens).
+
+Umbenannt werden ausschließlich: lokale Variablen, Funktionsparameter,
+`for`-Schleifenvariablen und `match`-Muster-Binds (auch innerhalb von
+Lambdas). Mitgliedsvariablen, Funktionen, Klassennamen und lokale Konstanten
+bleiben unverändert. Diese Stufe braucht **keine Ausschlussliste**, weil
+GDScript keinen String-basierten Zugriff auf lokale Namen kennt (kein
+`get()`/`set()`/`call()`-Äquivalent für Lokale) — die Umbenennung kann das
+Verhalten also grundsätzlich nicht ändern.
+
+Mechanismus: Das Skript wird ein zweites Mal geparst und analysiert
+(`GDScriptParser` + `GDScriptAnalyzer`, dieselben Klassen, die der Compiler
+auch sonst benutzt). Jede in Frage kommende Deklaration wird über Godots
+eigene, bereits aufgelöste Zeiger identifiziert (derselbe Zeiger, den der
+Analyzer selbst benutzt, um eine Verwendung auf ihre Deklaration
+zurückzuführen) — nie über den Namenstext. Jede einzelne Fundstelle einer
+Deklaration wird danach gegen den tatsächlichen Quelltext geprüft (exakte
+Zeichenkette an der vom Parser gemeldeten Position); passt auch nur eine
+Fundstelle nicht, wird diese eine Deklaration komplett übersprungen, nie nur
+teilweise umbenannt. Funktionen, die mit `@native` markiert sind, werden
+nicht angefasst, weil deren Code separat aus der Original-Datei in
+native Bibliotheken übersetzt wird. Eine Mapping-Datei
+(`<export>_locals_mapping.txt`, alter Name → neuer Name → Zeile) landet
+neben der exportierten Datei, nie im Paket selbst — mit deutlichem Hinweis,
+sie nicht mitzuliefern.
+
+**Getestet** (siehe unten): eigenes Testskript mit allen Zielarten
+(Variablen, Parameter, Schleifen, `match`+`when`-Wächter, Lambdas mit
+Capture, Schatten-Namen, einem String-Literal mit demselben Text wie eine
+lokale Variable, Mitgliedsvariable mit ähnlichem Namen) sowie das reale
+Testprojekt `tests/server_export/project` (typisierte Variablen,
+`@onready`, `await`, Physik/Navigation) — Verhalten vor und nach der
+Umbenennung über alle drei Skript-Export-Modi hinweg exakt gleich
+(`diff` auf der Spielausgabe). Dabei wurde ein echter Fehler gefunden und
+behoben: im Text-Export-Modus (`script_export_mode=0`) wurde die Umbenennung
+berechnet, aber nie in die exportierte Datei geschrieben (fehlender
+`add_file`-Aufruf) — jetzt behoben und erneut geprüft.
+
 ## Offene Folgeschritte (laut Empfehlung, noch nicht begonnen)
 
-3. Optionale Umbenennung von GDScript-Bezeichnern mit Ausschlussliste
-   (Signale, Gruppen, Szenen, RPC) und Mapping-Datei für Absturzberichte.
-4. Manipulationserkennung der PCK.
+3. Stufe 2: Umbenennung privater Funktionen (Unterstrich-Methoden) mit
+   automatischer und eigener Ausschlussliste, Warnung im Export-Dialog.
+   Kommt als eigener PR nach Stufe 1 (siehe oben); braucht mehr Vorsicht,
+   weil Methodennamen über `call()`/Szenenverbindungen/Animationsspuren
+   erreichbar sein können.
+4. Manipulationserkennung der PCK (eigener PR, noch offen).
 5. Symbole entfernen / Linker-Optimierung für Rust/C++-Extensions beim Export.
 
 ## Testen
 
-Dieser Thread kann keinen Godot-Build selbst kompilieren. Vor dem Mergen
-sollte jemand mit Build-Zugriff (PC-Test-Thread) mindestens:
+Schritte 1, 2 und 3 (Stufe 1) wurden in dieser Cloud-Umgebung mit einem
+echten, selbst gebauten Linux-Editor + Export-Template von aktuellem master
+geprüft (siehe `build-schutz-export.md` für das genaue Rezept). Vor dem
+produktiven Einsatz zusätzlich auf dem PC-Test-Thread sinnvoll:
 
 1. Editor bauen, Export-Dialog öffnen, "Generate & Protect" klicken, exportieren.
 2. Exportiertes Spiel mit verschlüsselter PCK tatsächlich starten lassen.
 3. Export ohne "Generate & Protect" (alter Weg mit eigenem Template +
    `SCRIPT_AES256_ENCRYPTION_KEY`) weiterhin prüfen — darf nicht kaputtgehen.
+4. Export mit `gdscript/obfuscate_local_names` an und aus auf echten
+   Projekten, Spielausgabe vergleichen (muss identisch sein); Mapping-Datei
+   neben dem Export prüfen.

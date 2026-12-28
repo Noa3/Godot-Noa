@@ -11,7 +11,7 @@
 		"Written from the public description of the Aseprite file format. No Aseprite code, no third-party code or assets."
 	],
 	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/aseprite_import-1.0.0.zip",
-	"sha256": "48e2f3222035642ba23fbab838c1b37336a7bebd35b2d66c11c4db6ceaf0e94c",
+	"sha256": "ad240845970c18c50921819b19be179f3141e651d46576d0ec335966da6146cd",
 	"category": "Tools",
 	"tags": [
 		"aseprite",

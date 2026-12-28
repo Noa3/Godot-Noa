@@ -507,6 +507,13 @@ numbers come from the PC.
   (raster: 0.49 / 0.46 / 0.38 / 0.29), and at the walls of a room it is up to 7 times brighter than the raster. Omni lights agree exactly (energy / distance with the default attenuation).
   Calibrate area lights against the raster renderer, not against the path tracer, until the path tracer is fixed.
 
+### RT probes and the light list
+
+The RT probe rays shade a hit with the lights of SDFGI. The light lists of the cascades leave out lights above their maximum cascade (`sdfgi_max_cascade`, default 2), so
+the list of the outermost cascade is empty of positional lights with the default of four cascades. The RT probes therefore use a list of their own (every light that reaches the outermost cascade,
+`bblight_rt_lights_buffer`). Before, spot, omni and area lights gave no bounce light in RT mode with four cascades (a test with three cascades, like `tests/bblight`, did not show it;
+`tests/bblight_spot` has the default four).
+
 ### Dropped experiment: depth moments
 
 Branch `claude/bblight-rt-depth` keeps a variant that stores, per probe, a mean and a mean square of the ray distance (Chebyshev test as in

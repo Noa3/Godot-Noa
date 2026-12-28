@@ -3946,3 +3946,27 @@ msgstr "preload() braucht die Datei, wenn das Skript kompiliert wird, daher läs
 msgid "probe positions changed"
 msgstr "Probe-Positionen geändert"
 
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Draw mode"
+msgstr "Zeichenmodus"
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Switch between a flat orthogonal view and the perspective view."
+msgstr "Zwischen flacher orthogonaler Ansicht und Perspektivansicht wechseln."
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Audio: hear the scene from the viewport camera."
+msgstr "Audio: Die Szene von der Viewport-Kamera aus hören."
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Effects: show the environment and sky."
+msgstr "Effects: Umgebung und Himmel anzeigen."
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Gizmos: show the icons and handles of nodes."
+msgstr "Gizmos: Symbole und Griffe der Nodes anzeigen."
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Grid: show the ground grid."
+msgstr "Grid: Das Bodenraster anzeigen."

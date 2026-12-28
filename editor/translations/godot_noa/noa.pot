@@ -3986,3 +3986,7 @@ msgstr ""
 #: editor/inspector/editor_inspector.cpp
 msgid "Applied '%s' to the prefab '%s'."
 msgstr ""
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "'%s' is open with unsaved changes. Save or close it first, then apply again."
+msgstr ""

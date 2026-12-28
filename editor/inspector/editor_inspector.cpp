@@ -1681,7 +1681,7 @@ void EditorProperty::menu_option(int p_option) {
 			accept_event();
 			Node *node = Object::cast_to<Node>(object);
 			ERR_FAIL_NULL(node);
-			const String error = PrefabOverrideSupport::apply_to_prefab(node, property, get_edited_property_value());
+			const String error = PrefabOverrideSupport::apply_to_prefab(node, property);
 			if (!error.is_empty()) {
 				EditorNode::get_singleton()->show_warning(error, TTR("Apply to Prefab"));
 				break;

@@ -32,7 +32,12 @@
 
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "editor/docks/inspector_dock.h"
+#include "editor/editor_data.h"
 #include "editor/editor_node.h"
+#include "editor/editor_undo_redo_manager.h"
 #include "scene/main/node.h"
 #include "scene/property_utils.h"
 #include "scene/resources/packed_scene.h"
@@ -58,25 +63,91 @@ bool PrefabOverrideSupport::can_apply_to_prefab(Node *p_node, const StringName &
 	return !(name == "transform" || name == "position" || name == "rotation" || name == "rotation_degrees" || name == "scale" || name == "global_transform" || name == "global_position" || name == "global_rotation" || name == "skew" || name == "name");
 }
 
-String PrefabOverrideSupport::apply_to_prefab(Node *p_node, const StringName &p_property, const Variant &p_value) {
+PrefabOverrideSupport *PrefabOverrideSupport::singleton = nullptr;
+
+void PrefabOverrideSupport::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("write_value", "path", "property", "from", "to", "skip_node"), &PrefabOverrideSupport::write_value);
+}
+
+static Ref<PackedScene> _load_source(const String &p_path) {
+	// The cached resource is the one the instances in open scenes refer to, so it is updated in place.
+	return ResourceLoader::load(p_path, "PackedScene");
+}
+
+void PrefabOverrideSupport::write_value(const String &p_path, const StringName &p_property, const Variant &p_from, const Variant &p_to, ObjectID p_skip_node) {
+	Ref<PackedScene> source = _load_source(p_path);
+	ERR_FAIL_COND(source.is_null());
+	Node *root = source->instantiate(PackedScene::GEN_EDIT_STATE_MAIN);
+	ERR_FAIL_NULL(root);
+	root->set(p_property, p_to);
+	Error err = source->pack(root);
+	memdelete(root);
+	ERR_FAIL_COND_MSG(err != OK, vformat("Could not pack the prefab '%s'.", p_path));
+	err = ResourceSaver::save(source, p_path);
+	ERR_FAIL_COND_MSG(err != OK, vformat("Could not save the prefab '%s'.", p_path));
+
+	// Instances in the open scenes that did not override the value show the new one now.
+	EditorData &data = EditorNode::get_editor_data();
+	for (int i = 0; i < data.get_edited_scene_count(); i++) {
+		Node *scene_root = data.get_edited_scene_root(i);
+		if (!scene_root) {
+			continue;
+		}
+		List<Node *> stack;
+		stack.push_back(scene_root);
+		while (!stack.is_empty()) {
+			Node *node = stack.front()->get();
+			stack.pop_front();
+			for (int c = 0; c < node->get_child_count(); c++) {
+				stack.push_back(node->get_child(c));
+			}
+			if (node != scene_root && node->get_scene_file_path() == p_path && node->get_instance_id() != p_skip_node && node->get(p_property) == p_from) {
+				node->set(p_property, p_to);
+			}
+		}
+	}
+
+	// The override marks in the Inspector are checked again.
+	if (InspectorDock::get_inspector_singleton()) {
+		callable_mp(InspectorDock::get_inspector_singleton(), &EditorInspector::update_tree).call_deferred(); // Not now: the property that opened the menu is freed by it.
+	}
+}
+
+String PrefabOverrideSupport::apply_to_prefab(Node *p_node, const StringName &p_property) {
 	const String path = p_node->get_scene_file_path();
-	Ref<PackedScene> source = ResourceLoader::load(path, "PackedScene", ResourceFormatLoader::CACHE_MODE_REPLACE);
+	EditorData &data = EditorNode::get_editor_data();
+	for (int i = 0; i < data.get_edited_scene_count(); i++) {
+		if (data.get_scene_path(i) == path && data.is_scene_changed(i)) {
+			return vformat(TTR("'%s' is open with unsaved changes. Save or close it first, then apply again."), path.get_file());
+		}
+	}
+	Ref<PackedScene> source = _load_source(path);
 	if (source.is_null()) {
 		return vformat(TTR("Could not load the prefab '%s'."), path);
 	}
-	Node *root = source->instantiate(PackedScene::GEN_EDIT_STATE_MAIN);
-	if (!root) {
+	Node *probe = source->instantiate(PackedScene::GEN_EDIT_STATE_MAIN);
+	if (!probe) {
 		return vformat(TTR("Could not open the prefab '%s'."), path);
 	}
-	root->set(p_property, p_value);
-	Error err = source->pack(root);
-	memdelete(root);
-	if (err != OK) {
-		return vformat(TTR("Could not pack the prefab '%s'."), path);
+	const Variant old_value = probe->get(p_property);
+	memdelete(probe);
+	const Variant new_value = p_node->get(p_property);
+
+	if (!singleton) {
+		singleton = memnew(PrefabOverrideSupport); // Lives as long as the editor: the undo history refers to it.
 	}
-	err = ResourceSaver::save(source, path);
-	if (err != OK) {
-		return vformat(TTR("Could not save the prefab '%s'."), path);
+	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
+	ur->create_action(TTR("Apply to Prefab"), UndoRedo::MERGE_DISABLE, p_node, false, false);
+	ur->add_do_method(singleton, "write_value", path, p_property, old_value, new_value, p_node->get_instance_id());
+	ur->add_undo_method(singleton, "write_value", path, p_property, new_value, old_value, p_node->get_instance_id());
+	ur->commit_action();
+
+	// A scene tab of the source scene (without changes, checked above) is reloaded so that it shows the new value.
+	for (int i = 0; i < data.get_edited_scene_count(); i++) {
+		if (data.get_scene_path(i) == path) {
+			EditorNode::get_singleton()->reload_scene(path);
+			break;
+		}
 	}
 	return String();
 }

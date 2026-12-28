@@ -3970,3 +3970,7 @@ msgstr "Das Prefab „%s“ konnte nicht gespeichert werden."
 #: editor/inspector/editor_inspector.cpp
 msgid "Applied '%s' to the prefab '%s'."
 msgstr "„%s“ wurde im Prefab „%s“ übernommen."
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "'%s' is open with unsaved changes. Save or close it first, then apply again."
+msgstr "„%s“ ist mit ungespeicherten Änderungen geöffnet. Speichere oder schließe es zuerst und wende dann erneut an."

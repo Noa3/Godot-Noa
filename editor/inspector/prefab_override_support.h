@@ -30,21 +30,31 @@
 
 #pragma once
 
-#include "core/string/string_name.h"
+#include "core/object/object.h"
 #include "core/variant/variant.h"
 
 class Node;
-class Object;
 
 // Godot-Noa: helpers for the Unity-style prefab override look in the Inspector.
 // A property is a prefab override when the node comes from an instanced (or inherited) scene and its value differs from
 // the value that scene gives it.
-class PrefabOverrideSupport {
+class PrefabOverrideSupport : public Object {
+	GDCLASS(PrefabOverrideSupport, Object);
+
+	static PrefabOverrideSupport *singleton;
+
+protected:
+	static void _bind_methods();
+
 public:
 	// True when p_object is a node inside a scene that is instanced or inherited by the edited scene.
 	static bool is_prefab_node(Object *p_object);
 	// True when "Apply to Prefab" can write p_property of p_node back into the source scene.
 	static bool can_apply_to_prefab(Node *p_node, const StringName &p_property);
-	// Writes the current value of p_property into the source scene file of the instance p_node. Returns an error text, empty on success.
-	static String apply_to_prefab(Node *p_node, const StringName &p_property, const Variant &p_value);
+	// Applies the current value of p_property of the instance root p_node to its source scene, as one undoable action.
+	// Returns an error text, empty on success.
+	static String apply_to_prefab(Node *p_node, const StringName &p_property);
+
+	// Writes p_to into the source scene file p_path. Open instances that still showed p_from follow, except p_skip_node.
+	void write_value(const String &p_path, const StringName &p_property, const Variant &p_from, const Variant &p_to, ObjectID p_skip_node);
 };

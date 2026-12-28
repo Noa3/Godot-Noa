@@ -33,6 +33,8 @@ namespace UnityEngine
         readonly List<Coroutine> coroutines = new List<Coroutine>();
         MethodInfo mAwake, mOnEnable, mStart, mUpdate, mFixedUpdate, mLateUpdate, mOnDisable, mOnDestroy;
         bool wasEnabled;
+        internal long scriptId; // File id of the component in the Unity file (field references can point at it).
+        readonly Dictionary<string, MethodInfo> messages = new Dictionary<string, MethodInfo>();
 
         static MethodInfo Find(Type t, string name)
         {
@@ -62,9 +64,28 @@ namespace UnityEngine
         bool Active => enabled && gameObject.activeInHierarchy;
 
         internal void RunAwake() { if (awoken) return; awoken = true; Call(mAwake); }
+        // Scene load: Awake of all objects, then OnEnable of all, then Start before the first Update (see UnityScripts.Flush).
+        internal void RunEnable() { bool active = Active; if (active && !wasEnabled) { wasEnabled = true; Call(mOnEnable); } }
+
+        // Physics and other messages: Unity calls a method of this name with zero or one argument if the script has it.
+        internal void SendMessageInternal(string name, object arg)
+        {
+            if (!messages.TryGetValue(name, out var m))
+            {
+                m = null;
+                for (var type = GetType(); type != null && type != typeof(MonoBehaviour) && m == null; type = type.BaseType)
+                    foreach (var c in type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                        if (c.Name == name && c.GetParameters().Length <= 1) { m = c; break; }
+                messages[name] = m;
+            }
+            if (m == null || !Active || destroyed) return;
+            try { m.Invoke(this, m.GetParameters().Length == 1 ? new[] { arg } : null); }
+            catch (TargetInvocationException e) { Debug.LogError($"{GetType().Name}.{name}: {e.InnerException}"); }
+        }
         internal void RunFrame(bool late)
         {
             bool active = Active;
+            if (active) RunAwake();
             if (active != wasEnabled) { wasEnabled = active; Call(active ? mOnEnable : mOnDisable); }
             if (!active) return;
             if (!started) { started = true; Call(mStart); }

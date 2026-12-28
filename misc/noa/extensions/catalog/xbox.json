@@ -14,7 +14,7 @@
 	],
 	"requires_user_consent": {
 		"title": "Microsoft GDK and PlayFab terms",
-		"text": "This extension needs the Microsoft Game Development Kit and PlayFab. You must install them and accept their licence terms yourself. Godot-Noa ships neither."
+		"text": "This extension needs the Microsoft Game Development Kit and PlayFab. You must install them and accept their licence terms yourself. GodotN ships neither."
 	},
 	"category": "Services",
 	"tags": [

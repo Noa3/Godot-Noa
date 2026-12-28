@@ -1,0 +1,7 @@
+config_version=5
+
+[application]
+config/name="platformservicestest"
+
+[savegame]
+directory="user://ps_test_saves"

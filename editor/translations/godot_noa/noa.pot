@@ -2570,3 +2570,1395 @@ msgstr ""
 msgid "waiting"
 msgstr ""
 
+#: editor/gui/editor_status_line.cpp
+msgid "Last message of the Console. Click to open the Console."
+msgstr ""
+
+
+#: editor/editor_node.cpp
+msgid "Editor Look"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "The editor look is switched. Menus, window names and the dock layout change after the editor restarts."
+msgstr ""
+#: editor/export/editor_export_platform.cpp
+msgid "  [compressed from %s]"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_world.cpp
+msgid "%d cm"
+msgstr ""
+
+#: editor/export/editor_export_platform.cpp
+msgid "%d files, %s in the pack. The biggest files:"
+msgstr ""
+
+#: editor/export/godot_noa_grey_textures.cpp
+msgid "%d grey textures stored as one channel: graphics memory %s -> %s, file size %s -> %s. The picture on screen is identical (error 0)."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "%d h %02d min"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "%d identical copies of a %s file"
+msgstr ""
+
+#: editor/export/godot_noa_vram_compress.cpp
+msgid "%d lossless textures stored VRAM compressed: graphics memory %s -> %s, file size %s -> %s."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "%d min %02d s"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "%d more findings of this kind are not shown."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "%d nodes selected."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "%d s"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "%d static meshes are skipped: they have no UV2 or no normals. Use Mesh > Unwrap UV2 for Lightmap/AO, or turn on Add UV2 on the primitive."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "%d x %d texture in 3D is not compressed for the graphics card"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "%s (%d rays per texel)"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_world.cpp
+msgid "%s km"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_world.cpp
+msgid "%s mm"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_scripts.cpp
+msgid "%s runs every frame. Looking up a node by path, searching children or groups, or loading a resource there repeats the same work 60 or more times a second. Do it once instead: keep the node in an @onready variable, and use preload() or load it once in _ready()."
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "%s starts when the import is finished. Press Stop to cancel."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_scripts.cpp
+msgid "%s() has %d variables without a type"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_scripts.cpp
+msgid "%s() looks things up or loads files on every call (%s)"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "'%s' is saved when the import is finished."
+msgstr ""
+
+#: editor/file_system/editor_file_system.cpp
+msgid "(Re)Importing Assets"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "... and %d more"
+msgstr ""
+
+#: editor/export/godot_noa_grey_textures.cpp
+msgid "... and %d more."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "3D texture without mipmaps"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "A 3D material uses this texture with a filter that expects mipmaps, but none are generated. Surfaces far from the camera shimmer and look noisy. Mipmaps add about a third to the memory, which a 3D texture should have anyway. Godot may fix this itself the first time the texture is shown in the 3D editor, but an exported game uses the file as it is imported now."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "A GDExtension is loaded from a library file"
+msgstr ""
+
+#: modules/rule_tiles/tile_rule_resolver.cpp
+msgid "A TileRuleResolver only works as a child of a TileMapLayer."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A colored note for comments in the graph. Double click the title to change the text."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "A console has its own file system layout and no folders such as /home or C:\\. Use res:// for files of the game and user:// for saves and settings."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "A console shows the game at a fixed output resolution (often changing between handheld and docked modes) that is not the size you designed for. With the stretch mode off the picture does not adapt. Set Project Settings > Display > Window > Stretch > Mode to canvas_items or viewport and the aspect to keep or expand. The console simulator switches between fixed resolutions (F6)."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "A console suspends a game at any moment (home button, sleep, another user). The game should save and pause then. Use PlatformServices.suspending and PlatformServices.resumed, or NOTIFICATION_APPLICATION_PAUSED, and SaveSystem for the save. Test it with the console simulator (F9 suspends and resumes)."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "A file path of a PC is written into the script"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A force from a noise field pushes the particles around, with an optional drag. Octaves (1 to 4), roughness and lacunarity shape the noise, evolution_speed moves the field through time. The formula is an own approximation, Unity does not publish theirs. While position and velocity are not connected, those of the particle are used."
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "A lightmap bake is already running."
+msgstr ""
+
+#: editor/export/godot_noa_compress_files.cpp
+msgid "A pack with compressed files can only be read by GodotN; other Godot builds refuse it. Only files that get at least 10% smaller are compressed. Not used for ZIP exports, sparse packs or patch deltas."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "A thin line of wrong light can show at such a seam. Let the parts overlap by a few centimeters, for example push the wall into the floor."
+msgstr ""
+
+#: editor/project_manager/project_manager.cpp
+msgid "About GodotN"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "About GodotN..."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Add LightmapGI"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Add LightmapGI to the Scene"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Adds an acceleration to the velocity, by default the one of the earth. While velocity is not connected, the velocity of the particle is used."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Ages the particle (Age Particles and Reap Particles in Unity). The age output runs from 0 to 1 over the lifetime, alive goes to the Active port. The node counts in CUSTOM.y, so do not use that channel for something else. The over-life blocks read the same channel while their age input is not connected."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Also look for things that usually fail on game consoles: mouse and keyboard only input, no reaction to suspend, writing to res://, and more. A hint to look, not a certification."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Also stores the direction of the light, for normal maps and rough reflections. About four times the memory."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "An uncompressed WAV is loaded into memory completely and ships at full size. Music and other long sounds are better as Ogg Vorbis (streamed, a tenth of the size); short effects can use the QOA or ADPCM option in the import settings. This is a quality decision, so no automatic fix is offered."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Apply Lighting Preset"
+msgstr ""
+
+#: modules/navimesh_export/editor/navimesh_export_editor_plugin.cpp
+msgid "Bake (if needed) and export this navigation data as JSON and binary for a third-party server."
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Bake Lightmaps"
+msgstr ""
+
+#: modules/navimesh_export/editor/navimesh_export_editor_plugin.cpp
+msgid "Bake and export the selected NavigationRegion2D (and scene links) for a third-party server."
+msgstr ""
+
+#: modules/navimesh_export/editor/navimesh_export_editor_plugin.cpp
+msgid "Bake and export the selected NavigationRegion3D (and scene links) for a third-party server."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Bakes at a higher resolution and scales down. Memory grows with the square of the factor."
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Baking %d %% (click to cancel)"
+msgstr ""
+
+#: modules/lightmapper_rd/lightmapper_rd.cpp
+msgid "Baking light probes"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Balanced (medium quality, 3 bounces)"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Blackboard"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Blends the alpha from start_alpha to end_alpha over the life of the particle. Connect the result to the Alpha port of the particle output (Process); the draw material needs transparency."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Blends the color from start_color to end_color over the life of the particle. curve_power bends the blend (1 is linear). Connect the age output of Update Age, or leave age empty to use CUSTOM.y."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Blends the size from start_size to end_size over the life of the particle. Connect the result to the Scale port of the particle output (Process)."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Blit"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Boolean"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Bounces"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Bounces are off, only direct light is baked. One bounce would add about %s."
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Building light data"
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Can't determine a save path for lightmap images.\nSave your scene and try again."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Cancel Bake"
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Canceling..."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "Careful: some code builds file names while the game runs, or a file could not be read, so this list may include files that are loaded that way."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Change Lighting Setting"
+msgstr ""
+
+#: modules/room_culling/editor/room_culling_gizmo_plugin.cpp
+msgid "Change Portal Size"
+msgstr ""
+
+#: modules/room_culling/editor/room_culling_gizmo_plugin.cpp
+msgid "Change Room Size"
+msgstr ""
+
+#: modules/rule_tiles/editor/tile_rule_editor.cpp
+msgid "Change Rule Neighbor"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Check: %s. To switch it off for the whole project, add its name to godot_noa/project_checker/disabled_checks in the project settings."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Checking audio"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Checking console readiness"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Checking project settings"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Checking references"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Checking scripts"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Checking textures"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Checking the project"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Collide"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Color"
+msgstr ""
+
+#: editor/export/godot_noa_vram_compress.cpp
+msgid "Compress Lossless Textures"
+msgstr ""
+
+#: editor/export/editor_export_platform.cpp
+msgid "Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by GodotN."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Console platforms let a user or a parent switch off online play, chat and user content. Ask PlatformServices.check_permission(\"online_play\") (and \"chat\", \"user_content\") before the game goes online, and handle a denied answer without an error. The console simulator can deny permissions to test it."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Console readiness"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Consoles expect the game to pause and ask for the controller when the player's controller disconnects (empty battery, another user takes it). Use PlatformServices.controller_lost and controller_restored, or Input.joy_connection_changed. Test it with the console simulator (F11 unplugs the controller)."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Consoles usually cannot load libraries from files while the game runs. The extension has to be built into the console version of the game, which only its author or the port provider can do. Check this before the game depends on it."
+msgstr ""
+
+#: editor/export/godot_noa_grey_textures.cpp
+msgid "Convert Grey Textures"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Copy Report"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Cost ratio: the indirect pass is about %d times the work of the direct pass. Paths end early, so every further bounce adds less."
+msgstr ""
+
+#: editor/project_manager/project_dialog.cpp
+msgid "Couldn't convert the Unity project (error %d)."
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Creating probes"
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Creating probes from mesh %d/%d"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Denoiser"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Denoiser Method"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Denoiser Range"
+msgstr ""
+
+#: modules/lightmapper_rd/lightmapper_rd.cpp
+msgid "Denoising"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Directional"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Disabled"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Do not show this finding again. It is remembered in the project settings."
+msgstr ""
+
+#: modules/rule_tiles/editor/tile_rule_editor.cpp
+msgid "Doesn't matter. Click to change."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Error"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Errors"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Errors (%d)"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Every 16 cells"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Every 32 cells"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Every 4 cells"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Every 8 cells"
+msgstr ""
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Executing post-reimport operations..."
+msgstr ""
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Executing pre-reimport operations..."
+msgstr ""
+
+#: editor/export/project_export.cpp
+msgid "Export"
+msgstr ""
+
+#: modules/navimesh_export/editor/navimesh_export_editor_plugin.cpp
+msgid "Export Navimesh"
+msgstr ""
+
+#: editor/export/editor_export_platform.cpp
+msgid "Export Size"
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Failed creating lightmap images. Make sure all meshes to bake have the Lightmap Size Hint property set high enough, and the LightmapGI's Texel Scale value is not too low."
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Failed creating lightmap images. Make sure the lightmap destination path is writable."
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Failed fitting a lightmap image into an atlas. This should never happen and should be reported."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Fast preview (low quality, 1 bounce)"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Files"
+msgstr ""
+
+#: modules/visual_shader/editor/shader_graph_panels.cpp
+msgid "Filter"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Final (high quality, 4 bounces)"
+msgstr ""
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Finalizing Asset Import..."
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Finding meshes, lights and probes"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Fix"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Fix the ones shown, or ignore this check, and run the checks again to see the rest."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Fix: %s"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Float"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Fog"
+msgstr ""
+
+#: modules/visual_shader/editor/shader_graph_panels.cpp
+msgid "Fold or unfold the panel"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "Forward+ is made for large 3D scenes. A 2D game runs on more graphics cards, starts faster and uses less memory with the Compatibility or Mobile renderer (Project Settings > Rendering > Renderer). Check first that the 2D features you use are available there, which the documentation lists. Nothing was found that needs Forward+, but code that builds 3D content from a computed class name would not show up in this check."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Fragment"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Fragment to Light"
+msgstr ""
+
+#: editor/run/game_view_plugin.cpp
+msgid "Game Workspace"
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Generating Probe Acceleration Structures"
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Generating Probe Volumes"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Go To"
+msgstr ""
+
+#: editor/gui/editor_support_menu.cpp
+msgid "Godot Engine"
+msgstr ""
+
+#: editor/gui/editor_support_menu.cpp
+msgid "GodotN"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Graph Inspector"
+msgstr ""
+
+#: editor/export/godot_noa_grey_textures.cpp
+msgid "Grey textures left as they were (they could be stored as one channel if the project read them as linear data):"
+msgstr ""
+
+#: editor/export/godot_noa_grey_textures.cpp
+msgid "Grey textures that materials read as linear data (roughness, ambient occlusion, ...) are stored as one channel in this export, which is bit-identical on screen and needs a quarter of the graphics memory. Texture2D.get_image() on such a texture returns a Luminance (L8) image instead of RGB8. Use the exclude list to keep single files."
+msgstr ""
+
+#: modules/visual_shader/editor/shader_graph_panels.cpp
+msgid "Hide the panel"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "High"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "How often light may bounce. 0 bakes direct light only. The first bounce adds most of the visible indirect light."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "If it is used in 2D, shrinking it also shrinks it on screen, so no automatic fix is offered."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Ignore"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Import as VRAM Compressed"
+msgstr ""
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Import resources of type: %s"
+msgstr ""
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Importing Assets"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Indirect Intensity"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Info"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Info (%d)"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Integer"
+msgstr ""
+
+#: modules/lightmapper_rd/lightmapper_rd.cpp
+msgid "Integrate indirect lighting"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Interior"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "It takes about %s of graphics memory, and about %s at %d pixels, which is usually enough. Very large textures also load slowly and bloat the game download. %s"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "It takes about %s of graphics memory; VRAM Compressed takes about %s with little visible loss for most 3D textures. Check normal maps and sharp text after the change."
+msgstr ""
+
+#: editor/export/godot_noa_vram_compress.cpp
+msgid "Kept lossless:"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Largest size of one lightmap texture."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Light Probes"
+msgstr ""
+
+#: modules/material_types/editor/translucency_hint_plugin.cpp
+msgid "Light shining through (transmittance) reads the shadow map of a light. No light with shadows is in the edited scene, so nothing shines through. Enable Shadow on a light."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Lighting"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Lighting is out of date:"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Lighting..."
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Lightmap data is not local to the scene."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Lightmaps cannot be baked, as the `lightmapper_rd` module was disabled at compile-time."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Limit the imported size to %d pixels"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Listing files"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Looking for duplicate files"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Looking for unused files"
+msgstr ""
+
+#: editor/export/godot_noa_vram_compress.cpp
+msgid "Lossless textures of 3D materials and HDR skies are stored VRAM compressed in this export (BC7 / BC6H, desktop platforms). This is not exact: each texture is measured against the original and kept lossless when its error is above the limit set here. Texture2D.get_image() on a converted texture returns a decompressed image. Compressing takes time (every export, nothing is cached yet)."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Low"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Main Preview"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Many console platforms do not want a \"Quit\" entry in a game's menu, because the system's home menu closes the game. Check the rules of your platform. If the game has a quit button, hide it on console builds (for example behind OS.has_feature(\"pc\"))."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Max Lightmap Size"
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Maximum texture size is too small for the lightmap images.\nWhile this can be fixed by increasing the maximum texture size, it is recommended you split the scene into more objects instead."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Medium"
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Meshes, lights or probes were changed or moved while baking. The result was applied, but it may not match the scene. Bake again."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "Missing file: %s"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Multiplier for the light that bounces (LightmapGI.bounce_indirect_energy). Per light: Light3D.light_indirect_energy."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Multiplies the lightmap texels of every mesh (LightmapGI.texel_scale). Per mesh: GeometryInstance3D.gi_lightmap_texel_scale."
+msgstr ""
+
+#: modules/navimesh_export/editor/navimesh_export_editor_plugin.cpp
+msgid "Navimesh Binary"
+msgstr ""
+
+#: modules/navimesh_export/editor/navimesh_export_editor_plugin.cpp
+msgid "Navimesh JSON"
+msgstr ""
+
+#: modules/rule_tiles/editor/tile_rule_editor.cpp
+msgid "Neighbors"
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "No editor scene root found."
+msgstr ""
+
+#: editor/export/godot_noa_grey_textures.cpp
+msgid "No grey texture was converted."
+msgstr ""
+
+#: editor/export/godot_noa_vram_compress.cpp
+msgid "No lossless texture was compressed."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "No main scene is set"
+msgstr ""
+
+#: modules/visual_shader/editor/shader_graph_search_popup.cpp
+msgid "No matching node."
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "No meshes with lightmapping support to bake. Make sure they contain UV2 data and their Global Illumination property is set to Static."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "No problems found."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "No scene, script, setting or other file refers to it, by path or by name. It still ends up in the exported game unless the export option \"Strip Unused Files\" is on, and it makes the project harder to read."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Not baked: %d meshes with GI mode Dynamic (lit by probes), %d with GI mode Disabled. %d dynamic lights (only used for the shadow mask)."
+msgstr ""
+
+#: modules/rule_tiles/editor/tile_rule_editor.cpp
+msgid "Not this tile. Click to change."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Note"
+msgstr ""
+
+#: modules/visual_shader/editor/shader_graph_panels.cpp
+msgid "Nothing here yet. Use + to add a value."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "Nothing in the project uses this file (%s)"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Nothing in the scripts reacts to a controller being disconnected"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Nothing in the scripts reacts to the game being suspended"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Nothing in the scripts uses a safe area"
+msgstr ""
+
+#: modules/particle_system/particle_system_3d.cpp
+msgid "Nothing is emitted: set a rate over time, a burst or a rate over distance."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "On televisions the picture's edges can be cut off. Keep HUD and text inside PlatformServices.get_safe_area() (or DisplayServer.get_display_safe_area()). If the game has no HUD near the screen edges, ignore this note. The console simulator draws the safe area."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "One more bounce would add about %s. Paths end early, so every further bounce adds less time and less light."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Online features without a permission check"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Open a 3D scene first."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Open a 3D scene to see its lighting."
+msgstr ""
+
+#: modules/visual_shader/editor/shader_graph_search_popup.cpp
+msgid "Other"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Particles bounce off a sphere when they move into it (like Collision Shape, Sphere, Solid in Unity). Connect the velocity output to the Velocity port of the particle output (Process)."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Particles bounce off an endless plane when they move into its back side (like Collision Shape, Plane, Solid in Unity). Connect the velocity output to the Velocity port of the particle output (Process)."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Picks a random position in a cone whose axis is +Y. With volume off, only the base disc is used. The direction points from the center to the position."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Picks a random position inside a box. The direction points from the center to the position."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Picks a random position inside a sphere (thickness 1) or in a shell of it (thickness below 1). The direction points from the center to the position."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Picks a random position on a flat disc in the XZ plane (thickness 1) or on a ring of it. The direction points from the center to the position."
+msgstr ""
+
+#: modules/lightmapper_rd/lightmapper_rd.cpp
+msgid "Plot direct lighting"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_world.cpp
+msgid "Positions in the normal build are 32-bit numbers, and at this distance the smallest step between two positions is about %s. Meshes start to shake when the camera moves, slow bodies stop moving, and shots miss. Add a FloatingOrigin node (module large_world) so the player stays near the origin, or use a double precision build. See docs/godot-noa/LARGE_WORLDS.md. Only the position written in this scene file is looked at, not what scripts move there while the game runs."
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Preparing Environment"
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Preparing Lightmapper"
+msgstr ""
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Preparing files to reimport..."
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Preparing geometry %d/%d"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Preparing scenes for reload"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Preset"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Press \"Run Checks\" to look through the project. Nothing is changed unless you press a fix button."
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Preview"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Probes for dynamic objects, generated every N cells of the scene bounds."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Problem"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Project Checker"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Project Checker..."
+msgstr ""
+
+#: modules/material_types/editor/translucency_hint_plugin.cpp
+msgid "Project Settings > Rendering > Environment > Subsurface Scattering > Exact Thickness is off. Thin parts then read as about 5 cm thick and depths in the centimeter range do little. It is on in new projects."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Project setting rendering/lightmapping/denoising/denoiser."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Pulls particles toward the surface of a sphere and makes them stick to it. The formula is an own approximation of the idea, not the one of Unity. While position and velocity are not connected, those of the particle are used."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Quality"
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Quick preview"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Rays per texel for direct light and bounces. The numbers are the project settings rendering/lightmapping/bake_quality/*."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Reading scenes and scripts"
+msgstr ""
+
+#: modules/visual_shader/editor/shader_graph_search_popup.cpp
+msgid "Recent"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "References"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Removes the noise that few rays leave. JNLM runs on the graphics card; OIDN is a program you install once (Project > Tools > Package Manager)."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Resolution Scale"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Result for the Active port of the particle output: false (the particle is killed) while it is inside the box, or outside of it if inverted is on."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Result for the Active port of the particle output: false (the particle is killed) while it is inside the sphere, or outside of it if inverted is on."
+msgstr ""
+
+#: modules/lightmapper_rd/lightmapper_rd.cpp
+msgid "Retrieving textures"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Rough size that could be saved: %s"
+msgstr ""
+
+#: editor/run/editor_run_bar.cpp
+msgid "Run"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Run Checks"
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Saving and importing lightmap textures"
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Saving light data"
+msgstr ""
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Scanning actions..."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Scene is closed: skip the environment light that reaches probes from outside."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_world.cpp
+msgid "Scenes"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_scripts.cpp
+msgid "Scripts"
+msgstr ""
+
+#: modules/visual_shader/editor/shader_graph_search_popup.cpp
+msgid "Search nodes..."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Search window of JNLM in texels. Larger is smoother and slower."
+msgstr ""
+
+#: modules/visual_shader/editor/shader_graph_panels.cpp
+msgid "Select a node to see its properties."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Select the LightmapGI node and show all its properties in the Inspector."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "Settings"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Severity"
+msgstr ""
+
+#: editor/export/editor_export_platform.cpp
+msgid "Size by file type:"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Sky"
+msgstr ""
+
+#: editor/export/godot_noa_slim_template.cpp
+msgid "Slim export needs the GodotN source code. Set the editor setting \"Export > Godot Noa > Engine Source Path\" (or the environment variable GODOT_NOA_SOURCE) to a clone of the GodotN repository that matches this editor's version."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Slows the particle down in proportion to its speed. While velocity is not connected, the velocity of the particle is used."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Start"
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Starting"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Supersampling"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Supersampling Factor"
+msgstr ""
+
+#: editor/gui/editor_support_menu.cpp
+msgid "Support the development of Godot Engine."
+msgstr ""
+
+#: editor/gui/editor_support_menu.cpp
+msgid "Support the development of GodotN."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Texture is %d x %d pixels"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Texture2D"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Textures"
+msgstr ""
+
+#: editor/gui/credits_roll.cpp
+msgid "Thank you for choosing GodotN!"
+msgstr ""
+
+#: modules/particle_system/particle_system_3d.cpp
+msgid "The Compatibility renderer cannot emit particles by hand. Bursts are spread evenly over the duration, a single burst is played once, and the rate over distance is ignored."
+msgstr ""
+
+#: modules/particle_system/particle_system_3d.cpp
+msgid "The Compatibility renderer cannot emit particles by hand. The rate curve is replaced by its average."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "The OIDN denoiser is selected but not installed. Install it in the Package Manager (Project > Tools > Package Manager > OIDN) or choose JNLM."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "The autoload \"%s\" points to a missing file: %s"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "The autoload is skipped with an error when the game starts, and everything that uses it fails. Remove it under Project Settings > Globals or restore the file."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "The game has nothing to start with. Set an existing scene under Project Settings > Application > Run > Main Scene."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "The game's own files are read-only in an exported game on every platform, and on a console they are on read-only storage. Save to user://. Console platforms also limit the size and number of save files; PlatformServices.get_save_limits() tells the limits of the platform."
+msgstr ""
+
+#: modules/sdf_proxies/sdf_shadow_proxy_3d.cpp
+msgid "The height of a capsule is at least twice its radius. A shorter capsule is drawn as a sphere."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "The import settings of %s could not be changed."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "The input action \"%s\" has no controller button"
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "The lightmap bake was discarded because its scene was closed or the node was removed."
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "The lightmap images exceed the maximum texture size supported by the rendering device used for baking.\nDecrease the supersampling factor or the texel scale, or split the scene into more objects."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "The main scene does not exist: %s"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "The project has %d scenes, but nothing says which one starts the game, so an exported game stops with an error right away. Set it under Project Settings > Application > Run > Main Scene."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "The project uses C#"
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "The scene was closed or switched away from while baking. The result was discarded."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "The script writes into res://"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "The source image is not changed, only what is imported from it."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "The window stretch mode is off"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "These files have exactly the same content, so each copy is exported and loaded separately. Keep one and point everything at it. Nothing is merged automatically, because scenes and resources refer to the files by path."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "This action can only be triggered with a keyboard or mouse, so nobody can do it on a console. Add a controller button or stick direction to it under Project Settings > Input Map."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "This kind of parameter is not available in the current shader function."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "This may not fit into the memory of many graphics cards. Lower the resolution scale or the supersampling, or split the scene into several LightmapGI nodes."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "This parameter is in the %s function. Switch to it to remove the parameter."
+msgstr ""
+
+#: editor/export/godot_noa_vram_compress.cpp
+msgid "This platform does not use BC7/BC6H textures (ETC2 and ASTC are not supported yet): no texture was compressed."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "This project has no 3D content but uses the Forward+ renderer"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "This project was last saved with GodotN %s. This editor is %s, which is older. Saving here can change files in ways the newer version does not understand.\n\nOpen it anyway?"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "This scene has %d LightmapGI nodes, but only %d can show their baked light at the same time. The meshes of the others lose it when they are in view. Bake the level in fewer nodes (one node with many meshes costs nothing extra) or raise Project Settings > Rendering > Lightmapping > Lightmap GI > Max Visible Lightmaps (up to 32, devices with few textures per shader stage stay at 8)."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "This scene has a text field"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "This scene has no LightmapGI node. Add one to bake light into lightmaps."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "This scene or resource refers to a file that is not in the project. Godot prints an error when it loads and the part that needs the file is empty. Restore the file, or open the scene and replace the reference."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "This script ends the game"
+msgstr ""
+
+#: modules/rule_tiles/editor/tile_rule_editor.cpp
+msgid "This tile. Click to change."
+msgstr ""
+
+#: modules/rule_tiles/editor/tile_rule_editor.cpp
+msgid "Tile"
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "To enable lightmapping support on a CSG mesh, select the root CSG node and choose CSG > Bake Mesh Instance at the top of the 3D editor viewport.\nSelect the generated MeshInstance3D node and choose Mesh > Unwrap UV2 for Lightmap/AO at the top of the 3D editor viewport."
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "To enable lightmapping support on a primitive mesh, edit the PrimitiveMesh resource in the inspector and check Add UV2."
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "To import a scene with lightmapping support, set Meshes > Light Baking to Static Lightmaps in the Import dock."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Toggle the blackboard with the parameters and varyings."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Toggle the graph inspector for the selected node."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Transform"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Turn on mipmaps"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Ultra"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Undo Last Fix"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Unsigned Integer"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_scripts.cpp
+msgid "Variables written as \"var x = ...\" are untyped. Typed code (\"var x: float = ...\" or \"var x := ...\") runs on faster paths of the GDScript VM and lets the editor find mistakes early. In a function that runs every frame the difference adds up."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Varying \"%s\". Use a Varying Setter node to write it and a Varying Getter node to read it."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Varyings"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Vector2"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Vector3"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Vector4"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Velocity that points away from a center point. The speed is random between min_speed and max_speed. While position is not connected, the position of the particle is used."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Vertex"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Vertex to Fragment and Light"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "WAV file of %s is imported without compression"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Warning"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Warnings"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Warnings (%d)"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Warnings and errors could save roughly %s."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Whether C# (.NET) runs on a console depends on the port you use. Ask the provider of your console port before building the game on it. The scripts checks above only read GDScript."
+msgstr ""
+
+#: modules/rule_tiles/editor/tile_rule_editor.cpp
+msgid "Which of the 8 neighbors must be this tile (check) or something else (cross) for the rule to match."
+msgstr ""
+
+#: modules/room_culling/editor/room_culling_gizmo_plugin.cpp
+msgid "Width"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Without a keyboard the player types with the platform's on-screen keyboard, which the game has to ask for. Use PlatformServices.request_text_input() and listen to text_input_finished. If the text field is only for PC builds, ignore this note."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Atlas:[/b] about %s texels, about %s of graphics memory while baking."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Estimated time:[/b] %s (direct %s, indirect %s, denoising %s, other %s)."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Last bake in this session:[/b] %s."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Lighting:[/b] baked by an older version, bake again to track what changes afterwards."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Lighting:[/b] not baked yet."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Lighting:[/b] up to date. Moved objects, lights and settings are tracked; changed materials and sky textures are not."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Takes part:[/b] %d meshes (GI mode Static, with UV2), %d baked lights, %d probes."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Time:[/b] unknown until a lightmap has been baked on this computer. After the first bake this shows an estimate for every setting."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_world.cpp
+msgid "\"%s\" is %s from the origin and there is no FloatingOrigin"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "bake settings changed"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "load() fails at runtime when this line runs. Restore the file or fix the path."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "preload() needs the file when the script is compiled, so this script fails to load. Restore the file or fix the path."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "probe positions changed"
+msgstr ""
+

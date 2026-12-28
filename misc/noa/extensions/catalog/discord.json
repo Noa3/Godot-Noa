@@ -13,7 +13,7 @@
 	],
 	"requires_user_consent": {
 		"title": "Discord Social SDK Terms",
-		"text": "The Discord Social SDK is proprietary. You must accept Discord's Social SDK Terms yourself and download the SDK from Discord. Godot-Noa does not ship it."
+		"text": "The Discord Social SDK is proprietary. You must accept Discord's Social SDK Terms yourself and download the SDK from Discord. GodotN does not ship it."
 	},
 	"category": "Services",
 	"tags": [

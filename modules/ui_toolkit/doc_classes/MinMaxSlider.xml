@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="MinMaxSlider" inherits="Control" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A slider with two thumbs that selects a range. Counterpart of Unity's [code]MinMaxSlider[/code].
+	</brief_description>
+	<description>
+		[member min_value] and [member max_value] stay between [member low_limit] and [member high_limit] and the thumbs never cross. In UXML: [code]&lt;ui:MinMaxSlider low-limit="0" high-limit="100" min-value="20" max-value="60" /&gt;[/code]; with a [code]label[/code] attribute the slider gets a caption. USS: [code]background-color[/code] is the track, the variable [code]--fill-color[/code] the range between the thumbs and [code]--thumb-color[/code] the thumbs. Mouse: drag a thumb, drag the range, or click the track to move the nearer thumb. Keyboard: Left and Right move the active thumb, Tab switches thumb.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="set_value_no_signal">
+			<return type="void" />
+			<param index="0" name="value" type="Vector2" />
+			<description>
+				Sets [member value] without emitting [signal value_changed].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="high_limit" type="float" setter="set_high_limit" getter="get_high_limit" default="10.0">
+			The largest value the range can reach.
+		</member>
+		<member name="low_limit" type="float" setter="set_low_limit" getter="get_low_limit" default="0.0">
+			The smallest value the range can reach.
+		</member>
+		<member name="max_value" type="float" setter="set_max_value" getter="get_max_value" default="10.0">
+			The upper end of the selected range.
+		</member>
+		<member name="min_value" type="float" setter="set_min_value" getter="get_min_value" default="0.0">
+			The lower end of the selected range.
+		</member>
+		<member name="value" type="Vector2" setter="set_value" getter="get_value">
+			The selected range as (min_value, max_value). Values outside the limits are clamped and swapped when the thumbs would cross.
+		</member>
+	</members>
+	<signals>
+		<signal name="value_changed">
+			<param index="0" name="value" type="Vector2" />
+			<description>
+				Emitted when the selected range changes.
+			</description>
+		</signal>
+	</signals>
+</class>

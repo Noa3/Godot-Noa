@@ -75,6 +75,10 @@ Das gibt `RESULT: PASS` aus. Es vergleicht das Windmodell mit Referenzwerten (f�
 - `wind_time` ist eine Gleitkommazahl und wird nicht umbrochen. Nach zehn Stunden Windzeit sind es noch etwa 4 ms Auflösung, weit unter dem, was man sieht.
 - Raytracing und Pfadverfolgung sehen die bewegten Eckpunkte nicht.
 
+## Änderungen
+
+- 1.0.2: In Compatibility war das Gegenlicht (`BACKLIGHT`) von Gras und Bäumen zu hell, weil der sRGB-Wert der Albedo als lineares Licht benutzt wurde. Jetzt wird er umgerechnet; in Compatibility wirken backlit Pflanzen dunkler und gleichen Forward+. Forward+ und Mobile unverändert.
+
 ## Herkunft und Lizenz
 
 Eigene Arbeit von Noa: das Windmodell stammt aus einem eigenen Spielprojekt und ist hier in GDScript neu geschrieben, die Shader sind übernommen und aufgeräumt. Kein fremder Code, keine fremden Bilder, Modelle oder Töne. Es gelten die Bedingungen der Noa-Ergänzungen, siehe `LICENSE-NOA.md` (liegt im Paket); das schließt unter anderem das Training von KI-Modellen mit diesem Material aus.

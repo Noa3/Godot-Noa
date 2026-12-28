@@ -53,6 +53,7 @@
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/margin_container.h"
 #include "scene/gui/separator.h"
@@ -1782,6 +1783,7 @@ EditorProperty::EditorProperty() {
 	add_child(right_container);
 
 	set_process_shortcut_input(true);
+	set_translation_domain(EditorStringName(godot_editor));
 }
 
 void EditorProperty::_update_popup() {
@@ -1994,7 +1996,7 @@ void EditorInspectorCategory::_notification(int p_what) {
 			int hs = theme_cache.horizontal_separation;
 			int icon_size = theme_cache.class_icon_size;
 
-			if (!is_favorite) {
+			if (NoaUIMode::is_unity() && !is_favorite) {
 				Ref<Texture2D> arrow = folded ? theme_cache.icon_arrow_collapsed : theme_cache.icon_arrow;
 				if (arrow.is_valid()) {
 					Point2 arrow_pos = Point2(sb->get_content_margin(SIDE_LEFT) + hs, (get_size().height - arrow->get_height()) / 2).round();
@@ -2005,7 +2007,7 @@ void EditorInspectorCategory::_notification(int p_what) {
 				}
 			}
 
-			if (!is_favorite && theme_cache.icon_menu.is_valid()) {
+			if (NoaUIMode::is_unity() && !is_favorite && theme_cache.icon_menu.is_valid()) {
 				const Ref<Texture2D> &dots = theme_cache.icon_menu;
 				Point2 dots_pos = Point2(get_size().width - sb->get_content_margin(SIDE_RIGHT) - hs - dots->get_width(), (get_size().height - dots->get_height()) / 2).round();
 				if (is_layout_rtl()) {
@@ -2084,7 +2086,7 @@ void EditorInspectorCategory::set_property_info(const PropertyInfo &p_info) {
 		}
 	}
 	if (label.is_empty()) {
-		label = String(info.name).capitalize(); // Unity-style display name, e.g. "Mesh Instance 3D".
+		label = NoaUIMode::is_unity() ? String(info.name).capitalize() : String(info.name); // Unity-style display name, e.g. "Mesh Instance 3D".
 	}
 	_update_icon();
 }
@@ -2265,16 +2267,18 @@ void EditorInspectorCategory::gui_input(const Ref<InputEvent> &p_event) {
 	const Ref<InputEventMouseButton> &mb = p_event;
 	if (mb.is_valid() && mb->is_pressed() && mb->get_button_index() == MouseButton::LEFT && !is_favorite) {
 		// Three-dot button at the right edge opens the block menu (Unity-style).
-		if (theme_cache.icon_menu.is_valid() && mb->get_position().x > get_size().width - theme_cache.icon_menu->get_width() * 2) {
+		if (NoaUIMode::is_unity() && theme_cache.icon_menu.is_valid() && mb->get_position().x > get_size().width - theme_cache.icon_menu->get_width() * 2) {
 			_popup_context_menu(get_screen_position() + mb->get_position());
 			accept_event();
 			return;
 		}
 		// Unity-style foldout: clicking the header collapses the block.
-		set_folded(!folded);
-		emit_signal(SNAME("folded_changed"), folded);
-		accept_event();
-		return;
+		if (NoaUIMode::is_unity()) {
+			set_folded(!folded);
+			emit_signal(SNAME("folded_changed"), folded);
+			accept_event();
+			return;
+		}
 	}
 	if (mb.is_valid() && mb->is_pressed() && mb->get_button_index() == MouseButton::RIGHT) {
 		_popup_context_menu(get_screen_position() + mb->get_position());
@@ -6819,4 +6823,5 @@ EditorInspector::EditorInspector() {
 
 	set_draw_focus_border(true);
 	set_scroll_on_drag_hover(true);
+	set_translation_domain(EditorStringName(godot_editor));
 }

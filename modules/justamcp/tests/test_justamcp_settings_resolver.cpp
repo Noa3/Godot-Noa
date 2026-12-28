@@ -39,6 +39,7 @@
 #include "../tools/justamcp_tool_executor.h"
 #include "../tools/justamcp_tool_schema_cache.h"
 #include "core/config/project_settings.h"
+#include "core/os/os.h"
 #include "modules/modules_enabled.gen.h"
 #include "tests/test_macros.h"
 
@@ -51,6 +52,22 @@ void test_justamcp_settings_resolver() {
 	CHECK(cat_enabled);
 	CHECK(tool_enabled);
 	CHECK(JustAMCPSettingsResolver::resolve_category_enabled("asset_tags_tools", true));
+}
+
+// Regression: a rebase once dropped the line that exports JUSTAMCP_GAME_CONTROL, so every game started from the
+// editor answered "Game control is not enabled in the running game".
+void test_justamcp_game_control_environment() {
+#ifdef TOOLS_ENABLED
+	OS *os = OS::get_singleton();
+	REQUIRE(os);
+	os->unset_environment("JUSTAMCP_GAME_CONTROL");
+	CHECK_FALSE(JustAMCPCliArgs::export_game_control_to_games(false));
+	CHECK(os->get_environment("JUSTAMCP_GAME_CONTROL").is_empty());
+	CHECK(JustAMCPCliArgs::export_game_control_to_games(true));
+	CHECK_EQ(os->get_environment("JUSTAMCP_GAME_CONTROL"), String("debugger"));
+	// A game that inherited it runs the runtime in "debugger only" mode (no listener of its own).
+	os->unset_environment("JUSTAMCP_GAME_CONTROL");
+#endif
 }
 
 void test_justamcp_settings_resolver_typed_values() {

@@ -62,7 +62,17 @@ static String _justamcp_tool_error_message(const Dictionary &p_result) {
 	if (err.get_type() == Variant::STRING) {
 		return err;
 	}
-	return "Unknown error";
+	// Results that report ok=false without an "error" field (many runtime tools) still say why in another field.
+	for (const char *key : { "message", "error_message", "reason", "detail" }) {
+		if (p_result.has(key) && !String(p_result[key]).is_empty()) {
+			return String(p_result[key]);
+		}
+	}
+	String keys;
+	for (const Variant &k : p_result.keys()) {
+		keys += (keys.is_empty() ? "" : ", ") + String(k);
+	}
+	return "The tool failed without giving a reason (result fields: " + keys + ").";
 }
 
 void JustAMCPToolDispatch::execute_and_send(JustAMCPServer *p_server, JustAMCPToolExecutor *p_executor, const Variant &p_request_id, const String &p_tool_name, const Dictionary &p_args) {

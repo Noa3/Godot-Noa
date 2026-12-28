@@ -58,3 +58,7 @@ Bild: `/mnt/project-files/materialien/weisser-ofen-drei-renderer.png`. Mobile li
 - Test starten: `godot --path tests/multiscatter_specular --rendering-method mobile -- --frames=20 [--light] [--out=bild.png]`. Die Einstellung steht in `project.godot` des Testprojekts.
 
 Neu bauen oder neu fitten: die Koeffizienten stammen aus einer Anpassung an die Tabelle der DFG-Textur. Wer `integrate_dfg.glsl` ändert (Punkt 6), muss sie neu anpassen.
+
+## Flächenlicht mit Textur (AreaLight3D)
+
+Siehe `AREA_LIGHT_SURFACE.md`. Offen (nicht behoben): die Textur wird als ein gefilterter Punktzugriff gelesen, bei Bildern mit starkem Kontrast stimmt die Farbaufteilung auf Wänden nicht, Forward+ verwischt stärker als Mobile; bei Spiegelung auf Böden gilt das auch ab Rauheit 0,15. Compatibility: Textur beleuchtet nicht, keine Schatten.

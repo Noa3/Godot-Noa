@@ -33,6 +33,8 @@ uniform int face_id;
 #ifndef MODE_DIRECT_WRITE
 uniform uint sample_count;
 uniform vec4 sample_directions_mip[MAX_SAMPLE_COUNT];
+// True if the radiance cubemap holds linear floats instead of sRGB.
+uniform bool linear_data;
 uniform float weight;
 #endif
 
@@ -112,13 +114,17 @@ void main() {
 		vec3 L = T * sample_direction_mip.xyz;
 		vec3 val = textureLod(source_cube, L, sample_direction_mip.w).rgb;
 		// Mix using linear
-		val = srgb_to_linear(val);
+		if (!linear_data) {
+			val = srgb_to_linear(val);
+		}
 		sum.rgb += val * sample_direction_mip.z;
 	}
 
 	sum /= weight;
 
-	sum.rgb = linear_to_srgb(sum.rgb);
+	if (!linear_data) {
+		sum.rgb = linear_to_srgb(sum.rgb);
+	}
 	frag_color = vec4(sum.rgb, 1.0);
 #endif
 }

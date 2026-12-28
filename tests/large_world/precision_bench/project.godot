@@ -1,0 +1,19 @@
+; Engine configuration file.
+; Measures what normal and double precision builds cost (speed, memory) and what they give (physics far from the origin).
+; Started by tools/godot-noa/precision_bench.sh, which sets the physics engine per run.
+
+config_version=5
+
+[application]
+
+config/name="Precision bench"
+run/main_scene="res://bench.tscn"
+
+[physics]
+
+3d/physics_engine="GodotPhysics3D"
+common/physics_ticks_per_second=60
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"

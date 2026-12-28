@@ -55,6 +55,11 @@ def get_opts():
             "Generate APK, AAB & AAR binaries after building Android library by calling Gradle",
             False,
         ),
+        BoolVariable(
+            "android_minify",
+            "Godot-Noa: shrink the Java/Kotlin code of the generated template APK with R8 (needs generate_android_binaries)",
+            False,
+        ),
         BoolVariable("swappy", "Use Swappy Frame Pacing library", False),
         # Screen reader support.
         (

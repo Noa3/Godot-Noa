@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace UnityEngine
 {
-    public class Component : Object
+    public partial class Component : Object
     {
         public GameObject gameObject { get; private set; }
         public Transform transform => gameObject.transform;
@@ -19,40 +19,48 @@ namespace UnityEngine
 
     public class Transform : Component, IEnumerable
     {
-        Godot.Node3D n => gameObject.node;
+        // 3D scenes use a Node3D, imported 2D scenes a Node2D (units and y-up as in Unity, converted at the border).
+        Godot.Node3D n => gameObject.node3;
+        Godot.Node2D n2 => gameObject.node2;
+        bool is2D => gameObject.is2D;
+        Godot.Node node => gameObject.node;
+        // uGUI objects (Control): positions are screen pixels, y up, like a Unity overlay Canvas.
+        Godot.Control ctl => gameObject.node as Godot.Control;
+        Vector3 UIPosition { get { var c = ctl; var p = c.GetGlobalRect().Position + c.PivotOffset; return new Vector3(p.X, c.GetViewportRect().Size.Y - p.Y, 0f); } }
 
         public Vector3 position
         {
-            get => Convert.ToUnity(n.GlobalPosition);
-            set => n.GlobalPosition = Convert.ToGodot(value);
+            get => ctl != null ? UIPosition : is2D ? Convert.ToUnity2D3(n2.GlobalPosition) : Convert.ToUnity(n.GlobalPosition);
+            set { if (ctl != null) { var d = value - UIPosition; ctl.Position += new Godot.Vector2(d.x, -d.y); } else if (is2D) n2.GlobalPosition = Convert.ToGodot2(new Vector2(value.x, value.y)); else n.GlobalPosition = Convert.ToGodot(value); }
         }
         public Vector3 localPosition
         {
-            get => Convert.ToUnity(n.Position);
-            set => n.Position = Convert.ToGodot(value);
+            get => ctl != null ? new Vector3(ctl.Position.X, -ctl.Position.Y, 0f) : is2D ? Convert.ToUnity2D3(n2.Position) : Convert.ToUnity(n.Position);
+            set { if (ctl != null) ctl.Position = new Godot.Vector2(value.x, -value.y); else if (is2D) n2.Position = Convert.ToGodot2(new Vector2(value.x, value.y)); else n.Position = Convert.ToGodot(value); }
         }
         public Quaternion rotation
         {
-            get => Convert.ToUnity(n.GlobalTransform.Basis.GetRotationQuaternion());
+            get => is2D ? Quaternion.Euler(0f, 0f, Convert.ToUnityDegrees(n2.GlobalRotation)) : Convert.ToUnity(n.GlobalTransform.Basis.GetRotationQuaternion());
             set
             {
+                if (is2D) { n2.GlobalRotation = Convert.ToGodotRadians(value.eulerAngles.z); return; }
                 var t = n.GlobalTransform;
                 n.GlobalTransform = new Godot.Transform3D(new Godot.Basis(Convert.ToGodot(value)).Scaled(t.Basis.Scale), t.Origin);
             }
         }
         public Quaternion localRotation
         {
-            get => Convert.ToUnity(n.Quaternion);
-            set => n.Quaternion = Convert.ToGodot(value);
+            get => ctl != null ? Quaternion.Euler(0f, 0f, Convert.ToUnityDegrees(ctl.Rotation)) : is2D ? Quaternion.Euler(0f, 0f, Convert.ToUnityDegrees(n2.Rotation)) : Convert.ToUnity(n.Quaternion);
+            set { if (ctl != null) ctl.Rotation = Convert.ToGodotRadians(value.eulerAngles.z); else if (is2D) n2.Rotation = Convert.ToGodotRadians(value.eulerAngles.z); else n.Quaternion = Convert.ToGodot(value); }
         }
         public Vector3 eulerAngles { get => rotation.eulerAngles; set => rotation = Quaternion.Euler(value); }
         public Vector3 localEulerAngles { get => localRotation.eulerAngles; set => localRotation = Quaternion.Euler(value); }
         public Vector3 localScale
         {
-            get => new Vector3(n.Scale.X, n.Scale.Y, n.Scale.Z);
-            set => n.Scale = new Godot.Vector3(value.x, value.y, value.z);
+            get => ctl != null ? new Vector3(ctl.Scale.X, ctl.Scale.Y, 1f) : is2D ? new Vector3(n2.Scale.X, n2.Scale.Y, 1f) : new Vector3(n.Scale.X, n.Scale.Y, n.Scale.Z);
+            set { if (ctl != null) ctl.Scale = new Godot.Vector2(value.x, value.y); else if (is2D) n2.Scale = new Godot.Vector2(value.x, value.y); else n.Scale = new Godot.Vector3(value.x, value.y, value.z); }
         }
-        public Vector3 lossyScale => new Vector3(n.GlobalTransform.Basis.Scale.X, n.GlobalTransform.Basis.Scale.Y, n.GlobalTransform.Basis.Scale.Z);
+        public Vector3 lossyScale => is2D ? new Vector3(n2.GlobalScale.X, n2.GlobalScale.Y, 1f) : new Vector3(n.GlobalTransform.Basis.Scale.X, n.GlobalTransform.Basis.Scale.Y, n.GlobalTransform.Basis.Scale.Z);
 
         public Vector3 forward { get => rotation * Vector3.forward; set => rotation = Quaternion.LookRotation(value); }
         public Vector3 right => rotation * Vector3.right;
@@ -60,7 +68,7 @@ namespace UnityEngine
 
         public Transform parent
         {
-            get => n.GetParent() is Godot.Node3D p ? GameObject.FromNode(p).transform : null;
+            get { var p = node.GetParent(); return p != null && GameObject.IsGameObjectNode(p) ? GameObject.FromNode(p).transform : null; }
             set => SetParent(value);
         }
         public Transform root
@@ -69,6 +77,15 @@ namespace UnityEngine
         }
         public void SetParent(Transform p, bool worldPositionStays = true)
         {
+            if (ctl != null) { node.GetParent()?.RemoveChild(node); if (p != null) p.node.AddChild(node); else UnityRuntime.Tree.CurrentScene.AddChild(node); return; }
+            if (is2D)
+            {
+                var world2 = n2.GlobalTransform;
+                node.GetParent()?.RemoveChild(node);
+                if (p != null) p.node.AddChild(node); else UnityRuntime.Tree.CurrentScene.AddChild(node);
+                if (worldPositionStays) n2.GlobalTransform = world2;
+                return;
+            }
             var world = n.GlobalTransform;
             n.GetParent()?.RemoveChild(n);
             if (p != null) p.n.AddChild(n);
@@ -76,20 +93,20 @@ namespace UnityEngine
             if (worldPositionStays) n.GlobalTransform = world;
         }
         public int childCount => CountChildren();
-        int CountChildren() { int c = 0; foreach (var ch in n.GetChildren()) if (ch is Godot.Node3D && !(ch is UnityBehaviourHost)) c++; return c; }
+        int CountChildren() { int c = 0; foreach (var ch in node.GetChildren()) if (GameObject.IsGameObjectNode(ch)) c++; return c; }
         public Transform GetChild(int index)
         {
             int i = 0;
-            foreach (var ch in n.GetChildren())
-                if (ch is Godot.Node3D n3 && !(ch is UnityBehaviourHost)) { if (i++ == index) return GameObject.FromNode(n3).transform; }
+            foreach (var ch in node.GetChildren())
+                if (GameObject.IsGameObjectNode(ch)) { if (i++ == index) return GameObject.FromNode(ch).transform; }
             throw new System.ArgumentOutOfRangeException(nameof(index));
         }
         internal IEnumerable<Transform> Children() { for (int i = 0; i < childCount; i++) yield return GetChild(i); }
         public IEnumerator GetEnumerator() => Children().GetEnumerator();
         public Transform Find(string path)
         {
-            var found = n.GetNodeOrNull<Godot.Node3D>(path);
-            return found == null ? null : GameObject.FromNode(found).transform;
+            var found = node.GetNodeOrNull(path);
+            return found != null && GameObject.IsGameObjectNode(found) ? GameObject.FromNode(found).transform : null;
         }
 
         public void Translate(Vector3 translation, Space relativeTo = Space.Self)

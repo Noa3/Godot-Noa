@@ -279,7 +279,9 @@ private:
 	void compute_single_step(uint32_t index, NavAgent3D **agent);
 
 	void compute_single_avoidance_step_2d(uint32_t index, NavAgent3D **agent);
+	void apply_single_avoidance_step_2d(uint32_t index, NavAgent3D **agent);
 	void compute_single_avoidance_step_3d(uint32_t index, NavAgent3D **agent);
+	void apply_single_avoidance_step_3d(uint32_t index, NavAgent3D **agent);
 
 	void _sync_avoidance();
 	void _update_rvo_simulation();

@@ -17,6 +17,8 @@ func check(ok: bool, what: String) -> void:
 func _initialize() -> void:
 	await process_frame
 	_test_frames()
+	_test_sphere_frames()
+	_test_slots()
 	_test_bands()
 	_test_dither()
 	_test_basis()
@@ -41,6 +43,76 @@ func _test_frames() -> void:
 	check(center.y > 0.999, "center frame looks from above")
 	var corner := ImpostorMath.frame_dir(0, 0, 7)
 	check(corner.y < 0.01, "corner frame looks along the horizon")
+
+
+func _test_sphere_frames() -> void:
+	for grid in [4, 8, 12]:
+		for i in grid:
+			for j in grid:
+				var d := ImpostorMath.frame_dir(i, j, grid, true)
+				check(absf(d.length() - 1.0) < 1e-5, "sphere frame_dir is a unit vector (%d,%d,%d)" % [grid, i, j])
+				# oct_cell must give a cell that looks along the same direction (the 4 corners are one point, the bottom pole)
+				var cell := ImpostorMath.oct_cell(d, grid, true)
+				var back := ImpostorMath.frame_dir(roundi(cell.x), roundi(cell.y), grid, true)
+				if absf(cell.x - roundf(cell.x)) < 1e-3 and absf(cell.y - roundf(cell.y)) < 1e-3:
+					check(back.dot(d) > 0.9999, "sphere oct_cell inverts frame_dir (%d,%d,%d)" % [grid, i, j])
+	# the sphere map reaches both poles and every direction maps to a cell inside the grid
+	check(ImpostorMath.frame_dir(3, 3, 7, true).y > 0.999, "sphere center looks from above")
+	check(ImpostorMath.frame_dir(0, 0, 7, true).y < -0.999, "sphere corner looks from below")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	for n in 200:
+		var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized()
+		var c := ImpostorMath.oct_cell(dir, 8, true)
+		check(c.x >= -1e-4 and c.y >= -1e-4 and c.x <= 7.0001 and c.y <= 7.0001, "sphere cell is inside the grid %s" % c)
+		# the nearest grid cell is within a reasonable angle of the direction
+		var nearest := ImpostorMath.frame_dir(clampi(roundi(c.x), 0, 7), clampi(roundi(c.y), 0, 7), 8, true)
+		check(nearest.dot(dir) > 0.8, "a baked view is near every direction")
+
+
+func _test_slots() -> void:
+	# first-format atlas: no page_frames and no slots, one layer per variant with the full grid
+	var legacy := ImpostorAtlas.new()
+	legacy.grid = 4
+	legacy.variants.append({"center": Vector3.ZERO, "radius": 1.0, "height": 2.0})
+	legacy.variants.append({"center": Vector3.ZERO, "radius": 1.0, "height": 2.0})
+	check(legacy.get_page_frames() == 4, "legacy atlas: page is the grid")
+	check(legacy.get_slot(1, 5) == 16 + 5, "legacy atlas: identity slots")
+	check(legacy.get_frame_count() == 32, "legacy atlas: all views exist")
+	var rect := ImpostorMath.slot_rect(legacy.get_slot(1, 5), 4)
+	check(rect == Vector3i(1, 1, 1), "legacy atlas: variant is the page, frame k is (k %% grid, k / grid): %s" % rect)
+	var table := legacy.make_view_table()
+	check(table.get_width() == 16 and table.get_height() == 2, "view table size")
+	var px := table.get_pixel(5, 1)
+	check(roundi(px.r * 255.0) + 256 * roundi(px.g * 255.0) == 21 and px.b > 0.9, "view table holds the slot")
+	# sparse atlas
+	var sparse := ImpostorAtlas.new()
+	sparse.grid = 4
+	sparse.page_frames = 2
+	var slots := PackedInt32Array()
+	slots.resize(16)
+	slots.fill(-1)
+	slots[3] = 0
+	slots[9] = 1
+	sparse.variants.append({"slots": slots})
+	check(sparse.get_frame_count() == 2, "sparse atlas counts baked views")
+	var st := sparse.make_view_table()
+	check(st.get_pixel(0, 0).b < 0.1 and st.get_pixel(3, 0).b > 0.9, "view table marks missing views")
+	check(ImpostorMath.slot_rect(5, 2) == Vector3i(1, 1, 0), "slot_rect of a shared page")
+	# masks
+	var mask := PackedByteArray()
+	mask.resize(16)
+	mask[5] = 1
+	var wide := ImpostorMath.widen_mask(mask, 4, 1)
+	var count := 0
+	for b in wide:
+		count += b
+	check(count == 9 and wide[0] == 1 and wide[10] == 1 and wide[15] == 0, "widen_mask adds a ring")
+	var views := ImpostorMath.views_from_positions(PackedVector3Array([Vector3(0, 10, 0)]), 8, false)
+	var wanted := 0
+	for b in views:
+		wanted += b
+	check(wanted == 4, "a camera straight above needs the four views around the zenith")
 
 
 func _test_bands() -> void:

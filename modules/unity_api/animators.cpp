@@ -30,6 +30,8 @@
 
 #include "animators.h"
 
+#include "animator_variables.h"
+
 #include "core/object/class_db.h"
 #include "scene/animation/animation_tree.h"
 #include "scene/main/scene_tree.h"
@@ -79,6 +81,15 @@ void Animators::register_helper_classes() {
 	GDREGISTER_CLASS(AnimatorTriggerReset);
 }
 
+// The variables node an imported Unity Animator uses as its expression base (parameters that are not tree parameters).
+static AnimatorVariables *_variables(AnimationTree *p_tree, const String &p_name) {
+	if (!p_tree) {
+		return nullptr;
+	}
+	AnimatorVariables *v = Object::cast_to<AnimatorVariables>(p_tree->get_node_or_null(p_tree->get_advance_expression_base_node()));
+	return v && v->has_value(p_name) ? v : nullptr;
+}
+
 String Animators::_find(AnimationTree *p_tree, const String &p_name) {
 	ERR_FAIL_NULL_V(p_tree, String());
 	const String candidates[2] = { "parameters/conditions/" + p_name, "parameters/" + p_name };
@@ -93,7 +104,7 @@ String Animators::_find(AnimationTree *p_tree, const String &p_name) {
 }
 
 bool Animators::has_parameter(AnimationTree *p_tree, const String &p_name) {
-	return !_find(p_tree, p_name).is_empty();
+	return !_find(p_tree, p_name).is_empty() || _variables(p_tree, p_name) != nullptr;
 }
 
 PackedStringArray Animators::get_parameter_names(AnimationTree *p_tree) {
@@ -106,16 +117,34 @@ PackedStringArray Animators::get_parameter_names(AnimationTree *p_tree) {
 			names.push_back(pi.name.trim_prefix("parameters/"));
 		}
 	}
+	AnimatorVariables *v = Object::cast_to<AnimatorVariables>(p_tree->get_node_or_null(p_tree->get_advance_expression_base_node()));
+	if (v) {
+		names.append_array(v->get_names());
+	}
 	return names;
 }
 
 #define FIND_OR_FAIL(m_ret) \
 	const String path = _find(p_tree, p_name); \
+	if (path.is_empty()) { \
+		if (AnimatorVariables *v = _variables(p_tree, p_name)) { \
+			return v->get_value(p_name); \
+		} \
+	} \
 	ERR_FAIL_COND_V_MSG(path.is_empty(), m_ret, vformat("AnimationTree has no parameter \"%s\".", p_name));
 
-void Animators::set_bool(AnimationTree *p_tree, const String &p_name, bool p_value) {
-	const String path = _find(p_tree, p_name);
+#define SET_OR_FAIL(m_value) \
+	const String path = _find(p_tree, p_name); \
+	if (path.is_empty()) { \
+		if (AnimatorVariables *v = _variables(p_tree, p_name)) { \
+			v->set_value(p_name, m_value); \
+			return; \
+		} \
+	} \
 	ERR_FAIL_COND_MSG(path.is_empty(), vformat("AnimationTree has no parameter \"%s\".", p_name));
+
+void Animators::set_bool(AnimationTree *p_tree, const String &p_name, bool p_value) {
+	SET_OR_FAIL(p_value);
 	p_tree->set(path, p_value);
 }
 
@@ -125,8 +154,7 @@ bool Animators::get_bool(AnimationTree *p_tree, const String &p_name) {
 }
 
 void Animators::set_float(AnimationTree *p_tree, const String &p_name, double p_value) {
-	const String path = _find(p_tree, p_name);
-	ERR_FAIL_COND_MSG(path.is_empty(), vformat("AnimationTree has no parameter \"%s\".", p_name));
+	SET_OR_FAIL(p_value);
 	p_tree->set(path, p_value);
 }
 
@@ -136,8 +164,7 @@ double Animators::get_float(AnimationTree *p_tree, const String &p_name) {
 }
 
 void Animators::set_integer(AnimationTree *p_tree, const String &p_name, int64_t p_value) {
-	const String path = _find(p_tree, p_name);
-	ERR_FAIL_COND_MSG(path.is_empty(), vformat("AnimationTree has no parameter \"%s\".", p_name));
+	SET_OR_FAIL(p_value);
 	p_tree->set(path, p_value);
 }
 
@@ -148,6 +175,12 @@ int64_t Animators::get_integer(AnimationTree *p_tree, const String &p_name) {
 
 void Animators::set_trigger(AnimationTree *p_tree, const String &p_name) {
 	const String path = _find(p_tree, p_name);
+	if (path.is_empty()) {
+		if (AnimatorVariables *v = _variables(p_tree, p_name)) {
+			v->set_trigger(p_name);
+			return;
+		}
+	}
 	ERR_FAIL_COND_MSG(path.is_empty(), vformat("AnimationTree has no parameter \"%s\".", p_name));
 	p_tree->set(path, true);
 	AnimatorTriggerReset *reset = memnew(AnimatorTriggerReset);
@@ -156,6 +189,12 @@ void Animators::set_trigger(AnimationTree *p_tree, const String &p_name) {
 
 void Animators::reset_trigger(AnimationTree *p_tree, const String &p_name) {
 	const String path = _find(p_tree, p_name);
+	if (path.is_empty()) {
+		if (AnimatorVariables *v = _variables(p_tree, p_name)) {
+			v->reset_trigger(p_name);
+			return;
+		}
+	}
 	ERR_FAIL_COND_MSG(path.is_empty(), vformat("AnimationTree has no parameter \"%s\".", p_name));
 	p_tree->set(path, false);
 }

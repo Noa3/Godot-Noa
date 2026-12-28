@@ -46,11 +46,16 @@ class LayerMatrixDialog : public ConfirmationDialog {
 
 	OptionButton *space_picker = nullptr;
 	CheckBox *enabled_check = nullptr;
+	CheckBox *named_only_check = nullptr;
 	GridContainer *grid = nullptr;
 	Vector<uint32_t> rows[2];
 	bool enabled[2] = { false, false };
 
 	LayerMatrix::Space _current_space() const;
+	String _layer_name(int p_layer) const;
+	Vector<int> _visible_layers() const;
+	void _set_all(bool p_on);
+	void _named_only_toggled(bool p_on);
 	void _rebuild();
 	void _space_changed(int p_idx);
 	void _enabled_toggled(bool p_on);

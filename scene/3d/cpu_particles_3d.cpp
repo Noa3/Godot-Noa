@@ -245,6 +245,17 @@ PackedStringArray CPUParticles3D::get_configuration_warnings() const {
 	return warnings;
 }
 
+void CPUParticles3D::apply_world_shift(const Vector3 &p_offset) {
+	// Godot-Noa: the world was moved by p_offset (see FloatingOrigin). Particles in world space follow.
+	if (local_coords) {
+		return;
+	}
+	Particle *w = particles.ptrw();
+	for (int i = 0; i < particles.size(); i++) {
+		w[i].transform.origin += p_offset;
+	}
+}
+
 void CPUParticles3D::restart(bool p_keep_seed) {
 	time = 0;
 	frame_remainder = 0;
@@ -1588,6 +1599,7 @@ void CPUParticles3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_seed"), &CPUParticles3D::get_seed);
 
 	ClassDB::bind_method(D_METHOD("restart", "keep_seed"), &CPUParticles3D::restart, DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("apply_world_shift", "offset"), &CPUParticles3D::apply_world_shift);
 	ClassDB::bind_method(D_METHOD("request_particles_process", "process_time", "process_time_residual"), &CPUParticles3D::request_particles_process, DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("capture_aabb"), &CPUParticles3D::capture_aabb);
 

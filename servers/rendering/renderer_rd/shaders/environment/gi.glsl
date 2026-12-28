@@ -124,8 +124,8 @@ layout(push_constant, std430) uniform Params {
 
 	float z_near;
 	float z_far;
-	float pad2;
-	float pad3;
+	uint bblight_steps; // BBLight: maximum SDF steps of the probe visibility test, 0 = off. Bits 8 and up: debug view (debug builds, see gi.cpp).
+	float bblight_strength; // BBLight: how strongly the visibility test changes the probe weights (0 to 1).
 }
 params;
 
@@ -189,6 +189,144 @@ vec3 reconstruct_position(ivec2 screen_pos) {
 	}
 }
 
+#ifdef BBLIGHT_VISIBILITY
+
+// BBLight probe visibility.
+//
+// SDFGI blends the 8 probes around a surface point by distance and by the side of the surface they are on. A probe on
+// the other side of a thin wall or of the ceiling still gets its full share, which shows up as light leaking into rooms
+// that should be dark. The signed distance field the probes are traced against is bound here anyway, so we sphere trace
+// from the surface point to each probe and measure how much of the way is inside solid cells.
+//
+// Only the length inside solid matters, not how close the ray passes to a surface: a ray that merely grazes the
+// floor on its way to a probe is fine, a ray that goes through a wall is not. That keeps the result smooth and free
+// of patterns along the probe grid.
+//
+// Positions are in probe units of the cascade (0 to probe_axis_size - 1 along each axis).
+// Debug builds only: filter the SDF texture by hand (eight texelFetch) as a real GPU does, for machines whose sampler returns the nearest
+// texel (lavapipe). Bit 31 of bblight_steps (environment variable BBLIGHT_EMU, see gi.cpp).
+#ifdef BBLIGHT_EMU_FILTER
+float emu_sdf_filter(uint p_cascade, vec3 p_uvw) {
+	vec3 p = p_uvw * sdfgi.grid_size - 0.5;
+	ivec3 i0 = ivec3(floor(p));
+	vec3 f = p - vec3(i0);
+	ivec3 mx = ivec3(sdfgi.grid_size) - 1;
+	float r = 0.0;
+	for (int k = 0; k < 8; k++) {
+		ivec3 o = ivec3(k & 1, (k >> 1) & 1, (k >> 2) & 1);
+		float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) * (o.z == 1 ? f.z : 1.0 - f.z);
+		r += w * texelFetch(sampler3D(sdf_cascades[p_cascade], linear_sampler), clamp(i0 + o, ivec3(0), mx), 0).r;
+	}
+	return r;
+}
+#define SDF_R(m_c, m_uvw) (((params.bblight_steps & 0x80000000u) != 0u) ? emu_sdf_filter(m_c, m_uvw) : textureLod(sampler3D(sdf_cascades[m_c], linear_sampler), m_uvw, 0.0).r)
+#else
+#define SDF_R(m_c, m_uvw) textureLod(sampler3D(sdf_cascades[m_c], linear_sampler), m_uvw, 0.0).r
+#endif
+
+float bblight_sdf(uint cascade, vec3 uvw) {
+	return SDF_R(cascade, uvw) * 255.0 - 1.0;
+}
+
+// The start of the probe rays: from the surface point out along its normal. At a corner that point can still be in the dilated solid
+// of the wall next to it (the solid cells reach half a cell beyond the real surface). From there the gradient of the field points out
+// of that wall, so a few steps along it (at most 3) bring the start into open air; where the field is flat the start stays.
+vec3 bblight_ray_origin(uint cascade, vec3 pos, vec3 normal) {
+	const float CLEARANCE = 1.0; // cells
+	float to_probe = sdfgi.cascade_probe_size.x / sdfgi.grid_size.x;
+	float texel = 1.0 / sdfgi.grid_size.x;
+	// First out along the normal, in half cells, to the first place in clear air (or the clearest one): the field next to a thin wall is flat,
+	// so the gradient below cannot be trusted to find the way out of it.
+	{
+		vec3 best = pos;
+		float best_d = -1e9;
+		for (int i = 0; i < 6; i++) {
+			vec3 p = pos + normal * (0.5 * float(i) * to_probe);
+			vec3 uvw = p * sdfgi.probe_to_uvw;
+			if (any(lessThan(uvw, vec3(0.0))) || any(greaterThan(uvw, vec3(1.0)))) {
+				break;
+			}
+			float d = bblight_sdf(cascade, uvw);
+			if (d > best_d) {
+				best_d = d;
+				best = p;
+			}
+			if (d >= CLEARANCE) {
+				break;
+			}
+		}
+		pos = best;
+	}
+	for (int i = 0; i < 3; i++) {
+		vec3 uvw = pos * sdfgi.probe_to_uvw;
+		if (any(lessThan(uvw, vec3(0.0))) || any(greaterThan(uvw, vec3(1.0)))) {
+			break;
+		}
+		float d = bblight_sdf(cascade, uvw);
+		if (d >= CLEARANCE) {
+			break;
+		}
+		vec3 g = vec3(
+				bblight_sdf(cascade, uvw + vec3(texel, 0.0, 0.0)) - bblight_sdf(cascade, uvw - vec3(texel, 0.0, 0.0)),
+				bblight_sdf(cascade, uvw + vec3(0.0, texel, 0.0)) - bblight_sdf(cascade, uvw - vec3(0.0, texel, 0.0)),
+				bblight_sdf(cascade, uvw + vec3(0.0, 0.0, texel)) - bblight_sdf(cascade, uvw - vec3(0.0, 0.0, texel)));
+		float g_len = length(g);
+		if (g_len < 0.05) {
+			break;
+		}
+		pos += (g / g_len) * ((CLEARANCE - d + 0.5) * to_probe);
+	}
+	return pos;
+}
+
+float bblight_probe_visibility(uint cascade, vec3 from, vec3 to) {
+	// A probe inside geometry (the middle of a thin wall) belongs to neither side of it.
+	if (bblight_sdf(cascade, to * sdfgi.probe_to_uvw) < 0.0) {
+		return 0.0;
+	}
+	vec3 dir = to - from;
+	float len = length(dir);
+	if (len < 0.0001) {
+		return 1.0;
+	}
+	dir /= len;
+
+	// The field stores distances in cells. A probe interval is probe_divisor cells long.
+	float cells_per_probe = sdfgi.grid_size.x / sdfgi.cascade_probe_size.x;
+	float to_probe = 1.0 / cells_per_probe;
+
+	// Near solid cells the ray advances in steps of at most this many cells, so a wall (or the corner of one) is
+	// never stepped over between two samples. Away from geometry the field allows long steps.
+	const float NEAR_SURFACE_DISTANCE = 1.5;
+	const float NEAR_SURFACE_STEP = 0.6;
+	// Never advance less than half a cell: a wall that is one cell thick is still caught, and the loop stays short.
+	const float MIN_ADVANCE = 0.5;
+
+	float solid_length = 0.0; // in cells
+	float t = 0.0; // in probe units
+	for (uint i = 0; i < (params.bblight_steps & 255u); i++) {
+		if (t >= len) {
+			break;
+		}
+		vec3 uvw = (from + dir * t) * sdfgi.probe_to_uvw;
+		if (any(lessThan(uvw, vec3(0.0))) || any(greaterThan(uvw, vec3(1.0)))) {
+			break; // left the cascade, nothing known out here.
+		}
+		float d = bblight_sdf(cascade, uvw);
+		float advance = d < NEAR_SURFACE_DISTANCE ? clamp(d, MIN_ADVANCE, NEAR_SURFACE_STEP) : d;
+		// Soft occupancy: fully solid well inside a solid cell, half at its surface, gone a third of a cell outside of it. Being near a second
+		// wall (at a corner) must not count as solid, or all probes of a corner look blocked.
+		solid_length += advance * (1.0 - smoothstep(-0.5, 0.3, d));
+		t += advance * to_probe;
+	}
+	// A wall is at least one cell of solid, even a 10 cm one: that blocks the probe almost completely (one cell: 1/64).
+	// Never exactly zero: where every probe is blocked (the last cell in a corner of a room), the least blocked ones still win, instead of the
+	// plain SDFGI result that leaks the light of the other side of the wall as a line of one cell along the edges.
+	return exp2(-solid_length * 6.0);
+}
+
+#endif // BBLIGHT_VISIBILITY
+
 void sdfvoxel_gi_process(uint cascade, vec3 cascade_pos, vec3 cam_pos, vec3 cam_normal, vec3 cam_specular_normal, float roughness, out vec3 diffuse_light, out vec3 specular_light) {
 	cascade_pos += cam_normal * sdfgi.normal_bias;
 
@@ -211,6 +349,26 @@ void sdfvoxel_gi_process(uint cascade, vec3 cascade_pos, vec3 cam_pos, vec3 cam_
 
 	vec4 light_accum = vec4(0.0);
 	float weight_accum = 0.0;
+	float debug_max_visibility = 0.0;
+	float debug_bad_weight = 0.0;
+	float debug_all_weight = 0.0;
+	float debug_origin_d = 0.0;
+
+#ifdef BBLIGHT_VISIBILITY
+	float probe_visibility[8];
+	float visibility_blend = 0.0;
+	if ((params.bblight_steps & 255u) > 0) {
+		// The rays start a cell further out along the normal of the surface: that point is in the open air, also at a corner, where a start
+		// pushed out along the gradient of the field (which has no clear direction there) ended up inside the walls.
+		vec3 visibility_origin = bblight_ray_origin(cascade, cascade_pos + cam_normal * (sdfgi.cascade_probe_size.x / sdfgi.grid_size.x), cam_normal * (sdfgi.cascade_probe_size.x / sdfgi.grid_size.x));
+		debug_origin_d = bblight_sdf(cascade, visibility_origin * sdfgi.probe_to_uvw);
+		for (uint j = 0; j < 8; j++) {
+			vec3 probe_pos = vec3(probe_base_pos + ((ivec3(j) >> ivec3(0, 1, 2)) & ivec3(1, 1, 1)));
+			probe_visibility[j] = bblight_probe_visibility(cascade, visibility_origin, probe_pos);
+		}
+		visibility_blend = min(params.bblight_strength, 1.0);
+	}
+#endif
 
 	for (uint j = 0; j < 8; j++) {
 		ivec3 offset = (ivec3(j) >> ivec3(0, 1, 2)) & ivec3(1, 1, 1);
@@ -225,6 +383,13 @@ void sdfvoxel_gi_process(uint cascade, vec3 cascade_pos, vec3 cam_pos, vec3 cam_
 
 		vec3 trilinear = vec3(1.0) - abs(probe_to_pos);
 		float weight = trilinear.x * trilinear.y * trilinear.z * max(0.005, dot(cam_normal, probe_dir));
+
+#ifdef BBLIGHT_VISIBILITY
+		weight *= mix(1.0, max(probe_visibility[j], 0.0001), visibility_blend);
+		debug_max_visibility = max(debug_max_visibility, probe_visibility[j]);
+		debug_all_weight += weight;
+		debug_bad_weight += probe_visibility[j] < 0.2 ? weight : 0.0;
+#endif
 
 		// Compute lightprobe occlusion
 
@@ -275,6 +440,19 @@ void sdfvoxel_gi_process(uint cascade, vec3 cascade_pos, vec3 cam_pos, vec3 cam_
 	}
 
 	diffuse_light = diffuse_accum.rgb;
+#ifdef BBLIGHT_VISIBILITY
+	// Debug views (debug builds, environment variable BBLIGHT_DEBUG_VIEW): 1 the best visibility of the 8 probes, 2 the share of the weight on
+	// probes that are blocked. Shown as the light, so a screenshot of the test scene shows them.
+	if (((params.bblight_steps >> 8) & 255u) == 1u) {
+		diffuse_light = vec3(debug_max_visibility * 0.1);
+	} else if (((params.bblight_steps >> 8) & 255u) == 2u) {
+		diffuse_light = vec3(debug_bad_weight / max(debug_all_weight, 1e-9) * 0.1);
+	} else if (((params.bblight_steps >> 8) & 255u) == 3u) {
+		diffuse_light = vec3(-log2(max(debug_max_visibility, 1e-6)) / 6.0 * 0.05); // least solid length of the 8 probes, cells
+	} else if (((params.bblight_steps >> 8) & 255u) == 4u) {
+		diffuse_light = vec3(debug_origin_d * 0.05);
+	}
+#endif
 
 	if (diffuse_accum.a > 0.0) {
 		specular_accum /= diffuse_accum.a;
@@ -410,7 +588,7 @@ void sdfgi_process(vec3 vertex, vec3 normal, vec3 reflection, float roughness, o
 					vec3 pos = ray_pos - sdfgi.cascades[i].position;
 					pos *= sdfgi.cascades[i].to_cell * pos_to_uvw;
 
-					float fdistance = textureLod(sampler3D(sdf_cascades[i], linear_sampler), pos, 0.0).r * 255.0 - 1.1;
+					float fdistance = SDF_R(i, pos) * 255.0 - 1.1;
 
 					vec4 hit_light = vec4(0.0);
 					if (fdistance < softness) {
@@ -426,7 +604,7 @@ void sdfgi_process(vec3 vertex, vec3 normal, vec3 reflection, float roughness, o
 						pos = ray_pos - sdfgi.cascades[next_i].position;
 						pos *= sdfgi.cascades[next_i].to_cell * pos_to_uvw;
 
-						float fdistance2 = textureLod(sampler3D(sdf_cascades[next_i], linear_sampler), pos, 0.0).r * 255.0 - 1.1;
+						float fdistance2 = SDF_R(next_i, pos) * 255.0 - 1.1;
 
 						vec4 hit_light2 = vec4(0.0);
 						if (fdistance2 < softness) {

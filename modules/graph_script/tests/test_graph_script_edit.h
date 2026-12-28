@@ -464,6 +464,96 @@ TEST_CASE("[GraphScriptEdit] a value is taken away or moved to another input") {
 	CHECK(lines_of(new_source)[4] == "\tif false:");
 }
 
+TEST_CASE("[GraphScriptEdit] an @native annotation above a function is kept by an edit") {
+	const String source =
+			"extends Node\n"
+			"\n"
+			"@native\n"
+			"func area(w: float, h: float) -> float:\n"
+			"\tvar scale: float = 2.0\n"
+			"\treturn w * h * scale\n";
+	GraphScriptResult result;
+	GraphScriptReader::read(source, "res://s.gd", result);
+	const GraphScriptFunction *func = find_function(result, "area");
+	REQUIRE(func != nullptr);
+	const GraphScriptNode *two = find_node(*func, "2.0");
+	REQUIRE(two != nullptr);
+
+	GraphScriptChange change;
+	String error;
+	REQUIRE(GraphScriptEdit::plan_replace(source, two->range, "3.0", change, error));
+	String new_source;
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error));
+
+	const Vector<String> before = lines_of(source);
+	const Vector<String> after = lines_of(new_source);
+	REQUIRE(before.size() == after.size());
+	CHECK(after[2] == "@native");
+	CHECK(after[4] == "\tvar scale: float = 3.0");
+}
+
+TEST_CASE("[GraphScriptEdit] a value taken from a typed parameter gets a default of that type") {
+	const String source = "extends Node\n\nfunc take(a: int, b: String, c: Vector3, d: Node, e: bool, f):\n\tpass\n\nfunc go():\n\ttake(1 + 2, \"x\" + \"y\", Vector3(1, 2, 3) * 2, get_parent(), 1 == 1, 5 + 5)\n";
+	GraphScriptResult result;
+	GraphScriptReader::read(source, "res://typed.gd", result);
+	const GraphScriptFunction *func = find_function(result, "go");
+	REQUIRE(func != nullptr);
+	const int call_id = statement_at(*func, 7);
+	REQUIRE(call_id >= 0);
+
+	// Statement inputs: 0 is the flow, then arg0..arg5.
+	const char *expected[] = { "0", "\"\"", "Vector3.ZERO", "null", "false", "null" };
+	for (int i = 0; i < 6; i++) {
+		GraphScriptChange change;
+		String error;
+		String new_source;
+		REQUIRE(GraphScriptEdit::plan_disconnect(source, *func, call_id, i + 1, change, error));
+		REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error));
+		const String line = lines_of(new_source)[6];
+		INFO(line);
+		const String needle = (i == 0 ? String("take(") : String(", ")) + expected[i];
+		CHECK(line.contains(needle));
+	}
+}
+
+TEST_CASE("[GraphScriptEdit] a statement that uses a value is inserted where the value is made") {
+	const String source = "extends Node\n\nfunc go(speed: float):\n\tvar pos = Vector3(1, 2, 3)\n\tprint(\"a\")\n\tprint(\"b\")\n";
+	GraphScriptResult result;
+	GraphScriptReader::read(source, "res://use.gd", result);
+	const GraphScriptFunction *func = find_function(result, "go");
+	REQUIRE(func != nullptr);
+
+	// The variable `pos`: its output is the variable name; the new statement follows it.
+	const int var_id = statement_at(*func, 4);
+	REQUIRE(var_id >= 0);
+	String text;
+	String error;
+	REQUIRE(GraphScriptEdit::get_value_text(source, *func, var_id, 1, text, error));
+	CHECK(text == "pos");
+	GraphScriptChange change;
+	String new_source;
+	REQUIRE(GraphScriptEdit::plan_insert_for_value(source, *func, var_id, "print(" + text + ")", change, error));
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error));
+	const Vector<String> lines = lines_of(new_source);
+	CHECK(lines[3] == "\tvar pos = Vector3(1, 2, 3)");
+	CHECK(lines[4] == "\tprint(pos)");
+	CHECK(lines[5] == "\tprint(\"a\")");
+
+	// A parameter: the new statement goes to the start of the function.
+	int entry_id = -1;
+	for (const GraphScriptNode &n : func->nodes) {
+		if (n.kind == GraphScriptNode::KIND_ENTRY) {
+			entry_id = n.id;
+		}
+	}
+	REQUIRE(entry_id >= 0);
+	REQUIRE(GraphScriptEdit::get_value_text(source, *func, entry_id, 1, text, error));
+	CHECK(text == "speed");
+	REQUIRE(GraphScriptEdit::plan_insert_for_value(source, *func, entry_id, "print(speed)", change, error));
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error));
+	CHECK(lines_of(new_source)[3] == "\tprint(speed)");
+}
+
 } // namespace TestGraphScriptEdit
 
 #endif // MODULE_GDSCRIPT_ENABLED

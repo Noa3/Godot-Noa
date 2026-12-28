@@ -1,0 +1,171 @@
+/**************************************************************************/
+/*  test_unity_scripts.h                                                  */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "../unity_asset.h"
+#include "../unity_import_report.h"
+#include "../unity_project.h"
+#include "../unity_scene_converter.h"
+#include "test_unity_2d.h"
+
+#include "tests/test_macros.h"
+
+namespace TestUnityScripts {
+
+TEST_CASE("[SceneTree][UnityScripts] Scripts keep fields, references, enabled flag and prefab overrides") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_scripts_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Player.cs";
+	UnityProject::test_paths["tttt"] = "res://Assets/Textures/coin.png";
+	TestUnity2D::write_text("user://unity_scripts_test/Level.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Player", "  - component: {fileID: 11}\n  - component: {fileID: 13}\n  - component: {fileID: 14}\n  - component: {fileID: 15}\n") +
+					TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 21}") +
+					"--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  speed: 3\n  name: hero\n"
+					"  target: {fileID: 20}\n  targetTransform: {fileID: 21}\n  other: {fileID: 14}\n  icon: {fileID: 2800000, guid: tttt, type: 3}\n  none: {fileID: 0}\n  list:\n  - {fileID: 20}\n  - {fileID: 10}\n"
+					"--- !u!114 &14\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 0\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  speed: 1\n"
+					"--- !u!114 &15\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: missing, type: 3}\n" +
+					TestUnity2D::go_doc(20, "Hand", "  - component: {fileID: 21}\n") +
+					TestUnity2D::transform_doc(21, 20, "{x: 1, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 11, "[]"));
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_scripts_test/Level.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *player = root->find_child("Player", true, false);
+	REQUIRE(player != nullptr);
+	REQUIRE(player->has_meta("unity_components"));
+	Array infos = player->get_meta("unity_components");
+	REQUIRE(infos.size() == 3);
+	Dictionary a = infos[0];
+	CHECK(String(a["script"]) == "res://Assets/Player.cs");
+	CHECK(bool(a["enabled"]));
+	CHECK(int64_t(a["id"]) == 13);
+	Dictionary f = a["fields"];
+	CHECK(int(f["speed"]) == 3);
+	CHECK(String(f["name"]) == "hero");
+	Dictionary target = f["target"];
+	CHECK(String(target["__ref"]) == "scene");
+	CHECK(String(target["path"]) == "Hand");
+	CHECK(String(target["type"]) == "GameObject");
+	Dictionary tt = f["targetTransform"];
+	CHECK(String(tt["type"]) == "Transform");
+	Dictionary other = f["other"];
+	CHECK(String(other["path"]) == ".");
+	CHECK(String(other["type"]) == "script:res://Assets/Player.cs");
+	CHECK(int64_t(other["id"]) == 14);
+	Dictionary icon = f["icon"];
+	CHECK(String(icon["__ref"]) == "asset");
+	CHECK(String(icon["path"]) == "res://Assets/Textures/coin.png");
+	CHECK(String(Dictionary(f["none"])["__ref"]) == "none");
+	Array list = f["list"];
+	CHECK(String(Dictionary(list[0])["path"]) == "Hand");
+	CHECK(String(Dictionary(list[1])["path"]) == ".");
+	Dictionary b = infos[1];
+	CHECK_FALSE(bool(b["enabled"]));
+	Dictionary c = infos[2];
+	CHECK(String(c["script"]) == "guid:missing");
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
+TEST_CASE("[UnityScripts] A project with scripts gets the compatibility sources, a .csproj and the autoload") {
+	UnityImportReport::reset_for_tests();
+	const String dir = ProjectSettings::get_singleton()->globalize_path("user://unity_scripts_project");
+	DirAccess::make_dir_recursive_absolute(dir.path_join("Assets/Scripts"));
+	DirAccess::make_dir_recursive_absolute(dir.path_join("ProjectSettings"));
+	TestUnity2D::write_text(dir.path_join("ProjectSettings/ProjectVersion.txt"), "m_EditorVersion: 6000.5.8f1\n");
+	TestUnity2D::write_text(dir.path_join("Assets/Scripts/Player.cs"), "using UnityEngine;\npublic class Player : MonoBehaviour { }\n");
+	DirAccess::remove_absolute(dir.path_join("project.godot"));
+	DirAccess::remove_absolute(dir.path_join("unity_scripts_project.csproj"));
+	REQUIRE(UnityProject::has_scripts(dir.path_join("Assets")));
+	REQUIRE(UnityProject::prepare_godot_project(dir) == OK);
+	if (UnityProject::find_compat_dir().is_empty()) {
+		return; // The sources are next to the editor in a normal checkout; skip when the test binary runs elsewhere.
+	}
+	Ref<FileAccess> f = FileAccess::open(dir.path_join("project.godot"), FileAccess::READ);
+	REQUIRE(f.is_valid());
+	const String text = f->get_as_text();
+	CHECK(text.contains("UnityBootstrap=\"*res://addons/unity_compat/UnityBootstrap.cs\""));
+	CHECK(text.contains("project/assembly_name=\"unity_scripts_project\""));
+	CHECK(FileAccess::exists(dir.path_join("addons/unity_compat/UnityBootstrap.cs")));
+	CHECK(FileAccess::exists(dir.path_join("addons/unity_compat/GameObject.cs")));
+	CHECK(FileAccess::exists(dir.path_join("addons/unity_compat/Vector3.cs")));
+	CHECK(FileAccess::exists(dir.path_join("unity_scripts_project.csproj")));
+}
+
+TEST_CASE("[SceneTree][UnityScripts] A ScriptableObject asset keeps script, fields and references") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_asset_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Weapon.cs";
+	UnityProject::test_paths["tttt"] = "res://Assets/Textures/gun.png";
+	TestUnity2D::write_text("user://unity_asset_test/Weapon.asset",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!114 &11400000\nMonoBehaviour:\n  m_ObjectHideFlags: 0\n  m_Name: Pistol\n"
+			"  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  damage: 12\n  label: Pistol\n  icon: {fileID: 21300000, guid: tttt, type: 3}\n"
+			"  upgrades:\n  - {fileID: 11400000, guid: tttt, type: 2}\n  - {fileID: 0}\n");
+	Dictionary asset;
+	REQUIRE(UnityAsset::read("user://unity_asset_test/Weapon.asset", asset) == OK);
+	CHECK(String(asset["script"]) == "res://Assets/Weapon.cs");
+	CHECK(String(asset["name"]) == "Pistol");
+	Dictionary f = asset["fields"];
+	CHECK(int(f["damage"]) == 12);
+	CHECK(String(Dictionary(f["icon"])["path"]) == "res://Assets/Textures/gun.png");
+	Array up = f["upgrades"];
+	REQUIRE(up.size() == 2);
+	CHECK(String(Dictionary(up[1])["__ref"]) == "none");
+	CHECK(!f.has("m_Script"));
+
+	TestUnity2D::write_text("user://unity_asset_test/Bin.asset", "not yaml at all\n");
+	Dictionary bin;
+	CHECK(UnityAsset::read("user://unity_asset_test/Bin.asset", bin) == ERR_UNAVAILABLE);
+	Ref<Resource> res = UnityAsset::make_resource(asset);
+	CHECK(res->has_meta("unity_asset"));
+	UnityProject::test_paths.clear();
+}
+
+TEST_CASE("[SceneTree][UnityScripts] A sprite of a sheet is described by rect, pivot and pixels per unit") {
+	DirAccess::make_dir_recursive_absolute("user://unity_sheet_test");
+	TestUnity2D::write_text("user://unity_sheet_test/sheet.png", "x");
+	TestUnity2D::write_text("user://unity_sheet_test/sheet.png.meta",
+			"fileFormatVersion: 2\nguid: shgd\nTextureImporter:\n  spriteMode: 2\n  spritePixelsToUnits: 50\n  spriteSheet:\n    sprites:\n"
+			"    - name: a\n      rect: {x: 0, y: 0, width: 4, height: 4}\n      alignment: 0\n      internalID: 7\n"
+			"    - name: b\n      rect: {x: 4, y: 0, width: 4, height: 6}\n      alignment: 9\n      pivot: {x: 0.25, y: 0.75}\n      internalID: 8\n");
+	Dictionary b = UnityAsset::sprite_data("user://unity_sheet_test/sheet.png", 8);
+	REQUIRE(!b.is_empty());
+	CHECK(String(b["name"]) == "b");
+	Array r = b["rect"];
+	CHECK(double(r[0]) == 4.0);
+	CHECK(double(r[3]) == 6.0);
+	Array pv = b["pivot"];
+	CHECK(double(pv[0]) == 0.25);
+	CHECK(double(b["ppu"]) == 50.0);
+	CHECK(UnityAsset::sprite_data("user://unity_sheet_test/sheet.png", 99).is_empty());
+}
+
+} // namespace TestUnityScripts

@@ -1,0 +1,9 @@
+; Engine configuration file.
+; Test project for tools/godot-noa/test_texture_scale.py (Godot-Noa: Lower Texture Resolution).
+
+config_version=5
+
+[application]
+
+config/name="TextureScaleTest"
+run/main_scene="res://main.tscn"

@@ -229,6 +229,11 @@ void Camera3D::_notification(int p_what) {
 			}
 		} break;
 
+		case NOTIFICATION_RESET_PHYSICS_INTERPOLATION: {
+			// Godot-Noa: a teleport (for example a shift of the world origin) must not count as speed for the Doppler effect.
+			velocity_tracker->reset(get_global_transform().origin);
+		} break;
+
 		case NOTIFICATION_EXIT_WORLD: {
 			if (!is_part_of_edited_scene()) {
 				if (is_current()) {

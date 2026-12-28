@@ -45,6 +45,8 @@ public:
 	static int resolve_runtime_port();
 	static bool resolve_server_enabled();
 	static bool resolve_runtime_enabled();
+	// The game only answers the editor over the debugger connection (no port of its own).
+	static bool runtime_debugger_only();
 	static bool should_instantiate_editor_server();
 	static bool should_instantiate_runtime();
 	static bool runtime_port_conflicts_with_editor();

@@ -65,6 +65,7 @@ const GodotConfig = {
 		on_execute: null,
 		on_terminate_pid: null,
 		on_exit: null,
+		on_first_frame: null,
 		pid: 0,
 
 		init_config: function (p_opts) {
@@ -78,6 +79,7 @@ const GodotConfig = {
 			GodotConfig.on_execute = p_opts['onExecute'];
 			GodotConfig.on_terminate_pid = p_opts['onTerminatePID'];
 			GodotConfig.on_exit = p_opts['onExit'];
+			GodotConfig.on_first_frame = p_opts['onFirstFrame'];
 			if (p_opts['focusCanvas']) {
 				GodotConfig.canvas.focus();
 			}
@@ -95,6 +97,7 @@ const GodotConfig = {
 			GodotConfig.debug_port = null;
 			GodotConfig.on_execute = null;
 			GodotConfig.on_exit = null;
+			GodotConfig.on_first_frame = null;
 		},
 	},
 
@@ -287,6 +290,14 @@ const GodotOS = {
 	godot_js_os_finish_async: function (p_callback) {
 		const func = GodotRuntime.get_func(p_callback);
 		GodotOS.finish_async(func);
+	},
+
+	godot_js_os_first_frame__proxy: 'sync',
+	godot_js_os_first_frame__sig: 'v',
+	godot_js_os_first_frame: function () {
+		if (GodotConfig.on_first_frame) {
+			GodotConfig.on_first_frame();
+		}
 	},
 
 	godot_js_os_request_quit_cb__proxy: 'sync',

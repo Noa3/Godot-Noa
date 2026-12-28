@@ -180,6 +180,7 @@ bool JustAMCPReadonlyTools::is_readonly_tool(const String &p_tool_name) {
 		"export_audit_log",
 		"playtest_handoff",
 		"editor_state",
+		"wait_for_idle",
 		"debug_status",
 		"debug_session_list",
 		"debug_session_current",

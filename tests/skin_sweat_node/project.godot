@@ -1,0 +1,6 @@
+config_version=5
+
+[application]
+
+config/name="skin_sweat_node"
+run/main_scene="res://main.tscn"

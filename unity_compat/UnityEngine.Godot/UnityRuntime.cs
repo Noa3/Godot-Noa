@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace UnityEngine
 {
     // Single driver that gives Unity's frame order: Awake -> Start -> Update -> coroutines -> LateUpdate -> end of frame.
-    public static class UnityRuntime
+    public static partial class UnityRuntime
     {
         internal static Godot.SceneTree Tree;
         static Driver early, late;
@@ -18,9 +18,13 @@ namespace UnityEngine
             Tree = tree;
             early = new Driver { Name = "UnityRuntime", ProcessPriority = -10000, Late = false };
             late = new Driver { Name = "UnityRuntimeLate", ProcessPriority = 10000, Late = true };
-            tree.Root.AddChild(early);
-            tree.Root.AddChild(late);
+            // Deferred: the first script usually starts while the root is still setting up its children (main scene load).
+            tree.Root.CallDeferred(Godot.Node.MethodName.AddChild, early);
+            tree.Root.CallDeferred(Godot.Node.MethodName.AddChild, late);
         }
+
+        // Adds a behaviour without running Awake (the scene loader runs Awake/OnEnable in Unity's order).
+        internal static void AddBehaviour(MonoBehaviour mb) { mb.Bind(); behaviours.Add(mb); }
 
         internal static void RegisterBehaviour(MonoBehaviour mb)
         {
@@ -55,12 +59,15 @@ namespace UnityEngine
                 {
                     foreach (var b in behaviours.ToArray()) b.RunFrame(true);
                     foreach (var b in behaviours.ToArray()) b.TickCoroutines(true, false);
+                    UnityLayoutEngine.Tick();
+                    UnityEngine.UI.UnityScroll.Tick();
                 }
             }
             public override void _PhysicsProcess(double delta)
             {
                 if (Late) return;
                 foreach (var b in behaviours.ToArray()) b.RunFixed();
+                UnityPhysicsEvents.Tick();
                 foreach (var b in behaviours.ToArray()) b.TickCoroutines(false, true);
             }
         }

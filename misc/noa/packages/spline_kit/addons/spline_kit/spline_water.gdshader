@@ -24,6 +24,24 @@ uniform float roughness_value = 0.04;
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 
+// Compatibility works in sRGB: its screen texture, colour uniforms and ALBEDO / EMISSION are sRGB values. The water is worked out in
+// linear light (decode what is read, encode what is written), so that it looks the same in all renderers; both are no-ops elsewhere.
+vec3 to_linear(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	return mix(pow((c + vec3(0.055)) / 1.055, vec3(2.4)), c / 12.92, lessThan(c, vec3(0.04045)));
+#else
+	return c;
+#endif
+}
+
+vec3 from_linear(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	return mix(vec3(1.055) * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - vec3(0.055), c * 12.92, lessThan(c, vec3(0.0031308)));
+#else
+	return c;
+#endif
+}
+
 float view_depth_behind(vec2 uv, mat4 inv_projection) {
 	float d = texture(depth_tex, uv).r;
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
@@ -55,11 +73,12 @@ void fragment() {
 	if (behind_shifted > VERTEX.z) {
 		uv_under = SCREEN_UV;
 	}
-	vec3 under = textureLod(screen_tex, uv_under, 0.0).rgb;
+	vec3 under = to_linear(textureLod(screen_tex, uv_under, 0.0).rgb);
 
 	float absorb = 1.0 - exp(-depth / clarity);
-	vec3 water_tint = mix(shallow_color.rgb, deep_color.rgb, clamp(absorb * 1.25, 0.0, 1.0));
-	vec3 color = mix(under * shallow_color.rgb * 1.6, water_tint, absorb);
+	vec3 shallow = to_linear(shallow_color.rgb);
+	vec3 water_tint = mix(shallow, to_linear(deep_color.rgb), clamp(absorb * 1.25, 0.0, 1.0));
+	vec3 color = mix(under * shallow * 1.6, water_tint, absorb);
 
 	// Foam: a thin, uneven, lapping rim at the shore. Two noise scales decide how far it reaches and where it breaks up.
 	float n1 = texture(foam_texture, vec2(UV.x * 2.5 - t * 0.35, UV.y * 6.0)).r;
@@ -69,8 +88,8 @@ void fragment() {
 	float foam_edge = 1.0 - smoothstep(0.0, reach, depth);
 	float foam = smoothstep(0.2, 0.6, foam_edge * (0.45 + n2 * 0.9) - 0.15);
 
-	ALBEDO = foam_color.rgb * foam * 0.9 + vec3(0.01);
-	EMISSION = color * (1.0 - foam);
+	ALBEDO = from_linear(to_linear(foam_color.rgb) * foam * 0.9 + vec3(0.01));
+	EMISSION = from_linear(color * (1.0 - foam));
 	METALLIC = 0.0;
 	SPECULAR = 0.5;
 	ROUGHNESS = mix(roughness_value, 0.6, foam);

@@ -1111,13 +1111,26 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 			}
 
 			vec3 basis_normal = shadow_dir;
-			vec3 v0 = abs(basis_normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
-			vec3 tangent = normalize(cross(v0, basis_normal));
-			vec3 bitangent = normalize(cross(tangent, basis_normal));
+			vec3 tangent;
+			vec3 bitangent;
 			float z_norm = 1.0 - shadow_len * inv_center_range;
 
-			tangent *= area_lights.data[idx].soft_shadow_size * area_lights.data[idx].soft_shadow_scale;
-			bitangent *= area_lights.data[idx].soft_shadow_size * area_lights.data[idx].soft_shadow_scale;
+			if (area_lights.data[idx].area_shadow_shape > 0.5) {
+				// Kernel spans the rectangle: its half axes, seen from the receiver (perpendicular to the ray).
+				mat3 to_light = mat3(area_lights.data[idx].shadow_matrix);
+				tangent = to_light * vec3(area_lights.data[idx].area_width) * 0.5641896; // half axis x sqrt(4 / pi): a disc of the same area as the rectangle
+				bitangent = to_light * vec3(area_lights.data[idx].area_height) * 0.5641896;
+				tangent -= basis_normal * dot(tangent, basis_normal);
+				bitangent -= basis_normal * dot(bitangent, basis_normal);
+				tangent *= area_lights.data[idx].soft_shadow_scale;
+				bitangent *= area_lights.data[idx].soft_shadow_scale;
+			} else {
+				vec3 v0 = abs(basis_normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+				tangent = normalize(cross(v0, basis_normal));
+				bitangent = normalize(cross(tangent, basis_normal));
+				tangent *= area_lights.data[idx].soft_shadow_size * area_lights.data[idx].soft_shadow_scale;
+				bitangent *= area_lights.data[idx].soft_shadow_size * area_lights.data[idx].soft_shadow_scale;
+			}
 
 			SPEC_CONSTANT_LOOP_ANNOTATION
 			for (uint i = 0; i < sc_penumbra_shadow_samples(); i++) {

@@ -1,0 +1,10 @@
+; Engine configuration file.
+; Test project for tools/godot-noa/test_strip_unused_systems.py (Godot-Noa: Strip Unused Files with content packs,
+; streamed textures, texture graph recipes, world cells and server-only folders).
+
+config_version=5
+
+[application]
+
+config/name="StripSystemsTest"
+run/main_scene="res://main.tscn"

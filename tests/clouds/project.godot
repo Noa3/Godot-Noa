@@ -1,0 +1,12 @@
+; Godot-Noa test project for CloudLayer and CloudShadows3D (see docs/godot-noa/CLOUDS.md)
+config_version=5
+
+[application]
+
+config/name="Clouds test"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540

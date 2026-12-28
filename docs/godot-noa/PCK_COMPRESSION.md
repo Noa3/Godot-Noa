@@ -10,7 +10,12 @@ Measure beforehand what it would save with the tool described at the end.
 | `Compress Files` (off) | Compress files inside the pack. Only files that get at least 10% smaller are stored compressed, the others stay as they are (and load as fast as before). |
 | `Compress Files Level` | `Fast` (Zstd 3), `Balanced` (9), `Strong` (19, default), `Maximum` (22). Strong costs time only when exporting; unpacking is about as fast at every level. |
 | `Compress Files Cache` (on) | Keeps compressed files in the editor's cache folder (`godot_noa_pack_compression`, never in the project, at most 4 GiB). A second export takes unchanged files from there instead of compressing again. |
-| `Compress Files Exclude` | Patterns of files that stay uncompressed. Default: video (`*.ogv, *.webm, *.mp4, *.mkv, *.mov`). |
+| `Compress Files Exclude` | Patterns of files that stay uncompressed. Default: video (`*.ogv, *.webm, *.mp4, *.mkv, *.mov`) and the files of audio that is streamed from disk (`*.audiodata`, see [AUDIO_STREAMING.md](AUDIO_STREAMING.md)); MP3 and Ogg gain next to nothing, and a streamed file is read in small pieces. |
+
+**New presets in template projects.** The 2D project templates set the project setting
+`export/compress_files/default_for_new_presets` to on. Every export preset you add to such a project then starts with
+`Compress Files` on (level `Strong`); you can still switch it off per preset. The setting is off in all other projects,
+so existing projects and presets do not change.
 
 What to know:
 
@@ -19,16 +24,28 @@ What to know:
   instead of reading compressed bytes as if they were the files. Packs without compressed files stay version 4 and
   load everywhere. Old version 2 to 4 packs load in Godot-Noa as before.
 - **Small files** (under 1 MiB) are one Zstandard block that is unpacked into memory when the game opens the file.
-  **Bigger files** are stored as independent blocks of 256 KiB (compression method 2, costs about one percentage
-  point of compression). A read unpacks only the blocks it touches, and a read that covers several blocks
-  unpacks them at the same time on the worker threads, straight into the buffer of the caller. Seeking, partial
-  reads and streaming therefore work on big files without unpacking the whole file first, and loading a big
-  texture uses all cores. Data that repeats over long distances (audio samples, big tables) loses much more in
-  blocks, so a file of up to 32 MiB is also compressed as one block, and that is stored instead (method 1) when it
-  is at least 10% smaller than the blocks. Files over 1 GiB are not compressed. Video is still excluded by default, because it
-  gains little and is read in many small pieces.
-- Packs written before the blocks existed (version 5 with method 1 only) still load. An older build of the fork
-  refuses a file with method 2 with "damaged or uses an unknown method".
+  **Bigger files** are stored as independent chunks (compression method 3). A read unpacks only the chunks it
+  touches, and a read that covers several chunks unpacks them at the same time on the worker threads, straight into the
+  buffer of the caller. Seeking, partial reads and streaming therefore work on big files without unpacking the whole
+  file first, and loading a big texture uses all cores. Chunk size is a trade between size and the granularity of a
+  read (measured on 13 CC0 material sets, Zstd 19, whole mip chains):
+
+  | Chunk size | BC1 | BC7 |
+  | --- | --- | --- |
+  | 256 KiB (before) | 61.6 % | 74.8 % |
+  | 1 MiB | 59.6 % | 73.0 % |
+  | 4 MiB | 58.5 % | 70.9 % |
+  | whole file | 58.5 % | 70.5 % |
+
+  Files that are not textures use chunks of about 1 MiB. **GPU textures (`.ctex` with mip levels) use chunks of up to
+  4 MiB and a new chunk starts at every mip level of 64 KiB and more**, so a game that streams mip levels (reads from
+  one level to the end of the file) never unpacks anything before that level, while the big top level, which is
+  three quarters of the file, gets the big chunks. Mip levels under 64 KiB share a chunk with the levels after them. A
+  file of up to 32 MiB (not a texture) is also compressed as one block, and that is stored instead (method 1) when it is at least 10%
+  smaller than the chunks (audio samples and big tables that repeat over long distances). Files over 1 GiB are not
+  compressed. Video is still excluded by default, because it gains little and is read in many small pieces.
+- Packs written before the chunks existed (method 1) and packs with 256 KiB chunks (method 2) still load. An older build
+  of the fork refuses a file with method 3 with "it was compressed with method 3, which this build does not know".
 - Compression happens when the pack is written, after all export plugins (so after a sprite atlas, for example),
   and **before encryption**. Encrypted data does not compress, so the order matters: with PCK encryption on, files
   are compressed first and then encrypted.
@@ -52,6 +69,22 @@ What to know:
 GPU-compressed textures and lightmaps gain most; PNG, Ogg and fonts hardly shrink.
 
 ## Load time
+
+Chunk plan of textures, measured on the same 13 material sets (Zstd 19, release-grade `zstandard` library, 4 threads;
+whole mip chain of a 2048x2048 texture, so the top level is a single 2-4 MiB chunk):
+
+| | size | decode one texture, 1 thread | decode one texture, 4 threads |
+| --- | --- | --- | --- |
+| BC1, 256 KiB chunks (before) | 61.6 % | 680 MB/s | 1360 MB/s |
+| BC1, mip-aligned, up to 4 MiB | 58.9 % | 670 MB/s | 760 MB/s |
+| BC7, 256 KiB chunks (before) | 74.8 % | 840 MB/s | 1950 MB/s |
+| BC7, mip-aligned, up to 4 MiB | 71.1 % | 710 MB/s | 780 MB/s |
+
+Bigger chunks take 3 points off the size and cost parallelism inside one texture (a 2K texture is a few chunks, so
+about 3 ms instead of 1.5 ms more to unpack); many textures loading at the same time still use all cores. A mip
+streaming step unpacks as many bytes as before (1.0x of what it reads from the second level on), which is what the
+mip-aligned borders buy: with 4 MiB chunks at arbitrary borders it would be up to 16x. Needs a check on a real PC:
+`tests/bench_load.gd`.
 
 A game pays for unpacking once per file, when it opens it. The PC measurement of the first version (one block per
 file, one thread) showed small projects with a few milliseconds more, and big textures loading several times
@@ -107,3 +140,8 @@ icons imported as textures, two glTF models, two fonts, 20 s of audio as WAV and
 
 Whole pack: 7% at zstd 3, 15% at zstd 19. These numbers come from noise images and are only a guide; the PC
 measurement above is from real projects.
+
+## Running the tests
+
+`tools/godot-noa/test_compress_files.py` and the measuring tool need the Python package `zstandard`
+(`pip install zstandard`); without it they stop at once and say so.

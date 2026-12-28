@@ -122,6 +122,16 @@ bool JustAMCPCliArgs::enable_mcp_game_control() {
 	return _justamcp_has_arg("--enable-mcp-game-control");
 }
 
+bool JustAMCPCliArgs::export_game_control_to_games(bool p_requested) {
+#ifdef TOOLS_ENABLED
+	if (p_requested && OS::get_singleton()) {
+		OS::get_singleton()->set_environment("JUSTAMCP_GAME_CONTROL", "debugger");
+		return true;
+	}
+#endif
+	return false;
+}
+
 bool JustAMCPCliArgs::disable_game_mcp() {
 	return _justamcp_has_arg("--disable-game-mcp");
 }

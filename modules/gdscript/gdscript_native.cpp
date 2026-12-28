@@ -275,6 +275,13 @@ const char *PRELUDE =
 		"typedef union { int64_t i; double f; V2 v2; V3 v3; Arr a; } Val;\n"
 		"typedef struct { int code; int line; int64_t a; int64_t b; int cont; int pending; void *(*alloc)(void *, int64_t); void *ctx; int neg_resize; } Err;\n"
 		"#define U(x) ((uint64_t)(x))\n"
+		// minf, maxf, clampf and their int twins: the same expressions as the engine's MIN, MAX and CLAMP.
+		"static inline double fmin_gd(double a, double b) { return a < b ? a : b; }\n"
+		"static inline double fmax_gd(double a, double b) { return a > b ? a : b; }\n"
+		"static inline double fclamp_gd(double x, double lo, double hi) { return x < lo ? lo : (x > hi ? hi : x); }\n"
+		"static inline int64_t imin_gd(int64_t a, int64_t b) { return a < b ? a : b; }\n"
+		"static inline int64_t imax_gd(int64_t a, int64_t b) { return a > b ? a : b; }\n"
+		"static inline int64_t iclamp_gd(int64_t x, int64_t lo, int64_t hi) { return x < lo ? lo : (x > hi ? hi : x); }\n"
 		"static inline V2 mk2(float x, float y) { V2 r = { x, y }; return r; }\n"
 		"static inline V3 mk3(float x, float y, float z) { V3 r = { x, y, z }; return r; }\n"
 		"static inline V2 v2_add(V2 a, V2 b) { return mk2(a.x + b.x, a.y + b.y); }\n"
@@ -746,7 +753,7 @@ struct GDScriptNativeTranslator {
 			return true;
 		};
 		if (args.size() == 1 && all(Variant::FLOAT)) {
-			static const char *one[][2] = { { "sqrt", "sqrt" }, { "sin", "sin" }, { "cos", "cos" }, { "tan", "tan" }, { "floor", "floor" }, { "ceil", "ceil" }, { "absf", "fabs" }, { "exp", "exp" }, { "log", "log" } };
+			static const char *one[][2] = { { "sqrt", "sqrt" }, { "sin", "sin" }, { "cos", "cos" }, { "tan", "tan" }, { "floor", "floor" }, { "ceil", "ceil" }, { "absf", "fabs" }, { "exp", "exp" }, { "log", "log" }, { "acos", "acos" }, { "asin", "asin" }, { "atan", "atan" } };
 			for (const auto &e : one) {
 				if (n == e[0]) {
 					r_expr = String(e[1]) + "(" + args[0] + ")";
@@ -762,11 +769,34 @@ struct GDScriptNativeTranslator {
 				r_expr = "fmax_gd(" + args[0] + "," + args[1] + ")";
 			} else if (n == "pow") {
 				r_expr = "pow(" + args[0] + "," + args[1] + ")";
+			} else if (n == "atan2") {
+				r_expr = "atan2(" + args[0] + "," + args[1] + ")";
 			} else {
 				return false;
 			}
 			r_type = Variant::FLOAT;
-			need_minmax = true;
+			return true;
+		}
+		if (args.size() == 3 && all(Variant::FLOAT)) {
+			if (n == "clampf") {
+				r_expr = "fclamp_gd(" + args[0] + "," + args[1] + "," + args[2] + ")";
+			} else if (n == "lerpf") {
+				// The engine's lerpf: from + (to - from) * weight.
+				r_expr = "(" + args[0] + " + (" + args[1] + " - " + args[0] + ") * " + args[2] + ")";
+			} else {
+				return false;
+			}
+			r_type = Variant::FLOAT;
+			return true;
+		}
+		if (args.size() == 2 && all(Variant::INT) && (n == "mini" || n == "maxi")) {
+			r_expr = String(n == "mini" ? "imin_gd(" : "imax_gd(") + args[0] + "," + args[1] + ")";
+			r_type = Variant::INT;
+			return true;
+		}
+		if (args.size() == 3 && all(Variant::INT) && n == "clampi") {
+			r_expr = "iclamp_gd(" + args[0] + "," + args[1] + "," + args[2] + ")";
+			r_type = Variant::INT;
 			return true;
 		}
 		if (args.size() == 1 && all(Variant::INT) && n == "absi") {
@@ -776,7 +806,6 @@ struct GDScriptNativeTranslator {
 		}
 		return false;
 	}
-	bool need_minmax = false;
 
 	bool run(String &r_code, const String &p_symbol) {
 		const int stack = f->get_max_stack_size();

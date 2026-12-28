@@ -96,9 +96,15 @@ void AtmosphereModel::uv_to_transmittance(float p_u, float p_v, float &r_r, floa
 }
 
 Vector3 AtmosphereModel::LUT::sample(float p_u, float p_v) const {
+	if (width <= 0 || height <= 0 || data.size() < uint32_t(width) * uint32_t(height)) {
+		return Vector3();
+	}
+	// A NaN coordinate (for example from a zero or non-finite direction) would turn into an invalid texel index.
+	const float u = Math::is_nan(p_u) ? 0.0f : p_u;
+	const float v = Math::is_nan(p_v) ? 0.0f : p_v;
 	// Texel centers lie at (i + 0.5) / size.
-	const float x = CLAMP(p_u * float(width) - 0.5f, 0.0f, float(width - 1));
-	const float y = CLAMP(p_v * float(height) - 0.5f, 0.0f, float(height - 1));
+	const float x = CLAMP(u * float(width) - 0.5f, 0.0f, float(width - 1));
+	const float y = CLAMP(v * float(height) - 0.5f, 0.0f, float(height - 1));
 	const int x0 = int(x);
 	const int y0 = int(y);
 	const int x1 = MIN(x0 + 1, width - 1);

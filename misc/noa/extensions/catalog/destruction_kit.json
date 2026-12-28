@@ -1,0 +1,15 @@
+{
+	"id": "destruction_kit",
+	"name": "Destruction Kit",
+	"version": "1.0.1",
+	"description": "Things that break: cut a mesh into pieces once in the editor, bonds between the pieces that break at a force, pieces that fall off when they lose their hold, and limits on loose pieces (quality levels, lifetime, freezing, dust) so that games stay fast. GDScript only.",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"install_to": "res://addons/destruction_kit",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager.",
+		"Needs a 3D physics engine (Jolt Physics is recommended). Enable the plugin Destruction Kit in Project Settings > Plugins once to see the settings (Noa > Destruction), then add a Destructible3D node, set its Source Mesh and press Fracture.",
+		"Own work. No third-party code or assets."
+	],
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/destruction_kit-1.0.1.zip",
+	"sha256": "9ab8cc00c3c6d3da9f608263f2da8598cd77f6c50253d902c540063a34b854e9"
+}

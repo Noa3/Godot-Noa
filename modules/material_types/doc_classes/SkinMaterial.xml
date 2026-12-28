@@ -11,4 +11,9 @@
 	</description>
 	<tutorials>
 	</tutorials>
+	<members>
+		<member name="sweat_enabled" type="bool" setter="set_sweat_enabled" getter="is_sweat_enabled" default="false">
+			Switches to the shader that has the sweat layer: beads and running drops on the skin, read from a map in [code]UV2[/code] that a [SkinSweat] node fills. [code]UV2[/code] must not overlap on the mesh. Skin without sweat does not pay for it. The [SkinSweat] node turns this on by itself for the material of its target.
+		</member>
+	</members>
 </class>

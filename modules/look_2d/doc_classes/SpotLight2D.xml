@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SpotLight2D" inherits="PointLight2D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A 2D light with a cone and a soft falloff, like a spot light.
+	</brief_description>
+	<description>
+		A [PointLight2D] whose texture is generated from the cone settings, so it needs no light texture of its own. The cone points along the node's local +X axis; rotate the node to aim it. The light's size is set with [member PointLight2D.texture_scale]. Shadows, [member Light2D.energy], color, blend mode and light masks work as for any [PointLight2D].
+		The generated texture is not saved with the scene; it is rebuilt when the node enters the tree.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="cone_angle" type="float" setter="set_cone_angle" getter="get_cone_angle" default="60.0">
+			Full opening angle of the cone in degrees. [code]360[/code] gives a round light.
+		</member>
+		<member name="falloff" type="float" setter="set_falloff" getter="get_falloff" default="1.0">
+			Exponent of the brightness falloff towards the edge. [code]1[/code] is linear, larger values make the light concentrate near the center, smaller values keep it bright for longer.
+		</member>
+		<member name="inner_cone_angle" type="float" setter="set_inner_cone_angle" getter="get_inner_cone_angle" default="30.0">
+			Full angle of the cone's bright core in degrees. Between this and [member cone_angle] the light fades out smoothly. Values above [member cone_angle] are treated as equal to it.
+		</member>
+		<member name="inner_radius" type="float" setter="set_inner_radius" getter="get_inner_radius" default="0.0">
+			Fraction of the light's radius, from the center, that is at full brightness before the falloff starts.
+		</member>
+	</members>
+</class>

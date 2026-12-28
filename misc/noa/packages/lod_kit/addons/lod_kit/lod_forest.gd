@@ -34,6 +34,13 @@ extends Node3D
 @export_range(0.0, 20000.0, 10.0, "suffix:m") var far_end := 6000.0
 ## Side of a chunk in meters.
 @export_range(32.0, 1024.0, 1.0, "suffix:m") var chunk_size := 128.0
+## All models of a chunk share one impostor MultiMesh (one draw call per chunk instead of one per model and
+## chunk). Falls back to one per model when the atlas does not fit the shared build (see
+## [method can_share_impostors]).
+@export var shared_impostor_batches := true
+## Most array layers (pages) the shared build uses; more fall back to the per-model build. Phones and the
+## Compatibility renderer allow 256 layers.
+@export_range(1, 2048, 1) var max_shared_pages := 256
 ## The near layer casts shadows (the impostors never do).
 @export var near_casts_shadows := true
 ## Colors the impostors (to see where they are drawn).
@@ -45,6 +52,7 @@ extends Node3D
 
 var _impostor_material: ShaderMaterial
 var _chunk_count := 0
+var _multimesh_count := 0
 var _instance_count := 0
 
 
@@ -56,6 +64,19 @@ func _process(_delta: float) -> void:
 
 func _enter_tree() -> void:
 	LodGlobals.declare()
+
+
+## True when the impostors can be drawn with one MultiMesh per chunk: the atlas has at most
+## [constant ImpostorAtlas.MAX_VARIANTS] variants and its pages fit [member max_shared_pages].
+func can_share_impostors() -> bool:
+	if atlas == null or atlas.variants.size() > ImpostorAtlas.MAX_VARIANTS:
+		return false
+	return atlas.albedo != null and atlas.albedo.get_layers() <= max_shared_pages
+
+
+## Number of impostor and near MultiMeshes (the draw calls of a full view), for statistics.
+func get_multimesh_count() -> int:
+	return _multimesh_count
 
 
 ## Number of chunks (per variant and layer) and trees, for statistics.
@@ -73,6 +94,7 @@ func build(transforms: Array[Transform3D], variants: PackedInt32Array) -> void:
 	for child in get_children():
 		child.queue_free()
 	_chunk_count = 0
+	_multimesh_count = 0
 	_instance_count = 0
 	if atlas == null or atlas.variants.is_empty():
 		push_error("LodForest: an ImpostorAtlas with at least one variant is needed.")
@@ -105,13 +127,20 @@ func build(transforms: Array[Transform3D], variants: PackedInt32Array) -> void:
 
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
+	var shared := shared_impostor_batches and can_share_impostors()
 	for key: Vector2i in chunks:
 		var center := Vector3((key.x + 0.5) * chunk_size, 0.0, (key.y + 0.5) * chunk_size)
 		var by_variant: Dictionary = chunks[key]
+		var all := PackedInt32Array()
 		for v: int in by_variant:
 			var indices: PackedInt32Array = by_variant[v]
-			_add_chunk(center, transforms, indices, v, quad)
+			_add_near(center, transforms, indices, v)
+			if not shared:
+				_add_far(center, transforms, indices, variants, quad)
+			all.append_array(indices)
 			_chunk_count += 1
+		if shared:
+			_add_far(center, transforms, all, variants, quad)
 
 
 ## The chunk (a square of [param size] meters on the ground) a point belongs to.
@@ -119,48 +148,60 @@ static func chunk_key(point: Vector3, size: float) -> Vector2i:
 	return Vector2i(floori(point.x / size), floori(point.z / size))
 
 
-func _add_chunk(center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, variant: int, quad: Mesh) -> void:
-	var info := atlas.variants[variant]
-	var height := float(info.get("height", 10.0))
-	var radius := float(info.get("radius", 5.0))
-	var k_min := 100.0
-	var k_max := 0.0
-	var lowest := INF
-	var highest := -INF
-	var max_scale := 0.0
+## Statistics of a set of trees for the visibility ranges: scale of the distance band, tallest scale,
+## lowest and highest origin, largest sphere radius and model height.
+func _stats(transforms: Array[Transform3D], indices: PackedInt32Array, variants: PackedInt32Array) -> Dictionary:
+	var st := {"k_min": 100.0, "k_max": 0.0, "lowest": INF, "highest": -INF, "max_scale": 0.0, "radius": 0.0, "top": 0.0}
 	for i in indices:
+		var info := atlas.variants[variants[i]]
+		var height := float(info.get("height", 10.0))
 		var scale := transforms[i].basis.y.length()
 		var k := clampf(height * scale / ImpostorMath.REFERENCE_HEIGHT, 0.35, 1.6)
-		k_min = minf(k_min, k)
-		k_max = maxf(k_max, k)
-		max_scale = maxf(max_scale, scale)
-		lowest = minf(lowest, transforms[i].origin.y)
-		highest = maxf(highest, transforms[i].origin.y)
-	# The engine's visibility range is only a coarse cut: it measures to the chunk, the shaders do the exact work.
-	var margin := chunk_size * 0.75 + radius * max_scale
+		st.k_min = minf(st.k_min, k)
+		st.k_max = maxf(st.k_max, k)
+		st.max_scale = maxf(st.max_scale, scale)
+		st.lowest = minf(st.lowest, transforms[i].origin.y)
+		st.highest = maxf(st.highest, transforms[i].origin.y)
+		st.radius = maxf(st.radius, float(info.get("radius", 5.0)) * scale)
+		st.top = maxf(st.top, height * scale)
+	return st
 
+
+func _add_near(center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, variant: int) -> void:
+	var variants := PackedInt32Array()
+	variants.resize(transforms.size())
+	variants.fill(variant)
+	var st := _stats(transforms, indices, variants)
+	var margin: float = chunk_size * 0.75 + st.radius
 	var near := MultiMeshInstance3D.new()
-	near.multimesh = _multimesh(near_meshes[variant], center, transforms, indices, false, variant)
+	near.multimesh = _multimesh(near_meshes[variant], center, transforms, indices, false, PackedInt32Array())
 	near.position = center
-	near.visibility_range_end = switch_end * k_max + margin
+	near.visibility_range_end = switch_end * st.k_max + margin
 	near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if near_casts_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(near)
+	_multimesh_count += 1
 
+
+## The impostors of [param indices] (one variant in the per-model build, all models of a chunk in the shared one).
+func _add_far(center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, variants: PackedInt32Array, quad: Mesh) -> void:
+	var st := _stats(transforms, indices, variants)
+	var margin: float = chunk_size * 0.75 + st.radius
 	var far := MultiMeshInstance3D.new()
-	far.multimesh = _multimesh(quad, center, transforms, indices, true, variant)
+	far.multimesh = _multimesh(quad, center, transforms, indices, true, variants)
 	far.material_override = _impostor_material
 	far.position = center
 	far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	far.visibility_range_begin = maxf(switch_start * k_min - margin, 0.0)
+	far.visibility_range_begin = maxf(switch_start * st.k_min - margin, 0.0)
 	if far_end > 0.0:
-		far.visibility_range_end = far_end * k_max + margin
-	var extent := chunk_size * 0.5 + radius * max_scale * 2.0
-	far.multimesh.custom_aabb = AABB(Vector3(-extent, lowest - center.y - radius * 2.0, -extent),
-			Vector3(extent * 2.0, highest - lowest + radius * 4.0 + height * max_scale, extent * 2.0))
+		far.visibility_range_end = far_end * st.k_max + margin
+	var extent: float = chunk_size * 0.5 + st.radius * 2.0
+	far.multimesh.custom_aabb = AABB(Vector3(-extent, st.lowest - center.y - st.radius * 2.0, -extent),
+			Vector3(extent * 2.0, st.highest - st.lowest + st.radius * 4.0 + st.top, extent * 2.0))
 	add_child(far)
+	_multimesh_count += 1
 
 
-func _multimesh(mesh: Mesh, center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, with_variant: bool, variant: int) -> MultiMesh:
+func _multimesh(mesh: Mesh, center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, with_variant: bool, variants: PackedInt32Array) -> MultiMesh:
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_custom_data = with_variant
@@ -171,7 +212,7 @@ func _multimesh(mesh: Mesh, center: Vector3, transforms: Array[Transform3D], ind
 		t.origin -= center
 		multimesh.set_instance_transform(n, t)
 		if with_variant:
-			multimesh.set_instance_custom_data(n, Color(float(variant), 0.0, 0.0, 0.0))
+			multimesh.set_instance_custom_data(n, Color(float(variants[indices[n]]), 0.0, 0.0, 0.0))
 	return multimesh
 
 

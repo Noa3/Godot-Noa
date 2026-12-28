@@ -89,7 +89,7 @@ void load_if_needed() {
 }
 
 void append_line(const Dictionary &p_record) {
-	if (test_mode) {
+	if (test_mode || !UnityImportReport::is_active()) {
 		return;
 	}
 	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
@@ -266,7 +266,7 @@ String UnityImportReport::build_markdown(bool p_summary_only) {
 void UnityImportReport::flush(bool p_force) {
 	{
 		MutexLock lock(mutex);
-		if (test_mode || (!dirty && !p_force)) {
+		if (test_mode || (!dirty && !p_force) || !is_active()) {
 			return;
 		}
 		const uint64_t now = OS::get_singleton()->get_ticks_msec();
@@ -277,10 +277,24 @@ void UnityImportReport::flush(bool p_force) {
 		dirty = false;
 	}
 	const String md = build_markdown(is_summary_only());
-	Ref<FileAccess> f = FileAccess::open("res://unity_import_report.md", FileAccess::WRITE);
-	if (f.is_valid()) {
-		f->store_string(md);
+	write_if_changed("res://unity_import_report.md", md);
+}
+
+bool UnityImportReport::is_active() {
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	return ps && ps->has_setting("unity_import/source_unity_version");
+}
+
+bool UnityImportReport::write_if_changed(const String &p_path, const String &p_text) {
+	if (FileAccess::exists(p_path) && FileAccess::get_file_as_string(p_path) == p_text) {
+		return false;
 	}
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
+	if (f.is_null()) {
+		return false;
+	}
+	f->store_string(p_text);
+	return true;
 }
 
 void UnityImportReport::reset_for_tests() {

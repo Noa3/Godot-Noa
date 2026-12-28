@@ -25,6 +25,7 @@ export template.
 | `texture_no_mipmaps` | Warning | A texture used by a 3D material that samples with mipmaps, imported without them. | Turn on mipmaps. |
 | `texture_uncompressed` | Warning | A texture ≥ 1024 px used in 3D that is Lossless, Lossy or VRAM Uncompressed. | Import as VRAM Compressed. |
 | `audio_wav_large` | Warning | An uncompressed WAV of 2 MiB or more. | None (quality decision). |
+| `audio_long_in_memory` | Info | An MP3 or Ogg track of about a minute or more that is imported In Memory (length read from the file header; for variable-bitrate MP3 without a Xing header it is a rough value). See [AUDIO_STREAMING.md](AUDIO_STREAMING.md). | None (note only; the person chooses Streamed From Disk). |
 | `script_expensive_call` | Warning | `get_node`, `$Path`, `%Name`, `find_child`, `get_nodes_in_group` or `load` inside `_process` / `_physics_process`. | None, the text says what to do (`@onready`, `preload`). |
 | `script_untyped_variables` | Info | Two or more `var x = …` without a type in `_process` / `_physics_process`. | None. |
 | `missing_reference` | Error | `ext_resource` paths of scenes/resources, `preload("res://…")` / `load("res://…")` with a plain path, the main scene and autoloads that point to a file that does not exist (a moved file that still resolves by its uid is fine). | None. |

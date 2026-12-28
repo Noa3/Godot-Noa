@@ -101,6 +101,10 @@ class AudioStreamMP3 : public AudioStream, public AudioStreamDiskSource {
 	friend class AudioStreamPlaybackMP3;
 
 	TightLocalVector<uint8_t> data;
+	// Godot-Noa: a streamed stream whose file sits in an encrypted PCK is loaded into `data` once.
+	Mutex memory_mutex;
+	int memory_fallback = 0; // 0 not decided, 1 stream from disk, 2 in memory.
+	bool _use_memory_fallback();
 	LocalVector<drmp3_seek_point> seek_table;
 
 	// Godot-Noa: a streamed stream keeps no data in memory; the file is read while it plays.

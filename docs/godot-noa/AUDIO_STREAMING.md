@@ -50,8 +50,11 @@ stream uses the disk.
 * `.audiodata` files are exported together with the resource (also in "all resources" mode).
 * **Compress Files** excludes `*.audiodata` by default (already compressed audio gains
   nothing). If you remove the exclusion it still works: block mode keeps random access.
-* Encrypted PCK: works, but the encrypted file layer decrypts the whole file into memory per
-  open handle, so streaming saves no RAM there. **Not measured.**
+* Encrypted PCK: the encrypted file layer decrypts a whole file into memory for every open handle, so
+  streaming would copy the track once per playing voice. A stream whose `.audiodata` is in an encrypted
+  PCK therefore loads the file into memory once (shared by all voices) and plays from there, with one
+  warning in the log. The sound is the same; there is just no memory saving. Measured: output identical
+  to the streamed one, memory equal to the In Memory import.
 
 ## Measurements (cloud container, Linux, synthetic 20-minute tracks)
 
@@ -73,7 +76,17 @@ The synthetic tracks compress very small; real music saves more in the in-memory
 * Only MP3 and Ogg Vorbis. WAV is not streamed.
 * A change of the `looping` flag takes effect after the already decoded blocks (about `buffer_ms`).
 * With `audio/voices/virtual_loops`, a seek on a virtual voice that becomes audible causes a short silence while the buffer refills.
-* Not tested: real audio hardware, slow HDD, Android, Web (no threads, decodes inline), Windows/macOS, encrypted PCK.
+* Builds without threads (the Web export without threads): there is no worker, so the playback decodes
+  inline from the file on the mixing thread, exactly like an In Memory MP3/Ogg decodes while it plays.
+  Nothing falls silent: in a `threads=no` Linux editor the output is bit-identical to In Memory for the
+  full 60 s test files (seeks, loops), the unit tests pass, and the memory numbers are the same as above.
+  The file is read from the PCK, which on the Web already sits in memory, so no disk wait happens.
+* Not tested: real audio hardware, slow HDD, Android, a real browser, Windows/macOS.
+
+## Finding tracks that should be streamed
+
+The Project Checker (`audio_long_in_memory`, info) lists MP3/Ogg files of about a minute or more that are
+still imported In Memory. It changes nothing.
 
 ## Tests
 

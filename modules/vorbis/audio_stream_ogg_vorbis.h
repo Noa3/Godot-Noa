@@ -131,8 +131,13 @@ class AudioStreamOggVorbis : public AudioStream, public AudioStreamDiskSource {
 	void maybe_update_info();
 
 	Ref<OggPacketSequence> packet_sequence;
+	// Godot-Noa: a streamed stream whose file sits in an encrypted PCK is parsed into memory once.
+	Mutex memory_mutex;
+	Ref<OggPacketSequence> memory_sequence;
+	bool memory_checked = false;
+	Ref<OggPacketSequence> _get_memory_sequence();
 
-	Ref<AudioStreamPlayback> _instantiate_decoder();
+	Ref<AudioStreamPlayback> _instantiate_decoder(const Ref<OggPacketSequence> &p_sequence = Ref<OggPacketSequence>());
 
 	double bpm = 0;
 	int beat_count = 0;

@@ -32,6 +32,7 @@
 
 #include "resource_importer_unity.h"
 #include "unity_humanoid.h"
+#include "unity_import_hint.h"
 #include "unity_import_report.h"
 #include "unity_meta_settings.h"
 #include "unity_project.h"
@@ -89,6 +90,9 @@ static void _editor_init() {
 	// Models whose .meta says Humanoid get Godot's humanoid Bone Map from the Unity avatar.
 	humanoid_plugin.instantiate();
 	ResourceImporterScene::add_post_importer_plugin(humanoid_plugin, true);
+
+	// Unity files in a project that was not converted from Unity: say so once, offer to turn the import on.
+	UnityImportHint::start();
 }
 
 void initialize_unity_import_module(ModuleInitializationLevel p_level) {

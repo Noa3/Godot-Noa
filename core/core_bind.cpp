@@ -46,6 +46,7 @@
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
 #include "core/os/process_id.h"
+#include "core/os/startup_timeline.h"
 #include "core/os/thread_safe.h"
 #include "core/variant/typed_array.h"
 
@@ -919,10 +920,6 @@ OS::~OS() {
 
 ////// Geometry2D //////
 
-Geometry2D *Geometry2D::get_singleton() {
-	return singleton;
-}
-
 bool Geometry2D::is_point_in_circle(const Vector2 &p_point, const Vector2 &p_circle_pos, real_t p_circle_radius) {
 	return ::Geometry2D::is_point_in_circle(p_point, p_circle_pos, p_circle_radius);
 }
@@ -1178,10 +1175,6 @@ void Geometry2D::_bind_methods() {
 
 ////// Geometry3D //////
 
-Geometry3D *Geometry3D::get_singleton() {
-	return singleton;
-}
-
 Vector<Vector3> Geometry3D::compute_convex_mesh_points(const TypedArray<Plane> &p_planes) {
 	Vector<Plane> planes_vec;
 	int size = p_planes.size();
@@ -1319,10 +1312,6 @@ void Geometry3D::_bind_methods() {
 }
 
 ////// Marshalls //////
-
-Marshalls *Marshalls::get_singleton() {
-	return singleton;
-}
 
 String Marshalls::variant_to_base64(const Variant &p_var, bool p_full_objects) {
 	int len;
@@ -1962,6 +1951,14 @@ int Engine::get_max_fps() const {
 	return ::Engine::get_singleton()->get_max_fps();
 }
 
+void Engine::set_max_fps_unfocused(int p_fps) {
+	::Engine::get_singleton()->set_max_fps_unfocused(p_fps);
+}
+
+int Engine::get_max_fps_unfocused() const {
+	return ::Engine::get_singleton()->get_max_fps_unfocused();
+}
+
 double Engine::get_frames_per_second() const {
 	return ::Engine::get_singleton()->get_frames_per_second();
 }
@@ -1980,6 +1977,10 @@ void Engine::set_time_scale(double p_scale) {
 
 double Engine::get_time_scale() {
 	return ::Engine::get_singleton()->get_time_scale();
+}
+
+void Engine::mark_startup_event(const String &p_name) {
+	StartupTimeline::mark(p_name);
 }
 
 int Engine::get_frames_drawn() {
@@ -2141,11 +2142,14 @@ void Engine::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_physics_interpolation_fraction"), &Engine::get_physics_interpolation_fraction);
 	ClassDB::bind_method(D_METHOD("set_max_fps", "max_fps"), &Engine::set_max_fps);
 	ClassDB::bind_method(D_METHOD("get_max_fps"), &Engine::get_max_fps);
+	ClassDB::bind_method(D_METHOD("set_max_fps_unfocused", "max_fps"), &Engine::set_max_fps_unfocused);
+	ClassDB::bind_method(D_METHOD("get_max_fps_unfocused"), &Engine::get_max_fps_unfocused);
 
 	ClassDB::bind_method(D_METHOD("set_time_scale", "time_scale"), &Engine::set_time_scale);
 	ClassDB::bind_method(D_METHOD("get_time_scale"), &Engine::get_time_scale);
 
 	ClassDB::bind_method(D_METHOD("get_frames_drawn"), &Engine::get_frames_drawn);
+	ClassDB::bind_method(D_METHOD("mark_startup_event", "name"), &Engine::mark_startup_event);
 	ClassDB::bind_method(D_METHOD("get_frames_per_second"), &Engine::get_frames_per_second);
 	ClassDB::bind_method(D_METHOD("get_physics_frames"), &Engine::get_physics_frames);
 	ClassDB::bind_method(D_METHOD("get_process_frames"), &Engine::get_process_frames);
@@ -2192,6 +2196,7 @@ void Engine::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "physics_ticks_per_second"), "set_physics_ticks_per_second", "get_physics_ticks_per_second");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_physics_steps_per_frame"), "set_max_physics_steps_per_frame", "get_max_physics_steps_per_frame");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_fps"), "set_max_fps", "get_max_fps");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_fps_unfocused"), "set_max_fps_unfocused", "get_max_fps_unfocused");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "time_scale"), "set_time_scale", "get_time_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "physics_jitter_fix"), "set_physics_jitter_fix", "get_physics_jitter_fix");
 

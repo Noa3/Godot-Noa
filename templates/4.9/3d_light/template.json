@@ -5,6 +5,7 @@
 	"renderer": "mobile",
 	"settings": {
 		"application/run/main_scene": "\"res://main.tscn\"",
+		"physics/common/physics_interpolation": "true",
 		"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
 		"rendering/quality/level": "2",
 		"rendering/anti_aliasing/quality/screen_space_aa": "2",

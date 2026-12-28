@@ -2,6 +2,11 @@ def can_build(env, platform):
     return True
 
 
+def can_disable_if_unused():
+    # Left out of slim export templates when the project does not use any of its classes (needs the module opt-in of the build system).
+    return True
+
+
 def configure(env):
     pass
 
@@ -11,6 +16,8 @@ def get_doc_classes():
         "Components",
         "Mathf",
         "NodeTags",
+        "PhysicsQueries",
+        "PhysicsQueries2D",
     ]
 
 

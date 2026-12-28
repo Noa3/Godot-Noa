@@ -1,0 +1,14 @@
+; Godot-Noa test project for subsurface scattering (screen-space blur and transmittance), see docs/godot-noa/SSS_CHECKS.md
+config_version=5
+
+[application]
+
+config/name="sss"
+run/main_scene="res://main.tscn"
+
+[rendering]
+
+environment/subsurface_scattering/round_kernel=true
+environment/subsurface_scattering/depth_aware=true
+environment/subsurface_scattering/wrap_light=false
+environment/subsurface_scattering/exact_thickness=false

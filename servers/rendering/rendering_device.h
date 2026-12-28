@@ -44,6 +44,7 @@
 #include "servers/rendering/rendering_device_driver.h"
 #include "servers/rendering/rendering_device_enums.h"
 #include "servers/rendering/rendering_device_graph.h"
+#include "servers/rendering/rendering_device_observer.h"
 
 class RDTextureFormat;
 class RDTextureView;
@@ -1670,6 +1671,11 @@ public:
 
 	void draw_list_draw(DrawListID p_list, bool p_use_indices, uint32_t p_instances = 1, uint32_t p_procedural_vertices = 0);
 	void draw_list_draw_indirect(DrawListID p_list, bool p_use_indices, RID p_buffer, uint32_t p_offset = 0, uint32_t p_draw_count = 1, uint32_t p_stride = 0);
+	// Like draw_list_draw_indirect, but the number of draws (at most p_max_draw_count) is read from a
+	// 32-bit value in p_count_buffer at p_count_offset. Where the GPU/driver cannot do that
+	// (has_feature(SUPPORTS_DRAW_INDIRECT_COUNT) is false), all p_max_draw_count entries are drawn, so the
+	// entries after the count must be zero-sized draws.
+	void draw_list_draw_indirect_count(DrawListID p_list, bool p_use_indices, RID p_buffer, uint32_t p_offset, RID p_count_buffer, uint32_t p_count_offset, uint32_t p_max_draw_count, uint32_t p_stride = 0);
 
 	void draw_list_set_viewport(DrawListID p_list, const Rect2i &p_rect);
 	void draw_list_enable_scissor(DrawListID p_list, const Rect2 &p_rect);
@@ -1681,6 +1687,8 @@ public:
 	void draw_list_end();
 
 private:
+	void _draw_list_draw_indirect_internal(DrawListID p_list, bool p_use_indices, RID p_buffer, uint32_t p_offset, uint32_t p_draw_count, uint32_t p_stride, RID p_count_buffer, uint32_t p_count_offset, bool p_use_count);
+
 	/**************************/
 	/**** RAYTRACING LISTS ****/
 	/**************************/
@@ -2066,6 +2074,21 @@ public:
 	void draw_command_end_label();
 	void draw_command_set_label_prefix(const String &p_prefix);
 
+#ifdef DEBUG_ENABLED
+	// Debug builds only: lets the Frame Debugger watch the commands of single frames.
+	static void set_observer(RenderingDeviceObserver *p_observer) { observer = p_observer; }
+	String get_shader_debug_name(RID p_shader);
+
+private:
+	static inline RenderingDeviceObserver *observer = nullptr;
+	bool observer_recording = false; // True while the frame that is being built is recorded.
+	bool _observer_draw(bool p_use_indices, uint32_t p_instances, uint32_t p_procedural_vertices, bool p_indirect);
+	void _observer_compute_dispatch(uint32_t p_x_groups, uint32_t p_y_groups, uint32_t p_z_groups);
+	void _observer_draw_list_begin(const Framebuffer *p_framebuffer, BitField<DrawFlags> p_draw_flags, const Rect2i &p_region);
+
+public:
+#endif
+
 	String get_device_vendor_name() const;
 	String get_device_name() const;
 	RenderingDeviceEnums::DeviceType get_device_type() const;
@@ -2096,7 +2119,7 @@ public:
 	uint64_t get_device_memory_by_object_type(uint32_t p_type) const;
 	uint64_t get_device_allocs_by_object_type(uint32_t p_type) const;
 
-	static RenderingDevice *get_singleton();
+	static RenderingDevice *get_singleton() { return singleton; }
 
 	void make_current();
 

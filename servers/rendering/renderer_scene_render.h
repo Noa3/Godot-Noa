@@ -34,6 +34,7 @@
 #include "core/templates/paged_array.h"
 #include "servers/rendering/renderer_geometry_instance.h"
 #include "servers/rendering/rendering_server_types.h"
+#include "servers/rendering/rt_scene_request.h"
 #include "servers/rendering/storage/compositor_storage.h"
 #include "servers/rendering/storage/environment_storage.h"
 #include "servers/rendering/storage/render_scene_buffers.h"
@@ -223,6 +224,8 @@ public:
 	float environment_get_ssao_detail(RID p_env) const;
 	float environment_get_ssao_horizon(RID p_env) const;
 	float environment_get_ssao_sharpness(RID p_env) const;
+	void environment_set_ssao_method(RID p_env, RSE::EnvironmentSSAOMethod p_method);
+	RSE::EnvironmentSSAOMethod environment_get_ssao_method(RID p_env) const;
 	float environment_get_ssao_direct_light_affect(RID p_env) const;
 	float environment_get_ssao_ao_channel_affect(RID p_env) const;
 
@@ -264,6 +267,11 @@ public:
 	int environment_get_pathtracing_max_bounces(RID p_env) const;
 	RSE::PathtracingDenoiser environment_get_pathtracing_denoiser(RID p_env) const;
 	virtual bool pathtracing_is_used(RID p_env, RID p_viewport) const { return false; }
+
+	// Scene acceleration structure for other passes (see rt_scene_request.h). Answers nothing without raytracing.
+	virtual void rt_scene_request(uint64_t p_owner, const RTSceneRequest &p_request) {}
+	virtual bool rt_scene_get_info(RTSceneInfo &r_info) { return false; }
+	virtual bool rt_scene_requested(RID p_viewport) const { return false; }
 
 	// Adjustment
 	void environment_set_adjustment(RID p_env, bool p_enable, float p_brightness, float p_contrast, float p_saturation, bool p_use_1d_color_correction, RID p_color_correction);

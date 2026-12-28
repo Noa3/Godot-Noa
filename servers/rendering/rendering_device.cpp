@@ -104,23 +104,6 @@ static String _get_device_type_name(const RenderingContextDriver::Device &p_devi
 	}
 }
 
-static uint32_t _get_device_type_score(const RenderingContextDriver::Device &p_device) {
-	static const bool prefer_integrated = OS::get_singleton()->get_user_prefers_integrated_gpu();
-	switch (p_device.type) {
-		case RenderingContextDriver::DEVICE_TYPE_INTEGRATED_GPU:
-			return prefer_integrated ? 5 : 4;
-		case RenderingContextDriver::DEVICE_TYPE_DISCRETE_GPU:
-			return prefer_integrated ? 4 : 5;
-		case RenderingContextDriver::DEVICE_TYPE_VIRTUAL_GPU:
-			return 3;
-		case RenderingContextDriver::DEVICE_TYPE_CPU:
-			return 2;
-		case RenderingContextDriver::DEVICE_TYPE_OTHER:
-		default:
-			return 1;
-	}
-}
-
 static uint32_t _decode_hit_sbt_range_offset(RD::HitShaderBindingTableRange p_range) {
 	return uint32_t(uint64_t(p_range) & 0xFFFFFFFF);
 }
@@ -187,10 +170,6 @@ void RenderingDevice::_configure_draw_graph_flags() {
 #endif
 
 RenderingDevice *RenderingDevice::singleton = nullptr;
-
-RenderingDevice *RenderingDevice::get_singleton() {
-	return singleton;
-}
 
 /***************************/
 /**** ID INFRASTRUCTURE ****/
@@ -429,7 +408,9 @@ RID RenderingDevice::blas_create(Span<AccelerationStructureGeometry> p_geometrie
 
 					uint32_t index_stride = (index_buffer->format == INDEX_BUFFER_FORMAT_UINT32 ? sizeof(uint32_t) : sizeof(uint16_t));
 					ERR_FAIL_COND_V_MSG((t_in.index_offset + t_in.index_count * index_stride) > index_buffer->size, RID(), "The specified index offset and count are outside the range of the index buffer.");
+#ifdef DEBUG_ENABLED
 					ERR_FAIL_COND_V_MSG(index_buffer->max_index != 0xFFFFFFFFu && index_buffer->max_index >= t_in.vertex_count, RID(), "The index buffer contains an index that is outside the specified vertex range.");
+#endif
 
 					t_out.index_buffer = index_buffer->driver_id;
 					t_out.index_offset = t_in.index_offset;
@@ -1986,6 +1967,13 @@ RID RenderingDevice::texture_buffer_create(uint32_t p_size_elements, DataFormat 
 RID RenderingDevice::texture_create(const TextureFormat &p_format, const TextureView &p_view, const Vector<Vector<uint8_t>> &p_data) {
 	// Some adjustments will happen.
 	TextureFormat format = p_format;
+
+#ifdef DEBUG_ENABLED
+	if (observer != nullptr && format.samples == TEXTURE_SAMPLES_1 && !format.is_discardable && (format.usage_bits & (TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT))) {
+		// Debug builds only: lets the Frame Debugger show what a render target holds after a pass.
+		format.usage_bits |= TEXTURE_USAGE_CAN_COPY_FROM_BIT;
+	}
+#endif
 
 	if (format.shareable_formats.size()) {
 		ERR_FAIL_COND_V_MSG(!format.shareable_formats.has(format.format), RID(),
@@ -6074,6 +6062,14 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin_for_screen(DisplayS
 	draw_graph.add_draw_list_set_viewport(viewport);
 	draw_graph.add_draw_list_set_scissor(viewport);
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		RenderingDeviceObserver::DrawListInfo info;
+		info.region = viewport;
+		observer->draw_list_begin(this, info);
+	}
+#endif
+
 	return int64_t(ID_TYPE_DRAW_LIST) << ID_BASE_SHIFT;
 }
 
@@ -6203,8 +6199,88 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin(RID p_framebuffer, 
 	draw_graph.add_draw_list_set_viewport(viewport_rect);
 	draw_graph.add_draw_list_set_scissor(viewport_rect);
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		_observer_draw_list_begin(framebuffer, p_draw_flags, viewport_rect);
+	}
+#endif
+
 	return int64_t(ID_TYPE_DRAW_LIST) << ID_BASE_SHIFT;
 }
+
+#ifdef DEBUG_ENABLED
+void RenderingDevice::_observer_draw_list_begin(const Framebuffer *p_framebuffer, BitField<DrawFlags> p_draw_flags, const Rect2i &p_region) {
+	RenderingDeviceObserver::DrawListInfo info;
+	info.region = p_region;
+	uint32_t color_index = 0;
+	for (int i = 0; i < p_framebuffer->texture_ids.size(); i++) {
+		const Texture *texture = texture_owner.get_or_null(p_framebuffer->texture_ids[i]);
+		if (texture == nullptr) {
+			continue;
+		}
+		RenderingDeviceObserver::Attachment attachment;
+		attachment.texture = p_framebuffer->texture_ids[i];
+		attachment.format = texture->format;
+		attachment.format_name = texture->format < DATA_FORMAT_MAX ? FORMAT_NAMES[texture->format] : "";
+		attachment.samples = texture->samples;
+		attachment.width = texture->width;
+		attachment.height = texture->height;
+		if (texture->usage_flags & TEXTURE_USAGE_COLOR_ATTACHMENT_BIT) {
+			attachment.is_color = true;
+			attachment.cleared = color_index < 8 && p_draw_flags.has_flag(DrawFlags(DRAW_CLEAR_COLOR_0 << color_index));
+			color_index++;
+		} else if (texture->usage_flags & (TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | TEXTURE_USAGE_DEPTH_RESOLVE_ATTACHMENT_BIT)) {
+			attachment.is_depth_stencil = true;
+			attachment.cleared = p_draw_flags.has_flag(DRAW_CLEAR_DEPTH);
+		}
+		info.attachments.push_back(attachment);
+	}
+	observer->draw_list_begin(this, info);
+}
+
+bool RenderingDevice::_observer_draw(bool p_use_indices, uint32_t p_instances, uint32_t p_procedural_vertices, bool p_indirect) {
+	RenderingDeviceObserver::DrawInfo info;
+	info.pipeline = draw_list.state.pipeline;
+	info.shader = draw_list.state.pipeline_shader;
+	info.vertex_array = draw_list.state.vertex_array;
+	info.index_array = draw_list.state.index_array;
+	info.set_count = MIN(draw_list.state.set_count, RenderingDeviceObserver::MAX_SETS);
+	for (uint32_t i = 0; i < info.set_count; i++) {
+		if (draw_list.state.sets[i].pipeline_expected_format != 0) {
+			info.sets[i] = draw_list.state.sets[i].uniform_set;
+		}
+	}
+	info.vertex_count = p_procedural_vertices > 0 ? p_procedural_vertices : draw_list.validation.vertex_array_size;
+	info.index_count = p_use_indices ? draw_list.validation.index_array_count : 0;
+	info.instances = p_instances;
+	info.indexed = p_use_indices;
+	info.indirect = p_indirect;
+	info.primitive_divisor = MAX(draw_list.validation.pipeline_primitive_divisor, 1u);
+	info.viewport = draw_list.viewport;
+	return observer->draw_list_draw(this, info);
+}
+
+void RenderingDevice::_observer_compute_dispatch(uint32_t p_x_groups, uint32_t p_y_groups, uint32_t p_z_groups) {
+	RenderingDeviceObserver::ComputeInfo info;
+	info.pipeline = compute_list.state.pipeline;
+	info.shader = compute_list.state.pipeline_shader;
+	info.set_count = MIN(compute_list.state.set_count, RenderingDeviceObserver::MAX_SETS);
+	for (uint32_t i = 0; i < info.set_count; i++) {
+		if (compute_list.state.sets[i].pipeline_expected_format != 0) {
+			info.sets[i] = compute_list.state.sets[i].uniform_set;
+		}
+	}
+	info.groups[0] = p_x_groups;
+	info.groups[1] = p_y_groups;
+	info.groups[2] = p_z_groups;
+	observer->compute_list_dispatch(this, info);
+}
+
+String RenderingDevice::get_shader_debug_name(RID p_shader) {
+	const Shader *shader = shader_owner.get_or_null(p_shader);
+	return shader ? shader->name : String();
+}
+#endif
 
 #ifndef DISABLE_DEPRECATED
 Error RenderingDevice::draw_list_begin_split(RID p_framebuffer, uint32_t p_splits, DrawListID *r_split_ids, InitialAction p_initial_color_action, FinalAction p_final_color_action, InitialAction p_initial_depth_action, FinalAction p_final_depth_action, const Vector<Color> &p_clear_color_values, float p_clear_depth, uint32_t p_clear_stencil, const Rect2 &p_region, const Vector<RID> &p_storage_textures) {
@@ -6524,6 +6600,9 @@ void RenderingDevice::draw_list_set_push_constant(DrawListID p_list, const void 
 
 #ifdef DEBUG_ENABLED
 	draw_list.validation.pipeline_push_constant_supplied = true;
+	if (unlikely(observer_recording)) {
+		observer->draw_list_set_push_constant(p_data, p_data_size);
+	}
 #endif
 }
 
@@ -6573,6 +6652,11 @@ void RenderingDevice::draw_list_draw(DrawListID p_list, bool p_use_indices, uint
 				ERR_FAIL_MSG(vformat("Uniforms supplied for set (%d, which was just freed) are not the same format as required by the pipeline shader. Pipeline shader requires the following bindings:\n%s", i, _shader_uniform_debug(draw_list.state.pipeline_shader)));
 			}
 		}
+	}
+#endif
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording) && !_observer_draw(p_use_indices, p_instances, p_procedural_vertices, false)) {
+		return; // The Frame Debugger asked to leave this draw call out.
 	}
 #endif
 	thread_local LocalVector<RDD::UniformSetID> valid_descriptor_ids;
@@ -6691,6 +6775,20 @@ void RenderingDevice::draw_list_draw(DrawListID p_list, bool p_use_indices, uint
 }
 
 void RenderingDevice::draw_list_draw_indirect(DrawListID p_list, bool p_use_indices, RID p_buffer, uint32_t p_offset, uint32_t p_draw_count, uint32_t p_stride) {
+	_draw_list_draw_indirect_internal(p_list, p_use_indices, p_buffer, p_offset, p_draw_count, p_stride, RID(), 0, false);
+}
+
+void RenderingDevice::draw_list_draw_indirect_count(DrawListID p_list, bool p_use_indices, RID p_buffer, uint32_t p_offset, RID p_count_buffer, uint32_t p_count_offset, uint32_t p_max_draw_count, uint32_t p_stride) {
+	if (!has_feature(SUPPORTS_DRAW_INDIRECT_COUNT)) {
+		// Fallback: draw all max_draw_count entries. Entries past the GPU count must be zero-sized draws
+		// (index count 0), which is the contract of this function.
+		_draw_list_draw_indirect_internal(p_list, p_use_indices, p_buffer, p_offset, p_max_draw_count, p_stride, RID(), 0, false);
+		return;
+	}
+	_draw_list_draw_indirect_internal(p_list, p_use_indices, p_buffer, p_offset, p_max_draw_count, p_stride, p_count_buffer, p_count_offset, true);
+}
+
+void RenderingDevice::_draw_list_draw_indirect_internal(DrawListID p_list, bool p_use_indices, RID p_buffer, uint32_t p_offset, uint32_t p_draw_count, uint32_t p_stride, RID p_count_buffer, uint32_t p_count_offset, bool p_use_count) {
 	ERR_RENDER_THREAD_GUARD();
 
 	ERR_FAIL_COND(!draw_list.active);
@@ -6699,6 +6797,14 @@ void RenderingDevice::draw_list_draw_indirect(DrawListID p_list, bool p_use_indi
 	ERR_FAIL_NULL(buffer);
 
 	ERR_FAIL_COND_MSG(!buffer->usage.has_flag(RDD::BUFFER_USAGE_INDIRECT_BIT), "Buffer provided was not created to do indirect dispatch.");
+
+	Buffer *count_buffer = nullptr;
+	if (p_use_count) {
+		count_buffer = storage_buffer_owner.get_or_null(p_count_buffer);
+		ERR_FAIL_NULL(count_buffer);
+		ERR_FAIL_COND_MSG(!count_buffer->usage.has_flag(RDD::BUFFER_USAGE_INDIRECT_BIT), "Count buffer provided was not created to do indirect dispatch.");
+		ERR_FAIL_COND_MSG(p_count_offset + 4 > count_buffer->size, "Count offset provided (+4) is past the end of the count buffer.");
+	}
 
 #ifdef DEBUG_ENABLED
 	ERR_FAIL_COND_MSG(!draw_list.validation.pipeline_active,
@@ -6737,6 +6843,12 @@ void RenderingDevice::draw_list_draw_indirect(DrawListID p_list, bool p_use_indi
 				ERR_FAIL_MSG(vformat("Uniforms supplied for set (%d, which was just freed) are not the same format as required by the pipeline shader. Pipeline shader requires the following bindings:\n%s", i, _shader_uniform_debug(draw_list.state.pipeline_shader)));
 			}
 		}
+	}
+#endif
+
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording) && !_observer_draw(p_use_indices, 1, 0, true)) {
+		return; // The Frame Debugger asked to leave this draw call out.
 	}
 #endif
 
@@ -6783,11 +6895,19 @@ void RenderingDevice::draw_list_draw_indirect(DrawListID p_list, bool p_use_indi
 
 		ERR_FAIL_COND_MSG(p_offset + 20 > buffer->size, "Offset provided (+20) is past the end of buffer.");
 
-		draw_graph.add_draw_list_draw_indexed_indirect(buffer->driver_id, p_offset, p_draw_count, p_stride);
+		if (p_use_count) {
+			draw_graph.add_draw_list_draw_indexed_indirect_count(buffer->driver_id, p_offset, count_buffer->driver_id, p_count_offset, p_draw_count, p_stride);
+		} else {
+			draw_graph.add_draw_list_draw_indexed_indirect(buffer->driver_id, p_offset, p_draw_count, p_stride);
+		}
 	} else {
 		ERR_FAIL_COND_MSG(p_offset + 16 > buffer->size, "Offset provided (+16) is past the end of buffer.");
 
-		draw_graph.add_draw_list_draw_indirect(buffer->driver_id, p_offset, p_draw_count, p_stride);
+		if (p_use_count) {
+			draw_graph.add_draw_list_draw_indirect_count(buffer->driver_id, p_offset, count_buffer->driver_id, p_count_offset, p_draw_count, p_stride);
+		} else {
+			draw_graph.add_draw_list_draw_indirect(buffer->driver_id, p_offset, p_draw_count, p_stride);
+		}
 	}
 
 	draw_list.state.draw_count++;
@@ -6795,8 +6915,14 @@ void RenderingDevice::draw_list_draw_indirect(DrawListID p_list, bool p_use_indi
 	if (buffer->draw_tracker != nullptr) {
 		draw_graph.add_draw_list_usage(buffer->draw_tracker, RDG::RESOURCE_USAGE_INDIRECT_BUFFER_READ);
 	}
+	if (count_buffer != nullptr && count_buffer->draw_tracker != nullptr) {
+		draw_graph.add_draw_list_usage(count_buffer->draw_tracker, RDG::RESOURCE_USAGE_INDIRECT_BUFFER_READ);
+	}
 
 	_check_transfer_worker_buffer(buffer);
+	if (count_buffer != nullptr) {
+		_check_transfer_worker_buffer(count_buffer);
+	}
 }
 
 void RenderingDevice::draw_list_set_viewport(DrawListID p_list, const Rect2i &p_rect) {
@@ -6808,6 +6934,11 @@ void RenderingDevice::draw_list_set_viewport(DrawListID p_list, const Rect2i &p_
 
 	draw_list.viewport = p_rect;
 	draw_graph.add_draw_list_set_viewport(p_rect);
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->draw_list_set_viewport(p_rect);
+	}
+#endif
 }
 
 void RenderingDevice::draw_list_enable_scissor(DrawListID p_list, const Rect2 &p_rect) {
@@ -6825,6 +6956,11 @@ void RenderingDevice::draw_list_enable_scissor(DrawListID p_list, const Rect2 &p
 	}
 
 	draw_graph.add_draw_list_set_scissor(rect);
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->draw_list_set_scissor(rect);
+	}
+#endif
 }
 
 void RenderingDevice::draw_list_disable_scissor(DrawListID p_list) {
@@ -6833,6 +6969,11 @@ void RenderingDevice::draw_list_disable_scissor(DrawListID p_list) {
 	ERR_FAIL_COND(!draw_list.active);
 
 	draw_graph.add_draw_list_set_scissor(draw_list.viewport);
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->draw_list_set_scissor(draw_list.viewport);
+	}
+#endif
 }
 
 uint32_t RenderingDevice::draw_list_get_current_pass() {
@@ -6855,6 +6996,11 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_switch_to_next_pass() {
 	draw_graph.add_draw_list_next_subpass(RDD::COMMAND_BUFFER_TYPE_PRIMARY);
 
 	_draw_list_start(viewport);
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->draw_list_next_subpass();
+	}
+#endif
 
 	return int64_t(ID_TYPE_DRAW_LIST) << ID_BASE_SHIFT;
 }
@@ -6902,6 +7048,12 @@ void RenderingDevice::draw_list_end() {
 	}
 
 	draw_list_bound_textures.clear();
+
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->draw_list_end(this);
+	}
+#endif
 }
 
 /***************************/
@@ -7195,6 +7347,12 @@ RenderingDevice::ComputeListID RenderingDevice::compute_list_begin() {
 
 	draw_graph.add_compute_list_begin();
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->compute_list_begin();
+	}
+#endif
+
 	return ID_TYPE_COMPUTE_LIST;
 }
 
@@ -7460,6 +7618,11 @@ void RenderingDevice::compute_list_dispatch(ComputeListID p_list, uint32_t p_x_g
 	}
 	draw_graph.add_compute_list_dispatch(p_x_groups, p_y_groups, p_z_groups);
 	compute_list.state.dispatch_count++;
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		_observer_compute_dispatch(p_x_groups, p_y_groups, p_z_groups);
+	}
+#endif
 }
 
 void RenderingDevice::compute_list_dispatch_threads(ComputeListID p_list, uint32_t p_x_threads, uint32_t p_y_threads, uint32_t p_z_threads) {
@@ -7598,6 +7761,11 @@ void RenderingDevice::compute_list_dispatch_indirect(ComputeListID p_list, RID p
 
 	draw_graph.add_compute_list_dispatch_indirect(buffer->driver_id, p_offset);
 	compute_list.state.dispatch_count++;
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		_observer_compute_dispatch(0, 0, 0); // The group count lives in the GPU buffer.
+	}
+#endif
 
 	if (buffer->draw_tracker != nullptr) {
 		draw_graph.add_compute_list_usage(buffer->draw_tracker, RDG::RESOURCE_USAGE_INDIRECT_BUFFER_READ);
@@ -7634,6 +7802,12 @@ void RenderingDevice::compute_list_end() {
 	ERR_FAIL_COND(!compute_list.active);
 
 	draw_graph.add_compute_list_end();
+
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->compute_list_end();
+	}
+#endif
 
 	compute_list = ComputeList();
 }
@@ -8477,6 +8651,12 @@ void RenderingDevice::_draw_command_begin_label(String p_label_name, const Color
 void RenderingDevice::draw_command_begin_label(const Span<char> p_label_name, const Color &p_color) {
 	ERR_RENDER_THREAD_GUARD();
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->label_begin(p_label_name);
+	}
+#endif
+
 	if (!context->is_debug_utils_enabled()) {
 		if (Engine::get_singleton() && Engine::get_singleton()->is_gpu_markers_enabled()) {
 			WARN_PRINT_ONCE("GPU markers are unavailable for this rendering driver or build.");
@@ -8501,6 +8681,12 @@ void RenderingDevice::draw_command_insert_label(String p_label_name, const Color
 
 void RenderingDevice::draw_command_end_label() {
 	ERR_RENDER_THREAD_GUARD();
+
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->label_end();
+	}
+#endif
 
 	draw_graph.end_label();
 }
@@ -8546,6 +8732,13 @@ RenderingDevice::DriverWorkarounds RenderingDevice::get_driver_workarounds() con
 void RenderingDevice::swap_buffers(bool p_present) {
 	ERR_RENDER_THREAD_GUARD();
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->frame_end(this);
+		observer_recording = false;
+	}
+#endif
+
 	GodotProfileZoneGroupedFirst(_profile_zone, "_end_frame");
 	_end_frame();
 
@@ -8557,6 +8750,12 @@ void RenderingDevice::swap_buffers(bool p_present) {
 
 	GodotProfileZoneGrouped(_profile_zone, "_begin_frame");
 	_begin_frame(true);
+
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer != nullptr) && is_main_instance) {
+		observer_recording = observer->frame_begin();
+	}
+#endif
 }
 
 void RenderingDevice::submit() {
@@ -9022,23 +9221,24 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
 		WARN_PRINT(vformat("The specified GPU index %d is out of range on this system (0-%d). Falling back to automatic device selection.", device_index, device_count - 1));
 	}
 
-	uint32_t device_type_score = 0;
+	Vector<RenderingContextDriver::Device> device_options;
+	Vector<bool> device_usable;
 	for (uint32_t i = 0; i < device_count; i++) {
 		RenderingContextDriver::Device device_option = context->device_get(i);
 		String name = device_option.name;
 		String vendor = _get_device_vendor_name(device_option);
 		String type = _get_device_type_name(device_option);
 		bool present_supported = main_surface != 0 ? context->device_supports_present(i, main_surface) : false;
-		print_verbose("  #" + itos(i) + ": " + vendor + " " + name + " - " + (present_supported ? "Supported" : "Unsupported") + ", " + type);
-		if (detect_device && (present_supported || main_surface == 0)) {
-			// If a window was specified, present must be supported by the device to be available as an option.
-			// Assign a score for each type of device and prefer the device with the higher score.
-			uint32_t option_score = _get_device_type_score(device_option);
-			if (option_score > device_type_score) {
-				device_index = i;
-				device_type_score = option_score;
-			}
-		}
+		print_verbose("  #" + itos(i) + ": " + vendor + " " + name + " - " + (present_supported ? "Supported" : "Unsupported") + ", " + type + (device_option.memory_size > 0 ? vformat(", %d MiB device memory", (int64_t)(device_option.memory_size / (1024 * 1024))) : String()));
+		device_options.push_back(device_option);
+		// If a window was specified, present must be supported by the device to be available as an option.
+		device_usable.push_back(present_supported || main_surface == 0);
+	}
+
+	if (detect_device) {
+		// Prefer discrete GPUs over integrated ones, and between devices of the same type the one with more
+		// device-local memory. A device index given with --gpu-index skips this entirely.
+		device_index = RenderingContextDriver::pick_best_device(device_options, device_usable, OS::get_singleton()->get_user_prefers_integrated_gpu());
 	}
 
 	ERR_FAIL_COND_V_MSG((device_index < 0) || (device_index >= int32_t(device_count)), ERR_CANT_CREATE, "None of the devices supports both graphics and present queues.");
@@ -9889,6 +10089,7 @@ void RenderingDevice::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("draw_list_draw", "draw_list", "use_indices", "instances", "procedural_vertex_count"), &RenderingDevice::draw_list_draw, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("draw_list_draw_indirect", "draw_list", "use_indices", "buffer", "offset", "draw_count", "stride"), &RenderingDevice::draw_list_draw_indirect, DEFVAL(0), DEFVAL(1), DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("draw_list_draw_indirect_count", "draw_list", "use_indices", "buffer", "offset", "count_buffer", "count_offset", "max_draw_count", "stride"), &RenderingDevice::draw_list_draw_indirect_count, DEFVAL(0), DEFVAL(1), DEFVAL(0));
 
 	ClassDB::bind_method(D_METHOD("draw_list_enable_scissor", "draw_list", "rect"), &RenderingDevice::draw_list_enable_scissor, DEFVAL(Rect2()));
 	ClassDB::bind_method(D_METHOD("draw_list_disable_scissor", "draw_list"), &RenderingDevice::draw_list_disable_scissor);
@@ -10506,6 +10707,8 @@ void RenderingDevice::_bind_methods() {
 	BIND_ENUM_CONSTANT(SUPPORTS_SHADER_DEVICE_CLOCK);
 	BIND_ENUM_CONSTANT(SUPPORTS_VERTEX_PIPELINE_STORES);
 	BIND_ENUM_CONSTANT(SUPPORTS_RAYTRACING_INVOCATION_REORDER);
+	BIND_ENUM_CONSTANT(SUPPORTS_DEPTH_CLAMP);
+	BIND_ENUM_CONSTANT(SUPPORTS_DRAW_INDIRECT_COUNT);
 
 	BIND_ENUM_CONSTANT(LIMIT_MAX_BOUND_UNIFORM_SETS);
 	BIND_ENUM_CONSTANT(LIMIT_MAX_FRAMEBUFFER_COLOR_ATTACHMENTS);

@@ -116,6 +116,25 @@ vec3 allenwp_curve(vec3 x) {
 // This code is based off of the script that generates the AgX_Base_sRGB.cube LUT that Blender uses.
 // Source: https://github.com/EaryChow/AgX_LUT_Gen/blob/main/AgXBasesRGB.py
 // Colorspace transformation source: https://www.colour-science.org:8010/apps/rgb_colourspace_transformation_matrix
+// Neutral tonemapper (Godot-Noa): keeps colors. Everything below the start of the shoulder is left
+// exactly as it is; above it the brightest channel is compressed by an exponential shoulder and the
+// other channels follow in the same ratio, so hue and saturation stay. Only the part that was
+// compressed away is faded toward white (a little, so very bright colors do not look neon).
+// tonemapper_params: x = start of the shoulder, y = range of the shoulder, z = desaturation.
+vec3 tonemap_neutral(vec3 color) {
+	float start = tonemapper_params.x;
+	float shoulder = tonemapper_params.y;
+	float desaturation = tonemapper_params.z;
+	float peak = max(color.r, max(color.g, color.b));
+	if (peak <= start) {
+		return color;
+	}
+	float new_peak = start + shoulder * (1.0 - exp(-(peak - start) / shoulder));
+	color *= new_peak / peak;
+	float g = 1.0 - 1.0 / (desaturation * (peak - new_peak) + 1.0);
+	return mix(color, vec3(new_peak), g);
+}
+
 vec3 tonemap_agx(vec3 color) {
 	// Input color should be non-negative!
 	// Large negative values in one channel and large positive values in other
@@ -174,6 +193,7 @@ vec3 tonemap_agx(vec3 color) {
 #define TONEMAPPER_FILMIC 2
 #define TONEMAPPER_ACES 3
 #define TONEMAPPER_AGX 4
+#define TONEMAPPER_NEUTRAL 5
 
 vec3 apply_tonemapping(vec3 color) { // inputs are LINEAR
 	if (tonemapper == TONEMAPPER_LINEAR) {
@@ -190,6 +210,8 @@ vec3 apply_tonemapping(vec3 color) { // inputs are LINEAR
 		return tonemap_filmic(color);
 	} else if (tonemapper == TONEMAPPER_ACES) {
 		return tonemap_aces(color);
+	} else if (tonemapper == TONEMAPPER_NEUTRAL) {
+		return tonemap_neutral(color);
 	} else { // TONEMAPPER_AGX
 		return tonemap_agx(color);
 	}

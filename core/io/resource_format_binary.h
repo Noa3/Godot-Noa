@@ -55,6 +55,9 @@ class ResourceLoaderBinary {
 	Vector<StringName> string_map;
 
 	StringName _get_string();
+	bool _has_bytes(uint64_t p_count) const;
+	mutable const FileAccess *length_cache_file = nullptr;
+	mutable uint64_t length_cache = 0;
 
 	struct ExtResource {
 		String path;

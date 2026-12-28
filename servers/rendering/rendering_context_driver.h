@@ -32,6 +32,7 @@
 
 #include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/vector.h"
 #include "servers/display/display_server_enums.h"
 
 #include <cstdint>
@@ -92,7 +93,15 @@ public:
 		String name = "Unknown";
 		uint32_t vendor = Vendor::VENDOR_UNKNOWN;
 		DeviceType type = DEVICE_TYPE_OTHER;
+		// Size of the largest device-local memory heap in bytes, or 0 if the driver doesn't report it.
+		// Only used to choose between devices of the same type when no device index was requested.
+		uint64_t memory_size = 0;
 	};
+
+	// Automatic device choice, used when no device index was requested. Returns the index of the best device that is
+	// marked usable, or -1 if there is none. The device type decides first (discrete before integrated, unless the user
+	// prefers integrated), then the larger device-local memory; on a full tie the device listed first wins.
+	static int32_t pick_best_device(const Vector<Device> &p_devices, const Vector<bool> &p_usable, bool p_prefer_integrated);
 
 	virtual ~RenderingContextDriver();
 	virtual Error initialize() = 0;

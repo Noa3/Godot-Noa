@@ -34,6 +34,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
+#include "core/object/class_db.h"
 #include "core/object/script_language.h"
 #include "core/templates/hash_map.h"
 
@@ -86,6 +87,78 @@ void read_file_cached(const String &p_path, const String &p_prefix, bool p_stati
 }
 
 } // namespace
+
+const char *GraphScriptNodes::VALUE_MARKER = "@VALUE@";
+
+bool GraphScriptNodes::types_compatible(const String &p_param, const String &p_value) {
+	const String param = p_param.strip_edges();
+	const String value = p_value.strip_edges();
+	if (param.is_empty() || value.is_empty() || param == "Variant" || value == "Variant" || param == value) {
+		return true;
+	}
+	if (param == "float" && value == "int") {
+		return true;
+	}
+	// Two classes: ask the class database when both are engine classes. A script class is
+	// not known here, so it is allowed (the type analysis checks the result).
+	if (ClassDB::class_exists(StringName(param)) && ClassDB::class_exists(StringName(value))) {
+		return ClassDB::is_parent_class(StringName(value), StringName(param));
+	}
+	static const char *builtins[] = { "bool", "int", "float", "String", "StringName", "NodePath", "Vector2", "Vector2i", "Vector3", "Vector3i", "Vector4", "Vector4i", "Color", "Rect2", "Rect2i", "Transform2D", "Transform3D", "Basis", "Quaternion", "AABB", "Plane", "Projection", "RID", "Callable", "Signal", "Dictionary", "Array" };
+	for (const char *builtin : builtins) {
+		if (param == builtin || value == builtin) {
+			return false; // A builtin type is only given to itself (and int to float).
+		}
+	}
+	if (param.begins_with("Packed") || value.begins_with("Packed") || param.begins_with("Array[") || value.begins_with("Array[") || param.begins_with("Dictionary[") || value.begins_with("Dictionary[")) {
+		return false;
+	}
+	return true;
+}
+
+bool GraphScriptNodes::make_entry_for_value(const GraphScriptNodeEntry &p_entry, const String &p_value_type, const String &p_value_text, GraphScriptNodeEntry &r_entry) {
+	if (p_entry.custom) {
+		return false;
+	}
+	r_entry = p_entry;
+	if (!p_entry.value_template.is_empty()) {
+		if (!types_compatible(p_entry.value_type, p_value_type)) {
+			return false;
+		}
+		r_entry.code = p_entry.value_template.replace(VALUE_MARKER, p_value_text);
+		return true;
+	}
+	// A function: the first parameter that takes the value. The parameters before it get
+	// their default or a placeholder, the ones after it their placeholder unless they have a
+	// default.
+	int target = -1;
+	for (int i = 0; i < p_entry.parameters.size(); i++) {
+		if (types_compatible(p_entry.parameters[i].type, p_value_type)) {
+			target = i;
+			break;
+		}
+	}
+	if (target < 0) {
+		return false;
+	}
+	String arguments;
+	for (int i = 0; i < p_entry.parameters.size(); i++) {
+		const GraphScriptNodeParam &param = p_entry.parameters[i];
+		String argument;
+		if (i == target) {
+			argument = p_value_text;
+		} else if (i < target) {
+			argument = param.default_text.is_empty() ? get_placeholder(param.type) : param.default_text;
+		} else if (param.default_text.is_empty()) {
+			argument = get_placeholder(param.type);
+		} else {
+			break; // The rest keeps its defaults.
+		}
+		arguments += (arguments.is_empty() ? String() : ", ") + argument;
+	}
+	r_entry.code = p_entry.call_prefix + p_entry.name + "(" + arguments + ")";
+	return true;
+}
 
 String GraphScriptNodes::get_placeholder(const String &p_type) {
 	const String type = p_type.strip_edges();
@@ -185,6 +258,7 @@ void GraphScriptNodes::read_functions(const String &p_source, const String &p_pr
 
 		String signature = name + "(";
 		String arguments;
+		entry.call_prefix = p_prefix;
 		for (uint32_t p = 0; p < func->parameters.size(); p++) {
 			const GP::ParameterNode *param = func->parameters[p];
 			if (!param || !param->identifier) {
@@ -192,11 +266,16 @@ void GraphScriptNodes::read_functions(const String &p_source, const String &p_pr
 			}
 			const String type = text_of(lines, param->datatype_specifier);
 			signature += (p > 0 ? ", " : "") + String(param->identifier->name) + (type.is_empty() ? String() : ": " + type);
+			GraphScriptNodeParam entry_param;
+			entry_param.name = String(param->identifier->name);
+			entry_param.type = type;
 			if (param->initializer) {
-				signature += " = " + text_of(lines, param->initializer);
+				entry_param.default_text = text_of(lines, param->initializer);
+				signature += " = " + entry_param.default_text;
 			} else {
 				arguments += (arguments.is_empty() ? String() : ", ") + get_placeholder(type);
 			}
+			entry.parameters.push_back(entry_param);
 		}
 		signature += ")";
 		const String return_type = text_of(lines, func->return_type);
@@ -251,14 +330,16 @@ Vector<GraphScriptNodeEntry> GraphScriptNodes::get_builtin_entries() {
 		const char *name;
 		const char *description;
 		const char *code;
+		const char *value_template; // With the value marker, or null if the entry takes no value.
+		const char *value_type;
 	};
 	static const Basic basics[] = {
-		{ "Print", "Writes a message to the Output panel.", "print(\"Hello\")" },
-		{ "Variable", "Creates a variable in this function.", "var new_variable := 0" },
-		{ "If", "Runs the block below only when the condition is true.", "if true:\n\tpass" },
-		{ "For Loop", "Repeats the block below for each value.", "for i in range(10):\n\tpass" },
-		{ "Wait One Frame", "Pauses this function until the next frame.", "await get_tree().process_frame" },
-		{ "Return", "Leaves the function.", "return" },
+		{ "Print", "Writes a message to the Output panel.", "print(\"Hello\")", "print(@VALUE@)", "" },
+		{ "Variable", "Creates a variable in this function.", "var new_variable := 0", "var new_variable = @VALUE@", "" },
+		{ "If", "Runs the block below only when the condition is true.", "if true:\n\tpass", "if @VALUE@:\n\tpass", "bool" },
+		{ "For Loop", "Repeats the block below for each value.", "for i in range(10):\n\tpass", "for i in range(@VALUE@):\n\tpass", "int" },
+		{ "Wait One Frame", "Pauses this function until the next frame.", "await get_tree().process_frame", nullptr, "" },
+		{ "Return", "Leaves the function.", "return", "return @VALUE@", "" },
 	};
 	Vector<GraphScriptNodeEntry> entries;
 	for (const Basic &b : basics) {
@@ -267,6 +348,10 @@ Vector<GraphScriptNodeEntry> GraphScriptNodes::get_builtin_entries() {
 		e.category = "Basics";
 		e.description = b.description;
 		e.code = String::utf8(b.code);
+		if (b.value_template) {
+			e.value_template = String::utf8(b.value_template);
+			e.value_type = String::utf8(b.value_type);
+		}
 		entries.push_back(e);
 	}
 	GraphScriptNodeEntry custom;

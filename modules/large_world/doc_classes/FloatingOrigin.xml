@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="FloatingOrigin" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Keeps the player near the zero point of the world, so very large worlds do not jitter.
+	</brief_description>
+	<description>
+		Numbers far from zero are coarse: with 32-bit floats a position 10 km from the origin is only exact to about 1 mm, at 100 km to about 8 mm and at 1000 km to about 6 cm. Meshes then wobble when the camera moves, physics bodies tremble and shots miss. This node avoids the problem: when its [member target] (by default the current camera) gets further than [member shift_threshold] from the zero point, it moves the whole world back by whole cells, so the player is near zero again. The player does not notice, and the move loses no precision.
+		Add the node as a child of the node that holds your world (or set [member world_root]). The camera or player must be below that node. Everything below it that is a [Node3D] is moved: bodies, lights, meshes, areas, navigation regions. Nodes that must stay where they are (for example a skybox that follows the camera) go in the group [member ignore_group].
+		Scripts must not store positions of the world as plain [Vector3] for longer than a moment: after a shift they are off by the shift. Connect to [signal origin_shifted] and add its [code]shift[/code] to stored positions, or store [WorldPosition] values, which stay valid. The origin itself is available as [method get_origin_position].
+		Particles in world space ([member GPUParticles3D.local_coords] off) are moved along. A sleeping physics body is woken by a shift. Shifts happen rarely (every [member shift_threshold] meters of travel), so a one-frame hitch is possible in very large scenes.
+		Nodes that keep world positions in variables (a trail that remembers where it has been, a track that is drawn behind a vehicle) can join the group [code]floating_origin_listener[/code] and define [code]apply_world_shift(shift: Vector3)[/code]. It is called after every shift with the same vector as [signal origin_shifted], for every node in the group, also nodes in the ignore group.
+		This node is part of an optional module. It does not change existing projects unless you add it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_origin_position" qualifiers="const">
+			<return type="WorldPosition" />
+			<description>
+				Returns the [WorldPosition] of the local zero point.
+			</description>
+		</method>
+		<method name="get_shift_for_cells" qualifiers="const">
+			<return type="Vector3" />
+			<param index="0" name="cells" type="Vector3i" />
+			<description>
+				Returns how many meters the given number of cells is.
+			</description>
+		</method>
+		<method name="recenter">
+			<return type="bool" />
+			<description>
+				Checks the target now and shifts the world if it is further than [member shift_threshold] from zero. Returns [code]true[/code] if the world was moved. This is called automatically every physics frame.
+			</description>
+		</method>
+		<method name="shift_by_cells">
+			<return type="void" />
+			<param index="0" name="cells" type="Vector3i" />
+			<description>
+				Moves the whole world by [code]-cells * cell size[/code] and adds [param cells] to [member origin_cell]. Use it for a teleport over a long distance; the normal case is handled by [method recenter].
+			</description>
+		</method>
+		<method name="to_local" qualifiers="const">
+			<return type="Vector3" />
+			<param index="0" name="position" type="WorldPosition" />
+			<description>
+				Returns the local position (the one nodes use right now) of a [WorldPosition]. The result is only precise if the point is within a few kilometers of the zero point.
+			</description>
+		</method>
+		<method name="to_world_position" qualifiers="const">
+			<return type="WorldPosition" />
+			<param index="0" name="local" type="Vector3" />
+			<description>
+				Returns the exact [WorldPosition] of a local position, for saving, sending over the network or comparing.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], the world is not shifted automatically.
+		</member>
+		<member name="ignore_group" type="StringName" setter="set_ignore_group" getter="get_ignore_group" default="&amp;&quot;floating_origin_ignore&quot;">
+			Nodes in this group, and everything below them, are not moved.
+		</member>
+		<member name="origin_cell" type="Vector3i" setter="set_origin_cell" getter="get_origin_cell" default="Vector3i(0, 0, 0)">
+			The cell the local zero point is in. Setting it does not move nodes: use it once at the start, for example when you load a game and place the world yourself.
+		</member>
+		<member name="shader_parameter" type="StringName" setter="set_shader_parameter" getter="get_shader_parameter" default="&amp;&quot;&quot;">
+			If not empty, a global shader parameter of this name (a [code]vec3[/code]) is created and kept at the position of the zero point, modulo [member shader_wrap_size]. Shaders that sample patterns by world position (clouds, water, noise) can add it, so the pattern does not jump when the world is shifted.
+		</member>
+		<member name="shader_wrap_size" type="float" setter="set_shader_wrap_size" getter="get_shader_wrap_size" default="65536.0">
+			The size after which [member shader_parameter] wraps around. Use a multiple of the period of your patterns.
+		</member>
+		<member name="shift_threshold" type="float" setter="set_shift_threshold" getter="get_shift_threshold" default="1024.0">
+			How far, per axis, the target may be from the zero point before the world is shifted. At least half a cell.
+		</member>
+		<member name="shift_vertical" type="bool" setter="set_shift_vertical" getter="is_shift_vertical" default="true">
+			If [code]false[/code], the up axis is never shifted. Use this for games on the ground that never get high, so the ground stays at [code]y = 0[/code].
+		</member>
+		<member name="space_id" type="int" setter="set_space_id" getter="get_space_id" default="0">
+			The space this origin belongs to, see [member WorldPosition.space_id].
+		</member>
+		<member name="target" type="NodePath" setter="set_target" getter="get_target" default="NodePath(&quot;&quot;)">
+			The node to keep near zero. If empty, the current [Camera3D] is used.
+		</member>
+		<member name="world_root" type="NodePath" setter="set_world_root" getter="get_world_root" default="NodePath(&quot;&quot;)">
+			The node that holds the world. If empty, the parent of this node.
+		</member>
+	</members>
+	<signals>
+		<signal name="origin_shifted">
+			<param index="0" name="shift" type="Vector3" />
+			<param index="1" name="cells" type="Vector3i" />
+			<description>
+				Emitted after the world was moved. [param shift] is the vector that was added to the position of every moved node; add it to positions you keep in scripts. [param cells] is the number of cells the origin moved.
+			</description>
+		</signal>
+	</signals>
+</class>

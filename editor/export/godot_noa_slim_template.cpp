@@ -97,7 +97,7 @@ static bool _find_scons(String &r_exe, List<String> &r_prefix_args) {
 String GodotNoaSlimTemplate::check_requirements() {
 	const String source = _get_source_path();
 	if (source.is_empty()) {
-		return TTR("Slim export needs the Godot-Noa source code. Set the editor setting \"Export > Godot Noa > Engine Source Path\" (or the environment variable GODOT_NOA_SOURCE) to a clone of the Godot-Noa repository that matches this editor's version.");
+		return TTR("Slim export needs the GodotN source code. Set the editor setting \"Export > Godot Noa > Engine Source Path\" (or the environment variable GODOT_NOA_SOURCE) to a clone of the GodotN repository that matches this editor's version.");
 	}
 	if (!FileAccess::exists(source.path_join("SConstruct"))) {
 		return vformat(TTR("Slim export: \"%s\" is not a Godot source folder (SConstruct not found)."), source);
@@ -259,7 +259,45 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 	}
 
 	// Modules that the developer wants to keep in any case (the scan cannot see everything).
-	const String keep_modules = p_preset->has(KEEP_MODULES_OPTION_NAME) ? String(p_preset->get(KEEP_MODULES_OPTION_NAME)).strip_edges() : String();
+	String keep_modules = p_preset->has(KEEP_MODULES_OPTION_NAME) ? String(p_preset->get(KEEP_MODULES_OPTION_NAME)).strip_edges() : String();
+	const bool server_flavor = p_preset->is_dedicated_server();
+	if (server_flavor) {
+		// A dedicated server starts its runtime (stop signals, console) without a script naming it.
+		keep_modules += String(keep_modules.is_empty() ? "" : ",") + "server_runtime";
+		Ref<JSON> profile_json;
+		profile_json.instantiate();
+		if (profile_json->parse(FileAccess::get_file_as_string(profile_path)) == OK && profile_json->get_data().get_type() == Variant::DICTIONARY) {
+			Dictionary profile_data = profile_json->get_data();
+			// No window, no graphics, no sound card: a server draws nothing. Same list as `build_slim_template.py --server`.
+			Dictionary options = profile_data.get("disabled_build_options", Dictionary());
+			static const char *server_options[] = { "x11", "wayland", "pulseaudio", "alsa", "accesskit", "sdl", "vulkan", "d3d12", "metal", "opengl3", "rendering_device", "forward_plus_renderer", "forward_mobile_renderer", "raytracing", nullptr };
+			for (int i = 0; server_options[i]; i++) {
+				options[server_options[i]] = false;
+			}
+			profile_data["disabled_build_options"] = options;
+			// The placeholders that the server export puts into the pack in place of textures, materials, meshes, sounds and
+			// fonts. The project scan cannot see them (the project has the originals).
+			static const char *keep_classes[] = { "AudioStreamWAV", "FontFile", "PlaceholderCubemap", "PlaceholderCubemapArray", "PlaceholderMaterial", "PlaceholderMesh", "PlaceholderTexture2D", "PlaceholderTexture2DArray", "PlaceholderTexture3D", nullptr };
+			Array disabled = profile_data.get("disabled_classes", Array());
+			Array used = profile_data.get("used_classes", Array());
+			const bool has_used = profile_data.has("used_classes");
+			for (int i = 0; keep_classes[i]; i++) {
+				disabled.erase(String(keep_classes[i]));
+				if (has_used && !used.has(String(keep_classes[i]))) {
+					used.push_back(String(keep_classes[i]));
+				}
+			}
+			profile_data["disabled_classes"] = disabled;
+			if (has_used) {
+				used.sort();
+				profile_data["used_classes"] = used;
+			}
+			Ref<FileAccess> pf = FileAccess::open(profile_path, FileAccess::WRITE);
+			if (pf.is_valid()) {
+				pf->store_string(JSON::stringify(profile_data, "\t"));
+			}
+		}
+	}
 	if (!keep_modules.is_empty()) {
 		Ref<JSON> profile_json;
 		profile_json.instantiate();
@@ -283,7 +321,7 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 	if (FileAccess::exists(cached_marker)) {
 		const String cached = FileAccess::get_file_as_string(cached_marker).strip_edges();
 		if (FileAccess::exists(cached)) {
-			print_line(vformat("Godot-Noa: using cached slim template %s", cached));
+			print_line(vformat("GodotN: using cached slim template %s", cached));
 			return cached;
 		}
 	}
@@ -312,7 +350,7 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 	args.push_back("debug_symbols=no");
 	args.push_back("-j" + itos(MAX(1, OS::get_singleton()->get_processor_count())));
 
-	print_line("Godot-Noa: building slim export template. This can take a long time on the first export...");
+	print_line("GodotN: building slim export template. This can take a long time on the first export...");
 	String output;
 	int code = -1;
 	if (!_run_build(exe, args, output, code, r_error)) {

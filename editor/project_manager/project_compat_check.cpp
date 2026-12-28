@@ -174,7 +174,7 @@ void ProjectCompatCheck::_check_project_file(const String &p_project_path, Resul
 		if (feature == "C#") {
 			r_result.findings.push_back({ SEVERITY_WARNING, TTR("The project uses C#, but this build has no .NET support. C# scripts will not work.") });
 		} else if (feature == "Double Precision") {
-			r_result.findings.push_back({ SEVERITY_WARNING, TTR("The project uses double precision floats, but this build uses single precision. Opening it may lose data.") });
+			r_result.findings.push_back({ SEVERITY_WARNING, TTR("The project uses double precision floats, but this build uses single precision. Opening it may lose data. Open it with a double precision build of Godot-Noa (see docs/godot-noa/PRECISION.md).") });
 		} else if (ProjectList::project_feature_looks_like_version(feature)) {
 			int project_version[3];
 			parse_version(feature, project_version, 0);
@@ -188,6 +188,12 @@ void ProjectCompatCheck::_check_project_file(const String &p_project_path, Resul
 			r_result.findings.push_back({ SEVERITY_WARNING, vformat(TTR("The project uses the feature \"%s\", which this build does not have."), feature) });
 		}
 	}
+
+#ifdef REAL_T_IS_DOUBLE
+	if (!features.has("Double Precision") && !features.is_empty()) {
+		r_result.findings.push_back({ SEVERITY_INFO, TTR("The project was saved with normal precision, this build uses double precision. Saving it here marks it as a double precision project; builds with normal precision will warn when they open it.") });
+	}
+#endif
 
 	const String main_scene = cf->get_value("application", "run/main_scene", "");
 	if (!main_scene.is_empty() && !main_scene.begins_with("uid://") && main_scene.begins_with("res://")) {
@@ -241,11 +247,28 @@ void ProjectCompatCheck::_check_gdextension(const String &p_project_path, const 
 		}
 	}
 
-	const String library = GDExtensionLibraryLoader::find_extension_library(res_path, cf, [](const String &p_feature) { return OS::get_singleton()->has_feature(p_feature); });
+	PackedStringArray library_tags;
+	const String library = GDExtensionLibraryLoader::find_extension_library(res_path, cf, [](const String &p_feature) { return OS::get_singleton()->has_feature(p_feature); }, &library_tags);
 	if (library.is_empty()) {
+#ifndef REAL_T_IS_DOUBLE
+		// Entries with a "double" tag never match a normal build; say that instead of "no library".
+		if (cf->has_section("libraries")) {
+			for (const String &key : cf->get_section_keys("libraries")) {
+				if (key.split(".").has("double")) {
+					r_result.findings.push_back({ SEVERITY_ERROR, vformat(TTR("GDExtension \"%s\" only has libraries for double precision (\"double\" in the entry name), but this build uses normal precision. Use a double precision build of Godot-Noa, or an extension build for normal precision."), res_path) });
+					return;
+				}
+			}
+		}
+#endif
 		r_result.findings.push_back({ SEVERITY_ERROR, vformat(TTR("GDExtension \"%s\" has no library for this platform (%s)."), res_path, OS::get_singleton()->get_name().to_lower()) });
 		return;
 	}
+#ifdef REAL_T_IS_DOUBLE
+	if (!library_tags.has("double")) {
+		r_result.findings.push_back({ SEVERITY_WARNING, vformat(TTR("GDExtension \"%s\": this build uses double precision, but the library entry for it has no \"double\" tag. A library built for normal precision crashes or misbehaves here. Build it with precision=double and add a \"double\" entry."), res_path) });
+	}
+#endif
 	const String library_abs = library.begins_with("res://") ? p_project_path.path_join(library.trim_prefix("res://")) : library;
 	if (!FileAccess::exists(library_abs) && !DirAccess::dir_exists_absolute(library_abs)) {
 		r_result.findings.push_back({ SEVERITY_WARNING, vformat(TTR("GDExtension \"%s\": the library file \"%s\" does not exist (not built or not downloaded?)."), res_path, library) });

@@ -51,7 +51,21 @@ struct RTBaseMaterialState {
 	uint32_t orm : 1;
 	uint32_t ambient_occlusion : 1;
 	uint32_t roughness_texture_channel : 3; // BaseMaterial3D::TextureChannel.
-	uint32_t unused : 16;
+	uint32_t backlight : 1;
+	uint32_t subsurface : 1;
+	uint32_t subsurface_skin : 1;
+	uint32_t transmittance : 1;
+	uint32_t clearcoat : 1;
+	uint32_t detail : 1;
+	uint32_t detail_uv2 : 1;
+	uint32_t detail_blend_mode : 2; // BaseMaterial3D::BlendMode: mix, add, sub, mul.
+	uint32_t detail_whiteout : 1; // rendering/textures/detail_normal/whiteout_blend.
+	uint32_t heightmap : 1;
+	uint32_t heightmap_deep : 1;
+	uint32_t heightmap_invert : 1;
+	uint32_t rim : 1;
+	uint32_t anisotropy : 1;
+	uint32_t refraction : 1;
 
 	RTBaseMaterialState() { std::memset(this, 0, sizeof(*this)); }
 

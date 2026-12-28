@@ -1,0 +1,12 @@
+; GodotN test: a project with only a main script (no main scene) and the --still flag
+config_version=5
+
+[application]
+
+config/name="Main script and still test"
+run/main_script="res://main.gd"
+
+[display]
+
+window/size/viewport_width=160
+window/size/viewport_height=120

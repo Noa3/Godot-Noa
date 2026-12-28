@@ -1,0 +1,245 @@
+using System;
+using System.Collections.Generic;
+
+namespace UnityEngine
+{
+    public partial class Object
+    {
+        public string name { get; set; }
+        public static void Destroy(Object obj, float t = 0f)
+        {
+            if (obj is GameObject go) go.DestroyInternal(t);
+            else if (obj is Component c) c.gameObject.DestroyComponent(c, t);
+        }
+        public static void DontDestroyOnLoad(Object target) { }
+
+        // Instantiate: a prefab asset (imported .prefab scene) or a clone of an object in the scene.
+        public static GameObject Instantiate(GameObject original) => InstantiateGo(original, null, null, null);
+        public static GameObject Instantiate(GameObject original, Vector3 position, Quaternion rotation) => InstantiateGo(original, position, rotation, null);
+        public static GameObject Instantiate(GameObject original, Transform parent) => InstantiateGo(original, null, null, parent);
+        public static T Instantiate<T>(T original) where T : Object => (T)InstantiateAny(original, null, null);
+        public static T Instantiate<T>(T original, Vector3 position, Quaternion rotation) where T : Object => (T)InstantiateAny(original, position, rotation);
+        static Object InstantiateAny(Object original, Vector3? p, Quaternion? r)
+        {
+            if (original is GameObject go) return InstantiateGo(go, p, r, null);
+            if (original is Component c)
+            {
+                var clone = InstantiateGo(c.gameObject, p, r, null);
+                return (Object)clone.GetComponentOfType(c.GetType());
+            }
+            throw new System.ArgumentException("Instantiate needs a GameObject or a component.");
+        }
+        static GameObject InstantiateGo(GameObject original, Vector3? p, Quaternion? r, Transform parent)
+        {
+            if (original == null) throw new System.ArgumentException("The object to instantiate is null.");
+            Godot.Node clone;
+            if (original.prefabPath != null)
+            {
+                var scene = Godot.ResourceLoader.Load<Godot.PackedScene>(original.prefabPath);
+                if (scene == null) { Debug.LogError("Prefab could not be loaded: " + original.prefabPath); return null; }
+                clone = scene.Instantiate();
+            }
+            else clone = original.node.Duplicate();
+            clone.RemoveMeta("_unity_scripts_done");
+            var holder = parent != null ? parent.gameObject.node : UnityRuntime.Tree.CurrentScene;
+            holder.AddChild(clone);
+            var go = GameObject.FromNode(clone);
+            if (go.activeSelf == false && original.prefabPath == null) { }
+            if (p.HasValue) go.transform.position = p.Value;
+            if (r.HasValue) go.transform.rotation = r.Value;
+            UnityScripts.FlushNow(); // Awake/OnEnable run inside Instantiate, like in Unity.
+            return go;
+        }
+        public static implicit operator bool(Object o) => o != null && o.IsAlive();
+        internal virtual bool IsAlive() => true;
+    }
+
+    public partial class GameObject : Object
+    {
+        // One GameObject wraps one Godot Node3D (3D scenes) or Node2D (imported 2D scenes, marked with the meta
+        // "unity_go"). Several scripts on one Unity object live in UnityBehaviourHost child nodes and resolve back to
+        // this GameObject.
+        internal readonly Godot.Node node;
+        internal Godot.Node3D node3 => node as Godot.Node3D;
+        internal Godot.Node2D node2 => node as Godot.Node2D;
+        internal bool is2D => node is Godot.Node2D;
+        readonly List<Component> components = new List<Component>();
+        static readonly Dictionary<Godot.Node, GameObject> registry = new Dictionary<Godot.Node, GameObject>();
+        bool destroyed;
+
+        GameObject(Godot.Node node) { this.node = node; name = node.Name; }
+
+        // True for nodes that stand for a Unity GameObject (not for a sprite, collision shape or script host child).
+        internal static bool IsGameObjectNode(Godot.Node n)
+        {
+            if (n is UnityBehaviourHost) return false;
+            if (n is Godot.Node3D) return true;
+            return (n is Godot.Node2D || n is Godot.Control || n is Godot.CanvasLayer) && n.HasMeta("unity_go");
+        }
+
+        // The game object a node belongs to (the node itself or the closest ancestor that is one).
+        internal static GameObject OwnerOf(Godot.Node n)
+        {
+            for (; n != null; n = n.GetParent()) if (IsGameObjectNode(n)) return FromNode(n);
+            return null;
+        }
+
+        public static GameObject FromNode(Godot.Node node)
+        {
+            if (node == null || !(node is Godot.Node3D || node is Godot.Node2D || node is Godot.Control || node is Godot.CanvasLayer)) return null;
+            if (!registry.TryGetValue(node, out var go))
+            {
+                go = new GameObject(node);
+                registry[node] = go;
+                node.TreeExited += () => { go.destroyed = true; registry.Remove(node); foreach (var c in go.components.ToArray()) if (c is MonoBehaviour mb) UnityRuntime.UnregisterBehaviour(mb); };
+            }
+            return go;
+        }
+
+        // A new GameObject is a Node3D; scripts of a 2D scene create sprites and bodies by instantiating prefabs.
+        public GameObject(string name)
+        {
+            node = new Godot.Node3D { Name = name };
+            this.name = name;
+            registry[node] = this;
+            // Added to the scene by the host at the end of the frame (see UnityRuntime.AddToScene).
+            UnityRuntime.AddToScene(node);
+        }
+
+        internal override bool IsAlive() => prefabPath != null || (!destroyed && Godot.GodotObject.IsInstanceValid(node));
+
+        public Transform transform => node is Godot.Control ? GetOrAddBuiltin<RectTransform>() : GetOrAddBuiltin<Transform>();
+        bool Visible
+        {
+            get => node is Godot.Node3D n3 ? n3.Visible : node is Godot.CanvasLayer cl ? cl.Visible : ((Godot.CanvasItem)node).Visible;
+            set { if (node is Godot.Node3D n3) n3.Visible = value; else if (node is Godot.CanvasLayer cl) cl.Visible = value; else ((Godot.CanvasItem)node).Visible = value; }
+        }
+        public bool activeSelf => Visible;
+        public bool activeInHierarchy => node is Godot.Node3D n3 ? n3.IsVisibleInTree() : node is Godot.CanvasLayer cl ? cl.Visible : ((Godot.CanvasItem)node).IsVisibleInTree();
+        public void SetActive(bool value) { Visible = value; node.ProcessMode = value ? Godot.Node.ProcessModeEnum.Inherit : Godot.Node.ProcessModeEnum.Disabled; }
+        public string tag
+        {
+            get => node.HasMeta("unity_tag") ? (string)node.GetMeta("unity_tag") : "Untagged";
+            set => node.SetMeta("unity_tag", value);
+        }
+        public int layer
+        {
+            get => node.HasMeta("unity_layer") ? (int)node.GetMeta("unity_layer") : 0;
+            set => node.SetMeta("unity_layer", value);
+        }
+        public bool CompareTag(string t) => tag == t;
+
+        T GetOrAddBuiltin<T>() where T : Component, new()
+        {
+            foreach (var c in components) if (c is T t) return t;
+            var created = new T();
+            created.Attach(this);
+            components.Add(created);
+            return created;
+        }
+
+        public T AddComponent<T>() where T : Component, new()
+        {
+            var c = new T();
+            c.Attach(this);
+            components.Add(c);
+            if (c is MonoBehaviour mb) UnityRuntime.RegisterBehaviour(mb);
+            return c;
+        }
+
+        public T GetComponent<T>() where T : class
+        {
+            if (typeof(T) == typeof(Transform)) return transform as T;
+            foreach (var c in components) if (c is T t) return t;
+            return CreateBuiltin(typeof(T)) as T;
+        }
+
+        // Other assemblies of the compatibility layer (UI Toolkit, ...) add wrappers for their components here:
+        // the factory returns a new component if the object's Godot nodes fit, else null. Register from a [ModuleInitializer].
+        static readonly List<(Type type, Func<GameObject, Component> factory)> builtinFactories = new List<(Type, Func<GameObject, Component>)>();
+        public static void RegisterBuiltin(Type componentType, Func<GameObject, Component> factory) { builtinFactories.Add((componentType, factory)); }
+        public Godot.Node Node => node;
+
+        // Wraps the matching Godot node for built-in Unity components on first access.
+        Component CreateBuiltin(Type t)
+        {
+            Component c = null;
+            foreach (var (type, factory) in builtinFactories)
+                if (t.IsAssignableFrom(type) && (c = factory(this)) != null) break;
+            if (c != null) { c.Attach(this); components.Add(c); return c; }
+            if (typeof(Rigidbody).IsAssignableFrom(t) && node is Godot.RigidBody3D) c = new Rigidbody();
+            else if (typeof(Camera).IsAssignableFrom(t) && (node is Godot.Camera3D || HasChild<Godot.Camera3D>())) c = new Camera();
+            else if (typeof(Collider).IsAssignableFrom(t) && HasChild<Godot.CollisionShape3D>()) c = new Collider();
+            else if (typeof(Rigidbody2D).IsAssignableFrom(t) && node is Godot.RigidBody2D) c = new Rigidbody2D();
+            else if (typeof(Collider2D).IsAssignableFrom(t) && is2D && HasChild<Godot.CollisionShape2D>()) c = new Collider2D();
+            else if (typeof(Animator).IsAssignableFrom(t) && HasChild<Godot.AnimationTree>()) c = new Animator();
+            if (c == null) return null;
+            c.Attach(this);
+            components.Add(c);
+            return c;
+        }
+        bool HasChild<N>() where N : Godot.Node { foreach (var ch in node.GetChildren()) if (ch is N) return true; return false; }
+        internal void AttachBuiltin(Component c) { c.Attach(this); components.Add(c); }
+        internal T AddBuiltin<T>() where T : Component, new() { var c = new T(); c.Attach(this); components.Add(c); return c; }
+        public bool TryGetComponent<T>(out T component) where T : class { component = GetComponent<T>(); return component != null; }
+        public T GetComponentInChildren<T>() where T : class
+        {
+            var own = GetComponent<T>();
+            if (own != null) return own;
+            foreach (var child in transform.Children()) { var r = child.gameObject.GetComponentInChildren<T>(); if (r != null) return r; }
+            return null;
+        }
+        public T GetComponentInParent<T>() where T : class
+        {
+            for (var go = this; go != null; go = go.transform.parent?.gameObject)
+            {
+                var r = go.GetComponent<T>();
+                if (r != null) return r;
+            }
+            return null;
+        }
+
+        internal void RegisterExisting(Component c) { components.Add(c); }
+        internal bool IsAliveForMessages => prefabPath == null && !destroyed && Godot.GodotObject.IsInstanceValid(node);
+        internal IEnumerable<Component> AllComponents() => components.ToArray();
+
+        // Non-generic GetComponent for field injection and Instantiate(component).
+        internal object GetComponentOfType(Type t)
+        {
+            if (t == typeof(GameObject)) return this;
+            if (t == typeof(Transform)) return transform;
+            foreach (var c in components) if (t.IsInstanceOfType(c)) return c;
+            return CreateBuiltin(t);
+        }
+
+        // A prefab asset: not in any scene; Instantiate() loads and adds it.
+        internal string prefabPath;
+        internal static GameObject Prefab(string path) => new GameObject(path, true);
+        GameObject(string prefab, bool isPrefab) { prefabPath = prefab; name = System.IO.Path.GetFileNameWithoutExtension(prefab); }
+
+        internal void DestroyComponent(Component c, float delay)
+        {
+            UnityRuntime.After(delay, () =>
+            {
+                components.Remove(c);
+                if (c is MonoBehaviour mb) UnityRuntime.UnregisterBehaviour(mb);
+            });
+        }
+        internal void DestroyInternal(float delay)
+        {
+            UnityRuntime.After(delay, () => { if (IsAlive()) node.QueueFree(); });
+        }
+
+        public static GameObject Find(string name)
+        {
+            var root = UnityRuntime.Tree?.CurrentScene;
+            return FromNode(root?.FindChild(name, true, false));
+        }
+        public static GameObject FindWithTag(string tag)
+        {
+            foreach (var n in UnityRuntime.Tree.CurrentScene.FindChildren("*", "", true, false))
+                if (IsGameObjectNode(n) && n.HasMeta("unity_tag") && (string)n.GetMeta("unity_tag") == tag) return FromNode(n);
+            return null;
+        }
+    }
+}

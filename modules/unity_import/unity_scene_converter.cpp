@@ -968,6 +968,19 @@ void UnitySceneConverter::_add_ui_document(const Dictionary &p_data, const Strin
 	r_primary->add_child(doc, true);
 }
 
+// True if both nodes hang below the same topmost node, so that a path between them exists.
+static bool _same_tree(const Node *p_a, const Node *p_b) {
+	const Node *a = p_a;
+	while (a->get_parent()) {
+		a = a->get_parent();
+	}
+	const Node *b = p_b;
+	while (b->get_parent()) {
+		b = b->get_parent();
+	}
+	return a == b;
+}
+
 bool UnitySceneConverter::_find_object(int64_t p_id, Node3D *&r_node, String &r_type, int64_t &r_component_id) const {
 	r_component_id = 0;
 	if (p_id == 0) {
@@ -1068,12 +1081,15 @@ Variant UnitySceneConverter::_resolve_field_value(const Variant &p_value, const 
 			Node3D *target = nullptr;
 			String type;
 			int64_t comp_id = 0;
-			if (_find_object(id, target, type, comp_id) && target && p_owner) {
+			if (_find_object(id, target, type, comp_id) && target && p_owner && _same_tree(p_owner, target)) {
 				ref["__ref"] = "scene";
 				ref["path"] = String(p_owner->get_path_to(target));
 				ref["type"] = type;
 				ref["id"] = comp_id;
 			} else {
+				if (target && p_owner && !_same_tree(p_owner, target)) {
+					UnityImportReport::count("script:field reference to an object outside this prefab or scene");
+				}
 				_warn("A script field refers to an object that was not converted (fileID " + itos(id) + ").");
 				UnityImportReport::count("script:field reference to a missing object");
 			}
@@ -1308,7 +1324,7 @@ void UnitySceneConverter::_resolve_pending_joints() {
 				target = *n;
 			}
 		}
-		if (!target || !Object::cast_to<PhysicsBody3D>(target)) {
+		if (!target || !Object::cast_to<PhysicsBody3D>(target) || !_same_tree(pj.joint, target)) {
 			_warn("HingeJoint '" + String(pj.joint->get_parent() ? pj.joint->get_parent()->get_name() : StringName()) + "': the connected Rigidbody was not found in this file; the joint is attached to the world.");
 			continue;
 		}
@@ -1601,6 +1617,14 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 					const Variant ref = e.get("objectReference", Variant());
 					if (prop == "m_Enabled") {
 						info["enabled"] = UnityYAML::to_int(value, 1) != 0;
+						applied = true;
+					} else if (!prop.contains(".") && !prop.begins_with("m_") && ref.get_type() == Variant::DICTIONARY && _ref_id(ref) != 0) {
+						// An object reference set by the instance (to an object of this file or an asset): keep the raw reference, this file
+						// resolves it once the prefab is part of its tree, and then the path is relative to the component.
+						Dictionary fields = info.get("fields", Dictionary());
+						fields[prop] = ref;
+						info["fields"] = fields;
+						info["resolved"] = false;
 						applied = true;
 					} else if (!prop.contains(".") && !prop.begins_with("m_") && (ref.get_type() != Variant::DICTIONARY || _ref_id(ref) == 0)) {
 						Dictionary fields = info.get("fields", Dictionary());

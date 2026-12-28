@@ -12,3 +12,9 @@ Run from the repository root with a binary built from the branch under test. `P`
 | 335 BLAS range check | `scons dev_build=yes` build, then `--test` with `--gpu-validation` on a scene with a mesh that has no index range | Builds; with `DEBUG_ENABLED` the BLAS index check is active and no assert fires on the diag scene. |
 
 Notes: the script `raytracing_material_check.gd` and `raytracing_overlay_check.gd` were written without a GPU run (the cloud test host lost its software Vulkan), so a script error is possible; tell me the message.
+
+## Custom shader parameters and compile state
+
+- `tools/godot-noa/raytracing_custom_params.gd` draws an unshaded ShaderMaterial quad (and the fork's EyeMaterial and SkinMaterial with textures set after creation) in raster and in path tracing. Every row must print `OK` (ratio PT / raster within 10 %).
+- `rendering/pathtracing/debug/log_custom_materials=true` prints, for every custom shader material the path tracer (re)builds, its uniform values and texture slots, and for every hit group how long the driver took to compile it (or why it failed), plus the pipeline creation time.
+- Custom hit groups compile in the background. Until they are done a surface is drawn with the default hit group (the material's plain colour). A test that saves a picture after a fixed number of frames must wait until `RenderingServer.get_rendering_not_ready_reasons() == 0` for a few frames in a row, otherwise it captures the fallback look (white eyes, flat skin, grey hair) on a slow run and the real look on a fast one.

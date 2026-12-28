@@ -71,7 +71,7 @@ float clearcoat_roughness = 0.0;
 float anisotropy = 0.0;
 vec2 anisotropy_flow = vec2(1.0, 0.0);
 float alpha_scissor_threshold = -1.0; // Negative until the shader writes ALPHA_SCISSOR_THRESHOLD; 0 keeps every texel, as in raster.
-float alpha_hash_scale = 1.0;
+float alpha_hash_scale = -1.0; // Negative until the shader writes ALPHA_HASH_SCALE.
 vec3 light_vertex = vec3(0.0);
 vec2 rt_point_coord = vec2(0.0);
 float rt_depth = 0.0;
@@ -81,6 +81,13 @@ vec4 custom_irradiance = vec4(0.0);
 vec4 transmittance_color = vec4(0.0);
 float transmittance_depth = 0.0;
 float transmittance_boost = 0.0;
+// Strand hair parameters (render_mode rt_strand_hair): the generated fragment code fills them from the shader's uniforms.
+// a = primary roughness, cuticle tilt (degrees), primary strength, transmission strength;
+// b = secondary strength, diffuse strength, scatter, shadow leak.
+vec4 rt_hair_a = vec4(0.3, 3.0, 1.0, 1.0);
+vec4 rt_hair_b = vec4(1.0, 1.0, 0.5, 0.0);
+bool rt_hair_tip_at_v_one = true;
+vec4 rt_hair_c = vec4(0.0, 0.0, 1.0, 0.0); // x = strand variation, y = strand id, z = baked occlusion factor
 // Raster-only builtin. FOG writes are discarded.
 vec4 fog = vec4(0.0);
 
@@ -201,6 +208,36 @@ void rt_deriv_hit(uint p_axis, bool p_use_uv2, out vec3 r_dp_view, out vec2 r_du
 	float a = (g22 * r1 - g12 * r2) / det;
 	float b = (g11 * r2 - g12 * r1) / det;
 	r_duv = a * (uv1 - uv0) + b * (uv2 - uv0);
+}
+
+// Direction of the strand (root to tip) in world space: the direction in which UV.y grows on the hit triangle. The
+// strand hair shader of the rasterizer derives it from the derivatives of UV.y, which is the same direction.
+vec3 rt_hair_strand_tangent(vec3 p_fallback) {
+	GeometryData geom = geometries[RT_HIT_GEOMETRY_IDX];
+	uint i0, i1, i2;
+	get_triangle_indices_ex(geom, uint(gl_PrimitiveID), i0, i1, i2);
+	FloatBuffer vb = FloatBuffer(geom.vertex_address);
+	uint stride_floats = geom.position_stride >> 2;
+	vec3 p0 = vec3(vb.v[i0 * stride_floats], vb.v[i0 * stride_floats + 1u], vb.v[i0 * stride_floats + 2u]);
+	vec3 p1 = vec3(vb.v[i1 * stride_floats], vb.v[i1 * stride_floats + 1u], vb.v[i1 * stride_floats + 2u]);
+	vec3 p2 = vec3(vb.v[i2 * stride_floats], vb.v[i2 * stride_floats + 1u], vb.v[i2 * stride_floats + 2u]);
+	vec2 uv0 = fetch_uv(geom, i0, i1, i2, vec3(1.0, 0.0, 0.0));
+	vec2 uv1 = fetch_uv(geom, i0, i1, i2, vec3(0.0, 1.0, 0.0));
+	vec2 uv2 = fetch_uv(geom, i0, i1, i2, vec3(0.0, 0.0, 1.0));
+	vec3 e1 = p1 - p0;
+	vec3 e2 = p2 - p0;
+	vec2 d1 = uv1 - uv0;
+	vec2 d2 = uv2 - uv0;
+	float det = d1.x * d2.y - d1.y * d2.x;
+	if (abs(det) < 1e-20) {
+		return p_fallback;
+	}
+	vec3 dp_dv = (e2 * d1.x - e1 * d2.x) / det;
+	vec3 t = mat3(gl_ObjectToWorldEXT) * dp_dv;
+	if (dot(t, t) < 1e-30) {
+		return p_fallback;
+	}
+	return normalize(t) * (rt_hair_tip_at_v_one ? 1.0 : -1.0);
 }
 
 vec3 rt_dFdx_vertex(vec3 value) {

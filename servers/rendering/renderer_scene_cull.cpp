@@ -35,6 +35,7 @@
 #include "core/math/geometry_3d.h"
 #include "core/object/callable_mp.h"
 #include "core/object/worker_thread_pool.h"
+#include "servers/rendering/directional_shadow_splits.h"
 #include "servers/rendering/rendering_light_culler.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/rendering/rendering_server_default.h"
@@ -2293,8 +2294,6 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 
 	real_t pancake_size = RSG::light_storage->light_get_param(p_instance->base, RSE::LIGHT_PARAM_SHADOW_PANCAKE_SIZE);
 
-	real_t range = max_distance - min_distance;
-
 	int splits = 0;
 	switch (RSG::light_storage->light_directional_get_shadow_mode(p_instance->base)) {
 		case RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL:
@@ -2310,16 +2309,17 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 
 	real_t distances[5];
 
-	distances[0] = min_distance;
-	for (int i = 0; i < splits; i++) {
-		distances[i + 1] = min_distance + RSG::light_storage->light_get_param(p_instance->base, RSE::LightParam(RSE::LIGHT_PARAM_SHADOW_SPLIT_1_OFFSET + i)) * range;
-	};
-
-	distances[splits] = max_distance;
+	const RSE::LightDirectionalSplitMode split_mode = RSG::light_storage->light_directional_get_split_mode(p_instance->base);
+	real_t manual_offsets[3];
+	for (int i = 0; i < 3; i++) {
+		manual_offsets[i] = RSG::light_storage->light_get_param(p_instance->base, RSE::LightParam(RSE::LIGHT_PARAM_SHADOW_SPLIT_1_OFFSET + i));
+	}
+	const bool automatic_splits = DirectionalShadowSplits::is_automatic(split_mode);
+	DirectionalShadowSplits::compute_distances(automatic_splits, p_cam_orthogonal, splits, min_distance, max_distance, manual_offsets, distances);
 
 	real_t texture_size = RSG::light_storage->get_directional_light_shadow_size(light->instance);
 
-	bool overlap = RSG::light_storage->light_directional_get_blend_splits(p_instance->base);
+	bool overlap = DirectionalShadowSplits::uses_blending(split_mode, RSG::light_storage->light_directional_get_blend_splits(p_instance->base));
 	bool overlap_whole = RSG::light_storage->light_get_param(p_instance->base, RSE::LIGHT_PARAM_SIZE) > 0.0;
 
 	cull.shadow_count = p_shadow_index + 1;
@@ -2430,6 +2430,10 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 				if (d > radius) {
 					radius = d;
 				}
+			}
+
+			if (automatic_splits) {
+				radius = DirectionalShadowSplits::quantize_radius(radius);
 			}
 
 			radius *= texture_size / (texture_size - 2.0); //add a texel by each side
@@ -3414,7 +3418,7 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 			// Prefer the parent: exclude the child from RT until the parent becomes
 			// HIDDEN_CLOSE_RANGE (fully faded out), matching the point where raster
 			// switches over. In-frustum children are subject to the same rule.
-			if (cull_data.cull->rt_enabled && (idata.layer_mask & ((1 << 20) - 1))) {
+			if (cull_data.cull->rt_gather && (idata.layer_mask & ((1 << 20) - 1))) {
 				// For off-frustum instances, also run LAYER_CHECK and VIS_CHECK to match raster gating.
 				bool rt_in_range = in_frustum || (LAYER_CHECK && cull_data.scenario->instance_aabbs[i].in_aabb(cull_data.cull->rt_aabb) && VIS_CHECK);
 				if (rt_in_range) {
@@ -3564,7 +3568,10 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 
 	// RT: build wider AABB cull volume for TLAS and light gathering.
 	cull.rt_enabled = p_reflection_probe.is_null() && scene_render->pathtracing_is_used(p_environment, p_viewport);
-	if (cull.rt_enabled) {
+	// Another pass asked for the scene acceleration structure (see rt_scene_request.h): gather the same instances,
+	// but leave the shadow atlas bookkeeping of the raster path alone.
+	cull.rt_gather = cull.rt_enabled || (p_reflection_probe.is_null() && scene_render->rt_scene_requested(p_viewport));
+	if (cull.rt_gather) {
 		float z_far = p_camera_data->main_projection.get_z_far();
 		Vector3 cam_origin = p_camera_data->main_transform.origin;
 		cull.rt_aabb = AABB(cam_origin - Vector3(z_far, z_far, z_far), Vector3(z_far, z_far, z_far) * 2.0);

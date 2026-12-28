@@ -57,6 +57,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
 #include "editor/export/editor_export_plugin.h"
+#include "editor/export/godot_noa_texture_streaming.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/gui/editor_stall_log.h"
@@ -1668,7 +1669,7 @@ Vector<String> EditorExportPlatform::get_forced_export_files(const Ref<EditorExp
 		files.push_back(splash);
 	}
 	if (splash.get_extension().to_lower() == "svg" && FileAccess::exists(splash)) {
-		// Godot-Noa: an SVG splash is rasterised at the real window size at run time. Export templates built without
+		// Godot-Noa: an SVG splash is rasterized at the real window size at run time. Export templates built without
 		// the SVG module cannot do that, so a picture of it goes into the export as a fallback.
 		const String baked_path = BootSplash::get_baked_image_path();
 		const Vector<uint8_t> svg_bytes = FileAccess::get_file_as_bytes(splash);
@@ -1820,6 +1821,31 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 	}
 
 	if (!is_extra_pack) {
+		// Godot-Noa: audio imported with Load Mode "Streamed From Disk" is played from a file next to the imported
+		// resource (res://.godot/imported/*.audiodata). The resource lists it as a dependency, but only the export
+		// filters that follow dependencies would take it along, so add it for every imported file that needs one.
+		HashSet<String> stream_files;
+		for (const String &path : paths) {
+			if (!path.has_extension("mp3") && !path.has_extension("mp2") && !path.has_extension("mp1") && !path.has_extension("ogg")) {
+				continue;
+			}
+			int file_idx = 0;
+			EditorFileSystemDirectory *dir = EditorFileSystem::get_singleton()->find_file(path, &file_idx);
+			if (!dir) {
+				continue;
+			}
+			for (const String &dep : dir->get_file_deps(file_idx)) {
+				if (dep.begins_with("res://.godot/imported/") && dep.has_extension("audiodata")) {
+					stream_files.insert(dep);
+				}
+			}
+		}
+		for (const String &stream_file : stream_files) {
+			paths.insert(stream_file);
+		}
+	}
+
+	if (!is_extra_pack) {
 		//add native icons to non-resource include list
 		_edit_filter_list(paths, String("*.icns"), false);
 		_edit_filter_list(paths, String("*.ico"), false);
@@ -1830,6 +1856,19 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 
 	// Ignore import files, since these are automatically added to the jar later with the resources
 	_edit_filter_list(paths, String("*.import"), true);
+
+	// Metadata files of other tools that sit next to a file (e.g. "<file>.meta" from a Unity project) are never exported.
+	{
+		Vector<String> meta_files;
+		for (const String &path : paths) {
+			if (path.ends_with(".meta") && FileAccess::exists(path.trim_suffix(".meta"))) {
+				meta_files.push_back(path);
+			}
+		}
+		for (const String &path : meta_files) {
+			paths.erase(path);
+		}
+	}
 
 	EditorExportSaveProxy save_proxy(p_save_func, p_remove_func != nullptr);
 
@@ -2295,6 +2334,7 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 	String config_file = "project.binary";
 	String engine_cfb = EditorPaths::get_singleton()->get_temp_dir().path_join("tmp" + config_file);
 	ProjectSettings::CustomMap custom_map = get_custom_project_settings(p_preset);
+	GodotNoaTextureStreamingPlugin::apply_to_project_settings(p_preset, get_features(p_preset, p_debug), custom_map);
 	ProjectSettings::get_singleton()->save_custom(engine_cfb, custom_map, custom_list);
 	Vector<uint8_t> data = FileAccess::get_file_as_bytes(engine_cfb);
 	DirAccess::remove_file_or_error(engine_cfb);

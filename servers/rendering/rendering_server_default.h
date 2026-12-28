@@ -76,6 +76,14 @@ class RenderingServerDefault : public RenderingServer {
 	uint64_t print_frame_profile_ticks_from = 0;
 	uint32_t print_frame_profile_frame_count = 0;
 
+	float print_gpu_spike_factor = 0.0;
+	HashMap<String, float> print_gpu_spike_pass_average; // Running average of the GPU time of each pass.
+	double print_gpu_spike_total_average = 0.0;
+	uint32_t print_gpu_spike_frames = 0;
+	uint32_t print_gpu_spike_printed = 0;
+	uint64_t print_gpu_spike_last_ticks = 0;
+	void _print_gpu_profile_spike();
+
 	mutable CommandQueueMT command_queue;
 
 	Thread::ID server_thread = Thread::MAIN_ID;
@@ -512,6 +520,7 @@ public:
 
 	FUNC2(light_directional_set_shadow_mode, RID, RSE::LightDirectionalShadowMode)
 	FUNC2(light_directional_set_blend_splits, RID, bool)
+	FUNC2(light_directional_set_split_mode, RID, RSE::LightDirectionalSplitMode)
 	FUNC2(light_directional_set_sky_mode, RID, RSE::LightDirectionalSkyMode)
 
 	FUNC2(light_area_set_size, RID, const Vector2 &)
@@ -1271,6 +1280,7 @@ public:
 	virtual void sdfgi_set_debug_probe_select(const Vector3 &p_position, const Vector3 &p_dir) override;
 
 	virtual void set_print_gpu_profile(bool p_enable) override;
+	virtual void set_print_gpu_profile_spikes(float p_factor) override;
 
 	virtual Size2i get_maximum_viewport_size() const override;
 

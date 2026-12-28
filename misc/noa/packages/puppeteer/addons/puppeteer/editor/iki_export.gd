@@ -10,14 +10,15 @@ extends RefCounted
 ## "approximated"), never dropped silently: curves become lattices (a curve has no counterpart), a key shape on a group that
 ## is not a straight line between the ends of the slider becomes one, two-slider key shapes on groups, draw order key shapes,
 ## blend modes, hit areas, slider groups and `repeat` are not carried, hidden layers get opacity 0, layers used only as
-## masks are drawn (Iki draws masks too), a lattice cannot sit under a lattice, and so on.
+## masks are drawn (Iki draws masks too), occlusion is saved when Iki's rules allow it (occluders are plain layers, and a layer
+## is not both masked and occluded), a lattice cannot sit under a lattice, and so on.
 ##
 ## The result is checked against the rules of the format (written from its description) before anything is returned; a figure
 ## that would produce a file the format refuses is an error, not a bad file.
 ##
 ## Editor code: it is not part of an exported game.
 
-const TOOL_LABEL := "puppeteer@0.12.2"
+const TOOL_LABEL := "puppeteer@0.17.0"
 const MAX_VERTICES := 65536
 const PROCEDURAL := ["ParamEyeLOpen", "ParamEyeROpen", "ParamBreath", "ParamAmbientSway"]
 const CURVE_LATTICE_COLS := 4
@@ -35,6 +36,7 @@ var _deformers: Array = []
 var _dinfo := {}
 var _meshes: Array = [] # {part, order, index}
 var _wants_masks := {}
+var _wants_occluders := {} # mesh id -> {by, rest, binding (or {})}
 var _approx_seen := {}
 var _texture_count := 0
 
@@ -560,6 +562,7 @@ func _mesh(n: Dictionary, parent: String, opq: Dictionary, bs: Array) -> void:
 	if parent != "":
 		part["deformer"] = parent
 	var pb: Array = (opq["bindings"] as Array).duplicate(true)
+	var occlusion_binding := {}
 	var warps := []
 	var warps2d := []
 	var offset_convert := func(flat: Variant) -> Array:
@@ -582,6 +585,13 @@ func _mesh(n: Dictionary, parent: String, opq: Dictionary, bs: Array) -> void:
 					warps2d.append(forms)
 			"draw_order":
 				_skip("Layer \"%s\": a draw order key shape is not saved (Iki's order is fixed)." % id)
+			"occlusion":
+				if (b["params"] as Array).size() != 1:
+					_skip("Layer \"%s\": an occlusion key shape on two sliders is not saved." % id)
+				else:
+					occlusion_binding = b
+	if n.has("occluded_by") and not (n["occluded_by"] as Array).is_empty():
+		_wants_occluders[id] = {"by": (n["occluded_by"] as Array).duplicate(), "rest": clampf(float(n.get("occlusion", 1.0)), 0.0, 1.0), "binding": occlusion_binding}
 	if not pb.is_empty():
 		part["bindings"] = pb
 	if not warps.is_empty():
@@ -608,13 +618,73 @@ func _finish_parts(iki: Dictionary) -> void:
 			var m := String(mid)
 			if m == part["id"] or masks.has(m) or not ids.has(m):
 				continue
+			if _wants_occluders.has(m):
+				_skip("Layer \"%s\": its mask \"%s\" is itself occluded; Iki does not allow that." % [part["id"], m])
+				continue
 			if _wants_masks.has(m):
 				_skip("Layer \"%s\": its mask \"%s\" is itself masked; Iki does not nest masks." % [part["id"], m])
 				continue
 			masks.append(m)
 		if not masks.is_empty():
 			part["clip"] = {"masks": masks}
+		if _wants_occluders.has(part["id"]):
+			_add_occlusion(part, _wants_occluders[part["id"]], ids)
 		(iki["parts"] as Array).append(part)
+
+
+## Occlusion of a layer: the occluders must be other layers that are neither masked nor occluded themselves, and a layer is
+## not both masked and occluded. The amount is keyed on one slider (a constant amount is written on the first slider that is
+## not a spring's output).
+func _add_occlusion(part: Dictionary, want: Dictionary, ids: Dictionary) -> void:
+	var id := String(part["id"])
+	if part.has("clip"):
+		_skip("Layer \"%s\": Iki does not allow a layer to be masked and occluded; the occlusion is left out." % id)
+		return
+	var by := []
+	for oid in want["by"]:
+		var o := String(oid)
+		if o == id or by.has(o) or not ids.has(o):
+			continue
+		if _wants_occluders.has(o) or _wants_masks.has(o):
+			_skip("Layer \"%s\": its occluder \"%s\" is itself masked or occluded; Iki does not allow that." % [id, o])
+			continue
+		if float(ids[o]["transform"]["opacity"]) == 0.0:
+			_approx("Layer \"%s\" occludes \"%s\" while hidden; Iki saves a hidden layer with opacity 0, so it covers nothing there." % [o, id])
+		by.append(o)
+	if by.is_empty():
+		return
+	var rest: float = want["rest"]
+	var stops := []
+	var b: Dictionary = want["binding"]
+	var pid := ""
+	if b.is_empty():
+		var outputs := {}
+		for ph: Dictionary in _doc.get("physics", []):
+			outputs[String(ph["output"]["param"])] = true
+		for k in _params:
+			if not outputs.has(k):
+				pid = k
+				break
+		if pid == "":
+			_skip("Layer \"%s\": occlusion needs a slider to be saved on and the figure has none." % id)
+			return
+		stops.append({"value": float(_params[pid]["default"]), "amount": rest})
+	else:
+		pid = String(b["params"][0])
+		for ph: Dictionary in _doc.get("physics", []):
+			if String(ph["output"]["param"]) == pid:
+				_skip("Layer \"%s\": its occlusion slider \"%s\" is a spring's output; Iki does not allow that, the occlusion is left out." % [id, pid])
+				return
+		var lo: float = _params[pid]["min"]
+		var hi: float = _params[pid]["max"]
+		var last := -INF
+		for k: Variant in b["keys"]:
+			var v := clampf(float(k), lo, hi)
+			if v <= last:
+				continue
+			last = v
+			stops.append({"value": v, "amount": clampf(rest * float(PuppeteerKeyShapes.evaluate(b, [v])), 0.0, 1.0)})
+	part["occlusion"] = {"by": by, "parameter": pid, "stops": stops}
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -663,6 +733,8 @@ func _physics(iki: Dictionary) -> void:
 		out_list.append({"id": rid, "inputs": ins, "output": {"parameter": out, "scale": float(p["output"].get("scale", 1.0))}, "mass": 1.0, "stiffness": w * w, "damping": 2.0 * zeta * w})
 	if not out_list.is_empty():
 		iki["physics"] = out_list
+	for ch: Dictionary in _doc.get("chains", []):
+		_skip("Chain \"%s\" is not saved (Iki's chain physics is a different solver; the hair or skirt will not swing in Iki)." % String(ch.get("id", "?")))
 
 
 func _expressions(iki: Dictionary) -> void:
@@ -1022,6 +1094,27 @@ static func _check_part(p: Dictionary, deformers: Dictionary, part_ids: Dictiona
 			_check_forms(w, params, v.size(), "part " + id, out)
 		for w: Dictionary in p.get("warps2d", []):
 			_check_forms(w, params, v.size(), "part " + id, out)
+	if p.has("occlusion"):
+		var oc: Dictionary = p["occlusion"]
+		if p.has("clip"):
+			out.append("part %s: it is both clipped and occluded" % id)
+		if not params.has(oc.get("parameter", "")):
+			out.append("part %s: occlusion uses an unknown parameter" % id)
+		var seen_by := {}
+		for oid in oc.get("by", []):
+			if oid == id or seen_by.has(oid) or not part_ids.has(oid) or not (part_ids[oid] as Dictionary).has("mesh") or (part_ids[oid] as Dictionary).has("clip") or (part_ids[oid] as Dictionary).has("occlusion"):
+				out.append("part %s: occluder %s is not allowed" % [id, oid])
+			seen_by[oid] = true
+		if (oc.get("by", []) as Array).is_empty():
+			out.append("part %s: occlusion.by is empty" % id)
+		var last_v := -INF
+		for st: Dictionary in oc.get("stops", []):
+			if float(st["value"]) <= last_v or float(st["amount"]) < 0.0 or float(st["amount"]) > 1.0:
+				out.append("part %s: occlusion stops must ascend and have amounts 0..1" % id)
+				break
+			last_v = float(st["value"])
+		if (oc.get("stops", []) as Array).is_empty():
+			out.append("part %s: occlusion has no stops" % id)
 	if p.has("clip"):
 		var seen := {}
 		var masks: Array = p["clip"]["masks"]

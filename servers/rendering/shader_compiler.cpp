@@ -1239,6 +1239,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 					bool texture_func_no_uv = false;
 					bool texture_func_returns_data = false;
 					bool texture_func_simple = false;
+					const SL::Node *swizzle_arg_owner = nullptr;
+					String swizzle_suffix;
 
 					if (onode->op == SL::OP_STRUCT) {
 						code += _mkid(vnode->name);
@@ -1255,6 +1257,17 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 							if (!p_actions.function_argument_renames.is_empty() && onode->arguments.size() > 1 && onode->arguments[1]->type == SL::Node::NODE_TYPE_VARIABLE) {
 								const SL::VariableNode *arg_node = static_cast<const SL::VariableNode *>(onode->arguments[1]);
 								renamed_function = p_actions.function_argument_renames.getptr(String(vnode->name) + ":" + String(arg_node->name));
+							} else if (!p_actions.function_argument_renames.is_empty() && onode->arguments.size() == 2 && onode->arguments[1]->type == SL::Node::NODE_TYPE_MEMBER) {
+								// A swizzle of a renamed built-in, such as dFdx(UV.y): call the helper on the whole variable and swizzle its result.
+								const SL::MemberNode *member_node = static_cast<const SL::MemberNode *>(onode->arguments[1]);
+								if (member_node->owner && member_node->owner->type == SL::Node::NODE_TYPE_VARIABLE && !member_node->index_expression && !member_node->assign_expression && !member_node->call_expression) {
+									const SL::VariableNode *owner_node = static_cast<const SL::VariableNode *>(member_node->owner);
+									renamed_function = p_actions.function_argument_renames.getptr(String(vnode->name) + ":" + String(owner_node->name));
+									if (renamed_function) {
+										swizzle_arg_owner = member_node->owner;
+										swizzle_suffix = "." + String(member_node->name);
+									}
+								}
 							}
 							if (!renamed_function) {
 								renamed_function = p_actions.function_renames.getptr(vnode->name);
@@ -1321,7 +1334,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 							}
 						}
 
-						String node_code = _dump_node_code(onode->arguments[i], p_level, r_gen_code, p_actions, p_default_actions, p_assigning);
+						String node_code = _dump_node_code((i == 1 && swizzle_arg_owner) ? swizzle_arg_owner : onode->arguments[i], p_level, r_gen_code, p_actions, p_default_actions, p_assigning);
 						if (is_texture_func && i == 1) {
 							// If we're doing a texture lookup we need to check our texture argument
 							StringName texture_uniform;
@@ -1453,6 +1466,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 						}
 					}
 					code += ")";
+					code += swizzle_suffix;
 					if (is_screen_texture && !texture_func_returns_data && actions.apply_luminance_multiplier) {
 						if (RS::get_singleton()->is_low_end()) {
 							code = "(" + code + " / vec4(vec3(scene_data_block.data.luminance_multiplier), 1.0))";

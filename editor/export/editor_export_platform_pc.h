@@ -47,6 +47,13 @@ private:
 	Error _unzip_debugsymbols(Ref<DirAccess> &p_da, const String &p_path, const String &p_symbols_path, const String &p_zip_path);
 	bool _copy_debugsymbols(Ref<DirAccess> &p_da, const String &p_path, const String &p_symbols_path, Error &r_err);
 
+	// Godot-Noa: patches a project-specific script encryption key into an
+	// official, unmodified export template binary (see
+	// core/io/script_encryption_key_markers.h). Returns OK if patched,
+	// ERR_SKIP if no (unpatched) marker block was found in the binary, or
+	// another error on an I/O or data problem.
+	Error _patch_script_encryption_key(const String &p_path, const Vector<uint8_t> &p_key) const;
+
 public:
 	virtual void get_preset_features(const Ref<EditorExportPreset> &p_preset, List<String> *r_features) const override;
 	virtual void get_export_options(List<ExportOption> *r_options) const override;

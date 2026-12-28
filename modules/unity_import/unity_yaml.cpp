@@ -307,7 +307,12 @@ Variant parse_flow(const String &p_s, int &p_i, bool p_in_flow) {
 				p_i++;
 				continue;
 			}
+			const int before = p_i;
 			a.push_back(parse_flow(p_s, p_i, true));
+			if (p_i == before) {
+				// A stray closing bracket of another kind ends the plain scalar without consuming it.
+				p_i++;
+			}
 		}
 		return a;
 	}

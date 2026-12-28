@@ -66,6 +66,7 @@ private:
 	double physics_jitter_fix = 0.5;
 	double _fps = 1;
 	int _max_fps = 0;
+	int _max_fps_unfocused = 0;
 	int _audio_output_latency = 0;
 	double _time_scale = 1.0;
 	double _game_time_scale = 1.0;
@@ -114,7 +115,7 @@ protected:
 	void _update_time_scale();
 
 public:
-	static Engine *get_singleton();
+	static Engine *get_singleton() { return singleton; }
 
 	virtual void set_physics_ticks_per_second(int p_ips);
 	virtual int get_physics_ticks_per_second() const;
@@ -129,6 +130,9 @@ public:
 
 	virtual void set_max_fps(int p_fps);
 	virtual int get_max_fps() const;
+
+	void set_max_fps_unfocused(int p_fps);
+	int get_max_fps_unfocused() const;
 
 	virtual void set_audio_output_latency(int p_msec);
 	virtual int get_audio_output_latency() const;

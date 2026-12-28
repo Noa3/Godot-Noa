@@ -61,6 +61,7 @@ private:
 
 	HashMap<int64_t, Node3D *> go_nodes; // GameObject file id -> node.
 	HashMap<int64_t, Node3D *> transform_nodes; // Transform file id -> node.
+	HashMap<int64_t, Node3D *> component_nodes; // Component file id (any component of a GameObject) -> its node.
 	HashMap<Node3D *, TRS> node_trs;
 	HashMap<int64_t, UnitySceneConverter *> instances; // PrefabInstance file id -> converter that built it.
 	HashMap<int64_t, Node3D *> instance_roots;
@@ -87,12 +88,19 @@ private:
 	UnityPhysicsConverter physics{ this };
 	bool _has_rigidbody_ancestor(const UnityYAML::Document &p_go) const;
 	void _resolve_pending_joints();
+	// Turns {fileID, guid} references in script fields into node paths / asset paths (see unity_components).
+	void _resolve_script_references(Node *p_node);
+	Variant _resolve_field_value(const Variant &p_value, const Node *p_owner);
+	bool _find_object(int64_t p_id, Node3D *&r_node, String &r_type, int64_t &r_component_id) const;
 	void _attach_compound_shapes();
 	static Transform3D _global_transform(const Node3D *p_node);
 	void _add_navigation(const UnityYAML::Document &p_component, Node3D *&r_primary, const String &p_name);
 	void _resolve_pending_links();
 	HashMap<String, Ref<Material>> material_cache;
+	HashMap<String, Ref<Resource>> panel_settings_cache; // PanelSettings asset guid -> converted resource
+	void _add_ui_document(const Dictionary &p_data, const String &p_name, Node3D *&r_primary);
 	bool camera_made_current = false;
+	int baked_light_count = 0; // Lights in Mixed or Baked mode; a LightmapGI node is only added when there are some.
 
 	HashSet<String> *warnings = nullptr;
 	Node3D *root = nullptr;
@@ -101,13 +109,18 @@ private:
 	static int64_t _ref_id(const Variant &p_ref);
 	static String _ref_guid(const Variant &p_ref);
 
-	void _warn(const String &p_message);
+	void _warn(const String &p_message, bool p_counted = true);
 	void _apply_trs(Node3D *p_node);
 
 	Node3D *_build_game_object(const UnityYAML::Document &p_go);
 	void _add_components(const UnityYAML::Document &p_go, const String &p_name, Node3D *&r_primary, const Vector<const UnityYAML::Document *> &p_components);
 	Node3D *_resolve_transform(int64_t p_transform_id);
 	Node3D *_create_instance(int64_t p_instance_id);
+	Node3D *_create_model_instance(int64_t p_instance_id, const UnityYAML::Document &p_instance, const String &p_source_path);
+	static bool _is_model_file(const String &p_path);
+	static void _flatten_model_instance(Node *p_root);
+	Node3D *model_root = nullptr; // Set on the helper converter that stands for an instanced model file.
+	String model_path;
 	void _apply_modifications(const UnityYAML::Document &p_instance, UnitySceneConverter *p_source);
 
 	Ref<Mesh> _load_mesh(const Variant &p_ref);

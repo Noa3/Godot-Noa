@@ -617,6 +617,8 @@ bool SceneShaderRaytracing::_preprocess_shader(RID p_material, bool p_is_procedu
 	actions.usage_flag_pointers["SCENE_DEPTH"] = &uses_scene_depth;
 	bool uses_instance_custom = false;
 	actions.usage_flag_pointers["INSTANCE_CUSTOM"] = &uses_instance_custom;
+	bool uses_strand_hair = false;
+	actions.render_mode_flags["rt_strand_hair"] = &uses_strand_hair;
 	actions.function_renames["fwidth"] = "rt_fwidth";
 	// Closest-hit shaders have no pixel quads. Derivatives are rebuilt from the ray footprint
 	// (see raytracing_custom_globals_inc.glsl); VERTEX, UV and UV2 arguments get exact helpers.
@@ -657,6 +659,19 @@ bool SceneShaderRaytracing::_preprocess_shader(RID p_material, bool p_is_procedu
 	r_entry.needs_full_any_hit = detected_alpha || blend_modei != RendererRD::MaterialStorage::ShaderData::BLEND_MODE_MIX;
 	r_entry.uses_scene_depth = uses_scene_depth;
 	r_entry.uses_instance_custom = uses_instance_custom;
+	r_entry.uses_strand_hair = uses_strand_hair && !p_is_procedural;
+	r_entry.strand_hair_uniforms.clear();
+	if (r_entry.uses_strand_hair) {
+		// The parameter contract of render_mode rt_strand_hair: uniforms with these names (float, bool for tip_at_v_one) are
+		// read by the strand hair lobe; a missing one keeps the StrandHairMaterial default.
+		for (const char *uniform_name : { "primary_roughness", "cuticle_tilt_degrees", "primary_strength", "transmission_strength", "secondary_strength", "diffuse_strength", "scatter", "shadow_leak", "tip_at_v_one", "strand_variation", "occlusion_strength", "occlusion_power" }) {
+			const StringName n = uniform_name;
+			const HashMap<StringName, ShaderLanguage::ShaderNode::Uniform>::ConstIterator u = uniform_sink.find(n);
+			if (u && u->value.scope == ShaderLanguage::ShaderNode::Uniform::SCOPE_LOCAL && (u->value.type == ShaderLanguage::TYPE_FLOAT || u->value.type == ShaderLanguage::TYPE_BOOL)) {
+				r_entry.strand_hair_uniforms.insert(n);
+			}
+		}
+	}
 	r_entry.vertex_code = gen_code.code.has("vertex") ? gen_code.code["vertex"] : String();
 	r_entry.fragment_code = gen_code.code.has("fragment") ? gen_code.code["fragment"] : String();
 	r_entry.fragment_globals = gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT];
@@ -1175,7 +1190,12 @@ const SceneShaderRaytracing::PipelineBundle &SceneShaderRaytracing::ensure_pipel
 	}
 
 	if (!_ensure_variant_compile_context(p_rt_flags)) {
-		WARN_PRINT(vformat("RT: Failed to build base compile context for variant 0x%x.", p_rt_flags));
+		// Retried every frame; one message per variant is enough.
+		static HashSet<uint32_t> warned_variants;
+		if (!warned_variants.has(p_rt_flags)) {
+			warned_variants.insert(p_rt_flags);
+			WARN_PRINT(vformat("RT: Failed to build base compile context for variant 0x%x (shader compile error above).", p_rt_flags));
+		}
 		return EMPTY_BUNDLE;
 	}
 
@@ -1371,10 +1391,27 @@ SceneShaderRaytracing::PipelineBuildTask *SceneShaderRaytracing::_make_pipeline_
 		// parse error in every RT stage. rt_run_fragment_shader() is a real function (see
 		// raytracing_custom_globals_inc.glsl), so `return` only exits the material shading;
 		// the any-hit shader already turns the resulting zero alpha into ignoreIntersectionEXT.
+		if (entry.uses_strand_hair) {
+			// Hands the shader's strand parameters to the hit shader (defaults are StrandHairMaterial's), before the user code can return early.
+			const auto uniform_or = [&](const char *p_name, const char *p_default) {
+				return entry.strand_hair_uniforms.has(p_name) ? String("float(material.m_") + p_name + ")" : String(p_default);
+			};
+			fragment_code = "rt_hair_a = vec4(" + uniform_or("primary_roughness", "0.3") + ", " + uniform_or("cuticle_tilt_degrees", "3.0") + ", " +
+					uniform_or("primary_strength", "1.0") + ", " + uniform_or("transmission_strength", "1.0") + ");\n" +
+					"rt_hair_b = vec4(" + uniform_or("secondary_strength", "1.0") + ", " + uniform_or("diffuse_strength", "1.0") + ", " +
+					uniform_or("scatter", "0.5") + ", " + uniform_or("shadow_leak", "0.0") + ");\n" +
+					"rt_hair_tip_at_v_one = " + uniform_or("tip_at_v_one", "1.0") + " > 0.5;\n" +
+					// c = strand variation, strand id (UV.x, constant along a strand), baked occlusion (vertex colour alpha, 1 = open).
+					"rt_hair_c = vec4(" + uniform_or("strand_variation", "0.0") + ", uv_interp.x, pow(clamp(mix(1.0, color_interp.a, " + uniform_or("occlusion_strength", "0.0") +
+					"), 0.0, 1.0), " + uniform_or("occlusion_power", "1.5") + "), 0.0);\n" + fragment_code;
+		}
 		String fragment_function = "void rt_run_fragment_shader() {\n" + fragment_code + "\n}\n";
 
 		{
 			String s = ctx.ch_template;
+			if (entry.uses_strand_hair) {
+				s = s.insert(s.find("\n", s.find("#version")) + 1, "#define RT_STRAND_HAIR\n");
+			}
 			s = s.replace("/* RT_CUSTOM_FRAGMENT_GLOBALS */", entry.fragment_globals);
 			s = s.replace("/* RT_CUSTOM_FRAGMENT_FUNCTION */", fragment_function);
 			s = s.replace("/* RT_CUSTOM_UNIFORM_MEMBERS */", uniform_members);
@@ -1459,6 +1496,7 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 		}
 
 		const PipelineBuildTask::SlotInput &si = p_task->slots[i];
+		const uint64_t slot_start_ms = OS::get_singleton()->get_ticks_msec();
 
 		if (si.existing_per_hg_shader.is_valid()) {
 			p_task->new_per_hg_shaders[i] = si.existing_per_hg_shader;
@@ -1480,6 +1518,9 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 					RD::SHADER_STAGE_CLOSEST_HIT, si.ch_src, RD::SHADER_LANGUAGE_GLSL, &error);
 		}
 		if (ch_spirv.is_empty()) {
+			if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
+				print_line(vformat("RT hit group %d (variant 0x%x) FAILED to compile: %s", (int)i, (int)p_task->rt_flags, error.get_slicec('\n', 0)));
+			}
 			_dump_failed_shader(si.ch_src, vformat("hg%d_v%x_closest_hit", i, p_task->rt_flags), error);
 			p_task->new_per_hg_shaders[i] = RID();
 			p_task->new_ready_mask[i] = false;
@@ -1554,6 +1595,9 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 		p_task->new_per_hg_shaders[i] = rid;
 		p_task->new_ready_mask[i] = true;
 		created_here.push_back(rid);
+		if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
+			print_line(vformat("RT hit group %d (variant 0x%x) compiled in %d ms", (int)i, (int)p_task->rt_flags, (int)(OS::get_singleton()->get_ticks_msec() - slot_start_ms)));
+		}
 	}
 
 	if (check_abort()) {
@@ -1593,6 +1637,7 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 	}
 	hit_groups[n] = empty_hg;
 
+	const uint64_t pipeline_start_ms = OS::get_singleton()->get_ticks_msec();
 	RID new_pipeline = RD::get_singleton()->raytracing_pipeline_create(
 			{ &base_ps, 1 }, { &base_ps, 1 },
 			{ hit_groups.ptr(), (uint64_t)hit_groups.size() },
@@ -1605,6 +1650,9 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 		return;
 	}
 	p_task->new_pipeline = new_pipeline;
+	if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
+		print_line(vformat("RT pipeline (variant 0x%x, %d hit groups) created in %d ms", (int)p_task->rt_flags, (int)n, (int)(OS::get_singleton()->get_ticks_msec() - pipeline_start_ms)));
+	}
 	finish();
 }
 
@@ -1781,6 +1829,13 @@ void SceneShaderRaytracing::_join_lane_for_shutdown() {
 		}
 		if (to_be_built->new_pipeline.is_valid()) {
 			RD::get_singleton()->free_rid(to_be_built->new_pipeline);
+		}
+		// A worker that finished before the abort leaves its new hit group shaders unclaimed: they are only
+		// handed to the bundle when the task is finalized, which never happens now.
+		for (uint32_t i = 0; i < to_be_built->new_per_hg_shaders.size() && i < to_be_built->slots.size(); i++) {
+			if (to_be_built->slots[i].existing_per_hg_shader.is_null() && to_be_built->new_per_hg_shaders[i].is_valid()) {
+				RD::get_singleton()->free_rid(to_be_built->new_per_hg_shaders[i]);
+			}
 		}
 		memdelete(to_be_built);
 	}

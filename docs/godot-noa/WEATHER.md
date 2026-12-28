@@ -6,7 +6,8 @@ Ein Knoten, der alle Meshes unter sich nass oder verschneit macht: dunklere, gl�
 
 1. Knoten `SurfaceWeather` als Kind des Knotens anlegen, der das Level enthält (oder `target` auf einen anderen Knoten setzen).
 2. `wetness` und `snow` (0 bis 1) einstellen, oder im Spiel `transition_to(nass, schnee, sekunden)` aufrufen.
-3. Meshes, die trocken bleiben sollen (Innenräume), in die Gruppe `weather_exempt` legen.
+3. Optional: `clouds` auf die `CloudLayer` des Himmels setzen (siehe `CLOUDS.md`): `wetness` und `snow` heben dann deren `weather_boost` an, der Himmel zieht zu.
+4. Meshes, die trocken bleiben sollen (Innenräume), in die Gruppe `weather_exempt` legen.
 
 ## Wie es funktioniert
 
@@ -35,3 +36,4 @@ Gemessen auf Noas PC (RTX 3080, 3 Renderer, Szene mit 1500 Meshes): etwa +0,3 bi
 - Das Overlay kennt die Normalmap des Materials nicht: Schnee und Wasser folgen der Mesh-Form, nicht der Oberflächenstruktur.
 - Schnee hat keine Dicke (kein Verschieben der Geometrie).
 - Das Overlay wirft keine Schatten.
+- **Pfadverfolgung (Path Tracing):** Mit dem Standard `rendering/pathtracing/max_transparency_layers = 4` fehlen Nässe und Schnee ganz, weil die Pfadverfolgung nur das erste Material eines Meshes kennt und die Raster-Überlagerung auslässt (`material_overlay` und `next_pass` sind davon betroffen). Behelf: `max_transparency_layers = 0`; dann erscheinen sie wie im Raster (auf der RTX 3080 gemessen: Unterschied zum trockenen Bild 30,6 bei Nässe und 63,7 bei Schnee, mit Budget 4 kein Unterschied). Der Pfadverfolgungs-Thread baut zuerst eine Warnung und dann die eigentliche Lösung (Flächen ohne `rt_base_pass` rastern und über das pfadverfolgte Bild legen); dieser Punkt wird dann zu „behoben“.

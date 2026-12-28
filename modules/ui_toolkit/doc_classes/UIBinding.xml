@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="UIBinding" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Runtime data binding for UI elements, like Unity 6's runtime binding system.
+	</brief_description>
+	<description>
+		Connects a property of an element to a value in a data source (a [Dictionary], an [Object] or an [Array]). The data source is the one set on the element or on the closest ancestor; [code]data-source-path[/code] values of the elements in between are joined. Paths use dots and indexes: [code]player.items[2].name[/code]. Changes on both sides are noticed once per frame, so the data needs no signals.
+		In UXML:
+		[codeblock lang=text]
+		&lt;ui:VisualElement data-source-path="player"&gt;
+		    &lt;ui:Label&gt;&lt;Bindings&gt;&lt;ui:DataBinding property="text" data-source-path="name" binding-mode="ToTarget"/&gt;&lt;/Bindings&gt;&lt;/ui:Label&gt;
+		&lt;/ui:VisualElement&gt;
+		[/codeblock]
+		In a script:
+		[codeblock]
+		document.data_source = {"player": {"name": "Ada", "hp": 30}}
+		UIBinding.add_binding(bar, "value", "player.hp", UIBinding.TO_TARGET)
+		[/codeblock]
+		Properties: [code]text[/code], [code]value[/code] (the matching property of sliders, progress bars, toggles, text fields, drop-downs), [code]enabledSelf[/code], [code]style.xxx[/code] (write only, camelCase or dashed), and any other property of the control, in camelCase or snake_case ([code]itemsSource[/code] of a [ListView] works).
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_binding" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="element" type="Control" />
+			<param index="1" name="property" type="String" />
+			<param index="2" name="path" type="String" />
+			<param index="3" name="mode" type="int" enum="UIBinding.BindingMode" default="0" />
+			<param index="4" name="to_target" type="Callable" default="Callable()" />
+			<param index="5" name="to_source" type="Callable" default="Callable()" />
+			<description>
+				Binds [param property] of [param element] to [param path]. The optional converters are called as [code]func(value) -&gt; value[/code].
+			</description>
+		</method>
+		<method name="clear_bindings" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="element" type="Control" />
+			<description>
+				Removes the bindings of [param element].
+			</description>
+		</method>
+		<method name="get_data_source" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="element" type="Control" />
+			<description>
+				Returns the data source set on [param element] itself.
+			</description>
+		</method>
+		<method name="get_data_source_path" qualifiers="static">
+			<return type="String" />
+			<param index="0" name="element" type="Control" />
+			<description>
+				Returns the data source path set on [param element] itself.
+			</description>
+		</method>
+		<method name="set_data_source" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="element" type="Control" />
+			<param index="1" name="source" type="Variant" />
+			<description>
+				Sets the data source of [param element] and everything below it that has none of its own.
+			</description>
+		</method>
+		<method name="set_data_source_path" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="element" type="Control" />
+			<param index="1" name="path" type="String" />
+			<description>
+				Sets the path that bindings below [param element] start from.
+			</description>
+		</method>
+		<method name="update" qualifiers="static">
+			<return type="void" />
+			<param index="0" name="root" type="Control" default="null" />
+			<description>
+				Runs a binding pass now for [param root] and its children, or for everything when it is [code]null[/code]. It also runs once per frame by itself.
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="TWO_WAY" value="0" enum="BindingMode">
+			Changes go both ways (Unity's default).
+		</constant>
+		<constant name="TO_TARGET" value="1" enum="BindingMode">
+			The element follows the data.
+		</constant>
+		<constant name="TO_SOURCE" value="2" enum="BindingMode">
+			The data follows the element.
+		</constant>
+		<constant name="TO_TARGET_ONCE" value="3" enum="BindingMode">
+			The element reads the data once.
+		</constant>
+	</constants>
+</class>

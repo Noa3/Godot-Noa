@@ -171,7 +171,7 @@ private:
 		float ambient_light_color_energy[4];
 
 		float reflection_color[3];
-		uint32_t pad;
+		uint32_t light_counts; // Omni lights in the low 16 bits, spot lights in the high 16 bits.
 
 		float ambient_color_sky_mix;
 		float fog_density;

@@ -28,7 +28,8 @@ for Inochi2D's `.inp` can be added later from its BSD-2 reference code.
   lattice offsets; vertices go up through warps and parts; only what changed is recomputed. Vertex work uses `PackedMath`.
 - Drawing: unmasked meshes that follow each other in the draw order and share a picture and blend mode are merged into one
   triangle array (one draw call). A masked mesh sits in a canvas item inside a clip group (`CANVAS_GROUP_MODE_CLIP_ONLY`)
-  that draws the mask meshes. Inverted masks are not supported yet.
+  that draws the mask meshes. A mesh hidden where other meshes cover it (`occluded_by`, an inverted mask) sits in a
+  `CANVAS_GROUP_MODE_TRANSPARENT` group; see "Occlusion" below.
 
 ## PSD import (stage 2a)
 
@@ -72,9 +73,9 @@ nothing in the file is executed or loaded as a resource, external picture links 
 Conversion: y is flipped and angles change sign. Every part becomes a mesh with its position, size and turn baked in; a part
 with transform key shapes gets a wrapper that turns about the part's centre (exact, also for rotated parts with scale key
 shapes). Matrix deformers become parts, warp deformers warps, vertex shapes (1D, 2D) become `offsets` key shapes, clip masks
-become masks, parameters, expressions, motions and loops carry over, spring physics become springs, the standard parameter map
+become masks, occlusion becomes `occluded_by` plus a key shape on `occlusion`, parameters, expressions, motions and loops carry over, spring physics become springs, the standard parameter map
 is filled from the Live2D-style ids. What does not carry over is listed in the report, never dropped silently: **not carried
-over**: occlusion (hidden where other parts cover), chain physics, parts with unreadable pictures or broken meshes;
+over**: chain physics, parts with unreadable pictures or broken meshes;
 **approximated**: a matrix deformer under a warp (rigid in Iki, bent with the warp here), several scale key shapes on one
 channel (summed in Iki, multiplied here), spring physics (converted to frequency and damping, inputs normalised differently),
 inputs in "lag" mode.
@@ -99,7 +100,8 @@ layer and then selects the new node so its points can be dragged (Key shapes tab
 `hair back`, `Hair Side L`, `lip lower`, `Mouth open`, `Nose`, `Face`, `Body`, ... camelCase, spaces and underscores all work) and adds:
 head tilt, turn and nod (`ParamAngleZ/X/Y`: features slide over the face, the nose most, hair in front a little and hair at the back
 the other way for depth; the tilt turns the whole head about the chin), blink per eye (`ParamEyeLOpen/ROpen`, an eye with its
-iris and lashes), gaze (`ParamEyeBallX/Y`), mouth (`ParamMouthOpenY`: lower lip drops, the inside opens), breathing, and hair sway
+iris and lashes; a layer named like "Eye closed L" is the drawn shut eye and fades in at the end of the blink, without one a 8x14 lattice bends the upper
+lash line down onto the lower lid as one curve and squeezes the white and iris away), gaze (`ParamEyeBallX/Y`), mouth (`ParamMouthOpenY`: lower lip drops, the inside opens), breathing, and hair sway
 (`ParamHairSway`: lattices for back and front hair, curves for side locks, plus a spring that follows `ParamAngleX`). All of it is
 one undoable step; a preset whose slider already exists is skipped, so running it twice changes nothing. The numbers (how far
 things slide, in head heights) are own choices written for anime style figures, with the proportions of the Iki project's auto-rig
@@ -128,7 +130,7 @@ a layer with baked local vertices; a lattice becomes a warp deformer (also one w
 as columns and rows line up); one-slider key shapes become `warps`, two-slider shapes `warp2d`; scale key shapes are converted
 from multiplied to added; springs become Iki physics (frequency and damping to stiffness and damping); expressions, motions and
 loops carry over (keys clamped into the clip, a motion called "Idle" renamed). Listed in the report, never dropped silently:
-**not carried over**: hit areas, draw order key shapes, blend modes other than normal, opacity or other key shapes on two sliders
+**not carried over**: hit areas, draw order key shapes, occlusion when a layer is both masked and occluded or an occluder is itself masked or occluded (Iki forbids both), occlusion on a slider that is a spring's output, blend modes other than normal, opacity or other key shapes on two sliders
 for a group, masks that are themselves masked, a second two-slider shape on one lattice, layers with more than 65536 vertices,
 loop curves for sliders Iki keeps procedural (blink, breath, ambient sway); **approximated**: curves (saved as a lattice that follows
 the curve, so the shape is close but not exactly the same), a lattice inside another lattice (rides the outer one rigidly), hidden
@@ -257,6 +259,79 @@ in brackets): 13 meshes 0.26 (1.7), 163 meshes 1.6 (8.4 + frame), 313 meshes 3.0
 scratch in four poses (difference < 0.0001), checks that the backend object is the same (no rebuild) for value changes and different after a
 new key, undo and redo, and the refusal rules.
 
+## Occlusion (0.12.4)
+
+A mesh can be hidden where other meshes cover it: `occluded_by` lists mesh ids and `occlusion` (0 to 1, default 1) says how much; a key
+shape on the property `occlusion` changes the amount with a slider (the values multiply, like opacity). This is what Iki calls occlusion
+(a pout hidden when the mouth opens, an arm behind the body). It is an inverted mask: the mesh is drawn into a canvas group in
+`CANVAS_GROUP_MODE_TRANSPARENT`, then each occluder is drawn over it with a small shader (`blend_mul`) that multiplies the group's alpha
+by `1 - coverage * amount`, where coverage is 1 where the occluder's picture times its opacity is at least 0.5 (smooth over a narrow
+band). Several occluders multiply, which is the union of their shapes. An occluder is drawn into the buffer only; its own picture is drawn
+where it normally is (set `mask_only` to hide that). A mesh uses `masks` or `occluded_by`, not both (`PuppeteerFigureData.validate`).
+Cost: an occluded layer that the occlusion can change costs one canvas group (a buffer that is cleared and composited) plus one triangle array
+per overlapping occluder, which the PC test measured at about 2.7 extra draw calls and 20 to 30 microseconds of GPU time per layer
+(200 figures with 2 of 13 layers occluded: 3.9 to 12.1 ms in Forward+ before 0.12.6). Since 0.12.6 the group is only used while it
+can change the picture: with an amount of 0, with no occluder that overlaps the layer's bounds, or with an occluder that is
+see-through (opacity under 0.46), the layer is drawn like any other mesh (batched, no group). While it is used, only the overlapping occluders are drawn
+and each one is given the area it can matter in as its rectangle, so the buffer is not fitted to a big occluder such as a head. What stays:
+a group per layer while an occluder covers it (since 0.12.7 the buffer clear of that group covers only its own rectangle, see below). Layers with the same occluder are not merged into one group: they can have different amounts, and a merge would change the draw
+order when other layers sit between them. In a headless run (dummy renderer) the shader is not set. `tests/measure_occlusion.gd` counts it: for the same 200 figures in the cloud (GL Compatibility, software rendering) the draw calls went from
+960 to 2040 (2.7 per layer) before 0.12.6 and to 1680 (1.8 per layer, the layers whose occluder always overlaps) after, the frame time (software, only comparable between the runs)
+from 105 ms to 319 ms before and 191 ms after; the GPU numbers of the PC test are the ones to go by. The importer sets it from `.iki` and the exporter writes it back.
+`tests/run_occlusion.gd` (25 checks with a window: it reads the picture back and checks pixels for the amounts 0, 0.5 and 1, two occluders,
+a see-through occluder, something drawn behind, and a key shape on a slider; 16 headless: format and evaluation) and the occlusion part of
+`tests/run_iki_export.gd` (round trip, rules).
+
+Not carried over from `.iki` after this step: chain physics (`physicsChains`; none of the twelve example models uses them, and a chain needs
+a physics type of its own), which stay in the report.
+
+### Cost per figure and what 0.12.7 changed
+
+What occlusion costs, to plan crowds by (PC numbers from the 0.12.6 test, 200 Pomi figures with 2 occluded layers each, so 400 groups; the GPU
+was shared with another program, so treat them as rough): about 8 to 11 ms more per frame in Forward+ and 7.5 to 8 ms in Mobile and Compatibility,
+that is **about 0.04 ms (40 microseconds) per figure, 0.02 ms per occluded layer that an occluder currently covers**. That is nothing for a
+scene with a few figures and noticeable for a crowd. Layers that nothing covers at the moment cost nothing extra (they are drawn like any other
+mesh), so a crowd in which the occluder is mostly away from the layer is cheaper than this worst case. For a crowd, a figure without the occluded
+layers (or without the `occluded_by` entry) costs the normal price.
+
+0.12.7 takes out the largest part of the fixed price of a group that could be found without changing the picture. Both canvas renderers cleared
+the **whole back buffer** (the full screen, 5.7 MB at 1600x900) once for every group; the clear is now limited to the group's own rectangle plus a 2 pixel
+margin (`drivers/gles3/rasterizer_canvas_gles3.cpp`, `servers/rendering/renderer_rd/renderer_canvas_render_rd.cpp`), which is all the group
+composite reads, so the picture is the same. The region path of the OpenGL clear now turns blending off while it fills (it was never used before and
+would have blended; `drivers/gles3/storage/texture_storage.cpp`, `drivers/gles3/effects/copy_effects.*`). The bounds of a layer's points, which
+decide whether an occluder overlaps, are found with four `PackedMath` calls instead of a loop in the script. In the cloud (GL Compatibility on software
+rendering, only comparable between runs) the 200 figures went from +86 ms to +28 ms of frame time with occlusion; the PC numbers will be lower
+and are the ones to go by. The Vulkan renderers (Forward+, Mobile) could not be built or run in the cloud, so that change is untested there until the PC test.
+
+Looked at and not done: merging the groups of different layers into one (an occluder would then also erase the other layer's pixels, and
+the draw order between the layers changes), baking a figure that does not move into a texture (not the same picture, and it needs a rebuild at every
+change), testing triangles instead of bounds (more script time than it saves in a moving crowd), and a switch that turns occlusion off for far
+figures (it changes the picture, so it would have to be an option the developer turns on; not built).
+
+### Soft edges in Compatibility (0.12.6)
+
+The PC test found that in the Compatibility renderer a layer with a soft alpha edge (Pomi's blush) became a hard-edged patch as soon as it was in
+a group. The cause is in the engine: the canvas groups of the OpenGL renderer are buffered in the render target's "back buffer", and for a window
+or viewport that is not transparent that was `GL_RGB10_A2`, which has 2 bits of alpha (4 steps). The back buffer is now `GL_RGBA8` unless the target
+is a float (HDR) one (`drivers/gles3/storage/texture_storage.cpp`); the colours of the screen copies lose 2 bits each, which the
+8-bit screen does not show. The eraser shader also scales the colour with the alpha, since the group's buffer holds premultiplied colours.
+`tests/run_occlusion.gd` has soft-edge readbacks against the same layer without occlusion (an occluder somewhere else, half covered, an amount of 0.5). An engine
+without the change shows the hard patch in Compatibility; Forward+ and Mobile (Vulkan) use another buffer and were not affected.
+
+### Setting it in the Studio (0.12.5)
+
+The Studio's **Rig** menu has three entries for the selected picture layer: **Hide selected layer behind other layers...** opens a list
+of the other picture layers (layers that are masked or themselves occluded are left out, Iki allows neither) with a slider for the
+amount; **Remove occlusion of selected layer**; and **Selected layer only masks and occludes (not drawn)**, which sets `mask_only` for a
+helper layer that should hide others without showing itself (a hidden layer, by the check box, does the same). Each is one undo step
+(`PuppeteerDocument.set_occlusion`, `set_mask_only`; the rules are in `PuppeteerOcclusionTools`). A slider changes the amount through a key
+shape on the property `occlusion` in the Key shapes tab. Saved as `.iki`, an occluder that is hidden is reported: Iki saves it with opacity 0
+and so it covers nothing there.
+
+## Motions preview
+
+Playing a motion in the Motions tab stops when another tab is opened or another figure is loaded (it used to go on in the hidden tab).
+
 ## Live2D Cubism backend (stage 3)
 
 Live2D models are **played, not converted**: the binary `.moc3` is not publicly specified and Live2D's licence forbids reverse
@@ -305,6 +380,107 @@ mesh vertices 77 us (of which the warp loop 57 us before `vec2_warp`, now native
 Phones are slower than this machine by a factor not measured here; the figures to watch are the draw calls and the masks,
 which cost an offscreen pass each in a clip group.
 
+## Speaking figures and a calm idle (0.13.0)
+
+Noa pointed at [layered-avatar-studio](https://github.com/ushifuton/layered-avatar-studio) (MIT) as something that may do part of
+this better. Compared with Puppeteer it does better: lip sync from a vowel analysis of the sound (ours only followed the loudness of
+an audio bus, live and a little late), cue files for speech (expression and motion at times), a calm idle, and chain physics.
+It does not apply to us: its Python toolkit and the AI-assisted rigging (we have the helper), the OBS output, and its sample model
+(Touhou fan art with its own licence, no redistribution, no AI training): **never copied**, only the MIT code is used.
+
+What was taken over (in GDScript, tested):
+
+- `PuppeteerLipTrack` reads vowel files (format version 1, see the addon README) and also measures the loudness of a WAV itself
+  (100 frames per second, scaled by the 95th percentile, 0.877 decay per frame), then builds the mouth with windows centred on each
+  moment, so smoothing adds no delay: open, wide, round per vowel (a/i/u/e/o shapes), contrast 3 on the weights, release compensation
+  0.076, silence below 0.03, close marks that shut the mouth with a flank of the window on either side, and a 20 ms lead.
+- `PuppeteerSpeechCues` parses the cue list; a bad entry (or only the bad part of an entry with two parts) is dropped with a
+  warning, so one typo does not silence the line. Unknown expression and motion names are checked against the figure.
+- `PuppeteerSpeaker` plays the sound on its own player, takes the playback position with the mixer time and the output latency
+  into account, drives the figure through `PuppeteerFigure.set_voice` and plays the cues. The expression from before comes back.
+- `PuppeteerFigure.calm_idle` (own implementation of the idea): glances where the eyes lead and the head follows 0.25 s later,
+  gestures between glances (tilt, nod, shake), rests of 2.5 to 6 s, off while the mouse is followed or a motion plays. Time-based:
+  critically damped springs solved exactly, and actions start at their nominal time, so it is the same at 30, 60 and 144 fps and a
+  3 s frame does not throw the head. Off by default; existing figures are unchanged.
+- `PuppeteerFigure.random_seed`: 0 (default) = random as before; any other value makes blink times and calm idle repeatable.
+
+`THIRD_PARTY_NOTICES.md` in the package keeps the copyright notices and the licence texts of layered-avatar-studio, of
+mesh-avatar-studio (its base and the origin of the cue format) and of Keshin2D (the origin of the lip analysis).
+`tests/run_speech.gd` has 97 checks. Not done: speaking is not in the Studio yet (preview with a sound), and Ogg or MP3 sounds
+need a vowel file with `vol` (only WAV can be measured).
+
+## Chain physics (0.14.0)
+
+Hair, skirts and tails need more than one spring: they are a row of parts that swing one after the other. `chains` in the figure
+file (see FORMAT.md) adds a chain of 1 to 8 rods per entry, opt-in: a figure without `chains` is untouched, and the existing springs
+move exactly as before (one change: a frame longer than 0.1 s now counts as 0.1 s for them, so a loading hitch cannot throw a spring;
+nothing differs below that).
+
+- `PuppeteerChain` (own code, method of layered-avatar-studio's physics, MIT, notices in the package): position-based rods under gravity
+  in the space of a root, driven by how the root shifts (`x` inputs) and tilts (`angle` inputs). Output per rod and at the tip, from -1 to 1
+  (1 = 45 degrees), also relative to the rod before it (`"relative": true`, for parts that hang one from the other), written to
+  sliders like the output of a spring, so key shapes (rotate, lattice) do the drawing.
+- Frame rate: fixed step 1/120 s, the leftover time carried over and the output interpolated between the last two steps (smooth at
+  144 fps), the root input interpolated across the frame (the same path at 30 or 144 fps), a frame is at most 0.1 s, and the root
+  particle moves at most a quarter of the chain per step (a jump of the input slides instead of tearing the rods). Tested: 30 and
+  144 fps follow 60 fps within 0.08 of the full range over 10 s with wind and a moving root; irregular frame times give the motion of
+  a steady run; frames of 5 s, 100 s, 0, negative, INF and NAN leave the chain sane; the rods keep their length under hard shaking.
+- Document edits (`add_chain`, `set_chain_value`, `remove_chain`, undo, cleanup when a slider is deleted) and validation. Not done: a
+  Studio panel for chains (the Physics tab shows springs only); chains are made by script or by hand in the file for now.
+- `.iki`: an Iki angular-pendulum chain is imported as a chain (inputs from the rotation and horizontal key shapes of its anchor deformer,
+  outputs in degrees as in Iki, frequency and drag from the first segment). The two solvers differ, so it is reported as approximated, and
+  the direction of the output is not checked against Iki's own player. Saving a figure with chains as `.iki` reports them as not saved.
+- Live2D: a Cubism model plays through the SDK with its own physics, so nothing is converted there.
+- Demo: `demo/make_pomi_swing.gd` makes "Pomi (swing)" from Pomi: two side locks and a frill hang on chains, each ONE drawn piece (a mesh under a `curve` node that the chain bends, see below)
+  (code only, original art). `tests/shot_chains.gd` renders the frames; with the chains on the locks and the frill lag behind the head and
+  body and swing back, with them off they only turn with their parent (pictures `chains-swing.png` and `chains-off.png` in the project files).
+  `tests/run_chains.gd`: 70 checks.
+
+### Bending one drawn strand (0.15.0)
+
+A chain can bend a single drawn piece instead of turning separate parts. Draw the lock or the skirt as one layer, give it a mesh with several
+rows along the strand, put the mesh under a `curve` node that runs along the strand, and name that node in the chain: `"bend": "<curve node id>"`.
+The curve's control points then follow the chain's joints, so the strand flows smoothly. A chain with `bend` needs no output slider (outputs are
+optional, and may still be given). Removing the curve node takes the bend away; a chain left with nothing to drive is removed with it.
+The demo "Pomi (swing)" uses this for both locks and the frill.
+
+## Check deformation (0.16.0)
+
+A rig can look right at rest and tear when a slider moves. "Check deformation" poses a figure into stress poses and measures every mesh:
+every slider at both ends, sliders that move the same layer together (all end combinations), the corners of the three head angles, and
+the frames of every motion (every 5th frame, plus the frame to frame jump of each vertex). It reports, per mesh, triangles that turn
+inside out (error), triangles stretched more than 3 times (warning) or 8 times (error), triangles crushed while the rest of the layer is
+not, vertices that travel more than 60 % of the figure's height, and vertices that jump against their own path (a kink in a motion or two
+key shapes that fight). A whole layer squashed to a line (an eye shutting) is not a fault.
+
+- Studio: menu Rig > "Check deformation..." (the figure on screen is not touched).
+- Script: `PuppeteerRigCheck.check_file(path, host_node, options)` or `check_data(figure_data, host_node, options)`; returns a dictionary
+  (`ok`, `errors`, `warnings`, `poses`, `meshes`, `motions`, `findings`). `PuppeteerRigCheck.describe(report)` gives the text.
+  Options: `quick`, `max_poses`, `motions`, `limits` (see `DEFAULT_LIMITS`).
+- Command line (for scripts and AI agents): `godot --headless --path <project> -s res://addons/puppeteer/editor/check_cli.gd -- res://hero.puppet [--json report.json] [--quick] [--no-motions]`
+  prints one line per finding and exits with 0 (no errors), 1 (errors) or 2 (file cannot be read). Open the project once with
+  `godot --headless --editor --quit --path <project>` first.
+
+The kinds of measurement follow mesh-avatar-studio's `docs/quality.md` (MIT, see `THIRD_PARTY_NOTICES.md`).
+
+## Building figures with an AI agent (0.17.0)
+
+Optional, for developers who work with their own AI agent (Claude Code or another). Nothing here is in the engine, the player or an export; the agent
+runs in the developer's own tools and account.
+
+- `addons/puppeteer/skills/create-figure/SKILL.md` is a skill (written for Puppeteer's tools) that walks an agent from layered art to a rigged,
+  checked figure: prepare layers, import, presets, key shapes, hair/skirt chains, expressions and motions, deformation check, pictures to look at.
+  Copy it to where the agent reads skills (for example `.claude/skills/puppeteer-create-figure/SKILL.md`) or point the agent at the file. The export filter leaves
+  `addons/puppeteer/skills/` out of games.
+- `addons/puppeteer/editor/puppet_cli.gd` is the command line the skill uses; every step prints plain text, says in words what went wrong, and exits with
+  0, 1 or 2: `info`, `validate`, `import-layers`, `import-psd`, `presets`, `points`, `methods`, `call` (runs any editing step of the document, for example
+  `add_group`, `set_key_value`, `add_chain`, `add_expression`, `add_motion`; refused steps change nothing), `check` and `render` (poses side by side into a
+  PNG; needs a display, for example `xvfb-run`). Run `... -- help`.
+- `import-layers` reads a folder of PNG pictures described by a `layers.json` (see `FORMAT.md`), so an agent does not need to write a PSD. Running it again
+  updates the figure and keeps the rig, as with a PSD.
+- The editor's MCP server (`--enable-mcp`) needs nothing new: the skill uses it only to look at the editor (`wait_for_idle`, `editor_get_errors`,
+  `reimport_files`, `editor_ui_screenshot`). Building runs on the command line, so no second interface and no code evaluation in the editor is needed.
+
 ## Not done yet
 
-Inverted masks, `.inp` import, an MCP route for the AI helper, moving a pin by dragging.
+Chain physics from `.iki` (only if a real figure uses them or hair and tails clearly gain over the springs we have; none of the example models does), `.inp` import, an MCP route for the AI helper, moving a pin by dragging.

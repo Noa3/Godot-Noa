@@ -53,12 +53,16 @@ private:
 	float bounding_radius = 0.0f;
 	mutable RenderingServerTypes::SurfaceData surface_cache; // Converted vertex data, built once.
 	mutable bool surface_cache_valid = false;
+	mutable uint64_t surface_cache_last_use_msec = 0; // Godot-Noa: for the shared memory budget.
 
 protected:
 	static void _bind_methods();
 
 public:
-	void set_surface_arrays(const Array &p_arrays) { surface_arrays = p_arrays; }
+	void set_surface_arrays(const Array &p_arrays) {
+		surface_arrays = p_arrays;
+		surface_cache_valid = false; // The converted copy no longer matches.
+	}
 	Array get_surface_arrays() const { return surface_arrays; }
 	void set_indices(const PackedInt32Array &p_v) { indices = p_v; }
 	PackedInt32Array get_indices() const { return indices; }
@@ -72,7 +76,8 @@ public:
 	void set_level_count(int p_v) { level_count = p_v; }
 	int get_level_count() const { return level_count; }
 
-	int get_cluster_count() const { return ranges.size() / 2; }
+	// The ranges and the bounds are set separately (also from scripts), only clusters that have both can be used.
+	int get_cluster_count() const { return MIN(ranges.size() / 2, bounds.size() / BOUNDS_STRIDE); }
 
 	// Builds the hierarchy from a mesh surface (triangles only).
 	static Ref<BBMeshData> build_from_mesh(const Ref<Mesh> &p_mesh, int p_surface = 0);
@@ -84,6 +89,11 @@ public:
 	// Fast path used by BBMeshInstance: writes the selected indices (16 or 32 bit) straight into
 	// `r_out` (room for at least get_total_index_count() indices). Returns the index count.
 	int select_into(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px, uint8_t *r_out, bool p_index16) const;
+	// Camera independent cut through the hierarchy: clusters whose own error is <= p_max_error
+	// (object space units) while their parent's is larger. Used for ray tracing, where the geometry
+	// must stay stable so that acceleration structures are not rebuilt.
+	int select_stable_into(float p_max_error, uint8_t *r_out, bool p_index16) const;
+	PackedInt32Array select_stable_indices(float p_max_error) const;
 	int get_total_index_count() const { return indices.size(); }
 
 	// Budget mode: picks the finest level whose triangle count stays <= p_triangle_budget.
@@ -99,6 +109,14 @@ public:
 	// Vertex data already converted to the server's format (built on first use). Only the index data
 	// has to be filled in per surface.
 	const RenderingServerTypes::SurfaceData &get_surface_cache() const;
+	// Godot-Noa, shared memory budget (main thread only): bytes held by the converted copy, when it was last asked for,
+	// and dropping it (it is built again from surface_arrays on the next get_surface_cache()). Returns the bytes freed.
+	uint64_t get_cache_bytes() const;
+	uint64_t get_cache_last_use_msec() const { return surface_cache_last_use_msec; }
+	uint64_t clear_cache();
+
+	BBMeshData();
+	~BBMeshData();
 
 	// Radius of a sphere around the local origin that contains the whole mesh.
 	float get_bounding_radius() const { return bounding_radius; }

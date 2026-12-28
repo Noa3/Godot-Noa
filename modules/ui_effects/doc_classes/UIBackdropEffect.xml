@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="UIBackdropEffect" inherits="Control" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Blurs, tints or desaturates what is drawn behind this control.
+	</brief_description>
+	<description>
+		Fills its rectangle with the screen content behind it, with [member blur], [member tint], [member saturation] and [member brightness] applied. No shader has to be written. Put it behind the content of a panel to get a blurred background, or use [member saturation] = 0 for a grayscale area.
+		It reads what has been drawn before it in the same viewport. With every value at its default nothing is drawn and no material is used, so an unused effect costs nothing. The module can be left out of a build with [code]module_ui_effects_enabled=no[/code].
+		[b]Note:[/b] The mouse is ignored by default ([member Control.mouse_filter] is [constant Control.MOUSE_FILTER_IGNORE]).
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="has_effect" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if any value differs from its neutral setting, so that something is drawn.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="blur" type="float" setter="set_blur" getter="get_blur" default="0.0">
+			Blur strength from [code]0.0[/code] (none) to [code]1.0[/code] (very strong).
+		</member>
+		<member name="brightness" type="float" setter="set_brightness" getter="get_brightness" default="1.0">
+			Multiplies the brightness. [code]1.0[/code] leaves it unchanged.
+		</member>
+		<member name="effect_enabled" type="bool" setter="set_effect_enabled" getter="is_effect_enabled" default="true">
+			If [code]false[/code], the effect is off and costs nothing.
+		</member>
+		<member name="saturation" type="float" setter="set_saturation" getter="get_saturation" default="1.0">
+			[code]0.0[/code] makes the area grayscale, [code]1.0[/code] leaves the colors unchanged.
+		</member>
+		<member name="tint" type="Color" setter="set_tint" getter="get_tint" default="Color(1, 1, 1, 0)">
+			Color mixed over the area. Its alpha is the amount: [code]0[/code] none, [code]1[/code] only this color.
+		</member>
+	</members>
+</class>

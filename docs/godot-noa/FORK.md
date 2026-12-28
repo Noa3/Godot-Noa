@@ -38,6 +38,8 @@ Jeder übernommene Fix kommt mit Hinweis auf den Original-PR in die Commit-Nachr
 Namensschema: `GodotN_<Godot-Version>-<Zähler>`, z. B. `GodotN_4.9-1`, danach `GodotN_4.9-2` usw.
 Bei einer neuen Godot-Version beginnt der Zähler wieder bei 1 (z. B. `GodotN_4.10-1`).
 
+ARM64 (Linux, Android, Windows): was baut und was getestet ist, steht in `docs/godot-noa/ARM.md`.
+
 ```bash
 git tag -a GodotN_4.9-1 -m "GodotN 4.9-1"
 git push origin GodotN_4.9-1

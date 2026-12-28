@@ -175,18 +175,20 @@ int64_t BlaziumBigNum::get_exponent() const {
 	return bignum.getE();
 }
 
-String BlaziumBigNum::as_string(int p_precision) const {
+// The precision indexes a table of powers of ten, which ends at the largest double exponent.
+static unsigned int _get_print_precision(int p_precision) {
 	if (p_precision == -1) {
-		p_precision = BigNumber::DefaultBigNumContext.print_precision;
+		return BigNumber::DefaultBigNumContext.print_precision;
 	}
-	return String::utf8(bignum.to_string(p_precision).c_str());
+	return CLAMP(p_precision, 0, 300);
+}
+
+String BlaziumBigNum::as_string(int p_precision) const {
+	return String::utf8(bignum.to_string(_get_print_precision(p_precision)).c_str());
 }
 
 String BlaziumBigNum::to_pretty_string(int p_precision) const {
-	if (p_precision == -1) {
-		p_precision = BigNumber::DefaultBigNumContext.print_precision;
-	}
-	return String::utf8(bignum.to_pretty_string(p_precision).c_str());
+	return String::utf8(bignum.to_pretty_string(_get_print_precision(p_precision)).c_str());
 }
 
 void BlaziumBigNum::parse_string(const String &p_string) {
@@ -312,7 +314,7 @@ int BlaziumBigNum::get_default_max_digits() {
 }
 
 void BlaziumBigNum::set_default_print_precision(int p_precision) {
-	BigNumber::DefaultBigNumContext.print_precision = p_precision >= 0 ? p_precision : 0;
+	BigNumber::DefaultBigNumContext.print_precision = CLAMP(p_precision, 0, 300);
 }
 
 int BlaziumBigNum::get_default_print_precision() {

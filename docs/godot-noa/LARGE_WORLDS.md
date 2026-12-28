@@ -13,7 +13,7 @@ Gemessen im 32-Bit-Build (Zahlen aus den Messwerten unten, Entfernung vom Nullpu
 | 10 bis 100 km | 1 bis 8 mm | sichtbares Zittern, langsame Bewegung ruckelt (0,2 m/s: bei 10 km nur noch 352 statt 400 mm in 2 s), Schüsse werden ungenau |
 | über 100 km | über 8 mm | langsame Körper (0,2 m/s) bewegen sich gar nicht mehr, Bild springt in Stufen von mehreren Pixeln |
 
-Faustregel: Alles, was der Spieler erreichen kann, liegt innerhalb von 5 km um den Nullpunkt, dann ist nichts nötig. Reicht die Karte weiter als 10 km (Weltraum, riesige Open Worlds, Flugsimulator) oder ist sie klein und sehr genau (Käferwelt mit Millimeterwerten), den `FloatingOrigin` einschalten; er kostet im Normalfall nichts, solange nicht verschoben wird. Der Projekt-Prüfer soll bei Szenen mit Knoten weiter als 8 km vom Nullpunkt ohne `FloatingOrigin` darauf hinweisen (Anfrage an den Thread „Projekt vor dem Export prüfen“, noch nicht gebaut).
+Faustregel: Alles, was der Spieler erreichen kann, liegt innerhalb von 5 km um den Nullpunkt, dann ist nichts nötig. Reicht die Karte weiter als 10 km (Weltraum, riesige Open Worlds, Flugsimulator) oder ist sie klein und sehr genau (Käferwelt mit Millimeterwerten), den `FloatingOrigin` einschalten; er kostet im Normalfall nichts, solange nicht verschoben wird. Der Projekt-Prüfer soll bei Szenen mit Knoten weiter als 8 km vom Nullpunkt ohne `FloatingOrigin` darauf hinweisen (Prüfung `large_world_origin`, siehe `PROJECT_CHECKER.md`).
 
 ## Benutzen
 
@@ -91,7 +91,7 @@ Godot hat dafür schon eine eigene Bauart: `scons precision=double` (Editor und 
 - `shift_test.gd`, `projectile_test.gd`, `spaces_test.gd` laufen in beiden Bauarten fehlerfrei.
 - `WorldPosition` ist in beiden Bauarten gleich: der Offset wird immer auf 32 Bit gerundet, das Byteformat ist gleich, ein Server mit `precision=double` und Clients mit Single können sich Positionen schicken.
 
-Nicht gemessen: Mehrverbrauch an Speicher und Zeit, Verhalten der Shader des Forks (Atmosphäre, Wasser, Gelände) mit Weltpositionen weit weg vom Nullpunkt, Jolt in doppelter Genauigkeit.
+Mehrverbrauch, Jolt in doppelter Genauigkeit, alle Module und die Bildtests in Double sind inzwischen gemessen: siehe `PRECISION.md` (Tempo +4 bis +15 %, Speicher von Vektor-Daten ×2, Jolt und GodotPhysics mit Double bis 1000 km sauber). Nicht gemessen: Bildzeit auf echter GPU.
 
 Empfehlung: Für Clients reicht `FloatingOrigin` (normale Vorlagen, keine Zusatzkosten). Die Double-Bauart lohnt für den Server eines Spiels, in dem Spieler weit voneinander entfernt sind (ein Nullpunkt kann nicht für alle nah sein), und für Spiele, die sehr große Strecken ohne Teilräume brauchen. Beides lässt sich mischen.
 

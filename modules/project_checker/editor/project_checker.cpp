@@ -370,6 +370,7 @@ static const char *const CHECKS[][2] = {
 	{ "missing_reference", "References|A scene, script or setting points to a file that does not exist." },
 	{ "no_main_scene", "Settings|The project has scenes but no main scene." },
 	{ "renderer_2d_project", "Settings|A project without any 3D content uses the Forward+ renderer." },
+	{ "large_world_origin", "Scenes|A scene places 3D content so far from the origin that positions get coarse." },
 	{ "console_mouse_input", "Console|A script reads the mouse (console checks)." },
 	{ "console_keyboard_input", "Console|A script reads the keyboard (console checks)." },
 	{ "console_quit_item", "Console|A script ends the game, which many console platforms do not want in a menu (console checks)." },
@@ -453,6 +454,7 @@ Vector<ProjectChecker::Finding> ProjectChecker::run(const Options &p_options) {
 	_check_references(ctx);
 	ctx.step(TTR("Checking project settings"), 6, 10);
 	_check_settings(ctx);
+	_check_large_world(ctx);
 	ctx.step(TTR("Looking for duplicate files"), 7, 10);
 	_check_duplicates(ctx);
 	ctx.step(TTR("Looking for unused files"), 8, 10);

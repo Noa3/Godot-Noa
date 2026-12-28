@@ -34,7 +34,9 @@
 #include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "scene/3d/mesh_instance_3d.h"
 #include "scene/main/scene_tree.h"
+#include "scene/resources/shader.h"
 #include "servers/rendering/rendering_server.h"
 
 void Light3D::set_param(Param p_param, real_t p_value) {
@@ -42,6 +44,10 @@ void Light3D::set_param(Param p_param, real_t p_value) {
 	param[p_param] = p_value;
 
 	RS::get_singleton()->light_set_param(light, RSE::LightParam(p_param), p_value);
+
+	if (p_param == PARAM_ENERGY) {
+		_light_appearance_changed();
+	}
 
 	if (p_param == PARAM_SPOT_ANGLE || p_param == PARAM_RANGE) {
 		update_gizmos();
@@ -71,6 +77,7 @@ bool Light3D::has_shadow() const {
 void Light3D::set_negative(bool p_enable) {
 	negative = p_enable;
 	RS::get_singleton()->light_set_negative(light, p_enable);
+	_light_appearance_changed();
 }
 
 bool Light3D::is_negative() const {
@@ -135,6 +142,7 @@ void Light3D::set_color(const Color &p_color) {
 	}
 	// The gizmo color depends on the light color, so update it.
 	update_gizmos();
+	_light_appearance_changed();
 }
 
 Color Light3D::get_color() const {
@@ -584,6 +592,27 @@ bool DirectionalLight3D::is_blend_splits_enabled() const {
 	return blend_splits;
 }
 
+void DirectionalLight3D::set_split_mode(SplitMode p_mode) {
+	split_mode = p_mode;
+	RS::get_singleton()->light_directional_set_split_mode(light, RSE::LightDirectionalSplitMode(p_mode));
+	notify_property_list_changed();
+}
+
+DirectionalLight3D::SplitMode DirectionalLight3D::get_split_mode() const {
+	return split_mode;
+}
+
+bool DirectionalLight3D::_uses_automatic_splits() const {
+	switch (split_mode) {
+		case SPLIT_MODE_MANUAL:
+			return false;
+		case SPLIT_MODE_AUTOMATIC:
+			return true;
+		default:
+			return GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/automatic_splits");
+	}
+}
+
 void DirectionalLight3D::set_sky_mode(SkyMode p_mode) {
 	sky_mode = p_mode;
 	RS::get_singleton()->light_directional_set_sky_mode(light, RSE::LightDirectionalSkyMode(p_mode));
@@ -595,6 +624,11 @@ DirectionalLight3D::SkyMode DirectionalLight3D::get_sky_mode() const {
 
 void DirectionalLight3D::_validate_property(PropertyInfo &p_property) const {
 	if (Engine::get_singleton()->is_editor_hint()) {
+		if (_uses_automatic_splits() && (p_property.name == "directional_shadow_split_1" || p_property.name == "directional_shadow_split_2" || p_property.name == "directional_shadow_split_3" || p_property.name == "directional_shadow_blend_splits")) {
+			// The distances are computed and the cascades always blend, so these have no effect.
+			p_property.usage = PROPERTY_USAGE_NO_EDITOR;
+		}
+
 		if (shadow_mode == SHADOW_ORTHOGONAL && (p_property.name == "directional_shadow_split_1" || p_property.name == "directional_shadow_blend_splits")) {
 			// Split 2 and split blending are only used with the PSSM 2 Splits and PSSM 4 Splits shadow modes.
 			p_property.usage = PROPERTY_USAGE_NO_EDITOR;
@@ -622,6 +656,9 @@ void DirectionalLight3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_blend_splits", "enabled"), &DirectionalLight3D::set_blend_splits);
 	ClassDB::bind_method(D_METHOD("is_blend_splits_enabled"), &DirectionalLight3D::is_blend_splits_enabled);
 
+	ClassDB::bind_method(D_METHOD("set_split_mode", "mode"), &DirectionalLight3D::set_split_mode);
+	ClassDB::bind_method(D_METHOD("get_split_mode"), &DirectionalLight3D::get_split_mode);
+
 	ClassDB::bind_method(D_METHOD("set_sky_mode", "mode"), &DirectionalLight3D::set_sky_mode);
 	ClassDB::bind_method(D_METHOD("get_sky_mode"), &DirectionalLight3D::get_sky_mode);
 
@@ -629,6 +666,7 @@ void DirectionalLight3D::_bind_methods() {
 
 	ADD_GROUP("Directional Shadow", "directional_shadow_");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "directional_shadow_mode", PROPERTY_HINT_ENUM, "Orthogonal (Fast),PSSM 2 Splits (Average),PSSM 4 Splits (Slow)"), "set_shadow_mode", "get_shadow_mode");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "directional_shadow_split_mode", PROPERTY_HINT_ENUM, "Project Default,Manual,Automatic"), "set_split_mode", "get_split_mode");
 	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "directional_shadow_split_1", PROPERTY_HINT_RANGE, "0,1,0.001"), "set_param", "get_param", PARAM_SHADOW_SPLIT_1_OFFSET);
 	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "directional_shadow_split_2", PROPERTY_HINT_RANGE, "0,1,0.001"), "set_param", "get_param", PARAM_SHADOW_SPLIT_2_OFFSET);
 	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "directional_shadow_split_3", PROPERTY_HINT_RANGE, "0,1,0.001"), "set_param", "get_param", PARAM_SHADOW_SPLIT_3_OFFSET);
@@ -640,6 +678,10 @@ void DirectionalLight3D::_bind_methods() {
 	BIND_ENUM_CONSTANT(SHADOW_ORTHOGONAL);
 	BIND_ENUM_CONSTANT(SHADOW_PARALLEL_2_SPLITS);
 	BIND_ENUM_CONSTANT(SHADOW_PARALLEL_4_SPLITS);
+
+	BIND_ENUM_CONSTANT(SPLIT_MODE_PROJECT_DEFAULT);
+	BIND_ENUM_CONSTANT(SPLIT_MODE_MANUAL);
+	BIND_ENUM_CONSTANT(SPLIT_MODE_AUTOMATIC);
 
 	BIND_ENUM_CONSTANT(SKY_MODE_LIGHT_AND_SKY);
 	BIND_ENUM_CONSTANT(SKY_MODE_LIGHT_ONLY);
@@ -724,6 +766,9 @@ SpotLight3D::SpotLight3D() :
 	set_param(PARAM_SHADOW_BIAS, 0.03);
 }
 
+// Emission of the visible surface per unit of (normalized) light energy: the radiance that makes a white Lambert surface next to the light, with the physical area_attenuation of 2.0, as bright as the surface itself (checked with tests/area_light, see docs/godot-noa/AREA_LIGHT_SURFACE.md).
+static constexpr float AREA_SURFACE_ENERGY_SCALE = float(Math::PI);
+
 void AreaLight3D::set_area_texture(const Ref<Texture2D> &p_texture) {
 	area_texture = p_texture;
 	RID tex_id = area_texture.is_valid() ? area_texture->get_rid() : RID();
@@ -743,6 +788,7 @@ void AreaLight3D::set_area_texture(const Ref<Texture2D> &p_texture) {
 
 	RS::get_singleton()->light_area_set_texture(light, tex_id);
 	update_configuration_warnings();
+	_update_surface();
 }
 
 Ref<Texture2D> AreaLight3D::get_area_texture() const {
@@ -754,6 +800,7 @@ void AreaLight3D::set_area_size(const Vector2 &p_size) {
 	RS::get_singleton()->light_area_set_size(light, area_size);
 
 	update_gizmos();
+	_update_surface();
 }
 
 Vector2 AreaLight3D::get_area_size() const {
@@ -763,10 +810,93 @@ Vector2 AreaLight3D::get_area_size() const {
 void AreaLight3D::set_area_normalize_energy(bool p_enabled) {
 	area_normalize_energy = p_enabled;
 	RS::get_singleton()->light_area_set_normalize_energy(light, p_enabled);
+	_update_surface();
 }
 
 bool AreaLight3D::is_area_normalizing_energy() const {
 	return area_normalize_energy;
+}
+
+void AreaLight3D::set_area_show_surface(bool p_enable) {
+	if (area_show_surface == p_enable) {
+		return;
+	}
+	area_show_surface = p_enable;
+	_update_surface();
+}
+
+bool AreaLight3D::is_area_showing_surface() const {
+	return area_show_surface;
+}
+
+void AreaLight3D::_light_appearance_changed() {
+	_update_surface();
+}
+
+void AreaLight3D::_update_surface() {
+	if (!area_show_surface) {
+		if (surface_instance) {
+			// Not needed any more: take it out of the tree and free it.
+			remove_child(surface_instance);
+			memdelete(surface_instance);
+			surface_instance = nullptr;
+			surface_mesh.unref();
+			surface_material.unref();
+		}
+		return;
+	}
+
+	if (!surface_instance) {
+		surface_mesh.instantiate();
+
+		// The surface only shows what the light emits: no lighting, no reflections, no shadow, and no part of any global illumination.
+		// A shader makes the picture the same in all rendering methods: the Compatibility renderer reads ALBEDO as sRGB, and an unshaded
+		// StandardMaterial3D would ignore the emission.
+		Ref<Shader> shader;
+		shader.instantiate();
+		shader->set_code(R"(
+shader_type spatial;
+render_mode unshaded, cull_back;
+
+uniform vec3 radiance = vec3(1.0);
+uniform sampler2D area_tex : source_color, filter_linear_mipmap, repeat_disable, hint_default_white;
+
+void fragment() {
+	vec3 c = radiance * texture(area_tex, UV).rgb;
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	vec3 hi = 1.055 * pow(max(c, vec3(0.0031308)), vec3(1.0 / 2.4)) - 0.055;
+	ALBEDO = mix(hi, c * 12.92, step(c, vec3(0.0031308)));
+#else
+	ALBEDO = c;
+#endif
+}
+)");
+		surface_material.instantiate();
+		surface_material->set_shader(shader);
+
+		surface_instance = memnew(MeshInstance3D);
+		surface_instance->set_mesh(surface_mesh);
+		surface_instance->set_material_override(surface_material);
+		surface_instance->set_cast_shadows_setting(GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
+		// The global illumination already sees the light itself; the emitting surface must not add the same light a second time.
+		surface_instance->set_gi_mode(GeometryInstance3D::GI_MODE_DISABLED);
+		// A quad faces +Z, the light shines towards -Z.
+		surface_instance->set_transform(Transform3D(Basis(Vector3(0, 1, 0), Math::PI), Vector3()));
+		add_child(surface_instance, false, INTERNAL_MODE_BACK);
+	}
+
+	surface_mesh->set_size(area_size);
+
+	// The light shines with colour * energy, divided by the area when the energy is normalized. The surface shows the same.
+	float energy = get_param(PARAM_ENERGY);
+	if (area_normalize_energy && area_size.x * area_size.y > 0.0) {
+		energy /= area_size.x * area_size.y;
+	}
+	surface_instance->set_visible(!is_negative() && area_size.x > 0.0 && area_size.y > 0.0);
+	const Color linear_color = get_color().srgb_to_linear();
+	const float scale = energy * AREA_SURFACE_ENERGY_SCALE;
+	surface_material->set_shader_parameter("radiance", Vector3(linear_color.r, linear_color.g, linear_color.b) * scale);
+	surface_material->set_shader_parameter("area_tex", area_texture);
 }
 
 AreaLight3D::AreaLight3D() :
@@ -789,12 +919,16 @@ void AreaLight3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_area_normalize_energy", "enable"), &AreaLight3D::set_area_normalize_energy);
 	ClassDB::bind_method(D_METHOD("is_area_normalizing_energy"), &AreaLight3D::is_area_normalizing_energy);
 
+	ClassDB::bind_method(D_METHOD("set_area_show_surface", "enable"), &AreaLight3D::set_area_show_surface);
+	ClassDB::bind_method(D_METHOD("is_area_showing_surface"), &AreaLight3D::is_area_showing_surface);
+
 	ADD_GROUP("Area", "area_");
 	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "area_range", PROPERTY_HINT_RANGE, "0,4096,0.001,or_greater,exp,suffix:m"), "set_param", "get_param", PARAM_RANGE);
 	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "area_attenuation", PROPERTY_HINT_RANGE, "-10,10,0.001,or_greater,or_less"), "set_param", "get_param", PARAM_ATTENUATION);
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "area_normalize_energy"), "set_area_normalize_energy", "is_area_normalizing_energy");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "area_size", PROPERTY_HINT_LINK, "suffix:m"), "set_area_size", "get_area_size");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "area_texture", PROPERTY_HINT_RESOURCE_TYPE, "Texture2D,-AnimatedTexture,-AtlasTexture,-CameraTexture,-CanvasTexture,-MeshTexture,-Texture2DRD,-ViewportTexture"), "set_area_texture", "get_area_texture");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "area_show_surface"), "set_area_show_surface", "is_area_showing_surface");
 }
 
 PackedStringArray AreaLight3D::get_configuration_warnings() const {

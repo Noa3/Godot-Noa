@@ -128,7 +128,7 @@ Ref<BoneMap> UnityHumanoid::build_bone_map(const Dictionary &p_model_importer, c
 }
 
 void UnityHumanoidPostImport::pre_process(Node *p_scene, const HashMap<StringName, Variant> &p_options) {
-	if (source_file.is_empty() || !FileAccess::exists(source_file + ".meta")) {
+	if (!UnityImportReport::is_active() || source_file.is_empty() || !FileAccess::exists(source_file + ".meta")) {
 		return;
 	}
 	const Dictionary meta = UnityProject::get_meta(source_file);

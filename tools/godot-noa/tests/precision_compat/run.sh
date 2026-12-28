@@ -45,6 +45,26 @@ out=$(run_check "$DOUBLE" "$WORK/p_normal");        expect "double editor, norma
 out=$(run_check "$DOUBLE" "$WORK/p_both");          expect "double editor, both entries: no library warning" "$out" "has no \"double\" tag" 0
 out=$(run_check "$DOUBLE" "$WORK/p_normal");        expect "double editor, normal project: info about saving as double" "$out" "saved with normal precision" 1
 out=$(run_check "$DOUBLE" "$WORK/p_flag");          expect "double editor, project saved as double: no info" "$out" "saved with normal precision" 0
+# The editor with the other precision next to this one: the project manager opens a project with the matching editor.
+# Hard links of the two editors are put into one folder under several naming styles.
+BIN="$(mktemp -d -p "$(dirname "$SINGLE")")"
+trap 'rm -rf "$WORK" "$BIN"' EXIT
+pair() { # folder single-name double-name
+	mkdir -p "$BIN/$1"
+	ln "$SINGLE" "$BIN/$1/$2"
+	ln "$DOUBLE" "$BIN/$1/$3"
+}
+pair dots godot.linuxbsd.editor.x86_64 godot.linuxbsd.editor.double.x86_64
+pair underscores Godot_v4.9_linux.x86_64 Godot_v4.9_linux_double.x86_64
+pair dashes godot-noa-linux godot-noa-double-linux
+mkdir -p "$BIN/alone" && ln "$SINGLE" "$BIN/alone/godot.linuxbsd.editor.x86_64"
+
+out=$(run_check "$BIN/dots/godot.linuxbsd.editor.x86_64" "$WORK/p_flag");  expect "single editor + double next to it (dots): project manager uses it" "$out" "opens it with the double precision editor" 1
+out=$(run_check "$BIN/underscores/Godot_v4.9_linux.x86_64" "$WORK/p_flag"); expect "single editor + double next to it (underscore): project manager uses it" "$out" "opens it with the double precision editor" 1
+out=$(run_check "$BIN/dashes/godot-noa-linux" "$WORK/p_flag");             expect "single editor + double next to it (dash): project manager uses it" "$out" "opens it with the double precision editor" 1
+out=$(run_check "$BIN/alone/godot.linuxbsd.editor.x86_64" "$WORK/p_flag"); expect "single editor alone: says what is missing" "$out" "No double precision editor was found next to this one (looked for \"godot.linuxbsd.editor.double.x86_64\")" 1
+out=$(run_check "$BIN/dots/godot.linuxbsd.editor.double.x86_64" "$WORK/p_normal"); expect "double editor + normal next to it: project manager uses it" "$out" "The project manager opens it with the editor" 1
+out=$(run_check "$BIN/dots/godot.linuxbsd.editor.double.x86_64" "$WORK/p_flag"); expect "double editor, double project: stays" "$out" "opens it with" 0
 echo
 [ "$FAIL" = 0 ] && echo "all good" || echo "failures"
 exit $FAIL

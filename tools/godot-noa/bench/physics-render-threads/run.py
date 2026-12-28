@@ -139,9 +139,16 @@ def main():
         default=2,
         help="repeat a run up to N times when the window was not drawn every frame",
     )
-    ap.add_argument("--timeout", type=float, default=60.0)
+    ap.add_argument(
+        "--timeout",
+        type=float,
+        default=None,
+        help="seconds allowed on top of warmup + run for start-up, spawning the bodies and quitting; default 60 + 0.06 per body (300 s for 4000 bodies)",
+    )
     ap.add_argument("--out", default="", help="write all results as JSON to this file")
     args = ap.parse_args()
+    if args.timeout is None:
+        args.timeout = 60.0 + 0.06 * args.bodies
 
     runs = []
     for engine in args.engines.split(","):

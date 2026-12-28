@@ -39,6 +39,10 @@
 #include "scene/2d/physics/area_2d.h"
 #include "scene/2d/physics/collision_polygon_2d.h"
 #include "scene/2d/physics/collision_shape_2d.h"
+#include "scene/2d/physics/joints/damped_spring_joint_2d.h"
+#include "scene/2d/physics/joints/groove_joint_2d.h"
+#include "scene/2d/physics/joints/pin_joint_2d.h"
+#include "scene/2d/physics/physics_body_2d.h"
 #include "scene/2d/physics/rigid_body_2d.h"
 #include "scene/2d/physics/static_body_2d.h"
 #include "scene/3d/physics/area_3d.h"
@@ -1142,4 +1146,163 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 	}
 	result.body = body;
 	return result;
+}
+
+bool UnityPhysicsConverter::is_joint_2d(const String &p_type_name) {
+	return p_type_name == "HingeJoint2D" || p_type_name == "FixedJoint2D" || p_type_name == "SpringJoint2D" || p_type_name == "DistanceJoint2D" || p_type_name == "SliderJoint2D";
+}
+
+bool UnityPhysicsConverter::convert_joint_2d(const UnityYAML::Document &p_joint, const Vector2 &p_anchor_scale, const Space2D &p_space, Joint2DInfo &r_info) {
+	const Dictionary &d = p_joint.data;
+	const String &type = p_joint.type_name;
+	const real_t ppu = p_space.pixels_per_unit;
+	if (d.has("m_ConnectedRigidBody") && d["m_ConnectedRigidBody"].get_type() == Variant::DICTIONARY) {
+		Dictionary ref = d["m_ConnectedRigidBody"];
+		r_info.connected_body = UnityYAML::to_int(ref.get("fileID", 0));
+	}
+	const Vector2 anchor = UnityYAML::to_vector2(d.get("m_Anchor", Variant()), Vector2());
+	r_info.ppu = ppu;
+	r_info.connected_anchor = UnityYAML::to_vector2(d.get("m_ConnectedAnchor", Variant()), Vector2());
+	const Vector2 local = Vector2(anchor.x * p_anchor_scale.x, -anchor.y * p_anchor_scale.y) * ppu;
+	const bool no_collision = field_int(d, "m_EnableCollision", 0) == 0;
+	if (d.has("m_BreakForce") && !is_infinite_value(d["m_BreakForce"]) && field_float(d, "m_BreakForce", nullptr, 0.0) < 1e30) {
+		_warn(type + ": break force was not converted (joints do not break in Godot).");
+	}
+
+	if (type == "HingeJoint2D" || type == "FixedJoint2D") {
+		PinJoint2D *pin = memnew(PinJoint2D);
+		pin->set_name(type);
+		pin->set_position(local);
+		pin->set_node_a(NodePath(".."));
+		pin->set_exclude_nodes_from_collision(no_collision);
+		r_info.nodes.push_back(pin);
+		if (type == "HingeJoint2D") {
+			if (field_int(d, "m_UseLimits", 0) != 0) {
+				Dictionary lim = d.get("m_AngleLimits", Dictionary());
+				const double lo = field_float(lim, "m_LowerAngle", nullptr, 0.0);
+				const double hi = field_float(lim, "m_UpperAngle", nullptr, 0.0);
+				// Unity turns counter-clockwise, Godot's y axis points down: the sense changes.
+				pin->set_angular_limit_enabled(true);
+				pin->set_angular_limit_lower(Math::deg_to_rad(-hi));
+				pin->set_angular_limit_upper(Math::deg_to_rad(-lo));
+			}
+			if (field_int(d, "m_UseMotor", 0) != 0) {
+				Dictionary motor = d.get("m_Motor", Dictionary());
+				pin->set_motor_enabled(true);
+				pin->set_motor_target_velocity(Math::deg_to_rad(-field_float(motor, "m_MotorSpeed", nullptr, 0.0)));
+			}
+		} else {
+			// A second pin a little to the side takes the rotation away, like Unity's fixed joint.
+			PinJoint2D *second = memnew(PinJoint2D);
+			second->set_name("FixedJoint2D_B");
+			second->set_position(local + Vector2(ppu * 0.2, 0));
+			second->set_node_a(NodePath(".."));
+			second->set_exclude_nodes_from_collision(no_collision);
+			r_info.nodes.push_back(second);
+		}
+		return true;
+	}
+	if (type == "SpringJoint2D" || type == "DistanceJoint2D") {
+		DampedSpringJoint2D *spring = memnew(DampedSpringJoint2D);
+		spring->set_name(type);
+		spring->set_position(local);
+		spring->set_node_a(NodePath(".."));
+		spring->set_exclude_nodes_from_collision(no_collision);
+		r_info.nodes.push_back(spring);
+		r_info.kind = Joint2DInfo::KIND_SPRING;
+		r_info.rest_px = field_float(d, "m_Distance", nullptr, 1.0) * ppu;
+		if (type == "SpringJoint2D") {
+			r_info.frequency = field_float(d, "m_Frequency", nullptr, 1.0);
+			r_info.damping_ratio = field_float(d, "m_DampingRatio", nullptr, 0.0);
+		} else {
+			r_info.frequency = 0.0; // Rigid: the stiffest spring that stays stable.
+			r_info.damping_ratio = 1.0;
+			r_info.max_only = field_int(d, "m_MaxDistanceOnly", 0) != 0;
+			if (r_info.max_only) {
+				_warn("DistanceJoint2D with 'Max Distance Only' pushes as well as pulls (Godot has no rope joint).");
+			}
+		}
+		return true;
+	}
+	if (type == "SliderJoint2D") {
+		GrooveJoint2D *groove = memnew(GrooveJoint2D);
+		groove->set_name(type);
+		groove->set_position(local);
+		groove->set_exclude_nodes_from_collision(no_collision);
+		r_info.nodes.push_back(groove);
+		r_info.kind = Joint2DInfo::KIND_SLIDER;
+		r_info.angle_deg = field_float(d, "m_Angle", nullptr, 0.0);
+		r_info.use_limits = field_int(d, "m_UseLimits", 0) != 0;
+		Dictionary lim = d.get("m_TranslationLimits", Dictionary());
+		r_info.lower_px = r_info.use_limits ? field_float(lim, "m_LowerTranslation", nullptr, 0.0) * ppu : -50000.0;
+		r_info.upper_px = r_info.use_limits ? field_float(lim, "m_UpperTranslation", nullptr, 0.0) * ppu : 50000.0;
+		if (field_int(d, "m_UseMotor", 0) != 0) {
+			_warn("SliderJoint2D motor was not converted (Godot's groove joint has none).");
+		}
+		return true;
+	}
+	return false;
+}
+
+void UnityPhysicsConverter::finish_joint_2d(const Joint2DInfo &p_info, Node2D *p_owner, Node2D *p_connected, const Transform2D &p_owner_global, const Transform2D &p_connected_global) {
+	if (p_info.nodes.is_empty()) {
+		return;
+	}
+	Node2D *joint = p_info.nodes[0];
+	RigidBody2D *owner_body = Object::cast_to<RigidBody2D>(p_owner);
+	if (p_connected && !Object::cast_to<PhysicsBody2D>(p_connected)) {
+		_warn(String(joint->get_name()) + ": the connected Rigidbody is not a physics body; the joint is attached to the world.");
+		p_connected = nullptr;
+	}
+	if (!p_connected && p_info.connected_body != 0) {
+		_warn(String(joint->get_name()) + ": the connected Rigidbody was not found in this file; the joint is attached to the world.");
+	}
+	const real_t ppu = p_info.ppu;
+	const Vector2 anchor_a = p_owner_global.xform(joint->get_position());
+	// The anchor on the other body, in the world.
+	const Vector2 anchor_b = p_connected ? p_connected_global.xform(Vector2(p_info.connected_anchor.x, -p_info.connected_anchor.y) * ppu) : Vector2(p_info.connected_anchor.x, -p_info.connected_anchor.y) * ppu;
+
+	if (p_info.kind == Joint2DInfo::KIND_SLIDER) {
+		// Godot's groove belongs to body A; the body that slides is B. In Unity the owner slides along the line.
+		GrooveJoint2D *groove = Object::cast_to<GrooveJoint2D>(joint);
+		const Vector2 dir = Vector2(Math::cos(Math::deg_to_rad(p_info.angle_deg)), -Math::sin(Math::deg_to_rad(p_info.angle_deg)));
+		const Vector2 start = anchor_a + dir * p_info.lower_px;
+		const real_t rotation = Math::deg_to_rad(-p_info.angle_deg) - Math::PI / 2;
+		const Transform2D parent_inv = p_owner_global.affine_inverse();
+		joint->set_transform(Transform2D(rotation - p_owner_global.get_rotation(), parent_inv.xform(start)));
+		groove->set_length(p_info.upper_px - p_info.lower_px);
+		groove->set_initial_offset(-p_info.lower_px);
+		groove->set_node_a(p_connected ? joint->get_path_to(p_connected) : NodePath());
+		groove->set_node_b(NodePath(".."));
+		return;
+	}
+
+	if (p_connected) {
+		for (Node2D *n : p_info.nodes) {
+			if (PinJoint2D *pin = Object::cast_to<PinJoint2D>(n)) {
+				pin->set_node_b(pin->get_path_to(p_connected));
+			}
+		}
+	}
+	if (p_info.kind != Joint2DInfo::KIND_SPRING) {
+		return;
+	}
+	DampedSpringJoint2D *spring = Object::cast_to<DampedSpringJoint2D>(joint);
+	const Vector2 delta = anchor_b - anchor_a;
+	const real_t dist = MAX(delta.length(), 1.0);
+	// The spring runs along the joint's local y axis from anchor A to anchor B.
+	const Vector2 dir = delta.length() > CMP_EPSILON ? delta / dist : Vector2(0, 1);
+	const real_t rotation = dir.angle() - Math::PI / 2;
+	joint->set_transform(Transform2D(rotation - p_owner_global.get_rotation(), joint->get_position()));
+	spring->set_length(dist);
+	spring->set_rest_length(p_info.rest_px > 0 ? p_info.rest_px : dist);
+	spring->set_node_b(p_connected ? joint->get_path_to(p_connected) : NodePath());
+	// Unity gives frequency and damping ratio; the Godot spring wants stiffness and damping coefficient.
+	real_t m = owner_body ? owner_body->get_mass() : 1.0;
+	if (RigidBody2D *other = Object::cast_to<RigidBody2D>(p_connected)) {
+		m = (m * other->get_mass()) / (m + other->get_mass());
+	}
+	const real_t omega = Math::TAU * (p_info.frequency > 0 ? p_info.frequency : 6.0);
+	spring->set_stiffness(m * omega * omega);
+	spring->set_damping(2.0 * p_info.damping_ratio * m * omega);
 }

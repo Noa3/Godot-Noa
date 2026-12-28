@@ -259,7 +259,9 @@ def main():
     ap.add_argument("--summary", action="store_true")
     ap.add_argument("--dotnet", default="dotnet")
     ap.add_argument("--no-patch", action="store_true", help="leave whole scripts out instead of disabling single lines")
+    ap.add_argument("--errors", default="", help="write every compiler message that led to a disabled line or a left-out script to this JSON file")
     a = ap.parse_args()
+    seen = {}
     not_in_build = editor_and_test_scripts(a.project)
     excluded = dict(not_in_build)
     patched = {}
@@ -279,6 +281,9 @@ def main():
             # The game logs one warning per disabled statement when it starts (UnityBootstrap reads this file).
             with open(os.path.join(a.project, "unity_disabled_statements.json"), "w") as f:
                 json.dump(spans, f, indent=1, sort_keys=True)
+            if a.errors:
+                with open(a.errors, "w") as f:
+                    json.dump({"messages": seen, "left_out": left_out}, f, indent=1, sort_keys=True)
             print(
                 f"build succeeded, {len(not_in_build)} editor/test script(s) not in the build, {len(left_out)} script(s) left out, "
                 f"{sum(blanked.values())} line(s) disabled in {len(patched)} script(s)"
@@ -289,6 +294,8 @@ def main():
             if path in excluded:
                 continue
             lines = {e[0] for e in errs}
+            for e in errs:
+                seen[f"{path}:{e[0]}"] = f"{e[1]}: {e[2]}"
             now = patched.get(path, set())
             bad = (
                 any(e[1] in SYNTAX_CODES for e in errs)

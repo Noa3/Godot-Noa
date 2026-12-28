@@ -114,7 +114,8 @@ result["scripts"] = len(all_scripts)
 # 1. Compile.
 r = subprocess.run(
     [sys.executable, os.path.join(ROOT, "tools", "godot-noa", "unity_build_scripts.py"), out]
-    + (["--no-patch"] if a.no_patch else []),
+    + (["--no-patch"] if a.no_patch else [])
+    + ["--errors", os.path.join(out, "compile_errors.json")],
     capture_output=True,
     text=True,
     cwd=out,

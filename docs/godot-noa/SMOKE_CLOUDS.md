@@ -47,6 +47,17 @@ smoke.add_hole(impact_point, 1.2)
 - **Struktur.** Drei Maßstäbe Billows (groß, mittel, fein) rollen langsam gegeneinander (`wind`, `noise_speed`) und werden
   von einem langsamen Warp verbogen. Sie fressen die dünnen Ränder an (`erosion`) und lassen das Innere unregelmäßig dick
   (`billows`). Der Rand der Wolke ist weich gefüllt, dazu kommt das Rauschen: keine glatte Kugel.
+- **Rand.** Die Kontur ist keine glatte Kuppel (`edge_roughness`): ein grober Versatz entlang der Richtung von der Mitte nach
+  außen gibt Klumpen verschiedener Größe, am äußeren Rand lösen sich dünne, nach oben gezogene Fetzen. Am Boden kriecht eine
+  dünne Schicht nach außen (`base_spread`, nur wenn unter der Wolke ein Boden liegt), und der Rauch wird kurz vor Flächen weich
+  ausgeblendet, damit keine harte Linie entsteht. Der Rand wird nur dort berechnet, wo er hinkommen kann (eine Probe zuerst).
+- **Licht auf Flächen.** `surface_shadow`: für Flächen im Kasten (Boden, Wände) wird der Rauch zwischen Fläche und Sonne
+  beziehungsweise Lampen gemessen und die Fläche darunter abgedunkelt (eine schwarze Schicht unter dem Rauch, Gewicht je Licht =
+  seine Helligkeit an der Stelle, Umgebungslicht bleibt). Die Wolke wirft so einen Schatten auf den Boden, und eine Lampe hinter
+  der Wolke beleuchtet den Boden weniger. Der Schatten endet weich am Rand des gezeichneten Kastens.
+- **Abtastung.** Der Startversatz je Pixel kommt aus einer kleinen Blaurausch-Textur (64 x 64, beim Start im Code gerechnet): das
+  frühere Schachbrett-/Punktmuster ist weg, übrig ist feines Korn bei wenigen Schritten. Die feinste Rauschstufe und die Fetzen
+  werden nur genutzt, wenn der Schritt kurz genug ist (mehr `steps` = mehr Feinheit).
 - **Licht.** Lampen (Omni/Spot, die stärksten und nächsten, höchstens 4), die stärkste Sonne, Umgebungslicht aus dem
   Environment (Farbe und Stärke; bei Himmel als Quelle das gemischte Himmelsblau, zur Hälfte entsättigt), Farbe des Rauchs als
   Tönung. Alle Farben werden von sRGB nach linear umgerechnet (das hatte den Blitzfarbton zu Creme gebleicht). Das direkte Licht
@@ -76,11 +87,13 @@ oder ein Loch sich füllt. CPU: pro Physikschritt eine Runde über alle Zellen (
 die Reihenfolge. GPU: `steps` Proben je Pixel im Kasten, dazu je Lampe und Sonne `self_shadow_steps` Texturzugriffe. Der Rauch
 bricht bei 99 % Deckung ab, deshalb ist eine Kamera mitten im dichten Rauch billiger als am Rand. Mehrere Wolken kosten
 mehr: jede zeichnet ihren Kasten. `max_lamps`, `self_shadow_steps`, `steps` und `cell_size` sind die Stellschrauben.
+Der Flächenschatten kostet nur Pixel, deren Fläche im Kasten liegt (sechs Proben je Licht). `tests/smoke_clouds/measure_steps.sh`
+misst 32, 48 und 64 Schritte, mit und ohne die neuen Randeffekte (`--rough=0 --spread=0 --surf=0` ist der alte Stand).
 
 ## Grenzen (Stufe 1)
 
-- Der Rauch dimmt das Licht nicht, das hinter ihm auf Flächen fällt; ein Blitz im Rauch beleuchtet die Wände dahinter wie ohne
-  Rauch.
+- Der Flächenschatten gilt nur für Flächen im gezeichneten Kasten um die Wolke und endet dort weich: ein langer Schatten bei tiefer
+  Sonne reicht nicht darüber hinaus. Er ist eine Annäherung (sechs Proben je Licht), keine Schattenkarte.
 - Die Zellen sind grob (0,4 m): Löcher von Schüssen sind Kugeln dieser Größe; feine Tunnel kommen in Stufe 2.
 - Der Kasten der Wolke ist fest (Weltachsen, Drehung und Skalierung des Knotens zählen nicht); die Wolke bewegt sich nicht mit
   dem Knoten.

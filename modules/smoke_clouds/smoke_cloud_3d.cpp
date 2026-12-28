@@ -33,6 +33,7 @@
 #include "core/config/engine.h"
 #include "core/io/image.h"
 #include "core/object/class_db.h"
+#include "core/templates/sort_array.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
@@ -55,6 +56,7 @@ render_mode unshaded, blend_mix, cull_front, depth_test_disabled, depth_draw_nev
 
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler3D grid : filter_linear, repeat_disable;
+uniform sampler2D blue_noise : filter_nearest, repeat_enable; // 64 x 64, evenly spread values without a visible pattern.
 uniform vec3 grid_center = vec3(0.0);
 uniform vec3 grid_size = vec3(10.0);
 uniform vec3 smoke_color = vec3(0.72, 0.74, 0.78);
@@ -62,6 +64,10 @@ uniform float density = 2.5; // Per meter in a full cell.
 uniform float opacity = 1.0; // Goes down to 0 while the cloud fades out.
 uniform float erosion = 0.6;
 uniform float billows = 0.45; // How much the billows thin out the inside of the cloud.
+uniform float edge_roughness = 0.6; // Lumps of different size and loose wisps at the edge.
+uniform float base_spread = 0.5; // A thin layer that creeps out along the floor.
+uniform float surface_shadow = 0.8; // How much the smoke dims the light on surfaces in and behind it.
+uniform float base_y = -1e6; // Height of the floor under the cloud; very low if the cloud floats.
 uniform vec3 shade_color = vec3(0.79, 0.9, 1.0);
 uniform float noise_scale = 0.8;
 uniform float noise_speed = 0.15;
@@ -116,15 +122,16 @@ float value_noise(vec3 x) {
 }
 
 // Three scales of billows that roll slowly against each other, bent a little by a slow warp so that no feature looks like a grid.
-// Returns 0 to 1, with more contrast than plain noise. The time is a parameter: helper functions cannot read TIME.
-float billow_noise(vec3 pw, float t) {
+// Returns 0 to 1, with more contrast than plain noise. The time is a parameter: helper functions cannot read TIME. Detail 0 to 1 is how
+// much of the finest octave is used: with long steps it would only show up as grain.
+float billow_noise(vec3 pw, float t, float detail) {
 	vec3 p = pw * noise_scale;
 	vec3 w = vec3(value_noise(p * 0.7 + vec3(0.0, t * 1.3, 0.0)), value_noise(p * 0.7 + vec3(31.7, t * 0.9, 11.3)), value_noise(p * 0.7 + vec3(7.1, 53.9, t * 1.1)));
 	p += (w - 0.5) * 0.9;
 	float a = value_noise(p * 0.55 + wind * t);
 	float b = value_noise(p * 1.35 - wind * (t * 1.7) + 13.7);
 	float c = value_noise(p * 2.4 + vec3(t * 0.8, -t * 0.6, t * 0.5) + 5.3);
-	float n = 0.52 * a + 0.32 * b + 0.16 * c;
+	float n = 0.52 * a + 0.32 * b + 0.16 * mix(0.5, c, detail); // The finest octave only where the steps are short enough to see it.
 	return clamp((n - 0.5) * 2.4 + 0.5, 0.0, 1.0);
 }
 
@@ -196,7 +203,7 @@ float smoke_shadow(vec3 pw, vec3 toward_light_world, float len, float jit) {
 	}
 	tau *= density;
 
-	float through = max(exp(-tau), 0.22 * exp(-tau * 0.3));
+	float through = max(exp(-tau), 0.15 * exp(-tau * 0.3));
 	return mix(1.0, through, self_shadow_strength);
 }
 
@@ -231,6 +238,34 @@ float map_shadow_lamp(int light, vec3 position, bool is_spot) {
 }
 #endif
 
+// How much of the light of lamp j reaches a point (range and spot cone), without any shadow.
+float lamp_attenuation(int j, vec3 lamp_view_position, vec3 lamp_view_direction, vec3 pv) {
+	vec3 to_lamp = lamp_view_position - pv;
+	float dist = length(to_lamp);
+	vec3 ld = to_lamp / max(dist, 0.0001);
+	float nd = dist * lamp_pos[j].w;
+	nd *= nd;
+	nd *= nd;
+	nd = max(1.0 - nd, 0.0);
+	float att = nd * nd * pow(max(dist, 0.5), -lamp_extra[j].y);
+	if (lamp_dir[j].w > -1.5) {
+		float scos = max(dot(-ld, lamp_view_direction), lamp_dir[j].w);
+		float rim = max(0.0001, (1.0 - scos) / (1.0 - lamp_dir[j].w));
+		att *= 1.0 - pow(rim, lamp_extra[j].x);
+	}
+	return att;
+}
+
+// How much light is left after the smoke between a point and a light (the smoke of the whole cloud, not only a short stretch).
+float smoke_through(vec3 pw, vec3 toward_light_world, float len, float jit) {
+	float tau = 0.0;
+	for (int i = 0; i < 6; i++) {
+		float u = (float(i) + 0.5 + (fract(jit + float(i) * 0.7548777) - 0.5) * 0.5) / 6.0;
+		tau += grid_at(pw + toward_light_world * (len * u * u)) * (2.0 * u / 6.0) * len;
+	}
+	return max(exp(-tau * density), 0.1);
+}
+
 // Unit box from -0.5 to 0.5 on every axis.
 bool shape_interval(vec3 o, vec3 d, out vec2 range_t) {
 	range_t = vec2(0.0); // Set first: an out parameter that is only set after an early return makes invalid SPIR-V in some compilers.
@@ -251,20 +286,22 @@ void fragment() {
 	if (!shape_interval(v_o, d, range_t)) {
 		discard;
 	}
+	float scene_d = scene_distance(SCREEN_UV, INV_PROJECTION_MATRIX);
 	float t0 = max(range_t.x, 0.0);
-	float t1 = min(range_t.y, scene_distance(SCREEN_UV, INV_PROJECTION_MATRIX));
+	float t1 = min(range_t.y, scene_d);
 	if (t1 <= t0) {
 		discard;
 	}
 
 	int count = clamp(steps, 4, 96);
 	float dt = (t1 - t0) / float(count);
-	float jitter = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+	float jitter = texelFetch(blue_noise, ivec2(FRAGCOORD.xy) & ivec2(63), 0).r;
 	vec3 sun_world = normalize(sun_direction);
 	vec3 sun_view = normalize((VIEW_MATRIX * vec4(sun_world, 0.0)).xyz);
 	bool sun_on = dot(sun_light, vec3(1.0)) > 0.0;
 	float sun_phase = 1.1 * smoke_phase(dot(sun_view, dv));
 	float roll_time = TIME * noise_speed;
+	float detail = 1.0 - smoothstep(0.2, 0.6, dt * noise_scale * 2.4);
 
 	int lamps = clamp(lamp_count, 0, 4);
 	vec3 lamp_view_pos[4];
@@ -284,15 +321,49 @@ void fragment() {
 		float t = t0 + (float(i) + jitter) * dt;
 		vec3 pv = dv * t;
 		vec3 pw = (INV_VIEW_MATRIX * vec4(pv, 1.0)).xyz;
-		float raw = grid_at(pw);
+		// Where the cloud ends, the edge is made of lumps of different size, loose wisps and a thin layer along the floor. The
+		// probe finds out cheaply whether any of that can be here, before the noise is worked out.
+		vec3 outward = normalize(pw - grid_center + vec3(0.0001));
+		float low = 1.0 - smoothstep(0.05, 0.6, pw.y - base_y);
+		vec3 hdir = normalize(vec3(outward.x, 0.0, outward.z) + vec3(0.0001, 0.0, 0.0001));
+		float probe = max(grid_at(pw), grid_at(pw - outward * (0.5 + edge_roughness)));
+		if (base_spread > 0.0 && low > 0.0) {
+			probe = max(probe, grid_at(vec3(pw.x, base_y + 0.35, pw.z) - hdir * 1.5));
+		}
+		if (probe < 0.004) {
+			continue;
+		}
+		float lump = 0.0;
+		if (edge_roughness > 0.0) {
+			vec3 pl = pw * noise_scale + wind * (roll_time * 0.5);
+			lump = edge_roughness * ((value_noise(pl * 0.45) - 0.5) * 2.0 + (value_noise(pl * 1.2 + 7.7) - 0.5));
+		}
+		vec3 pg = pw - outward * lump;
+		float raw = grid_at(pg);
+		if (edge_roughness > 0.0 && raw < 0.7) {
+			float gin = grid_at(pg - outward * 0.9);
+			// Only at the outer edge of the cloud: smoke on the far side as well means a hole, which stays open.
+			if (gin > 0.05 && grid_at(pg + outward * 0.9) < 0.05) {
+				// Wisps: noise stretched along the height, so that the filaments reach up and out.
+				float wn = value_noise(vec3(pw.x, pw.y * 0.45, pw.z) * (noise_scale * 2.0) + vec3(0.0, -roll_time * 2.5, 0.0) + 21.0);
+				raw = max(raw, gin * 0.65 * min(1.0, edge_roughness * 1.6) * smoothstep(0.45, 0.8, wn));
+			}
+		}
+		if (base_spread > 0.0 && low > 0.0) {
+			float gs = grid_at(vec3(pw.x, base_y + 0.35, pw.z) - hdir * 1.5);
+			raw = max(raw, base_spread * 0.55 * gs * low);
+		}
 		if (raw < 0.004) {
 			continue;
 		}
 		// The structure: billows eat into the thin edges and thin out the inside here and there.
-		float shape = billow_noise(pw, roll_time);
+		float shape = billow_noise(pw, roll_time, detail);
 		float core = clamp((raw - erosion * (1.0 - shape)) / max(1.0 - erosion, 0.05), 0.0, 1.0);
 		core *= mix(1.0 - billows, 1.0, shape);
 		float dens = core * density * opacity;
+		if (scene_d < range_t.y) {
+			dens *= smoothstep(0.0, 0.35, scene_d - t); // No hard line where the smoke meets a floor or a wall.
+		}
 		if (dens <= 0.0) {
 			continue;
 		}
@@ -301,9 +372,10 @@ void fragment() {
 		// Ambient light is blocked by the smoke around a point (up, and outward from the middle of the cloud): the inside is darker.
 		vec3 amb = ambient_light;
 		if (self_shadow_steps > 0) {
-			vec3 outward = normalize(pw - grid_center + vec3(0.0001));
-			float tau_ao = grid_at(pw + outward * 0.9) + grid_at(pw + outward * 1.9) + grid_at(pw + vec3(0.0, 1.2, 0.0));
-			amb *= mix(1.0, exp(-tau_ao * density * 0.35), 0.75 * self_shadow_strength);
+			float tau_ao = grid_at(pw + outward * 0.9) + grid_at(pw + outward * 1.9) + grid_at(pw + vec3(0.0, 1.0, 0.0)) + grid_at(pw + vec3(0.0, 2.2, 0.0));
+			amb *= mix(1.0, exp(-tau_ao * density * 0.3), 0.85 * self_shadow_strength);
+			// The sky lights the top of the cloud, the ground the bottom (darker).
+			amb *= mix(1.0, mix(0.55, 1.0, outward.y * 0.5 + 0.5), self_shadow_strength);
 		}
 		vec3 direct = vec3(0.0);
 		if (sun_on) {
@@ -312,30 +384,21 @@ void fragment() {
 				vis *= map_shadow_sun(sun_map, pv);
 			}
 			// The side of a billow that faces the light is brighter than the side that faces away.
-			float relief = clamp(1.0 + 1.8 * (billow_light(pw, roll_time) - billow_light(pw + sun_world * 0.6, roll_time)), 0.35, 1.5);
+			float relief = clamp(1.0 + 2.2 * (billow_light(pw, roll_time) - billow_light(pw + sun_world * 0.6, roll_time)), 0.3, 1.6);
 			direct += sun_light * (sun_phase * vis * mix(1.0, relief, self_shadow_strength));
 		}
 		for (int j = 0; j < lamps; j++) {
 			vec3 to_lamp = lamp_view_pos[j] - pv;
 			float dist = length(to_lamp);
 			vec3 ld = to_lamp / max(dist, 0.0001);
-			float nd = dist * lamp_pos[j].w;
-			nd *= nd;
-			nd *= nd;
-			nd = max(1.0 - nd, 0.0);
-			float att = nd * nd * pow(max(dist, 0.5), -lamp_extra[j].y);
-			if (lamp_dir[j].w > -1.5) {
-				float scos = max(dot(-ld, lamp_view_dir[j]), lamp_dir[j].w);
-				float rim = max(0.0001, (1.0 - scos) / (1.0 - lamp_dir[j].w));
-				att *= 1.0 - pow(rim, lamp_extra[j].x);
-			}
+			float att = lamp_attenuation(j, lamp_view_pos[j], lamp_view_dir[j], pv);
 			if (att > 0.002) {
 				vec3 ld_world = normalize(lamp_pos[j].xyz - pw);
 				float vis = smoke_shadow(pw, ld_world, min(dist * 0.97, self_shadow_length), fract(jit + 0.37 * float(j + 1)));
 				if (use_maps) {
 					vis *= map_shadow_lamp(lamp_map[j], pv, lamp_dir[j].w > -1.5);
 				}
-				float relief = clamp(1.0 + 1.8 * (billow_light(pw, roll_time) - billow_light(pw + ld_world * 0.6, roll_time)), 0.35, 1.5);
+				float relief = clamp(1.0 + 2.2 * (billow_light(pw, roll_time) - billow_light(pw + ld_world * 0.6, roll_time)), 0.3, 1.6);
 				direct += lamp_color[j].rgb * (att * smoke_phase(dot(ld, dv)) * vis * mix(1.0, relief, self_shadow_strength));
 			}
 		}
@@ -352,13 +415,41 @@ void fragment() {
 	}
 
 	float raw_alpha = 1.0 - trans;
-	vec3 smoke_out = scatter / max(raw_alpha, 0.0001);
+
+	// The smoke also dims the light that reaches the surfaces in it and behind it: a floor under the cloud is in its shadow. The
+	// darkening is a black layer under the smoke; the weights are the brightness of every light at that point.
+	float dark_a = 0.0;
+	if (surface_shadow > 0.0 && scene_d < range_t.y - 0.001 && scene_d > t0) {
+		vec3 pvh = dv * scene_d;
+		vec3 pwh = (INV_VIEW_MATRIX * vec4(pvh, 1.0)).xyz;
+		float w_sum = dot(ambient_light, vec3(0.3333));
+		float w_lit = w_sum;
+		if (sun_on) {
+			float ws = dot(sun_light, vec3(0.3333));
+			w_sum += ws;
+			w_lit += ws * smoke_through(pwh, sun_world, 10.0, jitter);
+		}
+		for (int j = 0; j < lamps; j++) {
+			float wl = dot(lamp_color[j].rgb, vec3(0.3333)) * lamp_attenuation(j, lamp_view_pos[j], lamp_view_dir[j], pvh);
+			if (wl > 0.0005) {
+				vec3 to_lamp_world = lamp_pos[j].xyz - pwh;
+				float dl = length(to_lamp_world);
+				w_sum += wl;
+				w_lit += wl * smoke_through(pwh, to_lamp_world / max(dl, 0.0001), min(dl * 0.97, 10.0), fract(jitter + 0.37 * float(j + 1)));
+			}
+		}
+		vec3 pb = v_o + d * scene_d;
+		float inside = smoothstep(0.0, 0.12, 0.5 - max(abs(pb.x), abs(pb.z)));
+		dark_a = clamp(1.0 - w_lit / max(w_sum, 0.0001), 0.0, 1.0) * surface_shadow * inside;
+	}
+	float out_alpha = raw_alpha + (1.0 - raw_alpha) * dark_a;
+	vec3 smoke_out = scatter / max(out_alpha, 0.0001);
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 	// The Compatibility renderer reads the colour of an unshaded surface as sRGB; the light was worked out in linear space.
 	smoke_out = mix(smoke_out * 12.92, 1.055 * pow(smoke_out, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), smoke_out));
 #endif
 	ALBEDO = smoke_out;
-	ALPHA = raw_alpha;
+	ALPHA = out_alpha;
 }
 )";
 
@@ -368,6 +459,61 @@ struct SmokeLampLess {
 		return p_a.score > p_b.score;
 	}
 };
+
+// A 64 x 64 noise that has no low frequencies (blue noise, made by high-pass filtering white noise and spreading the result evenly),
+// so that the jitter of neighboring pixels never lines up into a checker or a hatch pattern.
+static Ref<ImageTexture> make_blue_noise() {
+	const int n = 64;
+	Vector<float> value;
+	value.resize(n * n);
+	uint32_t seed = 2463534242u;
+	for (int i = 0; i < n * n; i++) {
+		seed ^= seed << 13;
+		seed ^= seed >> 17;
+		seed ^= seed << 5;
+		value.write[i] = float(seed & 0xffffff) / float(0x1000000);
+	}
+	Vector<float> filtered;
+	filtered.resize(n * n);
+	Vector<int> order;
+	order.resize(n * n);
+	for (int pass = 0; pass < 3; pass++) {
+		for (int y = 0; y < n; y++) {
+			for (int x = 0; x < n; x++) {
+				float sum = 0.0f;
+				float weight = 0.0f;
+				for (int dy = -3; dy <= 3; dy++) {
+					for (int dx = -3; dx <= 3; dx++) {
+						const float w = Math::exp(-float(dx * dx + dy * dy) / (2.0f * 1.5f * 1.5f));
+						sum += w * value[((y + dy + n) % n) * n + (x + dx + n) % n];
+						weight += w;
+					}
+				}
+				filtered.write[y * n + x] = value[y * n + x] - sum / weight;
+			}
+		}
+		for (int i = 0; i < n * n; i++) {
+			order.write[i] = i;
+		}
+		struct ByValue {
+			const float *v;
+			bool operator()(int p_a, int p_b) const { return v[p_a] < v[p_b]; }
+		};
+		SortArray<int, ByValue> sorter;
+		sorter.compare.v = filtered.ptr();
+		sorter.sort(order.ptrw(), n * n);
+		for (int i = 0; i < n * n; i++) {
+			value.write[order[i]] = (float(i) + 0.5f) / float(n * n);
+		}
+	}
+	Vector<uint8_t> bytes;
+	bytes.resize(n * n);
+	for (int i = 0; i < n * n; i++) {
+		bytes.write[i] = uint8_t(CLAMP(value[i] * 255.0f + 0.5f, 0.0f, 255.0f));
+	}
+	Ref<Image> image = Image::create_from_data(n, n, false, Image::FORMAT_R8, bytes);
+	return ImageTexture::create_from_image(image);
+}
 
 void SmokeCloud3D::cleanup() {
 	shader.unref();
@@ -410,6 +556,9 @@ void SmokeCloud3D::_push_parameters() {
 	material->set_shader_parameter("density", density);
 	material->set_shader_parameter("erosion", erosion);
 	material->set_shader_parameter("billows", billows);
+	material->set_shader_parameter("edge_roughness", edge_roughness);
+	material->set_shader_parameter("base_spread", base_spread);
+	material->set_shader_parameter("surface_shadow", surface_shadow);
 	const Color linear_shade = shade_color.srgb_to_linear();
 	material->set_shader_parameter("shade_color", Vector3(linear_shade.r, linear_shade.g, linear_shade.b));
 	material->set_shader_parameter("noise_scale", noise_scale);
@@ -909,13 +1058,37 @@ void SmokeCloud3D::_upload() {
 	}
 	grid_texture->update(slices);
 	texture_dirty = false;
+	// A floor under the cloud: most of the lowest occupied cells sit on a wall cell. Then a thin layer may creep out along it.
+	float floor_y = -1e6f;
+	if (occupied_max.x >= 0 && occupied_min.y > 0) {
+		int bottom = 0;
+		int on_floor = 0;
+		for (int z = occupied_min.z; z <= occupied_max.z; z++) {
+			for (int x = occupied_min.x; x <= occupied_max.x; x++) {
+				const int i = _index(x, occupied_min.y, z);
+				if (cells[i] > 0.1f && voxel_state[i] != 2) {
+					bottom++;
+					if (voxel_state[i - dims.x] == 2) {
+						on_floor++;
+					}
+				}
+			}
+		}
+		if (bottom > 0 && on_floor * 10 >= bottom * 4) {
+			floor_y = grid_origin.y + float(occupied_min.y) * voxel;
+		}
+	}
+	if (material.is_valid()) {
+		material->set_shader_parameter("base_y", floor_y);
+	}
 	// Only the box around the smoke is drawn and marched: the steps are spent on the smoke, not on the empty rest of the grid.
 	if (mesh_instance && running) {
 		if (occupied_max.x < 0) {
 			mesh_instance->set_visible(false);
 		} else {
-			const Vector3 lo = grid_origin + (Vector3(occupied_min) - Vector3(1.5f, 1.5f, 1.5f)) * voxel;
-			const Vector3 hi = grid_origin + (Vector3(occupied_max) + Vector3(2.5f, 2.5f, 2.5f)) * voxel;
+			// The edge of the cloud is drawn rough and with wisps, and a thin layer creeps out along the floor: more room around it.
+			const Vector3 lo = grid_origin + (Vector3(occupied_min) - Vector3(3.5f, 1.5f, 3.5f)) * voxel;
+			const Vector3 hi = grid_origin + (Vector3(occupied_max) + Vector3(4.5f, 3.5f, 4.5f)) * voxel;
 			const Vector3 box_lo = lo.max(grid_origin);
 			const Vector3 box_hi = hi.min(grid_origin + grid_extent);
 			mesh_instance->set_global_transform(Transform3D(Basis::from_scale(box_hi - box_lo), (box_lo + box_hi) * 0.5f));
@@ -1046,6 +1219,7 @@ void SmokeCloud3D::start() {
 	grid_texture.instantiate();
 	grid_texture->create(Image::FORMAT_R8, dims.x, dims.y, dims.z, false, slices);
 	material->set_shader_parameter("grid", grid_texture);
+	material->set_shader_parameter("blue_noise", make_blue_noise());
 	material->set_shader_parameter("grid_center", grid_center);
 	material->set_shader_parameter("grid_size", grid_extent);
 	mesh_instance->set_global_transform(Transform3D(Basis::from_scale(grid_extent), grid_center));
@@ -1187,6 +1361,9 @@ SMOKE_SETTER_REF(color, Color, p_value)
 SMOKE_SETTER(density, float, MAX(p_value, 0.0f))
 SMOKE_SETTER(erosion, float, CLAMP(p_value, 0.0f, 0.95f))
 SMOKE_SETTER(billows, float, CLAMP(p_value, 0.0f, 0.95f))
+SMOKE_SETTER(edge_roughness, float, CLAMP(p_value, 0.0f, 1.0f))
+SMOKE_SETTER(base_spread, float, CLAMP(p_value, 0.0f, 1.0f))
+SMOKE_SETTER(surface_shadow, float, CLAMP(p_value, 0.0f, 1.0f))
 SMOKE_SETTER_REF(shade_color, Color, p_value)
 SMOKE_SETTER(noise_scale, float, MAX(p_value, 0.02f))
 SMOKE_SETTER(noise_speed, float, CLAMP(p_value, 0.0f, 2.0f))
@@ -1227,6 +1404,9 @@ void SmokeCloud3D::_bind_methods() {
 	SMOKE_BIND(density)
 	SMOKE_BIND(erosion)
 	SMOKE_BIND(billows)
+	SMOKE_BIND(edge_roughness)
+	SMOKE_BIND(base_spread)
+	SMOKE_BIND(surface_shadow)
 	SMOKE_BIND(shade_color)
 	SMOKE_BIND(noise_scale)
 	SMOKE_BIND(noise_speed)
@@ -1258,6 +1438,9 @@ void SmokeCloud3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "density", PROPERTY_HINT_RANGE, "0,10,0.01,or_greater"), "set_density", "get_density");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "erosion", PROPERTY_HINT_RANGE, "0,0.95,0.01"), "set_erosion", "get_erosion");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "billows", PROPERTY_HINT_RANGE, "0,0.95,0.01"), "set_billows", "get_billows");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "edge_roughness", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_edge_roughness", "get_edge_roughness");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "base_spread", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_base_spread", "get_base_spread");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "surface_shadow", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_surface_shadow", "get_surface_shadow");
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "shade_color", PROPERTY_HINT_COLOR_NO_ALPHA), "set_shade_color", "get_shade_color");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "noise_scale", PROPERTY_HINT_RANGE, "0.02,5,0.01,or_greater"), "set_noise_scale", "get_noise_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "noise_speed", PROPERTY_HINT_RANGE, "0,2,0.01"), "set_noise_speed", "get_noise_speed");

@@ -63,6 +63,16 @@ public:
 		bool delta = false;
 	};
 
+	// Set by modules/texture_transform when the build carries it (nullptr otherwise).
+	struct TextureTransformEncoder {
+		int (*kind_for_format)(int p_image_format) = nullptr; // 0 = this format is not transformed.
+		uint32_t (*block_bytes)(int p_kind) = nullptr;
+		// Encodes whole blocks into a chunk (first byte: 0 = plain Zstandard frame follows, 1 = transformed).
+		bool (*encode)(int p_kind, const uint8_t *p_in, size_t p_blocks, int p_zstd_level, Vector<uint8_t> &r_chunk) = nullptr;
+		int version = 0; // Part of the cache key.
+	};
+	static TextureTransformEncoder texture_transform_encoder;
+
 	typedef Error (*SaveFileFunction)(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const SaveFileInfo &p_info, const Vector<uint8_t> &p_data);
 	typedef Error (*RemoveFileFunction)(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const String &p_path);
 	typedef Error (*SaveSharedObjectFunction)(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const SharedObject &p_so);
@@ -125,6 +135,7 @@ public:
 			Vector<uint8_t> stored; // Header + Zstandard data when compressed is true.
 			bool compressed = false;
 			bool cached = false;
+			bool transform = false; // Texture transform tier (method 4) wanted for this file.
 			int level = 19;
 			String cache_dir;
 		};
@@ -135,7 +146,7 @@ public:
 	static bool _store_header(Ref<FileAccess> p_fd, bool p_enc, bool p_sparse, uint64_t &r_file_base_ofs, uint64_t &r_dir_base_ofs, const String &p_salt);
 	static bool _wants_compression(const Ref<EditorExportPreset> &p_preset, const String &p_path, int64_t p_size);
 	static void _compress_pending_file(void *p_userdata, uint32_t p_index);
-	static Vector<int64_t> _plan_chunks(const String &p_path, const Vector<uint8_t> &p_data);
+	static Vector<int64_t> _plan_chunks(const String &p_path, const Vector<uint8_t> &p_data, int p_kind = 0, Vector<uint8_t> *r_kinds = nullptr);
 	static Error _write_pack_entry(const Ref<EditorExportPreset> &p_preset, PackData *pd, const SaveFileInfo &p_info, const String &p_simplified_path, const Vector<uint8_t> &p_data, const Vector<uint8_t> *p_stored);
 	static Error _flush_pending_compression(const Ref<EditorExportPreset> &p_preset, PackData *pd);
 	void _report_pack_sizes(const PackData &p_pack_data);

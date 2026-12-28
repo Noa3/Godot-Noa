@@ -151,6 +151,8 @@ public:
 	static constexpr int RT_PARAM_VOLUMETRIC_FOG_SAMPLING = 22; // RSE::EnvironmentVolumetricFogSampling.
 	static constexpr int RT_PARAM_LIGHT_REUSE_PARITY = 23; // Frame parity of the light reservoir images.
 	static constexpr int RT_PARAM_BURLEY_ENERGY = 28; // 1 = rendering/shading/burley_diffuse/energy_conserving.
+	static constexpr int RT_PARAM_MAX_DIFFUSE_BOUNCES = 29; // rendering/pathtracing/max_diffuse_bounces.
+	static constexpr int RT_PARAM_DIFFUSE_TRANSMISSION = 30; // 1 = rendering/pathtracing/diffuse_transmission.
 	static constexpr int RT_PARAM_BACKGROUND_COLOR = 24; // rgb + a = 1 when the visible background is a plain colour (not the sky).
 	// Which path vertices receive decals (rendering/pathtracing/decals). Must match RT_DECAL_MODE_* in GLSL.
 	enum RTDecalMode {

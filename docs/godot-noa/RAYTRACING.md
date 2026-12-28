@@ -196,6 +196,15 @@ Ray tracing (preview) uses one sample per pixel and at most `rendering/raytracin
 
 A surface with backlight, subsurface scattering or transmittance lit from behind used to shadow itself: the shadow ray hit the object's own back face. Now the ray starts `RT_TRANSLUCENT_THICKNESS` (5 cm, `raytracing_lights_inc.glsl`) inside the object, so parts thinner than that (leaves, ears, wax candles, a 2 cm plate) let the light through and thicker ones still block it. The raster has the same effect only for transmittance (thickness from the shadow map); with sun shadows its backlight and plain subsurface give 0 on a plate, the path tracer is brighter there on purpose.
 
+## Light through leaves and more matte bounces
+
+Two project settings, both for the path tracer:
+
+- `rendering/pathtracing/max_diffuse_bounces` (1 to 7, default 2): how many matte bounces a path may take. The environment's max bounces only ever limited mirror-like bounces. Forests and interiors get most of their light over more than two matte surfaces; raise it to 4 or more there (costs time).
+- `rendering/pathtracing/diffuse_transmission` (default off, so existing projects keep their look): indirect light (sky, bounced light) passes through surfaces that have `BACKLIGHT` or a transmittance, tinted by their albedo. Without it only direct lights shine through a leaf (see "Light through thin objects"); the sky and the light bouncing around never reach the underside, so crowns are dark inside and the ground below is too dark. With it, a path that hits a backlit leaf leaves on the far side with probability about `T / (T + R)` (T from backlight or transmittance, R from diffuse and specular) and carries the albedo, so light under a green leaf is green. Grass, cloth and paper work the same. Skin keeps its own subsurface model and is excluded.
+
+Check: `tools/godot-noa/raytracing_leaf_check.gd` (leaf plane under a sky, brightness below it with transmission off, on, and with 2 or 4 diffuse bounces).
+
 ## Derivatives in custom shaders (`dFdx`, `dFdy`, `fwidth`)
 
 Path tracing runs spatial shaders as closest-hit shaders, where screen-space derivatives do not exist

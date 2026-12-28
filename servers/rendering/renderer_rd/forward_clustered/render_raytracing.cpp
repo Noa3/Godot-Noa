@@ -5929,6 +5929,8 @@ RID RenderRaytracing::update_uniform_set(RTViewportState *p_state, const RenderD
 		for (int i = 0; i < 4; i++) {
 			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_BACKGROUND_COLOR + i] = p_state->background_color[i];
 		}
+		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_MAX_DIFFUSE_BOUNCES] = float(CLAMP(int(GLOBAL_GET_CACHED(int, "rendering/pathtracing/max_diffuse_bounces")), 1, 7));
+		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_DIFFUSE_TRANSMISSION] = bool(GLOBAL_GET_CACHED(bool, "rendering/pathtracing/diffuse_transmission")) ? 1.0f : 0.0f;
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_BURLEY_ENERGY] = bool(GLOBAL_GET("rendering/shading/burley_diffuse/energy_conserving")) ? 1.0f : 0.0f;
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_LIGHT_REUSE_PARITY] = float(p_state->frame_counter & 1u);
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_FRAME_INDEX] = float(p_state->frame_counter++);

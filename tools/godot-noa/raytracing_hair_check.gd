@@ -4,17 +4,20 @@
 # PT/raster ratio per row. Rows:
 #   band_front / band_back / band_side   one wide ribbon, light from the camera side, from behind (transmission lobe), from the side
 #   band_tilted                          the same ribbon turned around its axis (azimuth terms)
-#   thin_1 .. thin_128                   N coincident, much thinner than a pixel strands (min_width_pixels widens them and makes
-#                                        them see-through by the same ratio): shows how many overlapping see-through layers PT keeps
+#   cov_100 .. cov_10                    one strand of coverage 1, 0.5, 0.25, 0.1 (pt/raster should stay 1 for all)
+#   thin_1 .. thin_128                   N much thinner than a pixel strands at random positions over the patch (min_width_pixels widens them and makes
+#                                        them see-through by the same ratio): the expected coverage must agree
 #   leak                                 a ribbon behind a blocker with shadow_leak 0.5 (the leak must let half the light through)
 #
 # godot --rendering-driver vulkan --path <project with rendering/raytracing/enabled=true> -s raytracing_hair_check.gd -- --shader=res://strand_hair.gdshader
+#
+# --denoiser=none|builtin|dlss (default none) picks the path tracer denoiser; rows are the mean of 48 frames at 4 spp.
 #
 # --shader=<path> is the StrandHairMaterial shader (tests/hair_strands/strand_hair.gdshader in the hair strand branch); it must
 # contain render_mode rt_strand_hair for PT to use the lobe. Each row waits until get_rendering_not_ready_reasons() is 0.
 extends SceneTree
 
-const ROWS := ["band_front", "band_back", "band_side", "band_tilted", "thin_1", "thin_8", "thin_32", "thin_128", "leak"]
+const ROWS := ["band_front", "band_back", "band_side", "band_tilted", "thin_1", "thin_8", "thin_32", "thin_128", "cov_100", "cov_50", "cov_25", "cov_10", "leak"]
 
 var _shader: Shader
 var _step := 0
@@ -22,6 +25,9 @@ var _phase_frames := 0
 var _root3d: Node3D
 var _light: DirectionalLight3D
 var _results := {}
+var _frame_sum := 0.0
+var _frame_count := 0
+const AVERAGE_FRAMES := 48
 
 func _initialize() -> void:
 	var path := "res://strand_hair.gdshader"
@@ -46,6 +52,15 @@ func _initialize() -> void:
 	we.environment = Environment.new()
 	we.environment.background_mode = Environment.BG_COLOR
 	we.environment.background_color = Color(0, 0, 0)
+	# Stochastic strand coverage is sparse noise on thin strands: measure it without a denoiser by default (the denoiser can
+	# remove sub-pixel lines), over several frames. --denoiser=builtin|dlss shows what a denoiser does to them.
+	we.environment.pathtracing_samples_per_pixel = 4
+	we.environment.pathtracing_denoiser = 0
+	for a in OS.get_cmdline_user_args():
+		if a == "--denoiser=builtin":
+			we.environment.pathtracing_denoiser = 2
+		elif a == "--denoiser=dlss":
+			we.environment.pathtracing_denoiser = 1
 	we.environment.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
 	root.add_child(we)
 
@@ -101,8 +116,24 @@ func _apply(v: String) -> void:
 	elif v.begins_with("thin_"):
 		var n := int(v.substr(5))
 		var mat := _material(1.2, 0.0006, 0.0)
+		# Spread over the measured patch at random (fixed seed): the expected coverage is then the same for a widened,
+		# see-through ribbon (raster) and for the real width (path tracer); strands exactly behind each other are not.
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
 		for i in n:
-			_root3d.add_child(_ribbon(0.0006, -0.0001 * i, mat))
+			var ribbon := _ribbon(0.0006, 0.0, mat)
+			ribbon.position.x = rng.randf_range(-0.9, 0.9)
+			_root3d.add_child(ribbon)
+	elif v.begins_with("cov_"):
+		# One strand whose ribbon is widened to min_width_pixels with coverage alpha = real width / widened width. If the
+		# path tracer counts the coverage twice (widened BLAS and alpha, or alpha twice), pt/raster follows alpha, not 1.
+		var alpha := float(v.substr(4)) / 100.0
+		var cam: Camera3D = root.get_camera_3d()
+		var world_per_pixel := 2.0 * 3.0 * tan(deg_to_rad(cam.fov * 0.5)) / float(root.get_visible_rect().size.y)
+		# The widened ribbon must cover a pixel centre (raster has no coverage antialiasing), so it is always 1.2 pixels wide
+		# and the real width is alpha times that.
+		var real_width := alpha * 1.2 * world_per_pixel
+		_root3d.add_child(_ribbon(real_width, 0.0, _material(1.2, real_width, 0.0)))
 	elif v == "leak":
 		_root3d.add_child(_ribbon(0.9, 0.0, _material(0.0, 0.9, 0.5)))
 		var blocker := MeshInstance3D.new()
@@ -128,6 +159,7 @@ func _process(_d: float) -> bool:
 		return false
 	if _phase_frames < 30:
 		return false
+	# Mean of AVERAGE_FRAMES frames: the path tracer's strand coverage is random per frame.
 	var img := root.get_texture().get_image()
 	var w := img.get_width()
 	var h := img.get_height()
@@ -138,7 +170,13 @@ func _process(_d: float) -> bool:
 			var col := img.get_pixel(x, y).srgb_to_linear()
 			sum += col.r * 0.2126 + col.g * 0.7152 + col.b * 0.0722
 			n += 1
-	_results["%s/%d" % [v, mode]] = sum / n
+	_frame_sum += sum / n
+	_frame_count += 1
+	if _frame_count < AVERAGE_FRAMES:
+		return false
+	_results["%s/%d" % [v, mode]] = _frame_sum / _frame_count
+	_frame_sum = 0.0
+	_frame_count = 0
 	_step += 1
 	_phase_frames = 0
 	return false
@@ -147,4 +185,7 @@ func _report() -> void:
 	for v in ROWS:
 		var r: float = _results["%s/0" % v]
 		var p: float = _results["%s/2" % v]
-		print("%-12s raster %.5f | pt %.5f | pt/raster %.2f" % [v, r, p, p / maxf(r, 0.00001)])
+		var ratio := p / maxf(r, 0.00001)
+		# Every row must agree with the rasterizer within 10 %; thin_N rows stack N overlapping sub-pixel strands (coverage is
+		# stochastic in the path tracer, so they need no peel layers).
+		print("%-12s raster %.5f | pt %.5f | pt/raster %.2f %s" % [v, r, p, ratio, "OK" if absf(ratio - 1.0) <= 0.1 else "DIFFERS"])

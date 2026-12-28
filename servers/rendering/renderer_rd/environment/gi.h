@@ -770,6 +770,8 @@ public:
 		void update_probes(RID p_env, RendererRD::SkyRD::Sky *p_sky);
 #if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
 		bool bblight_rt_reported = false;
+		RID bblight_rt_lights_buffer; // Lights for the RT probe rays (see update_light).
+		uint32_t bblight_rt_light_count = 0;
 		bool bblight_rt_prepare(RID &r_scene_set, RID &r_bindless_set, bool &r_direct, uint32_t &r_light_count); // BBLight RT probes: asks for the scene acceleration structure, true when the probe rays can use it this frame.
 #endif
 		void store_probes();

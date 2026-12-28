@@ -16,3 +16,4 @@ if env["rendering_device"]:
 
 # Godot source files
 env_texture_upscale.add_source_files(env.modules_sources, "*.cpp")
+env_texture_upscale.add_source_files(env.modules_sources, "editor/*.cpp")

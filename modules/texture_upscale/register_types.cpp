@@ -35,13 +35,27 @@
 
 #include "core/object/class_db.h"
 
+#ifdef TOOLS_ENABLED
+#include "modules/texture_upscale/editor/texture_upscale_batch.h"
+#include "modules/texture_upscale/editor/texture_upscale_editor_plugin.h"
+#endif
+
 void initialize_texture_upscale_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		TextureUpscaleEditorPlugin::register_classes();
+		EditorPlugins::add_by_type<TextureUpscaleEditorPlugin>();
+	}
+#endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
 
 	GDREGISTER_CLASS(TextureUpscaler);
 	GDREGISTER_CLASS(TextureUpscaleQueue);
+#ifdef TOOLS_ENABLED
+	GDREGISTER_CLASS(TextureUpscaleBatch);
+#endif
 }
 
 void uninitialize_texture_upscale_module(ModuleInitializationLevel p_level) {

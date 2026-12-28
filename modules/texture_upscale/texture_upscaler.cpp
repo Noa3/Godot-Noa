@@ -688,6 +688,7 @@ void TextureUpscaler::start(const PackedStringArray &p_paths) {
 	run.scale = scale;
 	run.restore_original_size = restore_original_size;
 	run.use_gpu = use_gpu;
+	run.load_source_files = load_source_files;
 	run.gpu_background = gpu_background;
 	if (use_gpu) {
 		is_gpu_available(); // Creates the device on the main thread; the workers only use it.
@@ -743,7 +744,10 @@ void TextureUpscaler::_prepare_items() {
 		Item *item = items[next_to_prepare++];
 		item->scale = run.scale;
 		Ref<Image> image;
-		if (ResourceLoader::exists(item->path)) {
+		if (run.load_source_files && FileAccess::exists(item->path)) {
+			image = Image::load_from_file(item->path); // The picture file itself, not the imported copy.
+		}
+		if ((image.is_null() || image->is_empty()) && ResourceLoader::exists(item->path)) {
 			Ref<Resource> res = ResourceLoader::load(item->path);
 			Ref<Texture2D> tex = res;
 			if (tex.is_valid()) {
@@ -937,6 +941,8 @@ void TextureUpscaler::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_restore_original_size"), &TextureUpscaler::get_restore_original_size);
 	ClassDB::bind_method(D_METHOD("set_use_gpu", "enable"), &TextureUpscaler::set_use_gpu);
 	ClassDB::bind_method(D_METHOD("get_use_gpu"), &TextureUpscaler::get_use_gpu);
+	ClassDB::bind_method(D_METHOD("set_load_source_files", "enable"), &TextureUpscaler::set_load_source_files);
+	ClassDB::bind_method(D_METHOD("get_load_source_files"), &TextureUpscaler::get_load_source_files);
 	ClassDB::bind_method(D_METHOD("set_gpu_background", "enable"), &TextureUpscaler::set_gpu_background);
 	ClassDB::bind_method(D_METHOD("get_gpu_background"), &TextureUpscaler::get_gpu_background);
 	ClassDB::bind_method(D_METHOD("set_compress", "enable"), &TextureUpscaler::set_compress);
@@ -975,6 +981,7 @@ void TextureUpscaler::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "tileable"), "set_tileable", "is_tileable");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "restore_original_size"), "set_restore_original_size", "get_restore_original_size");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_gpu"), "set_use_gpu", "get_use_gpu");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "load_source_files"), "set_load_source_files", "get_load_source_files");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "gpu_background"), "set_gpu_background", "get_gpu_background");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "compress"), "set_compress", "get_compress");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "srgb"), "set_srgb", "is_srgb");

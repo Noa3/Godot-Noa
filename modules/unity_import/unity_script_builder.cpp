@@ -615,7 +615,7 @@ void UnityScriptBuilder::_present(const String &p_dir, const Result &p_result) {
 		f->store_string(JSON::stringify(json, "\t"));
 	}
 	if (Thread::is_main_thread() && EditorToaster::get_singleton()) {
-		EditorToaster::get_singleton()->popup_str(vformat("Unity import: C# scripts compiled (%d scripts have disabled statements, %d left out). Details: Debugger > Errors and unity_import_report.md.", p_result.patched_scripts, p_result.left_out), p_result.patched_scripts + p_result.left_out ? EditorToaster::SEVERITY_WARNING : EditorToaster::SEVERITY_INFO);
+		EditorToaster::get_singleton()->popup_str(vformat("Unity import: C# scripts compiled (%d scripts have disabled statements, %d left out). Details: Console dock and unity_import_report.md.", p_result.patched_scripts, p_result.left_out), p_result.patched_scripts + p_result.left_out ? EditorToaster::SEVERITY_WARNING : EditorToaster::SEVERITY_INFO);
 	}
 }
 

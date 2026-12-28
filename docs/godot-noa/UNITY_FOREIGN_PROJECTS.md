@@ -41,7 +41,7 @@ Fixed: importing open-project-1 for the first time ended with SIGSEGV at process
 Event interfaces (IDragHandler and so on) compile but are not yet wired to Godot input.
 
 Disabled statements are never silent: the build script writes `unity_disabled_statements.json`, and the
-game logs one warning per disabled place with file and line when it starts (editor Debugger > Errors).
+game logs one warning per disabled place with file and line when it starts (Console dock).
 The Mirror exception in the table (`KcpTransport.Awake` overflow) was a compatibility-layer bug: `uint`,
 `ushort`, `byte` and other integer fields were not converted from the scene and stayed 0. Fixed.
 Pointer handlers on UI objects now cover drag (begin, drag, end, drop), scroll, select/deselect and
@@ -61,7 +61,7 @@ a C++ port of the script, no Python needed):
   `project.godot`. `tools/godot-noa/tests/unity_user_path/run.sh` checks that the original folder is unchanged.
 - The check build writes into `.unity_build/`, not into the editor's own output: a project assembly that appears in
   the middle of an import crashed the editor. The editor's Build / Run builds the project as usual.
-- Disabled statements are editor warnings with file and line (Debugger > Errors) and again when the game starts.
+- Disabled statements are editor warnings with file and line (Console dock) and again when the game starts.
   Scripts of the compatibility layer itself that this engine build cannot compile (for example UI Toolkit classes
   when the C# glue lacks them) are left out with a note, never patched.
 - When no .NET SDK can be found the import says so in a toast, a warning and the report; the mono editor itself

@@ -961,6 +961,12 @@ void ResourceLoaderBinary::open(Ref<FileAccess> p_file, bool p_no_resources, boo
 		}
 		f = fac;
 
+	} else if (header[0] == '%' && header[1] == 'Y' && header[2] == 'A' && header[3] == 'M') {
+		// A text YAML file (for example a Unity .anim, which shares the extension with Godot's binary animations):
+		// not a Godot resource, and not an error worth logging.
+		error = ERR_FILE_UNRECOGNIZED;
+		f.unref();
+		return;
 	} else if (header[0] != 'R' || header[1] != 'S' || header[2] != 'R' || header[3] != 'C') {
 		// Not normal.
 		error = ERR_FILE_UNRECOGNIZED;

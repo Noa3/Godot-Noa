@@ -30,14 +30,69 @@
 
 #pragma once
 
+#include "core/config/project_settings.h"
 #include "core/extension/gdextension_library_loader.h"
 #include "core/extension/gdextension_manager.h"
 #include "editor/export/editor_export_plugin.h"
+#include "editor/export/gdextension_symbol_stripper.h"
 
 class GDExtensionExportPlugin : public EditorExportPlugin {
 	GDSOFTCLASS(GDExtensionExportPlugin, EditorExportPlugin);
 
+	// Godot-Noa: build protection step 5, off by default. Strips debug symbols from the
+	// developer's own GDExtension native libraries (Rust/C++) at export time, keeping the
+	// removed symbols in a sidecar file next to the export for crash reports. See
+	// gdextension_symbol_stripper.h for the safety rules (never touches the project's own copy,
+	// never removes the public ABI, always falls back to the original library on any doubt).
+	static constexpr const char *OPTION_STRIP_SYMBOLS = "binary_format/strip_extension_symbols";
+	bool strip_symbols = false;
+	String export_output_dir;
+	int strip_stripped_count = 0;
+	int strip_skipped_count = 0;
+
+	void _strip_if_enabled(String &r_library_path, const String &p_entry_symbol) {
+		if (!strip_symbols) {
+			return;
+		}
+		// Static archives and Apple frameworks are not standalone shared libraries; their symbol
+		// handling belongs to the platform's own linking/signing step, not to this one.
+		if (r_library_path.ends_with(".a") || r_library_path.ends_with(".xcframework") || r_library_path.ends_with(".framework")) {
+			return;
+		}
+		const String real_path = ProjectSettings::get_singleton()->globalize_path(r_library_path);
+		GDExtensionSymbolStripper::Result result;
+		String skip_reason;
+		GDExtensionSymbolStripper::strip(real_path, p_entry_symbol, export_output_dir, result, skip_reason);
+		if (!skip_reason.is_empty()) {
+			strip_skipped_count++;
+			print_line(vformat("GDExtension symbol stripping skipped for %s: %s.", real_path, skip_reason));
+			return;
+		}
+		strip_stripped_count++;
+		r_library_path = result.output_library_path;
+	}
+
 protected:
+	virtual void _get_export_options(const Ref<EditorExportPlatform> &p_export_platform, List<EditorExportPlatform::ExportOption> *r_options) const override {
+		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_STRIP_SYMBOLS), false));
+	}
+	virtual String _get_export_option_warning(const Ref<EditorExportPlatform> &p_export_platform, const String &p_option_name) const override {
+		if (p_option_name == OPTION_STRIP_SYMBOLS) {
+			return TTR("Strips debug symbols from your own GDExtension native libraries (Rust/C++) to make them smaller and harder to read, keeping the removed symbols in a separate \".debug\" file next to the export for your own crash reports. Only applies to your own extension libraries, not to the game's engine binary. Never ship the \".debug\" files with the game. This only strips local/debug information; it never changes what the library does, and the export keeps the original library untouched if anything about this step cannot be confirmed to be safe.");
+		}
+		return String();
+	}
+	virtual void _export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) override {
+		strip_symbols = bool(get_option(OPTION_STRIP_SYMBOLS));
+		export_output_dir = p_path.get_base_dir();
+		strip_stripped_count = 0;
+		strip_skipped_count = 0;
+	}
+	virtual void _export_end() override {
+		if (strip_symbols && (strip_stripped_count > 0 || strip_skipped_count > 0)) {
+			print_line(vformat("GDExtension symbol stripping: %d librar%s stripped, %d kept unmodified.", strip_stripped_count, strip_stripped_count == 1 ? "y" : "ies", strip_skipped_count));
+		}
+	}
 	virtual void _export_file(const String &p_path, const String &p_type, const HashSet<String> &p_features) override;
 	virtual String get_name() const override { return "GDExtension"; }
 };
@@ -146,7 +201,11 @@ void GDExtensionExportPlugin::_export_file(const String &p_path, const String &p
 		}
 		if (!library_path.is_empty()) {
 			libs_added.insert(library_path);
-			add_shared_object(library_path, tags);
+			// library_path itself is kept as-is below (warnings, Apple embedded handling, ...);
+			// only the copy handed to add_shared_object() may become a stripped temporary copy.
+			String shared_object_path = library_path;
+			_strip_if_enabled(shared_object_path, entry_symbol);
+			add_shared_object(shared_object_path, tags);
 
 			if (p_features.has("apple_embedded") && (library_path.ends_with(".a") || library_path.ends_with(".xcframework"))) {
 				String additional_code = "extern void register_dynamic_symbol(char *name, void *address);\n"

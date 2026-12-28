@@ -4,6 +4,8 @@ Record images, image sequences and videos from a running game, like Unity's Reco
 
 **Offline recording.** Every frame is rendered completely, however long it takes, and the game advances by exactly one frame time between frames, so the result is perfect even for scenes the computer cannot run in real time. Audio is recorded in sync. It uses the Movie Maker of the engine (the `recorder` module and `MovieCapture`).
 
+**Recorder window.** Enable the plugin and open the **Recorder** dock: pick the source (game, camera, one node on a transparent background, editor 3D or 2D view), size up to 8K, frame rate, format and length, and press **Record the game** (offline, every frame perfect), **Record the editor view** (live) or **Take a picture**. The default format is OGV, which plays almost everywhere. Formats that need ffmpeg are greyed out until it is installed (https://ffmpeg.org/download.html); nothing is downloaded for you. Large recordings show an estimate and ask first.
+
 ## Quick start
 
 Turn on Movie Maker mode in the editor (the film reel in the top right), set **Project Settings > Editor > Movie Writer > Movie File** (for example `res://recording/shot.png`) and run the game. The file extension chooses the writer:

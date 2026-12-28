@@ -104,7 +104,7 @@ msgstr "Offene Szenen hinzufügen"
 
 #: editor/editor_node.cpp
 msgid "Add Script..."
-msgstr "Skript hinzufügen..."
+msgstr "Skript hinzufügen …"
 
 #: modules/timeline/editor/timeline_editor.cpp
 msgid "Add Timeline Clip"
@@ -332,7 +332,7 @@ msgstr "Create Empty"
 
 #: editor/editor_node.cpp
 msgid "Create Node..."
-msgstr "Create Node..."
+msgstr "Node erstellen …"
 
 #: modules/unity_api/editor/prefab_tools.cpp
 msgid "Create Prefab Variant"
@@ -923,8 +923,8 @@ msgid "Slim export needs a C++ compiler (g++ or clang++) on the PATH."
 msgstr "Der schlanke Export braucht einen C++-Compiler (g++ oder clang++) im PATH."
 
 #: editor/export/godot_noa_slim_template.cpp
-msgid "Slim export needs the Godot-Noa source code. Set the editor setting \"Export > Godot Noa > Engine Source Path\" (or the environment variable GODOT_NOA_SOURCE) to a clone of the Godot-Noa repository that matches this editor's version."
-msgstr "Der schlanke Export braucht den Godot-Noa-Quellcode. Die Editor-Einstellung \"Export > Godot Noa > Engine Source Path\" (oder die Umgebungsvariable GODOT_NOA_SOURCE) auf einen Klon des Godot-Noa-Repositorys setzen, der zur Version dieses Editors passt."
+msgid "Slim export needs the GodotN source code. Set the editor setting \"Export > Godot Noa > Engine Source Path\" (or the environment variable GODOT_NOA_SOURCE) to a clone of the GodotN repository that matches this editor's version."
+msgstr "Der schlanke Export braucht den GodotN-Quellcode. Die Editor-Einstellung \"Export > Godot Noa > Engine Source Path\" (oder die Umgebungsvariable GODOT_NOA_SOURCE) auf einen Klon des GodotN-Repositorys setzen, der zur Version dieses Editors passt."
 
 #: editor/export/godot_noa_slim_template.cpp
 msgid "Slim export: \"%s\" is not a Godot source folder (SConstruct not found)."
@@ -1457,4 +1457,2492 @@ msgstr ""
 #: modules/graph_script/editor/graph_script_view.cpp
 msgid "Zoom so that the whole function is visible"
 msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "'%s' input parameter for post-process shader mode."
+msgstr "Eingabeparameter „%s“ für den Post-Process-Shader-Modus."
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "(no audio)"
+msgstr "(kein Audio)"
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "(no method)"
+msgstr "(keine Methode)"
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Add Audio Track"
+msgstr "Audiospur hinzufügen"
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Add Signal Track"
+msgstr "Signalspur hinzufügen"
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Adds a track that plays audio on the selected AudioStreamPlayer node."
+msgstr "Fügt eine Spur hinzu, die Audio auf dem gewählten AudioStreamPlayer-Node abspielt."
+
+#: modules/timeline/editor/timeline_editor.cpp
+msgid "Adds a track whose clips call a method on the selected node at their start."
+msgstr "Fügt eine Spur hinzu, deren Clips zu Beginn eine Methode des gewählten Nodes aufrufen."
+
+#: editor/docks/filesystem_dock.cpp
+msgid "All Materials"
+msgstr "Alle Materialien"
+
+#: editor/docks/filesystem_dock.cpp
+msgid "All Models"
+msgstr "Alle Modelle"
+
+#: editor/docks/filesystem_dock.cpp
+msgid "All Prefabs"
+msgstr "Alle Prefabs"
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Assets"
+msgstr "Assets"
+
+#: modules/post_process/editor/post_process_editor_plugin.cpp
+msgid "Change Post-Process Volume Size"
+msgstr "Größe des Post-Process-Volumes ändern"
+
+#: modules/post_process/editor/post_process_editor_plugin.cpp
+msgid "Post-Processing"
+msgstr "Post-Processing"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Process"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Search: %s"
+msgstr "Suche: %s"
+
+#: modules/unity_api/editor/prefab_tools.cpp
+msgid "Several prefab instances are selected. Select only one to see its overrides."
+msgstr "Mehrere Prefab-Instanzen sind gewählt. Wähle nur eine, um ihre Overrides zu sehen."
+
+#: modules/post_process/editor/post_process_editor_plugin.cpp
+msgid "Show the post-processing volumes of the scene in the 3D views."
+msgstr "Zeigt die Post-Processing-Volumes der Szene in den 3D-Ansichten."
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Icons"
+msgstr ""
+
+#: editor/docks/filesystem_dock.cpp
+msgid "List"
+msgstr "Liste"
+
+#: editor/docks/filesystem_dock.cpp
+msgid "One Column Layout"
+msgstr "Layout mit einer Spalte"
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Project window layout."
+msgstr "Layout des Project-Fensters."
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Two Column Layout"
+msgstr "Layout mit zwei Spalten"
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Two Column Layout (Stacked)"
+msgstr "Layout mit zwei Spalten (übereinander)"
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Favorites"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid " + unknown"
+msgstr " + unbekannt"
+
+#: editor/gui/editor_background_tasks_panel.cpp
+msgid "%d background tasks"
+msgstr "%d Hintergrundaufgaben"
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "%d entries were skipped because their asset is not in the project (missing .meta file, built-in data, or the folder was not copied)."
+msgstr "%d Einträge wurden übersprungen, weil ihr Asset nicht im Projekt ist (fehlende .meta-Datei, eingebaute Daten oder der Ordner wurde nicht kopiert)."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "%d extensions available."
+msgstr "%d Erweiterungen verfügbar."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "%d files, %s."
+msgstr "%d Dateien, %s."
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "%d textures stored smaller: %s -> %s (%d%% less)."
+msgstr "%d Texturen kleiner gespeichert: %s -> %s (%d%% weniger)."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "%s %s\n  %s\n"
+msgstr "%s %s\n  %s\n"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "%s (bundle)"
+msgstr "%s (Bundle)"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "%s (tool)"
+msgstr "%s (Werkzeug)"
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "%s exists already and was not changed."
+msgstr "%s existiert schon und wurde nicht geändert."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "%s has no download for this computer (%s)."
+msgstr "Für diesen Computer (%s) gibt es keinen Download von %s."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "(built-in)"
+msgstr "(eingebaut)"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "(not saved)"
+msgstr "(nicht gespeichert)"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "1D Axis"
+msgstr "1D-Achse"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "1D Axis Composite"
+msgstr "1D-Achsen-Composite"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "2D Vector"
+msgstr "2D-Vektor"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "2D Vector Composite"
+msgstr "2D-Vektor-Composite"
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "2D textures are also made smaller. They are drawn at the same size but look softer, and tile sets with little space between tiles can show seams. Pixel art is left alone when the project uses Nearest as default filter."
+msgstr "2D-Texturen werden ebenfalls verkleinert. Sie werden in gleicher Größe gezeichnet, wirken aber weicher, und TileSets mit wenig Abstand zwischen den Kacheln können Nähte zeigen. Pixel Art bleibt unberührt, wenn das Projekt Nearest als Standardfilter nutzt."
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "<No Binding>"
+msgstr "<Kein Binding>"
+
+#: modules/navigation_mover/navigation_mover_2d.cpp
+msgid "A RigidBody2D is moved by the physics engine. NavigationMover2D moves a CharacterBody2D or any other Node2D. For a RigidBody2D, read get_current_velocity() and apply it yourself."
+msgstr "Ein RigidBody2D wird von der Physik-Engine bewegt. NavigationMover2D bewegt einen CharacterBody2D oder einen anderen Node2D. Bei einem RigidBody2D lies get_current_velocity() und wende den Wert selbst an."
+
+#: modules/navigation_mover/navigation_mover_3d.cpp
+msgid "A RigidBody3D is moved by the physics engine. NavigationMover3D moves a CharacterBody3D or any other Node3D. For a RigidBody3D, read get_current_velocity() and apply it yourself."
+msgstr "Ein RigidBody3D wird von der Physik-Engine bewegt. NavigationMover3D bewegt einen CharacterBody3D oder einen anderen Node3D. Bei einem RigidBody3D lies get_current_velocity() und wende den Wert selbst an."
+
+#: modules/savegame/save_marker.cpp
+msgid "A SaveMarker saves its parent node. Add it as a child of the node that should be saved."
+msgstr "Ein SaveMarker speichert seinen übergeordneten Node. Füge ihn als Kind des Nodes hinzu, der gespeichert werden soll."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A force against the velocity (air or water resistance). Multiply by Delta and add to the velocity."
+msgstr "Eine Kraft gegen die Geschwindigkeit (Luft- oder Wasserwiderstand). Mit Delta multiplizieren und zur Geschwindigkeit addieren."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A force that circles around an axis through the emitter. Multiply by Delta and add to the velocity."
+msgstr "Eine Kraft, die um eine Achse durch den Emitter kreist. Mit Delta multiplizieren und zur Geschwindigkeit addieren."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A force towards a point relative to the emitter. Multiply by Delta and add to the velocity."
+msgstr "Eine Kraft zu einem Punkt relativ zum Emitter. Mit Delta multiplizieren und zur Geschwindigkeit addieren."
+
+#: editor/export/godot_noa_compress_files.cpp
+msgid "A pack with compressed files can only be read by GodotN; other Godot builds refuse it. Only files that get at least 10% smaller are compressed. Not used for ZIP exports, sparse packs or patch deltas."
+msgstr "Ein Pack mit komprimierten Dateien kann nur von GodotN gelesen werden; andere Godot-Builds lehnen es ab. Es werden nur Dateien komprimiert, die mindestens 10 % kleiner werden. Nicht bei ZIP-Exporten, Sparse-Packs oder Patch-Deltas."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A swirling force from a curl-noise field, for smoke and flames. Multiply by Delta and add to the velocity."
+msgstr "Eine wirbelnde Kraft aus einem Curl-Noise-Feld, für Rauch und Flammen. Mit Delta multiplizieren und zur Geschwindigkeit addieren."
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Action Maps"
+msgstr "Action Maps"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Action type: %s"
+msgstr "Action-Typ: %s"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Actions"
+msgstr "Actions"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Add Action"
+msgstr "Action hinzufügen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Add Action Map"
+msgstr "Action Map hinzufügen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Add Binding"
+msgstr "Binding hinzufügen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Add Composite"
+msgstr "Composite hinzufügen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Add Control Scheme"
+msgstr "Control Scheme hinzufügen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Add Package from Git URL"
+msgstr "Paket von Git-URL hinzufügen"
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Add Tag"
+msgstr "Tag hinzufügen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Add from Folder..."
+msgstr "Aus Ordner hinzufügen …"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Add from Git URL..."
+msgstr "Von Git-URL hinzufügen …"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Addon (not managed)"
+msgstr "Addon (nicht verwaltet)"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Address of the catalog folder (needs an index.json). Only https:// addresses are accepted."
+msgstr "Adresse des Katalogordners (braucht eine index.json). Nur https://-Adressen werden akzeptiert."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "All"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "All Control Schemes"
+msgstr "Alle Control Schemes"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Auto Layout"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Auto-Save"
+msgstr "Automatisch speichern"
+
+#: editor/editor_node.cpp
+msgid "Background Tasks"
+msgstr "Hintergrundaufgaben"
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "Biggest savings:"
+msgstr "Größte Einsparungen:"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Branch or tag (optional):"
+msgstr "Branch oder Tag (optional):"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Bundle"
+msgstr "Bundle"
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "Bundled"
+msgstr "Gebündelt"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Button With One Modifier"
+msgstr "Button mit einem Modifier"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Button With One Modifier Composite"
+msgstr "Button-mit-einem-Modifier-Composite"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Button With Two Modifiers"
+msgstr "Button mit zwei Modifiern"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Button With Two Modifiers Composite"
+msgstr "Button-mit-zwei-Modifiern-Composite"
+
+#: editor/gui/editor_background_tasks_panel.cpp
+msgid "Cancel"
+msgstr ""
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Change Audio Source Shape"
+msgstr "Form der Audioquelle ändern"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Choose File..."
+msgstr "Datei wählen …"
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Choose Normal Map"
+msgstr "Normal Map wählen"
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Choose Specular Map"
+msgstr "Specular Map wählen"
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Choose..."
+msgstr "Wählen …"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Cloning..."
+msgstr "Klone …"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Close editor"
+msgstr "Editor schließen"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Colour, opacity and size over the life of a particle: from the age (0 to 1) it gives values for the Color, Alpha and Scale ports of the output."
+msgstr "Farbe, Deckkraft und Größe über die Lebensdauer eines Partikels: Aus dem Alter (0 bis 1) liefert es Werte für die Ports Color, Alpha und Scale der Ausgabe."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Commits the selected package like your own code (removes its .gitignore). Use it when you changed the package."
+msgstr "Übernimmt das gewählte Paket wie deinen eigenen Code (entfernt seine .gitignore). Nutze es, wenn du das Paket geändert hast."
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Composite"
+msgstr "Composite"
+
+#: editor/export/editor_export_platform.cpp
+msgid "Compress Files"
+msgstr "Dateien komprimieren"
+
+#: editor/export/editor_export_platform.cpp
+msgid "Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by GodotN."
+msgstr "%d Dateien komprimiert (%d aus dem Cache): %s kleiner (%s auf %s). Dieses Pack kann nur von GodotN gelesen werden."
+
+#: editor/export/editor_export_platform.cpp
+msgid "Compressing files..."
+msgstr "Komprimiere Dateien …"
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Content Packs"
+msgstr "Content Packs"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Content Packs: Analyze"
+msgstr "Content Packs: Analysieren"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Content Packs: Edit Groups"
+msgstr "Content Packs: Gruppen bearbeiten"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Content Packs: Import Unity Addressables"
+msgstr "Content Packs: Unity Addressables importieren"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Content Packs: Save Key Copy"
+msgstr "Content Packs: Schlüsselkopie speichern"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Content Packs: Signing Keys"
+msgstr "Content Packs: Signaturschlüssel"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Copied %d key file(s) to %s. Keep them private."
+msgstr "%d Schlüsseldatei(en) nach %s kopiert. Halte sie geheim."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Could not load %s as a texture."
+msgstr "%s konnte nicht als Textur geladen werden."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not make a signing key: "
+msgstr "Signaturschlüssel konnte nicht erstellt werden: "
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Could not save %s."
+msgstr "%s konnte nicht gespeichert werden."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Could not save the node positions to %s."
+msgstr ""
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not save the signing key to \"%s\"."
+msgstr "Der Signaturschlüssel konnte nicht nach \"%s\" gespeichert werden."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not sign the catalog: "
+msgstr "Der Katalog konnte nicht signiert werden: "
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Could not start the download."
+msgstr "Der Download konnte nicht gestartet werden."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Could not start the request."
+msgstr "Die Anfrage konnte nicht gestartet werden."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not store the pack \"%s\"."
+msgstr "Das Pack \"%s\" konnte nicht gespeichert werden."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not write the catalog to \"%s\"."
+msgstr "Der Katalog konnte nicht nach \"%s\" geschrieben werden."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Could not write the pack of the group \"%s\"."
+msgstr "Das Pack der Gruppe \"%s\" konnte nicht geschrieben werden."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Counts the age of the particle: 'age' runs from 0 to 1, 'alive' goes into the Active port so the particle ends. Uses CUSTOM.y."
+msgstr "Zählt das Alter des Partikels: 'age' läuft von 0 bis 1, 'alive' geht in den Port Active, damit der Partikel endet. Nutzt CUSTOM.y."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Deletes the selected package."
+msgstr "Löscht das gewählte Paket."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Download %d package(s) (%s):"
+msgstr "%d Paket(e) herunterladen (%s):"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Download %s %s from:\n%s\n\nThe file is checked against the SHA-256 of the catalog. The tool is installed once for the editor in:\n%s\nIt is not part of your project and is never exported with your game."
+msgstr "%s %s herunterladen von:\n%s\n\nDie Datei wird gegen den SHA-256 des Katalogs geprüft. Das Werkzeug wird einmal für den Editor installiert in:\n%s\nEs ist nicht Teil deines Projekts und wird nie mit deinem Spiel exportiert."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Download: %s"
+msgstr "Download: %s"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Downloadable extensions, such as platform SDK bindings."
+msgstr "Herunterladbare Erweiterungen, etwa Plattform-SDK-Anbindungen."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Downloading %s..."
+msgstr "Lade %s herunter …"
+
+#: modules/content_packs/content_download_screen.cpp
+msgid "Downloading content..."
+msgstr "Lade Inhalte herunter …"
+
+#: modules/content_packs/content_download_screen.cpp
+msgid "Downloading new content (%s)..."
+msgstr "Lade neue Inhalte herunter (%s) …"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Downloading..."
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Edit Control Scheme"
+msgstr "Control Scheme bearbeiten"
+
+#: editor/docks/filesystem_dock.cpp
+msgid "Error moving:"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Extension"
+msgstr "Erweiterung"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Extensions"
+msgstr "Erweiterungen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Extensions..."
+msgstr "Erweiterungen …"
+
+#: editor/export/editor_export_platform.cpp
+msgid "Failed to export project files."
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Fetches all Git and folder packages again."
+msgstr "Holt alle Git- und Ordner-Pakete erneut."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Fetches the selected package again."
+msgstr "Holt das gewählte Paket erneut."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Find"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Forget the node positions you set for this function and arrange it automatically"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Git"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Git address (https://..., git@..., or a local path):"
+msgstr "Git-Adresse (https://..., git@... oder ein lokaler Pfad):"
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "Group \"%s\" (Unity: \"%s\"): %d entries, %s."
+msgstr "Gruppe \"%s\" (Unity: \"%s\"): %d Einträge, %s."
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "Group \"%s\": not included in the Unity build, left out."
+msgstr "Gruppe \"%s\": nicht im Unity-Build enthalten, weggelassen."
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Height"
+msgstr "Höhe"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "I agree, install"
+msgstr "Ich stimme zu, installieren"
+
+#: editor/import/3d/resource_importer_scene.cpp
+msgid "Import Scene"
+msgstr ""
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "Imported textures are stored with fewer pixels in this export; the project is not changed. A texture still reports its original size, but scripts that read its pixels (Texture2D.get_image()) get the smaller picture. Use the exclude list or the texture's Import settings (Export > Lower Resolution) to keep single textures."
+msgstr "Importierte Texturen werden in diesem Export mit weniger Pixeln gespeichert; das Projekt bleibt unverändert. Eine Textur meldet weiterhin ihre ursprüngliche Größe, aber Skripte, die ihre Pixel lesen (Texture2D.get_image()), bekommen das kleinere Bild. Nutze die Ausschlussliste oder die Import-Einstellungen der Textur (Export > Lower Resolution), um einzelne Texturen zu behalten."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Include packages (works without internet)"
+msgstr "Pakete einbinden (funktioniert ohne Internet)"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Input Actions"
+msgstr "Input Actions"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Install"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Install extension"
+msgstr "Erweiterung installieren"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Install tool"
+msgstr "Werkzeug installieren"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Install..."
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Installed"
+msgstr "Installiert"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Installs a package from a Git repository."
+msgstr "Installiert ein Paket aus einem Git-Repository."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Installs a package from a folder on this computer."
+msgstr "Installiert ein Paket aus einem Ordner auf diesem Computer."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Installs the packages of packages.json that are not in the project yet."
+msgstr "Installiert die Pakete aus packages.json, die noch nicht im Projekt sind."
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Later"
+msgstr "Später"
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "Left as they were:"
+msgstr "Unverändert gelassen:"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Left out: .godot (caches, imported files, export credentials), version control folders, signing keys and certificates, .env files, passwords and keys in export_presets.cfg."
+msgstr "Weggelassen: .godot (Caches, importierte Dateien, Export-Zugangsdaten), Versionsverwaltungsordner, Signaturschlüssel und Zertifikate, .env-Dateien, Passwörter und Schlüssel in export_presets.cfg."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Light Maps"
+msgstr "Light Maps"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Listen"
+msgstr "Anhören"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Load Catalog"
+msgstr "Katalog laden"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Load all"
+msgstr "Alle laden"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Load missing packages?"
+msgstr "Fehlende Pakete laden?"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Loading the catalog..."
+msgstr "Lade den Katalog …"
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Local packs and catalog: %s (ship this folder next to the game)."
+msgstr "Lokale Packs und Katalog: %s (liefere diesen Ordner neben dem Spiel aus)."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Look for a map next to the image, for example hero_n.png or hero_normal.png for hero.png."
+msgstr "Sucht neben dem Bild nach einer Map, zum Beispiel hero_n.png oder hero_normal.png für hero.png."
+
+#: modules/content_packs/content_download_screen.cpp
+msgid "Looking for new content..."
+msgstr "Suche nach neuen Inhalten …"
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "Lower Texture Resolution"
+msgstr "Texturauflösung verringern"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Missing"
+msgstr "Fehlt"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Modified"
+msgstr ""
+
+#: editor/settings/editor_build_profile.cpp
+msgid "Module names separated by commas, for example sqlite,weather"
+msgstr "Modulnamen, durch Kommas getrennt, zum Beispiel sqlite,weather"
+
+#: editor/settings/editor_build_profile.cpp
+msgid "Modules to Keep:"
+msgstr "Beizubehaltende Module:"
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Name"
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "New signing keys for Content Packs were made in:\n%s\n\nGames you publish with these keys only accept content that is signed by them. If the files are lost, you cannot update those games any more.\n\nSave a copy now? Keep the backup key (the file ending in _backup.pem) in a different place than the main key."
+msgstr "Neue Signaturschlüssel für Content Packs wurden erstellt in:\n%s\n\nSpiele, die du mit diesen Schlüsseln veröffentlichst, akzeptieren nur Inhalte, die damit signiert sind. Gehen die Dateien verloren, kannst du diese Spiele nicht mehr aktualisieren.\n\nJetzt eine Kopie speichern? Bewahre den Backup-Schlüssel (die Datei auf _backup.pem) an einem anderen Ort auf als den Hauptschlüssel."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "New signing keys were made in %s. Save a copy of both files now, and keep the backup key somewhere else than the main key (for example on a USB stick). Games that were published with these keys only accept content signed by them; without the files you cannot update those games."
+msgstr "Neue Signaturschlüssel wurden in %s erstellt. Speichere jetzt eine Kopie beider Dateien und bewahre den Backup-Schlüssel an einem anderen Ort als den Hauptschlüssel auf (zum Beispiel auf einem USB-Stick). Mit diesen Schlüsseln veröffentlichte Spiele akzeptieren nur damit signierte Inhalte; ohne die Dateien kannst du diese Spiele nicht aktualisieren."
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "No key could be copied to %s."
+msgstr "Es konnte kein Schlüssel nach %s kopiert werden."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "No map found next to %s. Looked for names like %s."
+msgstr "Keine Map neben %s gefunden. Gesucht wurde nach Namen wie %s."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "No map set."
+msgstr "Keine Map gesetzt."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "No packages to update."
+msgstr "Keine Pakete zu aktualisieren."
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "No tags yet. Create groups in the Node dock."
+msgstr "Noch keine Tags. Erstelle Gruppen im Node-Dock."
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "No texture was made smaller."
+msgstr "Keine Textur wurde verkleinert."
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Normal Map"
+msgstr "Normal Map"
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Normal and specular maps are used by 2D lights. They are stored as a CanvasTexture on the sprite."
+msgstr "Normal und Specular Maps werden von 2D-Lichtern genutzt. Sie werden als CanvasTexture am Sprite gespeichert."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Not in this catalog (skipped): %s"
+msgstr "Nicht in diesem Katalog (übersprungen): %s"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Not installed"
+msgstr "Nicht installiert"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Not installed by the package manager. It can not be removed or updated here."
+msgstr "Nicht vom Package Manager installiert. Es kann hier nicht entfernt oder aktualisiert werden."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Not now"
+msgstr "Nicht jetzt"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Nothing is missing."
+msgstr "Nichts fehlt."
+
+#: editor/gui/editor_background_tasks_panel.cpp
+msgid "Nothing is running in the background."
+msgstr "Im Hintergrund läuft nichts."
+
+#: modules/savegame/save_marker.cpp
+msgid "Nothing is saved yet. List properties of the parent in \"Properties\", or give the parent a _get_save_data() method."
+msgstr "Es wird noch nichts gespeichert. Trage Properties des übergeordneten Nodes unter \"Properties\" ein oder gib ihm eine Methode _get_save_data()."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Nothing to install: everything is in the project already."
+msgstr "Nichts zu installieren: Alles ist schon im Projekt."
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Only show the bindings of one control scheme."
+msgstr "Nur die Bindings eines Control Schemes zeigen."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Open anyway"
+msgstr "Trotzdem öffnen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Package"
+msgstr "Paket"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Package Manager"
+msgstr "Package Manager"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Package Manager..."
+msgstr "Package Manager …"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Packages not packed (%d): the other person is asked once to load them."
+msgstr "Nicht gepackte Pakete (%d): Die andere Person wird einmal gefragt, ob sie sie lädt."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Packs the packages the package manager installed. Packages whose license does not allow passing them on are never packed."
+msgstr "Packt die vom Package Manager installierten Pakete. Pakete, deren Lizenz die Weitergabe nicht erlaubt, werden nie gepackt."
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Press a key or button... (Esc cancels)"
+msgstr "Taste oder Button drücken … (Esc bricht ab)"
+
+#: editor/import/3d/resource_importer_scene.cpp
+msgid "Processing imported meshes"
+msgstr "Verarbeite importierte Meshes"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Project from a newer version"
+msgstr "Projekt aus einer neueren Version"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Properties"
+msgstr ""
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Radius"
+msgstr "Radius"
+
+#: modules/content_packs/content_download_screen.cpp
+msgid "Ready."
+msgstr "Bereit."
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "Remote Pack"
+msgstr "Remote Pack"
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Remote packs and catalog: %s (put the files on your server at %s)."
+msgstr "Remote Packs und Katalog: %s (lege die Dateien auf deinem Server unter %s ab)."
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Remove Action"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Remove Action Map"
+msgstr "Action Map entfernen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Remove Binding"
+msgstr "Binding entfernen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Remove Control Scheme"
+msgstr "Control Scheme entfernen"
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Remove Light Map"
+msgstr "Light Map entfernen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Remove Package"
+msgstr "Paket entfernen"
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Remove Tag"
+msgstr "Tag entfernen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Remove package \"%s\" and delete its files?"
+msgstr "Paket \"%s\" entfernen und seine Dateien löschen?"
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Remove this map"
+msgstr "Diese Map entfernen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Rename Action"
+msgstr ""
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Rename Action Map"
+msgstr "Action Map umbenennen"
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Rename Node"
+msgstr ""
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Renderers: %s"
+msgstr "Renderer: %s"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Restore Missing"
+msgstr "Fehlende wiederherstellen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Save Asset"
+msgstr "Asset speichern"
+
+#: editor/export/editor_export_platform.cpp
+msgid "Save PCK"
+msgstr ""
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Save a Copy..."
+msgstr "Kopie speichern …"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Save the key copy in this folder"
+msgstr "Schlüsselkopie in diesem Ordner speichern"
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "Saved %s with %d groups and %d entries."
+msgstr "%s mit %d Gruppen und %d Einträgen gespeichert."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Search"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Select Package Folder"
+msgstr "Paketordner wählen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Select a package first."
+msgstr "Wähle zuerst ein Paket."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Select an extension first."
+msgstr "Wähle zuerst eine Erweiterung."
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Set Binding Path"
+msgstr "Binding-Pfad setzen"
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Set Light Map"
+msgstr "Light Map setzen"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Sets the path of the selected binding to the next key, mouse button or gamepad control that is pressed."
+msgstr "Setzt den Pfad des gewählten Bindings auf die nächste gedrückte Taste, Maustaste oder das nächste Gamepad-Element."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Share Project"
+msgstr "Projekt teilen"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Share Project..."
+msgstr "Projekt teilen …"
+
+#: editor/gui/editor_background_tasks_panel.cpp
+msgid "Shows the work the editor does in the background."
+msgstr "Zeigt die Arbeit, die der Editor im Hintergrund erledigt."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Shows what the extension needs your agreement for, then downloads and installs it."
+msgstr "Zeigt, wofür die Erweiterung deine Zustimmung braucht, und lädt sie dann herunter und installiert sie."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "Signing key: %s (fingerprint %s). Backup key: %s (fingerprint %s). Signed with the %s."
+msgstr "Signaturschlüssel: %s (Fingerabdruck %s). Backup-Schlüssel: %s (Fingerabdruck %s). Signiert mit dem %s."
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Size X"
+msgstr "Größe X"
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Size Y"
+msgstr "Größe Y"
+
+#: modules/spatial_audio/editor/audio_shape_player_3d_gizmo_plugin.cpp
+msgid "Size Z"
+msgstr "Größe Z"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Source"
+msgstr ""
+
+#: modules/look_2d/editor/light_maps.cpp
+msgid "Specular Map"
+msgstr "Specular Map"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Status"
+msgstr ""
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Tag"
+msgstr "Tag"
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Tags are the persistent groups of this node."
+msgstr "Tags sind die persistenten Gruppen dieses Nodes."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Take Over"
+msgstr "Übernehmen"
+
+#: editor/export/godot_noa_texture_scale.cpp
+msgid "Textures without mipmaps (2D, skies, backgrounds) take %s and were not touched. Set the scope to \"All Textures\" to include them."
+msgstr "Texturen ohne Mipmaps (2D, Himmel, Hintergründe) belegen %s und wurden nicht angefasst. Setze den Umfang auf \"All Textures\", um sie einzuschließen."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "The catalog address must start with https://"
+msgstr "Die Katalogadresse muss mit https:// beginnen."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "The catalog is empty or not valid."
+msgstr "Der Katalog ist leer oder ungültig."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "The key file \"%s\" does not exist."
+msgstr "Die Schlüsseldatei \"%s\" existiert nicht."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "The key that is chosen for signing is also in the list of withdrawn keys. Games would refuse the catalog. Sign with the other key, or take this key out of the list."
+msgstr "Der zum Signieren gewählte Schlüssel steht auch in der Liste der zurückgezogenen Schlüssel. Spiele würden den Katalog ablehnen. Signiere mit dem anderen Schlüssel oder nimm diesen Schlüssel aus der Liste."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "The main key and the backup key are the same key. Use two different keys."
+msgstr "Hauptschlüssel und Backup-Schlüssel sind derselbe Schlüssel. Nutze zwei verschiedene Schlüssel."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "The main key file holds only the public half. Choose \"Backup Key\" under \"Sign With\", or give the private main key."
+msgstr "Die Hauptschlüssel-Datei enthält nur die öffentliche Hälfte. Wähle \"Backup Key\" unter \"Sign With\" oder gib den privaten Hauptschlüssel an."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "The request failed (result %d, HTTP %d)."
+msgstr "Die Anfrage ist fehlgeschlagen (Ergebnis %d, HTTP %d)."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "The signing key \"%s\" or the backup key \"%s\" could not be read."
+msgstr "Der Signaturschlüssel \"%s\" oder der Backup-Schlüssel \"%s\" konnte nicht gelesen werden."
+
+#: modules/large_world/world_streamer_3d.cpp
+msgid "The streamer needs a parent (or a Container) to put the loaded cells under."
+msgstr "Der Streamer braucht einen übergeordneten Node (oder einen Container), unter den die geladenen Zellen kommen."
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "There are no signing keys for this project yet. They are made at the first export that has Remote or Local Pack groups."
+msgstr "Für dieses Projekt gibt es noch keine Signaturschlüssel. Sie werden beim ersten Export mit Remote- oder Local-Pack-Gruppen erstellt."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "There is a Remote Pack group but no download address. Set \"Content Packs > Base Url\" in the export options, otherwise the game cannot download it."
+msgstr "Es gibt eine Remote-Pack-Gruppe, aber keine Download-Adresse. Setze \"Content Packs > Base Url\" in den Exportoptionen, sonst kann das Spiel sie nicht herunterladen."
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "There is no content groups file yet. Use \"Content Packs: Edit Groups\" to make %s."
+msgstr "Es gibt noch keine Content-Gruppen-Datei. Nutze \"Content Packs: Edit Groups\", um %s zu erstellen."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "This addon was not installed by the package manager. Delete its folder yourself if you want it gone."
+msgstr "Dieses Addon wurde nicht vom Package Manager installiert. Lösche seinen Ordner selbst, wenn du es entfernen willst."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "This extension is not in the loaded catalog."
+msgstr "Diese Erweiterung ist nicht im geladenen Katalog."
+
+#: scene/2d/audio_source_modifier_2d.cpp
+msgid "This node only works as a child of an AudioStreamPlayer2D."
+msgstr "Dieser Node funktioniert nur als Kind eines AudioStreamPlayer2D."
+
+#: scene/3d/audio_source_modifier_3d.cpp
+msgid "This node only works as a child of an AudioStreamPlayer3D."
+msgstr "Dieser Node funktioniert nur als Kind eines AudioStreamPlayer3D."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "This package was changed after it was installed. Git does not see the change. Use Take Over to commit it like your own code."
+msgstr "Dieses Paket wurde nach der Installation geändert. Git sieht die Änderung nicht. Nutze Take Over, um es wie deinen eigenen Code zu übernehmen."
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "This project has no Unity Addressables setup (Assets/AddressableAssetsData/AssetGroups is missing)."
+msgstr "Dieses Projekt hat kein Unity-Addressables-Setup (Assets/AddressableAssetsData/AssetGroups fehlt)."
+
+#: modules/content_packs/editor/content_editor_plugin.cpp
+msgid "This project has no Unity Addressables setup (Assets/AddressableAssetsData/AssetGroups is missing). Open a Unity project in this editor first."
+msgstr "Dieses Projekt hat kein Unity-Addressables-Setup (Assets/AddressableAssetsData/AssetGroups fehlt). Öffne zuerst ein Unity-Projekt in diesem Editor."
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "This project was last saved with GodotN %s. This editor is %s, which is older. Saving here can change files in ways the newer version does not understand.\n\nOpen it anyway?"
+msgstr "Dieses Projekt wurde zuletzt mit GodotN %s gespeichert. Dieser Editor ist %s und damit älter. Beim Speichern hier können Dateien so geändert werden, dass die neuere Version sie nicht versteht.\n\nTrotzdem öffnen?"
+
+#: modules/input_system/editor/input_actions_editor_plugin.cpp
+msgid "Toggle Input Actions Dock"
+msgstr "Input-Actions-Dock umschalten"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Tools are installed one by one, not here: %s"
+msgstr "Werkzeuge werden einzeln installiert, nicht hier: %s"
+
+#: modules/content_packs/editor/content_unity_import.cpp
+msgid "Unity's own asset bundles are not read and not needed: the packs are built again from the project files by the export. Scripts and native code in a Remote group are refused by the export unless \"Allow Code In Packs\" is on (see the Content Packs docs)."
+msgstr "Unitys eigene Asset Bundles werden nicht gelesen und nicht gebraucht: Der Export baut die Packs aus den Projektdateien neu. Skripte und nativer Code in einer Remote-Gruppe werden vom Export abgelehnt, solange \"Allow Code In Packs\" nicht aktiv ist (siehe Content-Packs-Doku)."
+
+#: editor/inspector/node_header_plugin.cpp
+msgid "Untagged"
+msgstr "Untagged"
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Update"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "Update All"
+msgstr "Alle aktualisieren"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Update available"
+msgstr "Update verfügbar"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Updates"
+msgstr "Updates"
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Updating Scene Groups"
+msgstr ""
+
+#: modules/large_world/world_space_layer_3d.cpp
+msgid "Use a negative layer so that this space is drawn behind the main 3D view, and set the Environment background of the main view to Canvas."
+msgstr "Nutze einen negativen Layer, damit dieser Bereich hinter der 3D-Hauptansicht gezeichnet wird, und setze den Environment-Hintergrund der Hauptansicht auf Canvas."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Version"
+msgstr ""
+
+#: modules/unity_api/editor/package_manager_dialog.cpp
+msgid "ZIP archive"
+msgstr "ZIP-Archiv"
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "\"Sign With\" is set to the backup key, but the backup key file holds only the public half."
+msgstr "\"Sign With\" steht auf dem Backup-Schlüssel, aber die Backup-Schlüssel-Datei enthält nur die öffentliche Hälfte."
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "\nThe files are checked against the SHA-256 of the catalog. Plugins are not enabled automatically."
+msgstr "\nDie Dateien werden gegen den SHA-256 des Katalogs geprüft. Plugins werden nicht automatisch aktiviert."
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "backup key"
+msgstr "Backup-Schlüssel"
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "main key"
+msgstr "Hauptschlüssel"
+
+#: modules/content_packs/editor/content_export_plugin.cpp
+msgid "the download address"
+msgstr "die Download-Adresse"
+
+#: editor/gui/editor_background_tasks_panel.cpp
+msgid "waiting"
+msgstr "wartet"
+
+#: editor/gui/editor_status_line.cpp
+msgid "Last message of the Console. Click to open the Console."
+msgstr "Letzte Meldung der Konsole. Klicken öffnet die Konsole."
+
+
+#: editor/editor_node.cpp
+msgid "Editor Look"
+msgstr "Editor-Look"
+
+#: editor/editor_node.cpp
+msgid "The editor look is switched. Menus, window names and the dock layout change after the editor restarts."
+msgstr "Der Editor-Look wurde umgeschaltet. Menüs, Fensternamen und das Dock-Layout ändern sich nach einem Neustart des Editors."
+#: editor/export/editor_export_platform.cpp
+msgid "  [compressed from %s]"
+msgstr "  [komprimiert aus %s]"
+
+#: modules/project_checker/editor/project_checker_world.cpp
+msgid "%d cm"
+msgstr "%d cm"
+
+#: editor/export/editor_export_platform.cpp
+msgid "%d files, %s in the pack. The biggest files:"
+msgstr "%d Dateien, %s im Pack. Die größten Dateien:"
+
+#: editor/export/godot_noa_grey_textures.cpp
+msgid "%d grey textures stored as one channel: graphics memory %s -> %s, file size %s -> %s. The picture on screen is identical (error 0)."
+msgstr "%d graue Texturen als ein Kanal gespeichert: Grafikspeicher %s -> %s, Dateigröße %s -> %s. Das Bild auf dem Schirm ist identisch (Fehler 0)."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "%d h %02d min"
+msgstr "%d h %02d min"
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "%d identical copies of a %s file"
+msgstr "%d identische Kopien einer %s-Datei"
+
+#: editor/export/godot_noa_vram_compress.cpp
+msgid "%d lossless textures stored VRAM compressed: graphics memory %s -> %s, file size %s -> %s."
+msgstr "%d verlustfreie Texturen VRAM-komprimiert gespeichert: Grafikspeicher %s -> %s, Dateigröße %s -> %s."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "%d min %02d s"
+msgstr "%d min %02d s"
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "%d more findings of this kind are not shown."
+msgstr "%d weitere Funde dieser Art werden nicht angezeigt."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "%d nodes selected."
+msgstr "%d Nodes ausgewählt."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "%d s"
+msgstr "%d s"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "%d static meshes are skipped: they have no UV2 or no normals. Use Mesh > Unwrap UV2 for Lightmap/AO, or turn on Add UV2 on the primitive."
+msgstr "%d statische Meshes werden übersprungen: Sie haben kein UV2 oder keine Normalen. Nutze Mesh > Unwrap UV2 for Lightmap/AO oder aktiviere Add UV2 am Primitive."
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "%d x %d texture in 3D is not compressed for the graphics card"
+msgstr "%d x %d große 3D-Textur ist nicht für die Grafikkarte komprimiert"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "%s (%d rays per texel)"
+msgstr "%s (%d Strahlen pro Texel)"
+
+#: modules/project_checker/editor/project_checker_world.cpp
+msgid "%s km"
+msgstr "%s km"
+
+#: modules/project_checker/editor/project_checker_world.cpp
+msgid "%s mm"
+msgstr "%s mm"
+
+#: modules/project_checker/editor/project_checker_scripts.cpp
+msgid "%s runs every frame. Looking up a node by path, searching children or groups, or loading a resource there repeats the same work 60 or more times a second. Do it once instead: keep the node in an @onready variable, and use preload() or load it once in _ready()."
+msgstr "%s läuft in jedem Frame. Einen Node per Pfad suchen, Kinder oder Gruppen durchsuchen oder eine Ressource laden wiederholt dieselbe Arbeit 60 Mal oder öfter pro Sekunde. Mach es besser einmal: Halte den Node in einer @onready-Variable und nutze preload() oder lade einmal in _ready()."
+
+#: editor/editor_node.cpp
+msgid "%s starts when the import is finished. Press Stop to cancel."
+msgstr "%s startet, wenn der Import fertig ist. Drücke Stop zum Abbrechen."
+
+#: modules/project_checker/editor/project_checker_scripts.cpp
+msgid "%s() has %d variables without a type"
+msgstr "%s() hat %d Variablen ohne Typ"
+
+#: modules/project_checker/editor/project_checker_scripts.cpp
+msgid "%s() looks things up or loads files on every call (%s)"
+msgstr "%s() sucht bei jedem Aufruf etwas oder lädt Dateien (%s)"
+
+#: editor/editor_node.cpp
+msgid "'%s' is saved when the import is finished."
+msgstr "'%s' wird gespeichert, wenn der Import fertig ist."
+
+#: editor/file_system/editor_file_system.cpp
+msgid "(Re)Importing Assets"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "... and %d more"
+msgstr "... und %d weitere"
+
+#: editor/export/godot_noa_grey_textures.cpp
+msgid "... and %d more."
+msgstr "... und %d weitere."
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "3D texture without mipmaps"
+msgstr "3D-Textur ohne Mipmaps"
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "A 3D material uses this texture with a filter that expects mipmaps, but none are generated. Surfaces far from the camera shimmer and look noisy. Mipmaps add about a third to the memory, which a 3D texture should have anyway. Godot may fix this itself the first time the texture is shown in the 3D editor, but an exported game uses the file as it is imported now."
+msgstr "Ein 3D-Material nutzt diese Textur mit einem Filter, der Mipmaps erwartet, aber es gibt keine. Flächen weit von der Kamera flimmern und wirken verrauscht. Mipmaps brauchen etwa ein Drittel mehr Speicher, den eine 3D-Textur ohnehin haben sollte. Godot behebt das vielleicht selbst, wenn die Textur zum ersten Mal im 3D-Editor gezeigt wird, aber ein exportiertes Spiel nutzt die Datei so, wie sie jetzt importiert ist."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "A GDExtension is loaded from a library file"
+msgstr "Eine GDExtension wird aus einer Bibliotheksdatei geladen"
+
+#: modules/rule_tiles/tile_rule_resolver.cpp
+msgid "A TileRuleResolver only works as a child of a TileMapLayer."
+msgstr "Ein TileRuleResolver funktioniert nur als Kind einer TileMapLayer."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A colored note for comments in the graph. Double click the title to change the text."
+msgstr "Eine farbige Notiz für Kommentare im Graph. Doppelklicke den Titel, um den Text zu ändern."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "A console has its own file system layout and no folders such as /home or C:\\. Use res:// for files of the game and user:// for saves and settings."
+msgstr "Eine Konsole hat ihr eigenes Dateisystem und keine Ordner wie /home oder C:\\. Nutze res:// für Dateien des Spiels und user:// für Spielstände und Einstellungen."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "A console shows the game at a fixed output resolution (often changing between handheld and docked modes) that is not the size you designed for. With the stretch mode off the picture does not adapt. Set Project Settings > Display > Window > Stretch > Mode to canvas_items or viewport and the aspect to keep or expand. The console simulator switches between fixed resolutions (F6)."
+msgstr "Eine Konsole zeigt das Spiel in einer festen Ausgabeauflösung (oft wechselnd zwischen Handheld- und Dock-Modus), die nicht der Größe entspricht, für die du gebaut hast. Bei ausgeschaltetem Stretch Mode passt sich das Bild nicht an. Setze Project Settings > Display > Window > Stretch > Mode auf canvas_items oder viewport und Aspect auf keep oder expand. Der Konsolen-Simulator wechselt zwischen festen Auflösungen (F6)."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "A console suspends a game at any moment (home button, sleep, another user). The game should save and pause then. Use PlatformServices.suspending and PlatformServices.resumed, or NOTIFICATION_APPLICATION_PAUSED, and SaveSystem for the save. Test it with the console simulator (F9 suspends and resumes)."
+msgstr "Eine Konsole kann ein Spiel jederzeit unterbrechen (Home-Taste, Ruhezustand, anderer Nutzer). Das Spiel sollte dann speichern und pausieren. Nutze PlatformServices.suspending und PlatformServices.resumed oder NOTIFICATION_APPLICATION_PAUSED, und SaveSystem zum Speichern. Teste es mit dem Konsolen-Simulator (F9 unterbricht und setzt fort)."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "A file path of a PC is written into the script"
+msgstr "Ein Dateipfad eines PCs steht im Skript"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "A force from a noise field pushes the particles around, with an optional drag. Octaves (1 to 4), roughness and lacunarity shape the noise, evolution_speed moves the field through time. The formula is an own approximation, Unity does not publish theirs. While position and velocity are not connected, those of the particle are used."
+msgstr "Eine Kraft aus einem Rauschfeld schiebt die Partikel herum, wahlweise mit Dämpfung. Octaves (1 bis 4), Roughness und Lacunarity formen das Rauschen, evolution_speed bewegt das Feld durch die Zeit. Die Formel ist eine eigene Näherung, Unity veröffentlicht ihre nicht. Solange Position und Velocity nicht verbunden sind, werden die des Partikels genutzt."
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "A lightmap bake is already running."
+msgstr "Ein Lightmap-Bake läuft bereits."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "A thin line of wrong light can show at such a seam. Let the parts overlap by a few centimeters, for example push the wall into the floor."
+msgstr "An einer solchen Naht kann eine dünne Linie falschen Lichts erscheinen. Lass die Teile um einige Zentimeter überlappen, zum Beispiel die Wand in den Boden schieben."
+
+#: editor/project_manager/project_manager.cpp
+msgid "About GodotN"
+msgstr "Über GodotN"
+
+#: editor/editor_node.cpp
+msgid "About GodotN..."
+msgstr "Über GodotN ..."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Add LightmapGI"
+msgstr "LightmapGI hinzufügen"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Add LightmapGI to the Scene"
+msgstr "LightmapGI zur Szene hinzufügen"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Adds an acceleration to the velocity, by default the one of the earth. While velocity is not connected, the velocity of the particle is used."
+msgstr "Fügt der Geschwindigkeit eine Beschleunigung hinzu, standardmäßig die der Erde. Solange Velocity nicht verbunden ist, wird die Geschwindigkeit des Partikels genutzt."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Ages the particle (Age Particles and Reap Particles in Unity). The age output runs from 0 to 1 over the lifetime, alive goes to the Active port. The node counts in CUSTOM.y, so do not use that channel for something else. The over-life blocks read the same channel while their age input is not connected."
+msgstr "Lässt den Partikel altern (Age Particles und Reap Particles in Unity). Die Ausgabe age läuft über die Lebensdauer von 0 bis 1, alive geht in den Port Active. Der Node zählt in CUSTOM.y, nutze diesen Kanal also nicht für etwas anderes. Die Over-Life-Blöcke lesen denselben Kanal, solange ihr Eingang age nicht verbunden ist."
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Also look for things that usually fail on game consoles: mouse and keyboard only input, no reaction to suspend, writing to res://, and more. A hint to look, not a certification."
+msgstr "Sucht auch nach Dingen, die auf Spielkonsolen oft scheitern: Eingabe nur mit Maus und Tastatur, keine Reaktion auf Unterbrechung, Schreiben nach res:// und mehr. Ein Hinweis zum Hinschauen, keine Zertifizierung."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Also stores the direction of the light, for normal maps and rough reflections. About four times the memory."
+msgstr "Speichert zusätzlich die Richtung des Lichts, für Normal Maps und raue Reflexionen. Etwa der vierfache Speicher."
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "An uncompressed WAV is loaded into memory completely and ships at full size. Music and other long sounds are better as Ogg Vorbis (streamed, a tenth of the size); short effects can use the QOA or ADPCM option in the import settings. This is a quality decision, so no automatic fix is offered."
+msgstr "Eine unkomprimierte WAV-Datei wird komplett in den Speicher geladen und in voller Größe ausgeliefert. Musik und andere lange Klänge sind als Ogg Vorbis besser (gestreamt, ein Zehntel der Größe); kurze Effekte können die Option QOA oder ADPCM in den Importeinstellungen nutzen. Das ist eine Qualitätsentscheidung, daher gibt es keine automatische Korrektur."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Apply Lighting Preset"
+msgstr "Beleuchtungs-Preset anwenden"
+
+#: modules/navimesh_export/editor/navimesh_export_editor_plugin.cpp
+msgid "Bake (if needed) and export this navigation data as JSON and binary for a third-party server."
+msgstr "Bakt (falls nötig) und exportiert diese Navigationsdaten als JSON und Binärdatei für einen Server eines Drittanbieters."
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Bake Lightmaps"
+msgstr ""
+
+#: modules/navimesh_export/editor/navimesh_export_editor_plugin.cpp
+msgid "Bake and export the selected NavigationRegion2D (and scene links) for a third-party server."
+msgstr "Bakt und exportiert die gewählte NavigationRegion2D (und Szenenverbindungen) für einen Server eines Drittanbieters."
+
+#: modules/navimesh_export/editor/navimesh_export_editor_plugin.cpp
+msgid "Bake and export the selected NavigationRegion3D (and scene links) for a third-party server."
+msgstr "Bakt und exportiert die gewählte NavigationRegion3D (und Szenenverbindungen) für einen Server eines Drittanbieters."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Bakes at a higher resolution and scales down. Memory grows with the square of the factor."
+msgstr "Bakt in höherer Auflösung und skaliert herunter. Der Speicher wächst mit dem Quadrat des Faktors."
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Baking %d %% (click to cancel)"
+msgstr "Bake %d %% (Klick zum Abbrechen)"
+
+#: modules/lightmapper_rd/lightmapper_rd.cpp
+msgid "Baking light probes"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Balanced (medium quality, 3 bounces)"
+msgstr "Ausgewogen (mittlere Qualität, 3 Bounces)"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Blackboard"
+msgstr "Blackboard"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Blends the alpha from start_alpha to end_alpha over the life of the particle. Connect the result to the Alpha port of the particle output (Process); the draw material needs transparency."
+msgstr "Blendet das Alpha über die Lebensdauer des Partikels von start_alpha zu end_alpha über. Verbinde das Ergebnis mit dem Port Alpha der Partikelausgabe (Process); das Zeichenmaterial braucht Transparenz."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Blends the color from start_color to end_color over the life of the particle. curve_power bends the blend (1 is linear). Connect the age output of Update Age, or leave age empty to use CUSTOM.y."
+msgstr "Blendet die Farbe über die Lebensdauer des Partikels von start_color zu end_color über. curve_power biegt den Verlauf (1 ist linear). Verbinde die Ausgabe age von Update Age oder lass age leer, um CUSTOM.y zu nutzen."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Blends the size from start_size to end_size over the life of the particle. Connect the result to the Scale port of the particle output (Process)."
+msgstr "Blendet die Größe über die Lebensdauer des Partikels von start_size zu end_size über. Verbinde das Ergebnis mit dem Port Scale der Partikelausgabe (Process)."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Blit"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Boolean"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Bounces"
+msgstr "Bounces"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Bounces are off, only direct light is baked. One bounce would add about %s."
+msgstr "Bounces sind aus, nur direktes Licht wird gebakt. Ein Bounce würde etwa %s hinzufügen."
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Building light data"
+msgstr "Erstelle Lichtdaten"
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Can't determine a save path for lightmap images.\nSave your scene and try again."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Cancel Bake"
+msgstr "Bake abbrechen"
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Canceling..."
+msgstr "Breche ab ..."
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "Careful: some code builds file names while the game runs, or a file could not be read, so this list may include files that are loaded that way."
+msgstr "Vorsicht: Manche Skripte bauen Dateinamen erst während das Spiel läuft, oder eine Datei konnte nicht gelesen werden, daher kann diese Liste Dateien enthalten, die auf diese Weise geladen werden."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Change Lighting Setting"
+msgstr "Beleuchtungseinstellung ändern"
+
+#: modules/room_culling/editor/room_culling_gizmo_plugin.cpp
+msgid "Change Portal Size"
+msgstr "Portalgröße ändern"
+
+#: modules/room_culling/editor/room_culling_gizmo_plugin.cpp
+msgid "Change Room Size"
+msgstr "Raumgröße ändern"
+
+#: modules/rule_tiles/editor/tile_rule_editor.cpp
+msgid "Change Rule Neighbor"
+msgstr "Regel-Nachbar ändern"
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Check: %s. To switch it off for the whole project, add its name to godot_noa/project_checker/disabled_checks in the project settings."
+msgstr "Prüfung: %s. Um sie für das ganze Projekt auszuschalten, trage ihren Namen in den Projekteinstellungen unter godot_noa/project_checker/disabled_checks ein."
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Checking audio"
+msgstr "Prüfe Audio"
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Checking console readiness"
+msgstr "Prüfe Konsolentauglichkeit"
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Checking project settings"
+msgstr "Prüfe Projekteinstellungen"
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Checking references"
+msgstr "Prüfe Referenzen"
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Checking scripts"
+msgstr "Prüfe Skripte"
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Checking textures"
+msgstr "Prüfe Texturen"
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Checking the project"
+msgstr "Prüfe das Projekt"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Collide"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Color"
+msgstr "Farbe"
+
+#: editor/export/godot_noa_vram_compress.cpp
+msgid "Compress Lossless Textures"
+msgstr "Verlustfreie Texturen komprimieren"
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Console platforms let a user or a parent switch off online play, chat and user content. Ask PlatformServices.check_permission(\"online_play\") (and \"chat\", \"user_content\") before the game goes online, and handle a denied answer without an error. The console simulator can deny permissions to test it."
+msgstr "Auf Spielkonsolen können Nutzer oder Eltern Onlinespiel, Chat und Nutzerinhalte abschalten. Frage PlatformServices.check_permission(\"online_play\") (und \"chat\", \"user_content\"), bevor das Spiel online geht, und behandle eine verweigerte Antwort ohne Fehler. Der Konsolen-Simulator kann Berechtigungen zum Testen verweigern."
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Console readiness"
+msgstr "Konsolentauglichkeit"
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Consoles expect the game to pause and ask for the controller when the player's controller disconnects (empty battery, another user takes it). Use PlatformServices.controller_lost and controller_restored, or Input.joy_connection_changed. Test it with the console simulator (F11 unplugs the controller)."
+msgstr "Konsolen erwarten, dass das Spiel pausiert und nach dem Controller fragt, wenn der Controller des Spielers getrennt wird (leerer Akku, anderer Nutzer nimmt ihn). Nutze PlatformServices.controller_lost und controller_restored oder Input.joy_connection_changed. Teste es mit dem Konsolen-Simulator (F11 zieht den Controller ab)."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Consoles usually cannot load libraries from files while the game runs. The extension has to be built into the console version of the game, which only its author or the port provider can do. Check this before the game depends on it."
+msgstr "Konsolen können meist keine Bibliotheken aus Dateien laden, während das Spiel läuft. Die Erweiterung muss in die Konsolenversion des Spiels eingebaut werden, was nur ihr Autor oder der Port-Anbieter kann. Prüfe das, bevor das Spiel davon abhängt."
+
+#: editor/export/godot_noa_grey_textures.cpp
+msgid "Convert Grey Textures"
+msgstr "Graue Texturen umwandeln"
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Copy Report"
+msgstr "Bericht kopieren"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Cost ratio: the indirect pass is about %d times the work of the direct pass. Paths end early, so every further bounce adds less."
+msgstr "Kostenverhältnis: Der indirekte Durchgang ist etwa %d Mal so aufwendig wie der direkte. Pfade enden früh, daher bringt jeder weitere Bounce weniger."
+
+#: editor/project_manager/project_dialog.cpp
+msgid "Couldn't convert the Unity project (error %d)."
+msgstr "Das Unity-Projekt konnte nicht umgewandelt werden (Fehler %d)."
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Creating probes"
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Creating probes from mesh %d/%d"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Denoiser"
+msgstr "Denoiser"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Denoiser Method"
+msgstr "Denoiser-Methode"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Denoiser Range"
+msgstr "Denoiser-Bereich"
+
+#: modules/lightmapper_rd/lightmapper_rd.cpp
+msgid "Denoising"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Directional"
+msgstr "Gerichtet"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Disabled"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Do not show this finding again. It is remembered in the project settings."
+msgstr "Diesen Fund nicht mehr zeigen. Das wird in den Projekteinstellungen gemerkt."
+
+#: modules/rule_tiles/editor/tile_rule_editor.cpp
+msgid "Doesn't matter. Click to change."
+msgstr "Egal. Klicke zum Ändern."
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Error"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Errors"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Errors (%d)"
+msgstr "Fehler (%d)"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Every 16 cells"
+msgstr "Alle 16 Zellen"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Every 32 cells"
+msgstr "Alle 32 Zellen"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Every 4 cells"
+msgstr "Alle 4 Zellen"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Every 8 cells"
+msgstr "Alle 8 Zellen"
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Executing post-reimport operations..."
+msgstr ""
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Executing pre-reimport operations..."
+msgstr ""
+
+#: editor/export/project_export.cpp
+msgid "Export"
+msgstr ""
+
+#: modules/navimesh_export/editor/navimesh_export_editor_plugin.cpp
+msgid "Export Navimesh"
+msgstr "Navimesh exportieren"
+
+#: editor/export/editor_export_platform.cpp
+msgid "Export Size"
+msgstr "Exportgröße"
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Failed creating lightmap images. Make sure all meshes to bake have the Lightmap Size Hint property set high enough, and the LightmapGI's Texel Scale value is not too low."
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Failed creating lightmap images. Make sure the lightmap destination path is writable."
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Failed fitting a lightmap image into an atlas. This should never happen and should be reported."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Fast preview (low quality, 1 bounce)"
+msgstr "Schnelle Vorschau (niedrige Qualität, 1 Bounce)"
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Files"
+msgstr ""
+
+#: modules/visual_shader/editor/shader_graph_panels.cpp
+msgid "Filter"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Final (high quality, 4 bounces)"
+msgstr "Final (hohe Qualität, 4 Bounces)"
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Finalizing Asset Import..."
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Finding meshes, lights and probes"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Fix"
+msgstr "Beheben"
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Fix the ones shown, or ignore this check, and run the checks again to see the rest."
+msgstr "Behebe die angezeigten oder ignoriere diese Prüfung, und führe die Prüfungen erneut aus, um den Rest zu sehen."
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Fix: %s"
+msgstr "Beheben: %s"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Float"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Fog"
+msgstr ""
+
+#: modules/visual_shader/editor/shader_graph_panels.cpp
+msgid "Fold or unfold the panel"
+msgstr "Bereich ein- oder ausklappen"
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "Forward+ is made for large 3D scenes. A 2D game runs on more graphics cards, starts faster and uses less memory with the Compatibility or Mobile renderer (Project Settings > Rendering > Renderer). Check first that the 2D features you use are available there, which the documentation lists. Nothing was found that needs Forward+, but code that builds 3D content from a computed class name would not show up in this check."
+msgstr "Forward+ ist für große 3D-Szenen gemacht. Ein 2D-Spiel läuft mit dem Renderer Compatibility oder Mobile auf mehr Grafikkarten, startet schneller und braucht weniger Speicher (Project Settings > Rendering > Renderer). Prüfe zuerst, dass die genutzten 2D-Funktionen dort verfügbar sind, was die Dokumentation auflistet. Es wurde nichts gefunden, das Forward+ braucht, aber Code, der 3D-Inhalte aus einem berechneten Klassennamen baut, würde in dieser Prüfung nicht auftauchen."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Fragment"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Fragment to Light"
+msgstr "Fragment zu Light"
+
+#: editor/run/game_view_plugin.cpp
+msgid "Game Workspace"
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Generating Probe Acceleration Structures"
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Generating Probe Volumes"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Go To"
+msgstr ""
+
+#: editor/gui/editor_support_menu.cpp
+msgid "Godot Engine"
+msgstr "Godot Engine"
+
+#: editor/gui/editor_support_menu.cpp
+msgid "GodotN"
+msgstr "GodotN"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Graph Inspector"
+msgstr "Graph Inspector"
+
+#: editor/export/godot_noa_grey_textures.cpp
+msgid "Grey textures left as they were (they could be stored as one channel if the project read them as linear data):"
+msgstr "Graue Texturen, die unverändert blieben (sie könnten als ein Kanal gespeichert werden, wenn das Projekt sie als lineare Daten läse):"
+
+#: editor/export/godot_noa_grey_textures.cpp
+msgid "Grey textures that materials read as linear data (roughness, ambient occlusion, ...) are stored as one channel in this export, which is bit-identical on screen and needs a quarter of the graphics memory. Texture2D.get_image() on such a texture returns a Luminance (L8) image instead of RGB8. Use the exclude list to keep single files."
+msgstr "Graue Texturen, die Materialien als lineare Daten lesen (Roughness, Ambient Occlusion, ...), werden in diesem Export als ein Kanal gespeichert. Das ist auf dem Schirm bitgleich und braucht ein Viertel des Grafikspeichers. Texture2D.get_image() liefert bei so einer Textur ein Luminance-Bild (L8) statt RGB8. Nutze die Ausschlussliste, um einzelne Dateien zu behalten."
+
+#: modules/visual_shader/editor/shader_graph_panels.cpp
+msgid "Hide the panel"
+msgstr "Bereich ausblenden"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "High"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "How often light may bounce. 0 bakes direct light only. The first bounce adds most of the visible indirect light."
+msgstr "Wie oft Licht abprallen darf. 0 bakt nur direktes Licht. Der erste Bounce bringt den größten Teil des sichtbaren indirekten Lichts."
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "If it is used in 2D, shrinking it also shrinks it on screen, so no automatic fix is offered."
+msgstr "Wird sie in 2D genutzt, wird sie beim Verkleinern auch auf dem Schirm kleiner, daher gibt es keine automatische Korrektur."
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Ignore"
+msgstr "Ignorieren"
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Import as VRAM Compressed"
+msgstr "Als VRAM Compressed importieren"
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Import resources of type: %s"
+msgstr ""
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Importing Assets"
+msgstr "Importiere Assets"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Indirect Intensity"
+msgstr "Indirekte Intensität"
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Info"
+msgstr "Info"
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Info (%d)"
+msgstr "Info (%d)"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Integer"
+msgstr "Ganzzahl"
+
+#: modules/lightmapper_rd/lightmapper_rd.cpp
+msgid "Integrate indirect lighting"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Interior"
+msgstr "Innenraum"
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "It takes about %s of graphics memory, and about %s at %d pixels, which is usually enough. Very large textures also load slowly and bloat the game download. %s"
+msgstr "Sie braucht etwa %s Grafikspeicher und etwa %s bei %d Pixeln, was meist reicht. Sehr große Texturen laden auch langsam und blähen den Download des Spiels auf. %s"
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "It takes about %s of graphics memory; VRAM Compressed takes about %s with little visible loss for most 3D textures. Check normal maps and sharp text after the change."
+msgstr "Sie braucht etwa %s Grafikspeicher; VRAM Compressed braucht etwa %s bei geringem sichtbarem Verlust für die meisten 3D-Texturen. Prüfe nach der Änderung Normal Maps und scharfen Text."
+
+#: editor/export/godot_noa_vram_compress.cpp
+msgid "Kept lossless:"
+msgstr "Verlustfrei belassen:"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Largest size of one lightmap texture."
+msgstr "Größte Größe einer Lightmap-Textur."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Light Probes"
+msgstr "Light Probes"
+
+#: modules/material_types/editor/translucency_hint_plugin.cpp
+msgid "Light shining through (transmittance) reads the shadow map of a light. No light with shadows is in the edited scene, so nothing shines through. Enable Shadow on a light."
+msgstr "Durchscheinendes Licht (Transmittance) liest die Shadow Map eines Lichts. In der bearbeiteten Szene gibt es kein Licht mit Schatten, daher scheint nichts durch. Aktiviere Shadow an einem Licht."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Lighting"
+msgstr "Beleuchtung"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Lighting is out of date:"
+msgstr "Die Beleuchtung ist veraltet:"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Lighting..."
+msgstr "Beleuchtung ..."
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Lightmap data is not local to the scene."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Lightmaps cannot be baked, as the `lightmapper_rd` module was disabled at compile-time."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Limit the imported size to %d pixels"
+msgstr "Importierte Größe auf %d Pixel begrenzen"
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Listing files"
+msgstr "Liste Dateien auf"
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Looking for duplicate files"
+msgstr "Suche doppelte Dateien"
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Looking for unused files"
+msgstr "Suche ungenutzte Dateien"
+
+#: editor/export/godot_noa_vram_compress.cpp
+msgid "Lossless textures of 3D materials and HDR skies are stored VRAM compressed in this export (BC7 / BC6H, desktop platforms). This is not exact: each texture is measured against the original and kept lossless when its error is above the limit set here. Texture2D.get_image() on a converted texture returns a decompressed image. Compressing takes time (every export, nothing is cached yet)."
+msgstr "Verlustfreie Texturen von 3D-Materialien und HDR-Himmeln werden in diesem Export VRAM-komprimiert gespeichert (BC7 / BC6H, Desktop-Plattformen). Das ist nicht exakt: Jede Textur wird mit dem Original verglichen und verlustfrei belassen, wenn ihr Fehler über der hier eingestellten Grenze liegt. Texture2D.get_image() liefert bei einer umgewandelten Textur ein dekomprimiertes Bild. Das Komprimieren braucht Zeit (bei jedem Export, es wird noch nichts zwischengespeichert)."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Low"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Main Preview"
+msgstr "Hauptvorschau"
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Many console platforms do not want a \"Quit\" entry in a game's menu, because the system's home menu closes the game. Check the rules of your platform. If the game has a quit button, hide it on console builds (for example behind OS.has_feature(\"pc\"))."
+msgstr "Viele Konsolenplattformen wollen keinen Eintrag \"Quit\" im Menü eines Spiels, weil das Home-Menü des Systems das Spiel schließt. Prüfe die Regeln deiner Plattform. Hat das Spiel einen Beenden-Knopf, blende ihn in Konsolen-Builds aus (zum Beispiel hinter OS.has_feature(\"pc\"))."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Max Lightmap Size"
+msgstr "Max. Lightmap-Größe"
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Maximum texture size is too small for the lightmap images.\nWhile this can be fixed by increasing the maximum texture size, it is recommended you split the scene into more objects instead."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Medium"
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Meshes, lights or probes were changed or moved while baking. The result was applied, but it may not match the scene. Bake again."
+msgstr "Meshes, Lichter oder Probes wurden während des Bakens geändert oder bewegt. Das Ergebnis wurde angewendet, passt aber vielleicht nicht zur Szene. Bake erneut."
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "Missing file: %s"
+msgstr "Fehlende Datei: %s"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Multiplier for the light that bounces (LightmapGI.bounce_indirect_energy). Per light: Light3D.light_indirect_energy."
+msgstr "Multiplikator für das Licht, das abprallt (LightmapGI.bounce_indirect_energy). Pro Licht: Light3D.light_indirect_energy."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Multiplies the lightmap texels of every mesh (LightmapGI.texel_scale). Per mesh: GeometryInstance3D.gi_lightmap_texel_scale."
+msgstr "Multipliziert die Lightmap-Texel jedes Meshes (LightmapGI.texel_scale). Pro Mesh: GeometryInstance3D.gi_lightmap_texel_scale."
+
+#: modules/navimesh_export/editor/navimesh_export_editor_plugin.cpp
+msgid "Navimesh Binary"
+msgstr "Navimesh Binär"
+
+#: modules/navimesh_export/editor/navimesh_export_editor_plugin.cpp
+msgid "Navimesh JSON"
+msgstr "Navimesh JSON"
+
+#: modules/rule_tiles/editor/tile_rule_editor.cpp
+msgid "Neighbors"
+msgstr "Nachbarn"
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "No editor scene root found."
+msgstr ""
+
+#: editor/export/godot_noa_grey_textures.cpp
+msgid "No grey texture was converted."
+msgstr "Es wurde keine graue Textur umgewandelt."
+
+#: editor/export/godot_noa_vram_compress.cpp
+msgid "No lossless texture was compressed."
+msgstr "Es wurde keine verlustfreie Textur komprimiert."
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "No main scene is set"
+msgstr "Es ist keine Hauptszene gesetzt"
+
+#: modules/visual_shader/editor/shader_graph_search_popup.cpp
+msgid "No matching node."
+msgstr "Kein passender Node."
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "No meshes with lightmapping support to bake. Make sure they contain UV2 data and their Global Illumination property is set to Static."
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "No problems found."
+msgstr "Keine Probleme gefunden."
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "No scene, script, setting or other file refers to it, by path or by name. It still ends up in the exported game unless the export option \"Strip Unused Files\" is on, and it makes the project harder to read."
+msgstr "Keine Szene, kein Skript, keine Einstellung und keine andere Datei verweist darauf, weder per Pfad noch per Name. Sie landet trotzdem im exportierten Spiel, wenn die Exportoption \"Strip Unused Files\" nicht an ist, und macht das Projekt schwerer lesbar."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Not baked: %d meshes with GI mode Dynamic (lit by probes), %d with GI mode Disabled. %d dynamic lights (only used for the shadow mask)."
+msgstr "Nicht gebakt: %d Meshes mit GI-Modus Dynamic (von Probes beleuchtet), %d mit GI-Modus Disabled. %d dynamische Lichter (nur für die Shadow Mask genutzt)."
+
+#: modules/rule_tiles/editor/tile_rule_editor.cpp
+msgid "Not this tile. Click to change."
+msgstr "Nicht diese Kachel. Klicke zum Ändern."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Note"
+msgstr "Notiz"
+
+#: modules/visual_shader/editor/shader_graph_panels.cpp
+msgid "Nothing here yet. Use + to add a value."
+msgstr "Hier ist noch nichts. Füge mit + einen Wert hinzu."
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "Nothing in the project uses this file (%s)"
+msgstr "Nichts im Projekt nutzt diese Datei (%s)"
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Nothing in the scripts reacts to a controller being disconnected"
+msgstr "Nichts in den Skripten reagiert darauf, dass ein Controller getrennt wird"
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Nothing in the scripts reacts to the game being suspended"
+msgstr "Nichts in den Skripten reagiert darauf, dass das Spiel unterbrochen wird"
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Nothing in the scripts uses a safe area"
+msgstr "Nichts in den Skripten nutzt einen Safe Area"
+
+#: modules/particle_system/particle_system_3d.cpp
+msgid "Nothing is emitted: set a rate over time, a burst or a rate over distance."
+msgstr "Es wird nichts ausgestoßen: Setze eine Rate over Time, einen Burst oder eine Rate over Distance."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "On televisions the picture's edges can be cut off. Keep HUD and text inside PlatformServices.get_safe_area() (or DisplayServer.get_display_safe_area()). If the game has no HUD near the screen edges, ignore this note. The console simulator draws the safe area."
+msgstr "Auf Fernsehern können die Bildränder abgeschnitten sein. Halte HUD und Text innerhalb von PlatformServices.get_safe_area() (oder DisplayServer.get_display_safe_area()). Hat das Spiel kein HUD nahe den Bildschirmrändern, ignoriere diesen Hinweis. Der Konsolen-Simulator zeichnet den Safe Area."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "One more bounce would add about %s. Paths end early, so every further bounce adds less time and less light."
+msgstr "Ein weiterer Bounce würde etwa %s hinzufügen. Pfade enden früh, daher bringt jeder weitere Bounce weniger Zeit und weniger Licht."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Online features without a permission check"
+msgstr "Onlinefunktionen ohne Berechtigungsprüfung"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Open a 3D scene first."
+msgstr "Öffne zuerst eine 3D-Szene."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Open a 3D scene to see its lighting."
+msgstr "Öffne eine 3D-Szene, um ihre Beleuchtung zu sehen."
+
+#: modules/visual_shader/editor/shader_graph_search_popup.cpp
+msgid "Other"
+msgstr "Andere"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Particles bounce off a sphere when they move into it (like Collision Shape, Sphere, Solid in Unity). Connect the velocity output to the Velocity port of the particle output (Process)."
+msgstr "Partikel prallen von einer Kugel ab, wenn sie hineinfliegen (wie Collision Shape, Sphere, Solid in Unity). Verbinde die Ausgabe velocity mit dem Port Velocity der Partikelausgabe (Process)."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Particles bounce off an endless plane when they move into its back side (like Collision Shape, Plane, Solid in Unity). Connect the velocity output to the Velocity port of the particle output (Process)."
+msgstr "Partikel prallen von einer unendlichen Ebene ab, wenn sie in ihre Rückseite fliegen (wie Collision Shape, Plane, Solid in Unity). Verbinde die Ausgabe velocity mit dem Port Velocity der Partikelausgabe (Process)."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Picks a random position in a cone whose axis is +Y. With volume off, only the base disc is used. The direction points from the center to the position."
+msgstr "Wählt eine zufällige Position in einem Kegel mit der Achse +Y. Ist volume aus, wird nur die Grundfläche genutzt. Die Richtung zeigt vom Mittelpunkt zur Position."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Picks a random position inside a box. The direction points from the center to the position."
+msgstr "Wählt eine zufällige Position in einer Box. Die Richtung zeigt vom Mittelpunkt zur Position."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Picks a random position inside a sphere (thickness 1) or in a shell of it (thickness below 1). The direction points from the center to the position."
+msgstr "Wählt eine zufällige Position in einer Kugel (thickness 1) oder in ihrer Schale (thickness unter 1). Die Richtung zeigt vom Mittelpunkt zur Position."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Picks a random position on a flat disc in the XZ plane (thickness 1) or on a ring of it. The direction points from the center to the position."
+msgstr "Wählt eine zufällige Position auf einer flachen Scheibe in der XZ-Ebene (thickness 1) oder auf einem Ring davon. Die Richtung zeigt vom Mittelpunkt zur Position."
+
+#: modules/lightmapper_rd/lightmapper_rd.cpp
+msgid "Plot direct lighting"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_world.cpp
+msgid "Positions in the normal build are 32-bit numbers, and at this distance the smallest step between two positions is about %s. Meshes start to shake when the camera moves, slow bodies stop moving, and shots miss. Add a FloatingOrigin node (module large_world) so the player stays near the origin, or use a double precision build. See docs/godot-noa/LARGE_WORLDS.md. Only the position written in this scene file is looked at, not what scripts move there while the game runs."
+msgstr "Positionen im normalen Build sind 32-Bit-Zahlen, und bei dieser Entfernung ist der kleinste Schritt zwischen zwei Positionen etwa %s. Meshes beginnen zu zittern, wenn sich die Kamera bewegt, langsame Körper bewegen sich nicht mehr, und Schüsse gehen daneben. Füge einen FloatingOrigin-Node hinzu (Modul large_world), damit der Spieler nahe am Ursprung bleibt, oder nutze einen Build mit doppelter Genauigkeit. Siehe docs/godot-noa/LARGE_WORLDS.md. Es wird nur die in dieser Szenendatei geschriebene Position betrachtet, nicht was Skripte dorthin bewegen, während das Spiel läuft."
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Preparing Environment"
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Preparing Lightmapper"
+msgstr ""
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Preparing files to reimport..."
+msgstr ""
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Preparing geometry %d/%d"
+msgstr ""
+
+#: editor/editor_node.cpp
+msgid "Preparing scenes for reload"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Preset"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Press \"Run Checks\" to look through the project. Nothing is changed unless you press a fix button."
+msgstr "Drücke \"Run Checks\", um das Projekt durchzusehen. Es wird nichts geändert, solange du keinen Beheben-Knopf drückst."
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Preview"
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Probes for dynamic objects, generated every N cells of the scene bounds."
+msgstr "Probes für dynamische Objekte, alle N Zellen der Szenengrenzen erzeugt."
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Problem"
+msgstr "Problem"
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Project Checker"
+msgstr "Project Checker"
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Project Checker..."
+msgstr "Project Checker ..."
+
+#: modules/material_types/editor/translucency_hint_plugin.cpp
+msgid "Project Settings > Rendering > Environment > Subsurface Scattering > Exact Thickness is off. Thin parts then read as about 5 cm thick and depths in the centimeter range do little. It is on in new projects."
+msgstr "Project Settings > Rendering > Environment > Subsurface Scattering > Exact Thickness ist aus. Dünne Teile gelten dann als etwa 5 cm dick, und Tiefen im Zentimeterbereich bewirken wenig. In neuen Projekten ist es an."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Project setting rendering/lightmapping/denoising/denoiser."
+msgstr "Projekteinstellung rendering/lightmapping/denoising/denoiser."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Pulls particles toward the surface of a sphere and makes them stick to it. The formula is an own approximation of the idea, not the one of Unity. While position and velocity are not connected, those of the particle are used."
+msgstr "Zieht Partikel zur Oberfläche einer Kugel und lässt sie daran haften. Die Formel ist eine eigene Näherung der Idee, nicht die von Unity. Solange Position und Velocity nicht verbunden sind, werden die des Partikels genutzt."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Quality"
+msgstr "Qualität"
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Quick preview"
+msgstr "Schnelle Vorschau"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Rays per texel for direct light and bounces. The numbers are the project settings rendering/lightmapping/bake_quality/*."
+msgstr "Strahlen pro Texel für direktes Licht und Bounces. Die Zahlen sind die Projekteinstellungen rendering/lightmapping/bake_quality/*."
+
+#: modules/project_checker/editor/project_checker.cpp
+msgid "Reading scenes and scripts"
+msgstr "Lese Szenen und Skripte"
+
+#: modules/visual_shader/editor/shader_graph_search_popup.cpp
+msgid "Recent"
+msgstr "Zuletzt"
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "References"
+msgstr "Referenzen"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Removes the noise that few rays leave. JNLM runs on the graphics card; OIDN is a program you install once (Project > Tools > Package Manager)."
+msgstr "Entfernt das Rauschen, das wenige Strahlen hinterlassen. JNLM läuft auf der Grafikkarte; OIDN ist ein Programm, das du einmal installierst (Project > Tools > Package Manager)."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Resolution Scale"
+msgstr "Auflösungsfaktor"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Result for the Active port of the particle output: false (the particle is killed) while it is inside the box, or outside of it if inverted is on."
+msgstr "Ergebnis für den Port Active der Partikelausgabe: false (der Partikel wird beendet), solange er in der Box ist, oder außerhalb, wenn inverted an ist."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Result for the Active port of the particle output: false (the particle is killed) while it is inside the sphere, or outside of it if inverted is on."
+msgstr "Ergebnis für den Port Active der Partikelausgabe: false (der Partikel wird beendet), solange er in der Kugel ist, oder außerhalb, wenn inverted an ist."
+
+#: modules/lightmapper_rd/lightmapper_rd.cpp
+msgid "Retrieving textures"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Rough size that could be saved: %s"
+msgstr "Grob einsparbare Größe: %s"
+
+#: editor/run/editor_run_bar.cpp
+msgid "Run"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Run Checks"
+msgstr "Run Checks"
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Saving and importing lightmap textures"
+msgstr "Speichere und importiere Lightmap-Texturen"
+
+#: scene/3d/lightmap_gi.cpp
+msgid "Saving light data"
+msgstr "Speichere Lichtdaten"
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Scanning actions..."
+msgstr ""
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Scene is closed: skip the environment light that reaches probes from outside."
+msgstr "Szene ist geschlossen: Das Umgebungslicht, das von außen zu den Probes kommt, wird übersprungen."
+
+#: modules/project_checker/editor/project_checker_world.cpp
+msgid "Scenes"
+msgstr "Szenen"
+
+#: modules/project_checker/editor/project_checker_scripts.cpp
+msgid "Scripts"
+msgstr ""
+
+#: modules/visual_shader/editor/shader_graph_search_popup.cpp
+msgid "Search nodes..."
+msgstr "Nodes suchen ..."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Search window of JNLM in texels. Larger is smoother and slower."
+msgstr "Suchfenster von JNLM in Texeln. Größer ist glatter und langsamer."
+
+#: modules/visual_shader/editor/shader_graph_panels.cpp
+msgid "Select a node to see its properties."
+msgstr "Wähle einen Node, um seine Eigenschaften zu sehen."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Select the LightmapGI node and show all its properties in the Inspector."
+msgstr "Wähle den LightmapGI-Node und zeige alle seine Eigenschaften im Inspector."
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "Settings"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Severity"
+msgstr "Schweregrad"
+
+#: editor/export/editor_export_platform.cpp
+msgid "Size by file type:"
+msgstr "Größe nach Dateityp:"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Sky"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Slows the particle down in proportion to its speed. While velocity is not connected, the velocity of the particle is used."
+msgstr "Bremst den Partikel im Verhältnis zu seiner Geschwindigkeit. Solange Velocity nicht verbunden ist, wird die Geschwindigkeit des Partikels genutzt."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Start"
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "Starting"
+msgstr "Starte"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Supersampling"
+msgstr "Supersampling"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Supersampling Factor"
+msgstr "Supersampling-Faktor"
+
+#: editor/gui/editor_support_menu.cpp
+msgid "Support the development of Godot Engine."
+msgstr "Unterstütze die Entwicklung der Godot Engine."
+
+#: editor/gui/editor_support_menu.cpp
+msgid "Support the development of GodotN."
+msgstr "Unterstütze die Entwicklung von GodotN."
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Texture is %d x %d pixels"
+msgstr "Textur ist %d x %d Pixel groß"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Texture2D"
+msgstr "Texture2D"
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Textures"
+msgstr "Texturen"
+
+#: editor/gui/credits_roll.cpp
+msgid "Thank you for choosing GodotN!"
+msgstr "Danke, dass du dich für GodotN entschieden hast!"
+
+#: modules/particle_system/particle_system_3d.cpp
+msgid "The Compatibility renderer cannot emit particles by hand. Bursts are spread evenly over the duration, a single burst is played once, and the rate over distance is ignored."
+msgstr "Der Compatibility-Renderer kann Partikel nicht von Hand ausstoßen. Bursts werden gleichmäßig über die Dauer verteilt, ein einzelner Burst wird einmal gespielt, und die Rate over Distance wird ignoriert."
+
+#: modules/particle_system/particle_system_3d.cpp
+msgid "The Compatibility renderer cannot emit particles by hand. The rate curve is replaced by its average."
+msgstr "Der Compatibility-Renderer kann Partikel nicht von Hand ausstoßen. Die Ratenkurve wird durch ihren Durchschnitt ersetzt."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "The OIDN denoiser is selected but not installed. Install it in the Package Manager (Project > Tools > Package Manager > OIDN) or choose JNLM."
+msgstr "Der OIDN-Denoiser ist gewählt, aber nicht installiert. Installiere ihn im Package Manager (Project > Tools > Package Manager > OIDN) oder wähle JNLM."
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "The autoload \"%s\" points to a missing file: %s"
+msgstr "Der Autoload \"%s\" zeigt auf eine fehlende Datei: %s"
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "The autoload is skipped with an error when the game starts, and everything that uses it fails. Remove it under Project Settings > Globals or restore the file."
+msgstr "Der Autoload wird beim Start des Spiels mit einem Fehler übersprungen, und alles, was ihn nutzt, scheitert. Entferne ihn unter Project Settings > Globals oder stelle die Datei wieder her."
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "The game has nothing to start with. Set an existing scene under Project Settings > Application > Run > Main Scene."
+msgstr "Das Spiel hat nichts, womit es starten kann. Setze eine vorhandene Szene unter Project Settings > Application > Run > Main Scene."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "The game's own files are read-only in an exported game on every platform, and on a console they are on read-only storage. Save to user://. Console platforms also limit the size and number of save files; PlatformServices.get_save_limits() tells the limits of the platform."
+msgstr "Die eigenen Dateien des Spiels sind in einem exportierten Spiel auf jeder Plattform schreibgeschützt, und auf einer Konsole liegen sie auf Speicher, der nur gelesen werden kann. Speichere nach user://. Konsolenplattformen begrenzen auch Größe und Anzahl der Spielstände; PlatformServices.get_save_limits() nennt die Grenzen der Plattform."
+
+#: modules/sdf_proxies/sdf_shadow_proxy_3d.cpp
+msgid "The height of a capsule is at least twice its radius. A shorter capsule is drawn as a sphere."
+msgstr "Die Höhe einer Kapsel beträgt mindestens das Doppelte ihres Radius. Eine kürzere Kapsel wird als Kugel gezeichnet."
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "The import settings of %s could not be changed."
+msgstr "Die Importeinstellungen von %s konnten nicht geändert werden."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "The input action \"%s\" has no controller button"
+msgstr "Die Input Action \"%s\" hat keinen Controller-Button"
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "The lightmap bake was discarded because its scene was closed or the node was removed."
+msgstr "Der Lightmap-Bake wurde verworfen, weil seine Szene geschlossen oder der Node entfernt wurde."
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "The lightmap images exceed the maximum texture size supported by the rendering device used for baking.\nDecrease the supersampling factor or the texel scale, or split the scene into more objects."
+msgstr "Die Lightmap-Bilder überschreiten die maximale Texturgröße, die das zum Baken genutzte Renderinggerät unterstützt.\nVerringere den Supersampling-Faktor oder die Texel-Skalierung oder teile die Szene in mehr Objekte."
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "The main scene does not exist: %s"
+msgstr "Die Hauptszene existiert nicht: %s"
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "The project has %d scenes, but nothing says which one starts the game, so an exported game stops with an error right away. Set it under Project Settings > Application > Run > Main Scene."
+msgstr "Das Projekt hat %d Szenen, aber nichts bestimmt, welche das Spiel startet, daher bricht ein exportiertes Spiel sofort mit einem Fehler ab. Setze sie unter Project Settings > Application > Run > Main Scene."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "The project uses C#"
+msgstr "Das Projekt nutzt C#"
+
+#: scene/3d/lightmap_gi.cpp
+msgid "The scene was closed or switched away from while baking. The result was discarded."
+msgstr "Die Szene wurde während des Bakens geschlossen oder gewechselt. Das Ergebnis wurde verworfen."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "The script writes into res://"
+msgstr "Das Skript schreibt nach res://"
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "The source image is not changed, only what is imported from it."
+msgstr "Das Quellbild bleibt unverändert, nur das, was daraus importiert wird."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "The window stretch mode is off"
+msgstr "Der Stretch Mode des Fensters ist aus"
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "These files have exactly the same content, so each copy is exported and loaded separately. Keep one and point everything at it. Nothing is merged automatically, because scenes and resources refer to the files by path."
+msgstr "Diese Dateien haben genau denselben Inhalt, daher wird jede Kopie einzeln exportiert und geladen. Behalte eine und lass alles darauf zeigen. Es wird nichts automatisch zusammengeführt, weil Szenen und Ressourcen die Dateien per Pfad ansprechen."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "This action can only be triggered with a keyboard or mouse, so nobody can do it on a console. Add a controller button or stick direction to it under Project Settings > Input Map."
+msgstr "Diese Action lässt sich nur mit Tastatur oder Maus auslösen, daher kann sie auf einer Konsole niemand nutzen. Füge ihr unter Project Settings > Input Map einen Controller-Button oder eine Stick-Richtung hinzu."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "This kind of parameter is not available in the current shader function."
+msgstr "Diese Art von Parameter ist in der aktuellen Shader-Funktion nicht verfügbar."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "This may not fit into the memory of many graphics cards. Lower the resolution scale or the supersampling, or split the scene into several LightmapGI nodes."
+msgstr "Das passt vielleicht nicht in den Speicher vieler Grafikkarten. Verringere den Auflösungsfaktor oder das Supersampling oder teile die Szene in mehrere LightmapGI-Nodes."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "This parameter is in the %s function. Switch to it to remove the parameter."
+msgstr "Dieser Parameter ist in der Funktion %s. Wechsle dorthin, um den Parameter zu entfernen."
+
+#: editor/export/godot_noa_vram_compress.cpp
+msgid "This platform does not use BC7/BC6H textures (ETC2 and ASTC are not supported yet): no texture was compressed."
+msgstr "Diese Plattform nutzt keine BC7/BC6H-Texturen (ETC2 und ASTC werden noch nicht unterstützt): Es wurde keine Textur komprimiert."
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "This project has no 3D content but uses the Forward+ renderer"
+msgstr "Dieses Projekt hat keine 3D-Inhalte, nutzt aber den Forward+-Renderer"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "This scene has %d LightmapGI nodes, but only %d can show their baked light at the same time. The meshes of the others lose it when they are in view. Bake the level in fewer nodes (one node with many meshes costs nothing extra) or raise Project Settings > Rendering > Lightmapping > Lightmap GI > Max Visible Lightmaps (up to 32, devices with few textures per shader stage stay at 8)."
+msgstr "Diese Szene hat %d LightmapGI-Nodes, aber nur %d können ihr gebaktes Licht gleichzeitig zeigen. Die Meshes der anderen verlieren es, wenn sie im Bild sind. Bake das Level in weniger Nodes (ein Node mit vielen Meshes kostet nichts extra) oder erhöhe Project Settings > Rendering > Lightmapping > Lightmap GI > Max Visible Lightmaps (bis 32, Geräte mit wenigen Texturen pro Shader-Stufe bleiben bei 8)."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "This scene has a text field"
+msgstr "Diese Szene hat ein Textfeld"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "This scene has no LightmapGI node. Add one to bake light into lightmaps."
+msgstr "Diese Szene hat keinen LightmapGI-Node. Füge einen hinzu, um Licht in Lightmaps zu baken."
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "This scene or resource refers to a file that is not in the project. Godot prints an error when it loads and the part that needs the file is empty. Restore the file, or open the scene and replace the reference."
+msgstr "Diese Szene oder Ressource verweist auf eine Datei, die nicht im Projekt ist. Godot gibt beim Laden einen Fehler aus, und der Teil, der die Datei braucht, ist leer. Stelle die Datei wieder her oder öffne die Szene und ersetze die Referenz."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "This script ends the game"
+msgstr "Dieses Skript beendet das Spiel"
+
+#: modules/rule_tiles/editor/tile_rule_editor.cpp
+msgid "This tile. Click to change."
+msgstr "Diese Kachel. Klicke zum Ändern."
+
+#: modules/rule_tiles/editor/tile_rule_editor.cpp
+msgid "Tile"
+msgstr "Kachel"
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "To enable lightmapping support on a CSG mesh, select the root CSG node and choose CSG > Bake Mesh Instance at the top of the 3D editor viewport.\nSelect the generated MeshInstance3D node and choose Mesh > Unwrap UV2 for Lightmap/AO at the top of the 3D editor viewport."
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "To enable lightmapping support on a primitive mesh, edit the PrimitiveMesh resource in the inspector and check Add UV2."
+msgstr ""
+
+#: editor/scene/3d/lightmap_gi_editor_plugin.cpp
+msgid "To import a scene with lightmapping support, set Meshes > Light Baking to Static Lightmaps in the Import dock."
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Toggle the blackboard with the parameters and varyings."
+msgstr "Blackboard mit den Parametern und Varyings ein- oder ausblenden."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Toggle the graph inspector for the selected node."
+msgstr "Graph Inspector für den gewählten Node ein- oder ausblenden."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Transform"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Turn on mipmaps"
+msgstr "Mipmaps einschalten"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "Ultra"
+msgstr "Ultra"
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Undo Last Fix"
+msgstr "Letzte Korrektur rückgängig"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Unsigned Integer"
+msgstr "Vorzeichenlose Ganzzahl"
+
+#: modules/project_checker/editor/project_checker_scripts.cpp
+msgid "Variables written as \"var x = ...\" are untyped. Typed code (\"var x: float = ...\" or \"var x := ...\") runs on faster paths of the GDScript VM and lets the editor find mistakes early. In a function that runs every frame the difference adds up."
+msgstr "Mit \"var x = ...\" geschriebene Variablen haben keinen Typ. Typisierter Code (\"var x: float = ...\" oder \"var x := ...\") läuft auf schnelleren Pfaden der GDScript-VM und lässt den Editor Fehler früh finden. In einer Funktion, die jeden Frame läuft, summiert sich der Unterschied."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Varying \"%s\". Use a Varying Setter node to write it and a Varying Getter node to read it."
+msgstr "Varying \"%s\". Nutze einen Varying-Setter-Node zum Schreiben und einen Varying-Getter-Node zum Lesen."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Varyings"
+msgstr "Varyings"
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Vector2"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Vector3"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Vector4"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Velocity that points away from a center point. The speed is random between min_speed and max_speed. While position is not connected, the position of the particle is used."
+msgstr "Geschwindigkeit, die von einem Mittelpunkt wegzeigt. Die Geschwindigkeit ist zufällig zwischen min_speed und max_speed. Solange Position nicht verbunden ist, wird die Position des Partikels genutzt."
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Vertex"
+msgstr ""
+
+#: modules/visual_shader/editor/visual_shader_editor_plugin.cpp
+msgid "Vertex to Fragment and Light"
+msgstr "Vertex zu Fragment und Light"
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "WAV file of %s is imported without compression"
+msgstr "WAV-Datei von %s wird ohne Kompression importiert"
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Warning"
+msgstr "Warnung"
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Warnings"
+msgstr ""
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Warnings (%d)"
+msgstr "Warnungen (%d)"
+
+#: modules/project_checker/editor/project_checker_dialog.cpp
+msgid "Warnings and errors could save roughly %s."
+msgstr "Warnungen und Fehler könnten grob %s einsparen."
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Whether C# (.NET) runs on a console depends on the port you use. Ask the provider of your console port before building the game on it. The scripts checks above only read GDScript."
+msgstr "Ob C# (.NET) auf einer Konsole läuft, hängt vom genutzten Port ab. Frage den Anbieter deines Konsolen-Ports, bevor du das Spiel darauf baust. Die Skriptprüfungen oben lesen nur GDScript."
+
+#: modules/rule_tiles/editor/tile_rule_editor.cpp
+msgid "Which of the 8 neighbors must be this tile (check) or something else (cross) for the rule to match."
+msgstr "Welche der 8 Nachbarn diese Kachel sein müssen (Haken) oder etwas anderes (Kreuz), damit die Regel passt."
+
+#: modules/room_culling/editor/room_culling_gizmo_plugin.cpp
+msgid "Width"
+msgstr "Breite"
+
+#: modules/project_checker/editor/project_checker_console.cpp
+msgid "Without a keyboard the player types with the platform's on-screen keyboard, which the game has to ask for. Use PlatformServices.request_text_input() and listen to text_input_finished. If the text field is only for PC builds, ignore this note."
+msgstr "Ohne Tastatur tippt der Spieler mit der Bildschirmtastatur der Plattform, die das Spiel anfordern muss. Nutze PlatformServices.request_text_input() und höre auf text_input_finished. Ist das Textfeld nur für PC-Builds, ignoriere diesen Hinweis."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Atlas:[/b] about %s texels, about %s of graphics memory while baking."
+msgstr "[b]Atlas:[/b] etwa %s Texel, etwa %s Grafikspeicher beim Baken."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Estimated time:[/b] %s (direct %s, indirect %s, denoising %s, other %s)."
+msgstr "[b]Geschätzte Zeit:[/b] %s (direkt %s, indirekt %s, Denoising %s, Sonstiges %s)."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Last bake in this session:[/b] %s."
+msgstr "[b]Letzter Bake in dieser Sitzung:[/b] %s."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Lighting:[/b] baked by an older version, bake again to track what changes afterwards."
+msgstr "[b]Beleuchtung:[/b] von einer älteren Version gebakt, bake erneut, um zu verfolgen, was sich danach ändert."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Lighting:[/b] not baked yet."
+msgstr "[b]Beleuchtung:[/b] noch nicht gebakt."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Lighting:[/b] up to date. Moved objects, lights and settings are tracked; changed materials and sky textures are not."
+msgstr "[b]Beleuchtung:[/b] aktuell. Bewegte Objekte, Lichter und Einstellungen werden verfolgt; geänderte Materialien und Himmelstexturen nicht."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Takes part:[/b] %d meshes (GI mode Static, with UV2), %d baked lights, %d probes."
+msgstr "[b]Beteiligt:[/b] %d Meshes (GI-Modus Static, mit UV2), %d gebakte Lichter, %d Probes."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "[b]Time:[/b] unknown until a lightmap has been baked on this computer. After the first bake this shows an estimate for every setting."
+msgstr "[b]Zeit:[/b] unbekannt, bis auf diesem Computer eine Lightmap gebakt wurde. Nach dem ersten Bake zeigt das für jede Einstellung eine Schätzung."
+
+#: modules/project_checker/editor/project_checker_world.cpp
+msgid "\"%s\" is %s from the origin and there is no FloatingOrigin"
+msgstr "\"%s\" ist %s vom Ursprung entfernt und es gibt keinen FloatingOrigin"
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "bake settings changed"
+msgstr "Bake-Einstellungen geändert"
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "load() fails at runtime when this line runs. Restore the file or fix the path."
+msgstr "load() scheitert zur Laufzeit, wenn diese Zeile läuft. Stelle die Datei wieder her oder korrigiere den Pfad."
+
+#: modules/project_checker/editor/project_checker_project.cpp
+msgid "preload() needs the file when the script is compiled, so this script fails to load. Restore the file or fix the path."
+msgstr "preload() braucht die Datei, wenn das Skript kompiliert wird, daher lässt sich dieses Skript nicht laden. Stelle die Datei wieder her oder korrigiere den Pfad."
+
+#: modules/unity_api/editor/lighting_window.cpp
+msgid "probe positions changed"
+msgstr "Probe-Positionen geändert"
 

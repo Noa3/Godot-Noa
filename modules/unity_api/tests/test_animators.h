@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "../animator_variables.h"
 #include "../animators.h"
 
 #include "scene/animation/animation_blend_tree.h"
@@ -62,6 +63,42 @@ TEST_CASE("[SceneTree][Animators] float and bool parameters by name") {
 	CHECK(names.has("Blend/blend_amount"));
 
 	memdelete(tree);
+}
+
+TEST_CASE("[SceneTree][Animators] variables of an imported Animator") {
+	Node *go = memnew(Node);
+	AnimationTree *tree = memnew(AnimationTree);
+	tree->set_name("AnimationTree");
+	AnimatorVariables *vars = memnew(AnimatorVariables);
+	vars->set_name("AnimatorVariables");
+	go->add_child(tree);
+	go->add_child(vars);
+	SceneTree::get_singleton()->get_root()->add_child(go);
+	tree->set_advance_expression_base_node(NodePath("../AnimatorVariables"));
+	vars->set_value("speed", 0.0);
+	vars->set_value("Is Grounded", true);
+
+	// Names are sanitized, the helper finds them through the tree's expression base node.
+	CHECK(Animators::has_parameter(tree, "speed"));
+	CHECK(Animators::has_parameter(tree, "Is Grounded"));
+	CHECK(vars->get("Is_Grounded").operator bool());
+	CHECK_FALSE(Animators::has_parameter(tree, "missing"));
+	Animators::set_float(tree, "speed", 2.5);
+	CHECK(Animators::get_float(tree, "speed") == doctest::Approx(2.5));
+	CHECK(vars->get("speed").operator double() == doctest::Approx(2.5)); // What an advance expression reads.
+	Animators::set_integer(tree, "speed", 3);
+	CHECK(Animators::get_integer(tree, "speed") == 3);
+
+	// A trigger stays set until it is reset.
+	vars->set_value("jump", false);
+	Animators::set_trigger(tree, "jump");
+	CHECK(Animators::get_bool(tree, "jump"));
+	Animators::reset_trigger(tree, "jump");
+	CHECK_FALSE(Animators::get_bool(tree, "jump"));
+	CHECK(Animators::get_parameter_names(tree).has("speed"));
+
+	SceneTree::get_singleton()->get_root()->remove_child(go);
+	memdelete(go);
 }
 
 } // namespace TestAnimators

@@ -132,6 +132,10 @@ layout(set = 0, binding = 13, std430) restrict readonly buffer ClusterAABBs {
 }
 cluster_aabbs;
 
+#ifdef USE_RAY_QUERY
+layout(set = 0, binding = 14) uniform accelerationStructureEXT tlas;
+#endif
+
 // Fragment action constants
 const uint FA_NONE = 0;
 const uint FA_SMOOTHEN_POSITION = 1;

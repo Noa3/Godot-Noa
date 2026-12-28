@@ -1,0 +1,297 @@
+/**************************************************************************/
+/*  test_unity_2d.h                                                       */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "../unity_2d_converter.h"
+#include "../unity_import_report.h"
+#include "../unity_project.h"
+#include "../unity_scene_converter.h"
+
+#include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/image.h"
+#include "core/object/class_db.h"
+#include "core/os/os.h"
+#include "scene/2d/camera_2d.h"
+#include "scene/2d/physics/collision_shape_2d.h"
+#include "scene/2d/physics/rigid_body_2d.h"
+#include "scene/2d/sprite_2d.h"
+#include "scene/gui/nine_patch_rect.h"
+#include "scene/resources/atlas_texture.h"
+#include "scene/resources/image_texture.h"
+#include "tests/test_macros.h"
+
+namespace TestUnity2D {
+
+static const char *TEX_PATH = "user://unity2d_test/hero.png";
+
+inline void write_text(const String &p_path, const String &p_text) {
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
+	REQUIRE(f.is_valid());
+	f->store_string(p_text);
+}
+
+// Sprite sheet of 64x32 pixels with one sprite (second half of the bottom row), 32 pixels per unit.
+inline void prepare_sprite_sheet() {
+	UnityImportReport::reset_for_tests(); // No report file next to the engine.
+	DirAccess::make_dir_recursive_absolute("user://unity2d_test");
+	Ref<Image> img = Image::create_empty(64, 32, false, Image::FORMAT_RGBA8);
+	Ref<ImageTexture> tex = ImageTexture::create_from_image(img);
+	Unity2DConverter::test_textures[TEX_PATH] = tex;
+	Unity2DConverter::test_guid_paths["aaaa"] = TEX_PATH;
+	Unity2DConverter::test_sorting_layers.clear();
+	Unity2DConverter::test_sorting_layers[5] = "Foreground";
+	write_text(String(TEX_PATH) + ".meta",
+			"fileFormatVersion: 2\nguid: aaaa\nTextureImporter:\n  spriteMode: 2\n  spritePixelsToUnits: 32\n  spriteSheet:\n    sprites:\n"
+			"    - serializedVersion: 2\n      name: hero_1\n      rect:\n        serializedVersion: 2\n        x: 32\n        y: 0\n        width: 32\n        height: 16\n"
+			"      alignment: 9\n      pivot: {x: 0.25, y: 0.75}\n      border: {x: 1, y: 2, z: 3, w: 4}\n      internalID: 100\n");
+}
+
+inline String transform_doc(int64_t p_id, int64_t p_go, const String &p_pos, const String &p_rot, const String &p_scale, int64_t p_father, const String &p_children) {
+	return vformat("--- !u!4 &%d\nTransform:\n  m_GameObject: {fileID: %d}\n  m_LocalRotation: %s\n  m_LocalPosition: %s\n  m_LocalScale: %s\n  m_Father: {fileID: %d}\n  m_Children: %s\n", p_id, p_go, p_rot, p_pos, p_scale, p_father, p_children);
+}
+
+inline String go_doc(int64_t p_id, const String &p_name, const String &p_components) {
+	return vformat("--- !u!1 &%d\nGameObject:\n  m_Component:\n%s  m_Layer: 3\n  m_Name: %s\n", p_id, p_components, p_name);
+}
+
+TEST_CASE("[Unity2D] Sprite sheet entries from the .meta file") {
+	prepare_sprite_sheet();
+	Variant ref = UnityYAML::parse_inline("{fileID: 100, guid: aaaa, type: 3}");
+	Unity2DConverter::SpriteInfo si = Unity2DConverter::resolve_sprite(ref, nullptr);
+	REQUIRE(si.found);
+	CHECK(si.name == "hero_1");
+	// Unity's rect origin is bottom-left, Godot's is top-left: y = 32 - (0 + 16).
+	CHECK(si.rect == Rect2i(32, 16, 32, 16));
+	CHECK(si.pivot.is_equal_approx(Vector2(0.25, 0.75)));
+	CHECK(si.border == Vector4i(1, 2, 3, 4));
+	CHECK(si.pixels_per_unit == doctest::Approx(32.0));
+	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D] Sprites, rigidbody, camera and sorting in a 2D scene") {
+	prepare_sprite_sheet();
+	write_text("user://unity2d_test/Level.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Player", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n  - component: {fileID: 14}\n") +
+					// Position (2, 3), rotated 90 degrees about z, scale (2, 1).
+					transform_doc(11, 10, "{x: 2, y: 3, z: 0}", "{x: 0, y: 0, z: 0.70710678, w: 0.70710678}", "{x: 2, y: 1, z: 1}", 0, "\n  - {fileID: 21}") +
+					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Color: {r: 1, g: 0.5, b: 0.5, a: 1}\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_FlipX: 1\n  m_SortingLayerID: 5\n  m_SortingOrder: 3\n"
+					"--- !u!50 &13\nRigidbody2D:\n  m_GameObject: {fileID: 10}\n  m_BodyType: 0\n  m_Mass: 2\n"
+					"--- !u!61 &14\nBoxCollider2D:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_IsTrigger: 0\n  m_Size: {x: 1, y: 2}\n  m_Offset: {x: 0, y: 0}\n" +
+					go_doc(20, "Hand", "  - component: {fileID: 21}\n") +
+					transform_doc(21, 20, "{x: 1, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 11, "[]") +
+					go_doc(30, "Main Camera", "  - component: {fileID: 31}\n  - component: {fileID: 32}\n") +
+					transform_doc(31, 30, "{x: 0, y: 0, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!20 &32\nCamera:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  orthographic: 1\n  orthographic size: 5\n  near clip plane: 0.3\n  far clip plane: 1000\n");
+
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Level.unity", warnings);
+	REQUIRE(root != nullptr);
+	CHECK(Object::cast_to<Node2D>(root) != nullptr);
+	CHECK(root->find_child("WorldEnvironment", true, false) == nullptr);
+
+	// The Rigidbody2D is the GameObject's node, with the pixel position and a negated rotation.
+	RigidBody2D *body = Object::cast_to<RigidBody2D>(root->find_child("Player", true, false));
+	REQUIRE(body != nullptr);
+	CHECK(body->get_position().is_equal_approx(Vector2(200, -300)));
+	CHECK(bool(body->get_meta("unity_go", false))); // Marks GameObject nodes for the C# layer.
+	CHECK(body->get_rotation() == doctest::Approx(-Math::PI / 2).epsilon(0.001));
+	CHECK(body->get_mass() == doctest::Approx(2.0));
+	CHECK(body->get_collision_layer() == (1u << 3));
+	// RigidBody2D ignores scale, so it was baked into the shape: (1 x 2) units x (2 x 1) scale = (200 x 200) pixels.
+	CHECK(body->get_scale().is_equal_approx(Vector2(1, 1)));
+	CollisionShape2D *shape = nullptr;
+	for (int i = 0; i < body->get_child_count(); i++) {
+		if (!shape) {
+			shape = Object::cast_to<CollisionShape2D>(body->get_child(i));
+		}
+	}
+	REQUIRE(shape != nullptr);
+
+	Sprite2D *sprite = Object::cast_to<Sprite2D>(body->find_child("Sprite", false, false));
+	REQUIRE(sprite != nullptr);
+	Ref<AtlasTexture> at = sprite->get_texture();
+	REQUIRE(at.is_valid());
+	CHECK(at->get_region() == Rect2(32, 16, 32, 16));
+	CHECK(sprite->get_offset().is_equal_approx(Vector2(8, 4))); // Pivot (0.25, 0.75) of a 32 x 16 sprite.
+	CHECK(sprite->get_scale().is_equal_approx(Vector2(3.125, 3.125))); // 100 / 32 pixels per unit.
+	CHECK(sprite->is_flipped_h());
+	CHECK(sprite->get_modulate().is_equal_approx(Color(1, 0.5, 0.5, 1)));
+	CHECK(sprite->get_sorting_layer() == StringName("Foreground"));
+	CHECK(sprite->get_order_in_layer() == 3);
+
+	// Child objects keep their place in the hierarchy (the body bakes the parent scale into the child's transform).
+	Node2D *hand = Object::cast_to<Node2D>(body->find_child("Hand", false, false));
+	REQUIRE(hand != nullptr);
+	CHECK(hand->get_position().is_equal_approx(Vector2(200, 0)));
+
+	// Orthographic size 5 (10 units = 1000 px) on a 648 px high viewport.
+	Camera2D *cam = Object::cast_to<Camera2D>(root->find_child("Main Camera", true, false));
+	REQUIRE(cam != nullptr);
+	const real_t view_h = GLOBAL_GET("display/window/size/viewport_height");
+	CHECK(cam->get_zoom().x == doctest::Approx(view_h / 1000.0));
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D] Tilemap becomes a TileMapLayer") {
+	if (!ClassDB::can_instantiate("TileMapLayer")) {
+		return;
+	}
+	prepare_sprite_sheet();
+	write_text("user://unity2d_test/Tiles.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Grid", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 21}") +
+					"--- !u!156049354 &12\nGrid:\n  m_GameObject: {fileID: 10}\n  m_CellSize: {x: 1, y: 1, z: 0}\n" +
+					go_doc(20, "Ground", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n  - component: {fileID: 23}\n  - component: {fileID: 24}\n") +
+					transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 11, "[]") +
+					"--- !u!1839735485 &22\nTilemap:\n  m_GameObject: {fileID: 20}\n  m_Tiles:\n"
+					"  - first: {x: 2, y: 3, z: 0}\n    second:\n      m_TileIndex: 0\n      m_TileSpriteIndex: 0\n      m_TileMatrixIndex: 0\n      m_TileColorIndex: 0\n"
+					"  - first: {x: 0, y: -1, z: 0}\n    second:\n      m_TileIndex: 0\n      m_TileSpriteIndex: 0\n      m_TileMatrixIndex: 1\n      m_TileColorIndex: 0\n"
+					"  - first: {x: 5, y: 5, z: 0}\n    second:\n      m_TileIndex: 0\n      m_TileSpriteIndex: 0\n      m_TileMatrixIndex: 2\n      m_TileColorIndex: 0\n"
+					"  - first: {x: 7, y: 0, z: 0}\n    second:\n      m_TileIndex: 0\n      m_TileSpriteIndex: 0\n      m_TileMatrixIndex: 0\n      m_TileColorIndex: 0\n"
+					"  m_AnimatedTiles:\n  - first: {x: 7, y: 0, z: 0}\n    second:\n      m_AnimatedSprites:\n      - {fileID: 100, guid: aaaa, type: 3}\n      - {fileID: 100, guid: aaaa, type: 3}\n      m_AnimationSpeed: 4\n"
+					"  m_TileAssetArray:\n  - m_RefCount: 2\n    m_Data: {fileID: 0}\n"
+					"  m_TileSpriteArray:\n  - m_RefCount: 2\n    m_Data: {fileID: 100, guid: aaaa, type: 3}\n"
+					"  m_TileMatrixArray:\n  - m_RefCount: 1\n    m_Data: {e00: 1, e01: 0, e02: 0, e03: 0, e10: 0, e11: 1, e12: 0, e13: 0, e20: 0, e21: 0, e22: 1, e23: 0, e30: 0, e31: 0, e32: 0, e33: 1}\n"
+					"  - m_RefCount: 1\n    m_Data: {e00: -1, e01: 0, e02: 0, e03: 0, e10: 0, e11: 1, e12: 0, e13: 0, e20: 0, e21: 0, e22: 1, e23: 0, e30: 0, e31: 0, e32: 0, e33: 1}\n"
+					"  - m_RefCount: 1\n    m_Data: {e00: 0, e01: -1, e02: 0, e03: 0, e10: 1, e11: 0, e12: 0, e13: 0, e20: 0, e21: 0, e22: 1, e23: 0, e30: 0, e31: 0, e32: 0, e33: 1}\n"
+					"  m_TileColorArray:\n  - {r: 1, g: 1, b: 1, a: 1}\n"
+					"--- !u!483693784 &23\nTilemapRenderer:\n  m_GameObject: {fileID: 20}\n  m_SortingLayerID: 5\n  m_SortingOrder: 1\n"
+					"--- !u!19719 &24\nTilemapCollider2D:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Tiles.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node2D *layer = Object::cast_to<Node2D>(root->find_child("Tilemap", true, false));
+	REQUIRE(layer != nullptr);
+	// Sprite pixels per unit 32, so one cell is 32 pixels and the layer is scaled by 100 / 32.
+	CHECK(layer->get_scale().is_equal_approx(Vector2(3.125, 3.125)));
+	Object *tile_set = layer->get("tile_set");
+	REQUIRE(tile_set != nullptr);
+	CHECK(Vector2i(tile_set->get("tile_size")) == Vector2i(32, 32));
+	CHECK(int(tile_set->call("get_physics_layers_count")) == 1);
+	// Unity cell (x, y) is Godot cell (x, -y - 1).
+	CHECK(int(layer->call("get_cell_source_id", Vector2i(2, -4))) >= 0);
+	CHECK(int(layer->call("get_cell_source_id", Vector2i(0, 0))) >= 0);
+	CHECK(int(layer->call("get_cell_source_id", Vector2i(1, 1))) == -1);
+	Object *flipped = layer->call("get_cell_tile_data", Vector2i(0, 0));
+	REQUIRE(flipped != nullptr);
+	CHECK(bool(flipped->get("flip_h")));
+	CHECK(int(flipped->call("get_collision_polygons_count", 0)) == 1);
+	CHECK(layer->get_sorting_layer() == StringName("Foreground"));
+
+	// A 90 degree rotation becomes transpose + flip_v (Godot applies the transpose first).
+	Object *rotated = layer->call("get_cell_tile_data", Vector2i(5, -6));
+	REQUIRE(rotated != nullptr);
+	CHECK(bool(rotated->get("transpose")));
+	CHECK(bool(rotated->get("flip_v")));
+	CHECK_FALSE(bool(rotated->get("flip_h")));
+
+	// An animated cell gets its own source with the frames in a strip.
+	const int animated_source = layer->call("get_cell_source_id", Vector2i(7, -1));
+	REQUIRE(animated_source >= 0);
+	Object *source = tile_set->call("get_source", animated_source);
+	REQUIRE(source != nullptr);
+	CHECK(int(source->call("get_tile_animation_frames_count", Vector2i(0, 0))) == 2);
+	CHECK(double(source->call("get_tile_animation_speed", Vector2i(0, 0))) == doctest::Approx(4.0));
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D] Sliced sprite becomes a NinePatchRect") {
+	prepare_sprite_sheet();
+	write_text("user://unity2d_test/Sliced.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Panel", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_DrawMode: 1\n  m_Size: {x: 4, y: 2}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Sliced.unity", warnings);
+	REQUIRE(root != nullptr);
+	NinePatchRect *np = Object::cast_to<NinePatchRect>(root->find_child("Sprite", true, false));
+	REQUIRE(np != nullptr);
+	CHECK(np->get_region_rect() == Rect2(32, 16, 32, 16));
+	// Border (left 1, bottom 2, right 3, top 4) from the sheet entry.
+	CHECK(np->get_patch_margin(SIDE_LEFT) == 1);
+	CHECK(np->get_patch_margin(SIDE_BOTTOM) == 2);
+	CHECK(np->get_patch_margin(SIDE_RIGHT) == 3);
+	CHECK(np->get_patch_margin(SIDE_TOP) == 4);
+	// 4 x 2 units at 32 pixels per unit, scaled to 100 pixels per unit; the pivot (0.25, 0.75) stays at the origin.
+	CHECK(np->get_size().is_equal_approx(Vector2(128, 64)));
+	CHECK(np->get_scale().is_equal_approx(Vector2(3.125, 3.125)));
+	CHECK(np->get_position().is_equal_approx(Vector2(-100, -50)));
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D] A scene with meshes stays 3D") {
+	UnityImportReport::reset_for_tests();
+	write_text("user://unity2d_test/Mixed.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Both", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n  - component: {fileID: 14}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!33 &12\nMeshFilter:\n  m_GameObject: {fileID: 10}\n  m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}\n"
+					"--- !u!23 &13\nMeshRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Materials: []\n"
+					"--- !u!212 &14\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Mixed.unity", warnings);
+	REQUIRE(root != nullptr);
+	CHECK(Object::cast_to<Node3D>(root) != nullptr);
+	CHECK_FALSE(root->has_meta("_unity_2d"));
+	bool reported = false;
+	for (const String &w : warnings) {
+		reported = reported || w.contains("mixes 3D meshes and 2D");
+	}
+	CHECK(reported);
+	memdelete(root);
+}
+
+TEST_CASE("[Unity2D] Sorting layers of the Unity project become a project setting") {
+	const String dir = ProjectSettings::get_singleton()->globalize_path("user://unity2d_project");
+	DirAccess::make_dir_recursive_absolute(dir.path_join("Assets"));
+	DirAccess::make_dir_recursive_absolute(dir.path_join("ProjectSettings"));
+	write_text(dir.path_join("ProjectSettings/ProjectVersion.txt"), "m_EditorVersion: 6000.5.8f1\n");
+	write_text(dir.path_join("ProjectSettings/TagManager.asset"),
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!78 &1\nTagManager:\n  m_SortingLayers:\n"
+			"  - name: Default\n    uniqueID: 0\n    locked: 0\n  - name: Background\n    uniqueID: 7\n    locked: 0\n  - name: Foreground\n    uniqueID: 5\n    locked: 0\n");
+	DirAccess::remove_file_or_error(dir.path_join("project.godot")); // Left over from an earlier run.
+	REQUIRE(UnityProject::prepare_godot_project(dir) == OK);
+	Ref<FileAccess> f = FileAccess::open(dir.path_join("project.godot"), FileAccess::READ);
+	REQUIRE(f.is_valid());
+	const String text = f->get_as_text();
+	CHECK(text.contains("[rendering]"));
+	CHECK(text.contains("2d/sorting/layers=PackedStringArray(\"Default\", \"Background\", \"Foreground\")"));
+}
+
+} // namespace TestUnity2D

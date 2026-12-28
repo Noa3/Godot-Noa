@@ -164,6 +164,7 @@ uniform float lifetime;
 uniform bool clear;
 uniform uint total_particles;
 uniform bool use_fractional_delta;
+uniform vec3 world_shift;
 
 uint hash(uint x) {
 	x = ((x >> uint(16)) ^ x) * uint(0x45d9f3b);
@@ -239,6 +240,10 @@ void main() {
 		out_userdata6 = userdata6;
 #endif
 	}
+
+#ifdef MODE_3D
+	xform[3].xyz += world_shift;
+#endif
 
 	//clear started flag if set
 	flags &= ~PARTICLE_FLAG_STARTED;

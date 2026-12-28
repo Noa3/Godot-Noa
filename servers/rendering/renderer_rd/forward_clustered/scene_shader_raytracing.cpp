@@ -71,6 +71,10 @@ static constexpr RaygenShaderOption RAYGEN_SHADER_OPTIONS[] = {
 	{ SceneShaderRaytracing::RT_FLAG_DLSS_RR_ENABLED, "#define DLSS_RR_ENABLED\n" },
 	{ SceneShaderRaytracing::RT_FLAG_SER_ENABLED, "#define USE_SER\n" },
 	{ SceneShaderRaytracing::RT_FLAG_RAY_QUERY_SHADOWS_ENABLED, "#define USE_RAY_QUERY_SHADOWS\n" },
+	{ SceneShaderRaytracing::RT_FLAG_LIGHT_REUSE_ENABLED, "#define RT_LIGHT_REUSE_ENABLED\n" },
+	{ SceneShaderRaytracing::RT_FLAG_LIGHT_REUSE_SPATIAL, "#define RT_LIGHT_REUSE_SPATIAL\n" },
+	{ SceneShaderRaytracing::RT_FLAG_RADIANCE_CACHE, "#define RT_RADIANCE_CACHE\n" },
+	{ SceneShaderRaytracing::RT_FLAG_RADIANCE_CACHE_DEBUG, "#define RT_RADIANCE_CACHE_DEBUG\n" },
 
 };
 
@@ -362,8 +366,21 @@ SceneShaderRaytracing::~SceneShaderRaytracing() {
 	if (raygen_shader_version.is_valid()) {
 		raygen_shader.version_free(raygen_shader_version);
 	}
+	if (noop_hit_version.is_valid()) {
+		noop_hit_shader.version_free(noop_hit_version);
+	}
 
 	singleton = nullptr;
+}
+
+RD::HitGroup SceneShaderRaytracing::_empty_hit_group() {
+	RD::HitGroup hit_group;
+	if (noop_hit_version.is_valid()) {
+		RD::PipelineShader noop;
+		noop.shader = noop_hit_shader.version_get_shader(noop_hit_version, 0);
+		hit_group.closest_hit_shader = noop;
+	}
+	return hit_group;
 }
 
 void SceneShaderRaytracing::invalidate_pipeline_bundles() {
@@ -600,7 +617,24 @@ bool SceneShaderRaytracing::_preprocess_shader(RID p_material, bool p_is_procedu
 	actions.usage_flag_pointers["SCENE_DEPTH"] = &uses_scene_depth;
 	bool uses_instance_custom = false;
 	actions.usage_flag_pointers["INSTANCE_CUSTOM"] = &uses_instance_custom;
+	bool uses_strand_hair = false;
+	actions.render_mode_flags["rt_strand_hair"] = &uses_strand_hair;
 	actions.function_renames["fwidth"] = "rt_fwidth";
+	// Closest-hit shaders have no pixel quads. Derivatives are rebuilt from the ray footprint
+	// (see raytracing_custom_globals_inc.glsl); VERTEX, UV and UV2 arguments get exact helpers.
+	for (const char *suffix : { "", "Coarse", "Fine" }) {
+		for (const char axis : { 'x', 'y' }) {
+			const String fn = String("dFd") + String::chr(axis) + suffix;
+			const String helper = String("rt_dFd") + String::chr(axis);
+			actions.function_renames[fn] = helper;
+			actions.function_argument_renames[fn + ":VERTEX"] = helper + "_vertex";
+			actions.function_argument_renames[fn + ":UV"] = helper + "_uv";
+			actions.function_argument_renames[fn + ":UV2"] = helper + "_uv2";
+		}
+	}
+	actions.function_argument_renames["fwidth:VERTEX"] = "rt_fwidth_vertex";
+	actions.function_argument_renames["fwidth:UV"] = "rt_fwidth_uv";
+	actions.function_argument_renames["fwidth:UV2"] = "rt_fwidth_uv2";
 	int blend_modei = RendererRD::MaterialStorage::ShaderData::BLEND_MODE_MIX;
 	actions.render_mode_values["blend_add"] = Pair<int *, int>(&blend_modei, RendererRD::MaterialStorage::ShaderData::BLEND_MODE_ADD);
 	actions.render_mode_values["blend_mix"] = Pair<int *, int>(&blend_modei, RendererRD::MaterialStorage::ShaderData::BLEND_MODE_MIX);
@@ -625,6 +659,19 @@ bool SceneShaderRaytracing::_preprocess_shader(RID p_material, bool p_is_procedu
 	r_entry.needs_full_any_hit = detected_alpha || blend_modei != RendererRD::MaterialStorage::ShaderData::BLEND_MODE_MIX;
 	r_entry.uses_scene_depth = uses_scene_depth;
 	r_entry.uses_instance_custom = uses_instance_custom;
+	r_entry.uses_strand_hair = uses_strand_hair && !p_is_procedural;
+	r_entry.strand_hair_uniforms.clear();
+	if (r_entry.uses_strand_hair) {
+		// The parameter contract of render_mode rt_strand_hair: uniforms with these names (float, bool for tip_at_v_one) are
+		// read by the strand hair lobe; a missing one keeps the StrandHairMaterial default.
+		for (const char *uniform_name : { "primary_roughness", "cuticle_tilt_degrees", "primary_strength", "transmission_strength", "secondary_strength", "diffuse_strength", "scatter", "shadow_leak", "tip_at_v_one", "strand_variation", "occlusion_strength", "occlusion_power" }) {
+			const StringName n = uniform_name;
+			const HashMap<StringName, ShaderLanguage::ShaderNode::Uniform>::ConstIterator u = uniform_sink.find(n);
+			if (u && u->value.scope == ShaderLanguage::ShaderNode::Uniform::SCOPE_LOCAL && (u->value.type == ShaderLanguage::TYPE_FLOAT || u->value.type == ShaderLanguage::TYPE_BOOL)) {
+				r_entry.strand_hair_uniforms.insert(n);
+			}
+		}
+	}
 	r_entry.vertex_code = gen_code.code.has("vertex") ? gen_code.code["vertex"] : String();
 	r_entry.fragment_code = gen_code.code.has("fragment") ? gen_code.code["fragment"] : String();
 	r_entry.fragment_globals = gen_code.stage_globals[ShaderCompiler::STAGE_FRAGMENT];
@@ -734,9 +781,9 @@ uint32_t SceneShaderRaytracing::compute_rt_flags(RID p_environment, bool p_fog_e
 		sample_count = MAX(1, env_storage->environment_get_pathtracing_samples_per_pixel(p_environment));
 		max_bounces = MAX(0, env_storage->environment_get_pathtracing_max_bounces(p_environment));
 		if (RS::get_singleton()->get_effective_raytracing_mode() == RSE::RAYTRACING_MODE_RAYTRACED) {
-			// Fast ray tracing mode: one sample and at most one bounce.
+			// Fast ray tracing mode: one sample and few bounces (rendering/raytracing/preview/max_bounces, 1 by default).
 			sample_count = 1;
-			max_bounces = MIN(max_bounces, 1);
+			max_bounces = MIN(max_bounces, CLAMP((int)GLOBAL_GET_CACHED(int, "rendering/raytracing/preview/max_bounces"), 0, 4));
 		}
 		// Both denoisers read the guide buffers that this flag makes the trace write.
 		const RSE::PathtracingDenoiser denoiser = get_effective_denoiser(p_environment);
@@ -754,6 +801,18 @@ uint32_t SceneShaderRaytracing::compute_rt_flags(RID p_environment, bool p_fog_e
 	// Keyed on the budget rather than scene content, so decals never trigger a recompile mid-game.
 	if (GLOBAL_GET_CACHED(int, "rendering/pathtracing/max_decals") > 0) {
 		flags |= RT_FLAG_DECALS_ENABLED;
+	}
+	if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/light_reuse")) {
+		flags |= RT_FLAG_LIGHT_REUSE_ENABLED;
+		if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/light_reuse_spatial")) {
+			flags |= RT_FLAG_LIGHT_REUSE_SPATIAL;
+		}
+	}
+	if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/radiance_cache/enabled")) {
+		flags |= RT_FLAG_RADIANCE_CACHE;
+		if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/radiance_cache/debug_cells")) {
+			flags |= RT_FLAG_RADIANCE_CACHE_DEBUG;
+		}
 	}
 
 	if (GLOBAL_GET("rendering/pathtracing/use_shader_execution_reordering") && RD::get_singleton()->has_feature(RD::SUPPORTS_RAYTRACING_INVOCATION_REORDER)) {
@@ -1019,6 +1078,18 @@ bool SceneShaderRaytracing::_ensure_variant_compile_context(uint32_t p_rt_flags)
 	if (p_rt_flags & RT_FLAG_DECALS_ENABLED) {
 		inject_define(sources, "#define RT_DECALS_ENABLED\n");
 	}
+	if (p_rt_flags & RT_FLAG_LIGHT_REUSE_ENABLED) {
+		inject_define(sources, "#define RT_LIGHT_REUSE_ENABLED\n");
+	}
+	if (p_rt_flags & RT_FLAG_LIGHT_REUSE_SPATIAL) {
+		inject_define(sources, "#define RT_LIGHT_REUSE_SPATIAL\n");
+	}
+	if (p_rt_flags & RT_FLAG_RADIANCE_CACHE) {
+		inject_define(sources, "#define RT_RADIANCE_CACHE\n");
+	}
+	if (p_rt_flags & RT_FLAG_RADIANCE_CACHE_DEBUG) {
+		inject_define(sources, "#define RT_RADIANCE_CACHE_DEBUG\n");
+	}
 
 	// Procedural templates come from intersection stage; strip from base HG0 path.
 	String intersection_source_template;
@@ -1119,7 +1190,12 @@ const SceneShaderRaytracing::PipelineBundle &SceneShaderRaytracing::ensure_pipel
 	}
 
 	if (!_ensure_variant_compile_context(p_rt_flags)) {
-		WARN_PRINT(vformat("RT: Failed to build base compile context for variant 0x%x.", p_rt_flags));
+		// Retried every frame; one message per variant is enough.
+		static HashSet<uint32_t> warned_variants;
+		if (!warned_variants.has(p_rt_flags)) {
+			warned_variants.insert(p_rt_flags);
+			WARN_PRINT(vformat("RT: Failed to build base compile context for variant 0x%x (shader compile error above).", p_rt_flags));
+		}
 		return EMPTY_BUNDLE;
 	}
 
@@ -1157,7 +1233,7 @@ bool SceneShaderRaytracing::_build_initial_bundle(uint32_t p_rt_flags, PipelineB
 	RD::HitGroup hg0_default;
 	hg0_default.closest_hit_shader = base_ps;
 	hg0_default.any_hit_shader = base_ps;
-	const RD::HitGroup empty_hg;
+	const RD::HitGroup empty_hg = _empty_hit_group();
 
 	// HG[0]=default, HG[1]=empty until rebuild maps custom slots.
 	LocalVector<RD::HitGroup> hit_groups;
@@ -1315,10 +1391,27 @@ SceneShaderRaytracing::PipelineBuildTask *SceneShaderRaytracing::_make_pipeline_
 		// parse error in every RT stage. rt_run_fragment_shader() is a real function (see
 		// raytracing_custom_globals_inc.glsl), so `return` only exits the material shading;
 		// the any-hit shader already turns the resulting zero alpha into ignoreIntersectionEXT.
+		if (entry.uses_strand_hair) {
+			// Hands the shader's strand parameters to the hit shader (defaults are StrandHairMaterial's), before the user code can return early.
+			const auto uniform_or = [&](const char *p_name, const char *p_default) {
+				return entry.strand_hair_uniforms.has(p_name) ? String("float(material.m_") + p_name + ")" : String(p_default);
+			};
+			fragment_code = "rt_hair_a = vec4(" + uniform_or("primary_roughness", "0.3") + ", " + uniform_or("cuticle_tilt_degrees", "3.0") + ", " +
+					uniform_or("primary_strength", "1.0") + ", " + uniform_or("transmission_strength", "1.0") + ");\n" +
+					"rt_hair_b = vec4(" + uniform_or("secondary_strength", "1.0") + ", " + uniform_or("diffuse_strength", "1.0") + ", " +
+					uniform_or("scatter", "0.5") + ", " + uniform_or("shadow_leak", "0.0") + ");\n" +
+					"rt_hair_tip_at_v_one = " + uniform_or("tip_at_v_one", "1.0") + " > 0.5;\n" +
+					// c = strand variation, strand id (UV.x, constant along a strand), baked occlusion (vertex colour alpha, 1 = open).
+					"rt_hair_c = vec4(" + uniform_or("strand_variation", "0.0") + ", uv_interp.x, pow(clamp(mix(1.0, color_interp.a, " + uniform_or("occlusion_strength", "0.0") +
+					"), 0.0, 1.0), " + uniform_or("occlusion_power", "1.5") + "), 0.0);\n" + fragment_code;
+		}
 		String fragment_function = "void rt_run_fragment_shader() {\n" + fragment_code + "\n}\n";
 
 		{
 			String s = ctx.ch_template;
+			if (entry.uses_strand_hair) {
+				s = s.insert(s.find("\n", s.find("#version")) + 1, "#define RT_STRAND_HAIR\n");
+			}
 			s = s.replace("/* RT_CUSTOM_FRAGMENT_GLOBALS */", entry.fragment_globals);
 			s = s.replace("/* RT_CUSTOM_FRAGMENT_FUNCTION */", fragment_function);
 			s = s.replace("/* RT_CUSTOM_UNIFORM_MEMBERS */", uniform_members);
@@ -1403,6 +1496,7 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 		}
 
 		const PipelineBuildTask::SlotInput &si = p_task->slots[i];
+		const uint64_t slot_start_ms = OS::get_singleton()->get_ticks_msec();
 
 		if (si.existing_per_hg_shader.is_valid()) {
 			p_task->new_per_hg_shaders[i] = si.existing_per_hg_shader;
@@ -1424,6 +1518,9 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 					RD::SHADER_STAGE_CLOSEST_HIT, si.ch_src, RD::SHADER_LANGUAGE_GLSL, &error);
 		}
 		if (ch_spirv.is_empty()) {
+			if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
+				print_line(vformat("RT hit group %d (variant 0x%x) FAILED to compile: %s", (int)i, (int)p_task->rt_flags, error.get_slicec('\n', 0)));
+			}
 			_dump_failed_shader(si.ch_src, vformat("hg%d_v%x_closest_hit", i, p_task->rt_flags), error);
 			p_task->new_per_hg_shaders[i] = RID();
 			p_task->new_ready_mask[i] = false;
@@ -1498,6 +1595,9 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 		p_task->new_per_hg_shaders[i] = rid;
 		p_task->new_ready_mask[i] = true;
 		created_here.push_back(rid);
+		if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
+			print_line(vformat("RT hit group %d (variant 0x%x) compiled in %d ms", (int)i, (int)p_task->rt_flags, (int)(OS::get_singleton()->get_ticks_msec() - slot_start_ms)));
+		}
 	}
 
 	if (check_abort()) {
@@ -1515,7 +1615,7 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 	hg0_default.any_hit_shader = base_ps;
 
 	// No-op HG: failed / pending slots + trailing SBT sentinel (never default material).
-	const RD::HitGroup empty_hg;
+	const RD::HitGroup empty_hg = _empty_hit_group();
 
 	// Layout: [0] default [1..n-1] custom or empty [n] sentinel.
 	LocalVector<RD::HitGroup> hit_groups;
@@ -1537,6 +1637,7 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 	}
 	hit_groups[n] = empty_hg;
 
+	const uint64_t pipeline_start_ms = OS::get_singleton()->get_ticks_msec();
 	RID new_pipeline = RD::get_singleton()->raytracing_pipeline_create(
 			{ &base_ps, 1 }, { &base_ps, 1 },
 			{ hit_groups.ptr(), (uint64_t)hit_groups.size() },
@@ -1549,6 +1650,9 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 		return;
 	}
 	p_task->new_pipeline = new_pipeline;
+	if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
+		print_line(vformat("RT pipeline (variant 0x%x, %d hit groups) created in %d ms", (int)p_task->rt_flags, (int)n, (int)(OS::get_singleton()->get_ticks_msec() - pipeline_start_ms)));
+	}
 	finish();
 }
 
@@ -1726,6 +1830,13 @@ void SceneShaderRaytracing::_join_lane_for_shutdown() {
 		if (to_be_built->new_pipeline.is_valid()) {
 			RD::get_singleton()->free_rid(to_be_built->new_pipeline);
 		}
+		// A worker that finished before the abort leaves its new hit group shaders unclaimed: they are only
+		// handed to the bundle when the task is finalized, which never happens now.
+		for (uint32_t i = 0; i < to_be_built->new_per_hg_shaders.size() && i < to_be_built->slots.size(); i++) {
+			if (to_be_built->slots[i].existing_per_hg_shader.is_null() && to_be_built->new_per_hg_shaders[i].is_valid()) {
+				RD::get_singleton()->free_rid(to_be_built->new_per_hg_shaders[i]);
+			}
+		}
 		memdelete(to_be_built);
 	}
 }
@@ -1742,6 +1853,12 @@ void SceneShaderRaytracing::init(const String p_defines) {
 		modes_ptr[mask] = _raygen_variant_preamble(mask);
 	}
 	raygen_shader.initialize(modes, p_defines);
+	{
+		Vector<String> noop_modes;
+		noop_modes.push_back("");
+		noop_hit_shader.initialize(noop_modes);
+		noop_hit_version = noop_hit_shader.version_create();
+	}
 
 	// Slot 0: default HG (source_hash stays zero).
 	{

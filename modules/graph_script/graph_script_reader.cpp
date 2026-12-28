@@ -250,6 +250,55 @@ public:
 		return p_type ? text_of(p_type) : String();
 	}
 
+	// The type of a variable that has none written: what the initializer plainly is. Only the
+	// clear cases: `Label.new()`, `Vector3(1, 2, 3)`, and literals.
+	String inferred_type(const GP::ExpressionNode *p_initializer) const {
+		if (!p_initializer) {
+			return String();
+		}
+		auto is_type_name = [](const String &p_name) {
+			return !p_name.is_empty() && is_ascii_upper_case(p_name[0]);
+		};
+		switch (p_initializer->type) {
+			case GP::Node::LITERAL: {
+				const Variant::Type type = static_cast<const GP::LiteralNode *>(p_initializer)->value.get_type();
+				if (type == Variant::BOOL || type == Variant::INT || type == Variant::FLOAT || type == Variant::STRING || type == Variant::STRING_NAME) {
+					return Variant::get_type_name(type);
+				}
+			} break;
+			case GP::Node::ARRAY:
+				return "Array";
+			case GP::Node::DICTIONARY:
+				return "Dictionary";
+			case GP::Node::CALL: {
+				const GP::CallNode *call = static_cast<const GP::CallNode *>(p_initializer);
+				if (!call->callee) {
+					break;
+				}
+				if (call->callee->type == GP::Node::IDENTIFIER) {
+					// A constructor of a built-in type: Vector3(...), Color(...).
+					const String name = String(static_cast<const GP::IdentifierNode *>(call->callee)->name);
+					const Variant::Type type = Variant::get_type_by_name(name);
+					if (is_type_name(name) && type != Variant::VARIANT_MAX && type != Variant::NIL) {
+						return name;
+					}
+				} else if (call->callee->type == GP::Node::SUBSCRIPT) {
+					// Class.new()
+					const GP::SubscriptNode *sub = static_cast<const GP::SubscriptNode *>(call->callee);
+					if (sub->is_attribute && sub->attribute && String(sub->attribute->name) == "new" && sub->base && sub->base->type == GP::Node::IDENTIFIER) {
+						const String name = String(static_cast<const GP::IdentifierNode *>(sub->base)->name);
+						if (is_type_name(name)) {
+							return name;
+						}
+					}
+				}
+			} break;
+			default:
+				break;
+		}
+		return String();
+	}
+
 	// Scopes.
 
 	void push_scope() { scopes.push_back(HashMap<StringName, PortRef>()); }
@@ -697,7 +746,8 @@ public:
 				const int in = add_input(n, "value");
 				feed(var->initializer, n, in);
 				add_output(n, "Next", String(), true);
-				const int out = add_output(n, name, type_text(var->datatype_specifier), false, true);
+				const String declared_type = type_text(var->datatype_specifier);
+				const int out = add_output(n, name, declared_type.is_empty() ? inferred_type(var->initializer) : declared_type, false, true);
 				last_exec = PortRef{ n, 0 };
 				declare(var->identifier->name, PortRef{ n, out });
 			} break;

@@ -184,6 +184,9 @@ layout(push_constant, std430) uniform Params {
 	bool sub_emitter_mode;
 	bool can_emit;
 	bool trail_pass;
+
+	vec3 world_shift; // Godot-Noa: the world origin was shifted, move the particles.
+	uint shift_only;
 }
 params;
 
@@ -267,6 +270,11 @@ void main() {
 	bool restart_velocity = false;
 	bool restart_color = false;
 	bool restart_custom = false;
+
+	PARTICLE.xform[3].xyz += params.world_shift;
+	if (params.shift_only != 0u) {
+		return;
+	}
 
 	if (params.clear) {
 		PARTICLE.color = vec4(1.0);

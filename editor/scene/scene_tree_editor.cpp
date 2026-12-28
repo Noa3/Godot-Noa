@@ -41,15 +41,17 @@
 #include "editor/docks/groups_dock.h"
 #include "editor/docks/signals_dock.h"
 #include "editor/editor_node.h"
-#include "editor/scene/editor_hidden_nodes.h"
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
+#include "editor/gui/editor_stall_log.h"
 #include "editor/gui/filter_line_edit.h"
 #include "editor/scene/3d/node_3d_editor_plugin.h"
 #include "editor/scene/canvas_item_editor_plugin.h"
+#include "editor/scene/editor_hidden_nodes.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/2d/node_2d.h"
 #include "scene/gui/check_box.h"
@@ -587,7 +589,7 @@ void SceneTreeEditor::_update_node(Node *p_node, TreeItem *p_item, bool p_part_o
 		_set_item_custom_color(p_item, get_theme_color(SNAME("accent_color"), EditorStringName(Editor)));
 	} else if (is_scene_tree_dock && !p_node->can_process()) {
 		_set_item_custom_color(p_item, get_theme_color(SNAME("font_disabled_color"), EditorStringName(Editor)));
-	} else if (is_scene_tree_dock && p_node != get_scene_node() && p_node->is_instance()) {
+	} else if (is_scene_tree_dock && p_node != get_scene_node() && p_node->is_instance() && NoaUIMode::is_unity()) {
 		// Unity-style: instanced scenes (prefabs) are shown in blue.
 		_set_item_custom_color(p_item, Color(0.45, 0.7, 1.0));
 	} else if (!marked_selectable && !marked_children_selectable) {
@@ -1050,6 +1052,7 @@ void SceneTreeEditor::_node_renamed(Node *p_node) {
 }
 
 void SceneTreeEditor::_update_tree(bool p_scroll_to_selected) {
+	EDITOR_STALL_SCOPE("SceneTreeEditor::_update_tree");
 	if (!is_inside_tree()) {
 		tree_dirty = false;
 		return;

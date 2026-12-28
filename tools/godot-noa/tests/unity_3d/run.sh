@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Imports the Unity project in UnityProject/ into a Godot project, builds its scripts and plays the level headless.
+# Needs a mono editor build (module_mono_enabled, module_unity_import_enabled, module_unity_api_enabled,
+# module_godot_physics_2d_enabled, module_tilemap_enabled) and a .NET 10 SDK; see ../unity_animator_cs/README.md for the
+# nuget.config with the local GodotSharp packages (NUGET_CONFIG=path).
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+GODOT="${GODOT:-$HERE/../../../../bin/godot.linuxbsd.editor.x86_64.mono}"
+OUT="${OUT:-/tmp/unity_3d}"
+COMPAT="$HERE/../../../../unity_compat"
+rm -rf "$OUT"; mkdir -p "$OUT/addons/unity_compat"
+cp -r "$HERE/UnityProject/Assets" "$OUT/Assets"
+cp "$COMPAT"/UnityEngine.Core/*.cs "$COMPAT"/UnityEngine.Godot/*.cs "$OUT/addons/unity_compat/"
+cp "$HERE/Playthrough3D.cs" "$OUT/"
+python3 "$HERE/make_scene.py" "$OUT/Assets/Scenes/Arena.unity"
+[ -n "${NUGET_CONFIG:-}" ] && cp "$NUGET_CONFIG" "$OUT/nuget.config"
+cat > "$OUT/project.godot" <<'P'
+config_version=5
+[application]
+config/name="Arena3D"
+run/main_scene="res://Assets/Scenes/Arena.unity"
+[autoload]
+UnityBootstrap="*res://addons/unity_compat/UnityBootstrap.cs"
+Playthrough3D="*res://Playthrough3D.cs"
+[dotnet]
+project/assembly_name="Arena3D"
+[unity_import]
+build_scenes=PackedStringArray("res://Assets/Scenes/Arena.unity")
+[display]
+window/size/viewport_width=1152
+window/size/viewport_height=648
+[physics]
+2d/physics_engine="GodotPhysics2D"
+3d/physics_engine="GodotPhysics3D"
+common/physics_ticks_per_second=60
+P
+cat > "$OUT/Arena3D.csproj" <<'P'
+<Project Sdk="Godot.NET.Sdk/4.9.0-dev">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+  </PropertyGroup>
+  <Import Project="unity_excluded_scripts.props" Condition="Exists('unity_excluded_scripts.props')" />
+</Project>
+P
+cd "$OUT"
+python3 "$HERE/../../unity_build_scripts.py" "$OUT"
+grep -A3 "did not compile" unity_import_report.md || true
+"$GODOT" --headless --path "$OUT" --import >/tmp/platformer_import.log 2>&1 || true
+timeout 300 "$GODOT" --headless --path "$OUT" --fixed-fps 60 2>&1 | grep -vE "^$|WARNING: Falling back|physics_server"

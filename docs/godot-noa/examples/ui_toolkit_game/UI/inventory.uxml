@@ -1,0 +1,17 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:Style src="game.uss" />
+    <ui:VisualElement name="inventory" class="overlay overlay--gone">
+        <ui:VisualElement class="panel panel--wide">
+            <ui:Label class="title" text="Inventory" />
+            <ui:VisualElement class="inventory">
+                <ui:ListView name="items" class="inventory__list" fixed-item-height="40" selection-type="Single" />
+                <ui:VisualElement class="inventory__detail">
+                    <ui:Label name="item-name" class="item-name" text="" />
+                    <ui:Label name="item-desc" class="item-desc" text="" />
+                    <ui:Button name="use" class="menu-button" text="Use" />
+                    <ui:Button name="close" class="menu-button" text="Close" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

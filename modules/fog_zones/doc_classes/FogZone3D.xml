@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="FogZone3D" inherits="Node3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A box or ellipsoid of fog that can be placed anywhere, in every renderer.
+	</brief_description>
+	<description>
+		Place it where fog should be: a mist over a meadow, dust in a room, haze between the trees of a forest. Choose a [member preset] for a good start and change the values to taste. The fog is ray-marched in a shader and blended over the scene. It ends at the scene depth, so floors, walls and objects stay in front of it or inside it as they should, and it looks right when the camera is inside.
+		It works in the Forward+, Mobile and Compatibility renderers and needs no volumetric fog in the [Environment].
+		The fog glows in the light of the strongest visible [DirectionalLight3D] of the world ([member sun_glow]): the fog is brighter when you look toward the sun. Its own colour is lit by [member ambient].
+		With [member receive_light] the omni and spot lights near the zone light it too (up to [member max_lamps]), so a colored lamp makes a colored glow. With [member receive_shadows] the light is blocked: walls, columns and window frames cut visible shafts into the fog. The shadows are found by following a ray from every fog sample toward the light through the picture the camera sees, so only what is on screen casts a shadow into the fog (see [member shadow_steps], [member shadow_distance], [member shadow_thickness]). Both switches work in every renderer and can be turned off per zone.
+		[b]Note:[/b] The fog does not receive the shadows of the sun. Objects do not cut light shafts into it. For shafts with shadows use the volumetric fog of the [Environment] (Forward+) with a shadow-casting light.
+		[b]Note:[/b] Overlapping zones are blended one after the other (the one that is farther from the camera first). Transparent objects are not part of the depth buffer, so a zone is drawn over glass and particles.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="ambient" type="float" setter="set_ambient" getter="get_ambient" default="0.6">
+			How strongly the fog colour shows without the sun. [code]0[/code] makes the fog dark where the sun does not reach its glow.
+		</member>
+		<member name="anisotropy" type="float" setter="set_anisotropy" getter="get_anisotropy" default="0.5">
+			How much more of the sun's light is scattered toward the viewer when looking toward the sun.
+		</member>
+		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(0.8, 0.85, 0.9, 1)">
+			Colour of the fog.
+		</member>
+		<member name="density" type="float" setter="set_density" getter="get_density" default="0.08">
+			How thick the fog is, per meter. With [code]0.1[/code], about 10 m of fog hide two thirds of what is behind it.
+		</member>
+		<member name="edge_softness" type="float" setter="set_edge_softness" getter="get_edge_softness" default="0.5">
+			How softly the fog fades out toward the sides of the zone, as a fraction of its smallest size. [code]0[/code] is a hard edge.
+		</member>
+		<member name="height_falloff" type="float" setter="set_height_falloff" getter="get_height_falloff" default="0.0">
+			How fast the fog thins out toward the top of the zone, in zone heights. [code]0[/code] is the same density all the way up. Use higher values for ground mist.
+		</member>
+		<member name="max_opacity" type="float" setter="set_max_opacity" getter="get_max_opacity" default="0.95">
+			The most the fog can hide of what is behind it, between [code]0[/code] and [code]1[/code].
+		</member>
+		<member name="noise_amount" type="float" setter="set_noise_amount" getter="get_noise_amount" default="0.4">
+			How much drifting noise thins out and thickens the fog. [code]0[/code] is even fog.
+		</member>
+		<member name="noise_scale" type="float" setter="set_noise_scale" getter="get_noise_scale" default="0.3">
+			Size of the noise structures in cycles per meter: the higher the value, the finer the structures.
+		</member>
+		<member name="noise_speed" type="float" setter="set_noise_speed" getter="get_noise_speed" default="0.05">
+			How fast the noise drifts along [member wind].
+		</member>
+		<member name="preset" type="int" setter="set_preset" getter="get_preset" enum="FogZone3D.Preset" default="0">
+			Choosing a preset copies its values into [member color], [member density], [member height_falloff], [member edge_softness], the noise values, [member ambient], [member sun_glow] and [member anisotropy]. Those values are what is saved, so changing them afterwards is fine. [member size] and [member shape] stay as they are.
+		</member>
+		<member name="light_glow" type="float" setter="set_light_glow" getter="get_light_glow" default="1.0">
+			Strength of the omni and spot lights in the fog. Needs [member receive_light].
+		</member>
+		<member name="max_lamps" type="int" setter="set_max_lamps" getter="get_max_lamps" default="3">
+			How many omni and spot lights (the ones closest to the zone that reach it) light the fog, from 0 to 4. Each costs time, more with [member receive_shadows].
+		</member>
+		<member name="receive_light" type="bool" setter="set_receive_light" getter="get_receive_light" default="true">
+			If [code]true[/code], the sun and the omni and spot lights near the zone light the fog. If [code]false[/code], the fog only has its own colour lit by [member ambient].
+		</member>
+		<member name="receive_shadows" type="bool" setter="set_receive_shadows" getter="get_receive_shadows" default="true">
+			If [code]true[/code], what the camera sees blocks the light in the fog, which makes shafts of light behind columns, trees and windows. Costs [member shadow_steps] extra reads of the depth for every fog step and light. Objects outside the picture do not cast shadows into the fog.
+		</member>
+		<member name="shadow_distance" type="float" setter="set_shadow_distance" getter="get_shadow_distance" default="30.0">
+			How far a shadow ray toward the sun reaches, in meters. Rays toward lamps end at the lamp.
+		</member>
+		<member name="shadow_steps" type="int" setter="set_shadow_steps" getter="get_shadow_steps" default="12">
+			Steps of every shadow ray, from 1 to 24. Few steps are cheap but let thin things slip through and make the fog grainy.
+		</member>
+		<member name="shadow_thickness" type="float" setter="set_shadow_thickness" getter="get_shadow_thickness" default="3.0">
+			How far behind a visible surface a ray still counts as blocked, in meters. A larger value catches thin columns, a smaller one makes fewer wrong shadows behind objects close to the camera.
+		</member>
+		<member name="shape" type="int" setter="set_shape" getter="get_shape" enum="FogZone3D.Shape" default="0">
+			The shape of the zone.
+		</member>
+		<member name="size" type="Vector3" setter="set_size" getter="get_size" default="Vector3(10, 4, 10)">
+			Size of the zone in meters (width, height, depth; the full size of the ellipsoid for the ellipsoid shape). The scale of the node is applied on top of it.
+		</member>
+		<member name="steps" type="int" setter="set_steps" getter="get_steps" default="24">
+			Number of ray-marching steps per pixel. Fewer steps are faster and show banding in thick, uneven fog.
+		</member>
+		<member name="sun_glow" type="float" setter="set_sun_glow" getter="get_sun_glow" default="1.0">
+			How much the fog glows in the light of the sun. [code]0[/code] turns the glow off and also stops the search for a sun light.
+		</member>
+		<member name="wind" type="Vector3" setter="set_wind" getter="get_wind" default="Vector3(1, 0, 0)">
+			Direction the noise drifts in.
+		</member>
+	</members>
+	<constants>
+		<constant name="SHAPE_BOX" value="0" enum="Shape">
+			A box.
+		</constant>
+		<constant name="SHAPE_ELLIPSOID" value="1" enum="Shape">
+			An ellipsoid (a ball stretched to [member size]).
+		</constant>
+		<constant name="PRESET_CUSTOM" value="0" enum="Preset">
+			Your own values. Choosing it changes nothing.
+		</constant>
+		<constant name="PRESET_MORNING_MIST" value="1" enum="Preset">
+			Cool, light mist close to the ground.
+		</constant>
+		<constant name="PRESET_DUSTY_ROOM" value="2" enum="Preset">
+			Thin, warm, fine dust that shows in the sun.
+		</constant>
+		<constant name="PRESET_FOREST_HAZE" value="3" enum="Preset">
+			Greenish haze between trees.
+		</constant>
+		<constant name="PRESET_SWAMP" value="4" enum="Preset">
+			Thick, dark green fog near the ground.
+		</constant>
+		<constant name="PRESET_MAX" value="5" enum="Preset">
+			Number of presets.
+		</constant>
+	</constants>
+</class>

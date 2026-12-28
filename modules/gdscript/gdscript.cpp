@@ -36,6 +36,7 @@
 #include "gdscript_function_serializer.h"
 #include "gdscript_helper.h"
 #include "gdscript_linter.h"
+#include "gdscript_native_runtime.h"
 #include "gdscript_parser.h"
 #include "gdscript_precompiled.h"
 #include "gdscript_tokenizer_buffer.h"
@@ -44,6 +45,7 @@
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/os/startup_timeline.h"
 #include "core/templates/rb_set.h"
 
 #ifdef TOOLS_ENABLED
@@ -60,7 +62,6 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
-#include "core/os/os.h" // GODOT_GDSCRIPT_ROUNDTRIP needs OS also in builds without tests.
 #include "core/core_constants.h"
 #include "core/io/file_access.h"
 #include "core/os/os.h" // GODOT_GDSCRIPT_ROUNDTRIP needs OS also in builds without tests.
@@ -825,6 +826,7 @@ Error GDScript::reload(bool p_keep_state) {
 			print_verbose(vformat("GDScript: precompiled data for \"%s\" %s.", path, precompiled_err == OK ? "loaded" : vformat("not usable (error %d), compiling the script", (int)precompiled_err)));
 		}
 		if (precompiled_err == OK) {
+			GDScriptNativeRuntime::attach(this, GDScriptPrecompiled::hash_source(source, binary_tokens));
 			if (ScriptServer::is_scripting_enabled() || tool) {
 				Error static_err = _static_init();
 				if (static_err) {
@@ -837,10 +839,13 @@ Error GDScript::reload(bool p_keep_state) {
 	}
 	GDScriptParser parser;
 	Error err;
-	if (!binary_tokens.is_empty()) {
-		err = parser.parse_binary(binary_tokens, path);
-	} else {
-		err = parser.parse(source, path, false);
+	{
+		StartupTimelineScope timeline_scope("script.parse");
+		if (!binary_tokens.is_empty()) {
+			err = parser.parse_binary(binary_tokens, path);
+		} else {
+			err = parser.parse(source, path, false);
+		}
 	}
 	if (err) {
 #ifdef DEBUG_ENABLED
@@ -855,7 +860,10 @@ Error GDScript::reload(bool p_keep_state) {
 	}
 
 	GDScriptAnalyzer analyzer(&parser);
-	err = analyzer.analyze();
+	{
+		StartupTimelineScope timeline_scope("script.analyze");
+		err = analyzer.analyze();
+	}
 
 #ifdef DEBUG_ENABLED
 	if (err == OK) {
@@ -883,7 +891,10 @@ Error GDScript::reload(bool p_keep_state) {
 	can_run = ScriptServer::is_scripting_enabled() || parser.is_tool();
 
 	GDScriptCompiler compiler;
-	err = compiler.compile(&parser, this, p_keep_state);
+	{
+		StartupTimelineScope timeline_scope("script.compile");
+		err = compiler.compile(&parser, this, p_keep_state);
+	}
 
 	if (err) {
 		// TODO: Provide the script function as the first argument.
@@ -931,6 +942,8 @@ Error GDScript::reload(bool p_keep_state) {
 		}
 	}
 #endif
+
+	GDScriptNativeRuntime::attach(this, GDScriptPrecompiled::hash_source(source, binary_tokens));
 
 	if (can_run) {
 		err = _static_init();
@@ -2019,6 +2032,30 @@ Variant GDScriptInstance::callp(const StringName &p_method, const Variant **p_ar
 	return Variant();
 }
 
+// Calls `_notification` of a script and of the scripts it extends. The base scripts come first, or last
+// when reversed. This runs for every notification of every node with a script (each frame several times),
+// so it walks the chain directly instead of first collecting it in a heap allocated list.
+void GDScriptInstance::_notify_chain(GDScript *p_script, const Variant **p_args, bool p_reversed) {
+	if (!p_reversed && p_script->base.is_valid()) {
+		_notify_chain(p_script->base.ptr(), p_args, p_reversed);
+	}
+
+	if (likely(p_script->valid)) {
+		HashMap<StringName, GDScriptFunction *>::Iterator E = p_script->member_functions.find(GDScriptLanguage::get_singleton()->strings._notification);
+		if (E) {
+			Callable::CallError err;
+			E->value->call(this, p_args, 1, err);
+			if (err.error != Callable::CallError::CALL_OK) {
+				//print error about notification call
+			}
+		}
+	}
+
+	if (p_reversed && p_script->base.is_valid()) {
+		_notify_chain(p_script->base.ptr(), p_args, p_reversed);
+	}
+}
+
 void GDScriptInstance::notification(int p_notification, bool p_reversed) {
 	if (unlikely(!script->valid)) {
 		return;
@@ -2027,31 +2064,7 @@ void GDScriptInstance::notification(int p_notification, bool p_reversed) {
 	//notification is not virtual, it gets called at ALL levels just like in C.
 	Variant value = p_notification;
 	const Variant *args[1] = { &value };
-	const StringName &notification_str = GDScriptLanguage::get_singleton()->strings._notification;
-
-	LocalVector<GDScript *> script_stack;
-	uint32_t script_count = 0;
-	for (GDScript *sptr = script.ptr(); sptr; sptr = sptr->base.ptr(), ++script_count) {
-		script_stack.push_back(sptr);
-	}
-
-	const int start = p_reversed ? 0 : script_count - 1;
-	const int end = p_reversed ? script_count : -1;
-	const int step = p_reversed ? 1 : -1;
-
-	for (int idx = start; idx != end; idx += step) {
-		GDScript *sc = script_stack[idx];
-		if (likely(sc->valid)) {
-			HashMap<StringName, GDScriptFunction *>::Iterator E = sc->member_functions.find(notification_str);
-			if (E) {
-				Callable::CallError err;
-				E->value->call(this, args, 1, err);
-				if (err.error != Callable::CallError::CALL_OK) {
-					//print error about notification call
-				}
-			}
-		}
-	}
+	_notify_chain(script.ptr(), args, p_reversed);
 }
 
 String GDScriptInstance::to_string(bool *r_valid) {

@@ -1,0 +1,14 @@
+; Godot-Noa test project for the roughness of box projected reflection probes, see docs/godot-noa/REFLECTION_PROBE_ROUGHNESS.md
+config_version=5
+
+[application]
+
+config/name="probe_roughness"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+
+[rendering]

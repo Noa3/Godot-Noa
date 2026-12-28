@@ -4,7 +4,7 @@
   <id>org.godotengine.Godot</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
-  <name>Godot Engine</name>
+  <name>GodotN</name>
   <summary>Multi-platform 2D and 3D game engine with a feature-rich editor</summary>
   <launchable type="desktop-id">org.godotengine.Godot.desktop</launchable>
   <description>
@@ -21,7 +21,7 @@
   </description>
   <screenshots>
     <screenshot type="default" width="1279" height="758">
-      <caption>3D project loaded in the Godot Engine editor</caption>
+      <caption>3D project loaded in the GodotN editor</caption>
       <image>https://docs.godotengine.org/en/stable/_images/introduction_editor.webp</image>
     </screenshot>
   </screenshots>

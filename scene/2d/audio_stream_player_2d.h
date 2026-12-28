@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/templates/local_vector.h"
 #include "scene/2d/node_2d.h"
 #include "servers/audio/audio_server_enums.h"
 
@@ -37,6 +38,7 @@ struct AudioFrame;
 class AudioStream;
 class AudioStreamPlayback;
 class AudioStreamPlayerInternal;
+class AudioSourceModifier2D;
 
 class AudioStreamPlayer2D : public Node2D {
 	GDCLASS(AudioStreamPlayer2D, Node2D);
@@ -54,6 +56,13 @@ private:
 	Ref<AudioStreamPlayback> setplayback;
 
 	Vector<AudioFrame> volume_vector;
+
+	// What was last sent to the audio server, so that an unchanged update can be skipped.
+	Vector<AudioFrame> last_volume_vector;
+	StringName last_bus;
+	uint64_t last_playbacks_signature = 0;
+	float last_pitch_scale = 0.0f;
+	bool last_update_valid = false;
 
 	uint64_t last_mix_count = -1;
 	bool force_update_panning = false;
@@ -74,9 +83,22 @@ private:
 	float attenuation = 1.0;
 
 	float panning_strength = 1.0f;
+	int priority = 128;
+
+	LocalVector<AudioSourceModifier2D *> source_modifiers;
 	float cached_global_panning_strength = 0.5f;
 
 protected:
+	// Where the sound of this player comes from, as heard by one listener. A node that
+	// plays one voice for an extended source (a line, an area) can replace the position
+	// of the node by the point that is nearest to the listener.
+	struct ListenerEmitter {
+		Vector2 position; // Global position the sound is heard from.
+		float spread = 0.0f; // 0 = comes from the position, 1 = comes from everywhere.
+		float extra_volume_db = 0.0f; // Additional gain, for example for occlusion.
+	};
+	virtual bool _get_emitter_for_listener(uint64_t p_listener_id, const Vector2 &p_listener_position, ListenerEmitter &r_emitter) { return false; }
+
 	void _notification(int p_what);
 	static void _bind_methods();
 
@@ -90,6 +112,10 @@ protected:
 #endif // DISABLE_DEPRECATED
 
 public:
+	// Used by AudioSourceModifier2D children.
+	void _add_source_modifier(AudioSourceModifier2D *p_modifier);
+	void _remove_source_modifier(AudioSourceModifier2D *p_modifier);
+
 	void set_stream(Ref<AudioStream> p_stream);
 	Ref<AudioStream> get_stream() const;
 
@@ -128,6 +154,9 @@ public:
 
 	void set_max_polyphony(int p_max_polyphony);
 	int get_max_polyphony() const;
+
+	void set_priority(int p_priority);
+	int get_priority() const;
 
 	void set_panning_strength(float p_panning_strength);
 	float get_panning_strength() const;

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PostProcessAmbientOcclusion" inherits="PostProcessOverride" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Changes the screen-space ambient occlusion of the camera's [Environment] inside a volume.
+	</brief_description>
+	<description>
+		Lets a [PostProcessVolume3D] choose the method, radius and strength of the ambient occlusion, for example tight, strong occlusion in a cave and none in an open field. The occlusion is still calculated by the renderer, this only sets the values it uses. Like all post-processing overrides it blends between volumes by their weight and priority.
+		Inside the volume the camera renders with a copy of its [Environment] (taken from [member Camera3D.environment] or the world's environment) in which the occlusion values are moved from the original values towards the values here, by [member PostProcessOverride.intensity] times the weight of the volume. A volume with this override also turns the occlusion on if the [Environment] has it off. The [Environment] itself is not changed and nothing is saved. Changes to the [Environment] while the override is active are followed.
+		Only the Forward+ renderer has screen-space ambient occlusion, so this does nothing in Mobile and Compatibility. Without a volume that reaches the camera the project looks the same as before.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="direct_light_affect" type="float" setter="set_direct_light_affect" getter="get_direct_light_affect" default="0.0">
+			Same as [member Environment.ssao_light_affect].
+		</member>
+		<member name="method" type="int" setter="set_method" getter="get_method" enum="PostProcessAmbientOcclusion.Method" default="0">
+			Which method calculates the occlusion. Between volumes the value of the one with the larger share wins instead of blending.
+		</member>
+		<member name="power" type="float" setter="set_power" getter="get_power" default="1.5">
+			Same as [member Environment.ssao_power].
+		</member>
+		<member name="radius" type="float" setter="set_radius" getter="get_radius" default="1.0">
+			Same as [member Environment.ssao_radius].
+		</member>
+		<member name="strength" type="float" setter="set_strength" getter="get_strength" default="2.0">
+			Same as [member Environment.ssao_intensity].
+		</member>
+	</members>
+	<constants>
+		<constant name="METHOD_SSAO" value="0" enum="Method">
+			Adaptive screen-space ambient occlusion, the default of the engine.
+		</constant>
+		<constant name="METHOD_GTAO" value="1" enum="Method">
+			Ground-truth ambient occlusion. Closer to the real occlusion at a similar cost, see [member Environment.ssao_method].
+		</constant>
+	</constants>
+</class>

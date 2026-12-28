@@ -205,6 +205,8 @@ private:
 		Node *owner = nullptr;
 		HashMap<StringName, Node *> children;
 		mutable bool children_cache_dirty = false;
+		// The cache is valid and ordered, but `index` of the children after a removed one is stale (see `remove_child()`).
+		mutable bool children_index_dirty = false;
 		mutable LocalVector<Node *> children_cache;
 		HashMap<StringName, Node *> owned_unique_nodes;
 		bool unique_name_in_owner = false;
@@ -352,6 +354,14 @@ private:
 	}
 
 	void _update_children_cache_impl() const;
+
+	_FORCE_INLINE_ void _update_children_indices() const {
+		if (unlikely(data.children_index_dirty)) {
+			_update_children_indices_impl();
+		}
+	}
+
+	void _update_children_indices_impl() const;
 
 	// Process group management
 	void _add_process_group();
@@ -600,6 +610,7 @@ public:
 			return data.index;
 		}
 		data.parent->_update_children_cache();
+		data.parent->_update_children_indices();
 
 		if (!p_include_internal) {
 			return data.index;

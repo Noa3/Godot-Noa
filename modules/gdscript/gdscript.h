@@ -73,6 +73,8 @@ class GDScript : public Script {
 	friend class GDScriptFunction;
 	friend class GDScriptFunctionSerializer;
 	friend class GDScriptPrecompiled;
+	friend struct GDScriptNativeTranslator;
+	friend class GDScriptNativeRuntime;
 	friend class GDScriptAnalyzer;
 	friend class GDScriptCompiler;
 	friend class GDScriptDocGen;
@@ -342,6 +344,7 @@ public:
 
 class GDScriptInstance : public ScriptInstance {
 	friend class GDScript;
+	friend class GDScriptNativeRuntime;
 	friend class GDScriptFunction;
 	friend class GDScriptLambdaCallable;
 	friend class GDScriptLambdaSelfCallable;
@@ -353,6 +356,8 @@ class GDScriptInstance : public ScriptInstance {
 	Object *owner = nullptr;
 	Ref<GDScript> script;
 	TightLocalVector<Variant> members;
+
+	void _notify_chain(GDScript *p_script, const Variant **p_args, bool p_reversed);
 
 	SelfList<GDScriptFunctionState>::List pending_func_states;
 

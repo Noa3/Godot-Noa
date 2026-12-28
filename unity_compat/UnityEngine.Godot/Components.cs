@@ -9,8 +9,8 @@ namespace UnityEngine
     public class Rigidbody : Component
     {
         Godot.RigidBody3D body => gameObject.node as Godot.RigidBody3D;
-        public Vector3 velocity { get => Convert.ToUnity(body.LinearVelocity); set => body.LinearVelocity = Convert.ToGodot(value); }
-        public Vector3 angularVelocity { get => Convert.ToUnity(body.AngularVelocity); set => body.AngularVelocity = Convert.ToGodot(value); }
+        public Vector3 velocity { get => Convert.ToUnity(Godot.PhysicsServer3D.BodyGetState(body.GetRid(), Godot.PhysicsServer3D.BodyState.LinearVelocity).AsVector3()); set => body.LinearVelocity = Convert.ToGodot(value); }
+        public Vector3 angularVelocity { get => Convert.ToUnity(Godot.PhysicsServer3D.BodyGetState(body.GetRid(), Godot.PhysicsServer3D.BodyState.AngularVelocity).AsVector3()); set => body.AngularVelocity = Convert.ToGodot(value); }
         public float mass { get => body.Mass; set => body.Mass = value; }
         public float drag { get => body.LinearDamp; set => body.LinearDamp = value; }
         public float angularDrag { get => body.AngularDamp; set => body.AngularDamp = value; }
@@ -162,6 +162,10 @@ namespace UnityEngine
             return true;
         }
         public static bool Raycast(Vector3 origin, Vector3 direction, float maxDistance = float.PositiveInfinity) => Raycast(origin, direction, out _, maxDistance);
+        public static bool Raycast(Vector3 origin, Vector3 direction, float maxDistance, int layerMask) => Raycast(origin, direction, out _, maxDistance, layerMask);
+        public static bool Raycast(Ray ray, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers) => Raycast(ray.origin, ray.direction, out _, maxDistance, layerMask);
+        public static bool Linecast(Vector3 start, Vector3 end, int layerMask = DefaultRaycastLayers) => Raycast(start, end - start, out _, Vector3.Distance(start, end), layerMask);
+        public static bool Linecast(Vector3 start, Vector3 end, out RaycastHit hit, int layerMask = DefaultRaycastLayers) => Raycast(start, end - start, out hit, Vector3.Distance(start, end), layerMask);
         public static bool Raycast(Ray ray, out RaycastHit hit, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers) => Raycast(ray.origin, ray.direction, out hit, maxDistance, layerMask);
 
         public static Collider[] OverlapSphere(Vector3 position, float radius, int layerMask = DefaultRaycastLayers)

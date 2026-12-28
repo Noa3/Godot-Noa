@@ -30,6 +30,8 @@
 
 #include "scene_tree.h"
 
+#include "core/os/startup_timeline.h"
+
 STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 
 #include "core/config/engine.h"
@@ -58,6 +60,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "scene/resources/world_2d.h"
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
+#include "servers/memory_budget.h"
 #include "servers/rendering/rendering_server.h"
 
 #ifndef _3D_DISABLED
@@ -180,7 +183,10 @@ SceneTreeGroup *SceneTree::add_to_group(const StringName &p_group, Node *p_node)
 		E = group_map.insert(p_group, SceneTreeGroup());
 	}
 
+#ifdef DEBUG_ENABLED
+	// Linear search, so only in debug builds. Node::add_to_group() already refuses duplicates.
 	ERR_FAIL_COND_V_MSG(E->value.nodes.has(p_node), &E->value, "Already in group: " + p_group + ".");
+#endif
 	E->value.nodes.push_back(p_node);
 	E->value.changed = true;
 	return &E->value;
@@ -192,7 +198,11 @@ void SceneTree::remove_from_group(const StringName &p_group, Node *p_node) {
 	HashMap<StringName, SceneTreeGroup>::Iterator E = group_map.find(p_group);
 	ERR_FAIL_COND(!E);
 
-	E->value.nodes.erase(p_node);
+	// Search from both ends: nodes usually leave a group in the order they joined, or in reverse.
+	int64_t group_idx = E->value.nodes.span().find_from_ends(p_node);
+	if (group_idx >= 0) {
+		E->value.nodes.remove_at(group_idx);
+	}
 	if (E->value.nodes.is_empty()) {
 		group_map.remove(E);
 	}
@@ -588,6 +598,8 @@ void SceneTree::initialize() {
 	GodotProfileZone("SceneTree::initialize");
 	ERR_FAIL_NULL(root);
 	MainLoop::initialize();
+	StartupTimelineScope timeline_scope("SceneTree::initialize");
+	StartupTimeline::mark("scene_tree_initialize_begin");
 	root->_set_tree(this);
 }
 
@@ -687,6 +699,9 @@ void SceneTree::iteration_end() {
 }
 
 bool SceneTree::process(double p_time) {
+	// Godot-Noa: shared memory budget (does nothing while no budget is set).
+	MemoryBudget::update(OS::get_singleton()->get_ticks_msec());
+
 	// First pass of scene tree fixed timestep interpolation.
 	if (get_scene_tree_fti().is_enabled()) {
 		// Special, we need to ensure RenderingServer is up to date
@@ -713,11 +728,17 @@ bool SceneTree::process(double p_time) {
 
 	emit_signal(SNAME("process_frame"));
 
-	MessageQueue::get_singleton()->flush(); //small little hack
+	{
+		StartupTimelineScope scope("frame.deferred_calls");
+		MessageQueue::get_singleton()->flush(); //small little hack
+	}
 
 	flush_transform_notifications();
 
-	_process(false);
+	{
+		StartupTimelineScope scope("frame.process_nodes");
+		_process(false);
+	}
 
 	_flush_ugc();
 	MessageQueue::get_singleton()->flush(); //small little hack
@@ -1199,6 +1220,81 @@ bool SceneTree::is_suspended() const {
 	return suspended;
 }
 
+// Process lists keep a sorted prefix [0, sorted_count) and an unsorted tail of nodes added since the last sort.
+
+bool SceneTree::_erase_from_process_list(Vector<Node *> &r_nodes, uint32_t &r_sorted_count, Node *p_node) {
+	// Nodes leave in the order they were added (queue) or in reverse (freeing a parent), so searching
+	// from both ends is O(1) there. Searching from the front only made freeing big scenes quadratic.
+	int64_t idx = r_nodes.span().find_from_ends(p_node);
+	if (idx < 0) {
+		return false;
+	}
+	r_nodes.remove_at(idx);
+	if ((uint32_t)idx < r_sorted_count) {
+		r_sorted_count--;
+	}
+	return true;
+}
+
+template <typename Comparator>
+void SceneTree::_sort_process_list(Vector<Node *> &r_nodes, uint32_t &r_sorted_count) {
+	const uint32_t size = r_nodes.size();
+	uint32_t tail = size - r_sorted_count;
+	if (tail == 0) {
+		return;
+	}
+	Node **ptr = r_nodes.ptrw();
+	Comparator cmp;
+
+	// Few nodes were added to a big sorted list (spawners): sort only the new ones and merge them in.
+	// A full sort costs O(n log n) tree-order comparisons every time one node is added.
+	if (r_sorted_count < 64 || tail > r_sorted_count / 8) {
+		r_nodes.sort_custom<Comparator>();
+		r_sorted_count = size;
+		return;
+	}
+
+	SortArray<Node *, Comparator> sorter;
+	sorter.sort(ptr + r_sorted_count, tail);
+
+	// Insertion point of each new node: the first old node that is not before it.
+	LocalVector<uint32_t> positions;
+	positions.resize(tail);
+	uint32_t from = 0;
+	for (uint32_t i = 0; i < tail; i++) {
+		Node *n = ptr[r_sorted_count + i];
+		uint32_t lo = from;
+		uint32_t hi = r_sorted_count;
+		while (lo < hi) {
+			uint32_t mid = lo + (hi - lo) / 2;
+			if (cmp(ptr[mid], n)) {
+				lo = mid + 1;
+			} else {
+				hi = mid;
+			}
+		}
+		positions[i] = lo;
+		from = lo; // New nodes are sorted, so the next one goes at or after this one.
+	}
+
+	LocalVector<Node *> new_nodes;
+	new_nodes.resize(tail);
+	memcpy((void *)new_nodes.ptr(), (void *)(ptr + r_sorted_count), tail * sizeof(Node *));
+
+	// Move the old nodes up from the back and drop the new ones into the gaps.
+	uint32_t old_end = r_sorted_count;
+	for (uint32_t i = tail; i > 0; i--) {
+		uint32_t pos = positions[i - 1];
+		uint32_t count = old_end - pos;
+		if (count > 0) {
+			memmove((void *)(ptr + pos + i), (void *)(ptr + pos), count * sizeof(Node *));
+		}
+		ptr[pos + i - 1] = new_nodes[i - 1];
+		old_end = pos;
+	}
+	r_sorted_count = size;
+}
+
 void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 	// When reading this function, keep in mind that this code must work in a way where
 	// if any node is removed, this needs to continue working.
@@ -1212,12 +1308,12 @@ void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 
 	if (p_physics) {
 		if (p_group->physics_node_order_dirty) {
-			nodes.sort_custom<Node::ComparatorWithPhysicsPriority>();
+			_sort_process_list<Node::ComparatorWithPhysicsPriority>(nodes, p_group->physics_sorted_count);
 			p_group->physics_node_order_dirty = false;
 		}
 	} else {
 		if (p_group->node_order_dirty) {
-			nodes.sort_custom<Node::ComparatorWithPriority>();
+			_sort_process_list<Node::ComparatorWithPriority>(nodes, p_group->sorted_count);
 			p_group->node_order_dirty = false;
 		}
 	}
@@ -1246,6 +1342,23 @@ void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 			}
 			if (n->is_physics_processing()) {
 				n->notification(Node::NOTIFICATION_PHYSICS_PROCESS);
+			}
+		} else if (StartupTimeline::is_enabled() && Thread::is_main_thread()) {
+			// Same as below, but says which node was slow (`--startup-timeline`).
+			const uint64_t timeline_start = OS::get_singleton()->get_ticks_usec();
+			const String timeline_name = n->get_class();
+			if (n->is_processing_internal()) {
+				n->notification(Node::NOTIFICATION_INTERNAL_PROCESS);
+			}
+			if (n->is_processing()) {
+				n->notification(Node::NOTIFICATION_PROCESS);
+			}
+			const uint64_t duration = OS::get_singleton()->get_ticks_usec() - timeline_start;
+			if (duration >= 1000) {
+				StartupTimeline::add("process." + timeline_name, duration, duration);
+				if (duration >= 20000) {
+					StartupTimeline::span("process " + timeline_name, timeline_start, duration);
+				}
 			}
 		} else {
 			if (n->is_processing_internal()) {
@@ -1427,12 +1540,12 @@ void SceneTree::_remove_node_from_process_group(Node *p_node, Node *p_owner) {
 	ProcessGroup *pg = p_owner ? (ProcessGroup *)p_owner->data.process_group : &default_process_group;
 
 	if (p_node->is_processing() || p_node->is_processing_internal()) {
-		bool found = pg->nodes.erase(p_node);
+		bool found = _erase_from_process_list(pg->nodes, pg->sorted_count, p_node);
 		ERR_FAIL_COND(!found);
 	}
 
 	if (p_node->is_physics_processing() || p_node->is_physics_processing_internal()) {
-		bool found = pg->physics_nodes.erase(p_node);
+		bool found = _erase_from_process_list(pg->physics_nodes, pg->physics_sorted_count, p_node);
 		ERR_FAIL_COND(!found);
 	}
 }

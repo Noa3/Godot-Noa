@@ -1,0 +1,248 @@
+extends Node3D
+## Tests of SurfaceStateMap. Run (Linux, no GPU needed, lavapipe):
+##   VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a godot --rendering-driver vulkan --path . -- unit
+##   ... -- picture /tmp/out        (writes boot_fine.png, boot_coarse.png: a boot print and a tyre track, lit)
+## `unit` prints ok/FAIL lines and "SURFACE STATE TESTS DONE, failures: N".
+
+var failures := 0
+var holders: Array[Node3D] = []
+
+func check(ok: bool, msg: String) -> void:
+	print(("ok   " if ok else "FAIL ") + msg)
+	if not ok:
+		failures += 1
+
+func make_map(gpu: bool, record := false, fine_size := 512) -> SurfaceStateMap:
+	var holder := Node3D.new()
+	add_child(holder)
+	holders.append(holder)
+	var m := SurfaceStateMap.new()
+	m.prefer_gpu = gpu
+	m.auto_advance = false
+	m.record_events = record
+	m.fine_size = fine_size
+	holder.add_child(m)
+	return m
+
+func wait_ready(m: SurfaceStateMap) -> bool:
+	for i in 60:
+		if m.is_ready():
+			return true
+		await get_tree().process_frame
+	return false
+
+## Reads both layers of a level: [image A, image B].
+func read(m: SurfaceStateMap, level: int) -> Array:
+	m.flush()
+	return [m.get_state_image(level, 0), m.get_state_image(level, 1)]
+
+func at(m: SurfaceStateMap, imgs: Array, level: int, layer: int, x: float, z: float) -> Color:
+	var cell := m.get_level_cell(level)
+	var size := m.get_level_size(level)
+	var cx := posmod(int(floor(x / cell)), size)
+	var cz := posmod(int(floor(z / cell)), size)
+	return (imgs[layer] as Image).get_pixel(cx, cz)
+
+func _ready() -> void:
+	RenderingServer.render_loop_enabled = true
+	var args := OS.get_cmdline_user_args()
+	var mode := args[0] if args.size() > 0 else "unit"
+	if mode == "picture":
+		await picture(args[1] if args.size() > 1 else "/tmp/ss_out")
+	else:
+		await unit()
+	get_tree().quit(1 if failures > 0 else 0)
+
+func unit() -> void:
+	var gpu_map := make_map(true, true)
+	var cpu_map := make_map(false, false)
+	check(await wait_ready(gpu_map), "gpu map becomes ready")
+	check(await wait_ready(cpu_map), "cpu map becomes ready")
+	print("backends: ", gpu_map.get_backend(), " / ", cpu_map.get_backend())
+	check(cpu_map.get_backend() == "cpu", "prefer_gpu = false gives the cpu backend")
+	var have_gpu := gpu_map.get_backend() == "gpu"
+	check(have_gpu, "this device has compute shaders (the gpu backend runs)")
+	check(gpu_map.get_level_size(0) == 1024 and gpu_map.get_level_size(1) == 512, "gpu window sizes 1024 and 512")
+	check(is_equal_approx(gpu_map.get_level_cell(0), 0.04) and is_equal_approx(gpu_map.get_level_cell(1), 0.01), "cells 4 cm and 1 cm")
+
+	for m in [gpu_map, cpu_map]:
+		# Precision: shallow and deep prints.
+		m.stamp(Vector3(0.5, 0, 0.5), 0.0, 0.1, 0.1, 0.002, SurfaceStateMap.PATTERN_ELLIPSE, {"softness": 0.3})
+		m.stamp(Vector3(1.0, 0, -0.6), 0.0, 0.1, 0.1, 0.3, SurfaceStateMap.PATTERN_ELLIPSE, {"softness": 0.3})
+		# A boot print with tread on ground that was wet, and a tyre track.
+		m.wet(Vector3(-0.5, 0, 0.5), 0.3, 0.8)
+		m.stamp(Vector3(-0.5, 0, 0.5), 0.0, 0.14, 0.05, 0.01, SurfaceStateMap.PATTERN_BOOT, {"tread_period": 0.02, "tread_depth": 0.6, "mud": 1.0})
+		m.stamp_line(Vector3(-0.6, 0, 1.0), Vector3(0.4, 0, 1.0), 0.2, 0.02, {"tread_period": 0.04, "tread_depth": 0.5})
+		m.wet(Vector3(-0.9, 0, -0.8), 0.3, 0.8)
+	var g := read(gpu_map, 1)
+	var c := read(cpu_map, 1)
+	var g0 := read(gpu_map, 0)
+	var shallow := at(gpu_map, g, 1, 0, 0.505, 0.505).r
+	check(absf(shallow + 0.002) < 2e-5, "2 mm print is stored to 0.02 mm (got %.6f)" % shallow)
+	var deep := at(gpu_map, g, 1, 0, 1.005, -0.595).r
+	check(absf(deep + 0.3) < 3e-4, "30 cm print is stored to 0.3 mm (got %.5f)" % deep)
+	check(at(cpu_map, c, 1, 0, 0.505, 0.505).r < -0.0019, "cpu backend 2 mm print")
+	# Boot: heel and sole are separate, the gap between is untouched, the tread varies on the fine level only.
+	var row := ""
+	for i in 30:
+		row += "%.3f " % at(gpu_map, g, 1, 0, -0.5 - 0.98 * 0.14 + i * 0.0065, 0.505).r
+	print("boot row along the print: ", row)
+	var sole := at(gpu_map, g, 1, 0, -0.5 + 0.3 * 0.14, 0.505).r
+	var gap := at(gpu_map, g, 1, 0, -0.5 - 0.47 * 0.14, 0.505).r
+	var heel := at(gpu_map, g, 1, 0, -0.5 - 0.74 * 0.14, 0.505).r
+	check(gap > -0.0005, "boot: gap between heel and sole is untouched (got %.4f)" % gap)
+	check(heel < -0.002, "boot: heel is pressed in (got %.4f)" % heel)
+	var vals := []
+	for i in 20:
+		vals.append(at(gpu_map, g, 1, 0, -0.5 + 0.15 * 0.14 + i * 0.01, 0.505).r)
+	var vmin: float = vals.min()
+	var vmax: float = vals.max()
+	check(vmax - vmin > 0.002, "boot: tread bars show on the 1 cm level (range %.4f)" % (vmax - vmin))
+	var cvals := []
+	for i in 3:
+		cvals.append(at(gpu_map, g0, 0, 0, -0.5 + 0.1 * 0.14 + i * 0.04, 0.505).r)
+	check((cvals.max() - cvals.min()) < 0.0035, "boot: the 4 cm level shows no aliased tread (range %.4f)" % (cvals.max() - cvals.min()))
+	check(at(gpu_map, g, 1, 1, -0.5 + 0.3 * 0.14, 0.505).g > 0.2, "boot: mud forms where the ground was wet before")
+	# Tyre track: pattern repeats every 4 cm along the line and differs in between.
+	var t0 := at(gpu_map, g, 1, 0, -0.29, 1.005).r
+	var t1 := at(gpu_map, g, 1, 0, -0.25, 1.005).r
+	var th := at(gpu_map, g, 1, 0, -0.27, 1.005).r
+	check(absf(t0 - t1) < 1e-3 and absf(t0 - th) > 0.004, "tyre: tread repeats every 4 cm (%.4f %.4f %.4f)" % [t0, t1, th])
+	check(at(gpu_map, g, 1, 0, -0.25, 1.0 + 0.12).r > 0.0, "tyre: a lip of pushed-up ground beside the track")
+	# GPU and CPU agree.
+	var worst := 0.0
+	var count := 0
+	for pos in [Vector2(0.5, 0.5), Vector2(1.0, -0.6), Vector2(-0.5 + 0.3 * 0.14, 0.5), Vector2(-0.58, 0.52), Vector2(-0.45, 0.46), Vector2(-0.25, 1.0), Vector2(-0.27, 1.05), Vector2(-0.9, -0.8), Vector2(-0.85, -0.75)]:
+		for layer in [0, 1]:
+			var a := at(gpu_map, g, 1, layer, pos.x, pos.y)
+			var b := at(cpu_map, c, 1, layer, pos.x, pos.y)
+			worst = maxf(worst, maxf(maxf(absf(a.r - b.r), absf(a.g - b.g)), maxf(absf(a.b - b.b), absf(a.a - b.a))))
+			count += 1
+	check(worst < 1e-3, "gpu and cpu agree on %d samples (worst difference %.6f)" % [count, worst])
+	check(at(gpu_map, g, 1, 0, -0.9, -0.8).g > 0.7, "wet() wets the ground")
+
+	# Record and replay.
+	var events := gpu_map.get_recorded_events()
+	check(events.size() == 6 and int(events[5]["seq"]) == 5, "six events recorded in order (got %d)" % events.size())
+	var replay := make_map(false)
+	await wait_ready(replay)
+	for e in events:
+		replay.apply_event(e)
+	var r := read(replay, 1)
+	var same := true
+	for pos in [Vector2(0.5, 0.5), Vector2(-0.58, 0.52), Vector2(-0.25, 1.0), Vector2(-0.45, 0.46)]:
+		for layer in [0, 1]:
+			if at(replay, r, 1, layer, pos.x, pos.y) != at(cpu_map, c, 1, layer, pos.x, pos.y):
+				same = false
+	check(same, "replaying the recorded events gives the same state")
+
+	# Rain: soaks the ground, water collects in a pit.
+	var rain_map := make_map(true)
+	await wait_ready(rain_map)
+	rain_map.step_rate = 1.0
+	rain_map.stamp(Vector3(3, 0, 3), 0.0, 0.3, 0.3, 0.05, SurfaceStateMap.PATTERN_ELLIPSE, {"softness": 0.6, "compaction": 1.0})
+	rain_map.rain = 1.0
+	for i in 120:
+		rain_map.advance(1.0)
+	var rr := read(rain_map, 0)
+	var pit := at(rain_map, rr, 0, 0, 3.0, 3.0)
+	var far := at(rain_map, rr, 0, 0, 1.0, -1.0)
+	print("rain: pit moisture %.2f water %.4f, far moisture %.2f water %.4f" % [pit.g, pit.b, far.g, far.b])
+	check(far.g > 0.9, "rain soaks the ground")
+	check(pit.b > 0.01 and pit.b > far.b + 0.02, "water collects in the pit (pit %.4f, flat %.4f)" % [pit.b, far.b])
+	rain_map.rain = 0.0
+	rain_map.dry_rate = 0.05
+	for i in 450:
+		rain_map.advance(1.0)
+	var rr2 := read(rain_map, 0)
+	check(at(rain_map, rr2, 0, 0, 1.0, -1.0).g < 0.2, "the flat ground dries again")
+	check(at(rain_map, rr2, 0, 0, 3.0, 3.0).b > 0.005, "standing water stays longer in the pit than on flat ground")
+
+	# Scrolling: the window follows the target and the cells that enter are empty.
+	var scroll := make_map(true)
+	await wait_ready(scroll)
+	scroll.stamp(Vector3(0.2, 0, 0.2), 0.0, 0.1, 0.1, 0.02)
+	var s1 := read(scroll, 0)
+	check(at(scroll, s1, 0, 0, 0.2, 0.2).r < -0.01, "print is in the coarse window")
+	holders[holders.size() - 1].position = Vector3(30, 0, 0)
+	for i in 4:
+		await get_tree().process_frame
+	var s2 := read(scroll, 0)
+	var alias := at(scroll, s2, 0, 0, 0.2 + 1024 * 0.04, 0.2).r
+	check(absf(alias) < 1e-6, "cells that enter the window are clear (alias %.6f)" % alias)
+	check(scroll.get_level_centre(0).x > 25.0, "window followed the target")
+
+	print("SURFACE STATE TESTS DONE, failures: ", failures)
+
+const PLANE_SHADER := """
+shader_type spatial;
+#include "res://surface_state.gdshaderinc"
+void fragment() {
+	vec3 wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	SurfaceState s = sample_surface_state(wp);
+	vec3 alb = vec3(0.42, 0.33, 0.24);
+	float rough = 0.92;
+	apply_surface_state(s, alb, rough);
+	ALBEDO = alb;
+	ROUGHNESS = rough;
+	NORMAL = surface_state_normal(NORMAL, wp, s, VIEW_MATRIX);
+}
+"""
+
+func picture(out_dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	SurfaceStateMap.save_shader_include("res://surface_state.gdshaderinc")
+	await get_tree().process_frame
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.55, 0.65, 0.8)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.55, 0.6, 0.7)
+	env.ambient_light_energy = 0.6
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-24, 55, 0)
+	sun.light_energy = 2.4
+	add_child(sun)
+	var plane := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(8, 8)
+	plane.mesh = pm
+	var sh := Shader.new()
+	sh.code = PLANE_SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	plane.material_override = mat
+	add_child(plane)
+	var cam := Camera3D.new()
+	cam.fov = 50
+	add_child(cam)
+	cam.current = true
+	get_window().size = Vector2i(900, 560)
+	for fine in [512, 0]:
+		var m := make_map(true, false, fine)
+		await wait_ready(m)
+		# Boot prints, a few steps of a walker, and a tyre track with a turn.
+		for i in 6:
+			var side := 1.0 if i % 2 == 0 else -1.0
+			m.stamp(Vector3(-0.6 + i * 0.45, 0, 0.18 * side), 0.1 * side, 0.14, 0.05, 0.012, SurfaceStateMap.PATTERN_BOOT, {"tread_period": 0.02, "tread_depth": 0.6, "compaction": 0.7})
+		m.stamp_line(Vector3(-1.2, 0, -0.6), Vector3(1.6, 0, -0.55), 0.16, 0.02, {"tread_period": 0.04, "tread_depth": 0.5})
+		m.stamp_line(Vector3(-1.2, 0, -1.0), Vector3(1.6, 0, -0.95), 0.16, 0.02, {"tread_period": 0.04, "tread_depth": 0.5})
+		m.wet(Vector3(0.9, 0, 0.9), 0.35, 1.0)
+		m.stamp(Vector3(0.9, 0, 0.9), 0.5, 0.12, 0.05, 0.012, SurfaceStateMap.PATTERN_BOOT, {"tread_period": 0.02, "tread_depth": 0.6, "mud": 1.0})
+		m.flush()
+		for i in 4:
+			await get_tree().process_frame
+		for view in [["wide", Vector3(0.6, 1.1, 1.9), Vector3(0.3, 0, -0.2)], ["near", Vector3(-0.1, 0.45, 0.75), Vector3(0.0, 0, 0.2)]]:
+			cam.position = view[1]
+			cam.look_at(view[2])
+			for i in 4:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			var img := get_viewport().get_texture().get_image()
+			img.save_png(out_dir.path_join("%s_%s.png" % ["fine" if fine > 0 else "coarse", view[0]]))
+		m.get_parent().queue_free()
+		await get_tree().process_frame
+	print("pictures written to ", out_dir)

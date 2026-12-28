@@ -1,0 +1,63 @@
+# Building scenes from code with a coding agent
+
+For agents (and people who like to work like one): make a small, good-looking GodotN demo from a single
+script, check the picture, fix, repeat. No editor, no scene files, no imported assets.
+
+## The loop
+
+1. Write `project.godot` (11 lines, below) and one script that extends `SceneTree`.
+2. Render one still and look at it:
+
+   ```bash
+   godotn --path <project> --still /tmp/shot.png          # needs application/run/main_script, see below
+   godotn --path <project> --script res://main.gd --still /tmp/shot.png
+   ```
+
+   `--still` renders 4 frames (`--quit-after N` changes that), keeps only the last as the PNG and returns
+   exit code 1 if any script, shader or engine error was printed. Without a GPU (cloud container):
+   `xvfb-run` plus Mesa's software Vulkan, `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`
+   (about 15 seconds per still); Compatibility: `--rendering-method gl_compatibility --rendering-driver opengl3`.
+3. Open the PNG. Judge the picture, not the log: a clean run can still be black.
+4. Change one thing, render again. Use `Stage` (package `stage_kit`) for the look so the first picture is already good.
+
+```ini
+config_version=5
+
+[application]
+config/name="demo"
+run/main_script="res://main.gd"
+
+[rendering]
+renderer/rendering_method="forward_plus"
+```
+
+## Three demos that act as tests
+
+`misc/noa/packages/stage_kit/addons/stage_kit/demo/` has a product shot (metal, glass, car paint), a galaxy
+(150 000 points, 4 000 rocks, glow) and an island (terrain, clouds, water, aerial perspective). Each is
+15 to 37 lines. `tools/godot-noa/test_stage_kit.sh <godotn binary>` runs all three, fails on errors or empty
+pictures and prints `RESULT: PASS`. Run it after any change to rendering defaults, tonemapping, glow or sky.
+
+## Pitfalls (each cost an hour once)
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| Project does not start: "no main scene defined" | Scene-less project | Set `application/run/main_script` (a script extending `SceneTree`) or start with `--script`. |
+| "Node not inside tree" from `look_at` in `_initialize` | The camera is not in the tree yet | Add it first, then `look_at_from_position(pos, target)`; `Stage.camera` does this. |
+| Sky is black or one flat colour with fog on | `fog_sky_affect` is 1.0, fog paints the sky | `env.fog_sky_affect = 0.0` (Stage does it). |
+| Sky does not light the scene after hiding it with `background_energy_multiplier` | The multiplier also scales ambient and reflected light | Use `BG_COLOR` as background and keep `env.sky` set with ambient and reflection from the sky. |
+| Glass looks milky | `refraction_enabled` is only a normal-map offset | `Stage.material("glass")` (screen texture, thickness, IOR, tint). |
+| Shapes in a sky shader are missing | `smoothstep(a, b, x)` with `a > b` is undefined | Write `1.0 - smoothstep(b, a, x)`. |
+| `Stage` is unknown in a headless run | A project nobody opened has no global class cache | Open the project once in the editor, or `preload("res://addons/stage_kit/stage.gd")`. |
+| Compatibility looks different | No SSR, no volumetric fog, glow works on a smaller range | Judge it separately; Stage already compensates glow gain and point brightness. |
+
+## Engine defaults that were bad for everyone
+
+These are handled in the engine instead of only in this list:
+
+- Scene-less projects: `application/run/main_script` (this change).
+- Agents could not tell "ran" from "ran correctly": `--still` returns the error state.
+
+Candidates not changed yet (a behaviour change for existing projects, so each is its own decision):
+`Environment.fog_sky_affect` default (1.0 hides the sky when fog is turned on),
+`Node3D.look_at` before the node is in the tree.

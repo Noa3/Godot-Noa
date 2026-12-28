@@ -203,6 +203,7 @@ TEST_CASE("[SaveGame] objects and other unsafe values never enter or leave a sav
 	Dictionary loop;
 	loop["self"] = loop;
 	CHECK(SaveContainer::encode_payload(loop, 1 << 20, raw, message) == ERR_INVALID_DATA);
+	loop.clear(); // Break the reference cycle, otherwise the dictionary leaks.
 }
 
 TEST_CASE("[SaveGame] slot ids are safe file names") {

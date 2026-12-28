@@ -97,7 +97,7 @@ static bool _find_scons(String &r_exe, List<String> &r_prefix_args) {
 String GodotNoaSlimTemplate::check_requirements() {
 	const String source = _get_source_path();
 	if (source.is_empty()) {
-		return TTR("Slim export needs the Godot-Noa source code. Set the editor setting \"Export > Godot Noa > Engine Source Path\" (or the environment variable GODOT_NOA_SOURCE) to a clone of the Godot-Noa repository that matches this editor's version.");
+		return TTR("Slim export needs the GodotN source code. Set the editor setting \"Export > Godot Noa > Engine Source Path\" (or the environment variable GODOT_NOA_SOURCE) to a clone of the GodotN repository that matches this editor's version.");
 	}
 	if (!FileAccess::exists(source.path_join("SConstruct"))) {
 		return vformat(TTR("Slim export: \"%s\" is not a Godot source folder (SConstruct not found)."), source);
@@ -321,7 +321,7 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 	if (FileAccess::exists(cached_marker)) {
 		const String cached = FileAccess::get_file_as_string(cached_marker).strip_edges();
 		if (FileAccess::exists(cached)) {
-			print_line(vformat("Godot-Noa: using cached slim template %s", cached));
+			print_line(vformat("GodotN: using cached slim template %s", cached));
 			return cached;
 		}
 	}
@@ -350,7 +350,7 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 	args.push_back("debug_symbols=no");
 	args.push_back("-j" + itos(MAX(1, OS::get_singleton()->get_processor_count())));
 
-	print_line("Godot-Noa: building slim export template. This can take a long time on the first export...");
+	print_line("GodotN: building slim export template. This can take a long time on the first export...");
 	String output;
 	int code = -1;
 	if (!_run_build(exe, args, output, code, r_error)) {

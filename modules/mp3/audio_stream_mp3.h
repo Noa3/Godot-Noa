@@ -30,7 +30,9 @@
 
 #pragma once
 
+#include "core/io/file_access.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "scene/resources/audio/audio_stream_disk.h"
 
 #include <thirdparty/dr_libs/dr_mp3.h>
 
@@ -58,6 +60,9 @@ class AudioStreamPlaybackMP3 : public AudioStreamPlaybackResampled {
 
 	bool _is_sample = false;
 	Ref<AudioSamplePlayback> sample_playback;
+
+	// Godot-Noa: the file this playback decodes from when the stream is played from disk. See AudioStreamPlaybackDisk.
+	Ref<FileAccess> file;
 
 protected:
 	virtual int _mix_internal(AudioFrame *p_buffer, int p_frames) override;
@@ -88,7 +93,7 @@ public:
 	~AudioStreamPlaybackMP3();
 };
 
-class AudioStreamMP3 : public AudioStream {
+class AudioStreamMP3 : public AudioStream, public AudioStreamDiskSource {
 	GDCLASS(AudioStreamMP3, AudioStream);
 	OBJ_SAVE_TYPE(AudioStream) //children are all saved as AudioStream, so they can be exchanged
 	RES_BASE_EXTENSION("mp3str");
@@ -97,6 +102,9 @@ class AudioStreamMP3 : public AudioStream {
 
 	TightLocalVector<uint8_t> data;
 	LocalVector<drmp3_seek_point> seek_table;
+
+	// Godot-Noa: a streamed stream keeps no data in memory; the file is read while it plays.
+	Ref<Resource> stream_file;
 
 	float sample_rate = 1.0;
 	int channels = 1;
@@ -135,12 +143,26 @@ public:
 	void set_data(const Vector<uint8_t> &p_data);
 	Vector<uint8_t> get_data() const;
 
+	// Streaming from disk. The importer calls make_streamed() on a stream loaded into memory, after it has copied
+	// the file to p_file: the stream then forgets its data and keeps what it learned about it (length, sampling
+	// rate, seek table), which is stored in the imported resource as the stream info.
+	void make_streamed(const Ref<Resource> &p_file);
+	bool is_streamed() const;
+	void set_stream_file(const Ref<Resource> &p_file);
+	Ref<Resource> get_stream_file() const;
+	void set_stream_info(const Vector<uint8_t> &p_info);
+	Vector<uint8_t> get_stream_info() const;
+
+	virtual Ref<AudioStreamPlaybackResampled> create_disk_decoder() const override;
+	virtual float get_disk_sample_rate() const override { return sample_rate; }
+	virtual double get_disk_loop_offset() const override { return loop_offset; }
+
 	virtual double get_length() const override;
 
 	virtual bool is_monophonic() const override;
 
 	virtual bool can_be_sampled() const override {
-		return true;
+		return !is_streamed();
 	}
 	virtual Ref<AudioSample> generate_sample() const override;
 

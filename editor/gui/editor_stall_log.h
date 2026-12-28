@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/os/os.h"
+#include "core/os/startup_timeline.h"
 #include "core/string/ustring.h"
 
 // Measuring tool for editor stalls (Godot-Noa).
@@ -62,17 +63,32 @@ struct EditorStallScope {
 	String detail;
 	uint64_t start_usec = 0;
 
+	bool log_stall = false;
+
+	// Also feeds the start-up timeline (`--startup-timeline`), which wants every scope, not only the long ones.
 	EditorStallScope(const char *p_name, const String &p_detail = String()) {
-		if (EditorStallLog::get_threshold_ms() > 0 && Thread::is_main_thread()) {
+		const bool timeline = StartupTimeline::is_enabled();
+		if ((EditorStallLog::get_threshold_ms() > 0 || timeline) && Thread::is_main_thread()) {
 			name = p_name;
 			detail = p_detail;
 			start_usec = OS::get_singleton()->get_ticks_usec();
-			EditorStallLog::scope_begin();
+			if (EditorStallLog::get_threshold_ms() > 0) {
+				log_stall = true;
+				EditorStallLog::scope_begin();
+			}
 		}
 	}
 	~EditorStallScope() {
 		if (name) {
-			EditorStallLog::scope_end(name, start_usec, detail);
+			if (log_stall) {
+				EditorStallLog::scope_end(name, start_usec, detail);
+			}
+			if (StartupTimeline::is_enabled()) {
+				const uint64_t duration = OS::get_singleton()->get_ticks_usec() - start_usec;
+				if (duration >= 1000) {
+					StartupTimeline::span(detail.is_empty() ? String(name) : String(name) + " (" + detail + ")", start_usec, duration);
+				}
+			}
 		}
 	}
 };

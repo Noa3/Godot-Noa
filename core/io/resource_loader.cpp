@@ -43,6 +43,7 @@
 #include "core/os/condition_variable.h"
 #include "core/os/os.h"
 #include "core/os/safe_binary_mutex.h"
+#include "core/os/startup_timeline.h"
 #include "core/string/print_string.h"
 #include "core/string/translation_server.h"
 #include "core/templates/rb_set.h"
@@ -286,7 +287,10 @@ Ref<Resource> ResourceLoader::_load(const String &p_path, const String &p_origin
 			continue;
 		}
 		found = true;
-		res = loader[i]->load(p_path, original_path, r_error, p_use_sub_threads, r_progress, p_cache_mode);
+		{
+			StartupTimelineScope timeline_scope(StartupTimeline::is_enabled() ? vformat("load.%s", p_path.get_extension().to_lower()) : String());
+			res = loader[i]->load(p_path, original_path, r_error, p_use_sub_threads, r_progress, p_cache_mode);
+		}
 		if (res.is_valid()) {
 			break;
 		}

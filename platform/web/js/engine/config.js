@@ -238,6 +238,32 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		onProgress: null,
 		/**
+		 * Godot-Noa: a callback function that tells which stage of the start-up the engine is in, so a page can
+		 * show what is happening and not only the download.
+		 *
+		 * Each stage is reported once, in this order (a stage is skipped if it has already passed):
+		 *
+		 * -  ``'download'``: the engine and the game files are being downloaded. :js:attr:`onProgress` reports real byte counts.
+		 * -  ``'compile'``: the download is over, the browser is compiling the engine (WebAssembly). No percentage is available.
+		 * -  ``'prepare'``: the engine is compiled, its file system is being set up. No percentage is available.
+		 * -  ``'start'``: the engine boots, loads the project and runs the first frame. No percentage is available.
+		 * -  ``'ready'``: the engine has drawn its first frame (reported by the engine itself, also when it runs in a worker), or has quit before that.
+		 *
+		 * The page can only repaint between the stages, not inside one: while the engine boots in the page's main thread,
+		 * the browser cannot update the page (except for CSS animations that run on the compositor). Before ``'start'``
+		 * the engine therefore waits one frame, so the text for that stage is painted first. This wait only happens
+		 * when this callback is set.
+		 *
+		 * @callback EngineConfig.onStage
+		 * @param {string} stage One of ``'download'``, ``'compile'``, ``'prepare'``, ``'start'``, ``'ready'``.
+		 */
+		/**
+		 * @ignore
+		 * @export
+		 * @type {?function(string)}
+		 */
+		onStage: null,
+		/**
 		 * A callback function for handling the standard output stream. This method should usually only be used in debug pages.
 		 *
 		 * By default, ``console.log()`` is used.
@@ -353,9 +379,10 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 	/**
 	 * @ignore
 	 * @param {function()} cleanup
+	 * @param {function()=} onFirstFrame
 	 * @return {!Object}
 	 */
-	Config.prototype.getGodotConfig = function (cleanup) {
+	Config.prototype.getGodotConfig = function (cleanup, onFirstFrame) {
 		// Try to find a canvas
 		if (!(this.canvas instanceof HTMLCanvasElement)) {
 			const nodes = document.getElementsByTagName('canvas');
@@ -393,6 +420,7 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 			'debugPort': this.debugPort,
 			'onExecute': this.onExecute,
 			'onTerminatePID': this.onTerminatePID,
+			'onFirstFrame': onFirstFrame,
 			'onExit': function (p_code) {
 				cleanup(); // We always need to call the cleanup callback to free memory.
 				if (typeof (onExit) === 'function') {

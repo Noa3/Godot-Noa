@@ -828,7 +828,10 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, Item *p
 						items[item_count++] = ci->canvas_group_owner;
 					}
 				} else if (!backbuffer_cleared) {
-					texture_storage->render_target_clear_back_buffer(p_to_render_target, Rect2i(), Color(0, 0, 0, 0));
+					// Only the group's own area is read back when the group is drawn, so only that area is cleared (not the whole screen).
+					// A margin covers the rounding of the rectangle to pixels.
+					Rect2i group_rect = Rect2(ci->canvas_group_owner->global_rect_cache).grow(2.0);
+					texture_storage->render_target_clear_back_buffer(p_to_render_target, group_rect, Color(0, 0, 0, 0));
 					backbuffer_cleared = true;
 				}
 
@@ -839,7 +842,10 @@ void RendererCanvasRenderRD::canvas_render_items(RID p_to_render_target, Item *p
 			ci->canvas_group_owner = nullptr; //must be cleared
 		}
 
-		if (canvas_group_owner == nullptr && ci->canvas_group != nullptr && ci->canvas_group->mode != RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
+		// A canvas group item is only a shape for its group's composite. Without an active group it has nothing to composite, and inside another
+		// group (a nested one) there is no second back buffer to composite it from: its children are drawn as part of the outer group and the
+		// shape is left out (drawn as an ordinary item it would be an opaque patch the size of the group's rectangle).
+		if (ci != canvas_group_owner && ci->canvas_group != nullptr && ci->canvas_group->mode != RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
 			skip_item = true;
 		}
 

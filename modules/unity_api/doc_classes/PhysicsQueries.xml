@@ -1,0 +1,220 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PhysicsQueries" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Physics queries named like the static physics class of other engines (raycast, sphere cast, overlap sphere, ...).
+	</brief_description>
+	<description>
+		Rays, shape sweeps and overlap tests in the 3D physics world, with the names, arguments and defaults people know from Unity's [code]Physics[/code] class. Each method takes a node that is inside the scene tree as [param context] and searches that node's physics world. Layer masks are plain bit masks: layer N is bit N, the same bit as in [member CollisionObject3D.collision_layer]. The importer for Unity projects fills the collision layers this way. The default mask leaves out layer 2, like Unity's [code]DefaultRaycastLayers[/code].
+		Hits are dictionaries; see [method raycast]. Like every direct space state query, these methods have to be called while the physics server is not stepping, for example from [method Node._physics_process]. For anything beyond these methods use [PhysicsDirectSpaceState3D]. All methods are static. Part of the optional [code]unity_api[/code] module.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="raycast" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="origin" type="Vector3" />
+			<param index="2" name="direction" type="Vector3" />
+			<param index="3" name="max_distance" type="float" default="inf" />
+			<param index="4" name="layer_mask" type="int" default="4294967291" />
+			<param index="5" name="include_triggers" type="bool" default="true" />
+			<description>
+			Casts a ray from [param origin] along [param direction] (which does not have to be normalized) and returns the closest hit. A hit is a dictionary with [code]collider[/code], [code]collider_id[/code], [code]rid[/code], [code]shape[/code], [code]position[/code], [code]normal[/code] and [code]distance[/code] and [code]face_index[/code]. An empty dictionary means nothing was hit. Rays that start inside a collider do not hit it and mesh back faces are skipped, like in Unity.
+			</description>
+		</method>
+		<method name="raycast_all" qualifiers="static">
+			<return type="Dictionary[]" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="origin" type="Vector3" />
+			<param index="2" name="direction" type="Vector3" />
+			<param index="3" name="max_distance" type="float" default="inf" />
+			<param index="4" name="layer_mask" type="int" default="4294967291" />
+			<param index="5" name="include_triggers" type="bool" default="true" />
+			<description>
+			Like [method raycast], but returns every hit along the ray, sorted by distance. Each collision object is reported once even if several of its shapes are on the ray. At most [constant MAX_RESULTS] hits are returned.
+			</description>
+		</method>
+		<method name="linecast" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="from" type="Vector3" />
+			<param index="2" name="to" type="Vector3" />
+			<param index="3" name="layer_mask" type="int" default="4294967291" />
+			<param index="4" name="include_triggers" type="bool" default="true" />
+			<description>
+			Returns the closest hit on the line from [param from] to [param to], or an empty dictionary.
+			</description>
+		</method>
+		<method name="sphere_cast" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="origin" type="Vector3" />
+			<param index="2" name="radius" type="float" />
+			<param index="3" name="direction" type="Vector3" />
+			<param index="4" name="max_distance" type="float" default="inf" />
+			<param index="5" name="layer_mask" type="int" default="4294967291" />
+			<param index="6" name="include_triggers" type="bool" default="true" />
+			<description>
+			Sweeps a sphere from [param origin] along [param direction] and returns the first collider it touches. Colliders that already overlap the sphere at the start are ignored, like in Unity. [code]position[/code] is the contact point and [code]distance[/code] is how far the sphere center moved.
+			</description>
+		</method>
+		<method name="sphere_cast_all" qualifiers="static">
+			<return type="Dictionary[]" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="origin" type="Vector3" />
+			<param index="2" name="radius" type="float" />
+			<param index="3" name="direction" type="Vector3" />
+			<param index="4" name="max_distance" type="float" default="inf" />
+			<param index="5" name="layer_mask" type="int" default="4294967291" />
+			<param index="6" name="include_triggers" type="bool" default="true" />
+			<description>
+			Like [method sphere_cast], but returns all colliders along the way, sorted by distance.
+			</description>
+		</method>
+		<method name="box_cast" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="center" type="Vector3" />
+			<param index="2" name="half_extents" type="Vector3" />
+			<param index="3" name="direction" type="Vector3" />
+			<param index="4" name="orientation" type="Quaternion" default="Quaternion(0, 0, 0, 1)" />
+			<param index="5" name="max_distance" type="float" default="inf" />
+			<param index="6" name="layer_mask" type="int" default="4294967291" />
+			<param index="7" name="include_triggers" type="bool" default="true" />
+			<description>
+			Sweeps a box. Works like [method sphere_cast].
+			</description>
+		</method>
+		<method name="box_cast_all" qualifiers="static">
+			<return type="Dictionary[]" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="center" type="Vector3" />
+			<param index="2" name="half_extents" type="Vector3" />
+			<param index="3" name="direction" type="Vector3" />
+			<param index="4" name="orientation" type="Quaternion" default="Quaternion(0, 0, 0, 1)" />
+			<param index="5" name="max_distance" type="float" default="inf" />
+			<param index="6" name="layer_mask" type="int" default="4294967291" />
+			<param index="7" name="include_triggers" type="bool" default="true" />
+			<description>
+			Like [method box_cast], but returns all colliders along the way, sorted by distance.
+			</description>
+		</method>
+		<method name="capsule_cast" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="point1" type="Vector3" />
+			<param index="2" name="point2" type="Vector3" />
+			<param index="3" name="radius" type="float" />
+			<param index="4" name="direction" type="Vector3" />
+			<param index="5" name="max_distance" type="float" default="inf" />
+			<param index="6" name="layer_mask" type="int" default="4294967291" />
+			<param index="7" name="include_triggers" type="bool" default="true" />
+			<description>
+			Sweeps a capsule whose two end sphere centers are [param point1] and [param point2]. Works like [method sphere_cast].
+			</description>
+		</method>
+		<method name="capsule_cast_all" qualifiers="static">
+			<return type="Dictionary[]" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="point1" type="Vector3" />
+			<param index="2" name="point2" type="Vector3" />
+			<param index="3" name="radius" type="float" />
+			<param index="4" name="direction" type="Vector3" />
+			<param index="5" name="max_distance" type="float" default="inf" />
+			<param index="6" name="layer_mask" type="int" default="4294967291" />
+			<param index="7" name="include_triggers" type="bool" default="true" />
+			<description>
+			Like [method capsule_cast], but returns all colliders along the way, sorted by distance.
+			</description>
+		</method>
+		<method name="overlap_sphere" qualifiers="static">
+			<return type="Object[]" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="position" type="Vector3" />
+			<param index="2" name="radius" type="float" />
+			<param index="3" name="layer_mask" type="int" default="4294967295" />
+			<param index="4" name="include_triggers" type="bool" default="true" />
+			<description>
+			Returns the collision objects that overlap the sphere, each once, in no particular order. At most [constant MAX_RESULTS] are returned.
+			</description>
+		</method>
+		<method name="overlap_box" qualifiers="static">
+			<return type="Object[]" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="center" type="Vector3" />
+			<param index="2" name="half_extents" type="Vector3" />
+			<param index="3" name="orientation" type="Quaternion" default="Quaternion(0, 0, 0, 1)" />
+			<param index="4" name="layer_mask" type="int" default="4294967295" />
+			<param index="5" name="include_triggers" type="bool" default="true" />
+			<description>
+			Returns the collision objects that overlap the box.
+			</description>
+		</method>
+		<method name="overlap_capsule" qualifiers="static">
+			<return type="Object[]" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="point0" type="Vector3" />
+			<param index="2" name="point1" type="Vector3" />
+			<param index="3" name="radius" type="float" />
+			<param index="4" name="layer_mask" type="int" default="4294967295" />
+			<param index="5" name="include_triggers" type="bool" default="true" />
+			<description>
+			Returns the collision objects that overlap the capsule between [param point0] and [param point1].
+			</description>
+		</method>
+		<method name="check_sphere" qualifiers="static">
+			<return type="bool" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="position" type="Vector3" />
+			<param index="2" name="radius" type="float" />
+			<param index="3" name="layer_mask" type="int" default="4294967291" />
+			<param index="4" name="include_triggers" type="bool" default="true" />
+			<description>
+			Returns [code]true[/code] if anything overlaps the sphere. Cheaper than [method overlap_sphere] when you only need a yes or no.
+			</description>
+		</method>
+		<method name="check_box" qualifiers="static">
+			<return type="bool" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="center" type="Vector3" />
+			<param index="2" name="half_extents" type="Vector3" />
+			<param index="3" name="orientation" type="Quaternion" default="Quaternion(0, 0, 0, 1)" />
+			<param index="4" name="layer_mask" type="int" default="4294967291" />
+			<param index="5" name="include_triggers" type="bool" default="true" />
+			<description>
+			Returns [code]true[/code] if anything overlaps the box.
+			</description>
+		</method>
+		<method name="check_capsule" qualifiers="static">
+			<return type="bool" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="point0" type="Vector3" />
+			<param index="2" name="point1" type="Vector3" />
+			<param index="3" name="radius" type="float" />
+			<param index="4" name="layer_mask" type="int" default="4294967291" />
+			<param index="5" name="include_triggers" type="bool" default="true" />
+			<description>
+			Returns [code]true[/code] if anything overlaps the capsule.
+			</description>
+		</method>
+		<method name="closest_point" qualifiers="static">
+			<return type="Vector3" />
+			<param index="0" name="point" type="Vector3" />
+			<param index="1" name="collider" type="Object" />
+			<description>
+			Returns the point of [param collider] (a [CollisionObject3D]) that is closest to [param point]. A point inside the collider is returned unchanged. The collider has to be inside the scene tree and must not be queried while the physics server is stepping.
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="ALL_LAYERS" value="4294967295">
+			A layer mask that matches every layer.
+		</constant>
+		<constant name="DEFAULT_RAYCAST_LAYERS" value="4294967291">
+			The default layer mask of the casts and checks: every layer except layer 2 (the "Ignore Raycast" layer of Unity).
+		</constant>
+		<constant name="MAX_RESULTS" value="1024">
+			The most hits or colliders one query returns.
+		</constant>
+	</constants>
+</class>

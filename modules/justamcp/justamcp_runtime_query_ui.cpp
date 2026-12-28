@@ -33,6 +33,7 @@
 #include "core/crypto/crypto_core.h"
 #include "core/input/input.h"
 #include "core/input/input_event.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/io/json.h"
@@ -177,7 +178,15 @@ Dictionary JustAMCPRuntime::_cmd_capture_screenshot(const Dictionary &p_params) 
 		return ret;
 	}
 
-	Ref<ViewportTexture> tex = tree->get_root()->get_texture();
+	String window_error;
+	Window *capture_window = _target_window(p_params, window_error);
+	if (!capture_window) {
+		Dictionary ret;
+		ret["type"] = "error";
+		ret["message"] = window_error;
+		return ret;
+	}
+	Ref<ViewportTexture> tex = capture_window->get_texture();
 	if (tex.is_null()) {
 		Dictionary ret;
 		ret["type"] = "error";
@@ -193,14 +202,110 @@ Dictionary JustAMCPRuntime::_cmd_capture_screenshot(const Dictionary &p_params) 
 		return ret;
 	}
 
+	// Optional crop and scale keep the answer small (a full 3440x1382 image is about 1.4 MB as base64).
+	Dictionary crop;
+	if (p_params.get("crop", Variant()).get_type() == Variant::DICTIONARY) {
+		crop = p_params["crop"];
+	} else if (p_params.has("crop_w") && p_params.has("crop_h")) {
+		crop["x"] = p_params.get("crop_x", 0);
+		crop["y"] = p_params.get("crop_y", 0);
+		crop["w"] = p_params["crop_w"];
+		crop["h"] = p_params["crop_h"];
+	}
+	if (!crop.is_empty()) {
+		Rect2i area(int(crop.get("x", 0)), int(crop.get("y", 0)), int(crop.get("w", 0)), int(crop.get("h", 0)));
+		area = area.intersection(Rect2i(Point2i(), img->get_size()));
+		if (area.size.x <= 0 || area.size.y <= 0) {
+			Dictionary ret;
+			ret["type"] = "error";
+			ret["message"] = vformat("The crop area is outside the %dx%d image.", img->get_width(), img->get_height());
+			return ret;
+		}
+		img = img->get_region(area);
+	}
+	const double scale = p_params.get("scale", 1.0);
+	if (scale > 0.0 && scale < 1.0) {
+		img->resize(MAX(1, int(img->get_width() * scale)), MAX(1, int(img->get_height() * scale)), Image::INTERPOLATE_BILINEAR);
+	}
+
 	Vector<uint8_t> png_data = img->save_png_to_buffer();
-	String b64 = CryptoCore::b64_encode_str(png_data.ptr(), png_data.size());
 
 	Dictionary ret;
 	ret["type"] = "screenshot";
 	ret["width"] = img->get_width();
 	ret["height"] = img->get_height();
-	ret["png_base64"] = b64;
+	if (bool(p_params.get("as_file", false))) {
+		// Write the image to a temp folder and return its path instead of the data.
+		const String dir = OS::get_singleton()->get_temp_path().path_join("justamcp_screenshots");
+		DirAccess::make_dir_recursive_absolute(dir);
+		const String file = dir.path_join(vformat("shot_%d_%d.png", OS::get_singleton()->get_process_id(), (int64_t)Time::get_singleton()->get_ticks_msec()));
+		Ref<FileAccess> f = FileAccess::open(file, FileAccess::WRITE);
+		if (f.is_null()) {
+			Dictionary err;
+			err["type"] = "error";
+			err["message"] = "Could not write the screenshot file: " + file;
+			return err;
+		}
+		f->store_buffer(png_data.ptr(), png_data.size());
+		f.unref();
+		ret["path"] = file;
+		ret["size_bytes"] = png_data.size();
+		return ret;
+	}
+	ret["png_base64"] = CryptoCore::b64_encode_str(png_data.ptr(), png_data.size());
+	return ret;
+}
+
+Dictionary JustAMCPRuntime::_cmd_memory_report(const Dictionary &p_params) {
+	Performance *perf = Performance::get_singleton();
+	Dictionary ret;
+	if (!perf) {
+		ret["type"] = "error";
+		ret["message"] = "Performance monitors are not available";
+		return ret;
+	}
+	auto mb = [](double p_bytes) { return Math::round(p_bytes / 1048576.0 * 100.0) / 100.0; };
+	Dictionary memory;
+	memory["static_mb"] = mb(perf->get_monitor(Performance::MEMORY_STATIC));
+	memory["static_max_mb"] = mb(perf->get_monitor(Performance::MEMORY_STATIC_MAX));
+	memory["texture_mb"] = mb(perf->get_monitor(Performance::RENDER_TEXTURE_MEM_USED));
+	memory["buffer_mb"] = mb(perf->get_monitor(Performance::RENDER_BUFFER_MEM_USED));
+	memory["video_mb"] = mb(perf->get_monitor(Performance::RENDER_VIDEO_MEM_USED));
+	Dictionary counts;
+	counts["objects"] = (int64_t)perf->get_monitor(Performance::OBJECT_COUNT);
+	counts["resources"] = (int64_t)perf->get_monitor(Performance::OBJECT_RESOURCE_COUNT);
+	counts["nodes"] = (int64_t)perf->get_monitor(Performance::OBJECT_NODE_COUNT);
+	counts["orphan_nodes"] = (int64_t)perf->get_monitor(Performance::OBJECT_ORPHAN_NODE_COUNT);
+
+	// Cached resources per class: where the instances are, not their size (the engine does not know that for every type).
+	List<Ref<Resource>> cached;
+	ResourceCache::get_cached_resources(&cached);
+	HashMap<String, int> per_class;
+	for (const Ref<Resource> &r : cached) {
+		if (r.is_valid()) {
+			per_class[r->get_class()]++;
+		}
+	}
+	Vector<Pair<int, String>> sorted;
+	for (const KeyValue<String, int> &kv : per_class) {
+		sorted.push_back(Pair<int, String>(kv.value, kv.key));
+	}
+	sorted.sort_custom<PairSort<int, String>>();
+	sorted.reverse();
+	Array classes;
+	const int top = CLAMP(int(p_params.get("top", 15)), 1, 100);
+	for (int i = 0; i < MIN(top, sorted.size()); i++) {
+		Dictionary d;
+		d["class"] = sorted[i].second;
+		d["count"] = sorted[i].first;
+		classes.push_back(d);
+	}
+	ret["type"] = "memory_report";
+	ret["process"] = Engine::get_singleton()->is_editor_hint() ? "editor" : "game";
+	ret["memory"] = memory;
+	ret["counts"] = counts;
+	ret["cached_resources"] = (int64_t)cached.size();
+	ret["top_resource_classes"] = classes;
 	return ret;
 }
 

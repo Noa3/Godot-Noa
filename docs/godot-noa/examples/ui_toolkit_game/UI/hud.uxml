@@ -1,0 +1,30 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:Style src="game.uss" />
+    <ui:VisualElement name="hud" class="hud" picking-mode="Ignore">
+        <ui:VisualElement class="hud__top" picking-mode="Ignore">
+            <ui:VisualElement class="hud__player">
+                <ui:Label name="player-name" class="hud__name" text="Ada  Lv 3">
+                    <Bindings><ui:DataBinding property="text" data-source-path="title" binding-mode="ToTarget" /></Bindings>
+                </ui:Label>
+                <ui:ProgressBar name="hp" class="bar bar--hp" low-value="0" high-value="100" value="72">
+                    <Bindings><ui:DataBinding property="value" data-source-path="hp" binding-mode="ToTarget" /></Bindings>
+                </ui:ProgressBar>
+                <ui:ProgressBar name="mana" class="bar bar--mana" low-value="0" high-value="100" value="40">
+                    <Bindings><ui:DataBinding property="value" data-source-path="mana" binding-mode="ToTarget" /></Bindings>
+                </ui:ProgressBar>
+            </ui:VisualElement>
+            <ui:VisualElement class="hud__coins">
+                <ui:Label name="coins" text="0 coins">
+                    <Bindings><ui:DataBinding property="text" data-source-path="coinsText" binding-mode="ToTarget" /></Bindings>
+                </ui:Label>
+            </ui:VisualElement>
+        </ui:VisualElement>
+        <ui:VisualElement name="hotbar" class="hotbar" picking-mode="Ignore">
+            <ui:VisualElement name="slot-0" class="slot slot--selected"><ui:Label class="slot__key" text="1" /><ui:Label class="slot__name" text="Sword" /></ui:VisualElement>
+            <ui:VisualElement name="slot-1" class="slot"><ui:Label class="slot__key" text="2" /><ui:Label class="slot__name" text="Bow" /></ui:VisualElement>
+            <ui:VisualElement name="slot-2" class="slot"><ui:Label class="slot__key" text="3" /><ui:Label class="slot__name" text="Potion" /></ui:VisualElement>
+            <ui:VisualElement name="slot-3" class="slot"><ui:Label class="slot__key" text="4" /><ui:Label class="slot__name" text="Torch" /></ui:VisualElement>
+            <ui:VisualElement name="slot-4" class="slot"><ui:Label class="slot__key" text="5" /><ui:Label class="slot__name" text="Map" /></ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

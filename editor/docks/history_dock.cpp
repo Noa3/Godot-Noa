@@ -36,6 +36,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/settings/editor_command_palette.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/item_list.h"
 
@@ -239,7 +240,7 @@ HistoryDock::HistoryDock() {
 	set_name(TTRC("History"));
 	set_icon_name("History");
 	set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("docks/open_history", TTRC("Open History Dock")));
-	set_default_slot(EditorDock::DOCK_SLOT_BOTTOM_L);
+	set_default_slot(NoaUIMode::is_unity() ? EditorDock::DOCK_SLOT_BOTTOM_L : EditorDock::DOCK_SLOT_LEFT_BR);
 
 	ur_manager = EditorUndoRedoManager::get_singleton();
 	ur_manager->connect("history_changed", callable_mp(this, &HistoryDock::on_history_changed));

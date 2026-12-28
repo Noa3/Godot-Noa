@@ -194,6 +194,10 @@ Nicht enthalten: eine gefüllte Fläche mit Randbildern (wie Unitys Sprite Shape
 
 `demo/spline_demo_2d.tscn` ist die 2D-Demo von oben: Erdweg mit abgenutztem Rand und gestrichelter Mittellinie, Fluss mit Steinen, Zaun, Bäume, Bremsspuren und ein Auto, das den Weg entlangfährt. Alle Bilder werden im Code gezeichnet.
 
+## Änderungen
+
+- 1.4.3: `SplineWater` in Compatibility: die Wasserfarbe (Bildschirmtextur, Flach-/Tiefenfarbe, Schaum) wird jetzt in linearem Licht gerechnet und danach kodiert, wie in Forward+. Vorher wirkten der Aufhellfaktor 1,6 und das Mischen der Farben im sRGB-Raum; je nach Hintergrund war das Wasser in Compatibility zu hell oder zu dunkel (Hintergrund 0,8: Grün 0,188 statt 0,168; 0,15: Rot 0,0075 statt 0,0152). Forward+ und Mobile unverändert.
+
 ## Ursprung
 
 Eigener Code, geschrieben nach den dokumentierten Einstellungen von Unitys Line Renderer und Trail Renderer. Kein Unity-Code, kein Code Dritter, keine fremden Dateien.

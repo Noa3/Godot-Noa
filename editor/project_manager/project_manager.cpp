@@ -46,6 +46,7 @@
 #include "editor/gui/editor_about.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
+#include "editor/gui/editor_support_menu.h"
 #include "editor/gui/editor_title_bar.h"
 #include "editor/gui/editor_version_button.h"
 #include "editor/inspector/editor_inspector.h"
@@ -59,6 +60,7 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme_manager.h"
+#include "main/boot_splash.h"
 #include "main/main.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/flow_container.h"
@@ -1601,7 +1603,13 @@ void ProjectManager::_titlebar_resized() {
 }
 
 void ProjectManager::_open_donate_page() {
-	OS::get_singleton()->shell_open("https://fund.godotengine.org/?ref=project_manager");
+	// Godot-Noa: The user chooses whom to support (Godot Engine or Godot-Noa).
+	if (!support_menu) {
+		support_menu = memnew(EditorSupportMenu);
+		support_menu->set_ref("project_manager");
+		add_child(support_menu);
+	}
+	support_menu->popup_below(donate_btn);
 }
 
 // Object methods.
@@ -1686,6 +1694,7 @@ ProjectManager::ProjectManager() {
 	EditorPropertyNameProcessor *epnp = memnew(EditorPropertyNameProcessor);
 	add_child(epnp);
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Initialize UI.
 	{
 		int pm_root_dir = EDITOR_GET("interface/editor/localization/ui_layout_direction");
@@ -1714,6 +1723,7 @@ ProjectManager::ProjectManager() {
 	main_vbox = memnew(VBoxContainer);
 	root_container->add_child(main_vbox);
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Title bar.
 	bool can_expand = bool(EDITOR_GET("interface/editor/appearance/expand_to_title")) && DisplayServer::get_singleton()->has_feature(DisplayServerEnums::FEATURE_EXTEND_TO_TITLE);
 
@@ -1740,7 +1750,7 @@ ProjectManager::ProjectManager() {
 
 		title_bar_logo = memnew(Button);
 		title_bar_logo->set_flat(true);
-		title_bar_logo->set_tooltip_text(TTR("About Godot"));
+		title_bar_logo->set_tooltip_text(TTR("About GodotN"));
 		left_hbox->add_child(title_bar_logo);
 		title_bar_logo->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_show_about));
 
@@ -1817,6 +1827,7 @@ ProjectManager::ProjectManager() {
 	main_view_container->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	main_vbox->add_child(main_view_container);
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Project list view.
 	{
 		local_projects_vb = memnew(VBoxContainer);
@@ -2071,6 +2082,7 @@ ProjectManager::ProjectManager() {
 		asset_library_toggle->set_tooltip_text(TTRC("Asset Store not available (due to using Web editor, or because SSL support disabled)."));
 	}
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Footer bar.
 	{
 		HBoxContainer *footer_bar = memnew(HBoxContainer);
@@ -2090,6 +2102,7 @@ ProjectManager::ProjectManager() {
 		footer_bar->add_child(version_btn);
 	}
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Dialogs.
 	{
 		quick_settings_dialog = memnew(QuickSettingsDialog);
@@ -2327,13 +2340,14 @@ ProjectManager::ProjectManager() {
 		_set_new_tag_name("");
 	}
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Initialize project list.
 	{
 		project_list->load_project_list();
 
 		Ref<DirAccess> dir_access = DirAccess::create(DirAccess::AccessType::ACCESS_FILESYSTEM);
 
-		String default_project_path = EDITOR_GET("_default_project_path");
+		String default_project_path = EditorSettings::get_singleton()->has_setting("_default_project_path") ? String(EditorSettings::get_singleton()->get_setting("_default_project_path")) : String();
 		if (!default_project_path.is_empty() && !dir_access->dir_exists(default_project_path)) {
 			Error error = dir_access->make_dir_recursive(default_project_path);
 			if (error != OK) {

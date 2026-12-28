@@ -736,6 +736,7 @@ void SceneImportSettingsDialog::update_view() {
 }
 
 void SceneImportSettingsDialog::open_settings(const String &p_path, const String &p_scene_import_type) {
+	EditorNode::get_singleton()->ensure_dialog_in_tree(this);
 	if (scene) {
 		_cleanup();
 		memdelete(scene);

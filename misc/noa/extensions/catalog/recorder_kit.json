@@ -1,0 +1,16 @@
+{
+	"id": "recorder_kit",
+	"name": "Recorder Kit",
+	"version": "0.1.2",
+	"description": "Record images, image sequences, GIFs and videos from a running game or the editor, like Unity's Recorder: choose the game view, a camera or a single node with a transparent background, render at any resolution up to 8K independent of the window, motion blur and antialiasing from several samples per frame, wait for path tracing and temporal effects to settle on every frame, start and stop by time, key or animation, with audio in sync. Works from script and the command line. GDScript only; it drives the Movie Maker of Godot-Noa (module recorder).",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"install_to": "res://addons/recorder_kit",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager.",
+		"After installing, enable the plugin Recorder Kit in Project Settings > Plugins once. It adds the autoload RecorderCLI, which starts a recording when the game is run with --write-movie and --record-* arguments.",
+		"Needs the recorder module of Godot-Noa (it is part of the editor). Video files other than OGV, image sequences, GIF, APNG and WebP need ffmpeg installed by the developer; nothing is downloaded automatically.",
+		"Own code only. No third-party code or assets."
+	],
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/recorder_kit-0.1.2.zip",
+	"sha256": "54a06314b20628dcad4b6fb84d67d98f41f7f542d0a87ee0897526d8a3ad1c9f"
+}

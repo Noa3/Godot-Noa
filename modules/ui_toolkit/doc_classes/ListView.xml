@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ListView" inherits="VisualElement" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A scrolling list that only creates the rows that are visible. Counterpart of Unity's [code]ListView[/code].
+	</brief_description>
+	<description>
+		Set [member items_source] and tell the list how to show an item: either with [method set_make_item] and [method set_bind_item], or with an [member item_template] (a [code].uxml[/code] file), or not at all (each item is shown as text). Only the rows in view exist as controls, they are reused while scrolling, so long lists stay cheap. Rows have a fixed height ([member fixed_item_height]).
+		[codeblock]
+		var list = ListView.new()
+		list.items_source = ["Sword", "Shield", "Potion"]
+		list.make_item = func(): return Label.new()
+		list.bind_item = func(element, index): element.text = list.items_source[index]
+		list.selection_changed.connect(func(indices): print(indices))
+		[/codeblock]
+		Rows can be styled with the classes [code]unity-collection-view__item[/code], [code]unity-collection-view__item--selected[/code] and [code]unity-collection-view__item--alternative-background[/code]. Keyboard: Up, Down, Page Up, Page Down, Home, End, Enter ([signal item_chosen]).
+		Not supported yet: rows of different heights, reordering by drag, add/remove footer, foldout header.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="clear_selection">
+			<return type="void" />
+			<description>
+				Deselects all rows.
+			</description>
+		</method>
+		<method name="get_item_element">
+			<return type="Control" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the element of the row that shows [param index], or [code]null[/code] when that row is not in view.
+			</description>
+		</method>
+		<method name="get_selected_index" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the first selected index, or [code]-1[/code].
+			</description>
+		</method>
+		<method name="get_selected_indices" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<description>
+				Returns the selected indices in ascending order.
+			</description>
+		</method>
+		<method name="rebuild">
+			<return type="void" />
+			<description>
+				Throws the rows away and creates them again, for example after [method set_make_item] was changed.
+			</description>
+		</method>
+		<method name="refresh_items">
+			<return type="void" />
+			<description>
+				Binds the visible rows again. Call it after items of [member items_source] were added, removed or changed.
+			</description>
+		</method>
+		<method name="scroll_to_item">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Scrolls so that the row of [param index] is fully visible.
+			</description>
+		</method>
+		<method name="set_bind_item">
+			<return type="void" />
+			<param index="0" name="callable" type="Callable" />
+			<description>
+				Sets the function called as [code]func(element, index)[/code] whenever a row shows an item.
+			</description>
+		</method>
+		<method name="set_make_item">
+			<return type="void" />
+			<param index="0" name="callable" type="Callable" />
+			<description>
+				Sets the function called as [code]func() -> Control[/code] to create the element of a row. It is called once per row, not once per item.
+			</description>
+		</method>
+		<method name="set_selected_index">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Selects one row. A negative index clears the selection.
+			</description>
+		</method>
+		<method name="set_selected_indices">
+			<return type="void" />
+			<param index="0" name="indices" type="PackedInt32Array" />
+			<description>
+				Selects the given rows (only the first one when [member selection_type] is single).
+			</description>
+		</method>
+		<method name="set_unbind_item">
+			<return type="void" />
+			<param index="0" name="callable" type="Callable" />
+			<description>
+				Sets the function called as [code]func(element, index)[/code] before a row is reused for another item.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="unbind_item" type="Callable" setter="set_unbind_item" getter="get_unbind_item">
+			The function called as [code]func(element, index)[/code] before a row is reused for another item.
+		</member>
+		<member name="bind_item" type="Callable" setter="set_bind_item" getter="get_bind_item">
+			The function called as [code]func(element, index)[/code] whenever a row shows an item.
+		</member>
+		<member name="make_item" type="Callable" setter="set_make_item" getter="get_make_item">
+			The function called as [code]func() -> Control[/code] to create the element of a row. It is called once per row, not once per item.
+		</member>
+		<member name="fixed_item_height" type="float" setter="set_fixed_item_height" getter="get_fixed_item_height" default="22.0">
+			The height of every row in pixels.
+		</member>
+		<member name="item_template" type="VisualTreeAsset" setter="set_item_template" getter="get_item_template">
+			A [code].uxml[/code] file used for the rows when no make function is set. In UXML: [code]item-template="project://database/Assets/UI/item.uxml"[/code].
+		</member>
+		<member name="items_source" type="Array" setter="set_items_source" getter="get_items_source" default="[]">
+			The items. The array is not copied; call [method refresh_items] after changing it.
+		</member>
+		<member name="selection_type" type="int" setter="set_selection_type" getter="get_selection_type" enum="ListView.SelectionType" default="1">
+			Whether no, one or several rows can be selected. Ctrl and Shift extend the selection when several are allowed.
+		</member>
+		<member name="show_alternating_row_backgrounds" type="bool" setter="set_show_alternating_row_backgrounds" getter="get_show_alternating_row_backgrounds" default="false">
+			Gives every second row the class [code]unity-collection-view__item--alternative-background[/code].
+		</member>
+	</members>
+	<signals>
+		<signal name="item_chosen">
+			<param index="0" name="index" type="int" />
+			<description>
+				Emitted on double click or Enter.
+			</description>
+		</signal>
+		<signal name="selection_changed">
+			<param index="0" name="indices" type="PackedInt32Array" />
+			<description>
+				Emitted when the selection changes.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="SELECTION_NONE" value="0" enum="SelectionType">
+		</constant>
+		<constant name="SELECTION_SINGLE" value="1" enum="SelectionType">
+		</constant>
+		<constant name="SELECTION_MULTIPLE" value="2" enum="SelectionType">
+		</constant>
+	</constants>
+</class>

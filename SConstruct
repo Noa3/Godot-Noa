@@ -208,7 +208,27 @@ opts.Add(BoolVariable("opengl3", "Enable the OpenGL/GLES3 rendering driver", Tru
 opts.Add(BoolVariable("d3d12", "Enable the Direct3D 12 rendering driver on supported platforms", False))
 opts.Add(BoolVariable("metal", "Enable the Metal rendering driver on supported platforms (Apple arm64 only)", False))
 opts.Add(BoolVariable("use_volk", "Use the volk library to load the Vulkan loader dynamically", True))
-opts.Add(BoolVariable("raytracing", "Build the NVIDIA-derived ray tracing / path tracing renderer (Forward+, Vulkan). Disable to leave it out of the binary", True))
+opts.Add(
+    BoolVariable(
+        "raytracing",
+        "Build the NVIDIA-derived ray tracing / path tracing renderer (Forward+, Vulkan). Disable to leave it out of the binary",
+        True,
+    )
+)
+opts.Add(
+    BoolVariable(
+        "bblight",
+        "Build BBLight, the Godot-Noa real-time global illumination extensions for SDFGI (Forward+). Disable to leave them out of the binary",
+        True,
+    )
+)
+opts.Add(
+    BoolVariable(
+        "fsr3",
+        "Build the AMD FSR 3.1 temporal upscaler (Forward+). Disable to leave it out",
+        True,
+    )
+)
 opts.Add(BoolVariable("use_streamline", "Enable Streamline support", True))
 opts.Add(BoolVariable("use_aftermath", "Enable NVIDIA Nsight Aftermath GPU crash dump support", False))
 opts.Add(BoolVariable("accesskit", "Enable the AccessKit driver for screen reader support", True))
@@ -623,7 +643,8 @@ if env["precision"] == "double":
 
 
 if env["use_streamline"]:
-    if env["platform"] == "windows":
+    # NVIDIA ships Streamline and DLSS for x86 Windows only, so an ARM build leaves it out.
+    if env["platform"] == "windows" and env["arch"] not in ["arm64", "arm32"]:
         env.AppendUnique(CPPDEFINES=["STREAMLINE_ENABLED"])
     else:
         env["use_streamline"] = False
@@ -728,6 +749,11 @@ if env["build_profile"] != "":
 # Must come after the build profile is applied, which can turn raytracing off.
 if not env["raytracing"]:
     env.Append(CPPDEFINES=["RAYTRACING_DISABLED"])
+if not env["bblight"]:
+    env.Append(CPPDEFINES=["BBLIGHT_DISABLED"])
+
+if not env["fsr3"]:
+    env.Append(CPPDEFINES=["FSR3_DISABLED"])
 
 # 'dev_mode' and 'production' are aliases to set default options if they haven't been
 # set manually by the user.
@@ -1194,7 +1220,13 @@ for name, path in modules_detected.items():
         # Godot-Noa: a module can opt in with `can_disable_if_unused()`. It is then left out of a build that uses a feature
         # build profile when the project does not use any of its classes. Anything that cannot be scanned keeps the module in:
         # the profile lists modules to keep, and a project with C# code (not scanned) keeps all of them.
-        if env["build_profile"] != "" and hasattr(config, "can_disable_if_unused") and config.can_disable_if_unused():
+        # A module can also define `must_keep(env)` to stay in because of a feature that the profile kept (not only its classes).
+        if (
+            env["build_profile"] != ""
+            and hasattr(config, "can_disable_if_unused")
+            and config.can_disable_if_unused()
+            and not (hasattr(config, "must_keep") and config.must_keep(env))
+        ):
             module_classes = config.get_doc_classes() if hasattr(config, "get_doc_classes") else []
             module_unused = False
             if module_classes and name not in env.profile_keep_modules:
@@ -1213,6 +1245,9 @@ for name, path in modules_detected.items():
 
         # Disable it if a required dependency is missing.
         if not env.module_check_dependencies(name):
+            # Godot-Noa: the module's path and config must not stay loaded, the next module would use its config.py.
+            sys.path.remove(path)
+            sys.modules.pop("config")
             continue
 
         config.configure(env)

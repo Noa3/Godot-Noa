@@ -20,11 +20,17 @@
 		<member name="granule_positions" type="PackedInt64Array" setter="set_packet_granule_positions" getter="get_packet_granule_positions" default="PackedInt64Array()">
 			Contains the granule positions for each page in this packet sequence.
 		</member>
+		<member name="page_file_offsets" type="PackedInt64Array" setter="set_page_file_offsets" getter="get_page_file_offsets" default="PackedInt64Array()">
+			For a sequence that is read from a file (see [member stream_file]): two byte offsets per page, where to start reading and where the page ends. Set by the importer.
+		</member>
 		<member name="packet_data" type="Array[]" setter="set_packet_data" getter="get_packet_data" default="[]">
 			Contains the raw packets that make up this OggPacketSequence.
 		</member>
 		<member name="sampling_rate" type="float" setter="set_sampling_rate" getter="get_sampling_rate" default="0.0">
 			Holds sample rate information about this sequence. Must be set by another class that actually understands the codec.
+		</member>
+		<member name="stream_file" type="Resource" setter="set_stream_file" getter="get_stream_file">
+			If set, the pages of this sequence are not in [member packet_data] but are read from this file (a copy of the Ogg file) while they are played. Set by the importer for streams imported with [b]Load Mode[/b] set to [b]Streamed From Disk[/b].
 		</member>
 	</members>
 </class>

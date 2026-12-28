@@ -27,6 +27,9 @@ KEY = "0" * 64  # The editor binary is built with an all-zero key, so it can rea
 sys.path.insert(0, str(HERE))
 import measure_pck_compression as measure  # noqa: E402
 
+# The export log is searched for English lines, so the editor must not pick up the language of the machine.
+os.environ.update(LC_ALL="C", LANG="C", LANGUAGE="en")
+
 
 def run(cmd, env=None, **kw):
     print("+", " ".join(str(c) for c in cmd), flush=True)
@@ -45,6 +48,33 @@ def pack_header(pack):
     return version, flags
 
 
+def mip_starts(ctex):
+    """Offsets of the mip levels inside a .ctex with raw GPU-compressed data (payload starts at byte 52)."""
+    d = ctex.read_bytes()
+    w, h = struct.unpack_from("<HH", d, 40)
+    fmt = struct.unpack_from("<I", d, 48)[0]
+    block = {17: 8, 20: 8, 18: 16, 19: 16, 21: 16, 22: 16}[fmt]
+    starts, ofs = [], 52
+    while True:
+        starts.append(ofs)
+        ofs += ((w + 3) // 4) * ((h + 3) // 4) * block
+        if w == 1 and h == 1:
+            break
+        w, h = max(1, w // 2), max(1, h // 2)
+    return starts, ofs
+
+
+def chunk_starts(raw, ofs):
+    """Where the chunks of a method 3 file start in the unpacked file, from its chunk table."""
+    count = struct.unpack_from("<I", raw, ofs + 16)[0]
+    starts, pos = [], 0
+    for i in range(count):
+        n = struct.unpack_from("<I", raw, ofs + 20 + i * 8)[0]
+        starts.append(pos)
+        pos += n
+    return starts, pos
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--editor", required=True, help="Godot-Noa editor binary.")
@@ -55,6 +85,17 @@ def main():
     def check(cond, message):
         if not cond:
             failures.append(message)
+
+    def check_mip_chunks(pack_name, raw, ofs, source):
+        mips, size = mip_starts(source)
+        starts, total = chunk_starts(raw, ofs)
+        check(total == size, f"{pack_name}: the chunks of {source.name} add up to {total}, the file has {size} bytes")
+        big = [m for i, m in enumerate(mips[1:], 1) if (mips[i + 1] if i + 1 < len(mips) else size) - m >= 64 * 1024]
+        check(
+            all(m in starts for m in big),
+            f"{pack_name}: every mip level of {source.name} of 64 KiB and more should start a chunk (levels {big}, chunks {starts})",
+        )
+        check(len(starts) >= 2, f"{pack_name}: {source.name} should have several chunks")
 
     with tempfile.TemporaryDirectory(prefix="godot-noa-compress-") as tmp:
         work = Path(tmp)
@@ -72,7 +113,7 @@ def main():
             sys.exit("Test setup error: fixtures were not made.")
         run([editor, "--headless", "--path", project, "--import"], env=env)
         # Textures in VRAM mode (where compression pays off most), and one as lossy WebP (which never shrinks).
-        for name in ("tex_a", "tex_b", "tex_c"):
+        for name in ("tex_a", "tex_b", "tex_c", "tex_d"):
             imp = project / f"{name}.png.import"
             mode = "compress/mode=1" if name == "tex_c" else "compress/mode=2"
             text = (
@@ -89,7 +130,7 @@ def main():
             for old in (project / ".godot" / "imported").glob(f"{name}.png-*"):
                 old.unlink()
         run([editor, "--headless", "--path", project, "--import"], env=env)
-        for name in ("tex_a", "tex_b"):
+        for name in ("tex_a", "tex_b", "tex_d"):
             if "path.s3tc" not in (project / f"{name}.png.import").read_text():
                 sys.exit(f"Test setup error: {name}.png was not reimported as a VRAM compressed texture.")
 
@@ -173,9 +214,17 @@ def main():
                     p: struct.unpack_from("<I", raw, o + 4)[0] for p, o, _s, fl in measure.read_pack(raw) if fl & 0x100
                 }
                 check(
-                    methods.get("data/large.json") == 2,
-                    f"{pack.name}: data/large.json (1 MiB and more) should be stored in chunks (method 2)",
+                    methods.get("data/large.json") == 3,
+                    f"{pack.name}: data/large.json (1 MiB and more) should be stored in chunks (method 3)",
                 )
+                big_tex = [p for p in files if p.startswith(".godot/imported/tex_d.png-") and p.endswith(".ctex")]
+                check(
+                    bool(big_tex) and all(methods.get(p) == 3 for p in big_tex),
+                    f"{pack.name}: the big texture (tex_d .ctex) should be stored in chunks (method 3)",
+                )
+                for p, o, _s, fl in measure.read_pack(raw):
+                    if p in big_tex and fl & 0x100 and methods.get(p) == 3:
+                        check_mip_chunks(pack.name, raw, o, project / p)
                 check(methods.get("data/big.json") == 1, f"{pack.name}: data/big.json should be one block (method 1)")
                 check(
                     methods.get("data/repeat.bin") == 1,
@@ -213,8 +262,13 @@ def main():
         m3 = re.search(r"Compressed (\d+) files \((\d+) from the cache\)", log_nocache)
         check(m3 is not None and m3.group(2) == "0", "with the cache switched off nothing may come from the cache")
         check(
-            "only be read by Godot-Noa" in log_strong, "export log does not say that only Godot-Noa can read the pack"
+            "only be read by GodotN" in log_strong, "export log does not say that only GodotN can read the pack"
         )
+        check(
+            "The biggest files:" in log_strong and "Size by file type:" in log_strong,
+            "export log has no list of the biggest files",
+        )
+        check("[compressed from" in log_strong, "the biggest-files list does not mark compressed files")
         _ = [p for p in (work / "cache").rglob("*.gnz")]
         check(len(_) > 0, "cache folder has no entries")
 

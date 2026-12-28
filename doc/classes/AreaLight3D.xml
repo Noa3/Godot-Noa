@@ -27,6 +27,10 @@
 		<member name="area_range" type="float" setter="set_param" getter="get_param" default="5.0">
 			The range of the area in meters. This determines the maximum distance from any point on the area at which the area can still emit light.
 		</member>
+		<member name="area_show_surface" type="bool" setter="set_area_show_surface" getter="is_area_showing_surface" default="false">
+			If [code]true[/code], the light shows its emitting surface: a rectangle of [member area_size] in the light's -Z direction, colored with [member Light3D.light_color], [member area_texture] and [member Light3D.light_energy] (divided by the area if [member area_normalize_energy] is enabled). It follows every change of these properties and is not visible when [member Light3D.light_negative] is enabled.
+			The surface is a child that is not saved with the scene. It is not affected by lights, casts no shadow, does not block the light of this node, and is excluded from global illumination (SDFGI, VoxelGI, LightmapGI), which already see the light itself, so its light is not counted twice. It is drawn in all rendering methods, also in Compatibility, where [member area_texture] does not light the scene.
+		</member>
 		<member name="area_size" type="Vector2" setter="set_area_size" getter="get_area_size" default="Vector2(1, 1)">
 			The extents (width and height) of the area in meters.
 		</member>

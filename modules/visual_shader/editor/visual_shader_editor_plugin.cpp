@@ -33,8 +33,8 @@
 #include "../visual_shader_group.h"
 #include "../vs_nodes/visual_shader_nodes.h"
 #include "../vs_nodes/visual_shader_particle_nodes.h"
-#include "shader_graph_panels.h"
-#include "shader_graph_search_popup.h"
+#include "graph_panels.h"
+#include "graph_search_popup.h"
 
 #include "core/config/project_settings.h"
 #include "core/input/input.h"
@@ -6233,10 +6233,10 @@ void VisualShaderEditor::_notification(int p_what) {
 
 			code_preview_button->set_button_icon(Control::get_editor_theme_icon(SNAME("Shader")));
 			shader_preview_button->set_button_icon(Control::get_editor_theme_icon(SNAME("SubViewport")));
-			blackboard_button->set_button_icon(Control::get_editor_theme_icon(SNAME("ShaderGraphBlackboard")));
-			inspector_button->set_button_icon(Control::get_editor_theme_icon(SNAME("ShaderGraphInspector")));
-			blackboard_panel->set_title_icon(Control::get_editor_theme_icon(SNAME("ShaderGraphBlackboard")));
-			inspector_panel->set_title_icon(Control::get_editor_theme_icon(SNAME("ShaderGraphInspector")));
+			blackboard_button->set_button_icon(Control::get_editor_theme_icon(SNAME("GraphBlackboard")));
+			inspector_button->set_button_icon(Control::get_editor_theme_icon(SNAME("GraphInspector")));
+			blackboard_panel->set_title_icon(Control::get_editor_theme_icon(SNAME("GraphBlackboard")));
+			inspector_panel->set_title_icon(Control::get_editor_theme_icon(SNAME("GraphInspector")));
 			preview_panel->set_title_icon(Control::get_editor_theme_icon(SNAME("SubViewport")));
 			exit_group_button->set_button_icon(Control::get_editor_theme_icon(SNAME("MoveUp")));
 
@@ -7650,7 +7650,7 @@ bool VisualShaderEditor::_is_blackboard_drag(const Variant &p_data) const {
 		return false;
 	}
 	Dictionary d = p_data;
-	return d.get("type", Variant()) == Variant(ShaderGraphBlackboard::get_drag_type()) && String(d.get("section", "")) == "parameter";
+	return d.get("type", Variant()) == Variant(GraphBlackboard::get_drag_type()) && String(d.get("section", "")) == "parameter";
 }
 
 bool VisualShaderEditor::can_drop_data_fw(const Point2 &p_point, const Variant &p_data, Control *p_from) const {
@@ -7940,8 +7940,8 @@ void VisualShaderEditor::_populate_search_popup() {
 							input->set_input_name((String)option.ops[0]);
 						}
 					}
-					input_mask = ShaderGraphSearchPopup::MASK_KNOWN;
-					output_mask = ShaderGraphSearchPopup::MASK_KNOWN;
+					input_mask = GraphSearchPopup::MASK_KNOWN;
+					output_mask = GraphSearchPopup::MASK_KNOWN;
 					for (int p = 0; p < vsn->get_input_port_count(); p++) {
 						input_mask |= 1u << (int)vsn->get_input_port_type(p);
 					}
@@ -8907,7 +8907,7 @@ VisualShaderEditor::VisualShaderEditor() {
 
 	// The preview, the blackboard and the graph inspector float over the graph.
 	// The user moves, folds, resizes and hides them, and the editor remembers where they are.
-	preview_panel = memnew(ShaderGraphFloatingPanel);
+	preview_panel = memnew(GraphFloatingPanel);
 	preview_panel->set_title(TTR("Main Preview"));
 	preview_panel->set_default_layout(Vector2(10, 50), Size2(280, 360), true, false);
 	preview_panel->connect("close_requested", callable_mp(this, &VisualShaderEditor::_preview_panel_closed));
@@ -8986,12 +8986,12 @@ VisualShaderEditor::VisualShaderEditor() {
 	// BLACKBOARD AND GRAPH INSPECTOR
 	///////////////////////////////////////
 
-	search_popup = memnew(ShaderGraphSearchPopup);
+	search_popup = memnew(GraphSearchPopup);
 	search_popup->connect("entry_chosen", callable_mp(this, &VisualShaderEditor::_search_entry_chosen));
 	search_popup->connect("canceled", callable_mp(this, &VisualShaderEditor::_search_canceled));
 	add_child(search_popup);
 
-	blackboard_panel = memnew(ShaderGraphFloatingPanel);
+	blackboard_panel = memnew(GraphFloatingPanel);
 	blackboard_panel->set_title(TTR("Blackboard"));
 	blackboard_panel->set_default_layout(Vector2(10, 50), Size2(240, 300), false, false);
 	blackboard_panel->hide();
@@ -8999,7 +8999,7 @@ VisualShaderEditor::VisualShaderEditor() {
 	blackboard_panel->connect("layout_changed", callable_mp(this, &VisualShaderEditor::_panel_layout_changed));
 	graph->get_top_layer()->add_child(blackboard_panel);
 
-	blackboard = memnew(ShaderGraphBlackboard);
+	blackboard = memnew(GraphBlackboard);
 	blackboard->connect("entry_selected", callable_mp(this, &VisualShaderEditor::_blackboard_entry_selected));
 	blackboard->connect("entry_renamed", callable_mp(this, &VisualShaderEditor::_blackboard_entry_renamed));
 	blackboard->connect("entry_remove_requested", callable_mp(this, &VisualShaderEditor::_blackboard_entry_remove_requested));
@@ -9010,7 +9010,7 @@ VisualShaderEditor::VisualShaderEditor() {
 	blackboard_add_menu->connect(SceneStringName(id_pressed), callable_mp(this, &VisualShaderEditor::_blackboard_add_parameter));
 	add_child(blackboard_add_menu);
 
-	inspector_panel = memnew(ShaderGraphFloatingPanel);
+	inspector_panel = memnew(GraphFloatingPanel);
 	inspector_panel->set_title(TTR("Graph Inspector"));
 	inspector_panel->set_default_layout(Vector2(260, 50), Size2(300, 360), false, false);
 	inspector_panel->hide();
@@ -9018,7 +9018,7 @@ VisualShaderEditor::VisualShaderEditor() {
 	inspector_panel->connect("layout_changed", callable_mp(this, &VisualShaderEditor::_panel_layout_changed));
 	graph->get_top_layer()->add_child(inspector_panel);
 
-	graph_inspector = memnew(ShaderGraphInspector);
+	graph_inspector = memnew(GraphInspector);
 	graph_inspector->connect("name_changed", callable_mp(this, &VisualShaderEditor::_graph_inspector_name_changed));
 	graph_inspector->connect("property_edited", callable_mp(this, &VisualShaderEditor::_sync_inspected_node).unbind(1));
 	inspector_panel->set_content(graph_inspector);

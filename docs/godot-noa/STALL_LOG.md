@@ -7,8 +7,8 @@ Turn it on: **Editor Settings > Interface > Editor > Performance > Log Blocking 
 While it is on, the Output panel (and the terminal) gets one line per blocking operation:
 
 ```
-[Godot-Noa] Editor blocked for 840 ms: EditorFileSystem::reimport_files (12 files)
-[Godot-Noa] Editor frame took 310 ms, cause unknown (measured scopes: 4 ms).
+[GodotN] Editor blocked for 840 ms: EditorFileSystem::reimport_files (12 files)
+[GodotN] Editor frame took 310 ms, cause unknown (measured scopes: 4 ms).
 ```
 
 The second kind is a frame that took long without any measured scope explaining it. It points at work that is not covered yet (or at rendering). The editor does not report frames while its window is not focused, because it runs slowly on purpose then.

@@ -31,6 +31,8 @@
 #include "message_queue.h"
 
 #include "core/config/project_settings.h"
+#include "core/os/os.h"
+#include "core/os/startup_timeline.h"
 
 #include <cstdio>
 
@@ -259,6 +261,18 @@ Error CallQueue::flush() {
 
 		UNLOCK_MUTEX;
 
+		const bool timeline = StartupTimeline::is_enabled() && Thread::is_main_thread();
+		const uint64_t timeline_start = timeline ? OS::get_singleton()->get_ticks_usec() : 0;
+		String timeline_name;
+		if (timeline) {
+			// Described before the call: a call can free its own target.
+			if (target) {
+				timeline_name = String(target->get_class()) + "::" + ((message->type & FLAG_MASK) == TYPE_NOTIFICATION ? vformat("notification %d", message->notification) : String(message->callable.get_method()));
+			} else {
+				timeline_name = String(message->callable.get_method());
+			}
+		}
+
 		switch (message->type & FLAG_MASK) {
 			case TYPE_CALL: {
 				if (target || (message->type & FLAG_NULL_IS_OK)) {
@@ -277,6 +291,17 @@ Error CallQueue::flush() {
 					target->set(message->callable.get_method(), *arg);
 				}
 			} break;
+		}
+
+		if (timeline) {
+			// Deferred calls that run long show up by name. Short ones are left out to keep the file small.
+			const uint64_t duration = OS::get_singleton()->get_ticks_usec() - timeline_start;
+			if (duration >= 1000) {
+				StartupTimeline::add("deferred." + timeline_name, duration, duration);
+				if (duration >= 3000) {
+					StartupTimeline::span("deferred call " + timeline_name, timeline_start, duration);
+				}
+			}
 		}
 
 		if ((message->type & FLAG_MASK) != TYPE_NOTIFICATION) {

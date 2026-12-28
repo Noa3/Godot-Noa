@@ -31,6 +31,8 @@
 #include "register_types.h"
 
 #include "atmosphere_sky_material.h"
+#include "cloud_layer.h"
+#include "cloud_shadows.h"
 
 #include "core/object/class_db.h"
 
@@ -38,7 +40,10 @@ void initialize_atmosphere_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
+	GDREGISTER_CLASS(CloudLayer);
+	GDREGISTER_CLASS(CloudShadows3D);
 	GDREGISTER_CLASS(AtmosphereSkyMaterial);
+	CloudLayer::install_updates();
 }
 
 void uninitialize_atmosphere_module(ModuleInitializationLevel p_level) {

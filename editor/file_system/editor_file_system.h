@@ -507,6 +507,11 @@ public:
 	// Companion files are files that belong to one file and share its fate, like the `.uid`
 	// and `.import` files do: `player.gd.layout` is moved, renamed and deleted together with
 	// `player.gd`. Modules register the extension they use, with the dot (".layout").
+	// Called when a file is imported for the first time (no importer stored yet), after the default values are filled in.
+	// Lets a module (e.g. the Unity import) preset the options from data that comes with the file.
+	typedef void (*FirstImportHook)(const String &p_file, const String &p_importer, HashMap<StringName, Variant> &r_params);
+	static FirstImportHook first_import_hook;
+
 	static void add_companion_extension(const String &p_extension);
 	static const Vector<String> &get_companion_extensions();
 

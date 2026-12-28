@@ -12,6 +12,12 @@
 		<link title="Runtime file loading and saving">$DOCS_URL/tutorials/io/runtime_file_loading_and_saving.html</link>
 	</tutorials>
 	<methods>
+		<method name="is_streamed" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if this stream is played from a file on disk instead of from memory. This is the case for streams imported with [b]Load Mode[/b] set to [b]Streamed From Disk[/b]. A streamed stream has no [member data].
+			</description>
+		</method>
 		<method name="load_from_buffer" qualifiers="static">
 			<return type="AudioStreamMP3" />
 			<param index="0" name="stream_data" type="PackedByteArray" />
@@ -64,6 +70,12 @@
 		</member>
 		<member name="loop_offset" type="float" setter="set_loop_offset" getter="get_loop_offset" default="0.0">
 			Time in seconds at which the stream starts after being looped.
+		</member>
+		<member name="stream_file" type="Resource" setter="set_stream_file" getter="get_stream_file">
+			The file a streamed stream is read from. Set by the importer; there is no need to set it yourself.
+		</member>
+		<member name="stream_info" type="PackedByteArray" setter="set_stream_info" getter="get_stream_info" default="PackedByteArray()">
+			What the importer found out about the file of a streamed stream (length, sampling rate, seek table), in an internal format. Empty if the stream is not streamed.
 		</member>
 	</members>
 </class>

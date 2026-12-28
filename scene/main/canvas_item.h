@@ -109,6 +109,8 @@ private:
 
 	int z_index = 0;
 	bool z_relative = true;
+	StringName sorting_layer;
+	int order_in_layer = 0;
 	bool y_sort_enabled = false;
 
 	static constexpr int DEFAULT_FONT_SIZE = 16; // Keep synced with font.h.
@@ -207,6 +209,9 @@ protected:
 	void set_canvas_item_use_identity_transform(bool p_enable);
 
 	void _notification(int p_what);
+	void _update_sorting();
+	int _get_sorting_z() const;
+
 	static void _bind_methods();
 
 #ifndef DISABLE_DEPRECATED
@@ -320,6 +325,15 @@ public:
 
 	void set_z_as_relative(bool p_enabled);
 	bool is_z_relative() const;
+
+	// Sorting layers (Unity-style): a named layer from the project's ordered list plus an order
+	// inside it. While a layer is set, it replaces z_index and z_as_relative for this node.
+	void set_sorting_layer(const StringName &p_layer);
+	StringName get_sorting_layer() const;
+	void set_order_in_layer(int p_order);
+	int get_order_in_layer() const;
+	static PackedStringArray get_sorting_layer_names();
+	static void _sorting_settings_changed();
 
 	virtual void set_y_sort_enabled(bool p_enabled);
 	virtual bool is_y_sort_enabled() const;

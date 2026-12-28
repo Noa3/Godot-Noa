@@ -396,3 +396,8 @@ $RECYCLE.BIN/
 *.msp
 *.lnk
 *.generated.props
+.upscale-test/
+
+modules/unity_import/unity_package_map.gen.inc
+!tools/godot-noa/tests/unity_platformer/UnityProject/**/*.meta
+!tools/godot-noa/tests/unity_3d/UnityProject/**/*.meta

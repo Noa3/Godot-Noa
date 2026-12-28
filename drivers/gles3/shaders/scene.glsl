@@ -18,6 +18,9 @@ DISABLE_FOG = false
 USE_DEPTH_FOG = false
 USE_SUN_SCATTER = false
 USE_RADIANCE_MAP = true
+RADIANCE_IS_LINEAR = false
+CLEARCOAT_IBL = false
+AERIAL_FOG_SKY = false
 USE_LIGHTMAP = false
 USE_SH_LIGHTMAP = false
 USE_LIGHTMAP_CAPTURE = false
@@ -263,7 +266,9 @@ struct PositionalShadowData {
 	highp mat4 shadow_matrix;
 	highp vec3 light_position;
 	highp float shadow_normal_bias;
-	vec3 pad;
+	highp float shadow_bias;
+	float pad0;
+	float pad1;
 	highp float shadow_atlas_pixel_size;
 };
 
@@ -520,6 +525,18 @@ uniform highp vec3 compressed_aabb_position;
 uniform highp vec3 compressed_aabb_size;
 uniform highp vec4 uv_scale;
 uniform highp uint instance_offset;
+
+#ifdef USE_LIGHTMAP
+// The lightmap slice and UV rect come from uniforms, or, for a run of objects drawn together (see
+// RasterizerSceneGLES3::_render_list_template), from the per instance data, and go to the fragment shader as flat values.
+uniform lowp uint lightmap_slice;
+uniform highp vec4 lightmap_uv_scale;
+#ifdef USE_INSTANCING
+uniform bool lightmap_instanced;
+#endif
+flat out highp vec4 lightmap_uv_scale_interp;
+flat out highp uint lightmap_slice_interp;
+#endif
 uniform highp uint layer_mask;
 
 #if defined(RENDER_MOTION_VECTORS)
@@ -805,6 +822,8 @@ void vertex_shader(vec4 vertex_angle_attrib_input,
 #ifdef ADDITIVE_SPOT
 	// Calculate coord here so we can take advantage of prefetch.
 	shadow_coord = positional_shadows[positional_shadow_index].shadow_matrix * vec4(vertex_interp + normal_offset, 1.0);
+	// Move the lookup towards the light, like Forward+ and Mobile do.
+	shadow_coord.z += positional_shadows[positional_shadow_index].shadow_bias * shadow_coord.w;
 #endif
 
 #ifdef ADDITIVE_OMNI
@@ -989,6 +1008,16 @@ void main() {
 	vec4 clip_position;
 #endif // defined(RENDER_MOTION_VECTORS)
 
+#ifdef USE_INSTANCING
+	highp uvec4 main_instance_color_custom_data = instance_color_custom_data;
+#ifdef USE_LIGHTMAP
+	if (lightmap_instanced) {
+		// The slot holds the lightmap data of the object. Color and custom data are the defaults, as for any run of objects.
+		main_instance_color_custom_data = uvec4(0x3C003C00u, 0x3C003C00u, 0u, 0u);
+	}
+#endif
+#endif
+
 	vertex_shader(vertex_angle_attrib,
 			compressed_aabb_size,
 			compressed_aabb_position,
@@ -997,7 +1026,7 @@ void main() {
 			scene_data_block.data,
 #ifdef USE_INSTANCING
 			instance_xform0, instance_xform1, instance_xform2,
-			instance_color_custom_data,
+			main_instance_color_custom_data,
 #endif
 #ifdef NORMAL_USED
 			axis_tangent_attrib,
@@ -1018,6 +1047,21 @@ void main() {
 #endif
 			uv_scale,
 			clip_position);
+
+#ifdef USE_LIGHTMAP
+#ifdef USE_INSTANCING
+	if (lightmap_instanced) {
+		// The three low bits of each float of the UV rect hold the slice, see RasterizerSceneGLES3::_pack_lightmap_instance.
+		uvec4 packed_lightmap = instance_color_custom_data;
+		lightmap_slice_interp = (packed_lightmap.x & 7u) | ((packed_lightmap.y & 7u) << 3u) | ((packed_lightmap.z & 7u) << 6u) | ((packed_lightmap.w & 7u) << 9u);
+		lightmap_uv_scale_interp = uintBitsToFloat(packed_lightmap & uvec4(0xFFFFFFF8u));
+	} else
+#endif
+	{
+		lightmap_slice_interp = lightmap_slice;
+		lightmap_uv_scale_interp = lightmap_uv_scale;
+	}
+#endif
 
 	gl_Position = clip_position;
 }
@@ -1137,6 +1181,17 @@ in highp vec4 shadow_coord4;
 #define RADIANCE_MAX_LOD 5.0
 
 uniform samplerCube radiance_map; // texunit:-2
+
+#ifndef MODE_RENDER_DEPTH
+// The radiance cubemap holds sRGB in 10 bits, or linear floats with rendering/gl_compatibility/hdr_look.
+vec3 radiance_to_linear(vec3 color) {
+#ifdef RADIANCE_IS_LINEAR
+	return color;
+#else
+	return srgb_to_linear(color);
+#endif
+}
+#endif // !MODE_RENDER_DEPTH
 
 #endif // USE_RADIANCE_MAP
 
@@ -1423,7 +1478,9 @@ struct PositionalShadowData {
 	highp mat4 shadow_matrix;
 	highp vec3 light_position;
 	highp float shadow_normal_bias;
-	vec3 pad;
+	highp float shadow_bias;
+	float pad0;
+	float pad1;
 	highp float shadow_atlas_pixel_size;
 };
 
@@ -1507,8 +1564,8 @@ float sample_shadow(highp sampler2DShadow shadow, float shadow_pixel_size, vec4 
 #ifdef USE_LIGHTMAP
 uniform mediump sampler2DArray lightmap_textures; //texunit:-4
 uniform lowp sampler2DArray shadowmask_textures; //texunit:-5
-uniform lowp uint lightmap_slice;
-uniform highp vec4 lightmap_uv_scale;
+flat in highp vec4 lightmap_uv_scale_interp;
+flat in highp uint lightmap_slice_interp;
 uniform float lightmap_exposure_normalization;
 uniform uint lightmap_shadowmask_mode;
 
@@ -1662,6 +1719,13 @@ float SchlickFresnel(float u) {
 	float m2 = m * m;
 	return m2 * m2 * m; // pow(m,5)
 }
+
+#ifdef CLEARCOAT_IBL
+vec3 f0_clear_coat_to_surface(vec3 f0) {
+	// Same approximation as in Forward+: the base layer sits under an IOR 1.5 coating instead of air.
+	return clamp(f0 * (f0 * (0.941892 - 0.263008 * f0) + 0.346479) - 0.0285998, 0.0, 1.0);
+}
+#endif
 
 #ifdef DIFFUSE_BURLEY_ENERGY
 // The Burley diffuse term is not normalized: with roughness 1 its albedo is 1.04 head-on and 1.38 at a grazing view (white furnace test),
@@ -1840,7 +1904,11 @@ void light_compute(vec3 N, vec3 L, vec3 V, float A, vec3 light_color, bool is_di
 #endif
 	// Calculate Fresnel using cheap approximate specular occlusion term from Filament:
 	// https://google.github.io/filament/Filament.html#lighting/occlusion/specularocclusion
+#ifdef CLEARCOAT_IBL
+	float f90 = clamp(50.0 * f0.g, metallic, 1.0); // As in Forward+.
+#else
 	float f90 = clamp(50.0 * f0.g, 0.0, 1.0);
+#endif
 	vec3 F = f0 + (f90 - f0) * cLdotH5;
 
 #ifdef MULTISCATTER_SPECULAR_ENABLED
@@ -2121,19 +2189,15 @@ void light_process_spot(uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 f
 vec4 fog_process(vec3 vertex) {
 	vec3 fog_color = scene_data_block.data.fog_light_color;
 
-#ifdef USE_RADIANCE_MAP
-/*
-		if (scene_data_block.data.fog_aerial_perspective > 0.0) {
-		vec3 sky_fog_color = vec3(0.0);
-		vec3 cube_view = scene_data_block.data.radiance_inverse_xform * vertex;
-		// mip_level always reads from the second mipmap and higher so the fog is always slightly blurred
+#if defined(USE_RADIANCE_MAP) && defined(AERIAL_FOG_SKY)
+	// Aerial perspective like Forward+ (Godot-Noa, only with rendering/gl_compatibility/hdr_look): the fog takes the colour of the sky in the viewing direction.
+	if (scene_data_block.data.fog_aerial_perspective > 0.0 && scene_data_block.data.use_reflection_cubemap) {
+		vec3 cube_view = mat3(scene_data_block.data.radiance_inverse_xform) * vertex;
+		// The mip level always reads from the second mipmap and higher, so the fog is always slightly blurred.
 		float mip_level = mix(1.0 / MAX_ROUGHNESS_LOD, 1.0, 1.0 - (abs(vertex.z) - scene_data_block.data.z_near) / (scene_data_block.data.z_far - scene_data_block.data.z_near));
-
-		sky_fog_color = textureLod(radiance_map, cube_view, mip_level * RADIANCE_MAX_LOD).rgb;
-
+		vec3 sky_fog_color = radiance_to_linear(textureLod(radiance_map, cube_view, mip_level * RADIANCE_MAX_LOD).rgb) * scene_data_block.data.ambient_light_color_energy.a;
 		fog_color = mix(fog_color, sky_fog_color, scene_data_block.data.fog_aerial_perspective);
 	}
-	*/
 #endif
 
 #ifdef USE_SUN_SCATTER
@@ -2212,6 +2276,9 @@ void reflection_process(samplerCube reflection_map,
 	if (use_box_project) { //box project
 
 		vec3 nrdir = normalize(ref_normal);
+		// A component of exactly zero (a straight up or down reflection on a flat floor) would divide by zero below and,
+		// for +0, select the -infinity of the far side: the projected direction became NaN and the result differed per GPU.
+		nrdir = mix(nrdir, vec3(1e-6), vec3(lessThan(abs(nrdir), vec3(1e-6))));
 		vec3 rbmax = (box_extents - local_pos) / nrdir;
 		vec3 rbmin = (-box_extents - local_pos) / nrdir;
 
@@ -2629,6 +2696,9 @@ void main() {
 	// TODO Backlight and transmittance when used
 #ifndef MODE_UNSHADED
 	vec3 f0 = F0(metallic, specular, albedo);
+#if defined(CLEARCOAT_IBL) && defined(LIGHT_CLEARCOAT_USED)
+	f0 = mix(f0, f0_clear_coat_to_surface(f0), clearcoat);
+#endif
 	vec3 specular_light = vec3(0.0, 0.0, 0.0);
 	vec3 lightmap_specular_light = vec3(0.0);
 	vec3 diffuse_light = vec3(0.0, 0.0, 0.0);
@@ -2666,7 +2736,7 @@ void main() {
 		float horizon = min(1.0 + dot(ref_vec, indirect_normal), 1.0);
 		ref_vec = mat3(scene_data_block.data.radiance_inverse_xform) * ref_vec;
 		specular_light = textureLod(radiance_map, ref_vec, sqrt(roughness) * RADIANCE_MAX_LOD).rgb;
-		specular_light = srgb_to_linear(specular_light);
+		specular_light = radiance_to_linear(specular_light);
 		specular_light *= horizon * horizon;
 		specular_light *= scene_data_block.data.ambient_light_color_energy.a;
 	} else if (scene_data_block.data.use_reflection_color) {
@@ -2714,7 +2784,7 @@ void main() {
 		if (scene_data_block.data.use_ambient_cubemap) {
 			vec3 ambient_dir = mat3(scene_data_block.data.radiance_inverse_xform) * indirect_normal;
 			vec3 cubemap_ambient = textureLod(radiance_map, ambient_dir, RADIANCE_MAX_LOD).rgb;
-			cubemap_ambient = srgb_to_linear(cubemap_ambient);
+			cubemap_ambient = radiance_to_linear(cubemap_ambient);
 			ambient_light = mix(ambient_light, cubemap_ambient * scene_data_block.data.ambient_light_color_energy.a, scene_data_block.data.ambient_color_sky_mix);
 		}
 #endif // USE_RADIANCE_MAP
@@ -2762,8 +2832,8 @@ void main() {
 #ifdef USE_LIGHTMAP
 	{
 		vec3 uvw;
-		uvw.xy = uv2 * lightmap_uv_scale.zw + lightmap_uv_scale.xy;
-		uvw.z = float(lightmap_slice);
+		uvw.xy = uv2 * lightmap_uv_scale_interp.zw + lightmap_uv_scale_interp.xy;
+		uvw.z = float(lightmap_slice_interp);
 
 #ifdef USE_SH_LIGHTMAP
 		uvw.z *= 4.0; // SH textures use 4 times more data.
@@ -2922,6 +2992,21 @@ void main() {
 #endif
 		specular_light *= env.x * f0 + env.y * clamp(50.0 * f0.g, metallic, 1.0);
 #endif
+
+#if defined(CLEARCOAT_IBL) && defined(USE_RADIANCE_MAP)
+		// Clearcoat layer: reflects the sky like in Forward+, and lets only the rest through to the layers below.
+		if (clearcoat > 0.0 && scene_data_block.data.use_reflection_cubemap) {
+			float cc_roughness = mix(0.001, 0.1, clearcoat_roughness);
+			vec3 cc_ref_vec = reflect(-view, geo_normal);
+			cc_ref_vec = mix(cc_ref_vec, geo_normal, cc_roughness);
+			cc_ref_vec = mat3(scene_data_block.data.radiance_inverse_xform) * cc_ref_vec;
+			vec3 cc_light = radiance_to_linear(textureLod(radiance_map, cc_ref_vec, sqrt(cc_roughness) * RADIANCE_MAX_LOD).rgb);
+			cc_light *= scene_data_block.data.ambient_light_color_energy.a;
+			float cc_fresnel = mix(0.04, 1.0, pow(1.0 - max(dot(geo_normal, view), 0.0001), 5.0)) * clearcoat;
+			ambient_light *= 1.0 - cc_fresnel;
+			specular_light = specular_light * (1.0 - cc_fresnel) + cc_light * cc_fresnel;
+		}
+#endif // CLEARCOAT_IBL && USE_RADIANCE_MAP
 	}
 #endif // !AMBIENT_LIGHT_DISABLED
 	specular_light += lightmap_specular_light;
@@ -3143,8 +3228,8 @@ void main() {
 
 	if (lightmap_shadowmask_mode != SHADOWMASK_MODE_NONE) {
 		vec3 uvw;
-		uvw.xy = uv2 * lightmap_uv_scale.zw + lightmap_uv_scale.xy;
-		uvw.z = float(lightmap_slice);
+		uvw.xy = uv2 * lightmap_uv_scale_interp.zw + lightmap_uv_scale_interp.xy;
+		uvw.z = float(lightmap_slice_interp);
 
 #ifdef LIGHTMAP_BICUBIC_FILTER
 		shadowmask = textureArray_bicubic(shadowmask_textures, uvw, lightmap_texture_size).x;

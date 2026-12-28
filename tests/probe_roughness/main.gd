@@ -10,7 +10,7 @@ extends Node3D
 # Forward+ and Mobile (the Compatibility renderer shows no probe on the floor in this scene and is not measured).
 #
 # User arguments (after "--"):  --out=<file.png> (a picture per roughness and pass)  --frames=<n>  --samples=<n> (default 4000)
-# --rough=0.3,0.6,1.0  --nobox (turn the box projection off, for comparison)  --raw (print the raw values)
+# --rough=0.3,0.6,1.0  --nobox (turn the box projection off, for comparison)  --raw (print the raw values). With both 0.9999 and 1.0 in --rough it checks that they agree (box projection, axis-aligned direction)
 # --dim=<v> (brightness of the ceiling and the back wall in the second picture, default 0.1; at roughness 1 the engine value follows it almost 1:1)
 #
 # Traps found while building it: the probe fades out within blend_distance of the box faces (the floor lies on the box face, so the
@@ -107,12 +107,25 @@ func _paint(bright: bool) -> void:
 	for i in 3:
 		wall_materials[i].albedo_color = Color(colors[i], colors[i], colors[i]).linear_to_srgb()
 
+func _make_probe(projection: bool, always: bool) -> ReflectionProbe:
+	var probe := ReflectionProbe.new()
+	probe.size = HALF * 2.0
+	probe.box_projection = projection
+	probe.interior = true
+	probe.update_mode = ReflectionProbe.UPDATE_ALWAYS if always else ReflectionProbe.UPDATE_ONCE
+	probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+	probe.blend_distance = 0.0 # the floor lies at the edge of the box, a fade would switch the probe off there
+	probe.intensity = 1.0
+	add_child(probe)
+	return probe
+
 func _ready() -> void:
 	var out := ""
 	var frames := 12
 	var samples := 4000
 	var rough := [0.3, 0.6, 1.0]
 	var projection := true
+	var once := false
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			out = arg.substr(6)
@@ -126,6 +139,8 @@ func _ready() -> void:
 				rough.append(float(s))
 		elif arg.begins_with("--dim="):
 			DIM = float(arg.substr(6))
+		elif arg == "--once":
+			once = true
 		elif arg == "--nobox":
 			projection = false
 
@@ -155,15 +170,7 @@ func _ready() -> void:
 	floor_instance.position = Vector3(0, -ROOM.y - 0.05, 0)
 	add_child(floor_instance)
 
-	var probe := ReflectionProbe.new()
-	probe.size = HALF * 2.0
-	probe.box_projection = projection
-	probe.interior = true
-	probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
-	probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
-	probe.blend_distance = 0.0 # the floor lies at the edge of the box, a fade would switch the probe off there
-	probe.intensity = 1.0
-	add_child(probe)
+	var probe := _make_probe(projection, true)
 
 	var cam := Camera3D.new()
 	cam.fov = 80.0
@@ -174,18 +181,23 @@ func _ready() -> void:
 
 	var total_err := 0.0
 	var total_n := 0
+	var by_roughness := {}
 	for r in rough:
 		fm.roughness = r
 		var engine := {}
 		for bright in [true, false]:
 			_paint(bright)
+			if once:
+				probe.queue_free()
+				await get_tree().process_frame
+				probe = _make_probe(projection, false)
 			# The probe captures once at the start: restart it after repainting.
-			probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
-			for i in frames:
+			if not once:
+				probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
+			for i in (60 if once else frames):
 				await get_tree().process_frame
 			await RenderingServer.frame_post_draw
 			var img := get_viewport().get_texture().get_image()
-			probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
 			var vals := []
 			for x in POSITIONS:
 				var p := cam.unproject_position(Vector3(x, -ROOM.y, 0))
@@ -208,10 +220,18 @@ func _ready() -> void:
 			var ref_white := _reference(x, r, samples, true)
 			var ref := _reference(x, r, samples, false) / maxf(ref_white, 0.0001)
 			line += " x=%s:%.3f/%.3f" % [x, eng, ref]
+			by_roughness[r] = by_roughness.get(r, []) + [eng]
 			err += absf(eng - ref)
 		line += " err=%.4f" % [err / POSITIONS.size()]
 		total_err += err
 		total_n += POSITIONS.size()
 		print(line)
+	# Roughness 1.0 sends the reflection straight along the floor normal, a direction with two components of exactly zero. The box
+	# projection used to divide by zero there (NaN on some GPUs); 1.0 and 0.9999 must give the same picture.
+	if by_roughness.has(1.0) and by_roughness.has(0.9999):
+		var diff := 0.0
+		for i in POSITIONS.size():
+			diff = maxf(diff, absf(by_roughness[1.0][i] - by_roughness[0.9999][i]))
+		print("PROBE axis_aligned max_diff=%.4f %s" % [diff, "ok" if diff < 0.02 else "FAIL"])
 	print("PROBE total err=%.4f projection=%s" % [total_err / total_n, projection])
 	get_tree().quit()

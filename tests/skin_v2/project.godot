@@ -1,0 +1,14 @@
+; Godot-Noa test project for SkinMaterial v2 layers, see docs/godot-noa/SKIN_MATERIAL_V2.md
+config_version=5
+
+[application]
+
+config/name="skin_v2"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=480
+
+[rendering]

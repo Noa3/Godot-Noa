@@ -59,6 +59,11 @@ Error ImageLoaderBMP::convert_to_image(Ref<Image> p_image,
 		size_t height = (size_t)p_header.bmp_info_header.bmp_height;
 		size_t bits_per_pixel = (size_t)p_header.bmp_info_header.bmp_bit_count;
 
+		// Only these depths are decoded below. Others left the pixel data uninitialized, which then indexed the palette.
+		ERR_FAIL_COND_V_MSG(bits_per_pixel != 1 && bits_per_pixel != 2 && bits_per_pixel != 4 && bits_per_pixel != 8 && bits_per_pixel != 16 && bits_per_pixel != 24 && bits_per_pixel != 32, ERR_FILE_CORRUPT, "Unsupported BMP bit depth.");
+		// Also keeps the size computations below from overflowing.
+		ERR_FAIL_COND_V_MSG(width == 0 || height == 0 || width > Image::MAX_WIDTH || height > Image::MAX_HEIGHT || uint64_t(width) * height * 4 > INT32_MAX, ERR_FILE_CORRUPT, "Invalid BMP image size.");
+
 		// Image data (might be indexed)
 		Vector<uint8_t> data;
 		int data_len = 0;
@@ -193,10 +198,12 @@ Error ImageLoaderBMP::convert_to_image(Ref<Image> p_image,
 			const int num_pixels = width * height;
 
 			for (int i = 0; i < num_pixels; i++) {
-				dest[0] = pal[write_buffer[i] * 4 + 0];
-				dest[1] = pal[write_buffer[i] * 4 + 1];
-				dest[2] = pal[write_buffer[i] * 4 + 2];
-				dest[3] = pal[write_buffer[i] * 4 + 3];
+				// Indices past the end of the palette are drawn with the first color instead of reading out of bounds.
+				const uint32_t palette_index = write_buffer[i] < color_table_size ? write_buffer[i] : 0;
+				dest[0] = pal[palette_index * 4 + 0];
+				dest[1] = pal[palette_index * 4 + 1];
+				dest[2] = pal[palette_index * 4 + 2];
+				dest[3] = pal[palette_index * 4 + 3];
 
 				dest += 4;
 			}

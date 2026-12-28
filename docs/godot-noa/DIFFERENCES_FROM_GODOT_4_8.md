@@ -237,6 +237,7 @@ Everything here changes only the exported copy, never the project files.
 - **Precompiled scripts** (**option**, off). GDScript is stored as compiled functions in the export. [precompiled-scripts.md](precompiled-scripts.md)
 - **Dedicated server export** (**option**). Besides the upstream placeholders, sounds become silent clips of the same length, `server_only` folders stay out of the game, and `server.cfg`, start scripts, a systemd unit and a `Dockerfile` are written next to the program. [SERVER_EXPORT.md](SERVER_EXPORT.md)
 - **Web.** The web template link was fixed for builds without a rendering device (PR #459).
+- **C# export templates** (**tool**). `linux_builds.yml` already built the mono template; the Windows, Android (release) and macOS workflows now build one too (not run yet). The C# packages of the editor are also unpacked into NuGet's folders when the C# plugin starts, `tools/godot-noa/prepare_nuget.sh` does it headless, and `GODOTN_NUPKG_VERSION_SUFFIX` makes the package versions unique per build (off). [EXPORT_TEMPLATES.md](EXPORT_TEMPLATES.md)
 
 ## Packages and the package manager
 
@@ -309,6 +310,13 @@ About 180 pull requests were merged together as one tested bundle (#734; cloud s
 - **Community fix batches 2, 4 and 5** came in untested (see [Fork basics](#fork-basics)).
 - **Visual script, import and graph tools** are first versions; the Unity importer converts a subset and reports the rest.
 - Some documents in `docs/godot-noa/` are German and some still describe the state of an earlier stage.
+
+## Changes from upstream 4.9-dev that existing projects can notice
+
+- **LOD levels of imported meshes can differ from 4.8.** Upstream `master` added `SIMPLIFY_ERROR_CLAMPED` to the mesh simplifier call in `importer_mesh.cpp` (`simplify_options |= SurfaceTool::SIMPLIFY_ERROR_CLAMPED`), which 4.8 does not have. GodotN did not change it. The meshoptimizer library is the same version (1.3) as in 4.8. In one test project 176 of 491 surfaces got other LOD levels, with no visible damage. Games with a long view distance should be looked at once after the first import.
+- **Imports rewrite `.import` files.** Every `.import` file of a texture gets the new line `export/lower_resolution=0` (GodotN's option "Lower texture resolution"), which shows up once as a change in version control.
+- **Deprecated calls are listed before opening** (**default**, part of "Check Compatibility"). `.gd`, `.cs` and text scenes are searched for members the class reference marks as deprecated, shown with file and line as hints (not a type check). [COMPATIBILITY.md](COMPATIBILITY.md)
+- **No way back.** A project opened with GodotN should not be opened with Godot 4.8 again. Settings of 4.8 such as the Android SDK path are not taken over.
 
 ## In testing (not in `master` yet)
 

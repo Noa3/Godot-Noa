@@ -37,9 +37,12 @@
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "core/string/char_utils.h"
 #include "core/string/translation_server.h"
 #include "core/templates/hash_map.h"
 #include "core/version.h"
+#include "editor/file_system/editor_paths.h"
+#include "editor/project_manager/project_deprecation_check.h"
 #include "editor/project_manager/project_list.h"
 #include "editor/project_upgrade/renames_map_3_to_4.h"
 
@@ -47,6 +50,9 @@ struct ProjectCompatCheck::Scan {
 	String project_path;
 	Vector<String> gdextensions; // Project-relative paths.
 	Vector<String> text_resources; // Project-relative paths.
+	Vector<String> import_files; // Project-relative paths of ".import" files (the first MAX_IMPORT_FILES).
+	Vector<String> scripts; // Project-relative paths of .gd and .cs files.
+	Vector<String> csproj_files; // Project-relative paths of C# project files in the project folder itself.
 	HashMap<String, Vector<String>> classes; // Class name -> project-relative files using it.
 	int visited = 0;
 	bool truncated = false;
@@ -131,6 +137,14 @@ void ProjectCompatCheck::_walk(const String &p_dir, const String &p_rel, Scan &r
 					r_scan.gdextensions.push_back(rel);
 				} else if (ext == "tscn" || ext == "tres") {
 					r_scan.text_resources.push_back(rel);
+				} else if (ext == "gd" || ext == "cs") {
+					r_scan.scripts.push_back(rel);
+				} else if (ext == "import") {
+					if (r_scan.import_files.size() < MAX_IMPORT_FILES) {
+						r_scan.import_files.push_back(rel);
+					}
+				} else if (ext == "csproj" && p_rel.is_empty()) {
+					r_scan.csproj_files.push_back(rel);
 				}
 				if (r_scan.visited >= MAX_VISITED_FILES) {
 					r_scan.truncated = true;
@@ -183,6 +197,7 @@ void ProjectCompatCheck::_check_project_file(const String &p_project_path, Resul
 				r_result.findings.push_back({ SEVERITY_WARNING, vformat(TTR("The project was last edited with Godot %s, which is newer than this version. Opening it here may lose newer settings."), feature) });
 			} else {
 				r_result.findings.push_back({ SEVERITY_INFO, vformat(TTR("The project was last edited with Godot %s. Opening it will change it to %s."), feature, String(GODOT_VERSION_BRANCH)) });
+				r_result.findings.push_back({ SEVERITY_INFO, TTR("After it was opened and saved here, do not open the project with the older Godot version again. Settings of the older editor, such as the Android SDK path, are not taken over.") });
 			}
 		} else {
 			r_result.findings.push_back({ SEVERITY_WARNING, vformat(TTR("The project uses the feature \"%s\", which this build does not have."), feature) });
@@ -275,6 +290,54 @@ void ProjectCompatCheck::_check_gdextension(const String &p_project_path, const 
 	}
 }
 
+void ProjectCompatCheck::_check_csharp(const Scan &p_scan, Result &r_result) {
+	// The editor rewrites the SDK line of a C# project to its own version when it opens it. Say so before.
+	const String current_prefix = vformat("%d.%d.", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR);
+	for (const String &rel : p_scan.csproj_files) {
+		const String text = FileAccess::get_file_as_string(p_scan.project_path.path_join(rel));
+		const int start = text.find("Godot.NET.Sdk/");
+		if (start < 0) {
+			continue;
+		}
+		const int from = start + 14;
+		int end = from;
+		while (end < text.length() && text[end] != '"' && text[end] != '\'' && text[end] != '<' && !is_whitespace(text[end])) {
+			end++;
+		}
+		const String sdk_version = text.substr(from, end - from);
+		if (!sdk_version.is_empty() && !sdk_version.begins_with(current_prefix)) {
+			r_result.findings.push_back({ SEVERITY_INFO, vformat(TTR("\"%s\" uses Godot.NET.Sdk %s. The editor changes it to the version of this build when it opens the project, and C# code that uses removed or obsolete members needs fixing (the build lists them as warnings and errors)."), rel, sdk_version) });
+		}
+	}
+}
+
+void ProjectCompatCheck::_check_import_files(const Scan &p_scan, Result &r_result) {
+	// This fork writes "export/lower_resolution" into the .import file of every texture it imports.
+	int textures_to_update = 0;
+	for (const String &rel : p_scan.import_files) {
+		const String text = FileAccess::get_file_as_string(p_scan.project_path.path_join(rel));
+		if (text.contains("importer=\"texture\"") && !text.contains("export/lower_resolution")) {
+			textures_to_update++;
+		}
+	}
+	if (textures_to_update > 0) {
+		const String more = p_scan.import_files.size() >= MAX_IMPORT_FILES ? TTR(" (counted in the first files only)") : String();
+		r_result.findings.push_back({ SEVERITY_INFO, vformat(TTR("%d texture .import files will get a new line (export/lower_resolution) when the project is opened%s. Version control shows them as changed once."), textures_to_update, more) });
+	}
+}
+
+void ProjectCompatCheck::_check_export_templates(const String &p_project_path, Result &r_result) {
+	// Only when the project has export presets, and only where the editor's paths exist (not in unit tests).
+	if (!FileAccess::exists(p_project_path.path_join("export_presets.cfg")) || EditorPaths::get_singleton() == nullptr) {
+		return;
+	}
+	const String version = GODOT_VERSION_FULL_CONFIG;
+	const String templates_dir = EditorPaths::get_singleton()->get_export_templates_dir().path_join(version);
+	if (!FileAccess::exists(templates_dir.path_join("version.txt"))) {
+		r_result.findings.push_back({ SEVERITY_INFO, vformat(TTR("The project has export presets, but no export templates for \"%s\" are installed. Install them (Editor > Manage Export Templates) before exporting."), version) });
+	}
+}
+
 void ProjectCompatCheck::_collect_classes(const String &p_file, const String &p_rel_path, Scan &r_scan) {
 	Ref<FileAccess> file = FileAccess::open(p_file, FileAccess::READ);
 	if (file.is_null() || file->get_length() > MAX_TEXT_RESOURCE_SIZE) {
@@ -328,6 +391,22 @@ ProjectCompatCheck::Result ProjectCompatCheck::check(const String &p_project_pat
 
 	for (const String &rel : scan.gdextensions) {
 		_check_gdextension(p_project_path, rel, result);
+	}
+
+	_check_csharp(scan, result);
+	_check_import_files(scan, result);
+	_check_export_templates(p_project_path, result);
+
+	{
+		ProjectDeprecationCheck::Input input;
+		input.project_path = p_project_path;
+		input.scripts = scan.scripts;
+		input.text_resources = scan.text_resources;
+		Vector<Finding> deprecated;
+		ProjectDeprecationCheck::check(input, ProjectDeprecationCheck::get_deprecated_members(), deprecated);
+		for (const Finding &finding : deprecated) {
+			result.findings.push_back(finding);
+		}
 	}
 
 	for (const String &rel : scan.text_resources) {

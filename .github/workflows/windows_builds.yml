@@ -56,6 +56,15 @@ jobs:
             bin: ./bin/godot.windows.template_release.x86_64.console.exe
             compiler: gcc
 
+          # GodotN: the template that C# games need. The C# libraries come from the editor, not from the template,
+          # so no glue step is needed here (see docs/godot-noa/EXPORT_TEMPLATES.md).
+          - name: Template w/ Mono (target=template_release, module_mono_enabled=yes)
+            cache-name: windows-template-mono
+            target: template_release
+            scons-flags: module_mono_enabled=yes
+            bin: ./bin/godot.windows.template_release.x86_64.mono.console.exe
+            compiler: msvc
+
     steps:
       - name: Checkout
         uses: actions/checkout@v7

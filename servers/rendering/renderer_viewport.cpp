@@ -288,12 +288,18 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 				case RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL:
 				case RSE::VIEWPORT_SCALING_3D_MODE_FSR:
 				case RSE::VIEWPORT_SCALING_3D_MODE_FSR2:
-				case RSE::VIEWPORT_SCALING_3D_MODE_FSR3:
+					// Keep truncating, as in Godot 4.8, so existing projects render at the same internal size.
+					target_width = p_viewport->size.width;
+					target_height = p_viewport->size.height;
+					render_width = MAX(target_width * scaling_3d_scale, 1.0); // target_width / (target_width * scaling)
+					render_height = MAX(target_height * scaling_3d_scale, 1.0);
+					break;
+				case RSE::VIEWPORT_SCALING_3D_MODE_FSR3: // New in GodotN: no 4.8 behaviour to keep, rounds up like DLSS.
 				case RSE::VIEWPORT_SCALING_3D_MODE_DLSS:
 				case RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN:
 					target_width = p_viewport->size.width;
 					target_height = p_viewport->size.height;
-					render_width = MAX(ceilf((float)target_width * scaling_3d_scale), 1.0); // target_width / (target_width * scaling)
+					render_width = MAX(ceilf((float)target_width * scaling_3d_scale), 1.0);
 					render_height = MAX(ceilf((float)target_height * scaling_3d_scale), 1.0);
 					break;
 				case RSE::VIEWPORT_SCALING_3D_MODE_OFF:

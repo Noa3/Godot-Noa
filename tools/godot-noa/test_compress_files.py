@@ -174,6 +174,8 @@ def main():
                 line
                 for line in r.stdout.splitlines()
                 if line.startswith(("FILE:", "SEEK:", "TEX:", "PACK:", "STREAM:", "THREAD:"))
+                # The Unity importer rewrites this report on every editor run, so its content differs per export.
+                and "unity_import_report.md" not in line
             ]
             if any(line.startswith("PACK:ERROR") for line in lines):
                 failures.append(f"engine could not load {[p.name for p in packs]}: {lines[0]}")

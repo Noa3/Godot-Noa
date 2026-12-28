@@ -235,39 +235,12 @@ String UnityProject::find_compat_dir() {
 	return String();
 }
 
-String UnityProject::define_constants(const String &p_unity_version) {
-	// Release lines in order; every line up to the project's own gets UNITY_<year>_<minor>_OR_NEWER.
-	struct Line {
-		int year;
-		int minor;
-	};
-	static const Line LINES[] = {
-		{ 5, 3 }, { 5, 4 }, { 5, 5 }, { 5, 6 },
-		{ 2017, 1 }, { 2017, 2 }, { 2017, 3 }, { 2017, 4 },
-		{ 2018, 1 }, { 2018, 2 }, { 2018, 3 }, { 2018, 4 },
-		{ 2019, 1 }, { 2019, 2 }, { 2019, 3 }, { 2019, 4 },
-		{ 2020, 1 }, { 2020, 2 }, { 2020, 3 },
-		{ 2021, 1 }, { 2021, 2 }, { 2021, 3 },
-		{ 2022, 1 }, { 2022, 2 }, { 2022, 3 },
-		{ 2023, 1 }, { 2023, 2 },
-		{ 6000, 0 }, { 6000, 1 }, { 6000, 2 }, { 6000, 3 }, { 6000, 4 }, { 6000, 5 }, { 6000, 6 },
-	};
-	const Vector<String> parts = p_unity_version.split(".");
-	int year = parts.size() > 0 ? parts[0].to_int() : 0;
-	int minor = parts.size() > 1 ? parts[1].to_int() : 0;
-	if (year <= 0) {
-		year = 2022; // No version file: assume a recent line.
-		minor = 3;
-	}
-	String out;
-	for (const Line &l : LINES) {
-		if (l.year < year || (l.year == year && l.minor <= minor)) {
-			out += vformat("UNITY_%d_%d_OR_NEWER;", l.year, l.minor);
-		}
-	}
-	out += vformat("UNITY_%d_%d;UNITY_%d;", year, minor, year);
-	out += "UNITY_STANDALONE;UNITY_STANDALONE_LINUX;ENABLE_MONO;UNITY_ASSERTIONS";
-	return out;
+String UnityProject::define_constants([[maybe_unused]] const String &p_unity_version) {
+	// Only the platform and runtime symbols. The version symbols (UNITY_2021_3_OR_NEWER ...) are left undefined on purpose:
+	// code behind them uses the newest Unity APIs, while the branches for older Unity use APIs the compatibility layer
+	// has. Defining them cost 126 of 397 runtime scripts of the largest test project (measured), so the older branches
+	// are what compiles. A project that needs a version symbol can add it to its .csproj.
+	return "UNITY_STANDALONE;UNITY_STANDALONE_LINUX;ENABLE_MONO;UNITY_ASSERTIONS";
 }
 
 bool UnityProject::setup_csharp(const String &p_dir, const String &p_project_name) {
@@ -310,7 +283,7 @@ bool UnityProject::setup_csharp(const String &p_dir, const String &p_project_nam
 																	"    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>\n"
 																	"    <DefineConstants>$(DefineConstants);" +
 					define_constants(UnityYAML::parse_map_file(p_dir.path_join("ProjectSettings/ProjectVersion.txt")).get("m_EditorVersion", "")) + "</DefineConstants>\n"
-																	"    <AssemblyName>" +
+																																					"    <AssemblyName>" +
 					assembly + "</AssemblyName>\n"
 							   "  </PropertyGroup>\n"
 							   "  <!-- Scripts that did not compile are listed here by tools/godot-noa/unity_build_scripts.py and left out. -->\n"

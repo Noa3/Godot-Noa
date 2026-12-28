@@ -168,21 +168,12 @@ TEST_CASE("[SceneTree][UnityScripts] A sprite of a sheet is described by rect, p
 	CHECK(UnityAsset::sprite_data("user://unity_sheet_test/sheet.png", 99).is_empty());
 }
 
-TEST_CASE("[UnityScripts] The project file defines the symbols of the Unity version") {
-	const String old_line = UnityProject::define_constants("2022.3.10f1");
-	CHECK(old_line.contains("UNITY_2022_3_OR_NEWER"));
-	CHECK(old_line.contains("UNITY_2021_3_OR_NEWER"));
-	CHECK(old_line.contains("UNITY_2019_4_OR_NEWER"));
-	CHECK(old_line.contains("UNITY_5_3_OR_NEWER"));
-	CHECK(old_line.contains("UNITY_STANDALONE_LINUX"));
-	CHECK_FALSE(old_line.contains("UNITY_2023_1_OR_NEWER"));
-	CHECK_FALSE(old_line.contains("UNITY_6000_0_OR_NEWER"));
-	CHECK_FALSE(old_line.contains("UNITY_EDITOR"));
-	const String new_line = UnityProject::define_constants("6000.2.1f1");
-	CHECK(new_line.contains("UNITY_6000_0_OR_NEWER"));
-	CHECK(new_line.contains("UNITY_6000_2_OR_NEWER"));
-	CHECK(new_line.contains("UNITY_2023_2_OR_NEWER"));
-	CHECK_FALSE(new_line.contains("UNITY_6000_3_OR_NEWER"));
+TEST_CASE("[UnityScripts] The project file defines platform symbols but no Unity version or editor symbols") {
+	const String line = UnityProject::define_constants("2022.3.10f1");
+	CHECK(line.contains("UNITY_STANDALONE_LINUX"));
+	CHECK(line.contains("ENABLE_MONO"));
+	CHECK_FALSE(line.contains("OR_NEWER"));
+	CHECK_FALSE(line.contains("UNITY_EDITOR"));
 }
 
 } // namespace TestUnityScripts

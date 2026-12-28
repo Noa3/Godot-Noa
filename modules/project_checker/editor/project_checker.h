@@ -90,6 +90,10 @@ public:
 		int64_t min_duplicate_bytes = 4096;
 		// Console readiness checks (ids start with "console_"). Off by default: most projects are not meant for consoles.
 		bool console_checks = false;
+		// 3D textures that would be worth streaming must add up to at least this much graphics memory to be reported.
+		int64_t streaming_hint_min_bytes = 64 * 1024 * 1024;
+		// The "convert to streamed" tool exists in this editor (it is a separate part, so the hint is only given when it is).
+		bool offer_streaming_convert = false;
 		// A check that finds more than this many things reports the first ones and then a count.
 		int max_per_check = 200;
 		HashSet<String> disabled_checks;

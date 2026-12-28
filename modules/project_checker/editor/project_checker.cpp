@@ -39,6 +39,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/object/class_db.h"
 #include "core/string/translation_server.h"
 
 namespace ProjectCheckerUtil {
@@ -362,6 +363,7 @@ static const char *const CHECKS[][2] = {
 	{ "texture_too_large", "Textures|A texture is larger than the limit in the project settings." },
 	{ "texture_no_mipmaps", "Textures|A texture used in 3D has no mipmaps." },
 	{ "texture_uncompressed", "Textures|A large texture used in 3D is not compressed for the graphics card." },
+	{ "texture_streaming_candidates", "Textures|Many large 3D textures could use texture streaming to save graphics memory." },
 	{ "audio_wav_large", "Audio|A large WAV file is imported without compression." },
 	{ "audio_long_in_memory", "Audio|A long MP3 or Ogg track is imported In Memory instead of Streamed From Disk." },
 	{ "duplicate_file", "Files|Several files have exactly the same content." },
@@ -418,6 +420,8 @@ ProjectChecker::Options ProjectChecker::options_from_project_settings() {
 	Options o;
 	o.max_texture_size = GLOBAL_GET(SETTING_MAX_TEXTURE_SIZE);
 	o.console_checks = GLOBAL_GET(SETTING_CONSOLE);
+	// Registered by the editor (Project > Tools > Convert 3D Textures to Streamed...), when that part is built in.
+	o.offer_streaming_convert = ClassDB::class_exists("GodotNoaStreamingConvertDialog");
 	for (const String &id : PackedStringArray(GLOBAL_GET(SETTING_DISABLED))) {
 		o.disabled_checks.insert(id);
 	}

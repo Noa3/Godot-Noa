@@ -37,6 +37,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
+#include "core/object/class_db.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -484,6 +485,71 @@ TEST_CASE("[ProjectChecker] console readiness checks run only when asked for") {
 	const Vector<ProjectChecker::Finding> cs = ProjectChecker::run(options);
 	CHECK(_find(cs, "console_csharp") != nullptr);
 	CHECK(_find(cs, "console_no_suspend_handling") == nullptr);
+}
+
+TEST_CASE("[ProjectChecker] suggests texture streaming for large 3D textures, once, with the reasons it applies") {
+	if (!ClassDB::class_exists("StreamedTexture2D")) {
+		return; // Built without the texture streaming module: the check stays quiet.
+	}
+	const String root = TestUtils::get_temp_path("project_checker_streaming");
+	_clear(root);
+	const String import_head = "[remap]\n\nimporter=\"texture\"\ntype=\"CompressedTexture2D\"\n\n[params]\n\ncompress/mode=2\nmipmaps/generate=true\n";
+	for (const char *name : { "a", "b", "c" }) {
+		_write_image(root, String(name) + ".png", 1024, 1024);
+		_write(root, String(name) + ".png.import", import_head);
+	}
+	_write_image(root, "limited.png", 1024, 1024);
+	_write(root, "limited.png.import", import_head + "process/size_limit=512\n"); // The streamed importer cannot do this.
+	_write_image(root, "small.png", 128, 128);
+	_write(root, "small.png.import", import_head);
+	_write_image(root, "ui.png", 1024, 1024);
+	_write(root, "ui.png.import", import_head);
+	_write(root, "project.godot", "config_version=5\n");
+	_write(root, "mat.tres",
+			"[gd_resource type=\"StandardMaterial3D\" load_steps=7 format=3]\n\n"
+			"[ext_resource type=\"Texture2D\" path=\"res://a.png\" id=\"1\"]\n"
+			"[ext_resource type=\"Texture2D\" path=\"res://b.png\" id=\"2\"]\n"
+			"[ext_resource type=\"Texture2D\" path=\"res://c.png\" id=\"3\"]\n"
+			"[ext_resource type=\"Texture2D\" path=\"res://limited.png\" id=\"4\"]\n"
+			"[ext_resource type=\"Texture2D\" path=\"res://small.png\" id=\"5\"]\n\n"
+			"[resource]\nalbedo_texture = ExtResource(\"1\")\nnormal_texture = ExtResource(\"2\")\nroughness_texture = ExtResource(\"3\")\n"
+			"emission_texture = ExtResource(\"4\")\nao_texture = ExtResource(\"5\")\n");
+
+	ProjectChecker::Options options;
+	options.root = root;
+	options.offer_streaming_convert = true;
+	options.streaming_hint_min_bytes = 1024;
+
+	SUBCASE("one finding for the textures that can stream") {
+		const Vector<ProjectChecker::Finding> all = ProjectChecker::run(options);
+		const ProjectChecker::Finding *hint = _find(all, "texture_streaming_candidates");
+		REQUIRE(hint != nullptr);
+		CHECK(hint->title.begins_with("3 large 3D textures"));
+		CHECK(hint->severity == ProjectChecker::SEVERITY_INFO);
+		CHECK_FALSE(hint->fix.is_valid()); // Nothing is changed by the check.
+		CHECK(hint->explanation.contains("res://a.png"));
+		CHECK_FALSE(hint->explanation.contains("limited.png"));
+		CHECK_FALSE(hint->explanation.contains("small.png"));
+		CHECK_FALSE(hint->explanation.contains("ui.png"));
+	}
+
+	SUBCASE("not when the convert tool is missing, the memory is small, or the renderer cannot stream") {
+		ProjectChecker::Options without_tool = options;
+		without_tool.offer_streaming_convert = false;
+		CHECK(_find(ProjectChecker::run(without_tool), "texture_streaming_candidates") == nullptr);
+
+		ProjectChecker::Options small_total = options;
+		small_total.streaming_hint_min_bytes = int64_t(1) << 40;
+		CHECK(_find(ProjectChecker::run(small_total), "texture_streaming_candidates") == nullptr);
+
+		_write(root, "project.godot", "config_version=5\n\n[rendering]\n\nrenderer/rendering_method=\"gl_compatibility\"\n");
+		CHECK(_find(ProjectChecker::run(options), "texture_streaming_candidates") == nullptr);
+	}
+
+	SUBCASE("the minimum size comes from the project settings") {
+		_write(root, "project.godot", "config_version=5\n\n[rendering]\n\ntextures/streaming/auto_import/min_size=2048\n");
+		CHECK(_find(ProjectChecker::run(options), "texture_streaming_candidates") == nullptr);
+	}
 }
 
 TEST_CASE("[ProjectChecker] a file with many findings is cut off with a count") {

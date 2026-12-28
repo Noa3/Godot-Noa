@@ -3946,3 +3946,31 @@ msgstr "preload() braucht die Datei, wenn das Skript kompiliert wird, daher läs
 msgid "probe positions changed"
 msgstr "Probe-Positionen geändert"
 
+
+#: editor/inspector/editor_inspector.cpp
+msgid "Apply to Prefab"
+msgstr "Apply to Prefab"
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "Could not load the prefab '%s'."
+msgstr "Das Prefab „%s“ konnte nicht geladen werden."
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "Could not open the prefab '%s'."
+msgstr "Das Prefab „%s“ konnte nicht geöffnet werden."
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "Could not pack the prefab '%s'."
+msgstr "Das Prefab „%s“ konnte nicht gepackt werden."
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "Could not save the prefab '%s'."
+msgstr "Das Prefab „%s“ konnte nicht gespeichert werden."
+
+#: editor/inspector/editor_inspector.cpp
+msgid "Applied '%s' to the prefab '%s'."
+msgstr "„%s“ wurde im Prefab „%s“ übernommen."
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "'%s' is open with unsaved changes. Save or close it first, then apply again."
+msgstr "„%s“ ist mit ungespeicherten Änderungen geöffnet. Speichere oder schließe es zuerst und wende dann erneut an."

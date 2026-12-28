@@ -21,18 +21,35 @@ extends RefCounted
 const CAPTURE := preload("res://addons/lod_kit/impostor_capture.gdshader")
 
 ## How many frames to wait for the viewports to draw.
-const WAIT_FRAMES := 2
+const WAIT_FRAMES := 4
 
 
 ## Bakes [param roots] into an atlas. [param host] is a node that is in the scene tree (the viewports
 ## are added below it and removed again). [param material_converter] is an optional
 ## [code]func(source: Material, mode: int) -> ShaderMaterial[/code] that makes the capture material for a
-## surface (mode 0 = albedo, 1 = normal; use impostor_capture.gdshader).
+## surface (mode 0 = albedo, 1 = normal, 2 = depth; use impostor_capture.gdshader).
+##
+## [param options] (all optional):
+## [br]- [code]sphere[/code]: bool, or an Array of bool per root. Views from all sides instead of the upper
+## hemisphere only (floating islands, anything seen from below). Default false.
+## [br]- [code]views[/code]: Array with one entry per root, a PackedByteArray of grid x grid (index i + j * grid,
+## 1 = bake this view) or null for all views. Views that cannot be seen from where the camera can be are left
+## out, which saves memory; the shader falls back to the nearest baked view. See
+## [method ImpostorMath.views_from_positions].
+## [br]- [code]margin[/code]: cells added around the wanted views as a safety margin. Default 1.
+## [br]- [code]page_frames[/code]: frames per page side (page = page_frames * frame pixels). Default 8.
+## [br]- [code]depth[/code]: bake depth (normal alpha) for the parallax step. Default true.
+## [br]- [code]compress[/code]: an Image.CompressMode (for example Image.COMPRESS_BPTC) for the pages, or -1
+## for none. Default -1. Compressed pages are 4 to 8 times smaller; pick a mode your target GPUs support.
 @warning_ignore("integer_division")
 static func bake(host: Node, roots: Array[Node3D], grid := 8, frame := 128, supersample := 2,
-		material_converter := Callable()) -> ImpostorAtlas:
+		material_converter := Callable(), options := {}) -> ImpostorAtlas:
 	assert(host.is_inside_tree(), "the host node must be in the scene tree")
 	assert(roots.size() <= ImpostorAtlas.MAX_VARIANTS, "too many variants")
+	var page_frames: int = options.get("page_frames", 8)
+	var with_depth: bool = options.get("depth", true)
+	var compress: int = options.get("compress", -1)
+	var margin: int = options.get("margin", 1)
 	var tree := host.get_tree()
 	var size := frame * supersample
 	var world := World3D.new()
@@ -62,9 +79,20 @@ static func bake(host: Node, roots: Array[Node3D], grid := 8, frame := 128, supe
 	var atlas := ImpostorAtlas.new()
 	atlas.grid = grid
 	atlas.frame = frame
-	var albedo_images: Array[Image] = []
-	var normal_images: Array[Image] = []
-	for root in roots:
+	atlas.page_frames = page_frames
+	var sphere_option: Variant = options.get("sphere", false)
+	var views_option: Array = options.get("views", [])
+	var frames_albedo: Array[Image] = []  # all baked pictures, in slot order
+	var frames_normal: Array[Image] = []
+	for index in roots.size():
+		var root := roots[index]
+		var sphere: bool = sphere_option[index] if sphere_option is Array else bool(sphere_option)
+		var wanted := PackedByteArray()
+		if index < views_option.size() and views_option[index] is PackedByteArray:
+			wanted = ImpostorMath.widen_mask(views_option[index], grid, margin)
+		else:
+			wanted.resize(grid * grid)
+			wanted.fill(1)
 		var model := root.duplicate() as Node3D
 		model.transform = Transform3D.IDENTITY
 		holder.add_child(model)
@@ -72,23 +100,25 @@ static func bake(host: Node, roots: Array[Node3D], grid := 8, frame := 128, supe
 		var aabb := _bounds(model)
 		var center := aabb.get_center()
 		var radius := aabb.size.length() * 0.5
-		atlas.variants.append({
-			"center": center,
-			"radius": radius,
-			"height": aabb.end.y,
-			"through": float(root.get_meta("lod_through", 0.0)),
-		})
-		var captured: Array[Image] = []
-		for mode in 2:
+		var slots := PackedInt32Array()
+		slots.resize(grid * grid)
+		slots.fill(-1)
+		var captured: Array = []  # per mode: Dictionary k -> Image
+		for mode in (3 if with_depth else 2):
 			for s in surfaces:
 				var material: ShaderMaterial = null
 				if material_converter.is_valid():
 					material = material_converter.call(s.material, mode)
 				if material == null:
 					material = capture_material(s.material, mode)
+				if mode == 2:
+					material.set_shader_parameter("depth_origin", radius)
+					material.set_shader_parameter("depth_scale", 1.0 / (2.0 * radius))
 				(s.node as MeshInstance3D).set_surface_override_material(s.surface, material)
 			for k in grid * grid:
-				var d := ImpostorMath.frame_dir(k % grid, k / grid, grid)
+				if wanted[k] == 0:
+					continue
+				var d := ImpostorMath.frame_dir(k % grid, k / grid, grid, sphere)
 				var camera := cameras[k]
 				camera.size = radius * 2.0
 				camera.near = 0.05
@@ -97,35 +127,72 @@ static func bake(host: Node, roots: Array[Node3D], grid := 8, frame := 128, supe
 				viewports[k].render_target_update_mode = SubViewport.UPDATE_ONCE
 			for w in WAIT_FRAMES:
 				await RenderingServer.frame_post_draw
-			var image := Image.create_empty(grid * frame, grid * frame, false, Image.FORMAT_RGBA8)
+			var pictures := {}
 			for k in grid * grid:
+				if wanted[k] == 0:
+					continue
 				var picture := viewports[k].get_texture().get_image()
 				picture.convert(Image.FORMAT_RGBA8)
-				picture.fix_alpha_edges()
+				if mode != 2:
+					picture.fix_alpha_edges()
 				if supersample > 1:
 					picture.resize(frame, frame, Image.INTERPOLATE_LANCZOS)
-				image.blit_rect(picture, Rect2i(0, 0, frame, frame), Vector2i((k % grid) * frame, (k / grid) * frame))
-			captured.append(image)
-		# The normal atlas carries the coverage of the albedo atlas.
-		var albedo := captured[0]
-		var normal := captured[1]
-		for y in albedo.get_height():
-			for x in albedo.get_width():
-				var c := normal.get_pixel(x, y)
-				c.a = albedo.get_pixel(x, y).a
-				normal.set_pixel(x, y, c)
-		albedo.generate_mipmaps()
-		normal.generate_mipmaps()
-		albedo_images.append(albedo)
-		normal_images.append(normal)
+				pictures[k] = picture
+			captured.append(pictures)
+		for k in grid * grid:
+			if wanted[k] == 0:
+				continue
+			var albedo_frame: Image = captured[0][k]
+			var normal_frame: Image = captured[1][k]
+			for y in frame:
+				for x in frame:
+					var c := normal_frame.get_pixel(x, y)
+					if with_depth:
+						c.a = (captured[2][k] as Image).get_pixel(x, y).r if albedo_frame.get_pixel(x, y).a > 0.0 else 0.0
+					else:
+						c.a = albedo_frame.get_pixel(x, y).a
+					normal_frame.set_pixel(x, y, c)
+			slots[k] = frames_albedo.size()
+			frames_albedo.append(albedo_frame)
+			frames_normal.append(normal_frame)
+		atlas.variants.append({
+			"center": center,
+			"radius": radius,
+			"height": aabb.end.y,
+			"through": float(root.get_meta("lod_through", 0.0)),
+			"sphere": sphere,
+			"parallax": 1.0 if with_depth else 0.0,
+			"slots": slots,
+		})
 		holder.remove_child(model)
 		model.free()
 	group.queue_free()
 	await tree.process_frame
+
+	# Pack the pictures into pages.
+	var per_page := page_frames * page_frames
+	var page_count := maxi((frames_albedo.size() + per_page - 1) / per_page, 1)
+	var page_size := page_frames * frame
+	var albedo_pages: Array[Image] = []
+	var normal_pages: Array[Image] = []
+	for p in page_count:
+		albedo_pages.append(Image.create_empty(page_size, page_size, false, Image.FORMAT_RGBA8))
+		normal_pages.append(Image.create_empty(page_size, page_size, false, Image.FORMAT_RGBA8))
+	for slot in frames_albedo.size():
+		var rect := ImpostorMath.slot_rect(slot, page_frames)
+		var at := Vector2i(rect.y * frame, rect.z * frame)
+		albedo_pages[rect.x].blit_rect(frames_albedo[slot], Rect2i(0, 0, frame, frame), at)
+		normal_pages[rect.x].blit_rect(frames_normal[slot], Rect2i(0, 0, frame, frame), at)
+	for p in page_count:
+		albedo_pages[p].generate_mipmaps()
+		normal_pages[p].generate_mipmaps()
+		if compress >= 0:
+			albedo_pages[p].compress(compress as Image.CompressMode, Image.COMPRESS_SOURCE_SRGB)
+			normal_pages[p].compress(compress as Image.CompressMode, Image.COMPRESS_SOURCE_GENERIC)
 	var albedo_array := Texture2DArray.new()
-	albedo_array.create_from_images(albedo_images)
+	albedo_array.create_from_images(albedo_pages)
 	var normal_array := Texture2DArray.new()
-	normal_array.create_from_images(normal_images)
+	normal_array.create_from_images(normal_pages)
 	atlas.albedo = albedo_array
 	atlas.normal = normal_array
 	return atlas
@@ -173,6 +240,8 @@ static func _collect_surfaces(model: Node3D) -> Array[Dictionary]:
 			continue
 		for s in instance.mesh.get_surface_count():
 			surfaces.append({"node": instance, "surface": s, "material": instance.get_active_material(s)})
+		# A material override would win over the capture materials set per surface (this is a copy).
+		instance.material_override = null
 	return surfaces
 
 

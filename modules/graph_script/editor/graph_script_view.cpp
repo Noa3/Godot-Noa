@@ -53,10 +53,13 @@
 #include "scene/gui/flow_container.h"
 #include "scene/gui/graph_edit.h"
 #include "scene/gui/graph_node.h"
+#include "scene/gui/grid_container.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
+#include "scene/gui/menu_button.h"
 #include "scene/gui/option_button.h"
+#include "scene/gui/popup_menu.h"
 #include "scene/gui/separator.h"
 #include "scene/gui/split_container.h"
 #include "scene/gui/text_edit.h"
@@ -401,6 +404,7 @@ void GraphScriptView::_update_buttons() {
 	delete_button->set_disabled(!(has_node && node->kind == GraphScriptNode::KIND_STATEMENT));
 	code_button->set_disabled(!(node && node->range.is_valid()));
 	add_button->set_disabled(_get_current_function() == nullptr);
+	new_button->set_disabled(script_path.is_empty() || !result.errors.is_empty());
 
 	TextEdit *te = _find_text_edit();
 	undo_button->set_disabled(!te || !te->has_undo());
@@ -1005,6 +1009,66 @@ void GraphScriptView::_add_picked(const String &p_code, bool p_custom) {
 	_insert_code(p_code);
 }
 
+// Creating new functions and variables. Each is one text change at a fixed place (the end of
+// the script, the variable block), checked like every other edit.
+
+void GraphScriptView::_new_menu_pressed(int p_id) {
+	new_kind = p_id == 0 ? NEW_FUNCTION : NEW_VARIABLE;
+	const bool is_function = new_kind == NEW_FUNCTION;
+	new_dialog->set_title(is_function ? TTR("New Function") : TTR("New Variable"));
+	new_type_label->set_text(is_function ? TTR("Return type:") : TTR("Type:"));
+	new_type_edit->set_placeholder(is_function ? TTR("optional, for example int") : TTR("optional, for example float"));
+	new_parameters_label->set_visible(is_function);
+	new_parameters_edit->set_visible(is_function);
+	new_value_label->set_visible(!is_function);
+	new_value_edit->set_visible(!is_function);
+	new_export_check->set_visible(!is_function);
+	new_name_edit->clear();
+	new_type_edit->clear();
+	new_parameters_edit->clear();
+	new_value_edit->clear();
+	new_export_check->set_pressed_no_signal(false);
+	new_error_label->set_text(String());
+	new_dialog->reset_size();
+	new_dialog->popup_centered();
+	new_name_edit->grab_focus();
+}
+
+void GraphScriptView::_new_confirmed() {
+	String current;
+	if (!_prepare_edit(current)) {
+		new_error_label->set_text(status_label->get_text());
+		return;
+	}
+	const String name = new_name_edit->get_text().strip_edges();
+	const bool is_function = new_kind == NEW_FUNCTION;
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	bool ok;
+	if (is_function) {
+		ok = GraphScriptEdit::plan_add_function(current, name, new_parameters_edit->get_text(), new_type_edit->get_text(), change, error) &&
+				GraphScriptEdit::check_change(current, change, new_source, error, GraphScriptEdit::ADDITION_FUNCTION, name);
+	} else {
+		ok = GraphScriptEdit::plan_add_variable(current, name, new_type_edit->get_text(), new_value_edit->get_text(), new_export_check->is_pressed(), change, error) &&
+				GraphScriptEdit::check_change(current, change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, name);
+	}
+	if (!ok) {
+		// Stay in the dialog so the input can be corrected.
+		new_error_label->set_text(error);
+		return;
+	}
+	new_dialog->hide();
+	if (!_apply_change(change, new_source, false)) {
+		return;
+	}
+	if (is_function) {
+		select_after_reload = name;
+	}
+	_reload();
+	_set_status(vformat(is_function ? TTR("Created function %s at the end of the script. Undo with Ctrl+Z in the script editor, save with Ctrl+S.") : TTR("Created variable %s. Undo with Ctrl+Z in the script editor, save with Ctrl+S."), name), false);
+}
+
 void GraphScriptView::_undo() {
 	TextEdit *te = _find_text_edit();
 	if (te) {
@@ -1042,7 +1106,12 @@ void GraphScriptView::_reload() {
 		source = source.replace("\r\n", "\n");
 	}
 
-	const String previous_function = function_picker->get_selected() >= 0 ? function_picker->get_item_text(function_picker->get_selected()) : String();
+	String previous_function = function_picker->get_selected() >= 0 ? function_picker->get_item_text(function_picker->get_selected()) : String();
+	if (!select_after_reload.is_empty()) {
+		previous_function = select_after_reload; // A function that was just created.
+		select_after_reload = String();
+		fit_pending = true;
+	}
 
 	layout_data = GraphScriptLayout::load(script_path);
 	source_text = source;
@@ -1159,6 +1228,15 @@ GraphScriptView::GraphScriptView() {
 	add_button->connect(SceneStringName(pressed), callable_mp(this, &GraphScriptView::_add_pressed));
 	toolbar->add_child(add_button);
 
+	new_button = memnew(MenuButton);
+	new_button->set_text(TTR("New"));
+	new_button->set_tooltip_text(TTR("Create a new function or variable in the script"));
+	new_button->set_disabled(true);
+	new_button->get_popup()->add_item(TTR("Function..."), 0);
+	new_button->get_popup()->add_item(TTR("Variable..."), 1);
+	new_button->get_popup()->connect("id_pressed", callable_mp(this, &GraphScriptView::_new_menu_pressed));
+	toolbar->add_child(new_button);
+
 	edit_button = memnew(Button);
 	edit_button->set_text(TTR("Edit Code"));
 	edit_button->set_tooltip_text(TTR("Change the code of the selected node"));
@@ -1231,6 +1309,59 @@ GraphScriptView::GraphScriptView() {
 	code_edit->set_custom_minimum_size(Size2(520, 200) * EDSCALE);
 	code_edit->set_tooltip_text(TTR("The text goes into the script as it is. Use tabs for indentation inside blocks."));
 	code_dialog->add_child(code_edit);
+
+	new_dialog = memnew(ConfirmationDialog);
+	new_dialog->set_ok_button_text(TTR("Create"));
+	new_dialog->set_hide_on_ok(false);
+	new_dialog->connect("confirmed", callable_mp(this, &GraphScriptView::_new_confirmed));
+	add_child(new_dialog);
+
+	VBoxContainer *new_box = memnew(VBoxContainer);
+	new_dialog->add_child(new_box);
+	GridContainer *new_grid = memnew(GridContainer);
+	new_grid->set_columns(2);
+	new_box->add_child(new_grid);
+
+	Label *new_name_label = memnew(Label);
+	new_name_label->set_text(TTR("Name:"));
+	new_grid->add_child(new_name_label);
+	new_name_edit = memnew(LineEdit);
+	new_name_edit->set_custom_minimum_size(Size2(320, 0) * EDSCALE);
+	new_name_edit->set_h_size_flags(SIZE_EXPAND_FILL);
+	new_grid->add_child(new_name_edit);
+	new_dialog->register_text_enter(new_name_edit);
+
+	new_parameters_label = memnew(Label);
+	new_parameters_label->set_text(TTR("Parameters:"));
+	new_grid->add_child(new_parameters_label);
+	new_parameters_edit = memnew(LineEdit);
+	new_parameters_edit->set_placeholder(TTR("optional, for example delta: float"));
+	new_grid->add_child(new_parameters_edit);
+	new_dialog->register_text_enter(new_parameters_edit);
+
+	new_type_label = memnew(Label);
+	new_grid->add_child(new_type_label);
+	new_type_edit = memnew(LineEdit);
+	new_grid->add_child(new_type_edit);
+	new_dialog->register_text_enter(new_type_edit);
+
+	new_value_label = memnew(Label);
+	new_value_label->set_text(TTR("Initial value:"));
+	new_grid->add_child(new_value_label);
+	new_value_edit = memnew(LineEdit);
+	new_value_edit->set_placeholder(TTR("optional, for example 1.5"));
+	new_grid->add_child(new_value_edit);
+	new_dialog->register_text_enter(new_value_edit);
+
+	new_export_check = memnew(CheckBox);
+	new_export_check->set_text(TTR("Show in the Inspector (@export)"));
+	new_box->add_child(new_export_check);
+
+	new_error_label = memnew(Label);
+	new_error_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	new_error_label->set_custom_minimum_size(Size2(440, 0) * EDSCALE);
+	new_error_label->add_theme_color_override(SceneStringName(font_color), Color(1.0, 0.55, 0.45));
+	new_box->add_child(new_error_label);
 
 	refresh_timer = memnew(Timer);
 	refresh_timer->set_one_shot(true);

@@ -5,7 +5,8 @@ var _frames := 120
 
 
 func _initialize() -> void:
-	var path := str(ProjectSettings.get_setting("application/run/main_scene", ""))
+	var user_args := OS.get_cmdline_user_args()
+	var path := user_args[0] if user_args.size() > 0 else str(ProjectSettings.get_setting("application/run/main_scene", ""))
 	if path.is_empty():
 		print("FOREIGN_CHECK loaded=0 reason=no_main_scene")
 		quit()

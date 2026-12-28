@@ -46,3 +46,27 @@ The Mirror exception in the table (`KcpTransport.Awake` overflow) was a compatib
 `ushort`, `byte` and other integer fields were not converted from the scene and stayed 0. Fixed.
 Pointer handlers on UI objects now cover drag (begin, drag, end, drop), scroll, select/deselect and
 submit besides click/enter/exit; `LineRenderer` created by scripts draws a camera-facing ribbon.
+
+## The build runs inside the import
+
+The measurements above first ran `tools/godot-noa/unity_build_scripts.py` by hand. Without that step an imported
+project has one C# assembly that does not build as soon as one script uses an API the compatibility layer lacks, so
+none of its scripts would attach. The step is now part of the import (`modules/unity_import/unity_script_builder.*`,
+a C++ port of the script, no Python needed):
+
+- It starts with the first import of the converted project. In the editor it is a background task ("Compiling Unity
+  C# scripts" in the background tasks panel, status line per build round, cancelable); headless it runs in place.
+- It only touches the converted copy: the project manager copies the Unity folder first, the builder writes
+  `unity_excluded_scripts.props`, `.unity_patched/`, `unity_disabled_statements.json`, and the report section next to
+  `project.godot`. `tools/godot-noa/tests/unity_user_path/run.sh` checks that the original folder is unchanged.
+- The check build writes into `.unity_build/`, not into the editor's own output: a project assembly that appears in
+  the middle of an import crashed the editor. The editor's Build / Run builds the project as usual.
+- Disabled statements are editor warnings with file and line (Debugger > Errors) and again when the game starts.
+  Scripts of the compatibility layer itself that this engine build cannot compile (for example UI Toolkit classes
+  when the C# glue lacks them) are left out with a note, never patched.
+- When no .NET SDK can be found the import says so in a toast, a warning and the report; the mono editor itself
+  refuses to start without an SDK, so this only happens for an SDK in an unusual place.
+- To build again, delete `unity_disabled_statements.json` and import a file again.
+
+`tools/godot-noa/tests/unity_user_path/run.sh --platformer` imports the platformer fixture the way the project
+manager does (no hand-written project files), builds it through this step and plays the level.

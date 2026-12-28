@@ -36,6 +36,7 @@
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/file_system/editor_file_system.h"
+#include "editor/gui/editor_toaster.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/check_box.h"
@@ -46,6 +47,8 @@
 #include "modules/texture_upscale/editor/texture_upscale_batch.h"
 
 void TextureUpscaleContextMenuPlugin::get_options(const OptionsData &p_data) {
+	// The base version remembers the data: the menu hands it to the item's callback when the item is activated.
+	EditorContextMenuPlugin::get_options(p_data);
 	PackedStringArray selected;
 	if (p_data.has("selected_files")) {
 		selected = p_data["selected_files"];
@@ -166,7 +169,8 @@ void TextureUpscaleEditorPlugin::_confirmed() {
 	batch->set_method((TextureUpscaler::Method)method_option->get_selected_id());
 	batch->set_tileable(tileable_check->is_pressed());
 	batch->start(current_paths);
-	EditorNode::get_singleton()->show_warning(TTR("Upscaling started. A message tells you when the files are ready."), TTR("Upscale Textures"));
+	// A toast, not a popup: the popup of the finished message must not collide with this one.
+	EditorToaster::get_singleton()->popup_str(TTR("Upscaling started. A message tells you when the files are ready."), EditorToaster::SEVERITY_INFO);
 }
 
 void TextureUpscaleEditorPlugin::_batch_finished() {

@@ -123,9 +123,7 @@ not a picture), and the FileSystem dock rescans.
   `get_output_path(path)`, `get_error(path)`.
 - Nothing of it is in an exported game, and without this module nothing in the editor changes either.
 
-Tested: the batch class (`test_batch.tscn`, 11 checks: output names, 2x/4x sizes, no mipmaps, original unchanged, no
-overwriting, errors, empty list), and that the editor starts with the plugin on a software Vulkan device. Not tested: the
-dialog and the two menu entries were not clicked (no way to click in this environment).
+Tested: the batch class (`test_batch.tscn`, 11 checks: output names, 2x/4x sizes, no mipmaps, original unchanged, no overwriting, errors, empty list), and the real editor window under a virtual X server with real mouse clicks (xdotool): the entry in the FileSystem context menu of a png opens the dialog, Project > Tools > Upscale Textures... opens it too (with nothing selected it says to select pictures first), "Upscale" writes `name_x2.png`, and the finished message appears. Not tested: several files at once in the dock, a real graphics card (software Vulkan only).
 
 ## Quitting in the middle of the work
 

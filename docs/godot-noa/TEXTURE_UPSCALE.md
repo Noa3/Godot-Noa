@@ -56,7 +56,6 @@ Put it next to `ShaderWarmupScreen` in the loading screen: both report progress 
   textures (512 to 1024, Noa's PC, results in the project files under `upscaling/foto-test/`). Means PSNR / SSIM:
   Lanczos 31.04 / 0.809, Lanczos + sharpen 30.68 / 0.824, x4plus 27.65 / 0.704, animevideov3-x2 29.65 / 0.767. The big
   model invents structure (denim turned into a building front), so no model is shipped. The interface stays open for one.
-- The editor tool.
 - Compression on the GPU for ETC2 and ASTC (phones). Only the three desktop formats are encoded on the card; on a
   phone the CPU compressors of the build are used, and exported games without one keep the result uncompressed.
 
@@ -107,6 +106,27 @@ the Compatibility renderer has no compute shaders of its own, but the card usual
 cannot be created (no Vulkan, the card is out of memory, `--headless`), `is_gpu_available()` is `false` and the CPU
 filter is used without anything else changing; the same happens with `use_gpu = false`. Both are tested.
 
+## Editor tool: Upscale Textures
+
+In the editor (not in exported games), select picture files in the FileSystem dock and choose **Upscale Textures...** from
+the right-click menu, or from **Project > Tools** (it uses the files selected in the dock). The dialog asks for the factor
+(2x, 4x, 8x), what the pictures are (colour, data map, normal map), the filter (smooth only, sharpen, sharpen and fine
+grain) and whether the edges must wrap around (seamless). The results are saved as `name_x2.png` next to the originals
+(`name_x2_2.png` if that exists): nothing is overwritten, and the originals and their import settings are not touched.
+A message says when the files are ready and lists the ones that could not be done (pixel art, HDR, a file that is
+not a picture), and the FileSystem dock rescans.
+
+- It works from the picture file itself (`TextureUpscaler.load_source_files`), not from the imported copy, which may
+  have been compressed with loss.
+- The same core and filters as in the game (`TextureUpscaleBatch`, editor builds only; the graphics card is used when there
+  is one, the CPU otherwise). The class can be used from an editor script: `start(paths)`, `await finished`,
+  `get_output_path(path)`, `get_error(path)`.
+- Nothing of it is in an exported game, and without this module nothing in the editor changes either.
+
+Tested: the batch class (`test_batch.tscn`, 11 checks: output names, 2x/4x sizes, no mipmaps, original unchanged, no
+overwriting, errors, empty list), and that the editor starts with the plugin on a software Vulkan device. Not tested: the
+dialog and the two menu entries were not clicked (no way to click in this environment).
+
 ## Quitting in the middle of the work
 
 The module's rendering device lives on its own thread and is freed there, with all its shaders and the sampler, when the
@@ -123,7 +143,7 @@ crash itself could not be reproduced here.
 `modules/texture_upscale/tests/project`. Run `godot --headless --path modules/texture_upscale/tests/project` for the 37
 CPU checks, and with a display and `--rendering-driver vulkan` for 26 more that compare the graphics card with the CPU
 and check the compressed results (BC1/BC3/BC5 format, mip count and data size, PSNR against the CPU encoder, alpha)
-(63 in all). `test_queue.tscn` (`godot --headless --path modules/texture_upscale/tests/project res://test_queue.tscn`)
+(63 in all). `test_batch.tscn` checks the editor tool's core (editor build only). `test_queue.tscn` (`godot --headless --path modules/texture_upscale/tests/project res://test_queue.tscn`)
 checks the queue: far, behind the camera, 2x, 4x, restore, memory freed, a result that does not fit the budget, the
 shared memory budget (no quality loss allowed: nothing taken; allowed: the enlarged texture is taken back),
 a texture exported smaller (needs `make_fixture.gd` and `godot --headless --import` first, see the script; skipped

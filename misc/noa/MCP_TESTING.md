@@ -64,3 +64,43 @@ Spielfoto. Ergebnis `PASS`/`FAIL` je Zeile, Rückgabewert 0 nur bei lauter PASS.
 - Popup-Menüs sind eigene Fenster. `editor_ui_windows` listet alle sichtbaren Fenster mit `id`; mit `window` (id) lassen sich
   `editor_ui_screenshot`, `editor_ui_click`, `editor_ui_key` und `editor_ui_text` auf ein bestimmtes Fenster richten.
 - `editor_ui_menu_item` löst einen Menüeintrag über seinen Text aus (offene Popup-Menüs zuerst, sonst jedes Menü), ohne Koordinaten.
+
+## Warten und Bildschirmfotos klein halten
+
+- `editor_state` zeigt `state` (`idle`, `importing`, `scanning`) und `busy`. `wait_for_idle` (Parameter `timeout_ms`, Standard 60000) wartet,
+  bis der Editor mindestens 0,4 s lang ruhig ist, und liefert `idle`, `state`, `waited_ms`. Statt fester `sleep`-Zeiten benutzen.
+- `take_game_screenshot` und `editor_ui_screenshot` nehmen `crop_x`, `crop_y`, `crop_w`, `crop_h` (Ausschnitt in Pixeln), `scale` (0 bis 1)
+  und `as_file: true` (PNG in den Temp-Ordner, Antwort enthält nur `path`).
+- `mcp_call.py --out bild.png call take_game_screenshot` speichert das Bild selbst (aus base64 oder aus der Temp-Datei).
+
+## Welche Werkzeuge wirklich funktionieren (Stand: Prüfung im Container, ohne Fenster)
+
+Ein gelistetes Werkzeug ist nicht automatisch ein funktionierendes. Geprüft mit `mcp_call.py` gegen einen Editor ohne Fenster:
+
+| Werkzeug | Ergebnis |
+|---|---|
+| `editor_state`, `wait_for_idle`, `get_export_info`, `list_export_presets`, `export_audit_log` | funktioniert |
+| `get_performance_monitors`, `get_editor_performance`, `profiling_monitor`, `profiling_detect_bottlenecks` | funktioniert; `measured_process` sagt, ob Editor oder Spiel gemessen wurde (ohne laufendes Spiel: Editor) |
+| `runtime_perf_capture`, `profiler_capture`, `runtime_perf_compare` | **war kaputt** (immer 0 Bilder, weil der Aufruf pro Bild aus Blazium fehlte), jetzt behoben: Aufnahme zählt Bilder über `process_frame`. Mit Fenster (echtes Rendern) noch auf dem PC prüfen; im Container nur Zeiten ohne GPU. |
+| `diff_images` | **war kaputt** (verglich ohne Pfade zwei Platzhalter und meldete "match"), jetzt behoben: zwei Bilder Pflicht (`image_a`, `image_b`), Pixel für Pixel, `threshold`, `output` (Differenzbild) |
+| `runtime_compare_screenshots` | funktioniert (Parameter `image_a`, `image_b`) |
+| `create_export_preset` | **war unvollständig** (Export brach mit Konfigurationsfehlern ab), schreibt jetzt alle Pflichtschlüssel und `export_path` |
+| `export_project` | funktioniert, wenn die Vorlagen installiert sind; Parameter `preset_name`/`preset_index` (auch `preset`), `output_path`. Der Fehlertext enthält jetzt das Ende der Ausgabe ohne Farbcodes; ohne Vorlagen steht dort "No export template found". |
+| `export_smoke` | nur für Dateien in den Export-Ordnern des Projekts; nicht mit einem fremden Programm prüfbar |
+| `take_game_screenshot`, `editor_ui_screenshot` | braucht ein Fenster (im Container "get_image() failed", das ist ehrlich) |
+| `runtime_monitor_properties` | Parameter ist `node` (nicht `nodes`) |
+
+Außerdem behoben: Antworten mit Steuerzeichen (zum Beispiel Farbcodes aus Prozessausgaben) waren ungültiges JSON und ließen Clients abstürzen; der Server maskiert sie jetzt.
+
+## Menüs bedienen (sprachunabhängig)
+
+- `editor_ui_menu_open {text}` öffnet ein Hauptmenü (Scene, Project ...) nach Namen. Ohne Treffer kommt die Liste der Menünamen. Die Antwort enthält die Einträge und die Fenster-ID des Menüs.
+- `editor_ui_menu_item {text}` löst einen Eintrag aus: Groß-/Kleinschreibung, Punkte am Ende, `…` und geschützte Leerzeichen zählen nicht; ein eindeutiger Anfang oder Teil des Textes reicht; der englische Text funktioniert auch im deutschen Editor (er wird mit den Editor-Übersetzungen übersetzt). `index` wählt den Eintrag im offenen Popup-Menü. Ohne Treffer oder bei Mehrdeutigkeit stehen die verfügbaren Einträge in der Fehlermeldung.
+- `editor_ui_click`: Ist ein Popup-Menü offen, schließt der erste Klick daneben nur das Menü. Die Antwort meldet das (`popup_open_before_click`); mit `close_popups: true` werden offene Popups vorher geschlossen.
+
+## Tests, Export-Bericht, Speicher
+
+- `run_engine_tests {test_case}`: startet die Engine-Tests (`--headless --test`) mit demselben Programm in einem Kindprozess und liefert `test_cases`, `passed`, `failed`, `failed_cases`, `assertions`. Das Programm muss mit `tests=yes` gebaut sein, sonst steht `tests_available: false` in der Antwort. Der Filter darf nur Buchstaben, Ziffern und `* ? _ - . ,` enthalten.
+- `export_report {preset_name, pack_only, output_path}`: exportiert und liefert die erzeugten Dateien (`outputs` mit `size_bytes`) und den Bericht "Export Size" des Editors (`size_report`: größte Dateien, Größe je Dateityp). Mit `pack_only: true` wird nur die `.pck` geschrieben; das geht ohne Export-Vorlagen.
+- `render_snapshot {script|scene, frame|time_sec, width, height, renderer, camera, timeout_ms}`: one-shot picture of a script (`res://x.gd`, a Node script or one that extends SceneTree/MainLoop) or a scene (`res://x.tscn`) of the open project. It starts a separate engine process (no editor, no play mode), waits until `RenderingServer.get_rendering_not_ready_reasons()` has been 0 for `ready_frames` (5) frames in a row so no fallback materials show, and returns `png_base64` and `path` (`as_file: true` skips the data) plus `errors` and `warnings` with `file`, `line`, `function` and `count`. Needs a display and GPU; without one the answer says so. `camera` is `{position:[x,y,z], look_at:[x,y,z], fov}` (3D) or `{position:[x,y], zoom}` (2D). A SceneTree/MainLoop script cannot be waited for, so its last frame after `warmup_frames` (30) is used and `shaders_ready` is null. Only `res://` files of the opened project are accepted. By hand this is `--script res://main.gd --write-movie out.png --fixed-fps 30 --quit-after 5`.
+- `memory_report {top}`: Speicherzahlen des laufenden Spiels (statischer Speicher, Objekte, Knoten, verwaiste Knoten, Textur-/Puffer-/Videospeicher) und die Ressourcenklassen mit den meisten geladenen Instanzen. Der Memory Profiler und der Frame Debugger (eigene PRs) sind noch nicht in master; sobald sie dort sind, kommen ihre Zahlen dazu.

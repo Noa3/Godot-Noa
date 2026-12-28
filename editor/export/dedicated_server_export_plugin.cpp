@@ -652,7 +652,16 @@ void DedicatedServerExportPlugin::_write_example_files(const String &p_export_pa
 		project = "game";
 	}
 	if (exe.get_extension().to_lower() == "pck" || exe.get_extension().to_lower() == "zip") {
-		exe = exe.get_basename() + (windows ? ".exe" : ".x86_64");
+		// Linux exports are named after the processor type (like the Linux export itself does).
+		String arch = "x86_64";
+		Ref<EditorExportPreset> arch_preset = get_export_preset();
+		if (arch_preset.is_valid() && platform.is_valid() && platform->get_os_name() == "Linux" && arch_preset->has("binary_format/architecture")) {
+			const String preset_arch = arch_preset->get("binary_format/architecture");
+			if (!preset_arch.is_empty()) {
+				arch = preset_arch;
+			}
+		}
+		exe = exe.get_basename() + (windows ? ".exe" : "." + arch);
 	}
 	String service_name = exe.get_basename().to_lower().replace(" ", "-");
 	if (service_name.is_empty()) {

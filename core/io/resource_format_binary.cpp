@@ -139,6 +139,7 @@ StringName ResourceLoaderBinary::_get_string() {
 	uint32_t id = f->get_32();
 	if (id & 0x80000000) {
 		uint32_t len = id & 0x7FFFFFFF;
+		ERR_FAIL_COND_V_MSG(!_has_bytes(len), StringName(), "Invalid string length, corrupt binary resource.");
 		if ((int)len > str_buf.size()) {
 			str_buf.resize(len);
 		}
@@ -149,7 +150,19 @@ StringName ResourceLoaderBinary::_get_string() {
 		return String::utf8(&str_buf[0], len);
 	}
 
+	ERR_FAIL_UNSIGNED_INDEX_V_MSG(id, (uint32_t)string_map.size(), StringName(), "Invalid string table index, corrupt binary resource.");
 	return string_map[id];
+}
+
+bool ResourceLoaderBinary::_has_bytes(uint64_t p_count) const {
+	// The sizes in the file are not trusted, so they must fit in what is left of it before anything is allocated for them.
+	if (length_cache_file != f.ptr()) {
+		length_cache = f->get_length();
+		length_cache_file = f.ptr();
+	}
+	const uint64_t length = length_cache;
+	const uint64_t position = f->get_position();
+	return position <= length && p_count <= length - position;
 }
 
 Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
@@ -462,6 +475,7 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 			uint32_t len = f->get_32();
 			Dictionary d; //last bit means shared
 			len &= 0x7FFFFFFF;
+			ERR_FAIL_COND_V_MSG(!_has_bytes(uint64_t(len) * 8), ERR_FILE_CORRUPT, "Invalid dictionary length, corrupt binary resource.");
 			for (uint32_t i = 0; i < len; i++) {
 				Variant key;
 				Error err = parse_variant(key);
@@ -477,6 +491,7 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 			uint32_t len = f->get_32();
 			Array a; //last bit means shared
 			len &= 0x7FFFFFFF;
+			ERR_FAIL_COND_V_MSG(!_has_bytes(uint64_t(len) * 4), ERR_FILE_CORRUPT, "Invalid array length, corrupt binary resource.");
 			a.resize(len);
 			for (uint32_t i = 0; i < len; i++) {
 				Variant val;
@@ -489,6 +504,7 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 		} break;
 		case VARIANT_PACKED_BYTE_ARRAY: {
 			uint32_t len = f->get_32();
+			ERR_FAIL_COND_V_MSG(!_has_bytes(uint64_t(len) * 1), ERR_FILE_CORRUPT, "Invalid array length, corrupt binary resource.");
 
 			Vector<uint8_t> array;
 			array.resize(len);
@@ -501,6 +517,7 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 		} break;
 		case VARIANT_PACKED_INT32_ARRAY: {
 			uint32_t len = f->get_32();
+			ERR_FAIL_COND_V_MSG(!_has_bytes(uint64_t(len) * 4), ERR_FILE_CORRUPT, "Invalid array length, corrupt binary resource.");
 
 			Vector<int32_t> array;
 			array.resize(len);
@@ -511,6 +528,7 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 		} break;
 		case VARIANT_PACKED_INT64_ARRAY: {
 			uint32_t len = f->get_32();
+			ERR_FAIL_COND_V_MSG(!_has_bytes(uint64_t(len) * 8), ERR_FILE_CORRUPT, "Invalid array length, corrupt binary resource.");
 
 			Vector<int64_t> array;
 			array.resize(len);
@@ -521,6 +539,7 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 		} break;
 		case VARIANT_PACKED_FLOAT32_ARRAY: {
 			uint32_t len = f->get_32();
+			ERR_FAIL_COND_V_MSG(!_has_bytes(uint64_t(len) * 4), ERR_FILE_CORRUPT, "Invalid array length, corrupt binary resource.");
 
 			Vector<float> array;
 			array.resize(len);
@@ -531,6 +550,7 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 		} break;
 		case VARIANT_PACKED_FLOAT64_ARRAY: {
 			uint32_t len = f->get_32();
+			ERR_FAIL_COND_V_MSG(!_has_bytes(uint64_t(len) * 8), ERR_FILE_CORRUPT, "Invalid array length, corrupt binary resource.");
 
 			Vector<double> array;
 			array.resize(len);
@@ -541,6 +561,7 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 		} break;
 		case VARIANT_PACKED_STRING_ARRAY: {
 			uint32_t len = f->get_32();
+			ERR_FAIL_COND_V_MSG(!_has_bytes(uint64_t(len) * 4), ERR_FILE_CORRUPT, "Invalid array length, corrupt binary resource.");
 			Vector<String> array;
 			array.resize(len);
 			String *w = array.ptrw();
@@ -553,6 +574,7 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 		} break;
 		case VARIANT_PACKED_VECTOR2_ARRAY: {
 			uint32_t len = f->get_32();
+			ERR_FAIL_COND_V_MSG(!_has_bytes(uint64_t(len) * 8), ERR_FILE_CORRUPT, "Invalid array length, corrupt binary resource.");
 
 			Vector<Vector2> array;
 			array.resize(len);
@@ -566,6 +588,7 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 		} break;
 		case VARIANT_PACKED_VECTOR3_ARRAY: {
 			uint32_t len = f->get_32();
+			ERR_FAIL_COND_V_MSG(!_has_bytes(uint64_t(len) * 12), ERR_FILE_CORRUPT, "Invalid array length, corrupt binary resource.");
 
 			Vector<Vector3> array;
 			array.resize(len);
@@ -579,6 +602,7 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 		} break;
 		case VARIANT_PACKED_COLOR_ARRAY: {
 			uint32_t len = f->get_32();
+			ERR_FAIL_COND_V_MSG(!_has_bytes(uint64_t(len) * 16), ERR_FILE_CORRUPT, "Invalid array length, corrupt binary resource.");
 
 			Vector<Color> array;
 			array.resize(len);
@@ -591,6 +615,7 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 		} break;
 		case VARIANT_PACKED_VECTOR4_ARRAY: {
 			uint32_t len = f->get_32();
+			ERR_FAIL_COND_V_MSG(!_has_bytes(uint64_t(len) * 16), ERR_FILE_CORRUPT, "Invalid array length, corrupt binary resource.");
 
 			Vector<Vector4> array;
 			array.resize(len);
@@ -990,6 +1015,11 @@ void ResourceLoaderBinary::open(Ref<FileAccess> p_file, bool p_no_resources, boo
 	}
 
 	uint32_t string_table_size = f->get_32();
+	if (!_has_bytes(uint64_t(string_table_size) * 4)) {
+		error = ERR_FILE_CORRUPT;
+		f.unref();
+		ERR_FAIL_MSG(vformat("Invalid string table size, corrupt binary resource: '%s'.", local_path));
+	}
 	string_map.resize(string_table_size);
 	for (uint32_t i = 0; i < string_table_size; i++) {
 		StringName s = get_unicode_string();
@@ -997,6 +1027,11 @@ void ResourceLoaderBinary::open(Ref<FileAccess> p_file, bool p_no_resources, boo
 	}
 
 	uint32_t ext_resources_size = f->get_32();
+	if (!_has_bytes(uint64_t(ext_resources_size) * 8)) {
+		error = ERR_FILE_CORRUPT;
+		f.unref();
+		ERR_FAIL_MSG(vformat("Invalid external resource count, corrupt binary resource: '%s'.", local_path));
+	}
 	for (uint32_t i = 0; i < ext_resources_size; i++) {
 		ExtResource er;
 		er.type = get_unicode_string();
@@ -1024,6 +1059,11 @@ void ResourceLoaderBinary::open(Ref<FileAccess> p_file, bool p_no_resources, boo
 	}
 
 	uint32_t int_resources_size = f->get_32();
+	if (!_has_bytes(uint64_t(int_resources_size) * 12)) {
+		error = ERR_FILE_CORRUPT;
+		f.unref();
+		ERR_FAIL_MSG(vformat("Invalid internal resource count, corrupt binary resource: '%s'.", local_path));
+	}
 
 	for (uint32_t i = 0; i < int_resources_size; i++) {
 		IntResource ir;

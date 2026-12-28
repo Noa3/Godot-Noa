@@ -54,7 +54,7 @@ static bool _is_allowed_extension(const String &p_ext) {
 }
 
 String ProjectTemplateManager::_get_engine_version() const {
-	return itos(VERSION_MAJOR) + "." + itos(VERSION_MINOR);
+	return itos(GODOT_VERSION_MAJOR) + "." + itos(GODOT_VERSION_MINOR);
 }
 
 String ProjectTemplateManager::_get_base_url() const {

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TileRuleResolver" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Applies [TileRuleSet]s to the [TileMapLayer] it is a child of, whenever cells change.
+	</brief_description>
+	<description>
+		Add it as a child of a [TileMapLayer] and give it rule sets. Cells holding a tile of a set are replaced by the tile the set's rules pick, and so are the neighbors of every changed cell, in the editor while painting and at run time. Paint with the default tile of a set and edges, corners and variants appear by themselves.
+		It listens to [signal TileMapLayer.cells_updated], so it costs nothing while no cell changes.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="resolve_all">
+			<return type="int" />
+			<description>
+				Resolves every cell of the layer now. Returns the number of cells that changed. Done once by itself when the node enters the tree or the rule sets change.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], cells are left as they are.
+		</member>
+		<member name="rule_sets" type="Array" setter="set_rule_sets" getter="get_rule_sets" default="[]">
+			The rule sets to apply. A cell is handled by the first set that uses its tile.
+		</member>
+	</members>
+</class>

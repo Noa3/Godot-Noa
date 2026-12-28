@@ -1,0 +1,11 @@
+config_version=5
+
+[application]
+
+config/name="TextureUpscaleTest"
+run/main_scene="res://test.tscn"
+
+[display]
+
+window/size/viewport_width=320
+window/size/viewport_height=180

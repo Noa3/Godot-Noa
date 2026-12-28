@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TextureUpscaleQueue" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Keeps the textures of a 3D scene sharp when the camera comes close, and gives the memory back when it moves away.
+	</brief_description>
+	<description>
+		[TextureUpscaleQueue] watches the meshes of a scene. A few times a second it works out how many screen pixels one texel of each material texture covers (albedo, emission, normal, metallic, roughness and ambient occlusion maps of [BaseMaterial3D]). When a texture is blown up on screen, the queue asks its [TextureUpscaler] (see [method get_upscaler]) for a 2x or 4x version, one texture at a time and in the background, and puts the result into the material. Textures that are no longer blown up are put back after [member release_delay] seconds, and the enlarged copy is freed.
+		The copies together stay inside a memory budget ([member memory_budget_mb]). When it is full, the textures that are blown up the most win. Meshes outside the camera's view are not looked at.
+		The work on the graphics card is cut into small steps, so that the frames of the game are not held up by a large texture.
+		Only textures that come from a file ([code]res://[/code] or [code]user://[/code]) are handled. Textures that were generated in code, atlas textures and anything but [BaseMaterial3D] are left alone. The node does nothing in the editor.
+		[codeblock]
+		func _ready():
+		    var queue = TextureUpscaleQueue.new()
+		    queue.memory_budget_mb = 256
+		    add_child(queue)  # Looks at the meshes of its parent.
+		[/codeblock]
+		[b]Note:[/b] The settings [code]kind[/code], [code]scale[/code] and [code]restore_original_size[/code] of the [TextureUpscaler] are set by the queue for every texture. Everything else (method, sharpening, grain, cache, [code]use_gpu[/code]) can be changed through [method get_upscaler].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_budget_bytes" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the memory the enlarged textures may take, in bytes.
+			</description>
+		</method>
+		<method name="get_pending_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many textures are waiting for an enlarged version, including the one being made.
+			</description>
+		</method>
+		<method name="get_scale_for_path" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns the factor the texture at [param path] is enlarged by right now ([code]1[/code], [code]2[/code] or [code]4[/code]). If several materials use it, the largest.
+			</description>
+		</method>
+		<method name="get_upscaled_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many material textures have an enlarged version in place.
+			</description>
+		</method>
+		<method name="get_upscaler" qualifiers="const">
+			<return type="TextureUpscaler" />
+			<description>
+				Returns the [TextureUpscaler] the queue uses (a child of this node). Use it to change the method, sharpening, grain, cache and [member TextureUpscaler.use_gpu].
+			</description>
+		</method>
+		<method name="get_used_bytes" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the memory the enlarged textures take now, in bytes. The original textures are not counted.
+			</description>
+		</method>
+		<method name="release_all">
+			<return type="void" />
+			<description>
+				Puts every original texture back and frees all enlarged ones. The queue starts again from the next scan.
+			</description>
+		</method>
+		<method name="rescan">
+			<return type="void" />
+			<description>
+				Looks at the scene again at the next frame, without waiting for [member scan_interval].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="max_scale" type="int" setter="set_max_scale" getter="get_max_scale" default="4">
+			The largest factor the queue asks for: [code]2[/code] or [code]4[/code]. A texture is never made larger than [member TextureUpscaler.max_size].
+		</member>
+		<member name="memory_budget_mb" type="int" setter="set_memory_budget_mb" getter="get_memory_budget_mb" default="0">
+			Memory for the enlarged textures, in megabytes. [code]0[/code] takes the project setting [code]rendering/textures/streaming/memory_budget_mb[/code] (512 if there is none).
+		</member>
+		<member name="release_delay" type="float" setter="set_release_delay" getter="get_release_delay" default="5.0">
+			Seconds a texture keeps its enlarged version after it is no longer blown up, so that moving back and forth does not make it flicker between versions.
+		</member>
+		<member name="scan_interval" type="float" setter="set_scan_interval" getter="get_scan_interval" default="0.25">
+			Seconds between two looks at the scene. The look walks the whole tree below [member scan_root].
+		</member>
+		<member name="scan_root" type="NodePath" setter="set_scan_root" getter="get_scan_root" default="NodePath(&quot;&quot;)">
+			The node whose meshes are watched. Empty: the parent of this node.
+		</member>
+		<member name="upscale_threshold" type="float" setter="set_upscale_threshold" getter="get_upscale_threshold" default="1.25">
+			How many screen pixels one texel must cover before the 2x version is made. The 4x version starts at twice this value. A texture keeps its version until it falls clearly below.
+		</member>
+	</members>
+	<signals>
+		<signal name="texture_released">
+			<param index="0" name="path" type="String" />
+			<description>
+				Emitted when the original texture of [param path] is put back in a material.
+			</description>
+		</signal>
+		<signal name="texture_upscaled">
+			<param index="0" name="path" type="String" />
+			<param index="1" name="scale" type="int" />
+			<description>
+				Emitted when an enlarged version of the texture at [param path] was put into a material.
+			</description>
+		</signal>
+		<signal name="upscale_failed">
+			<param index="0" name="path" type="String" />
+			<param index="1" name="error" type="String" />
+			<description>
+				Emitted when a texture could not be enlarged (for example pixel art). It is not tried again.
+			</description>
+		</signal>
+	</signals>
+</class>

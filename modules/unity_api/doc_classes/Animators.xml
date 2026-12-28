@@ -4,7 +4,7 @@
 		Reads and writes the parameters of an [AnimationTree] by name.
 	</brief_description>
 	<description>
-		Gives scripts the familiar "set a parameter by name" way of driving an animation state machine. A name is looked up as a transition condition first ([code]parameters/conditions/name[/code]) and then as any other parameter ([code]parameters/name[/code]), so state machine conditions and blend positions use the same calls. All methods are static. Part of the optional [code]unity_api[/code] module.
+		Gives scripts the familiar "set a parameter by name" way of driving an animation state machine. A name is looked up as a transition condition first ([code]parameters/conditions/name[/code]), then as any other parameter ([code]parameters/name[/code]) and finally among the variables of an [AnimatorVariables] node that is the tree's expression base node, so state machine conditions, blend positions and imported Unity parameters use the same calls. All methods are static. Part of the optional [code]unity_api[/code] module.
 	</description>
 	<tutorials>
 	</tutorials>

@@ -43,6 +43,7 @@ void UpscalerPlugin::_bind_methods() {
 	GDVIRTUAL_BIND(_get_license_url);
 	GDVIRTUAL_BIND(_get_vulkan_instance_extensions);
 	GDVIRTUAL_BIND(_get_vulkan_device_extensions, "instance", "physical_device");
+	GDVIRTUAL_BIND(_get_vulkan_device_features);
 	GDVIRTUAL_BIND(_initialize, "device_info");
 	GDVIRTUAL_BIND(_shutdown);
 	GDVIRTUAL_BIND(_get_render_size, "target_size", "scale");
@@ -98,6 +99,12 @@ PackedStringArray UpscalerPlugin::get_vulkan_instance_extensions() const {
 PackedStringArray UpscalerPlugin::get_vulkan_device_extensions(uint64_t p_instance, uint64_t p_physical_device) const {
 	PackedStringArray ret;
 	GDVIRTUAL_CALL(_get_vulkan_device_extensions, (int64_t)p_instance, (int64_t)p_physical_device, ret);
+	return ret;
+}
+
+PackedStringArray UpscalerPlugin::get_vulkan_device_features() const {
+	PackedStringArray ret;
+	GDVIRTUAL_CALL(_get_vulkan_device_features, ret);
 	return ret;
 }
 
@@ -309,9 +316,28 @@ PackedStringArray UpscalerRegistry::collect_vulkan_device_extensions(uint64_t p_
 	return ret;
 }
 
+PackedStringArray UpscalerRegistry::collect_vulkan_device_features() const {
+	PackedStringArray ret;
+	MutexLock lock(mutex);
+	for (const Entry &entry : entries) {
+		for (const String &feature : entry.plugin->get_vulkan_device_features()) {
+			if (!ret.has(feature)) {
+				ret.push_back(feature);
+			}
+		}
+	}
+	return ret;
+}
+
+void UpscalerRegistry::set_enabled_vulkan_features(const PackedStringArray &p_features) {
+	MutexLock lock(mutex);
+	enabled_vulkan_features = p_features;
+}
+
 void UpscalerRegistry::initialize_for_device(const Dictionary &p_device_info) {
 	MutexLock lock(mutex);
 	device_info = p_device_info;
+	device_info["enabled_features"] = enabled_vulkan_features;
 	device_info_set = true;
 	for (Entry &entry : entries) {
 		if (entry.initialized) {

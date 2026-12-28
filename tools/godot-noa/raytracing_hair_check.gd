@@ -1,0 +1,150 @@
+# Strand hair check for path tracing (Godot-Noa): the strand hair shader (render_mode rt_strand_hair) rendered by the
+# rasterizer (mode 0) and the path tracer (mode 2) on ribbons, lit by one directional light and no ambient light, so only
+# the strand lobes and the shadow handling are compared. Prints the mean luminance of the centre patch for both and the
+# PT/raster ratio per row. Rows:
+#   band_front / band_back / band_side   one wide ribbon, light from the camera side, from behind (transmission lobe), from the side
+#   band_tilted                          the same ribbon turned around its axis (azimuth terms)
+#   thin_1 .. thin_128                   N coincident, much thinner than a pixel strands (min_width_pixels widens them and makes
+#                                        them see-through by the same ratio): shows how many overlapping see-through layers PT keeps
+#   leak                                 a ribbon behind a blocker with shadow_leak 0.5 (the leak must let half the light through)
+#
+# godot --rendering-driver vulkan --path <project with rendering/raytracing/enabled=true> -s raytracing_hair_check.gd -- --shader=res://strand_hair.gdshader
+#
+# --shader=<path> is the StrandHairMaterial shader (tests/hair_strands/strand_hair.gdshader in the hair strand branch); it must
+# contain render_mode rt_strand_hair for PT to use the lobe. Each row waits until get_rendering_not_ready_reasons() is 0.
+extends SceneTree
+
+const ROWS := ["band_front", "band_back", "band_side", "band_tilted", "thin_1", "thin_8", "thin_32", "thin_128", "leak"]
+
+var _shader: Shader
+var _step := 0
+var _phase_frames := 0
+var _root3d: Node3D
+var _light: DirectionalLight3D
+var _results := {}
+
+func _initialize() -> void:
+	var path := "res://strand_hair.gdshader"
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shader="):
+			path = a.substr(9)
+	_shader = load(path) as Shader
+	if _shader == null:
+		push_error("raytracing_hair_check: cannot load shader " + path)
+		quit(1)
+		return
+	_root3d = Node3D.new()
+	root.add_child(_root3d)
+	var c := Camera3D.new()
+	c.position = Vector3(0, 0, 3)
+	root.add_child(c)
+	_light = DirectionalLight3D.new()
+	_light.light_energy = 2.0
+	_light.shadow_enabled = true
+	root.add_child(_light)
+	var we := WorldEnvironment.new()
+	we.environment = Environment.new()
+	we.environment.background_mode = Environment.BG_COLOR
+	we.environment.background_color = Color(0, 0, 0)
+	we.environment.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
+	root.add_child(we)
+
+func _ribbon(width: float, z: float, mat: ShaderMaterial, roll_degrees: float = 0.0) -> MeshInstance3D:
+	var h := 1.6
+	var verts := PackedVector3Array([Vector3(-width / 2, -h / 2, 0), Vector3(width / 2, -h / 2, 0), Vector3(-width / 2, h / 2, 0), Vector3(width / 2, h / 2, 0)])
+	var uvs := PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(0, 1), Vector2(1, 1)])
+	var uv2s := PackedVector2Array([Vector2(-1, 0), Vector2(1, 0), Vector2(-1, 0), Vector2(1, 0)])
+	var normals := PackedVector3Array([Vector3(0, 0, 1), Vector3(0, 0, 1), Vector3(0, 0, 1), Vector3(0, 0, 1)])
+	var tangents := PackedFloat32Array([0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TANGENT] = tangents
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2s
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 2, 1, 3])
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.material_override = mat
+	mi.position = Vector3(0, 0, z)
+	mi.rotation_degrees = Vector3(0, 0, 0)
+	mi.rotate_y(deg_to_rad(roll_degrees))
+	return mi
+
+func _material(min_px: float, width: float, leak: float) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = _shader
+	mat.set_shader_parameter("hair_color", Color(0.55, 0.4, 0.28))
+	mat.set_shader_parameter("use_vertex_color", false)
+	mat.set_shader_parameter("strand_width", width)
+	mat.set_shader_parameter("tip_width_scale", 1.0)
+	mat.set_shader_parameter("min_width_pixels", min_px)
+	mat.set_shader_parameter("shadow_leak", leak)
+	return mat
+
+func _apply(v: String) -> void:
+	for c in _root3d.get_children():
+		c.queue_free()
+		_root3d.remove_child(c)
+	var light_pitch := -20.0
+	var light_yaw := 20.0
+	if v == "band_back":
+		light_yaw = 180.0 + 20.0
+	elif v == "band_side":
+		light_yaw = 90.0
+	_light.rotation_degrees = Vector3(light_pitch, light_yaw, 0)
+	if v.begins_with("band"):
+		_root3d.add_child(_ribbon(0.9, 0.0, _material(0.0, 0.9, 0.0), 35.0 if v == "band_tilted" else 0.0))
+	elif v.begins_with("thin_"):
+		var n := int(v.substr(5))
+		var mat := _material(1.2, 0.0006, 0.0)
+		for i in n:
+			_root3d.add_child(_ribbon(0.0006, -0.0001 * i, mat))
+	elif v == "leak":
+		_root3d.add_child(_ribbon(0.9, 0.0, _material(0.0, 0.9, 0.5)))
+		var blocker := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(2.0, 2.0, 0.05)
+		blocker.mesh = box
+		blocker.position = Vector3(0, 0, 0.5)
+		_root3d.add_child(blocker)
+
+func _process(_d: float) -> bool:
+	var idx := _step
+	if idx >= ROWS.size() * 2:
+		_report()
+		quit()
+		return false
+	var v: String = ROWS[idx / 2]
+	var mode := 0 if idx % 2 == 0 else 2
+	if _phase_frames == 0:
+		_apply(v)
+		RenderingServer.set_raytracing_mode(mode)
+	_phase_frames += 1
+	if _phase_frames < 6 or RenderingServer.get_rendering_not_ready_reasons() != 0 and _phase_frames < 3000:
+		return false
+	if _phase_frames < 30:
+		return false
+	var img := root.get_texture().get_image()
+	var w := img.get_width()
+	var h := img.get_height()
+	var sum := 0.0
+	var n := 0
+	for y in range(h * 3 / 10, h * 7 / 10):
+		for x in range(w * 3 / 10, w * 7 / 10):
+			var col := img.get_pixel(x, y).srgb_to_linear()
+			sum += col.r * 0.2126 + col.g * 0.7152 + col.b * 0.0722
+			n += 1
+	_results["%s/%d" % [v, mode]] = sum / n
+	_step += 1
+	_phase_frames = 0
+	return false
+
+func _report() -> void:
+	for v in ROWS:
+		var r: float = _results["%s/0" % v]
+		var p: float = _results["%s/2" % v]
+		print("%-12s raster %.5f | pt %.5f | pt/raster %.2f" % [v, r, p, p / maxf(r, 0.00001)])

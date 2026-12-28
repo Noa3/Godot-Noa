@@ -49,6 +49,7 @@ class CheckBox;
 class EditorAbout;
 class EditorAssetLibrary;
 class EditorFileDialog;
+class EditorSupportMenu;
 class EditorTitleBar;
 class HFlowContainer;
 class LineEdit;
@@ -181,6 +182,7 @@ class ProjectManager : public Control {
 	Button *erase_btn = nullptr;
 	Button *erase_missing_btn = nullptr;
 	Button *donate_btn = nullptr;
+	EditorSupportMenu *support_menu = nullptr;
 
 	HBoxContainer *open_btn_container = nullptr;
 	PopupMenu *open_options_popup = nullptr;

@@ -28,6 +28,14 @@ func _init() -> void:
 			noisy.set_pixel(x, y, Color(rng.randf(), rng.randf(), rng.randf(), 1.0))
 	noisy.save_png("res://tex_b.png")
 	noisy.save_png("res://tex_c.png")
+	# tex_d: big flat bands with some alpha (a block-compressed format of 16 bytes per block), 2 MiB and more with mip levels,
+	# so that it is stored in chunks that follow the mip levels.
+	var big := Image.create(2048, 1024, false, Image.FORMAT_RGBA8)
+	for by in 16:
+		for bx in 32:
+			var band := (bx + by) % 4
+			big.fill_rect(Rect2i(bx * 64, by * 64, 64, 64), Color(0.2 + band * 0.2, 0.9 - band * 0.2, 0.3, 0.5 + band * 0.1))
+	big.save_png("res://tex_d.png")
 
 	var text := ""
 	for i in 3000:

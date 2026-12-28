@@ -30,9 +30,14 @@
 
 #include "resource_importer_unity.h"
 
+#include "unity_asset.h"
+#include "unity_audio_mixer.h"
+#include "unity_import_report.h"
 #include "unity_scene_converter.h"
+#include "unity_script_builder.h"
 
 #include "core/io/resource_saver.h"
+#include "core/object/class_db.h"
 #include "scene/resources/packed_scene.h"
 
 String ResourceImporterUnityScene::get_importer_name() const {
@@ -60,10 +65,15 @@ void ResourceImporterUnityScene::get_import_options(const String &p_path, List<I
 }
 
 Error ResourceImporterUnityScene::import(ResourceUID::ID p_source_id, const String &p_source_file, const String &p_save_path, const HashMap<StringName, Variant> &p_options, List<String> *r_platform_variants, List<String> *r_gen_files, Variant *r_metadata) {
+	UnityScriptBuilder::maybe_start();
 	Vector<String> warnings;
+	UnityImportReport::begin_file(p_source_file);
 	Node *root = UnitySceneConverter::convert_file(p_source_file, warnings);
-	for (const String &w : warnings) {
-		WARN_PRINT(vformat("[Unity import] %s: %s", p_source_file.get_file(), w));
+	UnityImportReport::end_file();
+	if (!UnityImportReport::is_summary_only()) {
+		for (const String &w : warnings) {
+			WARN_PRINT(vformat("[Unity import] %s: %s", p_source_file.get_file(), w));
+		}
 	}
 	ERR_FAIL_NULL_V_MSG(root, ERR_PARSE_ERROR, vformat("Could not convert Unity file '%s'.", p_source_file));
 
@@ -101,10 +111,123 @@ void ResourceImporterUnityMaterial::get_import_options(const String &p_path, Lis
 
 Error ResourceImporterUnityMaterial::import(ResourceUID::ID p_source_id, const String &p_source_file, const String &p_save_path, const HashMap<StringName, Variant> &p_options, List<String> *r_platform_variants, List<String> *r_gen_files, Variant *r_metadata) {
 	HashSet<String> warnings;
+	UnityImportReport::begin_file(p_source_file);
 	Ref<Material> mat = UnitySceneConverter::convert_material_file(p_source_file, &warnings);
-	for (const String &w : warnings) {
-		WARN_PRINT(vformat("[Unity import] %s: %s", p_source_file.get_file(), w));
+	UnityImportReport::end_file();
+	if (!UnityImportReport::is_summary_only()) {
+		for (const String &w : warnings) {
+			WARN_PRINT(vformat("[Unity import] %s: %s", p_source_file.get_file(), w));
+		}
 	}
 	ERR_FAIL_COND_V_MSG(mat.is_null(), ERR_PARSE_ERROR, vformat("Could not convert Unity material '%s'.", p_source_file));
 	return ResourceSaver::save(mat, p_save_path + ".res");
+}
+
+String ResourceImporterUnityAsset::get_importer_name() const {
+	return "unity_asset";
+}
+
+String ResourceImporterUnityAsset::get_visible_name() const {
+	return "Unity Asset";
+}
+
+void ResourceImporterUnityAsset::get_recognized_extensions(List<String> *p_extensions) const {
+	p_extensions->push_back("asset");
+}
+
+String ResourceImporterUnityAsset::get_save_extension() const {
+	return "res";
+}
+
+String ResourceImporterUnityAsset::get_resource_type() const {
+	return "Resource";
+}
+
+void ResourceImporterUnityAsset::get_import_options(const String &p_path, List<ImportOption> *r_options, int p_preset) const {
+}
+
+Error ResourceImporterUnityAsset::import(ResourceUID::ID p_source_id, const String &p_source_file, const String &p_save_path, const HashMap<StringName, Variant> &p_options, List<String> *r_platform_variants, List<String> *r_gen_files, Variant *r_metadata) {
+	UnityImportReport::begin_file(p_source_file);
+	Dictionary asset;
+	const Error err = UnityAsset::read(p_source_file, asset);
+	if (err == ERR_UNAVAILABLE) {
+		UnityImportReport::count("asset:binary serialization (not readable, kept as an empty resource)");
+	} else if (err == ERR_OUT_OF_MEMORY) {
+		UnityImportReport::count("asset:larger than 16 MB (not read, kept as an empty resource)");
+	} else if (err != OK) {
+		UnityImportReport::count("asset:could not be parsed (kept as an empty resource)");
+	} else if (!String(asset["script"]).is_empty()) {
+		UnityImportReport::count("asset:ScriptableObject with script");
+	} else {
+		UnityImportReport::count("asset:" + String(asset["type"]));
+	}
+	UnityImportReport::end_file();
+	if (err != OK) {
+		asset["type"] = "Unreadable";
+		asset["script"] = "";
+		asset["fields"] = Dictionary();
+	}
+	return ResourceSaver::save(UnityAsset::make_resource(asset), p_save_path + ".res");
+}
+
+String ResourceImporterUnityAudioMixer::get_importer_name() const {
+	return "unity_audio_mixer";
+}
+
+String ResourceImporterUnityAudioMixer::get_visible_name() const {
+	return "Unity Audio Mixer";
+}
+
+void ResourceImporterUnityAudioMixer::get_recognized_extensions(List<String> *p_extensions) const {
+	p_extensions->push_back("mixer");
+}
+
+String ResourceImporterUnityAudioMixer::get_save_extension() const {
+	return "res";
+}
+
+String ResourceImporterUnityAudioMixer::get_resource_type() const {
+	return "AudioBusLayout";
+}
+
+void ResourceImporterUnityAudioMixer::get_import_options(const String &p_path, List<ImportOption> *r_options, int p_preset) const {
+}
+
+Error ResourceImporterUnityAudioMixer::import(ResourceUID::ID p_source_id, const String &p_source_file, const String &p_save_path, const HashMap<StringName, Variant> &p_options, List<String> *r_platform_variants, List<String> *r_gen_files, Variant *r_metadata) {
+	UnityAudioMixer::Result result;
+	Error err = UnityAudioMixer::convert_file(p_source_file, result);
+	for (const String &w : result.warnings) {
+		WARN_PRINT(vformat("[Unity import] %s: %s", p_source_file.get_file(), w));
+	}
+	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Could not convert Unity mixer '%s'.", p_source_file));
+
+	// The named parameters. The audio_mixer module reads them from project setting audio/mixer/exposed_parameters;
+	// they are kept here so that they can be copied there.
+	result.layout->set_meta("exposed_parameters", result.exposed_parameters);
+	if (r_metadata) {
+		*r_metadata = result.exposed_parameters;
+	}
+
+	if (ClassDB::class_exists("AudioMixerSnapshot")) {
+		for (const UnityAudioMixer::Snapshot &snapshot : result.snapshots) {
+			Ref<Resource> resource = Ref<Resource>(Object::cast_to<Resource>(ClassDB::instantiate("AudioMixerSnapshot")));
+			if (resource.is_null()) {
+				continue;
+			}
+			resource->call("set_values", snapshot.values);
+			const String path = p_source_file.get_basename() + "_" + snapshot.name.validate_filename() + ".tres";
+			Error save_err = ResourceSaver::save(resource, path);
+			if (save_err != OK) {
+				WARN_PRINT(vformat("[Unity import] Could not save the snapshot '%s' as '%s'.", snapshot.name, path));
+				continue;
+			}
+			if (r_gen_files) {
+				r_gen_files->push_back(path);
+			}
+		}
+	} else if (!result.snapshots.is_empty()) {
+		WARN_PRINT(vformat("[Unity import] %s has %d snapshots, which need the audio_mixer module. They were not imported.", p_source_file.get_file(), result.snapshots.size()));
+	}
+
+	return ResourceSaver::save(result.layout, p_save_path + ".res");
 }

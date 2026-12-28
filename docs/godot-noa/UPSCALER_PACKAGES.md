@@ -14,7 +14,7 @@ code or binary is in the repository, in the editor or in an exported game unless
 
 * `UpscalerPlugin` (class, `servers/rendering/upscaler_plugin.h`): a package implements it as a GDExtension.
   Virtual methods: `_get_name`, `_get_features`, `_initialize`, `_get_render_size`, `_create_context`,
-  `_destroy_context`, `_evaluate`, `_is_ready`, `_get_vulkan_instance_extensions`, `_get_vulkan_device_extensions`,
+  `_destroy_context`, `_evaluate`, `_is_ready`, `_get_vulkan_instance_extensions`, `_get_vulkan_device_extensions`, `_get_vulkan_device_features`,
   `_get_license_notice`, `_get_license_url`. See `doc/classes/UpscalerPlugin.xml`.
 * `UpscalerRegistry` (singleton): packages register while their extension initializes at the `SERVERS` level.
   That is before the Vulkan instance and device exist, so a package can ask for the extra Vulkan extensions its
@@ -28,6 +28,10 @@ code or binary is in the repository, in the editor or in an exported game unless
   Code: `servers/rendering/renderer_rd/effects/upscaler_plugin_effect.cpp`, branch `SCALE_3D_PLUGIN` in
   `RenderForwardClustered::_render_3d_upscaling`.
 
+Packages can also ask for Vulkan device features by name (`_get_vulkan_device_features`): `mutable_descriptor_type`
+(needed by Intel XeSS) and `shader_integer_dot_product`. The Vulkan driver enables the extension and the feature if the GPU
+supports it and reports what it enabled as `enabled_features` in the device info that `_initialize` receives.
+
 Only Forward+ supports upscaler packages.
 
 ## Licences
@@ -37,15 +41,39 @@ Only Forward+ supports upscaler packages.
   box and in the credits, a notice to NVIDIA before a commercial release, and terms at least as protective as NVIDIA's.
   Therefore the repository holds none of it. The NVIDIA package downloads the SDK from NVIDIA, and the developer accepts
   NVIDIA's licence there. The package shows these obligations before an export (`_get_license_notice`).
+* Intel's XeSS SDK headers are MIT; `libxess.dll` is under the [Intel Simplified Software License](https://github.com/intel/xess/blob/main/LICENSE.txt),
+  which allows redistributing the unmodified binary with Intel's copyright notice and licence text. The package still downloads the SDK from
+  Intel (build.py, flag `--accept-intel-license`) and ships Intel's licence text next to the dll.
 * AMD's FSR 4 upscaler is published only as prebuilt, signed DLLs. Check their licence in the SDK before shipping.
 
 ## Platforms
 
 | | Windows | Linux |
 | --- | --- | --- |
-| DLSS upscaling, Ray Reconstruction (NGX) | planned | planned (NVIDIA driver, Vulkan) |
+| DLSS upscaling (NGX) | planned | `packages/nvidia-dlss`, built on your machine (NVIDIA driver, Vulkan) |
+| DLSS Ray Reconstruction (NGX) | planned | in `packages/nvidia-dlss`, untested on a GPU |
 | DLSS Frame Generation | Streamline only | not available |
 | FSR 4 | planned, untested (no AMD card for tests) | not offered by AMD |
+| Intel XeSS Super Resolution | `packages/intel-xess`, never run (no Windows machine) | not offered by Intel |
+
+## The NVIDIA package
+
+`packages/nvidia-dlss` holds the source of the DLSS package (a GDExtension with godot-cpp). It does not contain NVIDIA's SDK:
+`build.py` downloads it from NVIDIA after you accept NVIDIA's licence, and builds on your machine. See its README.
+
+## Later: a stage after upscaling (DLSS 5 neural rendering)
+
+NVIDIA announced a neural rendering stage for DLSS 5 (RTX 50 only): one finished frame in, one frame out, with colour,
+motion vectors and optional masks. There is no public SDK yet (as of 2026-12-26), so nothing of it is built. When NVIDIA
+releases it, the interface can take it without breaking existing packages:
+
+* a new `Feature` bit, for example `FEATURE_POST_UPSCALE`, and one new virtual (for example `_post_process(context, params)`)
+  that runs after the upscaler on the target-sized image: same input and output size, optional mask, strength settings;
+* the renderer would call it from the same render-graph callback mechanism, with its own context and the target-sized textures;
+* packages that do not know the new bit and virtual keep working, because virtual methods are optional and `_get_features`
+  is a bit field.
+
+No unofficial re-implementation is planned.
 
 ## Order of work
 

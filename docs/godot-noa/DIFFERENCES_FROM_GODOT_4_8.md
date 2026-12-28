@@ -299,6 +299,7 @@ The engine, the editor and exported games contain no language model. The tools a
 
 - **LOD levels of imported meshes can differ from 4.8.** Upstream `master` added `SIMPLIFY_ERROR_CLAMPED` to the mesh simplifier call in `importer_mesh.cpp` (`simplify_options |= SurfaceTool::SIMPLIFY_ERROR_CLAMPED`), which 4.8 does not have. GodotN did not change it. The meshoptimizer library is the same version (1.3) as in 4.8. In one test project 176 of 491 surfaces got other LOD levels, with no visible damage. Games with a long view distance should be looked at once after the first import.
 - **Imports rewrite `.import` files.** Every `.import` file of a texture gets the new line `export/lower_resolution=0` (GodotN's option "Lower texture resolution"), which shows up once as a change in version control.
+- **Deprecated calls are listed before opening** (**default**, part of "Check Compatibility"). `.gd`, `.cs` and text scenes are searched for members the class reference marks as deprecated, shown with file and line as hints (not a type check). [COMPATIBILITY.md](COMPATIBILITY.md)
 - **No way back.** A project opened with GodotN should not be opened with Godot 4.8 again. Settings of 4.8 such as the Android SDK path are not taken over.
 
 ## In testing (not in `master` yet)

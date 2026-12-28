@@ -42,6 +42,7 @@
 #include "core/templates/hash_map.h"
 #include "core/version.h"
 #include "editor/file_system/editor_paths.h"
+#include "editor/project_manager/project_deprecation_check.h"
 #include "editor/project_manager/project_list.h"
 #include "editor/project_upgrade/renames_map_3_to_4.h"
 
@@ -50,6 +51,7 @@ struct ProjectCompatCheck::Scan {
 	Vector<String> gdextensions; // Project-relative paths.
 	Vector<String> text_resources; // Project-relative paths.
 	Vector<String> import_files; // Project-relative paths of ".import" files (the first MAX_IMPORT_FILES).
+	Vector<String> scripts; // Project-relative paths of .gd and .cs files.
 	Vector<String> csproj_files; // Project-relative paths of C# project files in the project folder itself.
 	HashMap<String, Vector<String>> classes; // Class name -> project-relative files using it.
 	int visited = 0;
@@ -135,6 +137,8 @@ void ProjectCompatCheck::_walk(const String &p_dir, const String &p_rel, Scan &r
 					r_scan.gdextensions.push_back(rel);
 				} else if (ext == "tscn" || ext == "tres") {
 					r_scan.text_resources.push_back(rel);
+				} else if (ext == "gd" || ext == "cs") {
+					r_scan.scripts.push_back(rel);
 				} else if (ext == "import") {
 					if (r_scan.import_files.size() < MAX_IMPORT_FILES) {
 						r_scan.import_files.push_back(rel);
@@ -369,6 +373,18 @@ ProjectCompatCheck::Result ProjectCompatCheck::check(const String &p_project_pat
 	_check_csharp(scan, result);
 	_check_import_files(scan, result);
 	_check_export_templates(p_project_path, result);
+
+	{
+		ProjectDeprecationCheck::Input input;
+		input.project_path = p_project_path;
+		input.scripts = scan.scripts;
+		input.text_resources = scan.text_resources;
+		Vector<Finding> deprecated;
+		ProjectDeprecationCheck::check(input, ProjectDeprecationCheck::get_deprecated_members(), deprecated);
+		for (const Finding &finding : deprecated) {
+			result.findings.push_back(finding);
+		}
+	}
 
 	for (const String &rel : scan.text_resources) {
 		_collect_classes(p_project_path.path_join(rel), rel, scan);

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Imports a Unity folder like a user does (no manual script): the mono editor copies it, creates the Godot project and
 # on the first import compiles the C# scripts in the background (headless: blocking), then the project is started.
-# Usage: run.sh [--platformer | UNITY_PROJECT_DIR NAME [res://scene.unity]]
+# Usage: run.sh [--platformer | --3d | UNITY_PROJECT_DIR NAME [res://scene.unity]]
 # With a scene the project is started on it for 120 frames and the log is checked (foreign projects).
 # --platformer builds a Unity folder from ../unity_platformer and plays the level. Needs a .NET 10 SDK on PATH and
 # NUGET_CONFIG=path to the nuget.config with the local GodotSharp packages (see ../unity_animator_cs/README.md).
@@ -34,6 +34,14 @@ EditorBuildSettings:
     path: Assets/Scenes/Level.unity
 """)
 PY
+elif [ "${1:-}" = "--3d" ]; then
+  NAME=Arena3D
+  SRC="$WORK/src/$NAME"
+  mkdir -p "$SRC/ProjectSettings"
+  cp -r "$HERE/../unity_3d/UnityProject/Assets" "$SRC/Assets"
+  python3 "$HERE/../unity_3d/make_scene.py" "$SRC/Assets/Scenes/Arena.unity"
+  printf 'm_EditorVersion: 2022.3.10f1\n' > "$SRC/ProjectSettings/ProjectVersion.txt"
+  printf '%%YAML 1.1\n%%TAG !u! tag:unity3d.com,2011:\n--- !u!1045 &1\nEditorBuildSettings:\n  m_Scenes:\n  - enabled: 1\n    path: Assets/Scenes/Arena.unity\n' > "$SRC/ProjectSettings/EditorBuildSettings.asset"
 else
   SRC="$1"; NAME="$2"
 fi
@@ -44,6 +52,10 @@ BEFORE="$(cd "$SRC" && find . -type f -print0 | sort -z | xargs -0 md5sum | md5s
 # The only call a user makes: opening the project (here headless, so the first import runs without a window).
 ( cd "$DEST" && time "$GODOT" --headless --path "$DEST" --import ) > "$WORK/import.log" 2>&1 || echo "import exit $?"
 grep -E "statement disabled|SDK|could not be compiled|Unity import" "$WORK/import.log" | head -10 || true
+# Nothing in the log may look like a failure on a normal first open.
+for bad in "Unrecognized binary resource file" "Failed to create an autoload"; do
+  if grep -q "$bad" "$WORK/import.log"; then echo "FAIL log contains: $bad"; exit 1; else echo "ok   log has no '$bad'"; fi
+done
 ls "$DEST"/unity_disabled_statements.json "$DEST"/unity_excluded_scripts.props
 grep -A4 "Scripts that did not compile" "$DEST/unity_import_report.md" | head -8 || true
 AFTER="$(cd "$SRC" && find . -type f -print0 | sort -z | xargs -0 md5sum | md5sum)"

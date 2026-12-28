@@ -12,7 +12,7 @@
 		"Written from the public description of the PSD file format. No Adobe code, no third-party code or assets."
 	],
 	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/psd_import-1.0.0.zip",
-	"sha256": "31cce7c1eac03e29765c255215b0c5c276f9fd0b93b02fb719a6ca5357a3f52d",
+	"sha256": "3142805d7269b98b86c4fc8811af9dec366e53556c2fed0acb4eff663c27976a",
 	"category": "Tools",
 	"tags": [
 		"psd",

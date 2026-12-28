@@ -1,0 +1,16 @@
+{
+	"id": "aseprite_import",
+	"name": "Aseprite Importer",
+	"version": "1.0.0",
+	"description": "Imports Aseprite files (.aseprite, .ase) as SpriteFrames: layers are flattened per frame, tags become animations (forward, reverse, ping-pong, with loop), frame times are kept, slices are stored with pivot and 9-slice border (and as a SpriteSheet when the editor has that class). GDScript only, runs in every build of Godot-Noa.",
+	"install_to": "res://addons/aseprite_import",
+	"addon_dir": "addons/aseprite_import",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"category": "Tools",
+	"tags": ["aseprite", "pixel art", "sprite", "import", "animation", "2d"],
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager.",
+		"After installing, enable the plugin Aseprite Importer in Project Settings > Plugins once. .aseprite and .ase files in the project are then imported as SpriteFrames.",
+		"Written from the public description of the Aseprite file format. No Aseprite code, no third-party code or assets."
+	]
+}

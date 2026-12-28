@@ -51,6 +51,12 @@ public:
 	// A fixed text block (e.g. the package list) that is written into the report. p_project_dir is a filesystem path.
 	static void add_section(const String &p_project_dir, const String &p_name, const String &p_text);
 
+	// True in a project that was converted from Unity (the converter writes unity_import/source_unity_version).
+	// In every other project the module writes nothing: no report, no statistics, and its importers stay idle.
+	static bool is_active();
+	// Writes the file only when its text differs from what is there. Returns true if it wrote.
+	static bool write_if_changed(const String &p_path, const String &p_text);
+
 	static bool is_summary_only();
 	static void flush(bool p_force = false);
 	static void reset_for_tests();

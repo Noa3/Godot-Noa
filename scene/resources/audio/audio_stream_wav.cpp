@@ -1087,8 +1087,10 @@ Ref<AudioStreamWAV> AudioStreamWAV::load_from_buffer(const Vector<uint8_t> &p_st
 		}
 
 		// Move to the start of the next chunk. Note that RIFF requires a padding byte for odd
-		// chunk sizes.
-		file->seek(MIN(file_pos + chunksize + (chunksize & 1), file->get_length() - 1));
+		// chunk sizes. Seeking to the very end is allowed, and it ends the loop. Stopping one byte short of
+		// the end made the loop run once more and read past it, which printed "Reading less data than
+		// requested" twice for every WAV file.
+		file->seek(MIN(file_pos + chunksize + (chunksize & 1), file->get_length()));
 	}
 
 	// Step 2: Apply conversions.

@@ -13,7 +13,7 @@ namespace UnityEngine
         }
 
         // unity_build_scripts.py disables statements that use APIs the compatibility layer does not have so the rest of
-        // a script still compiles. Every such place is a warning here (editor Debugger > Errors), with file and lines.
+        // a script still compiles. Every such place is a warning here (Console dock), with file and lines.
         static bool warned;
         static void WarnAboutDisabledStatements()
         {

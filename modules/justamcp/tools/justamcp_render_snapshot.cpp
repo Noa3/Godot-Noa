@@ -36,6 +36,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/io/resource_uid.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
 
@@ -382,10 +383,27 @@ Dictionary justamcp_render_snapshot(const Dictionary &p_params) {
 	if (Thread::is_main_thread()) {
 		return _fail("render_snapshot refuses to block the main thread.");
 	}
-	const String scene = String(p_params.get("scene", "")).strip_edges();
-	const String script = String(p_params.get("script", "")).strip_edges();
-	if (scene.is_empty() == script.is_empty()) {
-		return MCP_INVALID_PARAMS("Give exactly one of 'script' (res://….gd) or 'scene' (res://….tscn).");
+	String scene = String(p_params.get("scene", "")).strip_edges();
+	String script = String(p_params.get("script", "")).strip_edges();
+	bool from_project_settings = false;
+	if (scene.is_empty() && script.is_empty()) {
+		// Nothing given: run what the project runs, the main scene or else the main script.
+		String main_scene = String(GLOBAL_GET("application/run/main_scene"));
+		if (main_scene.begins_with("uid://")) {
+			const ResourceUID::ID uid = ResourceUID::get_singleton()->text_to_id(main_scene);
+			main_scene = ResourceUID::get_singleton()->has_id(uid) ? ResourceUID::get_singleton()->get_id_path(uid) : String();
+		}
+		if (!main_scene.is_empty()) {
+			scene = main_scene;
+		} else {
+			script = String(GLOBAL_GET("application/run/main_script"));
+		}
+		from_project_settings = true;
+		if (scene.is_empty() && script.is_empty()) {
+			return MCP_INVALID_PARAMS("Give 'script' (res://….gd) or 'scene' (res://….tscn), or set application/run/main_scene or application/run/main_script in the project.");
+		}
+	} else if (!scene.is_empty() && !script.is_empty()) {
+		return MCP_INVALID_PARAMS("Give only one of 'script' (res://….gd) or 'scene' (res://….tscn).");
 	}
 	String check = scene.is_empty() ? justamcp_snapshot_check_project_path(script, "gd") : justamcp_snapshot_check_project_path(scene, "tscn,scn");
 	if (!check.is_empty()) {
@@ -420,9 +438,8 @@ Dictionary justamcp_render_snapshot(const Dictionary &p_params) {
 	const String runner_path = dir + "/runner_" + id + ".gd";
 	const String config_path = dir + "/config_" + id + ".json";
 	const String result_path = dir + "/result_" + id + ".json";
-	const String movie_dir = dir + "/movie_" + id;
 
-	// A script that extends SceneTree/MainLoop is itself the main loop: it runs with --script and the movie writer.
+	// A script that extends SceneTree/MainLoop is itself the main loop: it runs with --script and --still.
 	const bool main_loop_script = scene.is_empty() && justamcp_snapshot_script_is_main_loop(FileAccess::get_file_as_string(script));
 
 	List<String> args;
@@ -441,13 +458,12 @@ Dictionary justamcp_render_snapshot(const Dictionary &p_params) {
 		args.push_back("--rendering-driver");
 		args.push_back(driver);
 	}
-	const int warmup = CLAMP(int(p_params.get("warmup_frames", 30)), 0, 600);
 	if (main_loop_script) {
-		DirAccess::make_dir_recursive_absolute(ps->globalize_path(movie_dir));
-		args.push_back("--write-movie");
-		args.push_back(ps->globalize_path(movie_dir + "/frame.png"));
+		// --still renders until the renderer reports nothing pending, keeps the last frame and writes the PNG.
+		args.push_back("--still");
+		args.push_back(ps->globalize_path(output));
 		args.push_back("--quit-after");
-		args.push_back(itos(frame + warmup));
+		args.push_back(itos(frame));
 		args.push_back("--script");
 		args.push_back(script);
 	} else {
@@ -497,26 +513,6 @@ Dictionary justamcp_render_snapshot(const Dictionary &p_params) {
 	_drain_pipe(err_pipe, log);
 	const int exit_code = timed_out ? -1 : OS::get_singleton()->get_process_exit_code(pid);
 
-	// Movie mode: keep the last frame.
-	if (main_loop_script) {
-		Ref<DirAccess> d = DirAccess::open(movie_dir);
-		String last;
-		if (d.is_valid()) {
-			for (const String &f : d->get_files()) {
-				if (f.get_extension() == "png" && f > last) {
-					last = f;
-				}
-			}
-			if (!last.is_empty()) {
-				d->copy(movie_dir + "/" + last, output);
-			}
-			for (const String &f : d->get_files()) {
-				d->remove(f);
-			}
-		}
-		DirAccess::remove_absolute(ps->globalize_path(movie_dir));
-	}
-
 	const Dictionary result = _read_json(result_path);
 	DirAccess::remove_absolute(ps->globalize_path(runner_path));
 	DirAccess::remove_absolute(ps->globalize_path(config_path));
@@ -541,6 +537,7 @@ Dictionary justamcp_render_snapshot(const Dictionary &p_params) {
 	res["timed_out"] = timed_out;
 	res["duration_ms"] = int64_t(OS::get_singleton()->get_ticks_msec() - started);
 	res["mode"] = main_loop_script ? "main_loop_script" : "runner";
+	res["from_project_settings"] = from_project_settings;
 	res["errors"] = errors;
 	res["warnings"] = warnings;
 	res["error_count"] = errors.size();
@@ -551,8 +548,8 @@ Dictionary justamcp_render_snapshot(const Dictionary &p_params) {
 		}
 	}
 	if (main_loop_script) {
-		res["shaders_ready"] = Variant();
-		res["note"] = "The script is the main loop itself, so shader readiness could not be checked: the last frame after " + itos(warmup) + " warm-up frames was used.";
+		// The engine waits for the renderer itself and warns when it gave up.
+		res["shaders_ready"] = !log.contains("still reported pending shaders");
 	}
 	const bool created = FileAccess::exists(output) && (main_loop_script || bool(result.get("ok", false)));
 	res["image_created"] = created;
@@ -569,7 +566,7 @@ Dictionary justamcp_render_snapshot(const Dictionary &p_params) {
 		failure = "No picture within " + itos(timeout_ms) + " ms (timeout). Raise timeout_ms or lower frame/time_sec.";
 	} else if (!result.is_empty() && !String(result.get("error", "")).is_empty()) {
 		failure = String(result["error"]);
-	} else if (log.contains("Unable to create DisplayServer") || log.contains("Can't create the window") || log.contains("Failed to create") || log.contains("No suitable GPU")) {
+	} else if (log.contains("has no image yet") || log.contains("Unable to create DisplayServer") || log.contains("Can't create the window") || log.contains("Failed to create") || log.contains("No suitable GPU")) {
 		failure = "No display or GPU available for rendering in this environment (the headless mode draws nothing).";
 	} else if (errors.size() > 0) {
 		failure = "The process ended without a picture; the first error was: " + String(Dictionary(errors[0]).get("message", ""));

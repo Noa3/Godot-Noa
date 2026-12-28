@@ -45,6 +45,7 @@ public:
 	static constexpr const char *OPTION_LEVEL = "godot_noa/compress_files_level";
 	static constexpr const char *OPTION_CACHE = "godot_noa/compress_files_cache";
 	static constexpr const char *OPTION_EXCLUDE = "godot_noa/compress_files_exclude";
+	static constexpr const char *OPTION_TEXTURE_TRANSFORM = "godot_noa/compress_files_texture_transform";
 
 protected:
 	String get_name() const override { return "GodotNoaCompressFiles"; }

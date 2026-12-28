@@ -65,19 +65,82 @@ oder versehentlichem Teilen der Datei), keinen gezielten Angriff.
 Alte Presets mit Klartext-Schlüssel werden beim nächsten Speichern
 automatisch migriert.
 
+Schritt 1 und 2 wurden in der Cloud auf einem echten Linux-Build von aktuellem
+master geprüft (Editor + Export-Template selbst gebaut, Export mit und ohne
+Schutz, Export mit auf Null gesetztem Schlüssel schlägt beim Start fehl wie
+erwartet). Details und das Build-Rezept stehen in der Projekt-Erinnerung
+(`build-schutz-export.md`), nicht in diesem Dokument.
+
+## Schritt 4: Manipulationserkennung der PCK
+
+Gleiches Marker-Prinzip wie Schritt 1, aber für ein 32-Byte SHA-256 statt für
+den Schlüssel: `core/io/pck_integrity_markers.h` definiert eigene Marker,
+`core/core_builders.py` legt beim Bauen ein nullgefülltes 32-Byte-Feld
+(`pck_integrity_hash`) dazwischen ab.
+
+Beim Export (neue Export-Option `binary_format/auto_detect_tamper`,
+Standard: **aus**) berechnet `EditorExportPlatformPC::_patch_pck_integrity_hash()`
+den SHA-256 der bereits geschriebenen `.pck`-Datei und schreibt ihn in diesen
+Marker-Block der exportierten Binärdatei.
+
+Beim Spielstart prüft `ProjectSettings::_load_resource_pack()`
+(`core/config/project_settings.cpp`) diesen Hash gegen die tatsächlich
+geladene `.pck`-Datei — aber nur, wenn das Feld nicht nullgefüllt ist. Für
+jeden anderen Build (der Normalfall) ist das ein einzelner Vergleich mit
+32 Nullbytes, sonst passiert nichts. Stimmt der Hash nicht überein, meldet
+die Engine das klar und beendet sich sofort (`exit()`, da das sehr früh im
+Start passiert, bevor die meisten Engine-Systeme existieren — dabei können
+harmlose "Pages in use"-Meldungen von PagedAllocator erscheinen, weil der
+normale Aufräumweg übersprungen wird; das Spiel selbst läuft in diesem Fall
+nicht an, das ist beabsichtigt).
+
+Grenzen:
+- Nur eine **separate** `.pck`-Datei neben der ausführbaren Datei
+  (`binary_format/embed_pck=false`, der Standard). Mit eingebettetem PCK
+  (`embed_pck=true`) wird **nichts** geprüft oder gepatcht (der Hash müsste
+  dann seinen eigenen Speicherort in derselben Datei ausschließen, das macht
+  diese erste Version nicht) — mit Warnung im Export-Log.
+- Das ist Manipulations**erkennung**, keine -verhinderung: Wer den Hash
+  ebenfalls neu berechnet und patcht, kommt daran vorbei. Nie als unknackbar
+  bezeichnen.
+- Nicht für Projekte geeignet, die Inhalte nachträglich durch Ersetzen der
+  `.pck`-Datei ausliefern (eigene DLC/Patches direkt über die Haupt-PCK) —
+  das Spiel würde die neue Datei dann als manipuliert ablehnen. Godots
+  eigenes PCK-Nachladen (`ProjectSettings.load_resource_pack()`, z. B. für
+  wöchentliche Updates oder Inhalte, die erst bei Bedarf geladen werden)
+  ist davon **nicht** betroffen: geprüft wird ausschließlich die
+  Haupt-`.pck`, die beim Start automatisch geladen wird; ein später per
+  Skript nachgeladenes Zusatz-Paket wird nie gehasht oder geprüft.
+  Mit echtem Build geprüft: Haupt-PCK mit aktivierter Prüfung + ein
+  separates, nicht geprüftes Zusatz-Paket, das zur Laufzeit per
+  `ProjectSettings.load_resource_pack()` nachgeladen wird — lädt und liest
+  sich normal, keine Störung durch die Manipulationserkennung.
+- Das stoppt nur beiläufige Veränderungen an der `.pck`-Datei. Wer bereit
+  ist, auch die ausführbare Datei selbst zu patchen, kann den erwarteten
+  Hash dort ebenso ändern und kommt daran vorbei — siehe auch der Hinweis
+  oben, dass das keine Verhinderung ist.
+- Mit echtem Build getestet (siehe unten): korrektes PCK startet normal,
+  manipuliertes PCK (ein Bit geändert) verweigert den Start mit klarer
+  Meldung, Feature aus = keine Änderung am bisherigen Verhalten.
+
 ## Offene Folgeschritte (laut Empfehlung, noch nicht begonnen)
 
 3. Optionale Umbenennung von GDScript-Bezeichnern mit Ausschlussliste
    (Signale, Gruppen, Szenen, RPC) und Mapping-Datei für Absturzberichte.
-4. Manipulationserkennung der PCK.
+   Kommt zuletzt, weil es bestehende Spiele brechen kann (Noas Vorgabe);
+   braucht erst einen kurzen Vorschlag.
 5. Symbole entfernen / Linker-Optimierung für Rust/C++-Extensions beim Export.
 
 ## Testen
 
-Dieser Thread kann keinen Godot-Build selbst kompilieren. Vor dem Mergen
-sollte jemand mit Build-Zugriff (PC-Test-Thread) mindestens:
+Schritte 1, 2 und 4 wurden in dieser Cloud-Umgebung mit einem echten,
+selbst gebauten Linux-Editor + Export-Template von aktuellem master geprüft
+(siehe `build-schutz-export.md` für das genaue Rezept). Vor dem produktiven
+Einsatz zusätzlich auf dem PC-Test-Thread sinnvoll:
 
 1. Editor bauen, Export-Dialog öffnen, "Generate & Protect" klicken, exportieren.
 2. Exportiertes Spiel mit verschlüsselter PCK tatsächlich starten lassen.
 3. Export ohne "Generate & Protect" (alter Weg mit eigenem Template +
    `SCRIPT_AES256_ENCRYPTION_KEY`) weiterhin prüfen — darf nicht kaputtgehen.
+4. Export mit Manipulationserkennung, danach die `.pck`-Datei von Hand
+   ändern und prüfen, dass das Spiel den Start verweigert.

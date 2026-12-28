@@ -342,6 +342,12 @@ Node *EditorAutoloadSettings::_create_autoload(const String &p_path) {
 
 		Ref<Script> scr = res;
 		if (scr.is_valid()) {
+			if (!scr->is_script_valid() && ProjectSettings::get_singleton()->has_setting("unity_import/source_unity_version")) {
+				// An imported Unity project: its C# project is not built before the first Build or Run, so the
+				// autoload of the UnityEngine layer cannot compile yet. That is expected, not a failure.
+				print_line(vformat("Unity import: autoload '%s' is created after the first Build or Run of the C# project.", p_path));
+				return nullptr;
+			}
 			ERR_FAIL_COND_V_MSG(!scr->is_script_valid(), nullptr, vformat("Failed to create an autoload, script '%s' is not compiling.", p_path));
 
 			StringName ibt = scr->get_instance_base_type();

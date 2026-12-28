@@ -49,6 +49,9 @@ String ResourceImporterUnityScene::get_visible_name() const {
 }
 
 void ResourceImporterUnityScene::get_recognized_extensions(List<String> *p_extensions) const {
+	if (!UnityImportReport::is_active()) {
+		return; // Ordinary Godot projects are left alone.
+	}
 	p_extensions->push_back("unity");
 	p_extensions->push_back("prefab");
 }
@@ -95,6 +98,9 @@ String ResourceImporterUnityMaterial::get_visible_name() const {
 }
 
 void ResourceImporterUnityMaterial::get_recognized_extensions(List<String> *p_extensions) const {
+	if (!UnityImportReport::is_active()) {
+		return;
+	}
 	p_extensions->push_back("mat");
 }
 
@@ -132,6 +138,9 @@ String ResourceImporterUnityAsset::get_visible_name() const {
 }
 
 void ResourceImporterUnityAsset::get_recognized_extensions(List<String> *p_extensions) const {
+	if (!UnityImportReport::is_active()) {
+		return;
+	}
 	p_extensions->push_back("asset");
 }
 
@@ -179,6 +188,9 @@ String ResourceImporterUnityAudioMixer::get_visible_name() const {
 }
 
 void ResourceImporterUnityAudioMixer::get_recognized_extensions(List<String> *p_extensions) const {
+	if (!UnityImportReport::is_active()) {
+		return;
+	}
 	p_extensions->push_back("mixer");
 }
 

@@ -73,10 +73,14 @@ public:
 private:
 	static const int MAX_VISITED_FILES = 200000;
 	static const int64_t MAX_TEXT_RESOURCE_SIZE = 64 * 1024 * 1024;
+	static const int MAX_IMPORT_FILES = 5000;
 
 	struct Scan;
 	static void _walk(const String &p_dir, const String &p_rel, Scan &r_scan);
 	static void _check_project_file(const String &p_project_path, Result &r_result);
 	static void _check_gdextension(const String &p_project_path, const String &p_rel_path, Result &r_result);
+	static void _check_csharp(const Scan &p_scan, Result &r_result);
+	static void _check_import_files(const Scan &p_scan, Result &r_result);
+	static void _check_export_templates(const String &p_project_path, Result &r_result);
 	static void _collect_classes(const String &p_file, const String &p_rel_path, Scan &r_scan);
 };

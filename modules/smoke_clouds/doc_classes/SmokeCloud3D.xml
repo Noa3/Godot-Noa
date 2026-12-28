@@ -9,7 +9,8 @@
 		The smoke is a 3D grid in memory, ray-marched in a shader and blended over the scene. It ends at the scene depth, so floors, walls and objects stay in front of it or inside it as they should, and it looks right when the camera is inside. It works in the Forward+, Mobile and Compatibility renderers.
 		[b]Note:[/b] The box of the cloud ([member size]) is fixed when the cloud starts, around the position of the node. Rotation and scale of the node are ignored.
 		[b]Note:[/b] The cloud does not run in the editor.
-		[b]Note:[/b] The smoke does not dim the light that reaches things behind it. Compatibility cannot read the shadow maps of lights: there the smoke is lit without them (the smoke still shades itself).
+		The edge of the cloud is made of lumps of different size with loose wisps ([member edge_roughness]), a thin layer creeps out along the floor ([member base_spread]), and the smoke dims the light on the surfaces in it and behind it, so a cloud casts a shadow on the floor ([member surface_shadow]).
+		[b]Note:[/b] Compatibility cannot read the shadow maps of lights: there the smoke is lit without them (the smoke still shades itself).
 	</description>
 	<tutorials>
 	</tutorials>
@@ -64,6 +65,9 @@
 		<member name="auto_start" type="bool" setter="set_auto_start" getter="get_auto_start" default="true">
 			Starts the cloud when the node is ready (in the running game).
 		</member>
+		<member name="base_spread" type="float" setter="set_base_spread" getter="get_base_spread" default="0.5">
+			How much of a thin layer of smoke creeps out along the floor around the foot of the cloud, so that the cloud does not stand on the ground like an object. Used only when there is a floor under the cloud. [code]0[/code] switches it off.
+		</member>
 		<member name="billows" type="float" setter="set_billows" getter="get_billows" default="0.45">
 			How much the rolling billows thin out the inside of the cloud. [code]0[/code] gives an even density inside, higher values give a more structured cloud with darker and lighter parts.
 		</member>
@@ -78,6 +82,9 @@
 		</member>
 		<member name="density" type="float" setter="set_density" getter="get_density" default="2.5">
 			How thick the smoke is, per meter, where it is full. With [code]2.5[/code] about one meter hides almost everything behind it.
+		</member>
+		<member name="edge_roughness" type="float" setter="set_edge_roughness" getter="get_edge_roughness" default="0.6">
+			How rough the outline of the cloud is: lumps of different size and thin wisps that come loose at the edge and at the top. [code]0[/code] gives the smooth outline of earlier versions. The detail costs little, because it is worked out only at the edge.
 		</member>
 		<member name="emit_time" type="float" setter="set_emit_time" getter="get_emit_time" default="2.0">
 			Time the cloud needs to reach its full size. It grows quickly at first and slows down.
@@ -129,6 +136,9 @@
 		</member>
 		<member name="sun_glow" type="float" setter="set_sun_glow" getter="get_sun_glow" default="1.0">
 			Strength of the strongest [DirectionalLight3D] in the smoke.
+		</member>
+		<member name="surface_shadow" type="float" setter="set_surface_shadow" getter="get_surface_shadow" default="0.8">
+			How much the smoke dims the light that reaches surfaces inside it and behind it: the sun and the lamps are weakened by the smoke between them and the surface, so the cloud casts a shadow on the floor and a lamp behind the cloud lights the ground less. [code]0[/code] switches it off. The shadow ends softly at the edge of the box drawn around the cloud.
 		</member>
 		<member name="use_shadow_maps" type="bool" setter="set_use_shadow_maps" getter="get_use_shadow_maps" default="true">
 			Turns the lookup of shadow maps off for this cloud (Forward+ and Mobile), which saves time. Same as turning [member receive_shadows] off.

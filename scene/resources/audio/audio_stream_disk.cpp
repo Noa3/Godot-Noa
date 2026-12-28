@@ -32,6 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
+#include "core/io/file_access_pack.h"
 #include "core/object/class_db.h"
 
 AudioDiskStreamer *AudioDiskStreamer::singleton = nullptr;
@@ -44,6 +45,11 @@ static thread_local bool realtime_thread = false;
 // ---------------------------------------------------------------------------------------------------------------
 // AudioStreamDiskFile
 // ---------------------------------------------------------------------------------------------------------------
+
+bool AudioStreamDiskFile::needs_memory_copy(const String &p_path) {
+	PackedData *packed = PackedData::get_singleton();
+	return packed && packed->is_file_encrypted(p_path);
+}
 
 Ref<Resource> ResourceFormatLoaderAudioStreamDiskFile::load(const String &p_path, const String &p_original_path, Error *r_error, bool p_use_sub_threads, float *r_progress, CacheMode p_cache_mode) {
 	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);

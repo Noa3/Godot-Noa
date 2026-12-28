@@ -288,12 +288,18 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 				case RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL:
 				case RSE::VIEWPORT_SCALING_3D_MODE_FSR:
 				case RSE::VIEWPORT_SCALING_3D_MODE_FSR2:
-				case RSE::VIEWPORT_SCALING_3D_MODE_FSR3:
+					// Keep truncating, as in Godot 4.8, so existing projects render at the same internal size.
+					target_width = p_viewport->size.width;
+					target_height = p_viewport->size.height;
+					render_width = MAX(target_width * scaling_3d_scale, 1.0); // target_width / (target_width * scaling)
+					render_height = MAX(target_height * scaling_3d_scale, 1.0);
+					break;
+				case RSE::VIEWPORT_SCALING_3D_MODE_FSR3: // New in GodotN: no 4.8 behaviour to keep, rounds up like DLSS.
 				case RSE::VIEWPORT_SCALING_3D_MODE_DLSS:
 				case RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN:
 					target_width = p_viewport->size.width;
 					target_height = p_viewport->size.height;
-					render_width = MAX(ceilf((float)target_width * scaling_3d_scale), 1.0); // target_width / (target_width * scaling)
+					render_width = MAX(ceilf((float)target_width * scaling_3d_scale), 1.0);
 					render_height = MAX(ceilf((float)target_height * scaling_3d_scale), 1.0);
 					break;
 				case RSE::VIEWPORT_SCALING_3D_MODE_OFF:
@@ -894,6 +900,11 @@ void RendererViewport::draw_viewports(bool p_swap_buffers) {
 
 	GodotProfileZoneGrouped(_profile_zone, "render viewports");
 
+	// Resizes that waited for this frame. A size that was set and set back in the meantime is gone by now.
+	for (Viewport *viewport : active_viewports) {
+		_viewport_apply_pending_size(viewport);
+	}
+
 	//determine what is visible
 	draw_viewports_pass++;
 
@@ -1110,6 +1121,8 @@ void RendererViewport::viewport_set_use_xr(RID p_viewport, bool p_use_xr) {
 		return;
 	}
 
+	_viewport_apply_pending_size(viewport);
+
 	viewport->use_xr = p_use_xr;
 
 	// Re-configure the 3D render buffers when disabling XR. They'll get
@@ -1237,17 +1250,46 @@ void RendererViewport::viewport_set_size(RID p_viewport, int p_width, int p_heig
 	_viewport_set_size(viewport, p_width, p_height, p_view_count);
 }
 
-void RendererViewport::_viewport_set_size(Viewport *p_viewport, int p_width, int p_height, uint32_t p_view_count) {
-	Size2i new_size(p_width, p_height);
-	if (p_viewport->size != new_size || p_viewport->view_count != p_view_count) {
-		p_viewport->size = new_size;
+void RendererViewport::_viewport_apply_size(Viewport *p_viewport, const Size2i &p_size, uint32_t p_view_count) {
+	p_viewport->size_pending = false;
+	if (p_viewport->size != p_size || p_viewport->view_count != p_view_count) {
+		p_viewport->size = p_size;
 		p_viewport->view_count = p_view_count;
 
-		RSG::texture_storage->render_target_set_size(p_viewport->render_target, p_width, p_height, p_view_count);
+		RSG::texture_storage->render_target_set_size(p_viewport->render_target, p_size.width, p_size.height, p_view_count);
 		_configure_3d_render_buffers(p_viewport);
 
 		p_viewport->occlusion_buffer_dirty = true;
 	}
+}
+
+void RendererViewport::_viewport_apply_pending_size(Viewport *p_viewport) {
+	if (p_viewport->size_pending) {
+		_viewport_apply_size(p_viewport, p_viewport->pending_size, p_viewport->pending_view_count);
+	}
+}
+
+void RendererViewport::_viewport_set_size(Viewport *p_viewport, int p_width, int p_height, uint32_t p_view_count) {
+	const Size2i new_size(p_width, p_height);
+
+	// Only a viewport that already has buffers, is not shown in a window and is not XR can wait. Everything
+	// else (first allocation, freeing at size 0, windows) is applied at once, as before.
+	const bool can_wait = !p_viewport->use_xr && p_viewport->viewport_to_screen == DisplayServerEnums::INVALID_WINDOW_ID &&
+			p_viewport->size.x > 0 && p_viewport->size.y > 0 && new_size.x > 0 && new_size.y > 0;
+	if (!can_wait) {
+		_viewport_apply_size(p_viewport, new_size, p_view_count);
+		return;
+	}
+
+	if (p_viewport->size == new_size && p_viewport->view_count == p_view_count) {
+		// Back to what the render target has: nothing to do.
+		p_viewport->size_pending = false;
+		return;
+	}
+
+	p_viewport->size_pending = true;
+	p_viewport->pending_size = new_size;
+	p_viewport->pending_view_count = p_view_count;
 }
 
 bool RendererViewport::_viewport_requires_motion_vectors(Viewport *p_viewport) {
@@ -1288,6 +1330,8 @@ void RendererViewport::viewport_set_clear_mode(RID p_viewport, RSE::ViewportClea
 void RendererViewport::viewport_attach_to_screen(RID p_viewport, const Rect2 &p_rect, DisplayServerEnums::WindowID p_screen) {
 	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
 	ERR_FAIL_NULL(viewport);
+
+	_viewport_apply_pending_size(viewport);
 
 	if (p_screen != DisplayServerEnums::INVALID_WINDOW_ID) {
 		// If using OpenGL we can optimize this operation by rendering directly to system_fbo

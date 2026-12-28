@@ -1172,6 +1172,11 @@ GI::SDFGI::~SDFGI() {
 		RD::get_singleton()->free_rid(bblight_proxy_buffer);
 	}
 #endif
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+	if (bblight_rt_lights_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(bblight_rt_lights_buffer);
+	}
+#endif
 
 	RD::get_singleton()->free_rid(render_albedo);
 	RD::get_singleton()->free_rid(render_emission);
@@ -1405,9 +1410,12 @@ bool GI::SDFGI::bblight_rt_prepare(RID &r_scene_set, RID &r_bindless_set, bool &
 		return false;
 	}
 
-	// The lights of the outermost cascade hold all of them (the others only keep those that reach their bounds).
-	const uint32_t last = cascades.size() - 1;
-	const RID lights_buffer = cascades[last].lights_buffer;
+	// All lights that reach the outermost cascade, whatever their maximum cascade is (the light lists of the cascades leave out the lights that only matter
+	// in the finer ones, so with four cascades, the default, the list of the last one holds no positional light at all).
+	const RID lights_buffer = bblight_rt_lights_buffer;
+	if (lights_buffer.is_null()) {
+		return false;
+	}
 	RID shader_rid = s.integrate_rt.version_get_shader(s.integrate_rt_shader, 0);
 	const bool set_valid = s.integrate_rt_set.is_valid() && rd->uniform_set_is_valid(s.integrate_rt_set);
 	if (!set_valid || s.integrate_rt_set_tlas != info.tlas || s.integrate_rt_set_geometry != info.geometry_buffer || s.integrate_rt_set_materials != info.material_buffer || s.integrate_rt_set_lights != lights_buffer) {
@@ -1437,7 +1445,7 @@ bool GI::SDFGI::bblight_rt_prepare(RID &r_scene_set, RID &r_bindless_set, bool &
 	r_scene_set = s.integrate_rt_set;
 	r_bindless_set = s.integrate_rt_bindless_set;
 	r_direct = direct;
-	r_light_count = uint32_t(cascade_dynamic_light_count[last]);
+	r_light_count = bblight_rt_light_count;
 	if (r_scene_set.is_valid() && !bblight_rt_reported) {
 		bblight_rt_reported = true;
 		print_verbose("BBLight: the SDFGI probe rays are traced against the scene acceleration structure.");
@@ -2976,158 +2984,182 @@ void GI::SDFGI::pre_process_gi(const Transform3D &p_transform, RenderDataRD *p_r
 	RD::get_singleton()->buffer_update(gi->sdfgi_ubo, 0, sizeof(SDFGIData), &sdfgi_data);
 
 	/* Update dynamic lights in SDFGI cascades */
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+	if (!bblight_rt_lights_buffer.is_valid()) {
+		bblight_rt_lights_buffer = RD::get_singleton()->storage_buffer_create(sizeof(SDFGIShader::Light) * SDFGI::MAX_DYNAMIC_LIGHTS);
+	}
+#endif
 
 	for (uint32_t i = 0; i < cascades.size(); i++) {
 		SDFGI::Cascade &cascade = cascades[i];
 
-		SDFGIShader::Light lights[SDFGI::MAX_DYNAMIC_LIGHTS];
-		uint32_t idx = 0;
-		for (uint32_t j = 0; j < (uint32_t)p_render_data->sdfgi_update_data->directional_lights->size(); j++) {
-			if (idx == SDFGI::MAX_DYNAMIC_LIGHTS) {
-				break;
-			}
-
-			RID light_instance = p_render_data->sdfgi_update_data->directional_lights->get(j);
-			ERR_CONTINUE(!light_storage->owns_light_instance(light_instance));
-
-			RID light = light_storage->light_instance_get_base_light(light_instance);
-			Transform3D light_transform = light_storage->light_instance_get_base_transform(light_instance);
-
-			if (RSG::light_storage->light_directional_get_sky_mode(light) == RSE::LIGHT_DIRECTIONAL_SKY_MODE_SKY_ONLY) {
-				continue;
-			}
-
-			Vector3 dir = -light_transform.basis.get_column(Vector3::AXIS_Z);
-			dir.y *= y_mult;
-			dir.normalize();
-			lights[idx].direction[0] = dir.x;
-			lights[idx].direction[1] = dir.y;
-			lights[idx].direction[2] = dir.z;
-			Color color = RSG::light_storage->light_get_color(light);
-			color = color.srgb_to_linear();
-			lights[idx].color[0] = color.r;
-			lights[idx].color[1] = color.g;
-			lights[idx].color[2] = color.b;
-			lights[idx].type = RSE::LIGHT_DIRECTIONAL;
-			lights[idx].energy = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_ENERGY) * RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
-			if (RendererSceneRenderRD::get_singleton()->is_using_physical_light_units()) {
-				lights[idx].energy *= RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INTENSITY);
-			}
-
-			if (p_render_data->camera_attributes.is_valid()) {
-				lights[idx].energy *= RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
-			}
-
-			lights[idx].has_shadow = RSG::light_storage->light_has_shadow(light);
-
-			idx++;
-		}
-
-		AABB cascade_aabb;
-		cascade_aabb.position = Vector3((Vector3i(1, 1, 1) * -int32_t(cascade_size >> 1) + cascade.position)) * cascade.cell_size;
-		cascade_aabb.size = Vector3(1, 1, 1) * cascade_size * cascade.cell_size;
-
-		for (uint32_t j = 0; j < p_render_data->sdfgi_update_data->positional_light_count; j++) {
-			if (idx == SDFGI::MAX_DYNAMIC_LIGHTS) {
-				break;
-			}
-
-			RID light_instance = p_render_data->sdfgi_update_data->positional_light_instances[j];
-			ERR_CONTINUE(!light_storage->owns_light_instance(light_instance));
-
-			RID light = light_storage->light_instance_get_base_light(light_instance);
-			AABB light_aabb = light_storage->light_instance_get_base_aabb(light_instance);
-			Transform3D light_transform = light_storage->light_instance_get_base_transform(light_instance);
-
-			uint32_t max_sdfgi_cascade = RSG::light_storage->light_get_max_sdfgi_cascade(light);
-			if (i > max_sdfgi_cascade) {
-				continue;
-			}
-
-			if (!cascade_aabb.intersects(light_aabb)) {
-				continue;
-			}
-
-			Vector3 dir = -light_transform.basis.get_column(Vector3::AXIS_Z);
-			Vector2 area_size = RSG::light_storage->light_area_get_size(light);
-			//faster to not do this here
-			//dir.y *= y_mult;
-			//dir.normalize();
-			lights[idx].direction[0] = dir.x;
-			lights[idx].direction[1] = dir.y;
-			lights[idx].direction[2] = dir.z;
-			Vector3 pos = light_transform.origin;
-			pos.y *= y_mult;
-			lights[idx].position[0] = pos.x;
-			lights[idx].position[1] = pos.y;
-			lights[idx].position[2] = pos.z;
-			Color color = RSG::light_storage->light_get_color(light);
-			color = color.srgb_to_linear();
-			lights[idx].color[0] = color.r;
-			lights[idx].color[1] = color.g;
-			lights[idx].color[2] = color.b;
-			lights[idx].type = RSG::light_storage->light_get_type(light);
-
-			lights[idx].energy = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_ENERGY) * RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
-			if (RendererSceneRenderRD::get_singleton()->is_using_physical_light_units()) {
-				lights[idx].energy *= RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INTENSITY);
-
-				// Convert from Luminous Power to Luminous Intensity
-				if (lights[idx].type == RSE::LIGHT_OMNI) {
-					lights[idx].energy *= 1.0 / (Math::PI * 4.0);
-				} else if (lights[idx].type == RSE::LIGHT_AREA) {
-					lights[idx].energy *= 1.0 / (Math::PI * 2.0);
-				} else if (lights[idx].type == RSE::LIGHT_SPOT) {
-					// Spot Lights are not physically accurate, Luminous Intensity should change in relation to the cone angle.
-					// We make this assumption to keep them easy to control.
-					lights[idx].energy *= 1.0 / Math::PI;
+		// Pass 0 fills the light list of the cascade; for the outermost cascade pass 1 fills the list of the RT probe rays.
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+		const int pass_count = (i + 1 == cascades.size()) ? 2 : 1;
+#else
+		const int pass_count = 1;
+#endif
+		for (int pass = 0; pass < pass_count; pass++) {
+			SDFGIShader::Light lights[SDFGI::MAX_DYNAMIC_LIGHTS];
+			uint32_t idx = 0;
+			for (uint32_t j = 0; j < (uint32_t)p_render_data->sdfgi_update_data->directional_lights->size(); j++) {
+				if (idx == SDFGI::MAX_DYNAMIC_LIGHTS) {
+					break;
 				}
-			}
 
-			if (p_render_data->camera_attributes.is_valid()) {
-				lights[idx].energy *= RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
-			}
+				RID light_instance = p_render_data->sdfgi_update_data->directional_lights->get(j);
+				ERR_CONTINUE(!light_storage->owns_light_instance(light_instance));
 
-			lights[idx].has_shadow = RSG::light_storage->light_has_shadow(light);
-			lights[idx].attenuation = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_ATTENUATION);
-			lights[idx].radius = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_RANGE);
-			lights[idx].cos_spot_angle = Math::cos(Math::deg_to_rad(RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_SPOT_ANGLE)));
-			lights[idx].inv_spot_attenuation = 1.0f / RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_SPOT_ATTENUATION);
+				RID light = light_storage->light_instance_get_base_light(light_instance);
+				Transform3D light_transform = light_storage->light_instance_get_base_transform(light_instance);
 
-			if (lights[idx].type == RSE::LIGHT_AREA) {
-				Vector3 area_vec_a = light_transform.basis.get_column(0).normalized() * area_size.x;
-				Vector3 area_vec_b = light_transform.basis.get_column(1).normalized() * area_size.y;
-				Rect2 proj_rect = texture_storage->area_light_atlas_get_texture_rect(RSG::light_storage->light_area_get_texture(light));
-				lights[idx].area_width[0] = area_vec_a.x;
-				lights[idx].area_width[1] = area_vec_a.y;
-				lights[idx].area_width[2] = area_vec_a.z;
-				lights[idx].area_height[0] = area_vec_b.x;
-				lights[idx].area_height[1] = area_vec_b.y;
-				lights[idx].area_height[2] = area_vec_b.z;
-				lights[idx].area_projector_rect[0] = proj_rect.position.x;
-				lights[idx].area_projector_rect[1] = proj_rect.position.y;
-				lights[idx].area_projector_rect[2] = proj_rect.size.x;
-				lights[idx].area_projector_rect[3] = proj_rect.size.y;
-
-				Size2i texture_size = proj_rect.size * texture_storage->area_light_atlas_get_size();
-				lights[idx].cos_spot_angle = MIN(Math::floor(Math::log2(MAX(MIN(texture_size.x, texture_size.y), 1.0f))), texture_storage->area_light_atlas_get_mipmaps()) - 1.0f; // max mipmaps
-				lights[idx].inv_spot_attenuation = 1.0f / (lights[idx].radius + area_size.length() / 2.0f); // center range
-
-				if (RSG::light_storage->light_area_get_normalize_energy(light)) {
-					// normalization to make larger lights output same amount of light as smaller lights with same energy
-					float surface_area = area_size.x * area_size.y;
-					lights[idx].energy /= surface_area;
+				if (RSG::light_storage->light_directional_get_sky_mode(light) == RSE::LIGHT_DIRECTIONAL_SKY_MODE_SKY_ONLY) {
+					continue;
 				}
+
+				Vector3 dir = -light_transform.basis.get_column(Vector3::AXIS_Z);
+				dir.y *= y_mult;
+				dir.normalize();
+				lights[idx].direction[0] = dir.x;
+				lights[idx].direction[1] = dir.y;
+				lights[idx].direction[2] = dir.z;
+				Color color = RSG::light_storage->light_get_color(light);
+				color = color.srgb_to_linear();
+				lights[idx].color[0] = color.r;
+				lights[idx].color[1] = color.g;
+				lights[idx].color[2] = color.b;
+				lights[idx].type = RSE::LIGHT_DIRECTIONAL;
+				lights[idx].energy = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_ENERGY) * RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
+				if (RendererSceneRenderRD::get_singleton()->is_using_physical_light_units()) {
+					lights[idx].energy *= RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INTENSITY);
+				}
+
+				if (p_render_data->camera_attributes.is_valid()) {
+					lights[idx].energy *= RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
+				}
+
+				lights[idx].has_shadow = RSG::light_storage->light_has_shadow(light);
+
+				idx++;
 			}
 
-			idx++;
-		}
+			AABB cascade_aabb;
+			cascade_aabb.position = Vector3((Vector3i(1, 1, 1) * -int32_t(cascade_size >> 1) + cascade.position)) * cascade.cell_size;
+			cascade_aabb.size = Vector3(1, 1, 1) * cascade_size * cascade.cell_size;
 
-		if (idx > 0) {
-			RD::get_singleton()->buffer_update(cascade.lights_buffer, 0, idx * sizeof(SDFGIShader::Light), lights);
-		}
+			for (uint32_t j = 0; j < p_render_data->sdfgi_update_data->positional_light_count; j++) {
+				if (idx == SDFGI::MAX_DYNAMIC_LIGHTS) {
+					break;
+				}
 
-		cascade_dynamic_light_count[i] = idx;
+				RID light_instance = p_render_data->sdfgi_update_data->positional_light_instances[j];
+				ERR_CONTINUE(!light_storage->owns_light_instance(light_instance));
+
+				RID light = light_storage->light_instance_get_base_light(light_instance);
+				AABB light_aabb = light_storage->light_instance_get_base_aabb(light_instance);
+				Transform3D light_transform = light_storage->light_instance_get_base_transform(light_instance);
+
+				uint32_t max_sdfgi_cascade = RSG::light_storage->light_get_max_sdfgi_cascade(light);
+				if (pass == 0 && i > max_sdfgi_cascade) {
+					continue;
+				}
+
+				if (!cascade_aabb.intersects(light_aabb)) {
+					continue;
+				}
+
+				Vector3 dir = -light_transform.basis.get_column(Vector3::AXIS_Z);
+				Vector2 area_size = RSG::light_storage->light_area_get_size(light);
+				//faster to not do this here
+				//dir.y *= y_mult;
+				//dir.normalize();
+				lights[idx].direction[0] = dir.x;
+				lights[idx].direction[1] = dir.y;
+				lights[idx].direction[2] = dir.z;
+				Vector3 pos = light_transform.origin;
+				pos.y *= y_mult;
+				lights[idx].position[0] = pos.x;
+				lights[idx].position[1] = pos.y;
+				lights[idx].position[2] = pos.z;
+				Color color = RSG::light_storage->light_get_color(light);
+				color = color.srgb_to_linear();
+				lights[idx].color[0] = color.r;
+				lights[idx].color[1] = color.g;
+				lights[idx].color[2] = color.b;
+				lights[idx].type = RSG::light_storage->light_get_type(light);
+
+				lights[idx].energy = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_ENERGY) * RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
+				if (RendererSceneRenderRD::get_singleton()->is_using_physical_light_units()) {
+					lights[idx].energy *= RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INTENSITY);
+
+					// Convert from Luminous Power to Luminous Intensity
+					if (lights[idx].type == RSE::LIGHT_OMNI) {
+						lights[idx].energy *= 1.0 / (Math::PI * 4.0);
+					} else if (lights[idx].type == RSE::LIGHT_AREA) {
+						lights[idx].energy *= 1.0 / (Math::PI * 2.0);
+					} else if (lights[idx].type == RSE::LIGHT_SPOT) {
+						// Spot Lights are not physically accurate, Luminous Intensity should change in relation to the cone angle.
+						// We make this assumption to keep them easy to control.
+						lights[idx].energy *= 1.0 / Math::PI;
+					}
+				}
+
+				if (p_render_data->camera_attributes.is_valid()) {
+					lights[idx].energy *= RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
+				}
+
+				lights[idx].has_shadow = RSG::light_storage->light_has_shadow(light);
+				lights[idx].attenuation = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_ATTENUATION);
+				lights[idx].radius = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_RANGE);
+				lights[idx].cos_spot_angle = Math::cos(Math::deg_to_rad(RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_SPOT_ANGLE)));
+				lights[idx].inv_spot_attenuation = 1.0f / RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_SPOT_ATTENUATION);
+
+				if (lights[idx].type == RSE::LIGHT_AREA) {
+					Vector3 area_vec_a = light_transform.basis.get_column(0).normalized() * area_size.x;
+					Vector3 area_vec_b = light_transform.basis.get_column(1).normalized() * area_size.y;
+					Rect2 proj_rect = texture_storage->area_light_atlas_get_texture_rect(RSG::light_storage->light_area_get_texture(light));
+					lights[idx].area_width[0] = area_vec_a.x;
+					lights[idx].area_width[1] = area_vec_a.y;
+					lights[idx].area_width[2] = area_vec_a.z;
+					lights[idx].area_height[0] = area_vec_b.x;
+					lights[idx].area_height[1] = area_vec_b.y;
+					lights[idx].area_height[2] = area_vec_b.z;
+					lights[idx].area_projector_rect[0] = proj_rect.position.x;
+					lights[idx].area_projector_rect[1] = proj_rect.position.y;
+					lights[idx].area_projector_rect[2] = proj_rect.size.x;
+					lights[idx].area_projector_rect[3] = proj_rect.size.y;
+
+					Size2i texture_size = proj_rect.size * texture_storage->area_light_atlas_get_size();
+					lights[idx].cos_spot_angle = MIN(Math::floor(Math::log2(MAX(MIN(texture_size.x, texture_size.y), 1.0f))), texture_storage->area_light_atlas_get_mipmaps()) - 1.0f; // max mipmaps
+					lights[idx].inv_spot_attenuation = 1.0f / (lights[idx].radius + area_size.length() / 2.0f); // center range
+
+					if (RSG::light_storage->light_area_get_normalize_energy(light)) {
+						// normalization to make larger lights output same amount of light as smaller lights with same energy
+						float surface_area = area_size.x * area_size.y;
+						lights[idx].energy /= surface_area;
+					}
+				}
+
+				idx++;
+			}
+
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+			if (pass == 1) {
+				// The list of the RT probe rays: every light that reaches the outermost cascade, whatever its maximum cascade is (a light cache of
+				// the coarsest cascade does not need a light that only matters up close, direct shading of an RT hit does).
+				if (idx > 0) {
+					RD::get_singleton()->buffer_update(bblight_rt_lights_buffer, 0, idx * sizeof(SDFGIShader::Light), lights);
+				}
+				bblight_rt_light_count = idx;
+				continue;
+			}
+#endif
+			if (idx > 0) {
+				RD::get_singleton()->buffer_update(cascade.lights_buffer, 0, idx * sizeof(SDFGIShader::Light), lights);
+			}
+
+			cascade_dynamic_light_count[i] = idx;
+		}
 	}
 }
 

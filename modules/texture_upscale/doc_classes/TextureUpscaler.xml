@@ -181,6 +181,9 @@
 		<member name="kind" type="int" setter="set_kind" getter="get_kind" enum="TextureUpscaler.Kind" default="0">
 			What the texture holds. See [enum Kind].
 		</member>
+		<member name="load_source_files" type="bool" setter="set_load_source_files" getter="get_load_source_files" default="false">
+			If [code]true[/code], a path that points to a picture file ([code].png[/code], [code].jpg[/code] and so on) is read from that file itself, not through the resource loader. With the default, an imported picture is taken from its imported texture, which may be compressed with loss. The editor tool turns this on.
+		</member>
 		<member name="max_size" type="int" setter="set_max_size" getter="get_max_size" default="4096">
 			Textures whose result would be larger than this on one side are skipped.
 		</member>

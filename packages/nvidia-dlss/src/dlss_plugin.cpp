@@ -220,12 +220,12 @@ String DLSSPlugin::_get_license_url() const {
 String DLSSPlugin::_get_license_notice() const {
 	return String(
 				   "This game uses NVIDIA DLSS through NVIDIA's NGX SDK, which is under the NVIDIA RTX SDKs License.\n"
-				   "Before you ship, the licence asks you to:\n"
-				   "- show the NVIDIA logo on the splash screen, in the about box and in the credits (the licence says how),\n"
+				   "Before you ship, the license asks you to:\n"
+				   "- show the NVIDIA logo on the splash screen, in the about box and in the credits (the license says how),\n"
 				   "- tell NVIDIA before a commercial release,\n"
 				   "- ship NVIDIA's runtime library only inside your game, and only for systems with an NVIDIA GPU,\n"
 				   "- pass on terms that are at least as protective as NVIDIA's to the people you give the game to.\n"
-				   "NVIDIA may also use screenshots of your game for marketing. Read the full licence: ") +
+				   "NVIDIA may also use screenshots of your game for marketing. Read the full license: ") +
 			_get_license_url();
 }
 
@@ -573,6 +573,8 @@ void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
 		view.reverse_depth = reverse_depth;
 		view.has_exposure = has_exposure;
 		view.ray_reconstruction = use_rr;
+		// One line per created feature, so a test can see which one runs (Super Resolution or Ray Reconstruction).
+		UtilityFunctions::print("DLSS package: created ", use_rr ? "Ray Reconstruction" : "Super Resolution", " feature, ", context->render_size.x, "x", context->render_size.y, " -> ", context->target_size.x, "x", context->target_size.y);
 	}
 
 	TextureRef color = make_resource(p_params.get("color", Variant()), false);

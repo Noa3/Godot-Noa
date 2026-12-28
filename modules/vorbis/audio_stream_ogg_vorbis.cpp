@@ -429,22 +429,44 @@ Ref<AudioStreamPlaybackResampled> AudioStreamOggVorbis::create_disk_decoder() co
 	return Ref<AudioStreamPlaybackResampled>(Object::cast_to<AudioStreamPlaybackResampled>(playback.ptr()));
 }
 
+Ref<OggPacketSequence> AudioStreamOggVorbis::_get_memory_sequence() {
+	MutexLock lock(memory_mutex);
+	if (!memory_checked) {
+		memory_checked = true;
+		const Ref<Resource> file = packet_sequence->get_stream_file();
+		const String path = file.is_valid() ? file->get_path() : String();
+		if (!path.is_empty() && AudioStreamDiskFile::needs_memory_copy(path)) {
+			const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(path);
+			Ref<AudioStreamOggVorbis> parsed = bytes.is_empty() ? Ref<AudioStreamOggVorbis>() : load_from_buffer(bytes);
+			if (parsed.is_valid() && parsed->get_packet_sequence().is_valid()) {
+				WARN_PRINT(vformat("'%s' is in an encrypted PCK, where every open file is decrypted into memory, so it cannot be streamed from disk. It is kept in memory instead.", path));
+				memory_sequence = parsed->get_packet_sequence();
+			}
+		}
+	}
+	return memory_sequence;
+}
+
 Ref<AudioStreamPlayback> AudioStreamOggVorbis::instantiate_playback() {
 	ERR_FAIL_COND_V(packet_sequence.is_null(), nullptr);
 	if (packet_sequence->is_file_backed()) {
-		return AudioStreamPlaybackDisk::create(Ref<AudioStream>(this), this);
+		const Ref<OggPacketSequence> in_memory = _get_memory_sequence();
+		if (in_memory.is_null()) {
+			return AudioStreamPlaybackDisk::create(Ref<AudioStream>(this), this);
+		}
+		return _instantiate_decoder(in_memory);
 	}
 	return _instantiate_decoder();
 }
 
-Ref<AudioStreamPlayback> AudioStreamOggVorbis::_instantiate_decoder() {
+Ref<AudioStreamPlayback> AudioStreamOggVorbis::_instantiate_decoder(const Ref<OggPacketSequence> &p_sequence) {
 	Ref<AudioStreamPlaybackOggVorbis> ovs;
 
 	ERR_FAIL_COND_V(packet_sequence.is_null(), nullptr);
 
 	ovs.instantiate();
 	ovs->vorbis_stream = Ref<AudioStreamOggVorbis>(this);
-	ovs->vorbis_data = packet_sequence;
+	ovs->vorbis_data = p_sequence.is_valid() ? p_sequence : packet_sequence;
 	ovs->frames_mixed = 0;
 	ovs->active = false;
 	ovs->loops = 0;

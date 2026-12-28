@@ -27,7 +27,7 @@ Priorität: A = blockiert den Umstieg, B = spürbar, C = nice to have.
 | Animation Rigging (IK-Ziele ziehen, Constraints, Rig Builder) | `Skeleton3D` + IK-Modifier (4.6), Ziele per Hand als Nodes anlegen | 🟡 | B | **Stufe 1 erledigt**: Modul `ik_posing` (Add IK Handle, ziehbare Griffe, Key IK Handles), siehe `IK_POSING.md`. Offen: Humanoid-Einrichtung, 2D-Rigging/IK |
 | Humanoid-Rig (Avatar, Auto-Konfiguration) | `BoneMap` + `SkeletonProfileHumanoid`, Auto-Mapping per Hand im Import | 🟡 | B | **Stufe 1 erledigt**: Modul `humanoid_setup` (Knopf „Set Up Humanoid“ im Import-Dialog), siehe `HUMANOID_SETUP.md` |
 | Timeline | AnimationPlayer (keine Multi-Track-Timeline über Objekte) | ❌ | B | eigenes Modul `timeline` |
-| Cinemachine | Camera2D/3D, keine Virtual Cameras | ❌ | B | Modul `virtual_camera` (Priorität, Blends, Follow/LookAt) |
+| Cinemachine | Camera2D/3D, keine Virtual Cameras | ✅ 3D | B | Modul `virtual_camera` (Priorität, Blends, Follow/LookAt, Shake); 2D folgt |
 | UI Toolkit / uGUI (Canvas, RectTransform, Anchors) | Control-Nodes | ✅ | – | Doku-Mapping |
 | Input System (Actions, Maps, Rebinding) | InputMap (Aktionen, aber keine Maps, Composites, Interaktionen, Control Schemes) | 🟡 | A | Modul `input_system`, siehe `INPUT.md`. **Altes System (`InputManager`) erledigt**; neues System in Stufen B bis E |
 | Physics (Rigidbody, Collider, Layer-Matrix) | CharacterBody/RigidBody/Area, Layer-Bitmasken | 🟡 | B | Layer-Collision-Matrix im Editor |

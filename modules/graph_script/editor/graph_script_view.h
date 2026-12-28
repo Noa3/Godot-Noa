@@ -41,8 +41,11 @@ class CheckBox;
 class ConfirmationDialog;
 class GraphScriptAddDialog;
 class GraphEdit;
+class GridContainer;
 class ItemList;
 class Label;
+class LineEdit;
+class MenuButton;
 class OptionButton;
 class TextEdit;
 class Timer;
@@ -80,6 +83,12 @@ class GraphScriptView : public VBoxContainer {
 		DIALOG_INSERT,
 	};
 	DialogMode dialog_mode = DIALOG_EDIT;
+	enum NewKind {
+		NEW_FUNCTION,
+		NEW_VARIABLE,
+	};
+	NewKind new_kind = NEW_FUNCTION;
+	String select_after_reload; // Function to show after the next reload (a function just created).
 
 	Label *path_label = nullptr;
 	OptionButton *function_picker = nullptr;
@@ -96,7 +105,19 @@ class GraphScriptView : public VBoxContainer {
 	Button *undo_button = nullptr;
 	Button *redo_button = nullptr;
 	Button *add_button = nullptr;
+	MenuButton *new_button = nullptr;
 	CheckBox *fold_check = nullptr;
+	// "New Function" / "New Variable" dialog. The rows that do not apply are hidden.
+	ConfirmationDialog *new_dialog = nullptr;
+	LineEdit *new_name_edit = nullptr;
+	LineEdit *new_type_edit = nullptr; // Variable type or function return type.
+	Label *new_type_label = nullptr;
+	LineEdit *new_parameters_edit = nullptr;
+	Label *new_parameters_label = nullptr;
+	LineEdit *new_value_edit = nullptr;
+	Label *new_value_label = nullptr;
+	CheckBox *new_export_check = nullptr;
+	Label *new_error_label = nullptr;
 	GraphScriptAddDialog *add_dialog = nullptr;
 	// Set when the Add menu was opened by pulling a wire into empty space: the node the wire
 	// came from. Value wires insert a statement that uses the value, flow wires insert after
@@ -152,6 +173,8 @@ class GraphScriptView : public VBoxContainer {
 	void _edit_code();
 	void _code_dialog_confirmed();
 	void _add_pressed();
+	void _new_menu_pressed(int p_id);
+	void _new_confirmed();
 	void _add_picked(const String &p_code, bool p_custom);
 	void _add_for_wire(int p_node, int p_port);
 	void _insert_code(const String &p_code);

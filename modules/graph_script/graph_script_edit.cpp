@@ -746,7 +746,7 @@ bool GraphScriptEdit::move_statement(const String &p_source, const GraphScriptFu
 	return false;
 }
 
-bool GraphScriptEdit::check_change(const String &p_source, const GraphScriptChange &p_change, String &r_new_source, String &r_error) {
+bool GraphScriptEdit::check_change(const String &p_source, const GraphScriptChange &p_change, String &r_new_source, String &r_error, Addition p_addition, const String &p_added_name) {
 	String first_error;
 	if (count_parse_errors(p_source, &first_error) > 0) {
 		r_error = vformat(TTR("The script has errors (%s). Fix them in the code first."), first_error);
@@ -784,7 +784,9 @@ bool GraphScriptEdit::check_change(const String &p_source, const GraphScriptChan
 	GraphScriptReader::read(new_source, "res://graph_script_check.gd", after);
 	const Vector<String> new_lines = split_lines(new_source);
 
-	if (before.functions.size() != after.functions.size() || before.members.size() != after.members.size()) {
+	const int added_functions = p_addition == ADDITION_FUNCTION ? 1 : 0;
+	const int added_members = p_addition == ADDITION_MEMBER ? 1 : 0;
+	if (before.functions.size() + added_functions != after.functions.size() || before.members.size() + added_members != after.members.size()) {
 		r_error = TTR("The edit would add or remove a function or member. Nothing was changed.");
 		return false;
 	}
@@ -792,9 +794,13 @@ bool GraphScriptEdit::check_change(const String &p_source, const GraphScriptChan
 	// functions that touch the changed lines count as edited.
 	const int change_first_line = p_change.start_line;
 	const int change_last_line = p_change.end_line + 2;
+	int after_index = 0;
 	for (int i = 0; i < before.functions.size(); i++) {
+		if (added_functions && after.functions[after_index].name == p_added_name) {
+			after_index++; // The new function, it has no counterpart before.
+		}
 		const GraphScriptFunction &b = before.functions[i];
-		const GraphScriptFunction &a = after.functions[i];
+		const GraphScriptFunction &a = after.functions[after_index++];
 		if (a.name != b.name) {
 			r_error = TTR("The edit would rename or reorder a function. Nothing was changed.");
 			return false;
@@ -805,12 +811,36 @@ bool GraphScriptEdit::check_change(const String &p_source, const GraphScriptChan
 			return false;
 		}
 	}
+	after_index = 0;
 	for (int i = 0; i < before.members.size(); i++) {
+		if (added_members && after.members[after_index].name == p_added_name) {
+			after_index++;
+		}
 		const GraphScriptMember &b = before.members[i];
-		const GraphScriptMember &a = after.members[i];
+		const GraphScriptMember &a = after.members[after_index++];
 		const bool touched = b.range.start_line <= change_last_line && b.range.end_line >= change_first_line;
 		if (a.name != b.name || (!touched && b.text != a.text)) {
 			r_error = vformat(TTR("Internal check failed: member %s would change. Nothing was changed."), b.name);
+			return false;
+		}
+	}
+	if (added_functions) {
+		bool found = false;
+		for (const GraphScriptFunction &f : after.functions) {
+			found = found || f.name == p_added_name;
+		}
+		if (!found) {
+			r_error = TTR("The new function was not found in the result. Nothing was changed.");
+			return false;
+		}
+	}
+	if (added_members) {
+		bool found = false;
+		for (const GraphScriptMember &m : after.members) {
+			found = found || m.name == p_added_name;
+		}
+		if (!found) {
+			r_error = TTR("The new variable was not found in the result. Nothing was changed.");
 			return false;
 		}
 	}
@@ -821,5 +851,169 @@ bool GraphScriptEdit::check_change(const String &p_source, const GraphScriptChan
 	}
 
 	r_new_source = new_source;
+	return true;
+}
+
+namespace {
+
+bool check_new_name(const String &p_source, const String &p_name, String &r_error) {
+	if (!p_name.is_valid_identifier()) {
+		r_error = TTR("The name must start with a letter or an underscore and may only contain letters, digits and underscores.");
+		return false;
+	}
+	GraphScriptResult existing;
+	GraphScriptReader::read(p_source, "res://graph_script_check.gd", existing);
+	for (const GraphScriptFunction &f : existing.functions) {
+		if (f.name == p_name) {
+			r_error = vformat(TTR("The script already has a function named %s."), p_name);
+			return false;
+		}
+	}
+	for (const GraphScriptMember &m : existing.members) {
+		if (m.name == p_name) {
+			r_error = vformat(TTR("The script already has a member named %s."), p_name);
+			return false;
+		}
+	}
+	return true;
+}
+
+bool starts_top_level_member(const String &p_line) {
+	static const char *words[] = { "func ", "static ", "class ", "var ", "const ", "signal ", "enum ", "@export", "@onready" };
+	for (const char *word : words) {
+		if (p_line.begins_with(word)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool is_header_line(const String &p_line) {
+	static const char *words[] = { "extends ", "extends\t", "class_name ", "@tool", "@icon", "@static_unload", "@abstract" };
+	for (const char *word : words) {
+		if (p_line.begins_with(word)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+} // namespace
+
+bool GraphScriptEdit::plan_add_function(const String &p_source, const String &p_name, const String &p_parameters, const String &p_return_type, GraphScriptChange &r_change, String &r_error) {
+	const String name = p_name.strip_edges();
+	const String parameters = p_parameters.strip_edges();
+	String return_type = p_return_type.strip_edges();
+	if (!check_new_name(p_source, name, r_error)) {
+		return false;
+	}
+	if (parameters.contains("\n") || return_type.contains("\n")) {
+		r_error = TTR("The parameters and the return type must be on one line.");
+		return false;
+	}
+	if (return_type == "void") {
+		return_type = String();
+	}
+
+	const String unit = get_indent_unit(p_source);
+	String body = "pass";
+	if (!return_type.is_empty()) {
+		const String placeholder = GraphScriptNodes::get_placeholder(return_type);
+		body = "return " + (placeholder.is_empty() ? String("null") : placeholder);
+	}
+	String text = "func " + name + "(" + parameters + ")" + (return_type.is_empty() ? String() : " -> " + return_type) + ":\n" + unit + body + "\n";
+
+	// Two empty lines in front, like the rest of the script (counting what is already there).
+	if (!p_source.strip_edges().is_empty()) {
+		int newlines = 0;
+		for (int i = p_source.length() - 1; i >= 0 && p_source[i] == '\n'; i--) {
+			newlines++;
+		}
+		text = String("\n").repeat(MAX(0, 3 - newlines)) + text;
+	}
+
+	const Vector<String> lines = split_lines(p_source);
+	r_change = GraphScriptChange();
+	r_change.start_line = lines.size() - 1;
+	r_change.start_column = lines[lines.size() - 1].length();
+	r_change.end_line = r_change.start_line;
+	r_change.end_column = r_change.start_column;
+	r_change.text = text;
+	return true;
+}
+
+bool GraphScriptEdit::plan_add_variable(const String &p_source, const String &p_name, const String &p_type, const String &p_value, bool p_exported, GraphScriptChange &r_change, String &r_error) {
+	const String name = p_name.strip_edges();
+	const String type = p_type.strip_edges();
+	const String value = p_value.strip_edges();
+	if (!check_new_name(p_source, name, r_error)) {
+		return false;
+	}
+	if (type.contains("\n") || value.contains("\n")) {
+		r_error = TTR("The type and the value must be on one line.");
+		return false;
+	}
+	const String declaration = String(p_exported ? "@export " : "") + "var " + name + (type.is_empty() ? String() : ": " + type) + (value.is_empty() ? String() : " = " + value);
+
+	const Vector<String> lines = split_lines(p_source);
+	GraphScriptResult existing;
+	GraphScriptReader::read(p_source, "res://graph_script_check.gd", existing);
+
+	// After the last variable at the top of the script, else after the last constant, signal
+	// or enum.
+	int last_line = -1; // 1-based line of the declaration's end.
+	for (int pass = 0; pass < 2 && last_line < 0; pass++) {
+		for (const GraphScriptMember &m : existing.members) {
+			if (m.name.contains_char('.') || !m.range.is_valid()) {
+				continue; // Inside an inner class.
+			}
+			const bool wanted = pass == 0 ? m.kind == "variable" : (m.kind == "constant" || m.kind == "signal" || m.kind == "enum");
+			if (wanted) {
+				last_line = MAX(last_line, m.range.end_line);
+			}
+		}
+	}
+
+	r_change = GraphScriptChange();
+	String text;
+	int line = 0;
+	int column = 0;
+	if (last_line > 0) {
+		if (last_line >= lines.size()) {
+			line = lines.size() - 1;
+			column = lines[line].length();
+			text = "\n" + declaration;
+		} else {
+			line = last_line;
+			text = declaration + "\n";
+		}
+	} else {
+		// No members yet: right after `extends` and the other lines of the header.
+		int header = -1;
+		for (int i = 0; i < lines.size(); i++) {
+			if (starts_top_level_member(lines[i])) {
+				break;
+			}
+			if (is_header_line(lines[i])) {
+				header = i;
+			}
+		}
+		if (header >= 0 && header == lines.size() - 1) {
+			line = header;
+			column = lines[header].length();
+			text = "\n\n" + declaration + "\n";
+		} else if (header >= 0) {
+			line = header + 1;
+			text = "\n" + declaration + "\n" + (is_blank(lines[line]) ? String() : String("\n"));
+		} else {
+			text = declaration + "\n" + (lines[0].is_empty() && lines.size() == 1 ? String() : is_blank(lines[0]) ? String()
+																												  : String("\n"));
+		}
+	}
+	r_change.start_line = line;
+	r_change.start_column = column;
+	r_change.end_line = line;
+	r_change.end_column = column;
+	r_change.text = text;
 	return true;
 }

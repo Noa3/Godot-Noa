@@ -165,6 +165,9 @@ void UnityMetaSettings::map_model(const Dictionary &p_importer, HashMap<StringNa
 }
 
 void UnityMetaSettings::apply_first_import(const String &p_file, const String &p_importer, HashMap<StringName, Variant> &r_params) {
+	if (!UnityImportReport::is_active()) {
+		return; // Not a project converted from Unity: nothing of the module is applied.
+	}
 	UnityScriptBuilder::maybe_start(); // Once per session; compiles the C# scripts of the converted project.
 	if (!FileAccess::exists(p_file + ".meta")) {
 		return;

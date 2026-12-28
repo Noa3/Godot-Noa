@@ -97,8 +97,26 @@ public:
 	static bool move_statement(const String &p_source, const GraphScriptFunction &p_function, int p_move_node, int p_anchor_node, int p_anchor_port, GraphScriptChange &r_change, String &r_new_source, String &r_error);
 
 	// Applies the change to the text and runs all safety checks. r_new_source is only
-	// valid when this returns true.
-	static bool check_change(const String &p_source, const GraphScriptChange &p_change, String &r_new_source, String &r_error);
+	// valid when this returns true. An edit may not add or remove functions or members,
+	// except the one the caller announces with p_addition and p_added_name (see
+	// plan_add_function and plan_add_variable); everything else must stay as it was.
+	enum Addition {
+		ADDITION_NONE,
+		ADDITION_FUNCTION,
+		ADDITION_MEMBER,
+	};
+	static bool check_change(const String &p_source, const GraphScriptChange &p_change, String &r_new_source, String &r_error, Addition p_addition = ADDITION_NONE, const String &p_added_name = String());
+
+	// Creating new script members from the graph. Each is one text change that is checked with
+	// check_change(..., ADDITION_FUNCTION / ADDITION_MEMBER, name).
+	//
+	// A new function goes to the end of the script. p_parameters is the text between the
+	// brackets (`delta: float, name := ""`, may be empty), p_return_type an optional type;
+	// with a return type the body returns a typed default value, otherwise it is `pass`.
+	static bool plan_add_function(const String &p_source, const String &p_name, const String &p_parameters, const String &p_return_type, GraphScriptChange &r_change, String &r_error);
+	// A new variable goes after the last variable at the top of the script (or after
+	// `extends`). p_type and p_value are optional; p_exported adds `@export`.
+	static bool plan_add_variable(const String &p_source, const String &p_name, const String &p_type, const String &p_value, bool p_exported, GraphScriptChange &r_change, String &r_error);
 
 	static String get_indent_unit(const String &p_source);
 	static String wrap_if_needed(const String &p_expression);

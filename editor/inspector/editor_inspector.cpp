@@ -50,6 +50,7 @@
 #include "editor/inspector/editor_property_name_processor.h"
 #include "editor/inspector/editor_resource_picker.h"
 #include "editor/inspector/multi_node_edit.h"
+#include "editor/inspector/prefab_override_support.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_settings.h"
@@ -609,6 +610,13 @@ void EditorProperty::_notification(int p_what) {
 				color.a = 0.5;
 			}
 
+			if (prefab_override) {
+				// Godot-Noa: Unity-style override look, a blue bar at the left edge and a bold name.
+				draw_rect(Rect2(is_layout_rtl() ? size.width - 3 * EDSCALE : 0, 0, 3 * EDSCALE, size.height), Color(0.27, 0.58, 0.96));
+				font = theme_cache.bold_font;
+				font_size = theme_cache.bold_font_size;
+			}
+
 			int ofs = theme_cache.font_offset;
 			int text_limit = text_size - ofs;
 			int padding = theme_cache.padding;
@@ -1041,10 +1049,14 @@ void EditorProperty::update_editor_property_status() {
 		}
 	}
 
-	if (new_can_revert != can_revert || new_pinned != pinned || new_checked != checked || new_warning != draw_prop_warning) {
+	// Godot-Noa: only the Unity look marks prefab overrides.
+	const bool new_prefab_override = new_can_revert && NoaUIMode::is_unity() && PrefabOverrideSupport::is_prefab_node(object);
+
+	if (new_can_revert != can_revert || new_prefab_override != prefab_override || new_pinned != pinned || new_checked != checked || new_warning != draw_prop_warning) {
 		if (new_can_revert != can_revert) {
 			emit_signal(SNAME("property_can_revert_changed"), property, new_can_revert);
 		}
+		prefab_override = new_prefab_override;
 		draw_prop_warning = new_warning;
 		can_revert = new_can_revert;
 		pinned = new_pinned;
@@ -1665,6 +1677,18 @@ void EditorProperty::menu_option(int p_option) {
 			emit_changed(_get_revert_property(), revert_value);
 			update_property();
 		} break;
+		case MENU_APPLY_TO_PREFAB: {
+			accept_event();
+			Node *node = Object::cast_to<Node>(object);
+			ERR_FAIL_NULL(node);
+			const String error = PrefabOverrideSupport::apply_to_prefab(node, property);
+			if (!error.is_empty()) {
+				EditorNode::get_singleton()->show_warning(error, TTR("Apply to Prefab"));
+				break;
+			}
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("Applied '%s' to the prefab '%s'."), property, node->get_scene_file_path().get_file()), EditorToaster::SEVERITY_INFO);
+			update_property();
+		} break;
 		case MENU_OPEN_DOCUMENTATION: {
 			ScriptEditor::get_singleton()->goto_help(doc_path);
 			ScriptEditor::get_singleton()->focus_editor();
@@ -1835,6 +1859,9 @@ void EditorProperty::_update_popup() {
 		}
 		if (can_revert) {
 			menu->add_icon_item(theme_cache.revert_icon, TTR("Revert Value"), MENU_REVERT_VALUE);
+		}
+		if (prefab_override && PrefabOverrideSupport::can_apply_to_prefab(Object::cast_to<Node>(object), property)) {
+			menu->add_item(TTRC("Apply to Prefab"), MENU_APPLY_TO_PREFAB);
 		}
 	}
 	if (!doc_path.is_empty() && ScriptEditor::get_singleton() && EditorNode::get_singleton()) {
@@ -4205,6 +4232,8 @@ void EditorInspector::initialize_property_theme(EditorProperty::ThemeCache &p_ca
 	}
 
 	p_cache.font = p_control->get_theme_font(SceneStringName(font), SNAME("Tree"));
+	p_cache.bold_font = p_control->get_theme_font(SNAME("bold"), EditorStringName(EditorFonts));
+	p_cache.bold_font_size = p_control->get_theme_font_size(SNAME("bold_size"), EditorStringName(EditorFonts));
 
 	p_cache.background = p_control->get_theme_stylebox(SNAME("bg"), SNAME("EditorProperty"));
 	p_cache.background_selected = p_control->get_theme_stylebox(SNAME("bg_selected"), SNAME("EditorProperty"));

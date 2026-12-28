@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_project_compat_check)
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/version.h"
 #include "editor/project_manager/project_compat_check.h"
 #include "tests/test_utils.h"
 
@@ -128,6 +129,26 @@ TEST_CASE("[ProjectCompatCheck] Unknown classes in text scenes") {
 	CHECK(_has_finding(result, ProjectCompatCheck::SEVERITY_WARNING, "ThisClassDoesNotExist"));
 	CHECK_FALSE(_has_finding(result, ProjectCompatCheck::SEVERITY_WARNING, "HiddenMissingClass"));
 	CHECK(result.scanned_text_resources == 2);
+}
+
+TEST_CASE("[ProjectCompatCheck] C# SDK version and texture .import files are reported as info") {
+	const String dir = TestUtils::get_temp_path("compat_csharp_import");
+	_write_file(dir.path_join("project.godot"), "config_version=5\n");
+	_write_file(dir.path_join("Game.csproj"), "<Project Sdk=\"Godot.NET.Sdk/4.8.0\">\n</Project>\n");
+	_write_file(dir.path_join("a.png.import"), "[remap]\n\nimporter=\"texture\"\ntype=\"CompressedTexture2D\"\n");
+	_write_file(dir.path_join("b.png.import"), "[remap]\n\nimporter=\"texture\"\n\n[params]\n\nexport/lower_resolution=0\n");
+	_write_file(dir.path_join("c.wav.import"), "[remap]\n\nimporter=\"wav\"\n");
+
+	const ProjectCompatCheck::Result result = ProjectCompatCheck::check(dir);
+	CHECK_FALSE(result.has_errors());
+	CHECK(_has_finding(result, ProjectCompatCheck::SEVERITY_INFO, "Godot.NET.Sdk 4.8.0"));
+	CHECK(_has_finding(result, ProjectCompatCheck::SEVERITY_INFO, "1 texture .import files"));
+	CHECK(result.count(ProjectCompatCheck::SEVERITY_WARNING) == 0);
+
+	// The SDK line of this version is not reported.
+	_write_file(dir.path_join("Game.csproj"), vformat("<Project Sdk=\"Godot.NET.Sdk/%d.%d.0-dev\">\n</Project>\n", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR));
+	const ProjectCompatCheck::Result again = ProjectCompatCheck::check(dir);
+	CHECK_FALSE(_has_finding(again, ProjectCompatCheck::SEVERITY_INFO, "Godot.NET.Sdk"));
 }
 
 #ifndef DISABLE_DEPRECATED

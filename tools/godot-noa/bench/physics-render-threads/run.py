@@ -88,6 +88,8 @@ def run_one(args, name, engine):
             f"--bodies={args.bodies}",
             f"--warmup={args.warmup}",
         ]
+        if args.headless:
+            cmd.insert(1, "--headless")
         if args.xvfb:
             cmd = ["xvfb-run", "-a"] + cmd
         env = dict(os.environ)
@@ -126,6 +128,17 @@ def main():
     ap.add_argument("--engines", default="godot,jolt")
     ap.add_argument("--driver", default="vulkan")
     ap.add_argument("--xvfb", action="store_true")
+    ap.add_argument(
+        "--headless",
+        action="store_true",
+        help="no window and no rendering (dummy renderer): physics and script cost only, cannot be throttled by a compositor; render_thread and the smoothness numbers mean nothing then",
+    )
+    ap.add_argument(
+        "--retry-throttled",
+        type=int,
+        default=2,
+        help="repeat a run up to N times when the window was not drawn every frame",
+    )
     ap.add_argument("--timeout", type=float, default=60.0)
     ap.add_argument("--out", default="", help="write all results as JSON to this file")
     args = ap.parse_args()
@@ -135,36 +148,52 @@ def main():
         for name in args.configs.split(","):
             for i in range(args.repeat):
                 r = run_one(args, name, engine)
+                for _ in range(args.retry_throttled):
+                    if r["result"] and r["result"]["drawn_ratio"] < 0.95:
+                        print(f"{engine:<6} {name:<14} throttled (drawn {r['result']['drawn_ratio']:.2f}), run again")
+                        r = run_one(args, name, engine)
+                    else:
+                        break
+                r["throttled"] = bool(r["result"] and r["result"]["drawn_ratio"] < 0.95)
                 runs.append(r)
                 res = r["result"]
                 if res:
+                    tag = "THROTTLED " if r["throttled"] else ""
                     print(
-                        "%-6s %-14s fps %7.1f  frame avg/p99/max %6.2f/%6.2f/%7.2f ms  physics %5.2f ms  cv3d %6s frozen3d %6s  ray %d/%d  issues %d"
-                        % (
-                            engine,
-                            name,
-                            res["fps"],
-                            res["frame_ms_avg"],
-                            res["frame_ms_p99"],
-                            res["frame_ms_max"],
-                            res["physics_ms_avg"],
-                            res["smooth_cv_3d"],
-                            res["frozen_3d"],
-                            res["ray_ok"],
-                            res["ray_ok"] + res["ray_fail"],
-                            len(r["issues"]),
-                        )
+                        f"{engine:<6} {name:<14} {tag}fps {res['fps']:7.1f}  "
+                        f"frame avg/p99/max {res['frame_ms_avg']:6.2f}/{res['frame_ms_p99']:6.2f}/{res['frame_ms_max']:7.2f} ms  "
+                        f"physics {res['physics_ms_avg']:5.2f} ms  cv3d {res['smooth_cv_3d']!s:>6} frozen3d {res['frozen_3d']!s:>6}  "
+                        f"ray {res['ray_ok']}/{res['ray_ok'] + res['ray_fail']}  issues {len(r['issues'])}"
                     )
                 else:
-                    print(
-                        "%-6s %-14s NO RESULT (exit %s), %d issue lines" % (engine, name, r["exit"], len(r["issues"]))
-                    )
+                    print(f"{engine:<6} {name:<14} NO RESULT (exit {r['exit']}), {len(r['issues'])} issue lines")
                 for line in r["issues"][:5]:
                     print("    " + line)
                 sys.stdout.flush()
     if args.out:
         with open(args.out, "w", encoding="utf-8") as f:
             json.dump(runs, f, indent=1)
+
+    print("\nMedian over repeats (throttled runs left out)")
+    for engine in args.engines.split(","):
+        for name in args.configs.split(","):
+            good = [
+                x["result"]
+                for x in runs
+                if x["engine"] == engine and x["config"] == name and x["result"] and not x["throttled"]
+            ]
+            if not good:
+                print(f"{engine:<6} {name:<14} no valid run")
+                continue
+
+            def med(key):
+                v = sorted(g[key] for g in good)
+                return v[len(v) // 2]
+
+            print(
+                f"{engine:<6} {name:<14} runs {len(good)}  fps {med('fps'):7.1f}  frame avg {med('frame_ms_avg'):6.2f}  "
+                f"p99 {med('frame_ms_p99'):6.2f}  physics {med('physics_ms_avg'):5.2f} ms"
+            )
 
     # Checks that decide whether a setting is safe to be a default.
     print("\nChecks")
@@ -180,13 +209,10 @@ def main():
                 bad += 1
                 continue
             if r["issues"]:
-                print("FAIL %s/%s: %d error/warning lines" % (engine, r["config"], len(r["issues"])))
+                print(f"FAIL {engine}/{r['config']}: {len(r['issues'])} error/warning lines")
                 bad += 1
             if res["ray_fail"] or res["ray2d_fail"]:
-                print(
-                    "FAIL %s/%s: space query failed %d/%d times"
-                    % (engine, r["config"], res["ray_fail"], res["ray2d_fail"])
-                )
+                print(f"FAIL {engine}/{r['config']}: space query failed {res['ray_fail']}/{res['ray2d_fail']} times")
                 bad += 1
             if base and base[0]["result"]["hash_3d"] != res["hash_3d"]:
                 print(
@@ -194,7 +220,7 @@ def main():
                         engine, r["config"]
                     )
                 )
-    print("%d failing checks" % bad)
+    print(f"{bad} failing checks")
     return 1 if bad else 0
 
 

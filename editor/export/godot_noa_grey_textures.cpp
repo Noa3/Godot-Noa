@@ -459,7 +459,7 @@ void GodotNoaGreyTexturesPlugin::scan_project(const String &p_dir, int p_depth, 
 	}
 }
 
-static Vector<String> _split_patterns(const String &p_text) {
+static Vector<String> _split_patterns_grey(const String &p_text) {
 	Vector<String> result;
 	for (const String &part : p_text.replace("\n", ",").split(",", false)) {
 		const String s = part.strip_edges();
@@ -494,7 +494,7 @@ void GodotNoaGreyTexturesPlugin::_export_begin(const HashSet<String> &p_features
 		return;
 	}
 	enabled = true;
-	exclude = _split_patterns(String(preset->get(OPTION_EXCLUDE)));
+	exclude = _split_patterns_grey(String(preset->get(OPTION_EXCLUDE)));
 	scan_project("res://", 0, usage);
 }
 
@@ -557,7 +557,7 @@ Vector<uint8_t> GodotNoaGreyTexturesPlugin::_convert_imported_file(const String 
 	return out;
 }
 
-static String _format_size(int64_t p_bytes) {
+static String _format_size_grey(int64_t p_bytes) {
 	if (p_bytes >= 1024 * 1024) {
 		return vformat("%.2f MiB", p_bytes / (1024.0 * 1024.0));
 	}
@@ -584,7 +584,7 @@ void GodotNoaGreyTexturesPlugin::_export_end() {
 			vram_before += item.vram_before;
 			vram_after += item.vram_after;
 		}
-		report = vformat(TTR("%d grey textures stored as one channel: graphics memory %s -> %s, file size %s -> %s. The picture on screen is identical (error 0)."), stats.items.size(), _format_size(vram_before), _format_size(vram_after), _format_size(file_before), _format_size(file_after));
+		report = vformat(TTR("%d grey textures stored as one channel: graphics memory %s -> %s, file size %s -> %s. The picture on screen is identical (error 0)."), stats.items.size(), _format_size_grey(vram_before), _format_size_grey(vram_after), _format_size_grey(file_before), _format_size_grey(file_after));
 		struct BiggestSaving {
 			bool operator()(const Item &a, const Item &b) const { return (a.vram_before - a.vram_after) > (b.vram_before - b.vram_after); }
 		};
@@ -592,7 +592,7 @@ void GodotNoaGreyTexturesPlugin::_export_end() {
 		items.sort_custom<BiggestSaving>();
 		for (int i = 0; i < MIN(MAX_REPORTED, items.size()); i++) {
 			const Item &item = items[i];
-			report += vformat("\n  %s (%dx%d): graphics memory %s -> %s, file %s -> %s, error 0", item.path, item.width, item.height, _format_size(item.vram_before), _format_size(item.vram_after), _format_size(item.file_before), _format_size(item.file_after));
+			report += vformat("\n  %s (%dx%d): graphics memory %s -> %s, file %s -> %s, error 0", item.path, item.width, item.height, _format_size_grey(item.vram_before), _format_size_grey(item.vram_after), _format_size_grey(item.file_before), _format_size_grey(item.file_after));
 		}
 		if (items.size() > MAX_REPORTED) {
 			report += "\n  " + vformat(TTR("... and %d more."), items.size() - MAX_REPORTED);
@@ -605,7 +605,7 @@ void GodotNoaGreyTexturesPlugin::_export_end() {
 			for (const Item &item : kv.value) {
 				saved += item.vram_before - item.vram_after;
 			}
-			report += vformat("\n  %d x %s (%s of graphics memory)", kv.value.size(), kv.key, _format_size(saved));
+			report += vformat("\n  %d x %s (%s of graphics memory)", kv.value.size(), kv.key, _format_size_grey(saved));
 			for (int i = 0; i < MIN(5, kv.value.size()); i++) {
 				report += "\n    " + kv.value[i].path;
 			}

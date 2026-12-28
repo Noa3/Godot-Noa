@@ -11,7 +11,7 @@ Existing projects keep their look.
 * A Godot-Noa editor build with the upscaler interface (`UpscalerRegistry` exists).
 * Linux x86_64 with an NVIDIA GPU (RTX), the proprietary NVIDIA driver and Vulkan. Windows is planned and is not built yet.
 * `git`, `python3`, `scons` and a C++ compiler.
-* You accept NVIDIA's licence: [NVIDIA RTX SDKs License](https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt).
+* You accept NVIDIA's license: [NVIDIA RTX SDKs License](https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt).
 
 ## Build
 
@@ -19,7 +19,7 @@ Existing projects keep their look.
 python3 packages/nvidia-dlss/build.py --godot /path/to/godot-noa-editor --accept-nvidia-license --install /path/to/your/project
 ```
 
-Without `--accept-nvidia-license` the script prints what the licence asks and stops. With it, the script
+Without `--accept-nvidia-license` the script prints what the license asks and stops. With it, the script
 
 1. clones godot-cpp (a pinned commit),
 2. dumps the API of your editor (`--dump-extension-api`), so the package matches your engine,
@@ -49,23 +49,26 @@ the engine's own denoiser runs, as before.
 
 Only Forward+ is supported. The scale you set is rounded to a size DLSS supports (`UpscalerPlugin._get_render_size`).
 
-## Before you ship (NVIDIA's licence)
+## Before you ship (NVIDIA's license)
 
 `DLSSPlugin._get_license_notice()` returns this text so tools can show it before an export:
 
-* NVIDIA logo on the splash screen, in the about box and in the credits (the licence says how).
+* NVIDIA logo on the splash screen, in the about box and in the credits (the license says how).
 * Tell NVIDIA before a commercial release.
 * NVIDIA's runtime library may only go into your own game, which has to add its own functionality, and only for systems with an NVIDIA GPU.
 * Terms at least as protective as NVIDIA's go to the people you pass the game to.
 * NVIDIA may use screenshots of your game for marketing.
 
-This is a summary, not legal advice. Read the licence.
+This is a summary, not legal advice. Read the license.
 
 ## What is checked, what is not
 
 * Compiles and links against NGX SDK `310.9.16` and godot-cpp (4.8 bindings) with this engine's API dump.
 * The extension loads at the servers level, registers, and reports itself as not available on a GPU without NVIDIA's driver (checked on lavapipe).
-* **Not checked** (needs an NVIDIA GPU): whether NGX starts, whether the Vulkan extensions it asks for are enough, the picture, the
-  output image layout, motion vector sign and scale, jitter sign. See the PC test list in the pull request.
-* Ray Reconstruction compiles but has never run (not even on a GPU without NVIDIA's driver, because it needs the path traced renderer).
+* **Untested on real hardware** (it needs an NVIDIA RTX GPU): whether NGX starts, whether the Vulkan extensions it asks for are enough,
+  the picture, the output image layout, motion vector sign and scale, jitter sign, and everything about Ray Reconstruction (it needs
+  the path traced renderer, so it has not run anywhere).
+* To check it on an NVIDIA machine run `tools/godot-noa/dlss_package_check.sh <editor> --accept-nvidia-license`. It builds the package into
+  `packages/nvidia-dlss/build/pc_test`, runs Super Resolution and Ray Reconstruction on a test scene, prints `CHECK ... PASS|FAIL` lines
+  and saves pictures to look at.
 * Windows and Frame Generation are not done.

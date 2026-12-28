@@ -188,6 +188,8 @@ namespace UnityEngine
     public class MeshCollider : Collider
     {
         public bool convex { get => Shape3D?.Shape is Godot.ConvexPolygonShape3D; set { } }
+        public Mesh sharedMesh { get; set; }
+        public Mesh mesh { get => sharedMesh; set => sharedMesh = value; }
     }
 
     public class Camera : Behaviour

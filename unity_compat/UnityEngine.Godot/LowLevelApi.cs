@@ -150,6 +150,9 @@ namespace UnityEngine
         public static bool Button(GUIContent content, params object[] options) => false;
         public static void Box(string text, params object[] options) { }
         public static void Box(GUIContent content, params object[] options) { }
+        public static void Box(Texture image, params object[] options) { }
+        public static void Box(GUIContent content, GUIStyle style, params object[] options) { }
+        public static void Box(string text, GUIStyle style, params object[] options) { }
         public static bool Toggle(bool value, string text, params object[] options) => value;
         public static float HorizontalSlider(float value, float leftValue, float rightValue, params object[] options) => value;
         public static Vector2 BeginScrollView(Vector2 scrollPosition, params object[] options) => scrollPosition;

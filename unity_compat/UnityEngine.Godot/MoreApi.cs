@@ -420,6 +420,8 @@ namespace UnityEngine
         Material[] cache;
         public bool enabled { get => Geo != null && Geo.Visible; set { if (Geo != null) Geo.Visible = value; } }
         public bool isVisible => Geo != null && Geo.IsVisibleInTree();
+        public bool isPartOfStaticBatch => false;
+        public int staticBatchIndex => 0;
         public ShadowCastingMode shadowCastingMode
         {
             get => Geo == null ? ShadowCastingMode.On : Geo.CastShadow == Godot.GeometryInstance3D.ShadowCastingSetting.Off ? ShadowCastingMode.Off : Geo.CastShadow == Godot.GeometryInstance3D.ShadowCastingSetting.ShadowsOnly ? ShadowCastingMode.ShadowsOnly : Geo.CastShadow == Godot.GeometryInstance3D.ShadowCastingSetting.DoubleSided ? ShadowCastingMode.TwoSided : ShadowCastingMode.On;

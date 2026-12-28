@@ -11,12 +11,12 @@ func _initialize() -> void:
 	Stage.look(root, "studio")
 	Stage.camera(root, Vector3(0, 2.2, 9.5), Vector3(0, 1.0, 0), 32.0)
 	Stage.ground(root)
-	Stage.spot(root, Vector3(-5, 9, 6), Vector3(0, 1, 0))
+	Stage.spot(root, Vector3(-5, 9, 6), Vector3(0, 1, 0), 60.0)
 	Stage.sun(root, 20.0, 135.0, 1.2, false).light_color = Color(0.42, 0.65, 1.0)
 	knot = Stage.add(root, Stage.mesh("torus_knot", {"radius": 0.7, "tube": 0.24}), Stage.material("gold"), Vector3(-2.6, 1.2, 0))
 	Stage.add(root, Stage.mesh("sphere"), Stage.material("glass"), Vector3(0, 1, 0))
-	Stage.add(root, Stage.mesh("sphere"), Stage.material("clearcoat", {"color": Color(0.7, 0.03, 0.1)}), Vector3(2.6, 1, 0))
-	spark = Stage.add(root, Stage.mesh("sphere", {"radius": 0.35}), Stage.material("emissive", {"color": Color(0.2, 0.84, 1.0)}), Vector3(0, 0.35, 1.7))
+	Stage.add(root, Stage.mesh("sphere"), Stage.material("clearcoat", {"color": Color(0.42, 0.01, 0.04)}), Vector3(2.6, 1, 0))
+	spark = Stage.add(root, Stage.mesh("sphere", {"radius": 0.35}), Stage.material("emissive", {"color": Color(0.2, 0.84, 1.0), "energy": 1.1}), Vector3(0, 0.35, 1.7))
 
 
 func _process(delta: float) -> bool:

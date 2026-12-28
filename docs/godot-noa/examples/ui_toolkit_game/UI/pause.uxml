@@ -1,0 +1,19 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:Style src="game.uss" />
+    <ui:VisualElement name="pause" class="overlay overlay--gone">
+        <ui:VisualElement class="panel">
+            <ui:Label class="title" text="Paused" />
+            <ui:Button name="resume" class="menu-button" text="Resume" />
+            <ui:Button name="open-inventory" class="menu-button" text="Inventory" />
+            <ui:Button name="open-options" class="menu-button" text="Options" />
+            <ui:Button name="quit" class="menu-button menu-button--danger" text="Quit to desktop" />
+            <ui:VisualElement name="options" class="options hidden">
+                <ui:Label text="Master volume" />
+                <ui:Slider name="volume" low-value="0" high-value="100" value="80" />
+                <ui:Toggle name="fullscreen" label="Fullscreen" />
+                <ui:DropdownField name="quality" choices="Low,Medium,High,Ultra" index="2" />
+                <ui:Label name="options-summary" text="" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+    </ui:VisualElement>
+</ui:UXML>

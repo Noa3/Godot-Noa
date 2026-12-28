@@ -484,6 +484,7 @@ void RenderRaytracing::initialize(RenderForwardClustered *p_owner) {
 #ifdef RT_VALIDATION_ENABLED
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/strict_validation"), false);
 #endif
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/log_custom_materials"), false);
 
 	// Initialize merged MultiMesh BLAS compute shader.
 	Vector<String> merge_modes;
@@ -3204,6 +3205,18 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 				}
 			}
 
+			const bool log_custom_materials = GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials");
+			if (log_custom_materials) {
+				print_line(vformat("RT material %d: custom shader slot %d, uniform buffer %d bytes, rebuilt in frame %d",
+						(int)p_material_rid.get_id(), (int)mat_data->rt_sbt_offset, (int)cse->uniform_total_size, (int)current_frame));
+				for (const KeyValue<StringName, ShaderLanguage::ShaderNode::Uniform> &kv : cse->uniforms) {
+					if (!SceneShaderRaytracing::is_material_buffer_uniform(kv.value, cse->uniform_offsets)) {
+						continue;
+					}
+					print_line(vformat("  uniform %s @%d = %s", String(kv.key), (int)cse->uniform_offsets[kv.value.order],
+							String(material_storage->material_get_param(p_material_rid, kv.key))));
+				}
+			}
 			RendererRD::TextureStorage *ts = RendererRD::TextureStorage::get_singleton();
 			for (int ti = 0; ti < cse->texture_uniforms.size(); ti++) {
 				const SceneShaderRaytracing::TextureUniformInfo &tui = cse->texture_uniforms[ti];
@@ -3255,6 +3268,10 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 					}
 				}
 
+				if (log_custom_materials) {
+					print_line(vformat("RT material %d: texture '%s' -> bindless %d (param type %d)", (int)p_material_rid.get_id(), String(tui.name),
+							(int)bindless_idx, (int)material_storage->material_get_param(p_material_rid, tui.name).get_type()));
+				}
 				RT_VALIDATE(rt_validation().check_texture_slot(tui.name, tui.buffer_offset, cse->uniform_total_size, bindless_idx,
 						bindless_block ? bindless_block->get_texture_count() : 0));
 				if (tui.buffer_offset + 4 <= cse->uniform_total_size) {
@@ -5576,6 +5593,8 @@ uint32_t RenderRaytracing::gather_lights(const RenderDataRD *p_render_data, cons
 			e *= ls->light_get_param(p_base, RSE::LIGHT_PARAM_INTENSITY);
 			if (p_type == RSE::LIGHT_OMNI) {
 				e *= 1.0f / (Math::PI * 4.0f);
+			} else if (p_type == RSE::LIGHT_AREA) {
+				e *= 1.0f / (Math::PI * 2.0f);
 			} else if (p_type == RSE::LIGHT_SPOT) {
 				e *= 1.0f / Math::PI;
 			}
@@ -5699,9 +5718,17 @@ uint32_t RenderRaytracing::gather_lights(const RenderDataRD *p_render_data, cons
 
 		RT_LightData &ld = r_light_data[rt_light_count];
 		const Transform3D xform = ls->light_instance_get_base_transform(light_instance);
-		store_common(ld, base, type == RSE::LIGHT_SPOT ? RT_LIGHT_TYPE_SPOT : RT_LIGHT_TYPE_OMNI, xform.origin,
-				compute_light_energy(base, type) * positional_lights[i].distance_fade,
-				ls->light_get_param(base, RSE::LIGHT_PARAM_SIZE),
+		const RTLightType rt_type = type == RSE::LIGHT_SPOT ? RT_LIGHT_TYPE_SPOT : (type == RSE::LIGHT_AREA ? RT_LIGHT_TYPE_AREA : RT_LIGHT_TYPE_OMNI);
+		// The rasterizer divides an area light's colour by its area when it normalizes its energy (lights of different size send the same
+		// power); without it the radiance stays and the power grows with the size.
+		float area_scale = 1.0f;
+		if (type == RSE::LIGHT_AREA && ls->light_area_get_normalize_energy(base)) {
+			const Vector2 size = ls->light_area_get_size(base);
+			area_scale = size.x * size.y > 0.0f ? 1.0f / (size.x * size.y) : 0.0f;
+		}
+		store_common(ld, base, rt_type, xform.origin,
+				compute_light_energy(base, type) * positional_lights[i].distance_fade * area_scale,
+				type == RSE::LIGHT_AREA ? 0.0f : ls->light_get_param(base, RSE::LIGHT_PARAM_SIZE),
 				ls->light_get_param(base, RSE::LIGHT_PARAM_SPECULAR) * 2.0f, // Matches rasterizer convention (light_storage.cpp), normalizes 0.5 default to 1.0.
 				ls->light_get_param(base, RSE::LIGHT_PARAM_ATTENUATION),
 				ls->light_get_path_traced_shadow_opacity(base, positional_lights[i].camera_distance));
@@ -5712,6 +5739,12 @@ uint32_t RenderRaytracing::gather_lights(const RenderDataRD *p_render_data, cons
 		ld.orientation_xy.y = rt_snorm16(rotation.y);
 		ld.orientation_zw.z = rt_snorm16(rotation.z);
 		ld.orientation_zw.w = rt_snorm16(rotation.w);
+		if (type == RSE::LIGHT_AREA) {
+			// Width and height go into the spot fields (the energy was divided by the area above when the light normalizes it).
+			const Vector2 area_size = ls->light_area_get_size(base);
+			ld.spot.one_minus_cos = rt_half(area_size.x);
+			ld.spot.inv_attenuation = rt_half(area_size.y);
+		}
 		if (type == RSE::LIGHT_SPOT) {
 			// 2 sin^2(a/2) keeps 1 - cos(a) precise for narrow cones.
 			const float half_angle = Math::deg_to_rad(ls->light_get_param(base, RSE::LIGHT_PARAM_SPOT_ANGLE)) * 0.5f;

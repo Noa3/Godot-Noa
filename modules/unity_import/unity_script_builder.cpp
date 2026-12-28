@@ -1,0 +1,652 @@
+/**************************************************************************/
+/*  unity_script_builder.cpp                                              */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "unity_script_builder.h"
+
+#include "unity_import_report.h"
+#include "unity_project.h"
+
+#include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/json.h"
+#include "core/os/mutex.h"
+#include "core/os/os.h"
+#include "core/os/thread.h"
+#include "core/string/print_string.h"
+#include "core/string/regex.h"
+#include "editor/gui/editor_background_tasks.h"
+#include "editor/gui/editor_toaster.h"
+#include "servers/display/display_server.h"
+
+namespace {
+
+const char *PATCH_DIR = ".unity_patched";
+const int MAX_PATCHED_LINES = 25;
+const double MAX_BLANK_SHARE = 0.4; // A script with more than this share of its code disabled is left out instead.
+
+bool started = false;
+Mutex result_mutex;
+UnityScriptBuilder::Result last_result;
+
+bool _is_syntax_code(const String &p_code) {
+	static const char *codes[] = { "CS1002", "CS1003", "CS1513", "CS1514", "CS1519", "CS1022", "CS1031", "CS1026", "CS1525", "CS1597", "CS8124" };
+	for (const char *c : codes) {
+		if (p_code == c) {
+			return true;
+		}
+	}
+	return false;
+}
+
+String _read_text(const String &p_path) {
+	String s = FileAccess::get_file_as_string(p_path);
+	if (!s.is_empty() && s[0] == 0xFEFF) {
+		s = s.substr(1);
+	}
+	return s;
+}
+
+void _list_scripts(const String &p_dir, const String &p_rel, Vector<String> &r_out) {
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	da->list_dir_begin();
+	for (String f = da->get_next(); !f.is_empty(); f = da->get_next()) {
+		if (f == "." || f == "..") {
+			continue;
+		}
+		const String rel = p_rel.is_empty() ? f : p_rel + "/" + f;
+		if (da->current_is_dir()) {
+			if (f.begins_with(".") || f == "bin" || f == "obj" || rel == "addons/unity_compat") {
+				continue;
+			}
+			_list_scripts(p_dir.path_join(f), rel, r_out);
+		} else if (f.get_extension().to_lower() == "cs") {
+			r_out.push_back(rel);
+		}
+	}
+	da->list_dir_end();
+}
+
+// Nearest .asmdef above a script (Unity assigns scripts to the assembly definition of their folder).
+Dictionary _asmdef_for(const String &p_project, const String &p_rel) {
+	String d = p_rel.get_base_dir();
+	while (true) {
+		const String abs = d.is_empty() ? p_project : p_project.path_join(d);
+		Ref<DirAccess> da = DirAccess::open(abs);
+		if (da.is_valid()) {
+			for (const String &f : da->get_files()) {
+				if (f.get_extension() == "asmdef") {
+					Variant v = JSON::parse_string(_read_text(abs.path_join(f)));
+					return v.get_type() == Variant::DICTIONARY ? Dictionary(v) : Dictionary();
+				}
+			}
+		}
+		if (d.is_empty()) {
+			break;
+		}
+		d = d.get_base_dir();
+	}
+	return Dictionary();
+}
+
+// Scripts that are not part of a player build: Editor folders, editor-only or test assemblies, files that use the test framework.
+HashMap<String, String> _editor_and_test_scripts(const String &p_project, const Vector<String> &p_scripts) {
+	HashMap<String, String> found;
+	Ref<RegEx> test_using = RegEx::create_from_string("(?m)^\\s*using\\s+(NUnit\\.|UnityEngine\\.TestTools)");
+	for (const String &rel : p_scripts) {
+		const Vector<String> parts = rel.split("/");
+		bool editor_folder = false;
+		for (int i = 0; i < parts.size() - 1; i++) {
+			if (parts[i] == "Editor") {
+				editor_folder = true;
+			}
+		}
+		if (editor_folder) {
+			found[rel] = "editor folder";
+			continue;
+		}
+		const Dictionary asm_def = _asmdef_for(p_project, rel);
+		if (!asm_def.is_empty()) {
+			Array platforms = asm_def.get("includePlatforms", Array());
+			String refs;
+			for (const char *key : { "references", "precompiledReferences" }) {
+				Array a = asm_def.get(key, Array());
+				for (int i = 0; i < a.size(); i++) {
+					refs += String(a[i]) + " ";
+				}
+			}
+			Array optional = asm_def.get("optionalUnityReferences", Array());
+			bool is_test = false;
+			for (int i = 0; i < optional.size(); i++) {
+				is_test = is_test || String(optional[i]) == "TestAssemblies";
+			}
+			const bool editor_only = platforms.size() == 1 && String(platforms[0]) == "Editor";
+			if (editor_only || is_test || refs.contains("UnityEngine.TestRunner") || refs.contains("nunit.framework")) {
+				found[rel] = "editor or test assembly";
+				continue;
+			}
+		}
+		const String head = _read_text(p_project.path_join(rel)).left(6000);
+		if (test_using->search(head).is_valid()) {
+			found[rel] = "test code";
+		}
+	}
+	return found;
+}
+
+// Regular expressions are Objects: they are held here so they can be released before the engine shuts down.
+Ref<RegEx> string_regex;
+Ref<RegEx> error_regex;
+
+String _code_of(const String &p_line) {
+	if (string_regex.is_null()) {
+		string_regex = RegEx::create_from_string("@?\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'");
+	}
+	String line = string_regex->sub(p_line, "\"\"", true);
+	const int c = line.find("//");
+	return c >= 0 ? line.left(c) : line;
+}
+
+struct CompileError {
+	int line = 0;
+	String code;
+	String message;
+};
+
+// {script path: errors} for scripts of the project; copies in the overlay folder map back to the original.
+HashMap<String, Vector<CompileError>> _file_errors(const String &p_output, const String &p_project) {
+	if (error_regex.is_null()) {
+		error_regex = RegEx::create_from_string("^(.+?\\.cs)\\((\\d+),(\\d+)\\): error (CS\\d+): (.*?)(?: \\[.*\\])?$");
+	}
+	Ref<RegEx> re = error_regex;
+	HashMap<String, Vector<CompileError>> found;
+	for (const String &raw : p_output.split("\n")) {
+		Ref<RegExMatch> m = re->search(raw.strip_edges());
+		if (m.is_null()) {
+			continue;
+		}
+		String path = m->get_string(1).replace("\\", "/");
+		const String proj = p_project.simplify_path();
+		if (path.begins_with(proj + "/")) {
+			path = path.substr(proj.length() + 1);
+		}
+		if (path.begins_with(String(PATCH_DIR) + "/")) {
+			path = path.substr(String(PATCH_DIR).length() + 1);
+		}
+		CompileError e;
+		e.line = m->get_string(2).to_int();
+		e.code = m->get_string(4);
+		e.message = m->get_string(5);
+		bool dup = false;
+		for (const CompileError &o : found[path]) {
+			dup = dup || (o.line == e.line && o.code == e.code && o.message == e.message);
+		}
+		if (!dup) {
+			found[path].push_back(e);
+		}
+	}
+	return found;
+}
+
+String _find_dotnet() {
+	Vector<String> candidates;
+	const String root = OS::get_singleton()->get_environment("DOTNET_ROOT");
+	if (!root.is_empty()) {
+		candidates.push_back(root.path_join("dotnet"));
+	}
+	candidates.push_back("dotnet");
+	const String home = OS::get_singleton()->get_environment("HOME") + OS::get_singleton()->get_environment("USERPROFILE");
+	if (!home.is_empty()) {
+		candidates.push_back(home.path_join(".dotnet/dotnet"));
+	}
+	candidates.push_back("/usr/share/dotnet/dotnet");
+	candidates.push_back("/usr/lib/dotnet/dotnet");
+	candidates.push_back("/usr/local/share/dotnet/dotnet");
+	candidates.push_back("C:/Program Files/dotnet/dotnet.exe");
+	for (const String &c : candidates) {
+		String out;
+		int code = -1;
+		List<String> args;
+		args.push_back("--version");
+		if (OS::get_singleton()->execute(c, args, &out, &code, true) == OK && code == 0) {
+			return c;
+		}
+	}
+	return String();
+}
+
+String _first_csproj(const String &p_dir) {
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_valid()) {
+		for (const String &f : da->get_files()) {
+			if (f.get_extension() == "csproj") {
+				return p_dir.path_join(f);
+			}
+		}
+	}
+	return String();
+}
+
+void _write_props(const String &p_dir, const HashMap<String, String> &p_excluded, const HashMap<String, HashSet<int>> &p_patched) {
+	String items = String("    <Compile Remove=\"") + PATCH_DIR + "/**\" />\n";
+	Vector<String> ex;
+	for (const KeyValue<String, String> &kv : p_excluded) {
+		ex.push_back(kv.key);
+	}
+	ex.sort();
+	for (const String &p : ex) {
+		items += "    <Compile Remove=\"" + p + "\" />\n";
+	}
+	Vector<String> pa;
+	for (const KeyValue<String, HashSet<int>> &kv : p_patched) {
+		pa.push_back(kv.key);
+	}
+	pa.sort();
+	for (const String &p : pa) {
+		items += "    <Compile Remove=\"" + p + "\" />\n    <Compile Include=\"" + String(PATCH_DIR) + "/" + p + "\" />\n";
+	}
+	Ref<FileAccess> f = FileAccess::open(p_dir.path_join("unity_excluded_scripts.props"), FileAccess::WRITE);
+	if (f.is_valid()) {
+		f->store_string("<Project>\n  <ItemGroup>\n" + items + "  </ItemGroup>\n</Project>\n");
+	}
+}
+
+} // namespace
+
+void UnityScriptBuilder::statement_range(const Vector<String> &p_lines, int p_index, int &r_start, int &r_end) {
+	r_start = p_index;
+	r_end = p_index;
+	int depth = 0;
+	for (int i = p_index; i < p_lines.size(); i++) {
+		const String code = _code_of(p_lines[i]);
+		for (int c = 0; c < code.length(); c++) {
+			const char32_t ch = code[c];
+			if (ch == '(' || ch == '{' || ch == '[') {
+				depth++;
+			} else if (ch == ')' || ch == '}' || ch == ']') {
+				depth--;
+			}
+		}
+		const String stripped = code.strip_edges();
+		if (depth <= 0 && (stripped.ends_with(";") || stripped.ends_with("}"))) {
+			int next = i + 1;
+			while (next < p_lines.size() && p_lines[next].strip_edges().is_empty()) {
+				next++;
+			}
+			if (stripped.ends_with("}") && next < p_lines.size()) {
+				const String n = p_lines[next].strip_edges();
+				if (n.begins_with("else") || n.begins_with("catch") || n.begins_with("finally")) {
+					i = next - 1; // The loop increment moves to `next`.
+					continue;
+				}
+			}
+			r_end = i;
+			return;
+		}
+	}
+}
+
+Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines) {
+	HashSet<int> blank;
+	for (int n : p_error_lines) {
+		if (n <= 0 || n > p_lines.size() || blank.has(n - 1)) {
+			continue;
+		}
+		int a, b;
+		statement_range(p_lines, n - 1, a, b);
+		if (b - a > 400) {
+			b = a; // Most likely a misparse; blank only the line.
+		}
+		for (int i = a; i <= b; i++) {
+			blank.insert(i);
+		}
+	}
+	Vector<int> out;
+	for (int i : blank) {
+		out.push_back(i);
+	}
+	out.sort();
+	return out;
+}
+
+UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir, const Ref<EditorBackgroundTask> &p_task) {
+	Result result;
+	const String dir = p_project_dir.simplify_path();
+	auto status = [&](const String &p_text) {
+		if (p_task.is_valid()) {
+			p_task->set_progress(-1, p_text);
+		}
+	};
+	const String csproj = _first_csproj(dir);
+	if (csproj.is_empty()) {
+		result.message = "No C# project file found.";
+		return result;
+	}
+	status("Looking for the .NET SDK");
+	const String dotnet = _find_dotnet();
+	if (dotnet.is_empty()) {
+		result.sdk_missing = true;
+		result.message = "The .NET SDK was not found. Install the .NET 10 SDK (https://dotnet.microsoft.com/download), then import the Unity project again; until then its C# scripts are not compiled and not attached.";
+		return result;
+	}
+
+	status("Listing scripts");
+	Vector<String> scripts;
+	_list_scripts(dir, String(), scripts);
+	HashMap<String, String> not_in_build = _editor_and_test_scripts(dir, scripts);
+	HashMap<String, String> excluded;
+	for (const KeyValue<String, String> &kv : not_in_build) {
+		excluded[kv.key] = kv.value;
+	}
+	HashMap<String, HashSet<int>> patched;
+	result.editor_test = not_in_build.size();
+
+	for (int round = 1; round <= 60; round++) {
+		if (p_task.is_valid() && p_task->is_cancel_requested()) {
+			result.message = "Canceled.";
+			return result;
+		}
+		// Overlay copies of the patched scripts; line numbers stay the same.
+		{
+			const String overlay = dir.path_join(PATCH_DIR);
+			if (DirAccess::dir_exists_absolute(overlay)) {
+				Ref<DirAccess> od = DirAccess::open(overlay);
+				if (od.is_valid()) {
+					od->erase_contents_recursive();
+				}
+			}
+		}
+		HashMap<String, Vector<int>> blanked_lines;
+		Vector<String> too_much;
+		for (const KeyValue<String, HashSet<int>> &kv : patched) {
+			Vector<String> lines = _read_text(dir.path_join(kv.key)).split("\n", true);
+			Vector<int> errs;
+			for (int l : kv.value) {
+				errs.push_back(l);
+			}
+			const Vector<int> blank = blank_lines(lines, errs);
+			int code_lines = 0;
+			for (const String &l : lines) {
+				const String t = l.strip_edges();
+				if (!t.is_empty() && !t.begins_with("//")) {
+					code_lines++;
+				}
+			}
+			if (blank.size() > MAX_BLANK_SHARE * MAX(code_lines, 1)) {
+				too_much.push_back(kv.key);
+				continue;
+			}
+			for (int i : blank) {
+				lines.write[i] = "// [unity_import] disabled: it uses an API the compatibility layer does not have";
+			}
+			String joined;
+			for (int i = 0; i < lines.size(); i++) {
+				joined += (i ? "\n" : "") + lines[i];
+			}
+			const String dest = dir.path_join(PATCH_DIR).path_join(kv.key);
+			DirAccess::make_dir_recursive_absolute(dest.get_base_dir());
+			Ref<FileAccess> f = FileAccess::open(dest, FileAccess::WRITE);
+			if (f.is_valid()) {
+				f->store_string(joined);
+			}
+			Vector<int> shown;
+			for (int i : blank) {
+				shown.push_back(i + 1);
+			}
+			blanked_lines[kv.key] = shown;
+		}
+		if (!too_much.is_empty()) {
+			for (const String &r : too_much) {
+				excluded[r] = "most of the script uses APIs the compatibility layer does not have";
+				patched.erase(r);
+			}
+			continue;
+		}
+		_write_props(dir, excluded, patched);
+		status(vformat("Compiling C# scripts (round %d): %d scripts with disabled statements, %d scripts left out", round, patched.size(), excluded.size() - not_in_build.size()));
+
+		String output;
+		int exit_code = -1;
+		List<String> args;
+		args.push_back("build");
+		args.push_back(csproj);
+		args.push_back("--nologo");
+		args.push_back("-v");
+		args.push_back("q");
+		// The check build writes into its own folder: the editor must not see a project assembly appear in the middle of
+		// an import; it builds the project itself when the user runs or builds it.
+		args.push_back("-p:OutDir=" + dir.path_join(".unity_build/bin") + "/");
+		const Error err = OS::get_singleton()->execute(dotnet, args, &output, &exit_code, true);
+		if (err != OK) {
+			result.message = "Could not run dotnet.";
+			return result;
+		}
+		if (exit_code == 0) {
+			result.ok = true;
+			result.left_out = excluded.size() - not_in_build.size();
+			result.patched_scripts = patched.size();
+			for (const KeyValue<String, Vector<int>> &kv : blanked_lines) {
+				result.disabled_statements += kv.value.size();
+				result.disabled[kv.key] = kv.value;
+			}
+			Vector<String> left;
+			for (const KeyValue<String, String> &kv : excluded) {
+				if (!not_in_build.has(kv.key)) {
+					left.push_back(kv.key + ": " + kv.value);
+				}
+			}
+			left.sort();
+			String text;
+			for (const String &l : left) {
+				text += "- `" + l.replace(": ", "`: ") + "\n";
+			}
+			result.message = text; // The caller formats the report; the list of left-out scripts travels here.
+			return result;
+		}
+		bool progress = false;
+		HashMap<String, Vector<CompileError>> errors = _file_errors(output, dir);
+		for (const KeyValue<String, Vector<CompileError>> &kv : errors) {
+			if (excluded.has(kv.key)) {
+				continue;
+			}
+			if (kv.key.begins_with("addons/unity_compat/")) {
+				// A part of the compatibility layer this engine build cannot compile (for example UI Toolkit classes
+				// missing in the C# glue): leave that file out, never patch it.
+				excluded[kv.key] = kv.value[0].code + ": " + kv.value[0].message;
+				progress = true;
+				continue;
+			}
+			HashSet<int> now;
+			if (patched.has(kv.key)) {
+				for (int l : patched[kv.key]) {
+					now.insert(l);
+				}
+			}
+			HashSet<int> all;
+			for (int l : now) {
+				all.insert(l);
+			}
+			bool bad = false;
+			bool new_line = false;
+			for (const CompileError &e : kv.value) {
+				bad = bad || _is_syntax_code(e.code);
+				if (!now.has(e.line)) {
+					new_line = true;
+				}
+				all.insert(e.line);
+			}
+			if (bad || !new_line || all.size() > MAX_PATCHED_LINES) {
+				const CompileError &first = kv.value[0];
+				excluded[kv.key] = first.code + ": " + first.message + " (line " + itos(first.line) + ")";
+				patched.erase(kv.key);
+			} else {
+				patched[kv.key] = HashSet<int>();
+				for (int l : all) {
+					patched[kv.key].insert(l);
+				}
+			}
+			progress = true;
+		}
+		if (!progress) {
+			// Not a problem of single scripts: restore, SDK or project file. Show the end of the output.
+			Vector<String> lines = output.split("\n");
+			String tail;
+			int shown = 0;
+			for (int i = lines.size() - 1; i >= 0 && shown < 8; i--) {
+				if (!lines[i].strip_edges().is_empty()) {
+					tail = lines[i].strip_edges() + "\n" + tail;
+					shown++;
+				}
+			}
+			result.message = "dotnet build failed for a reason that is not a single script:\n" + tail;
+			return result;
+		}
+	}
+	result.message = "Gave up after 60 build rounds.";
+	return result;
+}
+
+void UnityScriptBuilder::_work(const Ref<EditorBackgroundTask> &p_task, const String &p_dir) {
+	Result r = build(p_dir, p_task);
+	MutexLock lock(result_mutex);
+	last_result = r;
+}
+
+void UnityScriptBuilder::_finished(const Ref<EditorBackgroundTask> &p_task) {
+	Result r;
+	{
+		MutexLock lock(result_mutex);
+		r = last_result;
+	}
+	_present(ProjectSettings::get_singleton()->get_resource_path(), r);
+}
+
+void UnityScriptBuilder::_present(const String &p_dir, const Result &p_result) {
+	const String dir = p_dir.simplify_path();
+	if (!p_result.ok) {
+		const String msg = p_result.sdk_missing ? p_result.message : "Unity import: the C# scripts could not be compiled. " + p_result.message;
+		WARN_PRINT(msg);
+		UnityImportReport::count(p_result.sdk_missing ? "script:.NET SDK not found, C# scripts not compiled" : "script:C# build failed");
+		if (Thread::is_main_thread() && EditorToaster::get_singleton()) {
+			EditorToaster::get_singleton()->popup_str(msg.get_slicec('\n', 0), EditorToaster::SEVERITY_WARNING, msg);
+		}
+		return;
+	}
+	// Report section and the file the game reads at start (one warning per disabled place with file and line).
+	String section = "## Scripts that did not compile\n\n";
+	if (p_result.editor_test) {
+		section += itos(p_result.editor_test) + " editor or test script(s) are not part of a game build (Editor folders, editor/test assemblies) and were not compiled.\n\n";
+	}
+	if (p_result.disabled_statements) {
+		section += itos(p_result.disabled_statements) + " line(s) in " + itos(p_result.patched_scripts) + " script(s) were disabled (whole statements or members that use Unity APIs the compatibility layer does not have); the rest of those scripts runs.\n\n";
+	}
+	if (p_result.left_out == 0) {
+		section += "All other scripts compiled.\n";
+	} else if (UnityImportReport::is_summary_only()) {
+		section += itos(p_result.left_out) + " script(s) did not compile and were left out (names hidden in summary mode).\n";
+	} else {
+		section += itos(p_result.left_out) + " script(s) did not compile and were left out; the rest of the project is not affected:\n\n" + p_result.message;
+	}
+	UnityImportReport::add_section(dir, "scripts", section);
+
+	Dictionary json;
+	Vector<String> keys;
+	for (const KeyValue<String, Vector<int>> &kv : p_result.disabled) {
+		keys.push_back(kv.key);
+	}
+	keys.sort();
+	int warned = 0;
+	for (const String &k : keys) {
+		Array lines;
+		const Vector<int> &v = p_result.disabled[k];
+		for (int l : v) {
+			lines.push_back(l);
+		}
+		json[k] = lines;
+		// One warning per contiguous range, with file and line.
+		int i = 0;
+		while (i < v.size()) {
+			int j = i;
+			while (j + 1 < v.size() && v[j + 1] == v[j] + 1) {
+				j++;
+			}
+			if (warned < 100) {
+				WARN_PRINT(vformat("%s:%s: statement disabled by the Unity import because it uses an API GodotN's UnityEngine layer does not have; it does nothing at run time.", k, v[i] == v[j] ? itos(v[i]) : itos(v[i]) + "-" + itos(v[j])));
+			}
+			warned++;
+			i = j + 1;
+		}
+	}
+	if (warned > 100) {
+		WARN_PRINT(vformat("%d more disabled places are listed in unity_disabled_statements.json.", warned - 100));
+	}
+	Ref<FileAccess> f = FileAccess::open(dir.path_join("unity_disabled_statements.json"), FileAccess::WRITE);
+	if (f.is_valid()) {
+		f->store_string(JSON::stringify(json, "\t"));
+	}
+	if (Thread::is_main_thread() && EditorToaster::get_singleton()) {
+		EditorToaster::get_singleton()->popup_str(vformat("Unity import: C# scripts compiled (%d scripts have disabled statements, %d left out). Details: Console dock and unity_import_report.md.", p_result.patched_scripts, p_result.left_out), p_result.patched_scripts + p_result.left_out ? EditorToaster::SEVERITY_WARNING : EditorToaster::SEVERITY_INFO);
+	}
+}
+
+void UnityScriptBuilder::maybe_start() {
+	{
+		MutexLock lock(result_mutex);
+		if (started) {
+			return;
+		}
+		started = true;
+	}
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	if (!ps->has_setting("unity_import/source_unity_version") || !ps->has_setting("dotnet/project/assembly_name")) {
+		return;
+	}
+	const String dir = ps->get_resource_path();
+	if (_first_csproj(dir).is_empty() || FileAccess::exists(dir.path_join("unity_disabled_statements.json"))) {
+		return; // Not a Unity project with scripts, or built already (delete the json to build again).
+	}
+	const bool headless = DisplayServer::get_singleton() && DisplayServer::get_singleton()->get_name() == "headless";
+	EditorBackgroundTasks *tasks = EditorBackgroundTasks::get_singleton();
+	if (headless || !tasks) {
+		// Without a window (headless import) there is nobody to show progress to: build right here.
+		Result r = build(dir, Ref<EditorBackgroundTask>());
+		_present(dir, r);
+		return;
+	}
+	tasks->add_task("Compiling Unity C# scripts", callable_mp_static(&UnityScriptBuilder::_work).bind(dir), callable_mp_static(&UnityScriptBuilder::_finished), "unity_scripts", 0, true);
+}
+
+void UnityScriptBuilder::release_statics() {
+	string_regex.unref();
+	error_regex.unref();
+}

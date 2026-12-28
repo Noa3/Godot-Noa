@@ -11,7 +11,7 @@ The root `README.md` is a separate, later piece of work. This page is the detail
 1. **Upstream's own 4.9-dev work.** It is not ours and is not listed here. Look at upstream's changelog for it. Everything that is already in 4.8 (for example `Trail3D`, texture streaming, the `net10.0` / C# 14 move) is upstream's too.
 2. **GodotN's work**, which is what this page lists. A few entries are ported upstream pull requests or third-party code, and they say so.
 
-**What counts as "available".** Only what is merged into `master` of `Noa3/Godot-Noa` at the time of writing (head `231165739a`, 2026-12-26) is listed in the main sections. Work that is still in an open pull request is only named in [In testing](#in-testing-not-in-master-yet). Merged does not mean tested on every platform, see [Known limits](#known-limits).
+**What counts as "available".** Only what is merged into `master` of `Noa3/Godot-Noa` at the time of writing (head `98bea2fa40`, 2026-12-28) is listed in the main sections. Work that is still in an open pull request is only named in [In testing](#in-testing-not-in-master-yet). Merged does not mean tested on every platform, see [Known limits](#known-limits).
 
 **Status tags**
 
@@ -159,6 +159,7 @@ Not switchable, they only remove wrong results: NaN in box-projected reflections
 - **AudioOcclusion3D / 2D.** Walls between source and listener damp the sound, with a per-frame query budget (`audio/occlusion/max_queries_per_frame`, default 64).
 - **Many sources, cheaper.** Virtual loops and a voice limit (new projects get virtual loops), measurements in [AUDIO_MESSUNG.md](AUDIO_MESSUNG.md).
 - **Speaker and headphone modes.** `audio/driver/speaker_mode` (default Automatic) for stereo, 3.1, 5.1 and 7.1, centre and LFE level per source, and a binaural headphone mode (`audio/general/3d_binaural_headphones`, **option**).
+- **Streaming audio from disk** (MP3 and Ogg Vorbis, import option **Load Mode**, **option**, default In Memory). Long music or ambience is decoded ahead on a worker thread and read from the file instead of living in RAM; the audio thread never waits for disk. [AUDIO_STREAMING.md](AUDIO_STREAMING.md)
 
 ## Physics and navigation
 
@@ -236,6 +237,7 @@ Everything here changes only the exported copy, never the project files.
 - **Precompiled scripts** (**option**, off). GDScript is stored as compiled functions in the export. [precompiled-scripts.md](precompiled-scripts.md)
 - **Dedicated server export** (**option**). Besides the upstream placeholders, sounds become silent clips of the same length, `server_only` folders stay out of the game, and `server.cfg`, start scripts, a systemd unit and a `Dockerfile` are written next to the program. [SERVER_EXPORT.md](SERVER_EXPORT.md)
 - **Web.** The web template link was fixed for builds without a rendering device (PR #459).
+- **C# export templates** (**tool**). `linux_builds.yml` already built the mono template; the Windows, Android (release) and macOS workflows now build one too (not run yet). The C# packages of the editor are also unpacked into NuGet's folders when the C# plugin starts, `tools/godot-noa/prepare_nuget.sh` does it headless, and `GODOTN_NUPKG_VERSION_SUFFIX` makes the package versions unique per build (off). [EXPORT_TEMPLATES.md](EXPORT_TEMPLATES.md)
 
 ## Packages and the package manager
 
@@ -285,6 +287,32 @@ From [Blazium](https://github.com/blazium-games/blazium) (MIT, copyright headers
 
 The engine, the editor and exported games contain no language model. The tools above only expose editor functions to an agent that the user runs.
 
+## Merged on 2026-12-28 (test bundle 62)
+
+About 180 pull requests were merged together as one tested bundle (#734; cloud suite 2596/2597 with the IPv6 name-lookup case failing only in the container, and 2597/2597 on a Linux PC with an RTX 5090). Each line gives the tag and the pull requests; details are in the PR text. The bundle also contains upstream Godot master as of `b729a56c89` (#679).
+
+- **Rendering and lights.** Local exposure edge fix (#117), SDFGI "scroll at most one cascade per frame" option (#574), nearest lightmaps win above the limit (#665), Compatibility renderer: merged lightmapped objects (#650), reflection probe fix (#419), Iridescent/Eye/Hair like Forward+ (#664), wind and spline water back light (#663), cheaper HDR-look glow (#670), `area_show_surface` on `AreaLight3D` (#477), Neutral tonemapper (#486), BBLight spot lights in RT probes (#668), light beams (**module**, #153), fog zones (**module**, #157), light overview (**tool**, #130). Cloud checks use software Vulkan, which filters 3D textures differently, so SDFGI/fog numbers come from the PC only.
+- **Upscaling and GPU.** FSR 3.1 temporal upscaler as a scaling mode (**option**, #197, MinGW build fix #722), DLSS package source (#189), upscaler packages can request Vulkan features (#448), Vulkan instead of D3D12 when ray tracing is on (#158), larger-memory GPU preferred (#159), three Vulkan validation fixes (#174), texture upscaling at load time (**package**, #231), path-tracing diagnostics and docs (#543, #546, #556, #623).
+- **Materials.** Skin/hair/eye/sheen work from earlier rounds plus fixes for Compatibility (#664) and the sRGB probe docs (#661).
+- **Editor.** UI Toolkit (UXML/USS) and UI Builder, stages 1 to 6 (**tool**/**module**, #412, #681, #684, #697, #705, #709, C# wrappers #706), Frame Debugger (**tool**, #209), memory profiler (**tool**, #232 content via the integration branch), IK posing 3D and 2D (**tool**, #124, #129), humanoid bone map in the import dialog (#125), graph-editor panels (#250), project-window marks (#256), crash backups of unsaved scenes (#144), safe file writes (**option**, #141), audio panel levels (#195), prefab variant overrides (#143), layer matrix (#146), hierarchy prefab menu names (#164), status line with the last console message (#115), two editor looks, Unity and Godot (#683, #704), German translations round 4 (#685), HDR calibration panel (#259), recorder (#481), faster editor start and start-up timeline (#490), MCP `render_snapshot` (#561).
+- **Speed and memory.** WorkerThreadPool batches (#264, doc #727), faster spawning and freeing (#63), faster output log and tree clearing (#161, #175, #229), shared memory budget (**option**, defaults mean no budget, #436, clock fix #725), streamed MP3/Ogg audio (**option**, #596), compress-files chunks (#541), threaded navigation avoidance (#726), `max_fps_unfocused` (#449), physics interpolation in new 3D templates (#433).
+- **Unity import.** Package report from `manifest.json` (#405), `.meta` settings as first-import defaults (#435), 2D scenes (#677), lighting (#560), WheelCollider (#539), imported scripts run with a UnityEngine C# layer (#678, #682, #686 to #688), uGUI import (#695, #696, #700 to #702), 3D clips and humanoid (#707, #710), open-source project measurements (#728). Still a subset; the importer reports what it skips.
+- **Export and platform.** Windows DirectX 11 option (#165), Windows build fixes (#708, #723), ARM64 (#502), slim web/Android templates (#29, #577), gzip web export (#28), Steam export profile (**option**, #136), sprite atlas at export (#150), HDR texture hint (#453), Unity-aware stripping (#407).
+- **Stability fixes** (**bug fix**). Damaged binary resources, bundled scenes, BMP, Tiled, VMF and Unity YAML no longer crash or loop (#698, #699, #703, #714 to #717), OpenXR inset viewport, BlitMaterial and TranslucentMaterial range fixes (#689 to #691), SQLite, BBMesh and atmosphere guards (#718 to #720, #721 for clouds).
+- **Packages.** Thermal Kit (#414), LOD Kit (#565), Zoom Detail Kit 1.0.1 (#573), procedural textures tuned against CC0 scans (#567, #571), further package ZIPs rebuilt by the integration branches.
+- **Untested or known gaps.** D3D12 changes (#708) were not compiled in the cloud; Windows editor/templates were built by the export thread. FSR 3 under MinGW is fixed by #722. Real-window checks of Unity import were done on the PC in both UI modes.
+
+## Merged on 2026-12-28 (test bundle 63)
+
+A second tested bundle (#763; Linux PC suite 2614/2614, cloud mono suite 2618/2619 with only the container's IPv6 lookup case failing, `scu_build=yes` editor build checked in the cloud).
+
+- **Cameras.** Virtual cameras and a camera brain for 3D (**module**, #148) and 2D (#739), pixel-perfect 2D camera (#409), Model2D: 3D models among 2D nodes (**module**, #142).
+- **Packages.** Aseprite Importer (#417), PSD Importer (#418) and Test Framework (#425) as optional **packages**; the package manager can write `packages.wanted.json` from a Unity import (#415) and the importer ships an overview and map of Unity packages (#402).
+- **Unity import.** Console wording, quiet first-open autoload and YAML `.anim` files (#735). The Unity importers now do nothing in a project that was not converted from Unity (#748), so an ordinary Godot project gets no extra files.
+- **Editor.** Recorder window (**tool**, #506), Sprite Editor undo/redo (#460), Check Compatibility lists deprecated calls (**tool**, #730), project manager opens each project with the editor of its precision (#447), Project Checker suggests texture streaming (#491), MCP `render_snapshot` options (#741).
+- **Rendering and export.** FSR, FSR 2 and MetalFX keep truncating the internal 3D size as in Godot 4.8, measured pixel-identical on the PC (#732); FSR 3 rounds up like DLSS. Optional texture transform for Compress Files (**option**, #558). Hair check coverage rows (#733), DLSS check script (#738).
+- **Audio, physics, build.** Encrypted-PCK fallback for audio streaming (#607), Jolt temporary memory default raised from 32 to 64 MiB because our raised body-pair and contact limits needed it (#750), `scu_build=yes` repaired (#745), atlas measurements and a draw-call test (#736).
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).
@@ -294,15 +322,16 @@ The engine, the editor and exported games contain no language model. The tools a
 - **Visual script, import and graph tools** are first versions; the Unity importer converts a subset and reports the rest.
 - Some documents in `docs/godot-noa/` are German and some still describe the state of an earlier stage.
 
+## Changes from upstream 4.9-dev that existing projects can notice
+
+- **LOD levels of imported meshes can differ from 4.8.** Upstream `master` added `SIMPLIFY_ERROR_CLAMPED` to the mesh simplifier call in `importer_mesh.cpp` (`simplify_options |= SurfaceTool::SIMPLIFY_ERROR_CLAMPED`), which 4.8 does not have. GodotN did not change it. The meshoptimizer library is the same version (1.3) as in 4.8. In one test project 176 of 491 surfaces got other LOD levels, with no visible damage. Games with a long view distance should be looked at once after the first import.
+- **Imports rewrite `.import` files.** Every `.import` file of a texture gets the new line `export/lower_resolution=0` (GodotN's option "Lower texture resolution"), which shows up once as a change in version control.
+- **Deprecated calls are listed before opening** (**default**, part of "Check Compatibility"). `.gd`, `.cs` and text scenes are searched for members the class reference marks as deprecated, shown with file and line as hints (not a type check). [COMPATIBILITY.md](COMPATIBILITY.md)
+- **No way back.** A project opened with GodotN should not be opened with Godot 4.8 again. Settings of 4.8 such as the Android SDK path are not taken over.
+
 ## In testing (not in `master` yet)
 
-Open pull requests at the time of writing, grouped by topic. They are **not** part of the list above, and nothing here is a promise. Find them under [Pull requests](https://github.com/Noa3/Godot-Noa/pulls).
-
-- **Rendering:** god rays (#149), far shadows (#187), volumetric clouds (#121), fog zones (#157, #172, #186), light beams (#153), light budget (#347, #351), neutral tonemapper (#486), terrain (#98, #103, #105) and water (#110), FSR 3.1 (#197), DLSS and XeSS package sources (#189, #191, #451).
-- **Editor:** UI Toolkit (#412), frame debugger (#209, #217), memory profiler (#232), IK posing (#124, #125, #129), recorder (#481, #496, #506).
-- **Packages:** Level Kit, Cloth Kit, Destruction Kit, Soft Body Kit, Fluid Kit, LOD Kit, Git Support, Thermal Kit.
-- **Export and platform:** safe file writes (#141), crash recovery of scenes (#144), shader warm-up (#152, #499), PSO tracing (#173), web loading bars (#446), DirectX 11 compatibility (#165), ARM64 (#502), external platform template and link tool (#507).
-- **Integration branches** (#455 to #474, some already merged) bundle many of the above for testing; they are not extra features.
+Open pull requests that are not in the bundle above, for example hair multiple scattering (#672, #675), BBMesh/BBLight follow-ups, FSR rounding (#732), the next test bundle and some postponed work (RPG Maker import, #23 and #26, is postponed on purpose). They are **not** part of the list above, and nothing here is a promise. Find them under [Pull requests](https://github.com/Noa3/Godot-Noa/pulls).
 
 ## How to keep this file current
 

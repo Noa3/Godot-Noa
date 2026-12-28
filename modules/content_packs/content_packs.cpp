@@ -44,6 +44,23 @@
 #include "scene/main/scene_tree.h"
 #include "scene/resources/packed_scene.h"
 
+// Windows headers define STATUS_PENDING, STATUS_FAILED and others as macros (winnt.h), which break the ContentOperation::Status uses below.
+#ifdef STATUS_PENDING
+#undef STATUS_PENDING
+#endif
+#ifdef STATUS_FAILED
+#undef STATUS_FAILED
+#endif
+#ifdef STATUS_CANCELED
+#undef STATUS_CANCELED
+#endif
+#ifdef STATUS_RUNNING
+#undef STATUS_RUNNING
+#endif
+#ifdef STATUS_SUCCEEDED
+#undef STATUS_SUCCEEDED
+#endif
+
 static const char *CONFIG_PATH = "res://.godot/content_packs/config.json";
 static const char *EMBEDDED_CATALOG_PATH = "res://.godot/content_packs/catalog.json";
 static const char *CACHE_DIR = "user://content_packs";
@@ -117,7 +134,7 @@ void ContentOperation::_bind_methods() {
 
 	ADD_SIGNAL(MethodInfo("completed", PropertyInfo(Variant::OBJECT, "operation", PROPERTY_HINT_RESOURCE_TYPE, "ContentOperation")));
 
-	BIND_ENUM_CONSTANT(STATUS_PENDING);
+	BIND_ENUM_CONSTANT_EXT(STATUS_WAITING, STATUS_PENDING);
 	BIND_ENUM_CONSTANT(STATUS_RUNNING);
 	BIND_ENUM_CONSTANT(STATUS_SUCCEEDED);
 	BIND_ENUM_CONSTANT(STATUS_FAILED);
@@ -854,7 +871,7 @@ void ContentPacks::_step_operation(const Ref<ContentOperation> &p_op) {
 	}
 	ContentOperation::Kind kind = p_op->kind;
 
-	if (p_op->status == ContentOperation::STATUS_PENDING) {
+	if (p_op->status == ContentOperation::STATUS_WAITING) {
 		String err;
 		if (!_ensure_catalog(err) && !((kind == ContentOperation::KIND_CHECK_CATALOG || kind == ContentOperation::KIND_PREPARE_UPDATE) && config.present)) {
 			p_op->_finish(ContentOperation::STATUS_FAILED, Variant(), err);
@@ -1288,7 +1305,7 @@ void ContentPacks::_background_cancel_file(const String &p_file) {
 	}
 	int64_t bytes, total;
 	const ContentBackground::Status s = ContentBackground::query(it->value, bytes, total);
-	if (s == ContentBackground::STATUS_PENDING || s == ContentBackground::STATUS_RUNNING || s == ContentBackground::STATUS_PAUSED) {
+	if (s == ContentBackground::BACKGROUND_PENDING || s == ContentBackground::BACKGROUND_RUNNING || s == ContentBackground::BACKGROUND_PAUSED) {
 		ContentBackground::cancel(it->value);
 	}
 	background_ids.remove(it);
@@ -1360,7 +1377,7 @@ Dictionary ContentPacks::start_background_download(const String &p_key, bool p_w
 		if (background_ids.has(g->file)) {
 			int64_t b, t;
 			const ContentBackground::Status s = ContentBackground::query(background_ids[g->file], b, t);
-			if (s == ContentBackground::STATUS_PENDING || s == ContentBackground::STATUS_RUNNING || s == ContentBackground::STATUS_PAUSED) {
+			if (s == ContentBackground::BACKGROUND_PENDING || s == ContentBackground::BACKGROUND_RUNNING || s == ContentBackground::BACKGROUND_PAUSED) {
 				running++;
 				continue;
 			}
@@ -1423,23 +1440,23 @@ Dictionary ContentPacks::get_background_status(const String &p_key) {
 			const ContentBackground::Status s = ContentBackground::query(background_ids[g->file], b, t);
 			t = t > 0 ? t : g->size;
 			switch (s) {
-				case ContentBackground::STATUS_PENDING:
-				case ContentBackground::STATUS_PAUSED:
+				case ContentBackground::BACKGROUND_PENDING:
+				case ContentBackground::BACKGROUND_PAUSED:
 					state = "waiting";
 					any_waiting = true;
 					any_queued = true;
 					break;
-				case ContentBackground::STATUS_RUNNING:
+				case ContentBackground::BACKGROUND_RUNNING:
 					state = "running";
 					any_running = true;
 					any_queued = true;
 					break;
-				case ContentBackground::STATUS_SUCCESSFUL:
+				case ContentBackground::BACKGROUND_SUCCESSFUL:
 					// Finished, but the file is not (yet) what the catalog says.
 					state = "failed";
 					any_failed = true;
 					break;
-				case ContentBackground::STATUS_FAILED:
+				case ContentBackground::BACKGROUND_FAILED:
 					state = "failed";
 					any_failed = true;
 					break;

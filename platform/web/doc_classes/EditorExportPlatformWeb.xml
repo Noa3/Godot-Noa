@@ -18,6 +18,11 @@
 		<member name="custom_template/release" type="String" setter="" getter="">
 			File path to the custom export template used for release builds. If left empty, the default template is used.
 		</member>
+		<member name="godot_noa/compress_download" type="bool" setter="" getter="">
+			[i]Godot-Noa only.[/i] If [code]true[/code], the exported [code].wasm[/code] and [code].pck[/code] files are stored gzip-compressed under their normal file names, and the page's loader unpacks them in the browser. This makes the download much smaller (usually the [code].wasm[/code] shrinks to about a quarter) even on web servers that do not compress files themselves. The original project files are not changed.
+			The built-in loader and the default HTML shell support this. A custom HTML shell that loads the engine through the exported [code].js[/code] file works too. Browsers without [code]DecompressionStream[/code] (older than 2023) cannot load such a build.
+			Compressing a file that a web server already compresses on the fly is harmless.
+		</member>
 		<member name="html/canvas_resize_policy" type="int" setter="" getter="">
 			Determines how the canvas should be resized by Godot.
 			- [b]None:[/b] The canvas is not automatically resized.
@@ -40,6 +45,16 @@
 		<member name="html/head_include" type="String" setter="" getter="">
 			Additional HTML tags to include inside the [code]&lt;head&gt;[/code], such as [code]&lt;meta&gt;[/code] tags.
 			[b]Note:[/b] You do not need to add a [code]&lt;title&gt;[/code] tag, as it is automatically included based on the project's name.
+		</member>
+		<member name="html/loading_bar_color" type="Color" setter="" getter="">
+			[i]Godot-Noa only.[/i] The color of the bar on the [b]Loading Bar[/b] and [b]Thin Loading Bar[/b] pages (see [member html/template]). The default is gold.
+		</member>
+		<member name="html/template" type="int" setter="" getter="">
+			[i]Godot-Noa only.[/i] The HTML page that is exported, similar to the WebGL templates in Unity. It is ignored if [member html/custom_html_shell] is set.
+			- [b]Classic:[/b] The page that Godot has always exported. Web presets saved before this option existed keep it.
+			- [b]Loading Bar:[/b] (default for new presets) A loading bar below the boot splash image that shows the stage of the start-up (download with real percentage and size, then compiling, setting up and starting the game). Once the engine has started, the game can keep the bar up while it loads (for example while it warms up shaders) and report its own progress, which the bar then shows from 0 to 100 %, with [code]GodotNoaLoading.set(fraction, text)[/code] and [code]GodotNoaLoading.done()[/code], for example through [JavaScriptBridge].
+			- [b]Thin Loading Bar:[/b] The same, but only a thin bar at the bottom edge of the page, without text.
+			[b]Note:[/b] The stages after the download cannot report a percentage, the bar jumps from one mark to the next and shows a moving highlight.
 		</member>
 		<member name="progressive_web_app/background_color" type="Color" setter="" getter="">
 			The background color used behind the web application.

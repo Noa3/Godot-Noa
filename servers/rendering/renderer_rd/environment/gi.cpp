@@ -1223,6 +1223,7 @@ void GI::SDFGI::update(RID p_env, const Vector3 &p_world_position) {
 	reads_sky = RendererSceneRenderRD::get_singleton()->environment_get_sdfgi_read_sky_light(p_env);
 
 	int32_t drag_margin = (cascade_size / SDFGI::PROBE_DIVISOR) / 2;
+	bool scrolled_this_frame = false;
 
 	for (SDFGI::Cascade &cascade : cascades) {
 		cascade.dirty_regions = Vector3i();
@@ -1233,6 +1234,20 @@ void GI::SDFGI::update(RID p_env, const Vector3 &p_world_position) {
 		Vector3 world_position = p_world_position;
 		world_position.y *= y_mult;
 		Vector3i pos_in_cascade = Vector3i((world_position + probe_half_size) / cascade.cell_size);
+
+		if (gi->sdfgi_stagger_scroll && scrolled_this_frame) {
+			// A finer cascade already scrolled this frame. Let this one wait for a later frame so that the scrolls
+			// do not add up in one frame, unless the camera is already far past the drag margin (fast movement or a
+			// teleport); then it scrolls now. The position it reaches is the same as without waiting, because the
+			// loop below only depends on the camera position and the current cascade position.
+			int32_t offset = 0;
+			for (int j = 0; j < 3; j++) {
+				offset = MAX(offset, int32_t(Math::abs(pos_in_cascade[j] - cascade.position[j])));
+			}
+			if (offset > drag_margin && offset <= drag_margin + drag_margin / 2) {
+				continue;
+			}
+		}
 
 		for (int j = 0; j < 3; j++) {
 			if (pos_in_cascade[j] < cascade.position[j]) {
@@ -1268,6 +1283,10 @@ void GI::SDFGI::update(RID p_env, const Vector3 &p_world_position) {
 				//more than half the volume is dirty, make all dirty so its only rendered once
 				cascade.dirty_regions = SDFGI::Cascade::DIRTY_ALL;
 			}
+		}
+
+		if (cascade.dirty_regions != Vector3i()) {
+			scrolled_this_frame = true;
 		}
 	}
 }
@@ -4576,6 +4595,7 @@ GI::GI() {
 	sdfgi_ray_count = RSE::EnvironmentSDFGIRayCount(CLAMP(int32_t(GLOBAL_GET("rendering/global_illumination/sdfgi/probe_ray_count")), 0, int32_t(RSE::ENV_SDFGI_RAY_COUNT_MAX - 1)));
 	sdfgi_frames_to_converge = RSE::EnvironmentSDFGIFramesToConverge(CLAMP(int32_t(GLOBAL_GET("rendering/global_illumination/sdfgi/frames_to_converge")), 0, int32_t(RSE::ENV_SDFGI_CONVERGE_MAX - 1)));
 	sdfgi_frames_to_update_light = RSE::EnvironmentSDFGIFramesToUpdateLight(CLAMP(int32_t(GLOBAL_GET("rendering/global_illumination/sdfgi/frames_to_update_lights")), 0, int32_t(RSE::ENV_SDFGI_UPDATE_LIGHT_MAX - 1)));
+	sdfgi_stagger_scroll = GLOBAL_GET("rendering/global_illumination/sdfgi/stagger_cascade_scroll");
 }
 
 GI::~GI() {

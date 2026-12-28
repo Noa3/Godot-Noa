@@ -80,6 +80,7 @@ Error RCONClient::connect_to_server(const String &p_host, int p_port, const Stri
 	if (state != STATE_DISCONNECTED) {
 		return ERR_ALREADY_IN_USE;
 	}
+	ERR_FAIL_COND_V_MSG(p_protocol != PROTOCOL_SOURCE && p_protocol != PROTOCOL_BATTLEYE, ERR_INVALID_PARAMETER, "Unknown RCON protocol.");
 
 	host = p_host;
 	port = p_port;

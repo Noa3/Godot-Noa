@@ -19,6 +19,7 @@ not yet verified on a GPU.
 
 - `rendering/raytracing/enabled` (default false): developer master switch.
 - `rendering/raytracing/allow_player_switch` (default true): hint for game UIs, query it with `RenderingServer.is_raytracing_player_switch_allowed()`.
+- `rendering/raytracing/use_vulkan_when_enabled` (default true): ray tracing only exists in the Vulkan driver, while new Windows projects start with Direct3D 12. With this on and ray tracing enabled, the engine starts Vulkan instead of Direct3D 12 (a `--rendering-driver` on the command line is never changed; if Vulkan can't start, the normal fallback to Direct3D 12 applies and ray tracing is off). Turn it off to keep Direct3D 12 on purpose; a warning then says that ray tracing is off.
 - `rendering/raytracing/default_mode` (Off, Ray Tracing (preview), Path Tracing; default Path Tracing).
 - Per scene: `Environment.pathtracing_enabled` and per viewport `use_pathtracing` still apply (NVIDIA's own switches).
 
@@ -316,11 +317,23 @@ Binding it: `RTSceneInfo` hands out resources, not sets, because a uniform set b
 
 `rendering/pathtracing/debug/scene_request_test` (default off) makes the renderer a requester itself and traces a 32x32 grid of rays downward from 50 m above the camera against the structure. It prints `RT scene request test: N of 1024 rays hit, mean distance ...` every 120 frames. `tools/godot-noa/raytracing_scene_request_timing.gd` turns it on and off for 100 and 1000 skinned instances and prints the GPU and CPU time per frame of both, plus the difference.
 
+## EyeMaterial
+
+`EyeMaterial` is a plain `fragment()` shader, so path tracing runs it through a custom hit group like any other: iris colour and texture, sclera colour, texture, redness and `sclera_shade_texture`, the tangent frame from `dFdx(VERTEX)` / `dFdx(UV)` (rebuilt from the ray footprint), the iris parallax offset and the Snell version (`cornea_refraction_index`) from `VIEW`, the glossy cornea (`ROUGHNESS` 0.04, `SPECULAR` 0.55) and the lid shading through `AO` / `AO_LIGHT_AFFECT` (see "Baked AO") all come from that one function. `tools/godot-noa/raytracing_eye_check.gd` renders both modes and prints the PT/raster ratio of iris, sclera and the whole sphere per row.
+
+Not done: the iris is a painted offset below the cornea surface, as in the rasterizer; the ray is not bent into the eye and no second surface is traced, so a reflection ray sees the same iris and the cornea has no real lens effect. The lid shade is a fake AO in the shader; with real eyelid geometry in the scene the lids also cast real shadows, so the corners are darkened twice (set `lid_shadow_strength` to 0 for path tracing, or lower it).
+
 ## Burley diffuse energy
 
 `rendering/shading/burley_diffuse/energy_conserving` (the rasterizer's removal of the surplus of the Burley term, see `BURLEY_DIFFUSE.md`) applies to the path tracer's direct light too, with the same fit (`godotBurleyEnergyFactor()` in `brdf_inc.glsl`, parameter `RT_PARAM_BURLEY_ENERGY`). Without it rough Burley materials were about 5 % brighter in the path tracer than in the rasterizer. Indirect light is unchanged (the rasterizer's ambient light is Lambert).
 
 Strand hair shadow rays that would leave the ribbon through its own plane (a light in the plane of the ribbon, the jitter of a soft light) are bent to lie just above it, so a ribbon does not shadow itself at grazing angles; light behind a strand is not touched.
+
+## Area lights
+
+`AreaLight3D` is a rectangular one-sided emitter (it shines towards its local -Z). Path tracing samples a point on the rectangle for every light sample and weights it with `cos(light) * area / d^2`, so the lit wall, the falloff with size and the penumbra follow the size of the light. Before, an area light was traced as a point light at its centre, which made a bigger light no dimmer and its shadows hard.
+
+Energy follows the rasterizer: the colour is multiplied by pi like every light, divided by the area when `area_normalize_energy` is on (lights of every size send the same power), and with physical light units multiplied by 1/(2 pi). The rasterizer's LTC integral of that colour equals the emitter radiance used here (diffuse = albedo * colour * form factor). The range window is measured from the nearest point of the rectangle with the rasterizer's attenuation exponent, minus the inverse square that the solid angle already gives. Not done: `area_texture` (a textured emitter), the light has no visible surface in the picture (as in the rasterizer), and the specular term is the ordinary GGX at the sampled direction instead of the rasterizer's LTC fit. `tools/godot-noa/raytracing_area_light_check.gd` compares the wall in front of the light (raster, PT, analytic form factor) and the penumbra width for sizes 0.5 / 1.5 / 3 m.
 
 ## Baked AO (AO texture, `AO`, `AO_LIGHT_AFFECT`)
 
@@ -330,3 +343,24 @@ Path tracing finds occlusion from geometry, but an AO texture holds cavities and
 - direct light, diffuse and specular, is multiplied by `mix(1, ao, ao_light_affect)`.
 
 Where the mesh already has the cavity that the texture also bakes, the surface darkens twice (traced occlusion plus texture); the same is true in raster with SSAO, and the texture's AO strength is the control. Specular occlusion and multi-bounce AO are not applied. Before this the AO texture only showed in debug views, so `raytracing_map_check.gd`'s `ao` row read about 1.6 times raster.
+
+## A TLAS for other passes without path tracing (BBLight probes, light baker)
+
+Answers to the questions of the BBLight probe plan, read from the code (nothing here was measured; there is no GPU in the cloud).
+
+1. **Is a TLAS built in the raster Forward+ path?** No. `RenderRaytracing::build_tlas()` has exactly one caller: `RenderForwardClusteredPT::_render_scene()` (`render_forward_clustered_pt.cpp`), and only on the branch where `pathtracing_is_used()` is true (a non-off raytracing mode, the viewport allows it, `SUPPORTS_RAYTRACING_PIPELINE`). With path tracing off the function calls `RenderForwardClustered::_render_scene()` and no TLAS, BLAS, geometry table or material table exists. `raytracing` (the `RenderRaytracing` object) itself is only created on the first view that uses path tracing (`_setup_rt()`), which also initialises the RT shader set.
+2. **What a TLAS build costs.** Per view and frame: the capture draws of deformed surfaces (skinned meshes, blend shapes, MultiMesh and particle bakes) into the capture arena, a BLAS refit for every dynamic surface that changed, a full BLAS build for new or force-rebuilt ones, then one TLAS rebuild that scales with the instance count, plus the geometry and material table uploads. Static meshes cost a one-time BLAS build only. Dynamic and skinned instances are the cost driver: one capture draw and one refit per instance per frame, regardless of how far away they are. There is no per-distance update interval today; every instance of the view is refit every frame. A distance-based interval (distant dynamic instances refit every 2nd to 8th frame, with their last BLAS reused) is possible for a GI-only TLAS, because probe rays tolerate stale distant geometry; it would be a setting of the request (`max_dynamic_update_interval`), not of the path tracer. I have no numbers yet; the first PC run should record `build_tlas` time with 100 and 1000 skinned instances.
+3. **A "contributes to GI" mask.** The TLAS instance mask is full: bit 0 camera visible (opaque lane), bit 1 camera visible transparent lane, bits 2 to 7 six shadow-caster groups (`RT_SHADOW_GROUPS_MASK`). A GI bit means giving up one shadow group, or filtering by `GeometryData::layers` (the instance's layer mask) inside the ray query loop. Recommendation: do not touch the mask for the first version. A GI request takes a `layer_mask` and the TLAS for that request contains only instances whose layer mask intersects it (the same test the camera lane uses with `camera_visible_layers`), plus a per-instance opt-out through `GeometryInstance3D.gi_mode == GI_MODE_DISABLED`. Hair, particles and excluded meshes then are not in that TLAS at all, which is cheaper than skipping them per ray. This needs the request to own its TLAS (below).
+4. **Descriptor sets.** The path tracer's RT shaders declare their sets themselves; the shared includes only use binding numbers inside them (`tlas` binding 1 of set 0 with the rest of the per-view RT data, bindless textures at set 1 binding 0). A pass is free to put the same resources at other set indices as long as it binds the same uniform-set resources. Suggested layout for BBLight's integrate shader: set 0 and set 1 as they are today (probe data, sky), set 2 = RT scene set (TLAS, `geometries[]`, material table, `rt_params`), set 3 = bindless textures. The request API should hand out the two RIDs separately (`rt_scene_set`, `bindless_set`) instead of the path tracer's whole set 0, which has bindings a probe pass has no use for (denoiser images, ReSTIR buffers).
+
+### Proposed request interface (general, for BBLight and the baker)
+
+```
+struct RTSceneRequest { uint32_t layer_mask; bool needs_materials; uint32_t max_dynamic_update_interval; };
+RTSceneHandle RenderRaytracing::request_scene(const RTSceneRequest &);  // per frame, per requester, cheap
+bool RenderRaytracing::scene_ready(RTSceneHandle, RTSceneInfo &r_info);  // tlas, rt_scene_set, bindless_set, frame index
+```
+
+Rules: nothing is built unless a requester asked this frame; a request that is not renewed expires after a few frames and frees its TLAS; with path tracing off the request runs the capture and build phases of `_render_scene()` only (phases 1 and 2 of the comment at the top of `render_forward_clustered_pt.cpp`) without the path tracer's pipelines; the whole interface is behind the `raytracing` build option, so `raytracing=no` removes it and requesters must fall back to their own path. The interface is the same for a baker: it asks once with `layer_mask` of the bake set and `needs_materials = true`, traces, and releases.
+
+Status: this is the design, not code. The build phases are tangled with the path tracer's frame (they use its render list, motion state and uniform buffers), so the safe way is a small refactor that moves phases 1 and 2 into a function the raster path can call, which can only be verified on the PC (with path tracing off, the picture must not change and the cost with no requester must be 0).

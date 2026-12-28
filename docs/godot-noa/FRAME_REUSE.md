@@ -98,3 +98,16 @@ Sorting 2,000 to 200,000 surfaces with random shader/material/mesh keys (about 4
 | 200,000 | 28.6 ms | 16.9 ms | 9.1 ms |
 
 In the engine (scene with about 23,000 visible surfaces, render thread per frame): sorting 3.4 ms before, 0.9 ms after (main list 2.0 to 0.56 ms, four shadow passes 1.4 to 0.36 ms). Pictures are pixel identical in Forward+ and Compatibility; Mobile differs from itself by at most one level between two runs. The change is PR 554.
+
+## Finding frame spikes
+
+The average frame hides the frames that make a game feel uneven. `--gpu-profile-spikes[=factor]` (engine option, default factor 1.5) prints, for every frame whose GPU time is at least `factor` times the running average and at least 0.2 ms above it, the passes that grew most against their own average, with GPU time and CPU command recording time, plus the wall time since the previous frame. The first 120 frames are only used to settle the averages, and at most 200 spikes are printed per run.
+
+`run.py --spikes` passes it on and writes `spikes.md` (and `spikes_ablation.md`): per run the number of spike frames, how much longer they are, which passes explain them, and the five worst frames. Use `--display-driver x11|wayland` and `--gpu-index N` to pick the display server and the GPU.
+
+```
+python3 tools/godot-noa/bench/frame_cost/run.py --godot <engine> --res 2560x1440 --scenes outdoor --motions walk,turnwalk \
+    --spikes 1.4 --only matrix --gpu-index 0 --out /tmp/spikes
+```
+
+A wall time much larger than the GPU time in a spike frame points at the CPU side (cull, uploads, shader or pipeline compilation, the driver), not at a pass.

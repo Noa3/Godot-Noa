@@ -20,6 +20,7 @@ func _initialize() -> void:
 	test_frame_focus()
 	test_anchor_split()
 	test_strands()
+	test_cheap_skin()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)
 
@@ -146,3 +147,16 @@ func test_strands() -> void:
 	node.free()
 	var mesh := ZoomStrands.make_strand_mesh()
 	check(mesh.get_surface_count() == 1, "strand mesh has one surface")
+
+
+func test_cheap_skin() -> void:
+	var skin := ZoomSurface.new()
+	skin.kind = ZoomSurface.Kind.SKIN
+	check(skin.screen_space_scattering, "screen-space scattering is on by default")
+	var normal_code := skin.get_zoom_material().shader.code
+	check(not normal_code.contains("#define ZOOM_NO_SSS") and normal_code.contains("#ifndef ZOOM_NO_SSS"), "the skin shader has the compile-time switch")
+	skin.screen_space_scattering = false
+	var cheap_code := skin.get_zoom_material().shader.code
+	check(cheap_code.begins_with("#define ZOOM_NO_SSS"), "cheap skin defines ZOOM_NO_SSS")
+	check(cheap_code.contains("res://addons/zoom_detail/shaders/zoom_common.gdshaderinc"), "cheap skin includes the common code by full path")
+	skin.free()

@@ -31,6 +31,8 @@ Das Original des Entwicklers wird dabei nicht verändert, wenn man das nicht aus
 - jede `.gdextension`: fehlende Pflichtfelder, `compatibility_minimum` neuer als diese Version, `compatibility_maximum` älter als diese Version, keine Bibliothek für dieses System, Bibliotheksdatei fehlt
 - Klassen in `.tscn`/`.tres`, die dieser Build nicht kennt (zum Beispiel weil sie aus einem Build ohne das Modul stammen). Hat das Projekt GDExtensions, ist das nur eine Info, weil deren Klassen im Projektmanager nicht geladen sind.
 
+Ebenfalls gemeldet (nur Info, 2026-12-28): ein C#-Projekt mit anderer `Godot.NET.Sdk`-Version in der `.csproj` im Projektordner (der Editor ändert sie beim Öffnen), Textur-`.import`-Dateien, die beim Öffnen die neue Zeile `export/lower_resolution` bekommen, fehlende Export-Vorlagen für diese Version, wenn das Projekt Export-Voreinstellungen hat, und der Hinweis, ein umgewandeltes Projekt nicht mehr mit der älteren Version zu öffnen. Veraltete API-Aufrufe (zum Beispiel `SpinBox.suffix`) sucht `editor/project_manager/project_deprecation_check.{h,cpp}`: Die Liste kommt aus der Klassenreferenz (`deprecated=` in den Doc-XML, rund 450 Einträge), durchsucht werden `.gd`- und `.cs`-Dateien als Text sowie `.tscn`/`.tres` nach Knotentyp. Ein Name aus einem Skript wird nur gemeldet, wenn die Datei auch die deklarierende Klasse (oder eine davon abgeleitete, auch über `extends`) nennt, Konstanten nur mit ihrem Klassennamen davor, auskommentierte Zeilen zählen nicht. Es ist ein Hinweis (Info, mit Dateiname und Zeile), keine Typprüfung: ein Aufruf auf einem Objekt ohne genannten Typ wird nicht gefunden. Bei C# meldet der Compiler zusätzlich CS0618.
+
 Wurde eine Klasse in Godot 4 umbenannt (Tabelle des 3→4-Konverters), steht der neue Name in der Meldung, z. B. „`AudioStreamRandomPitch` … neuer Name `AudioStreamRandomizer`“. Klassen ohne Nachfolger (z. B. `FontData` aus frühen 4.0-Vorabversionen) bekommen nur die Meldung „nicht vorhanden“.
 
 Aufruf im Projektmanager: Projekt wählen → Öffnen → im Dialog „Check Compatibility“ (erscheint, wenn das Projekt umgewandelt oder aktualisiert werden müsste).
@@ -66,6 +68,14 @@ Stand der offenen PRs (2026-12-25). Alles ist additiv; ein normales 4.x-Projekt 
 | Editor-Look, Layout, Inspector (#3, #11) | Nur Editor, keine Projektdaten. |
 | Unity-Import (#7) | Eigener Weg „Unity-Projekt importieren“, ändert Godot-Projekte nicht. |
 | Community-Fixes (#12) | Bugfixes im Engine-Code, kein Formatwechsel. |
+
+### Sichtbare Änderung: eigene Himmels-Shader mit `HALF_RES_COLOR` / `QUARTER_RES_COLOR` (PR 121)
+
+Das ist die eine Fork-Änderung, die ein bestehendes Projekt anders aussehen lassen kann. Ein eigener Himmels-Shader (`shader_type sky`) mit `render_mode use_half_res_pass` oder `use_quarter_res_pass`, der `HALF_RES_COLOR` oder `QUARTER_RES_COLOR` liest, bekam bisher den Helligkeitsfaktor des Environments (`Environment.background_energy_multiplier`) doppelt: einmal beim Schreiben des Puffers und noch einmal beim Zusammensetzen. Außerdem wurde die Alpha des Puffers durch den Belichtungsfaktor der Kamera geteilt. Beides ist in `sky.glsl` behoben (nur die Farbe wird zurückgerechnet, die Alpha bleibt wie geschrieben).
+
+Wer wirkt betroffen: nur Projekte, die einen solchen Himmels-Shader selbst geschrieben haben **und** `background_energy_multiplier` ≠ 1 oder Kamera-Belichtung (Auto-Exposure, physikalische Kamera) benutzen. Bei Energie 1 und ohne Belichtung ändert sich nichts. Die eingebauten Himmel (Procedural, Physical, Panorama, `AtmosphereSkyMaterial` ohne Wolken) benutzen die Puffer nicht. Wolken des Fork-Himmels benutzen sie (siehe `CLOUDS.md`).
+
+Wenn ein solcher Himmel nach dem Wechsel dunkler (Energie > 1) oder heller (Energie < 1) wirkt als vorher: vorher war er falsch skaliert (um Energie² statt Energie). Wer das alte Aussehen braucht, rechnet im Shader die Farbe aus `HALF_RES_COLOR` mit dem alten Faktor selbst um oder stellt die Energie entsprechend ein.
 
 ## Hin und zurück (Godot-Noa → Upstream)
 

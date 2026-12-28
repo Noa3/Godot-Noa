@@ -124,6 +124,12 @@
 				Returns the speaker configuration of the sound device, which is not always the one that the game mixes for (see [method get_speaker_mode]).
 			</description>
 		</method>
+		<method name="get_disk_stream_stats" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns what the thread that streams audio from disk is doing, for streams imported with [b]Load Mode[/b] set to [b]Streamed From Disk[/b]. Keys: [code]streams[/code] (playbacks that are open now), [code]buffer_bytes[/code] (memory of their decoded buffers), [code]blocks_decoded[/code] (since the start), [code]underruns[/code] (times since the start that the thread was late and a playback played silence for a moment; should stay [code]0[/code]) and [code]threaded[/code] (whether the thread exists; on platforms without threads, streams are decoded while mixing instead).
+			</description>
+		</method>
 		<method name="get_driver_name" qualifiers="const">
 			<return type="String" />
 			<description>

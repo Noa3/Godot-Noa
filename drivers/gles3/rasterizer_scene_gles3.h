@@ -412,6 +412,20 @@ private:
 	void _geometry_instance_update(RenderGeometryInstance *p_geometry_instance);
 	void _update_dirty_geometry_instances();
 
+	// Draw objects that look the same with one instanced draw call (rendering/limits/opengl/merge_identical_instances).
+	bool merge_identical_instances = false;
+	GLuint merged_instance_buffer = 0;
+	uint32_t merge_min_run = 4;
+	LocalVector<float> merged_instance_data;
+	enum {
+		MAX_MERGED_INSTANCES = 4096,
+	};
+	bool _can_merge_instance(const GeometryInstanceGLES3 *p_inst, bool p_lightmaps) const;
+	bool _instances_can_merge(const GeometryInstanceGLES3 *p_a, const GeometryInstanceGLES3 *p_b, bool p_lightmaps) const;
+	// Objects with a baked lightmap are merged by passing the slice and the UV rect of each object as per instance data:
+	// the three low bits of each float of the rect carry 12 bits of the slice. Only rects whose low bits are zero fit (false if not).
+	static bool _pack_lightmap_instance(const GeometryInstanceGLES3 *p_inst, uint32_t r_packed[4]);
+
 	// Add the first shadowed light to the base light in linear space (rendering/gl_compatibility/linear_shadowed_light_sum).
 	bool linear_additive_sum = false;
 	// Seven weighted glow levels instead of four equal ones (rendering/gl_compatibility/wide_glow).
@@ -751,6 +765,17 @@ private:
 	};
 
 	RenderList render_list[RENDER_LIST_MAX];
+
+	struct LightmapGroupEntry {
+		uint32_t lightmap_id;
+		uint32_t index;
+		_FORCE_INLINE_ bool operator<(const LightmapGroupEntry &p_other) const {
+			return lightmap_id == p_other.lightmap_id ? index < p_other.index : lightmap_id < p_other.lightmap_id;
+		}
+	};
+	LocalVector<LightmapGroupEntry> lightmap_group_scratch;
+	LocalVector<GeometryInstanceSurface *> lightmap_group_surfaces;
+	void _group_elements_by_lightmap(RenderList &p_list);
 
 	RSE::DecalFilter decals_filter = RSE::DECAL_FILTER_LINEAR_MIPMAPS;
 

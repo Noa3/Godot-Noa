@@ -447,10 +447,67 @@ TEST_CASE("[SceneTree][UnityPhysics] Composite of an L shape stays one polygon")
 	}
 }
 
+static const char *WHEEL_YAML =
+		"--- !u!146 &1\n"
+		"WheelCollider:\n"
+		"  m_Enabled: 1\n"
+		"  m_Center: {x: 0.5, y: -0.1, z: 1.25}\n"
+		"  m_Radius: 0.35\n"
+		"  m_SuspensionSpring:\n"
+		"    spring: 50000\n"
+		"    damper: 3000\n"
+		"    targetPosition: 0.4\n"
+		"  m_SuspensionDistance: 0.25\n"
+		"  m_ForceAppPointDistance: 0.1\n"
+		"  m_Mass: 18\n"
+		"  m_WheelDampingRate: 0.5\n"
+		"  m_ForwardFriction:\n"
+		"    m_ExtremumSlip: 0.3\n"
+		"    m_ExtremumValue: 1.5\n"
+		"    m_AsymptoteSlip: 0.9\n"
+		"    m_AsymptoteValue: 0.6\n"
+		"    m_Stiffness: 2\n"
+		"  m_SidewaysFriction:\n"
+		"    m_ExtremumSlip: 0.25\n"
+		"    m_ExtremumValue: 1.1\n"
+		"    m_AsymptoteSlip: 0.55\n"
+		"    m_AsymptoteValue: 0.8\n"
+		"    m_Stiffness: 1.5\n";
+
+TEST_CASE("[SceneTree][UnityPhysics] WheelCollider without the Vehicle Kit keeps its values") {
+	Vector<UnityYAML::Document> docs = parse(WHEEL_YAML);
+	REQUIRE(docs.size() == 1);
+	TestHost host;
+	UnityPhysicsConverter conv(&host);
+	const String old_wheel = UnityPhysicsConverter::wheel_collider_script;
+	UnityPhysicsConverter::wheel_collider_script = "user://missing_vehicle_kit/wheel_collider_3d.gd";
+	Node3D *wheel = conv.convert_wheel_collider(docs[0], "FrontLeft", true);
+	UnityPhysicsConverter::wheel_collider_script = old_wheel;
+	REQUIRE(wheel != nullptr);
+	CHECK(wheel->get_script().is_null());
+	CHECK(wheel->get_position().is_equal_approx(Vector3(0.5, -0.1, -1.25)));
+	REQUIRE(wheel->has_meta("unity_wheel_collider"));
+	Dictionary values = wheel->get_meta("unity_wheel_collider");
+	CHECK((double)values["radius"] == doctest::Approx(0.35));
+	CHECK((double)values["suspension_spring"] == doctest::Approx(50000.0));
+	Dictionary forward = values["forward_friction"];
+	CHECK((double)forward["extremum_value"] == doctest::Approx(1.5));
+	CHECK((double)forward["stiffness"] == doctest::Approx(2.0));
+	bool says_missing = false;
+	for (const String &w : host.warnings) {
+		if (w.contains("vehicle_kit") && w.contains("not installed")) {
+			says_missing = true;
+		}
+	}
+	CHECK(says_missing);
+	memdelete(wheel);
+}
+
 TEST_CASE("[SceneTree][UnityPhysics] Handled class lists") {
 	CHECK(UnityPhysicsConverter::is_handled_3d_class(54));
 	CHECK(UnityPhysicsConverter::is_handled_3d_class(59));
 	CHECK(UnityPhysicsConverter::is_handled_3d_class(143));
+	CHECK(UnityPhysicsConverter::is_handled_3d_class(146)); // WheelCollider.
 	CHECK_FALSE(UnityPhysicsConverter::is_handled_3d_class(153)); // ConfigurableJoint.
 	CHECK(UnityPhysicsConverter::is_handled_2d_class(50));
 	CHECK(UnityPhysicsConverter::is_handled_2d_class(66));

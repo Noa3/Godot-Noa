@@ -55,6 +55,8 @@ private:
 	Array last_applied;
 	Array authoritative;
 	bool has_applied = false;
+	bool took_interpolation = false; // Set the target's physics interpolation to Off (restored on exit).
+	ObjectID took_interpolation_target;
 	int starved_frames = 0;
 	ObjectID synchronizer_id;
 

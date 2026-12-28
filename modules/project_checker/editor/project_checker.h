@@ -84,10 +84,16 @@ public:
 		int max_texture_size = 4096;
 		// Uncompressed WAV files at least this large are reported.
 		int64_t large_wav_bytes = 2 * 1024 * 1024;
+		// MP3 and Ogg files longer than this many seconds that are imported "In Memory" get a note.
+		double long_audio_seconds = 60.0;
 		// Identical files smaller than this are not worth reporting.
 		int64_t min_duplicate_bytes = 4096;
 		// Console readiness checks (ids start with "console_"). Off by default: most projects are not meant for consoles.
 		bool console_checks = false;
+		// 3D textures that would be worth streaming must add up to at least this much graphics memory to be reported.
+		int64_t streaming_hint_min_bytes = 64 * 1024 * 1024;
+		// The "convert to streamed" tool exists in this editor (it is a separate part, so the hint is only given when it is).
+		bool offer_streaming_convert = false;
 		// A check that finds more than this many things reports the first ones and then a count.
 		int max_per_check = 200;
 		HashSet<String> disabled_checks;
@@ -122,6 +128,9 @@ public:
 	// Helpers the checks share (public so that tests can reach them).
 	static bool read_image_size(const String &p_disk_path, int &r_width, int &r_height);
 	static int64_t estimate_gpu_bytes(int p_width, int p_height, int p_compress_mode, bool p_mipmaps);
+	// Length of an MP3 or Ogg Vorbis file in seconds, read from a few header bytes (no decoding), or -1 if unknown.
+	// An MP3 without a Xing header is taken as constant bitrate, so for variable bitrate it is only a rough value.
+	static double estimate_audio_seconds(const String &p_disk_path);
 
 	// Setting names.
 	static constexpr const char *SETTING_MAX_TEXTURE_SIZE = "godot_noa/project_checker/max_texture_size";

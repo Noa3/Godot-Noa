@@ -106,7 +106,7 @@ bool bblight_rt_light_term(uint i, vec3 p_world, vec3 p_normal, float p_ym, out 
 		r_to_light = rel / max(r_distance, 1e-4);
 		attenuation = bblight_omni_attenuation(r_distance, 1.0 / lights.data[i].radius, lights.data[i].attenuation);
 		if (type == LIGHT_TYPE_SPOT) {
-			vec3 spot_dir = normalize(lights.data[i].direction); // Positional lights keep their world direction (only their position is stretched).
+			vec3 spot_dir = normalize(lights.data[i].direction); // Positional lights keep their world direction (only their position is stretched, only directional lights get a stretched direction).
 			float cos_angle = dot(-r_to_light, spot_dir);
 			if (cos_angle < lights.data[i].cos_spot_angle) {
 				return false;

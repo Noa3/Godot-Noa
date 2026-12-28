@@ -32,6 +32,7 @@
 
 #include "core/variant/variant.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "scene/resources/audio/audio_stream_disk.h"
 
 #include "modules/ogg/ogg_packet_sequence.h"
 
@@ -113,7 +114,7 @@ public:
 	~AudioStreamPlaybackOggVorbis();
 };
 
-class AudioStreamOggVorbis : public AudioStream {
+class AudioStreamOggVorbis : public AudioStream, public AudioStreamDiskSource {
 	GDCLASS(AudioStreamOggVorbis, AudioStream);
 	OBJ_SAVE_TYPE(AudioStream); // Saves derived classes with common type so they can be interchanged.
 	RES_BASE_EXTENSION("oggvorbisstr");
@@ -130,6 +131,13 @@ class AudioStreamOggVorbis : public AudioStream {
 	void maybe_update_info();
 
 	Ref<OggPacketSequence> packet_sequence;
+	// Godot-Noa: a streamed stream whose file sits in an encrypted PCK is parsed into memory once.
+	Mutex memory_mutex;
+	Ref<OggPacketSequence> memory_sequence;
+	bool memory_checked = false;
+	Ref<OggPacketSequence> _get_memory_sequence();
+
+	Ref<AudioStreamPlayback> _instantiate_decoder(const Ref<OggPacketSequence> &p_sequence = Ref<OggPacketSequence>());
 
 	double bpm = 0;
 	int beat_count = 0;
@@ -142,6 +150,9 @@ protected:
 public:
 	static Ref<AudioStreamOggVorbis> load_from_file(const String &p_path);
 	static Ref<AudioStreamOggVorbis> load_from_buffer(const Vector<uint8_t> &p_stream_data);
+	// Like load_from_buffer(). If r_page_offsets is not null, it gets two offsets into the data per page of the
+	// packet sequence (see OggPacketSequence::make_file_backed()), which the importer needs to stream the file.
+	static Ref<AudioStreamOggVorbis> load_from_buffer_with_offsets(const Vector<uint8_t> &p_stream_data, Vector<int64_t> *r_page_offsets);
 
 	void set_loop(bool p_enable);
 	virtual bool has_loop() const override;
@@ -163,6 +174,12 @@ public:
 
 	virtual Ref<AudioStreamPlayback> instantiate_playback() override;
 
+	// Streaming from disk (Godot-Noa): the packet sequence reads its pages from a file.
+	bool is_streamed() const;
+	virtual Ref<AudioStreamPlaybackResampled> create_disk_decoder() const override;
+	virtual float get_disk_sample_rate() const override { return packet_sequence.is_valid() ? packet_sequence->get_sampling_rate() : 0; }
+	virtual double get_disk_loop_offset() const override { return loop_offset; }
+
 	void set_packet_sequence(Ref<OggPacketSequence> p_packet_sequence);
 	Ref<OggPacketSequence> get_packet_sequence() const;
 
@@ -173,7 +190,7 @@ public:
 	virtual void get_parameter_list(List<Parameter> *r_parameters) override;
 
 	virtual bool can_be_sampled() const override {
-		return true;
+		return !is_streamed();
 	}
 	virtual Ref<AudioSample> generate_sample() const override;
 };

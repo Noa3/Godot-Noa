@@ -92,6 +92,7 @@ void Glow::_draw_screen_triangle() {
 void Glow::process_glow(GLuint p_source_color, Size2i p_size, const Glow::Level *p_glow_buffers, uint32_t p_view, bool p_use_multiview) {
 	ERR_FAIL_COND(p_source_color == 0);
 	ERR_FAIL_COND(p_glow_buffers[3].color == 0);
+	p_glow_buffers[0].output_color = 0;
 
 	// Reset some OpenGL state...
 	glDisable(GL_BLEND);
@@ -115,11 +116,12 @@ void Glow::process_glow(GLuint p_source_color, Size2i p_size, const Glow::Level 
 		glow.shader.version_set_uniform(GlowShaderGLES3::PIXEL_SIZE, 1.0 / p_glow_buffers[0].size.x, 1.0 / p_glow_buffers[0].size.y, glow.shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
 		glow.shader.version_set_uniform(GlowShaderGLES3::VIEW, float(p_view), glow.shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
 		glow.shader.version_set_uniform(GlowShaderGLES3::LUMINANCE_MULTIPLIER, luminance_multiplier, glow.shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
+		glow.shader.version_set_uniform(GlowShaderGLES3::OUTPUT_MULTIPLIER, p_glow_buffers[0].float_format ? 1.0f : luminance_multiplier, glow.shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
 		glow.shader.version_set_uniform(GlowShaderGLES3::GLOW_BLOOM, glow_bloom, glow.shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
 		glow.shader.version_set_uniform(GlowShaderGLES3::GLOW_HDR_THRESHOLD, glow_hdr_bleed_threshold, glow.shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
 		glow.shader.version_set_uniform(GlowShaderGLES3::GLOW_HDR_SCALE, glow_hdr_bleed_scale, glow.shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
 		glow.shader.version_set_uniform(GlowShaderGLES3::GLOW_LUMINANCE_CAP, glow_hdr_luminance_cap, glow.shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
-		glow.shader.version_set_uniform(GlowShaderGLES3::LINEAR_THRESHOLD, p_glow_buffers[4].color != 0, glow.shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
+		glow.shader.version_set_uniform(GlowShaderGLES3::LINEAR_GLOW, p_glow_buffers[4].color != 0, glow.shader_version, GlowShaderGLES3::MODE_FILTER, specialization);
 
 		_draw_screen_triangle();
 	}
@@ -144,6 +146,25 @@ void Glow::process_glow(GLuint p_source_color, Size2i p_size, const Glow::Level 
 			glow.shader.version_set_uniform(GlowShaderGLES3::PIXEL_SIZE, 1.0 / p_glow_buffers[i].size.x, 1.0 / p_glow_buffers[i].size.y, glow.shader_version, GlowShaderGLES3::MODE_DOWNSAMPLE);
 
 			_draw_screen_triangle();
+
+			if (wide) {
+				// Blur every level with the gaussian of the other renderers, so that each level covers an area as wide as
+				// there: the blur of the level before is blurred again by the next one. Horizontal into the result
+				// texture, which is free at this point, then vertical back.
+				if (!glow.shader.version_bind_shader(glow.shader_version, GlowShaderGLES3::MODE_BLUR, 0)) {
+					return;
+				}
+				for (int pass = 0; pass < 2; pass++) {
+					glBindFramebuffer(GL_FRAMEBUFFER, pass == 0 ? p_glow_buffers[i].result_fbo : p_glow_buffers[i].fbo);
+					glBindTexture(GL_TEXTURE_2D, pass == 0 ? p_glow_buffers[i].color : p_glow_buffers[i].result_color);
+					glow.shader.version_set_uniform(GlowShaderGLES3::BLUR_STEP, pass == 0 ? 1.0 / p_glow_buffers[i].size.x : 0.0, pass == 0 ? 0.0 : 1.0 / p_glow_buffers[i].size.y, glow.shader_version, GlowShaderGLES3::MODE_BLUR);
+					_draw_screen_triangle();
+				}
+				// Back to the downsample shader for the next level.
+				if (!glow.shader.version_bind_shader(glow.shader_version, GlowShaderGLES3::MODE_DOWNSAMPLE, 0)) {
+					return;
+				}
+			}
 		}
 	}
 
@@ -151,31 +172,30 @@ void Glow::process_glow(GLuint p_source_color, Size2i p_size, const Glow::Level 
 		// Every level has its own weight, like the glow levels of the other renderers: the result of a level is
 		// its weighted picture plus the upsampled result of the next smaller level. The smallest level has no
 		// result texture, it enters through the upsample scale.
-		for (int i = level_count - 2; i >= 0; i--) {
+		// A first level without weight adds nothing of its own: its result would only be the smooth upsample of the second level's, which the
+		// composite pass reads with linear filtering anyway. Leaving it out saves the most expensive upsample of the chain.
+		const int first_result_level = (level_weights[0] == 0.0f && level_count > 2) ? 1 : 0;
+		p_glow_buffers[0].output_color = p_glow_buffers[first_result_level].result_color;
+		for (int i = level_count - 2; i >= first_result_level; i--) {
 			const bool next_is_last = i + 1 == level_count - 1;
 
 			glDisable(GL_BLEND);
 			glBindFramebuffer(GL_FRAMEBUFFER, p_glow_buffers[i].result_fbo);
 			glViewport(0, 0, p_glow_buffers[i].size.x, p_glow_buffers[i].size.y);
-			if (!glow.shader.version_bind_shader(glow.shader_version, GlowShaderGLES3::MODE_SCALE, 0)) {
+			if (!glow.shader.version_bind_shader(glow.shader_version, GlowShaderGLES3::MODE_COMBINE, 0)) {
 				return;
 			}
 			glActiveTexture(GL_TEXTURE0);
 			glBindTexture(GL_TEXTURE_2D, p_glow_buffers[i].color);
-			glow.shader.version_set_uniform(GlowShaderGLES3::LEVEL_WEIGHT, level_weights[i], glow.shader_version, GlowShaderGLES3::MODE_SCALE);
-			_draw_screen_triangle();
-
-			glEnable(GL_BLEND);
-			glBlendFunc(GL_ONE, GL_ONE);
-			if (!glow.shader.version_bind_shader(glow.shader_version, GlowShaderGLES3::MODE_UPSAMPLE, 0)) {
-				return;
-			}
-			glActiveTexture(GL_TEXTURE0);
+			glActiveTexture(GL_TEXTURE1);
 			glBindTexture(GL_TEXTURE_2D, next_is_last ? p_glow_buffers[i + 1].color : p_glow_buffers[i + 1].result_color);
-			glow.shader.version_set_uniform(GlowShaderGLES3::PIXEL_SIZE, 1.0 / p_glow_buffers[i].size.x, 1.0 / p_glow_buffers[i].size.y, glow.shader_version, GlowShaderGLES3::MODE_UPSAMPLE);
-			glow.shader.version_set_uniform(GlowShaderGLES3::UPSAMPLE_SCALE, next_is_last ? level_weights[i + 1] : 1.0f, glow.shader_version, GlowShaderGLES3::MODE_UPSAMPLE);
+			glow.shader.version_set_uniform(GlowShaderGLES3::PIXEL_SIZE, 1.0 / p_glow_buffers[i].size.x, 1.0 / p_glow_buffers[i].size.y, glow.shader_version, GlowShaderGLES3::MODE_COMBINE);
+			glow.shader.version_set_uniform(GlowShaderGLES3::LEVEL_WEIGHT, level_weights[i], glow.shader_version, GlowShaderGLES3::MODE_COMBINE);
+			glow.shader.version_set_uniform(GlowShaderGLES3::UPSAMPLE_SCALE, next_is_last ? level_weights[i + 1] : 1.0f, glow.shader_version, GlowShaderGLES3::MODE_COMBINE);
 			_draw_screen_triangle();
-			glDisable(GL_BLEND);
+			glActiveTexture(GL_TEXTURE1);
+			glBindTexture(GL_TEXTURE_2D, 0);
+			glActiveTexture(GL_TEXTURE0);
 		}
 	} else {
 		// Now upsample

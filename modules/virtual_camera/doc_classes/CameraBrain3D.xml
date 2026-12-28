@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CameraBrain3D" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Moves a [Camera3D] to the active [VirtualCamera3D] and blends between them.
+	</brief_description>
+	<description>
+		Every frame (after all virtual cameras) it picks the active [VirtualCamera3D] with the highest priority and gives the real camera its transform and field of view. When the choice changes, it blends from what the camera showed to the new camera over the blend time, with the blend curve. The first picture is a cut. Put the brain on the [Camera3D] or set [member camera].
+		The shake of the shown camera is added on top. The module can be left out of a build with [code]module_virtual_camera_enabled=no[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="cut">
+			<return type="void" />
+			<description>
+				Ends a running blend at once.
+			</description>
+		</method>
+		<method name="get_active_camera" qualifiers="const">
+			<return type="VirtualCamera3D" />
+			<description>
+				Returns the virtual camera that is shown (or being blended to), or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_blend_progress" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns [code]0.0[/code] at the start of a blend and [code]1.0[/code] when it is finished.
+			</description>
+		</method>
+		<method name="is_blending" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a blend runs.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="camera" type="NodePath" setter="set_camera_path" getter="get_camera_path" default="NodePath(&quot;&quot;)">
+			The [Camera3D] to move. If empty, the parent must be a [Camera3D].
+		</member>
+		<member name="default_blend_style" type="int" setter="set_default_blend_style" getter="get_default_blend_style" enum="CameraBrain3D.BlendStyle" default="4">
+			The default blend curve.
+		</member>
+		<member name="default_blend_time" type="float" setter="set_default_blend_time" getter="get_default_blend_time" default="0.5">
+			The default blend time in seconds. A camera can override it with [member VirtualCamera3D.blend_time].
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], the brain leaves the camera alone.
+		</member>
+	</members>
+	<signals>
+		<signal name="camera_changed">
+			<param index="0" name="virtual_camera" type="VirtualCamera3D" />
+			<description>
+				Emitted when another virtual camera becomes the active one (a blend starts).
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="BLEND_CUT" value="0" enum="BlendStyle">
+			Jump to the new camera.
+		</constant>
+		<constant name="BLEND_LINEAR" value="1" enum="BlendStyle">
+			Constant speed.
+		</constant>
+		<constant name="BLEND_EASE_IN" value="2" enum="BlendStyle">
+			Starts slowly.
+		</constant>
+		<constant name="BLEND_EASE_OUT" value="3" enum="BlendStyle">
+			Ends slowly.
+		</constant>
+		<constant name="BLEND_EASE_IN_OUT" value="4" enum="BlendStyle">
+			Starts and ends slowly.
+		</constant>
+	</constants>
+</class>

@@ -133,9 +133,46 @@ void _find_removed(Node *p_instance, Node *p_fresh, Node *p_node, Vector<PrefabO
 }
 
 // Properties of the instance and its prefab-owned children that differ from a fresh instance of its source scene.
+// True for the root of an opened prefab variant (an inherited scene): its "prefab" is the base scene.
+bool _is_variant_root(Node *p_node) {
+	if (!p_node || p_node != EditorNode::get_singleton()->get_edited_scene()) {
+		return false;
+	}
+	Ref<SceneState> base = p_node->get_scene_inherited_state();
+	return base.is_valid() && !base->get_path().is_empty();
+}
+
+// The scene file the overrides of this node are measured against and written to: the prefab of an
+// instance, or the base scene of a variant.
+String _source_path(Node *p_node) {
+	if (_is_variant_root(p_node)) {
+		return p_node->get_scene_inherited_state()->get_path();
+	}
+	return p_node->get_scene_file_path();
+}
+
+// Nodes the variant added: they have no counterpart in the base but their parent has one.
+void _find_added_in_variant(Node *p_root, Node *p_fresh, Node *p_node, Vector<PrefabOverride> &r_result) {
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		Node *child = p_node->get_child(i);
+		if (child->get_owner() != p_root) {
+			continue;
+		}
+		const NodePath rel = p_root->get_path_to(child);
+		if (!p_fresh->has_node(rel)) {
+			PrefabOverride o;
+			o.kind = PrefabOverride::ADDED;
+			o.path = rel;
+			r_result.push_back(o);
+		} else {
+			_find_added_in_variant(p_root, p_fresh, child, r_result);
+		}
+	}
+}
+
 Vector<PrefabOverride> _find_overrides(Node *p_instance, Ref<PackedScene> *r_source = nullptr) {
 	Vector<PrefabOverride> result;
-	Ref<PackedScene> source = ResourceLoader::load(p_instance->get_scene_file_path());
+	Ref<PackedScene> source = ResourceLoader::load(_source_path(p_instance));
 	if (source.is_null()) {
 		return result;
 	}
@@ -147,8 +184,13 @@ Vector<PrefabOverride> _find_overrides(Node *p_instance, Ref<PackedScene> *r_sou
 		return result;
 	}
 	_diff_subtree(p_instance, fresh, p_instance, result);
-	_find_added(p_instance, p_instance, result);
-	_find_removed(p_instance, fresh, fresh, result);
+	if (_is_variant_root(p_instance)) {
+		// Inherited nodes cannot be deleted in a variant, so there is nothing "removed" to list.
+		_find_added_in_variant(p_instance, fresh, p_instance, result);
+	} else {
+		_find_added(p_instance, p_instance, result);
+		_find_removed(p_instance, fresh, fresh, result);
+	}
 	memdelete(fresh);
 	return result;
 }
@@ -200,8 +242,9 @@ Error _apply_to_prefab(Node *p_instance, Ref<PackedScene> p_source, const Vector
 	Error err = packed->pack(root);
 	memdelete(root);
 	if (err == OK) {
-		packed->set_path(p_instance->get_scene_file_path(), true);
-		err = ResourceSaver::save(packed, p_instance->get_scene_file_path());
+		const String path = _source_path(p_instance);
+		packed->set_path(path, true);
+		err = ResourceSaver::save(packed, path);
 	}
 	if (err == OK && r_saved) {
 		*r_saved = packed;
@@ -399,7 +442,7 @@ void PrefabToolsPlugin::_run_entries(const Vector<PrefabOverride> &p_entries, bo
 	if (!instance || !instance->is_inside_tree() || p_entries.is_empty()) {
 		return;
 	}
-	Ref<PackedScene> source = ResourceLoader::load(instance->get_scene_file_path());
+	Ref<PackedScene> source = ResourceLoader::load(_source_path(instance));
 	if (source.is_null()) {
 		EditorNode::get_singleton()->show_warning(TTR("Could not load the prefab of the selected instance."));
 		return;
@@ -416,7 +459,11 @@ void PrefabToolsPlugin::_run_entries(const Vector<PrefabOverride> &p_entries, bo
 	// The instance still points at the prefab state from before the write. Without this, properties that
 	// now equal the prefab would keep being saved as overrides in the scene.
 	if (saved.is_valid()) {
-		instance->set_scene_instance_state(saved->get_state());
+		if (_is_variant_root(instance)) {
+			instance->set_scene_inherited_state(saved->get_state());
+		} else {
+			instance->set_scene_instance_state(saved->get_state());
+		}
 	}
 	{
 		// Nodes that the prefab no longer has do not need to be listed as removed on the instance.
@@ -447,8 +494,12 @@ void PrefabToolsPlugin::show_overrides_dialog() {
 
 void PrefabToolsPlugin::_open_overrides_dialog() {
 	Node *instance = _get_selected_instance();
+	if (!instance && _is_variant_root(EditorNode::get_singleton()->get_edited_scene())) {
+		// A variant is open and no instance is selected: show the variant's overrides against its base.
+		instance = EditorNode::get_singleton()->get_edited_scene();
+	}
 	if (!instance) {
-		EditorNode::get_singleton()->show_warning(TTR("Select an instanced prefab in the scene tree first."));
+		EditorNode::get_singleton()->show_warning(TTR("Select an instanced prefab in the scene tree first, or open a prefab variant."));
 		return;
 	}
 	int instance_count = 0;
@@ -477,7 +528,8 @@ void PrefabToolsPlugin::_fill_overrides_dialog() {
 	if (!overrides_instance || !overrides_instance->is_inside_tree()) {
 		return;
 	}
-	overrides_dialog->set_title(vformat(TTR("Overrides: %s"), overrides_instance->get_name()));
+	const bool variant = _is_variant_root(overrides_instance);
+	overrides_dialog->set_title(variant ? vformat(TTR("Variant overrides: %s (base: %s)"), overrides_instance->get_name(), _source_path(overrides_instance).get_file()) : vformat(TTR("Overrides: %s"), overrides_instance->get_name()));
 	overrides_entries = _find_overrides(overrides_instance);
 	TreeItem *root = overrides_tree->create_item();
 	// Unnamed nodes have internal names like "@Node2D@1234": show the type instead.
@@ -512,8 +564,8 @@ void PrefabToolsPlugin::_fill_overrides_dialog() {
 		item->set_text(0, text);
 		item->set_tooltip_text(0, text);
 		item->set_metadata(0, i);
-		item->add_button(1, overrides_tree->get_editor_theme_icon(SNAME("Reload")), 0, false, TTR("Revert this override"));
-		item->add_button(2, overrides_tree->get_editor_theme_icon(SNAME("Save")), 1, false, TTR("Apply this override to the prefab"));
+		item->add_button(1, overrides_tree->get_editor_theme_icon(SNAME("Reload")), 0, false, variant ? TTR("Revert this override to the base") : TTR("Revert this override"));
+		item->add_button(2, overrides_tree->get_editor_theme_icon(SNAME("Save")), 1, false, variant ? TTR("Apply this override to the base prefab (changes all variants and instances of the base)") : TTR("Apply this override to the prefab"));
 	}
 	if (overrides_entries.is_empty()) {
 		TreeItem *item = overrides_tree->create_item(root);

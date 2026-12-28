@@ -288,7 +288,7 @@ String GodotNoaTextureScalePlugin::_get_export_option_warning(const Ref<EditorEx
 	return String();
 }
 
-static Vector<String> _split_patterns(const String &p_text) {
+static Vector<String> _split_patterns_scale(const String &p_text) {
 	Vector<String> result;
 	for (const String &part : p_text.replace("\n", ",").split(",", false)) {
 		const String s = part.strip_edges();
@@ -315,7 +315,7 @@ void GodotNoaTextureScalePlugin::_export_begin(const HashSet<String> &p_features
 	min_size = MAX(1, int(preset->get(OPTION_MIN_SIZE)));
 	scope = int(preset->get(OPTION_SCOPE));
 	use_cache = bool(preset->get(OPTION_CACHE));
-	exclude = _split_patterns(String(preset->get(OPTION_EXCLUDE)));
+	exclude = _split_patterns_scale(String(preset->get(OPTION_EXCLUDE)));
 	// Default texture filter 0 is Nearest: most likely pixel art.
 	nearest_default = int(GLOBAL_GET("rendering/textures/canvas_textures/default_texture_filter")) == 0;
 	cache_dir = use_cache ? EditorPaths::get_singleton()->get_cache_dir().path_join("godot_noa_texture_scale") : String();
@@ -475,7 +475,7 @@ Vector<uint8_t> GodotNoaTextureScalePlugin::_convert_imported_file(const String 
 	return out;
 }
 
-static String _format_size(int64_t p_bytes) {
+static String _format_size_scale(int64_t p_bytes) {
 	if (p_bytes >= 1024 * 1024) {
 		return vformat("%.1f MiB", p_bytes / (1024.0 * 1024.0));
 	}
@@ -527,7 +527,7 @@ void GodotNoaTextureScalePlugin::_export_end() {
 		report = TTR("No texture was made smaller.");
 	} else {
 		const int64_t saved = stats.bytes_before - stats.bytes_after;
-		report = vformat(TTR("%d textures stored smaller: %s -> %s (%d%% less)."), stats.converted, _format_size(stats.bytes_before), _format_size(stats.bytes_after), int(saved * 100 / MAX(stats.bytes_before, int64_t(1))));
+		report = vformat(TTR("%d textures stored smaller: %s -> %s (%d%% less)."), stats.converted, _format_size_scale(stats.bytes_before), _format_size_scale(stats.bytes_after), int(saved * 100 / MAX(stats.bytes_before, int64_t(1))));
 		struct BiggestSaving {
 			bool operator()(const Stats::Item &a, const Stats::Item &b) const { return a.saved > b.saved; }
 		};
@@ -535,17 +535,17 @@ void GodotNoaTextureScalePlugin::_export_end() {
 		items.sort_custom<BiggestSaving>();
 		report += "\n" + TTR("Biggest savings:");
 		for (int i = 0; i < MIN(5, items.size()); i++) {
-			report += vformat("\n  %s: %dx%d -> %dx%d pixels, %s less", items[i].path, items[i].from_w, items[i].from_h, items[i].to_w, items[i].to_h, _format_size(items[i].saved));
+			report += vformat("\n  %s: %dx%d -> %dx%d pixels, %s less", items[i].path, items[i].from_w, items[i].from_h, items[i].to_w, items[i].to_h, _format_size_scale(items[i].saved));
 		}
 	}
 	if (!stats.skipped.is_empty()) {
 		report += "\n" + TTR("Left as they were:");
 		for (const KeyValue<String, int> &kv : stats.skipped) {
-			report += vformat("\n  %d x %s (%s)", kv.value, kv.key, _format_size(stats.skipped_bytes[kv.key]));
+			report += vformat("\n  %d x %s (%s)", kv.value, kv.key, _format_size_scale(stats.skipped_bytes[kv.key]));
 		}
 	}
 	if (scope == SCOPE_MIPMAPPED && stats.skipped_bytes.has(NO_MIPMAPS_REASON) && stats.skipped_bytes[NO_MIPMAPS_REASON] >= 1024 * 1024) {
-		report += "\n" + vformat(TTR("Textures without mipmaps (2D, skies, backgrounds) take %s and were not touched. Set the scope to \"All Textures\" to include them."), _format_size(stats.skipped_bytes[NO_MIPMAPS_REASON]));
+		report += "\n" + vformat(TTR("Textures without mipmaps (2D, skies, backgrounds) take %s and were not touched. Set the scope to \"All Textures\" to include them."), _format_size_scale(stats.skipped_bytes[NO_MIPMAPS_REASON]));
 	}
 	Ref<EditorExportPlatform> platform = get_export_platform();
 	if (platform.is_valid()) {

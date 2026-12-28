@@ -66,6 +66,10 @@ public:
 
 	void set_size(int64_t p_size) { size = p_size; }
 	int64_t get_size() const { return size; }
+
+	// True when reading this file would copy all of it into memory for every open handle (a file in an encrypted
+	// PCK). Streaming then saves nothing, so the streams load the file into memory once instead.
+	static bool needs_memory_copy(const String &p_path);
 };
 
 class ResourceFormatLoaderAudioStreamDiskFile : public ResourceFormatLoader {

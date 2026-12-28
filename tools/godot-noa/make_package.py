@@ -93,6 +93,10 @@ def catalog_entry(meta: dict[str, Any], zip_name: str, digest: str) -> dict[str,
         "download_url": BASE_URL + zip_name,
         "sha256": digest,
     }
+    # Optional catalog fields for groups and search (docs/godot-noa/PACKAGES.md).
+    for key in ("category", "tags", "depends", "renderers"):
+        if key in meta:
+            entry[key] = meta[key]
     return entry
 
 
@@ -100,9 +104,11 @@ def package_dirs() -> list[Path]:
     return sorted(p for p in PACKAGES.iterdir() if (p / "package.json").is_file())
 
 
-def build() -> None:
+def build(only: str | None = None) -> None:
     ids: list[str] = []
     for package_dir in package_dirs():
+        if only is not None and package_dir.name != only:
+            continue
         meta = load_meta(package_dir)
         zip_name = f"{meta['id']}-{meta['version']}.zip"
         target = ZIPS / zip_name
@@ -164,10 +170,11 @@ def check() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("--check", action="store_true", help="check that ZIPs and catalog entries match the sources")
+    parser.add_argument("--only", metavar="ID", help="build only this package (the other ZIPs stay untouched)")
     args = parser.parse_args()
     if args.check:
         return check()
-    build()
+    build(args.only)
     return 0
 
 

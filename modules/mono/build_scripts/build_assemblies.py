@@ -263,6 +263,7 @@ def generate_sdk_package_versions():
     # I can't believe importing files in Python is so convoluted when not
     # following the golden standard for packages/modules.
     import os
+    import re
     import sys
     from os.path import dirname
 
@@ -288,8 +289,6 @@ def generate_sdk_package_versions():
 
         # If version was overridden to be e.g. "beta3", we insert a dot between
         # "beta" and "3" to follow SemVer 2.0.
-        import re
-
         match = re.search(r"[\d]+$", version_status)
         if match:
             pos = match.start()
@@ -310,6 +309,17 @@ def generate_sdk_package_versions():
 
         godotsharp_version_str += f"-{godotsharp_version_status}"
         godot_dotnet_version_str += f"-{godot_dotnet_version_status}"
+
+    # GodotN: development builds all call their packages the same (e.g. "4.9.0-dev"), so NuGet takes a package
+    # from an older build for the new one. With GODOTN_NUPKG_VERSION_SUFFIX set (for example to "g60729aa81"), the
+    # three packages the project refers to get it as an extra pre-release part ("4.9.0-dev.g60729aa81"). Off by
+    # default: a project pins the SDK version in its .csproj, so a changing version means editing that file
+    # after every engine update.
+    nupkg_suffix = os.getenv("GODOTN_NUPKG_VERSION_SUFFIX", "").strip()
+    if nupkg_suffix and version_status != "stable":
+        if not re.fullmatch(r"[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*", nupkg_suffix):
+            raise ValueError(f"GODOTN_NUPKG_VERSION_SUFFIX '{nupkg_suffix}' is not a valid pre-release suffix.")
+        godotsharp_version_str += f".{nupkg_suffix}"
 
     import version
 

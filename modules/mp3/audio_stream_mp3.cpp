@@ -225,10 +225,27 @@ AudioStreamPlaybackMP3::~AudioStreamPlaybackMP3() {
 	drmp3_uninit(&mp3d);
 }
 
+bool AudioStreamMP3::_use_memory_fallback() {
+	MutexLock lock(memory_mutex);
+	if (memory_fallback == 0) {
+		memory_fallback = 1;
+		const String path = stream_file.is_valid() ? stream_file->get_path() : String();
+		if (data.is_empty() && !path.is_empty() && AudioStreamDiskFile::needs_memory_copy(path)) {
+			const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(path);
+			if (!bytes.is_empty()) {
+				WARN_PRINT(vformat("'%s' is in an encrypted PCK, where every open file is decrypted into memory, so it cannot be streamed from disk. It is kept in memory instead.", path));
+				data = bytes;
+				memory_fallback = 2;
+			}
+		}
+	}
+	return memory_fallback == 2;
+}
+
 Ref<AudioStreamPlayback> AudioStreamMP3::instantiate_playback() {
 	Ref<AudioStreamPlaybackMP3> mp3s;
 
-	if (data.is_empty() && is_streamed()) {
+	if (is_streamed() && !_use_memory_fallback()) {
 		return AudioStreamPlaybackDisk::create(Ref<AudioStream>(this), this);
 	}
 

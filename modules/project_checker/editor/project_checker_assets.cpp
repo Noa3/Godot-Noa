@@ -35,6 +35,7 @@
 
 #include "core/io/config_file.h"
 #include "core/io/file_access.h"
+#include "core/object/class_db.h"
 #include "core/string/translation_server.h"
 
 // -------------------------------------------------------------------------------------------------------------
@@ -177,7 +178,52 @@ static Ref<ConfigFile> _load_import(ProjectChecker::Context &p_ctx, const String
 	return cf;
 }
 
+// Options of the texture importer that the "Texture2D Streamed" importer cannot do (kept in step with
+// GodotNoaStreamingConvert::can_carry_over_options in the editor). Transparency is not looked at here: the convert tool
+// opens the picture for that, this check only counts.
+static bool _streaming_options_supported(const Ref<ConfigFile> &p_import) {
+	const struct {
+		const char *key;
+		Variant default_value;
+	} checks[] = {
+		{ "mipmaps/limit", -1 },
+		{ "mipmaps/preserve_alpha_test_coverage", false },
+		{ "process/channel_remap/red", 0 },
+		{ "process/channel_remap/green", 1 },
+		{ "process/channel_remap/blue", 2 },
+		{ "process/channel_remap/alpha", 3 },
+		{ "process/premult_alpha", false },
+		{ "process/normal_map_invert_y", false },
+		{ "process/hdr_as_srgb", false },
+		{ "process/hdr_clamp_exposure", false },
+		{ "process/size_limit", 0 },
+		{ "export/lower_resolution", 0 },
+	};
+	for (const auto &c : checks) {
+		if (p_import->get_value("params", c.key, c.default_value) != c.default_value) {
+			return false;
+		}
+	}
+	return !(bool(p_import->get_value("params", "compress/high_quality", false)) && int(p_import->get_value("params", "compress/high_quality_mode", 0)) != 0);
+}
+
 void ProjectChecker::_check_textures(Context &p_ctx) {
+	// Texture streaming needs the Forward+ or Mobile renderer and the streamed texture class in this editor.
+	int streaming_min_size = 512;
+	bool streaming_possible = p_ctx.opts.offer_streaming_convert && p_ctx.enabled("texture_streaming_candidates") && ClassDB::class_exists("StreamedTexture2D");
+	if (streaming_possible) {
+		Ref<ConfigFile> project;
+		project.instantiate();
+		if (project->load(p_ctx.disk("res://project.godot")) == OK) {
+			const String renderer = project->get_value("rendering", "renderer/rendering_method", "forward_plus");
+			streaming_possible = renderer == "forward_plus" || renderer == "mobile";
+			streaming_min_size = project->get_value("rendering", "textures/streaming/auto_import/min_size", 512);
+		}
+	}
+	int streaming_count = 0;
+	int64_t streaming_bytes = 0;
+	Vector<String> streaming_examples;
+
 	for (const String &path : p_ctx.files) {
 		if (!ProjectCheckerUtil::is_image_extension(path.get_extension().to_lower())) {
 			continue;
@@ -197,6 +243,14 @@ void ProjectChecker::_check_textures(Context &p_ctx) {
 		const bool in_3d = p_ctx.textures_in_3d.has(path);
 		const int longest = MAX(w, h);
 		const String category = TTR("Textures");
+
+		if (streaming_possible && in_3d && mode == 2 && mipmaps && longest >= streaming_min_size && _streaming_options_supported(cf)) {
+			streaming_count++;
+			streaming_bytes += estimate_gpu_bytes(w, h, mode, mipmaps);
+			if (streaming_examples.size() < 5) {
+				streaming_examples.push_back(path);
+			}
+		}
 
 		if (longest > p_ctx.opts.max_texture_size && (size_limit == 0 || size_limit > p_ctx.opts.max_texture_size)) {
 			const double scale = double(p_ctx.opts.max_texture_size) / longest;
@@ -245,9 +299,133 @@ void ProjectChecker::_check_textures(Context &p_ctx) {
 					now - then, fix);
 		}
 	}
+
+	if (streaming_possible && streaming_count > 0 && streaming_bytes >= p_ctx.opts.streaming_hint_min_bytes) {
+		String list;
+		for (const String &example : streaming_examples) {
+			list += "\n" + example;
+		}
+		if (streaming_count > streaming_examples.size()) {
+			list += "\n" + vformat(TTR("... and %d more"), streaming_count - streaming_examples.size());
+		}
+		p_ctx.report("texture_streaming_candidates", SEVERITY_INFO, TTR("Textures"), "res://project.godot", -1,
+				vformat(TTR("%d large 3D textures (about %s of graphics memory) could use texture streaming"), streaming_count, ProjectCheckerUtil::human_size(streaming_bytes)),
+				TTR("Texture streaming keeps only the sharp levels of a texture that are seen up close, and loads the small ones first, so a big scene starts faster and needs less graphics memory. It works on textures imported as \"Texture2D Streamed\". Open Project > Tools > Convert 3D Textures to Streamed... : it lists these textures, says why it keeps back the ones it cannot convert (transparency, 2D use, ...), and can undo everything. Streaming is then switched on under Project Settings > Rendering > Textures > Streaming. Nothing is changed by this check.") + "\n" + list);
+	}
+}
+
+static uint32_t _read_u32_le(const Vector<uint8_t> &p_buf, int p_at) {
+	return uint32_t(p_buf[p_at]) | (uint32_t(p_buf[p_at + 1]) << 8) | (uint32_t(p_buf[p_at + 2]) << 16) | (uint32_t(p_buf[p_at + 3]) << 24);
+}
+
+static double _estimate_ogg_seconds(Ref<FileAccess> &f) {
+	const int64_t length = f->get_length();
+	// The sample rate is in the identification header, the first packet of the file.
+	f->seek(0);
+	const Vector<uint8_t> head = f->get_buffer(MIN(length, int64_t(512)));
+	int rate = 0;
+	for (int i = 0; i + 16 < head.size(); i++) {
+		if (head[i] == 1 && head[i + 1] == 'v' && head[i + 2] == 'o' && head[i + 3] == 'r' && head[i + 4] == 'b' && head[i + 5] == 'i' && head[i + 6] == 's') {
+			rate = int(_read_u32_le(head, i + 12));
+			break;
+		}
+	}
+	if (rate <= 0) {
+		return -1;
+	}
+	// The length is the granule position (the sample count) of the last page.
+	const int64_t tail_size = MIN(length, int64_t(65536));
+	f->seek(length - tail_size);
+	const Vector<uint8_t> tail = f->get_buffer(tail_size);
+	for (int i = int(tail.size()) - 27; i >= 0; i--) {
+		if (tail[i] == 'O' && tail[i + 1] == 'g' && tail[i + 2] == 'g' && tail[i + 3] == 'S') {
+			int64_t granule = 0;
+			for (int b = 7; b >= 0; b--) {
+				granule = (granule << 8) | tail[i + 6 + b];
+			}
+			return granule > 0 ? double(granule) / rate : -1;
+		}
+	}
+	return -1;
+}
+
+static double _estimate_mp3_seconds(Ref<FileAccess> &f) {
+	static const int bitrates_v1[16] = { 0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0 };
+	static const int bitrates_v2[16] = { 0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160, 0 };
+	static const int rates_v1[4] = { 44100, 48000, 32000, 0 };
+	const int64_t length = f->get_length();
+	f->seek(0);
+	const Vector<uint8_t> head = f->get_buffer(MIN(length, int64_t(16384)));
+	int pos = 0;
+	if (head.size() > 10 && head[0] == 'I' && head[1] == 'D' && head[2] == '3') {
+		pos = 10 + ((head[6] & 0x7f) << 21 | (head[7] & 0x7f) << 14 | (head[8] & 0x7f) << 7 | (head[9] & 0x7f));
+	}
+	for (; pos + 4 < head.size(); pos++) {
+		if (head[pos] != 0xFF || (head[pos + 1] & 0xE0) != 0xE0) {
+			continue;
+		}
+		const int version = (head[pos + 1] >> 3) & 3; // 3 = MPEG 1, 2 = MPEG 2, 0 = MPEG 2.5.
+		const int layer = (head[pos + 1] >> 1) & 3; // 1 = layer III.
+		const int bitrate_index = head[pos + 2] >> 4;
+		const int rate_index = (head[pos + 2] >> 2) & 3;
+		if (version == 1 || layer != 1 || bitrate_index == 0 || bitrate_index == 15 || rate_index == 3) {
+			continue;
+		}
+		const bool v1 = version == 3;
+		const int rate = rates_v1[rate_index] >> (v1 ? 0 : (version == 2 ? 1 : 2));
+		const int samples_per_frame = v1 ? 1152 : 576;
+		// A Xing or Info header in the first frame holds the frame count.
+		for (int i = pos + 4; i + 12 < head.size() && i < pos + 48; i++) {
+			if ((head[i] == 'X' && head[i + 1] == 'i' && head[i + 2] == 'n' && head[i + 3] == 'g') || (head[i] == 'I' && head[i + 1] == 'n' && head[i + 2] == 'f' && head[i + 3] == 'o')) {
+				if (head[i + 7] & 1) {
+					const uint32_t frames = (uint32_t(head[i + 8]) << 24) | (uint32_t(head[i + 9]) << 16) | (uint32_t(head[i + 10]) << 8) | head[i + 11];
+					return double(frames) * samples_per_frame / rate;
+				}
+			}
+		}
+		const int bitrate = (v1 ? bitrates_v1 : bitrates_v2)[bitrate_index] * 1000;
+		return double(length - pos) * 8.0 / bitrate;
+	}
+	return -1;
+}
+
+double ProjectChecker::estimate_audio_seconds(const String &p_disk_path) {
+	Ref<FileAccess> f = FileAccess::open(p_disk_path, FileAccess::READ);
+	if (f.is_null() || f->get_length() < 64) {
+		return -1;
+	}
+	const String ext = p_disk_path.get_extension().to_lower();
+	if (ext == "ogg") {
+		return _estimate_ogg_seconds(f);
+	}
+	if (ext == "mp3") {
+		return _estimate_mp3_seconds(f);
+	}
+	return -1;
 }
 
 void ProjectChecker::_check_audio(Context &p_ctx) {
+	if (p_ctx.enabled("audio_long_in_memory")) {
+		for (const String &path : p_ctx.files) {
+			const String ext = path.get_extension().to_lower();
+			if (ext != "mp3" && ext != "ogg") {
+				continue;
+			}
+			const Ref<ConfigFile> cf = _load_import(p_ctx, path, ext == "mp3" ? "mp3" : "oggvorbisstr");
+			if (cf.is_null() || int(cf->get_value("params", "load_mode", 0)) != 0) {
+				continue;
+			}
+			const double seconds = estimate_audio_seconds(p_ctx.disk(path));
+			if (seconds < p_ctx.opts.long_audio_seconds) {
+				continue;
+			}
+			const int total = int(seconds + 0.5);
+			p_ctx.report("audio_long_in_memory", SEVERITY_INFO, TTR("Audio"), path, -1,
+					vformat(TTR("Track of about %d min %02d s is imported In Memory"), total / 60, total % 60),
+					TTR("The whole file stays in memory while the game runs (about its file size). Music, long speech and ambience can be played from disk instead: set \"Load Mode\" to \"Streamed From Disk\" in the import settings, which keeps only a small buffer in memory. Short sound effects should stay In Memory. This is a note only; nothing is changed automatically. Streaming does not apply to a project that exports an encrypted PCK, where the track is loaded into memory anyway."),
+					MAX(int64_t(0), p_ctx.sizes[path] - 300 * 1024));
+		}
+	}
 	for (const String &path : p_ctx.files) {
 		if (path.get_extension().to_lower() != "wav" || p_ctx.sizes[path] < p_ctx.opts.large_wav_bytes) {
 			continue;

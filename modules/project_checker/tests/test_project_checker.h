@@ -37,6 +37,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
+#include "core/object/class_db.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -111,6 +112,92 @@ TEST_CASE("[ProjectChecker] image sizes are read from the header") {
 
 	_write(root, "d.png", "this is not a png file at all, only text of enough length");
 	CHECK_FALSE(ProjectChecker::read_image_size(root.path_join("d.png"), w, h));
+}
+
+static void _write_bytes(const String &p_root, const String &p_path, const Vector<uint8_t> &p_bytes) {
+	const String full = p_root.path_join(p_path);
+	DirAccess::make_dir_recursive_absolute(full.get_base_dir());
+	Ref<FileAccess> f = FileAccess::open(full, FileAccess::WRITE);
+	REQUIRE(f.is_valid());
+	f->store_buffer(p_bytes.ptr(), p_bytes.size());
+}
+
+// A minimal Ogg Vorbis file: an identification page and a last page with the granule position, padded to p_size.
+static Vector<uint8_t> _fake_ogg(int p_rate, int64_t p_samples, int p_size) {
+	Vector<uint8_t> out;
+	out.resize(p_size);
+	out.fill(0);
+	const char *magic = "OggS";
+	for (int i = 0; i < 4; i++) {
+		out.write[i] = magic[i];
+	}
+	out.write[26] = 1; // One segment.
+	out.write[27] = 30;
+	const int id = 28;
+	out.write[id] = 1;
+	const char *vorbis = "vorbis";
+	for (int i = 0; i < 6; i++) {
+		out.write[id + 1 + i] = vorbis[i];
+	}
+	out.write[id + 11] = 2; // Channels.
+	for (int b = 0; b < 4; b++) {
+		out.write[id + 12 + b] = (p_rate >> (8 * b)) & 0xff;
+	}
+	const int last = p_size - 100;
+	for (int i = 0; i < 4; i++) {
+		out.write[last + i] = magic[i];
+	}
+	for (int b = 0; b < 8; b++) {
+		out.write[last + 6 + b] = (p_samples >> (8 * b)) & 0xff;
+	}
+	return out;
+}
+
+// A constant-bitrate MPEG 1 layer III stream of 128 kbit/s at 44.1 kHz: only its first frame header matters.
+static Vector<uint8_t> _fake_mp3(double p_seconds) {
+	Vector<uint8_t> out;
+	out.resize(int(p_seconds * 16000));
+	out.fill(0);
+	out.write[0] = 0xFF;
+	out.write[1] = 0xFB;
+	out.write[2] = 0x90;
+	out.write[3] = 0x64;
+	return out;
+}
+
+TEST_CASE("[ProjectChecker] long tracks imported In Memory get a note, streamed and short ones do not") {
+	const String root = TestUtils::get_temp_path("project_checker_audio");
+	_clear(root);
+	_write(root, "project.godot", "config_version=5\n");
+	const String mp3_import = "[remap]\n\nimporter=\"mp3\"\ntype=\"AudioStreamMP3\"\n\n[params]\n\nloop=false\n";
+	const String streamed_import = "[remap]\n\nimporter=\"mp3\"\ntype=\"AudioStreamMP3\"\n\n[params]\n\nload_mode=1\n";
+	const String ogg_import = "[remap]\n\nimporter=\"oggvorbisstr\"\ntype=\"AudioStreamOggVorbis\"\n\n[params]\n\nloop=false\n";
+
+	_write_bytes(root, "long.mp3", _fake_mp3(90));
+	_write(root, "long.mp3.import", mp3_import);
+	_write_bytes(root, "short.mp3", _fake_mp3(20));
+	_write(root, "short.mp3.import", mp3_import);
+	_write_bytes(root, "streamed.mp3", _fake_mp3(90));
+	_write(root, "streamed.mp3.import", streamed_import);
+	_write_bytes(root, "long.ogg", _fake_ogg(44100, 44100 * 125, 200000));
+	_write(root, "long.ogg.import", ogg_import);
+	_write_bytes(root, "short.ogg", _fake_ogg(44100, 44100 * 5, 20000));
+	_write(root, "short.ogg.import", ogg_import);
+
+	CHECK(Math::abs(ProjectChecker::estimate_audio_seconds(root.path_join("long.mp3")) - 90.0) < 0.1);
+	CHECK(Math::abs(ProjectChecker::estimate_audio_seconds(root.path_join("long.ogg")) - 125.0) < 0.01);
+
+	ProjectChecker::Options opts;
+	opts.root = root;
+	const Vector<ProjectChecker::Finding> findings = ProjectChecker::run(opts);
+	const ProjectChecker::Finding *long_mp3 = _find(findings, "audio_long_in_memory", "res://long.mp3");
+	REQUIRE(long_mp3 != nullptr);
+	CHECK(long_mp3->severity == ProjectChecker::SEVERITY_INFO);
+	CHECK(!long_mp3->fix.is_valid());
+	CHECK(_find(findings, "audio_long_in_memory", "res://long.ogg") != nullptr);
+	CHECK(_find(findings, "audio_long_in_memory", "res://short.mp3") == nullptr);
+	CHECK(_find(findings, "audio_long_in_memory", "res://short.ogg") == nullptr);
+	CHECK(_find(findings, "audio_long_in_memory", "res://streamed.mp3") == nullptr);
 }
 
 TEST_CASE("[ProjectChecker] graphics memory estimate") {
@@ -398,6 +485,71 @@ TEST_CASE("[ProjectChecker] console readiness checks run only when asked for") {
 	const Vector<ProjectChecker::Finding> cs = ProjectChecker::run(options);
 	CHECK(_find(cs, "console_csharp") != nullptr);
 	CHECK(_find(cs, "console_no_suspend_handling") == nullptr);
+}
+
+TEST_CASE("[ProjectChecker] suggests texture streaming for large 3D textures, once, with the reasons it applies") {
+	if (!ClassDB::class_exists("StreamedTexture2D")) {
+		return; // Built without the texture streaming module: the check stays quiet.
+	}
+	const String root = TestUtils::get_temp_path("project_checker_streaming");
+	_clear(root);
+	const String import_head = "[remap]\n\nimporter=\"texture\"\ntype=\"CompressedTexture2D\"\n\n[params]\n\ncompress/mode=2\nmipmaps/generate=true\n";
+	for (const char *name : { "a", "b", "c" }) {
+		_write_image(root, String(name) + ".png", 1024, 1024);
+		_write(root, String(name) + ".png.import", import_head);
+	}
+	_write_image(root, "limited.png", 1024, 1024);
+	_write(root, "limited.png.import", import_head + "process/size_limit=512\n"); // The streamed importer cannot do this.
+	_write_image(root, "small.png", 128, 128);
+	_write(root, "small.png.import", import_head);
+	_write_image(root, "ui.png", 1024, 1024);
+	_write(root, "ui.png.import", import_head);
+	_write(root, "project.godot", "config_version=5\n");
+	_write(root, "mat.tres",
+			"[gd_resource type=\"StandardMaterial3D\" load_steps=7 format=3]\n\n"
+			"[ext_resource type=\"Texture2D\" path=\"res://a.png\" id=\"1\"]\n"
+			"[ext_resource type=\"Texture2D\" path=\"res://b.png\" id=\"2\"]\n"
+			"[ext_resource type=\"Texture2D\" path=\"res://c.png\" id=\"3\"]\n"
+			"[ext_resource type=\"Texture2D\" path=\"res://limited.png\" id=\"4\"]\n"
+			"[ext_resource type=\"Texture2D\" path=\"res://small.png\" id=\"5\"]\n\n"
+			"[resource]\nalbedo_texture = ExtResource(\"1\")\nnormal_texture = ExtResource(\"2\")\nroughness_texture = ExtResource(\"3\")\n"
+			"emission_texture = ExtResource(\"4\")\nao_texture = ExtResource(\"5\")\n");
+
+	ProjectChecker::Options options;
+	options.root = root;
+	options.offer_streaming_convert = true;
+	options.streaming_hint_min_bytes = 1024;
+
+	SUBCASE("one finding for the textures that can stream") {
+		const Vector<ProjectChecker::Finding> all = ProjectChecker::run(options);
+		const ProjectChecker::Finding *hint = _find(all, "texture_streaming_candidates");
+		REQUIRE(hint != nullptr);
+		CHECK(hint->title.begins_with("3 large 3D textures"));
+		CHECK(hint->severity == ProjectChecker::SEVERITY_INFO);
+		CHECK_FALSE(hint->fix.is_valid()); // Nothing is changed by the check.
+		CHECK(hint->explanation.contains("res://a.png"));
+		CHECK_FALSE(hint->explanation.contains("limited.png"));
+		CHECK_FALSE(hint->explanation.contains("small.png"));
+		CHECK_FALSE(hint->explanation.contains("ui.png"));
+	}
+
+	SUBCASE("not when the convert tool is missing, the memory is small, or the renderer cannot stream") {
+		ProjectChecker::Options without_tool = options;
+		without_tool.offer_streaming_convert = false;
+		CHECK(_find(ProjectChecker::run(without_tool), "texture_streaming_candidates") == nullptr);
+
+		ProjectChecker::Options small_total = options;
+		small_total.streaming_hint_min_bytes = int64_t(1) << 40;
+		CHECK(_find(ProjectChecker::run(small_total), "texture_streaming_candidates") == nullptr);
+
+		_write(root, "project.godot", "config_version=5\n\n[rendering]\n\nrenderer/rendering_method=\"gl_compatibility\"\n");
+		CHECK(_find(ProjectChecker::run(options), "texture_streaming_candidates") == nullptr);
+	}
+
+	SUBCASE("the minimum size comes from the project settings") {
+		_write(root, "project.godot", "config_version=5\n\n[rendering]\n\ntextures/streaming/auto_import/min_size=2048\n");
+		CHECK(_find(ProjectChecker::run(options), "texture_streaming_candidates") == nullptr);
+	}
 }
 
 TEST_CASE("[ProjectChecker] a file with many findings is cut off with a count") {

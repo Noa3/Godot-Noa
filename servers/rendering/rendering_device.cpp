@@ -104,6 +104,24 @@ static String _get_device_type_name(const RenderingContextDriver::Device &p_devi
 	}
 }
 
+static uint32_t _get_device_type_score(const RenderingContextDriver::Device &p_device) {
+	// Same ranking as RenderingContextDriver::pick_best_device(), used to tell whether a skipped GPU is at least as capable.
+	static const bool prefer_integrated = OS::get_singleton()->get_user_prefers_integrated_gpu();
+	switch (p_device.type) {
+		case RenderingContextDriver::DEVICE_TYPE_INTEGRATED_GPU:
+			return prefer_integrated ? 5 : 4;
+		case RenderingContextDriver::DEVICE_TYPE_DISCRETE_GPU:
+			return prefer_integrated ? 4 : 5;
+		case RenderingContextDriver::DEVICE_TYPE_VIRTUAL_GPU:
+			return 3;
+		case RenderingContextDriver::DEVICE_TYPE_CPU:
+			return 2;
+		case RenderingContextDriver::DEVICE_TYPE_OTHER:
+		default:
+			return 1;
+	}
+}
+
 static uint32_t _decode_hit_sbt_range_offset(RD::HitShaderBindingTableRange p_range) {
 	return uint32_t(uint64_t(p_range) & 0xFFFFFFFF);
 }
@@ -9196,6 +9214,30 @@ void RenderingDevice::_flush_and_stall_for_all_frames(bool p_begin_frame) {
 	}
 }
 
+static void _warn_about_skipped_devices(RenderingContextDriver *context, int32_t p_chosen_index, RenderingContextDriver::SurfaceID p_surface) {
+	// A GPU that can't present to the window is silently skipped. When it is at least as capable as the one that is
+	// used, say so: on a Linux desktop with two GPUs this is what happens when the game runs in an X11 window
+	// (XWayland) and the GPU the monitors are connected to only works with a Wayland window.
+	const uint32_t chosen_score = _get_device_type_score(context->device_get(p_chosen_index));
+	const uint32_t device_count = context->device_get_count();
+	for (uint32_t i = 0; i < device_count; i++) {
+		if (int32_t(i) == p_chosen_index) {
+			continue;
+		}
+		RenderingContextDriver::Device skipped = context->device_get(i);
+		if (_get_device_type_score(skipped) < chosen_score || context->device_supports_present(i, p_surface)) {
+			continue;
+		}
+		String hint;
+#ifdef LINUXBSD_ENABLED
+		if (!OS::get_singleton()->get_environment("WAYLAND_DISPLAY").is_empty()) {
+			hint = " This looks like a Wayland session where the game runs in an X11 window (XWayland). Set \"display/display_server/driver.linuxbsd\" in the project settings to \"wayland\", or start with \"--display-driver wayland\", to be able to use it.";
+		}
+#endif
+		WARN_PRINT(vformat("GPU #%d (%s %s) can't present to the game window and is not used. Using GPU #%d (%s) instead.%s", i, _get_device_vendor_name(skipped), skipped.name, p_chosen_index, context->device_get(p_chosen_index).name, hint));
+	}
+}
+
 Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServerEnums::WindowID p_main_window) {
 	ERR_RENDER_THREAD_GUARD_V(ERR_UNAVAILABLE);
 
@@ -9242,6 +9284,10 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
 	}
 
 	ERR_FAIL_COND_V_MSG((device_index < 0) || (device_index >= int32_t(device_count)), ERR_CANT_CREATE, "None of the devices supports both graphics and present queues.");
+
+	if (is_main_instance && main_surface != 0 && detect_device) {
+		_warn_about_skipped_devices(context, device_index, main_surface);
+	}
 
 	uint32_t frame_count = 1;
 	if (main_surface != 0) {

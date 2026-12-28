@@ -2,6 +2,17 @@
 
 Viele verschiedene kleine Texturen, die durcheinander gezeichnet werden, kosten je Wechsel einen Draw Call. Gemessen (Software-Vulkan, 600 Sprites, 24 Texturen, Mobile und Forward+ gleich): **573 Draw Calls** einzeln, **24** wenn nach Textur sortiert, **1** mit Atlas. Godots Batching fasst nur direkt aufeinanderfolgende gleiche Texturen zusammen. Messprojekt: `tools/godot-noa/tests/atlas_drawcalls`.
 
+## Wann es sich lohnt
+
+Gemessen am PC (CPU-Zeit je Bild, einzelne Texturen gegen Atlas, gemischte Zeichenreihenfolge):
+
+| Fall | Forward+ | Mobile | Compatibility |
+|---|---|---|---|
+| 600 Sprites, 24 Texturen | 0,152 → 0,089 ms | 0,148 → 0,088 ms | 0,776 → 0,100 ms |
+| 3000 Sprites, 64 Texturen | 0,862 → 0,543 ms | 0,714 → 0,317 ms | 3,731 → 0,340 ms |
+
+Draw Calls fallen jeweils auf 1 (573 bzw. 2953 vorher). Der größte Gewinn liegt bei **Compatibility** (bis etwa 11-mal weniger CPU-Zeit) und **Mobile**, weil dort jeder Draw Call teurer ist. **Empfehlung: für Compatibility und Mobile einschalten.** Bei Forward+ ist der Gewinn klein; im 3000er Fall stieg die GPU-Zeit sogar leicht (0,099 → 0,308 ms, möglicherweise Messrauschen), also dort erst messen. Rohdaten und Aufruf: `tools/godot-noa/tests/atlas_drawcalls/README.md`.
+
 ## Schalter
 
 Alles in den Projekteinstellungen unter `rendering/2d/sprite_atlas/`. Standard ist **aus**, bestehende Projekte ändern sich also nicht.

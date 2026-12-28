@@ -81,6 +81,16 @@ float bblight_omni_attenuation(float distance, float inv_range, float decay) {
 	return nd * pow(max(distance, 0.0001), -decay);
 }
 
+// Area lights: the same LTC diffuse integral as the lighting of the SDFGI light cache and the scene, here with the real surface normal of the hit.
+layout(set = 2, binding = 5) uniform texture2D area_light_atlas;
+
+#include "../area_lights_inc.glsl"
+
+// Random numbers of the current probe ray, set by main(): a point on an area light for the shadow ray.
+vec2 bblight_rt_light_rand = vec2(0.0);
+// Factor of area lights, set by main() (params is declared further down).
+float bblight_rt_area_scale = 0.5;
+
 // Light i of SDFGI at a surface point, before the shadow test: colour x energy x attenuation x cosine, the same light model as the direct light
 // pass of the light cache. p_world is in world space, p_ym is the y stretch of the cascades. Returns false when the light does not reach the point.
 bool bblight_rt_light_term(uint i, vec3 p_world, vec3 p_normal, float p_ym, out vec3 r_term, out vec3 r_to_light, out float r_distance) {
@@ -105,8 +115,48 @@ bool bblight_rt_light_term(uint i, vec3 p_world, vec3 p_normal, float p_ym, out 
 			float spot_rim = max(0.0001, (1.0 - scos) / (1.0 - lights.data[i].cos_spot_angle));
 			attenuation *= 1.0 - pow(spot_rim, lights.data[i].inv_spot_attenuation);
 		}
+	} else if (type == LIGHT_TYPE_AREA) {
+		// World space: the area vectors and the direction are world vectors, only the position is stretched like the cascades.
+		vec3 area_width = lights.data[i].area_width.xyz;
+		vec3 area_height = lights.data[i].area_height.xyz;
+		if (dot(area_width, area_width) < 1e-7 || dot(area_height, area_height) < 1e-7) {
+			return false;
+		}
+		vec3 area_dir = normalize(lights.data[i].direction);
+		vec3 center = vec3(lights.data[i].position.x, lights.data[i].position.y / p_ym, lights.data[i].position.z);
+		if (dot(area_dir, p_world - center) <= 0.0) {
+			return false; // behind the light
+		}
+		vec3 w_norm = normalize(area_width);
+		vec3 h_norm = normalize(area_height);
+		// The shadow ray goes to a random point of the light (a new one per probe ray and frame, the probes average over time), not to the closest one:
+		// the closest point alone made large lights 22 % too dark in the closed test room (one random point: 9 %).
+		vec2 closest = (bblight_rt_light_rand - 0.5) * vec2(length(area_width), length(area_height));
+		vec3 rel_target = center + closest.x * w_norm + closest.y * h_norm - p_world;
+		r_distance = length(rel_target);
+		r_to_light = r_distance < 1e-4 ? area_dir : rel_target / r_distance;
+		if (r_distance * lights.data[i].inv_spot_attenuation >= 1.0) {
+			return false; // out of range
+		}
+		vec3 points[4];
+		points[0] = center - 0.5 * area_width - 0.5 * area_height - p_world;
+		points[1] = center + 0.5 * area_width - 0.5 * area_height - p_world;
+		points[2] = center + 0.5 * area_width + 0.5 * area_height - p_world;
+		points[3] = center - 0.5 * area_width + 0.5 * area_height - p_world;
+		float ltc = 0.0;
+		vec3 tex_color = vec3(1.0);
+		ltc_evaluate_diff(p_normal, points, lights.data[i].area_projector_rect, lights.data[i].cos_spot_angle, area_light_atlas, SAMPLER_LINEAR_WITH_MIPMAPS_REPEAT, ltc, tex_color);
+		float area_attenuation = bblight_omni_attenuation(r_distance, 1.0 / lights.data[i].radius, lights.data[i].attenuation - 2.0) * ltc;
+		if (area_attenuation < 0.001) {
+			return false;
+		}
+		// The scene lighting divides the LTC integral by 2 pi and multiplies the light colour by pi (non-physical units; physical units: no pi, but the light
+		// buffer holds energy / 2 pi). The integral of ltc_evaluate_diff is not divided, so the same result needs 1 / 2 pi times pi, or 1 / 2 pi alone. (Bit 9 of
+		// bblight_flags: physical light units.) Checked against the raster renderer in a minimal scene: one white wall, one area light, no bounce.
+		r_term = lights.data[i].color * lights.data[i].energy * tex_color * (area_attenuation * bblight_rt_area_scale);
+		return true;
 	} else {
-		return false; // Area lights: not yet.
+		return false;
 	}
 	float n_dot_l = max(dot(p_normal, r_to_light), 0.0);
 	if (attenuation * n_dot_l < 0.001) {
@@ -568,8 +618,14 @@ void main() {
 		buried = SDF_TEX(params.cascade, probe_uvw).r * 255.0 - 1.0 < 0.0;
 	}
 
+#ifdef BBLIGHT_RT
+	bblight_rt_area_scale = (params.bblight_flags & 512u) != 0u ? 1.0 / 6.2831853 : 0.5;
+#endif
 	for (uint i = 0; i < params.ray_count && !buried; i++) {
 		vec3 ray_dir = vogel_hemisphere(ray_offset + i * ray_mult, ray_total, offset);
+#ifdef BBLIGHT_RT
+		bblight_rt_light_rand = vec2(hashf3(vec3(probe_cell) + vec3(float(i), float(params.history_index), 1.0)), hashf3(vec3(probe_cell.zxy) + vec3(float(i) * 1.7, float(params.history_index) * 3.1, 7.0)));
+#endif
 		ray_dir.y *= params.y_mult;
 		ray_dir = normalize(ray_dir);
 

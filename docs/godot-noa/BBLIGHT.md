@@ -474,19 +474,24 @@ with `raytracing=no`, or when the RT variant of `sdfgi_integrate.glsl` does not 
   exists per voxel and face, so a wall thinner than a voxel still shares light between its two faces, and moving or skinned objects, moving
   lights and emissive surfaces only show up after the cache caught up.
 - **Direct** (default; it only matters when `rt_probes` is on, which stays Off by default): the hit is shaded where it lands. Albedo and emission come from the hit material (bindless textures), light from the lights of
-  SDFGI (directional, omni, spot; area lights are not covered yet) with a shadow ray for each of the four strongest lights at that point, and
+  SDFGI (directional, omni, spot and area lights; area lights use the same LTC diffuse integral as the scene lighting, scaled like it (colour times pi, integral divided by 2 pi: a factor 0.5 on the raw integral, 1 / 2 pi in physical light units), with the shadow ray going to a random point of the light per probe ray and frame) with a shadow ray for each of the four strongest lights at that point, and
   bounce light from last frame's probes with the same albedo feedback as the light cache. The 8 probes around the hit are blended and a probe
   that the hit cannot see (a ray to it is blocked) is left out, so thin walls do not pass light. Nothing is shared between two faces, so
   walls of any thickness do not leak, and what moves, switches or glows is in the probes after a few frames.
 
-PC measurements (RTX 5090, Forward+, mean luma of the test room, path tracer as reference):
+Luma in this document: `MEAN_LUMA` of the test is the mean of the encoded (sRGB) picture values, not of the light. For dark scenes (values below about
+0.04) the two agree, for bright ones ratios of encoded means are not energy ratios (a picture twice as bright in light is about 1.4 times in encoded values). Since
+2026-12-27 the test also prints `MEAN_LUMA_LIN` (mean of the linear light); numbers below and in older sections are encoded means unless they say linear, so read
+the percentages of the bright scenes as rough. Ratios in the dark scenes (thin walls, dark rooms) stand.
+
+PC measurements (RTX 5090, Forward+, mean luma of the test room (encoded), path tracer as reference):
 door 0.3 m path tracer 0.0865, stock 0.1349, direct 0.1117, cache 0.0887, SDF path 0.0681; door 0.6 m path tracer 0.0740, stock 0.0391, direct 0.0780,
 cache 0.0551, SDF path 0.0373; thin walls 0.1 / 0.2 / 0.3 m without a door (path tracer 0): stock 0.181 / 0.128 / 0.098, direct 0.0013 / 0.0059 / 0.0073,
 cache 0.204 / 0.064 / 0.014, SDF path 0.081 / 0.030 / 0.0065. Direct costs about 0.1 ms more than cached (0.4 against 0.3 ms per frame), the path tracer 2.6 to 5.3 ms.
 Direct is the default shading because it is the closest to the path tracer in every scene we tried and does not leak; the SDF path stays the fallback without ray tracing hardware.
 The bounce light of direct mode uses the environment's bounce feedback (0.5): it is 1.05x the path tracer at the 0.6 m door and 1.29x at the 0.3 m door, and no single value fits both.
 
-Test options: `tests/bblight --rt=2 --rtshade=0|1 [--react=lamp|move --nosun] [--pt=4]` (path tracer as reference), scene options `--wallcol=r,g,b --room=w,h --lamp=energy --sky=f --sun=f`. Cloud numbers (lavapipe with `BBLIGHT_EMU=1`) are guides, real
+Test options: `tests/bblight --rt=2 --rtshade=0|1 [--react=lamp|move --nosun] [--pt=4]` (path tracer as reference), scene options `--wallcol=r,g,b --room=w,h --lamp=energy --sky=f --sun=f --area=energy --areasize=m --areadrop=m --spot=energy --noambient --sunlightonly`, `MEAN_LUMA_LIN` for linear light. `tests/bblight/mini.tscn` is the one-light, one-wall scene for light energies. Cloud numbers (lavapipe with `BBLIGHT_EMU=1`) are guides, real
 numbers come from the PC.
 
 ### RT probes and the light list
@@ -495,6 +500,19 @@ The RT probe rays shade a hit with the lights of SDFGI. The light lists of the c
 the list of the outermost cascade is empty of positional lights with the default of four cascades. The RT probes therefore use a list of their own (every light that reaches the outermost cascade,
 `bblight_rt_lights_buffer`). Before, spot, omni and area lights gave no bounce light in RT mode with four cascades (a test with three cascades, like `tests/bblight`, did not show it;
 `tests/bblight_spot` has the default four).
+
+### Known limits of direct shading
+
+- **Dark rooms next to a sunlit patch.** With dark walls (albedo 0.05), a 0.3 m wall with a door and a sunlit patch on the floor inside, SDFGI (stock and RT probes alike) lights
+  the floor deeper in the room (cloud, encoded means: path tracer 0.0038, stock 0.0155, direct 0.0159; PC: 0.0035 / 0.0090 / 0.0092). A flat floor cannot be lit by a flat sunlit
+  patch, but the probes' octahedral texels are coarse and smear the grazing light into the upward lobe. At a 0.6 m wall direct shows it more strongly than stock (cloud 0.0136
+  against 0.0084, path tracer 0.0029) because direct sees the patch at full brightness, the light cache averages it over its voxels. The averages are 3 to 4 of 255 in the encoded
+  picture, so it is only visible with auto exposure; accepted for now. It is not a leak through walls and not the sun disc of the sky (a light-only sun gives the same numbers).
+- **Area lights and the path tracer.** The raster renderer treats an area light as a fixed-power Lambertian emitter (the radiance falls with the area, `area_normalize_energy`), checked against the
+  analytic value in a minimal scene (`tests/bblight/mini.tscn`: one white wall, one light, no bounce; pixel = pi * energy / area * form factor * distance^(2 - attenuation)). The path
+  tracer's area light does not depend on the size of the light and has no emission cosine: at a light 2 m from a wall it gives the same value for 0.5 to 3 m side lengths
+  (raster: 0.49 / 0.46 / 0.38 / 0.29), and at the walls of a room it is up to 7 times brighter than the raster. Omni lights agree exactly (energy / distance with the default attenuation).
+  Calibrate area lights against the raster renderer, not against the path tracer, until the path tracer is fixed.
 
 ### Dropped experiment: depth moments
 

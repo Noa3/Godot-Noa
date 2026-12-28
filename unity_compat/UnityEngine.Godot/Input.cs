@@ -91,6 +91,35 @@ namespace UnityEngine
             if (k >= KeyCode.Mouse0) return GetMouseButtonUp((int)k - 323);
             return KeyQuery("get_key_up", k, out var r) ? r : !down.Contains(k) && prev.Contains(k);
         }
+        // Keys by name ("space", "left shift", "mouse 1", "joystick button 0"), as Unity documents for GetKey(string).
+        public static bool GetKey(string name) => Ask("get_key_by_name", name, out var r) && r;
+        public static bool GetKeyDown(string name) => Ask("get_key_down_by_name", name, out var r) && r;
+        public static bool GetKeyUp(string name) => Ask("get_key_up_by_name", name, out var r) && r;
+        public static bool anyKeyDown
+        {
+            get
+            {
+                var m = Manager;
+                if (m != null) return m.Call("is_any_key_down").AsBool();
+                foreach (var k in down) if (!prev.Contains(k)) return true;
+                for (int i = 0; i < 3; i++) if (mouse[i] && !mousePrev[i]) return true;
+                return false;
+            }
+        }
+        public static Vector2 mouseScrollDelta
+        {
+            get { var m = Manager; if (m == null) return new Vector2(0, 0); var v = m.Call("get_mouse_scroll_delta").AsVector2(); return new Vector2(v.X, v.Y); }
+        }
+        public static string[] GetJoystickNames()
+        {
+            var m = Manager;
+            return m == null ? new string[0] : m.Call("get_joystick_names").AsStringArray();
+        }
+        public static void ResetInputAxes() { axisH = 0f; axisV = 0f; }
+        public static string inputString => "";
+        public static int touchCount => 0;
+        public static bool mousePresent => true;
+        public static bool touchSupported => false;
         public static bool GetMouseButton(int b) => Ask("get_mouse_button", b, out var r) ? r : b >= 0 && b < 3 && mouse[b];
         public static bool GetMouseButtonDown(int b) => Ask("get_mouse_button_down", b, out var r) ? r : b >= 0 && b < 3 && mouse[b] && !mousePrev[b];
         public static bool GetMouseButtonUp(int b) => Ask("get_mouse_button_up", b, out var r) ? r : b >= 0 && b < 3 && !mouse[b] && mousePrev[b];

@@ -618,6 +618,11 @@ bool SceneShaderRaytracing::_preprocess_shader(RID p_material, bool p_is_procedu
 	actions.usage_flag_pointers["SCENE_DEPTH"] = &uses_scene_depth;
 	bool uses_instance_custom = false;
 	actions.usage_flag_pointers["INSTANCE_CUSTOM"] = &uses_instance_custom;
+	bool uses_custom_attrib[4] = { false, false, false, false };
+	actions.usage_flag_pointers["CUSTOM0"] = &uses_custom_attrib[0];
+	actions.usage_flag_pointers["CUSTOM1"] = &uses_custom_attrib[1];
+	actions.usage_flag_pointers["CUSTOM2"] = &uses_custom_attrib[2];
+	actions.usage_flag_pointers["CUSTOM3"] = &uses_custom_attrib[3];
 	bool uses_strand_hair = false;
 	actions.render_mode_flags["rt_strand_hair"] = &uses_strand_hair;
 	bool unsupported_derivative_argument = false;
@@ -669,6 +674,10 @@ bool SceneShaderRaytracing::_preprocess_shader(RID p_material, bool p_is_procedu
 	r_entry.needs_full_any_hit = detected_alpha || blend_modei != RendererRD::MaterialStorage::ShaderData::BLEND_MODE_MIX;
 	r_entry.uses_scene_depth = uses_scene_depth;
 	r_entry.uses_instance_custom = uses_instance_custom;
+	r_entry.uses_custom_attrib_mask = 0;
+	for (int ci = 0; ci < 4; ci++) {
+		r_entry.uses_custom_attrib_mask |= uses_custom_attrib[ci] ? (1u << ci) : 0u;
+	}
 	r_entry.uses_strand_hair = uses_strand_hair && !p_is_procedural;
 	r_entry.strand_hair_uniforms.clear();
 	if (r_entry.uses_strand_hair) {
@@ -1365,6 +1374,11 @@ SceneShaderRaytracing::PipelineBuildTask *SceneShaderRaytracing::_make_pipeline_
 		}
 		if (entry.uses_instance_custom) {
 			tex_defines += "#define RT_USES_INSTANCE_CUSTOM\n";
+		}
+		for (int ci = 0; ci < 4; ci++) {
+			if (entry.uses_custom_attrib_mask & (1u << ci)) {
+				tex_defines += vformat("#define CUSTOM%d_USED\n", ci);
+			}
 		}
 
 		String vertex_function;

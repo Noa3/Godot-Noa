@@ -3641,6 +3641,7 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION);
 
 	ClassDB::bind_method(D_METHOD("get_rendering_not_ready_reasons"), &RenderingServer::get_rendering_not_ready_reasons);
+	ClassDB::bind_method(D_METHOD("get_raytracing_pending_shader_count"), &RenderingServer::get_raytracing_pending_shader_count);
 	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_PIPELINE_COMPILATION);
 	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_RT_SHADER_COMPILATION);
 	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_RT_PENDING_SURFACES);
@@ -3839,6 +3840,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF_RST("rendering/reflections/specular_occlusion/relative_to_environment", false);
 	GLOBAL_DEF_RST("rendering/reflections/specular_dfg/height_correlated", false);
 	GLOBAL_DEF_RST("rendering/shading/burley_diffuse/energy_conserving", false);
+	GLOBAL_DEF_RST("rendering/shading/translucent_ambient/enabled", false);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/reflections/sky_reflections/roughness_layers", PROPERTY_HINT_RANGE, "1,32,1"), 8);
 	GLOBAL_DEF_RST("rendering/reflections/sky_reflections/texture_array_reflections", true);
 	GLOBAL_DEF("rendering/reflections/sky_reflections/texture_array_reflections.mobile", false);
@@ -3918,6 +3920,13 @@ void RenderingServer::init() {
 	}
 	// Name of the upscaler package that the "Upscaler Package" mode uses. Empty = the first one that runs on this GPU.
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, "rendering/scaling_3d/plugin", PROPERTY_HINT_ENUM_SUGGESTION, "dlss,fsr4"), "");
+#ifdef DEBUG_ENABLED
+	// Debug aid for upscaler packages (not in release templates): set to a new number at run time to write every input of the upscaler as a picture (and print its value ranges) once.
+	GLOBAL_DEF("rendering/scaling_3d/debug/dump_plugin_inputs", 0);
+	GLOBAL_DEF("rendering/scaling_3d/debug/dump_plugin_inputs_path", "user://upscaler_dump");
+	// Read when the game starts: gives colour, depth and velocity the usage the dump needs to read them back (a little more video memory work, only for debugging).
+	GLOBAL_DEF_RST("rendering/scaling_3d/debug/dump_plugin_inputs_readable", false);
+#endif // DEBUG_ENABLED
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/scaling_3d/scale", PROPERTY_HINT_RANGE, "0.1,2.0,0.0001"), 1.0);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/scaling_3d/fsr_sharpness", PROPERTY_HINT_RANGE, "0,2,0.01"), 0.2f);
 
@@ -3992,6 +4001,8 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/pathtracing/light_reuse", true); // ReSTIR-style reuse of the light choice for primary hits: fewer lamps missed per frame; costs two small images.
 	// Seconds to wait for a running ray tracing shader compile when the game closes; after that the process ends (games only, not the editor). 0 (default) waits for it.
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/shutdown_wait_seconds", PROPERTY_HINT_RANGE, "0,600,0.5,or_greater,suffix:s"), 0.0);
+	// On: a view that should path trace keeps drawing normally until the hit shaders are compiled, then switches. Off: it switches at once and shows surfaces with a stand-in shader meanwhile.
+	GLOBAL_DEF("rendering/raytracing/switch_when_ready", false);
 	GLOBAL_DEF("rendering/pathtracing/async_shader_compilation", true); // On: no hitches; surfaces whose hit group is still compiling are traced with the default hit group meanwhile.
 	// Read every frame by the path tracing renderer, so it has to exist in every build (the strict validation setting is registered with its checks in dev builds).
 	GLOBAL_DEF_INTERNAL(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/scene_request_test"), false);

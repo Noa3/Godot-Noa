@@ -27,6 +27,25 @@ GeometryData rt_geom = geometries[rt_geometry_idx];
 #ifdef RT_USES_INSTANCE_CUSTOM
 instance_custom = fetch_instance_custom(rt_geom, uint(gl_PrimitiveID));
 #endif
+#if defined(CUSTOM0_USED) || defined(CUSTOM1_USED) || defined(CUSTOM2_USED) || defined(CUSTOM3_USED)
+{
+	uint rt_ci0, rt_ci1, rt_ci2;
+	get_triangle_indices(rt_geom, rt_ci0, rt_ci1, rt_ci2);
+	vec3 rt_cbary = vec3(1.0 - attribs.x - attribs.y, attribs.x, attribs.y);
+#ifdef CUSTOM0_USED
+	custom0_attrib = fetch_custom(rt_geom, 0u, rt_ci0, rt_ci1, rt_ci2, rt_cbary);
+#endif
+#ifdef CUSTOM1_USED
+	custom1_attrib = fetch_custom(rt_geom, 1u, rt_ci0, rt_ci1, rt_ci2, rt_cbary);
+#endif
+#ifdef CUSTOM2_USED
+	custom2_attrib = fetch_custom(rt_geom, 2u, rt_ci0, rt_ci1, rt_ci2, rt_cbary);
+#endif
+#ifdef CUSTOM3_USED
+	custom3_attrib = fetch_custom(rt_geom, 3u, rt_ci0, rt_ci1, rt_ci2, rt_cbary);
+#endif
+}
+#endif
 read_model_matrix = mat4(gl_ObjectToWorldEXT);
 // Matches the rasterizer's uniform-scale case; instance scale flags that would
 // select the inverse-transpose form are not available to hit shaders.

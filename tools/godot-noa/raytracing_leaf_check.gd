@@ -11,6 +11,8 @@
 extends SceneTree
 
 var _frames := 0
+var _ready_streak := 0
+var _since_ready := 0
 
 func _arg(name: String, fallback: String) -> String:
 	for a in OS.get_cmdline_user_args():
@@ -22,8 +24,6 @@ func _initialize() -> void:
 	ProjectSettings.set_setting("rendering/pathtracing/diffuse_transmission", _arg("dt", "0") == "1")
 	ProjectSettings.set_setting("rendering/pathtracing/max_diffuse_bounces", int(_arg("bounces", "2")))
 	var cam := Camera3D.new()
-	cam.position = Vector3(0, 9, 0.001)
-	cam.rotation_degrees = Vector3(-90, 0, 0)
 	cam.fov = 60
 	root.add_child(cam)
 	var ground := MeshInstance3D.new()
@@ -35,8 +35,8 @@ func _initialize() -> void:
 	ground.material_override = gm
 	root.add_child(ground)
 	# The leaf is between the camera and the ground, so the camera sees its top; the ground below it is not visible. Look from the side instead.
-	cam.position = Vector3(0, 1.0, 14.0)
-	cam.look_at(Vector3(0, 0.0, 0.0))
+	# look_at() needs the node in the tree; this sets position and orientation in one step.
+	cam.look_at_from_position(Vector3(0, 1.0, 14.0), Vector3(0, 0.0, 0.0))
 	var leaf := MeshInstance3D.new()
 	var lm := PlaneMesh.new()
 	lm.size = Vector2(8, 8)
@@ -73,9 +73,16 @@ func _process(_d: float) -> bool:
 	if _frames == 0:
 		RenderingServer.set_raytracing_mode(2)
 	_frames += 1
-	if _frames < 6 or RenderingServer.get_rendering_not_ready_reasons() != 0 and _frames < 3000:
+	# Wait until rendering has been ready for 20 frames in a row (cold shader cache: seconds). Everything below is counted
+	# from that point; fixed frame numbers counted from the start would be skipped when compiling takes longer.
+	if RenderingServer.get_rendering_not_ready_reasons() != 0 and _frames < 6000:
+		_ready_streak = 0
 		return false
-	if _frames < 120:
+	_ready_streak += 1
+	if _ready_streak < 20:
+		return false
+	_since_ready += 1
+	if _since_ready < 100:
 		return false
 	var img := root.get_texture().get_image()
 	var size := Vector2(img.get_width(), img.get_height())

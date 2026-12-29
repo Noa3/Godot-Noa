@@ -233,11 +233,20 @@ String UnityImportReport::build_markdown(bool p_summary_only) {
 
 	String out = "# Unity import report\n\n";
 	out += p_summary_only ? "Summary mode: no file or asset names are listed.\n\n" : "";
-	out += vformat("%d files had something that was not taken over.\n\n", per_file.size());
+	int files_with_losses = 0;
+	for (const KeyValue<String, HashMap<String, int>> &f : per_file) {
+		for (const KeyValue<String, int> &kv : f.value) {
+			if (!kv.key.begins_with("converted:")) {
+				files_with_losses++;
+				break;
+			}
+		}
+	}
+	out += vformat("%d files had something that was not taken over.\n\n", files_with_losses);
 
-	const char *categories[] = { "component", "shader", "setting", "package", "script", "warning" };
-	const char *titles[] = { "Components without a counterpart", "Shaders replaced by a standard material", "Importer settings not applied", "Packages", "Scripts", "Other" };
-	for (int c = 0; c < 6; c++) {
+	const char *categories[] = { "converted", "component", "shader", "setting", "package", "script", "warning" };
+	const char *titles[] = { "Unity components and the Godot node class they became", "Components without a counterpart", "Shaders replaced by a standard material", "Importer settings not applied", "Packages", "Scripts", "Other" };
+	for (int c = 0; c < 7; c++) {
 		const String prefix = String(categories[c]) + ":";
 		String block;
 		for (const String &k : keys) {

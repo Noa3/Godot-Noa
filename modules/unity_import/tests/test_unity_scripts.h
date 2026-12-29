@@ -34,8 +34,11 @@
 #include "../unity_import_report.h"
 #include "../unity_project.h"
 #include "../unity_scene_converter.h"
+#include "../unity_ugui_converter.h"
 #include "test_unity_2d.h"
 
+#include "scene/3d/mesh_instance_3d.h"
+#include "scene/resources/material.h"
 #include "tests/test_macros.h"
 
 namespace TestUnityScripts {
@@ -137,6 +140,60 @@ TEST_CASE("[SceneTree][UnityScripts] References between a scene and its nested p
 	Dictionary ef = Dictionary(e_infos[0])["fields"];
 	CHECK(String(Dictionary(ef["boss"])["__ref"]) == "scene");
 	CHECK(String(Dictionary(ef["gun"])["path"]) == "Gun");
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
+TEST_CASE("[SceneTree][UnityScripts] A prefab instance overrides nested script fields, list entries and renderer materials") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_override_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Player.cs";
+	UnityProject::test_paths["pppp"] = "user://unity_override_test/Thing.prefab";
+	UnityProject::test_paths["mmmm"] = "user://unity_override_test/Red.mat";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_override_test/Red.mat",
+			header + "--- !u!21 &2100000\nMaterial:\n  m_Name: Red\n  m_SavedProperties:\n    m_Colors:\n    - _Color: {r: 1, g: 0, b: 0, a: 1}\n");
+	TestUnity2D::write_text("user://unity_override_test/Thing.prefab",
+			header + TestUnity2D::go_doc(100, "Thing", "  - component: {fileID: 101}\n  - component: {fileID: 102}\n  - component: {fileID: 103}\n  - component: {fileID: 104}\n") +
+					TestUnity2D::transform_doc(101, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!33 &102\nMeshFilter:\n  m_GameObject: {fileID: 100}\n  m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}\n"
+					"--- !u!23 &103\nMeshRenderer:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Materials:\n  - {fileID: 0}\n"
+					"--- !u!114 &104\nMonoBehaviour:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n"
+					"  settings:\n    speed: 1\n    label: a\n  items:\n  - 10\n  - 20\n");
+	TestUnity2D::write_text("user://unity_override_test/Level.unity",
+			header +
+					"--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n"
+					"    - target: {fileID: 104, guid: pppp, type: 3}\n      propertyPath: settings.speed\n      value: 9\n      objectReference: {fileID: 0}\n"
+					"    - target: {fileID: 104, guid: pppp, type: 3}\n      propertyPath: items.Array.data[1]\n      value: 77\n      objectReference: {fileID: 0}\n"
+					"    - target: {fileID: 104, guid: pppp, type: 3}\n      propertyPath: items.Array.size\n      value: 3\n      objectReference: {fileID: 0}\n"
+					"    - target: {fileID: 104, guid: pppp, type: 3}\n      propertyPath: items.Array.data[2]\n      value: 5\n      objectReference: {fileID: 0}\n"
+					"    - target: {fileID: 103, guid: pppp, type: 3}\n      propertyPath: m_Materials.Array.data[0]\n      value: \n      objectReference: {fileID: 2100000, guid: mmmm, type: 2}\n"
+					"    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_override_test/Level.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *thing = root->find_child("Thing", true, false);
+	REQUIRE(thing != nullptr);
+	Array infos = thing->get_meta("unity_components");
+	REQUIRE(infos.size() == 1);
+	Dictionary f = Dictionary(infos[0])["fields"];
+	Dictionary settings = f["settings"];
+	CHECK(int(UnityYAML::to_int(settings["speed"])) == 9);
+	CHECK(String(settings["label"]) == "a");
+	Array items = f["items"];
+	REQUIRE(items.size() == 3);
+	CHECK(int(UnityYAML::to_int(items[0])) == 10);
+	CHECK(int(UnityYAML::to_int(items[1])) == 77);
+	CHECK(int(UnityYAML::to_int(items[2])) == 5);
+	MeshInstance3D *mi = Object::cast_to<MeshInstance3D>(thing);
+	for (int k = 0; !mi && k < thing->get_child_count(); k++) {
+		mi = Object::cast_to<MeshInstance3D>(thing->get_child(k));
+	}
+	REQUIRE(mi != nullptr);
+	Ref<StandardMaterial3D> mat = mi->get_surface_override_material(0);
+	REQUIRE(mat.is_valid());
+	CHECK(mat->get_albedo().r > 0.9);
+	CHECK(mat->get_albedo().g < 0.1);
 	memdelete(root);
 	UnityProject::test_paths.clear();
 }
@@ -264,6 +321,21 @@ TEST_CASE("[UnityScripts] The project file defines platform symbols but no Unity
 	CHECK(line.contains("ENABLE_MONO"));
 	CHECK_FALSE(line.contains("OR_NEWER"));
 	CHECK_FALSE(line.contains("UNITY_EDITOR"));
+}
+
+TEST_CASE("[UnityScripts] Scripts of the uGUI and TextMesh Pro packages are recognised by their fields") {
+	auto doc = [](const char *p_key) {
+		UnityYAML::Document d;
+		d.class_id = 114;
+		d.data[p_key] = 1;
+		return d;
+	};
+	CHECK(UnityUGUIConverter::kind_of(doc("m_EffectColor")) == UnityUGUIConverter::UNSUPPORTED); // Outline, Shadow.
+	CHECK(UnityUGUIConverter::kind_of(doc("m_AspectMode")) == UnityUGUIConverter::UNSUPPORTED); // AspectRatioFitter.
+	CHECK(UnityUGUIConverter::kind_of(doc("m_Delegates")) == UnityUGUIConverter::UNSUPPORTED); // EventTrigger.
+	CHECK(UnityUGUIConverter::kind_of(doc("m_AllowSwitchOff")) == UnityUGUIConverter::IGNORED); // ToggleGroup.
+	CHECK(UnityUGUIConverter::kind_of(doc("m_ParentTMPText")) == UnityUGUIConverter::IGNORED); // TMP sub mesh.
+	CHECK(UnityUGUIConverter::kind_of(doc("speed")) == UnityUGUIConverter::NONE); // A game script stays a script.
 }
 
 } // namespace TestUnityScripts

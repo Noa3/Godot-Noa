@@ -693,6 +693,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--export-patch <preset> <path>", "Export pack with changed files only. See --export-pack description for other considerations.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--patches <paths>", "List of patches to use with --export-patch. The list is comma-separated.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--test-templates <id|all> <path>", "Download the project template <id> (or all templates) from the template source, check the checksums, install it into <path> and exit. Prints one TEMPLATE-TEST line per step and exits with code 1 on failure. Needs no window.\n", CLI_OPTION_AVAILABILITY_EDITOR);
+	print_help_option("--inspect-build=<file>", "List the biggest files of an exported build (.pck, .zip, .apk or an executable with an embedded pack) with hints on what could make it smaller. Needs a project (--path). Use --inspect-build-report=<json> to write the data as JSON, --inspect-build-top=<n> for the number of biggest files, --inspect-build-window=<file> to open the Build Size Inspector window.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--detect-build-profile <path>", "Scan the project for used engine classes and features, write the result as an engine build profile to <path> and exit. Use the profile with the `build_profile` SCons option to compile slim export templates (see tools/godot-noa/build_slim_template.py).\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--install-android-build-template", "Install the Android build template. Used in conjunction with --export-release or --export-debug.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #ifndef DISABLE_DEPRECATED
@@ -1741,6 +1742,15 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 			} else {
 				OS::get_singleton()->print("Missing project path after --check-project-compat, aborting.");
 				goto error;
+			}
+		} else if (arg == "--inspect-build" || arg.begins_with("--inspect-build=") || arg.begins_with("--inspect-build-")) {
+			// Godot-Noa: the Build Size Inspector runs in the editor. The plugin reads the option itself.
+			editor = true;
+			main_args.push_back(arg);
+			if (!arg.contains_char('=') && N && !N->get().begins_with("-")) {
+				// The space form: --inspect-build <file>.
+				main_args.push_back(N->get());
+				N = N->next();
 			}
 		} else if (arg == "--import") {
 			editor = true;
@@ -4241,7 +4251,7 @@ void Main::setup_boot_logo() {
 		if (boot_logo_image) {
 			if (!boot_logo_path.is_empty()) {
 				if (boot_logo_path.get_extension().to_lower() == "svg") {
-					// Godot-Noa: an SVG is rasterised for the real window size, so it is sharp on every display.
+					// Godot-Noa: an SVG is rasterized for the real window size, so it is sharp on every display.
 					boot_logo_svg_path = boot_logo_path;
 					RSE::SplashStretchMode svg_mode = boot_stretch_mode;
 					boot_logo = BootSplash::load_image(boot_logo_path, DisplayServer::get_singleton()->window_get_size(), svg_mode, boot_logo_filter);
@@ -4383,6 +4393,12 @@ int Main::start() {
 			editor = true;
 		} else if (E->get() == "-p" || E->get() == "--project-manager") {
 			project_manager = true;
+		} else if (E->get() == "--inspect-build" || E->get().begins_with("--inspect-build=") || E->get().begins_with("--inspect-build-")) {
+			// Godot-Noa: the Build Size Inspector runs in the editor and uses the project to find source files and users.
+			if (!found_project) {
+				ERR_FAIL_V_MSG(EXIT_FAILURE, "--inspect-build needs a project to find the source files of the files in the build. Please provide a valid project path with --path <project>, aborting.");
+			}
+			editor = true;
 		} else if (E->get() == "--recovery-mode") {
 			recovery_mode = true;
 		} else if (E->get() == "--install-android-build-template") {

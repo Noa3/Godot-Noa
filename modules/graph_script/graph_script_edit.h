@@ -77,10 +77,26 @@ public:
 	// The text that stands for an output when it is used elsewhere: the variable's name or the
 	// expression of a value node. Fails for the result of a statement (store it in a variable).
 	static bool get_value_text(const String &p_source, const GraphScriptFunction &p_function, int p_node, int p_port, String &r_text, String &r_error);
+	// Insert statements where an execution output leads. "Next" and "Done" mean right after
+	// the statement (and its block), the function's "Start" means in front of its first
+	// statement, and a branch output (True, False, Loop Body) means in front of the first
+	// statement of that branch. A branch that only holds `pass` gets the new statements
+	// instead of the `pass`. The False output of an `if` or `elif` that has no `else` creates
+	// one: the new statements go into a new `else:` block behind the `if`; a snippet that
+	// starts with `elif ` is added as an `elif` branch instead. The False output of an `if`
+	// that continues with an `elif` is refused, the statements belong inside one of the
+	// branches there.
+	static bool plan_insert_at_output(const String &p_source, const GraphScriptFunction &p_function, int p_node, int p_port, const String &p_snippet, GraphScriptChange &r_change, String &r_error);
+
 	// Insert statements that use the output of p_from_node (`print(x)` for a variable x):
 	// right after the statement that makes the value, or at the start of the function for
 	// parameters. The snippet is built by the caller with the text from get_value_text.
 	static bool plan_insert_for_value(const String &p_source, const GraphScriptFunction &p_function, int p_from_node, const String &p_snippet, GraphScriptChange &r_change, String &r_error);
+
+	// Puts p_expression into the input p_port of p_node, in place of what is there now (a
+	// literal, a variable, any expression). The expression is wrapped in parentheses when it
+	// would change meaning inside a larger expression.
+	static bool plan_set_input(const String &p_source, const GraphScriptFunction &p_function, int p_node, int p_port, const String &p_expression, GraphScriptChange &r_change, String &r_error);
 
 	// Take a value away from an input: the expression is replaced by a value that is valid
 	// for the input's type (`null`, `0`, `false`, ...).

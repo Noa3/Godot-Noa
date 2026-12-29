@@ -187,6 +187,7 @@ All of these do nothing until a project uses their classes.
 - **Input** (module `input_system`). `InputManager` (named axes and buttons like Unity's Input Manager), action assets (`.inputactions` with an editor, maps, bindings, composites, interactions), `InputPlayer` / `InputPlayerManager` for local players and control schemes, rebinding, and button glyphs. Godot's own `Input` and `InputMap` stay as they are. [INPUT.md](INPUT.md)
 - **Save games** (module `savegame`). Slots with thumbnails, safe writes with backups and a recovery path, versions with upgrade steps, background saving, and a `PlayerPrefs` look-alike for ported Unity projects. Loading never runs code from the file. [SAVEGAME.md](SAVEGAME.md)
 - **Netcode** (module `netcode`). Shared clock, interpolation, compact state replication, prediction with correction, lag compensation for shots, and optional rollback for fighting games; exact world positions for large worlds; a connection simulator and the example project "Netcode Arena". Built on Godot's multiplayer API, not replacing it. [NETCODE.md](NETCODE.md)
+- **Turn based multiplayer** (module `turn_match`). For card and board games: the server checks every move with the game's own rules script, hidden information (hands, deck order) never reaches the wrong player, moves are numbered and safe to resend, a player can leave and come back with the events they missed, turn timers with a time bank, matches that can be saved and restored (also after days), spectators, replay and a fairness check of the shuffle. Optional; costs nothing in games that do not use it. [TURNMATCH.md](TURNMATCH.md)
 - **Large worlds** (module `large_world`). `FloatingOrigin` keeps the player near zero, `WorldPosition` stays exact, plus `WorldAnchor3D`, `ProjectileTracer3D`, nested `WorldSpace3D`, and cell streaming around the player. The page says from which distance jitter starts (about 2 km in the 32-bit build). [LARGE_WORLDS.md](LARGE_WORLDS.md)
 
 ![Camera jitter with and without FloatingOrigin](images/large-worlds-jitter.png)
@@ -352,6 +353,17 @@ A sixth tested bundle (#807; Linux PC suite 2638/2638 with 3 skipped, default lo
 - **Unity import.** Unity's generated project and solution files are left out of the project root and never move the project's own `.csproj` or `.sln` (#788).
 - **Check Compatibility.** Warns about the C# `Parallel` ambiguity (#780).
 - **Build.** The `scu_build=yes` editor build works again (two export files defined the same constant).
+
+## Merged on 2026-12-29 (test bundle 71)
+
+A seventh tested bundle (#826; Linux PC suite 2645/2645, default look unchanged, ray tracing checks, C# and Linux export and both editor UI modes checked on the PC with clean shaders; cloud mono suite 2649/2650 with only the container's IPv6 lookup case failing, Linux export template and `scu_build=yes` editor build checked in the cloud). **Not yet confirmed on hardware:** the LOD Kit change (#801), translucent ambient light (#796, #798), the visual script changes (#802, #804, #805), `switch_when_ready` (#794) and the DLSS package changes (#803).
+
+- **Ray tracing and path tracing (preview).** Shaders that read the screen, depth or normal-roughness texture produce a named warning (#792). `RenderingServer.get_raytracing_pending_shader_count()` (#793) and the project setting `rendering/raytracing/switch_when_ready` (#794, default off) keep the normal picture until the hit shaders are compiled. Bindless texture slots survive a texture's GPU image being swapped, such as streamed textures (#811). `CUSTOM0` to `CUSTOM3` vertex streams are read in custom shaders (#812); the per-geometry record grew from 152 to 160 bytes. Late global textures are picked up (#809). BBLight probes include area lights in direct shading (#669).
+- **Lighting.** Optional ambient and GI light through translucent (BACKLIGHT) surfaces (#796, #798; off by default).
+- **Visual script.** Drag a wire out of a flow output into empty space to create statements at the start of a branch and `else`/`elif` (#802); drag a wire out of an input to choose what supplies the value (#804); the Add menu is the graph search popup (#805).
+- **Build tools.** Build Size Inspector shows program and pack apart, the CLI option works without `--editor` and the last export is loaded (#806). Build protection: the symbol-stripping step for GDExtension libraries (#774) and the name mapping file land in the editor's data folder, not next to the export (#795).
+- **Packages.** DLSS package: model preset choice, NGX log, 1080p check at all scales and presets (#803); the upscaler input dump is compiled out of release templates. LOD Kit 1.1.3 draws impostors in the Compatibility renderer and warns about atlases baked with dark normals (#801). German texts, round 4 (#800).
+- **Build.** Clang fixes for the web and Android template builds (#810).
 
 ## Known limits
 

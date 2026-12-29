@@ -119,7 +119,17 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 	}
 	bool is_reflection_probe = p_render_data->reflection_probe.is_valid();
 
-	const bool use_rt = !is_reflection_probe && pathtracing_is_used(p_render_data->environment, p_render_data->viewport) && _setup_rt();
+	const bool pt_wanted = !is_reflection_probe && pathtracing_is_used(p_render_data->environment, p_render_data->viewport);
+	// With switch_when_ready the view is drawn normally until the hit shaders of the scene are compiled. A scene request
+	// (the same one other passes use) builds the acceleration structures meanwhile, which is what starts the compiles.
+	bool warming_up = false;
+	if (!pt_wanted) {
+		rt_warm_ready = false;
+		rt_warm_ok_frames = 0;
+	} else {
+		warming_up = !rt_warm_ready && GLOBAL_GET_CACHED(bool, "rendering/raytracing/switch_when_ready") && _setup_rt();
+	}
+	const bool use_rt = pt_wanted && !warming_up && _setup_rt();
 	const bool timing_enabled = use_rt &&
 			RendererEnvironmentStorage::get_singleton()->environment_get_pathtracing_debug_mode(p_render_data->environment) == SceneShaderRaytracing::RT_DEBUG_TIMING_HEATMAP &&
 			RD::get_singleton()->has_feature(RD::SUPPORTS_SHADER_DEVICE_CLOCK);
@@ -137,7 +147,17 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 			rb->set_depth_reconstruct_requested(false);
 		}
 		if (!is_reflection_probe) {
-			_build_requested_scene(p_render_data, p_default_bg_color);
+			_build_requested_scene(p_render_data, p_default_bg_color, warming_up);
+			if (warming_up) {
+				// Ready once nothing is pending and the build reported nothing missing for a few frames in a row.
+				if (raytracing->get_pending_shader_count() == 0 && !raytracing->get_not_ready_reasons()) {
+					if (++rt_warm_ok_frames >= 3) {
+						rt_warm_ready = true;
+					}
+				} else {
+					rt_warm_ok_frames = 0;
+				}
+			}
 		}
 		RenderForwardClustered::_render_scene(p_render_data, p_default_bg_color);
 		return;
@@ -692,6 +712,10 @@ BitField<RSE::RenderingNotReadyReason> RenderForwardClusteredPT::get_not_ready_r
 	return reasons;
 }
 
+uint32_t RenderForwardClusteredPT::get_raytracing_pending_shader_count() {
+	return raytracing ? raytracing->get_pending_shader_count() : 0;
+}
+
 bool RenderForwardClusteredPT::pathtracing_is_used(RID p_env, RID p_viewport) const {
 	// The developer's project setting plus the global mode decide; the Environment flag is not needed on top.
 	return p_env.is_valid() &&
@@ -743,8 +767,12 @@ bool RenderForwardClusteredPT::rt_scene_requested(RID p_viewport) const {
 
 // Builds the scene acceleration structure for another pass while path tracing is off: the capture and build phases of
 // the path tracing frame, nothing else. Costs nothing when no pass asked in the last few frames.
-void RenderForwardClusteredPT::_build_requested_scene(RenderDataRD *p_render_data, const Color &p_default_bg_color) {
+void RenderForwardClusteredPT::_build_requested_scene(RenderDataRD *p_render_data, const Color &p_default_bg_color, bool p_warm_up) {
 	const uint64_t frame = RSG::rasterizer->get_frame_number();
+	if (p_warm_up) {
+		// The warm-up of switch_when_ready is a requester of its own (owner 2, like the debug test is owner 1).
+		scene_requests.request(2, RTSceneRequest(), frame);
+	}
 	if (GLOBAL_GET("rendering/pathtracing/debug/scene_request_test")) {
 		// The debug test is a requester of its own (owner 1).
 		scene_requests.request(1, RTSceneRequest(), frame);
@@ -782,7 +810,10 @@ void RenderForwardClusteredPT::_build_requested_scene(RenderDataRD *p_render_dat
 	_update_render_base_uniform_set();
 
 	RID rt_environment = p_render_data->environment.is_valid() ? p_render_data->environment : RID();
-	const uint32_t rt_flags = SceneShaderRaytracing::compute_rt_flags(rt_environment, false, false);
+	// The warm-up has to compile the pipeline variant the real frame will use, so it asks for the same fog flags.
+	const bool warm_fog = p_warm_up && rt_environment.is_valid() && environment_get_fog_enabled(rt_environment);
+	const bool warm_volumetric_fog = p_warm_up && rt_environment.is_valid() && environment_get_volumetric_fog_enabled(rt_environment);
+	const uint32_t rt_flags = SceneShaderRaytracing::compute_rt_flags(rt_environment, warm_fog, warm_volumetric_fog);
 	RendererRD::MaterialStorage::Samplers samplers = rb->get_samplers();
 
 	raytracing->scene_filter.active = true;

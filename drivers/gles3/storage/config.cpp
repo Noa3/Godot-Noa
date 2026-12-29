@@ -206,6 +206,7 @@ Config::Config() {
 	specular_occlusion_relative = GLOBAL_GET("rendering/reflections/specular_occlusion/relative_to_environment");
 	specular_dfg_height_correlated = GLOBAL_GET("rendering/reflections/specular_dfg/height_correlated");
 	burley_diffuse_energy = GLOBAL_GET("rendering/shading/burley_diffuse/energy_conserving");
+	translucent_ambient = GLOBAL_GET("rendering/shading/translucent_ambient/enabled");
 	use_nearest_mip_filter = GLOBAL_GET("rendering/textures/default_filters/use_nearest_mipmap_filter");
 
 	use_depth_prepass = bool(GLOBAL_GET("rendering/driver/depth_prepass/enable"));

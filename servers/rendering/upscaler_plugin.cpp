@@ -334,10 +334,18 @@ void UpscalerRegistry::set_enabled_vulkan_features(const PackedStringArray &p_fe
 	enabled_vulkan_features = p_features;
 }
 
+void UpscalerRegistry::set_enabled_vulkan_extensions(const PackedStringArray &p_instance_extensions, const PackedStringArray &p_device_extensions) {
+	MutexLock lock(mutex);
+	enabled_vulkan_instance_extensions = p_instance_extensions;
+	enabled_vulkan_device_extensions = p_device_extensions;
+}
+
 void UpscalerRegistry::initialize_for_device(const Dictionary &p_device_info) {
 	MutexLock lock(mutex);
 	device_info = p_device_info;
 	device_info["enabled_features"] = enabled_vulkan_features;
+	device_info["enabled_instance_extensions"] = enabled_vulkan_instance_extensions;
+	device_info["enabled_device_extensions"] = enabled_vulkan_device_extensions;
 	device_info_set = true;
 	for (Entry &entry : entries) {
 		if (entry.initialized) {

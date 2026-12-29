@@ -7,6 +7,7 @@
 #           the quad may show anything but the ref quad must be fine.
 #   vecarr  uniform vec3 colors[3] = (red, green, blue), shader uses colors[1] (note 10: without the fix the array reads
 #           zeros, black).
+#   early   (17b) a global sampler2D set before the first frame; tells "set later" apart from "never works".
 #   global  a global sampler2D set to a blue image only AFTER the first frames (note 17: without the fix the material
 #           keeps reading the white default texture, white).
 #
@@ -14,11 +15,17 @@
 extends SceneTree
 
 const SHADER_REF := "shader_type spatial; render_mode unshaded; void fragment() { ALBEDO = vec3(0.0, 0.8, 0.0); }"
-const SHADER_ARRAY := "shader_type spatial; uniform sampler2DArray arr; void fragment() { ALBEDO = vec3(0.0); EMISSION = texture(arr, vec3(UV, 1.0)).rgb; }"
+# Ray tracing cannot sample an array texture (its table is texture2D only), so that build of the shader has its own branch.
+const SHADER_ARRAY := "shader_type spatial; uniform sampler2DArray arr;\nvoid fragment() { ALBEDO = vec3(0.0);\n#if defined(RT)\nEMISSION = vec3(0.0, 0.0, 0.5);\n#else\nEMISSION = texture(arr, vec3(UV, 1.0)).rgb;\n#endif\n}"
 const SHADER_VECARR := "shader_type spatial; uniform vec3 colors[3]; void fragment() { ALBEDO = vec3(0.0); EMISSION = colors[1]; }"
 const SHADER_GLOBAL := "shader_type spatial; global uniform sampler2D late_tex; void fragment() { ALBEDO = vec3(0.0); EMISSION = texture(late_tex, UV).rgb; }"
+const SHADER_EARLY := "shader_type spatial; global uniform sampler2D early_tex; void fragment() { ALBEDO = vec3(0.0); EMISSION = texture(early_tex, UV).rgb; }"
 
 var _frames := 0
+var _ready_streak := 0
+var _since_ready := 0
+var _early_texture: ImageTexture
+var _late_texture: ImageTexture
 var _cam: Camera3D
 var _names := ["ref", "array", "vecarr", "global"]
 
@@ -37,7 +44,15 @@ func _quad(x: float, code: String) -> ShaderMaterial:
 	return m
 
 func _initialize() -> void:
+	# --log prints how ray tracing resolves each texture uniform ("RT material N: texture ... -> bindless I").
+	if "--log" in OS.get_cmdline_user_args():
+		ProjectSettings.set_setting("rendering/pathtracing/debug/log_custom_materials", true)
 	RenderingServer.global_shader_parameter_add("late_tex", RenderingServer.GLOBAL_VAR_TYPE_SAMPLER2D, null)
+	RenderingServer.global_shader_parameter_add("early_tex", RenderingServer.GLOBAL_VAR_TYPE_SAMPLER2D, null)
+	var early := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	early.fill(Color(0, 0, 1))
+	_early_texture = ImageTexture.create_from_image(early)
+	RenderingServer.global_shader_parameter_set("early_tex", _early_texture)
 	_cam = Camera3D.new()
 	_cam.position = Vector3(0, 0, 8)
 	root.add_child(_cam)
@@ -54,6 +69,7 @@ func _initialize() -> void:
 	var mv := _quad(1.0, SHADER_VECARR)
 	mv.set_shader_parameter("colors", PackedVector3Array([Vector3(1, 0, 0), Vector3(0, 0.8, 0), Vector3(0, 0, 1)]))
 	_quad(3.0, SHADER_GLOBAL)
+	_quad(5.0, SHADER_EARLY)
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -69,25 +85,36 @@ func _process(_d: float) -> bool:
 	if _frames == 0:
 		RenderingServer.set_raytracing_mode(2)
 	_frames += 1
-	if _frames < 6 or RenderingServer.get_rendering_not_ready_reasons() != 0 and _frames < 3000:
+	# Wait until rendering has been ready for 20 frames in a row (cold shader cache: seconds). Everything below is counted
+	# from that point; fixed frame numbers counted from the start would be skipped when compiling takes longer.
+	if RenderingServer.get_rendering_not_ready_reasons() != 0 and _frames < 6000:
+		_ready_streak = 0
 		return false
-	if _frames == 60:
+	_ready_streak += 1
+	if _ready_streak < 20:
+		return false
+	_since_ready += 1
+	if _since_ready == 10:
 		# Set only after the materials have been captured by ray tracing once.
 		var im := Image.create(4, 4, false, Image.FORMAT_RGBA8)
 		im.fill(Color(0, 0, 1))
-		RenderingServer.global_shader_parameter_set("late_tex", ImageTexture.create_from_image(im))
+		_late_texture = ImageTexture.create_from_image(im)
+		RenderingServer.global_shader_parameter_set("late_tex", _late_texture)
 		return false
-	if _frames < 140:
+	if _since_ready < 90:
 		return false
 	var img := root.get_texture().get_image()
 	var ref := _pixel(img, -3.0)
 	var vec := _pixel(img, 1.0)
 	var glob := _pixel(img, 3.0)
+	var early := _pixel(img, 5.0)
 	var ok_ref := ref.g > 0.3 and ref.r < 0.15
 	var ok_vec := vec.g > 0.3 and vec.r < 0.15 and vec.b < 0.15
 	var ok_glob := glob.b > 0.5 and glob.r < 0.2
 	print("9  array  : ref quad %s (ref=%s; unfixed build: no uniform set for any material, black/empty)" % ["PASS" if ok_ref else "FAIL", ref])
 	print("10 vec3[] : %s (colors[1] -> %s; unfixed build: black)" % ["PASS" if ok_vec else "FAIL", vec])
+	var ok_early := early.b > 0.5 and early.r < 0.2
+	print("17b early : %s (global set before the first frame -> %s; FAIL here means global textures do not reach ray tracing at all)" % ["PASS" if ok_early else "FAIL", early])
 	print("17 global : %s (late global texture -> %s; unfixed build: white)" % ["PASS" if ok_glob else "FAIL", glob])
 	quit()
 	return false

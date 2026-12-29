@@ -65,7 +65,7 @@ protected:
 	GDVIRTUAL0RC_REQUIRED(String, _get_name)
 	GDVIRTUAL0RC(String, _get_display_name)
 	GDVIRTUAL0RC(int, _get_features)
-	// Licence terms the developer has to follow before shipping a game with this package.
+	// License terms the developer has to follow before shipping a game with this package.
 	GDVIRTUAL0RC(String, _get_license_notice)
 	GDVIRTUAL0RC(String, _get_license_url)
 
@@ -139,6 +139,8 @@ class UpscalerRegistry : public Object {
 	uint32_t generation = 0; // Bumped whenever the set of usable plugins or the active plugin changes.
 	Dictionary device_info;
 	PackedStringArray enabled_vulkan_features;
+	PackedStringArray enabled_vulkan_instance_extensions;
+	PackedStringArray enabled_vulkan_device_extensions;
 
 	int _find(const String &p_name) const;
 	String _resolve_active_name_locked() const;
@@ -168,6 +170,8 @@ public:
 	PackedStringArray collect_vulkan_device_features() const;
 	// The Vulkan driver reports which of the requested features it enabled; plugins see them as "enabled_features" in the device info.
 	void set_enabled_vulkan_features(const PackedStringArray &p_features);
+	// The Vulkan extensions the engine enabled, so a package can check that everything its vendor library asked for is there.
+	void set_enabled_vulkan_extensions(const PackedStringArray &p_instance_extensions, const PackedStringArray &p_device_extensions);
 	// Called by the renderer when the device exists (render thread). Initializes plugins, also those registered later.
 	void initialize_for_device(const Dictionary &p_device_info);
 	// The plugin the scaling mode "Plugin" uses right now, or null when none is usable.

@@ -3707,6 +3707,12 @@
 		</member>
 		<member name="rendering/shader_compiler/shader_cache/use_zstd_compression" type="bool" setter="" getter="" default="true">
 		</member>
+		<member name="rendering/shading/translucent_ambient/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], ambient and indirect light that arrives at the [i]back[/i] of a translucent surface shines through it, like the light of a [Light3D] already does with [member BaseMaterial3D.backlight_enabled] (or [code]BACKLIGHT[/code] in a shader). This covers the ambient light of the [Environment] (colour and sky), reflection probe ambient, lightmap probes and directional lightmaps, VoxelGI and SDFGI with forward GI. Under trees, most of the light comes from the sky and from other surfaces, so without this the leaves stay dark from below.
+			The light is tinted by the backlight colour and the albedo. Reflected and transmitted light together never exceed the light that arrives (the transmitted part is limited to [code]1 - albedo[/code]). Materials without a backlight are not changed, and neither is a project that leaves this off.
+			[b]Limits:[/b] With the GI buffers of Forward+ (SDFGI, VoxelGI), and with reflection probes, only the light of the front is known; it stands in for the back where such GI covers the pixel. Baked lightmaps without directional data have no back side. Ambient occlusion and SSIL are not applied to the light from behind.
+			[b]Note:[/b] Changing this setting requires a restart.
+		</member>
 		<member name="rendering/shading/burley_diffuse/energy_conserving" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the Burley diffuse model ([constant BaseMaterial3D.DIFFUSE_BURLEY], the default of [StandardMaterial3D]) is scaled so that it no longer gives back more light than it receives. Without it a white, rough surface reflects up to 1.04 times the light head-on and up to 1.38 times at a grazing view (and 1.5 at the very edge), so that it glows at its silhouette. The factor depends on the roughness and the view angle only; where the Burley term is below 1 (smooth surfaces and grazing views of medium roughness) it stays as it was. Applies to direct light in Forward+, Mobile and Compatibility. Other diffuse modes and the indirect (ambient) light are not affected.
 			Off by default, so that existing projects look the same as before. New projects turn it on.

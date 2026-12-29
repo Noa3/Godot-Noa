@@ -85,6 +85,7 @@ enum {
 	CLASS_RENDER_SETTINGS = 104,
 	CLASS_LIGHT = 108,
 	CLASS_MONO_BEHAVIOUR = 114,
+	CLASS_UI_DOCUMENT = 1931382934, // UIDocument is a native component in Unity 6 (a MonoBehaviour before).
 	CLASS_SKINNED_MESH_RENDERER = 137,
 	CLASS_PREFAB_INSTANCE = 1001,
 	CLASS_SCENE_ROOTS = 1660057539,
@@ -200,6 +201,7 @@ void UnitySceneConverter::_apply_trs(Node3D *p_node) {
 }
 
 void UnitySceneConverter::_add_node(Node3D *&r_primary, Node3D *p_node, const String &p_go_name, const String &p_suffix) {
+	UnityImportReport::count("converted:" + p_suffix + " -> " + p_node->get_class());
 	if (!r_primary) {
 		r_primary = p_node;
 		p_node->set_name(p_go_name);
@@ -634,6 +636,7 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				Ref<Mesh> mesh;
 				if (c->class_id == CLASS_SKINNED_MESH_RENDERER) {
 					mesh = _load_mesh(c->data.get("m_Mesh", Variant()));
+					UnityImportReport::count("converted:SkinnedMeshRenderer (no skeleton yet) -> MeshInstance3D");
 					_warn("SkinnedMeshRenderer on '" + p_name + "': imported as a static mesh (skeleton and animation are not converted).");
 				} else {
 					for (const UnityYAML::Document *f : p_components) {
@@ -829,7 +832,7 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 		if (c->class_id == CLASS_MONO_BEHAVIOUR && UnityLineConverter::is_spline_container(c->data)) {
 			continue; // Converted to a Path3D above.
 		}
-		if (c->class_id == CLASS_MONO_BEHAVIOUR && UnityUIConverter::is_ui_document(c->data)) {
+		if ((c->class_id == CLASS_MONO_BEHAVIOUR || c->class_id == CLASS_UI_DOCUMENT) && UnityUIConverter::is_ui_document(c->data)) {
 			_add_ui_document(c->data, p_name, r_primary);
 			continue; // Converted to a UIDocument node.
 		}
@@ -1540,6 +1543,116 @@ Node3D *UnitySceneConverter::_create_model_instance(int64_t p_instance_id, const
 	return root3d;
 }
 
+// Sets a value inside a script's serialized fields by a Unity property path: "speed", "settings.speed", "items.Array.data[2]",
+// "items.Array.size". Missing dictionaries and list entries are created.
+static bool _set_field_path(Dictionary &r_fields, const String &p_path, const Variant &p_value) {
+	Vector<String> parts = p_path.split(".");
+	if (parts.is_empty()) {
+		return false;
+	}
+	// A stack of containers, so that arrays (copied by value in Variant) are written back.
+	struct Step {
+		bool is_index = false;
+		String key;
+		int index = 0;
+		bool is_size = false;
+	};
+	Vector<Step> steps;
+	for (int i = 0; i < parts.size(); i++) {
+		const String &seg = parts[i];
+		if (seg == "Array" && i + 1 < parts.size()) {
+			const String &next = parts[i + 1];
+			Step st;
+			if (next == "size") {
+				st.is_size = true;
+			} else if (next.begins_with("data[") && next.ends_with("]")) {
+				st.is_index = true;
+				st.index = next.substr(5, next.length() - 6).to_int();
+			} else {
+				return false;
+			}
+			steps.push_back(st);
+			i++;
+			continue;
+		}
+		Step st;
+		st.key = seg;
+		steps.push_back(st);
+	}
+	if (steps.is_empty() || steps[0].is_index || steps[0].is_size) {
+		return false;
+	}
+	for (const Step &st : steps) {
+		if (st.is_index && (st.index < 0 || st.index > 100000)) {
+			return false;
+		}
+	}
+	// Recursive writer.
+	struct Writer {
+		static bool write(Variant &r_target, const Vector<Step> &p_steps, int p_at, const Variant &p_value) {
+			const Step &st = p_steps[p_at];
+			const bool last = p_at == p_steps.size() - 1;
+			if (st.is_size) {
+				if (r_target.get_type() != Variant::ARRAY || !last) {
+					return false;
+				}
+				Array a = r_target;
+				a.resize(MAX(0, (int)UnityYAML::to_int(p_value, 0)));
+				r_target = a;
+				return true;
+			}
+			if (st.is_index) {
+				if (r_target.get_type() != Variant::ARRAY) {
+					return false;
+				}
+				Array a = r_target;
+				if (st.index >= a.size()) {
+					a.resize(st.index + 1);
+				}
+				Variant elem = a[st.index];
+				if (last) {
+					a[st.index] = p_value;
+				} else {
+					if (elem.get_type() != Variant::DICTIONARY && elem.get_type() != Variant::ARRAY) {
+						elem = Dictionary();
+					}
+					if (!write(elem, p_steps, p_at + 1, p_value)) {
+						return false;
+					}
+					a[st.index] = elem;
+				}
+				r_target = a;
+				return true;
+			}
+			if (r_target.get_type() != Variant::DICTIONARY) {
+				return false;
+			}
+			Dictionary d = r_target;
+			if (last) {
+				d[st.key] = p_value;
+				r_target = d;
+				return true;
+			}
+			Variant child = d.get(st.key, Variant());
+			if (child.get_type() != Variant::DICTIONARY && child.get_type() != Variant::ARRAY) {
+				child = p_steps[p_at + 1].is_index || p_steps[p_at + 1].is_size ? Variant(Array()) : Variant(Dictionary());
+			}
+			if (!write(child, p_steps, p_at + 1, p_value)) {
+				return false;
+			}
+			d[st.key] = child;
+			r_target = d;
+			return true;
+		}
+	};
+	Variant root = r_fields;
+	if (!Writer::write(root, steps, 0, p_value)) {
+		return false;
+	}
+	r_fields = root;
+	return true;
+}
+
 void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_instance, UnitySceneConverter *p_source) {
 	Dictionary mod = p_instance.data.get("m_Modification", Dictionary());
 	Variant list = mod.get("m_Modifications", Array());
@@ -1604,8 +1717,21 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 			node = *g;
 		}
 		if (!node) {
-			// A script component of the prefab: serialized field or enabled flag.
 			Node3D **cn = p_source->component_nodes.getptr(target);
+			if (cn && prop.begins_with("m_Materials.Array.data[") && prop.ends_with("]")) {
+				// A renderer's material list: the instance replaces material number N.
+				MeshInstance3D *mi = Object::cast_to<MeshInstance3D>(*cn);
+				for (int k = 0; !mi && k < (*cn)->get_child_count(); k++) {
+					mi = Object::cast_to<MeshInstance3D>((*cn)->get_child(k));
+				}
+				const int slot = prop.substr(23, prop.length() - 24).to_int();
+				Ref<Material> mat = _load_material(e.get("objectReference", Variant()));
+				if (mi && mat.is_valid() && slot >= 0 && (mi->get_mesh().is_null() || slot < mi->get_mesh()->get_surface_count())) {
+					mi->set_surface_override_material(slot, mat);
+					continue;
+				}
+			}
+			// A script component of the prefab: serialized field or enabled flag.
 			if (cn && (*cn)->has_meta("unity_components")) {
 				Array infos = (*cn)->get_meta("unity_components");
 				bool applied = false;
@@ -1618,19 +1744,19 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 					if (prop == "m_Enabled") {
 						info["enabled"] = UnityYAML::to_int(value, 1) != 0;
 						applied = true;
-					} else if (!prop.contains(".") && !prop.begins_with("m_") && ref.get_type() == Variant::DICTIONARY && _ref_id(ref) != 0) {
-						// An object reference set by the instance (to an object of this file or an asset): keep the raw reference, this file
-						// resolves it once the prefab is part of its tree, and then the path is relative to the component.
+					} else if (!prop.begins_with("m_")) {
+						// A serialized field, also nested ("settings.speed") or inside a list ("items.Array.data[2]", "items.Array.size").
+						// An object reference is kept raw: the file that contains the instance resolves it once the prefab is in its tree.
+						const bool is_object = ref.get_type() == Variant::DICTIONARY && (_ref_id(ref) != 0 || !_ref_guid(ref).is_empty());
+						const bool is_none = ref.get_type() == Variant::DICTIONARY && !is_object && String(value).is_empty() && Dictionary(ref).has("fileID");
 						Dictionary fields = info.get("fields", Dictionary());
-						fields[prop] = ref;
-						info["fields"] = fields;
-						info["resolved"] = false;
-						applied = true;
-					} else if (!prop.contains(".") && !prop.begins_with("m_") && (ref.get_type() != Variant::DICTIONARY || _ref_id(ref) == 0)) {
-						Dictionary fields = info.get("fields", Dictionary());
-						fields[prop] = value;
-						info["fields"] = fields;
-						applied = true;
+						if (_set_field_path(fields, prop, (is_object || is_none) ? ref : value)) {
+							info["fields"] = fields;
+							if (is_object) {
+								info["resolved"] = false;
+							}
+							applied = true;
+						}
 					}
 					infos[i] = info;
 				}

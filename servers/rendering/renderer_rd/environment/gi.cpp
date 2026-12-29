@@ -5118,6 +5118,10 @@ void GI::RenderBuffersGI::free_data() {
 			RD::get_singleton()->free_rid(uniform_set[v]);
 		}
 		uniform_set[v] = RID();
+		if (RD::get_singleton()->uniform_set_is_valid(uniform_set_back[v])) {
+			RD::get_singleton()->free_rid(uniform_set_back[v]);
+		}
+		uniform_set_back[v] = RID();
 	}
 
 	if (scene_data_ubo.is_valid()) {
@@ -5131,7 +5135,7 @@ void GI::RenderBuffersGI::free_data() {
 	}
 }
 
-void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_normal_roughness_slices, const RID *p_voxel_gi_buffer_slices, RID p_environment, uint32_t p_view_count, const Projection *p_projections, const Vector3 *p_eye_offsets, const Transform3D &p_cam_transform, const PagedArray<RID> &p_voxel_gi_instances) {
+void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_normal_roughness_slices, const RID *p_voxel_gi_buffer_slices, RID p_environment, uint32_t p_view_count, const Projection *p_projections, const Vector3 *p_eye_offsets, const Transform3D &p_cam_transform, const PagedArray<RID> &p_voxel_gi_instances, bool p_back_ambient) {
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
 	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
 
@@ -5163,6 +5167,16 @@ void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_nor
 		p_render_buffers->create_texture(RB_SCOPE_GI, RB_TEX_REFLECTION, RD::DATA_FORMAT_R16G16B16A16_SFLOAT, usage_bits, RD::TEXTURE_SAMPLES_1, size);
 
 		rbgi->using_half_size_gi = half_resolution;
+	}
+
+	if (p_back_ambient && !p_render_buffers->has_texture(RB_SCOPE_GI, RB_TEX_AMBIENT_BACK)) {
+		// Godot-Noa: the ambient light for the other hemisphere of each pixel, for translucent surfaces (rendering/shading/translucent_ambient/enabled).
+		Size2i size = internal_size;
+		if (half_resolution) {
+			size.x >>= 1;
+			size.y >>= 1;
+		}
+		p_render_buffers->create_texture(RB_SCOPE_GI, RB_TEX_AMBIENT_BACK, RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, size);
 	}
 
 	// Setup our scene data
@@ -5270,190 +5284,199 @@ void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_nor
 		mode = MODE_VOXEL_GI;
 	}
 
+	const int pass_count = (p_back_ambient && p_render_buffers->has_texture(RB_SCOPE_GI, RB_TEX_AMBIENT_BACK)) ? 2 : 1;
+	const uint32_t bblight_steps_front = push_constant.bblight_steps;
+
 	for (uint32_t v = 0; v < p_view_count; v++) {
 		push_constant.view_index = v;
 
-		// setup our uniform set
-		if (rbgi->uniform_set[v].is_null() || !RD::get_singleton()->uniform_set_is_valid(rbgi->uniform_set[v])) {
-			Vector<RD::Uniform> uniforms;
-			{
-				RD::Uniform u;
-				u.binding = 1;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
-					if (use_sdfgi && j < sdfgi->cascades.size()) {
-						u.append_id(sdfgi->cascades[j].sdf_tex);
+		for (int pass = 0; pass < pass_count; pass++) {
+			// Pass 1 (Godot-Noa): the same lookup for the flipped normal into the back buffer; the shader leaves the reflection buffer alone (bit 30).
+			push_constant.bblight_steps = pass == 0 ? bblight_steps_front : (bblight_steps_front | 0x40000000u);
+			RID &current_set = pass == 0 ? rbgi->uniform_set[v] : rbgi->uniform_set_back[v];
+
+			// setup our uniform set
+			if (current_set.is_null() || !RD::get_singleton()->uniform_set_is_valid(current_set)) {
+				Vector<RD::Uniform> uniforms;
+				{
+					RD::Uniform u;
+					u.binding = 1;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
+						if (use_sdfgi && j < sdfgi->cascades.size()) {
+							u.append_id(sdfgi->cascades[j].sdf_tex);
+						} else {
+							u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+						}
+					}
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.binding = 2;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
+						if (use_sdfgi && j < sdfgi->cascades.size()) {
+							u.append_id(sdfgi->cascades[j].light_tex);
+						} else {
+							u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+						}
+					}
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.binding = 3;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
+						if (use_sdfgi && j < sdfgi->cascades.size()) {
+							u.append_id(sdfgi->cascades[j].light_aniso_0_tex);
+						} else {
+							u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+						}
+					}
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.binding = 4;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
+						if (use_sdfgi && j < sdfgi->cascades.size()) {
+							u.append_id(sdfgi->cascades[j].light_aniso_1_tex);
+						} else {
+							u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+						}
+					}
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 5;
+					if (use_sdfgi) {
+						u.append_id(sdfgi->occlusion_texture);
 					} else {
 						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
 					}
+					uniforms.push_back(u);
 				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.binding = 2;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
-					if (use_sdfgi && j < sdfgi->cascades.size()) {
-						u.append_id(sdfgi->cascades[j].light_tex);
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
+					u.binding = 6;
+					u.append_id(material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
+					u.binding = 7;
+					u.append_id(material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+					u.binding = 9;
+					u.append_id(p_render_buffers->get_texture_slice(RB_SCOPE_GI, pass == 0 ? RB_TEX_AMBIENT : RB_TEX_AMBIENT_BACK, v, 0));
+					uniforms.push_back(u);
+				}
+
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+					u.binding = 10;
+					u.append_id(p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_REFLECTION, v, 0));
+					uniforms.push_back(u);
+				}
+
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 11;
+					if (use_sdfgi) {
+						u.append_id(sdfgi->lightprobe_texture);
 					} else {
-						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_WHITE));
 					}
+					uniforms.push_back(u);
 				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.binding = 3;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
-					if (use_sdfgi && j < sdfgi->cascades.size()) {
-						u.append_id(sdfgi->cascades[j].light_aniso_0_tex);
-					} else {
-						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 12;
+					u.append_id(p_render_buffers->get_depth_texture(v));
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 13;
+					u.append_id(p_normal_roughness_slices[v]);
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 14;
+					RID buffer = p_voxel_gi_buffer_slices[v].is_valid() ? p_voxel_gi_buffer_slices[v] : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
+					u.append_id(buffer);
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
+					u.binding = 15;
+					u.append_id(sdfgi_ubo);
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
+					u.binding = 16;
+					u.append_id(rbgi->get_voxel_gi_buffer());
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 17;
+					for (int i = 0; i < MAX_VOXEL_GI_INSTANCES; i++) {
+						u.append_id(rbgi->voxel_gi_textures[i]);
 					}
+					uniforms.push_back(u);
 				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.binding = 4;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
-					if (use_sdfgi && j < sdfgi->cascades.size()) {
-						u.append_id(sdfgi->cascades[j].light_aniso_1_tex);
-					} else {
-						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
-					}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
+					u.binding = 18;
+					u.append_id(rbgi->scene_data_ubo);
+					uniforms.push_back(u);
 				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 5;
-				if (use_sdfgi) {
-					u.append_id(sdfgi->occlusion_texture);
-				} else {
-					u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+				if (RendererSceneRenderRD::get_singleton()->is_vrs_supported()) {
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+					u.binding = 19;
+					RID buffer = has_vrs_texture ? p_render_buffers->get_texture_slice(RB_SCOPE_VRS, RB_TEXTURE, v, 0) : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_VRS);
+					u.append_id(buffer);
+					uniforms.push_back(u);
 				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
-				u.binding = 6;
-				u.append_id(material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
-				u.binding = 7;
-				u.append_id(material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
-				u.binding = 9;
-				u.append_id(p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_AMBIENT, v, 0));
-				uniforms.push_back(u);
+
+				bool vrs_supported = RendererSceneRenderRD::get_singleton()->is_vrs_supported();
+				int variant_base = vrs_supported ? MODE_MAX : 0;
+				current_set = RD::get_singleton()->uniform_set_create(uniforms, shader.version_get_shader(shader_version, variant_base), 0);
 			}
 
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
-				u.binding = 10;
-				u.append_id(p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_REFLECTION, v, 0));
-				uniforms.push_back(u);
-			}
+			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, pipelines[pipeline_specialization][mode].get_rid());
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, current_set, 0);
+			RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(PushConstant));
 
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 11;
-				if (use_sdfgi) {
-					u.append_id(sdfgi->lightprobe_texture);
-				} else {
-					u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_WHITE));
-				}
-				uniforms.push_back(u);
+			if (rbgi->using_half_size_gi) {
+				RD::get_singleton()->compute_list_dispatch_threads(compute_list, internal_size.x >> 1, internal_size.y >> 1, 1);
+			} else {
+				RD::get_singleton()->compute_list_dispatch_threads(compute_list, internal_size.x, internal_size.y, 1);
 			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 12;
-				u.append_id(p_render_buffers->get_depth_texture(v));
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 13;
-				u.append_id(p_normal_roughness_slices[v]);
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 14;
-				RID buffer = p_voxel_gi_buffer_slices[v].is_valid() ? p_voxel_gi_buffer_slices[v] : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
-				u.append_id(buffer);
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
-				u.binding = 15;
-				u.append_id(sdfgi_ubo);
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
-				u.binding = 16;
-				u.append_id(rbgi->get_voxel_gi_buffer());
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 17;
-				for (int i = 0; i < MAX_VOXEL_GI_INSTANCES; i++) {
-					u.append_id(rbgi->voxel_gi_textures[i]);
-				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
-				u.binding = 18;
-				u.append_id(rbgi->scene_data_ubo);
-				uniforms.push_back(u);
-			}
-			if (RendererSceneRenderRD::get_singleton()->is_vrs_supported()) {
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
-				u.binding = 19;
-				RID buffer = has_vrs_texture ? p_render_buffers->get_texture_slice(RB_SCOPE_VRS, RB_TEXTURE, v, 0) : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_VRS);
-				u.append_id(buffer);
-				uniforms.push_back(u);
-			}
-
-			bool vrs_supported = RendererSceneRenderRD::get_singleton()->is_vrs_supported();
-			int variant_base = vrs_supported ? MODE_MAX : 0;
-			rbgi->uniform_set[v] = RD::get_singleton()->uniform_set_create(uniforms, shader.version_get_shader(shader_version, variant_base), 0);
-		}
-
-		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, pipelines[pipeline_specialization][mode].get_rid());
-		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, rbgi->uniform_set[v], 0);
-		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(PushConstant));
-
-		if (rbgi->using_half_size_gi) {
-			RD::get_singleton()->compute_list_dispatch_threads(compute_list, internal_size.x >> 1, internal_size.y >> 1, 1);
-		} else {
-			RD::get_singleton()->compute_list_dispatch_threads(compute_list, internal_size.x, internal_size.y, 1);
 		}
 	}
 

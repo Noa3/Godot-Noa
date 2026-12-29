@@ -59,13 +59,13 @@
 		<method name="_get_license_notice" qualifiers="virtual const">
 			<return type="String" />
 			<description>
-				What the vendor's licence asks of a developer who ships a game with this package (for example a logo on the splash screen and a notice to the vendor before release). Tools show it to the developer before an export.
+				What the vendor's license asks of a developer who ships a game with this package (for example a logo on the splash screen and a notice to the vendor before release). Tools show it to the developer before an export.
 			</description>
 		</method>
 		<method name="_get_license_url" qualifiers="virtual const">
 			<return type="String" />
 			<description>
-				Link to the vendor's licence text.
+				Link to the vendor's license text.
 			</description>
 		</method>
 		<method name="_get_name" qualifiers="virtual required const">
@@ -106,7 +106,7 @@
 			<return type="bool" />
 			<param index="0" name="device_info" type="Dictionary" />
 			<description>
-				Called once on the render thread after the device exists. [param device_info] has [code]api[/code], [code]instance[/code], [code]physical_device[/code], [code]device[/code], [code]queue[/code], [code]queue_family_index[/code], [code]device_name[/code], [code]vendor[/code] and [code]enabled_features[/code] ([PackedStringArray], see [method _get_vulkan_device_features]). Return [code]false[/code] if the plugin cannot run on this GPU or driver.
+				Called once on the render thread after the device exists. [param device_info] has [code]api[/code], [code]instance[/code], [code]physical_device[/code], [code]device[/code], [code]queue[/code], [code]queue_family_index[/code], [code]device_name[/code], [code]vendor[/code] and [code]enabled_features[/code] ([PackedStringArray], see [method _get_vulkan_device_features]). On Vulkan it also has [code]enabled_instance_extensions[/code] and [code]enabled_device_extensions[/code] ([PackedStringArray]), the extensions the engine enabled, so the plugin can check that everything its vendor library asked for is there. Return [code]false[/code] if the plugin cannot run on this GPU or driver.
 			</description>
 		</method>
 		<method name="_is_ready" qualifiers="virtual const">

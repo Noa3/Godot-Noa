@@ -259,13 +259,17 @@ def main():
     ap.add_argument("--summary", action="store_true")
     ap.add_argument("--dotnet", default="dotnet")
     ap.add_argument("--no-patch", action="store_true", help="leave whole scripts out instead of disabling single lines")
-    ap.add_argument("--errors", default="", help="write every compiler message that led to a disabled line or a left-out script to this JSON file")
+    ap.add_argument(
+        "--errors",
+        default="",
+        help="write every compiler message that led to a disabled line or a left-out script to this JSON file",
+    )
     a = ap.parse_args()
     seen = {}
     not_in_build = editor_and_test_scripts(a.project)
     excluded = dict(not_in_build)
     patched = {}
-    for _ in range(60):
+    for _ in range(200):
         blanked, sizes, spans = write_patched(a.project, patched)
         mostly = [r for r in blanked if blanked[r] > MAX_BLANK_SHARE * sizes[r]]
         if mostly:
@@ -313,7 +317,7 @@ def main():
             print(out)
             print("build failed for a reason that is not a single script; nothing more to leave out")
             return 1
-    print("gave up after 60 rounds")
+    print("gave up after 200 rounds")
     return 1
 
 

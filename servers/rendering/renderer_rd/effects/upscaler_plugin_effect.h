@@ -102,6 +102,13 @@ private:
 	} shaders;
 
 	void _decode_motion_vectors(const UpscalerPluginContext::Parameters &p_params);
+#ifdef DEBUG_ENABLED
+	// Debug aid: writes every input of the plugin as a picture and prints its value ranges (see rendering/scaling_3d/debug/dump_plugin_inputs).
+	// Compiled out of release templates.
+	void _dump_inputs(const UpscalerPluginContext::Parameters &p_params);
+	static void _dump_texture(const String &p_dir, int p_request, const String &p_name, RID p_texture);
+	int last_dump_request = 0;
+#endif // DEBUG_ENABLED
 	static Dictionary _texture_info(RID p_texture, bool p_writable);
 	static void _graph_callback(RenderingDeviceDriver *p_driver, RDD::CommandBufferID p_command_buffer, void *p_userdata);
 };

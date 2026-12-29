@@ -1919,6 +1919,8 @@ void MaterialStorage::global_shader_parameter_set(const StringName &p_name, cons
 				Material *material = material_storage->get_material(E);
 				ERR_CONTINUE(!material);
 				material_storage->_material_queue_update(material, false, true);
+				// Ray tracing reads global textures when it captures a material, so it has to capture it again.
+				material_storage->_material_rt_invalidate(material);
 			}
 		}
 	}
@@ -1951,6 +1953,7 @@ void MaterialStorage::global_shader_parameter_set_override(const StringName &p_n
 			Material *material = material_storage->get_material(E);
 			ERR_CONTINUE(!material);
 			material_storage->_material_queue_update(material, false, true);
+			material_storage->_material_rt_invalidate(material);
 		}
 	}
 }

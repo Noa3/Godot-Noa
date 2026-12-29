@@ -388,6 +388,9 @@ namespace UnityEngine.SceneManagement
     {
         public static event Action<Scene, LoadSceneMode> sceneLoaded;
         public static event Action<Scene> sceneUnloaded;
+        public static event Action<Scene, Scene> activeSceneChanged;
+        internal static bool InBuild(string name) => Resolve(name) != null;
+        internal static bool InBuild(int index) => index >= 0 && index < BuildScenes.Length;
 
         static string[] BuildScenes
         {
@@ -465,6 +468,7 @@ namespace UnityEngine.SceneManagement
                 UnityRuntime.Tree.ProcessFrame -= a;
                 UnityScripts.FlushNow();
                 sceneLoaded?.Invoke(scene, mode);
+                if (mode == LoadSceneMode.Single) activeSceneChanged?.Invoke(default, scene);
             };
             return a;
         }

@@ -32,6 +32,7 @@
 
 #include "unity_import_report.h"
 #include "unity_project.h"
+#include "unity_script_stub.h"
 
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
@@ -420,6 +421,27 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 	}
 	HashMap<String, HashSet<int>> patched;
 	result.editor_test = not_in_build.size();
+	// A script that cannot be built is not dropped when its declarations can be kept: other scripts that mention its types
+	// still compile, calls into it do nothing and warn once. Only when the stub does not compile either is it left out.
+	HashMap<String, String> stubs; // Script path to the text of its stub.
+	HashMap<String, String> stub_reason;
+	HashSet<String> stub_failed;
+	auto exclude = [&](const String &p_key, const String &p_reason) {
+		patched.erase(p_key);
+		if (!stub_failed.has(p_key) && !stubs.has(p_key) && !p_key.begins_with("addons/unity_compat/")) {
+			const String stub = UnityScriptStub::make(_read_text(dir.path_join(p_key)));
+			if (!stub.is_empty()) {
+				stubs[p_key] = stub;
+				stub_reason[p_key] = p_reason;
+				return;
+			}
+		}
+		if (stubs.has(p_key)) {
+			stub_failed.insert(p_key);
+			stubs.erase(p_key);
+		}
+		excluded[p_key] = stub_reason.has(p_key) ? stub_reason[p_key] : p_reason;
+	};
 
 	for (int round = 1; round <= MAX_ROUNDS; round++) {
 		if (p_task.is_valid() && p_task->is_cancel_requested()) {
@@ -438,8 +460,20 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 		}
 		HashMap<String, Vector<int>> blanked_lines;
 		Vector<String> too_much;
+		HashMap<String, HashSet<int>> overlay;
 		for (const KeyValue<String, HashSet<int>> &kv : patched) {
-			Vector<String> lines = _read_text(dir.path_join(kv.key)).split("\n", true);
+			overlay[kv.key] = HashSet<int>();
+			for (int l : kv.value) {
+				overlay[kv.key].insert(l);
+			}
+		}
+		for (const KeyValue<String, String> &kv : stubs) {
+			if (!overlay.has(kv.key)) {
+				overlay[kv.key] = HashSet<int>();
+			}
+		}
+		for (const KeyValue<String, HashSet<int>> &kv : overlay) {
+			Vector<String> lines = (stubs.has(kv.key) ? stubs[kv.key] : _read_text(dir.path_join(kv.key))).split("\n", true);
 			Vector<int> errs;
 			for (int l : kv.value) {
 				errs.push_back(l);
@@ -478,13 +512,12 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 		}
 		if (!too_much.is_empty()) {
 			for (const String &r : too_much) {
-				excluded[r] = "most of the script uses APIs the compatibility layer does not have";
-				patched.erase(r);
+				exclude(r, "most of the script uses APIs the compatibility layer does not have");
 			}
 			continue;
 		}
-		_write_props(dir, excluded, patched);
-		status(vformat("Compiling C# scripts (round %d): %d scripts with disabled statements, %d scripts left out", round, patched.size(), excluded.size() - not_in_build.size()));
+		_write_props(dir, excluded, overlay);
+		status(vformat("Compiling C# scripts (round %d): %d scripts with disabled statements, %d scripts left out or stubbed", round, patched.size(), excluded.size() - not_in_build.size() + stubs.size()));
 
 		String output;
 		int exit_code = -1;
@@ -505,6 +538,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 		if (exit_code == 0) {
 			result.ok = true;
 			result.left_out = excluded.size() - not_in_build.size();
+			result.stubbed = stubs.size();
 			result.patched_scripts = patched.size();
 			for (const KeyValue<String, Vector<int>> &kv : blanked_lines) {
 				result.disabled_statements += kv.value.size();
@@ -515,6 +549,9 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				if (!not_in_build.has(kv.key)) {
 					left.push_back(kv.key + ": " + kv.value);
 				}
+			}
+			for (const KeyValue<String, String> &kv : stubs) {
+				left.push_back(kv.key + ": " + stub_reason[kv.key] + " (its types and member signatures were kept as a stub: calls do nothing and warn once)");
 			}
 			left.sort();
 			String text;
@@ -558,8 +595,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 			}
 			if (bad || !new_line || all.size() > MAX_PATCHED_LINES) {
 				const CompileError &first = kv.value[0];
-				excluded[kv.key] = first.code + ": " + first.message + " (line " + itos(first.line) + ")";
-				patched.erase(kv.key);
+				exclude(kv.key, first.code + ": " + first.message + " (line " + itos(first.line) + ")");
 			} else {
 				patched[kv.key] = HashSet<int>();
 				for (int l : all) {
@@ -621,12 +657,12 @@ void UnityScriptBuilder::_present(const String &p_dir, const Result &p_result) {
 	if (p_result.disabled_statements) {
 		section += itos(p_result.disabled_statements) + " line(s) in " + itos(p_result.patched_scripts) + " script(s) were disabled (whole statements or members that use Unity APIs the compatibility layer does not have); the rest of those scripts runs.\n\n";
 	}
-	if (p_result.left_out == 0) {
+	if (p_result.left_out == 0 && p_result.stubbed == 0) {
 		section += "All other scripts compiled.\n";
 	} else if (UnityImportReport::is_summary_only()) {
-		section += itos(p_result.left_out) + " script(s) did not compile and were left out (names hidden in summary mode).\n";
+		section += itos(p_result.left_out) + " script(s) did not compile and were left out, " + itos(p_result.stubbed) + " more were kept as stubs (names hidden in summary mode).\n";
 	} else {
-		section += itos(p_result.left_out) + " script(s) did not compile and were left out; the rest of the project is not affected:\n\n" + p_result.message;
+		section += itos(p_result.left_out) + " script(s) did not compile and were left out, " + itos(p_result.stubbed) + " more were kept as stubs (types and signatures only); the rest of the project is not affected:\n\n" + p_result.message;
 	}
 	UnityImportReport::add_section(dir, "scripts", section);
 

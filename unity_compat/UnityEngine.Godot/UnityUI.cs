@@ -405,6 +405,7 @@ namespace TMPro
                 SetAlignment(h, vv);
             }
         }
+        public FontStyles fontStyle { get; set; }
         public void SetText(string s) { text = s; }
         public void SetText(string s, float a) { text = string.Format(s.Replace("{0}", a.ToString())); }
     }

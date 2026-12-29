@@ -59,6 +59,7 @@ uniform float noise_amount = 0.4;
 uniform float noise_scale = 0.3;
 uniform float noise_speed = 0.05;
 uniform vec3 wind = vec3(1.0, 0.0, 0.0);
+uniform vec3 noise_origin = vec3(0.0); // Godot-Noa: how far a FloatingOrigin has moved the world, so the noise stays put.
 uniform float ambient = 0.6;
 uniform vec3 sun_light = vec3(0.0); // Colour times energy times glow; black if there is no sun.
 uniform vec3 sun_direction = vec3(0.0, 1.0, 0.0); // Towards the sun, world space.
@@ -294,7 +295,7 @@ void fragment() {
 		float dens = density * shape_edge(p) * exp(-shape_height(p) * height_falloff);
 		if (noise_amount > 0.0) {
 			vec3 pw = (INV_VIEW_MATRIX * vec4(dv * t, 1.0)).xyz;
-			float n = cloud_noise(pw * noise_scale + wind * (TIME * noise_speed));
+			float n = cloud_noise((pw + noise_origin) * noise_scale + wind * (TIME * noise_speed));
 			dens *= mix(1.0, clamp(n * 2.0, 0.0, 2.0), noise_amount);
 		}
 		if (dens <= 0.0) {
@@ -404,6 +405,7 @@ void FogZone3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_noise_scale"), &FogZone3D::get_noise_scale);
 	ClassDB::bind_method(D_METHOD("set_noise_speed", "speed"), &FogZone3D::set_noise_speed);
 	ClassDB::bind_method(D_METHOD("get_noise_speed"), &FogZone3D::get_noise_speed);
+	ClassDB::bind_method(D_METHOD("apply_world_shift", "offset"), &FogZone3D::apply_world_shift);
 	ClassDB::bind_method(D_METHOD("set_wind", "wind"), &FogZone3D::set_wind);
 	ClassDB::bind_method(D_METHOD("get_wind"), &FogZone3D::get_wind);
 	ClassDB::bind_method(D_METHOD("set_ambient", "ambient"), &FogZone3D::set_ambient);
@@ -625,6 +627,7 @@ void FogZone3D::_push_parameters() {
 	material->set_shader_parameter("noise_scale", noise_scale);
 	material->set_shader_parameter("noise_speed", noise_speed);
 	material->set_shader_parameter("wind", wind);
+	material->set_shader_parameter("noise_origin", noise_origin);
 	material->set_shader_parameter("ambient", ambient);
 	material->set_shader_parameter("anisotropy", anisotropy);
 	material->set_shader_parameter("max_opacity", max_opacity);
@@ -700,6 +703,9 @@ void FogZone3D::_update(bool p_force) {
 void FogZone3D::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
+			if (!Engine::get_singleton()->is_editor_hint()) {
+				add_to_group(SNAME("floating_origin_listener"));
+			}
 			_update(true);
 			set_process(true);
 		} break;
@@ -711,8 +717,23 @@ void FogZone3D::_notification(int p_what) {
 			_update(false);
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
+			if (is_in_group(SNAME("floating_origin_listener"))) {
+				remove_from_group(SNAME("floating_origin_listener"));
+			}
 			set_process(false);
 		} break;
+	}
+}
+
+void FogZone3D::apply_world_shift(const Vector3 &p_offset) {
+	// A FloatingOrigin moved the world by p_offset. The noise is sampled by world position, so it is moved back by the same
+	// amount to stay where it was. Wrapped, so that the numbers in the shader stay small (the pattern changes once per wrap).
+	const double wrap = 262144.0;
+	for (int i = 0; i < 3; i++) {
+		noise_origin[i] = (real_t)Math::fposmod((double)noise_origin[i] - (double)p_offset[i], wrap);
+	}
+	if (material.is_valid()) {
+		material->set_shader_parameter("noise_origin", noise_origin);
 	}
 }
 

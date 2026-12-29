@@ -3214,6 +3214,12 @@
 				Returns [code]true[/code] while the distance reduction is on. See [method particles_set_distance_reduction_enabled].
 			</description>
 		</method>
+		<method name="particles_is_draw_living_only">
+			<return type="bool" />
+			<description>
+				[b]Godot-Noa only.[/b] Returns [code]true[/code] while large GPU particle systems draw only their living particles. See [method particles_set_draw_living_only].
+			</description>
+		</method>
 		<method name="particles_is_inactive">
 			<return type="bool" />
 			<param index="0" name="particles" type="RID" />
@@ -3306,6 +3312,13 @@
 			<param index="2" name="min_ratio" type="float" />
 			<description>
 				Sets the distances in meters between which systems go from all their particles down to [param min_ratio] of them. Starts with the values of the project settings under [code]rendering/particles/distance_reduction/[/code].
+			</description>
+		</method>
+		<method name="particles_set_draw_living_only">
+			<return type="void" />
+			<param index="0" name="enable" type="bool" />
+			<description>
+				[b]Godot-Noa only.[/b] If [code]true[/code], a GPU particle system with many slots draws only the slots that hold a living particle, in the same order, so the picture does not change. Starts with the project setting [member ProjectSettings.rendering/particles/draw_living_only/enabled]. The plain draw is kept for small systems, for systems with trails, for draw orders other than index, for billboard alignments that are computed per view, while motion vectors are needed (TAA, upscalers), and while ray tracing or path tracing is on.
 			</description>
 		</method>
 		<method name="particles_set_draw_order">

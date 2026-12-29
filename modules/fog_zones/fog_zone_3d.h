@@ -70,6 +70,7 @@ private:
 	float noise_scale = 0.3f;
 	float noise_speed = 0.05f;
 	Vector3 wind = Vector3(1, 0, 0);
+	Vector3 noise_origin; // Godot-Noa: total shift of the world by a FloatingOrigin (wrapped).
 	float ambient = 0.6f;
 	float sun_glow = 1.0f;
 	float anisotropy = 0.5f;
@@ -149,6 +150,8 @@ public:
 	float get_noise_scale() const;
 	void set_noise_speed(float p_speed);
 	float get_noise_speed() const;
+	void apply_world_shift(const Vector3 &p_offset);
+
 	void set_wind(const Vector3 &p_wind);
 	Vector3 get_wind() const;
 	void set_ambient(float p_ambient);

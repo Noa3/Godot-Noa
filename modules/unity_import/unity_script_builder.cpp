@@ -32,6 +32,7 @@
 
 #include "unity_import_report.h"
 #include "unity_project.h"
+#include "unity_script_stub.h"
 
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
@@ -124,7 +125,6 @@ Dictionary _asmdef_for(const String &p_project, const String &p_rel) {
 // Scripts that are not part of a player build: Editor folders, editor-only or test assemblies, files that use the test framework.
 HashMap<String, String> _editor_and_test_scripts(const String &p_project, const Vector<String> &p_scripts) {
 	HashMap<String, String> found;
-	Ref<RegEx> test_using = RegEx::create_from_string("(?m)(^\\s*using\\s+(static\\s+)?(NUnit\\.|UnityEngine\\.TestTools)|\\bNUnit\\.Framework\\.)");
 	for (const String &rel : p_scripts) {
 		const Vector<String> parts = rel.split("/");
 		bool editor_folder = false;
@@ -159,7 +159,7 @@ HashMap<String, String> _editor_and_test_scripts(const String &p_project, const 
 			}
 		}
 		const String text = _read_text(p_project.path_join(rel));
-		if (test_using->search(text).is_valid()) {
+		if (UnityScriptBuilder::is_test_code(text)) {
 			found[rel] = "test code";
 		}
 	}
@@ -169,6 +169,8 @@ HashMap<String, String> _editor_and_test_scripts(const String &p_project, const 
 // Regular expressions are Objects: they are held here so they can be released before the engine shuts down.
 Ref<RegEx> string_regex;
 Ref<RegEx> error_regex;
+Ref<RegEx> test_attribute_regex;
+Ref<RegEx> nunit_using_regex;
 
 String _code_of(const String &p_line) {
 	if (string_regex.is_null()) {
@@ -285,6 +287,20 @@ void _write_props(const String &p_dir, const HashMap<String, String> &p_excluded
 
 } // namespace
 
+bool UnityScriptBuilder::is_test_code(const String &p_text) {
+	// A file is test code when it declares tests (a test attribute), or checks with NUnit's Assert. A stray `using NUnit...;` or
+	// `using UnityEngine.TestTools;` that an IDE added to a runtime script does not make it test code, and neither does
+	// UnityEngine.Assertions.Assert.
+	if (test_attribute_regex.is_null()) {
+		test_attribute_regex = RegEx::create_from_string("(?m)^\\s*\\[\\s*(?:NUnit\\.Framework\\.|UnityEngine\\.TestTools\\.)?(Test|TestCase|TestCaseSource|UnityTest|SetUp|TearDown|OneTimeSetUp|OneTimeTearDown|UnitySetUp|UnityTearDown|TestFixture|Theory|Category)\\b");
+		nunit_using_regex = RegEx::create_from_string("(?m)^\\s*using\\s+NUnit\\.Framework\\s*;");
+	}
+	if (test_attribute_regex->search(p_text).is_valid()) {
+		return true;
+	}
+	return nunit_using_regex->search(p_text).is_valid() && p_text.contains("Assert.") && !p_text.contains("UnityEngine.Assertions");
+}
+
 void UnityScriptBuilder::statement_range(const Vector<String> &p_lines, int p_index, int &r_start, int &r_end) {
 	r_start = p_index;
 	r_end = p_index;
@@ -318,7 +334,37 @@ void UnityScriptBuilder::statement_range(const Vector<String> &p_lines, int p_in
 	}
 }
 
-Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines) {
+// True when the statement starting at p_line is the body of a control statement that has no braces: the previous line of code is
+// `if (...)`, `else if (...)`, `for/foreach/while/using/lock (...)`, `else` or `do` and does not end the statement.
+static bool _is_braceless_body(const Vector<String> &p_lines, int p_line) {
+	for (int i = p_line - 1; i >= 0; i--) {
+		const String prev = _code_of(p_lines[i]).strip_edges();
+		if (prev.is_empty()) {
+			continue;
+		}
+		if (prev.ends_with(";") || prev.ends_with("{") || prev.ends_with("}") || prev.ends_with(":")) {
+			return false;
+		}
+		if (prev == "else" || prev == "do" || prev.ends_with(" else") || prev.ends_with("}else")) {
+			return true;
+		}
+		if (!prev.ends_with(")")) {
+			return false;
+		}
+		static const char *heads[] = { "if", "else if", "for", "foreach", "while", "using", "lock", "fixed", "} else if" };
+		for (const char *h : heads) {
+			const String hs = h;
+			if (prev.begins_with(hs) && (prev.length() == hs.length() || prev[hs.length()] == ' ' || prev[hs.length()] == '(')) {
+				return true;
+			}
+		}
+		// A header that began on an earlier line (a condition split over lines): look for the keyword further up.
+		return false;
+	}
+	return false;
+}
+
+Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines, HashSet<int> *r_empty_statement) {
 	HashSet<int> blank;
 	for (int n : p_error_lines) {
 		if (n <= 0 || n > p_lines.size() || blank.has(n - 1)) {
@@ -331,6 +377,9 @@ Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const
 		}
 		for (int i = a; i <= b; i++) {
 			blank.insert(i);
+		}
+		if (r_empty_statement && _is_braceless_body(p_lines, a)) {
+			r_empty_statement->insert(a);
 		}
 	}
 	Vector<int> out;
@@ -372,6 +421,27 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 	}
 	HashMap<String, HashSet<int>> patched;
 	result.editor_test = not_in_build.size();
+	// A script that cannot be built is not dropped when its declarations can be kept: other scripts that mention its types
+	// still compile, calls into it do nothing and warn once. Only when the stub does not compile either is it left out.
+	HashMap<String, String> stubs; // Script path to the text of its stub.
+	HashMap<String, String> stub_reason;
+	HashSet<String> stub_failed;
+	auto exclude = [&](const String &p_key, const String &p_reason) {
+		patched.erase(p_key);
+		if (!stub_failed.has(p_key) && !stubs.has(p_key) && !p_key.begins_with("addons/unity_compat/")) {
+			const String stub = UnityScriptStub::make(_read_text(dir.path_join(p_key)));
+			if (!stub.is_empty()) {
+				stubs[p_key] = stub;
+				stub_reason[p_key] = p_reason;
+				return;
+			}
+		}
+		if (stubs.has(p_key)) {
+			stub_failed.insert(p_key);
+			stubs.erase(p_key);
+		}
+		excluded[p_key] = stub_reason.has(p_key) ? stub_reason[p_key] : p_reason;
+	};
 
 	for (int round = 1; round <= MAX_ROUNDS; round++) {
 		if (p_task.is_valid() && p_task->is_cancel_requested()) {
@@ -390,13 +460,26 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 		}
 		HashMap<String, Vector<int>> blanked_lines;
 		Vector<String> too_much;
+		HashMap<String, HashSet<int>> overlay;
 		for (const KeyValue<String, HashSet<int>> &kv : patched) {
-			Vector<String> lines = _read_text(dir.path_join(kv.key)).split("\n", true);
+			overlay[kv.key] = HashSet<int>();
+			for (int l : kv.value) {
+				overlay[kv.key].insert(l);
+			}
+		}
+		for (const KeyValue<String, String> &kv : stubs) {
+			if (!overlay.has(kv.key)) {
+				overlay[kv.key] = HashSet<int>();
+			}
+		}
+		for (const KeyValue<String, HashSet<int>> &kv : overlay) {
+			Vector<String> lines = (stubs.has(kv.key) ? stubs[kv.key] : _read_text(dir.path_join(kv.key))).split("\n", true);
 			Vector<int> errs;
 			for (int l : kv.value) {
 				errs.push_back(l);
 			}
-			const Vector<int> blank = blank_lines(lines, errs);
+			HashSet<int> empty_statement;
+			const Vector<int> blank = blank_lines(lines, errs, &empty_statement);
 			int code_lines = 0;
 			for (const String &l : lines) {
 				const String t = l.strip_edges();
@@ -409,7 +492,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				continue;
 			}
 			for (int i : blank) {
-				lines.write[i] = "// [unity_import] disabled: it uses an API the compatibility layer does not have";
+				lines.write[i] = String(empty_statement.has(i) ? "; " : "") + "// [unity_import] disabled: it uses an API the compatibility layer does not have";
 			}
 			String joined;
 			for (int i = 0; i < lines.size(); i++) {
@@ -429,13 +512,12 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 		}
 		if (!too_much.is_empty()) {
 			for (const String &r : too_much) {
-				excluded[r] = "most of the script uses APIs the compatibility layer does not have";
-				patched.erase(r);
+				exclude(r, "most of the script uses APIs the compatibility layer does not have");
 			}
 			continue;
 		}
-		_write_props(dir, excluded, patched);
-		status(vformat("Compiling C# scripts (round %d): %d scripts with disabled statements, %d scripts left out", round, patched.size(), excluded.size() - not_in_build.size()));
+		_write_props(dir, excluded, overlay);
+		status(vformat("Compiling C# scripts (round %d): %d scripts with disabled statements, %d scripts left out or stubbed", round, patched.size(), excluded.size() - not_in_build.size() + stubs.size()));
 
 		String output;
 		int exit_code = -1;
@@ -456,6 +538,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 		if (exit_code == 0) {
 			result.ok = true;
 			result.left_out = excluded.size() - not_in_build.size();
+			result.stubbed = stubs.size();
 			result.patched_scripts = patched.size();
 			for (const KeyValue<String, Vector<int>> &kv : blanked_lines) {
 				result.disabled_statements += kv.value.size();
@@ -466,6 +549,9 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				if (!not_in_build.has(kv.key)) {
 					left.push_back(kv.key + ": " + kv.value);
 				}
+			}
+			for (const KeyValue<String, String> &kv : stubs) {
+				left.push_back(kv.key + ": " + stub_reason[kv.key] + " (its types and member signatures were kept as a stub: calls do nothing and warn once)");
 			}
 			left.sort();
 			String text;
@@ -509,8 +595,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 			}
 			if (bad || !new_line || all.size() > MAX_PATCHED_LINES) {
 				const CompileError &first = kv.value[0];
-				excluded[kv.key] = first.code + ": " + first.message + " (line " + itos(first.line) + ")";
-				patched.erase(kv.key);
+				exclude(kv.key, first.code + ": " + first.message + " (line " + itos(first.line) + ")");
 			} else {
 				patched[kv.key] = HashSet<int>();
 				for (int l : all) {
@@ -572,12 +657,12 @@ void UnityScriptBuilder::_present(const String &p_dir, const Result &p_result) {
 	if (p_result.disabled_statements) {
 		section += itos(p_result.disabled_statements) + " line(s) in " + itos(p_result.patched_scripts) + " script(s) were disabled (whole statements or members that use Unity APIs the compatibility layer does not have); the rest of those scripts runs.\n\n";
 	}
-	if (p_result.left_out == 0) {
+	if (p_result.left_out == 0 && p_result.stubbed == 0) {
 		section += "All other scripts compiled.\n";
 	} else if (UnityImportReport::is_summary_only()) {
-		section += itos(p_result.left_out) + " script(s) did not compile and were left out (names hidden in summary mode).\n";
+		section += itos(p_result.left_out) + " script(s) did not compile and were left out, " + itos(p_result.stubbed) + " more were kept as stubs (names hidden in summary mode).\n";
 	} else {
-		section += itos(p_result.left_out) + " script(s) did not compile and were left out; the rest of the project is not affected:\n\n" + p_result.message;
+		section += itos(p_result.left_out) + " script(s) did not compile and were left out, " + itos(p_result.stubbed) + " more were kept as stubs (types and signatures only); the rest of the project is not affected:\n\n" + p_result.message;
 	}
 	UnityImportReport::add_section(dir, "scripts", section);
 
@@ -651,4 +736,6 @@ void UnityScriptBuilder::maybe_start() {
 void UnityScriptBuilder::release_statics() {
 	string_regex.unref();
 	error_regex.unref();
+	test_attribute_regex.unref();
+	nunit_using_regex.unref();
 }

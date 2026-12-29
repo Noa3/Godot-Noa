@@ -189,20 +189,7 @@ vec3 reconstruct_position(ivec2 screen_pos) {
 	}
 }
 
-#ifdef BBLIGHT_VISIBILITY
-
-// BBLight probe visibility.
-//
-// SDFGI blends the 8 probes around a surface point by distance and by the side of the surface they are on. A probe on
-// the other side of a thin wall or of the ceiling still gets its full share, which shows up as light leaking into rooms
-// that should be dark. The signed distance field the probes are traced against is bound here anyway, so we sphere trace
-// from the surface point to each probe and measure how much of the way is inside solid cells.
-//
-// Only the length inside solid matters, not how close the ray passes to a surface: a ray that merely grazes the
-// floor on its way to a probe is fine, a ray that goes through a wall is not. That keeps the result smooth and free
-// of patterns along the probe grid.
-//
-// Positions are in probe units of the cascade (0 to probe_axis_size - 1 along each axis).
+// Read of the signed distance field. Also used by the reflection ray march of plain SDFGI, so it must exist without BBLight (BBLIGHT_VISIBILITY is not defined then).
 // Debug builds only: filter the SDF texture by hand (eight texelFetch) as a real GPU does, for machines whose sampler returns the nearest
 // texel (lavapipe). Bit 31 of bblight_steps (environment variable BBLIGHT_EMU, see gi.cpp).
 #ifdef BBLIGHT_EMU_FILTER
@@ -224,6 +211,20 @@ float emu_sdf_filter(uint p_cascade, vec3 p_uvw) {
 #define SDF_R(m_c, m_uvw) textureLod(sampler3D(sdf_cascades[m_c], linear_sampler), m_uvw, 0.0).r
 #endif
 
+#ifdef BBLIGHT_VISIBILITY
+
+// BBLight probe visibility.
+//
+// SDFGI blends the 8 probes around a surface point by distance and by the side of the surface they are on. A probe on
+// the other side of a thin wall or of the ceiling still gets its full share, which shows up as light leaking into rooms
+// that should be dark. The signed distance field the probes are traced against is bound here anyway, so we sphere trace
+// from the surface point to each probe and measure how much of the way is inside solid cells.
+//
+// Only the length inside solid matters, not how close the ray passes to a surface: a ray that merely grazes the
+// floor on its way to a probe is fine, a ray that goes through a wall is not. That keeps the result smooth and free
+// of patterns along the probe grid.
+//
+// Positions are in probe units of the cascade (0 to probe_axis_size - 1 along each axis).
 float bblight_sdf(uint cascade, vec3 uvw) {
 	return SDF_R(cascade, uvw) * 255.0 - 1.0;
 }

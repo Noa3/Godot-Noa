@@ -80,7 +80,7 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 		curr_thread.current_task = p_task;
 		curr_thread.has_pump_task = p_task->is_pump_task;
 		if (p_task->pending_notify_yield_over) {
-			curr_thread.yield_is_over = true;
+			p_task->yield_is_over = true;
 		}
 		task_mutex.unlock();
 	}
@@ -511,6 +511,25 @@ void WorkerThreadPool::_unlock_unlockable_mutexes() {
 #endif
 }
 
+void WorkerThreadPool::thread_sleep_unlocking_allowance_zones(uint32_t p_usec) {
+#ifdef THREADS_ENABLED
+	// The registered locks are thread local, so this does not depend on which pool the caller runs in.
+	for (uint32_t i = 0; i < MAX_UNLOCKABLE_LOCKS; i++) {
+		if (unlockable_locks[i].ulock) {
+			unlockable_locks[i].ulock->unlock();
+		}
+	}
+#endif
+	OS::get_singleton()->delay_usec(p_usec);
+#ifdef THREADS_ENABLED
+	for (uint32_t i = 0; i < MAX_UNLOCKABLE_LOCKS; i++) {
+		if (unlockable_locks[i].ulock) {
+			unlockable_locks[i].ulock->lock();
+		}
+	}
+#endif
+}
+
 void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, Task *p_task) {
 	// Keep processing tasks until the condition to stop waiting is met.
 
@@ -530,8 +549,11 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
 
 			bool wait_is_over = false;
 			if (unlikely(p_task == ThreadData::YIELDING)) {
-				if (p_caller_pool_thread->yield_is_over) {
-					p_caller_pool_thread->yield_is_over = false;
+				// The yielding task is the one this thread is currently running; tasks run nested while
+				// waiting have restored it as the current one by the time we look again.
+				Task *yielding_task = p_caller_pool_thread->current_task;
+				if (yielding_task && yielding_task->yield_is_over) {
+					yielding_task->yield_is_over = false;
 					wait_is_over = true;
 				}
 			} else {
@@ -673,7 +695,7 @@ void WorkerThreadPool::notify_yield_over(TaskID p_task_id) {
 	}
 
 	ThreadData &td = threads[task->pool_thread_index];
-	td.yield_is_over = true;
+	task->yield_is_over = true;
 	td.signaled = true;
 	td.cond_var.notify_one();
 }

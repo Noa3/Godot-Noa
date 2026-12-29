@@ -228,6 +228,57 @@ vec3 safe_normalize(vec3 direction) {
 	return normalize(direction);
 }
 
+// Godot-Noa: does the slot restart in this step? This depends only on the frame parameters and the slot index, so
+// it can be answered before the particle is read. r_local_delta changes only when the slot restarts and fractional
+// delta is on, as it always did.
+bool slot_restarts(uint p_index, uint p_frame, inout float r_local_delta) {
+	bool restart = false;
+	float restart_phase = float(p_index) / float(params.total_particles);
+
+	if (frame_history.data[p_frame].randomness > 0.0) {
+		uint seed = frame_history.data[p_frame].cycle;
+		if (restart_phase >= frame_history.data[p_frame].system_phase) {
+			seed -= uint(1);
+		}
+		seed *= uint(params.total_particles);
+		seed += uint(p_index);
+		float random = float(hash(seed) % uint(65536)) / 65536.0;
+		restart_phase += frame_history.data[p_frame].randomness * random * 1.0 / float(params.total_particles);
+	}
+
+	restart_phase *= (1.0 - frame_history.data[p_frame].explosiveness);
+
+	float system_phase = frame_history.data[p_frame].system_phase;
+	float prev_system_phase = frame_history.data[p_frame].prev_system_phase;
+
+	if (system_phase > prev_system_phase) {
+		// restart_phase >= prev_system_phase is used so particles emit in the first frame they are processed
+
+		if (restart_phase >= prev_system_phase && restart_phase < system_phase) {
+			restart = true;
+			if (params.use_fractional_delta) {
+				r_local_delta = (system_phase - restart_phase) * params.lifetime;
+			}
+		}
+
+	} else if (frame_history.data[p_frame].delta > 0.0) {
+		if (restart_phase >= prev_system_phase) {
+			restart = true;
+			if (params.use_fractional_delta) {
+				r_local_delta = (1.0 - restart_phase + system_phase) * params.lifetime;
+			}
+
+		} else if (restart_phase < system_phase) {
+			restart = true;
+			if (params.use_fractional_delta) {
+				r_local_delta = (system_phase - restart_phase) * params.lifetime;
+			}
+		}
+	}
+
+	return restart;
+}
+
 #GLOBALS
 
 void main() {
@@ -270,6 +321,23 @@ void main() {
 	bool restart_velocity = false;
 	bool restart_color = false;
 	bool restart_custom = false;
+
+	// Does this slot restart in this step? Answered first, from the frame parameters alone.
+	float restart_delta = local_delta;
+	bool restart_hit = false;
+	if (FRAME.emitting && (params.trail_pass || !params.sub_emitter_mode)) {
+		restart_hit = slot_restarts(index, frame, restart_delta);
+		if (params.trail_pass) {
+			restart_hit = false;
+		}
+	}
+
+	// Godot-Noa: a dead slot that does not restart, with nothing else asked of it, has nothing to read or write:
+	// the code below would only store the values it already holds. Skipping it keeps the state (and so the random
+	// sequence and the emission) exactly as it was and saves the memory traffic of every dead slot.
+	if (params.shift_only == 0u && !params.clear && !params.trail_pass && !params.sub_emitter_mode && !restart_hit && params.world_shift == vec3(0.0) && (particles.data[particle].flags & (PARTICLE_FLAG_ACTIVE | PARTICLE_FLAG_STARTED | PARTICLE_FLAG_TRAILED)) == uint(0)) {
+		return;
+	}
 
 	PARTICLE.xform[3].xyz += params.world_shift;
 	if (params.shift_only != 0u) {
@@ -394,49 +462,8 @@ void main() {
 		}
 
 	} else if (FRAME.emitting) {
-		float restart_phase = float(index) / float(params.total_particles);
-
-		if (FRAME.randomness > 0.0) {
-			uint seed = FRAME.cycle;
-			if (restart_phase >= FRAME.system_phase) {
-				seed -= uint(1);
-			}
-			seed *= uint(params.total_particles);
-			seed += uint(index);
-			float random = float(hash(seed) % uint(65536)) / 65536.0;
-			restart_phase += FRAME.randomness * random * 1.0 / float(params.total_particles);
-		}
-
-		restart_phase *= (1.0 - FRAME.explosiveness);
-
-		if (FRAME.system_phase > FRAME.prev_system_phase) {
-			// restart_phase >= prev_system_phase is used so particles emit in the first frame they are processed
-
-			if (restart_phase >= FRAME.prev_system_phase && restart_phase < FRAME.system_phase) {
-				restart = true;
-				if (params.use_fractional_delta) {
-					local_delta = (FRAME.system_phase - restart_phase) * params.lifetime;
-				}
-			}
-
-		} else if (FRAME.delta > 0.0) {
-			if (restart_phase >= FRAME.prev_system_phase) {
-				restart = true;
-				if (params.use_fractional_delta) {
-					local_delta = (1.0 - restart_phase + FRAME.system_phase) * params.lifetime;
-				}
-
-			} else if (restart_phase < FRAME.system_phase) {
-				restart = true;
-				if (params.use_fractional_delta) {
-					local_delta = (FRAME.system_phase - restart_phase) * params.lifetime;
-				}
-			}
-		}
-
-		if (params.trail_pass) {
-			restart = false;
-		}
+		restart = restart_hit;
+		local_delta = restart_delta;
 
 		if (restart) {
 			PARTICLE.flags = FRAME.emitting ? (PARTICLE_FLAG_ACTIVE | PARTICLE_FLAG_STARTED | (FRAME.cycle << PARTICLE_FRAME_SHIFT)) : 0;

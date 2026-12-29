@@ -2740,6 +2740,8 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("particles_set_distance_reduction_range", "start_distance", "end_distance", "min_ratio"), &RenderingServer::particles_set_distance_reduction_range);
 	ClassDB::bind_method(D_METHOD("particles_set_budget", "max_particles"), &RenderingServer::particles_set_budget);
 	ClassDB::bind_method(D_METHOD("particles_get_budget"), &RenderingServer::particles_get_budget);
+	ClassDB::bind_method(D_METHOD("particles_set_draw_living_only", "enable"), &RenderingServer::particles_set_draw_living_only);
+	ClassDB::bind_method(D_METHOD("particles_is_draw_living_only"), &RenderingServer::particles_is_draw_living_only);
 	ClassDB::bind_method(D_METHOD("particles_set_lifetime", "particles", "lifetime"), &RenderingServer::particles_set_lifetime);
 	ClassDB::bind_method(D_METHOD("particles_set_one_shot", "particles", "one_shot"), &RenderingServer::particles_set_one_shot);
 	ClassDB::bind_method(D_METHOD("particles_set_pre_process_time", "particles", "time"), &RenderingServer::particles_set_pre_process_time);
@@ -4006,6 +4008,10 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/particles/distance_reduction/end_distance", PROPERTY_HINT_RANGE, "0,10000,0.1,or_greater,suffix:m"), 120.0);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/particles/distance_reduction/min_ratio", PROPERTY_HINT_RANGE, "0,1,0.01"), 0.15);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/particles/budget/max_particles", PROPERTY_HINT_RANGE, "0,100000000,1000,or_greater"), 1000000);
+	// Drawing only the living slots gives the same picture, so it is on. It is skipped for small systems and for
+	// every case that needs the slot index to stay put (motion vectors, sorting, trails).
+	GLOBAL_DEF("rendering/particles/draw_living_only/enabled", true);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/particles/draw_living_only/min_amount", PROPERTY_HINT_RANGE, "0,10000000,1,or_greater"), 4096);
 	ParticleBudget::load_project_settings();
 
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/limits/cluster_builder/max_clustered_elements", PROPERTY_HINT_RANGE, "32,8192,1"), 512);

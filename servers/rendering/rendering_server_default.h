@@ -651,6 +651,8 @@ public:
 	FUNC3(particles_set_distance_reduction_range, float, float, float)
 	FUNC1(particles_set_budget, int64_t)
 	FUNC0R(int64_t, particles_get_budget)
+	FUNC1(particles_set_draw_living_only, bool)
+	FUNC0R(bool, particles_is_draw_living_only)
 	FUNC2(particles_set_lifetime, RID, double)
 	FUNC2(particles_set_one_shot, RID, bool)
 	FUNC2(particles_set_pre_process_time, RID, double)

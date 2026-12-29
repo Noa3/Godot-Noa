@@ -574,9 +574,10 @@ void CrashReport::set_report_directory(const String &p_dir) {
 	DirAccess::make_dir_recursive_absolute(dir);
 	copy_string(report_dir, sizeof(report_dir), dir);
 
-	// Keep the newest reports only.
+	// Keep the newest reports only, with room for the one this run may still write (nothing can be deleted safely at
+	// crash time), so the folder never holds more than max_reports files.
 	Vector<String> reports = list_reports(dir);
-	for (int i = max_reports; i < reports.size(); i++) {
+	for (int i = max_reports - 1; i < reports.size(); i++) {
 		DirAccess::remove_absolute(dir.path_join(reports[i]));
 	}
 }

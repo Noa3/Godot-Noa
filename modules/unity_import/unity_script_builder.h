@@ -49,6 +49,7 @@ public:
 		String message; // Why it failed, or a one line summary.
 		int editor_test = 0;
 		int left_out = 0;
+		int stubbed = 0; // Scripts that did not build but whose types and member signatures are kept as a stub.
 		int disabled_statements = 0;
 		int patched_scripts = 0;
 		// {script path: [line numbers]} of disabled statements.
@@ -67,7 +68,13 @@ public:
 
 	// Pure helpers (unit tested).
 	static void statement_range(const Vector<String> &p_lines, int p_index, int &r_start, int &r_end);
-	static Vector<int> blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines);
+	// True for a C# file that declares or runs NUnit tests (see the definition for what does not count).
+	static bool is_test_code(const String &p_text);
+
+	// Line indexes (0-based) to disable for the 1-based error lines. A statement that is the body of a control statement without
+	// braces (`if (x != null)` and `x.F();` on the next line) is replaced by an empty statement: its first line is also put into
+	// r_empty_statement, and the caller writes `;` there instead of a bare comment so the header keeps a body.
+	static Vector<int> blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines, HashSet<int> *r_empty_statement = nullptr);
 
 private:
 	static void _work(const Ref<EditorBackgroundTask> &p_task, const String &p_dir);

@@ -63,6 +63,11 @@ func _child(args: Dictionary) -> void:
 	elif mode == "parallel":
 		ResourceLoader.load_threaded_request(path, "", true)
 		packed = ResourceLoader.load_threaded_get(path)
+	elif mode == "ignore_deep" or mode == "ignore_deep_sub":
+		# A cyclic scene loaded with the cache ignored used to recurse until the stack ran out (no sub-threads)
+		# or hang at exit (sub-threads).
+		ResourceLoader.load_threaded_request(path, "", mode == "ignore_deep_sub", ResourceLoader.CACHE_MODE_IGNORE_DEEP)
+		packed = ResourceLoader.load_threaded_get(path)
 	elif mode == "change_scene":
 		# SceneTree.change_scene_to_file; the project setting comes in as an argument.
 		ProjectSettings.set_setting("application/run/parallel_scene_loading", args.get("setting", "false") == "true")
@@ -153,6 +158,11 @@ func _parent() -> void:
 		check("%s: same answer (loaded or not), no crash" % scene, s["exit"] == 0 and p["exit"] == 0 and s["lines"].get("loaded") == p["lines"].get("loaded"), "serial=%s parallel=%s exit %d/%d" % [s["lines"].get("loaded"), p["lines"].get("loaded"), s["exit"], p["exit"]])
 		if s["dump"] != "" or p["dump"] != "":
 			check("%s: same tree" % scene, s["dump"] == p["dump"])
+
+	# A cyclic scene with the cache ignored must end normally (it has no result), with and without sub-threads.
+	for m in ["ignore_deep", "ignore_deep_sub"]:
+		var c := run_child(["child=" + m, "path=res://cyc_a.tscn"])
+		check("res://cyc_a.tscn with CACHE_MODE_IGNORE_DEEP (%s): ends normally" % m, c["exit"] == 0 and c["lines"].has("loaded"), "exit %d" % c["exit"])
 
 	# SceneTree.change_scene_to_file with the project setting off and on.
 	var ref := run_child(["child=serial", "path=res://ok.tscn"])

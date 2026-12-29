@@ -5,9 +5,13 @@
 #   godot --path tests/particles_bench -- --case=ratio --amount=20000 --ratio=0.25
 #   godot --path tests/particles_bench -- --case=overdraw --amount=40 --size=6
 #   godot --path tests/particles_bench -- --case=lit --amount=4000 --lights=8 [--shading=vertex|pixel|unshaded]
+#   godot --path tests/particles_bench -- --case=dead --amount=20000 --living=0|1 [--seed=7]   (draw all slots or only the living ones)
 #   godot --path tests/particles_bench -- --case=tight --amount=400 --size=1.5 [--mesh=quad|tight]
 #
-# Common: --warmup=2.0 --seconds=4.0 --out=result.json [--ratio-cost] [--budget=0.5]
+# Common: --warmup=2.0 --seconds=4.0 --out=result.json [--ratio-cost] [--budget=0.5] [--offscreen]
+# --offscreen switches the (empty) main window viewport off, so only the SubViewport is rendered and nothing is
+# presented. Use it on a GPU whose swapchain cannot be created for the window (for example an iGPU that drives no
+# display), together with the engine flags --gpu-index N and --gpu-profile (put them before the "--").
 # Output: one line "BENCH case=... frame_ms=... draw_calls=... ..." with the average over the measuring window.
 # The cloud has a software GPU (lavapipe): absolute milliseconds mean nothing there, counts and ratios do.
 # Counts of simulated and drawn particles come from tools/godot-noa/bench/particles/pstats.patch (local engine patch).
@@ -41,12 +45,19 @@ func _ready() -> void:
 		if a.begins_with("--"):
 			var kv := a.substr(2).split("=", true, 1)
 			args[kv[0]] = kv[1] if kv.size() > 1 else "1"
+	if args.has("living"):
+		# --living=0 draws every slot, --living=1 only the living ones (project setting rendering/particles/draw_living_only).
+		RenderingServer.particles_set_draw_living_only(args["living"] == "1")
 	warmup = _arg("warmup", 2.0)
 	seconds = _arg("seconds", 4.0)
 	vp = SubViewport.new()
 	vp.size = Vector2i(960, 540)
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(vp)
+	if args.has("offscreen"):
+		# Detach the SubViewport from the window first: the renderer only draws viewports reachable from an active root.
+		RenderingServer.viewport_set_parent_viewport(vp.get_viewport_rid(), RID())
+		RenderingServer.viewport_set_active(get_tree().root.get_viewport_rid(), false)
 	var root := Node3D.new()
 	vp.add_child(root)
 	var env := Environment.new()
@@ -117,6 +128,9 @@ func _make(amount: int, size: float, lifetime := 2.0, shading := "unshaded") -> 
 	p.draw_pass_1 = mesh
 	p.visibility_aabb = AABB(Vector3(-10, -10, -10), Vector3(20, 20, 20))
 	p.amount_ratio = _arg("ratio", 1.0)
+	if args.has("seed"):
+		p.use_fixed_seed = true
+		p.seed = int(args["seed"])
 	return p
 
 # Many small systems with the same material: dispatches, compute lists, draw calls.

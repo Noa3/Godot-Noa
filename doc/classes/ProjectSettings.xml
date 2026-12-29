@@ -463,7 +463,7 @@
 		</member>
 		<member name="application/run/parallel_scene_loading" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], [method SceneTree.change_scene_to_file] and the start of the main scene load the scene together with everything it references on all cores of the worker thread pool (the same way [method ResourceLoader.load_threaded_request] does with [code]use_sub_threads[/code]), and the calling thread waits and helps. The result is the same scene as without this setting, only the order and the threads of the work differ. The loader tasks run at normal priority because the game is waiting for them, so they are not limited by [member ProjectSettings.threading/worker_pool/low_priority_thread_ratio].
-			Off by default, also for new projects. [b]Known problem:[/b] in a test project whose scripts [code]preload[/code] other scripts and scenes, between 2 and 7 of 100 starts hang with this setting on (none without it); this is the kind of hang upstream reports for sub-thread loading. Try it on your project and run it many times before shipping with it on. What changes for the project: while the scene loads, [method Object._init] of [Resource] scripts, [code]@tool[/code] code that runs on load and script [ResourceFormatLoader]s run on a worker thread instead of the main thread, so they must not touch the scene tree or other main-thread-only APIs. Script compilation is still done one script at a time, so scenes that mostly consist of scripts gain little.
+			Off by default, also for new projects. Scenes whose scripts [code]preload[/code] other scenes used to hang in 2 to 7 of 100 starts with this setting on (the kind of hang upstream reports for sub-thread loading); two bugs in the loader and the worker thread pool caused it and are fixed (0 hangs in 1998 test starts), but it has not been confirmed on other machines yet, so run your game many times before shipping with it on. What changes for the project: while the scene loads, [method Object._init] of [Resource] scripts, [code]@tool[/code] code that runs on load and script [ResourceFormatLoader]s run on a worker thread instead of the main thread, so they must not touch the scene tree or other main-thread-only APIs. Script compilation is still done one script at a time, so scenes that mostly consist of scripts gain little.
 			Only affects [method SceneTree.change_scene_to_file] and the main scene. [method @GDScript.load], [method @GDScript.preload] and [method ResourceLoader.load] keep loading on the calling thread; to load a scene in parallel from your own code, use [method ResourceLoader.load_threaded_request] with [code]use_sub_threads[/code] set to [code]true[/code].
 		</member>
 		<member name="application/run/print_header" type="bool" setter="" getter="" default="true">
@@ -3551,6 +3551,12 @@
 		</member>
 		<member name="rendering/particles/distance_reduction/start_distance" type="float" setter="" getter="" default="30.0">
 			Distance in meters up to which particle systems emit all of their particles.
+		</member>
+		<member name="rendering/particles/draw_living_only/enabled" type="bool" setter="" getter="" default="true">
+			[b]Godot-Noa only.[/b] If [code]true[/code], a GPU particle system with many slots draws only the slots that hold a living particle, in the same order, so the picture does not change. It saves vertex work and the draw of empty slots. The plain draw is kept for small systems (see [member rendering/particles/draw_living_only/min_amount]), systems with trails, draw orders other than index, billboard alignments computed per view, while motion vectors are needed (TAA, upscalers), and while ray tracing or path tracing is on. Can be changed at runtime with [method RenderingServer.particles_set_draw_living_only].
+		</member>
+		<member name="rendering/particles/draw_living_only/min_amount" type="int" setter="" getter="" default="4096">
+			[b]Godot-Noa only.[/b] Systems with fewer particle slots than this keep the plain draw, because the extra counting passes would cost more than the empty slots.
 		</member>
 		<member name="rendering/reflections/reflection_atlas/reflection_count" type="int" setter="" getter="" default="64">
 			Number of cubemaps to store in the reflection atlas. The number of [ReflectionProbe]s in a scene will be limited by this amount. A higher number requires more VRAM.

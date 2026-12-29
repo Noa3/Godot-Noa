@@ -12,7 +12,7 @@ Upstream Godot prints a backtrace to the terminal, and only in the editor and in
 | The editor or the project manager | `crash_reports/` in the editor data folder (menu *Editor > Open Crash Reports Folder*) |
 | Very early crashes, before the project is known | the editor data folder; if that fails, the system temp folder |
 
-File name: `crash_<date>-<time in UTC>_<process id>.txt`. The newest 20 files are kept (`debug/settings/crash_handler/max_reports`).
+File name: `crash_<date>-<time in UTC>_<process id>.txt`. At most 20 files are kept, the newest ones (`debug/settings/crash_handler/max_reports`); old ones are removed when the game or editor starts.
 
 At the **next editor start**, a notice says that a crash report was saved, with a button that shows the file. It looks in the editor folder and in the open project's folder.
 

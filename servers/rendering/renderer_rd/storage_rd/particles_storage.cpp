@@ -32,8 +32,10 @@
 
 #include "servers/rendering/renderer_rd/effects/sort_effects.h"
 #include "servers/rendering/renderer_rd/renderer_compositor_rd.h"
+#include "servers/rendering/renderer_rd/storage_rd/mesh_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/renderer_viewport.h"
+#include "servers/rendering/rendering_server.h"
 #include "servers/rendering/rendering_server_globals.h"
 
 using namespace RendererRD;
@@ -169,10 +171,16 @@ void process() {
 				copy_modes.push_back("\n#define MODE_FILL_INSTANCES\n");
 				copy_modes.push_back("\n#define MODE_FILL_SORT_BUFFER\n#define USE_SORT_BUFFER\n");
 				copy_modes.push_back("\n#define MODE_FILL_INSTANCES\n#define USE_SORT_BUFFER\n");
+				copy_modes.push_back("\n#define MODE_COMPACT_COUNT\n#define COMPACT\n");
+				copy_modes.push_back("\n#define MODE_COMPACT_SCAN\n#define COMPACT\n");
+				copy_modes.push_back("\n#define MODE_FILL_INSTANCES\n#define COMPACT\n");
 			} else {
 				copy_modes.push_back("\n#define MODE_FILL_INSTANCES\n#define USERDATA_COUNT " + itos(i) + "\n");
 				copy_modes.push_back("\n#define MODE_FILL_SORT_BUFFER\n#define USE_SORT_BUFFER\n#define USERDATA_COUNT " + itos(i) + "\n");
 				copy_modes.push_back("\n#define MODE_FILL_INSTANCES\n#define USE_SORT_BUFFER\n#define USERDATA_COUNT " + itos(i) + "\n");
+				copy_modes.push_back("\n#define MODE_COMPACT_COUNT\n#define COMPACT\n#define USERDATA_COUNT " + itos(i) + "\n");
+				copy_modes.push_back("\n#define MODE_COMPACT_SCAN\n#define COMPACT\n#define USERDATA_COUNT " + itos(i) + "\n");
+				copy_modes.push_back("\n#define MODE_FILL_INSTANCES\n#define COMPACT\n#define USERDATA_COUNT " + itos(i) + "\n");
 			}
 		}
 
@@ -270,7 +278,115 @@ bool ParticlesStorage::particles_get_emitting(RID p_particles) {
 	return particles->emitting;
 }
 
+// Systems with at least this many slots get their own profile entries in --gpu-profile.
+static const int LARGE_SYSTEM_SLOTS = 16384;
+
+void ParticlesStorage::_particles_free_living_only(Particles *p_particles) {
+	p_particles->compact_draw = false;
+	if (p_particles->compact_block_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(p_particles->compact_block_buffer); // Frees the uniform set that uses it.
+	}
+	if (p_particles->compact_command_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(p_particles->compact_command_buffer);
+	}
+	p_particles->compact_block_buffer = RID();
+	p_particles->compact_command_buffer = RID();
+	p_particles->compact_block_uniform_set = RID();
+	p_particles->compact_command_uniform_set = RID();
+	p_particles->compact_block_capacity = 0;
+	p_particles->compact_command_counts.clear();
+}
+
+// Decides whether this system draws only its living slots this frame, and makes the buffers for it. The result is
+// the same picture, so this is only about whether the extra passes are possible and worth it.
+bool ParticlesStorage::_particles_prepare_living_only(Particles *p_particles, bool p_uses_motion_vectors, uint32_t p_total_amount) {
+	const ParticleBudget::Settings &settings = ParticleBudget::get_settings();
+
+	bool eligible = settings.living_only && !p_uses_motion_vectors && !p_particles->seen_by_raytracing;
+	// Motion vectors (TAA, upscalers) compare a slot with the same slot of the last frame, which packing would break.
+	// Trails, view-dependent orders and billboard alignments are drawn from other passes that keep every slot.
+	eligible = eligible && p_particles->mode == RSE::PARTICLES_MODE_3D && p_particles->draw_order == RSE::PARTICLES_DRAW_ORDER_INDEX;
+	eligible = eligible && !(p_particles->trails_enabled && p_particles->trail_bind_poses.size() > 1);
+	eligible = eligible && int64_t(p_total_amount) >= int64_t(settings.living_only_min_amount) && p_total_amount > 0;
+	eligible = eligible && p_particles->draw_passes.size() == 1 && p_particles->draw_passes[0].is_valid();
+	eligible = eligible && RD::get_singleton()->has_feature(RD::SUPPORTS_POINT_SIZE); // Point size emulation draws without a command buffer.
+	eligible = eligible && RenderingServer::get_singleton()->get_effective_raytracing_mode() == RSE::RAYTRACING_MODE_OFF;
+
+	LocalVector<uint32_t> counts;
+	if (eligible) {
+		// The indirect command carries the index count of the surface, so the surface must have only one: no LODs and
+		// no separate shadow mesh.
+		MeshStorage *mesh_storage = MeshStorage::get_singleton();
+		RID mesh = p_particles->draw_passes[0];
+		int surface_count = mesh_storage->mesh_get_surface_count(mesh);
+		eligible = surface_count > 0 && mesh_storage->mesh_get_shadow_mesh(mesh).is_null();
+		for (int i = 0; eligible && i < surface_count; i++) {
+			void *surface = mesh_storage->mesh_get_surface(mesh, uint32_t(i));
+			if (!surface || mesh_storage->mesh_surface_has_lod(surface)) {
+				eligible = false;
+			} else {
+				counts.push_back(mesh_storage->mesh_surface_get_vertices_drawn_count(surface));
+			}
+		}
+	}
+
+	if (!eligible) {
+		p_particles->compact_draw = false;
+		return false;
+	}
+
+	uint32_t blocks = (p_total_amount + 63) / 64;
+	if (p_particles->compact_block_buffer.is_null() || p_particles->compact_block_capacity < blocks) {
+		if (p_particles->compact_block_buffer.is_valid()) {
+			RD::get_singleton()->free_rid(p_particles->compact_block_buffer);
+		}
+		p_particles->compact_block_buffer = RD::get_singleton()->storage_buffer_create(blocks * sizeof(uint32_t));
+		p_particles->compact_block_capacity = blocks;
+		p_particles->compact_block_uniform_set = RID();
+	}
+
+	if (p_particles->compact_command_buffer.is_null() || p_particles->compact_command_counts.size() != counts.size() || memcmp(p_particles->compact_command_counts.ptr(), counts.ptr(), counts.size() * sizeof(uint32_t)) != 0) {
+		if (p_particles->compact_command_buffer.is_valid()) {
+			RD::get_singleton()->free_rid(p_particles->compact_command_buffer);
+		}
+		// One DrawElementsIndirectCommand per surface: count, instance count (written by the GPU), and zeros.
+		const uint32_t stride = MeshStorage::INDIRECT_MULTIMESH_COMMAND_STRIDE;
+		Vector<uint8_t> data;
+		data.resize_initialized(counts.size() * stride * sizeof(uint32_t));
+		uint32_t *words = reinterpret_cast<uint32_t *>(data.ptrw());
+		for (uint32_t i = 0; i < counts.size(); i++) {
+			words[i * stride] = counts[i];
+		}
+		p_particles->compact_command_buffer = RD::get_singleton()->storage_buffer_create(data.size(), data, RD::STORAGE_BUFFER_USAGE_DISPATCH_INDIRECT);
+		p_particles->compact_command_counts = counts;
+		p_particles->compact_command_uniform_set = RID();
+	}
+
+	if (!RD::get_singleton()->uniform_set_is_valid(p_particles->compact_block_uniform_set)) {
+		Vector<RD::Uniform> uniforms;
+		RD::Uniform u;
+		u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+		u.binding = 0;
+		u.append_id(p_particles->compact_block_buffer);
+		uniforms.push_back(u);
+		p_particles->compact_block_uniform_set = RD::get_singleton()->uniform_set_create(uniforms, particles_shader.copy_shader.version_get_shader(particles_shader.copy_shader_version, ParticlesShader::COPY_MODE_COMPACT_COUNT), 1);
+	}
+	if (!RD::get_singleton()->uniform_set_is_valid(p_particles->compact_command_uniform_set)) {
+		Vector<RD::Uniform> uniforms;
+		RD::Uniform u;
+		u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+		u.binding = 0;
+		u.append_id(p_particles->compact_command_buffer);
+		uniforms.push_back(u);
+		p_particles->compact_command_uniform_set = RD::get_singleton()->uniform_set_create(uniforms, particles_shader.copy_shader.version_get_shader(particles_shader.copy_shader_version, ParticlesShader::COPY_MODE_COMPACT_SCAN), 3);
+	}
+
+	p_particles->compact_draw = true;
+	return true;
+}
+
 void ParticlesStorage::_particles_free_data(Particles *particles) {
+	_particles_free_living_only(particles);
 	if (particles->particle_buffer.is_valid()) {
 		RD::get_singleton()->free_rid(particles->particle_buffer);
 		particles->particle_buffer = RID();
@@ -1379,6 +1495,10 @@ void ParticlesStorage::_particles_process(Particles *p_particles, double p_delta
 	}
 
 	RD::get_singleton()->compute_list_end();
+
+	if (p_particles->amount >= LARGE_SYSTEM_SLOTS) {
+		RENDER_TIMESTAMP("Update GPUParticles: simulate (large systems)"); // Splits the profile of one big system into simulate and copy.
+	}
 }
 
 void ParticlesStorage::particles_set_view_axis(RID p_particles, const Vector3 &p_axis, const Vector3 &p_up_axis) {
@@ -1872,16 +1992,50 @@ void ParticlesStorage::update_particles() {
 			copy_push_constant.lifetime_reverse = particles->draw_order == RSE::PARTICLES_DRAW_ORDER_REVERSE_LIFETIME;
 			copy_push_constant.motion_vectors_current_offset = particles->instance_motion_vectors_current_offset;
 
+			bool living_only = _particles_prepare_living_only(particles, uses_motion_vectors, total_amount);
+
 			RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
 			copy_push_constant.copy_mode_2d = particles->mode == RSE::PARTICLES_MODE_2D ? 1 : 0;
-			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, particles_shader.copy_pipelines[particles->userdata_count][ParticlesShader::COPY_MODE_FILL_INSTANCES].get_rid());
-			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->particles_copy_uniform_set, 0);
-			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->trail_bind_pose_uniform_set, 2);
-			RD::get_singleton()->compute_list_set_push_constant(compute_list, &copy_push_constant, sizeof(ParticlesShader::CopyPushConstant));
+			if (living_only) {
+				// Count the living slots per workgroup, scan the counts (the total goes into the draw commands), then
+				// write each living slot to its packed place. The order of the slots stays the same.
+				copy_push_constant.lifetime_split = particles->compact_command_counts.size(); // The scan pass reads the number of commands from here.
+				const uint32_t pass_modes[3] = { ParticlesShader::COPY_MODE_COMPACT_COUNT, ParticlesShader::COPY_MODE_COMPACT_SCAN, ParticlesShader::COPY_MODE_FILL_INSTANCES_COMPACT };
+				for (uint32_t pass = 0; pass < 3; pass++) {
+					if (pass > 0) {
+						RD::get_singleton()->compute_list_add_barrier(compute_list);
+					}
+					RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, particles_shader.copy_pipelines[particles->userdata_count][pass_modes[pass]].get_rid());
+					RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->particles_copy_uniform_set, 0);
+					RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->compact_block_uniform_set, 1);
+					RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->trail_bind_pose_uniform_set, 2);
+					if (pass == 1) {
+						RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->compact_command_uniform_set, 3);
+					}
+					RD::get_singleton()->compute_list_set_push_constant(compute_list, &copy_push_constant, sizeof(ParticlesShader::CopyPushConstant));
+					if (pass == 1) {
+						RD::get_singleton()->compute_list_dispatch(compute_list, 1, 1, 1);
+					} else {
+						RD::get_singleton()->compute_list_dispatch_threads(compute_list, total_amount, 1, 1);
+					}
+				}
+			} else {
+				RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, particles_shader.copy_pipelines[particles->userdata_count][ParticlesShader::COPY_MODE_FILL_INSTANCES].get_rid());
+				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->particles_copy_uniform_set, 0);
+				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->trail_bind_pose_uniform_set, 2);
+				RD::get_singleton()->compute_list_set_push_constant(compute_list, &copy_push_constant, sizeof(ParticlesShader::CopyPushConstant));
 
-			RD::get_singleton()->compute_list_dispatch_threads(compute_list, total_amount, 1, 1);
+				RD::get_singleton()->compute_list_dispatch_threads(compute_list, total_amount, 1, 1);
+			}
 
 			RD::get_singleton()->compute_list_end();
+
+			if (particles->amount >= LARGE_SYSTEM_SLOTS) {
+				RENDER_TIMESTAMP(living_only ? "Update GPUParticles: pack living slots (large systems)" : "Update GPUParticles: copy to instances (large systems)");
+			}
+		} else {
+			// The view-dependent copy in particles_set_view_axis() writes every slot.
+			particles->compact_draw = false;
 		}
 
 		particles->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);

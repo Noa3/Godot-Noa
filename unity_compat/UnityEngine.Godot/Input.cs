@@ -134,6 +134,10 @@ namespace UnityEngine
         public static void ResetInputAxes() { axisH = 0f; axisV = 0f; }
         public static string inputString => "";
         public static int touchCount => 0;
+        public static Touch[] touches => new Touch[0];
+        public static Touch GetTouch(int index) => throw new System.IndexOutOfRangeException("Index out of bounds.");
+        public static Gyroscope gyro { get; } = new Gyroscope();
+        public static bool multiTouchEnabled { get; set; } = true;
         public static bool mousePresent => true;
         public static bool touchSupported => false;
         public static bool GetMouseButton(int b) => Ask("get_mouse_button", b, out var r) ? r : b >= 0 && b < 3 && mouse[b];

@@ -129,6 +129,8 @@ public:
 	}
 	void particles_set_budget(int64_t p_max_particles) { ParticleBudget::get_settings().max_particles = p_max_particles < 0 ? 0 : p_max_particles; }
 	int64_t particles_get_budget() { return ParticleBudget::get_settings().max_particles; }
+	void particles_set_draw_living_only(bool p_enable) { ParticleBudget::get_settings().living_only = p_enable; }
+	bool particles_is_draw_living_only() { return ParticleBudget::get_settings().living_only; }
 
 	/* PARTICLES COLLISION */
 

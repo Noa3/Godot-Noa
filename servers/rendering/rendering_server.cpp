@@ -3993,6 +3993,8 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/pathtracing/light_reuse", true); // ReSTIR-style reuse of the light choice for primary hits: fewer lamps missed per frame; costs two small images.
 	// Seconds to wait for a running ray tracing shader compile when the game closes; after that the process ends (games only, not the editor). 0 (default) waits for it.
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/shutdown_wait_seconds", PROPERTY_HINT_RANGE, "0,600,0.5,or_greater,suffix:s"), 0.0);
+	// On: a view that should path trace keeps drawing normally until the hit shaders are compiled, then switches. Off: it switches at once and shows surfaces with a stand-in shader meanwhile.
+	GLOBAL_DEF("rendering/raytracing/switch_when_ready", false);
 	GLOBAL_DEF("rendering/pathtracing/async_shader_compilation", true); // On: no hitches; surfaces whose hit group is still compiling are traced with the default hit group meanwhile.
 	// Read every frame by the path tracing renderer, so it has to exist in every build (the strict validation setting is registered with its checks in dev builds).
 	GLOBAL_DEF_INTERNAL(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/scene_request_test"), false);

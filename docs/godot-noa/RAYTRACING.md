@@ -132,6 +132,8 @@ A ray tracing shader compile is one driver call that cannot be interrupted and c
 
 `RenderingServer.get_raytracing_pending_shader_count()` returns how many hit shaders are known but not yet part of the live pipeline (0 when nothing is waiting or ray tracing is not in use). With `get_rendering_not_ready_reasons()` it lets a game show "n shaders left" instead of a white village during the first start with an empty cache. Take the largest value seen as the total of a progress bar.
 
+`rendering/raytracing/switch_when_ready` (default off, so existing projects keep their behaviour): a view that should path trace keeps drawing normally until the hit shaders of the scene are compiled, then switches (after three calm frames in a row). While waiting, the acceleration structures of the scene are built through a scene request, which is what starts the shader compiles; the pipeline variant is the one the real frame will use. Off, the view switches at once and surfaces whose shader is still compiling are drawn with a stand-in (white when it cannot find a colour). A shader that appears after the switch is still handled by the stand-in. Closing the game aborts a compile between hit shaders; see `rendering/pathtracing/shutdown_wait_seconds` for the one long driver call at the end.
+
 ## Async-Shaderkompilierung
 
 `rendering/pathtracing/async_shader_compilation` ist standardmäßig `true`: neue Materialien lösen keinen Ruckler

@@ -5,6 +5,7 @@
 #   godot --path tests/particles_bench -- --case=ratio --amount=20000 --ratio=0.25
 #   godot --path tests/particles_bench -- --case=overdraw --amount=40 --size=6
 #   godot --path tests/particles_bench -- --case=lit --amount=4000 --lights=8 [--shading=vertex|pixel|unshaded]
+#   godot --path tests/particles_bench -- --case=dead --amount=20000 --living=0|1 [--seed=7]   (draw all slots or only the living ones)
 #   godot --path tests/particles_bench -- --case=tight --amount=400 --size=1.5 [--mesh=quad|tight]
 #
 # Common: --warmup=2.0 --seconds=4.0 --out=result.json [--ratio-cost] [--budget=0.5] [--offscreen]
@@ -44,6 +45,9 @@ func _ready() -> void:
 		if a.begins_with("--"):
 			var kv := a.substr(2).split("=", true, 1)
 			args[kv[0]] = kv[1] if kv.size() > 1 else "1"
+	if args.has("living"):
+		# --living=0 draws every slot, --living=1 only the living ones (project setting rendering/particles/draw_living_only).
+		RenderingServer.particles_set_draw_living_only(args["living"] == "1")
 	warmup = _arg("warmup", 2.0)
 	seconds = _arg("seconds", 4.0)
 	vp = SubViewport.new()
@@ -124,6 +128,9 @@ func _make(amount: int, size: float, lifetime := 2.0, shading := "unshaded") -> 
 	p.draw_pass_1 = mesh
 	p.visibility_aabb = AABB(Vector3(-10, -10, -10), Vector3(20, 20, 20))
 	p.amount_ratio = _arg("ratio", 1.0)
+	if args.has("seed"):
+		p.use_fixed_seed = true
+		p.seed = int(args["seed"])
 	return p
 
 # Many small systems with the same material: dispatches, compute lists, draw calls.

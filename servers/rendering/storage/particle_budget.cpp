@@ -44,4 +44,6 @@ void ParticleBudget::load_project_settings() {
 	s.end_distance = GLOBAL_GET("rendering/particles/distance_reduction/end_distance");
 	s.min_ratio = GLOBAL_GET("rendering/particles/distance_reduction/min_ratio");
 	s.max_particles = int64_t(GLOBAL_GET("rendering/particles/budget/max_particles"));
+	s.living_only = GLOBAL_GET("rendering/particles/draw_living_only/enabled");
+	s.living_only_min_amount = GLOBAL_GET("rendering/particles/draw_living_only/min_amount");
 }

@@ -470,6 +470,9 @@ public:
 	// Limit of expected living particles over all systems that are simulated in a frame. 0 = no limit.
 	virtual void particles_set_budget(int64_t p_max_particles) = 0;
 	virtual int64_t particles_get_budget() = 0;
+	// Draw only the living slots of large GPU particle systems (project setting rendering/particles/draw_living_only).
+	virtual void particles_set_draw_living_only(bool p_enable) = 0;
+	virtual bool particles_is_draw_living_only() = 0;
 	virtual void particles_set_lifetime(RID p_particles, double p_lifetime) = 0;
 	virtual void particles_set_one_shot(RID p_particles, bool p_one_shot) = 0;
 	virtual void particles_set_pre_process_time(RID p_particles, double p_time) = 0;

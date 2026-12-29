@@ -48,6 +48,8 @@ struct ParticleBudget {
 		float end_distance = 120.0f; // The minimum ratio from here on.
 		float min_ratio = 0.15f; // Distance never goes below this.
 		int64_t max_particles = 1000000; // Limit over all systems that are simulated this frame. 0 = no limit.
+		bool living_only = true; // Draw only the living slots of large systems (same picture, less GPU work).
+		int32_t living_only_min_amount = 4096; // Systems with fewer slots keep the plain draw: the extra passes would cost more than they save.
 	};
 
 	struct Item {

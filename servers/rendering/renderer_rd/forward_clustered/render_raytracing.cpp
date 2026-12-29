@@ -302,6 +302,10 @@ static bool _rt_particles_source(RID p_particles, RTInstanceSource &r_source) {
 	if (particles_storage->particles_get_mode(p_particles) != RSE::PARTICLES_MODE_3D) {
 		return false;
 	}
+	if (!particles_storage->particles_mark_seen_by_raytracing(p_particles)) {
+		// The instance buffer holds the living slots packed this frame; the plain draw is back from the next frame.
+		return false;
+	}
 	r_source.count = particles_storage->particles_get_amount(p_particles, r_source.trail_steps);
 	r_source.base = p_particles;
 	r_source.gpu_buffer = particles_storage->particles_get_instance_buffer(p_particles);

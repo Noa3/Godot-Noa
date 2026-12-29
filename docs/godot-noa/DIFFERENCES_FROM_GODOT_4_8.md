@@ -430,6 +430,16 @@ A thirteenth tested bundle (#900; Linux PC suite 2681/2681, the Unity import wit
 - **Particles.** Corrected profile labels and a cheaper pack pass in "living only" mode (#888).
 - **UI Toolkit.** A use-after-free in `ListView` and `UIDocument` is fixed (#889).
 
+## Merged on 2026-12-29 (test bundle 80)
+
+A fourteenth tested bundle (#907; Linux PC suite 2683/2683, loader hang test with 999 runs per setting and no crash on exit, particles with a clear gain, ray tracing first pipeline and crash report resolver checked on the PC; cloud mono build, JustAMCP and Unity tests, `template_release`, single compilation unit build and a Windows MinGW build with `d3d12=yes` also passed). Not tested on a real Windows machine.
+
+- **Loading.** A use-after-free in parallel scene loading is fixed. The setting stays **off by default**, also for new projects (an experiment with scripts loaded in sequence is not part of this bundle).
+- **Ray tracing (preview).** The first ray tracing pipeline is created on a worker, so a cold start no longer freezes one frame for about 14 seconds (#895).
+- **Particles.** "Living only" keeps a dense flags array for the dead-slot tests, a clear gain on the PC (#891).
+- **Crash reports.** The resolver uses `llvm-addr2line` when it is installed, and falls back to `addr2line` otherwise (#890).
+- **Unity import.** Components removed by a prefab instance are not built, and a second UI document no longer replaces the first (#897); more tests for script references in nested prefabs (#892). One menu problem with the Start button is fixed in the next bundle.
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

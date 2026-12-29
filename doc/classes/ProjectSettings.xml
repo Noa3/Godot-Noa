@@ -3522,6 +3522,12 @@
 		<member name="rendering/particles/distance_reduction/start_distance" type="float" setter="" getter="" default="30.0">
 			Distance in meters up to which particle systems emit all of their particles.
 		</member>
+		<member name="rendering/particles/draw_living_only/enabled" type="bool" setter="" getter="" default="true">
+			[b]Godot-Noa only.[/b] If [code]true[/code], a GPU particle system with many slots draws only the slots that hold a living particle, in the same order, so the picture does not change. It saves vertex work and the draw of empty slots. The plain draw is kept for small systems (see [member rendering/particles/draw_living_only/min_amount]), systems with trails, draw orders other than index, billboard alignments computed per view, while motion vectors are needed (TAA, upscalers), and while ray tracing or path tracing is on. Can be changed at runtime with [method RenderingServer.particles_set_draw_living_only].
+		</member>
+		<member name="rendering/particles/draw_living_only/min_amount" type="int" setter="" getter="" default="4096">
+			[b]Godot-Noa only.[/b] Systems with fewer particle slots than this keep the plain draw, because the extra counting passes would cost more than the empty slots.
+		</member>
 		<member name="rendering/reflections/reflection_atlas/reflection_count" type="int" setter="" getter="" default="64">
 			Number of cubemaps to store in the reflection atlas. The number of [ReflectionProbe]s in a scene will be limited by this amount. A higher number requires more VRAM.
 		</member>

@@ -494,6 +494,21 @@ The bounce light of direct mode uses the environment's bounce feedback (0.5): it
 Test options: `tests/bblight --rt=2 --rtshade=0|1 [--react=lamp|move --nosun] [--pt=4]` (path tracer as reference), scene options `--wallcol=r,g,b --room=w,h --lamp=energy --sky=f --sun=f --area=energy --areasize=m --areadrop=m --spot=energy --noambient --sunlightonly`, `MEAN_LUMA_LIN` for linear light. `tests/bblight/mini.tscn` is the one-light, one-wall scene for light energies. Cloud numbers (lavapipe with `BBLIGHT_EMU=1`) are guides, real
 numbers come from the PC.
 
+### Known limits of direct shading
+
+- **Dark rooms next to a sunlit patch.** With dark walls (albedo 0.05), a 0.3 m wall with a door and a sunlit patch on the floor inside, SDFGI (stock and RT probes alike) lights
+  the floor deeper in the room (cloud, encoded means: path tracer 0.0038, stock 0.0155, direct 0.0159; PC: 0.0035 / 0.0090 / 0.0092). A flat floor cannot be lit by a flat sunlit
+  patch, but the probes' octahedral texels are coarse and smear the grazing light into the upward lobe. At a 0.6 m wall direct shows it more strongly than stock (cloud 0.0136
+  against 0.0084, path tracer 0.0029) because direct sees the patch at full brightness, the light cache averages it over its voxels. The averages are 3 to 4 of 255 in the encoded
+  picture, so it is only visible with auto exposure; accepted for now. It is not a leak through walls and not the sun disc of the sky (a light-only sun gives the same numbers).
+- **Area lights and the path tracer.** The raster renderer treats an area light as a fixed-power Lambertian emitter (the radiance falls with the area, `area_normalize_energy`), checked against the
+  analytic value in a minimal scene (`tests/bblight/mini.tscn`: one white wall, one light, no bounce; pixel = pi * energy / area * form factor * distance^(2 - attenuation)). The path
+  tracer's area light does not depend on the size of the light and has no emission cosine: at a light 2 m from a wall it gives the same value for 0.5 to 3 m side lengths
+  (raster: 0.49 / 0.46 / 0.38 / 0.29), and at the walls of a room it is up to 7 times brighter than the raster. Omni lights agree exactly (energy / distance with the default attenuation).
+  Calibrate area lights against the raster renderer, not against the path tracer, until the path tracer is fixed.
+  Stock SDFGI (`sdfgi_direct_light.glsl`) uses the raw LTC integral without the factor, so its area lights are twice the raster value; left alone so that existing projects keep their look.
+  With the sun and a door (cloud, linear light, `MEAN_LUMA_LIN`), RT direct is 1.3 to 2 times the path tracer, and the excess depends on the cell size (cells 0.4 / 0.2 / 0.1 m: about 2.0 / 1.8 / 1.3 times), so it is the probe smearing described above and not a mistake in the shading energy. Test numbers printed as `MEAN_LUMA` are encoded: 0.140 against 0.108 is about 1.8 times in linear light.
+
 ### RT probes and the light list
 
 The RT probe rays shade a hit with the lights of SDFGI. The light lists of the cascades leave out lights above their maximum cascade (`sdfgi_max_cascade`, default 2), so

@@ -67,6 +67,8 @@ private:
 	Tree *results = nullptr;
 	Label *description = nullptr;
 	Label *empty_label = nullptr;
+	Label *header = nullptr;
+	Vector<String> expanded_categories;
 
 	Vector<Entry> entries;
 	uint32_t required_input_mask = 0;
@@ -106,6 +108,12 @@ public:
 	// Only entries with a port in the mask are listed. 0 lifts the filter.
 	// A node that gets a wire from an output needs a matching input, and the other way round.
 	void set_type_filter(uint32_t p_required_input_mask, uint32_t p_required_output_mask);
+	// A line above the search field that says what the choice is for ("Add after this Statement").
+	// Empty hides it. Kept until it is set again.
+	void set_header(const String &p_text);
+	// Categories that start open when the list is shown without a search text (the others start
+	// closed). The names are full category paths, "Basics" or "Gameplay/Health".
+	void set_expanded_categories(const Vector<String> &p_categories);
 	// Opens the popup near p_screen_position, with the search field focused.
 	void popup_at(const Point2i &p_screen_position);
 

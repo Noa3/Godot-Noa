@@ -149,6 +149,32 @@ In der Werkzeugleiste öffnet **New** zwei Dialoge, **Function...** und **Variab
 - Der Name muss frei sein (Funktionen und Member). Passt der Startwert nicht zum Typ, oder sind die Parameter ungültig, bleibt der Dialog offen und zeigt die Meldung. Das Skript wird in dem Fall nicht verändert.
 - `check_change` lässt dabei genau **eine** neue Funktion oder **ein** neues Member zu (`ADDITION_FUNCTION`, `ADDITION_MEMBER`, mit dem Namen); alles andere muss wie vorher bleiben.
 
+## Statements an Zweiganfang und `else`/`elif` aus dem Graphen
+
+Zieht man einen Ablaufdraht aus einem Ausgang ins Leere, öffnet sich das Hinzufügen-Menü, und die neue Anweisung kommt dorthin, wohin der Ausgang führt:
+
+- **Next / Done:** direkt hinter die Anweisung (bei Schleifen und `if` hinter den ganzen Block).
+- **Start der Funktion:** vor die erste Anweisung.
+- **True / False / Loop Body:** vor die erste Anweisung dieses Zweigs. Besteht der Zweig nur aus `pass`, ersetzt die neue Anweisung das `pass`.
+- **False eines `if` oder `elif` ohne `else`:** legt das `else:` hinter dem `if` an und setzt die gewählte Anweisung hinein. Im Menü steht dort zusätzlich **Else If**, das stattdessen einen `elif true:`-Zweig anlegt (die Bedingung ändert man mit "Edit Code").
+- Führt False in einen `elif`, wird abgelehnt: die Anweisung gehört dann in einen der Zweige dort. Das `else` am Ende einer Kette legt man am False-Ausgang des letzten `elif` an.
+
+Alles ist wie sonst eine einzelne, vorher geprüfte Textänderung (`GraphScriptEdit::plan_insert_at_output`).
+
+## Draht aus einem Eingang ins Leere: was liefert den Wert
+
+Zieht man einen Draht von einem Wert-Eingang (der noch keinen Draht hat) ins Leere, fragt das Menü, was den Wert liefern soll. Der Ausdruck im Code an dieser Stelle (zum Beispiel das Literal `"hello"`) wird durch die Wahl ersetzt:
+
+- **This Function:** Parameter und Variablen, die an dieser Stelle schon da sind (auch die Schleifenvariable, wenn die Anweisung in der Schleife steht).
+- Variablen und Funktionen des Skripts, der Autoloads und von `class_name`-Skripten sowie Methoden und Eigenschaften der geerbten Engine-Klasse. Es erscheinen nur Einträge, deren Typ zum Eingang passt, Funktionen ohne Rückgabewert (`-> void`) nie.
+- **Custom Value...** fragt nach einem beliebigen Ausdruck. Er wird bei Bedarf in Klammern gesetzt, damit er in einem größeren Ausdruck seine Bedeutung behält.
+
+Es ist eine einzelne, vorher geprüfte Textänderung (`GraphScriptEdit::plan_set_input`, Strg+Z im Skript-Editor macht sie rückgängig). Ein Eingang, der im Code noch keinen Wert hat (`print()`), lässt sich so nicht füllen: dort zuerst etwas in den Code schreiben. Ein bloßer Klick auf den Eingang ohne Ziehen ändert nichts.
+
+## Such-Popup als Hinzufügen-Menü
+
+Das Hinzufügen-Menü (Knopf "Add..." und alle Drähte ins Leere) ist das allgemeine Such-Popup der Graph-Editoren (`GraphSearchPopup`, Modul `visual_shader`, dasselbe wie im Shader-Graphen): ein paar Buchstaben tippen, mit Pfeil hoch/runter wählen, Enter. Die Suche bewertet Treffer im Namen höher als in Kategorie und Beschreibung, die letzten Auswahlen stehen oben unter "Recent". Das Popup öffnet sich dort, wo der Draht losgelassen wurde (beim Knopf darunter), und zeigt oben, wofür die Wahl ist ("Add after this Statement", "Use as Input"). Ohne Suchtext sind "This Function", "Common", "Basics" und "This Script" offen, der Rest zugeklappt. Unten steht die Signatur, die Beschreibung und der Text, der eingefügt wird. Ist das Modul `visual_shader` nicht eingebaut, nimmt die Ansicht den bisherigen Dialog.
+
 ## Geerbte Methoden und Methoden von `class_name`-Skripten im Hinzufügen-Menü
 
 - **Hinzufügen...** zeigt jetzt auch, was das Skript erbt: die Funktionen und Variablen der Skripte, die es mit `extends` erweitert (Ordner "Inherited/Klasse"), und die Methoden und Properties der Engine-Klasse am Ende der Kette, ohne Vorsatz (`queue_free()`, `add_child(...)`, `position = Vector3.ZERO`). Häufige Aufrufe stehen oben unter "Common".

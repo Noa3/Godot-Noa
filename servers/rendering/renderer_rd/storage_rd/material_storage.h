@@ -262,6 +262,9 @@ private:
 		uint32_t buffer_size;
 
 		bool must_update_texture_materials = false;
+		// Materials that ray tracing captured with a global texture, by global name. Filled by the ray tracing renderer itself, so a
+		// change of the global reaches it even when the raster side never registered the material (see global_shader_uniform_rt_use()).
+		HashMap<StringName, HashSet<RID>> rt_texture_users;
 		bool must_update_buffer_materials = false;
 
 		HashMap<RID, int32_t> instance_buffer_pos;
@@ -340,6 +343,7 @@ private:
 
 	uint64_t material_rt_version = 0;
 	void _material_rt_invalidate(Material *p_material);
+	void _global_shader_uniform_rt_invalidate_users(const StringName &p_name);
 
 	static void _material_uniform_set_erased(void *p_material);
 
@@ -486,6 +490,9 @@ public:
 	RID global_shader_uniforms_get_storage_buffer() const;
 	// Returns the override (or value) RID for a global texture parameter, or RID() if not found.
 	RID global_shader_uniform_get_texture(const StringName &p_name) const;
+	// Called by the ray tracing renderer when it reads the global texture p_name for p_material: a later change of the global
+	// invalidates the material's ray tracing state.
+	void global_shader_uniform_rt_use(const StringName &p_name, RID p_material);
 	// Returns the buffer index for a scalar/vector global shader parameter, or -1 if not found.
 	int32_t global_shader_uniform_get_buffer_index(const StringName &p_name) const;
 

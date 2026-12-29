@@ -58,6 +58,8 @@ struct GeometryData {
 	uint debug_state; // See RTDynamicGeometryDebug::pack().
 	uint material_index; // See rt_pack_material_index().
 	uint material_flags;
+	uint custom_layout; // One byte per CUSTOM0..3 stream: bits 0-4 word offset, bits 5-7 format; 0xFF = absent.
+	uint _pad;
 };
 
 // ============================================================================

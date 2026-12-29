@@ -128,6 +128,12 @@ Tracer etwa 3 bis 7 % über dem Raster (andere Ambient-Näherung).
 
 A ray tracing shader compile is one driver call that cannot be interrupted and can take minutes on a cold cache. Closing the game during it used to leave a dead window until it ended (5 min 22 s measured). `rendering/pathtracing/shutdown_wait_seconds` (default 0 = wait, as before) limits that wait in games: after the given seconds the process ends with its real exit code. The wait sits in `RenderingServer::finish()`, after the scene tree is freed, so exit notifications, saves, `user://` files and project settings are done; skipped are freeing the other servers, the rendering device (its pipeline cache is not written that time) and the worker pool. Never applied in the editor.
 
+## Progress of the shader compile
+
+`RenderingServer.get_raytracing_pending_shader_count()` returns how many hit shaders are known but not yet part of the live pipeline (0 when nothing is waiting or ray tracing is not in use). With `get_rendering_not_ready_reasons()` it lets a game show "n shaders left" instead of a white village during the first start with an empty cache. Take the largest value seen as the total of a progress bar.
+
+`rendering/raytracing/switch_when_ready` (default off, so existing projects keep their behaviour): a view that should path trace keeps drawing normally until the hit shaders of the scene are compiled, then switches (after three calm frames in a row). While waiting, the acceleration structures of the scene are built through a scene request, which is what starts the shader compiles; the pipeline variant is the one the real frame will use. Off, the view switches at once and surfaces whose shader is still compiling are drawn with a stand-in (white when it cannot find a colour). A shader that appears after the switch is still handled by the stand-in. Closing the game aborts a compile between hit shaders; see `rendering/pathtracing/shutdown_wait_seconds` for the one long driver call at the end.
+
 ## Async-Shaderkompilierung
 
 `rendering/pathtracing/async_shader_compilation` ist standardmäßig `true`: neue Materialien lösen keinen Ruckler
@@ -216,9 +222,17 @@ Two project settings, both for the path tracer:
 
 Check: `tools/godot-noa/raytracing_leaf_check.gd` (leaf plane under a sky, brightness below it with transmission off, on, and with 2 or 4 diffuse bounces).
 
+## `CUSTOM0` to `CUSTOM3` vertex streams
+
+A custom shader that reads `CUSTOM0` to `CUSTOM3` gets the interpolated vertex stream of the hit triangle, in every stream format (RGBA8 unorm/snorm, half, float). A stream the mesh does not have reads as zero. The fetch is compiled in only for the streams the shader reads, so shaders that do not use them pay nothing. Each mesh surface costs 8 more bytes in the geometry table. Previously these built-ins were always zero for rays. Check: `tools/godot-noa/raytracing_custom_attrib_check.gd`.
+
 ## `MODEL_MATRIX` and `INSTANCE_CUSTOM` of MultiMesh instances
 
 In a custom shader's `vertex()` under ray tracing, `MODEL_MATRIX` is the matrix of the traced instance. For a MultiMesh whose instances are traced as one merged geometry (large MultiMeshes) that is the MultiMesh node's matrix; the placement of the single plant (position, scale, rotation) is already baked into the geometry and is **not** in `MODEL_MATRIX`. `INSTANCE_CUSTOM` and the instance colour are per instance and correct. A shader that needs the instance matrix (for example to turn a far impostor towards the camera) should not read it from `MODEL_MATRIX` under ray tracing; pass what it needs in `INSTANCE_CUSTOM`. Providing the instance matrix means adding the transform to the instance data of merged MultiMeshes (an extra field in `instance_data_layout`); this is not done yet.
+
+## Screen and depth textures
+
+A shader that reads `hint_screen_texture`, `hint_depth_texture` or `hint_normal_roughness_texture` gets a placeholder under ray tracing; a warning names the shader and the uniform when it is translated. Water that computes its depth from the depth texture becomes invisible, and surfaces in the transparent path do not reflect anything yet. Until the depth behind a surface can come from a ray cast backwards, give such shaders a ray tracing path with `#if defined(RT)` (a fixed depth or a colour from the albedo).
 
 ## Derivatives in custom shaders (`dFdx`, `dFdy`, `fwidth`)
 

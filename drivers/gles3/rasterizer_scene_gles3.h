@@ -767,7 +767,7 @@ private:
 	RenderList render_list[RENDER_LIST_MAX];
 
 	struct LightmapGroupEntry {
-		uint32_t lightmap_id;
+		uint64_t lightmap_id;
 		uint32_t index;
 		_FORCE_INLINE_ bool operator<(const LightmapGroupEntry &p_other) const {
 			return lightmap_id == p_other.lightmap_id ? index < p_other.index : lightmap_id < p_other.lightmap_id;

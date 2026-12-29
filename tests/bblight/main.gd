@@ -51,7 +51,7 @@ extends Node3D
 #   --area=<energy>   a 1.5 x 1.5 m area light on the ceiling of the room (use with --nosun)
 #   --areasize=<m>    side of the --area light (default 1.5)
 #   --areadrop=<m>    distance of the --area light below the ceiling (default 0.05; the SDF shadow test of the light cache needs more than a cell)
-#   --spot=<energy>   a tilted spot light (-60 degrees down, 30 degrees around, 45 degree cone) in the room
+#   --spot=<energy>   a spot light in the room (default: tilted 30 degrees, 45 degree cone); --spotpos=x,y,z --spotcone=<deg> --spottilt=<deg, 0 = down> --spotrange=<m> --spotshadow=0|1
 #   --noambient       no ambient and reflected light from the sky (the sun disc in the sky still lights a dark room from all sides)
 #   --sunlightonly    the sun does not draw its disc into the sky (the disc counts as a second light for SDFGI, a path tracer does not see it twice)
 #   --nogi            SDFGI off: only the direct light of the raster renderer and the ambient light (the part of a picture that GI does not touch)
@@ -79,6 +79,11 @@ var area_drop := 0.05
 var nogi := false
 var noambient := false
 var spot_energy := 0.0
+var spot_pos := Vector3.INF
+var spot_cone := 45.0
+var spot_tilt := 30.0
+var spot_range := 0.0
+var spot_shadow := true
 var sunlightonly := false
 
 func _box(pos: Vector3, size: Vector3, col: Color) -> void:
@@ -141,6 +146,8 @@ func _ready() -> void:
 	var pt := -1
 	var pt_samples := 16
 	var sky_scale := 1.0
+	var mincell := 0.2
+	var casc := 3
 	var dumpenv := false
 	var debugdraw := ""
 	var auto := 0
@@ -225,6 +232,10 @@ func _ready() -> void:
 			auto = int(a.substr(7))
 		elif a.begins_with("--sky="):
 			sky_scale = float(a.substr(6))
+		elif a.begins_with("--mincell="):
+			mincell = float(a.substr(10))
+		elif a.begins_with("--casc="):
+			casc = int(a.substr(7))
 		elif a.begins_with("--debugdraw="):
 			debugdraw = a.substr(12)
 		elif a == "--dumpenv":
@@ -244,6 +255,17 @@ func _ready() -> void:
 			area_drop = float(a.substr(11))
 		elif a == "--nogi":
 			nogi = true
+		elif a.begins_with("--spotpos="):
+			var sp := a.substr(10).split_floats(",")
+			spot_pos = Vector3(sp[0], sp[1], sp[2])
+		elif a.begins_with("--spotcone="):
+			spot_cone = float(a.substr(11))
+		elif a.begins_with("--spottilt="):
+			spot_tilt = float(a.substr(11))
+		elif a.begins_with("--spotrange="):
+			spot_range = float(a.substr(12))
+		elif a.begins_with("--spotshadow="):
+			spot_shadow = int(a.substr(13)) != 0
 		elif a.begins_with("--spot="):
 			spot_energy = float(a.substr(7))
 		elif a == "--noambient":
@@ -286,7 +308,8 @@ func _ready() -> void:
 	if noambient:
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
-	env.sdfgi_cascades = 3
+	env.sdfgi_cascades = casc
+	env.sdfgi_min_cell_size = mincell
 	env.sdfgi_use_occlusion = false
 	env.sdfgi_bounce_feedback = bouncefb
 	if pt >= 0:
@@ -336,14 +359,14 @@ func _ready() -> void:
 		lamp.shadow_enabled = true
 		add_child(lamp)
 	if spot_energy > 0.0:
-		# A tilted spot light (the cone must follow the world direction, not the stretched one of the cascades).
+		# A spot light: default tilted 60 degrees (the cone must follow the world direction, not the stretched one of the cascades); --spotpos, --spotcone, --spottilt (0 = straight down), --spotrange, --spotshadow.
 		var spot := SpotLight3D.new()
-		spot.position = Vector3(w * 0.25, h - 0.6, -w * 0.25)
-		spot.rotation_degrees = Vector3(-60, 30, 0)
-		spot.spot_angle = 45.0
-		spot.spot_range = w * 1.5
+		spot.position = spot_pos if spot_pos != Vector3.INF else Vector3(w * 0.25, h - 0.6, -w * 0.25)
+		spot.rotation_degrees = Vector3(-90.0 + spot_tilt, 30 if spot_tilt > 0.0 else 0.0, 0)
+		spot.spot_angle = spot_cone
+		spot.spot_range = spot_range if spot_range > 0.0 else w * 1.5
 		spot.light_energy = spot_energy
-		spot.shadow_enabled = true
+		spot.shadow_enabled = spot_shadow
 		add_child(spot)
 	if area_energy > 0.0:
 		var area := AreaLight3D.new()
@@ -525,6 +548,7 @@ func _ready() -> void:
 	var sum := 0.0
 	var sum_lin := 0.0
 	var rgb := Vector3.ZERO
+	var rgb_lin := Vector3.ZERO
 	for y in 18:
 		for x in 32:
 			var col: Color = small.get_pixel(x, y)
@@ -532,7 +556,10 @@ func _ready() -> void:
 			var lin := col.srgb_to_linear()
 			sum_lin += lin.r * 0.2126 + lin.g * 0.7152 + lin.b * 0.0722
 			rgb += Vector3(col.r, col.g, col.b)
+			rgb_lin += Vector3(lin.r, lin.g, lin.b)
 	rgb /= 32.0 * 18.0
+	rgb_lin /= 32.0 * 18.0
+	print("MEAN_RGB_LIN ", snappedf(rgb_lin.x, 0.00001), " ", snappedf(rgb_lin.y, 0.00001), " ", snappedf(rgb_lin.z, 0.00001))
 	print("MEAN_RGB ", snappedf(rgb.x, 0.0001), " ", snappedf(rgb.y, 0.0001), " ", snappedf(rgb.z, 0.0001))
 	# MEAN_LUMA averages the encoded (sRGB) picture values, MEAN_LUMA_LIN the linear light: use the linear one to compare how much light two renderers give.
 	print("MEAN_LUMA_LIN ", snappedf(sum_lin / (32.0 * 18.0), 0.00001))

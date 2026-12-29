@@ -1168,6 +1168,39 @@ vec3 encode24(vec3 v) {
 }
 #endif // MODE_RENDER_NORMAL_ROUGHNESS
 
+#if defined(LIGHT_BACKLIGHT_USED) && defined(TRANSLUCENT_AMBIENT) && !defined(MODE_UNSHADED)
+#define TRANSLUCENT_AMBIENT_USED
+// Godot-Noa: ambient light of the environment (colour or sky) that arrives from the direction p_normal points to. The back of a translucent surface
+// (BACKLIGHT) gets the ambient light of the other hemisphere, see rendering/shading/translucent_ambient/enabled.
+vec3 translucent_environment_ambient(in SceneData scene_data, vec3 p_normal) {
+	vec3 ambient = vec3(0.0);
+	if (bool(scene_data.flags & SCENE_DATA_FLAGS_USE_AMBIENT_LIGHT)) {
+		ambient = scene_data.ambient_light_color_energy.rgb;
+
+		if (bool(scene_data.flags & SCENE_DATA_FLAGS_USE_AMBIENT_CUBEMAP)) {
+			vec3 ambient_dir = scene_data.radiance_inverse_xform * p_normal;
+#ifdef USE_RADIANCE_OCTMAP_ARRAY
+			float ambient_lod = vec3_to_oct_lod(dFdx(ambient_dir), dFdy(ambient_dir), scene_data_block.data.radiance_pixel_size);
+			vec2 ambient_uv = vec3_to_oct_with_border(ambient_dir, vec2(scene_data_block.data.radiance_border_size, 1.0 - scene_data_block.data.radiance_border_size * 2.0));
+			vec3 cubemap_ambient = textureLod(sampler2DArray(radiance_octmap, DEFAULT_SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3(ambient_uv, MAX_ROUGHNESS_LOD), ambient_lod).rgb;
+#else
+			vec2 ambient_uv = vec3_to_oct_with_border(ambient_dir, vec2(scene_data_block.data.radiance_border_size, 1.0 - scene_data_block.data.radiance_border_size * 2.0));
+			vec3 cubemap_ambient = textureLod(sampler2D(radiance_octmap, DEFAULT_SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), ambient_uv, MAX_ROUGHNESS_LOD).rgb;
+#endif // USE_RADIANCE_OCTMAP_ARRAY
+			cubemap_ambient *= scene_data.IBL_exposure_normalization;
+			ambient = mix(ambient, cubemap_ambient * scene_data.ambient_light_color_energy.a, scene_data.ambient_color_sky_mix);
+		}
+	}
+	return ambient;
+}
+
+// The part of the ambient light of the back that gets through: BACKLIGHT is the tint, and what the surface reflects is kept out so that reflected plus
+// transmitted light stays below the light that arrives (the caller multiplies by the albedo afterwards).
+vec3 translucent_ambient_transmit(vec3 p_backlight, vec3 p_albedo) {
+	return min(p_backlight, (vec3(1.0) - p_albedo) / max(p_albedo, vec3(0.001)));
+}
+#endif
+
 void fragment_shader(in SceneData scene_data) {
 	uint instance_index = sc_multimesh() ? draw_call.instance_index : instance_index_interp;
 
@@ -1694,6 +1727,9 @@ void fragment_shader(in SceneData scene_data) {
 	vec3 indirect_specular_light = vec3(0.0, 0.0, 0.0);
 	vec3 diffuse_light = vec3(0.0, 0.0, 0.0);
 	vec3 ambient_light = vec3(0.0, 0.0, 0.0);
+#ifdef TRANSLUCENT_AMBIENT_USED
+	vec3 ambient_back = vec3(0.0); // Godot-Noa: ambient and GI light that arrives at the back of the surface.
+#endif
 #ifdef SPECULAR_OCCLUSION_RELATIVE
 	float environment_ambient_luminance = 0.0; // Godot-Noa: ambient light of the environment before GI and occlusion.
 #endif
@@ -1781,8 +1817,14 @@ void fragment_shader(in SceneData scene_data) {
 		}
 	}
 #endif // USE_LIGHTMAP
+#ifdef TRANSLUCENT_AMBIENT_USED
+	ambient_back = translucent_environment_ambient(scene_data, -indirect_normal);
+#endif
 #if defined(CUSTOM_IRRADIANCE_USED)
 	ambient_light = mix(ambient_light, custom_irradiance.rgb, custom_irradiance.a);
+#ifdef TRANSLUCENT_AMBIENT_USED
+	ambient_back = mix(ambient_back, custom_irradiance.rgb, custom_irradiance.a);
+#endif
 #endif
 #ifdef SPECULAR_OCCLUSION_RELATIVE
 	environment_ambient_luminance = dot(ambient_light, vec3(0.3, 0.59, 0.11));
@@ -1855,6 +1897,21 @@ void fragment_shader(in SceneData scene_data) {
 								 c[2] * lightmap_captures.data[index].sh[7].rgb * wnormal.x * wnormal.z +
 								 c[4] * lightmap_captures.data[index].sh[8].rgb * (wnormal.x * wnormal.x - wnormal.y * wnormal.y)) *
 				scene_data.IBL_exposure_normalization;
+#ifdef TRANSLUCENT_AMBIENT_USED
+		{
+			vec3 wnormal_back = -wnormal;
+			ambient_back += (c[0] * lightmap_captures.data[index].sh[0].rgb +
+									c[1] * lightmap_captures.data[index].sh[1].rgb * wnormal_back.y +
+									c[1] * lightmap_captures.data[index].sh[2].rgb * wnormal_back.z +
+									c[1] * lightmap_captures.data[index].sh[3].rgb * wnormal_back.x +
+									c[2] * lightmap_captures.data[index].sh[4].rgb * wnormal_back.x * wnormal_back.y +
+									c[2] * lightmap_captures.data[index].sh[5].rgb * wnormal_back.y * wnormal_back.z +
+									c[3] * lightmap_captures.data[index].sh[6].rgb * (3.0 * wnormal_back.z * wnormal_back.z - 1.0) +
+									c[2] * lightmap_captures.data[index].sh[7].rgb * wnormal_back.x * wnormal_back.z +
+									c[4] * lightmap_captures.data[index].sh[8].rgb * (wnormal_back.x * wnormal_back.x - wnormal_back.y * wnormal_back.y)) *
+					scene_data.IBL_exposure_normalization;
+		}
+#endif
 
 	} else if (bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP)) { // has actual lightmap
 		bool uses_sh = bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_SH_LIGHTMAP);
@@ -1893,6 +1950,15 @@ void fragment_shader(in SceneData scene_data) {
 			sh_light += lm_light_l0 * lm_light_l1p1 * n.x * 4.0;
 			sh_light *= lightmaps.data[ofs].exposure_normalization;
 			ambient_light += sh_light;
+#ifdef TRANSLUCENT_AMBIENT_USED
+			{
+				vec3 sh_back = lm_light_l0;
+				sh_back -= lm_light_l0 * lm_light_l1n1 * n.y * 4.0;
+				sh_back -= lm_light_l0 * lm_light_l1_0 * n.z * 4.0;
+				sh_back -= lm_light_l0 * lm_light_l1p1 * n.x * 4.0;
+				ambient_back += max(sh_back, vec3(0.0)) * lightmaps.data[ofs].exposure_normalization;
+			}
+#endif
 
 			if (sc_use_lightmap_specular()) {
 				// fake specular light to create some direct light specular lobes for directional lightmaps.
@@ -2026,6 +2092,28 @@ void fragment_shader(in SceneData scene_data) {
 				}
 			}
 
+#ifdef TRANSLUCENT_AMBIENT_USED
+			{
+				// Godot-Noa: the same lookup for the other hemisphere (diffuse only).
+				vec3 back_normal = -cam_normal;
+				vec3 back_reflection = -cam_reflection;
+				vec3 diffuse_back, specular_back;
+				float blend_back;
+				sdfgi_process(cascade, cascade_pos, cam_pos, back_normal, back_reflection, false, roughness, diffuse_back, specular_back, blend_back);
+				if (blend_back > 0.0) {
+					if (cascade == sdfgi.max_cascades - 1) {
+						diffuse_back = mix(diffuse_back, ambient_back, blend_back);
+					} else {
+						vec3 diffuse_back2, specular_back2;
+						float blend_back2;
+						vec3 cascade_pos2 = (cam_pos - sdfgi.cascades[cascade + 1].position) * sdfgi.cascades[cascade + 1].to_probe;
+						sdfgi_process(cascade + 1, cascade_pos2, cam_pos, back_normal, back_reflection, false, roughness, diffuse_back2, specular_back2, blend_back2);
+						diffuse_back = mix(diffuse_back, diffuse_back2, blend_back);
+					}
+				}
+				ambient_back = diffuse_back;
+			}
+#endif
 			ambient_light = diffuse;
 			if (use_specular) {
 				indirect_specular_light = specular;
@@ -2046,6 +2134,26 @@ void fragment_shader(in SceneData scene_data) {
 		vec3 bitangent = normalize(cross(tangent, cam_normal));
 		mat3 normal_mat = mat3(tangent, bitangent, cam_normal);
 
+#ifdef TRANSLUCENT_AMBIENT_USED
+		{
+			// Godot-Noa: the diffuse cone lookup for the other hemisphere.
+			vec3 back_normal = -cam_normal;
+			vec3 back_tangent = normalize(cross(v0, back_normal));
+			vec3 back_bitangent = normalize(cross(back_tangent, back_normal));
+			mat3 back_normal_mat = mat3(back_tangent, back_bitangent, back_normal);
+			vec4 back_amb_accum = vec4(0.0);
+			vec4 back_spec_accum = vec4(0.0);
+			vec3 back_specular_unused = vec3(0.0);
+			voxel_gi_compute(index1, cam_pos, back_normal, -ref_vec, back_normal_mat, roughness * roughness, ambient_back, back_specular_unused, back_spec_accum, back_amb_accum);
+			uint back_index2 = instances.data[instance_index].gi_offset >> 16;
+			if (back_index2 != 0xFFFF) {
+				voxel_gi_compute(back_index2, cam_pos, back_normal, -ref_vec, back_normal_mat, roughness * roughness, ambient_back, back_specular_unused, back_spec_accum, back_amb_accum);
+			}
+			if (back_amb_accum.a > 0.0) {
+				ambient_back = back_amb_accum.rgb / back_amb_accum.a;
+			}
+		}
+#endif
 		vec4 amb_accum = vec4(0.0);
 		vec4 spec_accum = vec4(0.0);
 		voxel_gi_compute(index1, cam_pos, cam_normal, ref_vec, normal_mat, roughness * roughness, ambient_light, indirect_specular_light, spec_accum, amb_accum);
@@ -2110,6 +2218,15 @@ void fragment_shader(in SceneData scene_data) {
 #endif // USE_MULTIVIEW
 
 		ambient_light = mix(ambient_light, buffer_ambient.rgb, buffer_ambient.a);
+#ifdef TRANSLUCENT_AMBIENT_USED
+		// Godot-Noa: the GI pass also looked the light up for the flipped normal (gi.glsl). Where the GI covers the pixel, that stands in for the back, so that the sky does not shine into rooms.
+#ifdef USE_MULTIVIEW
+		vec4 buffer_ambient_back = textureLod(sampler2DArray(ambient_back_buffer, SAMPLER_LINEAR_CLAMP), vec3(coord, ViewIndex), 0.0);
+#else
+		vec4 buffer_ambient_back = textureLod(sampler2D(ambient_back_buffer, SAMPLER_LINEAR_CLAMP), coord, 0.0);
+#endif
+		ambient_back = mix(ambient_back, buffer_ambient_back.rgb, buffer_ambient_back.a);
+#endif
 		indirect_specular_light = mix(indirect_specular_light, buffer_reflection.rgb, buffer_reflection.a);
 	}
 #endif // !USE_LIGHTMAP
@@ -2221,6 +2338,9 @@ void fragment_shader(in SceneData scene_data) {
 #if !defined(USE_LIGHTMAP)
 		if (ambient_accum.a > 0.0) {
 			ambient_light = ambient_accum.rgb;
+#ifdef TRANSLUCENT_AMBIENT_USED
+			ambient_back = ambient_accum.rgb; // The probe only holds the front value; it stands in for the back so that the sky does not shine into interiors.
+#endif
 		}
 #endif
 	}
@@ -2290,6 +2410,10 @@ void fragment_shader(in SceneData scene_data) {
 		indirect_specular_light *= specular_occlusion;
 #endif // BENT_NORMAL_MAP_USED
 #endif // SPECULAR_OCCLUSION_DISABLED
+#ifdef TRANSLUCENT_AMBIENT_USED
+		// Godot-Noa: ambient and GI light from behind, tinted by BACKLIGHT and the albedo (applied below), without the occlusion of the front.
+		ambient_light += ambient_back * translucent_ambient_transmit(vec3(backlight), albedo.rgb);
+#endif
 		ambient_light *= albedo.rgb;
 
 		if (bool(implementation_data.ss_effects_flags & SCREEN_SPACE_EFFECTS_FLAGS_USE_SSIL)) {

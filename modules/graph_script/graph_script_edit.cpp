@@ -401,6 +401,106 @@ bool GraphScriptEdit::plan_insert_before(const String &p_source, const GraphScri
 	return true;
 }
 
+bool GraphScriptEdit::plan_insert_at_output(const String &p_source, const GraphScriptFunction &p_function, int p_node, int p_port, const String &p_snippet, GraphScriptChange &r_change, String &r_error) {
+	const int index = p_function.find_node(p_node);
+	if (index < 0 || p_port < 0 || p_port >= p_function.nodes[index].outputs.size() || !p_function.nodes[index].outputs[p_port].exec) {
+		r_error = TTR("The graph is out of date.");
+		return false;
+	}
+	if (is_blank(p_snippet)) {
+		r_error = TTR("There is nothing to add.");
+		return false;
+	}
+	const GraphScriptNode &node = p_function.nodes[index];
+	const String port_name = node.outputs[p_port].name;
+
+	if (node.kind == GraphScriptNode::KIND_ENTRY) {
+		for (const GraphScriptNode &n : p_function.nodes) {
+			if (n.kind == GraphScriptNode::KIND_STATEMENT && n.range.is_valid()) {
+				return plan_insert_before(p_source, n, p_snippet, r_change, r_error);
+			}
+		}
+		r_error = TTR("There is no place to add code here.");
+		return false;
+	}
+	if (node.kind != GraphScriptNode::KIND_STATEMENT || !node.range.is_valid()) {
+		r_error = TTR("New statements can only be added after another statement.");
+		return false;
+	}
+	int exec_outputs = 0;
+	for (const GraphScriptPort &out : node.outputs) {
+		if (out.exec) {
+			exec_outputs++;
+		}
+	}
+	if (port_name == "Next" || port_name == "Done" || exec_outputs == 1) {
+		return plan_insert_after(p_source, node, p_snippet, r_change, r_error);
+	}
+
+	// A branch: in front of its first statement.
+	const Vector<String> lines = split_lines(p_source);
+	int first_id = -1;
+	for (const GraphScriptEdge &e : p_function.edges) {
+		if (e.exec && e.from_node == p_node && e.from_port == p_port) {
+			first_id = e.to_node;
+			break;
+		}
+	}
+	const int first_index = first_id >= 0 ? p_function.find_node(first_id) : -1;
+	if (first_index >= 0) {
+		const GraphScriptNode &first = p_function.nodes[first_index];
+		if (first.kind != GraphScriptNode::KIND_STATEMENT || !first.range.is_valid() || first.range.end_line > lines.size()) {
+			r_error = TTR("There is no place to add code here.");
+			return false;
+		}
+		const GraphScriptRange &fr = first.range;
+		if (lines[fr.start_line - 1].substr(MIN(lines[fr.start_line - 1].length(), fr.start_column - 1)).begins_with("elif")) {
+			r_error = TTR("This branch continues with an elif. Add the statement inside the True or False branch of that elif.");
+			return false;
+		}
+		// A branch that only has `pass` gets the new statements instead of it.
+		bool has_next = false;
+		for (const GraphScriptEdge &e : p_function.edges) {
+			has_next = has_next || (e.exec && e.from_node == first_id);
+		}
+		if (first.title == "Pass" && !has_next && fr.start_line == fr.end_line && leading_is_free(lines[fr.start_line - 1], fr.start_column - 1) && trailing_is_free(lines[fr.end_line - 1], fr.end_column - 1) && lines[fr.start_line - 1].substr(fr.start_column - 1, fr.end_column - fr.start_column) == "pass") {
+			const String indent = leading_whitespace(lines[fr.start_line - 1]);
+			const String block = build_block(p_source, indent, p_snippet);
+			return plan_replace(p_source, fr, block.substr(indent.length()), r_change, r_error);
+		}
+		return plan_insert_before(p_source, first, p_snippet, r_change, r_error);
+	}
+
+	// An empty False branch: there is no else yet. It is created behind the if.
+	if (port_name != "False" || node.title != "If") {
+		r_error = TTR("There is no statement in that branch to put it in front of. Add one in the code first.");
+		return false;
+	}
+	const GraphScriptRange &r = node.range;
+	if (r.end_line > lines.size() || !leading_is_free(lines[r.start_line - 1], r.start_column - 1) || !trailing_is_free(lines[r.end_line - 1], r.end_column - 1)) {
+		r_error = TTR("This statement shares its line with other code. Edit it in the code.");
+		return false;
+	}
+	const String indent = leading_whitespace(lines[r.start_line - 1]);
+	String text;
+	if (p_snippet.strip_edges().begins_with("elif ")) {
+		text = build_block(p_source, indent, p_snippet);
+	} else {
+		text = indent + "else:\n" + build_block(p_source, indent + get_indent_unit(p_source), p_snippet);
+	}
+	r_change = GraphScriptChange();
+	if (r.end_line < lines.size()) {
+		r_change.start_line = r_change.end_line = r.end_line;
+		r_change.start_column = r_change.end_column = 0;
+		r_change.text = text + "\n";
+	} else {
+		r_change.start_line = r_change.end_line = r.end_line - 1;
+		r_change.start_column = r_change.end_column = lines[r.end_line - 1].length();
+		r_change.text = "\n" + text;
+	}
+	return true;
+}
+
 bool GraphScriptEdit::delete_statement(const String &p_source, const GraphScriptNode &p_node, GraphScriptChange &r_change, String &r_new_source, String &r_error) {
 	if (!plan_delete(p_source, p_node, false, r_change, r_error)) {
 		return false;
@@ -482,6 +582,29 @@ bool GraphScriptEdit::plan_insert_for_value(const String &p_source, const GraphS
 	}
 	r_error = TTR("This value is part of an expression. Store it in a variable in the code first, then use the variable.");
 	return false;
+}
+
+bool GraphScriptEdit::plan_set_input(const String &p_source, const GraphScriptFunction &p_function, int p_node, int p_port, const String &p_expression, GraphScriptChange &r_change, String &r_error) {
+	const int index = p_function.find_node(p_node);
+	if (index < 0 || p_port < 0 || p_port >= p_function.nodes[index].inputs.size()) {
+		r_error = TTR("The graph is out of date.");
+		return false;
+	}
+	const GraphScriptPort &port = p_function.nodes[index].inputs[p_port];
+	if (port.exec) {
+		r_error = TTR("Flow wires are changed by connecting the statement to its new place.");
+		return false;
+	}
+	if (!port.range.is_valid()) {
+		r_error = TTR("This input has no value in the code yet. Write it in the code first.");
+		return false;
+	}
+	const String expression = wrap_if_needed(p_expression);
+	if (expression.is_empty()) {
+		r_error = TTR("There is nothing to put into this input.");
+		return false;
+	}
+	return plan_replace(p_source, port.range, expression, r_change, r_error);
 }
 
 bool GraphScriptEdit::plan_disconnect(const String &p_source, const GraphScriptFunction &p_function, int p_to_node, int p_to_port, GraphScriptChange &r_change, String &r_error) {

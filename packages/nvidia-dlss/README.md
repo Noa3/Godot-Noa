@@ -36,7 +36,18 @@ Without `--accept-nvidia-license` the script prints what the license asks and st
    `rendering/scaling_3d/plugin` to `dlss`. Set the scale, for example `0.67`.
 3. In your game, offer the setting only if `UpscalerRegistry.get_available_plugin_names()` contains `"dlss"`.
    On other GPUs (or if the driver is too old) the package reports itself as not available and the engine uses FSR 2.
-4. Optional: `rendering/scaling_3d/dlss/project_id` is the id NGX stores its per-game data under. It must look like a GUID.
+4. Optional settings (all are plain project settings; set them in `project.godot`):
+   * `rendering/scaling_3d/dlss/render_preset`: the DLSS Super Resolution model, one of `default`, `J`, `K`, `L`, `M`. Default `K`.
+     `default` lets NGX choose, which for Performance (0.5) and Ultra Performance (0.33) means the newest models M and L. On the first
+     RTX 5090 run those two gave a black picture, so the package asks for K unless you set another one. Changing it at run time makes
+     DLSS create a new feature.
+   * `rendering/scaling_3d/dlss/rr_render_preset`: the same for Ray Reconstruction, one of `default`, `D`, `E`, `F`. Default `D`.
+   * `rendering/scaling_3d/dlss/ray_reconstruction`: `false` by default. Ray Reconstruction is not reported as available until you set
+     this to `true`, because it has not been shown to work yet (see "What is checked"). With it off, path tracing uses the engine's own
+     denoiser and DLSS Super Resolution.
+   * `rendering/scaling_3d/dlss/log_level`: `0` off (default), `1` NGX's own log lines go to the console (prefixed `NGX:`), `2` verbose.
+     Read when the game starts.
+   * `rendering/scaling_3d/dlss/project_id` is the id NGX stores its per-game data under. It must look like a GUID.
    If it is empty, a stable id is made from the project name.
 
 ## Ray Reconstruction
@@ -44,10 +55,15 @@ Without `--accept-nvidia-license` the script prints what the license asks and st
 With path tracing on and the environment's denoiser set to *DLSS Ray Reconstruction*, the renderer hands the package the
 guide buffers (diffuse and specular albedo, normals with roughness, specular motion vectors) and the package runs DLSS
 Ray Reconstruction instead of Super Resolution: it denoises and upscales in one step. The package reports
-`FEATURE_RAY_RECONSTRUCTION` only if NGX says it is available on this GPU and driver. Without it (or with another upscaler)
-the engine's own denoiser runs, as before.
+`FEATURE_RAY_RECONSTRUCTION` only if NGX says it is available on this GPU and driver **and** you set
+`rendering/scaling_3d/dlss/ray_reconstruction` to `true`. **Ray Reconstruction does not work yet** (black picture on the first
+RTX 5090 run), so it is off by default. Without it (or with another upscaler) the engine's own denoiser runs, as before.
+To find out why, run the check (`tools/godot-noa/dlss_package_check.sh`, phase `rr`): it writes every input of DLSS as a picture
+with its value range (`UPSCALER DUMP` lines, see `docs/godot-noa/UPSCALER_PACKAGES.md`) and lists NGX's requested Vulkan
+extensions against the enabled ones. `--validation` runs it with the Vulkan validation layers, `--dev-runtime` installs NVIDIA's
+development libraries (more logging, a debug overlay on Ctrl+Alt+F12).
 
-Only Forward+ is supported. The scale you set is rounded to a size DLSS supports (`UpscalerPlugin._get_render_size`).
+Only Forward+ is supported. The scale you set is rounded to the size of the nearest DLSS quality mode (about 0.33, 0.5, 0.58, 0.67, 0.77 or 1.0): DLSS wants exactly that size when it creates its feature, and Ray Reconstruction has no dynamic resolution (`UpscalerPlugin._get_render_size`).
 
 ## Before you ship (NVIDIA's license)
 
@@ -65,10 +81,14 @@ This is a summary, not legal advice. Read the license.
 
 * Compiles and links against NGX SDK `310.9.16` and godot-cpp (4.8 bindings) with this engine's API dump.
 * The extension loads at the servers level, registers, and reports itself as not available on a GPU without NVIDIA's driver (checked on lavapipe).
-* **Untested on real hardware** (it needs an NVIDIA RTX GPU): whether NGX starts, whether the Vulkan extensions it asks for are enough,
-  the picture, the output image layout, motion vector sign and scale, jitter sign, and everything about Ray Reconstruction (it needs
-  the path traced renderer, so it has not run anywhere).
+* **Run on an RTX 5090** (driver 620.85, Vulkan 1.4): the package builds, registers, NGX starts, both features are created.
+  Super Resolution gives a clean picture at every scale from 0.33 to 1.0 with model preset K (the default model of the 0.5 and 0.33
+  modes, presets M and L, gave a black picture, so the package asks for K). Ray Reconstruction gave a black picture at every scale
+  tried and every preset; it is switched off by default until that is solved.
+* **Untested on real hardware**: motion vector sign and scale and jitter sign beyond "the picture looks right", and everything
+  about Ray Reconstruction beyond "the feature is created".
 * To check it on an NVIDIA machine run `tools/godot-noa/dlss_package_check.sh <editor> --accept-nvidia-license`. It builds the package into
-  `packages/nvidia-dlss/build/pc_test`, runs Super Resolution and Ray Reconstruction on a test scene, prints `CHECK ... PASS|FAIL` lines
-  and saves pictures to look at.
+  `packages/nvidia-dlss/build/pc_test` and runs three phases on a 1080p test scene: Super Resolution at every scale, every model
+  preset at 0.5 and 0.33, and path tracing with Ray Reconstruction. It prints `CHECK ... PASS|FAIL` and `INFO` lines, saves the
+  pictures and NGX's own log (`ngx_<phase>.log`).
 * Windows and Frame Generation are not done.

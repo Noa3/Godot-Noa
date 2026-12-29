@@ -32,14 +32,19 @@
 
 #include "../graph_script_edit.h"
 #include "../graph_script_model.h"
+#include "../graph_script_nodes.h"
 
+#include "core/math/vector2i.h"
 #include "core/variant/dictionary.h"
 #include "scene/gui/box_container.h"
+
+#include "modules/modules_enabled.gen.h"
 
 class Button;
 class CheckBox;
 class ConfirmationDialog;
 class GraphScriptAddDialog;
+class GraphSearchPopup;
 class GraphEdit;
 class GridContainer;
 class ItemList;
@@ -123,11 +128,24 @@ class GraphScriptView : public VBoxContainer {
 	Label *new_info_label = nullptr;
 	Label *new_error_label = nullptr;
 	GraphScriptAddDialog *add_dialog = nullptr;
+#ifdef MODULE_VISUAL_SHADER_ENABLED
+	// The quick search popup of the graph editors (from the visual shader module) is the Add
+	// menu when it is built in; the dialog above is the fallback without it.
+	GraphSearchPopup *search_popup = nullptr;
+	Vector<GraphScriptNodeEntry> menu_entries; // What the popup was filled with; its ids index this.
+	void _popup_chosen(int p_id);
+#endif
+	void _popup_add_menu(const Vector<GraphScriptNodeEntry> &p_entries, const String &p_title, const Point2i &p_screen_position);
 	// Set when the Add menu was opened by pulling a wire into empty space: the node the wire
 	// came from. Value wires insert a statement that uses the value, flow wires insert after
 	// the statement.
 	int add_from_node = -1;
+	int add_from_port = -1; // The output of add_from_node a flow wire came from.
 	bool add_from_flow = false;
+	// Set when the menu was opened by pulling a wire out of an input: the input that gets the
+	// chosen value.
+	int add_to_node = -1;
+	int add_to_port = -1;
 	ConfirmationDialog *code_dialog = nullptr;
 	TextEdit *code_edit = nullptr;
 	Timer *refresh_timer = nullptr;
@@ -181,6 +199,8 @@ class GraphScriptView : public VBoxContainer {
 	void _new_confirmed();
 	void _add_picked(const String &p_code, bool p_custom);
 	void _add_for_wire(int p_node, int p_port);
+	void _connection_from_empty(const StringName &p_to, int p_to_port, const Vector2 &p_position);
+	void _add_for_input(int p_node, int p_port);
 	void _insert_code(const String &p_code);
 	void _undo();
 	void _redo();

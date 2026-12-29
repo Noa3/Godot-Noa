@@ -1,6 +1,7 @@
 def can_build(env, platform):
     # The map is read by 3D materials and written by compute shaders; the CPU fallback also runs without them.
-    return not env["disable_3d"]
+    # It uses Texture2DRD, which only exists in builds with a RenderingDevice (not the web platform).
+    return not env["disable_3d"] and env["rendering_device"]
 
 
 def can_disable_if_unused():

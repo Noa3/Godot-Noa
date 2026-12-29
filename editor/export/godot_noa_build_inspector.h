@@ -112,6 +112,9 @@ public:
 		Kind kind = KIND_UNKNOWN;
 		int64_t file_size = 0;
 		int64_t engine_size = 0; // Everything that is not game data: the program, libraries, platform files.
+		int64_t pack_size = 0; // The size of the opened file alone (the pack or the archive).
+		int64_t separate_program_size = 0; // Program and platform files next to the opened file (Options::program_files), counted in file_size.
+		Vector<String> separate_program_files;
 		int pack_version = 0; // 0 if there is no pack.
 		bool pack_directory_encrypted = false;
 		bool project_info = false; // The project was available to find sources and users.
@@ -121,6 +124,7 @@ public:
 		int game_file_count() const;
 		int64_t game_stored() const;
 		int64_t game_unpacked() const;
+		String size_summary() const; // "<pack> + <program> = <total>" where the program is a separate file, else the total.
 	};
 
 	struct Options {

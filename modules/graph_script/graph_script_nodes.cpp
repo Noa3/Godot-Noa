@@ -204,6 +204,55 @@ String GraphScriptNodes::get_placeholder(const String &p_type) {
 	return "null";
 }
 
+bool GraphScriptNodes::make_value_entry(const GraphScriptNodeEntry &p_entry, const String &p_wanted_type, GraphScriptNodeEntry &r_entry) {
+	if (p_entry.custom || p_entry.signature.is_empty() || !p_entry.value_template.is_empty()) {
+		return false;
+	}
+	String expression;
+	String type;
+	if (p_entry.signature.contains_char('(')) {
+		// A function or method: `name(a: int) -> float`.
+		const int arrow = p_entry.signature.rfind(" -> ");
+		if (arrow >= 0) {
+			type = p_entry.signature.substr(arrow + 4).strip_edges();
+			if (type == "void") {
+				return false;
+			}
+		} else if (p_entry.engine) {
+			return false; // The class database writes a return type for everything that returns.
+		}
+		expression = p_entry.code;
+		if (expression.begins_with("var ")) {
+			// "var child = get_child(0)": only the call is the value.
+			const int equals = expression.find(" = ");
+			if (equals < 0) {
+				return false;
+			}
+			expression = expression.substr(equals + 3);
+		}
+	} else {
+		// A variable or property: `health: int`, the code is `health = 100`.
+		const int colon = p_entry.signature.find(": ");
+		if (colon >= 0) {
+			type = p_entry.signature.substr(colon + 2).strip_edges();
+		}
+		const int equals = p_entry.code.find(" = ");
+		expression = equals >= 0 ? p_entry.code.substr(0, equals) : p_entry.code;
+	}
+	expression = expression.strip_edges();
+	if (expression.is_empty() || expression.contains_char('\n') || !types_compatible(p_wanted_type, type)) {
+		return false;
+	}
+	r_entry = p_entry;
+	r_entry.code = expression;
+	r_entry.value_template = String();
+	if (!p_entry.signature.contains_char('(')) {
+		r_entry.name = expression;
+		r_entry.description = vformat(TTR("The value of %s."), expression);
+	}
+	return true;
+}
+
 void GraphScriptNodes::read_functions(const String &p_source, const String &p_prefix, bool p_static_only, const String &p_default_category, Vector<GraphScriptNodeEntry> &r_entries) {
 	GP parser;
 	parser.parse(p_source, "res://graph_script_nodes.gd", false);

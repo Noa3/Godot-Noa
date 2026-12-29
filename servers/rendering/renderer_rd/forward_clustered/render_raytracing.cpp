@@ -2447,6 +2447,7 @@ static void _fill_surface_geometry_data(
 	geom.uv_byte_offset = RT_OFFSET_NONE;
 	geom.uv2_byte_offset = RT_OFFSET_NONE;
 	geom.color_byte_offset = RT_OFFSET_NONE;
+	geom.custom_layout = RT_CUSTOM_LAYOUT_NONE;
 
 	if (surface_format & RSE::ARRAY_FORMAT_COLOR) {
 		geom.color_byte_offset = attrib_offset;
@@ -2465,6 +2466,7 @@ static void _fill_surface_geometry_data(
 		if (surface_format & (1ULL << (RSE::ARRAY_CUSTOM0 + ci))) {
 			uint32_t fmt = (surface_format >> fmt_shift[ci]) & RSE::ARRAY_FORMAT_CUSTOM_MASK;
 			const uint32_t fmtsize[RSE::ARRAY_CUSTOM_MAX] = { 4, 4, 4, 8, 4, 8, 12, 16 };
+			geom.custom_layout = (geom.custom_layout & ~(0xFFu << (8 * ci))) | (rt_pack_custom_layout_entry(attrib_offset, fmt) << (8 * ci));
 			attrib_offset += fmtsize[fmt];
 		}
 	}
@@ -3230,6 +3232,8 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 				uint32_t bindless_idx = 0;
 
 				if (tui.is_global) {
+					// Remember that this material read the global, so that setting it later captures the material again.
+					material_storage->global_shader_uniform_rt_use(tui.name, p_material_rid);
 					RID tex_rid = material_storage->global_shader_uniform_get_texture(tui.name);
 					if (tex_rid.is_valid()) {
 						RID rd_tex = ts->texture_get_rd_texture(tex_rid, tui.use_color);
@@ -4682,6 +4686,7 @@ void RTTlasBuilder::_add_procedural_instance(const Instance &p_inst, const Insta
 	geom.uv_byte_offset = RT_OFFSET_NONE;
 	geom.uv2_byte_offset = RT_OFFSET_NONE;
 	geom.color_byte_offset = RT_OFFSET_NONE;
+	geom.custom_layout = RT_CUSTOM_LAYOUT_NONE;
 	geom.aabb_size_x = (float)ps->culling_aabb.size.x;
 	geom.aabb_size_y = (float)ps->culling_aabb.size.y;
 	geom.aabb_size_z = (float)ps->culling_aabb.size.z;
@@ -6362,6 +6367,10 @@ void RenderRaytracing::_flag_not_ready(RSE::RenderingNotReadyReason p_reason) {
 		frame_not_ready_reasons = 0;
 	}
 	frame_not_ready_reasons.set_flag(p_reason);
+}
+
+uint32_t RenderRaytracing::get_pending_shader_count() const {
+	return SceneShaderRaytracing::get_singleton()->get_pending_shader_count();
 }
 
 BitField<RSE::RenderingNotReadyReason> RenderRaytracing::get_not_ready_reasons() const {

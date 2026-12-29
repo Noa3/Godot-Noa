@@ -465,6 +465,7 @@ public:
 		bool needs_full_any_hit = false; // Blend-transparent or alpha: per-HG any-hit for peel/scissor evaluation
 		bool uses_scene_depth = false; // Reads SCENE_DEPTH; gates the rt_scene_depth imageLoad
 		bool uses_instance_custom = false; // Gates the MultiMesh custom-data buffer read.
+		uint32_t uses_custom_attrib_mask = 0; // Bit n: reads vertex stream CUSTOMn; gates the attribute fetch.
 		bool uses_strand_hair = false; // render_mode rt_strand_hair: direct lights use the strand hair lobe (see raytracing_strand_hair_inc.glsl).
 		HashSet<StringName> strand_hair_uniforms; // Float/bool uniforms of the strand hair parameter contract that the shader declares.
 		bool is_procedural = false; // Uses intersection shader instead of triangle geometry
@@ -541,6 +542,8 @@ public:
 	bool is_hg_ready_in_bundle(uint32_t p_slot_index, uint32_t p_rt_flags) const;
 	uint32_t get_ready_version() const { return ready_version; }
 	bool is_compiling();
+	// Hit shaders that are known but not yet part of the live pipeline (largest over all pipeline variants).
+	uint32_t get_pending_shader_count();
 	void drain_completed_compiles();
 	void finalize_custom_shaders();
 

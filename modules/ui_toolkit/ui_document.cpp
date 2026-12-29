@@ -116,7 +116,7 @@ float PanelSettings::compute_scale(const Size2 &p_viewport_size) const {
 			// Unity blends on a logarithmic scale between the two axes.
 			const float lw = Math::log((double)MAX(sx, 0.0001f));
 			const float lh = Math::log((double)MAX(sy, 0.0001f));
-			return MAX(0.01f, (float)Math::exp(Math::lerp(lw, lh, (double)match)));
+			return MAX(0.01f, (float)Math::exp(Math::lerp((double)lw, (double)lh, (double)match)));
 		}
 	}
 }

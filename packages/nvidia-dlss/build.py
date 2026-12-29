@@ -35,11 +35,11 @@ NVIDIA RTX SDKs License:
     {NVIDIA_LICENSE_URL}
 In short (read the full text, this is not legal advice):
   * You may ship NVIDIA's runtime library only as part of your game, which must add its own functionality.
-  * Your game may only use it on systems with an NVIDIA GPU, and may not fall under an open-source licence for it.
+  * Your game may only use it on systems with an NVIDIA GPU, and may not fall under an open-source license for it.
   * The NVIDIA logo goes on your splash screen, in your about box and in your credits.
   * You tell NVIDIA before a commercial release.
   * NVIDIA may use screenshots of your game for marketing.
-Run again with --accept-nvidia-license if you have read and accept the licence.
+Run again with --accept-nvidia-license if you have read and accept the license.
 """
 
 
@@ -119,6 +119,12 @@ def main():
     parser.add_argument("--target", default="template_debug", choices=["template_debug", "template_release"])
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     parser.add_argument("--install", help="Copy the package into addons/nvidia_dlss of this Godot project.")
+    parser.add_argument(
+        "--dev-runtime",
+        action="store_true",
+        help="Install NVIDIA's development runtime libraries (lib/.../dev) instead of the release ones. They log more and "
+        "have a debug overlay (Ctrl+Alt+F12) that shows what DLSS receives. Never ship them.",
+    )
     args = parser.parse_args()
 
     if not sys.platform.startswith("linux"):
@@ -151,7 +157,7 @@ def main():
 
     # The runtime library NGX loads at run time. It is NVIDIA's; it only goes into your own game.
     bin_dir = os.path.join(HERE, "bin")
-    runtime_dir = os.path.join(sdk, "lib", "Linux_x86_64", "rel")
+    runtime_dir = os.path.join(sdk, "lib", "Linux_x86_64", "dev" if args.dev_runtime else "rel")
     if os.path.isdir(runtime_dir):
         for name in os.listdir(runtime_dir):
             if name.startswith(("libnvidia-ngx-dlss.so", "libnvidia-ngx-dlssd.so")):

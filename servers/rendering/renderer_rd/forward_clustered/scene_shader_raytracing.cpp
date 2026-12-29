@@ -618,6 +618,11 @@ bool SceneShaderRaytracing::_preprocess_shader(RID p_material, bool p_is_procedu
 	actions.usage_flag_pointers["SCENE_DEPTH"] = &uses_scene_depth;
 	bool uses_instance_custom = false;
 	actions.usage_flag_pointers["INSTANCE_CUSTOM"] = &uses_instance_custom;
+	bool uses_custom_attrib[4] = { false, false, false, false };
+	actions.usage_flag_pointers["CUSTOM0"] = &uses_custom_attrib[0];
+	actions.usage_flag_pointers["CUSTOM1"] = &uses_custom_attrib[1];
+	actions.usage_flag_pointers["CUSTOM2"] = &uses_custom_attrib[2];
+	actions.usage_flag_pointers["CUSTOM3"] = &uses_custom_attrib[3];
 	bool uses_strand_hair = false;
 	actions.render_mode_flags["rt_strand_hair"] = &uses_strand_hair;
 	bool unsupported_derivative_argument = false;
@@ -664,11 +669,24 @@ bool SceneShaderRaytracing::_preprocess_shader(RID p_material, bool p_is_procedu
 	if (unsupported_derivative_argument) {
 		WARN_PRINT(vformat("RT: shader %s calls dFdx, dFdy or fwidth on something other than VERTEX, UV or UV2; ray tracing returns a tiny constant (1e-6) for it. See \"Derivatives in custom shaders\" in RAYTRACING.md.", r_entry.label));
 	}
+	for (int ti = 0; ti < gen_code.texture_uniforms.size(); ti++) {
+		using Hint = ShaderLanguage::ShaderNode::Uniform::Hint;
+		const ShaderCompiler::GeneratedCode::Texture &tex = gen_code.texture_uniforms[ti];
+		if (tex.hint == Hint::HINT_SCREEN_TEXTURE || tex.hint == Hint::HINT_DEPTH_TEXTURE || tex.hint == Hint::HINT_NORMAL_ROUGHNESS_TEXTURE) {
+			RendererRD::MaterialStorage::ShaderData *shader_data = RendererRD::MaterialStorage::get_singleton()->material_get_shader_data(p_material);
+			WARN_PRINT_ONCE(vformat("RT: shader %s reads the screen, depth or normal-roughness texture ('%s'). Ray tracing gives it a placeholder, so effects built on it (water depth, refraction of the screen) look wrong or vanish. See \"Screen and depth textures\" in RAYTRACING.md.",
+					shader_data && !shader_data->path.is_empty() ? shader_data->path : String("(shader without a path)"), String(tex.name)));
+		}
+	}
 	r_entry.is_procedural = p_is_procedural;
 	r_entry.uses_alpha_clip = detected_alpha_clip;
 	r_entry.needs_full_any_hit = detected_alpha || blend_modei != RendererRD::MaterialStorage::ShaderData::BLEND_MODE_MIX;
 	r_entry.uses_scene_depth = uses_scene_depth;
 	r_entry.uses_instance_custom = uses_instance_custom;
+	r_entry.uses_custom_attrib_mask = 0;
+	for (int ci = 0; ci < 4; ci++) {
+		r_entry.uses_custom_attrib_mask |= uses_custom_attrib[ci] ? (1u << ci) : 0u;
+	}
 	r_entry.uses_strand_hair = uses_strand_hair && !p_is_procedural;
 	r_entry.strand_hair_uniforms.clear();
 	if (r_entry.uses_strand_hair) {
@@ -752,6 +770,22 @@ bool SceneShaderRaytracing::is_compiling() {
 		}
 	}
 	return false;
+}
+
+uint32_t SceneShaderRaytracing::get_pending_shader_count() {
+	uint32_t most = 0;
+	for (const KeyValue<uint32_t, PipelineBundle> &kv : pipeline_bundles) {
+		const PipelineBundle &b = kv.value;
+		uint32_t pending = 0;
+		for (uint32_t i = 1; i < b.per_hg_states.size(); i++) {
+			const bool live = i < b.live_ready_mask.size() && b.live_ready_mask[i];
+			if (!live && (b.per_hg_states[i] == HGState::Pending || b.per_hg_states[i] == HGState::Ready)) {
+				pending++;
+			}
+		}
+		most = MAX(most, pending);
+	}
+	return most;
 }
 
 RSE::PathtracingDenoiser SceneShaderRaytracing::get_effective_denoiser(RID p_environment) {
@@ -1365,6 +1399,11 @@ SceneShaderRaytracing::PipelineBuildTask *SceneShaderRaytracing::_make_pipeline_
 		}
 		if (entry.uses_instance_custom) {
 			tex_defines += "#define RT_USES_INSTANCE_CUSTOM\n";
+		}
+		for (int ci = 0; ci < 4; ci++) {
+			if (entry.uses_custom_attrib_mask & (1u << ci)) {
+				tex_defines += vformat("#define CUSTOM%d_USED\n", ci);
+			}
 		}
 
 		String vertex_function;

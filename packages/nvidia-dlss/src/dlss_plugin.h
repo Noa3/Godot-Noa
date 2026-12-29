@@ -57,6 +57,7 @@ class DLSSPlugin : public UpscalerPlugin {
 		bool reverse_depth = false;
 		bool has_exposure = false;
 		bool ray_reconstruction = false;
+		int preset = 0; // NGX model preset hint the feature was created with (0 = NGX's default)
 	};
 
 	struct Context {

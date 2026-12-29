@@ -788,6 +788,13 @@ vec4 fetch_normal_and_roughness(ivec2 pos) {
 	return normal_roughness;
 }
 
+// Godot-Noa: the pass for the back of translucent surfaces (bit 30 of bblight_steps) looks the light up for the flipped normal and leaves the reflection buffer alone.
+void store_reflection(ivec2 p_pos, vec4 p_light) {
+	if ((params.bblight_steps & 0x40000000u) == 0u) {
+		imageStore(reflection_buffer, p_pos, p_light);
+	}
+}
+
 void process_gi(ivec2 pos, vec3 vertex, inout vec4 ambient_light, inout vec4 reflection_light) {
 	vec4 normal_roughness = fetch_normal_and_roughness(pos);
 
@@ -804,6 +811,9 @@ void process_gi(ivec2 pos, vec3 vertex, inout vec4 ambient_light, inout vec4 ref
 		vec3 view = -normalize(mat3(scene_data.cam_transform) * (vertex - scene_data.eye_offset[gl_GlobalInvocationID.z].xyz));
 		vertex = mat3(scene_data.cam_transform) * vertex;
 		normal = normalize(mat3(scene_data.cam_transform) * normal);
+		if ((params.bblight_steps & 0x40000000u) != 0u) {
+			normal = -normal;
+		}
 		vec3 reflection = normalize(reflect(-view, normal));
 
 #ifdef USE_SDFGI
@@ -896,65 +906,65 @@ void main() {
 	}
 
 	imageStore(ambient_buffer, pos, ambient_light);
-	imageStore(reflection_buffer, pos, reflection_light);
+	store_reflection(pos, reflection_light);
 
 #ifdef USE_VRS
 	if (sc_use_vrs) {
 		if (vrs_x > 1) {
 			imageStore(ambient_buffer, pos + ivec2(1, 0), ambient_light);
-			imageStore(reflection_buffer, pos + ivec2(1, 0), reflection_light);
+			store_reflection(pos + ivec2(1, 0), reflection_light);
 		}
 
 		if (vrs_x > 2) {
 			imageStore(ambient_buffer, pos + ivec2(2, 0), ambient_light);
-			imageStore(reflection_buffer, pos + ivec2(2, 0), reflection_light);
+			store_reflection(pos + ivec2(2, 0), reflection_light);
 
 			imageStore(ambient_buffer, pos + ivec2(3, 0), ambient_light);
-			imageStore(reflection_buffer, pos + ivec2(3, 0), reflection_light);
+			store_reflection(pos + ivec2(3, 0), reflection_light);
 		}
 
 		if (vrs_y > 1) {
 			imageStore(ambient_buffer, pos + ivec2(0, 1), ambient_light);
-			imageStore(reflection_buffer, pos + ivec2(0, 1), reflection_light);
+			store_reflection(pos + ivec2(0, 1), reflection_light);
 		}
 
 		if (vrs_y > 1 && vrs_x > 1) {
 			imageStore(ambient_buffer, pos + ivec2(1, 1), ambient_light);
-			imageStore(reflection_buffer, pos + ivec2(1, 1), reflection_light);
+			store_reflection(pos + ivec2(1, 1), reflection_light);
 		}
 
 		if (vrs_y > 1 && vrs_x > 2) {
 			imageStore(ambient_buffer, pos + ivec2(2, 1), ambient_light);
-			imageStore(reflection_buffer, pos + ivec2(2, 1), reflection_light);
+			store_reflection(pos + ivec2(2, 1), reflection_light);
 
 			imageStore(ambient_buffer, pos + ivec2(3, 1), ambient_light);
-			imageStore(reflection_buffer, pos + ivec2(3, 1), reflection_light);
+			store_reflection(pos + ivec2(3, 1), reflection_light);
 		}
 
 		if (vrs_y > 2) {
 			imageStore(ambient_buffer, pos + ivec2(0, 2), ambient_light);
-			imageStore(reflection_buffer, pos + ivec2(0, 2), reflection_light);
+			store_reflection(pos + ivec2(0, 2), reflection_light);
 			imageStore(ambient_buffer, pos + ivec2(0, 3), ambient_light);
-			imageStore(reflection_buffer, pos + ivec2(0, 3), reflection_light);
+			store_reflection(pos + ivec2(0, 3), reflection_light);
 		}
 
 		if (vrs_y > 2 && vrs_x > 1) {
 			imageStore(ambient_buffer, pos + ivec2(1, 2), ambient_light);
-			imageStore(reflection_buffer, pos + ivec2(1, 2), reflection_light);
+			store_reflection(pos + ivec2(1, 2), reflection_light);
 			imageStore(ambient_buffer, pos + ivec2(1, 3), ambient_light);
-			imageStore(reflection_buffer, pos + ivec2(1, 3), reflection_light);
+			store_reflection(pos + ivec2(1, 3), reflection_light);
 		}
 
 		if (vrs_y > 2 && vrs_x > 2) {
 			imageStore(ambient_buffer, pos + ivec2(2, 2), ambient_light);
-			imageStore(reflection_buffer, pos + ivec2(2, 2), reflection_light);
+			store_reflection(pos + ivec2(2, 2), reflection_light);
 			imageStore(ambient_buffer, pos + ivec2(2, 3), ambient_light);
-			imageStore(reflection_buffer, pos + ivec2(2, 3), reflection_light);
+			store_reflection(pos + ivec2(2, 3), reflection_light);
 
 			imageStore(ambient_buffer, pos + ivec2(3, 2), ambient_light);
-			imageStore(reflection_buffer, pos + ivec2(3, 2), reflection_light);
+			store_reflection(pos + ivec2(3, 2), reflection_light);
 			imageStore(ambient_buffer, pos + ivec2(3, 3), ambient_light);
-			imageStore(reflection_buffer, pos + ivec2(3, 3), reflection_light);
+			store_reflection(pos + ivec2(3, 3), reflection_light);
 		}
 	}
 #endif

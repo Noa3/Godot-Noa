@@ -39,8 +39,8 @@
 
 namespace {
 int category_rank(const GraphScriptNodeEntry &p_entry) {
-	if (p_entry.engine && p_entry.category == "Common") {
-		return 0;
+	if ((p_entry.engine && p_entry.category == "Common") || p_entry.category == "This Function") {
+		return 0; // What is at hand comes first.
 	}
 	if (p_entry.category == "Basics") {
 		return 1;
@@ -73,6 +73,27 @@ struct EntryOrder {
 	}
 };
 } // namespace
+
+Vector<int> GraphScriptAddDialog::get_menu_order(const Vector<GraphScriptNodeEntry> &p_entries) {
+	Vector<int> order;
+	for (int i = 0; i < p_entries.size(); i++) {
+		order.push_back(i);
+	}
+	order.sort_custom<EntryOrder>(EntryOrder(&p_entries));
+	return order;
+}
+
+String GraphScriptAddDialog::get_entry_info(const GraphScriptNodeEntry &p_entry) {
+	String text = p_entry.signature.is_empty() ? p_entry.name : p_entry.signature;
+	text += "\n" + p_entry.category + (p_entry.source_path.is_empty() ? String() : " - " + p_entry.source_path);
+	if (!p_entry.description.is_empty()) {
+		text += "\n\n" + p_entry.description;
+	}
+	if (!p_entry.code.is_empty()) {
+		text += "\n\n" + TTR("Adds:") + " " + p_entry.code.replace("\n", " ");
+	}
+	return text;
+}
 
 TreeItem *GraphScriptAddDialog::_get_folder(const String &p_path, TreeItem *p_root, HashMap<String, TreeItem *> &r_folders) {
 	if (p_path.is_empty()) {
@@ -132,7 +153,7 @@ void GraphScriptAddDialog::_update_tree() {
 	}
 	// With a search everything is open, otherwise only the basics and this script.
 	for (const KeyValue<String, TreeItem *> &kv : folders) {
-		const bool open = !words.is_empty() || kv.key == "Basics" || kv.key == "This Script" || kv.key == "Common";
+		const bool open = !words.is_empty() || kv.key == "Basics" || kv.key == "This Script" || kv.key == "Common" || kv.key == "This Function";
 		kv.value->set_collapsed(!open);
 	}
 	if (first) {
@@ -157,14 +178,7 @@ void GraphScriptAddDialog::_item_selected() {
 		info->set_text(TTR("Type to search. Your own functions appear here too: functions of this script, of autoloads and static functions of scripts with a class_name."));
 		return;
 	}
-	String text = entry->signature.is_empty() ? entry->name : entry->signature;
-	text += "\n" + entry->category + (entry->source_path.is_empty() ? String() : " - " + entry->source_path);
-	if (!entry->description.is_empty()) {
-		text += "\n\n" + entry->description;
-	}
-	if (!entry->code.is_empty()) {
-		text += "\n\n" + TTR("Adds:") + " " + entry->code.replace("\n", " ");
-	}
+	const String text = get_entry_info(*entry);
 	info->set_text(text);
 }
 

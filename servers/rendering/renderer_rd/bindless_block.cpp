@@ -48,6 +48,23 @@ void BindlessBlock::begin_frame() {
 		return;
 	}
 
+	// A texture whose GPU image was swapped (streaming, texture_replace) keeps its table slot: the materials hold the
+	// slot number, so it must not be freed and handed to another texture.
+	LocalVector<Pair<RID, RID>> replacements;
+	RendererRD::TextureStorage::get_singleton()->rd_texture_replacements_take(replacements);
+	for (const Pair<RID, RID> &r : replacements) {
+		HashMap<RID, uint32_t>::Iterator it = texture_to_index.find(r.first);
+		if (it == texture_to_index.end() || it->value == 0) {
+			continue;
+		}
+		uint32_t slot = it->value;
+		texture_to_index.remove(it);
+		textures[slot] = r.second;
+		if (r.second.is_valid() && r.second != default_texture && !texture_to_index.has(r.second)) {
+			texture_to_index[r.second] = slot;
+		}
+	}
+
 	bool set_valid = uniform_set.is_valid() && rd->uniform_set_is_valid(uniform_set);
 	if (set_valid) {
 		return;

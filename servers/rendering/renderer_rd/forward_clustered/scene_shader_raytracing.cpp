@@ -1986,10 +1986,10 @@ void SceneShaderRaytracing::init(const String p_defines) {
 	// Now create a version to access the embedded raytracing shader
 	raygen_shader_version = raygen_shader.version_create();
 	if (raygen_shader_version.is_valid()) {
-		const PipelineBundle &b = ensure_pipeline_bundle(RT_FLAG_NONE);
-		if (!b.pipeline.is_valid()) {
-			WARN_PRINT("Failed to create default raytracing pipeline bundle");
-		}
+		// No pipeline bundle is built here: the variant a frame really needs (its rt_flags) is built on first use by
+		// ensure_pipeline_bundle(). Building RT_FLAG_NONE at start cost a pipeline create and a hit group compile
+		// (about 3 s on an RTX 5090) that were thrown away as soon as the first frame asked for its real flags, and it
+		// was paid even by projects that never path trace.
 	} else {
 		WARN_PRINT("Failed to create raytracing shader version");
 	}

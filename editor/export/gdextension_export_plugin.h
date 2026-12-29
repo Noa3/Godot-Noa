@@ -35,6 +35,7 @@
 #include "core/extension/gdextension_manager.h"
 #include "editor/export/editor_export_plugin.h"
 #include "editor/export/gdextension_symbol_stripper.h"
+#include "editor/file_system/editor_paths.h"
 
 class GDExtensionExportPlugin : public EditorExportPlugin {
 	GDSOFTCLASS(GDExtensionExportPlugin, EditorExportPlugin);
@@ -78,19 +79,25 @@ protected:
 	}
 	virtual String _get_export_option_warning(const Ref<EditorExportPlatform> &p_export_platform, const String &p_option_name) const override {
 		if (p_option_name == OPTION_STRIP_SYMBOLS) {
-			return TTR("Strips debug symbols from your own GDExtension native libraries (Rust/C++) to make them smaller and harder to read, keeping the removed symbols in a separate \".debug\" file next to the export for your own crash reports. Only applies to your own extension libraries, not to the game's engine binary. Never ship the \".debug\" files with the game. This only strips local/debug information; it never changes what the library does, and the export keeps the original library untouched if anything about this step cannot be confirmed to be safe.");
+			return TTR("Strips debug symbols from your own GDExtension native libraries (Rust/C++) to make them smaller and harder to read, keeping the removed symbols in a separate \".debug\" file for your own crash reports. That file is written to the editor's own cache folder, never into the export folder itself, so it cannot be shipped by accident; its exact path is printed in the export log. Only applies to your own extension libraries, not to the game's engine binary. This only strips local/debug information; it never changes what the library does, and the export keeps the original library untouched if anything about this step cannot be confirmed to be safe.");
 		}
 		return String();
 	}
 	virtual void _export_begin(const HashSet<String> &p_features, bool p_debug, const String &p_path, int p_flags) override {
 		strip_symbols = bool(get_option(OPTION_STRIP_SYMBOLS));
-		export_output_dir = p_path.get_base_dir();
+		// Godot-Noa: deliberately NOT in the export folder (p_path's folder), so a developer
+		// zipping or uploading that folder can never accidentally ship these debug symbols along
+		// with the stripped library. One subfolder per project (hashed in, since two projects can
+		// share a name), shared with the step 3/level 1 local-name mapping file for the same reason.
+		const String project_name = String(GLOBAL_GET("application/config/name")).validate_filename();
+		const String project_key = vformat("%s_%016x", project_name.is_empty() ? "project" : project_name, ProjectSettings::get_singleton()->get_resource_path().hash64());
+		export_output_dir = EditorPaths::get_singleton()->get_cache_dir().path_join("build_protection_reports").path_join(project_key);
 		strip_stripped_count = 0;
 		strip_skipped_count = 0;
 	}
 	virtual void _export_end() override {
 		if (strip_symbols && (strip_stripped_count > 0 || strip_skipped_count > 0)) {
-			print_line(vformat("GDExtension symbol stripping: %d librar%s stripped, %d kept unmodified.", strip_stripped_count, strip_stripped_count == 1 ? "y" : "ies", strip_skipped_count));
+			print_line(vformat("GDExtension symbol stripping: %d librar%s stripped, %d kept unmodified. Debug symbol files (if any) are under %s (outside the export folder on purpose, do not copy them next to the game).", strip_stripped_count, strip_stripped_count == 1 ? "y" : "ies", strip_skipped_count, export_output_dir));
 		}
 	}
 	virtual void _export_file(const String &p_path, const String &p_type, const HashSet<String> &p_features) override;

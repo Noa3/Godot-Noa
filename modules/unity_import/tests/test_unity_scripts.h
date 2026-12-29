@@ -242,6 +242,78 @@ TEST_CASE("[SceneTree][UnityScripts] Two instances of one prefab keep their own 
 	UnityProject::test_paths.clear();
 }
 
+TEST_CASE("[SceneTree][UnityScripts] A component added to a prefab instance can be the target of a script field") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_added_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Holder.cs";
+	UnityProject::test_paths["pppp"] = "user://unity_added_test/Holder.prefab";
+	UnityProject::test_paths["cccc"] = "user://unity_added_test/menu.uxml";
+	TestUnity2D::write_text("user://unity_added_test/menu.uxml", "<ui:UXML xmlns:ui=\"UnityEngine.UIElements\"><ui:Button name=\"start\" text=\"Start\"/></ui:UXML>");
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_added_test/Holder.prefab",
+			header + TestUnity2D::go_doc(100, "HolderPrefab", "  - component: {fileID: 400}\n  - component: {fileID: 1140}\n") +
+					TestUnity2D::transform_doc(400, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!114 &1140\nMonoBehaviour:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  doc: {fileID: 0}\n");
+	TestUnity2D::write_text("user://unity_added_test/Scene.unity",
+			header + TestUnity2D::go_doc(10, "RootA", "  - component: {fileID: 11}\n") +
+					TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!1001 &1000\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n"
+					"    - target: {fileID: 1140, guid: pppp, type: 3}\n      propertyPath: doc\n      value: \n      objectReference: {fileID: 1202}\n"
+					"    - target: {fileID: 100, guid: pppp, type: 3}\n      propertyPath: m_Name\n      value: Inst\n      objectReference: {fileID: 0}\n"
+					"    m_RemovedComponents: []\n    m_RemovedGameObjects: []\n    m_AddedGameObjects: []\n    m_AddedComponents:\n"
+					"    - targetCorrespondingSourceObject: {fileID: 100, guid: pppp, type: 3}\n      insertIndex: -1\n      addedObject: {fileID: 1202}\n"
+					"  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n"
+					"--- !u!1 &1201 stripped\nGameObject:\n  m_CorrespondingSourceObject: {fileID: 100, guid: pppp, type: 3}\n  m_PrefabInstance: {fileID: 1000}\n  m_PrefabAsset: {fileID: 0}\n"
+					"--- !u!1931382934 &1202\nPanelRenderer:\n  m_PrefabInstance: {fileID: 0}\n  m_GameObject: {fileID: 1201}\n  m_Enabled: 1\n  serializedVersion: 1\n  m_PanelSettings: {fileID: 0}\n  sourceAsset: {fileID: 9197481963319205126, guid: cccc, type: 3}\n  m_ParentUI: {fileID: 0}\n"
+					"--- !u!1660057539 &9223372036854775807\nSceneRoots:\n  m_Roots:\n  - {fileID: 11}\n  - {fileID: 1000}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_added_test/Scene.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *inst = root->find_child("Inst", true, false);
+	REQUIRE(inst != nullptr);
+	CHECK(inst->find_child("UIDocument", true, false) != nullptr);
+	Array infos = inst->get_meta("unity_components");
+	REQUIRE(infos.size() == 1);
+	Dictionary doc = Dictionary(Dictionary(infos[0])["fields"])["doc"];
+	CHECK(String(doc["__ref"]) == "scene");
+	CHECK(String(doc["path"]) == ".");
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
+TEST_CASE("[SceneTree][UnityScripts] A reference to an object a prefab variant inherits from its base resolves") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_variant_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Holder.cs";
+	UnityProject::test_paths["bbbb"] = "user://unity_variant_test/Base.prefab";
+	UnityProject::test_paths["vvvv"] = "user://unity_variant_test/Variant.prefab";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_variant_test/Base.prefab",
+			header + TestUnity2D::go_doc(100, "BasePrefab", "  - component: {fileID: 400}\n  - component: {fileID: 1140}\n") +
+					TestUnity2D::transform_doc(400, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!114 &1140\nMonoBehaviour:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  other: {fileID: 0}\n");
+	// The variant has no documents of the base's objects, only the instance of the base.
+	TestUnity2D::write_text("user://unity_variant_test/Variant.prefab",
+			header + "--- !u!1001 &7000\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n"
+					 "    - target: {fileID: 100, guid: bbbb, type: 3}\n      propertyPath: m_Name\n      value: VariantPrefab\n      objectReference: {fileID: 0}\n"
+					 "    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: bbbb, type: 3}\n");
+	TestUnity2D::write_text("user://unity_variant_test/Scene.unity",
+			header + TestUnity2D::go_doc(10, "User", "  - component: {fileID: 11}\n  - component: {fileID: 13}\n") +
+					TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  other: {fileID: 902}\n"
+					"--- !u!114 &902 stripped\nMonoBehaviour:\n  m_CorrespondingSourceObject: {fileID: 1140, guid: bbbb, type: 3}\n  m_PrefabInstance: {fileID: 500}\n"
+					"--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications: []\n    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: vvvv, type: 3}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_variant_test/Scene.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *user = root->find_child("User", true, false);
+	REQUIRE(user != nullptr);
+	Dictionary f = Dictionary(Array(user->get_meta("unity_components"))[0])["fields"];
+	CHECK(String(Dictionary(f["other"])["__ref"]) == "scene");
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
 TEST_CASE("[SceneTree][UnityScripts] Components without a counterpart are listed by name and a zero scale is kept valid") {
 	UnityImportReport::reset_for_tests();
 	DirAccess::make_dir_recursive_absolute("user://unity_names_test");

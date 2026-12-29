@@ -1361,6 +1361,15 @@ bool UnitySceneConverter::_find_object(int64_t p_id, Node3D *&r_node, String &r_
 			}
 		}
 	}
+	// A prefab variant has no documents of the objects it inherits: their ids belong to the prefab it is an instance of
+	// (and so on down the chain), so ask the nested instances of this file.
+	if (!d || d->stripped) {
+		for (const KeyValue<int64_t, UnitySceneConverter *> &kv : instances) {
+			if (kv.value && kv.value != this && kv.value->_find_object(p_id, r_node, r_type, r_component_id)) {
+				return true;
+			}
+		}
+	}
 	return false;
 }
 
@@ -2261,6 +2270,34 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 	}
 	for (int64_t id : instance_ids) {
 		_create_instance(id);
+	}
+
+	// 2b. Components added to an object of a prefab instance (m_AddedComponents): they are documents of this file whose
+	// GameObject is a stripped placeholder of the instance. They are built onto the instance's object, and their ids
+	// registered so that script fields can point at them.
+	for (const UnityYAML::Document &d : docs) {
+		if (d.stripped || d.class_id == CLASS_GAMEOBJECT || d.class_id == CLASS_PREFAB_INSTANCE || d.class_id == CLASS_TRANSFORM || d.class_id == CLASS_RECT_TRANSFORM) {
+			continue;
+		}
+		const int64_t go_id = _ref_id(d.data.get("m_GameObject", Variant()));
+		const UnityYAML::Document *placeholder = go_id != 0 ? _doc(go_id) : nullptr;
+		if (!placeholder || !placeholder->stripped || placeholder->class_id != CLASS_GAMEOBJECT) {
+			continue;
+		}
+		Node3D *target = nullptr;
+		String type;
+		int64_t comp_id = 0;
+		if (!_find_object(go_id, target, type, comp_id) || !target) {
+			UnityImportReport::count("prefab instance:added component on an object that was not converted");
+			continue;
+		}
+		Vector<const UnityYAML::Document *> one;
+		one.push_back(&d);
+		Node3D *primary = target;
+		loose_shapes_out.clear();
+		_add_components(*placeholder, String(target->get_name()), primary, one);
+		loose_shapes_out.clear();
+		component_nodes[d.file_id] = target;
 	}
 
 	// 3. Hierarchy. Siblings follow the order of the parent's m_Children list.

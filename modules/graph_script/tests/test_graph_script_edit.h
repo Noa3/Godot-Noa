@@ -1004,6 +1004,62 @@ TEST_CASE("[GraphScriptEdit] an else at the end of the file and a statement with
 	CHECK_FALSE(GraphScriptEdit::check_change(source, change, new_source, error));
 }
 
+TEST_CASE("[GraphScriptEdit] a value is put into an input") {
+	const String source =
+			"func f(a: int, name: String):\n"
+			"\tvar speed := 2.0\n"
+			"\tprint(\"hello\")\n"
+			"\tprint(a + 1)\n"
+			"\tprint()\n";
+	GraphScriptResult result;
+	GraphScriptReader::read(source, "res://s.gd", result, false);
+	const GraphScriptFunction *func = find_function(result, "f");
+	REQUIRE(func != nullptr);
+	GraphScriptChange change;
+	String new_source;
+	String error;
+
+	// The literal of the first print is replaced by a parameter.
+	int print_node = -1;
+	for (const GraphScriptNode &n : func->nodes) {
+		if (n.title == "print()" && n.range.start_line == 3) {
+			print_node = n.id;
+		}
+	}
+	REQUIRE(print_node >= 0);
+	REQUIRE(GraphScriptEdit::plan_set_input(source, *func, print_node, 1, "name", change, error));
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error));
+	CHECK(lines_of(new_source)[2] == "\tprint(name)");
+
+	// An expression with operators is put in parentheses so it keeps its meaning.
+	REQUIRE(GraphScriptEdit::plan_set_input(source, *func, print_node, 1, "speed * 2", change, error));
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error));
+	CHECK(lines_of(new_source)[2] == "\tprint((speed * 2))");
+
+	// Text that does not parse is refused by the check, nothing changes.
+	REQUIRE(GraphScriptEdit::plan_set_input(source, *func, print_node, 1, "speed *", change, error));
+	CHECK_FALSE(GraphScriptEdit::check_change(source, change, new_source, error));
+
+	// A name that does not exist adds an analyzer error and is refused as well.
+	REQUIRE(GraphScriptEdit::plan_set_input(source, *func, print_node, 1, "nothing_here", change, error));
+	CHECK_FALSE(GraphScriptEdit::check_change(source, change, new_source, error));
+
+	// An input that has no value in the code yet (`print()`) cannot be set from the graph.
+	int empty_node = -1;
+	for (const GraphScriptNode &n : func->nodes) {
+		if (n.title == "print()" && n.range.start_line == 5) {
+			empty_node = n.id;
+		}
+	}
+	REQUIRE(empty_node >= 0);
+	CHECK_FALSE(GraphScriptEdit::plan_set_input(source, *func, empty_node, 1, "name", change, error));
+	CHECK_FALSE(error.is_empty());
+
+	// A wrong node or port is the "out of date" case.
+	CHECK_FALSE(GraphScriptEdit::plan_set_input(source, *func, 9999, 0, "name", change, error));
+	CHECK_FALSE(GraphScriptEdit::plan_set_input(source, *func, print_node, 99, "name", change, error));
+}
+
 } // namespace TestGraphScriptEdit
 
 #endif // MODULE_GDSCRIPT_ENABLED

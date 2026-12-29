@@ -584,6 +584,29 @@ bool GraphScriptEdit::plan_insert_for_value(const String &p_source, const GraphS
 	return false;
 }
 
+bool GraphScriptEdit::plan_set_input(const String &p_source, const GraphScriptFunction &p_function, int p_node, int p_port, const String &p_expression, GraphScriptChange &r_change, String &r_error) {
+	const int index = p_function.find_node(p_node);
+	if (index < 0 || p_port < 0 || p_port >= p_function.nodes[index].inputs.size()) {
+		r_error = TTR("The graph is out of date.");
+		return false;
+	}
+	const GraphScriptPort &port = p_function.nodes[index].inputs[p_port];
+	if (port.exec) {
+		r_error = TTR("Flow wires are changed by connecting the statement to its new place.");
+		return false;
+	}
+	if (!port.range.is_valid()) {
+		r_error = TTR("This input has no value in the code yet. Write it in the code first.");
+		return false;
+	}
+	const String expression = wrap_if_needed(p_expression);
+	if (expression.is_empty()) {
+		r_error = TTR("There is nothing to put into this input.");
+		return false;
+	}
+	return plan_replace(p_source, port.range, expression, r_change, r_error);
+}
+
 bool GraphScriptEdit::plan_disconnect(const String &p_source, const GraphScriptFunction &p_function, int p_to_node, int p_to_port, GraphScriptChange &r_change, String &r_error) {
 	const int index = p_function.find_node(p_to_node);
 	if (index < 0 || p_to_port < 0 || p_to_port >= p_function.nodes[index].inputs.size()) {

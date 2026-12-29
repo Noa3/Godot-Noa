@@ -39,8 +39,8 @@
 
 namespace {
 int category_rank(const GraphScriptNodeEntry &p_entry) {
-	if (p_entry.engine && p_entry.category == "Common") {
-		return 0;
+	if ((p_entry.engine && p_entry.category == "Common") || p_entry.category == "This Function") {
+		return 0; // What is at hand comes first.
 	}
 	if (p_entry.category == "Basics") {
 		return 1;
@@ -132,7 +132,7 @@ void GraphScriptAddDialog::_update_tree() {
 	}
 	// With a search everything is open, otherwise only the basics and this script.
 	for (const KeyValue<String, TreeItem *> &kv : folders) {
-		const bool open = !words.is_empty() || kv.key == "Basics" || kv.key == "This Script" || kv.key == "Common";
+		const bool open = !words.is_empty() || kv.key == "Basics" || kv.key == "This Script" || kv.key == "Common" || kv.key == "This Function";
 		kv.value->set_collapsed(!open);
 	}
 	if (first) {

@@ -250,6 +250,64 @@ TEST_CASE("[GraphScriptNodes] members of script classes and what they inherit") 
 	ScriptServer::remove_global_class("GsEnemy");
 }
 
+TEST_CASE("[GraphScriptNodes] entries become values for an input") {
+	const String source =
+			"extends Node\n"
+			"var health: int = 10\n"
+			"var label_text := \"hi\"\n"
+			"func get_speed() -> float:\n\treturn 1.0\n"
+			"func get_name_text() -> String:\n\treturn \"x\"\n"
+			"func no_result() -> void:\n\tpass\n"
+			"func untyped():\n\treturn 1\n";
+	Vector<GraphScriptNodeEntry> entries;
+	GraphScriptNodes::read_functions(source, "", false, "This Script", entries);
+	GraphScriptNodes::read_variables(source, "", "This Script", entries);
+	GraphScriptNodeEntry made;
+
+	// A function with a return type becomes its call, and only fits inputs that take it.
+	const GraphScriptNodeEntry *speed = find_entry(entries, "get_speed");
+	REQUIRE(speed != nullptr);
+	REQUIRE(GraphScriptNodes::make_value_entry(*speed, "float", made));
+	CHECK(made.code == "get_speed()");
+	CHECK(GraphScriptNodes::make_value_entry(*speed, "", made));
+	CHECK_FALSE(GraphScriptNodes::make_value_entry(*speed, "String", made));
+	// An int input does not take a float.
+	CHECK_FALSE(GraphScriptNodes::make_value_entry(*speed, "int", made));
+	// void gives no value; an untyped function might.
+	CHECK_FALSE(GraphScriptNodes::make_value_entry(*find_entry(entries, "no_result"), "", made));
+	CHECK(GraphScriptNodes::make_value_entry(*find_entry(entries, "untyped"), "int", made));
+
+	// A variable becomes its name.
+	const GraphScriptNodeEntry *health = find_entry(entries, "Set health");
+	REQUIRE(health != nullptr);
+	REQUIRE(GraphScriptNodes::make_value_entry(*health, "float", made));
+	CHECK(made.code == "health");
+	CHECK(made.name == "health");
+	CHECK_FALSE(GraphScriptNodes::make_value_entry(*health, "String", made));
+
+	// The basics and Custom Code are statements.
+	const Vector<GraphScriptNodeEntry> basics = GraphScriptNodes::get_builtin_entries();
+	for (const GraphScriptNodeEntry &basic : basics) {
+		CHECK_FALSE(GraphScriptNodes::make_value_entry(basic, "", made));
+	}
+
+	// An engine method keeps only the call, a property its name.
+	entries.clear();
+	GraphScriptNodes::collect_class_members("Node", String(), "", entries);
+	const GraphScriptNodeEntry *get_parent = find_entry(entries, "get_parent");
+	REQUIRE(get_parent != nullptr);
+	REQUIRE(GraphScriptNodes::make_value_entry(*get_parent, "Node", made));
+	CHECK(made.code == "get_parent()");
+	const GraphScriptNodeEntry *queue_free = find_entry(entries, "queue_free");
+	REQUIRE(queue_free != nullptr);
+	CHECK_FALSE(GraphScriptNodes::make_value_entry(*queue_free, "", made));
+	const GraphScriptNodeEntry *priority = find_entry(entries, "Set process_priority");
+	REQUIRE(priority != nullptr);
+	REQUIRE(GraphScriptNodes::make_value_entry(*priority, "int", made));
+	CHECK(made.code == "process_priority");
+	CHECK_FALSE(GraphScriptNodes::make_value_entry(*priority, "String", made));
+}
+
 } // namespace TestGraphScriptNodes
 
 #endif // MODULE_GDSCRIPT_ENABLED

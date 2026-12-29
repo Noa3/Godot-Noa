@@ -109,4 +109,10 @@ public:
 	// as its argument: the first parameter that takes it, or the value of a basic. Returns
 	// false when the entry has no place for such a value.
 	static bool make_entry_for_value(const GraphScriptNodeEntry &p_entry, const String &p_value_type, const String &p_value_text, GraphScriptNodeEntry &r_entry);
+
+	// The entry as a value that can be put into an input that takes p_wanted_type (empty: any):
+	// a function that returns something becomes its call, a variable or property its name. The
+	// expression is in r_entry.code. Returns false for entries that give no value (statements,
+	// functions that return void, Custom Code) or whose type does not fit.
+	static bool make_value_entry(const GraphScriptNodeEntry &p_entry, const String &p_wanted_type, GraphScriptNodeEntry &r_entry);
 };

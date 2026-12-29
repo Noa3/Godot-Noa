@@ -93,6 +93,11 @@ public:
 	// parameters. The snippet is built by the caller with the text from get_value_text.
 	static bool plan_insert_for_value(const String &p_source, const GraphScriptFunction &p_function, int p_from_node, const String &p_snippet, GraphScriptChange &r_change, String &r_error);
 
+	// Puts p_expression into the input p_port of p_node, in place of what is there now (a
+	// literal, a variable, any expression). The expression is wrapped in parentheses when it
+	// would change meaning inside a larger expression.
+	static bool plan_set_input(const String &p_source, const GraphScriptFunction &p_function, int p_node, int p_port, const String &p_expression, GraphScriptChange &r_change, String &r_error);
+
 	// Take a value away from an input: the expression is replaced by a value that is valid
 	// for the input's type (`null`, `0`, `false`, ...).
 	static bool plan_disconnect(const String &p_source, const GraphScriptFunction &p_function, int p_to_node, int p_to_port, GraphScriptChange &r_change, String &r_error);

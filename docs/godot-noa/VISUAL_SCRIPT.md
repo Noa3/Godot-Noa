@@ -161,6 +161,16 @@ Zieht man einen Ablaufdraht aus einem Ausgang ins Leere, öffnet sich das Hinzuf
 
 Alles ist wie sonst eine einzelne, vorher geprüfte Textänderung (`GraphScriptEdit::plan_insert_at_output`).
 
+## Draht aus einem Eingang ins Leere: was liefert den Wert
+
+Zieht man einen Draht von einem Wert-Eingang (der noch keinen Draht hat) ins Leere, fragt das Menü, was den Wert liefern soll. Der Ausdruck im Code an dieser Stelle (zum Beispiel das Literal `"hello"`) wird durch die Wahl ersetzt:
+
+- **This Function:** Parameter und Variablen, die an dieser Stelle schon da sind (auch die Schleifenvariable, wenn die Anweisung in der Schleife steht).
+- Variablen und Funktionen des Skripts, der Autoloads und von `class_name`-Skripten sowie Methoden und Eigenschaften der geerbten Engine-Klasse. Es erscheinen nur Einträge, deren Typ zum Eingang passt, Funktionen ohne Rückgabewert (`-> void`) nie.
+- **Custom Value...** fragt nach einem beliebigen Ausdruck. Er wird bei Bedarf in Klammern gesetzt, damit er in einem größeren Ausdruck seine Bedeutung behält.
+
+Es ist eine einzelne, vorher geprüfte Textänderung (`GraphScriptEdit::plan_set_input`, Strg+Z im Skript-Editor macht sie rückgängig). Ein Eingang, der im Code noch keinen Wert hat (`print()`), lässt sich so nicht füllen: dort zuerst etwas in den Code schreiben. Ein bloßer Klick auf den Eingang ohne Ziehen ändert nichts.
+
 ## Geerbte Methoden und Methoden von `class_name`-Skripten im Hinzufügen-Menü
 
 - **Hinzufügen...** zeigt jetzt auch, was das Skript erbt: die Funktionen und Variablen der Skripte, die es mit `extends` erweitert (Ordner "Inherited/Klasse"), und die Methoden und Properties der Engine-Klasse am Ende der Kette, ohne Vorsatz (`queue_free()`, `add_child(...)`, `position = Vector3.ZERO`). Häufige Aufrufe stehen oben unter "Common".

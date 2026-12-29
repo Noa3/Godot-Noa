@@ -548,6 +548,37 @@ static uintptr_t get_interrupted_pc(void *p_context) {
 #endif
 }
 
+// glibc keeps the text of the last fatal error it printed (heap corruption, double free, failed assertion) in
+// __abort_msg, a pointer to { unsigned int size; char msg[]; }. It is found once at start-up.
+struct LibcAbortMessage {
+	unsigned int size;
+	char msg[1];
+};
+static LibcAbortMessage *const *libc_abort_message_ptr = nullptr;
+// Set when the C library reported a fatal error or the crash is inside it (abort(), the allocator): the heap may be
+// damaged or locked, so nothing that allocates or forks is tried afterwards.
+static std::atomic<bool> heap_may_be_unsafe{ false };
+
+static void write_libc_abort_message(CrashReport::Writer &p_writer) {
+	if (libc_abort_message_ptr == nullptr || *libc_abort_message_ptr == nullptr) {
+		return;
+	}
+	const LibcAbortMessage *message = *libc_abort_message_ptr;
+	if (message->size < 2 || message->size > 65536) {
+		return;
+	}
+	heap_may_be_unsafe.store(true);
+	p_writer.text("Message from the C library: ");
+	char text[512];
+	size_t length = 0;
+	for (unsigned int i = 0; i < message->size && message->msg[i] && length < sizeof(text) - 1; i++) {
+		const char c = message->msg[i];
+		text[length++] = (c == '\n' || c == '\r') ? ' ' : c;
+	}
+	text[length] = 0;
+	p_writer.line(text);
+}
+
 static bool write_crash_report(CrashReport::Writer &p_writer, int p_sig, siginfo_t *p_info, void *p_context) {
 	if (!CrashReport::should_write_report() || !CrashReport::open_report(p_writer)) {
 		return false;
@@ -571,6 +602,7 @@ static bool write_crash_report(CrashReport::Writer &p_writer, int p_sig, siginfo
 		}
 		p_writer.newline();
 	}
+	write_libc_abort_message(p_writer);
 #ifdef __linux__
 	const uint64_t tid = (uint64_t)syscall(SYS_gettid);
 	const bool is_main = tid == (uint64_t)getpid();
@@ -592,8 +624,11 @@ static bool write_crash_report(CrashReport::Writer &p_writer, int p_sig, siginfo
 	}
 	p_writer.newline();
 
+	// Each part is flushed when it is done: if a later part hangs, what is written so far stays in the file.
+	p_writer.flush();
 	CrashReport::write_environment(p_writer);
 	write_memory_status(p_writer);
+	p_writer.flush();
 
 	// Modules first, then the backtrace in terms of them.
 	crash_module_count = 0;
@@ -656,6 +691,17 @@ static bool write_crash_report(CrashReport::Writer &p_writer, int p_sig, siginfo
 		p_writer.newline();
 	}
 
+	p_writer.flush();
+	// Where the program was says something about the crash only for a real fault or an abort(), not for a signal that
+	// another program sent while this one was waiting inside some libc function.
+	if (interrupted_pc && (p_sig == SIGABRT || (p_info && p_info->si_code > 0))) {
+		for (int j = 0; j < crash_module_count; j++) {
+			const CrashModule &m = crash_modules[j];
+			if (interrupted_pc >= m.low && interrupted_pc < m.high && m.name && strstr(m.name, "/libc.")) {
+				heap_may_be_unsafe.store(true);
+			}
+		}
+	}
 	p_writer.line("----------------------------------------------------------------");
 	p_writer.line("Loaded modules (load base is the address the file was mapped at):");
 	for (int j = 0; j < crash_module_count; j++) {
@@ -683,6 +729,7 @@ static bool write_crash_report(CrashReport::Writer &p_writer, int p_sig, siginfo
 		p_writer.newline();
 	}
 
+	p_writer.flush();
 	CrashReport::write_log_tail(p_writer);
 	CrashReport::write_footer(p_writer);
 	return true;
@@ -690,13 +737,84 @@ static bool write_crash_report(CrashReport::Writer &p_writer, int p_sig, siginfo
 
 static std::atomic<bool> crash_in_progress{ false };
 static std::atomic<uintptr_t> crash_thread{ 0 };
+static std::atomic<int> crash_signal{ 0 };
 
 static const int HANDLED_SIGNALS[] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL, SIGABRT, SIGTRAP };
+
+// How long the handler may run. A crashed process can hold locks that the handler needs (the malloc lock after heap
+// corruption, the loader lock), and then it would wait for ever. The report is written with plain system calls first,
+// so what the limit cuts off is only the second stage.
+static constexpr unsigned int STAGE1_SECONDS = 10;
+#ifdef DEBUG_ENABLED
+static constexpr unsigned int STAGE2_SECONDS = 15; // Symbols come from addr2line, which needs time with big files.
+#else
+static constexpr unsigned int STAGE2_SECONDS = 5;
+#endif
 
 static void reset_crash_signals() {
 	for (int sig : HANDLED_SIGNALS) {
 		signal(sig, SIG_DFL);
 	}
+}
+
+// Runs when the time limit is over. Only system calls: it may run on a thread that is stuck in a lock.
+static void crash_timeout_handler(int p_alarm_sig) {
+	const int sig = crash_signal.load();
+	if (!crash_in_progress.load() || sig == 0) {
+		// An alarm nobody here asked for: behave as without this handler.
+		signal(p_alarm_sig, SIG_DFL);
+		raise(p_alarm_sig);
+		return;
+	}
+	static const char note[] = "\n-- STOPPED: writing the rest of the report took too long (the process was waiting for a lock). --\n";
+	const int fd = crash_writer.get_handle();
+	if (fd >= 0) {
+		if (write(fd, note, sizeof(note) - 1) < 0) {
+			// Nothing to do.
+		}
+	}
+	static const char message[] = "\nThe crash report is incomplete: the program was stuck while writing it and was ended.\n";
+	if (write(STDERR_FILENO, message, sizeof(message) - 1) < 0) {
+		// Nothing to do.
+	}
+	// End the process with the signal that crashed it, so that the exit status and a core dump are the real ones.
+	signal(sig, SIG_DFL);
+	sigset_t unblock;
+	sigemptyset(&unblock);
+	sigaddset(&unblock, sig);
+	sigprocmask(SIG_UNBLOCK, &unblock, nullptr);
+	kill(getpid(), sig);
+	_exit(128 + sig);
+}
+
+// The part that can hang: it allocates memory and (debug builds) starts addr2line.
+static void write_second_stage(int p_sig, bool p_written) {
+	if (p_written && heap_may_be_unsafe.load()) {
+		// Symbols and script stacks allocate memory, which is not safe after the C library reported an error.
+		crash_writer.line("");
+		crash_writer.line("Symbols and script stacks were skipped because the crash is inside the C library (abort or the memory");
+		crash_writer.line("allocator): the heap may be damaged or locked, and trying could hang the program.");
+		crash_writer.line("Use tools/godot-noa/resolve_crash_report.py with the symbol file for function names.");
+		return;
+	}
+	alarm(STAGE2_SECONDS);
+#ifdef DEBUG_ENABLED
+	if (p_written) {
+		crash_writer.line("");
+		crash_writer.line("Extra details, written after the report above was complete (symbols need a build with debug info):");
+		crash_writer.flush();
+		CrashReport::set_mirror(crash_writer.get_handle());
+	}
+	write_symbolized_details(p_sig);
+	CrashReport::set_mirror(-1);
+#else
+	if (p_written) {
+		crash_writer.line("");
+		crash_writer.line("Script stacks, written after the report above was complete:");
+		crash_writer.flush();
+		write_script_backtraces_to_report();
+	}
+#endif
 }
 
 static void handle_crash(int p_sig, siginfo_t *p_info, void *p_context) {
@@ -711,9 +829,10 @@ static void handle_crash(int p_sig, siginfo_t *p_info, void *p_context) {
 		}
 	}
 	crash_thread.store((uintptr_t)pthread_self());
+	crash_signal.store(p_sig);
 
-	// Nothing in here may keep the process alive for long. SIGALRM ends it if the handler hangs.
-	alarm(10);
+	// Nothing in here may keep the process alive for long. SIGALRM ends it, with this signal, if the handler hangs.
+	alarm(STAGE1_SECONDS);
 
 	OS *os = OS::get_singleton();
 	if (os && os->is_crash_handler_silent()) {
@@ -736,25 +855,7 @@ static void handle_crash(int p_sig, siginfo_t *p_info, void *p_context) {
 
 	// Second stage: symbols (debug builds) and script stacks. Everything printed is appended to the report.
 	if (os) {
-#ifdef DEBUG_ENABLED
-		alarm(120);
-		if (written) {
-			crash_writer.line("");
-			crash_writer.line("Extra details, written after the report above was complete (symbols need a build with debug info):");
-			crash_writer.flush();
-			CrashReport::set_mirror(crash_writer.get_handle());
-		}
-		write_symbolized_details(p_sig);
-		CrashReport::set_mirror(-1);
-#else
-		if (written) {
-			alarm(5);
-			crash_writer.line("");
-			crash_writer.line("Script stacks, written after the report above was complete:");
-			crash_writer.flush();
-			write_script_backtraces_to_report();
-		}
-#endif
+		write_second_stage(p_sig, written);
 	}
 
 	if (written) {
@@ -808,9 +909,23 @@ void CrashHandler::initialize() {
 	struct sigaction sa = {};
 	sa.sa_sigaction = handle_crash;
 	sigemptyset(&sa.sa_mask);
-	sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESETHAND;
+	// No SA_RESETHAND: a second thread crashing while the report is written must find this handler (and wait), not the
+	// default action that would end the process in the middle of the report. SA_NODEFER lets a crash inside the handler
+	// reach it too, so it can end the process at once.
+	sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
 	for (int sig : HANDLED_SIGNALS) {
 		sigaction(sig, &sa, nullptr);
 	}
+
+	// Ends a crash handler that hangs, with the signal that caused the crash.
+	struct sigaction alarm_action = {};
+	alarm_action.sa_handler = crash_timeout_handler;
+	sigemptyset(&alarm_action.sa_mask);
+	alarm_action.sa_flags = SA_ONSTACK;
+	sigaction(SIGALRM, &alarm_action, nullptr);
+
+#ifdef __GLIBC__
+	libc_abort_message_ptr = (LibcAbortMessage *const *)dlvsym(RTLD_DEFAULT, "__abort_msg", "GLIBC_PRIVATE");
+#endif
 #endif
 }

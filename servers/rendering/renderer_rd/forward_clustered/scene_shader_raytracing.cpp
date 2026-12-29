@@ -1269,6 +1269,7 @@ const SceneShaderRaytracing::PipelineBundle &SceneShaderRaytracing::ensure_pipel
 		return it->value;
 	}
 
+	const uint64_t bootstrap_start_ms = OS::get_singleton()->get_ticks_msec();
 	if (!_ensure_variant_compile_context(p_rt_flags)) {
 		// Retried every frame; one message per variant is enough.
 		static HashSet<uint32_t> warned_variants;
@@ -1290,6 +1291,10 @@ const SceneShaderRaytracing::PipelineBundle &SceneShaderRaytracing::ensure_pipel
 		bundle.dirty = true;
 	}
 	bundle.initial_pipeline_built = true;
+	if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
+		// This runs on the render thread: the frame that first needs the variant waits for it.
+		print_line(vformat("RT variant 0x%x bootstrap (base stages + initial pipeline) blocked the frame for %d ms (at %d ms since start)", (int)p_rt_flags, (int)(OS::get_singleton()->get_ticks_msec() - bootstrap_start_ms), (int)OS::get_singleton()->get_ticks_msec()));
+	}
 	return bundle;
 }
 
@@ -1320,10 +1325,14 @@ bool SceneShaderRaytracing::_build_initial_bundle(uint32_t p_rt_flags, PipelineB
 	hit_groups.push_back(hg0_default);
 	hit_groups.push_back(empty_hg);
 
+	const uint64_t initial_pipeline_start_ms = OS::get_singleton()->get_ticks_msec();
 	RID new_pipeline = RD::get_singleton()->raytracing_pipeline_create(
 			{ &base_ps, 1 }, { &base_ps, 1 },
 			{ hit_groups.ptr(), (uint64_t)hit_groups.size() },
 			RT_MAX_RECURSION_DEPTH);
+	if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
+		print_line(vformat("RT initial pipeline (variant 0x%x, default hit group only) created in %d ms", (int)p_rt_flags, (int)(OS::get_singleton()->get_ticks_msec() - initial_pipeline_start_ms)));
+	}
 	if (new_pipeline.is_null()) {
 		WARN_PRINT(vformat("RT: initial raytracing_pipeline_create failed for variant 0x%x.", p_rt_flags));
 		return false;

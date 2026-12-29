@@ -9,7 +9,8 @@ symbols. If you still have the symbol file of the build that crashed, this scrip
 
 Linux: the symbol file is the unstripped program or the separate `.debug` file (build with
 `debug_symbols=yes separate_debug_symbols=yes`). The build id in the report must match the file's.
-Needs `addr2line` (binutils, or llvm-addr2line with --tool).
+Needs `llvm-addr2line` (fast: under a second for a 1.6 GB symbol file) or GNU `addr2line` (binutils; it reads all the
+DWARF first, 40 s for the same file). The LLVM one is used if it is installed; --tool chooses.
 
 Windows: pass the .exe or .dll with its .pdb next to it. Needs `llvm-symbolizer` (use --tool llvm-symbolizer).
 
@@ -19,6 +20,7 @@ The report itself is not changed; the resolved text is printed.
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -87,6 +89,28 @@ def describe_symbol_file(path):
     return has_lines, has_symtab
 
 
+def pair_symbolizer_lines(lines):
+    """llvm-symbolizer prints the function and the 'file:line:column' of each (inlined) frame on separate lines."""
+    if len(lines) % 2:
+        return lines
+    out = []
+    for i in range(0, len(lines), 2):
+        func, where = lines[i].strip(), lines[i + 1].strip()
+        where = re.sub(r"(:\d+):\d+$", r"\1", where)  # drop the column
+        prefix = "(inlined by) " if i else ""
+        out.append(f"{prefix}{func}" if func.startswith("??") else f"{prefix}{func} at {where}")
+    return out
+
+
+def find_fast_tool():
+    """GNU addr2line reads all the DWARF of a big symbol file first (40 s for 1.6 GB), LLVM's tools only what they
+    need (under a second), so LLVM's is the default where it is installed."""
+    for name in ["llvm-addr2line"] + [f"llvm-addr2line-{v}" for v in range(25, 9, -1)]:
+        if shutil.which(name):
+            return name
+    return None
+
+
 def run_tool(tool, symbol_file, offsets, windows):
     """Resolve all offsets of one module in one process: loading a big symbol file is the slow part, not the lookups.
     Returns one list of text lines per offset, in the same order."""
@@ -96,7 +120,9 @@ def run_tool(tool, symbol_file, offsets, windows):
                 hex(o) for o in offsets
             ]
             out = subprocess.run(cmd, capture_output=True, text=True, check=False).stdout
-            groups = [g.split("\n") for g in out.strip("\n").split("\n\n")] if out.strip() else []
+            groups = (
+                [pair_symbolizer_lines(g.split("\n")) for g in out.strip("\n").split("\n\n")] if out.strip() else []
+            )
             groups += [[] for _ in range(len(offsets) - len(groups))]
             return groups[: len(offsets)]
         # -a puts "0x...:" in front of each address' result, which is how the results are told apart (an address can
@@ -130,7 +156,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("report")
     ap.add_argument("--symbols", action="append", default=[], help="symbol file or folder to search (repeatable)")
-    ap.add_argument("--tool", default=None, help="addr2line (default) or llvm-addr2line / llvm-symbolizer")
+    ap.add_argument(
+        "--tool", default=None, help="llvm-addr2line if installed, else addr2line (default); or llvm-symbolizer"
+    )
     args = ap.parse_args()
 
     with open(args.report, encoding="utf-8", errors="replace") as f:
@@ -142,7 +170,8 @@ def main():
             build_ids[os.path.basename(m.group(1).replace("\\", "/"))] = m.group(3)
 
     windows = any(".dll" in line.lower() or ".exe" in line.lower() for line in lines[:60])
-    tool = args.tool or ("llvm-symbolizer" if windows else "addr2line")
+    fast_tool = None if (args.tool or windows) else find_fast_tool()
+    tool = args.tool or ("llvm-symbolizer" if windows else (fast_tool or "addr2line"))
 
     # Pass 1: which frame goes to which symbol file, and at which address.
     frames = {}  # line index -> (module, symbol file, address)
@@ -173,7 +202,11 @@ def main():
     for path in sorted({f[1] for f in frames.values()}):
         mine = sorted(i for i, f in frames.items() if f[1] == path)
         unique = sorted({frames[i][2] for i in mine})
-        by_addr = dict(zip(unique, run_tool(tool, path, unique, windows)))
+        results = run_tool(tool, path, unique, windows)
+        if fast_tool and not any(clean(line, True) for r in results for line in r):
+            # The LLVM tool found nothing (an unusual file): ask GNU addr2line, which is slow but reads everything.
+            results = run_tool("addr2line", path, unique, windows)
+        by_addr = dict(zip(unique, results))
         for i in mine:
             resolved[i] = by_addr.get(frames[i][2], [])
         if windows or "symbolizer" in tool:

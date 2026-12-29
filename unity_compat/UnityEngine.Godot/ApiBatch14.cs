@@ -202,7 +202,6 @@ namespace UnityEngine.Tilemaps
 {
     public enum TileFlags { None = 0, LockColor = 1, LockTransform = 2, InstantiateGameObjectRuntimeOnly = 4, LockAll = 3 }
     public enum SpriteMaskInteraction { None, VisibleInsideMask, VisibleOutsideMask }
-    public enum Tile_ColliderType { None, Sprite, Grid }
 
     public struct TileData
     {
@@ -211,7 +210,7 @@ namespace UnityEngine.Tilemaps
         public Matrix4x4 transform;
         public GameObject gameObject;
         public TileFlags flags;
-        public Tile_ColliderType colliderType;
+        public Tile.ColliderType colliderType;
     }
 
     public struct TileAnimationData { public Sprite[] animatedSprites; public float animationSpeed; public float animationStartTime; }

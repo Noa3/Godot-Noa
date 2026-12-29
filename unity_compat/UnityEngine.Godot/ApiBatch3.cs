@@ -140,11 +140,26 @@ namespace UnityEngine
 
 namespace UnityEngine.Tilemaps
 {
-    public class TileBase : ScriptableObject { }
+    public class TileBase : ScriptableObject
+    {
+        public virtual void RefreshTile(Vector3Int position, ITilemap tilemap) { }
+        public virtual void GetTileData(Vector3Int position, ITilemap tilemap, ref TileData tileData) { }
+        public virtual bool GetTileAnimationData(Vector3Int position, ITilemap tilemap, ref TileAnimationData tileAnimationData) => false;
+        public virtual bool StartUp(Vector3Int position, ITilemap tilemap, GameObject go) => false;
+    }
     public class Tile : TileBase
     {
+        public enum ColliderType { None, Sprite, Grid }
         public Sprite sprite { get; set; }
         public Color color { get; set; } = Color.white;
+        public Matrix4x4 transform { get; set; } = Matrix4x4.identity;
+        public GameObject gameObject { get; set; }
+        public TileFlags flags { get; set; } = TileFlags.LockColor;
+        public ColliderType colliderType { get; set; } = ColliderType.Sprite;
+        public override void GetTileData(Vector3Int position, ITilemap tilemap, ref TileData tileData)
+        {
+            tileData.sprite = sprite; tileData.color = color; tileData.transform = transform; tileData.gameObject = gameObject; tileData.flags = flags; tileData.colliderType = colliderType;
+        }
     }
 
     // Keeps the cells that scripts set. When the object is a Godot TileMapLayer a cleared cell is erased there as well.

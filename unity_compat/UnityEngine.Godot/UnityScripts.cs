@@ -125,6 +125,11 @@ namespace UnityEngine
                     try { f.SetValue(target, SerializedValue.Convert(fields[f.Name].Obj, f.FieldType, owner)); }
                     catch (Exception e) { Debug.LogWarning($"Field {target.GetType().Name}.{f.Name}: {e.Message}"); }
                 }
+            if (target is ISerializationCallbackReceiver receiver)
+            {
+                try { receiver.OnAfterDeserialize(); }
+                catch (Exception e) { Debug.LogWarning($"{target.GetType().Name}.OnAfterDeserialize: {e.Message}"); }
+            }
         }
 
         // {__ref: scene|asset|none, path, type, id} -> object of the field's type.

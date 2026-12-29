@@ -93,6 +93,7 @@ public:
 	static void release_statics();
 
 	// Pure helpers (unit tested).
+	static int statement_start(const Vector<String> &p_lines, int p_index);
 	static void statement_range(const Vector<String> &p_lines, int p_index, int &r_start, int &r_end);
 	// True for a C# file that declares or runs NUnit tests (see the definition for what does not count).
 	static bool is_test_code(const String &p_text);
@@ -102,7 +103,7 @@ public:
 	// r_empty_statement, and the caller writes `;` there instead of a bare comment so the header keeps a body.
 	// The text that replaces a disabled line: "return value;" becomes "return default;" so the method still returns.
 	static String disabled_line_text(const String &p_original, bool p_empty_statement);
-	static Vector<int> blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines, HashSet<int> *r_empty_statement = nullptr);
+	static Vector<int> blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines, HashSet<int> *r_empty_statement = nullptr, HashMap<int, String> *r_kept_declaration = nullptr, const HashSet<int> *p_hard = nullptr);
 
 private:
 	static void _work(const Ref<EditorBackgroundTask> &p_task, const String &p_dir);

@@ -168,6 +168,40 @@ TEST_CASE("[UnityScriptBuilder] the body of a control statement without braces i
 	UnityScriptBuilder::release_statics();
 }
 
+TEST_CASE("[UnityScriptBuilder] an error on a later line of a split statement blanks the whole statement") {
+	const Vector<String> text = lines_of("class A {\n  void F() {\n    var ok = !Check(a.b) ||\n        c != null ||\n        Missing.Call(d);\n    if (ok) { G(); }\n  }\n}");
+	CHECK(UnityScriptBuilder::statement_start(text, 3) == 2);
+	CHECK(UnityScriptBuilder::statement_start(text, 4) == 2);
+	CHECK(UnityScriptBuilder::statement_start(text, 5) == 5);
+	Vector<int> errors;
+	errors.push_back(4); // 1-based line of `c != null ||`
+	const Vector<int> blank = UnityScriptBuilder::blank_lines(text, errors);
+	CHECK(blank.size() == 3);
+	CHECK(blank[0] == 2);
+	CHECK(blank[2] == 4);
+	UnityScriptBuilder::release_statics();
+}
+
+TEST_CASE("[UnityScriptBuilder] a disabled declaration with an explicit type keeps the variable") {
+	const Vector<String> text = lines_of("class A {\n  void F() {\n    CameraData data = Missing.Get();\n    var other = Missing.Get();\n    data.x = 1;\n  }\n}");
+	Vector<int> errors;
+	errors.push_back(3);
+	errors.push_back(4);
+	HashSet<int> empty;
+	HashMap<int, String> kept;
+	const Vector<int> blank = UnityScriptBuilder::blank_lines(text, errors, &empty, &kept);
+	CHECK(blank.size() == 2);
+	CHECK(kept.has(2));
+	CHECK(kept[2].contains("CameraData data = default;"));
+	CHECK_FALSE(kept.has(3)); // `var` has no type to keep.
+	HashSet<int> hard;
+	hard.insert(2);
+	HashMap<int, String> kept_hard;
+	UnityScriptBuilder::blank_lines(text, errors, &empty, &kept_hard, &hard);
+	CHECK_FALSE(kept_hard.has(2));
+	UnityScriptBuilder::release_statics();
+}
+
 TEST_CASE("[UnityScriptBuilder] a stray NUnit using does not make a runtime script test code") {
 	CHECK_FALSE(UnityScriptBuilder::is_test_code("using NUnit.Framework.Constraints;\nusing UnityEngine;\npublic class Haptics : MonoBehaviour { void Update() {} }"));
 	CHECK_FALSE(UnityScriptBuilder::is_test_code("using UnityEngine.TestTools;\nusing UnityEngine.Assertions;\nclass A { void F() { Assert.IsNotNull(x); } }"));

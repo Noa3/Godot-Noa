@@ -2127,6 +2127,7 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 	HashMap<Node3D *, UnitySceneConverter *> dirty_owner;
 	Array arr = list;
 	int unsupported = 0;
+	int applied_2d = 0;
 	// Components and objects the instance removed from its prefab (Unity: "Removed Component" / "Removed GameObject").
 	{
 		Variant removed_gos = mod.get("m_RemovedGameObjects", Array());
@@ -2203,6 +2204,37 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 		}
 		if (!node) {
 			Node3D **cn = src->component_nodes.getptr(target);
+			// A 2D component (tilemap, sprite renderer, collider...): the override is written into its stashed data, which the 2D
+			// conversion reads once the whole scene is built, so tiles set on a prefab instance end up in the Tilemap.
+			if (cn && (*cn)->has_meta("_unity_2d")) {
+				Array stash_list = (*cn)->get_meta("_unity_2d");
+				bool done = false;
+				for (int i = 0; i < stash_list.size() && !done; i++) {
+					Dictionary entry_doc = stash_list[i];
+					if (int64_t(entry_doc.get("file_id", 0)) != target) {
+						continue;
+					}
+					const Variant ref = e.get("objectReference", Variant());
+					const bool is_object = ref.get_type() == Variant::DICTIONARY && (_ref_id(ref) != 0 || !_ref_guid(ref).is_empty());
+					Dictionary data = entry_doc.get("data", Dictionary());
+					if (!entry_doc.has("own_copy")) {
+						// The first override takes a private copy, so other instances of the same prefab are not changed.
+						data = data.duplicate(true);
+						entry_doc["own_copy"] = true;
+					}
+					if (_set_field_path(data, prop, is_object ? ref : value)) {
+						entry_doc["data"] = data;
+						stash_list[i] = entry_doc;
+						done = true;
+					}
+					break;
+				}
+				if (done) {
+					(*cn)->set_meta("_unity_2d", stash_list);
+					applied_2d++;
+					continue;
+				}
+			}
 			if (cn && prop.begins_with("m_Materials.Array.data[") && prop.ends_with("]")) {
 				// A renderer's material list: the instance replaces material number N.
 				MeshInstance3D *mi = Object::cast_to<MeshInstance3D>(*cn);
@@ -2305,6 +2337,9 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 			t.rotation = t.rotation.normalized();
 		}
 		owner->_apply_trs(n);
+	}
+	if (applied_2d > 0) {
+		UnityImportReport::count("prefab overrides applied to 2D components", applied_2d);
 	}
 	if (unsupported > 0) {
 		_warn(itos(unsupported) + " property override(s) of prefab instances (components, materials, added objects) were not applied.");

@@ -20,6 +20,9 @@ if env["vulkan"]:
 if env["d3d12"]:
     env_streamline.Prepend(CPPPATH=["#thirdparty/directx_headers/include/directx"])
     env_streamline.Prepend(CPPDEFINES=["STREAMLINE_ENABLED_D3D12=1"])
+    if env["platform"] == "windows" and not env.msvc:
+        # Match the version used by MinGW, like drivers/d3d12/SCsub does. The Direct3D 12 headers ask for 500.
+        env_streamline.Append(CPPDEFINES=[("__REQUIRED_RPCNDR_H_VERSION__", 475)])
 
 env_streamline.add_source_files(driver_obj, "*.cpp")
 env.drivers_sources += driver_obj

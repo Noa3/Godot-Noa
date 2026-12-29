@@ -32,7 +32,18 @@ Switching between the two draws while the game runs is safe: the pass that fills
 
 Three small passes and two buffers per eligible system (one `uint` per 64 slots, and 20 bytes per surface). In the cloud (software GPU, so only the ratio means anything) a system with all 50,000 slots alive is 1 % slower, and 1,000,000 slots with 7 % alive go from 15.8 to 11.8 ms per frame. The scan is one workgroup of 64 threads that walks the block counts, which is about 15,600 counts for a million slots; if the PC shows it, a two level scan is the next step.
 
+## Dead slots in the simulation
+
+The process shader used to touch every slot, also the dead ones: it added the world shift to the position, cleared the started flag and stored the flags again, so each dead slot cost a read and partial writes of a 112 byte record. On the AMD iGPU of the PC that is most of the cost (about 24 ns per slot at 100,000 slots, against 0.07 ns per slot on the RTX 5090).
+
+The shader now answers "does this slot restart in this step?" first, from the frame parameters and the slot index alone (`slot_restarts()`, the same arithmetic as before, moved up). A slot that is dead (none of the active, started and trailed flags set), does not restart, and has nothing else asked of it (no clear, no world shift, no sub-emitter or trail pass) returns before it reads or writes anything. The code it skips would only have stored the values the slot already holds, so the state, the random sequence and the emission are exactly the same. `tools/godot-noa/bench/particles/sim_skip_check.py <before> <after>` compares fixed-seed pictures of two builds: 0 pixels differ in the dead, thinned (`amount_ratio` 0.3) and far cases.
+
+Slots that restart (a slot restarts once per lifetime) and living slots still run the full shader, because their code is the user's.
+
+With `--gpu-profile`, systems of 16,384 slots or more get their own lines ("simulate", "pack living slots" or "copy to instances") so the cost of one big system can be split.
+
 ## What is not done
 
 - No compaction for the view-depth and lifetime orders, billboard alignments and trails: they need other index arrangements.
-- No saving in the process pass: dead slots are still simulated, because that is where they restart. The saving is in the vertex work, the draw and the blend of the instances.
+- The simulation still visits every slot. A dead slot now costs one read of its flags (4 bytes of a 112 byte record) and the restart arithmetic. Dispatching only the living range is not possible in general: which slots live depends on the phase and the randomness.
+- Small systems and systems with motion vectors still write a degenerate instance record for every dead slot in the copy pass.

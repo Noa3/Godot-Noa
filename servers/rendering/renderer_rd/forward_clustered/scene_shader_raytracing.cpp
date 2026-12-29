@@ -664,6 +664,15 @@ bool SceneShaderRaytracing::_preprocess_shader(RID p_material, bool p_is_procedu
 	if (unsupported_derivative_argument) {
 		WARN_PRINT(vformat("RT: shader %s calls dFdx, dFdy or fwidth on something other than VERTEX, UV or UV2; ray tracing returns a tiny constant (1e-6) for it. See \"Derivatives in custom shaders\" in RAYTRACING.md.", r_entry.label));
 	}
+	for (int ti = 0; ti < gen_code.texture_uniforms.size(); ti++) {
+		using Hint = ShaderLanguage::ShaderNode::Uniform::Hint;
+		const ShaderCompiler::GeneratedCode::Texture &tex = gen_code.texture_uniforms[ti];
+		if (tex.hint == Hint::HINT_SCREEN_TEXTURE || tex.hint == Hint::HINT_DEPTH_TEXTURE || tex.hint == Hint::HINT_NORMAL_ROUGHNESS_TEXTURE) {
+			RendererRD::MaterialStorage::ShaderData *shader_data = RendererRD::MaterialStorage::get_singleton()->material_get_shader_data(p_material);
+			WARN_PRINT_ONCE(vformat("RT: shader %s reads the screen, depth or normal-roughness texture ('%s'). Ray tracing gives it a placeholder, so effects built on it (water depth, refraction of the screen) look wrong or vanish. See \"Screen and depth textures\" in RAYTRACING.md.",
+					shader_data && !shader_data->path.is_empty() ? shader_data->path : String("(shader without a path)"), String(tex.name)));
+		}
+	}
 	r_entry.is_procedural = p_is_procedural;
 	r_entry.uses_alpha_clip = detected_alpha_clip;
 	r_entry.needs_full_any_hit = detected_alpha || blend_modei != RendererRD::MaterialStorage::ShaderData::BLEND_MODE_MIX;

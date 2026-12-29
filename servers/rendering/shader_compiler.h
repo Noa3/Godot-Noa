@@ -58,6 +58,9 @@ public:
 		// Optional per-argument renames, keyed "function:ARGUMENT" (for example "dFdx:VERTEX").
 		// Checked before function_renames when the first argument is a plain variable.
 		HashMap<String, String> function_argument_renames;
+		// Optional. Set to true when a function that has argument renames ("dFdx", "fwidth", ...) is called with an
+		// argument that has none, so the caller can warn that the generic function replacement is used.
+		bool *unmatched_argument_rename_pointer = nullptr;
 		HashMap<StringName, bool *> write_flag_pointers;
 		HashMap<StringName, Pair<int *, int>> stencil_mode_values;
 		int *stencil_reference = nullptr;

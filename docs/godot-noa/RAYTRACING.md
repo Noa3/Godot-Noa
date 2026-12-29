@@ -218,6 +218,8 @@ Check: `tools/godot-noa/raytracing_leaf_check.gd` (leaf plane under a sky, brigh
 
 ## Derivatives in custom shaders (`dFdx`, `dFdy`, `fwidth`)
 
+A shader that calls `dFdx`, `dFdy` (or the Coarse/Fine forms) or `fwidth` on anything else gets a warning naming the shader when it is translated for ray tracing. A hit shader that fails to compile names the Godot shader in the "Dumped failed shader" warning.
+
 Path tracing runs spatial shaders as closest-hit shaders, where screen-space derivatives do not exist
 (there are no pixel quads). The shader compiler therefore redirects them:
 

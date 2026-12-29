@@ -228,6 +228,9 @@ private:
 				connections_propagated(false) {}
 	};
 	static void _run_load_task(void *p_userdata);
+	// Entry point of the worker pool tasks. Counts them so shutdown can wait until none is left that still points at a load task.
+	static void _run_load_task_in_pool(void *p_userdata);
+	static SafeNumeric<int> pool_tasks_pending;
 
 	static thread_local bool import_thread;
 	static thread_local int load_nesting;

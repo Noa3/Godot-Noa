@@ -31,6 +31,12 @@ layout(set = 0, binding = 2, std430) restrict writeonly buffer Transforms {
 }
 instances;
 
+// Godot-Noa: the flags word of every slot, kept by the process shader (4 bytes per slot).
+layout(set = 0, binding = 3, std430) restrict readonly buffer SlotFlags {
+	uint data[];
+}
+slot_flags;
+
 #ifdef COMPACT
 
 // Godot-Noa: draw only the living slots. Three passes keep the order of the slots:
@@ -125,7 +131,7 @@ params;
 // Fills alive_mask with one bit per slot of this workgroup that holds a living particle.
 bool compact_gather(uint p_particle) {
 	uint lane = gl_LocalInvocationID.x;
-	bool alive = p_particle < params.total_particles && bool(particles.data[p_particle].flags & PARTICLE_FLAG_ACTIVE);
+	bool alive = p_particle < params.total_particles && bool(slot_flags.data[p_particle] & PARTICLE_FLAG_ACTIVE);
 	if (lane == 0u) {
 		alive_mask[0] = 0u;
 		alive_mask[1] = 0u;

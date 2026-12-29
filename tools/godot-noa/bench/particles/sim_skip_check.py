@@ -19,6 +19,17 @@ CASES = [
     ("dead-small", ["--case=dead", "--amount=2000", "--lifetime=2", "--emit-for=0.5", "--seed=7"], [30, 100]),
     ("ratio", ["--case=ratio", "--amount=20000", "--ratio=0.3", "--seed=7"], [60, 150]),
     ("far", ["--case=far", "--systems=40", "--amount=2000"], [90]),
+    # Paths that change the flags word of a slot.
+    ("trail", ["--case=flags", "--scene=trail", "--seed=7"], [50, 100, 150]),
+    ("restart", ["--case=flags", "--scene=restart", "--seed=7"], [60, 90, 110, 140, 170]),
+    ("clear", ["--case=flags", "--scene=clear", "--seed=7"], [45, 95, 115, 140]),
+]
+
+# The slot order of a sub-emitter depends on the order of atomic operations, so two runs of the same build differ
+# too. These cases print the difference between two runs of the "before" build next to the difference between the
+# builds, and are informational.
+NOISY_CASES = [
+    ("subemitter", ["--case=flags", "--scene=subemitter", "--seed=7"], [60, 120]),
 ]
 
 
@@ -67,6 +78,26 @@ def main() -> int:
             differing = sum(1 for px in diff.getdata() if px != (0, 0, 0)) if diff.getbbox() else 0
             print(f"{name} frame {frame}: {differing} pixels differ")
             total += differing
+    for name, args, frames in NOISY_CASES:
+        for frame in frames:
+            paths = {}
+            for label, godot in (
+                ("before", opts.before),
+                ("before2", opts.before),
+                ("after", opts.after),
+                ("after2", opts.after),
+            ):
+                paths[label] = out_dir / f"{name}_{frame}_{label}.png"
+                shot(godot, args, frame, paths[label], opts)
+
+            def count(a: Path, b: Path) -> int:
+                diff = ImageChops.difference(Image.open(a).convert("RGB"), Image.open(b).convert("RGB"))
+                return sum(1 for px in diff.getdata() if px != (0, 0, 0)) if diff.getbbox() else 0
+
+            print(
+                f"{name} frame {frame}: before vs before {count(paths['before'], paths['before2'])}, "
+                f"after vs after {count(paths['after'], paths['after2'])}, before vs after {count(paths['before'], paths['after'])} pixels (informational)"
+            )
     print("TOTAL differing pixels:", total)
     return 0 if total == 0 else 1
 

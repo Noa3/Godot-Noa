@@ -129,7 +129,16 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 	} else {
 		warming_up = !rt_warm_ready && GLOBAL_GET_CACHED(bool, "rendering/raytracing/switch_when_ready") && _setup_rt();
 	}
-	const bool use_rt = pt_wanted && !warming_up && _setup_rt();
+	// The first pipeline of a variant takes seconds in the driver on a cold cache and is created on a worker. Until it
+	// exists the view is drawn normally (same flags as the trace below uses), so the game does not freeze.
+	bool rt_boot_wait = false;
+	if (pt_wanted && raytracing && raytracing->get_shader() && _setup_rt()) {
+		RID rt_environment = p_render_data->environment.is_valid() ? p_render_data->environment : RID();
+		const bool fog_enabled = rt_environment.is_valid() && environment_get_fog_enabled(rt_environment);
+		const bool volumetric_fog_enabled = rt_environment.is_valid() && environment_get_volumetric_fog_enabled(rt_environment);
+		rt_boot_wait = !raytracing->get_shader()->is_variant_ready(SceneShaderRaytracing::compute_rt_flags(rt_environment, fog_enabled, volumetric_fog_enabled));
+	}
+	const bool use_rt = pt_wanted && !warming_up && !rt_boot_wait && _setup_rt();
 	const bool timing_enabled = use_rt &&
 			RendererEnvironmentStorage::get_singleton()->environment_get_pathtracing_debug_mode(p_render_data->environment) == SceneShaderRaytracing::RT_DEBUG_TIMING_HEATMAP &&
 			RD::get_singleton()->has_feature(RD::SUPPORTS_SHADER_DEVICE_CLOCK);
@@ -146,7 +155,9 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 			}
 			rb->set_depth_reconstruct_requested(false);
 		}
-		if (!is_reflection_probe) {
+		// Nothing to build for the path tracer while its first pipeline is being created: hit shaders only start
+		// compiling once it exists.
+		if (!is_reflection_probe && !rt_boot_wait) {
 			_build_requested_scene(p_render_data, p_default_bg_color, warming_up);
 			if (warming_up) {
 				// Ready once nothing is pending and the build reported nothing missing for a few frames in a row.

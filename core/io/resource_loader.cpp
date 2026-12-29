@@ -337,6 +337,12 @@ Ref<Resource> ResourceLoader::_load(const String &p_path, const String &p_origin
 	ERR_FAIL_V_MSG(Ref<Resource>(), vformat("No loader found for resource: %s (expected type: %s)", p_path, !p_type_hint.is_empty() ? p_type_hint : "unknown"));
 }
 
+void ResourceLoader::_run_load_task_in_pool(void *p_userdata) {
+	_run_load_task(p_userdata);
+	// The load task may be gone from here on.
+	pool_tasks_pending.decrement();
+}
+
 // This implementation must allow re-entrancy for a task that started awaiting in a deeper stack frame.
 // The load task token must be manually re-referenced before this is called, which includes threaded runs.
 void ResourceLoader::_run_load_task(void *p_userdata) {
@@ -889,7 +895,8 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path,
 				load_task_ptr->thread_id = Thread::get_caller_id();
 			}
 		} else {
-			load_task_ptr->task_id = WorkerThreadPool::get_singleton()->add_native_task(&ResourceLoader::_run_load_task, load_task_ptr, load_task_ptr->urgent);
+			pool_tasks_pending.increment();
+			load_task_ptr->task_id = WorkerThreadPool::get_singleton()->add_native_task(&ResourceLoader::_run_load_task_in_pool, load_task_ptr, load_task_ptr->urgent);
 		}
 	} // MutexLock(thread_load_mutex).
 
@@ -1651,7 +1658,9 @@ void ResourceLoader::clear_thread_load_tasks() {
 				}
 			}
 		}
-		if (none_running) {
+		// A pool task may still be queued, or may be waiting for a load that is already done. It only returns after
+		// it saw `cleaning_tasks`, and it points at its load task until then, so the tasks cannot be freed yet.
+		if (none_running && pool_tasks_pending.get() == 0) {
 			break;
 		}
 
@@ -1843,6 +1852,7 @@ HashMap<int, String> ResourceLoader::thread_waiting_on;
 LocalVector<int> ResourceLoader::yielders;
 
 bool ResourceLoader::cleaning_tasks = false;
+SafeNumeric<int> ResourceLoader::pool_tasks_pending;
 
 HashMap<String, ResourceLoader::LoadToken *> ResourceLoader::user_load_tokens;
 

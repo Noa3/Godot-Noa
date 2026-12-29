@@ -249,6 +249,11 @@ private:
 		Vector3 pending_world_shift; // Godot-Noa: applied to all particles by the next process pass.
 		float interp_to_end = 0.0;
 		float amount_ratio = 1.0;
+		// Distance reduction and particle limit, see ParticleBudget. applied_ratio < 0 means "not set yet".
+		float applied_ratio = -1.0;
+		float view_distance = -1.0;
+		uint64_t view_distance_frame = UINT64_MAX;
+		bool distance_reduction = true;
 
 		Vector<uint8_t> emission_buffer_data;
 
@@ -458,6 +463,10 @@ public:
 	virtual void particles_set_emitting(RID p_particles, bool p_emitting) override;
 	virtual void particles_set_amount(RID p_particles, int p_amount) override;
 	virtual void particles_set_amount_ratio(RID p_particles, float p_amount_ratio) override;
+	virtual void particles_set_distance_reduction(RID p_particles, bool p_enable) override;
+	virtual float particles_get_applied_amount_ratio(RID p_particles) override;
+	virtual void particles_set_view_distance(RID p_particles, float p_distance) override;
+	void _update_applied_ratios();
 	virtual void particles_set_lifetime(RID p_particles, double p_lifetime) override;
 	virtual void particles_set_one_shot(RID p_particles, bool p_one_shot) override;
 	virtual void particles_set_pre_process_time(RID p_particles, double p_time) override;

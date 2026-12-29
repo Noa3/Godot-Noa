@@ -457,6 +457,19 @@ public:
 	virtual bool particles_get_emitting(RID p_particles) = 0;
 	virtual void particles_set_amount(RID p_particles, int p_amount) = 0;
 	virtual void particles_set_amount_ratio(RID p_particles, float p_amount_ratio) = 0;
+	// Lets the distance reduction and the particle limit thin out this system. On by default, still off while the
+	// project setting for the distance reduction is off.
+	virtual void particles_set_distance_reduction(RID p_particles, bool p_enable) = 0;
+	// The ratio the system really runs with this frame: amount_ratio, lowered by distance and by the limit.
+	virtual float particles_get_applied_amount_ratio(RID p_particles) = 0;
+	// The project settings under rendering/particles/distance_reduction, changeable while the game runs, for
+	// example from a quality menu.
+	virtual void particles_set_distance_reduction_enabled(bool p_enable) = 0;
+	virtual bool particles_is_distance_reduction_enabled() = 0;
+	virtual void particles_set_distance_reduction_range(float p_start_distance, float p_end_distance, float p_min_ratio) = 0;
+	// Limit of expected living particles over all systems that are simulated in a frame. 0 = no limit.
+	virtual void particles_set_budget(int64_t p_max_particles) = 0;
+	virtual int64_t particles_get_budget() = 0;
 	virtual void particles_set_lifetime(RID p_particles, double p_lifetime) = 0;
 	virtual void particles_set_one_shot(RID p_particles, bool p_one_shot) = 0;
 	virtual void particles_set_pre_process_time(RID p_particles, double p_time) = 0;

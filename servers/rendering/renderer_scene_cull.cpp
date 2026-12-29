@@ -3149,7 +3149,7 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 					if (base_type == RSE::INSTANCE_MESH) {
 						mesh_visible = true;
 					} else if (base_type == RSE::INSTANCE_PARTICLES) {
-						keep = _scene_particles_request_process(cull_data, idata.base_rid);
+						keep = _scene_particles_request_process(cull_data, idata.base_rid, idata.instance->transformed_aabb);
 						particles_requested = true;
 					}
 
@@ -3448,7 +3448,7 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 							cull_result.rt_geometry_instances.push_back(idata.instance_geometry);
 							mesh_visible = true; // For skinned/deformed meshes..
 						} else if (base_type == RSE::INSTANCE_PARTICLES) {
-							if (particles_requested ? !RSG::particles_storage->particles_is_inactive(idata.base_rid) : _scene_particles_request_process(cull_data, idata.base_rid)) {
+							if (particles_requested ? !RSG::particles_storage->particles_is_inactive(idata.base_rid) : _scene_particles_request_process(cull_data, idata.base_rid, idata.instance->transformed_aabb)) {
 								cull_result.rt_geometry_instances.push_back(idata.instance_geometry);
 							}
 						}
@@ -3495,7 +3495,7 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 	}
 }
 
-bool RendererSceneCull::_scene_particles_request_process(CullData &p_cull_data, RID p_particles) {
+bool RendererSceneCull::_scene_particles_request_process(CullData &p_cull_data, RID p_particles, const AABB &p_aabb) {
 	if (RSG::particles_storage->particles_is_inactive(p_particles)) {
 		return false;
 	}
@@ -3503,13 +3503,16 @@ bool RendererSceneCull::_scene_particles_request_process(CullData &p_cull_data, 
 	RSG::particles_storage->particles_request_process(p_particles);
 	p_cull_data.cull->lock.unlock();
 
-	RS::get_singleton()->call_on_render_thread(callable_mp_static(&RendererSceneCull::_scene_particles_set_view_axis).bind(p_particles, -p_cull_data.cam_transform.basis.get_column(2).normalized(), p_cull_data.cam_transform.basis.get_column(1).normalized()));
+	// Distance from the camera to the nearest part of the system's bounds, for the distance reduction.
+	const float distance = MAX(0.0f, float((p_aabb.get_center() - p_cull_data.cam_transform.origin).length()) - float(p_aabb.get_longest_axis_size()) * 0.5f);
+	RS::get_singleton()->call_on_render_thread(callable_mp_static(&RendererSceneCull::_scene_particles_set_view_axis).bind(p_particles, -p_cull_data.cam_transform.basis.get_column(2).normalized(), p_cull_data.cam_transform.basis.get_column(1).normalized(), distance));
 	RenderingServerDefault::redraw_request();
 	return true;
 }
 
-void RendererSceneCull::_scene_particles_set_view_axis(RID p_particles, const Vector3 &p_axis, const Vector3 &p_up_axis) {
+void RendererSceneCull::_scene_particles_set_view_axis(RID p_particles, const Vector3 &p_axis, const Vector3 &p_up_axis, float p_distance) {
 	RSG::particles_storage->particles_set_view_axis(p_particles, p_axis, p_up_axis);
+	RSG::particles_storage->particles_set_view_distance(p_particles, p_distance);
 }
 
 void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_camera_data, const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, RID p_force_camera_attributes, RID p_compositor, uint32_t p_visible_layers, RID p_scenario, RID p_viewport, RID p_shadow_atlas, RID p_reflection_probe, int p_reflection_probe_pass, float p_screen_mesh_lod_threshold, float p_window_output_max_value, bool p_using_shadows, RenderingServerTypes::RenderInfo *r_render_info) {

@@ -8,7 +8,9 @@ namespace UnityEngine
         public GameObject gameObject { get; private set; }
         public Transform transform => gameObject.transform;
         public string tag { get => gameObject.tag; set => gameObject.tag = value; }
-        internal void Attach(GameObject go) { gameObject = go; name = go.name; }
+        internal void Attach(GameObject go) { gameObject = go; name = go.name; OnAttached(); }
+        // For components in other assemblies of the compat layer that need to create their native node when AddComponent adds them.
+        protected virtual void OnAttached() { }
         public bool CompareTag(string t) => gameObject.CompareTag(t);
         public T GetComponent<T>() where T : class => gameObject.GetComponent<T>();
         public T GetComponentInChildren<T>() where T : class => gameObject.GetComponentInChildren<T>();

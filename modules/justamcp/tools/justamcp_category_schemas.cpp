@@ -32,6 +32,8 @@
 
 #include "justamcp_category_schemas.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_VISUAL_SHADER_ENABLED.
+
 #include "justamcp_tool_schema_builder.h"
 
 #include "core/config/project_settings.h"
@@ -747,8 +749,10 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "node_path", "string" }, Vector<String>{ "node_path" });
 	add_schema("validate_shader", "Compiles shader source code or a .gdshader file in memory without writing to disk, returning any syntax or type error with line number.",
 			Vector<String>{ "path", "string", "code", "string", "is_include", "boolean" }, Vector<String>{});
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 	add_schema("visual_shader_edit", "Applies atomic graph edits (add_node, remove_node, connect, disconnect, set_node_property, set_mode) to a VisualShader in memory, validates generated shader code, and only saves if compilation succeeds.",
 			Vector<String>{ "path", "string", "operations", "array", "create_if_missing", "boolean", "mode", "string" }, Vector<String>{ "path", "operations" });
+#endif
 
 	current_category = "theme_tools";
 	is_core = false;
@@ -1107,6 +1111,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	is_core = false;
 	add_schema("add_shader_preset", "Writes a named spatial, canvas, or outline shader preset.",
 			Vector<String>{ "path", "string", "preset", "string" }, Vector<String>{});
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 	add_schema("create_visual_shader", "Creates a VisualShader resource.",
 			Vector<String>{ "path", "string", "mode", "string" }, Vector<String>{});
 	add_schema("add_visual_shader_node", "Adds a float constant node to a visual shader graph.",
@@ -1121,6 +1126,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "path", "string", "shader_type", "string", "node_id", "number", "property", "string", "value", "any" }, Vector<String>{});
 	add_schema("get_visual_shader_info", "Reads the node count and mode of a visual shader.",
 			Vector<String>{ "path", "string", "shader_type", "string" }, Vector<String>{});
+#endif
 
 	current_category = "animation_tools";
 	is_core = false;

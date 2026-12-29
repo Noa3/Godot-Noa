@@ -6682,3 +6682,27 @@ msgstr ""
 #: editor/inspector/prefab_override_support.cpp
 msgid "The node '%s' does not exist in the prefab '%s' (anymore)."
 msgstr ""
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "Open the prefab in its own tab."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "Show the prefab file in the Project window."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "List the changes of this instance. Apply them to the prefab or revert them."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "Select the root of the instance to see its overrides."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "Overrides..."
+msgstr ""
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "Prefab"
+msgstr ""

@@ -28,7 +28,7 @@ namespace UnityEngine
         internal Godot.Mesh native;
         public int vertexCount { get { int n = 0; if (native != null) for (int s = 0; s < native.GetSurfaceCount(); s++) { var arrays = native.SurfaceGetArrays(s); if (arrays.Count > 0 && arrays[0].VariantType != Godot.Variant.Type.Nil) n += arrays[0].AsVector3Array().Length; } return n; } }
         public int subMeshCount => native?.GetSurfaceCount() ?? 0;
-        public Bounds bounds { get { if (native == null) return new Bounds(); var a = native.GetAabb(); return new Bounds(Convert.ToUnity(a.GetCenter()), new Vector3(a.Size.X, a.Size.Y, a.Size.Z)); } }
+        public Bounds bounds { get { if (native == null) return new Bounds(); var a = native.GetAabb(); return new Bounds(UnityConvert.ToUnity(a.GetCenter()), new Vector3(a.Size.X, a.Size.Y, a.Size.Z)); } }
         public bool isReadable => true;
         public void Clear() { native = null; }
         public void RecalculateBounds() { }

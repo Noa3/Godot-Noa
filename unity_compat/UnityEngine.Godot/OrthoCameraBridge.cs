@@ -23,7 +23,7 @@ namespace UnityEngine
                 if (driving) { vp.CanvasTransform = Godot.Transform2D.Identity; driving = false; }
                 return;
             }
-            const float ppu = Convert.PixelsPerUnit;
+            const float ppu = UnityConvert.PixelsPerUnit;
             var size = vp.GetVisibleRect().Size;
             float halfHeightUnits = Math.Max(0.0001f, cam3.Size * 0.5f);
             float zoom = size.Y / (2f * halfHeightUnits * ppu);

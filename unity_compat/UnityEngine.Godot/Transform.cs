@@ -30,28 +30,28 @@ namespace UnityEngine
 
         public Vector3 position
         {
-            get => ctl != null ? UIPosition : is2D ? Convert.ToUnity2D3(n2.GlobalPosition) : Convert.ToUnity(n.GlobalPosition);
-            set { if (ctl != null) { var d = value - UIPosition; ctl.Position += new Godot.Vector2(d.x, -d.y); } else if (is2D) n2.GlobalPosition = Convert.ToGodot2(new Vector2(value.x, value.y)); else n.GlobalPosition = Convert.ToGodot(value); }
+            get => ctl != null ? UIPosition : is2D ? UnityConvert.ToUnity2D3(n2.GlobalPosition) : UnityConvert.ToUnity(n.GlobalPosition);
+            set { if (ctl != null) { var d = value - UIPosition; ctl.Position += new Godot.Vector2(d.x, -d.y); } else if (is2D) n2.GlobalPosition = UnityConvert.ToGodot2(new Vector2(value.x, value.y)); else n.GlobalPosition = UnityConvert.ToGodot(value); }
         }
         public Vector3 localPosition
         {
-            get => ctl != null ? new Vector3(ctl.Position.X, -ctl.Position.Y, 0f) : is2D ? Convert.ToUnity2D3(n2.Position) : Convert.ToUnity(n.Position);
-            set { if (ctl != null) ctl.Position = new Godot.Vector2(value.x, -value.y); else if (is2D) n2.Position = Convert.ToGodot2(new Vector2(value.x, value.y)); else n.Position = Convert.ToGodot(value); }
+            get => ctl != null ? new Vector3(ctl.Position.X, -ctl.Position.Y, 0f) : is2D ? UnityConvert.ToUnity2D3(n2.Position) : UnityConvert.ToUnity(n.Position);
+            set { if (ctl != null) ctl.Position = new Godot.Vector2(value.x, -value.y); else if (is2D) n2.Position = UnityConvert.ToGodot2(new Vector2(value.x, value.y)); else n.Position = UnityConvert.ToGodot(value); }
         }
         public Quaternion rotation
         {
-            get => is2D ? Quaternion.Euler(0f, 0f, Convert.ToUnityDegrees(n2.GlobalRotation)) : Convert.ToUnity(n.GlobalTransform.Basis.GetRotationQuaternion());
+            get => is2D ? Quaternion.Euler(0f, 0f, UnityConvert.ToUnityDegrees(n2.GlobalRotation)) : UnityConvert.ToUnity(n.GlobalTransform.Basis.GetRotationQuaternion());
             set
             {
-                if (is2D) { n2.GlobalRotation = Convert.ToGodotRadians(value.eulerAngles.z); return; }
+                if (is2D) { n2.GlobalRotation = UnityConvert.ToGodotRadians(value.eulerAngles.z); return; }
                 var t = n.GlobalTransform;
-                n.GlobalTransform = new Godot.Transform3D(new Godot.Basis(Convert.ToGodot(value)).Scaled(t.Basis.Scale), t.Origin);
+                n.GlobalTransform = new Godot.Transform3D(new Godot.Basis(UnityConvert.ToGodot(value)).Scaled(t.Basis.Scale), t.Origin);
             }
         }
         public Quaternion localRotation
         {
-            get => ctl != null ? Quaternion.Euler(0f, 0f, Convert.ToUnityDegrees(ctl.Rotation)) : is2D ? Quaternion.Euler(0f, 0f, Convert.ToUnityDegrees(n2.Rotation)) : Convert.ToUnity(n.Quaternion);
-            set { if (ctl != null) ctl.Rotation = Convert.ToGodotRadians(value.eulerAngles.z); else if (is2D) n2.Rotation = Convert.ToGodotRadians(value.eulerAngles.z); else n.Quaternion = Convert.ToGodot(value); }
+            get => ctl != null ? Quaternion.Euler(0f, 0f, UnityConvert.ToUnityDegrees(ctl.Rotation)) : is2D ? Quaternion.Euler(0f, 0f, UnityConvert.ToUnityDegrees(n2.Rotation)) : UnityConvert.ToUnity(n.Quaternion);
+            set { if (ctl != null) ctl.Rotation = UnityConvert.ToGodotRadians(value.eulerAngles.z); else if (is2D) n2.Rotation = UnityConvert.ToGodotRadians(value.eulerAngles.z); else n.Quaternion = UnityConvert.ToGodot(value); }
         }
         public Vector3 eulerAngles { get => rotation.eulerAngles; set => rotation = Quaternion.Euler(value); }
         public Vector3 localEulerAngles { get => localRotation.eulerAngles; set => localRotation = Quaternion.Euler(value); }

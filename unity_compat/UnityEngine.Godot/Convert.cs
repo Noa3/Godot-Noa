@@ -4,7 +4,7 @@ using GQuaternion = Godot.Quaternion;
 namespace UnityEngine
 {
     // Unity is left-handed (Z forward), Godot right-handed (-Z forward). Mirror along Z, same rule as the scene importer.
-    internal static class Convert
+    internal static class UnityConvert
     {
         public static GVector3 ToGodot(Vector3 v) => new GVector3(v.x, v.y, -v.z);
         public static Vector3 ToUnity(GVector3 v) => new Vector3(v.X, v.Y, -v.Z);

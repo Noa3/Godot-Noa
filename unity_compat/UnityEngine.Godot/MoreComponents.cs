@@ -56,14 +56,14 @@ namespace UnityEngine
         public bool updatePosition { get => (bool)(M?.Get("update_position") ?? true); set => M?.Set("update_position", value); }
         public bool updateRotation { get => (bool)(M?.Get("update_rotation") ?? true); set => M?.Set("update_rotation", value); }
         public bool isOnNavMesh => M != null;
-        public bool SetDestination(Vector3 target) { M?.Call("set_destination", Convert.ToGodot(target)); return M != null; }
-        public Vector3 destination { get => M == null ? Vector3.zero : Convert.ToUnity((Godot.Vector3)M.Call("get_destination")); set => SetDestination(value); }
+        public bool SetDestination(Vector3 target) { M?.Call("set_destination", UnityConvert.ToGodot(target)); return M != null; }
+        public Vector3 destination { get => M == null ? Vector3.zero : UnityConvert.ToUnity((Godot.Vector3)M.Call("get_destination")); set => SetDestination(value); }
         public void ResetPath() => M?.Call("reset_path");
         public bool Warp(Vector3 position) { gameObject.transform.position = position; return true; }
         public bool hasPath => M != null && (bool)M.Call("has_path");
         public float remainingDistance => M == null ? 0f : (float)M.Call("get_remaining_distance");
         public bool pathPending => false;
-        public Vector3 velocity => M == null ? Vector3.zero : Convert.ToUnity((Godot.Vector3)M.Call("get_current_velocity"));
+        public Vector3 velocity => M == null ? Vector3.zero : UnityConvert.ToUnity((Godot.Vector3)M.Call("get_current_velocity"));
         public Vector3 desiredVelocity => velocity;
         public NavMeshPathStatus pathStatus => hasPath ? NavMeshPathStatus.PathComplete : NavMeshPathStatus.PathInvalid;
         public float radius { get; set; } = 0.5f;
@@ -197,7 +197,7 @@ namespace UnityEngine
             // Points in Godot world space.
             var w = new Godot.Vector3[n];
             for (int i = 0; i < n; i++)
-                w[i] = worldSpace ? Convert.ToGodot(points[i]) : (toWorld != null ? toWorld.GlobalTransform * Convert.ToGodot(points[i]) : Convert.ToGodot(points[i]));
+                w[i] = worldSpace ? UnityConvert.ToGodot(points[i]) : (toWorld != null ? toWorld.GlobalTransform * UnityConvert.ToGodot(points[i]) : UnityConvert.ToGodot(points[i]));
             // The mesh lives under the object, so vertices are given in the drawer's local space.
             var inv = drawer.GlobalTransform.AffineInverse();
             int segs = isLoop ? n : n - 1;
@@ -277,8 +277,8 @@ namespace UnityEngine
         public float breakTorque { get; set; } = float.PositiveInfinity;
         public Vector2 anchor
         {
-            get => J == null ? Vector2.zero : Convert.ToUnity2(((Godot.Node2D)J).Position);
-            set { if (J is Godot.Node2D n) n.Position = Convert.ToGodot2(value); }
+            get => J == null ? Vector2.zero : UnityConvert.ToUnity2(((Godot.Node2D)J).Position);
+            set { if (J is Godot.Node2D n) n.Position = UnityConvert.ToGodot2(value); }
         }
         public Vector2 connectedAnchor { get; set; }
         public bool autoConfigureConnectedAnchor { get; set; } = true;
@@ -292,14 +292,14 @@ namespace UnityEngine
         public bool useLimits { get => J != null && (bool)J.Get("angular_limit_enabled"); set => J?.Set("angular_limit_enabled", value); }
         public JointMotor2D motor
         {
-            get => new JointMotor2D { motorSpeed = J == null ? 0f : Convert.ToUnityDegrees((float)J.Get("motor_target_velocity")), maxMotorTorque = 10000f };
-            set => J?.Set("motor_target_velocity", Convert.ToGodotRadians(value.motorSpeed));
+            get => new JointMotor2D { motorSpeed = J == null ? 0f : UnityConvert.ToUnityDegrees((float)J.Get("motor_target_velocity")), maxMotorTorque = 10000f };
+            set => J?.Set("motor_target_velocity", UnityConvert.ToGodotRadians(value.motorSpeed));
         }
         public JointAngleLimits2D limits
         {
             // Godot's y axis points down: the limits swap and change sign.
-            get => J == null ? default : new JointAngleLimits2D { min = Convert.ToUnityDegrees((float)J.Get("angular_limit_upper")), max = Convert.ToUnityDegrees((float)J.Get("angular_limit_lower")) };
-            set { J?.Set("angular_limit_lower", Convert.ToGodotRadians(value.max)); J?.Set("angular_limit_upper", Convert.ToGodotRadians(value.min)); }
+            get => J == null ? default : new JointAngleLimits2D { min = UnityConvert.ToUnityDegrees((float)J.Get("angular_limit_upper")), max = UnityConvert.ToUnityDegrees((float)J.Get("angular_limit_lower")) };
+            set { J?.Set("angular_limit_lower", UnityConvert.ToGodotRadians(value.max)); J?.Set("angular_limit_upper", UnityConvert.ToGodotRadians(value.min)); }
         }
         // Angle between the two bodies in degrees, counter-clockwise positive (zero at the start).
         public float jointAngle
@@ -338,8 +338,8 @@ namespace UnityEngine
         public float dampingRatio { get => ratio; set { ratio = value; Apply(); } }
         public float distance
         {
-            get => J == null ? 0f : (float)J.Get("rest_length") / Convert.PixelsPerUnit;
-            set => J?.Set("rest_length", value * Convert.PixelsPerUnit);
+            get => J == null ? 0f : (float)J.Get("rest_length") / UnityConvert.PixelsPerUnit;
+            set => J?.Set("rest_length", value * UnityConvert.PixelsPerUnit);
         }
         public bool autoConfigureDistance { get; set; }
     }
@@ -363,14 +363,14 @@ namespace UnityEngine
         [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => RegisterJoint(typeof(SliderJoint2D), () => new SliderJoint2D());
         public bool useLimits { get; set; } = true;
         public bool useMotor { get; set; }
-        public float angle => J is Godot.Node2D n ? Convert.ToUnityDegrees(n.GlobalRotation + (float)(System.Math.PI / 2)) : 0f;
+        public float angle => J is Godot.Node2D n ? UnityConvert.ToUnityDegrees(n.GlobalRotation + (float)(System.Math.PI / 2)) : 0f;
         public JointTranslationLimits2D limits
         {
             get
             {
                 if (J == null) return default;
                 float off = (float)J.Get("initial_offset"), len = (float)J.Get("length");
-                return new JointTranslationLimits2D { min = -off / Convert.PixelsPerUnit, max = (len - off) / Convert.PixelsPerUnit };
+                return new JointTranslationLimits2D { min = -off / UnityConvert.PixelsPerUnit, max = (len - off) / UnityConvert.PixelsPerUnit };
             }
         }
         // Distance of the sliding body's anchor from its start position, in units.

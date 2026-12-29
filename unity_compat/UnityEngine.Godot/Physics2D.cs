@@ -16,11 +16,11 @@ namespace UnityEngine
         // in the common script pattern rb.velocity = new Vector2(x, rb.velocity.y).
         public Vector2 velocity
         {
-            get => Convert.ToUnity2(Godot.PhysicsServer2D.BodyGetState(body.GetRid(), Godot.PhysicsServer2D.BodyState.LinearVelocity).AsVector2());
-            set => body.LinearVelocity = Convert.ToGodot2(value);
+            get => UnityConvert.ToUnity2(Godot.PhysicsServer2D.BodyGetState(body.GetRid(), Godot.PhysicsServer2D.BodyState.LinearVelocity).AsVector2());
+            set => body.LinearVelocity = UnityConvert.ToGodot2(value);
         }
         // Degrees per second, counter-clockwise positive.
-        public float angularVelocity { get => Convert.ToUnityDegrees((float)Godot.PhysicsServer2D.BodyGetState(body.GetRid(), Godot.PhysicsServer2D.BodyState.AngularVelocity).AsDouble()); set => body.AngularVelocity = Convert.ToGodotRadians(value); }
+        public float angularVelocity { get => UnityConvert.ToUnityDegrees((float)Godot.PhysicsServer2D.BodyGetState(body.GetRid(), Godot.PhysicsServer2D.BodyState.AngularVelocity).AsDouble()); set => body.AngularVelocity = UnityConvert.ToGodotRadians(value); }
         public float mass { get => body.Mass; set => body.Mass = value; }
         public float gravityScale { get => body.GravityScale; set => body.GravityScale = value; }
         public float drag { get => body.LinearDamp; set => body.LinearDamp = value; }
@@ -41,20 +41,20 @@ namespace UnityEngine
                 body.Freeze = value != RigidbodyType2D.Dynamic;
             }
         }
-        public Vector2 position { get => Convert.ToUnity2(body.GlobalPosition); set => body.GlobalPosition = Convert.ToGodot2(value); }
-        public float rotation { get => Convert.ToUnityDegrees(body.GlobalRotation); set => body.GlobalRotation = Convert.ToGodotRadians(value); }
+        public Vector2 position { get => UnityConvert.ToUnity2(body.GlobalPosition); set => body.GlobalPosition = UnityConvert.ToGodot2(value); }
+        public float rotation { get => UnityConvert.ToUnityDegrees(body.GlobalRotation); set => body.GlobalRotation = UnityConvert.ToGodotRadians(value); }
         public void MovePosition(Vector2 p) => position = p;
         public void MoveRotation(float degrees) => rotation = degrees;
 
         public void AddForce(Vector2 force, ForceMode2D mode = ForceMode2D.Force)
         {
-            var f = Convert.ToGodot2(force);
+            var f = UnityConvert.ToGodot2(force);
             if (mode == ForceMode2D.Impulse) body.ApplyCentralImpulse(f); else body.ApplyCentralForce(f);
         }
         public void AddTorque(float torque, ForceMode2D mode = ForceMode2D.Force)
         {
             // Counter-clockwise positive in Unity; Godot's y-down rotation is clockwise positive.
-            float t = -torque * Convert.PixelsPerUnit * Convert.PixelsPerUnit;
+            float t = -torque * UnityConvert.PixelsPerUnit * UnityConvert.PixelsPerUnit;
             if (mode == ForceMode2D.Impulse) body.ApplyTorqueImpulse(t); else body.ApplyTorque(t);
         }
     }
@@ -124,10 +124,10 @@ namespace UnityEngine
         {
             get
             {
-                float g = (float)Godot.ProjectSettings.GetSetting("physics/2d/default_gravity", 980.0).AsDouble() / Convert.PixelsPerUnit;
+                float g = (float)Godot.ProjectSettings.GetSetting("physics/2d/default_gravity", 980.0).AsDouble() / UnityConvert.PixelsPerUnit;
                 return new Vector2(0f, -g);
             }
-            set => Godot.ProjectSettings.SetSetting("physics/2d/default_gravity", -value.y * Convert.PixelsPerUnit);
+            set => Godot.ProjectSettings.SetSetting("physics/2d/default_gravity", -value.y * UnityConvert.PixelsPerUnit);
         }
 
         static Godot.PhysicsDirectSpaceState2D Space => UnityRuntime.Tree.Root.World2D.DirectSpaceState;
@@ -143,11 +143,11 @@ namespace UnityEngine
         {
             var dir = direction.normalized;
             float len = float.IsPositiveInfinity(distance) ? 100000f : distance;
-            using var q = Godot.PhysicsRayQueryParameters2D.Create(Convert.ToGodot2(origin), Convert.ToGodot2(origin + dir * len), (uint)layerMask);
+            using var q = Godot.PhysicsRayQueryParameters2D.Create(UnityConvert.ToGodot2(origin), UnityConvert.ToGodot2(origin + dir * len), (uint)layerMask);
             q.CollideWithAreas = false;
             var r = Space.IntersectRay(q);
             if (r.Count == 0) return default;
-            var pos = Convert.ToUnity2((Godot.Vector2)r["position"]);
+            var pos = UnityConvert.ToUnity2((Godot.Vector2)r["position"]);
             var n = (Godot.Vector2)r["normal"];
             return new RaycastHit2D { collider = ColliderOf((Godot.GodotObject)r["collider"]), point = pos, normal = new Vector2(n.X, -n.Y), distance = Vector2.Distance(origin, pos) };
         }
@@ -160,12 +160,12 @@ namespace UnityEngine
             float len = float.IsPositiveInfinity(distance) ? 100000f : distance;
             while (n < results.Length)
             {
-                using var q = Godot.PhysicsRayQueryParameters2D.Create(Convert.ToGodot2(origin), Convert.ToGodot2(origin + dir * len), (uint)layerMask);
+                using var q = Godot.PhysicsRayQueryParameters2D.Create(UnityConvert.ToGodot2(origin), UnityConvert.ToGodot2(origin + dir * len), (uint)layerMask);
                 q.CollideWithAreas = false;
                 q.Exclude = skip;
                 var r = Space.IntersectRay(q);
                 if (r.Count == 0) break;
-                var pos = Convert.ToUnity2((Godot.Vector2)r["position"]);
+                var pos = UnityConvert.ToUnity2((Godot.Vector2)r["position"]);
                 var nm = (Godot.Vector2)r["normal"];
                 results[n++] = new RaycastHit2D { collider = ColliderOf((Godot.GodotObject)r["collider"]), point = pos, normal = new Vector2(nm.X, -nm.Y), distance = Vector2.Distance(origin, pos) };
                 skip.Add((Godot.Rid)r["rid"]);
@@ -196,11 +196,11 @@ namespace UnityEngine
         }
 
         public static Collider2D[] OverlapCircleAll(Vector2 point, float radius, int layerMask = DefaultRaycastLayers)
-            => Overlap(new Godot.CircleShape2D { Radius = radius * Convert.PixelsPerUnit }, new Godot.Transform2D(0f, Convert.ToGodot2(point)), layerMask).ToArray();
+            => Overlap(new Godot.CircleShape2D { Radius = radius * UnityConvert.PixelsPerUnit }, new Godot.Transform2D(0f, UnityConvert.ToGodot2(point)), layerMask).ToArray();
         public static Collider2D OverlapCircle(Vector2 point, float radius, int layerMask = DefaultRaycastLayers)
         { var a = OverlapCircleAll(point, radius, layerMask); return a.Length > 0 ? a[0] : null; }
         public static Collider2D[] OverlapBoxAll(Vector2 point, Vector2 size, float angle, int layerMask = DefaultRaycastLayers)
-            => Overlap(new Godot.RectangleShape2D { Size = new Godot.Vector2(size.x, size.y) * Convert.PixelsPerUnit }, new Godot.Transform2D(Convert.ToGodotRadians(angle), Convert.ToGodot2(point)), layerMask).ToArray();
+            => Overlap(new Godot.RectangleShape2D { Size = new Godot.Vector2(size.x, size.y) * UnityConvert.PixelsPerUnit }, new Godot.Transform2D(UnityConvert.ToGodotRadians(angle), UnityConvert.ToGodot2(point)), layerMask).ToArray();
         public static Collider2D OverlapBox(Vector2 point, Vector2 size, float angle, int layerMask = DefaultRaycastLayers)
         { var a = OverlapBoxAll(point, size, angle, layerMask); return a.Length > 0 ? a[0] : null; }
     }

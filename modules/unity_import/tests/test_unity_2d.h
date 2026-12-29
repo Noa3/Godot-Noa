@@ -330,9 +330,15 @@ TEST_CASE("[SceneTree][Unity2D] Tiles set as overrides of a prefab instance end 
 	mods += mod("m_TileColorArray.Array.data[0].a", "1");
 	mods += "    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n";
 	write_text("user://unity2d_test/TmScene.unity", header + mods);
+	UnityImportReport::reset_for_tests();
+	UnityImportReport::begin_file("res://TmScene.unity");
 	Vector<String> warnings;
 	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/TmScene.unity", warnings);
+	UnityImportReport::end_file();
 	REQUIRE(root != nullptr);
+	const String report = UnityImportReport::build_markdown(false);
+	CHECK(report.contains("prefab overrides applied in Tm.prefab"));
+	CHECK(report.contains("entry beyond the size of its list"));
 	Node2D *layer = Object::cast_to<Node2D>(root->find_child("Tilemap", true, false));
 	REQUIRE(layer != nullptr);
 	CHECK(int(layer->call("get_cell_source_id", Vector2i(3, -3))) >= 0);

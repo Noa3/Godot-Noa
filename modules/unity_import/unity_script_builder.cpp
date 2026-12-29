@@ -315,6 +315,9 @@ int UnityScriptBuilder::statement_start(const Vector<String> &p_lines, int p_ind
 		if (prev.is_empty()) {
 			continue;
 		}
+		if (prev.begins_with("#")) {
+			break; // #if / #endif / #region lines are never part of a statement.
+		}
 		if (prev.ends_with(";") || prev.ends_with("{") || prev.ends_with("}") || prev.ends_with(":") || (prev.begins_with("[") && prev.ends_with("]"))) {
 			break; // An attribute line.
 		}
@@ -548,19 +551,33 @@ Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const
 			a = n - 1;
 			b = a; // Most likely a misparse; blank only the line.
 		}
+		// The attributes above a declaration go with it, or they would attach to the next member (two [SerializeField] on one field).
+		const int decl_line = a;
+		const bool keeps_declaration = r_kept_declaration && (p_hard == nullptr || !p_hard->has(decl_line)) && !_kept_declaration(p_lines[decl_line]).is_empty();
+		for (int i = a - 1; i >= 0 && !keeps_declaration; i--) {
+			const String prev = _code_of(p_lines[i]).strip_edges();
+			if (prev.is_empty()) {
+				continue;
+			}
+			if (prev.begins_with("[") && prev.ends_with("]")) {
+				a = i;
+				continue;
+			}
+			break;
+		}
 		for (int i = a; i <= b; i++) {
 			blank.insert(i);
 		}
 		if (r_starts) {
-			r_starts->insert(a);
+			r_starts->insert(decl_line);
 		}
-		if (r_empty_statement && _is_braceless_body(p_lines, a)) {
-			r_empty_statement->insert(a);
+		if (r_empty_statement && _is_braceless_body(p_lines, decl_line)) {
+			r_empty_statement->insert(decl_line);
 		}
-		if (r_kept_declaration && (p_hard == nullptr || !p_hard->has(a)) && !(r_empty_statement && r_empty_statement->has(a))) {
-			const String kept = _kept_declaration(p_lines[a]);
+		if (r_kept_declaration && (p_hard == nullptr || !p_hard->has(decl_line)) && !(r_empty_statement && r_empty_statement->has(decl_line))) {
+			const String kept = _kept_declaration(p_lines[decl_line]);
 			if (!kept.is_empty()) {
-				(*r_kept_declaration)[a] = kept;
+				(*r_kept_declaration)[decl_line] = kept;
 			}
 		}
 	}
@@ -685,6 +702,9 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				continue;
 			}
 			for (int i : blank) {
+				if (lines[i].strip_edges().begins_with("#")) {
+					continue; // A preprocessor line stays, so #if and #endif keep matching.
+				}
 				// `return default;` only where a whole `return` statement is disabled; a return inside a disabled member goes with it.
 				lines.write[i] = kept_declaration.has(i) ? kept_declaration[i] : disabled_line_text(lines[i], empty_statement.has(i), starts.has(i));
 				if (kept_declaration.has(i)) {

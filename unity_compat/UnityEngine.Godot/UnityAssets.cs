@@ -111,8 +111,8 @@ namespace UnityEngine
         internal Godot.Texture2D native; // The sprite's own picture: the whole texture or a region of a sheet.
         internal Godot.Texture2D sheet; // The whole texture when the sprite is a region of a sheet.
         internal Godot.Vector2 pivotFraction = new Godot.Vector2(0.5f, 0.5f); // Unity's pivot, origin bottom-left.
-        float ppu = Convert.PixelsPerUnit;
-        public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot) => Create(texture, rect, pivot, Convert.PixelsPerUnit);
+        float ppu = UnityConvert.PixelsPerUnit;
+        public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot) => Create(texture, rect, pivot, UnityConvert.PixelsPerUnit);
         public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot, float pixelsPerUnit)
         {
             var whole = texture?.native;
@@ -287,10 +287,10 @@ namespace UnityEngine
         {
             get
             {
-                if (Patch != null) return new Vector2(Patch.Size.X, Patch.Size.Y) / Convert.PixelsPerUnit;
-                var t = sprite?.native; return t == null ? Vector2.zero : new Vector2(t.GetWidth(), t.GetHeight()) / Convert.PixelsPerUnit;
+                if (Patch != null) return new Vector2(Patch.Size.X, Patch.Size.Y) / UnityConvert.PixelsPerUnit;
+                var t = sprite?.native; return t == null ? Vector2.zero : new Vector2(t.GetWidth(), t.GetHeight()) / UnityConvert.PixelsPerUnit;
             }
-            set { if (Patch != null) { Patch.Size = new Godot.Vector2(value.x, value.y) * Convert.PixelsPerUnit; } }
+            set { if (Patch != null) { Patch.Size = new Godot.Vector2(value.x, value.y) * UnityConvert.PixelsPerUnit; } }
         }
         public bool flipX
         {
@@ -391,7 +391,7 @@ namespace UnityEngine
         public static void PlayClipAtPoint(AudioClip c, Vector3 position, float volume = 1f)
         {
             if (c?.native == null) return;
-            var p = new Godot.AudioStreamPlayer3D { Stream = c.native, VolumeDb = volume <= 0.0001f ? -80f : 20f * Mathf.Log10(volume), Position = Convert.ToGodot(position) };
+            var p = new Godot.AudioStreamPlayer3D { Stream = c.native, VolumeDb = volume <= 0.0001f ? -80f : 20f * Mathf.Log10(volume), Position = UnityConvert.ToGodot(position) };
             p.Finished += p.QueueFree;
             UnityRuntime.AddToScene(p);
             p.CallDeferred("play");

@@ -110,8 +110,8 @@ namespace UnityEngine
         // Local offset of the shape from the object, in units.
         public Vector2 offset
         {
-            get => ShapeNode == null ? Vector2.zero : Convert.ToUnity2(ShapeNode.Position);
-            set { if (ShapeNode != null) ShapeNode.Position = Convert.ToGodot2(value); }
+            get => ShapeNode == null ? Vector2.zero : UnityConvert.ToUnity2(ShapeNode.Position);
+            set { if (ShapeNode != null) ShapeNode.Position = UnityConvert.ToGodot2(value); }
         }
         // World-space box around the shape (Unity units, y up).
         public Bounds bounds
@@ -125,7 +125,7 @@ namespace UnityEngine
                 float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
                 foreach (var corner in new[] { rect.Position, rect.Position + new Godot.Vector2(rect.Size.X, 0), rect.Position + new Godot.Vector2(0, rect.Size.Y), rect.End })
                 {
-                    var w = Convert.ToUnity2(xf * corner);
+                    var w = UnityConvert.ToUnity2(xf * corner);
                     minX = Mathf.Min(minX, w.x); maxX = Mathf.Max(maxX, w.x); minY = Mathf.Min(minY, w.y); maxY = Mathf.Max(maxY, w.y);
                 }
                 return new Bounds(new Vector3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, gameObject.transform.position.z), new Vector3(maxX - minX, maxY - minY, 0f));
@@ -139,8 +139,8 @@ namespace UnityEngine
     {
         public Vector2 size
         {
-            get => ShapeNode?.Shape is Godot.RectangleShape2D r ? new Vector2(r.Size.X, r.Size.Y) / Convert.PixelsPerUnit : Vector2.zero;
-            set { if (ShapeNode?.Shape is Godot.RectangleShape2D r) r.Size = new Godot.Vector2(value.x, value.y) * Convert.PixelsPerUnit; }
+            get => ShapeNode?.Shape is Godot.RectangleShape2D r ? new Vector2(r.Size.X, r.Size.Y) / UnityConvert.PixelsPerUnit : Vector2.zero;
+            set { if (ShapeNode?.Shape is Godot.RectangleShape2D r) r.Size = new Godot.Vector2(value.x, value.y) * UnityConvert.PixelsPerUnit; }
         }
     }
 
@@ -148,8 +148,8 @@ namespace UnityEngine
     {
         public float radius
         {
-            get => ShapeNode?.Shape is Godot.CircleShape2D c ? c.Radius / Convert.PixelsPerUnit : 0f;
-            set { if (ShapeNode?.Shape is Godot.CircleShape2D c) c.Radius = value * Convert.PixelsPerUnit; }
+            get => ShapeNode?.Shape is Godot.CircleShape2D c ? c.Radius / UnityConvert.PixelsPerUnit : 0f;
+            set { if (ShapeNode?.Shape is Godot.CircleShape2D c) c.Radius = value * UnityConvert.PixelsPerUnit; }
         }
     }
 

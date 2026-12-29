@@ -53,8 +53,8 @@ namespace UnityEngine
         {
             foreach (var f in target.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
             {
-                bool serialized = f.IsPublic || f.GetCustomAttribute<SerializeField>() != null;
-                if (!serialized || f.IsInitOnly || f.GetCustomAttribute<HideInInspector>() != null && !fields.ContainsKey(f.Name)) continue;
+                bool serialized = f.IsPublic || f.IsDefined(typeof(SerializeField), false);
+                if (!serialized || f.IsInitOnly || f.IsDefined(typeof(HideInInspector), false) && !fields.ContainsKey(f.Name)) continue;
                 if (!fields.ContainsKey(f.Name)) continue;
                 try { f.SetValue(target, SerializedValue.Convert(fields[f.Name].Obj, f.FieldType, null)); }
                 catch (Exception e) { Debug.LogWarning($"Field {target.GetType().Name}.{f.Name}: {e.Message}"); }
@@ -73,7 +73,7 @@ namespace UnityEngine
                 if (t.IsArray) return Array.CreateInstance(t.GetElementType(), 0);
                 if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(System.Collections.Generic.List<>)) return Activator.CreateInstance(t);
                 if (t.IsClass && t != typeof(string) && !typeof(Object).IsAssignableFrom(t) && !typeof(Delegate).IsAssignableFrom(t) && !t.IsAbstract && t.GetConstructor(Type.EmptyTypes) != null
-                    && t.GetCustomAttribute<SerializableAttribute>() != null) return Activator.CreateInstance(t);
+                    && t.IsDefined(typeof(SerializableAttribute), false)) return Activator.CreateInstance(t);
                 return null;
             }
             if (t == typeof(int)) return (int)System.Convert.ToDouble(v);
@@ -110,7 +110,7 @@ namespace UnityEngine
                     var inst = Activator.CreateInstance(t);
                     foreach (var f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
                     {
-                        if (f.IsInitOnly || !(f.IsPublic || f.GetCustomAttribute<SerializeField>() != null) || !d.ContainsKey(f.Name)) continue;
+                        if (f.IsInitOnly || !(f.IsPublic || f.IsDefined(typeof(SerializeField), false)) || !d.ContainsKey(f.Name)) continue;
                         try { f.SetValue(inst, Convert(d[f.Name].Obj, f.FieldType, owner)); } catch (Exception) { }
                     }
                     return inst;

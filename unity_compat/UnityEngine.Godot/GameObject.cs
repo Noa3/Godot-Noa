@@ -63,7 +63,7 @@ namespace UnityEngine
             for (var type = from.GetType(); type != null && type != typeof(ScriptableObject) && type != typeof(object); type = type.BaseType)
                 foreach (var f in type.GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly))
                 {
-                    bool serialized = (f.IsPublic && System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.NonSerializedAttribute>(f) == null) || System.Reflection.CustomAttributeExtensions.GetCustomAttribute<SerializeField>(f) != null;
+                    bool serialized = (f.IsPublic && !f.IsDefined(typeof(System.NonSerializedAttribute), false)) || f.IsDefined(typeof(SerializeField), false);
                     if (!serialized || f.IsInitOnly || f.IsStatic) continue;
                     try { f.SetValue(to, DeepCopy(f.GetValue(from), f.FieldType)); } catch (System.Exception) { }
                 }

@@ -120,7 +120,7 @@ namespace UnityEngine
             for (var type = target.GetType(); type != null && type != typeof(MonoBehaviour) && type != typeof(ScriptableObject) && type != typeof(object); type = type.BaseType)
                 foreach (var f in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                 {
-                    bool serialized = (f.IsPublic && f.GetCustomAttribute<NonSerializedAttribute>() == null) || f.GetCustomAttribute<SerializeField>() != null;
+                    bool serialized = (f.IsPublic && !f.IsDefined(typeof(NonSerializedAttribute), false)) || f.IsDefined(typeof(SerializeField), false);
                     if (!serialized || f.IsInitOnly || f.IsStatic || !fields.ContainsKey(f.Name)) continue;
                     try { f.SetValue(target, SerializedValue.Convert(fields[f.Name].Obj, f.FieldType, owner)); }
                     catch (Exception e) { Debug.LogWarning($"Field {target.GetType().Name}.{f.Name}: {e.Message}"); }

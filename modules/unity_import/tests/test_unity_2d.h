@@ -388,6 +388,44 @@ TEST_CASE("[SceneTree][Unity2D] A Global light becomes the base brightness (Canv
 	Unity2DConverter::test_textures.clear();
 }
 
+TEST_CASE("[SceneTree][Unity2D] The black lighting base only goes into scenes with a camera, never into prefabs") {
+	prepare_sprite_sheet();
+	const String l2d = "073797afb82c5a1438f328866b10b3f0";
+	auto light_doc = [&](int p_type, const String &p_extra) {
+		return String("--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ") + l2d +
+				", type: 3}\n  m_LightType: " + itos(p_type) + "\n  m_Color: {r: 1, g: 1, b: 1, a: 1}\n  m_Intensity: 1\n  m_PointLightOuterRadius: 2\n" + p_extra;
+	};
+	const String head = String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+			go_doc(10, "Lamp", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n") +
+			transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+			"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n";
+	Vector<String> warnings;
+	// Scene without a camera: no base.
+	write_text("user://unity2d_test/NoCam.unity", head + light_doc(3, ""));
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/NoCam.unity", warnings);
+	REQUIRE(root != nullptr);
+	CHECK(root->find_child("GlobalLight2D", true, false) == nullptr);
+	memdelete(root);
+	// Scene with a camera: black base.
+	write_text("user://unity2d_test/Cam.unity", head + "--- !u!1 &20\nGameObject:\n  m_Component:\n  - component: {fileID: 21}\n  - component: {fileID: 22}\n  m_Name: Cam\n"
+													   "--- !u!4 &21\nTransform:\n  m_GameObject: {fileID: 20}\n  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}\n  m_LocalPosition: {x: 0, y: 0, z: 0}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: 0}\n  m_Children: []\n"
+													   "--- !u!20 &22\nCamera:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  orthographic: 1\n  orthographic size: 5\n" +
+					light_doc(3, ""));
+	root = UnitySceneConverter::convert_file("user://unity2d_test/Cam.unity", warnings);
+	REQUIRE(root != nullptr);
+	CanvasModulate *cm = Object::cast_to<CanvasModulate>(root->find_child("GlobalLight2D", true, false));
+	REQUIRE(cm != nullptr);
+	CHECK(cm->get_color().is_equal_approx(Color(0, 0, 0, 1)));
+	memdelete(root);
+	// Prefab with a Global light: no CanvasModulate.
+	write_text("user://unity2d_test/Glob.prefab", head + light_doc(4, ""));
+	root = UnitySceneConverter::convert_file("user://unity2d_test/Glob.prefab", warnings);
+	REQUIRE(root != nullptr);
+	CHECK(root->find_child("GlobalLight2D", true, false) == nullptr);
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+}
+
 TEST_CASE("[SceneTree][Unity2D] A scene with meshes stays 3D") {
 	UnityImportReport::reset_for_tests();
 	write_text("user://unity2d_test/Mixed.unity",

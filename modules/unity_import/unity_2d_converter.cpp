@@ -286,6 +286,7 @@ struct Ctx {
 	Color global_light = Color(0, 0, 0, 1);
 	bool has_global_light = false;
 	int point_lights = 0;
+	bool has_camera = false;
 	bool linear_color_space = false;
 	HashMap<int64_t, Node2D *> bodies; // Rigidbody2D component file id to the body node.
 	struct PendingJoint {
@@ -987,6 +988,7 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	}
 	if (!go) {
 		if (const Camera3D *cam3 = Object::cast_to<Camera3D>(p_node)) {
+			p_ctx.has_camera = true;
 			Camera2D *cam = memnew(Camera2D);
 			if (cam3->get_projection() == Camera3D::PROJECTION_ORTHOGONAL) {
 				const real_t view_h = GLOBAL_GET("display/window/size/viewport_height");
@@ -1096,7 +1098,7 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 
 } // namespace
 
-Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::Host *p_host) {
+Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::Host *p_host, bool p_is_scene) {
 	UnityPhysicsConverter physics(p_host);
 	Ctx ctx;
 	ctx.host = p_host;
@@ -1135,10 +1137,13 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 		root = memnew(Node2D);
 		root->set_name(p_root->get_name());
 	}
-	if (ctx.has_global_light || ctx.point_lights > 0) {
-		// Without a Global light the base brightness of lit sprites is zero in URP's 2D renderer. The project's lights add up in
-		// linear color space when the project is linear; Godot's 2D runs on sRGB values, so the factor is converted to match
-		// mid-grey (an approximation, exact only for 0 and 1).
+	// A prefab or a scene loaded additively next to another one must not bring a base brightness of its own: two CanvasModulate
+	// nodes would clash, and a black base would hide everything the other scene lights. Only scene files add one, and the
+	// black base (point lights without any Global light) only for scenes that have a camera, i.e. entry points.
+	const bool black_base = !ctx.has_global_light && ctx.point_lights > 0 && p_is_scene && ctx.has_camera;
+	if ((ctx.has_global_light && p_is_scene) || black_base) {
+		// The project's lights add up in linear color space when the project is linear; Godot's 2D runs on sRGB values, so
+		// the factor is converted to match mid-grey (an approximation, exact only for 0 and 1).
 		Color base = ctx.has_global_light ? ctx.global_light : Color(0, 0, 0, 1);
 		if (ctx.linear_color_space) {
 			for (int c = 0; c < 3; c++) {
@@ -1151,7 +1156,10 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 		cm->set_color(base);
 		root->add_child(cm, true);
 		root->move_child(cm, 0);
-		UnityImportReport::count(ctx.has_global_light ? "converted:2D lighting base from Global lights" : "converted:2D lighting base is black (no Global light, as in URP)");
+		UnityImportReport::count(ctx.has_global_light ? "converted:2D lighting base from Global lights" : "converted:2D lighting base is black (scene with camera and point lights but no Global light, as in URP)");
+	} else if (ctx.has_global_light || ctx.point_lights > 0) {
+		root->set_meta("unity_global_light", ctx.global_light);
+		UnityImportReport::count(ctx.has_global_light ? "warning:Global light in a prefab: no base brightness added (kept as meta unity_global_light)" : "warning:2D lights without a Global light in a prefab or a scene without camera: no black base added");
 	}
 	// Animators last: their clips address nodes that must exist by now.
 	for (const Ctx::PendingAnimator &pa : ctx.animators) {

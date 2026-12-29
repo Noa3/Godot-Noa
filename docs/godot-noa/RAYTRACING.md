@@ -193,6 +193,12 @@ Plan: a world-space hash grid that stores the light arriving at a cell, so a pat
 - Step 1 (this one): `rendering/pathtracing/radiance_cache/enabled` allocates a buffer of 2^20 cells of 16 bytes (binding 44, 16 MiB) and compiles the grid helpers (`rt_rc_cell`, `rt_rc_hash`, `rt_rc_index` in `raytracing_common_inc.glsl`, cell size 0.5 m). `radiance_cache/debug_cells` paints every primary hit with a colour taken from its cell hash, so the cells can be seen: flat squares of 0.5 m, no flicker when the camera moves, same colour for the same cell. Nothing is inserted or read yet; lighting is unchanged except for the debug colour.
 - Step 2: insert the radiance of path vertices into cells. Step 3: read the cache after the second bounce. Step 4: temporal blend, cell size by distance from the camera, hash collisions.
 
+## Ray tracing (preview) samples and alpha-prepass materials
+
+`rendering/raytracing/preview/samples_per_pixel` (1 to 8, default 1) sets the rays per pixel and frame in the Ray Tracing (preview) mode; indoor scenes with small windows are noisy at 1.
+
+A material with `render_mode depth_prepass_alpha` and `ALPHA` counts as transparent for rays (it goes through the costlier glass-like path), as it does in the alpha pass of the rasterizer. For grass, hair and similar cut-out surfaces that should be cheap, set `rt_force_opaque` (the surface is then traced as opaque, not through the transparent-layer path).
+
 ## Ray tracing (preview) mode cost
 
 Ray tracing (preview) uses one sample per pixel and at most `rendering/raytracing/preview/max_bounces` bounces (0 to 4, default 1, as before). With 0 the mode only traces shadows from the lights plus the cheap sky ambient of the direct-only path: no bounced light and no reflections, one or two rays per pixel, the cheapest setting. With 1 it also follows one diffuse or specular bounce. A reflections-only preview (a ray only for glossy surfaces, no diffuse bounce) needs a shader change and a GPU to test; it is not in yet.

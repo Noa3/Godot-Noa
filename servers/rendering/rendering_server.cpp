@@ -3983,6 +3983,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/raytracing/allow_player_switch", true);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/default_mode", PROPERTY_HINT_ENUM, "Off,Ray Tracing (preview),Path Tracing"), 0);
 	raytracing_mode.set(CLAMP(int(GLOBAL_GET("rendering/raytracing/default_mode")), 0, 2));
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/preview/samples_per_pixel", PROPERTY_HINT_RANGE, "1,8,1"), 1); // Ray tracing (preview) mode: rays per pixel and frame; more is cleaner and slower.
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/preview/max_bounces", PROPERTY_HINT_RANGE, "0,4,1"), 1); // Ray tracing (preview) mode: 0 = direct light and shadows only (cheapest, no bounced light or reflections), 1 = one bounce (default).
 	GLOBAL_DEF("rendering/pathtracing/use_shader_execution_reordering", true);
 	GLOBAL_DEF("rendering/pathtracing/light_reuse_spatial", false); // Also reuse neighboring pixels: less noise per frame, but about 5 % darker on average (no MIS); leave off for accumulated pictures.

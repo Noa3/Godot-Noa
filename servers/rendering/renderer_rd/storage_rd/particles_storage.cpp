@@ -278,6 +278,9 @@ bool ParticlesStorage::particles_get_emitting(RID p_particles) {
 	return particles->emitting;
 }
 
+// Systems with at least this many slots get their own profile entries in --gpu-profile.
+static const int LARGE_SYSTEM_SLOTS = 16384;
+
 void ParticlesStorage::_particles_free_living_only(Particles *p_particles) {
 	p_particles->compact_draw = false;
 	if (p_particles->compact_block_buffer.is_valid()) {
@@ -1492,6 +1495,10 @@ void ParticlesStorage::_particles_process(Particles *p_particles, double p_delta
 	}
 
 	RD::get_singleton()->compute_list_end();
+
+	if (p_particles->amount >= LARGE_SYSTEM_SLOTS) {
+		RENDER_TIMESTAMP("Update GPUParticles: simulate (large systems)"); // Splits the profile of one big system into simulate and copy.
+	}
 }
 
 void ParticlesStorage::particles_set_view_axis(RID p_particles, const Vector3 &p_axis, const Vector3 &p_up_axis) {
@@ -2022,6 +2029,10 @@ void ParticlesStorage::update_particles() {
 			}
 
 			RD::get_singleton()->compute_list_end();
+
+			if (particles->amount >= LARGE_SYSTEM_SLOTS) {
+				RENDER_TIMESTAMP(living_only ? "Update GPUParticles: pack living slots (large systems)" : "Update GPUParticles: copy to instances (large systems)");
+			}
 		} else {
 			// The view-dependent copy in particles_set_view_axis() writes every slot.
 			particles->compact_draw = false;

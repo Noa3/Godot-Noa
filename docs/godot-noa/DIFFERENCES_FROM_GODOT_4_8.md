@@ -440,6 +440,15 @@ A fourteenth tested bundle (#907; Linux PC suite 2683/2683, loader hang test wit
 - **Crash reports.** The resolver uses `llvm-addr2line` when it is installed, and falls back to `addr2line` otherwise (#890).
 - **Unity import.** Components removed by a prefab instance are not built, and a second UI document no longer replaces the first (#897); more tests for script references in nested prefabs (#892). One menu problem with the Start button is fixed in the next bundle.
 
+## Merged on 2026-12-29 (test bundles 81 and 82)
+
+A fifteenth tested bundle (#913; it contains test bundle 81, which was not merged on its own because of a shutdown crash in converted Unity projects; Linux PC suite 2689/2689, all 32 scenes of a private Unity project exit cleanly, new and existing projects checked for parallel scene loading; cloud mono build, JustAMCP, Unity and UI Toolkit tests, a lifecycle test without leaks, `template_release`, single compilation unit build and a Windows MinGW build with `d3d12=yes` also passed). Not tested on a real Windows machine.
+
+- **Loading.** Parallel scene loading is now **on for new projects** created in the editor. Existing projects keep it off unless they set it (#910).
+- **Unity import.** Many fixes to the C# layer and the import for converted projects: GetComponent for 2D lights, overrides in deeply nested prefabs, freed nodes, audio sources, coroutines, additive scenes, DontDestroyOnLoad, finders by name and tag, the 2D camera, menus with background images and sprite borders, the reason why a script line was disabled (`unity_disabled_reasons.json`) and a clean shutdown (#898, #899, #902 to #906, #912).
+- **Tests.** A background task test no longer depends on thread timing.
+- **Known problem.** In converted Unity projects, UI Toolkit buttons with a background image show no text yet. The fix is planned for the next bundle.
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

@@ -144,7 +144,10 @@ public:
 
 	static const int BINARY_MUTEX_TAG = 1;
 
-	static Ref<LoadToken> _load_start(const String &p_path, const String &p_type_hint, LoadThreadMode p_thread_mode, CacheMode p_cache_mode, bool p_for_user = false);
+	// Godot-Noa: p_urgent makes the load tasks (and the tasks of everything they load) normal priority pool tasks instead of
+	// low priority ones. Low priority tasks may only use a part of the pool (`threading/worker_pool/low_priority_thread_ratio`),
+	// which is right for loads in the background but wastes cores when the caller waits for the result.
+	static Ref<LoadToken> _load_start(const String &p_path, const String &p_type_hint, LoadThreadMode p_thread_mode, CacheMode p_cache_mode, bool p_for_user = false, bool p_urgent = false);
 	static Ref<Resource> _load_complete(LoadToken &p_load_token, Error *r_error);
 
 private:
@@ -202,6 +205,7 @@ private:
 		bool need_wait : 1;
 		bool in_progress_check : 1; // Measure against recursion cycles in progress reporting. Cycles are not expected, but can happen due to how it's currently implemented.
 		bool use_sub_threads : 1;
+		bool urgent : 1; // Godot-Noa: the caller waits for the result, see _load_start().
 		bool started_load : 1;
 		bool finished_load : 1;
 		bool connections_propagated : 1;
@@ -218,6 +222,7 @@ private:
 				need_wait(true),
 				in_progress_check(false),
 				use_sub_threads(false),
+				urgent(false),
 				started_load(false),
 				finished_load(false),
 				connections_propagated(false) {}
@@ -257,6 +262,14 @@ public:
 	static void resource_changed_emit(Resource *p_source);
 
 	static Ref<Resource> load(const String &p_path, const String &p_type_hint = "", CacheMode p_cache_mode = CACHE_MODE_REUSE, Error *r_error = nullptr);
+	// Godot-Noa: like load(), but everything the resource references loads on the worker pool at the same time (what
+	// load_threaded_request() with sub-threads does), and the calling thread waits for the result and helps. The loader tasks
+	// run at normal priority because the caller waits. Resource scripts' `_init()` and script ResourceFormatLoaders run on
+	// worker threads in this mode. Main thread only (or any thread that is not a pool task).
+	static Ref<Resource> load_parallel(const String &p_path, const String &p_type_hint = "", CacheMode p_cache_mode = CACHE_MODE_REUSE, Error *r_error = nullptr);
+	// Godot-Noa: project setting `application/run/parallel_scene_loading`: SceneTree.change_scene_to_file() and the start of the
+	// main scene use load_parallel() instead of load(). Off unless the project turns it on.
+	static Ref<Resource> load_scene(const String &p_path, Error *r_error = nullptr);
 	static bool exists(const String &p_path, const String &p_type_hint = "");
 
 	static void get_recognized_extensions_for_type(const String &p_type, List<String> *p_extensions);

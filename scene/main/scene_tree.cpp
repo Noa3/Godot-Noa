@@ -1840,7 +1840,7 @@ void SceneTree::_flush_scene_change() {
 
 Error SceneTree::change_scene_to_file(const String &p_path) {
 	ERR_FAIL_COND_V_MSG(!Thread::is_main_thread(), ERR_INVALID_PARAMETER, "Changing scene can only be done from the main thread.");
-	Ref<PackedScene> new_scene = ResourceLoader::load(p_path);
+	Ref<PackedScene> new_scene = ResourceLoader::load_scene(p_path); // Godot-Noa: parallel when `application/run/parallel_scene_loading` is on.
 	if (new_scene.is_null()) {
 		return ERR_CANT_OPEN;
 	}

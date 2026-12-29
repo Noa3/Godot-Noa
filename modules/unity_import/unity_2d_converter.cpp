@@ -33,6 +33,7 @@
 
 #include "unity_animation_converter.h"
 #include "unity_import_report.h"
+#include "unity_package_scripts.h"
 #include "unity_project.h"
 
 #include "core/config/project_settings.h"
@@ -41,9 +42,13 @@
 #include "core/object/class_db.h"
 #include "scene/2d/audio_stream_player_2d.h"
 #include "scene/2d/camera_2d.h"
+#include "scene/2d/canvas_modulate.h"
+#include "scene/2d/light_2d.h"
+#include "scene/2d/light_occluder_2d.h"
 #include "scene/2d/physics/collision_object_2d.h"
 #include "scene/2d/physics/physics_body_2d.h"
 #include "scene/2d/physics/rigid_body_2d.h"
+#include "scene/2d/remote_transform_2d.h"
 #include "scene/2d/sprite_2d.h"
 #include "scene/3d/audio_stream_player_3d.h"
 #include "scene/3d/camera_3d.h"
@@ -53,14 +58,18 @@
 #include "scene/3d/physics/collision_shape_3d.h"
 #include "scene/gui/control.h"
 #include "scene/gui/nine_patch_rect.h"
+#include "scene/main/canvas_item.h"
 #include "scene/main/canvas_layer.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/bit_map.h"
+#include "scene/resources/canvas_item_material.h"
+#include "scene/resources/gradient_texture.h"
 #include "scene/resources/image_texture.h"
 
 HashMap<String, String> Unity2DConverter::test_guid_paths;
 HashMap<String, Ref<Texture2D>> Unity2DConverter::test_textures;
 HashMap<int64_t, String> Unity2DConverter::test_sorting_layers;
+bool Unity2DConverter::test_linear_color_space = false;
 
 static const char *STASH_META = "_unity_2d";
 
@@ -200,6 +209,10 @@ Unity2DConverter::SpriteInfo Unity2DConverter::resolve_sprite(const Variant &p_s
 	const Vector2i tex_size = Vector2i(info.texture->get_width(), info.texture->get_height());
 
 	Dictionary importer = _importer(UnityProject::get_meta(info.texture_path));
+	{
+		Variant ts = importer.get("textureSettings", Variant());
+		info.point_filter = ts.get_type() == Variant::DICTIONARY && Dictionary(ts).has("filterMode") && UnityYAML::to_int(Dictionary(ts)["filterMode"], 1) == 0;
+	}
 	info.pixels_per_unit = UnityYAML::to_float(importer.get("spritePixelsToUnits", 100.0), 100.0);
 	if (info.pixels_per_unit <= 0) {
 		info.pixels_per_unit = 100.0;
@@ -274,6 +287,12 @@ struct Ctx {
 		Node2D *body = nullptr; // The Rigidbody2D node it has to be attached to.
 	};
 	Vector<PendingShape> pending_shapes;
+	// URP 2D lighting: lit sprites are the texture times the sum of all lights, and Global lights are an even base brightness.
+	Color global_light = Color(0, 0, 0, 1);
+	bool has_global_light = false;
+	int point_lights = 0;
+	bool has_camera = false;
+	bool linear_color_space = false;
 	HashMap<int64_t, Node2D *> bodies; // Rigidbody2D component file id to the body node.
 	struct PendingJoint {
 		UnityPhysicsConverter::Joint2DInfo info;
@@ -319,6 +338,26 @@ void _apply_sorting(Ctx &p_ctx, CanvasItem *p_item, const Dictionary &p_renderer
 	}
 }
 
+// A sprite whose material is one of Unity's unlit sprite materials ignores the 2D lights (and so the Global light's base).
+void _apply_unlit(CanvasItem *p_item, const Dictionary &p_renderer) {
+	Variant mats = p_renderer.get("m_Materials", Variant());
+	if (mats.get_type() != Variant::ARRAY || Array(mats).is_empty() || Array(mats)[0].get_type() != Variant::DICTIONARY) {
+		return;
+	}
+	const String guid = Dictionary(Array(mats)[0]).get("guid", "");
+	bool unlit = guid == "0000000000000000f000000000000000" || guid == "9dfc825aed78fcd4ba02077103263b40";
+	if (!unlit && !guid.is_empty()) {
+		unlit = UnityProject::get_path(guid).get_file().to_lower().contains("unlit");
+	}
+	if (unlit) {
+		Ref<CanvasItemMaterial> mat;
+		mat.instantiate();
+		mat->set_light_mode(CanvasItemMaterial::LIGHT_MODE_UNSHADED);
+		p_item->set_material(mat);
+		UnityImportReport::count("converted:Unlit sprite material -> CanvasItemMaterial unshaded");
+	}
+}
+
 // Draw mode Sliced (1) and Tiled (2): a NinePatchRect of the size set on the SpriteRenderer.
 CanvasItem *_make_nine_patch(Ctx &p_ctx, const UnityYAML::Document &p_doc, const Unity2DConverter::SpriteInfo &p_info, int p_draw_mode) {
 	NinePatchRect *np = memnew(NinePatchRect);
@@ -342,10 +381,15 @@ CanvasItem *_make_nine_patch(Ctx &p_ctx, const UnityYAML::Document &p_doc, const
 	np->set_h_axis_stretch_mode(mode);
 	np->set_v_axis_stretch_mode(mode);
 	np->set_modulate(UnityYAML::to_color(p_doc.data.get("m_Color", Variant())));
+	if (p_info.point_filter) {
+		np->set_texture_filter(CanvasItem::TEXTURE_FILTER_NEAREST);
+		UnityImportReport::count("converted:Point filter mode -> texture_filter Nearest");
+	}
 	if (UnityYAML::to_int(p_doc.data.get("m_Enabled", 1), 1) == 0) {
 		np->set_visible(false);
 	}
 	_apply_sorting(p_ctx, np, p_doc.data);
+	_apply_unlit(np, p_doc.data);
 	return np;
 }
 
@@ -366,10 +410,15 @@ CanvasItem *_make_sprite(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 	sp->set_flip_h(UnityYAML::to_int(p_doc.data.get("m_FlipX", 0)) != 0);
 	sp->set_flip_v(UnityYAML::to_int(p_doc.data.get("m_FlipY", 0)) != 0);
 	sp->set_modulate(UnityYAML::to_color(p_doc.data.get("m_Color", Variant())));
+	if (si.point_filter) {
+		sp->set_texture_filter(CanvasItem::TEXTURE_FILTER_NEAREST);
+		UnityImportReport::count("converted:Point filter mode -> texture_filter Nearest");
+	}
 	if (UnityYAML::to_int(p_doc.data.get("m_Enabled", 1), 1) == 0) {
 		sp->set_visible(false);
 	}
 	_apply_sorting(p_ctx, sp, p_doc.data);
+	_apply_unlit(sp, p_doc.data);
 	return sp;
 }
 
@@ -438,6 +487,7 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 	HashMap<String, int> alternatives; // Variant key to alternative id.
 	HashMap<int, Object *> source_objects;
 	HashSet<int> sources_with_base;
+	bool point_filter_set = false;
 	PackedVector2Array cell_polygon;
 	{
 		const Vector2 h = Vector2(tile_px) * 0.5;
@@ -689,6 +739,11 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 				continue;
 			}
 			info = sprites[sprite_index];
+			if (info.point_filter && !point_filter_set) {
+				layer->set("texture_filter", (int)CanvasItem::TEXTURE_FILTER_NEAREST);
+				point_filter_set = true;
+				UnityImportReport::count("converted:Point filter mode -> texture_filter Nearest");
+			}
 			if (!source_of.has(sprite_index)) {
 				Object *new_src = ClassDB::instantiate("TileSetAtlasSource");
 				new_src->set("texture", Unity2DConverter::sprite_texture(info));
@@ -742,10 +797,123 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 	}
 	layer_node->set_modulate(UnityYAML::to_color(p_tm.data.get("m_Color", Variant())));
 	if (rule_tiles) {
-		p_ctx.host->warn("Rule tiles on a Tilemap: the sprites chosen at save time were converted, the rules are not attached.");
+		UnityImportReport::count("converted:Rule Tile cells (the sprites Unity chose at save time are baked in; the map looks as in Unity)");
+		UnityImportReport::count("warning:Rule Tile rules are not attached: tiles painted at runtime are not re-resolved");
+		p_ctx.host->warn("Rule tiles on a Tilemap: the sprites chosen at save time were converted, so the map looks as in Unity; the rules are not attached, so cells changed at runtime are not re-resolved.");
 	}
 	UnityImportReport::count("tilemap:tiles", placed);
 	return layer_node;
+}
+
+const UnityPackageScripts::Entry *package_script_of_doc(const UnityYAML::Document &p_doc) {
+	Variant script = p_doc.data.get("m_Script", Variant());
+	if (script.get_type() != Variant::DICTIONARY) {
+		return nullptr;
+	}
+	return UnityPackageScripts::find(String(Dictionary(script).get("guid", "")));
+}
+
+// The 2D light of Unity's Universal render pipeline (Light2D script) as a Godot 2D light: a radial texture of the outer radius for
+// point lights, a DirectionalLight2D for global lights. Shape lights are approximated by a point light over their extent.
+Node2D *_make_light_2d(Ctx &p_ctx, const UnityYAML::Document &p_doc, const String &p_object) {
+	const Dictionary &d = p_doc.data;
+	const int type = (int)UnityYAML::to_int(d.get("m_LightType", 3), 3); // 0 Parametric, 1 Freeform, 2 Sprite, 3 Point, 4 Global.
+	const Color color = UnityYAML::to_color(d.get("m_Color", Variant()));
+	const real_t intensity = UnityYAML::to_float(d.get("m_Intensity", 1.0), 1.0);
+	// Serialized names as in the URP package (Light2D.cs): m_ShadowsEnabled (formerly m_ShadowIntensityEnabled), m_ShadowIntensity.
+	const bool shadows = UnityYAML::to_float(d.get("m_ShadowIntensity", 0.75), 0.75) > 0.0 && UnityYAML::to_int(d.get("m_ShadowsEnabled", d.get("m_ShadowIntensityEnabled", 1)), 1) != 0;
+	Node2D *result = nullptr;
+	if (type == 4) {
+		// An even brightness for everything lit: Godot's CanvasModulate is the same base term (it multiplies lit sprites and
+		// leaves unshaded ones alone). Several Global lights add up.
+		if (UnityYAML::to_int(d.get("m_Enabled", 1), 1) != 0) {
+			p_ctx.global_light.r += color.r * intensity;
+			p_ctx.global_light.g += color.g * intensity;
+			p_ctx.global_light.b += color.b * intensity;
+			p_ctx.has_global_light = true;
+		}
+		UnityImportReport::count("converted:Light2D (Global) -> CanvasModulate");
+		return nullptr;
+	} else {
+		real_t outer = UnityYAML::to_float(d.get("m_PointLightOuterRadius", 1.0), 1.0);
+		real_t inner = UnityYAML::to_float(d.get("m_PointLightInnerRadius", 0.0), 0.0);
+		if (type != 3) {
+			// Shape lights: the extent of the shape path plus the falloff.
+			real_t extent = 0;
+			Variant path = d.get("m_ShapePath", Variant());
+			if (path.get_type() == Variant::ARRAY) {
+				Array arr = path;
+				for (int i = 0; i < arr.size(); i++) {
+					const Vector3 pt = UnityYAML::to_vector3(arr[i]);
+					extent = MAX(extent, Vector2(pt.x, pt.y).length());
+				}
+			}
+			outer = extent + UnityYAML::to_float(d.get("m_ShapeLightFalloffSize", 0.5), 0.5);
+			inner = 0;
+			p_ctx.host->warn("Light2D '" + p_object + "' is a shape light; it is approximated by a point light over its extent.");
+		}
+		outer = MAX(outer, 0.01);
+		PointLight2D *pl = memnew(PointLight2D);
+		Ref<Gradient> grad;
+		grad.instantiate();
+		grad->set_offsets({ CLAMP(inner / outer, 0.0, 0.99), 1.0 });
+		grad->set_colors({ Color(1, 1, 1, 1), Color(0, 0, 0, 1) });
+		Ref<GradientTexture2D> tex;
+		tex.instantiate();
+		tex->set_gradient(grad);
+		tex->set_fill(GradientTexture2D::FILL_RADIAL);
+		tex->set_fill_from(Vector2(0.5, 0.5));
+		tex->set_fill_to(Vector2(1.0, 0.5));
+		tex->set_width(256);
+		tex->set_height(256);
+		pl->set_texture(tex);
+		pl->set_texture_scale(outer * Unity2DConverter::PIXELS_PER_UNIT / 128.0);
+		pl->set_color(color);
+		pl->set_energy(intensity);
+		pl->set_shadow_enabled(shadows);
+		const real_t cone = UnityYAML::to_float(d.get("m_PointLightOuterAngle", 360.0), 360.0);
+		if (type == 3 && cone < 359.0) {
+			p_ctx.host->warn("Light2D '" + p_object + "' has an outer angle of " + String::num(cone) + "; it lights all around.");
+		}
+		result = pl;
+		UnityImportReport::count(type == 3 ? "converted:Light2D (Point) -> PointLight2D" : "converted:Light2D (shape light, approximated) -> PointLight2D");
+	}
+	p_ctx.point_lights++;
+	result->set_name("Light2D");
+	if (UnityYAML::to_int(d.get("m_Enabled", 1), 1) == 0) {
+		result->set_visible(false);
+	}
+	return result;
+}
+
+// ShadowCaster2D: the shape path becomes a LightOccluder2D polygon.
+Node2D *_make_shadow_caster_2d(Ctx &p_ctx, const UnityYAML::Document &p_doc, const String &p_object) {
+	const Dictionary &d = p_doc.data;
+	if (UnityYAML::to_int(d.get("m_CastsShadows", 1), 1) == 0) {
+		return nullptr;
+	}
+	PackedVector2Array poly;
+	Variant path = d.get("m_ShapePath", Variant());
+	if (path.get_type() == Variant::ARRAY) {
+		Array arr = path;
+		for (int i = 0; i < arr.size(); i++) {
+			const Vector3 pt = UnityYAML::to_vector3(arr[i]);
+			poly.push_back(Vector2(pt.x, -pt.y) * Unity2DConverter::PIXELS_PER_UNIT);
+		}
+	}
+	if (poly.size() < 3) {
+		p_ctx.host->warn("ShadowCaster2D on '" + p_object + "' has no shape path (it follows the renderer outline in Unity); skipped.");
+		UnityImportReport::count("component:ShadowCaster2D without a shape path");
+		return nullptr;
+	}
+	LightOccluder2D *occ = memnew(LightOccluder2D);
+	Ref<OccluderPolygon2D> shape;
+	shape.instantiate();
+	shape->set_polygon(poly);
+	occ->set_occluder_polygon(shape);
+	occ->set_name("ShadowCaster2D");
+	UnityImportReport::count("converted:ShadowCaster2D -> LightOccluder2D");
+	return occ;
 }
 
 Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, const Transform2D &p_parent_bake, int p_depth, Node2D *p_body_ancestor) {
@@ -772,6 +940,8 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	const UnityYAML::Document *animator = nullptr;
 	bool composite = false;
 	Vector<const UnityYAML::Document *> sprites;
+	Vector<const UnityYAML::Document *> light_docs;
+	Vector<const UnityYAML::Document *> caster_docs;
 	Vector<const UnityYAML::Document *> joint_docs;
 	int64_t body_file_id = 0;
 	for (int i = 0; i < docs.size(); i++) {
@@ -796,6 +966,12 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 			sprites.push_back(d);
 		} else if (d->type_name == "Animator") {
 			animator = d;
+		} else if (const UnityPackageScripts::Entry *known = package_script_of_doc(*d)) {
+			if (String(known->name) == "Light2D") {
+				light_docs.push_back(d);
+			} else if (String(known->name) == "ShadowCaster2D") {
+				caster_docs.push_back(d);
+			}
 		}
 	}
 	if (grid) {
@@ -834,7 +1010,11 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	}
 	if (!go) {
 		if (const Camera3D *cam3 = Object::cast_to<Camera3D>(p_node)) {
+			p_ctx.has_camera = true;
 			Camera2D *cam = memnew(Camera2D);
+			if (p_node->has_meta("unity_follow")) {
+				cam->set_meta("unity_follow", p_node->get_meta("unity_follow"));
+			}
 			if (cam3->get_projection() == Camera3D::PROJECTION_ORTHOGONAL) {
 				const real_t view_h = GLOBAL_GET("display/window/size/viewport_height");
 				const real_t z = view_h / MAX(0.001, cam3->get_size() * Unity2DConverter::PIXELS_PER_UNIT);
@@ -900,6 +1080,18 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	for (const UnityYAML::Document *d : sprites) {
 		go->add_child(_make_sprite(p_ctx, *d), true);
 	}
+	for (const UnityYAML::Document *d : light_docs) {
+		Node2D *light = _make_light_2d(p_ctx, *d, String(p_node->get_name()));
+		if (light) {
+			go->add_child(light, true);
+		}
+	}
+	for (const UnityYAML::Document *d : caster_docs) {
+		Node2D *occ = _make_shadow_caster_2d(p_ctx, *d, String(p_node->get_name()));
+		if (occ) {
+			go->add_child(occ, true);
+		}
+	}
 	if (tilemap) {
 		Node2D *tm = _make_tilemap(p_ctx, *tilemap, tm_renderer, tm_collider, composite, p_grid_cell, (int)UnityYAML::to_int(p_node->get_meta("_unity_layer", 0)));
 		if (tm) {
@@ -931,7 +1123,29 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 
 } // namespace
 
-Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::Host *p_host) {
+// A camera that followed a target in Unity (Cinemachine) gets a RemoteTransform2D on the target that moves it along (position only).
+static void _attach_camera_follow(Node2D *p_root, Node *p_node) {
+	if (Camera2D *cam = Object::cast_to<Camera2D>(p_node)) {
+		if (cam->has_meta("unity_follow")) {
+			Node2D *target = Object::cast_to<Node2D>(p_root->get_node_or_null(NodePath(String(cam->get_meta("unity_follow")))));
+			cam->remove_meta("unity_follow");
+			if (target && target != cam) {
+				RemoteTransform2D *rt = memnew(RemoteTransform2D);
+				rt->set_name("CameraFollow");
+				target->add_child(rt, true);
+				rt->set_remote_node(rt->get_path_to(cam));
+				rt->set_update_rotation(false);
+				rt->set_update_scale(false);
+				UnityImportReport::count("converted:Camera follows its Cinemachine target (RemoteTransform2D, position only)");
+			}
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_attach_camera_follow(p_root, p_node->get_child(i));
+	}
+}
+
+Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::Host *p_host, bool p_is_scene) {
 	UnityPhysicsConverter physics(p_host);
 	Ctx ctx;
 	ctx.host = p_host;
@@ -952,10 +1166,47 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 			}
 		}
 	}
+	{
+		Vector<UnityYAML::Document> settings;
+		if (UnityYAML::parse_file("res://ProjectSettings/ProjectSettings.asset", settings) == OK) {
+			for (const UnityYAML::Document &d : settings) {
+				if (d.data.has("m_ActiveColorSpace")) {
+					ctx.linear_color_space = UnityYAML::to_int(d.data["m_ActiveColorSpace"], 0) == 1;
+				}
+			}
+		}
+		if (test_linear_color_space) {
+			ctx.linear_color_space = true;
+		}
+	}
 	Node2D *root = _convert_node(ctx, p_root, Vector2(1, 1), Transform2D(), 0, nullptr);
 	if (!root) {
 		root = memnew(Node2D);
 		root->set_name(p_root->get_name());
+	}
+	// A prefab or a scene loaded additively next to another one must not bring a base brightness of its own: two CanvasModulate
+	// nodes would clash, and a black base would hide everything the other scene lights. Only scene files add one, and the
+	// black base (point lights without any Global light) only for scenes that have a camera, i.e. entry points.
+	const bool black_base = !ctx.has_global_light && ctx.point_lights > 0 && p_is_scene && ctx.has_camera;
+	if ((ctx.has_global_light && p_is_scene) || black_base) {
+		// The project's lights add up in linear color space when the project is linear; Godot's 2D runs on sRGB values, so
+		// the factor is converted to match mid-grey (an approximation, exact only for 0 and 1).
+		Color base = ctx.has_global_light ? ctx.global_light : Color(0, 0, 0, 1);
+		if (ctx.linear_color_space) {
+			for (int c = 0; c < 3; c++) {
+				base[c] = base[c] > 0 && base[c] < 1 ? Math::pow(base[c], 1.0 / 2.2) : base[c];
+			}
+		}
+		base.a = 1.0;
+		CanvasModulate *cm = memnew(CanvasModulate);
+		cm->set_name("GlobalLight2D");
+		cm->set_color(base);
+		root->add_child(cm, true);
+		root->move_child(cm, 0);
+		UnityImportReport::count(ctx.has_global_light ? "converted:2D lighting base from Global lights" : "converted:2D lighting base is black (scene with camera and point lights but no Global light, as in URP)");
+	} else if (ctx.has_global_light || ctx.point_lights > 0) {
+		root->set_meta("unity_global_light", ctx.global_light);
+		UnityImportReport::count(ctx.has_global_light ? "warning:Global light in a prefab: no base brightness added (kept as meta unity_global_light)" : "warning:2D lights without a Global light in a prefab or a scene without camera: no black base added");
 	}
 	// Animators last: their clips address nodes that must exist by now.
 	for (const Ctx::PendingAnimator &pa : ctx.animators) {
@@ -981,5 +1232,6 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 		}
 		ctx.physics->finish_joint_2d(pj.info, pj.owner, connected, _global_of(pj.owner), connected ? _global_of(connected) : Transform2D());
 	}
+	_attach_camera_follow(root, root);
 	return root;
 }

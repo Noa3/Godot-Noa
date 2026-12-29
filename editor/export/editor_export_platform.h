@@ -136,6 +136,7 @@ public:
 			bool compressed = false;
 			bool cached = false;
 			bool transform = false; // Texture transform tier (method 4) wanted for this file.
+			bool skip = false; // Not compressed: only waits here so that the files stay in the order of the load order file.
 			int level = 19;
 			String cache_dir;
 		};
@@ -145,6 +146,8 @@ public:
 
 	static bool _store_header(Ref<FileAccess> p_fd, bool p_enc, bool p_sparse, uint64_t &r_file_base_ofs, uint64_t &r_dir_base_ofs, const String &p_salt);
 	static bool _wants_compression(const Ref<EditorExportPreset> &p_preset, const String &p_path, int64_t p_size);
+	// Godot-Noa: the files of an export in the order they are written to the pack (see godot_noa/load_order_file).
+	Vector<String> _order_export_paths(const Ref<EditorExportPreset> &p_preset, const HashSet<String> &p_paths);
 	static void _compress_pending_file(void *p_userdata, uint32_t p_index);
 	static Vector<int64_t> _plan_chunks(const String &p_path, const Vector<uint8_t> &p_data, int p_kind = 0, Vector<uint8_t> *r_kinds = nullptr);
 	static Error _write_pack_entry(const Ref<EditorExportPreset> &p_preset, PackData *pd, const SaveFileInfo &p_info, const String &p_simplified_path, const Vector<uint8_t> &p_data, const Vector<uint8_t> *p_stored);

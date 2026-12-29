@@ -37,8 +37,13 @@
 #include "../unity_ugui_converter.h"
 #include "test_unity_2d.h"
 
+#include "core/io/resource_saver.h"
 #include "scene/3d/mesh_instance_3d.h"
+#include "scene/3d/skeleton_3d.h"
+#include "scene/resources/3d/skin.h"
 #include "scene/resources/material.h"
+#include "scene/resources/packed_scene.h"
+#include "scene/resources/surface_tool.h"
 #include "tests/test_macros.h"
 
 namespace TestUnityScripts {
@@ -364,6 +369,76 @@ TEST_CASE("[UnityScripts] Scripts of the uGUI and TextMesh Pro packages are reco
 	CHECK(UnityUGUIConverter::kind_of(doc("m_AllowSwitchOff")) == UnityUGUIConverter::IGNORED); // ToggleGroup.
 	CHECK(UnityUGUIConverter::kind_of(doc("m_ParentTMPText")) == UnityUGUIConverter::IGNORED); // TMP sub mesh.
 	CHECK(UnityUGUIConverter::kind_of(doc("speed")) == UnityUGUIConverter::NONE); // A game script stays a script.
+}
+
+TEST_CASE("[SceneTree][UnityScripts] A SkinnedMeshRenderer keeps the skeleton and skin of its model file") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_skin_test");
+	// A model with two bones and one skinned triangle, saved as a scene (stands for an imported FBX).
+	{
+		Node3D *model = memnew(Node3D);
+		model->set_name("Model");
+		Skeleton3D *sk = memnew(Skeleton3D);
+		sk->set_name("Skeleton3D");
+		sk->add_bone("Hips");
+		sk->add_bone("Spine");
+		sk->set_bone_parent(1, 0);
+		sk->set_bone_rest(0, Transform3D(Basis(), Vector3(0, 1, 0)));
+		sk->set_bone_rest(1, Transform3D(Basis(), Vector3(0, 0.5, 0)));
+		model->add_child(sk);
+		sk->set_owner(model);
+		Ref<SurfaceTool> st;
+		st.instantiate();
+		st->set_skin_weight_count(SurfaceTool::SKIN_4_WEIGHTS);
+		st->begin(Mesh::PRIMITIVE_TRIANGLES);
+		Vector<int> bones = { 0, 0, 0, 0 };
+		Vector<float> weights = { 1, 0, 0, 0 };
+		const Vector3 points[3] = { Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(0, 1, 0) };
+		for (const Vector3 &pt : points) {
+			st->set_bones(bones);
+			st->set_weights(weights);
+			st->add_vertex(pt);
+		}
+		MeshInstance3D *mi = memnew(MeshInstance3D);
+		mi->set_name("Body");
+		mi->set_mesh(st->commit());
+		Ref<Skin> skin;
+		skin.instantiate();
+		skin->add_named_bind("Hips", Transform3D());
+		skin->add_named_bind("Spine", Transform3D());
+		sk->add_child(mi);
+		mi->set_owner(model);
+		mi->set_skin(skin);
+		mi->set_skeleton_path(NodePath(".."));
+		Ref<PackedScene> ps;
+		ps.instantiate();
+		ps->pack(model);
+		ResourceSaver::save(ps, "user://unity_skin_test/Model.tscn");
+		memdelete(model);
+	}
+	UnityProject::test_paths["modl"] = "user://unity_skin_test/Model.tscn";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_skin_test/Level.unity",
+			header + TestUnity2D::go_doc(100, "Hero", "  - component: {fileID: 101}\n  - component: {fileID: 102}\n") +
+					TestUnity2D::transform_doc(101, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!137 &102\nSkinnedMeshRenderer:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Materials: []\n  m_Mesh: {fileID: 4300000, guid: modl, type: 3}\n  m_Bones: []\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_skin_test/Level.unity", warnings);
+	REQUIRE(root != nullptr);
+	Skeleton3D *sk = Object::cast_to<Skeleton3D>(root->find_child("Hero", true, false));
+	REQUIRE(sk != nullptr);
+	CHECK(sk->get_bone_count() == 2);
+	CHECK(sk->get_bone_parent(1) == 0);
+	CHECK(sk->get_bone_rest(1).origin.is_equal_approx(Vector3(0, 0.5, 0)));
+	MeshInstance3D *mesh = Object::cast_to<MeshInstance3D>(sk->get_child(0));
+	REQUIRE(mesh != nullptr);
+	CHECK(mesh->get_skin().is_valid());
+	CHECK(mesh->get_skin()->get_bind_count() == 2);
+	CHECK(mesh->get_skeleton_path() == NodePath(".."));
+	CHECK(mesh->get_mesh()->get_surface_count() == 1);
+	memdelete(root);
+	UnityProject::test_paths.clear();
+	UnityImportReport::reset_for_tests();
 }
 
 } // namespace TestUnityScripts

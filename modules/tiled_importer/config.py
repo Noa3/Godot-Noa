@@ -8,6 +8,8 @@ def is_enabled():
 
 
 def can_build(env, platform):
+    # Tile maps and tile sets: without the tilemap module this module has nothing to work on and drops out.
+    env.module_add_dependencies("tiled_importer", ["tilemap"])
     return True
 
 

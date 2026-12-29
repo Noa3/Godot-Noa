@@ -461,6 +461,11 @@
 			Useful to save power and keep the computer quiet while the game is in the background but must keep running (for example a multiplayer game). Games that should stop completely can pause the scene tree instead.
 			Has no effect in the editor. This property is only read when the project starts. To change it at runtime, set [member Engine.max_fps_unfocused] instead.
 		</member>
+		<member name="application/run/parallel_scene_loading" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], [method SceneTree.change_scene_to_file] and the start of the main scene load the scene together with everything it references on all cores of the worker thread pool (the same way [method ResourceLoader.load_threaded_request] does with [code]use_sub_threads[/code]), and the calling thread waits and helps. The result is the same scene as without this setting, only the order and the threads of the work differ. The loader tasks run at normal priority because the game is waiting for them, so they are not limited by [member ProjectSettings.threading/worker_pool/low_priority_thread_ratio].
+			Off by default, also for new projects. [b]Known problem:[/b] in a test project whose scripts [code]preload[/code] other scripts and scenes, between 2 and 7 of 100 starts hang with this setting on (none without it); this is the kind of hang upstream reports for sub-thread loading. Try it on your project and run it many times before shipping with it on. What changes for the project: while the scene loads, [method Object._init] of [Resource] scripts, [code]@tool[/code] code that runs on load and script [ResourceFormatLoader]s run on a worker thread instead of the main thread, so they must not touch the scene tree or other main-thread-only APIs. Script compilation is still done one script at a time, so scenes that mostly consist of scripts gain little.
+			Only affects [method SceneTree.change_scene_to_file] and the main scene. [method @GDScript.load], [method @GDScript.preload] and [method ResourceLoader.load] keep loading on the calling thread; to load a scene in parallel from your own code, use [method ResourceLoader.load_threaded_request] with [code]use_sub_threads[/code] set to [code]true[/code].
+		</member>
 		<member name="application/run/print_header" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the engine header is printed in the console on startup. This header describes the current version of the engine, as well as the renderer being used. This behavior can also be disabled on the command line with the [code]--no-header[/code] option.
 		</member>
@@ -3020,6 +3025,11 @@
 		</member>
 		<member name="rendering/anti_aliasing/screen_space_roughness_limiter/limit" type="float" setter="" getter="" default="0.18">
 			[b]Note:[/b] This property is only read when the project starts. To control the screen-space roughness limiter at runtime, call [method RenderingServer.screen_space_roughness_limiter_set_active] instead.
+		</member>
+		<member name="rendering/camera/auto_exposure/measure_whole_picture" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the automatic exposure of [CameraAttributesPractical] measures the whole picture. Without it the Forward+ renderer reduces the picture in steps of 8 pixels and drops the remainder at every step, so only a part of the picture is measured (at 1280×720 about 80 % of the width and 71 % of the height, at 1920×1080 about 80 % and 95 %). Pictures that were rendered at a lower size, for example with a resolution scale below 1, then come out darker or brighter than at full size. With this setting the sizes are rounded up and every block counts with the number of pixels it covers. The Mobile renderer already measures the whole picture.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
 		</member>
 		<member name="rendering/camera/depth_of_field/depth_of_field_bokeh_quality" type="int" setter="" getter="" default="1">
 			Sets the quality of the depth of field effect. Higher quality takes more samples, which is slower but looks smoother.

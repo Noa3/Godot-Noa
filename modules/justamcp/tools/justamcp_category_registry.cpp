@@ -31,6 +31,8 @@
 
 #include "justamcp_category_registry.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
+
 #include "core/templates/hash_map.h"
 
 static const JustAMCPCategoryRegistryEntry g_category_registry[] = {
@@ -56,7 +58,9 @@ static const JustAMCPCategoryRegistryEntry g_category_registry[] = {
 	{ "Scene3D", "scene3d_tools", "3D scene and environment tools." },
 	{ "Shader", "shader_tools", "Shader file and material tools." },
 	{ "Theme", "theme_tools", "Theme and UI styling tools." },
+#ifdef MODULE_TILEMAP_ENABLED
 	{ "TileMap", "tilemap_tools", "TileMap and TileSet editing tools." },
+#endif
 	{ "SpriteFrames", "spriteframes_tools", "SpriteFrames animation and AnimatedSprite2D/3D editing tools." },
 	{ "Ergonomics", "ergonomics_tools", "Node discovery, collision fitting, shader globals, resource graph inspection, script outlines, UI builder, animation presets, and inline binary file transfer." },
 	{ "Asset", "asset_tools", "Generic asset manipulation tools." },

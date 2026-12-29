@@ -42,6 +42,8 @@ void GodotNoaCompressFilesPlugin::_get_export_options(const Ref<EditorExportPlat
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::INT, OPTION_LEVEL, PROPERTY_HINT_ENUM, "Fast,Balanced,Strong,Maximum"), 2));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_CACHE), true));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_EXCLUDE, PROPERTY_HINT_MULTILINE_TEXT), "*.ogv, *.webm, *.mp4, *.mkv, *.mov, *.audiodata"));
+	// Pack the files in the order a game run asked for them (made with `--record-load-order`). Empty: the usual order.
+	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_LOAD_ORDER_FILE, PROPERTY_HINT_GLOBAL_FILE, "*.txt"), String()));
 	// Only in a build that has the texture transform (modules/texture_transform).
 	if (EditorExportPlatform::texture_transform_encoder.encode) {
 		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_TEXTURE_TRANSFORM), false));
@@ -53,6 +55,12 @@ String GodotNoaCompressFilesPlugin::_get_export_option_warning(const Ref<EditorE
 		const Ref<EditorExportPreset> preset = get_export_preset();
 		if (preset.is_valid() && bool(preset->get(OPTION_COMPRESS))) {
 			return TTR("A pack with compressed files can only be read by GodotN; other Godot builds refuse it. Only files that get at least 10% smaller are compressed. Not used for ZIP exports, sparse packs or patch deltas.");
+		}
+	}
+	if (p_option == OPTION_LOAD_ORDER_FILE) {
+		const Ref<EditorExportPreset> preset = get_export_preset();
+		if (preset.is_valid() && !String(preset->get(OPTION_LOAD_ORDER_FILE)).strip_edges().is_empty()) {
+			return TTR("The files named in this text file are packed first, in this order; this helps a game that starts from a slow disk. Make it by running the game with --record-load-order <file>. Files that are not in the pack are skipped and the pack stays readable by every build.");
 		}
 	}
 	if (p_option == OPTION_TEXTURE_TRANSFORM) {

@@ -60,7 +60,7 @@ Only Forward+ supports upscaler packages.
 | | Windows | Linux |
 | --- | --- | --- |
 | DLSS upscaling (NGX) | planned | `packages/nvidia-dlss`, built on your machine (NVIDIA driver, Vulkan) |
-| DLSS Ray Reconstruction (NGX) | planned | in `packages/nvidia-dlss`, untested on a GPU |
+| DLSS Ray Reconstruction (NGX) | experimental, off by default | in `packages/nvidia-dlss`; on an RTX 5090 DLSS writes zeros in every variant tried, see the package README |
 | DLSS Frame Generation | Streamline only | not available |
 | FSR 4 | planned, untested (no AMD card for tests) | not offered by AMD |
 | Intel XeSS Super Resolution | `packages/intel-xess`, never run (no Windows machine) | not offered by Intel |

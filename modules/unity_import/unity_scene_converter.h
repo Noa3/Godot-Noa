@@ -44,6 +44,9 @@
 // Converts a Unity ".unity" scene or ".prefab" into a tree of Godot nodes.
 // Components without a Godot counterpart (scripts, animators, ...) are not lost silently:
 // scripts are kept as node metadata ("unity_components") and everything else is listed in the warnings.
+class Skeleton3D;
+class Skin;
+
 class UnitySceneConverter : public UnityPhysicsConverter::Host {
 public:
 	struct TRS {
@@ -124,6 +127,10 @@ private:
 	void _apply_modifications(const UnityYAML::Document &p_instance, UnitySceneConverter *p_source);
 
 	Ref<Mesh> _load_mesh(const Variant &p_ref);
+	// A mesh of a model file together with its skeleton and skin; the skeleton is a copy that belongs to the caller.
+	bool _load_skinned_mesh(const Variant &p_ref, Ref<Mesh> &r_mesh, Ref<Skin> &r_skin, Skeleton3D *&r_skeleton);
+	void _apply_volumes(Node *p_root);
+	void _apply_cinemachine(Node *p_root);
 	Ref<Material> _load_material(const Variant &p_ref);
 	Ref<Texture2D> _load_texture(const Variant &p_ref);
 	Ref<Material> _convert_material(const String &p_mat_path);

@@ -420,6 +420,16 @@ A twelfth tested bundle (#893; Linux PC suite 2675/2675, slim exports in Forward
 - **Builds.** MinGW builds with `d3d12=yes` compile again (#880). The Forward+ GI shaders compile in a build without BBLight, so the slim 3D export in Forward+ no longer fails (#883).
 - **Unity import.** More Unity APIs (#881) and first script stubs (#882).
 
+## Merged on 2026-12-29 (test bundle 79)
+
+A thirteenth tested bundle (#900; Linux PC suite 2681/2681, the Unity import with the private test project, web templates and crash handler checked on the PC; cloud mono build, JustAMCP and Unity tests, `template_release`, single compilation unit build and a Windows MinGW build with `d3d12=yes` also passed). Not tested on a real Windows machine.
+
+- **Unity import.** Script stubs instead of left-out scripts, more Unity APIs and a more detailed import report (#882). A second UI document can still cover the menu's Start button; this is fixed in the next bundle.
+- **Export templates.** The .NET editor lists the web templates, including Web C# (#886).
+- **Crash reports.** The Linux crash handler no longer hangs after a heap abort (#887).
+- **Particles.** Corrected profile labels and a cheaper pack pass in "living only" mode (#888).
+- **UI Toolkit.** A use-after-free in `ListView` and `UIDocument` is fixed (#889).
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

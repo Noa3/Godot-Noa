@@ -13,6 +13,15 @@
 	</description>
 	<tutorials>
 	</tutorials>
+	<methods>
+		<method name="apply_world_shift">
+			<return type="void" />
+			<param index="0" name="offset" type="Vector3" />
+			<description>
+				Called by a [FloatingOrigin] after it moved the world by [param offset] (the zone joins the group [code]floating_origin_listener[/code] for this). The noise that shapes the fog stays where it was, so the fog does not change its look. You do not need to call it yourself.
+			</description>
+		</method>
+	</methods>
 	<members>
 		<member name="ambient" type="float" setter="set_ambient" getter="get_ambient" default="0.6">
 			How strongly the fog colour shows without the sun. [code]0[/code] makes the fog dark where the sun does not reach its glow.

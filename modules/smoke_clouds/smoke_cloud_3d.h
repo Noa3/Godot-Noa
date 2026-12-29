@@ -87,6 +87,7 @@ private:
 	float voxel = 0.5f;
 	Vector3 grid_origin; // Corner of the grid with the smallest coordinates, world space.
 	Vector3 grid_center;
+	Vector3 noise_origin; // Godot-Noa: total shift of the world by a FloatingOrigin (wrapped).
 	Vector3 grid_extent; // Size of the grid in meters.
 	Vector<float> cells; // Density now, 0 to 1.
 	Vector<float> target; // Density the cell moves toward.
@@ -150,6 +151,7 @@ public:
 
 	// Starts (or restarts) the cloud at the position of the node: the grid is set up around it and the smoke begins to flow.
 	void start();
+	void apply_world_shift(const Vector3 &p_offset);
 	// Lets the smoke thin out and ends the cloud.
 	void fade_out();
 	// Removes all smoke at once.

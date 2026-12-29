@@ -67,6 +67,7 @@ uniform float billows = 0.45; // How much the billows thin out the inside of the
 uniform float edge_roughness = 0.6; // Lumps of different size and loose wisps at the edge.
 uniform float base_spread = 0.5; // A thin layer that creeps out along the floor.
 uniform float surface_shadow = 0.8; // How much the smoke dims the light on surfaces in and behind it.
+uniform vec3 noise_origin = vec3(0.0); // Godot-Noa: how far a FloatingOrigin has moved the world, so the noise stays put.
 uniform float base_y = -1e6; // Height of the floor under the cloud; very low if the cloud floats.
 uniform vec3 shade_color = vec3(0.79, 0.9, 1.0);
 uniform float noise_scale = 0.8;
@@ -335,7 +336,7 @@ void fragment() {
 		}
 		float lump = 0.0;
 		if (edge_roughness > 0.0) {
-			vec3 pl = pw * noise_scale + wind * (roll_time * 0.5);
+			vec3 pl = (pw + noise_origin) * noise_scale + wind * (roll_time * 0.5);
 			lump = edge_roughness * ((value_noise(pl * 0.45) - 0.5) * 2.0 + (value_noise(pl * 1.2 + 7.7) - 0.5));
 		}
 		vec3 pg = pw - outward * lump;
@@ -345,7 +346,7 @@ void fragment() {
 			// Only at the outer edge of the cloud: smoke on the far side as well means a hole, which stays open.
 			if (gin > 0.05 && grid_at(pg + outward * 0.9) < 0.05) {
 				// Wisps: noise stretched along the height, so that the filaments reach up and out.
-				float wn = value_noise(vec3(pw.x, pw.y * 0.45, pw.z) * (noise_scale * 2.0) + vec3(0.0, -roll_time * 2.5, 0.0) + 21.0);
+				float wn = value_noise(vec3(pw.x + noise_origin.x, pw.y + noise_origin.y, pw.z + noise_origin.z) * vec3(1.0, 0.45, 1.0) * (noise_scale * 2.0) + vec3(0.0, -roll_time * 2.5, 0.0) + 21.0);
 				raw = max(raw, gin * 0.65 * min(1.0, edge_roughness * 1.6) * smoothstep(0.45, 0.8, wn));
 			}
 		}
@@ -357,7 +358,7 @@ void fragment() {
 			continue;
 		}
 		// The structure: billows eat into the thin edges and thin out the inside here and there.
-		float shape = billow_noise(pw, roll_time, detail);
+		float shape = billow_noise(pw + noise_origin, roll_time, detail);
 		float core = clamp((raw - erosion * (1.0 - shape)) / max(1.0 - erosion, 0.05), 0.0, 1.0);
 		core *= mix(1.0 - billows, 1.0, shape);
 		float dens = core * density * opacity;
@@ -384,7 +385,7 @@ void fragment() {
 				vis *= map_shadow_sun(sun_map, pv);
 			}
 			// The side of a billow that faces the light is brighter than the side that faces away.
-			float relief = clamp(1.0 + 2.2 * (billow_light(pw, roll_time) - billow_light(pw + sun_world * 0.6, roll_time)), 0.3, 1.6);
+			float relief = clamp(1.0 + 2.2 * (billow_light(pw + noise_origin, roll_time) - billow_light(pw + noise_origin + sun_world * 0.6, roll_time)), 0.3, 1.6);
 			direct += sun_light * (sun_phase * vis * mix(1.0, relief, self_shadow_strength));
 		}
 		for (int j = 0; j < lamps; j++) {
@@ -398,7 +399,7 @@ void fragment() {
 				if (use_maps) {
 					vis *= map_shadow_lamp(lamp_map[j], pv, lamp_dir[j].w > -1.5);
 				}
-				float relief = clamp(1.0 + 2.2 * (billow_light(pw, roll_time) - billow_light(pw + ld_world * 0.6, roll_time)), 0.3, 1.6);
+				float relief = clamp(1.0 + 2.2 * (billow_light(pw + noise_origin, roll_time) - billow_light(pw + noise_origin + ld_world * 0.6, roll_time)), 0.3, 1.6);
 				direct += lamp_color[j].rgb * (att * smoke_phase(dot(ld, dv)) * vis * mix(1.0, relief, self_shadow_strength));
 			}
 		}
@@ -1306,10 +1307,14 @@ void SmokeCloud3D::_notification(int p_what) {
 				tree->connect("node_added", callable_mp(this, &SmokeCloud3D::_node_added));
 				tree_connected = true;
 			}
+			add_to_group(SNAME("floating_origin_listener"));
 			set_process(true);
 			set_physics_process(true);
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
+			if (is_in_group(SNAME("floating_origin_listener"))) {
+				remove_from_group(SNAME("floating_origin_listener"));
+			}
 			SceneTree *tree = get_tree();
 			if (tree && tree_connected) {
 				tree->disconnect("node_added", callable_mp(this, &SmokeCloud3D::_node_added));
@@ -1328,6 +1333,28 @@ void SmokeCloud3D::_notification(int p_what) {
 				_push_frame_state();
 			}
 		} break;
+	}
+}
+
+void SmokeCloud3D::apply_world_shift(const Vector3 &p_offset) {
+	// A FloatingOrigin moved the world by p_offset: the grid (kept in world space) moves with it, and the noise, which is
+	// sampled by world position, is moved back so that the smoke keeps its shape. Wrapped, so that the numbers in the shader
+	// stay small (the pattern changes once per wrap).
+	grid_origin += p_offset;
+	grid_center += p_offset;
+	const double wrap = 262144.0;
+	for (int i = 0; i < 3; i++) {
+		noise_origin[i] = (real_t)Math::fposmod((double)noise_origin[i] - (double)p_offset[i], wrap);
+	}
+	if (material.is_valid()) {
+		material->set_shader_parameter("grid_center", grid_center);
+		material->set_shader_parameter("noise_origin", noise_origin);
+	}
+	if (mesh_instance && mesh_instance->is_inside_tree()) {
+		// The mesh is top level, so the shift does not reach it.
+		Transform3D t = mesh_instance->get_global_transform();
+		t.origin += p_offset;
+		mesh_instance->set_global_transform(t);
 	}
 }
 
@@ -1382,6 +1409,7 @@ SMOKE_SETTER(self_shadow_length, float, MAX(p_value, 0.5f))
 
 void SmokeCloud3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("start"), &SmokeCloud3D::start);
+	ClassDB::bind_method(D_METHOD("apply_world_shift", "offset"), &SmokeCloud3D::apply_world_shift);
 	ClassDB::bind_method(D_METHOD("fade_out"), &SmokeCloud3D::fade_out);
 	ClassDB::bind_method(D_METHOD("clear"), &SmokeCloud3D::clear);
 	ClassDB::bind_method(D_METHOD("add_hole", "position", "radius"), &SmokeCloud3D::add_hole);

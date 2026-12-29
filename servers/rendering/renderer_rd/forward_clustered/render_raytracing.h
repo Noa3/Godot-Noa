@@ -115,8 +115,17 @@ struct alignas(8) RT_GeometryData {
 	uint32_t debug_state; // See RTDynamicGeometryDebug::pack().
 	uint32_t material_index; // See rt_pack_material_index().
 	uint32_t material_flags;
+	uint32_t custom_layout; // See rt_pack_custom_layout(): where CUSTOM0..CUSTOM3 sit in the attribute buffer.
+	uint32_t _pad;
 };
-static_assert(sizeof(RT_GeometryData) == 152, "RT_GeometryData must be 152 bytes for std430");
+static_assert(sizeof(RT_GeometryData) == 160, "RT_GeometryData must be 160 bytes for std430");
+
+// CUSTOM0..3 vertex streams: one byte per stream, bits 0-4 word offset inside the attribute stride, bits 5-7 the
+// RS::ArrayCustomFormat. 0xFF = stream absent. Must match fetch_custom() in raytracing_hit_inc.glsl.
+constexpr uint32_t RT_CUSTOM_LAYOUT_NONE = 0xFFFFFFFFu;
+constexpr uint32_t rt_pack_custom_layout_entry(uint32_t p_byte_offset, uint32_t p_format) {
+	return ((p_byte_offset >> 2) & 0x1F) | ((p_format & 7u) << 5);
+}
 
 // Marks an absent field in RT_GeometryData::instance_data_layout.
 static constexpr uint32_t RT_INSTANCE_DATA_FIELD_NONE = 0xFF;

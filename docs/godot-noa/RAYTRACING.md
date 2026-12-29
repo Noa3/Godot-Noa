@@ -222,6 +222,10 @@ Two project settings, both for the path tracer:
 
 Check: `tools/godot-noa/raytracing_leaf_check.gd` (leaf plane under a sky, brightness below it with transmission off, on, and with 2 or 4 diffuse bounces).
 
+## `CUSTOM0` to `CUSTOM3` vertex streams
+
+A custom shader that reads `CUSTOM0` to `CUSTOM3` gets the interpolated vertex stream of the hit triangle, in every stream format (RGBA8 unorm/snorm, half, float). A stream the mesh does not have reads as zero. The fetch is compiled in only for the streams the shader reads, so shaders that do not use them pay nothing. Each mesh surface costs 8 more bytes in the geometry table. Previously these built-ins were always zero for rays. Check: `tools/godot-noa/raytracing_custom_attrib_check.gd`.
+
 ## `MODEL_MATRIX` and `INSTANCE_CUSTOM` of MultiMesh instances
 
 In a custom shader's `vertex()` under ray tracing, `MODEL_MATRIX` is the matrix of the traced instance. For a MultiMesh whose instances are traced as one merged geometry (large MultiMeshes) that is the MultiMesh node's matrix; the placement of the single plant (position, scale, rotation) is already baked into the geometry and is **not** in `MODEL_MATRIX`. `INSTANCE_CUSTOM` and the instance colour are per instance and correct. A shader that needs the instance matrix (for example to turn a far impostor towards the camera) should not read it from `MODEL_MATRIX` under ray tracing; pass what it needs in `INSTANCE_CUSTOM`. Providing the instance matrix means adding the transform to the instance data of merged MultiMeshes (an extra field in `instance_data_layout`); this is not done yet.

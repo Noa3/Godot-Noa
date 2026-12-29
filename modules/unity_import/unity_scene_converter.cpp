@@ -85,6 +85,7 @@ enum {
 	CLASS_RENDER_SETTINGS = 104,
 	CLASS_LIGHT = 108,
 	CLASS_MONO_BEHAVIOUR = 114,
+	CLASS_UI_DOCUMENT = 1931382934, // UIDocument is a native component in Unity 6 (a MonoBehaviour before).
 	CLASS_SKINNED_MESH_RENDERER = 137,
 	CLASS_PREFAB_INSTANCE = 1001,
 	CLASS_SCENE_ROOTS = 1660057539,
@@ -829,7 +830,7 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 		if (c->class_id == CLASS_MONO_BEHAVIOUR && UnityLineConverter::is_spline_container(c->data)) {
 			continue; // Converted to a Path3D above.
 		}
-		if (c->class_id == CLASS_MONO_BEHAVIOUR && UnityUIConverter::is_ui_document(c->data)) {
+		if ((c->class_id == CLASS_MONO_BEHAVIOUR || c->class_id == CLASS_UI_DOCUMENT) && UnityUIConverter::is_ui_document(c->data)) {
 			_add_ui_document(c->data, p_name, r_primary);
 			continue; // Converted to a UIDocument node.
 		}

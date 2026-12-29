@@ -87,4 +87,36 @@ namespace UnityEngine.UIElements
             });
         }
     }
+    // Unity 6.3 renders a UXML tree on a game object through PanelRenderer. Here it is the same native UIDocument node as
+    // UIDocument uses, so scripts written for either find their tree.
+    public class PanelRenderer : Component
+    {
+        Godot.UIDocument node;
+        internal PanelRenderer(Godot.UIDocument node) { this.node = node; }
+
+        public VisualElement visualTree => VisualElement.Wrap(node.GetRootVisualElement());
+        public VisualElement rootVisualElement => visualTree;
+        public VisualTreeAsset uxml
+        {
+            get { var r = node.VisualTreeAsset; return r == null ? null : new VisualTreeAsset(r); }
+            set { node.VisualTreeAsset = value?.resource; }
+        }
+        public PanelSettings panelSettings
+        {
+            get { var r = node.PanelSettings; return r == null ? null : new PanelSettings(r); }
+            set { node.PanelSettings = value?.resource; }
+        }
+        public int sortingOrder { get => node.SortingOrder; set => node.SortingOrder = value; }
+        public bool enabled { get => node.Visible; set => node.Visible = value; }
+
+        [ModuleInitializer]
+        internal static void RegisterWithGameObject()
+        {
+            GameObject.RegisterBuiltin(typeof(PanelRenderer), go =>
+            {
+                foreach (var child in go.Node.GetChildren()) if (child is Godot.UIDocument doc) return new PanelRenderer(doc);
+                return null;
+            });
+        }
+    }
 }

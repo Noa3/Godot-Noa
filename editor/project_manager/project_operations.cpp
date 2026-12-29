@@ -255,6 +255,8 @@ Error ProjectOperations::create_project(const String &p_path, const HashMap<Stri
 	Variant renderer_type = initial_settings["rendering/renderer/rendering_method"];
 	if (renderer_type == "forward_plus") {
 		project_features.push_back("Forward Plus");
+		// New projects get the denoiser history that keeps rarely lit surfaces from going dark. Existing projects keep the old look.
+		initial_settings["rendering/pathtracing/denoiser_stable_history"] = true;
 	} else if (renderer_type == "mobile") {
 		project_features.push_back("Mobile");
 	} else if (renderer_type == "gl_compatibility") {

@@ -110,6 +110,16 @@ mit 3x3 (16 Abtastungen je Pixel), Mittel 3 mit 3x3 (24), Hoch 4 mit 5x5 (96). A
 Denoiser bei 1152x648 vor dieser Einstellung etwa 2,2 ms. Gemessen auf Lavapipe: Bodenrauschen 0,0037 (Niedrig),
 0,0031 (Mittel), 0,0030 (Hoch), also kaum Unterschied in einfachen Szenen; Hoch hilft bei feinen Details.
 
+Stabile Historie: `rendering/pathtracing/denoiser_stable_history` (Standard aus, neue Projekte an). Ohne sie wird die
+lange Historie auf Mittelwert ± 3 Sigma der 3x3-Nachbarn des aktuellen Frames begrenzt; wo Licht selten ankommt (Moos im
+Waldschatten bei einem Sample pro Pixel) sind alle neun Nachbarn schwarz, die Grenze ist null und das gesammelte Licht
+geht verloren (gemessen: 16 % der richtigen Helligkeit bei 1 spp). Mit der Einstellung führt der Denoiser eine zweite,
+kurze Historie (etwa 6 Frames) und begrenzt die lange auf deren 5x5-Nachbarschaft. Das Bild wird dadurch dort heller
+(richtig), deshalb ist sie für bestehende Projekte aus. Kosten: zwei Texturen RGBA16F (16 Byte je Pixel, bei 1080p
+rund 33 MB) und 25 zusätzliche Texturzugriffe im Temporal-Durchlauf, nur wenn die Historie lang genug ist.
+Prüfskripte: `raytracing_denoise_dark_check.gd` (Helligkeit gegen lange Akkumulation bei 1, 4, 16 spp) und
+`raytracing_denoise_fade_check.gd` (wie schnell abgeschaltetes Licht verschwindet).
+
 Mit `raytracing=no` ist der Denoiser nicht im Binary. Kosten: sechs Compute-Durchläufe in Render-Auflösung und etwa
 60 Bytes je Pixel an Texturen (bei 1080p rund 125 MB).
 

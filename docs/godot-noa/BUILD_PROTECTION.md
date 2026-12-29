@@ -189,11 +189,16 @@ Ablauf pro gefundener Bibliothek, wenn die Option an ist:
    gestrippte Kopie verworfen und die Original-Datei unverändert exportiert.
 6. Nur bei Erfolg wird die gestrippte Kopie exportiert; die entfernten
    Debug-Informationen landen als `<bibliothek>.debug` **nicht** neben der
-   exportierten Binärdatei und nicht im `.pck`, sondern — wie die
-   Mapping-Datei aus Schritt 3/Stufe 1 — im eigenen Cache-Ordner des
-   Editors (`EditorPaths::get_cache_dir()/build_protection_reports/
-   <Projekt>/`), damit sie nicht versehentlich mit dem Spiel mitverschickt
-   werden können. Der genaue Pfad steht bei jedem Export im Export-Log.
+   exportierten Binärdatei und nicht im `.pck`, auch nicht in einem
+   Cache-Ordner, der jederzeit geleert werden kann, sondern — wie die
+   Mapping-Datei aus Schritt 3/Stufe 1 — im **Datenordner** des Editors
+   (`EditorPaths::get_data_dir()/build_protection_reports/<Projekt>/
+   <Preset>_<Version>_<Exportzeitpunkt>/`), ein eigener Unterordner je
+   Export, damit weder ein versehentliches Mitliefern noch ein
+   Überschreiben durch einen späteren Export möglich ist — ein Entwickler
+   kann die Symbole Monate später noch für einen Absturzbericht aus einer
+   bereits ausgelieferten Version brauchen. Der genaue Pfad steht bei
+   jedem Export im Export-Log.
 
 Fehlt `objcopy`/`strip`/`nm` auf dem bauenden Rechner, oder schlägt
 irgendein Schritt fehl, wird die jeweilige Bibliothek unverändert
@@ -206,7 +211,7 @@ kompiliert) exportiert mit und ohne die Option. Ergebnis: mit Option an
 schrumpft die Bibliothek (17,8 KB → 14,1 KB in diesem winzigen Beispiel),
 der Einstiegspunkt bleibt in der dynamischen Symboltabelle erhalten
 (`nm -D` zeigt ihn weiterhin, `nm` ohne `-D` zeigt "no symbols" — also sind
-nur lokale/Debug-Symbole weg), die `.debug`-Datei liegt im Cache-Ordner
+nur lokale/Debug-Symbole weg), die `.debug`-Datei liegt im Datenordner
 des Editors statt im Export-Ordner, und das exportierte, gestrippte Spiel läuft und
 verhält sich identisch zur ungestrippten Variante (Kopfzeile ausgenommen
 ist die komplette Programmausgabe gleich). Zusätzlich geprüft: eine
@@ -234,5 +239,6 @@ dem produktiven Einsatz zusätzlich auf dem PC-Test-Thread sinnvoll:
 5. Export eines Projekts mit einer echten Rust- oder C++-GDExtension mit
    aktiviertem Symbol-Stripping, das exportierte Spiel tatsächlich starten
    lassen (lädt die Erweiterung noch?) und prüfen, dass die `.debug`-Datei
-   im Cache-Ordner des Editors landet (nicht im Export-Ordner) und ihr Pfad
-   im Export-Log steht.
+   im Datenordner des Editors landet (nicht im Export-Ordner), ihr Pfad im
+   Export-Log steht und ein zweiter Export einen eigenen Unterordner
+   bekommt statt den ersten zu überschreiben.

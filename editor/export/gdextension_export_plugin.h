@@ -33,6 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/extension/gdextension_library_loader.h"
 #include "core/extension/gdextension_manager.h"
+#include "core/os/time.h"
 #include "editor/export/editor_export_plugin.h"
 #include "editor/export/gdextension_symbol_stripper.h"
 #include "editor/file_system/editor_paths.h"
@@ -79,7 +80,7 @@ protected:
 	}
 	virtual String _get_export_option_warning(const Ref<EditorExportPlatform> &p_export_platform, const String &p_option_name) const override {
 		if (p_option_name == OPTION_STRIP_SYMBOLS) {
-			return TTR("Strips debug symbols from your own GDExtension native libraries (Rust/C++) to make them smaller and harder to read, keeping the removed symbols in a separate \".debug\" file for your own crash reports. That file is written to the editor's own cache folder, never into the export folder itself, so it cannot be shipped by accident; its exact path is printed in the export log. Only applies to your own extension libraries, not to the game's engine binary. This only strips local/debug information; it never changes what the library does, and the export keeps the original library untouched if anything about this step cannot be confirmed to be safe.");
+			return TTR("Strips debug symbols from your own GDExtension native libraries (Rust/C++) to make them smaller and harder to read, keeping the removed symbols in a separate \".debug\" file for your own crash reports. That file is written to the editor's own data folder, never into the export folder itself, so it cannot be shipped by accident; its exact path is printed in the export log. Only applies to your own extension libraries, not to the game's engine binary. This only strips local/debug information; it never changes what the library does, and the export keeps the original library untouched if anything about this step cannot be confirmed to be safe.");
 		}
 		return String();
 	}
@@ -87,11 +88,23 @@ protected:
 		strip_symbols = bool(get_option(OPTION_STRIP_SYMBOLS));
 		// Godot-Noa: deliberately NOT in the export folder (p_path's folder), so a developer
 		// zipping or uploading that folder can never accidentally ship these debug symbols along
-		// with the stripped library. One subfolder per project (hashed in, since two projects can
-		// share a name), shared with the step 3/level 1 local-name mapping file for the same reason.
+		// with the stripped library. Uses the editor's DATA folder (not the cache folder, which can
+		// be cleared at any time, while a developer may need these symbols months later to read a
+		// crash report from a shipped version), one subfolder per project (hashed in, since two
+		// projects can share a name) and one further subfolder per export (preset, project version,
+		// export time), so an earlier export's symbols are never overwritten by a later export.
+		// Shares the same project subfolder as the step 3/level 1 local-name mapping file.
 		const String project_name = String(GLOBAL_GET("application/config/name")).validate_filename();
 		const String project_key = vformat("%s_%016x", project_name.is_empty() ? "project" : project_name, ProjectSettings::get_singleton()->get_resource_path().hash64());
-		export_output_dir = EditorPaths::get_singleton()->get_cache_dir().path_join("build_protection_reports").path_join(project_key);
+		const Ref<EditorExportPreset> &preset = get_export_preset();
+		const String preset_name = preset.is_valid() ? preset->get_name() : String("export");
+		const String project_version = String(GLOBAL_GET("application/config/version"));
+		String export_key = preset_name.validate_filename();
+		if (!project_version.is_empty()) {
+			export_key += "_" + project_version.validate_filename();
+		}
+		export_key += "_" + Time::get_singleton()->get_datetime_string_from_system(true).replace(":", "-").replace(" ", "_");
+		export_output_dir = EditorPaths::get_singleton()->get_data_dir().path_join("build_protection_reports").path_join(project_key).path_join(export_key);
 		strip_stripped_count = 0;
 		strip_skipped_count = 0;
 	}

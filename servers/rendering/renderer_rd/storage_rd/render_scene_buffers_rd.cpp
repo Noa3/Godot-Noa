@@ -31,6 +31,7 @@
 #include "render_scene_buffers_rd.h"
 #include "render_scene_buffers_rd.compat.inc"
 
+#include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/rendering_device_binds.h"
@@ -809,6 +810,11 @@ uint32_t RenderSceneBuffersRD::get_color_usage_bits(bool p_resolve, bool p_msaa,
 		usage_bits |= (p_storage ? RD::TEXTURE_USAGE_STORAGE_BIT : 0);
 	}
 
+	// Debug aid: lets the upscaler input dump read this texture back (rendering/scaling_3d/debug/dump_plugin_inputs).
+	if (GLOBAL_GET("rendering/scaling_3d/debug/dump_plugin_inputs_readable")) {
+		usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
+	}
+
 	return usage_bits;
 }
 
@@ -862,6 +868,10 @@ uint32_t RenderSceneBuffersRD::get_depth_usage_bits(bool p_resolve, bool p_msaa,
 		}
 	} else {
 		usage_bits |= RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+	}
+
+	if (GLOBAL_GET("rendering/scaling_3d/debug/dump_plugin_inputs_readable")) {
+		usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
 	}
 
 	return usage_bits;

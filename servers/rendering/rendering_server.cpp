@@ -3920,6 +3920,11 @@ void RenderingServer::init() {
 	}
 	// Name of the upscaler package that the "Upscaler Package" mode uses. Empty = the first one that runs on this GPU.
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, "rendering/scaling_3d/plugin", PROPERTY_HINT_ENUM_SUGGESTION, "dlss,fsr4"), "");
+	// Debug aid for upscaler packages: set to a new number at run time to write every input of the upscaler as a picture (and print its value ranges) once.
+	GLOBAL_DEF("rendering/scaling_3d/debug/dump_plugin_inputs", 0);
+	GLOBAL_DEF("rendering/scaling_3d/debug/dump_plugin_inputs_path", "user://upscaler_dump");
+	// Read when the game starts: gives colour, depth and velocity the usage the dump needs to read them back (a little more video memory work, only for debugging).
+	GLOBAL_DEF_RST("rendering/scaling_3d/debug/dump_plugin_inputs_readable", false);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/scaling_3d/scale", PROPERTY_HINT_RANGE, "0.1,2.0,0.0001"), 1.0);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/scaling_3d/fsr_sharpness", PROPERTY_HINT_RANGE, "0,2,0.01"), 0.2f);
 

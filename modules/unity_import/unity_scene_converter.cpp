@@ -167,6 +167,9 @@ UnitySceneConverter::~UnitySceneConverter() {
 	for (UnitySceneConverter *c : owned_converters) {
 		memdelete(c);
 	}
+	for (Node *n : removed_nodes) {
+		memdelete(n);
+	}
 }
 
 const UnityYAML::Document *UnitySceneConverter::_doc(int64_t p_id) const {
@@ -1358,6 +1361,15 @@ bool UnitySceneConverter::_find_object(int64_t p_id, Node3D *&r_node, String &r_
 			}
 		}
 	}
+	// A prefab variant has no documents of the objects it inherits: their ids belong to the prefab it is an instance of
+	// (and so on down the chain), so ask the nested instances of this file.
+	if (!d || d->stripped) {
+		for (const KeyValue<int64_t, UnitySceneConverter *> &kv : instances) {
+			if (kv.value && kv.value != this && kv.value->_find_object(p_id, r_node, r_type, r_component_id)) {
+				return true;
+			}
+		}
+	}
 	return false;
 }
 
@@ -1426,17 +1438,25 @@ Variant UnitySceneConverter::_resolve_field_value(const Variant &p_value, const 
 			Node3D *target = nullptr;
 			String type;
 			int64_t comp_id = 0;
-			if (_find_object(id, target, type, comp_id) && target && p_owner && _same_tree(p_owner, target)) {
+			const bool found = _find_object(id, target, type, comp_id) && target;
+			if (found && p_owner && _same_tree(p_owner, target)) {
 				ref["__ref"] = "scene";
 				ref["path"] = String(p_owner->get_path_to(target));
 				ref["type"] = type;
 				ref["id"] = comp_id;
+			} else if (found) {
+				// The object exists but hangs in another tree than the script (not attached yet, or in another prefab).
+				UnityImportReport::count("script:field reference to an object outside this prefab or scene (" + type + ")");
+				_warn("A script field refers to an object outside its own prefab or scene (fileID " + itos(id) + ", " + type + ").");
 			} else {
-				if (target && p_owner && !_same_tree(p_owner, target)) {
-					UnityImportReport::count("script:field reference to an object outside this prefab or scene");
+				// Grouped by the Unity class of the document, so a component type that is never registered shows up by name.
+				const UnityYAML::Document *missing = _doc(id);
+				String what = "no such object in " + path.get_file();
+				if (missing) {
+					what = missing->stripped ? String("stripped placeholder") : String("Unity class ") + itos(missing->class_id) + " " + (missing->type_name.is_empty() ? class_name_for(missing->class_id) : missing->type_name);
 				}
-				_warn("A script field refers to an object that was not converted (fileID " + itos(id) + ").");
-				UnityImportReport::count("script:field reference to a missing object");
+				UnityImportReport::count("script:field reference to a missing object (" + what + ")");
+				_warn("A script field refers to an object that was not converted (fileID " + itos(id) + ", " + what + ").");
 			}
 		}
 		return ref;
@@ -2004,6 +2024,51 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 	HashSet<Node3D *> dirty;
 	Array arr = list;
 	int unsupported = 0;
+	// Components and objects the instance removed from its prefab (Unity: "Removed Component" / "Removed GameObject").
+	{
+		Variant removed = mod.get("m_RemovedComponents", Array());
+		if (removed.get_type() == Variant::ARRAY) {
+			for (const Variant &r : Array(removed)) {
+				const int64_t id = _ref_id(r);
+				Node3D **cn = p_source->component_nodes.getptr(id);
+				if (!cn) {
+					continue;
+				}
+				bool done = false;
+				if ((*cn)->has_meta("unity_components")) {
+					Array infos = (*cn)->get_meta("unity_components");
+					for (int i = 0; i < infos.size(); i++) {
+						if (int64_t(Dictionary(infos[i]).get("id", 0)) == id) {
+							infos.remove_at(i);
+							done = true;
+							break;
+						}
+					}
+					if (done) {
+						if (infos.is_empty()) {
+							(*cn)->remove_meta("unity_components");
+						} else {
+							(*cn)->set_meta("unity_components", infos);
+						}
+					}
+				}
+				if (!done) {
+					UnityImportReport::count("prefab instance:removed component not applied (only script components can be removed)");
+				}
+			}
+		}
+		Variant removed_gos = mod.get("m_RemovedGameObjects", Array());
+		if (removed_gos.get_type() == Variant::ARRAY) {
+			for (const Variant &r : Array(removed_gos)) {
+				Node3D **gn = p_source->go_nodes.getptr(_ref_id(r));
+				if (gn && *gn && (*gn)->get_parent()) {
+					Node3D *go = *gn;
+					go->get_parent()->remove_child(go);
+					removed_nodes.push_back(go);
+				}
+			}
+		}
+	}
 	for (const Variant &entry : arr) {
 		if (entry.get_type() != Variant::DICTIONARY) {
 			continue;
@@ -2205,6 +2270,34 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 	}
 	for (int64_t id : instance_ids) {
 		_create_instance(id);
+	}
+
+	// 2b. Components added to an object of a prefab instance (m_AddedComponents): they are documents of this file whose
+	// GameObject is a stripped placeholder of the instance. They are built onto the instance's object, and their ids
+	// registered so that script fields can point at them.
+	for (const UnityYAML::Document &d : docs) {
+		if (d.stripped || d.class_id == CLASS_GAMEOBJECT || d.class_id == CLASS_PREFAB_INSTANCE || d.class_id == CLASS_TRANSFORM || d.class_id == CLASS_RECT_TRANSFORM) {
+			continue;
+		}
+		const int64_t go_id = _ref_id(d.data.get("m_GameObject", Variant()));
+		const UnityYAML::Document *placeholder = go_id != 0 ? _doc(go_id) : nullptr;
+		if (!placeholder || !placeholder->stripped || placeholder->class_id != CLASS_GAMEOBJECT) {
+			continue;
+		}
+		Node3D *target = nullptr;
+		String type;
+		int64_t comp_id = 0;
+		if (!_find_object(go_id, target, type, comp_id) || !target) {
+			UnityImportReport::count("prefab instance:added component on an object that was not converted");
+			continue;
+		}
+		Vector<const UnityYAML::Document *> one;
+		one.push_back(&d);
+		Node3D *primary = target;
+		loose_shapes_out.clear();
+		_add_components(*placeholder, String(target->get_name()), primary, one);
+		loose_shapes_out.clear();
+		component_nodes[d.file_id] = target;
 	}
 
 	// 3. Hierarchy. Siblings follow the order of the parent's m_Children list.

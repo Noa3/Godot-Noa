@@ -5,6 +5,7 @@ using UnityEngine.UIElements;
 
 public class Player { public string name = "Ada"; public int hp = 30; public List<Item> items = new List<Item> { new Item { label = "Sword" }, new Item { label = "Potion" } }; public bool muted { get; set; } }
 public class Item { public string label; }
+public class PanelHolder : MonoBehaviour { public PanelRenderer panel; public PanelRenderer[] docs; }
 
 public partial class Main : Godot.Node3D
 {
@@ -20,6 +21,8 @@ public partial class Main : Godot.Node3D
 
     public override void _Ready()
     {
+        UnityRuntime.EnsureStarted(GetTree());
+        UnityScripts.Hook(GetTree());
         go = new Godot.Node3D { Name = "HUD" };
         AddChild(go);
         var gdoc = new Godot.UIDocument { Name = "UIDocument" };
@@ -182,6 +185,19 @@ public partial class Main : Godot.Node3D
         gdocNode = (Godot.UIDocument)go.GetNode("UIDocument");
         var renderer = GameObject.FromNode(go).GetComponent<PanelRenderer>();
         Check("GetComponent<PanelRenderer>", renderer != null);
+        Check("FindObjectsOfType<PanelRenderer> finds the panel of the UIDocument node", UnityEngine.Object.FindObjectsOfType<PanelRenderer>().Length == 1);
+        Check("FindObjectOfType<UIDocument> finds it as well", UnityEngine.Object.FindObjectOfType<UIDocument>() != null);
+        // A script field of type PanelRenderer, set the way an imported scene sets it: {__ref: scene, path, type, id}.
+        var holder = new Godot.Node3D { Name = "Holder" };
+        holder.SetMeta("unity_components", new Godot.Collections.Array { new Godot.Collections.Dictionary {
+            { "script", "res://PanelHolder.cs" }, { "id", 77 },
+            { "fields", new Godot.Collections.Dictionary { { "panel", new Godot.Collections.Dictionary { { "__ref", "scene" }, { "path", "../HUD" }, { "type", "script:" }, { "id", 60 } } },
+                { "docs", new Godot.Collections.Array { new Godot.Collections.Dictionary { { "__ref", "scene" }, { "path", "../HUD" }, { "type", "script:" }, { "id", 60 } } } } } } } });
+        AddChild(holder);
+        UnityScripts.FlushNow();
+        var held = GameObject.FromNode(holder).GetComponent<PanelHolder>();
+        Check("a PanelRenderer field is set from a scene reference", held != null && held.panel != null && held.panel.rootVisualElement != null);
+        Check("a list of PanelRenderer is set too", held != null && held.docs != null && held.docs.Length == 1 && held.docs[0] != null);
         reloadCallback = (p, rootElement, version) =>
         {
             reloads++; lastVersion = version;

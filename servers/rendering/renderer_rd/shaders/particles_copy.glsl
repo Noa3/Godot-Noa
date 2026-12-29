@@ -34,7 +34,9 @@ instances;
 #ifdef COMPACT
 
 // Godot-Noa: draw only the living slots. Three passes keep the order of the slots:
-//   MODE_COMPACT_COUNT:  living slots per workgroup of 64 -> block_counts
+//   MODE_COMPACT_COUNT:  living slots per workgroup of 64 -> block_counts[0, blocks), and the living bits of each
+//                        workgroup (two words) -> block_counts[blocks + 2 * workgroup], so the fill pass does not read
+//                        the flags of all slots a second time (they are 4 bytes in a 112 byte record)
 //   MODE_COMPACT_SCAN:   exclusive prefix sum over block_counts, and the total goes into the indirect draw commands
 //   MODE_FILL_INSTANCES: every living slot writes its record at (block offset + living slots before it in the block)
 layout(set = 1, binding = 0, std430) restrict buffer BlockCounts {
@@ -144,7 +146,10 @@ void main() {
 	uint particle = gl_GlobalInvocationID.x;
 	compact_gather(particle);
 	if (gl_LocalInvocationID.x == 0u) {
+		uint blocks = (params.total_particles + 63u) / 64u;
 		block_counts.data[gl_WorkGroupID.x] = bitCount(alive_mask[0]) + bitCount(alive_mask[1]);
+		block_counts.data[blocks + gl_WorkGroupID.x * 2u] = alive_mask[0];
+		block_counts.data[blocks + gl_WorkGroupID.x * 2u + 1u] = alive_mask[1];
 	}
 
 #endif
@@ -208,16 +213,22 @@ void main() {
 	uint particle = gl_GlobalInvocationID.x;
 
 #ifdef COMPACT
-	// Every thread of the workgroup takes part in the gather, only then the dead and out-of-range ones leave.
-	if (!compact_gather(particle)) {
-		return;
-	}
+	// The count pass left the living bits of this workgroup behind (only slots below total_particles can be set).
 	uint compact_lane = gl_LocalInvocationID.x;
+	uint compact_blocks = (params.total_particles + 63u) / 64u;
+	uint compact_mask_lo = block_counts.data[compact_blocks + gl_WorkGroupID.x * 2u];
+	uint compact_mask_hi = block_counts.data[compact_blocks + gl_WorkGroupID.x * 2u + 1u];
 	uint compact_index = block_counts.data[gl_WorkGroupID.x];
 	if (compact_lane < 32u) {
-		compact_index += bitCount(alive_mask[0] & ((1u << compact_lane) - 1u));
+		if ((compact_mask_lo & (1u << compact_lane)) == 0u) {
+			return;
+		}
+		compact_index += bitCount(compact_mask_lo & ((1u << compact_lane) - 1u));
 	} else {
-		compact_index += bitCount(alive_mask[0]) + bitCount(alive_mask[1] & ((1u << (compact_lane - 32u)) - 1u));
+		if ((compact_mask_hi & (1u << (compact_lane - 32u))) == 0u) {
+			return;
+		}
+		compact_index += bitCount(compact_mask_lo) + bitCount(compact_mask_hi & ((1u << (compact_lane - 32u)) - 1u));
 	}
 #else
 	if (particle >= params.total_particles) {

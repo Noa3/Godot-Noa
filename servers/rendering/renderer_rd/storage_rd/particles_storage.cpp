@@ -340,7 +340,8 @@ bool ParticlesStorage::_particles_prepare_living_only(Particles *p_particles, bo
 		if (p_particles->compact_block_buffer.is_valid()) {
 			RD::get_singleton()->free_rid(p_particles->compact_block_buffer);
 		}
-		p_particles->compact_block_buffer = RD::get_singleton()->storage_buffer_create(blocks * sizeof(uint32_t));
+		// One count and two words of living bits per block of 64 slots.
+		p_particles->compact_block_buffer = RD::get_singleton()->storage_buffer_create(blocks * 3 * sizeof(uint32_t));
 		p_particles->compact_block_capacity = blocks;
 		p_particles->compact_block_uniform_set = RID();
 	}
@@ -1030,6 +1031,11 @@ void ParticlesStorage::_particles_shift_only(Particles *p_particles) {
 }
 
 void ParticlesStorage::_particles_process(Particles *p_particles, double p_delta) {
+	if (p_particles->amount >= LARGE_SYSTEM_SLOTS) {
+		// A timestamp names the section that follows it. Splits the profile of a big system into simulate and copy.
+		RENDER_TIMESTAMP("Update GPUParticles: simulate (large systems)");
+	}
+
 	TextureStorage *texture_storage = TextureStorage::get_singleton();
 	MaterialStorage *material_storage = MaterialStorage::get_singleton();
 
@@ -1495,10 +1501,6 @@ void ParticlesStorage::_particles_process(Particles *p_particles, double p_delta
 	}
 
 	RD::get_singleton()->compute_list_end();
-
-	if (p_particles->amount >= LARGE_SYSTEM_SLOTS) {
-		RENDER_TIMESTAMP("Update GPUParticles: simulate (large systems)"); // Splits the profile of one big system into simulate and copy.
-	}
 }
 
 void ParticlesStorage::particles_set_view_axis(RID p_particles, const Vector3 &p_axis, const Vector3 &p_up_axis) {
@@ -1993,6 +1995,9 @@ void ParticlesStorage::update_particles() {
 			copy_push_constant.motion_vectors_current_offset = particles->instance_motion_vectors_current_offset;
 
 			bool living_only = _particles_prepare_living_only(particles, uses_motion_vectors, total_amount);
+			if (particles->amount >= LARGE_SYSTEM_SLOTS) {
+				RENDER_TIMESTAMP(living_only ? "Update GPUParticles: pack living slots (large systems)" : "Update GPUParticles: copy to instances (large systems)");
+			}
 
 			RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
 			copy_push_constant.copy_mode_2d = particles->mode == RSE::PARTICLES_MODE_2D ? 1 : 0;
@@ -2031,7 +2036,7 @@ void ParticlesStorage::update_particles() {
 			RD::get_singleton()->compute_list_end();
 
 			if (particles->amount >= LARGE_SYSTEM_SLOTS) {
-				RENDER_TIMESTAMP(living_only ? "Update GPUParticles: pack living slots (large systems)" : "Update GPUParticles: copy to instances (large systems)");
+				RENDER_TIMESTAMP("Update GPUParticles"); // Back to the general section until the next system.
 			}
 		} else {
 			// The view-dependent copy in particles_set_view_axis() writes every slot.

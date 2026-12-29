@@ -1,7 +1,7 @@
 # PC check for the NVIDIA DLSS package (Super Resolution and Ray Reconstruction), run by dlss_package_check.sh.
 #
 # godot --rendering-driver vulkan --path <project with addons/nvidia_dlss> -s dlss_package_check.gd
-# Environment: PHASE=sr (default), presets or rr; OUT_DIR=<folder for the png files>.
+# Environment: PHASE=sr (default), presets, rr or rrvariants; OUT_DIR=<folder for the png files>.
 #
 # Every check prints one line "CHECK <name> PASS|FAIL <value> (expected <range>)"; the exit code is 1 if one failed.
 # Lines starting with "INFO" are diagnostics and never fail the run.
@@ -11,13 +11,34 @@
 # rr:      the same scene with path tracing: built-in denoiser at native size, DLSS Super Resolution with the built-in
 #          denoiser, then Ray Reconstruction (switched on for this test) at 0.5, 0.67 and 1.0, and at 0.67 with every Ray
 #          Reconstruction preset. Also writes every input of the upscaler as a picture, with its value ranges in the log
-#          ("UPSCALER DUMP ..."): during Super Resolution and during Ray Reconstruction.
+#          ("UPSCALER DUMP ..."): during Super Resolution and during Ray Reconstruction, and the output of DLSS one frame later.
+# rrvariants: Ray Reconstruction at 0.67 with one debugging switch of the package at a time (setting
+#          rendering/scaling_3d/dlss/rr_debug, see the package README): which ones give a picture, and what DLSS wrote
+#          (UPSCALER DUMP <id> output ... verdict).
 extends SceneTree
 
 const STAGE_FRAMES := 45 # temporal upscalers need a few frames to converge
 const PT_STAGE_FRAMES := 120
 const SETTING_PRESET := "rendering/scaling_3d/dlss/render_preset"
 const SETTING_RR_PRESET := "rendering/scaling_3d/dlss/rr_render_preset"
+const SETTING_RR_DEBUG := "rendering/scaling_3d/dlss/rr_debug"
+# Name -> value of rr_debug.
+const RR_VARIANTS := [
+	["base", ""], # the package's default: matrices as NVIDIA's own Godot integration hands them over
+	["no_matrices", "no_matrices"],
+	["matrices_transposed", "matrices_t"],
+	["matrices_gpu", "matrices_gpu"],
+	["no_specular_mv", "no_spec_mv"],
+	["no_matrices_no_specular_mv", "no_matrices,no_spec_mv"],
+	["no_hdr_flag", "no_hdr"],
+	["depth_not_inverted", "depth_inverted=0"],
+	["mv_not_low_res", "no_mv_low_res"],
+	["frame_time_16ms", "frame_time=16.7"],
+	["reset_every_frame", "reset"],
+	["jitter_negated", "jitter_neg"],
+	["pre_exposure_2", "pre_exposure=2"],
+	["combination", "frame_time=16.7,reset"],
+]
 
 var phase := "sr"
 var out_dir := "."
@@ -48,21 +69,28 @@ func _initialize() -> void:
 	var plugin := Viewport.SCALING_3D_MODE_PLUGIN
 	var bilinear := Viewport.SCALING_3D_MODE_BILINEAR
 	var fsr2 := Viewport.SCALING_3D_MODE_FSR2
-	if phase == "rr":
+	if phase == "rr" or phase == "rrvariants":
 		if not RenderingServer.is_raytracing_available():
 			_check("raytracing available", false, "true (project setting rendering/raytracing/enabled)")
 			quit(1)
 			return
 		RenderingServer.set_raytracing_mode(2) # path tracing
-		stages = [
-			{"name": "pt_native", "mode": bilinear, "scale": 1.0, "denoiser": 2, "frames": PT_STAGE_FRAMES},
-			{"name": "pt_dlss_sr_067", "mode": plugin, "scale": 0.67, "denoiser": 2, "frames": PT_STAGE_FRAMES, "dump": 1},
-			{"name": "pt_rr_067", "mode": plugin, "scale": 0.67, "denoiser": 1, "frames": PT_STAGE_FRAMES, "dump": 2},
-			{"name": "pt_rr_050", "mode": plugin, "scale": 0.5, "denoiser": 1, "frames": PT_STAGE_FRAMES},
-			{"name": "pt_rr_100", "mode": plugin, "scale": 1.0, "denoiser": 1, "frames": PT_STAGE_FRAMES},
-		]
-		for p in ["default", "D", "E", "F"]:
-			stages.append({"name": "pt_rr_067_preset_" + p, "mode": plugin, "scale": 0.67, "denoiser": 1, "frames": PT_STAGE_FRAMES, "rr_preset": p, "info": true})
+		if phase == "rrvariants":
+			stages = [{"name": "pt_native", "mode": bilinear, "scale": 1.0, "denoiser": 2, "frames": 60}]
+			var id := 100
+			for v in RR_VARIANTS:
+				stages.append({"name": "pt_rrv_" + v[0], "mode": plugin, "scale": 0.67, "denoiser": 1, "frames": 60, "dump": id, "rr_debug": v[1], "info": true, "variant": true})
+				id += 1
+		else:
+			stages = [
+				{"name": "pt_native", "mode": bilinear, "scale": 1.0, "denoiser": 2, "frames": PT_STAGE_FRAMES},
+				{"name": "pt_dlss_sr_067", "mode": plugin, "scale": 0.67, "denoiser": 2, "frames": PT_STAGE_FRAMES, "dump": 1},
+				{"name": "pt_rr_067", "mode": plugin, "scale": 0.67, "denoiser": 1, "frames": PT_STAGE_FRAMES, "dump": 2},
+				{"name": "pt_rr_050", "mode": plugin, "scale": 0.5, "denoiser": 1, "frames": PT_STAGE_FRAMES},
+				{"name": "pt_rr_100", "mode": plugin, "scale": 1.0, "denoiser": 1, "frames": PT_STAGE_FRAMES},
+			]
+			for p in ["default", "D", "E", "F"]:
+				stages.append({"name": "pt_rr_067_preset_" + p, "mode": plugin, "scale": 0.67, "denoiser": 1, "frames": PT_STAGE_FRAMES, "rr_preset": p, "info": true})
 	elif phase == "presets":
 		stages = [{"name": "native", "mode": bilinear, "scale": 1.0}]
 		for scale in [0.5, 0.33]:
@@ -181,7 +209,7 @@ func _process(_delta: float) -> bool:
 		# Ten frames before the end: the picture has settled. A new number asks the engine to write the inputs of the next frame.
 		ProjectSettings.set_setting("rendering/scaling_3d/debug/dump_plugin_inputs_path", out_dir)
 		ProjectSettings.set_setting("rendering/scaling_3d/debug/dump_plugin_inputs", int(stages[stage]["dump"]))
-	if stage < 0 or frame - stage_start >= int(stages[stage].get("frames", PT_STAGE_FRAMES if phase == "rr" else STAGE_FRAMES)):
+	if stage < 0 or frame - stage_start >= int(stages[stage].get("frames", PT_STAGE_FRAMES if phase.begins_with("rr") else STAGE_FRAMES)):
 		if stage >= 0:
 			_finish_stage()
 		stage += 1
@@ -195,7 +223,7 @@ func _process(_delta: float) -> bool:
 func _begin_stage() -> void:
 	stage_start = frame
 	var st: Dictionary = stages[stage]
-	print("--- stage ", st["name"], " scale ", st["scale"])
+	print("--- stage ", st["name"], " scale ", st["scale"], (" rr_debug '" + st["rr_debug"] + "' dump id " + str(st["dump"])) if st.has("rr_debug") else "")
 	# The model presets are read when DLSS creates its feature; a changed setting makes it create a new one.
 	if st.has("sr_preset"):
 		ProjectSettings.set_setting(SETTING_PRESET, st["sr_preset"])
@@ -205,6 +233,10 @@ func _begin_stage() -> void:
 		ProjectSettings.set_setting(SETTING_RR_PRESET, st["rr_preset"])
 	else:
 		ProjectSettings.set_setting(SETTING_RR_PRESET, null)
+	if st.has("rr_debug"):
+		ProjectSettings.set_setting(SETTING_RR_DEBUG, st["rr_debug"])
+	else:
+		ProjectSettings.set_setting(SETTING_RR_DEBUG, null)
 	root.scaling_3d_scale = st["scale"]
 	root.scaling_3d_mode = st["mode"]
 	if st.has("denoiser"):
@@ -254,6 +286,15 @@ func _summary() -> void:
 		print("INFO presets that give a picture: ", working)
 		print("INFO presets that give a black picture: ", broken)
 		_check("the shipped default preset (K) gives a picture at 0.5 and 0.33", "sr_preset_K_050" in working and "sr_preset_K_033" in working, "both", "working=%s" % [working])
+	elif phase == "rrvariants":
+		var working: Array = []
+		var broken: Array = []
+		for st in stages:
+			if st.get("variant", false):
+				(working if lums[st["name"]] > 0.03 else broken).append(st["name"])
+		print("INFO Ray Reconstruction variants that give a picture: ", working)
+		print("INFO Ray Reconstruction variants that give a black picture: ", broken)
+		print("The output of DLSS for variant N is <N>_output.png (the dump id is in the stage line); its verdict is in the log: grep 'UPSCALER DUMP .* verdict'.")
 	else:
 		var ref_lum: float = lums["pt_native"]
 		for n in ["pt_dlss_sr_067", "pt_rr_067", "pt_rr_050", "pt_rr_100"]:

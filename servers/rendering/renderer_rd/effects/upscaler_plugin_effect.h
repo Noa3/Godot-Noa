@@ -106,8 +106,21 @@ private:
 	// Debug aid: writes every input of the plugin as a picture and prints its value ranges (see rendering/scaling_3d/debug/dump_plugin_inputs).
 	// Compiled out of release templates.
 	void _dump_inputs(const UpscalerPluginContext::Parameters &p_params);
-	static void _dump_texture(const String &p_dir, int p_request, const String &p_name, RID p_texture);
+	struct DumpStats {
+		bool ok = false;
+		int channels = 0;
+		float mins[4] = {};
+		float maxs[4] = {};
+		float means[4] = {};
+		int64_t non_finite = 0;
+	};
+	// p_absolute: the picture shows the values 0..1 as they are instead of stretching them to their own range.
+	static DumpStats _dump_texture(const String &p_dir, int p_request, const String &p_name, RID p_texture, bool p_absolute = false);
 	int last_dump_request = 0;
+	// After a dump the output is filled with a known colour; the next frame writes it out again, so the dump shows
+	// whether the plugin wrote the output at all and what it wrote.
+	RID pending_output_dump;
+	int pending_output_request = 0;
 #endif // DEBUG_ENABLED
 	static Dictionary _texture_info(RID p_texture, bool p_writable);
 	static void _graph_callback(RenderingDeviceDriver *p_driver, RDD::CommandBufferID p_command_buffer, void *p_userdata);

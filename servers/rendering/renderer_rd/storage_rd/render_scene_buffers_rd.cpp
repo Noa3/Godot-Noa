@@ -727,6 +727,13 @@ void RenderSceneBuffersRD::ensure_upscaled() {
 	if (!has_upscaled_texture()) {
 		uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | (can_be_storage ? RD::TEXTURE_USAGE_STORAGE_BIT : 0) | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT;
 		usage_bits |= RD::TEXTURE_USAGE_INPUT_ATTACHMENT_BIT;
+#ifdef DEBUG_ENABLED
+		// Debug aid: the upscaler input dump also writes the output right after the plugin ran
+		// (rendering/scaling_3d/debug/dump_plugin_inputs), so it must be readable and clearable.
+		if (GLOBAL_GET("rendering/scaling_3d/debug/dump_plugin_inputs_readable")) {
+			usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+		}
+#endif // DEBUG_ENABLED
 		create_texture(RB_SCOPE_BUFFERS, RB_TEX_COLOR_UPSCALED, get_base_data_format(), usage_bits, RD::TEXTURE_SAMPLES_1, target_size);
 	}
 }

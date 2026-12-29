@@ -36,7 +36,10 @@ The device info also lists the Vulkan extensions the engine enabled (`enabled_in
 For debugging a package, `rendering/scaling_3d/debug/dump_plugin_inputs` takes a number: whenever it changes to a new value
 (at run time, from a script), the inputs of the upscaler of the next frame (colour, depth, motion vectors and the guide buffers)
 are written as pictures to `rendering/scaling_3d/debug/dump_plugin_inputs_path` and their value ranges are printed
-(`UPSCALER DUMP ...`). Textures without the copy-from usage cannot be read back and are reported as such. The dump exists only in editor and debug builds; it is compiled out of release export templates.
+(`UPSCALER DUMP ...`). Textures without the copy-from usage cannot be read back and are reported as such. The frame after a dump, the output of the plugin is written out too (`<id>_output.png`, values shown as they are): before the plugin ran,
+the engine filled the output with a known colour, so the log line `UPSCALER DUMP <id> output verdict` says whether the plugin wrote
+nothing (UNCHANGED), wrote zeros (BLACK), wrote values that are not numbers, or wrote a picture. The camera data of the frame
+also has `view_to_clip` and `world_to_view` ([Projection]) for plugins that need the matrices the GPU uses. The dump exists only in editor and debug builds; it is compiled out of release export templates.
 
 Only Forward+ supports upscaler packages.
 

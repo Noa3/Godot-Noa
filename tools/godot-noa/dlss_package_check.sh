@@ -1,9 +1,10 @@
 #!/bin/bash
 # Builds the NVIDIA DLSS package and checks it on a machine with an NVIDIA RTX GPU: Super Resolution, then Ray Reconstruction.
-# Usage: tools/godot-noa/dlss_package_check.sh <godot-noa-editor> --accept-nvidia-license [--skip-build] [--dev-runtime] [--validation]
+# Usage: tools/godot-noa/dlss_package_check.sh <godot-noa-editor> --accept-nvidia-license [--skip-build] [--dev-runtime] [--validation] [--variants]
 #   --accept-nvidia-license  you accept https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt (build.py downloads NVIDIA's SDK, ~700 MB)
 #   --skip-build             reuse the package from an earlier run
 #   --dev-runtime            install NVIDIA's development runtime libraries (more logging, a debug overlay on Ctrl+Alt+F12). Test only.
+#   --variants               run only the Ray Reconstruction variants (the debugging switches of the package, one at a time)
 #   --validation             run with the Vulkan validation layers (needs them installed, for example vulkan-validation-layers)
 # Needs: git, python3, scons, a C++ compiler, network access to github.com, a Vulkan driver of an NVIDIA RTX GPU, a display.
 # Everything goes to packages/nvidia-dlss/build/pc_test (ignored by git); nothing of NVIDIA's is committed.
@@ -16,12 +17,14 @@ ACCEPT=""
 BUILD=1
 DEV=""
 VALIDATION=""
+VARIANTS=""
 for a in "$@"; do
 	case "$a" in
 		--accept-nvidia-license) ACCEPT="--accept-nvidia-license" ;;
 		--skip-build) BUILD=0 ;;
 		--dev-runtime) DEV="--dev-runtime" ;;
 		--validation) VALIDATION="--gpu-validation" ;;
+		--variants) VARIANTS=1 ;;
 	esac
 done
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -62,12 +65,14 @@ echo "Files in addons/nvidia_dlss:"
 ls "$WORK/addons/nvidia_dlss" 2>/dev/null
 
 rc=0
-for phase in sr presets rr; do
+PHASES="sr presets rr"
+[ -n "$VARIANTS" ] && PHASES="rrvariants"
+for phase in $PHASES; do
 	log="$OUT/$phase.log"
 	echo "=== phase $phase (log: $log)"
-	[ "$phase" = rr ] && write_project true || write_project false
+	case "$phase" in rr|rrvariants) write_project true ;; *) write_project false ;; esac
 	PHASE=$phase OUT_DIR="$OUT" "$GODOT" --rendering-driver vulkan $VALIDATION --path "$WORK" -s res://check.gd > "$log" 2>&1
-	grep -E "^(registry|---|CHECK|INFO|MAD|RESULT|DLSS package|Look at|UPSCALER DUMP|The inputs)" "$log"
+	grep -E "^(registry|---|CHECK|INFO|MAD|RESULT|DLSS package|Look at|UPSCALER DUMP|The inputs|The output)" "$log"
 	grep "^NGX:" "$log" > "$OUT/ngx_$phase.log"
 	echo "--- NGX log lines about problems (all NGX lines are in $OUT/ngx_$phase.log):"
 	grep -i -E "error|fail|warn|invalid|unsupported" "$OUT/ngx_$phase.log" | sort | uniq -c | sort -rn | head -20
@@ -81,7 +86,7 @@ for phase in sr presets rr; do
 	if grep -q "Falling back to FSR 2" "$log"; then echo "CHECK $phase: no fallback to FSR 2 FAIL"; rc=1; fi
 	if grep -q "^CHECK .* FAIL" "$log"; then rc=1; fi
 	if grep -q "^ERROR: DLSS package" "$log"; then echo "CHECK $phase: no DLSS package errors FAIL"; rc=1; fi
-	[ "$phase" = rr ] && want="Ray Reconstruction" || want="Super Resolution"
+	case "$phase" in rr|rrvariants) want="Ray Reconstruction" ;; *) want="Super Resolution" ;; esac
 	if grep -q "DLSS package: created $want feature" "$log"; then
 		echo "CHECK $phase: $want feature was created PASS"
 	else
@@ -89,7 +94,7 @@ for phase in sr presets rr; do
 		rc=1
 	fi
 	# In the rr phase Super Resolution is created as well (stage pt_dlss_sr_067), in the other phases Ray Reconstruction must not be.
-	if [ "$phase" != rr ] && grep -q "DLSS package: created Ray Reconstruction feature" "$log"; then
+	if [ "$phase" != rr ] && [ "$phase" != rrvariants ] && grep -q "DLSS package: created Ray Reconstruction feature" "$log"; then
 		echo "CHECK $phase: no Ray Reconstruction feature outside path tracing FAIL"
 		rc=1
 	fi

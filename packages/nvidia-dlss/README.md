@@ -63,6 +63,32 @@ with its value range (`UPSCALER DUMP` lines, see `docs/godot-noa/UPSCALER_PACKAG
 extensions against the enabled ones. `--validation` runs it with the Vulkan validation layers, `--dev-runtime` installs NVIDIA's
 development libraries (more logging, a debug overlay on Ctrl+Alt+F12).
 
+### Finding out why Ray Reconstruction is black
+
+On the RTX 5090 (driver 620.85, NGX 310.9.16) the feature is created, `evaluate` returns success, NVIDIA's dev library draws its
+notice into the output, and the rest of the output is black. All inputs the engine hands over are finite and plausible. What the
+dump (`UPSCALER DUMP <id> output ...`) adds is the output of DLSS itself: the engine fills the output with a known colour before DLSS
+runs and writes it out one frame later, with the verdict `UNCHANGED` (DLSS wrote nothing), `BLACK` (DLSS wrote zeros), numbers that are
+not numbers, or "wrote a picture". `dlss_package_check.sh --variants` then tries one switch at a time, set through
+`rendering/scaling_3d/dlss/rr_debug` (a comma separated list, empty by default, Ray Reconstruction only):
+
+| Token | What it changes |
+| --- | --- |
+| `no_matrices` | does not hand over the world to view and view to clip matrices. By default the package hands them over like NVIDIA's own Godot integration (through Streamline) does: row major, built from the camera projection and the inverse camera transform. NVIDIA's guide asks for them whenever specular motion vectors are not given, and with hardware depth NGX may need them to read it. |
+| `matrices_t` / `matrices_gpu` | the same matrices transposed / with the view to clip matrix the GPU uses (flipped y axis, reversed depth range) |
+| `no_spec_mv` | does not hand over the specular motion vectors |
+| `no_hdr` | leaves out the "colour is HDR" creation flag |
+| `no_mv_low_res` | leaves out the "motion vectors are at render resolution" creation flag |
+| `depth_inverted=0` / `=1` | forces the depth convention instead of the engine's (reversed) |
+| `frame_time=<ms>` | a fixed frame time instead of the engine's |
+| `pre_exposure=<f>` | NGX's pre-exposure (default 1) |
+| `reset` | tells NGX to drop its history every frame |
+| `jitter_neg` | hands over the negated jitter |
+
+With `rendering/scaling_3d/dlss/log_level` at 1 the first evaluate of every feature logs its return code and the values handed over.
+Every feature also asks NGX to reset its history on its first frame. Not tried yet: linear (view space) depth instead of hardware
+depth, 16-bit float normals instead of 8-bit normalized ones.
+
 Only Forward+ is supported. The scale you set is rounded to the size of the nearest DLSS quality mode (about 0.33, 0.5, 0.58, 0.67, 0.77 or 1.0): DLSS wants exactly that size when it creates its feature, and Ray Reconstruction has no dynamic resolution (`UpscalerPlugin._get_render_size`).
 
 ## Before you ship (NVIDIA's license)

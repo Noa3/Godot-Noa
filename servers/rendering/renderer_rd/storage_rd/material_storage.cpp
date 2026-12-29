@@ -1922,6 +1922,7 @@ void MaterialStorage::global_shader_parameter_set(const StringName &p_name, cons
 				// Ray tracing reads global textures when it captures a material, so it has to capture it again.
 				material_storage->_material_rt_invalidate(material);
 			}
+			material_storage->_global_shader_uniform_rt_invalidate_users(p_name);
 		}
 	}
 }
@@ -1955,6 +1956,7 @@ void MaterialStorage::global_shader_parameter_set_override(const StringName &p_n
 			material_storage->_material_queue_update(material, false, true);
 			material_storage->_material_rt_invalidate(material);
 		}
+		material_storage->_global_shader_uniform_rt_invalidate_users(p_name);
 	}
 }
 
@@ -2072,6 +2074,28 @@ void MaterialStorage::global_shader_parameters_clear() {
 
 RID MaterialStorage::global_shader_uniforms_get_storage_buffer() const {
 	return global_shader_uniforms.buffer;
+}
+
+void MaterialStorage::global_shader_uniform_rt_use(const StringName &p_name, RID p_material) {
+	global_shader_uniforms.rt_texture_users[p_name].insert(p_material);
+}
+
+void MaterialStorage::_global_shader_uniform_rt_invalidate_users(const StringName &p_name) {
+	HashMap<StringName, HashSet<RID>>::Iterator it = global_shader_uniforms.rt_texture_users.find(p_name);
+	if (it == global_shader_uniforms.rt_texture_users.end()) {
+		return;
+	}
+	for (HashSet<RID>::Iterator m = it->value.begin(); m != it->value.end();) {
+		Material *material = get_material(*m);
+		if (!material) {
+			HashSet<RID>::Iterator dead = m;
+			++m;
+			it->value.remove(dead);
+			continue;
+		}
+		_material_rt_invalidate(material);
+		++m;
+	}
 }
 
 RID MaterialStorage::global_shader_uniform_get_texture(const StringName &p_name) const {

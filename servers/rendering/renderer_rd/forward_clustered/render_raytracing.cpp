@@ -3230,6 +3230,8 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 				uint32_t bindless_idx = 0;
 
 				if (tui.is_global) {
+					// Remember that this material read the global, so that setting it later captures the material again.
+					material_storage->global_shader_uniform_rt_use(tui.name, p_material_rid);
 					RID tex_rid = material_storage->global_shader_uniform_get_texture(tui.name);
 					if (tex_rid.is_valid()) {
 						RID rd_tex = ts->texture_get_rd_texture(tex_rid, tui.use_color);

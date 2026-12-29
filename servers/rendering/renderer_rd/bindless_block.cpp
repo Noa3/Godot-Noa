@@ -101,7 +101,7 @@ uint32_t BindlessBlock::add_texture(RID p_texture) {
 	// The table is texture2D only. An array, cube or 3D texture in it would make the whole uniform set invalid and
 	// with it every material, so such a texture reads as the default texture (index 0) instead.
 	if (!is_supported_texture(p_texture)) {
-		ERR_PRINT_ONCE("BindlessBlock: a texture that is not a plain 2D texture (array, cube map or 3D) cannot be used by ray tracing shaders; the default texture is used instead.");
+		WARN_PRINT_ONCE("BindlessBlock: a texture that is not a plain 2D texture (array, cube map or 3D) cannot be used by ray tracing shaders; the default texture is used instead.");
 		return 0;
 	}
 

@@ -22,8 +22,6 @@ func _initialize() -> void:
 	ProjectSettings.set_setting("rendering/pathtracing/diffuse_transmission", _arg("dt", "0") == "1")
 	ProjectSettings.set_setting("rendering/pathtracing/max_diffuse_bounces", int(_arg("bounces", "2")))
 	var cam := Camera3D.new()
-	cam.position = Vector3(0, 9, 0.001)
-	cam.rotation_degrees = Vector3(-90, 0, 0)
 	cam.fov = 60
 	root.add_child(cam)
 	var ground := MeshInstance3D.new()
@@ -35,8 +33,8 @@ func _initialize() -> void:
 	ground.material_override = gm
 	root.add_child(ground)
 	# The leaf is between the camera and the ground, so the camera sees its top; the ground below it is not visible. Look from the side instead.
-	cam.position = Vector3(0, 1.0, 14.0)
-	cam.look_at(Vector3(0, 0.0, 0.0))
+	# look_at() needs the node in the tree; this sets position and orientation in one step.
+	cam.look_at_from_position(Vector3(0, 1.0, 14.0), Vector3(0, 0.0, 0.0))
 	var leaf := MeshInstance3D.new()
 	var lm := PlaneMesh.new()
 	lm.size = Vector2(8, 8)

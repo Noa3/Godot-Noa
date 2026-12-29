@@ -162,6 +162,19 @@ void vertex() {
 	q_obj = inverse(m) * (world - center);
 }
 
+// Mip level the hardware would pick for a page coordinate. textureQueryLod does not exist in the
+// Compatibility renderer (OpenGL ES 3), where the level is taken from the screen-space derivatives.
+float page_lod(vec2 page_uv) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	vec2 texels = page_uv * vec2(textureSize(albedo_tex, 0).xy);
+	vec2 dx = dFdx(texels);
+	vec2 dy = dFdy(texels);
+	return max(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8)), 0.0);
+#else
+	return textureQueryLod(albedo_tex, page_uv).x;
+#endif
+}
+
 // Texture coordinate of slot in its page, f = frame-local uv.
 vec3 slot_coord(float slot, vec2 f) {
 	int pf = int(page_frames);
@@ -212,17 +225,16 @@ vec4 tap(sampler2DArray t, float slot, vec2 f, float lod) {
 }
 
 void fragment() {
+	// cap the mip level so a frame never bleeds into its neighbors in the page; computed first, before any
+	// discard, because the Compatibility renderer takes it from screen-space derivatives
+	vec3 c0 = slot_coord(max(slots.x, 0.0), frame_uv(dv0, q_obj, radius));
+	float lod = slots.x >= 0.0 ? min(page_lod(c0.xy), 3.5) : 0.0;
+
 	// screen-door crossfade: the detailed layer keeps exactly the other pixels
 	if (!lod_keep(band_scaled, cam_dist, lod_dither(FRAGCOORD.xy))) {
 		discard;
 	}
 
-	// cap the mip level so a frame never bleeds into its neighbors in the page
-	float lod = 0.0;
-	if (slots.x >= 0.0) {
-		vec3 c = slot_coord(slots.x, frame_uv(dv0, q_obj, radius));
-		lod = min(textureQueryLod(albedo_tex, c.xy).x, 3.5);
-	}
 	vec2 f0 = corner_uv(slots.x, dv0, lod), f1 = corner_uv(slots.y, dv1, lod);
 	vec2 f2 = corner_uv(slots.z, dv2, lod), f3 = corner_uv(slots.w, dv3, lod);
 	vec4 a0 = tap(albedo_tex, slots.x, f0, lod), a1 = tap(albedo_tex, slots.y, f1, lod);

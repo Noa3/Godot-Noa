@@ -746,7 +746,7 @@ bool GraphScriptEdit::move_statement(const String &p_source, const GraphScriptFu
 	return false;
 }
 
-bool GraphScriptEdit::check_change(const String &p_source, const GraphScriptChange &p_change, String &r_new_source, String &r_error, Addition p_addition, const String &p_added_name) {
+bool GraphScriptEdit::check_change(const String &p_source, const GraphScriptChange &p_change, String &r_new_source, String &r_error, Addition p_addition, const String &p_added_name, int p_allowed_new_errors) {
 	String first_error;
 	if (count_parse_errors(p_source, &first_error) > 0) {
 		r_error = vformat(TTR("The script has errors (%s). Fix them in the code first."), first_error);
@@ -845,7 +845,7 @@ bool GraphScriptEdit::check_change(const String &p_source, const GraphScriptChan
 		}
 	}
 
-	if (count_analyzer_errors(new_source) > count_analyzer_errors(p_source)) {
+	if (count_analyzer_errors(new_source) > count_analyzer_errors(p_source) + p_allowed_new_errors) {
 		r_error = TTR("The edit would add an error, for example a name that is not known at this place. Nothing was changed.");
 		return false;
 	}
@@ -896,6 +896,144 @@ bool is_header_line(const String &p_line) {
 		}
 	}
 	return false;
+}
+
+// Where a new declaration goes: after the last top-level member of the first kind list that
+// has one (each pass is a list of member kinds, ending with nullptr), else after `extends`
+// and the other header lines.
+void place_declaration(const String &p_source, const String &p_declaration, const char *const *const *p_passes, GraphScriptChange &r_change) {
+	const Vector<String> lines = split_lines(p_source);
+	GraphScriptResult existing;
+	GraphScriptReader::read(p_source, "res://graph_script_check.gd", existing);
+
+	int last_line = -1; // 1-based line of the declaration's end.
+	for (int pass = 0; p_passes[pass] && last_line < 0; pass++) {
+		for (const GraphScriptMember &m : existing.members) {
+			if (m.name.contains_char('.') || !m.range.is_valid()) {
+				continue; // Inside an inner class.
+			}
+			bool wanted = false;
+			for (int k = 0; p_passes[pass][k]; k++) {
+				wanted = wanted || m.kind == p_passes[pass][k];
+			}
+			if (wanted) {
+				last_line = MAX(last_line, m.range.end_line);
+			}
+		}
+	}
+
+	String text;
+	int line = 0;
+	int column = 0;
+	if (last_line > 0) {
+		if (last_line >= lines.size()) {
+			line = lines.size() - 1;
+			column = lines[line].length();
+			text = "\n" + p_declaration;
+		} else {
+			line = last_line;
+			text = p_declaration + "\n";
+		}
+	} else {
+		int header = -1;
+		for (int i = 0; i < lines.size(); i++) {
+			if (starts_top_level_member(lines[i])) {
+				break;
+			}
+			if (is_header_line(lines[i])) {
+				header = i;
+			}
+		}
+		if (header >= 0 && header == lines.size() - 1) {
+			line = header;
+			column = lines[header].length();
+			text = "\n\n" + p_declaration + "\n";
+		} else if (header >= 0) {
+			line = header + 1;
+			text = "\n" + p_declaration + "\n" + (is_blank(lines[line]) ? String() : String("\n"));
+		} else {
+			const bool next_is_empty = lines[0].is_empty() || is_blank(lines[0]);
+			text = p_declaration + "\n" + (next_is_empty ? String() : String("\n"));
+		}
+	}
+	r_change = GraphScriptChange();
+	r_change.start_line = line;
+	r_change.start_column = column;
+	r_change.end_line = line;
+	r_change.end_column = column;
+	r_change.text = text;
+}
+
+// Offset of the bracket that closes the one at p_open, or -1. Skips strings.
+int find_closing_bracket(const String &p_source, int p_open) {
+	int depth = 0;
+	char32_t quote = 0;
+	for (int i = p_open; i < p_source.length(); i++) {
+		const char32_t c = p_source[i];
+		if (quote) {
+			if (c == '\\') {
+				i++;
+			} else if (c == quote) {
+				quote = 0;
+			}
+			continue;
+		}
+		if (c == '"' || c == '\'') {
+			quote = c;
+		} else if (c == '(' || c == '[' || c == '{') {
+			depth++;
+		} else if (c == ')' || c == ']' || c == '}') {
+			depth--;
+			if (depth == 0) {
+				return i;
+			}
+		}
+	}
+	return -1;
+}
+
+void position_of(const String &p_source, int p_offset, int &r_line, int &r_column) {
+	r_line = 0;
+	int line_start = 0;
+	for (int i = 0; i < p_offset && i < p_source.length(); i++) {
+		if (p_source[i] == '\n') {
+			r_line++;
+			line_start = i + 1;
+		}
+	}
+	r_column = p_offset - line_start;
+}
+
+// The line without comments, and with the inside of strings blanked, so names in them are not
+// taken for code.
+String mask_line(const String &p_line) {
+	String out;
+	char32_t quote = 0;
+	for (int i = 0; i < p_line.length(); i++) {
+		const char32_t c = p_line[i];
+		if (quote) {
+			if (c == '\\' && i + 1 < p_line.length()) {
+				out += "  ";
+				i++;
+				continue;
+			}
+			if (c == quote) {
+				quote = 0;
+			}
+			out += " ";
+			continue;
+		}
+		if (c == '#') {
+			break;
+		}
+		if (c == '"' || c == '\'') {
+			quote = c;
+			out += " ";
+			continue;
+		}
+		out += c;
+	}
+	return out;
 }
 
 } // namespace
@@ -955,65 +1093,151 @@ bool GraphScriptEdit::plan_add_variable(const String &p_source, const String &p_
 	}
 	const String declaration = String(p_exported ? "@export " : "") + "var " + name + (type.is_empty() ? String() : ": " + type) + (value.is_empty() ? String() : " = " + value);
 
-	const Vector<String> lines = split_lines(p_source);
-	GraphScriptResult existing;
-	GraphScriptReader::read(p_source, "res://graph_script_check.gd", existing);
+	static const char *const after_variable[] = { "variable", nullptr };
+	static const char *const after_other[] = { "constant", "signal", "enum", nullptr };
+	const char *const *passes[] = { after_variable, after_other, nullptr };
+	place_declaration(p_source, declaration, passes, r_change);
+	return true;
+}
 
-	// After the last variable at the top of the script, else after the last constant, signal
-	// or enum.
-	int last_line = -1; // 1-based line of the declaration's end.
-	for (int pass = 0; pass < 2 && last_line < 0; pass++) {
-		for (const GraphScriptMember &m : existing.members) {
-			if (m.name.contains_char('.') || !m.range.is_valid()) {
-				continue; // Inside an inner class.
-			}
-			const bool wanted = pass == 0 ? m.kind == "variable" : (m.kind == "constant" || m.kind == "signal" || m.kind == "enum");
-			if (wanted) {
-				last_line = MAX(last_line, m.range.end_line);
+bool GraphScriptEdit::plan_add_signal(const String &p_source, const String &p_name, const String &p_parameters, GraphScriptChange &r_change, String &r_error) {
+	const String name = p_name.strip_edges();
+	const String parameters = p_parameters.strip_edges();
+	if (!check_new_name(p_source, name, r_error)) {
+		return false;
+	}
+	if (parameters.contains("\n")) {
+		r_error = TTR("The parameters must be on one line.");
+		return false;
+	}
+	static const char *const only_signals[] = { "signal", nullptr };
+	const char *const *passes[] = { only_signals, nullptr };
+	place_declaration(p_source, "signal " + name + (parameters.is_empty() ? String() : "(" + parameters + ")"), passes, r_change);
+	return true;
+}
+
+bool GraphScriptEdit::plan_add_constant(const String &p_source, const String &p_name, const String &p_type, const String &p_value, GraphScriptChange &r_change, String &r_error) {
+	const String name = p_name.strip_edges();
+	const String type = p_type.strip_edges();
+	const String value = p_value.strip_edges();
+	if (!check_new_name(p_source, name, r_error)) {
+		return false;
+	}
+	if (value.is_empty()) {
+		r_error = TTR("A constant needs a value.");
+		return false;
+	}
+	if (type.contains("\n") || value.contains("\n")) {
+		r_error = TTR("The type and the value must be on one line.");
+		return false;
+	}
+	static const char *const after_constant[] = { "constant", nullptr };
+	static const char *const after_other[] = { "signal", "enum", nullptr };
+	const char *const *passes[] = { after_constant, after_other, nullptr };
+	place_declaration(p_source, "const " + name + (type.is_empty() ? String() : ": " + type) + " = " + value, passes, r_change);
+	return true;
+}
+
+bool GraphScriptEdit::plan_add_parameter(const String &p_source, const GraphScriptFunction &p_function, const String &p_name, const String &p_type, const String &p_default, GraphScriptChange &r_change, int &r_broken_calls, Vector<int> &r_call_lines, String &r_error) {
+	r_broken_calls = 0;
+	r_call_lines.clear();
+	const String name = p_name.strip_edges();
+	const String type = p_type.strip_edges();
+	const String default_value = p_default.strip_edges();
+	if (!name.is_valid_identifier()) {
+		r_error = TTR("The name must start with a letter or an underscore and may only contain letters, digits and underscores.");
+		return false;
+	}
+	if (type.contains("\n") || default_value.contains("\n")) {
+		r_error = TTR("The type and the value must be on one line.");
+		return false;
+	}
+	for (const GraphScriptNode &n : p_function.nodes) {
+		if (n.kind != GraphScriptNode::KIND_ENTRY) {
+			continue;
+		}
+		for (int i = 1; i < n.outputs.size(); i++) {
+			if (n.outputs[i].name == name) {
+				r_error = vformat(TTR("The function already has a parameter named %s."), name);
+				return false;
 			}
 		}
 	}
+
+	// Find the brackets of the parameter list.
+	const String short_name = p_function.name.substr(p_function.name.rfind_char('.') + 1);
+	const Vector<String> lines = split_lines(p_source);
+	const int from = offset_of(lines, p_function.range.start_line - 1, MAX(0, p_function.range.start_column - 1));
+	int pos = p_source.find("func", from);
+	bool found = pos >= 0;
+	int open = -1;
+	if (found) {
+		pos += 4;
+		while (pos < p_source.length() && (p_source[pos] == ' ' || p_source[pos] == '\t')) {
+			pos++;
+		}
+		found = p_source.substr(pos, short_name.length()) == short_name;
+		pos += short_name.length();
+		while (pos < p_source.length() && (p_source[pos] == ' ' || p_source[pos] == '\t')) {
+			pos++;
+		}
+		found = found && pos < p_source.length() && p_source[pos] == '(';
+		open = pos;
+	}
+	const int close = found ? find_closing_bracket(p_source, open) : -1;
+	if (close < 0) {
+		r_error = TTR("Could not find the parameter list of the function.");
+		return false;
+	}
+
+	// Insert behind the last thing in the list.
+	int at = close;
+	while (at > open + 1 && (p_source[at - 1] == ' ' || p_source[at - 1] == '\t' || p_source[at - 1] == '\n' || p_source[at - 1] == '\r')) {
+		at--;
+	}
+	const char32_t previous = p_source[at - 1];
+	const String parameter = name + (type.is_empty() ? String() : ": " + type) + (default_value.is_empty() ? String() : (type.is_empty() ? " = " : " = ") + default_value);
+	const String separator = previous == '(' ? String() : (previous == ',' ? String(" ") : String(", "));
 
 	r_change = GraphScriptChange();
-	String text;
-	int line = 0;
-	int column = 0;
-	if (last_line > 0) {
-		if (last_line >= lines.size()) {
-			line = lines.size() - 1;
-			column = lines[line].length();
-			text = "\n" + declaration;
-		} else {
-			line = last_line;
-			text = declaration + "\n";
-		}
-	} else {
-		// No members yet: right after `extends` and the other lines of the header.
-		int header = -1;
+	position_of(p_source, at, r_change.start_line, r_change.start_column);
+	r_change.end_line = r_change.start_line;
+	r_change.end_column = r_change.start_column;
+	r_change.text = separator + parameter;
+
+	// A parameter without a default value makes every call in this script that passes fewer
+	// arguments wrong. They are not changed, but reported.
+	if (default_value.is_empty()) {
+		int close_line = 0;
+		int close_column = 0;
+		position_of(p_source, close, close_line, close_column);
 		for (int i = 0; i < lines.size(); i++) {
-			if (starts_top_level_member(lines[i])) {
-				break;
+			if (i + 1 >= p_function.range.start_line && i <= close_line) {
+				continue; // The declaration itself.
 			}
-			if (is_header_line(lines[i])) {
-				header = i;
+			const String masked = mask_line(lines[i]);
+			int search = 0;
+			while (true) {
+				const int idx = masked.find(short_name, search);
+				if (idx < 0) {
+					break;
+				}
+				search = idx + short_name.length();
+				const bool word_before = idx > 0 && is_identifier_char(masked[idx - 1], false);
+				const bool member_access = idx > 0 && masked[idx - 1] == '.' && !(idx >= 5 && masked.substr(idx - 5, 5) == "self.");
+				int k = idx + short_name.length();
+				if (k < masked.length() && is_identifier_char(masked[k], false)) {
+					continue;
+				}
+				while (k < masked.length() && (masked[k] == ' ' || masked[k] == '\t')) {
+					k++;
+				}
+				if (!word_before && !member_access && k < masked.length() && masked[k] == '(') {
+					r_broken_calls++;
+					r_call_lines.push_back(i + 1);
+				}
 			}
-		}
-		if (header >= 0 && header == lines.size() - 1) {
-			line = header;
-			column = lines[header].length();
-			text = "\n\n" + declaration + "\n";
-		} else if (header >= 0) {
-			line = header + 1;
-			text = "\n" + declaration + "\n" + (is_blank(lines[line]) ? String() : String("\n"));
-		} else {
-			text = declaration + "\n" + (lines[0].is_empty() && lines.size() == 1 ? String() : is_blank(lines[0]) ? String()
-																												  : String("\n"));
 		}
 	}
-	r_change.start_line = line;
-	r_change.start_column = column;
-	r_change.end_line = line;
-	r_change.end_column = column;
-	r_change.text = text;
 	return true;
 }

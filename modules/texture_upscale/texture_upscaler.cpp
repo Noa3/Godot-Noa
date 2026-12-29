@@ -35,6 +35,7 @@
 #include "core/crypto/crypto_core.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/image_loader.h"
 #include "core/io/resource_loader.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
@@ -745,7 +746,11 @@ void TextureUpscaler::_prepare_items() {
 		item->scale = run.scale;
 		Ref<Image> image;
 		if (run.load_source_files && FileAccess::exists(item->path)) {
-			image = Image::load_from_file(item->path); // The picture file itself, not the imported copy.
+			// The picture file itself, not the imported copy. ImageLoader directly: Image::load_from_file warns about res:// files, which is what is wanted here.
+			image.instantiate();
+			if (ImageLoader::load_image(item->path, image) != OK) {
+				image.unref();
+			}
 		}
 		if ((image.is_null() || image->is_empty()) && ResourceLoader::exists(item->path)) {
 			Ref<Resource> res = ResourceLoader::load(item->path);

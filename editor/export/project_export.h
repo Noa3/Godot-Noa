@@ -96,6 +96,12 @@ class ProjectExportDialog : public ConfirmationDialog {
 
 	RichTextLabel *result_dialog_log = nullptr;
 	AcceptDialog *result_dialog = nullptr;
+	// Godot-Noa: the last build this window wrote, for the Build Size Inspector.
+	String last_export_path;
+	Ref<EditorExportPreset> last_export_preset;
+	Button *inspect_button = nullptr;
+	void _inspect_last_export();
+	void _inspect_current_preset();
 	ConfirmationDialog *delete_confirm = nullptr;
 
 	OptionButton *export_filter = nullptr;

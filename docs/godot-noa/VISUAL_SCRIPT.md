@@ -143,8 +143,17 @@ In der Werkzeugleiste öffnet **New** zwei Dialoge, **Function...** und **Variab
 
 - **Funktion:** Name, optional Parameter (`delta: float`) und Rückgabetyp. Die Funktion kommt ans Ende des Skripts, mit zwei Leerzeilen davor und dem Rumpf `pass`. Mit Rückgabetyp steht im Rumpf ein typischer Standardwert (`return 0.0`), damit das Skript gültig bleibt. Danach zeigt der Graph die neue Funktion, und sie steht im Hinzufügen-Menü unter "This Script".
 - **Variable:** Name, optional Typ und Startwert, optional `@export`. Sie kommt hinter die letzte Variable am Anfang des Skripts, sonst hinter Konstanten/Signale, sonst hinter `extends`.
+- **Signal:** Name und optional Parameter. Es kommt hinter das letzte Signal, sonst direkt unter `extends`.
+- **Konstante:** Name, Wert (Pflicht) und optional Typ. Sie kommt hinter die letzte Konstante, sonst hinter Signale und Enums.
+- **Parameter für die gezeigte Funktion:** Name, optional Typ und Standardwert, am Ende der Parameterliste der Funktion, die gerade im Graphen steht. Mit Standardwert passen alle Aufrufe weiter. **Ohne** Standardwert passen die Aufrufe im selben Skript nicht mehr: sie werden **nicht** verändert, sondern mit Zeilennummern gemeldet (Status und Hinweis). Aufrufe aus anderen Skripten kann der Graph nicht finden. Die Typprüfung nimmt dabei genau so viele neue Fehler hin, wie Aufrufe gefunden wurden, und keinen mehr.
 - Der Name muss frei sein (Funktionen und Member). Passt der Startwert nicht zum Typ, oder sind die Parameter ungültig, bleibt der Dialog offen und zeigt die Meldung. Das Skript wird in dem Fall nicht verändert.
 - `check_change` lässt dabei genau **eine** neue Funktion oder **ein** neues Member zu (`ADDITION_FUNCTION`, `ADDITION_MEMBER`, mit dem Namen); alles andere muss wie vorher bleiben.
+
+## Geerbte Methoden und Methoden von `class_name`-Skripten im Hinzufügen-Menü
+
+- **Hinzufügen...** zeigt jetzt auch, was das Skript erbt: die Funktionen und Variablen der Skripte, die es mit `extends` erweitert (Ordner "Inherited/Klasse"), und die Methoden und Properties der Engine-Klasse am Ende der Kette, ohne Vorsatz (`queue_free()`, `add_child(...)`, `position = Vector3.ZERO`). Häufige Aufrufe stehen oben unter "Common".
+- Zieht man einen Draht von einer Variablen, deren Typ ein Skript mit `class_name` ist, bietet das Menü dessen Funktionen und Variablen an (Ordner "Classes/Name"), zusätzlich zu allem, was es erbt, bis hin zur Engine-Klasse. Funktionen und Variablen mit `_` am Anfang bleiben weg.
+- Gelesen wird die Datei des Skripts (GDScript); C#-Skripte, innere Klassen und `extends "res://..."` über mehrere Stufen werden nicht verfolgt.
 
 ## Vergleich mit Unity Visual Scripting
 
@@ -158,7 +167,6 @@ Das Modul `modules/graph_script` ist **nur im Editor** (`env.editor_build`). Exp
 
 - Noch nicht auf Noas PC ausprobiert. Der Parser-Teil und das Bearbeiten haben Tests (`tests/test_graph_script.h`, `tests/test_graph_script_edit.h`).
 - Typen der Anschlüsse stammen nur aus dem, was im Code steht (`: int`, `as T`), nicht aus der Typanalyse des Compilers.
-- Neue Parameter an bestehenden Funktionen, Signale und Konstanten legt der Graph noch nicht an.
 - Port-Namen von Aufrufen sind `arg0`, `arg1`, ... Die echten Parameternamen kommen mit der Klassen-Datenbank.
 - Die Ansicht folgt dem Text im Skript-Editor (kurz nach dem Tippen). Gelesen wird nur ein Skript ohne Fehler zum Bearbeiten.
 - `match`, Lambdas und innere Funktionen von Lambdas erscheinen als Code-Block.

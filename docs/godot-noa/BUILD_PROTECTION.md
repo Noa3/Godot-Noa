@@ -168,21 +168,104 @@ behoben: im Text-Export-Modus (`script_export_mode=0`) wurde die Umbenennung
 berechnet, aber nie in die exportierte Datei geschrieben (fehlender
 `add_file`-Aufruf) — jetzt behoben und erneut geprüft.
 
-## Offene Folgeschritte (laut Empfehlung, noch nicht begonnen)
+## Schritt 3, Stufe 2: private Funktionen umbenennen — bewusst nicht gebaut
 
-3. Stufe 2: Umbenennung privater Funktionen (Unterstrich-Methoden) mit
-   automatischer und eigener Ausschlussliste, Warnung im Export-Dialog.
-   Kommt als eigener PR nach Stufe 1 (siehe oben); braucht mehr Vorsicht,
-   weil Methodennamen über `call()`/Szenenverbindungen/Animationsspuren
-   erreichbar sein können.
-5. Symbole entfernen / Linker-Optimierung für Rust/C++-Extensions beim Export.
+Stufe 1 (lokale Namen: Variablen, Parameter, Schleifen-/Match-/Lambda-
+Variablen) ist eine eigene, separate Änderung (nicht Teil dieses PRs) und
+braucht keine Ausschlussliste, weil lokale Namen nie über einen String
+erreichbar sind.
+
+Stufe 2 (Methodennamen mit führendem Unterstrich umbenennen) wäre anders:
+Methodennamen **können** über einen String erreicht werden — `call()`,
+`Callable(obj, "name")`, Signal-Verbindungen in `.tscn`-Dateien, Methoden-
+Spuren in `AnimationPlayer`-Ressourcen — und ob ein Umbenennen sicher ist,
+lässt sich nicht pro Datei entscheiden, sondern nur projektweit.
+
+Ein tragfähiger Entwurf wurde durchdacht: statische Aufrufstellen lassen
+sich wie bei Stufe 1 über die Parser-/Analyzer-Zeiger auflösen, String-
+Literale in `.gd`-Dateien sind einfach zu durchsuchen. Für Szenen-
+Verbindungen und Animations-Methodenspuren lässt sich Godots eigenes
+Ressourcenformat (teils binär, teils verschachtelter Text) nicht mit
+voller Sicherheit parsen — ein übersehener Sonderfall würde eine
+umbenannte Methode erst zur Laufzeit lautlos brechen. Eine rohe Byte-
+Suche nach dem Namen in jeder Nicht-Skript-Projektdatei als Ersatz dafür
+wäre möglich (nie umbenennen, was dort, in einem String-Literal oder
+mehr als einmal projektweit vorkommt).
+
+Eine Lücke bliebe aber in jedem Fall offen und lässt sich mit keiner
+Textsuche schließen: natives Rust-/C#-/GDExtension-Code dieses Forks kann
+eine GDScript-Methode über einen fest einprogrammierten Namensstring
+aufrufen, der im Projekt selbst nirgends als Text auftaucht. Ein falsch
+umbenannter Name bräche das erst beim Spielen, lautlos.
+
+**Entscheidung (Koordinator, 2026-12-28):** Stufe 2 wird deshalb **nicht**
+gebaut — der Gewinn (einige Unterstrich-Namen unkenntlich machen) steht in
+keinem Verhältnis zum Risiko eines Spiels, das zur Laufzeit lautlos
+bricht. Dieser Abschnitt bleibt als Begründung stehen, damit niemand ohne
+diesen Hintergrund neu damit anfängt.
+
+## Schritt 5: Symbole aus Rust/C++-Extensions entfernen
+
+Betrifft die **eigenen** nativen GDExtension-Bibliotheken des Entwicklers
+(Rust oder C++, über eine `.gdextension`-Datei eingebunden), nicht die
+Engine-Binärdatei selbst (dafür gibt es bereits die Option
+`debug/export_debug_symbols`, unverändert).
+
+Neue Datei `editor/export/gdextension_symbol_stripper.h/.cpp`, eingehängt
+in `GDExtensionExportPlugin::_export_file()` (`editor/export/
+gdextension_export_plugin.h`) direkt vor dem bestehenden `add_shared_object()`-
+Aufruf. Neue Export-Option `binary_format/strip_extension_symbols`,
+Standard **aus**.
+
+Ablauf pro gefundener Bibliothek, wenn die Option an ist:
+1. Nur eine **temporäre Kopie** wird angefasst, nie die Datei im Projekt selbst.
+2. `objcopy --only-keep-debug` holt die Debug-Informationen heraus; gelingt das
+   nicht (Format nicht erkannt, z. B. macOS/iOS, oder schon symbolfrei), bleibt
+   die Bibliothek unverändert — kein Fehler, nur kein Gewinn.
+3. `strip --strip-debug --strip-unneeded` auf der Kopie. Normales `strip`
+   entfernt bei einer Shared Library die dynamische Symboltabelle (die
+   öffentliche ABI, inklusive des GDExtension-Einstiegspunkts) **nicht**,
+   nur lokale Symbole und Debug-Informationen.
+4. `objcopy --add-gnu-debuglink` verknüpft die gestrippte Datei mit ihrer
+   Debug-Datei (für `gdb`/`addr2line` bei einem späteren Absturzbericht).
+5. **Probe statt Annahme:** Der in der `.gdextension`-Datei eingetragene
+   `entry_symbol` wird per `nm -D` in der gestrippten Kopie erneut gesucht
+   (exakter Symbolname, nicht nur als Teilstring). Fehlt er, wird die
+   gestrippte Kopie verworfen und die Original-Datei unverändert exportiert.
+6. Nur bei Erfolg wird die gestrippte Kopie exportiert; die entfernten
+   Debug-Informationen landen als `<bibliothek>.debug` **neben** der
+   exportierten Binärdatei (nicht im `.pck`) — **nicht mitausliefern**,
+   nur für eigene Absturzberichte aufheben.
+
+Fehlt `objcopy`/`strip`/`nm` auf dem bauenden Rechner, oder schlägt
+irgendein Schritt fehl, wird die jeweilige Bibliothek unverändert
+exportiert; das bricht den Export nie. Statische Archive (`.a`) und
+Apple-Frameworks werden grundsätzlich übersprungen (eigener Linker-/
+Signierweg, nicht Teil dieser Änderung).
+
+Mit echtem Build getestet: eigene Mini-GDExtension in C (mit Debug-Info
+kompiliert) exportiert mit und ohne die Option. Ergebnis: mit Option an
+schrumpft die Bibliothek (17,8 KB → 14,1 KB in diesem winzigen Beispiel),
+der Einstiegspunkt bleibt in der dynamischen Symboltabelle erhalten
+(`nm -D` zeigt ihn weiterhin, `nm` ohne `-D` zeigt "no symbols" — also sind
+nur lokale/Debug-Symbole weg), die `.debug`-Datei liegt neben der
+exportierten Binärdatei, und das exportierte, gestrippte Spiel läuft und
+verhält sich identisch zur ungestrippten Variante (Kopfzeile ausgenommen
+ist die komplette Programmausgabe gleich). Zusätzlich geprüft: eine
+absichtlich kaputte/fremde "Bibliothek" (keine echte ELF-Datei) wird beim
+Export unverändert durchgereicht statt den Export zum Absturz zu bringen.
+
+## Offene Folgeschritte
+
+Keine mehr aus der ursprünglichen Reihenfolge offen. Stufe 2 von Schritt 3
+wurde bewusst nicht gebaut (siehe oben).
 
 ## Testen
 
-Schritte 1, 2, 3 (Stufe 1) und 4 wurden in dieser Cloud-Umgebung mit einem echten,
-selbst gebauten Linux-Editor + Export-Template von aktuellem master geprüft
-(siehe `build-schutz-export.md` für das genaue Rezept). Vor dem produktiven
-Einsatz zusätzlich auf dem PC-Test-Thread sinnvoll:
+Schritte 1, 2, 4, 3/Stufe 1 und 5 wurden in dieser Cloud-Umgebung mit einem
+echten, selbst gebauten Linux-Editor + Export-Template von aktuellem
+master geprüft (siehe `build-schutz-export.md` für das genaue Rezept). Vor
+dem produktiven Einsatz zusätzlich auf dem PC-Test-Thread sinnvoll:
 
 1. Editor bauen, Export-Dialog öffnen, "Generate & Protect" klicken, exportieren.
 2. Exportiertes Spiel mit verschlüsselter PCK tatsächlich starten lassen.
@@ -193,3 +276,7 @@ Einsatz zusätzlich auf dem PC-Test-Thread sinnvoll:
 5. Export mit `gdscript/obfuscate_local_names` an und aus auf echten
    Projekten, Spielausgabe vergleichen (muss identisch sein); Mapping-Datei
    neben dem Export prüfen.
+6. Export eines Projekts mit einer echten Rust- oder C++-GDExtension mit
+   aktiviertem Symbol-Stripping, das exportierte Spiel tatsächlich starten
+   lassen (lädt die Erweiterung noch?) und die `.debug`-Datei neben dem
+   Export prüfen.

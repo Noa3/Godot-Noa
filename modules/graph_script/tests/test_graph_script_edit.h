@@ -687,6 +687,165 @@ TEST_CASE("[GraphScriptEdit] a new variable in scripts without members") {
 	CHECK(new_source == "var speed\n");
 }
 
+TEST_CASE("[GraphScriptEdit] a new signal goes after the last signal") {
+	const String source =
+			"extends Node\n"
+			"\n"
+			"signal first\n"
+			"signal second(amount: int)\n"
+			"var a = 1\n"
+			"\n"
+			"func run():\n"
+			"\tpass\n";
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	REQUIRE(GraphScriptEdit::plan_add_signal(source, "third", "name: String, count: int", change, error));
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, "third"));
+	const Vector<String> lines = lines_of(new_source);
+	CHECK(lines[3] == "signal second(amount: int)");
+	CHECK(lines[4] == "signal third(name: String, count: int)");
+	CHECK(lines[5] == "var a = 1");
+
+	// Without signals it goes right below `extends`, above the variables.
+	const String no_signals = "extends Node\n\nvar a = 1\n";
+	REQUIRE(GraphScriptEdit::plan_add_signal(no_signals, "died", "", change, error));
+	REQUIRE(GraphScriptEdit::check_change(no_signals, change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, "died"));
+	CHECK(new_source == "extends Node\n\nsignal died\n\nvar a = 1\n");
+
+	CHECK_FALSE(GraphScriptEdit::plan_add_signal(source, "first", "", change, error));
+	REQUIRE(GraphScriptEdit::plan_add_signal(source, "bad", "a b", change, error));
+	CHECK_FALSE(GraphScriptEdit::check_change(source, change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, "bad"));
+}
+
+TEST_CASE("[GraphScriptEdit] a new constant needs a value and goes after the constants") {
+	const String source =
+			"extends Node\n"
+			"\n"
+			"signal done\n"
+			"const LIMIT = 3\n"
+			"var a = 1\n";
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	REQUIRE(GraphScriptEdit::plan_add_constant(source, "MAX_SPEED", "float", "12.5", change, error));
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, "MAX_SPEED"));
+	const Vector<String> lines = lines_of(new_source);
+	CHECK(lines[3] == "const LIMIT = 3");
+	CHECK(lines[4] == "const MAX_SPEED: float = 12.5");
+	CHECK(lines[5] == "var a = 1");
+
+	// Without constants it follows the signals.
+	const String no_constants = "extends Node\n\nsignal done\nvar a = 1\n";
+	REQUIRE(GraphScriptEdit::plan_add_constant(no_constants, "LIMIT", "", "3", change, error));
+	REQUIRE(GraphScriptEdit::check_change(no_constants, change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, "LIMIT"));
+	CHECK(new_source == "extends Node\n\nsignal done\nconst LIMIT = 3\nvar a = 1\n");
+
+	CHECK_FALSE(GraphScriptEdit::plan_add_constant(source, "EMPTY", "", "", change, error));
+	CHECK_FALSE(GraphScriptEdit::plan_add_constant(source, "LIMIT", "", "1", change, error));
+	REQUIRE(GraphScriptEdit::plan_add_constant(source, "WRONG", "int", "\"text\"", change, error));
+	CHECK_FALSE(GraphScriptEdit::check_change(source, change, new_source, error, GraphScriptEdit::ADDITION_MEMBER, "WRONG"));
+}
+
+TEST_CASE("[GraphScriptEdit] a new parameter with a default value breaks no call") {
+	GraphScriptResult result;
+	GraphScriptReader::read(SAMPLE, "res://s.gd", result);
+	const GraphScriptFunction *func = find_function(result, "run");
+	REQUIRE(func != nullptr);
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	int broken = -1;
+	Vector<int> call_lines;
+	REQUIRE(GraphScriptEdit::plan_add_parameter(SAMPLE, *func, "c", "int", "5", change, broken, call_lines, error));
+	CHECK(broken == 0);
+	REQUIRE(GraphScriptEdit::check_change(SAMPLE, change, new_source, error, GraphScriptEdit::ADDITION_NONE, String(), broken));
+	CHECK(lines_of(new_source)[3] == "func run(a: int, b: int, c: int = 5) -> int:");
+
+	// A function without parameters, and a name that exists.
+	const GraphScriptFunction *other = find_function(result, "other");
+	REQUIRE(other != nullptr);
+	REQUIRE(GraphScriptEdit::plan_add_parameter(SAMPLE, *other, "speed", "", "1.5", change, broken, call_lines, error));
+	REQUIRE(GraphScriptEdit::check_change(SAMPLE, change, new_source, error, GraphScriptEdit::ADDITION_NONE, String(), broken));
+	CHECK(lines_of(new_source)[12] == "func other(speed = 1.5):");
+	CHECK_FALSE(GraphScriptEdit::plan_add_parameter(SAMPLE, *func, "a", "int", "", change, broken, call_lines, error));
+	CHECK_FALSE(GraphScriptEdit::plan_add_parameter(SAMPLE, *func, "1x", "", "", change, broken, call_lines, error));
+}
+
+TEST_CASE("[GraphScriptEdit] a new parameter without a default value reports the calls that no longer match") {
+	const String source =
+			"extends Node\n"
+			"\n"
+			"func helper(a):\n"
+			"\treturn a\n"
+			"\n"
+			"func run():\n"
+			"\thelper(1)\n"
+			"\tvar x = helper(2) + helper(3)\n"
+			"\tprint(\"helper(9)\") # helper(4)\n"
+			"\tget_parent().helper(5)\n"
+			"\tself.helper(6)\n"
+			"\tprint(x)\n";
+	GraphScriptResult result;
+	GraphScriptReader::read(source, "res://s.gd", result);
+	const GraphScriptFunction *func = find_function(result, "helper");
+	REQUIRE(func != nullptr);
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	int broken = -1;
+	Vector<int> call_lines;
+	REQUIRE(GraphScriptEdit::plan_add_parameter(source, *func, "b", "int", "", change, broken, call_lines, error));
+	CHECK(broken == 4);
+	REQUIRE(call_lines.size() == 4);
+	CHECK(call_lines[0] == 7);
+	CHECK(call_lines[1] == 8);
+	CHECK(call_lines[2] == 8);
+	CHECK(call_lines[3] == 11);
+
+	// The type check accepts exactly these errors, and nothing is rewritten.
+	CHECK_FALSE(GraphScriptEdit::check_change(source, change, new_source, error));
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error, GraphScriptEdit::ADDITION_NONE, String(), broken));
+	const Vector<String> lines = lines_of(new_source);
+	CHECK(lines[2] == "func helper(a, b: int):");
+	CHECK(lines[6] == "\thelper(1)");
+}
+
+TEST_CASE("[GraphScriptEdit] a new parameter in unusual parameter lists") {
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	int broken = 0;
+	Vector<int> call_lines;
+
+	// Trailing comma over several lines, and optional parameters before a mandatory one.
+	const String multi =
+			"func f(\n"
+			"\t\ta: int,\n"
+			"\t\tb: int = 2,\n"
+			"):\n"
+			"\tpass\n";
+	GraphScriptResult result;
+	GraphScriptReader::read(multi, "res://s.gd", result);
+	REQUIRE(find_function(result, "f") != nullptr);
+	REQUIRE(GraphScriptEdit::plan_add_parameter(multi, *find_function(result, "f"), "c", "", "3", change, broken, call_lines, error));
+	REQUIRE(GraphScriptEdit::check_change(multi, change, new_source, error));
+	CHECK(new_source.contains("b: int = 2, c = 3"));
+
+	REQUIRE(GraphScriptEdit::plan_add_parameter(multi, *find_function(result, "f"), "d", "", "", change, broken, call_lines, error));
+	CHECK_FALSE(GraphScriptEdit::check_change(multi, change, new_source, error, GraphScriptEdit::ADDITION_NONE, String(), broken));
+
+	// Static functions and a default value that contains a bracket and a comma.
+	const String statistics =
+			"static func make(a):\n"
+			"\treturn a\n";
+	GraphScriptReader::read(statistics, "res://s.gd", result);
+	REQUIRE(find_function(result, "make") != nullptr);
+	REQUIRE(GraphScriptEdit::plan_add_parameter(statistics, *find_function(result, "make"), "v", "Vector2", "Vector2(1, 2)", change, broken, call_lines, error));
+	REQUIRE(GraphScriptEdit::check_change(statistics, change, new_source, error));
+	CHECK(new_source.begins_with("static func make(a, v: Vector2 = Vector2(1, 2)):"));
+}
+
 } // namespace TestGraphScriptEdit
 
 #endif // MODULE_GDSCRIPT_ENABLED

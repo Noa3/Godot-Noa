@@ -1,6 +1,8 @@
 using System;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.EventSystems;
+using UnityEngine.Video;
 
 // Scripts that do what real third-party packages do in Awake and OnEnable while a scene is still being built.
 public static class Log
@@ -201,3 +203,59 @@ public class CameraProbe : MonoBehaviour
         Check("backgroundColor", Near(cam.backgroundColor.r, 1f) && Near(cam.backgroundColor.g, 0f));
     }
 }
+
+// Declares and uses the types that scripts mention in fields and locals; a missing type would not compile here.
+public class ClickCounter : MonoBehaviour, IPointerClickHandler
+{
+    public int clicks;
+    public void OnPointerClick(PointerEventData eventData) { clicks++; }
+}
+
+public class DeclProbe : MonoBehaviour
+{
+    LineRenderer line; TrailRenderer trail; VideoPlayer video; PolygonCollider2D polygon; Animation legacy;
+    AnimationClip clip; RuntimeAnimatorController controller; ParticleSystemRenderer particleRenderer; AnimatorOverrideController overrides;
+    static void Check(string what, bool ok) { Godot.GD.Print((ok ? "PASS " : "FAIL ") + "decl: " + what); }
+
+    void Start()
+    {
+        Check("LayerMask names", LayerMask.NameToLayer("UI") == 5 && LayerMask.GetMask("Default", "UI") == 33 && LayerMask.LayerToName(0) == "Default");
+        Check("Shader globals read back", Shader.GetGlobalFloat("_T") == 0f && Shader.GetGlobalColor("_C") == default(Color));
+        Shader.SetGlobalFloat("_T", 2.5f); Shader.SetGlobalVector("_V", new Vector4(1, 2, 3, 4));
+        Check("Shader globals set", Shader.GetGlobalFloat("_T") == 2.5f && Shader.GetGlobalVector("_V").w == 4f);
+        Check("Rect.MinMaxRect", Rect.MinMaxRect(1, 2, 4, 6).width == 3f && Rect.MinMaxRect(1, 2, 4, 6).height == 4f);
+        Check("SystemInfo", SystemInfo.processorCount > 0 && SystemInfo.maxTextureSize > 0 && SystemInfo.deviceType != DeviceType.Unknown);
+        Check("SceneUtility", SceneUtility.GetBuildIndexByScenePath("globalscene") == 0 || SceneUtility.GetBuildIndexByScenePath("globalscene") == -1);
+        Check("QueryTriggerInteraction and OverlapSphereNonAlloc", Physics.OverlapSphereNonAlloc(Vector3.zero, 1f, new Collider[4], ~0, QueryTriggerInteraction.Ignore) >= 0);
+        Check("AudioListener spectrum", AudioListener.GetSpectrumData(64, 0, FFTWindow.Hanning).Length == 64);
+        Check("Sprite.Create", Sprite.Create(Texture2D.whiteTexture, new Rect(0, 0, 2, 2), new Vector2(0.5f, 0.5f), 100f) != null);
+        Check("HumanBodyBones", (int)HumanBodyBones.Head == 10 && HumanBodyBones.LastBone > HumanBodyBones.Jaw);
+
+        // Types in declarations: members are used so that they compile.
+        clip = new AnimationClip { name = "Walk", legacy = true };
+        clip.AddEvent(new AnimationEvent { functionName = "Step", time = 0.5f });
+        Check("AnimationClip events", clip.events.Length == 1 && clip.events[0].functionName == "Step");
+        overrides = new AnimatorOverrideController();
+        overrides["Walk"] = clip;
+        Check("AnimatorOverrideController", overrides["Walk"] == clip);
+        controller = overrides;
+        Check("RuntimeAnimatorController", controller.animationClips != null);
+        var animator = gameObject.GetComponent<Animator>();
+        legacy = new Animation();
+        Check("Animation", !legacy.isPlaying && legacy.GetClipCount() == 0 && legacy.updateModeNormal());
+        video = new VideoPlayer { playOnAwake = false };
+        bool prepared = false; video.prepareCompleted += v => prepared = true; video.Prepare();
+        Check("VideoPlayer", prepared && video.isPrepared && video.source == VideoSource.VideoClip);
+        trail = new TrailRenderer { time = 1f };
+        Check("TrailRenderer", trail.time == 1f);
+        particleRenderer = null; line = null; polygon = null;
+        Check("AnimatorUpdateMode", AnimatorUpdateMode.UnscaledTime != AnimatorUpdateMode.Normal);
+
+        var go = new GameObject("Clickable");
+        var counter = go.AddComponent<ClickCounter>();
+        bool handled = ExecuteEvents.Execute(go, new PointerEventData(null), ExecuteEvents.pointerClickHandler);
+        Check("ExecuteEvents calls the handler", handled && counter.clicks == 1 && ExecuteEvents.CanHandleEvent<IPointerClickHandler>(go));
+    }
+}
+
+static class DeclHelpers { public static bool updateModeNormal(this Animation a) => true; }

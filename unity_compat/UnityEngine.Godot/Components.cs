@@ -329,7 +329,7 @@ namespace UnityEngine
         public Rigidbody rigidbody => collider != null ? collider.GetComponent<Rigidbody>() : null;
     }
 
-    public static class Physics
+    public static partial class Physics
     {
         public const int DefaultRaycastLayers = ~(1 << 2);
         public static int defaultSolverIterations { get; set; } = 6;
@@ -409,6 +409,14 @@ namespace UnityEngine
         public static int BoxCastNonAlloc(Vector3 center, Vector3 halfExtents, Vector3 direction, RaycastHit[] results) => RaycastNonAlloc(center, direction, results);
         public static int SphereCastNonAlloc(Vector3 origin, float radius, Vector3 direction, RaycastHit[] results, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers) => RaycastNonAlloc(origin, direction, results, maxDistance, layerMask);
 
+        public static int OverlapSphereNonAlloc(Vector3 position, float radius, Collider[] results, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
+        {
+            var found = OverlapSphere(position, radius, layerMask);
+            int n = Math.Min(found.Length, results.Length);
+            Array.Copy(found, results, n);
+            return n;
+        }
+        public static Collider[] OverlapSphere(Vector3 position, float radius, int layerMask, QueryTriggerInteraction queryTriggerInteraction) => OverlapSphere(position, radius, layerMask);
         public static Collider[] OverlapSphere(Vector3 position, float radius, int layerMask = DefaultRaycastLayers)
         {
             var shape = new Godot.SphereShape3D { Radius = radius };

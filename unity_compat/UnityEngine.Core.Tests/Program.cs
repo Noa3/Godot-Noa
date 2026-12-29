@@ -54,6 +54,21 @@ static class Tests
         Check(inRange, "random ranges");
         Check(UnityEngine.Random.onUnitSphere.magnitude > 0.99f, "unit sphere");
 
+        // FromToRotation turns one direction into the other, also for opposite directions.
+        var from = new Vector3(1, 2, 3).normalized; var to = new Vector3(-2, 0.5f, 1).normalized;
+        Check(Near(Quaternion.FromToRotation(from, to) * from, to), "FromToRotation");
+        Check(Near(Quaternion.FromToRotation(Vector3.up, Vector3.down) * Vector3.up, Vector3.down), "FromToRotation opposite");
+        Check(Quaternion.FromToRotation(Vector3.forward, Vector3.forward) == Quaternion.identity, "FromToRotation same");
+        Check(Quaternion.Angle(Quaternion.identity, Quaternion.LerpUnclamped(Quaternion.identity, Quaternion.Euler(0, 90, 0), 2f)) > 100f, "LerpUnclamped goes past the target");
+        // SignedAngle: positive counter-clockwise for Vector2, around the axis for Vector3 (clockwise seen along it).
+        Check(Near(Vector2.SignedAngle(Vector2.right, Vector2.up), 90f), "Vector2.SignedAngle +90");
+        Check(Near(Vector2.SignedAngle(Vector2.up, Vector2.right), -90f), "Vector2.SignedAngle -90");
+        Check(Near(Vector3.SignedAngle(Vector3.forward, Vector3.right, Vector3.up), 90f), "Vector3.SignedAngle +90 around up");
+        Check(Near(Vector3.SignedAngle(Vector3.right, Vector3.forward, Vector3.up), -90f), "Vector3.SignedAngle -90 around up");
+        Check(Near(Vector2.ClampMagnitude(new Vector2(3, 4), 2f).magnitude, 2f) && Vector2.ClampMagnitude(new Vector2(1, 0), 2f) == new Vector2(1, 0), "Vector2.ClampMagnitude");
+        Check(Vector2.Min(new Vector2(1, 5), new Vector2(3, 2)) == new Vector2(1, 2) && Vector2.Max(new Vector2(1, 5), new Vector2(3, 2)) == new Vector2(3, 5), "Vector2.Min/Max");
+        Check(Near(Vector3.Magnitude(new Vector3(2, 3, 6)), 7f), "Vector3.Magnitude");
+
         Console.WriteLine(failures == 0 ? "ALL OK" : failures + " FAILED");
         return failures;
     }

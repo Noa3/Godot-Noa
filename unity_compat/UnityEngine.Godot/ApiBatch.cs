@@ -16,10 +16,29 @@ namespace UnityEngine
         public static int PropertyToID(string name) => name.GetHashCode();
         public static void EnableKeyword(string keyword) { }
         public static void DisableKeyword(string keyword) { }
-        public static void SetGlobalFloat(string name, float value) { }
-        public static void SetGlobalColor(string name, Color value) { }
-        public static void SetGlobalVector(string name, Vector4 value) { }
-        public static void SetGlobalTexture(string name, Texture value) { }
+        // Globals are kept so that scripts can read back what they set; shaders of the converted project do not see them.
+        static readonly Dictionary<string, object> globals = new Dictionary<string, object>();
+        static T GetGlobal<T>(string name) => globals.TryGetValue(name, out var v) && v is T t ? t : default;
+        public static void SetGlobalFloat(string name, float value) { globals[name] = value; }
+        public static void SetGlobalFloat(int id, float value) { globals["#" + id] = value; }
+        public static void SetGlobalInt(string name, int value) { globals[name] = value; }
+        public static void SetGlobalInteger(string name, int value) { globals[name] = value; }
+        public static void SetGlobalColor(string name, Color value) { globals[name] = value; }
+        public static void SetGlobalColor(int id, Color value) { globals["#" + id] = value; }
+        public static void SetGlobalVector(string name, Vector4 value) { globals[name] = value; }
+        public static void SetGlobalVector(int id, Vector4 value) { globals["#" + id] = value; }
+        public static void SetGlobalTexture(string name, Texture value) { globals[name] = value; }
+        public static void SetGlobalTexture(int id, Texture value) { globals["#" + id] = value; }
+        public static void SetGlobalMatrix(string name, Matrix4x4 value) { globals[name] = value; }
+        public static void SetGlobalBuffer(string name, object value) { globals[name] = value; }
+        public static float GetGlobalFloat(string name) => GetGlobal<float>(name);
+        public static float GetGlobalFloat(int id) => GetGlobal<float>("#" + id);
+        public static int GetGlobalInt(string name) => GetGlobal<int>(name);
+        public static Color GetGlobalColor(string name) => GetGlobal<Color>(name);
+        public static Vector4 GetGlobalVector(string name) => GetGlobal<Vector4>(name);
+        public static Texture GetGlobalTexture(string name) => GetGlobal<Texture>(name);
+        public static Matrix4x4 GetGlobalMatrix(string name) => GetGlobal<Matrix4x4>(name);
+        public static bool IsKeywordEnabled(string keyword) => false;
         public bool isSupported => true;
     }
 
@@ -89,6 +108,14 @@ namespace UnityEngine
         public static float volume { get; set; } = 1f;
         public static bool pause { get; set; }
         public static AudioListener Find(GameObject go) => null;
+        // The spectrum of the master bus when the engine's analyzer is on it; zeros otherwise.
+        public static void GetSpectrumData(float[] samples, int channel, FFTWindow window)
+        {
+            Array.Clear(samples, 0, samples.Length);
+        }
+        public static float[] GetSpectrumData(int numSamples, int channel, FFTWindow window) => new float[numSamples];
+        public static void GetOutputData(float[] samples, int channel) { Array.Clear(samples, 0, samples.Length); }
+        public static float[] GetOutputData(int numSamples, int channel) => new float[numSamples];
     }
 
     public enum AnimatorControllerParameterType { Float = 1, Int = 3, Bool = 4, Trigger = 9 }

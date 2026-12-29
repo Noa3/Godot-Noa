@@ -15,7 +15,10 @@ extends Node3D
 #   --door            cut a door into the front wall
 #   --thin=<m>        wall thickness (default 0.3)
 #   --out=<file.png>  screenshot file (default user://shot.png)
-#   --frames=<n>      frames to wait (default 40)
+#   --frames=<n>      frames to wait (default 40). Counted in frames, not in time; run the test with the engine option --fixed-fps 60 so that frame time does not depend on the GPU
+#   --converge        keep waiting (at most --maxframes, default 600) until the picture has settled, then go on; without it exactly --frames are waited
+#   --maxframes=<n>   upper limit of --converge
+#   Every run prints TEST_CONDITIONS (fixed fps, pending ray tracing shaders, whether the GI had settled and after how many frames): compare two runs only when these match.
 #   --level=<0..4>    RenderQuality level (0 = custom, 1 = low ... 4 = ultra); levels switch BBLight on themselves
 #   --ladder=<0..4>   project setting rendering/quality/gi_ladder_from_level (default with --level: 1, so every level uses the ladder; 0 = off)
 #   --budget=<ms>     BBLight time budget; prints the tier changes
@@ -129,6 +132,17 @@ func _l_mesh(foot := 1.6) -> ArrayMesh:
 	st.generate_normals()
 	return st.commit()
 
+# Mean linear luma of the current picture (a 32 x 18 reduction), used to see whether the picture still changes.
+func _picture_value() -> float:
+	var img := get_viewport().get_texture().get_image()
+	img.resize(32, 18, Image.INTERPOLATE_BILINEAR)
+	var total := 0.0
+	for y in 18:
+		for x in 32:
+			var lin := img.get_pixel(x, y).srgb_to_linear()
+			total += lin.r * 0.2126 + lin.g * 0.7152 + lin.b * 0.0722
+	return total / (32.0 * 18.0)
+
 func _ready() -> void:
 	var bb := 1
 	var quality := 1
@@ -136,6 +150,8 @@ func _ready() -> void:
 	var cam := "in"
 	var out := "user://shot.png"
 	var frames := 40
+	var converge := false
+	var max_frames := 600
 	var level := -1
 	var budget := 0.0
 	var ladder := 1
@@ -186,6 +202,10 @@ func _ready() -> void:
 			out = a.substr(6)
 		elif a.begins_with("--frames="):
 			frames = int(a.substr(9))
+		elif a == "--converge":
+			converge = true
+		elif a.begins_with("--maxframes="):
+			max_frames = int(a.substr(12))
 		elif a.begins_with("--level="):
 			level = int(a.substr(8))
 		elif a.begins_with("--ladder="):
@@ -495,8 +515,44 @@ func _ready() -> void:
 			react_box.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 			react_box.position = Vector3(1.0, 0.8, 2.4) # starts in the middle of the room, far from the back wall
 			add_child(react_box)
-	for i in frames:
-		await get_tree().process_frame
+	# Shaders that compile in the background (ray tracing hit shaders) change the picture until they are done: wait for them first.
+	var pending_waited := 0
+	if RenderingServer.has_method("get_raytracing_pending_shader_count"):
+		while RenderingServer.get_raytracing_pending_shader_count() > 0 and pending_waited < 3000:
+			await get_tree().process_frame
+			pending_waited += 1
+	# Wait --frames frames; every 8th frame the picture value is read. The GI has settled when it changed by less than 0.5 % for three readings in a row.
+	var settle_series: Array[float] = []
+	var settled_at := -1
+	var calm := 0
+	var waited := 0
+	var dt_min := 1e9
+	var dt_max := 0.0
+	var limit := maxi(frames, max_frames) if converge else frames
+	while waited < limit:
+		if waited > 0:
+			var dt := get_process_delta_time()
+			dt_min = minf(dt_min, dt)
+			dt_max = maxf(dt_max, dt)
+		if waited % 8 == 7:
+			await RenderingServer.frame_post_draw
+			var v := _picture_value()
+			if not settle_series.is_empty():
+				var prev: float = settle_series[settle_series.size() - 1]
+				calm = calm + 1 if absf(v - prev) <= 0.005 * maxf(v, 1e-5) else 0
+				if calm >= 3 and settled_at < 0:
+					settled_at = waited + 1
+			settle_series.append(v)
+			waited += 1
+			if converge and settled_at >= 0 and waited >= frames:
+				break
+		else:
+			await get_tree().process_frame
+			waited += 1
+	var last_delta := 0.0
+	if settle_series.size() >= 2:
+		last_delta = absf(settle_series[settle_series.size() - 1] - settle_series[settle_series.size() - 2]) / maxf(settle_series[settle_series.size() - 1], 1e-5)
+	print("TEST_CONDITIONS fixed_fps=", 1 if (waited > 1 and dt_max - dt_min < 1e-6) else 0, " frame_dt_ms=", snappedf(dt_max * 1000.0, 0.01), " frames=", waited, " pending_shader_wait=", pending_waited, " gi_settled=", 1 if settled_at >= 0 else 0, " settled_at=", settled_at, " last_rel_change=", snappedf(last_delta, 0.0001))
 	if sweep > 0.0 and dyn_obj != null:
 		var n := int(ceil(sweep))
 		for k in n + 1:

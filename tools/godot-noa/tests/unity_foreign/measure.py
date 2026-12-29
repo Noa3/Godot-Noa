@@ -77,6 +77,49 @@ if not main:
 scenes = sorted(glob.glob(os.path.join(out, "Assets", "**", "*.unity"), recursive=True))
 if not main or not os.path.exists(os.path.join(out, main)):
     main = os.path.relpath(scenes[0], out).replace(os.sep, "/") if scenes else ""
+LINES = (
+    [(5, 3), (5, 4), (5, 5), (5, 6)]
+    + [(2017, m) for m in range(1, 5)]
+    + [(2018, m) for m in range(1, 5)]
+    + [(2019, m) for m in range(1, 5)]
+)
+LINES += (
+    [(2020, m) for m in range(1, 4)]
+    + [(2021, m) for m in range(1, 4)]
+    + [(2022, m) for m in range(1, 4)]
+    + [(2023, 1), (2023, 2)]
+    + [(6000, m) for m in range(0, 7)]
+)
+
+
+def define_constants(version):
+    """The symbols UnityProject::define_constants() writes into the project file of a converted project."""
+    parts = (version.split(".") + ["0", "0"])[:2]
+    year, minor = (int(parts[0]), int(parts[1])) if parts[0].isdigit() and parts[1].isdigit() else (2022, 3)
+    year, minor = (year, minor) if year > 0 else (2022, 3)
+    out = [f"UNITY_{y}_{m}_OR_NEWER" for y, m in LINES if (y, m) <= (year, minor)]
+    if os.environ.get("MEASURE_NO_DEFINES"):
+        return ""
+    if not os.environ.get("MEASURE_VERSION_DEFINES"):
+        return "UNITY_STANDALONE;UNITY_STANDALONE_LINUX;ENABLE_MONO;UNITY_ASSERTIONS"  # What UnityProject::define_constants writes.
+    return ";".join(
+        out
+        + [
+            f"UNITY_{year}_{minor}",
+            f"UNITY_{year}",
+            "UNITY_STANDALONE",
+            "UNITY_STANDALONE_LINUX",
+            "ENABLE_MONO",
+            "UNITY_ASSERTIONS",
+        ]
+    )
+
+
+unity_version = ""
+pv = os.path.join(a.project, "ProjectSettings", "ProjectVersion.txt")
+if os.path.exists(pv):
+    m = re.search(r"m_EditorVersion:\s*(\S+)", open(pv, errors="ignore").read())
+    unity_version = m.group(1) if m else ""
 open(os.path.join(out, "project.godot"), "w").write(f'''config_version=5
 [application]
 config/name="{a.name}"
@@ -85,6 +128,8 @@ run/main_scene="res://{main}"
 UnityBootstrap="*res://addons/unity_compat/UnityBootstrap.cs"
 [dotnet]
 project/assembly_name="{a.name}"
+[unity_import]
+source_unity_version="{unity_version}"
 [display]
 window/size/viewport_width=1152
 window/size/viewport_height=648
@@ -92,7 +137,8 @@ window/size/viewport_height=648
 2d/physics_engine="GodotPhysics2D"
 3d/physics_engine="GodotPhysics3D"
 ''')
-open(os.path.join(out, a.name + ".csproj"), "w").write("""<Project Sdk="Godot.NET.Sdk/4.9.0-dev">
+open(os.path.join(out, a.name + ".csproj"), "w").write(
+    """<Project Sdk="Godot.NET.Sdk/4.9.0-dev">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
@@ -100,10 +146,12 @@ open(os.path.join(out, a.name + ".csproj"), "w").write("""<Project Sdk="Godot.NE
     <Nullable>disable</Nullable>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);@@DEFINES@@</DefineConstants>
   </PropertyGroup>
   <Import Project="unity_excluded_scripts.props" Condition="Exists('unity_excluded_scripts.props')" />
 </Project>
-""")
+""".replace("@@DEFINES@@", define_constants(unity_version))
+)
 
 result = {"name": a.name}
 all_scripts = glob.glob(os.path.join(out, "Assets", "**", "*.cs"), recursive=True) + glob.glob(
@@ -114,7 +162,8 @@ result["scripts"] = len(all_scripts)
 # 1. Compile.
 r = subprocess.run(
     [sys.executable, os.path.join(ROOT, "tools", "godot-noa", "unity_build_scripts.py"), out]
-    + (["--no-patch"] if a.no_patch else []),
+    + (["--no-patch"] if a.no_patch else [])
+    + ["--errors", os.path.join(out, "compile_errors.json")],
     capture_output=True,
     text=True,
     cwd=out,

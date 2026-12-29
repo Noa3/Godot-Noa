@@ -16,7 +16,9 @@ func _init() -> void:
 
 func _run() -> void:
 	var scripts := TestRunner.find_scripts("res://tests/samples")
-	check(scripts.size() == 1 and scripts[0].ends_with("test_math.gd") or scripts.size() == 2, "found scripts: %s" % [scripts])
+	check(scripts.size() == 1 and scripts[0].ends_with("test_math.gd"), "found scripts: %s" % [scripts])
+	var from_top := TestRunner.find_scripts("res://tests")
+	check(from_top.size() == 1 and from_top[0].ends_with("samples/test_math.gd"), "subfolders are searched: %s" % [from_top])
 	var runner := TestRunner.new()
 	var results := await runner.run_script("res://tests/samples/test_math.gd", root)
 	var by := {}

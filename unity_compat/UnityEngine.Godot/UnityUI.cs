@@ -268,7 +268,6 @@ namespace UnityEngine.UI
         }
     }
 
-    public enum TextAnchor { UpperLeft, UpperCenter, UpperRight, MiddleLeft, MiddleCenter, MiddleRight, LowerLeft, LowerCenter, LowerRight }
 
     // Text and TextMeshPro share what scripts use most: text, color, font size, alignment.
     public abstract class TextBase : Graphic

@@ -25,7 +25,7 @@ Playthrough3D="*res://Playthrough3D.cs"
 [dotnet]
 project/assembly_name="Arena3D"
 [unity_import]
-source_unity_version="6000.0.0f1"
+source_unity_version="2022.3.10f1"
 build_scenes=PackedStringArray("res://Assets/Scenes/Arena.unity")
 [display]
 window/size/viewport_width=1152

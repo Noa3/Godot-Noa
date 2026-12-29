@@ -1,7 +1,8 @@
 extends SceneTree
 ## Runs the tests without a window, for build servers:
 ##   godot --headless --path <project> -s res://addons/test_framework/cli.gd -- --dir=res://tests [--junit=user://results.xml] [--filter=text]
-## Prints one line per test and a summary; the exit code is 1 if a test failed (or a script could not be loaded), else 0.
+## Searches the folder and its subfolders. Prints one line per test and a summary. Exit code: 1 if a test failed (or a script could not be loaded),
+## 2 if no test was found, else 0.
 
 
 func _init() -> void:
@@ -26,6 +27,10 @@ func _run(dir: String, junit: String, filter: String) -> void:
 	var results := await runner.run_directory(dir, root)
 	var s := TestRunner.summary(results)
 	print("Tests: %d, passed: %d, failed: %d, skipped: %d" % [s["total"], s["passed"], s["failed"], s["skipped"]])
+	if s["total"] == 0:
+		printerr("No tests found in %s (looking for test_*.gd or *_test.gd in the folder and its subfolders, with test_ methods)." % dir)
+		quit(2)
+		return
 	if not junit.is_empty():
 		var f := FileAccess.open(junit, FileAccess.WRITE)
 		if f:

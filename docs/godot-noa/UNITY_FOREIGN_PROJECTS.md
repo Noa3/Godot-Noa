@@ -13,7 +13,23 @@ stored in this repository; only names, licences and numbers are below.
 | ML-Agents `Project` (+ package sources) | Apache-2.0 | 228 | 35 | 115 (28) | 25/25 | loads, 120 frames, no exception |
 | open-project-1 `UOP1_Project` | Apache-2.0 (code) | 275 | 11 | 213 (60) | 50/50 | loads, 120 frames, no exception |
 
-"Before" is the compatibility layer of the previous branch with whole-script exclusion, "after" is this
+Second round (compatibility API batch 2: Mesh, Texture2D, Scene/SceneManager, NavMesh, Playables, Joint stubs, Input KeyCodes,
+GUI/GUILayout, JsonUtility, UnityWebRequest stub, and more), runtime scripts that compile, measured the same way:
+
+| Project | Runtime scripts | Compiling, round 1 (without disabled statements) | Compiling, round 2 (without disabled statements) | Disabled lines, 1 -> 2 | Scenes imported | Main scene |
+|---|---|---|---|---|---|---|
+| Mirror | 397 | 316 (245) | 339 (302) | 503 -> 278 | 45/45 | loads, 120 frames |
+| open-project-1 `UOP1_Project` | 275 | 213 (153) | 218 (166) | 418 -> 391 | 50/50 | loads, 120 frames |
+| ML-Agents `Project` | 228 | 115 (87) | 125 (98) | 301 -> 304 | 25/25 | loads, 120 frames |
+
+The project file defines only platform symbols (`UNITY_STANDALONE`, `UNITY_STANDALONE_LINUX`, `ENABLE_MONO`,
+`UNITY_ASSERTIONS`), no `UNITY_x_y_OR_NEWER` and no `UNITY_EDITOR`. Defining the version symbols was measured and costs
+Mirror 126 of its 397 scripts (213 compile instead of 339): the code behind them uses the newest Unity APIs, while the
+branches for older Unity use APIs the compatibility layer has.
+`measure.py` needs the project setting `unity_import/source_unity_version`, which it now writes; without it the importers
+stay off (plain Godot project).
+
+"Before" in the first table is the compatibility layer of the previous branch with whole-script exclusion, "after" is this
 branch; both count the same set of runtime scripts (Editor folders, Editor-only asmdefs and test code
 are left out in both). The headless build has no renderer, so "loads" means the main scene is instantiated
 and runs 120 frames (`check_scene.gd`); script exceptions are counted from the log.

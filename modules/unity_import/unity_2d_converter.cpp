@@ -42,6 +42,8 @@
 #include "scene/2d/audio_stream_player_2d.h"
 #include "scene/2d/camera_2d.h"
 #include "scene/2d/physics/collision_object_2d.h"
+#include "scene/2d/physics/physics_body_2d.h"
+#include "scene/2d/physics/rigid_body_2d.h"
 #include "scene/2d/sprite_2d.h"
 #include "scene/3d/audio_stream_player_3d.h"
 #include "scene/3d/camera_3d.h"
@@ -64,7 +66,7 @@ static const char *STASH_META = "_unity_2d";
 
 bool Unity2DConverter::is_2d_component(const UnityYAML::Document &p_component) {
 	const String &t = p_component.type_name;
-	return t == "Animator" || t == "SpriteRenderer" || t == "Tilemap" || t == "TilemapRenderer" || t == "TilemapCollider2D" || t == "Grid" || UnityPhysicsConverter::is_handled_2d_class(p_component.class_id);
+	return t == "Animator" || t == "SpriteRenderer" || t == "Tilemap" || t == "TilemapRenderer" || t == "TilemapCollider2D" || t == "Grid" || UnityPhysicsConverter::is_joint_2d(t) || UnityPhysicsConverter::is_handled_2d_class(p_component.class_id);
 }
 
 void Unity2DConverter::stash(Node3D *p_node, const UnityYAML::Document &p_component, int p_layer) {
@@ -272,6 +274,12 @@ struct Ctx {
 		Node2D *body = nullptr; // The Rigidbody2D node it has to be attached to.
 	};
 	Vector<PendingShape> pending_shapes;
+	HashMap<int64_t, Node2D *> bodies; // Rigidbody2D component file id to the body node.
+	struct PendingJoint {
+		UnityPhysicsConverter::Joint2DInfo info;
+		Node2D *owner = nullptr;
+	};
+	Vector<PendingJoint> joints;
 	struct PendingAnimator {
 		Node2D *node = nullptr;
 		Dictionary data;
@@ -763,10 +771,17 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	const UnityYAML::Document *animator = nullptr;
 	bool composite = false;
 	Vector<const UnityYAML::Document *> sprites;
+	Vector<const UnityYAML::Document *> joint_docs;
+	int64_t body_file_id = 0;
 	for (int i = 0; i < docs.size(); i++) {
 		const UnityYAML::Document *d = &docs[i];
-		if (UnityPhysicsConverter::is_handled_2d_class(d->class_id)) {
+		if (UnityPhysicsConverter::is_joint_2d(d->type_name)) {
+			joint_docs.push_back(d);
+		} else if (UnityPhysicsConverter::is_handled_2d_class(d->class_id)) {
 			phys.push_back(d);
+			if (d->class_id == UnityPhysicsConverter::CLASS_RIGIDBODY_2D) {
+				body_file_id = d->file_id;
+			}
 			composite = composite || d->class_id == UnityPhysicsConverter::CLASS_COMPOSITE_COLLIDER_2D;
 		} else if (d->type_name == "Grid") {
 			grid = d;
@@ -855,6 +870,25 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 		}
 	}
 	Node2D *body_for_children = is_body && Object::cast_to<CollisionObject2D>(go) ? go : p_body_ancestor;
+	if (is_body && body_file_id != 0) {
+		p_ctx.bodies[body_file_id] = go;
+	}
+	for (const UnityYAML::Document *jd : joint_docs) {
+		if (!Object::cast_to<PhysicsBody2D>(go)) {
+			p_ctx.host->warn(jd->type_name + " on '" + String(p_node->get_name()) + "' needs a Rigidbody2D on the same object; skipped.");
+			continue;
+		}
+		Ctx::PendingJoint pj;
+		const Vector2 anchor_scale = child_bake != Transform2D() ? Vector2(cx.length(), cy.length()) : Vector2(1, 1);
+		if (!p_ctx.physics->convert_joint_2d(*jd, anchor_scale, UnityPhysicsConverter::Space2D(), pj.info)) {
+			continue;
+		}
+		pj.owner = go;
+		for (Node2D *n : pj.info.nodes) {
+			go->add_child(n, true);
+		}
+		p_ctx.joints.push_back(pj);
+	}
 
 	if (animator) {
 		Ctx::PendingAnimator pa;
@@ -937,6 +971,14 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 		} else {
 			memdelete(ps.shape);
 		}
+	}
+	// Joints last: they need the bodies they connect to.
+	for (const Ctx::PendingJoint &pj : ctx.joints) {
+		Node2D *connected = nullptr;
+		if (Node2D **n = ctx.bodies.getptr(pj.info.connected_body)) {
+			connected = *n;
+		}
+		ctx.physics->finish_joint_2d(pj.info, pj.owner, connected, _global_of(pj.owner), connected ? _global_of(connected) : Transform2D());
 	}
 	return root;
 }

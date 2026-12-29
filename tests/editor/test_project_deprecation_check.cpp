@@ -124,6 +124,62 @@ TEST_CASE("[ProjectDeprecationCheck] Scripts and scenes with a made-up member li
 	}
 }
 
+TEST_CASE("[ProjectDeprecationCheck] Names without a dot are resolved against the base class of the script") {
+	const String dir = TestUtils::get_temp_path("deprecation_check_bare");
+	_write_file(dir.path_join("f.gd"), "extends Control\nfunc _ready():\n\tauto_translate = false\n\tprint(NOTIFICATION_MOVED_IN_PARENT)\n\told_signal.connect(_ready)\n");
+	_write_file(dir.path_join("base.gd"), "class_name BareBase extends Node\n");
+	_write_file(dir.path_join("i.gd"), "extends BareBase\nfunc _ready():\n\tchain_prop = 1\n");
+	_write_file(dir.path_join("j.gd"), "extends \"res://base.gd\"\nfunc _ready():\n\tpath_prop = 1\n");
+	_write_file(dir.path_join("g.gd"), "extends Control\nvar shadowed_prop = 1\nfunc _ready(old_param):\n\tshadowed_prop = 2\n\tprint(param_prop)\n\tprint(old_param)\n");
+	_write_file(dir.path_join("k.gd"), "extends Node\nfunc _ready():\n\tprint(\"quoted_prop\") # quoted_prop\n\tvar text = \"\"\"\nquoted_prop\n\"\"\"\n");
+	_write_file(dir.path_join("l.gd"), "extends RefCounted\nvar x = unrelated_prop\n");
+	_write_file(dir.path_join("m.cs"), "using Godot;\npublic partial class M : Control {\n\tvoid F() { CsProp = 1; }\n}\n");
+	_write_file(dir.path_join("n.cs"), "using Godot;\npublic partial class N : Control {\n\tbool CsPropOwn;\n\tvoid F() { CsPropOwn = true; }\n}\n");
+	_write_file(dir.path_join("p.gd"), "extends Node\nfunc old_virtual():\n\tpass\n");
+	_write_file(dir.path_join("o.gd"), "class Inner extends Node:\n\tpass\nvar x = inner_only_prop\n");
+
+	Vector<ProjectDeprecationCheck::Member> members;
+	members.push_back({ "Node", "auto_translate", "property", "" });
+	members.push_back({ "Node", "NOTIFICATION_MOVED_IN_PARENT", "constant", "" });
+	members.push_back({ "Node", "old_signal", "signal", "" });
+	members.push_back({ "Node", "chain_prop", "property", "" });
+	members.push_back({ "Node", "path_prop", "property", "" });
+	members.push_back({ "Node", "shadowed_prop", "property", "" });
+	members.push_back({ "Node", "param_prop", "property", "" });
+	members.push_back({ "Node", "quoted_prop", "property", "" });
+	members.push_back({ "Node", "unrelated_prop", "property", "" });
+	members.push_back({ "Node", "cs_prop", "property", "" });
+	members.push_back({ "Node", "cs_prop_own", "property", "" });
+	members.push_back({ "Node", "inner_only_prop", "property", "" });
+	members.push_back({ "Node", "old_virtual", "method", "" });
+
+	ProjectDeprecationCheck::Input input;
+	input.project_path = dir;
+	input.scripts = { "f.gd", "base.gd", "i.gd", "j.gd", "g.gd", "k.gd", "l.gd", "m.cs", "n.cs", "o.gd", "p.gd" };
+	Vector<ProjectCompatCheck::Finding> findings;
+	ProjectDeprecationCheck::check(input, members, findings);
+
+	CHECK(_has_text(findings, "Node.auto_translate (property) is deprecated and may be used in f.gd:3"));
+	CHECK(_has_text(findings, "Node.NOTIFICATION_MOVED_IN_PARENT (constant) is deprecated and may be used in f.gd:4"));
+	CHECK(_has_text(findings, "Node.old_signal (signal) is deprecated and may be used in f.gd:5"));
+	// A chain of the project's own classes, by class_name and by path, ends at Node.
+	CHECK(_has_text(findings, "Node.chain_prop (property) is deprecated and may be used in i.gd:3"));
+	CHECK(_has_text(findings, "Node.path_prop (property) is deprecated and may be used in j.gd:3"));
+	// C#: a bare PascalCase name in a class that derives from Control.
+	CHECK(_has_text(findings, "Node.cs_prop (property) is deprecated and may be used in m.cs:3"));
+	// Defining a deprecated virtual method is a use of it.
+	CHECK(_has_text(findings, "Node.old_virtual (method) is deprecated and may be used in p.gd:2"));
+	// Not reported: declared in the script itself, in strings and comments, in a class that does not derive from Node,
+	// in an inner class (not the script's own base), and a C# member that the class declares.
+	CHECK_FALSE(_has_text(findings, "shadowed_prop"));
+	CHECK_FALSE(_has_text(findings, "quoted_prop"));
+	CHECK_FALSE(_has_text(findings, "unrelated_prop"));
+	CHECK_FALSE(_has_text(findings, "cs_prop_own"));
+	CHECK_FALSE(_has_text(findings, "inner_only_prop"));
+	// param_prop was neither declared nor used outside g.gd's print: it is used there, so it is reported once.
+	CHECK(_has_text(findings, "Node.param_prop (property) is deprecated and may be used in g.gd:5"));
+}
+
 TEST_CASE("[ProjectDeprecationCheck] Check Compatibility reports a deprecated property of the real class reference") {
 	const String dir = TestUtils::get_temp_path("deprecation_check_project");
 	_write_file(dir.path_join("project.godot"), "config_version=5\n");

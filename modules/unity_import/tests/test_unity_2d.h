@@ -43,6 +43,9 @@
 #include "core/os/os.h"
 #include "scene/2d/camera_2d.h"
 #include "scene/2d/physics/collision_shape_2d.h"
+#include "scene/2d/physics/joints/damped_spring_joint_2d.h"
+#include "scene/2d/physics/joints/groove_joint_2d.h"
+#include "scene/2d/physics/joints/pin_joint_2d.h"
 #include "scene/2d/physics/rigid_body_2d.h"
 #include "scene/2d/sprite_2d.h"
 #include "scene/gui/nine_patch_rect.h"
@@ -160,6 +163,64 @@ TEST_CASE("[SceneTree][Unity2D] Sprites, rigidbody, camera and sorting in a 2D s
 	REQUIRE(cam != nullptr);
 	const real_t view_h = GLOBAL_GET("display/window/size/viewport_height");
 	CHECK(cam->get_zoom().x == doctest::Approx(view_h / 1000.0));
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D] Joints become pin, spring and groove joints") {
+	prepare_sprite_sheet();
+	write_text("user://unity2d_test/Joints.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "A", "  - component: {fileID: 11}\n  - component: {fileID: 13}\n  - component: {fileID: 15}\n  - component: {fileID: 16}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!50 &13\nRigidbody2D:\n  m_GameObject: {fileID: 10}\n  m_BodyType: 0\n  m_Mass: 1\n"
+					"--- !u!76 &15\nHingeJoint2D:\n  m_GameObject: {fileID: 10}\n  m_ConnectedRigidBody: {fileID: 23}\n  m_EnableCollision: 0\n  m_Anchor: {x: 1, y: 0}\n  m_ConnectedAnchor: {x: -2, y: 0}\n"
+					"  m_UseMotor: 1\n  m_Motor:\n    m_MotorSpeed: 90\n    m_MaximumMotorForce: 10000\n  m_UseLimits: 1\n  m_AngleLimits:\n    m_LowerAngle: -30\n    m_UpperAngle: 45\n"
+					"--- !u!78 &16\nSliderJoint2D:\n  m_GameObject: {fileID: 10}\n  m_Anchor: {x: 0, y: 0}\n  m_Angle: 0\n  m_UseLimits: 1\n  m_TranslationLimits:\n    m_LowerTranslation: -1\n    m_UpperTranslation: 3\n" +
+					go_doc(20, "B", "  - component: {fileID: 21}\n  - component: {fileID: 23}\n  - component: {fileID: 25}\n") +
+					transform_doc(21, 20, "{x: 3, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!50 &23\nRigidbody2D:\n  m_GameObject: {fileID: 20}\n  m_BodyType: 0\n  m_Mass: 1\n"
+					"--- !u!73 &25\nSpringJoint2D:\n  m_GameObject: {fileID: 20}\n  m_ConnectedRigidBody: {fileID: 13}\n  m_Anchor: {x: 0, y: 0}\n  m_ConnectedAnchor: {x: 0, y: 0}\n  m_Distance: 2\n  m_Frequency: 2\n  m_DampingRatio: 0.5\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Joints.unity", warnings);
+	REQUIRE(root != nullptr);
+	RigidBody2D *a = Object::cast_to<RigidBody2D>(root->find_child("A", true, false));
+	RigidBody2D *b = Object::cast_to<RigidBody2D>(root->find_child("B", true, false));
+	REQUIRE(a != nullptr);
+	REQUIRE(b != nullptr);
+
+	PinJoint2D *hinge = Object::cast_to<PinJoint2D>(a->find_child("HingeJoint2D", false, false));
+	REQUIRE(hinge != nullptr);
+	CHECK(hinge->get_position().is_equal_approx(Vector2(100, 0)));
+	CHECK(hinge->get_node(hinge->get_node_a()) == a);
+	CHECK(hinge->get_node(hinge->get_node_b()) == b);
+	CHECK(hinge->get_exclude_nodes_from_collision());
+	// Unity turns counter-clockwise, Godot clockwise: the limits swap and change sign.
+	CHECK(hinge->is_angular_limit_enabled());
+	CHECK(hinge->get_angular_limit_lower() == doctest::Approx(-Math::deg_to_rad(45.0)));
+	CHECK(hinge->get_angular_limit_upper() == doctest::Approx(Math::deg_to_rad(30.0)));
+	CHECK(hinge->is_motor_enabled());
+	CHECK(hinge->get_motor_target_velocity() == doctest::Approx(-Math::PI / 2));
+
+	DampedSpringJoint2D *spring = Object::cast_to<DampedSpringJoint2D>(b->find_child("SpringJoint2D", false, false));
+	REQUIRE(spring != nullptr);
+	CHECK(spring->get_node(spring->get_node_b()) == a);
+	CHECK(spring->get_length() == doctest::Approx(300.0)); // The bodies are 3 units apart.
+	CHECK(spring->get_rest_length() == doctest::Approx(200.0)); // Unity's distance.
+	const double omega = Math::TAU * 2.0;
+	CHECK(spring->get_stiffness() == doctest::Approx(0.5 * omega * omega)); // Reduced mass of two 1 kg bodies.
+	CHECK(spring->get_damping() == doctest::Approx(2.0 * 0.5 * 0.5 * omega));
+	// The spring's y axis points from anchor A (body B) to anchor B (body A): to the left, -x.
+	CHECK(Vector2(0, 1).rotated(spring->get_rotation()).is_equal_approx(Vector2(-1, 0)));
+
+	GrooveJoint2D *groove = Object::cast_to<GrooveJoint2D>(a->find_child("SliderJoint2D", false, false));
+	REQUIRE(groove != nullptr);
+	CHECK(groove->get_length() == doctest::Approx(400.0));
+	CHECK(groove->get_initial_offset() == doctest::Approx(100.0));
+	CHECK(groove->get_node(groove->get_node_b()) == a);
+	CHECK(Vector2(0, 1).rotated(groove->get_rotation()).is_equal_approx(Vector2(1, 0)));
+	// The groove starts one unit left of the anchor.
+	CHECK(groove->get_position().is_equal_approx(Vector2(-100, 0)));
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 }

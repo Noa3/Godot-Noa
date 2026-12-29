@@ -51,10 +51,13 @@ public:
 	static bool is_prefab_node(Object *p_object);
 	// True when "Apply to Prefab" can write p_property of p_node back into the source scene.
 	static bool can_apply_to_prefab(Node *p_node, const StringName &p_property);
-	// Applies the current value of p_property of the instance root p_node to its source scene, as one undoable action.
+	// The scene file that defines p_node and the path of the node inside it ("." for the root of an instance), found for the
+	// root of an instance as well as for its children (Editable Children). Empty path when there is none.
+	static String get_source_scene(Node *p_node, NodePath &r_node_path);
+	// Applies the current value of p_property of p_node to its source scene, as one undoable action.
 	// Returns an error text, empty on success.
 	static String apply_to_prefab(Node *p_node, const StringName &p_property);
 
-	// Writes p_to into the source scene file p_path. Open instances that still showed p_from follow, except p_skip_node.
-	void write_value(const String &p_path, const StringName &p_property, const Variant &p_from, const Variant &p_to, ObjectID p_skip_node);
+	// Writes p_to into the node p_node_path of the source scene file p_path. Open instances that still showed p_from follow, except p_skip_node.
+	void write_value(const String &p_path, const NodePath &p_node_path, const StringName &p_property, const Variant &p_from, const Variant &p_to, ObjectID p_skip_node);
 };

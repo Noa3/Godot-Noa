@@ -6538,3 +6538,11 @@ msgstr ""
 msgid "up to %s less"
 msgstr ""
 
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "This node does not belong to a prefab."
+msgstr ""
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "The node '%s' does not exist in the prefab '%s' (anymore)."
+msgstr ""

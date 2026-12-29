@@ -32,7 +32,7 @@ Playthrough="*res://Playthrough.cs"
 [dotnet]
 project/assembly_name="Platformer"
 [unity_import]
-source_unity_version="6000.0.0f1"
+source_unity_version="2022.3.10f1"
 build_scenes=PackedStringArray("res://Assets/Scenes/Menu.unity", "res://Assets/Scenes/Level.unity")
 [display]
 window/size/viewport_width=1152

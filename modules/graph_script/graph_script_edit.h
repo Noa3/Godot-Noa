@@ -105,7 +105,7 @@ public:
 		ADDITION_FUNCTION,
 		ADDITION_MEMBER,
 	};
-	static bool check_change(const String &p_source, const GraphScriptChange &p_change, String &r_new_source, String &r_error, Addition p_addition = ADDITION_NONE, const String &p_added_name = String());
+	static bool check_change(const String &p_source, const GraphScriptChange &p_change, String &r_new_source, String &r_error, Addition p_addition = ADDITION_NONE, const String &p_added_name = String(), int p_allowed_new_errors = 0);
 
 	// Creating new script members from the graph. Each is one text change that is checked with
 	// check_change(..., ADDITION_FUNCTION / ADDITION_MEMBER, name).
@@ -117,6 +117,16 @@ public:
 	// A new variable goes after the last variable at the top of the script (or after
 	// `extends`). p_type and p_value are optional; p_exported adds `@export`.
 	static bool plan_add_variable(const String &p_source, const String &p_name, const String &p_type, const String &p_value, bool p_exported, GraphScriptChange &r_change, String &r_error);
+	// A new signal goes after the last signal (else after `extends`), a new constant after the
+	// last constant (else after the last signal or enum). Both are checked with ADDITION_MEMBER.
+	static bool plan_add_signal(const String &p_source, const String &p_name, const String &p_parameters, GraphScriptChange &r_change, String &r_error);
+	static bool plan_add_constant(const String &p_source, const String &p_name, const String &p_type, const String &p_value, GraphScriptChange &r_change, String &r_error);
+	// A new parameter at the end of the parameter list of an existing function. A parameter
+	// without a default value breaks the calls of the function in this script: they are not
+	// changed, r_broken_calls says how many there are and r_call_lines (1-based) where. Pass
+	// r_broken_calls to check_change as p_allowed_new_errors so the type check accepts exactly
+	// these errors and no others. Calls from other scripts cannot be found.
+	static bool plan_add_parameter(const String &p_source, const GraphScriptFunction &p_function, const String &p_name, const String &p_type, const String &p_default, GraphScriptChange &r_change, int &r_broken_calls, Vector<int> &r_call_lines, String &r_error);
 
 	static String get_indent_unit(const String &p_source);
 	static String wrap_if_needed(const String &p_expression);

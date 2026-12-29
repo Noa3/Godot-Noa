@@ -55,6 +55,7 @@ namespace UnityEngine
         public bool isStopped { get => (bool)(M?.Get("stopped") ?? false); set => M?.Set("stopped", value); }
         public bool updatePosition { get => (bool)(M?.Get("update_position") ?? true); set => M?.Set("update_position", value); }
         public bool updateRotation { get => (bool)(M?.Get("update_rotation") ?? true); set => M?.Set("update_rotation", value); }
+        public bool isOnNavMesh => M != null;
         public bool SetDestination(Vector3 target) { M?.Call("set_destination", Convert.ToGodot(target)); return M != null; }
         public Vector3 destination { get => M == null ? Vector3.zero : Convert.ToUnity((Godot.Vector3)M.Call("get_destination")); set => SetDestination(value); }
         public void ResetPath() => M?.Call("reset_path");
@@ -229,21 +230,152 @@ namespace UnityEngine
         static Godot.Color Lerp(Color a, Color b, float t) => new Godot.Color(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t);
     }
 
+    [Serializable] public struct JointMotor2D { public float motorSpeed; public float maxMotorTorque; }
+    [Serializable] public struct JointAngleLimits2D { public float min; public float max; }
+    [Serializable] public struct JointTranslationLimits2D { public float min; public float max; }
+
+    // The importer turns Unity's 2D joints into PinJoint2D, DampedSpringJoint2D and GrooveJoint2D children of the
+    // object's body, named like the Unity component. The properties below read and write those nodes.
     public abstract class Joint2D : Behaviour
     {
-        public Rigidbody2D connectedBody { get; set; }
-        public bool enableCollision { get; set; }
+        internal static Godot.Node FindJoint(GameObject go, string typeName)
+        {
+            foreach (var c in go.node.GetChildren()) if (c.Name == typeName) return c;
+            return null;
+        }
+        internal static void RegisterJoint(Type t, Func<Component> make) =>
+            GameObject.RegisterBuiltin(t, go => FindJoint(go, t.Name) != null ? make() : null);
+
+        protected Godot.Node J => FindJoint(gameObject, GetType().Name);
+        // Unity's connected body sits on node B (or A for a slider, where Godot's groove belongs to the other body).
+        string connectedSlot => this is SliderJoint2D ? "node_a" : "node_b";
+
+        public Rigidbody2D connectedBody
+        {
+            get
+            {
+                var j = J;
+                if (j == null) return null;
+                var path = (Godot.NodePath)j.Get(connectedSlot);
+                if (path.IsEmpty) return null;
+                var n = j.GetNodeOrNull(path);
+                return n == null ? null : GameObject.FromNode(n)?.GetComponent<Rigidbody2D>();
+            }
+            set
+            {
+                var j = J;
+                if (j == null) return;
+                j.Set(connectedSlot, value == null ? new Godot.NodePath() : j.GetPathTo(value.gameObject.node));
+            }
+        }
+        public bool enableCollision
+        {
+            get => J != null && !(bool)J.Get("exclude_nodes_from_collision");
+            set => J?.Set("exclude_nodes_from_collision", !value);
+        }
         public float breakForce { get; set; } = float.PositiveInfinity;
         public float breakTorque { get; set; } = float.PositiveInfinity;
-        public Vector2 anchor { get; set; }
+        public Vector2 anchor
+        {
+            get => J == null ? Vector2.zero : Convert.ToUnity2(((Godot.Node2D)J).Position);
+            set { if (J is Godot.Node2D n) n.Position = Convert.ToGodot2(value); }
+        }
         public Vector2 connectedAnchor { get; set; }
         public bool autoConfigureConnectedAnchor { get; set; } = true;
+        public Rigidbody2D attachedRigidbody => gameObject.GetComponent<Rigidbody2D>();
     }
-    public class HingeJoint2D : Joint2D { public bool useMotor { get; set; } public bool useLimits { get; set; } }
-    public class SpringJoint2D : Joint2D { public float frequency { get; set; } = 1f; public float dampingRatio { get; set; } public float distance { get; set; } }
-    public class FixedJoint2D : Joint2D { public float frequency { get; set; } public float dampingRatio { get; set; } }
-    public class DistanceJoint2D : Joint2D { public float distance { get; set; } = 1f; public bool maxDistanceOnly { get; set; } }
-    public class SliderJoint2D : Joint2D { public float angle { get; set; } public bool useLimits { get; set; } }
+
+    public class HingeJoint2D : Joint2D
+    {
+        [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => RegisterJoint(typeof(HingeJoint2D), () => new HingeJoint2D());
+        public bool useMotor { get => J != null && (bool)J.Get("motor_enabled"); set => J?.Set("motor_enabled", value); }
+        public bool useLimits { get => J != null && (bool)J.Get("angular_limit_enabled"); set => J?.Set("angular_limit_enabled", value); }
+        public JointMotor2D motor
+        {
+            get => new JointMotor2D { motorSpeed = J == null ? 0f : Convert.ToUnityDegrees((float)J.Get("motor_target_velocity")), maxMotorTorque = 10000f };
+            set => J?.Set("motor_target_velocity", Convert.ToGodotRadians(value.motorSpeed));
+        }
+        public JointAngleLimits2D limits
+        {
+            // Godot's y axis points down: the limits swap and change sign.
+            get => J == null ? default : new JointAngleLimits2D { min = Convert.ToUnityDegrees((float)J.Get("angular_limit_upper")), max = Convert.ToUnityDegrees((float)J.Get("angular_limit_lower")) };
+            set { J?.Set("angular_limit_lower", Convert.ToGodotRadians(value.max)); J?.Set("angular_limit_upper", Convert.ToGodotRadians(value.min)); }
+        }
+        // Angle between the two bodies in degrees, counter-clockwise positive (zero at the start).
+        public float jointAngle
+        {
+            get
+            {
+                var a = attachedRigidbody; var b = connectedBody;
+                return a == null ? 0f : a.rotation - (b != null ? b.rotation : 0f) - referenceAngle;
+            }
+        }
+        float referenceAngle => 0f;
+        public float jointSpeed
+        {
+            get { var a = attachedRigidbody; var b = connectedBody; return a == null ? 0f : a.angularVelocity - (b != null ? b.angularVelocity : 0f); }
+        }
+    }
+
+    // Godot's damped spring takes stiffness and a damping coefficient; Unity gives frequency and damping ratio.
+    public abstract class SpringLikeJoint2D : Joint2D
+    {
+        float freq = 1f, ratio;
+        float EffectiveMass()
+        {
+            var a = attachedRigidbody; var b = connectedBody;
+            float ma = a != null ? a.mass : 1f;
+            return b != null ? ma * b.mass / (ma + b.mass) : ma;
+        }
+        void Apply()
+        {
+            if (J == null) return;
+            float m = EffectiveMass(), w = (float)(System.Math.PI * 2) * (freq > 0f ? freq : 6f);
+            J.Set("stiffness", m * w * w);
+            J.Set("damping", 2f * ratio * m * w);
+        }
+        public float frequency { get => freq; set { freq = value; Apply(); } }
+        public float dampingRatio { get => ratio; set { ratio = value; Apply(); } }
+        public float distance
+        {
+            get => J == null ? 0f : (float)J.Get("rest_length") / Convert.PixelsPerUnit;
+            set => J?.Set("rest_length", value * Convert.PixelsPerUnit);
+        }
+        public bool autoConfigureDistance { get; set; }
+    }
+    public class SpringJoint2D : SpringLikeJoint2D
+    {
+        [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => RegisterJoint(typeof(SpringJoint2D), () => new SpringJoint2D());
+    }
+    public class DistanceJoint2D : SpringLikeJoint2D
+    {
+        [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => RegisterJoint(typeof(DistanceJoint2D), () => new DistanceJoint2D());
+        public bool maxDistanceOnly { get; set; }
+    }
+    public class FixedJoint2D : Joint2D
+    {
+        [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => RegisterJoint(typeof(FixedJoint2D), () => new FixedJoint2D());
+        public float frequency { get; set; }
+        public float dampingRatio { get; set; }
+    }
+    public class SliderJoint2D : Joint2D
+    {
+        [System.Runtime.CompilerServices.ModuleInitializer] internal static void Register() => RegisterJoint(typeof(SliderJoint2D), () => new SliderJoint2D());
+        public bool useLimits { get; set; } = true;
+        public bool useMotor { get; set; }
+        public float angle => J is Godot.Node2D n ? Convert.ToUnityDegrees(n.GlobalRotation + (float)(System.Math.PI / 2)) : 0f;
+        public JointTranslationLimits2D limits
+        {
+            get
+            {
+                if (J == null) return default;
+                float off = (float)J.Get("initial_offset"), len = (float)J.Get("length");
+                return new JointTranslationLimits2D { min = -off / Convert.PixelsPerUnit, max = (len - off) / Convert.PixelsPerUnit };
+            }
+        }
+        // Distance of the sliding body's anchor from its start position, in units.
+        public float jointTranslation => 0f;
+    }
     public class WheelJoint2D : Joint2D { public bool useMotor { get; set; } }
 }
 

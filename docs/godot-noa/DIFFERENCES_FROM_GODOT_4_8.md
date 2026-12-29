@@ -11,7 +11,7 @@ The root `README.md` is a separate, later piece of work. This page is the detail
 1. **Upstream's own 4.9-dev work.** It is not ours and is not listed here. Look at upstream's changelog for it. Everything that is already in 4.8 (for example `Trail3D`, texture streaming, the `net10.0` / C# 14 move) is upstream's too.
 2. **GodotN's work**, which is what this page lists. A few entries are ported upstream pull requests or third-party code, and they say so.
 
-**What counts as "available".** Only what is merged into `master` of `Noa3/Godot-Noa` at the time of writing (head `898acd7cca`, 2026-12-28) is listed in the main sections. Work that is still in an open pull request is only named in [In testing](#in-testing-not-in-master-yet). Merged does not mean tested on every platform, see [Known limits](#known-limits).
+**What counts as "available".** Only what is merged into `master` of `Noa3/Godot-Noa` at the time of writing (head `79330e2ff7`, 2026-12-29) is listed in the main sections. Work that is still in an open pull request is only named in [In testing](#in-testing-not-in-master-yet). Merged does not mean tested on every platform, see [Known limits](#known-limits).
 
 **Status tags**
 
@@ -234,6 +234,7 @@ Everything here changes only the exported copy, never the project files.
 - **Compress Files** (**option**, off). Lossless Zstandard compression inside the `.pck`, only for files that shrink by at least 10 %. Measured savings (author's PC, Zstd 3 / 19): 2 % / ~3 % for a small 3D demo, 37 % for a platformer, 26 % / 36 % for a texture-heavy demo, 75 % / 76 % for a pack of lightmaps. [PCK_COMPRESSION.md](PCK_COMPRESSION.md)
 - **Lower texture resolution** (**option**). Per export preset (Original, Half, Quarter, Eighth) and per texture in the Import dock. The texture still reports its original size, so 2D drawing is unchanged. [TEXTURE_SCALE.md](TEXTURE_SCALE.md)
 - **Export size report** (**default**). The export log names the ten biggest files and the size per file type. [EXPORT_BIGGEST_FILES.md](EXPORT_BIGGEST_FILES.md)
+- **Build Size Inspector** (**default**, only reads). A window (and `--inspect-build`, and the MCP tool `inspect_build`) that opens a finished `.pck`, `.zip`, `.apk` or program and lists every file with its size in the build, before and after compression, source file, what uses it, files stored twice, and advice naming the export option or import setting that would help. [BUILD_INSPECTOR.md](BUILD_INSPECTOR.md)
 - **Precompiled scripts** (**option**, off). GDScript is stored as compiled functions in the export. [precompiled-scripts.md](precompiled-scripts.md)
 - **Dedicated server export** (**option**). Besides the upstream placeholders, sounds become silent clips of the same length, `server_only` folders stay out of the game, and `server.cfg`, start scripts, a systemd unit and a `Dockerfile` are written next to the program. [SERVER_EXPORT.md](SERVER_EXPORT.md)
 - **Web.** The web template link was fixed for builds without a rendering device (PR #459).
@@ -323,6 +324,25 @@ A third tested bundle (#769). On the Linux PC the suite passed 2619/2619 and the
 - **Start-up and shaders.** An editor shader cache that ships next to the binary, with a script that fills it (**option**, #751).
 - **Smoke clouds** (#744): rough outline, floor layer, cloud shadow, no dither pattern.
 - **Export.** Optional integrity check of a separate `.pck` at game start (**option**, off by default, #758). It detects accidental or crude changes; it is not copy protection, because anyone who patches the stored hash as well gets past it.
+
+## Merged on 2026-12-29 (test bundle 65)
+
+A fourth tested bundle (#786; Linux PC suite 2624/2624, cloud mono suite 2628/2629 with only the container's IPv6 lookup case failing, `scu_build=yes` editor build and Linux export template checked in the cloud). The "find double editors" part of #766 has not been tried with a real double-precision build.
+
+- **Unity import.** The importers stay off in an ordinary Godot project and say so once, with an offer to turn them on (#748, #759). Object references set by prefab instances are kept (#761), 2D joints become Godot joints and work from C# (#756), the C# Input layer handles by-name keys, `anyKeyDown`, scroll delta and joystick names (#755), and API batch 2 adds platform symbols, checked on three public Unity projects (#762).
+- **Build protection** (**option**). Local names (variables, parameters, loop variables) can be renamed on export; local names are never reachable by a string, so no exclusion list is needed (#760). The same file now documents why renaming private functions was deliberately not built.
+- **Packages and editor.** Test Framework as an optional **package** (#425). Check Compatibility also finds deprecated names that have no dot in front (#767). The project manager finds an editor named `<name>-double` as well as `<name>.double` (#766).
+- **Benchmarks.** The physics/render benchmark timeout scales with the number of bodies (#764).
+
+## Merged on 2026-12-29 (test bundle 66)
+
+A fifth tested bundle (#797; Linux PC suite 2636/2636, cloud mono suite 2640/2641 with only the container's IPv6 lookup case failing, Unity test projects and Linux export template checked in the cloud). Open points: far impostors in the Compatibility renderer still draw nothing on NVIDIA in one test (#775), and the smoke vsync change was not measured.
+
+- **Lighting.** BBLight probes that hit a surface now include area lights in their direct shading (an earlier head of #669; a newer head is still in testing).
+- **Build tools.** Build Size Inspector for exported builds (#778). Build protection can strip symbols from GDExtension libraries on export (#774, earlier head; step 5).
+- **Editor.** Visual script shows signals, constants, parameters and inherited members (#773). The texture upscale tool's FileSystem context menu entry works again (#776). German editor texts, round 3 (#772). Smoke measurement uses vsync settings (`smoke-measure-vsync`).
+- **LOD Kit 1.1.1.** Impostors are drawn in the Compatibility renderer (#775); see the open point above.
+- **Licence.** The Noa-Compression copy's licence is settled (#777).
 
 ## Known limits
 

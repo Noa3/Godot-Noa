@@ -30,13 +30,16 @@
 
 #include "graph_script_nodes.h"
 
+#include "graph_script_class_members.h"
 #include "graph_script_reader.h"
 
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
+#include "core/string/translation_server.h"
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 
 #include "modules/gdscript/gdscript_parser.h"
 
@@ -285,6 +288,73 @@ void GraphScriptNodes::read_functions(const String &p_source, const String &p_pr
 		entry.signature = signature;
 		entry.code = p_prefix + name + "(" + arguments + ")";
 		r_entries.push_back(entry);
+	}
+}
+
+void GraphScriptNodes::read_variables(const String &p_source, const String &p_prefix, const String &p_category, Vector<GraphScriptNodeEntry> &r_entries) {
+	GP parser;
+	parser.parse(p_source, "res://graph_script_nodes.gd", false);
+	const GP::ClassNode *root = parser.get_tree();
+	if (!root) {
+		return;
+	}
+	const Vector<String> lines = p_source.replace("\r\n", "\n").split("\n", true);
+	for (uint32_t i = 0; i < root->members.size(); i++) {
+		const GP::ClassNode::Member &m = root->members[i];
+		if (m.type != GP::ClassNode::Member::VARIABLE || !m.variable || !m.variable->identifier) {
+			continue;
+		}
+		const String name = String(m.variable->identifier->name);
+		if (name.begins_with("_")) {
+			continue;
+		}
+		const String type = text_of(lines, m.variable->datatype_specifier);
+		GraphScriptNodeEntry entry;
+		entry.name = vformat(TTR("Set %s"), name);
+		entry.category = p_category;
+		entry.signature = name + (type.is_empty() ? String() : ": " + type);
+		entry.code = p_prefix + name + " = " + get_placeholder(type);
+		entry.description = vformat(TTR("Sets the variable %s."), name);
+		r_entries.push_back(entry);
+	}
+}
+
+void GraphScriptNodes::collect_class_members(const String &p_type, const String &p_value_text, const String &p_current_path, Vector<GraphScriptNodeEntry> &r_entries) {
+	const String prefix = p_value_text.is_empty() ? String() : p_value_text + ".";
+	String current = p_type.strip_edges();
+	HashSet<String> visited;
+	while (!current.is_empty() && !visited.has(current)) {
+		visited.insert(current);
+		String path;
+		String base;
+		String label = current;
+		if (current.begins_with("res://")) {
+			path = current;
+			label = current.get_file().get_basename();
+		} else if (ScriptServer::is_global_class(current)) {
+			path = ScriptServer::get_global_class_path(current);
+			base = String(ScriptServer::get_global_class_base(current));
+		} else {
+			break;
+		}
+		if (path.get_extension().to_lower() != "gd") {
+			break;
+		}
+		if (path != p_current_path || !p_value_text.is_empty()) {
+			const String source = FileAccess::get_file_as_string(path);
+			const String category = (p_value_text.is_empty() ? String("Inherited/") : String("Classes/")) + label;
+			Vector<GraphScriptNodeEntry> found;
+			read_functions(source, prefix, false, category, found);
+			read_variables(source, prefix, category, found);
+			for (int i = 0; i < found.size(); i++) {
+				found.write[i].source_path = path;
+				r_entries.push_back(found[i]);
+			}
+		}
+		current = base;
+	}
+	if (GraphScriptClassMembers::has_members(current)) {
+		GraphScriptClassMembers::collect(current, p_value_text, r_entries);
 	}
 }
 

@@ -4008,7 +4008,7 @@ msgstr "%d HDR-Texturen sind unkomprimiert gespeichert und belegen %s. Als \"VRA
 
 #: modules/humanoid_setup/editor/humanoid_setup_editor.cpp
 msgid "%d of %d humanoid bones found."
-msgstr "%d von %d Humanoid-Bones gefunden."
+msgstr "%d von %d Humanoid-Knochen gefunden."
 
 #: modules/unity_api/editor/light_overview_panel.cpp
 msgid "%d of %d objects shown."
@@ -4176,15 +4176,15 @@ msgstr "Attribute"
 
 #: modules/ik_posing/editor/ik_posing_editor.cpp
 msgid "Bake IK Pose to Bone Keys"
-msgstr "IK-Pose in Bone-Keys backen"
+msgstr "IK-Pose in Knochen-Keys backen"
 
 #: modules/ik_posing_2d/editor/ik_posing_2d_editor.cpp
 msgid "Bone: %s"
-msgstr "Bone: %s"
+msgstr "Knochen: %s"
 
 #: modules/ik_posing/editor/ik_posing_editor.cpp
 msgid "Bones in chain"
-msgstr "Bones in der Kette"
+msgstr "Knochen in der Kette"
 
 #: modules/memory_profiler/editor/memory_profiler_panel.cpp
 msgid "By Type"
@@ -4352,7 +4352,7 @@ msgstr "Pole Target erstellen (wohin Ellbogen oder Knie zeigen)"
 
 #: modules/humanoid_setup/editor/humanoid_setup_editor.cpp
 msgid "Creates a Bone Map with the humanoid profile and guesses the bones from their names. Animations of other humanoid models can then be used on this one."
-msgstr "Erstellt eine Bone Map mit dem Humanoid-Profil und errät die Bones anhand ihrer Namen. Animationen anderer Humanoid-Modelle lassen sich dann auf diesem verwenden."
+msgstr "Erstellt eine Bone Map mit dem Humanoid-Profil und errät die Knochen anhand ihrer Namen. Animationen anderer Humanoid-Modelle lassen sich dann auf diesem verwenden."
 
 #: modules/ui_toolkit/editor/ui_builder_dock.cpp
 msgid "Delete (Delete)"
@@ -4548,11 +4548,11 @@ msgstr "IK Target"
 
 #: modules/ik_posing/editor/ik_posing_editor.cpp
 msgid "IK pose written as bone rotation keys. Turn off the IK modifier (Active) so the baked keys play back unchanged."
-msgstr "IK-Pose als Bone-Rotations-Keys geschrieben. Schalte den IK-Modifier aus (Active), damit die gebackenen Keys unverändert abgespielt werden."
+msgstr "IK-Pose als Knochen-Rotations-Keys geschrieben. Schalte den IK-Modifier aus (Active), damit die gebackenen Keys unverändert abgespielt werden."
 
 #: modules/ik_posing_2d/editor/ik_posing_2d_editor.cpp
 msgid "IK pose written as bone rotation keys. Turn off the modification stack (Enabled) so the baked keys play back unchanged."
-msgstr "IK-Pose als Bone-Rotations-Keys geschrieben. Schalte den Modification Stack aus (Enabled), damit die gebackenen Keys unverändert abgespielt werden."
+msgstr "IK-Pose als Knochen-Rotations-Keys geschrieben. Schalte den Modification Stack aus (Enabled), damit die gebackenen Keys unverändert abgespielt werden."
 
 #: modules/frame_debugger/editor/frame_debugger_panel.cpp
 msgid "Index buffer"
@@ -4836,7 +4836,7 @@ msgstr "Werte pro Draw"
 
 #: modules/ik_posing/editor/ik_posing_editor.cpp
 msgid "Pick the bone that should reach the target, for example a hand or a foot."
-msgstr "Wähle den Bone, der das Target erreichen soll, zum Beispiel eine Hand oder einen Fuß."
+msgstr "Wähle den Knochen, der das Target erreichen soll, zum Beispiel eine Hand oder einen Fuß."
 
 #: modules/hdr_calibration/hdr_calibration.cpp
 msgid "Pick the brightest square that you can still tell from the background."
@@ -4848,7 +4848,7 @@ msgstr "Wähle die Stufe, bei der weißer Text auf Schwarz in deinem Raum angene
 
 #: modules/humanoid_setup/editor/humanoid_setup_editor.cpp
 msgid "Pick the missing bones by hand in the Bone Map below."
-msgstr "Wähle die fehlenden Bones von Hand in der Bone Map unten."
+msgstr "Wähle die fehlenden Knochen von Hand in der Bone Map unten."
 
 #: modules/frame_debugger/editor/frame_debugger_panel.cpp
 msgid "Press \"Capture Frame\" while the game runs with the Forward+ or Mobile renderer."
@@ -5104,7 +5104,7 @@ msgstr "Die Größen von Ressourcen sind Schätzungen: enthaltene Arrays, String
 
 #: modules/ik_posing/editor/ik_posing_editor.cpp
 msgid "Skeleton: %s"
-msgstr "Skeleton: %s"
+msgstr "Skelett: %s"
 
 #: editor/import/godot_noa_streaming_convert.cpp
 msgid "Smaller than the minimum size; streaming saves little here."
@@ -5180,15 +5180,15 @@ msgstr "Der aufgenommene Frame konnte nicht gelesen werden."
 
 #: modules/ik_posing/editor/ik_posing_editor.cpp
 msgid "The chain is the picked bone, its parent and the parent's parent (hand, forearm, upper arm)."
-msgstr "Die Kette besteht aus dem gewählten Bone, seinem Parent und dessen Parent (Hand, Unterarm, Oberarm)."
+msgstr "Die Kette besteht aus dem gewählten Knochen, seinem Parent und dessen Parent (Hand, Unterarm, Oberarm)."
 
 #: modules/ik_posing_2d/editor/ik_posing_2d_editor.cpp
 msgid "The chain is the selected bone and the bones above it. The target is created at the tip of the selected bone."
-msgstr "Die Kette besteht aus dem ausgewählten Bone und den Bones darüber. Das Target wird an der Spitze des ausgewählten Bones erstellt."
+msgstr "Die Kette besteht aus dem ausgewählten Knochen und den Knochen darüber. Das Target wird an der Spitze des ausgewählten Knochen erstellt."
 
 #: modules/ik_posing/editor/ik_posing_editor.cpp
 msgid "The chain starts that many bones above the picked bone."
-msgstr "Die Kette beginnt so viele Bones über dem gewählten Bone."
+msgstr "Die Kette beginnt so viele Knochen über dem gewählten Knochen."
 
 #: modules/graph_script/graph_script_edit.cpp
 msgid "The change does not fit the script."
@@ -5268,11 +5268,11 @@ msgstr "Das Skript hat Fehler (%s). Behebe sie zuerst im Code."
 
 #: modules/ik_posing/editor/ik_posing_editor.cpp
 msgid "The skeleton belongs to an instanced scene. Turn on \"Editable Children\" for it (right-click the scene in the Hierarchy) so the IK nodes can be added and saved."
-msgstr "Das Skeleton gehört zu einer instanzierten Szene. Schalte dafür \"Editable Children\" ein (Rechtsklick auf die Szene in der Hierarchy), damit die IK-Nodes hinzugefügt und gespeichert werden können."
+msgstr "Das Skelett gehört zu einer instanzierten Szene. Schalte dafür \"Editable Children\" ein (Rechtsklick auf die Szene in der Hierarchy), damit die IK-Nodes hinzugefügt und gespeichert werden können."
 
 #: modules/ik_posing_2d/editor/ik_posing_2d_editor.cpp
 msgid "The skeleton belongs to an instanced scene. Turn on \"Editable Children\" for it (right-click the scene in the Hierarchy) so the IK target can be added and saved."
-msgstr "Das Skeleton gehört zu einer instanzierten Szene. Schalte dafür \"Editable Children\" ein (Rechtsklick auf die Szene in der Hierarchy), damit das IK-Target hinzugefügt und gespeichert werden kann."
+msgstr "Das Skelett gehört zu einer instanzierten Szene. Schalte dafür \"Editable Children\" ein (Rechtsklick auf die Szene in der Hierarchy), damit das IK-Target hinzugefügt und gespeichert werden kann."
 
 #: modules/memory_profiler/editor/memory_profiler_panel.cpp
 msgid "The snapshot could not be read."
@@ -5296,7 +5296,7 @@ msgstr "Die beiden Eingänge gehören zum selben Ausdruck. Bearbeite ihn im Code
 
 #: modules/ik_posing_2d/editor/ik_posing_2d_editor.cpp
 msgid "There are only %d bone(s) in this chain, %d are needed."
-msgstr "In dieser Kette gibt es nur %d Bone(s), es werden %d gebraucht."
+msgstr "In dieser Kette gibt es nur %d Knochen, es werden %d gebraucht."
 
 #: modules/graph_script/graph_script_edit.cpp
 msgid "There is no statement in that branch to put it in front of. Add one in the code first."
@@ -5308,7 +5308,7 @@ msgstr "Es gibt nichts hinzuzufügen."
 
 #: modules/ik_posing/editor/ik_posing_editor.cpp
 msgid "This bone only has %d bone(s) above it, the chain needs %d."
-msgstr "Über diesem Bone gibt es nur %d Bone(s), die Kette braucht %d."
+msgstr "Über diesem Knochen gibt es nur %d Knochen, die Kette braucht %d."
 
 #: editor/export/editor_export_platform_pc.cpp
 msgid "This has no effect unless \"Encrypt Exported PCK\" is also enabled, in the Resources tab."
@@ -5336,7 +5336,7 @@ msgstr "Dieser Pass rendert in ein Multisampling-Target."
 
 #: modules/ik_posing/editor/ik_posing_editor.cpp
 msgid "This skeleton has too few bones for an IK handle."
-msgstr "Dieses Skeleton hat zu wenige Bones für ein IK-Handle."
+msgstr "Dieses Skelett hat zu wenige Knochen für ein IK-Handle."
 
 #: modules/graph_script/graph_script_edit.cpp
 msgid "This statement shares its line with other code. Edit it in the code."
@@ -5482,3 +5482,467 @@ msgstr "\"Insert key into exported binary automatically\" ist an, aber es ist ke
 msgid "preview only"
 msgstr "nur Vorschau"
 
+#: editor/project_manager/project_compat_check.cpp
+msgid " (counted in the first files only)"
+msgstr " (nur in den ersten Dateien gezählt)"
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "%d file(s) could not be upscaled:"
+msgstr "%d Datei(en) konnten nicht hochskaliert werden:"
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "%d file(s) saved."
+msgstr "%d Datei(en) gespeichert."
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "%d large 3D textures (about %s of graphics memory) could use texture streaming"
+msgstr "%d große 3D-Texturen (etwa %s Grafikspeicher) könnten Texture Streaming nutzen"
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "%d picture file(s). The results are saved as new PNG files next to the originals (name_x2.png); the originals are not changed."
+msgstr "%d Bilddatei(en). Die Ergebnisse werden als neue PNG-Dateien neben den Originalen gespeichert (name_x2.png); die Originale bleiben unverändert."
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "%d texture .import files will get a new line (export/lower_resolution) when the project is opened%s. Version control shows them as changed once."
+msgstr "%d Textur-.import-Dateien bekommen beim Öffnen des Projekts eine neue Zeile (export/lower_resolution)%s. Die Versionsverwaltung zeigt sie einmal als geändert an."
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "%dx larger"
+msgstr "%dx größer"
+
+#: editor/project_manager/project_deprecation_check.cpp
+msgid "%s.%s (%s) is deprecated and may be used in %s."
+msgstr "%s.%s (%s) ist veraltet und kann in %s verwendet werden."
+
+#: editor/project_manager/project_deprecation_check.cpp
+msgid ", +%d more files"
+msgstr ", +%d weitere Dateien"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "A slice needs a name that no other slice has."
+msgstr "Ein Slice braucht einen Namen, den kein anderer Slice hat."
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Add Sprite from Sprite Editor"
+msgstr "Sprite aus dem Sprite Editor hinzufügen"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Add Sprite to Scene"
+msgstr "Sprite zur Szene hinzufügen"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Add the selected slice as a Sprite2D whose origin is the pivot. It goes under the selected node, or the scene root."
+msgstr "Den ausgewählten Slice als Sprite2D hinzufügen, dessen Ursprung der Pivot ist. Er kommt unter den ausgewählten Node oder die Szenenwurzel."
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Added \"%s\" to the scene."
+msgstr "\"%s\" zur Szene hinzugefügt."
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "After it was opened and saved here, do not open the project with the older Godot version again. Settings of the older editor, such as the Android SDK path, are not taken over."
+msgstr "Öffne das Projekt, nachdem es hier geöffnet und gespeichert wurde, nicht wieder mit der älteren Godot-Version. Einstellungen des älteren Editors, etwa der Android-SDK-Pfad, werden nicht übernommen."
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Alpha Threshold"
+msgstr "Alpha-Schwellwert"
+
+#: editor/export/godot_noa_compress_files.cpp
+msgid "Block textures (BC1, BC3, BC4, BC5, ETC2; BC7 only in a build that includes it) are re-ordered before they are compressed (smaller by about 4 to 5 points). A pack made this way can only be read by a GodotN build that contains the texture transform; older builds and builds without it refuse the textures with a message. Only has an effect when Compress Files is on."
+msgstr "Block-Texturen (BC1, BC3, BC4, BC5, ETC2; BC7 nur in einem Build, der es enthält) werden vor dem Komprimieren umsortiert (etwa 4 bis 5 Punkte kleiner). Ein so erstelltes Paket kann nur von einem GodotN-Build gelesen werden, der die Textur-Transformation enthält; ältere Builds und Builds ohne sie lehnen die Texturen mit einer Meldung ab. Wirkt nur, wenn Compress Files an ist."
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Border L/T"
+msgstr "Rand L/O"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Border R/B"
+msgstr "Rand R/U"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Cell Size"
+msgstr "Zellengröße"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Clear Slices"
+msgstr "Slices löschen"
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Color picture (albedo, emission, UI)"
+msgstr "Farbbild (Albedo, Emission, UI)"
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "Could not find this feature's marker in the export template; it may predate this feature. Nothing was patched; the game will start normally without this check."
+msgstr "Die Markierung dieses Features wurde im Export-Template nicht gefunden; es ist vielleicht älter als das Feature. Es wurde nichts gepatcht; das Spiel startet ohne diese Prüfung normal."
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Could not save \"%s\"."
+msgstr "\"%s\" konnte nicht gespeichert werden."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Create a new function or variable in the script"
+msgstr "Eine neue Funktion oder Variable im Skript erstellen"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Created function %s at the end of the script. Undo with Ctrl+Z in the script editor, save with Ctrl+S."
+msgstr "Funktion %s am Ende des Skripts erstellt. Rückgängig mit Ctrl+Z im Skript-Editor, speichern mit Ctrl+S."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Created variable %s. Undo with Ctrl+Z in the script editor, save with Ctrl+S."
+msgstr "Variable %s erstellt. Rückgängig mit Ctrl+Z im Skript-Editor, speichern mit Ctrl+S."
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Creating autoload scripts..."
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Cut %d slices by grid."
+msgstr "%d Slices nach Raster geschnitten."
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Data map (roughness, metallic, masks)"
+msgstr "Datenkarte (Roughness, Metallic, Masken)"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Drag on empty space to cut a new slice. Drag a slice to move it, drag its handles to resize it. Delete removes it."
+msgstr "Auf leerer Fläche ziehen, um einen neuen Slice zu schneiden. Einen Slice ziehen, um ihn zu verschieben, an seinen Griffen ziehen, um die Größe zu ändern. Entf löscht ihn."
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Drag the red pivot and the green 9-slice border lines of the selected slice."
+msgstr "Ziehe den roten Pivot und die grünen 9-Slice-Randlinien des ausgewählten Slices."
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "Failed to write the .pck's integrity hash into the exported binary."
+msgstr "Der Integritäts-Hash der .pck konnte nicht in die exportierte Binärdatei geschrieben werden."
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Filter and sharpen"
+msgstr "Filtern und schärfen"
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Filter, sharpen and fine grain"
+msgstr "Filtern, schärfen und feines Korn"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Found %d slices."
+msgstr "%d Slices gefunden."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Function..."
+msgstr "Funktion..."
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Generate Outline"
+msgstr "Umriss erzeugen"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Generate Outline for All"
+msgstr "Umriss für alle erzeugen"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Initial value:"
+msgstr "Startwert:"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Merge Distance"
+msgstr "Zusammenführ-Abstand"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Minimum Size"
+msgstr "Mindestgröße"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Name Prefix"
+msgstr "Namenspräfix"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Name:"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "New Function"
+msgstr "Neue Funktion"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "New Variable"
+msgstr "Neue Variable"
+
+#: editor/project_manager/project_manager.cpp
+msgid "No double precision editor was found next to this one (looked for \"%s\"). Put it in the same folder, or set its path in Editor Settings > Project Manager > Godot Noa.\n\n"
+msgstr "Neben diesem Editor wurde kein Double-Precision-Editor gefunden (gesucht: \"%s\"). Lege ihn in denselben Ordner oder setze seinen Pfad unter Editor Settings > Project Manager > Godot Noa.\n\n"
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Normal map"
+msgstr "Normal Map"
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "Not supported with \"Embed PCK\" on; this only checks a separate .pck file next to the executable. Nothing will be patched or checked while \"Embed PCK\" is enabled."
+msgstr "Mit \"Embed PCK\" an nicht unterstützt; das prüft nur eine separate .pck-Datei neben der ausführbaren Datei. Solange \"Embed PCK\" aktiv ist, wird nichts gepatcht oder geprüft."
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Offset"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Outline Alpha/Detail"
+msgstr "Umriss Alpha/Detail"
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Overdraw"
+msgstr "Overdraw"
+
+#: modules/unity_api/editor/extension_catalog_dialog.cpp
+msgid "Packages the project asks for"
+msgstr "Pakete, die das Projekt anfordert"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Padding"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Parameters:"
+msgstr "Parameter:"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Pivot"
+msgstr "Pivot"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Pivot & Borders"
+msgstr "Pivot & Ränder"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Pivot X/Y"
+msgstr "Pivot X/Y"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Position"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Redo (Ctrl+Shift+Z or Ctrl+Y in the picture)."
+msgstr "Wiederholen (Ctrl+Shift+Z oder Ctrl+Y im Bild)."
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Remove Slice"
+msgstr "Slice entfernen"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Replace existing slices"
+msgstr "Vorhandene Slices ersetzen"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Return type:"
+msgstr "Rückgabetyp:"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Save the slices to %s."
+msgstr "Die Slices in %s speichern."
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Saved %d slices to \"%s\"."
+msgstr "%d Slices in \"%s\" gespeichert."
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Seamless (edges wrap around, for tiling textures)"
+msgstr "Nahtlos (Ränder schließen sich, für kachelnde Texturen)"
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Select picture files (png, jpg, webp, bmp, tga) in the FileSystem dock first."
+msgstr "Wähle zuerst Bilddateien (png, jpg, webp, bmp, tga) im FileSystem-Dock aus."
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Shaded"
+msgstr "Shaded"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Show in the Inspector (@export)"
+msgstr "Im Inspector anzeigen (@export)"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Skip empty cells"
+msgstr "Leere Zellen überspringen"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Slice Automatically"
+msgstr "Automatisch schneiden"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Slice Automatically..."
+msgstr "Automatisch schneiden..."
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Slice by Grid"
+msgstr "Nach Raster schneiden"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Slice by Grid..."
+msgstr "Nach Raster schneiden..."
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Slices"
+msgstr "Slices"
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Smooth filter only"
+msgstr "Nur weicher Filter"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Sprite Editor..."
+msgstr "Sprite Editor..."
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Sprite Editor: %s"
+msgstr "Sprite Editor: %s"
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Starting file scan..."
+msgstr ""
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "Tamper Detection"
+msgstr "Manipulationserkennung"
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "Tamper detection is on, but has no effect with \"Embed PCK\" also on; nothing was checked or patched."
+msgstr "Die Manipulationserkennung ist an, hat aber bei gleichzeitig aktivem \"Embed PCK\" keine Wirkung; es wurde nichts geprüft oder gepatcht."
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Texture streaming keeps only the sharp levels of a texture that are seen up close, and loads the small ones first, so a big scene starts faster and needs less graphics memory. It works on textures imported as \"Texture2D Streamed\". Open Project > Tools > Convert 3D Textures to Streamed... : it lists these textures, says why it keeps back the ones it cannot convert (transparency, 2D use, ...), and can undo everything. Streaming is then switched on under Project Settings > Rendering > Textures > Streaming. Nothing is changed by this check."
+msgstr "Texture Streaming behält von einer Textur nur die scharfen Stufen, die aus der Nähe gesehen werden, und lädt zuerst die kleinen, sodass eine große Szene schneller startet und weniger Grafikspeicher braucht. Es funktioniert bei Texturen, die als \"Texture2D Streamed\" importiert sind. Öffne Project > Tools > Convert 3D Textures to Streamed... : Es listet diese Texturen auf, sagt, warum es Texturen zurückhält, die es nicht umwandeln kann (Transparenz, 2D-Nutzung, ...), und kann alles rückgängig machen. Streaming wird danach unter Project Settings > Rendering > Textures > Streaming eingeschaltet. Diese Prüfung ändert nichts."
+
+#: editor/export/editor_export_platform_pc.cpp
+msgid "The exported game refuses to start if its .pck file does not match what was exported (checked by a hash written into the executable). This only detects that the .pck changed after export; it does not stop someone who also recomputes and patches that hash. Do not enable this for projects that ship separate content updates by replacing the .pck file directly, since the game would then refuse to start with the updated file."
+msgstr "Das exportierte Spiel startet nicht, wenn seine .pck-Datei nicht zum Export passt (geprüft über einen in die ausführbare Datei geschriebenen Hash). Das erkennt nur, dass die .pck nach dem Export geändert wurde; wer den Hash auch neu berechnet und patcht, wird nicht aufgehalten. Aktiviere das nicht für Projekte, die separate Inhalts-Updates durch direktes Ersetzen der .pck-Datei ausliefern, da das Spiel mit der aktualisierten Datei dann nicht starten würde."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The name must start with a letter or an underscore and may only contain letters, digits and underscores."
+msgstr "Der Name muss mit einem Buchstaben oder Unterstrich beginnen und darf nur Buchstaben, Ziffern und Unterstriche enthalten."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The new function was not found in the result. Nothing was changed."
+msgstr "Die neue Funktion wurde im Ergebnis nicht gefunden. Es wurde nichts geändert."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The new variable was not found in the result. Nothing was changed."
+msgstr "Die neue Variable wurde im Ergebnis nicht gefunden. Es wurde nichts geändert."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The parameters and the return type must be on one line."
+msgstr "Parameter und Rückgabetyp müssen in einer Zeile stehen."
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project has export presets, but no export templates for \"%s\" are installed. Install them (Editor > Manage Export Templates) before exporting."
+msgstr "Das Projekt hat Export-Presets, aber für \"%s\" sind keine Export-Templates installiert. Installiere sie (Editor > Manage Export Templates), bevor du exportierst."
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project uses double precision floats, but this build uses single precision. Opening it may lose data. No double precision editor was found next to this one (looked for \"%s\"); see docs/godot-noa/PRECISION.md."
+msgstr "Das Projekt nutzt Double-Precision-Floats, dieser Build aber einfache Genauigkeit. Beim Öffnen können Daten verloren gehen. Neben diesem Editor wurde kein Double-Precision-Editor gefunden (gesucht: \"%s\"); siehe docs/godot-noa/PRECISION.md."
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project uses double precision floats. The project manager opens it with the double precision editor \"%s\"."
+msgstr "Das Projekt nutzt Double-Precision-Floats. Der Projektmanager öffnet es mit dem Double-Precision-Editor \"%s\"."
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "The project was saved with normal precision. The project manager opens it with the editor \"%s\"."
+msgstr "Das Projekt wurde mit normaler Genauigkeit gespeichert. Der Projektmanager öffnet es mit dem Editor \"%s\"."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The script already has a function named %s."
+msgstr "Das Skript hat bereits eine Funktion namens %s."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The script already has a member named %s."
+msgstr "Das Skript hat bereits ein Member namens %s."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The type and the value must be on one line."
+msgstr "Typ und Wert müssen in einer Zeile stehen."
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "The whole file stays in memory while the game runs (about its file size). Music, long speech and ambience can be played from disk instead: set \"Load Mode\" to \"Streamed From Disk\" in the import settings, which keeps only a small buffer in memory. Short sound effects should stay In Memory. This is a note only; nothing is changed automatically. Streaming does not apply to a project that exports an encrypted PCK, where the track is loaded into memory anyway."
+msgstr "Die ganze Datei bleibt im Speicher, solange das Spiel läuft (etwa ihre Dateigröße). Musik, lange Sprache und Atmosphäre können stattdessen von der Festplatte gespielt werden: Setze \"Load Mode\" in den Importeinstellungen auf \"Streamed From Disk\", dann bleibt nur ein kleiner Puffer im Speicher. Kurze Soundeffekte sollten In Memory bleiben. Das ist nur ein Hinweis; es wird nichts automatisch geändert. Streaming gilt nicht für ein Projekt, das eine verschlüsselte PCK exportiert, da der Track dort ohnehin in den Speicher geladen wird."
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Trace the visible pixels of the selected slice. The outline is used as collision when adding the sprite to the scene."
+msgstr "Die sichtbaren Pixel des ausgewählten Slices nachzeichnen. Der Umriss wird als Kollision verwendet, wenn der Sprite zur Szene hinzugefügt wird."
+
+#: modules/project_checker/editor/project_checker_assets.cpp
+msgid "Track of about %d min %02d s is imported In Memory"
+msgstr "Track von etwa %d Min. %02d s wird als In Memory importiert"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Type:"
+msgstr ""
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Undo the last change in this window (Ctrl+Z in the picture)."
+msgstr "Die letzte Änderung in diesem Fenster rückgängig machen (Ctrl+Z im Bild)."
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Unshaded"
+msgstr "Unshaded"
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Upscale"
+msgstr "Hochskalieren"
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Upscale Textures"
+msgstr "Texturen hochskalieren"
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Upscale Textures..."
+msgstr "Texturen hochskalieren..."
+
+#: modules/texture_upscale/editor/texture_upscale_editor_plugin.cpp
+msgid "Upscaling started. A message tells you when the files are ready."
+msgstr "Hochskalieren gestartet. Eine Meldung sagt dir, wann die Dateien fertig sind."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Variable..."
+msgstr "Variable..."
+
+#: editor/file_system/editor_file_system.cpp
+msgid "Verifying GDExtensions..."
+msgstr ""
+
+#: editor/scene/3d/noa_scene_toolbar.cpp
+msgid "Wireframe"
+msgstr "Wireframe"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "With collision from outline"
+msgstr "Mit Kollision aus dem Umriss"
+
+#: modules/sprite_sheet/editor/sprite_editor.cpp
+msgid "Wrap the sprite in a StaticBody2D with a CollisionPolygon2D made from the outline."
+msgstr "Den Sprite in einen StaticBody2D mit einem CollisionPolygon2D aus dem Umriss einpacken."
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "\"%s\" uses Godot.NET.Sdk %s. The editor changes it to the version of this build when it opens the project, and C# code that uses removed or obsolete members needs fixing (the build lists them as warnings and errors)."
+msgstr "\"%s\" nutzt Godot.NET.Sdk %s. Der Editor ändert es beim Öffnen des Projekts auf die Version dieses Builds, und C#-Code, der entfernte oder veraltete Member nutzt, muss angepasst werden (der Build listet sie als Warnungen und Fehler)."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "optional, for example 1.5"
+msgstr "optional, zum Beispiel 1.5"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "optional, for example delta: float"
+msgstr "optional, zum Beispiel delta: float"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "optional, for example float"
+msgstr "optional, zum Beispiel float"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "optional, for example int"
+msgstr "optional, zum Beispiel int"
+
+
+#: editor/translations/editor/de.po
+msgid "Revert Value"
+msgstr "Wert zurücksetzen"
+
+#: editor/translations/editor/de.po
+msgid "Revert Bone"
+msgstr "Knochen zurücksetzen"

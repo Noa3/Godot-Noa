@@ -105,7 +105,7 @@ GraphScriptNodeEntry make_method_entry(const String &p_category, const String &p
 	}
 	entry.signature = signature;
 
-	const String call = p_value + "." + p_method.name + "(" + arguments + ")";
+	const String call = (p_value.is_empty() ? String() : p_value + ".") + p_method.name + "(" + arguments + ")";
 	if (has_result) {
 		entry.code = "var " + result_name(p_method.name) + " = " + call;
 		entry.description = TTR("Calls the method and keeps what it returns in a new variable.");
@@ -123,7 +123,7 @@ GraphScriptNodeEntry make_property_entry(const String &p_category, const String 
 	entry.engine = true;
 	const String type = type_text(p_property);
 	entry.signature = String(p_property.name) + (type.is_empty() ? String() : ": " + type);
-	entry.code = p_value + "." + String(p_property.name) + " = " + placeholder_of(p_property);
+	entry.code = (p_value.is_empty() ? String() : p_value + ".") + String(p_property.name) + " = " + placeholder_of(p_property);
 	entry.description = vformat(TTR("Sets the property %s."), String(p_property.name));
 	return entry;
 }

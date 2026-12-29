@@ -95,6 +95,52 @@ TEST_CASE("[SceneTree][UnityScripts] Scripts keep fields, references, enabled fl
 	UnityProject::test_paths.clear();
 }
 
+TEST_CASE("[SceneTree][UnityScripts] References between a scene and its nested prefab instances resolve without errors") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_scripts_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Player.cs";
+	UnityProject::test_paths["pppp"] = "user://unity_scripts_test/Enemy.prefab";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_scripts_test/Enemy.prefab",
+			header +
+					TestUnity2D::go_doc(100, "Enemy", "  - component: {fileID: 101}\n  - component: {fileID: 103}\n") +
+					TestUnity2D::transform_doc(101, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 201}") +
+					"--- !u!114 &103\nMonoBehaviour:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  gun: {fileID: 200}\n  boss: {fileID: 0}\n" +
+					TestUnity2D::go_doc(200, "Gun", "  - component: {fileID: 201}\n") +
+					TestUnity2D::transform_doc(201, 200, "{x: 1, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 101, "[]"));
+	TestUnity2D::write_text("user://unity_scripts_test/Level.unity",
+			header +
+					TestUnity2D::go_doc(10, "Boss", "  - component: {fileID: 11}\n  - component: {fileID: 13}\n") +
+					TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  enemy: {fileID: 900}\n  enemyGun: {fileID: 901}\n  enemyScript: {fileID: 902}\n"
+					"--- !u!1 &900 stripped\nGameObject:\n  m_CorrespondingSourceObject: {fileID: 100, guid: pppp, type: 3}\n  m_PrefabInstance: {fileID: 500}\n"
+					"--- !u!4 &901 stripped\nTransform:\n  m_CorrespondingSourceObject: {fileID: 201, guid: pppp, type: 3}\n  m_PrefabInstance: {fileID: 500}\n"
+					"--- !u!114 &902 stripped\nMonoBehaviour:\n  m_CorrespondingSourceObject: {fileID: 103, guid: pppp, type: 3}\n  m_PrefabInstance: {fileID: 500}\n"
+					"--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n"
+					"    - target: {fileID: 103, guid: pppp, type: 3}\n      propertyPath: boss\n      value: \n      objectReference: {fileID: 10}\n"
+					"    - target: {fileID: 100, guid: pppp, type: 3}\n      propertyPath: m_Name\n      value: Enemy2\n      objectReference: {fileID: 0}\n"
+					"    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_scripts_test/Level.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *boss = root->find_child("Boss", true, false);
+	REQUIRE(boss != nullptr);
+	Array infos = boss->get_meta("unity_components");
+	REQUIRE(infos.size() == 1);
+	Dictionary f = Dictionary(infos[0])["fields"];
+	CHECK(String(Dictionary(f["enemy"])["__ref"]) == "scene");
+	CHECK(String(Dictionary(f["enemyGun"])["path"]).ends_with("Gun"));
+	CHECK(String(Dictionary(f["enemyScript"])["type"]) == "script:res://Assets/Player.cs");
+	Node *enemy = root->find_child("Enemy2", true, false);
+	REQUIRE(enemy != nullptr);
+	Array e_infos = enemy->get_meta("unity_components");
+	Dictionary ef = Dictionary(e_infos[0])["fields"];
+	CHECK(String(Dictionary(ef["boss"])["__ref"]) == "scene");
+	CHECK(String(Dictionary(ef["gun"])["path"]) == "Gun");
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
 TEST_CASE("[UnityScripts] A project with scripts gets the compatibility sources, a .csproj and the autoload") {
 	UnityImportReport::reset_for_tests();
 	const String dir = ProjectSettings::get_singleton()->globalize_path("user://unity_scripts_project");
@@ -166,6 +212,14 @@ TEST_CASE("[SceneTree][UnityScripts] A sprite of a sheet is described by rect, p
 	CHECK(double(pv[0]) == 0.25);
 	CHECK(double(b["ppu"]) == 50.0);
 	CHECK(UnityAsset::sprite_data("user://unity_sheet_test/sheet.png", 99).is_empty());
+}
+
+TEST_CASE("[UnityScripts] The project file defines platform symbols but no Unity version or editor symbols") {
+	const String line = UnityProject::define_constants("2022.3.10f1");
+	CHECK(line.contains("UNITY_STANDALONE_LINUX"));
+	CHECK(line.contains("ENABLE_MONO"));
+	CHECK_FALSE(line.contains("OR_NEWER"));
+	CHECK_FALSE(line.contains("UNITY_EDITOR"));
 }
 
 } // namespace TestUnityScripts

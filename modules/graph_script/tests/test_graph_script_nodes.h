@@ -36,7 +36,10 @@
 
 #include "../graph_script_nodes.h"
 
+#include "core/io/file_access.h"
+#include "core/object/script_language.h"
 #include "tests/test_macros.h"
+#include "tests/test_utils.h"
 
 namespace TestGraphScriptNodes {
 
@@ -169,6 +172,82 @@ TEST_CASE("[GraphScriptNodes] type compatibility") {
 	// A script class is not known here: allowed.
 	CHECK(GraphScriptNodes::types_compatible("Enemy", "Boss"));
 	CHECK_FALSE(GraphScriptNodes::types_compatible("Vector2", "Enemy"));
+}
+
+TEST_CASE("[GraphScriptNodes] members of script classes and what they inherit") {
+	const String enemy_path = TestUtils::get_temp_path("gs_enemy.gd");
+	const String boss_path = TestUtils::get_temp_path("gs_boss.gd");
+	{
+		Ref<FileAccess> f = FileAccess::open(enemy_path, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string(
+				"class_name GsEnemy\n"
+				"extends Node3D\n"
+				"var health: int = 10\n"
+				"var _hidden = 1\n"
+				"func take_damage(amount: int):\n"
+				"\tpass\n"
+				"func _private():\n"
+				"\tpass\n");
+	}
+	{
+		Ref<FileAccess> f = FileAccess::open(boss_path, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string(
+				"class_name GsBoss\n"
+				"extends GsEnemy\n"
+				"func roar():\n"
+				"\tpass\n");
+	}
+	ScriptServer::add_global_class("GsEnemy", "Node3D", "GDScript", enemy_path, false, false);
+	ScriptServer::add_global_class("GsBoss", "GsEnemy", "GDScript", boss_path, false, false);
+
+	// A value of the class: its own members, the inherited ones, then the engine's.
+	Vector<GraphScriptNodeEntry> entries;
+	GraphScriptNodes::collect_class_members("GsBoss", "boss", "", entries);
+	const GraphScriptNodeEntry *roar = find_entry(entries, "roar");
+	const GraphScriptNodeEntry *damage = find_entry(entries, "take_damage");
+	const GraphScriptNodeEntry *health = find_entry(entries, "Set health");
+	const GraphScriptNodeEntry *engine = find_entry(entries, "queue_free");
+	REQUIRE(roar != nullptr);
+	REQUIRE(damage != nullptr);
+	REQUIRE(health != nullptr);
+	REQUIRE(engine != nullptr);
+	CHECK(roar->code == "boss.roar()");
+	CHECK(damage->code == "boss.take_damage(0)");
+	CHECK(damage->category == "Classes/GsEnemy");
+	CHECK(health->code == "boss.health = 0");
+	CHECK(engine->code == "boss.queue_free()");
+	CHECK(find_entry(entries, "_private") == nullptr);
+	CHECK(find_entry(entries, "Set _hidden") == nullptr);
+
+	// The script itself: no prefix, its own functions are left out (they are in "This Script").
+	entries.clear();
+	GraphScriptNodes::collect_class_members("GsEnemy", String(), enemy_path, entries);
+	CHECK(find_entry(entries, "take_damage") == nullptr);
+	REQUIRE(find_entry(entries, "queue_free") != nullptr);
+	CHECK(find_entry(entries, "queue_free")->code == "queue_free()");
+	REQUIRE(find_entry(entries, "Set position") != nullptr);
+	CHECK(find_entry(entries, "Set position")->code == "position = Vector3.ZERO");
+
+	// A script that extends another one gets the functions of that one.
+	entries.clear();
+	GraphScriptNodes::collect_class_members("GsEnemy", String(), boss_path, entries);
+	REQUIRE(find_entry(entries, "take_damage") != nullptr);
+	CHECK(find_entry(entries, "take_damage")->code == "take_damage(0)");
+	CHECK(find_entry(entries, "take_damage")->category == "Inherited/GsEnemy");
+
+	// An engine class and an unknown name.
+	entries.clear();
+	GraphScriptNodes::collect_class_members("Label", "label", "", entries);
+	REQUIRE(find_entry(entries, "Set text") != nullptr);
+	CHECK(find_entry(entries, "Set text")->code == "label.text = \"\"");
+	entries.clear();
+	GraphScriptNodes::collect_class_members("NoSuchThing", "x", "", entries);
+	CHECK(entries.is_empty());
+
+	ScriptServer::remove_global_class("GsBoss");
+	ScriptServer::remove_global_class("GsEnemy");
 }
 
 } // namespace TestGraphScriptNodes

@@ -86,6 +86,9 @@ class GraphScriptView : public VBoxContainer {
 	enum NewKind {
 		NEW_FUNCTION,
 		NEW_VARIABLE,
+		NEW_SIGNAL,
+		NEW_CONSTANT,
+		NEW_PARAMETER, // For the function that is shown.
 	};
 	NewKind new_kind = NEW_FUNCTION;
 	String select_after_reload; // Function to show after the next reload (a function just created).
@@ -117,6 +120,7 @@ class GraphScriptView : public VBoxContainer {
 	LineEdit *new_value_edit = nullptr;
 	Label *new_value_label = nullptr;
 	CheckBox *new_export_check = nullptr;
+	Label *new_info_label = nullptr;
 	Label *new_error_label = nullptr;
 	GraphScriptAddDialog *add_dialog = nullptr;
 	// Set when the Add menu was opened by pulling a wire into empty space: the node the wire

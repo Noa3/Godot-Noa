@@ -3188,7 +3188,7 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 				}
 
 				uint32_t offset = cse->uniform_offsets[u.order];
-				uint32_t size = ShaderLanguage::get_datatype_size(u.type);
+				uint32_t size = SceneShaderRaytracing::material_buffer_uniform_size(u);
 				if (offset + size > cse->uniform_total_size) {
 					continue;
 				}
@@ -3201,7 +3201,14 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 					memcpy(dst, &uidx, sizeof(uint32_t));
 				} else {
 					Variant val = material_storage->material_get_param(p_material_rid, kv.key);
-					pack_uniform(u, val, dst);
+					if (u.array_size > 0) {
+						// Uniform arrays (vec3 colors[12]) use the raster pipeline's std140 array packing; an unset array stays zero.
+						if (val.get_type() != Variant::NIL) {
+							RendererRD::MaterialStorage::fill_std140_variant_ubo_value(u.type, u.array_size, val, dst, u.hint != ShaderLanguage::ShaderNode::Uniform::HINT_COLOR_CONVERSION_DISABLED);
+						}
+					} else {
+						pack_uniform(u, val, dst);
+					}
 				}
 			}
 

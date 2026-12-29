@@ -7151,10 +7151,11 @@ RDD::RaytracingPipelineID RenderingDeviceDriverVulkan::raytracing_pipeline_creat
 		batch.results.resize(to_build.size());
 		WorkerThreadPool *pool = WorkerThreadPool::get_singleton();
 		// Few parallel compiles: the game's own workers must not be starved, and several drivers serialise
-		// beyond a handful anyway. Waiting from inside a worker task is supported by the pool.
+		// beyond a handful anyway. High priority: the caller is often a low priority pool task (the compile lane) which holds
+		// the low priority quota, so low priority group tasks could never start and the wait below would never end.
 		const int max_parallel = pool ? CLAMP(pool->get_thread_count() / 4, 2, 8) : 1;
 		if (to_build.size() > 1 && pool && max_parallel > 1) {
-			WorkerThreadPool::GroupID group = pool->add_template_group_task(this, &RenderingDeviceDriverVulkan::_rt_build_library_task, &batch, (int)to_build.size(), MIN((int)to_build.size(), max_parallel), false, "RT hit group libraries");
+			WorkerThreadPool::GroupID group = pool->add_template_group_task(this, &RenderingDeviceDriverVulkan::_rt_build_library_task, &batch, (int)to_build.size(), MIN((int)to_build.size(), max_parallel), true, "RT hit group libraries");
 			pool->wait_for_group_task_completion(group);
 		} else {
 			for (uint32_t k = 0; k < to_build.size(); k++) {

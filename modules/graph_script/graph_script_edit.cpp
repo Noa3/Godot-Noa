@@ -584,6 +584,33 @@ bool GraphScriptEdit::plan_insert_for_value(const String &p_source, const GraphS
 	return false;
 }
 
+int GraphScriptEdit::find_function_at_line(const GraphScriptResult &p_result, int p_line) {
+	for (int i = 0; i < p_result.functions.size(); i++) {
+		const GraphScriptRange &r = p_result.functions[i].range;
+		if (r.is_valid() && p_line >= r.start_line && p_line <= r.end_line) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+int GraphScriptEdit::find_statement_at_line(const GraphScriptFunction &p_function, int p_line) {
+	int best = -1;
+	int best_span = INT32_MAX;
+	for (int i = 0; i < p_function.nodes.size(); i++) {
+		const GraphScriptNode &n = p_function.nodes[i];
+		if (n.kind == GraphScriptNode::KIND_VALUE || !n.range.is_valid() || p_line < n.range.start_line || p_line > n.range.end_line) {
+			continue;
+		}
+		const int span = n.range.end_line - n.range.start_line;
+		if (span < best_span) {
+			best_span = span;
+			best = i;
+		}
+	}
+	return best;
+}
+
 bool GraphScriptEdit::plan_set_input(const String &p_source, const GraphScriptFunction &p_function, int p_node, int p_port, const String &p_expression, GraphScriptChange &r_change, String &r_error) {
 	const int index = p_function.find_node(p_node);
 	if (index < 0 || p_port < 0 || p_port >= p_function.nodes[index].inputs.size()) {

@@ -3602,9 +3602,23 @@ void RenderRaytracing::_prepare_tlas(RID &r_tlas, uint32_t &r_max_instances, con
 		RD::get_singleton()->set_resource_name(r_tlas, p_name);
 	}
 
+	// A transform with NaN or infinite values, or an instance without a BLAS, in a TLAS build can stall the GPU (seen as a
+	// hang with a graphics MMU fault on Xid 31). Such instances are left out; the geometry id travels in the instance, so the
+	// others keep theirs.
 	r_instances.resize(p_instances.blass.size());
+	uint32_t written = 0;
+	uint32_t dropped = 0;
 	for (uint32_t i = 0; i < p_instances.blass.size(); i++) {
-		RD::AccelerationStructureInstance &inst = r_instances[i];
+		const Transform3D &xform = p_instances.transforms[i];
+		bool finite = p_instances.blass[i].is_valid();
+		for (int c = 0; c < 3 && finite; c++) {
+			finite = Math::is_finite(xform.basis.rows[c].x) && Math::is_finite(xform.basis.rows[c].y) && Math::is_finite(xform.basis.rows[c].z) && Math::is_finite(xform.origin[c]);
+		}
+		if (!finite) {
+			dropped++;
+			continue;
+		}
+		RD::AccelerationStructureInstance &inst = r_instances[written++];
 		inst.id = p_instances.custom_indices[i];
 		inst.transform = p_instances.transforms[i];
 		inst.blas = p_instances.blass[i];
@@ -3612,6 +3626,10 @@ void RenderRaytracing::_prepare_tlas(RID &r_tlas, uint32_t &r_max_instances, con
 		inst.mask = p_instances.masks[i];
 		uint32_t sbt_off = p_instances.sbt_offsets[i];
 		inst.hit_sbt_range = RD::HitShaderBindingTableRange((1ULL << 32) | uint64_t(sbt_off));
+	}
+	r_instances.resize(written);
+	if (dropped > 0) {
+		WARN_PRINT_ONCE(vformat("Ray tracing: %d instance(s) with a non-finite transform or without a BLAS were left out of the %s.", (int)dropped, p_name));
 	}
 }
 

@@ -42,8 +42,8 @@
 #include "core/templates/hash_map.h"
 #include "core/version.h"
 #include "editor/file_system/editor_paths.h"
-#include "editor/project_manager/project_deprecation_check.h"
 #include "editor/project_manager/precision_editor.h"
+#include "editor/project_manager/project_deprecation_check.h"
 #include "editor/project_manager/project_list.h"
 #include "editor/project_upgrade/renames_map_3_to_4.h"
 
@@ -321,6 +321,78 @@ void ProjectCompatCheck::_check_csharp(const Scan &p_scan, Result &r_result) {
 			r_result.findings.push_back({ SEVERITY_INFO, vformat(TTR("\"%s\" uses Godot.NET.Sdk %s. The editor changes it to the version of this build when it opens the project, and C# code that uses removed or obsolete members needs fixing (the build lists them as warnings and errors)."), rel, sdk_version) });
 		}
 	}
+
+	_check_csharp_parallel(p_scan, r_result);
+}
+
+// True if the text has a line "using <name>;" or "global using <name>;" (alias and static usings do not count).
+static bool _has_using(const String &p_text, const String &p_name) {
+	for (const String &raw_line : p_text.split("\n")) {
+		String line = raw_line.strip_edges();
+		if (line.begins_with("global ")) {
+			line = line.substr(7).strip_edges();
+		}
+		if (line == "using " + p_name + ";") {
+			return true;
+		}
+	}
+	return false;
+}
+
+void ProjectCompatCheck::_check_csharp_parallel(const Scan &p_scan, Result &r_result) {
+	// This fork has a class "Parallel" (Godot.Parallel). A C# file that sees both it and
+	// System.Threading.Tasks.Parallel fails to compile with CS0104 where it writes "Parallel.For".
+	if (!ClassDB::class_exists("Parallel")) {
+		return;
+	}
+	bool implicit_usings = false;
+	for (const String &rel : p_scan.csproj_files) {
+		const String text = FileAccess::get_file_as_string(p_scan.project_path.path_join(rel));
+		implicit_usings = implicit_usings || text.contains("<ImplicitUsings>enable<") || text.contains("<ImplicitUsings>true<");
+	}
+	Vector<String> affected;
+	int checked = 0;
+	for (const String &rel : p_scan.scripts) {
+		if (rel.get_extension().to_lower() != "cs") {
+			continue;
+		}
+		if (++checked > MAX_CS_FILES) {
+			break;
+		}
+		const String text = FileAccess::get_file_as_string(p_scan.project_path.path_join(rel));
+		if (!text.contains("Parallel") || !_has_using(text, "Godot") || text.contains("using Parallel =")) {
+			continue;
+		}
+		if (!implicit_usings && !_has_using(text, "System.Threading.Tasks")) {
+			continue;
+		}
+		// An unqualified use: "Parallel." that does not follow an identifier character or a dot.
+		int from = 0;
+		bool unqualified = false;
+		while (!unqualified) {
+			const int at = text.find("Parallel.", from);
+			if (at < 0) {
+				break;
+			}
+			from = at + 9;
+			const char32_t before = at > 0 ? text[at - 1] : U' ';
+			unqualified = !(is_ascii_alphanumeric_char(before) || before == '_' || before == '.');
+		}
+		if (unqualified) {
+			affected.push_back(rel);
+		}
+	}
+	if (affected.is_empty()) {
+		return;
+	}
+	String list;
+	for (int i = 0; i < MIN(affected.size(), 3); i++) {
+		list += (i > 0 ? ", " : "") + affected[i];
+	}
+	if (affected.size() > 3) {
+		list += vformat(", ... (%d files)", affected.size());
+	}
+	r_result.findings.push_back({ SEVERITY_WARNING, vformat(TTR("C# files use \"Parallel\" with both \"using Godot;\" and System.Threading.Tasks (%s). This build has its own Godot.Parallel class, so the compiler reports CS0104 (ambiguous reference). Add \"global using Parallel = System.Threading.Tasks.Parallel;\" to one file, or write the full name."), list) });
 }
 
 void ProjectCompatCheck::_check_import_files(const Scan &p_scan, Result &r_result) {

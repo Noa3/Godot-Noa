@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_project_compat_check)
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/object/class_db.h"
 #include "core/version.h"
 #include "editor/project_manager/project_compat_check.h"
 #include "tests/test_utils.h"
@@ -152,6 +153,34 @@ TEST_CASE("[ProjectCompatCheck] C# SDK version and texture .import files are rep
 }
 
 #ifndef DISABLE_DEPRECATED
+TEST_CASE("[ProjectCompatCheck] C# Parallel is reported where it is ambiguous with System.Threading.Tasks") {
+	if (!ClassDB::class_exists("Parallel")) {
+		return; // Built without the parallel module.
+	}
+	const String dir = TestUtils::get_temp_path("compat_csharp_parallel");
+	_write_file(dir.path_join("project.godot"), "config_version=5\n");
+	_write_file(dir.path_join("Game.csproj"), "<Project Sdk=\"Godot.NET.Sdk/4.9.0-dev\">\n</Project>\n");
+	_write_file(dir.path_join("Ambiguous.cs"), "using System.Threading.Tasks;\nusing Godot;\nclass A { void F() { Parallel.For(0, 3, i => { }); } }\n");
+	_write_file(dir.path_join("Qualified.cs"), "using System.Threading.Tasks;\nusing Godot;\nclass B { void F() { System.Threading.Tasks.Parallel.For(0, 3, i => { }); } }\n");
+	_write_file(dir.path_join("Aliased.cs"), "using System.Threading.Tasks;\nusing Godot;\nusing Parallel = System.Threading.Tasks.Parallel;\nclass C { void F() { Parallel.For(0, 3, i => { }); } }\n");
+	_write_file(dir.path_join("OnlyGodot.cs"), "using Godot;\nclass D { void F() { Parallel.collect(null, 3); } }\n");
+	_write_file(dir.path_join("OnlyTasks.cs"), "using System.Threading.Tasks;\nclass E { void F() { Parallel.For(0, 3, i => { }); } }\n");
+
+	const ProjectCompatCheck::Result result = ProjectCompatCheck::check(dir);
+	CHECK(_has_finding(result, ProjectCompatCheck::SEVERITY_WARNING, "Ambiguous.cs"));
+	CHECK_FALSE(_has_finding(result, ProjectCompatCheck::SEVERITY_WARNING, "Qualified.cs"));
+	CHECK_FALSE(_has_finding(result, ProjectCompatCheck::SEVERITY_WARNING, "Aliased.cs"));
+	CHECK_FALSE(_has_finding(result, ProjectCompatCheck::SEVERITY_WARNING, "OnlyGodot.cs"));
+	CHECK_FALSE(_has_finding(result, ProjectCompatCheck::SEVERITY_WARNING, "OnlyTasks.cs"));
+
+	// Implicit usings (System.Threading.Tasks) plus "using Godot;" are the same case.
+	_write_file(dir.path_join("Game.csproj"), "<Project Sdk=\"Godot.NET.Sdk/4.9.0-dev\">\n<PropertyGroup><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>\n</Project>\n");
+	const ProjectCompatCheck::Result implicit_result = ProjectCompatCheck::check(dir);
+	CHECK(_has_finding(implicit_result, ProjectCompatCheck::SEVERITY_WARNING, "Ambiguous.cs"));
+	CHECK(_has_finding(implicit_result, ProjectCompatCheck::SEVERITY_WARNING, "OnlyGodot.cs"));
+	CHECK_FALSE(_has_finding(implicit_result, ProjectCompatCheck::SEVERITY_WARNING, "Qualified.cs"));
+}
+
 TEST_CASE("[ProjectCompatCheck] Renamed Godot 3 classes get a hint with the new name") {
 	CHECK(ProjectCompatCheck::get_renamed_class_hint("AudioStreamRandomPitch") == "AudioStreamRandomizer");
 	CHECK(ProjectCompatCheck::get_renamed_class_hint("Node3D").is_empty());

@@ -3981,14 +3981,17 @@ void RenderingServer::init() {
 	// rendering/raytracing/enabled to decide whether the ray tracing code stays in the export template.
 	GLOBAL_DEF_RST("rendering/raytracing/enabled", false);
 	GLOBAL_DEF("rendering/raytracing/allow_player_switch", true);
-	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/default_mode", PROPERTY_HINT_ENUM, "Off,Ray Tracing (preview),Path Tracing"), 2);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/default_mode", PROPERTY_HINT_ENUM, "Off,Ray Tracing (preview),Path Tracing"), 0);
 	raytracing_mode.set(CLAMP(int(GLOBAL_GET("rendering/raytracing/default_mode")), 0, 2));
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/preview/samples_per_pixel", PROPERTY_HINT_RANGE, "1,8,1"), 1); // Ray tracing (preview) mode: rays per pixel and frame; more is cleaner and slower.
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/preview/max_bounces", PROPERTY_HINT_RANGE, "0,4,1"), 1); // Ray tracing (preview) mode: 0 = direct light and shadows only (cheapest, no bounced light or reflections), 1 = one bounce (default).
 	GLOBAL_DEF("rendering/pathtracing/use_shader_execution_reordering", true);
 	GLOBAL_DEF("rendering/pathtracing/light_reuse_spatial", false); // Also reuse neighboring pixels: less noise per frame, but about 5 % darker on average (no MIS); leave off for accumulated pictures.
 	GLOBAL_DEF("rendering/pathtracing/radiance_cache/enabled", false); // Work in progress (stage 1: grid and debug view only, no lighting yet).
 	GLOBAL_DEF("rendering/pathtracing/radiance_cache/debug_cells", false); // Paint the first hit with its cache cell, to check the grid.
 	GLOBAL_DEF("rendering/pathtracing/light_reuse", true); // ReSTIR-style reuse of the light choice for primary hits: fewer lamps missed per frame; costs two small images.
+	// Seconds to wait for a running ray tracing shader compile when the game closes; after that the process ends (games only, not the editor). 0 (default) waits for it.
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/shutdown_wait_seconds", PROPERTY_HINT_RANGE, "0,600,0.5,or_greater,suffix:s"), 0.0);
 	GLOBAL_DEF("rendering/pathtracing/async_shader_compilation", true); // On: no hitches; surfaces whose hit group is still compiling are traced with the default hit group meanwhile.
 	// Read every frame by the path tracing renderer, so it has to exist in every build (the strict validation setting is registered with its checks in dev builds).
 	GLOBAL_DEF_INTERNAL(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/scene_request_test"), false);
@@ -3996,6 +3999,10 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/debug_heatmap_max_ticks", PROPERTY_HINT_RANGE, "1,10000000,1,or_greater"), 100000.0);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/debug_heatmap_opacity", PROPERTY_HINT_RANGE, "0,1,0.01"), 0.35);
 	// Transparency budgets are live UBO parameters.
+	// Diffuse (matte) bounces per path, separate from the reflection bounces of the environment's max bounces; the packed counter holds 7.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/max_diffuse_bounces", PROPERTY_HINT_RANGE, "1,7,1"), 2);
+	// Indirect light (sky, bounces) passes through surfaces with BACKLIGHT or transmittance, tinted by their albedo: lit leaves, grass, cloth. Off keeps the old look.
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/diffuse_transmission"), false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/max_transparency_layers", PROPERTY_HINT_RANGE, "0,64,1"), 4);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/max_transparency_layers_reflection", PROPERTY_HINT_RANGE, "0,64,1"), 4);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/max_transparency_layers_indirect", PROPERTY_HINT_RANGE, "0,64,1"), 1);

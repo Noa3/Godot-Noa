@@ -3188,7 +3188,7 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 				}
 
 				uint32_t offset = cse->uniform_offsets[u.order];
-				uint32_t size = ShaderLanguage::get_datatype_size(u.type);
+				uint32_t size = SceneShaderRaytracing::material_buffer_uniform_size(u);
 				if (offset + size > cse->uniform_total_size) {
 					continue;
 				}
@@ -3201,7 +3201,14 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 					memcpy(dst, &uidx, sizeof(uint32_t));
 				} else {
 					Variant val = material_storage->material_get_param(p_material_rid, kv.key);
-					pack_uniform(u, val, dst);
+					if (u.array_size > 0) {
+						// Uniform arrays (vec3 colors[12]) use the raster pipeline's std140 array packing; an unset array stays zero.
+						if (val.get_type() != Variant::NIL) {
+							RendererRD::MaterialStorage::fill_std140_variant_ubo_value(u.type, u.array_size, val, dst, u.hint != ShaderLanguage::ShaderNode::Uniform::HINT_COLOR_CONVERSION_DISABLED);
+						}
+					} else {
+						pack_uniform(u, val, dst);
+					}
 				}
 			}
 
@@ -3239,6 +3246,17 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 							if (rd_tex.is_valid()) {
 								bindless_idx = bindless_block->add_texture(rd_tex);
 							}
+						}
+					}
+				}
+
+				if (bindless_idx == 0 && !tui.is_global) {
+					Variant skipped_var = material_storage->material_get_param(p_material_rid, tui.name);
+					if (skipped_var.get_type() == Variant::OBJECT || skipped_var.get_type() == Variant::RID) {
+						RID skipped_rid = skipped_var;
+						RID skipped_rd = skipped_rid.is_valid() ? ts->texture_get_rd_texture(skipped_rid, tui.use_color) : RID();
+						if (skipped_rd.is_valid() && !bindless_block->is_supported_texture(skipped_rd)) {
+							WARN_PRINT_ONCE(vformat("Ray tracing: uniform '%s' of a shader is a Texture2DArray, cube map or 3D texture, which ray tracing cannot sample yet; it reads as the default texture. Use one 2D texture per layer under `#if defined(RT)`.", String(tui.name)));
 						}
 					}
 				}
@@ -3316,7 +3334,7 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 						: "pool exhausted";
 				WARN_PRINT_ONCE(vformat(
 						"RT Material UBO falling back to dedicated buffer (%s): "
-						"sbt_offset=%u, uniform_total_size=%u, slot_size=%u.",
+						"sbt_offset=%d, uniform_total_size=%d, slot_size=%d.",
 						String(reason), mat_data->rt_sbt_offset,
 						cse->uniform_total_size, MAT_UBO_POOL_SLOT_SIZE));
 
@@ -3433,7 +3451,6 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 			mat.flags |= RT_MAT_FLAG_HEIGHTMAP_INVERT;
 		}
 	}
-
 
 	if (rt_state.subsurface) {
 		mat.subsurface_strength = get_float("subsurface_scattering_strength", 0.0f);
@@ -3585,9 +3602,23 @@ void RenderRaytracing::_prepare_tlas(RID &r_tlas, uint32_t &r_max_instances, con
 		RD::get_singleton()->set_resource_name(r_tlas, p_name);
 	}
 
+	// A transform with NaN or infinite values, or an instance without a BLAS, in a TLAS build can stall the GPU (seen as a
+	// hang with a graphics MMU fault on Xid 31). Such instances are left out; the geometry id travels in the instance, so the
+	// others keep theirs.
 	r_instances.resize(p_instances.blass.size());
+	uint32_t written = 0;
+	uint32_t dropped = 0;
 	for (uint32_t i = 0; i < p_instances.blass.size(); i++) {
-		RD::AccelerationStructureInstance &inst = r_instances[i];
+		const Transform3D &xform = p_instances.transforms[i];
+		bool finite = p_instances.blass[i].is_valid();
+		for (int c = 0; c < 3 && finite; c++) {
+			finite = Math::is_finite(xform.basis.rows[c].x) && Math::is_finite(xform.basis.rows[c].y) && Math::is_finite(xform.basis.rows[c].z) && Math::is_finite(xform.origin[c]);
+		}
+		if (!finite) {
+			dropped++;
+			continue;
+		}
+		RD::AccelerationStructureInstance &inst = r_instances[written++];
 		inst.id = p_instances.custom_indices[i];
 		inst.transform = p_instances.transforms[i];
 		inst.blas = p_instances.blass[i];
@@ -3595,6 +3626,10 @@ void RenderRaytracing::_prepare_tlas(RID &r_tlas, uint32_t &r_max_instances, con
 		inst.mask = p_instances.masks[i];
 		uint32_t sbt_off = p_instances.sbt_offsets[i];
 		inst.hit_sbt_range = RD::HitShaderBindingTableRange((1ULL << 32) | uint64_t(sbt_off));
+	}
+	r_instances.resize(written);
+	if (dropped > 0) {
+		WARN_PRINT_ONCE(vformat("Ray tracing: %d instance(s) with a non-finite transform or without a BLAS were left out of the %s.", (int)dropped, p_name));
 	}
 }
 
@@ -5927,7 +5962,7 @@ RID RenderRaytracing::update_uniform_set(RTViewportState *p_state, const RenderD
 			RendererEnvironmentStorage *env_storage = RendererEnvironmentStorage::get_singleton();
 			RID env = p_render_data->environment;
 			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_VIS_MODE] = (float)env_storage->environment_get_pathtracing_debug_mode(env);
-			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_SAMPLE_COUNT] = (float)(RS::get_singleton()->get_effective_raytracing_mode() == RSE::RAYTRACING_MODE_RAYTRACED ? 1 : env_storage->environment_get_pathtracing_samples_per_pixel(env));
+			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_SAMPLE_COUNT] = (float)(RS::get_singleton()->get_effective_raytracing_mode() == RSE::RAYTRACING_MODE_RAYTRACED ? CLAMP((int)GLOBAL_GET_CACHED(int, "rendering/raytracing/preview/samples_per_pixel"), 1, 8) : env_storage->environment_get_pathtracing_samples_per_pixel(env));
 			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_MAX_BOUNCES] = (float)(RS::get_singleton()->get_effective_raytracing_mode() == RSE::RAYTRACING_MODE_RAYTRACED ? MIN(CLAMP((int)GLOBAL_GET_CACHED(int, "rendering/raytracing/preview/max_bounces"), 0, 4), env_storage->environment_get_pathtracing_max_bounces(env)) : env_storage->environment_get_pathtracing_max_bounces(env));
 			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_DENOISER] = (float)(int)SceneShaderRaytracing::get_effective_denoiser(env);
 		}
@@ -5946,6 +5981,8 @@ RID RenderRaytracing::update_uniform_set(RTViewportState *p_state, const RenderD
 		for (int i = 0; i < 4; i++) {
 			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_BACKGROUND_COLOR + i] = p_state->background_color[i];
 		}
+		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_MAX_DIFFUSE_BOUNCES] = float(CLAMP(int(GLOBAL_GET_CACHED(int, "rendering/pathtracing/max_diffuse_bounces")), 1, 7));
+		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_DIFFUSE_TRANSMISSION] = bool(GLOBAL_GET_CACHED(bool, "rendering/pathtracing/diffuse_transmission")) ? 1.0f : 0.0f;
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_BURLEY_ENERGY] = bool(GLOBAL_GET("rendering/shading/burley_diffuse/energy_conserving")) ? 1.0f : 0.0f;
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_LIGHT_REUSE_PARITY] = float(p_state->frame_counter & 1u);
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_FRAME_INDEX] = float(p_state->frame_counter++);

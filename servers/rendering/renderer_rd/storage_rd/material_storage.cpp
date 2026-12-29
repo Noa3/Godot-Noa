@@ -49,6 +49,13 @@
 
 using namespace RendererRD;
 
+// Defined below with the other UBO helpers.
+static void _fill_std140_variant_ubo_value(ShaderLanguage::DataType type, int p_array_size, const Variant &value, uint8_t *data, bool p_linear_color);
+
+void MaterialStorage::fill_std140_variant_ubo_value(ShaderLanguage::DataType p_type, int p_array_size, const Variant &p_value, uint8_t *r_data, bool p_linear_color) {
+	_fill_std140_variant_ubo_value(p_type, p_array_size, p_value, r_data, p_linear_color);
+}
+
 ///////////////////////////////////////////////////////////////////////////
 // UBI helper functions
 
@@ -1912,6 +1919,8 @@ void MaterialStorage::global_shader_parameter_set(const StringName &p_name, cons
 				Material *material = material_storage->get_material(E);
 				ERR_CONTINUE(!material);
 				material_storage->_material_queue_update(material, false, true);
+				// Ray tracing reads global textures when it captures a material, so it has to capture it again.
+				material_storage->_material_rt_invalidate(material);
 			}
 		}
 	}
@@ -1944,6 +1953,7 @@ void MaterialStorage::global_shader_parameter_set_override(const StringName &p_n
 			Material *material = material_storage->get_material(E);
 			ERR_CONTINUE(!material);
 			material_storage->_material_queue_update(material, false, true);
+			material_storage->_material_rt_invalidate(material);
 		}
 	}
 }

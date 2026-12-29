@@ -20,7 +20,7 @@ not yet verified on a GPU.
 - `rendering/raytracing/enabled` (default false): developer master switch.
 - `rendering/raytracing/allow_player_switch` (default true): hint for game UIs, query it with `RenderingServer.is_raytracing_player_switch_allowed()`.
 - `rendering/raytracing/use_vulkan_when_enabled` (default true): ray tracing only exists in the Vulkan driver, while new Windows projects start with Direct3D 12. With this on and ray tracing enabled, the engine starts Vulkan instead of Direct3D 12 (a `--rendering-driver` on the command line is never changed; if Vulkan can't start, the normal fallback to Direct3D 12 applies and ray tracing is off). Turn it off to keep Direct3D 12 on purpose; a warning then says that ray tracing is off.
-- `rendering/raytracing/default_mode` (Off, Ray Tracing (preview), Path Tracing; default Path Tracing).
+- `rendering/raytracing/default_mode` (Off, Ray Tracing (preview), Path Tracing; default Off). Turning `rendering/raytracing/enabled` on only offers ray tracing now (the player or the game switches it on). Until 2026-12 the default was Path Tracing; a project that relied on that has to set `default_mode` to Path Tracing itself.
 - Per scene: `Environment.pathtracing_enabled` and per viewport `use_pathtracing` still apply (NVIDIA's own switches).
 
 ## Player switch API
@@ -124,6 +124,10 @@ Sonnenlicht auf einfacher Fläche ist in allen drei Modi gleich. Meshes ohne Mat
 dasselbe Standardmaterial wie der Raster (Albedo 0,6, Roughness 0,8, Metallic 0,2). Himmellicht liegt im Path
 Tracer etwa 3 bis 7 % über dem Raster (andere Ambient-Näherung).
 
+## Closing the game while shaders compile
+
+A ray tracing shader compile is one driver call that cannot be interrupted and can take minutes on a cold cache. Closing the game during it used to leave a dead window until it ended (5 min 22 s measured). `rendering/pathtracing/shutdown_wait_seconds` (default 0 = wait, as before) limits that wait in games: after the given seconds the process ends with its real exit code. The wait sits in `RenderingServer::finish()`, after the scene tree is freed, so exit notifications, saves, `user://` files and project settings are done; skipped are freeing the other servers, the rendering device (its pipeline cache is not written that time) and the worker pool. Never applied in the editor.
+
 ## Async-Shaderkompilierung
 
 `rendering/pathtracing/async_shader_compilation` ist standardmäßig `true`: neue Materialien lösen keinen Ruckler
@@ -189,6 +193,12 @@ Plan: a world-space hash grid that stores the light arriving at a cell, so a pat
 - Step 1 (this one): `rendering/pathtracing/radiance_cache/enabled` allocates a buffer of 2^20 cells of 16 bytes (binding 44, 16 MiB) and compiles the grid helpers (`rt_rc_cell`, `rt_rc_hash`, `rt_rc_index` in `raytracing_common_inc.glsl`, cell size 0.5 m). `radiance_cache/debug_cells` paints every primary hit with a colour taken from its cell hash, so the cells can be seen: flat squares of 0.5 m, no flicker when the camera moves, same colour for the same cell. Nothing is inserted or read yet; lighting is unchanged except for the debug colour.
 - Step 2: insert the radiance of path vertices into cells. Step 3: read the cache after the second bounce. Step 4: temporal blend, cell size by distance from the camera, hash collisions.
 
+## Ray tracing (preview) samples and alpha-prepass materials
+
+`rendering/raytracing/preview/samples_per_pixel` (1 to 8, default 1) sets the rays per pixel and frame in the Ray Tracing (preview) mode; indoor scenes with small windows are noisy at 1.
+
+A material with `render_mode depth_prepass_alpha` and `ALPHA` counts as transparent for rays (it goes through the costlier glass-like path), as it does in the alpha pass of the rasterizer. For grass, hair and similar cut-out surfaces that should be cheap, set `rt_force_opaque` (the surface is then traced as opaque, not through the transparent-layer path).
+
 ## Ray tracing (preview) mode cost
 
 Ray tracing (preview) uses one sample per pixel and at most `rendering/raytracing/preview/max_bounces` bounces (0 to 4, default 1, as before). With 0 the mode only traces shadows from the lights plus the cheap sky ambient of the direct-only path: no bounced light and no reflections, one or two rays per pixel, the cheapest setting. With 1 it also follows one diffuse or specular bounce. A reflections-only preview (a ray only for glossy surfaces, no diffuse bounce) needs a shader change and a GPU to test; it is not in yet.
@@ -197,7 +207,22 @@ Ray tracing (preview) uses one sample per pixel and at most `rendering/raytracin
 
 A surface with backlight, subsurface scattering or transmittance lit from behind used to shadow itself: the shadow ray hit the object's own back face. Now the ray starts `RT_TRANSLUCENT_THICKNESS` (5 cm, `raytracing_lights_inc.glsl`) inside the object, so parts thinner than that (leaves, ears, wax candles, a 2 cm plate) let the light through and thicker ones still block it. The raster has the same effect only for transmittance (thickness from the shadow map); with sun shadows its backlight and plain subsurface give 0 on a plate, the path tracer is brighter there on purpose.
 
+## Light through leaves and more matte bounces
+
+Two project settings, both for the path tracer:
+
+- `rendering/pathtracing/max_diffuse_bounces` (1 to 7, default 2): how many matte bounces a path may take. The environment's max bounces only ever limited mirror-like bounces. Forests and interiors get most of their light over more than two matte surfaces; raise it to 4 or more there (costs time).
+- `rendering/pathtracing/diffuse_transmission` (default off, so existing projects keep their look): indirect light (sky, bounced light) passes through surfaces that have `BACKLIGHT` or a transmittance, tinted by their albedo. Without it only direct lights shine through a leaf (see "Light through thin objects"); the sky and the light bouncing around never reach the underside, so crowns are dark inside and the ground below is too dark. With it, a path that hits a backlit leaf leaves on the far side with probability about `T / (T + R)` (T from backlight or transmittance, R from diffuse and specular) and carries the albedo, so light under a green leaf is green. Grass, cloth and paper work the same. Skin keeps its own subsurface model and is excluded.
+
+Check: `tools/godot-noa/raytracing_leaf_check.gd` (leaf plane under a sky, brightness below it with transmission off, on, and with 2 or 4 diffuse bounces).
+
+## `MODEL_MATRIX` and `INSTANCE_CUSTOM` of MultiMesh instances
+
+In a custom shader's `vertex()` under ray tracing, `MODEL_MATRIX` is the matrix of the traced instance. For a MultiMesh whose instances are traced as one merged geometry (large MultiMeshes) that is the MultiMesh node's matrix; the placement of the single plant (position, scale, rotation) is already baked into the geometry and is **not** in `MODEL_MATRIX`. `INSTANCE_CUSTOM` and the instance colour are per instance and correct. A shader that needs the instance matrix (for example to turn a far impostor towards the camera) should not read it from `MODEL_MATRIX` under ray tracing; pass what it needs in `INSTANCE_CUSTOM`. Providing the instance matrix means adding the transform to the instance data of merged MultiMeshes (an extra field in `instance_data_layout`); this is not done yet.
+
 ## Derivatives in custom shaders (`dFdx`, `dFdy`, `fwidth`)
+
+A shader that calls `dFdx`, `dFdy` (or the Coarse/Fine forms) or `fwidth` on anything else gets a warning naming the shader when it is translated for ray tracing. A hit shader that fails to compile names the Godot shader in the "Dumped failed shader" warning.
 
 Path tracing runs spatial shaders as closest-hit shaders, where screen-space derivatives do not exist
 (there are no pixel quads). The shader compiler therefore redirects them:

@@ -40,6 +40,8 @@ Ebenfalls gemeldet (nur Info, 2026-12-28): ein C#-Projekt mit anderer `Godot.NET
 
 **Grenzen (werden nicht gefunden):** ein Aufruf auf einem Objekt, dessen Klasse die Datei nie nennt, zum Beispiel `get_viewport().push_unhandled_input(...)` oder `$Foo.bar` ohne Typangabe (die Suche rät keine Typen), eine Basisklasse, die nur über `extends` auf einen Pfad in einem anderen Projekt führt, und Konstanten in C#. Bei C# meldet der Compiler zusätzlich CS0618.
 
+Als Warnung gemeldet: C#-Dateien, die `using Godot;` und `System.Threading.Tasks` (ausdrücklich oder über `ImplicitUsings`) haben und `Parallel.` ohne Namensraum schreiben. Dieser Build hat eine eigene Klasse `Godot.Parallel` (Modul `parallel`), der Compiler meldet dann CS0104 (mehrdeutig). Umgehung: `global using Parallel = System.Threading.Tasks.Parallel;` in einer Datei oder der volle Name. Die Prüfung steht in `ProjectCompatCheck::_check_csharp_parallel`.
+
 Wurde eine Klasse in Godot 4 umbenannt (Tabelle des 3→4-Konverters), steht der neue Name in der Meldung, z. B. „`AudioStreamRandomPitch` … neuer Name `AudioStreamRandomizer`“. Klassen ohne Nachfolger (z. B. `FontData` aus frühen 4.0-Vorabversionen) bekommen nur die Meldung „nicht vorhanden“.
 
 Aufruf im Projektmanager: Projekt wählen → Öffnen → im Dialog „Check Compatibility“ (erscheint, wenn das Projekt umgewandelt oder aktualisiert werden müsste).

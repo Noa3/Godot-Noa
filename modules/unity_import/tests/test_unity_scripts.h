@@ -166,6 +166,50 @@ TEST_CASE("[UnityScripts] A project with scripts gets the compatibility sources,
 	CHECK(FileAccess::exists(dir.path_join("unity_scripts_project.csproj")));
 }
 
+TEST_CASE("[UnityScripts] Project and solution files that Unity generated are moved away from the project root") {
+	UnityImportReport::reset_for_tests();
+	const String dir = ProjectSettings::get_singleton()->globalize_path("user://unity_generated_files");
+	Ref<DirAccess> clean = DirAccess::open(dir);
+	if (clean.is_valid()) {
+		clean->erase_contents_recursive();
+	}
+	DirAccess::make_dir_recursive_absolute(dir.path_join("Assets"));
+	DirAccess::make_dir_recursive_absolute(dir.path_join("ProjectSettings"));
+	TestUnity2D::write_text(dir.path_join("ProjectSettings/ProjectVersion.txt"), "m_EditorVersion: 2022.3.10f1\n");
+	TestUnity2D::write_text(dir.path_join("Assembly-CSharp.csproj"), "<Project />");
+	TestUnity2D::write_text(dir.path_join("Assembly-CSharp-Editor.csproj"), "<Project />");
+	TestUnity2D::write_text(dir.path_join("MyGame.slnx"), "<Solution />");
+	TestUnity2D::write_text(dir.path_join("MyGame.sln"), "x");
+	TestUnity2D::write_text(dir.path_join("Assets/keep.csproj"), "<Project />"); // Below the root: untouched.
+	REQUIRE(UnityProject::prepare_godot_project(dir) == OK);
+	CHECK_FALSE(FileAccess::exists(dir.path_join("Assembly-CSharp.csproj")));
+	CHECK_FALSE(FileAccess::exists(dir.path_join("Assembly-CSharp-Editor.csproj")));
+	CHECK_FALSE(FileAccess::exists(dir.path_join("MyGame.slnx")));
+	CHECK_FALSE(FileAccess::exists(dir.path_join("MyGame.sln")));
+	CHECK(FileAccess::exists(dir.path_join(".unity_generated/Assembly-CSharp.csproj")));
+	CHECK(FileAccess::exists(dir.path_join(".unity_generated/MyGame.slnx")));
+	CHECK(FileAccess::exists(dir.path_join("Assets/keep.csproj")));
+	CHECK(FileAccess::exists(dir.path_join("project.godot")));
+
+	// A second pass over the converted project must keep the project's own (edited) .csproj and .sln.
+	TestUnity2D::write_text(dir.path_join("Game.csproj"), "<Project Sdk=\"Godot.NET.Sdk/4.9.0\"><!-- edited: extra package --></Project>");
+	TestUnity2D::write_text(dir.path_join("Game.sln"), "Project(\"{x}\") = \"Game\", \"Game.csproj\", \"{y}\"");
+	TestUnity2D::write_text(dir.path_join("Assembly-CSharp.csproj"), "<Project />"); // Unity file appearing later, project.godot exists: left alone.
+	UnityProject::move_generated_project_files(dir);
+	CHECK(FileAccess::exists(dir.path_join("Game.csproj")));
+	CHECK(FileAccess::exists(dir.path_join("Game.sln")));
+	CHECK(FileAccess::get_file_as_string(dir.path_join("Game.csproj")).contains("edited: extra package"));
+
+	// A Godot project that has no project.godot yet but already has its own project files keeps them as well.
+	DirAccess::remove_absolute(dir.path_join("project.godot"));
+	UnityProject::move_generated_project_files(dir);
+	CHECK(FileAccess::exists(dir.path_join("Game.csproj")));
+	CHECK(FileAccess::exists(dir.path_join("Game.sln")));
+	CHECK_FALSE(FileAccess::exists(dir.path_join("Assembly-CSharp.csproj")));
+	CHECK(FileAccess::exists(dir.path_join(".unity_generated/Assembly-CSharp.csproj")));
+	DirAccess::open(dir)->erase_contents_recursive();
+}
+
 TEST_CASE("[SceneTree][UnityScripts] A ScriptableObject asset keeps script, fields and references") {
 	UnityImportReport::reset_for_tests();
 	DirAccess::make_dir_recursive_absolute("user://unity_asset_test");

@@ -44,13 +44,13 @@
 
 using namespace RendererSceneRenderImplementation;
 
-static void _dump_failed_shader(const String &p_source, const String &p_label, const String &p_error = String()) {
+static void _dump_failed_shader(const String &p_source, const String &p_label, const String &p_error = String(), const String &p_shader_name = String()) {
 	String tmp_dir = OS::get_singleton()->get_temp_path();
 	String path = tmp_dir.path_join("rt_shader_" + p_label + ".glsl");
 	Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
 	if (f.is_valid()) {
 		f->store_string(p_source);
-		WARN_PRINT("Dumped failed shader to: " + path);
+		WARN_PRINT("Dumped failed shader to: " + path + (p_shader_name.is_empty() ? String() : " (shader " + p_shader_name + ")"));
 	}
 	Ref<FileAccess> ef = FileAccess::open(path + ".err.txt", FileAccess::WRITE);
 	if (ef.is_valid()) {
@@ -424,6 +424,7 @@ struct SceneShaderRaytracing::PipelineBuildTask {
 		bool uses_alpha_clip = false;
 		bool has_custom_any_hit = false; // Module carries its own AH stage.
 		bool is_procedural = false;
+		String label; // Godot shader path, for warnings.
 		String ch_src;
 		String ah_src;
 		String is_src;
@@ -619,6 +620,8 @@ bool SceneShaderRaytracing::_preprocess_shader(RID p_material, bool p_is_procedu
 	actions.usage_flag_pointers["INSTANCE_CUSTOM"] = &uses_instance_custom;
 	bool uses_strand_hair = false;
 	actions.render_mode_flags["rt_strand_hair"] = &uses_strand_hair;
+	bool unsupported_derivative_argument = false;
+	actions.unmatched_argument_rename_pointer = &unsupported_derivative_argument;
 	actions.function_renames["fwidth"] = "rt_fwidth";
 	// Closest-hit shaders have no pixel quads. Derivatives are rebuilt from the ray footprint
 	// (see raytracing_custom_globals_inc.glsl); VERTEX, UV and UV2 arguments get exact helpers.
@@ -654,6 +657,13 @@ bool SceneShaderRaytracing::_preprocess_shader(RID p_material, bool p_is_procedu
 		return false;
 	}
 
+	{
+		RendererRD::MaterialStorage::ShaderData *shader_data = RendererRD::MaterialStorage::get_singleton()->material_get_shader_data(p_material);
+		r_entry.label = shader_data && !shader_data->path.is_empty() ? shader_data->path : String("(shader without a path)");
+	}
+	if (unsupported_derivative_argument) {
+		WARN_PRINT(vformat("RT: shader %s calls dFdx, dFdy or fwidth on something other than VERTEX, UV or UV2; ray tracing returns a tiny constant (1e-6) for it. See \"Derivatives in custom shaders\" in RAYTRACING.md.", r_entry.label));
+	}
 	r_entry.is_procedural = p_is_procedural;
 	r_entry.uses_alpha_clip = detected_alpha_clip;
 	r_entry.needs_full_any_hit = detected_alpha || blend_modei != RendererRD::MaterialStorage::ShaderData::BLEND_MODE_MIX;
@@ -1318,6 +1328,7 @@ SceneShaderRaytracing::PipelineBuildTask *SceneShaderRaytracing::_make_pipeline_
 		const HitGroupSlot &slot = hit_group_slots[i];
 		PipelineBuildTask::SlotInput &si = task->slots[i];
 
+		si.label = slot.entry.label;
 		si.uses_alpha_clip = slot.entry.uses_alpha_clip;
 		si.is_procedural = slot.entry.is_procedural;
 		si.has_custom_any_hit = slot.entry.uses_alpha_clip ||
@@ -1521,7 +1532,7 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 			if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
 				print_line(vformat("RT hit group %d (variant 0x%x) FAILED to compile: %s", (int)i, (int)p_task->rt_flags, error.get_slicec('\n', 0)));
 			}
-			_dump_failed_shader(si.ch_src, vformat("hg%d_v%x_closest_hit", i, p_task->rt_flags), error);
+			_dump_failed_shader(si.ch_src, vformat("hg%d_v%x_closest_hit", i, p_task->rt_flags), error, si.label);
 			p_task->new_per_hg_shaders[i] = RID();
 			p_task->new_ready_mask[i] = false;
 			continue;
@@ -1541,7 +1552,7 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 						RD::SHADER_STAGE_ANY_HIT, si.ah_src, RD::SHADER_LANGUAGE_GLSL, &error);
 			}
 			if (ah_spirv.is_empty()) {
-				_dump_failed_shader(si.ah_src, vformat("hg%d_v%x_any_hit", i, p_task->rt_flags), error);
+				_dump_failed_shader(si.ah_src, vformat("hg%d_v%x_any_hit", i, p_task->rt_flags), error, si.label);
 				p_task->new_per_hg_shaders[i] = RID();
 				p_task->new_ready_mask[i] = false;
 				continue;
@@ -1562,7 +1573,7 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 						RD::SHADER_STAGE_INTERSECTION, si.is_src, RD::SHADER_LANGUAGE_GLSL, &error);
 			}
 			if (is_spirv.is_empty()) {
-				_dump_failed_shader(si.is_src, vformat("hg%d_v%x_intersection", i, p_task->rt_flags), error);
+				_dump_failed_shader(si.is_src, vformat("hg%d_v%x_intersection", i, p_task->rt_flags), error, si.label);
 				p_task->new_per_hg_shaders[i] = RID();
 				p_task->new_ready_mask[i] = false;
 				continue;
@@ -1825,6 +1836,23 @@ void SceneShaderRaytracing::_join_lane_for_shutdown() {
 	if (to_be_built) {
 		to_be_built->abort_requested.set();
 		if (to_be_built->worker_id != WorkerThreadPool::INVALID_TASK_ID && WorkerThreadPool::get_singleton()) {
+			// A single driver call that builds the ray tracing pipeline can run for minutes and cannot be interrupted, so
+			// closing the game right after switching ray tracing on gave a dead window (5 min 22 s measured).
+			// Opt-in (shutdown_wait_seconds > 0) and never in the editor: after the limit the process ends here, with its real
+			// exit code. This runs in RenderingServer::finish(), after the scene tree has been freed (exit notifications, saves,
+			// user:// files and project settings are done by then). Skipped: freeing the remaining servers, the rendering device
+			// (so its pipeline cache is not written this time), the worker pool and the log files' normal close.
+			const double wait_limit = Engine::get_singleton()->is_editor_hint() ? 0.0 : double(GLOBAL_GET("rendering/pathtracing/shutdown_wait_seconds"));
+			const uint64_t start = OS::get_singleton()->get_ticks_msec();
+			while (wait_limit > 0.0 && !WorkerThreadPool::get_singleton()->is_task_completed(to_be_built->worker_id)) {
+				if (double(OS::get_singleton()->get_ticks_msec() - start) / 1000.0 > wait_limit) {
+					print_line(vformat("Ray tracing: a shader compile did not finish within %s s of shutting down; ending the process.", rtos(wait_limit)));
+					fflush(stdout);
+					fflush(stderr);
+					_Exit(OS::get_singleton()->get_exit_code());
+				}
+				OS::get_singleton()->delay_usec(5000);
+			}
 			WorkerThreadPool::get_singleton()->wait_for_task_completion(to_be_built->worker_id);
 		}
 		if (to_be_built->new_pipeline.is_valid()) {

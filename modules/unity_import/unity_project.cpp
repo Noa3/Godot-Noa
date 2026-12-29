@@ -294,8 +294,63 @@ bool UnityProject::setup_csharp(const String &p_dir, const String &p_project_nam
 	return true;
 }
 
+// Unity writes a .csproj per assembly and a solution next to Assets. Next to the Godot project's own .csproj they make
+// "dotnet build" fail (MSB1011: more than one project or solution file), so they are moved out of the way into
+// .unity_generated/ (a hidden folder the engine does not scan). This runs on the converted copy only.
+void UnityProject::move_generated_project_files(const String &p_dir) {
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	if (da->file_exists("project.godot")) {
+		return; // Already converted: these are the project's own files now.
+	}
+	// Godot's own project and solution (a second import, or a Godot project that holds Unity files) are never touched:
+	// a .csproj of the Godot SDK, and a solution that lists one.
+	Vector<String> godot_projects;
+	Vector<String> candidates;
+	for (const String &f : da->get_files()) {
+		const String lower = f.to_lower();
+		if (lower.ends_with(".csproj")) {
+			if (FileAccess::get_file_as_string(p_dir.path_join(f)).contains("Godot.NET.Sdk")) {
+				godot_projects.push_back(f);
+			} else {
+				candidates.push_back(f);
+			}
+		} else if (lower.ends_with(".sln") || lower.ends_with(".slnx") || lower.ends_with(".csproj.user") || lower.ends_with(".sln.dotsettings") || lower.ends_with(".vbproj")) {
+			candidates.push_back(f);
+		}
+	}
+	Vector<String> found;
+	for (const String &f : candidates) {
+		const String lower = f.to_lower();
+		if (lower.ends_with(".sln") || lower.ends_with(".slnx")) {
+			const String text = FileAccess::get_file_as_string(p_dir.path_join(f));
+			bool lists_godot_project = false;
+			for (const String &g : godot_projects) {
+				lists_godot_project = lists_godot_project || text.contains(g);
+			}
+			if (lists_godot_project) {
+				continue;
+			}
+		}
+		found.push_back(f);
+	}
+	if (found.is_empty()) {
+		return;
+	}
+	const String target = p_dir.path_join(".unity_generated");
+	DirAccess::make_dir_recursive_absolute(target);
+	for (const String &f : found) {
+		da->rename(p_dir.path_join(f), target.path_join(f));
+	}
+	UnityImportReport::count("project:Unity's generated project and solution files moved to .unity_generated", found.size());
+}
+
 Error UnityProject::prepare_godot_project(const String &p_dir) {
 	ERR_FAIL_COND_V(!is_unity_project(p_dir), ERR_FILE_NOT_FOUND);
+
+	move_generated_project_files(p_dir);
 
 	String product_name = p_dir.get_file();
 	String unity_version;

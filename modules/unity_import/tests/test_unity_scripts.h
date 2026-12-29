@@ -407,6 +407,44 @@ TEST_CASE("[SceneTree][UnityScripts] An instance that removes a component of its
 	UnityProject::test_paths.clear();
 }
 
+TEST_CASE("[SceneTree][UnityScripts] A document added by an instance replaces the prefab's own, also when the removal entry is stale") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_replace_doc_test");
+	UnityProject::test_paths["pppp"] = "user://unity_replace_doc_test/Holder.prefab";
+	UnityProject::test_paths["cccc"] = "user://unity_replace_doc_test/menu.uxml";
+	TestUnity2D::write_text("user://unity_replace_doc_test/menu.uxml", "<ui:UXML xmlns:ui=\"UnityEngine.UIElements\"><ui:Button name=\"start\" text=\"Start\"/></ui:UXML>");
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	const String panel = "  m_Enabled: 1\n  serializedVersion: 1\n  m_PanelSettings: {fileID: 0}\n  sourceAsset: {fileID: 9197481963319205126, guid: cccc, type: 3}\n  m_ParentUI: {fileID: 0}\n";
+	TestUnity2D::write_text("user://unity_replace_doc_test/Holder.prefab",
+			header + TestUnity2D::go_doc(100, "HolderPrefab", "  - component: {fileID: 400}\n  - component: {fileID: 1141}\n") +
+					TestUnity2D::transform_doc(400, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!1931382934 &1141\nPanelRenderer:\n  m_GameObject: {fileID: 100}\n" + panel);
+	// The removal entry names an id (9999) that the prefab does not contain.
+	TestUnity2D::write_text("user://unity_replace_doc_test/Scene.unity",
+			header + "--- !u!1001 &1000\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n"
+					 "    - target: {fileID: 100, guid: pppp, type: 3}\n      propertyPath: m_Name\n      value: Inst\n      objectReference: {fileID: 0}\n"
+					 "    m_RemovedComponents:\n    - {fileID: 9999, guid: pppp, type: 3}\n    m_RemovedGameObjects: []\n    m_AddedGameObjects: []\n    m_AddedComponents:\n"
+					 "    - targetCorrespondingSourceObject: {fileID: 100, guid: pppp, type: 3}\n      insertIndex: -1\n      addedObject: {fileID: 1202}\n"
+					 "  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n"
+					 "--- !u!1 &1201 stripped\nGameObject:\n  m_CorrespondingSourceObject: {fileID: 100, guid: pppp, type: 3}\n  m_PrefabInstance: {fileID: 1000}\n  m_PrefabAsset: {fileID: 0}\n"
+					 "--- !u!1931382934 &1202\nPanelRenderer:\n  m_GameObject: {fileID: 1201}\n" +
+					panel + "--- !u!1660057539 &9223372036854775807\nSceneRoots:\n  m_Roots:\n  - {fileID: 1000}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_replace_doc_test/Scene.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *inst = root->find_child("Inst", true, false);
+	REQUIRE(inst != nullptr);
+	int documents = 0;
+	for (int i = 0; i < inst->get_child_count(); i++) {
+		if (inst->get_child(i)->get_class() == "UIDocument") {
+			documents++;
+		}
+	}
+	CHECK(documents == 1);
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
 TEST_CASE("[SceneTree][UnityScripts] Components without a counterpart are listed by name and a zero scale is kept valid") {
 	UnityImportReport::reset_for_tests();
 	DirAccess::make_dir_recursive_absolute("user://unity_names_test");

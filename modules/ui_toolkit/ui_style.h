@@ -203,6 +203,7 @@ public:
 	Length background_position[2] = { Length::percent(0), Length::percent(0) };
 	bool background_repeat[2] = { false, false };
 	int slice[4] = { 0, 0, 0, 0 };
+	bool slice_tiled = false; // -unity-slice-type: tiled; the default is sliced (stretched)
 	Color border_color[4];
 	float border_radius[4] = { 0, 0, 0, 0 }; // top-left, top-right, bottom-right, bottom-left
 	float opacity = 1.0f;

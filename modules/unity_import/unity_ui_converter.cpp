@@ -74,6 +74,8 @@ Ref<Resource> UnityUIConverter::convert_panel_settings(const Dictionary &p_data,
 	// Unity: 0 MatchWidthOrHeight, 1 Shrink, 2 Expand (same order as ours).
 	settings->set("screen_match_mode", CLAMP((int)UnityYAML::to_int(p_data.get("m_ScreenMatchMode", 0)), 0, 2));
 	settings->set("match", UnityYAML::to_float(p_data.get("m_Match", 0.0)));
+	// The panel's own sorting order decides between panels; the document's order only inside its panel.
+	settings->set_meta("unity_sorting_order", (int)UnityYAML::to_float(p_data.get("m_SortingOrder", 0.0)));
 
 	if (!p_theme_path.is_empty()) {
 		Ref<Resource> theme = ResourceLoader::exists(p_theme_path) ? ResourceLoader::load(p_theme_path, "StyleSheet") : Ref<Resource>();
@@ -114,7 +116,12 @@ Node *UnityUIConverter::convert_ui_document(const Dictionary &p_data, const Stri
 	} else {
 		r_warnings.push_back("A UIDocument has no PanelSettings; Unity draws nothing in that case, here the default settings are used.");
 	}
-	doc->set("sorting_order", (int)UnityYAML::to_int(p_data.get("m_SortingOrder", 0)));
+	int panel_order = 0;
+	if (p_panel_settings.is_valid() && p_panel_settings->has_meta("unity_sorting_order")) {
+		panel_order = p_panel_settings->get_meta("unity_sorting_order");
+	}
+	// Panels first, the document order within a panel.
+	doc->set("sorting_order", panel_order * 1000 + (int)CLAMP(UnityYAML::to_int(p_data.get("m_SortingOrder", 0)), (int64_t)-999, (int64_t)999));
 	const Variant parent = p_data.get("m_ParentUI", Variant());
 	if (parent.get_type() == Variant::DICTIONARY && UnityYAML::to_int(Dictionary(parent).get("fileID", 0)) != 0) {
 		r_warnings.push_back("A UIDocument is nested below another UIDocument (Parent UI). It is converted as a separate document.");

@@ -2274,6 +2274,18 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 			UnityImportReport::count("prefab instance:added component on an object that was not converted");
 			continue;
 		}
+		if ((d.class_id == CLASS_MONO_BEHAVIOUR || d.class_id == CLASS_UI_DOCUMENT) && UnityUIConverter::is_ui_document(d.data)) {
+			// An object has at most one UI document; the one the instance adds replaces the prefab's own (Unity shows a
+			// single document root there).
+			for (int i = target->get_child_count() - 1; i >= 0; i--) {
+				Node *child = target->get_child(i);
+				if (child->get_class() == "UIDocument") {
+					target->remove_child(child);
+					memdelete(child);
+					UnityImportReport::count("prefab instance:UI document of the prefab replaced by the one the instance adds");
+				}
+			}
+		}
 		Vector<const UnityYAML::Document *> one;
 		one.push_back(&d);
 		Node3D *primary = target;

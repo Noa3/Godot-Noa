@@ -58,6 +58,7 @@ void UIComputedStyle::copy_from(const UIComputedStyle &p_other) {
 		border_width[i] = p_other.border_width[i];
 		inset[i] = p_other.inset[i];
 		slice[i] = p_other.slice[i];
+		slice_tiled = p_other.slice_tiled;
 		border_color[i] = p_other.border_color[i];
 		border_radius[i] = p_other.border_radius[i];
 	}
@@ -163,6 +164,10 @@ String resolve_asset_path(const String &p_reference, const String &p_base_dir) {
 	cut = ref.find_char('#');
 	if (cut >= 0) {
 		ref = ref.substr(0, cut);
+	}
+	// Unity writes a space or a non-ASCII letter in a file name as %20 and so on.
+	if (ref.contains("%")) {
+		ref = ref.uri_decode();
 	}
 	if (ref.begins_with("project://database/")) {
 		ref = ref.substr(String("project://database/").length());
@@ -380,7 +385,7 @@ static const char *const KNOWN_PROPERTIES[] = {
 	"align-self", "align-items", "align-content", "justify-content",
 	"position", "left", "top", "right", "bottom",
 	"background-color", "background-image", "-unity-background-image-tint-color", "-unity-background-scale-mode",
-	"-unity-slice-left", "-unity-slice-top", "-unity-slice-right", "-unity-slice-bottom",
+	"-unity-slice-left", "-unity-slice-top", "-unity-slice-right", "-unity-slice-bottom", "-unity-slice-type",
 	"border-color", "border-left-color", "border-top-color", "border-right-color", "border-bottom-color",
 	"border-radius", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius",
 	"overflow", "-unity-overflow-clip-box", "opacity", "visibility", "display",
@@ -766,6 +771,14 @@ bool apply_declaration(UIComputedStyle &r_style, const String &p_property, const
 		}
 	}
 
+	if (p == "-unity-slice-type") {
+		if (lower != "sliced" && lower != "tiled") {
+			return fail(String());
+		}
+		r_style.slice_tiled = lower == "tiled";
+		return true;
+	}
+
 	// Flex.
 	if (p == "flex-grow" || p == "flex-shrink") {
 		if (parts.size() != 1 || !parts[0].is_valid_float()) {
@@ -969,7 +982,7 @@ bool apply_declaration(UIComputedStyle &r_style, const String &p_property, const
 	if (p == "background-position" || p == "background-position-x" || p == "background-position-y") {
 		const bool only_x = p == "background-position-x";
 		const bool only_y = p == "background-position-y";
-		if (parts.is_empty() || parts.size() > 2 || (parts.size() > 1 && (only_x || only_y))) {
+		if (parts.is_empty() || parts.size() > 4) {
 			return fail(String());
 		}
 		Length out[2] = { Length::percent(50), Length::percent(50) };
@@ -978,16 +991,35 @@ bool apply_declaration(UIComputedStyle &r_style, const String &p_property, const
 			const String k = parts[i].to_lower();
 			Length l;
 			int axis = -1;
+			bool from_far_edge = false;
 			if (k == "left" || k == "right") {
 				axis = 0;
-				l = Length::percent(k == "left" ? 0 : 100);
+				from_far_edge = k == "right";
+				l = Length::percent(from_far_edge ? 100 : 0);
 			} else if (k == "top" || k == "bottom") {
 				axis = 1;
-				l = Length::percent(k == "top" ? 0 : 100);
+				from_far_edge = k == "bottom";
+				l = Length::percent(from_far_edge ? 100 : 0);
 			} else if (k == "center") {
 				l = Length::percent(50);
 			} else if (!parse_length(k, l) || !l.is_definite()) {
 				return fail(String());
+			}
+			const bool keyword = k == "left" || k == "right" || k == "top" || k == "bottom" || k == "center";
+			// Unity writes a keyword with an offset from that edge, such as "left 0" or "top 12px".
+			if (keyword && k != "center" && i + 1 < parts.size()) {
+				Length offset;
+				const String next = parts[i + 1].to_lower();
+				if (next != "left" && next != "right" && next != "top" && next != "bottom" && next != "center" && parse_length(next, offset) && offset.is_definite()) {
+					i++;
+					if (from_far_edge) {
+						if (offset.value != 0) {
+							return fail("an offset from the right or bottom edge is not supported");
+						}
+					} else {
+						l = offset;
+					}
+				}
 			}
 			if (only_x) {
 				axis = 0;

@@ -190,6 +190,10 @@ void VisualElement::_style_changed(const UIComputedStyle &p_style) {
 		sliced->set_texture_margin(SIDE_RIGHT, p_style.slice[2]);
 		sliced->set_texture_margin(SIDE_BOTTOM, p_style.slice[3]);
 		sliced->set_modulate(background_tint);
+		if (p_style.slice_tiled) {
+			sliced->set_h_axis_stretch_mode(StyleBoxTexture::AXIS_STRETCH_MODE_TILE);
+			sliced->set_v_axis_stretch_mode(StyleBoxTexture::AXIS_STRETCH_MODE_TILE);
+		}
 		sliced_box = sliced;
 	}
 

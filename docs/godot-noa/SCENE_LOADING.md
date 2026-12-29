@@ -1,6 +1,6 @@
 # Scene loading: order, priority and threads
 
-How a scene gets from disk to the tree, what decides the order, and the three things GodotN adds:
+How a scene gets from disk to the tree, what decides the order, and the things GodotN adds:
 the project setting `application/run/parallel_scene_loading`, the loader's task priority, and a pack that follows
 the order the game asks for its files (`--record-load-order`, export option `Load Order File`).
 
@@ -22,8 +22,7 @@ the order the game asks for its files (`--record-load-order`, export option `Loa
 
 ## Project setting `application/run/parallel_scene_loading`
 
-Off in the engine (existing projects behave as before), on in projects created in the editor.
-When on, `SceneTree.change_scene_to_file()` and the start of the main scene use `ResourceLoader.load_parallel()`: the
+Off in the engine and in new projects (see "Hang with `preload`" below). When on, `SceneTree.change_scene_to_file()` and the start of the main scene use `ResourceLoader.load_parallel()`: the
 scene and everything it references load on all pool threads at **normal priority**, the calling thread waits and helps
 (it runs queued loader tasks itself). Same scene as before; only order and threads of the work differ.
 `load()`, `preload()` and `ResourceLoader.load()` are untouched.
@@ -37,10 +36,19 @@ What can differ for a project (and why the engine default is off):
 | order of side effects between resources | file order | not defined |
 | errors (missing dependency, cyclic scene) | same answer, same messages | same answer; messages may come in another order |
 
-Upstream has had hangs and crashes with `use_sub_threads` (godotengine/godot issues 78734, 84012, 111202; the last one
-fixed in 4.7 by PR 118824). 84012 (4.1 to 4.3, scenes with autoload references, `preload`) was still open when this was
-written. Our test below does not reproduce a hang, but it is a small scene; the PC stress run is the real check, and the
-setting is the way out for a project that has a problem.
+### Hang with `preload` (why the setting is off for new projects)
+
+Upstream has had hangs and crashes with `use_sub_threads` (godotengine/godot issues 78734, 84012, 111202; 111202 was
+fixed in 4.7 by PR 118824, 84012 was still open when this was written). Issue 84012 (scripts that `preload`, scenes with
+autoload references) reproduces here: `tools/godot-noa/tests/parallel_scene_load_hang/run.py` generates 40 scenes whose
+scripts preload helper scripts and scenes and use two autoloads, and starts the game many times with one scene change each.
+Cloud, 4 cores: setting off 0 hangs in 300 starts; on 13 hangs in 300 (about 2 %). The same project without any `preload`:
+0 in 200. The old low priority `load_threaded_request(.., true)` does not hang in 200 starts of the same project, but it
+also runs on one worker thread on 4 cores; the normal priority tasks use the whole pool and make the race likely.
+Cause not found (no debug symbols in the cloud build): a wait between loader tasks and `GDScriptCache` while several
+threads compile scripts that preload each other. Cyclic preloads are not needed for it.
+Until that is fixed the setting is opt-in, new projects keep serial loading, and the hang check must show 0 before it
+goes on by default.
 
 ## Load order file
 
@@ -60,6 +68,7 @@ little; measure before you rely on it (`pck_locality.py`).
 | What | Command |
 | --- | --- |
 | Same result, errors, change_scene, stress (300 scenes at once, three rounds) | `godotn --headless --path tools/godot-noa/tests/parallel_scene_load --import` once, then `godotn --headless --path tools/godot-noa/tests/parallel_scene_load` (prints `RESULT: PASS`) |
+| Hang check with scripts that `preload` (many starts, setting off and on; prints hangs per mode) | `python3 tools/godot-noa/tests/parallel_scene_load_hang/run.py --godot <editor binary> --runs 200` |
 | Pack order, reproducibility, Compress Files, packs start | `python3 tools/godot-noa/tests/load_order_export/run.py --godot <editor binary>` |
 | How long a big scene takes, serial / parallel / change_scene, warm and cold, by resource type | `python3 tools/godot-noa/bench/scene_load/run.py --godot <editor binary> --out /tmp/sl [--renderer window]` |
 | How well a pack matches a load order | `python3 tools/godot-noa/bench/scene_load/pck_locality.py game.pck order.txt --project <dir>` |
@@ -85,3 +94,13 @@ effect as the normal priority. The part that does not parallelise is script comp
 
 Pack order (test project at scale 0.3, 144 reads in load order): without the option 95 jumps (2.7 GB of summed jump distance in a 74 MB pack);
 with it 1 jump; with Compress Files on 1 jump.
+
+## Found on the way: `CACHE_MODE_IGNORE_DEEP` with a cyclic scene
+
+On unmodified master, `ResourceLoader.load_threaded_request(path, "", use_sub_threads, CACHE_MODE_IGNORE_DEEP)` of a
+scene that instances itself in a cycle (A instances B, B instances A) crashes (segmentation fault with
+`use_sub_threads` false, a hang at exit with true). `CACHE_MODE_REUSE`, `IGNORE`, `REPLACE` and `REPLACE_DEEP` are fine, and
+the cycle error of the default mode is reported normally. Only the `_DEEP` modes pass their cache mode on to the
+referenced files, so `parallel_scene_loading` (always `REUSE`) cannot reach it. Repeated `IGNORE_DEEP` loads of one scene
+in a single process also fail from the second load on (script with `class_name`: "referenced non-existent resource").
+Not fixed here.

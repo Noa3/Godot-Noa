@@ -470,6 +470,21 @@ Ref<Texture2D> EditorExportPlatformWeb::get_logo() const {
 	return logo;
 }
 
+#ifdef MODULE_MONO_ENABLED
+// Godot-Noa: The .NET editor exports to Web. Projects with C# need the Mono web template (experimental), others the normal one.
+// A project counts as C# project when it has a C# project or solution file in its root folder. (The .NET editor sets
+// "dotnet/project/assembly_name" for every project it opens, so that setting says nothing.)
+static bool _project_uses_csharp() {
+	for (const String &file : DirAccess::get_files_at("res://")) {
+		const String ext = file.get_extension().to_lower();
+		if (ext == "sln" || ext == "slnx" || ext == "csproj") {
+			return true;
+		}
+	}
+	return false;
+}
+#endif // MODULE_MONO_ENABLED
+
 bool EditorExportPlatformWeb::has_valid_export_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug) const {
 	String err;
 	bool valid = false;
@@ -478,7 +493,7 @@ bool EditorExportPlatformWeb::has_valid_export_configuration(const Ref<EditorExp
 
 #ifdef MODULE_MONO_ENABLED
 	// Web export of C# projects is experimental and only available for the single-threaded template without GDExtension.
-	const bool uses_csharp = ProjectSettings::get_singleton()->has_setting("dotnet/project/assembly_name");
+	const bool uses_csharp = _project_uses_csharp();
 	if (uses_csharp) {
 		err += TTR("Exporting to Web when using C#/.NET is experimental. It requires the .NET 'wasm-tools' workload (dotnet workload install wasm-tools).") + "\n";
 		if (thread_support || extensions) {

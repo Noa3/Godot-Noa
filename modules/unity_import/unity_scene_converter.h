@@ -96,6 +96,7 @@ private:
 	// Turns {fileID, guid} references in script fields into node paths / asset paths (see unity_components).
 	void _resolve_script_references(Node *p_node);
 	Variant _resolve_field_value(const Variant &p_value, const Node *p_owner);
+	UnitySceneConverter *_converter_owning(int64_t p_id);
 	bool _find_object(int64_t p_id, Node3D *&r_node, String &r_type, int64_t &r_component_id) const;
 	void _attach_compound_shapes();
 	static Transform3D _global_transform(const Node3D *p_node);

@@ -46,6 +46,7 @@
 #include "core/io/file_access_zip.h"
 #include "core/io/image.h"
 #include "core/io/image_loader.h"
+#include "core/io/load_order_recorder.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
@@ -721,6 +722,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--benchmark", "Benchmark the run time and print it to console.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--benchmark-file <path>", "Benchmark the run time and save it to a given file in JSON format. The path should be absolute.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--startup-timeline <path>", "Record when the start-up steps happen and where the time goes, and save it as JSON when the program is idle. Also set by the GODOT_NOA_STARTUP_TIMELINE environment variable.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_RELEASE);
+	print_help_option("--record-load-order <path>", "Record the order in which the game asks for files and save it as a text file (one res:// path per line) when the program quits. An export preset can use the file to put the files in that order into the pack (Godot Noa > Load Order File).\n", CLI_OPTION_AVAILABILITY_TEMPLATE_RELEASE);
 	print_help_option("--startup-timeline-quit", "Quit once the start-up timeline has reported idle.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_RELEASE);
 #endif // TOOLS_ENABLED
 #ifdef TESTS_ENABLED
@@ -2143,6 +2145,14 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				OS::get_singleton()->print("Missing <path> argument for --startup-timeline <path>.\n");
 				goto error;
 			}
+		} else if (arg == "--record-load-order") {
+			if (N) {
+				LoadOrderRecorder::enable(N->get());
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Missing <path> argument for --record-load-order <path>.\n");
+				goto error;
+			}
 		} else if (arg == "--startup-timeline-quit") {
 			StartupTimeline::set_quit_when_idle(true);
 		} else if (arg == "--benchmark") {
@@ -2405,6 +2415,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	Engine::get_singleton()->set_max_physics_steps_per_frame(GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "physics/common/max_physics_steps_per_frame", PROPERTY_HINT_RANGE, "1,100,1"), 8));
 	Engine::get_singleton()->set_physics_jitter_fix(GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "physics/common/physics_jitter_fix", PROPERTY_HINT_RANGE, "0,2,0.001,or_greater"), 0.5));
 	Engine::get_singleton()->set_max_fps(GLOBAL_DEF(PropertyInfo(Variant::INT, "application/run/max_fps", PROPERTY_HINT_RANGE, "0,1000,1"), 0));
+	GLOBAL_DEF("application/run/parallel_scene_loading", false);
 	Engine::get_singleton()->set_max_fps_unfocused(GLOBAL_DEF(PropertyInfo(Variant::INT, "application/run/max_fps_unfocused", PROPERTY_HINT_RANGE, "0,1000,1"), 0));
 	if (max_fps >= 0) {
 		Engine::get_singleton()->set_max_fps(max_fps);
@@ -5166,7 +5177,7 @@ int Main::start() {
 
 			if (!game_path.is_empty()) {
 				Node *scene = nullptr;
-				Ref<PackedScene> scenedata = ResourceLoader::load(local_game_path);
+				Ref<PackedScene> scenedata = ResourceLoader::load_scene(local_game_path); // Godot-Noa: parallel when `application/run/parallel_scene_loading` is on.
 				if (scenedata.is_valid()) {
 					scene = scenedata->instantiate();
 				}
@@ -5702,6 +5713,7 @@ void Main::force_redraw() {
  */
 void Main::cleanup(bool p_force) {
 	StartupTimeline::write();
+	LoadOrderRecorder::write();
 	Thread::make_main_thread();
 
 	GodotProfileZone("cleanup");

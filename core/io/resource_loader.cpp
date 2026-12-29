@@ -35,6 +35,7 @@
 #include "core/core_bind.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/load_order_recorder.h"
 #include "core/io/resource_importer.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -751,9 +752,34 @@ Ref<Resource> ResourceLoader::load(const String &p_path, const String &p_type_hi
 	return res;
 }
 
-Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path, const String &p_type_hint, LoadThreadMode p_thread_mode, CacheMode p_cache_mode, bool p_for_user) {
+Ref<Resource> ResourceLoader::load_parallel(const String &p_path, const String &p_type_hint, CacheMode p_cache_mode, Error *r_error) {
+	if (r_error) {
+		*r_error = OK;
+	}
+	Ref<LoadToken> load_token = _load_start(p_path, p_type_hint, LOAD_THREAD_DISTRIBUTE, p_cache_mode, false, true);
+	if (load_token.is_null()) {
+		if (r_error) {
+			*r_error = FAILED;
+		}
+		return Ref<Resource>();
+	}
+	return _load_complete(*load_token.ptr(), r_error);
+}
+
+Ref<Resource> ResourceLoader::load_scene(const String &p_path, Error *r_error) {
+	if (GLOBAL_GET("application/run/parallel_scene_loading")) {
+		return load_parallel(p_path, "", CACHE_MODE_REUSE, r_error);
+	}
+	return load(p_path, "", CACHE_MODE_REUSE, r_error);
+}
+
+Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path, const String &p_type_hint, LoadThreadMode p_thread_mode, CacheMode p_cache_mode, bool p_for_user, bool p_urgent) {
 	String local_path = _validate_local_path(p_path);
 	ERR_FAIL_COND_V(local_path.is_empty(), Ref<ResourceLoader::LoadToken>());
+
+	if (LoadOrderRecorder::is_recording()) {
+		LoadOrderRecorder::note(local_path);
+	}
 
 	bool ignoring_cache = p_cache_mode == CACHE_MODE_IGNORE || p_cache_mode == CACHE_MODE_IGNORE_DEEP;
 
@@ -801,6 +827,8 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path,
 			load_task.type_hint = p_type_hint;
 			load_task.cache_mode = p_cache_mode;
 			load_task.use_sub_threads = p_thread_mode == LOAD_THREAD_DISTRIBUTE;
+			// Godot-Noa: what an urgent load loads is urgent too.
+			load_task.urgent = p_urgent || (curr_load_task && curr_load_task->urgent);
 			if (p_cache_mode == CACHE_MODE_REUSE) {
 				Ref<Resource> existing = ResourceCache::get_ref(local_path);
 				if (existing.is_valid()) {
@@ -846,7 +874,7 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path,
 				load_task_ptr->thread_id = Thread::get_caller_id();
 			}
 		} else {
-			load_task_ptr->task_id = WorkerThreadPool::get_singleton()->add_native_task(&ResourceLoader::_run_load_task, load_task_ptr);
+			load_task_ptr->task_id = WorkerThreadPool::get_singleton()->add_native_task(&ResourceLoader::_run_load_task, load_task_ptr, load_task_ptr->urgent);
 		}
 	} // MutexLock(thread_load_mutex).
 

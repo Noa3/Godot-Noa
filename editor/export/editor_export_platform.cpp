@@ -451,6 +451,13 @@ static int _compress_level_for_option(int p_choice) {
 	return levels[CLAMP(p_choice, 0, 3)];
 }
 
+// Godot-Noa: the preset's load order file (godot_noa/load_order_file), empty when not set.
+static String _load_order_file_of(const Ref<EditorExportPreset> &p_preset) {
+	bool valid = false;
+	const Variant v = p_preset->get("godot_noa/load_order_file", &valid);
+	return (valid && v.get_type() == Variant::STRING) ? String(v).strip_edges() : String();
+}
+
 bool EditorExportPlatform::_wants_compression(const Ref<EditorExportPreset> &p_preset, const String &p_path, int64_t p_size) {
 	if (!bool(p_preset->get("godot_noa/compress_files")) || p_size < COMPRESS_MIN_SIZE || p_size > COMPRESS_MAX_SIZE) {
 		return false;
@@ -551,6 +558,9 @@ EditorExportPlatform::TextureTransformEncoder EditorExportPlatform::texture_tran
 void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_index) {
 	PackData *pd = (PackData *)p_userdata;
 	PackData::PendingFile &pf = pd->pending.write[p_index];
+	if (pf.skip) {
+		return;
+	}
 	const Vector<uint8_t> &data = pf.data;
 
 	unsigned char hash[16];
@@ -901,6 +911,21 @@ Error EditorExportPlatform::_save_pack_file(const Ref<EditorExportPreset> &p_pre
 			pf.cache_dir = EditorPaths::get_singleton()->get_cache_dir().path_join("godot_noa_pack_compression");
 			DirAccess::make_dir_recursive_absolute(pf.cache_dir);
 		}
+		pd->pending_bytes += p_data.size();
+		pd->pending.push_back(pf);
+		if (pd->pending_bytes >= COMPRESS_BATCH_BYTES) {
+			return _flush_pending_compression(p_preset, pd);
+		}
+		return OK;
+	}
+
+	if (!pd->pending.is_empty() && !pd->use_sparse_pck && !_load_order_file_of(p_preset).is_empty()) {
+		// A load order file is set: this file must not overtake the files that wait for compression.
+		PackData::PendingFile pf;
+		pf.info = p_info;
+		pf.simplified_path = simplified_path;
+		pf.data = p_data;
+		pf.skip = true;
 		pd->pending_bytes += p_data.size();
 		pd->pending.push_back(pf);
 		if (pd->pending_bytes >= COMPRESS_BATCH_BYTES) {
@@ -1768,6 +1793,51 @@ Error EditorExportPlatform::_export_project_files(const Ref<EditorExportPreset> 
 	return export_project_files(p_preset, p_debug, _script_save_file, nullptr, &data, _script_add_shared_object);
 }
 
+// Godot-Noa: with `godot_noa/load_order_file` set, the files named in it (one res:// path per line, as `--record-load-order`
+// writes it) come first in that order, then all other files in the order they always had. Without the option the order is
+// exactly the old one. The same file and the same project always give the same order, so the pack stays reproducible.
+Vector<String> EditorExportPlatform::_order_export_paths(const Ref<EditorExportPreset> &p_preset, const HashSet<String> &p_paths) {
+	Vector<String> ordered;
+	ordered.resize(p_paths.size());
+	const String order_file = _load_order_file_of(p_preset);
+	if (order_file.is_empty()) {
+		int i = 0;
+		for (const String &path : p_paths) {
+			ordered.write[i++] = path;
+		}
+		return ordered;
+	}
+	ordered.clear();
+
+	Ref<FileAccess> f = FileAccess::open(order_file, FileAccess::READ);
+	if (f.is_null()) {
+		add_message(EXPORT_MESSAGE_WARNING, TTR("Load Order File"), vformat(TTR("Can't read the load order file '%s'. The files are packed in the usual order."), order_file));
+		for (const String &path : p_paths) {
+			ordered.push_back(path);
+		}
+		return ordered;
+	}
+
+	HashSet<String> placed;
+	const String text = f->get_as_text();
+	for (const String &raw : text.split("\n", false)) {
+		const String line = raw.strip_edges();
+		if (line.is_empty() || line.begins_with("#") || !p_paths.has(line) || placed.has(line)) {
+			continue;
+		}
+		placed.insert(line);
+		ordered.push_back(line);
+	}
+	const int first = ordered.size();
+	for (const String &path : p_paths) {
+		if (!placed.has(path)) {
+			ordered.push_back(path);
+		}
+	}
+	add_message(EXPORT_MESSAGE_INFO, TTR("Load Order File"), vformat(TTR("%d of %d files are packed first, in the order the game asked for them (%s)."), first, ordered.size(), order_file));
+	return ordered;
+}
+
 Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &p_preset, bool p_debug, SaveFileFunction p_save_func, RemoveFileFunction p_remove_func, void *p_udata, SaveSharedObjectFunction p_so_func) {
 	EDITOR_STALL_SCOPE("EditorExportPlatform::export_project_files");
 	//figure out paths of files that will be exported
@@ -1988,7 +2058,8 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 	// We initialize index to -1 to allow us to increment the index at the beginning of the loop instead.
 	save_info.file_index = save_info.file_count > 0 ? -1 : 0;
 
-	for (const String &path : paths) {
+	const Vector<String> ordered_paths = _order_export_paths(p_preset, paths);
+	for (const String &path : ordered_paths) {
 		save_info.source_path = path;
 		save_info.file_index++;
 

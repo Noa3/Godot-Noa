@@ -83,8 +83,8 @@
 #include "editor/export/godot_noa_hdr_hint.h"
 #include "editor/export/godot_noa_strip_unused.h"
 #include "editor/export/godot_noa_texture_scale.h"
-#include "editor/export/godot_noa_vram_compress.h"
 #include "editor/export/godot_noa_texture_streaming.h"
+#include "editor/export/godot_noa_vram_compress.h"
 #include "editor/export/project_export.h"
 #include "editor/export/project_zip_packer.h"
 #include "editor/export/register_exporters.h"
@@ -94,11 +94,11 @@
 #include "editor/gui/editor_background_tasks.h"
 #include "editor/gui/editor_background_tasks_panel.h"
 #include "editor/gui/editor_bottom_panel.h"
-#include "editor/gui/editor_status_line.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
 #include "editor/gui/editor_quick_open_dialog.h"
 #include "editor/gui/editor_stall_log.h"
+#include "editor/gui/editor_status_line.h"
 #include "editor/gui/editor_support_menu.h"
 #include "editor/gui/editor_title_bar.h"
 #include "editor/gui/editor_toaster.h"
@@ -8970,6 +8970,7 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["physics/3d/physics_engine"] = PhysicsServer3DManager::JOLT_PHYSICS_NAME;
 	settings["rendering/rendering_device/driver.windows"] = "d3d12";
 	settings["rendering/lights_and_shadows/directional_shadow/automatic_splits"] = true;
+	settings["application/run/parallel_scene_loading"] = true;
 	settings["rendering/lights_and_shadows/directional_shadow/narrow_split_blend"] = true;
 	settings["rendering/lights_and_shadows/multi_bounce_occlusion/enabled"] = true;
 	settings["rendering/lights_and_shadows/multiscatter_specular/enabled"] = true;

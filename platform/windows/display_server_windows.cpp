@@ -2886,6 +2886,12 @@ void DisplayServerWindows::_update_window_style(DisplayServerEnums::WindowID p_w
 			Size2 size = screen_get_size(cs);
 			Vector2i off = _get_screen_expand_offset(cs);
 			MoveWindow(wd.hWnd, pos.x, pos.y, size.width + off.x, size.height + off.y, TRUE);
+		} else if (!wd.fullscreen && wd.borderless && wd.maximized) {
+			// Borderless maximized window: unchanged from before PR 930 (kept as it was on purpose, not testable here).
+			RECT rect;
+			GetWindowRect(wd.hWnd, &rect);
+			Vector2i off = _get_screen_expand_offset(window_get_current_screen(p_window));
+			MoveWindow(wd.hWnd, rect.left, rect.top, rect.right - rect.left + off.x, rect.bottom - rect.top - off.y, TRUE);
 		} else {
 			RECT rect;
 			GetWindowRect(wd.hWnd, &rect);

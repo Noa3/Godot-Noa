@@ -231,6 +231,21 @@ TEST_CASE("[UnityScriptBuilder] attributes go with a blanked declaration, prepro
 	UnityScriptBuilder::release_statics();
 }
 
+TEST_CASE("[UnityScriptBuilder] a catch clause with an unknown exception type catches System.Exception instead of being blanked") {
+	const Vector<String> text = lines_of("void F() {\n  try { Run(); }\n  catch (MissingException e) { Log(); }\n  catch (Missing) { }\n}");
+	Vector<int> errors;
+	errors.push_back(3);
+	errors.push_back(4);
+	HashSet<int> empty;
+	HashMap<int, String> kept;
+	HashSet<int> starts;
+	const Vector<int> blank = UnityScriptBuilder::blank_lines(text, errors, &empty, &kept, nullptr, &starts);
+	REQUIRE(blank.size() == 2);
+	CHECK(kept[2] == "  catch (System.Exception e) { Log(); }");
+	CHECK(kept[3] == "  catch (System.Exception) { }");
+	UnityScriptBuilder::release_statics();
+}
+
 TEST_CASE("[UnityScriptBuilder] a stray NUnit using does not make a runtime script test code") {
 	CHECK_FALSE(UnityScriptBuilder::is_test_code("using NUnit.Framework.Constraints;\nusing UnityEngine;\npublic class Haptics : MonoBehaviour { void Update() {} }"));
 	CHECK_FALSE(UnityScriptBuilder::is_test_code("using UnityEngine.TestTools;\nusing UnityEngine.Assertions;\nclass A { void F() { Assert.IsNotNull(x); } }"));

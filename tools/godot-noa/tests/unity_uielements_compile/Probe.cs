@@ -35,5 +35,9 @@ public class Probe
         var p = RuntimePanelUtils.ScreenToPanel(panel, Vector2.zero);
         EventModifiers mods = EventModifiers.Shift | EventModifiers.Control; ScaleMode sm = ScaleMode.ScaleToFit;
         var prop = new CustomStyleProperty<float>("--x");
+        // Inline style values can be read back.
+        bool hidden = ve.style.display == DisplayStyle.None || ve.style.display.value == DisplayStyle.None; var kw = ve.style.display.keyword;
+        float op = ve.style.opacity.value; var wv = ve.style.width.value.value; Color bg = ve.style.backgroundColor.value; int zi = ve.style.zIndex.value;
+        if (ve.style.width != StyleKeyword.Auto) { }
     }
 }

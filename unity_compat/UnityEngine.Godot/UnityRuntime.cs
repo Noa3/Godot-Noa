@@ -71,6 +71,7 @@ namespace UnityEngine
                     PurgeGone();
                     Time.InternalBeginFrame((float)delta);
                     Input.InternalTick((float)delta);
+                    UnityEngine.InputSystem.InputSystemRuntime.Tick();
                     // A pending object can be freed before the scene exists (scene changes while loading in a row).
                     pendingAdds.RemoveAll(p => !Godot.GodotObject.IsInstanceValid(p));
                     foreach (var p in pendingAdds) if (Tree.CurrentScene != null) Tree.CurrentScene.AddChild(p);
@@ -88,6 +89,11 @@ namespace UnityEngine
                     UnityLayoutEngine.Tick();
                     UnityEngine.UI.UnityScroll.Tick();
                 }
+            }
+            public override void _Notification(int what)
+            {
+                if (what == (int)Godot.Node.NotificationApplicationFocusIn) Application.RaiseFocus(true);
+                else if (what == (int)Godot.Node.NotificationApplicationFocusOut) Application.RaiseFocus(false);
             }
             public override void _PhysicsProcess(double delta)
             {

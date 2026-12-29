@@ -269,6 +269,12 @@ bool UnityProject::setup_csharp(const String &p_dir, const String &p_project_nam
 	}
 	const String assembly = _assembly_name(p_project_name);
 	const String csproj = p_dir.path_join(assembly + ".csproj");
+	// Packages the project's own package list names and that exist as NuGet packages too (Unity's Newtonsoft package is the
+	// same library).
+	String packages;
+	if (FileAccess::get_file_as_string(p_dir.path_join("Packages/manifest.json")).to_lower().contains("newtonsoft")) {
+		packages = "  <!-- The project's package list names Newtonsoft.Json. -->\n  <ItemGroup>\n    <PackageReference Include=\"Newtonsoft.Json\" Version=\"13.0.3\" />\n  </ItemGroup>\n";
+	}
 	if (!FileAccess::exists(csproj)) {
 		Ref<FileAccess> f = FileAccess::open(csproj, FileAccess::WRITE);
 		if (f.is_valid()) {
@@ -289,8 +295,8 @@ bool UnityProject::setup_csharp(const String &p_dir, const String &p_project_nam
 					assembly + "</AssemblyName>\n"
 							   "  </PropertyGroup>\n"
 							   "  <!-- Scripts that did not compile are listed here by tools/godot-noa/unity_build_scripts.py and left out. -->\n"
-							   "  <Import Project=\"unity_excluded_scripts.props\" Condition=\"Exists('unity_excluded_scripts.props')\" />\n"
-							   "</Project>\n");
+							   "  <Import Project=\"unity_excluded_scripts.props\" Condition=\"Exists('unity_excluded_scripts.props')\" />\n" +
+					packages + "</Project>\n");
 		}
 	}
 	return true;

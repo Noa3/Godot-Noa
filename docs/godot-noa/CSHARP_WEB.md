@@ -1,6 +1,6 @@
 # Exporting C# projects to the Web
 
-Status 2026-12-29: works in a headless Chromium test (2D, Compatibility renderer, single-threaded). Not yet tested on Noa's PC, in Firefox or Safari, with 3D, or with the debug template.
+Status 2026-12-29: works in a headless Chromium test (2D and 3D with physics, Compatibility renderer, single-threaded), including the converted Unity platformer fixture. Not yet tested on Noa's PC, in Firefox or Safari, or with the debug template.
 
 ## Credit
 
@@ -50,6 +50,17 @@ games ship (builds are deterministic, so the SDK package and the template agree)
 - `marshal-ilgen` stays enabled (needed for `Callable.From`); debugger, tracing and hot reload components are stubs.
 - Reflection-based `System.Text.Json` is switched on by default (trimming turns it off otherwise).
 - The web export packs only `.dll` files instead of everything not on a block list.
+
+## Tested projects
+
+- 2D and 3D C# test projects (signals, async, LINQ, reflection, `RigidBody3D` physics, 60 fps). The 3D template zip is 7.3 MiB.
+- `tools/godot-noa/tests/unity_platformer` (imported Unity project, C# scripts, UI, 2D physics): exported to Web and played
+  in headless Chromium, 40 of 41 checks pass; the one that fails assumes a 1152x648 window while the test page was 640x360.
+  A converted Unity project needs the template built with 3D (the Unity layer creates `Node3D`s) and the `unity_api`,
+  physics and image modules (webp, jpg).
+- A custom .NET folder works: install the SDK with `dotnet-install --install-dir X`, run
+  `DOTNET_ROOT=X X/dotnet workload install wasm-tools`, and start the editor with `PATH=X:$PATH DOTNET_ROOT=X`. Nothing is
+  needed system-wide.
 
 ## Measured (2D, headless Chromium, software GL)
 

@@ -385,6 +385,10 @@ Control *_make_image(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 		np->set_patch_margin(SIDE_TOP, sprite.info.border.w);
 		np->set_draw_center(UnityYAML::to_int(d.get("m_FillCenter", 1), 1) != 0);
 		np->set_self_modulate(color);
+		if (sprite.info.point_filter) {
+			np->set_texture_filter(CanvasItem::TEXTURE_FILTER_NEAREST);
+			UnityImportReport::count("converted:Point filter mode -> texture_filter Nearest");
+		}
 		result = np;
 	} else {
 		TextureRect *tr = memnew(TextureRect);
@@ -398,6 +402,10 @@ Control *_make_image(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 			tr->set_stretch_mode(TextureRect::STRETCH_SCALE);
 		}
 		tr->set_self_modulate(color);
+		if (sprite.info.point_filter) {
+			tr->set_texture_filter(CanvasItem::TEXTURE_FILTER_NEAREST);
+			UnityImportReport::count("converted:Point filter mode -> texture_filter Nearest");
+		}
 		result = tr;
 	}
 	if (type == 3) {

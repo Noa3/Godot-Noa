@@ -29,6 +29,7 @@
 
 #ifdef TOOLS_ENABLED
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
 #include "justamcp_category_executor_dispatch.h"
 
 #include "justamcp_agent_gap_tools.h"
@@ -69,7 +70,6 @@
 #endif
 #include "justamcp_tool_executor.h"
 
-#include "modules/modules_enabled.gen.h"
 #ifdef MODULE_AUTOWORK_ENABLED
 #include "justamcp_autowork_tools.h"
 #endif

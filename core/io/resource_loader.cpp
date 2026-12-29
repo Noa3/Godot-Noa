@@ -786,6 +786,18 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path,
 
 	bool ignoring_cache = p_cache_mode == CACHE_MODE_IGNORE || p_cache_mode == CACHE_MODE_IGNORE_DEEP;
 
+	if (ignoring_cache) {
+		// A load that ignores the cache never joins a task that is already loading the same path, so
+		// a resource that (indirectly) references itself would start new loads of itself forever until
+		// the stack runs out. Refuse it like a cyclic load with the cache on, which also finds no result.
+		for (const ThreadLoadTask *E = curr_load_task; E; E = E->parent_task) {
+			if (E->local_path == local_path) {
+				WARN_PRINT(vformat("Cyclic resource dependency: '%s' is already being loaded and the cache is ignored, so it is not loaded again.", local_path));
+				return Ref<ResourceLoader::LoadToken>();
+			}
+		}
+	}
+
 	Ref<LoadToken> load_token;
 	bool must_not_register = false;
 	ThreadLoadTask *load_task_ptr = nullptr;

@@ -28,7 +28,7 @@ Stand 2026-12-26, geprüft am Quellcode (`master` bei `a6adce9266`) und mit eine
 | Windows, Linux, macOS | CoreCLR (self-contained beim Export) | läuft; mit diesem Fork getestet: Linux |
 | Android | Mono-Laufzeit (`UseMonoRuntime`); optional Export-Option `dotnet/android_use_linux_bionic` (Runtime-ID `linux-bionic`, also die .NET-Laufzeit statt Mono) | Der Export meldet selbst „experimentell“. Microsoft stellt .NET MAUI in .NET 11 auf CoreCLR um und entfernt dort den Mono-Schalter für Android; Godot ist noch nicht so weit |
 | iOS | NativeAOT (`PublishAot`) | im Quelltext vorgesehen (`iOS.props`); nicht getestet (braucht macOS und Xcode) |
-| Web | nicht möglich | Der Export bricht mit Hinweis ab. Godot hat nur einen Prototyp (Draft-PR #106125 mit statisch gelinktem Mono) und keinen Termin |
+| Web | Mono-Interpreter, statisch in die Web-Vorlage gelinkt (`UseMonoRuntime`, `browser-wasm`) | experimentell, nur 2D im Browser-Test geprüft; braucht den Workload `wasm-tools`. Idee und Grundlage: Upstream-Draft-PR #106125 von Raul Santos. Siehe `CSHARP_WEB.md` |
 | Konsolen | nicht vorgesehen | |
 
 ## .NET 11

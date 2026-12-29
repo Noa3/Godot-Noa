@@ -5,6 +5,7 @@ warm and cold file cache, with the time split by resource type.
 
   run.py --godot bin/godot.linuxbsd.editor.x86_64 --out /tmp/sceneload [--scale 1.0] [--runs 5]
          [--renderer headless|window] [--cold-only] [--project existing_generated_project]
+         [--scripts-in-sequence]
 
 What it does:
   1. Generates the test project (make_project.py) and imports it with the editor (--headless --import),
@@ -114,7 +115,14 @@ def main():
     ap.add_argument("--renderer", choices=["headless", "window"], default="headless")
     ap.add_argument("--cold-only", action="store_true")
     ap.add_argument("--project", help="use this already generated project instead of OUT/project")
+    ap.add_argument(
+        "--scripts-in-sequence",
+        action="store_true",
+        help="turn on application/run/scripts_in_sequence_when_parallel for the parallel columns",
+    )
     args = ap.parse_args()
+    if args.scripts_in_sequence:
+        os.environ["SCENELOAD_SCRIPTS_IN_SEQUENCE"] = "1"
     args.godot = os.path.abspath(args.godot)
     os.makedirs(args.out, exist_ok=True)
     proj = os.path.abspath(args.project or os.path.join(args.out, "project"))

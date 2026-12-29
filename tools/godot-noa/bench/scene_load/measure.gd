@@ -24,6 +24,8 @@ func _ms(t0: int) -> float:
 func _initialize() -> void:
 	var args := _args()
 	_mode = args.get("mode", "serial")
+	# Set by run.py --scripts-in-sequence: load the scripts of a scene one after the other when it loads in parallel.
+	ProjectSettings.set_setting("application/run/scripts_in_sequence_when_parallel", OS.get_environment("SCENELOAD_SCRIPTS_IN_SEQUENCE") == "1")
 	_group = args.get("group", "")
 	var man: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://manifest.json"))
 	var r := {"mode": _mode, "group": _group}

@@ -5,7 +5,7 @@
 
 Generates a project (40 scenes whose scripts `preload` helper scripts and scenes and use two autoloads), imports it,
 then starts the binary many times, each time doing one SceneTree.change_scene_to_file() with
-`application/run/parallel_scene_loading` off and on. A start that does not finish in 30 s counts as a hang.
+`application/run/parallel_scene_loading` off and on, and on together with `application/run/scripts_in_sequence_when_parallel` ("on_seq"). A start that does not finish in 30 s counts as a hang.
 
 Result on 2026-12-29 (cloud, 4 cores): before the loader and worker pool fixes, off 0 hangs and on 2 to 7 % hangs;
 after them, 0 of 1998 for both. The table is in docs/godot-noa/SCENE_LOADING.md. Without `preload`: 0 of 200.
@@ -41,7 +41,8 @@ def make_project(d):
     write(d + "/helper.gd", "extends RefCounted\nstatic func double(n): return n * 2\n")
     write(
         d + "/run.gd",
-        'extends SceneTree\nfunc _initialize() -> void:\n\tProjectSettings.set_setting("application/run/parallel_scene_loading", OS.get_cmdline_user_args()[0] == "on")\n'
+        'extends SceneTree\nfunc _initialize() -> void:\n\tvar m := OS.get_cmdline_user_args()[0]\n\tProjectSettings.set_setting("application/run/parallel_scene_loading", m != "off")\n'
+        '\tProjectSettings.set_setting("application/run/scripts_in_sequence_when_parallel", m == "on_seq")\n'
         '\tvar err := change_scene_to_file("res://main.tscn")\n\tawait process_frame\n\tawait process_frame\n'
         '\tprint("RESULT err=", err, " children=", current_scene.get_child_count() if current_scene else -1)\n\tquit(0)\n',
     )
@@ -106,15 +107,15 @@ def main():
             t[1] += hang
             t[2] += wrong
 
-    for mode in ["off", "on"]:
+    for mode in ["off", "on", "on_seq"]:
         threads = [threading.Thread(target=worker, args=(mode, args.runs // args.jobs)) for _ in range(args.jobs)]
         [t.start() for t in threads]
         [t.join() for t in threads]
         runs, hang, wrong = totals[mode]
         print(
-            "parallel_scene_loading %-3s: %d runs, %d hangs, %d without the expected result" % (mode, runs, hang, wrong)
+            "parallel_scene_loading %-6s: %d runs, %d hangs, %d without the expected result" % (mode, runs, hang, wrong)
         )
-    sys.exit(0 if totals["on"][2] == 0 and totals["off"][2] == 0 else 1)
+    sys.exit(0 if all(totals[m][2] == 0 for m in totals) else 1)
 
 
 if __name__ == "__main__":

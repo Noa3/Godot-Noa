@@ -71,6 +71,19 @@ After both fixes: 0 hangs in 1998 starts with the setting on (0 in 1998 off). Wi
 13 of 300. The setting stays off by default until the same check has also run on the PC; flipping it for new projects
 is the one line in `EditorNode::get_initial_settings()`.
 
+## Scripts one after the other (`application/run/scripts_in_sequence_when_parallel`, experiment, off)
+
+Scripts load slower in parallel than serially (cloud 4 cores 444 ms serial, 453 ms parallel; PC with 32 cores 277 ms serial,
+461 ms parallel, warm), because their compilation is serialized by the `GDScriptCache` lock and the workers only wait for it.
+With the setting on, a scene that loads with sub-threads (`parallel_scene_loading`, or `load_threaded_request` with
+`use_sub_threads`) first hands all its other dependencies to the pool and then loads its `.gd`/`.gdc` scripts one after
+the other on the loading thread. Off by default for every project; it goes into the engine for good only if the PC shows a
+clear gain. Cloud, 4 cores, `change_scene_to_file` with `parallel_scene_loading` on, 7 runs, median: warm 547 -> 526 ms,
+cold 566 -> 550 ms (about 4 %). Measure with
+`python3 tools/godot-noa/bench/scene_load/run.py --godot <editor> --out /tmp/sl_a --renderer window --runs 7` and the same
+with `--scripts-in-sequence` (compare the `chg_para` column, `total_ms` row). The hang check
+(`parallel_scene_load_hang/run.py`) runs this variant as the third mode "on_seq".
+
 ## Load order file
 
 `godotn --record-load-order order.txt` (game or editor run, written when the program quits) saves the order in which

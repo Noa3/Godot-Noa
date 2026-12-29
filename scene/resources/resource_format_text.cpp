@@ -440,6 +440,19 @@ void ResourceLoaderText::_count_resources() {
 	}
 }
 
+Error ResourceLoaderText::_start_ext_resource_load(const String &p_id, ResourceLoader::LoadThreadMode p_thread_mode) {
+	ExtResource &er = ext_resources[p_id];
+	er.load_token = ResourceLoader::_load_start(er.path, er.type, p_thread_mode, cache_mode_for_external);
+	if (er.load_token.is_null()) {
+		if (ResourceLoader::get_abort_on_missing_resources()) {
+			error_text = "[ext_resource] referenced non-existent resource at: " + er.path;
+			return ERR_FILE_CORRUPT;
+		}
+		ResourceLoader::notify_dependency_error(local_path, er.path, er.type);
+	}
+	return OK;
+}
+
 Error ResourceLoaderText::load() {
 	if (error != OK) {
 		return error;
@@ -448,6 +461,10 @@ Error ResourceLoaderText::load() {
 	if (progress) {
 		_count_resources();
 	}
+
+	// Godot-Noa: only when the scene loads with sub-threads (see `application/run/scripts_in_sequence_when_parallel`).
+	const bool scripts_in_sequence = use_sub_threads && GLOBAL_GET("application/run/scripts_in_sequence_when_parallel");
+	Vector<String> deferred_scripts;
 
 	while (true) {
 		if (next_tag.name != "ext_resource") {
@@ -505,19 +522,23 @@ Error ResourceLoaderText::load() {
 
 		ext_resources[id].path = path;
 		ext_resources[id].type = type;
-		ext_resources[id].load_token = ResourceLoader::_load_start(path, type, use_sub_threads ? ResourceLoader::LOAD_THREAD_DISTRIBUTE : ResourceLoader::LOAD_THREAD_FROM_CURRENT, cache_mode_for_external);
-		if (ext_resources[id].load_token.is_null()) {
-			if (ResourceLoader::get_abort_on_missing_resources()) {
-				error = ERR_FILE_CORRUPT;
-				error_text = "[ext_resource] referenced non-existent resource at: " + path;
-				ERR_FAIL_V_MSG(error, _get_error_string());
-			} else {
-				ResourceLoader::notify_dependency_error(local_path, path, type);
-			}
+		if (scripts_in_sequence && (path.get_extension() == "gd" || path.get_extension() == "gdc")) {
+			// Godot-Noa: started after all the other dependencies, see below.
+			deferred_scripts.push_back(id);
+		} else {
+			error = _start_ext_resource_load(id, use_sub_threads ? ResourceLoader::LOAD_THREAD_DISTRIBUTE : ResourceLoader::LOAD_THREAD_FROM_CURRENT);
+			ERR_FAIL_COND_V_MSG(error, error, _get_error_string());
 		}
 
 		error = VariantParser::parse_tag(&stream, lines, error_text, next_tag, &rp);
 
+		ERR_FAIL_COND_V_MSG(error, error, _get_error_string());
+	}
+
+	// Godot-Noa: everything else is running on the worker pool by now. The scripts are compiled one after the
+	// other anyway (the GDScript cache lock), so load them here, one by one, instead of letting several workers wait for it.
+	for (const String &script_id : deferred_scripts) {
+		error = _start_ext_resource_load(script_id, ResourceLoader::LOAD_THREAD_FROM_CURRENT);
 		ERR_FAIL_COND_V_MSG(error, error, _get_error_string());
 	}
 

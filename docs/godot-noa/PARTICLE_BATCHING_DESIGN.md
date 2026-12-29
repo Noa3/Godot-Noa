@@ -1,6 +1,6 @@
-# Design: merging many small particle systems into one dispatch (not built yet)
+# Design: merging many small particle systems into one dispatch (decided: not built)
 
-Status: paper design, waiting for GPU numbers from the PC (see `PARTICLE_UPDATE_COST.md`). It is only built if the numbers say it pays.
+Status: **not built, by decision (2026-12-29).** The design stays as a record. The PC numbers (see the section "Result" at the end and `PARTICLE_UPDATE_COST.md`) do not show a gain that pays for about 1,200 to 2,500 lines of risky renderer code, and the project owner followed the recommendation not to build it.
 
 ## Problem
 
@@ -50,3 +50,18 @@ About 1,200 lines: RD buffer slabs and offsets in `particles_storage.cpp`, two s
 ## Decision rule
 
 Build it if the PC shows CPU **or** GPU time of 400 small systems minus one system with the same particles above about 0.5 ms (runs 1 and 2 in the PC list, on the RTX 5090 and on the AMD iGPU). Otherwise report the numbers and let Noa decide.
+
+## Result
+
+The decision rule was applied with the numbers of the PC (bench `--case=many --systems=400 --amount=32` against `--systems=1 --amount=12800`, same particles):
+
+- **RTX 5090:** frame 1.75 ms against 0.23 ms, GPU 0.105 ms against 0.051 ms, CPU in "Update GPUParticles" 0.59 ms. The compute part of a merge would remove only that CPU time (about 0.4 ms realistic). The other 1.1 ms of the difference is renderer cost per instance (culling, render lists, 400 draws), which a merge of the compute work does not touch. Only a merged draw would, and that needs about 2,500 lines and changes how the particles sort against other transparent objects, how the bounding boxes, layers and visibility work per effect, and the local-space transforms.
+- **AMD iGPU:** GPU time 1.14 ms for 400 x 32 against 1.59 ms for 1 x 12,800, so on the GPU the many small systems are not slower at all.
+
+So the gain is below the rule's 0.5 ms on the GPU and only about 0.4 ms of CPU. What helps instead, and is built:
+
+- Only the used part of the frame parameters is uploaded (#853), so a small system is cheaper on the CPU.
+- A system with many slots draws only its living slots (`PARTICLE_LIVING_ONLY.md`), skips dead slots in the simulation, and far systems can be thinned out with a global limit (`PARTICLE_BUDGET.md`).
+- For many identical short effects, the `ParticlePool` of the `particle_system` module (#308) shares one `GPUParticles3D` per effect type and emits with `emit_particle()`, which cut the renderer CPU time from 3.25 to 0.51 ms per frame in its test (6 effects per frame). This is the recommended way for explosion and hit effect pools.
+
+Reopen this if a real game shows hundreds of simultaneous, visible, small systems of the same material as its bottleneck on a GPU where the per-system draw cost, not the particles, dominates.

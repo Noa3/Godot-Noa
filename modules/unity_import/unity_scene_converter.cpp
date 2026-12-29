@@ -844,6 +844,14 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 			UnityUGUIConverter::stash(r_primary, *c);
 			continue;
 		}
+		if (c->class_id == CLASS_MONO_BEHAVIOUR && UnityProject::get_path(_ref_guid(c->data.get("m_Script", Variant()))).is_empty()) {
+			// A script of one of Unity's packages: it has no file in the project, and it is not a missing script.
+			const UnityPackageScripts::Entry *known = UnityUGUIConverter::package_script_of(c->data);
+			if (known) {
+				UnityImportReport::count(String("script:package script ") + known->package + " " + known->name + " (not converted)");
+				continue;
+			}
+		}
 		if (c->class_id == CLASS_MONO_BEHAVIOUR) {
 			Dictionary info;
 			const String script_guid = _ref_guid(c->data.get("m_Script", Variant()));

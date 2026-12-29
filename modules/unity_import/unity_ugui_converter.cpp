@@ -32,6 +32,7 @@
 
 #include "unity_2d_converter.h"
 #include "unity_import_report.h"
+#include "unity_package_scripts.h"
 #include "unity_project.h"
 
 #include "core/io/resource_loader.h"
@@ -678,7 +679,8 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 	}
 	for (const UnityYAML::Document &d : docs) {
 		if (UnityUGUIConverter::kind_of(d) == UnityUGUIConverter::UNSUPPORTED) {
-			UnityImportReport::count("ui:" + d.type_name + " (layout is kept as saved, behavior not converted)");
+			const UnityPackageScripts::Entry *known = UnityUGUIConverter::package_script_of(d.data);
+			UnityImportReport::count("ui:" + (known ? String(known->name) : d.type_name) + " (layout is kept as saved, behavior not converted)");
 		}
 	}
 	if (!ui.is_empty()) {
@@ -726,6 +728,14 @@ void _collect_roots(Node *p_node, Vector<Node3D *> &r_roots) {
 }
 
 } // namespace
+
+const UnityPackageScripts::Entry *UnityUGUIConverter::package_script_of(const Dictionary &p_data) {
+	Variant script = p_data.get("m_Script", Variant());
+	if (script.get_type() != Variant::DICTIONARY) {
+		return nullptr;
+	}
+	return UnityPackageScripts::find(String(Dictionary(script).get("guid", "")));
+}
 
 UnityUGUIConverter::Kind UnityUGUIConverter::kind_of(const UnityYAML::Document &p_doc) {
 	switch (p_doc.class_id) {
@@ -804,6 +814,15 @@ UnityUGUIConverter::Kind UnityUGUIConverter::kind_of(const UnityYAML::Document &
 	}
 	if (d.has("m_AllowSwitchOff") || (d.has("m_fontAsset") && !d.has("m_text")) || d.has("m_ParentTMPText")) {
 		return IGNORED; // ToggleGroup, TMP sub meshes.
+	}
+	// Last: the script's GUID. A script of the uGUI package that none of the shapes above caught is still not a game script.
+	const UnityPackageScripts::Entry *known = package_script_of(d);
+	if (known && String(known->package) == "com.unity.ugui") {
+		const String name = known->name;
+		if (name == "GraphicRaycaster" || name == "EventSystem" || name == "StandaloneInputModule" || name == "Physics2DRaycaster" || name == "PanelEventHandler" || name.begins_with("TMP_")) {
+			return IGNORED;
+		}
+		return UNSUPPORTED;
 	}
 	return NONE;
 }

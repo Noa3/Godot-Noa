@@ -30,7 +30,9 @@
 
 #pragma once
 
+#include "core/os/mutex.h"
 #include "core/templates/local_vector.h"
+#include "core/templates/pair.h"
 #include "core/templates/paged_array.h"
 #include "core/templates/rid_owner.h"
 #include "servers/rendering/renderer_rd/shaders/canvas_sdf.glsl.gen.h"
@@ -239,6 +241,11 @@ private:
 	// Textures can be created from threads, so this RID_Owner is thread safe.
 	mutable RID_Owner<Texture, true> texture_owner;
 	Texture *get_texture(RID p_rid) { return texture_owner.get_or_null(p_rid); }
+
+	Mutex rd_replacements_mutex;
+	LocalVector<Pair<RID, RID>> rd_replacements; // Only filled once something takes them (see take).
+	bool rd_replacements_wanted = false;
+	void _rd_texture_replaced(RID p_old, RID p_new);
 
 	struct TextureToRDFormat {
 		RD::DataFormat format;
@@ -655,6 +662,10 @@ public:
 
 	virtual void texture_replace(RID p_texture, RID p_by_texture) override;
 	virtual void texture_replace_compatible(RID p_texture, RID p_by_texture) override;
+
+	// RD textures that were swapped under a texture RID (streaming, replace). The bindless table of the ray tracing
+	// path takes them over each frame so its slot numbers stay valid.
+	void rd_texture_replacements_take(LocalVector<Pair<RID, RID>> &r_replacements);
 	virtual void texture_set_size_override(RID p_texture, int p_width, int p_height) override;
 
 	virtual void texture_set_path(RID p_texture, const String &p_path) override;

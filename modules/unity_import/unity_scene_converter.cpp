@@ -786,7 +786,7 @@ Node3D *UnitySceneConverter::_build_game_object(const UnityYAML::Document &p_go)
 			}
 			Dictionary e = entry;
 			const UnityYAML::Document *c = _doc(_ref_id(e.get("component", Variant())));
-			if (c) {
+			if (c && !removed_components.has(c->file_id)) {
 				comps.push_back(c);
 			}
 		}
@@ -1779,6 +1779,20 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 
 	UnitySceneConverter *conv = memnew(UnitySceneConverter);
 	owned_converters.push_back(conv);
+	// Components this instance removes (Override > Removed Component) are not built at all, whatever they would become
+	// (a UI document, a collider, a renderer, a script); removals of the outer files apply to the nested ones too.
+	conv->removed_components = removed_components;
+	{
+		Variant removed = mod.get("m_RemovedComponents", Array());
+		if (removed.get_type() == Variant::ARRAY) {
+			for (const Variant &r : Array(removed)) {
+				const int64_t rid = _ref_id(r);
+				if (rid != 0) {
+					conv->removed_components.insert(rid);
+				}
+			}
+		}
+	}
 	Node *converted = conv->convert(source_path, warnings, depth + 1);
 	baked_light_count += conv->baked_light_count;
 	instances[p_instance_id] = conv;
@@ -2026,37 +2040,6 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 	int unsupported = 0;
 	// Components and objects the instance removed from its prefab (Unity: "Removed Component" / "Removed GameObject").
 	{
-		Variant removed = mod.get("m_RemovedComponents", Array());
-		if (removed.get_type() == Variant::ARRAY) {
-			for (const Variant &r : Array(removed)) {
-				const int64_t id = _ref_id(r);
-				Node3D **cn = p_source->component_nodes.getptr(id);
-				if (!cn) {
-					continue;
-				}
-				bool done = false;
-				if ((*cn)->has_meta("unity_components")) {
-					Array infos = (*cn)->get_meta("unity_components");
-					for (int i = 0; i < infos.size(); i++) {
-						if (int64_t(Dictionary(infos[i]).get("id", 0)) == id) {
-							infos.remove_at(i);
-							done = true;
-							break;
-						}
-					}
-					if (done) {
-						if (infos.is_empty()) {
-							(*cn)->remove_meta("unity_components");
-						} else {
-							(*cn)->set_meta("unity_components", infos);
-						}
-					}
-				}
-				if (!done) {
-					UnityImportReport::count("prefab instance:removed component not applied (only script components can be removed)");
-				}
-			}
-		}
 		Variant removed_gos = mod.get("m_RemovedGameObjects", Array());
 		if (removed_gos.get_type() == Variant::ARRAY) {
 			for (const Variant &r : Array(removed_gos)) {

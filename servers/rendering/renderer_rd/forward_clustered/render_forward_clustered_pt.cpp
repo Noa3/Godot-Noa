@@ -692,6 +692,10 @@ BitField<RSE::RenderingNotReadyReason> RenderForwardClusteredPT::get_not_ready_r
 	return reasons;
 }
 
+uint32_t RenderForwardClusteredPT::get_raytracing_pending_shader_count() {
+	return raytracing ? raytracing->get_pending_shader_count() : 0;
+}
+
 bool RenderForwardClusteredPT::pathtracing_is_used(RID p_env, RID p_viewport) const {
 	// The developer's project setting plus the global mode decide; the Environment flag is not needed on top.
 	return p_env.is_valid() &&

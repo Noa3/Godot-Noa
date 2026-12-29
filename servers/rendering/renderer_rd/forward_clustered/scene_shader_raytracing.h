@@ -541,6 +541,8 @@ public:
 	bool is_hg_ready_in_bundle(uint32_t p_slot_index, uint32_t p_rt_flags) const;
 	uint32_t get_ready_version() const { return ready_version; }
 	bool is_compiling();
+	// Hit shaders that are known but not yet part of the live pipeline (largest over all pipeline variants).
+	uint32_t get_pending_shader_count();
 	void drain_completed_compiles();
 	void finalize_custom_shaders();
 

@@ -754,6 +754,22 @@ bool SceneShaderRaytracing::is_compiling() {
 	return false;
 }
 
+uint32_t SceneShaderRaytracing::get_pending_shader_count() {
+	uint32_t most = 0;
+	for (const KeyValue<uint32_t, PipelineBundle> &kv : pipeline_bundles) {
+		const PipelineBundle &b = kv.value;
+		uint32_t pending = 0;
+		for (uint32_t i = 1; i < b.per_hg_states.size(); i++) {
+			const bool live = i < b.live_ready_mask.size() && b.live_ready_mask[i];
+			if (!live && (b.per_hg_states[i] == HGState::Pending || b.per_hg_states[i] == HGState::Ready)) {
+				pending++;
+			}
+		}
+		most = MAX(most, pending);
+	}
+	return most;
+}
+
 RSE::PathtracingDenoiser SceneShaderRaytracing::get_effective_denoiser(RID p_environment) {
 	if (p_environment.is_null()) {
 		return RSE::PT_DENOISER_NONE;

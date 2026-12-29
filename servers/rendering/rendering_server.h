@@ -1017,6 +1017,7 @@ public:
 
 	// Why the last drawn frame may differ from a fully converged one; empty when output is final.
 	virtual BitField<RSE::RenderingNotReadyReason> get_rendering_not_ready_reasons() = 0;
+	virtual uint32_t get_raytracing_pending_shader_count() = 0;
 
 	virtual String get_video_adapter_name() const = 0;
 	virtual String get_video_adapter_vendor() const = 0;

@@ -78,6 +78,7 @@ public:
 	virtual bool rt_scene_get_info(RTSceneInfo &r_info) override;
 	virtual bool rt_scene_requested(RID p_viewport) const override;
 	virtual BitField<RSE::RenderingNotReadyReason> get_not_ready_reasons() override;
+	virtual uint32_t get_raytracing_pending_shader_count() override;
 
 	RenderForwardClusteredPT();
 	~RenderForwardClusteredPT();

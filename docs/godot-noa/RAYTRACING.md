@@ -128,6 +128,10 @@ Tracer etwa 3 bis 7 % über dem Raster (andere Ambient-Näherung).
 
 A ray tracing shader compile is one driver call that cannot be interrupted and can take minutes on a cold cache. Closing the game during it used to leave a dead window until it ended (5 min 22 s measured). `rendering/pathtracing/shutdown_wait_seconds` (default 0 = wait, as before) limits that wait in games: after the given seconds the process ends with its real exit code. The wait sits in `RenderingServer::finish()`, after the scene tree is freed, so exit notifications, saves, `user://` files and project settings are done; skipped are freeing the other servers, the rendering device (its pipeline cache is not written that time) and the worker pool. Never applied in the editor.
 
+## Progress of the shader compile
+
+`RenderingServer.get_raytracing_pending_shader_count()` returns how many hit shaders are known but not yet part of the live pipeline (0 when nothing is waiting or ray tracing is not in use). With `get_rendering_not_ready_reasons()` it lets a game show "n shaders left" instead of a white village during the first start with an empty cache. Take the largest value seen as the total of a progress bar.
+
 ## Async-Shaderkompilierung
 
 `rendering/pathtracing/async_shader_compilation` ist standardmäßig `true`: neue Materialien lösen keinen Ruckler

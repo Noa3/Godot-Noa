@@ -101,8 +101,61 @@ public partial class Main : Node3D
     static Node Shaped2D(CollisionObject2D body, Shape2D shape) { body.AddChild(new CollisionShape2D { Shape = shape }); return body; }
     static Node Shaped3D(CollisionObject3D body, Shape3D shape) { body.AddChild(new CollisionShape3D { Shape = shape }); return body; }
 
+    UnityEngine.InputSystem.InputActionAsset inAsset;
+    int inStarted, inPerformed, inCanceled;
+    const string InputJson = @"{""name"":""T"",""maps"":[{""name"":""Player"",""id"":""11111111-1111-1111-1111-111111111111"",""actions"":[
+      {""name"":""Move"",""type"":""Value"",""id"":""22222222-2222-2222-2222-222222222222"",""expectedControlType"":""Vector2"",""processors"":"""",""interactions"":""""},
+      {""name"":""Jump"",""type"":""Button"",""id"":""33333333-3333-3333-3333-333333333333"",""expectedControlType"":""Button"",""processors"":"""",""interactions"":""""}],
+      ""bindings"":[
+      {""name"":""WASD"",""id"":""44444444-4444-4444-4444-444444444444"",""path"":""2DVector(mode=2)"",""interactions"":"""",""processors"":"""",""groups"":"""",""action"":""Move"",""isComposite"":true,""isPartOfComposite"":false},
+      {""name"":""up"",""id"":""55555555-5555-5555-5555-555555555555"",""path"":""<Keyboard>/w"",""interactions"":"""",""processors"":"""",""groups"":""Keyboard&Mouse"",""action"":""Move"",""isComposite"":false,""isPartOfComposite"":true},
+      {""name"":""down"",""id"":""66666666-6666-6666-6666-666666666666"",""path"":""<Keyboard>/s"",""interactions"":"""",""processors"":"""",""groups"":""Keyboard&Mouse"",""action"":""Move"",""isComposite"":false,""isPartOfComposite"":true},
+      {""name"":""left"",""id"":""77777777-7777-7777-7777-777777777777"",""path"":""<Keyboard>/a"",""interactions"":"""",""processors"":"""",""groups"":""Keyboard&Mouse"",""action"":""Move"",""isComposite"":false,""isPartOfComposite"":true},
+      {""name"":""right"",""id"":""88888888-8888-8888-8888-888888888888"",""path"":""<Keyboard>/d"",""interactions"":"""",""processors"":"""",""groups"":""Keyboard&Mouse"",""action"":""Move"",""isComposite"":false,""isPartOfComposite"":true},
+      {""name"":"""",""id"":""99999999-9999-9999-9999-999999999999"",""path"":""<Keyboard>/space"",""interactions"":"""",""processors"":"""",""groups"":""Keyboard&Mouse"",""action"":""Jump"",""isComposite"":false,""isPartOfComposite"":false}]}],
+      ""controlSchemes"":[{""name"":""Keyboard&Mouse"",""bindingGroup"":""Keyboard&Mouse"",""devices"":[{""devicePath"":""<Keyboard>"",""isOptional"":false,""isOR"":false}]}]}";
+    static void Key(Godot.Key k, bool down) => Godot.Input.ParseInputEvent(new InputEventKey { Keycode = k, PhysicalKeycode = k, Pressed = down });
+
+    void InputStep(int f)
+    {
+        if (f == 1)
+        {
+            inAsset = UnityEngine.InputSystem.InputActionAsset.FromJson(InputJson);
+            var move = inAsset.FindAction("Player/Move", true);
+            move.started += c => inStarted++; move.performed += c => inPerformed++; move.canceled += c => inCanceled++;
+            inAsset.FindActionMap("Player", true).Enable();
+            Check("input: the asset reads maps, actions, bindings and the control scheme", inAsset.actionMaps.Count == 1 && move.bindings.Count == 5 && inAsset.FindControlSchemeIndex("Keyboard&Mouse") == 0);
+        }
+        else if (f == 3) Key(Godot.Key.W, true);
+        else if (f == 7)
+        {
+            var move = inAsset.FindAction("Move");
+            var v = move.ReadValue<UnityEngine.Vector2>();
+            Check("input: W reads (0,1) through the 2DVector composite", Mathf.IsEqualApprox(v.y, 1f) && Mathf.IsEqualApprox(v.x, 0f));
+            Check("input: started and performed fired once, nothing cancelled yet", inStarted == 1 && inPerformed >= 1 && inCanceled == 0 && move.IsPressed());
+            Key(Godot.Key.W, false);
+        }
+        else if (f == 11)
+        {
+            Check("input: releasing W cancels the action", inCanceled == 1 && !inAsset.FindAction("Move").IsPressed());
+            var jump = inAsset.FindAction("Jump");
+            UnityEngine.InputSystem.InputActionRebindingExtensions.ApplyBindingOverride(jump, "<Keyboard>/k");
+            Check("input: a binding override replaces the effective path", jump.bindings[0].effectivePath == "<Keyboard>/k" && UnityEngine.InputSystem.InputActionRebindingExtensions.SaveBindingOverridesAsJson(jump).Contains("<Keyboard>/k"));
+            Key(Godot.Key.K, true);
+        }
+        else if (f == 15)
+        {
+            var jump = inAsset.FindAction("Jump");
+            Check("input: the overridden key presses the action", jump.IsPressed() && jump.ReadValue<float>() > 0.5f);
+            Key(Godot.Key.K, false);
+            var round = UnityEngine.InputSystem.InputActionAsset.FromJson(inAsset.ToJson());
+            Check("input: ToJson and FromJson keep the maps", round.FindAction("Player/Move").bindings.Count == 5);
+        }
+    }
+
     void ExtraPhase()
     {
+        InputStep(frame - extraStart);
         if (frame - extraStart < 40) return;
         Check("additive: the global object's Awake ran before the menu looked for it", Log.addGotInstance);
         Check("additive: FindObjectOfType and GameObject.Find see the additive scene", Log.addFoundObject && Log.addFoundGo);

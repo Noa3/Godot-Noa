@@ -3243,6 +3243,17 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 					}
 				}
 
+				if (bindless_idx == 0 && !tui.is_global) {
+					Variant skipped_var = material_storage->material_get_param(p_material_rid, tui.name);
+					if (skipped_var.get_type() == Variant::OBJECT || skipped_var.get_type() == Variant::RID) {
+						RID skipped_rid = skipped_var;
+						RID skipped_rd = skipped_rid.is_valid() ? ts->texture_get_rd_texture(skipped_rid, tui.use_color) : RID();
+						if (skipped_rd.is_valid() && !bindless_block->is_supported_texture(skipped_rd)) {
+							WARN_PRINT_ONCE(vformat("Ray tracing: uniform '%s' of a shader is a Texture2DArray, cube map or 3D texture, which ray tracing cannot sample yet; it reads as the default texture. Use one 2D texture per layer under `#if defined(RT)`.", String(tui.name)));
+						}
+					}
+				}
+
 				if (bindless_idx == 0 && tui.hint != ShaderLanguage::ShaderNode::Uniform::HINT_NONE) {
 					using Hint = ShaderLanguage::ShaderNode::Uniform::Hint;
 					RID default_tex;

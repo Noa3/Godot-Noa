@@ -57,6 +57,7 @@ public:
 		Vector2 pivot = Vector2(0.5, 0.5); // Fraction of the rect, origin bottom-left (Unity).
 		Vector4i border; // Left, bottom, right, top (Unity).
 		real_t pixels_per_unit = 100.0;
+		bool point_filter = false; // Filter Mode "Point (no filter)" in the texture's import settings.
 	};
 
 	// Components that this class turns into 2D nodes (the physics ones are handled by UnityPhysicsConverter).

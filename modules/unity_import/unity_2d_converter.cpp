@@ -200,6 +200,10 @@ Unity2DConverter::SpriteInfo Unity2DConverter::resolve_sprite(const Variant &p_s
 	const Vector2i tex_size = Vector2i(info.texture->get_width(), info.texture->get_height());
 
 	Dictionary importer = _importer(UnityProject::get_meta(info.texture_path));
+	{
+		Variant ts = importer.get("textureSettings", Variant());
+		info.point_filter = ts.get_type() == Variant::DICTIONARY && Dictionary(ts).has("filterMode") && UnityYAML::to_int(Dictionary(ts)["filterMode"], 1) == 0;
+	}
 	info.pixels_per_unit = UnityYAML::to_float(importer.get("spritePixelsToUnits", 100.0), 100.0);
 	if (info.pixels_per_unit <= 0) {
 		info.pixels_per_unit = 100.0;
@@ -342,6 +346,10 @@ CanvasItem *_make_nine_patch(Ctx &p_ctx, const UnityYAML::Document &p_doc, const
 	np->set_h_axis_stretch_mode(mode);
 	np->set_v_axis_stretch_mode(mode);
 	np->set_modulate(UnityYAML::to_color(p_doc.data.get("m_Color", Variant())));
+	if (p_info.point_filter) {
+		np->set_texture_filter(CanvasItem::TEXTURE_FILTER_NEAREST);
+		UnityImportReport::count("converted:Point filter mode -> texture_filter Nearest");
+	}
 	if (UnityYAML::to_int(p_doc.data.get("m_Enabled", 1), 1) == 0) {
 		np->set_visible(false);
 	}
@@ -366,6 +374,10 @@ CanvasItem *_make_sprite(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 	sp->set_flip_h(UnityYAML::to_int(p_doc.data.get("m_FlipX", 0)) != 0);
 	sp->set_flip_v(UnityYAML::to_int(p_doc.data.get("m_FlipY", 0)) != 0);
 	sp->set_modulate(UnityYAML::to_color(p_doc.data.get("m_Color", Variant())));
+	if (si.point_filter) {
+		sp->set_texture_filter(CanvasItem::TEXTURE_FILTER_NEAREST);
+		UnityImportReport::count("converted:Point filter mode -> texture_filter Nearest");
+	}
 	if (UnityYAML::to_int(p_doc.data.get("m_Enabled", 1), 1) == 0) {
 		sp->set_visible(false);
 	}
@@ -438,6 +450,7 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 	HashMap<String, int> alternatives; // Variant key to alternative id.
 	HashMap<int, Object *> source_objects;
 	HashSet<int> sources_with_base;
+	bool point_filter_set = false;
 	PackedVector2Array cell_polygon;
 	{
 		const Vector2 h = Vector2(tile_px) * 0.5;
@@ -689,6 +702,11 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 				continue;
 			}
 			info = sprites[sprite_index];
+			if (info.point_filter && !point_filter_set) {
+				layer->set("texture_filter", (int)CanvasItem::TEXTURE_FILTER_NEAREST);
+				point_filter_set = true;
+				UnityImportReport::count("converted:Point filter mode -> texture_filter Nearest");
+			}
 			if (!source_of.has(sprite_index)) {
 				Object *new_src = ClassDB::instantiate("TileSetAtlasSource");
 				new_src->set("texture", Unity2DConverter::sprite_texture(info));

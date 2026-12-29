@@ -83,14 +83,14 @@ void UnityMetaSettings::map_texture(const Dictionary &p_importer, HashMap<String
 	if (settings.has("filterMode")) {
 		const int filter = (int)UnityYAML::to_int(settings["filterMode"], 1);
 		if (filter == 0) {
-			r_notes.push_back("Filter mode is Point in Unity. Godot sets the filter on the node or material (texture_filter = Nearest), not on the texture.");
+			r_notes.push_back("Filter mode is Point in Unity. Godot sets the filter on the node or material, not on the texture: sprites, tiles and UI images of the converted scenes get texture_filter = Nearest, other users of the texture must set it themselves.");
 		}
 	}
 	if (settings.has("wrapU") && UnityYAML::to_int(settings["wrapU"]) != 0) {
 		r_notes.push_back("Wrap mode is not Repeat in Unity. Godot sets repeat on the node or material, not on the texture.");
 	}
 	if (UnityYAML::to_int(p_importer.get("spriteMode", 0)) == 2) {
-		r_notes.push_back("Sprite slices (Multiple mode) are not applied yet.");
+		r_notes.push_back("Sprite slices (Multiple mode): every sprite of the sheet is used with its own rectangle by the converted scenes; the texture file itself stays one image.");
 	}
 	if (type == 8) {
 		const double ppu = UnityYAML::to_float(p_importer.get("spritePixelsToUnits", 100.0), 100.0);
@@ -99,7 +99,7 @@ void UnityMetaSettings::map_texture(const Dictionary &p_importer, HashMap<String
 		}
 		const Dictionary border = sub(p_importer, "spriteBorder");
 		if (UnityYAML::to_float(border.get("x", 0.0)) != 0 || UnityYAML::to_float(border.get("y", 0.0)) != 0 || UnityYAML::to_float(border.get("z", 0.0)) != 0 || UnityYAML::to_float(border.get("w", 0.0)) != 0) {
-			r_notes.push_back("A 9-slice border is set in Unity; it is not applied yet.");
+			r_notes.push_back("A 9-slice border is set in Unity; sprites and UI images of the converted scenes use it, the texture file itself has no border.");
 		}
 	}
 	if (UnityYAML::to_int(p_importer.get("convertToNormalMap", 0)) != 0) {

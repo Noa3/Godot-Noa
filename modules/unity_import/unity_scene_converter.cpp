@@ -872,7 +872,16 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 			info["fields"] = fields;
 			script_info.push_back(info);
 			if (script_path.is_empty()) {
-				UnityImportReport::count("script:script file not found (not attached)");
+				// The GUID and the first serialized fields tell which package the script comes from (Unity's own packages keep
+				// their GUIDs and field names), so the report lists them one by one.
+				String field_names;
+				int shown = 0;
+				for (const Variant &fk : fields.get_key_list()) {
+					if (shown++ < 4) {
+						field_names += (shown > 1 ? ", " : "") + String(fk);
+					}
+				}
+				UnityImportReport::count("script:script file not found (not attached): GUID " + script_guid + (field_names.is_empty() ? String(", no fields") : ", fields " + field_names));
 				_warn("Script guid:" + script_guid + " on '" + p_name + "' was not found in the project; it is not attached.", false);
 			} else {
 				UnityImportReport::count("script:C# script attached (runs through the UnityEngine compatibility layer)");

@@ -32,3 +32,10 @@ Serialized `VisualTreeAsset` / `StyleSheet` / `PanelSettings` fields of imported
 - Needs the native helpers `UIElements.set_element_type / get_element_type / get_class_list` of `modules/ui_toolkit`.
 
 Test: `tools/godot-noa/tests/unity_uielements_cs`.
+
+Base types and helpers (Hierarchy.cs): `VisualElement : Focusable : CallbackEventHandler` (`focusable`, `tabIndex`, `canGrabFocus`,
+`focusController`, `Focus/Blur`), `IPanel`, `TextElement` (base of Label and Button), `Box/GroupBox/HelpBox/Foldout/RepeatButton`,
+manipulators (`AddManipulator(new Clickable(...))`), `UxmlFactory`/`UxmlTraits` and the Uxml attribute descriptions for custom
+elements, `Background`/`StyleBackground` (`style.backgroundImage`, `style.unityBackgroundImageTintColor`), more events
+(`FocusEvent/BlurEvent/KeyUpEvent/WheelEvent/PointerMoveEvent/AttachToPanelEvent/...`). Compile check:
+`tools/godot-noa/tests/unity_uielements_compile/run.sh`.

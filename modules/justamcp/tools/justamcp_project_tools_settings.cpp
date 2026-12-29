@@ -28,15 +28,21 @@
 /**************************************************************************/
 
 #include "../justamcp_pagination.h"
+#include "justamcp_error_taxonomy.h"
 #include "justamcp_project_tools.h"
+#include "justamcp_settings_resolver.h"
 
 #include "core/config/project_settings.h"
 #include "core/input/input_event.h"
 #include "core/input/input_map.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
+#include "core/object/script_language.h"
 #include "core/io/json.h"
 #include "core/string/string_name.h"
 #include "core/variant/typed_array.h"
+#include "editor/script/editor_script.h"
 
 static bool _justamcp_looks_like_json(const String &p_s) {
 	const String t = p_s.strip_edges();
@@ -575,5 +581,61 @@ Dictionary JustAMCPProjectTools::set_project_setting(const Dictionary &p_args) {
 	if (err != OK) {
 		ret["error"] = "Failed to save project settings.";
 	}
+	return ret;
+}
+
+Dictionary JustAMCPProjectTools::run_project_script(const Dictionary &p_args) {
+	if (!JustAMCPSettingsResolver::resolve_bool("blazium/justamcp/allow_run_project_script", false)) {
+		return justamcp_make_error(JustAMCPErrorPrefix::DENIED, "Running project scripts is disabled. Set blazium/justamcp/allow_run_project_script to true.");
+	}
+	const String raw = String(p_args.get("path", "")).strip_edges();
+	if (raw.is_empty()) {
+		return justamcp_make_error(JustAMCPErrorPrefix::VALIDATION, "path is required (res://... .gd or .cs).");
+	}
+	// Only files of the project: a res:// path with no "..", no hidden engine folders and no symlinks.
+	if (!raw.begins_with("res://") || raw.contains("..") || raw.contains("\\") || raw.contains("/.")) {
+		return justamcp_make_error(JustAMCPErrorPrefix::VALIDATION, "path must be a plain res:// path inside the project.");
+	}
+	const String path = raw.simplify_path();
+	const String ext = path.get_extension().to_lower();
+	if (ext != "gd" && ext != "cs") {
+		return justamcp_make_error(JustAMCPErrorPrefix::VALIDATION, "Only .gd and .cs script files can be run.");
+	}
+	if (!FileAccess::exists(path)) {
+		return justamcp_make_error(JustAMCPErrorPrefix::VALIDATION, "File not found: " + path);
+	}
+	Ref<DirAccess> dir = DirAccess::create_for_path(path);
+	if (dir.is_valid() && dir->is_link(path)) {
+		return justamcp_make_error(JustAMCPErrorPrefix::DENIED, "Symbolic links are not run: " + path);
+	}
+	const String real = ProjectSettings::get_singleton()->globalize_path(path).simplify_path();
+	const String project_dir = ProjectSettings::get_singleton()->get_resource_path().simplify_path();
+	if (!real.begins_with(project_dir + "/")) {
+		return justamcp_make_error(JustAMCPErrorPrefix::DENIED, "The file is outside the project: " + path);
+	}
+
+	Ref<Script> script = ResourceLoader::load(path, "Script", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	if (script.is_null()) {
+		return justamcp_make_error(JustAMCPErrorPrefix::VALIDATION, "Could not load as a script: " + path);
+	}
+	if (script->reload(true) != OK || !script->is_script_valid()) {
+		return justamcp_make_error(JustAMCPErrorPrefix::VALIDATION, "The script has errors, check the editor log: " + path);
+	}
+	if (!ClassDB::is_parent_class(script->get_instance_base_type(), "EditorScript")) {
+		return justamcp_make_error(JustAMCPErrorPrefix::VALIDATION, "The script does not extend EditorScript.");
+	}
+	if (!script->is_tool()) {
+		return justamcp_make_error(JustAMCPErrorPrefix::VALIDATION, "The script is not a tool script (add @tool).");
+	}
+
+	Ref<EditorScript> es;
+	es.instantiate();
+	es->set_script(script);
+	es->run();
+
+	Dictionary ret;
+	ret["ok"] = true;
+	ret["path"] = path;
+	ret["note"] = "Script ran. Its output is in the editor log; runtime errors are not returned.";
 	return ret;
 }

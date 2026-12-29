@@ -461,6 +461,8 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "query", "string", "path", "string", "file_type", "string", "max_results", "number" }, Vector<String>{ "query" }, "forbidden", "worker");
 	add_schema("search_in_files", "Searches file contents using string matching or regex.",
 			Vector<String>{ "query", "string", "path", "string", "max_results", "number", "regex", "boolean", "file_type", "string" }, Vector<String>{ "query" }, "forbidden", "worker");
+	add_schema("run_project_script", "Runs one EditorScript file of the project (a @tool script that extends EditorScript, res:// .gd or .cs) in the editor, like File > Run. Does not need allow_eval, but is off unless the project setting blazium/justamcp/allow_run_project_script is true. Only files inside the project are accepted. Script output goes to the editor log; runtime errors in the script are not returned.",
+			Vector<String>{ "path", "string" }, Vector<String>{ "path" });
 	add_schema("set_project_setting", "Sets a specific global setting in the project settings file (project.blazium or project.godot).",
 			Vector<String>{ "key", "string", "value", "string" }, Vector<String>{ "key", "value" });
 	add_schema("uid_to_project_path", "Resolves a resource UID (uid://) to a sandboxed res:// or user:// path.",

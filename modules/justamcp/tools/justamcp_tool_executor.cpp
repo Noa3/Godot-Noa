@@ -27,6 +27,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
 #include "justamcp_tool_executor.h"
 
 #include "../justamcp_mcp_spec.h"
@@ -89,7 +90,6 @@
 #include "core/os/os.h"
 #include "core/templates/hash_set.h"
 
-#include "modules/modules_enabled.gen.h"
 
 #ifdef TOOLS_ENABLED
 #include "../justamcp_editor_plugin.h"

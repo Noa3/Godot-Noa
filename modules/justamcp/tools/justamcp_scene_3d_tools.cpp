@@ -31,6 +31,8 @@
 
 #include "justamcp_scene_3d_tools.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_GRIDMAP_ENABLED and MODULE_NOISE_ENABLED.
+
 #include "../justamcp_editor_scene_access.h"
 #include "../justamcp_mcp_tool_macros.h"
 #include "justamcp_agent_policy.h"
@@ -49,7 +51,9 @@
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/sky.h"
 
+#ifdef MODULE_GRIDMAP_ENABLED
 #include "modules/gridmap/grid_map.h"
+#endif
 
 JustAMCPScene3DTools::JustAMCPScene3DTools() {
 }
@@ -132,9 +136,11 @@ Dictionary JustAMCPScene3DTools::execute_tool(const String &p_tool_name, const D
 	if (p_tool_name == "setup_camera_3d") {
 		return setup_camera_3d(p_args);
 	}
+#ifdef MODULE_GRIDMAP_ENABLED
 	if (p_tool_name == "add_gridmap") {
 		return add_gridmap(p_args);
 	}
+#endif
 	if (p_tool_name == "scene3d_render_probe") {
 		return justamcp_scene3d_render_probe(p_args);
 	}

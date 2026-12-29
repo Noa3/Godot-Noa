@@ -34,6 +34,7 @@
 #include "../unity_import_report.h"
 #include "../unity_project.h"
 #include "../unity_scene_converter.h"
+#include "../unity_ugui_converter.h"
 #include "test_unity_2d.h"
 
 #include "tests/test_macros.h"
@@ -264,6 +265,21 @@ TEST_CASE("[UnityScripts] The project file defines platform symbols but no Unity
 	CHECK(line.contains("ENABLE_MONO"));
 	CHECK_FALSE(line.contains("OR_NEWER"));
 	CHECK_FALSE(line.contains("UNITY_EDITOR"));
+}
+
+TEST_CASE("[UnityScripts] Scripts of the uGUI and TextMesh Pro packages are recognised by their fields") {
+	auto doc = [](const char *p_key) {
+		UnityYAML::Document d;
+		d.class_id = 114;
+		d.data[p_key] = 1;
+		return d;
+	};
+	CHECK(UnityUGUIConverter::kind_of(doc("m_EffectColor")) == UnityUGUIConverter::UNSUPPORTED); // Outline, Shadow.
+	CHECK(UnityUGUIConverter::kind_of(doc("m_AspectMode")) == UnityUGUIConverter::UNSUPPORTED); // AspectRatioFitter.
+	CHECK(UnityUGUIConverter::kind_of(doc("m_Delegates")) == UnityUGUIConverter::UNSUPPORTED); // EventTrigger.
+	CHECK(UnityUGUIConverter::kind_of(doc("m_AllowSwitchOff")) == UnityUGUIConverter::IGNORED); // ToggleGroup.
+	CHECK(UnityUGUIConverter::kind_of(doc("m_ParentTMPText")) == UnityUGUIConverter::IGNORED); // TMP sub mesh.
+	CHECK(UnityUGUIConverter::kind_of(doc("speed")) == UnityUGUIConverter::NONE); // A game script stays a script.
 }
 
 } // namespace TestUnityScripts

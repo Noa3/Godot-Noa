@@ -54,7 +54,12 @@ class RenderForwardClusteredPT : public RenderForwardClustered {
 	uint32_t rt_capture_preload_version = 0;
 
 	bool _setup_rt();
-	void _build_requested_scene(RenderDataRD *p_render_data, const Color &p_default_bg_color);
+	void _build_requested_scene(RenderDataRD *p_render_data, const Color &p_default_bg_color, bool p_warm_up = false);
+
+	// rendering/raytracing/switch_when_ready: the view keeps drawing normally while the hit shaders compile, and
+	// switches to path tracing once they are ready (see _render_scene).
+	bool rt_warm_ready = false;
+	uint32_t rt_warm_ok_frames = 0;
 	RTViewportState *_rt_record_and_build(const RenderDataRD *p_render_data, uint32_t p_rt_flags, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index);
 	void _record_rt_captures(const RenderDataRD *p_render_data, uint32_t p_rt_flags, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index);
 	bool _record_rt_capture(RD::DrawListID p_draw_list, uint32_t p_element);

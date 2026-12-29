@@ -447,7 +447,21 @@ A fifteenth tested bundle (#913; it contains test bundle 81, which was not merge
 - **Loading.** Parallel scene loading is now **on for new projects** created in the editor. Existing projects keep it off unless they set it (#910).
 - **Unity import.** Many fixes to the C# layer and the import for converted projects: GetComponent for 2D lights, overrides in deeply nested prefabs, freed nodes, audio sources, coroutines, additive scenes, DontDestroyOnLoad, finders by name and tag, the 2D camera, menus with background images and sprite borders, the reason why a script line was disabled (`unity_disabled_reasons.json`) and a clean shutdown (#898, #899, #902 to #906, #912).
 - **Tests.** A background task test no longer depends on thread timing.
-- **Known problem.** In converted Unity projects, UI Toolkit buttons with a background image show no text yet. The fix is planned for the next bundle.
+- **Known problem (fixed in the next bundle, see below).** In converted Unity projects, UI Toolkit buttons with a background image showed no text.
+
+## Merged on 2026-12-29 (test bundle 83)
+
+A sixteenth tested bundle (#920; Linux PC suite 2691/2691, a private Unity project imports without script errors, all 32 of its scenes load, no crash and no regression against bundle 82; cloud mono build, JustAMCP, Unity and UI Toolkit tests, a UI Toolkit compile test, a lifecycle test without leaks, `template_release`, single compilation unit build and a Windows MinGW build with `d3d12=yes` also passed). Not tested on a real Windows machine.
+
+- **Unity import.** UI Toolkit buttons with a background image in converted projects show their text again, and more fixes to the C# layer and the menu import (#915, #916, #917). This fixes the known problem named under bundles 81 and 82.
+- **Dropped.** Creating ray tracing hit group libraries in parallel (#911) brought no clear gain on the PC and is not part of the engine.
+
+## Merged on 2026-12-29 (test bundle 84)
+
+A seventeenth tested bundle (#923; Linux PC suite 2691/2691, all builds exit 0, the denoiser fix confirmed on an RTX 5090; cloud mono build, JustAMCP, Unity tests, `template_release`, single compilation unit build and a Windows MinGW build with `d3d12=yes` also passed). Not tested on a real Windows machine.
+
+- **Path tracing denoiser.** A stable history for the denoiser keeps light from fading and darkening in dim areas of path traced scenes (#919). The setting `rendering/pathtracing/denoiser_stable_history` is off for existing projects, so their pictures stay as they were, and on for new projects.
+- **Docs.** Design notes for batching small particle effects (#918); nothing is built from them yet.
 
 ## Known limits
 

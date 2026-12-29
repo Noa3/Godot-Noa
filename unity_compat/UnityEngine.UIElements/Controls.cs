@@ -5,17 +5,17 @@ using System.Linq;
 
 namespace UnityEngine.UIElements
 {
-    public class Label : VisualElement
+    public class Label : TextElement
     {
         Godot.Label label => (Godot.Label)control;
         public Label() : this("") { }
         public Label(string text) : base(MakeLabel(text), "Label") { }
         internal Label(Godot.Control c) : base(c, null) { }
         static Godot.Label MakeLabel(string text) { var l = new Godot.Label { Text = text ?? "" }; l.MouseFilter = Godot.Control.MouseFilterEnum.Ignore; return l; }
-        public string text { get => label.Text; set { label.Text = value ?? ""; control.UpdateMinimumSize(); } }
+        public override string text { get => label.Text; set { label.Text = value ?? ""; control.UpdateMinimumSize(); } }
     }
 
-    public class Button : VisualElement
+    public class Button : TextElement
     {
         Godot.Button button => (Godot.Button)control;
         Action clickedAction;
@@ -23,7 +23,7 @@ namespace UnityEngine.UIElements
         public Button() : base(new Godot.Button { FocusMode = Godot.Control.FocusModeEnum.All }, "Button") { }
         public Button(Action clickEvent) : this() { clicked += clickEvent; }
         internal Button(Godot.Control c) : base(c, null) { }
-        public string text { get => button.Text; set { button.Text = value ?? ""; control.UpdateMinimumSize(); } }
+        public override string text { get => button.Text; set { button.Text = value ?? ""; control.UpdateMinimumSize(); } }
         public event Action clicked
         {
             add

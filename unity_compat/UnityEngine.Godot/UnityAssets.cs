@@ -131,7 +131,7 @@ namespace UnityEngine
         public Vector2 size => new Vector2((native?.GetWidth() ?? 0) / pixelsPerUnit, (native?.GetHeight() ?? 0) / pixelsPerUnit);
     }
 
-    public class AudioClip : UnityEngine.Audio.AudioResource
+    public partial class AudioClip : UnityEngine.Audio.AudioResource
     {
         internal Godot.AudioStream native;
         public float length => native != null ? (float)native.GetLength() : 0f;
@@ -313,7 +313,7 @@ namespace UnityEngine
     }
 
     // The Godot player (AudioStreamPlayer, 2D or 3D) on the object, or below it.
-    public class AudioSource : Component
+    public partial class AudioSource : Component
     {
         public AudioRolloffMode rolloffMode { get; set; } = AudioRolloffMode.Logarithmic;
         public float minDistance { get; set; } = 1f;
@@ -362,6 +362,7 @@ namespace UnityEngine
         public float time
         {
             get => Player == null ? 0f : (float)(double)Player.Call("get_playback_position");
+            set { if (Player != null) Player.Call("seek", (double)value); }
         }
 
         void ApplyLoop()

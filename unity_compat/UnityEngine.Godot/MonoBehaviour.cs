@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -26,7 +27,7 @@ namespace UnityEngine
         internal bool finished;
     }
 
-    public class MonoBehaviour : Behaviour
+    public partial class MonoBehaviour : Behaviour
     {
         // Lifecycle methods are private in most Unity scripts, so they are found by name via reflection.
         internal bool awoken, started, destroyed;
@@ -156,12 +157,23 @@ namespace UnityEngine
 
         public void Invoke(string method, float time) => StartCoroutine(InvokeRoutine(method, time, 0f, false));
         public void InvokeRepeating(string method, float time, float repeatRate) => StartCoroutine(InvokeRoutine(method, time, repeatRate, true));
-        public void CancelInvoke() => StopAllCoroutines();
+        // Invoke and InvokeRepeating run as coroutines; cancelling bumps a generation that the routine checks.
+        readonly Dictionary<string, int> invokeGeneration = new Dictionary<string, int>();
+        readonly Dictionary<string, int> invokePending = new Dictionary<string, int>();
+        public void CancelInvoke() { foreach (var k in invokePending.Keys.ToArray()) { invokeGeneration[k] = (invokeGeneration.TryGetValue(k, out var g) ? g : 0) + 1; invokePending[k] = 0; } }
+        public void CancelInvoke(string method) { invokeGeneration[method] = (invokeGeneration.TryGetValue(method, out var g) ? g : 0) + 1; invokePending[method] = 0; }
+        public bool IsInvoking() => invokePending.Values.Any(n => n > 0);
+        public bool IsInvoking(string method) => invokePending.TryGetValue(method, out var n) && n > 0;
         IEnumerator InvokeRoutine(string method, float time, float rate, bool repeat)
         {
+            int generation = invokeGeneration.TryGetValue(method, out var g0) ? g0 : 0;
+            invokePending[method] = (invokePending.TryGetValue(method, out var n0) ? n0 : 0) + 1;
+            bool Cancelled() => (invokeGeneration.TryGetValue(method, out var g) ? g : 0) != generation;
             yield return new WaitForSeconds(time);
+            if (Cancelled()) yield break;
             var m = GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            do { m?.Invoke(this, null); if (repeat) yield return new WaitForSeconds(rate); } while (repeat);
+            do { m?.Invoke(this, null); if (repeat) { yield return new WaitForSeconds(rate); if (Cancelled()) yield break; } } while (repeat);
+            if (invokePending.TryGetValue(method, out var n1) && n1 > 0) invokePending[method] = n1 - 1;
         }
         public static void print(object message) => Debug.Log(message);
     }

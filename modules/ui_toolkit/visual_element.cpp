@@ -130,6 +130,14 @@ void UIBackgroundPaint::set_style(const UIComputedStyle &p_style) {
 		position[0] = position[1] = Length::percent(50);
 	}
 	scale = p_style.background_scale;
+	if (size_mode == BGSIZE_AUTO) {
+		// background-position or -repeat without a background-size: an explicit -unity-background-scale-mode still decides the size.
+		if (scale == BG_SCALE_TO_FIT) {
+			size_mode = BGSIZE_CONTAIN;
+		} else if (scale == BG_SCALE_AND_CROP) {
+			size_mode = BGSIZE_COVER;
+		}
+	}
 	border = Vector4(p_style.border_width[0], p_style.border_width[1], p_style.border_width[2], p_style.border_width[3]);
 
 	const bool has_border = p_style.border_width[0] > 0 || p_style.border_width[1] > 0 || p_style.border_width[2] > 0 || p_style.border_width[3] > 0;
@@ -218,7 +226,8 @@ void UIBackgroundPaint::draw(CanvasItem *p_item, const Rect2 &rect) const {
 
 // background-size, -position and -repeat. The image is placed inside the border box minus the border, repeated on the
 // requested axes and cut off at the edge of the box, as in CSS.
-void UIBackgroundPaint::_draw_image(CanvasItem *p_item, const Rect2 &p_inner) const {
+// Size and top-left corner of the first image tile for background-size and -position; false when it would be empty.
+bool UIBackgroundPaint::_image_geometry(const Rect2 &p_inner, Size2 &r_size, Vector2 &r_origin) const {
 	const Size2 tex = texture->get_size();
 	Size2 size = tex;
 	switch (size_mode) {
@@ -247,13 +256,55 @@ void UIBackgroundPaint::_draw_image(CanvasItem *p_item, const Rect2 &p_inner) co
 			break;
 	}
 	if (size.x < 1.0f || size.y < 1.0f) {
-		return;
+		return false;
 	}
 	// Position: a percentage aligns that point of the image with the same point of the box.
 	const Vector2 free = p_inner.size - size;
 	Vector2 origin = p_inner.position;
 	origin.x += position[0].unit == Length::PERCENT ? free.x * position[0].value / 100.0f : position[0].resolve(0);
 	origin.y += position[1].unit == Length::PERCENT ? free.y * position[1].value / 100.0f : position[1].resolve(0);
+	r_size = size;
+	r_origin = origin;
+	return true;
+}
+
+Dictionary UIBackgroundPaint::debug_info(const Rect2 &p_rect) const {
+	Dictionary d;
+	d["has_image"] = texture.is_valid();
+	d["scale_mode"] = (int)scale; // 0 stretch-to-fill, 1 scale-and-crop, 2 scale-to-fit
+	d["size_mode"] = (int)size_mode;
+	d["tint"] = tint;
+	d["border"] = border;
+	if (sliced_box.is_valid()) {
+		d["slice"] = Vector4(sliced_box->get_texture_margin(SIDE_LEFT), sliced_box->get_texture_margin(SIDE_TOP), sliced_box->get_texture_margin(SIDE_RIGHT), sliced_box->get_texture_margin(SIDE_BOTTOM));
+	}
+	if (texture.is_valid()) {
+		d["texture_size"] = texture->get_size();
+		const Rect2 inner(Point2(border.x, border.y), p_rect.size - Size2(border.x + border.z, border.y + border.w));
+		Size2 size;
+		Vector2 origin;
+		if (sliced_box.is_valid()) {
+			d["image_rect"] = p_rect;
+		} else if (size_mode != BGSIZE_NONE && _image_geometry(inner, size, origin)) {
+			d["image_rect"] = Rect2(origin, size);
+		} else if (scale == BG_SCALE_TO_FIT) {
+			const float s = MIN(inner.size.x / texture->get_width(), inner.size.y / texture->get_height());
+			const Size2 sz = texture->get_size() * s;
+			d["image_rect"] = Rect2(inner.position + (inner.size - sz) * 0.5f, sz);
+		} else {
+			d["image_rect"] = inner;
+		}
+	}
+	return d;
+}
+
+void UIBackgroundPaint::_draw_image(CanvasItem *p_item, const Rect2 &p_inner) const {
+	Size2 size;
+	Vector2 origin;
+	if (!_image_geometry(p_inner, size, origin)) {
+		return;
+	}
+	const Size2 tex = texture->get_size();
 	int nx_before = 0, nx_after = 0, ny_before = 0, ny_after = 0;
 	if (repeat[0]) {
 		nx_before = (int)Math::ceil((origin.x - p_inner.position.x) / size.x);
@@ -280,51 +331,48 @@ void UIBackgroundPaint::_draw_image(CanvasItem *p_item, const Rect2 &p_inner) co
 	}
 }
 
-// Plain controls are drawn by Godot; the background image goes below their content through the "draw" signal, which a
-// CanvasItem emits before the derived class (Button, Label, ...) paints its own content.
-class UIControlBackground : public RefCounted {
-	GDCLASS(UIControlBackground, RefCounted);
+// Plain controls are drawn by Godot, and their own content (text, icon) is painted in their draw notification. The
+// "draw" signal comes after that and would cover the text, so the background goes into an internal child that is
+// drawn behind its parent.
+class UIBackgroundLayer : public Control {
+	GDCLASS(UIBackgroundLayer, Control);
 
-	ObjectID owner;
-
-	void _on_draw() {
-		CanvasItem *item = Object::cast_to<CanvasItem>(ObjectDB::get_instance(owner));
-		if (item == nullptr) {
-			return;
-		}
-		if (const Control *control = Object::cast_to<Control>(item)) {
-			paint.draw(item, Rect2(Point2(), control->get_size()));
+protected:
+	void _notification(int p_what) {
+		if (p_what == NOTIFICATION_DRAW) {
+			paint.draw(this, Rect2(Point2(), get_size()));
 		}
 	}
 
 public:
 	UIBackgroundPaint paint;
-	void bind(Control *p_control) {
-		owner = p_control->get_instance_id();
-		p_control->connect(SceneStringName(draw), callable_mp(this, &UIControlBackground::_on_draw));
+	UIBackgroundLayer() {
+		set_mouse_filter(MOUSE_FILTER_IGNORE);
+		set_draw_behind_parent(true);
+		set_anchors_and_offsets_preset(PRESET_FULL_RECT);
 	}
 };
 
 void UIBackgroundPaint::attach(Control *p_control, const UIComputedStyle &p_style) {
 	static const StringName key = "_uitk_background";
-	Ref<UIControlBackground> bg;
+	UIBackgroundLayer *layer = nullptr;
 	if (p_control->has_meta(key)) {
-		bg = p_control->get_meta(key);
+		layer = Object::cast_to<UIBackgroundLayer>(ObjectDB::get_instance(ObjectID((uint64_t)(int64_t)p_control->get_meta(key))));
 	}
 	if (p_style.background_image.is_empty()) {
-		if (bg.is_valid()) {
-			bg->paint = UIBackgroundPaint(); // The style lost its image.
-			p_control->queue_redraw();
+		if (layer != nullptr) {
+			layer->paint = UIBackgroundPaint(); // The style lost its image.
+			layer->queue_redraw();
 		}
 		return;
 	}
-	if (bg.is_null()) {
-		bg.instantiate();
-		p_control->set_meta(key, bg);
-		bg->bind(p_control);
+	if (layer == nullptr) {
+		layer = memnew(UIBackgroundLayer);
+		p_control->add_child(layer, false, Node::INTERNAL_MODE_FRONT);
+		p_control->set_meta(key, (int64_t)layer->get_instance_id());
 	}
-	bg->paint.set_style(p_style);
-	p_control->queue_redraw();
+	layer->paint.set_style(p_style);
+	layer->queue_redraw();
 }
 
 void VisualElement::_style_changed(const UIComputedStyle &p_style) {
@@ -332,6 +380,14 @@ void VisualElement::_style_changed(const UIComputedStyle &p_style) {
 	update_minimum_size();
 	queue_sort();
 	queue_redraw();
+}
+
+Dictionary VisualElement::get_debug_style() const {
+	Dictionary d = background.debug_info(Rect2(Point2(), get_size()));
+	d["rect"] = Rect2(get_position(), get_size());
+	d["global_rect"] = get_global_rect();
+	d["visible"] = is_visible_in_tree();
+	return d;
 }
 
 void VisualElement::request_layout() {
@@ -794,6 +850,7 @@ void VisualElement::refresh_styles() {
 }
 
 void VisualElement::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("get_debug_style"), &VisualElement::get_debug_style);
 	ClassDB::bind_method(D_METHOD("set_element_name", "name"), &VisualElement::set_element_name);
 	ClassDB::bind_method(D_METHOD("get_element_name"), &VisualElement::get_element_name);
 	ClassDB::bind_method(D_METHOD("set_classes", "classes"), &VisualElement::set_classes);

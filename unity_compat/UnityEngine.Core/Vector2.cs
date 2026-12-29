@@ -27,6 +27,7 @@ namespace UnityEngine
         public static float Magnitude(Vector2 v) => v.magnitude;
         public static Vector2 ClampMagnitude(Vector2 v, float maxLength) { float sq = v.sqrMagnitude; if (sq > maxLength * maxLength) { float m = Mathf.Sqrt(sq); return new Vector2(v.x / m * maxLength, v.y / m * maxLength); } return v; }
         public static Vector2 Reflect(Vector2 dir, Vector2 normal) => dir - 2f * Dot(dir, normal) * normal;
+        public void Set(float nx, float ny) { x = nx; y = ny; }
         public static Vector2 Perpendicular(Vector2 dir) => new Vector2(-dir.y, dir.x);
         // The angle in degrees from "from" to "to", positive counter-clockwise.
         public static float SignedAngle(Vector2 from, Vector2 to) => Angle(from, to) * Mathf.Sign(from.x * to.y - from.y * to.x);

@@ -9,7 +9,7 @@ using System.Runtime.CompilerServices;
 // Docs: docs/godot-noa/UI_TOOLKIT.md, section "C# (Unity API)".
 namespace UnityEngine.UIElements
 {
-    public class VisualElement
+    public class VisualElement : Focusable, IPanel
     {
         internal readonly Godot.Control control;
         static readonly ConditionalWeakTable<Godot.Control, VisualElement> wrappers = new ConditionalWeakTable<Godot.Control, VisualElement>();
@@ -109,13 +109,24 @@ namespace UnityEngine.UIElements
             get => control.MouseFilter == Godot.Control.MouseFilterEnum.Ignore ? PickingMode.Ignore : PickingMode.Position;
             set => control.MouseFilter = value == PickingMode.Ignore ? Godot.Control.MouseFilterEnum.Ignore : Godot.Control.MouseFilterEnum.Pass;
         }
-        public bool focusable
+        public override bool focusable
         {
             get => control.FocusMode != Godot.Control.FocusModeEnum.None;
             set => control.FocusMode = value ? Godot.Control.FocusModeEnum.All : Godot.Control.FocusModeEnum.None;
         }
-        public void Focus() { control.GrabFocus(); }
-        public void Blur() { control.ReleaseFocus(); }
+        public override void Focus() { control.GrabFocus(); }
+        public override void Blur() { control.ReleaseFocus(); }
+        public override bool canGrabFocus => focusable && control.IsVisibleInTree();
+        public override FocusController focusController => new FocusController(this);
+        VisualElement IPanel.visualTree => this;
+        FocusController IPanel.focusController => focusController;
+        VisualElement IPanel.Pick(Vector2 point) => this;
+        public void AddManipulator(IManipulator manipulator) { if (manipulator != null) manipulator.target = this; }
+        public void RemoveManipulator(IManipulator manipulator) { if (manipulator != null && manipulator.target == this) manipulator.target = null; }
+
+        // Unity's creation types of a custom element: public new class UxmlFactory : UxmlFactory<MyElement, UxmlTraits> {}.
+        public class UxmlFactory : UxmlFactory<VisualElement, UxmlTraits> { }
+        public new class UxmlTraits : UnityEngine.UIElements.UxmlTraits { }
 
         // ---- Style ------------------------------------------------------------------------------------------------
 
@@ -229,7 +240,7 @@ namespace UnityEngine.UIElements
 
         // ---- Events -----------------------------------------------------------------------------------------------
 
-        public void RegisterCallback<T>(EventCallback<T> callback, TrickleDown useTrickleDown = TrickleDown.NoTrickleDown) where T : EventBase
+        public override void RegisterCallback<T>(EventCallback<T> callback, TrickleDown useTrickleDown = TrickleDown.NoTrickleDown)
         {
             if (!callbacks.TryGetValue(typeof(T), out var list)) callbacks[typeof(T)] = list = new List<Delegate>();
             list.Add(callback);
@@ -239,7 +250,7 @@ namespace UnityEngine.UIElements
         {
             RegisterCallback<T>(e => callback(e, userArgs), useTrickleDown);
         }
-        public void UnregisterCallback<T>(EventCallback<T> callback, TrickleDown useTrickleDown = TrickleDown.NoTrickleDown) where T : EventBase
+        public override void UnregisterCallback<T>(EventCallback<T> callback, TrickleDown useTrickleDown = TrickleDown.NoTrickleDown)
         {
             if (callbacks.TryGetValue(typeof(T), out var list)) list.Remove(callback);
         }
@@ -270,6 +281,11 @@ namespace UnityEngine.UIElements
             }
             else if (type == typeof(MouseEnterEvent) || type == typeof(PointerEnterEvent)) { MakePickable(); control.MouseEntered += () => { Dispatch(new MouseEnterEvent()); Dispatch(new PointerEnterEvent()); }; }
             else if (type == typeof(MouseLeaveEvent) || type == typeof(PointerLeaveEvent)) { MakePickable(); control.MouseExited += () => { Dispatch(new MouseLeaveEvent()); Dispatch(new PointerLeaveEvent()); }; }
+            else if (type == typeof(FocusEvent)) control.FocusEntered += () => Dispatch(new FocusEvent());
+            else if (type == typeof(BlurEvent)) control.FocusExited += () => Dispatch(new BlurEvent());
+            else if (type == typeof(AttachToPanelEvent)) control.TreeEntered += () => Dispatch(new AttachToPanelEvent());
+            else if (type == typeof(DetachFromPanelEvent)) control.TreeExiting += () => Dispatch(new DetachFromPanelEvent());
+            else if (type == typeof(MouseMoveEvent) || type == typeof(PointerMoveEvent) || type == typeof(WheelEvent) || type == typeof(KeyUpEvent)) { MakePickable(); control.GuiInput += OnExtraInput; }
             else if (type == typeof(FocusInEvent)) control.FocusEntered += () => Dispatch(new FocusInEvent());
             else if (type == typeof(FocusOutEvent)) control.FocusExited += () => Dispatch(new FocusOutEvent());
             else if (type == typeof(GeometryChangedEvent)) control.Resized += () => Dispatch(new GeometryChangedEvent());
@@ -323,6 +339,19 @@ namespace UnityEngine.UIElements
                 Dispatch(new MouseUpEvent { mousePosition = Px.ToUnity(mb.GlobalPosition), localMousePosition = Px.ToUnity(mb.Position), button = button });
                 Dispatch(new PointerUpEvent { mousePosition = Px.ToUnity(mb.GlobalPosition), localMousePosition = Px.ToUnity(mb.Position), button = button });
             }
+        }
+
+        void OnExtraInput(Godot.InputEvent e)
+        {
+            if (e is Godot.InputEventMouseMotion mm)
+            {
+                Dispatch(new MouseMoveEvent { mousePosition = Px.ToUnity(mm.GlobalPosition), localMousePosition = Px.ToUnity(mm.Position) });
+                Dispatch(new PointerMoveEvent { mousePosition = Px.ToUnity(mm.GlobalPosition), localMousePosition = Px.ToUnity(mm.Position) });
+            }
+            else if (e is Godot.InputEventMouseButton mb && mb.Pressed && (mb.ButtonIndex == Godot.MouseButton.WheelUp || mb.ButtonIndex == Godot.MouseButton.WheelDown))
+                Dispatch(new WheelEvent { delta = new Vector3(0f, mb.ButtonIndex == Godot.MouseButton.WheelUp ? -1f : 1f, 0f), mousePosition = Px.ToUnity(mb.GlobalPosition) });
+            else if (e is Godot.InputEventKey key && !key.Pressed)
+                Dispatch(new KeyUpEvent { keyCode = ToKeyCode(key.Keycode), character = key.Unicode > 0 ? (char)key.Unicode : '\0', shiftKey = key.ShiftPressed, ctrlKey = key.CtrlPressed, altKey = key.AltPressed });
         }
 
         void OnKeyInput(Godot.InputEvent e)

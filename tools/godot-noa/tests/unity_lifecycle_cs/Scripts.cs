@@ -11,6 +11,7 @@ public static class Log
     public static string last = "";
     public static bool addFoundTag, addGotInstance, addFoundObject, addFoundGo, addPersistFound, addGoneAfterUnload;
     public static int addSceneCount, addSceneCountAfter;
+    public static bool invokeOk, componentOk;
     public static bool addActiveSet, addActiveBack, queriesRan, patchOk;
     public static string addActiveName = "";
 }
@@ -300,5 +301,24 @@ public class QueryProbe : MonoBehaviour
             sr.size = new Vector2(2, 1);
             Log.patchOk = sr.sprite != null && np.Texture == tex && Mathf.Abs(sr.size.x - 2f) < 0.01f && Mathf.Abs(sr.size.y - 1f) < 0.01f;
         }
+    }
+}
+
+// Invoke can be cancelled by name; AddComponent(Type) and the GameObject constructor with types work.
+public class InvokeProbe : MonoBehaviour
+{
+    int a, b;
+    void A() { a++; }
+    void B() { b++; }
+    System.Collections.IEnumerator Start()
+    {
+        Invoke("A", 0.05f); Invoke("B", 0.05f);
+        bool pending = IsInvoking("A") && IsInvoking();
+        CancelInvoke("A");
+        for (int i = 0; i < 20; i++) yield return null;
+        yield return new WaitForSeconds(0.2f);
+        Log.invokeOk = pending && a == 0 && b == 1 && !IsInvoking("B");
+        var go = new GameObject("Typed", typeof(ClickCounter));
+        Log.componentOk = go.GetComponent<ClickCounter>() != null && go.AddComponent(typeof(ClickCounter)) != null;
     }
 }

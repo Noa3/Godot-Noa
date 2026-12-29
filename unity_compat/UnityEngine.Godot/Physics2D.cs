@@ -9,7 +9,7 @@ namespace UnityEngine
 
     // Unity's 2D physics components over the imported Godot 2D nodes. Units and y-up are Unity's; the border to Godot
     // converts (100 pixels per unit, y down, clockwise rotation).
-    public class Rigidbody2D : Component
+    public partial class Rigidbody2D : Component
     {
         Godot.RigidBody2D body => gameObject.node as Godot.RigidBody2D;
         // Read from the physics server: the node's cached velocity lags one step behind, which would cancel gravity
@@ -59,7 +59,7 @@ namespace UnityEngine
         }
     }
 
-    public class Collider2D : Component
+    public partial class Collider2D : Component
     {
         Godot.CollisionShape2D shape
         {
@@ -73,8 +73,8 @@ namespace UnityEngine
         public bool isTrigger => gameObject.node is Godot.Area2D;
         public Rigidbody2D attachedRigidbody => gameObject.GetComponent<Rigidbody2D>();
     }
-    public class BoxCollider2D : Collider2D { }
-    public class CircleCollider2D : Collider2D { }
+    public partial class BoxCollider2D : Collider2D { }
+    public partial class CircleCollider2D : Collider2D { }
 
     [Serializable] public struct LayerMask
     {

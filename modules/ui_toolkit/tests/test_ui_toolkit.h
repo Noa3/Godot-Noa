@@ -1271,11 +1271,40 @@ TEST_CASE("[UIToolkit][SceneTree] A plain Button draws its background image and 
 	StyleEngine::restyle(root);
 
 	CHECK_MESSAGE(button->has_meta("_uitk_background"), "The control paints the image itself.");
+	CHECK(button->get_child_count(false) == 0);
+	CHECK_MESSAGE(button->get_child_count(true) == 1, "Through an internal child drawn behind the button, so the text stays on top.");
+	CHECK(Object::cast_to<Control>(button->get_child(0, true))->is_draw_behind_parent_enabled());
 	const Ref<StyleBoxFlat> normal = button->get_theme_stylebox("normal");
 	REQUIRE(normal.is_valid());
 	CHECK_MESSAGE(normal->get_bg_color().a == 0.0f, "The Godot box does not cover the image.");
 	CHECK(normal->get_content_margin(SIDE_LEFT) >= 2.0f);
 	CHECK_MESSAGE(!label->has_meta("_uitk_background"), "No image, nothing attached.");
+	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] A 2:1 picture with scale-to-fit, sliced type without slices and left/top position is fitted") {
+	Ref<Image> img = Image::create_empty(64, 32, false, Image::FORMAT_RGBA8);
+	img->fill(Color(0, 1, 0, 1));
+	const String path = "user://uitk_logo_2to1.tres";
+	CHECK(ResourceSaver::save(ImageTexture::create_from_image(img), path) == OK);
+
+	VisualElement *root = memnew(VisualElement);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Ref<StyleSheet> sheet;
+	sheet.instantiate();
+	sheet->parse(String("VisualElement { background-image: url(\"") + path + "\"); -unity-background-scale-mode: scale-to-fit; -unity-slice-type: sliced; background-position-x: left 0; background-position-y: top 0; }");
+	Element::add_style_sheet(root, sheet);
+	Element::set_type(root, "VisualElement");
+	StyleEngine::restyle(root);
+	root->set_size(Size2(1000, 416.9f));
+	const Dictionary info = root->get_debug_style();
+	CHECK(bool(info["has_image"]));
+	CHECK_FALSE(info.has("slice")); // all slice values are 0: the normal scale mode applies
+	const Rect2 image = info["image_rect"];
+	CHECK(image.position.x == doctest::Approx(0.0f));
+	CHECK(image.position.y == doctest::Approx(0.0f));
+	CHECK(image.size.x == doctest::Approx(833.8f).epsilon(0.001));
+	CHECK(image.size.y == doctest::Approx(416.9f).epsilon(0.001));
 	memdelete(root);
 }
 

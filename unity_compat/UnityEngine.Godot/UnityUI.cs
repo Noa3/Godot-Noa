@@ -22,7 +22,7 @@ namespace UnityEngine
     }
 
     // The Control of a uGUI object. Values follow Unity's rules (y up); Godot stores anchors and offsets with y down.
-    public class RectTransform : Transform
+    public partial class RectTransform : Transform
     {
         Godot.Control detached;
         Godot.Control C => gameObject.node as Godot.Control ?? (detached ??= new Godot.Control());
@@ -79,7 +79,7 @@ namespace UnityEngine
 
     public enum RenderMode { ScreenSpaceOverlay, ScreenSpaceCamera, WorldSpace }
 
-    public class Canvas : Component
+    public partial class Canvas : Component
     {
         Godot.CanvasLayer L => gameObject.node as Godot.CanvasLayer;
         public bool enabled { get => L?.Visible ?? false; set { if (L != null) L.Visible = value; } }

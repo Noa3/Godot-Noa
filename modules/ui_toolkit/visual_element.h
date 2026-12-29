@@ -38,6 +38,30 @@
 #include "scene/resources/style_box_texture.h"
 #include "scene/resources/texture.h"
 
+// Paints the background of an element: colour and border box, background image (size, position, repeat, 9-slice).
+// A VisualElement owns one; the plain Godot controls (Button, Label, ...) get one through UIBackgroundPaint::attach.
+struct UIBackgroundPaint {
+	Ref<StyleBoxFlat> box;
+	Ref<StyleBoxTexture> sliced_box;
+	Ref<Texture2D> texture;
+	Color tint = Color(1, 1, 1, 1);
+	UITK::BackgroundScale scale = UITK::BG_STRETCH_TO_FILL;
+	Vector4 border; // border widths, used to inset the image
+	UITK::BackgroundSizeMode size_mode = UITK::BGSIZE_NONE;
+	UITK::Length image_size[2];
+	UITK::Length position[2];
+	bool repeat[2] = { false, false };
+
+	void set_style(const UITK::UIComputedStyle &p_style);
+	void draw(CanvasItem *p_item, const Rect2 &p_rect) const;
+	bool has_image() const { return texture.is_valid(); }
+	// Makes a plain control draw its background image below its own content (the "draw" signal runs first).
+	static void attach(Control *p_control, const UITK::UIComputedStyle &p_style);
+
+private:
+	void _draw_image(CanvasItem *p_item, const Rect2 &p_inner) const;
+};
+
 // The basic element of the UI Toolkit module, same role as Unity's VisualElement: a rectangle that can be styled with
 // USS and lays out its children with flexbox (row/column, wrap, grow/shrink, align, justify, absolute positioning).
 // It is a Container, so it works anywhere in Godot's UI; the other elements (Label, Button, ...) are the normal
@@ -45,17 +69,7 @@
 class VisualElement : public Container {
 	GDCLASS(VisualElement, Container);
 
-	Ref<StyleBoxFlat> background_box;
-	Ref<StyleBoxTexture> sliced_box;
-	Ref<Texture2D> background_texture;
-	Color background_tint = Color(1, 1, 1, 1);
-	UITK::BackgroundScale background_scale = UITK::BG_STRETCH_TO_FILL;
-	Vector4 background_border; // border widths, used to inset the image
-	UITK::BackgroundSizeMode background_size_mode = UITK::BGSIZE_NONE;
-	UITK::Length background_size[2];
-	UITK::Length background_position[2];
-	bool background_repeat[2] = { false, false };
-	void _draw_background_image(const Rect2 &p_inner);
+	UIBackgroundPaint background;
 	bool restyle_queued = false;
 	bool layout_in_progress = false;
 

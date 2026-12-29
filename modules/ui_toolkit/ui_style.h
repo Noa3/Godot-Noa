@@ -195,6 +195,8 @@ public:
 	Color background_color = Color(0, 0, 0, 0);
 	Color background_tint = Color(1, 1, 1, 1);
 	String background_image;
+	// The reference names the sprite of the image (fileID 21300000), not the texture: only then Unity uses the sprite's border.
+	bool background_is_sprite = false;
 	BackgroundScale background_scale = BG_STRETCH_TO_FILL;
 	// background-size / -position / -repeat. When none of them is set the older scale mode above is used.
 	BackgroundSizeMode background_size_mode = BGSIZE_NONE;

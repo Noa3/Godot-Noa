@@ -13,7 +13,7 @@ namespace UnityEngine
         }
 
         // unity_build_scripts.py disables statements that use APIs the compatibility layer does not have so the rest of
-        // a script still compiles. Every such place is a warning here (Console dock), with file and lines.
+        // a script still compiles. One warning sums them up; GODOTN_UNITY_LOG_DISABLED=1 lists every place with file and lines.
         static bool warned;
         static void WarnAboutDisabledStatements()
         {
@@ -23,6 +23,8 @@ namespace UnityEngine
             if (!Godot.FileAccess.FileExists(path)) return;
             using var f = Godot.FileAccess.Open(path, Godot.FileAccess.ModeFlags.Read);
             if (Godot.Json.ParseString(f.GetAsText()).Obj is not Godot.Collections.Dictionary d) return;
+            bool verbose = Godot.OS.GetEnvironment("GODOTN_UNITY_LOG_DISABLED") == "1";
+            int places = 0, statements = 0;
             foreach (var key in d.Keys)
             {
                 var lines = new List<int>();
@@ -33,10 +35,13 @@ namespace UnityEngine
                     int j = i;
                     while (j + 1 < lines.Count && lines[j + 1] == lines[j] + 1) j++;
                     string where = lines[i] == lines[j] ? $"{key.Obj}:{lines[i]}" : $"{key.Obj}:{lines[i]}-{lines[j]}";
-                    Godot.GD.PushWarning($"{where}: statement disabled by the Unity import because it uses an API GodotN's UnityEngine layer does not have; it does nothing at run time.");
+                    places++; statements += j - i + 1;
+                    if (verbose) Godot.GD.PushWarning($"{where}: statement disabled by the Unity import because it uses an API GodotN's UnityEngine layer does not have; it does nothing at run time.");
                     i = j + 1;
                 }
             }
+            if (places > 0)
+                Godot.GD.PushWarning($"The Unity import disabled {statements} statements in {d.Count} scripts because they use APIs GodotN's UnityEngine layer does not have; they do nothing at run time. List: {path} (reasons: unity_disabled_reasons.json); set GODOTN_UNITY_LOG_DISABLED=1 to log each place.");
         }
     }
 }

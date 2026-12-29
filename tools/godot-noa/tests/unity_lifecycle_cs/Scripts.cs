@@ -4,7 +4,7 @@ using UnityEngine;
 // Scripts that do what real third-party packages do in Awake and OnEnable while a scene is still being built.
 public static class Log
 {
-    public static int enabledCount, awakeCount, throwerNormalAwake, persistTicks, cloneCount, afterSurvivor;
+    public static int audioReads, enabledCount, awakeCount, throwerNormalAwake, persistTicks, cloneCount, afterSurvivor;
     public static string last = "";
 }
 
@@ -86,4 +86,20 @@ public class StubLike : MonoBehaviour
     public Transform missing;
     void Awake() { try { var p = missing.position; } catch (NullReferenceException) { Log.last = "null reference caught"; } }
     void Start() { Log.afterSurvivor++; }
+}
+
+public class AudioUser : MonoBehaviour
+{
+    AudioSource src;
+    void Start() { src = GetComponent<AudioSource>(); StartCoroutine(Loop()); }
+    System.Collections.IEnumerator Loop()
+    {
+        while (true)
+        {
+            Log.audioReads += src != null ? 1 : 0;
+            float v = src.volume;            // after the object was destroyed this must not throw
+            bool p = src.isPlaying;
+            yield return null;
+        }
+    }
 }

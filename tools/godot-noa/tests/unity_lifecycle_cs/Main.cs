@@ -42,8 +42,9 @@ public partial class Main : Node3D
         frame++;
         if (frame % 4 != 0) return;           // every scenario gets a few frames
         int s = frame / 4 - 1;
-        if (s > 0) EndScenario(s - 1);
-        if (s >= names.Length) { GD.Print("DONE"); GetTree().Quit(); return; }
+        if (s > 0 && s - 1 < names.Length) EndScenario(s - 1);
+        if (s >= names.Length + 1) { GD.Print("DONE"); GetTree().Quit(); return; }
+        if (s == names.Length) { if (arena != null && IsInstanceValid(arena)) { RemoveChild(arena); arena.Free(); } return; }
         scenario = s;
         Begin();
         switch (names[s])

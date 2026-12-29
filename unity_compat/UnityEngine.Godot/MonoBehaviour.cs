@@ -109,6 +109,7 @@ namespace UnityEngine
 
         internal void TickCoroutines(bool endOfFrame, bool fixedStep)
         {
+            if (NodeGone) { coroutines.Clear(); return; } // Unity stops the coroutines of a destroyed object.
             for (int i = coroutines.Count - 1; i >= 0; i--)
             {
                 if (i >= coroutines.Count) continue;

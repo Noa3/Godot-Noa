@@ -168,6 +168,13 @@ namespace UnityEngine
             if (typeof(Texture).IsAssignableFrom(t)) return res is Godot.Texture2D tt ? new Texture2D { native = tt, name = name } : null;
             if (t == typeof(AudioClip)) return res is Godot.AudioStream a ? new AudioClip { native = a, name = name } : null;
             if (t == typeof(Material)) return res is Godot.Material m ? new Material { native = m, name = name } : null;
+            if (t == typeof(UnityEngine.Audio.AudioMixer) || path.EndsWith(".mixer"))
+            {
+                // A Unity mixer: exposed parameters (SetFloat) reach the bus of the converted layout.
+                var mixer = new UnityEngine.Audio.AudioMixer { name = name };
+                if (res.HasMeta("exposed_parameters")) mixer.exposed = (Godot.Collections.Dictionary)res.GetMeta("exposed_parameters");
+                return mixer;
+            }
             if (t == typeof(Object))
             {
                 if (res is Godot.Texture2D) return new Texture2D { native = (Godot.Texture2D)res, name = name };
@@ -277,7 +284,9 @@ namespace UnityEngine
             }
         }
 
-        Godot.Node Player => gameObject.Node is Godot.AudioStreamPlayer || gameObject.Node is Godot.AudioStreamPlayer2D || gameObject.Node is Godot.AudioStreamPlayer3D
+        // The node of a destroyed object is gone: the source then answers with defaults instead of throwing.
+        Godot.Node Player => gameObject == null || gameObject.Node == null || !Godot.GodotObject.IsInstanceValid(gameObject.Node) ? null
+            : gameObject.Node is Godot.AudioStreamPlayer || gameObject.Node is Godot.AudioStreamPlayer2D || gameObject.Node is Godot.AudioStreamPlayer3D
             ? gameObject.Node
             : gameObject.Node.GetChildren().FirstOrDefault(c => c is Godot.AudioStreamPlayer || c is Godot.AudioStreamPlayer2D || c is Godot.AudioStreamPlayer3D);
 

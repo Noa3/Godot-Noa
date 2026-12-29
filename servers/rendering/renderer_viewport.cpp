@@ -294,7 +294,7 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 					render_width = MAX(target_width * scaling_3d_scale, 1.0); // target_width / (target_width * scaling)
 					render_height = MAX(target_height * scaling_3d_scale, 1.0);
 					break;
-				case RSE::VIEWPORT_SCALING_3D_MODE_FSR3: // New in GodotN: no 4.8 behaviour to keep, rounds up like DLSS.
+				case RSE::VIEWPORT_SCALING_3D_MODE_FSR3: // New in GodotN: no 4.8 behavior to keep, rounds up like DLSS.
 				case RSE::VIEWPORT_SCALING_3D_MODE_DLSS:
 				case RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN:
 					target_width = p_viewport->size.width;
@@ -397,7 +397,16 @@ void RendererViewport::_draw_3d(Viewport *p_viewport) {
 	}
 
 	float screen_mesh_lod_threshold = p_viewport->mesh_lod_threshold / float(p_viewport->size.width);
-	RSG::scene->render_camera(p_viewport->render_buffers, p_viewport->camera, p_viewport->scenario, p_viewport->self, p_viewport->internal_size, p_viewport->jitter_phase_count, screen_mesh_lod_threshold, p_viewport->shadow_atlas, p_viewport->window_output_max_value, &p_viewport->render_info);
+
+	// Godot-Noa: small object culling. The limit is set in screen pixels; the culling pass works in render pixels (3D scale).
+	float small_object_pixels = GLOBAL_GET("rendering/limits/small_object_culling/min_pixels");
+	if (small_object_pixels > 0.0f && p_viewport->size.height > 0) {
+		small_object_pixels *= float(p_viewport->internal_size.height) / float(p_viewport->size.height);
+	} else {
+		small_object_pixels = 0.0f;
+	}
+	const bool small_object_shadows = small_object_pixels > 0.0f && bool(GLOBAL_GET("rendering/limits/small_object_culling/shadows"));
+	RSG::scene->render_camera(p_viewport->render_buffers, p_viewport->camera, p_viewport->scenario, p_viewport->self, p_viewport->internal_size, p_viewport->jitter_phase_count, screen_mesh_lod_threshold, p_viewport->shadow_atlas, p_viewport->window_output_max_value, &p_viewport->render_info, small_object_pixels, small_object_shadows);
 
 	RENDER_TIMESTAMP("< Render 3D Scene");
 #endif // _3D_DISABLED

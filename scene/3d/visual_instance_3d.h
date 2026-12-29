@@ -152,6 +152,9 @@ private:
 	float lightmap_texel_scale = 1.0f;
 	GIMode gi_mode = GI_MODE_STATIC;
 	bool ignore_occlusion_culling = false;
+	bool ignore_small_object_culling = false;
+	bool small_object_culling_exempt = false; // Set by subclasses whose size on screen does not depend on distance.
+	void _update_small_object_culling_flag();
 
 	const StringName *_instance_uniform_get_remap(const StringName &p_name) const;
 
@@ -162,6 +165,8 @@ protected:
 	bool _property_can_revert(const StringName &p_name) const;
 	bool _property_get_revert(const StringName &p_name, Variant &r_property) const;
 	void _validate_property(PropertyInfo &p_property) const;
+
+	void set_small_object_culling_exempt(bool p_exempt); // Godot-Noa
 
 	static void _bind_methods();
 
@@ -224,6 +229,9 @@ public:
 
 	void set_ignore_occlusion_culling(bool p_enabled);
 	bool is_ignoring_occlusion_culling();
+
+	void set_ignore_small_object_culling(bool p_enabled);
+	bool is_ignoring_small_object_culling() const;
 
 	virtual Ref<TriangleMesh> generate_triangle_mesh() const;
 

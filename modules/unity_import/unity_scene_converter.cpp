@@ -2127,7 +2127,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 				_warn("The file mixes 3D meshes and 2D components (sprites, tilemaps, 2D physics); the 2D parts were not converted.");
 				Unity2DConverter::clear_stash(root);
 			} else {
-				Node2D *root2d = Unity2DConverter::flatten(root, this);
+				Node2D *root2d = Unity2DConverter::flatten(root, this, is_scene);
 				memdelete(root);
 				root = nullptr;
 				_set_owner(root2d, root2d);

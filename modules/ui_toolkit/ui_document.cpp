@@ -168,10 +168,10 @@ static Ref<StyleSheet> default_theme_sheet;
 
 static const char *DEFAULT_THEME_USS = R"(
 Label { color: #d2d2d2; margin: 1px 2px; padding: 1px 2px; }
-Button { color: #f0f0f0; background-color: #585858; margin: 3px 4px; padding: 3px 8px;
+Button { color: #1b1b1b; background-color: #e4e4e4; margin: 3px 4px; padding: 3px 8px;
 	border-width: 1px; border-color: #303030; border-radius: 3px; -unity-text-align: middle-center; }
-Button:hover { background-color: #676767; }
-Button:active { background-color: #46607c; }
+Button:hover { background-color: #ececec; }
+Button:active { background-color: #d0d0d0; }
 Button:focus { border-color: #3a79bb; }
 Button:disabled { color: #8a8a8a; background-color: #474747; }
 TextField, IntegerField, LongField, FloatField, DoubleField { color: #f0f0f0; background-color: #2a2a2a; margin: 3px 4px; padding: 2px 4px;

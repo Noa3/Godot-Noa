@@ -36,8 +36,10 @@
 #include "unity_scene_converter.h"
 #include "unity_script_builder.h"
 
+#include "core/io/file_access.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
+#include "scene/resources/font.h"
 #include "scene/resources/packed_scene.h"
 
 String ResourceImporterUnityScene::get_importer_name() const {
@@ -175,6 +177,16 @@ Error ResourceImporterUnityAsset::import(ResourceUID::ID p_source_id, const Stri
 		asset["type"] = "Unreadable";
 		asset["script"] = "";
 		asset["fields"] = Dictionary();
+	}
+	// A font asset becomes the font it is made from, so that style sheets and components can use it as a Font.
+	const String font_source = asset.get("font_source", "");
+	if (!font_source.is_empty() && FileAccess::exists(font_source)) {
+		Ref<FontFile> font;
+		font.instantiate();
+		if (font->load_dynamic_font(font_source) == OK) {
+			font->set_meta("unity_asset", asset);
+			return ResourceSaver::save(font, p_save_path + ".res");
+		}
 	}
 	return ResourceSaver::save(UnityAsset::make_resource(asset), p_save_path + ".res");
 }

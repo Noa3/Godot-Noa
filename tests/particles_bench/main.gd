@@ -7,7 +7,10 @@
 #   godot --path tests/particles_bench -- --case=lit --amount=4000 --lights=8 [--shading=vertex|pixel|unshaded]
 #   godot --path tests/particles_bench -- --case=tight --amount=400 --size=1.5 [--mesh=quad|tight]
 #
-# Common: --warmup=2.0 --seconds=4.0 --out=result.json [--ratio-cost] [--budget=0.5]
+# Common: --warmup=2.0 --seconds=4.0 --out=result.json [--ratio-cost] [--budget=0.5] [--offscreen]
+# --offscreen switches the (empty) main window viewport off, so only the SubViewport is rendered and nothing is
+# presented. Use it on a GPU whose swapchain cannot be created for the window (for example an iGPU that drives no
+# display), together with the engine flags --gpu-index N and --gpu-profile (put them before the "--").
 # Output: one line "BENCH case=... frame_ms=... draw_calls=... ..." with the average over the measuring window.
 # The cloud has a software GPU (lavapipe): absolute milliseconds mean nothing there, counts and ratios do.
 # Counts of simulated and drawn particles come from tools/godot-noa/bench/particles/pstats.patch (local engine patch).
@@ -47,6 +50,10 @@ func _ready() -> void:
 	vp.size = Vector2i(960, 540)
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(vp)
+	if args.has("offscreen"):
+		# Detach the SubViewport from the window first: the renderer only draws viewports reachable from an active root.
+		RenderingServer.viewport_set_parent_viewport(vp.get_viewport_rid(), RID())
+		RenderingServer.viewport_set_active(get_tree().root.get_viewport_rid(), false)
 	var root := Node3D.new()
 	vp.add_child(root)
 	var env := Environment.new()

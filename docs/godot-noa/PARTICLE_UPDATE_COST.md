@@ -31,3 +31,13 @@ Only the prefix the shader reads is uploaded: the header, plus the attractors an
 ## What is left, and what would remove it
 
 Each system still costs two compute lists, around ten binds, one push constant and one draw. Merging many small systems into shared buffers and one dispatch (a "batch") would remove most of the remaining 5.8 us per system and the same number of tiny GPU dispatches. It needs shared particle and instance buffers with per-system offsets, a system table in the shaders and a first-instance offset for the draw call, so it is a larger change. Whether it pays depends on the GPU time of 400 tiny dispatches on the PC (`--case=many --systems=400 --amount=32 --gpu-profile`, look at "Update GPUParticles"). Batching only the compute lists was measured and is not worth it: list begin and end are 11 % of the time.
+
+## Running the bench on a GPU that cannot present (`--offscreen`)
+
+An integrated GPU that drives no display can fail to create the swapchain for the window. The bench can render into its `SubViewport` only, with the window viewport switched off and nothing presented:
+
+```
+godot --path tests/particles_bench --gpu-profile --gpu-index N -- --case=many --systems=400 --amount=32 --seconds=10 --offscreen
+```
+
+`--gpu-index` and `--gpu-profile` are engine flags and go before the `--`. The GPU and CPU profile blocks and the `BENCH` line are printed as usual. Times are for the 960x540 `SubViewport`, so compare runs on the same GPU only.

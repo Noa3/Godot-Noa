@@ -6658,3 +6658,11 @@ msgstr "Als Eingang verwenden"
 msgid "Use as Input (%s)"
 msgstr "Als Eingang verwenden (%s)"
 
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "This node does not belong to a prefab."
+msgstr "Dieser Node gehört zu keinem Prefab."
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "The node '%s' does not exist in the prefab '%s' (anymore)."
+msgstr "Der Node '%s' existiert im Prefab '%s' nicht (mehr)."

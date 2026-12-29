@@ -344,6 +344,15 @@ A fifth tested bundle (#797; Linux PC suite 2636/2636, cloud mono suite 2640/264
 - **LOD Kit 1.1.1.** Impostors are drawn in the Compatibility renderer (#775); see the open point above.
 - **Licence.** The Noa-Compression copy's licence is settled (#777).
 
+## Merged on 2026-12-29 (test bundle 68)
+
+A sixth tested bundle (#807; Linux PC suite 2638/2638 with 3 skipped, default look unchanged against build 66, Unity import and shutdown checked on the PC; cloud mono suite 2642/2643 with only the container's IPv6 lookup case failing, Linux export template and `scu_build=yes` editor build checked in the cloud). Not fixed or not confirmed: the late global texture (#783) still reads white on the RTX 5090; the web export template fails in `modules/surface_state` (an older break), so #791 is not confirmed on web; the dead window #787 guards against did not occur on the PC, so its forced exit was not exercised.
+
+- **Ray tracing and path tracing (preview).** Ray tracing now defaults to Off; enabling it only offers it (#784). Adjustable matte bounces and diffuse transmission of indirect light for leaves and thin surfaces (#779), samples-per-pixel setting (#790). Non-2D textures are skipped in the bindless table instead of breaking every material (#781), uniform arrays of custom shaders are filled (#782), materials are captured again when a global texture parameter changes (#783, see above), instances with non-finite transforms stay out of the acceleration structure (#785). The game no longer waits for running shader compiles when it closes (#787). Warnings name the shader and the unsupported derivatives (#791).
+- **Unity import.** Unity's generated project and solution files are left out of the project root and never move the project's own `.csproj` or `.sln` (#788).
+- **Check Compatibility.** Warns about the C# `Parallel` ambiguity (#780).
+- **Build.** The `scu_build=yes` editor build works again (two export files defined the same constant).
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

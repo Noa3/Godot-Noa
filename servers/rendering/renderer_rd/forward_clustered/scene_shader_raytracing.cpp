@@ -36,6 +36,7 @@
 #include "core/math/math_defs.h"
 #include "core/os/os.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h"
+#include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_shader_cache.h"
 #include "servers/rendering/renderer_rd/renderer_compositor_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/rendering_server_globals.h"
@@ -1165,11 +1166,28 @@ bool SceneShaderRaytracing::_ensure_variant_compile_context(uint32_t p_rt_flags)
 		}
 	}
 
+	const uint64_t base_start_ms = OS::get_singleton()->get_ticks_msec();
 	// Full base stages; CH/AH SPIR-V is HG0 default; RG+miss duplicated into each HG bytecode.
 	Vector<RD::ShaderStageSPIRVData> base_stages;
 	{
 		MutexLock lock(spirv_compile_mutex);
-		base_stages = ShaderRD::compile_stages(sources, {});
+		// Same as ShaderRD::compile_stages(), with the on-disk SPIR-V cache.
+		String stage_error;
+		for (int64_t si = 0; si < sources.size(); si++) {
+			if (sources[si].strip_edges().is_empty()) {
+				continue;
+			}
+			RD::ShaderStageSPIRVData sd;
+			sd.spirv = RTShaderDiskCache::compile_spirv(RD::ShaderStage(si), sources[si], &stage_error);
+			sd.shader_stage = RD::ShaderStage(si);
+			if (sd.spirv.is_empty()) {
+				ERR_PRINT("Error compiling " + String(RD::SHADER_STAGE_NAMES[si]) + " shader (ray tracing base).");
+				ERR_PRINT(stage_error);
+				base_stages.clear();
+				break;
+			}
+			base_stages.push_back(sd);
+		}
 	}
 	ERR_FAIL_COND_V(base_stages.is_empty(), false);
 
@@ -1191,15 +1209,30 @@ bool SceneShaderRaytracing::_ensure_variant_compile_context(uint32_t p_rt_flags)
 	}
 
 	Vector<uint8_t> base_binary;
+	bool base_from_cache = false;
 	{
 		MutexLock lock(spirv_compile_mutex);
-		base_binary = RD::get_singleton()->shader_compile_binary_from_spirv(base_stages, "RT_base");
+		bool from_cache = false;
+		base_binary = RTShaderDiskCache::compile_binary(base_stages, "RT_base", true, from_cache);
+		base_from_cache = from_cache;
 	}
 	ERR_FAIL_COND_V(base_binary.is_empty(), false);
 
 	RID base_shader_rd = RD::get_singleton()->shader_create_from_bytecode(base_binary);
+	if (!base_shader_rd.is_valid() && base_from_cache) {
+		// The driver rejected the cached binary: drop it and build from the SPIR-V.
+		RTShaderDiskCache::forget_binary(base_stages, "RT_base");
+		bool unused = false;
+		MutexLock lock(spirv_compile_mutex);
+		base_binary = RTShaderDiskCache::compile_binary(base_stages, "RT_base", false, unused);
+		base_shader_rd = RD::get_singleton()->shader_create_from_bytecode(base_binary);
+	}
 	ERR_FAIL_COND_V(!base_shader_rd.is_valid(), false);
 	RD::get_singleton()->set_resource_name(base_shader_rd, vformat("RT base shader [flags=0x%x]", p_rt_flags));
+
+	if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
+		print_line(vformat("RT base stages (variant 0x%x) ready in %d ms (at %d ms since start)", (int)p_rt_flags, (int)(OS::get_singleton()->get_ticks_msec() - base_start_ms), (int)OS::get_singleton()->get_ticks_msec()));
+	}
 
 	PipelineBundle &bundle = pipeline_bundles[p_rt_flags];
 	bundle.base_shader = base_shader_rd;
@@ -1570,8 +1603,7 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 		Vector<uint8_t> ch_spirv;
 		{
 			MutexLock lock(spirv_compile_mutex);
-			ch_spirv = RD::get_singleton()->shader_compile_spirv_from_source(
-					RD::SHADER_STAGE_CLOSEST_HIT, si.ch_src, RD::SHADER_LANGUAGE_GLSL, &error);
+			ch_spirv = RTShaderDiskCache::compile_spirv(RD::SHADER_STAGE_CLOSEST_HIT, si.ch_src, &error);
 		}
 		if (ch_spirv.is_empty()) {
 			if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
@@ -1593,8 +1625,7 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 			Vector<uint8_t> ah_spirv;
 			{
 				MutexLock lock(spirv_compile_mutex);
-				ah_spirv = RD::get_singleton()->shader_compile_spirv_from_source(
-						RD::SHADER_STAGE_ANY_HIT, si.ah_src, RD::SHADER_LANGUAGE_GLSL, &error);
+				ah_spirv = RTShaderDiskCache::compile_spirv(RD::SHADER_STAGE_ANY_HIT, si.ah_src, &error);
 			}
 			if (ah_spirv.is_empty()) {
 				_dump_failed_shader(si.ah_src, vformat("hg%d_v%x_any_hit", i, p_task->rt_flags), error, si.label);
@@ -1614,8 +1645,7 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 			Vector<uint8_t> is_spirv;
 			{
 				MutexLock lock(spirv_compile_mutex);
-				is_spirv = RD::get_singleton()->shader_compile_spirv_from_source(
-						RD::SHADER_STAGE_INTERSECTION, si.is_src, RD::SHADER_LANGUAGE_GLSL, &error);
+				is_spirv = RTShaderDiskCache::compile_spirv(RD::SHADER_STAGE_INTERSECTION, si.is_src, &error);
 			}
 			if (is_spirv.is_empty()) {
 				_dump_failed_shader(si.is_src, vformat("hg%d_v%x_intersection", i, p_task->rt_flags), error, si.label);
@@ -1630,10 +1660,11 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 		}
 
 		Vector<uint8_t> binary;
+		bool binary_from_cache = false;
+		const String hg_name = vformat("RT_hg%d_v%x", i, p_task->rt_flags);
 		{
 			MutexLock lock(spirv_compile_mutex);
-			binary = RD::get_singleton()->shader_compile_binary_from_spirv(
-					custom_stages, vformat("RT_hg%d_v%x", i, p_task->rt_flags));
+			binary = RTShaderDiskCache::compile_binary(custom_stages, hg_name, true, binary_from_cache);
 		}
 		if (binary.is_empty()) {
 			p_task->new_per_hg_shaders[i] = RID();
@@ -1642,6 +1673,13 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 		}
 
 		RID rid = RD::get_singleton()->shader_create_from_bytecode(binary);
+		if (!rid.is_valid() && binary_from_cache) {
+			RTShaderDiskCache::forget_binary(custom_stages, hg_name);
+			bool unused = false;
+			MutexLock lock(spirv_compile_mutex);
+			binary = RTShaderDiskCache::compile_binary(custom_stages, hg_name, false, unused);
+			rid = RD::get_singleton()->shader_create_from_bytecode(binary);
+		}
 		if (!rid.is_valid()) {
 			p_task->new_per_hg_shaders[i] = RID();
 			p_task->new_ready_mask[i] = false;
@@ -1652,7 +1690,7 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 		p_task->new_ready_mask[i] = true;
 		created_here.push_back(rid);
 		if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
-			print_line(vformat("RT hit group %d (variant 0x%x) compiled in %d ms", (int)i, (int)p_task->rt_flags, (int)(OS::get_singleton()->get_ticks_msec() - slot_start_ms)));
+			print_line(vformat("RT hit group %d (variant 0x%x) compiled in %d ms (at %d ms since start)", (int)i, (int)p_task->rt_flags, (int)(OS::get_singleton()->get_ticks_msec() - slot_start_ms), (int)OS::get_singleton()->get_ticks_msec()));
 		}
 	}
 
@@ -1707,7 +1745,12 @@ void SceneShaderRaytracing::_build_pipeline_worker(PipelineBuildTask *p_task) {
 	}
 	p_task->new_pipeline = new_pipeline;
 	if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
-		print_line(vformat("RT pipeline (variant 0x%x, %d hit groups) created in %d ms", (int)p_task->rt_flags, (int)n, (int)(OS::get_singleton()->get_ticks_msec() - pipeline_start_ms)));
+		{
+			uint32_t sh, sm, bh, bm;
+			RTShaderDiskCache::get_stats(sh, sm, bh, bm);
+			print_line(vformat("RT shader disk cache so far: SPIR-V %d hits / %d misses, binaries %d hits / %d misses", (int)sh, (int)sm, (int)bh, (int)bm));
+		}
+		print_line(vformat("RT pipeline (variant 0x%x, %d hit groups) created in %d ms (at %d ms since start)", (int)p_task->rt_flags, (int)n, (int)(OS::get_singleton()->get_ticks_msec() - pipeline_start_ms), (int)OS::get_singleton()->get_ticks_msec()));
 	}
 	finish();
 }

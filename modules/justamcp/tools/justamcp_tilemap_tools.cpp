@@ -31,6 +31,9 @@
 
 #include "justamcp_tilemap_tools.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
+
+#ifdef MODULE_TILEMAP_ENABLED
 #include "../justamcp_editor_scene_access.h"
 #include "../justamcp_mcp_tool_macros.h"
 #include "justamcp_agent_helpers.h"
@@ -704,3 +707,5 @@ Dictionary JustAMCPTileMapTools::validate_tilemap_structure(const Dictionary &p_
 }
 
 #endif
+
+#endif // MODULE_TILEMAP_ENABLED

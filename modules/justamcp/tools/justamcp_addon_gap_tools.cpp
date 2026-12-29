@@ -31,6 +31,8 @@
 
 #include "justamcp_addon_gap_tools.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
+
 #include "../justamcp_editor_scene_access.h"
 #include "../justamcp_server.h"
 #include "../justamcp_tool_context.h"
@@ -80,8 +82,10 @@
 #include "servers/rendering/rendering_server.h"
 
 #include "modules/gdscript/gdscript.h"
+#ifdef MODULE_TILEMAP_ENABLED
 #include "modules/tilemap/tile_map_layer.h"
 #include "modules/tilemap/tile_set.h"
+#endif
 #include "modules/visual_shader/visual_shader.h"
 #include "modules/visual_shader/vs_nodes/visual_shader_nodes.h"
 
@@ -1107,6 +1111,7 @@ static Dictionary _scatter(const Dictionary &p_args) {
 	return spawned;
 }
 
+#ifdef MODULE_TILEMAP_ENABLED
 static Ref<TileSet> _load_tileset(const Dictionary &p_args, Dictionary &r_error) {
 	const String path = _arg_string(p_args, "tileset_path", "path", "");
 	Ref<TileSet> tileset;
@@ -1243,6 +1248,7 @@ static Dictionary _paint_terrain(const Dictionary &p_args) {
 	return result;
 }
 
+#endif // MODULE_TILEMAP_ENABLED
 static Dictionary _assign_theme(const Dictionary &p_args) {
 	Dictionary error;
 	Node *node = _need_node(p_args, "Button", error);
@@ -2298,11 +2304,13 @@ static const char *const _gap_tools[] = {
 	"paint_gridmap_region",
 	"create_terrain",
 	"scatter_multimesh",
+#ifdef MODULE_TILEMAP_ENABLED
 	"configure_tileset_layers",
 	"configure_tileset_terrains",
 	"set_tileset_tile_data",
 	"tilemap_paint_terrain",
 	"tilemap_set_cells",
+#endif
 	"assign_theme",
 	"merge_theme",
 	"configure_theme",
@@ -2569,6 +2577,7 @@ Dictionary JustAMCPAddonGapTools::execute(const String &p_tool_name, const Dicti
 	if (p_tool_name == "scatter_multimesh") {
 		return _scatter(p_args);
 	}
+#ifdef MODULE_TILEMAP_ENABLED
 	if (p_tool_name == "configure_tileset_layers") {
 		return _tileset_layers(p_args);
 	}
@@ -2584,6 +2593,7 @@ Dictionary JustAMCPAddonGapTools::execute(const String &p_tool_name, const Dicti
 	if (p_tool_name == "tilemap_set_cells") {
 		return _tile_cells(p_args);
 	}
+#endif
 	if (p_tool_name == "assign_theme") {
 		return _assign_theme(p_args);
 	}

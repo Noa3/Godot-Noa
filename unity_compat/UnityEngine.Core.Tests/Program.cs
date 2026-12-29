@@ -12,6 +12,7 @@ static class Tests
     static int Main()
     {
         // Rotating forward (+Z) by +90 deg around Y in a left-handed system points to +X (right).
+        { var v2 = Vector2.zero; v2.Set(1f, 2f); Check(v2.x == 1f && v2.y == 2f, "Vector2.Set"); }
         Check(Near(Quaternion.Euler(0, 90, 0) * Vector3.forward, Vector3.right), "yaw 90 -> right");
         // Pitch +90 around X turns forward to -Y (down) in Unity.
         Check(Near(Quaternion.Euler(90, 0, 0) * Vector3.forward, Vector3.down), "pitch 90 -> down");

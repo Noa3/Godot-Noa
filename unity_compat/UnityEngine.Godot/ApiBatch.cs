@@ -10,10 +10,10 @@ using System.Text.Json.Serialization.Metadata;
 namespace UnityEngine
 {
     public enum TextAnchor { UpperLeft, UpperCenter, UpperRight, MiddleLeft, MiddleCenter, MiddleRight, LowerLeft, LowerCenter, LowerRight }
-    public class Shader : Object
+    public partial class Shader : Object
     {
         public static Shader Find(string name) => new Shader { name = name };
-        public static int PropertyToID(string name) => name.GetHashCode();
+        public static int PropertyToID(string name) { int id = name.GetHashCode(); idNames[id] = name; return id; }
         public static void EnableKeyword(string keyword) { }
         public static void DisableKeyword(string keyword) { }
         // Globals are kept so that scripts can read back what they set; shaders of the converted project do not see them.

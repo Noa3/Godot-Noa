@@ -105,6 +105,16 @@ TEST_CASE("[UnityScriptBuilder] the missing symbol is read from the compiler mes
 	CHECK(text.contains("| `CS1503` | 1 | 0 | 1 |"));
 }
 
+TEST_CASE("[UnityScriptBuilder] a disabled return keeps returning a value") {
+	CHECK(UnityScriptBuilder::disabled_line_text("\t\treturn Foo.Bar(x);", false).begins_with("return default; //"));
+	CHECK(UnityScriptBuilder::disabled_line_text("return (a + b);", false).begins_with("return default;"));
+	CHECK(UnityScriptBuilder::disabled_line_text("    return", false).begins_with("return default;"));
+	CHECK(UnityScriptBuilder::disabled_line_text("return;", false).begins_with("// [unity_import]"));
+	CHECK(UnityScriptBuilder::disabled_line_text("yield return new WaitForSeconds(1);", false).begins_with("// [unity_import]"));
+	CHECK(UnityScriptBuilder::disabled_line_text("returnValue = 3;", false).begins_with("// [unity_import]"));
+	CHECK(UnityScriptBuilder::disabled_line_text("Foo();", true).begins_with("; //"));
+}
+
 TEST_CASE("[UnityScriptBuilder] blank_lines merges ranges and sorts") {
 	const Vector<String> text = lines_of("void F() {\n  A(1);\n  B(2);\n  C(3);\n}");
 	Vector<int> errors;

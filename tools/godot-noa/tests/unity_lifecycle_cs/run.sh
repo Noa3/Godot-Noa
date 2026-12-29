@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 GODOT="${1:?path to the mono editor binary}"
 OUT="${OUT:-/tmp/unity_lifecycle_cs}"
 rm -rf "$OUT"; mkdir -p "$OUT"
-cp "$HERE"/Main.cs "$HERE"/Scripts.cs "$HERE"/main.tscn "$HERE"/project.godot "$OUT"/
+cp "$HERE"/Main.cs "$HERE"/Scripts.cs "$HERE"/ApiCompile.cs "$HERE"/main.tscn "$HERE"/project.godot "$OUT"/
 sed 's#\.\./\.\./\.\./\.\./unity_compat#'"$HERE"'/../../../../unity_compat#' "$HERE/UnityLifecycleTest.csproj" > "$OUT/UnityLifecycleTest.csproj"
 [ -n "${NUGET_CONFIG:-}" ] && cp "$NUGET_CONFIG" "$OUT/nuget.config"
 cd "$OUT"

@@ -360,6 +360,47 @@ TEST_CASE("[SceneTree][UnityScripts] An instance that removes a component of its
 	UnityProject::test_paths.clear();
 }
 
+TEST_CASE("[SceneTree][UnityScripts] A scene overrides a script inside a prefab nested two levels down") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_deep_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Holder.cs";
+	UnityProject::test_paths["xxxx"] = "user://unity_deep_test/Inner.prefab";
+	UnityProject::test_paths["qqqq"] = "user://unity_deep_test/Outer.prefab";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_deep_test/Inner.prefab",
+			header + TestUnity2D::go_doc(100, "InnerPrefab", "  - component: {fileID: 400}\n  - component: {fileID: 1140}\n") +
+					TestUnity2D::transform_doc(400, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!114 &1140\nMonoBehaviour:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  target: {fileID: 0}\n  speed: 1\n");
+	// Outer holds an instance of Inner.
+	TestUnity2D::write_text("user://unity_deep_test/Outer.prefab",
+			header + TestUnity2D::go_doc(10, "OuterPrefab", "  - component: {fileID: 11}\n") +
+					TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 901}") +
+					"--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 11}\n    m_Modifications:\n"
+					"    - target: {fileID: 100, guid: xxxx, type: 3}\n      propertyPath: m_Name\n      value: DeepObject\n      objectReference: {fileID: 0}\n"
+					"    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: xxxx, type: 3}\n"
+					"--- !u!4 &901 stripped\nTransform:\n  m_CorrespondingSourceObject: {fileID: 400, guid: xxxx, type: 3}\n  m_PrefabInstance: {fileID: 500}\n");
+	// The scene overrides the script of the object two levels down, ids of Inner.prefab, and points it at its own object.
+	TestUnity2D::write_text("user://unity_deep_test/Scene.unity",
+			header + TestUnity2D::go_doc(20, "Target", "  - component: {fileID: 21}\n") +
+					TestUnity2D::transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!1001 &1000\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n"
+					"    - target: {fileID: 1140, guid: xxxx, type: 3}\n      propertyPath: target\n      value: \n      objectReference: {fileID: 20}\n"
+					"    - target: {fileID: 1140, guid: xxxx, type: 3}\n      propertyPath: speed\n      value: 7\n      objectReference: {fileID: 0}\n"
+					"    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: qqqq, type: 3}\n"
+					"--- !u!1660057539 &9223372036854775807\nSceneRoots:\n  m_Roots:\n  - {fileID: 21}\n  - {fileID: 1000}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_deep_test/Scene.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *deep = root->find_child("DeepObject", true, false);
+	REQUIRE(deep != nullptr);
+	Dictionary f = Dictionary(Array(deep->get_meta("unity_components"))[0])["fields"];
+	INFO(String(Variant(f).stringify()));
+	CHECK(int(f["speed"]) == 7);
+	CHECK(String(Dictionary(f["target"])["__ref"]) == "scene");
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
 TEST_CASE("[SceneTree][UnityScripts] Components without a counterpart are listed by name and a zero scale is kept valid") {
 	UnityImportReport::reset_for_tests();
 	DirAccess::make_dir_recursive_absolute("user://unity_names_test");

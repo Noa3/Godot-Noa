@@ -57,7 +57,12 @@ namespace UnityEngine
         void Call(MethodInfo m)
         {
             if (m == null) return;
-            try { m.Invoke(this, null); }
+            try
+            {
+                var result = m.Invoke(this, null);
+                // Unity runs a Start that returns IEnumerator as a coroutine.
+                if (result is IEnumerator routine && m == mStart) StartCoroutine(routine);
+            }
             catch (TargetInvocationException e) { Debug.LogError($"{GetType().Name}.{m.Name}: {e.InnerException}"); }
         }
 

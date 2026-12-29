@@ -140,3 +140,37 @@ public class TableProbe : MonoBehaviour
         }
     }
 }
+
+// A 2D scene's camera as Unity code uses it.
+public class CameraProbe : MonoBehaviour
+{
+    static void Check(string what, bool ok) { Godot.GD.Print((ok ? "PASS " : "FAIL ") + "camera2d: " + what); }
+    static bool Near(float a, float b) => Mathf.Abs(a - b) < 0.01f;
+    System.Collections.IEnumerator Start()
+    {
+        yield return null; yield return null; yield return null;
+        var cam = Camera.main;
+        Check("Camera.main finds the Camera2D", cam != null && cam.gameObject == gameObject);
+        if (cam == null) yield break;
+        Check("Camera.current is the same", Camera.current == cam);
+        Check("orthographic", cam.orthographic);
+        // The view height in pixels, zoom 2, 100 px per unit: half height 1.62 units.
+        Check("orthographicSize follows the zoom", Near(cam.orthographicSize, cam.pixelHeight / (2f * 2f * 100f)));
+        var centre = cam.ScreenToWorldPoint(new Vector3(cam.pixelWidth / 2f, cam.pixelHeight / 2f, 0));
+        Check("the screen centre is where the camera is", Near(centre.x, 2f) && Near(centre.y, 1f));
+        var top = cam.ScreenToWorldPoint(new Vector3(cam.pixelWidth / 2f, cam.pixelHeight, 0));
+        Check("the top of the screen is half a view above (y up)", Near(top.y, 1f + cam.orthographicSize));
+        var back = cam.WorldToScreenPoint(new Vector3(2f, 1f, 0));
+        Check("WorldToScreenPoint is the inverse", Near(back.x, cam.pixelWidth / 2f) && Near(back.y, cam.pixelHeight / 2f));
+        var vp = cam.ViewportToWorldPoint(new Vector3(0.5f, 0.5f, 0));
+        Check("ViewportToWorldPoint", Near(vp.x, 2f) && Near(vp.y, 1f));
+        cam.orthographicSize = 3.24f;
+        Check("setting orthographicSize sets the zoom", Near(cam.orthographicSize, 3.24f));
+        cam.transform.position = new Vector3(5f, 3f, -10f);
+        yield return null; yield return null;
+        var moved = cam.ScreenToWorldPoint(new Vector3(cam.pixelWidth / 2f, cam.pixelHeight / 2f, 0));
+        Check("moving the transform moves the view", Near(moved.x, 5f) && Near(moved.y, 3f));
+        cam.backgroundColor = new Color(1f, 0f, 0f, 1f);
+        Check("backgroundColor", Near(cam.backgroundColor.r, 1f) && Near(cam.backgroundColor.g, 0f));
+    }
+}

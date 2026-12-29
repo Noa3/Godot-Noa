@@ -47,6 +47,11 @@ public partial class Main : Node3D
         Spawn(arena, "Menu", "MenuLoader");
         extraStart = frame;
         StartTable();
+        var cam = new Camera2D { Name = "Cam", Position = new Vector2(200, -100), Zoom = new Vector2(2, 2) };
+        cam.SetMeta("unity_go", true);
+        cam.SetMeta("unity_components", new Godot.Collections.Array {
+            new Godot.Collections.Dictionary { { "script", "res://CameraProbe.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+        arena.AddChild(cam);
     }
 
     // One object per converted node type, the way the converter builds them; the probe checks which components Unity code
@@ -62,7 +67,8 @@ public partial class Main : Node3D
             ("Node2D+AnimatedSprite", WithChild(new Node2D(), new AnimatedSprite2D()), new[] { "SpriteRenderer" }),
             ("Area2D+Rect", Shaped2D(new Area2D(), new RectangleShape2D()), new[] { "Collider2D", "BoxCollider2D" }),
             ("Area2D+Circle", Shaped2D(new Area2D(), new CircleShape2D()), new[] { "Collider2D", "CircleCollider2D" }),
-            // Known gaps, not tested yet: Camera2D (the Camera wrapper needs a Camera3D) and PointLight2D (Light2D wrapper, separate PR).
+            ("Camera2D", new Camera2D(), new[] { "Camera" }),
+            // Not tested here: PointLight2D (the Light2D wrapper comes with its own PR).
             ("AudioStreamPlayer2D", new AudioStreamPlayer2D(), new[] { "AudioSource" }),
             ("CpuParticles2D", new CpuParticles2D(), new[] { "ParticleSystem" }),
             ("AnimationPlayer2D", new AnimationPlayer(), new[] { "Animator" }),
@@ -77,11 +83,13 @@ public partial class Main : Node3D
         };
         foreach (var (name, node, types) in rows)
         {
+            if (node is Camera2D table_cam) table_cam.Enabled = false; // The probe camera below is the current one.
             node.Name = name.Replace('+', '_');
             node.SetMeta("unity_go", true);
             node.SetMeta("unity_components", new Godot.Collections.Array {
                 new Godot.Collections.Dictionary { { "script", "res://TableProbe.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary { { "expect", string.Join(",", types) }, { "row", name } } } } });
             arena.AddChild(node);
+            if (node is Camera3D table_cam3) table_cam3.ClearCurrent(); // Only the 2D probe camera is current.
         }
     }
 

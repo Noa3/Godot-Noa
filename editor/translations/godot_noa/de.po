@@ -6690,3 +6690,47 @@ msgstr "Overrides..."
 #: modules/unity_api/editor/prefab_header_plugin.cpp
 msgid "Prefab"
 msgstr "Prefab"
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Breakpoint"
+msgstr "Breakpoint"
+
+#: platform/web/export/export_plugin.cpp
+msgid "C# projects can only be exported to Web with 'Thread Support' and 'Extensions Support' turned off."
+msgstr "C#-Projekte lassen sich nur mit ausgeschalteter „Thread Support“ und „Extensions Support“ für das Web exportieren."
+
+#: editor/gui/noa_layout_menu.cpp
+msgid "Delete Layout..."
+msgstr ""
+
+#: editor/gui/noa_layout_menu.cpp
+msgid "Editor Layout"
+msgstr ""
+
+#: platform/web/export/export_plugin.cpp
+msgid "Exporting to Web when using C#/.NET is experimental. It requires the .NET 'wasm-tools' workload (dotnet workload install wasm-tools)."
+msgstr "Der Web-Export mit C#/.NET ist experimentell. Er benötigt die .NET-Workload „wasm-tools“ (dotnet workload install wasm-tools)."
+
+#: editor/gui/noa_layout_menu.cpp
+msgid "Save Layout..."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Set or remove a breakpoint on the line of the selected node. While the game is stopped there, the node is lit up."
+msgstr "Setzt oder entfernt einen Breakpoint auf der Zeile des gewählten Nodes. Solange das Spiel dort angehalten ist, leuchtet der Node."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The game is no longer stopped in this script."
+msgstr "Das Spiel ist in diesem Skript nicht mehr angehalten."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The game is stopped at line %d: %s"
+msgstr "Das Spiel ist in Zeile %d angehalten: %s"
+
+#: editor/export/export_template_manager.cpp
+msgid "Web C# Single-Threaded"
+msgstr "Web C# Single-Threaded"
+
+#: editor/export/export_template_manager.cpp
+msgid "Web build with the Mono WebAssembly runtime for C# projects, without threading support."
+msgstr "Web-Build mit der Mono-WebAssembly-Runtime für C#-Projekte, ohne Threading-Unterstützung."
+

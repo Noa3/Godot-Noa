@@ -197,6 +197,10 @@ Ray tracing (preview) uses one sample per pixel and at most `rendering/raytracin
 
 A surface with backlight, subsurface scattering or transmittance lit from behind used to shadow itself: the shadow ray hit the object's own back face. Now the ray starts `RT_TRANSLUCENT_THICKNESS` (5 cm, `raytracing_lights_inc.glsl`) inside the object, so parts thinner than that (leaves, ears, wax candles, a 2 cm plate) let the light through and thicker ones still block it. The raster has the same effect only for transmittance (thickness from the shadow map); with sun shadows its backlight and plain subsurface give 0 on a plate, the path tracer is brighter there on purpose.
 
+## `MODEL_MATRIX` and `INSTANCE_CUSTOM` of MultiMesh instances
+
+In a custom shader's `vertex()` under ray tracing, `MODEL_MATRIX` is the matrix of the traced instance. For a MultiMesh whose instances are traced as one merged geometry (large MultiMeshes) that is the MultiMesh node's matrix; the placement of the single plant (position, scale, rotation) is already baked into the geometry and is **not** in `MODEL_MATRIX`. `INSTANCE_CUSTOM` and the instance colour are per instance and correct. A shader that needs the instance matrix (for example to turn a far impostor towards the camera) should not read it from `MODEL_MATRIX` under ray tracing; pass what it needs in `INSTANCE_CUSTOM`. Providing the instance matrix means adding the transform to the instance data of merged MultiMeshes (an extra field in `instance_data_layout`); this is not done yet.
+
 ## Derivatives in custom shaders (`dFdx`, `dFdy`, `fwidth`)
 
 A shader that calls `dFdx`, `dFdy` (or the Coarse/Fine forms) or `fwidth` on anything else gets a warning naming the shader when it is translated for ray tracing. A hit shader that fails to compile names the Godot shader in the "Dumped failed shader" warning.

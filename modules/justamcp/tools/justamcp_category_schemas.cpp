@@ -32,6 +32,8 @@
 
 #include "justamcp_category_schemas.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_VISUAL_SHADER_ENABLED.
+
 #include "justamcp_tool_schema_builder.h"
 
 #include "core/config/project_settings.h"
@@ -724,8 +726,10 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "parent_path", "string", "name", "string", "node_path", "string", "background_mode", "string", "background_color", "any", "sky", "object", "ambient_light_color", "any", "ambient_light_energy", "number", "ambient_light_source", "any", "tonemap_mode", "any", "tonemap_exposure", "number", "tonemap_white", "number", "fog_enabled", "boolean", "fog_light_color", "any", "fog_density", "number", "fog_light_energy", "number", "glow_enabled", "boolean", "glow_intensity", "number", "glow_strength", "number", "glow_bloom", "number", "ssao_enabled", "boolean", "ssao_radius", "number", "ssao_intensity", "number", "ssr_enabled", "boolean", "ssr_max_steps", "number", "ssr_fade_in", "number", "ssr_fade_out", "number", "sdfgi_enabled", "boolean" }, Vector<String>{ "parent_path" });
 	add_schema("setup_camera_3d", "Allocates viewport Camera3D projection mapping native structural properties inside godot runtime.",
 			Vector<String>{ "parent_path", "string", "name", "string", "node_path", "string", "projection", "string", "fov", "number", "size", "number", "near", "number", "far", "number", "cull_mask", "number", "current", "boolean", "position", "any", "rotation", "any", "look_at", "any", "environment_path", "string" }, Vector<String>{ "parent_path" });
+#ifdef MODULE_GRIDMAP_ENABLED
 	add_schema("add_gridmap", "Mints and instantiates Godot high performance GridMap bounding memory grids locally.",
 			Vector<String>{ "parent_path", "string", "name", "string", "node_path", "string", "mesh_library_path", "string", "cell_size", "any", "position", "any", "cells", "array" }, Vector<String>{ "parent_path" });
+#endif
 	add_schema("scene3d_render_probe", "Reports whether Node3D instances are visible, inside the editor camera frustum, on the camera cull mask, and how their material cull mode is set.",
 			Vector<String>{ "node_path", "string", "limit", "number" }, Vector<String>{});
 	add_schema("scene3d_set_debug_draw", "Sets the 3D editor viewport debug draw mode.",
@@ -747,8 +751,10 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "node_path", "string" }, Vector<String>{ "node_path" });
 	add_schema("validate_shader", "Compiles shader source code or a .gdshader file in memory without writing to disk, returning any syntax or type error with line number.",
 			Vector<String>{ "path", "string", "code", "string", "is_include", "boolean" }, Vector<String>{});
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 	add_schema("visual_shader_edit", "Applies atomic graph edits (add_node, remove_node, connect, disconnect, set_node_property, set_mode) to a VisualShader in memory, validates generated shader code, and only saves if compilation succeeds.",
 			Vector<String>{ "path", "string", "operations", "array", "create_if_missing", "boolean", "mode", "string" }, Vector<String>{ "path", "operations" });
+#endif
 
 	current_category = "theme_tools";
 	is_core = false;
@@ -1107,6 +1113,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	is_core = false;
 	add_schema("add_shader_preset", "Writes a named spatial, canvas, or outline shader preset.",
 			Vector<String>{ "path", "string", "preset", "string" }, Vector<String>{});
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 	add_schema("create_visual_shader", "Creates a VisualShader resource.",
 			Vector<String>{ "path", "string", "mode", "string" }, Vector<String>{});
 	add_schema("add_visual_shader_node", "Adds a float constant node to a visual shader graph.",
@@ -1121,6 +1128,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "path", "string", "shader_type", "string", "node_id", "number", "property", "string", "value", "any" }, Vector<String>{});
 	add_schema("get_visual_shader_info", "Reads the node count and mode of a visual shader.",
 			Vector<String>{ "path", "string", "shader_type", "string" }, Vector<String>{});
+#endif
 
 	current_category = "animation_tools";
 	is_core = false;

@@ -561,6 +561,24 @@ bool GeometryInstance3D::is_ignoring_occlusion_culling() {
 	return ignore_occlusion_culling;
 }
 
+void GeometryInstance3D::_update_small_object_culling_flag() {
+	RS::get_singleton()->instance_geometry_set_flag(get_instance(), RSE::INSTANCE_FLAG_IGNORE_SMALL_OBJECT_CULLING, ignore_small_object_culling || small_object_culling_exempt);
+}
+
+void GeometryInstance3D::set_ignore_small_object_culling(bool p_enabled) {
+	ignore_small_object_culling = p_enabled;
+	_update_small_object_culling_flag();
+}
+
+bool GeometryInstance3D::is_ignoring_small_object_culling() const {
+	return ignore_small_object_culling;
+}
+
+void GeometryInstance3D::set_small_object_culling_exempt(bool p_exempt) {
+	small_object_culling_exempt = p_exempt;
+	_update_small_object_culling_flag();
+}
+
 Ref<TriangleMesh> GeometryInstance3D::generate_triangle_mesh() const {
 	return Ref<TriangleMesh>();
 }
@@ -653,6 +671,8 @@ void GeometryInstance3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_gi_mode", "mode"), &GeometryInstance3D::set_gi_mode);
 	ClassDB::bind_method(D_METHOD("get_gi_mode"), &GeometryInstance3D::get_gi_mode);
 
+	ClassDB::bind_method(D_METHOD("set_ignore_small_object_culling", "ignore_culling"), &GeometryInstance3D::set_ignore_small_object_culling);
+	ClassDB::bind_method(D_METHOD("is_ignoring_small_object_culling"), &GeometryInstance3D::is_ignoring_small_object_culling);
 	ClassDB::bind_method(D_METHOD("set_ignore_occlusion_culling", "ignore_culling"), &GeometryInstance3D::set_ignore_occlusion_culling);
 	ClassDB::bind_method(D_METHOD("is_ignoring_occlusion_culling"), &GeometryInstance3D::is_ignoring_occlusion_culling);
 
@@ -671,6 +691,7 @@ void GeometryInstance3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::AABB, "custom_aabb", PROPERTY_HINT_NONE, "suffix:m"), "set_custom_aabb", "get_custom_aabb");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "lod_bias", PROPERTY_HINT_RANGE, "0.001,128,0.001"), "set_lod_bias", "get_lod_bias");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "ignore_occlusion_culling"), "set_ignore_occlusion_culling", "is_ignoring_occlusion_culling");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "ignore_small_object_culling"), "set_ignore_small_object_culling", "is_ignoring_small_object_culling");
 #ifndef RAYTRACING_DISABLED
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "rt_blas_update", PROPERTY_HINT_ENUM, "Auto,Refit Only,Rebuild Only"), "set_rt_blas_update", "get_rt_blas_update");
 #endif // RAYTRACING_DISABLED

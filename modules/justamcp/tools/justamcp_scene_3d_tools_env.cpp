@@ -30,6 +30,8 @@
 #ifdef TOOLS_ENABLED
 
 #include "../justamcp_editor_scene_access.h"
+
+#include "modules/modules_enabled.gen.h" // For MODULE_GRIDMAP_ENABLED and MODULE_NOISE_ENABLED.
 #include "../justamcp_mcp_tool_macros.h"
 #include "justamcp_agent_policy.h"
 #include "justamcp_scene_3d_tools.h"
@@ -47,7 +49,9 @@
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/sky.h"
 
+#ifdef MODULE_GRIDMAP_ENABLED
 #include "modules/gridmap/grid_map.h"
+#endif
 
 Dictionary JustAMCPScene3DTools::set_material_3d(const Dictionary &p_params) {
 	if (!p_params.has("node_path")) {
@@ -430,6 +434,7 @@ Dictionary JustAMCPScene3DTools::setup_camera_3d(const Dictionary &p_params) {
 	return MCP_SUCCESS(res);
 }
 
+#ifdef MODULE_GRIDMAP_ENABLED
 Dictionary JustAMCPScene3DTools::add_gridmap(const Dictionary &p_params) {
 	Node *root = JustAMCPEditorSceneAccess::get_edited_root();
 	if (!root) {
@@ -516,5 +521,6 @@ Dictionary JustAMCPScene3DTools::add_gridmap(const Dictionary &p_params) {
 	res["has_mesh_library"] = gridmap->get_mesh_library().is_valid();
 	return MCP_SUCCESS(res);
 }
+#endif // MODULE_GRIDMAP_ENABLED
 
 #endif

@@ -124,7 +124,7 @@ Dictionary _asmdef_for(const String &p_project, const String &p_rel) {
 // Scripts that are not part of a player build: Editor folders, editor-only or test assemblies, files that use the test framework.
 HashMap<String, String> _editor_and_test_scripts(const String &p_project, const Vector<String> &p_scripts) {
 	HashMap<String, String> found;
-	Ref<RegEx> test_using = RegEx::create_from_string("(?m)^\\s*using\\s+(NUnit\\.|UnityEngine\\.TestTools)");
+	Ref<RegEx> test_using = RegEx::create_from_string("(?m)(^\\s*using\\s+(static\\s+)?(NUnit\\.|UnityEngine\\.TestTools)|\\bNUnit\\.Framework\\.)");
 	for (const String &rel : p_scripts) {
 		const Vector<String> parts = rel.split("/");
 		bool editor_folder = false;
@@ -158,8 +158,8 @@ HashMap<String, String> _editor_and_test_scripts(const String &p_project, const 
 				continue;
 			}
 		}
-		const String head = _read_text(p_project.path_join(rel)).left(6000);
-		if (test_using->search(head).is_valid()) {
+		const String text = _read_text(p_project.path_join(rel));
+		if (test_using->search(text).is_valid()) {
 			found[rel] = "test code";
 		}
 	}

@@ -54,6 +54,9 @@
 			If [code]true[/code], disables occlusion culling for this instance. Useful for gizmos that must be rendered even when occlusion culling is in use.
 			[b]Note:[/b] [member ignore_occlusion_culling] does not affect frustum culling (which is what happens when an object is not visible given the camera's angle). To avoid frustum culling, set [member custom_aabb] to a very large AABB that covers your entire game world such as [code]AABB(-10000, -10000, -10000, 20000, 20000, 20000)[/code].
 		</member>
+		<member name="ignore_small_object_culling" type="bool" setter="set_ignore_small_object_culling" getter="is_ignoring_small_object_culling" default="false">
+			[b]Godot-Noa:[/b] If [code]true[/code], this instance is always drawn, even when it covers fewer pixels than [member ProjectSettings.rendering/limits/small_object_culling/min_pixels]. Turn it on for things that stay visible when they are tiny: bright emissive objects (lamps, stars, tracers), objects with a shader that keeps their size on screen, or anything the player must be able to spot from afar. [Sprite3D] and [Label3D] with [code]fixed_size[/code] are exempt automatically.
+		</member>
 		<member name="lod_bias" type="float" setter="set_lod_bias" getter="get_lod_bias" default="1.0">
 			Changes how quickly the mesh transitions to a lower level of detail. A value of 0 will force the mesh to its lowest level of detail, a value of 1 will use the default settings, and larger values will keep the mesh in a higher level of detail at farther distances.
 			Useful for testing level of detail transitions in the editor.

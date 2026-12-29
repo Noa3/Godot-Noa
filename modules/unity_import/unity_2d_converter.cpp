@@ -711,8 +711,9 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 		const String key = vformat("%d/%s/%d/%d/%d/%s/%d", source_id, variant_base, (int)transpose, (int)flip_h, (int)flip_v, color.to_html(true), collider);
 		int alt = 0;
 		if (!alternatives.has(key)) {
-			// The first variant of a source reuses alternative 0, later ones get their own id.
-			if (!sources_with_base.has(source_id)) {
+			// The first variant of a source reuses alternative 0, later ones get their own id. Flips and transposing are only
+			// allowed on alternative tiles, so a flipped first variant gets an alternative and leaves alternative 0 free.
+			if (!transpose && !flip_h && !flip_v && !sources_with_base.has(source_id)) {
 				sources_with_base.insert(source_id);
 			} else {
 				alt = src->call("create_alternative_tile", Vector2i(0, 0));

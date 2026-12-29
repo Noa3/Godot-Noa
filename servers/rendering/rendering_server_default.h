@@ -73,6 +73,7 @@ class RenderingServerDefault : public RenderingServer {
 	//for printing
 	bool print_gpu_profile = false;
 	HashMap<String, float> print_gpu_profile_task_time;
+	HashMap<String, float> print_gpu_profile_task_cpu_time;
 	uint64_t print_frame_profile_ticks_from = 0;
 	uint32_t print_frame_profile_frame_count = 0;
 
@@ -643,6 +644,13 @@ public:
 	FUNC1R(bool, particles_get_emitting, RID)
 	FUNC2(particles_set_amount, RID, int)
 	FUNC2(particles_set_amount_ratio, RID, float)
+	FUNC2(particles_set_distance_reduction, RID, bool)
+	FUNC1R(float, particles_get_applied_amount_ratio, RID)
+	FUNC1(particles_set_distance_reduction_enabled, bool)
+	FUNC0R(bool, particles_is_distance_reduction_enabled)
+	FUNC3(particles_set_distance_reduction_range, float, float, float)
+	FUNC1(particles_set_budget, int64_t)
+	FUNC0R(int64_t, particles_get_budget)
 	FUNC2(particles_set_lifetime, RID, double)
 	FUNC2(particles_set_one_shot, RID, bool)
 	FUNC2(particles_set_pre_process_time, RID, double)

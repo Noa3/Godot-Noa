@@ -29,6 +29,8 @@
 
 #include "justamcp_blueprint_tools.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_GRIDMAP_ENABLED and MODULE_NOISE_ENABLED.
+
 #include "../justamcp_editor_plugin.h"
 #include "../justamcp_editor_scene_access.h"
 #include "justamcp_agent_policy.h"
@@ -45,8 +47,10 @@
 #include "scene/resources/material.h"
 #include "scene/resources/particle_process_material.h"
 
+#ifdef MODULE_NOISE_ENABLED
 #include "modules/noise/fastnoise_lite.h"
 #include "modules/noise/noise_texture_2d.h"
+#endif
 
 void JustAMCPBlueprintTools::_bind_methods() {}
 
@@ -457,6 +461,7 @@ Dictionary JustAMCPBlueprintTools::create_texture_preset(const Dictionary &p_arg
 		grad->add_point(1.0, Color(1, 1, 1));
 		gt->set_gradient(grad);
 		tex = gt;
+#ifdef MODULE_NOISE_ENABLED
 	} else if (preset == "noise") {
 		Ref<NoiseTexture2D> nt;
 		nt.instantiate();
@@ -465,6 +470,7 @@ Dictionary JustAMCPBlueprintTools::create_texture_preset(const Dictionary &p_arg
 		noise->set_noise_type(FastNoiseLite::TYPE_SIMPLEX);
 		nt->set_noise(noise);
 		tex = nt;
+#endif
 	}
 
 	EditorUndoRedoManager *ur = nullptr;

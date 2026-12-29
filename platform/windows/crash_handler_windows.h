@@ -42,6 +42,14 @@ extern DWORD CrashHandlerException(EXCEPTION_POINTERS *ep);
 
 #endif
 
+// Crash report for every build, see crash_handler_windows_report.cpp.
+void crash_report_windows_install();
+void crash_report_windows_uninstall();
+bool crash_report_windows_write(EXCEPTION_POINTERS *p_exception, const char *p_reason);
+// For the slow debug handlers that run after the report: what they print is appended to the report file.
+void crash_report_windows_begin_details();
+void crash_report_windows_end_details();
+
 class CrashHandler {
 	bool disabled;
 

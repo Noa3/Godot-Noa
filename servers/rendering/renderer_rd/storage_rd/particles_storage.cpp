@@ -1328,7 +1328,19 @@ void ParticlesStorage::_particles_process(Particles *p_particles, double p_delta
 		p_particles->trail_params[0] = p_particles->frame_history[0];
 	}
 
-	RD::get_singleton()->buffer_update(p_particles->frame_params_buffer, 0, sizeof(ParticlesFrameParams) * p_particles->trail_params.size(), p_particles->trail_params.ptr());
+	// Send only what the shader reads: the header, plus the attractors and colliders that are in use. The arrays
+	// are 32 entries each and make the struct about 6.6 KB, which was copied for every system every step. With
+	// trails there are several structs back to back, so that case keeps sending everything.
+	size_t frame_params_size = sizeof(ParticlesFrameParams) * p_particles->trail_params.size();
+	if (p_particles->trail_params.size() == 1) {
+		const ParticlesFrameParams &used = p_particles->trail_params[0];
+		if (used.collider_count > 0) {
+			frame_params_size = offsetof(ParticlesFrameParams, colliders) + sizeof(ParticlesFrameParams::Collider) * MIN<uint32_t>(used.collider_count, ParticlesFrameParams::MAX_COLLIDERS);
+		} else {
+			frame_params_size = offsetof(ParticlesFrameParams, attractors) + sizeof(ParticlesFrameParams::Attractor) * MIN<uint32_t>(used.attractor_count, ParticlesFrameParams::MAX_ATTRACTORS);
+		}
+	}
+	RD::get_singleton()->buffer_update(p_particles->frame_params_buffer, 0, frame_params_size, p_particles->trail_params.ptr());
 
 	ParticleProcessMaterialData *m = static_cast<ParticleProcessMaterialData *>(material_storage->material_get_data(p_particles->process_material, MaterialStorage::SHADER_TYPE_PARTICLES));
 	if (!m) {

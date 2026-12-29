@@ -2,7 +2,8 @@ shader_type spatial;
 // Capture shader of the impostor baker: draws one surface unlit for the atlas.
 // capture_mode 0: albedo (sRGB) with coverage in alpha, 1: object-space normal encoded as n * 0.5 + 0.5,
 // 2: depth along the view direction (written to the alpha of the normal atlas).
-// The viewport writes linear to sRGB, so the normal is pre-linearised to arrive in the image unchanged.
+// The viewport writes linear to sRGB, so the normal is pre-linearised to arrive in the image unchanged. The
+// Compatibility renderer works in sRGB space and writes the value as it is, so nothing is linearised there.
 render_mode unshaded, cull_disabled;
 
 uniform sampler2D albedo_map : source_color, hint_default_white, filter_linear_mipmap, repeat_enable;
@@ -18,7 +19,11 @@ uniform float depth_origin = 0.0;
 uniform float depth_scale = 1.0;
 
 vec3 to_linear(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	return c;
+#else
 	return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, lessThanEqual(c, vec3(0.04045)));
+#endif
 }
 
 void vertex() {

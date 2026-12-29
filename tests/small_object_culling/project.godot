@@ -1,0 +1,16 @@
+config_version=5
+
+[application]
+
+config/name="small_object_culling"
+run/main_scene="res://bench.tscn"
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+anti_aliasing/quality/msaa_3d=0

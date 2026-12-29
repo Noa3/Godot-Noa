@@ -1398,6 +1398,18 @@ void RendererSceneCull::instance_geometry_set_flag(RID p_instance, RSE::Instance
 			}
 
 		} break;
+		case RSE::INSTANCE_FLAG_IGNORE_SMALL_OBJECT_CULLING: {
+			instance->ignore_small_object_culling = p_enabled;
+
+			if (instance->scenario && instance->array_index >= 0) {
+				InstanceData &idata = instance->scenario->instance_data[instance->array_index];
+				if (instance->ignore_small_object_culling) {
+					idata.flags |= InstanceData::FLAG_IGNORE_SMALL_OBJECT_CULLING;
+				} else {
+					idata.flags &= ~InstanceData::FLAG_IGNORE_SMALL_OBJECT_CULLING;
+				}
+			}
+		} break;
 		case RSE::INSTANCE_FLAG_IGNORE_OCCLUSION_CULLING: {
 			instance->ignore_occlusion_culling = p_enabled;
 
@@ -1971,6 +1983,9 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
 		}
 		if (p_instance->ignore_all_culling) {
 			idata.flags |= InstanceData::FLAG_IGNORE_ALL_CULLING;
+		}
+		if (p_instance->ignore_small_object_culling) {
+			idata.flags |= InstanceData::FLAG_IGNORE_SMALL_OBJECT_CULLING;
 		}
 		if (p_instance->cull_hidden) {
 			idata.flags |= InstanceData::FLAG_CULL_HIDDEN;
@@ -2820,7 +2835,7 @@ bool RendererSceneCull::_light_instance_update_shadow(Instance *p_instance, cons
 	return animated_material_found;
 }
 
-void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_camera, RID p_scenario, RID p_viewport, Size2 p_viewport_size, uint32_t p_jitter_phase_count, float p_screen_mesh_lod_threshold, RID p_shadow_atlas, float p_window_output_max_value, RenderingServerTypes::RenderInfo *r_render_info) {
+void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_camera, RID p_scenario, RID p_viewport, Size2 p_viewport_size, uint32_t p_jitter_phase_count, float p_screen_mesh_lod_threshold, RID p_shadow_atlas, float p_window_output_max_value, RenderingServerTypes::RenderInfo *r_render_info, float p_small_object_pixels, bool p_small_object_shadows) {
 #ifndef _3D_DISABLED
 
 	Camera *camera = camera_owner.get_or_null(p_camera);
@@ -2921,7 +2936,7 @@ void RendererSceneCull::render_camera(const Ref<RenderSceneBuffers> &p_render_bu
 	// For now just cull on the first camera
 	RendererSceneOcclusionCull::get_singleton()->buffer_update(p_viewport, camera_data.main_transform, camera_data.main_projection, camera_data.is_orthogonal);
 
-	_render_scene(&camera_data, p_render_buffers, environment, camera->attributes, compositor, camera->visible_layers, p_scenario, p_viewport, p_shadow_atlas, RID(), -1, p_screen_mesh_lod_threshold, p_window_output_max_value, true, r_render_info);
+	_render_scene(&camera_data, p_render_buffers, environment, camera->attributes, compositor, camera->visible_layers, p_scenario, p_viewport, p_shadow_atlas, RID(), -1, p_screen_mesh_lod_threshold, p_window_output_max_value, true, r_render_info, p_small_object_pixels, p_viewport_size, p_small_object_shadows);
 #endif
 }
 
@@ -3040,6 +3055,40 @@ void RendererSceneCull::_scene_cull_threaded(uint32_t p_thread, CullData *cull_d
 	_scene_cull(*cull_data, scene_cull_result_threads[p_thread], cull_from, cull_to);
 }
 
+// Godot-Noa: small object culling. Objects whose bounding sphere covers fewer than a few pixels are not drawn (project setting
+// rendering/limits/small_object_culling/min_pixels, off by default). Only meshes and multimeshes take part; a multimesh is judged as a whole.
+// An object that was hidden last time has to grow by 25 % before it comes back, so objects at the limit do not flicker.
+bool RendererSceneCull::_is_small_object_culled(const CullData &p_cull_data, InstanceData &r_idata, const InstanceBounds &p_bounds) {
+	const uint32_t base_type = r_idata.flags & InstanceData::FLAG_BASE_TYPE_MASK;
+	if ((base_type != RSE::INSTANCE_MESH && base_type != RSE::INSTANCE_MULTIMESH) || (r_idata.flags & (InstanceData::FLAG_IGNORE_SMALL_OBJECT_CULLING | InstanceData::FLAG_IGNORE_ALL_CULLING))) {
+		return false;
+	}
+	const Vector3 size(p_bounds.bounds[3] - p_bounds.bounds[0], p_bounds.bounds[4] - p_bounds.bounds[1], p_bounds.bounds[5] - p_bounds.bounds[2]);
+	const float radius = size.length() * 0.5f;
+	if (radius <= CMP_EPSILON) {
+		return false; // No extent (for example a mesh of points): nothing to judge by.
+	}
+	const bool was_culled = (r_idata.flags & InstanceData::FLAG_SMALL_OBJECT_CULLED) != 0;
+	const float limit = p_cull_data.small_object_pixels * (was_culled ? 1.25f : 1.0f);
+	float diameter = radius * p_cull_data.small_object_scale;
+	if (!p_cull_data.small_object_ortho) {
+		const Vector3 center(p_bounds.bounds[0] + size.x * 0.5f, p_bounds.bounds[1] + size.y * 0.5f, p_bounds.bounds[2] + size.z * 0.5f);
+		const float depth = (center - p_cull_data.cam_transform.origin).dot(p_cull_data.cam_forward);
+		if (depth <= radius) {
+			// Inside or touching the bounding sphere: it is close.
+			r_idata.flags &= ~InstanceData::FLAG_SMALL_OBJECT_CULLED;
+			return false;
+		}
+		diameter /= depth;
+	}
+	if (diameter < limit) {
+		r_idata.flags |= InstanceData::FLAG_SMALL_OBJECT_CULLED;
+		return true;
+	}
+	r_idata.flags &= ~InstanceData::FLAG_SMALL_OBJECT_CULLED;
+	return false;
+}
+
 void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cull_result, uint64_t p_from, uint64_t p_to) {
 	uint64_t frame_number = RSG::rasterizer->get_frame_number();
 	float lightmap_probe_update_speed = RSG::light_storage->lightmap_get_probe_capture_update_speed() * RSG::rasterizer->get_frame_delta_time();
@@ -3081,10 +3130,11 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 #define VIS_RANGE_CHECK ((idata.visibility_index == -1) || _visibility_range_check<false>(cull_data.scenario->instance_visibility[idata.visibility_index], cull_data.cam_transform.origin, cull_data.visibility_viewport_mask) == 0)
 #define VIS_PARENT_CHECK (_visibility_parent_check(cull_data, idata))
 #define VIS_CHECK (visibility_check < 0 ? (visibility_check = (visibility_flags != InstanceData::FLAG_VISIBILITY_DEPENDENCY_NEEDS_CHECK || (VIS_RANGE_CHECK && VIS_PARENT_CHECK))) : visibility_check)
+#define SMALL_OBJECT_CULLED (cull_data.small_object_pixels > 0.0f && _is_small_object_culled(cull_data, idata, cull_data.scenario->instance_aabbs[i]))
 #define OCCLUSION_CULLED (cull_data.occlusion_buffer != nullptr && (cull_data.scenario->instance_data[i].flags & InstanceData::FLAG_IGNORE_OCCLUSION_CULLING) == 0 && cull_data.occlusion_buffer->is_occluded(cull_data.scenario->instance_aabbs[i].bounds, cull_data.cam_transform.origin, inv_cam_transform, *cull_data.camera_matrix, z_near, is_orthogonal, cull_data.scenario->instance_data[i].occlusion_timeout))
 
 		if (!HIDDEN_BY_VISIBILITY_CHECKS) {
-			if ((LAYER_CHECK && !CULL_HIDDEN && IN_FRUSTUM(cull_data.cull->frustum) && VIS_CHECK && !OCCLUSION_CULLED) || (cull_data.scenario->instance_data[i].flags & InstanceData::FLAG_IGNORE_ALL_CULLING)) {
+			if ((LAYER_CHECK && !CULL_HIDDEN && IN_FRUSTUM(cull_data.cull->frustum) && VIS_CHECK && !SMALL_OBJECT_CULLED && !OCCLUSION_CULLED) || (cull_data.scenario->instance_data[i].flags & InstanceData::FLAG_IGNORE_ALL_CULLING)) {
 				in_frustum = true;
 				uint32_t base_type = idata.flags & InstanceData::FLAG_BASE_TYPE_MASK;
 				if (base_type == RSE::INSTANCE_LIGHT) {
@@ -3401,6 +3451,11 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 							if (!light_culler->cull_directional_light(cull_data.scenario->instance_aabbs[i], j, k)) {
 								continue;
 							}
+							if (cull_data.small_object_shadows && !(idata.flags & InstanceData::FLAG_IGNORE_SMALL_OBJECT_CULLING) && (base_type == RSE::INSTANCE_MESH || base_type == RSE::INSTANCE_MULTIMESH) &&
+									_bounds_diagonal(cull_data.scenario->instance_aabbs[i]) < cull_data.small_object_pixels * cull_data.cull->shadows[j].cascades[k].shadow_texel_size) {
+								// Smaller than the pixel limit in shadow map texels: its shadow would not show.
+								continue;
+							}
 							cull_result.directional_shadows[j].cascade_geometry_instances[k].push_back(idata.instance_geometry);
 							mesh_visible = true;
 						}
@@ -3515,7 +3570,7 @@ void RendererSceneCull::_scene_particles_set_view_axis(RID p_particles, const Ve
 	RSG::particles_storage->particles_set_view_distance(p_particles, p_distance);
 }
 
-void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_camera_data, const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, RID p_force_camera_attributes, RID p_compositor, uint32_t p_visible_layers, RID p_scenario, RID p_viewport, RID p_shadow_atlas, RID p_reflection_probe, int p_reflection_probe_pass, float p_screen_mesh_lod_threshold, float p_window_output_max_value, bool p_using_shadows, RenderingServerTypes::RenderInfo *r_render_info) {
+void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_camera_data, const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, RID p_force_camera_attributes, RID p_compositor, uint32_t p_visible_layers, RID p_scenario, RID p_viewport, RID p_shadow_atlas, RID p_reflection_probe, int p_reflection_probe_pass, float p_screen_mesh_lod_threshold, float p_window_output_max_value, bool p_using_shadows, RenderingServerTypes::RenderInfo *r_render_info, float p_small_object_pixels, Size2 p_render_size, bool p_small_object_shadows) {
 	Instance *render_reflection_probe = instance_owner.get_or_null(p_reflection_probe); //if null, not rendering to it
 
 	// Prepare the light - camera volume culling system.
@@ -3666,6 +3721,14 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		cull_data.occlusion_buffer = RendererSceneOcclusionCull::get_singleton()->buffer_get_ptr(p_viewport);
 		cull_data.camera_matrix = &p_camera_data->main_projection;
 		cull_data.visibility_viewport_mask = scenario->viewport_visibility_masks.has(p_viewport) ? scenario->viewport_visibility_masks[p_viewport] : 0;
+		if (p_small_object_pixels > 0.0f && p_render_size.height > 0.0f && render_reflection_probe == nullptr && p_camera_data->view_count == 1) {
+			// Pixels per unit at depth 1 (perspective) or per unit (orthogonal), counted in render pixels.
+			cull_data.small_object_pixels = p_small_object_pixels;
+			cull_data.small_object_scale = Math::abs(p_camera_data->main_projection.columns[1][1]) * p_render_size.height;
+			cull_data.small_object_ortho = p_camera_data->is_orthogonal;
+			cull_data.small_object_shadows = p_small_object_shadows;
+			cull_data.cam_forward = -p_camera_data->main_transform.basis.get_column(2).normalized();
+		}
 #ifdef DEBUG_CULL_TIME
 		uint64_t time_from = OS::get_singleton()->get_ticks_usec();
 #endif

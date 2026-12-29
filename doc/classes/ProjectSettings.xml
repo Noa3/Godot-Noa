@@ -3478,6 +3478,14 @@
 			Max number of positional lights renderable in a frame. If more lights than this number are used, they will be ignored. Setting this low will slightly reduce memory usage and may decrease shader compile times, particularly on web. For most uses, the default value is suitable, but consider lowering as much as possible on web export.
 			[b]Note:[/b] This setting is only effective when using the Compatibility rendering method, not Forward+ and Mobile.
 		</member>
+		<member name="rendering/limits/small_object_culling/min_pixels" type="float" setter="" getter="" default="0.0">
+			[b]Godot-Noa:[/b] If greater than [code]0[/code], 3D meshes and multimeshes whose bounding sphere covers fewer than this many screen pixels are not drawn. At [code]1[/code] to [code]2[/code] pixels this is hardly visible, and it saves the CPU and GPU work of distant small objects that cannot be seen anyway. [code]0[/code] turns it off (the default, so existing projects look as before).
+			The size is measured per camera and viewport from the bounding sphere (the object's [AABB]), the camera's field of view and the viewport height in screen pixels, so a zoom camera, a split screen and a different [member Viewport.scaling_3d_scale] each get the right result. A multimesh is judged as a whole, not per instance. An object that was hidden has to grow by 25 % before it is drawn again, so objects at the limit do not flicker. Particles, lights, decals, reflection probes and views of reflection probes are not affected.
+			[b]Note:[/b] Things that stay visible when tiny, like bright emissive objects, can be exempted with [member GeometryInstance3D.ignore_small_object_culling]. [Sprite3D] and [Label3D] with fixed size are exempt automatically. Materials or shaders that change the size of a mesh by distance need the property.
+		</member>
+		<member name="rendering/limits/small_object_culling/shadows" type="bool" setter="" getter="" default="true">
+			[b]Godot-Noa:[/b] If [code]true[/code] and [member rendering/limits/small_object_culling/min_pixels] is greater than [code]0[/code], objects are also left out of directional light shadow maps when they are smaller than that many texels of the shadow map cascade (their shadow would not show). Shadows of omni and spot lights are not affected.
+		</member>
 		<member name="rendering/limits/spatial_indexer/threaded_cull_minimum_instances" type="int" setter="" getter="" default="1000">
 			The minimum number of instances that must be present in a scene to enable culling computations on multiple threads. If a scene has fewer instances than this number, culling is done on a single thread.
 		</member>

@@ -167,6 +167,18 @@ namespace UnityEngine.Rendering.Universal
         public Sprite lightCookieSprite { get; set; }
         public int[] targetSortingLayers { get; set; } = new int[0];
         public Vector3[] shapePath { get; set; } = new Vector3[0];
+
+        // GetComponent<Light2D>() on an imported object: the Godot 2D light the importer made for it.
+        [System.Runtime.CompilerServices.ModuleInitializer]
+        internal static void RegisterWithGameObject()
+        {
+            GameObject.RegisterBuiltin(typeof(Light2D), go =>
+            {
+                if (go.Node is Godot.Light2D) return new Light2D();
+                foreach (var child in go.Node.GetChildren()) if (child is Godot.Light2D) return new Light2D();
+                return null;
+            });
+        }
     }
 
     public class UniversalAdditionalCameraData : MonoBehaviour

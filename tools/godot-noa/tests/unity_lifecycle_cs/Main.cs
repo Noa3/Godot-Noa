@@ -5,7 +5,7 @@ public partial class Main : Node3D
 {
     int frame;
     int scenario;
-    string[] names = { "reparent", "cycle", "destroy-self", "destroy-sibling", "exception", "persist", "clone", "onenable-reparent", "destroy-parent", "stub-like" };
+    string[] names = { "reparent", "cycle", "destroy-self", "destroy-sibling", "exception", "persist", "clone", "onenable-reparent", "destroy-parent", "stub-like", "light2d" };
 
     void Check(string what, bool ok) { GD.Print((ok ? "PASS " : "FAIL ") + what); }
 
@@ -58,6 +58,7 @@ public partial class Main : Node3D
             case "onenable-reparent": { var p = Spawn(arena, "Holder"); Spawn(p, "Hopper", "OnEnableReparent"); break; }
             case "destroy-parent": { var p = Spawn(arena, "Parent"); Spawn(p, "Kid", "DestroyParentFromChild"); Spawn(p, "Kid2", "DestroyParentFromChild"); break; }
             case "stub-like": Spawn(arena, "S", "StubLike"); break;
+            case "light2d": { var l = Spawn(arena, "Lamp", "LightFlicker"); l.AddChild(new PointLight2D { Name = "Light" }); break; }
         }
     }
 
@@ -74,6 +75,7 @@ public partial class Main : Node3D
             case "clone": Check("clone: Instantiate inside Awake returned an object", Log.cloneCount == 1); break;
             case "onenable-reparent": Check("onenable-reparent: the object moved to the scene root and OnEnable ran", Log.enabledCount == 1 && GetTree().CurrentScene.GetNodeOrNull("Hopper") != null); break;
             case "destroy-parent": Check("destroy-parent: parent is gone and nothing crashed", arena.GetNodeOrNull("Parent") == null); break;
+            case "light2d": { var pl = arena.GetNode("Lamp/Light") as PointLight2D; Check("light2d: GetComponent<Light2D> finds the 2D light and drives it", Log.last == "light ok" && pl != null && Mathf.IsEqualApprox(pl.Energy, 0.5f)); break; }
             case "stub-like": Check("stub-like: a null reference is caught and Start still ran", Log.last == "null reference caught" && Log.afterSurvivor == 1); break;
         }
     }

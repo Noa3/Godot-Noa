@@ -125,7 +125,6 @@ private:
 	Ref<Resource> resource;
 
 	Ref<PackedScene> _parse_node_tag(VariantParser::ResourceParser &parser);
-	Error _start_ext_resource_load(const String &p_id, ResourceLoader::LoadThreadMode p_thread_mode);
 
 public:
 	Ref<Resource> get_resource();

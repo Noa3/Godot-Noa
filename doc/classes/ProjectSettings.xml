@@ -469,10 +469,6 @@
 		<member name="application/run/print_header" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the engine header is printed in the console on startup. This header describes the current version of the engine, as well as the renderer being used. This behavior can also be disabled on the command line with the [code]--no-header[/code] option.
 		</member>
-		<member name="application/run/scripts_in_sequence_when_parallel" type="bool" setter="" getter="" default="false">
-			Only matters for scenes that load with sub-threads: [member application/run/parallel_scene_loading], or [method ResourceLoader.load_threaded_request] with [code]use_sub_threads[/code]. If [code]true[/code], the [code].gd[/code] scripts a scene references are loaded one after the other on the thread that loads the scene, after all its other dependencies (textures, meshes, materials, sub scenes) have been handed to the worker threads. Scripts are compiled one at a time anyway because of a lock in the script cache, so several workers waiting for that lock only add overhead.
-			Off by default, also for new projects. In the cloud (4 cores) it made [method SceneTree.change_scene_to_file] with [member application/run/parallel_scene_loading] about 8 % faster; a measurement with many cores is open. Scripts and the scenes they [code]preload[/code] are loaded in the order the scene file lists them.
-		</member>
 		<member name="audio/buses/channel_disable_threshold_db" type="float" setter="" getter="" default="-60.0">
 			Audio buses will disable automatically when sound goes below a given dB threshold for a given time. This saves CPU as effects assigned to that bus will no longer do any processing.
 		</member>

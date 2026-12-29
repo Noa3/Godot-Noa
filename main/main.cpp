@@ -2416,7 +2416,6 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	Engine::get_singleton()->set_physics_jitter_fix(GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "physics/common/physics_jitter_fix", PROPERTY_HINT_RANGE, "0,2,0.001,or_greater"), 0.5));
 	Engine::get_singleton()->set_max_fps(GLOBAL_DEF(PropertyInfo(Variant::INT, "application/run/max_fps", PROPERTY_HINT_RANGE, "0,1000,1"), 0));
 	GLOBAL_DEF("application/run/parallel_scene_loading", false);
-	GLOBAL_DEF("application/run/scripts_in_sequence_when_parallel", false);
 	Engine::get_singleton()->set_max_fps_unfocused(GLOBAL_DEF(PropertyInfo(Variant::INT, "application/run/max_fps_unfocused", PROPERTY_HINT_RANGE, "0,1000,1"), 0));
 	if (max_fps >= 0) {
 		Engine::get_singleton()->set_max_fps(max_fps);

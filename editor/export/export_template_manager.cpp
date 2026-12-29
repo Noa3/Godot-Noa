@@ -574,9 +574,8 @@ void ExportTemplateManager::_initialize_template_data() {
 		PlatformInfo info;
 		info.name = "Web";
 		info.icon = _get_platform_icon("Web");
-#ifndef MODULE_MONO_ENABLED
+		// Godot-Noa: The .NET editor exports to Web as well (C# projects use the "web_dotnet_*" template), so the row is not left empty there.
 		info.templates = { TemplateID::WEB, TemplateID::WEB_EXTENSIONS, TemplateID::WEB_NOTHREADS, TemplateID::WEB_EXTENSIONS_NOTHREADS, TemplateID::WEB_DOTNET_NOTHREADS };
-#endif
 		info.group = TTR("Web", "Platform Group");
 		platform_map[PlatformID::WEB] = info;
 	}

@@ -36,7 +36,7 @@ The .NET editor looks in `export_templates/<version>.mono/` (for example `4.9.de
 | no C# project or solution file in the project root | `web_nothreads_release.zip` / `web_nothreads_debug.zip` (stock template, small) |
 | has a `.csproj`, `.sln` or `.slnx` in the project root | `web_dotnet_nothreads_release.zip` / `web_dotnet_nothreads_debug.zip` (Mono runtime inside) |
 
-Both can be installed side by side. If the one that is needed is missing, the export dialog and the export log name
+Both can be installed side by side. The template manager (Editor > Manage Export Templates) lists both under "Web" ("Web Single-Threaded" and "Web C# Single-Threaded"), also in the .NET editor; there is no download source for development builds yet, so install them with "Install from a TPZ file". If the one that is needed is missing, the export dialog and the export log name
 the full path of the missing file. Only the single-threaded variant exists; with "Thread Support" or "Extensions
 Support" the editor would ask for `web_dotnet_dlink_...` or `web_dotnet_...` without `nothreads`, which are not built.
 

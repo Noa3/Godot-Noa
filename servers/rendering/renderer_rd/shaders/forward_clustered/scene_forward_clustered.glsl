@@ -2219,8 +2219,13 @@ void fragment_shader(in SceneData scene_data) {
 
 		ambient_light = mix(ambient_light, buffer_ambient.rgb, buffer_ambient.a);
 #ifdef TRANSLUCENT_AMBIENT_USED
-		// Godot-Noa: the GI buffer only holds the light of the front. Where the GI covers the pixel, the front value stands in for the back, so that the sky does not shine into rooms.
-		ambient_back = mix(ambient_back, buffer_ambient.rgb, buffer_ambient.a);
+		// Godot-Noa: the GI pass also looked the light up for the flipped normal (gi.glsl). Where the GI covers the pixel, that stands in for the back, so that the sky does not shine into rooms.
+#ifdef USE_MULTIVIEW
+		vec4 buffer_ambient_back = textureLod(sampler2DArray(ambient_back_buffer, SAMPLER_LINEAR_CLAMP), vec3(coord, ViewIndex), 0.0);
+#else
+		vec4 buffer_ambient_back = textureLod(sampler2D(ambient_back_buffer, SAMPLER_LINEAR_CLAMP), coord, 0.0);
+#endif
+		ambient_back = mix(ambient_back, buffer_ambient_back.rgb, buffer_ambient_back.a);
 #endif
 		indirect_specular_light = mix(indirect_specular_light, buffer_reflection.rgb, buffer_reflection.a);
 	}

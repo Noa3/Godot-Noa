@@ -104,9 +104,19 @@ func _ready() -> void:
 	cam.current = true
 	add_child(cam)
 
+	var vp := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
 	for i in 30:
 		await get_tree().process_frame
-	await RenderingServer.frame_post_draw
+	# GPU and CPU render time of the viewport, averaged over --frames frames (0 where the renderer cannot measure it).
+	var gpu := 0.0
+	var cpu := 0.0
+	var frames := int(_arg("frames", "60"))
+	for i in frames:
+		await RenderingServer.frame_post_draw
+		gpu += RenderingServer.viewport_get_measured_render_time_gpu(vp)
+		cpu += RenderingServer.viewport_get_measured_render_time_cpu(vp)
+	print("RENDER_MS gpu=%.3f cpu=%.3f" % [gpu / frames, cpu / frames])
 	var img := get_viewport().get_texture().get_image()
 	var w := img.get_width()
 	var h := img.get_height()

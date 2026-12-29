@@ -11,6 +11,8 @@
 extends SceneTree
 
 var _frames := 0
+var _ready_streak := 0
+var _since_ready := 0
 
 func _arg(name: String, fallback: String) -> String:
 	for a in OS.get_cmdline_user_args():
@@ -71,9 +73,16 @@ func _process(_d: float) -> bool:
 	if _frames == 0:
 		RenderingServer.set_raytracing_mode(2)
 	_frames += 1
-	if _frames < 6 or RenderingServer.get_rendering_not_ready_reasons() != 0 and _frames < 3000:
+	# Wait until rendering has been ready for 20 frames in a row (cold shader cache: seconds). Everything below is counted
+	# from that point; fixed frame numbers counted from the start would be skipped when compiling takes longer.
+	if RenderingServer.get_rendering_not_ready_reasons() != 0 and _frames < 6000:
+		_ready_streak = 0
 		return false
-	if _frames < 120:
+	_ready_streak += 1
+	if _ready_streak < 20:
+		return false
+	_since_ready += 1
+	if _since_ready < 100:
 		return false
 	var img := root.get_texture().get_image()
 	var size := Vector2(img.get_width(), img.get_height())

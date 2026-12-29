@@ -100,9 +100,13 @@ Fundstelle nicht, wird diese eine Deklaration komplett übersprungen, nie nur
 teilweise umbenannt. Funktionen, die mit `@native` markiert sind, werden
 nicht angefasst, weil deren Code separat aus der Original-Datei in
 native Bibliotheken übersetzt wird. Eine Mapping-Datei
-(`<export>_locals_mapping.txt`, alter Name → neuer Name → Zeile) landet
-neben der exportierten Datei, nie im Paket selbst — mit deutlichem Hinweis,
-sie nicht mitzuliefern.
+(`<export-dateiname>_locals_mapping.txt`, alter Name → neuer Name → Zeile)
+wird geschrieben, um einen Fehlerbericht zurückübersetzen zu können — **nicht**
+neben die exportierte Datei (könnte versehentlich mitverschickt oder
+mithochgeladen werden), sondern in den eigenen Cache-Ordner des Editors
+(`EditorPaths::get_cache_dir()/build_protection_reports/<Projekt>/`, ein
+Unterordner je Projekt). Der genaue Pfad steht bei jedem Export in der
+Export-Log-Ausgabe.
 
 **Getestet** (siehe unten): eigenes Testskript mit allen Zielarten
 (Variablen, Parameter, Schleifen, `match`+`when`-Wächter, Lambdas mit
@@ -138,5 +142,6 @@ produktiven Einsatz zusätzlich auf dem PC-Test-Thread sinnvoll:
 3. Export ohne "Generate & Protect" (alter Weg mit eigenem Template +
    `SCRIPT_AES256_ENCRYPTION_KEY`) weiterhin prüfen — darf nicht kaputtgehen.
 4. Export mit `gdscript/obfuscate_local_names` an und aus auf echten
-   Projekten, Spielausgabe vergleichen (muss identisch sein); Mapping-Datei
-   neben dem Export prüfen.
+   Projekten, Spielausgabe vergleichen (muss identisch sein); prüfen, dass
+   die Mapping-Datei im Cache-Ordner des Editors landet (nicht im
+   Export-Ordner) und ihr Pfad im Export-Log steht.

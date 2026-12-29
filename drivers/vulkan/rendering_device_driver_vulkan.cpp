@@ -33,6 +33,7 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/error/error_backtrace.h"
+#include "core/os/crash_report.h"
 #include "core/os/os.h"
 #include "core/templates/fixed_vector.h"
 #include "drivers/vulkan/vulkan_hooks.h"
@@ -3642,6 +3643,12 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 				context_driver->surface_set_needs_resize(swap_chain->surface, true);
 				any_result_is_out_of_date = true;
 			}
+		}
+
+		if (err == VK_ERROR_DEVICE_LOST) {
+			CrashReport::note_event("Vulkan: VK_ERROR_DEVICE_LOST while presenting to the screen (driver reset, timeout or hardware problem)");
+		} else if (err == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
+			CrashReport::note_event("Vulkan: VK_ERROR_OUT_OF_DEVICE_MEMORY while presenting to the screen (video memory is full)");
 		}
 
 		if (any_result_is_out_of_date || err == VK_ERROR_OUT_OF_DATE_KHR) {
@@ -7687,6 +7694,8 @@ void RenderingDeviceDriverVulkan::on_device_lost() const {
 }
 
 void RenderingDeviceDriverVulkan::print_lost_device_info() {
+	// The crash report that follows shows this, so that GPU device loss is easy to tell apart from engine bugs.
+	CrashReport::note_event("Vulkan: VK_ERROR_DEVICE_LOST while submitting to the GPU queue (driver reset, timeout or hardware problem)");
 #if defined(DEBUG_ENABLED) || defined(DEV_ENABLED)
 	{
 		String error_msg = "Printing last known breadcrumbs in reverse order (last executed first).";

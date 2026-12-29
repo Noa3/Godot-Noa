@@ -98,6 +98,7 @@
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
 #include "editor/gui/editor_quick_open_dialog.h"
+#include "editor/gui/editor_crash_report_hint.h"
 #include "editor/gui/editor_stall_log.h"
 #include "editor/gui/editor_support_menu.h"
 #include "editor/gui/editor_title_bar.h"
@@ -1125,6 +1126,9 @@ void EditorNode::_notification(int p_what) {
 		case NOTIFICATION_READY: {
 			EditorSettings::get_singleton()->connect("settings_changed", callable_mp_static(&_refresh_stall_log));
 			_refresh_stall_log();
+
+			// Say so if the editor or a game crashed since the last time (the report is a file on this computer).
+			callable_mp_static(&EditorCrashReportHint::show_if_new).call_deferred();
 
 			// Store the default order of bottom docks. It can only be determined dynamically.
 			PackedStringArray bottom_docks;
@@ -4093,6 +4097,9 @@ void EditorNode::_menu_option_confirm(int p_option, bool p_confirmed) {
 		} break;
 		case EDITOR_OPEN_DATA_FOLDER: {
 			OS::get_singleton()->shell_show_in_file_manager(EditorPaths::get_singleton()->get_data_dir(), true);
+		} break;
+		case EDITOR_OPEN_CRASH_REPORTS_FOLDER: {
+			EditorCrashReportHint::open_folder();
 		} break;
 		case EDITOR_OPEN_CONFIG_FOLDER: {
 			OS::get_singleton()->shell_show_in_file_manager(EditorPaths::get_singleton()->get_config_dir(), true);
@@ -8663,6 +8670,7 @@ void EditorNode::_build_settings_menu(bool p_dark_mode) {
 		settings_menu->add_item(TTRC("Open Editor Data Folder"), EDITOR_OPEN_DATA_FOLDER);
 		settings_menu->add_item(TTRC("Open Editor Settings Folder"), EDITOR_OPEN_CONFIG_FOLDER);
 	}
+	settings_menu->add_item(TTRC("Open Crash Reports Folder"), EDITOR_OPEN_CRASH_REPORTS_FOLDER);
 	settings_menu->add_separator();
 #endif
 

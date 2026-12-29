@@ -25,6 +25,7 @@ extends Resource
 ## Renderer and package version that baked this atlas, for example "forward_plus;1.1.3". Empty for atlases
 ## baked before 1.1.2.
 @export var baked_by := ""
+var _dark_checked := false
 ## Per variant: {center: Vector3, radius: float, height: float, through: float,
 ## sphere: bool (views from all sides, else the upper hemisphere), parallax: float (0 = off),
 ## slots: PackedInt32Array (grid x grid, -1 = not baked; absent = all baked, first format)}.
@@ -73,7 +74,7 @@ func make_view_table() -> Image:
 
 
 ## True when the baked normals are too dark to be right: atlases baked in the Compatibility renderer before
-## package 1.1.3 stored them linearised twice, which draws the impostors black or not at all. Reads a sample of
+## package 1.1.2 stored them linearised twice, which draws the impostors black or not at all. Reads a sample of
 ## the first normal page (not possible for block-compressed pages, which return false). Bake again to fix it.
 func normals_look_dark() -> bool:
 	if normal == null or albedo == null or normal.get_layers() == 0:
@@ -109,9 +110,12 @@ func make_material(band := Vector4(130.0, 150.0, 5600.0, 6000.0)) -> ShaderMater
 		info[i] = Vector4(c.x, c.y, c.z, float(v.get("radius", 1.0)))
 		lod_info[i] = Vector4(float(v.get("height", 10.0)), float(v.get("through", 0.0)),
 				1.0 if v.get("sphere", false) else 0.0, float(v.get("parallax", 0.0)))
-	if baked_by.is_empty() and normals_look_dark():
-		push_warning("LOD Kit: this impostor atlas has too dark normals (baked in the Compatibility renderer before " +
-				"package 1.1.3?). Bake it again, otherwise the impostors look black.")
+	# a pixel read-back: only in the editor and debug builds, and once per atlas, never in an exported release
+	if not _dark_checked and baked_by.is_empty() and OS.is_debug_build():
+		_dark_checked = true
+		if normals_look_dark():
+			push_warning("LOD Kit: this impostor atlas has too dark normals (baked in the Compatibility renderer before " +
+					"package 1.1.2?). Bake it again, otherwise the impostors look black.")
 	var material := ShaderMaterial.new()
 	material.shader = SHADER
 	material.set_shader_parameter("albedo_tex", albedo)

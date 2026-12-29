@@ -61,7 +61,9 @@ namespace UnityEngine
             catch (TargetInvocationException e) { Debug.LogError($"{GetType().Name}.{m.Name}: {e.InnerException}"); }
         }
 
-        bool Active => enabled && gameObject.activeInHierarchy;
+        // The node was freed (scene change) before its TreeExited reached us: the object is gone, nothing may touch it.
+        internal bool NodeGone => gameObject == null || gameObject.node == null || !Godot.GodotObject.IsInstanceValid(gameObject.node);
+        bool Active => !NodeGone && enabled && gameObject.activeInHierarchy;
 
         internal void RunAwake() { if (awoken) return; awoken = true; Call(mAwake); }
         // Scene load: Awake of all objects, then OnEnable of all, then Start before the first Update (see UnityScripts.Flush).
@@ -92,7 +94,7 @@ namespace UnityEngine
             if (late) Call(mLateUpdate); else Call(mUpdate);
         }
         internal void RunFixed() { if (Active && started) Call(mFixedUpdate); }
-        internal void RunDestroy() { if (destroyed) return; destroyed = true; if (wasEnabled) Call(mOnDisable); Call(mOnDestroy); coroutines.Clear(); }
+        internal void RunDestroy() { if (destroyed) return; destroyed = true; if (NodeGone) { coroutines.Clear(); return; } if (wasEnabled) Call(mOnDisable); Call(mOnDestroy); coroutines.Clear(); }
 
         public Coroutine StartCoroutine(IEnumerator routine)
         {

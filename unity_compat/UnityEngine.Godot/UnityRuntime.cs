@@ -33,6 +33,12 @@ namespace UnityEngine
             mb.RunAwake();
         }
         internal static void UnregisterBehaviour(MonoBehaviour mb) { behaviours.Remove(mb); mb.RunDestroy(); }
+        // Behaviours of objects that were freed without a TreeExited call (the scene was replaced) are dropped here.
+        static void PurgeGone()
+        {
+            for (int i = behaviours.Count - 1; i >= 0; i--)
+                if (behaviours[i].NodeGone) { var b = behaviours[i]; behaviours.RemoveAt(i); b.RunDestroy(); }
+        }
         internal static void AddToScene(Godot.Node n) { if (Tree?.CurrentScene != null) Tree.CurrentScene.AddChild(n); else pendingAdds.Add(n); }
         internal static void After(float seconds, Action a)
         {
@@ -46,6 +52,7 @@ namespace UnityEngine
             {
                 if (!Late)
                 {
+                    PurgeGone();
                     Time.InternalBeginFrame((float)delta);
                     Input.InternalTick((float)delta);
                     foreach (var p in pendingAdds) if (Tree.CurrentScene != null) Tree.CurrentScene.AddChild(p);
@@ -66,6 +73,7 @@ namespace UnityEngine
             public override void _PhysicsProcess(double delta)
             {
                 if (Late) return;
+                PurgeGone();
                 foreach (var b in behaviours.ToArray()) b.RunFixed();
                 UnityPhysicsEvents.Tick();
                 foreach (var b in behaviours.ToArray()) b.TickCoroutines(false, true);

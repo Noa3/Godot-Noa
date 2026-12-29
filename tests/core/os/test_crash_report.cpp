@@ -129,9 +129,10 @@ TEST_CASE("[CrashReport] Only the newest reports are kept") {
 	CrashReport::set_max_reports(3);
 	CrashReport::set_report_directory(dir);
 	const Vector<String> reports = CrashReport::list_reports(dir);
-	REQUIRE(reports.size() == 3);
+	// One place is left free for the report of the run that is starting.
+	REQUIRE(reports.size() == 2);
 	CHECK(reports[0] == "crash_20261229-000005_1.txt"); // Newest first.
-	CHECK(reports[2] == "crash_20261229-000003_1.txt");
+	CHECK(reports[1] == "crash_20261229-000004_1.txt");
 	CHECK(FileAccess::exists(dir.path_join("notes.txt")));
 
 	CrashReport::set_max_reports(20);

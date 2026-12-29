@@ -314,6 +314,53 @@ TEST_CASE("[SceneTree][UnityScripts] A reference to an object a prefab variant i
 	UnityProject::test_paths.clear();
 }
 
+TEST_CASE("[SceneTree][UnityScripts] A script added to a nested instance inside a prefab can be referenced, also when the prefab is used in a scene") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_nested_added_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Holder.cs";
+	UnityProject::test_paths["hhhh"] = "user://unity_nested_added_test/Holder.prefab";
+	UnityProject::test_paths["mmmm"] = "user://unity_nested_added_test/Menu.prefab";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_nested_added_test/Holder.prefab",
+			header + TestUnity2D::go_doc(100, "Holder", "  - component: {fileID: 400}\n  - component: {fileID: 105}\n") +
+					TestUnity2D::transform_doc(400, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &105\nSpriteRenderer:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n");
+	// The menu prefab: its own object with a script that points at a script added to the nested Holder instance,
+	// at the Holder's SpriteRenderer (stripped) and at the Holder's GameObject (stripped).
+	TestUnity2D::write_text("user://unity_nested_added_test/Menu.prefab",
+			header + TestUnity2D::go_doc(10, "Menu", "  - component: {fileID: 11}\n  - component: {fileID: 13}\n") +
+					TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 901}") +
+					"--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  added: {fileID: 950}\n  sprite: {fileID: 902}\n  holder: {fileID: 903}\n"
+					"--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 11}\n    m_Modifications:\n"
+					"    - target: {fileID: 100, guid: hhhh, type: 3}\n      propertyPath: m_Name\n      value: Inner\n      objectReference: {fileID: 0}\n"
+					"    m_RemovedComponents: []\n    m_AddedGameObjects: []\n    m_AddedComponents:\n"
+					"    - targetCorrespondingSourceObject: {fileID: 100, guid: hhhh, type: 3}\n      insertIndex: -1\n      addedObject: {fileID: 950}\n"
+					"  m_SourcePrefab: {fileID: 100100000, guid: hhhh, type: 3}\n"
+					"--- !u!4 &901 stripped\nTransform:\n  m_CorrespondingSourceObject: {fileID: 400, guid: hhhh, type: 3}\n  m_PrefabInstance: {fileID: 500}\n"
+					"--- !u!1 &903 stripped\nGameObject:\n  m_CorrespondingSourceObject: {fileID: 100, guid: hhhh, type: 3}\n  m_PrefabInstance: {fileID: 500}\n"
+					"--- !u!212 &902 stripped\nSpriteRenderer:\n  m_CorrespondingSourceObject: {fileID: 105, guid: hhhh, type: 3}\n  m_PrefabInstance: {fileID: 500}\n"
+					"--- !u!114 &950\nMonoBehaviour:\n  m_GameObject: {fileID: 903}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  added: {fileID: 0}\n");
+	TestUnity2D::write_text("user://unity_nested_added_test/Scene.unity",
+			header + TestUnity2D::go_doc(20, "Root", "  - component: {fileID: 21}\n") +
+					TestUnity2D::transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!1001 &600\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications: []\n    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: mmmm, type: 3}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_nested_added_test/Scene.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *menu = root->find_child("Menu", true, false);
+	REQUIRE(menu != nullptr);
+	Dictionary f = Dictionary(Array(menu->get_meta("unity_components"))[0])["fields"];
+	INFO(String(Variant(f).stringify()));
+	CHECK(String(Dictionary(f["added"])["__ref"]) == "scene");
+	CHECK(String(Dictionary(f["sprite"])["__ref"]) == "scene");
+	CHECK(String(Dictionary(f["holder"])["__ref"]) == "scene");
+	Node *inner = root->find_child("Inner", true, false);
+	REQUIRE(inner != nullptr);
+	CHECK(Array(inner->get_meta("unity_components")).size() == 1); // The script added to the instance.
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
 TEST_CASE("[SceneTree][UnityScripts] Components without a counterpart are listed by name and a zero scale is kept valid") {
 	UnityImportReport::reset_for_tests();
 	DirAccess::make_dir_recursive_absolute("user://unity_names_test");

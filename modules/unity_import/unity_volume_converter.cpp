@@ -34,6 +34,8 @@
 #include "unity_package_scripts.h"
 #include "unity_yaml.h"
 
+#include "core/object/class_db.h"
+
 namespace {
 
 // A VolumeParameter is saved as {m_OverrideState, m_Value}; only an overridden parameter changes anything.
@@ -50,9 +52,24 @@ bool _param(const Dictionary &p_data, const char *p_name, Variant &r_value) {
 	return true;
 }
 
+// Adds an override of the post_process module to the profile, created through ClassDB so that the module stays optional.
+Ref<Resource> _add_override(Ref<Resource> &r_profile, const StringName &p_class) {
+	if (!ClassDB::class_exists("PostProcessProfile") || !ClassDB::class_exists(p_class)) {
+		return Ref<Resource>();
+	}
+	if (r_profile.is_null()) {
+		r_profile = Ref<Resource>(Object::cast_to<Resource>(ClassDB::instantiate("PostProcessProfile")));
+	}
+	Ref<Resource> ov = Ref<Resource>(Object::cast_to<Resource>(ClassDB::instantiate(p_class)));
+	if (ov.is_valid() && r_profile.is_valid()) {
+		r_profile->call("add_override", ov);
+	}
+	return ov;
+}
+
 } // namespace
 
-int UnityVolumeConverter::apply_profile(const String &p_profile_path, const Ref<Environment> &p_env) {
+int UnityVolumeConverter::apply_profile(const String &p_profile_path, const Ref<Environment> &p_env, Ref<CameraAttributesPractical> &r_attributes, Ref<Resource> &r_post_profile) {
 	Vector<UnityYAML::Document> docs;
 	if (p_env.is_null() || UnityYAML::parse_file(p_profile_path, docs) != OK) {
 		return 0;
@@ -113,7 +130,91 @@ int UnityVolumeConverter::apply_profile(const String &p_profile_path, const Ref<
 				UnityImportReport::count("converted:Volume Color Adjustments -> Environment adjustments");
 				applied++;
 			}
-		} else if (name == "Vignette" || name == "DepthOfField" || name == "ChromaticAberration" || name == "MotionBlur" || name == "LensDistortion" || name == "FilmGrain" || name == "PaniniProjection" || name == "WhiteBalance" || name == "LiftGammaGain" || name == "ChannelMixer" || name == "ColorCurves" || name == "SplitToning" || name == "ShadowsMidtonesHighlights" || name == "ColorLookup" || name == "ScreenSpaceLensFlare") {
+		} else if (name == "Vignette") {
+			if (_param(d.data, "intensity", v) && UnityYAML::to_float(v, 0.0) > 0.0) {
+				Ref<Resource> ov = _add_override(r_post_profile, "PostProcessVignette");
+				if (ov.is_valid()) {
+					ov->set("intensity", UnityYAML::to_float(v, 0.0));
+					if (_param(d.data, "smoothness", v)) {
+						ov->set("smoothness", UnityYAML::to_float(v, 0.2));
+					} else {
+						ov->set("smoothness", 0.2); // Unity's default differs from the module's.
+					}
+					ov->set("roundness", _param(d.data, "rounded", v) && UnityYAML::to_int(v, 0) != 0 ? 1.0 : 0.0);
+					if (_param(d.data, "color", v) && v.get_type() == Variant::DICTIONARY) {
+						Dictionary c = v;
+						ov->set("color", Color(UnityYAML::to_float(c.get("r", 0), 0), UnityYAML::to_float(c.get("g", 0), 0), UnityYAML::to_float(c.get("b", 0), 0), 1));
+					}
+					UnityImportReport::count("converted:Volume Vignette -> PostProcessVignette (center is not converted)");
+					applied++;
+					continue;
+				}
+				UnityImportReport::count("component:Volume effect Vignette (post_process module not built in, not applied)");
+			}
+		} else if (name == "ChromaticAberration") {
+			if (_param(d.data, "intensity", v) && UnityYAML::to_float(v, 0.0) > 0.0) {
+				Ref<Resource> ov = _add_override(r_post_profile, "PostProcessChromaticAberration");
+				if (ov.is_valid()) {
+					ov->set("intensity", UnityYAML::to_float(v, 0.0));
+					UnityImportReport::count("converted:Volume Chromatic Aberration -> PostProcessChromaticAberration");
+					applied++;
+					continue;
+				}
+				UnityImportReport::count("component:Volume effect ChromaticAberration (post_process module not built in, not applied)");
+			}
+		} else if (name == "FilmGrain") {
+			if (_param(d.data, "intensity", v) && UnityYAML::to_float(v, 0.0) > 0.0) {
+				Ref<Resource> ov = _add_override(r_post_profile, "PostProcessFilmGrain");
+				if (ov.is_valid()) {
+					ov->set("intensity", UnityYAML::to_float(v, 0.0));
+					if (_param(d.data, "response", v)) {
+						ov->set("response", UnityYAML::to_float(v, 0.8));
+					}
+					// The grain presets (Thin1/2, Medium1-6, Large1/2) become a grain size of 1, 2 and 3 pixels; a custom texture is ignored.
+					if (_param(d.data, "type", v)) {
+						const int t = (int)UnityYAML::to_int(v, 0);
+						ov->set("size", t <= 1 ? 1.0 : (t <= 7 ? 2.0 : 3.0));
+					}
+					UnityImportReport::count("converted:Volume Film Grain -> PostProcessFilmGrain (grain texture presets become a size)");
+					applied++;
+					continue;
+				}
+				UnityImportReport::count("component:Volume effect FilmGrain (post_process module not built in, not applied)");
+			}
+		} else if (name == "DepthOfField") {
+			if (_param(d.data, "mode", v) && UnityYAML::to_int(v, 0) != 0) {
+				const bool bokeh = UnityYAML::to_int(v, 0) == 2;
+				if (r_attributes.is_null()) {
+					r_attributes.instantiate();
+				}
+				double start = 10.0, end = 30.0, radius = 1.0;
+				if (bokeh) {
+					// Bokeh keeps the focus distance sharp: far blur begins there and grows over the same distance again.
+					start = 10.0;
+					if (_param(d.data, "focusDistance", v)) {
+						start = UnityYAML::to_float(v, 10.0);
+					}
+					end = start * 2.0;
+					radius = 1.0;
+				} else {
+					if (_param(d.data, "gaussianStart", v)) {
+						start = UnityYAML::to_float(v, 10.0);
+					}
+					if (_param(d.data, "gaussianEnd", v)) {
+						end = UnityYAML::to_float(v, 30.0);
+					}
+					if (_param(d.data, "gaussianMaxRadius", v)) {
+						radius = UnityYAML::to_float(v, 1.0);
+					}
+				}
+				r_attributes->set_dof_blur_far_enabled(true);
+				r_attributes->set_dof_blur_far_distance(start);
+				r_attributes->set_dof_blur_far_transition(MAX(end - start, 0.1));
+				r_attributes->set_dof_blur_amount(CLAMP(0.1 * radius, 0.01, 0.5));
+				UnityImportReport::count(bokeh ? "converted:Volume Depth Of Field (Bokeh) -> far blur of the camera attributes (approximation)" : "converted:Volume Depth Of Field (Gaussian) -> far blur of the camera attributes");
+				applied++;
+			}
+		} else if (name == "MotionBlur" || name == "LensDistortion" || name == "PaniniProjection" || name == "WhiteBalance" || name == "LiftGammaGain" || name == "ChannelMixer" || name == "ColorCurves" || name == "SplitToning" || name == "ShadowsMidtonesHighlights" || name == "ColorLookup" || name == "ScreenSpaceLensFlare") {
 			UnityImportReport::count("component:Volume effect " + name + " (no Godot counterpart, not applied)");
 		}
 	}

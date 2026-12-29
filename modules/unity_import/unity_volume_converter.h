@@ -31,13 +31,17 @@
 #pragma once
 
 #include "core/string/ustring.h"
+#include "scene/resources/camera_attributes.h"
 #include "scene/resources/environment.h"
 
-// Volume profiles of Unity's Universal render pipeline as far as Godot's Environment has a counterpart: Bloom becomes glow,
-// Tonemapping the tone mapper, Color Adjustments exposure, contrast and saturation. The other effects (vignette, depth of field,
-// chromatic aberration, ...) have no counterpart and are counted in the import report.
+// Volume profiles of Unity's Universal render pipeline as far as Godot has a counterpart: Bloom becomes glow, Tonemapping the
+// tone mapper, Color Adjustments exposure, contrast and saturation, Depth of Field (Gaussian, Bokeh) the far blur of the camera
+// attributes, and Vignette, Chromatic Aberration and Film Grain the overrides of the post_process module (when that module is
+// built in; they go into a PostProcessProfile). The other effects have no counterpart and are counted in the import report.
 class UnityVolumeConverter {
 public:
-	// Applies one profile file ("*.asset" with a VolumeProfile) to the environment. Returns how many effects were applied.
-	static int apply_profile(const String &p_profile_path, const Ref<Environment> &p_env);
+	// Applies one profile file ("*.asset" with a VolumeProfile) to the environment. Depth of field goes into r_attributes (created
+	// when needed) and the post_process effects into r_post_profile (a PostProcessProfile, created on first use). Returns how many
+	// effects were applied.
+	static int apply_profile(const String &p_profile_path, const Ref<Environment> &p_env, Ref<CameraAttributesPractical> &r_attributes, Ref<Resource> &r_post_profile);
 };

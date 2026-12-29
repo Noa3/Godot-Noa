@@ -41,6 +41,7 @@
 #include "scene/gui/label.h"
 #include "scene/gui/option_button.h"
 #include "scene/main/canvas_layer.h"
+#include "scene/resources/camera_attributes.h"
 #include "tests/test_macros.h"
 
 namespace TestUnityUGUI {
@@ -291,7 +292,10 @@ TEST_CASE("[SceneTree][UnityUGUI] A global Volume applies bloom, tone mapper and
 			header + effect(1, "0b2db86121404754db890f4c8dfe81b2", "  threshold: {m_OverrideState: 1, m_Value: 1.1}\n  intensity: {m_OverrideState: 1, m_Value: 0.6}\n") +
 					effect(2, "97c23e3b12dc18c42a140437e53d3951", "  mode: {m_OverrideState: 1, m_Value: 2}\n") +
 					effect(3, "66f335fb1ffd8684294ad653bf1c7564", "  postExposure: {m_OverrideState: 1, m_Value: 1}\n  contrast: {m_OverrideState: 1, m_Value: 20}\n  saturation: {m_OverrideState: 0, m_Value: 50}\n") +
-					effect(4, "899c54efeace73346a0a16faa3afe726", "  intensity: {m_OverrideState: 1, m_Value: 0.4}\n"));
+					effect(4, "899c54efeace73346a0a16faa3afe726", "  intensity: {m_OverrideState: 1, m_Value: 0.4}\n  smoothness: {m_OverrideState: 1, m_Value: 0.5}\n  rounded: {m_OverrideState: 1, m_Value: 1}\n") +
+					effect(5, "81180773991d8724ab7f2d216912b564", "  intensity: {m_OverrideState: 1, m_Value: 0.3}\n") +
+					effect(6, "29fa0085f50d5e54f8144f766051a691", "  intensity: {m_OverrideState: 1, m_Value: 0.2}\n  type: {m_OverrideState: 1, m_Value: 4}\n") +
+					effect(7, "c01700fd266d6914ababb731e09af2eb", "  mode: {m_OverrideState: 1, m_Value: 1}\n  gaussianStart: {m_OverrideState: 1, m_Value: 20}\n  gaussianEnd: {m_OverrideState: 1, m_Value: 50}\n  gaussianMaxRadius: {m_OverrideState: 1, m_Value: 1.5}\n"));
 	TestUnity2D::write_text("user://unity_vol_test/Level.unity",
 			header + "--- !u!104 &2\nRenderSettings:\n  m_AmbientSkyColor: {r: 0.2, g: 0.2, b: 0.2, a: 1}\n" +
 					TestUnity2D::go_doc(10, "Post", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
@@ -315,7 +319,31 @@ TEST_CASE("[SceneTree][UnityUGUI] A global Volume applies bloom, tone mapper and
 	CHECK(env->get_adjustment_contrast() == doctest::Approx(1.2));
 	CHECK(env->get_adjustment_saturation() == doctest::Approx(1.0)); // Not overridden: untouched.
 	const String md = UnityImportReport::build_markdown(true);
-	CHECK(md.contains("Volume effect Vignette (no Godot counterpart"));
+	// Depth of field becomes the far blur of the camera attributes.
+	Ref<CameraAttributesPractical> attrs = Ref<CameraAttributesPractical>(we->get_camera_attributes());
+	REQUIRE(attrs.is_valid());
+	CHECK(attrs->is_dof_blur_far_enabled());
+	CHECK(attrs->get_dof_blur_far_distance() == doctest::Approx(20.0));
+	CHECK(attrs->get_dof_blur_far_transition() == doctest::Approx(30.0));
+	CHECK(attrs->get_dof_blur_amount() == doctest::Approx(0.15));
+	if (ClassDB::class_exists("PostProcessVolume3D")) {
+		// With the post_process module: vignette, chromatic aberration and film grain go into a PostProcessVolume3D.
+		Node *pv = root->find_child("PostProcessVolume", true, false);
+		REQUIRE(pv != nullptr);
+		Ref<Resource> profile = pv->get("profile");
+		REQUIRE(profile.is_valid());
+		Ref<Resource> vig = profile->call("get_override", "PostProcessVignette");
+		REQUIRE(vig.is_valid());
+		CHECK((float)vig->get("intensity") == doctest::Approx(0.4));
+		CHECK((float)vig->get("smoothness") == doctest::Approx(0.5));
+		CHECK((float)vig->get("roundness") == doctest::Approx(1.0));
+		Ref<Resource> grain = profile->call("get_override", "PostProcessFilmGrain");
+		REQUIRE(grain.is_valid());
+		CHECK((float)grain->get("size") == doctest::Approx(2.0));
+		CHECK(md.contains("Volume Vignette -> PostProcessVignette"));
+	} else {
+		CHECK(md.contains("Vignette (post_process module not built in"));
+	}
 	memdelete(root);
 	UnityProject::test_paths.clear();
 	UnityImportReport::reset_for_tests();

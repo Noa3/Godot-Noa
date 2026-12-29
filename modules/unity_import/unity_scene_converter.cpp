@@ -552,7 +552,24 @@ void UnitySceneConverter::_apply_volumes(Node *p_root) {
 			we->set_environment(env);
 			p_root->add_child(we, true);
 		}
-		UnityVolumeConverter::apply_profile(profile, we->get_environment());
+		Ref<CameraAttributesPractical> attrs = Ref<CameraAttributesPractical>(we->get_camera_attributes());
+		Ref<Resource> post;
+		UnityVolumeConverter::apply_profile(profile, we->get_environment(), attrs, post);
+		if (attrs.is_valid() && we->get_camera_attributes() != attrs) {
+			we->set_camera_attributes(attrs);
+		}
+		if (post.is_valid() && ClassDB::class_exists("PostProcessVolume3D")) {
+			// Vignette, chromatic aberration and film grain: one volume node per Unity volume, with its priority and weight.
+			Node3D *pv = Object::cast_to<Node3D>(ClassDB::instantiate("PostProcessVolume3D"));
+			if (pv) {
+				pv->set_name("PostProcessVolume");
+				pv->set("global", true);
+				pv->set("priority", v.get("priority", 0.0));
+				pv->set("weight", v.get("weight", 1.0));
+				pv->set("profile", post);
+				p_root->add_child(pv, true);
+			}
+		}
 	}
 }
 

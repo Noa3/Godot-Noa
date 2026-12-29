@@ -5851,7 +5851,9 @@ RID RenderingDevice::raytracing_pipeline_create(Span<PipelineShader> p_raygen_sh
 		_THREAD_SAFE_METHOD_
 
 		if (pipeline_cache_enabled) {
-			update_pipeline_cache();
+			// A ray tracing pipeline is expensive and built rarely: save its driver cache now (in the background),
+			// not only at a clean exit, so the next start can skip the driver compile.
+			update_pipeline_cache(false, true);
 		}
 
 		id = raytracing_pipeline_owner.make_rid(pipeline);
@@ -9565,7 +9567,7 @@ Vector<uint8_t> RenderingDevice::_load_pipeline_cache() {
 	}
 }
 
-void RenderingDevice::update_pipeline_cache(bool p_closing) {
+void RenderingDevice::update_pipeline_cache(bool p_closing, bool p_force) {
 	ERR_FAIL_COND(!pipeline_cache_enabled);
 
 	_THREAD_SAFE_METHOD_
@@ -9600,7 +9602,7 @@ void RenderingDevice::update_pipeline_cache(bool p_closing) {
 
 		bool must_save = false;
 
-		if (p_closing) {
+		if (p_closing || p_force) {
 			must_save = difference > 0;
 		} else {
 			float save_interval = GLOBAL_GET("rendering/rendering_device/pipeline_cache/save_chunk_size_mb");

@@ -1,8 +1,10 @@
 #!/bin/bash
 # Builds the NVIDIA DLSS package and checks it on a machine with an NVIDIA RTX GPU: Super Resolution, then Ray Reconstruction.
-# Usage: tools/godot-noa/dlss_package_check.sh <godot-noa-editor> --accept-nvidia-license [--skip-build]
+# Usage: tools/godot-noa/dlss_package_check.sh <godot-noa-editor> --accept-nvidia-license [--skip-build] [--dev-runtime] [--validation]
 #   --accept-nvidia-license  you accept https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt (build.py downloads NVIDIA's SDK, ~700 MB)
 #   --skip-build             reuse the package from an earlier run
+#   --dev-runtime            install NVIDIA's development runtime libraries (more logging, a debug overlay on Ctrl+Alt+F12). Test only.
+#   --validation             run with the Vulkan validation layers (needs them installed, for example vulkan-validation-layers)
 # Needs: git, python3, scons, a C++ compiler, network access to github.com, a Vulkan driver of an NVIDIA RTX GPU, a display.
 # Everything goes to packages/nvidia-dlss/build/pc_test (ignored by git); nothing of NVIDIA's is committed.
 # Phases: sr (1080p, all scales), presets (which DLSS model presets give a picture), rr (path tracing with Ray Reconstruction).
@@ -12,10 +14,14 @@ GODOT="$(realpath "$1")"
 shift
 ACCEPT=""
 BUILD=1
+DEV=""
+VALIDATION=""
 for a in "$@"; do
 	case "$a" in
 		--accept-nvidia-license) ACCEPT="--accept-nvidia-license" ;;
 		--skip-build) BUILD=0 ;;
+		--dev-runtime) DEV="--dev-runtime" ;;
+		--validation) VALIDATION="--gpu-validation" ;;
 	esac
 done
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -24,7 +30,7 @@ WORK="$(realpath -m "$PKG/build/pc_test")"
 OUT="$WORK/out"
 mkdir -p "$WORK" "$OUT"
 
-write_project() { # raytracing enabled? (the renderer only has the path tracer when it is)
+write_project() { # raytracing enabled? (the renderer only has the path tracer when it is). Ray Reconstruction is off by default in the package: the rr phase switches it on.
 	cat > "$WORK/project.godot" <<PROJ
 config_version=5
 
@@ -40,12 +46,14 @@ renderer/rendering_method="forward_plus"
 raytracing/enabled=$1
 scaling_3d/plugin="dlss"
 scaling_3d/dlss/log_level=1
+scaling_3d/dlss/ray_reconstruction=$1
+scaling_3d/debug/dump_plugin_inputs_readable=$1
 PROJ
 }
 cp "$HERE/dlss_package_check.gd" "$WORK/check.gd"
 
 if [ "$BUILD" = 1 ]; then
-	python3 "$PKG/build.py" --godot "$GODOT" $ACCEPT --install "$WORK" 2>&1 | tee "$OUT/build.log" | tail -15
+	python3 "$PKG/build.py" --godot "$GODOT" $ACCEPT $DEV --install "$WORK" 2>&1 | tee "$OUT/build.log" | tail -15
 	[ "${PIPESTATUS[0]}" = 0 ] || { echo "RESULT FAIL: the package did not build (see $OUT/build.log)"; exit 1; }
 fi
 mkdir -p "$WORK/.godot"
@@ -58,11 +66,15 @@ for phase in sr presets rr; do
 	log="$OUT/$phase.log"
 	echo "=== phase $phase (log: $log)"
 	[ "$phase" = rr ] && write_project true || write_project false
-	PHASE=$phase OUT_DIR="$OUT" "$GODOT" --rendering-driver vulkan --path "$WORK" -s res://check.gd > "$log" 2>&1
-	grep -E "^(registry|---|CHECK|INFO|MAD|RESULT|DLSS package|Look at)" "$log"
+	PHASE=$phase OUT_DIR="$OUT" "$GODOT" --rendering-driver vulkan $VALIDATION --path "$WORK" -s res://check.gd > "$log" 2>&1
+	grep -E "^(registry|---|CHECK|INFO|MAD|RESULT|DLSS package|Look at|UPSCALER DUMP|The inputs)" "$log"
 	grep "^NGX:" "$log" > "$OUT/ngx_$phase.log"
 	echo "--- NGX log lines about problems (all NGX lines are in $OUT/ngx_$phase.log):"
 	grep -i -E "error|fail|warn|invalid|unsupported" "$OUT/ngx_$phase.log" | sort | uniq -c | sort -rn | head -20
+	if [ -n "$VALIDATION" ]; then
+		echo "--- Vulkan validation messages (first 30 distinct):"
+		grep -i -E "validation|VUID" "$log" | sort | uniq -c | sort -rn | head -30
+	fi
 	echo "--- warnings and errors of the engine and the package:"
 	grep -E "^(WARNING|ERROR)" "$log" | sort | uniq -c | sort -rn | head -20
 	# The engine falls back to FSR 2 with this warning when the package does not run: always a failure here.

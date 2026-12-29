@@ -1633,6 +1633,17 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
 			}
 			upscaler_registry->set_enabled_vulkan_features(enabled_package_features);
 		}
+		if (upscaler_registry) {
+			PackedStringArray instance_extensions;
+			for (const String &extension_name : context_driver->enabled_instance_extensions_get()) {
+				instance_extensions.push_back(extension_name);
+			}
+			PackedStringArray device_extensions;
+			for (const CharString &extension_name : enabled_device_extension_names) {
+				device_extensions.push_back(String::utf8(extension_name.get_data()));
+			}
+			upscaler_registry->set_enabled_vulkan_extensions(instance_extensions, device_extensions);
+		}
 	}
 
 	VkPhysicalDeviceVulkan11Features vulkan_1_1_features = {};

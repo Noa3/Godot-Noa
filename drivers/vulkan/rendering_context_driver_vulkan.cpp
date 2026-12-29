@@ -1119,6 +1119,14 @@ VkInstance RenderingContextDriverVulkan::instance_get() const {
 	return instance;
 }
 
+Vector<String> RenderingContextDriverVulkan::enabled_instance_extensions_get() const {
+	Vector<String> ret;
+	for (const CharString &extension_name : enabled_instance_extension_names) {
+		ret.push_back(String::utf8(extension_name.get_data()));
+	}
+	return ret;
+}
+
 VkPhysicalDevice RenderingContextDriverVulkan::physical_device_get(uint32_t p_device_index) const {
 	DEV_ASSERT(p_device_index < physical_devices.size());
 	return physical_devices[p_device_index];

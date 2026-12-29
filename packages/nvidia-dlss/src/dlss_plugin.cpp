@@ -74,6 +74,14 @@ const char *SETTING_PRESET = "rendering/scaling_3d/dlss/render_preset";
 const char *SETTING_RR_PRESET = "rendering/scaling_3d/dlss/rr_render_preset";
 // 0 = off, 1 = NGX's log lines go to the console, 2 = verbose. Read when the game starts.
 const char *SETTING_LOG_LEVEL = "rendering/scaling_3d/dlss/log_level";
+// Ray Reconstruction is off until it is shown to work on real hardware (the first RTX 5090 run gave a black picture).
+// Set this to true to try it.
+const char *SETTING_RAY_RECONSTRUCTION = "rendering/scaling_3d/dlss/ray_reconstruction";
+
+bool ray_reconstruction_enabled() {
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	return ps && ps->has_setting(SETTING_RAY_RECONSTRUCTION) && bool(ps->get_setting(SETTING_RAY_RECONSTRUCTION));
+}
 
 // The value NGX takes for a preset letter: A is 1 ... K is 11. 0 is "let NGX choose".
 int preset_from_setting(const char *p_setting, const char *p_default) {
@@ -231,6 +239,34 @@ const NVSDK_NGX_PerfQuality_Value PRESETS[] = {
 	NVSDK_NGX_PerfQuality_Value_DLAA,
 };
 
+// The render sizes DLSS wants for one quality mode. Super Resolution allows a range around the optimal size, Ray
+// Reconstruction does not (no dynamic resolution), and both want the optimal size exactly when the feature is created.
+NVSDK_NGX_Result get_optimal_settings(bool p_rr, NVSDK_NGX_Parameter *p_capabilities, unsigned int p_width, unsigned int p_height, NVSDK_NGX_PerfQuality_Value p_preset, unsigned int &r_opt_w, unsigned int &r_opt_h, unsigned int &r_max_w, unsigned int &r_max_h, unsigned int &r_min_w, unsigned int &r_min_h) {
+	float sharpness = 0.0f;
+	if (!p_rr) {
+		return NGX_DLSS_GET_OPTIMAL_SETTINGS(p_capabilities, p_width, p_height, p_preset, &r_opt_w, &r_opt_h, &r_max_w, &r_max_h, &r_min_w, &r_min_h, &sharpness);
+	}
+	// NVIDIA's helper for this lives in headers that need Direct3D or CUDA; this is the same code.
+	void *callback = nullptr;
+	NVSDK_NGX_Parameter_GetVoidPointer(p_capabilities, NVSDK_NGX_Parameter_DLSSDOptimalSettingsCallback, &callback);
+	if (!callback) {
+		return NVSDK_NGX_Result_FAIL_OutOfDate;
+	}
+	NVSDK_NGX_Parameter_SetUI(p_capabilities, NVSDK_NGX_Parameter_Width, p_width);
+	NVSDK_NGX_Parameter_SetUI(p_capabilities, NVSDK_NGX_Parameter_Height, p_height);
+	NVSDK_NGX_Parameter_SetI(p_capabilities, NVSDK_NGX_Parameter_PerfQualityValue, p_preset);
+	NVSDK_NGX_Parameter_SetI(p_capabilities, NVSDK_NGX_Parameter_RTXValue, false);
+	NVSDK_NGX_Result res = ((PFN_NVSDK_NGX_DLSS_GetOptimalSettingsCallback)callback)(p_capabilities);
+	if (NVSDK_NGX_FAILED(res)) {
+		return res;
+	}
+	NVSDK_NGX_Parameter_GetUI(p_capabilities, NVSDK_NGX_Parameter_OutWidth, &r_opt_w);
+	NVSDK_NGX_Parameter_GetUI(p_capabilities, NVSDK_NGX_Parameter_OutHeight, &r_opt_h);
+	r_max_w = r_min_w = r_opt_w;
+	r_max_h = r_min_h = r_opt_h;
+	return res;
+}
+
 } // namespace
 
 DLSSPlugin::~DLSSPlugin() {
@@ -246,7 +282,7 @@ String DLSSPlugin::_get_display_name() const {
 }
 
 int32_t DLSSPlugin::_get_features() const {
-	return FEATURE_UPSCALING | (rr_available ? FEATURE_RAY_RECONSTRUCTION : 0);
+	return FEATURE_UPSCALING | (rr_available && ray_reconstruction_enabled() ? FEATURE_RAY_RECONSTRUCTION : 0);
 }
 
 String DLSSPlugin::_get_license_url() const {
@@ -323,6 +359,39 @@ bool DLSSPlugin::_initialize(const Dictionary &p_device_info) {
 	int64_t physical_device = p_device_info.get("physical_device", 0);
 	if (!vk_instance || !vk_device || !physical_device) {
 		return false;
+	}
+
+	// Everything NGX asked for must have been enabled when the instance and the device were created. Missing ones
+	// are the first thing to look at when a feature is created but gives no picture.
+	{
+		ProjectSettings *ps = ProjectSettings::get_singleton();
+		const bool verbose = ps && ps->has_setting(SETTING_LOG_LEVEL) && (int)ps->get_setting(SETTING_LOG_LEVEL) > 0;
+		if (p_device_info.has("enabled_instance_extensions") && p_device_info.has("enabled_device_extensions")) {
+			PackedStringArray enabled_instance = p_device_info["enabled_instance_extensions"];
+			PackedStringArray enabled_device = p_device_info["enabled_device_extensions"];
+			PackedStringArray wanted_instance = _get_vulkan_instance_extensions();
+			PackedStringArray wanted_device = _get_vulkan_device_extensions(vk_instance, physical_device);
+			PackedStringArray missing;
+			for (const String &name : wanted_instance) {
+				if (!enabled_instance.has(name)) {
+					missing.push_back("instance " + name);
+				}
+			}
+			for (const String &name : wanted_device) {
+				if (!enabled_device.has(name)) {
+					missing.push_back("device " + name);
+				}
+			}
+			if (!missing.is_empty()) {
+				UtilityFunctions::print("DLSS package: NGX asked for Vulkan extensions that are not enabled: ", missing);
+			}
+			if (verbose) {
+				UtilityFunctions::print("DLSS package: NGX asked for the instance extensions ", wanted_instance, " and the device extensions ", wanted_device, ".");
+				UtilityFunctions::print("DLSS package: enabled device features of packages: ", p_device_info.get("enabled_features", PackedStringArray()), ", ", enabled_device.size(), " device and ", enabled_instance.size(), " instance extensions in total.");
+			}
+		} else if (verbose) {
+			UtilityFunctions::print("DLSS package: this engine does not report its enabled Vulkan extensions.");
+		}
 	}
 
 	NGXSetup setup;
@@ -415,21 +484,19 @@ Vector2i DLSSPlugin::_get_render_size(const Vector2i &p_target_size, float p_sca
 		return wanted;
 	}
 
-	// DLSS supports a set of quality presets and, for newer versions, a range around each of them. Take the preset
-	// whose range contains the wanted size, or the preset whose optimal size is closest.
+	// DLSS wants exactly the optimal size of one of its quality modes when the feature is created, and Ray
+	// Reconstruction has no dynamic resolution at all. So the scale is rounded to the mode whose optimal size is
+	// closest, never anything in between. (Super Resolution alone would accept a range around the optimal size.)
+	const bool rr = rr_available && ray_reconstruction_enabled();
 	Vector2i best = wanted;
 	int64_t best_distance = INT64_MAX;
 	for (NVSDK_NGX_PerfQuality_Value preset : PRESETS) {
 		unsigned int opt_w = 0, opt_h = 0, max_w = 0, max_h = 0, min_w = 0, min_h = 0;
-		float sharpness = 0.0f;
-		NVSDK_NGX_Result res = NGX_DLSS_GET_OPTIMAL_SETTINGS(capabilities, p_target_size.x, p_target_size.y, preset, &opt_w, &opt_h, &max_w, &max_h, &min_w, &min_h, &sharpness);
+		NVSDK_NGX_Result res = get_optimal_settings(rr, capabilities, p_target_size.x, p_target_size.y, preset, opt_w, opt_h, max_w, max_h, min_w, min_h);
 		if (NVSDK_NGX_FAILED(res) || opt_w == 0 || opt_h == 0) {
 			continue;
 		}
 		Vector2i candidate((int)opt_w, (int)opt_h);
-		if (min_w < max_w && min_h < max_h && (int)min_w <= wanted.x && wanted.x <= (int)max_w && (int)min_h <= wanted.y && wanted.y <= (int)max_h) {
-			return wanted;
-		}
 		int64_t distance = std::abs((int64_t)candidate.x - wanted.x) + std::abs((int64_t)candidate.y - wanted.y);
 		if (distance < best_distance) {
 			best_distance = distance;
@@ -447,18 +514,28 @@ int64_t DLSSPlugin::_create_context(const Dictionary &p_info) {
 	ERR_FAIL_COND_V(render_size.x <= 0 || render_size.y <= 0 || target_size.x <= 0 || target_size.y <= 0, 0);
 
 	// Pick the preset DLSS has to be told about: the one whose optimal render size is closest to ours.
+	const bool rr = rr_available && ray_reconstruction_enabled();
 	int64_t best_distance = INT64_MAX;
 	NVSDK_NGX_PerfQuality_Value quality = NVSDK_NGX_PerfQuality_Value_Balanced;
 	for (NVSDK_NGX_PerfQuality_Value preset : PRESETS) {
 		unsigned int opt_w = 0, opt_h = 0, max_w = 0, max_h = 0, min_w = 0, min_h = 0;
-		float sharpness = 0.0f;
-		if (NVSDK_NGX_FAILED(NGX_DLSS_GET_OPTIMAL_SETTINGS(capabilities, target_size.x, target_size.y, preset, &opt_w, &opt_h, &max_w, &max_h, &min_w, &min_h, &sharpness)) || opt_w == 0) {
+		if (NVSDK_NGX_FAILED(get_optimal_settings(rr, capabilities, target_size.x, target_size.y, preset, opt_w, opt_h, max_w, max_h, min_w, min_h)) || opt_w == 0) {
 			continue;
 		}
 		int64_t distance = std::abs((int64_t)opt_w - render_size.x) + std::abs((int64_t)opt_h - render_size.y);
 		if (distance < best_distance) {
 			best_distance = distance;
 			quality = preset;
+		}
+	}
+	if (best_distance != 0) {
+		UtilityFunctions::print("DLSS package: the render size ", render_size.x, "x", render_size.y, " is not the optimal size of any DLSS quality mode (closest is off by ", String::num_int64(best_distance), " pixels); DLSS may give a wrong picture.");
+	}
+	if (rr_available) {
+		// Both libraries should agree on the sizes; print it when they do not.
+		unsigned int sr_w = 0, sr_h = 0, rr_w = 0, rr_h = 0, dummy_a = 0, dummy_b = 0, dummy_c = 0, dummy_d = 0;
+		if (!NVSDK_NGX_FAILED(get_optimal_settings(false, capabilities, target_size.x, target_size.y, quality, sr_w, sr_h, dummy_a, dummy_b, dummy_c, dummy_d)) && !NVSDK_NGX_FAILED(get_optimal_settings(true, capabilities, target_size.x, target_size.y, quality, rr_w, rr_h, dummy_a, dummy_b, dummy_c, dummy_d)) && (sr_w != rr_w || sr_h != rr_h)) {
+			UtilityFunctions::print("DLSS package: the optimal size of quality mode ", (int)quality, " is ", String::num_int64(sr_w), "x", String::num_int64(sr_h), " for Super Resolution and ", String::num_int64(rr_w), "x", String::num_int64(rr_h), " for Ray Reconstruction.");
 		}
 	}
 

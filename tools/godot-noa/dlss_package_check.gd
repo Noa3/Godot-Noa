@@ -9,7 +9,9 @@
 #          0.5, 0.58, 0.67, 0.77 and 1.0 (all NGX quality modes), a moving camera, DLSS -> FSR 2 -> DLSS, and a window resize.
 # presets: DLSS Super Resolution at 0.5 and 0.33 with every model preset (default, J, K, L, M): which ones give a picture.
 # rr:      the same scene with path tracing: built-in denoiser at native size, DLSS Super Resolution with the built-in
-#          denoiser, then Ray Reconstruction at 0.5, 0.67 and 1.0, and at 0.67 with every Ray Reconstruction preset.
+#          denoiser, then Ray Reconstruction (switched on for this test) at 0.5, 0.67 and 1.0, and at 0.67 with every Ray
+#          Reconstruction preset. Also writes every input of the upscaler as a picture, with its value ranges in the log
+#          ("UPSCALER DUMP ..."): during Super Resolution and during Ray Reconstruction.
 extends SceneTree
 
 const STAGE_FRAMES := 45 # temporal upscalers need a few frames to converge
@@ -54,8 +56,8 @@ func _initialize() -> void:
 		RenderingServer.set_raytracing_mode(2) # path tracing
 		stages = [
 			{"name": "pt_native", "mode": bilinear, "scale": 1.0, "denoiser": 2, "frames": PT_STAGE_FRAMES},
-			{"name": "pt_dlss_sr_067", "mode": plugin, "scale": 0.67, "denoiser": 2, "frames": PT_STAGE_FRAMES},
-			{"name": "pt_rr_067", "mode": plugin, "scale": 0.67, "denoiser": 1, "frames": PT_STAGE_FRAMES},
+			{"name": "pt_dlss_sr_067", "mode": plugin, "scale": 0.67, "denoiser": 2, "frames": PT_STAGE_FRAMES, "dump": 1},
+			{"name": "pt_rr_067", "mode": plugin, "scale": 0.67, "denoiser": 1, "frames": PT_STAGE_FRAMES, "dump": 2},
 			{"name": "pt_rr_050", "mode": plugin, "scale": 0.5, "denoiser": 1, "frames": PT_STAGE_FRAMES},
 			{"name": "pt_rr_100", "mode": plugin, "scale": 1.0, "denoiser": 1, "frames": PT_STAGE_FRAMES},
 		]
@@ -170,9 +172,15 @@ func _mad(a: Image, b: Image) -> float:
 	return sum / maxf(n, 1)
 
 func _process(_delta: float) -> bool:
+	if stages.is_empty():
+		return false # stopped in _initialize
 	frame += 1
 	if stage >= 0 and stages[stage].get("move", false):
 		cam.position.x = sin(float(frame - stage_start) / 30.0) * 1.5 # fixed step, independent of the frame rate
+	if stage >= 0 and stages[stage].has("dump") and frame - stage_start == int(stages[stage].get("frames", PT_STAGE_FRAMES)) - 10:
+		# Ten frames before the end: the picture has settled. A new number asks the engine to write the inputs of the next frame.
+		ProjectSettings.set_setting("rendering/scaling_3d/debug/dump_plugin_inputs_path", out_dir)
+		ProjectSettings.set_setting("rendering/scaling_3d/debug/dump_plugin_inputs", int(stages[stage]["dump"]))
 	if stage < 0 or frame - stage_start >= int(stages[stage].get("frames", PT_STAGE_FRAMES if phase == "rr" else STAGE_FRAMES)):
 		if stage >= 0:
 			_finish_stage()
@@ -254,6 +262,7 @@ func _summary() -> void:
 		var d := _mad(images["pt_rr_067"], images["pt_dlss_sr_067"])
 		_check("Ray Reconstruction differs from DLSS Super Resolution with the built-in denoiser", d > 0.0005, "> 0.0005", "%.4f" % d)
 		print("Look at pt_native.png, pt_rr_067.png and pt_dlss_sr_067.png: Ray Reconstruction should be as clean as pt_native or cleaner, with sharp texture and no smear.")
+		print("The inputs of DLSS are in 1_*.png (Super Resolution) and 2_*.png (Ray Reconstruction); their ranges are in the UPSCALER DUMP lines of the log.")
 		for st in stages:
 			if st.has("rr_preset"):
 				print("INFO Ray Reconstruction preset ", st["rr_preset"], ": ", "picture" if lums[st["name"]] > 0.03 else "BLACK", " (lum %.3f)" % lums[st["name"]])

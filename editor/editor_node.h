@@ -90,6 +90,7 @@ class EditorFileDialog;
 class EditorIconManager;
 class EditorFolding;
 class EditorLayoutsDialog;
+class NoaLayoutMenu;
 class EditorLog;
 class EditorMainScreen;
 class EditorNativeShaderSourceVisualizer;
@@ -272,6 +273,7 @@ public:
 private:
 	friend class EditorSceneRecovery;
 	friend class EditorSceneTabs;
+	friend class NoaLayoutMenu;
 
 	enum {
 		MAX_INIT_CALLBACKS = 128,
@@ -742,6 +744,8 @@ private:
 
 	void _update_layouts_menu();
 	void _layout_menu_option(int p_id);
+	void _load_named_layout(const String &p_name);
+	NoaLayoutMenu *noa_layout_menu = nullptr; // Unity UI mode only.
 
 	void _update_addon_config();
 

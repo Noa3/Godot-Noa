@@ -2080,8 +2080,13 @@ static bool _set_field_path(Dictionary &r_fields, const String &p_path, const Va
 				if (last) {
 					a[st.index] = p_value;
 				} else {
+					const bool next_is_list = p_steps[p_at + 1].is_index || p_steps[p_at + 1].is_size;
+					// A list of lists (collider paths): the element is a list when the next step indexes it.
+					if (elem.get_type() == Variant::DICTIONARY && Dictionary(elem).is_empty() && next_is_list) {
+						elem = Array();
+					}
 					if (elem.get_type() != Variant::DICTIONARY && elem.get_type() != Variant::ARRAY) {
-						elem = Dictionary();
+						elem = next_is_list ? Variant(Array()) : Variant(Dictionary());
 					}
 					if (!write(elem, p_steps, p_at + 1, p_value)) {
 						return false;
@@ -2233,9 +2238,9 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 					// Entries after the size that the instance set are leftovers of a longer list: they do not grow it.
 					const int arr_at = prop.find(".Array.");
 					if (arr_at >= 0) {
-						const String list_path = prop.left(arr_at);
+						const String list_path = itos(target) + ":" + prop.left(arr_at); // Per component: many tilemaps use the same path.
 						if (prop.ends_with(".Array.size")) {
-							list_sizes[prop.left(prop.length() - 11)] = (int)UnityYAML::to_int(value, 0);
+							list_sizes[itos(target) + ":" + prop.left(prop.length() - 11)] = (int)UnityYAML::to_int(value, 0);
 						} else if (prop.substr(arr_at).begins_with(".Array.data[") && list_sizes.has(list_path)) {
 							const int idx = prop.substr(arr_at + 12).to_int();
 							if (idx >= list_sizes[list_path]) {

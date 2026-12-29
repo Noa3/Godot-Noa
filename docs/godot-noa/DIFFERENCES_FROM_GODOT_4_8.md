@@ -397,6 +397,16 @@ A tenth tested bundle (#874; Linux PC suite 2660/2660, particles, small object c
 - **Unity import.** `LifecycleManagement`, Burst and NUnit scripts (#843), Input System game pads and the Newtonsoft package (#844), Volume, URP Light2D, CommandBuffer, AssetBundle and more (#845), class names in the report, zero scale and flipped tiles (#847).
 - **Builds and tests.** A build with `module_visual_shader_enabled=no` links again (#842), the `turn_match` tests bind to 127.0.0.1 (#848).
 
+## Merged on 2026-12-29 (test bundles 75 and 76)
+
+An eleventh tested bundle (#884; Linux PC suite 2668/2668, Unity import, auto exposure, DLSS settings, C# web export and export order checked on the PC; cloud mono build, JustAMCP tests, `template_release` and single compilation unit build also passed). Windows builds with MinGW and `d3d12=yes` and the slim Forward+ export without BBLight were not part of it; both are fixed in the next bundle.
+
+- **Unity import.** Further Unity APIs and import fixes (#849, #854, #858, #859, #862, #864, #865, #866, #870), including Unity-style script and asset handling for imported projects.
+- **Slim exports.** Slimmer export templates (#861). The slim 3D export in Forward+ without BBLight fails at run time in this build (older than this bundle); the fix comes in the next bundle. Mobile and Compatibility were fine.
+- **Loading.** Parallel scene loading (#867) is **off by default**, also for new projects, because it can hang when switched on; the hang fix is in the next bundle.
+- **C# web export.** The mono runtime is chosen per platform again (#823); the C# web export still needs a recheck on a real browser.
+- **Auto exposure.** Existing projects keep auto exposure off (#865); only new projects get the new default.
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

@@ -78,4 +78,20 @@ TEST_CASE("[UnityImportReport] ordinary projects are left alone") {
 	CHECK_FALSE(UnityImportReport::is_active());
 }
 
+TEST_CASE("[UnityImportReport] converted components are listed with their node class and do not count as losses") {
+	UnityImportReport::reset_for_tests();
+	UnityImportReport::begin_file("res://A.unity");
+	UnityImportReport::count("converted:Mesh -> MeshInstance3D", 3);
+	UnityImportReport::end_file();
+	UnityImportReport::begin_file("res://B.unity");
+	UnityImportReport::count("converted:Mesh -> MeshInstance3D");
+	UnityImportReport::count("component:Terrain");
+	UnityImportReport::end_file();
+	const String md = UnityImportReport::build_markdown(true);
+	CHECK(md.contains("1 files had something that was not taken over"));
+	CHECK(md.contains("Unity components and the Godot node class they became"));
+	CHECK(md.contains("| 4 | 2 | Mesh -> MeshInstance3D |"));
+	UnityImportReport::reset_for_tests();
+}
+
 } // namespace TestUnityReport

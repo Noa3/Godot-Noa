@@ -470,13 +470,30 @@ Ref<Texture2D> EditorExportPlatformWeb::get_logo() const {
 	return logo;
 }
 
+#ifdef MODULE_MONO_ENABLED
+// Godot-Noa: The .NET editor can export to Web, as long as the project itself has no C#.
+// A project counts as C# project when it has a C# project or solution file in its root folder. (The .NET editor sets
+// "dotnet/project/assembly_name" for every project it opens, so that setting says nothing.)
+static bool _project_uses_csharp() {
+	for (const String &file : DirAccess::get_files_at("res://")) {
+		const String ext = file.get_extension().to_lower();
+		if (ext == "sln" || ext == "slnx" || ext == "csproj") {
+			return true;
+		}
+	}
+	return false;
+}
+#endif // MODULE_MONO_ENABLED
+
 bool EditorExportPlatformWeb::has_valid_export_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug) const {
 #ifdef MODULE_MONO_ENABLED
-	// Don't check for additional errors, as this particular error cannot be resolved.
-	r_error += TTR("Exporting to Web is currently not supported in Godot 4 when using C#/.NET. Use Godot 3 to target Web with C#/Mono instead.") + "\n";
-	r_error += TTR("If this project does not use C#, use a non-C# editor build to export the project.") + "\n";
-	return false;
-#else
+	if (_project_uses_csharp()) {
+		// Don't check for additional errors, as this particular error cannot be resolved.
+		r_error += TTR("Exporting to Web is currently not supported when the project uses C#/.NET.") + "\n";
+		r_error += TTR("A project without C# can be exported to Web from this editor. The Web export template does not contain the .NET runtime.") + "\n";
+		return false;
+	}
+#endif // MODULE_MONO_ENABLED
 
 	String err;
 	bool valid = false;
@@ -508,7 +525,6 @@ bool EditorExportPlatformWeb::has_valid_export_configuration(const Ref<EditorExp
 	}
 
 	return valid;
-#endif // !MODULE_MONO_ENABLED
 }
 
 bool EditorExportPlatformWeb::has_valid_project_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error) const {

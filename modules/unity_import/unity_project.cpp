@@ -281,6 +281,8 @@ bool UnityProject::setup_csharp(const String &p_dir, const String &p_project_nam
 																	"    <Nullable>disable</Nullable>\n"
 																	"    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>\n"
 																	"    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>\n"
+																	"    <!-- BinaryFormatter and friends are obsolete in .NET 10 (SYSLIB0011); Unity code still uses them. -->\n"
+																	"    <NoWarn>$(NoWarn);SYSLIB0011;SYSLIB0050;SYSLIB0051;CS0618;CS0649;CS0169;CS0414</NoWarn>\n"
 																	"    <DefineConstants>$(DefineConstants);" +
 					define_constants(UnityYAML::parse_map_file(p_dir.path_join("ProjectSettings/ProjectVersion.txt")).get("m_EditorVersion", "")) + "</DefineConstants>\n"
 																																					"    <AssemblyName>" +

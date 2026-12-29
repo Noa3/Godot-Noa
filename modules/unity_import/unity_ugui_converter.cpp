@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  unity_ugui_converter.cpp                                                */
+/*  unity_ugui_converter.cpp                                              */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -796,6 +796,14 @@ UnityUGUIConverter::Kind UnityUGUIConverter::kind_of(const UnityYAML::Document &
 	}
 	if (d.has("m_Content") || d.has("m_ChildAlignment") || d.has("m_Spacing") || d.has("m_CellSize") || d.has("m_Options")) {
 		return UNSUPPORTED;
+	}
+	// More scripts of the uGUI and TextMesh Pro packages (Unity 6 keeps them in the package cache, so their GUIDs are not in
+	// Assets). They are recognised by their fields, like the ones above, so they are not reported as missing scripts.
+	if (d.has("m_EffectColor") || d.has("m_AspectMode") || d.has("m_Delegates")) {
+		return UNSUPPORTED; // Outline, Shadow, AspectRatioFitter, EventTrigger: not converted, counted in the report.
+	}
+	if (d.has("m_AllowSwitchOff") || (d.has("m_fontAsset") && !d.has("m_text")) || d.has("m_ParentTMPText")) {
+		return IGNORED; // ToggleGroup, TMP sub meshes.
 	}
 	return NONE;
 }

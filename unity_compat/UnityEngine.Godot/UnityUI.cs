@@ -21,7 +21,8 @@ namespace UnityEngine
     // The Control of a uGUI object. Values follow Unity's rules (y up); Godot stores anchors and offsets with y down.
     public class RectTransform : Transform
     {
-        Godot.Control C => (Godot.Control)gameObject.node;
+        Godot.Control detached;
+        Godot.Control C => gameObject.node as Godot.Control ?? (detached ??= new Godot.Control());
         Vector2 Pivot01 => new Vector2(C.PivotOffsetRatio.X, 1f - C.PivotOffsetRatio.Y);
 
         public Vector2 anchorMin
@@ -161,7 +162,7 @@ namespace UnityEngine.Events
 
 namespace UnityEngine.EventSystems
 {
-    public class PointerEventData
+    public class PointerEventData : BaseEventData
     {
         public enum InputButton { Left, Right, Middle }
         public Vector2 position { get; internal set; }
@@ -213,7 +214,7 @@ namespace UnityEngine.UI
             get => C != null && C.MouseFilter == Godot.Control.MouseFilterEnum.Stop;
             set { if (C != null) C.MouseFilter = value ? Godot.Control.MouseFilterEnum.Stop : Godot.Control.MouseFilterEnum.Ignore; }
         }
-        public RectTransform rectTransform => (RectTransform)gameObject.transform;
+        public RectTransform rectTransform => gameObject.RectTransformOrDetached();
         protected static Godot.Color G(Color c) => new Godot.Color(c.r, c.g, c.b, c.a);
         protected static Color U(Godot.Color c) => new Color(c.R, c.G, c.B, c.A);
     }

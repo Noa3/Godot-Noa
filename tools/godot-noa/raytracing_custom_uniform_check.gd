@@ -22,6 +22,8 @@ const SHADER_GLOBAL := "shader_type spatial; global uniform sampler2D late_tex; 
 const SHADER_EARLY := "shader_type spatial; global uniform sampler2D early_tex; void fragment() { ALBEDO = vec3(0.0); EMISSION = texture(early_tex, UV).rgb; }"
 
 var _frames := 0
+var _ready_streak := 0
+var _since_ready := 0
 var _early_texture: ImageTexture
 var _late_texture: ImageTexture
 var _cam: Camera3D
@@ -83,16 +85,23 @@ func _process(_d: float) -> bool:
 	if _frames == 0:
 		RenderingServer.set_raytracing_mode(2)
 	_frames += 1
-	if _frames < 6 or RenderingServer.get_rendering_not_ready_reasons() != 0 and _frames < 3000:
+	# Wait until rendering has been ready for 20 frames in a row (cold shader cache: seconds). Everything below is counted
+	# from that point; fixed frame numbers counted from the start would be skipped when compiling takes longer.
+	if RenderingServer.get_rendering_not_ready_reasons() != 0 and _frames < 6000:
+		_ready_streak = 0
 		return false
-	if _frames == 60:
+	_ready_streak += 1
+	if _ready_streak < 20:
+		return false
+	_since_ready += 1
+	if _since_ready == 10:
 		# Set only after the materials have been captured by ray tracing once.
 		var im := Image.create(4, 4, false, Image.FORMAT_RGBA8)
 		im.fill(Color(0, 0, 1))
 		_late_texture = ImageTexture.create_from_image(im)
 		RenderingServer.global_shader_parameter_set("late_tex", _late_texture)
 		return false
-	if _frames < 140:
+	if _since_ready < 90:
 		return false
 	var img := root.get_texture().get_image()
 	var ref := _pixel(img, -3.0)

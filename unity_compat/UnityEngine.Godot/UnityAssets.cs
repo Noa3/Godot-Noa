@@ -261,6 +261,17 @@ namespace UnityEngine
     // The Godot player (AudioStreamPlayer, 2D or 3D) on the object, or below it.
     public class AudioSource : Component
     {
+        UnityEngine.Audio.AudioMixerGroup outputGroup;
+        public UnityEngine.Audio.AudioMixerGroup outputAudioMixerGroup
+        {
+            get => outputGroup;
+            set
+            {
+                outputGroup = value;
+                if (Player != null && value != null && !string.IsNullOrEmpty(value.name)) Player.Set("bus", value.name);
+            }
+        }
+
         Godot.Node Player => gameObject.Node is Godot.AudioStreamPlayer || gameObject.Node is Godot.AudioStreamPlayer2D || gameObject.Node is Godot.AudioStreamPlayer3D
             ? gameObject.Node
             : gameObject.Node.GetChildren().FirstOrDefault(c => c is Godot.AudioStreamPlayer || c is Godot.AudioStreamPlayer2D || c is Godot.AudioStreamPlayer3D);

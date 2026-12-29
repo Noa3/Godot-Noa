@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  test_unity_ugui.h                                                       */
+/*  test_unity_ugui.h                                                     */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -220,6 +220,40 @@ TEST_CASE("[SceneTree][UnityUGUI] A scene with uGUI and a UI Toolkit UIDocument 
 		CHECK(found);
 	}
 	memdelete(root);
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] A native UIDocument (Unity 6) becomes a UIDocument, in a scene and inside a prefab instance") {
+	UnityImportReport::reset_for_tests();
+	UnityProject::test_paths["pppp"] = "user://unity_ui_test/Menu.prefab";
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	const String native_doc = "--- !u!1931382934 &32\nUIDocument:\n  m_ObjectHideFlags: 0\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_PanelSettings: {fileID: 11400000, guid: bbbb, type: 2}\n  m_ParentUI: {fileID: 0}\n  sourceAsset: {fileID: 9197481963319205126, guid: cccc, type: 3}\n  m_SortingOrder: 3\n";
+	TestUnity2D::write_text("user://unity_ui_test/Menu.prefab",
+			header + TestUnity2D::go_doc(30, "MenuDocument", "  - component: {fileID: 31}\n  - component: {fileID: 32}\n") +
+					TestUnity2D::transform_doc(31, 30, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") + native_doc);
+	TestUnity2D::write_text("user://unity_ui_test/Native.unity",
+			header + TestUnity2D::go_doc(30, "Direct", "  - component: {fileID: 31}\n  - component: {fileID: 32}\n") +
+					TestUnity2D::transform_doc(31, 30, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") + native_doc +
+					"--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications: []\n    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/Native.unity", warnings);
+	REQUIRE(root != nullptr);
+	if (ClassDB::can_instantiate("UIDocument")) {
+		int count = 0;
+		LocalVector<Node *> stack;
+		stack.push_back(root);
+		while (!stack.is_empty()) {
+			Node *n = stack[stack.size() - 1];
+			stack.resize(stack.size() - 1);
+			count += n->get_class() == "UIDocument" ? 1 : 0;
+			for (int i = 0; i < n->get_child_count(); i++) {
+				stack.push_back(n->get_child(i));
+			}
+		}
+		CHECK(count == 2); // One directly in the scene, one from the prefab instance.
+	}
+	memdelete(root);
+	UnityProject::test_paths.clear();
 }
 
 } // namespace TestUnityUGUI

@@ -1307,11 +1307,13 @@ GLSL_BUILDERS = {
         action=env.Run(glsl_builders.build_rd_headers),
         suffix="glsl.gen.h",
         src_suffix=".glsl",
+        source_scanner=glsl_builders.glsl_include_scanner,
     ),
     "GLSL_HEADER": env.Builder(
         action=env.Run(glsl_builders.build_raw_headers),
         suffix="glsl.gen.h",
         src_suffix=".glsl",
+        source_scanner=glsl_builders.glsl_include_scanner,
     ),
     "GLES3_GLSL": env.Builder(
         action=env.Run(gles3_builders.build_gles3_headers),

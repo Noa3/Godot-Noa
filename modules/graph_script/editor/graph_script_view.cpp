@@ -680,15 +680,35 @@ void GraphScriptView::_add_for_wire(int p_node, int p_port) {
 	GraphScriptNodes::collect_project(script_path, source_text, entries);
 
 	if (out.exec) {
-		// A flow wire: new statements go right behind this statement. (The first place of a
-		// branch is changed by connecting a statement to it.)
-		if (from.kind != GraphScriptNode::KIND_STATEMENT || out.name != "Next") {
-			_fail(TTR("To add a statement at the start of a branch, add it after another statement and connect it there."));
+		// A flow wire: new statements go where the output leads: right behind the statement,
+		// at the start of a branch, or into a new else.
+		if (from.kind == GraphScriptNode::KIND_VALUE) {
 			return;
 		}
+		GraphScriptNodes::collect_class_members(result.extends_class, String(), script_path, entries);
+		String title = TTR("Add after this Statement");
+		if (from.kind == GraphScriptNode::KIND_ENTRY) {
+			title = TTR("Add at the Start of the Function");
+		} else if (out.name != "Next" && out.name != "Done") {
+			bool has_statement = false;
+			for (const GraphScriptEdge &e : func->edges) {
+				has_statement = has_statement || (e.exec && e.from_node == p_node && e.from_port == p_port);
+			}
+			title = TTR("Add at the Start of this Branch");
+			if (!has_statement && out.name == "False" && from.title == "If") {
+				title = TTR("Add as Else Branch");
+				GraphScriptNodeEntry else_if;
+				else_if.name = TTR("Else If");
+				else_if.category = "Basics";
+				else_if.description = TTR("Adds an elif branch with a condition and a block below.");
+				else_if.code = "elif true:\n\tpass";
+				entries.push_back(else_if);
+			}
+		}
 		add_from_node = p_node;
+		add_from_port = p_port;
 		add_from_flow = true;
-		add_dialog->popup_entries(entries, TTR("Add after this Statement"));
+		add_dialog->popup_entries(entries, title);
 		return;
 	}
 
@@ -946,8 +966,10 @@ void GraphScriptView::_insert_code(const String &p_code) {
 		return;
 	}
 	const int from_wire = add_from_node;
+	const int from_port = add_from_port;
 	const bool from_flow = add_from_flow;
 	add_from_node = -1;
+	add_from_port = -1;
 	add_from_flow = false;
 	if (from_wire >= 0) {
 		// The menu was opened from a wire: that decides the place.
@@ -959,7 +981,9 @@ void GraphScriptView::_insert_code(const String &p_code) {
 	String error;
 
 	bool planned = false;
-	if (from_wire >= 0 && !from_flow) {
+	if (from_wire >= 0 && from_flow) {
+		planned = GraphScriptEdit::plan_insert_at_output(current, *func, from_wire, from_port, p_code, change, error);
+	} else if (from_wire >= 0) {
 		planned = GraphScriptEdit::plan_insert_for_value(current, *func, from_wire, p_code, change, error);
 	} else if (node && node->kind == GraphScriptNode::KIND_VALUE) {
 		_fail(TTR("Select a statement (or nothing, to add at the start of the function)."));
@@ -991,6 +1015,7 @@ void GraphScriptView::_add_pressed() {
 		return;
 	}
 	add_from_node = -1;
+	add_from_port = -1;
 	add_from_flow = false;
 	Vector<GraphScriptNodeEntry> entries = GraphScriptNodes::get_builtin_entries();
 	GraphScriptNodes::collect_project(script_path, source_text, entries);

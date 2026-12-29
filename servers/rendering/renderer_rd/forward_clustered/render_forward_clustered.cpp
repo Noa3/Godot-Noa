@@ -1836,7 +1836,7 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
 	}
 
 	if (render_gi) {
-		gi.process_gi(rb, p_normal_roughness_slices, p_voxel_gi_buffer_slices, p_render_data->environment, p_render_data->scene_data->view_count, p_render_data->scene_data->view_projection, p_render_data->scene_data->view_eye_offset, p_render_data->scene_data->cam_transform, *p_render_data->voxel_gi_instances);
+		gi.process_gi(rb, p_normal_roughness_slices, p_voxel_gi_buffer_slices, p_render_data->environment, p_render_data->scene_data->view_count, p_render_data->scene_data->view_projection, p_render_data->scene_data->view_eye_offset, p_render_data->scene_data->cam_transform, *p_render_data->voxel_gi_instances, translucent_ambient_enabled && global_surface_data.backlight_used);
 	}
 
 	if (render_shadows) {
@@ -4164,6 +4164,16 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 		u.append_id(texture);
 		uniforms.push_back(u);
 	}
+
+	if (translucent_ambient_enabled) {
+		// Godot-Noa: ambient light of the GI for the back of the surface (black when the pass did not run).
+		RD::Uniform u;
+		u.binding = 41;
+		u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+		RID texture = rb_data.is_valid() && rb->has_texture(RB_SCOPE_GI, RB_TEX_AMBIENT_BACK) ? rb->get_texture(RB_SCOPE_GI, RB_TEX_AMBIENT_BACK) : texture_storage->texture_rd_get_default(is_multiview ? RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_BLACK : RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
+		u.append_id(texture);
+		uniforms.push_back(u);
+	}
 	{
 		RD::Uniform u;
 		u.binding = 30;
@@ -4739,6 +4749,10 @@ void RenderForwardClustered::_geometry_instance_add_surface_with_material(Geomet
 	if (p_material->shader_data->uses_sss) {
 		flags |= GeometryInstanceSurfaceDataCache::FLAG_USES_SUBSURFACE_SCATTERING;
 		global_surface_data.sss_used = true;
+	}
+
+	if (p_material->shader_data->uses_backlight) {
+		global_surface_data.backlight_used = true;
 	}
 
 	if (p_material->shader_data->uses_screen_texture) {
@@ -5788,6 +5802,7 @@ void RenderForwardClustered::_update_shader_quality_settings() {
 
 RenderForwardClustered::RenderForwardClustered() {
 	singleton = this;
+	translucent_ambient_enabled = GLOBAL_GET("rendering/shading/translucent_ambient/enabled");
 
 	{
 		// Godot-Noa: starts with no proxies, see _update_sdf_proxy_buffer().

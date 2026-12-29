@@ -458,6 +458,9 @@ layout(set = 1, binding = 26) uniform texture2DArray normal_roughness_buffer;
 layout(set = 1, binding = 27) uniform texture2DArray ao_buffer;
 layout(set = 1, binding = 28) uniform texture2DArray ambient_buffer;
 layout(set = 1, binding = 29) uniform texture2DArray reflection_buffer;
+#ifdef TRANSLUCENT_AMBIENT
+layout(set = 1, binding = 41) uniform texture2DArray ambient_back_buffer;
+#endif
 #define multiviewSampler sampler2DArray
 #else // USE_MULTIVIEW
 layout(set = 1, binding = 24) uniform texture2D depth_buffer;
@@ -466,6 +469,9 @@ layout(set = 1, binding = 26) uniform texture2D normal_roughness_buffer;
 layout(set = 1, binding = 27) uniform texture2D ao_buffer;
 layout(set = 1, binding = 28) uniform texture2D ambient_buffer;
 layout(set = 1, binding = 29) uniform texture2D reflection_buffer;
+#ifdef TRANSLUCENT_AMBIENT
+layout(set = 1, binding = 41) uniform texture2D ambient_back_buffer;
+#endif
 #define multiviewSampler sampler2D
 #endif
 layout(set = 1, binding = 30) uniform texture2DArray sdfgi_lightprobe_texture;

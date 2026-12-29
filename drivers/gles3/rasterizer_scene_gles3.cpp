@@ -3285,7 +3285,7 @@ void RasterizerSceneGLES3::_group_elements_by_lightmap(RenderList &p_list) {
 		uint32_t run_end = run_start + 1;
 		bool any_lightmap = first->owner->uses_lightmap;
 		bool mixed = false;
-		const uint32_t first_id = first->owner->uses_lightmap ? first->owner->lightmap_instance.get_id() : 0;
+		const uint64_t first_id = first->owner->uses_lightmap ? first->owner->lightmap_instance.get_id() : 0;
 		while (run_end < count && elements[run_end]->sort.sort_key1 == first->sort.sort_key1 && elements[run_end]->sort.sort_key2 == first->sort.sort_key2) {
 			const GeometryInstanceGLES3 *owner = elements[run_end]->owner;
 			any_lightmap = any_lightmap || owner->uses_lightmap;

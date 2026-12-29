@@ -149,6 +149,51 @@ TEST_CASE("[SceneTree][UnityScripts] References between a scene and its nested p
 	UnityProject::test_paths.clear();
 }
 
+TEST_CASE("[SceneTree][UnityScripts] A prefab instance sets a script field to a component of the scene, a list of references and null") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_refover_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Menu.cs";
+	UnityProject::test_paths["pppp"] = "user://unity_refover_test/Controller.prefab";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_refover_test/Controller.prefab",
+			header + TestUnity2D::go_doc(100, "Controller", "  - component: {fileID: 101}\n  - component: {fileID: 104}\n") +
+					TestUnity2D::transform_doc(101, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!114 &104\nMonoBehaviour:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  panel: {fileID: 0}\n  roots: []\n  gone: {fileID: 0}\n");
+	TestUnity2D::write_text("user://unity_refover_test/Menu.unity",
+			header + TestUnity2D::go_doc(10, "MenuUI", "  - component: {fileID: 11}\n  - component: {fileID: 60}\n  - component: {fileID: 61}\n") +
+					TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!114 &60\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: uiuiuiui, type: 3}\n  sourceAsset: {fileID: 9197481963319205126, guid: cccc, type: 3}\n  m_PanelSettings: {fileID: 11400000, guid: dddd, type: 2}\n"
+					"--- !u!114 &61\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  panel: {fileID: 0}\n"
+					"--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n"
+					"    - target: {fileID: 104, guid: pppp, type: 3}\n      propertyPath: panel\n      value: \n      objectReference: {fileID: 60}\n"
+					"    - target: {fileID: 104, guid: pppp, type: 3}\n      propertyPath: roots.Array.size\n      value: 2\n      objectReference: {fileID: 0}\n"
+					"    - target: {fileID: 104, guid: pppp, type: 3}\n      propertyPath: roots.Array.data[0]\n      value: \n      objectReference: {fileID: 60}\n"
+					"    - target: {fileID: 104, guid: pppp, type: 3}\n      propertyPath: roots.Array.data[1]\n      value: \n      objectReference: {fileID: 10}\n"
+					"    - target: {fileID: 104, guid: pppp, type: 3}\n      propertyPath: gone\n      value: \n      objectReference: {fileID: 0}\n"
+					"    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_refover_test/Menu.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *controller = root->find_child("Controller", true, false);
+	REQUIRE(controller != nullptr);
+	Array infos = controller->get_meta("unity_components");
+	REQUIRE(infos.size() == 1);
+	Dictionary f = Dictionary(infos[0])["fields"];
+	INFO(String(Variant(f).stringify()));
+	Dictionary panel = f["panel"];
+	CHECK(String(panel["__ref"]) == "scene");
+	CHECK(String(panel["path"]).ends_with("MenuUI"));
+	CHECK(int64_t(panel["id"]) == 60);
+	Array roots = f["roots"];
+	REQUIRE(roots.size() == 2);
+	CHECK(String(Dictionary(roots[0])["__ref"]) == "scene");
+	CHECK(int64_t(Dictionary(roots[0])["id"]) == 60);
+	CHECK(String(Dictionary(roots[1])["type"]) == "GameObject");
+	CHECK(String(Dictionary(f["gone"])["__ref"]) == "none");
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
 TEST_CASE("[SceneTree][UnityScripts] Components without a counterpart are listed by name and a zero scale is kept valid") {
 	UnityImportReport::reset_for_tests();
 	DirAccess::make_dir_recursive_absolute("user://unity_names_test");

@@ -64,7 +64,9 @@
 #include "justamcp_spatial_tools.h"
 #include "justamcp_spriteframes_tools.h"
 #include "justamcp_theme_tools.h"
+#ifdef MODULE_TILEMAP_ENABLED
 #include "justamcp_tilemap_tools.h"
+#endif
 #include "justamcp_tool_executor.h"
 
 #include "modules/modules_enabled.gen.h"
@@ -147,9 +149,11 @@ Dictionary JustAMCPCategoryExecutorDispatch::dispatch(JustAMCPToolExecutor *p_ex
 	if (p_category == "theme_tools" && p_executor->theme_tools) {
 		return p_executor->theme_tools->execute_tool(p_internal_name, p_args);
 	}
+#ifdef MODULE_TILEMAP_ENABLED
 	if (p_category == "tilemap_tools" && p_executor->tilemap_tools) {
 		return p_executor->tilemap_tools->execute_tool(p_internal_name, p_args);
 	}
+#endif
 	if (p_category == "spriteframes_tools" && p_executor->spriteframes_tools) {
 		return p_executor->spriteframes_tools->execute_tool(p_internal_name, p_args);
 	}

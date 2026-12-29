@@ -31,6 +31,8 @@
 
 #include "justamcp_resource_tools.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
+
 #include "../justamcp_editor_plugin.h"
 #include "../justamcp_read_limits.h"
 
@@ -59,8 +61,10 @@
 #include "scene/resources/texture.h"
 #include "scene/resources/theme.h"
 
+#ifdef MODULE_TILEMAP_ENABLED
 #include "modules/tilemap/tile_map.h"
 #include "modules/tilemap/tile_set.h"
+#endif
 
 void JustAMCPResourceTools::_bind_methods() {
 }
@@ -108,12 +112,14 @@ Dictionary JustAMCPResourceTools::execute_tool(const String &p_tool_name, const 
 	if (p_tool_name == "create_shader_template") {
 		return create_shader(p_args);
 	}
+#ifdef MODULE_TILEMAP_ENABLED
 	if (p_tool_name == "create_tileset") {
 		return create_tileset(p_args);
 	}
 	if (p_tool_name == "set_tilemap_cells") {
 		return set_tilemap_cells(p_args);
 	}
+#endif
 	if (p_tool_name == "set_theme_resource_color") {
 		return set_theme_color(p_args);
 	}

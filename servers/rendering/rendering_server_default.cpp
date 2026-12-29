@@ -185,6 +185,14 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
 			} else {
 				print_gpu_profile_task_time[name] = time;
 			}
+
+			// The CPU time between the two stamps is the time the CPU spent recording the pass.
+			double cpu_time = frame_profile[i + 1].cpu_msec - frame_profile[i].cpu_msec;
+			if (print_gpu_profile_task_cpu_time.has(name)) {
+				print_gpu_profile_task_cpu_time[name] += cpu_time;
+			} else {
+				print_gpu_profile_task_cpu_time[name] = cpu_time;
+			}
 		}
 
 		if (frame_profile.size()) {
@@ -204,6 +212,17 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
 				}
 			}
 			print_gpu_profile_task_time.clear();
+
+			// Same passes by the CPU time spent recording them. Marked with "~" so tools that read the "-" lines
+			// above are not affected.
+			print_line("CPU PROFILE (recording time per pass): ");
+			for (const KeyValue<String, float> &E : print_gpu_profile_task_cpu_time) {
+				double time = E.value / double(print_frame_profile_frame_count);
+				if (time > print_threshold) {
+					print_line("\t~" + E.key + ": " + rtos(time) + "ms");
+				}
+			}
+			print_gpu_profile_task_cpu_time.clear();
 			print_frame_profile_ticks_from = OS::get_singleton()->get_ticks_usec();
 			print_frame_profile_frame_count = 0;
 		}

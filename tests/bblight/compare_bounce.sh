@@ -8,7 +8,7 @@
 godot=$1; pos=${2:-1.8,1.0,4.8}; sun=${3:-0.5}
 export BBLIGHT_PROBE_DUMP=1 # debug builds print the probe irradiance sums (see bblight_debug_dump)
 run() { # name, extra args
-	"$godot" --path tests/bblight --rendering-method forward_plus -- --door --cam=out --sun=$sun --objpos=$pos --objsize=2,2,2 --bb=1 --quality=3 --frames=${FRAMES:-100} --out=/tmp/bblight_cmp_$1.png "${@:2}" > /tmp/bblight_cmp_$1.log 2>&1
+	"$godot" --fixed-fps 60 --path tests/bblight --rendering-method forward_plus -- --door --cam=out --sun=$sun --objpos=$pos --objsize=2,2,2 --bb=1 --quality=3 --frames=${FRAMES:-100} --out=/tmp/bblight_cmp_$1.png "${@:2}" > /tmp/bblight_cmp_$1.log 2>&1
 }
 run nob --dyn=1 --auto=1 --bounce=0 --objcol=1,0.05,0.05
 run bounce --dyn=1 --auto=1 --bounce=1 --objcol=1,0.05,0.05

@@ -124,4 +124,7 @@ scene that instances itself in a cycle (A instances B, B instances A) crashes (s
 the cycle error of the default mode is reported normally. Only the `_DEEP` modes pass their cache mode on to the
 referenced files, so `parallel_scene_loading` (always `REUSE`) cannot reach it. Repeated `IGNORE_DEEP` loads of one scene
 in a single process also fail from the second load on (script with `class_name`: "referenced non-existent resource").
-Not fixed here.
+The crash is fixed here: the cause was endless recursion (a load that ignores the cache never joins a running task for
+the same path, so A started B started A ...). Such a load is now refused when one of its own parent tasks already loads
+that path, with a warning, like the cyclic case with the cache on. The test is in `parallel_scene_load` (two children).
+The repeated-load failure with scripts is the same on unmodified master and is not fixed here.

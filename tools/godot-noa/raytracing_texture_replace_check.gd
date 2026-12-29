@@ -14,6 +14,8 @@ const NEW := [Color(0, 0, 1), Color(1, 0, 1), Color(1, 1, 0), Color(0, 1, 1), Co
 const EXTRA := Color(1, 0.5, 0)
 
 var _frames := 0
+var _ready_streak := 0
+var _since_ready := 0
 var _cam: Camera3D
 var _textures: Array[ImageTexture] = []
 var _extra_texture: ImageTexture
@@ -63,16 +65,23 @@ func _process(_d: float) -> bool:
 	if _frames == 0:
 		RenderingServer.set_raytracing_mode(2)
 	_frames += 1
-	if _frames < 6 or RenderingServer.get_rendering_not_ready_reasons() != 0 and _frames < 3000:
+	# Wait until rendering has been ready for 20 frames in a row (cold shader cache: seconds). Everything below is counted
+	# from that point; fixed frame numbers counted from the start would be skipped when compiling takes longer.
+	if RenderingServer.get_rendering_not_ready_reasons() != 0 and _frames < 6000:
+		_ready_streak = 0
 		return false
-	if _frames == 60:
+	_ready_streak += 1
+	if _ready_streak < 20:
+		return false
+	_since_ready += 1
+	if _since_ready == 10:
 		for i in QUADS:
 			# Same path as streamed textures: a new GPU texture takes over the RID of the old one.
 			RenderingServer.texture_replace_compatible(_textures[i].get_rid(), RenderingServer.texture_2d_create(_solid(NEW[i], 4)))
 		_extra_texture = ImageTexture.create_from_image(_solid(EXTRA, 4))
 		_quad(_x(QUADS), _extra_texture)
 		return false
-	if _frames < 150:
+	if _since_ready < 90:
 		return false
 	var img := root.get_texture().get_image()
 	var failed := 0

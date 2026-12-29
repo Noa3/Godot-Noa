@@ -161,7 +161,7 @@ namespace UnityEngine.Events
 
 namespace UnityEngine.EventSystems
 {
-    public class PointerEventData
+    public class PointerEventData : BaseEventData
     {
         public enum InputButton { Left, Right, Middle }
         public Vector2 position { get; internal set; }

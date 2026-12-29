@@ -387,6 +387,16 @@ A ninth tested bundle (#868; Linux PC suite 2655/2655, default look, ray tracing
 - **DLSS package.** Ray Reconstruction dump and NVIDIA-style matrices, switchable candidates, off by default (#830).
 - **Tests and texts.** `tests/bblight` no longer depends on GPU speed (#829); German texts of rounds 5 and of builds 72 and 73 (#828, #839).
 
+## Merged on 2026-12-29 (test bundle 74)
+
+A tenth tested bundle (#874; Linux PC suite 2660/2660, particles, small object culling, ray tracing shader disk cache, lazy default ray tracing variant, crash reports on Linux and a build without the visual_shader module checked on the PC; cloud mono suite 2664/2665 with only the container's IPv6 lookup case failing, Linux export template, `scu_build=yes` editor build, a build without visual_shader and a Windows mingw template build with `d3d12=no` checked in the cloud). Crash reports (#863) are tested on Linux only: the Windows handler is only compile-checked and a real GPU loss is untested.
+
+- **Rendering.** Small object culling skips objects below a pixel limit (#850; off by default, 1 px in the new 3D project templates). Camera range measurements, an optional float depth buffer for Mobile and near 0.1 in the `3d_light` template (#840). Particles: far systems can be thinned out and the whole game gets a limit (#846), only the used part of the frame parameters is uploaded (#853), `--gpu-profile` prints the CPU recording time per pass (#856), and a design note for merging many small systems (#857).
+- **Ray tracing and path tracing (preview).** Ray tracing shaders are cached on disk and the pipeline cache is saved after each pipeline (#851), the unused default variant is no longer built at engine start (#860), and the check scripts wait by time instead of by frame count (#841).
+- **Crash reports.** The editor and games write a local crash report when they crash (#863).
+- **Unity import.** `LifecycleManagement`, Burst and NUnit scripts (#843), Input System game pads and the Newtonsoft package (#844), Volume, URP Light2D, CommandBuffer, AssetBundle and more (#845), class names in the report, zero scale and flipped tiles (#847).
+- **Builds and tests.** A build with `module_visual_shader_enabled=no` links again (#842), the `turn_match` tests bind to 127.0.0.1 (#848).
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

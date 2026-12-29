@@ -61,6 +61,7 @@ public:
 
 	// Detection and conversion of a whole Unity project folder (filesystem paths, not res://).
 	static bool is_unity_project(const String &p_dir);
+	static void move_generated_project_files(const String &p_dir);
 	static Error prepare_godot_project(const String &p_dir);
 	// Folder with the UnityEngine compatibility sources (UnityEngine.Core, UnityEngine.Godot): the environment
 	// variable GODOTN_UNITY_COMPAT, or "unity_compat" next to the editor or one folder above it. Empty if not found.

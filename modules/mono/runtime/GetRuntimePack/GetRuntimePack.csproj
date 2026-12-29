@@ -1,21 +1,27 @@
 <!--
+  Retrieves the Mono WebAssembly runtime pack and generates the glue sources that Godot links into the Web export
+  template (`pinvoke-table.h`, `icall-table.h`, ...). The managed callbacks that native code calls into
+  (`[UnmanagedCallersOnly]` methods) can't be created at runtime on WebAssembly, the generator has to see them while
+  the template is built. For that, the real `GodotSharp.dll` is referenced, so these tables always match the API.
+
   Adapted from:
   https://github.com/lambdageek/monovm-embed-sample/blob/c35f945509b0d1e4f4412a7076c9e769708c3ff1/src/GetRuntimePack/GetRuntimePack.csproj
+
+  Usage (done by modules/mono/build_scripts/mono_configure.py):
+    dotnet publish -r browser-wasm (self-contained) -c Release -p:GodotSharpDll=path/to/GodotSharp.dll
 -->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <!-- Relink natively so that the generated sources are written to `obj/.../wasm/for-publish`. -->
+    <WasmBuildNative>true</WasmBuildNative>
   </PropertyGroup>
 
   <!-- This plus a non-empty $(RuntimeIdentifier) are enough to choose Mono. -->
   <PropertyGroup>
     <UseMonoRuntime>true</UseMonoRuntime>
-  </PropertyGroup>
-
-  <!-- TODO: Hack to make the included stubs get the correct name in pinvoke-table.h -->
-  <PropertyGroup>
-    <AssemblyName>GodotSharp</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
@@ -24,14 +30,19 @@
     <WasmEnableThreads>false</WasmEnableThreads>
     <WasmEnableExceptionHandling>true</WasmEnableExceptionHandling>
     <WasmEnableSIMD>true</WasmEnableSIMD>
+    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Reference Include="GodotSharp" HintPath="$(GodotSharpDll)" Private="true" />
+  </ItemGroup>
+
   <!--
-    This is required to prevent trimming the GodotSharp stub functions included in this assembly for 'browser-wasm'.
+    This is required to prevent trimming the GodotSharp functions that native code calls into.
     Otherwise, the generator won't add them to 'pinvoke-table.h'.
   -->
   <ItemGroup>
-    <TrimmerRootAssembly Include="$(TargetName)" />
+    <TrimmerRootAssembly Include="GodotSharp" />
   </ItemGroup>
 
   <!--
@@ -41,6 +52,10 @@
   <ItemGroup>
     <TrimmerRootAssembly Include="System.Private.CoreLib" />
   </ItemGroup>
+
+  <Target Name="CheckGodotSharpDll" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(GodotSharpDll)' == '' Or !Exists('$(GodotSharpDll)')" Text="GodotSharpDll must point to a built GodotSharp.dll. Build the C# glue first: godot --headless --generate-mono-glue modules/mono/glue, then modules/mono/build_scripts/build_assemblies.py." />
+  </Target>
 
   <Target Name="EchoRuntimeLocation" AfterTargets="ResolveFrameworkReferences">
     <Error Condition="'$(RuntimeIdentifier)' == ''" Message="Need to set RuntimeIdentifier to the target platform RID" />

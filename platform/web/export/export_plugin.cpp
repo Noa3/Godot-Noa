@@ -477,8 +477,14 @@ bool EditorExportPlatformWeb::has_valid_export_configuration(const Ref<EditorExp
 	bool thread_support = (bool)p_preset->get("variant/thread_support");
 
 #ifdef MODULE_MONO_ENABLED
-	// Web export is still a work in progress, keep a message as a warning.
-	err += TTR("Exporting to Web when using C#/.NET is experimental.") + "\n";
+	// Web export of C# projects is experimental and only available for the single-threaded template without GDExtension.
+	const bool uses_csharp = ProjectSettings::get_singleton()->has_setting("dotnet/project/assembly_name");
+	if (uses_csharp) {
+		err += TTR("Exporting to Web when using C#/.NET is experimental. It requires the .NET 'wasm-tools' workload (dotnet workload install wasm-tools).") + "\n";
+		if (thread_support || extensions) {
+			err += TTR("C# projects can only be exported to Web with 'Thread Support' and 'Extensions Support' turned off.") + "\n";
+		}
+	}
 #endif
 
 	// Look for export templates (first official, and if defined custom templates).

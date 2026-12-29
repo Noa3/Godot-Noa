@@ -348,12 +348,12 @@ namespace GodotTools.Export
                             // We get called back for both directories and files, but we only package files for now.
                             if (isFile)
                             {
-                                if (path.EndsWith(".c") || path.EndsWith(".h") || path.EndsWith(".ts") || path.EndsWith(".js") || path.EndsWith(".js.map") || path.EndsWith(".js.symbols") || path.EndsWith(".rsp") || path.EndsWith(".wasm"))
+                                if (platform == OS.Platforms.Web && !path.EndsWith(".dll"))
                                 {
-                                    // Ignore source files and other output files that we don't use in the final build.
-                                    // These files may be included by some runtime packs but we don't need them at this
-                                    // point. Libraries are provided as `.dll` and/or `.a` archive files (we currently
-                                    // don't support Webcil wrapped wasm files).
+                                    // The runtime pack and the publish output contain more than the managed assemblies:
+                                    // static libraries (`.a`), JavaScript and C sources, ICU data, manifests, etc. The
+                                    // runtime is linked into the export template so only the assemblies are needed
+                                    // (we currently don't support Webcil wrapped wasm files).
                                     return;
                                 }
 

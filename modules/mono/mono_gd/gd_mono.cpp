@@ -101,7 +101,7 @@ mono_assembly_load_from_full_fn mono_assembly_load_from_full = nullptr;
 
 #ifdef WEB_ENABLED
 extern "C" {
-void mono_wasm_load_runtime(int debug_level);
+void mono_wasm_load_runtime(int debug_level, int property_count, const char **property_keys, const char **property_values);
 }
 #endif
 #endif // !TOOLS_ENABLED
@@ -638,7 +638,10 @@ MonoMethod *_initialize_method;
 godot_plugins_initialize_fn initialize_monovm_and_godot_plugins(bool &r_runtime_initialized) {
 	mono_install_assembly_preload_hook(&load_assembly_from_pck, nullptr);
 
-	mono_wasm_load_runtime(1);
+	// Godot doesn't ship globalization data, use the invariant mode (also set when the driver is compiled).
+	const char *property_keys[] = { "APP_CONTEXT_BASE_DIRECTORY", "RUNTIME_IDENTIFIER", "System.Globalization.Invariant" };
+	const char *property_values[] = { "/", "browser-wasm", "true" };
+	mono_wasm_load_runtime(1, 3, property_keys, property_values);
 
 	r_runtime_initialized = true;
 

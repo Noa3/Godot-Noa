@@ -385,6 +385,7 @@ RD::HitGroup SceneShaderRaytracing::_empty_hit_group() {
 }
 
 void SceneShaderRaytracing::invalidate_pipeline_bundles() {
+	_wait_boot_jobs(); // A job holds a base shader of the bundles freed below.
 	// Bundles own HG + base_shader RIDs; free_rid is deferred-safe for in-flight frames.
 	for (KeyValue<uint32_t, PipelineBundle> &kv : pipeline_bundles) {
 		PipelineBundle &b = kv.value;
@@ -762,6 +763,9 @@ bool SceneShaderRaytracing::is_hg_ready_in_bundle(uint32_t p_slot_index, uint32_
 }
 
 bool SceneShaderRaytracing::is_compiling() {
+	if (!boot_jobs.is_empty()) {
+		return true;
+	}
 	{
 		MutexLock lock(compile_lane.mutex);
 		if (compile_lane.to_be_built != nullptr) {
@@ -1283,6 +1287,46 @@ const SceneShaderRaytracing::PipelineBundle &SceneShaderRaytracing::ensure_pipel
 	PipelineBundle &bundle = pipeline_bundles[p_rt_flags];
 	_bundle_resize_for_slots(bundle);
 
+	if (async_compilation_enabled && bundle.base_shader.is_valid()) {
+		// The first pipeline takes seconds in the driver on a cold cache: create it on a worker and report "not
+		// ready" until it exists (is_variant_ready() lets the view draw normally meanwhile).
+		HashMap<uint32_t, BootJob *>::Iterator jit = boot_jobs.find(p_rt_flags);
+		if (jit == boot_jobs.end()) {
+			BootJob *job = memnew(BootJob);
+			job->rt_flags = p_rt_flags;
+			job->base_shader = bundle.base_shader;
+			RD::PipelineSpecializationConstant sc;
+			sc.constant_id = 0;
+			sc.type = RD::PIPELINE_SPECIALIZATION_CONSTANT_TYPE_INT;
+			sc.int_value = (int)p_rt_flags;
+			job->spec_constants.push_back(sc);
+			job->start_ms = bootstrap_start_ms;
+			boot_jobs.insert(p_rt_flags, job);
+			job->worker_id = WorkerThreadPool::get_singleton()->add_native_task(&SceneShaderRaytracing::_boot_worker_static, job, /*high_priority=*/false, "RT First Pipeline");
+			return EMPTY_BUNDLE;
+		}
+		BootJob *job = jit->value;
+		if (!job->done.is_set()) {
+			return EMPTY_BUNDLE;
+		}
+		WorkerThreadPool::get_singleton()->wait_for_task_completion(job->worker_id);
+		const RID pipeline = job->pipeline;
+		const uint64_t start_ms = job->start_ms;
+		boot_jobs.remove(jit);
+		memdelete(job);
+		if (!_finish_initial_bundle(p_rt_flags, bundle, pipeline)) {
+			return EMPTY_BUNDLE;
+		}
+		if (hit_group_slots.size() > 1) {
+			bundle.dirty = true;
+		}
+		bundle.initial_pipeline_built = true;
+		if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
+			print_line(vformat("RT variant 0x%x first pipeline ready %d ms after it was first needed (created on a worker, no frame blocked; at %d ms since start)", (int)p_rt_flags, (int)(OS::get_singleton()->get_ticks_msec() - start_ms), (int)OS::get_singleton()->get_ticks_msec()));
+		}
+		return bundle;
+	}
+
 	// Sync bootstrap: HG0-only pipeline + SBT on render thread; dirty if extra slots exist.
 	if (!_build_initial_bundle(p_rt_flags, bundle)) {
 		return EMPTY_BUNDLE;
@@ -1298,7 +1342,55 @@ const SceneShaderRaytracing::PipelineBundle &SceneShaderRaytracing::ensure_pipel
 	return bundle;
 }
 
+bool SceneShaderRaytracing::is_variant_ready(uint32_t p_rt_flags) {
+	return ensure_pipeline_bundle(p_rt_flags).initial_pipeline_built;
+}
+
+void SceneShaderRaytracing::_boot_worker_static(void *p_userdata) {
+	BootJob *job = static_cast<BootJob *>(p_userdata);
+	// The no-op hit group is a shader version of ours; it is read-only here.
+	job->pipeline = _create_initial_pipeline(job->rt_flags, job->base_shader, job->spec_constants, get_singleton()->_empty_hit_group());
+	job->done.set();
+}
+
+// Waits for the first-pipeline jobs and drops their results (shutdown, shader reload).
+void SceneShaderRaytracing::_wait_boot_jobs() {
+	for (KeyValue<uint32_t, BootJob *> &kv : boot_jobs) {
+		BootJob *job = kv.value;
+		if (job->worker_id != WorkerThreadPool::INVALID_TASK_ID && WorkerThreadPool::get_singleton()) {
+			WorkerThreadPool::get_singleton()->wait_for_task_completion(job->worker_id);
+		}
+		if (job->pipeline.is_valid()) {
+			RD::get_singleton()->free_rid(job->pipeline);
+		}
+		memdelete(job);
+	}
+	boot_jobs.clear();
+}
+
 // Minimal HG0 + empty sentinel pipeline/SBT for first use of a variant.
+
+RID SceneShaderRaytracing::_create_initial_pipeline(uint32_t p_rt_flags, RID p_base_shader, const Vector<RD::PipelineSpecializationConstant> &p_spec_constants, const RD::HitGroup &p_empty_hg) {
+	RD::PipelineShader base_ps = { p_base_shader, p_spec_constants };
+	RD::HitGroup hg0_default;
+	hg0_default.closest_hit_shader = base_ps;
+	hg0_default.any_hit_shader = base_ps;
+
+	// HG[0]=default, HG[1]=empty until rebuild maps custom slots.
+	LocalVector<RD::HitGroup> hit_groups;
+	hit_groups.push_back(hg0_default);
+	hit_groups.push_back(p_empty_hg);
+
+	const uint64_t initial_pipeline_start_ms = OS::get_singleton()->get_ticks_msec();
+	RID new_pipeline = RD::get_singleton()->raytracing_pipeline_create(
+			{ &base_ps, 1 }, { &base_ps, 1 },
+			{ hit_groups.ptr(), (uint64_t)hit_groups.size() },
+			RT_MAX_RECURSION_DEPTH);
+	if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
+		print_line(vformat("RT initial pipeline (variant 0x%x, default hit group only) created in %d ms", (int)p_rt_flags, (int)(OS::get_singleton()->get_ticks_msec() - initial_pipeline_start_ms)));
+	}
+	return new_pipeline;
+}
 
 bool SceneShaderRaytracing::_build_initial_bundle(uint32_t p_rt_flags, PipelineBundle &r_bundle) {
 	if (!r_bundle.base_shader.is_valid()) {
@@ -1313,26 +1405,10 @@ bool SceneShaderRaytracing::_build_initial_bundle(uint32_t p_rt_flags, PipelineB
 		sc.int_value = (int)p_rt_flags;
 		spec_constants.push_back(sc);
 	}
+	return _finish_initial_bundle(p_rt_flags, r_bundle, _create_initial_pipeline(p_rt_flags, r_bundle.base_shader, spec_constants, _empty_hit_group()));
+}
 
-	RD::PipelineShader base_ps = { r_bundle.base_shader, spec_constants };
-	RD::HitGroup hg0_default;
-	hg0_default.closest_hit_shader = base_ps;
-	hg0_default.any_hit_shader = base_ps;
-	const RD::HitGroup empty_hg = _empty_hit_group();
-
-	// HG[0]=default, HG[1]=empty until rebuild maps custom slots.
-	LocalVector<RD::HitGroup> hit_groups;
-	hit_groups.push_back(hg0_default);
-	hit_groups.push_back(empty_hg);
-
-	const uint64_t initial_pipeline_start_ms = OS::get_singleton()->get_ticks_msec();
-	RID new_pipeline = RD::get_singleton()->raytracing_pipeline_create(
-			{ &base_ps, 1 }, { &base_ps, 1 },
-			{ hit_groups.ptr(), (uint64_t)hit_groups.size() },
-			RT_MAX_RECURSION_DEPTH);
-	if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials")) {
-		print_line(vformat("RT initial pipeline (variant 0x%x, default hit group only) created in %d ms", (int)p_rt_flags, (int)(OS::get_singleton()->get_ticks_msec() - initial_pipeline_start_ms)));
-	}
+bool SceneShaderRaytracing::_finish_initial_bundle(uint32_t p_rt_flags, PipelineBundle &r_bundle, RID new_pipeline) {
 	if (new_pipeline.is_null()) {
 		WARN_PRINT(vformat("RT: initial raytracing_pipeline_create failed for variant 0x%x.", p_rt_flags));
 		return false;
@@ -1923,6 +1999,7 @@ void SceneShaderRaytracing::_drain_lane_inline_main_thread() {
 }
 
 void SceneShaderRaytracing::_join_lane_for_shutdown() {
+	_wait_boot_jobs();
 	PipelineBuildTask *to_be_built = nullptr;
 	{
 		MutexLock lock(compile_lane.mutex);

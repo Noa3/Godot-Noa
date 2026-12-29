@@ -66,9 +66,12 @@ func _process(_d: float) -> bool:
 	if reasons == 0 and pending == 0 and _first_ready < 0 and _frames > 3:
 		_first_ready = _frames
 		print("engine ready (no reasons, no pending shader): frame %d, %d ms (at %d ms since start)" % [_frames, ms, Time.get_ticks_msec()])
-	if _frames % 20 == 0 and _first_correct < 0 and _correct():
+	# Same clock for both lines: ms since path tracing was switched on, and ms since engine start. While the engine is
+	# not ready the picture is the normal raster one, which has the right colours too; only a picture seen after
+	# ready counts as the path traced one. _correct() is checked every frame so a late frame cannot hide the time.
+	if _first_ready >= 0 and _first_correct < 0 and _correct():
 		_first_correct = _frames
-		print("first correct picture: frame %d, %d ms (reasons %d, pending %d)" % [_frames, ms, reasons, pending])
+		print("first correct picture after ready: frame %d, %d ms (at %d ms since start; ready was at frame %d)" % [_frames, ms, Time.get_ticks_msec(), _first_ready])
 	if _frames > 1 and ms - _last_slow_report > 5000 and _first_ready < 0:
 		_last_slow_report = ms
 		print("waiting: frame %d, %d ms, reasons %d, pending %d" % [_frames, ms, reasons, pending])

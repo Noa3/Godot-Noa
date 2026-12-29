@@ -2887,11 +2887,13 @@ void DisplayServerWindows::_update_window_style(DisplayServerEnums::WindowID p_w
 			Vector2i off = _get_screen_expand_offset(cs);
 			MoveWindow(wd.hWnd, pos.x, pos.y, size.width + off.x, size.height + off.y, TRUE);
 		} else if (!wd.fullscreen && wd.borderless && wd.maximized) {
-			// Borderless maximized window: unchanged from before PR 930 (kept as it was on purpose, not testable here).
-			RECT rect;
-			GetWindowRect(wd.hWnd, &rect);
-			Vector2i off = _get_screen_expand_offset(window_get_current_screen(p_window));
-			MoveWindow(wd.hWnd, rect.left, rect.top, rect.right - rect.left + off.x, rect.bottom - rect.top - off.y, TRUE);
+			// Borderless maximized window: usable area plus the expand border. The old code added the offset to the
+			// current rect, so this case drifted by the offset on every call as well.
+			int cs = window_get_current_screen(p_window);
+			Rect2i usable = screen_get_usable_rect(cs);
+			Point2 pos = usable.position + _get_screens_origin();
+			Vector2i off = _get_screen_expand_offset(cs);
+			MoveWindow(wd.hWnd, pos.x, pos.y, usable.size.width + off.x, usable.size.height + off.y, TRUE);
 		} else {
 			RECT rect;
 			GetWindowRect(wd.hWnd, &rect);

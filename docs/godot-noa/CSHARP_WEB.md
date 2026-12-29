@@ -24,16 +24,48 @@ Godot's web build cannot load the .NET runtime (CoreCLR needs a native host and 
 
 - .NET SDK 10 with the workload: `dotnet workload install wasm-tools`. The editor reports a clear error if it is
   missing, and the export dialog shows a warning for C# projects.
-- A web export template that was built with `module_mono_enabled=yes`, `threads=no`. Thread Support and Extensions
-  Support in the export preset must be off (the dialog says so).
+- The `web_dotnet_nothreads_release.zip` template (see below). Thread Support and Extensions Support in the export
+  preset must be off (the dialog says so).
 
-## Building the template
+## Template names and how the editor picks one
+
+The .NET editor looks in `export_templates/<version>.mono/` (for example `4.9.dev.mono`):
+
+| Project | Template file |
+|---|---|
+| no C# project or solution file in the project root | `web_nothreads_release.zip` / `web_nothreads_debug.zip` (stock template, small) |
+| has a `.csproj`, `.sln` or `.slnx` in the project root | `web_dotnet_nothreads_release.zip` / `web_dotnet_nothreads_debug.zip` (Mono runtime inside) |
+
+Both can be installed side by side. If the one that is needed is missing, the export dialog and the export log name
+the full path of the missing file. Only the single-threaded variant exists; with "Thread Support" or "Extensions
+Support" the editor would ask for `web_dotnet_dlink_...` or `web_dotnet_...` without `nothreads`, which are not built.
+
+## Building the template (recipe for release builds)
+
+Needs: .NET SDK 10 with `dotnet workload install wasm-tools`, Emscripten 6.0.12 (`source emsdk_env.sh`), the `scons` and
+`zstandard` Python packages, and about 5 minutes on 4 cores after the editor is built.
 
 ```bash
-# 1. editor with mono, glue, assemblies (as for every mono build)
-# 2. the web template; GodotSharp.dll from step 1 must be the one the game uses
+# 1. Mono editor of this release (any module set), then the C# glue and the assemblies:
+scons platform=linuxbsd target=editor module_mono_enabled=yes ...
+bin/godot.linuxbsd.editor.x86_64.mono --headless --rendering-driver dummy --generate-mono-glue modules/mono/glue
+python3 modules/mono/build_scripts/build_assemblies.py --godot-output-dir bin --godot-platform=linuxbsd
+
+# 2. The web template. It must be built after step 1 and from the same tree: the generated interop table depends on
+#    bin/GodotSharp/Api/Release/GodotSharp.dll, which must be the one the games get from the SDK package.
+#    Release (use the same flags as the stock web template, plus module_mono_enabled=yes):
 scons platform=web target=template_release threads=no module_mono_enabled=yes optimize=size lto=none
+#    Debug:
+scons platform=web target=template_debug threads=no module_mono_enabled=yes
+
+# 3. Install under the C# names:
+cp bin/godot.web.template_release.wasm32.nothreads.mono.zip <templates>/4.9.dev.mono/web_dotnet_nothreads_release.zip
+cp bin/godot.web.template_debug.wasm32.nothreads.mono.zip   <templates>/4.9.dev.mono/web_dotnet_nothreads_debug.zip
 ```
+
+Rebuild the template whenever `GodotSharp.dll` changes (it changes with every module that adds C# bindings, such as
+`unity_api`). The module set of the template decides what games can use: a converted Unity project needs 3D,
+`unity_api`, physics 2D/3D, and the webp and jpg image modules. The debug template was not built or tested yet.
 
 The template build runs `dotnet publish -r browser-wasm` on `GetRuntimePack.csproj`. That project references the real
 `GodotSharp.dll` of the same build, because the generated interop table (`pinvoke-table.h`) must match the assembly the

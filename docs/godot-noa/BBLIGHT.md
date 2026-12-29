@@ -506,6 +506,8 @@ numbers come from the PC.
   tracer's area light does not depend on the size of the light and has no emission cosine: at a light 2 m from a wall it gives the same value for 0.5 to 3 m side lengths
   (raster: 0.49 / 0.46 / 0.38 / 0.29), and at the walls of a room it is up to 7 times brighter than the raster. Omni lights agree exactly (energy / distance with the default attenuation).
   Calibrate area lights against the raster renderer, not against the path tracer, until the path tracer is fixed.
+  Stock SDFGI (`sdfgi_direct_light.glsl`) uses the raw LTC integral without the factor, so its area lights are twice the raster value; left alone so that existing projects keep their look.
+  With the sun and a door (cloud, linear light, `MEAN_LUMA_LIN`), RT direct is 1.3 to 2 times the path tracer, and the excess depends on the cell size (cells 0.4 / 0.2 / 0.1 m: about 2.0 / 1.8 / 1.3 times), so it is the probe smearing described above and not a mistake in the shading energy. Test numbers printed as `MEAN_LUMA` are encoded: 0.140 against 0.108 is about 1.8 times in linear light.
 
 ### RT probes and the light list
 

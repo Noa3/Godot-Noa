@@ -350,6 +350,79 @@ void ParticlesStorage::particles_set_amount(RID p_particles, int p_amount) {
 	particles->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_PARTICLES);
 }
 
+void ParticlesStorage::particles_set_distance_reduction(RID p_particles, bool p_enable) {
+	Particles *particles = particles_owner.get_or_null(p_particles);
+	ERR_FAIL_NULL(particles);
+	particles->distance_reduction = p_enable;
+}
+
+float ParticlesStorage::particles_get_applied_amount_ratio(RID p_particles) {
+	Particles *particles = particles_owner.get_or_null(p_particles);
+	ERR_FAIL_NULL_V(particles, 1.0);
+	return particles->applied_ratio < 0.0 ? particles->amount_ratio : particles->applied_ratio;
+}
+
+void ParticlesStorage::particles_set_view_distance(RID p_particles, float p_distance) {
+	Particles *particles = particles_owner.get_or_null(p_particles);
+	ERR_FAIL_NULL(particles);
+	uint64_t frame = RSG::rasterizer->get_frame_number();
+	if (particles->view_distance_frame == frame) {
+		// Several cameras saw it this frame: the nearest one counts.
+		particles->view_distance = MIN(particles->view_distance, p_distance);
+	} else {
+		particles->view_distance = p_distance;
+		particles->view_distance_frame = frame;
+	}
+}
+
+// Works out how many particles each system that is simulated this frame should emit.
+void ParticlesStorage::_update_applied_ratios() {
+	const ParticleBudget::Settings &settings = ParticleBudget::get_settings();
+	const uint64_t frame = RSG::rasterizer->get_frame_number();
+
+	LocalVector<Particles *> systems;
+	LocalVector<ParticleBudget::Item> items;
+	for (SelfList<Particles> *E = particle_update_list.first(); E; E = E->next()) {
+		Particles *p = E->self();
+		ParticleBudget::Item item;
+		item.amount = p->amount;
+		item.user_ratio = p->amount_ratio;
+		item.distance = (p->view_distance_frame != UINT64_MAX && p->view_distance_frame + 2 >= frame) ? p->view_distance : -1.0f;
+		item.reducible = p->mode == RSE::PARTICLES_MODE_3D && p->distance_reduction;
+		systems.push_back(p);
+		items.push_back(item);
+	}
+	if (systems.is_empty()) {
+		return;
+	}
+
+	double before = 0.0, after = 0.0;
+	bool reduced = ParticleBudget::solve(settings, items.ptr(), items.size(), &before, &after);
+	if (reduced) {
+		static int64_t notified_budget = -1;
+		if (notified_budget != settings.max_particles) {
+			notified_budget = settings.max_particles;
+			WARN_PRINT(vformat("Particle limit reached: about %d living particles are expected and the limit is %d. Far and small effects are thinned out. Raise rendering/particles/budget/max_particles or call RenderingServer.particles_set_budget() if this is too low.", int64_t(before), settings.max_particles));
+		}
+	}
+
+	const bool reducing = settings.distance_enabled || reduced;
+	const float blend = 1.0f - Math::exp(-float(RendererCompositorRD::get_singleton()->get_frame_delta_time()) / 0.4f);
+	for (uint32_t i = 0; i < systems.size(); i++) {
+		Particles *p = systems[i];
+		float target = items[i].ratio;
+		if (!reducing || p->applied_ratio < 0.0 || !items[i].reducible) {
+			// Nothing to reduce: exactly what the developer set, as before.
+			p->applied_ratio = reducing ? target : p->amount_ratio;
+		} else {
+			p->applied_ratio += (target - p->applied_ratio) * blend;
+			if (Math::abs(target - p->applied_ratio) < 0.002f) {
+				p->applied_ratio = target;
+			}
+		}
+	}
+}
+
 void ParticlesStorage::particles_set_amount_ratio(RID p_particles, float p_amount_ratio) {
 	Particles *particles = particles_owner.get_or_null(p_particles);
 	ERR_FAIL_NULL(particles);
@@ -933,7 +1006,7 @@ void ParticlesStorage::_particles_process(Particles *p_particles, double p_delta
 
 	frame_params.cycle = p_particles->cycle_number;
 	frame_params.frame = p_particles->frame_counter++;
-	frame_params.amount_ratio = p_particles->amount_ratio;
+	frame_params.amount_ratio = p_particles->applied_ratio < 0.0 ? p_particles->amount_ratio : p_particles->applied_ratio;
 	frame_params.pad1 = 0;
 	frame_params.pad2 = 0;
 	frame_params.emitter_velocity[0] = p_particles->emitter_velocity.x;
@@ -1518,6 +1591,7 @@ void ParticlesStorage::update_particles() {
 		return;
 	}
 
+	_update_applied_ratios();
 	RENDER_TIMESTAMP("Update GPUParticles");
 	uint32_t frame = RSG::rasterizer->get_frame_number();
 	bool uses_motion_vectors = RSG::viewport->get_num_viewports_with_motion_vectors() > 0 || (RendererCompositorStorage::get_singleton()->get_num_compositor_effects_with_motion_vectors() > 0);

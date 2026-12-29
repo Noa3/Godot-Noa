@@ -32,6 +32,7 @@
 
 #include "core/math/math_defs.h" // real_t
 #include "servers/rendering/rendering_server_enums.h"
+#include "servers/rendering/storage/particle_budget.h"
 
 class RID;
 struct AABB;
@@ -59,6 +60,9 @@ public:
 
 	virtual void particles_set_amount(RID p_particles, int p_amount) = 0;
 	virtual void particles_set_amount_ratio(RID p_particles, float p_amount_ratio) = 0;
+	virtual void particles_set_distance_reduction(RID p_particles, bool p_enable) = 0;
+	virtual float particles_get_applied_amount_ratio(RID p_particles) = 0;
+	virtual void particles_set_view_distance(RID p_particles, float p_distance) = 0;
 	virtual void particles_set_lifetime(RID p_particles, double p_lifetime) = 0;
 	virtual void particles_set_one_shot(RID p_particles, bool p_one_shot) = 0;
 	virtual void particles_set_pre_process_time(RID p_particles, double p_time) = 0;
@@ -113,6 +117,18 @@ public:
 	virtual void particles_remove_collision(RID p_particles, RID p_particles_collision_instance) = 0;
 
 	virtual void update_particles() = 0;
+
+	// Settings for the whole game, see ParticleBudget.
+	void particles_set_distance_reduction_enabled(bool p_enable) { ParticleBudget::get_settings().distance_enabled = p_enable; }
+	bool particles_is_distance_reduction_enabled() { return ParticleBudget::get_settings().distance_enabled; }
+	void particles_set_distance_reduction_range(float p_start_distance, float p_end_distance, float p_min_ratio) {
+		ParticleBudget::Settings &s = ParticleBudget::get_settings();
+		s.start_distance = p_start_distance < 0.0f ? 0.0f : p_start_distance;
+		s.end_distance = p_end_distance < s.start_distance ? s.start_distance : p_end_distance;
+		s.min_ratio = p_min_ratio < 0.0f ? 0.0f : (p_min_ratio > 1.0f ? 1.0f : p_min_ratio);
+	}
+	void particles_set_budget(int64_t p_max_particles) { ParticleBudget::get_settings().max_particles = p_max_particles < 0 ? 0 : p_max_particles; }
+	int64_t particles_get_budget() { return ParticleBudget::get_settings().max_particles; }
 
 	/* PARTICLES COLLISION */
 

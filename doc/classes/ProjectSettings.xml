@@ -3507,6 +3507,21 @@
 		<member name="rendering/quality/gi_ladder_from_level" type="int" setter="" getter="" default="0">
 			[b]Godot-Noa only.[/b] From which [RenderQuality] level upwards the levels allow SDFGI, use the global illumination ladder (ray count, half resolution, light update speed) and switch on the BBLight probe visibility test. [code]0[/code] is off: only [constant RenderQuality.LEVEL_ULTRA] allows SDFGI and the project's own settings stay in charge, as before BBLight. [code]1[/code] to [code]4[/code] are [constant RenderQuality.LEVEL_LOW] to [constant RenderQuality.LEVEL_ULTRA]. Has no effect with [constant RenderQuality.LEVEL_CUSTOM].
 		</member>
+		<member name="rendering/particles/budget/max_particles" type="int" setter="" getter="" default="1000000">
+			Limit of expected living particles over all particle systems that are simulated in a frame (the sum of [code]amount * ratio[/code]). The default is high enough that normal games never reach it; it is a safety valve against a runaway effect. When it is reached, far and small systems are thinned out first, evenly and without popping, and a warning is printed once. [code]0[/code] means no limit. Can be changed at runtime with [method RenderingServer.particles_set_budget].
+		</member>
+		<member name="rendering/particles/distance_reduction/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], particle systems emit fewer particles the farther they are from the camera, between [member rendering/particles/distance_reduction/start_distance] and [member rendering/particles/distance_reduction/end_distance], down to [member rendering/particles/distance_reduction/min_ratio]. This changes how far effects look, so it is off by default and existing projects keep their look. A single system can opt out with [member GPUParticles3D.distance_reduction].
+		</member>
+		<member name="rendering/particles/distance_reduction/end_distance" type="float" setter="" getter="" default="120.0">
+			Distance in meters from which on particle systems emit [member rendering/particles/distance_reduction/min_ratio] of their particles.
+		</member>
+		<member name="rendering/particles/distance_reduction/min_ratio" type="float" setter="" getter="" default="0.15">
+			The lowest ratio of particles the distance reduction leaves a system with.
+		</member>
+		<member name="rendering/particles/distance_reduction/start_distance" type="float" setter="" getter="" default="30.0">
+			Distance in meters up to which particle systems emit all of their particles.
+		</member>
 		<member name="rendering/reflections/reflection_atlas/reflection_count" type="int" setter="" getter="" default="64">
 			Number of cubemaps to store in the reflection atlas. The number of [ReflectionProbe]s in a scene will be limited by this amount. A higher number requires more VRAM.
 		</member>

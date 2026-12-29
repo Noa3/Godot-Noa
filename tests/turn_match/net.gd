@@ -110,7 +110,9 @@ func _process(_delta: float) -> bool:
 		var after := {"server": 5500, "alice": 600, "bob": 1800, "watch": 3000, "mallory": 0}
 		quit_at = done_at + after.get(role, 800)
 	if role == "server" or role == "mallory":
-		if role == "mallory" and verdicts.size() > 0:
+		if role == "mallory" and verdicts.size() > 0 and ms() > 6000:
+			# She stays a while: a peer that vanishes while others are still joining makes the engine's multiplayer
+			# server print "Unable to send packet" now and then (upstream behaviour, not this module).
 			say("PASS" if verdicts[0] == "denied:denied" else "FAIL " + str(verdicts))
 			quit()
 			return true

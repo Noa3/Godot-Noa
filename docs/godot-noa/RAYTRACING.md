@@ -197,6 +197,10 @@ Ray tracing (preview) uses one sample per pixel and at most `rendering/raytracin
 
 A surface with backlight, subsurface scattering or transmittance lit from behind used to shadow itself: the shadow ray hit the object's own back face. Now the ray starts `RT_TRANSLUCENT_THICKNESS` (5 cm, `raytracing_lights_inc.glsl`) inside the object, so parts thinner than that (leaves, ears, wax candles, a 2 cm plate) let the light through and thicker ones still block it. The raster has the same effect only for transmittance (thickness from the shadow map); with sun shadows its backlight and plain subsurface give 0 on a plate, the path tracer is brighter there on purpose.
 
+## Screen and depth textures
+
+A shader that reads `hint_screen_texture`, `hint_depth_texture` or `hint_normal_roughness_texture` gets a placeholder under ray tracing; a warning names the shader and the uniform when it is translated. Water that computes its depth from the depth texture becomes invisible, and surfaces in the transparent path do not reflect anything yet. Until the depth behind a surface can come from a ray cast backwards, give such shaders a ray tracing path with `#if defined(RT)` (a fixed depth or a colour from the albedo).
+
 ## Derivatives in custom shaders (`dFdx`, `dFdy`, `fwidth`)
 
 Path tracing runs spatial shaders as closest-hit shaders, where screen-space derivatives do not exist

@@ -24,6 +24,8 @@ const SHADER_EARLY := "shader_type spatial; global uniform sampler2D early_tex; 
 var _frames := 0
 var _ready_streak := 0
 var _since_ready := 0
+var _wait_start_msec := 0
+var _last_wait_report := 0
 var _early_texture: ImageTexture
 var _late_texture: ImageTexture
 var _cam: Camera3D
@@ -85,10 +87,20 @@ func _process(_d: float) -> bool:
 	if _frames == 0:
 		RenderingServer.set_raytracing_mode(2)
 	_frames += 1
-	# Wait until rendering has been ready for 20 frames in a row (cold shader cache: seconds). Everything below is counted
-	# from that point; fixed frame numbers counted from the start would be skipped when compiling takes longer.
-	if RenderingServer.get_rendering_not_ready_reasons() != 0 and _frames < 6000:
+	# Wait until rendering has been ready for 20 frames in a row, with no hit shader pending. A cold shader cache can take
+	# minutes: wait by time (frames are fast while compiling) and count everything below from the ready point.
+	if RenderingServer.get_rendering_not_ready_reasons() != 0 or RenderingServer.get_raytracing_pending_shader_count() != 0:
 		_ready_streak = 0
+		if _wait_start_msec == 0:
+			_wait_start_msec = Time.get_ticks_msec()
+		var waited_s := (Time.get_ticks_msec() - _wait_start_msec) / 1000
+		if waited_s > 900:
+			print("FAIL: ray tracing shaders were still compiling after 900 s")
+			quit(1)
+			return false
+		if waited_s / 15 > _last_wait_report:
+			_last_wait_report = waited_s / 15
+			print("waiting for ray tracing shaders to compile (%d s) ..." % waited_s)
 		return false
 	_ready_streak += 1
 	if _ready_streak < 20:

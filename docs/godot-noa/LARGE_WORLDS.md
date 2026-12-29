@@ -133,6 +133,9 @@ Gemessen (Cloud, headless, `tests/large_world/stream_test.gd`, 0 Fehler): 16 Zel
 - Die Verschiebung läuft im Physik-Tick (Priorität 1000, nach den Knoten, die den Spieler bewegen).
 - Knoten, die Weltpositionen in Variablen merken (Spuren, Reifenspuren), treten der Gruppe `floating_origin_listener` bei und definieren `apply_world_shift(shift)`; der `FloatingOrigin` ruft es nach jeder Verschiebung auf (Spline Kit und Decal Kit tun das, siehe unten).
 - Der Parameter `shader_parameter` wird beim Start angelegt (oder aus den Shader-Globals des Projekts genommen). `SurfaceLayerMaterial` nutzt ihn über `world_origin_parameter` (Rauschen, Welt-Textur und Höhengrenzen springen sonst bei jeder Verschiebung); Test `tests/large_world/render_surface_shift.gd`: mit dem Parameter 0 Pixel Unterschied nach der Verschiebung, ohne ihn 96 797.
+- `FogZone3D` und `SmokeCloud3D` treten der Gruppe `floating_origin_listener` bei und lassen ihr Rauschen nach der Verschiebung an derselben Stelle (Uniform `noise_origin`, vorher sprang das Muster: Nebelzone 4335, Rauchwolke 24 954 Pixel Unterschied nach einer Zelle). Bei der Rauchwolke wandern außerdem das Gitter (`grid_origin`, `grid_center`) und das Mesh mit. Test `tests/large_world/render_zones_shift.gd`: 0 Pixel Unterschied in Forward+, Mobile und Compatibility. Das Rauschen wird nach 262 144 m Gesamtverschiebung einmal neu gemischt (damit die Zahlen im Shader klein bleiben).
+- `WorldSpaceLayer3D` ist auch in Compatibility geprüft: derselbe Test `render_layer.gd` (12 Prüfungen: Layer-Welt, Verdeckung durch Nahes, Größe, Flug auf den Planeten zu, Verschiebung) läuft in Forward+, Mobile und Compatibility gleich durch. Über 4 km mit Tiefenbereich-Aufteilung siehe `CAMERA_RANGE.md`.
+- Noch nicht in master, daher nicht umgesetzt: `BBWater` (Wellenphase und Muster nach `v_world`), `BBTerrain` (Rauschen nach Weltposition) und `BBTerrainFoliage` (Wind nach Weltposition). Beim Einbau dasselbe Muster wie bei `FogZone3D` nehmen: der Knoten tritt `floating_origin_listener` bei, merkt sich in `apply_world_shift(offset)` `noise_origin -= offset` und gibt ihn als Uniform an den Shader, der ihn zur Weltposition addiert (oder den `shader_parameter` des `FloatingOrigin` per `global uniform` lesen).
 
 ## Grenzen (Stand Stufe 1)
 
@@ -178,6 +181,7 @@ godot --headless --path tests/large_world -s stream_test.gd         # Laden und 
 godot --headless --path tests/large_world -s measure_precision.gd  # Messtabellen
 xvfb-run godot --path tests/large_world --resolution 640x400 -s render_jitter.gd -- [--origin] --distances=0,1e4,1e5,1e6
 xvfb-run godot --path tests/large_world --resolution 640x400 -s render_shift.gd -- --case=particles|trails|cpu|fog|taa [--noshift] [--live]
+xvfb-run godot --path tests/large_world --resolution 640x400 -s render_zones_shift.gd   # Nebelzone und Rauchwolke, Exitcode 0 = gut
 ```
 
 ## Modul entfernen

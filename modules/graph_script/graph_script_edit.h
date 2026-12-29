@@ -98,6 +98,11 @@ public:
 	// that is only known by its path).
 	static String get_expression_type(const String &p_source, const GraphScriptRange &p_expression);
 
+	// For the debugger: the function that holds p_line (1-based) and, inside it, the innermost
+	// statement or entry node that holds it (a value node never; -1 when there is none).
+	static int find_function_at_line(const GraphScriptResult &p_result, int p_line);
+	static int find_statement_at_line(const GraphScriptFunction &p_function, int p_line);
+
 	// Puts p_expression into the input p_port of p_node, in place of what is there now (a
 	// literal, a variable, any expression). The expression is wrapped in parentheses when it
 	// would change meaning inside a larger expression.

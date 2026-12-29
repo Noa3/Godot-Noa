@@ -183,6 +183,14 @@ Das Hinzufügen-Menü (Knopf "Add..." und alle Drähte ins Leere) ist das allgem
 - Zieht man einen Draht von einer Variablen, deren Typ ein Skript mit `class_name` ist, bietet das Menü dessen Funktionen und Variablen an (Ordner "Classes/Name"), zusätzlich zu allem, was es erbt, bis hin zur Engine-Klasse. Funktionen und Variablen mit `_` am Anfang bleiben weg.
 - Gelesen wird die Datei des Skripts (GDScript); C#-Skripte, innere Klassen und `extends "res://..."` über mehrere Stufen werden nicht verfolgt.
 
+## Laufenden Knoten beim Spielen hervorheben
+
+Hält das Spiel an (Haltepunkt, Schritt, Fehler), leuchtet im Graphen der Knoten der aktuellen Zeile: hellerer Hintergrund, gelber Rand und ein "▶" vor dem Titel. Die Ansicht wechselt dazu in die passende Funktion und scrollt zum Knoten; die Statuszeile nennt die Zeile. Läuft das Spiel weiter, verschwindet die Markierung wieder. Die Quelle ist dieselbe wie im Skript-Editor (Signale `set_execution`/`clear_execution` des Debuggers), es gibt keinen eigenen Debug-Kanal und nichts davon landet im exportierten Spiel.
+
+Haltepunkte setzt der Knopf "Breakpoint" in der Werkzeugleiste: er schaltet den Haltepunkt der Zeile des gewählten Knotens um, im Skript-Editor sieht man ihn am selben Ort. Anweisungen auf einer Zeile mit Haltepunkt tragen ein "●" vor dem Titel.
+
+Grenzen: Der Knoten wird nach der Zeile gewählt (innerster Anweisungsknoten, der die Zeile enthält). Läuft das Spiel in einem Skript, dessen Graph nicht offen ist, passiert nichts.
+
 ## Vergleich mit Unity Visual Scripting
 
 Aus der öffentlichen Dokumentation übernehmen wir den Arbeitsablauf, nicht den Code: Script Graph mit Ablauf- und Wertanschlüssen, Knoten nach Kategorien, eigene Bausteine als normale Funktionen. Unity speichert den Graphen als eigenes Asset. Hier ist es das Skript selbst, deshalb gibt es auch keinen "Graph oder Text"-Streit.

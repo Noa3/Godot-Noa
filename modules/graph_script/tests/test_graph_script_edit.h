@@ -1128,6 +1128,32 @@ TEST_CASE("[GraphScriptEdit] the input of an inferred variable takes the type of
 	CHECK(GraphScriptEdit::get_expression_type(source, GraphScriptRange()).is_empty());
 }
 
+TEST_CASE("[GraphScriptEdit] the debugger line finds the function and the innermost statement") {
+	GraphScriptResult result;
+	GraphScriptReader::read(BRANCHES, "res://s.gd", result, false);
+	// BRANCHES: `func run(a)` at line 3, `if a > 1:` at line 4 with `print("big")` at line 5.
+	const int function_index = GraphScriptEdit::find_function_at_line(result, 5);
+	REQUIRE(function_index >= 0);
+	CHECK(result.functions[function_index].name == "run");
+	CHECK(GraphScriptEdit::find_function_at_line(result, 1) == -1);
+	CHECK(GraphScriptEdit::find_function_at_line(result, 9999) == -1);
+
+	const GraphScriptFunction &func = result.functions[function_index];
+	// A line inside the if: the print, not the if around it.
+	const int print_index = GraphScriptEdit::find_statement_at_line(func, 5);
+	REQUIRE(print_index >= 0);
+	CHECK(func.nodes[print_index].title == "print()");
+	// The condition line is the if itself.
+	const int if_index = GraphScriptEdit::find_statement_at_line(func, 4);
+	REQUIRE(if_index >= 0);
+	CHECK(func.nodes[if_index].title == "If");
+	// The line of the function header is the entry node; a line outside the function nothing.
+	const int entry_index = GraphScriptEdit::find_statement_at_line(func, 3);
+	REQUIRE(entry_index >= 0);
+	CHECK(func.nodes[entry_index].kind == GraphScriptNode::KIND_ENTRY);
+	CHECK(GraphScriptEdit::find_statement_at_line(func, 1) == -1);
+}
+
 } // namespace TestGraphScriptEdit
 
 #endif // MODULE_GDSCRIPT_ENABLED

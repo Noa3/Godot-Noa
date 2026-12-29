@@ -90,6 +90,8 @@ public:
 	// Line indexes (0-based) to disable for the 1-based error lines. A statement that is the body of a control statement without
 	// braces (`if (x != null)` and `x.F();` on the next line) is replaced by an empty statement: its first line is also put into
 	// r_empty_statement, and the caller writes `;` there instead of a bare comment so the header keeps a body.
+	// The text that replaces a disabled line: "return value;" becomes "return default;" so the method still returns.
+	static String disabled_line_text(const String &p_original, bool p_empty_statement);
 	static Vector<int> blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines, HashSet<int> *r_empty_statement = nullptr);
 
 private:

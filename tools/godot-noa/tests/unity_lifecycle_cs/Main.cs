@@ -49,6 +49,7 @@ public partial class Main : Node3D
         StartTable();
         Spawn(arena, "Decl", "DeclProbe");
         Spawn(arena, "Queries", "QueryProbe");
+        Spawn(arena, "Invoke", "InvokeProbe");
         var cam = new Camera2D { Name = "Cam", Position = new Vector2(200, -100), Zoom = new Vector2(2, 2) };
         cam.SetMeta("unity_go", true);
         cam.SetMeta("unity_components", new Godot.Collections.Array {
@@ -110,6 +111,8 @@ public partial class Main : Node3D
         Check("additive: FindGameObjectWithTag and FindGameObjectsWithTag find the tagged object", Log.addFoundTag);
         Check("additive: the unloaded scene is gone", Log.addGoneAfterUnload && Log.addSceneCountAfter == 1);
         Check("additive: SetActiveScene right after the load call works, and back", Log.addActiveSet && Log.addActiveName == "globalscene" && Log.addActiveBack);
+        Check("invoke: CancelInvoke(name) and IsInvoking", Log.invokeOk);
+        Check("components: typed GameObject constructor and AddComponent(Type)", Log.componentOk);
         Check("queries: 2D/3D rays and overlaps ran", Log.queriesRan);
         Check("sliced sprite: SpriteRenderer reads and sets the texture and size", Log.patchOk);
         GD.Print("DONE");

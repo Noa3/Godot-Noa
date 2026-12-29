@@ -411,7 +411,7 @@ namespace UnityEngine
     public enum LightShadows { None, Hard, Soft }
     public enum ShadowCastingMode { Off, On, TwoSided, ShadowsOnly }
 
-    public class Renderer : Component
+    public partial class Renderer : Component
     {
         Godot.GeometryInstance3D Geo
         {
@@ -494,7 +494,7 @@ namespace UnityEngine
         internal static void Register() => GameObject.RegisterBuiltin(typeof(MeshRenderer), go =>
             go.node is Godot.MeshInstance3D ? new MeshRenderer() : null);
     }
-    public class SkinnedMeshRenderer : Renderer { public Bounds localBounds { get; set; } public bool updateWhenOffscreen { get; set; } }
+    public partial class SkinnedMeshRenderer : Renderer { public Bounds localBounds { get; set; } public bool updateWhenOffscreen { get; set; } }
     public class MaterialPropertyBlock
     {
         public void SetColor(string name, Color value) { }

@@ -74,7 +74,7 @@ namespace UnityEngine
         public void Resume() => isStopped = false;
     }
 
-    public class ParticleSystem : Component
+    public partial class ParticleSystem : Component
     {
         [System.Runtime.CompilerServices.ModuleInitializer]
         internal static void Register() =>
@@ -134,7 +134,7 @@ namespace UnityEngine
     public enum ParticleSystemStopBehavior { StopEmittingAndClear, StopEmitting }
 
     // Draws the polyline as camera-facing quads (Unity's default alignment "View") in an ImmediateMesh under the object.
-    public class LineRenderer : Renderer
+    public partial class LineRenderer : Renderer
     {
         readonly List<Vector3> points = new List<Vector3>();
         Godot.MeshInstance3D drawer;

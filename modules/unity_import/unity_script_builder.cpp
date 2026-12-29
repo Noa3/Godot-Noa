@@ -441,6 +441,28 @@ String UnityScriptBuilder::summarize_reasons(const HashMap<String, Vector<Result
 	return out + "\n";
 }
 
+// "return expr;" (not a bare "return;" and not "yield return").
+static bool _is_return_statement_start(const String &p_trimmed) {
+	if (!p_trimmed.begins_with("return")) {
+		return false;
+	}
+	if (p_trimmed.length() == 6) {
+		return true; // "return" with the value on the next lines
+	}
+	const char32_t next = p_trimmed[6];
+	if (next == ';') {
+		return false;
+	}
+	return next == ' ' || next == '\t' || next == '(' || next == '/' || next == '"' || next == '-' || next == '!' || next == '@' || next == '$';
+}
+
+String UnityScriptBuilder::disabled_line_text(const String &p_original, bool p_empty_statement) {
+	const bool is_return = _is_return_statement_start(p_original.strip_edges());
+	return String(p_empty_statement ? "; " : is_return ? "return default; "
+													   : "") +
+			"// [unity_import] disabled: it uses an API the compatibility layer does not have";
+}
+
 Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines, HashSet<int> *r_empty_statement) {
 	HashSet<int> blank;
 	for (int n : p_error_lines) {
@@ -571,7 +593,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				continue;
 			}
 			for (int i : blank) {
-				lines.write[i] = String(empty_statement.has(i) ? "; " : "") + "// [unity_import] disabled: it uses an API the compatibility layer does not have";
+				lines.write[i] = disabled_line_text(lines[i], empty_statement.has(i));
 			}
 			String joined;
 			for (int i = 0; i < lines.size(); i++) {

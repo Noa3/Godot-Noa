@@ -17,7 +17,7 @@ namespace UnityEngine
         internal override bool IsAlive() => gameObject != null && gameObject.IsAlive();
     }
 
-    public class Transform : Component, IEnumerable
+    public partial class Transform : Component, IEnumerable
     {
         // 3D scenes use a Node3D, imported 2D scenes a Node2D (units and y-up as in Unity, converted at the border).
         Godot.Node3D n => gameObject.node3;

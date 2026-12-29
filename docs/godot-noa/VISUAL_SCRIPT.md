@@ -171,6 +171,10 @@ Zieht man einen Draht von einem Wert-Eingang (der noch keinen Draht hat) ins Lee
 
 Es ist eine einzelne, vorher geprüfte Textänderung (`GraphScriptEdit::plan_set_input`, Strg+Z im Skript-Editor macht sie rückgängig). Ein Eingang, der im Code noch keinen Wert hat (`print()`), lässt sich so nicht füllen: dort zuerst etwas in den Code schreiben. Ein bloßer Klick auf den Eingang ohne Ziehen ändert nichts.
 
+## Such-Popup als Hinzufügen-Menü
+
+Das Hinzufügen-Menü (Knopf "Add..." und alle Drähte ins Leere) ist das allgemeine Such-Popup der Graph-Editoren (`GraphSearchPopup`, Modul `visual_shader`, dasselbe wie im Shader-Graphen): ein paar Buchstaben tippen, mit Pfeil hoch/runter wählen, Enter. Die Suche bewertet Treffer im Namen höher als in Kategorie und Beschreibung, die letzten Auswahlen stehen oben unter "Recent". Das Popup öffnet sich dort, wo der Draht losgelassen wurde (beim Knopf darunter), und zeigt oben, wofür die Wahl ist ("Add after this Statement", "Use as Input"). Ohne Suchtext sind "This Function", "Common", "Basics" und "This Script" offen, der Rest zugeklappt. Unten steht die Signatur, die Beschreibung und der Text, der eingefügt wird. Ist das Modul `visual_shader` nicht eingebaut, nimmt die Ansicht den bisherigen Dialog.
+
 ## Geerbte Methoden und Methoden von `class_name`-Skripten im Hinzufügen-Menü
 
 - **Hinzufügen...** zeigt jetzt auch, was das Skript erbt: die Funktionen und Variablen der Skripte, die es mit `extends` erweitert (Ordner "Inherited/Klasse"), und die Methoden und Properties der Engine-Klasse am Ende der Kette, ohne Vorsatz (`queue_free()`, `add_child(...)`, `position = Vector3.ZERO`). Häufige Aufrufe stehen oben unter "Common".

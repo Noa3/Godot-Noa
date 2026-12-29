@@ -144,6 +144,23 @@ TEST_CASE("[UnityScripts] Project and solution files that Unity generated are mo
 	CHECK(FileAccess::exists(dir.path_join(".unity_generated/MyGame.slnx")));
 	CHECK(FileAccess::exists(dir.path_join("Assets/keep.csproj")));
 	CHECK(FileAccess::exists(dir.path_join("project.godot")));
+
+	// A second pass over the converted project must keep the project's own (edited) .csproj and .sln.
+	TestUnity2D::write_text(dir.path_join("Game.csproj"), "<Project Sdk=\"Godot.NET.Sdk/4.9.0\"><!-- edited: extra package --></Project>");
+	TestUnity2D::write_text(dir.path_join("Game.sln"), "Project(\"{x}\") = \"Game\", \"Game.csproj\", \"{y}\"");
+	TestUnity2D::write_text(dir.path_join("Assembly-CSharp.csproj"), "<Project />"); // Unity file appearing later, project.godot exists: left alone.
+	UnityProject::move_generated_project_files(dir);
+	CHECK(FileAccess::exists(dir.path_join("Game.csproj")));
+	CHECK(FileAccess::exists(dir.path_join("Game.sln")));
+	CHECK(FileAccess::get_file_as_string(dir.path_join("Game.csproj")).contains("edited: extra package"));
+
+	// A Godot project that has no project.godot yet but already has its own project files keeps them as well.
+	DirAccess::remove_absolute(dir.path_join("project.godot"));
+	UnityProject::move_generated_project_files(dir);
+	CHECK(FileAccess::exists(dir.path_join("Game.csproj")));
+	CHECK(FileAccess::exists(dir.path_join("Game.sln")));
+	CHECK_FALSE(FileAccess::exists(dir.path_join("Assembly-CSharp.csproj")));
+	CHECK(FileAccess::exists(dir.path_join(".unity_generated/Assembly-CSharp.csproj")));
 	DirAccess::open(dir)->erase_contents_recursive();
 }
 

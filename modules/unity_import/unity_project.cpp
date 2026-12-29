@@ -292,12 +292,39 @@ void UnityProject::move_generated_project_files(const String &p_dir) {
 	if (da.is_null()) {
 		return;
 	}
-	Vector<String> found;
+	if (da->file_exists("project.godot")) {
+		return; // Already converted: these are the project's own files now.
+	}
+	// Godot's own project and solution (a second import, or a Godot project that holds Unity files) are never touched:
+	// a .csproj of the Godot SDK, and a solution that lists one.
+	Vector<String> godot_projects;
+	Vector<String> candidates;
 	for (const String &f : da->get_files()) {
 		const String lower = f.to_lower();
-		if (lower.ends_with(".csproj") || lower.ends_with(".sln") || lower.ends_with(".slnx") || lower.ends_with(".csproj.user") || lower.ends_with(".sln.dotsettings") || lower.ends_with(".vbproj")) {
-			found.push_back(f);
+		if (lower.ends_with(".csproj")) {
+			if (FileAccess::get_file_as_string(p_dir.path_join(f)).contains("Godot.NET.Sdk")) {
+				godot_projects.push_back(f);
+			} else {
+				candidates.push_back(f);
+			}
+		} else if (lower.ends_with(".sln") || lower.ends_with(".slnx") || lower.ends_with(".csproj.user") || lower.ends_with(".sln.dotsettings") || lower.ends_with(".vbproj")) {
+			candidates.push_back(f);
 		}
+	}
+	Vector<String> found;
+	for (const String &f : candidates) {
+		const String lower = f.to_lower();
+		if (lower.ends_with(".sln") || lower.ends_with(".slnx")) {
+			const String text = FileAccess::get_file_as_string(p_dir.path_join(f));
+			bool lists_godot_project = false;
+			for (const String &g : godot_projects) {
+				lists_godot_project = lists_godot_project || text.contains(g);
+			}
+			if (lists_godot_project) {
+				continue;
+			}
+		}
+		found.push_back(f);
 	}
 	if (found.is_empty()) {
 		return;

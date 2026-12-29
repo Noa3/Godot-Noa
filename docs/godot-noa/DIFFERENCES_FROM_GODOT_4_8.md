@@ -334,6 +334,16 @@ A fourth tested bundle (#786; Linux PC suite 2624/2624, cloud mono suite 2628/26
 - **Packages and editor.** Test Framework as an optional **package** (#425). Check Compatibility also finds deprecated names that have no dot in front (#767). The project manager finds an editor named `<name>-double` as well as `<name>.double` (#766).
 - **Benchmarks.** The physics/render benchmark timeout scales with the number of bodies (#764).
 
+## Merged on 2026-12-29 (test bundle 66)
+
+A fifth tested bundle (#797; Linux PC suite 2636/2636, cloud mono suite 2640/2641 with only the container's IPv6 lookup case failing, Unity test projects and Linux export template checked in the cloud). Open points: far impostors in the Compatibility renderer still draw nothing on NVIDIA in one test (#775), and the smoke vsync change was not measured.
+
+- **Lighting.** BBLight probes that hit a surface now include area lights in their direct shading (an earlier head of #669; a newer head is still in testing).
+- **Build tools.** Build Size Inspector for exported builds (#778). Build protection can strip symbols from GDExtension libraries on export (#774, earlier head; step 5).
+- **Editor.** Visual script shows signals, constants, parameters and inherited members (#773). The texture upscale tool's FileSystem context menu entry works again (#776). German editor texts, round 3 (#772). Smoke measurement uses vsync settings (`smoke-measure-vsync`).
+- **LOD Kit 1.1.1.** Impostors are drawn in the Compatibility renderer (#775); see the open point above.
+- **Licence.** The Noa-Compression copy's licence is settled (#777).
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

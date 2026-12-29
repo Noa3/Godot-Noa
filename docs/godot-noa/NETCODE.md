@@ -12,6 +12,8 @@ Godots Multiplayer (`MultiplayerAPI`, `MultiplayerSynchronizer`, `MultiplayerSpa
 | 4 | `NetLagCompensator`: Lag-Ausgleich auf dem Server (Treffer gegen den Zustand, den der Schütze gesehen hat) | Stufe 4 (PR auf Stufe 3 gestapelt) |
 | 5 | `NetRollback`: Rollback (optional, für Kampfspiele; alle Rechner spielen dasselbe Spiel, nur Eingaben reisen) | Stufe 5 (PR auf dem Beispiel-PR gestapelt) |
 
+Für rundenbasierte Spiele (Karten- und Brettspiele) ist nicht dieses Modul gedacht, sondern `turn_match`, siehe [TURNMATCH.md](TURNMATCH.md).
+
 Regeln: Der Server entscheidet, dem Ergebnis des Clients wird nie vertraut. Positionen reisen als exakte Weltposition, nicht als lokale Koordinate eines Spielers (siehe Modul `large_world`).
 
 ## Stufe 1 benutzen

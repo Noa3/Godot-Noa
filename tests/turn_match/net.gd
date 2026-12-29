@@ -53,6 +53,7 @@ func _initialize() -> void:
 	game.add_child(session)
 	if role == "server":
 		var e := ENetMultiplayerPeer.new()
+		e.set_bind_ip("127.0.0.1") # the test server must not be reachable from other machines
 		e.create_server(port, 8)
 		get_multiplayer().multiplayer_peer = e
 		match_ = TurnMatch.new()

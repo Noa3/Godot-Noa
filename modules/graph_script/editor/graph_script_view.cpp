@@ -37,6 +37,10 @@
 #include "graph_script_add_dialog.h"
 #include "graph_script_graph_edit.h"
 
+#ifdef MODULE_VISUAL_SHADER_ENABLED
+#include "modules/visual_shader/editor/graph_search_popup.h"
+#endif
+
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
@@ -66,6 +70,7 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/timer.h"
 #include "scene/resources/style_box_flat.h"
+#include "servers/display/display_server.h"
 
 namespace {
 constexpr int PORT_TYPE_EXEC = 0;
@@ -710,7 +715,7 @@ void GraphScriptView::_add_for_wire(int p_node, int p_port) {
 		add_from_flow = true;
 		add_to_node = -1;
 		add_to_port = -1;
-		add_dialog->popup_entries(entries, title);
+		_popup_add_menu(entries, title, DisplayServer::get_singleton()->mouse_get_position());
 		return;
 	}
 
@@ -746,7 +751,7 @@ void GraphScriptView::_add_for_wire(int p_node, int p_port) {
 	add_from_flow = false;
 	add_to_node = -1;
 	add_to_port = -1;
-	add_dialog->popup_entries(fitting, out.type.is_empty() ? vformat(TTR("Use %s"), value_text) : vformat(TTR("Use %s (%s)"), value_text, out.type));
+	_popup_add_menu(fitting, out.type.is_empty() ? vformat(TTR("Use %s"), value_text) : vformat(TTR("Use %s (%s)"), value_text, out.type), DisplayServer::get_singleton()->mouse_get_position());
 }
 
 void GraphScriptView::_connection_from_empty(const StringName &p_to, int p_to_port, const Vector2 &p_position) {
@@ -842,7 +847,7 @@ void GraphScriptView::_add_for_input(int p_node, int p_port) {
 	add_from_flow = false;
 	add_to_node = p_node;
 	add_to_port = p_port;
-	add_dialog->popup_entries(fitting, in.type.is_empty() ? TTR("Use as Input") : vformat(TTR("Use as Input (%s)"), in.type));
+	_popup_add_menu(fitting, in.type.is_empty() ? TTR("Use as Input") : vformat(TTR("Use as Input (%s)"), in.type), DisplayServer::get_singleton()->mouse_get_position());
 }
 
 void GraphScriptView::_disconnect_value(const PendingDisconnect &p_picked) {
@@ -1130,8 +1135,48 @@ void GraphScriptView::_add_pressed() {
 	// What the script inherits: the functions and variables of the classes it extends and
 	// the methods and properties of the engine class at the end of the chain.
 	GraphScriptNodes::collect_class_members(result.extends_class, String(), script_path, entries);
-	add_dialog->popup_entries(entries);
+	_popup_add_menu(entries, String(), add_button->get_screen_position() + Point2(0, add_button->get_size().y));
 }
+
+#ifdef MODULE_VISUAL_SHADER_ENABLED
+namespace {
+// The popup remembers the last picks by id, so an entry keeps its id from one opening to the
+// next: it comes from what the entry is, not from its place in the list.
+int menu_entry_id(const GraphScriptNodeEntry &p_entry) {
+	return int((p_entry.category + "|" + p_entry.name + "|" + p_entry.signature).hash() & 0x7fffffff);
+}
+} // namespace
+#endif
+
+void GraphScriptView::_popup_add_menu(const Vector<GraphScriptNodeEntry> &p_entries, const String &p_title, const Point2i &p_screen_position) {
+#ifdef MODULE_VISUAL_SHADER_ENABLED
+	menu_entries = p_entries;
+	search_popup->clear_entries();
+	// The entries are added in the order the menu shows them (what is at hand first), the
+	// popup keeps that order inside a category.
+	const Vector<int> order = GraphScriptAddDialog::get_menu_order(p_entries);
+	for (int index : order) {
+		const GraphScriptNodeEntry &e = p_entries[index];
+		search_popup->add_entry(menu_entry_id(e), e.name, e.category, GraphScriptAddDialog::get_entry_info(e));
+	}
+	search_popup->set_expanded_categories(Vector<String>({ "This Function", "Common", "Basics", "This Script" }));
+	search_popup->set_header(p_title);
+	search_popup->popup_at(p_screen_position);
+#else
+	add_dialog->popup_entries(p_entries, p_title);
+#endif
+}
+
+#ifdef MODULE_VISUAL_SHADER_ENABLED
+void GraphScriptView::_popup_chosen(int p_id) {
+	for (const GraphScriptNodeEntry &entry : menu_entries) {
+		if (menu_entry_id(entry) == p_id) {
+			_add_picked(entry.code, entry.custom);
+			return;
+		}
+	}
+}
+#endif
 
 void GraphScriptView::_add_picked(const String &p_code, bool p_custom) {
 	if (p_custom) {
@@ -1536,6 +1581,11 @@ GraphScriptView::GraphScriptView() {
 	add_dialog = memnew(GraphScriptAddDialog);
 	add_dialog->set_picked_callback(callable_mp(this, &GraphScriptView::_add_picked));
 	add_child(add_dialog);
+#ifdef MODULE_VISUAL_SHADER_ENABLED
+	search_popup = memnew(GraphSearchPopup);
+	search_popup->connect("entry_chosen", callable_mp(this, &GraphScriptView::_popup_chosen));
+	add_child(search_popup);
+#endif
 
 	code_dialog = memnew(ConfirmationDialog);
 	code_dialog->set_ok_button_text(TTR("Apply"));

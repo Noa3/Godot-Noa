@@ -45,6 +45,8 @@ void GraphSearchPopup::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("clear_entries"), &GraphSearchPopup::clear_entries);
 	ClassDB::bind_method(D_METHOD("add_entry", "id", "name", "category", "description", "icon", "input_mask", "output_mask"), &GraphSearchPopup::add_entry, DEFVAL(String()), DEFVAL(Ref<Texture2D>()), DEFVAL(0), DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("set_type_filter", "required_input_mask", "required_output_mask"), &GraphSearchPopup::set_type_filter);
+	ClassDB::bind_method(D_METHOD("set_header", "text"), &GraphSearchPopup::set_header);
+	ClassDB::bind_method(D_METHOD("set_expanded_categories", "categories"), &GraphSearchPopup::set_expanded_categories);
 	ClassDB::bind_method(D_METHOD("popup_at", "screen_position"), &GraphSearchPopup::popup_at);
 	ClassDB::bind_method(D_METHOD("get_entry_count"), &GraphSearchPopup::get_entry_count);
 	ClassDB::bind_method(D_METHOD("get_result_ids"), &GraphSearchPopup::get_result_ids);
@@ -119,7 +121,7 @@ void GraphSearchPopup::_rebuild() {
 				if (!it) {
 					TreeItem *folder = results->create_item(parent);
 					folder->set_text(0, part);
-					folder->set_collapsed(p_collapsed);
+					folder->set_collapsed(p_collapsed && !expanded_categories.has(current));
 					folder->set_selectable(1, false);
 					folders[current] = folder;
 					parent = folder;
@@ -343,6 +345,15 @@ void GraphSearchPopup::set_type_filter(uint32_t p_required_input_mask, uint32_t 
 	required_output_mask = p_required_output_mask;
 }
 
+void GraphSearchPopup::set_header(const String &p_text) {
+	header->set_text(p_text);
+	header->set_visible(!p_text.is_empty());
+}
+
+void GraphSearchPopup::set_expanded_categories(const Vector<String> &p_categories) {
+	expanded_categories = p_categories;
+}
+
 void GraphSearchPopup::popup_at(const Point2i &p_screen_position) {
 	chosen = false;
 	search->set_text(String());
@@ -395,6 +406,11 @@ GraphSearchPopup::GraphSearchPopup() {
 
 	VBoxContainer *box = memnew(VBoxContainer);
 	margin->add_child(box);
+
+	header = memnew(Label);
+	header->set_theme_type_variation("HeaderSmall");
+	header->hide();
+	box->add_child(header);
 
 	search = memnew(LineEdit);
 	search->set_placeholder(TTRC("Search nodes..."));

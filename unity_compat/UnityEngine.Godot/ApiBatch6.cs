@@ -103,10 +103,12 @@ namespace UnityEngine.Rendering
 
     public class VolumeParameter<T>
     {
-        public T value { get; set; }
+        T stored;
+        internal Action changed;
+        public T value { get => stored; set { stored = value; changed?.Invoke(); } }
         public bool overrideState { get; set; }
         public VolumeParameter() { }
-        public VolumeParameter(T value, bool overrideState = false) { this.value = value; this.overrideState = overrideState; }
+        public VolumeParameter(T value, bool overrideState = false) { stored = value; this.overrideState = overrideState; }
         public static implicit operator T(VolumeParameter<T> p) => p.value;
         public void Override(T x) { value = x; overrideState = true; }
     }

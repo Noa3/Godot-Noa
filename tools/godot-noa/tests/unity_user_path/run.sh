@@ -3,6 +3,7 @@
 # on the first import compiles the C# scripts in the background (headless: blocking), then the project is started.
 # Usage: run.sh [--platformer | --3d | UNITY_PROJECT_DIR NAME [res://scene.unity]]
 # With a scene the project is started on it for 120 frames and the log is checked (foreign projects).
+# STUBS=1 with --platformer adds a script that must become a stub plus one that uses it.
 # --platformer builds a Unity folder from ../unity_platformer and plays the level. Needs a .NET 10 SDK on PATH and
 # NUGET_CONFIG=path to the nuget.config with the local GodotSharp packages (see ../unity_animator_cs/README.md).
 set -euo pipefail
@@ -15,6 +16,39 @@ if [ "${1:-}" = "--platformer" ]; then
   SRC="$WORK/src/$NAME"
   mkdir -p "$SRC/ProjectSettings"
   cp -r "$HERE/../unity_platformer/UnityProject/Assets" "$SRC/Assets"
+  if [ "${STUBS:-}" = "1" ]; then
+    # One script that cannot compile (most of it uses an API that does not exist) and one that depends on it:
+    # the first must become a stub, the second must still compile.
+    cat > "$SRC/Assets/Scripts/StubTarget.cs" <<'CS'
+using UnityEngine;
+public class StubTarget : MonoBehaviour
+{
+    public static int Count;
+    public int Level { get; set; }
+    public float Speed;
+    public int Compute(int x) { return NoSuchApi.Twice(x); }
+    void Update()
+    {
+        NoSuchApi.A();
+        NoSuchApi.B();
+        NoSuchApi.C();
+        NoSuchApi.D();
+        NoSuchApi.E();
+        NoSuchApi.F();
+        Count++;
+    }
+}
+CS
+    cat > "$SRC/Assets/Scripts/StubUser.cs" <<'CS'
+using UnityEngine;
+public class StubUser : MonoBehaviour
+{
+    void Start() { var t = new GameObject("stubhost").AddComponent<StubTarget>(); t.Level = 3; int r = t.Compute(4); Debug.Log("STUBUSER ok level=" + t.Level + " r=" + r); }
+}
+CS
+    printf 'fileFormatVersion: 2\nguid: 5a0000000000000000000000000000a1\nMonoImporter:\n  serializedVersion: 2\n' > "$SRC/Assets/Scripts/StubTarget.cs.meta"
+    printf 'fileFormatVersion: 2\nguid: 5a0000000000000000000000000000a2\nMonoImporter:\n  serializedVersion: 2\n' > "$SRC/Assets/Scripts/StubUser.cs.meta"
+  fi
   python3 - "$SRC" <<'PY'
 import sys, struct, zlib, wave
 out = sys.argv[1]
@@ -58,6 +92,7 @@ for bad in "Unrecognized binary resource file" "Failed to create an autoload"; d
 done
 ls "$DEST"/unity_disabled_statements.json "$DEST"/unity_excluded_scripts.props
 grep -A4 "Scripts that did not compile" "$DEST/unity_import_report.md" | head -8 || true
+if [ "${STUBS:-}" = "1" ]; then grep -q "StubTarget" "$DEST/unity_import_report.md" && grep -qi "stub" "$DEST/unity_import_report.md" && echo "ok   StubTarget reported as stub" || { echo "FAIL StubTarget not reported as stub"; exit 1; }; fi
 AFTER="$(cd "$SRC" && find . -type f -print0 | sort -z | xargs -0 md5sum | md5sum)"
 [ "$BEFORE" = "$AFTER" ] && echo "ok   the original Unity folder is unchanged" || { echo "FAIL the original Unity folder changed"; exit 1; }
 if [ "${1:-}" = "--platformer" ]; then

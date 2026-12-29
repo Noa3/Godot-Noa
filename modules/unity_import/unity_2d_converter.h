@@ -77,10 +77,12 @@ public:
 	static String path_for_guid(const String &p_guid);
 
 	// Rebuilds the tree. The result is a Node2D with the same name as p_root.
-	static Node2D *flatten(const Node3D *p_root, UnityPhysicsConverter::Host *p_host);
+	// p_is_scene: a scene file (not a prefab); only scenes get a CanvasModulate for the Global light.
+	static Node2D *flatten(const Node3D *p_root, UnityPhysicsConverter::Host *p_host, bool p_is_scene = false);
 
 	// Test hooks: texture and guid lookup without a project in res://.
 	static HashMap<String, String> test_guid_paths;
 	static HashMap<String, Ref<Texture2D>> test_textures;
 	static HashMap<int64_t, String> test_sorting_layers;
+	static bool test_linear_color_space; // Tests: treat the project as linear color space.
 };

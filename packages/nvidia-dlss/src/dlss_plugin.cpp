@@ -67,6 +67,35 @@ namespace {
 // DLSS needs the NGX project id to look like a GUID. The developer can set their own in the project settings
 // (rendering/scaling_3d/dlss/project_id); NVIDIA hands out application ids to studios that ask for one.
 const char *SETTING_PROJECT_ID = "rendering/scaling_3d/dlss/project_id";
+// DLSS model presets (letters, see NVIDIA's programming guide). "default" lets NGX choose, which for Performance and Ultra
+// Performance means the newest second generation models (presets M and L). On the first RTX 5090 run those two gave a black
+// picture, so the shipped default is the long established preset K for Super Resolution and D for Ray Reconstruction.
+const char *SETTING_PRESET = "rendering/scaling_3d/dlss/render_preset";
+const char *SETTING_RR_PRESET = "rendering/scaling_3d/dlss/rr_render_preset";
+// 0 = off, 1 = NGX's log lines go to the console, 2 = verbose. Read when the game starts.
+const char *SETTING_LOG_LEVEL = "rendering/scaling_3d/dlss/log_level";
+
+// The value NGX takes for a preset letter: A is 1 ... K is 11. 0 is "let NGX choose".
+int preset_from_setting(const char *p_setting, const char *p_default) {
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	String letter = p_default;
+	if (ps && ps->has_setting(p_setting)) {
+		letter = String(ps->get_setting(p_setting));
+	}
+	letter = letter.strip_edges().to_upper();
+	if (letter.is_empty() || letter[0] < 'A' || letter[0] > 'O' || letter == "DEFAULT") {
+		return 0;
+	}
+	return (int)(letter[0] - 'A') + 1;
+}
+
+String preset_name(int p_preset) {
+	return p_preset <= 0 ? String("default") : String::chr((char32_t)('A' + p_preset - 1));
+}
+
+void NVSDK_CONV ngx_log_callback(const char *p_message, NVSDK_NGX_Logging_Level, NVSDK_NGX_Feature) {
+	UtilityFunctions::print("NGX: ", String::utf8(p_message).strip_edges());
+}
 
 std::wstring to_wide(const String &p_string) {
 	std::wstring ret;
@@ -134,6 +163,13 @@ struct NGXSetup {
 		paths[0] = lib_dir.c_str();
 		common.PathListInfo.Path = paths;
 		common.PathListInfo.Length = 1;
+		ProjectSettings *ps = ProjectSettings::get_singleton();
+		const int log_level = ps && ps->has_setting(SETTING_LOG_LEVEL) ? (int)ps->get_setting(SETTING_LOG_LEVEL) : 0;
+		if (log_level > 0) {
+			common.LoggingInfo.LoggingCallback = ngx_log_callback;
+			common.LoggingInfo.MinimumLoggingLevel = log_level >= 2 ? NVSDK_NGX_LOGGING_LEVEL_VERBOSE : NVSDK_NGX_LOGGING_LEVEL_ON;
+			common.LoggingInfo.DisableOtherLoggingSinks = false;
+		}
 		CharString id = get_project_id().utf8();
 		project_id = id.get_data();
 		Dictionary version = Engine::get_singleton() ? Engine::get_singleton()->get_version_info() : Dictionary();
@@ -524,7 +560,8 @@ void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
 
 	// NGX creates a feature on a command buffer, so it happens here, on the first frame (and again if the
 	// depth convention, the exposure input or the feature itself changed, because those are creation flags).
-	if (view.feature && (view.reverse_depth != reverse_depth || view.has_exposure != has_exposure || view.ray_reconstruction != use_rr)) {
+	const int wanted_preset = use_rr ? preset_from_setting(SETTING_RR_PRESET, "D") : preset_from_setting(SETTING_PRESET, "K");
+	if (view.feature && (view.reverse_depth != reverse_depth || view.has_exposure != has_exposure || view.ray_reconstruction != use_rr || view.preset != wanted_preset)) {
 		_wait_idle();
 		_release_view(view);
 	}
@@ -533,6 +570,22 @@ void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
 		if (NVSDK_NGX_FAILED(res) || !view.params) {
 			context->failed = true;
 			ERR_FAIL_MSG("DLSS package: could not allocate NGX parameters.");
+		}
+		// The model preset is a creation time hint, the same for every quality mode.
+		{
+			static const char *const sr_hints[] = {
+				NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_DLAA, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Quality,
+				NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Balanced, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_Performance,
+				NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_UltraPerformance, NVSDK_NGX_Parameter_DLSS_Hint_Render_Preset_UltraQuality
+			};
+			static const char *const rr_hints[] = {
+				NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_DLAA, NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_Quality,
+				NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_Balanced, NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_Performance,
+				NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_UltraPerformance, NVSDK_NGX_Parameter_RayReconstruction_Hint_Render_Preset_UltraQuality
+			};
+			for (const char *hint : (use_rr ? rr_hints : sr_hints)) {
+				NVSDK_NGX_Parameter_SetUI(view.params, hint, (unsigned int)wanted_preset);
+			}
 		}
 		// The engine renders in linear HDR, with motion vectors at render resolution and not jittered.
 		int flags = NVSDK_NGX_DLSS_Feature_Flags_IsHDR | NVSDK_NGX_DLSS_Feature_Flags_MVLowRes;
@@ -568,13 +621,14 @@ void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
 		if (NVSDK_NGX_FAILED(res) || !view.feature) {
 			context->failed = true;
 			_release_view(view);
-			ERR_FAIL_MSG("DLSS package: NGX could not create the DLSS feature (result 0x" + String::num_int64((int64_t)res, 16) + ").");
+			ERR_FAIL_MSG("DLSS package: NGX could not create the DLSS feature (result 0x" + String::num_int64((int64_t)res, 16) + "). DLSS is off for this viewport; the plain scaled picture is shown.");
 		}
 		view.reverse_depth = reverse_depth;
 		view.has_exposure = has_exposure;
 		view.ray_reconstruction = use_rr;
+		view.preset = wanted_preset;
 		// One line per created feature, so a test can see which one runs (Super Resolution or Ray Reconstruction).
-		UtilityFunctions::print("DLSS package: created ", use_rr ? "Ray Reconstruction" : "Super Resolution", " feature, ", context->render_size.x, "x", context->render_size.y, " -> ", context->target_size.x, "x", context->target_size.y);
+		UtilityFunctions::print("DLSS package: created ", use_rr ? "Ray Reconstruction" : "Super Resolution", " feature, ", context->render_size.x, "x", context->render_size.y, " -> ", context->target_size.x, "x", context->target_size.y, ", quality mode ", context->perf_quality, ", model preset ", preset_name(wanted_preset));
 	}
 
 	TextureRef color = make_resource(p_params.get("color", Variant()), false);
@@ -632,6 +686,6 @@ void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
 	}
 	if (NVSDK_NGX_FAILED(res)) {
 		context->failed = true;
-		ERR_FAIL_MSG("DLSS package: NGX failed to evaluate DLSS (result 0x" + String::num_int64((int64_t)res, 16) + ").");
+		ERR_FAIL_MSG("DLSS package: NGX failed to evaluate DLSS (result 0x" + String::num_int64((int64_t)res, 16) + "). DLSS is off for this viewport; the plain scaled picture is shown.");
 	}
 }

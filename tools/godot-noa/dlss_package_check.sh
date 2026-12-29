@@ -5,7 +5,8 @@
 #   --skip-build             reuse the package from an earlier run
 # Needs: git, python3, scons, a C++ compiler, network access to github.com, a Vulkan driver of an NVIDIA RTX GPU, a display.
 # Everything goes to packages/nvidia-dlss/build/pc_test (ignored by git); nothing of NVIDIA's is committed.
-# Output: the CHECK lines, the log files and the png files in the output folder; exit code 1 if a check failed.
+# Phases: sr (1080p, all scales), presets (which DLSS model presets give a picture), rr (path tracing with Ray Reconstruction).
+# Output: the CHECK and INFO lines, the log files (also NGX's own log) and the png files in the output folder; exit code 1 if a check failed.
 set -u
 GODOT="$(realpath "$1")"
 shift
@@ -23,21 +24,24 @@ WORK="$(realpath -m "$PKG/build/pc_test")"
 OUT="$WORK/out"
 mkdir -p "$WORK" "$OUT"
 
-cat > "$WORK/project.godot" <<'PROJ'
+write_project() { # raytracing enabled? (the renderer only has the path tracer when it is)
+	cat > "$WORK/project.godot" <<PROJ
 config_version=5
 
 [application]
 config/name="dlss-package-check"
 
 [display]
-window/size/viewport_width=960
-window/size/viewport_height=540
+window/size/viewport_width=1920
+window/size/viewport_height=1080
 
 [rendering]
 renderer/rendering_method="forward_plus"
-raytracing/enabled=true
+raytracing/enabled=$1
 scaling_3d/plugin="dlss"
+scaling_3d/dlss/log_level=1
 PROJ
+}
 cp "$HERE/dlss_package_check.gd" "$WORK/check.gd"
 
 if [ "$BUILD" = 1 ]; then
@@ -50,21 +54,31 @@ echo "Files in addons/nvidia_dlss:"
 ls "$WORK/addons/nvidia_dlss" 2>/dev/null
 
 rc=0
-for phase in sr rr; do
+for phase in sr presets rr; do
 	log="$OUT/$phase.log"
 	echo "=== phase $phase (log: $log)"
+	[ "$phase" = rr ] && write_project true || write_project false
 	PHASE=$phase OUT_DIR="$OUT" "$GODOT" --rendering-driver vulkan --path "$WORK" -s res://check.gd > "$log" 2>&1
-	grep -E "^(registry|---|CHECK|MAD|RESULT|DLSS package|Look at)" "$log"
-	echo "--- warnings and errors in the log:"
-	grep -E "WARNING|ERROR|Falling back|could not create a context" "$log" | sort | uniq -c | head -20
+	grep -E "^(registry|---|CHECK|INFO|MAD|RESULT|DLSS package|Look at)" "$log"
+	grep "^NGX:" "$log" > "$OUT/ngx_$phase.log"
+	echo "--- NGX log lines about problems (all NGX lines are in $OUT/ngx_$phase.log):"
+	grep -i -E "error|fail|warn|invalid|unsupported" "$OUT/ngx_$phase.log" | sort | uniq -c | sort -rn | head -20
+	echo "--- warnings and errors of the engine and the package:"
+	grep -E "^(WARNING|ERROR)" "$log" | sort | uniq -c | sort -rn | head -20
 	# The engine falls back to FSR 2 with this warning when the package does not run: always a failure here.
 	if grep -q "Falling back to FSR 2" "$log"; then echo "CHECK $phase: no fallback to FSR 2 FAIL"; rc=1; fi
 	if grep -q "^CHECK .* FAIL" "$log"; then rc=1; fi
-	[ "$phase" = sr ] && want="Super Resolution" || want="Ray Reconstruction"
+	if grep -q "^ERROR: DLSS package" "$log"; then echo "CHECK $phase: no DLSS package errors FAIL"; rc=1; fi
+	[ "$phase" = rr ] && want="Ray Reconstruction" || want="Super Resolution"
 	if grep -q "DLSS package: created $want feature" "$log"; then
 		echo "CHECK $phase: $want feature was created PASS"
 	else
 		echo "CHECK $phase: $want feature was created FAIL"
+		rc=1
+	fi
+	# In the rr phase Super Resolution is created as well (stage pt_dlss_sr_067), in the other phases Ray Reconstruction must not be.
+	if [ "$phase" != rr ] && grep -q "DLSS package: created Ray Reconstruction feature" "$log"; then
+		echo "CHECK $phase: no Ray Reconstruction feature outside path tracing FAIL"
 		rc=1
 	fi
 done

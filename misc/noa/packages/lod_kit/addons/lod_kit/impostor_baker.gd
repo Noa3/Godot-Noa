@@ -80,6 +80,7 @@ static func bake(host: Node, roots: Array[Node3D], grid := 8, frame := 128, supe
 	atlas.grid = grid
 	atlas.frame = frame
 	atlas.page_frames = page_frames
+	atlas.baked_by = "%s;1.1.3" % RenderingServer.get_current_rendering_method()
 	var sphere_option: Variant = options.get("sphere", false)
 	var views_option: Array = options.get("views", [])
 	var frames_albedo: Array[Image] = []  # all baked pictures, in slot order

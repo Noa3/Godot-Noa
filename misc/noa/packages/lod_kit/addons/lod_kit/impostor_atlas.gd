@@ -22,6 +22,9 @@ extends Resource
 ## Object-space normals (n * 0.5 + 0.5). Alpha = depth along the view direction when the variant has
 ## "parallax" > 0 (0 = nearest to the camera, 1 = farthest, across the bounding sphere's diameter).
 @export var normal: Texture2DArray
+## Renderer and package version that baked this atlas, for example "forward_plus;1.1.3". Empty for atlases
+## baked before 1.1.2.
+@export var baked_by := ""
 ## Per variant: {center: Vector3, radius: float, height: float, through: float,
 ## sphere: bool (views from all sides, else the upper hemisphere), parallax: float (0 = off),
 ## slots: PackedInt32Array (grid x grid, -1 = not baked; absent = all baked, first format)}.
@@ -69,6 +72,29 @@ func make_view_table() -> Image:
 	return image
 
 
+## True when the baked normals are too dark to be right: atlases baked in the Compatibility renderer before
+## package 1.1.3 stored them linearised twice, which draws the impostors black or not at all. Reads a sample of
+## the first normal page (not possible for block-compressed pages, which return false). Bake again to fix it.
+func normals_look_dark() -> bool:
+	if normal == null or albedo == null or normal.get_layers() == 0:
+		return false
+	var n: Image = normal.get_layer_data(0)
+	var a: Image = albedo.get_layer_data(0)
+	if n.is_compressed() or a.is_compressed():
+		return false
+	var sum := 0.0
+	var count := 0
+	var step := maxi(1, n.get_width() * n.get_height() / 4096)
+	for i in range(0, n.get_width() * n.get_height(), step):
+		var x := i % n.get_width()
+		var y := i / n.get_width()
+		if a.get_pixel(x, y).a > 0.5:
+			var c := n.get_pixel(x, y)
+			sum += (c.r + c.g + c.b) / 3.0
+			count += 1
+	return count > 16 and sum / count < 0.42
+
+
 ## A ready ShaderMaterial for the impostor quads. [param band] is the distance band of the impostors for
 ## a 25 m object: fade in over x..y, fade out over z..w.
 func make_material(band := Vector4(130.0, 150.0, 5600.0, 6000.0)) -> ShaderMaterial:
@@ -83,6 +109,9 @@ func make_material(band := Vector4(130.0, 150.0, 5600.0, 6000.0)) -> ShaderMater
 		info[i] = Vector4(c.x, c.y, c.z, float(v.get("radius", 1.0)))
 		lod_info[i] = Vector4(float(v.get("height", 10.0)), float(v.get("through", 0.0)),
 				1.0 if v.get("sphere", false) else 0.0, float(v.get("parallax", 0.0)))
+	if baked_by.is_empty() and normals_look_dark():
+		push_warning("LOD Kit: this impostor atlas has too dark normals (baked in the Compatibility renderer before " +
+				"package 1.1.3?). Bake it again, otherwise the impostors look black.")
 	var material := ShaderMaterial.new()
 	material.shader = SHADER
 	material.set_shader_parameter("albedo_tex", albedo)

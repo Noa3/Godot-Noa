@@ -5,7 +5,7 @@ public partial class Main : Node3D
 {
     int frame;
     int scenario;
-    string[] names = { "reparent", "cycle", "destroy-self", "destroy-sibling", "exception", "persist", "clone", "onenable-reparent", "destroy-parent", "stub-like" };
+    string[] names = { "reparent", "cycle", "destroy-self", "destroy-sibling", "exception", "persist", "clone", "onenable-reparent", "destroy-parent", "stub-like", "audio-destroyed" };
 
     void Check(string what, bool ok) { GD.Print((ok ? "PASS " : "FAIL ") + what); }
 
@@ -43,7 +43,7 @@ public partial class Main : Node3D
         if (frame % 4 != 0) return;           // every scenario gets a few frames
         int s = frame / 4 - 1;
         if (s > 0 && s - 1 < names.Length) EndScenario(s - 1);
-        if (s >= names.Length + 1) { GD.Print("DONE"); GetTree().Quit(); return; }
+        if (s >= names.Length + 1) { Check("audio-destroyed: the source was read, also after its object was destroyed", Log.audioReads > 0); GD.Print("DONE"); GetTree().Quit(); return; }
         if (s == names.Length) { if (arena != null && IsInstanceValid(arena)) { RemoveChild(arena); arena.Free(); } return; }
         scenario = s;
         Begin();
@@ -59,6 +59,7 @@ public partial class Main : Node3D
             case "onenable-reparent": { var p = Spawn(arena, "Holder"); Spawn(p, "Hopper", "OnEnableReparent"); break; }
             case "destroy-parent": { var p = Spawn(arena, "Parent"); Spawn(p, "Kid", "DestroyParentFromChild"); Spawn(p, "Kid2", "DestroyParentFromChild"); break; }
             case "stub-like": Spawn(arena, "S", "StubLike"); break;
+            case "audio-destroyed": { var a = Spawn(arena, "Sound", "AudioUser"); a.AddChild(new AudioStreamPlayer3D { Name = "Player" }); break; }
         }
     }
 

@@ -216,6 +216,10 @@ Two project settings, both for the path tracer:
 
 Check: `tools/godot-noa/raytracing_leaf_check.gd` (leaf plane under a sky, brightness below it with transmission off, on, and with 2 or 4 diffuse bounces).
 
+## `MODEL_MATRIX` and `INSTANCE_CUSTOM` of MultiMesh instances
+
+In a custom shader's `vertex()` under ray tracing, `MODEL_MATRIX` is the matrix of the traced instance. For a MultiMesh whose instances are traced as one merged geometry (large MultiMeshes) that is the MultiMesh node's matrix; the placement of the single plant (position, scale, rotation) is already baked into the geometry and is **not** in `MODEL_MATRIX`. `INSTANCE_CUSTOM` and the instance colour are per instance and correct. A shader that needs the instance matrix (for example to turn a far impostor towards the camera) should not read it from `MODEL_MATRIX` under ray tracing; pass what it needs in `INSTANCE_CUSTOM`. Providing the instance matrix means adding the transform to the instance data of merged MultiMeshes (an extra field in `instance_data_layout`); this is not done yet.
+
 ## Derivatives in custom shaders (`dFdx`, `dFdy`, `fwidth`)
 
 A shader that calls `dFdx`, `dFdy` (or the Coarse/Fine forms) or `fwidth` on anything else gets a warning naming the shader when it is translated for ray tracing. A hit shader that fails to compile names the Godot shader in the "Dumped failed shader" warning.

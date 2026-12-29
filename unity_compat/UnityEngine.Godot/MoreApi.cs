@@ -704,7 +704,7 @@ namespace UnityEngine.Profiling
 namespace UnityEngine.EventSystems
 {
     public interface IEventSystemHandler { }
-    public class BaseEventData { public bool used { get; set; } public void Use() => used = true; public GameObject selectedObject => null; }
+    public class BaseEventData { public BaseEventData() { } public BaseEventData(EventSystem eventSystem) { } public bool used { get; set; } public void Use() => used = true; public GameObject selectedObject => null; }
     public class AxisEventData : BaseEventData { public Vector2 moveVector { get; set; } public MoveDirection moveDir { get; set; } }
     public enum MoveDirection { Left, Up, Right, Down, None }
     public interface IBeginDragHandler : IEventSystemHandler { void OnBeginDrag(PointerEventData eventData); }

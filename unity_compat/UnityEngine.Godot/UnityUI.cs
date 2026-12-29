@@ -9,6 +9,9 @@ namespace UnityEngine
     {
         public float x, y, width, height;
         public Rect(float x, float y, float width, float height) { this.x = x; this.y = y; this.width = width; this.height = height; }
+        public static Rect MinMaxRect(float xmin, float ymin, float xmax, float ymax) => new Rect(xmin, ymin, xmax - xmin, ymax - ymin);
+        public bool Overlaps(Rect o) => o.xMax > xMin && o.xMin < xMax && o.yMax > yMin && o.yMin < yMax;
+        public void Set(float x, float y, float width, float height) { this.x = x; this.y = y; this.width = width; this.height = height; }
         public Vector2 size => new Vector2(width, height);
         public Vector2 position => new Vector2(x, y);
         public Vector2 center => new Vector2(x + width / 2f, y + height / 2f);
@@ -164,6 +167,8 @@ namespace UnityEngine.EventSystems
 {
     public class PointerEventData : BaseEventData
     {
+        public PointerEventData() { }
+        public PointerEventData(EventSystem eventSystem) { }
         public enum InputButton { Left, Right, Middle }
         public Vector2 position { get; internal set; }
         public InputButton button { get; internal set; }
@@ -209,6 +214,8 @@ namespace UnityEngine.UI
     {
         protected Godot.Control C => gameObject.node as Godot.Control;
         public virtual Color color { get; set; } = Color.white;
+        public virtual Material material { get => C?.Material != null ? new Material { native = C.Material, name = C.Material.ResourceName } : null; set { if (C != null) C.Material = value?.native; } }
+        public virtual Material materialForRendering => material;
         public bool raycastTarget
         {
             get => C != null && C.MouseFilter == Godot.Control.MouseFilterEnum.Stop;

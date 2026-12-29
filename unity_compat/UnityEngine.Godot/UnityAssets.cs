@@ -112,6 +112,19 @@ namespace UnityEngine
         internal Godot.Texture2D sheet; // The whole texture when the sprite is a region of a sheet.
         internal Godot.Vector2 pivotFraction = new Godot.Vector2(0.5f, 0.5f); // Unity's pivot, origin bottom-left.
         float ppu = Convert.PixelsPerUnit;
+        public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot) => Create(texture, rect, pivot, Convert.PixelsPerUnit);
+        public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot, float pixelsPerUnit)
+        {
+            var whole = texture?.native;
+            var s = new Sprite { name = texture?.name ?? "Sprite", native = whole, pixelsPerUnit = pixelsPerUnit };
+            if (whole != null)
+            {
+                s.sheet = whole;
+                s.native = new Godot.AtlasTexture { Atlas = whole, Region = new Godot.Rect2(rect.x, whole.GetHeight() - (rect.y + rect.height), rect.width, rect.height) };
+            }
+            s.pivotFraction = new Godot.Vector2(pivot.x, pivot.y);
+            return s;
+        }
         public Texture2D texture => new Texture2D { native = sheet ?? native, name = name };
         public float pixelsPerUnit { get => ppu; internal set => ppu = value; }
         public Vector2 pivot => new Vector2(pivotFraction.X * (native?.GetWidth() ?? 0), pivotFraction.Y * (native?.GetHeight() ?? 0));

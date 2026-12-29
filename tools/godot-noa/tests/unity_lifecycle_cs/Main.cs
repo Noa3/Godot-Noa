@@ -47,6 +47,7 @@ public partial class Main : Node3D
         Spawn(arena, "Menu", "MenuLoader");
         extraStart = frame;
         StartTable();
+        Spawn(arena, "Decl", "DeclProbe");
         var cam = new Camera2D { Name = "Cam", Position = new Vector2(200, -100), Zoom = new Vector2(2, 2) };
         cam.SetMeta("unity_go", true);
         cam.SetMeta("unity_components", new Godot.Collections.Array {

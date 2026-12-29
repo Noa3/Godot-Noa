@@ -80,6 +80,29 @@ namespace UnityEngine
     {
         public int value;
         public static implicit operator int(LayerMask m) => m.value;
+        static readonly string[] builtinLayers = { "Default", "TransparentFX", "Ignore Raycast", "", "Water", "UI" };
+        // Layer names: the project's layer names (3D physics, then 2D physics), else Unity's built-in ones.
+        public static string LayerToName(int layer)
+        {
+            if (layer < 0 || layer > 31) return "";
+            foreach (var kind in new[] { "3d_physics", "2d_physics" })
+            {
+                string key = $"layer_names/{kind}/layer_{layer + 1}";
+                if (Godot.ProjectSettings.HasSetting(key)) { var n = (string)Godot.ProjectSettings.GetSetting(key); if (!string.IsNullOrEmpty(n)) return n; }
+            }
+            return layer < builtinLayers.Length ? builtinLayers[layer] : "";
+        }
+        public static int NameToLayer(string name)
+        {
+            for (int i = 0; i < 32; i++) if (LayerToName(i) == name) return i;
+            return -1;
+        }
+        public static int GetMask(params string[] layerNames)
+        {
+            int mask = 0;
+            foreach (var n in layerNames) { int l = NameToLayer(n); if (l >= 0) mask |= 1 << l; }
+            return mask;
+        }
         public static implicit operator LayerMask(int v) => new LayerMask { value = v };
     }
 

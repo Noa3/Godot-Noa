@@ -26,6 +26,11 @@ namespace UnityEngine
         public float sqrMagnitude => x * x + y * y + z * z + w * w;
         public float magnitude => Mathf.Sqrt(sqrMagnitude);
         public Vector4 normalized { get { var v = this; v.Normalize(); return v; } }
+        public static Vector4 MoveTowards(Vector4 current, Vector4 target, float maxDistanceDelta)
+        {
+            var d = target - current; float m = d.magnitude;
+            return m <= maxDistanceDelta || m < 1E-05f ? target : current + d / m * maxDistanceDelta;
+        }
         public void Normalize() { float m = magnitude; if (m > 1E-05f) { x /= m; y /= m; z /= m; w /= m; } else { x = y = z = w = 0f; } }
         public void Set(float nx, float ny, float nz, float nw) { x = nx; y = ny; z = nz; w = nw; }
 

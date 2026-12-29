@@ -1619,6 +1619,10 @@ void main() {
 	hvec3 direct_specular_light = hvec3(0.0);
 	hvec3 diffuse_light = hvec3(0.0);
 	hvec3 ambient_light = hvec3(0.0);
+#if defined(LIGHT_BACKLIGHT_USED) && defined(TRANSLUCENT_AMBIENT)
+#define TRANSLUCENT_AMBIENT_USED
+	hvec3 ambient_back = hvec3(0.0); // Godot-Noa: ambient light that arrives at the back of the surface (see rendering/shading/translucent_ambient/enabled).
+#endif
 #ifdef SPECULAR_OCCLUSION_RELATIVE
 	half environment_ambient_luminance = half(0.0); // Godot-Noa: ambient light of the environment before GI and occlusion.
 #endif
@@ -1698,11 +1702,32 @@ void main() {
 			octmap_ambient *= half(scene_data.IBL_exposure_normalization);
 			ambient_light = mix(ambient_light, octmap_ambient * half(scene_data.ambient_light_color_energy.a), half(scene_data.ambient_color_sky_mix));
 		}
+#ifdef TRANSLUCENT_AMBIENT_USED
+		// The same lookup for the other hemisphere.
+		ambient_back = hvec3(scene_data.ambient_light_color_energy.rgb);
+		if (sc_scene_use_ambient_cubemap()) {
+			vec3 ambient_dir_back = scene_data.radiance_inverse_xform * -indirect_normal;
+#ifdef USE_RADIANCE_OCTMAP_ARRAY
+			float ambient_lod_back = vec3_to_oct_lod(dFdx(ambient_dir_back), dFdy(ambient_dir_back), scene_data_block.data.radiance_pixel_size);
+			vec2 ambient_uv_back = vec3_to_oct_with_border(ambient_dir_back, vec2(scene_data_block.data.radiance_border_size, 1.0 - scene_data_block.data.radiance_border_size * 2.0));
+			hvec3 octmap_ambient_back = hvec3(textureLod(sampler2DArray(radiance_octmap, DEFAULT_SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3(ambient_uv_back, MAX_ROUGHNESS_LOD), ambient_lod_back).rgb);
+#else
+			vec2 ambient_uv_back = vec3_to_oct_with_border(ambient_dir_back, vec2(scene_data_block.data.radiance_border_size, 1.0 - scene_data_block.data.radiance_border_size * 2.0));
+			hvec3 octmap_ambient_back = hvec3(textureLod(sampler2D(radiance_octmap, DEFAULT_SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), ambient_uv_back, MAX_ROUGHNESS_LOD).rgb);
+#endif //USE_RADIANCE_OCTMAP_ARRAY
+			octmap_ambient_back *= REFLECTION_MULTIPLIER;
+			octmap_ambient_back *= half(scene_data.IBL_exposure_normalization);
+			ambient_back = mix(ambient_back, octmap_ambient_back * half(scene_data.ambient_light_color_energy.a), half(scene_data.ambient_color_sky_mix));
+		}
+#endif
 	}
 #endif // !USE_LIGHTMAP
 
 #if defined(CUSTOM_IRRADIANCE_USED)
 	ambient_light = mix(ambient_light, custom_irradiance.rgb, custom_irradiance.a);
+#ifdef TRANSLUCENT_AMBIENT_USED
+	ambient_back = mix(ambient_back, custom_irradiance.rgb, custom_irradiance.a);
+#endif
 #endif // CUSTOM_IRRADIANCE_USED
 #ifdef SPECULAR_OCCLUSION_RELATIVE
 	environment_ambient_luminance = dot(ambient_light, hvec3(0.3, 0.59, 0.11));
@@ -1772,6 +1797,20 @@ void main() {
 		ambient_light += c[3] * hvec3(lightmap_captures.data[index].sh[6].rgb) * (half(3.0) * wnormal.z * wnormal.z - half(1.0)) * norm;
 		ambient_light += c[2] * hvec3(lightmap_captures.data[index].sh[7].rgb) * wnormal.x * wnormal.z * norm;
 		ambient_light += c[4] * hvec3(lightmap_captures.data[index].sh[8].rgb) * (wnormal.x * wnormal.x - wnormal.y * wnormal.y) * norm;
+#ifdef TRANSLUCENT_AMBIENT_USED
+		{
+			hvec3 wnormal_back = -wnormal;
+			ambient_back += c[0] * hvec3(lightmap_captures.data[index].sh[0].rgb) * norm;
+			ambient_back += c[1] * hvec3(lightmap_captures.data[index].sh[1].rgb) * wnormal_back.y * norm;
+			ambient_back += c[1] * hvec3(lightmap_captures.data[index].sh[2].rgb) * wnormal_back.z * norm;
+			ambient_back += c[1] * hvec3(lightmap_captures.data[index].sh[3].rgb) * wnormal_back.x * norm;
+			ambient_back += c[2] * hvec3(lightmap_captures.data[index].sh[4].rgb) * wnormal_back.x * wnormal_back.y * norm;
+			ambient_back += c[2] * hvec3(lightmap_captures.data[index].sh[5].rgb) * wnormal_back.y * wnormal_back.z * norm;
+			ambient_back += c[3] * hvec3(lightmap_captures.data[index].sh[6].rgb) * (half(3.0) * wnormal_back.z * wnormal_back.z - half(1.0)) * norm;
+			ambient_back += c[2] * hvec3(lightmap_captures.data[index].sh[7].rgb) * wnormal_back.x * wnormal_back.z * norm;
+			ambient_back += c[4] * hvec3(lightmap_captures.data[index].sh[8].rgb) * (wnormal_back.x * wnormal_back.x - wnormal_back.y * wnormal_back.y) * norm;
+		}
+#endif
 
 	} else if (bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP)) { // has actual lightmap
 		bool uses_sh = bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_SH_LIGHTMAP);
@@ -1810,6 +1849,15 @@ void main() {
 			sh_light += lm_light_l1p1 * n.x * lm_light_l0 * half(4.0);
 			sh_light *= exposure_normalization;
 			ambient_light += sh_light;
+#ifdef TRANSLUCENT_AMBIENT_USED
+			{
+				hvec3 sh_back = lm_light_l0;
+				sh_back -= lm_light_l1n1 * n.y * lm_light_l0 * half(4.0);
+				sh_back -= lm_light_l1_0 * n.z * lm_light_l0 * half(4.0);
+				sh_back -= lm_light_l1p1 * n.x * lm_light_l0 * half(4.0);
+				ambient_back += max(sh_back, hvec3(0.0)) * exposure_normalization;
+			}
+#endif
 
 			if (sc_use_lightmap_specular()) {
 				// Fake specular light to create some direct light specular lobes for directional lightmaps.
@@ -1949,6 +1997,9 @@ void main() {
 #if !defined(USE_LIGHTMAP)
 		if (ambient_accum.a > half(0.0)) {
 			ambient_light = ambient_accum.rgb;
+#ifdef TRANSLUCENT_AMBIENT_USED
+			ambient_back = ambient_accum.rgb; // The probe only holds the front value; it stands in for the back so that the sky does not shine into interiors.
+#endif
 		}
 #endif
 	} //Reflection probes
@@ -1993,6 +2044,10 @@ void main() {
 	indirect_specular_light *= specular_occlusion;
 #endif // BENT_NORMAL_MAP_USED
 #endif // USE_SPECULAR_OCCLUSION
+#ifdef TRANSLUCENT_AMBIENT_USED
+	// Godot-Noa: ambient light from behind, tinted by BACKLIGHT and the albedo (applied below); reflected plus transmitted light stays below what arrives.
+	ambient_light += ambient_back * min(backlight, (hvec3(1.0) - albedo.rgb) / max(albedo.rgb, hvec3(0.001)));
+#endif
 	ambient_light *= albedo.rgb;
 
 #endif // !AMBIENT_LIGHT_DISABLED

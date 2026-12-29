@@ -5822,6 +5822,10 @@ RenderForwardClustered::RenderForwardClustered() {
 			defines += "\n#define DIFFUSE_BURLEY_ENERGY\n";
 		}
 
+		if (bool(GLOBAL_GET("rendering/shading/translucent_ambient/enabled"))) {
+			defines += "\n#define TRANSLUCENT_AMBIENT\n";
+		}
+
 		bool narrow_split_blend = GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/narrow_split_blend");
 		if (narrow_split_blend) {
 			defines += "\n#define DIRECTIONAL_SHADOW_NARROW_BLEND\n";

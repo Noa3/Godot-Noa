@@ -3125,6 +3125,11 @@
 		<member name="rendering/environment/volumetric_fog/volume_size" type="int" setter="" getter="" default="64">
 			Base size used to determine size of froxel buffer in the camera X-axis and Y-axis. The final size is scaled by the aspect ratio of the screen, so actual values may differ from what is set. Set a larger size for more detailed fog, set a smaller size for better performance.
 		</member>
+		<member name="rendering/forward_mobile/float_depth_buffer" type="bool" setter="" getter="" default="false">
+			[b]Godot-Noa:[/b] If [code]true[/code], the Mobile renderer draws into a 32 bit floating point depth buffer, as Forward+ does, instead of a 24 bit integer one. The Forward+ renderer uses reversed depth, so its depth precision does not depend on [member Camera3D.near] and [member Camera3D.far]. With the integer buffer of the Mobile renderer, distant surfaces that are close to each other flicker ("Z-fighting") unless [member Camera3D.near] is raised. With the floating point buffer, the Mobile renderer resolves gaps of a fraction of a millimeter at 200 m and about 0.2 mm at 2 km, whatever the near plane is.
+			The floating point buffer needs more memory bandwidth, which can matter on mobile GPUs, so measure on the target device before turning this on for a shipping game. Changing the setting requires a restart.
+			[b]Note:[/b] This setting is only effective when using the Mobile rendering method, not Forward+ and Compatibility. The Compatibility renderer can not use a floating point depth buffer with reversed depth.
+		</member>
 		<member name="rendering/gl_compatibility/driver" type="String" setter="" getter="" default="&quot;opengl3&quot;">
 			Sets the driver to be used by the renderer when using the Compatibility renderer. Editing this property has no effect in the default configuration, as first-party platforms each have platform-specific overrides. Use those overrides to configure the driver for each platform.
 			This can be overridden using the [code]--rendering-driver &lt;driver&gt;[/code] command line argument.

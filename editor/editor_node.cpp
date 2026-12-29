@@ -83,8 +83,8 @@
 #include "editor/export/godot_noa_hdr_hint.h"
 #include "editor/export/godot_noa_strip_unused.h"
 #include "editor/export/godot_noa_texture_scale.h"
-#include "editor/export/godot_noa_vram_compress.h"
 #include "editor/export/godot_noa_texture_streaming.h"
+#include "editor/export/godot_noa_vram_compress.h"
 #include "editor/export/project_export.h"
 #include "editor/export/project_zip_packer.h"
 #include "editor/export/register_exporters.h"
@@ -94,14 +94,15 @@
 #include "editor/gui/editor_background_tasks.h"
 #include "editor/gui/editor_background_tasks_panel.h"
 #include "editor/gui/editor_bottom_panel.h"
-#include "editor/gui/editor_status_line.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
 #include "editor/gui/editor_quick_open_dialog.h"
 #include "editor/gui/editor_stall_log.h"
+#include "editor/gui/editor_status_line.h"
 #include "editor/gui/editor_support_menu.h"
 #include "editor/gui/editor_title_bar.h"
 #include "editor/gui/editor_toaster.h"
+#include "editor/gui/noa_layout_menu.h"
 #include "editor/gui/progress_dialog.h"
 #include "editor/gui/window_wrapper.h"
 #include "editor/import/3d/editor_import_collada.h"
@@ -3029,6 +3030,9 @@ void EditorNode::_dialog_action(String p_file) {
 			editor_dock_manager->save_docks_to_config(config, p_file);
 
 			config->save(EditorSettings::get_singleton()->get_editor_layouts_config());
+			if (noa_layout_menu) {
+				noa_layout_menu->set_layout_name(p_file);
+			}
 
 			layout_dialog->hide();
 			_update_layouts_menu();
@@ -7051,12 +7055,18 @@ void EditorNode::_layout_menu_option(int p_id) {
 			if (err == OK && config->has_section("Default")) {
 				editor_dock_manager->load_docks_from_config(config, "Default");
 				_save_editor_layout();
+				if (noa_layout_menu) {
+					noa_layout_menu->set_layout_name("Default");
+				}
 
 				return;
 			}
 
 			editor_dock_manager->load_docks_from_config(default_layout, "docks");
 			_save_editor_layout();
+			if (noa_layout_menu) {
+				noa_layout_menu->set_layout_name("Default");
+			}
 		} break;
 
 		case LAYOUT_UNITY_PRESET_FIRST:
@@ -7077,16 +7087,26 @@ void EditorNode::_layout_menu_option(int p_id) {
 			Ref<ConfigFile> preset = UnityLayoutPresets::build(p_id - LAYOUT_UNITY_PRESET_FIRST, default_layout, keys);
 			editor_dock_manager->load_docks_from_config(preset, "docks");
 			_save_editor_layout();
+			if (noa_layout_menu) {
+				noa_layout_menu->set_layout_name(String(UnityLayoutPresets::get_preset_name(p_id - LAYOUT_UNITY_PRESET_FIRST)).trim_prefix("Unity: "));
+			}
 		} break;
 
 		default: {
-			Ref<ConfigFile> config;
-			config.instantiate();
-			Error err = config->load(EditorSettings::get_singleton()->get_editor_layouts_config());
-			if (err == OK) {
-				editor_dock_manager->load_docks_from_config(config, editor_layouts->get_item_text(p_id));
-				_save_editor_layout();
-			}
+			_load_named_layout(editor_layouts->get_item_text(p_id));
+		}
+	}
+}
+
+void EditorNode::_load_named_layout(const String &p_name) {
+	Ref<ConfigFile> config;
+	config.instantiate();
+	Error err = config->load(EditorSettings::get_singleton()->get_editor_layouts_config());
+	if (err == OK && config->has_section(p_name)) {
+		editor_dock_manager->load_docks_from_config(config, p_name);
+		_save_editor_layout();
+		if (noa_layout_menu) {
+			noa_layout_menu->set_layout_name(p_name);
 		}
 	}
 }
@@ -9870,6 +9890,11 @@ EditorNode::EditorNode() {
 	right_menu_hb->add_child(background_tasks_button);
 
 	right_menu_hb->add_child(renderer);
+
+	if (unity_ui) {
+		noa_layout_menu = memnew(NoaLayoutMenu(this));
+		right_menu_hb->add_child(noa_layout_menu);
+	}
 
 	if (can_expand) {
 		// Add spacer to avoid other controls under the window minimize/maximize/close buttons (right side).

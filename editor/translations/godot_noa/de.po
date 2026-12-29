@@ -6522,3 +6522,47 @@ msgstr "optional, zum Beispiel amount: int"
 msgid "up to %s less"
 msgstr "bis zu %s weniger"
 
+
+#: editor/gui/noa_layout_menu.cpp
+msgid "Load Layout from File..."
+msgstr "Layout aus Datei laden..."
+
+#: editor/gui/noa_layout_menu.cpp
+msgid "Save Layout to File..."
+msgstr "Layout in Datei speichern..."
+
+#: editor/gui/noa_layout_menu.cpp
+msgid "Reset All Layouts"
+msgstr "Alle Layouts zurücksetzen"
+
+#: editor/gui/noa_layout_menu.cpp
+msgid "Save Layout to File"
+msgstr "Layout in Datei speichern"
+
+#: editor/gui/noa_layout_menu.cpp
+msgid "Load Layout from File"
+msgstr "Layout aus Datei laden"
+
+#: editor/gui/noa_layout_menu.cpp
+msgid "Could not write the layout file '%s'."
+msgstr "Die Layout-Datei '%s' konnte nicht geschrieben werden."
+
+#: editor/gui/noa_layout_menu.cpp
+msgid "Layout saved to '%s'."
+msgstr "Layout in '%s' gespeichert."
+
+#: editor/gui/noa_layout_menu.cpp
+msgid "'%s' is not a layout file."
+msgstr "'%s' ist keine Layout-Datei."
+
+#: editor/gui/noa_layout_menu.cpp
+msgid "Layout: arrange the editor windows, save and load layouts."
+msgstr "Layout: Editor-Fenster anordnen, Layouts speichern und laden."
+
+#: editor/gui/noa_layout_menu.cpp
+msgid "Layout"
+msgstr "Layout"
+
+#: editor/gui/noa_layout_menu.cpp
+msgid "Delete all of your saved layouts and go back to the Default layout?\nThis cannot be undone."
+msgstr "Alle gespeicherten Layouts löschen und zum Default-Layout zurückkehren?\nDas lässt sich nicht rückgängig machen."

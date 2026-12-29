@@ -162,7 +162,7 @@ TEST_CASE("[SceneTree][UnityScripts] A prefab instance sets a script field to a 
 	TestUnity2D::write_text("user://unity_refover_test/Menu.unity",
 			header + TestUnity2D::go_doc(10, "MenuUI", "  - component: {fileID: 11}\n  - component: {fileID: 60}\n  - component: {fileID: 61}\n") +
 					TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
-					"--- !u!114 &60\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: uiuiuiui, type: 3}\n  sourceAsset: {fileID: 9197481963319205126, guid: cccc, type: 3}\n  m_PanelSettings: {fileID: 11400000, guid: dddd, type: 2}\n"
+					"--- !u!1931382934 &60\nPanelRenderer:\n  m_ObjectHideFlags: 0\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_CastShadows: 0\n  serializedVersion: 1\n  sourceAsset: {fileID: 9197481963319205126, guid: cccc, type: 3}\n  m_PanelSettings: {fileID: 11400000, guid: dddd, type: 2}\n"
 					"--- !u!114 &61\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  panel: {fileID: 0}\n"
 					"--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n"
 					"    - target: {fileID: 104, guid: pppp, type: 3}\n      propertyPath: panel\n      value: \n      objectReference: {fileID: 60}\n"
@@ -190,6 +190,46 @@ TEST_CASE("[SceneTree][UnityScripts] A prefab instance sets a script field to a 
 	CHECK(int64_t(Dictionary(roots[0])["id"]) == 60);
 	CHECK(String(Dictionary(roots[1])["type"]) == "GameObject");
 	CHECK(String(Dictionary(f["gone"])["__ref"]) == "none");
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
+TEST_CASE("[SceneTree][UnityScripts] Two instances of one prefab keep their own component references") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_refover2_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Menu.cs";
+	UnityProject::test_paths["pppp"] = "user://unity_refover2_test/Controller.prefab";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_refover2_test/Controller.prefab",
+			header + TestUnity2D::go_doc(100, "Controller", "  - component: {fileID: 101}\n  - component: {fileID: 104}\n") +
+					TestUnity2D::transform_doc(101, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!114 &104\nMonoBehaviour:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  panel: {fileID: 0}\n");
+	TestUnity2D::write_text("user://unity_refover2_test/Menu.unity",
+			header + TestUnity2D::go_doc(10, "UIA", "  - component: {fileID: 11}\n  - component: {fileID: 60}\n") +
+					TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!1931382934 &60\nPanelRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  sourceAsset: {fileID: 1, guid: cccc, type: 3}\n  m_PanelSettings: {fileID: 1, guid: dddd, type: 2}\n" +
+					TestUnity2D::go_doc(20, "UIB", "  - component: {fileID: 21}\n  - component: {fileID: 62}\n") +
+					TestUnity2D::transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!1931382934 &62\nPanelRenderer:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  sourceAsset: {fileID: 1, guid: cccc, type: 3}\n  m_PanelSettings: {fileID: 1, guid: dddd, type: 2}\n"
+					"--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n"
+					"    - target: {fileID: 104, guid: pppp, type: 3}\n      propertyPath: panel\n      value: \n      objectReference: {fileID: 60}\n"
+					"    - target: {fileID: 100, guid: pppp, type: 3}\n      propertyPath: m_Name\n      value: CtlA\n      objectReference: {fileID: 0}\n"
+					"    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n"
+					"--- !u!1001 &501\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n"
+					"    - target: {fileID: 104, guid: pppp, type: 3}\n      propertyPath: panel\n      value: \n      objectReference: {fileID: 62}\n"
+					"    - target: {fileID: 100, guid: pppp, type: 3}\n      propertyPath: m_Name\n      value: CtlB\n      objectReference: {fileID: 0}\n"
+					"    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_refover2_test/Menu.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *a = root->find_child("CtlA", true, false);
+	Node *b = root->find_child("CtlB", true, false);
+	REQUIRE(a != nullptr);
+	REQUIRE(b != nullptr);
+	Dictionary fa = Dictionary(Array(a->get_meta("unity_components"))[0])["fields"];
+	Dictionary fb = Dictionary(Array(b->get_meta("unity_components"))[0])["fields"];
+	CHECK(String(Dictionary(fa["panel"])["path"]).ends_with("UIA"));
+	CHECK(String(Dictionary(fb["panel"])["path"]).ends_with("UIB"));
 	memdelete(root);
 	UnityProject::test_paths.clear();
 }

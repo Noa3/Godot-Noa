@@ -49,6 +49,7 @@ public:
 		String message; // Why it failed, or a one line summary.
 		int editor_test = 0;
 		int left_out = 0;
+		int stubbed = 0; // Scripts that did not build but whose types and member signatures are kept as a stub.
 		int disabled_statements = 0;
 		int patched_scripts = 0;
 		// {script path: [line numbers]} of disabled statements.

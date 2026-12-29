@@ -2,6 +2,7 @@
   <ui:VisualElement name="panel" class="box">
     <ui:Label name="title" text="Hello" />
     <ui:Button name="play" text="Play" />
+    <ui:Button name="start" text="Start" />
     <ui:TextField name="field" value="abc" />
     <ui:Toggle name="mute" />
     <ui:Slider name="vol" low-value="0" high-value="10" />

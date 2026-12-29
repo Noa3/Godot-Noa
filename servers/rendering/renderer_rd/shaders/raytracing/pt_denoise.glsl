@@ -86,7 +86,7 @@ layout(r32f, set = 0, binding = 17) uniform restrict writeonly image2D out_hist_
 // nothing. The box of the short history around the pixel holds many more samples and is the reference for the long one.
 layout(set = 0, binding = 18) uniform sampler2D hist_short_tex;
 layout(rgba16f, set = 0, binding = 19) uniform restrict writeonly image2D out_hist_short;
-const float SHORT_HISTORY = 6.0;
+const float SHORT_HISTORY = 4.0;
 #endif
 
 #else // MODE_ATROUS
@@ -268,7 +268,7 @@ void main() {
 			if (scount >= 6.0) {
 				vec3 smean = ssum / scount;
 				vec3 ssigma = sqrt(max(ssum2 / scount - smean * smean, vec3(0.0)));
-				hist_irr = clamp(hist_irr, smean - 3.0 * ssigma - 0.05 * smean, smean + 3.0 * ssigma + 0.05 * smean + 1e-4);
+				hist_irr = clamp(hist_irr, smean - 2.0 * ssigma - 0.05 * smean, smean + 2.0 * ssigma + 0.05 * smean + 1e-4);
 			}
 #else
 			hist_irr = clamp(hist_irr, mean - 3.0 * sigma - 0.01, mean + 3.0 * sigma + 0.01);

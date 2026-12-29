@@ -60,6 +60,32 @@ namespace GodotTools.Build
             return Path.Combine(buildInfo.LogsDirPath, MsBuildLogFileName);
         }
 
+        /// <summary>
+        /// Prints an explanation for publish failures that are common and have a known fix, since the generic
+        /// "failed to build" message doesn't say what to do (and isn't shown at all when exporting from the command line).
+        /// </summary>
+        private static void ReportKnownPublishFailure(BuildInfo buildInfo)
+        {
+            try
+            {
+                string logPath = GetLogFilePath(buildInfo);
+                if (!System.IO.File.Exists(logPath))
+                    return;
+
+                string log = System.IO.File.ReadAllText(logPath);
+
+                if (log.Contains("NETSDK1147") && log.Contains("wasm-tools"))
+                {
+                    GD.PushError("Exporting C# projects to the Web requires the .NET 'wasm-tools' workload. " +
+                                 "Install it with: dotnet workload install wasm-tools");
+                }
+            }
+            catch (Exception e)
+            {
+                PrintVerbose($"Could not read the publish log: {e.Message}");
+            }
+        }
+
         private static string GetIssuesFilePath(BuildInfo buildInfo)
         {
             return Path.Combine(buildInfo.LogsDirPath, MsBuildIssuesFileName);
@@ -195,8 +221,11 @@ namespace GodotTools.Build
                     int exitCode = BuildSystem.Publish(buildInfo, StdOutputReceived, StdErrorReceived);
 
                     if (exitCode != 0)
+                    {
                         PrintVerbose(
                             $"dotnet publish exited with code: {exitCode}. Log file: {GetLogFilePath(buildInfo)}");
+                        ReportKnownPublishFailure(buildInfo);
+                    }
 
                     BuildFinished?.Invoke(exitCode == 0 ? BuildResult.Success : BuildResult.Error);
 

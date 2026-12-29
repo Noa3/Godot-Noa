@@ -50,6 +50,7 @@
 #include "scene/2d/physics/joints/groove_joint_2d.h"
 #include "scene/2d/physics/joints/pin_joint_2d.h"
 #include "scene/2d/physics/rigid_body_2d.h"
+#include "scene/2d/remote_transform_2d.h"
 #include "scene/2d/sprite_2d.h"
 #include "scene/gui/nine_patch_rect.h"
 #include "scene/resources/atlas_texture.h"
@@ -424,6 +425,50 @@ TEST_CASE("[SceneTree][Unity2D] The black lighting base only goes into scenes wi
 	CHECK(root->find_child("GlobalLight2D", true, false) == nullptr);
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D] The live Cinemachine camera sets the scene camera and its follow target") {
+	prepare_sprite_sheet();
+	UnityImportReport::reset_for_tests();
+	const String vcam_guid = "45e653bab7fb20e499bda25e1b646fea";
+	auto vcam = [&](int p_go, int p_priority, const String &p_size, int p_follow) {
+		return String("--- !u!114 &") + itos(p_go + 2) + "\nMonoBehaviour:\n  m_GameObject: {fileID: " + itos(p_go) + "}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " + vcam_guid +
+				", type: 3}\n  m_Priority: " + itos(p_priority) + "\n  m_Follow: {fileID: " + itos(p_follow) + "}\n  m_Lens:\n    FieldOfView: 60\n    OrthographicSize: " + p_size + "\n    NearClipPlane: 0.3\n    FarClipPlane: 100\n";
+	};
+	const String body = String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+			go_doc(10, "Player", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+			transform_doc(11, 10, "{x: 3, y: 2, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+			"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n" +
+			go_doc(20, "Main Camera", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+			transform_doc(21, 20, "{x: 0, y: 0, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+			"--- !u!20 &22\nCamera:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  orthographic: 1\n  orthographic size: 5\n" +
+			go_doc(30, "Live", "  - component: {fileID: 31}\n  - component: {fileID: 32}\n") +
+			transform_doc(31, 30, "{x: 5, y: 1, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+			vcam(30, 20, "3", 11) +
+			go_doc(40, "Backup", "  - component: {fileID: 41}\n  - component: {fileID: 42}\n") +
+			transform_doc(41, 40, "{x: -9, y: -9, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+			vcam(40, 5, "8", 0);
+	write_text("user://unity2d_test/Cine.unity", body);
+	UnityImportReport::begin_file("res://Cine.unity");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Cine.unity", warnings);
+	UnityImportReport::end_file();
+	REQUIRE(root != nullptr);
+	Camera2D *cam = Object::cast_to<Camera2D>(root->find_child("Main Camera", true, false));
+	REQUIRE(cam != nullptr);
+	// The higher priority camera wins: position (5, 1) units = (500, -100) pixels, orthographic size 3.
+	CHECK(cam->get_position().is_equal_approx(Vector2(500, -100)));
+	const real_t view_h = GLOBAL_GET("display/window/size/viewport_height");
+	CHECK(cam->get_zoom().x == doctest::Approx(view_h / 600.0)); // Zoom follows the size 3, not 5 or 8.
+	Node *player = root->find_child("Player", true, false);
+	REQUIRE(player != nullptr);
+	RemoteTransform2D *rt = Object::cast_to<RemoteTransform2D>(player->find_child("CameraFollow", false, false));
+	REQUIRE(rt != nullptr);
+	CHECK(rt->get_node(rt->get_remote_node()) == cam);
+	CHECK(UnityImportReport::build_markdown(true).contains("Cinemachine live virtual camera"));
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+	UnityImportReport::reset_for_tests();
 }
 
 TEST_CASE("[SceneTree][Unity2D] A scene with meshes stays 3D") {

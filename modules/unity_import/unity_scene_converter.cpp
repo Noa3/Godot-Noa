@@ -525,6 +525,105 @@ static void _collect_volumes(Node *p_node, Vector<Dictionary> &r_out) {
 	}
 }
 
+static void _collect_vcams(Node *p_node, Vector<Node3D *> &r_out) {
+	if (p_node->has_meta("unity_vcam")) {
+		if (Node3D *n = Object::cast_to<Node3D>(p_node)) {
+			r_out.push_back(n);
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_collect_vcams(p_node->get_child(i), r_out);
+	}
+}
+
+static Camera3D *_first_camera(Node *p_node) {
+	if (Camera3D *c = Object::cast_to<Camera3D>(p_node)) {
+		return c;
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		if (Camera3D *c = _first_camera(p_node->get_child(i))) {
+			return c;
+		}
+	}
+	return nullptr;
+}
+
+static bool _active_in_hierarchy(const Node3D *p_node, const Node *p_root) {
+	for (const Node *n = p_node; n && n != p_root->get_parent(); n = n->get_parent()) {
+		if (const Node3D *n3 = Object::cast_to<Node3D>(n)) {
+			if (!n3->is_visible()) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+// The virtual camera with the highest priority among the active ones is live at the start: its pose and lens go to the scene's
+// camera, and its follow target is stored on the camera as a path (meta unity_follow; 2D scenes turn it into a RemoteTransform2D).
+void UnitySceneConverter::_apply_cinemachine(Node *p_root) {
+	Vector<Node3D *> vcams;
+	_collect_vcams(p_root, vcams);
+	if (vcams.is_empty()) {
+		return;
+	}
+	Node3D *live = nullptr;
+	int best = INT_MIN;
+	for (Node3D *n : vcams) {
+		const Dictionary v = n->get_meta("unity_vcam");
+		if (!(bool)v.get("enabled", true) || !_active_in_hierarchy(n, p_root)) {
+			continue;
+		}
+		if ((int)v.get("priority", 0) > best) {
+			best = v.get("priority", 0);
+			live = n;
+		}
+	}
+	Camera3D *cam = _first_camera(p_root);
+	if (!live) {
+		UnityImportReport::count("warning:Cinemachine: no active virtual camera, the scene camera keeps its own pose");
+		return;
+	}
+	if (!cam) {
+		UnityImportReport::count("warning:Cinemachine: the scene has virtual cameras but no camera object");
+		return;
+	}
+	const Dictionary v = live->get_meta("unity_vcam");
+	if (live->is_inside_tree() && cam->is_inside_tree()) {
+		cam->set_global_transform(live->get_global_transform());
+	} else {
+		// Not in a tree yet: compose the transforms up to the root by hand.
+		auto world = [&](const Node3D *p_n) {
+			Transform3D t;
+			for (const Node *n = p_n; n && n != p_root->get_parent(); n = n->get_parent()) {
+				if (const Node3D *n3 = Object::cast_to<Node3D>(n)) {
+					t = n3->get_transform() * t;
+				}
+			}
+			return t;
+		};
+		const Transform3D target = world(live);
+		const Node3D *parent = Object::cast_to<Node3D>(cam->get_parent());
+		cam->set_transform((parent ? world(parent) : Transform3D()).affine_inverse() * target);
+	}
+	cam->set_near(v.get("near", 0.3));
+	cam->set_far(v.get("far", 1000.0));
+	if (cam->get_projection() == Camera3D::PROJECTION_ORTHOGONAL) {
+		cam->set_size((double)v.get("ortho_size", 5.0) * 2.0);
+	} else {
+		cam->set_fov(v.get("fov", 60.0));
+	}
+	UnityImportReport::count("converted:Cinemachine live virtual camera -> scene camera pose and lens");
+	const int64_t follow = v.get("follow", 0);
+	if (follow != 0) {
+		Node3D **t = transform_nodes.getptr(follow);
+		if (t && *t) {
+			cam->set_meta("unity_follow", String(p_root->get_path_to(*t)));
+			UnityImportReport::count("converted:Cinemachine follow target (2D scenes: the camera follows it; damping, dead zone and offsets are not converted)");
+		}
+	}
+}
+
 // Global volumes in priority order (the highest wins) change the scene's environment: bloom, tone mapper, color adjustments.
 void UnitySceneConverter::_apply_volumes(Node *p_root) {
 	Vector<Dictionary> volumes;
@@ -914,6 +1013,43 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 						r_primary->set_name(p_name);
 					}
 					Unity2DConverter::stash(r_primary, *c, (int)UnityYAML::to_int(p_go.data.get("m_Layer", 0)));
+					continue;
+				}
+				if (known_name == "CinemachineCamera" || known_name == "CinemachineVirtualCamera") {
+					// The virtual camera that is live at the start sets the scene camera (see _apply_cinemachine); the rest of the
+					// Cinemachine behaviour (blends, damping, noise, confiner) is not converted.
+					if (!r_primary) {
+						r_primary = memnew(Node3D);
+						r_primary->set_name(p_name);
+					}
+					const bool v3 = known_name == "CinemachineCamera";
+					const Variant lens_v = c->data.get(v3 ? "Lens" : "m_Lens", Variant());
+					const Dictionary lens = lens_v.get_type() == Variant::DICTIONARY ? Dictionary(lens_v) : Dictionary();
+					Dictionary vcam;
+					int priority = 0;
+					int64_t follow = 0;
+					if (v3) {
+						const Variant pr = c->data.get("Priority", Variant());
+						if (pr.get_type() == Variant::DICTIONARY && UnityYAML::to_int(Dictionary(pr).get("Enabled", 0), 0) != 0) {
+							priority = (int)UnityYAML::to_int(Dictionary(pr).get("m_Value", 0), 0);
+						}
+						const Variant tg = c->data.get("Target", Variant());
+						if (tg.get_type() == Variant::DICTIONARY) {
+							follow = _ref_id(Dictionary(tg).get("TrackingTarget", Variant()));
+						}
+					} else {
+						priority = (int)UnityYAML::to_int(c->data.get("m_Priority", 10), 10);
+						follow = _ref_id(c->data.get("m_Follow", Variant()));
+					}
+					vcam["priority"] = priority;
+					vcam["enabled"] = UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) != 0;
+					vcam["follow"] = follow;
+					vcam["fov"] = UnityYAML::to_float(lens.get("FieldOfView", 60.0), 60.0);
+					vcam["ortho_size"] = UnityYAML::to_float(lens.get("OrthographicSize", 5.0), 5.0);
+					vcam["near"] = UnityYAML::to_float(lens.get("NearClipPlane", 0.3), 0.3);
+					vcam["far"] = UnityYAML::to_float(lens.get("FarClipPlane", 1000.0), 1000.0);
+					r_primary->set_meta("unity_vcam", vcam);
+					UnityImportReport::count("script:package script " + String(known->package) + " " + known_name + " (live camera sets the scene camera; blends, damping and noise are not converted)");
 					continue;
 				}
 				if (known_name == "Volume") {
@@ -2082,6 +2218,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 
 	if (is_scene && depth == 0) {
 		_apply_volumes(root);
+		_apply_cinemachine(root);
 	}
 
 	bool has_lightmap = false;

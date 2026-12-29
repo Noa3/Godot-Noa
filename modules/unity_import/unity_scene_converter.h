@@ -125,6 +125,7 @@ private:
 
 	Ref<Mesh> _load_mesh(const Variant &p_ref);
 	void _apply_volumes(Node *p_root);
+	void _apply_cinemachine(Node *p_root);
 	Ref<Material> _load_material(const Variant &p_ref);
 	Ref<Texture2D> _load_texture(const Variant &p_ref);
 	Ref<Material> _convert_material(const String &p_mat_path);

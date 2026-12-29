@@ -48,6 +48,7 @@
 #include "scene/2d/physics/collision_object_2d.h"
 #include "scene/2d/physics/physics_body_2d.h"
 #include "scene/2d/physics/rigid_body_2d.h"
+#include "scene/2d/remote_transform_2d.h"
 #include "scene/2d/sprite_2d.h"
 #include "scene/3d/audio_stream_player_3d.h"
 #include "scene/3d/camera_3d.h"
@@ -990,6 +991,9 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 		if (const Camera3D *cam3 = Object::cast_to<Camera3D>(p_node)) {
 			p_ctx.has_camera = true;
 			Camera2D *cam = memnew(Camera2D);
+			if (p_node->has_meta("unity_follow")) {
+				cam->set_meta("unity_follow", p_node->get_meta("unity_follow"));
+			}
 			if (cam3->get_projection() == Camera3D::PROJECTION_ORTHOGONAL) {
 				const real_t view_h = GLOBAL_GET("display/window/size/viewport_height");
 				const real_t z = view_h / MAX(0.001, cam3->get_size() * Unity2DConverter::PIXELS_PER_UNIT);
@@ -1098,6 +1102,28 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 
 } // namespace
 
+// A camera that followed a target in Unity (Cinemachine) gets a RemoteTransform2D on the target that moves it along (position only).
+static void _attach_camera_follow(Node2D *p_root, Node *p_node) {
+	if (Camera2D *cam = Object::cast_to<Camera2D>(p_node)) {
+		if (cam->has_meta("unity_follow")) {
+			Node2D *target = Object::cast_to<Node2D>(p_root->get_node_or_null(NodePath(String(cam->get_meta("unity_follow")))));
+			cam->remove_meta("unity_follow");
+			if (target && target != cam) {
+				RemoteTransform2D *rt = memnew(RemoteTransform2D);
+				rt->set_name("CameraFollow");
+				target->add_child(rt, true);
+				rt->set_remote_node(rt->get_path_to(cam));
+				rt->set_update_rotation(false);
+				rt->set_update_scale(false);
+				UnityImportReport::count("converted:Camera follows its Cinemachine target (RemoteTransform2D, position only)");
+			}
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_attach_camera_follow(p_root, p_node->get_child(i));
+	}
+}
+
 Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::Host *p_host, bool p_is_scene) {
 	UnityPhysicsConverter physics(p_host);
 	Ctx ctx;
@@ -1185,5 +1211,6 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 		}
 		ctx.physics->finish_joint_2d(pj.info, pj.owner, connected, _global_of(pj.owner), connected ? _global_of(connected) : Transform2D());
 	}
+	_attach_camera_follow(root, root);
 	return root;
 }

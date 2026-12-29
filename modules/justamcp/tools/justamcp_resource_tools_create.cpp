@@ -30,6 +30,8 @@
 #ifdef TOOLS_ENABLED
 
 #include "../justamcp_editor_plugin.h"
+
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
 #include "../justamcp_editor_scene_access.h"
 #include "../justamcp_read_limits.h"
 #include "justamcp_agent_policy.h"
@@ -43,7 +45,9 @@
 #ifdef MODULE_ASSETTAGS_ENABLED
 #include "modules/assettags/asset_tag_registry.h"
 #endif
+#ifdef MODULE_TILEMAP_ENABLED
 #include "justamcp_tilemap_access.h"
+#endif
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -63,8 +67,10 @@
 #include "scene/resources/texture.h"
 #include "scene/resources/theme.h"
 
+#ifdef MODULE_TILEMAP_ENABLED
 #include "modules/tilemap/tile_map.h"
 #include "modules/tilemap/tile_set.h"
+#endif
 
 Dictionary JustAMCPResourceTools::create_resource(const Dictionary &p_args) {
 	String res_type = p_args.get("type", p_args.get("resourceType", "Resource"));
@@ -283,6 +289,7 @@ Dictionary JustAMCPResourceTools::create_shader(const Dictionary &p_args) {
 	return ret;
 }
 
+#ifdef MODULE_TILEMAP_ENABLED
 Dictionary JustAMCPResourceTools::create_tileset(const Dictionary &p_args) {
 	String tileset_path = _ensure_res_path(p_args.get("tilesetPath", ""));
 	if (tileset_path == "res://") {
@@ -427,6 +434,7 @@ Dictionary JustAMCPResourceTools::set_tilemap_cells(const Dictionary &p_args) {
 	ret["cellCount"] = cell_count;
 	return ret;
 }
+#endif // MODULE_TILEMAP_ENABLED
 
 Dictionary JustAMCPResourceTools::set_theme_color(const Dictionary &p_args) {
 	String theme_path = _ensure_res_path(p_args.get("themePath", ""));

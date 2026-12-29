@@ -30,6 +30,8 @@
 #ifdef TOOLS_ENABLED
 
 #include "../justamcp_editor_filesystem.h"
+
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
 #include "../justamcp_editor_plugin.h"
 #include "../justamcp_read_limits.h"
 #include "justamcp_agent_helpers.h"
@@ -63,8 +65,10 @@
 #include "scene/resources/texture.h"
 #include "scene/resources/theme.h"
 
+#ifdef MODULE_TILEMAP_ENABLED
 #include "modules/tilemap/tile_map.h"
 #include "modules/tilemap/tile_set.h"
+#endif
 
 String JustAMCPResourceTools::_ensure_res_path(const String &p_path) {
 	return justamcp_ensure_res_path(p_path);

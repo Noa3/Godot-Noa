@@ -31,6 +31,8 @@
 
 #include "justamcp_agent_policy.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
+
 #include "../justamcp_mcp_spec.h"
 #include "../justamcp_read_limits.h"
 #include "../justamcp_server.h"
@@ -57,8 +59,10 @@
 #include "core/templates/hash_set.h"
 #include "scene/main/node.h"
 
+#ifdef MODULE_TILEMAP_ENABLED
 #include "modules/tilemap/tile_map.h"
 #include "modules/tilemap/tile_map_layer.h"
+#endif
 
 struct JustAMCPAgentSession {
 	String id;
@@ -1422,6 +1426,7 @@ int JustAMCPAgentPolicy::undo_snapshots(int p_steps) {
 				const Vector2i atlas(int(row.get("atlas_x", -1)), int(row.get("atlas_y", -1)));
 				const int source_id = int(row.get("source_id", -1));
 				const int alternative = int(row.get("alternative", 0));
+#ifdef MODULE_TILEMAP_ENABLED
 				if (bool(row.get("layer_node", false))) {
 					if (TileMapLayer *layer = Object::cast_to<TileMapLayer>(object)) {
 						layer->set_cell(coords, source_id, atlas, alternative);
@@ -1429,6 +1434,9 @@ int JustAMCPAgentPolicy::undo_snapshots(int p_steps) {
 				} else if (TileMap *map = Object::cast_to<TileMap>(object)) {
 					map->set_cell(int(row.get("layer_index", 0)), coords, source_id, atlas, alternative);
 				}
+#else
+				ERR_CONTINUE_MSG(true, "Tile edits cannot be restored without the tilemap module.");
+#endif
 			}
 			g_policy_mutex.lock();
 		} else if (entry.has_setting) {

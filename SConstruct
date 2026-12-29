@@ -1209,6 +1209,37 @@ env.module_dependencies = {}
 env.module_icons_paths = []
 env.doc_class_path = platform_doc_class_path
 
+# Godot-Noa: decide first which modules a feature build profile leaves out because the project does not use any of their
+# classes, and mark them as disabled. Modules that depend on them (rule_tiles on tilemap, for instance) are then switched
+# off by the dependency check whatever the order of the modules, instead of staying in and failing to link.
+def _noa_module_unused_by_profile(name, path):
+    if env["build_profile"] == "":
+        return False
+    sys.path.insert(0, path)
+    try:
+        import config
+
+        if not (hasattr(config, "can_disable_if_unused") and config.can_disable_if_unused()):
+            return False
+        if hasattr(config, "must_keep") and config.must_keep(env):
+            return False
+        module_classes = config.get_doc_classes() if hasattr(config, "get_doc_classes") else []
+        if not module_classes or name in env.profile_keep_modules:
+            return False
+        if env.profile_used_classes is not None:
+            return env.profile_scan_complete and not any(c in env.profile_used_classes for c in module_classes)
+        return all(c in env.disabled_classes for c in module_classes)
+    finally:
+        sys.path.remove(path)
+        sys.modules.pop("config", None)
+
+
+if env["build_profile"] != "":
+    for name, path in modules_detected.items():
+        if env[f"module_{name}_enabled"] and _noa_module_unused_by_profile(name, path):
+            print(f'Module "{name}" is left out: the project does not use any of its classes.')
+            env[f"module_{name}_enabled"] = False
+
 for name, path in modules_detected.items():
     if not env[f"module_{name}_enabled"]:
         continue
@@ -1217,31 +1248,7 @@ for name, path in modules_detected.items():
     import config
 
     if config.can_build(env, env["platform"]):
-        # Godot-Noa: a module can opt in with `can_disable_if_unused()`. It is then left out of a build that uses a feature
-        # build profile when the project does not use any of its classes. Anything that cannot be scanned keeps the module in:
-        # the profile lists modules to keep, and a project with C# code (not scanned) keeps all of them.
-        # A module can also define `must_keep(env)` to stay in because of a feature that the profile kept (not only its classes).
-        if (
-            env["build_profile"] != ""
-            and hasattr(config, "can_disable_if_unused")
-            and config.can_disable_if_unused()
-            and not (hasattr(config, "must_keep") and config.must_keep(env))
-        ):
-            module_classes = config.get_doc_classes() if hasattr(config, "get_doc_classes") else []
-            module_unused = False
-            if module_classes and name not in env.profile_keep_modules:
-                if env.profile_used_classes is not None:
-                    module_unused = env.profile_scan_complete and not any(
-                        c in env.profile_used_classes for c in module_classes
-                    )
-                else:
-                    # An older profile without the list of used classes: the module goes when all its classes are disabled.
-                    module_unused = all(c in env.disabled_classes for c in module_classes)
-            if module_unused:
-                print(f'Module "{name}" is left out: the project does not use any of its classes.')
-                sys.path.remove(path)
-                sys.modules.pop("config")
-                continue
+        # Godot-Noa: modules a feature build profile leaves out (can_disable_if_unused) were already switched off above.
 
         # Disable it if a required dependency is missing.
         if not env.module_check_dependencies(name):

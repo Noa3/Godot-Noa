@@ -96,7 +96,9 @@
 #include "tools/justamcp_spriteframes_tools.h"
 #include "tools/justamcp_task_manager.h"
 #include "tools/justamcp_theme_tools.h"
+#ifdef MODULE_TILEMAP_ENABLED
 #include "tools/justamcp_tilemap_tools.h"
+#endif
 #include "tools/justamcp_tool_category_bridge.h"
 #include "tools/justamcp_tool_executor.h"
 #include "tools/justamcp_tool_schema_cache.h"
@@ -278,7 +280,9 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(JustAMCPShaderTools);
 		GDREGISTER_CLASS(JustAMCPSpriteFramesTools);
 		GDREGISTER_CLASS(JustAMCPThemeTools);
+#ifdef MODULE_TILEMAP_ENABLED
 		GDREGISTER_CLASS(JustAMCPTileMapTools);
+#endif
 		GDREGISTER_CLASS(JustAMCPPrompt);
 		GDREGISTER_CLASS(JustAMCPPromptBlaziumContext);
 		GDREGISTER_CLASS(JustAMCPPromptBlaziumWorkflow);

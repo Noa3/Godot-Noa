@@ -194,6 +194,7 @@ namespace UnityEngine
 
     public class Camera : Behaviour
     {
+        public CameraClearFlags clearFlags { get; set; } = CameraClearFlags.Skybox;
         Godot.Camera3D cam
         {
             get
@@ -311,6 +312,37 @@ namespace UnityEngine
         public static bool Linecast(Vector3 start, Vector3 end, int layerMask = DefaultRaycastLayers) => Raycast(start, end - start, out _, Vector3.Distance(start, end), layerMask);
         public static bool Linecast(Vector3 start, Vector3 end, out RaycastHit hit, int layerMask = DefaultRaycastLayers) => Raycast(start, end - start, out hit, Vector3.Distance(start, end), layerMask);
         public static bool Raycast(Ray ray, out RaycastHit hit, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers) => Raycast(ray.origin, ray.direction, out hit, maxDistance, layerMask);
+
+        public static int RaycastNonAlloc(Vector3 origin, Vector3 direction, RaycastHit[] results, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers)
+        {
+            int n = 0;
+            var skip = new Godot.Collections.Array<Godot.Rid>();
+            var dir = direction.normalized;
+            float len = float.IsPositiveInfinity(maxDistance) ? 100000f : maxDistance;
+            while (n < results.Length)
+            {
+                var q = Godot.PhysicsRayQueryParameters3D.Create(Convert.ToGodot(origin), Convert.ToGodot(origin + dir * len), (uint)layerMask);
+                q.Exclude = skip;
+                var r = Space.IntersectRay(q);
+                if (r.Count == 0) break;
+                var pos = Convert.ToUnity((Godot.Vector3)r["position"]);
+                results[n++] = new RaycastHit { point = pos, normal = Convert.ToUnity((Godot.Vector3)r["normal"]), distance = Vector3.Distance(origin, pos), collider = ColliderOf((Godot.GodotObject)r["collider"]) };
+                skip.Add((Godot.Rid)r["rid"]);
+            }
+            return n;
+        }
+        public static int RaycastNonAlloc(Ray ray, RaycastHit[] results, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers) => RaycastNonAlloc(ray.origin, ray.direction, results, maxDistance, layerMask);
+        public static RaycastHit[] RaycastAll(Vector3 origin, Vector3 direction, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers)
+        {
+            var buf = new RaycastHit[64];
+            int n = RaycastNonAlloc(origin, direction, buf, maxDistance, layerMask);
+            return System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Take(buf, n));
+        }
+        public static RaycastHit[] RaycastAll(Ray ray, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers) => RaycastAll(ray.origin, ray.direction, maxDistance, layerMask);
+        // Box casts are approximated by the centre ray (the box size is ignored).
+        public static int BoxCastNonAlloc(Vector3 center, Vector3 halfExtents, Vector3 direction, RaycastHit[] results, Quaternion orientation, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers) => RaycastNonAlloc(center, direction, results, maxDistance, layerMask);
+        public static int BoxCastNonAlloc(Vector3 center, Vector3 halfExtents, Vector3 direction, RaycastHit[] results) => RaycastNonAlloc(center, direction, results);
+        public static int SphereCastNonAlloc(Vector3 origin, float radius, Vector3 direction, RaycastHit[] results, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers) => RaycastNonAlloc(origin, direction, results, maxDistance, layerMask);
 
         public static Collider[] OverlapSphere(Vector3 position, float radius, int layerMask = DefaultRaycastLayers)
         {

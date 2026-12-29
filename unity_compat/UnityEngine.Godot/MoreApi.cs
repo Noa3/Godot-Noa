@@ -14,10 +14,9 @@ namespace UnityEngine
     {
         internal static IEnumerable<GameObject> AllGameObjects(bool includeInactive)
         {
-            var root = UnityRuntime.Tree?.CurrentScene;
-            if (root == null) yield break;
             var stack = new Stack<Godot.Node>();
-            stack.Push(root);
+            var roots = new List<Godot.Node>(UnityRuntime.SearchRoots());
+            for (int r = roots.Count - 1; r >= 0; r--) stack.Push(roots[r]);
             while (stack.Count > 0)
             {
                 var n = stack.Pop();
@@ -489,7 +488,12 @@ namespace UnityEngine
         public void SetPropertyBlock(MaterialPropertyBlock block) { }
         public void GetPropertyBlock(MaterialPropertyBlock block) { }
     }
-    public class MeshRenderer : Renderer { }
+    public class MeshRenderer : Renderer
+    {
+        [System.Runtime.CompilerServices.ModuleInitializer]
+        internal static void Register() => GameObject.RegisterBuiltin(typeof(MeshRenderer), go =>
+            go.node is Godot.MeshInstance3D ? new MeshRenderer() : null);
+    }
     public class SkinnedMeshRenderer : Renderer { public Bounds localBounds { get; set; } public bool updateWhenOffscreen { get; set; } }
     public class MaterialPropertyBlock
     {

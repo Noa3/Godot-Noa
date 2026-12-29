@@ -253,13 +253,22 @@ namespace UnityEngine
 
         public static GameObject Find(string name)
         {
-            var root = UnityRuntime.Tree?.CurrentScene;
-            return FromNode(root?.FindChild(name, true, false));
+            foreach (var root in UnityRuntime.SearchRoots())
+            {
+                var hit = root.Name == name && IsGameObjectNode(root) ? root : root.FindChild(name, true, false);
+                if (hit != null) return FromNode(hit);
+            }
+            return null;
         }
+        public static GameObject FindGameObjectWithTag(string tag) => FindWithTag(tag);
         public static GameObject FindWithTag(string tag)
         {
-            foreach (var n in UnityRuntime.Tree.CurrentScene.FindChildren("*", "", true, false))
-                if (IsGameObjectNode(n) && n.HasMeta("unity_tag") && (string)n.GetMeta("unity_tag") == tag) return FromNode(n);
+            foreach (var root in UnityRuntime.SearchRoots())
+            {
+                if (IsGameObjectNode(root) && root.HasMeta("unity_tag") && (string)root.GetMeta("unity_tag") == tag) return FromNode(root);
+                foreach (var n in root.FindChildren("*", "", true, false))
+                    if (IsGameObjectNode(n) && n.HasMeta("unity_tag") && (string)n.GetMeta("unity_tag") == tag) return FromNode(n);
+            }
             return null;
         }
     }

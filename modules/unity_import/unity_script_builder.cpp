@@ -50,7 +50,7 @@
 namespace {
 
 const char *PATCH_DIR = ".unity_patched";
-const int MAX_PATCHED_LINES = 25;
+const int MAX_PATCHED_LINES = 60;
 // A big project (thousands of scripts) needs many rounds: every round removes the statements the compiler names.
 const int MAX_ROUNDS = 200;
 const double MAX_BLANK_SHARE = 0.4; // A script with more than this share of its code disabled is left out instead.

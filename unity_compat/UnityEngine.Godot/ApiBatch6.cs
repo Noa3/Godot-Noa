@@ -181,17 +181,6 @@ namespace UnityEngine.Rendering.Universal
         }
     }
 
-    public class UniversalAdditionalCameraData : MonoBehaviour
-    {
-        public bool renderPostProcessing { get; set; }
-        public bool renderShadows { get; set; } = true;
-        public bool requiresDepthTexture { get; set; }
-        public bool requiresColorTexture { get; set; }
-        public int antialiasingQuality { get; set; }
-        public bool stopNaN { get; set; }
-        public bool dithering { get; set; }
-    }
-
     public class UniversalAdditionalLightData : MonoBehaviour
     {
         public bool usePipelineSettings { get; set; } = true;

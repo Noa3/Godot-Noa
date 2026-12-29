@@ -305,13 +305,14 @@ TEST_CASE("[SceneTree][Unity2D] Tiles set as overrides of a prefab instance end 
 	write_text("user://unity2d_test/Tm.prefab",
 			header + go_doc(20, "Ground", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
 					transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
-					"--- !u!1839735485 &22\nTilemap:\n  m_GameObject: {fileID: 20}\n  m_Tiles: []\n  m_TileAssetArray: []\n  m_TileSpriteArray: []\n  m_TileMatrixArray: []\n  m_TileColorArray: []\n");
+					"--- !u!1839735485 &22\nTilemap:\n  m_GameObject: {fileID: 20}\n  m_Tiles: {}\n  m_TileAssetArray: []\n  m_TileSpriteArray: []\n  m_TileMatrixArray: []\n  m_TileColorArray: []\n");
 	auto mod = [](const String &p_path, const String &p_value, const String &p_ref = "{fileID: 0}") {
 		return String("    - target: {fileID: 22, guid: pppp, type: 3}\n      propertyPath: ") + p_path + "\n      value: " + p_value + "\n      objectReference: " + p_ref + "\n";
 	};
 	String mods = "--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n";
 	mods += mod("m_Tiles.Array.size", "1");
 	mods += mod("m_Tiles.Array.data[0].first.x", "3");
+	mods += mod("m_Tiles.Array.data[7].first.x", "9"); // After the size: a leftover that must not grow the list.
 	mods += mod("m_Tiles.Array.data[0].first.y", "2");
 	mods += mod("m_Tiles.Array.data[0].second.m_TileIndex", "0");
 	mods += mod("m_Tiles.Array.data[0].second.m_TileSpriteIndex", "0");
@@ -335,6 +336,7 @@ TEST_CASE("[SceneTree][Unity2D] Tiles set as overrides of a prefab instance end 
 	Node2D *layer = Object::cast_to<Node2D>(root->find_child("Tilemap", true, false));
 	REQUIRE(layer != nullptr);
 	CHECK(int(layer->call("get_cell_source_id", Vector2i(3, -3))) >= 0);
+	CHECK(int(layer->call("get_cell_source_id", Vector2i(9, 0))) == -1);
 	memdelete(root);
 	UnityProject::test_paths.clear();
 	Unity2DConverter::test_textures.clear();

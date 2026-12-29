@@ -84,6 +84,7 @@ namespace UnityEngine
                 {
                     foreach (var b in behaviours.ToArray()) b.RunFrame(true);
                     foreach (var b in behaviours.ToArray()) b.TickCoroutines(true, false);
+                    OrthoCameraBridge.Tick();
                     UnityLayoutEngine.Tick();
                     UnityEngine.UI.UnityScroll.Tick();
                 }

@@ -112,6 +112,7 @@ public partial class Main : Node3D
         Check("additive: the unloaded scene is gone", Log.addGoneAfterUnload && Log.addSceneCountAfter == 1);
         Check("additive: SetActiveScene right after the load call works, and back", Log.addActiveSet && Log.addActiveName == "globalscene" && Log.addActiveBack);
         Check("scenes: a scene of the build is invalid until it is loaded, valid while loaded, invalid after unload", Log.notLoadedInvalid && Log.loadedValid && Log.unloadedInvalid);
+        Check("objects: Instantiate copies a ScriptableObject with its lists", Log.cloneOk);
         Check("objects: a destroyed object equals null (Unity's ==)", Log.destroyedIsNull);
         Check("invoke: CancelInvoke(name) and IsInvoking", Log.invokeOk);
         Check("components: typed GameObject constructor and AddComponent(Type)", Log.componentOk);

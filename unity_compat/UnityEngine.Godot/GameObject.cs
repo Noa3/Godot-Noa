@@ -44,7 +44,55 @@ namespace UnityEngine
                 var clone = InstantiateGo(c.gameObject, p, r, parent);
                 return (Object)clone.GetComponentOfType(c.GetType());
             }
-            throw new System.ArgumentException("Instantiate needs a GameObject or a component.");
+            if (original is ScriptableObject so) return CloneScriptable(so);
+            throw new System.ArgumentException("Instantiate needs a GameObject, a component or a ScriptableObject.");
+        }
+
+        // Instantiate of a ScriptableObject: a new instance of the same class with the serialized fields copied (lists, arrays and
+        // [Serializable] classes are copied, references to other objects stay), as Unity clones an asset.
+        static ScriptableObject CloneScriptable(ScriptableObject original)
+        {
+            var copy = (ScriptableObject)System.Activator.CreateInstance(original.GetType(), true);
+            CopySerializedFields(original, copy);
+            copy.name = original.name + "(Clone)";
+            return copy;
+        }
+
+        static void CopySerializedFields(object from, object to)
+        {
+            for (var type = from.GetType(); type != null && type != typeof(ScriptableObject) && type != typeof(object); type = type.BaseType)
+                foreach (var f in type.GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly))
+                {
+                    bool serialized = (f.IsPublic && System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.NonSerializedAttribute>(f) == null) || System.Reflection.CustomAttributeExtensions.GetCustomAttribute<SerializeField>(f) != null;
+                    if (!serialized || f.IsInitOnly || f.IsStatic) continue;
+                    try { f.SetValue(to, DeepCopy(f.GetValue(from), f.FieldType)); } catch (System.Exception) { }
+                }
+        }
+
+        static object DeepCopy(object value, System.Type type)
+        {
+            if (value == null || value is Object || type.IsPrimitive || type.IsEnum || value is string) return value;
+            if (type.IsArray)
+            {
+                var src = (System.Array)value;
+                var dst = System.Array.CreateInstance(type.GetElementType(), src.Length);
+                for (int i = 0; i < src.Length; i++) dst.SetValue(DeepCopy(src.GetValue(i), type.GetElementType()), i);
+                return dst;
+            }
+            if (value is System.Collections.IList list && type.IsGenericType)
+            {
+                var dst = (System.Collections.IList)System.Activator.CreateInstance(type);
+                var elem = type.GetGenericArguments()[0];
+                foreach (var item in list) dst.Add(DeepCopy(item, elem));
+                return dst;
+            }
+            if (!type.IsValueType && type.IsSerializable && type.GetConstructor(System.Type.EmptyTypes) != null)
+            {
+                var dst = System.Activator.CreateInstance(type);
+                CopySerializedFields(value, dst);
+                return dst;
+            }
+            return value;
         }
         static GameObject InstantiateGo(GameObject original, Vector3? p, Quaternion? r, Transform parent)
         {
@@ -147,7 +195,36 @@ namespace UnityEngine
         }
         public bool activeSelf => Visible;
         public bool activeInHierarchy => node is Godot.Node3D n3 ? n3.IsVisibleInTree() : node is Godot.CanvasLayer cl ? cl.Visible : ((Godot.CanvasItem)node).IsVisibleInTree();
-        public void SetActive(bool value) { Visible = value; node.ProcessMode = value ? Godot.Node.ProcessModeEnum.Inherit : Godot.Node.ProcessModeEnum.Disabled; }
+        public void SetActive(bool value) { Visible = value; node.ProcessMode = value ? Godot.Node.ProcessModeEnum.Inherit : Godot.Node.ProcessModeEnum.Disabled; if (node.HasMeta("unity_self_active")) { node.SetMeta("unity_self_active", value); Visible = value && AncestorsShown(node); } RefreshUiVisibility(node); }
+
+        // Canvas layers and Controls below a 3D object do not follow the visibility of the objects above them (Godot only passes it
+        // between canvas items), so the import keeps their own flag in "unity_self_active" and they are shown only while every object
+        // above them is shown.
+        static void RefreshUiVisibility(Godot.Node root)
+        {
+            foreach (var child in root.GetChildren())
+            {
+                bool layer = child is Godot.CanvasLayer;
+                bool control = child is Godot.Control && !(root is Godot.CanvasItem) && !(root is Godot.CanvasLayer);
+                if ((layer || control) && child.HasMeta("unity_self_active"))
+                {
+                    bool self = child.GetMeta("unity_self_active").AsBool();
+                    bool shown = self && AncestorsShown(child);
+                    if (child is Godot.CanvasLayer cl) cl.Visible = shown; else ((Godot.Control)child).Visible = shown;
+                }
+                RefreshUiVisibility(child);
+            }
+        }
+        static bool AncestorsShown(Godot.Node n)
+        {
+            for (var a = n.GetParent(); a != null; a = a.GetParent())
+            {
+                if (a is Godot.Node3D n3 && !n3.Visible) return false;
+                if (a is Godot.CanvasItem ci && !ci.Visible) return false;
+                if (a is Godot.CanvasLayer cl && !cl.Visible) return false;
+            }
+            return true;
+        }
         public string tag
         {
             get => node.HasMeta("unity_tag") ? (string)node.GetMeta("unity_tag") : "Untagged";

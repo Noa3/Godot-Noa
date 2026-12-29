@@ -5962,3 +5962,579 @@ msgstr ""
 #: editor/translations/editor/de.po
 msgid "Revert Bone"
 msgstr ""
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "  and %d more"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "%d of %d files, %s"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "%d x %d, %s, %d mipmap levels"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "%d x %s (%s wasted): %s"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "%s (%s): %s in total."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "%s holds no pack, and it is not a zip archive. Exports of Android and Web hold the game in a zip or in a .pck next to the program."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "%s is a pack inside the archive: it takes %s there and holds %s."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "%s looks like a zip archive, but it can't be read."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "%s of the program and platform files. These are the engine and its libraries, not the game's data. Slim export templates (Export preset > Godot Noa) leave out engine parts the project does not use."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "%s: %s in total, game data %s, program and platform files %s."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "(program and platform files)"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "(up to %s less)"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "A big font. Fonts with many glyphs (for example Chinese, Japanese or Korean) can be cut down to what the game shows, or replaced by a system font."
+msgstr ""
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "A constant needs a value."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "A long compressed sound. If the bitrate is more than needed (more than 128 kbit/s for music, more than 96 kbit/s for speech and effects), encode it again with a lower one."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "A patch of the file (only the changed part is stored)."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Added parameter %s. These calls need an argument now (script lines %s). Calls from other scripts are not checked."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Added parameter %s. Undo with Ctrl+Z in the script editor, save with Ctrl+S."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Adds a constant at the top of the script."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Adds a function at the end of the script."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Adds a parameter to %s. Calls of the function are not changed."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Adds a signal at the top of the script."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Adds a variable below the other variables of the script."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "All Files"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "An imported model. Check the vertex count, whether tangents and a second UV set are needed, and whether Generate LODs is on for objects that are never seen from far away."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Applies to %d files"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "As VRAM Compressed it takes about %s, also in video memory."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Big fonts can be cut down to the glyphs the game shows."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Big models: check vertex count, tangents, second UV set and LODs."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Big videos can be encoded again with a lower bitrate or resolution."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Biggest files:"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Build Size Inspector"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Build Size Inspector..."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Builds"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Can't open %s."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Can't read %s."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Can't write %s."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Click a title to sort. What the file takes in the build (compressed, if it is compressed)."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Compress Files stores the files compressed in the pack. It costs a little time when a file is opened."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Compress Files would store this file %s smaller (%s instead of %s). This was measured on the file itself with the fastest level."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Compressed from %s (%s)."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Constant..."
+msgstr ""
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "Could not find the parameter list of the function."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Created constant %s. Undo with Ctrl+Z in the script editor, save with Ctrl+S."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Created signal %s. Undo with Ctrl+Z in the script editor, save with Ctrl+S."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Default value:"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Delete the copies, or point everything to one file"
+msgstr ""
+
+#: modules/unity_import/unity_import_hint.cpp
+msgid "Don't ask again"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Encrypted."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Engine and platform files"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Export preset > Godot Noa > Compress Files (godot_noa/compress_files)"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Export preset > Godot Noa > Lower Texture Resolution (godot_noa/texture_scale)"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Export preset > Godot Noa > Strip Unused Files > Leave Out (godot_noa/strip_unused_files)"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Files stored more than once:"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Files that nothing in the project refers to can be left out of the export."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Filter by name or type"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Fonts"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Game data: %d files, %s in the build (%s unpacked)."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Group by:"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Import dock > Compress > Mode"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Import dock > Compress > Mode > QOA"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Import dock > Compress > Mode > VRAM Compressed, or Compress Lossless Textures (godot_noa/vram_compress)"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Import dock > Compress > Mode > VRAM Compressed, or the export option Compress Lossless Textures (godot_noa/vram_compress)"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Import dock > Meshes"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Import information"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Imported as %s."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "In the build"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "In the pack %s"
+msgstr ""
+
+#: editor/export/project_export.cpp
+msgid "Inspect Size..."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "It has no mipmaps (2D), so set the scope to All Textures; the default only takes textures with mipmaps."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "JSON"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Long compressed sounds can be encoded again with a lower bitrate."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Lower Texture Resolution stores big textures with fewer pixels (Half: a quarter of the pixels)."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Meshes"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "New Constant"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "New Parameter for %s"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "New Signal"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "No build opened"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "No file of the project refers to it"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "No scene or resource of the project refers to this file."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "No scene or resource of the project refers to this file. If no script loads it by a computed path either, it can be left out."
+msgstr ""
+
+#: editor/export/project_export.cpp
+msgid "Nothing was exported in this session yet. Export first, or use Project > Tools > Build Size Inspector to open a build."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Open Build..."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Other data"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Pack format %d."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Parameter for the Shown Function..."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Program and platform files: %s."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Re-encode the source file"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Re-export the font as a subset"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Read an exported build: a .pck or .zip, an .apk, a program with the pack inside, or the .html of a web export."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Read the build again, for example after a new export."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Reading the build"
+msgstr ""
+
+#: modules/gdscript/register_types.cpp
+msgid "Renames local variables, parameters, loop and match/pattern variables to short generated names, so the exported scripts are harder to read. Only names that can never be reached by a string (no local has a string-based lookup in GDScript) are renamed; member variables, functions and class names never change. A mapping file is written next to the export so error reports can be translated back; do not ship it with the game. This only makes the exported scripts harder to read, it does not encrypt or hide them."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Same content as %d other files:"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Save as JSON..."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Scenes and resources"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Select the source file of this entry in the FileSystem dock."
+msgstr ""
+
+#: modules/graph_script/graph_script_nodes.cpp
+msgid "Sets the variable %s."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Shaders"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Share"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Show in FileSystem"
+msgstr ""
+
+#: editor/export/project_export.cpp
+msgid "Show where the size of the exported build comes from: every file, sorted by size, with advice. Needs an export of this preset."
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Signal..."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Size by type:"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Size in the build: %s (%s of the build)."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Sounds stored uncompressed can use QOA or IMA ADPCM."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Source file"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Source file: "
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Source: %s (%s)"
+msgstr ""
+
+#: editor/export/gdextension_export_plugin.h
+msgid "Strips debug symbols from your own GDExtension native libraries (Rust/C++) to make them smaller and harder to read, keeping the removed symbols in a separate \".debug\" file next to the export for your own crash reports. Only applies to your own extension libraries, not to the game's engine binary. Never ship the \".debug\" files with the game. This only strips local/debug information; it never changes what the library does, and the export keeps the original library untouched if anything about this step cannot be confirmed to be safe."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Textures stored uncompressed or lossless can be VRAM compressed, which is smaller on disk and in video memory."
+msgstr ""
+
+#: editor/export/project_export.cpp
+msgid "The export path of this preset does not exist yet. Export the preset first."
+msgstr ""
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The function already has a parameter named %s."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "The pack's file list could not be decrypted. Is the key the one used for the export?"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "The pack's file list is encrypted. Sizes can only be shown with the key: set it in the environment variable GODOT_SCRIPT_ENCRYPTION_KEY (64 hex digits) or pass it to the tool."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "The pack's file list looks damaged."
+msgstr ""
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "The parameters must be on one line."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "The report was copied."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "The same content is stored %d times (also: %s). Keeping one copy saves %s in total."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "The same data for scripts and AI agents. The command line option --inspect-build and the MCP tool inspect_build give it too."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "The same file is stored more than once."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "This is a sparse pack: the file data is stored outside of it, so sizes are the unpacked sizes."
+msgstr ""
+
+#: modules/unity_import/unity_import_hint.cpp
+msgid "This project has files from Unity (for example %s), but it was not converted from Unity, so they are not imported.\n\nTurn on Unity import for this project? This adds the setting unity_import/source_unity_version to project.godot and imports those files. Nothing is changed unless you press the button."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "This sound is stored uncompressed (Compress Mode: Disabled). QOA is about 5 times smaller and IMA ADPCM 4 times, with little to hear."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "This texture is %d x %d. Lower Texture Resolution: Half stores %d x %d, a quarter of the pixels."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "This texture is stored lossless."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "This texture is stored uncompressed."
+msgstr ""
+
+#: modules/unity_import/unity_import_hint.cpp
+msgid "Turn on Unity import"
+msgstr ""
+
+#: modules/unity_import/unity_import_hint.cpp
+msgid "Unity files found"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Unpacked"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Unpacked: %s."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Used by %d files"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Used by %d files:"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Value:"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Video"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "Videos are stored as they are. Encode it again with a lower bitrate or resolution."
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "What could help (advice only, nothing is changed):"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "What could help (advice only, nothing was changed):"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "Where: %s"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "[compressed from %s]"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "for example 10"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "optional, calls without it keep working"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "optional, for example amount: int"
+msgstr ""
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "up to %s less"
+msgstr ""
+

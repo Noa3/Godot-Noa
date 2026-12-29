@@ -61,7 +61,7 @@ enum Pass {
 	PASS_FINAL,
 	PASS_MIP, // From here on: compress_gpu.glsl.
 	PASS_ENCODE,
-	PASS_MAX,
+	PASS_COUNT,
 };
 
 struct PushConstant {
@@ -112,11 +112,11 @@ bool accepting_jobs = true; // Guarded by queue_mutex. False once the device is 
 RenderingDevice *rd = nullptr;
 RenderingContextDriver *rcd = nullptr;
 RID sampler;
-RID shaders[PASS_MAX];
-RID pipelines[PASS_MAX];
+RID shaders[PASS_COUNT];
+RID pipelines[PASS_COUNT];
 bool compress_ready = false; // The compression shaders could be built.
 
-const char *PASS_NAMES[PASS_MAX] = { "lanczos_h", "lanczos_v", "blur_h", "final_pass", "mip_down", "encode" };
+const char *PASS_NAMES[PASS_COUNT] = { "lanczos_h", "lanczos_v", "blur_h", "final_pass", "mip_down", "encode" };
 
 // Inverse standard deviation of the grain noise (see texture_upscaler.cpp): the noise is four bytes added up, and the
 // part a Gaussian blur with sigma 1 and radius 3 keeps is taken out of it.
@@ -238,7 +238,7 @@ static bool init_on_gpu_thread() {
 	Ref<RDShaderFile> compress_file;
 	compress_file.instantiate();
 	compress_ready = compress_file->parse_versions_from_text(compress_gpu_shader_glsl) == OK;
-	for (int i = PASS_MIP; i < PASS_MAX && compress_ready; i++) {
+	for (int i = PASS_MIP; i < PASS_COUNT && compress_ready; i++) {
 		shaders[i] = rd->shader_create_from_spirv(compress_file->get_spirv_stages(PASS_NAMES[i]));
 		if (shaders[i].is_valid()) {
 			pipelines[i] = rd->compute_pipeline_create(shaders[i]);
@@ -255,7 +255,7 @@ static void free_on_gpu_thread() {
 	if (rd == nullptr) {
 		return;
 	}
-	for (int i = 0; i < PASS_MAX; i++) {
+	for (int i = 0; i < PASS_COUNT; i++) {
 		if (shaders[i].is_valid()) {
 			rd->free_rid(shaders[i]);
 			shaders[i] = RID();

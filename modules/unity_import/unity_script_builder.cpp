@@ -551,7 +551,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				}
 			}
 			for (const KeyValue<String, String> &kv : stubs) {
-				left.push_back(kv.key + ": " + stub_reason[kv.key] + " (its types and member signatures were kept as a stub: calls do nothing and warn once)");
+				left.push_back(kv.key + ": " + stub_reason[kv.key] + " (its types and member signatures were kept as a stub, so calls do nothing and warn once)");
 			}
 			left.sort();
 			String text;

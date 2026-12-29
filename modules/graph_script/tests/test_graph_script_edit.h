@@ -846,6 +846,164 @@ TEST_CASE("[GraphScriptEdit] a new parameter in unusual parameter lists") {
 	CHECK(new_source.begins_with("static func make(a, v: Vector2 = Vector2(1, 2)):"));
 }
 
+static const char *BRANCHES =
+		"extends Node\n"
+		"\n"
+		"func run(a: int):\n"
+		"\tif a > 1:\n"
+		"\t\tprint(\"big\")\n"
+		"\telse:\n"
+		"\t\tprint(\"small\")\n"
+		"\tif a > 5:\n"
+		"\t\tprint(\"huge\")\n"
+		"\tfor i in range(3):\n"
+		"\t\tprint(i)\n"
+		"\tif a == 0:\n"
+		"\t\tpass\n"
+		"\telif a == 1:\n"
+		"\t\tprint(\"one\")\n"
+		"\twhile a > 0:\n"
+		"\t\ta -= 1\n";
+
+// The node with this title whose source starts on this 1-based line, and the port with this name.
+static bool find_branch(const GraphScriptFunction &p_func, const String &p_title, int p_line, const String &p_port, int &r_node, int &r_port) {
+	for (const GraphScriptNode &n : p_func.nodes) {
+		if (n.title.begins_with(p_title) && n.range.start_line == p_line) {
+			for (int i = 0; i < n.outputs.size(); i++) {
+				if (n.outputs[i].exec && n.outputs[i].name == p_port) {
+					r_node = n.id;
+					r_port = i;
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+TEST_CASE("[GraphScriptEdit] statements go to the start of a branch") {
+	GraphScriptResult result;
+	GraphScriptReader::read(BRANCHES, "res://s.gd", result);
+	const GraphScriptFunction *func = find_function(result, "run");
+	REQUIRE(func != nullptr);
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	int node = -1;
+	int port = -1;
+
+	// True and False of an if that has an else, and the body of a loop.
+	REQUIRE(find_branch(*func, "If", 4, "True", node, port));
+	REQUIRE(GraphScriptEdit::plan_insert_at_output(BRANCHES, *func, node, port, "print(\"x\")", change, error));
+	REQUIRE(GraphScriptEdit::check_change(BRANCHES, change, new_source, error));
+	Vector<String> lines = lines_of(new_source);
+	CHECK(lines[4] == "\t\tprint(\"x\")");
+	CHECK(lines[5] == "\t\tprint(\"big\")");
+
+	REQUIRE(find_branch(*func, "If", 4, "False", node, port));
+	REQUIRE(GraphScriptEdit::plan_insert_at_output(BRANCHES, *func, node, port, "print(\"x\")", change, error));
+	REQUIRE(GraphScriptEdit::check_change(BRANCHES, change, new_source, error));
+	lines = lines_of(new_source);
+	CHECK(lines[5] == "\telse:");
+	CHECK(lines[6] == "\t\tprint(\"x\")");
+	CHECK(lines[7] == "\t\tprint(\"small\")");
+
+	REQUIRE(find_branch(*func, "For", 10, "Loop Body", node, port));
+	REQUIRE(GraphScriptEdit::plan_insert_at_output(BRANCHES, *func, node, port, "print(\"x\")", change, error));
+	REQUIRE(GraphScriptEdit::check_change(BRANCHES, change, new_source, error));
+	CHECK(lines_of(new_source)[10] == "\t\tprint(\"x\")");
+
+	// "Done" is behind the loop.
+	REQUIRE(find_branch(*func, "For", 10, "Done", node, port));
+	REQUIRE(GraphScriptEdit::plan_insert_at_output(BRANCHES, *func, node, port, "print(\"after\")", change, error));
+	REQUIRE(GraphScriptEdit::check_change(BRANCHES, change, new_source, error));
+	CHECK(lines_of(new_source)[11] == "\tprint(\"after\")");
+
+	// A branch that only has `pass` gets the statement instead of it.
+	REQUIRE(find_branch(*func, "If", 12, "True", node, port));
+	REQUIRE(GraphScriptEdit::plan_insert_at_output(BRANCHES, *func, node, port, "print(\"x\")", change, error));
+	REQUIRE(GraphScriptEdit::check_change(BRANCHES, change, new_source, error));
+	lines = lines_of(new_source);
+	CHECK(lines[12] == "\t\tprint(\"x\")");
+	CHECK(lines[13] == "\telif a == 1:");
+
+	// The start of the function.
+	int entry = -1;
+	for (const GraphScriptNode &n : func->nodes) {
+		if (n.kind == GraphScriptNode::KIND_ENTRY) {
+			entry = n.id;
+		}
+	}
+	REQUIRE(entry >= 0);
+	REQUIRE(GraphScriptEdit::plan_insert_at_output(BRANCHES, *func, entry, 0, "print(\"first\")", change, error));
+	REQUIRE(GraphScriptEdit::check_change(BRANCHES, change, new_source, error));
+	CHECK(lines_of(new_source)[3] == "\tprint(\"first\")");
+}
+
+TEST_CASE("[GraphScriptEdit] the False output of an if without else creates one") {
+	GraphScriptResult result;
+	GraphScriptReader::read(BRANCHES, "res://s.gd", result);
+	const GraphScriptFunction *func = find_function(result, "run");
+	REQUIRE(func != nullptr);
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	int node = -1;
+	int port = -1;
+
+	REQUIRE(find_branch(*func, "If", 8, "False", node, port));
+	REQUIRE(GraphScriptEdit::plan_insert_at_output(BRANCHES, *func, node, port, "print(\"x\")", change, error));
+	REQUIRE(GraphScriptEdit::check_change(BRANCHES, change, new_source, error));
+	Vector<String> lines = lines_of(new_source);
+	CHECK(lines[8] == "\t\tprint(\"huge\")");
+	CHECK(lines[9] == "\telse:");
+	CHECK(lines[10] == "\t\tprint(\"x\")");
+	CHECK(lines[11] == "\tfor i in range(3):");
+
+	// An elif instead of an else, with the block of the snippet below it.
+	REQUIRE(GraphScriptEdit::plan_insert_at_output(BRANCHES, *func, node, port, "elif true:\n\tpass", change, error));
+	REQUIRE(GraphScriptEdit::check_change(BRANCHES, change, new_source, error));
+	lines = lines_of(new_source);
+	CHECK(lines[9] == "\telif true:");
+	CHECK(lines[10] == "\t\tpass");
+
+	// The elif of an if/elif chain has its own False output, which ends the chain with an else.
+	REQUIRE(find_branch(*func, "If", 14, "False", node, port));
+	REQUIRE(GraphScriptEdit::plan_insert_at_output(BRANCHES, *func, node, port, "print(\"x\")", change, error));
+	REQUIRE(GraphScriptEdit::check_change(BRANCHES, change, new_source, error));
+	lines = lines_of(new_source);
+	CHECK(lines[14] == "\t\tprint(\"one\")");
+	CHECK(lines[15] == "\telse:");
+	CHECK(lines[16] == "\t\tprint(\"x\")");
+	CHECK(lines[17] == "\twhile a > 0:");
+
+	// The False output of an if that continues with an elif is refused.
+	REQUIRE(find_branch(*func, "If", 12, "False", node, port));
+	CHECK_FALSE(GraphScriptEdit::plan_insert_at_output(BRANCHES, *func, node, port, "print(\"x\")", change, error));
+	CHECK_FALSE(error.is_empty());
+}
+
+TEST_CASE("[GraphScriptEdit] an else at the end of the file and a statement with a bad snippet") {
+	const String source = "func f(a):\n\tif a:\n\t\tprint(1)";
+	GraphScriptResult result;
+	GraphScriptReader::read(source, "res://s.gd", result);
+	const GraphScriptFunction *func = find_function(result, "f");
+	REQUIRE(func != nullptr);
+	GraphScriptChange change;
+	String new_source;
+	String error;
+	int node = -1;
+	int port = -1;
+	REQUIRE(find_branch(*func, "If", 2, "False", node, port));
+	REQUIRE(GraphScriptEdit::plan_insert_at_output(source, *func, node, port, "print(2)", change, error));
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error));
+	CHECK(new_source == "func f(a):\n\tif a:\n\t\tprint(1)\n\telse:\n\t\tprint(2)");
+
+	// A snippet that is not valid is refused by the check, nothing changes.
+	REQUIRE(GraphScriptEdit::plan_insert_at_output(source, *func, node, port, "print(", change, error));
+	CHECK_FALSE(GraphScriptEdit::check_change(source, change, new_source, error));
+}
+
 } // namespace TestGraphScriptEdit
 
 #endif // MODULE_GDSCRIPT_ENABLED

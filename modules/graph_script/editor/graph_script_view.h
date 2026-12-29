@@ -127,6 +127,7 @@ class GraphScriptView : public VBoxContainer {
 	// came from. Value wires insert a statement that uses the value, flow wires insert after
 	// the statement.
 	int add_from_node = -1;
+	int add_from_port = -1; // The output of add_from_node a flow wire came from.
 	bool add_from_flow = false;
 	ConfirmationDialog *code_dialog = nullptr;
 	TextEdit *code_edit = nullptr;

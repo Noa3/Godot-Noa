@@ -4,12 +4,17 @@
 #   --accept-nvidia-license  you accept https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt (build.py downloads NVIDIA's SDK, ~700 MB)
 #   --skip-build             reuse the package from an earlier run
 #   --dev-runtime            install NVIDIA's development runtime libraries (more logging, a debug overlay on Ctrl+Alt+F12). Test only.
-#   --variants               run only the Ray Reconstruction variants (the debugging switches of the package, one at a time)
+#                            The overlay text is drawn into the output, so a variant then only counts as a picture when the picture
+#                            has real content (mean brightness), not just the overlay.
+#   --variants               run only the Ray Reconstruction variants: ONE PROCESS PER VARIANT (the debugging switches of the package
+#                            and the model presets, one at a time), then a summary of which ones give a picture
 #   --validation             run with the Vulkan validation layers (needs them installed, for example vulkan-validation-layers)
 # Needs: git, python3, scons, a C++ compiler, network access to github.com, a Vulkan driver of an NVIDIA RTX GPU, a display.
 # Everything goes to packages/nvidia-dlss/build/pc_test (ignored by git); nothing of NVIDIA's is committed.
 # Phases: sr (1080p, all scales), presets (which DLSS model presets give a picture), rr (path tracing with Ray Reconstruction).
-# Output: the CHECK and INFO lines, the log files (also NGX's own log) and the png files in the output folder; exit code 1 if a check failed.
+# Output: the CHECK, INFO and VARIANT lines, the log files (also NGX's own log) and the png files in the output folder; exit code 1 if
+# a check failed. A Ray Reconstruction run counts as a picture only when the engine says that the plugin wrote one
+# ("UPSCALER DUMP <id> output verdict"): UNCHANGED, BLACK, not-a-number values and a failed feature creation are failures.
 set -u
 GODOT="$(realpath "$1")"
 shift
@@ -33,7 +38,29 @@ WORK="$(realpath -m "$PKG/build/pc_test")"
 OUT="$WORK/out"
 mkdir -p "$WORK" "$OUT"
 
-write_project() { # raytracing enabled? (the renderer only has the path tracer when it is). Ray Reconstruction is off by default in the package: the rr phase switches it on.
+# Ray Reconstruction variants: name|value of rr_debug|value of rr_render_preset|NGX log level (empty = 1). Every one runs in its own process.
+# (The HDR flag is not a variant: NGX refuses Ray Reconstruction without it, "HDR Color required".)
+VARIANT_LIST=(
+	"base||"
+	"base_ngx_verbose|||2"
+	"no_matrices|no_matrices|"
+	"matrices_transposed|matrices_t|"
+	"matrices_gpu|matrices_gpu|"
+	"no_specular_mv|no_spec_mv|"
+	"depth_not_inverted|depth_inverted=0|"
+	"mv_not_low_res|no_mv_low_res|"
+	"frame_time_16ms|frame_time=16.7|"
+	"reset_every_frame|reset|"
+	"jitter_negated|jitter_neg|"
+	"jitter_zero|no_jitter|"
+	"pre_exposure_2|pre_exposure=2|"
+	"exposure_scale_2|exposure_scale=2|"
+	"preset_D||D"
+	"preset_E||E"
+	"preset_F||F"
+)
+
+write_project() { # $1: raytracing enabled? (the renderer only has the path tracer when it is), $2: NGX log level. Ray Reconstruction is off by default in the package: the rr phases switch it on.
 	cat > "$WORK/project.godot" <<PROJ
 config_version=5
 
@@ -48,11 +75,30 @@ window/size/viewport_height=1080
 renderer/rendering_method="forward_plus"
 raytracing/enabled=$1
 scaling_3d/plugin="dlss"
-scaling_3d/dlss/log_level=1
+scaling_3d/dlss/log_level=${2:-1}
 scaling_3d/dlss/ray_reconstruction=$1
 scaling_3d/debug/dump_plugin_inputs_readable=$1
 PROJ
 }
+
+# output_verdict <log> <dump id>: prints "<class>|<mean brightness>" where class is picture, overlay (a picture with only the dev
+# overlay in it), BLACK, UNCHANGED, NONFINITE or NOVERDICT.
+output_verdict() {
+	local log="$1" id="$2" line verdict mean
+	verdict="$(grep "^UPSCALER DUMP $id output verdict" "$log" | tail -1)"
+	line="$(grep "^UPSCALER DUMP $id output [0-9]" "$log" | tail -1)"
+	mean="$(echo "$line" | sed -n 's/.*ch0\[min [-0-9.]* max [-0-9.]* mean \([-0-9.]*\)\].*/\1/p')"
+	[ -z "$mean" ] && mean="?"
+	case "$verdict" in
+		*"wrote a picture"*)
+			if [ "$mean" != "?" ] && awk "BEGIN{exit !($mean < 0.005)}"; then echo "overlay|$mean"; else echo "picture|$mean"; fi ;;
+		*BLACK*) echo "BLACK|$mean" ;;
+		*UNCHANGED*) echo "UNCHANGED|$mean" ;;
+		*"not numbers"*) echo "NONFINITE|$mean" ;;
+		*) echo "NOVERDICT|$mean" ;;
+	esac
+}
+
 cp "$HERE/dlss_package_check.gd" "$WORK/check.gd"
 
 if [ "$BUILD" = 1 ]; then
@@ -65,12 +111,58 @@ echo "Files in addons/nvidia_dlss:"
 ls "$WORK/addons/nvidia_dlss" 2>/dev/null
 
 rc=0
+
+if [ -n "$VARIANTS" ]; then
+	# One process per variant. The first line of the list is the base variant; everything else is compared with it.
+	write_project true 1
+	declare -a picture_variants=() bad_variants=()
+	base_class=""
+	id=100
+	for entry in "${VARIANT_LIST[@]}"; do
+		IFS='|' read -r name debug preset loglevel <<< "$entry"
+		log="$OUT/variant_$name.log"
+		write_project true "${loglevel:-1}"
+		echo "=== variant $name (rr_debug '$debug', rr_render_preset '${preset:-package default}', NGX log level ${loglevel:-1}, dump id $id; log: $log)"
+		PHASE=rrvariant VARIANT_NAME="$name" RR_DEBUG="$debug" RR_PRESET="$preset" DUMP_ID="$id" OUT_DIR="$OUT" "$GODOT" --rendering-driver vulkan $VALIDATION --path "$WORK" -s res://check.gd > "$log" 2>&1
+		grep "^NGX:" "$log" > "$OUT/ngx_variant_$name.log"
+		grep -E "^(DLSS package: (created|first)|DLSS package: Ray Reconstruction matrices|UPSCALER DUMP $id)" "$log" | cut -c1-400
+		result="NO FEATURE (Ray Reconstruction was not created)"
+		if grep -q "DLSS package: created Ray Reconstruction feature" "$log"; then
+			if grep -q "NGX could not create the DLSS feature" "$log"; then
+				result="CREATE FAILED (NGX refused this combination)"
+			else
+				IFS='|' read -r cls mean <<< "$(output_verdict "$log" "$id")"
+				case "$cls" in
+					picture) result="picture (mean brightness of the output $mean)" ;;
+					overlay) result="BLACK (only NVIDIA's dev overlay is in the output, mean $mean)" ;;
+					BLACK) result="BLACK (DLSS wrote zeros)" ;;
+					UNCHANGED) result="UNCHANGED (DLSS did not write the output at all)" ;;
+					NONFINITE) result="NOT A NUMBER values in the output" ;;
+					*) result="NO VERDICT (is the editor a debug build with the input dump compiled in?)" ;;
+				esac
+			fi
+		fi
+		[ "$name" = base ] && base_class="$result"
+		echo "VARIANT $name: $result"
+		case "$result" in picture*) picture_variants+=("$name") ;; *) bad_variants+=("$name") ;; esac
+		cp -f "$OUT/${id}_output.png" "$OUT/variant_${name}_output.png" 2>/dev/null
+		id=$((id + 1))
+	done
+	echo "--- summary: variants that give a picture: ${picture_variants[*]:-none}"
+	echo "--- summary: variants that do not: ${bad_variants[*]:-none}"
+	case "$base_class" in
+		picture*) echo "RESULT PASS: Ray Reconstruction gives a picture with the package's defaults" ; rc=0 ;;
+		*) echo "RESULT FAIL: Ray Reconstruction gives no picture with the package's defaults (base: $base_class)"; rc=1 ;;
+	esac
+	echo "Pictures: $OUT/*.png  (variant_<name>_output.png is what DLSS wrote)"
+	exit $rc
+fi
+
 PHASES="sr presets rr"
-[ -n "$VARIANTS" ] && PHASES="rrvariants"
 for phase in $PHASES; do
 	log="$OUT/$phase.log"
 	echo "=== phase $phase (log: $log)"
-	case "$phase" in rr|rrvariants) write_project true ;; *) write_project false ;; esac
+	case "$phase" in rr) write_project true 1 ;; *) write_project false 1 ;; esac
 	PHASE=$phase OUT_DIR="$OUT" "$GODOT" --rendering-driver vulkan $VALIDATION --path "$WORK" -s res://check.gd > "$log" 2>&1
 	grep -E "^(registry|---|CHECK|INFO|MAD|RESULT|DLSS package|Look at|UPSCALER DUMP|The inputs|The output)" "$log"
 	grep "^NGX:" "$log" > "$OUT/ngx_$phase.log"
@@ -86,7 +178,7 @@ for phase in $PHASES; do
 	if grep -q "Falling back to FSR 2" "$log"; then echo "CHECK $phase: no fallback to FSR 2 FAIL"; rc=1; fi
 	if grep -q "^CHECK .* FAIL" "$log"; then rc=1; fi
 	if grep -q "^ERROR: DLSS package" "$log"; then echo "CHECK $phase: no DLSS package errors FAIL"; rc=1; fi
-	case "$phase" in rr|rrvariants) want="Ray Reconstruction" ;; *) want="Super Resolution" ;; esac
+	case "$phase" in rr) want="Ray Reconstruction" ;; *) want="Super Resolution" ;; esac
 	if grep -q "DLSS package: created $want feature" "$log"; then
 		echo "CHECK $phase: $want feature was created PASS"
 	else
@@ -94,9 +186,25 @@ for phase in $PHASES; do
 		rc=1
 	fi
 	# In the rr phase Super Resolution is created as well (stage pt_dlss_sr_067), in the other phases Ray Reconstruction must not be.
-	if [ "$phase" != rr ] && [ "$phase" != rrvariants ] && grep -q "DLSS package: created Ray Reconstruction feature" "$log"; then
+	if [ "$phase" != rr ] && grep -q "DLSS package: created Ray Reconstruction feature" "$log"; then
 		echo "CHECK $phase: no Ray Reconstruction feature outside path tracing FAIL"
 		rc=1
+	fi
+	if [ "$phase" = rr ]; then
+		# What DLSS wrote, judged by the engine (dump id 1: Super Resolution, 2: Ray Reconstruction). Only "picture" passes: a black
+		# or unchanged output is a failure even when the picture on the screen looks bright.
+		for pair in "1:Super Resolution" "2:Ray Reconstruction"; do
+			id="${pair%%:*}"
+			IFS='|' read -r cls mean <<< "$(output_verdict "$log" "$id")"
+			if [ "$cls" = picture ]; then
+				echo "CHECK rr: DLSS output of $id (${pair#*:}) is a picture, mean $mean PASS"
+			elif [ "$cls" = NOVERDICT ]; then
+				echo "INFO rr: no output verdict for ${pair#*:} (the editor has no input dump, release build?)"
+			else
+				echo "CHECK rr: DLSS output of $id (${pair#*:}) is a picture, but the verdict is $cls (mean $mean) FAIL"
+				rc=1
+			fi
+		done
 	fi
 done
 echo "Pictures: $OUT/*.png"

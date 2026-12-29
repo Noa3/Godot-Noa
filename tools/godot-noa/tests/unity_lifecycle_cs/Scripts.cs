@@ -87,3 +87,14 @@ public class StubLike : MonoBehaviour
     void Awake() { try { var p = missing.position; } catch (NullReferenceException) { Log.last = "null reference caught"; } }
     void Start() { Log.afterSurvivor++; }
 }
+
+public class LightFlicker : MonoBehaviour
+{
+    void Start()
+    {
+        var l = GetComponent<UnityEngine.Rendering.Universal.Light2D>();
+        if (l == null) { Log.last = "no Light2D"; return; }
+        l.intensity = 0.5f;
+        Log.last = "light ok";
+    }
+}

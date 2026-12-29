@@ -22,6 +22,7 @@ import re
 import subprocess
 import sys
 
+SYSTEM_PREFIXES = ("/lib/", "/lib64/", "/usr/lib/", "/usr/lib64/", "linux-vdso")
 FRAME_RE = re.compile(r"^\s*\[(\d+)\]\s+(0x[0-9a-fA-F]+)\s+(.*?)\+(0x[0-9a-fA-F]+)(.*)$")
 MODULE_RE = re.compile(
     r"^\s+(.*?)(?: \(main program\))?\s+load base (0x[0-9a-fA-F]+)\s+range .*?(?:\s+build id ([0-9a-f]+))?\s*$"
@@ -72,13 +73,57 @@ def find_symbol_file(module, build_id, symbols):
     return by_name if not build_id else None
 
 
-def resolve(tool, symbol_file, offsets, windows):
-    if windows or "symbolizer" in tool:
-        cmd = [tool, "--obj=" + symbol_file, "--relative-address", "--demangle", "--inlining"] + offsets
-    else:
-        cmd = [tool, "-e", symbol_file, "-f", "-C", "-i", "-p"] + offsets
-    out = subprocess.run(cmd, capture_output=True, text=True, check=False).stdout
-    return out.strip().split("\n\n" if "symbolizer" in tool else "\n")
+def describe_symbol_file(path):
+    """What a symbol file can give: (has_line_info, has_symbol_table). Unknown (no readelf, a PDB) counts as both."""
+    try:
+        out = subprocess.run(["readelf", "-S", "-W", path], capture_output=True, text=True, check=False).stdout
+    except FileNotFoundError:
+        return True, True
+    if "Section Headers" not in out:
+        return True, True
+    # A .debug_info section can exist without content (NOBITS) when the file only points to a separate file.
+    has_lines = bool(re.search(r"\.debug_(info|line)\s+(PROGBITS|MIPS_DWARF)", out))
+    has_symtab = ".symtab" in out
+    return has_lines, has_symtab
+
+
+def run_tool(tool, symbol_file, offsets, windows):
+    """Resolve all offsets of one module in one process: loading a big symbol file is the slow part, not the lookups.
+    Returns one list of text lines per offset, in the same order."""
+    try:
+        if windows or "symbolizer" in tool:
+            cmd = [tool, "--obj=" + symbol_file, "--relative-address", "--demangle", "--inlining"] + [
+                hex(o) for o in offsets
+            ]
+            out = subprocess.run(cmd, capture_output=True, text=True, check=False).stdout
+            groups = [g.split("\n") for g in out.strip("\n").split("\n\n")] if out.strip() else []
+            groups += [[] for _ in range(len(offsets) - len(groups))]
+            return groups[: len(offsets)]
+        # -a puts "0x...:" in front of each address' result, which is how the results are told apart (an address can
+        # give several lines when functions are inlined).
+        cmd = [tool, "-e", symbol_file, "-a", "-f", "-C", "-i", "-p"] + [hex(o) for o in offsets]
+        out = subprocess.run(cmd, capture_output=True, text=True, check=False).stdout
+    except FileNotFoundError:
+        sys.exit(f"Could not run {tool}. Install binutils (addr2line) or LLVM (llvm-symbolizer).")
+    results = []
+    for line in out.split("\n"):
+        m = re.match(r"^0x[0-9a-fA-F]+:\s*(.*)$", line)
+        if m:
+            results.append([m.group(1)])
+        elif results and line.strip():
+            results[-1].append(line)
+    results += [[] for _ in range(len(offsets) - len(results))]
+    return results[: len(offsets)]
+
+
+def clean(line, has_lines):
+    """The text to show for one result line, or None when it says nothing. Without debug info addr2line still gives the
+    function name from the symbol table, as 'name at ??:0'."""
+    line = line.strip()
+    if not line or line.startswith("??"):
+        return None
+    line = re.sub(r"\s+at \?\?:(0|\?)$", "" if has_lines else "  (no line information)", line)
+    return None if line.startswith("?? ") else line
 
 
 def main():
@@ -88,7 +133,8 @@ def main():
     ap.add_argument("--tool", default=None, help="addr2line (default) or llvm-addr2line / llvm-symbolizer")
     args = ap.parse_args()
 
-    lines = open(args.report, encoding="utf-8", errors="replace").read().split("\n")
+    with open(args.report, encoding="utf-8", errors="replace") as f:
+        lines = f.read().split("\n")
     build_ids = {}
     for line in lines:
         m = MODULE_RE.match(line)
@@ -98,32 +144,66 @@ def main():
     windows = any(".dll" in line.lower() or ".exe" in line.lower() for line in lines[:60])
     tool = args.tool or ("llvm-symbolizer" if windows else "addr2line")
 
-    out = []
+    # Pass 1: which frame goes to which symbol file, and at which address.
+    frames = {}  # line index -> (module, symbol file, address)
     previous_was_trampoline = False
     first = True
-    for line in lines:
-        out.append(line)
+    module_files = {}
+    for i, line in enumerate(lines):
         m = FRAME_RE.match(line)
         if not m:
             continue
         module, offset, rest = m.group(3).strip(), int(m.group(4), 16), m.group(5)
-        want = build_ids.get(os.path.basename(module.replace("\\", "/")))
-        symbol_file = find_symbol_file(module, want, args.symbols)
+        if module not in module_files:
+            want = build_ids.get(os.path.basename(module.replace("\\", "/")))
+            module_files[module] = find_symbol_file(module, want, args.symbols)
         # Entries are return addresses (the instruction after the call), except the one where the crash happened.
         exact = first or previous_was_trampoline
         first = False
         previous_was_trampoline = "restore_rt" in rest or "sigreturn" in rest
-        if not symbol_file:
+        if module_files[module]:
+            frames[i] = (module, module_files[module], offset if (exact or windows) else offset - 1)
+
+    # Pass 2: one tool run per symbol file.
+    resolved = {}
+    notes = []
+    for module, path in module_files.items():
+        if not path and not module.startswith(SYSTEM_PREFIXES):
+            notes.append(f"No symbol file found for {module}: pass the file of the build that crashed with --symbols.")
+    for path in sorted({f[1] for f in frames.values()}):
+        mine = sorted(i for i, f in frames.items() if f[1] == path)
+        unique = sorted({frames[i][2] for i in mine})
+        by_addr = dict(zip(unique, run_tool(tool, path, unique, windows)))
+        for i in mine:
+            resolved[i] = by_addr.get(frames[i][2], [])
+        if windows or "symbolizer" in tool:
             continue
-        addr = offset if (exact or windows) else offset - 1
-        try:
-            result = resolve(tool, symbol_file, [hex(addr)], windows)
-        except FileNotFoundError:
-            sys.exit(f"Could not run {tool}. Install binutils (addr2line) or LLVM (llvm-symbolizer).")
-        for r in result:
-            for part in r.split("\n"):
-                if part.strip() and "??" not in part:
-                    out.append("      -> " + part.strip())
+        has_lines, has_symtab = describe_symbol_file(path)
+        if not has_symtab and not has_lines:
+            notes.append(
+                f"{path} has no symbols at all (it is stripped); use the .debug file or the unstripped program."
+            )
+        elif not has_lines:
+            notes.append(
+                f"{path} has no line information (built without debug symbols); only function names from its symbol "
+                "table are shown. Build with debug_symbols=yes (and separate_debug_symbols=yes) to get file and line."
+            )
+
+    out = []
+    if notes:
+        out += ["[resolver] " + n for n in notes] + [""]
+    has_lines_of = {}
+    for i, line in enumerate(lines):
+        out.append(line)
+        if i not in frames:
+            continue
+        path = frames[i][1]
+        if path not in has_lines_of:
+            has_lines_of[path] = windows or "symbolizer" in tool or describe_symbol_file(path)[0]
+        for r in resolved.get(i, []):
+            text = clean(r, has_lines_of[path])
+            if text:
+                out.append("      -> " + text)
     print("\n".join(out))
 
 

@@ -42,8 +42,17 @@ Upstream has had hangs and crashes with `use_sub_threads` (godotengine/godot iss
 fixed in 4.7 by PR 118824, 84012 was still open when this was written). Issue 84012 (scripts that `preload`, scenes with
 autoload references) reproduces here: `tools/godot-noa/tests/parallel_scene_load_hang/run.py` generates 40 scenes whose
 scripts preload helper scripts and scenes and use two autoloads, and starts the game many times with one scene change each.
-Cloud, 4 cores: setting off 0 hangs in 300 starts; on 13 hangs in 300 (about 2 %). The same project without any `preload`:
-0 in 200. The old low priority `load_threaded_request(.., true)` does not hang in 200 starts of the same project, but it
+Cloud, 4 cores, counted per start (30 s limit):
+
+| Project | Setting off | Setting on |
+| --- | --- | --- |
+| scripts `preload` in a ring, plus autoloads (first test) | 0 of 300 | 13 of 600 (2.2 %) |
+| scripts `preload` without a ring, plus autoloads | not run | 13 of 300 (4.3 %) |
+| the checked-in test (no ring, 90 starts) | 0 of 90 | 6 of 90 (6.7 %) |
+| no `preload` at all, autoloads kept | not run | 0 of 200 |
+| no autoload names in scripts, `preload` kept | not run | 6 of 200 (3 %) |
+
+The old low priority `load_threaded_request(.., true)` did not hang in 200 starts of the same project, but it
 also runs on one worker thread on 4 cores; the normal priority tasks use the whole pool and make the race likely.
 Cause not found (no debug symbols in the cloud build): a wait between loader tasks and `GDScriptCache` while several
 threads compile scripts that preload each other. Cyclic preloads are not needed for it.

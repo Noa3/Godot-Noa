@@ -7,8 +7,8 @@ Generates a project (40 scenes whose scripts `preload` helper scripts and scenes
 then starts the binary many times, each time doing one SceneTree.change_scene_to_file() with
 `application/run/parallel_scene_loading` off and on. A start that does not finish in 30 s counts as a hang.
 
-Result on 2026-12-29 (cloud, 4 cores): off 0 of 300, on 13 of 300 (about 2 %). Without `preload` in the scripts: 0 of 200.
-That is why the setting is off for new projects too. Fix the hang, then run this again: it must print 0 hangs for "on".
+Result on 2026-12-29 (cloud, 4 cores): off 0 hangs, on 2 to 7 % hangs; the table is in docs/godot-noa/SCENE_LOADING.md.
+Without `preload` in the scripts: 0 of 200. That is why the setting is off for new projects too. Fix the hang, then run this again: it must print 0 hangs for "on".
 """
 # ruff: noqa: UP031
 

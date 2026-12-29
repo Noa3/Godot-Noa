@@ -50,6 +50,8 @@ namespace {
 
 const char *PATCH_DIR = ".unity_patched";
 const int MAX_PATCHED_LINES = 25;
+// A big project (thousands of scripts) needs many rounds: every round removes the statements the compiler names.
+const int MAX_ROUNDS = 200;
 const double MAX_BLANK_SHARE = 0.4; // A script with more than this share of its code disabled is left out instead.
 
 bool started = false;
@@ -371,7 +373,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 	HashMap<String, HashSet<int>> patched;
 	result.editor_test = not_in_build.size();
 
-	for (int round = 1; round <= 60; round++) {
+	for (int round = 1; round <= MAX_ROUNDS; round++) {
 		if (p_task.is_valid() && p_task->is_cancel_requested()) {
 			result.message = "Canceled.";
 			return result;
@@ -532,7 +534,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 			return result;
 		}
 	}
-	result.message = "Gave up after 60 build rounds.";
+	result.message = vformat("Gave up after %d build rounds.", MAX_ROUNDS);
 	return result;
 }
 

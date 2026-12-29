@@ -53,9 +53,11 @@
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/3d/physics/rigid_body_3d.h"
 #include "scene/3d/physics/static_body_3d.h"
+#include "scene/3d/skeleton_3d.h"
 #include "scene/3d/world_environment.h"
 #include "scene/animation/animation_player.h"
 #include "scene/resources/3d/primitive_meshes.h"
+#include "scene/resources/3d/skin.h"
 #include "scene/resources/3d/sky_material.h"
 #include "scene/resources/animation_library.h"
 #include "scene/resources/audio/audio_stream.h"
@@ -526,6 +528,83 @@ Ref<Mesh> UnitySceneConverter::_load_mesh(const Variant &p_ref) {
 	return result;
 }
 
+bool UnitySceneConverter::_load_skinned_mesh(const Variant &p_ref, Ref<Mesh> &r_mesh, Ref<Skin> &r_skin, Skeleton3D *&r_skeleton) {
+	r_skeleton = nullptr;
+	const String guid = _ref_guid(p_ref);
+	const int64_t file_id = _ref_id(p_ref);
+	if (guid.is_empty() || guid == BUILTIN_GUID) {
+		return false;
+	}
+	const String mesh_path = UnityProject::get_path(guid);
+	if (mesh_path.is_empty()) {
+		return false;
+	}
+	Ref<PackedScene> model = ResourceLoader::load(mesh_path, "PackedScene");
+	if (model.is_null()) {
+		return false;
+	}
+	Node *inst = model->instantiate();
+	Vector<MeshInstance3D *> meshes;
+	LocalVector<Node *> stack;
+	stack.push_back(inst);
+	while (!stack.is_empty()) {
+		Node *n = stack[stack.size() - 1];
+		stack.resize(stack.size() - 1);
+		MeshInstance3D *mi = Object::cast_to<MeshInstance3D>(n);
+		if (mi && mi->get_mesh().is_valid()) {
+			meshes.push_back(mi);
+		}
+		for (int i = n->get_child_count() - 1; i >= 0; i--) {
+			stack.push_back(n->get_child(i));
+		}
+	}
+	MeshInstance3D *chosen = nullptr;
+	const String wanted = UnityProject::get_sub_asset_name(mesh_path, file_id);
+	for (MeshInstance3D *mi : meshes) {
+		if (!wanted.is_empty() && (String(mi->get_name()) == wanted || mi->get_mesh()->get_name() == wanted)) {
+			chosen = mi;
+			break;
+		}
+	}
+	if (!chosen && !meshes.is_empty()) {
+		int64_t index = (file_id - 4300000) / 2;
+		if (index < 0 || index >= meshes.size()) {
+			index = 0;
+		}
+		chosen = meshes[index];
+	}
+	bool ok = false;
+	Skeleton3D *source = chosen && chosen->get_skin().is_valid() ? Object::cast_to<Skeleton3D>(chosen->get_node_or_null(chosen->get_skeleton_path())) : nullptr;
+	if (source && source->get_bone_count() > 0) {
+		Skeleton3D *copy = memnew(Skeleton3D);
+		for (int i = 0; i < source->get_bone_count(); i++) {
+			copy->add_bone(source->get_bone_name(i));
+		}
+		for (int i = 0; i < source->get_bone_count(); i++) {
+			copy->set_bone_parent(i, source->get_bone_parent(i));
+			copy->set_bone_rest(i, source->get_bone_rest(i));
+			copy->set_bone_pose_position(i, source->get_bone_rest(i).origin);
+			copy->set_bone_pose_rotation(i, source->get_bone_rest(i).basis.get_rotation_quaternion());
+			copy->set_bone_pose_scale(i, source->get_bone_rest(i).basis.get_scale());
+		}
+		// The place of the skeleton inside the model (armature nodes carry the unit scale of some formats).
+		Transform3D place;
+		for (Node *n = source; n && n != inst; n = n->get_parent()) {
+			Node3D *n3 = Object::cast_to<Node3D>(n);
+			if (n3) {
+				place = n3->get_transform() * place;
+			}
+		}
+		copy->set_transform(place);
+		r_skeleton = copy;
+		r_skin = chosen->get_skin()->duplicate();
+		r_mesh = chosen->get_mesh()->duplicate(true);
+		ok = true;
+	}
+	memdelete(inst);
+	return ok;
+}
+
 void UnitySceneConverter::_set_owner(Node *p_node, Node *p_owner) {
 	for (int i = 0; i < p_node->get_child_count(); i++) {
 		Node *c = p_node->get_child(i);
@@ -645,10 +724,17 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 			case CLASS_MESH_RENDERER:
 			case CLASS_SKINNED_MESH_RENDERER: {
 				Ref<Mesh> mesh;
+				Skeleton3D *skeleton = nullptr;
+				Ref<Skin> skin;
 				if (c->class_id == CLASS_SKINNED_MESH_RENDERER) {
-					mesh = _load_mesh(c->data.get("m_Mesh", Variant()));
-					UnityImportReport::count("converted:SkinnedMeshRenderer (no skeleton yet) -> MeshInstance3D");
-					_warn("SkinnedMeshRenderer on '" + p_name + "': imported as a static mesh (skeleton and animation are not converted).");
+					if (_load_skinned_mesh(c->data.get("m_Mesh", Variant()), mesh, skin, skeleton)) {
+						UnityImportReport::count("converted:SkinnedMeshRenderer -> Skeleton3D + MeshInstance3D with skin");
+						_warn("SkinnedMeshRenderer on '" + p_name + "': the model's skeleton and skin are kept in the pose of the model file; the bone GameObjects of the prefab do not drive it.", false);
+					} else {
+						mesh = _load_mesh(c->data.get("m_Mesh", Variant()));
+						UnityImportReport::count("converted:SkinnedMeshRenderer (no skeleton found in the model) -> MeshInstance3D");
+						_warn("SkinnedMeshRenderer on '" + p_name + "': imported as a static mesh (no skinned model found for it).");
+					}
 				} else {
 					for (const UnityYAML::Document *f : p_components) {
 						if (f->class_id == CLASS_MESH_FILTER) {
@@ -683,7 +769,15 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 						_warn(n + " (" + p_name + ")");
 					}
 				}
-				_add_node(r_primary, mi, p_name, "Mesh");
+				if (skeleton) {
+					mi->set_name("Mesh");
+					mi->set_skin(skin);
+					skeleton->add_child(mi, true);
+					mi->set_skeleton_path(NodePath(".."));
+					_add_node(r_primary, skeleton, p_name, "Skeleton");
+				} else {
+					_add_node(r_primary, mi, p_name, "Mesh");
+				}
 			} break;
 			case CLASS_LIGHT: {
 				const int type = (int)UnityYAML::to_int(c->data.get("m_Type", 2), 2);

@@ -708,6 +708,8 @@ void GraphScriptView::_add_for_wire(int p_node, int p_port) {
 		add_from_node = p_node;
 		add_from_port = p_port;
 		add_from_flow = true;
+		add_to_node = -1;
+		add_to_port = -1;
 		add_dialog->popup_entries(entries, title);
 		return;
 	}
@@ -742,7 +744,102 @@ void GraphScriptView::_add_for_wire(int p_node, int p_port) {
 	}
 	add_from_node = p_node;
 	add_from_flow = false;
+	add_to_node = -1;
+	add_to_port = -1;
 	add_dialog->popup_entries(fitting, out.type.is_empty() ? vformat(TTR("Use %s"), value_text) : vformat(TTR("Use %s (%s)"), value_text, out.type));
+}
+
+void GraphScriptView::_connection_from_empty(const StringName &p_to, int p_to_port, const Vector2 &p_position) {
+	// A wire started at an input that has no wire yet and dropped on empty space: ask what
+	// should supply the value.
+	pending = PendingDisconnect();
+	// A click on the input without moving the wire away changes nothing.
+	GraphNode *target = Object::cast_to<GraphNode>(graph->get_node_or_null(NodePath(String(p_to))));
+	if (target && p_to_port >= 0 && p_to_port < target->get_input_port_count()) {
+		const Vector2 port_position = target->get_input_port_position(p_to_port) * graph->get_zoom() + target->get_position();
+		if (last_mouse_position.distance_to(port_position) < 14 * EDSCALE) {
+			return;
+		}
+	}
+	_add_for_input(String(p_to).substr(1).to_int(), p_to_port);
+}
+
+void GraphScriptView::_add_for_input(int p_node, int p_port) {
+	const GraphScriptFunction *func = _get_current_function();
+	if (!func) {
+		return;
+	}
+	const int index = func->find_node(p_node);
+	if (index < 0 || p_port < 0 || p_port >= func->nodes[index].inputs.size()) {
+		return;
+	}
+	const GraphScriptNode &target = func->nodes[index];
+	const GraphScriptPort &in = target.inputs[p_port];
+	if (in.exec) {
+		_set_status(TTR("Flow wires start at an output. Pull the wire from the statement before this one."), true);
+		return;
+	}
+	if (!in.range.is_valid()) {
+		_fail(TTR("This input has no value in the code yet. Write it in the code first."));
+		return;
+	}
+
+	Vector<GraphScriptNodeEntry> candidates;
+	GraphScriptNodes::collect_project(script_path, source_text, candidates);
+	GraphScriptNodes::read_variables(source_text, String(), "This Script", candidates);
+	GraphScriptNodes::collect_class_members(result.extends_class, String(), script_path, candidates);
+
+	Vector<GraphScriptNodeEntry> fitting;
+	// What is available at this place comes first: the parameters and variables of the function.
+	auto before_or_at = [](int p_line_a, int p_col_a, int p_line_b, int p_col_b) {
+		return p_line_a < p_line_b || (p_line_a == p_line_b && p_col_a <= p_col_b);
+	};
+	for (const GraphScriptNode &n : func->nodes) {
+		if (n.id == p_node) {
+			continue;
+		}
+		bool visible = n.kind == GraphScriptNode::KIND_ENTRY;
+		if (!visible && n.range.is_valid() && target.range.is_valid()) {
+			// Declared above this statement, or a loop whose body holds it.
+			const bool above = before_or_at(n.range.end_line, n.range.end_column, target.range.start_line, target.range.start_column);
+			const bool around = before_or_at(n.range.start_line, n.range.start_column, target.range.start_line, target.range.start_column) && before_or_at(target.range.end_line, target.range.end_column, n.range.end_line, n.range.end_column);
+			visible = above || around;
+		}
+		if (!visible) {
+			continue;
+		}
+		for (const GraphScriptPort &out : n.outputs) {
+			if (out.exec || !out.is_variable || !GraphScriptNodes::types_compatible(in.type, out.type)) {
+				continue;
+			}
+			GraphScriptNodeEntry entry;
+			entry.name = out.name;
+			entry.category = "This Function";
+			entry.signature = out.name + (out.type.is_empty() ? String() : ": " + out.type);
+			entry.description = vformat(TTR("The value of %s."), out.name);
+			entry.code = out.name;
+			fitting.push_back(entry);
+		}
+	}
+	for (const GraphScriptNodeEntry &entry : candidates) {
+		GraphScriptNodeEntry made;
+		if (GraphScriptNodes::make_value_entry(entry, in.type, made)) {
+			fitting.push_back(made);
+		}
+	}
+	GraphScriptNodeEntry custom;
+	custom.name = TTR("Custom Value...");
+	custom.category = "Basics";
+	custom.description = TTR("Type the expression that gives the value.");
+	custom.custom = true;
+	fitting.push_back(custom);
+
+	add_from_node = -1;
+	add_from_port = -1;
+	add_from_flow = false;
+	add_to_node = p_node;
+	add_to_port = p_port;
+	add_dialog->popup_entries(fitting, in.type.is_empty() ? TTR("Use as Input") : vformat(TTR("Use as Input (%s)"), in.type));
 }
 
 void GraphScriptView::_disconnect_value(const PendingDisconnect &p_picked) {
@@ -968,9 +1065,13 @@ void GraphScriptView::_insert_code(const String &p_code) {
 	const int from_wire = add_from_node;
 	const int from_port = add_from_port;
 	const bool from_flow = add_from_flow;
+	const int to_node = add_to_node;
+	const int to_port = add_to_port;
 	add_from_node = -1;
 	add_from_port = -1;
 	add_from_flow = false;
+	add_to_node = -1;
+	add_to_port = -1;
 	if (from_wire >= 0) {
 		// The menu was opened from a wire: that decides the place.
 		const int from_index = func->find_node(from_wire);
@@ -981,7 +1082,9 @@ void GraphScriptView::_insert_code(const String &p_code) {
 	String error;
 
 	bool planned = false;
-	if (from_wire >= 0 && from_flow) {
+	if (to_node >= 0) {
+		planned = GraphScriptEdit::plan_set_input(current, *func, to_node, to_port, p_code, change, error);
+	} else if (from_wire >= 0 && from_flow) {
 		planned = GraphScriptEdit::plan_insert_at_output(current, *func, from_wire, from_port, p_code, change, error);
 	} else if (from_wire >= 0) {
 		planned = GraphScriptEdit::plan_insert_for_value(current, *func, from_wire, p_code, change, error);
@@ -1017,6 +1120,8 @@ void GraphScriptView::_add_pressed() {
 	add_from_node = -1;
 	add_from_port = -1;
 	add_from_flow = false;
+	add_to_node = -1;
+	add_to_port = -1;
 	Vector<GraphScriptNodeEntry> entries = GraphScriptNodes::get_builtin_entries();
 	GraphScriptNodes::collect_project(script_path, source_text, entries);
 	// What the script inherits: the functions and variables of the classes it extends and
@@ -1028,7 +1133,7 @@ void GraphScriptView::_add_pressed() {
 void GraphScriptView::_add_picked(const String &p_code, bool p_custom) {
 	if (p_custom) {
 		dialog_mode = DIALOG_INSERT;
-		code_dialog->set_title(TTR("Add Code"));
+		code_dialog->set_title(add_to_node >= 0 ? TTR("Custom Value") : TTR("Add Code"));
 		code_edit->set_text(String());
 		code_dialog->popup_centered(Size2(560, 260) * EDSCALE);
 		code_edit->grab_focus();
@@ -1415,6 +1520,7 @@ GraphScriptView::GraphScriptView() {
 	graph->connect("disconnection_request", callable_mp(this, &GraphScriptView::_disconnection_request));
 	graph->connect("delete_nodes_request", callable_mp(this, &GraphScriptView::_delete_nodes_request));
 	graph->connect("connection_to_empty", callable_mp(this, &GraphScriptView::_connection_to_empty));
+	graph->connect("connection_from_empty", callable_mp(this, &GraphScriptView::_connection_from_empty));
 	graph->connect("connection_drag_ended", callable_mp(this, &GraphScriptView::_drag_ended));
 	graph->connect(SceneStringName(gui_input), callable_mp(this, &GraphScriptView::_graph_input));
 	graph->connect("end_node_move", callable_mp(this, &GraphScriptView::_save_layout));

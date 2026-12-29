@@ -129,6 +129,10 @@ class GraphScriptView : public VBoxContainer {
 	int add_from_node = -1;
 	int add_from_port = -1; // The output of add_from_node a flow wire came from.
 	bool add_from_flow = false;
+	// Set when the menu was opened by pulling a wire out of an input: the input that gets the
+	// chosen value.
+	int add_to_node = -1;
+	int add_to_port = -1;
 	ConfirmationDialog *code_dialog = nullptr;
 	TextEdit *code_edit = nullptr;
 	Timer *refresh_timer = nullptr;
@@ -182,6 +186,8 @@ class GraphScriptView : public VBoxContainer {
 	void _new_confirmed();
 	void _add_picked(const String &p_code, bool p_custom);
 	void _add_for_wire(int p_node, int p_port);
+	void _connection_from_empty(const StringName &p_to, int p_to_port, const Vector2 &p_position);
+	void _add_for_input(int p_node, int p_port);
 	void _insert_code(const String &p_code);
 	void _undo();
 	void _redo();

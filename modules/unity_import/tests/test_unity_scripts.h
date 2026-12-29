@@ -154,11 +154,16 @@ TEST_CASE("[SceneTree][UnityScripts] A prefab instance sets a script field to a 
 	DirAccess::make_dir_recursive_absolute("user://unity_refover_test");
 	UnityProject::test_paths["ssss"] = "res://Assets/Menu.cs";
 	UnityProject::test_paths["pppp"] = "user://unity_refover_test/Controller.prefab";
+	UnityProject::test_paths["cccc"] = "user://unity_refover_test/menu.uxml";
+	UnityProject::test_paths["dddd"] = "user://unity_refover_test/Panel.asset";
+	TestUnity2D::write_text("user://unity_refover_test/menu.uxml", "<ui:UXML xmlns:ui=\"UnityEngine.UIElements\"><ui:Button name=\"start\" text=\"Start\"/></ui:UXML>");
+	TestUnity2D::write_text("user://unity_refover_test/Panel.asset", "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!114 &11400000\nMonoBehaviour:\n  m_ScaleMode: 1\n  m_Scale: 1\n  m_ReferenceResolution: {x: 800, y: 600}\n");
 	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
 	TestUnity2D::write_text("user://unity_refover_test/Controller.prefab",
-			header + TestUnity2D::go_doc(100, "Controller", "  - component: {fileID: 101}\n  - component: {fileID: 104}\n") +
+			header + TestUnity2D::go_doc(100, "Controller", "  - component: {fileID: 101}\n  - component: {fileID: 104}\n  - component: {fileID: 105}\n") +
 					TestUnity2D::transform_doc(101, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
-					"--- !u!114 &104\nMonoBehaviour:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  panel: {fileID: 0}\n  roots: []\n  gone: {fileID: 0}\n");
+					"--- !u!114 &104\nMonoBehaviour:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  panel: {fileID: 0}\n  roots: []\n  gone: {fileID: 0}\n"
+					"--- !u!114 &105\nMonoBehaviour:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n");
 	TestUnity2D::write_text("user://unity_refover_test/Menu.unity",
 			header + TestUnity2D::go_doc(10, "MenuUI", "  - component: {fileID: 11}\n  - component: {fileID: 60}\n  - component: {fileID: 61}\n") +
 					TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
@@ -170,7 +175,7 @@ TEST_CASE("[SceneTree][UnityScripts] A prefab instance sets a script field to a 
 					"    - target: {fileID: 104, guid: pppp, type: 3}\n      propertyPath: roots.Array.data[0]\n      value: \n      objectReference: {fileID: 60}\n"
 					"    - target: {fileID: 104, guid: pppp, type: 3}\n      propertyPath: roots.Array.data[1]\n      value: \n      objectReference: {fileID: 10}\n"
 					"    - target: {fileID: 104, guid: pppp, type: 3}\n      propertyPath: gone\n      value: \n      objectReference: {fileID: 0}\n"
-					"    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n");
+					"    m_RemovedComponents:\n    - {fileID: 105, guid: pppp, type: 3}\n  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n");
 	Vector<String> warnings;
 	Node *root = UnitySceneConverter::convert_file("user://unity_refover_test/Menu.unity", warnings);
 	REQUIRE(root != nullptr);
@@ -184,6 +189,9 @@ TEST_CASE("[SceneTree][UnityScripts] A prefab instance sets a script field to a 
 	CHECK(String(panel["__ref"]) == "scene");
 	CHECK(String(panel["path"]).ends_with("MenuUI"));
 	CHECK(int64_t(panel["id"]) == 60);
+	Node *menu_ui = root->find_child("MenuUI", true, false);
+	REQUIRE(menu_ui != nullptr);
+	CHECK(menu_ui->find_child("UIDocument", true, false) != nullptr);
 	Array roots = f["roots"];
 	REQUIRE(roots.size() == 2);
 	CHECK(String(Dictionary(roots[0])["__ref"]) == "scene");

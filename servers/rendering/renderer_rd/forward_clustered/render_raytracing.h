@@ -1642,6 +1642,7 @@ public:
 	RID dlss_rr_get_specular_motion_vectors(RenderSceneBuffersRD *p_render_buffers) const;
 
 	BitField<RSE::RenderingNotReadyReason> get_not_ready_reasons() const;
+	uint32_t get_pending_shader_count() const;
 
 #ifdef RT_VALIDATION_ENABLED
 	// Under strict validation, false when a BLAS that a TLAS of p_state references was freed, rebuilt or refit after

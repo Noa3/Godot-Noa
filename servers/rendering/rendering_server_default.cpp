@@ -408,6 +408,16 @@ BitField<RSE::RenderingNotReadyReason> RenderingServerDefault::get_rendering_not
 	return RSG::scene->get_not_ready_reasons();
 }
 
+uint32_t RenderingServerDefault::get_raytracing_pending_shader_count() {
+	if (Thread::get_caller_id() != server_thread) {
+		uint32_t ret = 0;
+		command_queue.push_and_ret(RSG::scene, &RenderingMethod::get_raytracing_pending_shader_count, &ret);
+		return ret;
+	}
+	command_queue.flush_if_pending();
+	return RSG::scene->get_raytracing_pending_shader_count();
+}
+
 RenderingDeviceEnums::DeviceType RenderingServerDefault::get_video_adapter_type() const {
 	return RSG::utilities->get_video_adapter_type();
 }

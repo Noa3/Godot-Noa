@@ -6327,6 +6327,10 @@ void RenderRaytracing::_flag_not_ready(RSE::RenderingNotReadyReason p_reason) {
 	frame_not_ready_reasons.set_flag(p_reason);
 }
 
+uint32_t RenderRaytracing::get_pending_shader_count() const {
+	return SceneShaderRaytracing::get_singleton()->get_pending_shader_count();
+}
+
 BitField<RSE::RenderingNotReadyReason> RenderRaytracing::get_not_ready_reasons() const {
 	BitField<RSE::RenderingNotReadyReason> reasons = not_ready_frame == RSG::rasterizer->get_frame_number() ? frame_not_ready_reasons : BitField<RSE::RenderingNotReadyReason>(0);
 	if (SceneShaderRaytracing::get_singleton()->is_compiling()) {

@@ -124,6 +124,10 @@ Sonnenlicht auf einfacher Fläche ist in allen drei Modi gleich. Meshes ohne Mat
 dasselbe Standardmaterial wie der Raster (Albedo 0,6, Roughness 0,8, Metallic 0,2). Himmellicht liegt im Path
 Tracer etwa 3 bis 7 % über dem Raster (andere Ambient-Näherung).
 
+## Progress of the shader compile
+
+`RenderingServer.get_raytracing_pending_shader_count()` returns how many hit shaders are known but not yet part of the live pipeline (0 when nothing is waiting or ray tracing is not in use). With `get_rendering_not_ready_reasons()` it lets a game show "n shaders left" instead of a white village during the first start with an empty cache. Take the largest value seen as the total of a progress bar.
+
 ## Async-Shaderkompilierung
 
 `rendering/pathtracing/async_shader_compilation` ist standardmäßig `true`: neue Materialien lösen keinen Ruckler

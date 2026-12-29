@@ -810,10 +810,12 @@ uint32_t RenderSceneBuffersRD::get_color_usage_bits(bool p_resolve, bool p_msaa,
 		usage_bits |= (p_storage ? RD::TEXTURE_USAGE_STORAGE_BIT : 0);
 	}
 
+#ifdef DEBUG_ENABLED
 	// Debug aid: lets the upscaler input dump read this texture back (rendering/scaling_3d/debug/dump_plugin_inputs).
 	if (GLOBAL_GET("rendering/scaling_3d/debug/dump_plugin_inputs_readable")) {
 		usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
 	}
+#endif // DEBUG_ENABLED
 
 	return usage_bits;
 }
@@ -870,9 +872,11 @@ uint32_t RenderSceneBuffersRD::get_depth_usage_bits(bool p_resolve, bool p_msaa,
 		usage_bits |= RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
 	}
 
+#ifdef DEBUG_ENABLED
 	if (GLOBAL_GET("rendering/scaling_3d/debug/dump_plugin_inputs_readable")) {
 		usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
 	}
+#endif // DEBUG_ENABLED
 
 	return usage_bits;
 }

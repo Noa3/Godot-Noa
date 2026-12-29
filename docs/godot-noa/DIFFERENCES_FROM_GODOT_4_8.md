@@ -365,6 +365,15 @@ A seventh tested bundle (#826; Linux PC suite 2645/2645, default look unchanged,
 - **Packages.** DLSS package: model preset choice, NGX log, 1080p check at all scales and presets (#803); the upscaler input dump is compiled out of release templates. LOD Kit 1.1.3 draws impostors in the Compatibility renderer and warns about atlases baked with dark normals (#801). German texts, round 4 (#800).
 - **Build.** Clang fixes for the web and Android template builds (#810).
 
+## Merged on 2026-12-29 (test bundle 72)
+
+An eighth tested bundle (#852; Linux PC suite 2652/2652, default look identical to build 71, the Unity start menu appears, web export from the .NET editor works, `turn_match` passes locally and over the network, incremental builds after #824 are correct; cloud mono suite 2656/2657 with only the container's IPv6 lookup case failing, Linux export template and `scu_build=yes` editor build checked in the cloud). Known and older than this bundle: a build with `module_visual_shader_enabled=no` did not link because of the justamcp module (fixed later).
+
+- **Multiplayer.** New module `turn_match` (#818) for turn based games: a server-checked match with rules, move log, hidden information per player, timers and save/load. Per-peer move rate, move size and spectator count are capped; a game that does not use it leaves the module out of the export.
+- **Unity import.** More APIs (Scripting attributes, AudioMixer, EventTrigger, Navigation, Tilemap; #813), no exceptions from behaviours of an unloaded scene (#814), `.psd` textures are read (#815), the build step for big projects copes (#816), more uGUI/TMP package scripts are recognised (#817), UIDocument becomes a native Unity 6 component so menus of UI Toolkit projects work (#819), the import report names the Godot node class each Unity component became (#820), nested prefab overrides and material overrides are applied (#821).
+- **Web export.** A project without C# can be exported to the web from the .NET editor (#825).
+- **Build.** The generated shader headers are rebuilt when any nested include changes (#824); three glue functions return `Error` as a 32-bit int, as C# expects (#822).
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

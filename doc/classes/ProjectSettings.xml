@@ -461,6 +461,11 @@
 			Useful to save power and keep the computer quiet while the game is in the background but must keep running (for example a multiplayer game). Games that should stop completely can pause the scene tree instead.
 			Has no effect in the editor. This property is only read when the project starts. To change it at runtime, set [member Engine.max_fps_unfocused] instead.
 		</member>
+		<member name="application/run/parallel_scene_loading" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], [method SceneTree.change_scene_to_file] and the start of the main scene load the scene together with everything it references on all cores of the worker thread pool (the same way [method ResourceLoader.load_threaded_request] does with [code]use_sub_threads[/code]), and the calling thread waits and helps. The result is the same scene as without this setting, only the order and the threads of the work differ. The loader tasks run at normal priority because the game is waiting for them, so they are not limited by [member ProjectSettings.threading/worker_pool/low_priority_thread_ratio].
+			Off by default, so an existing project keeps its behavior; new projects created in the editor start with it on. What changes for the project: while the scene loads, [method Object._init] of [Resource] scripts, [code]@tool[/code] code that runs on load and script [ResourceFormatLoader]s run on a worker thread instead of the main thread, so they must not touch the scene tree or other main-thread-only APIs. Script compilation is still done one script at a time, so scenes that mostly consist of scripts gain little.
+			Only affects [method SceneTree.change_scene_to_file] and the main scene. [method @GDScript.load], [method @GDScript.preload] and [method ResourceLoader.load] keep loading on the calling thread; to load a scene in parallel from your own code, use [method ResourceLoader.load_threaded_request] with [code]use_sub_threads[/code] set to [code]true[/code].
+		</member>
 		<member name="application/run/print_header" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the engine header is printed in the console on startup. This header describes the current version of the engine, as well as the renderer being used. This behavior can also be disabled on the command line with the [code]--no-header[/code] option.
 		</member>

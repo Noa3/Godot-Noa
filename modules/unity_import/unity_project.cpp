@@ -355,6 +355,53 @@ void UnityProject::move_generated_project_files(const String &p_dir) {
 	UnityImportReport::count("project:Unity's generated project and solution files moved to .unity_generated", found.size());
 }
 
+// Texture files below p_dir whose .meta gives a single sprite a border: res:// path to [left, top, right, bottom] in pixels.
+static void _collect_sprite_borders(const String &p_root, const String &p_dir, Dictionary &r_borders) {
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	for (const String &d : da->get_directories()) {
+		if (!d.begins_with(".")) {
+			_collect_sprite_borders(p_root, p_dir.path_join(d), r_borders);
+		}
+	}
+	for (const String &file : da->get_files()) {
+		const String ext = file.get_extension().to_lower();
+		if (ext != "png" && ext != "jpg" && ext != "jpeg" && ext != "tga" && ext != "psd") {
+			continue;
+		}
+		const String path = p_dir.path_join(file);
+		if (!FileAccess::exists(path + ".meta")) {
+			continue;
+		}
+		const Dictionary meta = UnityYAML::parse_map_file(path + ".meta");
+		Dictionary importer = meta.get("TextureImporter", Dictionary());
+		if (importer.is_empty() || UnityYAML::to_int(importer.get("spriteMode", 0)) != 1) {
+			continue;
+		}
+		const Variant border = importer.get("spriteBorder", Variant());
+		if (border.get_type() != Variant::DICTIONARY) {
+			continue;
+		}
+		const Dictionary bd = border;
+		// Unity's border vector is (left, bottom, right, top).
+		const int l = (int)UnityYAML::to_float(bd.get("x", 0));
+		const int bottom = (int)UnityYAML::to_float(bd.get("y", 0));
+		const int r = (int)UnityYAML::to_float(bd.get("z", 0));
+		const int t = (int)UnityYAML::to_float(bd.get("w", 0));
+		if (l == 0 && bottom == 0 && r == 0 && t == 0) {
+			continue;
+		}
+		Array out;
+		out.push_back(l);
+		out.push_back(t);
+		out.push_back(r);
+		out.push_back(bottom);
+		r_borders["res://" + path.trim_prefix(p_root).trim_prefix("/")] = out;
+	}
+}
+
 Error UnityProject::prepare_godot_project(const String &p_dir) {
 	ERR_FAIL_COND_V(!is_unity_project(p_dir), ERR_FILE_NOT_FOUND);
 
@@ -444,6 +491,19 @@ Error UnityProject::prepare_godot_project(const String &p_dir) {
 	f->store_line("[unity_import]");
 	f->store_line("");
 	f->store_line("source_unity_version=\"" + unity_version.c_escape() + "\"");
+	{
+		// Borders of single sprites (Sprite Editor 9-slice): UI Toolkit uses them for a background image whose slice values are 0.
+		Dictionary borders;
+		_collect_sprite_borders(p_dir, p_dir.path_join("Assets"), borders);
+		if (!borders.is_empty()) {
+			String list;
+			for (const Variant &key : borders.get_key_list()) {
+				const Array b = borders[key];
+				list += String(list.is_empty() ? "" : ", ") + "\"" + String(key).c_escape() + "\": [" + itos(b[0]) + ", " + itos(b[1]) + ", " + itos(b[2]) + ", " + itos(b[3]) + "]";
+			}
+			f->store_line("sprite_borders={" + list + "}");
+		}
+	}
 	if (!build_scenes.is_empty()) {
 		String list;
 		for (const String &scene : build_scenes) {

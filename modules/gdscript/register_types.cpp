@@ -57,14 +57,18 @@
 #include "tests/test_gdscript.h"
 #endif
 
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
+#include "core/os/time.h"
 
 #ifdef TOOLS_ENABLED
+#include "core/config/project_settings.h"
 #include "editor/editor_node.h"
 #include "editor/export/editor_export.h"
+#include "editor/file_system/editor_paths.h"
 #include "editor/translations/editor_translation_parser.h"
 
 #ifndef GDSCRIPT_NO_LSP
@@ -208,7 +212,7 @@ protected:
 
 	virtual String _get_export_option_warning(const Ref<EditorExportPlatform> &p_export_platform, const String &p_option_name) const override {
 		if (p_option_name == OPTION_OBFUSCATE_LOCALS) {
-			return TTR("Renames local variables, parameters, loop and match/pattern variables to short generated names, so the exported scripts are harder to read. Only names that can never be reached by a string (no local has a string-based lookup in GDScript) are renamed; member variables, functions and class names never change. A mapping file is written next to the export so error reports can be translated back; do not ship it with the game. This only makes the exported scripts harder to read, it does not encrypt or hide them.");
+			return TTR("Renames local variables, parameters, loop and match/pattern variables to short generated names, so the exported scripts are harder to read. Only names that can never be reached by a string (no local has a string-based lookup in GDScript) are renamed; member variables, functions and class names never change. A mapping file, needed to translate an error report back, is written to the editor's own data folder (never into the export folder itself, so it cannot be shipped by accident), one subfolder per export so an older export's mapping is never overwritten; its exact path is printed in the export log each time. This only makes the exported scripts harder to read, it does not encrypt or hide them.");
 		}
 		return String();
 	}
@@ -222,7 +226,26 @@ protected:
 		}
 
 		obfuscate_locals = bool(get_option(OPTION_OBFUSCATE_LOCALS));
-		obfuscate_mapping_path = p_path.get_basename() + "_locals_mapping.txt";
+		// Godot-Noa: deliberately NOT next to the exported files (p_path's folder), so a developer
+		// zipping or uploading that folder can never accidentally ship this mapping along with the
+		// game. It lives in the editor's own DATA folder instead (not the cache folder, which can
+		// be cleared at any time, while a developer may need this mapping months later to read a
+		// crash/error report from a shipped version), one subfolder per project (the project's own
+		// path is hashed in, since two projects can share a name), then one subfolder per export
+		// (preset, project version and export time) so an earlier export's mapping is never
+		// overwritten by a later one.
+		{
+			const String project_name = String(GLOBAL_GET("application/config/name")).validate_filename();
+			const String project_key = vformat("%s_%016x", project_name.is_empty() ? "project" : project_name, ProjectSettings::get_singleton()->get_resource_path().hash64());
+			const String preset_name = preset.is_valid() ? preset->get_name() : String("export");
+			const String project_version = String(GLOBAL_GET("application/config/version"));
+			String export_key = preset_name.validate_filename();
+			if (!project_version.is_empty()) {
+				export_key += "_" + project_version.validate_filename();
+			}
+			export_key += "_" + Time::get_singleton()->get_datetime_string_from_system(true).replace(":", "-").replace(" ", "_");
+			obfuscate_mapping_path = EditorPaths::get_singleton()->get_data_dir().path_join("build_protection_reports").path_join(project_key).path_join(export_key).path_join("locals_mapping.txt");
+		}
 		obfuscate_renamed_total = 0;
 		obfuscate_skipped_total = 0;
 		obfuscate_mapping.clear();
@@ -245,15 +268,17 @@ protected:
 
 	virtual void _export_end() override {
 		if (obfuscate_locals && !obfuscate_mapping.is_empty()) {
+			Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+			da->make_dir_recursive(obfuscate_mapping_path.get_base_dir());
 			Ref<FileAccess> f = FileAccess::open(obfuscate_mapping_path, FileAccess::WRITE);
 			if (f.is_valid()) {
-				f->store_line("Godot-Noa build protection: local name mapping for this export. Do not ship this file with the game.");
+				f->store_line("Godot-Noa build protection: local name mapping for this export. Keep this file for your own crash/error reports; never copy it next to the exported game.");
 				f->store_line(vformat("%d name(s) renamed, %d declaration(s) left unchanged (could not be verified safely).", obfuscate_renamed_total, obfuscate_skipped_total));
 				f->store_line("");
 				for (const String &line : obfuscate_mapping) {
 					f->store_line(line);
 				}
-				print_line(vformat("GDScript local names: %d renamed, %d left unchanged; mapping written to %s (do not ship it).", obfuscate_renamed_total, obfuscate_skipped_total, obfuscate_mapping_path));
+				print_line(vformat("GDScript local names: %d renamed, %d left unchanged; mapping written to %s (outside the export folder on purpose, do not copy it next to the game).", obfuscate_renamed_total, obfuscate_skipped_total, obfuscate_mapping_path));
 			} else {
 				print_line(vformat("GDScript local names: %d renamed, but the mapping file could not be written to %s.", obfuscate_renamed_total, obfuscate_mapping_path));
 			}

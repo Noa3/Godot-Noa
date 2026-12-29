@@ -144,6 +144,34 @@ TEST_CASE("[SceneTree][UnityScripts] References between a scene and its nested p
 	UnityProject::test_paths.clear();
 }
 
+TEST_CASE("[SceneTree][UnityScripts] Components without a counterpart are listed by name and a zero scale is kept valid") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_names_test");
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_names_test/Level.unity",
+			header + TestUnity2D::go_doc(100, "Flat", "  - component: {fileID: 101}\n  - component: {fileID: 102}\n") +
+					TestUnity2D::transform_doc(101, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 0, z: 1}", 0, "[]") +
+					"--- !u!210 &102\nSortingGroup:\n  m_GameObject: {fileID: 100}\n");
+	UnityImportReport::begin_file("res://Level.unity");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_names_test/Level.unity", warnings);
+	UnityImportReport::end_file();
+	REQUIRE(root != nullptr);
+	Node3D *flat = Object::cast_to<Node3D>(root->find_child("Flat", true, false));
+	REQUIRE(flat != nullptr);
+	CHECK(flat->get_transform().basis.determinant() != 0.0f);
+	bool warned = false;
+	for (const String &w : warnings) {
+		warned = warned || w.contains("zero axis");
+	}
+	CHECK(warned);
+	const String md = UnityImportReport::build_markdown(true);
+	CHECK(md.contains("SortingGroup"));
+	CHECK_FALSE(md.contains("class 210"));
+	memdelete(root);
+	UnityImportReport::reset_for_tests();
+}
+
 TEST_CASE("[SceneTree][UnityScripts] A prefab instance overrides nested script fields, list entries and renderer materials") {
 	UnityImportReport::reset_for_tests();
 	DirAccess::make_dir_recursive_absolute("user://unity_override_test");

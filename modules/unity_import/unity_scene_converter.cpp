@@ -167,6 +167,9 @@ UnitySceneConverter::~UnitySceneConverter() {
 	for (UnitySceneConverter *c : owned_converters) {
 		memdelete(c);
 	}
+	for (Node *n : removed_nodes) {
+		memdelete(n);
+	}
 }
 
 const UnityYAML::Document *UnitySceneConverter::_doc(int64_t p_id) const {
@@ -2012,6 +2015,51 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 	HashSet<Node3D *> dirty;
 	Array arr = list;
 	int unsupported = 0;
+	// Components and objects the instance removed from its prefab (Unity: "Removed Component" / "Removed GameObject").
+	{
+		Variant removed = mod.get("m_RemovedComponents", Array());
+		if (removed.get_type() == Variant::ARRAY) {
+			for (const Variant &r : Array(removed)) {
+				const int64_t id = _ref_id(r);
+				Node3D **cn = p_source->component_nodes.getptr(id);
+				if (!cn) {
+					continue;
+				}
+				bool done = false;
+				if ((*cn)->has_meta("unity_components")) {
+					Array infos = (*cn)->get_meta("unity_components");
+					for (int i = 0; i < infos.size(); i++) {
+						if (int64_t(Dictionary(infos[i]).get("id", 0)) == id) {
+							infos.remove_at(i);
+							done = true;
+							break;
+						}
+					}
+					if (done) {
+						if (infos.is_empty()) {
+							(*cn)->remove_meta("unity_components");
+						} else {
+							(*cn)->set_meta("unity_components", infos);
+						}
+					}
+				}
+				if (!done) {
+					UnityImportReport::count("prefab instance:removed component not applied (only script components can be removed)");
+				}
+			}
+		}
+		Variant removed_gos = mod.get("m_RemovedGameObjects", Array());
+		if (removed_gos.get_type() == Variant::ARRAY) {
+			for (const Variant &r : Array(removed_gos)) {
+				Node3D **gn = p_source->go_nodes.getptr(_ref_id(r));
+				if (gn && *gn && (*gn)->get_parent()) {
+					Node3D *go = *gn;
+					go->get_parent()->remove_child(go);
+					removed_nodes.push_back(go);
+				}
+			}
+		}
+	}
 	for (const Variant &entry : arr) {
 		if (entry.get_type() != Variant::DICTIONARY) {
 			continue;

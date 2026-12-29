@@ -69,6 +69,7 @@ private:
 	HashMap<int64_t, UnitySceneConverter *> instances; // PrefabInstance file id -> converter that built it.
 	HashMap<int64_t, Node3D *> instance_roots;
 	LocalVector<UnitySceneConverter *> owned_converters;
+	LocalVector<Node *> removed_nodes; // Objects a prefab instance removed; kept until the end so pointers in the maps stay valid.
 	HashSet<int64_t> instances_in_progress;
 	struct PendingLink {
 		Node3D *link = nullptr;

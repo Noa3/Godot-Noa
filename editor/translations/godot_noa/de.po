@@ -6566,3 +6566,95 @@ msgstr "Layout"
 #: editor/gui/noa_layout_menu.cpp
 msgid "Delete all of your saved layouts and go back to the Default layout?\nThis cannot be undone."
 msgstr "Alle gespeicherten Layouts löschen und zum Default-Layout zurückkehren?\nDas lässt sich nicht rückgängig machen."
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "%s %s + %s %s = %s in total"
+msgstr "%s %s + %s %s = insgesamt %s"
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "%s (%s): %s."
+msgstr "%s (%s): %s."
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "%s in total"
+msgstr "insgesamt %s"
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "%s: %s. Game data %s, program and platform files %s."
+msgstr "%s: %s. Spieldaten %s, Programm- und Plattformdateien %s."
+
+#: editor/export/godot_noa_build_inspector.cpp
+msgid "A program or platform file next to the pack. It is not part of the pack file."
+msgstr "Eine Programm- oder Plattformdatei neben dem Pack. Sie gehört nicht zur Pack-Datei."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Add as Else Branch"
+msgstr "Als Else-Zweig hinzufügen"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Add at the Start of the Function"
+msgstr "Am Anfang der Funktion hinzufügen"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Add at the Start of this Branch"
+msgstr "Am Anfang dieses Zweigs hinzufügen"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Adds an elif branch with a condition and a block below."
+msgstr "Fügt einen elif-Zweig mit einer Bedingung und darunter einem Block hinzu."
+
+#: editor/project_manager/project_compat_check.cpp
+msgid "C# files use \"Parallel\" with both \"using Godot;\" and System.Threading.Tasks (%s). This build has its own Godot.Parallel class, so the compiler reports CS0104 (ambiguous reference). Add \"global using Parallel = System.Threading.Tasks.Parallel;\" to one file, or write the full name."
+msgstr "C#-Dateien verwenden \"Parallel\" mit \"using Godot;\" und System.Threading.Tasks zugleich (%s). Dieser Build hat eine eigene Klasse Godot.Parallel, daher meldet der Compiler CS0104 (mehrdeutiger Verweis). Füge einer Datei \"global using Parallel = System.Threading.Tasks.Parallel;\" hinzu oder schreibe den vollen Namen."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Custom Value"
+msgstr ""
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Custom Value..."
+msgstr "Eigener Wert..."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Else If"
+msgstr "Else If"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Flow wires start at an output. Pull the wire from the statement before this one."
+msgstr "Flow-Verbindungen beginnen an einem Ausgang. Ziehe die Verbindung von der Anweisung vor dieser."
+
+#: editor/export/godot_noa_build_inspector_dialog.cpp
+msgid "No build is open. Click \"Open Build...\" and pick an exported .pck, .zip, .apk or program, or export a preset and press \"Inspect Size...\" in the export dialog. The list shows the biggest files first, where each one comes from, and what could make the build smaller."
+msgstr "Es ist kein Build geöffnet. Klicke auf \"Open Build...\" und wähle eine exportierte .pck, .zip, .apk oder ein Programm, oder exportiere ein Preset und drücke im Export-Dialog auf \"Inspect Size...\". Die Liste zeigt die größten Dateien zuerst, woher jede kommt und was den Build verkleinern könnte."
+
+#: modules/gdscript/register_types.cpp
+msgid "Renames local variables, parameters, loop and match/pattern variables to short generated names, so the exported scripts are harder to read. Only names that can never be reached by a string (no local has a string-based lookup in GDScript) are renamed; member variables, functions and class names never change. A mapping file, needed to translate an error report back, is written to the editor's own data folder (never into the export folder itself, so it cannot be shipped by accident), one subfolder per export so an older export's mapping is never overwritten; its exact path is printed in the export log each time. This only makes the exported scripts harder to read, it does not encrypt or hide them."
+msgstr "Benennt lokale Variablen, Parameter sowie Schleifen- und Match/Pattern-Variablen in kurze generierte Namen um, damit die exportierten Skripte schwerer lesbar sind. Es werden nur Namen umbenannt, die nie über einen String erreicht werden können (in GDScript hat keine lokale Variable einen String-basierten Zugriff); Member-Variablen, Funktionen und Klassennamen ändern sich nie. Eine Zuordnungsdatei, mit der sich ein Fehlerbericht zurückübersetzen lässt, wird in den eigenen Datenordner des Editors geschrieben (nie in den Export-Ordner selbst, damit sie nicht versehentlich ausgeliefert wird), pro Export ein Unterordner, damit die Zuordnung eines älteren Exports nie überschrieben wird; der genaue Pfad steht jedes Mal im Export-Log. Das macht die exportierten Skripte nur schwerer lesbar, es verschlüsselt oder versteckt sie nicht."
+
+#: editor/export/gdextension_export_plugin.h
+msgid "Strips debug symbols from your own GDExtension native libraries (Rust/C++) to make them smaller and harder to read, keeping the removed symbols in a separate \".debug\" file for your own crash reports. That file is written to the editor's own data folder, never into the export folder itself, so it cannot be shipped by accident; its exact path is printed in the export log. Only applies to your own extension libraries, not to the game's engine binary. This only strips local/debug information; it never changes what the library does, and the export keeps the original library untouched if anything about this step cannot be confirmed to be safe."
+msgstr "Entfernt Debug-Symbole aus deinen eigenen nativen GDExtension-Bibliotheken (Rust/C++), um sie kleiner und schwerer lesbar zu machen, und behält die entfernten Symbole für deine eigenen Absturzberichte in einer separaten \".debug\"-Datei. Diese Datei wird in den eigenen Datenordner des Editors geschrieben, nie in den Export-Ordner selbst, damit sie nicht versehentlich ausgeliefert wird; ihr genauer Pfad steht im Export-Log. Gilt nur für deine eigenen Extension-Bibliotheken, nicht für die Engine-Binärdatei des Spiels. Das entfernt nur lokale/Debug-Informationen; es ändert nie, was die Bibliothek tut, und der Export lässt die Original-Bibliothek unangetastet, wenn sich bei diesem Schritt irgendetwas nicht als sicher bestätigen lässt."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "The value of %s."
+msgstr "Der Wert von %s."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "There is nothing to put into this input."
+msgstr "In diesen Eingang lässt sich nichts einsetzen."
+
+#: modules/graph_script/graph_script_edit.cpp
+msgid "This branch continues with an elif. Add the statement inside the True or False branch of that elif."
+msgstr "Dieser Zweig geht mit einem elif weiter. Füge die Anweisung in den True- oder False-Zweig dieses elif ein."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Type the expression that gives the value."
+msgstr "Gib den Ausdruck ein, der den Wert ergibt."
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Use as Input"
+msgstr "Als Eingang verwenden"
+
+#: modules/graph_script/editor/graph_script_view.cpp
+msgid "Use as Input (%s)"
+msgstr "Als Eingang verwenden (%s)"
+

@@ -13,12 +13,17 @@ existing option would make it smaller. The same data is available as JSON for sc
   export path of the selected preset, if that was exported).
 * **Any build:** Project > Tools > Build Size Inspector... > Open Build... Reads
   `.pck`, `.zip`, `.apk`, a program with the pack inside (also appended behind the program), and the `.html` of a web
-  export (the `.pck`, `.wasm` and `.js` next to it are found by name).
+  export (the `.pck`, `.wasm` and `.js` next to it are found by name). Opening the menu entry without a build loads the
+  one you inspected last, else the newest result of an export preset, else it shows a short hint what to open.
+  For a program with a separate `.pck` the header names both (`game.pck 2.4 KiB + game.x86_64 104.3 MiB = ...`) and the
+  JSON has `pack_bytes` and `separate_program_bytes`.
 * **Command line** (needs the editor, because the project's files give the source and "used by"):
 
   ```
-  godot --headless --editor --path <project> --inspect-build=<build> [--inspect-build-report=<file.json>] [--inspect-build-top=N]
+  godot --headless --path <project> --inspect-build=<build> [--inspect-build-report=<file.json>] [--inspect-build-top=N]
   ```
+
+  `--inspect-build` starts the editor by itself (`--editor` is not needed). Without a project it stops with a message.
 
   Prints the report and writes the JSON. The exit code is 1 if the file can't be read. Without `--headless` the same
   option with `--inspect-build-window=<build>` opens the window on that build.

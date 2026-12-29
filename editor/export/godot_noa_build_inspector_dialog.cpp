@@ -294,7 +294,7 @@ void GodotNoaBuildInspectorDialog::_show_overview() {
 	if (!has_build) {
 		return;
 	}
-	String head = vformat(TTR("%s: %s in total, game data %s, program and platform files %s."), GodotNoaBuildInspector::kind_name(build.kind), String::humanize_size(build.file_size), String::humanize_size(build.game_stored()), String::humanize_size(build.engine_size));
+	String head = vformat(TTR("%s: %s. Game data %s, program and platform files %s."), GodotNoaBuildInspector::kind_name(build.kind), build.size_summary(), String::humanize_size(build.game_stored()), String::humanize_size(build.engine_size));
 	if (!build.warnings.is_empty()) {
 		head += " " + build.warnings[0];
 	}
@@ -319,6 +319,11 @@ void GodotNoaBuildInspectorDialog::_show_overview() {
 			details->add_text(". " + h.option);
 		}
 	}
+}
+
+void GodotNoaBuildInspectorDialog::show_empty_state() {
+	details->clear();
+	details->add_text(TTR("No build is open. Click \"Open Build...\" and pick an exported .pck, .zip, .apk or program, or export a preset and press \"Inspect Size...\" in the export dialog. The list shows the biggest files first, where each one comes from, and what could make the build smaller."));
 }
 
 void GodotNoaBuildInspectorDialog::_refresh() {
@@ -483,7 +488,9 @@ void GodotNoaBuildInspectorDialog::_reload() {
 
 void GodotNoaBuildInspectorDialog::_open_file_selected(const String &p_path) {
 	preset_options = Dictionary();
-	open_build(p_path);
+	if (open_build(p_path) == OK) {
+		EditorSettings::get_singleton()->set_project_metadata("godot_noa_build_inspector", "last_build", p_path);
+	}
 	popup_dialog();
 }
 
@@ -691,12 +698,53 @@ Error GodotNoaBuildInspectorPlugin::run_report(const String &p_export_path, cons
 	return GodotNoaBuildInspector::inspect(main, options, r_build);
 }
 
+bool GodotNoaBuildInspectorPlugin::_open_last_export() {
+	EditorExport *editor_export = EditorExport::get_singleton();
+	// The build that was inspected last, if it is still there.
+	const String last = EditorSettings::get_singleton()->get_project_metadata("godot_noa_build_inspector", "last_build", "");
+	Dictionary options;
+	String path;
+	if (!last.is_empty() && FileAccess::exists(last)) {
+		path = last;
+	}
+	// Else the newest result of the export presets.
+	uint64_t newest = 0;
+	for (int i = 0; editor_export && i < editor_export->get_export_preset_count(); i++) {
+		Ref<EditorExportPreset> preset = editor_export->get_export_preset(i);
+		const String export_path = preset.is_valid() ? preset->get_export_path() : String();
+		if (export_path.is_empty() || !FileAccess::exists(export_path)) {
+			continue;
+		}
+		if (path == export_path) {
+			options = GodotNoaBuildInspector::preset_options(preset);
+			break;
+		}
+		const uint64_t time = FileAccess::get_modified_time(export_path);
+		if (path.is_empty() && time >= newest) {
+			newest = time;
+			options = GodotNoaBuildInspector::preset_options(preset);
+			path = export_path;
+		}
+	}
+	if (path.is_empty()) {
+		return false;
+	}
+	return dialog->open_build(path, options) == OK;
+}
+
 void GodotNoaBuildInspectorPlugin::_open() {
+	if (!dialog->has_loaded_build() && dialog->get_path().is_empty()) {
+		if (!_open_last_export()) {
+			dialog->show_empty_state();
+		}
+	}
 	dialog->popup_dialog();
 }
 
 void GodotNoaBuildInspectorPlugin::inspect_export(const String &p_export_path, const Ref<EditorExportPreset> &p_preset) {
-	dialog->open_build(p_export_path, GodotNoaBuildInspector::preset_options(p_preset));
+	if (dialog->open_build(p_export_path, GodotNoaBuildInspector::preset_options(p_preset)) == OK) {
+		EditorSettings::get_singleton()->set_project_metadata("godot_noa_build_inspector", "last_build", p_export_path);
+	}
 	dialog->popup_dialog();
 }
 

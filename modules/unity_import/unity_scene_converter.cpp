@@ -201,6 +201,7 @@ void UnitySceneConverter::_apply_trs(Node3D *p_node) {
 }
 
 void UnitySceneConverter::_add_node(Node3D *&r_primary, Node3D *p_node, const String &p_go_name, const String &p_suffix) {
+	UnityImportReport::count("converted:" + p_suffix + " -> " + p_node->get_class());
 	if (!r_primary) {
 		r_primary = p_node;
 		p_node->set_name(p_go_name);
@@ -635,6 +636,7 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				Ref<Mesh> mesh;
 				if (c->class_id == CLASS_SKINNED_MESH_RENDERER) {
 					mesh = _load_mesh(c->data.get("m_Mesh", Variant()));
+					UnityImportReport::count("converted:SkinnedMeshRenderer (no skeleton yet) -> MeshInstance3D");
 					_warn("SkinnedMeshRenderer on '" + p_name + "': imported as a static mesh (skeleton and animation are not converted).");
 				} else {
 					for (const UnityYAML::Document *f : p_components) {

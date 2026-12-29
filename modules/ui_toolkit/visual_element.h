@@ -54,12 +54,15 @@ struct UIBackgroundPaint {
 
 	void set_style(const UITK::UIComputedStyle &p_style);
 	void draw(CanvasItem *p_item, const Rect2 &p_rect) const;
+	// For tests and debugging: what is drawn where (image_rect, scale/size mode, slice values, texture size).
+	Dictionary debug_info(const Rect2 &p_rect) const;
 	bool has_image() const { return texture.is_valid(); }
 	// Makes a plain control draw its background image below its own content (the "draw" signal runs first).
 	static void attach(Control *p_control, const UITK::UIComputedStyle &p_style);
 
 private:
 	void _draw_image(CanvasItem *p_item, const Rect2 &p_inner) const;
+	bool _image_geometry(const Rect2 &p_inner, Size2 &r_size, Vector2 &r_origin) const;
 };
 
 // The basic element of the UI Toolkit module, same role as Unity's VisualElement: a rectangle that can be styled with
@@ -95,6 +98,8 @@ public:
 	void _element_toggled(bool p_on, uint64_t p_object_id);
 
 	void request_layout();
+	// Computed background, rect and visibility of this element, for GDScript debugging.
+	Dictionary get_debug_style() const;
 
 	// Frees shared data at shutdown.
 	static void cleanup();

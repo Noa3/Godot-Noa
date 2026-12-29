@@ -17,7 +17,10 @@ namespace UnityEngine
         public Vector2 center => new Vector2(x + width / 2f, y + height / 2f);
         public Vector2 min => new Vector2(x, y);
         public Vector2 max => new Vector2(x + width, y + height);
-        public float xMin => x; public float yMin => y; public float xMax => x + width; public float yMax => y + height;
+        public float xMin { get => x; set { float r = xMax; x = value; width = r - value; } }
+        public float yMin { get => y; set { float b = yMax; y = value; height = b - value; } }
+        public float xMax { get => x + width; set => width = value - x; }
+        public float yMax { get => y + height; set => height = value - y; }
         public bool Contains(Vector2 p) => p.x >= x && p.x < x + width && p.y >= y && p.y < y + height;
     }
 
@@ -401,6 +404,9 @@ namespace TMPro
     public class TMP_Text : TextBase
     {
         public float fontSize { get => fontSizeInt; set => fontSizeInt = (int)value; }
+        public TMPro.TextWrappingModes textWrappingMode { get => wordWrap ? TMPro.TextWrappingModes.Normal : TMPro.TextWrappingModes.NoWrap; set => wordWrap = value == TMPro.TextWrappingModes.Normal || value == TMPro.TextWrappingModes.PreserveWhitespace; }
+        public TMPro.TextOverflowModes overflowMode { get; set; }
+        public TMPro.TMP_FontAsset font { get; set; }
         public bool enableWordWrapping { get => wordWrap; set => wordWrap = value; }
         public TextAlignmentOptions alignment
         {

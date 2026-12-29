@@ -411,7 +411,7 @@ namespace UnityEngine
     public enum LightShadows { None, Hard, Soft }
     public enum ShadowCastingMode { Off, On, TwoSided, ShadowsOnly }
 
-    public class Renderer : Component
+    public partial class Renderer : Component
     {
         Godot.GeometryInstance3D Geo
         {
@@ -500,6 +500,17 @@ namespace UnityEngine
         public void SetColor(string name, Color value) { }
         public void SetFloat(string name, float value) { }
         public void SetVector(string name, Vector4 value) { }
+        public void SetColor(int id, Color value) { }
+        public void SetFloat(int id, float value) { }
+        public void SetInt(int id, int value) { }
+        public void SetInt(string name, int value) { }
+        public void SetVector(int id, Vector4 value) { }
+        public void SetTexture(int id, Texture value) { }
+        public void SetTexture(string name, Texture value) { }
+        public void SetMatrix(int id, Matrix4x4 value) { }
+        public bool HasProperty(int id) => false;
+        public bool HasProperty(string name) => false;
+        public bool isEmpty => true;
         public void Clear() { }
     }
 

@@ -17,7 +17,7 @@ namespace UnityEngine
         internal override bool IsAlive() => gameObject != null && gameObject.IsAlive();
     }
 
-    public class Transform : Component, IEnumerable
+    public partial class Transform : Component, IEnumerable
     {
         // 3D scenes use a Node3D, imported 2D scenes a Node2D (units and y-up as in Unity, converted at the border).
         Godot.Node3D n => gameObject.node3;
@@ -63,8 +63,8 @@ namespace UnityEngine
         public Vector3 lossyScale => is2D ? new Vector3(n2.GlobalScale.X, n2.GlobalScale.Y, 1f) : new Vector3(n.GlobalTransform.Basis.Scale.X, n.GlobalTransform.Basis.Scale.Y, n.GlobalTransform.Basis.Scale.Z);
 
         public Vector3 forward { get => rotation * Vector3.forward; set => rotation = Quaternion.LookRotation(value); }
-        public Vector3 right => rotation * Vector3.right;
-        public Vector3 up => rotation * Vector3.up;
+        public Vector3 right { get => rotation * Vector3.right; set => rotation = Quaternion.FromToRotation(Vector3.right, value) * rotation; }
+        public Vector3 up { get => rotation * Vector3.up; set => rotation = Quaternion.FromToRotation(Vector3.up, value) * rotation; }
 
         public Transform parent
         {

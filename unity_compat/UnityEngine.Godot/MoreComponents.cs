@@ -74,7 +74,7 @@ namespace UnityEngine
         public void Resume() => isStopped = false;
     }
 
-    public class ParticleSystem : Component
+    public partial class ParticleSystem : Component
     {
         [System.Runtime.CompilerServices.ModuleInitializer]
         internal static void Register() =>

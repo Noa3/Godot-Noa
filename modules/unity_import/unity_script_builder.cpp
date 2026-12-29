@@ -504,7 +504,11 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 	HashMap<String, String> stubs; // Script path to the text of its stub.
 	HashMap<String, String> stub_reason;
 	HashSet<String> stub_failed;
-	auto exclude = [&](const String &p_key, const String &p_reason) {
+	HashMap<String, Vector<CompileError>> last_errors; // The errors that made a script a stub or left it out.
+	auto exclude = [&](const String &p_key, const String &p_reason, const Vector<CompileError> *p_errors = nullptr) {
+		if (p_errors != nullptr) {
+			last_errors[p_key] = *p_errors;
+		}
 		patched.erase(p_key);
 		if (!stub_failed.has(p_key) && !stubs.has(p_key) && !p_key.begins_with("addons/unity_compat/")) {
 			const String stub = UnityScriptStub::make(_read_text(dir.path_join(p_key)));
@@ -607,7 +611,18 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 		}
 		if (!too_much.is_empty()) {
 			for (const String &r : too_much) {
-				exclude(r, "most of the script uses APIs the compatibility layer does not have");
+				Vector<CompileError> seen;
+				if (error_info.has(r)) {
+					Vector<int> lines;
+					for (const KeyValue<int, CompileError> &e : error_info[r]) {
+						lines.push_back(e.key);
+					}
+					lines.sort();
+					for (int l : lines) {
+						seen.push_back(error_info[r][l]);
+					}
+				}
+				exclude(r, "most of the script uses APIs the compatibility layer does not have", &seen);
 			}
 			continue;
 		}
@@ -640,6 +655,26 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				result.disabled[kv.key] = kv.value;
 			}
 			result.reasons = round_reasons;
+			auto fate_of = [&](const String &p_key, const String &p_kind, const String &p_reason) {
+				UnityScriptBuilder::Result::ScriptFate fate;
+				fate.kind = p_kind;
+				fate.reason = p_reason;
+				if (last_errors.has(p_key) && last_errors[p_key].size() > 0) {
+					const CompileError &first = last_errors[p_key][0];
+					fate.first_error = first.code + " (line " + itos(first.line) + "): " + first.message;
+					for (int i = 0; i < last_errors[p_key].size() && i < 12; i++) {
+						const CompileError &e = last_errors[p_key][i];
+						fate.errors.push_back(e.code + " line " + itos(e.line) + " [" + UnityScriptBuilder::symbol_of_error(e.code, e.message) + "]: " + e.message);
+					}
+				}
+				result.fates[p_key] = fate;
+			};
+			for (const KeyValue<String, String> &kv : excluded) {
+				fate_of(kv.key, not_in_build.has(kv.key) ? "not in the build" : "left out", kv.value);
+			}
+			for (const KeyValue<String, String> &kv : stubs) {
+				fate_of(kv.key, "stub", stub_reason[kv.key]);
+			}
 			Vector<String> left;
 			for (const KeyValue<String, String> &kv : excluded) {
 				if (!not_in_build.has(kv.key)) {
@@ -694,7 +729,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 			}
 			if (bad || !new_line || all.size() > MAX_PATCHED_LINES) {
 				const CompileError &first = kv.value[0];
-				exclude(kv.key, first.code + ": " + first.message + " (line " + itos(first.line) + ")");
+				exclude(kv.key, first.code + ": " + first.message + " (line " + itos(first.line) + ")", &kv.value);
 			} else {
 				patched[kv.key] = HashSet<int>();
 				for (int l : all) {
@@ -817,6 +852,32 @@ void UnityScriptBuilder::_present(const String &p_dir, const Result &p_result) {
 			entries.push_back(e);
 		}
 		why_json[k] = entries;
+	}
+	// Scripts that are not compiled as they are: why, and the first compiler error (unity_script_fates.json).
+	{
+		Dictionary fates_json;
+		Vector<String> fate_keys;
+		for (const KeyValue<String, UnityScriptBuilder::Result::ScriptFate> &kv : p_result.fates) {
+			fate_keys.push_back(kv.key);
+		}
+		fate_keys.sort();
+		for (const String &k : fate_keys) {
+			const UnityScriptBuilder::Result::ScriptFate &fate = p_result.fates[k];
+			Dictionary e;
+			e["kind"] = fate.kind;
+			e["reason"] = fate.reason;
+			e["first_error"] = fate.first_error;
+			Array errs;
+			for (const String &s : fate.errors) {
+				errs.push_back(s);
+			}
+			e["errors"] = errs;
+			fates_json[k] = e;
+		}
+		Ref<FileAccess> ff = FileAccess::open(dir.path_join("unity_script_fates.json"), FileAccess::WRITE);
+		if (ff.is_valid()) {
+			ff->store_string(JSON::stringify(fates_json, "\t"));
+		}
 	}
 	Ref<FileAccess> wf = FileAccess::open(dir.path_join("unity_disabled_reasons.json"), FileAccess::WRITE);
 	if (wf.is_valid()) {

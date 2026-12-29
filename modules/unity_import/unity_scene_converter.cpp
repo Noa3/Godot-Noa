@@ -98,6 +98,69 @@ enum {
 const char *BUILTIN_GUID = "0000000000000000e000000000000000";
 const int MAX_PREFAB_DEPTH = 16;
 
+// The Unity component types the C# layer can hand out for GetComponent when no Godot node of its own exists (an Animator
+// without a controller, a collider without a shape): recorded as node meta "unity_builtin_components".
+const char *runtime_component_name(int p_class) {
+	switch (p_class) {
+		case 20:
+			return "Camera";
+		case 23:
+			return "MeshRenderer";
+		case 33:
+			return "MeshFilter";
+		case 50:
+			return "Rigidbody2D";
+		case 54:
+			return "Rigidbody";
+		case 58:
+			return "CircleCollider2D";
+		case 60:
+			return "PolygonCollider2D";
+		case 61:
+			return "BoxCollider2D";
+		case 64:
+			return "MeshCollider";
+		case 65:
+			return "BoxCollider";
+		case 68:
+			return "EdgeCollider2D";
+		case 70:
+			return "CapsuleCollider2D";
+		case 81:
+			return "AudioListener";
+		case 82:
+			return "AudioSource";
+		case 95:
+			return "Animator";
+		case 96:
+			return "TrailRenderer";
+		case 108:
+			return "Light";
+		case 111:
+			return "Animation";
+		case 120:
+			return "LineRenderer";
+		case 135:
+			return "SphereCollider";
+		case 136:
+			return "CapsuleCollider";
+		case 137:
+			return "SkinnedMeshRenderer";
+		case 198:
+			return "ParticleSystem";
+		case 212:
+			return "SpriteRenderer";
+		case 222:
+			return "CanvasRenderer";
+		case 223:
+			return "Canvas";
+		case 225:
+			return "CanvasGroup";
+		default:
+			return nullptr;
+	}
+}
+
 String class_name_for(int p_class) {
 	switch (p_class) {
 		case 95:
@@ -823,6 +886,17 @@ Node3D *UnitySceneConverter::_build_game_object(const UnityYAML::Document &p_go)
 	if (UnityYAML::to_int(p_go.data.get("m_IsActive", 1), 1) == 0) {
 		primary->set_visible(false);
 		primary->set_process_mode(Node::PROCESS_MODE_DISABLED); // An inactive object has no physics and no scripts either.
+	}
+	{
+		Array builtin;
+		for (const UnityYAML::Document *c : comps) {
+			if (const char *name = runtime_component_name(c->class_id)) {
+				builtin.push_back(String(name));
+			}
+		}
+		if (!builtin.is_empty()) {
+			primary->set_meta("unity_builtin_components", builtin);
+		}
 	}
 	if (p_go.data.has("m_TagString")) {
 		const String tag = p_go.data["m_TagString"];

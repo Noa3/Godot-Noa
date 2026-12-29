@@ -59,7 +59,7 @@ namespace UnityEngine
         }
     }
 
-    public class Collider2D : Component
+    public partial class Collider2D : Component
     {
         Godot.CollisionShape2D shape
         {
@@ -70,7 +70,6 @@ namespace UnityEngine
             }
         }
         public bool enabled { get => shape != null && !shape.Disabled; set { var s = shape; if (s != null) s.Disabled = !value; } }
-        public bool isTrigger => gameObject.node is Godot.Area2D;
         public Rigidbody2D attachedRigidbody => gameObject.GetComponent<Rigidbody2D>();
     }
     public class BoxCollider2D : Collider2D { }

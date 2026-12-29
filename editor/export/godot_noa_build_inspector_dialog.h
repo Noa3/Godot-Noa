@@ -110,6 +110,8 @@ public:
 	void popup_dialog();
 	const GodotNoaBuildInspector::Build &get_build() const { return build; }
 	String get_path() const { return build_path; }
+	bool has_loaded_build() const { return has_build; }
+	void show_empty_state(); // The hint text for when no build is open.
 
 	GodotNoaBuildInspectorDialog();
 };
@@ -125,6 +127,7 @@ class GodotNoaBuildInspectorPlugin : public EditorPlugin {
 	String window_path;
 
 	void _open();
+	bool _open_last_export();
 	void _cli_poll();
 	void _cli_run();
 

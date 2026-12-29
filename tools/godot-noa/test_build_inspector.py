@@ -213,6 +213,34 @@ def main():
         else:
             failures.append("the zip export failed")
 
+        # 3b. A program with the pack next to it (Linux export with Embed PCK off): sizes are shown apart.
+        game_pck = work / "game.pck"
+        game_pck.write_bytes(plain.read_bytes())
+        game_exe = work / "game.x86_64"
+        game_exe.write_bytes(os.urandom(300000))
+        data4, text4 = inspect(game_exe, "program.json")
+        if data4 is not None:
+            check(data4["pack_bytes"] == game_pck.stat().st_size, "pack_bytes should be the size of the .pck alone")
+            check(data4["separate_program_bytes"] == 300000, "separate_program_bytes should be the program's size")
+            check(data4["file_bytes"] == game_pck.stat().st_size + 300000, "file_bytes should be pack plus program")
+            check(
+                "game.pck" in text4 and "game.x86_64" in text4 and " + " in text4,
+                "the header should name pack and program apart",
+            )
+
+        # 3c. --inspect-build without --editor starts the editor by itself, and without a project it stops with a message.
+        report5 = work / "noeditor.json"
+        r = run(
+            [editor, "--headless", "--path", project, f"--inspect-build={plain}", f"--inspect-build-report={report5}"],
+            env=env,
+        )
+        check(r.returncode == 0 and report5.exists(), "--inspect-build without --editor should work")
+        r = run([editor, "--headless", f"--inspect-build={plain}"], env=env, cwd=work)
+        check(
+            r.returncode != 0 and "--path" in (r.stdout + r.stderr),
+            "without a project it should stop with a hint about --path",
+        )
+
         # 4. A file that is no build.
         junk = work / "junk.bin"
         junk.write_bytes(os.urandom(5000))

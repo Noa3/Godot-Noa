@@ -175,6 +175,13 @@ int GodotNoaBuildInspector::Build::game_file_count() const {
 	return count;
 }
 
+String GodotNoaBuildInspector::Build::size_summary() const {
+	if (separate_program_files.is_empty()) {
+		return vformat(TTR("%s in total"), String::humanize_size(file_size));
+	}
+	return vformat(TTR("%s %s + %s %s = %s in total"), path.get_file(), String::humanize_size(pack_size), String(", ").join(separate_program_files), String::humanize_size(separate_program_size), String::humanize_size(file_size));
+}
+
 int64_t GodotNoaBuildInspector::Build::game_unpacked() const {
 	int64_t total = 0;
 	for (const Entry &e : entries) {
@@ -817,6 +824,7 @@ Error GodotNoaBuildInspector::inspect(const String &p_path, const Options &p_opt
 		return ERR_FILE_CANT_OPEN;
 	}
 	r_build.file_size = f->get_length();
+	r_build.pack_size = r_build.file_size;
 	reader.files.push_back(f);
 
 	// A zip starts with "PK".
@@ -875,8 +883,11 @@ Error GodotNoaBuildInspector::inspect(const String &p_path, const Options &p_opt
 		e.category = CATEGORY_NATIVE;
 		e.stored = FileAccess::get_size(program);
 		e.unpacked = e.stored;
+		e.info = TTR("A program or platform file next to the pack. It is not part of the pack file.");
 		r_build.engine_size += e.stored;
 		r_build.file_size += e.stored;
+		r_build.separate_program_size += e.stored;
+		r_build.separate_program_files.push_back(program.get_file());
 		r_build.entries.push_back(e);
 	}
 
@@ -1188,7 +1199,7 @@ Vector<GodotNoaBuildInspector::HintSummary> GodotNoaBuildInspector::summarize_hi
 
 String GodotNoaBuildInspector::to_text(const Build &p_build, int p_top) {
 	const int64_t game = p_build.game_stored();
-	String t = vformat(TTR("%s (%s): %s in total."), p_build.path.get_file(), kind_name(p_build.kind), String::humanize_size(p_build.file_size));
+	String t = vformat(TTR("%s (%s): %s."), p_build.path.get_file(), kind_name(p_build.kind), p_build.size_summary());
 	t += "\n" + vformat(TTR("Game data: %d files, %s in the build (%s unpacked)."), p_build.game_file_count(), String::humanize_size(game), String::humanize_size(p_build.game_unpacked()));
 	if (p_build.engine_size > 0) {
 		t += " " + vformat(TTR("Program and platform files: %s."), String::humanize_size(p_build.engine_size));
@@ -1306,6 +1317,8 @@ Dictionary GodotNoaBuildInspector::to_dictionary(const Build &p_build, int p_top
 	d["kind"] = kind_name(p_build.kind);
 	d["file_bytes"] = p_build.file_size;
 	d["engine_bytes"] = p_build.engine_size;
+	d["pack_bytes"] = p_build.pack_size;
+	d["separate_program_bytes"] = p_build.separate_program_size;
 	d["game_stored_bytes"] = p_build.game_stored();
 	d["game_unpacked_bytes"] = p_build.game_unpacked();
 	d["file_count"] = p_build.game_file_count();

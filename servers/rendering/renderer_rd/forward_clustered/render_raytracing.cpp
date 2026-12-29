@@ -3858,7 +3858,9 @@ bool RenderRaytracing::_build_merged_mm_blas(
 		src_attr_buf = mesh_storage->mesh_surface_get_attribute_buffer(p_mesh_surface);
 		ERR_FAIL_COND_V(!src_attr_buf.is_valid(), false);
 	} else {
-		src_attr_buf = entry.merged_attr_buffer;
+		// Never read (attr_stride_words is 0), but binding the destination buffer here too would use one buffer as both
+		// read and write in the compute list, which RD's dependency tracking forbids.
+		src_attr_buf = mesh_storage->get_default_rd_storage_buffer();
 	}
 
 	MergeShader::Mode merge_mode = indexed ? MergeShader::MODE_INDEXED : MergeShader::MODE_NON_INDEXED;

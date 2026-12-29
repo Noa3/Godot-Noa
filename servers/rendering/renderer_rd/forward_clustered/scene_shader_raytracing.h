@@ -448,6 +448,7 @@ public:
 
 	// Preprocessed custom HG GLSL (templates filled per compile). One entry per slot, all variants.
 	struct CustomShaderEntry {
+		String label; // Godot shader path, for warnings.
 		String vertex_code;
 		String fragment_code;
 		String fragment_globals;

@@ -1271,6 +1271,15 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 							}
 							if (!renamed_function) {
 								renamed_function = p_actions.function_renames.getptr(vnode->name);
+								if (renamed_function && p_actions.unmatched_argument_rename_pointer && onode->arguments.size() > 1) {
+									// A function with argument renames, called with an argument that has none.
+									for (const KeyValue<String, String> &arg_rename : p_actions.function_argument_renames) {
+										if (arg_rename.key.begins_with(String(vnode->name) + ":")) {
+											*p_actions.unmatched_argument_rename_pointer = true;
+											break;
+										}
+									}
+								}
 							}
 							code += renamed_function ? *renamed_function : String(vnode->name);
 							is_texture_func = texture_functions.has(vnode->name);

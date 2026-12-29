@@ -13,7 +13,9 @@ namespace UnityEngine
     public partial class Shader : Object
     {
         public static Shader Find(string name) => new Shader { name = name };
-        public static int PropertyToID(string name) { int id = name.GetHashCode(); idNames[id] = name; return id; }
+        static readonly System.Collections.Generic.Dictionary<int, string> propertyNames = new System.Collections.Generic.Dictionary<int, string>();
+        public static int PropertyToID(string name) { int id = name.GetHashCode(); lock (propertyNames) propertyNames[id] = name; return id; }
+        public static string IdToName(int id) { lock (propertyNames) return propertyNames.TryGetValue(id, out var n) ? n : "_" + id; }
         public static void EnableKeyword(string keyword) { }
         public static void DisableKeyword(string keyword) { }
         // Globals are kept so that scripts can read back what they set; shaders of the converted project do not see them.

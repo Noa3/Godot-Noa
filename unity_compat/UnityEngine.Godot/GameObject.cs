@@ -182,9 +182,33 @@ namespace UnityEngine
         public Godot.Node Node => node;
 
         // Wraps the matching Godot node for built-in Unity components on first access.
+        // The Unity import records every component type of the object in meta "unity_builtin_components", also those that have no
+        // Godot node of their own (an Animator without a controller, a collider without a shape): GetComponent hands out the
+        // component, which answers with defaults, as in Unity where the component exists.
+        Component CreateRecorded(Type t)
+        {
+            if (node == null || !node.HasMeta("unity_builtin_components")) return null;
+            var names = node.GetMeta("unity_builtin_components").AsGodotArray();
+            Type best = null;
+            foreach (var n in names)
+            {
+                var type = typeof(Component).Assembly.GetType("UnityEngine." + n.AsString());
+                if (type == null || type.IsAbstract || !t.IsAssignableFrom(type) || type.GetConstructor(Type.EmptyTypes) == null) continue;
+                if (type == t) { best = type; break; }
+                best ??= type;
+            }
+            if (best == null) return null;
+            foreach (var existing in components) if (existing.GetType() == best) return existing;
+            var created = (Component)Activator.CreateInstance(best);
+            created.Attach(this);
+            components.Add(created);
+            return created;
+        }
+
         Component CreateBuiltin(Type t)
         {
-            Component c = null;
+            Component c = CreateRecorded(t);
+            if (c != null) return c;
             foreach (var (type, factory) in builtinFactories)
                 if (t.IsAssignableFrom(type) && (c = factory(this)) != null) break;
             if (c != null) { c.Attach(this); components.Add(c); return c; }
@@ -192,12 +216,21 @@ namespace UnityEngine
             else if (typeof(Camera).IsAssignableFrom(t) && (node is Godot.Camera3D || HasChild<Godot.Camera3D>())) c = new Camera();
             else if (typeof(Collider).IsAssignableFrom(t) && HasChild<Godot.CollisionShape3D>()) c = new Collider();
             else if (typeof(Rigidbody2D).IsAssignableFrom(t) && node is Godot.RigidBody2D) c = new Rigidbody2D();
-            else if (typeof(Collider2D).IsAssignableFrom(t) && is2D && HasChild<Godot.CollisionShape2D>()) c = new Collider2D();
+            else if (typeof(Collider2D).IsAssignableFrom(t) && is2D && HasChild<Godot.CollisionShape2D>()) c = NewCollider2D(t);
             else if (typeof(Animator).IsAssignableFrom(t) && HasChild<Godot.AnimationTree>()) c = new Animator();
             if (c == null) return null;
             c.Attach(this);
             components.Add(c);
             return c;
+        }
+        // The collider of the shape on the object: a circle for CircleShape2D and so on, never the base type for a derived request.
+        Component NewCollider2D(Type t)
+        {
+            if (!t.IsAbstract && t != typeof(Collider2D) && t.GetConstructor(Type.EmptyTypes) != null) return (Component)Activator.CreateInstance(t);
+            foreach (var ch in node.GetChildren())
+                if (ch is Godot.CollisionShape2D cs)
+                    return cs.Shape switch { Godot.CircleShape2D => new CircleCollider2D(), Godot.RectangleShape2D => new BoxCollider2D(), Godot.ConvexPolygonShape2D => new PolygonCollider2D(), Godot.ConcavePolygonShape2D => new PolygonCollider2D(), _ => new Collider2D() };
+            return new Collider2D();
         }
         bool HasChild<N>() where N : Godot.Node { foreach (var ch in node.GetChildren()) if (ch is N) return true; return false; }
         internal void AttachBuiltin(Component c) { c.Attach(this); components.Add(c); }

@@ -64,6 +64,16 @@ public:
 			String message;
 		};
 		HashMap<String, Vector<DisabledLine>> reasons;
+		// What became of every script that is not compiled as it is: kind is "not in the build" (editor or test code),
+		// "stub" or "left out"; first_error is the first compiler error of the script and errors lists up to 12 more
+		// (code, symbol, line, message), so the report can say why.
+		struct ScriptFate {
+			String kind;
+			String reason;
+			String first_error;
+			Vector<String> errors;
+		};
+		HashMap<String, ScriptFate> fates;
 	};
 
 	// The name a compiler message is about (CS0103 "The name 'X' ...", CS1061/CS0117 "'T' does not contain a definition for 'M'", CS0246/CS0234 types

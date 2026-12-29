@@ -124,6 +124,7 @@ private:
 	void _apply_modifications(const UnityYAML::Document &p_instance, UnitySceneConverter *p_source);
 
 	Ref<Mesh> _load_mesh(const Variant &p_ref);
+	void _apply_volumes(Node *p_root);
 	Ref<Material> _load_material(const Variant &p_ref);
 	Ref<Texture2D> _load_texture(const Variant &p_ref);
 	Ref<Material> _convert_material(const String &p_mat_path);

@@ -35,6 +35,7 @@
 #include "../unity_scene_converter.h"
 #include "test_unity_2d.h"
 
+#include "scene/3d/world_environment.h"
 #include "scene/gui/button.h"
 #include "scene/gui/color_rect.h"
 #include "scene/gui/label.h"
@@ -275,6 +276,48 @@ TEST_CASE("[SceneTree][UnityUGUI] Scripts of Unity's own packages are named, not
 	CHECK(md.contains("package script com.unity.cinemachine CinemachineBrain (not converted)"));
 	CHECK(md.contains("package script com.unity.render-pipelines.universal UniversalAdditionalLightData"));
 	memdelete(root);
+	UnityImportReport::reset_for_tests();
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] A global Volume applies bloom, tone mapper and color adjustments to the environment") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_vol_test");
+	UnityProject::test_paths["vprf"] = "user://unity_vol_test/Profile.asset";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	auto effect = [](int p_id, const String &p_guid, const String &p_fields) {
+		return vformat("--- !u!114 &%d\nMonoBehaviour:\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: %s, type: 3}\n%s", p_id, p_guid, p_fields);
+	};
+	TestUnity2D::write_text("user://unity_vol_test/Profile.asset",
+			header + effect(1, "0b2db86121404754db890f4c8dfe81b2", "  threshold: {m_OverrideState: 1, m_Value: 1.1}\n  intensity: {m_OverrideState: 1, m_Value: 0.6}\n") +
+					effect(2, "97c23e3b12dc18c42a140437e53d3951", "  mode: {m_OverrideState: 1, m_Value: 2}\n") +
+					effect(3, "66f335fb1ffd8684294ad653bf1c7564", "  postExposure: {m_OverrideState: 1, m_Value: 1}\n  contrast: {m_OverrideState: 1, m_Value: 20}\n  saturation: {m_OverrideState: 0, m_Value: 50}\n") +
+					effect(4, "899c54efeace73346a0a16faa3afe726", "  intensity: {m_OverrideState: 1, m_Value: 0.4}\n"));
+	TestUnity2D::write_text("user://unity_vol_test/Level.unity",
+			header + "--- !u!104 &2\nRenderSettings:\n  m_AmbientSkyColor: {r: 0.2, g: 0.2, b: 0.2, a: 1}\n" +
+					TestUnity2D::go_doc(10, "Post", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!114 &12\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 172515602e62fb746b5d573b38a5fe58, type: 3}\n  m_IsGlobal: 1\n  priority: 0\n  weight: 1\n  sharedProfile: {fileID: 11400000, guid: vprf, type: 2}\n");
+	UnityImportReport::begin_file("res://Level.unity");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_vol_test/Level.unity", warnings);
+	UnityImportReport::end_file();
+	REQUIRE(root != nullptr);
+	WorldEnvironment *we = Object::cast_to<WorldEnvironment>(root->find_child("WorldEnvironment", true, false));
+	REQUIRE(we != nullptr);
+	Ref<Environment> env = we->get_environment();
+	REQUIRE(env.is_valid());
+	CHECK(env->is_glow_enabled());
+	CHECK(env->get_glow_intensity() == doctest::Approx(0.6));
+	CHECK(env->get_glow_hdr_bleed_threshold() == doctest::Approx(1.1));
+	CHECK(env->get_tonemapper() == Environment::TONE_MAPPER_ACES);
+	CHECK(env->get_tonemap_exposure() == doctest::Approx(2.0));
+	CHECK(env->is_adjustment_enabled());
+	CHECK(env->get_adjustment_contrast() == doctest::Approx(1.2));
+	CHECK(env->get_adjustment_saturation() == doctest::Approx(1.0)); // Not overridden: untouched.
+	const String md = UnityImportReport::build_markdown(true);
+	CHECK(md.contains("Volume effect Vignette (no Godot counterpart"));
+	memdelete(root);
+	UnityProject::test_paths.clear();
 	UnityImportReport::reset_for_tests();
 }
 

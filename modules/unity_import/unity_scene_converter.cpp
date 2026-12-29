@@ -42,6 +42,7 @@
 #include "unity_project.h"
 #include "unity_ugui_converter.h"
 #include "unity_ui_converter.h"
+#include "unity_volume_converter.h"
 
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
@@ -515,6 +516,46 @@ Ref<Mesh> UnitySceneConverter::_load_mesh(const Variant &p_ref) {
 	return result;
 }
 
+static void _collect_volumes(Node *p_node, Vector<Dictionary> &r_out) {
+	if (p_node->has_meta("unity_volume")) {
+		r_out.push_back(p_node->get_meta("unity_volume"));
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_collect_volumes(p_node->get_child(i), r_out);
+	}
+}
+
+// Global volumes in priority order (the highest wins) change the scene's environment: bloom, tone mapper, color adjustments.
+void UnitySceneConverter::_apply_volumes(Node *p_root) {
+	Vector<Dictionary> volumes;
+	_collect_volumes(p_root, volumes);
+	struct ByPriority {
+		bool operator()(const Dictionary &a, const Dictionary &b) const {
+			return (double)a.get("priority", 0.0) < (double)b.get("priority", 0.0);
+		}
+	};
+	volumes.sort_custom<ByPriority>();
+	WorldEnvironment *we = Object::cast_to<WorldEnvironment>(p_root->find_child("WorldEnvironment", false, false));
+	for (const Dictionary &v : volumes) {
+		const String profile = v.get("profile", "");
+		if (!(bool)v.get("global", true) || !(bool)v.get("enabled", true) || (double)v.get("weight", 1.0) <= 0.0 || profile.is_empty()) {
+			if (!(bool)v.get("global", true)) {
+				UnityImportReport::count("component:Volume local volume (blend by position is not converted)");
+			}
+			continue;
+		}
+		if (!we) {
+			Ref<Environment> env;
+			env.instantiate();
+			we = memnew(WorldEnvironment);
+			we->set_name("WorldEnvironment");
+			we->set_environment(env);
+			p_root->add_child(we, true);
+		}
+		UnityVolumeConverter::apply_profile(profile, we->get_environment());
+	}
+}
+
 void UnitySceneConverter::_set_owner(Node *p_node, Node *p_owner) {
 	for (int i = 0; i < p_node->get_child_count(); i++) {
 		Node *c = p_node->get_child(i);
@@ -856,6 +897,22 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 						r_primary->set_name(p_name);
 					}
 					Unity2DConverter::stash(r_primary, *c, (int)UnityYAML::to_int(p_go.data.get("m_Layer", 0)));
+					continue;
+				}
+				if (known_name == "Volume") {
+					// Global volumes are applied to the scene's environment at the end (see _apply_volumes).
+					if (!r_primary) {
+						r_primary = memnew(Node3D);
+						r_primary->set_name(p_name);
+					}
+					Dictionary vol;
+					vol["global"] = UnityYAML::to_int(c->data.get("m_IsGlobal", c->data.get("isGlobal", 1)), 1) != 0;
+					vol["priority"] = UnityYAML::to_float(c->data.get("priority", 0.0), 0.0);
+					vol["weight"] = UnityYAML::to_float(c->data.get("weight", 1.0), 1.0);
+					vol["enabled"] = UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) != 0;
+					vol["profile"] = UnityProject::get_path(_ref_guid(c->data.get("sharedProfile", Variant())));
+					r_primary->set_meta("unity_volume", vol);
+					UnityImportReport::count("script:package script Volume (global volumes are applied to the environment)");
 					continue;
 				}
 				UnityImportReport::count(String("script:package script ") + known->package + " " + known->name + " (not converted)");
@@ -2004,6 +2061,10 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 				break;
 			}
 		}
+	}
+
+	if (is_scene && depth == 0) {
+		_apply_volumes(root);
 	}
 
 	bool has_lightmap = false;

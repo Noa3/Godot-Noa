@@ -34,6 +34,7 @@
 #include "unity_animation_converter.h"
 #include "unity_asset.h"
 #include "unity_audio_mixer.h"
+#include "unity_class_names.h"
 #include "unity_import_report.h"
 #include "unity_lighting_converter.h"
 #include "unity_line_converter.h"
@@ -141,8 +142,10 @@ String class_name_for(int p_class) {
 			return "PhysicMaterial";
 		case 114 + 1000:
 			return String();
-		default:
-			return "class " + itos(p_class);
+		default: {
+			const String known = UnityClassNames::name_of(p_class);
+			return known.is_empty() ? "class " + itos(p_class) : known;
+		}
 	}
 }
 
@@ -196,7 +199,15 @@ void UnitySceneConverter::_warn(const String &p_message, bool p_counted) {
 void UnitySceneConverter::_apply_trs(Node3D *p_node) {
 	const TRS &t = node_trs[p_node];
 	Basis b(to_godot_rotation(t.rotation));
-	b.scale_local(t.scale);
+	Vector3 scale = t.scale;
+	for (int i = 0; i < 3; i++) {
+		if (Math::abs(scale[i]) < 1e-6f) {
+			// A flat object cannot be inverted (the engine reports "det == 0" for it); Unity draws nothing there either.
+			_warn("Scale " + String(Variant(t.scale)) + " of '" + String(p_node->get_name()) + "' has a zero axis (in " + path.get_file() + "); a tiny scale is used so that the transform stays valid.");
+			scale[i] = scale[i] < 0 ? -1e-6f : 1e-6f;
+		}
+	}
+	b.scale_local(scale);
 	p_node->set_transform(Transform3D(b, to_godot_position(t.position)));
 }
 

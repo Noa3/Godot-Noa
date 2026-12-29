@@ -16,6 +16,23 @@ vec4 fetch_instance_field(GeometryData geom, uint primitive_id, uint shift, vec4
 	return vec4(data.v[0], data.v[1], data.v[2], data.v[3]);
 }
 
+// Bit 24 of instance_data_layout: the record starts with the row-major 3x4 instance transform (merged MultiMeshes whose
+// material reads MODEL_MATRIX). Identity otherwise.
+#define INSTANCE_DATA_HAS_TRANSFORM (1u << 24)
+mat4 fetch_instance_transform(GeometryData geom, uint primitive_id) {
+	if (geom.instance_data_address == 0ul || (geom.instance_data_layout & INSTANCE_DATA_HAS_TRANSFORM) == 0u) {
+		return mat4(1.0);
+	}
+	uint divisor = geom.instance_data_primitive_divisor;
+	uint instance = divisor == 0u ? 0u : primitive_id / divisor;
+	uint stride = geom.instance_data_layout & 0xffu;
+	FloatBuffer data = FloatBuffer(geom.instance_data_address + uint64_t(instance * stride) * 4ul);
+	return mat4(vec4(data.v[0], data.v[4], data.v[8], 0.0),
+			vec4(data.v[1], data.v[5], data.v[9], 0.0),
+			vec4(data.v[2], data.v[6], data.v[10], 0.0),
+			vec4(data.v[3], data.v[7], data.v[11], 1.0));
+}
+
 vec4 fetch_instance_color(GeometryData geom, uint primitive_id) {
 	return fetch_instance_field(geom, primitive_id, 8u, vec4(1.0));
 }

@@ -144,6 +144,11 @@ namespace UnityEngine
 
     public partial class Component
     {
+        internal bool removed;
+    }
+
+    public partial class Component
+    {
         public T[] GetComponents<T>() where T : class => gameObject.GetComponents<T>();
         public void GetComponents<T>(List<T> results) where T : class => gameObject.GetComponents(results);
         public T[] GetComponentsInChildren<T>(bool includeInactive = false) where T : class => gameObject.GetComponentsInChildren<T>(includeInactive);

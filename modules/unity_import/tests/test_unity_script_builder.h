@@ -202,6 +202,21 @@ TEST_CASE("[UnityScriptBuilder] a disabled declaration with an explicit type kee
 	UnityScriptBuilder::release_statics();
 }
 
+TEST_CASE("[UnityScriptBuilder] a return inside a disabled member is not left behind") {
+	const Vector<String> text = lines_of("class A {\n  private Pad GetPad()\n  {\n    if (cache == null) { cache = Find<Pad>(); }\n    return cache;\n  }\n  void Ok() { }\n}");
+	Vector<int> errors;
+	errors.push_back(2); // CS0246 on the header
+	HashSet<int> empty, starts;
+	HashMap<int, String> kept;
+	const Vector<int> blank = UnityScriptBuilder::blank_lines(text, errors, &empty, &kept, nullptr, &starts);
+	REQUIRE(blank.size() == 5);
+	CHECK(starts.has(1));
+	CHECK_FALSE(starts.has(4));
+	CHECK(UnityScriptBuilder::disabled_line_text(text[4], false, starts.has(4)).begins_with("// [unity_import]"));
+	CHECK(UnityScriptBuilder::disabled_line_text("return Foo();", false, true).begins_with("return default;"));
+	UnityScriptBuilder::release_statics();
+}
+
 TEST_CASE("[UnityScriptBuilder] a stray NUnit using does not make a runtime script test code") {
 	CHECK_FALSE(UnityScriptBuilder::is_test_code("using NUnit.Framework.Constraints;\nusing UnityEngine;\npublic class Haptics : MonoBehaviour { void Update() {} }"));
 	CHECK_FALSE(UnityScriptBuilder::is_test_code("using UnityEngine.TestTools;\nusing UnityEngine.Assertions;\nclass A { void F() { Assert.IsNotNull(x); } }"));

@@ -2128,6 +2128,11 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 	Array arr = list;
 	int unsupported = 0;
 	int applied_2d = 0;
+	// Why overrides were not applied, by property (the first name of its path): the report shows them for the next check.
+	HashMap<String, int> skipped;
+	auto skip = [&](const String &p_reason, const String &p_prop) {
+		skipped[p_reason + " (" + p_prop.get_slice(".", 0) + ")"]++;
+	};
 	// Components and objects the instance removed from its prefab (Unity: "Removed Component" / "Removed GameObject").
 	{
 		Variant removed_gos = mod.get("m_RemovedGameObjects", Array());
@@ -2283,6 +2288,9 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 				}
 			}
 			unsupported++;
+			skip(cn == nullptr ? "target component not found in the prefab" : (*cn)->has_meta("_unity_2d") ? "2D component data did not accept the path"
+																										   : "component has nothing to override",
+					prop);
 			continue;
 		}
 		if (prop == "m_Name") {
@@ -2328,6 +2336,7 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 			// Editor-only hints.
 		} else {
 			unsupported++;
+			skip("property of the object itself", prop);
 		}
 	}
 	for (Node3D *n : dirty) {
@@ -2340,6 +2349,11 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 	}
 	if (applied_2d > 0) {
 		UnityImportReport::count("prefab overrides applied to 2D components", applied_2d);
+		UnityImportReport::count("prefab overrides applied in " + p_source->path.get_file(), applied_2d);
+	}
+	for (const KeyValue<String, int> &kv : skipped) {
+		UnityImportReport::count("prefab override not applied: " + kv.key, kv.value);
+		UnityImportReport::count("prefab overrides skipped in " + p_source->path.get_file(), kv.value);
 	}
 	if (unsupported > 0) {
 		_warn(itos(unsupported) + " property override(s) of prefab instances (components, materials, added objects) were not applied.");

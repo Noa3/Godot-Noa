@@ -696,7 +696,7 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 	}
 	c->set_visible(p_src->is_visible() && p_src->get_process_mode() != Node::PROCESS_MODE_DISABLED);
 	c->set_process_mode(p_src->get_process_mode());
-	for (const char *key : { "unity_components", "unity_tag", "unity_layer" }) {
+	for (const char *key : { "unity_components", "unity_tag", "unity_layer", "unity_builtin_components", "_unity_2d" }) {
 		if (p_src->has_meta(key)) {
 			c->set_meta(key, p_src->get_meta(key));
 		}

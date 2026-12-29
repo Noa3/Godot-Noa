@@ -14,7 +14,7 @@ namespace UnityEngine
         public T GetComponentInChildren<T>() where T : class => gameObject.GetComponentInChildren<T>();
         public T GetComponentInParent<T>() where T : class => gameObject.GetComponentInParent<T>();
         public bool TryGetComponent<T>(out T c) where T : class => gameObject.TryGetComponent(out c);
-        internal override bool IsAlive() => gameObject != null && gameObject.IsAlive();
+        internal override bool IsAlive() => !removed && (ReferenceEquals(gameObject, null) || gameObject.IsAlive()); // Not attached yet counts as alive.
     }
 
     public partial class Transform : Component, IEnumerable

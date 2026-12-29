@@ -11,6 +11,7 @@ public static class Log
     public static string last = "";
     public static bool addFoundTag, addGotInstance, addFoundObject, addFoundGo, addPersistFound, addGoneAfterUnload;
     public static int addSceneCount, addSceneCountAfter;
+    public static bool notLoadedInvalid, loadedValid, unloadedInvalid, destroyedIsNull;
     public static bool invokeOk, componentOk;
     public static bool addActiveSet, addActiveBack, queriesRan, patchOk;
     public static string addActiveName = "";
@@ -140,7 +141,10 @@ public class MenuLoader : MonoBehaviour
     {
         var keeper = new GameObject("Keeper"); keeper.tag = "Keeper"; keeper.AddComponent<Survivor>();
         var menu = SceneManager.GetActiveScene();
+        // A scene of the build that is not loaded is invalid, so a script that tests IsValid() loads it.
+        Log.notLoadedInvalid = !SceneManager.GetSceneByName("globalscene").IsValid();
         SceneManager.LoadScene("globalscene", LoadSceneMode.Additive);
+        Log.loadedValid = SceneManager.GetSceneByName("globalscene").IsValid() && SceneManager.GetSceneByName("globalscene").isLoaded;
         // The load call returns with the scene in the tree, so it can be made active at once.
         Log.addActiveSet = SceneManager.SetActiveScene(SceneManager.GetSceneByName("globalscene"));
         Log.addActiveName = SceneManager.GetActiveScene().name;
@@ -155,8 +159,13 @@ public class MenuLoader : MonoBehaviour
         Log.addFoundGo = GameObject.Find("GlobalRoot") != null;
         Log.addSceneCount = SceneManager.sceneCount; Log.addFoundTag = GameObject.FindGameObjectWithTag("Keeper") != null && GameObject.FindGameObjectsWithTag("Keeper").Length == 1;
         Log.addPersistFound = GameObject.Find("Keeper") != null;
+        var doomed = new GameObject("Doomed");
+        yield return null;
+        Destroy(doomed);
         SceneManager.UnloadSceneAsync("globalscene");
         for (int i = 0; i < 4; i++) yield return null;
+        Log.unloadedInvalid = !SceneManager.GetSceneByName("globalscene").IsValid();
+        Log.destroyedIsNull = doomed == null && (object)doomed != null && !(doomed != null);
         Log.addGoneAfterUnload = FindObjectOfType<GlobalMgr>() == null && GameObject.Find("GlobalRoot") == null;
         Log.addSceneCountAfter = SceneManager.sceneCount;
     }

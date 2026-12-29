@@ -468,6 +468,15 @@ namespace UnityEngine.SceneManagement
             return null;
         }
 
+        // A scene of the build that is not loaded is an invalid scene, like in Unity (scripts test IsValid() to decide to load it).
+        static Scene DescribeLoaded(string path)
+        {
+            if (path != null && UnityRuntime.Tree != null)
+                foreach (var r in LoadedRoots())
+                    if (r.SceneFilePath == path) return DescribeRoot(r);
+            return default;
+        }
+
         static Scene Describe(string path)
         {
             var scene = new Scene
@@ -524,7 +533,7 @@ namespace UnityEngine.SceneManagement
             hit.QueueFree();
             return op;
         }
-        public static Scene GetSceneByPath(string path) => Describe(Resolve(path) ?? path);
+        public static Scene GetSceneByPath(string path) => DescribeLoaded(Resolve(path) ?? path);
         public static bool SetActiveScene(Scene scene)
         {
             if (scene.root == null || !Godot.GodotObject.IsInstanceValid(scene.root) || UnityRuntime.Tree == null) return scene.root == null;
@@ -542,10 +551,10 @@ namespace UnityEngine.SceneManagement
         public static AsyncOperation UnloadSceneAsync(int sceneBuildIndex) => Unload(GetSceneByBuildIndex(sceneBuildIndex).path);
         public static AsyncOperation UnloadSceneAsync(Scene scene) => Unload(scene.path);
         public static AsyncOperation LoadSceneAsync(string name, LoadSceneParameters p) => LoadSceneAsync(name, p.loadSceneMode);
-        public static Scene LoadScene(string name, LoadSceneParameters p) { LoadScene(name, p.loadSceneMode); return GetSceneByName(name); }
+        public static Scene LoadScene(string name, LoadSceneParameters p) { LoadScene(name, p.loadSceneMode); return Describe(Resolve(name)); }
         public static Scene GetActiveScene() => Describe(UnityRuntime.Tree?.CurrentScene?.SceneFilePath);
-        public static Scene GetSceneByName(string name) => Describe(Resolve(name));
-        public static Scene GetSceneByBuildIndex(int i) => Describe(i >= 0 && i < BuildScenes.Length ? BuildScenes[i] : null);
+        public static Scene GetSceneByName(string name) => DescribeLoaded(Resolve(name));
+        public static Scene GetSceneByBuildIndex(int i) => DescribeLoaded(i >= 0 && i < BuildScenes.Length ? BuildScenes[i] : null);
 
         public static void LoadScene(string name, LoadSceneMode mode = LoadSceneMode.Single) => Load(Resolve(name), name, mode);
         public static void LoadScene(int buildIndex, LoadSceneMode mode = LoadSceneMode.Single) =>

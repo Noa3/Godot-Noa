@@ -40,6 +40,7 @@
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
+#include "core/templates/pair.h"
 #include "scene/2d/audio_stream_player_2d.h"
 #include "scene/2d/camera_2d.h"
 #include "scene/2d/canvas_modulate.h"
@@ -304,6 +305,7 @@ struct Ctx {
 		Dictionary data;
 	};
 	Vector<PendingAnimator> animators;
+	Vector<Pair<Node *, Dictionary>> ui_animators; // Animators of Control nodes (PendingAnimator holds a Node2D).
 };
 
 Transform2D _global_of(const Node2D *p_node) {
@@ -423,6 +425,24 @@ CanvasItem *_make_sprite(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 }
 
 // Tiles as TileMapLayer. Everything about TileSet is called by name so the importer also builds without the tilemap module.
+// Animators of user interface objects (a Control with the Animator stashed on it) get their clips like any other animated object.
+void _collect_ui_animators(Ctx &p_ctx, Node *p_node) {
+	if (Object::cast_to<Control>(p_node) && p_node->has_meta(STASH_META)) {
+		Array list = p_node->get_meta(STASH_META);
+		for (int i = 0; i < list.size(); i++) {
+			Dictionary entry = list[i];
+			if (String(entry.get("type_name", "")) == "Animator") {
+				p_ctx.ui_animators.push_back({ p_node, entry.get("data", Dictionary()) });
+				break;
+			}
+		}
+		p_node->remove_meta(STASH_META);
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_collect_ui_animators(p_ctx, p_node->get_child(i));
+	}
+}
+
 Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYAML::Document *p_renderer, const UnityYAML::Document *p_collider, bool p_composite, const Vector2 &p_cell, int p_layer) {
 	if (!ClassDB::can_instantiate("TileMapLayer") || !ClassDB::can_instantiate("TileSet") || !ClassDB::can_instantiate("TileSetAtlasSource")) {
 		p_ctx.host->warn("Tilemap needs the tilemap module, which is not in this build; skipped.");
@@ -1106,6 +1126,7 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 			const_cast<Node3D *>(p_node)->remove_child(ui);
 			go->add_child(ui, true);
 			go->move_child(ui, 0);
+			_collect_ui_animators(p_ctx, ui);
 		}
 	}
 	for (int i = 0; i < p_node->get_child_count(); i++) {
@@ -1209,6 +1230,9 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 		UnityImportReport::count(ctx.has_global_light ? "warning:Global light in a prefab: no base brightness added (kept as meta unity_global_light)" : "warning:2D lights without a Global light in a prefab or a scene without camera: no black base added");
 	}
 	// Animators last: their clips address nodes that must exist by now.
+	for (const Pair<Node *, Dictionary> &ua : ctx.ui_animators) {
+		UnityAnimationConverter::build_animator(ua.first, ua.second, p_host);
+	}
 	for (const Ctx::PendingAnimator &pa : ctx.animators) {
 		UnityAnimationConverter::build_animator(pa.node, pa.data, p_host);
 	}

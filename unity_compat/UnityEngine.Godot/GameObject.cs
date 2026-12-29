@@ -67,8 +67,22 @@ namespace UnityEngine
             UnityScripts.FlushNow(); // Awake/OnEnable run inside Instantiate, like in Unity.
             return go;
         }
-        public static implicit operator bool(Object o) => o != null && o.IsAlive();
+        public static implicit operator bool(Object o) => !ReferenceEquals(o, null) && o.IsAlive();
         internal virtual bool IsAlive() => true;
+
+        // Unity's equality: a destroyed object equals null, so `if (instance != null)` is false for an object of a scene that was
+        // unloaded (singletons rely on it).
+        public static bool operator ==(Object a, Object b)
+        {
+            bool aNull = ReferenceEquals(a, null), bNull = ReferenceEquals(b, null);
+            if (aNull && bNull) return true;
+            if (bNull) return !a.IsAlive();
+            if (aNull) return !b.IsAlive();
+            return ReferenceEquals(a, b);
+        }
+        public static bool operator !=(Object a, Object b) => !(a == b);
+        public override bool Equals(object other) => other is Object o ? this == o : ReferenceEquals(other, null) && !IsAlive();
+        public override int GetHashCode() => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(this);
     }
 
     public partial class GameObject : Object
@@ -276,6 +290,7 @@ namespace UnityEngine
             UnityRuntime.After(delay, () =>
             {
                 components.Remove(c);
+                c.removed = true;
                 if (c is MonoBehaviour mb) UnityRuntime.UnregisterBehaviour(mb);
             });
         }

@@ -54,7 +54,23 @@ public:
 		int patched_scripts = 0;
 		// {script path: [line numbers]} of disabled statements.
 		HashMap<String, Vector<int>> disabled;
+		// Why each of those lines was disabled: the compiler error that hit the line itself (direct) or, for the other lines
+		// of the same statement or member, the error of the statement that took them along.
+		struct DisabledLine {
+			int line = 0;
+			bool direct = false;
+			String code; // CSxxxx
+			String symbol; // The missing name, such as Quaternion.FromToRotation or Foo; empty when the message has none.
+			String message;
+		};
+		HashMap<String, Vector<DisabledLine>> reasons;
 	};
+
+	// The name a compiler message is about (CS0103 "The name 'X' ...", CS1061/CS0117 "'T' does not contain a definition for 'M'", CS0246/CS0234 types
+	// and namespaces); empty for other messages.
+	static String symbol_of_error(const String &p_code, const String &p_message);
+	// The summary by symbol that goes into the import report.
+	static String summarize_reasons(const HashMap<String, Vector<Result::DisabledLine>> &p_reasons, int p_max_symbols = 40);
 
 	// Starts the build once per project and session when the project is a converted Unity project with C# that was
 	// not built yet. In the editor it runs as a background task; without a window (headless import) it blocks.

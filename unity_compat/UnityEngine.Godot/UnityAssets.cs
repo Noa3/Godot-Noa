@@ -227,14 +227,26 @@ namespace UnityEngine
 
     public class SpriteRenderer : Component
     {
-        Godot.Sprite2D Node => gameObject.Node as Godot.Sprite2D ?? gameObject.Node.GetChildren().OfType<Godot.Sprite2D>().FirstOrDefault();
-        public bool enabled { get => Node?.Visible ?? false; set { if (Node != null) Node.Visible = value; } }
+        // A sprite that is only a picture is a Sprite2D; one that an Animator plays is an AnimatedSprite2D.
+        internal static Godot.Node2D Find(Godot.Node n) => (n as Godot.Node2D is Godot.Sprite2D or Godot.AnimatedSprite2D ? (Godot.Node2D)n : null)
+            ?? (Godot.Node2D)n.GetChildren().OfType<Godot.Sprite2D>().FirstOrDefault() ?? n.GetChildren().OfType<Godot.AnimatedSprite2D>().FirstOrDefault();
+        Godot.Node2D Item => Find(gameObject.Node);
+        Godot.Sprite2D Node => Item as Godot.Sprite2D;
+        public bool enabled { get => Item?.Visible ?? false; set { if (Item != null) Item.Visible = value; } }
         public Sprite sprite
         {
-            get => Node?.Texture != null ? new Sprite { native = Node.Texture, name = Node.Texture.ResourceName } : null;
+            get
+            {
+                if (Item is Godot.AnimatedSprite2D a)
+                {
+                    var tex = a.SpriteFrames?.HasAnimation(a.Animation) == true ? a.SpriteFrames.GetFrameTexture(a.Animation, a.Frame) : null;
+                    return tex != null ? new Sprite { native = tex, name = tex.ResourceName } : null;
+                }
+                return Node?.Texture != null ? new Sprite { native = Node.Texture, name = Node.Texture.ResourceName } : null;
+            }
             set
             {
-                if (Node == null) return;
+                if (Node == null) return; // The frames of an animated sprite are the animation's business.
                 Node.Texture = value?.native;
                 if (value?.native != null)
                     Node.Offset = new Godot.Vector2((0.5f - value.pivotFraction.X) * value.native.GetWidth(), (value.pivotFraction.Y - 0.5f) * value.native.GetHeight());
@@ -242,20 +254,27 @@ namespace UnityEngine
         }
         public Color color
         {
-            get { var c = Node?.Modulate ?? Godot.Colors.White; return new Color(c.R, c.G, c.B, c.A); }
-            set { if (Node != null) Node.Modulate = new Godot.Color(value.r, value.g, value.b, value.a); }
+            get { var c = Item?.Modulate ?? Godot.Colors.White; return new Color(c.R, c.G, c.B, c.A); }
+            set { if (Item != null) Item.Modulate = new Godot.Color(value.r, value.g, value.b, value.a); }
         }
-        public bool flipX { get => Node?.FlipH ?? false; set { if (Node != null) Node.FlipH = value; } }
-        public bool flipY { get => Node?.FlipV ?? false; set { if (Node != null) Node.FlipV = value; } }
+        public bool flipX
+        {
+            get => Item is Godot.AnimatedSprite2D a ? a.FlipH : Node?.FlipH ?? false;
+            set { if (Item is Godot.AnimatedSprite2D a) a.FlipH = value; else if (Node != null) Node.FlipH = value; }
+        }
+        public bool flipY
+        {
+            get => Item is Godot.AnimatedSprite2D a ? a.FlipV : Node?.FlipV ?? false;
+            set { if (Item is Godot.AnimatedSprite2D a) a.FlipV = value; else if (Node != null) Node.FlipV = value; }
+        }
         public int sortingOrder
         {
-            get => Node != null && Node.Get("order_in_layer").VariantType == Godot.Variant.Type.Int ? (int)Node.Get("order_in_layer") : 0;
-            set { if (Node != null) Node.Set("order_in_layer", value); }
+            get => Item != null && Item.Get("order_in_layer").VariantType == Godot.Variant.Type.Int ? (int)Item.Get("order_in_layer") : 0;
+            set { if (Item != null) Item.Set("order_in_layer", value); }
         }
 
         [System.Runtime.CompilerServices.ModuleInitializer]
-        internal static void Register() => GameObject.RegisterBuiltin(typeof(SpriteRenderer), go =>
-            go.Node is Godot.Sprite2D || go.Node.GetChildren().OfType<Godot.Sprite2D>().Any() ? new SpriteRenderer() : null);
+        internal static void Register() => GameObject.RegisterBuiltin(typeof(SpriteRenderer), go => Find(go.Node) != null ? new SpriteRenderer() : null);
     }
 
     // The Godot player (AudioStreamPlayer, 2D or 3D) on the object, or below it.

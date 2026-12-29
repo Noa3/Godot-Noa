@@ -141,6 +141,8 @@ namespace UnityEngine.Tilemaps
     {
         readonly Dictionary<Vector3Int, TileBase> cells = new Dictionary<Vector3Int, TileBase>();
         Godot.TileMapLayer Layer => gameObject.Node as Godot.TileMapLayer;
+        [System.Runtime.CompilerServices.ModuleInitializer]
+        internal static void Register() => GameObject.RegisterBuiltin(typeof(Tilemap), go => go.Node is Godot.TileMapLayer ? new Tilemap() : null);
         public Color color { get; set; } = Color.white;
         public Vector3 tileAnchor { get; set; } = new Vector3(0.5f, 0.5f, 0);
         public Vector3Int origin => cellBounds.min;

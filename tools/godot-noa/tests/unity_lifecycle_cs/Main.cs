@@ -46,7 +46,48 @@ public partial class Main : Node3D
         AddChild(arena);
         Spawn(arena, "Menu", "MenuLoader");
         extraStart = frame;
+        StartTable();
     }
+
+    // One object per converted node type, the way the converter builds them; the probe checks which components Unity code
+    // can get from it.
+    void StartTable()
+    {
+        var rows = new (string, Node, string[])[] {
+            ("Sprite2D", new Sprite2D(), new[] { "SpriteRenderer" }),
+            ("RigidBody2D", new RigidBody2D(), new[] { "Rigidbody2D" }),
+            ("Body2D+Sprite", WithChild(new RigidBody2D(), new Sprite2D()), new[] { "SpriteRenderer", "Rigidbody2D" }),
+            ("Node2D+Sprite", WithChild(new Node2D(), new Sprite2D()), new[] { "SpriteRenderer" }),
+            ("AnimatedSprite2D", new AnimatedSprite2D(), new[] { "SpriteRenderer" }),
+            ("Node2D+AnimatedSprite", WithChild(new Node2D(), new AnimatedSprite2D()), new[] { "SpriteRenderer" }),
+            ("Area2D+Rect", Shaped2D(new Area2D(), new RectangleShape2D()), new[] { "Collider2D", "BoxCollider2D" }),
+            ("Area2D+Circle", Shaped2D(new Area2D(), new CircleShape2D()), new[] { "Collider2D", "CircleCollider2D" }),
+            // Known gaps, not tested yet: Camera2D (the Camera wrapper needs a Camera3D) and PointLight2D (Light2D wrapper, separate PR).
+            ("AudioStreamPlayer2D", new AudioStreamPlayer2D(), new[] { "AudioSource" }),
+            ("CpuParticles2D", new CpuParticles2D(), new[] { "ParticleSystem" }),
+            ("AnimationPlayer2D", new AnimationPlayer(), new[] { "Animator" }),
+            ("TileMapLayer", new TileMapLayer(), new[] { "Tilemap" }),
+            ("MeshInstance3D", new MeshInstance3D(), new[] { "MeshRenderer", "MeshFilter", "Renderer" }),
+            ("RigidBody3D", new RigidBody3D(), new[] { "Rigidbody" }),
+            ("Camera3D", new Camera3D(), new[] { "Camera" }),
+            ("DirectionalLight3D", new DirectionalLight3D(), new[] { "Light" }),
+            ("AudioStreamPlayer3D", new AudioStreamPlayer3D(), new[] { "AudioSource" }),
+            ("CpuParticles3D", new CpuParticles3D(), new[] { "ParticleSystem" }),
+            ("Body3D+Box", Shaped3D(new StaticBody3D(), new BoxShape3D()), new[] { "Collider", "BoxCollider" }),
+        };
+        foreach (var (name, node, types) in rows)
+        {
+            node.Name = name.Replace('+', '_');
+            node.SetMeta("unity_go", true);
+            node.SetMeta("unity_components", new Godot.Collections.Array {
+                new Godot.Collections.Dictionary { { "script", "res://TableProbe.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary { { "expect", string.Join(",", types) }, { "row", name } } } } });
+            arena.AddChild(node);
+        }
+    }
+
+    static Node WithChild(Node parent, Node child) { parent.AddChild(child); return parent; }
+    static Node Shaped2D(CollisionObject2D body, Shape2D shape) { body.AddChild(new CollisionShape2D { Shape = shape }); return body; }
+    static Node Shaped3D(CollisionObject3D body, Shape3D shape) { body.AddChild(new CollisionShape3D { Shape = shape }); return body; }
 
     void ExtraPhase()
     {
@@ -55,6 +96,7 @@ public partial class Main : Node3D
         Check("additive: FindObjectOfType and GameObject.Find see the additive scene", Log.addFoundObject && Log.addFoundGo);
         Check("additive: two scenes are loaded", Log.addSceneCount == 2);
         Check("additive: an object that survives scene loads is still found", Log.addPersistFound);
+        Check("additive: FindGameObjectWithTag and FindGameObjectsWithTag find the tagged object", Log.addFoundTag);
         Check("additive: the unloaded scene is gone", Log.addGoneAfterUnload && Log.addSceneCountAfter == 1);
         GD.Print("DONE");
         GetTree().Quit();

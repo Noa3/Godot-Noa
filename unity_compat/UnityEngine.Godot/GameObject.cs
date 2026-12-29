@@ -260,11 +260,15 @@ namespace UnityEngine
             }
             return null;
         }
+        public static GameObject FindGameObjectWithTag(string tag) => FindWithTag(tag);
         public static GameObject FindWithTag(string tag)
         {
             foreach (var root in UnityRuntime.SearchRoots())
+            {
+                if (IsGameObjectNode(root) && root.HasMeta("unity_tag") && (string)root.GetMeta("unity_tag") == tag) return FromNode(root);
                 foreach (var n in root.FindChildren("*", "", true, false))
                     if (IsGameObjectNode(n) && n.HasMeta("unity_tag") && (string)n.GetMeta("unity_tag") == tag) return FromNode(n);
+            }
             return null;
         }
     }

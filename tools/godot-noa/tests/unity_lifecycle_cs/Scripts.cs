@@ -7,7 +7,7 @@ public static class Log
 {
     public static int enabledCount, awakeCount, throwerNormalAwake, persistTicks, cloneCount, afterSurvivor;
     public static string last = "";
-    public static bool addGotInstance, addFoundObject, addFoundGo, addPersistFound, addGoneAfterUnload;
+    public static bool addFoundTag, addGotInstance, addFoundObject, addFoundGo, addPersistFound, addGoneAfterUnload;
     public static int addSceneCount, addSceneCountAfter;
 }
 
@@ -106,7 +106,7 @@ public class MenuLoader : MonoBehaviour
 {
     void Start()
     {
-        new GameObject("Keeper").AddComponent<Survivor>();
+        var keeper = new GameObject("Keeper"); keeper.tag = "Keeper"; keeper.AddComponent<Survivor>();
         SceneManager.LoadScene("globalscene", LoadSceneMode.Additive);
         StartCoroutine(Run());
     }
@@ -116,11 +116,27 @@ public class MenuLoader : MonoBehaviour
         Log.addGotInstance = GlobalMgr.Instance != null;
         Log.addFoundObject = FindObjectOfType<GlobalMgr>() != null;
         Log.addFoundGo = GameObject.Find("GlobalRoot") != null;
-        Log.addSceneCount = SceneManager.sceneCount;
+        Log.addSceneCount = SceneManager.sceneCount; Log.addFoundTag = GameObject.FindGameObjectWithTag("Keeper") != null && GameObject.FindGameObjectsWithTag("Keeper").Length == 1;
         Log.addPersistFound = GameObject.Find("Keeper") != null;
         SceneManager.UnloadSceneAsync("globalscene");
         for (int i = 0; i < 4; i++) yield return null;
         Log.addGoneAfterUnload = FindObjectOfType<GlobalMgr>() == null && GameObject.Find("GlobalRoot") == null;
         Log.addSceneCountAfter = SceneManager.sceneCount;
+    }
+}
+
+// Reports which Unity component types can be taken from the object it sits on.
+public class TableProbe : MonoBehaviour
+{
+    public string expect;
+    public string row;
+    void Start()
+    {
+        foreach (var name in expect.Split(','))
+        {
+            var type = System.Linq.Enumerable.FirstOrDefault(typeof(Transform).Assembly.GetTypes(), t => t.Name == name && t.Namespace != null && t.Namespace.StartsWith("UnityEngine"));
+            bool ok = type != null && gameObject.GetComponent(type) != null;
+            Godot.GD.Print((ok ? "PASS " : "FAIL ") + "table: " + row + " gives " + name);
+        }
     }
 }

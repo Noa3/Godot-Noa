@@ -35,6 +35,22 @@ public class StubTarget : MonoBehaviour
         NoSuchApi.D();
         NoSuchApi.E();
         NoSuchApi.F();
+        NoSuchApi.G();
+        NoSuchApi.H();
+        NoSuchApi.I();
+        NoSuchApi.J();
+        NoSuchApi.K();
+        NoSuchApi.L();
+        NoSuchApi.M();
+        NoSuchApi.N();
+        NoSuchApi.O();
+        NoSuchApi.P();
+        NoSuchApi.Q();
+        NoSuchApi.R();
+        NoSuchApi.S();
+        NoSuchApi.T();
+        NoSuchApi.U();
+        NoSuchApi.V();
         Count++;
     }
 }

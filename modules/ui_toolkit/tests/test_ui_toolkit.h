@@ -924,6 +924,12 @@ TEST_CASE("[UIToolkit] background-size, -position and -repeat declarations") {
 	CHECK_FALSE(s.background_size[1].is_definite());
 	CHECK_FALSE(apply_declaration(s, "background-size", "huge", ctx, error));
 
+	// Only a reference to the sprite (fileID 21300000) uses the sprite border; one to the texture does not.
+	CHECK(apply_declaration(s, "background-image", "url(\"project://database/Assets/UI/Logo.png?fileID=2800000&guid=0123#Logo\")", ctx, error));
+	CHECK_FALSE(s.background_is_sprite);
+	CHECK(apply_declaration(s, "background-image", "url(\"project://database/Assets/UI/Logo.png?fileID=21300000&guid=0123#Logo\")", ctx, error));
+	CHECK(s.background_is_sprite);
+
 	CHECK(apply_declaration(s, "background-position", "left top", ctx, error));
 	CHECK(s.background_position_set);
 	CHECK(s.background_position[0].value == 0.0f);
@@ -1241,6 +1247,35 @@ TEST_CASE("[UIToolkit][SceneTree] State pseudo-classes work for elements created
 	button->grab_focus();
 	SceneTree::get_singleton()->process(0);
 	CHECK_MESSAGE(button->get_modulate().a == doctest::Approx(0.5), "focus_entered restyles the element.");
+	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] A plain Button draws its background image and keeps a transparent Godot box") {
+	Ref<Image> img = Image::create_empty(8, 8, false, Image::FORMAT_RGBA8);
+	img->fill(Color(1, 0, 0, 1));
+	const String path = "user://uitk_button_frame.tres";
+	CHECK(ResourceSaver::save(ImageTexture::create_from_image(img), path) == OK);
+
+	VisualElement *root = memnew(VisualElement);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Ref<StyleSheet> sheet;
+	sheet.instantiate();
+	sheet->parse("Button { background-image: url(\"" + path + "\"); background-color: #336699; border-width: 2px; }\nLabel { background-color: #ff0000; }");
+	Element::add_style_sheet(root, sheet);
+	Button *button = memnew(Button);
+	Element::set_type(button, "Button");
+	root->add_child(button);
+	Label *label = memnew(Label);
+	Element::set_type(label, "Label");
+	root->add_child(label);
+	StyleEngine::restyle(root);
+
+	CHECK_MESSAGE(button->has_meta("_uitk_background"), "The control paints the image itself.");
+	const Ref<StyleBoxFlat> normal = button->get_theme_stylebox("normal");
+	REQUIRE(normal.is_valid());
+	CHECK_MESSAGE(normal->get_bg_color().a == 0.0f, "The Godot box does not cover the image.");
+	CHECK(normal->get_content_margin(SIDE_LEFT) >= 2.0f);
+	CHECK_MESSAGE(!label->has_meta("_uitk_background"), "No image, nothing attached.");
 	memdelete(root);
 }
 

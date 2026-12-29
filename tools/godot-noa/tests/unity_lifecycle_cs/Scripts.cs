@@ -11,6 +11,8 @@ public static class Log
     public static string last = "";
     public static bool addFoundTag, addGotInstance, addFoundObject, addFoundGo, addPersistFound, addGoneAfterUnload;
     public static int addSceneCount, addSceneCountAfter;
+    public static bool addActiveSet, addActiveBack, queriesRan, patchOk;
+    public static string addActiveName = "";
 }
 
 public class AwakeReparent : MonoBehaviour
@@ -136,7 +138,12 @@ public class MenuLoader : MonoBehaviour
     void Start()
     {
         var keeper = new GameObject("Keeper"); keeper.tag = "Keeper"; keeper.AddComponent<Survivor>();
+        var menu = SceneManager.GetActiveScene();
         SceneManager.LoadScene("globalscene", LoadSceneMode.Additive);
+        // The load call returns with the scene in the tree, so it can be made active at once.
+        Log.addActiveSet = SceneManager.SetActiveScene(SceneManager.GetSceneByName("globalscene"));
+        Log.addActiveName = SceneManager.GetActiveScene().name;
+        Log.addActiveBack = SceneManager.SetActiveScene(menu) && SceneManager.GetActiveScene().name == menu.name;
         StartCoroutine(Run());
     }
     System.Collections.IEnumerator Run()
@@ -259,3 +266,39 @@ public class DeclProbe : MonoBehaviour
 }
 
 static class DeclHelpers { public static bool updateModeNormal(this Animation a) => true; }
+
+// Raycasts and overlap queries in a loop: the query objects must be released (a leak shows in the log at shutdown).
+public class QueryProbe : MonoBehaviour
+{
+    System.Collections.IEnumerator Start()
+    {
+        int hits = 0;
+        for (int frame = 0; frame < 5; frame++)
+        {
+            for (int i = 0; i < 40; i++)
+            {
+                Physics2D.Raycast(new Vector2(0, 0), Vector2.right, 10f);
+                Physics2D.RaycastAll(new Vector2(0, 0), Vector2.up, 10f);
+                Physics2D.OverlapCircle(new Vector2(1, 1), 1f);
+                Physics2D.OverlapBoxAll(new Vector2(1, 1), new Vector2(1, 1), 0f);
+                if (Physics.Raycast(Vector3.zero, Vector3.forward, 10f)) hits++;
+                Physics.RaycastAll(Vector3.zero, Vector3.up, 10f);
+                Physics.OverlapSphere(Vector3.zero, 1f);
+            }
+            yield return null;
+        }
+        Log.queriesRan = true;
+        // A sliced sprite is a NinePatchRect; the component reads and sets its texture and size.
+        var go = new GameObject("Patch");
+        var np = new Godot.NinePatchRect();
+        go.Node.AddChild(np);
+        var sr = go.GetComponent<SpriteRenderer>();
+        var tex = Godot.ImageTexture.CreateFromImage(Godot.Image.CreateEmpty(16, 16, false, Godot.Image.Format.Rgba8));
+        if (sr != null)
+        {
+            sr.sprite = new Sprite { native = tex };
+            sr.size = new Vector2(2, 1);
+            Log.patchOk = sr.sprite != null && np.Texture == tex && Mathf.Abs(sr.size.x - 2f) < 0.01f && Mathf.Abs(sr.size.y - 1f) < 0.01f;
+        }
+    }
+}

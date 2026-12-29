@@ -248,10 +248,13 @@ namespace UnityEngine
     public class SpriteRenderer : Component
     {
         // A sprite that is only a picture is a Sprite2D; one that an Animator plays is an AnimatedSprite2D.
-        internal static Godot.Node2D Find(Godot.Node n) => (n as Godot.Node2D is Godot.Sprite2D or Godot.AnimatedSprite2D ? (Godot.Node2D)n : null)
-            ?? (Godot.Node2D)n.GetChildren().OfType<Godot.Sprite2D>().FirstOrDefault() ?? n.GetChildren().OfType<Godot.AnimatedSprite2D>().FirstOrDefault();
-        Godot.Node2D Item => Find(gameObject.Node);
+        // A sliced or tiled sprite is a NinePatchRect.
+        static bool IsSprite(Godot.Node n) => n is Godot.Sprite2D or Godot.AnimatedSprite2D or Godot.NinePatchRect;
+        internal static Godot.CanvasItem Find(Godot.Node n) => IsSprite(n) ? (Godot.CanvasItem)n : (Godot.CanvasItem)n.GetChildren().OfType<Godot.Sprite2D>().FirstOrDefault()
+            ?? (Godot.CanvasItem)n.GetChildren().OfType<Godot.AnimatedSprite2D>().FirstOrDefault() ?? n.GetChildren().OfType<Godot.NinePatchRect>().FirstOrDefault();
+        Godot.CanvasItem Item => Find(gameObject.Node);
         Godot.Sprite2D Node => Item as Godot.Sprite2D;
+        Godot.NinePatchRect Patch => Item as Godot.NinePatchRect;
         public bool enabled { get => Item?.Visible ?? false; set { if (Item != null) Item.Visible = value; } }
         public Sprite sprite
         {
@@ -262,10 +265,12 @@ namespace UnityEngine
                     var tex = a.SpriteFrames?.HasAnimation(a.Animation) == true ? a.SpriteFrames.GetFrameTexture(a.Animation, a.Frame) : null;
                     return tex != null ? new Sprite { native = tex, name = tex.ResourceName } : null;
                 }
+                if (Patch?.Texture != null) return new Sprite { native = Patch.Texture, name = Patch.Texture.ResourceName };
                 return Node?.Texture != null ? new Sprite { native = Node.Texture, name = Node.Texture.ResourceName } : null;
             }
             set
             {
+                if (Patch != null) { Patch.Texture = value?.native; return; }
                 if (Node == null) return; // The frames of an animated sprite are the animation's business.
                 Node.Texture = value?.native;
                 if (value?.native != null)
@@ -276,6 +281,16 @@ namespace UnityEngine
         {
             get { var c = Item?.Modulate ?? Godot.Colors.White; return new Color(c.R, c.G, c.B, c.A); }
             set { if (Item != null) Item.Modulate = new Godot.Color(value.r, value.g, value.b, value.a); }
+        }
+        // Size of a sliced or tiled sprite in units; a plain sprite reports its texture size.
+        public Vector2 size
+        {
+            get
+            {
+                if (Patch != null) return new Vector2(Patch.Size.X, Patch.Size.Y) / Convert.PixelsPerUnit;
+                var t = sprite?.native; return t == null ? Vector2.zero : new Vector2(t.GetWidth(), t.GetHeight()) / Convert.PixelsPerUnit;
+            }
+            set { if (Patch != null) { Patch.Size = new Godot.Vector2(value.x, value.y) * Convert.PixelsPerUnit; } }
         }
         public bool flipX
         {
@@ -514,6 +529,7 @@ namespace UnityEngine.SceneManagement
             if (scene.root == null || !Godot.GodotObject.IsInstanceValid(scene.root) || UnityRuntime.Tree == null) return scene.root == null;
             var main = UnityRuntime.Tree.CurrentScene;
             if (scene.root == main) return true;
+            if (!scene.root.IsInsideTree() || scene.root.GetParent() != UnityRuntime.Tree.Root) return false;
             UnityRuntime.AdditiveRoots.Remove(scene.root);
             if (main != null) UnityRuntime.AdditiveRoots.Insert(0, main);
             UnityRuntime.Tree.CurrentScene = scene.root;
@@ -557,7 +573,7 @@ namespace UnityEngine.SceneManagement
                 var packed = Godot.ResourceLoader.Load<Godot.PackedScene>(path);
                 var inst = packed.Instantiate();
                 UnityRuntime.AdditiveRoots.Add(inst);
-                tree.Root.CallDeferred(Godot.Node.MethodName.AddChild, inst);
+                tree.Root.AddChild(inst); // Immediately, so SetActiveScene and Find work right after the load call.
             }
             tree.ProcessFrame += NotifyOnce(Describe(path), mode);
         }

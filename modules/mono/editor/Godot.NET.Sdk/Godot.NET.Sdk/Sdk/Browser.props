@@ -1,2 +1,10 @@
 <Project>
+  <!--
+    Trimming turns off reflection-based System.Text.Json serialization by default. Games commonly rely on it and the
+    game assembly is not trimmed, so keep it working unless the project says otherwise.
+    This must be set here (before the NuGet-provided ILLink targets run), because those default it to false.
+  -->
+  <PropertyGroup>
+    <JsonSerializerIsReflectionEnabledByDefault Condition=" '$(JsonSerializerIsReflectionEnabledByDefault)' == '' ">true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
 </Project>

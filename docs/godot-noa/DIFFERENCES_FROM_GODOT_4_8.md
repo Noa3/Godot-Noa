@@ -407,6 +407,29 @@ An eleventh tested bundle (#884; Linux PC suite 2668/2668, Unity import, auto ex
 - **C# web export.** The mono runtime is chosen per platform again (#823); the C# web export still needs a recheck on a real browser.
 - **Auto exposure.** Existing projects keep auto exposure off (#865); only new projects get the new default.
 
+## Merged on 2026-12-29 (test bundle 78)
+
+A twelfth tested bundle (#893; Linux PC suite 2675/2675, slim exports in Forward+, Mobile and Compatibility, particles, ray tracing shader cache, crash reports, MCP script tool, fog zones and 999 parallel-loading runs per setting checked on the PC; cloud mono build, JustAMCP and Unity tests, `template_release`, single compilation unit build, a `bblight=no` build with ray tracing and Windows MinGW builds with `d3d12=yes` also passed). Not tested on a real Windows machine.
+
+- **Particles.** Dead particles are no longer simulated, state and random sequence stay the same (#873, #877); the "living only" mode is documented in `PARTICLE_LIVING_ONLY.md`.
+- **Ray tracing (preview).** Shader pipelines are created up front and a variant that blocks a frame is logged (#872).
+- **Crash reports.** Faster symbol resolving, notes for files without symbols and a limit on kept reports (#876).
+- **MCP.** A tool that runs one named EditorScript; off by default, refuses paths with `../` (#878).
+- **Large worlds.** Fog zones and smoke clouds no longer jump when a FloatingOrigin shifts the world (#879).
+- **Loading.** Fixes for hangs and a crash in parallel scene loading. The setting stays **off by default**, also for new projects; a use-after-free in the loader is still open.
+- **Builds.** MinGW builds with `d3d12=yes` compile again (#880). The Forward+ GI shaders compile in a build without BBLight, so the slim 3D export in Forward+ no longer fails (#883).
+- **Unity import.** More Unity APIs (#881) and first script stubs (#882).
+
+## Merged on 2026-12-29 (test bundle 79)
+
+A thirteenth tested bundle (#900; Linux PC suite 2681/2681, the Unity import with the private test project, web templates and crash handler checked on the PC; cloud mono build, JustAMCP and Unity tests, `template_release`, single compilation unit build and a Windows MinGW build with `d3d12=yes` also passed). Not tested on a real Windows machine.
+
+- **Unity import.** Script stubs instead of left-out scripts, more Unity APIs and a more detailed import report (#882). A second UI document can still cover the menu's Start button; this is fixed in the next bundle.
+- **Export templates.** The .NET editor lists the web templates, including Web C# (#886).
+- **Crash reports.** The Linux crash handler no longer hangs after a heap abort (#887).
+- **Particles.** Corrected profile labels and a cheaper pack pass in "living only" mode (#888).
+- **UI Toolkit.** A use-after-free in `ListView` and `UIDocument` is fixed (#889).
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

@@ -30,6 +30,7 @@
 
 #include "ui_style.h"
 
+#include "core/io/dir_access.h"
 #include "core/string/string_name.h"
 
 namespace UITK {
@@ -188,6 +189,52 @@ String resolve_asset_path(const String &p_reference, const String &p_base_dir) {
 		base += "/";
 	}
 	return (base + ref).simplify_path();
+}
+
+static void _scan_resources(const String &p_dir, bool p_inside, HashMap<String, String> &r_found) {
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	const String root = p_dir.ends_with("/") ? p_dir : p_dir + "/";
+	for (const String &d : da->get_directories()) {
+		if (d.begins_with(".")) {
+			continue;
+		}
+		_scan_resources(root + d, p_inside || d == "Resources", r_found);
+	}
+	if (!p_inside) {
+		return;
+	}
+	for (String f : da->get_files()) {
+		if (f.ends_with(".import") || f.ends_with(".meta") || f.ends_with(".uid")) {
+			continue;
+		}
+		const String rel = (root + f).get_basename();
+		const int at = rel.find("/Resources/");
+		const String key = at >= 0 ? rel.substr(at + 11) : rel.get_file();
+		if (!r_found.has(key.to_lower())) {
+			r_found[key.to_lower()] = root + f;
+		}
+	}
+}
+
+String resolve_resource_name(const String &p_reference) {
+	static HashMap<String, String> found;
+	static bool scanned = false;
+	if (!scanned) {
+		scanned = true;
+		_scan_resources("res://", false, found);
+	}
+	String name = p_reference;
+	if (name.begins_with("resource://")) {
+		name = name.substr(11);
+	}
+	if (!name.get_extension().is_empty()) {
+		name = name.get_basename();
+	}
+	const String *hit = found.getptr(name.to_lower());
+	return hit ? *hit : String();
 }
 
 Vector<String> split_values(const String &p_value) {

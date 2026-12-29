@@ -42,6 +42,8 @@
 #include "../visual_element.h"
 #include "../visual_tree_asset.h"
 
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "scene/gui/button.h"
@@ -1358,6 +1360,26 @@ TEST_CASE("[UIToolkit][SceneTree] Picking metadata and matching rules") {
 	CHECK(String(Dictionary(rules[2])["source"]).ends_with(":2"));
 	memdelete(root);
 }
+TEST_CASE("[UIToolkit] resource() finds a file below any Resources folder") {
+	const String dir = "res://__resource_probe/Assets/Resources/UI";
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
+	if (da->make_dir_recursive(dir) != OK) {
+		return; // Read-only project folder.
+	}
+	{
+		Ref<FileAccess> f = FileAccess::open(dir + "/Backdrop.png", FileAccess::WRITE);
+		f->store_8(0);
+	}
+	CHECK(resolve_resource_name("resource://UI/Backdrop") == dir + "/Backdrop.png");
+	CHECK(resolve_resource_name("resource://ui/backdrop.png") == dir + "/Backdrop.png");
+	CHECK(resolve_resource_name("resource://UI/Missing").is_empty());
+	da->remove(dir + "/Backdrop.png");
+	da->remove("res://__resource_probe/Assets/Resources/UI");
+	da->remove("res://__resource_probe/Assets/Resources");
+	da->remove("res://__resource_probe/Assets");
+	da->remove("res://__resource_probe");
+}
+
 #endif // TOOLS_ENABLED
 
 } // namespace TestUIToolkit

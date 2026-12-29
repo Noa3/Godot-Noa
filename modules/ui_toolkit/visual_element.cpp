@@ -135,9 +135,13 @@ void VisualElement::_notification(int p_what) {
 void VisualElement::_style_changed(const UIComputedStyle &p_style) {
 	background_texture.unref();
 	sliced_box.unref();
-	if (!p_style.background_image.is_empty() && !p_style.background_image.begins_with("resource://")) {
-		if (ResourceLoader::exists(p_style.background_image)) {
-			background_texture = ResourceLoader::load(p_style.background_image);
+	if (!p_style.background_image.is_empty()) {
+		String image_path = p_style.background_image;
+		if (image_path.begins_with("resource://")) {
+			image_path = resolve_resource_name(image_path);
+		}
+		if (!image_path.is_empty() && ResourceLoader::exists(image_path)) {
+			background_texture = ResourceLoader::load(image_path);
 		} else {
 			WARN_PRINT(vformat("Background image '%s' not found.", p_style.background_image));
 		}

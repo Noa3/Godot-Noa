@@ -841,13 +841,23 @@ vec3 shade_local_surface(HitData h, MaterialResult m, vec3 N, vec3 V, bool p_is_
 	return lit;
 }
 
+// Cosine weighted direction in the hemisphere around p_axis.
+vec3 rt_transmission_hemisphere_direction(vec3 p_axis, vec2 u) {
+	float r = sqrt(u.x);
+	float phi = 6.28318530718 * u.y;
+	vec3 up = abs(p_axis.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+	vec3 t = normalize(cross(up, p_axis));
+	vec3 b = cross(p_axis, t);
+	return normalize(t * (r * cos(phi)) + b * (r * sin(phi)) + p_axis * sqrt(max(1.0 - u.x, 0.0)));
+}
+
 bool sample_surface_continuation(HitData h, MaterialResult m, vec3 N, vec3 V, inout PathState ps) {
 	if (surface_is_unshaded(h.geometry_idx)) {
 		return false;
 	}
 	uint total_bounces = get_total_bounces(ps.packed_bounces_flags);
 	uint diffuse_bounces = get_diffuse_bounces(ps.packed_bounces_flags);
-	if (total_bounces >= RT_GET_MAX_BOUNCES() || diffuse_bounces >= MAX_DIFFUSE_BOUNCES) {
+	if (total_bounces >= RT_GET_MAX_BOUNCES() || diffuse_bounces >= min(uint(get_rt_param(RT_PARAM_MAX_DIFFUSE_BOUNCES)), MAX_DIFFUSE_BOUNCES_LIMIT)) {
 		return false;
 	}
 
@@ -903,6 +913,33 @@ bool sample_surface_continuation(HitData h, MaterialResult m, vec3 N, vec3 V, in
 	vec3 diffuse_reflectance = baseColorToDiffuseReflectance(material.baseColor, material.metalness);
 	float specular_lum = luminance(specular_f0);
 	float diffuse_lum = luminance(diffuse_reflectance);
+
+	// Diffuse transmission of indirect light (sky, bounced light) through a backlit or transmissive thin surface (leaf,
+	// grass, cloth, paper), tinted by its albedo. Direct lights get the same through the BACKLIGHT / transmittance terms of
+	// the BRDF; without this the underside of a leaf only sees what is behind it, not the light on its other side. The
+	// transmitted ray leaves cosine distributed into the hemisphere the camera ray did not come from. Off by default.
+	if (get_rt_param(RT_PARAM_DIFFUSE_TRANSMISSION) > 0.5 && !material.transmittanceSkin) {
+		vec3 transmission = material.baseColor * (1.0 - material.metalness) * max(material.backlight, vec3(0.0));
+		if (material.transmittanceColor.a > 0.0) {
+			// Thin sheet (thickness 0) and the average of the directional facing term over the back hemisphere.
+			transmission += lights_transmittance_profile(material, 0.0) * clamp(material.transmittanceBoost + 0.667, 0.0, 1.0) * material.baseColor * (1.0 - material.metalness);
+		}
+		float transmission_lum = luminance(min(transmission, vec3(1.0)));
+		if (transmission_lum > 1e-4) {
+			float transmit_probability = clamp(transmission_lum / (transmission_lum + diffuse_lum + specular_lum), 0.0, 0.5);
+			if (rand(ps.rng_state) < transmit_probability) {
+				// The side the camera ray arrived on; the continuation leaves on the other one.
+				vec3 side = dot(h.geometry_normal, V) >= 0.0 ? h.geometry_normal : -h.geometry_normal;
+				vec3 t_dir = rt_transmission_hemisphere_direction(-side, rand2(ps.rng_state));
+				ps.throughput *= min(transmission, vec3(1.0)) / transmit_probability;
+				ps.packed_bounces_flags = inc_diffuse_bounce(ps.packed_bounces_flags) | LAST_BOUNCE_DIFFUSE_FLAG | NON_SINGULAR_PATH_FLAG;
+				ps.offset_normal = -side;
+				ps.next_ray_dir = t_dir;
+				return true;
+			}
+			ps.throughput /= (1.0 - transmit_probability);
+		}
+	}
 
 	int brdf_type;
 	if (diffuse_lum < 0.0001) {

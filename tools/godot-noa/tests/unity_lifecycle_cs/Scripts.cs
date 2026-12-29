@@ -4,7 +4,7 @@ using UnityEngine;
 // Scripts that do what real third-party packages do in Awake and OnEnable while a scene is still being built.
 public static class Log
 {
-    public static int enabledCount, awakeCount, throwerNormalAwake, persistTicks, cloneCount, afterSurvivor;
+    public static int audioReads, enabledCount, awakeCount, throwerNormalAwake, persistTicks, cloneCount, afterSurvivor;
     public static string last = "";
 }
 
@@ -96,5 +96,21 @@ public class LightFlicker : MonoBehaviour
         if (l == null) { Log.last = "no Light2D"; return; }
         l.intensity = 0.5f;
         Log.last = "light ok";
+    }
+}
+
+public class AudioUser : MonoBehaviour
+{
+    AudioSource src;
+    void Start() { src = GetComponent<AudioSource>(); StartCoroutine(Loop()); }
+    System.Collections.IEnumerator Loop()
+    {
+        while (true)
+        {
+            Log.audioReads += src != null ? 1 : 0;
+            float v = src.volume;            // after the object was destroyed this must not throw
+            bool p = src.isPlaying;
+            yield return null;
+        }
     }
 }

@@ -55,6 +55,8 @@ namespace UnityEngine
                     PurgeGone();
                     Time.InternalBeginFrame((float)delta);
                     Input.InternalTick((float)delta);
+                    // A pending object can be freed before the scene exists (scene changes while loading in a row).
+                    pendingAdds.RemoveAll(p => !Godot.GodotObject.IsInstanceValid(p));
                     foreach (var p in pendingAdds) if (Tree.CurrentScene != null) Tree.CurrentScene.AddChild(p);
                     pendingAdds.RemoveAll(p => p.GetParent() != null);
                     for (int i = delayed.Count - 1; i >= 0; i--)

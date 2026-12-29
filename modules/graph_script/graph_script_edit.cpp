@@ -741,6 +741,11 @@ bool GraphScriptEdit::plan_disconnect(const String &p_source, const GraphScriptF
 			}
 		}
 	}
+	if (type.is_empty() && port.type_is_inferred) {
+		// `var x := a * 2.0` has the type of what is written there; another type would change
+		// the variable.
+		type = get_expression_type(p_source, port.range);
+	}
 	Vector<String> candidates;
 	const String typed = GraphScriptNodes::get_placeholder(type);
 	if (!type.is_empty() && typed != "null") {

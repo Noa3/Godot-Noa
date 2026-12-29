@@ -1113,6 +1113,13 @@ TEST_CASE("[GraphScriptEdit] the input of an inferred variable takes the type of
 	CHECK(scaled->type.is_empty());
 	CHECK(scaled->type_is_inferred);
 	CHECK(GraphScriptEdit::get_expression_type(source, scaled->range) == "float");
+	// Taking the value away keeps the type of the variable: 0.0, not 0.
+	GraphScriptChange change;
+	String error;
+	String new_source;
+	REQUIRE(GraphScriptEdit::plan_disconnect(source, *func, find_node(*func, "var scaled")->id, 1, change, error));
+	REQUIRE(GraphScriptEdit::check_change(source, change, new_source, error));
+	CHECK(lines_of(new_source)[5] == "\tvar scaled := 0.0");
 	// Also inside a loop.
 	const GraphScriptPort *inner = value_port("var inner");
 	REQUIRE(inner != nullptr);

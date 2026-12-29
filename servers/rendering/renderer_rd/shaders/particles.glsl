@@ -126,6 +126,14 @@ layout(set = 1, binding = 1, std430) restrict buffer Particles {
 }
 particles;
 
+// Godot-Noa: a copy of the flags word of every slot in a dense array (4 bytes per slot instead of one word in a
+// 112 byte record). Dead slots are the common case in large systems, and testing them here costs a fraction of the
+// memory traffic. Every path that changes the flags word of a slot writes it back here too.
+layout(set = 1, binding = 4, std430) restrict buffer SlotFlags {
+	uint data[];
+}
+slot_flags;
+
 #define EMISSION_FLAG_HAS_POSITION 1
 #define EMISSION_FLAG_HAS_ROTATION_SCALE 2
 #define EMISSION_FLAG_HAS_VELOCITY 4
@@ -335,7 +343,7 @@ void main() {
 	// Godot-Noa: a dead slot that does not restart, with nothing else asked of it, has nothing to read or write:
 	// the code below would only store the values it already holds. Skipping it keeps the state (and so the random
 	// sequence and the emission) exactly as it was and saves the memory traffic of every dead slot.
-	if (params.shift_only == 0u && !params.clear && !params.trail_pass && !params.sub_emitter_mode && !restart_hit && params.world_shift == vec3(0.0) && (particles.data[particle].flags & (PARTICLE_FLAG_ACTIVE | PARTICLE_FLAG_STARTED | PARTICLE_FLAG_TRAILED)) == uint(0)) {
+	if (params.shift_only == 0u && !params.clear && !params.trail_pass && !params.sub_emitter_mode && !restart_hit && params.world_shift == vec3(0.0) && (slot_flags.data[particle] & (PARTICLE_FLAG_ACTIVE | PARTICLE_FLAG_STARTED | PARTICLE_FLAG_TRAILED)) == uint(0)) {
 		return;
 	}
 
@@ -390,11 +398,13 @@ void main() {
 		if (!bool(particles.data[src_idx].flags & PARTICLE_FLAG_ACTIVE)) {
 			// Disable the entire trail if the parent is no longer active.
 			PARTICLE.flags = 0;
+			slot_flags.data[particle] = 0u;
 			return;
 		}
 		if (bool(PARTICLE.flags & PARTICLE_FLAG_TRAILED) && ((PARTICLE.flags >> PARTICLE_FRAME_SHIFT) == (FRAME.frame & PARTICLE_FRAME_MASK))) { //check this is trailed and see if it should start now
 			// we just assume that this is the first frame of the particle, the rest is deterministic
 			PARTICLE.flags = PARTICLE_FLAG_ACTIVE | (particles.data[src_idx].flags & (PARTICLE_FRAME_MASK << PARTICLE_FRAME_SHIFT));
+			slot_flags.data[particle] = PARTICLE.flags;
 			return; //- this appears like it should be correct, but it seems not to be.. wonder why.
 		}
 
@@ -710,4 +720,5 @@ void main() {
 	if (particle_active) {
 		PARTICLE.flags |= PARTICLE_FLAG_ACTIVE;
 	}
+	slot_flags.data[particle] = PARTICLE.flags;
 }

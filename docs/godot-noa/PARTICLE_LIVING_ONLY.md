@@ -44,8 +44,16 @@ With `--gpu-profile`, systems of 16,384 slots or more get their own lines ("simu
 
 The count pass also leaves the living bits of every workgroup in the block buffer, so the fill pass does not read the flags of all slots a second time (4 bytes out of a 112 byte record, which costs a whole cache line each on a GPU with little memory bandwidth). PC numbers of the iGPU (AMD, 1,000,000 slots, 7 % alive): simulate 9.6 ms, copy 9.6 ms (all slots) against pack 3.4 ms (living only).
 
+## Dense slot flags
+
+Both the early-out above and the count pass of the living-only draw only need to know whether a slot is alive, but they read that bit out of the 112 byte record of the slot, which costs a cache line per slot. Each system now keeps a second buffer with one 32-bit word per slot, a copy of the flags word (4 bytes per slot, 3.5 % more particle memory). The process shader stores the final flags word of a slot back to it on every path that can change the flags: the normal end of the shader, the two early returns of the trail pass, and the clear. The early-out and `compact_gather` in `particles_copy.glsl` read the dense copy, so sixteen slots share a cache line. The buffer is created and freed together with the particle buffer and starts all dead.
+
+`sim_skip_check.py` now also renders trail, restart (restart, emitting off and on) and clear (restart, change of the amount, which re-creates the buffers) scenes of `tests/particles_bench` (`--case=flags`) for two builds: 0 pixels differ against the build without the dense array. The sub-emitter scene is not pixel-deterministic (the slot order depends on atomic operations), so the script prints the difference between two runs of one build next to the difference between the builds. The same cloud run: 16, 18 and 19 pixels at frame 60, 56, 49 and 47 at frame 120.
+
+About `rendering/particles/draw_living_only/min_amount`: on an RTX 5090 with 200 systems of 2,000 slots, all alive, the default of 4096 gave 0.51 to 0.66 ms per frame and 1024 gave 0.93 to 2.21 ms, so a lower value can cost more with many small systems whose particles are all alive. The default stays at 4096.
+
 ## What is not done
 
 - No compaction for the view-depth and lifetime orders, billboard alignments and trails: they need other index arrangements.
-- The simulation still visits every slot. A dead slot now costs one read of its flags (4 bytes of a 112 byte record) and the restart arithmetic. Dispatching only the living range is not possible in general: which slots live depends on the phase and the randomness.
+- The simulation still visits every slot. A dead slot now costs one read of its dense flags word (4 bytes) and the restart arithmetic. Dispatching only the living range is not possible in general: which slots live depends on the phase and the randomness.
 - Small systems and systems with motion vectors still write a degenerate instance record for every dead slot in the copy pass.

@@ -198,6 +198,7 @@ private:
 		RID trail_bind_pose_uniform_set;
 
 		RID particle_buffer;
+		RID slot_flags_buffer; // Godot-Noa: the flags word of every slot, 4 bytes per slot (see particles.glsl).
 		RID particle_instance_buffer;
 		RID frame_params_buffer;
 

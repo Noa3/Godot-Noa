@@ -3014,6 +3014,11 @@
 		<member name="rendering/anti_aliasing/screen_space_roughness_limiter/limit" type="float" setter="" getter="" default="0.18">
 			[b]Note:[/b] This property is only read when the project starts. To control the screen-space roughness limiter at runtime, call [method RenderingServer.screen_space_roughness_limiter_set_active] instead.
 		</member>
+		<member name="rendering/camera/auto_exposure/measure_whole_picture" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the automatic exposure of [CameraAttributesPractical] measures the whole picture. Without it the Forward+ renderer reduces the picture in steps of 8 pixels and drops the remainder at every step, so only a part of the picture is measured (at 1280×720 about 80 % of the width and 71 % of the height, at 1920×1080 about 80 % and 95 %). Pictures that were rendered at a lower size, for example with a resolution scale below 1, then come out darker or brighter than at full size. With this setting the sizes are rounded up and every block counts with the number of pixels it covers. The Mobile renderer already measures the whole picture.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
+		</member>
 		<member name="rendering/camera/depth_of_field/depth_of_field_bokeh_quality" type="int" setter="" getter="" default="1">
 			Sets the quality of the depth of field effect. Higher quality takes more samples, which is slower but looks smoother.
 		</member>

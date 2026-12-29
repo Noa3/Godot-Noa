@@ -40,7 +40,9 @@ The shader now answers "does this slot restart in this step?" first, from the fr
 
 Slots that restart (a slot restarts once per lifetime) and living slots still run the full shader, because their code is the user's.
 
-With `--gpu-profile`, systems of 16,384 slots or more get their own lines ("simulate", "pack living slots" or "copy to instances") so the cost of one big system can be split.
+With `--gpu-profile`, systems of 16,384 slots or more get their own lines ("simulate", "pack living slots" or "copy to instances") so the cost of one big system can be split. A timestamp names the section that follows it, so the "simulate" line is the simulate pass and the next line the pack or copy pass; "Update GPUParticles" is what is left around them.
+
+The count pass also leaves the living bits of every workgroup in the block buffer, so the fill pass does not read the flags of all slots a second time (4 bytes out of a 112 byte record, which costs a whole cache line each on a GPU with little memory bandwidth). PC numbers of the iGPU (AMD, 1,000,000 slots, 7 % alive): simulate 9.6 ms, copy 9.6 ms (all slots) against pack 3.4 ms (living only).
 
 ## What is not done
 

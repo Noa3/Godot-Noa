@@ -149,6 +149,18 @@ In der Werkzeugleiste öffnet **New** zwei Dialoge, **Function...** und **Variab
 - Der Name muss frei sein (Funktionen und Member). Passt der Startwert nicht zum Typ, oder sind die Parameter ungültig, bleibt der Dialog offen und zeigt die Meldung. Das Skript wird in dem Fall nicht verändert.
 - `check_change` lässt dabei genau **eine** neue Funktion oder **ein** neues Member zu (`ADDITION_FUNCTION`, `ADDITION_MEMBER`, mit dem Namen); alles andere muss wie vorher bleiben.
 
+## Statements an Zweiganfang und `else`/`elif` aus dem Graphen
+
+Zieht man einen Ablaufdraht aus einem Ausgang ins Leere, öffnet sich das Hinzufügen-Menü, und die neue Anweisung kommt dorthin, wohin der Ausgang führt:
+
+- **Next / Done:** direkt hinter die Anweisung (bei Schleifen und `if` hinter den ganzen Block).
+- **Start der Funktion:** vor die erste Anweisung.
+- **True / False / Loop Body:** vor die erste Anweisung dieses Zweigs. Besteht der Zweig nur aus `pass`, ersetzt die neue Anweisung das `pass`.
+- **False eines `if` oder `elif` ohne `else`:** legt das `else:` hinter dem `if` an und setzt die gewählte Anweisung hinein. Im Menü steht dort zusätzlich **Else If**, das stattdessen einen `elif true:`-Zweig anlegt (die Bedingung ändert man mit "Edit Code").
+- Führt False in einen `elif`, wird abgelehnt: die Anweisung gehört dann in einen der Zweige dort. Das `else` am Ende einer Kette legt man am False-Ausgang des letzten `elif` an.
+
+Alles ist wie sonst eine einzelne, vorher geprüfte Textänderung (`GraphScriptEdit::plan_insert_at_output`).
+
 ## Geerbte Methoden und Methoden von `class_name`-Skripten im Hinzufügen-Menü
 
 - **Hinzufügen...** zeigt jetzt auch, was das Skript erbt: die Funktionen und Variablen der Skripte, die es mit `extends` erweitert (Ordner "Inherited/Klasse"), und die Methoden und Properties der Engine-Klasse am Ende der Kette, ohne Vorsatz (`queue_free()`, `add_child(...)`, `position = Vector3.ZERO`). Häufige Aufrufe stehen oben unter "Common".

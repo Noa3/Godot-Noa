@@ -1825,6 +1825,20 @@ void SceneShaderRaytracing::_join_lane_for_shutdown() {
 	if (to_be_built) {
 		to_be_built->abort_requested.set();
 		if (to_be_built->worker_id != WorkerThreadPool::INVALID_TASK_ID && WorkerThreadPool::get_singleton()) {
+			// A single driver call that builds the ray tracing pipeline can run for minutes and cannot be interrupted, so
+			// closing the game right after switching ray tracing on gave a dead window (5 min 22 s measured). Wait for the
+			// limit, then end the process: everything the game keeps has been saved before the servers are freed.
+			const double wait_limit = GLOBAL_GET("rendering/pathtracing/shutdown_wait_seconds");
+			const uint64_t start = OS::get_singleton()->get_ticks_msec();
+			while (wait_limit > 0.0 && !WorkerThreadPool::get_singleton()->is_task_completed(to_be_built->worker_id)) {
+				if (double(OS::get_singleton()->get_ticks_msec() - start) / 1000.0 > wait_limit) {
+					print_line(vformat("Ray tracing: a shader compile did not finish within %s s of shutting down; ending the process.", rtos(wait_limit)));
+					fflush(stdout);
+					fflush(stderr);
+					_Exit(0);
+				}
+				OS::get_singleton()->delay_usec(5000);
+			}
 			WorkerThreadPool::get_singleton()->wait_for_task_completion(to_be_built->worker_id);
 		}
 		if (to_be_built->new_pipeline.is_valid()) {

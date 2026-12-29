@@ -1426,17 +1426,25 @@ Variant UnitySceneConverter::_resolve_field_value(const Variant &p_value, const 
 			Node3D *target = nullptr;
 			String type;
 			int64_t comp_id = 0;
-			if (_find_object(id, target, type, comp_id) && target && p_owner && _same_tree(p_owner, target)) {
+			const bool found = _find_object(id, target, type, comp_id) && target;
+			if (found && p_owner && _same_tree(p_owner, target)) {
 				ref["__ref"] = "scene";
 				ref["path"] = String(p_owner->get_path_to(target));
 				ref["type"] = type;
 				ref["id"] = comp_id;
+			} else if (found) {
+				// The object exists but hangs in another tree than the script (not attached yet, or in another prefab).
+				UnityImportReport::count("script:field reference to an object outside this prefab or scene (" + type + ")");
+				_warn("A script field refers to an object outside its own prefab or scene (fileID " + itos(id) + ", " + type + ").");
 			} else {
-				if (target && p_owner && !_same_tree(p_owner, target)) {
-					UnityImportReport::count("script:field reference to an object outside this prefab or scene");
+				// Grouped by the Unity class of the document, so a component type that is never registered shows up by name.
+				const UnityYAML::Document *missing = _doc(id);
+				String what = "no such object in " + path.get_file();
+				if (missing) {
+					what = missing->stripped ? String("stripped placeholder") : String("Unity class ") + itos(missing->class_id) + " " + (missing->type_name.is_empty() ? class_name_for(missing->class_id) : missing->type_name);
 				}
-				_warn("A script field refers to an object that was not converted (fileID " + itos(id) + ").");
-				UnityImportReport::count("script:field reference to a missing object");
+				UnityImportReport::count("script:field reference to a missing object (" + what + ")");
+				_warn("A script field refers to an object that was not converted (fileID " + itos(id) + ", " + what + ").");
 			}
 		}
 		return ref;

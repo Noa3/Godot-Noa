@@ -1686,7 +1686,8 @@ void EditorProperty::menu_option(int p_option) {
 				EditorNode::get_singleton()->show_warning(error, TTR("Apply to Prefab"));
 				break;
 			}
-			EditorToaster::get_singleton()->popup_str(vformat(TTR("Applied '%s' to the prefab '%s'."), property, node->get_scene_file_path().get_file()), EditorToaster::SEVERITY_INFO);
+			NodePath applied_path;
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("Applied '%s' to the prefab '%s'."), property, PrefabOverrideSupport::get_source_scene(node, applied_path).get_file()), EditorToaster::SEVERITY_INFO);
 			update_property();
 		} break;
 		case MENU_OPEN_DOCUMENTATION: {

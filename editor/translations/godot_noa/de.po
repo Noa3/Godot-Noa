@@ -6658,6 +6658,38 @@ msgstr "Als Eingang verwenden"
 msgid "Use as Input (%s)"
 msgstr "Als Eingang verwenden (%s)"
 
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "This node does not belong to a prefab."
+msgstr "Dieser Node gehört zu keinem Prefab."
+
+#: editor/inspector/prefab_override_support.cpp
+msgid "The node '%s' does not exist in the prefab '%s' (anymore)."
+msgstr "Der Node '%s' existiert im Prefab '%s' nicht (mehr)."
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "Open the prefab in its own tab."
+msgstr "Öffnet das Prefab in einem eigenen Tab."
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "Show the prefab file in the Project window."
+msgstr "Zeigt die Prefab-Datei im Project-Fenster."
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "List the changes of this instance. Apply them to the prefab or revert them."
+msgstr "Listet die Änderungen dieser Instanz auf. Auf das Prefab anwenden oder zurücksetzen."
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "Select the root of the instance to see its overrides."
+msgstr "Wähle die Wurzel der Instanz, um ihre Overrides zu sehen."
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "Overrides..."
+msgstr "Overrides..."
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "Prefab"
+msgstr "Prefab"
 #: modules/graph_script/editor/graph_script_view.cpp
 msgid "Breakpoint"
 msgstr "Breakpoint"
@@ -6668,11 +6700,11 @@ msgstr "C#-Projekte lassen sich nur mit ausgeschalteter „Thread Support“ und
 
 #: editor/gui/noa_layout_menu.cpp
 msgid "Delete Layout..."
-msgstr "Layout löschen..."
+msgstr ""
 
 #: editor/gui/noa_layout_menu.cpp
 msgid "Editor Layout"
-msgstr "Editor-Layout"
+msgstr ""
 
 #: platform/web/export/export_plugin.cpp
 msgid "Exporting to Web when using C#/.NET is experimental. It requires the .NET 'wasm-tools' workload (dotnet workload install wasm-tools)."
@@ -6680,7 +6712,7 @@ msgstr "Der Web-Export mit C#/.NET ist experimentell. Er benötigt die .NET-Work
 
 #: editor/gui/noa_layout_menu.cpp
 msgid "Save Layout..."
-msgstr "Layout speichern..."
+msgstr ""
 
 #: modules/graph_script/editor/graph_script_view.cpp
 msgid "Set or remove a breakpoint on the line of the selected node. While the game is stopped there, the node is lit up."

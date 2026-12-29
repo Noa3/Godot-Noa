@@ -797,7 +797,9 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 	}
 	layer_node->set_modulate(UnityYAML::to_color(p_tm.data.get("m_Color", Variant())));
 	if (rule_tiles) {
-		p_ctx.host->warn("Rule tiles on a Tilemap: the sprites chosen at save time were converted, the rules are not attached.");
+		UnityImportReport::count("converted:Rule Tile cells (the sprites Unity chose at save time are baked in; the map looks as in Unity)");
+		UnityImportReport::count("warning:Rule Tile rules are not attached: tiles painted at runtime are not re-resolved");
+		p_ctx.host->warn("Rule tiles on a Tilemap: the sprites chosen at save time were converted, so the map looks as in Unity; the rules are not attached, so cells changed at runtime are not re-resolved.");
 	}
 	UnityImportReport::count("tilemap:tiles", placed);
 	return layer_node;

@@ -374,6 +374,17 @@ An eighth tested bundle (#852; Linux PC suite 2652/2652, default look identical 
 - **Web export.** A project without C# can be exported to the web from the .NET editor (#825).
 - **Build.** The generated shader headers are rebuilt when any nested include changes (#824); three glue functions return `Error` as a 32-bit int, as C# expects (#822).
 
+## Merged on 2026-12-29 (test bundle 73)
+
+A ninth tested bundle (#868; Linux PC suite 2655/2655, default look, ray tracing check scripts, C# web export, the Layout button, prefab apply and bar, visual graph debugging, BBLight test output and the German texts checked on the PC; cloud mono suite 2659/2660 with only the container's IPv6 lookup case failing, GraphScript tests 65/65). The visual script type inference (#833) is covered by unit tests only. DLSS Ray Reconstruction stays off by default: it gave a black picture on the PC, the remaining DLSS work concerns the package.
+
+- **Web export with C#.** C# projects can be exported to the web (Mono WebAssembly; #823, first head; the template manager lists the C# web templates, #831). Newer commits on #823 are not in master yet.
+- **Ray tracing and path tracing (preview).** `MODEL_MATRIX` of merged MultiMesh instances reaches custom shaders (#832); a merged MultiMesh of meshes without attributes no longer reads and writes one buffer in the same dispatch (#834).
+- **Editor.** A Layout dropdown at the top right in the Unity UI mode (#835); Unity-style prefab bar in the Inspector (#838); Apply to Prefab for children of an instance (#837).
+- **Visual script.** The node where the debugger stopped lights up and there is a Breakpoint button (#836); inferred variable types filter the suggestions of the input menu (#833).
+- **DLSS package.** Ray Reconstruction dump and NVIDIA-style matrices, switchable candidates, off by default (#830).
+- **Tests and texts.** `tests/bblight` no longer depends on GPU speed (#829); German texts of rounds 5 and of builds 72 and 73 (#828, #839).
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

@@ -760,11 +760,18 @@
 		<member name="debug/gdscript/warnings/unused_variable" type="int" setter="" getter="" default="1">
 			When set to [b]Warn[/b] or [b]Error[/b], produces a warning or an error respectively when a local variable is unused.
 		</member>
+		<member name="debug/settings/crash_handler/max_reports" type="int" setter="" getter="" default="20">
+			How many crash report files are kept in the report folder. Older ones are deleted when the game starts. See [member debug/settings/crash_handler/write_report].
+		</member>
 		<member name="debug/settings/crash_handler/message" type="String" setter="" getter="" default="&quot;Please include this when reporting the bug to the project developer.&quot;">
 			Message to be displayed before the backtrace when the engine crashes. By default, this message is only used in exported projects due to the editor-only override applied to this setting.
 		</member>
 		<member name="debug/settings/crash_handler/message.editor" type="String" setter="" getter="" default="&quot;Please include this when reporting the bug on: https://github.com/godotengine/godot/issues&quot;">
 			Editor-only override for [member debug/settings/crash_handler/message]. Does not affect exported projects in debug or release mode.
+		</member>
+		<member name="debug/settings/crash_handler/write_report" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], a crash on Linux or Windows writes a text report to the folder [code]user://crash_reports/[/code] (the editor uses [code]crash_reports/[/code] in its data folder). The report holds the engine version, the system and GPU, a C++ backtrace as [code]module+offset[/code], the loaded modules, the script stack and the last log lines. User names in paths are replaced. Nothing is sent anywhere. To get function names from the backtrace later, keep the symbol file of the build and use [code]tools/godot-noa/resolve_crash_report.py[/code].
+			[b]Note:[/b] The [code]--disable-crash-handler[/code] command line argument turns this off as well. [method OS.crash] can be used to try it.
 		</member>
 		<member name="debug/settings/gdscript/always_track_call_stacks" type="bool" setter="" getter="" default="false">
 			Whether GDScript call stacks will be tracked in release builds, thus allowing [method Engine.capture_script_backtraces] to function.

@@ -1909,6 +1909,9 @@ ProjectSettings::ProjectSettings() {
 			String("Please include this when reporting the bug to the project developer."));
 	GLOBAL_DEF("debug/settings/crash_handler/message.editor",
 			String("Please include this when reporting the bug on: https://github.com/godotengine/godot/issues"));
+	// Local crash report file, see core/os/crash_report.h. Nothing is sent anywhere.
+	GLOBAL_DEF("debug/settings/crash_handler/write_report", true);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "debug/settings/crash_handler/max_reports", PROPERTY_HINT_RANGE, "1,200,1"), 20);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/occlusion_culling/bvh_build_quality", PROPERTY_HINT_ENUM, "Low,Medium,High"), 1);
 	GLOBAL_DEF_RST("rendering/occlusion_culling/jitter_projection", true);
 

@@ -90,6 +90,9 @@ private:
 		Semaphore done_semaphore; // For user threads awaiting.
 		bool completed : 1;
 		bool pending_notify_yield_over : 1;
+		// Set by `notify_yield_over()` for a task that is yielding. Kept per task (and not per thread), so a task
+		// nested on the same thread (run while this one waits) cannot take the notification meant for it.
+		bool yield_is_over : 1;
 		bool is_pump_task : 1;
 		Group *group = nullptr;
 		SelfList<Task> task_elem;
@@ -103,6 +106,7 @@ private:
 		Task() :
 				completed(false),
 				pending_notify_yield_over(false),
+				yield_is_over(false),
 				is_pump_task(false),
 				task_elem(this) {}
 	};
@@ -124,7 +128,6 @@ private:
 		uint32_t index = 0;
 		Thread thread;
 		bool signaled : 1;
-		bool yield_is_over : 1;
 		bool pre_exited_languages : 1;
 		bool exited_languages : 1;
 		bool has_pump_task : 1; // Threads can only have one pump task.
@@ -135,7 +138,6 @@ private:
 
 		ThreadData() :
 				signaled(false),
-				yield_is_over(false),
 				pre_exited_languages(false),
 				exited_languages(false),
 				has_pump_task(false) {}
@@ -303,6 +305,11 @@ public:
 	static uint32_t thread_enter_unlock_allowance_zone(const SafeBinaryMutex<Tag> &p_mutex) { return UINT32_MAX; }
 	static void thread_exit_unlock_allowance_zone(uint32_t p_zone_id) {}
 #endif
+
+	// Sleeps like `OS::delay_usec()`, but lets go of the locks the calling thread registered with
+	// `thread_enter_unlock_allowance_zone()` while it sleeps. Use it instead of a plain sleep when polling
+	// for work another thread does, so that thread cannot get stuck on a lock this thread holds.
+	static void thread_sleep_unlocking_allowance_zones(uint32_t p_usec);
 
 	void init(int p_thread_count = -1, float p_low_priority_task_ratio = 0.3);
 	void exit_languages_threads();

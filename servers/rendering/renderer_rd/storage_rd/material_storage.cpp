@@ -49,6 +49,13 @@
 
 using namespace RendererRD;
 
+// Defined below with the other UBO helpers.
+static void _fill_std140_variant_ubo_value(ShaderLanguage::DataType type, int p_array_size, const Variant &value, uint8_t *data, bool p_linear_color);
+
+void MaterialStorage::fill_std140_variant_ubo_value(ShaderLanguage::DataType p_type, int p_array_size, const Variant &p_value, uint8_t *r_data, bool p_linear_color) {
+	_fill_std140_variant_ubo_value(p_type, p_array_size, p_value, r_data, p_linear_color);
+}
+
 ///////////////////////////////////////////////////////////////////////////
 // UBI helper functions
 

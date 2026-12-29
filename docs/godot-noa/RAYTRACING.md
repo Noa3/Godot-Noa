@@ -117,6 +117,11 @@ geht verloren (gemessen: 16 % der richtigen Helligkeit bei 1 spp). Mit der Einst
 kurze Historie (etwa 6 Frames) und begrenzt die lange auf deren 5x5-Nachbarschaft. Das Bild wird dadurch dort heller
 (richtig), deshalb ist sie für bestehende Projekte aus. Kosten: zwei Texturen RGBA16F (16 Byte je Pixel, bei 1080p
 rund 33 MB) und 25 zusätzliche Texturzugriffe im Temporal-Durchlauf, nur wenn die Historie lang genug ist.
+Gemessen auf der RTX 5090 (Anteil der Helligkeit an der langen Akkumulation ohne Denoiser, Einstellung aus / an):
+1 spp 16,3 % / 94,3 %, 4 spp 39,2 % / 99,1 %, 16 spp 90,5 % / 99,5 %. Abgeschaltetes Licht ist nach 31 Frames (aus) bzw.
+15 Frames (an) unter 10 %. Ganzes Bild bei 1 spp: 1080p 0,88 auf 0,99 ms, 4K 3,66 auf 4,01 ms; Speicher +34 MB bzw.
++128 MB. Bewegung: der Schattenschweif hinter einer Kugel ist etwas länger und weicher, ein Geisterbild des Objekts gibt
+es nicht. Mit ausgeschalteter Einstellung ist das Bild gleich wie vorher.
 Prüfskripte: `raytracing_denoise_dark_check.gd` (Helligkeit gegen lange Akkumulation bei 1, 4, 16 spp) und
 `raytracing_denoise_fade_check.gd` (wie schnell abgeschaltetes Licht verschwindet).
 

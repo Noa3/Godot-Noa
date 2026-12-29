@@ -69,14 +69,15 @@ func _initialize() -> void:
 	we.environment = _env
 	root.add_child(we)
 	_cam = Camera3D.new()
-	_cam.position = Vector3(0, 1.5, 2.8)
-	_cam.look_at(Vector3(0, 1.5, -3.0))
 	_cam.fov = 70.0
 	root.add_child(_cam)
+	# _initialize runs before the root is in the tree, so look_at() would log "Node not inside tree".
+	_cam.look_at_from_position(Vector3(0, 1.5, 2.8), Vector3(0, 1.5, -3.0))
 	_apply_case()
 	RenderingServer.set_raytracing_mode(2)
 
 func _apply_case() -> void:
+	_ready_frames = 0
 	var c: Dictionary = CASES[_case]
 	_env.pathtracing_denoiser = c["denoiser"]
 	_env.pathtracing_samples_per_pixel = c["spp"]
@@ -99,8 +100,24 @@ func _patch_mean(img: Image) -> float:
 			n += 1
 	return total / float(n)
 
+# True while shaders are still compiling or the raster fallback is shown instead of the path traced picture. Every case
+# (a new denoiser or sample count builds a new shader variant) starts counting only when this is false for 10 frames.
+var _ready_frames := 0
+
+func _is_ready() -> bool:
+	if RenderingServer.get_rendering_not_ready_reasons() != 0 or RenderingServer.get_raytracing_pending_shader_count() != 0:
+		_ready_frames = 0
+	else:
+		_ready_frames += 1
+	return _ready_frames >= 10
+
 func _process(_d: float) -> bool:
 	var c: Dictionary = CASES[_case]
+	if not _is_ready():
+		_frame = 0
+		_sum = 0.0
+		_count = 0
+		return false
 	_frame += 1
 	if _frame > int(c["settle"]):
 		_sum += _patch_mean(root.get_texture().get_image())

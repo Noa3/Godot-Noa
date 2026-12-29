@@ -420,6 +420,110 @@ TEST_CASE("[UIToolkit][SceneTree] UIDocument builds the tree and scales") {
 	memdelete(doc);
 }
 
+TEST_CASE("[UIToolkit][SceneTree] ListView survives its children being freed") {
+	// A script can call Clear() or Remove on a list. The internal viewport and scroll bar are children like any other, so
+	// they are freed while the list lives on, and the next layout pass must not read them.
+	VisualElement *root = memnew(VisualElement);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Element::set_inline_style(root, "width: 200px; height: 100px");
+	root->set_size(Size2(200, 100));
+	ListView *list = memnew(ListView);
+	Element::set_inline_style(list, "height: 100px");
+	list->set_fixed_item_height(20);
+	root->add_child(list);
+	Array items;
+	for (int i = 0; i < 100; i++) {
+		items.push_back(vformat("item %d", i));
+	}
+	list->set_items_source(items);
+	StyleEngine::restyle(root);
+	root->set_size(Size2(200, 100));
+	SceneTree::get_singleton()->process(0);
+	SceneTree::get_singleton()->process(0);
+	REQUIRE(list->get_item_element(0) != nullptr);
+
+	SUBCASE("Children freed at once") {
+		while (list->get_child_count() > 0) {
+			Node *child = list->get_child(0);
+			list->remove_child(child);
+			memdelete(child);
+		}
+		// Measuring, laying out and input right after, before anything could rebuild the parts.
+		CHECK(list->get_minimum_size().y >= 20.0f);
+		root->set_size(Size2(200, 100));
+		list->set_size(Size2(200, 90));
+		list->notification(Container::NOTIFICATION_SORT_CHILDREN);
+		SceneTree::get_singleton()->process(0);
+		SceneTree::get_singleton()->process(0);
+		list->scroll_to_item(50);
+		SceneTree::get_singleton()->process(0);
+	}
+
+	SUBCASE("Children removed and queued for deletion, like the C# Clear()") {
+		while (list->get_child_count() > 0) {
+			Node *child = list->get_child(0);
+			list->remove_child(child);
+			child->queue_free();
+		}
+		CHECK(list->get_minimum_size().y >= 20.0f);
+		SceneTree::get_singleton()->process(0);
+		SceneTree::get_singleton()->process(0);
+		SceneTree::get_singleton()->process(0);
+	}
+
+	SUBCASE("Children only removed, then added back") {
+		Vector<Node *> parts;
+		while (list->get_child_count() > 0) {
+			Node *child = list->get_child(0);
+			list->remove_child(child);
+			parts.push_back(child);
+		}
+		SceneTree::get_singleton()->process(0);
+		SceneTree::get_singleton()->process(0);
+		for (Node *part : parts) {
+			if (part->get_parent() == nullptr) {
+				memdelete(part);
+			}
+		}
+	}
+
+	// The list works again: new rows are bound and it scrolls.
+	root->set_size(Size2(200, 100));
+	SceneTree::get_singleton()->process(0);
+	SceneTree::get_singleton()->process(0);
+	list->scroll_to_item(0);
+	SceneTree::get_singleton()->process(0);
+	Label *first = Object::cast_to<Label>(list->get_item_element(0));
+	REQUIRE(first != nullptr);
+	CHECK(first->get_text() == "item 0");
+	list->scroll_to_item(60);
+	SceneTree::get_singleton()->process(0);
+	CHECK(list->get_item_element(60) != nullptr);
+	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] UIDocument survives a script freeing its root element") {
+	Ref<VisualTreeAsset> asset;
+	asset.instantiate();
+	REQUIRE(asset->parse(R"(<ui:UXML xmlns:ui="UnityEngine.UIElements"><ui:Label name="hello" text="Hi" /></ui:UXML>)") == OK);
+	UIDocument *doc = memnew(UIDocument);
+	doc->set_visual_tree_asset(asset);
+	SceneTree::get_singleton()->get_root()->add_child(doc);
+	doc->set_size(Size2(800, 600));
+	doc->rebuild();
+	VisualElement *first_root = doc->get_root_visual_element();
+	REQUIRE(first_root != nullptr);
+	doc->remove_child(first_root);
+	memdelete(first_root);
+	CHECK(doc->get_root_visual_element() == nullptr);
+	doc->set_data_source(Variant());
+	doc->set_size(Size2(640, 480));
+	doc->rebuild();
+	REQUIRE(doc->get_root_visual_element() != nullptr);
+	CHECK(StyleEngine::query(doc->get_root_visual_element(), "#hello") != nullptr);
+	memdelete(doc);
+}
+
 #ifdef TOOLS_ENABLED
 static Variant _double_it(const Variant &p_value) {
 	return double(p_value) * 2.0;

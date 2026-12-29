@@ -71,8 +71,12 @@ private:
 	Callable unbind_item_callable;
 	Ref<VisualTreeAsset> item_template;
 
+	// The two internal parts. They are children like any other, so a script that clears or removes the children of
+	// the list frees them. The ids tell whether the pointers can still be used; _ensure_parts makes new parts then.
 	Control *viewport = nullptr;
 	VScrollBar *scrollbar = nullptr;
+	ObjectID viewport_id;
+	ObjectID scrollbar_id;
 	Vector<Row> rows;
 	HashSet<int> selection;
 	int anchor = -1;
@@ -80,6 +84,10 @@ private:
 	bool update_queued = false;
 	bool in_update = false;
 
+	void _create_viewport();
+	void _create_scrollbar();
+	bool _parts_valid() const;
+	void _ensure_parts();
 	void _queue_update();
 	void _update_rows();
 	void _layout_parts();

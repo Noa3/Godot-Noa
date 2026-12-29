@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  unity_ugui_converter.h                                                  */
+/*  unity_ugui_converter.h                                                */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "unity_package_scripts.h"
 #include "unity_physics_converter.h"
 #include "unity_yaml.h"
 
@@ -73,6 +74,8 @@ public:
 
 	static void release_statics();
 	static Kind kind_of(const UnityYAML::Document &p_doc);
+	// The known Unity package script (uGUI, URP, Cinemachine, ...) that a MonoBehaviour's script GUID names, or nullptr.
+	static const UnityPackageScripts::Entry *package_script_of(const Dictionary &p_data);
 	// "Horizontal", "Vertical" or "Grid" for a LAYOUT_GROUP component.
 	static String layout_group_type(const UnityYAML::Document &p_doc);
 	static void stash(Node3D *p_node, const UnityYAML::Document &p_component);

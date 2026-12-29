@@ -256,4 +256,26 @@ TEST_CASE("[SceneTree][UnityUGUI] A native UIDocument (Unity 6) becomes a UIDocu
 	UnityProject::test_paths.clear();
 }
 
+TEST_CASE("[SceneTree][UnityUGUI] Scripts of Unity's own packages are named, not reported as missing") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_pkg_test");
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_pkg_test/Level.unity",
+			header + TestUnity2D::go_doc(10, "Rig", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n  - component: {fileID: 14}\n") +
+					TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!114 &12\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 72ece51f2901e7445ab60da3685d6b5f, type: 3}\n  m_DefaultBlend: 1\n"
+					"--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 073797afb82c5a1438f328866b10b3f0, type: 3}\n  m_Intensity: 2\n"
+					"--- !u!114 &14\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 0000000000000000000000000000aaaa, type: 3}\n  speed: 1\n");
+	UnityImportReport::begin_file("res://Level.unity");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_pkg_test/Level.unity", warnings);
+	UnityImportReport::end_file();
+	REQUIRE(root != nullptr);
+	const String md = UnityImportReport::build_markdown(true);
+	CHECK(md.contains("package script com.unity.cinemachine CinemachineBrain (not converted)"));
+	CHECK(md.contains("package script com.unity.render-pipelines.universal Light2D"));
+	memdelete(root);
+	UnityImportReport::reset_for_tests();
+}
+
 } // namespace TestUnityUGUI

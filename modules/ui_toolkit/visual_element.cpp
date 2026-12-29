@@ -32,6 +32,7 @@
 
 #include "ui_style_engine.h"
 
+#include "core/config/project_settings.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -135,9 +136,13 @@ void VisualElement::_notification(int p_what) {
 void VisualElement::_style_changed(const UIComputedStyle &p_style) {
 	background_texture.unref();
 	sliced_box.unref();
-	if (!p_style.background_image.is_empty() && !p_style.background_image.begins_with("resource://")) {
-		if (ResourceLoader::exists(p_style.background_image)) {
-			background_texture = ResourceLoader::load(p_style.background_image);
+	if (!p_style.background_image.is_empty()) {
+		String image_path = p_style.background_image;
+		if (image_path.begins_with("resource://")) {
+			image_path = resolve_resource_name(image_path);
+		}
+		if (!image_path.is_empty() && ResourceLoader::exists(image_path)) {
+			background_texture = ResourceLoader::load(image_path);
 		} else {
 			WARN_PRINT(vformat("Background image '%s' not found.", p_style.background_image));
 		}
@@ -177,15 +182,32 @@ void VisualElement::_style_changed(const UIComputedStyle &p_style) {
 		background_box.unref();
 	}
 
-	if (background_texture.is_valid() && (p_style.slice[0] || p_style.slice[1] || p_style.slice[2] || p_style.slice[3])) {
+	int slice[4] = { p_style.slice[0], p_style.slice[1], p_style.slice[2], p_style.slice[3] };
+	if (background_texture.is_valid() && !slice[0] && !slice[1] && !slice[2] && !slice[3] && !background_texture->get_path().is_empty() &&
+			ProjectSettings::get_singleton()->has_setting("unity_import/sprite_borders")) {
+		// Without slice values Unity uses the border of the sprite (Sprite Editor), which the Unity import keeps here.
+		const Dictionary borders = ProjectSettings::get_singleton()->get_setting("unity_import/sprite_borders");
+		const String source = background_texture->get_path();
+		if (borders.has(source) && borders[source].get_type() == Variant::ARRAY) {
+			const Array b = borders[source];
+			for (int i = 0; i < 4 && i < b.size(); i++) {
+				slice[i] = b[i];
+			}
+		}
+	}
+	if (background_texture.is_valid() && (slice[0] || slice[1] || slice[2] || slice[3])) {
 		Ref<StyleBoxTexture> sliced;
 		sliced.instantiate();
 		sliced->set_texture(background_texture);
-		sliced->set_texture_margin(SIDE_LEFT, p_style.slice[0]);
-		sliced->set_texture_margin(SIDE_TOP, p_style.slice[1]);
-		sliced->set_texture_margin(SIDE_RIGHT, p_style.slice[2]);
-		sliced->set_texture_margin(SIDE_BOTTOM, p_style.slice[3]);
+		sliced->set_texture_margin(SIDE_LEFT, slice[0]);
+		sliced->set_texture_margin(SIDE_TOP, slice[1]);
+		sliced->set_texture_margin(SIDE_RIGHT, slice[2]);
+		sliced->set_texture_margin(SIDE_BOTTOM, slice[3]);
 		sliced->set_modulate(background_tint);
+		if (p_style.slice_tiled) {
+			sliced->set_h_axis_stretch_mode(StyleBoxTexture::AXIS_STRETCH_MODE_TILE);
+			sliced->set_v_axis_stretch_mode(StyleBoxTexture::AXIS_STRETCH_MODE_TILE);
+		}
 		sliced_box = sliced;
 	}
 

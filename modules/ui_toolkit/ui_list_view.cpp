@@ -51,15 +51,24 @@ ListView::ListView() {
 	set_focus_mode(FOCUS_ALL);
 	set_clip_contents(true);
 
+	_create_viewport();
+	_create_scrollbar();
+}
+
+void ListView::_create_viewport() {
 	viewport = memnew(Control);
+	viewport_id = viewport->get_instance_id();
 	viewport->set_clip_contents(true);
 	viewport->set_mouse_filter(MOUSE_FILTER_PASS);
 	Element::set_type(viewport, "VisualElement");
 	Element::add_class(viewport, "unity-scroll-view__content-viewport");
 	add_child(viewport);
 	viewport->connect(SceneStringName(resized), callable_mp(this, &ListView::_queue_update));
+}
 
+void ListView::_create_scrollbar() {
 	scrollbar = memnew(VScrollBar);
+	scrollbar_id = scrollbar->get_instance_id();
 	Element::set_type(scrollbar, "Scroller");
 	Element::add_class(scrollbar, "unity-scroller");
 	scrollbar->set_visible(false);
@@ -67,12 +76,52 @@ ListView::ListView() {
 	add_child(scrollbar);
 }
 
+// A part can be used while it exists, is not about to be freed and still hangs below the list.
+static bool _part_usable(const Node *p_part, ObjectID p_id, const Node *p_parent) {
+	return p_part != nullptr && ObjectDB::get_instance(p_id) == p_part && !p_part->is_queued_for_deletion() && p_part->get_parent() == p_parent;
+}
+
+bool ListView::_parts_valid() const {
+	return _part_usable(viewport, viewport_id, this) && _part_usable(scrollbar, scrollbar_id, this);
+}
+
+// Scripts can free the parts (Clear() or Remove on the list, RemoveFromHierarchy): bring them back, or make new ones
+// when they are gone, so that nothing reads a pointer to freed memory.
+void ListView::_ensure_parts() {
+	if (_parts_valid()) {
+		return;
+	}
+	const bool viewport_alive = viewport != nullptr && ObjectDB::get_instance(viewport_id) == viewport && !viewport->is_queued_for_deletion();
+	if (!viewport_alive) {
+		// The rows lived in the old viewport and went with it.
+		rows.clear();
+		viewport = nullptr;
+		_create_viewport();
+	} else if (viewport->get_parent() != this) {
+		if (viewport->get_parent() != nullptr) {
+			viewport->get_parent()->remove_child(viewport);
+		}
+		add_child(viewport);
+	}
+	const bool scrollbar_alive = scrollbar != nullptr && ObjectDB::get_instance(scrollbar_id) == scrollbar && !scrollbar->is_queued_for_deletion();
+	if (!scrollbar_alive) {
+		scrollbar = nullptr;
+		_create_scrollbar();
+	} else if (scrollbar->get_parent() != this) {
+		if (scrollbar->get_parent() != nullptr) {
+			scrollbar->get_parent()->remove_child(scrollbar);
+		}
+		add_child(scrollbar);
+	}
+	queue_sort();
+}
+
 Size2 ListView::get_minimum_size() const {
 	Size2 size = VisualElement::get_minimum_size();
 	size.y = MAX(size.y, fixed_item_height);
 	// The scroll bar adds to the minimum size only while it is shown. Reserve its height always, otherwise a short list
 	// needs the bar, grows because of it, no longer needs it, shrinks, and so on without end.
-	if (scrollbar != nullptr) {
+	if (_part_usable(scrollbar, scrollbar_id, this)) {
 		size.y = MAX(size.y, scrollbar->get_combined_minimum_size().y);
 	}
 	return size;
@@ -85,6 +134,13 @@ void ListView::_notification(int p_what) {
 			_queue_update();
 		} break;
 
+		case NOTIFICATION_CHILD_ORDER_CHANGED: {
+			// A part was removed: rebuild it in the next update.
+			if (!_parts_valid()) {
+				_queue_update();
+			}
+		} break;
+
 		case NOTIFICATION_SORT_CHILDREN: {
 			// The base class laid the children out as a flex container; the list places its two parts itself so it
 			// also works without a theme.
@@ -94,6 +150,9 @@ void ListView::_notification(int p_what) {
 }
 
 void ListView::_layout_parts() {
+	if (!_parts_valid()) {
+		return;
+	}
 	float inset = 0;
 	const Ref<UIComputedStyle> style = Element::get_style(this);
 	if (style.is_valid()) {
@@ -117,7 +176,8 @@ void ListView::_queue_update() {
 }
 
 float ListView::_max_offset() const {
-	return MAX(0.0f, items_source.size() * fixed_item_height - viewport->get_size().y);
+	const float page = _part_usable(viewport, viewport_id, this) ? viewport->get_size().y : 0.0f;
+	return MAX(0.0f, items_source.size() * fixed_item_height - page);
 }
 
 void ListView::_scrolled(double p_value) {
@@ -239,6 +299,7 @@ void ListView::_update_rows() {
 	if (!is_inside_tree() || in_update) {
 		return;
 	}
+	_ensure_parts();
 	in_update = true;
 
 	const int count = items_source.size();
@@ -291,6 +352,9 @@ void ListView::_update_rows() {
 }
 
 int ListView::_index_at(const Point2 &p_position) const {
+	if (!_parts_valid()) {
+		return -1;
+	}
 	const Point2 local = p_position - viewport->get_position();
 	if (local.x < 0 || local.y < 0 || local.x >= viewport->get_size().x || local.y >= viewport->get_size().y) {
 		return -1;
@@ -361,6 +425,7 @@ void ListView::_move_cursor(int p_delta, bool p_shift) {
 }
 
 void ListView::gui_input(const Ref<InputEvent> &p_event) {
+	_ensure_parts();
 	Ref<InputEventMouseButton> mb = p_event;
 	if (mb.is_valid() && mb->is_pressed()) {
 		switch (mb->get_button_index()) {
@@ -555,6 +620,7 @@ void ListView::clear_selection() {
 
 void ListView::scroll_to_item(int p_index) {
 	ERR_FAIL_INDEX(p_index, items_source.size());
+	_ensure_parts();
 	const float top = p_index * fixed_item_height;
 	const float bottom = top + fixed_item_height;
 	const float offset = scrollbar->get_value();

@@ -152,6 +152,12 @@ Error UnityAsset::read(const String &p_path, Dictionary &r_asset) {
 			if (s.has("guid")) {
 				script = UnityProject::get_path(String(s["guid"]));
 			}
+		} else if (key == "m_SourceFontFile_EditorRef") {
+			// A TextMeshPro or UI Toolkit font asset: the font file it was made from.
+			const Dictionary src = doc.data[k];
+			if (src.has("guid")) {
+				r_asset["font_source"] = UnityProject::get_path(String(src["guid"]));
+			}
 		} else if (key == "m_Name") {
 			r_asset["name"] = doc.data[k];
 		} else if (!key.begins_with("m_") || doc.class_id != 114) {

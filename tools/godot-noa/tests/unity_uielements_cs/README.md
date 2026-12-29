@@ -12,6 +12,6 @@ binding against a plain C# class (`dataSource`, `DataBinding`, `PropertyPath`, t
    `--generate-mono-glue modules/mono/glue` and `modules/mono/build_scripts/build_assemblies.py`.
 2. Put a `nuget.config` here that clears the sources and lists only the folder with the `GodotSharp*.nupkg` files
    (otherwise nuget.org's public GodotSharp is picked).
-3. `dotnet build`, then `godot.linuxbsd.editor.x86_64.mono --path . --rendering-driver vulkan`.
+3. `run.sh /path/to/godot.mono` builds and runs it headless; it prints `ALL OK` when every check passed (or `dotnet build`, then run by hand with Xvfb and a software Vulkan driver).
 
 Expected: every line starts with `PASS`, last line `DONE`.

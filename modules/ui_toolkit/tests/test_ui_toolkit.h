@@ -42,6 +42,8 @@
 #include "../visual_element.h"
 #include "../visual_tree_asset.h"
 
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "scene/gui/button.h"
@@ -92,6 +94,7 @@ TEST_CASE("[UIToolkit] Values: lengths, colors and asset paths") {
 	CHECK_FALSE(parse_color("notacolor", c));
 
 	CHECK(resolve_asset_path("project://database/Assets/UI/main.uss?fileID=7433441132597879392&guid=abcdef&type=3#main", "res://x") == "res://Assets/UI/main.uss");
+	CHECK(resolve_asset_path("project://database/Assets/My%20UI/Main%20Menu.png?fileID=2800000&guid=abcdef&type=3#Main%20Menu", "res://x") == "res://Assets/My UI/Main Menu.png");
 	CHECK(resolve_asset_path("/Assets/UI/main.uss", "res://x") == "res://Assets/UI/main.uss");
 	CHECK(resolve_asset_path("../img/a.png", "res://Assets/UI") == "res://Assets/img/a.png");
 	CHECK(resolve_asset_path("res://a.png", "") == "res://a.png");
@@ -414,6 +417,110 @@ TEST_CASE("[UIToolkit][SceneTree] UIDocument builds the tree and scales") {
 	doc->set_panel_settings(settings);
 	SceneTree::get_singleton()->get_root()->add_child(doc);
 	doc->set_size(Size2(800, 600));
+	doc->rebuild();
+	REQUIRE(doc->get_root_visual_element() != nullptr);
+	CHECK(StyleEngine::query(doc->get_root_visual_element(), "#hello") != nullptr);
+	memdelete(doc);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] ListView survives its children being freed") {
+	// A script can call Clear() or Remove on a list. The internal viewport and scroll bar are children like any other, so
+	// they are freed while the list lives on, and the next layout pass must not read them.
+	VisualElement *root = memnew(VisualElement);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Element::set_inline_style(root, "width: 200px; height: 100px");
+	root->set_size(Size2(200, 100));
+	ListView *list = memnew(ListView);
+	Element::set_inline_style(list, "height: 100px");
+	list->set_fixed_item_height(20);
+	root->add_child(list);
+	Array items;
+	for (int i = 0; i < 100; i++) {
+		items.push_back(vformat("item %d", i));
+	}
+	list->set_items_source(items);
+	StyleEngine::restyle(root);
+	root->set_size(Size2(200, 100));
+	SceneTree::get_singleton()->process(0);
+	SceneTree::get_singleton()->process(0);
+	REQUIRE(list->get_item_element(0) != nullptr);
+
+	SUBCASE("Children freed at once") {
+		while (list->get_child_count() > 0) {
+			Node *child = list->get_child(0);
+			list->remove_child(child);
+			memdelete(child);
+		}
+		// Measuring, laying out and input right after, before anything could rebuild the parts.
+		CHECK(list->get_minimum_size().y >= 20.0f);
+		root->set_size(Size2(200, 100));
+		list->set_size(Size2(200, 90));
+		list->notification(Container::NOTIFICATION_SORT_CHILDREN);
+		SceneTree::get_singleton()->process(0);
+		SceneTree::get_singleton()->process(0);
+		list->scroll_to_item(50);
+		SceneTree::get_singleton()->process(0);
+	}
+
+	SUBCASE("Children removed and queued for deletion, like the C# Clear()") {
+		while (list->get_child_count() > 0) {
+			Node *child = list->get_child(0);
+			list->remove_child(child);
+			child->queue_free();
+		}
+		CHECK(list->get_minimum_size().y >= 20.0f);
+		SceneTree::get_singleton()->process(0);
+		SceneTree::get_singleton()->process(0);
+		SceneTree::get_singleton()->process(0);
+	}
+
+	SUBCASE("Children only removed, then added back") {
+		Vector<Node *> parts;
+		while (list->get_child_count() > 0) {
+			Node *child = list->get_child(0);
+			list->remove_child(child);
+			parts.push_back(child);
+		}
+		SceneTree::get_singleton()->process(0);
+		SceneTree::get_singleton()->process(0);
+		for (Node *part : parts) {
+			if (part->get_parent() == nullptr) {
+				memdelete(part);
+			}
+		}
+	}
+
+	// The list works again: new rows are bound and it scrolls.
+	root->set_size(Size2(200, 100));
+	SceneTree::get_singleton()->process(0);
+	SceneTree::get_singleton()->process(0);
+	list->scroll_to_item(0);
+	SceneTree::get_singleton()->process(0);
+	Label *first = Object::cast_to<Label>(list->get_item_element(0));
+	REQUIRE(first != nullptr);
+	CHECK(first->get_text() == "item 0");
+	list->scroll_to_item(60);
+	SceneTree::get_singleton()->process(0);
+	CHECK(list->get_item_element(60) != nullptr);
+	memdelete(root);
+}
+
+TEST_CASE("[UIToolkit][SceneTree] UIDocument survives a script freeing its root element") {
+	Ref<VisualTreeAsset> asset;
+	asset.instantiate();
+	REQUIRE(asset->parse(R"(<ui:UXML xmlns:ui="UnityEngine.UIElements"><ui:Label name="hello" text="Hi" /></ui:UXML>)") == OK);
+	UIDocument *doc = memnew(UIDocument);
+	doc->set_visual_tree_asset(asset);
+	SceneTree::get_singleton()->get_root()->add_child(doc);
+	doc->set_size(Size2(800, 600));
+	doc->rebuild();
+	VisualElement *first_root = doc->get_root_visual_element();
+	REQUIRE(first_root != nullptr);
+	doc->remove_child(first_root);
+	memdelete(first_root);
+	CHECK(doc->get_root_visual_element() == nullptr);
+	doc->set_data_source(Variant());
+	doc->set_size(Size2(640, 480));
 	doc->rebuild();
 	REQUIRE(doc->get_root_visual_element() != nullptr);
 	CHECK(StyleEngine::query(doc->get_root_visual_element(), "#hello") != nullptr);
@@ -834,6 +941,27 @@ TEST_CASE("[UIToolkit] background-size, -position and -repeat declarations") {
 	CHECK(s.background_position[0].value == 25.0f);
 	CHECK(s.background_position[1].value == 100.0f);
 	CHECK_FALSE(apply_declaration(s, "background-position", "left right", ctx, error));
+	// The form Unity itself writes: a keyword with an offset from that edge.
+	CHECK(apply_declaration(s, "background-position-x", "left 0", ctx, error));
+	CHECK(s.background_position[0].value == 0.0f);
+	CHECK(apply_declaration(s, "background-position-y", "top 0", ctx, error));
+	CHECK(s.background_position[1].value == 0.0f);
+	CHECK(apply_declaration(s, "background-position-x", "left 12px", ctx, error));
+	CHECK(s.background_position[0].unit == Length::PX);
+	CHECK(s.background_position[0].value == 12.0f);
+	CHECK(apply_declaration(s, "background-position-x", "right 0", ctx, error));
+	CHECK(s.background_position[0].value == 100.0f);
+	CHECK(apply_declaration(s, "background-position-y", "center", ctx, error));
+	CHECK(s.background_position[1].value == 50.0f);
+	CHECK(apply_declaration(s, "background-position", "left 4px top 8px", ctx, error));
+	CHECK(s.background_position[0].value == 4.0f);
+	CHECK(s.background_position[1].value == 8.0f);
+
+	CHECK(apply_declaration(s, "-unity-slice-type", "tiled", ctx, error));
+	CHECK(s.slice_tiled);
+	CHECK(apply_declaration(s, "-unity-slice-type", "sliced", ctx, error));
+	CHECK_FALSE(s.slice_tiled);
+	CHECK_FALSE(apply_declaration(s, "-unity-slice-type", "round", ctx, error));
 
 	CHECK(apply_declaration(s, "background-repeat", "repeat-x", ctx, error));
 	CHECK(s.background_repeat[0]);
@@ -848,7 +976,7 @@ TEST_CASE("[UIToolkit] background-size, -position and -repeat declarations") {
 	UIComputedStyle copy;
 	copy.copy_from(s);
 	CHECK(copy.background_repeat[1]);
-	CHECK(copy.background_position[1].value == 100.0f);
+	CHECK(copy.background_position[1].value == 8.0f);
 }
 
 TEST_CASE("[UIToolkit][SceneTree] Field labels, MinMaxSlider and TreeView from UXML") {
@@ -1254,6 +1382,26 @@ TEST_CASE("[UIToolkit][SceneTree] Picking metadata and matching rules") {
 	CHECK(String(Dictionary(rules[2])["source"]).ends_with(":2"));
 	memdelete(root);
 }
+TEST_CASE("[UIToolkit] resource() finds a file below any Resources folder") {
+	const String dir = "res://__resource_probe/Assets/Resources/UI";
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
+	if (da->make_dir_recursive(dir) != OK) {
+		return; // Read-only project folder.
+	}
+	{
+		Ref<FileAccess> f = FileAccess::open(dir + "/Backdrop.png", FileAccess::WRITE);
+		f->store_8(0);
+	}
+	CHECK(resolve_resource_name("resource://UI/Backdrop") == dir + "/Backdrop.png");
+	CHECK(resolve_resource_name("resource://ui/backdrop.png") == dir + "/Backdrop.png");
+	CHECK(resolve_resource_name("resource://UI/Missing").is_empty());
+	da->remove(dir + "/Backdrop.png");
+	da->remove("res://__resource_probe/Assets/Resources/UI");
+	da->remove("res://__resource_probe/Assets/Resources");
+	da->remove("res://__resource_probe/Assets");
+	da->remove("res://__resource_probe");
+}
+
 #endif // TOOLS_ENABLED
 
 } // namespace TestUIToolkit

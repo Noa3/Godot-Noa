@@ -5,6 +5,7 @@ using UnityEngine.UIElements;
 
 public class Player { public string name = "Ada"; public int hp = 30; public List<Item> items = new List<Item> { new Item { label = "Sword" }, new Item { label = "Potion" } }; public bool muted { get; set; } }
 public class Item { public string label; }
+public class PanelHolder : MonoBehaviour { public PanelRenderer panel; public PanelRenderer[] docs; }
 
 public partial class Main : Godot.Node3D
 {
@@ -20,6 +21,8 @@ public partial class Main : Godot.Node3D
 
     public override void _Ready()
     {
+        UnityRuntime.EnsureStarted(GetTree());
+        UnityScripts.Hook(GetTree());
         go = new Godot.Node3D { Name = "HUD" };
         AddChild(go);
         var gdoc = new Godot.UIDocument { Name = "UIDocument" };
@@ -82,6 +85,7 @@ public partial class Main : Godot.Node3D
         Check("binding writes source", player.hp == 12);
         list.RefreshItems();
         StageSixSetup();
+        StageSevenSetup();
     }
     string lastSel = "";
 
@@ -169,6 +173,63 @@ public partial class Main : Godot.Node3D
     }
     VisualElement styled;
 
+    // Stage 7: PanelRenderer reload callbacks and navigation events, the way a menu script uses them: the Start button is
+    // only connected inside the callback, so a callback that never runs leaves it dead.
+    int reloads, lastVersion, startClicks, legacyReloads, cancels, submits;
+    Button startButton;
+    PanelRenderer.VersionedUIReloadCallback reloadCallback;
+    Godot.UIDocument gdocNode;
+    void OnStart() { startClicks++; }
+    void StageSevenSetup()
+    {
+        gdocNode = (Godot.UIDocument)go.GetNode("UIDocument");
+        var renderer = GameObject.FromNode(go).GetComponent<PanelRenderer>();
+        Check("GetComponent<PanelRenderer>", renderer != null);
+        Check("FindObjectsOfType<PanelRenderer> finds the panel of the UIDocument node", UnityEngine.Object.FindObjectsOfType<PanelRenderer>().Length == 1);
+        Check("FindObjectOfType<UIDocument> finds it as well", UnityEngine.Object.FindObjectOfType<UIDocument>() != null);
+        // A script field of type PanelRenderer, set the way an imported scene sets it: {__ref: scene, path, type, id}.
+        var holder = new Godot.Node3D { Name = "Holder" };
+        holder.SetMeta("unity_components", new Godot.Collections.Array { new Godot.Collections.Dictionary {
+            { "script", "res://PanelHolder.cs" }, { "id", 77 },
+            { "fields", new Godot.Collections.Dictionary { { "panel", new Godot.Collections.Dictionary { { "__ref", "scene" }, { "path", "../HUD" }, { "type", "script:" }, { "id", 60 } } },
+                { "docs", new Godot.Collections.Array { new Godot.Collections.Dictionary { { "__ref", "scene" }, { "path", "../HUD" }, { "type", "script:" }, { "id", 60 } } } } } } } });
+        AddChild(holder);
+        UnityScripts.FlushNow();
+        var held = GameObject.FromNode(holder).GetComponent<PanelHolder>();
+        Check("a PanelRenderer field is set from a scene reference", held != null && held.panel != null && held.panel.rootVisualElement != null);
+        Check("a list of PanelRenderer is set too", held != null && held.docs != null && held.docs.Length == 1 && held.docs[0] != null);
+        reloadCallback = (p, rootElement, version) =>
+        {
+            reloads++; lastVersion = version;
+            startButton = rootElement.Q<Button>("start");
+            startButton.clicked -= OnStart; startButton.clicked += OnStart;
+        };
+        renderer.RegisterUIReloadCallback(reloadCallback);
+        Check("reload callback runs at once when the tree exists", reloads == 1 && lastVersion == 1 && startButton != null);
+        // A script gets a new wrapper on every GetComponent call; the callbacks must belong to the document.
+        GameObject.FromNode(go).GetComponent<PanelRenderer>().RegisterUIReloadCallback((p, rootElement) => legacyReloads++);
+        Check("the two-argument callback runs at once too", legacyReloads == 1);
+        gdocNode.Visible = false;
+        gdocNode.Visible = true;
+        Check("a panel shown again runs the callbacks again with the same version", reloads == 2 && lastVersion == 1 && legacyReloads == 2);
+        var panel = root.Q("panel");
+        panel.RegisterCallback<NavigationCancelEvent>(e => cancels++);
+        panel.RegisterCallback<NavigationSubmitEvent>(e => submits++);
+        panel.control.EmitSignal(Godot.Control.SignalName.GuiInput, new Godot.InputEventAction { Action = "ui_cancel", Pressed = true });
+        panel.control.EmitSignal(Godot.Control.SignalName.GuiInput, new Godot.InputEventAction { Action = "ui_accept", Pressed = true });
+        Check("NavigationCancelEvent and NavigationSubmitEvent", cancels == 1 && submits == 1);
+        var legacyWrapper = GameObject.FromNode(go).GetComponent<PanelRenderer>();
+        legacyWrapper.UnregisterUIReloadCallback(reloadCallback);
+        gdocNode.Visible = false;
+        gdocNode.Visible = true;
+        Check("an unregistered callback is not called again", reloads == 2 && legacyReloads == 3);
+        reloads = 0;
+        renderer.RegisterUIReloadCallback(reloadCallback);
+        reloads = 0; // From here on only the click is checked.
+        root.Q("panel").style.unityFontStyleAndWeight = FontStyle.Bold;
+        root.Q("panel").style.unityTextAlign = TextAnchor.MiddleCenter;
+    }
+
     public override void _Process(double delta)
     {
         frame++;
@@ -177,6 +238,8 @@ public partial class Main : Godot.Node3D
             var play = root.Q<Button>("play");
             play.control.EmitSignal(Godot.BaseButton.SignalName.Pressed);
             Check("clicked event", clicks == 1);
+            startButton.control.EmitSignal(Godot.BaseButton.SignalName.Pressed);
+            Check("a button connected only inside the reload callback reacts to a click", startClicks == 1);
             var field = root.Q<TextField>("field");
             field.value = "xyz";
             Check("value set raises ChangeEvent", lastChange == "abc>xyz");

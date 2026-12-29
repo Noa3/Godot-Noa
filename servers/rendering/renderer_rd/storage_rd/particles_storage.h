@@ -198,6 +198,7 @@ private:
 		RID trail_bind_pose_uniform_set;
 
 		RID particle_buffer;
+		RID slot_flags_buffer; // Godot-Noa: the flags word of every slot, 4 bytes per slot (see particles.glsl).
 		RID particle_instance_buffer;
 		RID frame_params_buffer;
 
@@ -214,6 +215,18 @@ private:
 
 		RID particles_sort_buffer;
 		RID particles_sort_uniform_set;
+
+		// Godot-Noa: draw only the living slots. When compact_draw is set, the instance buffer holds the living
+		// slots packed in slot order, and compact_command_buffer holds the indirect draw commands (one per surface
+		// of the draw mesh) whose instance counts the GPU has written.
+		bool compact_draw = false;
+		bool seen_by_raytracing = false; // The path tracer needs every slot in place, so it keeps the plain draw.
+		RID compact_block_buffer;
+		uint32_t compact_block_capacity = 0;
+		RID compact_command_buffer;
+		LocalVector<uint32_t> compact_command_counts; // Index or vertex counts the commands were made with.
+		RID compact_block_uniform_set;
+		RID compact_command_uniform_set;
 
 		bool dirty = false;
 		SelfList<Particles> update_list;
@@ -249,6 +262,11 @@ private:
 		Vector3 pending_world_shift; // Godot-Noa: applied to all particles by the next process pass.
 		float interp_to_end = 0.0;
 		float amount_ratio = 1.0;
+		// Distance reduction and particle limit, see ParticleBudget. applied_ratio < 0 means "not set yet".
+		float applied_ratio = -1.0;
+		float view_distance = -1.0;
+		uint64_t view_distance_frame = UINT64_MAX;
+		bool distance_reduction = true;
 
 		Vector<uint8_t> emission_buffer_data;
 
@@ -280,6 +298,8 @@ private:
 	void _particles_ensure_unused_trail_buffer(Particles *particles);
 	void _particles_free_data(Particles *particles);
 	void _particles_update_buffers(Particles *particles);
+	bool _particles_prepare_living_only(Particles *p_particles, bool p_uses_motion_vectors, uint32_t p_total_amount);
+	void _particles_free_living_only(Particles *p_particles);
 
 	struct ParticlesShader {
 		struct PushConstant {
@@ -341,6 +361,9 @@ private:
 			COPY_MODE_FILL_INSTANCES,
 			COPY_MODE_FILL_SORT_BUFFER,
 			COPY_MODE_FILL_INSTANCES_WITH_SORT_BUFFER,
+			COPY_MODE_COMPACT_COUNT,
+			COPY_MODE_COMPACT_SCAN,
+			COPY_MODE_FILL_INSTANCES_COMPACT,
 			COPY_MODE_MAX,
 		};
 
@@ -458,6 +481,10 @@ public:
 	virtual void particles_set_emitting(RID p_particles, bool p_emitting) override;
 	virtual void particles_set_amount(RID p_particles, int p_amount) override;
 	virtual void particles_set_amount_ratio(RID p_particles, float p_amount_ratio) override;
+	virtual void particles_set_distance_reduction(RID p_particles, bool p_enable) override;
+	virtual float particles_get_applied_amount_ratio(RID p_particles) override;
+	virtual void particles_set_view_distance(RID p_particles, float p_distance) override;
+	void _update_applied_ratios();
 	virtual void particles_set_lifetime(RID p_particles, double p_lifetime) override;
 	virtual void particles_set_one_shot(RID p_particles, bool p_one_shot) override;
 	virtual void particles_set_pre_process_time(RID p_particles, double p_time) override;
@@ -572,6 +599,22 @@ public:
 	}
 
 	void particles_get_instance_buffer_motion_vectors_offsets(RID p_particles, uint32_t &r_current_offset, uint32_t &r_prev_offset);
+
+	// Godot-Noa: the indirect draw commands of a system that draws only its living slots; an invalid RID means
+	// the plain draw of all slots.
+	_FORCE_INLINE_ RID particles_get_living_only_command_buffer(RID p_particles) const {
+		const Particles *particles = particles_owner.get_or_null(p_particles);
+		ERR_FAIL_NULL_V(particles, RID());
+		return particles->compact_draw ? particles->compact_command_buffer : RID();
+	}
+
+	// The path tracer reads every slot of the instance buffer; calling this keeps the system on the plain draw.
+	_FORCE_INLINE_ bool particles_mark_seen_by_raytracing(RID p_particles) {
+		Particles *particles = particles_owner.get_or_null(p_particles);
+		ERR_FAIL_NULL_V(particles, false);
+		particles->seen_by_raytracing = true;
+		return !particles->compact_draw; // False for this frame when the buffer is packed already.
+	}
 
 	// Per-instance records written by the copy pass: row-major 3x4 transform, color, custom (20 floats in 3D).
 	_FORCE_INLINE_ RID particles_get_instance_buffer(RID p_particles) const {

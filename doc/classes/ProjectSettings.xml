@@ -765,11 +765,18 @@
 		<member name="debug/gdscript/warnings/unused_variable" type="int" setter="" getter="" default="1">
 			When set to [b]Warn[/b] or [b]Error[/b], produces a warning or an error respectively when a local variable is unused.
 		</member>
+		<member name="debug/settings/crash_handler/max_reports" type="int" setter="" getter="" default="20">
+			How many crash report files are kept in the report folder. Older ones are deleted when the game starts. See [member debug/settings/crash_handler/write_report].
+		</member>
 		<member name="debug/settings/crash_handler/message" type="String" setter="" getter="" default="&quot;Please include this when reporting the bug to the project developer.&quot;">
 			Message to be displayed before the backtrace when the engine crashes. By default, this message is only used in exported projects due to the editor-only override applied to this setting.
 		</member>
 		<member name="debug/settings/crash_handler/message.editor" type="String" setter="" getter="" default="&quot;Please include this when reporting the bug on: https://github.com/godotengine/godot/issues&quot;">
 			Editor-only override for [member debug/settings/crash_handler/message]. Does not affect exported projects in debug or release mode.
+		</member>
+		<member name="debug/settings/crash_handler/write_report" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], a crash on Linux or Windows writes a text report to the folder [code]user://crash_reports/[/code] (the editor uses [code]crash_reports/[/code] in its data folder). The report holds the engine version, the system and GPU, a C++ backtrace as [code]module+offset[/code], the loaded modules, the script stack and the last log lines. User names in paths are replaced. Nothing is sent anywhere. To get function names from the backtrace later, keep the symbol file of the build and use [code]tools/godot-noa/resolve_crash_report.py[/code].
+			[b]Note:[/b] The [code]--disable-crash-handler[/code] command line argument turns this off as well. [method OS.crash] can be used to try it.
 		</member>
 		<member name="debug/settings/gdscript/always_track_call_stacks" type="bool" setter="" getter="" default="false">
 			Whether GDScript call stacks will be tracked in release builds, thus allowing [method Engine.capture_script_backtraces] to function.
@@ -3019,6 +3026,11 @@
 		<member name="rendering/anti_aliasing/screen_space_roughness_limiter/limit" type="float" setter="" getter="" default="0.18">
 			[b]Note:[/b] This property is only read when the project starts. To control the screen-space roughness limiter at runtime, call [method RenderingServer.screen_space_roughness_limiter_set_active] instead.
 		</member>
+		<member name="rendering/camera/auto_exposure/measure_whole_picture" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the automatic exposure of [CameraAttributesPractical] measures the whole picture. Without it the Forward+ renderer reduces the picture in steps of 8 pixels and drops the remainder at every step, so only a part of the picture is measured (at 1280×720 about 80 % of the width and 71 % of the height, at 1920×1080 about 80 % and 95 %). Pictures that were rendered at a lower size, for example with a resolution scale below 1, then come out darker or brighter than at full size. With this setting the sizes are rounded up and every block counts with the number of pixels it covers. The Mobile renderer already measures the whole picture.
+			Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Changing this setting requires a restart.
+		</member>
 		<member name="rendering/camera/depth_of_field/depth_of_field_bokeh_quality" type="int" setter="" getter="" default="1">
 			Sets the quality of the depth of field effect. Higher quality takes more samples, which is slower but looks smoother.
 		</member>
@@ -3129,6 +3141,11 @@
 		</member>
 		<member name="rendering/environment/volumetric_fog/volume_size" type="int" setter="" getter="" default="64">
 			Base size used to determine size of froxel buffer in the camera X-axis and Y-axis. The final size is scaled by the aspect ratio of the screen, so actual values may differ from what is set. Set a larger size for more detailed fog, set a smaller size for better performance.
+		</member>
+		<member name="rendering/forward_mobile/float_depth_buffer" type="bool" setter="" getter="" default="false">
+			[b]Godot-Noa:[/b] If [code]true[/code], the Mobile renderer draws into a 32 bit floating point depth buffer, as Forward+ does, instead of a 24 bit integer one. The Forward+ renderer uses reversed depth, so its depth precision does not depend on [member Camera3D.near] and [member Camera3D.far]. With the integer buffer of the Mobile renderer, distant surfaces that are close to each other flicker ("Z-fighting") unless [member Camera3D.near] is raised. With the floating point buffer, the Mobile renderer resolves gaps of a fraction of a millimeter at 200 m and about 0.2 mm at 2 km, whatever the near plane is.
+			The floating point buffer needs more memory bandwidth, which can matter on mobile GPUs, so measure on the target device before turning this on for a shipping game. Changing the setting requires a restart.
+			[b]Note:[/b] This setting is only effective when using the Mobile rendering method, not Forward+ and Compatibility. The Compatibility renderer can not use a floating point depth buffer with reversed depth.
 		</member>
 		<member name="rendering/gl_compatibility/driver" type="String" setter="" getter="" default="&quot;opengl3&quot;">
 			Sets the driver to be used by the renderer when using the Compatibility renderer. Editing this property has no effect in the default configuration, as first-party platforms each have platform-specific overrides. Use those overrides to configure the driver for each platform.
@@ -3478,6 +3495,14 @@
 			Max number of positional lights renderable in a frame. If more lights than this number are used, they will be ignored. Setting this low will slightly reduce memory usage and may decrease shader compile times, particularly on web. For most uses, the default value is suitable, but consider lowering as much as possible on web export.
 			[b]Note:[/b] This setting is only effective when using the Compatibility rendering method, not Forward+ and Mobile.
 		</member>
+		<member name="rendering/limits/small_object_culling/min_pixels" type="float" setter="" getter="" default="0.0">
+			[b]Godot-Noa:[/b] If greater than [code]0[/code], 3D meshes and multimeshes whose bounding sphere covers fewer than this many screen pixels are not drawn. At [code]1[/code] to [code]2[/code] pixels this is hardly visible, and it saves the CPU and GPU work of distant small objects that cannot be seen anyway. [code]0[/code] turns it off (the default, so existing projects look as before).
+			The size is measured per camera and viewport from the bounding sphere (the object's [AABB]), the camera's field of view and the viewport height in screen pixels, so a zoom camera, a split screen and a different [member Viewport.scaling_3d_scale] each get the right result. A multimesh is judged as a whole, not per instance. An object that was hidden has to grow by 25 % before it is drawn again, so objects at the limit do not flicker. Particles, lights, decals, reflection probes and views of reflection probes are not affected.
+			[b]Note:[/b] Things that stay visible when tiny, like bright emissive objects, can be exempted with [member GeometryInstance3D.ignore_small_object_culling]. [Sprite3D] and [Label3D] with fixed size are exempt automatically. Materials or shaders that change the size of a mesh by distance need the property.
+		</member>
+		<member name="rendering/limits/small_object_culling/shadows" type="bool" setter="" getter="" default="true">
+			[b]Godot-Noa:[/b] If [code]true[/code] and [member rendering/limits/small_object_culling/min_pixels] is greater than [code]0[/code], objects are also left out of directional light shadow maps when they are smaller than that many texels of the shadow map cascade (their shadow would not show). Shadows of omni and spot lights are not affected.
+		</member>
 		<member name="rendering/limits/spatial_indexer/threaded_cull_minimum_instances" type="int" setter="" getter="" default="1000">
 			The minimum number of instances that must be present in a scene to enable culling computations on multiple threads. If a scene has fewer instances than this number, culling is done on a single thread.
 		</member>
@@ -3511,6 +3536,27 @@
 		</member>
 		<member name="rendering/quality/gi_ladder_from_level" type="int" setter="" getter="" default="0">
 			[b]Godot-Noa only.[/b] From which [RenderQuality] level upwards the levels allow SDFGI, use the global illumination ladder (ray count, half resolution, light update speed) and switch on the BBLight probe visibility test. [code]0[/code] is off: only [constant RenderQuality.LEVEL_ULTRA] allows SDFGI and the project's own settings stay in charge, as before BBLight. [code]1[/code] to [code]4[/code] are [constant RenderQuality.LEVEL_LOW] to [constant RenderQuality.LEVEL_ULTRA]. Has no effect with [constant RenderQuality.LEVEL_CUSTOM].
+		</member>
+		<member name="rendering/particles/budget/max_particles" type="int" setter="" getter="" default="1000000">
+			Limit of expected living particles over all particle systems that are simulated in a frame (the sum of [code]amount * ratio[/code]). The default is high enough that normal games never reach it; it is a safety valve against a runaway effect. When it is reached, far and small systems are thinned out first, evenly and without popping, and a warning is printed once. [code]0[/code] means no limit. Can be changed at runtime with [method RenderingServer.particles_set_budget].
+		</member>
+		<member name="rendering/particles/distance_reduction/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], particle systems emit fewer particles the farther they are from the camera, between [member rendering/particles/distance_reduction/start_distance] and [member rendering/particles/distance_reduction/end_distance], down to [member rendering/particles/distance_reduction/min_ratio]. This changes how far effects look, so it is off by default and existing projects keep their look. A single system can opt out with [member GPUParticles3D.distance_reduction].
+		</member>
+		<member name="rendering/particles/distance_reduction/end_distance" type="float" setter="" getter="" default="120.0">
+			Distance in meters from which on particle systems emit [member rendering/particles/distance_reduction/min_ratio] of their particles.
+		</member>
+		<member name="rendering/particles/distance_reduction/min_ratio" type="float" setter="" getter="" default="0.15">
+			The lowest ratio of particles the distance reduction leaves a system with.
+		</member>
+		<member name="rendering/particles/distance_reduction/start_distance" type="float" setter="" getter="" default="30.0">
+			Distance in meters up to which particle systems emit all of their particles.
+		</member>
+		<member name="rendering/particles/draw_living_only/enabled" type="bool" setter="" getter="" default="true">
+			[b]Godot-Noa only.[/b] If [code]true[/code], a GPU particle system with many slots draws only the slots that hold a living particle, in the same order, so the picture does not change. It saves vertex work and the draw of empty slots. The plain draw is kept for small systems (see [member rendering/particles/draw_living_only/min_amount]), systems with trails, draw orders other than index, billboard alignments computed per view, while motion vectors are needed (TAA, upscalers), and while ray tracing or path tracing is on. Can be changed at runtime with [method RenderingServer.particles_set_draw_living_only].
+		</member>
+		<member name="rendering/particles/draw_living_only/min_amount" type="int" setter="" getter="" default="4096">
+			[b]Godot-Noa only.[/b] Systems with fewer particle slots than this keep the plain draw, because the extra counting passes would cost more than the empty slots. Lower values can make a scene slower: on an RTX 5090 with 200 systems of 2,000 slots each, all of them alive, 1024 was about twice as slow as 4096 (0.9 to 2.2 ms against 0.5 to 0.7 ms per frame), because every system pays for three extra passes and has no dead slots to save. Only lower it if your game has few, large, mostly empty systems.
 		</member>
 		<member name="rendering/reflections/reflection_atlas/reflection_count" type="int" setter="" getter="" default="64">
 			Number of cubemaps to store in the reflection atlas. The number of [ReflectionProbe]s in a scene will be limited by this amount. A higher number requires more VRAM.

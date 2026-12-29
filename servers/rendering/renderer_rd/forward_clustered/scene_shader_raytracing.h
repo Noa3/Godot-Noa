@@ -465,6 +465,7 @@ public:
 		bool needs_full_any_hit = false; // Blend-transparent or alpha: per-HG any-hit for peel/scissor evaluation
 		bool uses_scene_depth = false; // Reads SCENE_DEPTH; gates the rt_scene_depth imageLoad
 		bool uses_instance_custom = false; // Gates the MultiMesh custom-data buffer read.
+		bool uses_model_matrix = false; // Reads MODEL_MATRIX; merged MultiMeshes then bind their instance transforms.
 		uint32_t uses_custom_attrib_mask = 0; // Bit n: reads vertex stream CUSTOMn; gates the attribute fetch.
 		bool uses_strand_hair = false; // render_mode rt_strand_hair: direct lights use the strand hair lobe (see raytracing_strand_hair_inc.glsl).
 		HashSet<StringName> strand_hair_uniforms; // Float/bool uniforms of the strand hair parameter contract that the shader declares.
@@ -542,6 +543,9 @@ public:
 	bool is_hg_ready_in_bundle(uint32_t p_slot_index, uint32_t p_rt_flags) const;
 	uint32_t get_ready_version() const { return ready_version; }
 	bool is_compiling();
+	// True when the pipeline variant for these flags can be used. Otherwise starts creating it (once) and returns false;
+	// the caller draws without path tracing meanwhile.
+	bool is_variant_ready(uint32_t p_rt_flags);
 	// Hit shaders that are known but not yet part of the live pipeline (largest over all pipeline variants).
 	uint32_t get_pending_shader_count();
 	void drain_completed_compiles();
@@ -566,6 +570,23 @@ private:
 	// Bundle build / rebuild.
 	void _bundle_resize_for_slots(PipelineBundle &r_bundle);
 	bool _build_initial_bundle(uint32_t p_rt_flags, PipelineBundle &r_bundle);
+	// The first pipeline of a variant (default hit group only) takes seconds in the driver (14 s measured on an
+	// RTX 5090 with a cold cache). With async compilation it is created on a worker; the view keeps drawing normally
+	// until it exists (see is_variant_ready()). _finish_initial_bundle() does the cheap rest on the render thread.
+	struct BootJob {
+		uint32_t rt_flags = 0;
+		RID base_shader;
+		Vector<RD::PipelineSpecializationConstant> spec_constants;
+		RID pipeline;
+		WorkerThreadPool::TaskID worker_id = WorkerThreadPool::INVALID_TASK_ID;
+		SafeFlag done;
+		uint64_t start_ms = 0;
+	};
+	HashMap<uint32_t, BootJob *> boot_jobs;
+	static RID _create_initial_pipeline(uint32_t p_rt_flags, RID p_base_shader, const Vector<RD::PipelineSpecializationConstant> &p_spec_constants, const RD::HitGroup &p_empty_hg);
+	bool _finish_initial_bundle(uint32_t p_rt_flags, PipelineBundle &r_bundle, RID p_pipeline);
+	static void _boot_worker_static(void *p_userdata);
+	void _wait_boot_jobs();
 
 	// Compile lane / worker.
 	void _start_next_build_if_idle(); // Picks the next dirty bundle (if any) and starts building it.

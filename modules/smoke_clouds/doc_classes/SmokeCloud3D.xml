@@ -15,6 +15,13 @@
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="apply_world_shift">
+			<return type="void" />
+			<param index="0" name="offset" type="Vector3" />
+			<description>
+				Called by a [FloatingOrigin] after it moved the world by [param offset] (the cloud joins the group [code]floating_origin_listener[/code] for this). The smoke grid moves with the world and the noise that shapes the smoke stays where it was, so the cloud does not change its look. You do not need to call it yourself.
+			</description>
+		</method>
 		<method name="add_hole">
 			<return type="void" />
 			<param index="0" name="position" type="Vector3" />

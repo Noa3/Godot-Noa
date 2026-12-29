@@ -169,6 +169,8 @@ Zieht man einen Draht von einem Wert-Eingang (der noch keinen Draht hat) ins Lee
 - Variablen und Funktionen des Skripts, der Autoloads und von `class_name`-Skripten sowie Methoden und Eigenschaften der geerbten Engine-Klasse. Es erscheinen nur Einträge, deren Typ zum Eingang passt, Funktionen ohne Rückgabewert (`-> void`) nie.
 - **Custom Value...** fragt nach einem beliebigen Ausdruck. Er wird bei Bedarf in Klammern gesetzt, damit er in einem größeren Ausdruck seine Bedeutung behält.
 
+Welchen Typ der Eingang nimmt, steht im Code: bei `var x: int = ...` der geschriebene Typ, bei `var s := "t"` der Typ des Werts (Literale und Konstruktoren liest der Reader direkt, bei Ausdrücken wie `a * 2.0` fragt die Ansicht die Typanalyse). Ein anderer Typ würde die Variable verändern und taucht im Menü nicht auf. Variablen des Skripts ohne geschriebenen Typ (`var title := "abc"`) bekommen im Menü den Typ ihres Werts, wenn er klar ist. Nimmt man den Wert einer solchen Variable weg, setzt der Graph einen passenden Standardwert (`0.0` statt `0`).
+
 Es ist eine einzelne, vorher geprüfte Textänderung (`GraphScriptEdit::plan_set_input`, Strg+Z im Skript-Editor macht sie rückgängig). Ein Eingang, der im Code noch keinen Wert hat (`print()`), lässt sich so nicht füllen: dort zuerst etwas in den Code schreiben. Ein bloßer Klick auf den Eingang ohne Ziehen ändert nichts.
 
 ## Such-Popup als Hinzufügen-Menü
@@ -180,6 +182,14 @@ Das Hinzufügen-Menü (Knopf "Add..." und alle Drähte ins Leere) ist das allgem
 - **Hinzufügen...** zeigt jetzt auch, was das Skript erbt: die Funktionen und Variablen der Skripte, die es mit `extends` erweitert (Ordner "Inherited/Klasse"), und die Methoden und Properties der Engine-Klasse am Ende der Kette, ohne Vorsatz (`queue_free()`, `add_child(...)`, `position = Vector3.ZERO`). Häufige Aufrufe stehen oben unter "Common".
 - Zieht man einen Draht von einer Variablen, deren Typ ein Skript mit `class_name` ist, bietet das Menü dessen Funktionen und Variablen an (Ordner "Classes/Name"), zusätzlich zu allem, was es erbt, bis hin zur Engine-Klasse. Funktionen und Variablen mit `_` am Anfang bleiben weg.
 - Gelesen wird die Datei des Skripts (GDScript); C#-Skripte, innere Klassen und `extends "res://..."` über mehrere Stufen werden nicht verfolgt.
+
+## Laufenden Knoten beim Spielen hervorheben
+
+Hält das Spiel an (Haltepunkt, Schritt, Fehler), leuchtet im Graphen der Knoten der aktuellen Zeile: hellerer Hintergrund, gelber Rand und ein "▶" vor dem Titel. Die Ansicht wechselt dazu in die passende Funktion und scrollt zum Knoten; die Statuszeile nennt die Zeile. Läuft das Spiel weiter, verschwindet die Markierung wieder. Die Quelle ist dieselbe wie im Skript-Editor (Signale `set_execution`/`clear_execution` des Debuggers), es gibt keinen eigenen Debug-Kanal und nichts davon landet im exportierten Spiel.
+
+Haltepunkte setzt der Knopf "Breakpoint" in der Werkzeugleiste: er schaltet den Haltepunkt der Zeile des gewählten Knotens um, im Skript-Editor sieht man ihn am selben Ort. Anweisungen auf einer Zeile mit Haltepunkt tragen ein "●" vor dem Titel.
+
+Grenzen: Der Knoten wird nach der Zeile gewählt (innerster Anweisungsknoten, der die Zeile enthält). Läuft das Spiel in einem Skript, dessen Graph nicht offen ist, passiert nichts.
 
 ## Vergleich mit Unity Visual Scripting
 

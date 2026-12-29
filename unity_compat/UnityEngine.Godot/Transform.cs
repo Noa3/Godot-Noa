@@ -77,20 +77,28 @@ namespace UnityEngine
         }
         public void SetParent(Transform p, bool worldPositionStays = true)
         {
-            if (ctl != null) { node.GetParent()?.RemoveChild(node); if (p != null) p.node.AddChild(node); else UnityRuntime.Tree.CurrentScene.AddChild(node); return; }
-            if (is2D)
+            var newParent = p != null ? p.node : UnityRuntime.Tree?.CurrentScene;
+            var old = node.GetParent();
+            if (newParent == null || old == newParent) return;
+            // Like Unity: a transform cannot become its own child or a child of its descendants (that used to orphan the node).
+            if (newParent == node || node.IsAncestorOf(newParent))
             {
-                var world2 = n2.GlobalTransform;
-                node.GetParent()?.RemoveChild(node);
-                if (p != null) p.node.AddChild(node); else UnityRuntime.Tree.CurrentScene.AddChild(node);
-                if (worldPositionStays) n2.GlobalTransform = world2;
+                Debug.LogError($"Cannot set the parent of the GameObject '{node.Name}' to itself or to one of its children.");
                 return;
             }
-            var world = n.GlobalTransform;
-            n.GetParent()?.RemoveChild(n);
-            if (p != null) p.n.AddChild(n);
-            else UnityRuntime.Tree.CurrentScene.AddChild(n);
-            if (worldPositionStays) n.GlobalTransform = world;
+            if (!Godot.GodotObject.IsInstanceValid(newParent) || newParent.IsQueuedForDeletion() && p == null) return;
+            Godot.Transform3D world3 = default; Godot.Transform2D world2 = default;
+            if (worldPositionStays && ctl == null) { if (is2D) world2 = n2.GlobalTransform; else world3 = n.GlobalTransform; }
+            // A failed AddChild (the new parent is busy with its children) must not leave the node without a parent.
+            old?.RemoveChild(node);
+            newParent.AddChild(node);
+            if (node.GetParent() == null)
+            {
+                if (old != null && Godot.GodotObject.IsInstanceValid(old)) old.AddChild(node);
+                Debug.LogError($"The GameObject '{node.Name}' could not be moved below '{newParent.Name}'.");
+                return;
+            }
+            if (worldPositionStays && ctl == null && node.IsInsideTree()) { if (is2D) n2.GlobalTransform = world2; else n.GlobalTransform = world3; }
         }
         public int childCount => CountChildren();
         int CountChildren() { int c = 0; foreach (var ch in node.GetChildren()) if (GameObject.IsGameObjectNode(ch)) c++; return c; }

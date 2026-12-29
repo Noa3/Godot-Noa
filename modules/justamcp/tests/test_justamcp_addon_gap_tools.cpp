@@ -31,6 +31,8 @@
 
 #include "test_justamcp_addon_gap_tools.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_VISUAL_SHADER_ENABLED.
+
 #include "../tools/justamcp_addon_gap_tools.h"
 #include "../tools/justamcp_agent_policy.h"
 #include "../tools/justamcp_tool_executor.h"
@@ -44,7 +46,9 @@
 
 void test_justamcp_addon_gap_tools() {
 	CHECK(JustAMCPAddonGapTools::handles("add_sprite"));
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 	CHECK(JustAMCPAddonGapTools::handles("create_visual_shader"));
+#endif
 	CHECK_FALSE(JustAMCPAddonGapTools::handles("not_a_gap_tool"));
 
 	Dictionary missing = JustAMCPAddonGapTools::execute("add_sprite", Dictionary());
@@ -149,6 +153,7 @@ void test_justamcp_addon_gap_tools() {
 	CHECK(bool(preset.get("ok", false)));
 	CHECK(FileAccess::exists(preset["path"]));
 
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 	Dictionary visual = JustAMCPAddonGapTools::execute("create_visual_shader", Dictionary());
 	if (bool(visual.get("ok", false))) {
 		Dictionary added = JustAMCPAddonGapTools::execute("add_visual_shader_node", Dictionary());
@@ -160,6 +165,7 @@ void test_justamcp_addon_gap_tools() {
 	} else {
 		CHECK(String(visual.get("error", "")).contains("RenderingServer"));
 	}
+#endif
 
 	DirAccess::remove_absolute(image.get("path", ""));
 	DirAccess::remove_absolute(preset.get("path", ""));

@@ -99,7 +99,7 @@ namespace UnityEngine.UIElements
         public VisualTreeAsset uxml
         {
             get { var r = node.VisualTreeAsset; return r == null ? null : new VisualTreeAsset(r); }
-            set { node.VisualTreeAsset = value?.resource; }
+            set { node.VisualTreeAsset = value?.resource; var st = Reload; st.version++; RaiseReload(st); }
         }
         public PanelSettings panelSettings
         {
@@ -108,6 +108,48 @@ namespace UnityEngine.UIElements
         }
         public int sortingOrder { get => node.SortingOrder; set => node.SortingOrder = value; }
         public bool enabled { get => node.Visible; set => node.Visible = value; }
+
+        public delegate void UIReloadCallback(PanelRenderer panelRenderer, VisualElement rootElement);
+        public delegate void VersionedUIReloadCallback(PanelRenderer panelRenderer, VisualElement rootElement, int version);
+
+        // The callbacks live with the native node: scripts get a new PanelRenderer wrapper on every GetComponent call.
+        // Unity calls a registered callback at once when the root element already exists, and again on every reload; a
+        // reload raises the version, a disabled and enabled panel keeps it.
+        sealed class ReloadState
+        {
+            public int version = 1;
+            public readonly System.Collections.Generic.List<(Delegate original, VersionedUIReloadCallback call)> callbacks = new System.Collections.Generic.List<(Delegate, VersionedUIReloadCallback)>();
+            public bool hooked;
+        }
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Godot.UIDocument, ReloadState> reloadStates = new System.Runtime.CompilerServices.ConditionalWeakTable<Godot.UIDocument, ReloadState>();
+        ReloadState Reload => reloadStates.GetOrCreateValue(node);
+
+        void RaiseReload(ReloadState st)
+        {
+            if (!Godot.GodotObject.IsInstanceValid(node) || node.GetRootVisualElement() == null) return;
+            foreach (var cb in st.callbacks.ToArray()) cb.call(this, visualTree, st.version);
+        }
+
+        public void RegisterUIReloadCallback(VersionedUIReloadCallback callback) { Add(callback, callback); }
+        public void RegisterUIReloadCallback(UIReloadCallback callback) { Add(callback, (pr, root, v) => callback(pr, root)); }
+        public void UnregisterUIReloadCallback(VersionedUIReloadCallback callback) { Remove(callback); }
+        public void UnregisterUIReloadCallback(UIReloadCallback callback) { Remove(callback); }
+
+        void Add(Delegate original, VersionedUIReloadCallback call)
+        {
+            if (call == null) return;
+            var st = Reload;
+            st.callbacks.Add((original, call));
+            if (!st.hooked)
+            {
+                st.hooked = true;
+                // A panel that is shown again runs the callbacks again with the same version.
+                node.VisibilityChanged += () => { if (node.Visible) RaiseReload(st); };
+            }
+            if (node.GetRootVisualElement() != null) call(this, visualTree, st.version);
+        }
+
+        void Remove(Delegate original) { Reload.callbacks.RemoveAll(c => c.original == original); }
 
         [ModuleInitializer]
         internal static void RegisterWithGameObject()

@@ -40,6 +40,7 @@
 #include "servers/rendering/rendering_server_types.h"
 #include "servers/rendering/shader_language.h"
 #include "servers/rendering/shader_warnings.h"
+#include "servers/rendering/storage/particle_budget.h"
 
 RenderingServer *RenderingServer::singleton = nullptr;
 RenderingServer *(*RenderingServer::create_func)() = nullptr;
@@ -2732,6 +2733,15 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("particles_get_emitting", "particles"), &RenderingServer::particles_get_emitting);
 	ClassDB::bind_method(D_METHOD("particles_set_amount", "particles", "amount"), &RenderingServer::particles_set_amount);
 	ClassDB::bind_method(D_METHOD("particles_set_amount_ratio", "particles", "ratio"), &RenderingServer::particles_set_amount_ratio);
+	ClassDB::bind_method(D_METHOD("particles_set_distance_reduction", "particles", "enable"), &RenderingServer::particles_set_distance_reduction);
+	ClassDB::bind_method(D_METHOD("particles_get_applied_amount_ratio", "particles"), &RenderingServer::particles_get_applied_amount_ratio);
+	ClassDB::bind_method(D_METHOD("particles_set_distance_reduction_enabled", "enable"), &RenderingServer::particles_set_distance_reduction_enabled);
+	ClassDB::bind_method(D_METHOD("particles_is_distance_reduction_enabled"), &RenderingServer::particles_is_distance_reduction_enabled);
+	ClassDB::bind_method(D_METHOD("particles_set_distance_reduction_range", "start_distance", "end_distance", "min_ratio"), &RenderingServer::particles_set_distance_reduction_range);
+	ClassDB::bind_method(D_METHOD("particles_set_budget", "max_particles"), &RenderingServer::particles_set_budget);
+	ClassDB::bind_method(D_METHOD("particles_get_budget"), &RenderingServer::particles_get_budget);
+	ClassDB::bind_method(D_METHOD("particles_set_draw_living_only", "enable"), &RenderingServer::particles_set_draw_living_only);
+	ClassDB::bind_method(D_METHOD("particles_is_draw_living_only"), &RenderingServer::particles_is_draw_living_only);
 	ClassDB::bind_method(D_METHOD("particles_set_lifetime", "particles", "lifetime"), &RenderingServer::particles_set_lifetime);
 	ClassDB::bind_method(D_METHOD("particles_set_one_shot", "particles", "one_shot"), &RenderingServer::particles_set_one_shot);
 	ClassDB::bind_method(D_METHOD("particles_set_pre_process_time", "particles", "time"), &RenderingServer::particles_set_pre_process_time);
@@ -3346,6 +3356,7 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::INSTANCE_FLAG_USE_DYNAMIC_GI);
 	BIND_ENUM_CONSTANT(RSE::INSTANCE_FLAG_DRAW_NEXT_FRAME_IF_VISIBLE);
 	BIND_ENUM_CONSTANT(RSE::INSTANCE_FLAG_IGNORE_OCCLUSION_CULLING);
+	BIND_ENUM_CONSTANT(RSE::INSTANCE_FLAG_IGNORE_SMALL_OBJECT_CULLING);
 	BIND_ENUM_CONSTANT(RSE::INSTANCE_FLAG_MAX);
 
 	BIND_ENUM_CONSTANT(RSE::SHADOW_CASTING_SETTING_OFF);
@@ -3840,6 +3851,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF_RST("rendering/reflections/specular_occlusion/relative_to_environment", false);
 	GLOBAL_DEF_RST("rendering/reflections/specular_dfg/height_correlated", false);
 	GLOBAL_DEF_RST("rendering/shading/burley_diffuse/energy_conserving", false);
+	GLOBAL_DEF_RST("rendering/camera/auto_exposure/measure_whole_picture", false);
 	GLOBAL_DEF_RST("rendering/shading/translucent_ambient/enabled", false);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/reflections/sky_reflections/roughness_layers", PROPERTY_HINT_RANGE, "1,32,1"), 8);
 	GLOBAL_DEF_RST("rendering/reflections/sky_reflections/texture_array_reflections", true);
@@ -3982,8 +3994,25 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/volumetric_fog/use_filter", PROPERTY_HINT_ENUM, "No (Faster),Yes (Higher Quality)"), 1);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/volumetric_fog/sampling", PROPERTY_HINT_ENUM, "Trilinear (Fastest),Bicubic B-Spline (Smoothest),Temporal Dither (Requires TAA or Upscaler),FAST Noise (Requires TAA or Upscaler)"), 0);
 
+	// Godot-Noa: skip objects that cover only a few pixels (checked every frame, so it can be changed while running).
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/limits/small_object_culling/min_pixels", PROPERTY_HINT_RANGE, "0,16,0.1,or_greater,suffix:px"), 0.0);
+	GLOBAL_DEF("rendering/limits/small_object_culling/shadows", true);
+
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/limits/spatial_indexer/update_iterations_per_frame", PROPERTY_HINT_RANGE, "0,1024,1"), 10);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/limits/spatial_indexer/threaded_cull_minimum_instances", PROPERTY_HINT_RANGE, "32,65536,1"), 1000);
+
+	// Particle load. The distance reduction changes the look, so existing projects keep it off. The limit is a
+	// safety valve set high enough that a normal game never reaches it.
+	GLOBAL_DEF("rendering/particles/distance_reduction/enabled", false);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/particles/distance_reduction/start_distance", PROPERTY_HINT_RANGE, "0,10000,0.1,or_greater,suffix:m"), 30.0);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/particles/distance_reduction/end_distance", PROPERTY_HINT_RANGE, "0,10000,0.1,or_greater,suffix:m"), 120.0);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/particles/distance_reduction/min_ratio", PROPERTY_HINT_RANGE, "0,1,0.01"), 0.15);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/particles/budget/max_particles", PROPERTY_HINT_RANGE, "0,100000000,1000,or_greater"), 1000000);
+	// Drawing only the living slots gives the same picture, so it is on. It is skipped for small systems and for
+	// every case that needs the slot index to stay put (motion vectors, sorting, trails).
+	GLOBAL_DEF("rendering/particles/draw_living_only/enabled", true);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/particles/draw_living_only/min_amount", PROPERTY_HINT_RANGE, "0,10000000,1,or_greater"), 4096);
+	ParticleBudget::load_project_settings();
 
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/limits/cluster_builder/max_clustered_elements", PROPERTY_HINT_RANGE, "32,8192,1"), 512);
 	// Ray tracing master switch (developer) and player options. The build profile detects

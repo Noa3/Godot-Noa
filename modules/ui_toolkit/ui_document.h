@@ -102,6 +102,9 @@ class UIDocument : public Control {
 	Ref<VisualTreeAsset> visual_tree_asset;
 	Ref<PanelSettings> panel_settings;
 	VisualElement *root = nullptr;
+	ObjectID root_id; // a script can free the root (RemoveFromHierarchy); the id tells whether the pointer is still good
+	bool _root_alive() const { return root != nullptr && ObjectDB::get_instance(root_id) == root; }
+	void _free_root();
 	bool rebuild_queued = false;
 	int sorting_order = 0;
 	Variant data_source;
@@ -127,7 +130,7 @@ public:
 	Ref<PanelSettings> get_panel_settings() const { return panel_settings; }
 
 	// The element built from the UXML file. Null until the document is in the tree.
-	VisualElement *get_root_visual_element() const { return root; }
+	VisualElement *get_root_visual_element() const { return _root_alive() ? root : nullptr; }
 	void rebuild();
 	// Unity's sorting order: documents with a higher value are drawn above. Uses the node's Z index.
 	void set_sorting_order(int p_order);

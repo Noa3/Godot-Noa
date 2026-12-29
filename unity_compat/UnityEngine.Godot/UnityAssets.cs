@@ -112,13 +112,26 @@ namespace UnityEngine
         internal Godot.Texture2D sheet; // The whole texture when the sprite is a region of a sheet.
         internal Godot.Vector2 pivotFraction = new Godot.Vector2(0.5f, 0.5f); // Unity's pivot, origin bottom-left.
         float ppu = Convert.PixelsPerUnit;
+        public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot) => Create(texture, rect, pivot, Convert.PixelsPerUnit);
+        public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot, float pixelsPerUnit)
+        {
+            var whole = texture?.native;
+            var s = new Sprite { name = texture?.name ?? "Sprite", native = whole, pixelsPerUnit = pixelsPerUnit };
+            if (whole != null)
+            {
+                s.sheet = whole;
+                s.native = new Godot.AtlasTexture { Atlas = whole, Region = new Godot.Rect2(rect.x, whole.GetHeight() - (rect.y + rect.height), rect.width, rect.height) };
+            }
+            s.pivotFraction = new Godot.Vector2(pivot.x, pivot.y);
+            return s;
+        }
         public Texture2D texture => new Texture2D { native = sheet ?? native, name = name };
         public float pixelsPerUnit { get => ppu; internal set => ppu = value; }
         public Vector2 pivot => new Vector2(pivotFraction.X * (native?.GetWidth() ?? 0), pivotFraction.Y * (native?.GetHeight() ?? 0));
         public Vector2 size => new Vector2((native?.GetWidth() ?? 0) / pixelsPerUnit, (native?.GetHeight() ?? 0) / pixelsPerUnit);
     }
 
-    public class AudioClip : Object
+    public class AudioClip : UnityEngine.Audio.AudioResource
     {
         internal Godot.AudioStream native;
         public float length => native != null ? (float)native.GetLength() : 0f;
@@ -168,6 +181,13 @@ namespace UnityEngine
             if (typeof(Texture).IsAssignableFrom(t)) return res is Godot.Texture2D tt ? new Texture2D { native = tt, name = name } : null;
             if (t == typeof(AudioClip)) return res is Godot.AudioStream a ? new AudioClip { native = a, name = name } : null;
             if (t == typeof(Material)) return res is Godot.Material m ? new Material { native = m, name = name } : null;
+            if (t == typeof(UnityEngine.Audio.AudioMixer) || path.EndsWith(".mixer"))
+            {
+                // A Unity mixer: exposed parameters (SetFloat) reach the bus of the converted layout.
+                var mixer = new UnityEngine.Audio.AudioMixer { name = name };
+                if (res.HasMeta("exposed_parameters")) mixer.exposed = (Godot.Collections.Dictionary)res.GetMeta("exposed_parameters");
+                return mixer;
+            }
             if (t == typeof(Object))
             {
                 if (res is Godot.Texture2D) return new Texture2D { native = (Godot.Texture2D)res, name = name };
@@ -227,14 +247,26 @@ namespace UnityEngine
 
     public class SpriteRenderer : Component
     {
-        Godot.Sprite2D Node => gameObject.Node as Godot.Sprite2D ?? gameObject.Node.GetChildren().OfType<Godot.Sprite2D>().FirstOrDefault();
-        public bool enabled { get => Node?.Visible ?? false; set { if (Node != null) Node.Visible = value; } }
+        // A sprite that is only a picture is a Sprite2D; one that an Animator plays is an AnimatedSprite2D.
+        internal static Godot.Node2D Find(Godot.Node n) => (n as Godot.Node2D is Godot.Sprite2D or Godot.AnimatedSprite2D ? (Godot.Node2D)n : null)
+            ?? (Godot.Node2D)n.GetChildren().OfType<Godot.Sprite2D>().FirstOrDefault() ?? n.GetChildren().OfType<Godot.AnimatedSprite2D>().FirstOrDefault();
+        Godot.Node2D Item => Find(gameObject.Node);
+        Godot.Sprite2D Node => Item as Godot.Sprite2D;
+        public bool enabled { get => Item?.Visible ?? false; set { if (Item != null) Item.Visible = value; } }
         public Sprite sprite
         {
-            get => Node?.Texture != null ? new Sprite { native = Node.Texture, name = Node.Texture.ResourceName } : null;
+            get
+            {
+                if (Item is Godot.AnimatedSprite2D a)
+                {
+                    var tex = a.SpriteFrames?.HasAnimation(a.Animation) == true ? a.SpriteFrames.GetFrameTexture(a.Animation, a.Frame) : null;
+                    return tex != null ? new Sprite { native = tex, name = tex.ResourceName } : null;
+                }
+                return Node?.Texture != null ? new Sprite { native = Node.Texture, name = Node.Texture.ResourceName } : null;
+            }
             set
             {
-                if (Node == null) return;
+                if (Node == null) return; // The frames of an animated sprite are the animation's business.
                 Node.Texture = value?.native;
                 if (value?.native != null)
                     Node.Offset = new Godot.Vector2((0.5f - value.pivotFraction.X) * value.native.GetWidth(), (value.pivotFraction.Y - 0.5f) * value.native.GetHeight());
@@ -242,25 +274,37 @@ namespace UnityEngine
         }
         public Color color
         {
-            get { var c = Node?.Modulate ?? Godot.Colors.White; return new Color(c.R, c.G, c.B, c.A); }
-            set { if (Node != null) Node.Modulate = new Godot.Color(value.r, value.g, value.b, value.a); }
+            get { var c = Item?.Modulate ?? Godot.Colors.White; return new Color(c.R, c.G, c.B, c.A); }
+            set { if (Item != null) Item.Modulate = new Godot.Color(value.r, value.g, value.b, value.a); }
         }
-        public bool flipX { get => Node?.FlipH ?? false; set { if (Node != null) Node.FlipH = value; } }
-        public bool flipY { get => Node?.FlipV ?? false; set { if (Node != null) Node.FlipV = value; } }
+        public bool flipX
+        {
+            get => Item is Godot.AnimatedSprite2D a ? a.FlipH : Node?.FlipH ?? false;
+            set { if (Item is Godot.AnimatedSprite2D a) a.FlipH = value; else if (Node != null) Node.FlipH = value; }
+        }
+        public bool flipY
+        {
+            get => Item is Godot.AnimatedSprite2D a ? a.FlipV : Node?.FlipV ?? false;
+            set { if (Item is Godot.AnimatedSprite2D a) a.FlipV = value; else if (Node != null) Node.FlipV = value; }
+        }
         public int sortingOrder
         {
-            get => Node != null && Node.Get("order_in_layer").VariantType == Godot.Variant.Type.Int ? (int)Node.Get("order_in_layer") : 0;
-            set { if (Node != null) Node.Set("order_in_layer", value); }
+            get => Item != null && Item.Get("order_in_layer").VariantType == Godot.Variant.Type.Int ? (int)Item.Get("order_in_layer") : 0;
+            set { if (Item != null) Item.Set("order_in_layer", value); }
         }
 
         [System.Runtime.CompilerServices.ModuleInitializer]
-        internal static void Register() => GameObject.RegisterBuiltin(typeof(SpriteRenderer), go =>
-            go.Node is Godot.Sprite2D || go.Node.GetChildren().OfType<Godot.Sprite2D>().Any() ? new SpriteRenderer() : null);
+        internal static void Register() => GameObject.RegisterBuiltin(typeof(SpriteRenderer), go => Find(go.Node) != null ? new SpriteRenderer() : null);
     }
 
     // The Godot player (AudioStreamPlayer, 2D or 3D) on the object, or below it.
     public class AudioSource : Component
     {
+        public AudioRolloffMode rolloffMode { get; set; } = AudioRolloffMode.Logarithmic;
+        public float minDistance { get; set; } = 1f;
+        public float maxDistance { get; set; } = 500f;
+        public float spatialBlend { get; set; }
+        public UnityEngine.Audio.AudioResource resource { get => clip; set => clip = value as AudioClip; }
         UnityEngine.Audio.AudioMixerGroup outputGroup;
         public UnityEngine.Audio.AudioMixerGroup outputAudioMixerGroup
         {
@@ -272,7 +316,9 @@ namespace UnityEngine
             }
         }
 
-        Godot.Node Player => gameObject.Node is Godot.AudioStreamPlayer || gameObject.Node is Godot.AudioStreamPlayer2D || gameObject.Node is Godot.AudioStreamPlayer3D
+        // The node of a destroyed object is gone: the source then answers with defaults instead of throwing.
+        Godot.Node Player => gameObject == null || gameObject.Node == null || !Godot.GodotObject.IsInstanceValid(gameObject.Node) ? null
+            : gameObject.Node is Godot.AudioStreamPlayer || gameObject.Node is Godot.AudioStreamPlayer2D || gameObject.Node is Godot.AudioStreamPlayer3D
             ? gameObject.Node
             : gameObject.Node.GetChildren().FirstOrDefault(c => c is Godot.AudioStreamPlayer || c is Godot.AudioStreamPlayer2D || c is Godot.AudioStreamPlayer3D);
 
@@ -356,12 +402,14 @@ namespace UnityEngine.SceneManagement
         public string path { get; internal set; }
         public int buildIndex { get; internal set; }
         public bool isLoaded { get; internal set; }
+        internal Godot.Node root;
         public bool IsValid() => path != null;
-        public int rootCount => IsValid() ? UnityRuntime.Tree?.CurrentScene?.GetChildCount() ?? 0 : 0;
+        Godot.Node Root => root ?? UnityRuntime.Tree?.CurrentScene;
+        public int rootCount => IsValid() ? Root?.GetChildCount() ?? 0 : 0;
         public GameObject[] GetRootGameObjects()
         {
             var list = new List<GameObject>();
-            var cur = UnityRuntime.Tree?.CurrentScene;
+            var cur = Root;
             if (cur != null && GameObject.IsGameObjectNode(cur)) list.Add(GameObject.FromNode(cur));
             if (cur != null) foreach (var ch in cur.GetChildren()) if (GameObject.IsGameObjectNode(ch)) list.Add(GameObject.FromNode(ch));
             return list.ToArray();
@@ -383,6 +431,9 @@ namespace UnityEngine.SceneManagement
     {
         public static event Action<Scene, LoadSceneMode> sceneLoaded;
         public static event Action<Scene> sceneUnloaded;
+        public static event Action<Scene, Scene> activeSceneChanged;
+        internal static bool InBuild(string name) => Resolve(name) != null;
+        internal static bool InBuild(int index) => index >= 0 && index < BuildScenes.Length;
 
         static string[] BuildScenes
         {
@@ -401,22 +452,78 @@ namespace UnityEngine.SceneManagement
             return null;
         }
 
-        static Scene Describe(string path) => new Scene
+        static Scene Describe(string path)
         {
-            path = path, name = path == null ? "" : System.IO.Path.GetFileNameWithoutExtension(path),
-            buildIndex = Array.IndexOf(BuildScenes, path), isLoaded = true,
-        };
+            var scene = new Scene
+            {
+                path = path, name = path == null ? "" : System.IO.Path.GetFileNameWithoutExtension(path),
+                buildIndex = Array.IndexOf(BuildScenes, path), isLoaded = true,
+            };
+            if (path != null && UnityRuntime.Tree != null)
+                foreach (var r in LoadedRoots()) if (r.SceneFilePath == path) { scene.root = r; break; }
+            return scene;
+        }
 
-        public static int sceneCount => 1;
-        public static int loadedSceneCount => 1;
-        public static Scene GetSceneAt(int index) => GetActiveScene();
+        // The scenes that are loaded: the main one first, then the additive ones.
+        static List<Godot.Node> LoadedRoots()
+        {
+            var list = new List<Godot.Node>();
+            var main = UnityRuntime.Tree?.CurrentScene;
+            if (main != null) list.Add(main);
+            UnityRuntime.AdditiveRoots.RemoveAll(r => !Godot.GodotObject.IsInstanceValid(r));
+            foreach (var r in UnityRuntime.AdditiveRoots) if (r != main) list.Add(r);
+            return list;
+        }
+        public static int sceneCount => Math.Max(1, LoadedRoots().Count);
+        public static int loadedSceneCount => Math.Max(1, LoadedRoots().Count);
+        public static Scene GetSceneAt(int index)
+        {
+            var roots = LoadedRoots();
+            return index >= 0 && index < roots.Count ? DescribeRoot(roots[index]) : GetActiveScene();
+        }
+        static Scene DescribeRoot(Godot.Node root)
+        {
+            var s = Describe(root.SceneFilePath);
+            s.root = root;
+            return s;
+        }
+        // Unloads an additive scene (or the main scene when others remain; the next one becomes the main scene).
+        static AsyncOperation Unload(string path)
+        {
+            var op = new AsyncOperation { isDone = true };
+            var roots = LoadedRoots();
+            Godot.Node hit = null;
+            foreach (var r in roots) if (r.SceneFilePath == path) hit = r;
+            if (hit == null) return op;
+            var scene = DescribeRoot(hit);
+            if (hit == UnityRuntime.Tree.CurrentScene)
+            {
+                if (roots.Count < 2) return op; // The last scene cannot be unloaded.
+                var next = roots[1];
+                UnityRuntime.AdditiveRoots.Remove(next);
+                UnityRuntime.Tree.CurrentScene = next;
+            }
+            else UnityRuntime.AdditiveRoots.Remove(hit);
+            sceneUnloaded?.Invoke(scene);
+            hit.QueueFree();
+            return op;
+        }
         public static Scene GetSceneByPath(string path) => Describe(Resolve(path) ?? path);
-        public static bool SetActiveScene(Scene scene) => true;
+        public static bool SetActiveScene(Scene scene)
+        {
+            if (scene.root == null || !Godot.GodotObject.IsInstanceValid(scene.root) || UnityRuntime.Tree == null) return scene.root == null;
+            var main = UnityRuntime.Tree.CurrentScene;
+            if (scene.root == main) return true;
+            UnityRuntime.AdditiveRoots.Remove(scene.root);
+            if (main != null) UnityRuntime.AdditiveRoots.Insert(0, main);
+            UnityRuntime.Tree.CurrentScene = scene.root;
+            return true;
+        }
         public static Scene CreateScene(string sceneName, CreateSceneParameters parameters = default) => new Scene { name = sceneName, path = "", isLoaded = true, buildIndex = -1 };
         public static void MoveGameObjectToScene(GameObject go, Scene scene) { }
-        public static AsyncOperation UnloadSceneAsync(string sceneName) { var op = new AsyncOperation(); sceneUnloaded?.Invoke(GetSceneByName(sceneName)); op.isDone = true; return op; }
-        public static AsyncOperation UnloadSceneAsync(int sceneBuildIndex) { var op = new AsyncOperation(); op.isDone = true; return op; }
-        public static AsyncOperation UnloadSceneAsync(Scene scene) { var op = new AsyncOperation(); sceneUnloaded?.Invoke(scene); op.isDone = true; return op; }
+        public static AsyncOperation UnloadSceneAsync(string sceneName) => Unload(Resolve(sceneName));
+        public static AsyncOperation UnloadSceneAsync(int sceneBuildIndex) => Unload(GetSceneByBuildIndex(sceneBuildIndex).path);
+        public static AsyncOperation UnloadSceneAsync(Scene scene) => Unload(scene.path);
         public static AsyncOperation LoadSceneAsync(string name, LoadSceneParameters p) => LoadSceneAsync(name, p.loadSceneMode);
         public static Scene LoadScene(string name, LoadSceneParameters p) { LoadScene(name, p.loadSceneMode); return GetSceneByName(name); }
         public static Scene GetActiveScene() => Describe(UnityRuntime.Tree?.CurrentScene?.SceneFilePath);
@@ -440,12 +547,17 @@ namespace UnityEngine.SceneManagement
                 if (old != null) sceneUnloaded?.Invoke(Describe(old));
                 Time.timeScale = 1f;
                 Time.InternalLevelLoaded();
+                foreach (var r in UnityRuntime.AdditiveRoots.ToArray())
+                    if (Godot.GodotObject.IsInstanceValid(r)) { sceneUnloaded?.Invoke(DescribeRoot(r)); r.QueueFree(); }
+                UnityRuntime.AdditiveRoots.Clear();
                 tree.CallDeferred(Godot.SceneTree.MethodName.ChangeSceneToFile, path);
             }
             else
             {
                 var packed = Godot.ResourceLoader.Load<Godot.PackedScene>(path);
-                UnityRuntime.AddToScene(packed.Instantiate());
+                var inst = packed.Instantiate();
+                UnityRuntime.AdditiveRoots.Add(inst);
+                tree.Root.CallDeferred(Godot.Node.MethodName.AddChild, inst);
             }
             tree.ProcessFrame += NotifyOnce(Describe(path), mode);
         }
@@ -460,6 +572,7 @@ namespace UnityEngine.SceneManagement
                 UnityRuntime.Tree.ProcessFrame -= a;
                 UnityScripts.FlushNow();
                 sceneLoaded?.Invoke(scene, mode);
+                if (mode == LoadSceneMode.Single) activeSceneChanged?.Invoke(default, scene);
             };
             return a;
         }

@@ -90,6 +90,7 @@ class EditorFileDialog;
 class EditorIconManager;
 class EditorFolding;
 class EditorLayoutsDialog;
+class NoaLayoutMenu;
 class EditorLog;
 class EditorMainScreen;
 class EditorNativeShaderSourceVisualizer;
@@ -220,6 +221,7 @@ public:
 		EDITOR_TOGGLE_FULLSCREEN,
 		EDITOR_OPEN_DATA_FOLDER,
 		EDITOR_OPEN_CONFIG_FOLDER,
+		EDITOR_OPEN_CRASH_REPORTS_FOLDER,
 		EDITOR_MANAGE_FEATURE_PROFILES,
 		EDITOR_MANAGE_EXPORT_TEMPLATES,
 		EDITOR_CONFIGURE_FBX_IMPORTER,
@@ -272,6 +274,7 @@ public:
 private:
 	friend class EditorSceneRecovery;
 	friend class EditorSceneTabs;
+	friend class NoaLayoutMenu;
 
 	enum {
 		MAX_INIT_CALLBACKS = 128,
@@ -742,6 +745,8 @@ private:
 
 	void _update_layouts_menu();
 	void _layout_menu_option(int p_id);
+	void _load_named_layout(const String &p_name);
+	NoaLayoutMenu *noa_layout_menu = nullptr; // Unity UI mode only.
 
 	void _update_addon_config();
 

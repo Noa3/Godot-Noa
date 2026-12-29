@@ -35,6 +35,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
+#include "core/os/crash_report.h"
 #include "core/os/os.h"
 #include "editor/export/android_sdk_manager.h"
 #include "main/main.h"
@@ -260,6 +261,9 @@ EditorPaths::EditorPaths() {
 			}
 		}
 	}
+
+	// Crash reports of the editor go next to the other editor data.
+	CrashReport::set_report_directory(data_dir.path_join("crash_reports"));
 
 	// Validate or create project-specific editor data dir,
 	// including shader cache subdir.

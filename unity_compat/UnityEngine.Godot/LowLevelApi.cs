@@ -61,6 +61,27 @@ namespace UnityEngine
         public static int processorCount => Environment.ProcessorCount;
         public static int systemMemorySize => 8192;
         public static bool supportsInstancing => true;
+        public static string processorType => "x86-64";
+        public static int processorFrequency => 3000;
+        public static string graphicsDeviceName => Godot.RenderingServer.GetVideoAdapterName();
+        public static string graphicsDeviceVendor => Godot.RenderingServer.GetVideoAdapterVendor();
+        public static string graphicsDeviceVersion => Godot.RenderingServer.GetVideoAdapterApiVersion();
+        public static int graphicsMemorySize => 4096;
+        public static int graphicsShaderLevel => 50;
+        public static int maxTextureSize => 16384;
+        public static bool supportsComputeShaders => true;
+        public static bool supportsAsyncGPUReadback => true;
+        public static bool supportsShadows => true;
+        public static bool supportsAudio => true;
+        public static bool supportsVibration => false;
+        public static bool supportsAccelerometer => false;
+        public static bool supportsGyroscope => false;
+        public static bool supportsLocationService => false;
+        public static bool supportsRawShadowDepthSampling => true;
+        public static int supportedRenderTargetCount => 8;
+        public static DeviceType deviceType => Godot.OS.HasFeature("mobile") ? DeviceType.Handheld : DeviceType.Desktop;
+        public static BatteryStatus batteryStatus => BatteryStatus.Unknown;
+        public static float batteryLevel => -1f;
     }
 }
 

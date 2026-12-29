@@ -40,6 +40,21 @@ namespace UnityEngine
         public static float Clamp(float v, float min, float max) => v < min ? min : (v > max ? max : v);
         public static int Clamp(int v, int min, int max) => v < min ? min : (v > max ? max : v);
         public static float Clamp01(float v) => v < 0f ? 0f : (v > 1f ? 1f : v);
+        // Classic gradient noise on a 2D lattice, remapped to 0..1 like Unity's documented range.
+        public static float PerlinNoise(float x, float y)
+        {
+            int xi = (int)System.Math.Floor(x) & 255, yi = (int)System.Math.Floor(y) & 255;
+            float xf = x - (float)System.Math.Floor(x), yf = y - (float)System.Math.Floor(y);
+            float u = xf * xf * xf * (xf * (xf * 6 - 15) + 10), v = yf * yf * yf * (yf * (yf * 6 - 15) + 10);
+            float G(int hx, int hy, float dx, float dy)
+            {
+                int h = (hx * 374761393 + hy * 668265263) ^ 0x5bd1e995; h = (h ^ (h >> 13)) * 1274126177; h ^= h >> 16;
+                switch (h & 3) { case 0: return dx + dy; case 1: return -dx + dy; case 2: return dx - dy; default: return -dx - dy; }
+            }
+            float n00 = G(xi, yi, xf, yf), n10 = G(xi + 1, yi, xf - 1, yf), n01 = G(xi, yi + 1, xf, yf - 1), n11 = G(xi + 1, yi + 1, xf - 1, yf - 1);
+            float val = (n00 + u * (n10 - n00)) + v * ((n01 + u * (n11 - n01)) - (n00 + u * (n10 - n00)));
+            return Clamp01(val * 0.5f * 0.7071f + 0.5f);
+        }
         public static float Lerp(float a, float b, float t) => a + (b - a) * Clamp01(t);
         public static float LerpUnclamped(float a, float b, float t) => a + (b - a) * t;
         public static float InverseLerp(float a, float b, float v) => a != b ? Clamp01((v - a) / (b - a)) : 0f;

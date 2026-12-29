@@ -293,6 +293,8 @@ public:
 			FLAG_IGNORE_ALL_CULLING = (1 << 24),
 			FLAG_CULL_HIDDEN = (1 << 25),
 			FLAG_CULL_HIDDEN_SHADOWS = (1 << 26),
+			FLAG_IGNORE_SMALL_OBJECT_CULLING = (1 << 27), // Godot-Noa
+			FLAG_SMALL_OBJECT_CULLED = (1 << 28), // Godot-Noa: state of the last culling pass, for hysteresis.
 		};
 
 		uint32_t flags = 0;
@@ -432,6 +434,7 @@ public:
 		float lod_bias;
 
 		bool ignore_occlusion_culling;
+		bool ignore_small_object_culling;
 		bool ignore_all_culling;
 		bool cull_hidden;
 		bool cull_hidden_shadows;
@@ -599,6 +602,7 @@ public:
 			lightmap_cull_index = 0;
 			lod_bias = 1.0;
 			ignore_occlusion_culling = false;
+			ignore_small_object_culling = false;
 			ignore_all_culling = false;
 			cull_hidden = false;
 			cull_hidden_shadows = false;
@@ -1201,21 +1205,34 @@ public:
 		const RendererSceneOcclusionCull::HZBuffer *occlusion_buffer;
 		const Projection *camera_matrix;
 		uint64_t visibility_viewport_mask;
+
+		// Godot-Noa: small object culling. Off when small_object_pixels is 0 (also always off in reflection probes).
+		float small_object_pixels = 0.0f; // Threshold in render pixels.
+		float small_object_scale = 0.0f; // Projection y scale times render height: pixels per unit at depth 1 (orthogonal: per unit).
+		bool small_object_ortho = false;
+		bool small_object_shadows = false;
+		Vector3 cam_forward;
 	};
+
+	// Godot-Noa: small object culling, see _scene_cull.
+	static bool _is_small_object_culled(const CullData &p_cull_data, InstanceData &r_idata, const InstanceBounds &p_bounds);
+	static _FORCE_INLINE_ float _bounds_diagonal(const InstanceBounds &p_bounds) {
+		return Vector3(p_bounds.bounds[3] - p_bounds.bounds[0], p_bounds.bounds[4] - p_bounds.bounds[1], p_bounds.bounds[5] - p_bounds.bounds[2]).length();
+	}
 
 	void _scene_cull_threaded(uint32_t p_thread, CullData *cull_data);
 	void _scene_cull(CullData &cull_data, InstanceCullResult &cull_result, uint64_t p_from, uint64_t p_to);
-	static void _scene_particles_set_view_axis(RID p_particles, const Vector3 &p_axis, const Vector3 &p_up_axis);
+	static void _scene_particles_set_view_axis(RID p_particles, const Vector3 &p_axis, const Vector3 &p_up_axis, float p_distance);
 	// Requests simulation and view sorting for a visible particle system. Returns false when it is inactive.
-	bool _scene_particles_request_process(CullData &p_cull_data, RID p_particles);
+	bool _scene_particles_request_process(CullData &p_cull_data, RID p_particles, const AABB &p_aabb);
 	_FORCE_INLINE_ bool _visibility_parent_check(const CullData &p_cull_data, const InstanceData &p_instance_data);
 
 	bool _render_reflection_probe_step(Instance *p_instance, int p_step);
 
-	void _render_scene(const RendererSceneRender::CameraData *p_camera_data, const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, RID p_force_camera_attributes, RID p_compositor, uint32_t p_visible_layers, RID p_scenario, RID p_viewport, RID p_shadow_atlas, RID p_reflection_probe, int p_reflection_probe_pass, float p_screen_mesh_lod_threshold, float p_window_output_max_value, bool p_using_shadows = true, RenderingServerTypes::RenderInfo *r_render_info = nullptr);
+	void _render_scene(const RendererSceneRender::CameraData *p_camera_data, const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, RID p_force_camera_attributes, RID p_compositor, uint32_t p_visible_layers, RID p_scenario, RID p_viewport, RID p_shadow_atlas, RID p_reflection_probe, int p_reflection_probe_pass, float p_screen_mesh_lod_threshold, float p_window_output_max_value, bool p_using_shadows = true, RenderingServerTypes::RenderInfo *r_render_info = nullptr, float p_small_object_pixels = 0.0f, Size2 p_render_size = Size2(), bool p_small_object_shadows = false);
 	void render_empty_scene(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_scenario, RID p_shadow_atlas, float p_window_output_max_value);
 
-	void render_camera(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_camera, RID p_scenario, RID p_viewport, Size2 p_viewport_size, uint32_t p_jitter_phase_count, float p_screen_mesh_lod_threshold, RID p_shadow_atlas, float p_window_output_max_value, RenderingServerTypes::RenderInfo *r_render_info = nullptr);
+	void render_camera(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_camera, RID p_scenario, RID p_viewport, Size2 p_viewport_size, uint32_t p_jitter_phase_count, float p_screen_mesh_lod_threshold, RID p_shadow_atlas, float p_window_output_max_value, RenderingServerTypes::RenderInfo *r_render_info = nullptr, float p_small_object_pixels = 0.0f, bool p_small_object_shadows = false);
 	void update_dirty_instances() const;
 
 	void render_particle_colliders();

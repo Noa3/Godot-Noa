@@ -44,7 +44,18 @@ namespace UnityEngine.Audio
     {
         readonly Dictionary<string, float> parameters = new Dictionary<string, float>();
         public AudioMixerGroup outputAudioMixerGroup { get; set; }
-        public bool SetFloat(string name, float value) { parameters[name] = value; return true; }
+        internal Godot.Collections.Dictionary exposed; // Parameter name -> "Bus/property" from the imported mixer.
+        public bool SetFloat(string name, float value)
+        {
+            parameters[name] = value;
+            if (exposed != null && exposed.ContainsKey(name))
+            {
+                var parts = ((string)exposed[name]).Split('/');
+                int bus = Godot.AudioServer.GetBusIndex(parts[0]);
+                if (bus >= 0 && parts.Length == 2 && parts[1] == "volume_db") Godot.AudioServer.SetBusVolumeDb(bus, value);
+            }
+            return true;
+        }
         public bool GetFloat(string name, out float value) => parameters.TryGetValue(name, out value);
         public bool ClearFloat(string name) => parameters.Remove(name);
         public AudioMixerGroup[] FindMatchingGroups(string subPath) => new[] { new AudioMixerGroup { name = subPath } };
@@ -141,6 +152,8 @@ namespace UnityEngine.Tilemaps
     {
         readonly Dictionary<Vector3Int, TileBase> cells = new Dictionary<Vector3Int, TileBase>();
         Godot.TileMapLayer Layer => gameObject.Node as Godot.TileMapLayer;
+        [System.Runtime.CompilerServices.ModuleInitializer]
+        internal static void Register() => GameObject.RegisterBuiltin(typeof(Tilemap), go => go.Node is Godot.TileMapLayer ? new Tilemap() : null);
         public Color color { get; set; } = Color.white;
         public Vector3 tileAnchor { get; set; } = new Vector3(0.5f, 0.5f, 0);
         public Vector3Int origin => cellBounds.min;

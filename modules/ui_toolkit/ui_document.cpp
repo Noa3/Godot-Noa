@@ -168,10 +168,10 @@ static Ref<StyleSheet> default_theme_sheet;
 
 static const char *DEFAULT_THEME_USS = R"(
 Label { color: #d2d2d2; margin: 1px 2px; padding: 1px 2px; }
-Button { color: #f0f0f0; background-color: #585858; margin: 3px 4px; padding: 3px 8px;
+Button { color: #1b1b1b; background-color: #e4e4e4; margin: 3px 4px; padding: 3px 8px;
 	border-width: 1px; border-color: #303030; border-radius: 3px; -unity-text-align: middle-center; }
-Button:hover { background-color: #676767; }
-Button:active { background-color: #46607c; }
+Button:hover { background-color: #ececec; }
+Button:active { background-color: #d0d0d0; }
 Button:focus { border-color: #3a79bb; }
 Button:disabled { color: #8a8a8a; background-color: #474747; }
 TextField, IntegerField, LongField, FloatField, DoubleField { color: #f0f0f0; background-color: #2a2a2a; margin: 3px 4px; padding: 2px 4px;
@@ -247,13 +247,19 @@ void UIDocument::rebuild() {
 	_do_rebuild();
 }
 
+void UIDocument::_free_root() {
+	if (_root_alive()) {
+		if (root->get_parent() == this) {
+			remove_child(root);
+		}
+		memdelete(root);
+	}
+	root = nullptr;
+}
+
 void UIDocument::_do_rebuild() {
 	rebuild_queued = false;
-	if (root != nullptr) {
-		remove_child(root);
-		memdelete(root);
-		root = nullptr;
-	}
+	_free_root();
 	if (visual_tree_asset.is_null() || !is_inside_tree()) {
 		return;
 	}
@@ -262,6 +268,7 @@ void UIDocument::_do_rebuild() {
 		return;
 	}
 	root = built;
+	root_id = built->get_instance_id();
 	Element::set_root(root, true);
 	// Theme first, so style sheets listed in the UXML file win.
 	TypedArray<StyleSheet> sheets = Element::get_style_sheets(root);
@@ -289,14 +296,14 @@ void UIDocument::_do_rebuild() {
 
 void UIDocument::set_data_source(const Variant &p_source) {
 	data_source = p_source;
-	if (root != nullptr) {
+	if (_root_alive()) {
 		UITK::Binding::set_data_source(root, p_source);
 		UITK::Binding::update(root);
 	}
 }
 
 void UIDocument::_update_scale() {
-	if (root == nullptr) {
+	if (!_root_alive()) {
 		return;
 	}
 	float s = 1.0f;
@@ -386,7 +393,7 @@ static Control *_first_focusable(Control *p_node) {
 }
 
 Control *UIDocument::focus_first() {
-	if (root == nullptr) {
+	if (!_root_alive()) {
 		return nullptr;
 	}
 	Control *target = _first_focusable(root);
@@ -397,7 +404,7 @@ Control *UIDocument::focus_first() {
 }
 
 void UIDocument::unhandled_input(const Ref<InputEvent> &p_event) {
-	if (!navigation_focus || root == nullptr || !is_visible_in_tree() || p_event.is_null() || !p_event->is_pressed() || p_event->is_echo()) {
+	if (!navigation_focus || !_root_alive() || !is_visible_in_tree() || p_event.is_null() || !p_event->is_pressed() || p_event->is_echo()) {
 		return;
 	}
 	Viewport *viewport = get_viewport();
@@ -424,11 +431,7 @@ void UIDocument::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_EXIT_TREE: {
-			if (root != nullptr) {
-				remove_child(root);
-				memdelete(root);
-				root = nullptr;
-			}
+			_free_root();
 		} break;
 
 		case NOTIFICATION_RESIZED: {

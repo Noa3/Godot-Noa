@@ -3181,6 +3181,19 @@
 				Manually emits particles from the [param particles] instance.
 			</description>
 		</method>
+		<method name="particles_get_applied_amount_ratio">
+			<return type="float" />
+			<param index="0" name="particles" type="RID" />
+			<description>
+				Returns the ratio of particles the system really emits at the moment: its amount ratio, lowered by the distance reduction and by the particle limit. See [member ProjectSettings.rendering/particles/distance_reduction/enabled] and [member ProjectSettings.rendering/particles/budget/max_particles].
+			</description>
+		</method>
+		<method name="particles_get_budget">
+			<return type="int" />
+			<description>
+				Returns the limit set by [method particles_set_budget]. [code]0[/code] means no limit.
+			</description>
+		</method>
 		<method name="particles_get_current_aabb">
 			<return type="AABB" />
 			<param index="0" name="particles" type="RID" />
@@ -3193,6 +3206,18 @@
 			<param index="0" name="particles" type="RID" />
 			<description>
 				Returns [code]true[/code] if particles are currently set to emitting.
+			</description>
+		</method>
+		<method name="particles_is_distance_reduction_enabled">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while the distance reduction is on. See [method particles_set_distance_reduction_enabled].
+			</description>
+		</method>
+		<method name="particles_is_draw_living_only">
+			<return type="bool" />
+			<description>
+				[b]Godot-Noa only.[/b] Returns [code]true[/code] while large GPU particle systems draw only their living particles. See [method particles_set_draw_living_only].
 			</description>
 		</method>
 		<method name="particles_is_inactive">
@@ -3242,6 +3267,13 @@
 				Sets the amount ratio for particles to be emitted. Equivalent to [member GPUParticles3D.amount_ratio].
 			</description>
 		</method>
+		<method name="particles_set_budget">
+			<return type="void" />
+			<param index="0" name="max_particles" type="int" />
+			<description>
+				Sets the limit of expected living particles over all particle systems that are simulated in a frame. [code]0[/code] means no limit. Starts with the value of [member ProjectSettings.rendering/particles/budget/max_particles]. When the expected number is above the limit, far and small systems are thinned out first, evenly and without popping, and a warning is printed once.
+			</description>
+		</method>
 		<method name="particles_set_collision_base_size">
 			<return type="void" />
 			<param index="0" name="particles" type="RID" />
@@ -3256,6 +3288,37 @@
 			<param index="1" name="aabb" type="AABB" />
 			<description>
 				Sets a custom axis-aligned bounding box for the particle system. Equivalent to [member GPUParticles3D.visibility_aabb].
+			</description>
+		</method>
+		<method name="particles_set_distance_reduction">
+			<return type="void" />
+			<param index="0" name="particles" type="RID" />
+			<param index="1" name="enable" type="bool" />
+			<description>
+				If [code]true[/code] (the default), the system may be thinned out by distance and by the particle limit. See [member GPUParticles3D.distance_reduction].
+			</description>
+		</method>
+		<method name="particles_set_distance_reduction_enabled">
+			<return type="void" />
+			<param index="0" name="enable" type="bool" />
+			<description>
+				Turns the distance reduction on or off while the game runs, for example from a quality menu. Starts with [member ProjectSettings.rendering/particles/distance_reduction/enabled].
+			</description>
+		</method>
+		<method name="particles_set_distance_reduction_range">
+			<return type="void" />
+			<param index="0" name="start_distance" type="float" />
+			<param index="1" name="end_distance" type="float" />
+			<param index="2" name="min_ratio" type="float" />
+			<description>
+				Sets the distances in meters between which systems go from all their particles down to [param min_ratio] of them. Starts with the values of the project settings under [code]rendering/particles/distance_reduction/[/code].
+			</description>
+		</method>
+		<method name="particles_set_draw_living_only">
+			<return type="void" />
+			<param index="0" name="enable" type="bool" />
+			<description>
+				[b]Godot-Noa only.[/b] If [code]true[/code], a GPU particle system with many slots draws only the slots that hold a living particle, in the same order, so the picture does not change. Starts with the project setting [member ProjectSettings.rendering/particles/draw_living_only/enabled]. The plain draw is kept for small systems, for systems with trails, for draw orders other than index, for billboard alignments that are computed per view, while motion vectors are needed (TAA, upscalers), and while ray tracing or path tracing is on.
 			</description>
 		</method>
 		<method name="particles_set_draw_order">
@@ -6107,7 +6170,10 @@
 		<constant name="INSTANCE_FLAG_IGNORE_OCCLUSION_CULLING" value="3" enum="InstanceFlags">
 			Always draw, even if the instance would be culled by occlusion culling. Does not affect view frustum culling.
 		</constant>
-		<constant name="INSTANCE_FLAG_MAX" value="4" enum="InstanceFlags">
+		<constant name="INSTANCE_FLAG_IGNORE_SMALL_OBJECT_CULLING" value="4" enum="InstanceFlags">
+			[b]Godot-Noa:[/b] Always draw, even if the instance covers fewer pixels than [member ProjectSettings.rendering/limits/small_object_culling/min_pixels]. Use it for things that stay visible when tiny, such as bright emissive objects or objects whose shader keeps their size on screen.
+		</constant>
+		<constant name="INSTANCE_FLAG_MAX" value="5" enum="InstanceFlags">
 			Represents the size of the [enum InstanceFlags] enum.
 		</constant>
 		<constant name="SHADOW_CASTING_SETTING_OFF" value="0" enum="ShadowCastingSetting">

@@ -54,19 +54,42 @@ bool PrefabOverrideSupport::is_prefab_node(Object *p_object) {
 	return PropertyUtils::get_node_states_stack(node, edited_scene).size() > 0;
 }
 
+String PrefabOverrideSupport::get_source_scene(Node *p_node, NodePath &r_node_path) {
+	Node *edited_scene = EditorNode::get_singleton() ? EditorNode::get_singleton()->get_edited_scene() : nullptr;
+	if (!p_node || !edited_scene || p_node == edited_scene || !edited_scene->is_ancestor_of(p_node)) {
+		return String();
+	}
+	// The root of an instance: its scene file is the prefab.
+	if (!p_node->get_scene_file_path().is_empty()) {
+		r_node_path = NodePath(".");
+		return p_node->get_scene_file_path();
+	}
+	// A child of an instance (Editable Children): it is defined in the scene file of its owner.
+	Node *owner = p_node->get_owner();
+	if (owner && owner != edited_scene && !owner->get_scene_file_path().is_empty() && owner->is_ancestor_of(p_node)) {
+		r_node_path = owner->get_path_to(p_node);
+		return owner->get_scene_file_path();
+	}
+	return String();
+}
+
 bool PrefabOverrideSupport::can_apply_to_prefab(Node *p_node, const StringName &p_property) {
-	// Only the root of an instance: its scene file is the prefab. The root's own placement stays in the scene.
-	if (!p_node || p_node->get_scene_file_path().is_empty() || p_node == EditorNode::get_singleton()->get_edited_scene()) {
+	NodePath node_path;
+	if (get_source_scene(p_node, node_path).is_empty()) {
 		return false;
 	}
-	const String name = p_property;
-	return !(name == "transform" || name == "position" || name == "rotation" || name == "rotation_degrees" || name == "scale" || name == "global_transform" || name == "global_position" || name == "global_rotation" || name == "skew" || name == "name");
+	// The placement of an instance root stays in the scene that holds the instance. Children are part of the prefab.
+	if (node_path == NodePath(".")) {
+		const String name = p_property;
+		return !(name == "transform" || name == "position" || name == "rotation" || name == "rotation_degrees" || name == "scale" || name == "global_transform" || name == "global_position" || name == "global_rotation" || name == "skew" || name == "name");
+	}
+	return String(p_property) != "name";
 }
 
 PrefabOverrideSupport *PrefabOverrideSupport::singleton = nullptr;
 
 void PrefabOverrideSupport::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("write_value", "path", "property", "from", "to", "skip_node"), &PrefabOverrideSupport::write_value);
+	ClassDB::bind_method(D_METHOD("write_value", "path", "node_path", "property", "from", "to", "skip_node"), &PrefabOverrideSupport::write_value);
 }
 
 static Ref<PackedScene> _load_source(const String &p_path) {
@@ -74,12 +97,17 @@ static Ref<PackedScene> _load_source(const String &p_path) {
 	return ResourceLoader::load(p_path, "PackedScene");
 }
 
-void PrefabOverrideSupport::write_value(const String &p_path, const StringName &p_property, const Variant &p_from, const Variant &p_to, ObjectID p_skip_node) {
+void PrefabOverrideSupport::write_value(const String &p_path, const NodePath &p_node_path, const StringName &p_property, const Variant &p_from, const Variant &p_to, ObjectID p_skip_node) {
 	Ref<PackedScene> source = _load_source(p_path);
 	ERR_FAIL_COND(source.is_null());
 	Node *root = source->instantiate(PackedScene::GEN_EDIT_STATE_MAIN);
 	ERR_FAIL_NULL(root);
-	root->set(p_property, p_to);
+	Node *target = root->get_node_or_null(p_node_path);
+	if (!target) {
+		memdelete(root);
+		ERR_FAIL_MSG(vformat("The node '%s' was not found in the prefab '%s'.", String(p_node_path), p_path));
+	}
+	target->set(p_property, p_to);
 	Error err = source->pack(root);
 	memdelete(root);
 	ERR_FAIL_COND_MSG(err != OK, vformat("Could not pack the prefab '%s'.", p_path));
@@ -101,8 +129,11 @@ void PrefabOverrideSupport::write_value(const String &p_path, const StringName &
 			for (int c = 0; c < node->get_child_count(); c++) {
 				stack.push_back(node->get_child(c));
 			}
-			if (node != scene_root && node->get_scene_file_path() == p_path && node->get_instance_id() != p_skip_node && node->get(p_property) == p_from) {
-				node->set(p_property, p_to);
+			if (node != scene_root && node->get_scene_file_path() == p_path) {
+				Node *instance_node = node->get_node_or_null(p_node_path);
+				if (instance_node && instance_node->get_instance_id() != p_skip_node && instance_node->get(p_property) == p_from) {
+					instance_node->set(p_property, p_to);
+				}
 			}
 		}
 	}
@@ -114,7 +145,11 @@ void PrefabOverrideSupport::write_value(const String &p_path, const StringName &
 }
 
 String PrefabOverrideSupport::apply_to_prefab(Node *p_node, const StringName &p_property) {
-	const String path = p_node->get_scene_file_path();
+	NodePath node_path;
+	const String path = get_source_scene(p_node, node_path);
+	if (path.is_empty()) {
+		return TTR("This node does not belong to a prefab.");
+	}
 	EditorData &data = EditorNode::get_editor_data();
 	for (int i = 0; i < data.get_edited_scene_count(); i++) {
 		if (data.get_scene_path(i) == path && data.is_scene_changed(i)) {
@@ -129,7 +164,12 @@ String PrefabOverrideSupport::apply_to_prefab(Node *p_node, const StringName &p_
 	if (!probe) {
 		return vformat(TTR("Could not open the prefab '%s'."), path);
 	}
-	const Variant old_value = probe->get(p_property);
+	Node *probe_target = probe->get_node_or_null(node_path);
+	if (!probe_target) {
+		memdelete(probe);
+		return vformat(TTR("The node '%s' does not exist in the prefab '%s' (anymore)."), String(node_path), path.get_file());
+	}
+	const Variant old_value = probe_target->get(p_property);
 	memdelete(probe);
 	const Variant new_value = p_node->get(p_property);
 
@@ -138,8 +178,8 @@ String PrefabOverrideSupport::apply_to_prefab(Node *p_node, const StringName &p_
 	}
 	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
 	ur->create_action(TTR("Apply to Prefab"), UndoRedo::MERGE_DISABLE, p_node, false, false);
-	ur->add_do_method(singleton, "write_value", path, p_property, old_value, new_value, p_node->get_instance_id());
-	ur->add_undo_method(singleton, "write_value", path, p_property, new_value, old_value, p_node->get_instance_id());
+	ur->add_do_method(singleton, "write_value", path, node_path, p_property, old_value, new_value, p_node->get_instance_id());
+	ur->add_undo_method(singleton, "write_value", path, node_path, p_property, new_value, old_value, p_node->get_instance_id());
 	ur->commit_action();
 
 	// A scene tab of the source scene (without changes, checked above) is reloaded so that it shows the new value.

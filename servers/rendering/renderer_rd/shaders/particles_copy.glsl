@@ -31,6 +31,42 @@ layout(set = 0, binding = 2, std430) restrict writeonly buffer Transforms {
 }
 instances;
 
+// Godot-Noa: the flags word of every slot, kept by the process shader (4 bytes per slot).
+layout(set = 0, binding = 3, std430) restrict readonly buffer SlotFlags {
+	uint data[];
+}
+slot_flags;
+
+#ifdef COMPACT
+
+// Godot-Noa: draw only the living slots. Three passes keep the order of the slots:
+//   MODE_COMPACT_COUNT:  living slots per workgroup of 64 -> block_counts[0, blocks), and the living bits of each
+//                        workgroup (two words) -> block_counts[blocks + 2 * workgroup], so the fill pass does not read
+//                        the flags of all slots a second time (they are 4 bytes in a 112 byte record)
+//   MODE_COMPACT_SCAN:   exclusive prefix sum over block_counts, and the total goes into the indirect draw commands
+//   MODE_FILL_INSTANCES: every living slot writes its record at (block offset + living slots before it in the block)
+layout(set = 1, binding = 0, std430) restrict buffer BlockCounts {
+	uint data[];
+}
+block_counts;
+
+shared uint alive_mask[2];
+
+#endif // COMPACT
+
+#ifdef MODE_COMPACT_SCAN
+
+layout(set = 3, binding = 0, std430) restrict buffer DrawCommands {
+	uint data[];
+}
+draw_commands;
+
+shared uint chunk_total[64];
+
+#define COMMAND_STRIDE 5 // DrawElementsIndirectCommand, instance_count is the second word.
+
+#endif // MODE_COMPACT_SCAN
+
 #ifdef USE_SORT_BUFFER
 
 layout(set = 1, binding = 0, std430) restrict buffer SortBuffer {
@@ -90,7 +126,79 @@ params;
 #define ALIGN_AXIS_Y 1
 #define ALIGN_AXIS_Z 2
 
+#ifdef COMPACT
+
+// Fills alive_mask with one bit per slot of this workgroup that holds a living particle.
+bool compact_gather(uint p_particle) {
+	uint lane = gl_LocalInvocationID.x;
+	bool alive = p_particle < params.total_particles && bool(slot_flags.data[p_particle] & PARTICLE_FLAG_ACTIVE);
+	if (lane == 0u) {
+		alive_mask[0] = 0u;
+		alive_mask[1] = 0u;
+	}
+	barrier();
+	if (alive) {
+		atomicOr(alive_mask[lane >> 5], 1u << (lane & 31u));
+	}
+	barrier();
+	return alive;
+}
+
+#endif // COMPACT
+
 void main() {
+#ifdef MODE_COMPACT_COUNT
+
+	uint particle = gl_GlobalInvocationID.x;
+	compact_gather(particle);
+	if (gl_LocalInvocationID.x == 0u) {
+		uint blocks = (params.total_particles + 63u) / 64u;
+		block_counts.data[gl_WorkGroupID.x] = bitCount(alive_mask[0]) + bitCount(alive_mask[1]);
+		block_counts.data[blocks + gl_WorkGroupID.x * 2u] = alive_mask[0];
+		block_counts.data[blocks + gl_WorkGroupID.x * 2u + 1u] = alive_mask[1];
+	}
+
+#endif
+
+#ifdef MODE_COMPACT_SCAN
+
+	// One workgroup: every thread sums a run of blocks, lane 0 scans the 64 run totals, every thread then writes its offsets.
+	uint lane = gl_LocalInvocationID.x;
+	uint blocks = (params.total_particles + 63u) / 64u;
+	uint per_lane = (blocks + 63u) / 64u;
+	uint first = min(lane * per_lane, blocks);
+	uint last = min(first + per_lane, blocks);
+
+	uint sum = 0u;
+	for (uint i = first; i < last; i++) {
+		sum += block_counts.data[i];
+	}
+	chunk_total[lane] = sum;
+	barrier();
+
+	if (lane == 0u) {
+		uint run = 0u;
+		for (uint i = 0u; i < 64u; i++) {
+			uint v = chunk_total[i];
+			chunk_total[i] = run;
+			run += v;
+		}
+		// lifetime_split carries the number of surfaces (draw commands) in this pass.
+		for (uint c = 0u; c < params.lifetime_split; c++) {
+			draw_commands.data[c * COMMAND_STRIDE + 1u] = run;
+		}
+	}
+	barrier();
+
+	uint run = chunk_total[lane];
+	for (uint i = first; i < last; i++) {
+		uint v = block_counts.data[i];
+		block_counts.data[i] = run;
+		run += v;
+	}
+
+#endif
+
 #ifdef MODE_FILL_SORT_BUFFER
 
 	uint particle = gl_GlobalInvocationID.x;
@@ -110,9 +218,29 @@ void main() {
 
 	uint particle = gl_GlobalInvocationID.x;
 
+#ifdef COMPACT
+	// The count pass left the living bits of this workgroup behind (only slots below total_particles can be set).
+	uint compact_lane = gl_LocalInvocationID.x;
+	uint compact_blocks = (params.total_particles + 63u) / 64u;
+	uint compact_mask_lo = block_counts.data[compact_blocks + gl_WorkGroupID.x * 2u];
+	uint compact_mask_hi = block_counts.data[compact_blocks + gl_WorkGroupID.x * 2u + 1u];
+	uint compact_index = block_counts.data[gl_WorkGroupID.x];
+	if (compact_lane < 32u) {
+		if ((compact_mask_lo & (1u << compact_lane)) == 0u) {
+			return;
+		}
+		compact_index += bitCount(compact_mask_lo & ((1u << compact_lane) - 1u));
+	} else {
+		if ((compact_mask_hi & (1u << (compact_lane - 32u))) == 0u) {
+			return;
+		}
+		compact_index += bitCount(compact_mask_lo) + bitCount(compact_mask_hi & ((1u << (compact_lane - 32u)) - 1u));
+	}
+#else
 	if (particle >= params.total_particles) {
 		return; //discard
 	}
+#endif
 
 #ifdef USE_SORT_BUFFER
 
@@ -332,7 +460,11 @@ void main() {
 	}
 	txform = transpose(txform);
 
+#ifdef COMPACT
+	uint instance_index = compact_index + params.motion_vectors_current_offset;
+#else
 	uint instance_index = gl_GlobalInvocationID.x + params.motion_vectors_current_offset;
+#endif
 	if (bool(params.flags & PARAMS_FLAG_COPY_MODE_2D)) {
 		uint write_offset = instance_index * (2 + 1 + 1); //xform + color + custom
 

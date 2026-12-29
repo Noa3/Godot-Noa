@@ -52,6 +52,7 @@
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
+#include "core/os/crash_report.h"
 #include "core/os/os.h"
 #include "core/os/process_id.h"
 #include "core/os/startup_timeline.h"
@@ -2410,6 +2411,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 #endif
 
 	OS::get_singleton()->set_cmdline(execpath, main_args, user_args);
+	CrashReport::update_system_info();
 
 	Engine::get_singleton()->set_physics_ticks_per_second(GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "physics/common/physics_ticks_per_second", PROPERTY_HINT_RANGE, "1,1000,1"), 60));
 	Engine::get_singleton()->set_max_physics_steps_per_frame(GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "physics/common/max_physics_steps_per_frame", PROPERTY_HINT_RANGE, "1,100,1"), 8));
@@ -2423,6 +2425,14 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 
 	// Initialize user data dir.
 	OS::get_singleton()->ensure_user_data_dir();
+
+	// Crash reports: a game keeps them in its user data folder. The editor uses its own data folder (see EditorPaths).
+	CrashReport::set_enabled(GLOBAL_GET("debug/settings/crash_handler/write_report"));
+	CrashReport::set_max_reports(GLOBAL_GET("debug/settings/crash_handler/max_reports"));
+	CrashReport::set_user_message(GLOBAL_GET("debug/settings/crash_handler/message"));
+	if (!Engine::get_singleton()->is_editor_hint() && !Engine::get_singleton()->is_project_manager_hint()) {
+		CrashReport::set_report_directory(OS::get_singleton()->get_user_data_dir().path_join("crash_reports"));
+	}
 
 	OS::get_singleton()->set_low_processor_usage_mode(GLOBAL_DEF("application/run/low_processor_mode", false));
 	OS::get_singleton()->set_low_processor_usage_mode_sleep_usec(
@@ -3961,6 +3971,17 @@ Error Main::setup2(bool p_show_boot_logo) {
 		OS::get_singleton()->benchmark_end_measure("Startup", "Setup Window and Boot");
 	}
 
+	{
+		// What the crash report should say about the graphics side.
+		String mode = Engine::get_singleton()->is_project_manager_hint() ? "project manager" : (Engine::get_singleton()->is_editor_hint() ? "editor" : "game");
+		if (DisplayServer::get_singleton()->get_name() == "headless") {
+			mode += ", headless";
+		}
+		CrashReport::set_project_info(GLOBAL_GET("application/config/name"), mode, DisplayServer::get_singleton()->get_name());
+		RenderingServer *rs = RenderingServer::get_singleton();
+		CrashReport::set_gpu_info(rs->get_video_adapter_name(), rs->get_video_adapter_vendor(), rs->get_current_rendering_driver_name(), rs->get_video_adapter_api_version(), rs->get_current_rendering_method());
+	}
+
 	MAIN_PRINT("Main: Load Translations and Remaps");
 
 	/* Setup translations and remaps */
@@ -5316,6 +5337,8 @@ int Main::start() {
 	// Godot-Noa: the game is ready; end the live boot splash (optional fade-out).
 	BootSplash::finish();
 
+	CrashReport::set_phase(CrashReport::PHASE_RUNNING);
+
 	OS::get_singleton()->benchmark_end_measure("Startup", "Main::Start");
 	OS::get_singleton()->benchmark_dump();
 	StartupTimeline::mark("start_done");
@@ -5715,6 +5738,8 @@ void Main::cleanup(bool p_force) {
 	StartupTimeline::write();
 	LoadOrderRecorder::write();
 	Thread::make_main_thread();
+
+	CrashReport::set_phase(CrashReport::PHASE_SHUTDOWN);
 
 	GodotProfileZone("cleanup");
 	OS::get_singleton()->benchmark_begin_measure("Shutdown", "Main::Cleanup");

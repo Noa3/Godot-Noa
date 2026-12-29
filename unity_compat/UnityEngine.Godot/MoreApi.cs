@@ -14,10 +14,9 @@ namespace UnityEngine
     {
         internal static IEnumerable<GameObject> AllGameObjects(bool includeInactive)
         {
-            var root = UnityRuntime.Tree?.CurrentScene;
-            if (root == null) yield break;
             var stack = new Stack<Godot.Node>();
-            stack.Push(root);
+            var roots = new List<Godot.Node>(UnityRuntime.SearchRoots());
+            for (int r = roots.Count - 1; r >= 0; r--) stack.Push(roots[r]);
             while (stack.Count > 0)
             {
                 var n = stack.Pop();
@@ -200,7 +199,10 @@ namespace UnityEngine
                 }
             }
         }
-        public static void Quit() => UnityRuntime.Tree?.Quit();
+        public static event Func<bool> wantsToQuit;
+        public static bool CanStreamedLevelBeLoaded(string name) => UnityEngine.SceneManagement.SceneManager.InBuild(name);
+        public static bool CanStreamedLevelBeLoaded(int index) => UnityEngine.SceneManagement.SceneManager.InBuild(index);
+        public static void Quit() { if (wantsToQuit != null) foreach (Func<bool> f in wantsToQuit.GetInvocationList()) if (!f()) return; UnityRuntime.Tree?.Quit(); }
         public static void Quit(int exitCode) => UnityRuntime.Tree?.Quit(exitCode);
         public static void OpenURL(string url) => Godot.OS.ShellOpen(url);
         public static int GetBuildTags() => 0;
@@ -229,11 +231,14 @@ namespace UnityEngine
         public static Resolution currentResolution => new Resolution { width = width, height = height, refreshRate = (int)Godot.DisplayServer.ScreenGetRefreshRate() };
         public static Resolution[] resolutions => new[] { currentResolution };
         public static int sleepTimeout { get; set; }
+        public static Rect safeArea => new Rect(0, 0, width, height);
+        public static Rect[] cutouts => new Rect[0];
         public static void SetResolution(int w, int h, bool fullscreen) { fullScreen = fullscreen; if (!fullscreen) Godot.DisplayServer.WindowSetSize(new Godot.Vector2I(w, h)); }
         public static void SetResolution(int w, int h, bool fullscreen, int refreshRate) => SetResolution(w, h, fullscreen);
     }
 
     public enum CursorLockMode { None, Locked, Confined }
+    public enum CursorMode { Auto, ForceSoftware }
 
     public static class Cursor
     {
@@ -252,7 +257,7 @@ namespace UnityEngine
                 Godot.Input.MouseMode = value == CursorLockMode.Locked ? Godot.Input.MouseModeEnum.Captured : value == CursorLockMode.Confined ? Godot.Input.MouseModeEnum.Confined : Godot.Input.MouseModeEnum.Visible;
             }
         }
-        public static void SetCursor(Texture2D texture, Vector2 hotspot, int cursorMode) { }
+        public static void SetCursor(Texture2D texture, Vector2 hotspot, CursorMode cursorMode) { }
     }
 
     public static class PlayerPrefs
@@ -483,7 +488,12 @@ namespace UnityEngine
         public void SetPropertyBlock(MaterialPropertyBlock block) { }
         public void GetPropertyBlock(MaterialPropertyBlock block) { }
     }
-    public class MeshRenderer : Renderer { }
+    public class MeshRenderer : Renderer
+    {
+        [System.Runtime.CompilerServices.ModuleInitializer]
+        internal static void Register() => GameObject.RegisterBuiltin(typeof(MeshRenderer), go =>
+            go.node is Godot.MeshInstance3D ? new MeshRenderer() : null);
+    }
     public class SkinnedMeshRenderer : Renderer { public Bounds localBounds { get; set; } public bool updateWhenOffscreen { get; set; } }
     public class MaterialPropertyBlock
     {
@@ -694,7 +704,7 @@ namespace UnityEngine.Profiling
 namespace UnityEngine.EventSystems
 {
     public interface IEventSystemHandler { }
-    public class BaseEventData { public bool used { get; set; } public void Use() => used = true; public GameObject selectedObject => null; }
+    public class BaseEventData { public BaseEventData() { } public BaseEventData(EventSystem eventSystem) { } public bool used { get; set; } public void Use() => used = true; public GameObject selectedObject => null; }
     public class AxisEventData : BaseEventData { public Vector2 moveVector { get; set; } public MoveDirection moveDir { get; set; } }
     public enum MoveDirection { Left, Up, Right, Down, None }
     public interface IBeginDragHandler : IEventSystemHandler { void OnBeginDrag(PointerEventData eventData); }

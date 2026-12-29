@@ -49,11 +49,28 @@ public:
 		String message; // Why it failed, or a one line summary.
 		int editor_test = 0;
 		int left_out = 0;
+		int stubbed = 0; // Scripts that did not build but whose types and member signatures are kept as a stub.
 		int disabled_statements = 0;
 		int patched_scripts = 0;
 		// {script path: [line numbers]} of disabled statements.
 		HashMap<String, Vector<int>> disabled;
+		// Why each of those lines was disabled: the compiler error that hit the line itself (direct) or, for the other lines
+		// of the same statement or member, the error of the statement that took them along.
+		struct DisabledLine {
+			int line = 0;
+			bool direct = false;
+			String code; // CSxxxx
+			String symbol; // The missing name, such as Quaternion.FromToRotation or Foo; empty when the message has none.
+			String message;
+		};
+		HashMap<String, Vector<DisabledLine>> reasons;
 	};
+
+	// The name a compiler message is about (CS0103 "The name 'X' ...", CS1061/CS0117 "'T' does not contain a definition for 'M'", CS0246/CS0234 types
+	// and namespaces); empty for other messages.
+	static String symbol_of_error(const String &p_code, const String &p_message);
+	// The summary by symbol that goes into the import report.
+	static String summarize_reasons(const HashMap<String, Vector<Result::DisabledLine>> &p_reasons, int p_max_symbols = 40);
 
 	// Starts the build once per project and session when the project is a converted Unity project with C# that was
 	// not built yet. In the editor it runs as a background task; without a window (headless import) it blocks.
@@ -67,7 +84,13 @@ public:
 
 	// Pure helpers (unit tested).
 	static void statement_range(const Vector<String> &p_lines, int p_index, int &r_start, int &r_end);
-	static Vector<int> blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines);
+	// True for a C# file that declares or runs NUnit tests (see the definition for what does not count).
+	static bool is_test_code(const String &p_text);
+
+	// Line indexes (0-based) to disable for the 1-based error lines. A statement that is the body of a control statement without
+	// braces (`if (x != null)` and `x.F();` on the next line) is replaced by an empty statement: its first line is also put into
+	// r_empty_statement, and the caller writes `;` there instead of a bare comment so the header keeps a body.
+	static Vector<int> blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines, HashSet<int> *r_empty_statement = nullptr);
 
 private:
 	static void _work(const Ref<EditorBackgroundTask> &p_task, const String &p_dir);

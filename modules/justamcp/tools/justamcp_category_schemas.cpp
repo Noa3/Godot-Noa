@@ -30,7 +30,10 @@
 
 #ifdef TOOLS_ENABLED
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
 #include "justamcp_category_schemas.h"
+
+#include "modules/modules_enabled.gen.h" // For MODULE_VISUAL_SHADER_ENABLED.
 
 #include "justamcp_tool_schema_builder.h"
 
@@ -398,10 +401,12 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "resource_path", "string", "material_type", "string", "properties", "object" }, Vector<String>{ "resource_path", "material_type" });
 	add_schema("create_shader_template", "Creates a shader file from code or one of the resource shader templates.",
 			Vector<String>{ "shaderPath", "string", "shaderType", "string", "code", "string", "template", "string" }, Vector<String>{ "shaderPath" });
+#ifdef MODULE_TILEMAP_ENABLED
 	add_schema("create_tileset", "Creates a standard tileset natively.",
 			Vector<String>{ "resource_path", "string" }, Vector<String>{ "resource_path" });
 	add_schema("set_tilemap_cells", "Modifies bulk tilemap data.",
 			Vector<String>{ "scene_path", "string", "node_path", "string", "cells", "array" }, Vector<String>{ "scene_path", "node_path", "cells" });
+#endif
 	add_schema("set_theme_resource_color", "Configures theme colors natively.",
 			Vector<String>{ "resource_path", "string", "theme_type", "string", "color_name", "string", "color", "object" }, Vector<String>{ "resource_path", "color_name" });
 	add_schema("set_theme_resource_font_size", "Configures theme font sizes natively.",
@@ -459,6 +464,8 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "query", "string", "path", "string", "file_type", "string", "max_results", "number" }, Vector<String>{ "query" }, "forbidden", "worker");
 	add_schema("search_in_files", "Searches file contents using string matching or regex.",
 			Vector<String>{ "query", "string", "path", "string", "max_results", "number", "regex", "boolean", "file_type", "string" }, Vector<String>{ "query" }, "forbidden", "worker");
+	add_schema("run_project_script", "Runs one EditorScript file of the project (a @tool script that extends EditorScript, res:// .gd or .cs) in the editor, like File > Run. Does not need allow_eval, but is off unless the project setting blazium/justamcp/allow_run_project_script is true. Only files inside the project are accepted. Script output goes to the editor log; runtime errors in the script are not returned.",
+			Vector<String>{ "path", "string" }, Vector<String>{ "path" });
 	add_schema("set_project_setting", "Sets a specific global setting in the project settings file (project.blazium or project.godot).",
 			Vector<String>{ "key", "string", "value", "string" }, Vector<String>{ "key", "value" });
 	add_schema("uid_to_project_path", "Resolves a resource UID (uid://) to a sandboxed res:// or user:// path.",
@@ -724,8 +731,10 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "parent_path", "string", "name", "string", "node_path", "string", "background_mode", "string", "background_color", "any", "sky", "object", "ambient_light_color", "any", "ambient_light_energy", "number", "ambient_light_source", "any", "tonemap_mode", "any", "tonemap_exposure", "number", "tonemap_white", "number", "fog_enabled", "boolean", "fog_light_color", "any", "fog_density", "number", "fog_light_energy", "number", "glow_enabled", "boolean", "glow_intensity", "number", "glow_strength", "number", "glow_bloom", "number", "ssao_enabled", "boolean", "ssao_radius", "number", "ssao_intensity", "number", "ssr_enabled", "boolean", "ssr_max_steps", "number", "ssr_fade_in", "number", "ssr_fade_out", "number", "sdfgi_enabled", "boolean" }, Vector<String>{ "parent_path" });
 	add_schema("setup_camera_3d", "Allocates viewport Camera3D projection mapping native structural properties inside godot runtime.",
 			Vector<String>{ "parent_path", "string", "name", "string", "node_path", "string", "projection", "string", "fov", "number", "size", "number", "near", "number", "far", "number", "cull_mask", "number", "current", "boolean", "position", "any", "rotation", "any", "look_at", "any", "environment_path", "string" }, Vector<String>{ "parent_path" });
+#ifdef MODULE_GRIDMAP_ENABLED
 	add_schema("add_gridmap", "Mints and instantiates Godot high performance GridMap bounding memory grids locally.",
 			Vector<String>{ "parent_path", "string", "name", "string", "node_path", "string", "mesh_library_path", "string", "cell_size", "any", "position", "any", "cells", "array" }, Vector<String>{ "parent_path" });
+#endif
 	add_schema("scene3d_render_probe", "Reports whether Node3D instances are visible, inside the editor camera frustum, on the camera cull mask, and how their material cull mode is set.",
 			Vector<String>{ "node_path", "string", "limit", "number" }, Vector<String>{});
 	add_schema("scene3d_set_debug_draw", "Sets the 3D editor viewport debug draw mode.",
@@ -747,8 +756,10 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "node_path", "string" }, Vector<String>{ "node_path" });
 	add_schema("validate_shader", "Compiles shader source code or a .gdshader file in memory without writing to disk, returning any syntax or type error with line number.",
 			Vector<String>{ "path", "string", "code", "string", "is_include", "boolean" }, Vector<String>{});
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 	add_schema("visual_shader_edit", "Applies atomic graph edits (add_node, remove_node, connect, disconnect, set_node_property, set_mode) to a VisualShader in memory, validates generated shader code, and only saves if compilation succeeds.",
 			Vector<String>{ "path", "string", "operations", "array", "create_if_missing", "boolean", "mode", "string" }, Vector<String>{ "path", "operations" });
+#endif
 
 	current_category = "theme_tools";
 	is_core = false;
@@ -767,6 +778,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	add_schema("get_theme_info", "Interrogates godot Inspector bindings wrapping metadata and dynamic lists natively.",
 			Vector<String>{ "node_path", "string" }, Vector<String>{ "node_path" });
 
+#ifdef MODULE_TILEMAP_ENABLED
 	current_category = "tilemap_tools";
 	is_core = false;
 	add_schema("tilemap_set_cell", "Sets a cell on a live or file-based TileMap or TileMapLayer.",
@@ -793,6 +805,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "node_path", "string", "file_path", "string", "texture_path", "string", "tile_size_x", "number", "tile_size_y", "number", "separation_x", "number", "separation_y", "number", "source_id", "number", "physics_collision_layer", "number", "physics_collision_mask", "number", "add_collision_shapes", "boolean" }, Vector<String>{ "node_path", "texture_path" });
 	add_schema("validate_tilemap_structure", "Validates TileMap or TileMapLayer cell counts, continuity, and bounds.",
 			Vector<String>{ "node_path", "string", "file_path", "string", "layer", "number", "checks", "object", "tile_count", "number" }, Vector<String>{ "node_path" });
+#endif
 
 	current_category = "project_tools";
 	is_core = false;
@@ -1081,6 +1094,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	add_schema("scatter_multimesh", "Scatters a MultiMesh, capped at 32 instances.",
 			Vector<String>{ "parent_path", "string", "node_name", "string", "count", "number" }, Vector<String>{});
 
+#ifdef MODULE_TILEMAP_ENABLED
 	current_category = "tilemap_tools";
 	is_core = false;
 	add_schema("configure_tileset_layers", "Adds a physics layer to the edited tile set.",
@@ -1093,6 +1107,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "node_path", "string", "cells", "array", "terrain_set", "number", "terrain", "number" }, Vector<String>{});
 	add_schema("tilemap_set_cells", "Sets several TileMapLayer cells in one call.",
 			Vector<String>{ "node_path", "string", "cells", "array", "source_id", "number" }, Vector<String>{});
+#endif
 
 	current_category = "theme_tools";
 	is_core = false;
@@ -1107,6 +1122,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	is_core = false;
 	add_schema("add_shader_preset", "Writes a named spatial, canvas, or outline shader preset.",
 			Vector<String>{ "path", "string", "preset", "string" }, Vector<String>{});
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 	add_schema("create_visual_shader", "Creates a VisualShader resource.",
 			Vector<String>{ "path", "string", "mode", "string" }, Vector<String>{});
 	add_schema("add_visual_shader_node", "Adds a float constant node to a visual shader graph.",
@@ -1121,6 +1137,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "path", "string", "shader_type", "string", "node_id", "number", "property", "string", "value", "any" }, Vector<String>{});
 	add_schema("get_visual_shader_info", "Reads the node count and mode of a visual shader.",
 			Vector<String>{ "path", "string", "shader_type", "string" }, Vector<String>{});
+#endif
 
 	current_category = "animation_tools";
 	is_core = false;
@@ -1331,6 +1348,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	add_schema("animated_sprite_set_options", "Configures speed_scale, centered, flip_h, flip_v, and offset on an AnimatedSprite2D/3D.",
 			Vector<String>{ "node_path", "string", "speed_scale", "number", "centered", "boolean", "flip_h", "boolean", "flip_v", "boolean", "offset_x", "number", "offset_y", "number" }, Vector<String>{ "node_path" });
 
+#ifdef MODULE_TILEMAP_ENABLED
 	current_category = "tilemap_tools";
 	is_core = false;
 	add_schema("tileset_info", "Inspects a TileSet resource or TileMap/TileMapLayer's TileSet (sources, layers, terrains, patterns).",
@@ -1369,6 +1387,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "node_path", "string", "layer", "number", "x", "number", "y", "number", "source_id", "number", "atlas_x", "number", "atlas_y", "number", "max_cells", "number" }, Vector<String>{ "node_path", "x", "y" });
 	add_schema("tilemap_convert_legacy", "Converts a legacy TileMap node's layers into modern TileMapLayer sibling nodes.",
 			Vector<String>{ "node_path", "string", "remove_legacy", "boolean" }, Vector<String>{ "node_path" });
+#endif
 
 	current_category = "ergonomics_tools";
 	is_core = false;

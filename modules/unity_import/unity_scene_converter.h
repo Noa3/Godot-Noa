@@ -44,6 +44,9 @@
 // Converts a Unity ".unity" scene or ".prefab" into a tree of Godot nodes.
 // Components without a Godot counterpart (scripts, animators, ...) are not lost silently:
 // scripts are kept as node metadata ("unity_components") and everything else is listed in the warnings.
+class Skeleton3D;
+class Skin;
+
 class UnitySceneConverter : public UnityPhysicsConverter::Host {
 public:
 	struct TRS {
@@ -66,6 +69,8 @@ private:
 	HashMap<int64_t, UnitySceneConverter *> instances; // PrefabInstance file id -> converter that built it.
 	HashMap<int64_t, Node3D *> instance_roots;
 	LocalVector<UnitySceneConverter *> owned_converters;
+	HashSet<int64_t> removed_components; // Ids of components an instance removed from this (prefab) file.
+	LocalVector<Node *> removed_nodes; // Objects a prefab instance removed; kept until the end so pointers in the maps stay valid.
 	HashSet<int64_t> instances_in_progress;
 	struct PendingLink {
 		Node3D *link = nullptr;
@@ -91,6 +96,7 @@ private:
 	// Turns {fileID, guid} references in script fields into node paths / asset paths (see unity_components).
 	void _resolve_script_references(Node *p_node);
 	Variant _resolve_field_value(const Variant &p_value, const Node *p_owner);
+	UnitySceneConverter *_converter_owning(int64_t p_id);
 	bool _find_object(int64_t p_id, Node3D *&r_node, String &r_type, int64_t &r_component_id) const;
 	void _attach_compound_shapes();
 	static Transform3D _global_transform(const Node3D *p_node);
@@ -124,6 +130,10 @@ private:
 	void _apply_modifications(const UnityYAML::Document &p_instance, UnitySceneConverter *p_source);
 
 	Ref<Mesh> _load_mesh(const Variant &p_ref);
+	// A mesh of a model file together with its skeleton and skin; the skeleton is a copy that belongs to the caller.
+	bool _load_skinned_mesh(const Variant &p_ref, Ref<Mesh> &r_mesh, Ref<Skin> &r_skin, Skeleton3D *&r_skeleton);
+	void _apply_volumes(Node *p_root);
+	void _apply_cinemachine(Node *p_root);
 	Ref<Material> _load_material(const Variant &p_ref);
 	Ref<Texture2D> _load_texture(const Variant &p_ref);
 	Ref<Material> _convert_material(const String &p_mat_path);

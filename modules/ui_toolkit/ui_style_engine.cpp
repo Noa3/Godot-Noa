@@ -563,8 +563,12 @@ static Ref<StyleBoxFlat> _make_box(const UIComputedStyle &p_style) {
 
 static Ref<Font> _make_font(const Control *p_element, const UIComputedStyle &p_style) {
 	Ref<Font> base;
-	if (!p_style.font.is_empty() && !p_style.font.begins_with("resource://") && ResourceLoader::exists(p_style.font)) {
-		base = ResourceLoader::load(p_style.font);
+	String font_path = p_style.font;
+	if (font_path.begins_with("resource://")) {
+		font_path = resolve_resource_name(font_path);
+	}
+	if (!font_path.is_empty() && ResourceLoader::exists(font_path)) {
+		base = ResourceLoader::load(font_path);
 	}
 	if (p_style.font_style == FONT_NORMAL) {
 		return base;

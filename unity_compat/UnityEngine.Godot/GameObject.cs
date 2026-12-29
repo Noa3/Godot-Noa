@@ -11,7 +11,20 @@ namespace UnityEngine
             if (obj is GameObject go) go.DestroyInternal(t);
             else if (obj is Component c) c.gameObject.DestroyComponent(c, t);
         }
-        public static void DontDestroyOnLoad(Object target) { }
+        // The object (its root, like in Unity) is moved below the tree root so it outlives the scene that created it.
+        public static void DontDestroyOnLoad(Object target)
+        {
+            GameObject go = target as GameObject ?? (target as Component)?.gameObject;
+            var tree = UnityRuntime.Tree;
+            if (go == null || go.node == null || tree == null) return;
+            var top = go.node;
+            while (top.GetParent() != null && top.GetParent() != tree.Root && top.GetParent() != tree.CurrentScene && GameObject.IsGameObjectNode(top.GetParent())) top = top.GetParent();
+            if (top.GetParent() == tree.Root) return;
+            Godot.Callable.From(() =>
+            {
+                if (Godot.GodotObject.IsInstanceValid(top) && top.GetParent() != null && top.GetParent() != tree.Root) top.Reparent(tree.Root);
+            }).CallDeferred();
+        }
 
         // Instantiate: a prefab asset (imported .prefab scene) or a clone of an object in the scene.
         public static GameObject Instantiate(GameObject original) => InstantiateGo(original, null, null, null);
@@ -240,13 +253,22 @@ namespace UnityEngine
 
         public static GameObject Find(string name)
         {
-            var root = UnityRuntime.Tree?.CurrentScene;
-            return FromNode(root?.FindChild(name, true, false));
+            foreach (var root in UnityRuntime.SearchRoots())
+            {
+                var hit = root.Name == name && IsGameObjectNode(root) ? root : root.FindChild(name, true, false);
+                if (hit != null) return FromNode(hit);
+            }
+            return null;
         }
+        public static GameObject FindGameObjectWithTag(string tag) => FindWithTag(tag);
         public static GameObject FindWithTag(string tag)
         {
-            foreach (var n in UnityRuntime.Tree.CurrentScene.FindChildren("*", "", true, false))
-                if (IsGameObjectNode(n) && n.HasMeta("unity_tag") && (string)n.GetMeta("unity_tag") == tag) return FromNode(n);
+            foreach (var root in UnityRuntime.SearchRoots())
+            {
+                if (IsGameObjectNode(root) && root.HasMeta("unity_tag") && (string)root.GetMeta("unity_tag") == tag) return FromNode(root);
+                foreach (var n in root.FindChildren("*", "", true, false))
+                    if (IsGameObjectNode(n) && n.HasMeta("unity_tag") && (string)n.GetMeta("unity_tag") == tag) return FromNode(n);
+            }
             return null;
         }
     }

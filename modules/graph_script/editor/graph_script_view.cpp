@@ -44,6 +44,7 @@
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
+#include "editor/debugger/editor_debugger_node.h"
 #include "editor/editor_interface.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
@@ -53,6 +54,7 @@
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
 #include "scene/gui/check_box.h"
+#include "scene/gui/code_edit.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/flow_container.h"
 #include "scene/gui/graph_edit.h"
@@ -131,6 +133,134 @@ Vector2 GraphScriptView::_graph_margin() {
 	return Vector2(40, 64) * EDSCALE;
 }
 
+// Debugging. While the game is stopped in this script (breakpoint or step) the node of the
+// statement it stands at is lit up; nodes whose line has a breakpoint carry a red dot.
+
+CodeEdit *GraphScriptView::_get_code_edit() const {
+	return Object::cast_to<CodeEdit>(_find_text_edit());
+}
+
+void GraphScriptView::_decorate_node(GraphNode *p_node) {
+	if (!p_node || !p_node->has_meta("gs_header")) {
+		return;
+	}
+	const Color header = p_node->get_meta("gs_header");
+	const bool running = int(p_node->get_meta("gs_id")) == running_node;
+	bool breakpoint = false;
+	CodeEdit *code = _get_code_edit();
+	const int line = p_node->get_meta("gs_line");
+	// Only statements carry the dot; the values on the same line would repeat it.
+	if (code && bool(p_node->get_meta("gs_statement", false)) && line >= 1 && line <= code->get_line_count()) {
+		breakpoint = code->is_line_breakpointed(line - 1);
+	}
+	Ref<StyleBoxFlat> base = graph->get_theme_stylebox(SNAME("titlebar"), SNAME("GraphNode"));
+	if (base.is_valid()) {
+		Ref<StyleBoxFlat> sb = base->duplicate();
+		sb->set_bg_color(running ? header.lightened(0.35) : header);
+		if (running) {
+			sb->set_border_color(Color(1.0, 0.9, 0.3));
+			sb->set_border_width_all(Math::round(3 * EDSCALE));
+		}
+		p_node->add_theme_style_override(SNAME("titlebar"), sb);
+	}
+	String title = p_node->get_meta("gs_title", String());
+	if (running) {
+		title = String::utf8("\u25B6 ") + title;
+	}
+	if (breakpoint) {
+		title = String::utf8("\u25CF ") + title;
+	}
+	p_node->set_title(title);
+}
+
+void GraphScriptView::_update_running(bool p_reveal) {
+	if (running_node >= 0) {
+		const int old_id = running_node;
+		running_node = -1;
+		_decorate_node(Object::cast_to<GraphNode>(graph->get_node_or_null(NodePath("n" + itos(old_id)))));
+	}
+	if (running_line < 1) {
+		return;
+	}
+	const int function_index = GraphScriptEdit::find_function_at_line(result, running_line);
+	if (function_index < 0) {
+		return;
+	}
+	if (function_picker->get_selected() != function_index) {
+		if (!p_reveal) {
+			return;
+		}
+		function_picker->select(function_index);
+		_build_graph(function_index); // Keeps zoom and scroll; lights the node as well.
+	}
+	const GraphScriptFunction &func = result.functions[function_index];
+	// The innermost statement that holds the line.
+	const int best = GraphScriptEdit::find_statement_at_line(func, running_line);
+	if (best < 0) {
+		return;
+	}
+	running_node = func.nodes[best].id;
+	GraphNode *gn = Object::cast_to<GraphNode>(graph->get_node_or_null(NodePath("n" + itos(running_node))));
+	if (!gn) {
+		return;
+	}
+	_decorate_node(gn);
+	if (p_reveal) {
+		const Vector2 center = (gn->get_position_offset() + gn->get_size() / 2) * graph->get_zoom();
+		graph->set_scroll_offset(center - graph->get_size() / 2);
+		if (running_line <= source_lines.size()) {
+			_set_status(vformat(TTR("The game is stopped at line %d: %s"), running_line, source_lines[running_line - 1].strip_edges()), false);
+		}
+	}
+}
+
+void GraphScriptView::_set_execution(Ref<RefCounted> p_script, int p_line) {
+	Ref<Script> script = p_script;
+	if (script.is_null() || script->get_path() != script_path) {
+		return;
+	}
+	running_line = p_line + 1; // The debugger counts lines from 0.
+	_update_running(true);
+}
+
+void GraphScriptView::_clear_execution(Ref<RefCounted> p_script) {
+	Ref<Script> script = p_script;
+	if (script.is_null() || script->get_path() != script_path) {
+		return;
+	}
+	const bool was_stopped = running_line > 0;
+	running_line = -1;
+	_update_running(false);
+	if (was_stopped) {
+		_set_status(TTR("The game is no longer stopped in this script."), false);
+	}
+}
+
+void GraphScriptView::_toggle_breakpoint() {
+	const GraphScriptNode *node = _get_selected_node();
+	if (!node || !node->range.is_valid()) {
+		return;
+	}
+	CodeEdit *code = Object::cast_to<CodeEdit>(_ensure_text_edit());
+	if (!code || node->range.start_line > code->get_line_count()) {
+		return;
+	}
+	// The script editor sends it on to the debugger (breakpoint_toggled).
+	const int line = node->range.start_line - 1;
+	code->set_line_as_breakpoint(line, !code->is_line_breakpointed(line));
+}
+
+void GraphScriptView::_breakpoint_toggled(int p_line) {
+	// Set from the graph or from the script editor: the dots follow.
+	for (int i = 0; i < graph->get_child_count(); i++) {
+		GraphNode *gn = Object::cast_to<GraphNode>(graph->get_child(i));
+		if (gn && gn->has_meta("gs_line") && int(gn->get_meta("gs_line")) == p_line + 1) {
+			_decorate_node(gn);
+		}
+	}
+	_update_buttons();
+}
+
 void GraphScriptView::_clear_graph() {
 	graph->clear_connections();
 	for (int i = graph->get_child_count() - 1; i >= 0; i--) {
@@ -145,6 +275,7 @@ void GraphScriptView::_clear_graph() {
 	selected_line = -1;
 	selected_column = -1;
 	selected_node = -1;
+	running_node = -1;
 	_update_buttons();
 }
 
@@ -164,7 +295,6 @@ void GraphScriptView::_build_graph(int p_function) {
 	const int code_font_size = get_theme_font_size(SNAME("source_size"), EditorStringName(EditorFonts));
 	Ref<Font> bold_font = get_theme_font(SNAME("bold"), EditorStringName(EditorFonts));
 	const int title_font_size = get_theme_font_size(SNAME("main_size"), EditorStringName(EditorFonts)) + 2 * EDSCALE;
-	Ref<StyleBoxFlat> title_base = graph->get_theme_stylebox(SNAME("titlebar"), SNAME("GraphNode"));
 	Ref<StyleBoxFlat> title_selected_base = graph->get_theme_stylebox(SNAME("titlebar_selected"), SNAME("GraphNode"));
 
 	for (const GraphScriptNode &node : func.nodes) {
@@ -190,11 +320,9 @@ void GraphScriptView::_build_graph(int p_function) {
 
 		const Color header = _header_color(node);
 		gn->set_meta("gs_header", header);
-		if (title_base.is_valid()) {
-			Ref<StyleBoxFlat> sb = title_base->duplicate();
-			sb->set_bg_color(header);
-			gn->add_theme_style_override(SNAME("titlebar"), sb);
-		}
+		gn->set_meta("gs_title", node.title);
+		gn->set_meta("gs_statement", node.kind != GraphScriptNode::KIND_VALUE);
+		_decorate_node(gn);
 		if (title_selected_base.is_valid()) {
 			Ref<StyleBoxFlat> sb = title_selected_base->duplicate();
 			sb->set_bg_color(header.lightened(0.25));
@@ -281,6 +409,7 @@ void GraphScriptView::_build_graph(int p_function) {
 	for (const GraphScriptEdge &e : func.edges) {
 		graph->connect_node("n" + itos(e.from_node), e.from_port, "n" + itos(e.to_node), e.to_port);
 	}
+	_update_running(false);
 	if (fit_pending) {
 		// Sizes of the nodes are known after the next frame.
 		get_tree()->create_timer(0.1)->connect("timeout", callable_mp(this, &GraphScriptView::_fit_graph).bind(true));
@@ -408,6 +537,7 @@ void GraphScriptView::_update_buttons() {
 	edit_button->set_disabled(!has_node);
 	delete_button->set_disabled(!(has_node && node->kind == GraphScriptNode::KIND_STATEMENT));
 	code_button->set_disabled(!(node && node->range.is_valid()));
+	breakpoint_button->set_disabled(!(node && node->range.is_valid()));
 	add_button->set_disabled(_get_current_function() == nullptr);
 	new_button->set_disabled(script_path.is_empty() || !result.errors.is_empty());
 	new_button->get_popup()->set_item_disabled(new_button->get_popup()->get_item_index(NEW_PARAMETER), _get_current_function() == nullptr);
@@ -523,9 +653,15 @@ void GraphScriptView::_attach_editor(TextEdit *p_edit) {
 	if (old_edit && old_edit->is_connected("text_changed", callable_mp(this, &GraphScriptView::_text_changed))) {
 		old_edit->disconnect("text_changed", callable_mp(this, &GraphScriptView::_text_changed));
 	}
+	if (old_edit && old_edit->is_connected("breakpoint_toggled", callable_mp(this, &GraphScriptView::_breakpoint_toggled))) {
+		old_edit->disconnect("breakpoint_toggled", callable_mp(this, &GraphScriptView::_breakpoint_toggled));
+	}
 	attached_editor = new_id;
 	if (p_edit) {
 		p_edit->connect("text_changed", callable_mp(this, &GraphScriptView::_text_changed));
+		if (Object::cast_to<CodeEdit>(p_edit)) {
+			p_edit->connect("breakpoint_toggled", callable_mp(this, &GraphScriptView::_breakpoint_toggled));
+		}
 	}
 }
 
@@ -789,6 +925,13 @@ void GraphScriptView::_add_for_input(int p_node, int p_port) {
 		return;
 	}
 
+	// What the input takes. For `var s := "t"` that is the type of the value in the code: the
+	// variable would change its type if something else were put there.
+	String wanted_type = in.type;
+	if (wanted_type.is_empty() && in.type_is_inferred) {
+		wanted_type = GraphScriptEdit::get_expression_type(source_text, in.range);
+	}
+
 	Vector<GraphScriptNodeEntry> candidates;
 	GraphScriptNodes::collect_project(script_path, source_text, candidates);
 	GraphScriptNodes::read_variables(source_text, String(), "This Script", candidates);
@@ -814,7 +957,7 @@ void GraphScriptView::_add_for_input(int p_node, int p_port) {
 			continue;
 		}
 		for (const GraphScriptPort &out : n.outputs) {
-			if (out.exec || !out.is_variable || !GraphScriptNodes::types_compatible(in.type, out.type)) {
+			if (out.exec || !out.is_variable || !GraphScriptNodes::types_compatible(wanted_type, out.type)) {
 				continue;
 			}
 			GraphScriptNodeEntry entry;
@@ -831,7 +974,7 @@ void GraphScriptView::_add_for_input(int p_node, int p_port) {
 		if (entry.category == "This Script" && entry.name == func->name) {
 			continue; // A function that calls itself with its own result is rarely meant.
 		}
-		if (GraphScriptNodes::make_value_entry(entry, in.type, made)) {
+		if (GraphScriptNodes::make_value_entry(entry, wanted_type, made)) {
 			fitting.push_back(made);
 		}
 	}
@@ -847,7 +990,7 @@ void GraphScriptView::_add_for_input(int p_node, int p_port) {
 	add_from_flow = false;
 	add_to_node = p_node;
 	add_to_port = p_port;
-	_popup_add_menu(fitting, in.type.is_empty() ? TTR("Use as Input") : vformat(TTR("Use as Input (%s)"), in.type), DisplayServer::get_singleton()->mouse_get_position());
+	_popup_add_menu(fitting, wanted_type.is_empty() ? TTR("Use as Input") : vformat(TTR("Use as Input (%s)"), wanted_type), DisplayServer::get_singleton()->mouse_get_position());
 }
 
 void GraphScriptView::_disconnect_value(const PendingDisconnect &p_picked) {
@@ -1426,6 +1569,14 @@ void GraphScriptView::show_script(const String &p_path) {
 
 void GraphScriptView::_notification(int p_what) {
 	switch (p_what) {
+		case NOTIFICATION_ENTER_TREE: {
+			EditorDebuggerNode *debugger = EditorDebuggerNode::get_singleton();
+			if (debugger && !debugger->is_connected("set_execution", callable_mp(this, &GraphScriptView::_set_execution))) {
+				debugger->connect("set_execution", callable_mp(this, &GraphScriptView::_set_execution));
+				debugger->connect("clear_execution", callable_mp(this, &GraphScriptView::_clear_execution));
+			}
+		} break;
+
 		case NOTIFICATION_THEME_CHANGED: {
 			if (code_button) {
 				code_button->set_button_icon(get_editor_theme_icon(SNAME("Script")));
@@ -1531,6 +1682,13 @@ GraphScriptView::GraphScriptView() {
 	delete_button->set_disabled(true);
 	delete_button->connect(SceneStringName(pressed), callable_mp(this, &GraphScriptView::_delete_selected));
 	toolbar->add_child(delete_button);
+
+	breakpoint_button = memnew(Button);
+	breakpoint_button->set_text(TTR("Breakpoint"));
+	breakpoint_button->set_tooltip_text(TTR("Set or remove a breakpoint on the line of the selected node. While the game is stopped there, the node is lit up."));
+	breakpoint_button->set_disabled(true);
+	breakpoint_button->connect(SceneStringName(pressed), callable_mp(this, &GraphScriptView::_toggle_breakpoint));
+	toolbar->add_child(breakpoint_button);
 
 	undo_button = memnew(Button);
 	undo_button->set_text(TTR("Undo"));

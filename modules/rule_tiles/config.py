@@ -1,4 +1,6 @@
 def can_build(env, platform):
+    # Tile rules work on tile maps and tile sets: without the tilemap module this module drops out.
+    env.module_add_dependencies("rule_tiles", ["tilemap"])
     return not env["disable_2d"]
 
 

@@ -250,6 +250,28 @@ TEST_CASE("[GraphScriptNodes] members of script classes and what they inherit") 
 	ScriptServer::remove_global_class("GsEnemy");
 }
 
+TEST_CASE("[GraphScriptNodes] a variable without a written type gets the type of its value") {
+	const String source =
+			"extends Node\n"
+			"var name_text := \"abc\"\n"
+			"var count := 3\n"
+			"var pos := Vector3(1, 2, 3)\n"
+			"var items := []\n"
+			"var unknown := get_child_count() * 2\n";
+	Vector<GraphScriptNodeEntry> entries;
+	GraphScriptNodes::read_variables(source, "", "This Script", entries);
+	REQUIRE(find_entry(entries, "Set name_text") != nullptr);
+	CHECK(find_entry(entries, "Set name_text")->signature == "name_text: String");
+	CHECK(find_entry(entries, "Set count")->signature == "count: int");
+	CHECK(find_entry(entries, "Set pos")->signature == "pos: Vector3");
+	CHECK(find_entry(entries, "Set items")->signature == "items: Array");
+	CHECK(find_entry(entries, "Set unknown")->signature == "unknown");
+	// So a String input does not offer the int.
+	GraphScriptNodeEntry made;
+	CHECK(GraphScriptNodes::make_value_entry(*find_entry(entries, "Set name_text"), "String", made));
+	CHECK_FALSE(GraphScriptNodes::make_value_entry(*find_entry(entries, "Set count"), "String", made));
+}
+
 TEST_CASE("[GraphScriptNodes] entries become values for an input") {
 	const String source =
 			"extends Node\n"

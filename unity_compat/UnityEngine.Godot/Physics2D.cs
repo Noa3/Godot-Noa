@@ -80,6 +80,29 @@ namespace UnityEngine
     {
         public int value;
         public static implicit operator int(LayerMask m) => m.value;
+        static readonly string[] builtinLayers = { "Default", "TransparentFX", "Ignore Raycast", "", "Water", "UI" };
+        // Layer names: the project's layer names (3D physics, then 2D physics), else Unity's built-in ones.
+        public static string LayerToName(int layer)
+        {
+            if (layer < 0 || layer > 31) return "";
+            foreach (var kind in new[] { "3d_physics", "2d_physics" })
+            {
+                string key = $"layer_names/{kind}/layer_{layer + 1}";
+                if (Godot.ProjectSettings.HasSetting(key)) { var n = (string)Godot.ProjectSettings.GetSetting(key); if (!string.IsNullOrEmpty(n)) return n; }
+            }
+            return layer < builtinLayers.Length ? builtinLayers[layer] : "";
+        }
+        public static int NameToLayer(string name)
+        {
+            for (int i = 0; i < 32; i++) if (LayerToName(i) == name) return i;
+            return -1;
+        }
+        public static int GetMask(params string[] layerNames)
+        {
+            int mask = 0;
+            foreach (var n in layerNames) { int l = NameToLayer(n); if (l >= 0) mask |= 1 << l; }
+            return mask;
+        }
         public static implicit operator LayerMask(int v) => new LayerMask { value = v };
     }
 
@@ -129,6 +152,36 @@ namespace UnityEngine
             var n = (Godot.Vector2)r["normal"];
             return new RaycastHit2D { collider = ColliderOf((Godot.GodotObject)r["collider"]), point = pos, normal = new Vector2(n.X, -n.Y), distance = Vector2.Distance(origin, pos) };
         }
+
+        public static int RaycastNonAlloc(Vector2 origin, Vector2 direction, RaycastHit2D[] results, float distance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers)
+        {
+            int n = 0;
+            var skip = new Godot.Collections.Array<Godot.Rid>();
+            var dir = direction.normalized;
+            float len = float.IsPositiveInfinity(distance) ? 100000f : distance;
+            while (n < results.Length)
+            {
+                var q = Godot.PhysicsRayQueryParameters2D.Create(Convert.ToGodot2(origin), Convert.ToGodot2(origin + dir * len), (uint)layerMask);
+                q.CollideWithAreas = false;
+                q.Exclude = skip;
+                var r = Space.IntersectRay(q);
+                if (r.Count == 0) break;
+                var pos = Convert.ToUnity2((Godot.Vector2)r["position"]);
+                var nm = (Godot.Vector2)r["normal"];
+                results[n++] = new RaycastHit2D { collider = ColliderOf((Godot.GodotObject)r["collider"]), point = pos, normal = new Vector2(nm.X, -nm.Y), distance = Vector2.Distance(origin, pos) };
+                skip.Add((Godot.Rid)r["rid"]);
+            }
+            return n;
+        }
+        public static RaycastHit2D[] RaycastAll(Vector2 origin, Vector2 direction, float distance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers)
+        {
+            var buf = new RaycastHit2D[64];
+            return buf.Take(RaycastNonAlloc(origin, direction, buf, distance, layerMask)).ToArray();
+        }
+        public static int GetRayIntersectionNonAlloc(Ray ray, RaycastHit2D[] results, float distance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers)
+            => RaycastNonAlloc(new Vector2(ray.origin.x, ray.origin.y), new Vector2(ray.direction.x, ray.direction.y), results, distance, layerMask);
+        public static RaycastHit2D[] GetRayIntersectionAll(Ray ray, float distance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers)
+            => RaycastAll(new Vector2(ray.origin.x, ray.origin.y), new Vector2(ray.direction.x, ray.direction.y), distance, layerMask);
 
         static List<Collider2D> Overlap(Godot.Shape2D shape, Godot.Transform2D xf, int layerMask)
         {

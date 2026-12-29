@@ -75,6 +75,36 @@ TEST_CASE("[UnityScriptBuilder] brackets in strings and comments do not count") 
 	UnityScriptBuilder::release_statics();
 }
 
+TEST_CASE("[UnityScriptBuilder] the missing symbol is read from the compiler message and summarized") {
+	CHECK(UnityScriptBuilder::symbol_of_error("CS0103", "The name 'SystemInfo' does not exist in the current context") == "SystemInfo");
+	CHECK(UnityScriptBuilder::symbol_of_error("CS1061", "'Quaternion' does not contain a definition for 'FromToRotation' and no accessible extension method") == "Quaternion.FromToRotation");
+	CHECK(UnityScriptBuilder::symbol_of_error("CS0117", "'Mathf' does not contain a definition for 'Foo'") == "Mathf.Foo");
+	CHECK(UnityScriptBuilder::symbol_of_error("CS0246", "The type or namespace name 'VideoPlayer' could not be found (are you missing a using directive or an assembly reference?)") == "VideoPlayer");
+	CHECK(UnityScriptBuilder::symbol_of_error("CS0234", "The type or namespace name 'Video' does not exist in the namespace 'UnityEngine' (are you missing an assembly reference?)") == "UnityEngine.Video");
+	CHECK(UnityScriptBuilder::symbol_of_error("CS1503", "Argument 1: cannot convert from 'int' to 'string'") == "");
+
+	HashMap<String, Vector<UnityScriptBuilder::Result::DisabledLine>> reasons;
+	UnityScriptBuilder::Result::DisabledLine a;
+	a.line = 3;
+	a.direct = true;
+	a.code = "CS0246";
+	a.symbol = "VideoPlayer";
+	UnityScriptBuilder::Result::DisabledLine b = a;
+	b.line = 4;
+	b.direct = false;
+	UnityScriptBuilder::Result::DisabledLine c;
+	c.line = 9;
+	c.direct = true;
+	c.code = "CS1503";
+	reasons["a.cs"].push_back(a);
+	reasons["a.cs"].push_back(b);
+	reasons["b.cs"].push_back(c);
+	const String text = UnityScriptBuilder::summarize_reasons(reasons);
+	CHECK(text.contains("2 line(s) had the error themselves, 1 more"));
+	CHECK(text.contains("| `VideoPlayer` | 1 | 1 | 1 |"));
+	CHECK(text.contains("| `CS1503` | 1 | 0 | 1 |"));
+}
+
 TEST_CASE("[UnityScriptBuilder] blank_lines merges ranges and sorts") {
 	const Vector<String> text = lines_of("void F() {\n  A(1);\n  B(2);\n  C(3);\n}");
 	Vector<int> errors;
@@ -85,6 +115,56 @@ TEST_CASE("[UnityScriptBuilder] blank_lines merges ranges and sorts") {
 	REQUIRE(blank.size() == 2);
 	CHECK(blank[0] == 1);
 	CHECK(blank[1] == 2);
+	UnityScriptBuilder::release_statics();
+}
+
+TEST_CASE("[UnityScriptBuilder] the body of a control statement without braces is replaced by an empty statement") {
+	// The exact forms of a UI script: `if (x != null)` and the call on the next line, with else, loops and a following block.
+	const Vector<String> text = lines_of(
+			"class A {\n"
+			"  void F() {\n"
+			"    if (panel != null)\n" // 2
+			"      panel.RegisterUIReloadCallback(cb);\n" // 3, the error line
+			"    if (a)\n" // 4
+			"      Ok();\n" // 5
+			"    else\n" // 6
+			"      Missing.Call();\n" // 7, error
+			"    for (int i = 0; i < 3; i++)\n" // 8
+			"      Missing.Other(i);\n" // 9, error
+			"    Done();\n" // 10
+			"  }\n"
+			"}");
+	Vector<int> errors;
+	errors.push_back(4);
+	errors.push_back(8);
+	errors.push_back(10);
+	HashSet<int> empty;
+	const Vector<int> blank = UnityScriptBuilder::blank_lines(text, errors, &empty);
+	REQUIRE(blank.size() == 3);
+	CHECK(blank[0] == 3);
+	CHECK(blank[1] == 7);
+	CHECK(blank[2] == 9);
+	// Each disabled body keeps a `;`, so the header still has a statement and `else` still follows an `if`.
+	CHECK(empty.has(3));
+	CHECK(empty.has(7));
+	CHECK(empty.has(9));
+	// A statement inside braces needs no empty statement.
+	const Vector<String> braced = lines_of("void F() {\n  if (a)\n  {\n    Missing();\n  }\n}");
+	Vector<int> e2;
+	e2.push_back(4);
+	HashSet<int> empty2;
+	UnityScriptBuilder::blank_lines(braced, e2, &empty2);
+	CHECK(empty2.is_empty());
+	UnityScriptBuilder::release_statics();
+}
+
+TEST_CASE("[UnityScriptBuilder] a stray NUnit using does not make a runtime script test code") {
+	CHECK_FALSE(UnityScriptBuilder::is_test_code("using NUnit.Framework.Constraints;\nusing UnityEngine;\npublic class Haptics : MonoBehaviour { void Update() {} }"));
+	CHECK_FALSE(UnityScriptBuilder::is_test_code("using UnityEngine.TestTools;\nusing UnityEngine.Assertions;\nclass A { void F() { Assert.IsNotNull(x); } }"));
+	CHECK_FALSE(UnityScriptBuilder::is_test_code("using NUnit.Framework;\nusing UnityEngine.Assertions;\nclass A { void F() { Assert.IsTrue(x); } }"));
+	CHECK(UnityScriptBuilder::is_test_code("using NUnit.Framework;\nclass T {\n  [Test]\n  public void Works() {}\n}"));
+	CHECK(UnityScriptBuilder::is_test_code("using NUnit.Framework;\nclass T {\n  [UnityTest] public System.Collections.IEnumerator Runs() { yield return null; }\n}"));
+	CHECK(UnityScriptBuilder::is_test_code("using NUnit.Framework;\nclass H { static void Check(int a) { Assert.AreEqual(1, a); } }"));
 	UnityScriptBuilder::release_statics();
 }
 

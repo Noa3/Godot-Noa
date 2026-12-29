@@ -94,6 +94,7 @@ public:
 	bool multi_bounce_occlusion = false;
 	bool specular_dfg_height_correlated = false;
 	bool burley_diffuse_energy = false;
+	bool translucent_ambient = false;
 
 	bool support_anisotropic_filter = false;
 	float anisotropic_level = 0.0f;

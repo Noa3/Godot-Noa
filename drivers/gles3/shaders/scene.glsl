@@ -2703,6 +2703,10 @@ void main() {
 	vec3 lightmap_specular_light = vec3(0.0);
 	vec3 diffuse_light = vec3(0.0, 0.0, 0.0);
 	vec3 ambient_light = vec3(0.0, 0.0, 0.0);
+#if defined(LIGHT_BACKLIGHT_USED) && defined(TRANSLUCENT_AMBIENT)
+#define TRANSLUCENT_AMBIENT_USED
+	vec3 ambient_back = vec3(0.0, 0.0, 0.0); // Godot-Noa: ambient light that arrives at the back of the surface (see rendering/shading/translucent_ambient/enabled).
+#endif
 #ifdef SPECULAR_OCCLUSION_RELATIVE
 	float environment_ambient_luminance = 0.0; // Godot-Noa: ambient light of the environment before GI and occlusion.
 #endif
@@ -2789,9 +2793,24 @@ void main() {
 		}
 #endif // USE_RADIANCE_MAP
 
+#ifdef TRANSLUCENT_AMBIENT_USED
+		// The same lookup for the other hemisphere.
+		ambient_back = scene_data_block.data.ambient_light_color_energy.rgb;
+#ifdef USE_RADIANCE_MAP
+		if (scene_data_block.data.use_ambient_cubemap) {
+			vec3 ambient_dir_back = mat3(scene_data_block.data.radiance_inverse_xform) * -indirect_normal;
+			vec3 cubemap_ambient_back = radiance_to_linear(textureLod(radiance_map, ambient_dir_back, RADIANCE_MAX_LOD).rgb);
+			ambient_back = mix(ambient_back, cubemap_ambient_back * scene_data_block.data.ambient_light_color_energy.a, scene_data_block.data.ambient_color_sky_mix);
+		}
+#endif // USE_RADIANCE_MAP
+#endif // TRANSLUCENT_AMBIENT_USED
+
 #ifndef DISABLE_REFLECTION_PROBE
 		if (ambient_accum.a > 0.0) {
 			ambient_light = mix(ambient_light, (ambient_accum.rgb / ambient_accum.a) * scene_data_block.data.ambient_light_color_energy.a, ambient_accum.a);
+#ifdef TRANSLUCENT_AMBIENT_USED
+			ambient_back = mix(ambient_back, (ambient_accum.rgb / ambient_accum.a) * scene_data_block.data.ambient_light_color_energy.a, ambient_accum.a); // The probe only holds the front value; it stands in for the back so that the sky does not shine into interiors.
+#endif
 		}
 #endif // DISABLE_REFLECTION_PROBE
 	}
@@ -2827,6 +2846,21 @@ void main() {
 								 c2 * lightmap_captures[7].rgb * wnormal.x * wnormal.z +
 								 c4 * lightmap_captures[8].rgb * (wnormal.x * wnormal.x - wnormal.y * wnormal.y)) *
 				scene_data_block.data.IBL_exposure_normalization;
+#ifdef TRANSLUCENT_AMBIENT_USED
+		{
+			vec3 wnormal_back = -wnormal;
+			ambient_back += (c0 * lightmap_captures[0].rgb +
+									c1 * lightmap_captures[1].rgb * wnormal_back.y +
+									c1 * lightmap_captures[2].rgb * wnormal_back.z +
+									c1 * lightmap_captures[3].rgb * wnormal_back.x +
+									c2 * lightmap_captures[4].rgb * wnormal_back.x * wnormal_back.y +
+									c2 * lightmap_captures[5].rgb * wnormal_back.y * wnormal_back.z +
+									c3 * lightmap_captures[6].rgb * (3.0 * wnormal_back.z * wnormal_back.z - 1.0) +
+									c2 * lightmap_captures[7].rgb * wnormal_back.x * wnormal_back.z +
+									c4 * lightmap_captures[8].rgb * (wnormal_back.x * wnormal_back.x - wnormal_back.y * wnormal_back.y)) *
+					scene_data_block.data.IBL_exposure_normalization;
+		}
+#endif
 	}
 #else
 #ifdef USE_LIGHTMAP
@@ -2859,6 +2893,15 @@ void main() {
 		sh_light *= lightmap_exposure_normalization;
 
 		ambient_light += sh_light;
+#ifdef TRANSLUCENT_AMBIENT_USED
+		{
+			vec3 sh_back = lm_light_l0;
+			sh_back -= lm_light_l0 * lm_light_l1n1 * n.y * 4.0;
+			sh_back -= lm_light_l0 * lm_light_l1_0 * n.z * 4.0;
+			sh_back -= lm_light_l0 * lm_light_l1p1 * n.x * 4.0;
+			ambient_back += max(sh_back, vec3(0.0)) * lightmap_exposure_normalization;
+		}
+#endif
 
 #ifdef USE_LIGHTMAP_SPECULAR
 		// Fake specular light to create some direct light specular lobes for directional lightmaps.
@@ -2960,6 +3003,10 @@ void main() {
 	specular_light *= specular_occlusion;
 #endif // BENT_NORMAL_MAP_USED
 #endif // !SPECULAR_OCCLUSION_DISABLED
+#ifdef TRANSLUCENT_AMBIENT_USED
+	// Godot-Noa: ambient light from behind, tinted by BACKLIGHT and the albedo (applied below); reflected plus transmitted light stays below what arrives.
+	ambient_light += ambient_back * min(backlight, (vec3(1.0) - albedo.rgb) / max(albedo.rgb, vec3(0.001)));
+#endif
 	ambient_light *= albedo.rgb;
 
 #endif // !AMBIENT_LIGHT_DISABLED

@@ -4,7 +4,10 @@
 Run it on a COPY of the project. It reads Assets/, Packages/ and Library/PackageCache/ (nothing is written, nothing is sent
 anywhere) and prints only counts per cause. Names of public Unity packages (com.unity.*) are printed; every other name is not.
 
-    python3 tools/godot-noa/unity_script_causes.py /path/to/project
+    python3 tools/godot-noa/unity_script_causes.py /path/to/project [--detail]
+
+--detail also lists every script of a public Unity package (com.unity.*) with its GUID, file name and use count. Those GUIDs
+and class names are the same in every project that uses the package, so they say nothing about the project itself.
 """
 
 import collections
@@ -61,6 +64,9 @@ def package_of(path, cache_root, packages_root):
 
 
 def main():
+    detail = "--detail" in sys.argv
+    if detail:
+        sys.argv.remove("--detail")
     if len(sys.argv) != 2 or not os.path.isdir(sys.argv[1]):
         print(__doc__)
         return 1
@@ -79,6 +85,8 @@ def main():
     guids = collections.defaultdict(set)
     public_uses = collections.Counter()
     public_guids = collections.defaultdict(set)
+    script_uses = collections.Counter()
+    script_info = {}
 
     for root in (assets, packages):
         for dirpath, dirnames, filenames in os.walk(root):
@@ -119,6 +127,8 @@ def main():
                             elif public:
                                 cause = "public Unity package"
                                 name = pkg
+                                script_uses[guid] += 1
+                                script_info[guid] = (pkg, os.path.basename(path))
                             else:
                                 cause = "other registry or git package" + (
                                     " (has asmdef)" if asmdef else " (no asmdef)"
@@ -137,6 +147,11 @@ def main():
         print("\nPublic Unity packages (uses / distinct scripts):")
         for name, n in public_uses.most_common():
             print("  %6d / %4d  %s" % (n, len(public_guids[name]), name))
+    if detail and script_uses:
+        print("\nPublic package scripts (GUID, package, file, uses):")
+        for guid, n in script_uses.most_common():
+            pkg, fname = script_info[guid]
+            print("  %s  %-40s %-45s %d" % (guid, pkg, fname, n))
     return 0
 
 

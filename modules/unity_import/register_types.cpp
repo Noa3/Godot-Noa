@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "image_loader_psd.h"
 #include "resource_importer_unity.h"
 #include "unity_humanoid.h"
 #include "unity_import_hint.h"
@@ -48,6 +49,7 @@
 #include "editor/project_manager/project_operations.h"
 
 static Ref<UnityHumanoidPostImport> humanoid_plugin;
+static Ref<ImageLoaderPSD> psd_loader;
 
 // Does what the project manager's import does for a Unity folder (copy it, then create project.godot and the C# project),
 // for scripts and tests that run without the window.
@@ -105,6 +107,8 @@ void initialize_unity_import_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(ResourceImporterUnityAsset);
 	GDREGISTER_CLASS(ResourceImporterUnityAudioMixer);
 	GDREGISTER_CLASS(UnityProjectImport);
+	psd_loader.instantiate();
+	ImageLoader::add_image_format_loader(psd_loader);
 	EditorNode::add_init_callback(_editor_init);
 
 	// "<asset>.meta" files follow their asset (move, rename, delete) and give the first import its settings.
@@ -121,6 +125,10 @@ void uninitialize_unity_import_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	UnityImportReport::flush(true);
+	if (psd_loader.is_valid()) {
+		ImageLoader::remove_image_format_loader(psd_loader);
+		psd_loader.unref();
+	}
 	UnityUGUIConverter::release_statics();
 	UnityScriptBuilder::release_statics();
 	if (humanoid_plugin.is_valid()) {

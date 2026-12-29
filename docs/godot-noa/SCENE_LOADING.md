@@ -22,7 +22,7 @@ the order the game asks for its files (`--record-load-order`, export option `Loa
 
 ## Project setting `application/run/parallel_scene_loading`
 
-Off in the engine and in new projects (see "Hang with `preload`" below). When on, `SceneTree.change_scene_to_file()` and the start of the main scene use `ResourceLoader.load_parallel()`: the
+Off in the engine and in new projects for now (see "Hang with `preload`" below). When on, `SceneTree.change_scene_to_file()` and the start of the main scene use `ResourceLoader.load_parallel()`: the
 scene and everything it references load on all pool threads at **normal priority**, the calling thread waits and helps
 (it runs queued loader tasks itself). Same scene as before; only order and threads of the work differ.
 `load()`, `preload()` and `ResourceLoader.load()` are untouched.
@@ -36,7 +36,7 @@ What can differ for a project (and why the engine default is off):
 | order of side effects between resources | file order | not defined |
 | errors (missing dependency, cyclic scene) | same answer, same messages | same answer; messages may come in another order |
 
-### Hang with `preload` (why the setting is off for new projects)
+### Hang with `preload` (found and fixed; setting still off until the PC check)
 
 Upstream has had hangs and crashes with `use_sub_threads` (godotengine/godot issues 78734, 84012, 111202; 111202 was
 fixed in 4.7 by PR 118824, 84012 was still open when this was written). Issue 84012 (scripts that `preload`, scenes with
@@ -54,10 +54,22 @@ Cloud, 4 cores, counted per start (30 s limit):
 
 The old low priority `load_threaded_request(.., true)` did not hang in 200 starts of the same project, but it
 also runs on one worker thread on 4 cores; the normal priority tasks use the whole pool and make the race likely.
-Cause not found (no debug symbols in the cloud build): a wait between loader tasks and `GDScriptCache` while several
-threads compile scripts that preload each other. Cyclic preloads are not needed for it.
-Until that is fixed the setting is opt-in, new projects keep serial loading, and the hang check must show 0 before it
-goes on by default.
+
+**Cause (found with a debug build, stacks of all threads of a hanging start).** Two independent bugs, both in code
+that was already in upstream's loader and worker pool; only the normal priority tasks made them likely:
+
+1. A loader task waits for a task another thread is running by polling (`delay_usec(1000)`). While GDScript analyses a
+   script that `preload`s a scene, the thread holds the `GDScriptCache` lock (inside an "unlock allowance zone", which
+   the worker pool lifts only when a thread blocks in `yield` or `wait_for_task_completion`). The polling sleep did not
+   lift it, and the scene it waited for needed the same lock for another script. Fix: the sleep now goes through
+   `WorkerThreadPool::thread_sleep_unlocking_allowance_zones()`, which lets go of the registered locks like a yield.
+2. `WorkerThreadPool` kept the "yield is over" flag per thread. A task run nested on a thread whose task is yielding
+   (the pool does that while it waits) could take the notification meant for the yielding task, which then slept
+   forever although the scene it waited for was loaded. Fix: the flag is per task.
+
+After both fixes: 0 hangs in 1998 starts with the setting on (0 in 1998 off). With only fix 1: 17 of 999. With none:
+13 of 300. The setting stays off by default until the same check has also run on the PC; flipping it for new projects
+is the one line in `EditorNode::get_initial_settings()`.
 
 ## Load order file
 
@@ -77,7 +89,7 @@ little; measure before you rely on it (`pck_locality.py`).
 | What | Command |
 | --- | --- |
 | Same result, errors, change_scene, stress (300 scenes at once, three rounds) | `godotn --headless --path tools/godot-noa/tests/parallel_scene_load --import` once, then `godotn --headless --path tools/godot-noa/tests/parallel_scene_load` (prints `RESULT: PASS`) |
-| Hang check with scripts that `preload` (many starts, setting off and on; prints hangs per mode) | `python3 tools/godot-noa/tests/parallel_scene_load_hang/run.py --godot <editor binary> --runs 200` |
+| Hang check with scripts that `preload` (many starts, setting off and on; prints hangs per mode; 1000 or more runs) | `python3 tools/godot-noa/tests/parallel_scene_load_hang/run.py --godot <editor binary> --runs 200` |
 | Pack order, reproducibility, Compress Files, packs start | `python3 tools/godot-noa/tests/load_order_export/run.py --godot <editor binary>` |
 | How long a big scene takes, serial / parallel / change_scene, warm and cold, by resource type | `python3 tools/godot-noa/bench/scene_load/run.py --godot <editor binary> --out /tmp/sl [--renderer window]` |
 | How well a pack matches a load order | `python3 tools/godot-noa/bench/scene_load/pck_locality.py game.pck order.txt --project <dir>` |

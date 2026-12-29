@@ -6522,3 +6522,27 @@ msgstr "optional, zum Beispiel amount: int"
 msgid "up to %s less"
 msgstr "bis zu %s weniger"
 
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "Open the prefab in its own tab."
+msgstr "Öffnet das Prefab in einem eigenen Tab."
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "Show the prefab file in the Project window."
+msgstr "Zeigt die Prefab-Datei im Project-Fenster."
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "List the changes of this instance. Apply them to the prefab or revert them."
+msgstr "Listet die Änderungen dieser Instanz auf. Auf das Prefab anwenden oder zurücksetzen."
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "Select the root of the instance to see its overrides."
+msgstr "Wähle die Wurzel der Instanz, um ihre Overrides zu sehen."
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "Overrides..."
+msgstr "Overrides..."
+
+#: modules/unity_api/editor/prefab_header_plugin.cpp
+msgid "Prefab"
+msgstr "Prefab"

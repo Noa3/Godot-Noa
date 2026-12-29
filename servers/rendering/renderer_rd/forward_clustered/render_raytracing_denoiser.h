@@ -67,6 +67,7 @@ private:
 		MODE_LINEARIZE,
 		MODE_TEMPORAL,
 		MODE_ATROUS,
+		MODE_TEMPORAL_STABLE, // Same as MODE_TEMPORAL with the second, short history.
 		MODE_MAX,
 	};
 
@@ -90,4 +91,5 @@ private:
 	HashMap<RenderSceneBuffersRD *, uint64_t> last_frame;
 
 	void _ensure_buffers(RenderSceneBuffersRD *p_render_buffers);
+	void _ensure_short_history(RenderSceneBuffersRD *p_render_buffers);
 };

@@ -93,6 +93,11 @@ public:
 	// parameters. The snippet is built by the caller with the text from get_value_text.
 	static bool plan_insert_for_value(const String &p_source, const GraphScriptFunction &p_function, int p_from_node, const String &p_snippet, GraphScriptChange &r_change, String &r_error);
 
+	// The type the type analysis finds for the initializer of `var x := expression` that starts at
+	// p_expression. Empty when it is not known or not a plain type name (a Variant, a script
+	// that is only known by its path).
+	static String get_expression_type(const String &p_source, const GraphScriptRange &p_expression);
+
 	// Puts p_expression into the input p_port of p_node, in place of what is there now (a
 	// literal, a variable, any expression). The expression is wrapped in parentheses when it
 	// would change meaning inside a larger expression.

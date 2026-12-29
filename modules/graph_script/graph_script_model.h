@@ -61,6 +61,10 @@ struct GraphScriptPort {
 	// Input: a simple expression (literal, member, constant, `a.b.c`, `Vector2(1, 2)`) that is
 	// shown as text inside the node instead of as nodes and wires. Empty when not folded.
 	String inline_text;
+	// Input of `var x := expression` / `const X := expression`: the input takes whatever type the
+	// expression has. type holds it when it is plain from the code (a literal, `Vector3(...)`);
+	// when it is empty the type analysis can tell (GraphScriptEdit::get_expression_type).
+	bool type_is_inferred = false;
 };
 
 struct GraphScriptNode {

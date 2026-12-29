@@ -789,6 +789,13 @@ void GraphScriptView::_add_for_input(int p_node, int p_port) {
 		return;
 	}
 
+	// What the input takes. For `var s := "t"` that is the type of the value in the code: the
+	// variable would change its type if something else were put there.
+	String wanted_type = in.type;
+	if (wanted_type.is_empty() && in.type_is_inferred) {
+		wanted_type = GraphScriptEdit::get_expression_type(source_text, in.range);
+	}
+
 	Vector<GraphScriptNodeEntry> candidates;
 	GraphScriptNodes::collect_project(script_path, source_text, candidates);
 	GraphScriptNodes::read_variables(source_text, String(), "This Script", candidates);
@@ -814,7 +821,7 @@ void GraphScriptView::_add_for_input(int p_node, int p_port) {
 			continue;
 		}
 		for (const GraphScriptPort &out : n.outputs) {
-			if (out.exec || !out.is_variable || !GraphScriptNodes::types_compatible(in.type, out.type)) {
+			if (out.exec || !out.is_variable || !GraphScriptNodes::types_compatible(wanted_type, out.type)) {
 				continue;
 			}
 			GraphScriptNodeEntry entry;
@@ -831,7 +838,7 @@ void GraphScriptView::_add_for_input(int p_node, int p_port) {
 		if (entry.category == "This Script" && entry.name == func->name) {
 			continue; // A function that calls itself with its own result is rarely meant.
 		}
-		if (GraphScriptNodes::make_value_entry(entry, in.type, made)) {
+		if (GraphScriptNodes::make_value_entry(entry, wanted_type, made)) {
 			fitting.push_back(made);
 		}
 	}
@@ -847,7 +854,7 @@ void GraphScriptView::_add_for_input(int p_node, int p_port) {
 	add_from_flow = false;
 	add_to_node = p_node;
 	add_to_port = p_port;
-	_popup_add_menu(fitting, in.type.is_empty() ? TTR("Use as Input") : vformat(TTR("Use as Input (%s)"), in.type), DisplayServer::get_singleton()->mouse_get_position());
+	_popup_add_menu(fitting, wanted_type.is_empty() ? TTR("Use as Input") : vformat(TTR("Use as Input (%s)"), wanted_type), DisplayServer::get_singleton()->mouse_get_position());
 }
 
 void GraphScriptView::_disconnect_value(const PendingDisconnect &p_picked) {

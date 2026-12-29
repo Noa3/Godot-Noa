@@ -1060,6 +1060,67 @@ TEST_CASE("[GraphScriptEdit] a value is put into an input") {
 	CHECK_FALSE(GraphScriptEdit::plan_set_input(source, *func, print_node, 99, "name", change, error));
 }
 
+TEST_CASE("[GraphScriptEdit] the input of an inferred variable takes the type of its value") {
+	const String source =
+			"extends Node\n"
+			"func f(a: int):\n"
+			"\tvar s := \"t\"\n"
+			"\tvar x: int = 5\n"
+			"\tvar loose = a\n"
+			"\tvar scaled := a * 2.0\n"
+			"\tvar mix := Vector3(1, 2, 3)\n"
+			"\tfor i in range(2):\n"
+			"\t\tvar inner := a + i\n";
+	GraphScriptResult result;
+	GraphScriptReader::read(source, "res://s.gd", result, false);
+	const GraphScriptFunction *func = find_function(result, "f");
+	REQUIRE(func != nullptr);
+
+	auto value_port = [&](const String &p_title) -> const GraphScriptPort * {
+		const GraphScriptNode *node = find_node(*func, p_title);
+		if (!node) {
+			return nullptr;
+		}
+		for (const GraphScriptPort &port : node->inputs) {
+			if (port.name == "value") {
+				return &port;
+			}
+		}
+		return nullptr;
+	};
+
+	// A literal is plain from the code.
+	const GraphScriptPort *s = value_port("var s");
+	REQUIRE(s != nullptr);
+	CHECK(s->type == "String");
+	CHECK(s->type_is_inferred);
+	// A written type is the type of the input; nothing is inferred.
+	const GraphScriptPort *x = value_port("var x");
+	REQUIRE(x != nullptr);
+	CHECK(x->type == "int");
+	CHECK_FALSE(x->type_is_inferred);
+	// No type and no `:=`: any value fits.
+	const GraphScriptPort *loose = value_port("var loose");
+	REQUIRE(loose != nullptr);
+	CHECK(loose->type.is_empty());
+	CHECK_FALSE(loose->type_is_inferred);
+	// A constructor is plain too.
+	CHECK(value_port("var mix")->type == "Vector3");
+
+	// An expression needs the type analysis.
+	const GraphScriptPort *scaled = value_port("var scaled");
+	REQUIRE(scaled != nullptr);
+	CHECK(scaled->type.is_empty());
+	CHECK(scaled->type_is_inferred);
+	CHECK(GraphScriptEdit::get_expression_type(source, scaled->range) == "float");
+	// Also inside a loop.
+	const GraphScriptPort *inner = value_port("var inner");
+	REQUIRE(inner != nullptr);
+	CHECK(GraphScriptEdit::get_expression_type(source, inner->range) == "int");
+	// A range that is no initializer gives nothing.
+	CHECK(GraphScriptEdit::get_expression_type(source, GraphScriptRange()).is_empty());
+}
+
 } // namespace TestGraphScriptEdit
 
 #endif // MODULE_GDSCRIPT_ENABLED

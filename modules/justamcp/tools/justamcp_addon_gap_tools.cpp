@@ -31,6 +31,8 @@
 
 #include "justamcp_addon_gap_tools.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_VISUAL_SHADER_ENABLED.
+
 #include "../justamcp_editor_scene_access.h"
 #include "../justamcp_server.h"
 #include "../justamcp_tool_context.h"
@@ -82,8 +84,10 @@
 #include "modules/gdscript/gdscript.h"
 #include "modules/tilemap/tile_map_layer.h"
 #include "modules/tilemap/tile_set.h"
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 #include "modules/visual_shader/visual_shader.h"
 #include "modules/visual_shader/vs_nodes/visual_shader_nodes.h"
+#endif
 
 static Dictionary _err(const String &p_message) {
 	Dictionary result;
@@ -1334,6 +1338,7 @@ static Dictionary _shader_preset(const Dictionary &p_args) {
 	return result;
 }
 
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 static VisualShader::Type _visual_type(const String &p_name) {
 	if (p_name == "vertex") {
 		return VisualShader::TYPE_VERTEX;
@@ -1487,6 +1492,7 @@ static Dictionary _visual_info(const Dictionary &p_args) {
 	result["mode"] = shader->get_mode();
 	return result;
 }
+#endif // MODULE_VISUAL_SHADER_ENABLED
 
 static Skeleton3D *_skeleton(const Dictionary &p_args, Dictionary &r_error) {
 	Node *node = _need_node(p_args, "Skeleton3D", r_error);
@@ -2307,6 +2313,7 @@ static const char *const _gap_tools[] = {
 	"merge_theme",
 	"configure_theme",
 	"add_shader_preset",
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 	"create_visual_shader",
 	"add_visual_shader_node",
 	"connect_visual_shader_nodes",
@@ -2314,6 +2321,7 @@ static const char *const _gap_tools[] = {
 	"remove_visual_shader_node",
 	"set_visual_shader_node_property",
 	"get_visual_shader_info",
+#endif
 	"add_bone",
 	"set_bone_rest",
 	"set_bone_pose",
@@ -2596,6 +2604,7 @@ Dictionary JustAMCPAddonGapTools::execute(const String &p_tool_name, const Dicti
 	if (p_tool_name == "add_shader_preset") {
 		return _shader_preset(p_args);
 	}
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 	if (p_tool_name == "create_visual_shader") {
 		return _create_visual(p_args);
 	}
@@ -2617,6 +2626,7 @@ Dictionary JustAMCPAddonGapTools::execute(const String &p_tool_name, const Dicti
 	if (p_tool_name == "get_visual_shader_info") {
 		return _visual_info(p_args);
 	}
+#endif
 	if (p_tool_name == "add_bone") {
 		return _add_bone(p_args);
 	}

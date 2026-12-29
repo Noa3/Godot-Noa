@@ -98,6 +98,69 @@ enum {
 const char *BUILTIN_GUID = "0000000000000000e000000000000000";
 const int MAX_PREFAB_DEPTH = 16;
 
+// The Unity component types the C# layer can hand out for GetComponent when no Godot node of its own exists (an Animator
+// without a controller, a collider without a shape): recorded as node meta "unity_builtin_components".
+const char *runtime_component_name(int p_class) {
+	switch (p_class) {
+		case 20:
+			return "Camera";
+		case 23:
+			return "MeshRenderer";
+		case 33:
+			return "MeshFilter";
+		case 50:
+			return "Rigidbody2D";
+		case 54:
+			return "Rigidbody";
+		case 58:
+			return "CircleCollider2D";
+		case 60:
+			return "PolygonCollider2D";
+		case 61:
+			return "BoxCollider2D";
+		case 64:
+			return "MeshCollider";
+		case 65:
+			return "BoxCollider";
+		case 68:
+			return "EdgeCollider2D";
+		case 70:
+			return "CapsuleCollider2D";
+		case 81:
+			return "AudioListener";
+		case 82:
+			return "AudioSource";
+		case 95:
+			return "Animator";
+		case 96:
+			return "TrailRenderer";
+		case 108:
+			return "Light";
+		case 111:
+			return "Animation";
+		case 120:
+			return "LineRenderer";
+		case 135:
+			return "SphereCollider";
+		case 136:
+			return "CapsuleCollider";
+		case 137:
+			return "SkinnedMeshRenderer";
+		case 198:
+			return "ParticleSystem";
+		case 212:
+			return "SpriteRenderer";
+		case 222:
+			return "CanvasRenderer";
+		case 223:
+			return "Canvas";
+		case 225:
+			return "CanvasGroup";
+		default:
+			return nullptr;
+	}
+}
+
 String class_name_for(int p_class) {
 	switch (p_class) {
 		case 95:
@@ -823,6 +886,17 @@ Node3D *UnitySceneConverter::_build_game_object(const UnityYAML::Document &p_go)
 	if (UnityYAML::to_int(p_go.data.get("m_IsActive", 1), 1) == 0) {
 		primary->set_visible(false);
 		primary->set_process_mode(Node::PROCESS_MODE_DISABLED); // An inactive object has no physics and no scripts either.
+	}
+	{
+		Array builtin;
+		for (const UnityYAML::Document *c : comps) {
+			if (const char *name = runtime_component_name(c->class_id)) {
+				builtin.push_back(String(name));
+			}
+		}
+		if (!builtin.is_empty()) {
+			primary->set_meta("unity_builtin_components", builtin);
+		}
 	}
 	if (p_go.data.has("m_TagString")) {
 		const String tag = p_go.data["m_TagString"];
@@ -2053,6 +2127,7 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 	HashMap<Node3D *, UnitySceneConverter *> dirty_owner;
 	Array arr = list;
 	int unsupported = 0;
+	int applied_2d = 0;
 	// Components and objects the instance removed from its prefab (Unity: "Removed Component" / "Removed GameObject").
 	{
 		Variant removed_gos = mod.get("m_RemovedGameObjects", Array());
@@ -2129,6 +2204,37 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 		}
 		if (!node) {
 			Node3D **cn = src->component_nodes.getptr(target);
+			// A 2D component (tilemap, sprite renderer, collider...): the override is written into its stashed data, which the 2D
+			// conversion reads once the whole scene is built, so tiles set on a prefab instance end up in the Tilemap.
+			if (cn && (*cn)->has_meta("_unity_2d")) {
+				Array stash_list = (*cn)->get_meta("_unity_2d");
+				bool done = false;
+				for (int i = 0; i < stash_list.size() && !done; i++) {
+					Dictionary entry_doc = stash_list[i];
+					if (int64_t(entry_doc.get("file_id", 0)) != target) {
+						continue;
+					}
+					const Variant ref = e.get("objectReference", Variant());
+					const bool is_object = ref.get_type() == Variant::DICTIONARY && (_ref_id(ref) != 0 || !_ref_guid(ref).is_empty());
+					Dictionary data = entry_doc.get("data", Dictionary());
+					if (!entry_doc.has("own_copy")) {
+						// The first override takes a private copy, so other instances of the same prefab are not changed.
+						data = data.duplicate(true);
+						entry_doc["own_copy"] = true;
+					}
+					if (_set_field_path(data, prop, is_object ? ref : value)) {
+						entry_doc["data"] = data;
+						stash_list[i] = entry_doc;
+						done = true;
+					}
+					break;
+				}
+				if (done) {
+					(*cn)->set_meta("_unity_2d", stash_list);
+					applied_2d++;
+					continue;
+				}
+			}
 			if (cn && prop.begins_with("m_Materials.Array.data[") && prop.ends_with("]")) {
 				// A renderer's material list: the instance replaces material number N.
 				MeshInstance3D *mi = Object::cast_to<MeshInstance3D>(*cn);
@@ -2231,6 +2337,9 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 			t.rotation = t.rotation.normalized();
 		}
 		owner->_apply_trs(n);
+	}
+	if (applied_2d > 0) {
+		UnityImportReport::count("prefab overrides applied to 2D components", applied_2d);
 	}
 	if (unsupported > 0) {
 		_warn(itos(unsupported) + " property override(s) of prefab instances (components, materials, added objects) were not applied.");

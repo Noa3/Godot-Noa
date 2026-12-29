@@ -414,7 +414,7 @@ namespace UnityEngine
     [Serializable]
     public class AnimationCurve
     {
-        Keyframe[] keys = new Keyframe[0];
+        public Keyframe[] keys { get; set; } = new Keyframe[0];
         public WrapMode preWrapMode = WrapMode.ClampForever, postWrapMode = WrapMode.ClampForever;
         public AnimationCurve() { }
         public AnimationCurve(params Keyframe[] keys) { this.keys = (Keyframe[])keys.Clone(); Array.Sort(this.keys, (a, b) => a.time.CompareTo(b.time)); }

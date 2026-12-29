@@ -252,8 +252,7 @@ namespace UnityEngine
 {
     public partial class Shader
     {
-        static readonly Dictionary<int, string> idNames = new Dictionary<int, string>();
-        internal static string IdToName(int id) => idNames.TryGetValue(id, out var n) ? n : "";
+        // Shader.IdToName / PropertyToID registry lives in ApiBatch.cs
     }
 }
 

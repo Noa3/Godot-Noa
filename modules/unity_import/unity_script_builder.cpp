@@ -171,6 +171,7 @@ Ref<RegEx> string_regex;
 Ref<RegEx> error_regex;
 Ref<RegEx> test_attribute_regex;
 Ref<RegEx> nunit_using_regex;
+Ref<RegEx> declaration_regex;
 
 String _code_of(const String &p_line) {
 	if (string_regex.is_null()) {
@@ -299,6 +300,46 @@ bool UnityScriptBuilder::is_test_code(const String &p_text) {
 		return true;
 	}
 	return nunit_using_regex->search(p_text).is_valid() && p_text.contains("Assert.") && !p_text.contains("UnityEngine.Assertions");
+}
+
+// The first line of the statement that contains p_index: the error is often reported on a later line of a statement that is split
+// over several lines, and blanking only from there on leaves the head of it behind (an `if` with no condition, a dangling `||`).
+int UnityScriptBuilder::statement_start(const Vector<String> &p_lines, int p_index) {
+	int start = p_index;
+	const String own = _code_of(p_lines[p_index]).strip_edges();
+	if (own.begins_with("{") || own.begins_with("}") || own.begins_with("case ") || own.begins_with("default:")) {
+		return start;
+	}
+	for (int i = p_index - 1; i >= 0 && p_index - i <= 40; i--) {
+		const String prev = _code_of(p_lines[i]).strip_edges();
+		if (prev.is_empty()) {
+			continue;
+		}
+		if (prev.ends_with(";") || prev.ends_with("{") || prev.ends_with("}") || prev.ends_with(":") || (prev.begins_with("[") && prev.ends_with("]"))) {
+			break; // An attribute line.
+		}
+		if (prev == "else" || prev == "do" || prev.ends_with("}else")) {
+			break; // The body of a braceless `else` / `do`: only the body is the statement.
+		}
+		if (prev.ends_with(")")) {
+			int net = 0;
+			for (int c = 0; c < prev.length(); c++) {
+				net += prev[c] == '(' ? 1 : prev[c] == ')' ? -1
+														   : 0;
+			}
+			static const char *heads[] = { "if", "else if", "for", "foreach", "while", "using", "lock", "fixed" };
+			bool is_head = false;
+			for (const char *h : heads) {
+				const String hs = h;
+				is_head = is_head || (prev.begins_with(hs) && prev.length() > hs.length() && (prev[hs.length()] == ' ' || prev[hs.length()] == '('));
+			}
+			if (is_head && net == 0) {
+				break; // A complete control header: the line below is its body.
+			}
+		}
+		start = i;
+	}
+	return start;
 }
 
 void UnityScriptBuilder::statement_range(const Vector<String> &p_lines, int p_index, int &r_start, int &r_end) {
@@ -463,15 +504,48 @@ String UnityScriptBuilder::disabled_line_text(const String &p_original, bool p_e
 			"// [unity_import] disabled: it uses an API the compatibility layer does not have";
 }
 
-Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines, HashSet<int> *r_empty_statement) {
+// `Type name = expr;` on its first line, with an explicit type: the declaration is kept as `Type name = default;` so later uses of the
+// variable still compile (only the call that failed is dropped). Empty when the line is not such a declaration.
+static String _kept_declaration(const String &p_line) {
+	Ref<RegEx> &re = declaration_regex;
+	if (re.is_null()) {
+		re = RegEx::create_from_string("^(\\s*)((?:readonly\\s+|const\\s+)?[A-Za-z_][\\w\\.]*(?:<[^=;()]*>)?(?:\\[\\s*,*\\s*\\])*\\??)\\s+([A-Za-z_]\\w*)\\s*=[^=>]");
+	}
+	const String code = _code_of(p_line);
+	Ref<RegExMatch> m = re->search(code);
+	if (m.is_null()) {
+		return String();
+	}
+	const String type = m->get_string(2).strip_edges();
+	static const char *not_types[] = { "var", "return", "yield", "throw", "await", "new", "else", "goto", "using", "case", "const", "readonly", "out", "ref", "in", "dynamic", "public", "private", "protected", "internal", "static", "virtual", "override", "abstract", "sealed", "extern", "unsafe", "event", "partial", "async" };
+	for (const char *n : not_types) {
+		if (type == n) {
+			return String();
+		}
+	}
+	const String name = m->get_string(3);
+	if (name == "is" || name == "as" || name == "in") {
+		return String();
+	}
+	return m->get_string(1) + type + " " + name + " = default; // [unity_import] disabled: it uses an API the compatibility layer does not have (the variable is kept)";
+}
+
+Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines, HashSet<int> *r_empty_statement, HashMap<int, String> *r_kept_declaration, const HashSet<int> *p_hard) {
 	HashSet<int> blank;
 	for (int n : p_error_lines) {
 		if (n <= 0 || n > p_lines.size() || blank.has(n - 1)) {
 			continue;
 		}
 		int a, b;
-		statement_range(p_lines, n - 1, a, b);
+		const int first = statement_start(p_lines, n - 1);
+		statement_range(p_lines, first, a, b);
+		if (b < n - 1) {
+			// The statement that starts above the error line ended before it (a misparse): take the error line alone.
+			a = n - 1;
+			statement_range(p_lines, a, a, b);
+		}
 		if (b - a > 400) {
+			a = n - 1;
 			b = a; // Most likely a misparse; blank only the line.
 		}
 		for (int i = a; i <= b; i++) {
@@ -479,6 +553,12 @@ Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const
 		}
 		if (r_empty_statement && _is_braceless_body(p_lines, a)) {
 			r_empty_statement->insert(a);
+		}
+		if (r_kept_declaration && (p_hard == nullptr || !p_hard->has(a)) && !(r_empty_statement && r_empty_statement->has(a))) {
+			const String kept = _kept_declaration(p_lines[a]);
+			if (!kept.is_empty()) {
+				(*r_kept_declaration)[a] = kept;
+			}
 		}
 	}
 	Vector<int> out;
@@ -519,6 +599,8 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 		excluded[kv.key] = kv.value;
 	}
 	HashMap<String, HashSet<int>> patched;
+	HashMap<String, HashSet<int>> hard; // First lines (0-based) of declarations that stayed broken when kept: blanked whole.
+	HashMap<String, HashSet<int>> weakened; // Lines (1-based) written as `Type name = default;` in the last round.
 	HashMap<String, HashMap<int, CompileError>> error_info; // The first compiler error of each line that was disabled.
 	result.editor_test = not_in_build.size();
 	// A script that cannot be built is not dropped when its declarations can be kept: other scripts that mention its types
@@ -526,7 +608,11 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 	HashMap<String, String> stubs; // Script path to the text of its stub.
 	HashMap<String, String> stub_reason;
 	HashSet<String> stub_failed;
-	auto exclude = [&](const String &p_key, const String &p_reason) {
+	HashMap<String, Vector<CompileError>> last_errors; // The errors that made a script a stub or left it out.
+	auto exclude = [&](const String &p_key, const String &p_reason, const Vector<CompileError> *p_errors = nullptr) {
+		if (p_errors != nullptr) {
+			last_errors[p_key] = *p_errors;
+		}
 		patched.erase(p_key);
 		if (!stub_failed.has(p_key) && !stubs.has(p_key) && !p_key.begins_with("addons/unity_compat/")) {
 			const String stub = UnityScriptStub::make(_read_text(dir.path_join(p_key)));
@@ -559,6 +645,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 			}
 		}
 		HashMap<String, Vector<int>> blanked_lines;
+		weakened.clear();
 		HashMap<String, Vector<UnityScriptBuilder::Result::DisabledLine>> round_reasons;
 		Vector<String> too_much;
 		HashMap<String, HashSet<int>> overlay;
@@ -580,7 +667,8 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				errs.push_back(l);
 			}
 			HashSet<int> empty_statement;
-			const Vector<int> blank = blank_lines(lines, errs, &empty_statement);
+			HashMap<int, String> kept_declaration;
+			const Vector<int> blank = blank_lines(lines, errs, &empty_statement, &kept_declaration, hard.getptr(kv.key));
 			int code_lines = 0;
 			for (const String &l : lines) {
 				const String t = l.strip_edges();
@@ -593,7 +681,10 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				continue;
 			}
 			for (int i : blank) {
-				lines.write[i] = disabled_line_text(lines[i], empty_statement.has(i));
+				lines.write[i] = kept_declaration.has(i) ? kept_declaration[i] : disabled_line_text(lines[i], empty_statement.has(i));
+				if (kept_declaration.has(i)) {
+					weakened[kv.key].insert(i + 1);
+				}
 			}
 			String joined;
 			for (int i = 0; i < lines.size(); i++) {
@@ -629,7 +720,18 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 		}
 		if (!too_much.is_empty()) {
 			for (const String &r : too_much) {
-				exclude(r, "most of the script uses APIs the compatibility layer does not have");
+				Vector<CompileError> seen;
+				if (error_info.has(r)) {
+					Vector<int> lines;
+					for (const KeyValue<int, CompileError> &e : error_info[r]) {
+						lines.push_back(e.key);
+					}
+					lines.sort();
+					for (int l : lines) {
+						seen.push_back(error_info[r][l]);
+					}
+				}
+				exclude(r, "most of the script uses APIs the compatibility layer does not have", &seen);
 			}
 			continue;
 		}
@@ -662,6 +764,26 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				result.disabled[kv.key] = kv.value;
 			}
 			result.reasons = round_reasons;
+			auto fate_of = [&](const String &p_key, const String &p_kind, const String &p_reason) {
+				UnityScriptBuilder::Result::ScriptFate fate;
+				fate.kind = p_kind;
+				fate.reason = p_reason;
+				if (last_errors.has(p_key) && last_errors[p_key].size() > 0) {
+					const CompileError &first = last_errors[p_key][0];
+					fate.first_error = first.code + " (line " + itos(first.line) + "): " + first.message;
+					for (int i = 0; i < last_errors[p_key].size() && i < 12; i++) {
+						const CompileError &e = last_errors[p_key][i];
+						fate.errors.push_back(e.code + " line " + itos(e.line) + " [" + UnityScriptBuilder::symbol_of_error(e.code, e.message) + "]: " + e.message);
+					}
+				}
+				result.fates[p_key] = fate;
+			};
+			for (const KeyValue<String, String> &kv : excluded) {
+				fate_of(kv.key, not_in_build.has(kv.key) ? "not in the build" : "left out", kv.value);
+			}
+			for (const KeyValue<String, String> &kv : stubs) {
+				fate_of(kv.key, "stub", stub_reason[kv.key]);
+			}
 			Vector<String> left;
 			for (const KeyValue<String, String> &kv : excluded) {
 				if (!not_in_build.has(kv.key)) {
@@ -709,6 +831,10 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				if (!error_info[kv.key].has(e.line)) {
 					error_info[kv.key][e.line] = e;
 				}
+				if (weakened.has(kv.key) && weakened[kv.key].has(e.line) && !hard[kv.key].has(e.line - 1)) {
+					hard[kv.key].insert(e.line - 1);
+					new_line = true;
+				}
 				if (!now.has(e.line)) {
 					new_line = true;
 				}
@@ -716,7 +842,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 			}
 			if (bad || !new_line || all.size() > MAX_PATCHED_LINES) {
 				const CompileError &first = kv.value[0];
-				exclude(kv.key, first.code + ": " + first.message + " (line " + itos(first.line) + ")");
+				exclude(kv.key, first.code + ": " + first.message + " (line " + itos(first.line) + ")", &kv.value);
 			} else {
 				patched[kv.key] = HashSet<int>();
 				for (int l : all) {
@@ -840,6 +966,32 @@ void UnityScriptBuilder::_present(const String &p_dir, const Result &p_result) {
 		}
 		why_json[k] = entries;
 	}
+	// Scripts that are not compiled as they are: why, and the first compiler error (unity_script_fates.json).
+	{
+		Dictionary fates_json;
+		Vector<String> fate_keys;
+		for (const KeyValue<String, UnityScriptBuilder::Result::ScriptFate> &kv : p_result.fates) {
+			fate_keys.push_back(kv.key);
+		}
+		fate_keys.sort();
+		for (const String &k : fate_keys) {
+			const UnityScriptBuilder::Result::ScriptFate &fate = p_result.fates[k];
+			Dictionary e;
+			e["kind"] = fate.kind;
+			e["reason"] = fate.reason;
+			e["first_error"] = fate.first_error;
+			Array errs;
+			for (const String &s : fate.errors) {
+				errs.push_back(s);
+			}
+			e["errors"] = errs;
+			fates_json[k] = e;
+		}
+		Ref<FileAccess> ff = FileAccess::open(dir.path_join("unity_script_fates.json"), FileAccess::WRITE);
+		if (ff.is_valid()) {
+			ff->store_string(JSON::stringify(fates_json, "\t"));
+		}
+	}
 	Ref<FileAccess> wf = FileAccess::open(dir.path_join("unity_disabled_reasons.json"), FileAccess::WRITE);
 	if (wf.is_valid()) {
 		wf->store_string(JSON::stringify(why_json, "\t"));
@@ -881,4 +1033,5 @@ void UnityScriptBuilder::release_statics() {
 	error_regex.unref();
 	test_attribute_regex.unref();
 	nunit_using_regex.unref();
+	declaration_regex.unref();
 }

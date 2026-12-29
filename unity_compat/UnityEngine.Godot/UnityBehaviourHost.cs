@@ -66,7 +66,16 @@ namespace UnityEngine
     {
         public static object Convert(object v, Type t, Godot.Node owner = null)
         {
-            if (v == null) return t.IsValueType ? Activator.CreateInstance(t) : null;
+            if (v == null)
+            {
+                // Unity never gives an array, a list or a serializable class as null: an empty field is an empty list.
+                if (t.IsValueType) return Activator.CreateInstance(t);
+                if (t.IsArray) return Array.CreateInstance(t.GetElementType(), 0);
+                if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(System.Collections.Generic.List<>)) return Activator.CreateInstance(t);
+                if (t.IsClass && t != typeof(string) && !typeof(Object).IsAssignableFrom(t) && !typeof(Delegate).IsAssignableFrom(t) && !t.IsAbstract && t.GetConstructor(Type.EmptyTypes) != null
+                    && t.GetCustomAttribute<SerializableAttribute>() != null) return Activator.CreateInstance(t);
+                return null;
+            }
             if (t == typeof(int)) return (int)System.Convert.ToDouble(v);
             if (t == typeof(long)) return (long)System.Convert.ToDouble(v);
             // The other integer types of C# fields (Mirror's KcpTransport has uint window sizes, 0 before this was added).
@@ -122,6 +131,7 @@ namespace UnityEngine
                 for (int i = 0; i < arr2.Count; i++) list.Add(Convert(arr2[i].Obj, et, owner));
                 return list;
             }
+            if (t.IsArray || (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(System.Collections.Generic.List<>))) return Convert(null, t, owner); // Not a list in the data: an empty one.
             return null;
         }
     }

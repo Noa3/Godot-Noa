@@ -295,6 +295,51 @@ TEST_CASE("[SceneTree][Unity2D] Tilemap becomes a TileMapLayer") {
 	Unity2DConverter::test_textures.clear();
 }
 
+TEST_CASE("[SceneTree][Unity2D] Tiles set as overrides of a prefab instance end up in the Tilemap") {
+	if (!ClassDB::can_instantiate("TileMapLayer")) {
+		return;
+	}
+	prepare_sprite_sheet();
+	UnityProject::test_paths["pppp"] = "user://unity2d_test/Tm.prefab";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	write_text("user://unity2d_test/Tm.prefab",
+			header + go_doc(20, "Ground", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!1839735485 &22\nTilemap:\n  m_GameObject: {fileID: 20}\n  m_Tiles: []\n  m_TileAssetArray: []\n  m_TileSpriteArray: []\n  m_TileMatrixArray: []\n  m_TileColorArray: []\n");
+	auto mod = [](const String &p_path, const String &p_value, const String &p_ref = "{fileID: 0}") {
+		return String("    - target: {fileID: 22, guid: pppp, type: 3}\n      propertyPath: ") + p_path + "\n      value: " + p_value + "\n      objectReference: " + p_ref + "\n";
+	};
+	String mods = "--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n";
+	mods += mod("m_Tiles.Array.size", "1");
+	mods += mod("m_Tiles.Array.data[0].first.x", "3");
+	mods += mod("m_Tiles.Array.data[0].first.y", "2");
+	mods += mod("m_Tiles.Array.data[0].second.m_TileIndex", "0");
+	mods += mod("m_Tiles.Array.data[0].second.m_TileSpriteIndex", "0");
+	mods += mod("m_Tiles.Array.data[0].second.m_TileMatrixIndex", "0");
+	mods += mod("m_Tiles.Array.data[0].second.m_TileColorIndex", "0");
+	mods += mod("m_TileSpriteArray.Array.size", "1");
+	mods += mod("m_TileSpriteArray.Array.data[0].m_Data", "", "{fileID: 100, guid: aaaa, type: 3}");
+	mods += mod("m_TileMatrixArray.Array.size", "1");
+	mods += mod("m_TileMatrixArray.Array.data[0].m_Data.e00", "1");
+	mods += mod("m_TileMatrixArray.Array.data[0].m_Data.e11", "1");
+	mods += mod("m_TileColorArray.Array.size", "1");
+	mods += mod("m_TileColorArray.Array.data[0].r", "1");
+	mods += mod("m_TileColorArray.Array.data[0].g", "1");
+	mods += mod("m_TileColorArray.Array.data[0].b", "1");
+	mods += mod("m_TileColorArray.Array.data[0].a", "1");
+	mods += "    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n";
+	write_text("user://unity2d_test/TmScene.unity", header + mods);
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/TmScene.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node2D *layer = Object::cast_to<Node2D>(root->find_child("Tilemap", true, false));
+	REQUIRE(layer != nullptr);
+	CHECK(int(layer->call("get_cell_source_id", Vector2i(3, -3))) >= 0);
+	memdelete(root);
+	UnityProject::test_paths.clear();
+	Unity2DConverter::test_textures.clear();
+}
+
 TEST_CASE("[SceneTree][Unity2D] Sliced sprite becomes a NinePatchRect") {
 	prepare_sprite_sheet();
 	write_text("user://unity2d_test/Sliced.unity",

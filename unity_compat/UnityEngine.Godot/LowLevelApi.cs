@@ -142,6 +142,7 @@ namespace UnityEngine
         public float fixedWidth, fixedHeight;
         public GUIStyleState normal = new GUIStyleState(), hover = new GUIStyleState(), active = new GUIStyleState(), focused = new GUIStyleState();
         public static implicit operator GUIStyle(string name) => new GUIStyle();
+        public float CalcHeight(GUIContent content, float width) => CalcSize(content).y;
         public Vector2 CalcSize(GUIContent content) => new Vector2((content?.text?.Length ?? 0) * Mathf.Max(1, fontSize == 0 ? 14 : fontSize) * 0.5f, fontSize == 0 ? 20f : fontSize + 6f);
     }
     public class GUIContent

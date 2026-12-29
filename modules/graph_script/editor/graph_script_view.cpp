@@ -685,6 +685,7 @@ void GraphScriptView::_add_for_wire(int p_node, int p_port) {
 		if (from.kind == GraphScriptNode::KIND_VALUE) {
 			return;
 		}
+		GraphScriptNodes::collect_class_members(result.extends_class, String(), script_path, entries);
 		String title = TTR("Add after this Statement");
 		if (from.kind == GraphScriptNode::KIND_ENTRY) {
 			title = TTR("Add at the Start of the Function");

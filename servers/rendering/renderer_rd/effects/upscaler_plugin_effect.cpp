@@ -145,6 +145,7 @@ void UpscalerPluginEffect::_decode_motion_vectors(const UpscalerPluginContext::P
 	RD::get_singleton()->draw_command_end_label();
 }
 
+#ifdef DEBUG_ENABLED
 void UpscalerPluginEffect::_dump_texture(const String &p_dir, int p_request, const String &p_name, RID p_texture) {
 	RD *rd = RD::get_singleton();
 	RD::TextureFormat format = rd->texture_get_format(p_texture);
@@ -310,6 +311,7 @@ void UpscalerPluginEffect::_dump_inputs(const UpscalerPluginContext::Parameters 
 		}
 	}
 }
+#endif // DEBUG_ENABLED
 
 void UpscalerPluginEffect::upscale(UpscalerPluginContext *p_context, const UpscalerPluginContext::Parameters &p_params) {
 	ERR_FAIL_NULL(p_context);
@@ -318,7 +320,9 @@ void UpscalerPluginEffect::upscale(UpscalerPluginContext *p_context, const Upsca
 	if (p_context->needs_decoded_motion_vectors) {
 		_decode_motion_vectors(p_params);
 	}
+#ifdef DEBUG_ENABLED
 	_dump_inputs(p_params);
+#endif // DEBUG_ENABLED
 
 	// Collect the frame data now (render thread). The plugin gets it inside the render graph.
 	Dictionary frame;

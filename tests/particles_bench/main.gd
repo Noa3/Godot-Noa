@@ -6,6 +6,7 @@
 #   godot --path tests/particles_bench -- --case=overdraw --amount=40 --size=6
 #   godot --path tests/particles_bench -- --case=lit --amount=4000 --lights=8 [--shading=vertex|pixel|unshaded]
 #   godot --path tests/particles_bench -- --case=dead --amount=20000 --living=0|1 [--seed=7]   (draw all slots or only the living ones)
+#   godot --path tests/particles_bench -- --case=flags --scene=trail|subemitter|restart|clear --seed=7 --shotframe=N --shotfile=x.png
 #   godot --path tests/particles_bench -- --case=tight --amount=400 --size=1.5 [--mesh=quad|tight]
 #
 # Common: --warmup=2.0 --seconds=4.0 --out=result.json [--ratio-cost] [--budget=0.5]
@@ -27,6 +28,7 @@ var seconds := 4.0
 var emit_off_at := -1.0
 var emitting_nodes: Array = []
 var done := false
+var events := {} # frame number -> Array[Callable], run in _process (the flags case)
 
 func _arg(key: String, default: Variant) -> Variant:
 	if not args.has(key):
@@ -153,6 +155,79 @@ func _case_dead(root: Node3D) -> void:
 	emitting_nodes.append(p)
 	emit_off_at = _arg("emit-for", 1.0)
 
+# Paths that change the flags word of a slot (--scene=trail|subemitter|restart|clear), driven by frame numbers so
+# that two builds draw the same pictures (use with --seed, --shotframe and --fixed-fps 60):
+#   trail:      trails with a one-shot system next to it (trail pass, explosiveness, randomness)
+#   subemitter: a system that spawns into another one (not pixel-deterministic: the slot order depends on atomics)
+#   restart:    restart() twice and emitting off/on while living
+#   clear:      restart() right before the end of emission, then a change of the amount (buffers are re-created)
+func _case_flags(root: Node3D) -> void:
+	var scene: String = _arg("scene", "restart")
+	var seed_value: int = int(_arg("seed", 7))
+	match scene:
+		"trail":
+			var p := _make(400, 0.1, 1.5)
+			p.trail_enabled = true
+			p.trail_lifetime = 0.4
+			var rm := RibbonTrailMesh.new()
+			rm.size = 0.08
+			rm.sections = 4
+			rm.section_segments = 1
+			rm.material = _material()
+			p.draw_pass_1 = rm
+			p.use_fixed_seed = true
+			p.seed = seed_value
+			root.add_child(p)
+			var q := _make(6000, 0.06, 1.0)
+			q.one_shot = true
+			q.explosiveness = 0.3
+			q.randomness = 0.5
+			q.position = Vector3(2, 0, 0)
+			q.use_fixed_seed = true
+			q.seed = seed_value + 1
+			root.add_child(q)
+		"subemitter":
+			var sub_pm := _process_material(0.1, 2.0)
+			sub_pm.spread = 180.0
+			sub_pm.gravity = Vector3(0, -2, 0)
+			var sub := _make(6000, 0.05, 1.0)
+			sub.process_material = sub_pm
+			sub.emitting = false
+			sub.name = "Sub"
+			sub.use_fixed_seed = true
+			sub.seed = seed_value
+			root.add_child(sub)
+			var pm := _process_material(0.2, 2.0)
+			pm.gravity = Vector3(0, -3, 0)
+			pm.sub_emitter_mode = ParticleProcessMaterial.SUB_EMITTER_CONSTANT
+			pm.sub_emitter_frequency = 8.0
+			pm.sub_emitter_keep_velocity = true
+			var p := _make(300, 0.1, 1.5)
+			p.process_material = pm
+			p.sub_emitter = NodePath("../Sub")
+			p.use_fixed_seed = true
+			p.seed = seed_value + 1
+			root.add_child(p)
+		"restart":
+			var p := _make(6000, 0.06, 1.5)
+			p.use_fixed_seed = true
+			p.seed = seed_value
+			root.add_child(p)
+			events[50] = [func() -> void: p.restart()]
+			events[80] = [func() -> void: p.emitting = false]
+			events[100] = [func() -> void: p.emitting = true]
+			events[120] = [func() -> void: p.restart()]
+		"clear":
+			var p := _make(6000, 0.06, 1.0)
+			p.one_shot = true
+			p.explosiveness = 0.5
+			p.use_fixed_seed = true
+			p.seed = seed_value
+			root.add_child(p)
+			events[40] = [func() -> void: p.restart()]
+			events[90] = [func() -> void: p.amount = 8000]
+			events[110] = [func() -> void: p.restart()]
+
 # amount_ratio below 1: does it cut simulation and draw cost?
 func _case_ratio(root: Node3D) -> void:
 	var p := _make(_arg("amount", 20000), _arg("size", 0.1))
@@ -222,6 +297,9 @@ func _process(_delta: float) -> void:
 	var now := Time.get_ticks_usec()
 	var dt := (now - last_us) / 1000.0
 	last_us = now
+	if events.has(Engine.get_process_frames()):
+		for callable in events[Engine.get_process_frames()]:
+			callable.call()
 	if args.has("shotframe") and Engine.get_process_frames() == int(args["shotframe"]):
 		vp.get_texture().get_image().save_png(args["shotfile"])
 		print("BENCH shot at frame ", Engine.get_process_frames())

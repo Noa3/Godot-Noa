@@ -391,6 +391,10 @@ void ParticlesStorage::_particles_free_data(Particles *particles) {
 	if (particles->particle_buffer.is_valid()) {
 		RD::get_singleton()->free_rid(particles->particle_buffer);
 		particles->particle_buffer = RID();
+		if (particles->slot_flags_buffer.is_valid()) {
+			RD::get_singleton()->free_rid(particles->slot_flags_buffer);
+			particles->slot_flags_buffer = RID();
+		}
 		RD::get_singleton()->free_rid(particles->particle_instance_buffer);
 		particles->particle_instance_buffer = RID();
 	}
@@ -1057,6 +1061,13 @@ void ParticlesStorage::_particles_process(Particles *p_particles, double p_delta
 			u.append_id(p_particles->particle_buffer);
 			uniforms.push_back(u);
 		}
+		{
+			RD::Uniform u;
+			u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+			u.binding = 4;
+			u.append_id(p_particles->slot_flags_buffer);
+			uniforms.push_back(u);
+		}
 
 		{
 			RD::Uniform u;
@@ -1643,6 +1654,10 @@ void ParticlesStorage::_particles_update_buffers(Particles *particles) {
 			RD::get_singleton()->free_rid(particles->particle_buffer);
 			particles->particle_buffer = RID();
 		}
+		if (particles->slot_flags_buffer.is_valid()) {
+			RD::get_singleton()->free_rid(particles->slot_flags_buffer);
+			particles->slot_flags_buffer = RID();
+		}
 
 	} else if (enable_motion_vectors) {
 		// Only motion vectors are required, release the transforms buffer and uniform set.
@@ -1669,6 +1684,11 @@ void ParticlesStorage::_particles_update_buffers(Particles *particles) {
 			particles->particle_buffer = RD::get_singleton()->storage_buffer_create((sizeof(ParticleData) + userdata_count * sizeof(float) * 4) * total_amount);
 			particles->userdata_count = userdata_count;
 			particles->restart_request = true;
+
+			// Godot-Noa: all slots start dead.
+			PackedByteArray flags_data;
+			flags_data.resize_initialized(sizeof(uint32_t) * total_amount);
+			particles->slot_flags_buffer = RD::get_singleton()->storage_buffer_create(flags_data.size(), flags_data);
 		}
 
 		if (particles->particle_instance_buffer.is_null()) {
@@ -1704,6 +1724,13 @@ void ParticlesStorage::_particles_update_buffers(Particles *particles) {
 				u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
 				u.binding = 2;
 				u.append_id(particles->particle_instance_buffer);
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+				u.binding = 3;
+				u.append_id(particles->slot_flags_buffer);
 				uniforms.push_back(u);
 			}
 

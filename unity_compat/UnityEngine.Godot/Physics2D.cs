@@ -144,7 +144,7 @@ namespace UnityEngine
         {
             var dir = direction.normalized;
             float len = float.IsPositiveInfinity(distance) ? 100000f : distance;
-            var q = Godot.PhysicsRayQueryParameters2D.Create(Convert.ToGodot2(origin), Convert.ToGodot2(origin + dir * len), (uint)layerMask);
+            using var q = Godot.PhysicsRayQueryParameters2D.Create(Convert.ToGodot2(origin), Convert.ToGodot2(origin + dir * len), (uint)layerMask);
             q.CollideWithAreas = false;
             var r = Space.IntersectRay(q);
             if (r.Count == 0) return default;
@@ -161,7 +161,7 @@ namespace UnityEngine
             float len = float.IsPositiveInfinity(distance) ? 100000f : distance;
             while (n < results.Length)
             {
-                var q = Godot.PhysicsRayQueryParameters2D.Create(Convert.ToGodot2(origin), Convert.ToGodot2(origin + dir * len), (uint)layerMask);
+                using var q = Godot.PhysicsRayQueryParameters2D.Create(Convert.ToGodot2(origin), Convert.ToGodot2(origin + dir * len), (uint)layerMask);
                 q.CollideWithAreas = false;
                 q.Exclude = skip;
                 var r = Space.IntersectRay(q);
@@ -185,7 +185,8 @@ namespace UnityEngine
 
         static List<Collider2D> Overlap(Godot.Shape2D shape, Godot.Transform2D xf, int layerMask)
         {
-            var q = new Godot.PhysicsShapeQueryParameters2D { Shape = shape, Transform = xf, CollisionMask = (uint)layerMask, CollideWithAreas = true };
+            using var shapeOwner = shape;
+            using var q = new Godot.PhysicsShapeQueryParameters2D { Shape = shape, Transform = xf, CollisionMask = (uint)layerMask, CollideWithAreas = true };
             var list = new List<Collider2D>();
             foreach (var d in Space.IntersectShape(q, 32))
             {

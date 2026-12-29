@@ -80,6 +80,7 @@ void UIComputedStyle::copy_from(const UIComputedStyle &p_other) {
 	background_color = p_other.background_color;
 	background_tint = p_other.background_tint;
 	background_image = p_other.background_image;
+	background_is_sprite = p_other.background_is_sprite;
 	background_scale = p_other.background_scale;
 	background_size_mode = p_other.background_size_mode;
 	background_position_set = p_other.background_position_set;
@@ -944,6 +945,7 @@ bool apply_declaration(UIComputedStyle &r_style, const String &p_property, const
 			return fail("expected url(\"...\") or resource(\"...\")");
 		}
 		r_style.background_image = path;
+		r_style.background_is_sprite = !path.is_empty() && value.contains("fileID=21300000");
 		return true;
 	}
 	if (p == "-unity-background-scale-mode") {

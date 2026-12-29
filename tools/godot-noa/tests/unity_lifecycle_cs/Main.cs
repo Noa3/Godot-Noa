@@ -48,6 +48,7 @@ public partial class Main : Node3D
         extraStart = frame;
         StartTable();
         Spawn(arena, "Decl", "DeclProbe");
+        Spawn(arena, "Queries", "QueryProbe");
         var cam = new Camera2D { Name = "Cam", Position = new Vector2(200, -100), Zoom = new Vector2(2, 2) };
         cam.SetMeta("unity_go", true);
         cam.SetMeta("unity_components", new Godot.Collections.Array {
@@ -65,6 +66,7 @@ public partial class Main : Node3D
             ("Body2D+Sprite", WithChild(new RigidBody2D(), new Sprite2D()), new[] { "SpriteRenderer", "Rigidbody2D" }),
             ("Node2D+Sprite", WithChild(new Node2D(), new Sprite2D()), new[] { "SpriteRenderer" }),
             ("AnimatedSprite2D", new AnimatedSprite2D(), new[] { "SpriteRenderer" }),
+            ("NinePatchRect (sliced sprite)", new NinePatchRect(), new[] { "SpriteRenderer" }),
             ("Node2D+AnimatedSprite", WithChild(new Node2D(), new AnimatedSprite2D()), new[] { "SpriteRenderer" }),
             ("Area2D+Rect", Shaped2D(new Area2D(), new RectangleShape2D()), new[] { "Collider2D", "BoxCollider2D" }),
             ("Area2D+Circle", Shaped2D(new Area2D(), new CircleShape2D()), new[] { "Collider2D", "CircleCollider2D" }),
@@ -107,6 +109,9 @@ public partial class Main : Node3D
         Check("additive: an object that survives scene loads is still found", Log.addPersistFound);
         Check("additive: FindGameObjectWithTag and FindGameObjectsWithTag find the tagged object", Log.addFoundTag);
         Check("additive: the unloaded scene is gone", Log.addGoneAfterUnload && Log.addSceneCountAfter == 1);
+        Check("additive: SetActiveScene right after the load call works, and back", Log.addActiveSet && Log.addActiveName == "globalscene" && Log.addActiveBack);
+        Check("queries: 2D/3D rays and overlaps ran", Log.queriesRan);
+        Check("sliced sprite: SpriteRenderer reads and sets the texture and size", Log.patchOk);
         GD.Print("DONE");
         GetTree().Quit();
     }

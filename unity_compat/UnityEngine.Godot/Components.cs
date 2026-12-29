@@ -361,7 +361,7 @@ namespace UnityEngine
             hit = default;
             direction = direction.normalized;
             float len = float.IsPositiveInfinity(maxDistance) ? 100000f : maxDistance;
-            var q = Godot.PhysicsRayQueryParameters3D.Create(Convert.ToGodot(origin), Convert.ToGodot(origin + direction * len), (uint)layerMask);
+            using var q = Godot.PhysicsRayQueryParameters3D.Create(Convert.ToGodot(origin), Convert.ToGodot(origin + direction * len), (uint)layerMask);
             var r = Space.IntersectRay(q);
             if (r.Count == 0) return false;
             var pos = Convert.ToUnity((Godot.Vector3)r["position"]);
@@ -386,7 +386,7 @@ namespace UnityEngine
             float len = float.IsPositiveInfinity(maxDistance) ? 100000f : maxDistance;
             while (n < results.Length)
             {
-                var q = Godot.PhysicsRayQueryParameters3D.Create(Convert.ToGodot(origin), Convert.ToGodot(origin + dir * len), (uint)layerMask);
+                using var q = Godot.PhysicsRayQueryParameters3D.Create(Convert.ToGodot(origin), Convert.ToGodot(origin + dir * len), (uint)layerMask);
                 q.Exclude = skip;
                 var r = Space.IntersectRay(q);
                 if (r.Count == 0) break;
@@ -419,8 +419,8 @@ namespace UnityEngine
         public static Collider[] OverlapSphere(Vector3 position, float radius, int layerMask, QueryTriggerInteraction queryTriggerInteraction) => OverlapSphere(position, radius, layerMask);
         public static Collider[] OverlapSphere(Vector3 position, float radius, int layerMask = DefaultRaycastLayers)
         {
-            var shape = new Godot.SphereShape3D { Radius = radius };
-            var q = new Godot.PhysicsShapeQueryParameters3D
+            using var shape = new Godot.SphereShape3D { Radius = radius };
+            using var q = new Godot.PhysicsShapeQueryParameters3D
             {
                 Shape = shape,
                 Transform = new Godot.Transform3D(Godot.Basis.Identity, Convert.ToGodot(position)),

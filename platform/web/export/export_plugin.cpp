@@ -470,39 +470,41 @@ Ref<Texture2D> EditorExportPlatformWeb::get_logo() const {
 	return logo;
 }
 
-#ifdef MODULE_MONO_ENABLED
-// Godot-Noa: The .NET editor can export to Web, as long as the project itself has no C#.
-// A project counts as C# project when it has a C# project or solution file in its root folder. (The .NET editor sets
-// "dotnet/project/assembly_name" for every project it opens, so that setting says nothing.)
+// Godot-Noa: The .NET editor exports to Web. Projects with C# use the Mono web template ("web_dotnet_*", experimental),
+// all others the normal one. A project counts as C# project when it has a C# project or solution file in its root folder.
+// (The .NET editor sets "dotnet/project/assembly_name" for every project it opens, so that setting says nothing.)
 static bool _project_uses_csharp() {
+#ifdef MODULE_MONO_ENABLED
 	for (const String &file : DirAccess::get_files_at("res://")) {
 		const String ext = file.get_extension().to_lower();
 		if (ext == "sln" || ext == "slnx" || ext == "csproj") {
 			return true;
 		}
 	}
+#endif // MODULE_MONO_ENABLED
 	return false;
 }
-#endif // MODULE_MONO_ENABLED
 
 bool EditorExportPlatformWeb::has_valid_export_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug) const {
-#ifdef MODULE_MONO_ENABLED
-	if (_project_uses_csharp()) {
-		// Don't check for additional errors, as this particular error cannot be resolved.
-		r_error += TTR("Exporting to Web is currently not supported when the project uses C#/.NET.") + "\n";
-		r_error += TTR("A project without C# can be exported to Web from this editor. The Web export template does not contain the .NET runtime.") + "\n";
-		return false;
-	}
-#endif // MODULE_MONO_ENABLED
-
 	String err;
 	bool valid = false;
 	bool extensions = (bool)p_preset->get("variant/extensions_support");
 	bool thread_support = (bool)p_preset->get("variant/thread_support");
 
+	const bool uses_csharp = _project_uses_csharp();
+#ifdef MODULE_MONO_ENABLED
+	// Web export of C# projects is experimental and only available for the single-threaded template without GDExtension.
+	if (uses_csharp) {
+		err += TTR("Exporting to Web when using C#/.NET is experimental. It requires the .NET 'wasm-tools' workload (dotnet workload install wasm-tools).") + "\n";
+		if (thread_support || extensions) {
+			err += TTR("C# projects can only be exported to Web with 'Thread Support' and 'Extensions Support' turned off.") + "\n";
+		}
+	}
+#endif
+
 	// Look for export templates (first official, and if defined custom templates).
-	bool dvalid = exists_export_template(_get_template_name(extensions, thread_support, true), &err);
-	bool rvalid = exists_export_template(_get_template_name(extensions, thread_support, false), &err);
+	bool dvalid = exists_export_template(_get_template_name(extensions, thread_support, true, uses_csharp), &err);
+	bool rvalid = exists_export_template(_get_template_name(extensions, thread_support, false, uses_csharp), &err);
 
 	if (p_preset->get("custom_template/debug") != "") {
 		dvalid = FileAccess::exists(p_preset->get("custom_template/debug"));
@@ -579,7 +581,7 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	if (template_path.is_empty()) {
 		bool extensions = (bool)p_preset->get("variant/extensions_support");
 		bool thread_support = (bool)p_preset->get("variant/thread_support");
-		template_path = find_export_template(_get_template_name(extensions, thread_support, p_debug));
+		template_path = find_export_template(_get_template_name(extensions, thread_support, p_debug, _project_uses_csharp()));
 	}
 
 	if (!template_path.is_empty() && !FileAccess::exists(template_path)) {

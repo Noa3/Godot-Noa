@@ -32,6 +32,8 @@
 
 #include "prefab_tools.h"
 
+#include "prefab_header_plugin.h"
+
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/callable_mp.h"
@@ -596,6 +598,9 @@ void PrefabToolsPlugin::_overrides_custom_action(const String &p_action) {
 
 PrefabToolsPlugin::PrefabToolsPlugin() {
 	singleton = this;
+	Ref<PrefabHeaderInspectorPlugin> prefab_header;
+	prefab_header.instantiate();
+	add_inspector_plugin(prefab_header);
 	variant_dialog = memnew(EditorFileDialog);
 	variant_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
 	variant_dialog->set_title(TTR("Create Prefab Variant"));

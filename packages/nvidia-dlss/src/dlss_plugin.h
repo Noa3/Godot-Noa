@@ -58,6 +58,9 @@ class DLSSPlugin : public UpscalerPlugin {
 		bool has_exposure = false;
 		bool ray_reconstruction = false;
 		int preset = 0; // NGX model preset hint the feature was created with (0 = NGX's default)
+		String debug_options; // The rr_debug setting the feature was created with (it changes creation flags)
+		bool first_evaluate_logged = false;
+		bool needs_reset = true; // The next evaluate tells NGX to drop its history
 	};
 
 	struct Context {

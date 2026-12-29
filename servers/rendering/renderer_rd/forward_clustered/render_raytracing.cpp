@@ -3161,6 +3161,7 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 	const bool is_builtin_standard = material_storage->material_is_builtin_standard_3d(p_material_rid);
 	mat_data->is_custom_shader = !is_builtin_standard || material_storage->material_requires_custom_rt_hit_group(p_material_rid);
 
+	mat_data->uses_model_matrix = false;
 	if (!mat_data->is_custom_shader) {
 		mat_data->rt_sbt_offset = 0;
 		// Switched away from a custom shader: uniform storage is dead.
@@ -3175,6 +3176,7 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 
 		const SceneShaderRaytracing::CustomShaderEntry *cse =
 				SceneShaderRaytracing::get_singleton()->get_custom_shader_entry(mat_data->rt_sbt_offset);
+		mat_data->uses_model_matrix = cse && cse->uses_model_matrix;
 		if (!is_builtin_standard && (!cse || cse->alpha_texture_buffer_offset == UINT32_MAX)) {
 			mat.flags |= RT_MAT_FLAG_NO_RAY_QUERY_ALPHA;
 		}
@@ -3858,7 +3860,9 @@ bool RenderRaytracing::_build_merged_mm_blas(
 		src_attr_buf = mesh_storage->mesh_surface_get_attribute_buffer(p_mesh_surface);
 		ERR_FAIL_COND_V(!src_attr_buf.is_valid(), false);
 	} else {
-		src_attr_buf = entry.merged_attr_buffer;
+		// Never read (attr_stride_words is 0), but binding the destination buffer here too would use one buffer as both
+		// read and write in the compute list, which RD's dependency tracking forbids.
+		src_attr_buf = mesh_storage->get_default_rd_storage_buffer();
 	}
 
 	MergeShader::Mode merge_mode = indexed ? MergeShader::MODE_INDEXED : MergeShader::MODE_NON_INDEXED;
@@ -4456,7 +4460,7 @@ private:
 
 	void _upload_merge_billboards();
 	void _resolve_merged_jobs(LocalVector<MergedJob> &r_jobs);
-	bool _resolve_instance_data(const RTInstanceSource &p_source, MMInstanceData &r_data);
+	bool _resolve_instance_data(const RTInstanceSource &p_source, bool p_needs_transform, MMInstanceData &r_data);
 	bool _add_merged_mm_surface(const PendingMMSurface &p_pending, const MergedJob &p_job, const MMInstanceData &p_instance_data, RD::ComputeListID p_compute_list);
 	void _add_expanded_mm_surface(const PendingMMSurface &p_pending, const MMInstanceData &p_instance_data);
 
@@ -4573,7 +4577,7 @@ void RTTlasBuilder::add_multimesh_surfaces() {
 	for (uint32_t i = 0; i < pending_mm_surfaces.size(); i++) {
 		const PendingMMSurface &pending = pending_mm_surfaces[i];
 		MMInstanceData instance_data;
-		if (!_resolve_instance_data(pending.source, instance_data)) {
+		if (!_resolve_instance_data(pending.source, pending.mat_data->uses_model_matrix, instance_data)) {
 			continue;
 		}
 		const bool merged = _add_merged_mm_surface(pending, jobs[i], instance_data, compute_list);
@@ -5137,12 +5141,14 @@ void RTTlasBuilder::_resolve_merged_jobs(LocalVector<MergedJob> &r_jobs) {
 }
 
 // Resolves the per-instance data of p_source. False when the data is unusable.
-bool RTTlasBuilder::_resolve_instance_data(const RTInstanceSource &p_source, MMInstanceData &r_data) {
+bool RTTlasBuilder::_resolve_instance_data(const RTInstanceSource &p_source, bool p_needs_transform, MMInstanceData &r_data) {
 	r_data.stride_bytes = p_source.stride * sizeof(float);
 	r_data.layout = rt_pack_instance_data_layout(p_source.stride, p_source.color_offset, p_source.custom_offset);
-	if (p_source.color_offset == UINT32_MAX && p_source.custom_offset == UINT32_MAX) {
+	// A material that reads MODEL_MATRIX needs the records even without color or custom data (they start with the transform).
+	if (p_source.color_offset == UINT32_MAX && p_source.custom_offset == UINT32_MAX && !p_needs_transform) {
 		return true;
 	}
+	ERR_FAIL_COND_V(p_needs_transform && p_source.stride < 12, false);
 	ERR_FAIL_COND_V(!p_source.gpu_buffer.is_valid(), false);
 	const uint64_t buffer_address = _rt_buffer_address(p_source.gpu_buffer, r_data.source);
 	ERR_FAIL_COND_V(buffer_address == 0, false);
@@ -5170,7 +5176,7 @@ bool RTTlasBuilder::_add_merged_mm_surface(const PendingMMSurface &p_pending, co
 	if (p_instance_data.address != 0) {
 		geom.instance_data_address = p_instance_data.address;
 		geom.instance_data_primitive_divisor = merged_sd.geometry.primitive_count / p_pending.source.count;
-		geom.instance_data_layout = p_instance_data.layout;
+		geom.instance_data_layout = p_instance_data.layout | (p_pending.mat_data->uses_model_matrix ? RT_INSTANCE_DATA_HAS_TRANSFORM : 0u);
 		sources.instance_data = p_instance_data.source;
 	}
 	const uint32_t facing_flags = _push_tlas_instance(p_pending.instance_transform, merged_sd.blas, p_pending.key, p_pending.transparent, p_pending.raster_mirror);

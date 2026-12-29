@@ -56,8 +56,9 @@ class EditorExportPlatformWeb : public EditorExportPlatform {
 
 	Ref<EditorHTTPServer> server;
 
-	String _get_template_name(bool p_extension, bool p_thread_support, bool p_debug) const {
-		String name = "web";
+	// Godot-Noa: C# projects use their own template ("web_dotnet_..."), it contains the Mono runtime.
+	String _get_template_name(bool p_extension, bool p_thread_support, bool p_debug, bool p_dotnet = false) const {
+		String name = p_dotnet ? "web_dotnet" : "web";
 		if (p_extension) {
 			name += "_dlink";
 		}

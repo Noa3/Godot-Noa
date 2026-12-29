@@ -41,11 +41,13 @@
 #include "modules/modules_enabled.gen.h"
 
 class Button;
+class CodeEdit;
 class CheckBox;
 class ConfirmationDialog;
 class GraphScriptAddDialog;
 class GraphSearchPopup;
 class GraphEdit;
+class GraphNode;
 class GridContainer;
 class ItemList;
 class Label;
@@ -157,6 +159,17 @@ class GraphScriptView : public VBoxContainer {
 	void _fill_functions();
 	void _function_selected(int p_index);
 	void _build_graph(int p_function);
+	// Debugging: the node of the statement the game is stopped at, and breakpoint marks.
+	int running_line = -1; // 1-based line the debugger stopped at in this script, -1 when running free.
+	int running_node = -1;
+	Button *breakpoint_button = nullptr;
+	CodeEdit *_get_code_edit() const;
+	void _decorate_node(GraphNode *p_node);
+	void _update_running(bool p_reveal);
+	void _set_execution(Ref<RefCounted> p_script, int p_line);
+	void _clear_execution(Ref<RefCounted> p_script);
+	void _toggle_breakpoint();
+	void _breakpoint_toggled(int p_line);
 	void _fit_graph(bool p_readable);
 	void _clear_graph();
 	void _node_selected(Node *p_node);

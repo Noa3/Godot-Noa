@@ -130,6 +130,7 @@ class ExportTemplateManager : public AcceptDialog {
 		WEB_EXTENSIONS,
 		WEB_NOTHREADS,
 		WEB_EXTENSIONS_NOTHREADS,
+		WEB_DOTNET_NOTHREADS,
 
 		ANDROID,
 

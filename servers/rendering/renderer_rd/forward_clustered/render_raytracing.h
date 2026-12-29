@@ -127,6 +127,10 @@ constexpr uint32_t rt_pack_custom_layout_entry(uint32_t p_byte_offset, uint32_t 
 	return ((p_byte_offset >> 2) & 0x1F) | ((p_format & 7u) << 5);
 }
 
+// Bit 24 of RT_GeometryData::instance_data_layout: the record starts with the instance's row-major 3x4 transform
+// (merged MultiMesh geometry whose material reads MODEL_MATRIX; the placement is baked into the merged vertices).
+constexpr uint32_t RT_INSTANCE_DATA_HAS_TRANSFORM = 1u << 24;
+
 // Marks an absent field in RT_GeometryData::instance_data_layout.
 static constexpr uint32_t RT_INSTANCE_DATA_FIELD_NONE = 0xFF;
 
@@ -781,6 +785,7 @@ struct RTMaterialData {
 	uint32_t global_buffer_index = UINT32_MAX;
 	uint32_t rt_sbt_offset = 0;
 	bool is_custom_shader = false;
+	bool uses_model_matrix = false; // The custom shader reads MODEL_MATRIX; merged MultiMeshes then bind their instance transforms.
 	RID uniform_buffer; // Buffer pointer for mats > 512 bytes.
 	uint32_t uniform_pool_slot = UINT32_MAX; // Index into the material UBO pool, or UINT32_MAX (unused)
 	RID albedo_texture_rd;

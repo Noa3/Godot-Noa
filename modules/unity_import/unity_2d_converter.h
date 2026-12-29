@@ -82,4 +82,5 @@ public:
 	static HashMap<String, String> test_guid_paths;
 	static HashMap<String, Ref<Texture2D>> test_textures;
 	static HashMap<int64_t, String> test_sorting_layers;
+	static bool test_linear_color_space; // Tests: treat the project as linear color space.
 };

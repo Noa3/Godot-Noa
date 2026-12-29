@@ -42,6 +42,7 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "scene/2d/camera_2d.h"
+#include "scene/2d/canvas_modulate.h"
 #include "scene/2d/light_2d.h"
 #include "scene/2d/light_occluder_2d.h"
 #include "scene/2d/physics/collision_shape_2d.h"
@@ -52,6 +53,7 @@
 #include "scene/2d/sprite_2d.h"
 #include "scene/gui/nine_patch_rect.h"
 #include "scene/resources/atlas_texture.h"
+#include "scene/resources/canvas_item_material.h"
 #include "scene/resources/image_texture.h"
 #include "tests/test_macros.h"
 
@@ -345,6 +347,43 @@ TEST_CASE("[SceneTree][Unity2D] URP Light2D and ShadowCaster2D become a point li
 	REQUIRE(occ->get_occluder_polygon().is_valid());
 	CHECK(occ->get_occluder_polygon()->get_polygon().size() == 3);
 	CHECK(occ->get_occluder_polygon()->get_polygon()[0].is_equal_approx(Vector2(-100, 100)));
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D] A Global light becomes the base brightness (CanvasModulate), unlit sprites stay unshaded") {
+	prepare_sprite_sheet();
+	const String l2d = "073797afb82c5a1438f328866b10b3f0";
+	const String body = String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+			go_doc(10, "Sun", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n") +
+			transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+			"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Materials:\n  - {fileID: 10754, guid: 0000000000000000f000000000000000, type: 0}\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n"
+			"--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " +
+			l2d + ", type: 3}\n  m_LightType: 4\n  m_Color: {r: 1, g: 0.5, b: 1, a: 1}\n  m_Intensity: 0.3\n";
+	write_text("user://unity2d_test/Global.unity", body);
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Global.unity", warnings);
+	REQUIRE(root != nullptr);
+	CanvasModulate *cm = Object::cast_to<CanvasModulate>(root->find_child("GlobalLight2D", true, false));
+	REQUIRE(cm != nullptr);
+	// Gamma project: the factor is used as it is (white 1.0 x 0.3, green 0.5 x 0.3).
+	CHECK(cm->get_color().r == doctest::Approx(0.3));
+	CHECK(cm->get_color().g == doctest::Approx(0.15));
+	Sprite2D *sp = Object::cast_to<Sprite2D>(root->find_child("Sprite", true, false));
+	REQUIRE(sp != nullptr);
+	Ref<CanvasItemMaterial> mat = sp->get_material();
+	REQUIRE(mat.is_valid());
+	CHECK(mat->get_light_mode() == CanvasItemMaterial::LIGHT_MODE_UNSHADED);
+	memdelete(root);
+
+	Unity2DConverter::test_linear_color_space = true;
+	root = UnitySceneConverter::convert_file("user://unity2d_test/Global.unity", warnings);
+	REQUIRE(root != nullptr);
+	cm = Object::cast_to<CanvasModulate>(root->find_child("GlobalLight2D", true, false));
+	REQUIRE(cm != nullptr);
+	// Linear project: 0.3 in linear light is 0.3^(1/2.2) on sRGB values.
+	CHECK(cm->get_color().r == doctest::Approx(Math::pow(0.3, 1.0 / 2.2)).epsilon(0.001));
+	Unity2DConverter::test_linear_color_space = false;
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 }

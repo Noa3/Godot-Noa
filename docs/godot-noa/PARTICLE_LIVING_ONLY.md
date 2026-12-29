@@ -42,7 +42,15 @@ Slots that restart (a slot restarts once per lifetime) and living slots still ru
 
 With `--gpu-profile`, systems of 16,384 slots or more get their own lines ("simulate", "pack living slots" or "copy to instances") so the cost of one big system can be split. A timestamp names the section that follows it, so the "simulate" line is the simulate pass and the next line the pack or copy pass; "Update GPUParticles" is what is left around them.
 
-The count pass also leaves the living bits of every workgroup in the block buffer, so the fill pass does not read the flags of all slots a second time (4 bytes out of a 112 byte record, which costs a whole cache line each on a GPU with little memory bandwidth). PC numbers of the iGPU (AMD, 1,000,000 slots, 7 % alive): simulate 9.6 ms, copy 9.6 ms (all slots) against pack 3.4 ms (living only).
+The count pass also leaves the living bits of every workgroup in the block buffer, so the fill pass does not read the flags of all slots a second time (4 bytes out of a 112 byte record, which costs a whole cache line each on a GPU with little memory bandwidth). PC numbers of the iGPU (AMD, 1,000,000 slots, 7 % alive, `--case=dead`, `--offscreen`, `--gpu-profile`; the machine was under heavy foreign load, so compare only numbers of the same series):
+
+| Build | frame | simulate | pack living slots | transparent pass |
+| --- | --- | --- | --- | --- |
+| living-only off | 10.8 ms | not comparable (see below) | not comparable | about 4.7 ms |
+| living-only on, flags read from the records | 7.6 ms | 1.8 ms | 4.3 ms | about 1.3 ms |
+| living-only on, dense flags array | 6.9 ms | 0.9 ms | 1.8 ms | about 1.4 ms |
+
+Read the frame time and the lines of the "on" rows. The timestamp lines of the "off" mode are overstated: the simulate pass is the same code in both modes, yet it showed 5.1 ms instead of 1.8 ms, and the lines added up to more than the frame. A section is the time between two timestamps, so any wait of the GPU inside it is counted too. The frame time says living-only is worth about 3 ms of 10.8 ms here. Earlier figures of this document (simulate 9.6 ms, copy 9.6 ms, pack 3.4 ms) came from that same mode and from labels that were one section late, and should not be used.
 
 ## Dense slot flags
 

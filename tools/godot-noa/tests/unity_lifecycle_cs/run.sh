@@ -17,5 +17,7 @@ timeout 120 "$GODOT" --headless --path "$OUT" > run.log 2>&1
 code=$?
 set -e
 grep -E "^(PASS|FAIL|DONE)" run.log || true
+if grep -q "ObjectDisposedException" run.log; then echo "FAIL ObjectDisposedException in the log"; grep -m3 -B1 -A6 ObjectDisposedException run.log; code=1; fi
+if grep -qE "Leaked unsafe reference|rc_owner" run.log; then echo "FAIL leaked Godot objects at shutdown"; grep -m3 -E "Leaked unsafe reference|rc_owner" run.log; code=1; fi
 if [ $code -ne 0 ] || grep -q "^FAIL" run.log || ! grep -q "^DONE" run.log; then echo "unity_lifecycle_cs: FAILED (exit $code)"; tail -30 run.log; exit 1; fi
 echo "unity_lifecycle_cs: ALL OK"

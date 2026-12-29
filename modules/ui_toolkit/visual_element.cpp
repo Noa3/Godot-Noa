@@ -32,10 +32,12 @@
 
 #include "ui_style_engine.h"
 
+#include "core/config/project_settings.h"
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/main/viewport.h"
+#include "scene/scene_string_names.h"
 
 using namespace UITK;
 
@@ -97,109 +99,129 @@ void VisualElement::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_DRAW: {
-			const Rect2 rect(Point2(), get_size());
-			if (sliced_box.is_valid()) {
-				draw_style_box(sliced_box, rect);
-			} else if (background_texture.is_valid()) {
-				if (background_box.is_valid()) {
-					draw_style_box(background_box, rect);
-				}
-				const Rect2 inner(Point2(background_border.x, background_border.y), rect.size - Size2(background_border.x + background_border.z, background_border.y + background_border.w));
-				const Size2 tex = background_texture->get_size();
-				if (inner.size.x > 0 && inner.size.y > 0 && tex.x > 0 && tex.y > 0 && background_size_mode != BGSIZE_NONE) {
-					_draw_background_image(inner);
-				} else if (inner.size.x > 0 && inner.size.y > 0 && tex.x > 0 && tex.y > 0) {
-					switch (background_scale) {
-						case BG_STRETCH_TO_FILL: {
-							draw_texture_rect(background_texture, inner, false, background_tint);
-						} break;
-						case BG_SCALE_TO_FIT: {
-							const float s = MIN(inner.size.x / tex.x, inner.size.y / tex.y);
-							const Size2 sz = tex * s;
-							draw_texture_rect(background_texture, Rect2(inner.position + (inner.size - sz) * 0.5f, sz), false, background_tint);
-						} break;
-						case BG_SCALE_AND_CROP: {
-							const float s = MAX(inner.size.x / tex.x, inner.size.y / tex.y);
-							const Size2 visible_size = inner.size / s;
-							draw_texture_rect_region(background_texture, inner, Rect2((tex - visible_size) * 0.5f, visible_size), background_tint);
-						} break;
-					}
-				}
-			} else if (background_box.is_valid()) {
-				draw_style_box(background_box, rect);
-			}
+			background.draw(this, Rect2(Point2(), get_size()));
 		} break;
 	}
 }
 
-void VisualElement::_style_changed(const UIComputedStyle &p_style) {
-	background_texture.unref();
+void UIBackgroundPaint::set_style(const UIComputedStyle &p_style) {
+	texture.unref();
 	sliced_box.unref();
-	if (!p_style.background_image.is_empty() && !p_style.background_image.begins_with("resource://")) {
-		if (ResourceLoader::exists(p_style.background_image)) {
-			background_texture = ResourceLoader::load(p_style.background_image);
+	if (!p_style.background_image.is_empty()) {
+		String image_path = p_style.background_image;
+		if (image_path.begins_with("resource://")) {
+			image_path = resolve_resource_name(image_path);
+		}
+		if (!image_path.is_empty() && ResourceLoader::exists(image_path)) {
+			texture = ResourceLoader::load(image_path);
 		} else {
 			WARN_PRINT(vformat("Background image '%s' not found.", p_style.background_image));
 		}
 	}
-	background_tint = p_style.background_tint;
-	background_size_mode = p_style.background_size_mode;
+	tint = p_style.background_tint;
+	size_mode = p_style.background_size_mode;
 	for (int i = 0; i < 2; i++) {
-		background_size[i] = p_style.background_size[i];
-		background_position[i] = p_style.background_position[i];
-		background_repeat[i] = p_style.background_repeat[i];
+		image_size[i] = p_style.background_size[i];
+		position[i] = p_style.background_position[i];
+		repeat[i] = p_style.background_repeat[i];
 	}
 	if (!p_style.background_position_set) {
 		// CSS default would be 0% 0%; Unity centers an image that is not stretched, so center by default.
-		background_position[0] = background_position[1] = Length::percent(50);
+		position[0] = position[1] = Length::percent(50);
 	}
-	background_scale = p_style.background_scale;
-	background_border = Vector4(p_style.border_width[0], p_style.border_width[1], p_style.border_width[2], p_style.border_width[3]);
+	scale = p_style.background_scale;
+	border = Vector4(p_style.border_width[0], p_style.border_width[1], p_style.border_width[2], p_style.border_width[3]);
 
 	const bool has_border = p_style.border_width[0] > 0 || p_style.border_width[1] > 0 || p_style.border_width[2] > 0 || p_style.border_width[3] > 0;
 	const bool has_radius = p_style.border_radius[0] > 0 || p_style.border_radius[1] > 0 || p_style.border_radius[2] > 0 || p_style.border_radius[3] > 0;
 	if (p_style.background_color.a > 0.0f || has_border) {
-		Ref<StyleBoxFlat> box;
-		box.instantiate();
-		box->set_bg_color(p_style.background_color);
+		Ref<StyleBoxFlat> flat;
+		flat.instantiate();
+		flat->set_bg_color(p_style.background_color);
 		const Side sides[4] = { SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM };
 		for (int i = 0; i < 4; i++) {
-			box->set_border_width(sides[i], (int)Math::round(p_style.border_width[i]));
+			flat->set_border_width(sides[i], (int)Math::round(p_style.border_width[i]));
 		}
-		box->set_border_color(p_style.border_color[0]);
-		box->set_corner_radius(CORNER_TOP_LEFT, (int)Math::round(p_style.border_radius[0]));
-		box->set_corner_radius(CORNER_TOP_RIGHT, (int)Math::round(p_style.border_radius[1]));
-		box->set_corner_radius(CORNER_BOTTOM_RIGHT, (int)Math::round(p_style.border_radius[2]));
-		box->set_corner_radius(CORNER_BOTTOM_LEFT, (int)Math::round(p_style.border_radius[3]));
-		box->set_anti_aliased(has_radius);
-		background_box = box;
+		flat->set_border_color(p_style.border_color[0]);
+		flat->set_corner_radius(CORNER_TOP_LEFT, (int)Math::round(p_style.border_radius[0]));
+		flat->set_corner_radius(CORNER_TOP_RIGHT, (int)Math::round(p_style.border_radius[1]));
+		flat->set_corner_radius(CORNER_BOTTOM_RIGHT, (int)Math::round(p_style.border_radius[2]));
+		flat->set_corner_radius(CORNER_BOTTOM_LEFT, (int)Math::round(p_style.border_radius[3]));
+		flat->set_anti_aliased(has_radius);
+		box = flat;
 	} else {
-		background_box.unref();
+		box.unref();
 	}
 
-	if (background_texture.is_valid() && (p_style.slice[0] || p_style.slice[1] || p_style.slice[2] || p_style.slice[3])) {
+	int slice[4] = { p_style.slice[0], p_style.slice[1], p_style.slice[2], p_style.slice[3] };
+	if (p_style.background_is_sprite && texture.is_valid() && !slice[0] && !slice[1] && !slice[2] && !slice[3] && !texture->get_path().is_empty() &&
+			ProjectSettings::get_singleton()->has_setting("unity_import/sprite_borders")) {
+		// Without slice values Unity uses the border of the sprite (Sprite Editor), which the Unity import keeps here.
+		const Dictionary borders = ProjectSettings::get_singleton()->get_setting("unity_import/sprite_borders");
+		const String source = texture->get_path();
+		if (borders.has(source) && borders[source].get_type() == Variant::ARRAY) {
+			const Array b = borders[source];
+			for (int i = 0; i < 4 && i < b.size(); i++) {
+				slice[i] = b[i];
+			}
+		}
+	}
+	if (texture.is_valid() && (slice[0] || slice[1] || slice[2] || slice[3])) {
 		Ref<StyleBoxTexture> sliced;
 		sliced.instantiate();
-		sliced->set_texture(background_texture);
-		sliced->set_texture_margin(SIDE_LEFT, p_style.slice[0]);
-		sliced->set_texture_margin(SIDE_TOP, p_style.slice[1]);
-		sliced->set_texture_margin(SIDE_RIGHT, p_style.slice[2]);
-		sliced->set_texture_margin(SIDE_BOTTOM, p_style.slice[3]);
-		sliced->set_modulate(background_tint);
+		sliced->set_texture(texture);
+		sliced->set_texture_margin(SIDE_LEFT, slice[0]);
+		sliced->set_texture_margin(SIDE_TOP, slice[1]);
+		sliced->set_texture_margin(SIDE_RIGHT, slice[2]);
+		sliced->set_texture_margin(SIDE_BOTTOM, slice[3]);
+		sliced->set_modulate(tint);
+		if (p_style.slice_tiled) {
+			sliced->set_h_axis_stretch_mode(StyleBoxTexture::AXIS_STRETCH_MODE_TILE);
+			sliced->set_v_axis_stretch_mode(StyleBoxTexture::AXIS_STRETCH_MODE_TILE);
+		}
 		sliced_box = sliced;
 	}
+}
 
-	update_minimum_size();
-	queue_sort();
-	queue_redraw();
+void UIBackgroundPaint::draw(CanvasItem *p_item, const Rect2 &rect) const {
+	if (sliced_box.is_valid()) {
+		p_item->draw_style_box(sliced_box, rect);
+	} else if (texture.is_valid()) {
+		if (box.is_valid()) {
+			p_item->draw_style_box(box, rect);
+		}
+		const Rect2 inner(Point2(border.x, border.y), rect.size - Size2(border.x + border.z, border.y + border.w));
+		const Size2 tex = texture->get_size();
+		if (inner.size.x > 0 && inner.size.y > 0 && tex.x > 0 && tex.y > 0 && size_mode != BGSIZE_NONE) {
+			_draw_image(p_item, inner);
+		} else if (inner.size.x > 0 && inner.size.y > 0 && tex.x > 0 && tex.y > 0) {
+			switch (scale) {
+				case BG_STRETCH_TO_FILL: {
+					p_item->draw_texture_rect(texture, inner, false, tint);
+				} break;
+				case BG_SCALE_TO_FIT: {
+					const float s = MIN(inner.size.x / tex.x, inner.size.y / tex.y);
+					const Size2 sz = tex * s;
+					p_item->draw_texture_rect(texture, Rect2(inner.position + (inner.size - sz) * 0.5f, sz), false, tint);
+				} break;
+				case BG_SCALE_AND_CROP: {
+					const float s = MAX(inner.size.x / tex.x, inner.size.y / tex.y);
+					const Size2 visible_size = inner.size / s;
+					p_item->draw_texture_rect_region(texture, inner, Rect2((tex - visible_size) * 0.5f, visible_size), tint);
+				} break;
+			}
+		}
+	} else if (box.is_valid()) {
+		p_item->draw_style_box(box, rect);
+	}
 }
 
 // background-size, -position and -repeat. The image is placed inside the border box minus the border, repeated on the
 // requested axes and cut off at the edge of the box, as in CSS.
-void VisualElement::_draw_background_image(const Rect2 &p_inner) {
-	const Size2 tex = background_texture->get_size();
+void UIBackgroundPaint::_draw_image(CanvasItem *p_item, const Rect2 &p_inner) const {
+	const Size2 tex = texture->get_size();
 	Size2 size = tex;
-	switch (background_size_mode) {
+	switch (size_mode) {
 		case BGSIZE_CONTAIN: {
 			const float k = MIN(p_inner.size.x / tex.x, p_inner.size.y / tex.y);
 			size = tex * k;
@@ -209,10 +231,10 @@ void VisualElement::_draw_background_image(const Rect2 &p_inner) {
 			size = tex * k;
 		} break;
 		case BGSIZE_LENGTH: {
-			const bool w = background_size[0].is_definite();
-			const bool h = background_size[1].is_definite();
-			const float width = w ? background_size[0].resolve(p_inner.size.x) : 0.0f;
-			const float height = h ? background_size[1].resolve(p_inner.size.y) : 0.0f;
+			const bool w = image_size[0].is_definite();
+			const bool h = image_size[1].is_definite();
+			const float width = w ? image_size[0].resolve(p_inner.size.x) : 0.0f;
+			const float height = h ? image_size[1].resolve(p_inner.size.y) : 0.0f;
 			if (w && h) {
 				size = Size2(width, height);
 			} else if (w) {
@@ -230,14 +252,14 @@ void VisualElement::_draw_background_image(const Rect2 &p_inner) {
 	// Position: a percentage aligns that point of the image with the same point of the box.
 	const Vector2 free = p_inner.size - size;
 	Vector2 origin = p_inner.position;
-	origin.x += background_position[0].unit == Length::PERCENT ? free.x * background_position[0].value / 100.0f : background_position[0].resolve(0);
-	origin.y += background_position[1].unit == Length::PERCENT ? free.y * background_position[1].value / 100.0f : background_position[1].resolve(0);
+	origin.x += position[0].unit == Length::PERCENT ? free.x * position[0].value / 100.0f : position[0].resolve(0);
+	origin.y += position[1].unit == Length::PERCENT ? free.y * position[1].value / 100.0f : position[1].resolve(0);
 	int nx_before = 0, nx_after = 0, ny_before = 0, ny_after = 0;
-	if (background_repeat[0]) {
+	if (repeat[0]) {
 		nx_before = (int)Math::ceil((origin.x - p_inner.position.x) / size.x);
 		nx_after = (int)Math::ceil((p_inner.get_end().x - (origin.x + size.x)) / size.x);
 	}
-	if (background_repeat[1]) {
+	if (repeat[1]) {
 		ny_before = (int)Math::ceil((origin.y - p_inner.position.y) / size.y);
 		ny_after = (int)Math::ceil((p_inner.get_end().y - (origin.y + size.y)) / size.y);
 	}
@@ -253,9 +275,63 @@ void VisualElement::_draw_background_image(const Rect2 &p_inner) {
 			}
 			const Vector2 k = tex / size;
 			const Rect2 source(Point2((visible.position.x - tile.position.x) * k.x, (visible.position.y - tile.position.y) * k.y), visible.size * k);
-			draw_texture_rect_region(background_texture, visible, source, background_tint);
+			p_item->draw_texture_rect_region(texture, visible, source, tint);
 		}
 	}
+}
+
+// Plain controls are drawn by Godot; the background image goes below their content through the "draw" signal, which a
+// CanvasItem emits before the derived class (Button, Label, ...) paints its own content.
+class UIControlBackground : public RefCounted {
+	GDCLASS(UIControlBackground, RefCounted);
+
+	ObjectID owner;
+
+	void _on_draw() {
+		CanvasItem *item = Object::cast_to<CanvasItem>(ObjectDB::get_instance(owner));
+		if (item == nullptr) {
+			return;
+		}
+		if (const Control *control = Object::cast_to<Control>(item)) {
+			paint.draw(item, Rect2(Point2(), control->get_size()));
+		}
+	}
+
+public:
+	UIBackgroundPaint paint;
+	void bind(Control *p_control) {
+		owner = p_control->get_instance_id();
+		p_control->connect(SceneStringName(draw), callable_mp(this, &UIControlBackground::_on_draw));
+	}
+};
+
+void UIBackgroundPaint::attach(Control *p_control, const UIComputedStyle &p_style) {
+	static const StringName key = "_uitk_background";
+	Ref<UIControlBackground> bg;
+	if (p_control->has_meta(key)) {
+		bg = p_control->get_meta(key);
+	}
+	if (p_style.background_image.is_empty()) {
+		if (bg.is_valid()) {
+			bg->paint = UIBackgroundPaint(); // The style lost its image.
+			p_control->queue_redraw();
+		}
+		return;
+	}
+	if (bg.is_null()) {
+		bg.instantiate();
+		p_control->set_meta(key, bg);
+		bg->bind(p_control);
+	}
+	bg->paint.set_style(p_style);
+	p_control->queue_redraw();
+}
+
+void VisualElement::_style_changed(const UIComputedStyle &p_style) {
+	background.set_style(p_style);
+	update_minimum_size();
+	queue_sort();
+	queue_redraw();
 }
 
 void VisualElement::request_layout() {

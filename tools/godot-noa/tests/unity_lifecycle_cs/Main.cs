@@ -5,7 +5,7 @@ public partial class Main : Node3D
 {
     int frame;
     int scenario;
-    string[] names = { "reparent", "cycle", "destroy-self", "destroy-sibling", "exception", "persist", "clone", "onenable-reparent", "destroy-parent", "stub-like" };
+    string[] names = { "reparent", "cycle", "destroy-self", "destroy-sibling", "exception", "persist", "clone", "onenable-reparent", "destroy-parent", "stub-like", "light2d", "audio-destroyed" };
 
     void Check(string what, bool ok) { GD.Print((ok ? "PASS " : "FAIL ") + what); }
 
@@ -28,6 +28,93 @@ public partial class Main : Node3D
     }
 
     Node3D arena;
+    int extraStart;
+
+    // A menu scene that loads a global scene additively, reads the global object, unloads the global scene again.
+    void StartExtra()
+    {
+        var packed = new PackedScene();
+        var global = new Node3D { Name = "GlobalRoot" };
+        global.SetMeta("unity_components", new Godot.Collections.Array {
+            new Godot.Collections.Dictionary { { "script", "res://GlobalMgr.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+        packed.Pack(global);
+        global.Free();
+        ResourceSaver.Save(packed, "user://globalscene.tscn");
+        ProjectSettings.SetSetting("unity_import/build_scenes", new string[] { "user://globalscene.tscn" });
+        if (arena != null && IsInstanceValid(arena)) { RemoveChild(arena); arena.QueueFree(); }
+        arena = new Node3D { Name = "MenuArena" };
+        AddChild(arena);
+        Spawn(arena, "Menu", "MenuLoader");
+        extraStart = frame;
+        StartTable();
+        Spawn(arena, "Decl", "DeclProbe");
+        Spawn(arena, "Queries", "QueryProbe");
+        var cam = new Camera2D { Name = "Cam", Position = new Vector2(200, -100), Zoom = new Vector2(2, 2) };
+        cam.SetMeta("unity_go", true);
+        cam.SetMeta("unity_components", new Godot.Collections.Array {
+            new Godot.Collections.Dictionary { { "script", "res://CameraProbe.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+        arena.AddChild(cam);
+    }
+
+    // One object per converted node type, the way the converter builds them; the probe checks which components Unity code
+    // can get from it.
+    void StartTable()
+    {
+        var rows = new (string, Node, string[])[] {
+            ("Sprite2D", new Sprite2D(), new[] { "SpriteRenderer" }),
+            ("RigidBody2D", new RigidBody2D(), new[] { "Rigidbody2D" }),
+            ("Body2D+Sprite", WithChild(new RigidBody2D(), new Sprite2D()), new[] { "SpriteRenderer", "Rigidbody2D" }),
+            ("Node2D+Sprite", WithChild(new Node2D(), new Sprite2D()), new[] { "SpriteRenderer" }),
+            ("AnimatedSprite2D", new AnimatedSprite2D(), new[] { "SpriteRenderer" }),
+            ("NinePatchRect (sliced sprite)", new NinePatchRect(), new[] { "SpriteRenderer" }),
+            ("Node2D+AnimatedSprite", WithChild(new Node2D(), new AnimatedSprite2D()), new[] { "SpriteRenderer" }),
+            ("Area2D+Rect", Shaped2D(new Area2D(), new RectangleShape2D()), new[] { "Collider2D", "BoxCollider2D" }),
+            ("Area2D+Circle", Shaped2D(new Area2D(), new CircleShape2D()), new[] { "Collider2D", "CircleCollider2D" }),
+            ("Camera2D", new Camera2D(), new[] { "Camera" }),
+            // Not tested here: PointLight2D (the Light2D wrapper comes with its own PR).
+            ("AudioStreamPlayer2D", new AudioStreamPlayer2D(), new[] { "AudioSource" }),
+            ("CpuParticles2D", new CpuParticles2D(), new[] { "ParticleSystem" }),
+            ("AnimationPlayer2D", new AnimationPlayer(), new[] { "Animator" }),
+            ("TileMapLayer", new TileMapLayer(), new[] { "Tilemap" }),
+            ("MeshInstance3D", new MeshInstance3D(), new[] { "MeshRenderer", "MeshFilter", "Renderer" }),
+            ("RigidBody3D", new RigidBody3D(), new[] { "Rigidbody" }),
+            ("Camera3D", new Camera3D(), new[] { "Camera" }),
+            ("DirectionalLight3D", new DirectionalLight3D(), new[] { "Light" }),
+            ("AudioStreamPlayer3D", new AudioStreamPlayer3D(), new[] { "AudioSource" }),
+            ("CpuParticles3D", new CpuParticles3D(), new[] { "ParticleSystem" }),
+            ("Body3D+Box", Shaped3D(new StaticBody3D(), new BoxShape3D()), new[] { "Collider", "BoxCollider" }),
+        };
+        foreach (var (name, node, types) in rows)
+        {
+            if (node is Camera2D table_cam) table_cam.Enabled = false; // The probe camera below is the current one.
+            node.Name = name.Replace('+', '_');
+            node.SetMeta("unity_go", true);
+            node.SetMeta("unity_components", new Godot.Collections.Array {
+                new Godot.Collections.Dictionary { { "script", "res://TableProbe.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary { { "expect", string.Join(",", types) }, { "row", name } } } } });
+            arena.AddChild(node);
+            if (node is Camera3D table_cam3) table_cam3.ClearCurrent(); // Only the 2D probe camera is current.
+        }
+    }
+
+    static Node WithChild(Node parent, Node child) { parent.AddChild(child); return parent; }
+    static Node Shaped2D(CollisionObject2D body, Shape2D shape) { body.AddChild(new CollisionShape2D { Shape = shape }); return body; }
+    static Node Shaped3D(CollisionObject3D body, Shape3D shape) { body.AddChild(new CollisionShape3D { Shape = shape }); return body; }
+
+    void ExtraPhase()
+    {
+        if (frame - extraStart < 40) return;
+        Check("additive: the global object's Awake ran before the menu looked for it", Log.addGotInstance);
+        Check("additive: FindObjectOfType and GameObject.Find see the additive scene", Log.addFoundObject && Log.addFoundGo);
+        Check("additive: two scenes are loaded", Log.addSceneCount == 2);
+        Check("additive: an object that survives scene loads is still found", Log.addPersistFound);
+        Check("additive: FindGameObjectWithTag and FindGameObjectsWithTag find the tagged object", Log.addFoundTag);
+        Check("additive: the unloaded scene is gone", Log.addGoneAfterUnload && Log.addSceneCountAfter == 1);
+        Check("additive: SetActiveScene right after the load call works, and back", Log.addActiveSet && Log.addActiveName == "globalscene" && Log.addActiveBack);
+        Check("queries: 2D/3D rays and overlaps ran", Log.queriesRan);
+        Check("sliced sprite: SpriteRenderer reads and sets the texture and size", Log.patchOk);
+        GD.Print("DONE");
+        GetTree().Quit();
+    }
 
     void Begin()
     {
@@ -40,10 +127,12 @@ public partial class Main : Node3D
     public override void _Process(double delta)
     {
         frame++;
+        if (extraStart > 0) { ExtraPhase(); return; }
         if (frame % 4 != 0) return;           // every scenario gets a few frames
         int s = frame / 4 - 1;
-        if (s > 0) EndScenario(s - 1);
-        if (s >= names.Length) { GD.Print("DONE"); GetTree().Quit(); return; }
+        if (s > 0 && s - 1 < names.Length) EndScenario(s - 1);
+        if (s >= names.Length + 1) { Check("audio-destroyed: the source was read, also after its object was destroyed", Log.audioReads > 0); StartExtra(); return; }
+        if (s == names.Length) { if (arena != null && IsInstanceValid(arena)) { RemoveChild(arena); arena.Free(); } return; }
         scenario = s;
         Begin();
         switch (names[s])
@@ -58,6 +147,8 @@ public partial class Main : Node3D
             case "onenable-reparent": { var p = Spawn(arena, "Holder"); Spawn(p, "Hopper", "OnEnableReparent"); break; }
             case "destroy-parent": { var p = Spawn(arena, "Parent"); Spawn(p, "Kid", "DestroyParentFromChild"); Spawn(p, "Kid2", "DestroyParentFromChild"); break; }
             case "stub-like": Spawn(arena, "S", "StubLike"); break;
+            case "light2d": { var l = Spawn(arena, "Lamp", "LightFlicker"); l.AddChild(new PointLight2D { Name = "Light" }); break; }
+            case "audio-destroyed": { var a = Spawn(arena, "Sound", "AudioUser"); a.AddChild(new AudioStreamPlayer3D { Name = "Player" }); break; }
         }
     }
 
@@ -74,6 +165,7 @@ public partial class Main : Node3D
             case "clone": Check("clone: Instantiate inside Awake returned an object", Log.cloneCount == 1); break;
             case "onenable-reparent": Check("onenable-reparent: the object moved to the scene root and OnEnable ran", Log.enabledCount == 1 && GetTree().CurrentScene.GetNodeOrNull("Hopper") != null); break;
             case "destroy-parent": Check("destroy-parent: parent is gone and nothing crashed", arena.GetNodeOrNull("Parent") == null); break;
+            case "light2d": { var pl = arena.GetNode("Lamp/Light") as PointLight2D; Check("light2d: GetComponent<Light2D> finds the 2D light and drives it", Log.last == "light ok" && pl != null && Mathf.IsEqualApprox(pl.Energy, 0.5f)); break; }
             case "stub-like": Check("stub-like: a null reference is caught and Start still ran", Log.last == "null reference caught" && Log.afterSurvivor == 1); break;
         }
     }

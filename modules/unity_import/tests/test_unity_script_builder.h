@@ -75,6 +75,36 @@ TEST_CASE("[UnityScriptBuilder] brackets in strings and comments do not count") 
 	UnityScriptBuilder::release_statics();
 }
 
+TEST_CASE("[UnityScriptBuilder] the missing symbol is read from the compiler message and summarized") {
+	CHECK(UnityScriptBuilder::symbol_of_error("CS0103", "The name 'SystemInfo' does not exist in the current context") == "SystemInfo");
+	CHECK(UnityScriptBuilder::symbol_of_error("CS1061", "'Quaternion' does not contain a definition for 'FromToRotation' and no accessible extension method") == "Quaternion.FromToRotation");
+	CHECK(UnityScriptBuilder::symbol_of_error("CS0117", "'Mathf' does not contain a definition for 'Foo'") == "Mathf.Foo");
+	CHECK(UnityScriptBuilder::symbol_of_error("CS0246", "The type or namespace name 'VideoPlayer' could not be found (are you missing a using directive or an assembly reference?)") == "VideoPlayer");
+	CHECK(UnityScriptBuilder::symbol_of_error("CS0234", "The type or namespace name 'Video' does not exist in the namespace 'UnityEngine' (are you missing an assembly reference?)") == "UnityEngine.Video");
+	CHECK(UnityScriptBuilder::symbol_of_error("CS1503", "Argument 1: cannot convert from 'int' to 'string'") == "");
+
+	HashMap<String, Vector<UnityScriptBuilder::Result::DisabledLine>> reasons;
+	UnityScriptBuilder::Result::DisabledLine a;
+	a.line = 3;
+	a.direct = true;
+	a.code = "CS0246";
+	a.symbol = "VideoPlayer";
+	UnityScriptBuilder::Result::DisabledLine b = a;
+	b.line = 4;
+	b.direct = false;
+	UnityScriptBuilder::Result::DisabledLine c;
+	c.line = 9;
+	c.direct = true;
+	c.code = "CS1503";
+	reasons["a.cs"].push_back(a);
+	reasons["a.cs"].push_back(b);
+	reasons["b.cs"].push_back(c);
+	const String text = UnityScriptBuilder::summarize_reasons(reasons);
+	CHECK(text.contains("2 line(s) had the error themselves, 1 more"));
+	CHECK(text.contains("| `VideoPlayer` | 1 | 1 | 1 |"));
+	CHECK(text.contains("| `CS1503` | 1 | 0 | 1 |"));
+}
+
 TEST_CASE("[UnityScriptBuilder] blank_lines merges ranges and sorts") {
 	const Vector<String> text = lines_of("void F() {\n  A(1);\n  B(2);\n  C(3);\n}");
 	Vector<int> errors;

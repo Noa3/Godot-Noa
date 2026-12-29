@@ -195,6 +195,8 @@ public:
 	Color background_color = Color(0, 0, 0, 0);
 	Color background_tint = Color(1, 1, 1, 1);
 	String background_image;
+	// The reference names the sprite of the image (fileID 21300000), not the texture: only then Unity uses the sprite's border.
+	bool background_is_sprite = false;
 	BackgroundScale background_scale = BG_STRETCH_TO_FILL;
 	// background-size / -position / -repeat. When none of them is set the older scale mode above is used.
 	BackgroundSizeMode background_size_mode = BGSIZE_NONE;
@@ -203,6 +205,7 @@ public:
 	Length background_position[2] = { Length::percent(0), Length::percent(0) };
 	bool background_repeat[2] = { false, false };
 	int slice[4] = { 0, 0, 0, 0 };
+	bool slice_tiled = false; // -unity-slice-type: tiled; the default is sliced (stretched)
 	Color border_color[4];
 	float border_radius[4] = { 0, 0, 0, 0 }; // top-left, top-right, bottom-right, bottom-left
 	float opacity = 1.0f;
@@ -263,6 +266,8 @@ struct DeclarationContext {
 //   /Assets/UI/x.uss, Assets/UI/x.uss                        ->  res://Assets/UI/x.uss
 //   ../x.png (relative to p_base_dir)                        ->  res://.../x.png
 String resolve_asset_path(const String &p_reference, const String &p_base_dir);
+// resource("name") or "resource://name": the file below any folder called Resources, without its extension. Empty when there is none.
+String resolve_resource_name(const String &p_reference);
 
 // Splits "1px 2px 3px" or "rgb(1, 2, 3) 4px" on spaces outside of brackets and quotes.
 Vector<String> split_values(const String &p_value);

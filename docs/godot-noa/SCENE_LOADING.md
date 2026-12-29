@@ -22,7 +22,7 @@ the order the game asks for its files (`--record-load-order`, export option `Loa
 
 ## Project setting `application/run/parallel_scene_loading`
 
-Off in the engine and in new projects for now (see "Hang with `preload`" below). When on, `SceneTree.change_scene_to_file()` and the start of the main scene use `ResourceLoader.load_parallel()`: the
+Off in the engine, so existing projects keep their behaviour; **on in new projects** (`EditorNode::get_initial_settings()`), since the hang below is fixed and passed on the PC. When on, `SceneTree.change_scene_to_file()` and the start of the main scene use `ResourceLoader.load_parallel()`: the
 scene and everything it references load on all pool threads at **normal priority**, the calling thread waits and helps
 (it runs queued loader tasks itself). Same scene as before; only order and threads of the work differ.
 `load()`, `preload()` and `ResourceLoader.load()` are untouched.
@@ -36,7 +36,7 @@ What can differ for a project (and why the engine default is off):
 | order of side effects between resources | file order | not defined |
 | errors (missing dependency, cyclic scene) | same answer, same messages | same answer; messages may come in another order |
 
-### Hang with `preload` (found and fixed; setting still off until the PC check)
+### Hang with `preload` (found and fixed; passed on the PC)
 
 Upstream has had hangs and crashes with `use_sub_threads` (godotengine/godot issues 78734, 84012, 111202; 111202 was
 fixed in 4.7 by PR 118824, 84012 was still open when this was written). Issue 84012 (scripts that `preload`, scenes with
@@ -68,8 +68,14 @@ that was already in upstream's loader and worker pool; only the normal priority 
    forever although the scene it waited for was loaded. Fix: the flag is per task.
 
 After both fixes: 0 hangs in 1998 starts with the setting on (0 in 1998 off). With only fix 1: 17 of 999. With none:
-13 of 300. The setting stays off by default until the same check has also run on the PC; flipping it for new projects
-is the one line in `EditorNode::get_initial_settings()`.
+13 of 300. On the PC (32 cores, RTX 5090) the same check with the fixes in place gave 0 hangs in 999 starts with the setting
+on and 0 in 999 off, `parallel_scene_load` passed 5 of 5 rounds under heavy foreign load, and no crash report appeared on
+exit. That is why new projects get the setting on; projects that do not have it keep serial loading.
+
+**PC measurement of the speed (32 cores, real window, 7 runs, medians):** a scene change with many textures, meshes,
+materials and sub scenes is about 1.5 to 1.6 times faster with a cold file cache (for example about 890 to 950 ms serial
+and 565 to 590 ms parallel); with a warm cache the difference is within noise. Per type, textures, materials, meshes and
+sub scenes load faster in parallel, scripts slower (compilation is serialized by a lock, see above).
 
 ## Load order file
 

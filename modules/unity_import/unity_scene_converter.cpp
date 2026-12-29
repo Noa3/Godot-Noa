@@ -163,6 +163,20 @@ Quaternion to_godot_rotation(const Quaternion &q) {
 
 } // namespace
 
+UnitySceneConverter *UnitySceneConverter::_converter_owning(int64_t p_id) {
+	if (go_nodes.has(p_id) || component_nodes.has(p_id) || transform_nodes.has(p_id)) {
+		return this;
+	}
+	for (const KeyValue<int64_t, UnitySceneConverter *> &kv : instances) {
+		if (kv.value && kv.value != this) {
+			if (UnitySceneConverter *c = kv.value->_converter_owning(p_id)) {
+				return c;
+			}
+		}
+	}
+	return nullptr;
+}
+
 UnitySceneConverter::~UnitySceneConverter() {
 	for (UnitySceneConverter *c : owned_converters) {
 		memdelete(c);
@@ -2036,6 +2050,7 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 		return;
 	}
 	HashSet<Node3D *> dirty;
+	HashMap<Node3D *, UnitySceneConverter *> dirty_owner;
 	Array arr = list;
 	int unsupported = 0;
 	// Components and objects the instance removed from its prefab (Unity: "Removed Component" / "Removed GameObject").
@@ -2043,7 +2058,8 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 		Variant removed_gos = mod.get("m_RemovedGameObjects", Array());
 		if (removed_gos.get_type() == Variant::ARRAY) {
 			for (const Variant &r : Array(removed_gos)) {
-				Node3D **gn = p_source->go_nodes.getptr(_ref_id(r));
+				UnitySceneConverter *owner = p_source->_converter_owning(_ref_id(r));
+				Node3D **gn = (owner ? owner : p_source)->go_nodes.getptr(_ref_id(r));
 				if (gn && *gn && (*gn)->get_parent()) {
 					Node3D *go = *gn;
 					go->get_parent()->remove_child(go);
@@ -2058,6 +2074,11 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 		}
 		Dictionary e = entry;
 		const int64_t target = _ref_id(e.get("target", Variant()));
+		// The target may live in a prefab nested inside the source prefab (the ids are those of the innermost file).
+		UnitySceneConverter *src = p_source->_converter_owning(target);
+		if (!src) {
+			src = p_source;
+		}
 		const String prop = e.get("propertyPath", "");
 		const Variant value = e.get("value", Variant());
 
@@ -2074,7 +2095,7 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 				Unity2DConverter::stash(p_source->model_root, animator, 0);
 				continue;
 			}
-			if (!p_source->transform_nodes.has(target) && !p_source->go_nodes.has(target) && (target / 100000 == 4 || target / 100000 == 1)) {
+			if (!src->transform_nodes.has(target) && !src->go_nodes.has(target) && (target / 100000 == 4 || target / 100000 == 1)) {
 				// Parts of the model are found by the name the .meta gives their id; anything else is the root.
 				Node3D *part = p_source->model_root;
 				const String part_name = UnityProject::get_sub_asset_name(p_source->model_path, target);
@@ -2092,22 +2113,22 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 						}
 					}
 				}
-				p_source->transform_nodes[target] = part;
+				src->transform_nodes[target] = part;
 			}
 		}
-		if (Node3D **un = p_source->component_nodes.getptr(target)) {
+		if (Node3D **un = src->component_nodes.getptr(target)) {
 			if ((*un)->has_meta(UnityUGUIConverter::STASH_META) && _apply_ui_override(*un, target, prop, value, e.get("objectReference", Variant()))) {
 				continue;
 			}
 		}
 		Node3D *node = nullptr;
-		if (Node3D **n = p_source->transform_nodes.getptr(target)) {
+		if (Node3D **n = src->transform_nodes.getptr(target)) {
 			node = *n;
-		} else if (Node3D **g = p_source->go_nodes.getptr(target)) {
+		} else if (Node3D **g = src->go_nodes.getptr(target)) {
 			node = *g;
 		}
 		if (!node) {
-			Node3D **cn = p_source->component_nodes.getptr(target);
+			Node3D **cn = src->component_nodes.getptr(target);
 			if (cn && prop.begins_with("m_Materials.Array.data[") && prop.ends_with("]")) {
 				// A renderer's material list: the instance replaces material number N.
 				MeshInstance3D *mi = Object::cast_to<MeshInstance3D>(*cn);
@@ -2165,7 +2186,8 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 			node->set_visible(active);
 			node->set_process_mode(active ? Node::PROCESS_MODE_INHERIT : Node::PROCESS_MODE_DISABLED);
 		} else if (prop.begins_with("m_LocalPosition.") || prop.begins_with("m_LocalRotation.") || prop.begins_with("m_LocalScale.")) {
-			TRS &t = p_source->node_trs[node];
+			TRS &t = src->node_trs[node];
+			dirty_owner[node] = src;
 			const String axis = prop.get_extension();
 			const double v = UnityYAML::to_float(value);
 			Vector3 *vec = nullptr;
@@ -2203,11 +2225,12 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 		}
 	}
 	for (Node3D *n : dirty) {
-		TRS &t = p_source->node_trs[n];
+		UnitySceneConverter *owner = dirty_owner.has(n) ? dirty_owner[n] : p_source;
+		TRS &t = owner->node_trs[n];
 		if (t.rotation.length_squared() > CMP_EPSILON) {
 			t.rotation = t.rotation.normalized();
 		}
-		p_source->_apply_trs(n);
+		owner->_apply_trs(n);
 	}
 	if (unsupported > 0) {
 		_warn(itos(unsupported) + " property override(s) of prefab instances (components, materials, added objects) were not applied.");
@@ -2273,6 +2296,18 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 		if (!_find_object(go_id, target, type, comp_id) || !target) {
 			UnityImportReport::count("prefab instance:added component on an object that was not converted");
 			continue;
+		}
+		if ((d.class_id == CLASS_MONO_BEHAVIOUR || d.class_id == CLASS_UI_DOCUMENT) && UnityUIConverter::is_ui_document(d.data)) {
+			// An object has at most one UI document; the one the instance adds replaces the prefab's own (Unity shows a
+			// single document root there).
+			for (int i = target->get_child_count() - 1; i >= 0; i--) {
+				Node *child = target->get_child(i);
+				if (child->get_class() == "UIDocument") {
+					target->remove_child(child);
+					memdelete(child);
+					UnityImportReport::count("prefab instance:UI document of the prefab replaced by the one the instance adds");
+				}
+			}
 		}
 		Vector<const UnityYAML::Document *> one;
 		one.push_back(&d);

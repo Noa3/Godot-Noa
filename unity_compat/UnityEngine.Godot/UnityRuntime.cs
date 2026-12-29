@@ -39,6 +39,22 @@ namespace UnityEngine
             for (int i = behaviours.Count - 1; i >= 0; i--)
                 if (behaviours[i].NodeGone) { var b = behaviours[i]; behaviours.RemoveAt(i); b.RunDestroy(); }
         }
+        // Scenes loaded additively: their roots hang below the tree root, next to the main scene.
+        internal static readonly List<Godot.Node> AdditiveRoots = new List<Godot.Node>();
+
+        // Every root that holds objects of the running game: the main scene, additive scenes and the objects that
+        // survive scene loads (DontDestroyOnLoad puts them below the tree root).
+        internal static IEnumerable<Godot.Node> SearchRoots()
+        {
+            if (Tree == null) yield break;
+            var main = Tree.CurrentScene;
+            if (main != null) yield return main;
+            AdditiveRoots.RemoveAll(r => !Godot.GodotObject.IsInstanceValid(r));
+            foreach (var r in AdditiveRoots.ToArray()) if (r != main) yield return r;
+            foreach (var c in Tree.Root.GetChildren())
+                if (c != main && !AdditiveRoots.Contains(c) && GameObject.IsGameObjectNode(c)) yield return c;
+        }
+
         internal static void AddToScene(Godot.Node n) { if (Tree?.CurrentScene != null) Tree.CurrentScene.AddChild(n); else pendingAdds.Add(n); }
         internal static void After(float seconds, Action a)
         {
@@ -55,6 +71,8 @@ namespace UnityEngine
                     PurgeGone();
                     Time.InternalBeginFrame((float)delta);
                     Input.InternalTick((float)delta);
+                    // A pending object can be freed before the scene exists (scene changes while loading in a row).
+                    pendingAdds.RemoveAll(p => !Godot.GodotObject.IsInstanceValid(p));
                     foreach (var p in pendingAdds) if (Tree.CurrentScene != null) Tree.CurrentScene.AddChild(p);
                     pendingAdds.RemoveAll(p => p.GetParent() != null);
                     for (int i = delayed.Count - 1; i >= 0; i--)

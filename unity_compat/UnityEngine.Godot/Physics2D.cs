@@ -80,6 +80,29 @@ namespace UnityEngine
     {
         public int value;
         public static implicit operator int(LayerMask m) => m.value;
+        static readonly string[] builtinLayers = { "Default", "TransparentFX", "Ignore Raycast", "", "Water", "UI" };
+        // Layer names: the project's layer names (3D physics, then 2D physics), else Unity's built-in ones.
+        public static string LayerToName(int layer)
+        {
+            if (layer < 0 || layer > 31) return "";
+            foreach (var kind in new[] { "3d_physics", "2d_physics" })
+            {
+                string key = $"layer_names/{kind}/layer_{layer + 1}";
+                if (Godot.ProjectSettings.HasSetting(key)) { var n = (string)Godot.ProjectSettings.GetSetting(key); if (!string.IsNullOrEmpty(n)) return n; }
+            }
+            return layer < builtinLayers.Length ? builtinLayers[layer] : "";
+        }
+        public static int NameToLayer(string name)
+        {
+            for (int i = 0; i < 32; i++) if (LayerToName(i) == name) return i;
+            return -1;
+        }
+        public static int GetMask(params string[] layerNames)
+        {
+            int mask = 0;
+            foreach (var n in layerNames) { int l = NameToLayer(n); if (l >= 0) mask |= 1 << l; }
+            return mask;
+        }
         public static implicit operator LayerMask(int v) => new LayerMask { value = v };
     }
 
@@ -121,7 +144,7 @@ namespace UnityEngine
         {
             var dir = direction.normalized;
             float len = float.IsPositiveInfinity(distance) ? 100000f : distance;
-            var q = Godot.PhysicsRayQueryParameters2D.Create(Convert.ToGodot2(origin), Convert.ToGodot2(origin + dir * len), (uint)layerMask);
+            using var q = Godot.PhysicsRayQueryParameters2D.Create(Convert.ToGodot2(origin), Convert.ToGodot2(origin + dir * len), (uint)layerMask);
             q.CollideWithAreas = false;
             var r = Space.IntersectRay(q);
             if (r.Count == 0) return default;
@@ -138,7 +161,7 @@ namespace UnityEngine
             float len = float.IsPositiveInfinity(distance) ? 100000f : distance;
             while (n < results.Length)
             {
-                var q = Godot.PhysicsRayQueryParameters2D.Create(Convert.ToGodot2(origin), Convert.ToGodot2(origin + dir * len), (uint)layerMask);
+                using var q = Godot.PhysicsRayQueryParameters2D.Create(Convert.ToGodot2(origin), Convert.ToGodot2(origin + dir * len), (uint)layerMask);
                 q.CollideWithAreas = false;
                 q.Exclude = skip;
                 var r = Space.IntersectRay(q);
@@ -162,7 +185,8 @@ namespace UnityEngine
 
         static List<Collider2D> Overlap(Godot.Shape2D shape, Godot.Transform2D xf, int layerMask)
         {
-            var q = new Godot.PhysicsShapeQueryParameters2D { Shape = shape, Transform = xf, CollisionMask = (uint)layerMask, CollideWithAreas = true };
+            using var shapeOwner = shape;
+            using var q = new Godot.PhysicsShapeQueryParameters2D { Shape = shape, Transform = xf, CollisionMask = (uint)layerMask, CollideWithAreas = true };
             var list = new List<Collider2D>();
             foreach (var d in Space.IntersectShape(q, 32))
             {

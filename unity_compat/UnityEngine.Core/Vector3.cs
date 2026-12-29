@@ -59,6 +59,9 @@ namespace UnityEngine
             return sq < 1.401298E-45f ? zero : onNormal * Dot(v, onNormal) / sq;
         }
         public static Vector3 ProjectOnPlane(Vector3 v, Vector3 planeNormal) => v - Project(v, planeNormal);
+        public static float Magnitude(Vector3 v) => v.magnitude;
+        // The angle in degrees from "from" to "to" around "axis" (left-handed: positive clockwise seen along the axis).
+        public static float SignedAngle(Vector3 from, Vector3 to, Vector3 axis) => Angle(from, to) * Mathf.Sign(Dot(axis, Cross(from, to)));
         public static Vector3 Reflect(Vector3 dir, Vector3 normal) => dir - 2f * Dot(dir, normal) * normal;
         public static float Angle(Vector3 from, Vector3 to)
         {

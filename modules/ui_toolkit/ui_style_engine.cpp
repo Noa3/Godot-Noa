@@ -544,7 +544,10 @@ void StyleEngine::_restyle_recursive(Control *p_element, const Vector<Ref<StyleS
 static Ref<StyleBoxFlat> _make_box(const UIComputedStyle &p_style) {
 	Ref<StyleBoxFlat> box;
 	box.instantiate();
-	box->set_bg_color(p_style.background_color);
+	// With a background image the colour, border and image are painted together below the content (UIBackgroundPaint),
+	// so this box only carries the content margins.
+	const bool painted = !p_style.background_image.is_empty();
+	box->set_bg_color(painted ? Color(0, 0, 0, 0) : p_style.background_color);
 	const Side sides[4] = { SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM };
 	for (int i = 0; i < 4; i++) {
 		box->set_border_width(sides[i], (int)Math::round(p_style.border_width[i]));
@@ -552,7 +555,7 @@ static Ref<StyleBoxFlat> _make_box(const UIComputedStyle &p_style) {
 		const float pad = p_style.padding[i].unit == Length::PX ? p_style.padding[i].value : 0.0f;
 		box->set_content_margin(sides[i], pad + p_style.border_width[i]);
 	}
-	box->set_border_color(p_style.border_color[0]);
+	box->set_border_color(painted ? Color(0, 0, 0, 0) : p_style.border_color[0]);
 	box->set_corner_radius(CORNER_TOP_LEFT, (int)Math::round(p_style.border_radius[0]));
 	box->set_corner_radius(CORNER_TOP_RIGHT, (int)Math::round(p_style.border_radius[1]));
 	box->set_corner_radius(CORNER_BOTTOM_RIGHT, (int)Math::round(p_style.border_radius[2]));
@@ -563,8 +566,12 @@ static Ref<StyleBoxFlat> _make_box(const UIComputedStyle &p_style) {
 
 static Ref<Font> _make_font(const Control *p_element, const UIComputedStyle &p_style) {
 	Ref<Font> base;
-	if (!p_style.font.is_empty() && !p_style.font.begins_with("resource://") && ResourceLoader::exists(p_style.font)) {
-		base = ResourceLoader::load(p_style.font);
+	String font_path = p_style.font;
+	if (font_path.begins_with("resource://")) {
+		font_path = resolve_resource_name(font_path);
+	}
+	if (!font_path.is_empty() && ResourceLoader::exists(font_path)) {
+		base = ResourceLoader::load(font_path);
 	}
 	if (p_style.font_style == FONT_NORMAL) {
 		return base;
@@ -640,6 +647,11 @@ void StyleEngine::_apply_to_control(Control *p_element, const UIComputedStyle &p
 
 	if (VisualElement *ve = Object::cast_to<VisualElement>(p_element)) {
 		ve->_style_changed(p_style);
+	} else {
+		UIBackgroundPaint::attach(p_element, p_style);
+	}
+	if (Object::cast_to<VisualElement>(p_element)) {
+		// Handled above.
 	} else if (BaseButton *button = Object::cast_to<BaseButton>(p_element)) {
 		const Ref<StyleBoxFlat> box = _make_box(p_style);
 		const char *const states[] = { "normal", "hover", "pressed", "hover_pressed", "disabled", "disabled_pressed" };

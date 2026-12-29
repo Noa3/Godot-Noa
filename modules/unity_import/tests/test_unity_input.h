@@ -162,4 +162,32 @@ TEST_CASE("[UnityInput] a converted project gets the axes and the action asset i
 	da->erase_contents_recursive();
 }
 
+TEST_CASE("[UnityInput] the border of a single sprite is kept in project.godot") {
+	const String dir = TestUtils::get_temp_path("unity_sprite_border_project");
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	da->make_dir_recursive(dir.path_join("Assets/My UI"));
+	da->make_dir_recursive(dir.path_join("ProjectSettings"));
+	const auto write = [](const String &p_path, const String &p_text) {
+		Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string(p_text);
+	};
+	write(dir.path_join("ProjectSettings/ProjectVersion.txt"), "m_EditorVersion: 6000.0.1f1\n");
+	write(dir.path_join("Assets/My UI/Frame.png"), "x");
+	// Border (x, y, z, w) = left, bottom, right, top.
+	write(dir.path_join("Assets/My UI/Frame.png.meta"), "fileFormatVersion: 2\nguid: aaaa\nTextureImporter:\n  spriteMode: 1\n  spriteBorder: {x: 90, y: 56, z: 89, w: 55}\n");
+	write(dir.path_join("Assets/My UI/Plain.png"), "x");
+	write(dir.path_join("Assets/My UI/Plain.png.meta"), "fileFormatVersion: 2\nguid: bbbb\nTextureImporter:\n  spriteMode: 1\n  spriteBorder: {x: 0, y: 0, z: 0, w: 0}\n");
+
+	REQUIRE(UnityProject::prepare_godot_project(dir) == OK);
+	Ref<FileAccess> f = FileAccess::open(dir.path_join("project.godot"), FileAccess::READ);
+	REQUIRE(f.is_valid());
+	const String text = f->get_as_utf8_string();
+	CHECK(text.contains("sprite_borders={\"res://Assets/My UI/Frame.png\": [90, 55, 89, 56]}")); // left, top, right, bottom
+	CHECK_FALSE(text.contains("Plain.png"));
+
+	da->change_dir(dir);
+	da->erase_contents_recursive();
+}
+
 } // namespace TestUnityInput

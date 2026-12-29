@@ -30,6 +30,7 @@
 
 #include "ui_style.h"
 
+#include "core/io/dir_access.h"
 #include "core/string/string_name.h"
 
 namespace UITK {
@@ -57,6 +58,7 @@ void UIComputedStyle::copy_from(const UIComputedStyle &p_other) {
 		border_width[i] = p_other.border_width[i];
 		inset[i] = p_other.inset[i];
 		slice[i] = p_other.slice[i];
+		slice_tiled = p_other.slice_tiled;
 		border_color[i] = p_other.border_color[i];
 		border_radius[i] = p_other.border_radius[i];
 	}
@@ -78,6 +80,7 @@ void UIComputedStyle::copy_from(const UIComputedStyle &p_other) {
 	background_color = p_other.background_color;
 	background_tint = p_other.background_tint;
 	background_image = p_other.background_image;
+	background_is_sprite = p_other.background_is_sprite;
 	background_scale = p_other.background_scale;
 	background_size_mode = p_other.background_size_mode;
 	background_position_set = p_other.background_position_set;
@@ -163,6 +166,10 @@ String resolve_asset_path(const String &p_reference, const String &p_base_dir) {
 	if (cut >= 0) {
 		ref = ref.substr(0, cut);
 	}
+	// Unity writes a space or a non-ASCII letter in a file name as %20 and so on.
+	if (ref.contains("%")) {
+		ref = ref.uri_decode();
+	}
 	if (ref.begins_with("project://database/")) {
 		ref = ref.substr(String("project://database/").length());
 		return "res://" + ref;
@@ -188,6 +195,52 @@ String resolve_asset_path(const String &p_reference, const String &p_base_dir) {
 		base += "/";
 	}
 	return (base + ref).simplify_path();
+}
+
+static void _scan_resources(const String &p_dir, bool p_inside, HashMap<String, String> &r_found) {
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	const String root = p_dir.ends_with("/") ? p_dir : p_dir + "/";
+	for (const String &d : da->get_directories()) {
+		if (d.begins_with(".")) {
+			continue;
+		}
+		_scan_resources(root + d, p_inside || d == "Resources", r_found);
+	}
+	if (!p_inside) {
+		return;
+	}
+	for (String f : da->get_files()) {
+		if (f.ends_with(".import") || f.ends_with(".meta") || f.ends_with(".uid")) {
+			continue;
+		}
+		const String rel = (root + f).get_basename();
+		const int at = rel.find("/Resources/");
+		const String key = at >= 0 ? rel.substr(at + 11) : rel.get_file();
+		if (!r_found.has(key.to_lower())) {
+			r_found[key.to_lower()] = root + f;
+		}
+	}
+}
+
+String resolve_resource_name(const String &p_reference) {
+	static HashMap<String, String> found;
+	static bool scanned = false;
+	if (!scanned) {
+		scanned = true;
+		_scan_resources("res://", false, found);
+	}
+	String name = p_reference;
+	if (name.begins_with("resource://")) {
+		name = name.substr(11);
+	}
+	if (!name.get_extension().is_empty()) {
+		name = name.get_basename();
+	}
+	const String *hit = found.getptr(name.to_lower());
+	return hit ? *hit : String();
 }
 
 Vector<String> split_values(const String &p_value) {
@@ -333,7 +386,7 @@ static const char *const KNOWN_PROPERTIES[] = {
 	"align-self", "align-items", "align-content", "justify-content",
 	"position", "left", "top", "right", "bottom",
 	"background-color", "background-image", "-unity-background-image-tint-color", "-unity-background-scale-mode",
-	"-unity-slice-left", "-unity-slice-top", "-unity-slice-right", "-unity-slice-bottom",
+	"-unity-slice-left", "-unity-slice-top", "-unity-slice-right", "-unity-slice-bottom", "-unity-slice-type",
 	"border-color", "border-left-color", "border-top-color", "border-right-color", "border-bottom-color",
 	"border-radius", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius",
 	"overflow", "-unity-overflow-clip-box", "opacity", "visibility", "display",
@@ -719,6 +772,14 @@ bool apply_declaration(UIComputedStyle &r_style, const String &p_property, const
 		}
 	}
 
+	if (p == "-unity-slice-type") {
+		if (lower != "sliced" && lower != "tiled") {
+			return fail(String());
+		}
+		r_style.slice_tiled = lower == "tiled";
+		return true;
+	}
+
 	// Flex.
 	if (p == "flex-grow" || p == "flex-shrink") {
 		if (parts.size() != 1 || !parts[0].is_valid_float()) {
@@ -884,6 +945,7 @@ bool apply_declaration(UIComputedStyle &r_style, const String &p_property, const
 			return fail("expected url(\"...\") or resource(\"...\")");
 		}
 		r_style.background_image = path;
+		r_style.background_is_sprite = !path.is_empty() && value.contains("fileID=21300000");
 		return true;
 	}
 	if (p == "-unity-background-scale-mode") {
@@ -922,7 +984,7 @@ bool apply_declaration(UIComputedStyle &r_style, const String &p_property, const
 	if (p == "background-position" || p == "background-position-x" || p == "background-position-y") {
 		const bool only_x = p == "background-position-x";
 		const bool only_y = p == "background-position-y";
-		if (parts.is_empty() || parts.size() > 2 || (parts.size() > 1 && (only_x || only_y))) {
+		if (parts.is_empty() || parts.size() > 4) {
 			return fail(String());
 		}
 		Length out[2] = { Length::percent(50), Length::percent(50) };
@@ -931,16 +993,35 @@ bool apply_declaration(UIComputedStyle &r_style, const String &p_property, const
 			const String k = parts[i].to_lower();
 			Length l;
 			int axis = -1;
+			bool from_far_edge = false;
 			if (k == "left" || k == "right") {
 				axis = 0;
-				l = Length::percent(k == "left" ? 0 : 100);
+				from_far_edge = k == "right";
+				l = Length::percent(from_far_edge ? 100 : 0);
 			} else if (k == "top" || k == "bottom") {
 				axis = 1;
-				l = Length::percent(k == "top" ? 0 : 100);
+				from_far_edge = k == "bottom";
+				l = Length::percent(from_far_edge ? 100 : 0);
 			} else if (k == "center") {
 				l = Length::percent(50);
 			} else if (!parse_length(k, l) || !l.is_definite()) {
 				return fail(String());
+			}
+			const bool keyword = k == "left" || k == "right" || k == "top" || k == "bottom" || k == "center";
+			// Unity writes a keyword with an offset from that edge, such as "left 0" or "top 12px".
+			if (keyword && k != "center" && i + 1 < parts.size()) {
+				Length offset;
+				const String next = parts[i + 1].to_lower();
+				if (next != "left" && next != "right" && next != "top" && next != "bottom" && next != "center" && parse_length(next, offset) && offset.is_definite()) {
+					i++;
+					if (from_far_edge) {
+						if (offset.value != 0) {
+							return fail("an offset from the right or bottom edge is not supported");
+						}
+					} else {
+						l = offset;
+					}
+				}
 			}
 			if (only_x) {
 				axis = 0;

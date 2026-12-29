@@ -204,10 +204,67 @@ namespace UnityEngine
                 return null;
             }
         }
+        // A 2D scene's camera (the converter makes a Camera2D of a Unity camera there).
+        Godot.Camera2D cam2
+        {
+            get
+            {
+                if (gameObject.node is Godot.Camera2D c) return c;
+                foreach (var ch in gameObject.node.GetChildren()) if (ch is Godot.Camera2D cc) return cc;
+                return null;
+            }
+        }
+        bool is2D => cam == null && cam2 != null;
+        const float Ppu = Convert.PixelsPerUnit;
+        Godot.Vector2 ViewSize => cam2.GetViewport().GetVisibleRect().Size;
+        static Color clearColor = new Color(0.19f, 0.30f, 0.47f, 0f);
+        public Color backgroundColor
+        {
+            get { var c = Godot.RenderingServer.GetDefaultClearColor(); return new Color(c.R, c.G, c.B, c.A); }
+            set { clearColor = value; Godot.RenderingServer.SetDefaultClearColor(new Godot.Color(value.r, value.g, value.b, value.a)); }
+        }
+        public static Camera current => main;
+        public int pixelWidth => is2D ? (int)ViewSize.X : (int)(UnityRuntime.Tree?.Root.Size.X ?? 0);
+        public int pixelHeight => is2D ? (int)ViewSize.Y : (int)(UnityRuntime.Tree?.Root.Size.Y ?? 0);
+        public Rect pixelRect => new Rect(0, 0, pixelWidth, pixelHeight);
+        public Vector3 ScreenToViewportPoint(Vector3 s) => new Vector3(s.x / Math.Max(1, pixelWidth), s.y / Math.Max(1, pixelHeight), s.z);
+        public Vector3 ViewportToScreenPoint(Vector3 v) => new Vector3(v.x * pixelWidth, v.y * pixelHeight, v.z);
+        public Vector3 ViewportToWorldPoint(Vector3 v) => ScreenToWorldPoint(ViewportToScreenPoint(v));
+        public Vector3 WorldToViewportPoint(Vector3 w) => ScreenToViewportPoint(WorldToScreenPoint(w));
+
+        // 2D: the screen is y up like Unity's; the view centre is where the Godot camera looks, zoom and rotation as set.
+        Vector3 Screen2DToWorld(Vector3 screen)
+        {
+            var c = cam2; var size = ViewSize;
+            var offset = (new Godot.Vector2(screen.x, size.Y - screen.y) - size / 2f) / c.Zoom;
+            if (!c.IgnoreRotation) offset = offset.Rotated(c.GlobalRotation);
+            var w = Convert.ToUnity2D3(c.GetScreenCenterPosition() + offset);
+            w.z = transform.position.z + screen.z;
+            return w;
+        }
+        Vector3 World2DToScreen(Vector3 world)
+        {
+            var c = cam2; var size = ViewSize;
+            var offset = Convert.ToGodot2(new Vector2(world.x, world.y)) - c.GetScreenCenterPosition();
+            if (!c.IgnoreRotation) offset = offset.Rotated(-c.GlobalRotation);
+            var s = offset * c.Zoom + size / 2f;
+            return new Vector3(s.X, size.Y - s.Y, world.z - transform.position.z);
+        }
+
+        [System.Runtime.CompilerServices.ModuleInitializer]
+        internal static void Register() => GameObject.RegisterBuiltin(typeof(Camera), go =>
+            go.node is Godot.Camera2D || System.Linq.Enumerable.Any(System.Linq.Enumerable.OfType<Godot.Camera2D>(go.node.GetChildren())) ? new Camera() : null);
+
         public static Camera main
         {
             get
             {
+                var c2 = UnityRuntime.Tree?.Root.GetViewport().GetCamera2D();
+                if (c2 != null && UnityRuntime.Tree.Root.GetViewport().GetCamera3D() == null)
+                {
+                    var g2 = GameObject.FromNode(c2.HasMeta("unity_go") ? c2 : c2.GetParent());
+                    return g2?.GetComponent<Camera>();
+                }
                 var c = UnityRuntime.Tree?.Root.GetViewport().GetCamera3D();
                 if (c == null) return null;
                 var go = GameObject.FromNode(c.GetParent() is Godot.Node3D p && c.Name != "Camera" ? c : (c.GetParent() as Godot.Node3D ?? c));
@@ -216,32 +273,40 @@ namespace UnityEngine
         }
         public RenderTexture targetTexture { get; set; }
         public Rect rect { get; set; } = new Rect(0, 0, 1, 1);
-        public float depth { get => cam.GetMeta("unity_depth", 0f).AsSingle(); set => cam.SetMeta("unity_depth", value); }
-        public int cullingMask { get => (int)cam.CullMask; set => cam.CullMask = (uint)value; }
+        public float depth { get => gameObject.node.GetMeta("unity_depth", 0f).AsSingle(); set => gameObject.node.SetMeta("unity_depth", value); }
+        public int cullingMask { get => cam != null ? (int)cam.CullMask : -1; set { if (cam != null) cam.CullMask = (uint)value; } }
         public float aspect { get; set; } = 16f / 9f;
         public void Render() { }
-        public float fieldOfView { get => cam.Fov; set => cam.Fov = value; }
-        public float nearClipPlane { get => cam.Near; set => cam.Near = value; }
-        public float farClipPlane { get => cam.Far; set => cam.Far = value; }
+        public float fieldOfView { get => cam?.Fov ?? 60f; set { if (cam != null) cam.Fov = value; } }
+        public float nearClipPlane { get => cam?.Near ?? 0.3f; set { if (cam != null) cam.Near = value; } }
+        public float farClipPlane { get => cam?.Far ?? 1000f; set { if (cam != null) cam.Far = value; } }
         public bool orthographic
         {
-            get => cam.Projection == Godot.Camera3D.ProjectionType.Orthogonal;
-            set => cam.Projection = value ? Godot.Camera3D.ProjectionType.Orthogonal : Godot.Camera3D.ProjectionType.Perspective;
+            get => is2D || cam.Projection == Godot.Camera3D.ProjectionType.Orthogonal;
+            set { if (cam != null) cam.Projection = value ? Godot.Camera3D.ProjectionType.Orthogonal : Godot.Camera3D.ProjectionType.Perspective; }
         }
-        public float orthographicSize { get => cam.Size * 0.5f; set => cam.Size = value * 2f; }
+        // 2D: half of the visible height in Unity units (zoom 1 shows height / 100 units).
+        public float orthographicSize
+        {
+            get => is2D ? ViewSize.Y / (2f * cam2.Zoom.Y * Ppu) : cam.Size * 0.5f;
+            set { if (is2D) { float z = ViewSize.Y / (2f * Math.Max(0.0001f, value) * Ppu); cam2.Zoom = new Godot.Vector2(z, z); } else cam.Size = value * 2f; }
+        }
         public Vector3 ScreenToWorldPoint(Vector3 screen)
         {
+            if (is2D) return Screen2DToWorld(screen);
             var origin = cam.ProjectPosition(new Godot.Vector2(screen.x, screen.y), screen.z);
             return Convert.ToUnity(origin);
         }
         public Vector3 WorldToScreenPoint(Vector3 world)
         {
+            if (is2D) return World2DToScreen(world);
             var p = cam.UnprojectPosition(Convert.ToGodot(world));
             float depth = -cam.ToLocal(Convert.ToGodot(world)).Z;
             return new Vector3(p.X, p.Y, depth);
         }
         public Ray ScreenPointToRay(Vector3 screen)
         {
+            if (is2D) return new Ray(Screen2DToWorld(screen), new Vector3(0, 0, 1));
             var from = cam.ProjectRayOrigin(new Godot.Vector2(screen.x, screen.y));
             var dir = cam.ProjectRayNormal(new Godot.Vector2(screen.x, screen.y));
             return new Ray(Convert.ToUnity(from), Convert.ToUnity(dir));
@@ -264,7 +329,7 @@ namespace UnityEngine
         public Rigidbody rigidbody => collider != null ? collider.GetComponent<Rigidbody>() : null;
     }
 
-    public static class Physics
+    public static partial class Physics
     {
         public const int DefaultRaycastLayers = ~(1 << 2);
         public static int defaultSolverIterations { get; set; } = 6;
@@ -296,7 +361,7 @@ namespace UnityEngine
             hit = default;
             direction = direction.normalized;
             float len = float.IsPositiveInfinity(maxDistance) ? 100000f : maxDistance;
-            var q = Godot.PhysicsRayQueryParameters3D.Create(Convert.ToGodot(origin), Convert.ToGodot(origin + direction * len), (uint)layerMask);
+            using var q = Godot.PhysicsRayQueryParameters3D.Create(Convert.ToGodot(origin), Convert.ToGodot(origin + direction * len), (uint)layerMask);
             var r = Space.IntersectRay(q);
             if (r.Count == 0) return false;
             var pos = Convert.ToUnity((Godot.Vector3)r["position"]);
@@ -321,7 +386,7 @@ namespace UnityEngine
             float len = float.IsPositiveInfinity(maxDistance) ? 100000f : maxDistance;
             while (n < results.Length)
             {
-                var q = Godot.PhysicsRayQueryParameters3D.Create(Convert.ToGodot(origin), Convert.ToGodot(origin + dir * len), (uint)layerMask);
+                using var q = Godot.PhysicsRayQueryParameters3D.Create(Convert.ToGodot(origin), Convert.ToGodot(origin + dir * len), (uint)layerMask);
                 q.Exclude = skip;
                 var r = Space.IntersectRay(q);
                 if (r.Count == 0) break;
@@ -344,10 +409,18 @@ namespace UnityEngine
         public static int BoxCastNonAlloc(Vector3 center, Vector3 halfExtents, Vector3 direction, RaycastHit[] results) => RaycastNonAlloc(center, direction, results);
         public static int SphereCastNonAlloc(Vector3 origin, float radius, Vector3 direction, RaycastHit[] results, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers) => RaycastNonAlloc(origin, direction, results, maxDistance, layerMask);
 
+        public static int OverlapSphereNonAlloc(Vector3 position, float radius, Collider[] results, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)
+        {
+            var found = OverlapSphere(position, radius, layerMask);
+            int n = Math.Min(found.Length, results.Length);
+            Array.Copy(found, results, n);
+            return n;
+        }
+        public static Collider[] OverlapSphere(Vector3 position, float radius, int layerMask, QueryTriggerInteraction queryTriggerInteraction) => OverlapSphere(position, radius, layerMask);
         public static Collider[] OverlapSphere(Vector3 position, float radius, int layerMask = DefaultRaycastLayers)
         {
-            var shape = new Godot.SphereShape3D { Radius = radius };
-            var q = new Godot.PhysicsShapeQueryParameters3D
+            using var shape = new Godot.SphereShape3D { Radius = radius };
+            using var q = new Godot.PhysicsShapeQueryParameters3D
             {
                 Shape = shape,
                 Transform = new Godot.Transform3D(Godot.Basis.Identity, Convert.ToGodot(position)),

@@ -364,6 +364,83 @@ static bool _is_braceless_body(const Vector<String> &p_lines, int p_line) {
 	return false;
 }
 
+String UnityScriptBuilder::symbol_of_error(const String &p_code, const String &p_message) {
+	Vector<String> quoted;
+	int at = 0;
+	while (true) {
+		const int open = p_message.find_char('\'', at);
+		if (open < 0) {
+			break;
+		}
+		const int close = p_message.find_char('\'', open + 1);
+		if (close < 0) {
+			break;
+		}
+		quoted.push_back(p_message.substr(open + 1, close - open - 1));
+		at = close + 1;
+	}
+	if ((p_code == "CS0103" || p_code == "CS0246") && quoted.size() >= 1) {
+		return quoted[0];
+	}
+	if ((p_code == "CS1061" || p_code == "CS0117" || p_code == "CS0176" || p_code == "CS0122") && quoted.size() >= 2) {
+		return quoted[0] + "." + quoted[1];
+	}
+	if (p_code == "CS0234" && quoted.size() >= 2) {
+		return quoted[1] + "." + quoted[0];
+	}
+	return String();
+}
+
+String UnityScriptBuilder::summarize_reasons(const HashMap<String, Vector<Result::DisabledLine>> &p_reasons, int p_max_symbols) {
+	struct Entry {
+		String symbol;
+		int direct = 0;
+		int taken_along = 0;
+		HashSet<String> scripts;
+	};
+	HashMap<String, Entry> by_symbol;
+	int direct_total = 0;
+	int along_total = 0;
+	for (const KeyValue<String, Vector<Result::DisabledLine>> &kv : p_reasons) {
+		for (const Result::DisabledLine &d : kv.value) {
+			const String key = d.symbol.is_empty() ? d.code : d.symbol;
+			Entry &e = by_symbol[key];
+			e.symbol = key;
+			e.scripts.insert(kv.key);
+			if (d.direct) {
+				e.direct++;
+				direct_total++;
+			} else {
+				e.taken_along++;
+				along_total++;
+			}
+		}
+	}
+	Vector<Entry> list;
+	for (const KeyValue<String, Entry> &kv : by_symbol) {
+		list.push_back(kv.value);
+	}
+	// Most lines first (direct and taken along), then by name.
+	for (int i = 1; i < list.size(); i++) {
+		const Entry key = list[i];
+		int j = i - 1;
+		while (j >= 0 && (list[j].direct + list[j].taken_along < key.direct + key.taken_along || (list[j].direct + list[j].taken_along == key.direct + key.taken_along && list[j].symbol > key.symbol))) {
+			list.write[j + 1] = list[j];
+			j--;
+		}
+		list.write[j + 1] = key;
+	}
+	String out = "Disabled lines by missing symbol: " + itos(direct_total) + " line(s) had the error themselves, " + itos(along_total) + " more were disabled because they belong to the same statement or member.\n\n";
+	out += "| symbol | lines with the error | lines taken along | scripts |\n|---|---|---|---|\n";
+	for (int i = 0; i < list.size() && i < p_max_symbols; i++) {
+		out += "| `" + list[i].symbol + "` | " + itos(list[i].direct) + " | " + itos(list[i].taken_along) + " | " + itos(list[i].scripts.size()) + " |\n";
+	}
+	if (list.size() > p_max_symbols) {
+		out += "\n" + itos(list.size() - p_max_symbols) + " more symbols are in unity_disabled_reasons.json.\n";
+	}
+	return out + "\n";
+}
+
 Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines, HashSet<int> *r_empty_statement) {
 	HashSet<int> blank;
 	for (int n : p_error_lines) {
@@ -420,6 +497,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 		excluded[kv.key] = kv.value;
 	}
 	HashMap<String, HashSet<int>> patched;
+	HashMap<String, HashMap<int, CompileError>> error_info; // The first compiler error of each line that was disabled.
 	result.editor_test = not_in_build.size();
 	// A script that cannot be built is not dropped when its declarations can be kept: other scripts that mention its types
 	// still compile, calls into it do nothing and warn once. Only when the stub does not compile either is it left out.
@@ -459,6 +537,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 			}
 		}
 		HashMap<String, Vector<int>> blanked_lines;
+		HashMap<String, Vector<UnityScriptBuilder::Result::DisabledLine>> round_reasons;
 		Vector<String> too_much;
 		HashMap<String, HashSet<int>> overlay;
 		for (const KeyValue<String, HashSet<int>> &kv : patched) {
@@ -505,10 +584,26 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				f->store_string(joined);
 			}
 			Vector<int> shown;
+			Vector<UnityScriptBuilder::Result::DisabledLine> why;
+			CompileError last_direct;
 			for (int i : blank) {
 				shown.push_back(i + 1);
+				UnityScriptBuilder::Result::DisabledLine d;
+				d.line = i + 1;
+				const HashMap<int, CompileError> *infos = error_info.getptr(kv.key);
+				const CompileError *own = infos ? infos->getptr(i + 1) : nullptr;
+				d.direct = own != nullptr && kv.value.has(i + 1);
+				if (d.direct) {
+					last_direct = *own;
+				}
+				const CompileError &src = d.direct ? *own : last_direct;
+				d.code = src.code;
+				d.message = src.message;
+				d.symbol = UnityScriptBuilder::symbol_of_error(src.code, src.message);
+				why.push_back(d);
 			}
 			blanked_lines[kv.key] = shown;
+			round_reasons[kv.key] = why;
 		}
 		if (!too_much.is_empty()) {
 			for (const String &r : too_much) {
@@ -544,6 +639,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				result.disabled_statements += kv.value.size();
 				result.disabled[kv.key] = kv.value;
 			}
+			result.reasons = round_reasons;
 			Vector<String> left;
 			for (const KeyValue<String, String> &kv : excluded) {
 				if (!not_in_build.has(kv.key)) {
@@ -588,6 +684,9 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 			bool new_line = false;
 			for (const CompileError &e : kv.value) {
 				bad = bad || _is_syntax_code(e.code);
+				if (!error_info[kv.key].has(e.line)) {
+					error_info[kv.key][e.line] = e;
+				}
 				if (!now.has(e.line)) {
 					new_line = true;
 				}
@@ -657,6 +756,9 @@ void UnityScriptBuilder::_present(const String &p_dir, const Result &p_result) {
 	if (p_result.disabled_statements) {
 		section += itos(p_result.disabled_statements) + " line(s) in " + itos(p_result.patched_scripts) + " script(s) were disabled (whole statements or members that use Unity APIs the compatibility layer does not have); the rest of those scripts runs.\n\n";
 	}
+	if (p_result.disabled_statements) {
+		section += UnityScriptBuilder::summarize_reasons(p_result.reasons);
+	}
 	if (p_result.left_out == 0 && p_result.stubbed == 0) {
 		section += "All other scripts compiled.\n";
 	} else if (UnityImportReport::is_summary_only()) {
@@ -700,6 +802,25 @@ void UnityScriptBuilder::_present(const String &p_dir, const Result &p_result) {
 	Ref<FileAccess> f = FileAccess::open(dir.path_join("unity_disabled_statements.json"), FileAccess::WRITE);
 	if (f.is_valid()) {
 		f->store_string(JSON::stringify(json, "\t"));
+	}
+	// Why: compiler error code, missing symbol and message per disabled line (direct: the error was on that line).
+	Dictionary why_json;
+	for (const String &k : keys) {
+		Array entries;
+		for (const UnityScriptBuilder::Result::DisabledLine &d : p_result.reasons[k]) {
+			Dictionary e;
+			e["line"] = d.line;
+			e["direct"] = d.direct;
+			e["code"] = d.code;
+			e["symbol"] = d.symbol;
+			e["message"] = d.message;
+			entries.push_back(e);
+		}
+		why_json[k] = entries;
+	}
+	Ref<FileAccess> wf = FileAccess::open(dir.path_join("unity_disabled_reasons.json"), FileAccess::WRITE);
+	if (wf.is_valid()) {
+		wf->store_string(JSON::stringify(why_json, "\t"));
 	}
 	if (Thread::is_main_thread() && EditorToaster::get_singleton()) {
 		EditorToaster::get_singleton()->popup_str(vformat("Unity import: C# scripts compiled (%d scripts have disabled statements, %d left out). Details: Console dock and unity_import_report.md.", p_result.patched_scripts, p_result.left_out), p_result.patched_scripts + p_result.left_out ? EditorToaster::SEVERITY_WARNING : EditorToaster::SEVERITY_INFO);

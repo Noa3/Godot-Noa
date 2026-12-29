@@ -42,6 +42,8 @@
 #include "../visual_element.h"
 #include "../visual_tree_asset.h"
 
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "scene/gui/button.h"
@@ -92,6 +94,7 @@ TEST_CASE("[UIToolkit] Values: lengths, colors and asset paths") {
 	CHECK_FALSE(parse_color("notacolor", c));
 
 	CHECK(resolve_asset_path("project://database/Assets/UI/main.uss?fileID=7433441132597879392&guid=abcdef&type=3#main", "res://x") == "res://Assets/UI/main.uss");
+	CHECK(resolve_asset_path("project://database/Assets/My%20UI/Main%20Menu.png?fileID=2800000&guid=abcdef&type=3#Main%20Menu", "res://x") == "res://Assets/My UI/Main Menu.png");
 	CHECK(resolve_asset_path("/Assets/UI/main.uss", "res://x") == "res://Assets/UI/main.uss");
 	CHECK(resolve_asset_path("../img/a.png", "res://Assets/UI") == "res://Assets/img/a.png");
 	CHECK(resolve_asset_path("res://a.png", "") == "res://a.png");
@@ -921,6 +924,12 @@ TEST_CASE("[UIToolkit] background-size, -position and -repeat declarations") {
 	CHECK_FALSE(s.background_size[1].is_definite());
 	CHECK_FALSE(apply_declaration(s, "background-size", "huge", ctx, error));
 
+	// Only a reference to the sprite (fileID 21300000) uses the sprite border; one to the texture does not.
+	CHECK(apply_declaration(s, "background-image", "url(\"project://database/Assets/UI/Logo.png?fileID=2800000&guid=0123#Logo\")", ctx, error));
+	CHECK_FALSE(s.background_is_sprite);
+	CHECK(apply_declaration(s, "background-image", "url(\"project://database/Assets/UI/Logo.png?fileID=21300000&guid=0123#Logo\")", ctx, error));
+	CHECK(s.background_is_sprite);
+
 	CHECK(apply_declaration(s, "background-position", "left top", ctx, error));
 	CHECK(s.background_position_set);
 	CHECK(s.background_position[0].value == 0.0f);
@@ -938,6 +947,27 @@ TEST_CASE("[UIToolkit] background-size, -position and -repeat declarations") {
 	CHECK(s.background_position[0].value == 25.0f);
 	CHECK(s.background_position[1].value == 100.0f);
 	CHECK_FALSE(apply_declaration(s, "background-position", "left right", ctx, error));
+	// The form Unity itself writes: a keyword with an offset from that edge.
+	CHECK(apply_declaration(s, "background-position-x", "left 0", ctx, error));
+	CHECK(s.background_position[0].value == 0.0f);
+	CHECK(apply_declaration(s, "background-position-y", "top 0", ctx, error));
+	CHECK(s.background_position[1].value == 0.0f);
+	CHECK(apply_declaration(s, "background-position-x", "left 12px", ctx, error));
+	CHECK(s.background_position[0].unit == Length::PX);
+	CHECK(s.background_position[0].value == 12.0f);
+	CHECK(apply_declaration(s, "background-position-x", "right 0", ctx, error));
+	CHECK(s.background_position[0].value == 100.0f);
+	CHECK(apply_declaration(s, "background-position-y", "center", ctx, error));
+	CHECK(s.background_position[1].value == 50.0f);
+	CHECK(apply_declaration(s, "background-position", "left 4px top 8px", ctx, error));
+	CHECK(s.background_position[0].value == 4.0f);
+	CHECK(s.background_position[1].value == 8.0f);
+
+	CHECK(apply_declaration(s, "-unity-slice-type", "tiled", ctx, error));
+	CHECK(s.slice_tiled);
+	CHECK(apply_declaration(s, "-unity-slice-type", "sliced", ctx, error));
+	CHECK_FALSE(s.slice_tiled);
+	CHECK_FALSE(apply_declaration(s, "-unity-slice-type", "round", ctx, error));
 
 	CHECK(apply_declaration(s, "background-repeat", "repeat-x", ctx, error));
 	CHECK(s.background_repeat[0]);
@@ -952,7 +982,7 @@ TEST_CASE("[UIToolkit] background-size, -position and -repeat declarations") {
 	UIComputedStyle copy;
 	copy.copy_from(s);
 	CHECK(copy.background_repeat[1]);
-	CHECK(copy.background_position[1].value == 100.0f);
+	CHECK(copy.background_position[1].value == 8.0f);
 }
 
 TEST_CASE("[UIToolkit][SceneTree] Field labels, MinMaxSlider and TreeView from UXML") {
@@ -1220,6 +1250,35 @@ TEST_CASE("[UIToolkit][SceneTree] State pseudo-classes work for elements created
 	memdelete(root);
 }
 
+TEST_CASE("[UIToolkit][SceneTree] A plain Button draws its background image and keeps a transparent Godot box") {
+	Ref<Image> img = Image::create_empty(8, 8, false, Image::FORMAT_RGBA8);
+	img->fill(Color(1, 0, 0, 1));
+	const String path = "user://uitk_button_frame.tres";
+	CHECK(ResourceSaver::save(ImageTexture::create_from_image(img), path) == OK);
+
+	VisualElement *root = memnew(VisualElement);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Ref<StyleSheet> sheet;
+	sheet.instantiate();
+	sheet->parse("Button { background-image: url(\"" + path + "\"); background-color: #336699; border-width: 2px; }\nLabel { background-color: #ff0000; }");
+	Element::add_style_sheet(root, sheet);
+	Button *button = memnew(Button);
+	Element::set_type(button, "Button");
+	root->add_child(button);
+	Label *label = memnew(Label);
+	Element::set_type(label, "Label");
+	root->add_child(label);
+	StyleEngine::restyle(root);
+
+	CHECK_MESSAGE(button->has_meta("_uitk_background"), "The control paints the image itself.");
+	const Ref<StyleBoxFlat> normal = button->get_theme_stylebox("normal");
+	REQUIRE(normal.is_valid());
+	CHECK_MESSAGE(normal->get_bg_color().a == 0.0f, "The Godot box does not cover the image.");
+	CHECK(normal->get_content_margin(SIDE_LEFT) >= 2.0f);
+	CHECK_MESSAGE(!label->has_meta("_uitk_background"), "No image, nothing attached.");
+	memdelete(root);
+}
+
 TEST_CASE("[UIToolkit] Saving keeps the original text of everything that was not edited") {
 	const String source = String("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n") +
 			"<engine:UXML xmlns:engine=\"UnityEngine.UIElements\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:noNamespaceSchemaLocation=\"../UIElementsSchema/UIElements.xsd\">\n" +
@@ -1358,6 +1417,26 @@ TEST_CASE("[UIToolkit][SceneTree] Picking metadata and matching rules") {
 	CHECK(String(Dictionary(rules[2])["source"]).ends_with(":2"));
 	memdelete(root);
 }
+TEST_CASE("[UIToolkit] resource() finds a file below any Resources folder") {
+	const String dir = "res://__resource_probe/Assets/Resources/UI";
+	Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_RESOURCES);
+	if (da->make_dir_recursive(dir) != OK) {
+		return; // Read-only project folder.
+	}
+	{
+		Ref<FileAccess> f = FileAccess::open(dir + "/Backdrop.png", FileAccess::WRITE);
+		f->store_8(0);
+	}
+	CHECK(resolve_resource_name("resource://UI/Backdrop") == dir + "/Backdrop.png");
+	CHECK(resolve_resource_name("resource://ui/backdrop.png") == dir + "/Backdrop.png");
+	CHECK(resolve_resource_name("resource://UI/Missing").is_empty());
+	da->remove(dir + "/Backdrop.png");
+	da->remove("res://__resource_probe/Assets/Resources/UI");
+	da->remove("res://__resource_probe/Assets/Resources");
+	da->remove("res://__resource_probe/Assets");
+	da->remove("res://__resource_probe");
+}
+
 #endif // TOOLS_ENABLED
 
 } // namespace TestUIToolkit

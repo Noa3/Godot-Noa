@@ -207,7 +207,16 @@ def editor_and_test_scripts(project):
                 head = open(os.path.join(project, rel), encoding="utf-8-sig", errors="ignore").read(6000)
             except OSError:
                 continue
-            if re.search(r"^\s*using\s+(NUnit\.|UnityEngine\.TestTools)", head, re.M):
+            # Test code declares tests (a test attribute) or uses NUnit's Assert; a stray `using NUnit...;` does not count.
+            if re.search(
+                r"^\s*\[\s*(?:NUnit\.Framework\.|UnityEngine\.TestTools\.)?(Test|TestCase|TestCaseSource|UnityTest|SetUp|TearDown|OneTimeSetUp|OneTimeTearDown|UnitySetUp|UnityTearDown|TestFixture|Theory|Category)\b",
+                head,
+                re.M,
+            ) or (
+                re.search(r"^\s*using\s+NUnit\.Framework\s*;", head, re.M)
+                and "Assert." in head
+                and "UnityEngine.Assertions" not in head
+            ):
                 found[rel] = "test code"
     return found
 

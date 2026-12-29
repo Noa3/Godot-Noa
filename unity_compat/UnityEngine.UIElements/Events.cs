@@ -56,6 +56,13 @@ namespace UnityEngine.UIElements
         public bool altKey { get; internal set; }
     }
 
+    // Keyboard and game pad navigation (Cancel = the ui_cancel action, Submit = ui_accept, Move = the arrow actions).
+    public abstract class NavigationEventBase : EventBase { }
+    public class NavigationCancelEvent : NavigationEventBase { }
+    public class NavigationSubmitEvent : NavigationEventBase { }
+    public enum NavigationMoveEventDirection { None, Left, Up, Right, Down, Next, Previous }
+    public class NavigationMoveEvent : NavigationEventBase { public NavigationMoveEventDirection direction { get; internal set; } }
+
     public class ChangeEvent<T> : EventBase
     {
         public T previousValue { get; internal set; }

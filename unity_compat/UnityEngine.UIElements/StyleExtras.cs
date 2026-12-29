@@ -187,6 +187,8 @@ namespace UnityEngine.UIElements
         public StyleTextShadow textShadow { set => SetUss("text-shadow", value.uss); }
         public StyleFloat unityTextOutlineWidth { set => SetUss("-unity-text-outline-width", value.uss + (value.uss.Length > 0 && char.IsDigit(value.uss[value.uss.Length - 1]) ? "px" : "")); }
         public StyleColor unityTextOutlineColor { set => SetUss("-unity-text-outline-color", value.uss); }
+        public StyleEnum<FontStyle> unityFontStyleAndWeight { set => SetUss("-unity-font-style", value.uss); }
+        public StyleEnum<TextAnchor> unityTextAlign { set => SetUss("-unity-text-align", value.uss); }
         public StyleEnum<TextOverflow> textOverflow { set => SetUss("text-overflow", value.uss); }
         public StyleLength letterSpacing { set => SetUss("letter-spacing", value.uss); }
         public StyleLength wordSpacing { set => SetUss("word-spacing", value.uss); }

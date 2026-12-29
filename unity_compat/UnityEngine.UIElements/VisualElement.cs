@@ -19,7 +19,7 @@ namespace UnityEngine.UIElements
         bool restylePending;
         bool enabled = true;
         bool clickPressed;
-        
+
         readonly List<string> styleSheetPaths = new List<string>();
 
         public VisualElement() : this(new Godot.VisualElement(), "VisualElement") { }
@@ -274,6 +274,19 @@ namespace UnityEngine.UIElements
             else if (type == typeof(FocusOutEvent)) control.FocusExited += () => Dispatch(new FocusOutEvent());
             else if (type == typeof(GeometryChangedEvent)) control.Resized += () => Dispatch(new GeometryChangedEvent());
             else if (type == typeof(KeyDownEvent)) control.GuiInput += OnKeyInput;
+            else if (typeof(NavigationEventBase).IsAssignableFrom(type) && navHooked == false) { navHooked = true; control.GuiInput += OnNavigationInput; }
+        }
+
+        bool navHooked;
+        void OnNavigationInput(Godot.InputEvent e)
+        {
+            if (!e.IsPressed()) return;
+            if (e.IsAction("ui_cancel")) Dispatch(new NavigationCancelEvent());
+            else if (e.IsAction("ui_accept")) Dispatch(new NavigationSubmitEvent());
+            else if (e.IsAction("ui_left")) Dispatch(new NavigationMoveEvent { direction = NavigationMoveEventDirection.Left });
+            else if (e.IsAction("ui_right")) Dispatch(new NavigationMoveEvent { direction = NavigationMoveEventDirection.Right });
+            else if (e.IsAction("ui_up")) Dispatch(new NavigationMoveEvent { direction = NavigationMoveEventDirection.Up });
+            else if (e.IsAction("ui_down")) Dispatch(new NavigationMoveEvent { direction = NavigationMoveEventDirection.Down });
         }
 
         // Elements ignore the mouse until a script asks for pointer events (Labels and images stay click-through).

@@ -30,6 +30,7 @@
 
 #ifdef TOOLS_ENABLED
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
 #include "justamcp_category_schemas.h"
 
 #include "justamcp_tool_schema_builder.h"

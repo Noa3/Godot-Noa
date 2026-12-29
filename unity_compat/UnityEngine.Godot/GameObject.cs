@@ -133,6 +133,10 @@ namespace UnityEngine
         }
         public bool CompareTag(string t) => tag == t;
 
+        // A uGUI script on an object that did not become a Control (its UI could not be converted): scripts get a RectTransform that
+        // answers with defaults, instead of an InvalidCastException in Awake.
+        internal RectTransform RectTransformOrDetached() => transform as RectTransform ?? GetOrAddBuiltin<RectTransform>();
+
         T GetOrAddBuiltin<T>() where T : Component, new()
         {
             foreach (var c in components) if (c is T t) return t;

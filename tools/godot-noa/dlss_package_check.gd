@@ -1,7 +1,8 @@
 # PC check for the NVIDIA DLSS package (Super Resolution and Ray Reconstruction), run by dlss_package_check.sh.
 #
 # godot --rendering-driver vulkan --path <project with addons/nvidia_dlss> -s dlss_package_check.gd
-# Environment: PHASE=sr (default), presets, rr or rrvariants; OUT_DIR=<folder for the png files>.
+# Environment: PHASE=sr (default), presets, rr or rrvariant; OUT_DIR=<folder for the png files>.
+#   rrvariant also reads VARIANT_NAME, RR_DEBUG (value of the rr_debug setting), RR_PRESET (rr_render_preset) and DUMP_ID.
 #
 # Every check prints one line "CHECK <name> PASS|FAIL <value> (expected <range>)"; the exit code is 1 if one failed.
 # Lines starting with "INFO" are diagnostics and never fail the run.
@@ -12,9 +13,10 @@
 #          denoiser, then Ray Reconstruction (switched on for this test) at 0.5, 0.67 and 1.0, and at 0.67 with every Ray
 #          Reconstruction preset. Also writes every input of the upscaler as a picture, with its value ranges in the log
 #          ("UPSCALER DUMP ..."): during Super Resolution and during Ray Reconstruction, and the output of DLSS one frame later.
-# rrvariants: Ray Reconstruction at 0.67 with one debugging switch of the package at a time (setting
-#          rendering/scaling_3d/dlss/rr_debug, see the package README): which ones give a picture, and what DLSS wrote
-#          (UPSCALER DUMP <id> output ... verdict).
+# rrvariant: ONE Ray Reconstruction variant at 0.67 in its own process (the shell script starts one process per variant, so a
+#          variant that breaks NGX cannot spoil the next one): the package's debugging switches (setting
+#          rendering/scaling_3d/dlss/rr_debug, see the package README) or a model preset. What DLSS wrote is judged by the
+#          engine ("UPSCALER DUMP <id> output verdict"), not by the picture on the screen.
 extends SceneTree
 
 const STAGE_FRAMES := 45 # temporal upscalers need a few frames to converge
@@ -22,24 +24,6 @@ const PT_STAGE_FRAMES := 120
 const SETTING_PRESET := "rendering/scaling_3d/dlss/render_preset"
 const SETTING_RR_PRESET := "rendering/scaling_3d/dlss/rr_render_preset"
 const SETTING_RR_DEBUG := "rendering/scaling_3d/dlss/rr_debug"
-# Name -> value of rr_debug.
-const RR_VARIANTS := [
-	["base", ""], # the package's default: matrices as NVIDIA's own Godot integration hands them over
-	["no_matrices", "no_matrices"],
-	["matrices_transposed", "matrices_t"],
-	["matrices_gpu", "matrices_gpu"],
-	["no_specular_mv", "no_spec_mv"],
-	["no_matrices_no_specular_mv", "no_matrices,no_spec_mv"],
-	["no_hdr_flag", "no_hdr"],
-	["depth_not_inverted", "depth_inverted=0"],
-	["mv_not_low_res", "no_mv_low_res"],
-	["frame_time_16ms", "frame_time=16.7"],
-	["reset_every_frame", "reset"],
-	["jitter_negated", "jitter_neg"],
-	["pre_exposure_2", "pre_exposure=2"],
-	["combination", "frame_time=16.7,reset"],
-]
-
 var phase := "sr"
 var out_dir := "."
 var frame := 0
@@ -69,18 +53,17 @@ func _initialize() -> void:
 	var plugin := Viewport.SCALING_3D_MODE_PLUGIN
 	var bilinear := Viewport.SCALING_3D_MODE_BILINEAR
 	var fsr2 := Viewport.SCALING_3D_MODE_FSR2
-	if phase == "rr" or phase == "rrvariants":
+	if phase == "rr" or phase == "rrvariant":
 		if not RenderingServer.is_raytracing_available():
 			_check("raytracing available", false, "true (project setting rendering/raytracing/enabled)")
 			quit(1)
 			return
 		RenderingServer.set_raytracing_mode(2) # path tracing
-		if phase == "rrvariants":
-			stages = [{"name": "pt_native", "mode": bilinear, "scale": 1.0, "denoiser": 2, "frames": 60}]
-			var id := 100
-			for v in RR_VARIANTS:
-				stages.append({"name": "pt_rrv_" + v[0], "mode": plugin, "scale": 0.67, "denoiser": 1, "frames": 60, "dump": id, "rr_debug": v[1], "info": true, "variant": true})
-				id += 1
+		if phase == "rrvariant":
+			var st := {"name": "pt_rrv_" + OS.get_environment("VARIANT_NAME"), "mode": plugin, "scale": 0.67, "denoiser": 1, "frames": 80, "dump": int(OS.get_environment("DUMP_ID")), "rr_debug": OS.get_environment("RR_DEBUG"), "info": true, "variant": true}
+			if OS.get_environment("RR_PRESET") != "":
+				st["rr_preset"] = OS.get_environment("RR_PRESET")
+			stages = [st]
 		else:
 			stages = [
 				{"name": "pt_native", "mode": bilinear, "scale": 1.0, "denoiser": 2, "frames": PT_STAGE_FRAMES},
@@ -286,15 +269,8 @@ func _summary() -> void:
 		print("INFO presets that give a picture: ", working)
 		print("INFO presets that give a black picture: ", broken)
 		_check("the shipped default preset (K) gives a picture at 0.5 and 0.33", "sr_preset_K_050" in working and "sr_preset_K_033" in working, "both", "working=%s" % [working])
-	elif phase == "rrvariants":
-		var working: Array = []
-		var broken: Array = []
-		for st in stages:
-			if st.get("variant", false):
-				(working if lums[st["name"]] > 0.03 else broken).append(st["name"])
-		print("INFO Ray Reconstruction variants that give a picture: ", working)
-		print("INFO Ray Reconstruction variants that give a black picture: ", broken)
-		print("The output of DLSS for variant N is <N>_output.png (the dump id is in the stage line); its verdict is in the log: grep 'UPSCALER DUMP .* verdict'.")
+	elif phase == "rrvariant":
+		print("INFO the verdict of this variant is in the line 'UPSCALER DUMP ", stages[0]["dump"], " output verdict', the shell script prints it.")
 	else:
 		var ref_lum: float = lums["pt_native"]
 		for n in ["pt_dlss_sr_067", "pt_rr_067", "pt_rr_050", "pt_rr_100"]:
@@ -307,4 +283,5 @@ func _summary() -> void:
 		for st in stages:
 			if st.has("rr_preset"):
 				print("INFO Ray Reconstruction preset ", st["rr_preset"], ": ", "picture" if lums[st["name"]] > 0.03 else "BLACK", " (lum %.3f)" % lums[st["name"]])
-	print("RESULT ", "PASS" if failures == 0 else "FAIL (%d checks)" % failures)
+	if phase != "rrvariant":
+		print("RESULT ", "PASS" if failures == 0 else "FAIL (%d checks)" % failures)

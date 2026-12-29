@@ -88,7 +88,6 @@ bool ray_reconstruction_enabled() {
 const char *SETTING_RR_DEBUG = "rendering/scaling_3d/dlss/rr_debug";
 
 struct RRDebugOptions {
-	bool no_hdr = false; // Do not tell NGX that the colour is HDR.
 	bool no_mv_low_res = false; // Do not tell NGX that the motion vectors are at render resolution.
 	int depth_inverted = -1; // -1: as the engine says, 0: normal depth, 1: reversed depth.
 	bool no_spec_mv = false; // Do not hand over the specular motion vectors.
@@ -97,6 +96,8 @@ struct RRDebugOptions {
 	int matrices = 1;
 	float frame_time_ms = -1.0f; // -1: the engine's frame time.
 	float pre_exposure = 1.0f;
+	float exposure_scale = 1.0f;
+	bool no_jitter = false; // Hand over a jitter of zero.
 	bool reset = false; // Tell NGX to reset its history every frame.
 	bool jitter_neg = false; // Hand over the negated jitter.
 };
@@ -117,9 +118,7 @@ RRDebugOptions parse_rr_debug(const String &p_text) {
 		const int eq = token.find("=");
 		const String key = eq >= 0 ? token.substr(0, eq) : token;
 		const String value = eq >= 0 ? token.substr(eq + 1) : String();
-		if (key == "no_hdr") {
-			o.no_hdr = true;
-		} else if (key == "no_mv_low_res") {
+		if (key == "no_mv_low_res") {
 			o.no_mv_low_res = true;
 		} else if (key == "depth_inverted") {
 			o.depth_inverted = value.to_int() ? 1 : 0;
@@ -137,6 +136,10 @@ RRDebugOptions parse_rr_debug(const String &p_text) {
 			o.frame_time_ms = value.to_float();
 		} else if (key == "pre_exposure") {
 			o.pre_exposure = value.to_float();
+		} else if (key == "exposure_scale") {
+			o.exposure_scale = value.to_float();
+		} else if (key == "no_jitter") {
+			o.no_jitter = true;
 		} else if (key == "reset") {
 			o.reset = true;
 		} else if (key == "jitter_neg") {
@@ -702,7 +705,7 @@ void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
 
 	// NGX creates a feature on a command buffer, so it happens here, on the first frame (and again if the
 	// depth convention, the exposure input or the feature itself changed, because those are creation flags).
-	const int wanted_preset = use_rr ? preset_from_setting(SETTING_RR_PRESET, "D") : preset_from_setting(SETTING_PRESET, "K");
+	const int wanted_preset = use_rr ? preset_from_setting(SETTING_RR_PRESET, "default") : preset_from_setting(SETTING_PRESET, "K");
 	// Switches for finding out why Ray Reconstruction shows no picture (empty by default, see rr_debug_string()).
 	const String debug_text = use_rr ? rr_debug_string() : String();
 	const RRDebugOptions dbg = parse_rr_debug(debug_text);
@@ -736,10 +739,8 @@ void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
 			}
 		}
 		// The engine renders in linear HDR, with motion vectors at render resolution and not jittered.
-		int flags = 0;
-		if (!dbg.no_hdr) {
-			flags |= NVSDK_NGX_DLSS_Feature_Flags_IsHDR;
-		}
+		// NGX refuses Ray Reconstruction without the HDR flag ("HDR Color required"), so the flag is always set.
+		int flags = NVSDK_NGX_DLSS_Feature_Flags_IsHDR;
 		if (!dbg.no_mv_low_res) {
 			flags |= NVSDK_NGX_DLSS_Feature_Flags_MVLowRes;
 		}
@@ -807,6 +808,9 @@ void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
 	if (dbg.jitter_neg) {
 		jitter = -jitter;
 	}
+	if (dbg.no_jitter) {
+		jitter = Vector2();
+	}
 	// Matrices as 16 floats. NVIDIA's Godot integration (through Streamline) hands over row major matrices built from the
 	// camera projection (not jittered) and the inverse of the camera transform: element [r][c] is columns[c][r] of Godot's
 	// Projection. "matrices_t" stores the transpose, "matrices_gpu" uses the view to clip matrix of the GPU instead.
@@ -841,6 +845,7 @@ void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
 			eval.pInViewToClipMatrix = view_to_clip;
 		}
 		eval.InPreExposure = dbg.pre_exposure;
+		eval.InExposureScale = dbg.exposure_scale;
 		eval_has_spec_mv = eval.pInMotionVectorsReflections != nullptr;
 		eval.InJitterOffsetX = jitter.x;
 		eval.InJitterOffsetY = jitter.y;
@@ -859,6 +864,8 @@ void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
 		eval.pInDepth = &depth.resource;
 		eval.pInMotionVectors = &velocity.resource;
 		eval.pInExposureTexture = exposure.valid ? &exposure.resource : nullptr;
+		eval.InPreExposure = 1.0f;
+		eval.InExposureScale = 1.0f;
 		eval.InJitterOffsetX = jitter.x;
 		eval.InJitterOffsetY = jitter.y;
 		eval.InRenderSubrectDimensions.Width = (unsigned int)render_size.x;
@@ -871,9 +878,20 @@ void DLSSPlugin::_evaluate(int64_t p_context, const Dictionary &p_params) {
 	}
 	if (!view.first_evaluate_logged) {
 		view.first_evaluate_logged = true;
+		// Exposure: Ray Reconstruction ignores the exposure texture and takes only the two factors; Super Resolution takes the
+		// engine's exposure texture (or measures it itself) and the two factors, which are 1 here.
+		const String exposure_text = use_rr ? String("pre-exposure ") + String::num(dbg.pre_exposure) + ", exposure scale " + String::num(dbg.exposure_scale) + ", exposure texture none (not used by Ray Reconstruction)" : String(exposure.valid ? "pre-exposure 1, exposure scale 1, exposure texture from the engine" : "pre-exposure 1, exposure scale 1, exposure texture none (auto exposure)");
 		const ProjectSettings *ps = ProjectSettings::get_singleton();
 		if (ps && ps->has_setting(SETTING_LOG_LEVEL) && (int)ps->get_setting(SETTING_LOG_LEVEL) > 0) {
-			UtilityFunctions::print("DLSS package: first ", use_rr ? "Ray Reconstruction" : "Super Resolution", " evaluate returned 0x", String::num_int64((int64_t)res, 16), ": render ", render_size.x, "x", render_size.y, ", jitter (", jitter.x, ", ", jitter.y, "), frame time ", frame_time_ms, " ms, reset ", reset, ", reverse depth ", reverse_depth ? "yes" : "no", ", motion vector scale ", mv_scale_x, " x ", mv_scale_y, ", specular motion vectors ", eval_has_spec_mv ? "yes" : "no", ", matrices ", dbg.matrices);
+			if (use_rr && dbg.matrices != 0) {
+				String w2v_text, v2c_text;
+				for (int i = 0; i < 16; i++) {
+					w2v_text += String::num(world_to_view[i]) + (i < 15 ? " " : "");
+					v2c_text += String::num(view_to_clip[i]) + (i < 15 ? " " : "");
+				}
+				UtilityFunctions::print("DLSS package: Ray Reconstruction matrices as handed over (16 floats, memory order): world to view [", w2v_text, "], view to clip [", v2c_text, "]");
+			}
+			UtilityFunctions::print("DLSS package: first ", use_rr ? "Ray Reconstruction" : "Super Resolution", " evaluate returned 0x", String::num_int64((int64_t)res, 16), ": render ", render_size.x, "x", render_size.y, ", jitter (", jitter.x, ", ", jitter.y, "), frame time ", frame_time_ms, " ms, reset ", reset, ", reverse depth ", reverse_depth ? "yes" : "no", ", motion vector scale ", mv_scale_x, " x ", mv_scale_y, ", specular motion vectors ", eval_has_spec_mv ? "yes" : "no", ", matrices ", dbg.matrices, ", ", exposure_text);
 		}
 	}
 	if (NVSDK_NGX_FAILED(res)) {

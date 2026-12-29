@@ -124,7 +124,6 @@ Dictionary _asmdef_for(const String &p_project, const String &p_rel) {
 // Scripts that are not part of a player build: Editor folders, editor-only or test assemblies, files that use the test framework.
 HashMap<String, String> _editor_and_test_scripts(const String &p_project, const Vector<String> &p_scripts) {
 	HashMap<String, String> found;
-	Ref<RegEx> test_using = RegEx::create_from_string("(?m)(^\\s*using\\s+(static\\s+)?(NUnit\\.|UnityEngine\\.TestTools)|\\bNUnit\\.Framework\\.)");
 	for (const String &rel : p_scripts) {
 		const Vector<String> parts = rel.split("/");
 		bool editor_folder = false;
@@ -159,7 +158,7 @@ HashMap<String, String> _editor_and_test_scripts(const String &p_project, const 
 			}
 		}
 		const String text = _read_text(p_project.path_join(rel));
-		if (test_using->search(text).is_valid()) {
+		if (UnityScriptBuilder::is_test_code(text)) {
 			found[rel] = "test code";
 		}
 	}
@@ -169,6 +168,8 @@ HashMap<String, String> _editor_and_test_scripts(const String &p_project, const 
 // Regular expressions are Objects: they are held here so they can be released before the engine shuts down.
 Ref<RegEx> string_regex;
 Ref<RegEx> error_regex;
+Ref<RegEx> test_attribute_regex;
+Ref<RegEx> nunit_using_regex;
 
 String _code_of(const String &p_line) {
 	if (string_regex.is_null()) {
@@ -285,6 +286,20 @@ void _write_props(const String &p_dir, const HashMap<String, String> &p_excluded
 
 } // namespace
 
+bool UnityScriptBuilder::is_test_code(const String &p_text) {
+	// A file is test code when it declares tests (a test attribute), or checks with NUnit's Assert. A stray `using NUnit...;` or
+	// `using UnityEngine.TestTools;` that an IDE added to a runtime script does not make it test code, and neither does
+	// UnityEngine.Assertions.Assert.
+	if (test_attribute_regex.is_null()) {
+		test_attribute_regex = RegEx::create_from_string("(?m)^\\s*\\[\\s*(?:NUnit\\.Framework\\.|UnityEngine\\.TestTools\\.)?(Test|TestCase|TestCaseSource|UnityTest|SetUp|TearDown|OneTimeSetUp|OneTimeTearDown|UnitySetUp|UnityTearDown|TestFixture|Theory|Category)\\b");
+		nunit_using_regex = RegEx::create_from_string("(?m)^\\s*using\\s+NUnit\\.Framework\\s*;");
+	}
+	if (test_attribute_regex->search(p_text).is_valid()) {
+		return true;
+	}
+	return nunit_using_regex->search(p_text).is_valid() && p_text.contains("Assert.") && !p_text.contains("UnityEngine.Assertions");
+}
+
 void UnityScriptBuilder::statement_range(const Vector<String> &p_lines, int p_index, int &r_start, int &r_end) {
 	r_start = p_index;
 	r_end = p_index;
@@ -318,7 +333,37 @@ void UnityScriptBuilder::statement_range(const Vector<String> &p_lines, int p_in
 	}
 }
 
-Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines) {
+// True when the statement starting at p_line is the body of a control statement that has no braces: the previous line of code is
+// `if (...)`, `else if (...)`, `for/foreach/while/using/lock (...)`, `else` or `do` and does not end the statement.
+static bool _is_braceless_body(const Vector<String> &p_lines, int p_line) {
+	for (int i = p_line - 1; i >= 0; i--) {
+		const String prev = _code_of(p_lines[i]).strip_edges();
+		if (prev.is_empty()) {
+			continue;
+		}
+		if (prev.ends_with(";") || prev.ends_with("{") || prev.ends_with("}") || prev.ends_with(":")) {
+			return false;
+		}
+		if (prev == "else" || prev == "do" || prev.ends_with(" else") || prev.ends_with("}else")) {
+			return true;
+		}
+		if (!prev.ends_with(")")) {
+			return false;
+		}
+		static const char *heads[] = { "if", "else if", "for", "foreach", "while", "using", "lock", "fixed", "} else if" };
+		for (const char *h : heads) {
+			const String hs = h;
+			if (prev.begins_with(hs) && (prev.length() == hs.length() || prev[hs.length()] == ' ' || prev[hs.length()] == '(')) {
+				return true;
+			}
+		}
+		// A header that began on an earlier line (a condition split over lines): look for the keyword further up.
+		return false;
+	}
+	return false;
+}
+
+Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines, HashSet<int> *r_empty_statement) {
 	HashSet<int> blank;
 	for (int n : p_error_lines) {
 		if (n <= 0 || n > p_lines.size() || blank.has(n - 1)) {
@@ -331,6 +376,9 @@ Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const
 		}
 		for (int i = a; i <= b; i++) {
 			blank.insert(i);
+		}
+		if (r_empty_statement && _is_braceless_body(p_lines, a)) {
+			r_empty_statement->insert(a);
 		}
 	}
 	Vector<int> out;
@@ -396,7 +444,8 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 			for (int l : kv.value) {
 				errs.push_back(l);
 			}
-			const Vector<int> blank = blank_lines(lines, errs);
+			HashSet<int> empty_statement;
+			const Vector<int> blank = blank_lines(lines, errs, &empty_statement);
 			int code_lines = 0;
 			for (const String &l : lines) {
 				const String t = l.strip_edges();
@@ -409,7 +458,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				continue;
 			}
 			for (int i : blank) {
-				lines.write[i] = "// [unity_import] disabled: it uses an API the compatibility layer does not have";
+				lines.write[i] = String(empty_statement.has(i) ? "; " : "") + "// [unity_import] disabled: it uses an API the compatibility layer does not have";
 			}
 			String joined;
 			for (int i = 0; i < lines.size(); i++) {
@@ -651,4 +700,6 @@ void UnityScriptBuilder::maybe_start() {
 void UnityScriptBuilder::release_statics() {
 	string_regex.unref();
 	error_regex.unref();
+	test_attribute_regex.unref();
+	nunit_using_regex.unref();
 }

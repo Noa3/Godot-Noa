@@ -109,6 +109,16 @@ namespace UnityEngine.UIElements
         public int sortingOrder { get => node.SortingOrder; set => node.SortingOrder = value; }
         public bool enabled { get => node.Visible; set => node.Visible = value; }
 
+        // Callbacks that scripts register to rebuild their bindings when the UI is reloaded (Unity does this when the UXML or
+        // the panel settings change). Here the UI is never reloaded behind the script's back, so they are only stored.
+        readonly System.Collections.Generic.List<Delegate> reloadCallbacks = new System.Collections.Generic.List<Delegate>();
+        public void RegisterUIReloadCallback(Action callback) { if (callback != null) reloadCallbacks.Add(callback); }
+        public void RegisterUIReloadCallback(Action<PanelRenderer> callback) { if (callback != null) reloadCallbacks.Add(callback); }
+        public void RegisterUIReloadCallback(Action<PanelRenderer, VisualElement> callback) { if (callback != null) reloadCallbacks.Add(callback); }
+        public void UnregisterUIReloadCallback(Action callback) { reloadCallbacks.Remove(callback); }
+        public void UnregisterUIReloadCallback(Action<PanelRenderer> callback) { reloadCallbacks.Remove(callback); }
+        public void UnregisterUIReloadCallback(Action<PanelRenderer, VisualElement> callback) { reloadCallbacks.Remove(callback); }
+
         [ModuleInitializer]
         internal static void RegisterWithGameObject()
         {

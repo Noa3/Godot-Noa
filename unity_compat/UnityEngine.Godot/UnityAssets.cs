@@ -361,12 +361,14 @@ namespace UnityEngine.SceneManagement
         public string path { get; internal set; }
         public int buildIndex { get; internal set; }
         public bool isLoaded { get; internal set; }
+        internal Godot.Node root;
         public bool IsValid() => path != null;
-        public int rootCount => IsValid() ? UnityRuntime.Tree?.CurrentScene?.GetChildCount() ?? 0 : 0;
+        Godot.Node Root => root ?? UnityRuntime.Tree?.CurrentScene;
+        public int rootCount => IsValid() ? Root?.GetChildCount() ?? 0 : 0;
         public GameObject[] GetRootGameObjects()
         {
             var list = new List<GameObject>();
-            var cur = UnityRuntime.Tree?.CurrentScene;
+            var cur = Root;
             if (cur != null && GameObject.IsGameObjectNode(cur)) list.Add(GameObject.FromNode(cur));
             if (cur != null) foreach (var ch in cur.GetChildren()) if (GameObject.IsGameObjectNode(ch)) list.Add(GameObject.FromNode(ch));
             return list.ToArray();
@@ -409,22 +411,78 @@ namespace UnityEngine.SceneManagement
             return null;
         }
 
-        static Scene Describe(string path) => new Scene
+        static Scene Describe(string path)
         {
-            path = path, name = path == null ? "" : System.IO.Path.GetFileNameWithoutExtension(path),
-            buildIndex = Array.IndexOf(BuildScenes, path), isLoaded = true,
-        };
+            var scene = new Scene
+            {
+                path = path, name = path == null ? "" : System.IO.Path.GetFileNameWithoutExtension(path),
+                buildIndex = Array.IndexOf(BuildScenes, path), isLoaded = true,
+            };
+            if (path != null && UnityRuntime.Tree != null)
+                foreach (var r in LoadedRoots()) if (r.SceneFilePath == path) { scene.root = r; break; }
+            return scene;
+        }
 
-        public static int sceneCount => 1;
-        public static int loadedSceneCount => 1;
-        public static Scene GetSceneAt(int index) => GetActiveScene();
+        // The scenes that are loaded: the main one first, then the additive ones.
+        static List<Godot.Node> LoadedRoots()
+        {
+            var list = new List<Godot.Node>();
+            var main = UnityRuntime.Tree?.CurrentScene;
+            if (main != null) list.Add(main);
+            UnityRuntime.AdditiveRoots.RemoveAll(r => !Godot.GodotObject.IsInstanceValid(r));
+            foreach (var r in UnityRuntime.AdditiveRoots) if (r != main) list.Add(r);
+            return list;
+        }
+        public static int sceneCount => Math.Max(1, LoadedRoots().Count);
+        public static int loadedSceneCount => Math.Max(1, LoadedRoots().Count);
+        public static Scene GetSceneAt(int index)
+        {
+            var roots = LoadedRoots();
+            return index >= 0 && index < roots.Count ? DescribeRoot(roots[index]) : GetActiveScene();
+        }
+        static Scene DescribeRoot(Godot.Node root)
+        {
+            var s = Describe(root.SceneFilePath);
+            s.root = root;
+            return s;
+        }
+        // Unloads an additive scene (or the main scene when others remain; the next one becomes the main scene).
+        static AsyncOperation Unload(string path)
+        {
+            var op = new AsyncOperation { isDone = true };
+            var roots = LoadedRoots();
+            Godot.Node hit = null;
+            foreach (var r in roots) if (r.SceneFilePath == path) hit = r;
+            if (hit == null) return op;
+            var scene = DescribeRoot(hit);
+            if (hit == UnityRuntime.Tree.CurrentScene)
+            {
+                if (roots.Count < 2) return op; // The last scene cannot be unloaded.
+                var next = roots[1];
+                UnityRuntime.AdditiveRoots.Remove(next);
+                UnityRuntime.Tree.CurrentScene = next;
+            }
+            else UnityRuntime.AdditiveRoots.Remove(hit);
+            sceneUnloaded?.Invoke(scene);
+            hit.QueueFree();
+            return op;
+        }
         public static Scene GetSceneByPath(string path) => Describe(Resolve(path) ?? path);
-        public static bool SetActiveScene(Scene scene) => true;
+        public static bool SetActiveScene(Scene scene)
+        {
+            if (scene.root == null || !Godot.GodotObject.IsInstanceValid(scene.root) || UnityRuntime.Tree == null) return scene.root == null;
+            var main = UnityRuntime.Tree.CurrentScene;
+            if (scene.root == main) return true;
+            UnityRuntime.AdditiveRoots.Remove(scene.root);
+            if (main != null) UnityRuntime.AdditiveRoots.Insert(0, main);
+            UnityRuntime.Tree.CurrentScene = scene.root;
+            return true;
+        }
         public static Scene CreateScene(string sceneName, CreateSceneParameters parameters = default) => new Scene { name = sceneName, path = "", isLoaded = true, buildIndex = -1 };
         public static void MoveGameObjectToScene(GameObject go, Scene scene) { }
-        public static AsyncOperation UnloadSceneAsync(string sceneName) { var op = new AsyncOperation(); sceneUnloaded?.Invoke(GetSceneByName(sceneName)); op.isDone = true; return op; }
-        public static AsyncOperation UnloadSceneAsync(int sceneBuildIndex) { var op = new AsyncOperation(); op.isDone = true; return op; }
-        public static AsyncOperation UnloadSceneAsync(Scene scene) { var op = new AsyncOperation(); sceneUnloaded?.Invoke(scene); op.isDone = true; return op; }
+        public static AsyncOperation UnloadSceneAsync(string sceneName) => Unload(Resolve(sceneName));
+        public static AsyncOperation UnloadSceneAsync(int sceneBuildIndex) => Unload(GetSceneByBuildIndex(sceneBuildIndex).path);
+        public static AsyncOperation UnloadSceneAsync(Scene scene) => Unload(scene.path);
         public static AsyncOperation LoadSceneAsync(string name, LoadSceneParameters p) => LoadSceneAsync(name, p.loadSceneMode);
         public static Scene LoadScene(string name, LoadSceneParameters p) { LoadScene(name, p.loadSceneMode); return GetSceneByName(name); }
         public static Scene GetActiveScene() => Describe(UnityRuntime.Tree?.CurrentScene?.SceneFilePath);
@@ -448,12 +506,17 @@ namespace UnityEngine.SceneManagement
                 if (old != null) sceneUnloaded?.Invoke(Describe(old));
                 Time.timeScale = 1f;
                 Time.InternalLevelLoaded();
+                foreach (var r in UnityRuntime.AdditiveRoots.ToArray())
+                    if (Godot.GodotObject.IsInstanceValid(r)) { sceneUnloaded?.Invoke(DescribeRoot(r)); r.QueueFree(); }
+                UnityRuntime.AdditiveRoots.Clear();
                 tree.CallDeferred(Godot.SceneTree.MethodName.ChangeSceneToFile, path);
             }
             else
             {
                 var packed = Godot.ResourceLoader.Load<Godot.PackedScene>(path);
-                UnityRuntime.AddToScene(packed.Instantiate());
+                var inst = packed.Instantiate();
+                UnityRuntime.AdditiveRoots.Add(inst);
+                tree.Root.CallDeferred(Godot.Node.MethodName.AddChild, inst);
             }
             tree.ProcessFrame += NotifyOnce(Describe(path), mode);
         }

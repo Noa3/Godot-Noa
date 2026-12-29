@@ -28,6 +28,37 @@ public partial class Main : Node3D
     }
 
     Node3D arena;
+    int extraStart;
+
+    // A menu scene that loads a global scene additively, reads the global object, unloads the global scene again.
+    void StartExtra()
+    {
+        var packed = new PackedScene();
+        var global = new Node3D { Name = "GlobalRoot" };
+        global.SetMeta("unity_components", new Godot.Collections.Array {
+            new Godot.Collections.Dictionary { { "script", "res://GlobalMgr.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+        packed.Pack(global);
+        global.Free();
+        ResourceSaver.Save(packed, "user://globalscene.tscn");
+        ProjectSettings.SetSetting("unity_import/build_scenes", new string[] { "user://globalscene.tscn" });
+        if (arena != null && IsInstanceValid(arena)) { RemoveChild(arena); arena.QueueFree(); }
+        arena = new Node3D { Name = "MenuArena" };
+        AddChild(arena);
+        Spawn(arena, "Menu", "MenuLoader");
+        extraStart = frame;
+    }
+
+    void ExtraPhase()
+    {
+        if (frame - extraStart < 40) return;
+        Check("additive: the global object's Awake ran before the menu looked for it", Log.addGotInstance);
+        Check("additive: FindObjectOfType and GameObject.Find see the additive scene", Log.addFoundObject && Log.addFoundGo);
+        Check("additive: two scenes are loaded", Log.addSceneCount == 2);
+        Check("additive: an object that survives scene loads is still found", Log.addPersistFound);
+        Check("additive: the unloaded scene is gone", Log.addGoneAfterUnload && Log.addSceneCountAfter == 1);
+        GD.Print("DONE");
+        GetTree().Quit();
+    }
 
     void Begin()
     {
@@ -40,10 +71,11 @@ public partial class Main : Node3D
     public override void _Process(double delta)
     {
         frame++;
+        if (extraStart > 0) { ExtraPhase(); return; }
         if (frame % 4 != 0) return;           // every scenario gets a few frames
         int s = frame / 4 - 1;
         if (s > 0) EndScenario(s - 1);
-        if (s >= names.Length) { GD.Print("DONE"); GetTree().Quit(); return; }
+        if (s >= names.Length) { StartExtra(); return; }
         scenario = s;
         Begin();
         switch (names[s])

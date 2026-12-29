@@ -1,11 +1,14 @@
 using System;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 // Scripts that do what real third-party packages do in Awake and OnEnable while a scene is still being built.
 public static class Log
 {
     public static int enabledCount, awakeCount, throwerNormalAwake, persistTicks, cloneCount, afterSurvivor;
     public static string last = "";
+    public static bool addGotInstance, addFoundObject, addFoundGo, addPersistFound, addGoneAfterUnload;
+    public static int addSceneCount, addSceneCountAfter;
 }
 
 public class AwakeReparent : MonoBehaviour
@@ -86,4 +89,38 @@ public class StubLike : MonoBehaviour
     public Transform missing;
     void Awake() { try { var p = missing.position; } catch (NullReferenceException) { Log.last = "null reference caught"; } }
     void Start() { Log.afterSurvivor++; }
+}
+
+public class GlobalMgr : MonoBehaviour
+{
+    public static GlobalMgr Instance;
+    void Awake() { Instance = this; }
+}
+
+public class Survivor : MonoBehaviour
+{
+    void Awake() { DontDestroyOnLoad(gameObject); }
+}
+
+public class MenuLoader : MonoBehaviour
+{
+    void Start()
+    {
+        new GameObject("Keeper").AddComponent<Survivor>();
+        SceneManager.LoadScene("globalscene", LoadSceneMode.Additive);
+        StartCoroutine(Run());
+    }
+    System.Collections.IEnumerator Run()
+    {
+        for (int i = 0; i < 6; i++) yield return null;
+        Log.addGotInstance = GlobalMgr.Instance != null;
+        Log.addFoundObject = FindObjectOfType<GlobalMgr>() != null;
+        Log.addFoundGo = GameObject.Find("GlobalRoot") != null;
+        Log.addSceneCount = SceneManager.sceneCount;
+        Log.addPersistFound = GameObject.Find("Keeper") != null;
+        SceneManager.UnloadSceneAsync("globalscene");
+        for (int i = 0; i < 4; i++) yield return null;
+        Log.addGoneAfterUnload = FindObjectOfType<GlobalMgr>() == null && GameObject.Find("GlobalRoot") == null;
+        Log.addSceneCountAfter = SceneManager.sceneCount;
+    }
 }

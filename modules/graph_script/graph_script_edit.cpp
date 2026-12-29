@@ -584,6 +584,109 @@ bool GraphScriptEdit::plan_insert_for_value(const String &p_source, const GraphS
 	return false;
 }
 
+namespace {
+
+// Finds the declaration whose initializer starts at p_line/p_column, in a block and its
+// nested blocks.
+const GDScriptParser::AssignableNode *find_initializer(const GDScriptParser::SuiteNode *p_suite, int p_line, int p_column) {
+	using GP = GDScriptParser;
+	if (!p_suite) {
+		return nullptr;
+	}
+	for (const GP::Node *statement : p_suite->statements) {
+		if (!statement) {
+			continue;
+		}
+		const GP::AssignableNode *found = nullptr;
+		switch (statement->type) {
+			case GP::Node::VARIABLE:
+			case GP::Node::CONSTANT: {
+				const GP::AssignableNode *declaration = static_cast<const GP::AssignableNode *>(statement);
+				const GP::ExpressionNode *init = declaration->initializer;
+				if (init && init->start_line == p_line && init->start_column == p_column) {
+					found = declaration;
+				}
+			} break;
+			case GP::Node::IF: {
+				const GP::IfNode *node = static_cast<const GP::IfNode *>(statement);
+				found = find_initializer(node->true_block, p_line, p_column);
+				if (!found && node->false_block) {
+					found = find_initializer(node->false_block, p_line, p_column);
+				}
+			} break;
+			case GP::Node::FOR:
+				found = find_initializer(static_cast<const GP::ForNode *>(statement)->loop, p_line, p_column);
+				break;
+			case GP::Node::WHILE:
+				found = find_initializer(static_cast<const GP::WhileNode *>(statement)->loop, p_line, p_column);
+				break;
+			case GP::Node::MATCH: {
+				for (const GP::MatchBranchNode *branch : static_cast<const GP::MatchNode *>(statement)->branches) {
+					found = branch ? find_initializer(branch->block, p_line, p_column) : nullptr;
+					if (found) {
+						break;
+					}
+				}
+			} break;
+			default:
+				break;
+		}
+		if (found) {
+			return found;
+		}
+	}
+	return nullptr;
+}
+
+const GDScriptParser::AssignableNode *find_initializer_in_class(const GDScriptParser::ClassNode *p_class, int p_line, int p_column) {
+	using GP = GDScriptParser;
+	if (!p_class) {
+		return nullptr;
+	}
+	for (uint32_t i = 0; i < p_class->members.size(); i++) {
+		const GP::ClassNode::Member &m = p_class->members[i];
+		const GP::AssignableNode *found = nullptr;
+		if (m.type == GP::ClassNode::Member::FUNCTION && m.function) {
+			found = find_initializer(m.function->body, p_line, p_column);
+		} else if (m.type == GP::ClassNode::Member::CLASS) {
+			found = find_initializer_in_class(m.m_class, p_line, p_column);
+		}
+		if (found) {
+			return found;
+		}
+	}
+	return nullptr;
+}
+
+} // namespace
+
+String GraphScriptEdit::get_expression_type(const String &p_source, const GraphScriptRange &p_expression) {
+	using GP = GDScriptParser;
+	if (!p_expression.is_valid()) {
+		return String();
+	}
+	GP parser;
+	if (parser.parse(p_source, "res://graph_script_check.gd", false) != OK) {
+		return String();
+	}
+	GDScriptAnalyzer analyzer(&parser);
+	analyzer.analyze();
+	const GP::AssignableNode *declaration = find_initializer_in_class(parser.get_tree(), p_expression.start_line, p_expression.start_column);
+	if (!declaration) {
+		return String();
+	}
+	const GP::DataType type = declaration->type_constraint;
+	if (!type.is_hard_type() || type.kind == GP::DataType::VARIANT || type.kind == GP::DataType::UNRESOLVED || type.kind == GP::DataType::RESOLVING) {
+		return String();
+	}
+	const String text = type.to_string();
+	// A script that is only known by its path, or an enum value, is no type name to compare.
+	if (text.is_empty() || text == "null" || text.contains("/") || text.contains("::")) {
+		return String();
+	}
+	return text;
+}
+
 bool GraphScriptEdit::plan_set_input(const String &p_source, const GraphScriptFunction &p_function, int p_node, int p_port, const String &p_expression, GraphScriptChange &r_change, String &r_error) {
 	const int index = p_function.find_node(p_node);
 	if (index < 0 || p_port < 0 || p_port >= p_function.nodes[index].inputs.size()) {
@@ -637,6 +740,11 @@ bool GraphScriptEdit::plan_disconnect(const String &p_source, const GraphScriptF
 				break;
 			}
 		}
+	}
+	if (type.is_empty() && port.type_is_inferred) {
+		// `var x := a * 2.0` has the type of what is written there; another type would change
+		// the variable.
+		type = get_expression_type(p_source, port.range);
 	}
 	Vector<String> candidates;
 	const String typed = GraphScriptNodes::get_placeholder(type);

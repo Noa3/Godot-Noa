@@ -169,6 +169,8 @@ Zieht man einen Draht von einem Wert-Eingang (der noch keinen Draht hat) ins Lee
 - Variablen und Funktionen des Skripts, der Autoloads und von `class_name`-Skripten sowie Methoden und Eigenschaften der geerbten Engine-Klasse. Es erscheinen nur Einträge, deren Typ zum Eingang passt, Funktionen ohne Rückgabewert (`-> void`) nie.
 - **Custom Value...** fragt nach einem beliebigen Ausdruck. Er wird bei Bedarf in Klammern gesetzt, damit er in einem größeren Ausdruck seine Bedeutung behält.
 
+Welchen Typ der Eingang nimmt, steht im Code: bei `var x: int = ...` der geschriebene Typ, bei `var s := "t"` der Typ des Werts (Literale und Konstruktoren liest der Reader direkt, bei Ausdrücken wie `a * 2.0` fragt die Ansicht die Typanalyse). Ein anderer Typ würde die Variable verändern und taucht im Menü nicht auf. Variablen des Skripts ohne geschriebenen Typ (`var title := "abc"`) bekommen im Menü den Typ ihres Werts, wenn er klar ist. Nimmt man den Wert einer solchen Variable weg, setzt der Graph einen passenden Standardwert (`0.0` statt `0`).
+
 Es ist eine einzelne, vorher geprüfte Textänderung (`GraphScriptEdit::plan_set_input`, Strg+Z im Skript-Editor macht sie rückgängig). Ein Eingang, der im Code noch keinen Wert hat (`print()`), lässt sich so nicht füllen: dort zuerst etwas in den Code schreiben. Ein bloßer Klick auf den Eingang ohne Ziehen ändert nichts.
 
 ## Such-Popup als Hinzufügen-Menü

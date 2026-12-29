@@ -340,6 +340,44 @@ void GraphScriptNodes::read_functions(const String &p_source, const String &p_pr
 	}
 }
 
+namespace {
+
+// The type of `var x := value` when the value plainly says it: a literal, an array or
+// dictionary, a constructor such as Vector3(...) or `Label.new()`. Empty when it does not.
+String plain_type_of(const GDScriptParser::ExpressionNode *p_value) {
+	using GP = GDScriptParser;
+	if (!p_value) {
+		return String();
+	}
+	switch (p_value->type) {
+		case GP::Node::LITERAL: {
+			const Variant::Type type = static_cast<const GP::LiteralNode *>(p_value)->value.get_type();
+			if (type == Variant::BOOL || type == Variant::INT || type == Variant::FLOAT || type == Variant::STRING || type == Variant::STRING_NAME) {
+				return Variant::get_type_name(type);
+			}
+		} break;
+		case GP::Node::ARRAY:
+			return "Array";
+		case GP::Node::DICTIONARY:
+			return "Dictionary";
+		case GP::Node::CALL: {
+			const GP::CallNode *call = static_cast<const GP::CallNode *>(p_value);
+			if (call->callee && call->callee->type == GP::Node::IDENTIFIER) {
+				const String name = String(static_cast<const GP::IdentifierNode *>(call->callee)->name);
+				const Variant::Type type = Variant::get_type_by_name(name);
+				if (type != Variant::VARIANT_MAX && type != Variant::NIL) {
+					return name;
+				}
+			}
+		} break;
+		default:
+			break;
+	}
+	return String();
+}
+
+} // namespace
+
 void GraphScriptNodes::read_variables(const String &p_source, const String &p_prefix, const String &p_category, Vector<GraphScriptNodeEntry> &r_entries) {
 	GP parser;
 	parser.parse(p_source, "res://graph_script_nodes.gd", false);
@@ -357,7 +395,10 @@ void GraphScriptNodes::read_variables(const String &p_source, const String &p_pr
 		if (name.begins_with("_")) {
 			continue;
 		}
-		const String type = text_of(lines, m.variable->datatype_specifier);
+		String type = text_of(lines, m.variable->datatype_specifier);
+		if (type.is_empty() && m.variable->initializer) {
+			type = plain_type_of(m.variable->initializer);
+		}
 		GraphScriptNodeEntry entry;
 		entry.name = vformat(TTR("Set %s"), name);
 		entry.category = p_category;

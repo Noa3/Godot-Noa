@@ -743,10 +743,13 @@ public:
 				const bool is_const = p_node->type == GP::Node::CONSTANT;
 				const String name = String(var->identifier->name);
 				const int n = add_statement("Variable", (is_const ? "const " : "var ") + name, p_node);
-				const int in = add_input(n, "value");
+				const String declared_type = type_text(var->datatype_specifier);
+				// What the value must be: the written type, or for `:=` the type of the expression.
+				const bool infers = declared_type.is_empty() && var->infer_datatype;
+				const int in = add_input(n, "value", declared_type.is_empty() ? (infers ? inferred_type(var->initializer) : String()) : declared_type);
+				fn->nodes.write[n].inputs.write[in].type_is_inferred = infers;
 				feed(var->initializer, n, in);
 				add_output(n, "Next", String(), true);
-				const String declared_type = type_text(var->datatype_specifier);
 				const int out = add_output(n, name, declared_type.is_empty() ? inferred_type(var->initializer) : declared_type, false, true);
 				last_exec = PortRef{ n, 0 };
 				declare(var->identifier->name, PortRef{ n, out });

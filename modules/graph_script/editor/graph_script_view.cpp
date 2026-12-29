@@ -823,6 +823,9 @@ void GraphScriptView::_add_for_input(int p_node, int p_port) {
 	}
 	for (const GraphScriptNodeEntry &entry : candidates) {
 		GraphScriptNodeEntry made;
+		if (entry.category == "This Script" && entry.name == func->name) {
+			continue; // A function that calls itself with its own result is rarely meant.
+		}
 		if (GraphScriptNodes::make_value_entry(entry, in.type, made)) {
 			fitting.push_back(made);
 		}

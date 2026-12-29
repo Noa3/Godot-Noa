@@ -33,6 +33,7 @@
 
 #include "unity_animation_converter.h"
 #include "unity_import_report.h"
+#include "unity_package_scripts.h"
 #include "unity_project.h"
 
 #include "core/config/project_settings.h"
@@ -41,6 +42,8 @@
 #include "core/object/class_db.h"
 #include "scene/2d/audio_stream_player_2d.h"
 #include "scene/2d/camera_2d.h"
+#include "scene/2d/light_2d.h"
+#include "scene/2d/light_occluder_2d.h"
 #include "scene/2d/physics/collision_object_2d.h"
 #include "scene/2d/physics/physics_body_2d.h"
 #include "scene/2d/physics/rigid_body_2d.h"
@@ -56,6 +59,7 @@
 #include "scene/main/canvas_layer.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/bit_map.h"
+#include "scene/resources/gradient_texture.h"
 #include "scene/resources/image_texture.h"
 
 HashMap<String, String> Unity2DConverter::test_guid_paths;
@@ -747,6 +751,108 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 	return layer_node;
 }
 
+const UnityPackageScripts::Entry *package_script_of_doc(const UnityYAML::Document &p_doc) {
+	Variant script = p_doc.data.get("m_Script", Variant());
+	if (script.get_type() != Variant::DICTIONARY) {
+		return nullptr;
+	}
+	return UnityPackageScripts::find(String(Dictionary(script).get("guid", "")));
+}
+
+// The 2D light of Unity's Universal render pipeline (Light2D script) as a Godot 2D light: a radial texture of the outer radius for
+// point lights, a DirectionalLight2D for global lights. Shape lights are approximated by a point light over their extent.
+Node2D *_make_light_2d(Ctx &p_ctx, const UnityYAML::Document &p_doc, const String &p_object) {
+	const Dictionary &d = p_doc.data;
+	const int type = (int)UnityYAML::to_int(d.get("m_LightType", 3), 3); // 0 Parametric, 1 Freeform, 2 Sprite, 3 Point, 4 Global.
+	const Color color = UnityYAML::to_color(d.get("m_Color", Variant()));
+	const real_t intensity = UnityYAML::to_float(d.get("m_Intensity", 1.0), 1.0);
+	const bool shadows = UnityYAML::to_float(d.get("m_ShadowIntensity", 0.0), 0.0) > 0.0 && UnityYAML::to_int(d.get("m_ShadowsEnabled", d.get("m_ShadowIntensityEnabled", 0)), 0) != 0;
+	Node2D *result = nullptr;
+	if (type == 4) {
+		DirectionalLight2D *dl = memnew(DirectionalLight2D);
+		dl->set_color(color);
+		dl->set_energy(intensity);
+		dl->set_shadow_enabled(shadows);
+		result = dl;
+		UnityImportReport::count("converted:Light2D (Global) -> DirectionalLight2D");
+	} else {
+		real_t outer = UnityYAML::to_float(d.get("m_PointLightOuterRadius", 1.0), 1.0);
+		real_t inner = UnityYAML::to_float(d.get("m_PointLightInnerRadius", 0.0), 0.0);
+		if (type != 3) {
+			// Shape lights: the extent of the shape path plus the falloff.
+			real_t extent = 0;
+			Variant path = d.get("m_ShapePath", Variant());
+			if (path.get_type() == Variant::ARRAY) {
+				Array arr = path;
+				for (int i = 0; i < arr.size(); i++) {
+					const Vector3 pt = UnityYAML::to_vector3(arr[i]);
+					extent = MAX(extent, Vector2(pt.x, pt.y).length());
+				}
+			}
+			outer = extent + UnityYAML::to_float(d.get("m_ShapeLightFalloffSize", 0.5), 0.5);
+			inner = 0;
+			p_ctx.host->warn("Light2D '" + p_object + "' is a shape light; it is approximated by a point light over its extent.");
+		}
+		outer = MAX(outer, 0.01);
+		PointLight2D *pl = memnew(PointLight2D);
+		Ref<Gradient> grad;
+		grad.instantiate();
+		grad->set_offsets({ CLAMP(inner / outer, 0.0, 0.99), 1.0 });
+		grad->set_colors({ Color(1, 1, 1, 1), Color(0, 0, 0, 1) });
+		Ref<GradientTexture2D> tex;
+		tex.instantiate();
+		tex->set_gradient(grad);
+		tex->set_fill(GradientTexture2D::FILL_RADIAL);
+		tex->set_fill_from(Vector2(0.5, 0.5));
+		tex->set_fill_to(Vector2(1.0, 0.5));
+		tex->set_width(256);
+		tex->set_height(256);
+		pl->set_texture(tex);
+		pl->set_texture_scale(outer * Unity2DConverter::PIXELS_PER_UNIT / 128.0);
+		pl->set_color(color);
+		pl->set_energy(intensity);
+		pl->set_shadow_enabled(shadows);
+		const real_t cone = UnityYAML::to_float(d.get("m_PointLightOuterAngle", 360.0), 360.0);
+		if (type == 3 && cone < 359.0) {
+			p_ctx.host->warn("Light2D '" + p_object + "' has an outer angle of " + String::num(cone) + "; it lights all around.");
+		}
+		result = pl;
+		UnityImportReport::count(type == 3 ? "converted:Light2D (Point) -> PointLight2D" : "converted:Light2D (shape light, approximated) -> PointLight2D");
+	}
+	result->set_name("Light2D");
+	if (UnityYAML::to_int(d.get("m_Enabled", 1), 1) == 0) {
+		result->set_visible(false);
+	}
+	return result;
+}
+
+// ShadowCaster2D: the shape path becomes a LightOccluder2D polygon.
+Node2D *_make_shadow_caster_2d(Ctx &p_ctx, const UnityYAML::Document &p_doc, const String &p_object) {
+	const Dictionary &d = p_doc.data;
+	PackedVector2Array poly;
+	Variant path = d.get("m_ShapePath", Variant());
+	if (path.get_type() == Variant::ARRAY) {
+		Array arr = path;
+		for (int i = 0; i < arr.size(); i++) {
+			const Vector3 pt = UnityYAML::to_vector3(arr[i]);
+			poly.push_back(Vector2(pt.x, -pt.y) * Unity2DConverter::PIXELS_PER_UNIT);
+		}
+	}
+	if (poly.size() < 3) {
+		p_ctx.host->warn("ShadowCaster2D on '" + p_object + "' has no shape path (it follows the renderer outline in Unity); skipped.");
+		UnityImportReport::count("component:ShadowCaster2D without a shape path");
+		return nullptr;
+	}
+	LightOccluder2D *occ = memnew(LightOccluder2D);
+	Ref<OccluderPolygon2D> shape;
+	shape.instantiate();
+	shape->set_polygon(poly);
+	occ->set_occluder_polygon(shape);
+	occ->set_name("ShadowCaster2D");
+	UnityImportReport::count("converted:ShadowCaster2D -> LightOccluder2D");
+	return occ;
+}
+
 Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, const Transform2D &p_parent_bake, int p_depth, Node2D *p_body_ancestor) {
 	if (Object::cast_to<CollisionShape3D>(p_node) || Object::cast_to<Light3D>(p_node) || p_node->is_class("LightmapGI") || p_node->is_class("LightmapProbe")) {
 		UnityImportReport::count(vformat("component:%s in a 2D scene", p_node->get_class()));
@@ -771,6 +877,8 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	const UnityYAML::Document *animator = nullptr;
 	bool composite = false;
 	Vector<const UnityYAML::Document *> sprites;
+	Vector<const UnityYAML::Document *> light_docs;
+	Vector<const UnityYAML::Document *> caster_docs;
 	Vector<const UnityYAML::Document *> joint_docs;
 	int64_t body_file_id = 0;
 	for (int i = 0; i < docs.size(); i++) {
@@ -795,6 +903,12 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 			sprites.push_back(d);
 		} else if (d->type_name == "Animator") {
 			animator = d;
+		} else if (const UnityPackageScripts::Entry *known = package_script_of_doc(*d)) {
+			if (String(known->name) == "Light2D") {
+				light_docs.push_back(d);
+			} else if (String(known->name) == "ShadowCaster2D") {
+				caster_docs.push_back(d);
+			}
 		}
 	}
 	if (grid) {
@@ -898,6 +1012,15 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	}
 	for (const UnityYAML::Document *d : sprites) {
 		go->add_child(_make_sprite(p_ctx, *d), true);
+	}
+	for (const UnityYAML::Document *d : light_docs) {
+		go->add_child(_make_light_2d(p_ctx, *d, String(p_node->get_name())), true);
+	}
+	for (const UnityYAML::Document *d : caster_docs) {
+		Node2D *occ = _make_shadow_caster_2d(p_ctx, *d, String(p_node->get_name()));
+		if (occ) {
+			go->add_child(occ, true);
+		}
 	}
 	if (tilemap) {
 		Node2D *tm = _make_tilemap(p_ctx, *tilemap, tm_renderer, tm_collider, composite, p_grid_cell, (int)UnityYAML::to_int(p_node->get_meta("_unity_layer", 0)));

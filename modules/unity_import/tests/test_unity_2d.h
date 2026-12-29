@@ -42,6 +42,8 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "scene/2d/camera_2d.h"
+#include "scene/2d/light_2d.h"
+#include "scene/2d/light_occluder_2d.h"
 #include "scene/2d/physics/collision_shape_2d.h"
 #include "scene/2d/physics/joints/damped_spring_joint_2d.h"
 #include "scene/2d/physics/joints/groove_joint_2d.h"
@@ -312,6 +314,37 @@ TEST_CASE("[SceneTree][Unity2D] Sliced sprite becomes a NinePatchRect") {
 	CHECK(np->get_size().is_equal_approx(Vector2(128, 64)));
 	CHECK(np->get_scale().is_equal_approx(Vector2(3.125, 3.125)));
 	CHECK(np->get_position().is_equal_approx(Vector2(-100, -50)));
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D] URP Light2D and ShadowCaster2D become a point light and an occluder") {
+	prepare_sprite_sheet();
+	const String l2d = "073797afb82c5a1438f328866b10b3f0";
+	const String caster = "7db70e0ea77f5ac47a8f4565a9406397";
+	write_text("user://unity2d_test/Lit.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Lamp", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n  - component: {fileID: 14}\n") +
+					transform_doc(11, 10, "{x: 2, y: 1, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n"
+					"--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " +
+					l2d + ", type: 3}\n  m_LightType: 3\n  m_Color: {r: 1, g: 0.5, b: 0.25, a: 1}\n  m_Intensity: 1.5\n  m_PointLightInnerRadius: 1\n  m_PointLightOuterRadius: 4\n"
+						  "--- !u!114 &14\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " +
+					caster + ", type: 3}\n  m_ShapePath:\n  - {x: -1, y: -1, z: 0}\n  - {x: 1, y: -1, z: 0}\n  - {x: 1, y: 1, z: 0}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Lit.unity", warnings);
+	REQUIRE(root != nullptr);
+	PointLight2D *light = Object::cast_to<PointLight2D>(root->find_child("Light2D", true, false));
+	REQUIRE(light != nullptr);
+	CHECK(light->get_energy() == doctest::Approx(1.5));
+	CHECK(light->get_color().is_equal_approx(Color(1, 0.5, 0.25)));
+	// Outer radius 4 units = 400 pixels; the texture is 256 wide, so its radius of 128 pixels is scaled by 3.125.
+	CHECK(light->get_texture_scale() == doctest::Approx(3.125));
+	LightOccluder2D *occ = Object::cast_to<LightOccluder2D>(root->find_child("ShadowCaster2D", true, false));
+	REQUIRE(occ != nullptr);
+	REQUIRE(occ->get_occluder_polygon().is_valid());
+	CHECK(occ->get_occluder_polygon()->get_polygon().size() == 3);
+	CHECK(occ->get_occluder_polygon()->get_polygon()[0].is_equal_approx(Vector2(-100, 100)));
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 }

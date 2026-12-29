@@ -264,7 +264,7 @@ TEST_CASE("[SceneTree][UnityUGUI] Scripts of Unity's own packages are named, not
 			header + TestUnity2D::go_doc(10, "Rig", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n  - component: {fileID: 14}\n") +
 					TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
 					"--- !u!114 &12\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 72ece51f2901e7445ab60da3685d6b5f, type: 3}\n  m_DefaultBlend: 1\n"
-					"--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 073797afb82c5a1438f328866b10b3f0, type: 3}\n  m_Intensity: 2\n"
+					"--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}\n  m_UsePipelineSettings: 1\n"
 					"--- !u!114 &14\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 0000000000000000000000000000aaaa, type: 3}\n  speed: 1\n");
 	UnityImportReport::begin_file("res://Level.unity");
 	Vector<String> warnings;
@@ -273,7 +273,7 @@ TEST_CASE("[SceneTree][UnityUGUI] Scripts of Unity's own packages are named, not
 	REQUIRE(root != nullptr);
 	const String md = UnityImportReport::build_markdown(true);
 	CHECK(md.contains("package script com.unity.cinemachine CinemachineBrain (not converted)"));
-	CHECK(md.contains("package script com.unity.render-pipelines.universal Light2D"));
+	CHECK(md.contains("package script com.unity.render-pipelines.universal UniversalAdditionalLightData"));
 	memdelete(root);
 	UnityImportReport::reset_for_tests();
 }

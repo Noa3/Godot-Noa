@@ -848,6 +848,16 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 			// A script of one of Unity's packages: it has no file in the project, and it is not a missing script.
 			const UnityPackageScripts::Entry *known = UnityUGUIConverter::package_script_of(c->data);
 			if (known) {
+				const String known_name = known->name;
+				if (known_name == "Light2D" || known_name == "ShadowCaster2D") {
+					// Handed to the 2D conversion, which turns them into PointLight2D and LightOccluder2D.
+					if (!r_primary) {
+						r_primary = memnew(Node3D);
+						r_primary->set_name(p_name);
+					}
+					Unity2DConverter::stash(r_primary, *c, (int)UnityYAML::to_int(p_go.data.get("m_Layer", 0)));
+					continue;
+				}
 				UnityImportReport::count(String("script:package script ") + known->package + " " + known->name + " (not converted)");
 				continue;
 			}

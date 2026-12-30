@@ -439,6 +439,11 @@ the back resonance: in "a" it leads the front one by 18 dB or more, in the open 
 made-up ones). `european` found 160 of 178 voiced frames of an open "e" (the rest read as "o"), and "a", "i", "o" and the close "e" came out as
 with `japanese`. The vowels "ö" and "ü" of German are not among the five and map to whichever shape is closest.
 
+In the Studio: the **Voice** box in the Test step (0.23.0, `editor/voice_box.gd`). *Open a voice (WAV)* loads a sound, *Find the vowels* runs the
+detector in the background (progress bar; language of the vowels: German/English/French or Japanese), *Speak the voice* plays it through the
+figure on screen (with the vowels once found, else with the loudness), *Save the vowel file* writes `voice.vowels.json` beside the sound, which a
+game's speaker finds without setup. A vowel file beside a voice is read when the voice is opened; an unusable one is ignored. `tests/run_voice_box.gd`, 29 checks.
+
 Cost: about 6-11 ms of script time per frame (50 frames per second by default, so about 0.4 s of work per second of sound;
 `fps` can be lowered). Tested (`tests/run_vowels.gd`) with made-up voices (a pulse train through formant filters, pitches
 100-260 Hz, 16/44.1/48 kHz): every vowel is found in at least 90 % of its frames; silence, noise, a tone and a voice under the noise gate give

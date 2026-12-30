@@ -75,6 +75,7 @@ var _centre: VBoxContainer # the figure with the motion timeline below it
 var _next_btns: Array[Button] = []
 var _life_checks := {} # "blink" | "breath" | "idle" | "mouse" -> CheckBox
 var _speak_btn: Button
+var voice_box: PuppeteerVoiceBox
 var _speaker: PuppeteerSpeaker
 var _layers_hint: Label
 
@@ -241,6 +242,10 @@ func _init() -> void:
 	_speaker.name = "SamplePlayer"
 	_speaker.figure = view.figure
 	add_child(_speaker)
+	voice_box.speaker = _speaker
+	voice_box.prepare = func() -> void:
+		_speaker.figure = view.figure
+		view.figure.preview_life = true
 
 	_status = Label.new()
 	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -508,6 +513,10 @@ func _make_life_box(box: VBoxContainer) -> void:
 		box.add_child(c)
 	_speak_btn = _button("Speak a sample", "Plays a short made-up sound and moves the mouth with it, as a figure does that speaks in a game", _on_speak, "Play")
 	box.add_child(_speak_btn)
+	voice_box = PuppeteerVoiceBox.new()
+	voice_box.status = _set_status
+	voice_box.set_accent(_accent())
+	box.add_child(voice_box)
 
 
 ## Starts or stops the life behaviors of the figure on screen: they run only while the Test step is shown, and the figure goes
@@ -1079,6 +1088,7 @@ func _refresh_buttons() -> void:
 		for b in _next_btns:
 			b.disabled = not has
 		_speak_btn.disabled = not has
+		voice_box.set_enabled(has)
 	_undo_btn.tooltip_text = "Undo: %s" % document.get_undo_name() if has and document.can_undo() else "Nothing to undo"
 	_save_btn.text = "Save*" if has and document.is_dirty() else "Save"
 

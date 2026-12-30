@@ -448,6 +448,15 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
 				force_clear_render_target = true;
 			}
 		}
+		if (!scenario_draw_canvas_bg && RSG::scene->is_camera(p_viewport->camera)) {
+			// The environment of the camera replaces the one of the scenario. If it uses the canvas as background, the scene renderer
+			// copies the render target too, but the canvas is not drawn first for it (only the scenario's environment does that),
+			// so the target has to be cleared or the copy shows whatever was left in it.
+			const RID camera_environment = RSG::scene->camera_get_environment(p_viewport->camera);
+			if (RSG::scene->is_environment(camera_environment) && RSG::scene->environment_get_background(camera_environment) == RSE::ENV_BG_CANVAS) {
+				force_clear_render_target = true;
+			}
+		}
 
 		p_viewport->window_output_max_value = 1.0;
 #ifdef RD_ENABLED

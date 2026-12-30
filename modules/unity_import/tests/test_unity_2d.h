@@ -610,4 +610,28 @@ TEST_CASE("[SceneTree][Unity2D] The 2D layer collision matrix becomes collision 
 	UnityPhysicsConverter::reset_layer_matrices();
 }
 
+TEST_CASE("[SceneTree][Unity2D] A prefab instance that overrides the layer changes the collision layer of its body") {
+	DirAccess::make_dir_recursive_absolute("user://unity2d_layerover");
+	UnityProject::test_paths["pppp"] = "user://unity2d_layerover/Body.prefab";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	write_text("user://unity2d_layerover/Body.prefab",
+			header + go_doc(100, "Crate", "  - component: {fileID: 101}\n  - component: {fileID: 103}\n  - component: {fileID: 104}\n") +
+					transform_doc(101, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!50 &103\nRigidbody2D:\n  m_GameObject: {fileID: 100}\n  m_BodyType: 0\n  m_Mass: 1\n"
+					"--- !u!61 &104\nBoxCollider2D:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_IsTrigger: 0\n  m_Size: {x: 1, y: 1}\n  m_Offset: {x: 0, y: 0}\n");
+	write_text("user://unity2d_layerover/Level.unity",
+			header +
+					"--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n"
+					"    - target: {fileID: 100, guid: pppp, type: 3}\n      propertyPath: m_Layer\n      value: 5\n      objectReference: {fileID: 0}\n"
+					"    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_layerover/Level.unity", warnings);
+	REQUIRE(root != nullptr);
+	RigidBody2D *body = Object::cast_to<RigidBody2D>(root->find_child("Crate", true, false));
+	REQUIRE(body != nullptr);
+	CHECK(body->get_collision_layer() == (1u << 5));
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
 } // namespace TestUnity2D

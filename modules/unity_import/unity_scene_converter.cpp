@@ -48,10 +48,12 @@
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
+#include "scene/2d/physics/collision_object_2d.h"
 #include "scene/3d/audio_stream_player_3d.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/light_3d.h"
 #include "scene/3d/mesh_instance_3d.h"
+#include "scene/3d/physics/collision_object_3d.h"
 #include "scene/3d/physics/rigid_body_3d.h"
 #include "scene/3d/physics/static_body_3d.h"
 #include "scene/3d/skeleton_3d.h"
@@ -2371,7 +2373,36 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 				node->add_to_group(String(value), true);
 			}
 		} else if (prop == "m_Layer") {
-			node->set_meta("unity_layer", UnityYAML::to_int(value));
+			const int layer = UnityYAML::to_int(value);
+			node->set_meta("unity_layer", layer);
+			if (node->has_meta("_unity_layer")) {
+				node->set_meta("_unity_layer", layer); // Not converted to 2D bodies yet: they are made with this layer.
+			}
+			// The bodies and areas of this object follow the new layer (and the collision matrix row of it).
+			Vector<Node *> bodies;
+			bodies.push_back(node);
+			for (int i = 0; i < node->get_child_count(); i++) {
+				if (!node->get_child(i)->has_meta("unity_go")) {
+					bodies.push_back(node->get_child(i));
+				}
+			}
+			for (Node *b : bodies) {
+				if (CollisionObject3D *co = Object::cast_to<CollisionObject3D>(b)) {
+					if (co->get_collision_layer() != 0) {
+						co->set_collision_layer(UnityPhysicsConverter::layer_bit(layer));
+					}
+					if (co->get_collision_mask() != 0) {
+						co->set_collision_mask(UnityPhysicsConverter::collision_mask(layer, false));
+					}
+				} else if (CollisionObject2D *co2 = Object::cast_to<CollisionObject2D>(b)) {
+					if (co2->get_collision_layer() != 0) {
+						co2->set_collision_layer(UnityPhysicsConverter::layer_bit(layer));
+					}
+					if (co2->get_collision_mask() != 0) {
+						co2->set_collision_mask(UnityPhysicsConverter::collision_mask(layer, true));
+					}
+				}
+			}
 		} else if (prop == "m_IsActive") {
 			const bool active = UnityYAML::to_int(value, 1) != 0;
 			node->set_visible(active);

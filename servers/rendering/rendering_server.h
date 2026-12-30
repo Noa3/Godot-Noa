@@ -355,6 +355,7 @@ public:
 	virtual void shadow_atlas_set_quadrant_subdivision(RID p_atlas, int p_quadrant, int p_subdivision) = 0;
 
 	virtual void directional_shadow_atlas_set_size(int p_size, bool p_16_bits = true) = 0;
+	virtual void directional_shadow_set_max_distance_cap(float p_distance) = 0;
 
 	virtual void positional_soft_shadow_filter_set_quality(RSE::ShadowQuality p_quality) = 0;
 	virtual void directional_soft_shadow_filter_set_quality(RSE::ShadowQuality p_quality) = 0;

@@ -2617,6 +2617,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("positional_soft_shadow_filter_set_quality", "quality"), &RenderingServer::positional_soft_shadow_filter_set_quality);
 	ClassDB::bind_method(D_METHOD("directional_soft_shadow_filter_set_quality", "quality"), &RenderingServer::directional_soft_shadow_filter_set_quality);
 	ClassDB::bind_method(D_METHOD("directional_shadow_atlas_set_size", "size", "is_16bits"), &RenderingServer::directional_shadow_atlas_set_size);
+	ClassDB::bind_method(D_METHOD("directional_shadow_set_max_distance_cap", "distance"), &RenderingServer::directional_shadow_set_max_distance_cap);
 
 	BIND_ENUM_CONSTANT(RSE::SHADOW_QUALITY_HARD);
 	BIND_ENUM_CONSTANT(RSE::SHADOW_QUALITY_SOFT_VERY_LOW);

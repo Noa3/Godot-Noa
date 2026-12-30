@@ -54,6 +54,26 @@ The same judgement replaces the missing GPU time in `DynamicResolution` (the sca
 
 `tools/godot-noa/bench/frame_cost/run.py --godot <editor or template> --only levels --levels low,medium,high,ultra,auto --scenes outdoor,indoor --method forward_plus --res 1920x1080 --gpu-index <n>` runs the frame cost test once per level and writes `levels.md` (GPU and wall time, per pass). Run it per renderer (`--method forward_plus`, `--method mobile`) on the weak GPU and on a strong one. The line `FRAMECOST level ...` in the output shows what `auto` chose and why. The result decides where the limits above move and which effect to make cheaper next. To see what is left to save inside a level, run the ablation at that level: `--only ablation --ablate-level low --ablate shadows,sky,taa,fog` (the wall time still works when the driver reports no GPU timestamps; the frame cost table then shows `n/a` for the GPU columns).
 
+## What is left to save inside Low
+
+Measured on the weak iGPU (AMD, 2 compute units) of the 7950X3D, level Low, outdoor scene, 1500 objects, 1080p, wall time per frame in milliseconds (average, noise 0.1 to 0.2; no GPU timestamps on that driver). `run.py --only variants --level low` produced it.
+
+| Variant | Forward+ stand | Forward+ turn | Mobile stand | Mobile turn |
+|---|---|---|---|---|
+| Low as it was | 12.94 | 12.29 | 8.24 | 7.54 |
+| 2 sun cascades | 12.54 | 12.16 | 8.26 | 7.45 |
+| 1 sun cascade | 12.68 | 12.27 | 8.48 | 7.57 |
+| sun shadows to 100 m | 12.06 | 11.80 | 7.77 | 7.07 |
+| sun shadows to 50 m | 11.86 | 11.66 | 7.52 | 7.00 |
+| sun shadow map 1024 | 12.45 | 12.00 | 8.25 | 7.39 |
+| 2 cascades and 100 m | 11.99 | 11.70 | 7.68 | 7.07 |
+| sky radiance 64 | 12.46 | 11.99 | 8.32 | 7.60 |
+| sky radiance 32 | 12.55 | 11.92 | 8.32 | 7.64 |
+| plain panorama sky | 12.80 | 12.17 | 8.15 | 7.52 |
+| incremental sky | 12.70 | 12.23 | 8.22 | 7.54 |
+
+Only the shadow distance saves more than 0.3 ms in all four cases (0.5 to 0.9 ms), so only that is built: the Low level caps the sun's shadow distance at 100 m (`RenderQuality.shadow_distance_cap`, `RenderingServer.directional_shadow_set_max_distance_cap`). A light with a shorter distance keeps its own, the shadow fades out at the end of the shortened distance as usual, perspective cameras only, and a script can change or clear the cap after setting the level (`shadow_distance_cap = 0`). Every other level and Custom set it to 0, and nothing changes where no level is applied. Fewer cascades, a smaller map, a smaller sky radiance and a plain sky are not worth a visible change. The cached far cascades idea (#187) is not pursued.
+
 ## Not done
 
 - Measurements on integrated graphics and phones (see above).

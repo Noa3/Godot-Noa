@@ -314,8 +314,13 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 	}
 
 	// 2. Cache key: profile + platform + arch + target + engine version.
+	// The child SCons process inherits the editor environment and core/SCsub compiles an encryption key from it
+	// into the template. Mix a hash of that key into the cache key (only when one is set, so existing caches stay
+	// valid) so a template built with another key is not reused. Never use the key itself.
+	const String env_key = OS::get_singleton()->has_environment("SCRIPT_AES256_ENCRYPTION_KEY") ? OS::get_singleton()->get_environment("SCRIPT_AES256_ENCRYPTION_KEY") : OS::get_singleton()->get_environment("GODOT_SCRIPT_ENCRYPTION_KEY");
+	const String env_key_hash = env_key.is_empty() ? String() : env_key.sha256_text();
 	const String profile_text = FileAccess::get_file_as_string(profile_path);
-	const String key = (profile_text + platform + arch + target + String(GODOT_VERSION_FULL_CONFIG) + String(GODOT_VERSION_HASH)).md5_text().substr(0, 16);
+	const String key = (profile_text + platform + arch + target + String(GODOT_VERSION_FULL_CONFIG) + String(GODOT_VERSION_HASH) + env_key_hash).md5_text().substr(0, 16);
 	const String out_dir = cache_root.path_join(key);
 	const String cached_marker = out_dir.path_join("template_path.txt");
 	if (FileAccess::exists(cached_marker)) {

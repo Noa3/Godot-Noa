@@ -35,6 +35,10 @@ Export-Dialog (Reiter "Encryption"). Erzeugt einen zufälligen 256-Bit-Schlüsse
 (`CryptoCore::generate_random`), aktiviert "Encrypt Exported PCK" und auf
 Windows/Linux zusätzlich die neue Export-Option
 `binary_format/auto_protect_script_key` (Standard: **aus**).
+Hat das Preset schon einen Schlüssel, fragt der Button vor dem Ersetzen nach
+(Standard: Abbrechen), weil der alte Schlüssel danach nicht wiederherstellbar ist
+und ausgelieferte Builds sowie Patch-Packs ihn brauchen. Den Schlüssel außerhalb
+des Projektordners sichern (Passwortmanager / CI-Secret `GODOT_SCRIPT_ENCRYPTION_KEY`).
 
 Grenzen:
 - Nur Windows und Linux/BSD (gemeinsame `EditorExportPlatformPC`-Basis).

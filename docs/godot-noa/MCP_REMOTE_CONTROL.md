@@ -9,3 +9,7 @@ Applies to the editor (`module justamcp`, `module remote_control`). Exported gam
 - Related flags: `--enable-remote-control`, `--remote-control-port=<port>`, `--remote-control-token=<token>`.
 - If the MCP server (justamcp) opened the shared HTTP listener first, remote_control reuses that socket. `get_status()` reports the address the socket is really bound to, and a warning names the difference when the configured address was another one.
 - Exported games keep reading the address from the project settings (they also need `blazium/remote_control/allow_runtime`).
+
+## remote_control_run_headless_script
+
+Runs a script in a separate full engine process with the rights of the editor. It is code execution, not a sandbox (the source filter only catches mistakes). It is therefore treated like the eval tools: it needs `blazium/justamcp/allow_eval=true` and is switched off by default (`blazium/justamcp/tools/remote_control_tools/blazium_remote_control_run_headless_script`).

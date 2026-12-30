@@ -1197,7 +1197,11 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 					} else if (group_id != 0) {
 						// Say which step failed: the mixer file, its conversion, or the group inside it.
 						if (mixer_path.is_empty()) {
-							UnityImportReport::count("warning:Audio source: the mixer file of its group was not found in the project (plays on Master)");
+							if (_ref_guid(output_group).is_empty()) {
+								UnityImportReport::count("warning:Audio source: its mixer group reference has no file guid (plays on Master)");
+							} else {
+								UnityImportReport::count("warning:Audio source: the mixer file of its group was not found in the project (plays on Master)");
+							}
 						} else if (!UnityAudioMixer::has_mixer(mixer_path)) {
 							UnityImportReport::count("warning:Audio source: the mixer file of its group could not be converted (plays on Master)");
 						} else {

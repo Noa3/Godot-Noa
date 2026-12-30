@@ -193,6 +193,11 @@ namespace UnityEngine
             if (typeof(Texture).IsAssignableFrom(t)) return res is Godot.Texture2D tt ? new Texture2D { native = tt, name = name } : null;
             if (t == typeof(AudioClip)) return res is Godot.AudioStream a ? new AudioClip { native = a, name = name } : null;
             if (t == typeof(Material)) return res is Godot.Material m ? new Material { native = m, name = name } : null;
+            if (t == typeof(UnityEngine.Audio.AudioMixerGroup))
+            {
+                // A group of a mixer file: the group's bus is set on the converted audio sources already; the reference only needs to be non-null.
+                return new UnityEngine.Audio.AudioMixerGroup { name = name };
+            }
             if (t == typeof(UnityEngine.Audio.AudioMixer) || path.EndsWith(".mixer"))
             {
                 // A Unity mixer: exposed parameters (SetFloat) reach the bus of the converted layout.

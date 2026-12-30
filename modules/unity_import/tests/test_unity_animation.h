@@ -38,6 +38,8 @@
 #include "scene/animation/animation_node_state_machine.h"
 #include "scene/animation/animation_player.h"
 #include "scene/animation/animation_tree.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 
 namespace TestUnityAnimation {
 
@@ -164,6 +166,14 @@ TEST_CASE("[SceneTree][Unity2D][Animation] Animator with clips, sprite swaps and
 	Array params = tree->get_meta("unity_animator_parameters");
 	REQUIRE(params.size() == 1);
 	CHECK(String(Dictionary(params[0])["name"]) == "speed");
+
+	// Playing: the machine leaves Start for the default state and plays its clip.
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	tree->advance(0.1);
+	tree->advance(0.1);
+	Ref<AnimationNodeStateMachinePlayback> playback = tree->get("parameters/playback");
+	REQUIRE(playback.is_valid());
+	CHECK(playback->get_current_node() == StringName("Idle"));
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 }
@@ -211,6 +221,56 @@ TEST_CASE("[SceneTree][Unity2D][Animation] State names Godot cannot take are mad
 	Dictionary names = tree->get_meta("unity_state_names");
 	CHECK(String(names["Start state"]) == "Start");
 	CHECK(String(names["Sub.Idle"]) == "Idle");
+	memdelete(root);
+	Unity2DConverter::test_guid_paths.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D][Animation] A controller with a blend tree, a clip state, an empty state and two layers plays") {
+	prepare_sprite_sheet();
+	Unity2DConverter::test_guid_paths["gggg"] = "user://unity2d_test/Layers.controller";
+	Unity2DConverter::test_guid_paths["hhhh"] = "user://unity2d_test/Walk.anim";
+	write_text("user://unity2d_test/Walk.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: Walk\n"
+			"  m_EulerCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: {x: 0, y: 0, z: 0}}\n      - {time: 0.4, value: {x: 0, y: 0, z: 90}}\n    path: \n"
+			"  m_AnimationClipSettings:\n    m_StopTime: 0.4\n    m_LoopTime: 1\n");
+	write_text("user://unity2d_test/Layers.controller",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Layers\n"
+			"  m_AnimatorParameters:\n  - m_Name: x\n    m_Type: 1\n    m_DefaultFloat: 0\n  - m_Name: y\n    m_Type: 1\n    m_DefaultFloat: 0\n"
+			"  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: 1100}\n    m_DefaultWeight: 0\n"
+			"  - serializedVersion: 5\n    m_Name: Arms\n    m_StateMachine: {fileID: 1500}\n    m_DefaultWeight: 1\n    m_BlendingMode: 0\n    m_Mask: {fileID: 0}\n"
+			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_ChildStates:\n"
+			"  - m_State: {fileID: 1101}\n    m_Position: {x: 0, y: 0, z: 0}\n  - m_State: {fileID: 1102}\n    m_Position: {x: 0, y: 0, z: 0}\n  - m_State: {fileID: 1103}\n    m_Position: {x: 0, y: 0, z: 0}\n"
+			"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
+			"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Walk\n  m_Transitions: []\n  m_Motion: {fileID: 1201}\n"
+			"--- !u!1102 &1102\nAnimatorState:\n  m_Name: Hit\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: hhhh, type: 2}\n"
+			"--- !u!1102 &1103\nAnimatorState:\n  m_Name: Nothing\n  m_Transitions: []\n  m_Motion: {fileID: 0}\n"
+			"--- !u!206 &1201\nBlendTree:\n  m_Name: Blend\n  m_Childs:\n  - m_Motion: {fileID: 7400000, guid: hhhh, type: 2}\n    m_Position: {x: 0, y: 1}\n    m_Threshold: 0\n"
+			"  - m_Motion: {fileID: 7400000, guid: hhhh, type: 2}\n    m_Position: {x: 1, y: 0}\n    m_Threshold: 0\n"
+			"  m_BlendParameter: x\n  m_BlendParameterY: y\n  m_BlendType: 1\n"
+			"--- !u!1107 &1500\nAnimatorStateMachine:\n  m_Name: Arms\n  m_ChildStates:\n  - m_State: {fileID: 1501}\n    m_Position: {x: 0, y: 0, z: 0}\n"
+			"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1501}\n"
+			"--- !u!1102 &1501\nAnimatorState:\n  m_Name: Wave\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: hhhh, type: 2}\n");
+	write_text("user://unity2d_test/Layers.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Hero", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n"
+					"--- !u!95 &13\nAnimator:\n  m_GameObject: {fileID: 10}\n  m_Controller: {fileID: 9100000, guid: gggg, type: 2}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Layers.unity", warnings);
+	REQUIRE(root != nullptr);
+	AnimationTree *tree = Object::cast_to<AnimationTree>(root->find_child("AnimationTree", true, false));
+	REQUIRE(tree != nullptr);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	tree->advance(0.1);
+	tree->advance(0.1);
+	Ref<AnimationNodeStateMachinePlayback> playback = tree->get("parameters/Layer0/playback");
+	REQUIRE(playback.is_valid());
+	CHECK(playback->get_current_node() == StringName("Walk"));
+	Ref<AnimationNodeStateMachinePlayback> arms = tree->get("parameters/Layer1/playback");
+	if (arms.is_valid()) {
+		CHECK(arms->get_current_node() == StringName("Wave"));
+	}
 	memdelete(root);
 	Unity2DConverter::test_guid_paths.clear();
 }

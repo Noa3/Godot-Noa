@@ -544,6 +544,8 @@ struct ControllerBuilder {
 	HashMap<int64_t, StringName> machine_entry; // Sub state machine file id to its default state.
 	HashMap<int64_t, int64_t> machine_default;
 	Vector<StringName> all_states;
+	int total_states = 0; // Over all layers (all_states is per layer).
+	int states_without_motion = 0;
 	HashMap<StringName, real_t> state_length;
 	Dictionary blend_parameters;
 	LocalVector<UnityYAML::Document> mask_docs;
@@ -643,7 +645,7 @@ struct ControllerBuilder {
 				lo = i == 0 ? th : MIN(lo, th);
 				hi = i == 0 ? th : MAX(hi, th);
 				Ref<AnimationNodeAnimation> n = clip_node(c.get("m_Motion", Variant()));
-				bs->add_blend_point(n, th);
+				bs->add_blend_point(n, th, -1, StringName(vformat("point_%d", i)));
 			}
 			if (children.size() > 0 && hi > lo) {
 				bs->set_min_space(lo);
@@ -665,7 +667,7 @@ struct ControllerBuilder {
 					lo = lo.min(pos);
 					hi = hi.max(pos);
 				}
-				bs->add_blend_point(clip_node(c.get("m_Motion", Variant())), pos);
+				bs->add_blend_point(clip_node(c.get("m_Motion", Variant())), pos, -1, StringName(vformat("point_%d", i)));
 			}
 			if (children.size() > 0 && hi.x > lo.x && hi.y > lo.y) {
 				bs->set_min_space(lo);
@@ -835,9 +837,13 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 				}
 				b.state_names[st->file_id] = StringName(name);
 				b.all_states.push_back(StringName(name));
+				b.total_states++;
 				real_t length = 0;
 				Ref<AnimationRootNode> node = b.motion_node(st->data.get("m_Motion", Variant()), name, length);
 				b.state_length[StringName(name)] = length;
+				if (node.is_null()) {
+					b.states_without_motion++;
+				}
 				if (!Math::is_equal_approx(UnityYAML::to_float(st->data.get("m_Speed", 1.0), 1.0), 1.0)) {
 					UnityImportReport::count("animation:state speed other than 1 (ignored)");
 				}
@@ -853,9 +859,33 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 				}
 			}
 		}
-		for (const KeyValue<int64_t, int64_t> &kv : b.machine_default) {
-			if (b.state_names.has(kv.value)) {
-				b.machine_entry[kv.key] = b.state_names[kv.value];
+		for (const UnityYAML::Document *m : machines) {
+			// The default state; without one (or one that did not convert) the first entry transition, then the first state.
+			StringName entry;
+			const int64_t def = b.machine_default[m->file_id];
+			if (b.state_names.has(def)) {
+				entry = b.state_names[def];
+			} else {
+				Array entries = m->data.get("m_EntryTransitions", Array());
+				for (int i = 0; i < entries.size() && entry == StringName(); i++) {
+					const UnityYAML::Document *dst = b.doc_of(Dictionary(entries[i]).get("m_DestinationState", Variant()));
+					if (dst && b.state_names.has(dst->file_id)) {
+						entry = b.state_names[dst->file_id];
+					}
+				}
+				Array child = m->data.get("m_ChildStates", m->data.get("m_States", Array()));
+				for (int i = 0; i < child.size() && entry == StringName(); i++) {
+					const UnityYAML::Document *st = b.doc_of(Dictionary(child[i]).get("m_State", Variant()));
+					if (st && b.state_names.has(st->file_id)) {
+						entry = b.state_names[st->file_id];
+					}
+				}
+				if (entry != StringName()) {
+					UnityImportReport::count("animation:no usable default state (first state used)");
+				}
+			}
+			if (entry != StringName()) {
+				b.machine_entry[m->file_id] = entry;
 			}
 		}
 
@@ -990,10 +1020,6 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 			}
 			print_line(vformat("[trace animator] controller with %d states became empty: first machine keys [%s], child states listed %d, sub machines %d", listed_states, keys, Array(first_machine->data.get("m_ChildStates", Array())).size(), Array(first_machine->data.get("m_ChildStateMachines", Array())).size()));
 		}
-		if (OS::get_singleton()->get_environment("GODOTN_UNITY_TRACE").contains("animator")) {
-			print_line(vformat("[trace animator] %s: states in Unity %d, converted %d; clips referenced %d, converted %d; layers %d; parameters %d",
-					String(p_go->get_name()), listed_states, converted_states, b.clips_listed, b.clips_converted, layers.size(), Array(controller->data.get("m_AnimatorParameters", Array())).size()));
-		}
 	}
 	Ref<AnimationRootNode> root_node = sm;
 	Array layer_info;
@@ -1100,6 +1126,14 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 		}
 		bt->connect_node("output", 0, previous);
 		root_node = bt;
+	}
+	if (OS::get_singleton()->get_environment("GODOTN_UNITY_TRACE").contains("animator")) {
+		int listed = 0;
+		for (const KeyValue<int64_t, const UnityYAML::Document *> &kv : b.docs) {
+			listed += kv.value->type_name == "AnimatorState" ? 1 : 0;
+		}
+		print_line(vformat("[trace animator] %s: states in Unity %d, converted %d (%d without motion); clips referenced %d, converted %d; layers %d; parameters %d",
+				String(p_go->get_name()), listed, b.total_states, b.states_without_motion, b.clips_listed, b.clips_converted, layers.size(), Array(controller->data.get("m_AnimatorParameters", Array())).size()));
 	}
 
 	AnimationPlayer *player = memnew(AnimationPlayer);

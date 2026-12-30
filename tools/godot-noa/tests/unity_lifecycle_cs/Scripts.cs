@@ -18,7 +18,7 @@ public static class Log
     public static string activeEvents = ""; public static bool asyncLoadPending, asyncLoadDone, unloadPending, unloadDone;
     public static bool addActiveSet, addActiveBack, queriesRan, patchOk;
     public static string addActiveName = "";
-    public static string quitOrder = "";
+    public static string quitOrder = ""; public static string mouseLog = ""; public static int visible, invisible;
     public static int coStart = -1, coFirst = -1, coSecond = -1, coCustom = -1, coNamed, coInvoked;
     public static bool coCustomFlag;
 }
@@ -412,4 +412,19 @@ public class CoProbe : MonoBehaviour
     }
     IEnumerator Named() { while (true) { Log.coNamed++; yield return null; } }
     void Later() { Log.coInvoked++; }
+}
+
+// Legacy mouse messages and screen visibility on a 2D collider.
+public class MouseProbe : MonoBehaviour
+{
+    void Add(string n) { if (!Log.mouseLog.EndsWith(n + ",")) Log.mouseLog += n + ","; }
+    void OnMouseEnter() { Add("enter"); }
+    void OnMouseOver() { Add("over"); }
+    void OnMouseDown() { Add("down"); }
+    void OnMouseDrag() { Add("drag"); }
+    void OnMouseUp() { Add("up"); }
+    void OnMouseUpAsButton() { Add("button"); }
+    void OnMouseExit() { Add("exit"); }
+    void OnBecameVisible() { Log.visible++; }
+    void OnBecameInvisible() { Log.invisible++; }
 }

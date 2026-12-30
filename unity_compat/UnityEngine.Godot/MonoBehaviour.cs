@@ -58,6 +58,8 @@ namespace UnityEngine
             return null;
         }
 
+        internal bool visHooked;
+        internal bool wantsVisibility => HasMessage("OnBecameVisible") || HasMessage("OnBecameInvisible");
         internal void Bind()
         {
             var t = GetType();
@@ -69,8 +71,7 @@ namespace UnityEngine
 
         // Messages Unity sends that this layer does not: said once per script type, so a missing behaviour is not silent.
         static readonly string[] unsupportedMessages = {
-            "OnMouseDown", "OnMouseUp", "OnMouseUpAsButton", "OnMouseEnter", "OnMouseExit", "OnMouseOver", "OnMouseDrag",
-            "OnBecameVisible", "OnBecameInvisible", "OnControllerColliderHit", "OnParticleCollision", "OnParticleTrigger",
+            "OnControllerColliderHit", "OnParticleCollision", "OnParticleTrigger",
             "OnAnimatorIK", "OnAnimatorMove", "OnRenderObject", "OnWillRenderObject", "OnPreRender", "OnPostRender",
             "OnRenderImage", "OnGUI", "OnJointBreak", "OnJointBreak2D", "OnTransformChildrenChanged", "OnTransformParentChanged", "OnAudioFilterRead",
         };
@@ -78,6 +79,9 @@ namespace UnityEngine
         static void WarnUnsupported(Type t)
         {
             if (!warnedTypes.Add(t)) return;
+            foreach (var name in new[] { "OnMouseDown", "OnMouseUp", "OnMouseUpAsButton", "OnMouseEnter", "OnMouseExit", "OnMouseOver", "OnMouseDrag" })
+                if (FindMethod(t, name) != null) { UnityMouseMessages.MouseActive = true; break; }
+            if (FindMethod(t, "OnBecameVisible") != null || FindMethod(t, "OnBecameInvisible") != null) UnityMouseMessages.VisibilityActive = true;
             var found = new List<string>();
             foreach (var name in unsupportedMessages) if (FindMethod(t, name) != null) found.Add(name);
             if (found.Count > 0) Debug.LogWarning($"Unity message(s) not supported by GodotN yet, never called: {t.Name}.{string.Join(", ", found)}");

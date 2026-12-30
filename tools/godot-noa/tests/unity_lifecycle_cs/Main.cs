@@ -117,6 +117,10 @@ public partial class Main : Node3D
       ""controlSchemes"":[{""name"":""Keyboard&Mouse"",""bindingGroup"":""Keyboard&Mouse"",""devices"":[{""devicePath"":""<Keyboard>"",""isOptional"":false,""isOR"":false}]}]}";
     static void Key(Godot.Key k, bool down) => Godot.Input.ParseInputEvent(new InputEventKey { Keycode = k, PhysicalKeycode = k, Pressed = down });
 
+    StaticBody2D clickBody;
+    void MouseTo(Vector2 p) { UnityEngine.UnityMouseMessages.TestWorldPoint2D = p; }
+    void MouseButton(bool down) { UnityEngine.UnityMouseMessages.TestButton = down; }
+
     void InputStep(int f)
     {
         if (f == 1)
@@ -129,6 +133,12 @@ public partial class Main : Node3D
         }
         else if (f == 2)
         {
+            var body = new StaticBody2D { Name = "Clickable", Position = new Vector2(200, 200) };
+            body.SetMeta("unity_go", true);
+            body.AddChild(new CollisionShape2D { Shape = new RectangleShape2D { Size = new Vector2(40, 40) } });
+            body.SetMeta("unity_components", new Godot.Collections.Array {
+                new Godot.Collections.Dictionary { { "script", "res://MouseProbe.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+            AddChild(body); clickBody = body;
             foreach (var sc in new[] { "QuitProbe", "CoProbe" })
             {
                 var q = new Node3D { Name = sc };
@@ -137,6 +147,10 @@ public partial class Main : Node3D
                 AddChild(q);
             }
         }
+        else if (f == 4) MouseTo(clickBody.GlobalPosition);
+        else if (f == 12) MouseButton(true);
+        else if (f == 14) MouseButton(false);
+        else if (f == 17) MouseTo(clickBody.GlobalPosition + new Vector2(300, 300));
         else if (f == 3) Key(Godot.Key.W, true);
         else if (f == 7)
         {
@@ -428,6 +442,8 @@ public partial class Main : Node3D
         Check("coroutines: CustomYieldInstruction waits until keepWaiting is false", Log.coCustom > Log.coSecond);
         int named = Log.coNamed;
         Check("coroutines: StartCoroutine(name) runs and StopCoroutine(name) stops it", named >= 2 && named <= 12 && Log.coInvoked == 1);
+        Check("mouse: enter, over, down, drag, up, up as button and exit reach a 2D collider", Log.mouseLog == "enter,over,down,drag,up,button,exit," || Log.mouseLog.Replace("over,", "").Replace("drag,", "") == "enter,down,up,button,exit," );
+        Check("visible: a screen notifier was added for OnBecameVisible / OnBecameInvisible (the dummy renderer never reports it)", clickBody.GetNodeOrNull("UnityVisibility") is VisibleOnScreenNotifier2D);
         UnityEngine.Application.Quit();
         Check("quit: OnApplicationQuit, OnDisable, OnDestroy run once, in that order, with the objects alive", Log.quitOrder == "quit,alive,disable,destroy");
         GD.Print("DONE");

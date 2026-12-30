@@ -103,8 +103,9 @@ What is new compared with the 17 variants of the earlier search:
   (`raytracing_common_inc.glsl`, `layout(binding = 11, rgba16f) uniform image2D dlss_rr_normal_roughness`), but the texture was created
   as `R8G8B8A8_SNORM`. A storage image whose view format differs from the format in the shader is not allowed by Vulkan and makes the
   writes undefined on some drivers. The earlier comparison called SNORM8 "the same as NVIDIA's engine buffer", but the shader format
-  was never compared with the texture. The texture is now `R16G16B16A16_SFLOAT` (what the shader says and what the guide recommends);
-  the project setting `rendering/pathtracing/debug/dlss_rr_normals_snorm8` brings the old format back for comparing.
+  was never compared with the texture. The project setting `rendering/pathtracing/debug/dlss_rr_normals_f16` (off by default, because the
+  vendor-neutral denoiser reads the same texture) creates it as `R16G16B16A16_SFLOAT`, what the shader says and what the guide
+  recommends. The retry turns it on.
 * **A moving camera.** All earlier runs had a static scene (velocity exactly 0).
 * Still not tried, and not part of this run: linear depth instead of hardware depth, NVIDIA's own sample, the RTX 3080 (excluded from
   tests).

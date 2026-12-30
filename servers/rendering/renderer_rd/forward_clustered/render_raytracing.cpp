@@ -489,8 +489,8 @@ void RenderRaytracing::initialize(RenderForwardClustered *p_owner) {
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/strict_validation"), false);
 #endif
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/log_custom_materials"), false);
-	// The path tracing shaders declare the DLSS Ray Reconstruction normals as rgba16f, so the texture has that format. The old 8-bit format is kept only for comparing.
-	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/dlss_rr_normals_snorm8"), false);
+	// The path tracing shaders declare the DLSS Ray Reconstruction normals as rgba16f, but the texture is 8-bit SNORM. Off by default (the vendor-neutral denoiser reads the same texture); on for the Ray Reconstruction retry.
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/dlss_rr_normals_f16"), false);
 
 	// Initialize merged MultiMesh BLAS compute shader.
 	Vector<String> merge_modes;
@@ -722,10 +722,11 @@ void RenderRaytracing::dlss_rr_ensure_buffers(RenderSceneBuffersRD *p_render_buf
 	p_render_buffers->create_texture(RB_SCOPE_DLSS_RR, RB_TEX_DLSS_RR_DIFFUSE_ALBEDO, RD::DATA_FORMAT_R16G16B16A16_SFLOAT, usage_bits, RD::TEXTURE_SAMPLES_1);
 	// Specular Albedo: RGB specular reflection color (RGBA16F; needs the accuracy, fixes banding artifacts).
 	p_render_buffers->create_texture(RB_SCOPE_DLSS_RR, RB_TEX_DLSS_RR_SPECULAR_ALBEDO, RD::DATA_FORMAT_R16G16B16A16_SFLOAT, usage_bits, RD::TEXTURE_SAMPLES_1);
-	// Normal + Roughness: World space normals (RGB) + roughness (A). RGBA16F like the shaders declare it (rgba16f) and like
-	// NVIDIA's guide recommends; the 8-bit SNORM format this used to have did not match the shader's image format.
-	const bool normals_snorm8 = GLOBAL_GET("rendering/pathtracing/debug/dlss_rr_normals_snorm8");
-	p_render_buffers->create_texture(RB_SCOPE_DLSS_RR, RB_TEX_DLSS_RR_NORMAL_ROUGHNESS, normals_snorm8 ? RD::DATA_FORMAT_R8G8B8A8_SNORM : RD::DATA_FORMAT_R16G16B16A16_SFLOAT, usage_bits, RD::TEXTURE_SAMPLES_1);
+	// Normal + Roughness: World space normals (RGB) + roughness (A). The shaders declare this image as rgba16f (and NVIDIA's
+	// guide recommends 16-bit float), while the texture has always been 8-bit SNORM: a mismatch. The setting
+	// dlss_rr_normals_f16 (off by default) creates it as RGBA16F; it exists to find out whether this is why Ray Reconstruction is black.
+	const bool normals_f16 = GLOBAL_GET("rendering/pathtracing/debug/dlss_rr_normals_f16");
+	p_render_buffers->create_texture(RB_SCOPE_DLSS_RR, RB_TEX_DLSS_RR_NORMAL_ROUGHNESS, normals_f16 ? RD::DATA_FORMAT_R16G16B16A16_SFLOAT : RD::DATA_FORMAT_R8G8B8A8_SNORM, usage_bits, RD::TEXTURE_SAMPLES_1);
 	// Specular Motion Vectors: same RG16F UV-delta convention as the main velocity buffer.
 	p_render_buffers->create_texture(RB_SCOPE_DLSS_RR, RB_TEX_DLSS_RR_SPECULAR_MOTION_VECTORS, RD::DATA_FORMAT_R16G16_SFLOAT, usage_bits, RD::TEXTURE_SAMPLES_1);
 }

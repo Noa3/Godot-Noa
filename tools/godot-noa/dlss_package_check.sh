@@ -123,18 +123,18 @@ if [ -n "$RETRY" ]; then
 	# with a moving camera, only to tell which of the two changes mattered.
 	# PASS = at least one of the first two runs wrote a picture. FAIL = none did: the search is closed for good.
 	declare -a retry_list=(
-		"retry_f16_static|0||0"
-		"retry_f16_moving|0|1|0"
-		"retry_snorm8_moving|1|1|0"
+		"retry_f16_static|1||0"
+		"retry_f16_moving|1|1|0"
+		"retry_snorm8_moving|0|1|0"
 	)
 	id=200
 	passes=0
 	for entry in "${retry_list[@]}"; do
-		IFS='|' read -r name snorm move _ <<< "$entry"
+		IFS='|' read -r name f16 move _ <<< "$entry"
 		log="$OUT/$name.log"
-		extra="pathtracing/debug/dlss_rr_normals_snorm8=$([ "$snorm" = 1 ] && echo true || echo false)"
+		extra="pathtracing/debug/dlss_rr_normals_f16=$([ "$f16" = 1 ] && echo true || echo false)"
 		write_project true 1 "$extra"
-		echo "=== $name (normals $([ "$snorm" = 1 ] && echo 8-bit SNORM || echo RGBA16F), camera $([ "$move" = 1 ] && echo moving || echo static), dump id $id; log: $log)"
+		echo "=== $name (normals $([ "$f16" = 1 ] && echo RGBA16F || echo 8-bit SNORM), camera $([ "$move" = 1 ] && echo moving || echo static), dump id $id; log: $log)"
 		PHASE=rrvariant VARIANT_NAME="$name" RR_DEBUG="" RR_PRESET="" MOVE="$move" DUMP_ID="$id" OUT_DIR="$OUT" "$GODOT" --rendering-driver vulkan $VALIDATION --path "$WORK" -s res://check.gd > "$log" 2>&1
 		grep "^NGX:" "$log" > "$OUT/ngx_$name.log"
 		grep -E "^(DLSS package: (created|first)|UPSCALER DUMP $id)" "$log" | cut -c1-400

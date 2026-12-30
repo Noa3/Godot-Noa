@@ -52,6 +52,12 @@
 #include "scene/resources/packed_scene.h"
 
 // Unity spells the key of a blend tree's motions without the "re"; it is split here so spell checkers stay quiet.
+// A 2D scale of exactly zero makes the node's transform impossible to invert (the engine reports "det == 0" whenever something inverts it): the
+// importer keeps scene scales of zero as 0.0001 and animated scales are kept off zero the same way (invisible, and animated back later).
+static real_t _nonzero_scale(real_t p_value) {
+	return Math::abs(p_value) < 0.0001 ? (p_value < 0 ? -0.0001 : 0.0001) : p_value;
+}
+
 static const char *BLEND_CHILDREN_KEY = "m_Chi"
 										"lds";
 
@@ -333,7 +339,8 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 				b.unsupported("curve of a missing node");
 				continue;
 			}
-			b.add_value_track(path, "scale", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { Vector3 v = vec3(k); return Variant(Vector2(v.x, v.y)); });
+			const bool keep_off_zero = !Object::cast_to<Control>(path.is_empty() ? p_go : p_go->get_node_or_null(NodePath(path)));
+			b.add_value_track(path, "scale", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { Vector3 v = vec3(k); return Variant(keep_off_zero ? Vector2(_nonzero_scale(v.x), _nonzero_scale(v.y)) : Vector2(v.x, v.y)); });
 		}
 	}
 
@@ -374,7 +381,8 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 		} else if (class_id == 4 && (attr == "localEulerAnglesRaw.z" || attr == "m_LocalEulerAnglesHint.z")) {
 			b.add_value_track(path, "rotation", keys, false, [&](const Dictionary &k) { return Variant(-Math::deg_to_rad(value(k))); });
 		} else if (class_id == 4 && (attr == "m_LocalScale.x" || attr == "m_LocalScale.y")) {
-			b.add_value_track(path, String("scale:") + attr.right(1), keys, false, [&](const Dictionary &k) { return Variant(value(k)); });
+			const bool keep_off_zero = !Object::cast_to<Control>(path.is_empty() ? p_go : p_go->get_node_or_null(NodePath(path)));
+			b.add_value_track(path, String("scale:") + attr.right(1), keys, false, [&](const Dictionary &k) { return Variant(keep_off_zero ? _nonzero_scale(value(k)) : (real_t)value(k)); });
 		} else if (class_id == 4 && attr == "m_LocalScale.z") {
 			// 2D and UI objects have no depth scale: nothing to animate.
 		} else if (class_id == 225 && attr == "m_Alpha") {

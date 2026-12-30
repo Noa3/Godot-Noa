@@ -1077,6 +1077,14 @@ Node3D *UnitySceneConverter::_build_game_object(const UnityYAML::Document &p_go)
 			transform_nodes[c->file_id] = primary;
 		}
 	}
+	if (trs.scale.x == 0.0 || trs.scale.y == 0.0 || trs.scale.z == 0.0) {
+		// Unity files hide parts by scaling them to zero (an animation scales them up again): kept as a meta for the probes and named in the report.
+		primary->set_meta("unity_file_scale", trs.scale);
+		static int reported = 0;
+		if (reported++ < 40) {
+			UnityImportReport::count("warning:3D object with a scale of zero in the scene file: " + UnityImportReport::mark(String(primary->get_name())) + " " + String(Variant(trs.scale)));
+		}
+	}
 	node_trs[primary] = trs;
 	_apply_trs(primary);
 	go_nodes[p_go.file_id] = primary;

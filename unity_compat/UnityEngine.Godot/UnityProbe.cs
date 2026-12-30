@@ -297,7 +297,7 @@ namespace UnityEngine
                         var obj = sk.GetNodeOrNull((string)d["object"]) as Godot.Node3D ?? n.GetTree().Root.GetNodeOrNull((string)d["object"]) as Godot.Node3D;
                         for (var up = obj?.GetParent() as Godot.Node3D; up != null; up = up.GetParent() as Godot.Node3D)
                             driver += $" <- {up.Name}(scale {up.Scale}, rot {up.RotationDegrees})";
-                        if (obj != null) driver += ScaleWriters(obj);
+                        if (obj != null) driver += (obj.HasMeta("unity_file_scale") ? $" scale_in_scene_file={obj.GetMeta("unity_file_scale")}" : " scale_in_scene_file=not zero") + ScaleWriters(obj);
                     }
                     sb.AppendLine($"  zero_scale_bone {i} '{d["name"]}' pose_scale={sc} rest={d["rest"]}{driver} parents:{chain}");
                 }

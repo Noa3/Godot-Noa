@@ -1252,6 +1252,7 @@ TEST_CASE("[SceneTree][UnityScripts] Shader Graph position, round, triangle wave
 	kw["m_Type"] = "UnityEditor.ShaderGraph.ShaderKeyword";
 	kw["m_ObjectId"] = "kw1";
 	kw["m_Value"] = 1;
+	kw["m_DefaultReferenceName"] = "_FANCY";
 	g.objs.push_back(kw);
 	Dictionary kw_extra;
 	kw_extra["m_Keyword"] = g.ref("kw1");
@@ -1282,6 +1283,14 @@ TEST_CASE("[SceneTree][UnityScripts] Shader Graph position, round, triangle wave
 	CHECK_MESSAGE(shader_compiles(r.code, error), error, " in:\n", r.code);
 	CHECK(r.code.contains("varying vec3 world_pos;"));
 	CHECK(r.code.contains("ALPHA = 1.0")); // The keyword's default (on) picks the "On" input.
+	// The material's own switches decide when it is read: not listed = off, listed = on.
+	HashSet<String> none;
+	UnityShaderGraph::Result off = UnityShaderGraph::translate("user://unity_graph_test3/Misc.shadergraph", nullptr, &none);
+	CHECK(off.code.contains("ALPHA = 0.5"));
+	HashSet<String> fancy;
+	fancy.insert("_FANCY");
+	UnityShaderGraph::Result on = UnityShaderGraph::translate("user://unity_graph_test3/Misc.shadergraph", nullptr, &fancy);
+	CHECK(on.code.contains("ALPHA = 1.0"));
 	UnityImportReport::reset_for_tests();
 }
 

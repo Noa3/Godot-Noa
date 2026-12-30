@@ -139,6 +139,7 @@ public:
 	HashMap<String, String> uniform_of_prop; // "ctx-independent": property object id of the root graph -> uniform name.
 	HashSet<String> uniform_names;
 	int depth = 0;
+	const HashSet<String> *keywords = nullptr;
 	HashMap<String, String> helpers; // Function name -> source, written before fragment().
 
 	void helper(const String &p_name, const String &p_code) {
@@ -886,7 +887,24 @@ public:
 		if (t == "KeywordNode") {
 			// The keyword's default decides (a material's own keywords are not read): On/Off for a boolean keyword, the entry at the default index for an enum.
 			Dictionary kw = obj(c, String(Dictionary(n.get("m_Keyword", Dictionary())).get("m_Id", "")));
-			const int value = (int)(int64_t)kw.get("m_Value", 0);
+			int value = (int)(int64_t)kw.get("m_Value", 0);
+			if (keywords) {
+				// The material's own switches: a boolean keyword is on if its reference name is listed; an enum keyword is "<name>_<entry>".
+				const String ref = String(kw.get("m_OverrideReferenceName", "")).is_empty() ? String(kw.get("m_DefaultReferenceName", "")) : String(kw.get("m_OverrideReferenceName", ""));
+				Array entries = kw.get("m_Entries", Array());
+				if (entries.is_empty()) {
+					value = keywords->has(ref) ? 1 : 0;
+				} else {
+					value = 0;
+					for (int i = 0; i < entries.size(); i++) {
+						Dictionary e = entries[i];
+						if (keywords->has(ref + "_" + String(e.get("referenceName", "")).to_upper()) || keywords->has(ref + "_" + String(e.get("referenceName", "")))) {
+							value = i;
+							break;
+						}
+					}
+				}
+			}
 			Array slots = n.get("m_Slots", Array());
 			Vector<Dictionary> inputs;
 			for (const Variant &sv : slots) {
@@ -1012,7 +1030,7 @@ public:
 
 } // namespace
 
-UnityShaderGraph::Result UnityShaderGraph::translate(const String &p_path, String (*p_resolve_guid)(const String &)) {
+UnityShaderGraph::Result UnityShaderGraph::translate(const String &p_path, String (*p_resolve_guid)(const String &), const HashSet<String> *p_keywords) {
 	Result res;
 	Graph *g = load_graph(p_path);
 	if (!g) {
@@ -1020,6 +1038,7 @@ UnityShaderGraph::Result UnityShaderGraph::translate(const String &p_path, Strin
 		return res;
 	}
 	Translator tr(res, p_resolve_guid);
+	tr.keywords = p_keywords;
 	Ctx *root = memnew(Ctx);
 	tr.ctxs.push_back(root);
 	root->g = g;

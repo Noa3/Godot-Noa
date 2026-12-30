@@ -59,5 +59,6 @@ public:
 	};
 
 	// p_resolve_guid turns the guid of a sub graph into its file path (empty = not found).
-	static Result translate(const String &p_path, String (*p_resolve_guid)(const String &));
+	// p_keywords: the keywords the material has switched on (Keyword nodes follow them); null = the keywords' own defaults.
+	static Result translate(const String &p_path, String (*p_resolve_guid)(const String &), const HashSet<String> *p_keywords = nullptr);
 };

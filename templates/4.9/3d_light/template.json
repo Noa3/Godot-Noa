@@ -1,10 +1,10 @@
 {
 	"id": "3d_light",
 	"name": "3D (light, for weak hardware and mobile)",
-	"description": "The same courtyard with smaller textures and cheaper settings: Mobile renderer, Medium quality level, smaller shadow maps and no screen-space effects. Runs on integrated graphics and phones. The player can switch between Low (renders at 67 % with FXAA, hard shadows, no glow), Medium and High (MSAA, softer shadows) while playing. The Mobile renderer has no screen-space effects, so there is no Ultra level here.",
+	"description": "The same courtyard with smaller textures and cheaper settings: Mobile renderer, Medium quality level, smaller shadow maps and no screen-space effects. Runs on integrated graphics and phones. The player can switch between Low (renders at 67 % with FXAA, hard shadows, no glow), Medium and High (MSAA, softer shadows) while playing. The Mobile renderer has no screen-space effects, so there is no Ultra level here. A loading screen (ShaderWarmupScreen) prepares the shaders of the first level when the game starts, so the first picture has no stutter or placeholders; it is the main scene, and it opens main.tscn when it is done.",
 	"renderer": "mobile",
 	"settings": {
-		"application/run/main_scene": "\"res://main.tscn\"",
+		"application/run/main_scene": "\"res://warmup.tscn\"",
 		"physics/common/physics_interpolation": "true",
 		"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
 		"rendering/limits/small_object_culling/min_pixels": "1.0",
@@ -13,6 +13,8 @@
 		"rendering/anti_aliasing/quality/screen_space_aa": "2",
 		"rendering/textures/default_filters/anisotropic_filtering_level": "2",
 		"rendering/lights_and_shadows/directional_shadow/size": "2048",
-		"rendering/lights_and_shadows/positional_shadow/atlas_size": "2048"
+		"rendering/lights_and_shadows/positional_shadow/atlas_size": "2048",
+		"rendering/shader_compiler/warm_up/paths": "PackedStringArray(\"res://main.tscn\")",
+		"rendering/shader_compiler/shader_baker/leave_out_rare_variants": "true"
 	}
 }

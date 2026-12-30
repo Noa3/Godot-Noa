@@ -103,10 +103,10 @@
 		{
 			"id": "3d_first_person",
 			"name": "3D first person starter",
-			"description": "A small playground for a first person game: mouse and gamepad look, walk, sprint and jump with coyote time, head bob, a flashlight (F) with shadows, a ramp, a platform, jumping stones and crates to climb, collectible orbs, and a pause menu with a graphics quality switch. The input actions (move_forward, jump, sprint, flashlight and so on) are already set up in the Input Map. The scripts are short and commented. Forward+ renderer, High quality level, in the look of the 3D high quality template.",
+			"description": "A small playground for a first person game: mouse and gamepad look, walk, sprint and jump with coyote time, head bob, a flashlight (F) with shadows, a ramp, a platform, jumping stones and crates to climb, collectible orbs, and a pause menu with a graphics quality switch. The input actions (move_forward, jump, sprint, flashlight and so on) are already set up in the Input Map. The scripts are short and commented. Forward+ renderer, High quality level, in the look of the 3D high quality template. A loading screen (ShaderWarmupScreen) prepares the shaders of the first level when the game starts, so the first picture has no stutter or placeholders; it is the main scene, and it opens main.tscn when it is done.",
 			"renderer": "forward_plus",
 			"settings": {
-				"application/run/main_scene": "\"res://main.tscn\"",
+				"application/run/main_scene": "\"res://warmup.tscn\"",
 				"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
 				"rendering/quality/level": "3",
 				"rendering/anti_aliasing/quality/msaa_3d": "1",
@@ -124,7 +124,11 @@
 				"input/look_right": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":2,\"axis_value\":1.0,\"script\":null)]\n}",
 				"input/look_up": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":3,\"axis_value\":-1.0,\"script\":null)]\n}",
 				"input/look_down": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":3,\"axis_value\":1.0,\"script\":null)]\n}",
-				"input/flashlight": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":70,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadButton,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"button_index\":3,\"pressed\":false,\"pressure\":0.0,\"script\":null)]\n}"
+				"input/flashlight": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventKey,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"window_id\":0,\"alt_pressed\":false,\"shift_pressed\":false,\"ctrl_pressed\":false,\"meta_pressed\":false,\"pressed\":false,\"keycode\":0,\"physical_keycode\":70,\"key_label\":0,\"unicode\":0,\"location\":0,\"echo\":false,\"script\":null), Object(InputEventJoypadButton,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"button_index\":3,\"pressed\":false,\"pressure\":0.0,\"script\":null)]\n}",
+				"rendering/shader_compiler/warm_up/paths": "PackedStringArray(\"res://main.tscn\")",
+				"rendering/quality/gi_ladder_from_level": "3",
+				"rendering/limits/small_object_culling/min_pixels": "1.0",
+				"rendering/lightmapping/lightmap_gi/max_visible_lightmaps": "16"
 			},
 			"files": [
 				{
@@ -271,6 +275,11 @@
 					"path": "textures/wood_roughness.png.import",
 					"size": 543,
 					"sha256": "433288235cfed4bf3275df032d50d2e402ae92155eb780ccd52f5d9b231540e1"
+				},
+				{
+					"path": "warmup.tscn",
+					"size": 196,
+					"sha256": "a9373595d9bf67e395d9251ab0d292bbd14540d4f5f87141e7773ce98d2391c2"
 				}
 			],
 			"preview": {
@@ -282,10 +291,10 @@
 		{
 			"id": "3d_high",
 			"name": "3D (high quality)",
-			"description": "A walled courtyard with a wooden pergola, brick and plaster walls, tiled floor, a polished black plinth and metal, ceramic and glass props, all with textured materials made for this template. Sunlight through the pergola and windows shows off shadows, reflections, ambient occlusion and bounce light. Forward+ renderer, High quality level. Press 1 to 4 in the game to switch Low, Medium, High and Ultra; High adds SDFGI global illumination, and Ultra adds more rays, temporal anti-aliasing and full-resolution screen-space effects.",
+			"description": "A walled courtyard with a wooden pergola, brick and plaster walls, tiled floor, a polished black plinth and metal, ceramic and glass props, all with textured materials made for this template. Sunlight through the pergola and windows shows off shadows, reflections, ambient occlusion and bounce light. Forward+ renderer, High quality level. Press 1 to 4 in the game to switch Low, Medium, High and Ultra; High adds SDFGI global illumination, and Ultra adds more rays, temporal anti-aliasing and full-resolution screen-space effects. A loading screen (ShaderWarmupScreen) prepares the shaders of the first level when the game starts, so the first picture has no stutter or placeholders; it is the main scene, and it opens main.tscn when it is done.",
 			"renderer": "forward_plus",
 			"settings": {
-				"application/run/main_scene": "\"res://main.tscn\"",
+				"application/run/main_scene": "\"res://warmup.tscn\"",
 				"physics/common/physics_interpolation": "true",
 				"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
 				"rendering/limits/small_object_culling/min_pixels": "1.0",
@@ -295,7 +304,9 @@
 				"rendering/anti_aliasing/quality/screen_space_aa": "2",
 				"rendering/textures/default_filters/anisotropic_filtering_level": "3",
 				"rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality": "3",
-				"rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality": "3"
+				"rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality": "3",
+				"rendering/shader_compiler/warm_up/paths": "PackedStringArray(\"res://main.tscn\")",
+				"rendering/quality/gi_ladder_from_level": "3"
 			},
 			"files": [
 				{
@@ -497,6 +508,11 @@
 					"path": "textures/wood_roughness.png.import",
 					"size": 543,
 					"sha256": "433288235cfed4bf3275df032d50d2e402ae92155eb780ccd52f5d9b231540e1"
+				},
+				{
+					"path": "warmup.tscn",
+					"size": 196,
+					"sha256": "a9373595d9bf67e395d9251ab0d292bbd14540d4f5f87141e7773ce98d2391c2"
 				}
 			],
 			"preview": {
@@ -508,10 +524,10 @@
 		{
 			"id": "3d_light",
 			"name": "3D (light, for weak hardware and mobile)",
-			"description": "The same courtyard with smaller textures and cheaper settings: Mobile renderer, Medium quality level, smaller shadow maps and no screen-space effects. Runs on integrated graphics and phones. The player can switch between Low (renders at 67 % with FXAA, hard shadows, no glow), Medium and High (MSAA, softer shadows) while playing. The Mobile renderer has no screen-space effects, so there is no Ultra level here.",
+			"description": "The same courtyard with smaller textures and cheaper settings: Mobile renderer, Medium quality level, smaller shadow maps and no screen-space effects. Runs on integrated graphics and phones. The player can switch between Low (renders at 67 % with FXAA, hard shadows, no glow), Medium and High (MSAA, softer shadows) while playing. The Mobile renderer has no screen-space effects, so there is no Ultra level here. A loading screen (ShaderWarmupScreen) prepares the shaders of the first level when the game starts, so the first picture has no stutter or placeholders; it is the main scene, and it opens main.tscn when it is done.",
 			"renderer": "mobile",
 			"settings": {
-				"application/run/main_scene": "\"res://main.tscn\"",
+				"application/run/main_scene": "\"res://warmup.tscn\"",
 				"physics/common/physics_interpolation": "true",
 				"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
 				"rendering/limits/small_object_culling/min_pixels": "1.0",
@@ -520,7 +536,9 @@
 				"rendering/anti_aliasing/quality/screen_space_aa": "2",
 				"rendering/textures/default_filters/anisotropic_filtering_level": "2",
 				"rendering/lights_and_shadows/directional_shadow/size": "2048",
-				"rendering/lights_and_shadows/positional_shadow/atlas_size": "2048"
+				"rendering/lights_and_shadows/positional_shadow/atlas_size": "2048",
+				"rendering/shader_compiler/warm_up/paths": "PackedStringArray(\"res://main.tscn\")",
+				"rendering/shader_compiler/shader_baker/leave_out_rare_variants": "true"
 			},
 			"files": [
 				{
@@ -722,6 +740,11 @@
 					"path": "textures/wood_roughness.png.import",
 					"size": 543,
 					"sha256": "433288235cfed4bf3275df032d50d2e402ae92155eb780ccd52f5d9b231540e1"
+				},
+				{
+					"path": "warmup.tscn",
+					"size": 196,
+					"sha256": "a9373595d9bf67e395d9251ab0d292bbd14540d4f5f87141e7773ce98d2391c2"
 				}
 			],
 			"preview": {
@@ -733,10 +756,10 @@
 		{
 			"id": "3d_third_person",
 			"name": "3D third person starter",
-			"description": "A small playground with a controllable third person character (a figure made of simple shapes, easy to swap for your own model). Orbit camera on a spring arm that never clips into walls, mouse and gamepad look, walk, sprint and jump with coyote time, a ramp, a platform, jumping stones and crates to climb, collectible orbs, and a pause menu with a graphics quality switch. The input actions (move_forward, jump, sprint, look_left and so on) are already set up in the Input Map. The scripts are short and commented. Forward+ renderer, High quality level, in the look of the 3D high quality template.",
+			"description": "A small playground with a controllable third person character (a figure made of simple shapes, easy to swap for your own model). Orbit camera on a spring arm that never clips into walls, mouse and gamepad look, walk, sprint and jump with coyote time, a ramp, a platform, jumping stones and crates to climb, collectible orbs, and a pause menu with a graphics quality switch. The input actions (move_forward, jump, sprint, look_left and so on) are already set up in the Input Map. The scripts are short and commented. Forward+ renderer, High quality level, in the look of the 3D high quality template. A loading screen (ShaderWarmupScreen) prepares the shaders of the first level when the game starts, so the first picture has no stutter or placeholders; it is the main scene, and it opens main.tscn when it is done.",
 			"renderer": "forward_plus",
 			"settings": {
-				"application/run/main_scene": "\"res://main.tscn\"",
+				"application/run/main_scene": "\"res://warmup.tscn\"",
 				"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
 				"rendering/quality/level": "3",
 				"rendering/anti_aliasing/quality/msaa_3d": "1",
@@ -753,7 +776,11 @@
 				"input/look_left": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":2,\"axis_value\":-1.0,\"script\":null)]\n}",
 				"input/look_right": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":2,\"axis_value\":1.0,\"script\":null)]\n}",
 				"input/look_up": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":3,\"axis_value\":-1.0,\"script\":null)]\n}",
-				"input/look_down": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":3,\"axis_value\":1.0,\"script\":null)]\n}"
+				"input/look_down": "{\n\"deadzone\": 0.2,\n\"events\": [Object(InputEventJoypadMotion,\"resource_local_to_scene\":false,\"resource_name\":\"\",\"device\":-1,\"axis\":3,\"axis_value\":1.0,\"script\":null)]\n}",
+				"rendering/shader_compiler/warm_up/paths": "PackedStringArray(\"res://main.tscn\")",
+				"rendering/quality/gi_ladder_from_level": "3",
+				"rendering/limits/small_object_culling/min_pixels": "1.0",
+				"rendering/lightmapping/lightmap_gi/max_visible_lightmaps": "16"
 			},
 			"files": [
 				{
@@ -905,6 +932,11 @@
 					"path": "textures/wood_roughness.png.import",
 					"size": 543,
 					"sha256": "433288235cfed4bf3275df032d50d2e402ae92155eb780ccd52f5d9b231540e1"
+				},
+				{
+					"path": "warmup.tscn",
+					"size": 196,
+					"sha256": "a9373595d9bf67e395d9251ab0d292bbd14540d4f5f87141e7773ce98d2391c2"
 				}
 			],
 			"preview": {

@@ -1,10 +1,10 @@
 {
 	"id": "3d_high",
 	"name": "3D (high quality)",
-	"description": "A walled courtyard with a wooden pergola, brick and plaster walls, tiled floor, a polished black plinth and metal, ceramic and glass props, all with textured materials made for this template. Sunlight through the pergola and windows shows off shadows, reflections, ambient occlusion and bounce light. Forward+ renderer, High quality level. Press 1 to 4 in the game to switch Low, Medium, High and Ultra; High adds SDFGI global illumination, and Ultra adds more rays, temporal anti-aliasing and full-resolution screen-space effects.",
+	"description": "A walled courtyard with a wooden pergola, brick and plaster walls, tiled floor, a polished black plinth and metal, ceramic and glass props, all with textured materials made for this template. Sunlight through the pergola and windows shows off shadows, reflections, ambient occlusion and bounce light. Forward+ renderer, High quality level. Press 1 to 4 in the game to switch Low, Medium, High and Ultra; High adds SDFGI global illumination, and Ultra adds more rays, temporal anti-aliasing and full-resolution screen-space effects. A loading screen (ShaderWarmupScreen) prepares the shaders of the first level when the game starts, so the first picture has no stutter or placeholders; it is the main scene, and it opens main.tscn when it is done.",
 	"renderer": "forward_plus",
 	"settings": {
-		"application/run/main_scene": "\"res://main.tscn\"",
+		"application/run/main_scene": "\"res://warmup.tscn\"",
 		"physics/common/physics_interpolation": "true",
 		"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
 		"rendering/limits/small_object_culling/min_pixels": "1.0",
@@ -14,6 +14,8 @@
 		"rendering/anti_aliasing/quality/screen_space_aa": "2",
 		"rendering/textures/default_filters/anisotropic_filtering_level": "3",
 		"rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality": "3",
-		"rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality": "3"
+		"rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality": "3",
+		"rendering/shader_compiler/warm_up/paths": "PackedStringArray(\"res://main.tscn\")",
+		"rendering/quality/gi_ladder_from_level": "3"
 	}
 }

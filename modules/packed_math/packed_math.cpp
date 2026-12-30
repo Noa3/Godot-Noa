@@ -496,7 +496,7 @@ PackedVector2Array PackedMath::vec2_warp(const PackedVector2Array &p_points, con
 	const Vector2 origin = p_rect.position;
 	const real_t scale_x = p_columns / p_rect.size.x;
 	const real_t scale_y = p_rows / p_rect.size.y;
-	return _map1<Vector2>(p_points, PM_PARALLEL(p_points.size()), [&](const Vector2 &p) {
+	return _map1<Vector2>(p_points, _use_threads(p_points.size(), PackedMath::COST_MEDIUM), [&](const Vector2 &p) {
 		const real_t u = (p.x - origin.x) * scale_x;
 		const real_t v = (p.y - origin.y) * scale_y;
 		const int i = CLAMP((int)Math::floor(u), 0, p_columns - 1);

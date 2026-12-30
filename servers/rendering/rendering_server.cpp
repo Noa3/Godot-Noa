@@ -3763,11 +3763,12 @@ bool RenderingServer::is_raytracing_available() const {
 #if defined(RAYTRACING_DISABLED) || !defined(RD_ENABLED)
 	return false; // Built with raytracing=no, or without the RenderingDevice (web, no Vulkan or Metal).
 #else
-	if (!GLOBAL_GET("rendering/raytracing/enabled")) {
+	if (!GLOBAL_GET_CACHED(bool, "rendering/raytracing/enabled")) {
 		return false;
 	}
+	// The path tracing shaders use both ray tracing pipelines and ray queries (rayQueryEXT).
 	RenderingDevice *rd = RenderingDevice::get_singleton();
-	return rd && rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_PIPELINE);
+	return rd && rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_PIPELINE) && rd->has_feature(RenderingDevice::SUPPORTS_RAY_QUERY);
 #endif // RAYTRACING_DISABLED || !RD_ENABLED
 }
 

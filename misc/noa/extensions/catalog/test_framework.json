@@ -1,8 +1,8 @@
 {
 	"id": "test_framework",
 	"name": "Test Framework",
-	"version": "1.0.0",
-	"description": "Unit and integration tests for GDScript projects, like Unity's Test Framework: test classes with test_ methods, set-up and tear-down, assertions, async tests with await, skipping, a Test Runner panel in the editor, a headless command for build servers and JUnit XML output. GDScript only, runs in every build of Godot-Noa.",
+	"version": "1.1.0",
+	"description": "Unit and integration tests for GDScript projects, like Unity's Test Framework: test classes with test_ methods, set-up and tear-down, assertions, async tests with await, skipping, a Test Runner panel in the editor, a headless command for build servers and JUnit XML output, and a play test helper (input, frames, node dump, pictures, baselines, hang watchdog) for scripted runs of a real scene. GDScript only, runs in every build of Godot-Noa.",
 	"license": "Noa Additions, see LICENSE-NOA.md",
 	"install_to": "res://addons/test_framework",
 	"notes": [
@@ -10,8 +10,8 @@
 		"After installing, enable the plugin Test Framework in Project Settings > Plugins once. The Test Runner panel appears at the bottom of the editor.",
 		"Own code, written from the documented behavior of Unity's Test Framework (test classes, set-up and tear-down, runner window). No Unity code, no third-party code or assets."
 	],
-	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/test_framework-1.0.0.zip",
-	"sha256": "d8a8a113ead432d214a25389b681ed13a99d829f7582b4e19503477562eb20a2",
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/test_framework-1.1.0.zip",
+	"sha256": "33e5ba61d50257c496eeaf7f44b40cce4bfac2c3e51cf2ee3a3cc0a6c4e8aaa1",
 	"category": "Tools",
 	"tags": [
 		"test",

@@ -206,6 +206,8 @@ public partial class Main : Node3D
         Check("additive: FindGameObjectWithTag and FindGameObjectsWithTag find the tagged object", Log.addFoundTag);
         Check("additive: the unloaded scene is gone", Log.addGoneAfterUnload && Log.addSceneCountAfter == 1);
         Check("additive: SetActiveScene right after the load call works, and back", Log.addActiveSet && Log.addActiveName == "globalscene" && Log.addActiveBack);
+        Check("scenes: SetActiveScene raises activeSceneChanged with the old and the new scene", Log.activeEvents.StartsWith("main>globalscene;globalscene>main;") || Log.activeEvents.Contains(">globalscene;globalscene>"));
+        Check("scenes: UnloadSceneAsync is done only after the objects are gone, LoadSceneAsync after the load", Log.unloadPending && Log.unloadDone && Log.asyncLoadPending && Log.asyncLoadDone);
         Check("scenes: a scene of the build is invalid until it is loaded, valid while loaded, invalid after unload", Log.notLoadedInvalid && Log.loadedValid && Log.unloadedInvalid);
         Check("objects: Instantiate copies a ScriptableObject with its lists", Log.cloneOk);
         Check("objects: a destroyed object equals null (Unity's ==)", Log.destroyedIsNull);

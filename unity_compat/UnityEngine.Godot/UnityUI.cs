@@ -667,6 +667,7 @@ namespace UnityEngine
                 else f = (float)Math.Pow(2.0, Mathf.Lerp((float)Math.Log(size.X / reference.X, 2.0), (float)Math.Log(size.Y / reference.Y, 2.0), match));
                 if (f <= 0.0001f || float.IsNaN(f)) f = 1f;
                 layer.Scale = new Godot.Vector2(f, f);
+                layer.SetMeta("_unity_scaler_factor", f);
                 var virtualSize = size / f;
                 if (UnityTrace.Scaler) UnityTrace.Log($"canvas scaler {layer.GetPath()}: mode {mode}, reference {reference}, match {match}, matchMode {matchMode}, constant {constant}; window {size}, factor {f}, virtual canvas {virtualSize}, viewport {layer.GetViewport().GetVisibleRect().Size}, content scale {window?.ContentScaleFactor}");
                 foreach (var child in layer.GetChildren())

@@ -1147,6 +1147,54 @@ static void _pass_clicks_up(Node *p_node, bool p_under_interactive) {
 	}
 }
 
+// 3D objects below a Screen Space - Camera or World Space canvas (a character portrait made of meshes) live in the canvas's own
+// space: pixels, with the canvas as a real object in the world. They move under one holder that carries that transform; at runtime
+// the compat layer places it (camera, plane distance, canvas scale factor) for Screen Space - Camera, a World Space canvas keeps
+// the transform of its object.
+static void _move_world_content(CanvasLayer *p_layer, const Dictionary &p_canvas, const Transform3D &p_canvas_transform) {
+	const int mode = (int)UnityYAML::to_int(p_canvas.get("m_RenderMode", 0));
+	if (mode != 1 && mode != 2) {
+		return;
+	}
+	Vector<Node3D *> found;
+	LocalVector<Node *> stack;
+	stack.push_back(p_layer);
+	while (!stack.is_empty()) {
+		Node *n = stack[stack.size() - 1];
+		stack.resize(stack.size() - 1);
+		for (int i = 0; i < n->get_child_count(); i++) {
+			Node *c = n->get_child(i);
+			Node3D *c3 = Object::cast_to<Node3D>(c);
+			if (c3) {
+				found.push_back(c3); // Everything below it comes along.
+			} else {
+				stack.push_back(c);
+			}
+		}
+	}
+	if (found.is_empty()) {
+		return;
+	}
+	Node3D *holder = memnew(Node3D);
+	holder->set_name("CanvasSpace");
+	for (Node3D *n : found) {
+		n->get_parent()->remove_child(n);
+		holder->add_child(n, true);
+	}
+	Dictionary info;
+	info["mode"] = mode;
+	info["plane_distance"] = UnityYAML::to_float(p_canvas.get("m_PlaneDistance", 100), 100);
+	if (p_canvas.get("m_Camera", Variant()).get_type() == Variant::DICTIONARY) {
+		info["camera"] = UnityYAML::to_int(Dictionary(p_canvas["m_Camera"]).get("fileID", 0));
+	}
+	holder->set_meta("unity_canvas_space", info);
+	if (mode == 2) {
+		holder->set_transform(p_canvas_transform);
+	}
+	p_layer->add_child(holder, true);
+	UnityImportReport::count("ui:3D objects below a " + String(mode == 1 ? "Screen Space - Camera" : "World Space") + " canvas placed in the canvas space (" + itos(found.size()) + " roots)");
+}
+
 Node *UnityUGUIConverter::convert(Node *p_root, UnityPhysicsConverter::Host *p_host) {
 	if (!has_ui(p_root)) {
 		return p_root;
@@ -1205,6 +1253,7 @@ Node *UnityUGUIConverter::convert(Node *p_root, UnityPhysicsConverter::Host *p_h
 				layer->set_meta("unity_canvas_scaler", s);
 			}
 			memdelete(ui);
+			_move_world_content(layer, canvas->data, src->get_transform());
 			replacement = layer;
 			UnityImportReport::count("ui:Canvas");
 		}

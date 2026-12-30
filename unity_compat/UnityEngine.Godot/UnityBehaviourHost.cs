@@ -112,7 +112,18 @@ namespace UnityEngine
                 if (t == typeof(Vector3Int)) return new Vector3Int((int)F("x"), (int)F("y"), (int)F("z"));
                 if (t == typeof(Quaternion)) return new Quaternion(F("x"), F("y"), F("z"), F("w", 1f));
                 if (t == typeof(Color)) return new Color(F("r", 1f), F("g", 1f), F("b", 1f), F("a", 1f));
-                if (d.ContainsKey("__ref")) return UnityScripts.ResolveReference(d, t, owner);
+                if (d.ContainsKey("__ref"))
+                {
+                    var r = UnityScripts.ResolveReference(d, t, owner);
+                    if (r != null && !t.IsInstanceOfType(r))
+                    {
+                        // A loader that answered with another type than the field's: a mixer for a mixer group field, else nothing.
+                        if (t == typeof(UnityEngine.Audio.AudioMixerGroup) && r is UnityEngine.Audio.AudioMixer mx) return new UnityEngine.Audio.AudioMixerGroup { name = mx.name };
+                        if (UnityTrace.Refs) UnityTrace.Log($"reference {d["path"]} resolved to {r.GetType().Name}, the field wants {t.Name}: left empty");
+                        return null;
+                    }
+                    return r;
+                }
                 if (t == typeof(LayerMask)) return new LayerMask { value = d.ContainsKey("m_Bits") ? unchecked((int)System.Convert.ToUInt32(System.Convert.ToDouble(d["m_Bits"].Obj))) : 0 };
                 // A [Serializable] class or struct of the user's: fill its fields the same way.
                 if ((t.IsClass || (t.IsValueType && !t.IsPrimitive)) && t != typeof(string) && !typeof(Object).IsAssignableFrom(t) && t.GetConstructor(Type.EmptyTypes) != null || t.IsValueType && !t.IsPrimitive)

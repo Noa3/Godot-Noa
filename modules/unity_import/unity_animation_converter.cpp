@@ -544,6 +544,7 @@ struct ControllerBuilder {
 	HashMap<int64_t, StringName> machine_entry; // Sub state machine file id to its default state.
 	HashMap<int64_t, int64_t> machine_default;
 	Vector<StringName> all_states;
+	HashSet<StringName> layer_anims; // The clips of the layer being built (its filter).
 	int total_states = 0; // Over all layers (all_states is per layer).
 	int states_without_motion = 0;
 	HashMap<StringName, real_t> state_length;
@@ -614,6 +615,7 @@ struct ControllerBuilder {
 		if (a.is_valid()) {
 			clips_converted++;
 			node->set_animation(StringName(String(a->get_meta("_unity_name", ""))));
+			layer_anims.insert(StringName(String(a->get_meta("_unity_name", ""))));
 		}
 		return node;
 	}
@@ -795,6 +797,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 	bool is_base_layer = true;
 	auto build_layer = [&](const UnityYAML::Document *root_machine) -> Ref<AnimationNodeStateMachine> {
 		b.all_states.clear();
+		b.layer_anims.clear();
 		HashSet<String> layer_names;
 		Ref<AnimationNodeStateMachine> sm;
 		sm.instantiate();
@@ -1040,6 +1043,10 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 				UnityImportReport::count("animation:synced animator layer (own states used)");
 			}
 			Ref<AnimationNodeStateMachine> layer_sm = build_layer(machine);
+			Vector<StringName> layer_anims;
+			for (const StringName &an : b.layer_anims) {
+				layer_anims.push_back(an);
+			}
 			const String layer_name = vformat("Layer%d", li);
 			const String mix_name = vformat("Mix%d", li);
 			const bool additive = UnityYAML::to_int(layer.get("m_BlendingMode", 0)) == 1;
@@ -1092,9 +1099,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 							continue;
 						}
 						const String mpath = el.get("m_Path", "");
-						LocalVector<StringName> names;
-						b.library->get_animation_list(&names);
-						for (const StringName &an : names) {
+						for (const StringName &an : layer_anims) {
 							Ref<Animation> anim = b.library->get_animation(an);
 							for (int ti = 0; ti < anim->get_track_count(); ti++) {
 								const NodePath tp = anim->track_get_path(ti);
@@ -1104,6 +1109,16 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 								}
 							}
 						}
+					}
+				}
+			}
+			if (!blend2->is_filter_enabled()) {
+				// Unity: a layer only overrides what its own clips animate; everything else of the layers below shows through.
+				blend2->set_filter_enabled(true);
+				for (const StringName &an : layer_anims) {
+					Ref<Animation> anim = b.library->get_animation(an);
+					for (int ti = 0; ti < anim->get_track_count(); ti++) {
+						blend2->set_filter_path(anim->track_get_path(ti), true);
 					}
 				}
 			}

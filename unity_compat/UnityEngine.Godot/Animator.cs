@@ -49,6 +49,37 @@ namespace UnityEngine
                 $"current={current} player_path={(player != null ? "yes" : "no")} animations={(player != null ? player.GetAnimationList().Length : -1)} player_root_resolves={rootNode} " +
                 $"player_playing={(player != null && player.IsPlaying())} enabled={enabled} speed={speed} controller_set_by_script={controllerSetByScript} " +
                 $"script_parameter_keys={scriptKeys.Count} inactive_at_first_use={inactiveAtFirstUse} active_now={gameObject.activeInHierarchy} layers={layerCount}");
+            try
+            {
+                foreach (var l in Layers)
+                {
+                    var d = l.AsGodotDictionary();
+                    int index = (int)(long)d["index"];
+                    string cur = "n/a";
+                    var lpb = t.Get($"parameters/Layer{index}/playback").Obj as Godot.AnimationNodeStateMachinePlayback;
+                    if (lpb != null) cur = "'" + lpb.GetCurrentNode() + "'";
+                    UnityTrace.Log($"[animator {when}]   layer {index} '{(string)d["name"]}': weight={GetLayerWeight(index):0.##} mode={((bool)d["additive"] ? "additive" : "override")} current={cur}");
+                }
+                if (player != null)
+                {
+                    var root2 = player.GetNodeOrNull(player.RootNode);
+                    int total = 0, missing = 0;
+                    var sample = new System.Collections.Generic.List<string>();
+                    foreach (string an in player.GetAnimationList())
+                    {
+                        var anim = player.GetAnimation(an);
+                        for (int i = 0; i < anim.GetTrackCount(); i++)
+                        {
+                            total++;
+                            var np = anim.TrackGetPath(i);
+                            var nodePart = new Godot.NodePath(np.GetConcatenatedNames());
+                            if (root2 == null || !root2.HasNode(nodePart)) { missing++; if (sample.Count < 3) sample.Add($"{an}:{np}"); }
+                        }
+                    }
+                    UnityTrace.Log($"[animator {when}]   tracks total={total} path_does_not_resolve={missing}" + (sample.Count > 0 ? " e.g. " + string.Join(", ", sample) : ""));
+                }
+            }
+            catch (System.Exception e) { UnityTrace.Log($"[animator {when}]   layer detail failed: {e.Message}"); }
         }
 
         public static int StringToHash(string name)

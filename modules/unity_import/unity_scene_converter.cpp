@@ -299,7 +299,13 @@ void UnitySceneConverter::_apply_trs(Node3D *p_node) {
 		if (Math::abs(scale[i]) < 1e-6f) {
 			// A flat object cannot be inverted (the engine reports "det == 0" for it); Unity draws nothing there either.
 			_warn("Scale " + String(Variant(t.scale)) + " of '" + UnityImportReport::mark(String(p_node->get_name())) + "' has a zero axis (in " + UnityImportReport::mark(path.get_file()) + "); a tiny scale is used so that the transform stays valid.");
-			scale[i] = scale[i] < 0 ? -1e-6f : 1e-6f;
+			// A flat mesh keeps a thin z: 1e-4 of the largest other axis (a z scale of 1e-6 collapsed it to nothing in view).
+			real_t other = 0;
+			for (int j = 0; j < 3; j++) {
+				other = MAX(other, Math::abs(scale[j]));
+			}
+			const real_t tiny = other > 1e-6f ? other * 1e-4f : 1e-6f;
+			scale[i] = scale[i] < 0 ? -tiny : tiny;
 		}
 	}
 	b.scale_local(scale);
@@ -1200,7 +1206,7 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 							if (_ref_guid(output_group).is_empty()) {
 								UnityImportReport::count("warning:Audio source: its mixer group reference has no file guid (plays on Master)");
 							} else {
-								UnityImportReport::count("warning:Audio source: the mixer file of its group was not found in the project (plays on Master)");
+								UnityImportReport::count("warning:Audio source: the mixer file of its group (guid " + _ref_guid(output_group) + ") was not found in the project (plays on Master)");
 							}
 						} else if (!UnityAudioMixer::has_mixer(mixer_path)) {
 							UnityImportReport::count("warning:Audio source: the mixer file of its group could not be converted (plays on Master)");

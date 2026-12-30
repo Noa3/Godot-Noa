@@ -21,6 +21,7 @@ Packages for the GodotN package manager that do not ship with the editor. The de
 | `destruction_kit` | Things that break: cut a model into pieces once in the editor, bonds that tear on impact, pieces that fall off, limits for loose pieces |
 | `git_support` | Git in the editor: marks on changed files in the project window, a Git dock with commit, push, pull, branches, diffs and history; GitHub, GitLab, GitGud, Codeberg, Gitea, Bitbucket and others through the installed git |
 | `soft_body_kit` | Soft tissue for figures and objects: jiggle bones, soft regions on the mesh (painted in the editor, tissue types), free soft bodies (jelly, cushions, tyres), collision bodies, quality levels, sleeping and budget |
+| `water_flow_kit` | How fast water runs: a Manning model (fall, bed roughness, amount of water, width), a `FlowPath3D` that knows speed, depth and white water at every point of a river curve, the velocity of the water at a world position for floating things, the speed for a scrolling water shader (also `spline_water`), an undershot mill wheel; no water shader of its own |
 
 ## Structure of a package
 

@@ -628,7 +628,7 @@ bool GodotCollisionSolver3D::sweep(const GodotShape3D *p_shape_A, const Transfor
 		return false;
 	}
 
-	if (p_shape_B->get_type() == PS3DE::SHAPE_WORLD_BOUNDARY) {
+	if (p_shape_B->get_type() == PhysicsServer3D::SHAPE_WORLD_BOUNDARY) {
 		const GodotWorldBoundaryShape3D *plane_B = static_cast<const GodotWorldBoundaryShape3D *>(p_shape_B);
 
 		Plane p = p_transform_B.xform(plane_B->get_plane());

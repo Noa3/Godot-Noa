@@ -3,7 +3,7 @@ extends Node3D
 # Run from this folder, for example:
 #   godot --path . -- --lights=100 --kind=mixed --out=m100.json --shot=m100.png
 # Options: --lights=N  --kind=omni|spot|area|mixed  --shadows=0|1  --warmup=N  --frames=N
-#          --moving=0|1 (a fraction of the lights moves)  --budget=0|1 (Light Budget)  --samples=N (1..7)  --ssshadow=0|1 (screen space shadows for lights without a map)
+#          --moving=0|1 (a fraction of the lights moves)  --prioritize=0|1 (keep the most important lights and shadow slots)  --budget=0|1 (Light Budget)  --samples=N (1..7)  --ssshadow=0|1 (screen space shadows for lights without a map)
 #          --energy=E (default dims with the number of lights)  --range=METERS (light range, default 7)  --taa=0|1  --msaa=0|1
 #          --quads=A,B,C,D (shadows per shadow atlas quadrant: 0, 1, 4, 16, 64, 256 or 1024)  --atlas=SIZE
 #          --out=FILE (JSON)  --shot=FILE (PNG at the end)  --seed=N
@@ -56,6 +56,7 @@ func _ready() -> void:
 	# Keep the picture readable: the more lights, the dimmer each one.
 	light_energy = float(_arg("energy", str(2.0 * minf(1.0, sqrt(100.0 / maxf(lights, 1.0)) * 7.0 / light_range))))
 	vp_rid = get_viewport().get_viewport_rid()
+	ProjectSettings.set_setting("rendering/lights_and_shadows/light_budget/prioritize_lights", _arg("prioritize", "0") == "1")
 	if budget:
 		ProjectSettings.set_setting("rendering/lights_and_shadows/light_budget/enabled", true)
 		ProjectSettings.set_setting("rendering/lights_and_shadows/light_budget/samples", int(_arg("samples", "4")))

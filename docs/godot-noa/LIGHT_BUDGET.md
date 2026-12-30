@@ -16,7 +16,9 @@ and the lights that matter must win when the engine has to choose. Unreal calls 
 * Shadow maps are already kept while nothing moves (a light re-renders its map only when it or a caster in its range changed),
   and at most 512 maps are redrawn per frame. That part needed no work.
 
-## Step 1: the important lights win (always on)
+## Step 1: the important lights win (opt-in)
+
+Setting `rendering/lights_and_shadows/light_budget/prioritize_lights` (default **off**, so existing projects choose lights and shadow slots exactly as Godot does; recommended on for new projects). It is independent of the `light_budget` build option.
 
 * `LightStorage::update_light_buffers`: when more omni, spot or area lights are visible than the cluster holds, the ones with
   the highest importance stay (importance = peak energy times colour, softened by distance relative to range). A one-time
@@ -24,7 +26,7 @@ and the lights that matter must win when the engine has to choose. Unreal calls 
 * `RendererSceneCull`: lights ask for shadow atlas slots in order of the same importance, so the slots go to the lights
   that matter most. A light that already owns a slot keeps it.
 
-No setting is needed and a scene that fits (fewer lights than the limit, enough atlas slots) renders as before.
+With the setting on, a scene that fits (fewer lights than the limit, enough atlas slots) still renders as before; only a scene that exceeds a limit picks different lights. With it off nothing changes.
 
 Measured with `tests/many_lights` (100 omni lights, Forward+, lavapipe), error is the mean absolute pixel difference
 to the same scene with no limit, in 8 bit:

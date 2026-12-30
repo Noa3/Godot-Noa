@@ -3816,11 +3816,18 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 
 		// Positional Shadows
 
-		// Ask for shadow atlas space in order of importance, so that the atlas goes to the lights that matter most
-		// when there are more shadow casting lights than it has room for. Before, the culling order decided.
+		// With rendering/lights_and_shadows/light_budget/prioritize_lights on, ask for shadow atlas space in order of
+		// importance, so that the atlas goes to the lights that matter most when there are more shadow casting lights
+		// than it has room for. Off (the default for existing projects): the culling order decides, as in Godot.
 		const uint32_t positional_light_count = scene_cull_result.lights.size();
+		const bool prioritize_lights = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/light_budget/prioritize_lights");
 		shadow_light_order.resize(positional_light_count);
 		for (uint32_t i = 0; i < positional_light_count; i++) {
+			shadow_light_order[i].index = i;
+			shadow_light_order[i].importance = 0.0f;
+			if (!prioritize_lights) {
+				continue;
+			}
 			Instance *ins = scene_cull_result.lights[i];
 			const RID base = ins->base;
 			const Color color = RSG::light_storage->light_get_color(base);
@@ -3828,9 +3835,8 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 			const float range = MAX(RSG::light_storage->light_get_param(base, RSE::LIGHT_PARAM_RANGE), 0.001f);
 			const float distance_sq = ins->transform.origin.distance_squared_to(camera_position);
 			shadow_light_order[i].importance = energy * range * range / (distance_sq + range * range);
-			shadow_light_order[i].index = i;
 		}
-		if (positional_light_count > 1) {
+		if (prioritize_lights && positional_light_count > 1) {
 			SortArray<ShadowLightOrder> order_sorter;
 			order_sorter.sort(shadow_light_order.ptr(), positional_light_count);
 		}

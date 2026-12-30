@@ -823,6 +823,8 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 	spot_light_overflow.clear();
 	area_light_overflow.clear();
 	light_overflow_dropped = 0;
+	// Off (the default for existing projects): when the cluster is full, the first lights in culling order win, as in Godot.
+	const bool prioritize_lights = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/light_budget/prioritize_lights");
 	uint32_t directional_contact_shadows_count = 0;
 
 	r_directional_light_soft_shadows = false;
@@ -986,13 +988,15 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				}
 
 				if (omni_light_count >= max_lights) {
-					// More lights than the cluster can hold: keep them aside and keep the most important ones later.
-					LightInstanceDepthSort overflow;
-					overflow.light_instance = light_instance;
-					overflow.light = light;
-					overflow.depth = distance;
-					overflow.importance = _light_importance(light, distance);
-					omni_light_overflow.push_back(overflow);
+					if (prioritize_lights) {
+						// More lights than the cluster can hold: keep them aside and keep the most important ones later.
+						LightInstanceDepthSort overflow;
+						overflow.light_instance = light_instance;
+						overflow.light = light;
+						overflow.depth = distance;
+						overflow.importance = _light_importance(light, distance);
+						omni_light_overflow.push_back(overflow);
+					}
 					continue;
 				}
 
@@ -1018,13 +1022,15 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				}
 
 				if (spot_light_count >= max_lights) {
-					// More lights than the cluster can hold: keep them aside and keep the most important ones later.
-					LightInstanceDepthSort overflow;
-					overflow.light_instance = light_instance;
-					overflow.light = light;
-					overflow.depth = distance;
-					overflow.importance = _light_importance(light, distance);
-					spot_light_overflow.push_back(overflow);
+					if (prioritize_lights) {
+						// More lights than the cluster can hold: keep them aside and keep the most important ones later.
+						LightInstanceDepthSort overflow;
+						overflow.light_instance = light_instance;
+						overflow.light = light;
+						overflow.depth = distance;
+						overflow.importance = _light_importance(light, distance);
+						spot_light_overflow.push_back(overflow);
+					}
 					continue;
 				}
 
@@ -1050,12 +1056,14 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				}
 
 				if (area_light_count >= max_lights) {
-					LightInstanceDepthSort overflow;
-					overflow.light_instance = light_instance;
-					overflow.light = light;
-					overflow.depth = distance;
-					overflow.importance = _light_importance(light, distance);
-					area_light_overflow.push_back(overflow);
+					if (prioritize_lights) {
+						LightInstanceDepthSort overflow;
+						overflow.light_instance = light_instance;
+						overflow.light = light;
+						overflow.depth = distance;
+						overflow.importance = _light_importance(light, distance);
+						area_light_overflow.push_back(overflow);
+					}
 					continue;
 				}
 

@@ -34,6 +34,7 @@
 #include "unity_animation_converter.h"
 #include "unity_asset.h"
 #include "unity_audio_mixer.h"
+#include "unity_camera_stack.h"
 #include "unity_class_names.h"
 #include "unity_import_report.h"
 #include "unity_lighting_converter.h"
@@ -1097,16 +1098,37 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				const Variant target_texture = c->data.get("m_TargetTexture", Variant());
 				bool renders_to_texture = target_texture.get_type() == Variant::DICTIONARY && !_ref_guid(target_texture).is_empty();
 				bool overlay = false;
+				cam_info["file_id"] = (int64_t)c->file_id;
 				for (const UnityYAML::Document *other : p_components) {
 					if (other->class_id == CLASS_MONO_BEHAVIOUR && _ref_guid(other->data.get("m_Script", Variant())) == "a79441f348de89743a2939f4d699eac1") {
+						// The URP camera data: camera type, the stack of a base camera, and what an overlay does.
 						overlay = UnityYAML::to_int(other->data.get("m_CameraType", 0), 0) == 1;
+						cam_info["clear_depth"] = UnityYAML::to_int(other->data.get("m_ClearDepth", 1), 1) != 0;
+						cam_info["render_shadows"] = UnityYAML::to_int(other->data.get("m_RenderShadows", 1), 1) != 0;
+						cam_info["post_processing"] = UnityYAML::to_int(other->data.get("m_RenderPostProcessing", 0), 0) != 0;
+						const Variant stack_list = other->data.get("m_Cameras", Variant());
+						if (stack_list.get_type() == Variant::ARRAY) {
+							Array ids;
+							for (const Variant &entry : Array(stack_list)) {
+								const int64_t id = _ref_id(entry);
+								if (id != 0) {
+									ids.push_back(id);
+								}
+							}
+							if (!ids.is_empty()) {
+								cam_info["stack"] = ids;
+							}
+						}
 					}
 				}
 				cam_info["overlay"] = overlay;
 				cam_info["render_texture"] = renders_to_texture;
 				cam->set_meta("unity_camera", cam_info);
-				if (overlay || renders_to_texture) {
-					UnityImportReport::count(overlay ? "warning:URP overlay camera: not the view of the scene (its culling mask layers are not drawn separately)" : "warning:camera renders into a texture (m_TargetTexture): not the view of the scene");
+				if (renders_to_texture) {
+					UnityImportReport::count("warning:camera renders into a texture (m_TargetTexture): not the view of the scene");
+				}
+				if (overlay && UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) == 0) {
+					cam->set_visible(false); // A disabled overlay camera is off until a script enables it.
 				}
 				if (!camera_made_current && !overlay && !renders_to_texture && UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) != 0) {
 					cam->set_current(true);
@@ -2938,6 +2960,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 				Node2D *root2d = Unity2DConverter::flatten(root, this, is_scene);
 				memdelete(root);
 				root = nullptr;
+				UnityCameraStacks::build(root2d);
 				_apply_ui_visibility(root2d);
 				_apply_render_layers(root2d, 0);
 				_set_owner(root2d, root2d);
@@ -2945,6 +2968,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 			}
 		}
 		UnityParticleConverter::apply_world_gravity(root);
+		UnityCameraStacks::build(root);
 		_apply_ui_visibility(root);
 		_apply_render_layers(root, 0);
 		_set_owner(root, root);

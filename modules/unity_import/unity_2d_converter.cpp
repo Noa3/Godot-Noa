@@ -1141,7 +1141,7 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 			if (p_node->has_meta("unity_camera")) {
 				info = p_node->get_meta("unity_camera");
 			}
-			if ((bool)info.get("overlay", false) || (bool)info.get("render_texture", false)) {
+			if ((bool)info.get("render_texture", false)) {
 				// Not the view of the scene: a plain node keeps the object (and its data) without taking over the screen.
 				Node2D *other = memnew(Node2D);
 				other->set_meta("unity_camera", info);
@@ -1151,8 +1151,19 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 		if (go) {
 			// Handled above.
 		} else if (const Camera3D *cam3 = Object::cast_to<Camera3D>(p_node)) {
-			p_ctx.has_camera = true;
+			Dictionary cam_meta;
+			if (p_node->has_meta("unity_camera")) {
+				cam_meta = p_node->get_meta("unity_camera");
+			}
+			// A URP overlay camera is not the view of the scene: it stays off (never current) and a CameraStack draws it.
+			const bool is_overlay = (bool)cam_meta.get("overlay", false);
+			if (!is_overlay) {
+				p_ctx.has_camera = true;
+			}
 			Camera2D *cam = memnew(Camera2D);
+			if (is_overlay) {
+				cam->set_enabled(false);
+			}
 			if (p_node->has_meta("unity_follow")) {
 				cam->set_meta("unity_follow", p_node->get_meta("unity_follow"));
 			}
@@ -1161,7 +1172,7 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 				cam->set_meta("unity_camera", info);
 				const int flags = info.get("clear_flags", 1);
 				const float depth = info.get("depth", 0.0);
-				if ((flags == 1 || flags == 2) && info.has("background") && (bool)info.get("enabled", true) && (!p_ctx.has_background || depth < p_ctx.background_depth)) {
+				if (!is_overlay && (flags == 1 || flags == 2) && info.has("background") && (bool)info.get("enabled", true) && (!p_ctx.has_background || depth < p_ctx.background_depth)) {
 					p_ctx.has_background = true;
 					p_ctx.background_depth = depth;
 					p_ctx.background = info["background"];

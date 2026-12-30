@@ -76,17 +76,13 @@ void SkinBoneDriver::_prepare() {
 		b.node = n->get_instance_id();
 		b.first = n->get_transform();
 		b.last_world = n->get_global_transform();
+		b.last_skel = skeleton_inverse * b.last_world;
 		b.captured = true;
 		driven++;
 		const Transform3D in_skeleton = skeleton_inverse * b.last_world;
 		b.first_skel = _rotation_of(in_skeleton.basis);
 		b.first_skel_origin = in_skeleton.origin;
 		const Transform3D rest = skeleton->get_bone_rest(i);
-		const real_t node_len = b.first.origin.length();
-		const real_t rest_len = rest.origin.length();
-		if (node_len > 1e-6 && rest_len > 1e-6) {
-			ratios.push_back(rest_len / node_len);
-		}
 		if (_rotation_of(rest.basis).angle_to(_rotation_of(b.first.basis)) < 0.1) {
 			agreeing_rotations++;
 		}
@@ -98,6 +94,19 @@ void SkinBoneDriver::_prepare() {
 		b.axis = (misalignment * b.first_skel).inverse() * rest_global;
 		if (b.axis.get_angle() < 0.1) {
 			aligned++;
+		}
+	}
+	// The unit ratio between model and prefab: the length of the bone segments in skeleton space, rest pose against the bone objects
+	// (both sides already carry their parents' scales, so a rig in centimetres below a scaled prefab gives 1).
+	for (int i = 0; i < bones.size() && i < skeleton->get_bone_count(); i++) {
+		const int parent = skeleton->get_bone_parent(i);
+		if (!bones[i].captured || parent < 0 || parent >= bones.size() || !bones[parent].captured) {
+			continue;
+		}
+		const real_t node_len = bones[i].first_skel_origin.distance_to(bones[parent].first_skel_origin);
+		const real_t rest_len = skeleton->get_bone_global_rest(i).origin.distance_to(skeleton->get_bone_global_rest(parent).origin);
+		if (node_len > 1e-6 && rest_len > 1e-6) {
+			ratios.push_back(rest_len / node_len);
 		}
 	}
 	unit_scale = 1.0;
@@ -119,6 +128,7 @@ void SkinBoneDriver::_update() {
 		}
 	}
 	bool changed = false;
+	const Transform3D skeleton_now = skeleton->get_global_transform();
 	for (int i = 0; i < bones.size(); i++) {
 		Bone &b = bones.write[i];
 		if (!b.captured) {
@@ -129,7 +139,7 @@ void SkinBoneDriver::_update() {
 			b.captured = false;
 			continue;
 		}
-		if (n->get_global_transform() != b.last_world) {
+		if (!(skeleton_now.affine_inverse() * n->get_global_transform()).is_equal_approx(b.last_skel)) {
 			changed = true;
 		}
 	}
@@ -138,6 +148,7 @@ void SkinBoneDriver::_update() {
 	}
 	const Transform3D skeleton_inverse = skeleton->get_global_transform().affine_inverse();
 	const int count = skeleton->get_bone_count();
+	moved_last_frame = 0;
 	LocalVector<Transform3D> global_poses;
 	global_poses.resize(count);
 	for (int i = 0; i < count; i++) {
@@ -153,6 +164,7 @@ void SkinBoneDriver::_update() {
 			if (n) {
 				const Transform3D world = n->get_global_transform();
 				b.last_world = world;
+				b.last_skel = skeleton_inverse * world;
 				const Vector3 first_scale_now = b.first.basis.get_scale();
 				const Vector3 now_scale_now = n->get_transform().basis.get_scale();
 				if (world.basis.get_column(0).length_squared() < CMP_EPSILON2 || world.basis.get_column(1).length_squared() < CMP_EPSILON2 || world.basis.get_column(2).length_squared() < CMP_EPSILON2) {
@@ -167,6 +179,7 @@ void SkinBoneDriver::_update() {
 					global_poses[i] = parent_global * pose;
 					continue;
 				}
+				moved_last_frame++;
 				const Transform3D in_skeleton = skeleton_inverse * world;
 				const Transform3D rest = skeleton->get_bone_rest(i);
 				const Quaternion rest_global_q = _rotation_of(skeleton->get_bone_global_rest(i).basis);
@@ -220,10 +233,60 @@ Dictionary SkinBoneDriver::get_debug_info() {
 	d["unit_scale"] = unit_scale;
 	d["rest_rotations_agree"] = agreeing_rotations;
 	d["axes_aligned"] = aligned;
+	d["moved_last_frame"] = moved_last_frame;
+	// Where the bones are now: the box around all bone origins (a collapsed skin is a box of size zero) and the bones with a zero scale.
+	Skeleton3D *skeleton = _skeleton();
+	if (skeleton && skeleton->get_bone_count() > 0) {
+		AABB box;
+		int zero_scaled = 0;
+		for (int i = 0; i < skeleton->get_bone_count(); i++) {
+			const Transform3D g = skeleton->get_bone_global_pose(i);
+			if (i == 0) {
+				box = AABB(g.origin, Vector3());
+			} else {
+				box.expand_to(g.origin);
+			}
+			if (skeleton->get_bone_pose_scale(i).length_squared() < CMP_EPSILON2) {
+				zero_scaled++;
+			}
+		}
+		d["bones_box_size"] = box.size;
+		d["bones_zero_scaled"] = zero_scaled;
+		d["bone_count"] = skeleton->get_bone_count();
+	}
+	return d;
+}
+
+Dictionary SkinBoneDriver::get_bone_debug(int p_bone) {
+	Dictionary d;
+	Skeleton3D *skeleton = _skeleton();
+	if (!skeleton || p_bone < 0 || p_bone >= skeleton->get_bone_count()) {
+		return d;
+	}
+	d["name"] = skeleton->get_bone_name(p_bone);
+	d["parent"] = skeleton->get_bone_parent(p_bone);
+	d["rest"] = skeleton->get_bone_rest(p_bone);
+	d["pose_position"] = skeleton->get_bone_pose_position(p_bone);
+	d["pose_rotation"] = skeleton->get_bone_pose_rotation(p_bone);
+	d["pose_scale"] = skeleton->get_bone_pose_scale(p_bone);
+	d["driven"] = false;
+	if (p_bone < bones.size() && bones[p_bone].captured) {
+		Node3D *n = ObjectDB::get_instance<Node3D>(bones[p_bone].node);
+		if (n) {
+			d["driven"] = true;
+			d["object"] = String(n->get_path());
+			d["object_world"] = n->get_global_transform();
+			d["object_world_scale"] = n->get_global_transform().basis.get_scale();
+			d["object_local_scale"] = n->get_scale();
+			d["applied_world"] = bones[p_bone].last_world;
+			d["axis_angle"] = bones[p_bone].axis.get_angle();
+		}
+	}
 	return d;
 }
 
 void SkinBoneDriver::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("get_bone_debug", "bone"), &SkinBoneDriver::get_bone_debug);
 	ClassDB::bind_method(D_METHOD("set_bone_nodes", "nodes"), &SkinBoneDriver::set_bone_nodes);
 	ClassDB::bind_method(D_METHOD("get_bone_nodes"), &SkinBoneDriver::get_bone_nodes);
 	ClassDB::bind_method(D_METHOD("get_debug_info"), &SkinBoneDriver::get_debug_info);

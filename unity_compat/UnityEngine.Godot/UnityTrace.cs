@@ -46,6 +46,7 @@ namespace UnityEngine
         // GODOTN_UNITY_TRACE=camerastack: every change of a camera stack list and what the bridge made of it (engine node, entries, why one was left out).
         // GODOTN_UNITY_TRACE=animator: the runtime state of every Animator at first use and after 2 s.
         internal static readonly bool Animator = types.Contains("animator");
+        internal static readonly bool AnimLive = types.Contains("animlive");
         internal static readonly bool CameraStack = types.Contains("camerastack");
         // GODOTN_UNITY_TRACE=active: every SetActive call with the object and the first script frames that called it; the last call is also kept as
         // node meta unity_last_set_active (the probe prints it for hidden nodes).

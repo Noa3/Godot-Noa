@@ -166,4 +166,59 @@ TEST_CASE("[SceneTree][SkinBoneDriver] A bone object scaled to zero and back hid
 	memdelete(root);
 }
 
+TEST_CASE("[SceneTree][SkinBoneDriver] A rig below scaled parents keeps its shape when nothing moves, also when the parent scale changes") {
+	Node3D *holder = memnew(Node3D);
+	holder->set_scale(Vector3(1e-6, 1e-6, 1e-6)); // The placeholder scale of a canvas holder before its first placement.
+	SceneTree::get_singleton()->get_root()->add_child(holder);
+	Node3D *prefab = memnew(Node3D);
+	prefab->set_scale(Vector3(80, 80, 80));
+	holder->add_child(prefab);
+	const int count = 6;
+	Vector<Node3D *> nodes;
+	for (int i = 0; i < count; i++) {
+		Node3D *n = memnew(Node3D);
+		n->set_position(Vector3(0, 0.1, 0));
+		// Axes differ from the skeleton's for every second bone.
+		n->set_basis(Basis(Vector3(1, 0, 0), i % 2 ? Math::PI / 2 : 0.0));
+		(i == 0 ? prefab : nodes[i - 1])->add_child(n);
+		nodes.push_back(n);
+	}
+	Skeleton3D *sk = memnew(Skeleton3D);
+	sk->set_scale(Vector3(0.01, 0.01, 0.01)); // Model in centimetres.
+	prefab->add_child(sk);
+	for (int i = 0; i < count; i++) {
+		sk->add_bone(vformat("b%d", i));
+		if (i > 0) {
+			sk->set_bone_parent(i, i - 1);
+		}
+		sk->set_bone_rest(i, Transform3D(Basis(), Vector3(0, 10, 0)));
+	}
+	sk->reset_bone_poses();
+	SkinBoneDriver *driver = memnew(SkinBoneDriver);
+	sk->add_child(driver);
+	Array paths;
+	for (int i = 0; i < count; i++) {
+		paths.push_back(driver->get_path_to(nodes[i]));
+	}
+	driver->set_bone_nodes(paths);
+	SceneTree::get_singleton()->process(0.016);
+	Dictionary info = driver->call("get_debug_info");
+	MESSAGE(vformat("start: %s", String(Variant(info))));
+	const Vector3 rest_box = Vector3(info["bones_box_size"]);
+	CHECK(rest_box.y == doctest::Approx(50.0));
+	CHECK(double(info["unit_scale"]) == doctest::Approx(1.0)); // Centimetres below a scaled prefab are the same size as the bone objects.
+	holder->set_scale(Vector3(0.0084, 0.0084, 0.0084));
+	SceneTree::get_singleton()->process(0.016);
+	info = driver->call("get_debug_info");
+	MESSAGE(vformat("after the parent scale changed: %s", String(Variant(info))));
+	CHECK(Vector3(info["bones_box_size"]).length() > 1.0);
+	CHECK(Vector3(info["bones_box_size"]).is_equal_approx(rest_box));
+	CHECK(int(info["bones_zero_scaled"]) == 0);
+	for (int i = 0; i < count; i++) {
+		const Dictionary b = driver->call("get_bone_debug", i);
+		MESSAGE(vformat("bone %d pose %s scale %s", i, String(Variant(b["pose_position"])), String(Variant(b["pose_scale"]))));
+	}
+	memdelete(holder);
+}
+
 } // namespace TestSkinBoneDriver

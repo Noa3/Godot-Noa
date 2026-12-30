@@ -42,6 +42,7 @@ namespace UnityEngine
                 else if (part.StartsWith("subtree=")) Subtree(tree.Root, part.Substring(8), sb);
                 else if (part.StartsWith("overlaypng=")) OverlayPngs(tree.Root, part.Substring(11), sb);
             }
+            if (setting.Contains("skin")) Skins(tree.Root, sb);
             if (setting.Contains("blend")) BlendPositions(tree.Root, sb);
             if (setting.Contains("tags")) Tags(tree.Root, sb);
             if (setting.Contains("cameras")) Cameras(tree.Root, sb);
@@ -85,6 +86,40 @@ namespace UnityEngine
                 line.Append($" viewport={(vp == null ? "none" : (vp is Godot.Window ? "window" : vp.Name.ToString()))}");
                 if (n is Godot.CanvasItem { Visible: false } || n is Godot.Node3D { Visible: false }) line.Append(HiddenBy(n));
                 sb.AppendLine(line.ToString());
+            }
+        }
+
+        // skin: for every SkinBoneDriver: how many bones it drives and moved in the last frame, the box around all bone origins (size 0 means a
+        // collapsed skin), bones with zero scale, the meshes of the skeleton with their skin (bind count) and a few bones in detail: name, rest, pose,
+        // the driving object (path, world transform, scale) and the bind pose of the skin.
+        static void Skins(Godot.Node root, StringBuilder sb)
+        {
+            foreach (var n in All(root))
+            {
+                if (n.GetClass() != "SkinBoneDriver") continue;
+                var sk = n.GetParent() as Godot.Skeleton3D;
+                if (sk == null) continue;
+                var info = (Godot.Collections.Dictionary)n.Call("get_debug_info");
+                var line = new StringBuilder($"skin {sk.GetPath()} global_scale={sk.GlobalTransform.Basis.Scale}");
+                foreach (var kv in info) line.Append($" {kv.Key}={kv.Value}");
+                sb.AppendLine(line.ToString());
+                foreach (var m in sk.GetChildren())
+                    if (m is Godot.MeshInstance3D mi)
+                        sb.AppendLine($"  skin_mesh {mi.Name} aabb_size={mi.GetAabb().Size} skin_binds={(mi.Skin != null ? mi.Skin.GetBindCount() : -1)} visible={mi.IsVisibleInTree()}");
+                var skin = sk.GetChildren().OfType<Godot.MeshInstance3D>().Select(m => m.Skin).FirstOrDefault(s => s != null);
+                int shown = 0, undriven = 0;
+                for (int i = 0; i < sk.GetBoneCount() && shown < 6; i++)
+                {
+                    var d = (Godot.Collections.Dictionary)n.Call("get_bone_debug", i);
+                    bool driven = (bool)d["driven"];
+                    if (!driven && ++undriven > 2) continue;
+                    if (driven && shown >= 4) continue;
+                    shown++;
+                    string bind = "n/a";
+                    if (skin != null) for (int b = 0; b < skin.GetBindCount(); b++) if (skin.GetBindBone(b) == i || skin.GetBindName(b) == sk.GetBoneName(i)) { bind = skin.GetBindPose(b).ToString(); break; }
+                    sb.AppendLine($"  bone {i} '{d["name"]}' driven={driven} rest={d["rest"]} pose_pos={d["pose_position"]} pose_rot={d["pose_rotation"]} pose_scale={d["pose_scale"]}" +
+                        (driven ? $" object={d["object"]} object_world_scale={d["object_world_scale"]} object_local_scale={d["object_local_scale"]} axis_angle={d["axis_angle"]} object_world={d["applied_world"]}" : "") + $" bind={bind}");
+                }
             }
         }
 

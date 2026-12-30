@@ -52,6 +52,7 @@ class SkinBoneDriver : public Node {
 		ObjectID node;
 		Transform3D first; // Local transform of the node when driving started.
 		Transform3D last_world; // World transform applied last.
+		Transform3D last_skel; // The same seen from the skeleton: only a change of this moves the bone (a parent that is placed anew does not).
 		Quaternion first_skel; // Rotation of the node in skeleton space when driving started.
 		Vector3 first_skel_origin;
 		Quaternion axis; // C: node axes to rest axes.
@@ -65,6 +66,7 @@ class SkinBoneDriver : public Node {
 	int agreeing_rotations = 0;
 	int driven = 0;
 	int aligned = 0;
+	int moved_last_frame = 0;
 	Quaternion misalignment; // M
 
 	void _prepare();
@@ -80,6 +82,8 @@ public:
 	Array get_bone_nodes() const { return bone_nodes; }
 	// For traces: how many bones are driven, the unit ratio and how many rest rotations of nodes and skeleton agree.
 	Dictionary get_debug_info();
+	// One bone for traces: name, rest, pose, driving object (path, first and current world transform), axis difference.
+	Dictionary get_bone_debug(int p_bone);
 };
 
 #endif // _3D_DISABLED

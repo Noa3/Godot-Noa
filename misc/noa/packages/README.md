@@ -21,6 +21,7 @@ Packages for the GodotN package manager that do not ship with the editor. The de
 | `destruction_kit` | Things that break: cut a model into pieces once in the editor, bonds that tear on impact, pieces that fall off, limits for loose pieces |
 | `git_support` | Git in the editor: marks on changed files in the project window, a Git dock with commit, push, pull, branches, diffs and history; GitHub, GitLab, GitGud, Codeberg, Gitea, Bitbucket and others through the installed git |
 | `soft_body_kit` | Soft tissue for figures and objects: jiggle bones, soft regions on the mesh (painted in the editor, tissue types), free soft bodies (jelly, cushions, tyres), collision bodies, quality levels, sleeping and budget |
+| `terrain_layers` | A ground material with up to 12 physically based layers for any mesh: rules by height, slope and noise plus painted control maps, height blending, world-space projection without UVs, anti-tiling, far colours. Procedural layers for a start without downloads; a script builds the photo arrays from twelve CC0 scans (nothing is shipped) |
 
 ## Structure of a package
 

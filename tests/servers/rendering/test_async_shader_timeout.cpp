@@ -36,7 +36,7 @@ TEST_FORCE_LINK(test_async_shader_timeout)
 
 namespace TestAsyncShaderTimeout {
 
-TEST_CASE("[RenderShaderCompile] The safety net timeout is measured on a wrapping 32 bit clock") {
+TEST_CASE("[RenderShaderCompile] The safety net timeout compares two points of the rendered clock") {
 	// 0 turns the safety net off.
 	CHECK_FALSE(RenderShaderCompile::timeout_expired(1000, 1000000, 0));
 
@@ -44,12 +44,47 @@ TEST_CASE("[RenderShaderCompile] The safety net timeout is measured on a wrappin
 	CHECK_FALSE(RenderShaderCompile::timeout_expired(1000, 10999, 10000));
 	CHECK(RenderShaderCompile::timeout_expired(1000, 11000, 10000));
 	CHECK(RenderShaderCompile::timeout_expired(1000, 500000, 10000));
+	// A clock that went backwards never expires.
+	CHECK_FALSE(RenderShaderCompile::timeout_expired(5000, 1000, 10000));
+}
 
-	// The tick counter wrapped around between the start and now: 5 s before the wrap plus 6 s after it is 11 s.
-	const uint32_t before_wrap = UINT32_MAX - 5000 + 1;
-	CHECK_FALSE(RenderShaderCompile::timeout_expired(before_wrap, 4000, 10000));
-	CHECK(RenderShaderCompile::timeout_expired(before_wrap, 5000, 10000));
-	CHECK(RenderShaderCompile::timeout_expired(before_wrap, 6000, 10000));
+TEST_CASE("[RenderShaderCompile] A pause in which nothing is drawn does not count towards the timeout") {
+	const uint64_t max_step = RenderShaderCompile::WATCHDOG_MAX_STEP_MSEC;
+
+	// The first update only remembers the tick.
+	uint64_t clock = RenderShaderCompile::advance_render_clock(0, 0, 100000);
+	CHECK(clock == 0);
+
+	// Normal frames of 16 ms add up.
+	uint64_t tick = 100000;
+	for (int i = 0; i < 10; i++) {
+		clock = RenderShaderCompile::advance_render_clock(clock, tick, tick + 16);
+		tick += 16;
+	}
+	CHECK(clock == 160);
+
+	// The window is covered for a minute: the first frame afterwards adds one capped step, not 60 s.
+	const uint64_t waiting_since = clock;
+	clock = RenderShaderCompile::advance_render_clock(clock, tick, tick + 60000);
+	tick += 60000;
+	CHECK(clock == waiting_since + max_step);
+	CHECK_FALSE(RenderShaderCompile::timeout_expired(waiting_since, clock, 10000));
+
+	// A single very long frame (a slow software renderer) counts the same capped step.
+	clock = RenderShaderCompile::advance_render_clock(clock, tick, tick + 11700);
+	CHECK(clock == waiting_since + 2 * max_step);
+
+	// The limit is reached after enough drawn time only.
+	while (!RenderShaderCompile::timeout_expired(waiting_since, clock, 10000)) {
+		clock = RenderShaderCompile::advance_render_clock(clock, tick, tick + 16);
+		tick += 16;
+	}
+	CHECK(clock - waiting_since >= 10000);
+	CHECK(clock - waiting_since < 10000 + 16);
+
+	// Ticks that do not move forward add nothing.
+	CHECK(RenderShaderCompile::advance_render_clock(500, 2000, 2000) == 500);
+	CHECK(RenderShaderCompile::advance_render_clock(500, 2000, 1000) == 500);
 }
 
 } // namespace TestAsyncShaderTimeout

@@ -3776,7 +3776,7 @@
 		</member>
 		<member name="rendering/shader_compiler/async_compile/timeout_seconds" type="int" setter="" getter="" default="10">
 			Safety net for [member rendering/shader_compiler/async_compile/mode]. A geometry instance that has been hidden, or drawn as a placeholder, for longer than this many seconds waits for its shader and pipelines like in mode Wait, so that nothing stays invisible forever. One warning per shader is printed that names the shader, its material and what it waited for. At most two instances per frame fall back, so the frame is not stalled by many at once. [code]0[/code] turns the safety net off.
-			The time is measured with the wall clock but only checked in frames that are drawn: while the window is not drawn (minimized, covered, no frame callbacks on Wayland) nothing advances at all.
+			Only time in which frames are drawn counts: for each drawn frame, the time since the previous one is added, but at most half a second. While the window is not drawn (minimized, covered, no frame callbacks on Wayland) nothing advances at all and the pause does not count, so shaders that finished compiling in the background are picked up first when the window comes back and nobody times out because of the pause. A single frame that takes longer than half a second also counts only half a second, so on a very slow machine the safety net fires after more than [member rendering/shader_compiler/async_compile/timeout_seconds] seconds of real time.
 			[b]Note:[/b] Forward+ only. In the Compatibility renderer the setting has no effect.
 		</member>
 		<member name="rendering/shader_compiler/pso_trace/output_path" type="String" setter="" getter="" default="&quot;user://pso_trace.psotrace&quot;">

@@ -709,8 +709,10 @@ protected:
 			ASYNC_WAIT_PIPELINES, // All shaders are compiled, the pipelines for the real surfaces are still being created.
 		};
 		AsyncState async_state = ASYNC_NONE;
-		// OS::get_ticks_msec() (32 bit, wraps) of the moment the instance started to wait, for the safety net.
+		// OS::get_ticks_msec() (32 bit, wraps) of the moment the instance started to wait, for diagnostics.
 		uint32_t async_pending_since_msec = 0;
+		// The rendered clock (async_render_clock_msec) at that moment, for the safety net.
+		uint64_t async_pending_since_render_msec = 0;
 		// The safety net fired: the instance waits for its shaders like mode Wait until it was rebuilt.
 		bool async_forced_wait = false;
 		// Set once the pipelines of the real surfaces exist, so the next update may show them.
@@ -786,6 +788,9 @@ protected:
 	static constexpr uint32_t ASYNC_WATCHDOG_MAX_PER_FRAME = 2;
 	HashSet<const void *> async_warned_shaders;
 	uint64_t async_log_pending_msec = 0;
+	// Time in which the renderer updated the waiting instances, see RenderShaderCompile::advance_render_clock().
+	uint64_t async_render_clock_msec = 0;
+	uint64_t async_last_update_tick_msec = 0;
 	void _async_wait_chain(RID p_material);
 	void _geometry_instance_build_surfaces(GeometryInstanceForwardClustered *p_instance);
 	void _geometry_instance_free_surfaces(GeometryInstanceForwardClustered *p_instance);

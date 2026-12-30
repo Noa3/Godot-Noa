@@ -59,13 +59,14 @@ threads that never start the task, a window that is not drawn), an object would 
 `get_pending_shader_compilations()` would stay above 0 for ever. Two things help:
 
 * `rendering/shader_compiler/async_compile/timeout_seconds` (project setting, default 10, 0 = off). A geometry instance
-  that has been pending for longer than this (wall clock, `OS::get_ticks_msec()`) falls back to waiting for its
+  that has been pending for longer than this (rendered time: for each drawn frame the time since the previous one, at most 0.5 s, so a covered or minimised window does not count) falls back to waiting for its
   shader and pipelines, exactly like mode Wait, and is shown with its real surfaces. One warning per shader is printed
   once. It names the mesh, the shader path (empty for shaders without a file, like the ones `BaseMaterial3D` generates),
   the material, the shader groups that were still compiling and how many of their variants were done. At most two
   instances per frame fall back, so many timeouts at once do not stall one frame for long; instances that share a
   shader are ready after the first one has waited for it. The check runs in every drawn frame. While the window is not
-  drawn nothing advances at all (see below), the first drawn frame then catches up.
+  drawn nothing advances at all (see below) and the pause does not count towards the limit; the first drawn frame
+  picks up the compiles that finished in the meantime before it looks at any timeout.
   If the compile itself never returns, the fallback waits for it like Wait does (that is what stock Godot does) and the
   frame hangs there, but the warning is already in the log and names the shader.
 * `RenderingServer.get_pending_shader_info()` returns one dictionary per pending instance: the mesh, its state

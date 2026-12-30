@@ -5104,6 +5104,7 @@ void RenderForwardClustered::_async_set_state(GeometryInstanceForwardClustered *
 	p_instance->async_state = p_state;
 	if (is_pending && !was_pending) {
 		p_instance->async_pending_since_msec = (uint32_t)OS::get_singleton()->get_ticks_msec();
+		p_instance->async_pending_since_render_msec = async_render_clock_msec;
 		geometry_instance_async_list.add(&p_instance->async_element);
 		RenderShaderCompile::pending_instances.increment();
 	} else if (!is_pending && was_pending) {
@@ -5299,6 +5300,8 @@ Dictionary RenderForwardClustered::_async_describe_instance(GeometryInstanceForw
 	info["mode"] = (int)_async_get_mode(p_instance);
 	info["state"] = wait_shader ? "wait_shader" : "wait_pipelines";
 	info["age_msec"] = (int64_t)(uint32_t)((uint32_t)p_now_msec - p_instance->async_pending_since_msec);
+	// The part of the age in which the renderer updated the waiting instances, this is what the safety net counts.
+	info["rendered_age_msec"] = (int64_t)(async_render_clock_msec - p_instance->async_pending_since_render_msec);
 	// How long ago the renderer last processed the waiting instances. Nothing advances in frames that are not drawn.
 	const uint64_t last_update = RenderShaderCompile::last_update_msec.get();
 	info["msec_since_renderer_update"] = last_update == 0 || p_now_msec < last_update ? (int64_t)-1 : (int64_t)(p_now_msec - last_update);
@@ -5376,7 +5379,7 @@ void RenderForwardClustered::_async_watchdog_fire(GeometryInstanceForwardCluster
 		async_warned_shaders.insert(shader_key);
 		String summary;
 		const Dictionary info = _async_describe_instance(p_instance, p_now_msec, &summary);
-		WARN_PRINT(vformat("Asynchronous shader compilation: a geometry instance (mesh %d) has been waiting for %d ms (limit: rendering/shader_compiler/async_compile/timeout_seconds), waiting for the shader now like mode Wait. Waits for %s: %s.", itos(p_instance->data->base.get_id()), (int)info["age_msec"], String(info["waiting_on"]), summary));
+		WARN_PRINT(vformat("Asynchronous shader compilation: a geometry instance (mesh %s) has been waiting for %d ms, %d ms of them while the renderer was drawing (limit: rendering/shader_compiler/async_compile/timeout_seconds), waiting for the shader now like mode Wait. Waits for %s: %s.", itos(p_instance->data->base.get_id()), (int)info["age_msec"], (int)info["rendered_age_msec"], String(info["waiting_on"]), summary));
 	}
 
 	p_instance->async_forced_wait = true;
@@ -5391,6 +5394,10 @@ void RenderForwardClustered::_update_async_instances() {
 	// Shaders only advance in frames that are drawn, so this runs once per drawn frame, and the safety net with it.
 	const uint64_t now_msec = OS::get_singleton()->get_ticks_msec();
 	RenderShaderCompile::last_update_msec.set(now_msec);
+	// The safety net only counts time in which frames are drawn. After a pause (covered window) the compiles that finished in
+	// the meantime are picked up first (_async_instance_done() below), and the pause adds at most one short step to the clock.
+	async_render_clock_msec = RenderShaderCompile::advance_render_clock(async_render_clock_msec, async_last_update_tick_msec, now_msec);
+	async_last_update_tick_msec = now_msec;
 
 	if (!geometry_instance_async_list.first()) {
 		return;
@@ -5417,7 +5424,7 @@ void RenderForwardClustered::_update_async_instances() {
 
 		if (done) {
 			to_update.push_back(instance);
-		} else if (RenderShaderCompile::timeout_expired(instance->async_pending_since_msec, (uint32_t)now_msec, timeout_msec) && forced < ASYNC_WATCHDOG_MAX_PER_FRAME) {
+		} else if (RenderShaderCompile::timeout_expired(instance->async_pending_since_render_msec, async_render_clock_msec, timeout_msec) && forced < ASYNC_WATCHDOG_MAX_PER_FRAME) {
 			forced++;
 			_async_watchdog_fire(instance, now_msec);
 			to_update.push_back(instance);
@@ -5452,7 +5459,7 @@ void RenderForwardClustered::_async_log_pending(uint64_t p_now_msec) {
 		GeometryInstanceForwardClustered *instance = E->self();
 		String summary;
 		const Dictionary info = _async_describe_instance(instance, p_now_msec, &summary);
-		print_line(vformat("[async shaders] mesh %d, %s, mode %d, waiting %d ms for %s: %s", itos(instance->data->base.get_id()), String(info["state"]), (int)info["mode"], (int)info["age_msec"], String(info["waiting_on"]), summary));
+		print_line(vformat("[async shaders] mesh %s, %s, mode %d, waiting %d ms for %s: %s", itos(instance->data->base.get_id()), String(info["state"]), (int)info["mode"], (int)info["age_msec"], String(info["waiting_on"]), summary));
 	}
 }
 

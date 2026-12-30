@@ -69,7 +69,7 @@ Lädt die Vorlage (oder alle) von der Vorlagenquelle, prüft die SHA-256-Summen,
 
 1. Ordner `templates/<Version>/<id>/` anlegen: Projektdateien (`main.tscn`, Skripte, ...) und eine `template.json` mit `name`, `description`, `renderer` und `settings`. Einstellungen stehen im Textformat von `project.godot`, z. B. `"rendering/quality/level": "3"` oder `"application/run/main_scene": "\"res://main.tscn\""`.
 2. Optional `preview.png` (z. B. 384x216) daneben legen.
-3. `python3 tools/godot-noa/make_template_index.py` ausführen und `index.json` mit einchecken.
+3. `python3 tools/godot-noa/make_template_index.py` ausführen und `index.json` mit einchecken. `python3 tools/godot-noa/make_template_index.py --check` schreibt nichts und endet mit Exit-Code 1, wenn ein `index.json` nicht mehr zu den Vorlagen-Ordnern passt (veraltete Größe oder Prüfsumme lässt den Download der Vorlage ablehnen).
 
 ### Quellen und Lizenzen
 

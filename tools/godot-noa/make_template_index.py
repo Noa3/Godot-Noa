@@ -5,7 +5,10 @@ Every folder with a template.json is one project template. All its other files (
 preview.png) are copied into a new project. The index lists them with their size and SHA-256 so that the
 editor can check what it downloads. Run this after changing anything below templates/.
 
-    python3 tools/godot-noa/make_template_index.py [templates-dir]
+    python3 tools/godot-noa/make_template_index.py [--check] [templates-dir]
+
+With --check nothing is written. The script exits with 1 and lists the stale index.json files when an index
+does not match the template folders, otherwise with 0 (for a pre-push hook or CI).
 """
 
 import hashlib
@@ -13,8 +16,11 @@ import json
 import os
 import sys
 
-root = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "..", "templates")
+args = [a for a in sys.argv[1:] if a != "--check"]
+check = len(args) != len(sys.argv) - 1
+root = args[0] if args else os.path.join(os.path.dirname(__file__), "..", "..", "templates")
 root = os.path.abspath(root)
+stale = []
 
 
 def sha256_of(path):
@@ -56,7 +62,24 @@ for version in sorted(os.listdir(root)):
             meta["preview"] = preview
         templates.append(meta)
     index = {"format": 1, "engine": version, "templates": templates}
-    with open(os.path.join(version_dir, "index.json"), "w", encoding="utf-8", newline="\n") as fh:
+    index_path = os.path.join(version_dir, "index.json")
+    if check:
+        try:
+            with open(index_path, encoding="utf-8", newline="") as fh:
+                current = fh.read().replace("\r\n", "\n")
+        except OSError:
+            current = ""
+        if current != json.dumps(index, indent="\t") + "\n":
+            stale.append(index_path)
+            print(f"{version}: index.json is stale")
+        else:
+            print(f"{version}: index.json is up to date")
+        continue
+    with open(index_path, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(index, fh, indent="\t")
         fh.write("\n")
     print(f"{version}: {len(templates)} templates")
+
+if stale:
+    print("Run python3 tools/godot-noa/make_template_index.py and commit the result.")
+    sys.exit(1)

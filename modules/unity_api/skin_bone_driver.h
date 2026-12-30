@@ -39,16 +39,22 @@ class Node3D;
 
 // Lets the bone objects of an imported Unity prefab drive a skeleton: child of a Skeleton3D, bone i of the skeleton follows the
 // Node3D at bone_nodes[i]. Animations, scripts and physics move those nodes (as they move the bone Transforms in Unity); each
-// frame, after them, the pose of the skeleton bone becomes its rest pose plus what the node moved since the first frame. Rotations
-// are the bone-local change (rest * (first^-1 * now)), positions the change scaled by the unit ratio between the skeleton's and
-// the nodes' bone lengths, scales the ratio of the scales.
+// frame, after them, the pose of the skeleton bone becomes its rest pose plus what the node moved since the first frame. The
+// change is taken in skeleton space (bone object seen from the skeleton), so a different bone axis or a different parent chain in
+// the model file does not matter: the world misalignment of the two rigs is estimated once from the first driven bone (M), the
+// axis difference of every bone from its rest pose (C), and the target is rotation = M * now * C, position = rest position + the
+// moved distance rotated by M and scaled by the unit ratio between the skeleton's and the nodes' bone lengths. Scales follow the
+// ratio of the local scales.
 class SkinBoneDriver : public Node {
 	GDCLASS(SkinBoneDriver, Node);
 
 	struct Bone {
 		ObjectID node;
 		Transform3D first; // Local transform of the node when driving started.
-		Transform3D last; // Local transform applied last.
+		Transform3D last_world; // World transform applied last.
+		Quaternion first_skel; // Rotation of the node in skeleton space when driving started.
+		Vector3 first_skel_origin;
+		Quaternion axis; // C: node axes to rest axes.
 		bool captured = false;
 	};
 
@@ -58,6 +64,8 @@ class SkinBoneDriver : public Node {
 	real_t unit_scale = 1.0;
 	int agreeing_rotations = 0;
 	int driven = 0;
+	int aligned = 0;
+	Quaternion misalignment; // M
 
 	void _prepare();
 	void _update();

@@ -208,7 +208,7 @@ namespace UnityEngine
         }
         public bool activeSelf => Visible;
         public bool activeInHierarchy => node is Godot.Node3D n3 ? n3.IsVisibleInTree() : node is Godot.CanvasLayer cl ? cl.Visible : ((Godot.CanvasItem)node).IsVisibleInTree();
-        public void SetActive(bool value) { Visible = value; node.ProcessMode = value ? Godot.Node.ProcessModeEnum.Inherit : Godot.Node.ProcessModeEnum.Disabled; if (node.HasMeta("unity_self_active")) { node.SetMeta("unity_self_active", value); Visible = value && AncestorsShown(node); } RefreshUiVisibility(node); }
+        public void SetActive(bool value) { if (UnityTrace.Active) UnityTrace.ActiveSet(this, value); Visible = value; node.ProcessMode = value ? Godot.Node.ProcessModeEnum.Inherit : Godot.Node.ProcessModeEnum.Disabled; if (node.HasMeta("unity_self_active")) { node.SetMeta("unity_self_active", value); Visible = value && AncestorsShown(node); } RefreshUiVisibility(node); }
 
         // Canvas layers and Controls below a 3D object do not follow the visibility of the objects above them (Godot only passes it
         // between canvas items), so the import keeps their own flag in "unity_self_active" and they are shown only while every object

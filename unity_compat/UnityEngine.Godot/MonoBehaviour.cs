@@ -43,7 +43,7 @@ namespace UnityEngine
         // Lifecycle methods are private in most Unity scripts, so they are found by name via reflection.
         internal bool awoken, started, destroyed;
         readonly List<Coroutine> coroutines = new List<Coroutine>();
-        MethodInfo mAwake, mOnEnable, mStart, mUpdate, mFixedUpdate, mLateUpdate, mOnDisable, mOnDestroy;
+        MethodInfo mAwake, mOnEnable, mStart, mUpdate, mFixedUpdate, mLateUpdate, mOnDisable, mOnDestroy, mDidApply;
         bool wasEnabled;
         internal long scriptId; // File id of the component in the Unity file (field references can point at it).
         readonly Dictionary<string, MethodInfo> messages = new Dictionary<string, MethodInfo>();
@@ -65,7 +65,7 @@ namespace UnityEngine
             var t = GetType();
             mAwake = Find(t, "Awake"); mOnEnable = Find(t, "OnEnable"); mStart = Find(t, "Start");
             mUpdate = Find(t, "Update"); mFixedUpdate = Find(t, "FixedUpdate"); mLateUpdate = Find(t, "LateUpdate");
-            mOnDisable = Find(t, "OnDisable"); mOnDestroy = Find(t, "OnDestroy");
+            mOnDisable = Find(t, "OnDisable"); mOnDestroy = Find(t, "OnDestroy"); mDidApply = Find(t, "OnDidApplyAnimationProperties");
             WarnUnsupported(t);
         }
 
@@ -137,6 +137,7 @@ namespace UnityEngine
         // node (unity_field_<name>), here it is copied into the field before LateUpdate, like Unity does after the animation update.
         FieldInfo[] animatedFields;
         string[] animatedKeys;
+        string[] animatedParts; // sub-field of a struct (r, g, b, a, x, y, z, w) or null
         void ApplyAnimatedFields()
         {
             var n = gameObject?.node;
@@ -145,25 +146,36 @@ namespace UnityEngine
             {
                 var found = new System.Collections.Generic.List<FieldInfo>();
                 var keys = new System.Collections.Generic.List<string>();
+                var parts = new System.Collections.Generic.List<string>();
                 if (n.HasMeta("unity_animated_fields"))
-                    foreach (var name in n.GetMeta("unity_animated_fields").AsStringArray())
+                    foreach (var full in n.GetMeta("unity_animated_fields").AsStringArray())
+                    {
+                        int dot = full.IndexOf('.');
+                        string name = dot < 0 ? full : full.Substring(0, dot);
                         for (var t = GetType(); t != null && t != typeof(MonoBehaviour); t = t.BaseType)
                         {
                             var f = t.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
-                            if (f != null) { found.Add(f); keys.Add("unity_field_" + name); break; }
+                            if (f != null) { found.Add(f); keys.Add("unity_field_" + full.Replace('.', '_')); parts.Add(dot < 0 ? null : full.Substring(dot + 1)); break; }
                         }
+                    }
+                if (UnityTrace.Fields && n.HasMeta("unity_animated_fields"))
+                    UnityTrace.Log($"fields {GetType().Name} at {UnityTrace.PathOf(this)}: clips animate {n.GetMeta("unity_animated_fields").AsStringArray().Length} field(s), found by reflection {found.Count}");
                 animatedFields = found.ToArray();
                 animatedKeys = keys.ToArray();
+                animatedParts = parts.ToArray();
             }
+            if (animatedFields.Length == 0) return;
             for (int i = 0; i < animatedFields.Length; i++)
             {
                 if (!n.HasMeta(animatedKeys[i])) continue;
                 double v = n.GetMeta(animatedKeys[i]).AsDouble();
                 var f = animatedFields[i];
                 var ft = f.FieldType;
+                if (UnityTrace.Fields) UnityTrace.FieldWrite(this, animatedKeys[i], v);
                 try
                 {
-                    if (ft == typeof(float)) f.SetValue(this, (float)v);
+                    if (animatedParts[i] != null) SetPart(f, animatedParts[i], (float)v);
+                    else if (ft == typeof(float)) f.SetValue(this, (float)v);
                     else if (ft == typeof(double)) f.SetValue(this, v);
                     else if (ft == typeof(int)) f.SetValue(this, (int)Math.Round(v));
                     else if (ft == typeof(bool)) f.SetValue(this, v >= 0.5);
@@ -171,6 +183,18 @@ namespace UnityEngine
                 }
                 catch (Exception) { }
             }
+            // Unity tells a script after animation clips changed its properties.
+            if (mDidApply != null) Call(mDidApply);
+        }
+        void SetPart(FieldInfo f, string part, float v)
+        {
+            object cur = f.GetValue(this);
+            if (cur == null) return;
+            var ft = f.FieldType;
+            var pf = ft.GetField(part, BindingFlags.Instance | BindingFlags.Public);
+            if (pf == null || pf.FieldType != typeof(float)) return;
+            pf.SetValue(cur, v); // boxed struct, written back below
+            f.SetValue(this, cur);
         }
         internal void RunFixed() { if (Active && started) Call(mFixedUpdate); }
         internal void RunDestroy() { if (destroyed) return; destroyed = true; if (NodeGone) { coroutines.Clear(); return; } if (wasEnabled) Call(mOnDisable); Call(mOnDestroy); coroutines.Clear(); }

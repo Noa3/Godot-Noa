@@ -48,7 +48,7 @@ TEST_CASE("[SceneTree][SkinBoneDriver] Bone objects move the bones of a skeleton
 	for (int i = 0; i < 82; i++) {
 		Node3D *n = memnew(Node3D);
 		n->set_position(Vector3(0, 0.1, 0));
-		root->add_child(n);
+		(i == 0 ? root : nodes[i - 1])->add_child(n); // The bone objects form a chain, like the bones.
 		nodes.push_back(n);
 	}
 	Vector<Skeleton3D *> skeletons;
@@ -76,7 +76,8 @@ TEST_CASE("[SceneTree][SkinBoneDriver] Bone objects move the bones of a skeleton
 		nodes[i]->set_rotation(Vector3(0, 0, 0.01 * i));
 	}
 	SceneTree::get_singleton()->process(0.016);
-	CHECK(skeletons[3]->get_bone_pose_rotation(40).is_equal_approx(Quaternion(Vector3(0, 0, 1), 0.4)));
+	MESSAGE(vformat("bone 40: %s expected %s", String(Variant(skeletons[3]->get_bone_pose_rotation(40))), String(Variant(Quaternion(Vector3(0, 0, 1), 0.4)))));
+	CHECK(skeletons[3]->get_bone_pose_rotation(40).angle_to(Quaternion(Vector3(0, 0, 1), 0.4)) < 1e-3);
 	// Cost of a frame in which every bone moved (not a pass/fail value).
 	const uint64_t start = OS::get_singleton()->get_ticks_usec();
 	const int frames = 50;
@@ -87,6 +88,40 @@ TEST_CASE("[SceneTree][SkinBoneDriver] Bone objects move the bones of a skeleton
 		SceneTree::get_singleton()->process(0.016);
 	}
 	MESSAGE(vformat("82 bones x 7 skeletons, all moving: %.3f ms per frame including the tree update (unoptimized build)", (OS::get_singleton()->get_ticks_usec() - start) / 1000.0 / frames));
+	memdelete(root);
+}
+
+TEST_CASE("[SceneTree][SkinBoneDriver] A bone object with other axes than the rest bone still moves the bone by its own change") {
+	Node3D *root = memnew(Node3D);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Node3D *n0 = memnew(Node3D);
+	root->add_child(n0);
+	Node3D *n1 = memnew(Node3D);
+	n1->set_position(Vector3(0, 1, 0));
+	n0->add_child(n1);
+	Skeleton3D *sk = memnew(Skeleton3D);
+	sk->set_rotation(Vector3(Math::PI / 2, 0, 0)); // The model file puts the rig in another orientation than the prefab.
+	root->add_child(sk);
+	sk->add_bone("a");
+	sk->add_bone("b");
+	sk->set_bone_parent(1, 0);
+	sk->set_bone_rest(0, Transform3D());
+	sk->set_bone_rest(1, Transform3D(Basis(Vector3(0, 0, 1), Math::PI / 2), Vector3(0, 1, 0))); // Its axes are turned against the object's.
+	SkinBoneDriver *driver = memnew(SkinBoneDriver);
+	sk->add_child(driver);
+	Array paths;
+	paths.push_back(driver->get_path_to(n0));
+	paths.push_back(driver->get_path_to(n1));
+	driver->set_bone_nodes(paths);
+	SceneTree::get_singleton()->process(0.016);
+	Dictionary info = driver->call("get_debug_info");
+	CHECK(int(info["driven"]) == 2);
+	CHECK(int(info["axes_aligned"]) == 1);
+	n1->set_basis(Basis(Vector3(1, 0, 0), Math::PI / 6));
+	SceneTree::get_singleton()->process(0.016);
+	const Quaternion expected = Quaternion(Vector3(1, 0, 0), Math::PI / 6) * Quaternion(Vector3(0, 0, 1), Math::PI / 2);
+	CHECK(sk->get_bone_pose_rotation(1).angle_to(expected) < 1e-3);
+	CHECK(sk->get_bone_pose_rotation(0).angle_to(Quaternion()) < 1e-3);
 	memdelete(root);
 }
 

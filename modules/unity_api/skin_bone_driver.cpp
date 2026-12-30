@@ -33,6 +33,7 @@
 #ifndef _3D_DISABLED
 
 #include "core/object/class_db.h"
+#include "core/templates/local_vector.h"
 #include "scene/3d/node_3d.h"
 #include "scene/3d/skeleton_3d.h"
 
@@ -45,37 +46,58 @@ void SkinBoneDriver::set_bone_nodes(const Array &p_nodes) {
 	prepared = false;
 }
 
+static Quaternion _rotation_of(const Basis &p_basis) {
+	return p_basis.orthonormalized().get_rotation_quaternion();
+}
+
 void SkinBoneDriver::_prepare() {
 	prepared = true;
 	bones.clear();
 	driven = 0;
+	aligned = 0;
 	agreeing_rotations = 0;
+	misalignment = Quaternion();
 	Skeleton3D *skeleton = _skeleton();
-	if (!skeleton) {
+	if (!skeleton || !skeleton->is_inside_tree()) {
+		prepared = false;
 		return;
 	}
+	const Transform3D skeleton_inverse = skeleton->get_global_transform().affine_inverse();
 	bones.resize(bone_nodes.size());
 	Vector<real_t> ratios;
+	bool have_misalignment = false;
 	for (int i = 0; i < bone_nodes.size() && i < skeleton->get_bone_count(); i++) {
 		const NodePath path = bone_nodes[i];
 		Node3D *n = path.is_empty() ? nullptr : Object::cast_to<Node3D>(get_node_or_null(path));
-		if (!n) {
+		if (!n || !n->is_inside_tree()) {
 			continue;
 		}
 		Bone &b = bones.write[i];
 		b.node = n->get_instance_id();
 		b.first = n->get_transform();
-		b.last = b.first;
+		b.last_world = n->get_global_transform();
 		b.captured = true;
 		driven++;
+		const Transform3D in_skeleton = skeleton_inverse * b.last_world;
+		b.first_skel = _rotation_of(in_skeleton.basis);
+		b.first_skel_origin = in_skeleton.origin;
 		const Transform3D rest = skeleton->get_bone_rest(i);
 		const real_t node_len = b.first.origin.length();
 		const real_t rest_len = rest.origin.length();
 		if (node_len > 1e-6 && rest_len > 1e-6) {
 			ratios.push_back(rest_len / node_len);
 		}
-		if (rest.basis.get_rotation_quaternion().angle_to(b.first.basis.get_rotation_quaternion()) < 0.1) {
+		if (_rotation_of(rest.basis).angle_to(_rotation_of(b.first.basis)) < 0.1) {
 			agreeing_rotations++;
+		}
+		const Quaternion rest_global = _rotation_of(skeleton->get_bone_global_rest(i).basis);
+		if (!have_misalignment) {
+			misalignment = rest_global * b.first_skel.inverse();
+			have_misalignment = true;
+		}
+		b.axis = (misalignment * b.first_skel).inverse() * rest_global;
+		if (b.axis.get_angle() < 0.1) {
+			aligned++;
 		}
 	}
 	unit_scale = 1.0;
@@ -92,37 +114,71 @@ void SkinBoneDriver::_update() {
 	}
 	if (!prepared) {
 		_prepare();
+		if (!prepared) {
+			return;
+		}
 	}
+	bool changed = false;
 	for (int i = 0; i < bones.size(); i++) {
 		Bone &b = bones.write[i];
 		if (!b.captured) {
 			continue;
 		}
 		Node3D *n = ObjectDB::get_instance<Node3D>(b.node);
-		if (!n) {
+		if (!n || !n->is_inside_tree()) {
 			b.captured = false;
 			continue;
 		}
-		const Transform3D now = n->get_transform();
-		if (now == b.last) {
-			continue;
+		if (n->get_global_transform() != b.last_world) {
+			changed = true;
 		}
-		b.last = now;
-		const Transform3D rest = skeleton->get_bone_rest(i);
-		const Quaternion rest_q = rest.basis.get_rotation_quaternion();
-		const Quaternion q = rest_q * (b.first.basis.get_rotation_quaternion().inverse() * now.basis.get_rotation_quaternion());
-		const Vector3 first_scale = b.first.basis.get_scale();
-		const Vector3 now_scale = now.basis.get_scale();
-		const Vector3 rest_scale = rest.basis.get_scale();
-		Vector3 scale = rest_scale;
-		for (int k = 0; k < 3; k++) {
-			if (Math::abs(first_scale[k]) > 1e-9) {
-				scale[k] = rest_scale[k] * now_scale[k] / first_scale[k];
+	}
+	if (!changed) {
+		return;
+	}
+	const Transform3D skeleton_inverse = skeleton->get_global_transform().affine_inverse();
+	const int count = skeleton->get_bone_count();
+	LocalVector<Transform3D> global_poses;
+	global_poses.resize(count);
+	for (int i = 0; i < count; i++) {
+		const int parent = skeleton->get_bone_parent(i);
+		Transform3D parent_global;
+		if (parent >= 0) {
+			parent_global = parent < i ? global_poses[parent] : skeleton->get_bone_global_pose(parent);
+		}
+		Transform3D pose = skeleton->get_bone_pose(i);
+		if (i < bones.size() && bones[i].captured) {
+			Bone &b = bones.write[i];
+			Node3D *n = ObjectDB::get_instance<Node3D>(b.node);
+			if (n) {
+				const Transform3D world = n->get_global_transform();
+				b.last_world = world;
+				const Transform3D in_skeleton = skeleton_inverse * world;
+				const Transform3D rest = skeleton->get_bone_rest(i);
+				const Quaternion rest_global_q = _rotation_of(skeleton->get_bone_global_rest(i).basis);
+				const Vector3 rest_global_origin = skeleton->get_bone_global_rest(i).origin;
+				const Quaternion target_q = (misalignment * _rotation_of(in_skeleton.basis) * b.axis).normalized();
+				const Vector3 target_origin = rest_global_origin + misalignment.xform((in_skeleton.origin - b.first_skel_origin)) * unit_scale;
+				(void)rest_global_q;
+				Transform3D target(Basis(target_q), target_origin);
+				Transform3D local = parent_global.affine_inverse() * target;
+				const Vector3 first_scale = b.first.basis.get_scale();
+				const Vector3 now_scale = n->get_transform().basis.get_scale();
+				const Vector3 rest_scale = rest.basis.get_scale();
+				Vector3 scale = rest_scale;
+				for (int k = 0; k < 3; k++) {
+					if (Math::abs(first_scale[k]) > 1e-9) {
+						scale[k] = rest_scale[k] * now_scale[k] / first_scale[k];
+					}
+				}
+				const Quaternion local_q = _rotation_of(local.basis);
+				skeleton->set_bone_pose_position(i, local.origin);
+				skeleton->set_bone_pose_rotation(i, local_q);
+				skeleton->set_bone_pose_scale(i, scale);
+				pose = Transform3D(Basis(local_q).scaled_local(scale), local.origin);
 			}
 		}
-		skeleton->set_bone_pose_position(i, rest.origin + (now.origin - b.first.origin) * unit_scale);
-		skeleton->set_bone_pose_rotation(i, q.normalized());
-		skeleton->set_bone_pose_scale(i, scale);
+		global_poses[i] = parent_global * pose;
 	}
 }
 
@@ -149,6 +205,7 @@ Dictionary SkinBoneDriver::get_debug_info() {
 	d["driven"] = driven;
 	d["unit_scale"] = unit_scale;
 	d["rest_rotations_agree"] = agreeing_rotations;
+	d["axes_aligned"] = aligned;
 	return d;
 }
 

@@ -406,10 +406,12 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 					names.push_back(attr);
 					target->set_meta("unity_animated_fields", names);
 				}
-				if (!target->has_meta("unity_field_" + attr)) {
-					target->set_meta("unity_field_" + attr, 0.0);
+				// A dotted name (m_Color.r) is a part of a struct field: the meta name has no dot, the compat layer splits the name again.
+				const String meta_key = "unity_field_" + attr.replace(".", "_");
+				if (!target->has_meta(meta_key)) {
+					target->set_meta(meta_key, 0.0);
 				}
-				b.add_value_track(path, "metadata/unity_field_" + attr, keys, false, [&](const Dictionary &k) { return Variant((double)value(k)); });
+				b.add_value_track(path, "metadata/" + meta_key, keys, false, [&](const Dictionary &k) { return Variant((double)value(k)); });
 			}
 		} else {
 			b.unsupported(vformat("curve of class %d (%s)", class_id, attr));

@@ -12,7 +12,8 @@ namespace UnityEngine
         internal static float UnitsPerPixel(bool orthographic, float orthoSize, float fovDegrees, float planeDistance, float screenHeight)
         {
             if (screenHeight <= 0f) return 1f;
-            float half = orthographic ? orthoSize : planeDistance * (float)Math.Tan(fovDegrees * Math.PI / 360.0);
+            // Camera3D.size is the full visible height (Unity's orthographicSize is half of it).
+            float half = orthographic ? orthoSize * 0.5f : planeDistance * (float)Math.Tan(fovDegrees * Math.PI / 360.0);
             return 2f * half / screenHeight;
         }
 

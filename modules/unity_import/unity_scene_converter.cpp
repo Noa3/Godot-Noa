@@ -1042,6 +1042,7 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 						PendingSkin ps;
 						ps.skeleton = skeleton;
 						ps.bones = bone_refs;
+						ps.skin = skin;
 						pending_skins.push_back(ps);
 					}
 					Array blend_weights = c->data.get("m_BlendShapeWeights", Array());
@@ -2021,15 +2022,39 @@ void UnitySceneConverter::_resolve_pending_skins() {
 		driver->set_name("SkinBoneDriver");
 		ps.skeleton->add_child(driver, true);
 		Array paths;
+		paths.resize(ps.skeleton->get_bone_count());
+		for (int i = 0; i < paths.size(); i++) {
+			paths[i] = NodePath();
+		}
 		int matched = 0;
+		int by_index = 0;
+		// First by position: m_Bones is ordered like the bind poses of the mesh, and so is the skin of the model.
+		if (ps.skin.is_valid()) {
+			for (int i = 0; i < in_order.size() && i < ps.skin->get_bind_count(); i++) {
+				int bone = ps.skin->get_bind_bone(i);
+				if (bone < 0 || bone >= paths.size()) {
+					bone = ps.skeleton->find_bone(ps.skin->get_bind_name(i));
+				}
+				if (bone >= 0 && bone < paths.size() && in_order[i] && NodePath(paths[bone]).is_empty()) {
+					paths[bone] = driver->get_path_to(in_order[i]);
+					matched++;
+					by_index++;
+				}
+			}
+		}
+		// Then by name for the bones that are left.
 		for (int i = 0; i < ps.skeleton->get_bone_count(); i++) {
+			if (!NodePath(paths[i]).is_empty()) {
+				continue;
+			}
 			Node3D **n = by_name.getptr(_bone_key(ps.skeleton->get_bone_name(i)));
 			if (n && *n) {
-				paths.push_back(driver->get_path_to(*n));
+				paths[i] = driver->get_path_to(*n);
 				matched++;
-			} else {
-				paths.push_back(NodePath());
 			}
+		}
+		if (by_index > 0) {
+			UnityImportReport::count(vformat("skin:bones matched by position in the skin of the model: %d", by_index));
 		}
 		driver->set("bone_nodes", paths);
 		UnityImportReport::count(vformat("skin:bones of a skinned mesh driven by prefab objects: %d of %d skeleton bones", matched, ps.skeleton->get_bone_count()));

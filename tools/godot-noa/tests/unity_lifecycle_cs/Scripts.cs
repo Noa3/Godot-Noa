@@ -108,7 +108,10 @@ public class AnimatedFieldUser : MonoBehaviour
 {
     [SerializeField] float currentDirection;
     int currentFrame;
-    void LateUpdate() { Log.last = $"animated {currentDirection} {currentFrame}"; }
+    public Color tint = new Color(1f, 1f, 1f, 1f);
+    int applied;
+    void OnDidApplyAnimationProperties() { applied++; }
+    void LateUpdate() { Log.last = $"animated {currentDirection} {currentFrame} {tint.g:0.#} {tint.a:0.#} {(applied > 0 ? "applied" : "never")}"; }
 }
 
 public class LightFlicker : MonoBehaviour

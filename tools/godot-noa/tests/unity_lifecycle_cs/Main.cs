@@ -494,14 +494,16 @@ public partial class Main : Node3D
             case "animated-fields":
             {
                 var n = Spawn(arena, "Animated", "AnimatedFieldUser");
-                n.SetMeta("unity_animated_fields", new string[] { "currentDirection", "currentFrame" });
+                n.SetMeta("unity_animated_fields", new string[] { "currentDirection", "currentFrame", "tint.g", "tint.a" });
+                n.SetMeta("unity_field_tint_g", 0.25);
+                n.SetMeta("unity_field_tint_a", 0.5);
                 n.SetMeta("unity_field_currentDirection", 2.0);
                 n.SetMeta("unity_field_currentFrame", 3.4);
                 break;
             }
             case "canvas-space":
             {
-                // A Screen Space - Camera canvas of scale 0 with its own orthographic camera below it (size 5, 200 units behind the
+                // A Screen Space - Camera canvas of scale 0 with its own orthographic camera below it (Unity size 5 = Godot size 10, 200 units behind the
                 // canvas) and content 1500 units in front, scaler reference 1980x720, match 0.5.
                 var layer = new CanvasLayer { Name = "PortraitCanvas" };
                 layer.SetMeta("unity_go", true);
@@ -510,7 +512,7 @@ public partial class Main : Node3D
                 var holder = new Node3D { Name = "CanvasSpace", Scale = new Vector3(1e-6f, 1e-6f, 1e-6f) };
                 holder.SetMeta("unity_canvas_space", new Godot.Collections.Dictionary { { "mode", 1 }, { "plane_distance", 100.0 }, { "camera", 0L }, { "rotation", Quaternion.Identity } });
                 layer.AddChild(holder);
-                holder.AddChild(new Camera3D { Name = "PortraitCamera", Projection = Camera3D.ProjectionType.Orthogonal, Size = 5, Near = 1, Far = 30, Position = new Vector3(0, 0, 200) });
+                holder.AddChild(new Camera3D { Name = "PortraitCamera", Projection = Camera3D.ProjectionType.Orthogonal, Size = 10, Near = 1, Far = 30, Position = new Vector3(0, 0, 200) });
                 holder.AddChild(new Node3D { Name = "Portrait", Position = new Vector3(0, 0, -1500) });
                 break;
             }
@@ -532,7 +534,7 @@ public partial class Main : Node3D
             case "onenable-reparent": Check("onenable-reparent: the object moved to the scene root and OnEnable ran", Log.enabledCount == 1 && GetTree().CurrentScene.GetNodeOrNull("Hopper") != null); break;
             case "destroy-parent": Check("destroy-parent: parent is gone and nothing crashed", arena.GetNodeOrNull("Parent") == null); break;
             case "light2d": { var pl = arena.GetNode("Lamp/Light") as PointLight2D; Check("light2d: GetComponent<Light2D> finds the 2D light and drives it", Log.last == "light ok" && pl != null && Mathf.IsEqualApprox(pl.Energy, 0.5f)); break; }
-            case "animated-fields": Check("animated-fields: clip values reach the script's fields (private float, rounded int) before LateUpdate", Log.last == "animated 2 3"); break;
+            case "animated-fields": Check("animated-fields: clip values reach the script's fields (private float, rounded int, a part of a Color) before LateUpdate and OnDidApplyAnimationProperties ran", Log.last == "animated 2 3 0.3 0.5 applied"); break; // 0.25 prints as 0.3 (round to even is not used by "0.#")
             case "canvas-space":
             {
                 var win = GetWindow();
@@ -544,7 +546,7 @@ public partial class Main : Node3D
                 var por = hold.GetNode<Node3D>("Portrait");
                 float distance = (cam.GlobalPosition - por.GlobalPosition).Length();
                 bool inView = !cam.IsPositionBehind(por.GlobalPosition) && distance > cam.Near && distance < cam.Far;
-                Check($"canvas-space: the canvas scale comes from camera size, screen height and scaler factor ({hold.Scale.X:0.#####} vs {expected:0.#####}) and the portrait is {distance:0.#} in front of the camera, inside near/far", Mathf.Abs(hold.Scale.X - expected) < expected * 0.01f && inView && Mathf.Abs(cam.Size - 5f) < 1e-4f);
+                Check($"canvas-space: the canvas scale comes from camera size, screen height and scaler factor ({hold.Scale.X:0.#####} vs {expected:0.#####}) and the portrait is {distance:0.#} in front of the camera, inside near/far", Mathf.Abs(hold.Scale.X - expected) < expected * 0.01f && inView && Mathf.Abs(cam.Size - 10f) < 1e-4f);
                 break;
             }
             case "stub-like": Check("stub-like: a null reference is caught and Start still ran", Log.last == "null reference caught" && Log.afterSurvivor == 1); break;

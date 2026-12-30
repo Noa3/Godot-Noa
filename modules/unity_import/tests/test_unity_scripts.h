@@ -904,11 +904,12 @@ TEST_CASE("[SceneTree][UnityScripts] The bone objects of a prefab drive the skel
 	}
 	Node *driver = sk->get_node_or_null(NodePath("SkinBoneDriver"));
 	REQUIRE(driver != nullptr);
-	Dictionary info = driver->call("get_debug_info");
-	CHECK(int(info["driven"]) == 2);
 	Node3D *spine = Object::cast_to<Node3D>(root->find_child("Spine", true, false));
 	REQUIRE(spine != nullptr);
 	SceneTree::get_singleton()->get_root()->add_child(root);
+	SceneTree::get_singleton()->process(0.016);
+	Dictionary info = driver->call("get_debug_info");
+	CHECK(int(info["driven"]) == 2);
 	// A script (or clip, or physics) turns the bone object by 90 degrees around z and lifts it by 0.25.
 	spine->set_transform(Transform3D(Basis(Vector3(0, 0, 1), Math::PI / 2), spine->get_position() + Vector3(0, 0.25, 0)));
 	SceneTree::get_singleton()->process(0.016);

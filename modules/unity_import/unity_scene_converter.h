@@ -82,6 +82,7 @@ private:
 	struct PendingSkin {
 		Skeleton3D *skeleton = nullptr;
 		Array bones; // Transform references of m_Bones, in the order of the renderer.
+		Ref<Skin> skin; // Bind poses of the mesh in the same order, when the model has them.
 	};
 	LocalVector<PendingSkin> pending_skins;
 	void _resolve_pending_skins();

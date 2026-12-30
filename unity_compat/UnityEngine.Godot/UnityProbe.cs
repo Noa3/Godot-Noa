@@ -83,8 +83,37 @@ namespace UnityEngine
                 }
                 var vp = n.GetViewport();
                 line.Append($" viewport={(vp == null ? "none" : (vp is Godot.Window ? "window" : vp.Name.ToString()))}");
+                if (n is Godot.CanvasItem { Visible: false } || n is Godot.Node3D { Visible: false }) line.Append(HiddenBy(n));
                 sb.AppendLine(line.ToString());
             }
+        }
+
+        // For a hidden node: the animation tracks that write its "visible" (player, animation, number of keys, first key value) and the
+        // last GameObject.SetActive call on it, so "who switched it off" has an answer (SetActive by a script, or a clip's active curve).
+        static string HiddenBy(Godot.Node n)
+        {
+            var sb = new StringBuilder();
+            string last = n.HasMeta("unity_last_set_active") ? n.GetMeta("unity_last_set_active").AsString() : null;
+            if (last != null) sb.Append($" last_set_active=[{last}]");
+            foreach (var player in All(n.GetTree().Root))
+            {
+                if (!(player is Godot.AnimationPlayer ap)) continue;
+                var rootNode = ap.GetNodeOrNull(ap.RootNode);
+                if (rootNode == null) continue;
+                foreach (string animName in ap.GetAnimationList())
+                {
+                    var anim = ap.GetAnimation(animName);
+                    for (int t = 0; t < anim.GetTrackCount(); t++)
+                    {
+                        var tp = anim.TrackGetPath(t);
+                        if (tp.GetConcatenatedSubNames() != "visible") continue;
+                        if (rootNode.GetNodeOrNull(new Godot.NodePath(tp.GetConcatenatedNames())) != n) continue;
+                        int keys = anim.TrackGetKeyCount(t);
+                        sb.Append($" animated_by=[{rootNode.GetPath()}/{animName} keys={keys} first={(keys > 0 ? anim.TrackGetKeyValue(t, 0).ToString() : "-")}]");
+                    }
+                }
+            }
+            return sb.ToString();
         }
 
         // blend: for every AnimationTree the blend positions and amounts of its nodes (the live values the scripts wrote) and the

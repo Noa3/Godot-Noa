@@ -365,6 +365,7 @@ TEST_CASE("[SceneTree][Unity2D][Animation] A 2D blend tree follows the Animator 
 			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: FaceB\n"
 			"  m_PPtrCurves:\n  - curve:\n    - {time: 0, value: {fileID: 200, guid: aaac, type: 3}}\n    attribute: m_Sprite\n    path: \n    classID: 212\n"
 			"  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: 2}\n    attribute: currentDirection\n    path: \n    classID: 114\n"
+			"  - curve:\n      m_Curve:\n      - {time: 0, value: 0.5}\n    attribute: m_Color.g\n    path: \n    classID: 114\n"
 			"  m_AnimationClipSettings:\n    m_StopTime: 0.4\n    m_LoopTime: 1\n");
 	write_text("user://unity2d_test/Dirs.controller",
 			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Dirs\n"
@@ -406,6 +407,9 @@ TEST_CASE("[SceneTree][Unity2D][Animation] A 2D blend tree follows the Animator 
 	REQUIRE(hero_node != nullptr);
 	CHECK(double(hero_node->get_meta("unity_field_currentDirection", -1.0)) == doctest::Approx(2.0));
 	CHECK(PackedStringArray(hero_node->get_meta("unity_animated_fields", PackedStringArray())).has("currentDirection"));
+	// A part of a struct field (m_Color.g) is a track with a name without a dot.
+	CHECK(PackedStringArray(hero_node->get_meta("unity_animated_fields", PackedStringArray())).has("m_Color.g"));
+	CHECK(double(hero_node->get_meta("unity_field_m_Color_g", -1.0)) == doctest::Approx(0.5));
 	Animators::set_float(tree, "x", 0.0);
 	Animators::set_float(tree, "y", 1.0);
 	for (int i = 0; i < 4; i++) {

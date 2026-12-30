@@ -489,6 +489,7 @@ void RenderRaytracing::initialize(RenderForwardClustered *p_owner) {
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/strict_validation"), false);
 #endif
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/log_custom_materials"), false);
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/ignore_alpha_clip"), false);
 
 	// Initialize merged MultiMesh BLAS compute shader.
 	Vector<String> merge_modes;
@@ -5243,7 +5244,10 @@ bool RTTlasBuilder::_hit_group_ready(const RTMaterialData *p_mat_data) const {
 void RTTlasBuilder::_fill_surface_key(const ShaderData *p_shader, const RTMaterialData *p_mat_data, bool p_fallback_hit_group, ShaderData::RTBlendClass p_blend_class, uint8_t p_tlas_mask,
 		RTSurfaceGroupKey &r_key, uint32_t &r_material_flags) const {
 	// The default hit group has no alpha test, so the fallback stays opaque until the real group is live.
-	const bool alpha_scissor = !p_fallback_hit_group && _rt_uses_alpha_scissor(p_shader, p_mat_data, rt_shader);
+	// Debug setting for measuring: leaves and fences become solid, so the time difference to a normal frame is the most
+	// that opacity micromaps (or any other way of resolving alpha in hardware) could save.
+	static const bool ignore_alpha_clip = GLOBAL_GET("rendering/pathtracing/debug/ignore_alpha_clip");
+	const bool alpha_scissor = !ignore_alpha_clip && !p_fallback_hit_group && _rt_uses_alpha_scissor(p_shader, p_mat_data, rt_shader);
 	r_key.cull_mode = _rt_cull_mode(p_shader);
 	r_key.sbt_offset = p_fallback_hit_group ? 0 : p_mat_data->rt_sbt_offset;
 	r_key.tlas_mask = p_tlas_mask;

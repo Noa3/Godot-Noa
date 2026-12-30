@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SkinBoneDriver" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Lets bone objects drive a [Skeleton3D].
+	</brief_description>
+	<description>
+		Add it as a child of a [Skeleton3D]. Bone [code]i[/code] of the skeleton follows the [Node3D] at [code]bone_nodes[i][/code]: animations, scripts and physics move those nodes, and every frame after them the skeleton bone gets its rest pose plus what the node moved since the first frame. Used by the Unity importer for skinned meshes whose bones are objects of the prefab. Part of the optional [code]unity_api[/code] module.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_debug_info">
+			<return type="Dictionary" />
+			<description>
+				Returns how many bones are driven ([code]driven[/code] of [code]bones[/code]), the length ratio between skeleton and node bones ([code]unit_scale[/code]) and how many rest rotations of nodes and skeleton agree ([code]rest_rotations_agree[/code]).
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="bone_nodes" type="Array" setter="set_bone_nodes" getter="get_bone_nodes" default="[]">
+			The path of the driving node for every bone of the skeleton, relative to this node; an empty path leaves the bone alone.
+		</member>
+	</members>
+</class>

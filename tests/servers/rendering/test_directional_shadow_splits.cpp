@@ -36,6 +36,21 @@ TEST_FORCE_LINK(test_directional_shadow_splits)
 
 namespace TestDirectionalShadowSplits {
 
+TEST_CASE("[DirectionalShadowSplits] The distance cap shortens long shadows and leaves shorter ones alone") {
+	using DirectionalShadowSplits::apply_distance_cap;
+	// No cap: nothing changes, whatever the light says.
+	CHECK(apply_distance_cap(0.0, 0.0) == doctest::Approx(0.0));
+	CHECK(apply_distance_cap(250.0, 0.0) == doctest::Approx(250.0));
+	// A cap of 100 m: a light with a longer distance and a light with none (up to the far plane) get 100 m.
+	CHECK(apply_distance_cap(250.0, 100.0) == doctest::Approx(100.0));
+	CHECK(apply_distance_cap(0.0, 100.0) == doctest::Approx(100.0));
+	// A light with a shorter distance keeps its own.
+	CHECK(apply_distance_cap(40.0, 100.0) == doctest::Approx(40.0));
+	CHECK(apply_distance_cap(100.0, 100.0) == doctest::Approx(100.0));
+	// A negative cap is no cap.
+	CHECK(apply_distance_cap(250.0, -5.0) == doctest::Approx(250.0));
+}
+
 TEST_CASE("[DirectionalShadowSplits] Manual distances are fractions of the range") {
 	const real_t offsets[3] = { 0.1, 0.2, 0.5 };
 	real_t d[5];

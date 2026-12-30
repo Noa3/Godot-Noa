@@ -502,7 +502,7 @@ func test_3d_world_2d() -> void:
 	var found_centre := false
 	var found_hud_culled := false
 	for r in report:
-		if r.path.ends_with("/" + centre.name) and r.culled_by_overlay_mask == "(no)" and r.rect_in_overlay != "" and r.effective_alpha > 0.99:
+		if r.path.ends_with("/" + centre.name) and r.culled_by_overlay_mask == "(no)" and r.get("rect_in_overlay", "") != "" and r.effective_alpha > 0.99:
 			found_centre = true
 		if r.class == "ColorRect" and r.culled_by_overlay_mask != "(no)":
 			found_hud_culled = true
@@ -553,6 +553,68 @@ func test_3d_world_2d() -> void:
 	layer.queue_free()
 
 
+func test_lacto_3d() -> void:
+	print("--- persistent orthographic Camera3D overlay far from the origin (the shape of the Lacto camera) ---")
+	await new_host()
+	host.own_world_3d = true
+	var world := Node3D.new()
+	host.add_child(world)
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = GREY
+	we.environment = env
+	world.add_child(we)
+	var base := Camera3D.new()
+	base.position = Vector3(0, 0, 6)
+	base.cull_mask = 1048527 # Everything but Unity layers 5 and 6.
+	world.add_child(base)
+	var over := Camera3D.new()
+	over.projection = Camera3D.PROJECTION_ORTHOGONAL
+	over.size = 10
+	over.near = 1
+	over.far = 30
+	over.cull_mask = 32
+	over.current = false
+	over.position = Vector3(0, 0, 200)
+	world.add_child(over)
+	var holder := Node3D.new() # Like the portrait holder: the meshes are below another node of the main world.
+	holder.position = Vector3(0, 0, 180)
+	world.add_child(holder)
+	box(holder, RED, Vector3(4, 4, 4), Vector3.ZERO, 32)
+	var behind := box(world, BLUE, Vector3(4, 4, 4), Vector3(0, 0, 100), 32) # 100 units away: out of the far plane.
+	var wrong_layer := box(world, GREEN, Vector3(2, 2, 2), Vector3(3, 0, 185), 1) # In front of the overlay camera, but on another layer.
+	var stack := CameraStack.new()
+	base.add_child(stack)
+	var ov := stack.add_overlay(stack.get_path_to(over))
+	ov.render_shadows = false
+	await frames(6)
+	check("overlay active", stack.is_overlay_active(0))
+	check_px("the overlay draws the layer 32 mesh that lives in the main world, below another node", 160, 90, RED)
+	check_px("... not the one beyond the far plane, not the one on another layer (the base camera sees no layer 32 object)", 10, 10, GREY)
+	var info: Dictionary = stack.get_debug_info()
+	var o: Dictionary = info.overlays[0]
+	check("probe: the overlay shares the 3D world of the base view", o.world_3d_shared and not o.own_world_3d and not o.disable_3d)
+	check("probe: counts the layer 32 meshes, one in the view volume", o.visual_instances_on_cull_mask == 2 and o.visual_instances_in_frustum == 1, str(o.visual_instances_on_cull_mask) + " / " + str(o.visual_instances_in_frustum))
+	var sample_ok := false
+	for smp in o.visual_instances_sample:
+		if smp.get("in_frustum", false) and smp.layers == 32 and smp.layer_in_cull_mask and smp.mesh and smp.depth_from > 1.0 and smp.depth_to < 30.0:
+			sample_ok = true
+	check("probe: the visible mesh is listed with layers, depth in front of the camera and mesh yes", sample_ok, str(o.visual_instances_sample))
+	var report: Array = stack.get_subtree_report(holder, 0)
+	check("probe: subtree report of the holder lists the mesh in the frustum", report.size() == 2 and report[1].get("in_frustum", false), str(report))
+	# The camera looks away (a wrong sign after a mirrored axis): nothing is in the view volume any more.
+	over.rotate_y(PI)
+	await frames(6)
+	check_px("camera turned around: nothing drawn", 160, 90, GREY)
+	info = stack.get_debug_info()
+	check("probe: ... and the probe says nothing is in the view volume", info.overlays[0].visual_instances_in_frustum == 0)
+	behind.queue_free()
+	wrong_layer.queue_free()
+	stack.queue_free()
+	world.queue_free()
+
+
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var all := args.is_empty()
@@ -566,5 +628,6 @@ func _ready() -> void:
 		await test_3d_base_lighting()
 	if all or "world2d" in args:
 		await test_3d_world_2d()
+		await test_lacto_3d()
 	print("RESULT ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	get_tree().quit(1 if failures else 0)

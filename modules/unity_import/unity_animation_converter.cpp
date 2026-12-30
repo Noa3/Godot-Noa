@@ -386,10 +386,31 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 				b.add_value_track(sprite_path, "visible", keys, true, [&](const Dictionary &k) { return Variant(value(k) != 0); });
 			} else if (attr == "m_FlipX" || attr == "m_FlipY") {
 				b.add_value_track(sprite_path, attr == "m_FlipX" ? "flip_h" : "flip_v", keys, true, [&](const Dictionary &k) { return Variant(value(k) != 0); });
+			} else if (attr == "m_SortingOrder") {
+				CanvasItem *item = Object::cast_to<CanvasItem>(p_go->get_node_or_null(NodePath(sprite_path)));
+				const bool layered = item && item->get_sorting_layer() != StringName();
+				b.add_value_track(sprite_path, layered ? "order_in_layer" : "z_index", keys, true, [&](const Dictionary &k) { return Variant((int)Math::round(value(k))); });
 			} else if (attr.begins_with("m_Color.") && attr.length() == 9) {
 				b.add_value_track(sprite_path, String("modulate:") + attr.right(1), keys, false, [&](const Dictionary &k) { return Variant(value(k)); });
 			} else {
 				b.unsupported("curve of the SpriteRenderer property " + attr);
+			}
+		} else if (class_id == 114) {
+			// A field of a script (the sprite picks come from animated fields): the track writes a value on the node, the compat layer
+			// copies it into the script's field before LateUpdate.
+			Node *target = path.is_empty() ? const_cast<Node *>(p_go) : p_go->get_node_or_null(NodePath(path));
+			if (target) {
+				PackedStringArray names = target->get_meta("unity_animated_fields", PackedStringArray());
+				if (!names.has(attr)) {
+					names.push_back(attr);
+					target->set_meta("unity_animated_fields", names);
+				}
+				// A dotted name (m_Color.r) is a part of a struct field: the meta name has no dot, the compat layer splits the name again.
+				const String meta_key = "unity_field_" + attr.replace(".", "_");
+				if (!target->has_meta(meta_key)) {
+					target->set_meta(meta_key, 0.0);
+				}
+				b.add_value_track(path, "metadata/" + meta_key, keys, false, [&](const Dictionary &k) { return Variant((double)value(k)); });
 			}
 		} else {
 			b.unsupported(vformat("curve of class %d (%s)", class_id, attr));
@@ -543,8 +564,13 @@ struct ControllerBuilder {
 	HashMap<int64_t, StringName> machine_entry; // Sub state machine file id to its default state.
 	HashMap<int64_t, int64_t> machine_default;
 	Vector<StringName> all_states;
+	HashSet<StringName> layer_anims; // The clips of the layer being built (its filter).
+	int total_states = 0; // Over all layers (all_states is per layer).
+	int states_without_motion = 0;
 	HashMap<StringName, real_t> state_length;
 	Dictionary blend_parameters;
+	Array blend_targets; // {path, x, y}: tree parameters that follow the Animator parameters of a blend tree.
+	String layer_prefix; // "Layer<n>/" when the controller has more than one layer (the layers sit in a blend tree).
 	LocalVector<UnityYAML::Document> mask_docs;
 	int approximations = 0;
 	HashMap<String, Variant> clip_overrides; // "guid:fileID" of an original clip to the clip of an Animator Override Controller.
@@ -611,6 +637,7 @@ struct ControllerBuilder {
 		if (a.is_valid()) {
 			clips_converted++;
 			node->set_animation(StringName(String(a->get_meta("_unity_name", ""))));
+			layer_anims.insert(StringName(String(a->get_meta("_unity_name", ""))));
 		}
 		return node;
 	}
@@ -642,13 +669,20 @@ struct ControllerBuilder {
 				lo = i == 0 ? th : MIN(lo, th);
 				hi = i == 0 ? th : MAX(hi, th);
 				Ref<AnimationNodeAnimation> n = clip_node(c.get("m_Motion", Variant()));
-				bs->add_blend_point(n, th);
+				bs->add_blend_point(n, th, -1, StringName(vformat("point_%d", i)));
 			}
 			if (children.size() > 0 && hi > lo) {
 				bs->set_min_space(lo);
 				bs->set_max_space(hi);
 			}
 			blend_parameters[p_state] = param;
+			{
+				Dictionary target;
+				target["path"] = "parameters/" + layer_prefix + p_state + "/blend_position";
+				target["x"] = param;
+				target["y"] = "";
+				blend_targets.push_back(target);
+			}
 			return bs;
 		}
 		if (type == 1 || type == 2 || type == 3) {
@@ -664,7 +698,7 @@ struct ControllerBuilder {
 					lo = lo.min(pos);
 					hi = hi.max(pos);
 				}
-				bs->add_blend_point(clip_node(c.get("m_Motion", Variant())), pos);
+				bs->add_blend_point(clip_node(c.get("m_Motion", Variant())), pos, -1, StringName(vformat("point_%d", i)));
 			}
 			if (children.size() > 0 && hi.x > lo.x && hi.y > lo.y) {
 				bs->set_min_space(lo);
@@ -674,6 +708,13 @@ struct ControllerBuilder {
 			names["x"] = param;
 			names["y"] = param_y;
 			blend_parameters[p_state] = names;
+			{
+				Dictionary target;
+				target["path"] = "parameters/" + layer_prefix + p_state + "/blend_position";
+				target["x"] = param;
+				target["y"] = param_y;
+				blend_targets.push_back(target);
+			}
 			if (type != 1) {
 				approximations++;
 				UnityImportReport::count("animation:2D blend tree freeform type approximated by a blend space");
@@ -792,6 +833,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 	bool is_base_layer = true;
 	auto build_layer = [&](const UnityYAML::Document *root_machine) -> Ref<AnimationNodeStateMachine> {
 		b.all_states.clear();
+		b.layer_anims.clear();
 		HashSet<String> layer_names;
 		Ref<AnimationNodeStateMachine> sm;
 		sm.instantiate();
@@ -834,9 +876,13 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 				}
 				b.state_names[st->file_id] = StringName(name);
 				b.all_states.push_back(StringName(name));
+				b.total_states++;
 				real_t length = 0;
 				Ref<AnimationRootNode> node = b.motion_node(st->data.get("m_Motion", Variant()), name, length);
 				b.state_length[StringName(name)] = length;
+				if (node.is_null()) {
+					b.states_without_motion++;
+				}
 				if (!Math::is_equal_approx(UnityYAML::to_float(st->data.get("m_Speed", 1.0), 1.0), 1.0)) {
 					UnityImportReport::count("animation:state speed other than 1 (ignored)");
 				}
@@ -852,9 +898,34 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 				}
 			}
 		}
-		for (const KeyValue<int64_t, int64_t> &kv : b.machine_default) {
-			if (b.state_names.has(kv.value)) {
-				b.machine_entry[kv.key] = b.state_names[kv.value];
+		for (const UnityYAML::Document *m : machines) {
+			// The default state; without one (or one that did not convert) the first entry transition, then the first state.
+			StringName entry;
+			const int64_t def = b.machine_default[m->file_id];
+			if (b.state_names.has(def)) {
+				entry = b.state_names[def];
+			} else {
+				Array entries = m->data.get("m_EntryTransitions", Array());
+				for (int i = 0; i < entries.size() && entry == StringName(); i++) {
+					const UnityYAML::Document *et = b.doc_of(entries[i]);
+					const UnityYAML::Document *dst = et ? b.doc_of(et->data.get("m_DstState", Variant())) : nullptr;
+					if (dst && b.state_names.has(dst->file_id)) {
+						entry = b.state_names[dst->file_id];
+					}
+				}
+				Array child = m->data.get("m_ChildStates", m->data.get("m_States", Array()));
+				for (int i = 0; i < child.size() && entry == StringName(); i++) {
+					const UnityYAML::Document *st = b.doc_of(Dictionary(child[i]).get("m_State", Variant()));
+					if (st && b.state_names.has(st->file_id)) {
+						entry = b.state_names[st->file_id];
+					}
+				}
+				if (entry != StringName()) {
+					UnityImportReport::count("animation:no usable default state (first state used)");
+				}
+			}
+			if (entry != StringName()) {
+				b.machine_entry[m->file_id] = entry;
 			}
 		}
 
@@ -907,6 +978,29 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 			return StringName("End");
 		};
 
+		// Unity allows several transitions between two states (any of them may fire); Godot has one per pair, so a second one is
+		// joined to the first with "or". Only when both have conditions and none of them waits for the end of the clip.
+		auto merge_transition = [&](const StringName &p_from, const StringName &p_to, const UnityYAML::Document &p_t) -> bool {
+			Ref<AnimationNodeStateMachineTransition> existing;
+			for (int i = 0; i < sm->get_transition_count(); i++) {
+				if (sm->get_transition_from(i) == p_from && sm->get_transition_to(i) == p_to) {
+					existing = sm->get_transition(i);
+				}
+			}
+			if (existing.is_null()) {
+				return false;
+			}
+			const String added = UnityAnimationConverter::condition_expression(p_t.data.get("m_Conditions", Array()));
+			const String current = existing->get_advance_expression();
+			const bool exit_time = UnityYAML::to_int(p_t.data.get("m_HasExitTime", 0)) != 0;
+			if (added.is_empty() || current.is_empty() || exit_time || existing->get_switch_mode() == AnimationNodeStateMachineTransition::SWITCH_MODE_AT_END) {
+				return false;
+			}
+			existing->set_advance_expression("(" + current + ") or (" + added + ")");
+			UnityImportReport::count("animation:second transition between two states joined with or");
+			return true;
+		};
+
 		// Pass 2: transitions.
 		for (const UnityYAML::Document *machine : machines) {
 			Array states = machine->data.get("m_ChildStates", machine->data.get("m_States", Array()));
@@ -923,6 +1017,10 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 						continue;
 					}
 					const StringName to = target_of(*td);
+					if (from != to && sm->has_transition(from, to) && merge_transition(from, to, *td)) {
+						register_triggers(*td, from, to);
+						continue;
+					}
 					if (from == to || sm->has_transition(from, to) || !sm->has_node(from) || (to != StringName("End") && !sm->has_node(to))) {
 						UnityImportReport::count("animation:transition not converted (to itself, a second one between two states, or to a state that does not exist)");
 						continue;
@@ -943,6 +1041,10 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 				}
 				const StringName to = target_of(*td);
 				for (const StringName &from : b.all_states) {
+					if (from != to && sm->has_transition(from, to) && merge_transition(from, to, *td)) {
+						register_triggers(*td, from, to);
+						continue;
+					}
 					if (from == to || sm->has_transition(from, to) || !sm->has_node(from) || (to != StringName("End") && !sm->has_node(to))) {
 						continue;
 					}
@@ -966,6 +1068,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 
 	// Layer 0 is the base; every further layer is blended over the layers below (Unity: weight, override or additive,
 	// optional transform mask).
+	b.layer_prefix = layers.size() > 1 ? String("Layer0/") : String();
 	Ref<AnimationNodeStateMachine> sm = build_layer(first_machine);
 	is_base_layer = false;
 	{
@@ -989,10 +1092,6 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 			}
 			print_line(vformat("[trace animator] controller with %d states became empty: first machine keys [%s], child states listed %d, sub machines %d", listed_states, keys, Array(first_machine->data.get("m_ChildStates", Array())).size(), Array(first_machine->data.get("m_ChildStateMachines", Array())).size()));
 		}
-		if (OS::get_singleton()->get_environment("GODOTN_UNITY_TRACE").contains("animator")) {
-			print_line(vformat("[trace animator] %s: states in Unity %d, converted %d; clips referenced %d, converted %d; layers %d; parameters %d",
-					String(p_go->get_name()), listed_states, converted_states, b.clips_listed, b.clips_converted, layers.size(), Array(controller->data.get("m_AnimatorParameters", Array())).size()));
-		}
 	}
 	Ref<AnimationRootNode> root_node = sm;
 	Array layer_info;
@@ -1011,7 +1110,12 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 			if (UnityYAML::to_int(Dictionary(layer).get("m_SyncedLayerIndex", -1), -1) >= 0) {
 				UnityImportReport::count("animation:synced animator layer (own states used)");
 			}
+			b.layer_prefix = vformat("Layer%d/", li);
 			Ref<AnimationNodeStateMachine> layer_sm = build_layer(machine);
+			Vector<StringName> layer_anims;
+			for (const StringName &an : b.layer_anims) {
+				layer_anims.push_back(an);
+			}
 			const String layer_name = vformat("Layer%d", li);
 			const String mix_name = vformat("Mix%d", li);
 			const bool additive = UnityYAML::to_int(layer.get("m_BlendingMode", 0)) == 1;
@@ -1064,9 +1168,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 							continue;
 						}
 						const String mpath = el.get("m_Path", "");
-						LocalVector<StringName> names;
-						b.library->get_animation_list(&names);
-						for (const StringName &an : names) {
+						for (const StringName &an : layer_anims) {
 							Ref<Animation> anim = b.library->get_animation(an);
 							for (int ti = 0; ti < anim->get_track_count(); ti++) {
 								const NodePath tp = anim->track_get_path(ti);
@@ -1076,6 +1178,16 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 								}
 							}
 						}
+					}
+				}
+			}
+			if (!blend2->is_filter_enabled()) {
+				// Unity: a layer only overrides what its own clips animate; everything else of the layers below shows through.
+				blend2->set_filter_enabled(true);
+				for (const StringName &an : layer_anims) {
+					Ref<Animation> anim = b.library->get_animation(an);
+					for (int ti = 0; ti < anim->get_track_count(); ti++) {
+						blend2->set_filter_path(anim->track_get_path(ti), true);
 					}
 				}
 			}
@@ -1099,6 +1211,14 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 		}
 		bt->connect_node("output", 0, previous);
 		root_node = bt;
+	}
+	if (OS::get_singleton()->get_environment("GODOTN_UNITY_TRACE").contains("animator")) {
+		int listed = 0;
+		for (const KeyValue<int64_t, const UnityYAML::Document *> &kv : b.docs) {
+			listed += kv.value->type_name == "AnimatorState" ? 1 : 0;
+		}
+		print_line(vformat("[trace animator] %s: states in Unity %d, converted %d (%d without motion); clips referenced %d, converted %d; layers %d; parameters %d",
+				String(p_go->get_name()), listed, b.total_states, b.states_without_motion, b.clips_listed, b.clips_converted, layers.size(), Array(controller->data.get("m_AnimatorParameters", Array())).size()));
 	}
 
 	AnimationPlayer *player = memnew(AnimationPlayer);
@@ -1154,6 +1274,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 	}
 	if (!b.blend_parameters.is_empty()) {
 		tree->set_meta("unity_blend_parameters", b.blend_parameters);
+		tree->set_meta("unity_blend_targets", b.blend_targets);
 	}
 }
 

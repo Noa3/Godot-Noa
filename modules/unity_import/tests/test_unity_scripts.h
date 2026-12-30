@@ -40,6 +40,8 @@
 #include "core/io/resource_saver.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/3d/skeleton_3d.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "scene/resources/3d/skin.h"
 #include "scene/resources/material.h"
 #include "scene/resources/packed_scene.h"
@@ -803,9 +805,7 @@ TEST_CASE("[UnityScripts] Scripts of the uGUI and TextMesh Pro packages are reco
 	CHECK(UnityUGUIConverter::kind_of(doc("speed")) == UnityUGUIConverter::NONE); // A game script stays a script.
 }
 
-TEST_CASE("[SceneTree][UnityScripts] A SkinnedMeshRenderer keeps the skeleton and skin of its model file") {
-	UnityImportReport::reset_for_tests();
-	DirAccess::make_dir_recursive_absolute("user://unity_skin_test");
+inline void make_two_bone_model() {
 	// A model with two bones and one skinned triangle, saved as a scene (stands for an imported FBX).
 	{
 		Node3D *model = memnew(Node3D);
@@ -848,6 +848,12 @@ TEST_CASE("[SceneTree][UnityScripts] A SkinnedMeshRenderer keeps the skeleton an
 		ResourceSaver::save(ps, "user://unity_skin_test/Model.tscn");
 		memdelete(model);
 	}
+}
+
+TEST_CASE("[SceneTree][UnityScripts] A SkinnedMeshRenderer keeps the skeleton and skin of its model file") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_skin_test");
+	make_two_bone_model();
 	UnityProject::test_paths["modl"] = "user://unity_skin_test/Model.tscn";
 	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
 	TestUnity2D::write_text("user://unity_skin_test/Level.unity",
@@ -868,6 +874,49 @@ TEST_CASE("[SceneTree][UnityScripts] A SkinnedMeshRenderer keeps the skeleton an
 	CHECK(mesh->get_skin()->get_bind_count() == 2);
 	CHECK(mesh->get_skeleton_path() == NodePath(".."));
 	CHECK(mesh->get_mesh()->get_surface_count() == 1);
+	memdelete(root);
+	UnityProject::test_paths.clear();
+	UnityImportReport::reset_for_tests();
+}
+
+TEST_CASE("[SceneTree][UnityScripts] The bone objects of a prefab drive the skeleton of a skinned mesh") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_skin_test");
+	make_two_bone_model();
+	UnityProject::test_paths["modl"] = "user://unity_skin_test/Model.tscn";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_skin_test/Bones.unity",
+			header + TestUnity2D::go_doc(100, "Hero", "  - component: {fileID: 101}\n  - component: {fileID: 102}\n") +
+					TestUnity2D::transform_doc(101, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 201}") +
+					"--- !u!137 &102\nSkinnedMeshRenderer:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Materials: []\n  m_Mesh: {fileID: 4300000, guid: modl, type: 3}\n  m_Bones:\n  - {fileID: 201}\n  - {fileID: 301}\n" +
+					TestUnity2D::go_doc(200, "Hips", "  - component: {fileID: 201}\n") +
+					TestUnity2D::transform_doc(201, 200, "{x: 0, y: 1, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 101, "\n  - {fileID: 301}") +
+					TestUnity2D::go_doc(300, "Spine", "  - component: {fileID: 301}\n") +
+					TestUnity2D::transform_doc(301, 300, "{x: 0, y: 0.5, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 201, "[]"));
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_skin_test/Bones.unity", warnings);
+	REQUIRE(root != nullptr);
+	Skeleton3D *sk = Object::cast_to<Skeleton3D>(root->find_child("Hero", true, false));
+	REQUIRE(sk != nullptr);
+	if (!ClassDB::class_exists("SkinBoneDriver")) {
+		memdelete(root);
+		return;
+	}
+	Node *driver = sk->get_node_or_null(NodePath("SkinBoneDriver"));
+	REQUIRE(driver != nullptr);
+	Node3D *spine = Object::cast_to<Node3D>(root->find_child("Spine", true, false));
+	REQUIRE(spine != nullptr);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	SceneTree::get_singleton()->process(0.016);
+	Dictionary info = driver->call("get_debug_info");
+	CHECK(int(info["driven"]) == 2);
+	// A script (or clip, or physics) turns the bone object by 90 degrees around z and lifts it by 0.25.
+	spine->set_transform(Transform3D(Basis(Vector3(0, 0, 1), Math::PI / 2), spine->get_position() + Vector3(0, 0.25, 0)));
+	SceneTree::get_singleton()->process(0.016);
+	const Quaternion pose = sk->get_bone_pose_rotation(1);
+	CHECK(pose.is_equal_approx(Quaternion(Vector3(0, 0, 1), Math::PI / 2)));
+	CHECK(sk->get_bone_pose_position(1).is_equal_approx(Vector3(0, 0.75, 0)));
+	CHECK(sk->get_bone_pose_rotation(0).is_equal_approx(Quaternion())); // The hips did not move.
 	memdelete(root);
 	UnityProject::test_paths.clear();
 	UnityImportReport::reset_for_tests();

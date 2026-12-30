@@ -82,6 +82,10 @@
 		<member name="level" type="int" setter="set_level" getter="get_level" enum="RenderQuality.Level" default="0">
 			The current quality level. Setting it applies the level immediately and emits [signal level_changed].
 		</member>
+		<member name="shadow_distance_cap" type="float" setter="set_shadow_distance_cap" getter="get_shadow_distance_cap" default="0.0">
+			[b]Godot-Noa only.[/b] The longest distance, in meters, that the shadows of the [DirectionalLight3D]s are drawn to, [code]0[/code] for no cap. A light whose own distance is shorter keeps it; a light with the distance [code]0[/code] is limited to the cap. The shadow fades out at the end of the shortened distance as usual. Perspective cameras only.
+			Every level sets it again when it is applied: [constant LEVEL_LOW] sets [code]100[/code] (on the weak iGPU of the test PC this saved 0.5 to 0.9 ms of a 12 ms frame; fewer cascades, a smaller map, a smaller sky radiance or a plain sky saved less than 0.3 ms), all other levels and [constant LEVEL_CUSTOM] set [code]0[/code]. Setting this property after the level overrides the level's value until the next level is applied. It calls [method RenderingServer.directional_shadow_set_max_distance_cap].
+		</member>
 		<member name="target_fps" type="float" setter="set_target_fps" getter="get_target_fps" default="60.0">
 			[b]Godot-Noa only.[/b] The frame rate that [member auto_step_down] and the frame time fallback of the BBLight time budget aim for. It is not the display's refresh rate: a game on a 240 Hz screen that is happy at 150 fps keeps its level. The project setting is [code]rendering/quality/target_fps[/code].
 		</member>

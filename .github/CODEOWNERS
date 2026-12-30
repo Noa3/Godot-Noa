@@ -141,6 +141,8 @@
 /docs/godot-noa/                              @godotengine/buildsystem
 /tools/godot-noa/                             @godotengine/buildsystem
 /misc/extension_api_validation/               @godotengine/gdextension @godotengine/dotnet
+/misc/external_platform_template/doc_classes/ @godotengine/buildsystem @godotengine/documentation
+/misc/external_platform_template/**/doc_classes/ @godotengine/buildsystem @godotengine/documentation
 
 # Modules
 

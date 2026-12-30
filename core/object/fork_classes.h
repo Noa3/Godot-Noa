@@ -172,6 +172,7 @@ static constexpr Entry ENTRIES[] = {
 	{ "FloatingOrigin", "large_world" },
 	{ "FogZone3D", "fog_zones" },
 	{ "FrameDebugger", "frame_debugger" },
+	{ "GodotNoaMeshCodec", "mesh_codec" },
 	{ "GodotNoaStreamingConvertDialog", "editor" },
 	{ "GraphBlackboard", "visual_shader" },
 	{ "GraphFloatingPanel", "visual_shader" },

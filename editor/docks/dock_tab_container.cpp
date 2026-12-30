@@ -320,10 +320,19 @@ EditorDock *DockTabContainer::get_dock(int p_idx) const {
 }
 
 EditorDock *DockTabContainer::get_dock_by_name(const String &p_name) const {
+	// Exact title first, then the legacy alias.
 	for (int i = 0; i < get_tab_count(); i++) {
 		EditorDock *dock = get_dock(i);
 		ERR_CONTINUE(!dock);
-		if (dock->get_display_title() == p_name || dock->get_display_title() == EditorDock::resolve_legacy_title(p_name)) {
+		if (dock->get_display_title() == p_name) {
+			return dock;
+		}
+	}
+	const String legacy_title = EditorDock::resolve_legacy_title(p_name);
+	for (int i = 0; i < get_tab_count(); i++) {
+		EditorDock *dock = get_dock(i);
+		ERR_CONTINUE(!dock);
+		if (dock->get_display_title() == legacy_title) {
 			return dock;
 		}
 	}

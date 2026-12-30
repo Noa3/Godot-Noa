@@ -177,7 +177,7 @@ Ref<EditorTheme> EditorThemeManager::_create_base_theme(const Ref<EditorTheme> &
 
 	print_verbose(vformat("EditorTheme: Generating new theme for the config '%d'.", theme->get_generated_hash()));
 
-	bool is_default_style = config.style == "Modern";
+	bool is_default_style = config.style != "Classic"; // Modern and Unity share the Modern theme code.
 	if (is_default_style) {
 		ThemeModern::populate_shared_styles(theme, config);
 	} else {
@@ -275,6 +275,9 @@ EditorThemeManager::ThemeConfiguration EditorThemeManager::_create_theme_config(
 		if (config.style == "Classic") {
 			config.draw_relationship_lines = RELATIONSHIP_ALL;
 			config.corner_radius = 3;
+		} else if (config.style == "Unity") { // Godot-Noa: square corners.
+			config.draw_relationship_lines = config.default_relationship_lines;
+			config.corner_radius = 0;
 		} else { // Default
 			config.draw_relationship_lines = config.default_relationship_lines;
 			config.corner_radius = config.default_corner_radius;

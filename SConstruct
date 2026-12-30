@@ -207,7 +207,31 @@ opts.Add(BoolVariable("vulkan", "Enable the Vulkan rendering driver", True))
 opts.Add(BoolVariable("opengl3", "Enable the OpenGL/GLES3 rendering driver", True))
 opts.Add(BoolVariable("d3d12", "Enable the Direct3D 12 rendering driver on supported platforms", False))
 opts.Add(BoolVariable("metal", "Enable the Metal rendering driver on supported platforms (Apple arm64 only)", False))
+opts.Add(BoolVariable("webgpu", "Enable the WebGPU rendering driver on supported platforms", False))
 opts.Add(BoolVariable("use_volk", "Use the volk library to load the Vulkan loader dynamically", True))
+opts.Add(
+    BoolVariable(
+        "raytracing",
+        "Build the NVIDIA-derived ray tracing / path tracing renderer (Forward+, Vulkan). Disable to leave it out of the binary",
+        True,
+    )
+)
+opts.Add(
+    BoolVariable(
+        "bblight",
+        "Build BBLight, the Godot-Noa real-time global illumination extensions for SDFGI (Forward+). Disable to leave them out of the binary",
+        True,
+    )
+)
+opts.Add(
+    BoolVariable(
+        "fsr3",
+        "Build the AMD FSR 3.1 temporal upscaler (Forward+). Disable to leave it out",
+        True,
+    )
+)
+opts.Add(BoolVariable("use_streamline", "Enable Streamline support", True))
+opts.Add(BoolVariable("use_aftermath", "Enable NVIDIA Nsight Aftermath GPU crash dump support", False))
 opts.Add(BoolVariable("accesskit", "Enable the AccessKit driver for screen reader support", True))
 opts.Add(BoolVariable("angle", "Enable the ANGLE rendering driver for OpenGL ES 3.0 on supported platforms", True))
 opts.Add(BoolVariable("sdl", "Enable the SDL3 input driver", True))
@@ -303,6 +327,13 @@ opts.Add(
 )
 opts.Add(BoolVariable("use_precise_math_checks", "Math checks use very precise epsilon (debug option)", False))
 opts.Add(BoolVariable("strict_checks", "Enforce stricter checks (debug option)", False))
+opts.Add(
+    BoolVariable(
+        "error_backtrace",
+        "Dump native C++ stack traces to stderr on each printed engine error (slow); use debug_symbols for file:line where supported",
+        False,
+    )
+)
 opts.Add(
     BoolVariable(
         "limit_transitive_includes", "Attempt to limit the amount of transitive includes in system headers", True
@@ -611,6 +642,36 @@ if not env["deprecated"]:
 if env["precision"] == "double":
     env.Append(CPPDEFINES=["REAL_T_IS_DOUBLE"])
 
+
+if env["use_streamline"]:
+    # NVIDIA ships Streamline and DLSS for x86 Windows only, so an ARM build leaves it out.
+    if env["platform"] == "windows" and env["arch"] not in ["arm64", "arm32"]:
+        env.AppendUnique(CPPDEFINES=["STREAMLINE_ENABLED"])
+    else:
+        env["use_streamline"] = False
+
+if env["use_aftermath"]:
+    if env["platform"] == "windows":
+        from misc.utility.thirdparty_fetch import fetch_zip
+
+        if not fetch_zip(
+            name="NVIDIA Nsight Aftermath SDK",
+            url=(
+                "https://developer.nvidia.com/downloads/assets/tools/secure/"
+                "nsight-aftermath-sdk/2025_5_0/windows_x64/"
+                "NVIDIA_Nsight_Aftermath_SDK_2025.5.0.25317-windows_x64.zip"
+            ),
+            dest_dir="thirdparty/aftermath/include",
+            zip_subdir="include",
+        ):
+            env["use_aftermath"] = False
+    else:
+        # Aftermath is Windows-only.
+        env["use_aftermath"] = False
+
+    if env["use_aftermath"]:
+        env.AppendUnique(CPPDEFINES=["AFTERMATH_ENABLED"])
+
 # Library Support
 if env["library_type"] != "executable":
     if "library" not in env.get("supported", []):
@@ -659,6 +720,9 @@ env.Append(RCFLAGS=env.get("rcflags", "").split())
 
 # Feature build profile
 env.disabled_classes = []
+env.profile_used_classes = None  # Godot-Noa: None when the profile has no list of used classes.
+env.profile_scan_complete = True
+env.profile_keep_modules = set()
 if env["build_profile"] != "":
     print(f'Using feature build profile: "{env["build_profile"]}"')
     import json
@@ -667,6 +731,11 @@ if env["build_profile"] != "":
         ft = json.load(open(env["build_profile"], "r", encoding="utf-8"))
         if "disabled_classes" in ft:
             env.disabled_classes = ft["disabled_classes"]
+        # Godot-Noa: all classes the project scan found, and modules to keep whatever the scan found.
+        if "used_classes" in ft:
+            env.profile_used_classes = set(ft["used_classes"])
+            env.profile_scan_complete = ft.get("scan_complete", True)
+        env.profile_keep_modules = {m.strip() for m in ft.get("keep_modules", "").split(",") if m.strip()}
         if "disabled_build_options" in ft:
             dbo = ft["disabled_build_options"]
             for c in dbo:
@@ -677,6 +746,15 @@ if env["build_profile"] != "":
     except FileNotFoundError:
         print_error(f'Feature build profile not found at: "{env["build_profile"]}"')
         Exit(255)
+
+# Must come after the build profile is applied, which can turn raytracing off.
+if not env["raytracing"]:
+    env.Append(CPPDEFINES=["RAYTRACING_DISABLED"])
+if not env["bblight"]:
+    env.Append(CPPDEFINES=["BBLIGHT_DISABLED"])
+
+if not env["fsr3"]:
+    env.Append(CPPDEFINES=["FSR3_DISABLED"])
 
 # 'dev_mode' and 'production' are aliases to set default options if they haven't been
 # set manually by the user.
@@ -697,6 +775,9 @@ if env["production"]:
 if env["strict_checks"]:
     env.Append(CPPDEFINES=["STRICT_CHECKS"])
 
+if env["error_backtrace"]:
+    env.Append(CPPDEFINES=["ERROR_BACKTRACE_ENABLED"])
+
 # Run SCU file generation script if in a SCU build.
 if env["scu_build"]:
     env.Append(CPPDEFINES=["SCU_BUILD_ENABLED"])
@@ -711,21 +792,21 @@ if env["scu_build"]:
 
     methods.set_scu_folders(scu_builders.generate_scu_files(max_includes_per_scu))
 
+if env["platform"] == "web":
+    # On the web, only the WebGPU driver provides it.
+    env["rendering_device"] = env["webgpu"]
 if env["rendering_device"]:
-    if env["platform"] == "web":
-        # Not available in the web platform.
-        env["rendering_device"] = False
-    else:
-        env.Append(CPPDEFINES=["RD_ENABLED"])
-        if env["forward_mobile_renderer"]:
-            env.Append(CPPDEFINES=["MOBILE_RD_ENABLED"])
-        if env["forward_plus_renderer"]:
-            env.Append(CPPDEFINES=["FORWARD_RD_ENABLED"])
+    env.Append(CPPDEFINES=["RD_ENABLED"])
+    if env["forward_mobile_renderer"]:
+        env.Append(CPPDEFINES=["MOBILE_RD_ENABLED"])
+    if env["forward_plus_renderer"]:
+        env.Append(CPPDEFINES=["FORWARD_RD_ENABLED"])
 # These need to be set before platform detection.
 if not env["rendering_device"] or not (env["forward_mobile_renderer"] or env["forward_plus_renderer"]):
     env["d3d12"] = False
     env["metal"] = False
     env["vulkan"] = False
+    env["webgpu"] = False
 
 # Must happen after the flags' definition, as configure is when most flags
 # are actually handled to change compile options, etc.
@@ -1129,6 +1210,39 @@ env.module_dependencies = {}
 env.module_icons_paths = []
 env.doc_class_path = platform_doc_class_path
 
+# Godot-Noa: decide first which modules a feature build profile leaves out because the project does not use any of their
+# classes, and mark them as disabled. Modules that depend on them (rule_tiles on tilemap, for instance) are then switched
+# off by the dependency check whatever the order of the modules, instead of staying in and failing to link.
+def _noa_module_unused_by_profile(name, path):
+    if env["build_profile"] == "":
+        return False
+    sys.path.insert(0, path)
+    try:
+        import config
+
+        if not (hasattr(config, "can_disable_if_unused") and config.can_disable_if_unused()):
+            return False
+        if hasattr(config, "must_keep") and config.must_keep(env):
+            return False
+        module_classes = config.get_doc_classes() if hasattr(config, "get_doc_classes") else []
+        if not module_classes or name in env.profile_keep_modules:
+            return False
+        if env.profile_used_classes is not None:
+            return env.profile_scan_complete and not any(c in env.profile_used_classes for c in module_classes)
+        return all(c in env.disabled_classes for c in module_classes)
+    finally:
+        sys.path.remove(path)
+        sys.modules.pop("config", None)
+
+
+env.noa_left_out_modules = []  # Modules that a profile leaves out (or that lose a dependency), for the template manifest.
+if env["build_profile"] != "":
+    for name, path in modules_detected.items():
+        if env[f"module_{name}_enabled"] and _noa_module_unused_by_profile(name, path):
+            print(f'Module "{name}" is left out: the project does not use any of its classes.')
+            env[f"module_{name}_enabled"] = False
+            env.noa_left_out_modules.append(name)
+
 for name, path in modules_detected.items():
     if not env[f"module_{name}_enabled"]:
         continue
@@ -1137,8 +1251,15 @@ for name, path in modules_detected.items():
     import config
 
     if config.can_build(env, env["platform"]):
+        # Godot-Noa: modules a feature build profile leaves out (can_disable_if_unused) were already switched off above.
+
         # Disable it if a required dependency is missing.
         if not env.module_check_dependencies(name):
+            # Godot-Noa: the module's path and config must not stay loaded, the next module would use its config.py.
+            if env["build_profile"] != "":
+                env.noa_left_out_modules.append(name)
+            sys.path.remove(path)
+            sys.modules.pop("config")
             continue
 
         config.configure(env)
@@ -1164,6 +1285,25 @@ for name, path in modules_detected.items():
 
 env.module_list = modules_enabled
 methods.sort_module_list(env)
+
+# Godot-Noa: write the classes of the modules that the build profile left out next to the template, for the manifest that
+# build_slim_template.py and the editor put into a slim web template (the export checks it against the project).
+if env["build_profile"] != "" and env["platform"] == "web":
+    import json
+
+    left_out = {}
+    for name in sorted(set(env.noa_left_out_modules)):
+        sys.path.insert(0, modules_detected[name])
+        try:
+            import config
+
+            left_out[name] = sorted(config.get_doc_classes()) if hasattr(config, "get_doc_classes") else []
+        finally:
+            sys.path.remove(modules_detected[name])
+            sys.modules.pop("config", None)
+    os.makedirs("bin", exist_ok=True)
+    with open("bin/godotn_left_out_modules.json", "w", encoding="utf-8") as noa_f:
+        json.dump(left_out, noa_f, indent="\t", sort_keys=True)
 
 if env.editor_build:
     # Add editor-specific dependencies to the dependency graph.
@@ -1198,16 +1338,19 @@ GLSL_BUILDERS = {
         action=env.Run(glsl_builders.build_rd_headers),
         suffix="glsl.gen.h",
         src_suffix=".glsl",
+        source_scanner=glsl_builders.glsl_include_scanner,
     ),
     "GLSL_HEADER": env.Builder(
         action=env.Run(glsl_builders.build_raw_headers),
         suffix="glsl.gen.h",
         src_suffix=".glsl",
+        source_scanner=glsl_builders.glsl_include_scanner,
     ),
     "GLES3_GLSL": env.Builder(
         action=env.Run(gles3_builders.build_gles3_headers),
         suffix="glsl.gen.h",
         src_suffix=".glsl",
+        source_scanner=glsl_builders.glsl_include_scanner,
     ),
 }
 env.Append(BUILDERS=GLSL_BUILDERS)

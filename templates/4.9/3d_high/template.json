@@ -5,7 +5,10 @@
 	"renderer": "forward_plus",
 	"settings": {
 		"application/run/main_scene": "\"res://main.tscn\"",
+		"physics/common/physics_interpolation": "true",
 		"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
+		"rendering/limits/small_object_culling/min_pixels": "1.0",
+		"rendering/lightmapping/lightmap_gi/max_visible_lightmaps": "16",
 		"rendering/quality/level": "3",
 		"rendering/anti_aliasing/quality/msaa_3d": "1",
 		"rendering/anti_aliasing/quality/screen_space_aa": "2",

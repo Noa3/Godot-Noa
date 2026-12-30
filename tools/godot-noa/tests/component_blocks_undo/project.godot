@@ -1,0 +1,8 @@
+config_version=5
+
+[application]
+config/name="component_blocks_undo"
+run/main_scene="res://scene.tscn"
+
+[editor_plugins]
+enabled=PackedStringArray("res://addons/test/plugin.cfg")

@@ -34,13 +34,17 @@
 #include "visual_shader.h"
 #include "visual_shader_group.h"
 #include "vs_nodes/visual_shader_nodes.h"
+#include "vs_nodes/visual_shader_particle_force_nodes.h"
 #include "vs_nodes/visual_shader_particle_nodes.h"
 #include "vs_nodes/visual_shader_sdf_nodes.h"
+#include "vs_nodes/visual_shader_vfx_blocks.h"
 
 #include "core/object/class_db.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/editor_node.h"
+#include "editor/graph_panels.h"
+#include "editor/graph_search_popup.h"
 #include "editor/visual_shader_editor_plugin.h"
 #include "editor/visual_shader_language_plugin.h"
 
@@ -184,8 +188,39 @@ void initialize_visual_shader_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(VisualShaderNodeParticleRandomness);
 		GDREGISTER_CLASS(VisualShaderNodeParticleAccelerator);
 		GDREGISTER_CLASS(VisualShaderNodeParticleEmit);
+
+		GDREGISTER_ABSTRACT_CLASS(VisualShaderNodeVFXBlock);
+		GDREGISTER_CLASS(VisualShaderNodeVFXSetPositionSphere);
+		GDREGISTER_CLASS(VisualShaderNodeVFXSetPositionCone);
+		GDREGISTER_CLASS(VisualShaderNodeVFXSetPositionBox);
+		GDREGISTER_CLASS(VisualShaderNodeVFXSetPositionCircle);
+		GDREGISTER_CLASS(VisualShaderNodeVFXVelocityFromDirectionSpeedSpherical);
+		GDREGISTER_CLASS(VisualShaderNodeVFXGravity);
+		GDREGISTER_CLASS(VisualShaderNodeVFXLinearDrag);
+		GDREGISTER_CLASS(VisualShaderNodeVFXTurbulence);
+		GDREGISTER_CLASS(VisualShaderNodeVFXUpdateAge);
+		GDREGISTER_CLASS(VisualShaderNodeVFXSetColorOverLife);
+		GDREGISTER_CLASS(VisualShaderNodeVFXSetSizeOverLife);
+		GDREGISTER_CLASS(VisualShaderNodeVFXSetAlphaOverLife);
+		GDREGISTER_CLASS(VisualShaderNodeVFXConformToSphere);
+		GDREGISTER_CLASS(VisualShaderNodeVFXCollisionPlane);
+		GDREGISTER_CLASS(VisualShaderNodeVFXCollisionSphere);
+		GDREGISTER_CLASS(VisualShaderNodeVFXKillSphere);
+		GDREGISTER_CLASS(VisualShaderNodeVFXKillBox);
+		GDREGISTER_ABSTRACT_CLASS(VisualShaderNodeParticleForce);
+		GDREGISTER_CLASS(VisualShaderNodeParticleTurbulence);
+		GDREGISTER_CLASS(VisualShaderNodeParticleDrag);
+		GDREGISTER_CLASS(VisualShaderNodeParticleVortex);
+		GDREGISTER_CLASS(VisualShaderNodeParticleAttractPoint);
+		GDREGISTER_CLASS(VisualShaderNodeParticleAge);
+		GDREGISTER_CLASS(VisualShaderNodeParticleOverLife);
 #ifdef TOOLS_ENABLED
 	} else if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		// General graph editor parts, registered so that editor plugins in GDScript can use them.
+		GDREGISTER_CLASS(GraphFloatingPanel);
+		GDREGISTER_CLASS(GraphBlackboard);
+		GDREGISTER_CLASS(GraphInspector);
+		GDREGISTER_CLASS(GraphSearchPopup);
 		EditorNode::add_init_callback(_editor_init);
 #endif // TOOLS_ENABLED
 	}

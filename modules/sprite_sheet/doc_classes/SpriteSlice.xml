@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SpriteSlice" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A named rectangle of a [SpriteSheet] with pivot, 9-slice border and outline.
+	</brief_description>
+	<description>
+		One sprite of a [SpriteSheet]: where it is in the texture, where its pivot is, how it is stretched as a 9-slice and its outline for collision or light occluders.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="border" type="Vector4i" setter="set_border" getter="get_border" default="Vector4i(0, 0, 0, 0)">
+			The 9-slice border in pixels: left ([code]x[/code]), top ([code]y[/code]), right ([code]z[/code]) and bottom ([code]w[/code]). Used by [method SpriteSheet.create_nine_patch].
+		</member>
+		<member name="outline" type="PackedVector2Array" setter="set_outline" getter="get_outline" default="PackedVector2Array()">
+			The outline of the sprite's opaque area in pixels, relative to the top-left corner of [member rect]. Empty until set or made with [method SpriteSheet.generate_outline].
+		</member>
+		<member name="pivot" type="Vector2" setter="set_pivot" getter="get_pivot" default="Vector2(0.5, 0.5)">
+			The pivot as a fraction of the slice, from the top-left corner: [code]Vector2(0.5, 0.5)[/code] is the center, [code]Vector2(0.5, 1)[/code] the middle of the bottom edge. A sprite made with [method SpriteSheet.create_sprite] has its node origin here.
+		</member>
+		<member name="rect" type="Rect2i" setter="set_rect" getter="get_rect" default="Rect2i(0, 0, 0, 0)">
+			The slice's area in the texture, in pixels.
+		</member>
+		<member name="slice_name" type="String" setter="set_slice_name" getter="get_slice_name" default="&quot;&quot;">
+			The name used to find the slice, for example in [method SpriteSheet.find_slice].
+		</member>
+	</members>
+</class>

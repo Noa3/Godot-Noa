@@ -97,6 +97,9 @@ public:
 	virtual bool is_playing() const;
 
 	virtual int get_loop_count() const; //times it looped
+	// If the playback loops, returns true and the part of the stream that is repeated, in seconds. Playbacks that return true can be skipped
+	// ahead without decoding while they are silent (see audio/voices/virtual_loops). The default is no.
+	virtual bool get_loop_range(double &r_begin, double &r_end) const { return false; }
 
 	virtual double get_playback_position() const;
 	virtual void seek(double p_time);
@@ -115,6 +118,9 @@ public:
 
 	AudioStreamPlayback();
 	~AudioStreamPlayback();
+
+	// Used by AudioServer only: the entry of this playback in its playback list, so the lookup does not have to search the whole list.
+	void *audio_server_list_node = nullptr;
 
 	Vector<AudioFrame> mix_audio(float p_rate_scale, int p_frames);
 	void start_playback(double p_from_pos = 0.0);
@@ -135,6 +141,7 @@ class AudioStreamPlaybackResampled : public AudioStreamPlayback {
 
 	AudioFrame internal_buffer[INTERNAL_BUFFER_LEN + CUBIC_INTERP_HISTORY];
 	unsigned int internal_buffer_end = -1;
+	bool decode_only = false;
 	uint64_t mix_offset = 0;
 
 protected:
@@ -150,6 +157,13 @@ protected:
 
 public:
 	virtual int mix(AudioFrame *p_buffer, float p_rate_scale, int p_frames) override;
+
+	// Godot-Noa: decodes frames at the sampling rate of the stream, without resampling. This is what a streamed
+	// playback (AudioStreamPlaybackDisk) calls on its decoding thread. Returns the number of frames mixed.
+	int mix_source_frames(AudioFrame *p_buffer, int p_frames) { return _mix_internal(p_buffer, p_frames); }
+	// For a playback that is only read with mix_source_frames(): start() then does not decode the 128 frames
+	// that the resampler would have kept for itself.
+	void set_decode_only(bool p_decode_only) { decode_only = p_decode_only; }
 
 	AudioStreamPlaybackResampled() { mix_offset = 0; }
 };

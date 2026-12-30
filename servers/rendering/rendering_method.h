@@ -61,6 +61,7 @@ public:
 	virtual void camera_set_camera_attributes(RID p_camera, RID p_attributes) = 0;
 	virtual void camera_set_compositor(RID p_camera, RID p_compositor) = 0;
 	virtual void camera_set_use_vertical_aspect(RID p_camera, bool p_enable) = 0;
+	virtual RID camera_get_environment(RID p_camera) const = 0;
 	virtual bool is_camera(RID p_camera) const = 0;
 #ifndef XR_DISABLED
 	virtual bool is_xr_camera(RID p_camera) const = 0;
@@ -101,12 +102,16 @@ public:
 
 	virtual void instance_set_custom_aabb(RID p_instance, AABB p_aabb) = 0;
 
+	virtual void instance_set_rt_procedural(RID p_instance, bool p_procedural, AABB p_aabb) = 0;
+	virtual void instance_set_rt_procedural_bounds(RID p_instance, const PackedFloat32Array &p_aabb_data, bool p_expose_bounds) = 0;
+
 	virtual void instance_attach_skeleton(RID p_instance, RID p_skeleton) = 0;
 
 	virtual void instance_set_extra_visibility_margin(RID p_instance, real_t p_margin) = 0;
 	virtual void instance_set_visibility_parent(RID p_instance, RID p_parent_instance) = 0;
 
 	virtual void instance_set_ignore_culling(RID p_instance, bool p_enabled) = 0;
+	virtual void instance_set_cull_hidden(RID p_instance, bool p_hidden, bool p_keep_shadows) = 0;
 
 	// don't use these in a game!
 	virtual Vector<ObjectID> instances_cull_aabb(const AABB &p_aabb, RID p_scenario = RID()) const = 0;
@@ -115,12 +120,15 @@ public:
 
 	virtual void instance_geometry_set_flag(RID p_instance, RSE::InstanceFlags p_flags, bool p_enabled) = 0;
 	virtual void instance_geometry_set_cast_shadows_setting(RID p_instance, RSE::ShadowCastingSetting p_shadow_casting_setting) = 0;
+	virtual void instance_geometry_set_shadow_renderers(RID p_instance, BitField<RSE::ShadowRenderer> p_renderers) = 0;
+	virtual void instance_geometry_set_rt_blas_update(RID p_instance, RSE::RTBlasUpdate p_update) = 0;
 	virtual void instance_geometry_set_material_override(RID p_instance, RID p_material) = 0;
 	virtual void instance_geometry_set_material_overlay(RID p_instance, RID p_material) = 0;
 
 	virtual void instance_geometry_set_visibility_range(RID p_instance, float p_min, float p_max, float p_min_margin, float p_max_margin, RSE::VisibilityRangeFadeMode p_fade_mode) = 0;
 	virtual void instance_geometry_set_lightmap(RID p_instance, RID p_lightmap, const Rect2 &p_lightmap_uv_scale, int p_slice_index) = 0;
 	virtual void instance_geometry_set_lod_bias(RID p_instance, float p_lod_bias) = 0;
+	virtual void instance_geometry_set_shader_compile_mode(RID p_instance, RSE::ShaderCompileMode p_mode) = 0;
 	virtual void instance_geometry_set_shader_parameter(RID p_instance, const StringName &p_parameter, const Variant &p_value) = 0;
 	virtual void instance_geometry_get_shader_parameter_list(RID p_instance, List<PropertyInfo> *p_parameters) const = 0;
 	virtual Variant instance_geometry_get_shader_parameter(RID p_instance, const StringName &p_parameter) const = 0;
@@ -130,6 +138,8 @@ public:
 
 	virtual void mesh_generate_pipelines(RID p_mesh, bool p_background_compilation) = 0;
 	virtual uint32_t get_pipeline_compilations(RSE::PipelineSource p_source) = 0;
+	virtual BitField<RSE::RenderingNotReadyReason> get_not_ready_reasons() = 0;
+	virtual uint32_t get_raytracing_pending_shader_count() { return 0; }
 
 	/* SKY API */
 
@@ -240,6 +250,7 @@ public:
 
 	virtual void environment_set_volumetric_fog_volume_size(int p_size, int p_depth) = 0;
 	virtual void environment_set_volumetric_fog_filter_active(bool p_enable) = 0;
+	virtual void environment_set_volumetric_fog_sampling(RSE::EnvironmentVolumetricFogSampling p_sampling) = 0;
 
 	// Glow
 
@@ -283,6 +294,8 @@ public:
 	virtual float environment_get_ssao_detail(RID p_env) const = 0;
 	virtual float environment_get_ssao_horizon(RID p_env) const = 0;
 	virtual float environment_get_ssao_sharpness(RID p_env) const = 0;
+	virtual void environment_set_ssao_method(RID p_env, RSE::EnvironmentSSAOMethod p_method) = 0;
+	virtual RSE::EnvironmentSSAOMethod environment_get_ssao_method(RID p_env) const = 0;
 	virtual float environment_get_ssao_direct_light_affect(RID p_env) const = 0;
 	virtual float environment_get_ssao_ao_channel_affect(RID p_env) const = 0;
 
@@ -317,6 +330,16 @@ public:
 	virtual void environment_set_sdfgi_ray_count(RSE::EnvironmentSDFGIRayCount p_ray_count) = 0;
 	virtual void environment_set_sdfgi_frames_to_converge(RSE::EnvironmentSDFGIFramesToConverge p_frames) = 0;
 	virtual void environment_set_sdfgi_frames_to_update_light(RSE::EnvironmentSDFGIFramesToUpdateLight p_update) = 0;
+
+	// Pathtracing
+	virtual void environment_set_pathtracing(RID p_env, bool p_enable, int p_debug_mode, int p_samples_per_pixel, int p_max_bounces, RSE::PathtracingDenoiser p_denoiser, bool p_sky_shader_enabled) = 0;
+
+	virtual bool environment_get_pathtracing_enabled(RID p_env) const = 0;
+	virtual bool environment_get_pathtracing_sky_shader_enabled(RID p_env) const = 0;
+	virtual int environment_get_pathtracing_debug_mode(RID p_env) const = 0;
+	virtual int environment_get_pathtracing_samples_per_pixel(RID p_env) const = 0;
+	virtual int environment_get_pathtracing_max_bounces(RID p_env) const = 0;
+	virtual RSE::PathtracingDenoiser environment_get_pathtracing_denoiser(RID p_env) const = 0;
 
 	virtual void environment_set_adjustment(RID p_env, bool p_enable, float p_brightness, float p_contrast, float p_saturation, bool p_use_1d_color_correction, RID p_color_correction) = 0;
 
@@ -355,7 +378,7 @@ public:
 
 	virtual void render_empty_scene(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_scenario, RID p_shadow_atlas, float p_window_output_max_value) = 0;
 
-	virtual void render_camera(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_camera, RID p_scenario, RID p_viewport, Size2 p_viewport_size, uint32_t p_jitter_phase_count, float p_mesh_lod_threshold, RID p_shadow_atlas, float p_window_output_max_value, RenderingServerTypes::RenderInfo *r_render_info = nullptr) = 0;
+	virtual void render_camera(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_camera, RID p_scenario, RID p_viewport, Size2 p_viewport_size, uint32_t p_jitter_phase_count, float p_mesh_lod_threshold, RID p_shadow_atlas, float p_window_output_max_value, RenderingServerTypes::RenderInfo *r_render_info = nullptr, float p_small_object_pixels = 0.0f, bool p_small_object_shadows = false) = 0;
 
 	virtual void update() = 0;
 	virtual void render_probes() = 0;

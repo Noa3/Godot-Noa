@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PhysicsQueries2D" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Physics queries named like the static 2D physics class of other engines (raycast, circle cast, overlap circle, ...).
+	</brief_description>
+	<description>
+		2D version of [PhysicsQueries], with the names, arguments and defaults of Unity's [code]Physics2D[/code] class. Positions are in the world coordinates of the scene (the Unity importer has already flipped the Y axis), sizes are full sizes and angles are in degrees. Layer masks are plain bit masks (layer N is bit N); the default mask leaves out layer 2. Like every direct space state query, these methods have to be called while the physics server is not stepping, for example from [method Node._physics_process]. For anything beyond these methods use [PhysicsDirectSpaceState2D]. All methods are static. Part of the optional [code]unity_api[/code] module.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="raycast" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="origin" type="Vector2" />
+			<param index="2" name="direction" type="Vector2" />
+			<param index="3" name="distance" type="float" default="inf" />
+			<param index="4" name="layer_mask" type="int" default="4294967291" />
+			<param index="5" name="include_triggers" type="bool" default="true" />
+			<description>
+			Casts a ray from [param origin] along [param direction] and returns the closest hit. A hit is a dictionary with [code]collider[/code], [code]collider_id[/code], [code]rid[/code], [code]shape[/code], [code]position[/code], [code]normal[/code], [code]distance[/code] and [code]fraction[/code] (distance divided by the ray length). An empty dictionary means nothing was hit. Rays that start inside a collider do not hit it.
+			</description>
+		</method>
+		<method name="raycast_all" qualifiers="static">
+			<return type="Dictionary[]" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="origin" type="Vector2" />
+			<param index="2" name="direction" type="Vector2" />
+			<param index="3" name="distance" type="float" default="inf" />
+			<param index="4" name="layer_mask" type="int" default="4294967291" />
+			<param index="5" name="include_triggers" type="bool" default="true" />
+			<description>
+			Like [method raycast], but returns every hit along the ray, sorted by distance. Each collision object is reported once. At most [constant MAX_RESULTS] hits are returned.
+			</description>
+		</method>
+		<method name="linecast" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="from" type="Vector2" />
+			<param index="2" name="to" type="Vector2" />
+			<param index="3" name="layer_mask" type="int" default="4294967291" />
+			<param index="4" name="include_triggers" type="bool" default="true" />
+			<description>
+			Returns the closest hit on the line from [param from] to [param to], or an empty dictionary.
+			</description>
+		</method>
+		<method name="circle_cast" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="origin" type="Vector2" />
+			<param index="2" name="radius" type="float" />
+			<param index="3" name="direction" type="Vector2" />
+			<param index="4" name="distance" type="float" default="inf" />
+			<param index="5" name="layer_mask" type="int" default="4294967291" />
+			<param index="6" name="include_triggers" type="bool" default="true" />
+			<description>
+			Sweeps a circle and returns the first collider it touches. Colliders that already overlap the circle at the start are ignored. [code]position[/code] is the contact point and [code]distance[/code] is how far the circle center moved.
+			</description>
+		</method>
+		<method name="circle_cast_all" qualifiers="static">
+			<return type="Dictionary[]" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="origin" type="Vector2" />
+			<param index="2" name="radius" type="float" />
+			<param index="3" name="direction" type="Vector2" />
+			<param index="4" name="distance" type="float" default="inf" />
+			<param index="5" name="layer_mask" type="int" default="4294967291" />
+			<param index="6" name="include_triggers" type="bool" default="true" />
+			<description>
+			Like [method circle_cast], but returns all colliders along the way, sorted by distance.
+			</description>
+		</method>
+		<method name="box_cast" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="origin" type="Vector2" />
+			<param index="2" name="size" type="Vector2" />
+			<param index="3" name="angle" type="float" />
+			<param index="4" name="direction" type="Vector2" />
+			<param index="5" name="distance" type="float" default="inf" />
+			<param index="6" name="layer_mask" type="int" default="4294967291" />
+			<param index="7" name="include_triggers" type="bool" default="true" />
+			<description>
+			Sweeps a box of the given full [param size], rotated by [param angle] degrees in the rotation direction of Godot's 2D transforms. Works like [method circle_cast].
+			</description>
+		</method>
+		<method name="box_cast_all" qualifiers="static">
+			<return type="Dictionary[]" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="origin" type="Vector2" />
+			<param index="2" name="size" type="Vector2" />
+			<param index="3" name="angle" type="float" />
+			<param index="4" name="direction" type="Vector2" />
+			<param index="5" name="distance" type="float" default="inf" />
+			<param index="6" name="layer_mask" type="int" default="4294967291" />
+			<param index="7" name="include_triggers" type="bool" default="true" />
+			<description>
+			Like [method box_cast], but returns all colliders along the way, sorted by distance.
+			</description>
+		</method>
+		<method name="overlap_point" qualifiers="static">
+			<return type="Object[]" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="point" type="Vector2" />
+			<param index="2" name="layer_mask" type="int" default="4294967291" />
+			<param index="3" name="include_triggers" type="bool" default="true" />
+			<description>
+			Returns the collision objects that contain [param point], each once.
+			</description>
+		</method>
+		<method name="overlap_circle" qualifiers="static">
+			<return type="Object[]" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="point" type="Vector2" />
+			<param index="2" name="radius" type="float" />
+			<param index="3" name="layer_mask" type="int" default="4294967291" />
+			<param index="4" name="include_triggers" type="bool" default="true" />
+			<description>
+			Returns the collision objects that overlap the circle, each once. At most [constant MAX_RESULTS] are returned.
+			</description>
+		</method>
+		<method name="overlap_box" qualifiers="static">
+			<return type="Object[]" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="point" type="Vector2" />
+			<param index="2" name="size" type="Vector2" />
+			<param index="3" name="angle" type="float" default="0.0" />
+			<param index="4" name="layer_mask" type="int" default="4294967291" />
+			<param index="5" name="include_triggers" type="bool" default="true" />
+			<description>
+			Returns the collision objects that overlap the box of the given full [param size], rotated by [param angle] degrees.
+			</description>
+		</method>
+		<method name="overlap_area" qualifiers="static">
+			<return type="Object[]" />
+			<param index="0" name="context" type="Node" />
+			<param index="1" name="point_a" type="Vector2" />
+			<param index="2" name="point_b" type="Vector2" />
+			<param index="3" name="layer_mask" type="int" default="4294967291" />
+			<param index="4" name="include_triggers" type="bool" default="true" />
+			<description>
+			Returns the collision objects that overlap the axis-aligned rectangle between the two corner points.
+			</description>
+		</method>
+	</methods>
+	<constants>
+		<constant name="ALL_LAYERS" value="4294967295">
+			A layer mask that matches every layer.
+		</constant>
+		<constant name="DEFAULT_RAYCAST_LAYERS" value="4294967291">
+			The default layer mask of the casts and checks: every layer except layer 2 (the "Ignore Raycast" layer of Unity).
+		</constant>
+		<constant name="MAX_RESULTS" value="1024">
+			The most hits or colliders one query returns.
+		</constant>
+	</constants>
+</class>

@@ -1395,6 +1395,14 @@ void BoneMapper::_notification(int p_what) {
 	}
 }
 
+void BoneMapper::run_auto_mapping(Skeleton3D *p_skeleton, Ref<BoneMap> &p_bone_map) {
+	ERR_FAIL_NULL(p_skeleton);
+	ERR_FAIL_COND(p_bone_map.is_null());
+	BoneMapper *mapper = memnew(BoneMapper(p_skeleton, p_bone_map));
+	mapper->auto_mapping_process(p_bone_map);
+	memdelete(mapper);
+}
+
 BoneMapper::BoneMapper(Skeleton3D *p_skeleton, Ref<BoneMap> &p_bone_map) {
 	skeleton = p_skeleton;
 	bone_map = p_bone_map;

@@ -31,6 +31,7 @@
 #include "editor_dock_manager.h"
 
 #include "core/object/callable_mp.h"
+#include "core/version.h"
 #include "editor/docks/dock_tab_container.h"
 #include "editor/docks/editor_dock.h"
 #include "editor/editor_main_screen.h"
@@ -195,8 +196,15 @@ DockTabContainer *EditorDockManager::get_dock_container(int p_slot) const {
 }
 
 EditorDock *EditorDockManager::get_dock_by_name(const String &p_name) const {
+	// Exact title first, so a third-party dock named like a legacy alias is not mixed up with the renamed built-in dock.
 	for (EditorDock *dock : all_docks) {
-		if (dock->get_display_title() == p_name || dock->get_display_title() == EditorDock::resolve_legacy_title(p_name)) {
+		if (dock->get_display_title() == p_name) {
+			return dock;
+		}
+	}
+	const String legacy_title = EditorDock::resolve_legacy_title(p_name);
+	for (EditorDock *dock : all_docks) {
+		if (dock->get_display_title() == legacy_title) {
 			return dock;
 		}
 	}
@@ -291,7 +299,7 @@ void EditorDockManager::_open_dock_in_window(EditorDock *p_dock, bool p_show_win
 	Point2 dock_screen_pos = floating_rect.position;
 
 	WindowWrapper *wrapper = memnew(WindowWrapper);
-	wrapper->set_window_title(vformat(TTR("%s - Godot Engine"), TTR(p_dock->get_display_title())));
+	wrapper->set_window_title(vformat("%s - %s", TTR(p_dock->get_display_title()), String(GODOT_VERSION_NAME)));
 	wrapper->set_margins_enabled(true);
 	wrapper->set_fullscreen_enabled(true);
 

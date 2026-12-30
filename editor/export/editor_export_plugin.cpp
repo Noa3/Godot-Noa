@@ -337,6 +337,10 @@ Dictionary EditorExportPlugin::_get_export_options_overrides(const Ref<EditorExp
 	return ret;
 }
 
+Vector<uint8_t> EditorExportPlugin::_convert_imported_file(const String &p_source_path, const String &p_imported_path, const Ref<ConfigFile> &p_import_config, const Vector<uint8_t> &p_data, const HashSet<String> &p_features) {
+	return p_data;
+}
+
 void EditorExportPlugin::_export_file(const String &p_path, const String &p_type, const HashSet<String> &p_features) {
 }
 

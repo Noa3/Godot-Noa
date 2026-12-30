@@ -1,0 +1,115 @@
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+index 45e6cd74b8..bbed8460cd 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+@@ -29,6 +29,7 @@
+ /**************************************************************************/
+ 
+ #include "render_forward_clustered.h"
++#include "core/os/os.h"
+ 
+ #include "core/config/project_settings.h"
+ #include "servers/rendering/renderer_rd/environment/fog.h"
+@@ -2186,6 +2187,10 @@ void RenderForwardClustered::_render_3d_upscaling(const RenderDataRD *p_render_d
+ 	}
+ }
+ 
++static uint64_t g_t[8] = {};
++static uint64_t g_n[4] = {};
++#define TICK(i, expr) { uint64_t _t0 = OS::get_singleton()->get_ticks_usec(); expr; g_t[i] += OS::get_singleton()->get_ticks_usec() - _t0; }
++
+ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Color &p_default_bg_color) {
+ 	scene_state.used_uniform_buffer_count = 0;
+ 
+@@ -2394,8 +2399,9 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 			rb->get_msaa_3d() == RSE::VIEWPORT_MSAA_DISABLED &&
+ 			p_render_data->scene_data->view_count == 1;
+ 
+-	_fill_render_list(RENDER_LIST_OPAQUE, p_render_data, PASS_MODE_COLOR, using_sdfgi, using_sdfgi || using_voxelgi, using_motion_pass);
+-	render_list[RENDER_LIST_OPAQUE].sort_by_key();
++	TICK(0, _fill_render_list(RENDER_LIST_OPAQUE, p_render_data, PASS_MODE_COLOR, using_sdfgi, using_sdfgi || using_voxelgi, using_motion_pass));
++	g_n[0] += render_list[RENDER_LIST_OPAQUE].elements.size();
++	TICK(1, render_list[RENDER_LIST_OPAQUE].sort_by_key());
+ 	render_list[RENDER_LIST_MOTION].sort_by_key();
+ 	render_list[RENDER_LIST_ALPHA].sort_by_reverse_depth_and_priority();
+ 	// The OIT list is deliberately unsorted (order-independent).
+@@ -2405,10 +2411,18 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
+ 	}
+ 
+ 	int *render_info = p_render_data->render_info ? p_render_data->render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_VISIBLE] : (int *)nullptr;
+-	_fill_instance_data(RENDER_LIST_OPAQUE, render_info);
++	TICK(2, _fill_instance_data(RENDER_LIST_OPAQUE, render_info));
+ 	_fill_instance_data(RENDER_LIST_MOTION, render_info);
+ 	_fill_instance_data(RENDER_LIST_ALPHA, render_info);
+ 	_fill_instance_data(RENDER_LIST_OIT, render_info);
++	{
++		static int fr = 0;
++		if (++fr % 30 == 0) {
++			print_line(vformat("CPUSPLIT main: fill %d us, sort %d us, inst %d us (opaque elements %d) | shadow: fill %d us, sort %d us, inst %d us (elements %d, passes %d) per frame", (int)(g_t[0] / 30), (int)(g_t[1] / 30), (int)(g_t[2] / 30), (int)(g_n[0] / 30), (int)(g_t[3] / 30), (int)(g_t[4] / 30), (int)(g_t[5] / 30), (int)(g_n[1] / 30), (int)(g_n[2] / 30)));
++			for (int i = 0; i < 8; i++) { g_t[i] = 0; }
++			for (int i = 0; i < 4; i++) { g_n[i] = 0; }
++		}
++	}
+ 
+ 	RD::get_singleton()->draw_command_end_label();
+ 
+@@ -3273,10 +3287,12 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer, const Page
+ 	PassMode pass_mode = p_use_dp ? PASS_MODE_SHADOW_DP : PASS_MODE_SHADOW;
+ 
+ 	uint32_t render_list_from = render_list[RENDER_LIST_SECONDARY].elements.size();
+-	_fill_render_list(RENDER_LIST_SECONDARY, &render_data, pass_mode, false, false, false, true);
++	TICK(3, _fill_render_list(RENDER_LIST_SECONDARY, &render_data, pass_mode, false, false, false, true));
+ 	uint32_t render_list_size = render_list[RENDER_LIST_SECONDARY].elements.size() - render_list_from;
+-	render_list[RENDER_LIST_SECONDARY].sort_by_key_range(render_list_from, render_list_size);
+-	_fill_instance_data(RENDER_LIST_SECONDARY, p_render_info ? p_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW] : (int *)nullptr, render_list_from, render_list_size, false);
++	g_n[1] += render_list_size;
++	g_n[2]++;
++	TICK(4, render_list[RENDER_LIST_SECONDARY].sort_by_key_range(render_list_from, render_list_size));
++	TICK(5, _fill_instance_data(RENDER_LIST_SECONDARY, p_render_info ? p_render_info->info[RSE::VIEWPORT_RENDER_INFO_TYPE_SHADOW] : (int *)nullptr, render_list_from, render_list_size, false));
+ 
+ 	{
+ 		//regular forward for now
+diff --git a/servers/rendering/renderer_scene_cull.cpp b/servers/rendering/renderer_scene_cull.cpp
+index 54a1db4349..9dcbad752c 100644
+--- a/servers/rendering/renderer_scene_cull.cpp
++++ b/servers/rendering/renderer_scene_cull.cpp
+@@ -29,6 +29,7 @@
+ /**************************************************************************/
+ 
+ #include "renderer_scene_cull.h"
++#include "core/os/os.h"
+ 
+ #include "core/config/engine.h"
+ #include "core/config/project_settings.h"
+@@ -45,7 +46,6 @@
+ 
+ //#define DEBUG_CULL_TIME
+ #ifdef DEBUG_CULL_TIME
+-#include "core/os/os.h"
+ #endif
+ 
+ /* HALTON SEQUENCE */
+@@ -3505,6 +3505,7 @@ void RendererSceneCull::_scene_particles_set_view_axis(RID p_particles, const Ve
+ }
+ 
+ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_camera_data, const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, RID p_force_camera_attributes, RID p_compositor, uint32_t p_visible_layers, RID p_scenario, RID p_viewport, RID p_shadow_atlas, RID p_reflection_probe, int p_reflection_probe_pass, float p_screen_mesh_lod_threshold, float p_window_output_max_value, bool p_using_shadows, RenderingServerTypes::RenderInfo *r_render_info) {
++	uint64_t _cull_t0 = OS::get_singleton()->get_ticks_usec();
+ 	Instance *render_reflection_probe = instance_owner.get_or_null(p_reflection_probe); //if null, not rendering to it
+ 
+ 	// Prepare the light - camera volume culling system.
+@@ -3930,6 +3931,15 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
+ 	rt_cull.decals = &scene_cull_result.rt_decal_instances;
+ 
+ 	RENDER_TIMESTAMP("Render 3D Scene");
++	{
++		static uint64_t acc = 0;
++		static int fr = 0;
++		acc += OS::get_singleton()->get_ticks_usec() - _cull_t0;
++		if (++fr % 30 == 0) {
++			print_line(vformat("CPUSPLIT cull+shadow cull+light setup (everything before render_scene): %d us per frame", (int)(acc / 30)));
++			acc = 0;
++		}
++	}
+ 	scene_render->render_scene(p_render_buffers, p_camera_data, prev_camera_data, scene_cull_result.geometry_instances, scene_cull_result.light_instances, scene_cull_result.reflections, scene_cull_result.voxel_gi_instances, scene_cull_result.decals, scene_cull_result.lightmaps, scene_cull_result.fog_volumes, p_environment, camera_attributes, p_compositor, p_shadow_atlas, occluders_tex, p_reflection_probe.is_valid() ? RID() : scenario->reflection_atlas, p_reflection_probe, p_reflection_probe_pass, p_screen_mesh_lod_threshold, render_shadow_data, max_shadows_used, render_sdfgi_data, cull.sdfgi.region_count, p_window_output_max_value, &sdfgi_update_data, r_render_info, &rt_cull, p_viewport);
+ 
+ 	if (p_viewport.is_valid()) {

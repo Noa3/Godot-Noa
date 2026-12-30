@@ -131,6 +131,10 @@ DWORD CrashHandlerException(EXCEPTION_POINTERS *ep) {
 		std::_Exit(0);
 	}
 
+	// The report file comes first; what is printed below is appended to it.
+	crash_report_windows_write(ep, nullptr);
+	crash_report_windows_begin_details();
+
 	String msg;
 	if (ProjectSettings::get_singleton()) {
 		msg = GLOBAL_GET("debug/settings/crash_handler/message");
@@ -154,6 +158,7 @@ DWORD CrashHandlerException(EXCEPTION_POINTERS *ep) {
 
 	// Load the symbols:
 	if (!SymInitialize(process, nullptr, false)) {
+		crash_report_windows_end_details();
 		return EXCEPTION_CONTINUE_SEARCH;
 	}
 
@@ -255,6 +260,8 @@ DWORD CrashHandlerException(EXCEPTION_POINTERS *ep) {
 		}
 	}
 
+	crash_report_windows_end_details();
+
 	// Pass the exception to the OS
 	return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -272,8 +279,10 @@ void CrashHandler::disable() {
 		return;
 	}
 
+	crash_report_windows_uninstall();
 	disabled = true;
 }
 
 void CrashHandler::initialize() {
+	crash_report_windows_install();
 }

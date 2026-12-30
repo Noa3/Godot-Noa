@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CloudLayer" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A layer of volumetric clouds for [AtmosphereSkyMaterial].
+	</brief_description>
+	<description>
+		Settings of a cloud layer: where it hangs, how thick it is, how much of the sky it covers, how the wind moves it and how much work the sky shader may spend on it. Assign it to [member AtmosphereSkyMaterial.clouds].
+		The sky shader marches through the layer, lights the clouds with the sun and the sky (including a silver lining near the sun and the glow of multiple scattering) and hides distant clouds in the haze. The same cloud shape can be asked for on the CPU ([method get_density_at], [method get_optical_depth], [method get_light_transmittance], [method get_cover_in_direction]); [CloudShadows3D] uses it for the shadows on the ground.
+		The clouds move with the wind while the game runs, and follow the camera so that they show parallax. Every move of the clouds updates the sky reflections, so [member update_interval] decides how often that happens. Nothing moves in the editor.
+		Clouds cost time. [member quality] chooses between a quarter-resolution, few-step version and a full-resolution one. A sky without a layer has no cloud code at all.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="advance">
+			<return type="void" />
+			<param index="0" name="seconds" type="float" />
+			<description>
+				Moves the clouds by the wind of [param seconds], as if that much time had passed. For tests and cut scenes.
+			</description>
+		</method>
+		<method name="get_cover_in_direction" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="direction" type="Vector3" />
+			<param index="1" name="steps" type="int" default="24" />
+			<description>
+				Returns how much of the sky the clouds hide (from [code]0.0[/code] to [code]1.0[/code]) as seen from the camera in [param direction].
+			</description>
+		</method>
+		<method name="get_density_at" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="position" type="Vector3" />
+			<description>
+				Returns the density of the clouds (from [code]0.0[/code] to [code]1.0[/code], before [member density]) at a position in world space, in meters. The ground is at [code]y = 0[/code].
+			</description>
+		</method>
+		<method name="get_light_transmittance" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="position" type="Vector3" />
+			<param index="1" name="direction_to_light" type="Vector3" />
+			<param index="2" name="steps" type="int" default="10" />
+			<description>
+				Returns how much of the light from [param direction_to_light] reaches [param position] (world space, meters): [code]1.0[/code] in the open, near [code]0.0[/code] below a thick cloud.
+			</description>
+		</method>
+		<method name="get_optical_depth" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="from" type="Vector3" />
+			<param index="1" name="direction" type="Vector3" />
+			<param index="2" name="steps" type="int" default="12" />
+			<description>
+				Returns the optical depth of the clouds on the way from [param from] (world space, meters) along [param direction]. The light that gets through is [code]exp(-depth)[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="ambient" type="float" setter="set_ambient" getter="get_ambient" default="1.0">
+			How bright the sky light in the clouds is (the light that does not come straight from the sun). Lower values make the clouds more contrasty.
+		</member>
+		<member name="base_altitude" type="float" setter="set_base_altitude" getter="get_base_altitude" default="1.5">
+			Height of the underside of the layer above the ground, in kilometers.
+		</member>
+		<member name="coverage" type="float" setter="set_coverage" getter="get_coverage" default="0.5">
+			How much of the sky is covered, from [code]0.0[/code] (clear) to [code]1.0[/code] (overcast).
+		</member>
+		<member name="coverage_scale" type="float" setter="set_coverage_scale" getter="get_coverage_scale" default="40.0">
+			Size of the pattern of cloudy and clear areas, in kilometers.
+		</member>
+		<member name="density" type="float" setter="set_density" getter="get_density" default="1.0">
+			How opaque the clouds are. Higher values make darker, heavier clouds.
+		</member>
+		<member name="detail" type="float" setter="set_detail" getter="get_detail" default="0.5">
+			Strength of the fine, wispy edges. Not used at [constant QUALITY_LOW].
+		</member>
+		<member name="follow_camera" type="bool" setter="set_follow_camera" getter="get_follow_camera" default="true">
+			If [code]true[/code], the clouds are fixed to the world instead of the camera, so that they show parallax when the camera moves a long way. The clouds follow once the camera has moved more than 20 meters.
+		</member>
+		<member name="max_distance" type="float" setter="set_max_distance" getter="get_max_distance" default="60.0">
+			Clouds farther away than this along the view ray (in kilometers) are not drawn.
+		</member>
+		<member name="quality" type="int" setter="set_quality" getter="get_quality" enum="CloudLayer.Quality" default="1">
+			How much work the sky shader does for the clouds. Everything except [constant QUALITY_ULTRA] draws the clouds into a smaller buffer first. The Compatibility renderer always draws at full resolution.
+		</member>
+		<member name="scale" type="float" setter="set_scale" getter="get_scale" default="6.0">
+			Size of one cloud puff, in kilometers.
+		</member>
+		<member name="silver" type="float" setter="set_silver" getter="get_silver" default="0.6">
+			Strength of the bright rim of clouds in front of the sun.
+		</member>
+		<member name="thickness" type="float" setter="set_thickness" getter="get_thickness" default="2.5">
+			Thickness of the layer in kilometers.
+		</member>
+		<member name="time_offset" type="float" setter="set_time_offset" getter="get_time_offset" default="0.0">
+			Moves the clouds as if this many seconds of wind had passed more. Useful for a different start picture.
+		</member>
+		<member name="update_interval" type="float" setter="set_update_interval" getter="get_update_interval" default="0.1">
+			How often (in seconds) the wind and the camera move the clouds. Each move updates the sky reflections. [code]0[/code] stops the clouds.
+		</member>
+		<member name="weather_boost" type="float" setter="set_weather_boost" getter="get_weather_boost" default="0.0">
+			Makes the sky cloudier and the clouds heavier and darker, from [code]0.0[/code] (as set) to [code]1.0[/code] (overcast and stormy). [SurfaceWeather] sets it from its wetness and snow when its [member SurfaceWeather.clouds] is this layer.
+		</member>
+		<member name="wind_direction" type="Vector2" setter="set_wind_direction" getter="get_wind_direction" default="Vector2(1, 0)">
+			Direction the clouds move to, as (x, z) in the world.
+		</member>
+		<member name="wind_speed" type="float" setter="set_wind_speed" getter="get_wind_speed" default="8.0">
+			Speed of the clouds in meters per second.
+		</member>
+	</members>
+	<signals>
+		<signal name="runtime_changed">
+			<description>
+				Emitted when the wind or the camera moved the clouds. [member update_interval] limits how often.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="QUALITY_LOW" value="0" enum="Quality">
+			A quarter of the sky pixels, 16 steps, no detail.
+		</constant>
+		<constant name="QUALITY_MEDIUM" value="1" enum="Quality">
+			Half resolution, 24 steps, with detail.
+		</constant>
+		<constant name="QUALITY_HIGH" value="2" enum="Quality">
+			Half resolution, 40 steps.
+		</constant>
+		<constant name="QUALITY_ULTRA" value="3" enum="Quality">
+			Full resolution, 64 steps.
+		</constant>
+	</constants>
+</class>

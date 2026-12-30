@@ -44,6 +44,7 @@
 #include "servers/rendering/rendering_device_driver.h"
 #include "servers/rendering/rendering_device_enums.h"
 #include "servers/rendering/rendering_device_graph.h"
+#include "servers/rendering/rendering_device_observer.h"
 
 class RDTextureFormat;
 class RDTextureView;
@@ -274,7 +275,18 @@ public:
 	Error buffer_get_data_async(RID p_buffer, const Callable &p_callback, uint32_t p_offset = 0, uint32_t p_size = 0);
 	uint64_t buffer_get_device_address(RID p_buffer);
 	uint8_t *buffer_persistent_map_advance(RID p_buffer);
-	void buffer_flush(RID p_buffer);
+	void buffer_flush(RID p_buffer, uint32_t p_used_size = UINT32_MAX);
+
+#ifdef DEV_ENABLED
+	struct BufferAddressRange {
+		RID buffer;
+		uint64_t address = 0;
+		uint64_t size = 0;
+
+		bool operator<(const BufferAddressRange &p_other) const { return address < p_other.address; }
+	};
+	void buffer_get_device_address_ranges(LocalVector<BufferAddressRange> &r_ranges);
+#endif
 
 private:
 	/******************/
@@ -1076,6 +1088,8 @@ public:
 		uint32_t binding = 0; // Binding index as specified in shader.
 		// This flag specifies that this is an immutable sampler to be set when creating pipeline layout.
 		bool immutable_sampler = false;
+		// This flag specifies that this uniform uses descriptor indexing. Note that his can only be used by the last uniform in the set.
+		bool variable_count = false;
 
 	private:
 		// In most cases only one ID is provided per binding, so avoid allocating memory unnecessarily for performance.
@@ -1245,6 +1259,8 @@ private:
 
 	bool pipeline_cache_enabled = false;
 	size_t pipeline_cache_size = 0;
+	size_t pipeline_cache_max_size = 0; // Bytes; from rendering/rendering_device/pipeline_cache/max_size_mb.
+	bool pipeline_cache_full = false; // Set once the cache outgrows pipeline_cache_max_size; saving stops.
 	String pipeline_cache_file_path;
 	WorkerThreadPool::TaskID pipeline_cache_save_task = WorkerThreadPool::INVALID_TASK_ID;
 
@@ -1283,6 +1299,7 @@ private:
 public:
 	RID render_pipeline_create(RID p_shader, FramebufferFormatID p_framebuffer_format, VertexFormatID p_vertex_format, RenderPrimitive p_render_primitive, const PipelineRasterizationState &p_rasterization_state, const PipelineMultisampleState &p_multisample_state, const PipelineDepthStencilState &p_depth_stencil_state, const PipelineColorBlendState &p_blend_state, BitField<PipelineDynamicStateFlags> p_dynamic_state_flags = 0, uint32_t p_for_render_pass = 0, const Vector<PipelineSpecializationConstant> &p_specialization_constants = Vector<PipelineSpecializationConstant>());
 	bool render_pipeline_is_valid(RID p_pipeline);
+	bool render_pipeline_is_ready(RID p_pipeline);
 
 	RID compute_pipeline_create(RID p_shader, const Vector<PipelineSpecializationConstant> &p_specialization_constants = Vector<PipelineSpecializationConstant>());
 	bool compute_pipeline_is_valid(RID p_pipeline);
@@ -1305,7 +1322,8 @@ public:
 	RID raytracing_pipeline_create(Span<PipelineShader> p_raygen_shaders, Span<PipelineShader> p_miss_shaders, Span<HitGroup> p_hit_groups, uint32_t p_max_trace_recursion_depth);
 	bool raytracing_pipeline_is_valid(RID p_pipeline);
 
-	void update_pipeline_cache(bool p_closing = false);
+	// p_force saves whenever the cache grew at all (not only by save_chunk_size_mb); still on a worker thread unless closing.
+	void update_pipeline_cache(bool p_closing = false, bool p_force = false);
 
 	_FORCE_INLINE_ bool is_pipeline_cache_enabled() const { return pipeline_cache_enabled; }
 
@@ -1340,12 +1358,18 @@ private:
 		RDD::AccelerationStructureType type = {};
 		RDG::ResourceTracker *draw_tracker = nullptr;
 
-		// BLAS/TLAS are weakly linked, as opposed to RD dependencies.
+		// BLAS/TLAS are weakly linked, as opposed to RD dependencies. Builds of acceleration_structure_build_batch() add no links.
 		HashSet<RID> acceleration_structure_dependencies;
 		bool invalidated = true;
+		uint64_t build_serial = 0; // The acceleration_structure_build_serial of the last build or refit.
 
-		// Scratch buffer used during build, owned by the AS.
+		// Scratch buffer used by tracked builds, owned by the AS. Batched builds use acceleration_structure_scratch.
 		RDD::BufferID scratch_buffer;
+
+#ifdef DEV_ENABLED
+		// TLAS last built by acceleration_structure_build_batch(): the BLASes its instances reference.
+		LocalVector<RID> batch_blases;
+#endif
 
 		// --- Bottom Level ---
 		Vector<RDG::ResourceTracker *> draw_trackers;
@@ -1364,27 +1388,83 @@ private:
 		LocalVector<InstanceBuffer> instance_buffers;
 	};
 
+	struct AccelerationStructureScratch {
+		RDD::BufferID buffer;
+		uint64_t size = 0;
+		uint64_t max_size = 0;
+		uint64_t used = 0;
+		uint64_t batch_peak = 0;
+		uint32_t batch_rollovers = 0;
+	};
+
+	struct AccelerationStructureBatch {
+		LocalVector<RDG::RecordedAccelerationStructureBuild> builds;
+		bool barrier_pending = false;
+	};
+
+	AccelerationStructureScratch acceleration_structure_scratch;
+	AccelerationStructureBatch acceleration_structure_batch;
+	uint64_t acceleration_structure_build_serial = 0;
+
+	bool _any_list_active() const;
 	Error _acceleration_structure_scratch_buffer_create(AccelerationStructure *p_acceleration_structure);
+	Error _acceleration_structure_scratch_grow(uint64_t p_size);
+	Error _acceleration_structure_batch_push(RDG::RecordedAccelerationStructureBuild &r_build);
+	Error _blas_batch_add(RID p_blas, bool p_refit);
 	void _blas_remove_tlas_dependencies(AccelerationStructure *p_blas, RID p_blas_id);
 	void _tlas_remove_blas_dependencies(AccelerationStructure *p_tlas, RID p_tlas_id);
 
 	RID_Owner<AccelerationStructure, true> acceleration_structure_owner;
 
 public:
+	// RD-layer BLAS geometry entry. Mirrors RDD::AccelerationStructureGeometry
+	// but uses RIDs instead of BufferIDs, and tracks dependencies on those
+	// resources so the BLAS is invalidated / recreated appropriately.
 	struct AccelerationStructureGeometry {
+		enum Type {
+			TYPE_TRIANGLES,
+			TYPE_AABBS,
+		};
+
+		struct Triangles {
+			RID vertex_buffer;
+			uint32_t vertex_offset = 0;
+			uint32_t vertex_stride = 0;
+			uint32_t vertex_count = 0;
+			DataFormat vertex_format = DATA_FORMAT_MAX;
+			RID index_buffer;
+			uint32_t index_offset = 0;
+			uint32_t index_count = 0;
+			RID transform_buffer;
+			uint32_t transform_offset = 0;
+		};
+
+		// Procedural geometry: buffer of float3 (min, max) AABB pairs.
+		struct Aabbs {
+			RID buffer;
+			uint32_t offset = 0;
+			uint32_t stride = 24;
+			uint32_t count = 0;
+		};
+
+		// RIDs have a non-trivial destructor, so the variants live in parallel
+		// fields (not a C-style union). Only the fields matching `type` are
+		// read by `blas_create()`. Kept inside a `Geometry` sub-struct so the
+		// access syntax (`g.geometry.triangles.*`) matches the driver-layer
+		// AccelerationStructureGeometry::geometry union.
+		struct Geometry {
+			Triangles triangles;
+			Aabbs aabbs;
+		};
+
+		Type type = TYPE_TRIANGLES;
 		BitField<AccelerationStructureGeometryFlagBits> flags = {};
-		RID vertex_buffer;
-		uint32_t vertex_offset = 0;
-		uint32_t vertex_stride = 0;
-		uint32_t vertex_count = 0;
-		DataFormat vertex_format = DATA_FORMAT_MAX;
-		RID index_buffer;
-		uint32_t index_offset = 0;
-		uint32_t index_count = 0;
+		Geometry geometry;
 	};
 
 	RID blas_create(Span<AccelerationStructureGeometry> p_geometries, BitField<AccelerationStructureFlagBits> p_flags);
 	RID tlas_create(uint32_t p_max_instance_count, BitField<AccelerationStructureFlagBits> p_flags);
+	bool acceleration_structure_is_valid(RID p_acceleration_structure);
 
 	typedef int64_t HitShaderBindingTableRange;
 
@@ -1398,9 +1478,32 @@ public:
 	};
 
 	Error blas_build(RID p_blas);
+	Error blas_update(RID p_blas);
 	Error tlas_build(RID p_tlas, Span<AccelerationStructureInstance> p_instances);
 
+	struct TLASBuild {
+		RID tlas;
+		Span<AccelerationStructureInstance> instances;
+	};
+
+	Error acceleration_structure_build_batch(Span<RID> p_blas_builds, Span<RID> p_blas_refits, Span<TLASBuild> p_tlas_builds);
+
+	struct AccelerationStructureScratchUsage {
+		uint64_t used = 0;
+		uint64_t size = 0;
+		uint32_t rollovers = 0;
+	};
+	AccelerationStructureScratchUsage acceleration_structure_get_scratch_usage() const;
+	void untracked_barrier();
+#ifdef DEV_ENABLED
+	void tlas_get_stale_blases(RID p_tlas, LocalVector<RID> &r_stale);
+#endif
+
 private:
+	Error _tlas_validate_instances(const AccelerationStructure *p_tlas, Span<AccelerationStructureInstance> p_instances);
+	Error _tlas_batch_add(RID p_tlas, Span<AccelerationStructureInstance> p_instances);
+	Error _tlas_write_instances(AccelerationStructure *p_tlas, RID p_tlas_id, Span<AccelerationStructureInstance> p_instances, LocalVector<RDG::ResourceTracker *> *r_blas_trackers, RDG::RecordedAccelerationStructureBuild &r_build);
+
 	/**********************************/
 	/**** HIT SHADER BINDING TABLE ****/
 	/**********************************/
@@ -1409,7 +1512,7 @@ private:
 		RID raytracing_pipeline_id;
 		RDD::RaytracingPipelineID raytracing_pipeline;
 		uint32_t index_offset = 0;
-		uint32_t raytracing_pipeline_hit_group_count = 0; // Used for validation.
+		uint32_t raytracing_pipeline_hit_group_count = 0;
 
 		Vector<uint32_t> hit_group_indices;
 		uint32_t used_hit_group_count = 0;
@@ -1570,6 +1673,11 @@ public:
 
 	void draw_list_draw(DrawListID p_list, bool p_use_indices, uint32_t p_instances = 1, uint32_t p_procedural_vertices = 0);
 	void draw_list_draw_indirect(DrawListID p_list, bool p_use_indices, RID p_buffer, uint32_t p_offset = 0, uint32_t p_draw_count = 1, uint32_t p_stride = 0);
+	// Like draw_list_draw_indirect, but the number of draws (at most p_max_draw_count) is read from a
+	// 32-bit value in p_count_buffer at p_count_offset. Where the GPU/driver cannot do that
+	// (has_feature(SUPPORTS_DRAW_INDIRECT_COUNT) is false), all p_max_draw_count entries are drawn, so the
+	// entries after the count must be zero-sized draws.
+	void draw_list_draw_indirect_count(DrawListID p_list, bool p_use_indices, RID p_buffer, uint32_t p_offset, RID p_count_buffer, uint32_t p_count_offset, uint32_t p_max_draw_count, uint32_t p_stride = 0);
 
 	void draw_list_set_viewport(DrawListID p_list, const Rect2i &p_rect);
 	void draw_list_enable_scissor(DrawListID p_list, const Rect2 &p_rect);
@@ -1581,6 +1689,8 @@ public:
 	void draw_list_end();
 
 private:
+	void _draw_list_draw_indirect_internal(DrawListID p_list, bool p_use_indices, RID p_buffer, uint32_t p_offset, uint32_t p_draw_count, uint32_t p_stride, RID p_count_buffer, uint32_t p_count_offset, bool p_use_count);
+
 	/**************************/
 	/**** RAYTRACING LISTS ****/
 	/**************************/
@@ -1762,6 +1872,7 @@ private:
 	bool _dependencies_make_mutable(RID p_id, RDG::ResourceTracker *p_resource_tracker);
 
 	RenderingDeviceGraph draw_graph;
+	String draw_command_label_prefix;
 
 #ifdef DEBUG_ENABLED
 	bool draw_graph_reorder_commands = true;
@@ -1963,10 +2074,28 @@ public:
 	void _draw_command_begin_label(String p_label_name, const Color &p_color = Color(1, 1, 1, 1));
 	void draw_command_begin_label(const Span<char> p_label_name, const Color &p_color = Color(1, 1, 1, 1));
 	void draw_command_end_label();
+	void draw_command_set_label_prefix(const String &p_prefix);
+
+#ifdef DEBUG_ENABLED
+	// Debug builds only: lets the Frame Debugger watch the commands of single frames.
+	static void set_observer(RenderingDeviceObserver *p_observer) { observer = p_observer; }
+	String get_shader_debug_name(RID p_shader);
+
+private:
+	static inline RenderingDeviceObserver *observer = nullptr;
+	bool observer_recording = false; // True while the frame that is being built is recorded.
+	bool _observer_draw(bool p_use_indices, uint32_t p_instances, uint32_t p_procedural_vertices, bool p_indirect);
+	void _observer_compute_dispatch(uint32_t p_x_groups, uint32_t p_y_groups, uint32_t p_z_groups);
+	void _observer_draw_list_begin(const Framebuffer *p_framebuffer, BitField<DrawFlags> p_draw_flags, const Rect2i &p_region);
+
+public:
+#endif
 
 	String get_device_vendor_name() const;
 	String get_device_name() const;
 	RenderingDeviceEnums::DeviceType get_device_type() const;
+	// Size of the largest device-local memory heap in bytes, 0 when the driver does not report it.
+	uint64_t get_device_memory_size() const;
 	String get_device_api_name() const;
 	String get_device_api_version() const;
 	String get_device_pipeline_cache_uuid() const;
@@ -1994,7 +2123,7 @@ public:
 	uint64_t get_device_memory_by_object_type(uint32_t p_type) const;
 	uint64_t get_device_allocs_by_object_type(uint32_t p_type) const;
 
-	static RenderingDevice *get_singleton();
+	static RenderingDevice *get_singleton() { return singleton; }
 
 	void make_current();
 

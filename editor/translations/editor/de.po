@@ -23868,3 +23868,136 @@ msgstr ""
 "geändert. Wenn dieser Code also vor 4.3 geschrieben wurde, wird er nicht mehr "
 "funktionieren. Erwägen Sie, die z-Komponente des Clip-Space direkt anzugeben, "
 "d. h. verwenden Sie `vec4(VERTEX.xy, 1.0, 1.0)`."
+
+# Godot-Noa: Visual Script
+msgid "Open as Visual Graph"
+msgstr "Als visuellen Graph öffnen"
+
+msgid "Visual Script"
+msgstr "Visuelles Skript"
+
+msgid "A simple value, folded into this node. Edit it and press Enter to change the script. Switch off \"Fold simple values\" to see it as nodes."
+msgstr "Ein einfacher Wert, in diesen Knoten eingeklappt. Ändern und mit Enter bestätigen, um das Skript zu ändern. „Einfache Werte einklappen“ ausschalten, um ihn als Knoten zu sehen."
+
+msgid "A value cannot be empty. Use Edit Code on the node to remove it."
+msgstr "Ein Wert darf nicht leer sein. Zum Entfernen „Code bearbeiten“ am Knoten benutzen."
+
+msgid "Line %d: %s"
+msgstr "Zeile %d: %s"
+
+msgid "The script could not be opened in the script editor."
+msgstr "Das Skript konnte nicht im Skript-Editor geöffnet werden."
+
+msgid "The script changed. The graph was updated, please try again."
+msgstr "Das Skript hat sich geändert. Der Graph wurde aktualisiert, bitte noch einmal versuchen."
+
+msgid "The edit did not give the expected text and was undone."
+msgstr "Die Änderung ergab nicht den erwarteten Text und wurde rückgängig gemacht."
+
+msgid "Changed the script text. Undo with Ctrl+Z in the script editor, save with Ctrl+S."
+msgstr "Skripttext geändert. Rückgängig mit Strg+Z im Skript-Editor, speichern mit Strg+S."
+
+msgid "To change or remove a value, use Edit Code or connect another value to the input."
+msgstr "Um einen Wert zu ändern oder zu entfernen, „Code bearbeiten“ benutzen oder einen anderen Wert mit dem Eingang verbinden."
+
+msgid "Select a statement to delete. Values go away when the statement that uses them changes."
+msgstr "Zum Löschen eine Anweisung auswählen. Werte verschwinden, wenn sich die Anweisung ändert, die sie benutzt."
+
+msgid "Deleted from the script text. Undo with Ctrl+Z in the script editor, save with Ctrl+S."
+msgstr "Aus dem Skripttext gelöscht. Rückgängig mit Strg+Z im Skript-Editor, speichern mit Strg+S."
+
+msgid "Edit Code"
+msgstr "Code bearbeiten"
+
+msgid "Select a node first."
+msgstr "Zuerst einen Knoten auswählen."
+
+msgid "Select a statement (or nothing, to add at the start of the function)."
+msgstr "Eine Anweisung auswählen (oder nichts, um am Anfang der Funktion einzufügen)."
+
+msgid "There is no place to add code here."
+msgstr "Hier gibt es keine Stelle zum Einfügen von Code."
+
+msgid "Add Code"
+msgstr "Code hinzufügen"
+
+msgid "Could not read %s."
+msgstr "%s konnte nicht gelesen werden."
+
+msgid "The script has errors, so the graph may be incomplete and editing is off until they are fixed. First error at %s"
+msgstr "Das Skript hat Fehler, der Graph kann unvollständig sein und Bearbeiten ist aus, bis sie behoben sind. Erster Fehler bei %s"
+
+msgid "This script has no functions."
+msgstr "Dieses Skript hat keine Funktionen."
+
+msgid "%d functions. Select a node to see its line. Edits go into the script text and can be undone in the script editor."
+msgstr "%d Funktionen. Einen Knoten auswählen, um seine Zeile zu sehen. Änderungen gehen in den Skripttext und lassen sich im Skript-Editor rückgängig machen."
+
+msgid "No script open"
+msgstr "Kein Skript geöffnet"
+
+msgid "Function to show as a graph"
+msgstr "Funktion, die als Graph angezeigt wird"
+
+msgid "Read the script again"
+msgstr "Skript erneut einlesen"
+
+msgid "Show in Code"
+msgstr "Im Code zeigen"
+
+msgid "Open the script editor at the selected node's line"
+msgstr "Skript-Editor an der Zeile des ausgewählten Knotens öffnen"
+
+msgid "Fold simple values"
+msgstr "Einfache Werte einklappen"
+
+msgid "Show simple values (numbers, text, members, a.b.c) as text inside the node that uses them instead of as separate nodes."
+msgstr "Einfache Werte (Zahlen, Text, Mitglieder, a.b.c) als Text im Knoten zeigen, der sie benutzt, statt als eigene Knoten."
+
+msgid "Add a statement after the selected statement (or at the start of the function). Your own functions are listed too."
+msgstr "Eine Anweisung nach der ausgewählten Anweisung (oder am Anfang der Funktion) hinzufügen. Eigene Funktionen stehen auch in der Liste."
+
+msgid "Change the code of the selected node"
+msgstr "Code des ausgewählten Knotens ändern"
+
+msgid "Delete the selected statements from the script"
+msgstr "Die ausgewählten Anweisungen aus dem Skript löschen"
+
+msgid "Undo in the script editor"
+msgstr "Rückgängig im Skript-Editor"
+
+msgid "Redo in the script editor"
+msgstr "Wiederherstellen im Skript-Editor"
+
+msgid "Variables, signals, constants, enums and inner classes. Double-click to jump to the declaration."
+msgstr "Variablen, Signale, Konstanten, Enums und innere Klassen. Doppelklick springt zur Deklaration."
+
+msgid "The text goes into the script as it is. Use tabs for indentation inside blocks."
+msgstr "Der Text kommt unverändert ins Skript. Für Einrückung in Blöcken Tabs benutzen."
+
+msgid "Type to search. Your own functions appear here too: functions of this script, of autoloads and static functions of scripts with a class_name."
+msgstr "Zum Suchen tippen. Eigene Funktionen stehen auch hier: Funktionen dieses Skripts, von Autoloads und statische Funktionen von Skripten mit class_name."
+
+msgid "Adds:"
+msgstr "Fügt ein:"
+
+msgid "Add to Function"
+msgstr "Zur Funktion hinzufügen"
+
+msgid "Search name, category or description"
+msgstr "Name, Kategorie oder Beschreibung suchen"
+
+msgid "Fit"
+msgstr "Anpassen"
+
+msgid "Zoom so that the whole function is visible"
+msgstr "Zoom so einstellen, dass die ganze Funktion sichtbar ist"
+
+msgid "Could not save the node positions to %s."
+msgstr "Die Knotenpositionen konnten nicht nach %s gespeichert werden."
+
+msgid "Auto Layout"
+msgstr "Automatisch anordnen"
+
+msgid "Forget the node positions you set for this function and arrange it automatically"
+msgstr "Die selbst gesetzten Knotenpositionen dieser Funktion vergessen und automatisch anordnen"

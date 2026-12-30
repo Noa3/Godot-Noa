@@ -32,15 +32,27 @@
 
 #include "core/templates/paged_allocator.h"
 #include "servers/rendering/multi_uma_buffer.h"
+#include "servers/rendering/render_list_sort.h"
 #include "servers/rendering/renderer_rd/cluster_builder_rd.h"
+#include "servers/rendering/renderer_rd/effects/dlss.h"
 #include "servers/rendering/renderer_rd/effects/fsr2.h"
+#ifndef FSR3_DISABLED
+#include "servers/rendering/renderer_rd/effects/fsr3.h"
+#endif // FSR3_DISABLED
 #include "servers/rendering/renderer_rd/effects/motion_vectors_store.h"
 #include "servers/rendering/renderer_rd/effects/ss_effects.h"
 #include "servers/rendering/renderer_rd/effects/taa.h"
+#include "servers/rendering/renderer_rd/effects/upscaler_plugin_effect.h"
+#include "servers/rendering/renderer_rd/environment/fog.h"
+#ifndef RAYTRACING_DISABLED
+#include "servers/rendering/renderer_rd/forward_clustered/render_raytracing.h"
+#endif // RAYTRACING_DISABLED
 #include "servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h"
+#include "servers/rendering/renderer_rd/pipeline_cache_rd.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
 #include "servers/rendering/renderer_rd/shaders/forward_clustered/best_fit_normal.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/forward_clustered/integrate_dfg.glsl.gen.h"
+#include "servers/rendering/renderer_rd/shaders/forward_clustered/oit_resolve.glsl.gen.h"
 
 #ifdef METAL_ENABLED
 #include "servers/rendering/renderer_rd/effects/metal_fx.h"
@@ -54,23 +66,36 @@
 #define RB_TEX_NORMAL_ROUGHNESS_MSAA SNAME("normal_roughness_msaa")
 #define RB_TEX_VOXEL_GI SNAME("voxel_gi")
 #define RB_TEX_VOXEL_GI_MSAA SNAME("voxel_gi_msaa")
-
+#define RB_TEX_OIT_ACCUM SNAME("oit_accum")
+#define RB_TEX_OIT_REVEAL SNAME("oit_reveal")
 namespace RendererSceneRenderImplementation {
+
+#ifdef RAYTRACING_DISABLED
+// The path tracer is not part of this build; only opaque forward declarations remain.
+struct RTProceduralState;
+#endif // RAYTRACING_DISABLED
 
 class RenderForwardClustered : public RendererSceneRenderRD {
 	friend SceneShaderForwardClustered;
+#ifndef RAYTRACING_DISABLED
+	friend SceneShaderRaytracing;
+	friend class RenderRaytracing;
+	friend class RTTlasBuilder;
+#endif // RAYTRACING_DISABLED
 
+protected:
 	enum {
 		SCENE_UNIFORM_SET = 0,
 		RENDER_PASS_UNIFORM_SET = 1,
 		TRANSFORMS_UNIFORM_SET = 2,
 		MATERIAL_UNIFORM_SET = 3,
+		RT_CAPTURE_UNIFORM_SET = 4, // Path tracer vertex capture params and output, see rt_capture_inc.glsl.
 	};
 
 	enum {
 		SDFGI_MAX_CASCADES = 8,
 		MAX_VOXEL_GI_INSTANCESS = 8,
-		MAX_LIGHTMAPS = 8,
+		MAX_LIGHTMAPS = 32, // Capacity of the arrays; how many are used is decided at start (LightStorage::get_max_visible_lightmaps).
 		MAX_VOXEL_GI_INSTANCESS_PER_INSTANCE = 2,
 		INSTANCE_DATA_BUFFER_MIN_SIZE = 4096
 	};
@@ -80,6 +105,7 @@ class RenderForwardClustered : public RendererSceneRenderRD {
 		RENDER_LIST_MOTION, //used for opaque objects with motion
 		RENDER_LIST_ALPHA, //used for transparent objects
 		RENDER_LIST_SECONDARY, //used for shadows and other objects
+		RENDER_LIST_OIT, //used for weighted-blended OIT transparents (unsorted)
 		RENDER_LIST_MAX
 	};
 
@@ -96,6 +122,11 @@ public:
 	private:
 		RenderSceneBuffersRD *render_buffers = nullptr;
 		RendererRD::FSR2Context *fsr2_context = nullptr;
+#ifndef FSR3_DISABLED
+		RendererRD::FSR3Context *fsr3_context = nullptr;
+#endif // FSR3_DISABLED
+		RendererRD::DLSSContext *dlss_context = nullptr;
+		RendererRD::UpscalerPluginContext *plugin_context = nullptr;
 #ifdef METAL_MFXTEMPORAL_ENABLED
 		RendererRD::MFXTemporalContext *mfx_temporal_context = nullptr;
 #endif
@@ -137,14 +168,30 @@ public:
 		RID get_normal_roughness_msaa() const { return render_buffers->get_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_NORMAL_ROUGHNESS_MSAA); }
 		RID get_normal_roughness_msaa(uint32_t p_layer) { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_NORMAL_ROUGHNESS_MSAA, p_layer, 0); }
 
+		void ensure_oit();
+		bool has_oit() const { return render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_OIT_ACCUM); }
+		RID get_oit_accum() const { return render_buffers->get_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_OIT_ACCUM); }
+		RID get_oit_reveal() const { return render_buffers->get_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_OIT_REVEAL); }
+		RID get_oit_fb();
+
 		void ensure_voxelgi();
 		bool has_voxelgi() const { return render_buffers->has_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_VOXEL_GI); }
 		RID get_voxelgi() const { return render_buffers->get_texture(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_VOXEL_GI); }
 		RID get_voxelgi(uint32_t p_layer) { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_VOXEL_GI, p_layer, 0); }
 		RID get_voxelgi_msaa(uint32_t p_layer) { return render_buffers->get_texture_slice(RB_SCOPE_FORWARD_CLUSTERED, RB_TEX_VOXEL_GI_MSAA, p_layer, 0); }
 
-		void ensure_fsr2(RendererRD::FSR2Effect *p_effect);
+		void ensure_fsr2(RendererRD::FSR2Effect *effect);
 		RendererRD::FSR2Context *get_fsr2_context() const { return fsr2_context; }
+
+#ifndef FSR3_DISABLED
+		void ensure_fsr3(RendererRD::FSR3Effect *effect);
+		RendererRD::FSR3Context *get_fsr3_context() const { return fsr3_context; }
+#endif // FSR3_DISABLED
+
+		void ensure_dlss(RendererRD::DLSSEffect *effect);
+		RendererRD::DLSSContext *get_dlss_context() const { return dlss_context; }
+		void ensure_plugin_upscaler(RendererRD::UpscalerPluginEffect *effect, const Ref<UpscalerPlugin> &p_plugin);
+		RendererRD::UpscalerPluginContext *get_plugin_context() const { return plugin_context; }
 
 #ifdef METAL_MFXTEMPORAL_ENABLED
 		bool ensure_mfx_temporal(RendererRD::MFXTemporalEffect *p_effect);
@@ -168,7 +215,7 @@ public:
 		static uint32_t get_voxelgi_usage_bits(bool p_resolve, bool p_msaa, bool p_storage);
 	};
 
-private:
+protected:
 	virtual void setup_render_buffer_data(Ref<RenderSceneBuffersRD> p_render_buffers) override;
 
 	RID render_base_uniform_set;
@@ -178,6 +225,9 @@ private:
 	void _update_render_base_uniform_set();
 	RID _setup_sdfgi_render_pass_uniform_set(RID p_albedo_texture, RID p_emission_texture, RID p_emission_aniso_texture, RID p_geom_facing_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index);
 	RID _setup_render_pass_uniform_set(RenderListType p_render_list, const RenderDataRD *p_render_data, bool p_is_multiview, RID p_radiance_texture, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index, bool p_use_directional_shadow_atlas = false);
+
+	struct RenderListParameters;
+	struct GeometryInstanceSurfaceDataCache;
 
 	struct BestFitNormal {
 		BestFitNormalShaderRD shader;
@@ -198,6 +248,15 @@ private:
 		RID lut2_texture;
 	} ltc;
 
+	// Fullscreen weighted-blended OIT composite onto the color buffer.
+	struct OITResolve {
+		OitResolveShaderRD shader;
+		RID shader_version;
+		PipelineCacheRD pipeline;
+	} oit_resolve;
+
+	void _composite_oit(Ref<RenderBufferDataForwardClustered> p_rb_data);
+
 	enum PassMode {
 		PASS_MODE_COLOR,
 		PASS_MODE_SHADOW,
@@ -215,9 +274,9 @@ private:
 		COLOR_PASS_FLAG_SEPARATE_SPECULAR = 1 << 1,
 		COLOR_PASS_FLAG_MULTIVIEW = 1 << 2,
 		COLOR_PASS_FLAG_MOTION_VECTORS = 1 << 3,
+		COLOR_PASS_FLAG_OIT = 1 << 4,
 	};
 
-	struct GeometryInstanceSurfaceDataCache;
 	struct RenderElementInfo;
 
 	struct RenderListParameters {
@@ -239,6 +298,7 @@ private:
 		bool use_directional_soft_shadow = false;
 		SceneShaderForwardClustered::ShaderSpecialization base_specialization = {};
 		bool use_material_feedback = false;
+		bool use_depth_clamp = false;
 
 		RenderListParameters(GeometryInstanceSurfaceDataCache **p_elements, RenderElementInfo *p_element_info, int p_element_count, bool p_reverse_cull, PassMode p_pass_mode, uint32_t p_color_pass_flags, bool p_no_gi, bool p_use_directional_soft_shadows, RID p_render_pass_uniform_set, bool p_force_wireframe = false, const Vector2 &p_uv_offset = Vector2(), float p_lod_distance_multiplier = 0.0, float p_screen_mesh_lod_threshold = 0.0, uint32_t p_view_count = 1, uint32_t p_element_offset = 0, SceneShaderForwardClustered::ShaderSpecialization p_base_specialization = {}, bool p_use_material_feedback = false) {
 			elements = p_elements;
@@ -301,7 +361,12 @@ private:
 		SCREEN_SPACE_EFFECTS_FLAGS_USE_SSR = (1 << 2),
 		SCREEN_SPACE_EFFECTS_FLAGS_RESOLVE_SSR = (1 << 3),
 		SCREEN_SPACE_EFFECTS_FLAGS_USE_SSCS = (1 << 4),
+		SCREEN_SPACE_EFFECTS_FLAGS_USE_SDF_FAR_SHADOWS = (1 << 5),
 	};
+
+	// Godot-Noa: shapes of moving objects for the SDF far shadows (SDFProxyRegistry), read by the scene shader.
+	RID sdf_proxy_buffer;
+	void _update_sdf_proxy_buffer(const RenderDataRD *p_render_data, bool p_enabled);
 
 	struct SceneState {
 		// This struct is loaded into Set 1 - Binding 1, populated at start of rendering a frame, must match with shader code
@@ -314,12 +379,12 @@ private:
 			uint32_t ss_effects_flags;
 			float ssao_light_affect;
 			float ssao_ao_affect;
-			uint32_t pad1;
+			float sdf_far_shadow_max_distance;
 
 			float sdf_to_bounds[16];
 
 			int32_t sdf_offset[3];
-			uint32_t pad2;
+			float sdf_far_shadow_penumbra;
 
 			int32_t sdf_size[3];
 			uint32_t gi_upscale_for_msaa;
@@ -420,8 +485,11 @@ private:
 		uint32_t max_lightmaps;
 		RID lightmap_buffer;
 
-		MultiUmaBuffer<1u> instance_buffer[RENDER_LIST_MAX] = { MultiUmaBuffer<1u>("RENDER_LIST_OPAQUE"), MultiUmaBuffer<1u>("RENDER_LIST_MOTION"), MultiUmaBuffer<1u>("RENDER_LIST_ALPHA"), MultiUmaBuffer<1u>("RENDER_LIST_SECONDARY") };
+		MultiUmaBuffer<1u> instance_buffer[RENDER_LIST_MAX] = { MultiUmaBuffer<1u>("RENDER_LIST_OPAQUE"), MultiUmaBuffer<1u>("RENDER_LIST_MOTION"), MultiUmaBuffer<1u>("RENDER_LIST_ALPHA"), MultiUmaBuffer<1u>("RENDER_LIST_SECONDARY"), MultiUmaBuffer<1u>("RENDER_LIST_OIT") };
 		InstanceData *curr_gpu_ptr[RENDER_LIST_MAX] = {};
+
+		// True when this render can do the WBOIT MRT pass (no MSAA, single view, has buffers).
+		bool oit_pass_available = false;
 
 		LightmapCaptureData *lightmap_captures = nullptr;
 		uint32_t max_lightmap_captures;
@@ -450,6 +518,7 @@ private:
 			Rect2i rect;
 			bool clear_depth;
 			bool flip_cull;
+			bool use_depth_clamp = false;
 
 			uint32_t uniform_buffer_index;
 		};
@@ -461,9 +530,12 @@ private:
 
 	static RenderForwardClustered *singleton;
 
+	bool preserve_front_facing_when_mirrored = false; // rendering/shading/overrides/preserve_front_facing_when_mirrored, read on startup.
+
 	uint32_t _setup_environment(const RenderDataRD *p_render_data, bool p_no_fog, const Size2i &p_screen_size, const Size2 &p_viewport_size, const Color &p_default_bg_color, bool p_opaque_render_buffers = false, bool p_apply_alpha_multiplier = false, bool p_pancake_shadows = false);
 	void _setup_voxelgis(const PagedArray<RID> &p_voxelgis);
 	void _setup_lightmaps(const RenderDataRD *p_render_data, const PagedArray<RID> &p_lightmaps, const Transform3D &p_cam_transform);
+	static uint32_t _count_directional_lights(const RenderDataRD *p_render_data);
 
 	struct RenderElementInfo {
 		enum { MAX_REPEATS = (1 << 20) - 1 };
@@ -492,7 +564,7 @@ private:
 	void _render_list_with_draw_list(RenderListParameters *p_params, RID p_framebuffer, BitField<RD::DrawFlags> p_draw_flags = RD::DRAW_DEFAULT_ALL, const Vector<Color> &p_clear_color_values = Vector<Color>(), float p_clear_depth_value = 0.0, uint32_t p_clear_stencil_value = 0, const Rect2 &p_region = Rect2());
 
 	void _fill_instance_data(RenderListType p_render_list, int *p_render_info = nullptr, uint32_t p_offset = 0, int32_t p_max_elements = -1, bool p_update_buffer = true);
-	void _fill_render_list(RenderListType p_render_list, const RenderDataRD *p_render_data, PassMode p_pass_mode, bool p_using_sdfgi = false, bool p_using_opaque_gi = false, bool p_using_motion_pass = false, bool p_append = false);
+	void _fill_render_list(RenderListType p_render_list, const RenderDataRD *p_render_data, PassMode p_pass_mode, bool p_using_sdfgi = false, bool p_using_opaque_gi = false, bool p_using_motion_pass = false, bool p_append = false, bool p_alpha_only = false, bool p_overlay_only = false);
 
 	HashMap<Size2i, RID> sdfgi_framebuffer_size_cache;
 
@@ -519,6 +591,7 @@ private:
 			FLAG_USES_PARTICLE_TRAILS = 65536,
 			FLAG_USES_MOTION_VECTOR = 131072,
 			FLAG_USES_STENCIL = 262144,
+			FLAG_USES_OIT = 524288,
 		};
 
 		union SortKey {
@@ -552,6 +625,7 @@ private:
 
 		RSE::PrimitiveType primitive = RSE::PRIMITIVE_MAX;
 		uint32_t flags = 0;
+		uint32_t rt_pass_flags = 0;
 		uint32_t surface_index = 0;
 		bool uses_lightmap_specular = false;
 		uint32_t color_pass_inclusion_mask = 0;
@@ -565,6 +639,16 @@ private:
 		RID material_uniform_set_shadow;
 		SceneShaderForwardClustered::ShaderData *shader_shadow = nullptr;
 
+		// Set on the surface's own material pass. next_pass and overlay passes reuse the surface but are not traced.
+		bool rt_base_pass = false;
+		// Material the surface was added with (override, surface or mesh material, or the default).
+		RID rt_material;
+
+		mutable RID rt_deformed_handle;
+		// Index into RenderRaytracing::capture_bindings, valid while rt_capture_view is that view's number.
+		mutable uint32_t rt_capture_binding = 0;
+		mutable uint64_t rt_capture_view = 0;
+
 		GeometryInstanceSurfaceDataCache *next = nullptr;
 		GeometryInstanceForwardClustered *owner = nullptr;
 		SelfList<GeometryInstanceSurfaceDataCache> compilation_dirty_element;
@@ -576,6 +660,25 @@ private:
 
 	class GeometryInstanceForwardClustered : public RenderGeometryInstanceBase {
 	public:
+		enum TransformStatus {
+			NONE,
+			MOVED,
+			TELEPORTED,
+		};
+
+		// RT-hot fields, read together per instance every frame.
+		// Heap-allocated procedural RT state. Only created when the instance is procedural.
+		RTProceduralState *rt_procedural = nullptr;
+		// Dense index unique among live geometry instances; recycled after geometry_instance_free.
+		uint32_t rt_index = UINT32_MAX;
+		// Number of nodes in surface_caches.
+		uint32_t rt_surface_count = 0;
+		// Renewed whenever surface_caches or the procedural state change; never repeats across instances or over time.
+		uint64_t rt_surfaces_version = 0;
+		GeometryInstanceSurfaceDataCache *surface_caches = nullptr;
+		TransformStatus transform_status = TransformStatus::MOVED;
+		Transform3D prev_transform;
+
 		// lightmap
 		RID lightmap_instance;
 		Rect2 lightmap_uv_scale;
@@ -595,18 +698,29 @@ private:
 
 		//used during setup
 		uint64_t prev_transform_change_frame = 0xFFFFFFFF;
-		enum TransformStatus {
-			NONE,
-			MOVED,
-			TELEPORTED,
-		} transform_status = TransformStatus::MOVED;
-		Transform3D prev_transform;
+		uint64_t last_aged_frame = 0;
 		RID voxel_gi_instances[MAX_VOXEL_GI_INSTANCESS_PER_INSTANCE];
-		GeometryInstanceSurfaceDataCache *surface_caches = nullptr;
 		SelfList<GeometryInstanceForwardClustered> dirty_list_element;
 
+		// Asynchronous shader compilation (RSE::ShaderCompileMode other than Wait).
+		enum AsyncState : uint8_t {
+			ASYNC_NONE,
+			ASYNC_WAIT_SHADER, // A material of the instance is still compiling, a placeholder (or nothing) is shown.
+			ASYNC_WAIT_PIPELINES, // All shaders are compiled, the pipelines for the real surfaces are still being created.
+		};
+		AsyncState async_state = ASYNC_NONE;
+		// Set once the pipelines of the real surfaces exist, so the next update may show them.
+		bool async_warm = false;
+		// Set while the surfaces are rebuilt to show the placeholder although every shader is ready.
+		bool async_force_placeholder = false;
+		// Materials that are not ready yet (ASYNC_WAIT_SHADER).
+		LocalVector<RID> async_blocked_materials;
+		// Every material used by the real surfaces (checked for pipelines in ASYNC_WAIT_PIPELINES).
+		LocalVector<RID> async_used_materials;
+		SelfList<GeometryInstanceForwardClustered> async_element;
+
 		GeometryInstanceForwardClustered() :
-				dirty_list_element(this) {}
+				dirty_list_element(this), async_element(this) {}
 
 		virtual void _mark_dirty() override;
 
@@ -615,6 +729,13 @@ private:
 		virtual void set_use_lightmap(RID p_lightmap_instance, const Rect2 &p_lightmap_uv_scale, int p_lightmap_slice_index) override;
 		virtual void set_lightmap_capture(const Color *p_sh9) override;
 
+		RTProceduralState *_ensure_procedural_state();
+		void _free_procedural_state();
+		void _renew_rt_surfaces_version();
+
+		virtual void set_rt_procedural(bool p_procedural, const AABB &p_aabb) override;
+		virtual void set_rt_procedural_bounds(const Vector<float> &p_aabb_data, bool p_expose_bounds) override;
+
 		virtual void clear_light_instances() override {}
 		virtual void pair_light_instance(const RID p_light_instance, RSE::LightType light_type, uint32_t placement_idx) override {}
 		virtual void pair_reflection_probe_instances(const RID *p_reflection_probe_instances, uint32_t p_reflection_probe_instance_count) override {}
@@ -622,6 +743,8 @@ private:
 		virtual void pair_voxel_gi_instances(const RID *p_voxel_gi_instances, uint32_t p_voxel_gi_instance_count) override;
 
 		virtual void set_softshadow_projector_pairing(bool p_softshadow, bool p_projector) override;
+
+		void age_out_motion(uint64_t p_frame);
 	};
 
 	// These are not used in the Forward+ path, it has different light clustering tech.
@@ -632,11 +755,37 @@ private:
 	static void _geometry_instance_dependency_deleted(const RID &p_dependency, DependencyTracker *p_tracker);
 
 	SelfList<GeometryInstanceForwardClustered>::List geometry_instance_dirty_list;
+	// Global data about the scene that can be used to pre-allocate resources without relying on culling.
+	struct GlobalSurfaceData {
+		bool screen_texture_used = false;
+		bool normal_texture_used = false;
+		bool depth_texture_used = false;
+		bool sss_used = false;
+		bool backlight_used = false; // Godot-Noa: some surface has BACKLIGHT (translucent ambient light).
+	} global_surface_data;
+
+	// Instances that wait for shaders or pipelines (asynchronous shader compilation).
+	SelfList<GeometryInstanceForwardClustered>::List geometry_instance_async_list;
+	int async_mode_setting_seen = -1;
+	int async_mode_editor_setting_seen = -1;
+	void _update_async_instances();
+	void _update_async_mode_from_project();
+	void _async_set_state(GeometryInstanceForwardClustered *p_instance, GeometryInstanceForwardClustered::AsyncState p_state);
+	RSE::ShaderCompileMode _async_get_mode(const GeometryInstanceForwardClustered *p_instance) const;
+	bool _async_chain_ready(GeometryInstanceForwardClustered *p_instance, RID p_material);
+	void _async_wait_chain(RID p_material);
+	void _geometry_instance_build_surfaces(GeometryInstanceForwardClustered *p_instance);
+	void _geometry_instance_free_surfaces(GeometryInstanceForwardClustered *p_instance);
+	void _geometry_instance_async_finish(GeometryInstanceForwardClustered *p_instance, const GlobalSurfaceData &p_surface_data_before);
+	bool _async_default_shader_ready() const;
 	SelfList<GeometryInstanceSurfaceDataCache>::List geometry_surface_compilation_dirty_list;
 	SelfList<GeometryInstanceSurfaceDataCache>::List geometry_surface_compilation_all_list;
 
 	PagedAllocator<GeometryInstanceForwardClustered> geometry_instance_alloc;
 	PagedAllocator<GeometryInstanceSurfaceDataCache> geometry_instance_surface_alloc;
+	LocalVector<uint32_t> geometry_instance_rt_index_free_list;
+	uint32_t geometry_instance_rt_index_count = 0;
+	uint64_t geometry_instance_rt_surfaces_version = 0;
 	PagedAllocator<GeometryInstanceLightmapSH> geometry_instance_lightmap_sh;
 
 	struct SurfacePipelineData {
@@ -681,7 +830,7 @@ private:
 	void _update_global_pipeline_data_requirements_from_project();
 	void _update_global_pipeline_data_requirements_from_light_storage();
 	void _geometry_instance_add_surface_with_material(GeometryInstanceForwardClustered *ginstance, uint32_t p_surface, SceneShaderForwardClustered::MaterialData *p_material, uint32_t p_material_id, uint32_t p_shader_id, RID p_mesh);
-	void _geometry_instance_add_surface_with_material_chain(GeometryInstanceForwardClustered *ginstance, uint32_t p_surface, SceneShaderForwardClustered::MaterialData *p_material, RID p_mat_src, RID p_mesh);
+	void _geometry_instance_add_surface_with_material_chain(GeometryInstanceForwardClustered *ginstance, uint32_t p_surface, SceneShaderForwardClustered::MaterialData *p_material, RID p_mat_src, RID p_mesh, bool p_rt_base_pass);
 	void _geometry_instance_add_surface(GeometryInstanceForwardClustered *ginstance, uint32_t p_surface, RID p_material, RID p_mesh);
 	void _geometry_instance_update(RenderGeometryInstance *p_geometry_instance);
 	void _mesh_compile_pipeline_for_surface(SceneShaderForwardClustered::ShaderData *p_shader, void *p_mesh_surface, bool p_ubershader, bool p_instanced_surface, RSE::PipelineSource p_source, SceneShaderForwardClustered::ShaderData::PipelineKey &r_pipeline_key, Vector<ShaderPipelinePair> *r_pipeline_pairs = nullptr);
@@ -690,13 +839,7 @@ private:
 	void _update_dirty_geometry_instances();
 	void _update_dirty_geometry_pipelines();
 
-	// Global data about the scene that can be used to pre-allocate resources without relying on culling.
-	struct GlobalSurfaceData {
-		bool screen_texture_used = false;
-		bool normal_texture_used = false;
-		bool depth_texture_used = false;
-		bool sss_used = false;
-	} global_surface_data;
+	bool translucent_ambient_enabled = false; // rendering/shading/translucent_ambient/enabled, read once (needs a restart).
 
 	/* Render List */
 
@@ -709,22 +852,12 @@ private:
 			element_info.clear();
 		}
 
-		//should eventually be replaced by radix
-
-		struct SortByKey {
-			_FORCE_INLINE_ bool operator()(const GeometryInstanceSurfaceDataCache *A, const GeometryInstanceSurfaceDataCache *B) const {
-				return (A->sort.sort_key2 == B->sort.sort_key2) ? (A->sort.sort_key1 < B->sort.sort_key1) : (A->sort.sort_key2 < B->sort.sort_key2);
-			}
-		};
-
 		void sort_by_key() {
-			SortArray<GeometryInstanceSurfaceDataCache *, SortByKey> sorter;
-			sorter.sort(elements.ptr(), elements.size());
+			RenderListKeySort::sort(elements.ptr(), elements.size());
 		}
 
 		void sort_by_key_range(uint32_t p_from, uint32_t p_size) {
-			SortArray<GeometryInstanceSurfaceDataCache *, SortByKey> sorter;
-			sorter.sort(elements.ptr() + p_from, p_size);
+			RenderListKeySort::sort(elements.ptr() + p_from, p_size);
 		}
 
 		struct SortByDepth {
@@ -764,6 +897,12 @@ private:
 
 	RendererRD::TAA *taa = nullptr;
 	RendererRD::FSR2Effect *fsr2_effect = nullptr;
+#ifndef FSR3_DISABLED
+	// Created the first time FSR 3.1 is used.
+	RendererRD::FSR3Effect *fsr3_effect = nullptr;
+#endif // FSR3_DISABLED
+	RendererRD::DLSSEffect *dlss_effect = nullptr;
+	RendererRD::UpscalerPluginEffect *plugin_upscaler_effect = nullptr;
 	RendererRD::SSEffects *ss_effects = nullptr;
 
 #ifdef METAL_MFXTEMPORAL_ENABLED
@@ -782,7 +921,7 @@ private:
 	/* Volumetric fog */
 	RID shadow_sampler;
 
-	void _update_volumetric_fog(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_environment, const Projection &p_cam_projection, const Transform3D &p_cam_transform, const Transform3D &p_prev_cam_inv_transform, RID p_shadow_atlas, int p_directional_light_count, bool p_use_directional_shadows, int p_positional_light_count, int p_voxel_gi_count, const PagedArray<RID> &p_fog_volumes);
+	void _update_volumetric_fog(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_environment, const Projection &p_cam_projection, const Transform3D &p_cam_transform, const Transform3D &p_prev_cam_inv_transform, RID p_shadow_atlas, int p_directional_light_count, bool p_use_directional_shadows, int p_positional_light_count, int p_voxel_gi_count, const PagedArray<RID> &p_fog_volumes, const RendererRD::Fog::VolumetricFogRayQueryShadows *p_ray_query_shadows = nullptr);
 
 	/* Render shadows */
 
@@ -798,6 +937,7 @@ private:
 	void _process_ssr(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_environment, const RID *p_normal_slices, const Projection *p_projections, const Vector3 *p_eye_offsets, const Transform3D &p_transform);
 	void _process_sscs(Ref<RenderSceneBuffersRD> p_render_buffers, const Projection *p_projections, const Transform3D &p_transform, const LocalVector<int> &p_contact_shadows, const RenderShadowData *p_render_shadows, float p_taa_frame_count);
 	void _copy_framebuffer_to_ss_effects(Ref<RenderSceneBuffersRD> p_render_buffers, bool p_use_ssil, bool p_use_ssr);
+	void _setup_lights_cluster_decals(RenderDataRD *p_render_data, uint32_t &r_directional_light_count, uint32_t &r_positional_light_count, bool p_raster_decals = true);
 	void _pre_opaque_render(RenderDataRD *p_render_data, bool p_use_ssao, bool p_use_ssil, bool p_use_ssr, bool p_use_sscs, bool p_use_gi, const RID *p_normal_roughness_slices, const RID *p_voxel_gi_buffer_slices);
 	void _process_sss(Ref<RenderSceneBuffersRD> p_render_buffers, const Projection &p_camera);
 
@@ -820,8 +960,42 @@ protected:
 
 	/* Rendering */
 
+	// Resets prev_transform of instances that did not move for a frame. Shared with the path tracing subclass,
+	// last_aged_frame makes repeated calls in the same frame a no-op.
+	void _age_out_motion_vectors(const RenderDataRD *p_render_data);
+
 	virtual void _render_scene(RenderDataRD *p_render_data, const Color &p_default_bg_color) override;
 	virtual void _render_buffers_debug_draw(const RenderDataRD *p_render_data) override;
+
+	// 3D scaling/upscaling shared between the raster and raytraced render paths.
+	enum Scale3DMode {
+		SCALE_3D_NONE,
+		SCALE_3D_FSR2,
+		SCALE_3D_MFX,
+		SCALE_3D_DLSS,
+		SCALE_3D_FSR3,
+		SCALE_3D_PLUGIN, // A temporal upscaler from a downloadable package (UpscalerPlugin).
+	};
+
+	// Optional DLSS Ray Reconstruction guide buffers. Supplied by the caller so
+	// the shared upscaler does not depend on the raytracing subsystem (the
+	// raytraced path fills these in; the raster path leaves them inactive).
+	struct DLSSRRGuideBuffers {
+		bool active = false;
+		RID diffuse_albedo;
+		RID specular_albedo;
+		RID normal_roughness;
+		RID specular_motion_vectors;
+	};
+
+	Scale3DMode _resolve_scale_3d_mode(Ref<RenderSceneBuffersRD> p_render_buffers) const;
+	// True when the active upscaler package (not DLSS through Streamline) can denoise path traced frames.
+	bool _plugin_supports_ray_reconstruction() const;
+	void _initialize_upscaler_plugins();
+	void _render_3d_upscaling(const RenderDataRD *p_render_data, Scale3DMode p_scale_type, bool p_using_taa, double p_time_step, const DLSSRRGuideBuffers &p_dlss_rr);
+	virtual void _free_rt_viewport_state(RenderSceneBuffersRD *p_render_buffers);
+	// Compiles pipelines a subclass draws the surface with, after the surface cache's own were queued.
+	virtual void _mesh_generate_extra_pipelines_for_surface_cache(GeometryInstanceSurfaceDataCache *p_surface_cache) {}
 
 	virtual void _render_material(const Transform3D &p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, const PagedArray<RenderGeometryInstance *> &p_instances, RID p_framebuffer, const Rect2i &p_region, float p_exposure_normalization) override;
 	virtual void _render_uv2(const PagedArray<RenderGeometryInstance *> &p_instances, RID p_framebuffer, const Rect2i &p_region) override;
@@ -830,6 +1004,9 @@ protected:
 
 public:
 	static RenderForwardClustered *get_singleton() { return singleton; }
+
+	// True when FRONT_FACING follows the mesh winding on mirrored instances instead of the screen winding.
+	bool is_front_facing_preserved_when_mirrored() const { return preserve_front_facing_when_mirrored; }
 
 	ClusterBuilderSharedDataRD *get_cluster_builder_shared() { return &cluster_builder_shared; }
 	RendererRD::SSEffects *get_ss_effects() { return ss_effects; }
@@ -843,7 +1020,7 @@ public:
 
 	/* SDFGI UPDATE */
 
-	virtual void sdfgi_update(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, const Vector3 &p_world_position) override;
+	virtual void sdfgi_update(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, const Vector3 &p_world_position, RID p_viewport) override;
 	virtual int sdfgi_get_pending_region_count(const Ref<RenderSceneBuffers> &p_render_buffers) const override;
 	virtual AABB sdfgi_get_pending_region_bounds(const Ref<RenderSceneBuffers> &p_render_buffers, int p_region) const override;
 	virtual uint32_t sdfgi_get_pending_region_cascade(const Ref<RenderSceneBuffers> &p_render_buffers, int p_region) const override;

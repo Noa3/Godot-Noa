@@ -1,0 +1,23 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_post_process = env_modules.Clone()
+
+# Compute shader of the built-in effects (compiled to SPIR-V like the engine's own effects).
+if "RD_GLSL" in env["BUILDERS"]:
+    env_post_process.RD_GLSL("post_process.glsl")
+    env_post_process.Depends("post_process.glsl.gen.h", ["#glsl_builders.py"])
+    env_post_process.RD_GLSL("post_process_exposure.glsl")
+    env_post_process.Depends("post_process_exposure.glsl.gen.h", ["#glsl_builders.py"])
+    # Template of the user-made "post_process" shader type.
+    env_post_process.RD_GLSL("post_process_custom.glsl")
+    env_post_process.Depends("post_process_custom.glsl.gen.h", ["#glsl_builders.py"])
+
+# Godot source files
+env_post_process.add_source_files(env.modules_sources, "*.cpp")
+
+if env.editor_build:
+    env_post_process.add_source_files(env.modules_sources, "editor/*.cpp")

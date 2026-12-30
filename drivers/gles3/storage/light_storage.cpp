@@ -170,6 +170,13 @@ void LightStorage::light_set_param(RID p_light, RSE::LightParam p_param, float p
 				light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT_SOFT_SHADOW_AND_PROJECTOR);
 			}
 		} break;
+		case RSE::LIGHT_PARAM_SHADOW_OPACITY: {
+			if (is_shadow_opacity_visible(light->param[p_param]) != is_shadow_opacity_visible(p_value)) {
+				// Toggles whether the shadow is rendered at all.
+				light->version++;
+				light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
+			}
+		} break;
 		default: {
 		}
 	}
@@ -247,6 +254,16 @@ uint32_t LightStorage::light_get_shadow_caster_mask(RID p_light) const {
 	return light->shadow_caster_mask;
 }
 
+void LightStorage::light_set_shadow_renderers(RID p_light, BitField<RSE::ShadowRenderer> p_renderers) {
+	Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL(light);
+
+	light->shadow_renderers = uint32_t(p_renderers) & RSE::SHADOW_RENDERER_ALL;
+
+	light->version++;
+	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
+}
+
 void LightStorage::light_set_distance_fade(RID p_light, bool p_enabled, float p_begin, float p_shadow, float p_length) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
@@ -317,6 +334,22 @@ bool LightStorage::light_directional_get_blend_splits(RID p_light) const {
 	ERR_FAIL_NULL_V(light, false);
 
 	return light->directional_blend_splits;
+}
+
+void LightStorage::light_directional_set_split_mode(RID p_light, RSE::LightDirectionalSplitMode p_mode) {
+	Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL(light);
+
+	light->directional_split_mode = p_mode;
+	light->version++;
+	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
+}
+
+RSE::LightDirectionalSplitMode LightStorage::light_directional_get_split_mode(RID p_light) const {
+	const Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL_V(light, RSE::LIGHT_DIRECTIONAL_SPLIT_PROJECT_DEFAULT);
+
+	return light->directional_split_mode;
 }
 
 void LightStorage::light_directional_set_sky_mode(RID p_light, RSE::LightDirectionalSkyMode p_mode) {

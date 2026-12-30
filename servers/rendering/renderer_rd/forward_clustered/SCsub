@@ -3,4 +3,16 @@ from misc.utility.scons_hints import *
 
 Import("env")
 
-env.add_source_files(env.servers_sources, "*.cpp")
+if env["raytracing"]:
+    env.add_source_files(env.servers_sources, "*.cpp")
+else:
+    # Path tracer units are left out entirely when building with raytracing=no.
+    rt_units = {
+        "render_forward_clustered_pt.cpp",
+        "scene_shader_raytracing.cpp",
+    }
+    for f in Glob("*.cpp"):
+        name = f.name
+        if name in rt_units or name.startswith("render_raytracing"):
+            continue
+        env.add_source_files(env.servers_sources, name)

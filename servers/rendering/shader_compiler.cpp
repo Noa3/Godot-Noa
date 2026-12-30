@@ -715,7 +715,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 				const StringName &varying_name = varying_names[k];
 				const SL::ShaderNode::Varying &varying = pnode->varyings[varying_name];
 
-				if (varying.stage == SL::ShaderNode::Varying::STAGE_FRAGMENT) {
+				if (varying.stage == SL::ShaderNode::Varying::STAGE_FRAGMENT && !p_default_actions.suppress_varying_io) {
 					var_frag_to_light.push_back(Pair<StringName, SL::ShaderNode::Varying>(varying_name, varying));
 					fragment_varyings.insert(varying_name);
 					continue;
@@ -724,32 +724,46 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 					continue; // Ignore boolean types to prevent crashing (if varying is just declared).
 				}
 
-				String vcode;
-				String interp_mode = _interpstr(varying.interpolation);
-				vcode += _prestr(varying.precision, ShaderLanguage::is_float_type(varying.type));
-				vcode += _typestr(varying.type);
-				vcode += " " + _mkid(varying_name);
+				String type_str = _prestr(varying.precision, ShaderLanguage::is_float_type(varying.type)) + _typestr(varying.type);
+				String name_str = _mkid(varying_name);
 				uint32_t inc = varying.get_size();
 
-				if (varying.array_size > 0) {
-					vcode += "[";
-					vcode += itos(varying.array_size);
-					vcode += "]";
-				}
+				if (p_default_actions.suppress_varying_io) {
+					// No vertex stage (e.g. RT shaders): emit zero-initialized
+					// globals instead of in/out IO declarations.
+					String decl = type_str + " " + name_str;
+					if (varying.array_size > 0) {
+						decl += "[" + itos(varying.array_size) + "];\n";
+					} else {
+						decl += " = " + _typestr(varying.type) + "(0);\n";
+					}
+					r_gen_code.stage_globals[STAGE_FRAGMENT] += decl;
+				} else {
+					String vcode;
+					String interp_mode = _interpstr(varying.interpolation);
+					vcode += type_str;
+					vcode += " " + name_str;
 
-				vcode += ";\n";
-				// GLSL ES 3.0 does not allow layout qualifiers for varyings
-				if (!RS::get_singleton()->is_low_end()) {
-					r_gen_code.stage_globals[STAGE_VERTEX] += "layout(location=" + itos(index) + ") ";
-					r_gen_code.stage_globals[STAGE_FRAGMENT] += "layout(location=" + itos(index) + ") ";
+					if (varying.array_size > 0) {
+						vcode += "[";
+						vcode += itos(varying.array_size);
+						vcode += "]";
+					}
+
+					vcode += ";\n";
+					// GLSL ES 3.0 does not allow layout qualifiers for varyings
+					if (!RS::get_singleton()->is_low_end()) {
+						r_gen_code.stage_globals[STAGE_VERTEX] += "layout(location=" + itos(index) + ") ";
+						r_gen_code.stage_globals[STAGE_FRAGMENT] += "layout(location=" + itos(index) + ") ";
+					}
+					r_gen_code.stage_globals[STAGE_VERTEX] += interp_mode + "out " + vcode;
+					r_gen_code.stage_globals[STAGE_FRAGMENT] += interp_mode + "in " + vcode;
 				}
-				r_gen_code.stage_globals[STAGE_VERTEX] += interp_mode + "out " + vcode;
-				r_gen_code.stage_globals[STAGE_FRAGMENT] += interp_mode + "in " + vcode;
 
 				index += inc;
 			}
 
-			if (var_frag_to_light.size() > 0) {
+			if (!p_default_actions.suppress_varying_io && var_frag_to_light.size() > 0) {
 				String gcode = "\n\nstruct {\n";
 				for (const Pair<StringName, SL::ShaderNode::Varying> &E : var_frag_to_light) {
 					gcode += "\t" + _prestr(E.second.precision) + _typestr(E.second.type) + " " + _mkid(E.first);
@@ -812,7 +826,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 
 				if (p_actions.entry_point_stages.has(fnode->name)) {
 					Stage stage = p_actions.entry_point_stages[fnode->name];
-					_dump_function_deps(pnode, fnode->name, function_code, r_gen_code.stage_globals[stage], added_funcs_per_stage[stage]);
+					Stage dep_stage = (p_default_actions.suppress_varying_io && stage == STAGE_VERTEX) ? STAGE_FRAGMENT : stage;
+					_dump_function_deps(pnode, fnode->name, function_code, r_gen_code.stage_globals[dep_stage], added_funcs_per_stage[dep_stage]);
 					r_gen_code.code[fnode->name] = function_code[fnode->name];
 				}
 
@@ -913,7 +928,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 			SL::VariableNode *vnode = (SL::VariableNode *)p_node;
 			bool use_fragment_varying = false;
 
-			if (!vnode->is_local && !(p_actions.entry_point_stages.has(current_func_name) && p_actions.entry_point_stages[current_func_name] == STAGE_VERTEX)) {
+			if (!p_default_actions.suppress_varying_io && !vnode->is_local && !(p_actions.entry_point_stages.has(current_func_name) && p_actions.entry_point_stages[current_func_name] == STAGE_VERTEX)) {
 				if (p_assigning) {
 					if (shader->varyings.has(vnode->name)) {
 						use_fragment_varying = true;
@@ -1043,7 +1058,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 			SL::ArrayNode *anode = (SL::ArrayNode *)p_node;
 			bool use_fragment_varying = false;
 
-			if (!anode->is_local && !(p_actions.entry_point_stages.has(current_func_name) && p_actions.entry_point_stages[current_func_name] == STAGE_VERTEX)) {
+			if (!p_default_actions.suppress_varying_io && !anode->is_local && !(p_actions.entry_point_stages.has(current_func_name) && p_actions.entry_point_stages[current_func_name] == STAGE_VERTEX)) {
 				if (anode->assign_expression != nullptr && shader->varyings.has(anode->name)) {
 					use_fragment_varying = true;
 				} else {
@@ -1224,6 +1239,8 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 					bool texture_func_no_uv = false;
 					bool texture_func_returns_data = false;
 					bool texture_func_simple = false;
+					const SL::Node *swizzle_arg_owner = nullptr;
+					String swizzle_suffix;
 
 					if (onode->op == SL::OP_STRUCT) {
 						code += _mkid(vnode->name);
@@ -1236,7 +1253,35 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 						}
 
 						if (is_internal_func) {
-							code += vnode->name;
+							const String *renamed_function = nullptr;
+							if (!p_actions.function_argument_renames.is_empty() && onode->arguments.size() > 1 && onode->arguments[1]->type == SL::Node::NODE_TYPE_VARIABLE) {
+								const SL::VariableNode *arg_node = static_cast<const SL::VariableNode *>(onode->arguments[1]);
+								renamed_function = p_actions.function_argument_renames.getptr(String(vnode->name) + ":" + String(arg_node->name));
+							} else if (!p_actions.function_argument_renames.is_empty() && onode->arguments.size() == 2 && onode->arguments[1]->type == SL::Node::NODE_TYPE_MEMBER) {
+								// A swizzle of a renamed built-in, such as dFdx(UV.y): call the helper on the whole variable and swizzle its result.
+								const SL::MemberNode *member_node = static_cast<const SL::MemberNode *>(onode->arguments[1]);
+								if (member_node->owner && member_node->owner->type == SL::Node::NODE_TYPE_VARIABLE && !member_node->index_expression && !member_node->assign_expression && !member_node->call_expression) {
+									const SL::VariableNode *owner_node = static_cast<const SL::VariableNode *>(member_node->owner);
+									renamed_function = p_actions.function_argument_renames.getptr(String(vnode->name) + ":" + String(owner_node->name));
+									if (renamed_function) {
+										swizzle_arg_owner = member_node->owner;
+										swizzle_suffix = "." + String(member_node->name);
+									}
+								}
+							}
+							if (!renamed_function) {
+								renamed_function = p_actions.function_renames.getptr(vnode->name);
+								if (renamed_function && p_actions.unmatched_argument_rename_pointer && onode->arguments.size() > 1) {
+									// A function with argument renames, called with an argument that has none.
+									for (const KeyValue<String, String> &arg_rename : p_actions.function_argument_renames) {
+										if (arg_rename.key.begins_with(String(vnode->name) + ":")) {
+											*p_actions.unmatched_argument_rename_pointer = true;
+											break;
+										}
+									}
+								}
+							}
+							code += renamed_function ? *renamed_function : String(vnode->name);
 							is_texture_func = texture_functions.has(vnode->name);
 							texture_func_no_uv = (vnode->name == "textureSize" || vnode->name == "textureQueryLevels");
 							texture_func_returns_data = texture_func_no_uv || vnode->name == "textureQueryLod";
@@ -1298,7 +1343,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 							}
 						}
 
-						String node_code = _dump_node_code(onode->arguments[i], p_level, r_gen_code, p_actions, p_default_actions, p_assigning);
+						String node_code = _dump_node_code((i == 1 && swizzle_arg_owner) ? swizzle_arg_owner : onode->arguments[i], p_level, r_gen_code, p_actions, p_default_actions, p_assigning);
 						if (is_texture_func && i == 1) {
 							// If we're doing a texture lookup we need to check our texture argument
 							StringName texture_uniform;
@@ -1430,6 +1475,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 						}
 					}
 					code += ")";
+					code += swizzle_suffix;
 					if (is_screen_texture && !texture_func_returns_data && actions.apply_luminance_multiplier) {
 						if (RS::get_singleton()->is_low_end()) {
 							code = "(" + code + " / vec4(vec3(scene_data_block.data.luminance_multiplier), 1.0))";
@@ -1528,7 +1574,7 @@ String ShaderCompiler::_dump_node_code(const SL::Node *p_node, int p_level, Gene
 					used_flag_pointers.insert("DISCARD");
 				}
 
-				code = "discard;";
+				code = p_actions.discard_replacement.is_empty() ? "discard;" : p_actions.discard_replacement;
 			} else if (cfnode->flow_op == SL::FLOW_OP_CONTINUE) {
 				code = "continue;";
 			} else if (cfnode->flow_op == SL::FLOW_OP_BREAK) {

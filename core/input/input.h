@@ -106,6 +106,9 @@ public:
 	static constexpr int32_t JOYPADS_MAX = 16;
 
 	typedef void (*EventDispatchFunc)(const Ref<InputEvent> &p_event);
+	// Godot-Noa: an optional filter that sees every event given to parse_input_event() first. Returning true drops the event.
+	// Used by the console simulator (controller-only input). Null in normal runs.
+	typedef bool (*EventFilterFunc)(const Ref<InputEvent> &p_event);
 
 private:
 	BitField<MouseButtonMask> mouse_button_mask = MouseButtonMask::NONE;
@@ -127,6 +130,7 @@ private:
 	bool device_orientation_enabled = false;
 	Quaternion device_orientation;
 	Vector2 mouse_pos;
+	uint64_t last_input_event_usec = 0;
 	int64_t mouse_window = 0;
 	bool legacy_just_pressed_behavior = false;
 	bool disable_input = false;
@@ -344,6 +348,7 @@ private:
 	static void (*set_custom_mouse_cursor_func)(const Ref<Resource> &, CursorShape, const Vector2 &);
 
 	EventDispatchFunc event_dispatch_function = nullptr;
+	EventFilterFunc event_filter_function = nullptr;
 
 	bool _should_ignore_joypad_events() const;
 
@@ -367,7 +372,7 @@ public:
 	void get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const override;
 #endif
 
-	static Input *get_singleton();
+	static Input *get_singleton() { return singleton; }
 
 	bool is_anything_pressed() const;
 	bool is_any_key_pressed() const;
@@ -415,6 +420,7 @@ public:
 	Point2 warp_mouse_motion(const Ref<InputEventMouseMotion> &p_motion, const Rect2 &p_rect);
 
 	void parse_input_event(RequiredParam<InputEvent> p_event);
+	uint64_t get_last_input_event_usec() const { return last_input_event_usec; }
 
 	void set_gravity(const Vector3 &p_gravity);
 	void set_accelerometer(const Vector3 &p_accel);
@@ -511,6 +517,7 @@ public:
 	void release_pressed_events();
 
 	void set_event_dispatch_function(EventDispatchFunc p_function);
+	void set_event_filter_function(EventFilterFunc p_function);
 
 	void set_disable_input(bool p_disable);
 	bool is_input_disabled() const;

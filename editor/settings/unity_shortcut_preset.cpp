@@ -47,6 +47,12 @@ void apply() {
 	_set("scene_tree/add_child_node", C | S | (int32_t)Key::N, A | S | (int32_t)Key::N);
 	_set("editor/new_inherited_scene", C | S | A | (int32_t)Key::N);
 
+	// Scene Visibility: H hides/shows the selection in the editor only, Shift+H isolates it.
+	// Godot's own H (toggle the "visible" property) moves to Ctrl+Alt+H.
+	_set("editor/toggle_selected_nodes_visibility", C | A | (int32_t)Key::H);
+	_set("editor/toggle_selected_nodes_editor_hidden", (int32_t)Key::H);
+	_set("editor/isolate_selected_nodes", S | (int32_t)Key::H);
+
 	// Pivot orientation: X toggles local/global in Unity.
 	_set("spatial_editor/local_coords", (int32_t)Key::X);
 	_set("canvas_item_editor/use_local_space", (int32_t)Key::X);

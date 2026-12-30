@@ -32,6 +32,7 @@
 
 #if defined(UNIX_ENABLED)
 
+#include "core/os/mutex.h"
 #include "core/os/os.h"
 #include "core/string/print_string.h"
 #include "core/templates/list.h"
@@ -283,16 +284,37 @@ static void _get_drives(List<String> *list) {
 	list->sort();
 }
 
+// Godot-Noa: building the list reads the mount table, the GTK bookmarks and starts `xdg-user-dir` for the desktop folder.
+// File dialogs ask for every drive one by one (and each editor start creates dozens of them), so the list is kept for a
+// second. A drive that was plugged in a moment ago shows up at the next refresh.
+static void _get_drives_cached(List<String> *r_list) {
+	static Mutex cache_mutex;
+	static List<String> cache;
+	static uint64_t cache_usec = 0;
+	static bool cache_valid = false;
+	static constexpr uint64_t CACHE_LIFETIME_USEC = 1000000;
+
+	MutexLock lock(cache_mutex);
+	const uint64_t now = OS::get_singleton() ? OS::get_singleton()->get_ticks_usec() : 0;
+	if (!cache_valid || now - cache_usec > CACHE_LIFETIME_USEC) {
+		cache.clear();
+		_get_drives(&cache);
+		cache_usec = now;
+		cache_valid = true;
+	}
+	*r_list = cache;
+}
+
 int DirAccessUnix::get_drive_count() {
 	List<String> list;
-	_get_drives(&list);
+	_get_drives_cached(&list);
 
 	return list.size();
 }
 
 String DirAccessUnix::get_drive(int p_drive) {
 	List<String> list;
-	_get_drives(&list);
+	_get_drives_cached(&list);
 
 	ERR_FAIL_INDEX_V(p_drive, list.size(), "");
 
@@ -303,12 +325,16 @@ int DirAccessUnix::get_current_drive() {
 	int drive = 0;
 	int max_length = -1;
 	const String path = get_current_dir().to_lower();
-	for (int i = 0; i < get_drive_count(); i++) {
-		const String d = get_drive(i).to_lower();
+	List<String> list;
+	_get_drives_cached(&list);
+	int i = 0;
+	for (const String &drive_name : list) {
+		const String d = drive_name.to_lower();
 		if (max_length < d.length() && path.begins_with(d)) {
 			max_length = d.length();
 			drive = i;
 		}
+		i++;
 	}
 	return drive;
 }

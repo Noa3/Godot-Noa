@@ -185,6 +185,14 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
 			} else {
 				print_gpu_profile_task_time[name] = time;
 			}
+
+			// The CPU time between the two stamps is the time the CPU spent recording the pass.
+			double cpu_time = frame_profile[i + 1].cpu_msec - frame_profile[i].cpu_msec;
+			if (print_gpu_profile_task_cpu_time.has(name)) {
+				print_gpu_profile_task_cpu_time[name] += cpu_time;
+			} else {
+				print_gpu_profile_task_cpu_time[name] = cpu_time;
+			}
 		}
 
 		if (frame_profile.size()) {
@@ -204,13 +212,85 @@ void RenderingServerDefault::_draw(bool p_swap_buffers, double frame_step) {
 				}
 			}
 			print_gpu_profile_task_time.clear();
+
+			// Same passes by the CPU time spent recording them. Marked with "~" so tools that read the "-" lines
+			// above are not affected.
+			print_line("CPU PROFILE (recording time per pass): ");
+			for (const KeyValue<String, float> &E : print_gpu_profile_task_cpu_time) {
+				double time = E.value / double(print_frame_profile_frame_count);
+				if (time > print_threshold) {
+					print_line("\t~" + E.key + ": " + rtos(time) + "ms");
+				}
+			}
+			print_gpu_profile_task_cpu_time.clear();
 			print_frame_profile_ticks_from = OS::get_singleton()->get_ticks_usec();
 			print_frame_profile_frame_count = 0;
 		}
 	}
 
+	if (print_gpu_spike_factor > 0.0 && frame_profile.size() > 1) {
+		_print_gpu_profile_spike();
+	}
+
 	GodotProfileZoneGrouped(_profile_zone, "memory_info");
 	RSG::utilities->update_memory_info();
+}
+
+void RenderingServerDefault::_print_gpu_profile_spike() {
+	// Per pass GPU and CPU (command recording) time of this frame, summed by name like the one second profile, and
+	// how often a pass ran (z): SDFGI passes run once per cascade that moves.
+	HashMap<String, Vector3> passes;
+	for (int i = 0; i < frame_profile.size() - 1; i++) {
+		const String &name = frame_profile[i].name;
+		if (name.is_empty() || name[0] == '<' || name[0] == '>') {
+			continue;
+		}
+		Vector3 &time = passes[name];
+		time.x += frame_profile[i + 1].gpu_msec - frame_profile[i].gpu_msec;
+		time.y += frame_profile[i + 1].cpu_msec - frame_profile[i].cpu_msec;
+		time.z += 1;
+	}
+	const double total = frame_profile[frame_profile.size() - 1].gpu_msec;
+	const uint64_t now = OS::get_singleton()->get_ticks_usec();
+	const double wall = print_gpu_spike_last_ticks ? double(now - print_gpu_spike_last_ticks) / 1000.0 : 0.0;
+	print_gpu_spike_last_ticks = now;
+
+	// Wait for the averages to settle (shader compilation and first uploads fall into the first frames).
+	const bool warm = print_gpu_spike_frames >= 120;
+	print_gpu_spike_frames++;
+	if (warm && print_gpu_spike_printed < 200 && total > print_gpu_spike_total_average * print_gpu_spike_factor && total - print_gpu_spike_total_average > 0.2) {
+		print_gpu_spike_printed++;
+		const Vector3 *scroll = passes.getptr("SDFGI Scroll SDF"); // Runs once per SDFGI cascade that moves.
+		print_line(vformat("GPU SPIKE (frame %d, total %s ms, average %s ms, wall %s ms, sdfgi scrolls %d):", print_gpu_spike_frames, rtos(total), rtos(print_gpu_spike_total_average), rtos(wall), scroll ? int(scroll->z) : 0));
+		// The passes that grew most against their own average first.
+		Vector<Pair<double, String>> order;
+		for (const KeyValue<String, Vector3> &E : passes) {
+			const float *avg = print_gpu_spike_pass_average.getptr(E.key);
+			order.push_back(Pair<double, String>(E.value.x - (avg ? *avg : 0.0f), E.key));
+		}
+		struct ByExcess {
+			bool operator()(const Pair<double, String> &p_a, const Pair<double, String> &p_b) const { return p_a.first < p_b.first; }
+		};
+		order.sort_custom<ByExcess>();
+		for (int i = order.size() - 1, shown = 0; i >= 0 && shown < 8; i--, shown++) {
+			const Vector3 &time = passes[order[i].second];
+			if (order[i].first < 0.02) {
+				break;
+			}
+			const float *avg = print_gpu_spike_pass_average.getptr(order[i].second);
+			print_line(vformat("\t-%s x%d: gpu %s ms (average %s), cpu %s ms", order[i].second, int(time.z), rtos(time.x), rtos(avg ? *avg : 0.0f), rtos(time.y)));
+		}
+	}
+
+	// Spike frames are left out of the averages so that a run of them does not hide the next one.
+	if (!(warm && total > print_gpu_spike_total_average * print_gpu_spike_factor)) {
+		const double alpha = print_gpu_spike_frames < 120 ? 0.2 : 0.02;
+		print_gpu_spike_total_average += (total - print_gpu_spike_total_average) * alpha;
+		for (const KeyValue<String, Vector3> &E : passes) {
+			float &avg = print_gpu_spike_pass_average[E.key];
+			avg += (E.value.x - avg) * alpha;
+		}
+	}
 }
 
 void RenderingServerDefault::_run_post_draw_steps() {
@@ -337,6 +417,40 @@ uint64_t RenderingServerDefault::get_rendering_info(RSE::RenderingInfo p_info) {
 	return RSG::utilities->get_rendering_info(p_info);
 }
 
+BitField<RSE::RenderingNotReadyReason> RenderingServerDefault::get_rendering_not_ready_reasons() {
+	if (Thread::get_caller_id() != server_thread) {
+		BitField<RSE::RenderingNotReadyReason> ret;
+		command_queue.push_and_ret(RSG::scene, &RenderingMethod::get_not_ready_reasons, &ret);
+		return ret;
+	}
+	command_queue.flush_if_pending();
+	return RSG::scene->get_not_ready_reasons();
+}
+
+uint32_t RenderingServerDefault::get_raytracing_pending_shader_count() {
+	if (Thread::get_caller_id() != server_thread) {
+		uint32_t ret = 0;
+		command_queue.push_and_ret(RSG::scene, &RenderingMethod::get_raytracing_pending_shader_count, &ret);
+		return ret;
+	}
+	command_queue.flush_if_pending();
+	return RSG::scene->get_raytracing_pending_shader_count();
+}
+
+void RenderingServerDefault::set_shader_compile_mode(RSE::ShaderCompileMode p_mode) {
+	ERR_FAIL_COND_MSG(p_mode == RSE::SHADER_COMPILE_MODE_DEFAULT, "The project-wide shader compile mode must be Wait, Hide or Placeholder.");
+	ERR_FAIL_INDEX(p_mode, 4);
+	RenderShaderCompile::default_mode.set(p_mode);
+}
+
+RSE::ShaderCompileMode RenderingServerDefault::get_shader_compile_mode() const {
+	return (RSE::ShaderCompileMode)RenderShaderCompile::default_mode.get();
+}
+
+uint32_t RenderingServerDefault::get_pending_shader_compilations() const {
+	return RenderShaderCompile::pending_instances.get();
+}
+
 RenderingDeviceEnums::DeviceType RenderingServerDefault::get_video_adapter_type() const {
 	return RSG::utilities->get_video_adapter_type();
 }
@@ -376,6 +490,11 @@ void RenderingServerDefault::sdfgi_set_debug_probe_select(const Vector3 &p_posit
 void RenderingServerDefault::set_print_gpu_profile(bool p_enable) {
 	RSG::utilities->capturing_timestamps = p_enable;
 	print_gpu_profile = p_enable;
+}
+
+void RenderingServerDefault::set_print_gpu_profile_spikes(float p_factor) {
+	RSG::utilities->capturing_timestamps = p_factor > 0.0 || print_gpu_profile;
+	print_gpu_spike_factor = p_factor;
 }
 
 RID RenderingServerDefault::get_test_cube() {

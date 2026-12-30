@@ -30,6 +30,7 @@
 
 #include "mesh_storage.h"
 
+#include "core/config/project_settings.h"
 #include "servers/rendering/renderer_viewport.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/rendering/rendering_server_types.h"
@@ -159,6 +160,20 @@ MeshStorage::MeshStorage() {
 			}
 			mesh_default_rd_buffers[DEFAULT_RD_BUFFER_WEIGHTS] = RD::get_singleton()->vertex_buffer_create(buffer.size(), buffer);
 		}
+
+		// Every attribute, and the previous vertex, normal and tangent.
+		share_vertex_bindings = RD::get_singleton()->limit_get(RD::LIMIT_MAX_VERTEX_INPUT_BINDINGS) < RSE::ARRAY_INDEX + 3;
+		if (share_vertex_bindings) {
+			float defaults[RSE::ARRAY_INDEX][4] = {}; // The same values as above.
+			defaults[RSE::ARRAY_NORMAL][0] = 1.0;
+			defaults[RSE::ARRAY_TANGENT][0] = 1.0;
+			for (float &component : defaults[RSE::ARRAY_COLOR]) {
+				component = 1.0;
+			}
+			buffer.resize(sizeof(defaults));
+			memcpy(buffer.ptrw(), defaults, sizeof(defaults));
+			mesh_shared_default_rd_buffer = RD::get_singleton()->vertex_buffer_create(buffer.size(), buffer);
+		}
 	}
 
 	{
@@ -191,6 +206,9 @@ MeshStorage::~MeshStorage() {
 	//def buffers
 	for (int i = 0; i < DEFAULT_RD_BUFFER_MAX; i++) {
 		RD::get_singleton()->free_rid(mesh_default_rd_buffers[i]);
+	}
+	if (mesh_shared_default_rd_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(mesh_shared_default_rd_buffer);
 	}
 
 	skeleton_shader.shader.version_free(skeleton_shader.version);
@@ -259,7 +277,33 @@ void MeshStorage::mesh_set_blend_shape_count(RID p_mesh, int p_blend_shape_count
 	mesh->blend_shape_count = p_blend_shape_count;
 }
 
-/// Returns stride
+// Inserts the next vertex's normal after every normal, as its tangent, and zeros after the last one. The data has one
+// block for the mesh, or one per blend shape, and each has all positions first and then all normals.
+static Vector<uint8_t> _add_tangents_to_normals(const Vector<uint8_t> &p_data, uint32_t p_block_size, uint32_t p_vertex_count) {
+	const uint32_t normals_size = p_vertex_count * sizeof(uint16_t) * 2;
+	const uint32_t positions_size = p_block_size - normals_size;
+	const uint32_t block_count = p_data.size() / p_block_size;
+
+	Vector<uint8_t> new_data;
+	new_data.resize(p_data.size() + block_count * normals_size);
+	const uint8_t *src = p_data.ptr();
+	uint8_t *dst = new_data.ptrw();
+
+	for (uint32_t i = 0; i < block_count; i++) {
+		memcpy(dst, src, positions_size);
+		const uint32_t *normals = (const uint32_t *)(src + positions_size);
+		uint32_t *normals_tangents = (uint32_t *)(dst + positions_size);
+		for (uint32_t j = 0; j < p_vertex_count; j++) {
+			normals_tangents[j * 2 + 0] = normals[j];
+			normals_tangents[j * 2 + 1] = j + 1 < p_vertex_count ? normals[j + 1] : 0;
+		}
+		src += p_block_size;
+		dst += p_block_size + normals_size;
+	}
+
+	return new_data;
+}
+
 void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::SurfaceData &p_surface) {
 	Mesh *mesh = mesh_owner.get_or_null(p_mesh);
 	ERR_FAIL_NULL(mesh);
@@ -369,15 +413,40 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 	}
 #endif
 
+	if (share_vertex_bindings && new_surface.vertex_data.size() && !(new_surface.format & RSE::ARRAY_FLAG_COMPRESS_ATTRIBUTES) && (new_surface.format & RSE::ARRAY_FORMAT_NORMAL) && !(new_surface.format & RSE::ARRAY_FORMAT_TANGENT)) {
+		// The trick used for these surfaces below reads past the stride, which this device does not allow.
+		// So store what it would read as real tangents. The surface keeps this layout: mesh_get_surface() returns it
+		// and mesh_surface_update_vertex_region() expects it.
+		// Blend shapes get the same: the skeleton shader decodes every tangent to a unit vector, so there is no
+		// value for "no change", and it blends normals without looking at the tangents.
+		const uint32_t block_size = new_surface.vertex_data.size();
+		// Only debug builds have checked the sizes above.
+		ERR_FAIL_COND(block_size / (sizeof(uint16_t) * 2) < new_surface.vertex_count || new_surface.blend_shape_data.size() % block_size != 0);
+		new_surface.vertex_data = _add_tangents_to_normals(new_surface.vertex_data, block_size, new_surface.vertex_count);
+		new_surface.blend_shape_data = _add_tangents_to_normals(new_surface.blend_shape_data, block_size, new_surface.vertex_count);
+		new_surface.format |= RSE::ARRAY_FORMAT_TANGENT;
+	}
+
 	Mesh::Surface *s = memnew(Mesh::Surface);
+	s->rt_invalidation_counter = _next_rt_invalidation_counter();
 
 	s->format = new_surface.format;
 	s->primitive = new_surface.primitive;
 
 	const bool use_as_storage = (new_surface.skin_data.size() || mesh->blend_shape_count > 0);
 	const bool requested_storage_buffer = (new_surface.format & RSE::ARRAY_FLAG_USE_STORAGE_BUFFER);
-	const BitField<RD::BufferCreationBits> as_storage_flag = (use_as_storage || requested_storage_buffer) ? RD::BUFFER_CREATION_AS_STORAGE_BIT : 0;
-	const BitField<RD::BufferCreationBits> requested_storage_flag = requested_storage_buffer ? RD::BUFFER_CREATION_AS_STORAGE_BIT : 0;
+	BitField<RD::BufferCreationBits> as_storage_flag = (use_as_storage || requested_storage_buffer) ? RD::BUFFER_CREATION_AS_STORAGE_BIT : 0;
+	BitField<RD::BufferCreationBits> requested_storage_flag = requested_storage_buffer ? RD::BUFFER_CREATION_AS_STORAGE_BIT : 0;
+	// Raytracing needs all geometry buffers usable as acceleration-structure build
+	// inputs and addressable via buffer device address for bindless closest-hit access.
+	if (RD::get_singleton()->has_feature(RD::SUPPORTS_RAYTRACING_PIPELINE) || RD::get_singleton()->has_feature(RD::SUPPORTS_RAY_QUERY)) {
+		as_storage_flag.set_flag(RD::BUFFER_CREATION_DEVICE_ADDRESS_BIT);
+		as_storage_flag.set_flag(RD::BUFFER_CREATION_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT);
+		as_storage_flag.set_flag(RD::BUFFER_CREATION_AS_STORAGE_BIT);
+		requested_storage_flag.set_flag(RD::BUFFER_CREATION_DEVICE_ADDRESS_BIT);
+		requested_storage_flag.set_flag(RD::BUFFER_CREATION_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT);
+		requested_storage_flag.set_flag(RD::BUFFER_CREATION_AS_STORAGE_BIT);
+	}
 
 	if (new_surface.vertex_data.size()) {
 		// If we have an uncompressed surface that contains normals, but not tangents, we need to differentiate the array
@@ -427,7 +496,7 @@ void MeshStorage::mesh_add_surface(RID p_mesh, const RenderingServerTypes::Surfa
 
 			for (int i = 0; i < new_surface.lods.size(); i++) {
 				uint32_t indices = new_surface.lods[i].index_data.size() / (is_index_16 ? 2 : 4);
-				s->lods[i].index_buffer = RD::get_singleton()->index_buffer_create(indices, is_index_16 ? RD::INDEX_BUFFER_FORMAT_UINT16 : RD::INDEX_BUFFER_FORMAT_UINT32, new_surface.lods[i].index_data);
+				s->lods[i].index_buffer = RD::get_singleton()->index_buffer_create(indices, is_index_16 ? RD::INDEX_BUFFER_FORMAT_UINT16 : RD::INDEX_BUFFER_FORMAT_UINT32, new_surface.lods[i].index_data, false, requested_storage_flag);
 				s->lods[i].index_buffer_size = new_surface.lods[i].index_data.size();
 				s->lods[i].index_array = RD::get_singleton()->index_array_create(s->lods[i].index_buffer, 0, indices);
 				s->lods[i].edge_length = new_surface.lods[i].edge_length;
@@ -581,6 +650,9 @@ void MeshStorage::mesh_surface_update_vertex_region(RID p_mesh, int p_surface, i
 	const uint8_t *r = p_data.ptr();
 
 	RD::get_singleton()->buffer_update(mesh->surfaces[p_surface]->vertex_buffer, p_offset, data_size, r);
+
+	// Invalidate RT cache for this surface.
+	mesh->surfaces[p_surface]->rt_invalidation_counter = _next_rt_invalidation_counter();
 }
 
 void MeshStorage::mesh_surface_update_attribute_region(RID p_mesh, int p_surface, int p_offset, const Vector<uint8_t> &p_data) {
@@ -594,6 +666,9 @@ void MeshStorage::mesh_surface_update_attribute_region(RID p_mesh, int p_surface
 	const uint8_t *r = p_data.ptr();
 
 	RD::get_singleton()->buffer_update(mesh->surfaces[p_surface]->attribute_buffer, p_offset, data_size, r);
+
+	// Invalidate RT cache for this surface (attributes include UVs).
+	mesh->surfaces[p_surface]->rt_invalidation_counter = _next_rt_invalidation_counter();
 }
 
 void MeshStorage::mesh_surface_update_skin_region(RID p_mesh, int p_surface, int p_offset, const Vector<uint8_t> &p_data) {
@@ -607,6 +682,9 @@ void MeshStorage::mesh_surface_update_skin_region(RID p_mesh, int p_surface, int
 	const uint8_t *r = p_data.ptr();
 
 	RD::get_singleton()->buffer_update(mesh->surfaces[p_surface]->skin_buffer, p_offset, data_size, r);
+
+	// Invalidate RT cache for this surface (skinned meshes need BLAS rebuild).
+	mesh->surfaces[p_surface]->rt_invalidation_counter = _next_rt_invalidation_counter();
 }
 
 void RendererRD::MeshStorage::mesh_surface_update_index_region(RID p_mesh, int p_surface, int p_offset, const Vector<uint8_t> &p_data) {
@@ -620,6 +698,9 @@ void RendererRD::MeshStorage::mesh_surface_update_index_region(RID p_mesh, int p
 	const uint8_t *r = p_data.ptr();
 
 	RD::get_singleton()->buffer_update(mesh->surfaces[p_surface]->index_buffer, p_offset, data_size, r);
+
+	// Invalidate RT cache for this surface.
+	mesh->surfaces[p_surface]->rt_invalidation_counter = _next_rt_invalidation_counter();
 }
 
 RID MeshStorage::mesh_surface_get_vertex_buffer_rd_rid(RID p_mesh, int p_surface) const {
@@ -1091,7 +1172,13 @@ void MeshStorage::_mesh_instance_add_surface(MeshInstance *mi, Mesh *mesh, uint3
 }
 
 void MeshStorage::_mesh_instance_add_surface_buffer(MeshInstance *mi, Mesh *mesh, MeshInstance::Surface *s, uint32_t p_surface, uint32_t p_buffer_index) {
-	s->vertex_buffer[p_buffer_index] = RD::get_singleton()->vertex_buffer_create(mesh->surfaces[p_surface]->vertex_buffer_size, Vector<uint8_t>(), RD::BUFFER_CREATION_AS_STORAGE_BIT);
+	BitField<RD::BufferCreationBits> buffer_flags = RD::BUFFER_CREATION_AS_STORAGE_BIT;
+	// Allow this skinned/blend-shape output buffer to be consumed by the raytracing path as a BLAS triangle source.
+	if (RD::get_singleton()->has_feature(RD::SUPPORTS_RAYTRACING_PIPELINE) || RD::get_singleton()->has_feature(RD::SUPPORTS_RAY_QUERY)) {
+		buffer_flags.set_flag(RD::BUFFER_CREATION_DEVICE_ADDRESS_BIT);
+		buffer_flags.set_flag(RD::BUFFER_CREATION_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT);
+	}
+	s->vertex_buffer[p_buffer_index] = RD::get_singleton()->vertex_buffer_create(mesh->surfaces[p_surface]->vertex_buffer_size, Vector<uint8_t>(), buffer_flags);
 
 	Vector<RD::Uniform> uniforms;
 	{
@@ -1293,6 +1380,27 @@ void MeshStorage::update_mesh_instances() {
 	RD::get_singleton()->compute_list_end();
 }
 
+MeshStorage::VertexStream MeshStorage::_get_vertex_stream(uint64_t p_surface_format, uint32_t p_location) {
+	const bool previous = p_location >= ATTRIBUTE_LOCATION_PREV_VERTEX;
+	const uint32_t array = previous ? p_location - ATTRIBUTE_LOCATION_PREV_VERTEX : p_location;
+	if (!(p_surface_format & (1ULL << array))) {
+		return VERTEX_STREAM_DEFAULT;
+	}
+	switch (array) {
+		case RSE::ARRAY_VERTEX:
+			return previous ? VERTEX_STREAM_PREV_POSITION : VERTEX_STREAM_POSITION;
+		case RSE::ARRAY_NORMAL:
+			return previous ? VERTEX_STREAM_PREV_NORMAL : VERTEX_STREAM_NORMAL;
+		case RSE::ARRAY_TANGENT:
+			return VERTEX_STREAM_DEFAULT; // Stored with the normal.
+		case RSE::ARRAY_BONES:
+		case RSE::ARRAY_WEIGHTS:
+			return VERTEX_STREAM_SKIN;
+		default:
+			return VERTEX_STREAM_ATTRIBUTE;
+	}
+}
+
 RD::VertexFormatID MeshStorage::_mesh_surface_generate_vertex_format(uint64_t p_surface_format, uint64_t p_input_mask, bool p_instanced_surface, bool p_input_motion_vectors, bool p_point_size_emulated, uint32_t &r_position_stride) {
 	Vector<RD::VertexAttribute> attributes;
 	uint32_t normal_tangent_stride = 0;
@@ -1482,6 +1590,27 @@ RD::VertexFormatID MeshStorage::_mesh_surface_generate_vertex_format(uint64_t p_
 		}
 	}
 
+	if (share_vertex_bindings) {
+		// Number the streams in the order in which _mesh_surface_generate_version_for_input_mask() lists their buffers.
+		uint32_t bindings[VERTEX_STREAM_MAX];
+		uint32_t binding_count = 0;
+		uint32_t used_streams = 0;
+		for (int attribute_index = 0; attribute_index < attributes.size(); attribute_index++) {
+			RD::VertexAttribute &attribute = attributes.write[attribute_index];
+			const VertexStream stream = _get_vertex_stream(p_surface_format, attribute.location);
+			if (!(used_streams & (1U << stream))) {
+				used_streams |= 1U << stream;
+				bindings[stream] = binding_count++;
+			}
+			attribute.binding = bindings[stream];
+			if (stream == VERTEX_STREAM_DEFAULT) {
+				const uint32_t array = attribute.location % ATTRIBUTE_LOCATION_PREV_VERTEX;
+				attribute.offset = array * sizeof(float) * 4;
+				attribute.frequency = RD::VERTEX_FREQUENCY_VERTEX;
+			}
+		}
+	}
+
 	return RD::get_singleton()->vertex_format_create(attributes);
 }
 
@@ -1493,6 +1622,21 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 	Vector<uint64_t> offsets;
 	RID buffer;
 	uint64_t offset = 0;
+	uint32_t used_streams = 0;
+	auto push_buffer = [&](uint32_t p_location, RID p_buffer) {
+		if (share_vertex_bindings) {
+			const VertexStream stream = _get_vertex_stream(s->format, p_location);
+			if (used_streams & (1U << stream)) {
+				return;
+			}
+			used_streams |= 1U << stream;
+			if (stream == VERTEX_STREAM_DEFAULT) {
+				p_buffer = mesh_shared_default_rd_buffer;
+			}
+		}
+		buffers.push_back(p_buffer);
+		offsets.push_back(offset);
+	};
 	for (int i = 0; i < RSE::ARRAY_INDEX; i++) {
 		offset = 0;
 
@@ -1530,19 +1674,16 @@ void MeshStorage::_mesh_surface_generate_version_for_input_mask(Mesh::Surface::V
 			continue; // Shader does not need this, skip it (but computing stride was important anyway)
 		}
 
-		buffers.push_back(buffer);
-		offsets.push_back(offset);
+		push_buffer(i, buffer);
 
 		if (p_input_motion_vectors) {
 			// Push the buffer for motion vector inputs.
 			if (i == RSE::ARRAY_VERTEX || i == RSE::ARRAY_NORMAL || i == RSE::ARRAY_TANGENT) {
 				if (mis && buffer != mesh_default_rd_buffers[i]) {
-					buffers.push_back(mis->vertex_buffer[p_previous_buffer]);
+					push_buffer(ATTRIBUTE_LOCATION_PREV_VERTEX + i, mis->vertex_buffer[p_previous_buffer]);
 				} else {
-					buffers.push_back(buffer);
+					push_buffer(ATTRIBUTE_LOCATION_PREV_VERTEX + i, buffer);
 				}
-
-				offsets.push_back(offset);
 			}
 		}
 	}
@@ -1633,9 +1774,13 @@ void MeshStorage::_multimesh_allocate_data(RID p_multimesh, int p_instances, RSE
 
 	if (multimesh->instances) {
 		uint32_t buffer_size = multimesh->instances * multimesh->stride_cache * sizeof(float);
+		BitField<RD::BufferCreationBits> mm_flags = 0;
+		if (RD::get_singleton()->has_feature(RD::SUPPORTS_RAYTRACING_PIPELINE) || RD::get_singleton()->has_feature(RD::SUPPORTS_RAY_QUERY)) {
+			mm_flags.set_flag(RD::BUFFER_CREATION_DEVICE_ADDRESS_BIT);
+		}
 		LocalVector<uint8_t> zeros;
 		zeros.resize_initialized(buffer_size);
-		multimesh->buffer = RD::get_singleton()->storage_buffer_create(buffer_size, zeros.span());
+		multimesh->buffer = RD::get_singleton()->storage_buffer_create(buffer_size, zeros.span(), 0, mm_flags);
 	}
 
 	multimesh->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MULTIMESH);
@@ -1658,7 +1803,11 @@ void MeshStorage::_multimesh_enable_motion_vectors(MultiMesh *multimesh) {
 
 	uint32_t buffer_size = multimesh->instances * multimesh->stride_cache * sizeof(float);
 	uint32_t new_buffer_size = buffer_size * 2;
-	RID new_buffer = RD::get_singleton()->storage_buffer_create(new_buffer_size);
+	BitField<RD::BufferCreationBits> mm_mv_flags = 0;
+	if (RD::get_singleton()->has_feature(RD::SUPPORTS_RAYTRACING_PIPELINE) || RD::get_singleton()->has_feature(RD::SUPPORTS_RAY_QUERY)) {
+		mm_mv_flags.set_flag(RD::BUFFER_CREATION_DEVICE_ADDRESS_BIT);
+	}
+	RID new_buffer = RD::get_singleton()->storage_buffer_create(new_buffer_size, {}, 0, mm_mv_flags);
 
 	if (multimesh->buffer_set && multimesh->data_cache.is_empty()) {
 		// If the buffer was set but there's no data cached in the CPU, we copy the buffer directly on the GPU.
@@ -1685,10 +1834,8 @@ void MeshStorage::_multimesh_get_motion_vectors_offsets(RID p_multimesh, uint32_
 	MultiMesh *multimesh = multimesh_owner.get_or_null(p_multimesh);
 	ERR_FAIL_NULL(multimesh);
 	r_current_offset = multimesh->motion_vectors_current_offset;
-	if (!_multimesh_uses_motion_vectors(multimesh)) {
-		multimesh->motion_vectors_previous_offset = multimesh->motion_vectors_current_offset;
-	}
-	r_prev_offset = multimesh->motion_vectors_previous_offset;
+	// Read-only, so render planning can call it from worker threads; the stored offset is reassigned before its next use.
+	r_prev_offset = _multimesh_uses_motion_vectors(multimesh) ? multimesh->motion_vectors_previous_offset : multimesh->motion_vectors_current_offset;
 }
 
 bool MeshStorage::_multimesh_uses_motion_vectors_offsets(RID p_multimesh) {
@@ -2181,6 +2328,31 @@ void MeshStorage::_multimesh_set_buffer(RID p_multimesh, const Vector<float> &p_
 			RD::get_singleton()->buffer_update(multimesh->buffer, multimesh->motion_vectors_previous_offset * multimesh->stride_cache * sizeof(float), p_buffer.size() * sizeof(float), r);
 		}
 		multimesh->buffer_set = true;
+	}
+
+	// rendering/pathtracing/multimesh_cache_cpu_transforms: keep a CPU mirror of the
+	// transform buffer so the path tracer never needs a GPU->CPU readback.
+	// Trade-off: CPU memory usage doubles for every MultiMesh that calls set_buffer().
+	static const bool keep_cpu_cache = GLOBAL_GET("rendering/pathtracing/multimesh_cache_cpu_transforms");
+	if (keep_cpu_cache && multimesh->data_cache.size() == 0) {
+		// Initialize the data cache from the data we already have on CPU.
+		uint32_t cache_size = multimesh->instances * multimesh->stride_cache;
+		if (multimesh->motion_vectors_enabled) {
+			cache_size *= 2;
+		}
+		multimesh->data_cache.resize(cache_size);
+		// Both motion vector halves start as p_buffer, so the first frame reads as no motion.
+		float *w = multimesh->data_cache.ptrw();
+		for (uint32_t ofs = 0; ofs < cache_size; ofs += p_buffer.size()) {
+			memcpy(w + ofs, p_buffer.ptr(), p_buffer.size() * sizeof(float));
+		}
+		uint32_t region_count = Math::division_round_up((uint32_t)multimesh->instances, (uint32_t)MULTIMESH_DIRTY_REGION_SIZE);
+		multimesh->data_cache_dirty_regions = memnew_arr(bool, region_count);
+		memset(multimesh->data_cache_dirty_regions, 0, region_count * sizeof(bool));
+		multimesh->data_cache_dirty_region_count = 0;
+		multimesh->previous_data_cache_dirty_regions = memnew_arr(bool, region_count);
+		memset(multimesh->previous_data_cache_dirty_regions, 0, region_count * sizeof(bool));
+		multimesh->previous_data_cache_dirty_region_count = 0;
 	}
 
 	if (multimesh->data_cache.size()) {

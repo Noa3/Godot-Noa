@@ -58,6 +58,7 @@ struct Light {
 	uint32_t max_sdfgi_cascade = 2;
 	uint32_t cull_mask = 0xFFFFFFFF;
 	uint32_t shadow_caster_mask = 0xFFFFFFFF;
+	uint32_t shadow_renderers = RSE::SHADOW_RENDERER_ALL;
 	bool distance_fade = false;
 	real_t distance_fade_begin = 40.0;
 	real_t distance_fade_shadow = 50.0;
@@ -65,6 +66,7 @@ struct Light {
 	RSE::LightOmniShadowMode omni_shadow_mode = RSE::LIGHT_OMNI_SHADOW_DUAL_PARABOLOID;
 	RSE::LightDirectionalShadowMode directional_shadow_mode = RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL;
 	bool directional_blend_splits = false;
+	RSE::LightDirectionalSplitMode directional_split_mode = RSE::LIGHT_DIRECTIONAL_SPLIT_PROJECT_DEFAULT;
 	RSE::LightDirectionalSkyMode directional_sky_mode = RSE::LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_AND_SKY;
 	Vector2 area_size = Vector2(1, 1);
 	bool area_normalize_energy = true;
@@ -73,6 +75,8 @@ struct Light {
 	bool allow_contact_shadows = true;
 
 	Dependency dependency;
+
+	bool has_raster_shadow() const { return RendererLightStorage::is_shadow_drawn_by(shadow, param[RSE::LIGHT_PARAM_SHADOW_OPACITY], shadow_renderers, RSE::SHADOW_RENDERER_RASTERIZER); }
 };
 
 /* Light instance */
@@ -335,6 +339,7 @@ public:
 	virtual void light_set_reverse_cull_face_mode(RID p_light, bool p_enabled) override;
 	virtual void light_set_shadow_caster_mask(RID p_light, uint32_t p_caster_mask) override;
 	virtual uint32_t light_get_shadow_caster_mask(RID p_light) const override;
+	virtual void light_set_shadow_renderers(RID p_light, BitField<RSE::ShadowRenderer> p_renderers) override;
 	virtual void light_set_bake_mode(RID p_light, RSE::LightBakeMode p_bake_mode) override;
 	virtual void light_set_max_sdfgi_cascade(RID p_light, uint32_t p_cascade) override {}
 	virtual void light_set_allow_contact_shadows(RID p_light, bool p_enable) override {}
@@ -345,6 +350,8 @@ public:
 	virtual void light_directional_set_shadow_mode(RID p_light, RSE::LightDirectionalShadowMode p_mode) override;
 	virtual void light_directional_set_blend_splits(RID p_light, bool p_enable) override;
 	virtual bool light_directional_get_blend_splits(RID p_light) const override;
+	virtual void light_directional_set_split_mode(RID p_light, RSE::LightDirectionalSplitMode p_mode) override;
+	virtual RSE::LightDirectionalSplitMode light_directional_get_split_mode(RID p_light) const override;
 	virtual void light_directional_set_sky_mode(RID p_light, RSE::LightDirectionalSkyMode p_mode) override;
 	virtual RSE::LightDirectionalSkyMode light_directional_get_sky_mode(RID p_light) const override;
 
@@ -411,7 +418,7 @@ public:
 		const Light *light = light_owner.get_or_null(p_light);
 		ERR_FAIL_NULL_V(light, RSE::LIGHT_DIRECTIONAL);
 
-		return light->shadow;
+		return light->has_raster_shadow();
 	}
 
 	virtual bool light_has_projector(RID p_light) const override {
@@ -466,7 +473,7 @@ public:
 		const Light *light = light_owner.get_or_null(light_instance->light);
 		ERR_FAIL_NULL_V(light, false);
 
-		if (!light->shadow) {
+		if (!light->has_raster_shadow()) {
 			return false;
 		}
 

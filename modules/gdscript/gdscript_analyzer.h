@@ -63,6 +63,7 @@ class GDScriptAnalyzer {
 	Error check_class_member_name_conflict(const GDScriptParser::ClassNode *p_class_node, const StringName &p_member_name, const GDScriptParser::Node *p_member_node);
 
 	void get_class_node_current_scope_classes(GDScriptParser::ClassNode *p_node, List<GDScriptParser::ClassNode *> *p_list, GDScriptParser::Node *p_source);
+	bool scope_declares_name(const StringName &p_name, GDScriptParser::Node *p_source);
 
 	Error resolve_class_inheritance(GDScriptParser::ClassNode *p_class, const GDScriptParser::Node *p_source = nullptr);
 	Error resolve_class_inheritance(GDScriptParser::ClassNode *p_class, bool p_recursive);
@@ -180,7 +181,12 @@ public:
 
 	static bool check_type_compatibility(const GDScriptParser::DataType &p_target, const GDScriptParser::DataType &p_source, bool p_allow_implicit_conversion = false, const GDScriptParser::Node *p_source_node = nullptr);
 	static GDScriptParser::DataType type_from_metatype(const GDScriptParser::DataType &p_meta_type);
+	// A native class that scripts can name. False for a class that only GodotN has (not in upstream Godot) when the
+	// project has a global script class or an autoload singleton with the same name (see ClassDB::is_class_shadowed()).
 	static bool class_exists(const StringName &p_class);
+	// A native class that is registered and exposed, whether or not a project class shadows its name. Use it for names that
+	// come from ClassDB (native base classes, method and property types), class_exists() for names written in scripts.
+	static bool native_class_exists(const StringName &p_class);
 
 	GDScriptAnalyzer(GDScriptParser *p_parser);
 };

@@ -311,6 +311,8 @@ struct SceneShaderData : public ShaderData {
 	bool stencil_enabled;
 
 	bool uses_point_size;
+	// Reads per object data (MODEL_MATRIX, INSTANCE_ID, ...), so different objects can't share one instanced draw.
+	bool uses_object_data;
 	bool uses_alpha;
 	bool uses_alpha_clip;
 	bool uses_blend_alpha;
@@ -336,6 +338,7 @@ struct SceneShaderData : public ShaderData {
 	bool uses_fragment_time;
 	bool writes_modelview_or_projection;
 	bool uses_world_coordinates;
+	bool uses_billboard_transform; // Any billboard* or fixed_size render mode.
 	bool uses_tangent;
 	bool writes_tangent;
 	bool uses_color;

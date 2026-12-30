@@ -60,6 +60,11 @@ if env["opengl3"]:
     SConscript("gl_context/SCsub")
     SConscript("gles3/SCsub")
     SConscript("egl/SCsub")
+if env["webgpu"]:
+    if "webgpu" not in supported:
+        print_error("Target platform '{}' does not support the WebGPU rendering driver".format(env["platform"]))
+        Exit(255)
+    SConscript("webgpu/SCsub")
 
 # Input drivers
 if env["sdl"] and env["platform"] in ["linuxbsd", "macos", "windows", "ios", "visionos"]:
@@ -68,6 +73,12 @@ if env["sdl"] and env["platform"] in ["linuxbsd", "macos", "windows", "ios", "vi
 
 # Core dependencies
 SConscript("png/SCsub")
+
+# Streamline
+SConscript("streamline/SCsub")
+
+# Aftermath
+SConscript("aftermath/SCsub")
 
 env.add_source_files(env.drivers_sources, "*.cpp")
 

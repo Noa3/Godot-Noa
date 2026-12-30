@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TurnMatch" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The server side of one turn based match.
+	</brief_description>
+	<description>
+		A [TurnMatch] holds the real game state, asks the game's [TurnRules] to check and apply every move, keeps an ordered log of the moves, hides what a player must not see, runs the turn timers, and can be saved and restored. It has no network code of its own: [TurnSession] connects it to Godot's multiplayer, but it also works behind an HTTP server, in a bot, or for a match that is played over days.
+		A move is always a [Dictionary] that the rules define. The player is whoever the server says it is, never a field of the move.
+		[b]Order and repeats.[/b] Every applied move gets the next sequence number [code]seq[/code] (1, 2, 3, ...). A client can pass the number it last saw as [code]expected_seq[/code]; a move against an older state is answered with [code]"stale"[/code]. A move id makes a resend harmless: the same id from the same player is answered again but not applied twice.
+		[b]Time.[/b] With [member turn_time_limit] each active player has that many seconds, plus the unused part of their [member time_bank]. Times are wall clock times, so a saved match keeps running while nothing is loaded. Call [method poll] now and then (once a second is plenty); a player who ran out of time gets [method TurnRules._get_timeout_move], or forfeits.
+		[b]Fairness.[/b] The random seed of the match stays on the server until the match is over, but its hash ([method get_commitment]) is public from the start. After the end [method reveal_seed] gives the seed; anybody can check it against the commitment and replay the match.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="forfeit">
+			<return type="Dictionary" />
+			<param index="0" name="player" type="Variant" />
+			<param index="1" name="reason" type="String" default="&quot;left&quot;" />
+			<description>
+				Ends the match with [param player] having given up (for example after a long disconnect). Logged like a move. Returns [code]{"ok": true, "seq": ...}[/code] or an error.
+			</description>
+		</method>
+		<method name="from_dict" qualifiers="static">
+			<return type="TurnMatch" />
+			<param index="0" name="data" type="Dictionary" />
+			<param index="1" name="rules" type="TurnRules" />
+			<description>
+				Restores a match saved with [method to_dict]. The data is checked and [code]null[/code] is returned for damaged data. The rules are not part of the data and must be given again.
+			</description>
+		</method>
+		<method name="get_active_players" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns the players who may move now.
+			</description>
+		</method>
+		<method name="get_commitment" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the hash of the match's seed and salt. Public from the start; it fixes the seed before anybody plays.
+			</description>
+		</method>
+		<method name="get_events_for" qualifiers="const">
+			<return type="Array" />
+			<param index="0" name="viewer" type="Variant" />
+			<param index="1" name="from_seq" type="int" default="0" />
+			<description>
+				Returns the events of all moves after [param from_seq], as [param viewer] may see them (see [TurnRules]). Each event has its [code]"seq"[/code].
+			</description>
+		</method>
+		<method name="get_log" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns the whole log. Each entry has [code]seq[/code], [code]kind[/code] ([code]"move"[/code], [code]"timeout_move"[/code] or [code]"forfeit"[/code]), [code]player[/code], [code]move[/code], [code]move_id[/code], [code]events[/code] (unfiltered, with private parts) and [code]time[/code]. For the server only: it contains secrets.
+			</description>
+		</method>
+		<method name="get_players" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns the players of the match.
+			</description>
+		</method>
+		<method name="get_result" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the outcome, or an empty dictionary while the match goes on. After a forfeit it is [code]{"forfeit": player, "reason": text}[/code].
+			</description>
+		</method>
+		<method name="get_seq" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of moves applied so far (the sequence number of the last one).
+			</description>
+		</method>
+		<method name="get_state" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the real game state. Server only; never send it to a client.
+			</description>
+		</method>
+		<method name="get_sync" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="viewer" type="Variant" />
+			<param index="1" name="last_seq" type="int" default="-1" />
+			<description>
+				Returns what [param viewer] needs to catch up after having seen the match up to [param last_seq] ([code]-1[/code] = never): a dictionary with [code]seq[/code], [code]mode[/code], [code]active[/code], [code]time_left[/code], [code skip-lint]finished[/code], [code]result[/code], [code]commitment[/code] and, after the end, [code]reveal[/code]. [code]mode[/code] is [code]"current"[/code] (nothing missed), [code]"events"[/code] (with [code]events[/code] and [code]from_seq[/code]; used when at most [member snapshot_threshold] moves were missed) or [code]"view"[/code] (with [code]view[/code], the full state for this viewer).
+			</description>
+		</method>
+		<method name="get_time_left" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="player" type="Variant" />
+			<description>
+				Returns the seconds [param player] has left for the current turn, or [code]-1.0[/code] if there is no limit or the player is not active.
+			</description>
+		</method>
+		<method name="get_view" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="viewer" type="Variant" />
+			<description>
+				Returns the state as [param viewer] may see it, from [method TurnRules._get_view].
+			</description>
+		</method>
+		<method name="is_finished" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when the match is over.
+			</description>
+		</method>
+		<method name="is_started" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] after [method start] or [method from_dict].
+			</description>
+		</method>
+		<method name="poll">
+			<return type="void" />
+			<description>
+				Handles players who ran out of time (see [member turn_time_limit]). Cheap; call it about once a second. [TurnSession] does that itself.
+			</description>
+		</method>
+		<method name="replay" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="until_seq" type="int" default="-1" />
+			<description>
+				Plays the logged moves again on a fresh state with the same seed and returns [code]{"ok", "seq", "state", "matches"}[/code]. [code]matches[/code] is [code]true[/code] if the replayed state equals the current one, which shows that nobody changed the state or the log by hand and that the rules are deterministic. [code]ok[/code] is [code]false[/code] with an [code]error[/code] if a logged move is not valid or its events differ.
+			</description>
+		</method>
+		<method name="reveal_seed" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns [code]{"seed": ..., "salt": ...}[/code] after the match is over, an empty dictionary before.
+			</description>
+		</method>
+		<method name="set_time_override">
+			<return type="void" />
+			<param index="0" name="unix_time" type="float" />
+			<description>
+				Replaces the system clock with a fixed time (for tests); a negative value returns to the real clock.
+			</description>
+		</method>
+		<method name="shuffled" qualifiers="static">
+			<return type="Array" />
+			<param index="0" name="array" type="Array" />
+			<param index="1" name="rng" type="RandomNumberGenerator" />
+			<description>
+				Returns a shuffled copy, using only [param rng]. Same generator state, same order, on every platform.
+			</description>
+		</method>
+		<method name="start">
+			<return type="int" enum="Error" />
+			<param index="0" name="players" type="Array" />
+			<param index="1" name="options" type="Dictionary" default="{}" />
+			<param index="2" name="seed" type="int" default="0" />
+			<description>
+				Starts the match with the given players (any values except [code]null[/code] and the integer [code]-1[/code]; use account names or peer ids). [param options] is passed on to [method TurnRules._setup]. A [param seed] of [code]0[/code] picks a random one from the system's secure randomness; a fixed seed makes a repeatable match (tests, replays).
+			</description>
+		</method>
+		<method name="submit_move">
+			<return type="Dictionary" />
+			<param index="0" name="player" type="Variant" />
+			<param index="1" name="move" type="Dictionary" />
+			<param index="2" name="move_id" type="String" default="&quot;&quot;" />
+			<param index="3" name="expected_seq" type="int" default="-1" />
+			<description>
+				Checks and applies a move. Returns [code]{"ok": true, "seq": n, "duplicate": bool}[/code] or [code]{"ok": false, "error": code, "message": text, "seq": n}[/code]. The codes are [code]not_started[/code], [code skip-lint]finished[/code], [code]unknown_player[/code], [code]bad_move[/code], [code]stale[/code], [code]not_your_turn[/code] and [code]invalid[/code] (then [code]message[/code] is the reason the rules gave). A refused move changes nothing and is not logged.
+			</description>
+		</method>
+		<method name="to_dict" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns everything needed to continue the match later: players, state, log, timers and the state of the random generator. Plain data without objects; store it with [SaveSystem] or [method @GlobalScope.var_to_bytes]. It contains secrets (hands, decks, the seed): keep it on the server.
+			</description>
+		</method>
+		<method name="verify_commitment" qualifiers="static">
+			<return type="bool" />
+			<param index="0" name="commitment" type="String" />
+			<param index="1" name="seed" type="int" />
+			<param index="2" name="salt" type="String" />
+			<description>
+				Returns [code]true[/code] if [param seed] and [param salt] are the ones that produced [param commitment].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="match_id" type="String" setter="set_match_id" getter="get_match_id" default="&quot;&quot;">
+			A name for the match (your own bookkeeping). Saved with the match.
+		</member>
+		<member name="rules" type="TurnRules" setter="set_rules" getter="get_rules">
+			The game's rules. Set before [method start].
+		</member>
+		<member name="snapshot_threshold" type="int" setter="set_snapshot_threshold" getter="get_snapshot_threshold" default="40">
+			A client that missed up to this many moves gets only their events; one that missed more gets the full view. [code]0[/code] always sends the view.
+		</member>
+		<member name="time_bank" type="float" setter="set_time_bank" getter="get_time_bank" default="0.0">
+			Seconds per player that can be used on top of [member turn_time_limit]. Time used beyond the limit is taken from the bank. Set before [method start].
+		</member>
+		<member name="turn_time_limit" type="float" setter="set_turn_time_limit" getter="get_turn_time_limit" default="0.0">
+			Seconds a player has for a turn. [code]0[/code] means no limit.
+		</member>
+	</members>
+	<signals>
+		<signal name="finished">
+			<param index="0" name="result" type="Dictionary" />
+			<description>
+				Emitted when the match is over.
+			</description>
+		</signal>
+		<signal name="move_applied">
+			<param index="0" name="seq" type="int" />
+			<param index="1" name="player" type="Variant" />
+			<param index="2" name="events" type="Array" />
+			<description>
+				Emitted after a move (also a timeout move or a forfeit) was applied. [param events] is unfiltered; use [method get_events_for] to send each player their own part.
+			</description>
+		</signal>
+		<signal name="move_rejected">
+			<param index="0" name="player" type="Variant" />
+			<param index="1" name="error" type="String" />
+			<param index="2" name="message" type="String" />
+			<description>
+				Emitted when a move was refused (for logging or to count cheating attempts).
+			</description>
+		</signal>
+		<signal name="timed_out">
+			<param index="0" name="player" type="Variant" />
+			<description>
+				Emitted when [param player] ran out of time, before the timeout move or the forfeit.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="SPECTATOR" value="-1">
+			The viewer id of everybody who is not a player.
+		</constant>
+	</constants>
+</class>

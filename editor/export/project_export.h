@@ -96,6 +96,12 @@ class ProjectExportDialog : public ConfirmationDialog {
 
 	RichTextLabel *result_dialog_log = nullptr;
 	AcceptDialog *result_dialog = nullptr;
+	// Godot-Noa: the last build this window wrote, for the Build Size Inspector.
+	String last_export_path;
+	Ref<EditorExportPreset> last_export_preset;
+	Button *inspect_button = nullptr;
+	void _inspect_last_export();
+	void _inspect_current_preset();
 	ConfirmationDialog *delete_confirm = nullptr;
 
 	OptionButton *export_filter = nullptr;
@@ -123,6 +129,7 @@ class ProjectExportDialog : public ConfirmationDialog {
 	int patch_index = -1;
 	EditorFileDialog *patch_dialog = nullptr;
 	ConfirmationDialog *patch_erase = nullptr;
+	ConfirmationDialog *replace_script_key_confirm = nullptr;
 	Button *patch_add_btn = nullptr;
 
 	LineEdit *custom_features = nullptr;
@@ -131,6 +138,11 @@ class ProjectExportDialog : public ConfirmationDialog {
 	LineEdit *script_key = nullptr;
 	Button *show_script_key = nullptr;
 	Label *script_key_error = nullptr;
+	// Godot-Noa: one-click key generation, for platforms where the editor
+	// can inject the key into an official export template on its own
+	// (see editor/export/editor_export_platform_pc.cpp).
+	Button *generate_script_key_button = nullptr;
+	Label *generate_script_key_hint = nullptr;
 
 	ProjectExportTextureFormatError *export_texture_format_error = nullptr;
 	Label *export_error = nullptr;
@@ -229,6 +241,8 @@ class ProjectExportDialog : public ConfirmationDialog {
 	void _script_encryption_key_changed(const String &p_key);
 	void _script_encryption_key_visibility_changed(bool p_visible);
 	bool _validate_script_encryption_key(const String &p_key);
+	void _generate_and_protect_script_key_pressed();
+	void _generate_and_protect_script_key_confirmed();
 
 	void _script_export_mode_changed(EditorExportPreset::ScriptExportMode p_mode);
 

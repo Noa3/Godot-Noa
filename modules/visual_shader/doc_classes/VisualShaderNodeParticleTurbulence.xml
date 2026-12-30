@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeParticleTurbulence" inherits="VisualShaderNodeParticleForce" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A swirling push from a noise field, for smoke, flames and magic.
+	</brief_description>
+	<description>
+		Gives a force from a 3D curl-noise field that moves with time. Curl noise does not gather particles in one spot, so it keeps smoke and sparks flowing. [code]strength[/code] is the size of the push, [code]scale[/code] the number of swirls per unit (higher is finer) and [code]speed[/code] how fast the field changes. Needs no texture.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

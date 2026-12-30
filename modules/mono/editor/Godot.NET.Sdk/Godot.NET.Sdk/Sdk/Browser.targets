@@ -1,0 +1,8 @@
+<Project>
+  <!-- The properties of the web build are in Browser.props: the .NET SDK and the NuGet ILLink targets read them while they
+       are imported, which happens before this file. -->
+  <ItemGroup>
+    <TrimmerRootAssembly Include="GodotSharp" />
+    <TrimmerRootAssembly Include="$(TargetName)" />
+  </ItemGroup>
+</Project>

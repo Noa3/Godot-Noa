@@ -70,6 +70,7 @@ private:
 		uint32_t max_sdfgi_cascade = 2;
 		uint32_t cull_mask = 0xFFFFFFFF;
 		uint32_t shadow_caster_mask = 0xFFFFFFFF;
+		uint32_t shadow_renderers = RSE::SHADOW_RENDERER_ALL;
 		bool distance_fade = false;
 		real_t distance_fade_begin = 40.0;
 		real_t distance_fade_shadow = 50.0;
@@ -77,6 +78,7 @@ private:
 		RSE::LightOmniShadowMode omni_shadow_mode = RSE::LIGHT_OMNI_SHADOW_DUAL_PARABOLOID;
 		RSE::LightDirectionalShadowMode directional_shadow_mode = RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL;
 		bool directional_blend_splits = false;
+		RSE::LightDirectionalSplitMode directional_split_mode = RSE::LIGHT_DIRECTIONAL_SPLIT_PROJECT_DEFAULT;
 		RSE::LightDirectionalSkyMode directional_sky_mode = RSE::LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_AND_SKY;
 		Vector2 area_size = Vector2(1, 1);
 		bool area_normalize_energy = true;
@@ -85,6 +87,8 @@ private:
 		bool allow_contact_shadows = true;
 
 		Dependency dependency;
+
+		bool has_shadow_in(RSE::ShadowRenderer p_renderer) const { return is_shadow_drawn_by(shadow, param[RSE::LIGHT_PARAM_SHADOW_OPACITY], shadow_renderers, p_renderer); }
 	};
 
 	mutable RID_Owner<Light, true> light_owner;
@@ -155,7 +159,8 @@ private:
 		float specular_amount;
 		float shadow_opacity;
 
-		float pad[2];
+		float area_shadow_shape; // area lights: 1 = soft shadow kernel spans the rectangle
+		float pad;
 		float atlas_rect[4]; // in omni, used for atlas uv, in spot, used for projector uv
 		float shadow_matrix[16];
 		float shadow_bias;
@@ -466,10 +471,18 @@ private:
 	/* PIPELINE HINTS */
 
 	bool shadow_cubemaps_used = false;
+	bool reflection_probes_used = false;
 	bool shadow_dual_paraboloid_used = false;
 
 public:
 	static LightStorage *get_singleton();
+
+	// How many lightmaps (LightmapGI nodes) can be drawn with baked light at the same time.
+	static uint32_t get_max_visible_lightmaps(uint32_t p_capacity);
+
+	// The lightmap instances to draw: all of them in their order when they fit, otherwise the ones nearest to the
+	// camera (distance to the baked bounds, 0 inside), so that only far parts of a level lose their baked light.
+	void select_nearest_lightmaps(const PagedArray<RID> &p_lightmaps, const Vector3 &p_camera_position, uint32_t p_max, LocalVector<RID> &r_selected);
 
 	LightStorage();
 	virtual ~LightStorage();
@@ -514,6 +527,7 @@ public:
 	virtual void light_set_reverse_cull_face_mode(RID p_light, bool p_enabled) override;
 	virtual void light_set_shadow_caster_mask(RID p_light, uint32_t p_caster_mask) override;
 	virtual uint32_t light_get_shadow_caster_mask(RID p_light) const override;
+	virtual void light_set_shadow_renderers(RID p_light, BitField<RSE::ShadowRenderer> p_renderers) override;
 	virtual void light_set_bake_mode(RID p_light, RSE::LightBakeMode p_bake_mode) override;
 	virtual void light_set_max_sdfgi_cascade(RID p_light, uint32_t p_cascade) override;
 	virtual void light_set_allow_contact_shadows(RID p_light, bool p_enable) override;
@@ -524,6 +538,8 @@ public:
 	virtual void light_directional_set_shadow_mode(RID p_light, RSE::LightDirectionalShadowMode p_mode) override;
 	virtual void light_directional_set_blend_splits(RID p_light, bool p_enable) override;
 	virtual bool light_directional_get_blend_splits(RID p_light) const override;
+	virtual void light_directional_set_split_mode(RID p_light, RSE::LightDirectionalSplitMode p_mode) override;
+	virtual RSE::LightDirectionalSplitMode light_directional_get_split_mode(RID p_light) const override;
 	virtual void light_directional_set_sky_mode(RID p_light, RSE::LightDirectionalSkyMode p_mode) override;
 	virtual RSE::LightDirectionalSkyMode light_directional_get_sky_mode(RID p_light) const override;
 
@@ -585,11 +601,42 @@ public:
 		return light->distance_fade_length;
 	}
 
+	// Distance fade factor in [0, 1] at p_distance from the camera: 1 before p_begin, smoothstepped to 0 at p_begin + p_length.
+	static float distance_fade_factor(float p_distance, float p_begin, float p_length) {
+		if (p_distance <= p_begin) {
+			return 1.0f;
+		}
+		if (p_length <= 0.0f) {
+			return 0.0f;
+		}
+		// smoothstep() makes opacity changes more gradual and less noticeable to the player.
+		return Math::smoothstep(0.0f, 1.0f, 1.0f - (p_distance - p_begin) / p_length);
+	}
+
+	// Opacity of a positional light at p_distance from the camera under its distance fade (1 when disabled).
+	_FORCE_INLINE_ float light_get_distance_fade(RID p_light, float p_distance) {
+		const Light *light = light_owner.get_or_null(p_light);
+		return light->distance_fade ? distance_fade_factor(p_distance, light->distance_fade_begin, light->distance_fade_length) : 1.0f;
+	}
+
+	// Whether the rasterizer draws this light's shadow (shadow maps, ray query shadows, GI).
 	virtual bool light_has_shadow(RID p_light) const override {
 		const Light *light = light_owner.get_or_null(p_light);
-		ERR_FAIL_NULL_V(light, RSE::LIGHT_DIRECTIONAL);
+		ERR_FAIL_NULL_V(light, false);
 
-		return light->shadow;
+		return light->has_shadow_in(RSE::SHADOW_RENDERER_RASTERIZER);
+	}
+
+	// Path-traced shadow strength at p_distance from the camera: shadow opacity times the shadow distance fade, 0 when the path tracer draws no shadow.
+	_FORCE_INLINE_ float light_get_path_traced_shadow_opacity(RID p_light, float p_distance) const {
+		const Light *light = light_owner.get_or_null(p_light);
+		ERR_FAIL_NULL_V(light, 0.0f);
+
+		if (!light->has_shadow_in(RSE::SHADOW_RENDERER_PATH_TRACER)) {
+			return 0.0f;
+		}
+		const float fade = light->distance_fade ? distance_fade_factor(p_distance, light->distance_fade_shadow, light->distance_fade_length) : 1.0f;
+		return light->param[RSE::LIGHT_PARAM_SHADOW_OPACITY] * fade;
 	}
 
 	virtual bool light_has_projector(RID p_light) const override {
@@ -644,7 +691,7 @@ public:
 		const Light *light = light_owner.get_or_null(light_instance->light);
 		ERR_FAIL_NULL_V(light, false);
 
-		if (!light->shadow) {
+		if (!light->has_shadow_in(RSE::SHADOW_RENDERER_RASTERIZER)) {
 			return false;
 		}
 
@@ -835,6 +882,9 @@ public:
 	void free_light_data();
 	void set_max_lights(const uint32_t p_max_lights);
 	RID get_omni_light_buffer() { return omni_light_buffer; }
+	// How many omni and spot lights the buffers hold for the render that was set up last (see update_light_buffers).
+	uint32_t get_omni_light_count() const { return omni_light_count; }
+	uint32_t get_spot_light_count() const { return spot_light_count; }
 	RID get_spot_light_buffer() { return spot_light_buffer; }
 	RID get_area_light_buffer() { return area_light_buffer; }
 	RID get_directional_light_buffer() { return directional_light_buffer; }
@@ -1206,6 +1256,7 @@ public:
 	/* PIPELINE HINTS */
 
 	bool get_shadow_cubemaps_used() const;
+	bool get_reflection_probes_used() const;
 	bool get_shadow_dual_paraboloid_used() const;
 };
 

@@ -27,6 +27,7 @@ namespace UnityEngine
             {
                 if (part.StartsWith("find=")) Find(tree.Root, part.Substring(5), sb);
                 else if (part.StartsWith("static=")) StaticValue(part.Substring(7), sb);
+                else if (part.StartsWith("uidump=")) UiDump(tree.Root, part.Substring(7), sb);
                 else if (part.StartsWith("sort=")) Sorting(tree.CurrentScene, part.Substring(5), sb);
             }
             if (setting.Contains("tags")) Tags(tree.Root, sb);
@@ -148,6 +149,35 @@ namespace UnityEngine
                 string pos = n is Godot.Node2D n2 ? n2.GlobalPosition.ToString() : "";
                 sb.AppendLine($"sort {n.GetPath()} ({n.GetClass()}) layer='{ci.Get("sorting_layer")}' order={ci.Get("order_in_layer")} z={ci.ZIndex} zrel={ci.ZAsRelative} ysort={(n is Godot.Node2D ? ((Godot.Node2D)n).YSortEnabled.ToString() : "")} pos={pos} visible={ci.IsVisibleInTree()}");
                 if (++shown >= 80) { sb.AppendLine("sort: more than 80, list cut"); break; }
+            }
+        }
+
+        // uidump=Text: every element of the UI document whose uxml path or object name contains Text, with class, USS classes, rectangle,
+        // visibility, opacity and the length of its text, to see whether the tree has size, text and is shown.
+        static void UiDump(Godot.Node root, string part, StringBuilder sb)
+        {
+            foreach (var n in All(root))
+            {
+                if (n.GetClass() != "UIDocument") continue;
+                var vta = n.Get("visual_tree_asset").AsGodotObject() as Godot.Resource;
+                string uxml = vta?.ResourcePath ?? "";
+                if (uxml.IndexOf(part, StringComparison.OrdinalIgnoreCase) < 0 && n.GetPath().ToString().IndexOf(part, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                sb.AppendLine($"uidump {n.GetPath()} uxml={uxml}");
+                int lines = 0;
+                void Walk(Godot.Node e, int depth)
+                {
+                    if (lines++ > 150) return;
+                    if (e is Godot.Control c)
+                    {
+                        string classes = "";
+                        try { var cl = c.Call("get_classes"); classes = string.Join(" ", cl.AsGodotArray().Select(v => v.ToString())); } catch { }
+                        object text = c.Get("text").VariantType == Godot.Variant.Type.String ? c.Get("text").AsString().Length : (object)"-";
+                        sb.AppendLine($"{new string(' ', depth * 2)}el {c.Name} ({c.GetClass()}) .{classes} pos={c.Position} size={c.Size} visible={c.Visible} shown={c.IsVisibleInTree()} opacity={c.Modulate.A:0.##} textLen={text}");
+                    }
+                    foreach (var ch in e.GetChildren()) Walk(ch, depth + 1);
+                }
+                foreach (var ch in n.GetChildren()) Walk(ch, 1);
+                if (lines > 150) sb.AppendLine("uidump: more than 150 elements, list cut");
             }
         }
 

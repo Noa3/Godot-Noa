@@ -53,7 +53,15 @@ namespace UnityEngine
             AdditiveRoots.RemoveAll(r => !Godot.GodotObject.IsInstanceValid(r));
             foreach (var r in AdditiveRoots.ToArray()) if (r != main) yield return r;
             foreach (var c in Tree.Root.GetChildren())
-                if (c != main && !AdditiveRoots.Contains(c) && GameObject.IsGameObjectNode(c)) yield return c;
+            {
+                if (c == main || AdditiveRoots.Contains(c)) continue;
+                if (GameObject.IsGameObjectNode(c)) { yield return c; continue; }
+                // A scene root that stays below the tree root after a scene change (it holds objects that survive the load) and
+                // any other plain node with objects below it: Unity still finds those objects.
+                bool holds = !string.IsNullOrEmpty(c.SceneFilePath);
+                if (!holds) foreach (var ch in c.GetChildren()) if (GameObject.IsGameObjectNode(ch)) { holds = true; break; }
+                if (holds && !(c is UnityBehaviourHost)) yield return c;
+            }
         }
 
         internal static void AddToScene(Godot.Node n) { if (Tree?.CurrentScene != null) Tree.CurrentScene.AddChild(n); else pendingAdds.Add(n); }

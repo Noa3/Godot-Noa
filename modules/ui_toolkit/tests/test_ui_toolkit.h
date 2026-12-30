@@ -505,6 +505,22 @@ TEST_CASE("[UIToolkit][SceneTree] ListView survives its children being freed") {
 	memdelete(root);
 }
 
+TEST_CASE("[UIToolkit][SceneTree] UIDocument emits rebuilt for every new tree") {
+	Ref<VisualTreeAsset> asset;
+	asset.instantiate();
+	REQUIRE(asset->parse(R"(<ui:UXML xmlns:ui="UnityEngine.UIElements"><ui:Label name="hello" text="Hi" /></ui:UXML>)") == OK);
+	UIDocument *doc = memnew(UIDocument);
+	doc->set_visual_tree_asset(asset);
+	SceneTree::get_singleton()->get_root()->add_child(doc);
+	SIGNAL_WATCH(doc, "rebuilt");
+	doc->rebuild();
+	Array expected;
+	expected.push_back(Array());
+	SIGNAL_CHECK("rebuilt", expected);
+	SIGNAL_UNWATCH(doc, "rebuilt");
+	memdelete(doc);
+}
+
 TEST_CASE("[UIToolkit][SceneTree] UIDocument survives a script freeing its root element") {
 	Ref<VisualTreeAsset> asset;
 	asset.instantiate();

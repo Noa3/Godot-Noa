@@ -76,7 +76,7 @@ static const char *STASH_META = "_unity_2d";
 
 bool Unity2DConverter::is_2d_component(const UnityYAML::Document &p_component) {
 	const String &t = p_component.type_name;
-	return t == "Animator" || t == "SpriteRenderer" || t == "Tilemap" || t == "TilemapRenderer" || t == "TilemapCollider2D" || t == "Grid" || UnityPhysicsConverter::is_joint_2d(t) || UnityPhysicsConverter::is_handled_2d_class(p_component.class_id);
+	return t == "Animator" || t == "SortingGroup" || t == "SpriteRenderer" || t == "Tilemap" || t == "TilemapRenderer" || t == "TilemapCollider2D" || t == "Grid" || UnityPhysicsConverter::is_joint_2d(t) || UnityPhysicsConverter::is_handled_2d_class(p_component.class_id);
 }
 
 void Unity2DConverter::stash(Node3D *p_node, const UnityYAML::Document &p_component, int p_layer) {
@@ -96,7 +96,8 @@ bool Unity2DConverter::has_2d(const Node *p_root) {
 		// An Animator alone does not make a scene 2D.
 		Array list = p_root->get_meta(STASH_META);
 		for (int i = 0; i < list.size(); i++) {
-			if (String(Dictionary(list[i]).get("type_name", "")) != "Animator") {
+			const String type_name = Dictionary(list[i]).get("type_name", "");
+			if (type_name != "Animator" && type_name != "SortingGroup") {
 				return true;
 			}
 		}
@@ -294,6 +295,10 @@ struct Ctx {
 	int point_lights = 0;
 	bool has_camera = false;
 	bool linear_color_space = false;
+	// A Sorting Group on an ancestor: its sprites are drawn as one unit on the group's layer and order, their own values are ignored.
+	bool group_active = false;
+	int64_t group_layer = 0;
+	int group_order = 0;
 	HashMap<int64_t, Node2D *> bodies; // Rigidbody2D component file id to the body node.
 	struct PendingJoint {
 		UnityPhysicsConverter::Joint2DInfo info;
@@ -328,8 +333,13 @@ UnityYAML::Document _doc_from(const Dictionary &p_stash) {
 }
 
 void _apply_sorting(Ctx &p_ctx, CanvasItem *p_item, const Dictionary &p_renderer) {
-	const int64_t id = UnityYAML::to_int(p_renderer.get("m_SortingLayerID", 0));
-	const int order = (int)UnityYAML::to_int(p_renderer.get("m_SortingOrder", 0));
+	// Scene files store the ID as a signed 32 bit number, the TagManager lists the same value as unsigned.
+	int64_t id = UnityYAML::to_int(p_renderer.get("m_SortingLayerID", 0)) & 0xFFFFFFFFLL;
+	int order = (int)UnityYAML::to_int(p_renderer.get("m_SortingOrder", 0));
+	if (p_ctx.group_active) {
+		id = p_ctx.group_layer;
+		order = p_ctx.group_order;
+	}
 	const String *name = p_ctx.layers.getptr(id);
 	if (name) {
 		p_item->set_sorting_layer(StringName(*name));
@@ -982,6 +992,7 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	const UnityYAML::Document *tm_renderer = nullptr;
 	const UnityYAML::Document *tm_collider = nullptr;
 	const UnityYAML::Document *animator = nullptr;
+	const UnityYAML::Document *sorting_group = nullptr;
 	bool composite = false;
 	Vector<const UnityYAML::Document *> sprites;
 	Vector<const UnityYAML::Document *> light_docs;
@@ -1010,6 +1021,8 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 			sprites.push_back(d);
 		} else if (d->type_name == "Animator") {
 			animator = d;
+		} else if (d->type_name == "SortingGroup") {
+			sorting_group = d;
 		} else if (const UnityPackageScripts::Entry *known = package_script_of_doc(*d)) {
 			if (String(known->name) == "Light2D") {
 				light_docs.push_back(d);
@@ -1018,6 +1031,26 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 			}
 		}
 	}
+	// RAII: the group applies to this object and everything below it.
+	struct GroupScope {
+		Ctx &ctx;
+		bool saved_active;
+		int64_t saved_layer;
+		int saved_order;
+		GroupScope(Ctx &p_ctx, const UnityYAML::Document *p_group) :
+				ctx(p_ctx), saved_active(p_ctx.group_active), saved_layer(p_ctx.group_layer), saved_order(p_ctx.group_order) {
+			if (p_group) {
+				ctx.group_active = true;
+				ctx.group_layer = UnityYAML::to_int(p_group->data.get("m_SortingLayerID", 0)) & 0xFFFFFFFFLL;
+				ctx.group_order = (int)UnityYAML::to_int(p_group->data.get("m_SortingOrder", 0));
+			}
+		}
+		~GroupScope() {
+			ctx.group_active = saved_active;
+			ctx.group_layer = saved_layer;
+			ctx.group_order = saved_order;
+		}
+	} group_scope(p_ctx, sorting_group);
 	if (grid) {
 		Vector3 cs = UnityYAML::to_vector3(grid->data.get("m_CellSize", Variant()), Vector3(1, 1, 1));
 		p_grid_cell = Vector2(cs.x, cs.y);
@@ -1199,7 +1232,9 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 	ctx.host = p_host;
 	ctx.physics = &physics;
 	if (!test_sorting_layers.is_empty()) {
-		ctx.layers = test_sorting_layers;
+		for (const KeyValue<int64_t, String> &kv : test_sorting_layers) {
+			ctx.layers[kv.key & 0xFFFFFFFFLL] = kv.value;
+		}
 	} else {
 		Vector<UnityYAML::Document> docs;
 		if (UnityYAML::parse_file("res://ProjectSettings/TagManager.asset", docs) == OK) {
@@ -1208,7 +1243,7 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 				for (int i = 0; i < list.size(); i++) {
 					if (list[i].get_type() == Variant::DICTIONARY) {
 						Dictionary l = list[i];
-						ctx.layers[UnityYAML::to_int(l.get("uniqueID", 0))] = l.get("name", "");
+						ctx.layers[UnityYAML::to_int(l.get("uniqueID", 0)) & 0xFFFFFFFFLL] = l.get("name", "");
 					}
 				}
 			}

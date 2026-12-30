@@ -1519,6 +1519,19 @@ bool UnitySceneConverter::_find_object(int64_t p_id, Node3D *&r_node, String &r_
 				return true;
 			}
 		}
+		// An object of a prefab that is nested in a prefab this file is a variant of is named by the id of the object in the
+		// nested prefab combined (XOR) with the id of the nested prefab instance.
+		for (const KeyValue<int64_t, UnitySceneConverter *> &kv : instances) {
+			if (!kv.value || kv.value == this) {
+				continue;
+			}
+			const int64_t mixed = p_id ^ kv.key;
+			for (const int64_t candidate : { mixed, int64_t(mixed & 0x7FFFFFFFFFFFFFFFLL) }) {
+				if (candidate != 0 && candidate != p_id && kv.value->_find_object(candidate, r_node, r_type, r_component_id)) {
+					return true;
+				}
+			}
+		}
 	}
 	return false;
 }

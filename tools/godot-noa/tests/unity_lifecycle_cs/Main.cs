@@ -208,8 +208,18 @@ public partial class Main : Node3D
             foreach (var b in UnityEngine.UnityRuntime.AllBehaviours())
                 if (b is global::Cinemachine.CinemachineConfiner2D conf) { conf.BoundingShape2D = c; conf.InvalidateCache(); }
         }
+        else if (f == 37)
+        {
+            // A scene root that stays below the tree root (it holds objects that survive a scene load) is still searched.
+            var stranded = new Node2D { Name = "StrandedScene" };
+            GetTree().Root.AddChild(stranded);
+            Spawn(stranded, "StrandedObject", "Normal");
+        }
         else if (f == 40)
+        {
+            Check("find: objects below a scene root that stays under the tree root are found by name and by type", UnityEngine.GameObject.Find("StrandedObject") != null && UnityEngine.Object.FindObjectsOfType<Normal>().Length >= 1 && UnityEngine.GameObject.Find("StrandedObject").GetComponent<Normal>() != null);
             Check("cinemachine: a composite shape assigned at run time confines to the union of its boxes", cineCam.GlobalPosition.X > 20f && cineCam.GlobalPosition.X < 26f);
+        }
     }
 
     void ExtraPhase()

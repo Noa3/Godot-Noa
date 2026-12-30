@@ -809,7 +809,7 @@ TEST_CASE("[SceneTree][Unity2D] A prefab instance that overrides the layer chang
 	UnityProject::test_paths.clear();
 }
 
-TEST_CASE("[SceneTree][Unity2D] A sprite that is visible only inside a Sprite Mask is hidden") {
+TEST_CASE("[SceneTree][Unity2D] Sprite Masks: masked sprites get a shader, the mask is a hidden sprite with its settings") {
 	prepare_sprite_sheet();
 	write_text("user://unity2d_test/Mask.unity",
 			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
@@ -818,18 +818,35 @@ TEST_CASE("[SceneTree][Unity2D] A sprite that is visible only inside a Sprite Ma
 					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_MaskInteraction: 1\n" +
 					go_doc(20, "Outside", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
 					transform_doc(21, 20, "{x: 1, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
-					"--- !u!212 &22\nSpriteRenderer:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_MaskInteraction: 2\n");
+					"--- !u!212 &22\nSpriteRenderer:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_MaskInteraction: 2\n" +
+					go_doc(30, "Window", "  - component: {fileID: 31}\n  - component: {fileID: 32}\n") +
+					transform_doc(31, 30, "{x: 2, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!331 &32\nSpriteMask:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_AlphaCutoff: 0.4\n");
 	Vector<String> warnings;
 	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Mask.unity", warnings);
 	REQUIRE(root != nullptr);
 	Sprite2D *inside = Object::cast_to<Sprite2D>(root->find_child("Sprite", true, false));
 	REQUIRE(inside != nullptr);
-	CHECK_FALSE(inside->is_visible());
+	CHECK(inside->is_visible());
+	Ref<ShaderMaterial> inside_mat = inside->get_material();
+	REQUIRE(inside_mat.is_valid());
+	CHECK(inside_mat->get_shader()->get_code().contains("COLOR.a *= inside;"));
+	CHECK((int)inside->get_meta("unity_mask_interaction") == 1);
+	Node *window_go = root->find_child("Window", true, false);
+	REQUIRE(window_go != nullptr);
+	Sprite2D *mask = Object::cast_to<Sprite2D>(window_go->find_child("Sprite Mask", true, false));
+	REQUIRE(mask != nullptr);
+	CHECK_FALSE(mask->is_visible());
+	CHECK(mask->has_meta("unity_sprite_mask"));
+	CHECK((double)Dictionary(mask->get_meta("unity_sprite_mask"))["alpha_cutoff"] == doctest::Approx(0.4));
 	Node *outside_go = root->find_child("Outside", true, false);
 	REQUIRE(outside_go != nullptr);
 	Sprite2D *outside = Object::cast_to<Sprite2D>(outside_go->find_child("Sprite", true, false));
 	REQUIRE(outside != nullptr);
 	CHECK(outside->is_visible());
+	Ref<ShaderMaterial> outside_mat = outside->get_material();
+	REQUIRE(outside_mat.is_valid());
+	CHECK(outside_mat->get_shader()->get_code().contains("1.0 - inside"));
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 }

@@ -69,6 +69,8 @@
 #include "scene/resources/canvas_item_material.h"
 #include "scene/resources/gradient_texture.h"
 #include "scene/resources/image_texture.h"
+#include "scene/resources/material.h"
+#include "scene/resources/shader.h"
 
 HashMap<String, String> Unity2DConverter::test_guid_paths;
 HashMap<String, Ref<Texture2D>> Unity2DConverter::test_textures;
@@ -79,7 +81,7 @@ static const char *STASH_META = "_unity_2d";
 
 bool Unity2DConverter::is_2d_component(const UnityYAML::Document &p_component) {
 	const String &t = p_component.type_name;
-	return t == "Animator" || t == "SortingGroup" || t == "SpriteRenderer" || t == "Tilemap" || t == "TilemapRenderer" || t == "TilemapCollider2D" || t == "Grid" || UnityPhysicsConverter::is_joint_2d(t) || UnityPhysicsConverter::is_handled_2d_class(p_component.class_id);
+	return t == "Animator" || t == "SortingGroup" || t == "SpriteRenderer" || t == "SpriteMask" || t == "Tilemap" || t == "TilemapRenderer" || t == "TilemapCollider2D" || t == "Grid" || UnityPhysicsConverter::is_joint_2d(t) || UnityPhysicsConverter::is_handled_2d_class(p_component.class_id);
 }
 
 void Unity2DConverter::stash(Node3D *p_node, const UnityYAML::Document &p_component, int p_layer) {
@@ -431,18 +433,52 @@ void _apply_unlit(CanvasItem *p_item, const Dictionary &p_renderer) {
 	}
 }
 
-// A sprite that is only visible inside a Sprite Mask (m_MaskInteraction 1) is not drawn: Sprite Masks are not converted, so there is
-// nothing that could show it. Sprites drawn outside masks (2) are drawn everywhere.
-void _apply_mask_interaction(CanvasItem *p_item, const Dictionary &p_data) {
+// A sprite that is visible only inside (1) or only outside (2) of Sprite Masks gets a shader that reads the picture of the
+// masks, which the C# layer draws (UnitySpriteMasks). Without that layer inside-sprites stay hidden and outside-sprites are drawn.
+void _apply_mask_interaction(CanvasItem *p_item, const Dictionary &p_data, bool p_unlit = false) {
 	const int interaction = (int)UnityYAML::to_int(p_data.get("m_MaskInteraction", 0), 0);
-	if (interaction == 1) {
-		p_item->set_visible(false);
-		p_item->set_meta("unity_mask_interaction", interaction);
-		UnityImportReport::count("component:SpriteRenderer visible only inside a Sprite Mask (hidden, masks are not converted)");
-	} else if (interaction == 2) {
-		p_item->set_meta("unity_mask_interaction", interaction);
-		UnityImportReport::count("component:SpriteRenderer visible outside Sprite Masks (drawn everywhere, masks are not converted)");
+	if (interaction != 1 && interaction != 2) {
+		return;
 	}
+	Ref<Shader> shader;
+	shader.instantiate();
+	String code = "shader_type canvas_item;\n";
+	if (p_unlit) {
+		code += "render_mode unshaded;\n";
+	}
+	code += "uniform sampler2D mask_tex : filter_nearest;\nuniform bool mask_ready = false;\nuniform float cutoff = 0.2;\n";
+	code += "void fragment() {\n\tfloat inside = mask_ready ? step(cutoff, texture(mask_tex, SCREEN_UV).a) : 0.0;\n";
+	code += interaction == 1 ? "\tCOLOR.a *= inside;\n}\n" : "\tCOLOR.a *= 1.0 - inside;\n}\n";
+	shader->set_code(code);
+	Ref<ShaderMaterial> mat;
+	mat.instantiate();
+	mat->set_shader(shader);
+	p_item->set_material(mat);
+	p_item->set_meta("unity_mask_interaction", interaction);
+	UnityImportReport::count(interaction == 1 ? "converted:SpriteRenderer visible inside Sprite Masks (shader)" : "converted:SpriteRenderer visible outside Sprite Masks (shader)");
+}
+
+// A Sprite Mask: a hidden sprite whose picture the C# layer draws into the mask view. Custom ranges are not converted.
+CanvasItem *_make_sprite_mask(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
+	Unity2DConverter::SpriteInfo si = Unity2DConverter::resolve_sprite(p_doc.data.get("m_Sprite", Variant()), p_ctx.host);
+	Sprite2D *sp = memnew(Sprite2D);
+	sp->set_name("Sprite Mask");
+	if (si.found) {
+		sp->set_texture(Unity2DConverter::sprite_texture(si));
+		sp->set_offset(Vector2((0.5 - si.pivot.x) * si.rect.size.x, (si.pivot.y - 0.5) * si.rect.size.y));
+		const real_t s = Unity2DConverter::PIXELS_PER_UNIT / si.pixels_per_unit;
+		sp->set_scale(Vector2(s, s));
+	}
+	sp->set_visible(false);
+	Dictionary info;
+	info["alpha_cutoff"] = UnityYAML::to_float(p_doc.data.get("m_AlphaCutoff", 0.2), 0.2);
+	info["enabled"] = UnityYAML::to_int(p_doc.data.get("m_Enabled", 1), 1) != 0;
+	sp->set_meta("unity_sprite_mask", info);
+	if (UnityYAML::to_int(p_doc.data.get("m_IsCustomRangeActive", 0), 0) != 0) {
+		UnityImportReport::count("component:SpriteMask custom range (ignored, the mask affects all sprites)");
+	}
+	UnityImportReport::count("converted:SpriteMask (drawn into a mask view at run time, needs the C# layer)");
+	return sp;
 }
 
 // Draw mode Sliced (1) and Tiled (2): a NinePatchRect of the size set on the SpriteRenderer.
@@ -475,7 +511,7 @@ CanvasItem *_make_nine_patch(Ctx &p_ctx, const UnityYAML::Document &p_doc, const
 	if (UnityYAML::to_int(p_doc.data.get("m_Enabled", 1), 1) == 0) {
 		np->set_visible(false);
 	}
-	_apply_mask_interaction(np, p_doc.data);
+	_apply_mask_interaction(np, p_doc.data, false);
 	_apply_sorting(p_ctx, np, p_doc.data);
 	_apply_unlit(np, p_doc.data);
 	return np;
@@ -505,9 +541,9 @@ CanvasItem *_make_sprite(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 	if (UnityYAML::to_int(p_doc.data.get("m_Enabled", 1), 1) == 0) {
 		sp->set_visible(false);
 	}
-	_apply_mask_interaction(sp, p_doc.data);
 	_apply_sorting(p_ctx, sp, p_doc.data);
 	_apply_unlit(sp, p_doc.data);
+	_apply_mask_interaction(sp, p_doc.data, sp->get_material().is_valid());
 	return sp;
 }
 
@@ -1079,6 +1115,7 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	const UnityYAML::Document *sorting_group = nullptr;
 	bool composite = false;
 	Vector<const UnityYAML::Document *> sprites;
+	Vector<const UnityYAML::Document *> sprite_masks;
 	Vector<const UnityYAML::Document *> light_docs;
 	Vector<const UnityYAML::Document *> caster_docs;
 	Vector<const UnityYAML::Document *> joint_docs;
@@ -1103,6 +1140,8 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 			tm_collider = d;
 		} else if (d->type_name == "SpriteRenderer") {
 			sprites.push_back(d);
+		} else if (d->type_name == "SpriteMask") {
+			sprite_masks.push_back(d);
 		} else if (d->type_name == "Animator") {
 			animator = d;
 		} else if (d->type_name == "SortingGroup") {
@@ -1291,6 +1330,9 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	}
 	for (const UnityYAML::Document *d : sprites) {
 		go->add_child(_make_sprite(p_ctx, *d), true);
+	}
+	for (const UnityYAML::Document *d : sprite_masks) {
+		go->add_child(_make_sprite_mask(p_ctx, *d), true);
 	}
 	for (const UnityYAML::Document *d : light_docs) {
 		Node2D *light = _make_light_2d(p_ctx, *d, String(p_node->get_name()));

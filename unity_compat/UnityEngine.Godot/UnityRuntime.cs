@@ -141,6 +141,7 @@ namespace UnityEngine
                     SyncTime(delta);
                     Input.InternalTick((float)delta);
                     UnityMouseMessages.Tick();
+                    UnitySpriteMasks.Tick();
                     UnityEngine.InputSystem.InputSystemRuntime.Tick();
                     // A pending object can be freed before the scene exists (scene changes while loading in a row).
                     pendingAdds.RemoveAll(p => !Godot.GodotObject.IsInstanceValid(p));

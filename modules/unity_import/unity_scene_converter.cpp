@@ -163,6 +163,8 @@ const char *runtime_component_name(int p_class) {
 			return "Canvas";
 		case 225:
 			return "CanvasGroup";
+		case 331:
+			return "SpriteMask";
 		default:
 			return nullptr;
 	}
@@ -182,6 +184,8 @@ String class_name_for(int p_class) {
 			return "SpriteRenderer";
 		case 223:
 			return "Canvas";
+		case 331:
+			return "SpriteMask";
 		case 224:
 			return "RectTransform";
 		case 222:

@@ -48,6 +48,7 @@ namespace UnityEngine
 
         static void OnNodeAdded(Godot.Node n)
         {
+            if (n.HasMeta("unity_sprite_mask") || n.HasMeta("unity_mask_interaction")) UnitySpriteMasks.Register(n);
             if (n.HasMeta("unity_ui") || n.HasMeta("unity_canvas_scaler") || (n is Godot.Control && n.HasMeta("unity_components"))) UnityUI.Wire(n);
             if (!n.HasMeta("unity_components") || n.HasMeta("_unity_scripts_done")) return;
             n.SetMeta("_unity_scripts_done", true);

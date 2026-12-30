@@ -14,6 +14,7 @@ namespace UnityEngine
         {
             public bool pulled;
             public string signature = "";
+            public bool failed;
         }
 
         static readonly List<WeakReference<UniversalAdditionalCameraData>> tracked = new List<WeakReference<UniversalAdditionalCameraData>>();
@@ -81,6 +82,16 @@ namespace UnityEngine
 
         internal static void Tick()
         {
+            if (UnityTrace.CameraStack && Time.frameCount % 600 == 1)
+            {
+                // A heartbeat: how many camera data objects exist and what each one holds, so a missing line below can be told from a bridge that never ran.
+                UnityTrace.Log($"camera stack bridge running: {tracked.Count} camera data object(s)");
+                foreach (var w in tracked)
+                    if (w.TryGetTarget(out var td))
+                    {
+                        try { var tn = NodeOf(td.gameObject?.GetComponent<Camera>()); UnityTrace.Log($"  data at {(tn != null ? tn.GetPath().ToString() : "(no engine camera)")}: {td.renderType}, list {td.cameraStack.Count}, inside tree {(tn != null && tn.IsInsideTree())}"); } catch (Exception) { }
+                    }
+            }
             for (int i = tracked.Count - 1; i >= 0; i--)
             {
                 if (!tracked[i].TryGetTarget(out var d)) { tracked.RemoveAt(i); continue; }
@@ -94,7 +105,13 @@ namespace UnityEngine
                 catch (Exception) { continue; }
                 if (node == null || !Godot.GodotObject.IsInstanceValid(node) || !node.IsInsideTree()) continue;
                 if (d.renderType != CameraRenderType.Base) continue;
-                Sync(d, baseCam, node);
+                try { Sync(d, baseCam, node); }
+                catch (Exception e)
+                {
+                    // One broken stack must not stop the others; reported once per data object.
+                    var st = states.GetOrCreateValue(d);
+                    if (!st.failed) { st.failed = true; Godot.GD.PushError("CameraStack bridge: " + e.GetType().Name + ": " + e.Message); }
+                }
             }
         }
 
@@ -128,9 +145,14 @@ namespace UnityEngine
             foreach (var c in d.cameraStack)
             {
                 var n = NodeOf(c);
-                if (n == null || !n.IsInsideTree() || !c.enabled || n == node) continue;
+                if (n == null || !n.IsInsideTree() || !c.enabled || n == node)
+                {
+                    if (UnityTrace.CameraStack) UnityTrace.Log($"camera stack of {node.GetPath()}: entry left out ({(n == null ? "its object is gone" : !n.IsInsideTree() ? "not in the tree" : !c.enabled ? "component disabled" : "it is the base camera itself")}) {(n != null ? n.GetPath().ToString() : "")}");
+                    continue;
+                }
                 wanted.Add(c);
             }
+            if (UnityTrace.CameraStack) UnityTrace.Log($"camera stack of {node.GetPath()} ({node.GetClass()}): list has {d.cameraStack.Count}, {wanted.Count} usable; engine node {(FindStack(node) != null ? "exists" : "missing")}; classes CameraStack/CameraOverlay {(Godot.ClassDB.ClassExists("CameraStack") ? "present" : "NOT IN THIS BUILD")}/{(Godot.ClassDB.ClassExists("CameraOverlay") ? "present" : "NOT IN THIS BUILD")}");
             if (wanted.Count == 0)
             {
                 if (stack != null)
@@ -142,6 +164,7 @@ namespace UnityEngine
             }
             if (stack == null)
             {
+                if (!Godot.ClassDB.ClassExists("CameraStack")) { if (!state.failed) { state.failed = true; Godot.GD.PushWarning("Camera stack: this GodotN build has no camera_stack module, so overlay cameras are not drawn."); } return; }
                 stack = (Godot.Node)Godot.ClassDB.Instantiate("CameraStack").Obj;
                 stack.Name = "CameraStack";
                 stack.SetMeta("unity_stack_runtime", true);
@@ -162,7 +185,16 @@ namespace UnityEngine
                 list.Add(ov);
             }
             stack.Set("overlays", list);
+            if (UnityTrace.CameraStack)
+                foreach (var c in wanted) { var cn = NodeOf(c); UnityTrace.Log($"camera stack of {node.GetPath()}: overlay {cn.GetPath()} ({cn.GetClass()}), cull mask {c.cullingMask}, canvases {(layers_count(stack, cn))}"); }
             if (!(node is Godot.Camera3D)) stack.Set("base_canvas_cull_mask", (long)(uint)baseCam.cullingMask);
+        }
+
+        static int layers_count(Godot.Node stack, Godot.Node cameraNode)
+        {
+            var res = new Godot.Collections.Array();
+            CollectCanvasLayers(UnityRuntime.Tree.Root, CameraFileId(cameraNode), stack, res);
+            return res.Count;
         }
 
         // Changes whenever the list or something an overlay entry is built from changes.

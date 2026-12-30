@@ -166,6 +166,66 @@ public partial class Main : Node
         await Frames();
     }
 
+
+    // The arrangement of a real project (structure only): a 3D orthographic overlay camera on a persistent object, a canvas bound to it
+    // (meta unity_canvas_camera) with UI parts, a 2D base camera that is replaced with every scene, and a script that finds the overlay
+    // by name, adds it to the stack of the current main camera and restores it after a scene change.
+    async Task LactoShape()
+    {
+        const string k = "mixed ";
+        var global = new Node3D { Name = "GlobalGameObjects" };
+        global.SetMeta("unity_go", true);
+        AddChild(global);
+        var lacto = new Camera3D { Name = "Lacto Camera", Projection = Camera3D.ProjectionType.Orthogonal, Size = 10, Near = 1, Far = 30, CullMask = 32, Current = false, Position = new Vector3(0, 0, 200) };
+        lacto.SetMeta("unity_go", true);
+        lacto.SetMeta("unity_camera", new Godot.Collections.Dictionary { { "overlay", true }, { "clear_depth", false }, { "render_shadows", true }, { "culling_mask", 32 }, { "file_id", 4242L } });
+        global.AddChild(lacto);
+        var canvas = new CanvasLayer { Name = "Portrait Canvas", Layer = 100 };
+        canvas.SetMeta("unity_canvas_camera", 4242L);
+        global.AddChild(canvas);
+        for (int i = 0; i < 5; i++) canvas.AddChild(new ColorRect { Name = "Face " + i, Size = new Vector2(20, 20) });
+        UnityEngine.GameObject.DontDestroyOnLoad(UnityEngine.GameObject.FromNode(global));
+        await Frames(3);
+
+        // Scene A: 2D main camera, the script adds the overlay by name.
+        var sceneA = new Node { Name = "mixed scene A" };
+        AddChild(sceneA);
+        var baseA = MakeCamera(sceneA, "Main Camera", false, false);
+        ((Camera2D)baseA).Zoom = new Vector2(1, 1);
+        var found = UnityEngine.GameObject.Find("Lacto Camera");
+        Check(k + "the script finds the overlay camera by name", found != null && found.GetComponent<UnityEngine.Camera>() != null);
+        var cam = found?.GetComponent<UnityEngine.Camera>();
+        var dataA = baseA == null ? null : DataOf(baseA);
+        dataA.cameraStack.Add(cam);
+        await Frames(4);
+        var stackA = StackOf(baseA);
+        Check(k + "adding the 3D overlay to the 2D base creates the CameraStack node", stackA != null && Count(stackA) == 1);
+        if (stackA != null && Count(stackA) == 1)
+        {
+            var ov = stackA.Get("overlays").AsGodotArray()[0].As<Resource>();
+            var layers = ov.Get("canvas_layers").AsGodotArray();
+            Check(k + "the canvas of the camera is handed to the overlay", layers.Count == 1 && stackA.GetNodeOrNull(layers[0].AsNodePath()) == canvas);
+            Check(k + "the overlay is active", stackA.Call("is_overlay_active", 0).AsBool());
+            Check(k + "the canvas is drawn by the overlay viewport, not by the base", canvas.CustomViewport != null && canvas.CustomViewport != GetViewport());
+        }
+
+        // Scene change: the script keeps its list, the new main camera gets the overlay again.
+        dataA.cameraStack.Remove(cam);
+        RemoveChild(sceneA);
+        sceneA.QueueFree();
+        await Frames(3);
+        Check(k + "after the scene is gone the canvas is back on the main view", canvas.CustomViewport == null || canvas.CustomViewport == GetViewport() || !IsInstanceValid(canvas.CustomViewport));
+        var sceneB = new Node { Name = "mixed scene B" };
+        AddChild(sceneB);
+        var baseB = MakeCamera(sceneB, "Main Camera", false, false);
+        DataOf(baseB).cameraStack.Add(UnityEngine.GameObject.Find("Lacto Camera").GetComponent<UnityEngine.Camera>());
+        await Frames(4);
+        Check(k + "scene B: the overlay is in the new stack", StackOf(baseB) != null && Count(StackOf(baseB)) == 1);
+        sceneB.QueueFree();
+        global.QueueFree();
+        await Frames(3);
+    }
+
     public override async void _Ready()
     {
         UnityEngine.UnityRuntime.EnsureStarted(GetTree());
@@ -178,6 +238,7 @@ public partial class Main : Node
             await ImporterStack(is3d);
             await SceneChange(is3d);
         }
+        await LactoShape();
         GD.Print("DONE");
         GetTree().Quit();
     }

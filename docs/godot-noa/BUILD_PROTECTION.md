@@ -30,21 +30,7 @@ Limits:
 
 Old presets with a plain-text key are migrated automatically at the next save.
 
-## Step 3: tamper detection for the PCK
-
-The same marker principle as Step 1, but for a 32-byte SHA-256 instead of the key: `core/io/pck_integrity_markers.h` defines its own markers, and `core/core_builders.py` places a zero-filled 32-byte field (`pck_integrity_hash`) between them at build time.
-
-At export (new export option `binary_format/auto_detect_tamper`, default: **off**), `EditorExportPlatformPC::_patch_pck_integrity_hash()` computes the SHA-256 of the already written `.pck` file and writes it into this marker block of the exported binary.
-
-At game start, `ProjectSettings::_load_resource_pack()` (`core/config/project_settings.cpp`) checks this hash against the actually loaded `.pck`, but only if the field is not zero-filled. For every other build (the normal case) this is a single comparison with 32 zero bytes, otherwise nothing happens. If the hash does not match, the engine reports it clearly and exits at once (`exit()`, since this happens very early in start-up, before most engine systems exist; harmless "Pages in use" messages from PagedAllocator can appear because the normal clean-up path is skipped; the game itself does not start in this case, which is intended).
-
-Limits:
-- Only a **separate** `.pck` file next to the executable (`binary_format/embed_pck=false`, the default). With an embedded PCK (`embed_pck=true`) **nothing** is checked or patched (the hash would have to exclude its own location in the same file, which this first version does not do), with a warning in the export log.
-- This is tamper **detection**, not prevention: whoever also recomputes and patches the hash gets past it. Never call it uncrackable.
-- Not suitable for projects that deliver content later by replacing the `.pck` file (own DLC/patches directly through the main PCK): the game would reject the new file as tampered. Godot's own PCK loading (`ProjectSettings.load_resource_pack()`, for example for weekly updates or content loaded on demand) is **not** affected: only the main `.pck` loaded automatically at start is checked; an additional pack loaded later by script is never hashed or checked.
-- It stops only casual changes to the `.pck` file. Anyone prepared to patch the executable itself can change the expected hash there as well.
-
-## Step 4: rename local names
+## Step 3: rename local names
 
 New export option `gdscript/obfuscate_local_names` (default: **off**), implemented in `modules/gdscript/editor/gdscript_identifier_obfuscator.h/.cpp` and hooked into `GDScriptExportPlugin::_export_file()` (`modules/gdscript/register_types.cpp`), before tokenising/writing the export file, for all three script export modes (text, binary tokens, compressed binary tokens).
 
@@ -62,6 +48,20 @@ Renaming method names with a leading underscore would be different: method names
 
 **Decision (2026-12-28): not built.** The gain (obscuring a few underscore names) is out of proportion to the risk of a game that silently breaks at run time. This section stays as the rationale so nobody starts it again without this background.
 
+## Step 4: tamper detection for the PCK
+
+The same marker principle as Step 1, but for a 32-byte SHA-256 instead of the key: `core/io/pck_integrity_markers.h` defines its own markers, and `core/core_builders.py` places a zero-filled 32-byte field (`pck_integrity_hash`) between them at build time.
+
+At export (new export option `binary_format/auto_detect_tamper`, default: **off**), `EditorExportPlatformPC::_patch_pck_integrity_hash()` computes the SHA-256 of the already written `.pck` file and writes it into this marker block of the exported binary.
+
+At game start, `ProjectSettings::_load_resource_pack()` (`core/config/project_settings.cpp`) checks this hash against the actually loaded `.pck`, but only if the field is not zero-filled. For every other build (the normal case) this is a single comparison with 32 zero bytes, otherwise nothing happens. If the hash does not match, the engine reports it clearly and exits at once (`exit()`, since this happens very early in start-up, before most engine systems exist; harmless "Pages in use" messages from PagedAllocator can appear because the normal clean-up path is skipped; the game itself does not start in this case, which is intended).
+
+Limits:
+- Only a **separate** `.pck` file next to the executable (`binary_format/embed_pck=false`, the default). With an embedded PCK (`embed_pck=true`) **nothing** is checked or patched (the hash would have to exclude its own location in the same file, which this first version does not do), with a warning in the export log.
+- This is tamper **detection**, not prevention: whoever also recomputes and patches the hash gets past it. Never call it uncrackable.
+- Not suitable for projects that deliver content later by replacing the `.pck` file (own DLC/patches directly through the main PCK): the game would reject the new file as tampered. Godot's own PCK loading (`ProjectSettings.load_resource_pack()`, for example for weekly updates or content loaded on demand) is **not** affected: only the main `.pck` loaded automatically at start is checked; an additional pack loaded later by script is never hashed or checked.
+- It stops only casual changes to the `.pck` file. Anyone prepared to patch the executable itself can change the expected hash there as well.
+
 ## Step 5: strip symbols from Rust/C++ extensions
 
 This concerns the developer's **own** native GDExtension libraries (Rust or C++, referenced through a `.gdextension` file), not the engine binary itself (the existing option `debug/export_debug_symbols` covers that, unchanged).
@@ -74,7 +74,7 @@ Flow per library found, when the option is on:
 3. `strip --strip-debug --strip-unneeded` on the copy. Plain `strip` on a shared library does **not** remove the dynamic symbol table (the public ABI, including the GDExtension entry point), only local symbols and debug information.
 4. `objcopy --add-gnu-debuglink` links the stripped file to its debug file (for `gdb`/`addr2line` with a later crash report).
 5. **A probe instead of an assumption:** the `entry_symbol` named in the `.gdextension` file is searched again with `nm -D` in the stripped copy (exact symbol name, not just a substring). If it is missing, the stripped copy is discarded and the original file is exported unchanged.
-6. Only on success is the stripped copy exported. The removed debug information lands as `<library>.debug` **not** next to the exported binary and not in the `.pck`, but, like the mapping file from Step 4, in the editor's **data folder** (`EditorPaths::get_data_dir()/build_protection_reports/<project>/<preset>_<version>_<export time>/`), one subfolder per export, so it can neither be shipped by accident nor overwritten by a later export. The exact path appears in the export log.
+6. Only on success is the stripped copy exported. The removed debug information lands as `<library>.debug` **not** next to the exported binary and not in the `.pck`, but, like the mapping file from Step 3, in the editor's **data folder** (`EditorPaths::get_data_dir()/build_protection_reports/<project>/<preset>_<version>_<export time>/`), one subfolder per export, so it can neither be shipped by accident nor overwritten by a later export. The exact path appears in the export log.
 
 If `objcopy`/`strip`/`nm` is missing on the building machine, or any step fails, that library is exported unchanged; this never breaks the export. Static archives (`.a`) and Apple frameworks are skipped (their own linker/signing path).
 

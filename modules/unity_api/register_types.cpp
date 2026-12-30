@@ -31,6 +31,7 @@
 #include "register_types.h"
 
 #include "animation_events.h"
+#include "animation_node_unity_motion.h"
 #include "animator_variables.h"
 #include "animators.h"
 #include "components.h"
@@ -74,6 +75,7 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_ABSTRACT_CLASS(Components);
 		GDREGISTER_ABSTRACT_CLASS(NodeTags);
 		GDREGISTER_CLASS(TextFit);
+		GDREGISTER_CLASS(AnimationNodeUnityMotion);
 #ifndef _3D_DISABLED
 		GDREGISTER_CLASS(SkinBoneDriver);
 		GDREGISTER_CLASS(UnityAnimationEvents);

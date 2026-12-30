@@ -641,6 +641,111 @@ TEST_CASE("[SceneTree][Unity2D][Animation] Frame numbers of a script field cycle
 	Unity2DConverter::test_textures.clear();
 }
 
+TEST_CASE("[SceneTree][Unity2D][Animation] A state with a time parameter shows the pose at that normalized time, a state speed scales playback") {
+	prepare_sprite_sheet();
+	Unity2DConverter::test_guid_paths["tctl"] = "user://unity2d_test/Timed.controller";
+	Unity2DConverter::test_guid_paths["tclp"] = "user://unity2d_test/Ramp.anim";
+	String keys;
+	for (int k = 0; k <= 10; k++) {
+		keys += vformat("      - {time: %s, value: %d, inSlope: Infinity, outSlope: Infinity}\n", String::num(k * 0.1, 1), k);
+	}
+	write_text("user://unity2d_test/Ramp.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: Ramp\n  m_FloatCurves:\n  - curve:\n      m_Curve:\n" + keys +
+					"    attribute: currentSize\n    path: Body\n    classID: 114\n  m_AnimationClipSettings:\n    m_StopTime: 1.05\n    m_LoopTime: 1\n");
+	write_text("user://unity2d_test/Timed.controller",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Timed\n") +
+					"  m_AnimatorParameters:\n  - m_Name: Size\n    m_Type: 1\n    m_DefaultFloat: 0\n"
+					"  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Body\n    m_StateMachine: {fileID: 1100}\n    m_DefaultWeight: 1\n"
+					"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Body\n  m_ChildStates:\n  - m_State: {fileID: 1101}\n    m_Position: {x: 0, y: 0, z: 0}\n"
+					"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
+					"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Pose\n  m_Speed: 0\n  m_TimeParameterActive: 1\n  m_TimeParameter: Size\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: tclp, type: 2}\n");
+	write_text("user://unity2d_test/Timed.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Hero", "  - component: {fileID: 11}\n  - component: {fileID: 13}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 21}") +
+					"--- !u!95 &13\nAnimator:\n  m_GameObject: {fileID: 10}\n  m_Controller: {fileID: 9100000, guid: tctl, type: 2}\n" +
+					go_doc(20, "Body", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 11, "[]") +
+					"--- !u!212 &22\nSpriteRenderer:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Timed.unity", warnings);
+	REQUIRE(root != nullptr);
+	AnimationTree *tree = Object::cast_to<AnimationTree>(root->find_child("AnimationTree", true, false));
+	Node *hero = root->find_child("Hero", true, false);
+	REQUIRE(tree != nullptr);
+	REQUIRE(hero != nullptr);
+	Node *body = hero->get_node_or_null(NodePath("Body"));
+	REQUIRE(body != nullptr);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	auto size_at = [&](double p_param) {
+		Animators::set_float(tree, "Size", p_param);
+		for (int i = 0; i < 5; i++) {
+			tree->advance(0.1);
+		}
+		return (int)Math::round(double(body->get_meta("unity_field_currentSize", -1.0)));
+	};
+	// The state does not play: a parameter of 0.5 stays at the pose of half the clip however long the tree runs.
+	CHECK(size_at(0.5) == 5);
+	CHECK(size_at(0.2) == 2);
+	CHECK(size_at(0.9) == 9);
+	CHECK(size_at(0.0) == 0);
+	memdelete(root);
+	Unity2DConverter::test_guid_paths.clear();
+	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D][Animation] A state speed and a speed parameter scale how fast the motion plays") {
+	prepare_sprite_sheet();
+	Unity2DConverter::test_guid_paths["sctl"] = "user://unity2d_test/Slowed.controller";
+	Unity2DConverter::test_guid_paths["sclp"] = "user://unity2d_test/Ramp2.anim";
+	String keys;
+	for (int k = 0; k <= 10; k++) {
+		keys += vformat("      - {time: %s, value: %d, inSlope: Infinity, outSlope: Infinity}\n", String::num(k * 0.1, 1), k);
+	}
+	write_text("user://unity2d_test/Ramp2.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: Ramp2\n  m_FloatCurves:\n  - curve:\n      m_Curve:\n" + keys +
+					"    attribute: currentSize\n    path: Body\n    classID: 114\n  m_AnimationClipSettings:\n    m_StopTime: 1.05\n    m_LoopTime: 1\n");
+	write_text("user://unity2d_test/Slowed.controller",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Slowed\n") +
+					"  m_AnimatorParameters:\n  - m_Name: Size\n    m_Type: 1\n    m_DefaultFloat: 0\n"
+					"  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Body\n    m_StateMachine: {fileID: 1100}\n    m_DefaultWeight: 1\n"
+					"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Body\n  m_ChildStates:\n  - m_State: {fileID: 1101}\n    m_Position: {x: 0, y: 0, z: 0}\n"
+					"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
+					"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Pose\n  m_Speed: 0.5\n  m_SpeedParameterActive: 1\n  m_SpeedParameter: Size\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: sclp, type: 2}\n");
+	write_text("user://unity2d_test/Slowed.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Hero", "  - component: {fileID: 11}\n  - component: {fileID: 13}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 21}") +
+					"--- !u!95 &13\nAnimator:\n  m_GameObject: {fileID: 10}\n  m_Controller: {fileID: 9100000, guid: sctl, type: 2}\n" +
+					go_doc(20, "Body", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 11, "[]") +
+					"--- !u!212 &22\nSpriteRenderer:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Slowed.unity", warnings);
+	REQUIRE(root != nullptr);
+	AnimationTree *tree = Object::cast_to<AnimationTree>(root->find_child("AnimationTree", true, false));
+	Node *hero = root->find_child("Hero", true, false);
+	REQUIRE(tree != nullptr);
+	REQUIRE(hero != nullptr);
+	Node *body = hero->get_node_or_null(NodePath("Body"));
+	REQUIRE(body != nullptr);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	// Speed 0.5 times the parameter 0.5 is a quarter of real time: 1 s of tree time are 0.25 s of the clip (one step per 0.1 s of clip time).
+	Animators::set_float(tree, "Size", 0.5);
+	for (int i = 0; i < 8; i++) {
+		tree->advance(0.125);
+	}
+	CHECK((int)Math::round(double(body->get_meta("unity_field_currentSize", -1.0))) == 2);
+	Animators::set_float(tree, "Size", 2.0); // Doubled: real time.
+	for (int i = 0; i < 5; i++) {
+		tree->advance(0.1);
+	}
+	CHECK((int)Math::round(double(body->get_meta("unity_field_currentSize", -1.0))) == 7);
+	memdelete(root);
+	Unity2DConverter::test_guid_paths.clear();
+	Unity2DConverter::test_textures.clear();
+}
+
 TEST_CASE("[SceneTree][Unity2D][Animation] A layer that animates a value no lower layer writes does not accumulate it over time") {
 	prepare_sprite_sheet();
 	Unity2DConverter::test_guid_paths["acn1"] = "user://unity2d_test/Accum.controller";

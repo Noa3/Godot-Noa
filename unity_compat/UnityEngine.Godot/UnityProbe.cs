@@ -136,6 +136,39 @@ namespace UnityEngine
                         var weights = arrays[(int)Godot.Mesh.ArrayType.Weights].AsFloat32Array();
                         int per = bones.Length > 0 && verts.Length > 0 ? bones.Length / verts.Length : 0;
                         sb.AppendLine($"  skinned mesh: vertices={verts.Length} bone_slots_per_vertex={per} skin_binds={mi.Skin.GetBindCount()} skeleton_bones={sk.GetBoneCount()}");
+                        {
+                            // World rectangle of all skinned vertices in the current pose (the mesh's own AABB ignores the bones).
+                            var min = new Godot.Vector3(float.MaxValue, float.MaxValue, float.MaxValue); var max = -min; int used = 0;
+                            for (int v = 0; v < verts.Length; v++)
+                            {
+                                Godot.Vector3 now = Godot.Vector3.Zero; float sum = 0;
+                                for (int k = 0; k < per; k++)
+                                {
+                                    float w = weights[v * per + k]; int bi = bones[v * per + k];
+                                    if (w <= 0f || bi < 0 || bi >= mi.Skin.GetBindCount()) continue;
+                                    int bone = mi.Skin.GetBindBone(bi); if (bone < 0) bone = sk.FindBone(mi.Skin.GetBindName(bi));
+                                    if (bone < 0 || bone >= sk.GetBoneCount()) continue;
+                                    now += w * (sk.GetBoneGlobalPose(bone) * mi.Skin.GetBindPose(bi) * verts[v]); sum += w;
+                                }
+                                if (sum <= 0f) continue;
+                                var world = sk.GlobalTransform * now; used++;
+                                min = new Godot.Vector3(Math.Min(min.X, world.X), Math.Min(min.Y, world.Y), Math.Min(min.Z, world.Z));
+                                max = new Godot.Vector3(Math.Max(max.X, world.X), Math.Max(max.Y, world.Y), Math.Max(max.Z, world.Z));
+                            }
+                            string rect = "";
+                            if (used > 0 && cam != null && !cam.IsPositionBehind(min) && !cam.IsPositionBehind(max))
+                            {
+                                float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+                                for (int c = 0; c < 8; c++)
+                                {
+                                    var corner = new Godot.Vector3((c & 1) == 0 ? min.X : max.X, (c & 2) == 0 ? min.Y : max.Y, (c & 4) == 0 ? min.Z : max.Z);
+                                    var sp = cam.UnprojectPosition(corner);
+                                    x0 = Math.Min(x0, sp.X); y0 = Math.Min(y0, sp.Y); x1 = Math.Max(x1, sp.X); y1 = Math.Max(y1, sp.Y);
+                                }
+                                rect = $" screen=({x0:0},{y0:0})-({x1:0},{y1:0})";
+                            }
+                            sb.AppendLine($"  skinned bounds ({used} of {verts.Length} vertices): world min={min} max={max}{rect}");
+                        }
                         int step = Math.Max(1, verts.Length / 10);
                         for (int v = 0, shown = 0; v < verts.Length && shown < 10 && per > 0; v += step, shown++)
                         {
@@ -579,8 +612,13 @@ namespace UnityEngine
                         sb.AppendLine($"  overlay {i}: {ov[i]} active={active} camera={(cam == null ? "none" : cam.GetPath().ToString())}" + (cam is Godot.Camera3D oc ? $" cull_mask={oc.CullMask} current={oc.Current}" : ""));
                     }
                 }
-                if (n is Godot.Camera3D c3) sb.AppendLine($"camera3d {n.GetPath()}: current={c3.Current} cull_mask={c3.CullMask} at {c3.GlobalPosition}, {Chain(n)}");
-                else if (n is Godot.Camera2D c2) sb.AppendLine($"camera2d {n.GetPath()}: enabled={c2.Enabled} at {c2.GlobalPosition}, {Chain(n)}");
+                if (n is Godot.Camera3D c3)
+                {
+                    var vp = c3.GetViewport();
+                    string target = vp is Godot.SubViewport sv ? $"SubViewport {sv.Size} transparent_bg={sv.TransparentBg}" : vp is Godot.Window w ? $"window transparent_bg={w.TransparentBg}" : vp?.GetClass() ?? "none";
+                    sb.AppendLine($"camera3d {n.GetPath()}: current={c3.Current} cull_mask={c3.CullMask} at {c3.GlobalPosition}, background mode={c3.BackgroundMode} colour={c3.BackgroundColor}, renders into {target}, {Chain(n)}");
+                }
+                else if (n is Godot.Camera2D c2) sb.AppendLine($"camera2d {n.GetPath()}: enabled={c2.Enabled} at {c2.GlobalPosition}, background mode={c2.BackgroundMode} colour={c2.BackgroundColor}, {Chain(n)}");
             }
         }
     }

@@ -923,8 +923,44 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 				if (node.is_null()) {
 					b.states_without_motion++;
 				}
-				if (!Math::is_equal_approx(UnityYAML::to_float(st->data.get("m_Speed", 1.0), 1.0), 1.0)) {
-					UnityImportReport::count("animation:state speed other than 1 (ignored)");
+				// Unity's state speed, speed parameter and time parameter (the float parameter is the normalized time of the motion: the state
+				// shows a pose and does not play). The motion goes into a small blend tree "Motion" -> "Speed" -> output; nodes that follow
+				// parameters (blend positions) get the extra path level.
+				const real_t state_speed = UnityYAML::to_float(st->data.get("m_Speed", 1.0), 1.0);
+				const bool speed_param = UnityYAML::to_int(st->data.get("m_SpeedParameterActive", 0), 0) != 0 && !String(st->data.get("m_SpeedParameter", "")).is_empty();
+				const bool time_param = UnityYAML::to_int(st->data.get("m_TimeParameterActive", 0), 0) != 0 && !String(st->data.get("m_TimeParameter", "")).is_empty();
+				if (node.is_valid() && (!Math::is_equal_approx(state_speed, 1.0) || speed_param || time_param)) {
+					if (ClassDB::class_exists("AnimationNodeUnityMotion")) {
+						Ref<AnimationNodeBlendTree> wrapper;
+						wrapper.instantiate();
+						Ref<AnimationNode> speed_node = Ref<AnimationNode>(Object::cast_to<AnimationNode>(ClassDB::instantiate("AnimationNodeUnityMotion")));
+						speed_node->set("speed", state_speed);
+						speed_node->set("length", length);
+						if (speed_param) {
+							speed_node->set("speed_parameter", String(st->data.get("m_SpeedParameter", "")));
+						}
+						if (time_param) {
+							speed_node->set("time_parameter", String(st->data.get("m_TimeParameter", "")));
+							UnityImportReport::count("animation:state driven by a time parameter (normalized time)");
+						}
+						wrapper->add_node("Motion", node, Vector2(-300, 0));
+						wrapper->add_node("Speed", speed_node, Vector2(0, 0));
+						wrapper->connect_node("Speed", 0, "Motion");
+						wrapper->connect_node("output", 0, "Speed");
+						const String old_path = "parameters/" + b.layer_prefix + name + "/";
+						for (int ti = 0; ti < b.blend_targets.size(); ti++) {
+							Dictionary target = b.blend_targets[ti];
+							const String tp = target["path"];
+							if (tp.begins_with(old_path)) {
+								target["path"] = old_path + "Motion/" + tp.substr(old_path.length());
+								b.blend_targets[ti] = target;
+							}
+						}
+						node = wrapper;
+						UnityImportReport::count("animation:state speed, speed parameter or time parameter");
+					} else {
+						UnityImportReport::count("animation:state speed other than 1 (ignored)");
+					}
 				}
 				Vector2 pos = UnityYAML::to_vector2(Dictionary(states[i]).get("m_Position", Variant()));
 				sm->add_node(StringName(name), node, pos);

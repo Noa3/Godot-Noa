@@ -165,6 +165,11 @@ void EditorExportPlatformWeb::_replace_strings(const HashMap<String, String> &p_
 	}
 }
 
+// Godot-Noa: The web renderer setting is the switch between WebGL (Compatibility, default) and WebGPU (Mobile, Forward+).
+static bool _renderer_uses_webgpu(const String &p_rendering_method) {
+	return p_rendering_method == "mobile" || p_rendering_method == "forward_plus";
+}
+
 void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<EditorExportPreset> &p_preset, const String &p_name, bool p_debug, BitField<EditorExportPlatform::DebugFlags> p_flags, const Vector<SharedObject> p_shared_objects, const Dictionary &p_file_sizes) {
 	// Engine.js config
 	Dictionary config;
@@ -189,7 +194,7 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 	config["godotPoolSize"] = p_preset->get("threads/godot_pool_size");
 	config["emscriptenPoolSize"] = p_preset->get("threads/emscripten_pool_size");
 	const String rendering_method = get_project_setting(p_preset, "rendering/renderer/rendering_method.web");
-	config["renderingDriver"] = (rendering_method == "forward_plus" || rendering_method == "mobile") ? "webgpu" : "opengl3";
+	config["renderingDriver"] = _renderer_uses_webgpu(rendering_method) ? "webgpu" : "opengl3";
 
 	String head_include;
 	if (p_preset->get("html/export_icon")) {
@@ -514,6 +519,10 @@ bool EditorExportPlatformWeb::has_valid_export_configuration(const Ref<EditorExp
 	bool thread_support = (bool)p_preset->get("variant/thread_support");
 
 	const bool uses_csharp = _project_uses_csharp();
+	const bool uses_webgpu = _renderer_uses_webgpu(get_project_setting(p_preset, "rendering/renderer/rendering_method.web"));
+	if (uses_webgpu) {
+		err += TTR("The web renderer of this project is Mobile or Forward+, so it is exported with WebGPU instead of WebGL. Players need a browser with WebGPU (and JSPI for the best performance, for example Chrome or Edge 137 or newer). Set \"Rendering > Renderer > Rendering Method.web\" to Compatibility to export with WebGL for all browsers.") + "\n";
+	}
 #ifdef MODULE_MONO_ENABLED
 	// Web export of C# projects is experimental and only available for the single-threaded template without GDExtension.
 	if (uses_csharp) {
@@ -525,8 +534,8 @@ bool EditorExportPlatformWeb::has_valid_export_configuration(const Ref<EditorExp
 #endif
 
 	// Look for export templates (first official, and if defined custom templates).
-	bool dvalid = exists_export_template(_get_template_name(extensions, thread_support, true, uses_csharp), &err);
-	bool rvalid = exists_export_template(_get_template_name(extensions, thread_support, false, uses_csharp), &err);
+	bool dvalid = exists_export_template(_get_template_name(extensions, thread_support, true, uses_csharp, uses_webgpu), &err);
+	bool rvalid = exists_export_template(_get_template_name(extensions, thread_support, false, uses_csharp, uses_webgpu), &err);
 
 	if (p_preset->get("custom_template/debug") != "") {
 		dvalid = FileAccess::exists(p_preset->get("custom_template/debug"));
@@ -603,7 +612,8 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	if (template_path.is_empty()) {
 		bool extensions = (bool)p_preset->get("variant/extensions_support");
 		bool thread_support = (bool)p_preset->get("variant/thread_support");
-		template_path = find_export_template(_get_template_name(extensions, thread_support, p_debug, _project_uses_csharp()));
+		const bool webgpu = _renderer_uses_webgpu(get_project_setting(p_preset, "rendering/renderer/rendering_method.web"));
+		template_path = find_export_template(_get_template_name(extensions, thread_support, p_debug, _project_uses_csharp(), webgpu));
 	}
 
 	if (!template_path.is_empty() && !FileAccess::exists(template_path)) {

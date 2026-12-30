@@ -18,6 +18,29 @@ scons platform=web target=template_release webgpu=yes opengl3=no threads=no dlin
 Set `rendering/renderer/rendering_method.web` to `mobile` or `forward_plus`, and add `"renderingDriver": "webgpu"`
 to `GODOT_CONFIG` in the exported page.
 
+## Export switch
+
+The switch is the existing project setting `rendering/renderer/rendering_method.web`:
+
+| Setting | Export |
+|---|---|
+| `gl_compatibility` (default) | WebGL 2, templates `web_*_release.zip` as before |
+| `mobile` or `forward_plus` | WebGPU, templates `web_webgpu_*_release.zip` (`web_dotnet_webgpu_*` for C# projects) |
+
+The export plugin picks the template from the setting and writes `"renderingDriver": "webgpu"` into the page's
+`GODOT_CONFIG`. The export dialog shows a notice that players need a browser with WebGPU. A game exported with
+Compatibility does not contain any WebGPU code: it uses the unchanged WebGL template. Only the single-threaded variants
+are built (`web_webgpu_nothreads_debug.zip` and `web_webgpu_nothreads_release.zip`); the Export Template Manager lists them as
+"Web WebGPU Single-Threaded".
+
+Building the template (the file name `godot.web.template_release.wasm32.nothreads.zip` is the same as for WebGL, so
+rename it when installing):
+
+```
+scons platform=web target=template_release webgpu=yes opengl3=no threads=no dlink_enabled=no optimize=size lto=none
+cp bin/godot.web.template_release.wasm32.nothreads.zip <templates>/web_webgpu_nothreads_release.zip
+```
+
 ## What was changed to fit GodotN
 
 - Merge conflicts in `platform/web/js/engine/engine.js`, `preloader.js`, `web_main.cpp`, `export_plugin.cpp`,

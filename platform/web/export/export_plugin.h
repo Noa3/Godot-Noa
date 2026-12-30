@@ -57,8 +57,12 @@ class EditorExportPlatformWeb : public EditorExportPlatform {
 	Ref<EditorHTTPServer> server;
 
 	// Godot-Noa: C# projects use their own template ("web_dotnet_..."), it contains the Mono runtime.
-	String _get_template_name(bool p_extension, bool p_thread_support, bool p_debug, bool p_dotnet = false) const {
+	// Godot-Noa: A project whose web renderer is Mobile or Forward+ is exported with the WebGPU template ("web_webgpu_...").
+	String _get_template_name(bool p_extension, bool p_thread_support, bool p_debug, bool p_dotnet = false, bool p_webgpu = false) const {
 		String name = p_dotnet ? "web_dotnet" : "web";
+		if (p_webgpu) {
+			name += "_webgpu";
+		}
 		if (p_extension) {
 			name += "_dlink";
 		}

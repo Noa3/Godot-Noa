@@ -129,8 +129,17 @@ namespace GodotTools.Export
                     $"Resource of type {Internal.CSharpLanguageType} has an invalid file extension: {path}",
                     nameof(path));
 
+            bool includeScriptsContent = (bool)GetOption("dotnet/include_scripts_content");
+
             if (!ProjectContainsDotNet())
             {
+                if (!includeScriptsContent)
+                {
+                    // The export still fails below, but never let the raw source reach the pack.
+                    // The exception is only logged by the instance bridge, so Skip() would not be reached otherwise.
+                    AddScriptStubAndSkip(path);
+                }
+
                 GetExportPlatform().AddMessage(EditorExportPlatform.ExportMessageType.Error, "Export .NET Project", $"This project contains C# files but no solution file was found at the following path: {GodotSharpDirs.ProjectSlnPath}\n" +
                     "A solution file is required for projects with C# files. Please ensure that the solution file exists in the specified location and try again.");
                 throw new InvalidOperationException($"{path} is a C# file but no solution file exists.");
@@ -138,19 +147,22 @@ namespace GodotTools.Export
 
             // TODO: What if the source file is not part of the game's C# project?
 
-            bool includeScriptsContent = (bool)GetOption("dotnet/include_scripts_content");
-
             if (!includeScriptsContent)
             {
-                // We don't want to include the source code on exported games.
-
-                // Sadly, Godot prints errors when adding an empty file (nothing goes wrong, it's just noise).
-                // Because of this, we add a file which contains a line break.
-                AddFile(path, System.Text.Encoding.UTF8.GetBytes("\n"), remap: false);
-
-                // Tell the Godot exporter that we already took care of the file.
-                Skip();
+                AddScriptStubAndSkip(path);
             }
+        }
+
+        private void AddScriptStubAndSkip(string path)
+        {
+            // We don't want to include the source code on exported games.
+
+            // Sadly, Godot prints errors when adding an empty file (nothing goes wrong, it's just noise).
+            // Because of this, we add a file which contains a line break.
+            AddFile(path, System.Text.Encoding.UTF8.GetBytes("\n"), remap: false);
+
+            // Tell the Godot exporter that we already took care of the file.
+            Skip();
         }
 
         public override void _ExportBegin(string[] features, bool isDebug, string path, uint flags)

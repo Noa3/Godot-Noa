@@ -11,7 +11,7 @@ not yet verified on a GPU.
 |---|---|---|
 | Build | `scons raytracing=no` | The path tracer renderer, its shaders and tests are not compiled. The plain Forward+ renderer is used. |
 | Export | Project setting `rendering/raytracing/enabled` is false | Build profile detection (`--detect-build-profile`) marks the `raytracing` option unused, so slim export templates leave it out. |
-| Runtime | `RenderingServer.set_raytracing_mode(...)` | Player switch, only active when the developer enabled the project setting and the GPU supports ray tracing pipelines. |
+| Runtime | `RenderingServer.set_raytracing_mode(...)` | Player switch, only active when the developer enabled the project setting and the GPU supports ray tracing pipelines and ray queries. |
 
 `raytracing=yes` is the default for engine builds. The project setting defaults to **false**.
 
@@ -21,7 +21,7 @@ not yet verified on a GPU.
 - `rendering/raytracing/allow_player_switch` (default true): hint for game UIs, query it with `RenderingServer.is_raytracing_player_switch_allowed()`.
 - `rendering/raytracing/use_vulkan_when_enabled` (default true): ray tracing only exists in the Vulkan driver, while new Windows projects start with Direct3D 12. With this on and ray tracing enabled, the engine starts Vulkan instead of Direct3D 12 (a `--rendering-driver` on the command line is never changed; if Vulkan can't start, the normal fallback to Direct3D 12 applies and ray tracing is off). Turn it off to keep Direct3D 12 on purpose; a warning then says that ray tracing is off.
 - `rendering/raytracing/default_mode` (Off, Ray Tracing (preview), Path Tracing; default Off). Turning `rendering/raytracing/enabled` on only offers ray tracing now (the player or the game switches it on). Until 2026-12 the default was Path Tracing; a project that relied on that has to set `default_mode` to Path Tracing itself.
-- Per scene: `Environment.pathtracing_enabled` and per viewport `use_pathtracing` still apply (NVIDIA's own switches).
+- Per viewport: `Viewport.use_pathtracing` still applies. The `Environment.pathtracing_enabled` flag does not decide whether a view is traced (the project setting, the global mode and the viewport do). SDFGI is switched off only for a viewport that is really traced; with no ray tracing hardware, mode Off, or `use_pathtracing` off on that viewport, SDFGI keeps working.
 
 ## Player switch API
 

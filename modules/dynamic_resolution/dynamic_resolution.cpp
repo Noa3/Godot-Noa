@@ -32,9 +32,11 @@
 
 #include "core/config/project_settings.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
+#include "servers/rendering/frame_timing.h"
 #include "servers/rendering/rendering_server.h"
 
 DynamicResolution *DynamicResolution::singleton = nullptr;
@@ -59,6 +61,7 @@ void DynamicResolution::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_current_scale"), &DynamicResolution::get_current_scale);
 	ClassDB::bind_method(D_METHOD("get_smoothed_gpu_time"), &DynamicResolution::get_smoothed_gpu_time);
 	ClassDB::bind_method(D_METHOD("is_gpu_timing_available"), &DynamicResolution::is_gpu_timing_available);
+	ClassDB::bind_method(D_METHOD("is_using_frame_time"), &DynamicResolution::is_using_frame_time);
 
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enabled"), "set_enabled", "is_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "target_fps", PROPERTY_HINT_RANGE, "10,500,0.1,or_greater"), "set_target_fps", "get_target_fps");
@@ -150,21 +153,41 @@ void DynamicResolution::_update() {
 		}
 	}
 
+	// Set every frame: RenderQuality (BBLight GI budget) shares this switch and turns it off when its budget stops.
+	RenderingServer::get_singleton()->viewport_set_measure_render_time(rid, true);
 	if (!measuring) {
-		RenderingServer::get_singleton()->viewport_set_measure_render_time(rid, true);
 		measuring = true;
 		return; // The first measurement arrives with the next frames.
 	}
 
-	const double gpu_ms = RenderingServer::get_singleton()->viewport_get_measured_render_time_gpu(rid);
+	double gpu_ms = RenderingServer::get_singleton()->viewport_get_measured_render_time_gpu(rid);
+	const uint64_t now = OS::get_singleton()->get_ticks_usec();
+	const float wall_ms = last_ticks ? float(now - last_ticks) / 1000.0f : 0.0f;
+	last_ticks = now;
 	if (gpu_ms <= 0.0) {
 		if (++missing_samples >= MISSING_SAMPLES_LIMIT) {
 			gpu_timing_available = false;
 		}
-		return;
+		if (gpu_timing_available || wall_ms <= 0.0f) {
+			return;
+		}
+		// The driver reports no GPU time (RADV on integrated graphics): judge from the frame time. Only frames of a
+		// window in front count, and a long hitch (loading) does not.
+		if (!FrameTiming::is_window_active() || wall_ms > 250.0f) {
+			return;
+		}
+		const float target_ms = FrameTiming::get_target_ms(target_fps);
+		const GpuTimeFallback::State state = wall_fallback.update(wall_ms, FrameTiming::get_cpu_ms(rid), target_ms);
+		if (state == GpuTimeFallback::STATE_CPU_LIMITED) {
+			return; // Lowering the resolution would not help a game that waits for its own code.
+		}
+		// Fine: hold the scale (a value between "raise" and "lower"). Too slow because of the GPU: the frame time.
+		gpu_ms = state == GpuTimeFallback::STATE_FINE ? controller.get_config().target_ms * 0.9f : wall_fallback.get_wall_ms();
+	} else {
+		missing_samples = 0;
+		gpu_timing_available = true;
+		wall_fallback.reset();
 	}
-	missing_samples = 0;
-	gpu_timing_available = true;
 
 	const float before = controller.get_scale();
 	const float next = controller.update(gpu_ms);
@@ -263,6 +286,10 @@ float DynamicResolution::get_smoothed_gpu_time() const {
 
 bool DynamicResolution::is_gpu_timing_available() const {
 	return gpu_timing_available;
+}
+
+bool DynamicResolution::is_using_frame_time() const {
+	return enabled && !gpu_timing_available;
 }
 
 DynamicResolution::DynamicResolution() {

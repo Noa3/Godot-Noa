@@ -246,7 +246,7 @@ namespace UnityEngine
         public int layer
         {
             get => node.HasMeta("unity_layer") ? (int)node.GetMeta("unity_layer") : 0;
-            set => node.SetMeta("unity_layer", value);
+            set { node.SetMeta("unity_layer", value); UnityLayers.Apply(node, value); }
         }
         public bool CompareTag(string t) => tag == t;
 

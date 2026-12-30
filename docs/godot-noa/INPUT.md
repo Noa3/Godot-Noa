@@ -59,7 +59,9 @@ If a name is not an axis but is a Godot action, the action is read. So `InputMap
 
 ### Timing
 
-`get_*_down` and `get_*_up` are true for exactly the frame in which the event arrived, even if nobody asked in the frames before (the manager sees the events through an internal node). Axes advance exactly one step per frame, with or without a query.
+The manager starts on first use: until then there is no internal node and no per-frame work (a game that never touches it pays nothing). Use means: the first query of an axis, key, mouse or touch, the first `set_axes()`, an enabled action set, a running rebind operation, or an entry in `input_actions/project_actions` (then from the first frame). Only looking things up (`has_axis`, `get_axis_names`, `get_axes`) does not start it. The node is created at the end of the frame of the first use.
+
+From then on, `get_*_down` and `get_*_up` are true for exactly the frame in which the event arrived, even if nobody asked in the frames before (the manager sees the events through the internal node), and axes advance exactly one step per frame, with or without a query. In the frame of the very first use (and before), `_down`, `_up` and the mouse deltas are empty because no event was recorded yet; axis values and held keys (`get_axis`, `get_button`, `get_key`) are correct there too, they read the state directly.
 
 ### Limits
 

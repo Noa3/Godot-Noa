@@ -286,7 +286,11 @@ namespace UnityEngine.UI
         public string text
         {
             get => C is Godot.Label l ? l.Text : (C as Godot.RichTextLabel)?.Text ?? "";
-            set { if (C is Godot.Label l) l.Text = value; else if (C is Godot.RichTextLabel r) r.Text = UnityUI.RichText(value); }
+            set
+            {
+                if (UnityTrace.Text) UnityTrace.TextSet(this, value, C?.GetClass() ?? "no node");
+                if (C is Godot.Label l) l.Text = value; else if (C is Godot.RichTextLabel r) r.Text = UnityUI.RichText(value);
+            }
         }
         public int fontSizeInt
         {
@@ -618,6 +622,7 @@ namespace UnityEngine
                 if (f <= 0.0001f || float.IsNaN(f)) f = 1f;
                 layer.Scale = new Godot.Vector2(f, f);
                 var virtualSize = size / f;
+                if (UnityTrace.Scaler) UnityTrace.Log($"canvas scaler {layer.GetPath()}: mode {mode}, reference {reference}, match {match}, matchMode {matchMode}, constant {constant}; window {size}, factor {f}, virtual canvas {virtualSize}, viewport {layer.GetViewport().GetVisibleRect().Size}, content scale {window?.ContentScaleFactor}");
                 foreach (var child in layer.GetChildren())
                 {
                     if (!(child is Godot.Control c)) continue;
@@ -643,14 +648,38 @@ namespace UnityEngine
             if (go == null) return;
             node.SetMeta("_unity_ptr_wired", true);
             WirePointer(control, go);
+            if (IsInteractive(control) || HasPointerHandlers(go)) PassClicksUp(control);
+        }
+
+        static bool IsInteractive(Godot.Control c) => c is Godot.BaseButton || c is Godot.Range || c is Godot.ScrollContainer || c is Godot.LineEdit || c is Godot.TextEdit;
+
+        static bool HasPointerHandlers(GameObject go)
+        {
+            bool Has<T>() => go.AllComponents().Any(c => c is T);
+            return Has<EventSystems.IPointerClickHandler>() || Has<EventSystems.IPointerDownHandler>() || Has<EventSystems.IPointerUpHandler>() || Has<EventSystems.IPointerEnterHandler>() || Has<EventSystems.IPointerExitHandler>()
+                  || Has<EventSystems.IBeginDragHandler>() || Has<EventSystems.IDragHandler>() || Has<EventSystems.IEndDragHandler>() || Has<EventSystems.IDropHandler>() || Has<EventSystems.IScrollHandler>()
+                  || Has<EventSystems.ISelectHandler>() || Has<EventSystems.IDeselectHandler>() || Has<EventSystems.ISubmitHandler>();
+        }
+
+        // Unity gives a click to the nearest object with a click handler above the graphic that was hit. The graphics below a button
+        // (an arrow overlay, a label's image) have Raycast Target on and would swallow the click in Godot: they pass it on to the
+        // parent. Graphics without a handler above them keep blocking what lies behind them.
+        internal static void PassClicksUp(Godot.Control root)
+        {
+            foreach (var child in root.GetChildren())
+            {
+                if (!(child is Godot.Control c)) continue;
+                var cgo = GameObject.FromNode(c);
+                if (IsInteractive(c) || (cgo != null && HasPointerHandlers(cgo))) continue; // Handles its own clicks.
+                if (c.MouseFilter == Godot.Control.MouseFilterEnum.Stop) c.MouseFilter = Godot.Control.MouseFilterEnum.Pass;
+                PassClicksUp(c);
+            }
         }
 
         static void WirePointer(Godot.Control control, GameObject go)
         {
             bool Has<T>() => go.AllComponents().Any(c => c is T);
-            if (!(Has<EventSystems.IPointerClickHandler>() || Has<EventSystems.IPointerDownHandler>() || Has<EventSystems.IPointerUpHandler>() || Has<EventSystems.IPointerEnterHandler>() || Has<EventSystems.IPointerExitHandler>()
-                  || Has<EventSystems.IBeginDragHandler>() || Has<EventSystems.IDragHandler>() || Has<EventSystems.IEndDragHandler>() || Has<EventSystems.IDropHandler>() || Has<EventSystems.IScrollHandler>()
-                  || Has<EventSystems.ISelectHandler>() || Has<EventSystems.IDeselectHandler>() || Has<EventSystems.ISubmitHandler>())) return;
+            if (!HasPointerHandlers(go)) return;
             if (control.MouseFilter == Godot.Control.MouseFilterEnum.Ignore) control.MouseFilter = Godot.Control.MouseFilterEnum.Stop;
             Vector2 ToUnityScreen(Godot.Vector2 p) => new Vector2(p.X, control.GetViewportRect().Size.Y - p.Y);
             EventSystems.PointerEventData Data(Godot.InputEventMouse e, int clicks = 1) => new EventSystems.PointerEventData

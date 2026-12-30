@@ -44,6 +44,7 @@
 #include "scene/main/scene_tree.h"
 #include "scene/resources/animation.h"
 #include "scene/resources/mesh.h"
+#include "scene/resources/multimesh.h"
 #include "scene/resources/texture.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -142,9 +143,10 @@ static int64_t _estimate_variant(const Variant &p_value, int p_depth) {
 	}
 }
 
-// Data of one resource held in main memory. Textures and meshes keep theirs on the GPU, which is counted from the rendering server.
+// Data of one resource held in main memory. Textures, meshes and multimeshes keep theirs on the GPU, which is counted from the rendering server.
+// Reading the "buffer" property of a MultiMesh would read the buffer back from the GPU.
 static int64_t _estimate_cpu_bytes(Resource *p_resource) {
-	if (Object::cast_to<Texture>(p_resource) || Object::cast_to<Mesh>(p_resource)) {
+	if (Object::cast_to<Texture>(p_resource) || Object::cast_to<Mesh>(p_resource) || Object::cast_to<MultiMesh>(p_resource)) {
 		return 0;
 	}
 	if (Image *image = Object::cast_to<Image>(p_resource)) {

@@ -13,7 +13,7 @@ Compilation Configuration > Detect from Project"), (2) compiles an export templa
 with `optimize=size`, (3) prints the template path. Set it as "Custom Template" (release/debug) in the
 export preset, then export as usual.
 
-Extra SCons arguments can be appended, e.g. `lto=full production=yes`.
+Extra SCons arguments can be appended, e.g. `lto=full production=yes`. Web templates are built without LTO by default (`lto=auto` means none on the web): measured, thin is larger and full saves nothing after gzip or brotli.
 
 ## What gets left out
 

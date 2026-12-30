@@ -253,8 +253,8 @@ namespace UnityEngine
         public static event Func<bool> wantsToQuit;
         public static bool CanStreamedLevelBeLoaded(string name) => UnityEngine.SceneManagement.SceneManager.InBuild(name);
         public static bool CanStreamedLevelBeLoaded(int index) => UnityEngine.SceneManagement.SceneManager.InBuild(index);
-        public static void Quit() { if (wantsToQuit != null) foreach (Func<bool> f in wantsToQuit.GetInvocationList()) if (!f()) return; UnityRuntime.Tree?.Quit(); }
-        public static void Quit(int exitCode) => UnityRuntime.Tree?.Quit(exitCode);
+        public static void Quit() { PlayerPrefs.FlushIfDirty(); if (wantsToQuit != null) foreach (Func<bool> f in wantsToQuit.GetInvocationList()) if (!f()) return; UnityRuntime.Tree?.Quit(); }
+        public static void Quit(int exitCode) { PlayerPrefs.FlushIfDirty(); UnityRuntime.Tree?.Quit(exitCode); }
         public static void OpenURL(string url) => Godot.OS.ShellOpen(url);
         public static int GetBuildTags() => 0;
 
@@ -323,16 +323,27 @@ namespace UnityEngine
                 return cfg;
             }
         }
-        public static void SetInt(string key, int value) => Cfg.SetValue("prefs", key, value);
-        public static void SetFloat(string key, float value) => Cfg.SetValue("prefs", key, value);
-        public static void SetString(string key, string value) => Cfg.SetValue("prefs", key, value);
+        // Unity writes the preferences on its own (at the latest when the application quits); a script that never calls Save must
+        // not lose them. A change is written once at the end of the frame.
+        static bool dirty, pending;
+        static void Touch()
+        {
+            dirty = true;
+            if (pending) return;
+            pending = true;
+            Godot.Callable.From(() => { pending = false; FlushIfDirty(); }).CallDeferred();
+        }
+        internal static void FlushIfDirty() { if (dirty) { dirty = false; Cfg.Save(File); } }
+        public static void SetInt(string key, int value) { Cfg.SetValue("prefs", key, value); Touch(); }
+        public static void SetFloat(string key, float value) { Cfg.SetValue("prefs", key, value); Touch(); }
+        public static void SetString(string key, string value) { Cfg.SetValue("prefs", key, value); Touch(); }
         public static int GetInt(string key, int defaultValue = 0) => Cfg.HasSectionKey("prefs", key) ? (int)Cfg.GetValue("prefs", key).AsInt64() : defaultValue;
         public static float GetFloat(string key, float defaultValue = 0f) => Cfg.HasSectionKey("prefs", key) ? (float)Cfg.GetValue("prefs", key).AsDouble() : defaultValue;
         public static string GetString(string key, string defaultValue = "") => Cfg.HasSectionKey("prefs", key) ? Cfg.GetValue("prefs", key).AsString() : defaultValue;
         public static bool HasKey(string key) => Cfg.HasSectionKey("prefs", key);
-        public static void DeleteKey(string key) { if (Cfg.HasSectionKey("prefs", key)) Cfg.EraseSectionKey("prefs", key); }
-        public static void DeleteAll() => Cfg.Clear();
-        public static void Save() => Cfg.Save(File);
+        public static void DeleteKey(string key) { if (Cfg.HasSectionKey("prefs", key)) { Cfg.EraseSectionKey("prefs", key); Touch(); } }
+        public static void DeleteAll() { Cfg.Clear(); Touch(); }
+        public static void Save() { dirty = false; Cfg.Save(File); }
     }
 
     // ---- Resources, TextAsset, AsyncOperation ----

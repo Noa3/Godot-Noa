@@ -115,6 +115,39 @@ func _enter_tree():
 	r = ExtensionCatalog.install_archive(e, good, true)
 	ok = ok and r.error == 0
 
+	# Update: version 2.0 replaces the folder as a whole. An unchanged old folder is deleted, a changed one is moved to
+	# .godot/package_backups/<id>-<version>.
+	var backups := ProjectSettings.globalize_path("res://.godot/package_backups")
+	OS.execute("rm", ["-rf", backups])
+	var v2 := base.path_join("v2.zip")
+	_zip(v2, {"steam-2.0/": "", "steam-2.0/a.txt": "A2", "steam-2.0/c.txt": "C"})
+	var e2 := _entry("steam_ext", v2, consent.duplicate().merged({"version": "2.0"}))
+	r = ExtensionCatalog.install_archive(e2, v2, true)
+	print("update: ", r)
+	ok = ok and r.error == 0 and FileAccess.get_file_as_string("res://addons/steam_ext/a.txt") == "A2" and FileAccess.file_exists("res://addons/steam_ext/c.txt")
+	ok = ok and not FileAccess.file_exists("res://addons/steam_ext/sub/b.txt") and not DirAccess.dir_exists_absolute(backups.path_join("steam_ext-1.0"))
+	ok = ok and ExtensionCatalog.list_extensions().size() == 1 and ExtensionCatalog.list_extensions()[0].version == "2.0"
+	var mf := FileAccess.open("res://addons/steam_ext/a.txt", FileAccess.WRITE)
+	mf.store_string("mine")
+	mf.close()
+	r = ExtensionCatalog.install_archive(e, good, true)
+	print("update over a changed folder: ", r)
+	ok = ok and r.error == 0 and FileAccess.get_file_as_string("res://addons/steam_ext/a.txt") == "A" and not FileAccess.file_exists("res://addons/steam_ext/c.txt")
+	ok = ok and FileAccess.get_file_as_string(backups.path_join("steam_ext-2.0/a.txt")) == "mine"
+	# A folder the package manager never installed is kept as well.
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://addons/handmade2"))
+	var hf2 := FileAccess.open("res://addons/handmade2/my_work.txt", FileAccess.WRITE)
+	hf2.store_string("precious")
+	hf2.close()
+	var h2 := base.path_join("h2.zip")
+	_zip(h2, {"handmade2/new.txt": "n"})
+	r = ExtensionCatalog.install_archive(_entry("handmade2", h2), h2, true)
+	print("install over a folder that was not installed by the package manager: ", r)
+	ok = ok and r.error == 0 and FileAccess.file_exists("res://addons/handmade2/new.txt") and not FileAccess.file_exists("res://addons/handmade2/my_work.txt")
+	ok = ok and FileAccess.get_file_as_string(backups.path_join("handmade2-unmanaged/my_work.txt")) == "precious"
+	ExtensionCatalog.remove_extension("handmade2")
+	OS.execute("rm", ["-rf", backups])
+
 	# Remove, also with a manipulated packages.json.
 	r = ExtensionCatalog.remove_extension("steam_ext")
 	print("remove: ", r)

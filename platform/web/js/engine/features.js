@@ -102,17 +102,28 @@ const Features = {
 	 * a player can act on. The raw browser messages ("section (code 10, "Code") extends past end ...") say nothing.
 	 *
 	 * @param {*} err The error from `WebAssembly.instantiate`.
+	 * @param {?{loaded: number, total: number}=} download What arrived of the wasm file and what was expected, if known.
 	 * @returns {!Error} An error with a readable message. The original error is logged to the console.
 	 * @ignore
 	 */
-	explainWasmError: function (err) {
+	explainWasmError: function (err, download) {
 		console.error(err); // eslint-disable-line no-console
 		const raw = String((err && err.message) || err);
 		const name = (err && err.name) || '';
+		const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
 		let text;
-		if (/out of memory|cannot allocate|allocation failed|memory/i.test(raw) && !/CompileError/.test(name)) {
-			text = 'Error\nThere is not enough memory to start the game.\n'
-				+ 'Close other tabs and apps and reload the page. On a phone or tablet a restart of the browser can help.';
+		if (download && download.total > 0 && download.loaded < download.total) {
+			// The file is shorter than the export said: a copy that was cut off. Browsers report this in many ways
+			// (Firefox calls it "out of memory"), so the size is the safer hint.
+			text = 'Error\nThe game file was not downloaded completely '
+				+ `(${mb(download.loaded)} of ${mb(download.total)}).\n`
+				+ 'Reload the page. If it happens again, copy the exported files to the server again.';
+		} else if (/out of memory|cannot allocate|allocation failed|memory/i.test(raw) && !/CompileError/.test(name)) {
+			// Firefox reports a damaged or cut-off module as "out of memory" as well, so both causes are named.
+			text = 'Error\nThe browser could not load the game code: either there is not enough memory, '
+				+ 'or the game file is damaged or incomplete.\n'
+				+ 'Close other tabs and apps and reload the page. On a phone or tablet a restart of the browser can help.\n'
+				+ 'If it stays like this, copy the exported files to the server again.';
 		} else if (name === 'CompileError' || name === 'LinkError' || /WebAssembly\.(instantiate|compile)/.test(raw)) {
 			const missing = Features.getMissingWasmFeatures();
 			text = 'Error\nThis browser cannot run the game code (WebAssembly).\n';
@@ -142,6 +153,21 @@ const Features = {
 				+ 'Close other tabs and apps and reload the page. On a phone or tablet, restarting the browser can help.';
 		}
 		return `The game stopped unexpectedly.\nReload the page to try again.\n(${raw.substring(0, 200)})`;
+	},
+
+	/**
+	 * Godot-Noa: describe a lost WebGPU device in words a player can act on.
+	 *
+	 * @param {*} info The `GPUDeviceLostInfo` (reason and message).
+	 * @returns {string} The text to show.
+	 * @ignore
+	 */
+	explainDeviceLost: function (info) {
+		const detail = String((info && info.message) || '').substring(0, 200);
+		return 'The graphics device was lost (the browser took the GPU away, often because the tab was in the background, '
+			+ 'the graphics driver reset or the device ran out of graphics memory).\n'
+			+ 'Reload the page to continue.'
+			+ (detail ? `\n(${detail})` : '');
 	},
 
 	/**
@@ -177,30 +203,35 @@ const Features = {
 	 *
 	 * @returns {!Array<string>} A list of human-readable missing features.
 	 * @function Engine.getMissingFeatures
-	 * @param {{threads: (boolean|undefined)}=} supportedFeatures
+	 * @param {{threads: (boolean|undefined), webgpu: (boolean|undefined)}=} supportedFeatures
 	 */
 	getMissingFeatures: function (supportedFeatures = {}) {
 		const {
 			// Quotes are needed for the Closure compiler.
 			'threads': supportsThreads = true,
+			'webgpu': usesWebGPU = false,
 		} = supportedFeatures;
 
 		const missing = [];
 		if (typeof WebAssembly !== 'object' || typeof WebAssembly.instantiate !== 'function') {
 			missing.push('WebAssembly - Check web browser version');
 		}
-		if (!Features.isWebGLAvailable(2)) {
+		if (usesWebGPU) {
+			if (typeof navigator === 'undefined' || !navigator.gpu) {
+				missing.push('WebGPU - This game needs a browser with WebGPU (for example Chrome or Edge 113 or newer on Windows or Mac, Safari 26, Android 12 or newer). Update the browser, or try another one; WebGPU is not available on every device yet.');
+			}
+		} else if (!Features.isWebGLAvailable(2)) {
 			missing.push('WebGL2 - Check web browser configuration and hardware support'
 				+ ' (is hardware acceleration enabled, are the graphics drivers up to date, is WebGL turned off by a setting or a privacy extension?)');
 		}
 		if (!Features.isFetchAvailable()) {
 			missing.push('Fetch - Check web browser version');
 		}
-
+		// Browsers only offer WebGPU and SharedArrayBuffer in a secure context.
+		if ((supportsThreads || usesWebGPU) && !Features.isSecureContext()) {
+			missing.push('Secure Context - Check web server configuration (use HTTPS)');
+		}
 		if (supportsThreads) {
-			if (!Features.isSecureContext()) {
-				missing.push('Secure Context - Check web server configuration (use HTTPS)');
-			}
 			if (!Features.isCrossOriginIsolated()) {
 				missing.push('Cross-Origin Isolation - Check that the web server configuration sends the correct headers.');
 			}

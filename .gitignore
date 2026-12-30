@@ -401,3 +401,11 @@ $RECYCLE.BIN/
 modules/unity_import/unity_package_map.gen.inc
 !tools/godot-noa/tests/unity_platformer/UnityProject/**/*.meta
 !tools/godot-noa/tests/unity_3d/UnityProject/**/*.meta
+
+# WebGPU test projects opened in place, and the Startup Lab build.
+/webgpu_tests/**/.godot/
+/webgpu_tests/**/*.import
+/webgpu_tests/**/*.uid
+/site/
+/godot-webgpu-lab-pages.zip
+.wrangler/

@@ -507,6 +507,11 @@ void _rotate_log_locked() {
 	g_log.size = 0;
 }
 
+// A text log line must stay one line: line breaks in a message or field would let a printed string forge log entries.
+String _escape_log_text(const String &p_text) {
+	return p_text.replace("\n", "\\n").replace("\r", "\\r");
+}
+
 void _write_log(const String &p_level, const String &p_message, const Dictionary &p_fields) {
 	MutexLock lock(g_log.mutex);
 	if (!g_log.open || g_log.file.is_null()) {
@@ -523,9 +528,9 @@ void _write_log(const String &p_level, const String &p_message, const Dictionary
 		}
 		line = JSON::stringify(d, "", false);
 	} else {
-		line = "[" + _utc_now() + "] [" + p_level.to_upper() + "] " + p_message;
+		line = "[" + _utc_now() + "] [" + p_level.to_upper() + "] " + _escape_log_text(p_message);
 		for (const Variant &key : p_fields.keys()) {
-			line += " " + String(key) + "=" + String(p_fields[key]);
+			line += " " + _escape_log_text(String(key)) + "=" + _escape_log_text(String(p_fields[key]));
 		}
 	}
 	line += "\n";

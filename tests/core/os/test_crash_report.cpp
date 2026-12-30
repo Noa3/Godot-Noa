@@ -70,6 +70,30 @@ TEST_CASE("[CrashReport] The home folder is hidden in texts and paths") {
 	CHECK(CrashReport::anonymize("nothing to hide here") == "nothing to hide here");
 }
 
+TEST_CASE("[CrashReport] Secret values in the command line are masked") {
+	List<String> args;
+	args.push_back("--editor");
+	args.push_back("--remote-control-token=abc==");
+	args.push_back("--mcp-client-secret");
+	args.push_back("hunter2");
+	args.push_back("--aw-e2e-token");
+	args.push_back("tok");
+	args.push_back("--Password=pw");
+	args.push_back("--path");
+	args.push_back("/some/project");
+	args.push_back("--api-key");
+	args.push_back("--verbose");
+	List<String> user_args;
+	user_args.push_back("--client-token=xyz");
+	user_args.push_back("plain");
+
+	const String masked = CrashReport::mask_secret_arguments(args, user_args);
+	CHECK(masked == "--editor --remote-control-token=<masked> --mcp-client-secret <masked> --aw-e2e-token <masked> --Password=<masked> --path /some/project --api-key --verbose -- --client-token=<masked> plain");
+	CHECK(!masked.contains("hunter2"));
+	CHECK(!masked.contains("abc"));
+	CHECK(CrashReport::mask_secret_arguments(List<String>(), List<String>()).is_empty());
+}
+
 TEST_CASE("[CrashReport] A report holds the engine, the events and the last log lines") {
 	CrashReport::initialize();
 	const String dir = make_temp_dir("report");
@@ -137,6 +161,33 @@ TEST_CASE("[CrashReport] Only the newest reports are kept") {
 
 	CrashReport::set_max_reports(20);
 	remove_dir(dir);
+}
+
+TEST_CASE("[CrashReport] A switched off report neither creates the folder nor deletes old reports") {
+	CrashReport::initialize();
+	const String base = make_temp_dir("off");
+	const String missing = base.path_join("crash_reports");
+	CrashReport::set_enabled(false);
+	CrashReport::set_report_directory(missing);
+	CHECK_FALSE(DirAccess::dir_exists_absolute(missing));
+	CHECK_FALSE(CrashReport::should_write_report());
+
+	for (int i = 1; i <= 5; i++) {
+		Ref<FileAccess> f = FileAccess::open(base.path_join(vformat("crash_20261229-00000%d_1.txt", i)), FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string("x");
+	}
+	CrashReport::set_max_reports(3);
+	CrashReport::set_report_directory(base);
+	CHECK(CrashReport::list_reports(base).size() == 5);
+
+	CrashReport::set_enabled(true);
+	CrashReport::set_report_directory(missing);
+	CHECK(DirAccess::dir_exists_absolute(missing));
+
+	CrashReport::set_max_reports(20);
+	remove_dir(missing);
+	remove_dir(base);
 }
 
 TEST_CASE("[CrashReport] No report is written while it is switched off") {

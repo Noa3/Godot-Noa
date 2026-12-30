@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Compiling the scripts of an imported Unity project asks first in the editor; these headless tests allow it.
+export GODOTN_UNITY_BUILD=1
 # Imports the Unity project in UnityProject/ into a Godot project, builds its scripts and plays the level headless.
 # Needs a mono editor build (module_mono_enabled, module_unity_import_enabled, module_unity_api_enabled,
 # module_godot_physics_2d_enabled, module_tilemap_enabled) and a .NET 10 SDK; see ../unity_animator_cs/README.md for the

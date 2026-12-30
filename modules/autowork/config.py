@@ -8,6 +8,9 @@ def is_enabled():
 
 
 def can_build(env, platform):
+    # Must be called here: module dependencies are checked right after can_build, configure() runs later.
+    env.module_add_dependencies("autowork", ["gdscript"], True)
+
     # Editor always (when module enabled). template_debug only when opted in.
     # template_release is never built, even with module_autowork_enabled=yes.
     if env.editor_build:
@@ -16,7 +19,7 @@ def can_build(env, platform):
 
 
 def configure(env):
-    env.module_add_dependencies("autowork", ["gdscript"], True)
+    pass
 
 
 def get_doc_classes():

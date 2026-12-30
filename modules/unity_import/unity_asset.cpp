@@ -31,6 +31,7 @@
 #include "unity_asset.h"
 
 #include "unity_import_report.h"
+#include "unity_meta_settings.h"
 #include "unity_project.h"
 #include "unity_yaml.h"
 
@@ -85,8 +86,16 @@ Dictionary UnityAsset::sprite_data(const String &p_texture_path, int64_t p_file_
 		out["rect"] = rect;
 		out["pivot"] = pv;
 		out["ppu"] = UnityYAML::to_float(importer.get("spritePixelsToUnits", 100.0), 100.0);
+		// Rects are in the pixels of the source image; Maximum Texture Size may have shrunk the imported texture.
+		const Vector2i src = UnityMetaSettings::source_image_size(p_texture_path);
+		Array ss;
+		ss.push_back(src.x);
+		ss.push_back(src.y);
+		out["source_size"] = ss;
 		return out;
 	}
+	// A sprite sheet without the referenced sprite: the reference falls back to the whole texture.
+	UnityImportReport::count("warning:sprite id " + itos(p_file_id) + " is not in the sprite sheet " + p_texture_path.get_file() + " (" + itos(sprites.size()) + " sprites listed), the whole texture is used");
 	return out;
 }
 
@@ -141,6 +150,14 @@ Error UnityAsset::read(const String &p_path, Dictionary &r_asset) {
 		return ERR_PARSE_ERROR;
 	}
 	const UnityYAML::Document &doc = docs[0];
+	if (doc.unparsed_lines > 0) {
+		// The parser lost the structure: say where, instead of silently importing a truncated asset.
+		String last;
+		if (doc.data.size() > 0) {
+			last = doc.data.get_key_at_index(doc.data.size() - 1);
+		}
+		UnityImportReport::count("warning:asset " + p_path.get_file() + ": " + itos(doc.unparsed_lines) + " lines were not read (after field '" + last + "')");
+	}
 	r_asset["type"] = doc.type_name;
 	r_asset["class_id"] = doc.class_id;
 	String script;

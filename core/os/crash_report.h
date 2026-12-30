@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/string/ustring.h"
+#include "core/templates/list.h"
 #include "core/templates/vector.h"
 
 #include <cstddef>
@@ -104,6 +105,9 @@ public:
 
 	// Replaces the home folder and the user name in a text with `~` and `<user>`.
 	static String anonymize(const String &p_text);
+	// Joins the command line for the report. The value of every argument whose name contains token, secret, password
+	// or key (`--name=value` and `--name value`) becomes `<masked>`. User arguments (after `--`) are appended.
+	static String mask_secret_arguments(const List<String> &p_args, const List<String> &p_user_args);
 	// Reports in a folder, newest first. Only file names that this feature wrote.
 	static Vector<String> list_reports(const String &p_dir);
 	static String get_report_file_prefix();

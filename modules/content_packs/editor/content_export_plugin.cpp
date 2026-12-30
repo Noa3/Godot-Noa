@@ -121,6 +121,8 @@ bool ContentExportPlugin::_read_or_make_key(const String &p_path, bool p_create,
 		_message(p_platform, EditorExportPlatform::EXPORT_MESSAGE_ERROR, vformat(TTR("Could not save the signing key to \"%s\"."), p_path));
 		return false;
 	}
+	// The file exists and is still empty: close it to other users before the private key goes in (no effect on Windows).
+	FileAccess::set_unix_permissions(p_path, FileAccess::UNIX_READ_OWNER | FileAccess::UNIX_WRITE_OWNER);
 	f->store_string(r_pem);
 	r_created = true;
 	return true;

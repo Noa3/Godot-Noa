@@ -16,6 +16,9 @@ const IGNORE_TEMPLATE := """# Godot 4+ specific ignores
 # Local data of the editor and of tools
 *.translation
 export_credentials.cfg
+# Generated MCP client configs hold the editor bearer token
+mcp.json
+.mcp.json
 *.tmp
 *.import~
 

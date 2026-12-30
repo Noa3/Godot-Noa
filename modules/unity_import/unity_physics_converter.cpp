@@ -1359,6 +1359,11 @@ static bool _load_matrix(const String &p_file, uint32_t *r_rows, int &r_disabled
 	return false;
 }
 
+bool UnityPhysicsConverter::read_layer_matrix(const String &p_file, uint32_t *r_rows) {
+	int disabled = 0;
+	return _load_matrix(p_file, r_rows, disabled);
+}
+
 static Vector<String> layer_matrix_notes; // Report lines of the loaded project, counted again for every file.
 
 String UnityPhysicsConverter::project_dir_of(const String &p_scene_path) {

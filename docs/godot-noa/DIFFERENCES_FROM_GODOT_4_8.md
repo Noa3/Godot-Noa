@@ -76,7 +76,7 @@ The rule for everything below that changes how a picture looks: it is an **optio
 
 ### Quality, lighting and materials
 
-- **Quality levels** (module `render_quality`, **option**). `RenderQuality` offers Low, Medium, High, Ultra and Custom (setting `rendering/quality/level`, also changeable at run time by script so players can pick). Custom, the default, changes nothing. Templates for new projects start with a level. `RenderQuality.get_recommended_level()` suggests a level from the graphics card, memory, renderer and platform, and the option `rendering/quality/auto_level` (off) applies it at start. [GRAFIK.md](GRAFIK.md), [DEVICE_TIERS.md](DEVICE_TIERS.md)
+- **Quality levels** (module `render_quality`, **option**). `RenderQuality` offers Low, Medium, High, Ultra and Custom (setting `rendering/quality/level`, also changeable at run time by script so players can pick). Custom, the default, changes nothing. Templates for new projects start with a level. `RenderQuality.get_recommended_level()` suggests a level from the graphics card, memory, renderer and platform, and the option `rendering/quality/auto_level` (off) applies it at start; `rendering/quality/auto_level_step_down` (off) also lowers it when the GPU keeps the frames below `rendering/quality/target_fps`, and dynamic resolution and the BBLight budget judge from the frame time when the driver gives no GPU time. [GRAFIK.md](GRAFIK.md), [DEVICE_TIERS.md](DEVICE_TIERS.md)
 - **Downloadable project templates.** Templates live in the repository under `templates/` and are downloaded only when chosen in the New Project dialog, so the editor stays small. [GRAFIK.md](GRAFIK.md)
 - **Ray tracing and path tracing** (**option**). Ported from [NVIDIA's path tracer](https://github.com/NVIDIA-RTX/godot) (MIT) on top of 4.9-dev. The master switch `rendering/raytracing/enabled` is off by default; modes are Off, Ray tracing (preview) and Path tracing, and `allow_player_switch` lets a game offer the choice to players. A built-in denoiser works on any GPU that has Vulkan ray-tracing pipelines; NVIDIA's DLSS Ray Reconstruction is NVIDIA-only. Light selection with ReSTIR DI and a radiance cache (stage 1) are in. Other render passes (probe baking, the light baker) can request the scene acceleration structure while path tracing is off; nothing is built unless a pass asks, and frame times are unchanged otherwise (raster 2.80 vs 2.76 ms, path tracing 6.78 vs 6.72 ms on an RTX 5090, PR #559). Custom shaders that use `dFdx`, `dFdy` or `fwidth` of `VERTEX`, `UV` or `UV2` get real values in path tracing (rebuilt from the ray's pixel footprint), and transmittance depends on the thickness of the object like the rasterizer's subsurface term. Shader resources are freed at exit (no leak) and a failed shader compile falls back to a visible colour (PR #538). Path tracing also has a strand hair lobe for `StrandHairMaterial` (with contrast inputs), subsurface scattering as an energy-neutral wrap, baked AO like the rasterizer, and derivative helpers for swizzled built-ins (PRs #624 to #629, #633, #637). Material coverage in path tracing now includes clear coat (also reflecting the sky at 0 bounces and on flat colour), detail layers, heightmap, rim, anisotropic specular for direct light, alpha hash with a per-material scissor threshold, real glass for `BaseMaterial3D` refraction (Fresnel reflection or refraction, no absorption by thickness yet), and default `source_color` uniforms in linear colour like the rasterizer; a map table and check script compare path tracing against the raster picture row by row (PRs #548, #550, #552, #553, #564, #569, #575, #576, #620, #631). The page itself still says "work in progress". [RAYTRACING.md](RAYTRACING.md)
 
@@ -222,6 +222,7 @@ Every number says where it was measured. Cloud means a 4-core container, "author
 | `@native` instead of a script loop | 1,000,000 floats, 20 arithmetic steps per element: 448 ms → 15.1 ms on one thread, 5.1 ms with `Parallel.collect` (exported release build, cloud). Little work per element gains much less. | [NATIVE_FUNCTIONS.md](NATIVE_FUNCTIONS.md) |
 | Slim 2D export template | 56.1 MB → 37.3 MB, game starts (author's PC, Linux). | [SLIM_EXPORT.md](SLIM_EXPORT.md) |
 | Radix sort for the render lists (Forward+, Mobile, Compatibility) | Same picture in Forward+ and Compatibility; one pixel differs in Mobile in a 3000-mesh scene, caused by a tie of equal sort keys. Render thread CPU time −13 % (Forward+), −9 % (Compatibility), 0 % (Mobile) in the author's test scene (author's PC, PC build 47) | PR #554 |
+| Worker pool groups with the automatic task count use at most the physical cores and wake more workers gradually (`threading/worker_pool/max_group_tasks`, `group_wake_min_work_us`) | Cloud (4 cores): groups of 8 / 64 cheap elements 33 / 46 µs instead of 42 / 54 µs. 32 core numbers: [MULTICORE.md](MULTICORE.md) (to be measured) | this PR |
 
 Also merged without a number on this page: imports scenes in the background and stepped per frame, scene groups updated in the background, thumbnails made only when the editor is idle, limit for scenes imported at once by memory, work for many changed scripts spread over frames and cores (see [MULTICORE_EDITOR.md](MULTICORE_EDITOR.md)).
 
@@ -315,7 +316,7 @@ A second tested bundle (#763; Linux PC suite 2614/2614, cloud mono suite 2618/26
 - **Unity import.** Console wording, quiet first-open autoload and YAML `.anim` files (#735). The Unity importers now do nothing in a project that was not converted from Unity (#748), so an ordinary Godot project gets no extra files.
 - **Editor.** Recorder window (**tool**, #506), Sprite Editor undo/redo (#460), Check Compatibility lists deprecated calls (**tool**, #730), project manager opens each project with the editor of its precision (#447), Project Checker suggests texture streaming (#491), MCP `render_snapshot` options (#741).
 - **Rendering and export.** FSR, FSR 2 and MetalFX keep truncating the internal 3D size as in Godot 4.8, measured pixel-identical on the PC (#732); FSR 3 rounds up like DLSS. Optional texture transform for Compress Files (**option**, #558). Hair check coverage rows (#733), DLSS check script (#738).
-- **Audio, physics, build.** Encrypted-PCK fallback for audio streaming (#607), Jolt temporary memory default raised from 32 to 64 MiB because our raised body-pair and contact limits needed it (#750), `scu_build=yes` repaired (#745), atlas measurements and a draw-call test (#736).
+- **Audio, physics, build.** Encrypted-PCK fallback for audio streaming (#607), Jolt temporary memory raised from 32 to 64 MiB because our raised body-pair and contact limits needed it (#750; the engine default is 32 again and only new projects get 64, see "Changes from upstream 4.9-dev that existing projects can notice"), `scu_build=yes` repaired (#745), atlas measurements and a draw-call test (#736).
 
 ## Merged on 2026-12-28 (test bundle 64)
 
@@ -500,6 +501,102 @@ A twenty-second tested bundle (#1002; Linux PC suite 2713/2713 with 3 skipped, e
 - **Unity import and runtime.** The stack #950 to #958 and #961 merged by #963 (a moving counter in `GameObject` so re-parenting no longer destroys objects).
 - **Web page messages.** The web page now says in clear words why a game does not start (#967).
 
+## Class names that can collide with your own classes
+
+GodotN registers about 445 classes that upstream Godot does not have (`Timeline`, `InputManager`, `SaveSystem`, `PlayerPrefs`, `Mathf`, `SpriteSheet`, `InputAction`, `JWT`, `YAML`, `CSV`, ...). Upstream Godot does not know these names, so an existing project may already use one of them for its own `class_name` or autoload. In GodotN that does not work as it did before:
+
+- **GDScript `class_name`, inner class or script member with the name of a GodotN class.** The script fails to compile with `Class "X" hides a native class.` (for a member such as `const Timeline = preload(...)`: `The member "X" shadows a native class.`) In most other places the name `X` means the engine class, not your class.
+- **Autoload with the name of a GodotN class or singleton** (for example an autoload called `InputManager` or `SaveSystem`). It is still created, but scripts type it as the engine class, so calls to your own functions fail the type check. The Autoload dialog refuses such names for new autoloads.
+- **C# `[GlobalClass]`** with such a name is registered next to the engine class of the same name. A plain C# class is found in your own namespace first and normally compiles, but `using` both your namespace and `Godot` can make the name ambiguous.
+- **GDExtensions** that register a class with one of these names (for example the godot-sqlite addon, whose class is also called `SQLite`) cannot register it: the editor prints `Class already registered` because the built-in class exists. Not checked by the Project Checker.
+
+What to do: rename your class or autoload (for example `GameTimeline`) and update its uses. The Project Checker (Project > Tools > Project Checker) lists every script class and autoload of a project that has one of these names (check `class_name_collision`, see [PROJECT_CHECKER.md](PROJECT_CHECKER.md)), so existing projects can be looked at before they are opened for work. Classes of a module that is left out of a build do not exist and do not collide. There is no automatic fix; making your own class win over a GodotN-only class is not done yet.
+
+The names that are also **global singletons** (usable as `Name.method()` in every script) are the most likely to meet an existing autoload: `AssetLabels`, `AudioMixer`, `ConsoleSimulator`, `ContentPacks`, `DragonBonesFactory`, `DynamicResolution`, `ENV`, `FrameDebugger`, `HTTPServer`, `InputManager`, `JWT`, `JustAMCP`, `JustAMCPMCPClientBridge`, `JustAMCPRuntime`, `MemoryProfiler`, `MovieCapture`, `NavimeshExporter`, `PackedMath`, `Parallel`, `PlatformServices`, `PlayerPrefs`, `PostProcess`, `RemoteControlRegistry`, `RemoteControlServer`, `RenderQuality`, `SaveSystem`, `ServerRuntime`, `SocketIOClient`, `UpscalerRegistry`.
+
+<details>
+<summary>All GodotN-only class names, by module (the list the Project Checker uses; <code>modules/project_checker/editor/project_checker_fork_classes.h</code>)</summary>
+
+- `assettags`: `AssetTagCoordinator`, `AssetTagManager`, `AssetTagRegistry`, `AssetTagRuntime`, `AssetTagsContextMenuPlugin`, `AssetTagsEditorPlugin`
+- `atmosphere`: `AtmosphereSkyMaterial`, `CloudLayer`, `CloudShadows3D`
+- `audio_mixer`: `AudioEffectDuck`, `AudioMixer`, `AudioMixerSnapshot`
+- `autowork`: `Autowork`, `AutoworkCollector`, `AutoworkConfig`, `AutoworkDoubler`, `AutoworkE2EConfig`, `AutoworkE2EServer`, `AutoworkHookScript`, `AutoworkInputSender`, `AutoworkLogger`, `AutoworkRuntimeUI`, `AutoworkSignalHook`, `AutoworkSignalWatcher`, `AutoworkSpy`, `AutoworkStubParams`, `AutoworkStubber`, `AutoworkTest`, `AutoworkVSCodeDebugger`
+- `bb_mesh`: `BBMeshData`, `BBMeshInstance`
+- `clickertools`: `BlaziumBigNum`
+- `console_simulator`: `ConsoleSimulator`, `ConsoleSimulatorOverlay`, `ConsoleSimulatorProvider`
+- `content_packs`: `ContentDownloadScreen`, `ContentEntry`, `ContentGroup`, `ContentGroups`, `ContentOperation`, `ContentPacks`, `ContentUnityImport`
+- `dotcsv`: `CSV`, `CSVAsyncTask`, `CSVChunkProcessor`, `CSVDialect`, `CSVExporter`, `CSVImporter`, `CSVIndex`, `CSVReader`, `CSVRowModel`, `CSVTable`, `CSVWriter`, `DSVExporter`, `DSVImporter`, `DSVReader`, `DSVWriter`, `ResourceImporterCSV`
+- `dotenv`: `ENV`
+- `dotini`: `DotIniFile`
+- `dragonbones`: `DragonBonesAnimationRef`, `DragonBonesAnimationStateRef`, `DragonBonesArmature`, `DragonBonesArmatureDataRef`, `DragonBonesArmatureRef`, `DragonBonesBoneRef`, `DragonBonesEvent`, `DragonBonesFactory`, `DragonBonesResource`, `DragonBonesSkinRef`, `DragonBonesSlotRef`, `DragonBonesTransformRef`
+- `drivers/streamline`: `Streamline`
+- `dynamic_resolution`: `DynamicResolution`
+- `editor`: `EditorBackgroundTask`, `EditorBackgroundTasks`, `EditorBackgroundTasksButton`, `EditorSupportMenu`, `GodotNoaStreamingConvertDialog`, `NodeHeader`
+- `fog_zones`: `FogZone3D`
+- `frame_debugger`: `FrameDebugger`
+- `goap`: `BlaziumGoapAction`, `BlaziumGoapActionPlanner`, `BlaziumGoapAgent`, `BlaziumGoapGoal`, `BlaziumGoapWorldState`
+- `graph_script`: `GraphScriptAddDialog`, `GraphScriptGraphEdit`
+- `hdr_calibration`: `HDRCalibration`
+- `httpserver`: `HTTPRequestContext`, `HTTPResponse`, `HTTPServer`, `SSEConnection`
+- `humanoid_setup`: `HumanoidSetupButton`, `HumanoidSetupEditorPlugin`, `HumanoidSetupInspectorPlugin`
+- `ik_posing`: `IKHandleGizmoPlugin`, `IKPosingContextMenu`, `IKPosingEditorPlugin`
+- `ik_posing_2d`: `IKPosing2DContextMenu`, `IKPosing2DEditorPlugin`
+- `input_system`: `InputAction`, `InputActionContext`, `InputActionMap`, `InputActionSet`, `InputActionsEditorPlugin`, `InputBinding`, `InputControlScheme`, `InputGlyphSet`, `InputGlyphs`, `InputManager`, `InputPlayer`, `InputPlayerManager`, `InputRebindOperation`
+- `json_module`: `JSONFile`
+- `justamcp`: `JustAMCPAIContextTools`, `JustAMCPAIControllerTools`, `JustAMCPAnalysisTools`, `JustAMCPAnimationTools`, `JustAMCPAssetTagsTools`, `JustAMCPAudioTools`, `JustAMCPBatchTools`, `JustAMCPDebuggerBridge`, `JustAMCPDebuggerTools`, `JustAMCPDocumentationTools`, `JustAMCPErgonomicsTools`, `JustAMCPExportTools`, `JustAMCPInputTools`, `JustAMCPLlamaCppTools`, `JustAMCPMCPAppsHost`, `JustAMCPMCPClient`, `JustAMCPMCPClientBridge`, `JustAMCPMcpSetupDialog`, `JustAMCPMultiuserTools`, `JustAMCPNodeTools`, `JustAMCPParticleTools`, `JustAMCPPhysicsTools`, `JustAMCPProfilingTools`, `JustAMCPProjectTools`, `JustAMCPPrompt`, `JustAMCPPromptAssetTaggingWorkflow`, `JustAMCPPromptBlaziumContext`, `JustAMCPPromptBlaziumWorkflow`, `JustAMCPPromptEditorState`, `JustAMCPPromptExecutor`, `JustAMCPPromptProjectInfo`, `JustAMCPResource`, `JustAMCPResourceExecutor`, `JustAMCPResourceProjectFile`, `JustAMCPResourceTools`, `JustAMCPResourceUI`, `JustAMCPRuntime`, `JustAMCPScene3DTools`, `JustAMCPSceneTools`, `JustAMCPScriptTools`, `JustAMCPSemanticSearchTools`, `JustAMCPServer`, `JustAMCPShaderTools`, `JustAMCPSherpaOnnxTools`, `JustAMCPSkillDialog`, `JustAMCPSpriteFramesTools`, `JustAMCPTaskManager`, `JustAMCPThemeTools`, `JustAMCPTileMapTools`, `JustAMCPToolCategoryBridge`, `JustAMCPToolExecutor`, `JustAMCPToolsetRegistry`
+- `jwttool`: `DecodedJWT`, `JWT`, `JWTBuilder`
+- `large_world`: `CellSource`, `FloatingOrigin`, `ProjectileTracer3D`, `WorldAnchor3D`, `WorldPosition`, `WorldSpace3D`, `WorldSpaceLayer3D`, `WorldStreamer3D`
+- `light_beams`: `LightBeam3D`
+- `look_2d`: `LightMapsPanel`, `SpotLight2D`
+- `material_types`: `EyeMaterial`, `HairMaterial`, `IridescentMaterial`, `ShaderPresetMaterial`, `SheenMaterial`, `SkinMaterial`, `SkinSweat`, `StrandHairMaterial`, `TranslucentMaterial`
+- `memory_profiler`: `MemoryProfiler`
+- `model_2d`: `Model2D`
+- `navigation_mover`: `NavigationAgentTypes`, `NavigationAreas`, `NavigationMover2D`, `NavigationMover3D`, `NavigationSurface3D`
+- `navimesh_export`: `NavimeshExportTools`, `NavimeshExporter`
+- `netcode`: `NetBitReader`, `NetBitWriter`, `NetClock`, `NetInterpolator`, `NetLagCompensator`, `NetPredictor`, `NetReplicator`, `NetRollback`, `NetSimulatedPeer`, `NetSnapshotBuffer`, `NetStateSchema`
+- `packed_math`: `PackedMath`
+- `parallel`: `Parallel`, `ParallelJob`
+- `particle_effects`: `ParticleEffect`, `ParticleEffect3D`, `ParticleEffectEmitter`
+- `particle_system`: `ParticleBurst`, `ParticlePool`, `ParticleSystem3D`
+- `physics_debugger`: `PhysicsDebugger`, `PhysicsDebuggerCanvas2D`
+- `platform_services`: `PlatformServices`, `PlatformServicesProvider`
+- `post_process`: `PostProcess`, `PostProcessAmbientOcclusion`, `PostProcessChromaticAberration`, `PostProcessCompositorEffect`, `PostProcessFilmGrain`, `PostProcessLocalExposure`, `PostProcessOverride`, `PostProcessProfile`, `PostProcessShaderEffect`, `PostProcessVignette`, `PostProcessVolume3D`
+- `project_checker`: `ProjectCheckerDialog`
+- `rcon`: `RCONClient`, `RCONPacket`, `RCONServer`
+- `recorder`: `LiveRecorder`, `MovieCapture`
+- `remote_control`: `RemoteControlRegistry`, `RemoteControlServer`
+- `render_quality`: `RenderQuality`
+- `room_culling`: `Portal3D`, `Room3D`, `RoomCulling3D`
+- `rule_tiles`: `TileRule`, `TileRuleNeighborGrid`, `TileRuleResolver`, `TileRuleSet`
+- `savegame`: `PlayerPrefs`, `SaveCloudProvider`, `SaveLoadResult`, `SaveMarker`, `SaveSlotInfo`, `SaveSystem`, `SaveSystemHook`
+- `scene`: `AudioSourceModifier2D`, `AudioSourceModifier3D`, `AudioStreamDiskFile`, `AudioStreamPlaybackDisk`, `RTProceduralInstance3D`
+- `sdf_proxies`: `BBLightFieldsExportPlugin`, `SDFAutoProxies`, `SDFShadowProxy3D`
+- `semanticsearch`: `EmbeddingBackend`, `LexicalTagBackend`, `SemanticAssetIndex`, `SemanticAsyncEmbedWorker`, `SemanticAsyncSearchWorker`, `SemanticSearchBackend`
+- `server_runtime`: `ServerRuntime`
+- `servers`: `UpscalerPlugin`, `UpscalerRegistry`
+- `smoke_clouds`: `SmokeCloud3D`
+- `socketio`: `SocketIOClient`, `SocketIONamespace`
+- `spatial_audio`: `AudioOcclusion2D`, `AudioOcclusion3D`, `AudioShapePlayer2D`, `AudioShapePlayer3D`
+- `sprite_sheet`: `SpriteEditorCanvas`, `SpriteEditorContextMenu`, `SpriteEditorWindow`, `SpriteSheet`, `SpriteSlice`
+- `sqlite3`: `SQLite`, `SQLiteAccess`, `SQLiteBackup`, `SQLiteBlob`, `SQLiteColumnSchema`, `SQLiteDatabase`, `SQLiteQuery`, `SQLiteQueryResult`
+- `surface_layers`: `SurfaceLayerMaterial`
+- `surface_state`: `SurfaceStateMap`
+- `texture_upscale`: `TextureUpscaleBatch`, `TextureUpscaleContextMenuPlugin`, `TextureUpscaleEditorPlugin`, `TextureUpscaleQueue`, `TextureUpscaler`
+- `tiled_importer`: `TiledAnimation`, `TiledChunk`, `TiledClass`, `TiledEnumDefinition`, `TiledEnumValue`, `TiledFrame`, `TiledGrid`, `TiledLayer`, `TiledMap`, `TiledObject`, `TiledProject`, `TiledProjectData`, `TiledProjectFolder`, `TiledProjectPropertyTypes`, `TiledProperty`, `TiledTerrain`, `TiledText`, `TiledTile`, `TiledTileObject`, `TiledTileset`, `TiledTileson`, `TiledTransformations`, `TiledWangColor`, `TiledWangSet`, `TiledWangTile`, `TiledWorld`, `TiledWorldMapData`
+- `timeline`: `Timeline`, `TimelineAsset`, `TimelineCanvas`, `TimelineClip`, `TimelineEditor`, `TimelineTrack`
+- `trenchbroom`: `BlaziumFGDBaseClass`, `BlaziumFGDEntityClass`, `BlaziumFGDFile`, `BlaziumFGDModelPointClass`, `BlaziumFGDPointClass`, `BlaziumFGDPointClassDisplayDescriptor`, `BlaziumFGDSolidClass`, `NetRadiantCustomGamePackConfig`, `NetRadiantCustomShader`, `QuakeMapFile`, `QuakePaletteFile`, `QuakeWadFile`, `ResourceImporterQuakeMap`, `ResourceImporterQuakePalette`, `ResourceImporterQuakeWad`, `ResourceImporterQuakeWal`, `TrenchbroomDefaults`, `TrenchbroomEditorPlugin`, `TrenchbroomGameConfig`, `TrenchbroomLocalConfig`, `TrenchbroomMap`, `TrenchbroomMapSettings`, `TrenchbroomTag`
+- `turn_match`: `TurnMatch`, `TurnRules`, `TurnSession`
+- `ui_effects`: `UIBackdropEffect`
+- `ui_toolkit`: `ListView`, `MinMaxSlider`, `PanelSettings`, `StyleSheet`, `TreeView`, `TreeViewToggle`, `UIBinding`, `UIBuilderDock`, `UIBuilderOverlay`, `UIDocument`, `UIElements`, `VisualElement`, `VisualTreeAsset`
+- `unity_api`: `AnimatorParametersPanel`, `AnimatorTriggerReset`, `AnimatorVariables`, `Animators`, `AssetLabels`, `BuildProfilesDialog`, `BuildProfilesExportPlugin`, `ComponentBlock`, `ComponentPanel`, `Components`, `ExtensionCatalog`, `LayerMatrixDialog`, `LightOverview`, `LightOverviewPanel`, `LightingWindow`, `Mathf`, `NodeTags`, `PackageLock`, `PackageManager`, `PackageRestorer`, `PhysicsQueries`, `PhysicsQueries2D`, `ProjectShare`, `SteamExport`
+- `unity_import`: `ResourceImporterUnityAsset`, `ResourceImporterUnityAudioMixer`, `ResourceImporterUnityMaterial`, `ResourceImporterUnityScene`, `UnityProjectImport`
+- `virtual_camera`: `CameraBrain2D`, `CameraBrain3D`, `PixelPerfectCamera2D`, `VirtualCamera2D`, `VirtualCamera3D`
+- `visual_shader`: `GraphBlackboard`, `GraphFloatingPanel`, `GraphInspector`, `GraphSearchPopup`, `VisualShaderNodeParticleAge`, `VisualShaderNodeParticleAttractPoint`, `VisualShaderNodeParticleDrag`, `VisualShaderNodeParticleForce`, `VisualShaderNodeParticleOverLife`, `VisualShaderNodeParticleTurbulence`, `VisualShaderNodeParticleVortex`, `VisualShaderNodeVFXBlock`, `VisualShaderNodeVFXCollisionPlane`, `VisualShaderNodeVFXCollisionSphere`, `VisualShaderNodeVFXConformToSphere`, `VisualShaderNodeVFXGravity`, `VisualShaderNodeVFXKillBox`, `VisualShaderNodeVFXKillSphere`, `VisualShaderNodeVFXLinearDrag`, `VisualShaderNodeVFXSetAlphaOverLife`, `VisualShaderNodeVFXSetColorOverLife`, `VisualShaderNodeVFXSetPositionBox`, `VisualShaderNodeVFXSetPositionCircle`, `VisualShaderNodeVFXSetPositionCone`, `VisualShaderNodeVFXSetPositionSphere`, `VisualShaderNodeVFXSetSizeOverLife`, `VisualShaderNodeVFXTurbulence`, `VisualShaderNodeVFXUpdateAge`, `VisualShaderNodeVFXVelocityFromDirectionSpeedSpherical`
+- `weather`: `SurfaceWeather`
+- `yaml`: `EditorInspectorPluginYAML`, `ResourceImporterYAML`, `YAML`, `YAMLEditorPlugin`, `YAMLParseResult`, `YAMLResource`
+
+</details>
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).
@@ -514,6 +611,7 @@ A twenty-second tested bundle (#1002; Linux PC suite 2713/2713 with 3 skipped, e
 - **LOD levels of imported meshes can differ from 4.8.** Upstream `master` added `SIMPLIFY_ERROR_CLAMPED` to the mesh simplifier call in `importer_mesh.cpp` (`simplify_options |= SurfaceTool::SIMPLIFY_ERROR_CLAMPED`), which 4.8 does not have. GodotN did not change it. The meshoptimizer library is the same version (1.3) as in 4.8. In one test project 176 of 491 surfaces got other LOD levels, with no visible damage. Games with a long view distance should be looked at once after the first import.
 - **Imports rewrite `.import` files.** Every `.import` file of a texture gets the new line `export/lower_resolution=0` (GodotN's option "Lower texture resolution"), which shows up once as a change in version control.
 - **Deprecated calls are listed before opening** (**default**, part of "Check Compatibility"). `.gd`, `.cs` and text scenes are searched for members the class reference marks as deprecated, shown with file and line as hints (not a type check). [COMPATIBILITY.md](COMPATIBILITY.md)
+- **Defaults that were changed back to Godot 4.8 for existing projects.** `rendering/lightmapping/lightmap_gi/max_visible_lightmaps` is 8 (Godot 4.8 hard-codes 8); new Forward+ and Mobile projects created without a template and the two 3D project templates set 16 (the 2D template sets 8 explicitly, as 2D has no lightmaps; a new Compatibility project sets nothing). `physics/jolt_physics_3d/limits/temporary_memory_buffer_size` is 32 MiB; new projects set 64 MiB. `GPUParticles3D.distance_reduction` is off in the class, so a scene file without the property loads as off and the particle limit (`rendering/particles/budget/max_particles`, 1,000,000) cannot thin its systems; a `GPUParticles3D` added in the editor starts with it on (the distance reduction itself also needs `rendering/particles/distance_reduction/enabled`, which is off). With `debug/settings/crash_handler/write_report` off the game no longer creates `user://crash_reports` or deletes old reports at start. Still on for existing projects and not changed here: `rendering/particles/draw_living_only/enabled` (same picture), `rendering/limits/forward_mobile/merge_identical_instances`, the raised Jolt body, pair and constraint limits, `write_report` itself.
 - **No way back.** A project opened with GodotN should not be opened with Godot 4.8 again. Settings of 4.8 such as the Android SDK path are not taken over.
 
 ## In testing (not in `master` yet)
@@ -523,6 +621,9 @@ Open pull requests that are not in the bundle above, for example hair multiple s
 - **Parallel scene loading** (option, off in existing projects, on in new projects): project setting `application/run/parallel_scene_loading`. `change_scene_to_file()` and the main scene load with everything they reference on all worker threads at normal priority instead of one resource after the other; the loader's own tasks were low priority and could only use 30 % of the pool. Measured in the cloud on 4 cores without a GPU: 1.5x to 1.6x faster for a generated scene (96 textures, 48 meshes, 96 scripts); On the PC (32 cores, real window) a scene change is about 1.5 to 1.6 times faster with a cold file cache; warm is within noise. Resource scripts' `_init()` and script `ResourceFormatLoader`s then run on a worker thread. It used to hang in 2 to 7 % of starts when scripts `preload` scenes (cloud, 4 cores); the cause was two bugs in the resource loader and the worker thread pool, both fixed (0 hangs in 1998 starts in the cloud and in 999 on the PC); see [SCENE_LOADING.md](SCENE_LOADING.md).
 - **Load order file for exports** (option; not merged yet): run a game with `--record-load-order <file>`, set the export option `Godot Noa > Load Order File`, and the pack stores the files in the order the game asked for them (test project: 95 jumps in load order down to 1). Without the option nothing changes. Helps slow disks; on an SSD the gain is small and not measured. See [SCENE_LOADING.md](SCENE_LOADING.md).
 - **Web start-up and crash messages** (**default**; not merged yet). The web page now says what is wrong instead of staying on the progress bar or on a frozen canvas: a browser that cannot compile the game's WebAssembly (too old, or out of memory while starting), a crash after the start, a lost WebGL context (a reload button replaces `alert()`, which embedded pages block), and a thread-enabled export on a server without the isolation headers. Checked in Chromium, Firefox 162 and WebKitGTK in the cloud, plus a Chromium phone emulation; no real phone or Safari. [WEB_COMPAT.md](WEB_COMPAT.md)
+- **Web export defaults** (**new projects**; not merged yet). New Web presets start with `Compress Download` on (gzip of the wasm and pck, unpacked by the page; presets saved earlier keep their value), and the export dialog warns when only desktop texture formats are set, because phones then decompress every texture on the CPU. Checked: the option runs in Chromium, Firefox 162 and WebKitGTK; the warning text only in the editor build. [EXPORT_SIZE.md](EXPORT_SIZE.md)
+- **Web templates without LTO** (**default**; not merged yet). `lto=auto` now means none for the web platform (upstream: thin), and `build_slim_template.py` builds web templates without LTO. Measured on the web template (optimize=size, cloud, Chromium with software GL): thin 2.7 % larger than none and not faster, full 2.3 % smaller raw and equal after gzip/brotli, 3 more minutes of linking, no frame time difference in a sprite and a cube scene. Heavy native paths (physics, particles) and real GPUs are not covered. `lto=thin` and `lto=full` still work.
+- **Camera stack** (**module** `camera_stack`; not merged yet). Unity's camera stacking in 2D and 3D: a `CameraStack` node under the base camera with a list of `CameraOverlay` entries. Each overlay is another camera with its own cull mask, field of view or zoom and (3D) environment, drawn on top of the base view in list order. Nothing is created without overlays. Imported URP stacks (`cameraStack`) become a `CameraStack`, and scripts can change the list at run time. Overlay depth is always cleared. [CAMERA_STACK.md](CAMERA_STACK.md)
 
 ## How to keep this file current
 

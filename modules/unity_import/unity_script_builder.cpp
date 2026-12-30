@@ -43,8 +43,10 @@
 #include "core/os/thread.h"
 #include "core/string/print_string.h"
 #include "core/string/regex.h"
+#include "editor/editor_node.h"
 #include "editor/gui/editor_background_tasks.h"
 #include "editor/gui/editor_toaster.h"
+#include "scene/gui/dialogs.h"
 #include "servers/display/display_server.h"
 
 namespace {
@@ -89,7 +91,8 @@ void _list_scripts(const String &p_dir, const String &p_rel, Vector<String> &r_o
 		}
 		const String rel = p_rel.is_empty() ? f : p_rel + "/" + f;
 		if (da->current_is_dir()) {
-			if (f.begins_with(".") || f == "bin" || f == "obj" || rel == "addons/unity_compat") {
+			// Unity's generated folders (Library holds cached copies of package sources) are not the project's scripts.
+			if (f.begins_with(".") || f == "bin" || f == "obj" || rel == "addons/unity_compat" || (p_rel.is_empty() && (f == "Library" || f == "Temp" || f == "Logs" || f == "Builds" || f == "Build" || f == "UserSettings"))) {
 				continue;
 			}
 			_list_scripts(p_dir.path_join(f), rel, r_out);
@@ -251,6 +254,15 @@ String _find_dotnet() {
 }
 
 String _first_csproj(const String &p_dir) {
+	// The project file the import wrote (named after the assembly) is the only one that is built: a project file or a
+	// Directory.Build.* file that came with the Unity project is code of the project and is never run by the import.
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	if (ps->has_setting("dotnet/project/assembly_name")) {
+		const String ours = p_dir.path_join(String(ps->get_setting("dotnet/project/assembly_name")) + ".csproj");
+		if (FileAccess::exists(ours)) {
+			return ours;
+		}
+	}
 	Ref<DirAccess> da = DirAccess::open(p_dir);
 	if (da.is_valid()) {
 		for (const String &f : da->get_files()) {
@@ -264,13 +276,15 @@ String _first_csproj(const String &p_dir) {
 
 void _write_props(const String &p_dir, const HashMap<String, String> &p_excluded, const HashMap<String, HashSet<int>> &p_patched) {
 	String items = String("    <Compile Remove=\"") + PATCH_DIR + "/**\" />\n";
+	// The default glob would compile the scripts that Unity caches in its generated folders (Library/PackageCache, ...).
+	items += "    <Compile Remove=\"Library/**;Temp/**;Logs/**;Builds/**;Build/**;UserSettings/**;.unity_generated/**;.unity_build/**\" />\n";
 	Vector<String> ex;
 	for (const KeyValue<String, String> &kv : p_excluded) {
 		ex.push_back(kv.key);
 	}
 	ex.sort();
 	for (const String &p : ex) {
-		items += "    <Compile Remove=\"" + p + "\" />\n";
+		items += "    <Compile Remove=\"" + UnityScriptBuilder::msbuild_item(p) + "\" />\n";
 	}
 	Vector<String> pa;
 	for (const KeyValue<String, HashSet<int>> &kv : p_patched) {
@@ -278,7 +292,7 @@ void _write_props(const String &p_dir, const HashMap<String, String> &p_excluded
 	}
 	pa.sort();
 	for (const String &p : pa) {
-		items += "    <Compile Remove=\"" + p + "\" />\n    <Compile Include=\"" + String(PATCH_DIR) + "/" + p + "\" />\n";
+		items += "    <Compile Remove=\"" + UnityScriptBuilder::msbuild_item(p) + "\" />\n    <Compile Include=\"" + String(PATCH_DIR) + "/" + UnityScriptBuilder::msbuild_item(p) + "\" />\n";
 	}
 	Ref<FileAccess> f = FileAccess::open(p_dir.path_join("unity_excluded_scripts.props"), FileAccess::WRITE);
 	if (f.is_valid()) {
@@ -287,6 +301,60 @@ void _write_props(const String &p_dir, const HashMap<String, String> &p_excluded
 }
 
 } // namespace
+
+// A file name inside an MSBuild item: MSBuild's own escapes first (a name with %, ;, $, @, *, ? or quotes means something to it),
+// then XML's (& < > " ' break the file).
+String UnityScriptBuilder::msbuild_item(const String &p_path) {
+	String out;
+	for (int i = 0; i < p_path.length(); i++) {
+		const char32_t c = p_path[i];
+		switch (c) {
+			case '%':
+				out += "%25";
+				break;
+			case ';':
+				out += "%3B";
+				break;
+			case '$':
+				out += "%24";
+				break;
+			case '@':
+				out += "%40";
+				break;
+			case '*':
+				out += "%2A";
+				break;
+			case '?':
+				out += "%3F";
+				break;
+			case '\'':
+				out += "%27";
+				break;
+			case '(':
+				out += "%28";
+				break;
+			case ')':
+				out += "%29";
+				break;
+			case '&':
+				out += "&amp;";
+				break;
+			case '<':
+				out += "&lt;";
+				break;
+			case '>':
+				out += "&gt;";
+				break;
+			case '"':
+				out += "&quot;";
+				break;
+			default:
+				out += String::chr(c);
+				break;
+		}
+	}
+	return out;
+}
 
 bool UnityScriptBuilder::is_test_code(const String &p_text) {
 	// A file is test code when it declares tests (a test attribute), or checks with NUnit's Assert. A stray `using NUnit...;` or
@@ -911,6 +979,11 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 		// an import; it builds the project itself when the user runs or builds it.
 		args.push_back("-p:OutDir=" + dir.path_join(".unity_build/bin") + "/");
 		args.push_back("-p:PreferredUILang=en"); // Compiler messages in English whatever the system language (they are parsed).
+		// Nothing of the Unity project's own build setup is run: no Directory.Build.props / .targets / Directory.Packages.props
+		// of the project folder or its parents.
+		args.push_back("-p:ImportDirectoryBuildProps=false");
+		args.push_back("-p:ImportDirectoryBuildTargets=false");
+		args.push_back("-p:ImportDirectoryPackagesProps=false");
 		const Error err = OS::get_singleton()->execute(dotnet, args, &output, &exit_code, true);
 		if (err != OK) {
 			result.message = "Could not run dotnet.";
@@ -1187,6 +1260,50 @@ void UnityScriptBuilder::maybe_start() {
 	if (_first_csproj(dir).is_empty() || FileAccess::exists(dir.path_join("unity_disabled_statements.json"))) {
 		return; // Not a Unity project with scripts, or built already (delete the json to build again).
 	}
+	// Compiling runs the .NET build tool on files that came with the Unity project, so it asks once per project (the answer is
+	// kept in the project settings). Headless there is nobody to ask: GODOTN_UNITY_BUILD=1 or the setting allows it.
+	const bool allowed = bool(ps->get_setting("unity_import/script_build_allowed", false)) || OS::get_singleton()->get_environment("GODOTN_UNITY_BUILD") == "1";
+	const bool headless = DisplayServer::get_singleton() && DisplayServer::get_singleton()->get_name() == "headless";
+	if (!allowed) {
+		if (headless || !EditorNode::get_singleton()) {
+			UnityImportReport::count("warning:C# scripts of the Unity project were not compiled: compiling runs the project's own build files and needs a yes (project setting unity_import/script_build_allowed, or environment GODOTN_UNITY_BUILD=1)");
+			return;
+		}
+		callable_mp_static(&UnityScriptBuilder::_ask).bind(dir).call_deferred();
+		return;
+	}
+	_start_build(dir);
+}
+
+void UnityScriptBuilder::_ask(const String &p_dir) {
+	ConfirmationDialog *dialog = memnew(ConfirmationDialog);
+	dialog->set_title("Compile the C# scripts of this Unity project?");
+	dialog->set_text("The C# scripts of the imported Unity project are compiled with the .NET SDK so that they can run.\nThis runs a build tool on files from the project: only continue if you trust it. The Unity folder itself was copied; nothing is written there.\n\nWithout compiling the scenes load, but their scripts do not run.");
+	dialog->get_ok_button()->set_text("Compile");
+	dialog->connect(SceneStringName(confirmed), callable_mp_static(&UnityScriptBuilder::_start_confirmed).bind(dialog, p_dir));
+	dialog->connect("canceled", callable_mp_static(&UnityScriptBuilder::_ask_canceled).bind(dialog));
+	EditorNode::get_singleton()->get_gui_base()->add_child(dialog);
+	dialog->popup_centered();
+}
+
+void UnityScriptBuilder::_start_confirmed(Object *p_dialog, const String &p_dir) {
+	ProjectSettings::get_singleton()->set_setting("unity_import/script_build_allowed", true);
+	ProjectSettings::get_singleton()->save();
+	if (Node *n = Object::cast_to<Node>(p_dialog)) {
+		n->queue_free();
+	}
+	_start_build(p_dir);
+}
+
+void UnityScriptBuilder::_ask_canceled(Object *p_dialog) {
+	if (Node *n = Object::cast_to<Node>(p_dialog)) {
+		n->queue_free();
+	}
+	UnityImportReport::count("warning:C# scripts of the Unity project were not compiled (not allowed)");
+}
+
+void UnityScriptBuilder::_start_build(const String &p_dir) {
+	const String dir = p_dir;
 	const bool headless = DisplayServer::get_singleton() && DisplayServer::get_singleton()->get_name() == "headless";
 	EditorBackgroundTasks *tasks = EditorBackgroundTasks::get_singleton();
 	if (headless || !tasks) {

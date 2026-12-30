@@ -20,7 +20,7 @@ Typical picture (official templates, from Godot's own release notes, not yet mea
 
 ## 2. Web: compressed download (this change)
 
-Export preset (Web) > `Godot Noa > Compress Download` (default off).
+Export preset (Web) > `Godot Noa > Compress Download` (default on for new presets; presets saved before it was on by default keep their value).
 
 The editor stores `<name>.wasm` and `<name>.pck` gzip-compressed (level 9) under their normal names, and the
 page's loader unpacks them while downloading with the browser's `DecompressionStream`. Why this way:

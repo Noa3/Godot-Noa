@@ -207,6 +207,7 @@ opts.Add(BoolVariable("vulkan", "Enable the Vulkan rendering driver", True))
 opts.Add(BoolVariable("opengl3", "Enable the OpenGL/GLES3 rendering driver", True))
 opts.Add(BoolVariable("d3d12", "Enable the Direct3D 12 rendering driver on supported platforms", False))
 opts.Add(BoolVariable("metal", "Enable the Metal rendering driver on supported platforms (Apple arm64 only)", False))
+opts.Add(BoolVariable("webgpu", "Enable the WebGPU rendering driver on supported platforms", False))
 opts.Add(BoolVariable("use_volk", "Use the volk library to load the Vulkan loader dynamically", True))
 opts.Add(
     BoolVariable(
@@ -791,21 +792,21 @@ if env["scu_build"]:
 
     methods.set_scu_folders(scu_builders.generate_scu_files(max_includes_per_scu))
 
+if env["platform"] == "web":
+    # On the web, only the WebGPU driver provides it.
+    env["rendering_device"] = env["webgpu"]
 if env["rendering_device"]:
-    if env["platform"] == "web":
-        # Not available in the web platform.
-        env["rendering_device"] = False
-    else:
-        env.Append(CPPDEFINES=["RD_ENABLED"])
-        if env["forward_mobile_renderer"]:
-            env.Append(CPPDEFINES=["MOBILE_RD_ENABLED"])
-        if env["forward_plus_renderer"]:
-            env.Append(CPPDEFINES=["FORWARD_RD_ENABLED"])
+    env.Append(CPPDEFINES=["RD_ENABLED"])
+    if env["forward_mobile_renderer"]:
+        env.Append(CPPDEFINES=["MOBILE_RD_ENABLED"])
+    if env["forward_plus_renderer"]:
+        env.Append(CPPDEFINES=["FORWARD_RD_ENABLED"])
 # These need to be set before platform detection.
 if not env["rendering_device"] or not (env["forward_mobile_renderer"] or env["forward_plus_renderer"]):
     env["d3d12"] = False
     env["metal"] = False
     env["vulkan"] = False
+    env["webgpu"] = False
 
 # Must happen after the flags' definition, as configure is when most flags
 # are actually handled to change compile options, etc.
@@ -1326,6 +1327,7 @@ GLSL_BUILDERS = {
         action=env.Run(gles3_builders.build_gles3_headers),
         suffix="glsl.gen.h",
         src_suffix=".glsl",
+        source_scanner=glsl_builders.glsl_include_scanner,
     ),
 }
 env.Append(BUILDERS=GLSL_BUILDERS)

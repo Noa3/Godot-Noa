@@ -34,7 +34,7 @@ The home folder and the user name inside the usual user folders (`/home/<user>`,
 
 ## Turning it off
 
-- Project setting `debug/settings/crash_handler/write_report` (default on). The developer sets it in the project; there is no switch for players.
+- Project setting `debug/settings/crash_handler/write_report` (default on). The developer sets it in the project; there is no switch for players. With it off the game neither creates the `crash_reports` folder nor deletes old reports at start.
 - `--disable-crash-handler` on the command line.
 
 ## Getting function names later

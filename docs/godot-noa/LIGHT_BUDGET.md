@@ -80,7 +80,7 @@ so the space behind a pillar does not count as inside it.
   Lights without shadows enabled stay unshadowed.
 * Only what was visible on screen in the last frame can cast these shadows. Rays that leave the screen count as lit, and fast
   moving objects lag one frame. One camera only (no XR).
-* Resource use: one more texture binding (40) and 80 bytes in the implementation UBO. The pyramid is only built when asked for.
+* Resource use: one more texture binding (42, set 1) and 80 bytes in the implementation UBO. The pyramid is only built when asked for.
 
 Measured (`tests/many_lights`, 60 omni lights, atlas with room for only 2 of them, 7 samples), mean absolute difference to the
 same scene with a shadow map for every light:

@@ -403,9 +403,20 @@ static String stack_scene(bool p_with_sprite, bool p_clear_depth_off = false) {
 			"--- !u!114 &63\nMonoBehaviour:\n  m_GameObject: {fileID: 60}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " + urp + ", type: 3}\n  m_CameraType: 0\n  m_Cameras:\n  - {fileID: 42}\n";
 	s += camera(40, "Portrait Camera", 32) +
 			"--- !u!114 &43\nMonoBehaviour:\n  m_GameObject: {fileID: 40}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " + urp + ", type: 3}\n  m_CameraType: 1\n  m_ClearDepth: " + (p_clear_depth_off ? "0" : "1") + "\n  m_RenderShadows: 0\n";
-	s += TestUnity2D::go_doc(20, "Portrait Canvas", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
-			rect_doc(21, 20, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "[]") +
-			"--- !u!223 &22\nCanvas:\n  m_GameObject: {fileID: 20}\n  m_RenderMode: 1\n  m_SortingOrder: 100\n  m_Camera: {fileID: 42}\n";
+	// The canvas of the portrait camera (Screen Space - Camera) with a control on layer 5, and a Screen Space - Overlay canvas with a control on layer 5.
+	auto ui_go = [](int64_t p_id, const String &p_name, const String &p_components) {
+		return vformat("--- !u!1 &%d\nGameObject:\n  m_Component:\n%s  m_Layer: 5\n  m_Name: %s\n", p_id, p_components, p_name);
+	};
+	s += ui_go(20, "Portrait Canvas", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+			rect_doc(21, 20, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 26}") +
+			"--- !u!223 &22\nCanvas:\n  m_GameObject: {fileID: 20}\n  m_RenderMode: 1\n  m_SortingOrder: 100\n  m_Camera: {fileID: 42}\n" +
+			ui_go(25, "Face", "  - component: {fileID: 26}\n") +
+			rect_doc(26, 25, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 21, "[]") +
+			ui_go(70, "HUD Canvas", "  - component: {fileID: 71}\n  - component: {fileID: 72}\n") +
+			rect_doc(71, 70, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 76}") +
+			"--- !u!223 &72\nCanvas:\n  m_GameObject: {fileID: 70}\n  m_RenderMode: 0\n  m_SortingOrder: 10\n" +
+			ui_go(75, "Hud Face", "  - component: {fileID: 76}\n") +
+			rect_doc(76, 75, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 71, "[]");
 	return s;
 }
 
@@ -441,6 +452,16 @@ static void check_stack(Node *p_root, bool p_2d) {
 	CanvasLayer *canvas = Object::cast_to<CanvasLayer>(stack->get_node(layers[0]));
 	REQUIRE(canvas != nullptr);
 	CHECK(canvas->get_layer() == 100);
+	// The Controls of a canvas bound to a camera are filtered by that camera's mask (layer 5 here); those of a Screen Space - Overlay canvas
+	// are drawn whatever a camera's mask says (first layer). The Unity layer stays 5 for scripts.
+	Control *face = Object::cast_to<Control>(p_root->find_child("Face", true, false));
+	Control *hud = Object::cast_to<Control>(p_root->find_child("Hud Face", true, false));
+	REQUIRE(face != nullptr);
+	REQUIRE(hud != nullptr);
+	CHECK(face->get_visibility_layer() == 32u);
+	CHECK(hud->get_visibility_layer() == 1u);
+	CHECK(int(face->get_meta("unity_layer", -1)) == 5);
+	CHECK(int(hud->get_meta("unity_layer", -1)) == 5);
 }
 
 TEST_CASE("[SceneTree][UnityUGUI] A URP camera stack becomes a CameraStack, a camera canvas goes to its overlay (3D scene)") {

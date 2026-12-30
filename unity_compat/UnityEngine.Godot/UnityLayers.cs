@@ -81,7 +81,7 @@ namespace UnityEngine
         {
             uint bit = layer >= 0 && layer < 20 ? 1u << layer : 1u;
             if (n is Godot.VisualInstance3D vi) vi.Layers = bit;
-            if (n is Godot.Control)
+            if (n is Godot.Control && !UnderCameraCanvas(n))
             {
                 // User interface stays on the first render layer, as the importer leaves it (a Screen Space - Overlay canvas ignores the
                 // cameras' culling masks in Unity); gameObject.layer is still the Unity value.
@@ -91,16 +91,24 @@ namespace UnityEngine
             if (n is Godot.CanvasItem ci)
             {
                 string cls = ci.GetClass();
-                bool container = cls == "Node2D";
+                bool container = cls == "Node2D" || cls == "Control";
                 uint mask = bit;
-                if (container) foreach (var d in Descendants(n)) if (d is Godot.CanvasItem dc && !(dc is Godot.Control)) mask |= dc.VisibilityLayer;
+                if (container) foreach (var d in Descendants(n)) if (d is Godot.CanvasItem dc && !(dc is Godot.Control && !UnderCameraCanvas(dc))) mask |= dc.VisibilityLayer;
                 ci.VisibilityLayer = mask;
                 for (var p = n.GetParent(); p is Godot.CanvasItem pc; p = p.GetParent())
                 {
                     string pcls = pc.GetClass();
-                    if (pcls == "Node2D") pc.VisibilityLayer |= mask;
+                    if (pcls == "Node2D" || (pcls == "Control" && UnderCameraCanvas(pc))) pc.VisibilityLayer |= mask;
                 }
             }
+        }
+
+        // A canvas bound to a camera (Screen Space - Camera): its Controls are filtered by that camera's culling mask like any other object.
+        static bool UnderCameraCanvas(Godot.Node n)
+        {
+            for (var p = n.GetParent(); p != null; p = p.GetParent())
+                if (p is Godot.CanvasLayer cl) return cl.HasMeta("unity_canvas_camera");
+            return false;
         }
 
         static IEnumerable<Godot.Node> Descendants(Godot.Node n)

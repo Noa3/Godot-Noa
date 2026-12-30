@@ -1229,6 +1229,7 @@ public:
 	virtual void set_shader_compile_mode(RSE::ShaderCompileMode p_mode) override;
 	virtual RSE::ShaderCompileMode get_shader_compile_mode() const override;
 	virtual uint32_t get_pending_shader_compilations() const override;
+	virtual TypedArray<Dictionary> get_pending_shader_info() override;
 	virtual RenderingDeviceEnums::DeviceType get_video_adapter_type() const override;
 
 	virtual void set_frame_profiling_enabled(bool p_enable) override;

@@ -78,3 +78,7 @@ Only the shadow distance saves more than 0.3 ms in all four cases (0.5 to 0.9 ms
 
 - Measurements on integrated graphics and phones (see above).
 - Cores that wait on strong machines: automatic parallel animation, overlapping the main thread group with sub-thread groups, CPU particles in blocks, the Mobile renderer's render lists on workers. Each would be a switch, off by default, and needs a 32-thread measurement first ([MULTICORE.md](MULTICORE.md)).
+
+## 16-bit math in the Mobile renderer
+
+The Mobile renderer already compiles its lighting shaders with 16-bit floats on every device that supports them (AMD, Intel, Apple, Adreno, Mali; NVIDIA runs 16-bit at the 32-bit rate, so it gains nothing there). Forward+ does not. On the AMD iGPU of the author's PC, Mobile at the Low level costs about half of Forward+ at the Low level, and part of that may be the 16-bit math. `rendering/shading/forward_mobile/use_fp16` (default on) switches the Mobile shaders back to 32-bit, so the difference can be measured on a device: run `tests/frame_cost` on the iGPU with the setting on and off. If 16-bit explains a large part, the same variant gets built for Forward+ as an option (off by default, because it changes the picture slightly). No numbers exist yet.

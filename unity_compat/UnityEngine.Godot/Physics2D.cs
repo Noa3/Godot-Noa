@@ -120,6 +120,8 @@ namespace UnityEngine
     {
         public const int DefaultRaycastLayers = ~(1 << 2);
         public const int AllLayers = ~0;
+        public static void IgnoreLayerCollision(int layer1, int layer2, bool ignore = true) => UnityLayers.Ignore(layer1, layer2, ignore, true);
+        public static bool GetIgnoreLayerCollision(int layer1, int layer2) => UnityLayers.GetIgnore(layer1, layer2, true);
         public static Vector2 gravity
         {
             get

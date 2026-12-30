@@ -219,11 +219,20 @@ namespace UnityEngine
                 var data = (Godot.Collections.Dictionary)reference["sprite"];
                 var r = (Godot.Collections.Array)data["rect"];
                 float x = (float)(double)r[0], y = (float)(double)r[1], w = (float)(double)r[2], h = (float)(double)r[3];
+                // The rect is in pixels of the source image; Maximum Texture Size may have shrunk the imported texture.
+                float sx = 1f, sy = 1f;
+                if (data.ContainsKey("source_size"))
+                {
+                    var ss = (Godot.Collections.Array)data["source_size"];
+                    int srcW = (int)(long)ss[0], srcH = (int)(long)ss[1];
+                    if (srcW > 0 && srcH > 0 && (srcW > tex.GetWidth() || srcH > tex.GetHeight())) { sx = tex.GetWidth() / (float)srcW; sy = tex.GetHeight() / (float)srcH; }
+                }
+                x *= sx; y *= sy; w *= sx; h *= sy;
                 var pv = (Godot.Collections.Array)data["pivot"];
                 sprite.sheet = tex;
                 sprite.native = new Godot.AtlasTexture { Atlas = tex, Region = new Godot.Rect2(x, tex.GetHeight() - (y + h), w, h) };
                 sprite.pivotFraction = new Godot.Vector2((float)(double)pv[0], (float)(double)pv[1]);
-                sprite.pixelsPerUnit = (float)(double)data["ppu"];
+                sprite.pixelsPerUnit = (float)(double)data["ppu"] * sx;
                 sprite.name = (string)data["name"];
             }
             return sprite;

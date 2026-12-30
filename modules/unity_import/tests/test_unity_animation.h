@@ -69,6 +69,8 @@ TEST_CASE("[SceneTree][Unity2D][Animation] Animator with clips, sprite swaps and
 					sprite_ref + "}\n    - {time: 0.5, value: " + sprite_ref + "}\n    attribute: m_Sprite\n    path: \n    classID: 212\n"
 																			   "  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: 1, outSlope: Infinity}\n      - {time: 1, value: 0, outSlope: Infinity}\n    attribute: m_IsActive\n    path: Arm\n    classID: 1\n"
 																			   "  - curve:\n      m_Curve:\n      - {time: 0, value: 1, outSlope: 0}\n    attribute: m_SomeScriptField\n    path: \n    classID: 114\n"
+																			   "  - curve:\n      m_Curve:\n      - {time: 0, value: 0}\n      - {time: 1, value: 1}\n    attribute: m_Alpha\n    path: Arm\n    classID: 225\n"
+																			   "  - curve:\n      m_Curve:\n      - {time: 0, value: 0}\n    attribute: m_LocalScale.z\n    path: Arm\n    classID: 4\n"
 																			   "  m_Events:\n  - {time: 0.5, functionName: Step}\n"
 																			   "  m_AnimationClipSettings:\n    m_StartTime: 0\n    m_StopTime: 1\n    m_LoopTime: 1\n");
 	write_text("user://unity2d_test/Run.anim",
@@ -114,6 +116,11 @@ TEST_CASE("[SceneTree][Unity2D][Animation] Animator with clips, sprite swaps and
 	CHECK(idle->value_track_get_update_mode(tex_track) == Animation::UPDATE_DISCRETE);
 	CHECK(idle->track_get_key_count(tex_track) == 2);
 	CHECK(Object::cast_to<AtlasTexture>(Object::cast_to<Object>(idle->track_get_key_value(tex_track, 0))) != nullptr);
+	// A CanvasGroup's alpha is the node's modulate alpha (uGUI panels fade with it); a depth scale curve is silently dropped.
+	const int alpha_track = idle->find_track(NodePath("Arm:modulate:a"), Animation::TYPE_VALUE);
+	REQUIRE(alpha_track >= 0);
+	CHECK(double(idle->track_get_key_value(alpha_track, 1)) == doctest::Approx(1.0));
+	CHECK(idle->find_track(NodePath("Arm:scale:z"), Animation::TYPE_VALUE) < 0);
 	const int vis_track = idle->find_track(NodePath("Arm:visible"), Animation::TYPE_VALUE);
 	REQUIRE(vis_track >= 0);
 	CHECK(idle->track_get_interpolation_type(vis_track) == Animation::INTERPOLATION_NEAREST);
@@ -160,7 +167,6 @@ TEST_CASE("[SceneTree][Unity2D][Animation] Animator with clips, sprite swaps and
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 }
-
 
 TEST_CASE("[SceneTree][Unity3D][Animation] 3D Animator with two layers, an additive blend and a transform mask") {
 	DirAccess::make_dir_recursive_absolute("user://unity3d_anim_test");

@@ -36,6 +36,7 @@
 #include "unity_yaml.h"
 
 #include "core/io/file_access.h"
+#include "core/io/image.h"
 
 namespace {
 
@@ -50,6 +51,54 @@ Dictionary importer_section(const Dictionary &p_meta, const String &p_name) {
 }
 
 } // namespace
+
+// Size of the source image of a texture (Unity's sprite rects are in these pixels). PNG headers are read directly, other formats are
+// loaded; the result is remembered.
+Vector2i UnityMetaSettings::source_image_size(const String &p_path) {
+	static HashMap<String, Vector2i> cache;
+	if (const Vector2i *c = cache.getptr(p_path)) {
+		return *c;
+	}
+	Vector2i size;
+	Ref<FileAccess> f = FileAccess::open(p_path, FileAccess::READ);
+	if (f.is_valid() && f->get_length() >= 24) {
+		uint8_t head[24];
+		f->get_buffer(head, 24);
+		static const uint8_t PNG[8] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+		if (memcmp(head, PNG, 8) == 0) {
+			size.x = (head[16] << 24) | (head[17] << 16) | (head[18] << 8) | head[19];
+			size.y = (head[20] << 24) | (head[21] << 16) | (head[22] << 8) | head[23];
+		}
+	}
+	if (size == Vector2i() && f.is_valid() && !p_path.has_extension("png")) {
+		f.unref();
+		Ref<Image> img;
+		img.instantiate();
+		if (img->load(p_path) == OK) {
+			size = Vector2i(img->get_width(), img->get_height());
+		}
+	}
+	cache[p_path] = size;
+	return size;
+}
+
+int64_t UnityMetaSettings::effective_max_texture_size(const Dictionary &p_importer) {
+	int64_t limit = UnityYAML::to_int(p_importer.get("maxTextureSize", 0));
+	Variant platforms = p_importer.get("platformSettings", Variant());
+	if (platforms.get_type() == Variant::ARRAY) {
+		for (const Variant &v : Array(platforms)) {
+			if (v.get_type() != Variant::DICTIONARY) {
+				continue;
+			}
+			Dictionary d = v;
+			const String target = d.get("buildTarget", "");
+			if (target == "Standalone" && UnityYAML::to_int(d.get("overridden", 0)) != 0 && UnityYAML::to_int(d.get("maxTextureSize", 0)) > 0) {
+				return UnityYAML::to_int(d["maxTextureSize"]);
+			}
+		}
+	}
+	return limit;
+}
 
 void UnityMetaSettings::map_texture(const Dictionary &p_importer, HashMap<StringName, Variant> &r_params, Vector<String> &r_notes) {
 	const int type = (int)UnityYAML::to_int(p_importer.get("textureType", 0));
@@ -71,7 +120,7 @@ void UnityMetaSettings::map_texture(const Dictionary &p_importer, HashMap<String
 		r_notes.push_back("Mipmaps were enabled in Unity but are off for a sprite/GUI texture here (switch on in the import dock if needed).");
 	}
 
-	const int64_t max_size = UnityYAML::to_int(p_importer.get("maxTextureSize", 0));
+	const int64_t max_size = effective_max_texture_size(p_importer);
 	if (max_size > 0) {
 		r_params["process/size_limit"] = max_size;
 	}

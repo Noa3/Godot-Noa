@@ -341,7 +341,10 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 		Dictionary e = list[i];
 		const String path = e.get("path", "");
 		const String attr = e.get("attribute", "");
-		const int class_id = (int)UnityYAML::to_int(e.get("classID", 0));
+		int class_id = (int)UnityYAML::to_int(e.get("classID", 0));
+		if (class_id == 224 && (attr.begins_with("m_LocalScale.") || attr.begins_with("localEulerAnglesRaw.") || attr.begins_with("m_LocalEulerAnglesHint."))) {
+			class_id = 4; // The RectTransform of a UI object scales and rotates like a Transform.
+		}
 		const Array keys = _keys_of(e.get("curve", Variant()));
 		auto value = [](const Dictionary &k) { return UnityYAML::to_float(k.get("value", 0.0)); };
 		const String sprite_path = path.is_empty() ? String("Sprite") : path + "/Sprite";
@@ -370,6 +373,11 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 			b.add_value_track(path, "rotation", keys, false, [&](const Dictionary &k) { return Variant(-Math::deg_to_rad(value(k))); });
 		} else if (class_id == 4 && (attr == "m_LocalScale.x" || attr == "m_LocalScale.y")) {
 			b.add_value_track(path, String("scale:") + attr.right(1), keys, false, [&](const Dictionary &k) { return Variant(value(k)); });
+		} else if (class_id == 4 && attr == "m_LocalScale.z") {
+			// 2D and UI objects have no depth scale: nothing to animate.
+		} else if (class_id == 225 && attr == "m_Alpha") {
+			// CanvasGroup: its alpha is the modulate of the node (the group's children inherit it).
+			b.add_value_track(path, "modulate:a", keys, false, [&](const Dictionary &k) { return Variant(value(k)); });
 		} else if (class_id == 1 && attr == "m_IsActive") {
 			b.add_value_track(path, "visible", keys, true, [&](const Dictionary &k) { return Variant(value(k) != 0); });
 		} else if (class_id == 212 && b.node_exists(sprite_path)) {
@@ -383,7 +391,7 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 				b.unsupported("curve of the SpriteRenderer property " + attr);
 			}
 		} else {
-			b.unsupported(vformat("curve of class %d", class_id));
+			b.unsupported(vformat("curve of class %d (%s)", class_id, attr));
 		}
 	}
 

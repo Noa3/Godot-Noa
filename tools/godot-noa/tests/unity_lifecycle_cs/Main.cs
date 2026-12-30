@@ -193,7 +193,7 @@ public partial class Main : Node3D
             // The view is 10 units high and as wide as the window shows (half width = 5 * aspect): the centre stays that far from x = 50.
             Check("cinemachine: the confiner keeps the view inside the bounds", cineCam.GlobalPosition.X > 20f && cineCam.GlobalPosition.X < 50f);
         }
-        else if (f >= 36 && f <= 72) CompositeConfiner(f);
+        else if (f >= 36 && f <= 76) CompositeConfiner(f);
     }
     Camera3D cineCam; UnityEngine.GameObject cineTarget;
 
@@ -265,6 +265,87 @@ public partial class Main : Node3D
                 all.Length == 4 && Counter.awakes == 4 && mgr != null && GetTree().Root.GetNodeOrNull("Mgr B") == null);
             UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync("bulk");
         }
+        else if (f == 72)
+        {
+            // Layers at run time: names from the project settings, a layer change moves the body's collision layer and mask, and
+            // Physics.IgnoreLayerCollision changes the masks of existing bodies.
+            ProjectSettings.SetSetting("layer_names/3d_physics/layer_9", "Enemies");
+            var body = new RigidBody3D { Name = "LayerBody", CollisionLayer = 1, CollisionMask = 0xFFFFFFFF };
+            body.SetMeta("unity_components", new Godot.Collections.Array {
+                new Godot.Collections.Dictionary { { "script", "res://Quiet.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+            var layerMesh = new MeshInstance3D { Name = "LayerMesh" };
+            AddChild(layerMesh);
+            var layerLabel = new Node2D { Name = "LayerHolder" };
+            var layerSprite = new Sprite2D { Name = "LayerSprite" };
+            layerLabel.AddChild(layerSprite);
+            body.AddChild(layerLabel);
+            AddChild(body);
+            var go = UnityEngine.GameObject.FromNode(body);
+            go.layer = 5;
+            UnityEngine.GameObject.FromNode(layerMesh).layer = 5;
+            Check("layers: a layer change sets the render layers of the object's visuals, 2D parents carry the layers below",
+                layerMesh.Layers == (1u << 5) && layerSprite.VisibilityLayer == (1u << 5) && layerLabel.VisibilityLayer == (1u << 5));
+            bool moved = body.CollisionLayer == (1u << 5) && body.CollisionMask == 0xFFFFFFFF;
+            UnityEngine.Physics.IgnoreLayerCollision(5, 6, true);
+            bool ignored = UnityEngine.Physics.GetIgnoreLayerCollision(5, 6) && UnityEngine.Physics.GetIgnoreLayerCollision(6, 5) && (body.CollisionMask & (1u << 6)) == 0 && (body.CollisionMask & (1u << 7)) != 0;
+            UnityEngine.Physics.IgnoreLayerCollision(5, 6, false);
+            bool restored = !UnityEngine.Physics.GetIgnoreLayerCollision(5, 6) && (body.CollisionMask & (1u << 6)) != 0;
+            Check("layers: NameToLayer reads project layer names, GetMask builds the mask",
+                UnityEngine.LayerMask.NameToLayer("Enemies") == 8 && UnityEngine.LayerMask.GetMask("Enemies", "Default") == ((1 << 8) | 1));
+            Check("layers: a layer change moves the collision layer and keeps the mask from the matrix", moved);
+            Check("layers: Physics.IgnoreLayerCollision updates existing bodies and can be undone", ignored && restored);
+            body.QueueFree();
+            layerMesh.QueueFree();
+            // A camera that is not the scene's view (overlay or render texture camera) is only a node with recorded settings:
+            // scripts still find the component and read them.
+            var camNode = new Node3D { Name = "Lacto Camera Test" };
+            camNode.SetMeta("unity_components", new Godot.Collections.Array {
+                new Godot.Collections.Dictionary { { "script", "res://Quiet.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+            camNode.SetMeta("unity_camera", new Godot.Collections.Dictionary { { "clear_flags", 4 }, { "orthographic", true }, { "ortho_size", 4.0 }, { "culling_mask", 32 }, { "overlay", true } });
+            AddChild(camNode);
+            var detached = UnityEngine.GameObject.Find("Lacto Camera Test")?.GetComponent<UnityEngine.Camera>();
+            Check("camera: an overlay camera node still has a Camera component with its recorded settings",
+                detached != null && detached.orthographic && Math.Abs(detached.orthographicSize - 4f) < 0.001f && detached.cullingMask == 32 && (int)detached.clearFlags == 4);
+            camNode.QueueFree();
+        }
+        else if (f == 73)
+        {
+            // GetComponentInChildren(includeInactive: true) in the parent's Awake finds a component on an inactive descendant.
+            Node3D Obj(string name, string script, bool active)
+            {
+                var n = new Node3D { Name = name, Visible = active };
+                n.SetMeta("unity_components", new Godot.Collections.Array {
+                    new Godot.Collections.Dictionary { { "script", "res://" + script + ".cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+                if (!active) n.SetMeta("unity_self_active", false);
+                return n;
+            }
+            var seeker = Obj("Seeker", "DeepSeeker", true);
+            var mid = Obj("Mid", "Quiet", true);
+            var deep = Obj("Deep", "DeepChild", false);
+            seeker.AddChild(mid); mid.AddChild(deep);
+            AddChild(seeker);
+        }
+        else if (f == 74)
+        {
+            UnityEngine.PlayerPrefs.SetInt("lifecycle_pref", 7);
+            UnityEngine.Time.timeScale = 0.5f;
+            UnityEngine.Time.fixedDeltaTime = 0.01f;
+        }
+        else if (f == 76)
+        {
+            var prefs = new ConfigFile();
+            prefs.Load("user://unity_playerprefs.cfg");
+            Check("time: timeScale and fixedDeltaTime reach the engine (time scale, physics ticks)", Math.Abs(Engine.TimeScale - 0.5) < 1e-6 && Engine.PhysicsTicksPerSecond == 100
+                && UnityEngine.Time.unscaledDeltaTime >= UnityEngine.Time.deltaTime * 1.9f);
+            Check("prefs: PlayerPrefs are written on their own, without Save()", prefs.HasSectionKey("prefs", "lifecycle_pref"));
+            UnityEngine.Time.timeScale = 1f;
+            UnityEngine.Time.fixedDeltaTime = 1f / 60f;
+        }
+        else if (f == 75)
+        {
+            Check("find: GetComponentInChildren(true) in Awake finds a component on an inactive object below", DeepSeeker.foundInAwake == 1);
+            GetNodeOrNull("Seeker")?.QueueFree();
+        }
         else if (f == 70)
         {
             var all = UnityEngine.Object.FindObjectsOfType<Counter>();
@@ -316,7 +397,7 @@ public partial class Main : Node3D
     void ExtraPhase()
     {
         InputStep(frame - extraStart);
-        if (frame - extraStart < 72) return;
+        if (frame - extraStart < 76) return;
         Check("additive: the global object's Awake ran before the menu looked for it", Log.addGotInstance);
         Check("additive: FindObjectOfType and GameObject.Find see the additive scene", Log.addFoundObject && Log.addFoundGo);
         Check("additive: two scenes are loaded", Log.addSceneCount == 2);

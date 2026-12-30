@@ -75,6 +75,15 @@ void CameraOverlay::set_base_lighting(bool p_inherit) {
 	emit_changed();
 }
 
+void CameraOverlay::set_msaa_3d(int p_msaa) {
+	p_msaa = CLAMP(p_msaa, -1, 3);
+	if (msaa_3d == p_msaa) {
+		return;
+	}
+	msaa_3d = p_msaa;
+	emit_changed();
+}
+
 void CameraOverlay::set_canvas_cull_mask(uint32_t p_mask) {
 	if (canvas_cull_mask == p_mask) {
 		return;
@@ -118,6 +127,8 @@ void CameraOverlay::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_rendering_shadows"), &CameraOverlay::is_rendering_shadows);
 	ClassDB::bind_method(D_METHOD("set_base_lighting", "base_lighting"), &CameraOverlay::set_base_lighting);
 	ClassDB::bind_method(D_METHOD("is_using_base_lighting"), &CameraOverlay::is_using_base_lighting);
+	ClassDB::bind_method(D_METHOD("set_msaa_3d", "msaa"), &CameraOverlay::set_msaa_3d);
+	ClassDB::bind_method(D_METHOD("get_msaa_3d"), &CameraOverlay::get_msaa_3d);
 	ClassDB::bind_method(D_METHOD("set_canvas_cull_mask", "mask"), &CameraOverlay::set_canvas_cull_mask);
 	ClassDB::bind_method(D_METHOD("get_canvas_cull_mask"), &CameraOverlay::get_canvas_cull_mask);
 	ClassDB::bind_method(D_METHOD("set_material", "material"), &CameraOverlay::set_material);
@@ -130,6 +141,7 @@ void CameraOverlay::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "clear_depth"), "set_clear_depth", "is_clear_depth");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "render_shadows"), "set_render_shadows", "is_rendering_shadows");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "base_lighting"), "set_base_lighting", "is_using_base_lighting");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "msaa_3d", PROPERTY_HINT_ENUM, "Inherit:-1,Disabled:0,2x:1,4x:2,8x:3"), "set_msaa_3d", "get_msaa_3d");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "canvas_cull_mask", PROPERTY_HINT_LAYERS_2D_RENDER), "set_canvas_cull_mask", "get_canvas_cull_mask");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "material", PROPERTY_HINT_RESOURCE_TYPE, "CanvasItemMaterial,ShaderMaterial"), "set_material", "get_material");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "canvas_layers", PROPERTY_HINT_TYPE_STRING, itos(Variant::NODE_PATH) + ":"), "set_canvas_layers", "get_canvas_layers");

@@ -390,7 +390,7 @@ void CameraStack::_sync_slot(int p_index, Viewport *p_base, const Vector2i &p_pi
 	// The overlay renders with the quality settings of the base view.
 	vp->set_default_canvas_item_texture_filter(p_base->get_default_canvas_item_texture_filter());
 	if (slot.is_3d) {
-		vp->set_msaa_3d(p_base->get_msaa_3d());
+		vp->set_msaa_3d(ov->get_msaa_3d() < 0 ? p_base->get_msaa_3d() : (Viewport::MSAA)ov->get_msaa_3d());
 		vp->set_screen_space_aa(p_base->get_screen_space_aa());
 		// Temporal anti-aliasing and the upscalers (FSR, FSR 2/3, DLSS, MetalFX, plugins) write an opaque picture: the overlay would cover the
 		// whole base view. The overlay never uses them; with an upscaler on the base it renders at full resolution (bilinear and

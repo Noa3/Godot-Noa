@@ -168,7 +168,7 @@ static void _collect_files(const String &p_dir, Vector<String> &r_files) {
 	}
 }
 
-static bool _is_ident_char(char32_t c) {
+static bool _slim_manifest_is_ident_char(char32_t c) {
 	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 }
 
@@ -194,7 +194,7 @@ static bool _has(const String &p_compact, const String &p_needle, bool p_word_en
 			return false;
 		}
 		const int end = at + p_needle.length();
-		if (!p_word_end || end >= p_compact.length() || !_is_ident_char(p_compact[end])) {
+		if (!p_word_end || end >= p_compact.length() || !_slim_manifest_is_ident_char(p_compact[end])) {
 			return true;
 		}
 		from = at + 1;
@@ -240,9 +240,9 @@ static void _build_view(_ProjectView &r_view) {
 		const char32_t *s = text.ptr();
 		int i = 0;
 		while (i < len) {
-			if (_is_ident_char(s[i]) && !(s[i] >= '0' && s[i] <= '9')) {
+			if (_slim_manifest_is_ident_char(s[i]) && !(s[i] >= '0' && s[i] <= '9')) {
 				int j = i + 1;
-				while (j < len && _is_ident_char(s[j])) {
+				while (j < len && _slim_manifest_is_ident_char(s[j])) {
 					j++;
 				}
 				r_view.words.insert(text.substr(i, j - i));

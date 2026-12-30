@@ -21,11 +21,10 @@ to `GODOT_CONFIG` in the exported page.
 ## What was changed to fit GodotN
 
 - Merge conflicts in `platform/web/js/engine/engine.js`, `preloader.js`, `web_main.cpp`, `export_plugin.cpp`,
-  `render_forward_mobile.cpp`, `mesh_storage.cpp` resolved. **The WebGPU versions of `engine.js` hunks and the whole
-  of `preloader.js` were taken, which drops two GodotN web features for now:** the gzip-compressed download loader
-  ("Compress Download") and the loading bar stage hooks (`setDownloadsDoneFunc`). They need to be ported on top of the
-  new preloader before this goes anywhere near master.
-- `godot_js_os_first_frame()` is only called in the non-WebGPU main loop path.
+  `render_forward_mobile.cpp`, `mesh_storage.cpp` resolved. The WebGPU loader (device request next to the engine
+  download, JSPI `callMain`) was taken, and GodotN's gzip download loader ("Compress Download", PR 28) and the loading
+  bar stage hooks (`onStage`, downloads-done notification, PR 446) were ported on top of it.
+- `godot_js_os_first_frame()` is called after the first frame of the WebGPU loop too.
 - GodotN's ray tracing interface (scratch offsets, `command_update_blas`) is stubbed in the WebGPU driver (errors out;
   ray tracing stays Vulkan only).
 - `mesh_storage.cpp`: range-for over a `Vector` replaced by an index loop (4.9-dev `Vector` is copy-on-write).

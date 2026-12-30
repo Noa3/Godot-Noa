@@ -2,6 +2,8 @@
 
 The symptom reported on a Galaxy A52: building up a 3D scene takes very long. That is first-use cost of materials (shader code to SPIR-V, then the driver builds pipelines), not a crash. This page says what costs the time, what GodotN changes, and what comes next.
 
+**Status: the gain on real Adreno hardware is not measured.** Nobody has run this on an Adreno phone yet. Everything measured here comes from a software Vulkan driver in the cloud (lavapipe), and the rule for the whole Adreno 6xx family is derived from upstream reports about the 650 and 660. The test list at the end is for the first time a phone is at hand.
+
 Phones such as the Samsung Galaxy A52 (Adreno 618 in the 4G model, Adreno 619 in the 5G model, Adreno 642L in the A52s; check your model) use Qualcomm's Vulkan driver. Several upstream reports show that this driver family has trouble with **ubershaders**. GodotN turns them off on these GPUs by itself and can detect a broken driver at run time.
 
 ## What an ubershader is

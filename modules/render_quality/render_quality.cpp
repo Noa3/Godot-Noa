@@ -611,7 +611,10 @@ Dictionary RenderQuality::get_hardware_summary() const {
 		// Memory the CPU can write directly that sits in video memory: Resizable BAR (Smart Access Memory) on a desktop card,
 		// or the one shared pool of an integrated GPU. The engine then writes buffers with initial data and dynamic buffers
 		// straight into it and saves a copy. Without it (BAR window of 256 MB) uploads go through a staging buffer.
-		d["host_visible_video_memory"] = rd->has_feature(RenderingDevice::SUPPORTS_GPU_MAPPABLE_BUFFER);
+		const bool host_visible_video_memory = rd->has_feature(RenderingDevice::SUPPORTS_GPU_MAPPABLE_BUFFER);
+		d["host_visible_video_memory"] = host_visible_video_memory;
+		// Only a discrete card with such memory is Resizable BAR; on an integrated GPU it is just the shared memory.
+		d["resizable_bar"] = host_visible_video_memory && info.device == HardwareTier::DEVICE_DISCRETE;
 		d["shader_float16"] = rd->has_feature(RenderingDevice::SUPPORTS_HALF_FLOAT);
 		d["attachment_vrs"] = rd->has_feature(RenderingDevice::SUPPORTS_ATTACHMENT_VRS);
 		d["ray_query"] = rd->has_feature(RenderingDevice::SUPPORTS_RAY_QUERY);

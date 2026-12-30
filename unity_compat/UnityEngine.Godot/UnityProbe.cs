@@ -260,9 +260,24 @@ namespace UnityEngine
                     string info = shape == null ? "no shape assigned" : $"shape {shape.GetType().Name} on {shape.gameObject.Node.GetPath()}, bounds center={shape.bounds.center} size={shape.bounds.size}";
                     sb.AppendLine($"confiner {cf.gameObject.Node.GetPath()} ({cf.GetType().FullName}): {info}; live camera here={CinemachineRuntime.Live != null && CinemachineRuntime.Live.gameObject == cf.gameObject}, clamp active={shape != null && shape.bounds.size.x > 0f && shape.bounds.size.y > 0f}");
                 }
+            // How many visible canvas items sit on which render layers (a count per mask, no names).
+            var layerCount = new SortedDictionary<uint, int>();
+            foreach (var n in All(root)) if (n is Godot.CanvasItem ci && ci.IsVisibleInTree()) { layerCount.TryGetValue(ci.VisibilityLayer, out var k); layerCount[ci.VisibilityLayer] = k + 1; }
+            sb.AppendLine("visible canvas items per visibility_layer: " + string.Join(", ", System.Linq.Enumerable.Select(layerCount, kv => $"{kv.Key}:{kv.Value}")));
             foreach (var n in All(root))
             {
-                if (n is Godot.Camera3D c3) sb.AppendLine($"camera3d {n.GetPath()}: current={c3.Current} at {c3.GlobalPosition}, {Chain(n)}");
+                if (n.GetClass() == "CameraStack")
+                {
+                    var ov = n.Get("overlays").AsGodotArray();
+                    sb.AppendLine($"camerastack {n.GetPath()}: base_camera={n.Get("base_camera")} overlays={ov.Count} base_canvas_cull_mask={n.Get("base_canvas_cull_mask").AsInt64()} auto_layer={n.Get("auto_layer")}");
+                    for (int i = 0; i < ov.Count; i++)
+                    {
+                        bool active = n.Call("is_overlay_active", i).AsBool();
+                        var cam = n.Call("get_overlay_camera", i).AsGodotObject() as Godot.Node;
+                        sb.AppendLine($"  overlay {i}: {ov[i]} active={active} camera={(cam == null ? "none" : cam.GetPath().ToString())}" + (cam is Godot.Camera3D oc ? $" cull_mask={oc.CullMask} current={oc.Current}" : ""));
+                    }
+                }
+                if (n is Godot.Camera3D c3) sb.AppendLine($"camera3d {n.GetPath()}: current={c3.Current} cull_mask={c3.CullMask} at {c3.GlobalPosition}, {Chain(n)}");
                 else if (n is Godot.Camera2D c2) sb.AppendLine($"camera2d {n.GetPath()}: enabled={c2.Enabled} at {c2.GlobalPosition}, {Chain(n)}");
             }
         }

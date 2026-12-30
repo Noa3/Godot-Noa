@@ -371,6 +371,11 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 			b.add_value_track(path, "rotation", keys, false, [&](const Dictionary &k) { return Variant(-Math::deg_to_rad(value(k))); });
 		} else if (class_id == 4 && (attr == "m_LocalScale.x" || attr == "m_LocalScale.y")) {
 			b.add_value_track(path, String("scale:") + attr.right(1), keys, false, [&](const Dictionary &k) { return Variant(value(k)); });
+		} else if (class_id == 4 && attr == "m_LocalScale.z") {
+			// 2D and UI objects have no depth scale: nothing to animate.
+		} else if (class_id == 225 && attr == "m_Alpha") {
+			// CanvasGroup: its alpha is the modulate of the node (the group's children inherit it).
+			b.add_value_track(path, "modulate:a", keys, false, [&](const Dictionary &k) { return Variant(value(k)); });
 		} else if (class_id == 1 && attr == "m_IsActive") {
 			b.add_value_track(path, "visible", keys, true, [&](const Dictionary &k) { return Variant(value(k) != 0); });
 		} else if (class_id == 212 && b.node_exists(sprite_path)) {

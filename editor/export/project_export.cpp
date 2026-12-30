@@ -2206,13 +2206,14 @@ ProjectExportDialog::ProjectExportDialog() {
 	export_error->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
 	main_vb->add_child(export_error);
 	export_error->hide();
-	export_error->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_WORD_ELLIPSIS);
+	// Godot-Noa: wrap instead of trimming, the WebGPU and C# notices are longer than one line and were cut off with "...".
+	export_error->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 
 	export_warning = memnew(Label);
 	export_warning->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
 	main_vb->add_child(export_warning);
 	export_warning->hide();
-	export_warning->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_WORD_ELLIPSIS);
+	export_warning->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 
 	export_templates_error = memnew(HBoxContainer);
 	main_vb->add_child(export_templates_error);

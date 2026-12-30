@@ -655,6 +655,8 @@ TypedArray<SaveSlotInfo> SaveSystem::list_slots() {
 	if (da.is_null()) {
 		return out;
 	}
+	// The player prefs file uses the slot file format; it is no slot when savegame/directory is the folder it lives in.
+	const String prefs_path = (PlayerPrefs::get_singleton() ? PlayerPrefs::get_singleton()->get_file_path() : String(GLOBAL_GET("savegame/prefs_path"))).simplify_path();
 	Vector<String> ids;
 	da->list_dir_begin();
 	String file = da->get_next();
@@ -665,7 +667,7 @@ TypedArray<SaveSlotInfo> SaveSystem::list_slots() {
 				const String rest = file.substr(p);
 				const bool ours = rest == ".save" || rest == ".save.tmp" || rest.begins_with(".save.bak");
 				const String id = file.left(p);
-				if (ours && is_valid_slot_id(id) && !ids.has(id)) {
+				if (ours && is_valid_slot_id(id) && !ids.has(id) && dir.path_join(id + ".save").simplify_path() != prefs_path) {
 					ids.push_back(id);
 				}
 			}

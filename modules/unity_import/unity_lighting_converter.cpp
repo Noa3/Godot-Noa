@@ -28,7 +28,6 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#pragma once
 #include "unity_lighting_converter.h"
 
 Variant UnityLightingConverter::_get(const Dictionary &p_primary, const Dictionary &p_fallback, const char *p_key) {

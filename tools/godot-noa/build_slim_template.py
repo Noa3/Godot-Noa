@@ -31,8 +31,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 
 # Engine parts that cannot work without another part: the Basis Universal transcoder needs the EXR decoder and the KTX
-# loader needs the transcoder (module dependencies), FBX is built on glTF.
-PART_DEPENDENTS = {"tinyexr": ("basis_universal", "ktx"), "gltf": ("fbx",)}
+# loader needs the transcoder (module dependencies), FBX and TrenchBroom are built on glTF.
+PART_DEPENDENTS = {"tinyexr": ("basis_universal", "ktx"), "gltf": ("fbx", "trenchbroom")}
 
 # Build options a dedicated server does not need (value False = off). Keep in step with
 # editor/export/godot_noa_slim_template.cpp.
@@ -217,7 +217,8 @@ def main():
                 options[module.split(":", 1)[1]] = True
                 continue
             options[f"module_{module}_enabled"] = False
-            # Modules that cannot work without it: the transcoder needs the EXR decoder, FBX is built on glTF.
+            # Modules that cannot work without it: the transcoder needs the EXR decoder, FBX and TrenchBroom are
+            # built on glTF.
             for dependent in PART_DEPENDENTS.get(module, ()):
                 options[f"module_{dependent}_enabled"] = False
         if fallback_text:

@@ -1327,6 +1327,7 @@ GLSL_BUILDERS = {
         action=env.Run(gles3_builders.build_gles3_headers),
         suffix="glsl.gen.h",
         src_suffix=".glsl",
+        source_scanner=glsl_builders.glsl_include_scanner,
     ),
 }
 env.Append(BUILDERS=GLSL_BUILDERS)

@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using Godot;
 
@@ -192,7 +193,7 @@ public partial class Main : Node3D
             // The view is 10 units high and as wide as the window shows (half width = 5 * aspect): the centre stays that far from x = 50.
             Check("cinemachine: the confiner keeps the view inside the bounds", cineCam.GlobalPosition.X > 20f && cineCam.GlobalPosition.X < 50f);
         }
-        else if (f >= 36 && f <= 64) CompositeConfiner(f);
+        else if (f >= 36 && f <= 72) CompositeConfiner(f);
     }
     Camera3D cineCam; UnityEngine.GameObject cineTarget;
 
@@ -237,6 +238,40 @@ public partial class Main : Node3D
             UnityEngine.SceneManagement.SceneManager.LoadScene("host", UnityEngine.SceneManagement.LoadSceneMode.Additive);
         }
         else if (f == 55) UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync("host");
+        else if (f == 62)
+        {
+            // Shaped like a scene full of persistent managers: while the scene lives they stay where they are (no second Awake, found
+            // by type and name from the other scenes); when it goes away they move below the tree root with their names kept.
+            var bulk = new Node3D { Name = "Bulk" };
+            bulk.SetMeta("unity_components", new Godot.Collections.Array {
+                new Godot.Collections.Dictionary { { "script", "res://Quiet.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+            foreach (var n in new[] { "Mgr A", "Twin", "Twin", "Mgr B" })
+            {
+                var c = new Node3D { Name = n };
+                c.SetMeta("unity_components", new Godot.Collections.Array {
+                    new Godot.Collections.Dictionary { { "script", "res://Counter.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+                bulk.AddChild(c, true); c.Owner = bulk;
+            }
+            var packed = new PackedScene(); packed.Pack(bulk); bulk.Free();
+            ResourceSaver.Save(packed, "user://bulk.tscn");
+            ProjectSettings.SetSetting("unity_import/build_scenes", new string[] { "user://globalscene.tscn", "user://holder.tscn", "user://host.tscn", "user://bulk.tscn" });
+            UnityEngine.SceneManagement.SceneManager.LoadScene("bulk", UnityEngine.SceneManagement.LoadSceneMode.Additive);
+        }
+        else if (f == 65)
+        {
+            var all = UnityEngine.Object.FindObjectsOfType<Counter>();
+            var mgr = UnityEngine.GameObject.Find("Mgr B");
+            Check("persist: objects stay in their scene, Awake ran once each, found by type and name",
+                all.Length == 4 && Counter.awakes == 4 && mgr != null && GetTree().Root.GetNodeOrNull("Mgr B") == null);
+            UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync("bulk");
+        }
+        else if (f == 70)
+        {
+            var all = UnityEngine.Object.FindObjectsOfType<Counter>();
+            Check("persist: after the unload all four live below the tree root, Awake did not run again, names kept",
+                all.Length == 4 && Counter.awakes == 4 && GetTree().Root.GetNodeOrNull("Mgr A") != null && GetTree().Root.GetNodeOrNull("Mgr B") != null
+                && GetTree().Root.GetNodeOrNull("Twin") != null && GetTree().Root.GetNodeOrNull("Twin2") != null && UnityEngine.GameObject.Find("Twin") != null);
+        }
         else if (f == 60)
         {
             bool found = UnityEngine.Object.FindFirstObjectByType<Detacher>() != null;
@@ -281,7 +316,7 @@ public partial class Main : Node3D
     void ExtraPhase()
     {
         InputStep(frame - extraStart);
-        if (frame - extraStart < 64) return;
+        if (frame - extraStart < 72) return;
         Check("additive: the global object's Awake ran before the menu looked for it", Log.addGotInstance);
         Check("additive: FindObjectOfType and GameObject.Find see the additive scene", Log.addFoundObject && Log.addFoundGo);
         Check("additive: two scenes are loaded", Log.addSceneCount == 2);

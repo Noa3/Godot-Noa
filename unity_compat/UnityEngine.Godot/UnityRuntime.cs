@@ -64,6 +64,31 @@ namespace UnityEngine
             }
         }
 
+        // The objects below "sceneRoot" that called DontDestroyOnLoad move below the tree root, so they outlive the scene that is
+        // about to be freed. Names that are taken at the root get a number, like Unity's duplicate names.
+        internal static void RescuePersistent(Godot.Node sceneRoot)
+        {
+            if (Tree == null || sceneRoot == null || !Godot.GodotObject.IsInstanceValid(sceneRoot)) return;
+            var found = new List<Godot.Node>();
+            var stack = new Stack<Godot.Node>();
+            foreach (var c in sceneRoot.GetChildren()) stack.Push(c);
+            while (stack.Count > 0)
+            {
+                var n = stack.Pop();
+                if (n.HasMeta("unity_persistent")) { found.Add(n); continue; }
+                foreach (var c in n.GetChildren()) stack.Push(c);
+            }
+            found.Reverse();
+            foreach (var n in found) RescueOne(n);
+        }
+
+        internal static void RescueOne(Godot.Node n)
+        {
+            GameObject.moving++;
+            try { n.GetParent()?.RemoveChild(n); Tree.Root.AddChild(n, true); }
+            finally { GameObject.moving--; }
+        }
+
         internal static void AddToScene(Godot.Node n) { if (Tree?.CurrentScene != null) Tree.CurrentScene.AddChild(n); else pendingAdds.Add(n); }
         internal static void After(float seconds, Action a)
         {

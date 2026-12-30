@@ -114,11 +114,16 @@ namespace UnityEngine
             Godot.Transform3D world3 = default; Godot.Transform2D world2 = default;
             if (worldPositionStays && ctl == null) { if (is2D) world2 = n2.GlobalTransform; else world3 = n.GlobalTransform; }
             // A failed AddChild (the new parent is busy with its children) must not leave the node without a parent.
-            old?.RemoveChild(node);
-            newParent.AddChild(node);
+            GameObject.moving++;
+            try
+            {
+                old?.RemoveChild(node);
+                newParent.AddChild(node);
+                if (node.GetParent() == null && old != null && Godot.GodotObject.IsInstanceValid(old)) old.AddChild(node);
+            }
+            finally { GameObject.moving--; }
             if (node.GetParent() == null)
             {
-                if (old != null && Godot.GodotObject.IsInstanceValid(old)) old.AddChild(node);
                 Debug.LogError($"The GameObject '{node.Name}' could not be moved below '{newParent.Name}'.");
                 return;
             }

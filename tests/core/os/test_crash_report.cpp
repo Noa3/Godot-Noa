@@ -70,6 +70,30 @@ TEST_CASE("[CrashReport] The home folder is hidden in texts and paths") {
 	CHECK(CrashReport::anonymize("nothing to hide here") == "nothing to hide here");
 }
 
+TEST_CASE("[CrashReport] Secret values in the command line are masked") {
+	List<String> args;
+	args.push_back("--editor");
+	args.push_back("--remote-control-token=abc==");
+	args.push_back("--mcp-client-secret");
+	args.push_back("hunter2");
+	args.push_back("--aw-e2e-token");
+	args.push_back("tok");
+	args.push_back("--Password=pw");
+	args.push_back("--path");
+	args.push_back("/some/project");
+	args.push_back("--api-key");
+	args.push_back("--verbose");
+	List<String> user_args;
+	user_args.push_back("--client-token=xyz");
+	user_args.push_back("plain");
+
+	const String masked = CrashReport::mask_secret_arguments(args, user_args);
+	CHECK(masked == "--editor --remote-control-token=<masked> --mcp-client-secret <masked> --aw-e2e-token <masked> --Password=<masked> --path /some/project --api-key --verbose -- --client-token=<masked> plain");
+	CHECK(!masked.contains("hunter2"));
+	CHECK(!masked.contains("abc"));
+	CHECK(CrashReport::mask_secret_arguments(List<String>(), List<String>()).is_empty());
+}
+
 TEST_CASE("[CrashReport] A report holds the engine, the events and the last log lines") {
 	CrashReport::initialize();
 	const String dir = make_temp_dir("report");

@@ -121,12 +121,35 @@ namespace UnityEngine
             }
         }
 
+        static int dumps;
+
         // What the engine node holds and does: base camera, masks, per overlay state, canvas transform, camera mirror, canvases and the 2D items it draws.
         static void DumpStack(Godot.Node baseNode)
         {
             var stack = FindStack(baseNode);
             if (stack == null) { UnityTrace.Log($"camera stack probe of {baseNode.GetPath()}: no CameraStack node"); return; }
             UnityTrace.Log($"camera stack probe of {baseNode.GetPath()}: {Godot.Json.Stringify(stack.Call("get_debug_info"), "  ")}");
+            if (dumps >= 4) return;
+            dumps++;
+            // Separates "not drawn into the overlay" from "drawn but not composited": the overlay's own picture, and every node around the overlay camera.
+            int count = stack.Call("get_overlay_count").AsInt32();
+            for (int i = 0; i < count; i++)
+            {
+                string png = $"user://camerastack_{System.IO.Path.GetFileName(baseNode.GetPath().ToString())}_overlay{i}_f{Time.frameCount}.png";
+                UnityTrace.Log($"camera stack overlay {i} picture: {Godot.Json.Stringify(stack.Call("get_overlay_image_stats", i, png), "  ")}");
+                var ov = stack.Call("get_overlay", i).As<Godot.Resource>();
+                var cam = ov == null ? null : stack.GetNodeOrNull(ov.Get("camera").AsNodePath());
+                var root = cam?.GetParent();
+                if (root != null)
+                    UnityTrace.Log($"camera stack overlay {i} subtree of {root.GetPath()}: {Godot.Json.Stringify(stack.Call("get_subtree_report", root, i, 150), "  ")}");
+                var layers = ov?.Get("canvas_layers").AsGodotArray();
+                if (layers != null)
+                    foreach (var lp in layers)
+                    {
+                        var cl = stack.GetNodeOrNull(lp.AsNodePath());
+                        if (cl != null) UnityTrace.Log($"camera stack overlay {i} canvas {cl.GetPath()}: {Godot.Json.Stringify(stack.Call("get_subtree_report", cl, i, 80), "  ")}");
+                    }
+            }
         }
 
         static void Sync(UniversalAdditionalCameraData d, Camera baseCam, Godot.Node node)

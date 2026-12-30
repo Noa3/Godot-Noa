@@ -280,6 +280,7 @@ public partial class Main : Node
             foreach (var it in o1["world_items"].AsGodotArray()) if (it.AsGodotDictionary()["path"].ToString().EndsWith("/HUD")) hudListed = true;
             Check(k + "the overlay's item list has the sprite and not the HUD", o1["world_items_matching"].AsInt32() >= 1 && !hudListed);
         }
+        await Frames(130); // The trace probe (GODOTN_UNITY_TRACE=camerastack) runs 120 frames after a stack was built: it must not throw or log errors.
         sceneC.QueueFree();
         global.QueueFree();
         await Frames(3);

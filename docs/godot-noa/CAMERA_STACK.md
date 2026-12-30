@@ -9,13 +9,16 @@ Module `camera_stack` (`scons module_camera_stack_enabled=no` leaves it out). Te
 1. Put a `CameraStack` node under the base `Camera2D` or `Camera3D` (or set `base_camera`).
 2. Add `CameraOverlay` entries to `overlays`. `camera` points at a `Camera2D` or `Camera3D` anywhere in the scene. That camera stays where it is and should not be the current camera (the stack takes it out of the base view if it is).
 3. Cull masks. A 3D overlay uses its camera's `cull_mask`. A 2D overlay uses `CameraOverlay.canvas_cull_mask`, and the base view uses `CameraStack.base_canvas_cull_mask`: remove the layers that only an overlay should draw. Both match `CanvasItem.visibility_layer`.
-4. `CameraOverlay.canvas_layers` hands `CanvasLayer` nodes to an overlay (a canvas that belongs to that camera). They return to the base view when the overlay is off.
+4. 2D items on a 3D overlay. A `Camera3D` overlay normally draws 3D objects and the canvases handed to it. With `CameraOverlay.draw_canvas_items` it also draws the 2D items of the base world (sprites, polygons, controls outside a canvas layer) whose `visibility_layer` is in `canvas_cull_mask`, as an orthogonal camera at its position and size sees them: the camera's (x, y) is the middle of the view, `size` spans the view height, and one unit is `canvas_pixels_per_unit` pixels (100, the Unity import's scale; 2D y is -y). Rotation and perspective are ignored. `CameraStack.apply_culling_masks(base_mask, overlay_masks)` sets this up from Unity-style masks: a 3D overlay takes the layers its mask has and the base mask has not, and the base view leaves exactly those out.
+5. `CameraOverlay.canvas_layers` hands `CanvasLayer` nodes to an overlay (a canvas that belongs to that camera). They return to the base view when the overlay is off.
 
 From a script: `stack.add_overlay(path)`, `remove_overlay(i)`, `clear_overlays()`, `get_overlay_viewport(i)`.
 
 ## How it works
 
 Each active overlay is an internal `SubViewport` with a transparent background. It shares the 2D and 3D world of the base view (same objects, lights, environment), has a camera that copies the overlay camera every frame, and is drawn over the base view by a `TextureRect` on a `CanvasLayer`. No change in the renderers: Forward+, Mobile, Compatibility and the web export behave the same. Its size follows the base viewport, including stretch modes, and it uses the base view's MSAA, screen space AA, debanding and bilinear/nearest 3D scaling. Temporal anti-aliasing and the upscalers (FSR, FSR 2/3, DLSS, MetalFX) write an opaque picture, so a 3D overlay never uses them: it renders at full resolution, without TAA (test: `tests/camera_stack quality`).
+
+An overlay is only drawn while the base camera is the current camera of its viewport (Unity draws an overlay only together with its base). Otherwise it is suspended: nothing is rendered, and canvases handed to it stay in it, hidden, instead of falling back to the base view. A camera that is hidden (for example below a hidden parent) behaves the same when canvases are handed to it.
 
 Costs nothing without overlays: no node, no signal connection. A disabled overlay, a hidden or missing camera, or an overlay whose list entry is removed frees its viewport.
 
@@ -58,6 +61,10 @@ An integrated GPU spends about 26 % more frame time on a 3D overlay. A disabled 
 - Input: an overlay viewport gets no input. Cast rays with the overlay camera (`get_overlay_camera(i)`, `project_ray_origin`) yourself.
 - A `CanvasItem` outside a cull mask also hides its children (Godot rule, Unity does not): give plain container parents every layer their children use (test: `tools/godot-noa/tests/camera_stack`).
 - HDR output: overlays are composited as 8 bit colour, so values above 1.0 of an overlay are not kept.
+
+## Diagnosing a view that stays empty
+
+`CameraStack.get_debug_info()` returns a dictionary: the base camera, whether it is current, `base_canvas_cull_mask` and the mask the base viewport really uses, and per overlay its state (`active`, `suspended` and why), the source camera (class, position, projection, size, cull mask, visibility), the mirror camera in the overlay viewport, viewport size, `viewport_canvas_cull_mask`, `viewport_canvas_transform`, the canvas layers handed to it, and the visible 2D items on its layers with their rectangles in overlay pixels (`world_items_union_rect`, `canvas_items_union_rect`) next to the `view_rect`. If an item's rectangle is outside the view rectangle, the camera does not look at it. In a Unity import `GODOTN_UNITY_TRACE=camerastack` prints this after a stack is built and every 600 frames.
 
 ## Unity import
 

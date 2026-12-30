@@ -440,6 +440,94 @@ func test_3d_base_lighting() -> void:
 	world.queue_free()
 
 
+func test_3d_world_2d() -> void:
+	print("--- 3D overlay drawing 2D items of the world, suspended overlays ---")
+	await new_host()
+	host.own_world_3d = true
+	var world := Node3D.new()
+	host.add_child(world)
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = GREY
+	we.environment = env
+	world.add_child(we)
+	var base := Camera3D.new()
+	base.position = Vector3(0, 0, 6)
+	base.cull_mask = 1
+	world.add_child(base)
+	var over := Camera3D.new()
+	over.projection = Camera3D.PROJECTION_ORTHOGONAL
+	over.size = 4.0 # 400 px high with 100 px per unit, so 0.45 on the 180 px high view.
+	over.position = Vector3(3, 1, 10)
+	over.cull_mask = 32
+	over.current = false
+	world.add_child(over)
+	var holder := Node2D.new()
+	holder.visibility_layer = 33 # A parent outside a camera's mask hides its children: it carries the layers of everything below it.
+	host.add_child(holder)
+	var centre := square(holder, RED, 50, 32, Vector2(300, -100)) # Unity (3, 1): the middle of the overlay view.
+	var far := square(holder, BLUE, 50, 32, Vector2(-4000, 3000))
+	var decoy := square(holder, GREEN, 20, 32, Vector2(100, 100)) # In the base view's pixels when the base draws layer 32.
+	var stack := CameraStack.new()
+	base.add_child(stack)
+	var ov := stack.add_overlay(stack.get_path_to(over))
+	ov.render_shadows = false
+	await frames(6)
+	check_px("without draw_canvas_items the base view draws the layer 32 item itself", 100, 100, GREEN)
+	check("a 3D overlay draws no 2D items by default", not stack.get_debug_info().overlays[0].shares_world_2d)
+	check_px("... and nothing in its middle", 160, 90, GREY)
+	stack.apply_culling_masks(1, PackedInt64Array([32]))
+	await frames(6)
+	check("apply_culling_masks: the 3D overlay claims layer 32", ov.draw_canvas_items and ov.canvas_cull_mask == 32)
+	check("apply_culling_masks: the base view leaves layer 32 out", stack.base_canvas_cull_mask == 0xFFFFFFDF)
+	check_px("the base view no longer draws the item", 100, 100, GREY)
+	check_px("the overlay draws the item at its camera position in the middle of the view", 160, 90, RED)
+	check_px("... 22 px wide (50 * 0.45)", 140, 90, RED)
+	check_px("... and not beyond", 130, 90, GREY)
+	check_px("the item far outside is not drawn", 20, 20, GREY)
+	var info: Dictionary = stack.get_debug_info()
+	check("debug info: item counted and located", info.overlays[0].world_items_matching >= 2 and info.overlays[0].world_items_union_rect != "(none)", str(info.overlays[0].get("world_items_union_rect")))
+	over.position = Vector3(4, 1, 10)
+	await frames(6)
+	check_px("the item moves with the overlay camera (45 px to the left)", 115, 90, RED)
+	check_px("... and the middle is empty now", 165, 90, GREY)
+	over.position = Vector3(3, 1, 10)
+
+	# The base camera that is not current: the overlay draws nothing, and canvases handed to it do not fall back to the base view.
+	var base2 := Camera3D.new()
+	base2.position = Vector3(0, 0, 6)
+	base2.cull_mask = 1
+	world.add_child(base2)
+	var layer := CanvasLayer.new()
+	var rect := ColorRect.new()
+	rect.color = BLUE
+	rect.position = Vector2(20, 120)
+	rect.size = Vector2(40, 40)
+	rect.visibility_layer = 32
+	layer.add_child(rect)
+	host.add_child(layer)
+	ov.canvas_layers = [stack.get_path_to(layer)]
+	await frames(6)
+	check_px("canvas handed to the overlay is drawn", 40, 140, BLUE)
+	base2.make_current()
+	await frames(6)
+	check("base camera not current: overlay not active", not stack.is_overlay_active(0))
+	check_px("... its world items are not drawn", 160, 90, GREY)
+	check_px("... and its canvas does not fall back to the base view", 40, 140, GREY)
+	info = stack.get_debug_info()
+	check("debug info: suspended with a reason", info.overlays[0].suspended and info.overlays[0].suspended_reason == "base camera not current" and not info.base_camera_current)
+	base.make_current()
+	await frames(6)
+	check("base camera current again: overlay active", stack.is_overlay_active(0))
+	check_px("... draws the item again", 160, 90, RED)
+	check_px("... and the canvas", 40, 140, BLUE)
+	stack.queue_free()
+	world.queue_free()
+	holder.queue_free()
+	layer.queue_free()
+
+
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var all := args.is_empty()
@@ -451,5 +539,7 @@ func _ready() -> void:
 		await test_3d_quality()
 		await test_2d_quality()
 		await test_3d_base_lighting()
+	if all or "world2d" in args:
+		await test_3d_world_2d()
 	print("RESULT ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	get_tree().quit(1 if failures else 0)

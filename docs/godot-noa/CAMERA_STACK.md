@@ -2,7 +2,7 @@
 
 Unity's URP camera stacking: a base camera draws the main view, and a list of overlay cameras is drawn on top of it, each with its own job. A typical use is a cockpit or weapon with its own field of view, a character portrait, or a UI layer with its own zoom.
 
-Module `camera_stack` (`scons module_camera_stack_enabled=no` leaves it out). Test: `tools/godot-noa/tests/camera_stack`.
+Module `camera_stack` (`scons module_camera_stack_enabled=no` leaves it out). Tests: `tools/godot-noa/tests/camera_stack` (rendering), `tools/godot-noa/tests/unity_camera_stack_cs` (the C# `cameraStack` list against the engine node, needs a Mono build).
 
 ## Use
 

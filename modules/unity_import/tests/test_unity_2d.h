@@ -257,8 +257,14 @@ TEST_CASE("[SceneTree][Unity2D] Negative sorting layer ids match the TagManager'
 	REQUIRE(body != nullptr);
 	Node *body_sprite = body->find_child("Sprite", false, false);
 	REQUIRE(body_sprite != nullptr);
-	CHECK(String(body_sprite->get("sorting_layer")) == "Foreground");
-	CHECK(int(body_sprite->get("order_in_layer")) == 2);
+	// The group is one unit: its node carries layer and order, the member sorts inside it by its own order (relative Z).
+	Node *actor = root->find_child("Actor", true, false);
+	REQUIRE(actor != nullptr);
+	CHECK(String(actor->get("sorting_layer")) == "Foreground");
+	CHECK(int(actor->get("order_in_layer")) == 2);
+	CHECK(String(body_sprite->get("sorting_layer")) == "");
+	CHECK(int(body_sprite->get("z_index")) == 9);
+	CHECK(bool(body_sprite->get("z_as_relative")));
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 	Unity2DConverter::test_sorting_layers.clear();

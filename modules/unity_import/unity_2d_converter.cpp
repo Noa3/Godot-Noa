@@ -333,13 +333,15 @@ UnityYAML::Document _doc_from(const Dictionary &p_stash) {
 }
 
 void _apply_sorting(Ctx &p_ctx, CanvasItem *p_item, const Dictionary &p_renderer) {
-	// Scene files store the ID as a signed 32 bit number, the TagManager lists the same value as unsigned.
-	int64_t id = UnityYAML::to_int(p_renderer.get("m_SortingLayerID", 0)) & 0xFFFFFFFFLL;
-	int order = (int)UnityYAML::to_int(p_renderer.get("m_SortingOrder", 0));
+	const int order = (int)UnityYAML::to_int(p_renderer.get("m_SortingOrder", 0));
 	if (p_ctx.group_active) {
-		id = p_ctx.group_layer;
-		order = p_ctx.group_order;
+		// Below a Sorting Group the members only sort among themselves (the group node carries layer and order against the
+		// outside): their order becomes a Z index relative to the group.
+		p_item->set_z_index(CLAMP(order, -511, 511));
+		return;
 	}
+	// Scene files store the ID as a signed 32 bit number, the TagManager lists the same value as unsigned.
+	const int64_t id = UnityYAML::to_int(p_renderer.get("m_SortingLayerID", 0)) & 0xFFFFFFFFLL;
 	const String *name = p_ctx.layers.getptr(id);
 	if (name) {
 		p_item->set_sorting_layer(StringName(*name));
@@ -1116,6 +1118,19 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	go->set_name(p_node->get_name());
 	go->set_transform(t2);
 	go->set_visible(p_node->is_visible());
+	if (sorting_group) {
+		// The group is one unit against the outside: its node takes the group's layer and order.
+		const int group_order = (int)UnityYAML::to_int(sorting_group->data.get("m_SortingOrder", 0));
+		const String *group_name = p_ctx.layers.getptr(UnityYAML::to_int(sorting_group->data.get("m_SortingLayerID", 0)) & 0xFFFFFFFFLL);
+		if (group_scope.saved_active) {
+			go->set_z_index(CLAMP(group_order, -511, 511)); // A group inside a group sorts among the members of the outer one.
+		} else if (group_name) {
+			go->set_sorting_layer(StringName(*group_name));
+			go->set_order_in_layer(CLAMP(group_order, -511, 511));
+		} else if (group_order != 0) {
+			go->set_z_index(CLAMP(group_order, -4096, 4096));
+		}
+	}
 	go->set_process_mode(p_node->get_process_mode());
 	if (p_node->has_meta("unity_components")) {
 		go->set_meta("unity_components", p_node->get_meta("unity_components"));

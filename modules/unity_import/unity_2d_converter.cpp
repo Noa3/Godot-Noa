@@ -244,12 +244,18 @@ Unity2DConverter::SpriteInfo Unity2DConverter::resolve_sprite(const Variant &p_s
 			matched = true;
 			info.name = s.get("name", "");
 			Dictionary r = s.get("rect", Dictionary());
-			const int x = (int)UnityYAML::to_int(r.get("x", 0));
-			const int y = (int)UnityYAML::to_int(r.get("y", 0));
-			const int w = (int)UnityYAML::to_int(r.get("width", tex_size.x));
-			const int h = (int)UnityYAML::to_int(r.get("height", tex_size.y));
+			// Rects are floats in Unity (sheets sliced by hand or by a scale have fractional edges): round outwards to whole pixels so
+			// the edge pixels are not cut off.
+			const double fx = UnityYAML::to_float(r.get("x", 0.0), 0.0);
+			const double fy = UnityYAML::to_float(r.get("y", 0.0), 0.0);
+			const double fw = UnityYAML::to_float(r.get("width", tex_size.x), tex_size.x);
+			const double fh = UnityYAML::to_float(r.get("height", tex_size.y), tex_size.y);
 			// Unity's rect origin is bottom-left.
-			info.rect = Rect2i(x, tex_size.y - (y + h), w, h);
+			const int left = (int)Math::floor(fx + 1e-4);
+			const int top = (int)Math::floor(tex_size.y - (fy + fh) + 1e-4);
+			const int right = (int)Math::ceil(fx + fw - 1e-4);
+			const int bottom = (int)Math::ceil(tex_size.y - fy - 1e-4);
+			info.rect = Rect2i(left, top, MAX(1, right - left), MAX(1, bottom - top)).intersection(Rect2i(Vector2i(), tex_size));
 			const int alignment = (int)UnityYAML::to_int(s.get("alignment", 0));
 			info.pivot = alignment == 9 ? UnityYAML::to_vector2(s.get("pivot", Variant()), Vector2(0.5, 0.5)) : Vector2(0.5, 0.5);
 			if (alignment != 9) {

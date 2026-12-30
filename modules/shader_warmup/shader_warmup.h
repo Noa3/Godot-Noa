@@ -122,6 +122,8 @@ private:
 	void _clear_batch();
 	void _step();
 	void _finish();
+	void _set_urgent(bool p_urgent);
+	bool urgent_held = false;
 
 	static bool _skip_property(const String &p_name, bool p_control);
 	static int _node_kind(const StringName &p_type);
@@ -175,4 +177,5 @@ public:
 	bool is_cache_current() const;
 
 	ShaderWarmup();
+	~ShaderWarmup();
 };

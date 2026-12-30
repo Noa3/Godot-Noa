@@ -1700,6 +1700,18 @@
 				[/codeblock]
 			</description>
 		</method>
+		<method name="get_pending_shader_compilations" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many geometry instances currently show a placeholder, or nothing, because a shader or a pipeline of theirs is still being compiled in the background (see [method set_shader_compile_mode]). Is [code]0[/code] when every shader is ready, so a loading screen can wait for it. The same information is available as [constant RENDERING_NOT_READY_SHADER_COMPILATION] in [code]get_rendering_not_ready_reasons()[/code].
+			</description>
+		</method>
+		<method name="get_shader_compile_mode" qualifiers="const">
+			<return type="int" enum="RenderingServer.ShaderCompileMode" />
+			<description>
+				Returns the project-wide shader compile mode. See [method set_shader_compile_mode].
+			</description>
+		</method>
 		<method name="get_shader_parameter_list" qualifiers="const">
 			<return type="Dictionary[]" />
 			<param index="0" name="shader" type="RID" />
@@ -1940,6 +1952,14 @@
 			<param index="1" name="lod_bias" type="float" />
 			<description>
 				Sets the level of detail bias to use when rendering the specified 3D geometry instance. Higher values result in higher detail from further away. Equivalent to [member GeometryInstance3D.lod_bias].
+			</description>
+		</method>
+		<method name="instance_geometry_set_shader_compile_mode">
+			<return type="void" />
+			<param index="0" name="instance" type="RID" />
+			<param index="1" name="mode" type="int" enum="RenderingServer.ShaderCompileMode" />
+			<description>
+				Sets what the specified 3D geometry instance does while the shader of one of its materials is still being compiled. Equivalent to [member GeometryInstance3D.shader_compile_mode].
 			</description>
 		</method>
 		<method name="instance_geometry_set_material_overlay">
@@ -3730,6 +3750,15 @@
 			<param index="2" name="limit" type="float" />
 			<description>
 				Sets the screen-space roughness limiter parameters, such as whether it should be enabled and its thresholds. Equivalent to [member ProjectSettings.rendering/anti_aliasing/screen_space_roughness_limiter/enabled], [member ProjectSettings.rendering/anti_aliasing/screen_space_roughness_limiter/amount] and [member ProjectSettings.rendering/anti_aliasing/screen_space_roughness_limiter/limit].
+			</description>
+		</method>
+		<method name="set_shader_compile_mode">
+			<return type="void" />
+			<param index="0" name="mode" type="int" enum="RenderingServer.ShaderCompileMode" />
+			<description>
+				Sets what geometry instances do while the shader of one of their materials is still being compiled. Must be [constant SHADER_COMPILE_MODE_WAIT], [constant SHADER_COMPILE_MODE_HIDE] or [constant SHADER_COMPILE_MODE_PLACEHOLDER]. Individual instances can override it with [method instance_geometry_set_shader_compile_mode]. Initially taken from the project setting [member ProjectSettings.rendering/shader_compiler/async_compile/mode].
+				Wait is the engine's behavior so far. In the other two modes the shader code is compiled and the pipelines are created on worker threads and the render thread does not stall for them.
+				[b]Note:[/b] Only supported when using the Forward+ rendering method.
 			</description>
 		</method>
 		<method name="set_boot_image" deprecated="Use [method set_boot_image_with_stretch] instead.">
@@ -6439,6 +6468,21 @@
 		</constant>
 		<constant name="RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION" value="10" enum="RenderingInfo">
 			Number of pipeline compilations that were triggered to optimize the current scene. These compilations are done in the background and should not cause any stutters whatsoever.
+		</constant>
+		<constant name="RENDERING_NOT_READY_SHADER_COMPILATION" value="16" enum="RenderingNotReadyReason" is_bitfield="true">
+			At least one geometry instance still waits for a shader or a pipeline (see [method get_pending_shader_compilations]).
+		</constant>
+		<constant name="SHADER_COMPILE_MODE_DEFAULT" value="0" enum="ShaderCompileMode">
+			Use the project-wide mode. Only valid for a single instance.
+		</constant>
+		<constant name="SHADER_COMPILE_MODE_WAIT" value="1" enum="ShaderCompileMode">
+			Stop and wait until the shader is compiled.
+		</constant>
+		<constant name="SHADER_COMPILE_MODE_HIDE" value="2" enum="ShaderCompileMode">
+			Do not draw the surface until its shader is ready.
+		</constant>
+		<constant name="SHADER_COMPILE_MODE_PLACEHOLDER" value="3" enum="ShaderCompileMode">
+			Draw the surface with a plain default material until its shader is ready.
 		</constant>
 		<constant name="PIPELINE_SOURCE_CANVAS" value="0" enum="PipelineSource">
 			Pipeline compilation that was triggered by the 2D canvas renderer.

@@ -103,3 +103,5 @@ What it does and does not do (measured with the software driver, 8 surfaces crea
 * An automatic scan of the project for features that need the advanced group (TAA/FSR2, SSS, lightmaps, VoxelGI),
   which would turn `leave_out_rare_variants` on by itself.
 * Compressing the pack ("Compress Files") is handled in the export-size work (PCK_COMPRESSION.md).
+
+See also [ASYNC_SHADERS.md](ASYNC_SHADERS.md): objects can also skip the shader wait on their own (Hide or Placeholder mode), and the warm-up waits for them.

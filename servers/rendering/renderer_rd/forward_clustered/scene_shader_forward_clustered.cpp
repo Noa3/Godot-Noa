@@ -783,6 +783,15 @@ bool SceneShaderForwardClustered::ShaderData::is_valid() const {
 	}
 }
 
+bool SceneShaderForwardClustered::ShaderData::is_ready() const {
+	if (version.is_valid()) {
+		ERR_FAIL_NULL_V(SceneShaderForwardClustered::singleton, true);
+		return SceneShaderForwardClustered::singleton->shader.version_is_ready(version);
+	}
+	// Without code there is nothing to wait for, is_valid() reports false.
+	return true;
+}
+
 SceneShaderForwardClustered::ShaderData::ShaderData() :
 		shader_list_element(this) {
 	pipeline_hash_map.set_creation_object_and_function(this, &ShaderData::_create_pipeline);
@@ -1221,6 +1230,8 @@ void fragment() {
 
 		MaterialData *md = static_cast<MaterialData *>(material_storage->material_get_data(default_material, RendererRD::MaterialStorage::SHADER_TYPE_3D));
 		default_shader_rd = md->shader_data->get_shader_variant(PIPELINE_VERSION_COLOR_PASS, 0, false);
+		// Placeholders and engine internals draw with it, so its variants must not queue behind other shaders.
+		shader.set_priority_version(md->shader_data->version);
 
 		default_material_shader_ptr = md->shader_data;
 		default_material_uniform_set = md->uniform_set;

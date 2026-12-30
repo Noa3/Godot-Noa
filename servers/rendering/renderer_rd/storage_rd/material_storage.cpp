@@ -36,6 +36,7 @@
 #include "core/io/resource_loader.h"
 #include "core/math/projection.h"
 #include "core/templates/local_vector.h"
+#include "servers/rendering/renderer_geometry_instance.h"
 #include "servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h"
 #include "servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
@@ -2574,6 +2575,45 @@ void MaterialStorage::_material_queue_update(Material *material, bool p_uniform,
 	material_update_list.add(&material->update_element);
 }
 
+void MaterialStorage::_update_material_now(Material *p_material) {
+	bool uniforms_changed = false;
+
+	if (p_material->data) {
+		uniforms_changed = p_material->data->update_parameters(p_material->params, p_material->uniform_dirty, p_material->texture_dirty);
+	}
+	p_material->texture_dirty = false;
+	p_material->uniform_dirty = false;
+
+	if (uniforms_changed) {
+		//some implementations such as 3D renderer cache the material uniform set, so update is required
+		p_material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
+	}
+}
+
+void MaterialStorage::material_force_update(RID p_material) {
+	Material *material = material_owner.get_or_null(p_material);
+	if (!material) {
+		return;
+	}
+	{
+		MutexLock lock(material_update_list_mutex);
+		if (!material->update_element.in_list()) {
+			return;
+		}
+		material_update_list.remove(&material->update_element);
+	}
+	_update_material_now(material);
+}
+
+bool MaterialStorage::material_has_pending_update(RID p_material) {
+	Material *material = material_owner.get_or_null(p_material);
+	if (!material) {
+		return false;
+	}
+	MutexLock lock(material_update_list_mutex);
+	return material->update_element.in_list();
+}
+
 void MaterialStorage::_update_queued_materials() {
 	SelfList<Material>::List copy;
 	{
@@ -2585,21 +2625,20 @@ void MaterialStorage::_update_queued_materials() {
 		}
 	}
 
+	const bool async_possible = RenderShaderCompile::is_async_possible();
+
 	while (SelfList<Material> *E = copy.first()) {
 		Material *material = E->self();
 		copy.remove(E);
-		bool uniforms_changed = false;
 
-		if (material->data) {
-			uniforms_changed = material->data->update_parameters(material->params, material->uniform_dirty, material->texture_dirty);
+		if (async_possible && material->data && !material->data->is_shader_ready()) {
+			// The update would wait for the shader to compile. Try again next frame, the dirty flags stay set.
+			MutexLock lock(material_update_list_mutex);
+			material_update_list.add(&material->update_element);
+			continue;
 		}
-		material->texture_dirty = false;
-		material->uniform_dirty = false;
 
-		if (uniforms_changed) {
-			//some implementations such as 3D renderer cache the material uniform set, so update is required
-			material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
-		}
+		_update_material_now(material);
 	}
 }
 

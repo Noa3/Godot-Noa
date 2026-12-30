@@ -21,6 +21,7 @@ namespace UnityEngine
             var sb = new StringBuilder();
             sb.AppendLine($"[unity probe t={Time.realtimeSinceStartup:0.0}s]");
             if (setting.Contains("ui")) Ui(tree.CurrentScene, sb);
+            if (setting.Contains("big")) BigControls(tree, sb);
             if (setting.Contains("tags")) Tags(tree.CurrentScene, sb);
             if (setting.Contains("cameras")) Cameras(tree.CurrentScene, sb);
             Godot.GD.Print(sb.ToString());
@@ -54,6 +55,21 @@ namespace UnityEngine
                 foreach (var c in n.GetChildren()) if (c is Godot.Control) { r = c; break; }
                 string inline = r != null && r.HasMeta("_uitk_inline") ? (string)r.GetMeta("_uitk_inline") : "(none)";
                 sb.AppendLine($"ui {n.GetPath()}: document visible={doc.Visible} inTree={doc.IsVisibleInTree()}, root={(r == null ? "NOT BUILT" : $"visible={((Godot.Control)r).Visible} children={r.GetChildCount()}")}, root inline='{inline}', {Chain(n)}");
+            }
+        }
+
+        // Visible controls that cover a large part of the screen: finds rectangles and popups that should be hidden.
+        static void BigControls(Godot.SceneTree tree, StringBuilder sb)
+        {
+            var screen = tree.Root.GetVisibleRect().Size;
+            int shown = 0;
+            foreach (var n in All(tree.CurrentScene))
+            {
+                if (!(n is Godot.Control c) || !c.IsVisibleInTree() || n.GetClass() == "UIDocument") continue;
+                if (c.Size.X < screen.X * 0.4f || c.Size.Y < screen.Y * 0.25f) continue;
+                string color = c is Godot.ColorRect cr ? cr.Color.ToHtml() : c is Godot.TextureRect ? "texture" : c is Godot.Panel ? "panel" : "";
+                sb.AppendLine($"big {n.GetPath()} ({n.GetClass()}) size={c.Size} modulate.a={c.Modulate.A:0.##} {color} id={(n.HasMeta("unity_ui") ? "uGUI" : "")}");
+                if (++shown >= 40) { sb.AppendLine("big: more than 40, list cut"); break; }
             }
         }
 

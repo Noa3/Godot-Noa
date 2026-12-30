@@ -587,4 +587,27 @@ TEST_CASE("[Unity2D] Sorting layers of the Unity project become a project settin
 	CHECK(text.contains("2d/sorting/layers=PackedStringArray(\"Default\", \"Background\", \"Foreground\")"));
 }
 
+TEST_CASE("[SceneTree][Unity2D] The 2D layer collision matrix becomes collision masks") {
+	DirAccess::make_dir_recursive_absolute("user://unity2d_matrix/Assets");
+	DirAccess::make_dir_recursive_absolute("user://unity2d_matrix/ProjectSettings");
+	write_text("user://unity2d_matrix/ProjectSettings/Physics2DSettings.asset",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!19 &1\nPhysics2DSettings:\n  m_LayerCollisionMatrix: ffffffffffffffffffffffffdffffffffffffffff7ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n");
+	write_text("user://unity2d_matrix/Assets/Level.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Player", "  - component: {fileID: 11}\n  - component: {fileID: 13}\n  - component: {fileID: 14}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!50 &13\nRigidbody2D:\n  m_GameObject: {fileID: 10}\n  m_BodyType: 0\n  m_Mass: 1\n"
+					"--- !u!61 &14\nBoxCollider2D:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_IsTrigger: 0\n  m_Size: {x: 1, y: 1}\n  m_Offset: {x: 0, y: 0}\n");
+	UnityPhysicsConverter::reset_layer_matrices();
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_matrix/Assets/Level.unity", warnings);
+	REQUIRE(root != nullptr);
+	RigidBody2D *body = Object::cast_to<RigidBody2D>(root->find_child("Player", true, false));
+	REQUIRE(body != nullptr);
+	CHECK(body->get_collision_layer() == (1u << 3));
+	CHECK_MESSAGE(body->get_collision_mask() == 0xFFFFFFDFu, "Layer 3 does not collide with layer 5.");
+	memdelete(root);
+	UnityPhysicsConverter::reset_layer_matrices();
+}
+
 } // namespace TestUnity2D

@@ -502,6 +502,7 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 	if (p_collider) {
 		tile_set->call("add_physics_layer");
 		tile_set->call("set_physics_layer_collision_layer", 0, UnityPhysicsConverter::layer_bit(p_layer));
+		tile_set->call("set_physics_layer_collision_mask", 0, UnityPhysicsConverter::collision_mask(p_layer, true));
 	}
 
 	HashMap<String, int> alternatives; // Variant key to alternative id.

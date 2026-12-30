@@ -490,6 +490,102 @@ A twenty-first tested bundle (#954; Linux PC suite 2704/2704 with 3 skipped, all
 
 - **Unity import.** Tile maps and `PanelRenderer` from converted projects, stacked fixes to the C# layer (#940, #941, #942, #945, #946, #947), trace output for debugging a converted game (#948), and a camera that follows its target (#949).
 
+## Class names that can collide with your own classes
+
+GodotN registers about 445 classes that upstream Godot does not have (`Timeline`, `InputManager`, `SaveSystem`, `PlayerPrefs`, `Mathf`, `SpriteSheet`, `InputAction`, `JWT`, `YAML`, `CSV`, ...). Upstream Godot does not know these names, so an existing project may already use one of them for its own `class_name` or autoload. In GodotN that does not work as it did before:
+
+- **GDScript `class_name`, inner class or script member with the name of a GodotN class.** The script fails to compile with `Class "X" hides a native class.` (for a member such as `const Timeline = preload(...)`: `The member "X" shadows a native class.`) In most other places the name `X` means the engine class, not your class.
+- **Autoload with the name of a GodotN class or singleton** (for example an autoload called `InputManager` or `SaveSystem`). It is still created, but scripts type it as the engine class, so calls to your own functions fail the type check. The Autoload dialog refuses such names for new autoloads.
+- **C# `[GlobalClass]`** with such a name is registered next to the engine class of the same name. A plain C# class is found in your own namespace first and normally compiles, but `using` both your namespace and `Godot` can make the name ambiguous.
+- **GDExtensions** that register a class with one of these names (for example the godot-sqlite addon, whose class is also called `SQLite`) cannot register it: the editor prints `Class already registered` because the built-in class exists. Not checked by the Project Checker.
+
+What to do: rename your class or autoload (for example `GameTimeline`) and update its uses. The Project Checker (Project > Tools > Project Checker) lists every script class and autoload of a project that has one of these names (check `class_name_collision`, see [PROJECT_CHECKER.md](PROJECT_CHECKER.md)), so existing projects can be looked at before they are opened for work. Classes of a module that is left out of a build do not exist and do not collide. There is no automatic fix; making your own class win over a GodotN-only class is not done yet.
+
+The names that are also **global singletons** (usable as `Name.method()` in every script) are the most likely to meet an existing autoload: `AssetLabels`, `AudioMixer`, `ConsoleSimulator`, `ContentPacks`, `DragonBonesFactory`, `DynamicResolution`, `ENV`, `FrameDebugger`, `HTTPServer`, `InputManager`, `JWT`, `JustAMCP`, `JustAMCPMCPClientBridge`, `JustAMCPRuntime`, `MemoryProfiler`, `MovieCapture`, `NavimeshExporter`, `PackedMath`, `Parallel`, `PlatformServices`, `PlayerPrefs`, `PostProcess`, `RemoteControlRegistry`, `RemoteControlServer`, `RenderQuality`, `SaveSystem`, `ServerRuntime`, `SocketIOClient`, `UpscalerRegistry`.
+
+<details>
+<summary>All GodotN-only class names, by module (the list the Project Checker uses; <code>modules/project_checker/editor/project_checker_fork_classes.h</code>)</summary>
+
+- `assettags`: `AssetTagCoordinator`, `AssetTagManager`, `AssetTagRegistry`, `AssetTagRuntime`, `AssetTagsContextMenuPlugin`, `AssetTagsEditorPlugin`
+- `atmosphere`: `AtmosphereSkyMaterial`, `CloudLayer`, `CloudShadows3D`
+- `audio_mixer`: `AudioEffectDuck`, `AudioMixer`, `AudioMixerSnapshot`
+- `autowork`: `Autowork`, `AutoworkCollector`, `AutoworkConfig`, `AutoworkDoubler`, `AutoworkE2EConfig`, `AutoworkE2EServer`, `AutoworkHookScript`, `AutoworkInputSender`, `AutoworkLogger`, `AutoworkRuntimeUI`, `AutoworkSignalHook`, `AutoworkSignalWatcher`, `AutoworkSpy`, `AutoworkStubParams`, `AutoworkStubber`, `AutoworkTest`, `AutoworkVSCodeDebugger`
+- `bb_mesh`: `BBMeshData`, `BBMeshInstance`
+- `clickertools`: `BlaziumBigNum`
+- `console_simulator`: `ConsoleSimulator`, `ConsoleSimulatorOverlay`, `ConsoleSimulatorProvider`
+- `content_packs`: `ContentDownloadScreen`, `ContentEntry`, `ContentGroup`, `ContentGroups`, `ContentOperation`, `ContentPacks`, `ContentUnityImport`
+- `dotcsv`: `CSV`, `CSVAsyncTask`, `CSVChunkProcessor`, `CSVDialect`, `CSVExporter`, `CSVImporter`, `CSVIndex`, `CSVReader`, `CSVRowModel`, `CSVTable`, `CSVWriter`, `DSVExporter`, `DSVImporter`, `DSVReader`, `DSVWriter`, `ResourceImporterCSV`
+- `dotenv`: `ENV`
+- `dotini`: `DotIniFile`
+- `dragonbones`: `DragonBonesAnimationRef`, `DragonBonesAnimationStateRef`, `DragonBonesArmature`, `DragonBonesArmatureDataRef`, `DragonBonesArmatureRef`, `DragonBonesBoneRef`, `DragonBonesEvent`, `DragonBonesFactory`, `DragonBonesResource`, `DragonBonesSkinRef`, `DragonBonesSlotRef`, `DragonBonesTransformRef`
+- `drivers/streamline`: `Streamline`
+- `dynamic_resolution`: `DynamicResolution`
+- `editor`: `EditorBackgroundTask`, `EditorBackgroundTasks`, `EditorBackgroundTasksButton`, `EditorSupportMenu`, `GodotNoaStreamingConvertDialog`, `NodeHeader`
+- `fog_zones`: `FogZone3D`
+- `frame_debugger`: `FrameDebugger`
+- `goap`: `BlaziumGoapAction`, `BlaziumGoapActionPlanner`, `BlaziumGoapAgent`, `BlaziumGoapGoal`, `BlaziumGoapWorldState`
+- `graph_script`: `GraphScriptAddDialog`, `GraphScriptGraphEdit`
+- `hdr_calibration`: `HDRCalibration`
+- `httpserver`: `HTTPRequestContext`, `HTTPResponse`, `HTTPServer`, `SSEConnection`
+- `humanoid_setup`: `HumanoidSetupButton`, `HumanoidSetupEditorPlugin`, `HumanoidSetupInspectorPlugin`
+- `ik_posing`: `IKHandleGizmoPlugin`, `IKPosingContextMenu`, `IKPosingEditorPlugin`
+- `ik_posing_2d`: `IKPosing2DContextMenu`, `IKPosing2DEditorPlugin`
+- `input_system`: `InputAction`, `InputActionContext`, `InputActionMap`, `InputActionSet`, `InputActionsEditorPlugin`, `InputBinding`, `InputControlScheme`, `InputGlyphSet`, `InputGlyphs`, `InputManager`, `InputPlayer`, `InputPlayerManager`, `InputRebindOperation`
+- `json_module`: `JSONFile`
+- `justamcp`: `JustAMCPAIContextTools`, `JustAMCPAIControllerTools`, `JustAMCPAnalysisTools`, `JustAMCPAnimationTools`, `JustAMCPAssetTagsTools`, `JustAMCPAudioTools`, `JustAMCPBatchTools`, `JustAMCPDebuggerBridge`, `JustAMCPDebuggerTools`, `JustAMCPDocumentationTools`, `JustAMCPErgonomicsTools`, `JustAMCPExportTools`, `JustAMCPInputTools`, `JustAMCPLlamaCppTools`, `JustAMCPMCPAppsHost`, `JustAMCPMCPClient`, `JustAMCPMCPClientBridge`, `JustAMCPMcpSetupDialog`, `JustAMCPMultiuserTools`, `JustAMCPNodeTools`, `JustAMCPParticleTools`, `JustAMCPPhysicsTools`, `JustAMCPProfilingTools`, `JustAMCPProjectTools`, `JustAMCPPrompt`, `JustAMCPPromptAssetTaggingWorkflow`, `JustAMCPPromptBlaziumContext`, `JustAMCPPromptBlaziumWorkflow`, `JustAMCPPromptEditorState`, `JustAMCPPromptExecutor`, `JustAMCPPromptProjectInfo`, `JustAMCPResource`, `JustAMCPResourceExecutor`, `JustAMCPResourceProjectFile`, `JustAMCPResourceTools`, `JustAMCPResourceUI`, `JustAMCPRuntime`, `JustAMCPScene3DTools`, `JustAMCPSceneTools`, `JustAMCPScriptTools`, `JustAMCPSemanticSearchTools`, `JustAMCPServer`, `JustAMCPShaderTools`, `JustAMCPSherpaOnnxTools`, `JustAMCPSkillDialog`, `JustAMCPSpriteFramesTools`, `JustAMCPTaskManager`, `JustAMCPThemeTools`, `JustAMCPTileMapTools`, `JustAMCPToolCategoryBridge`, `JustAMCPToolExecutor`, `JustAMCPToolsetRegistry`
+- `jwttool`: `DecodedJWT`, `JWT`, `JWTBuilder`
+- `large_world`: `CellSource`, `FloatingOrigin`, `ProjectileTracer3D`, `WorldAnchor3D`, `WorldPosition`, `WorldSpace3D`, `WorldSpaceLayer3D`, `WorldStreamer3D`
+- `light_beams`: `LightBeam3D`
+- `look_2d`: `LightMapsPanel`, `SpotLight2D`
+- `material_types`: `EyeMaterial`, `HairMaterial`, `IridescentMaterial`, `ShaderPresetMaterial`, `SheenMaterial`, `SkinMaterial`, `SkinSweat`, `StrandHairMaterial`, `TranslucentMaterial`
+- `memory_profiler`: `MemoryProfiler`
+- `model_2d`: `Model2D`
+- `navigation_mover`: `NavigationAgentTypes`, `NavigationAreas`, `NavigationMover2D`, `NavigationMover3D`, `NavigationSurface3D`
+- `navimesh_export`: `NavimeshExportTools`, `NavimeshExporter`
+- `netcode`: `NetBitReader`, `NetBitWriter`, `NetClock`, `NetInterpolator`, `NetLagCompensator`, `NetPredictor`, `NetReplicator`, `NetRollback`, `NetSimulatedPeer`, `NetSnapshotBuffer`, `NetStateSchema`
+- `packed_math`: `PackedMath`
+- `parallel`: `Parallel`, `ParallelJob`
+- `particle_effects`: `ParticleEffect`, `ParticleEffect3D`, `ParticleEffectEmitter`
+- `particle_system`: `ParticleBurst`, `ParticlePool`, `ParticleSystem3D`
+- `physics_debugger`: `PhysicsDebugger`, `PhysicsDebuggerCanvas2D`
+- `platform_services`: `PlatformServices`, `PlatformServicesProvider`
+- `post_process`: `PostProcess`, `PostProcessAmbientOcclusion`, `PostProcessChromaticAberration`, `PostProcessCompositorEffect`, `PostProcessFilmGrain`, `PostProcessLocalExposure`, `PostProcessOverride`, `PostProcessProfile`, `PostProcessShaderEffect`, `PostProcessVignette`, `PostProcessVolume3D`
+- `project_checker`: `ProjectCheckerDialog`
+- `rcon`: `RCONClient`, `RCONPacket`, `RCONServer`
+- `recorder`: `LiveRecorder`, `MovieCapture`
+- `remote_control`: `RemoteControlRegistry`, `RemoteControlServer`
+- `render_quality`: `RenderQuality`
+- `room_culling`: `Portal3D`, `Room3D`, `RoomCulling3D`
+- `rule_tiles`: `TileRule`, `TileRuleNeighborGrid`, `TileRuleResolver`, `TileRuleSet`
+- `savegame`: `PlayerPrefs`, `SaveCloudProvider`, `SaveLoadResult`, `SaveMarker`, `SaveSlotInfo`, `SaveSystem`, `SaveSystemHook`
+- `scene`: `AudioSourceModifier2D`, `AudioSourceModifier3D`, `AudioStreamDiskFile`, `AudioStreamPlaybackDisk`, `RTProceduralInstance3D`
+- `sdf_proxies`: `BBLightFieldsExportPlugin`, `SDFAutoProxies`, `SDFShadowProxy3D`
+- `semanticsearch`: `EmbeddingBackend`, `LexicalTagBackend`, `SemanticAssetIndex`, `SemanticAsyncEmbedWorker`, `SemanticAsyncSearchWorker`, `SemanticSearchBackend`
+- `server_runtime`: `ServerRuntime`
+- `servers`: `UpscalerPlugin`, `UpscalerRegistry`
+- `smoke_clouds`: `SmokeCloud3D`
+- `socketio`: `SocketIOClient`, `SocketIONamespace`
+- `spatial_audio`: `AudioOcclusion2D`, `AudioOcclusion3D`, `AudioShapePlayer2D`, `AudioShapePlayer3D`
+- `sprite_sheet`: `SpriteEditorCanvas`, `SpriteEditorContextMenu`, `SpriteEditorWindow`, `SpriteSheet`, `SpriteSlice`
+- `sqlite3`: `SQLite`, `SQLiteAccess`, `SQLiteBackup`, `SQLiteBlob`, `SQLiteColumnSchema`, `SQLiteDatabase`, `SQLiteQuery`, `SQLiteQueryResult`
+- `surface_layers`: `SurfaceLayerMaterial`
+- `surface_state`: `SurfaceStateMap`
+- `texture_upscale`: `TextureUpscaleBatch`, `TextureUpscaleContextMenuPlugin`, `TextureUpscaleEditorPlugin`, `TextureUpscaleQueue`, `TextureUpscaler`
+- `tiled_importer`: `TiledAnimation`, `TiledChunk`, `TiledClass`, `TiledEnumDefinition`, `TiledEnumValue`, `TiledFrame`, `TiledGrid`, `TiledLayer`, `TiledMap`, `TiledObject`, `TiledProject`, `TiledProjectData`, `TiledProjectFolder`, `TiledProjectPropertyTypes`, `TiledProperty`, `TiledTerrain`, `TiledText`, `TiledTile`, `TiledTileObject`, `TiledTileset`, `TiledTileson`, `TiledTransformations`, `TiledWangColor`, `TiledWangSet`, `TiledWangTile`, `TiledWorld`, `TiledWorldMapData`
+- `timeline`: `Timeline`, `TimelineAsset`, `TimelineCanvas`, `TimelineClip`, `TimelineEditor`, `TimelineTrack`
+- `trenchbroom`: `BlaziumFGDBaseClass`, `BlaziumFGDEntityClass`, `BlaziumFGDFile`, `BlaziumFGDModelPointClass`, `BlaziumFGDPointClass`, `BlaziumFGDPointClassDisplayDescriptor`, `BlaziumFGDSolidClass`, `NetRadiantCustomGamePackConfig`, `NetRadiantCustomShader`, `QuakeMapFile`, `QuakePaletteFile`, `QuakeWadFile`, `ResourceImporterQuakeMap`, `ResourceImporterQuakePalette`, `ResourceImporterQuakeWad`, `ResourceImporterQuakeWal`, `TrenchbroomDefaults`, `TrenchbroomEditorPlugin`, `TrenchbroomGameConfig`, `TrenchbroomLocalConfig`, `TrenchbroomMap`, `TrenchbroomMapSettings`, `TrenchbroomTag`
+- `turn_match`: `TurnMatch`, `TurnRules`, `TurnSession`
+- `ui_effects`: `UIBackdropEffect`
+- `ui_toolkit`: `ListView`, `MinMaxSlider`, `PanelSettings`, `StyleSheet`, `TreeView`, `TreeViewToggle`, `UIBinding`, `UIBuilderDock`, `UIBuilderOverlay`, `UIDocument`, `UIElements`, `VisualElement`, `VisualTreeAsset`
+- `unity_api`: `AnimatorParametersPanel`, `AnimatorTriggerReset`, `AnimatorVariables`, `Animators`, `AssetLabels`, `BuildProfilesDialog`, `BuildProfilesExportPlugin`, `ComponentBlock`, `ComponentPanel`, `Components`, `ExtensionCatalog`, `LayerMatrixDialog`, `LightOverview`, `LightOverviewPanel`, `LightingWindow`, `Mathf`, `NodeTags`, `PackageLock`, `PackageManager`, `PackageRestorer`, `PhysicsQueries`, `PhysicsQueries2D`, `ProjectShare`, `SteamExport`
+- `unity_import`: `ResourceImporterUnityAsset`, `ResourceImporterUnityAudioMixer`, `ResourceImporterUnityMaterial`, `ResourceImporterUnityScene`, `UnityProjectImport`
+- `virtual_camera`: `CameraBrain2D`, `CameraBrain3D`, `PixelPerfectCamera2D`, `VirtualCamera2D`, `VirtualCamera3D`
+- `visual_shader`: `GraphBlackboard`, `GraphFloatingPanel`, `GraphInspector`, `GraphSearchPopup`, `VisualShaderNodeParticleAge`, `VisualShaderNodeParticleAttractPoint`, `VisualShaderNodeParticleDrag`, `VisualShaderNodeParticleForce`, `VisualShaderNodeParticleOverLife`, `VisualShaderNodeParticleTurbulence`, `VisualShaderNodeParticleVortex`, `VisualShaderNodeVFXBlock`, `VisualShaderNodeVFXCollisionPlane`, `VisualShaderNodeVFXCollisionSphere`, `VisualShaderNodeVFXConformToSphere`, `VisualShaderNodeVFXGravity`, `VisualShaderNodeVFXKillBox`, `VisualShaderNodeVFXKillSphere`, `VisualShaderNodeVFXLinearDrag`, `VisualShaderNodeVFXSetAlphaOverLife`, `VisualShaderNodeVFXSetColorOverLife`, `VisualShaderNodeVFXSetPositionBox`, `VisualShaderNodeVFXSetPositionCircle`, `VisualShaderNodeVFXSetPositionCone`, `VisualShaderNodeVFXSetPositionSphere`, `VisualShaderNodeVFXSetSizeOverLife`, `VisualShaderNodeVFXTurbulence`, `VisualShaderNodeVFXUpdateAge`, `VisualShaderNodeVFXVelocityFromDirectionSpeedSpherical`
+- `weather`: `SurfaceWeather`
+- `yaml`: `EditorInspectorPluginYAML`, `ResourceImporterYAML`, `YAML`, `YAMLEditorPlugin`, `YAMLParseResult`, `YAMLResource`
+
+</details>
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

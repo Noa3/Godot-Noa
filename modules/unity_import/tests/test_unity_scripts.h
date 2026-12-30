@@ -1191,13 +1191,13 @@ TEST_CASE("[SceneTree][UnityScripts] A Shader Graph is followed from its outputs
 
 	// A node that cannot be translated on the path to an output: no shader, the node type is reported.
 	GraphBuilder h;
-	const String h_fresnel = h.node("TriplanarNode", { h.slot(3, "Vector1MaterialSlot", "Out", false) });
+	const String h_fresnel = h.node("SimpleNoiseNode", { h.slot(3, "Vector1MaterialSlot", "Out", false) });
 	const String h_base = h.block("BaseColor", h.slot(0, "ColorRGBMaterialSlot", "BaseColor", true));
 	h.edge(h_fresnel, 3, h_base, 0);
 	h.write("user://unity_graph_test/Bad.shadergraph", false);
 	UnityShaderGraph::Result bad = UnityShaderGraph::translate("user://unity_graph_test/Bad.shadergraph", nullptr);
 	CHECK_FALSE(bad.ok);
-	CHECK(bad.unsupported.has("Triplanar"));
+	CHECK(bad.unsupported.has("SimpleNoise"));
 	UnityProject::test_paths.clear();
 	UnityImportReport::reset_for_tests();
 }
@@ -1208,12 +1208,12 @@ TEST_CASE("[SceneTree][UnityScripts] Shader Graph formula nodes are written as G
 	GraphBuilder g;
 	auto dyn = [&](int i, const char *n, bool in) { return g.slot(i, "DynamicVectorMaterialSlot", n, in); };
 	const String uv = g.node("UVNode", { g.slot(0, "UVMaterialSlot", "Out", false) });
-	const String polar = g.node("PolarCoordinatesNode", { g.slot(0, "UVMaterialSlot", "UV", true), g.slot(1, "Vector2MaterialSlot", "Center", true), g.slot(2, "Vector1MaterialSlot", "Radial Scale", true), g.slot(3, "Vector1MaterialSlot", "Length Scale", true), g.slot(4, "Vector2MaterialSlot", "Out", false) });
+	const String polar = g.node("PolarCoordinatesNode", { g.slot(0, "UVMaterialSlot", "UV", true), g.slot(1, "Vector2MaterialSlot", "Center", true), g.slot(2, "Vector1MaterialSlot", "RadialScale", true), g.slot(3, "Vector1MaterialSlot", "LengthScale", true), g.slot(4, "Vector2MaterialSlot", "Out", false) });
 	const String flip = g.node("FlipbookNode", { g.slot(0, "UVMaterialSlot", "UV", true), g.slot(1, "Vector1MaterialSlot", "Width", true), g.slot(2, "Vector1MaterialSlot", "Height", true), g.slot(3, "Vector1MaterialSlot", "Tile", true), g.slot(4, "Vector2MaterialSlot", "Invert", true), g.slot(5, "Vector2MaterialSlot", "Out", false) });
 	const String noise = g.node("GradientNoiseNode", { g.slot(0, "UVMaterialSlot", "UV", true), g.slot(1, "Vector1MaterialSlot", "Scale", true), g.slot(2, "Vector1MaterialSlot", "Out", false) });
 	const String post = g.node("PosterizeNode", { dyn(0, "In", true), dyn(1, "Steps", true), dyn(2, "Out", false) });
 	const String mod = g.node("ModuloNode", { dyn(0, "A", true), dyn(1, "B", true), dyn(2, "Out", false) });
-	const String remap = g.node("RemapNode", { dyn(0, "In", true), g.slot(1, "Vector2MaterialSlot", "In Min Max", true), g.slot(2, "Vector2MaterialSlot", "Out Min Max", true), dyn(3, "Out", false) });
+	const String remap = g.node("RemapNode", { dyn(0, "In", true), g.slot(1, "Vector2MaterialSlot", "InMinMax", true), g.slot(2, "Vector2MaterialSlot", "OutMinMax", true), dyn(3, "Out", false) });
 	const String hue = g.node("HueNode", { g.slot(0, "Vector3MaterialSlot", "In", true), g.slot(1, "Vector1MaterialSlot", "Offset", true), g.slot(2, "Vector3MaterialSlot", "Out", false) });
 	const String sat = g.node("SaturationNode", { g.slot(0, "Vector3MaterialSlot", "In", true), g.slot(1, "Vector1MaterialSlot", "Saturation", true), g.slot(2, "Vector3MaterialSlot", "Out", false) });
 	const String both = g.node("AndNode", { g.slot(0, "BooleanMaterialSlot", "A", true), g.slot(1, "BooleanMaterialSlot", "B", true), g.slot(2, "BooleanMaterialSlot", "Out", false) });
@@ -1241,6 +1241,47 @@ TEST_CASE("[SceneTree][UnityScripts] Shader Graph formula nodes are written as G
 	CHECK(r.code.contains("hue_shift("));
 	CHECK(r.code.contains("hint_default_white")); // The sample node's unconnected texture is a white default.
 	CHECK(r.uniforms.size() == 1);
+	UnityImportReport::reset_for_tests();
+}
+
+TEST_CASE("[SceneTree][UnityScripts] Shader Graph position, round, triangle wave, keyword and triplanar nodes compile") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_graph_test3");
+	GraphBuilder g;
+	Dictionary kw;
+	kw["m_Type"] = "UnityEditor.ShaderGraph.ShaderKeyword";
+	kw["m_ObjectId"] = "kw1";
+	kw["m_Value"] = 1;
+	g.objs.push_back(kw);
+	Dictionary kw_extra;
+	kw_extra["m_Keyword"] = g.ref("kw1");
+	Dictionary one;
+	one["x"] = 1.0;
+	Dictionary half;
+	half["x"] = 0.5;
+	const String keyword = g.node("KeywordNode", { g.slot(0, "Vector1MaterialSlot", "On", true, one), g.slot(1, "Vector1MaterialSlot", "Off", true, half), g.slot(2, "Vector1MaterialSlot", "Out", false) }, kw_extra);
+	const String tri = g.node("TriplanarNode", { g.slot(0, "Texture2DInputMaterialSlot", "Texture", true), g.slot(1, "PositionMaterialSlot", "Position", true), g.slot(2, "NormalMaterialSlot", "Normal", true), g.slot(3, "Vector1MaterialSlot", "Tile", true, one), g.slot(4, "Vector1MaterialSlot", "Blend", true, one), g.slot(5, "Vector4MaterialSlot", "Out", false) });
+	Dictionary pos_extra;
+	pos_extra["m_Space"] = 2;
+	const String pos = g.node("PositionNode", { g.slot(0, "Vector3MaterialSlot", "Out", false) }, pos_extra);
+	const String round = g.node("RoundNode", { g.slot(0, "DynamicVectorMaterialSlot", "In", true), g.slot(1, "DynamicVectorMaterialSlot", "Out", false) });
+	const String wave = g.node("TriangleWaveNode", { g.slot(0, "DynamicVectorMaterialSlot", "In", true), g.slot(1, "DynamicVectorMaterialSlot", "Out", false) });
+	const String mul = g.node("MultiplyNode", { g.slot(0, "DynamicVectorMaterialSlot", "A", true), g.slot(1, "DynamicVectorMaterialSlot", "B", true), g.slot(2, "DynamicVectorMaterialSlot", "Out", false) });
+	const String b_base = g.block("BaseColor", g.slot(0, "ColorRGBMaterialSlot", "BaseColor", true));
+	const String b_alpha = g.block("Alpha", g.slot(0, "Vector1MaterialSlot", "Alpha", true));
+	g.edge(pos, 0, round, 0);
+	g.edge(round, 1, wave, 0);
+	g.edge(wave, 1, mul, 0);
+	g.edge(tri, 5, mul, 1);
+	g.edge(mul, 2, b_base, 0);
+	g.edge(keyword, 2, b_alpha, 0);
+	g.write("user://unity_graph_test3/Misc.shadergraph", true);
+	UnityShaderGraph::Result r = UnityShaderGraph::translate("user://unity_graph_test3/Misc.shadergraph", nullptr);
+	CHECK_MESSAGE(r.ok, "unsupported nodes: ", r.unsupported.size());
+	String error;
+	CHECK_MESSAGE(shader_compiles(r.code, error), error, " in:\n", r.code);
+	CHECK(r.code.contains("varying vec3 world_pos;"));
+	CHECK(r.code.contains("ALPHA = 1.0")); // The keyword's default (on) picks the "On" input.
 	UnityImportReport::reset_for_tests();
 }
 

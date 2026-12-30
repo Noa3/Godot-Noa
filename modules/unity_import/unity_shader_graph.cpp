@@ -262,11 +262,34 @@ public:
 			if (((int)(int64_t)s.get("m_SlotType", 0) == 0) != p_input) {
 				continue;
 			}
-			if (p_id != INT64_MIN ? (int64_t)s.get("m_Id", 0) == p_id : String(s.get("m_ShaderOutputName", "")) == p_name) {
+			if (p_id != INT64_MIN) {
+				if ((int64_t)s.get("m_Id", 0) == p_id) {
+					return s;
+				}
+				continue;
+			}
+			// The reference name ("LengthScale") or the display name ("Length Scale"), spaces and case ignored.
+			const String want = p_name.replace(" ", "").to_lower();
+			if (String(s.get("m_ShaderOutputName", "")).replace(" ", "").to_lower() == want || String(s.get("m_DisplayName", "")).replace(" ", "").to_lower() == want) {
 				return s;
 			}
 		}
 		return Dictionary();
+	}
+
+	bool needs_obj_pos = false;
+	bool needs_world_pos = false;
+	// Unity's Position node spaces: 0 object, 1 view, 2 world, 3 tangent, 4 absolute world. Object and world need a varying from the vertex stage.
+	String position(int p_space) {
+		if (p_space == 1) {
+			return "VERTEX";
+		}
+		if (p_space == 2 || p_space == 4) {
+			needs_world_pos = true;
+			return "world_pos";
+		}
+		needs_obj_pos = true;
+		return "obj_pos";
 	}
 
 	Val slot_default(const Dictionary &p_slot, const String &p_node_type) {
@@ -292,6 +315,15 @@ public:
 		} else if (t == "UVMaterialSlot") {
 			v.dim = 2;
 			v.e = "vec2(UV.x, 1.0 - UV.y)";
+		} else if (t == "PositionMaterialSlot") {
+			v.dim = 3;
+			v.e = position((int)(int64_t)p_slot.get("m_Space", 0));
+		} else if (t == "NormalMaterialSlot") {
+			v.dim = 3;
+			v.e = (int)(int64_t)p_slot.get("m_Space", 0) == 0 ? "NORMAL" : "normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz)";
+			if ((int)(int64_t)p_slot.get("m_Space", 0) == 1) {
+				v.e = "NORMAL"; // View space.
+			}
 		} else {
 			return fail(p_node_type + " (input " + t.replace("MaterialSlot", "") + " not connected)");
 		}
@@ -827,6 +859,73 @@ public:
 			}
 			return v;
 		}
+		if (t == "PositionNode") {
+			const int space = (int)(int64_t)n.get("m_Space", 0);
+			if (space == 3) {
+				return fail("Position (tangent space)");
+			}
+			Val v;
+			v.dim = 3;
+			v.e = position(space);
+			return v;
+		}
+		if (t == "RoundNode") {
+			Val x = in("In");
+			if (failed) {
+				return Val();
+			}
+			return var(vformat("round(%s)", x.e), MAX(x.dim, 1));
+		}
+		if (t == "TriangleWaveNode") {
+			Val x = in("In");
+			if (failed) {
+				return Val();
+			}
+			return var(vformat("2.0 * abs(2.0 * (%s - floor(0.5 + %s))) - 1.0", x.e, x.e), MAX(x.dim, 1));
+		}
+		if (t == "KeywordNode") {
+			// The keyword's default decides (a material's own keywords are not read): On/Off for a boolean keyword, the entry at the default index for an enum.
+			Dictionary kw = obj(c, String(Dictionary(n.get("m_Keyword", Dictionary())).get("m_Id", "")));
+			const int value = (int)(int64_t)kw.get("m_Value", 0);
+			Array slots = n.get("m_Slots", Array());
+			Vector<Dictionary> inputs;
+			for (const Variant &sv : slots) {
+				Dictionary sd = obj(c, String(Dictionary(sv).get("m_Id", "")));
+				if ((int)(int64_t)sd.get("m_SlotType", 0) == 0) {
+					inputs.push_back(sd);
+				}
+			}
+			if (inputs.is_empty()) {
+				return fail("Keyword (no inputs)");
+			}
+			Dictionary pick;
+			if (inputs.size() == 2 && !find_slot(c, n, true, "On").is_empty()) {
+				pick = find_slot(c, n, true, value != 0 ? "On" : "Off");
+			} else {
+				pick = inputs[CLAMP(value, 0, inputs.size() - 1)];
+			}
+			if (pick.is_empty()) {
+				return fail("Keyword (input not found)");
+			}
+			return input_by_id(c, p_node_id, n, (int64_t)pick.get("m_Id", 0));
+		}
+		if (t == "TriplanarNode") {
+			Val tex = in("Texture");
+			Val pos = trunc(in("Position"), 3);
+			Val normal = trunc(in("Normal"), 3);
+			Val tile = trunc(in("Tile"), 1);
+			Val blend = trunc(in("Blend"), 1);
+			if (failed) {
+				return Val();
+			}
+			if (tex.dim != -1) {
+				return fail("Triplanar (texture input)");
+			}
+			Val w = var(vformat("pow(abs(%s), vec3(%s))", exact(normal, 3), blend.e), 3);
+			Val wn = var(vformat("%s / (%s.x + %s.y + %s.z)", w.e, w.e, w.e, w.e), 3);
+			Val p3 = var(vformat("%s * %s", exact(pos, 3), tile.e), 3);
+			return var(vformat("texture(%s, vec2(%s.z, 1.0 - %s.y)) * %s.x + texture(%s, vec2(%s.x, 1.0 - %s.z)) * %s.y + texture(%s, vec2(%s.x, 1.0 - %s.y)) * %s.z", tex.e, p3.e, p3.e, wn.e, tex.e, p3.e, p3.e, wn.e, tex.e, p3.e, p3.e, wn.e), 4);
+		}
 		if (t == "SubGraphNode") {
 			return sub_graph(c, p_node_id, n, p_slot_id);
 		}
@@ -1018,6 +1117,15 @@ UnityShaderGraph::Result UnityShaderGraph::translate(const String &p_path, Strin
 		} else {
 			code += "uniform " + u.type + " " + u.name + ";\n";
 		}
+	}
+	if (tr.needs_obj_pos) {
+		code += "varying vec3 obj_pos;\n";
+	}
+	if (tr.needs_world_pos) {
+		code += "varying vec3 world_pos;\n";
+	}
+	if (tr.needs_obj_pos || tr.needs_world_pos) {
+		code += String("void vertex() {\n") + (tr.needs_obj_pos ? "\tobj_pos = VERTEX;\n" : "") + (tr.needs_world_pos ? "\tworld_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;\n" : "") + "}\n";
 	}
 	for (const KeyValue<String, String> &kv : tr.helpers) {
 		code += kv.value;

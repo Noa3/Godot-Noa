@@ -29,7 +29,22 @@ SPIKE = re.compile(
 SPIKE_LINE = re.compile(r"^\t-(.+) x(\d+): gpu ([0-9.eE+-]+) ms \(average ([0-9.eE+-]+)\), cpu ([0-9.eE+-]+) ms$")
 
 
-def run_one(args, scene, motion, upscale, off, label, level=""):
+VARIANTS = ";".join([
+    "base=",
+    "splits2=--sun_splits=2",
+    "splits1=--sun_splits=1",
+    "dist100=--sun_distance=100",
+    "dist50=--sun_distance=50",
+    "size1024=--dir_shadow_size=1024",
+    "splits2_dist100=--sun_splits=2,--sun_distance=100",
+    "radiance64=--sky_radiance=64",
+    "radiance32=--sky_radiance=32",
+    "panorama_sky=--sky_material=panorama",
+    "sky_incremental=--sky_mode=incremental",
+])
+
+
+def run_one(args, scene, motion, upscale, off, label, level="", extra=()):
     cmd = [
         args.godot,
         "--rendering-method",
@@ -66,6 +81,7 @@ def run_one(args, scene, motion, upscale, off, label, level=""):
     ]
     if level:
         cmd.append(f"--level={level}")
+    cmd += list(extra)
     if args.dry_run:
         print(" ".join(cmd))
         return None
@@ -256,8 +272,14 @@ def main():
     p.add_argument("--turn", default="1.5", help="degrees per frame (1.5 = 90 degrees per second at 60 fps)")
     p.add_argument("--walk", default="0.08", help="meters per frame")
     p.add_argument("--skip-blocks", type=int, default=3, help="per second blocks to drop as warm-up")
-    p.add_argument("--only", default="all", choices=["all", "matrix", "ablation", "levels"])
+    p.add_argument("--only", default="all", choices=["all", "matrix", "ablation", "levels", "variants"])
     p.add_argument("--levels", default="low,medium,high,ultra,auto", help="for --only levels (RenderQuality levels)")
+    p.add_argument(
+        "--variants",
+        default=VARIANTS,
+        help="for --only variants: name=--flag=value,--flag=value;name=... (the first one is the baseline)",
+    )
+    p.add_argument("--level", default="low", help="RenderQuality level for --only variants")
     p.add_argument("--ablate", default=",".join(ABLATE))
     p.add_argument("--timeout", type=int, default=900)
     p.add_argument("--xvfb", action="store_true", help="run under xvfb-run (machines without a display)")
@@ -287,6 +309,18 @@ def main():
                     res.append(r)
         if res:
             write_report(res, os.path.join(args.out, "levels.md"), args)
+    if args.only == "variants":
+        # One level, outdoor scene, standing and turning: what do cheaper shadow and sky settings buy inside it.
+        res = []
+        for motion in ("stand", "turn"):
+            for v in args.variants.split(";"):
+                name, _, flags = v.partition("=")
+                extra = [f for f in flags.split(",") if f]
+                r = run_one(args, "outdoor", motion, "none", [], f"outdoor {motion} {args.level} {name}", args.level, extra)
+                if r:
+                    res.append(r)
+        if res:
+            write_report(res, os.path.join(args.out, "variants.md"), args)
     if args.only in ("all", "ablation"):
         res = []
         for motion in ("stand", "turn"):

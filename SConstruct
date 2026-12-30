@@ -391,7 +391,7 @@ opts.Add(BoolVariable("builtin_rvo2_2d", "Use the built-in RVO2 2D library", Tru
 opts.Add(BoolVariable("builtin_rvo2_3d", "Use the built-in RVO2 3D library", True))
 opts.Add(BoolVariable("builtin_xatlas", "Use the built-in xatlas library", True))
 opts.Add(BoolVariable("builtin_zlib", "Use the built-in zlib library", True))
-opts.Add(EnumVariable("cpp_standard", "C++ language standard for engine and bundled libraries (experimental: 20)", "17", ("17", "20")))
+opts.Add(EnumVariable("cpp_standard", "C++ language standard for engine and bundled libraries (17 only as a fallback for compilers that cannot build 20)", "20", ("17", "20")))
 opts.Add(BoolVariable("builtin_zstd", "Use the built-in Zstd library", True))
 
 # Compilation environment setup
@@ -995,7 +995,7 @@ if env["lto"] != "none":
     print("Using LTO: " + env["lto"])
 
 # Set our C and C++ standard requirements.
-# C++17 is required as we need guaranteed copy elision as per GH-36436.
+# C++20 is the default (`cpp_standard=17` still works as a fallback); C++17 is the minimum, as we need guaranteed copy elision as per GH-36436.
 # Prepending to make it possible to override.
 # This needs to come after `configure`, otherwise we don't have env.msvc.
 if not env.msvc:

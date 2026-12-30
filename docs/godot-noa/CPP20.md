@@ -1,6 +1,8 @@
-# C++20 experiment
+# C++20
 
-Status: experiment on a draft branch. The default stays C++17. Select C++20 with `scons cpp_standard=20`.
+Status: C++20 is the default. `scons cpp_standard=17` builds with C++17 as a fallback for compilers that cannot build C++20. C++17 stays the minimum accepted by `core/typedefs.h`; no existing code was converted to C++20 features.
+
+Below: what the switch needed and what was measured (master 4cdc92990).
 
 ## What was needed (master 4cdc92990, GCC 13, Clang 18, mingw gcc 13, emsdk 6.0.12, NDK r29)
 

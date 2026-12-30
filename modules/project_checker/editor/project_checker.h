@@ -148,6 +148,7 @@ private:
 	static void _check_unused(Context &p_ctx);
 	static void _check_console(Context &p_ctx);
 	static void _check_large_world(Context &p_ctx);
+	static void _check_class_names(Context &p_ctx);
 };
 
 #endif // TOOLS_ENABLED

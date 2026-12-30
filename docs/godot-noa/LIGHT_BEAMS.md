@@ -1,20 +1,14 @@
-# Lichtkegel für Spot- und Omni-Lichter (`LightBeam3D`)
+# Light beams for spot and omni lights (`LightBeam3D`)
 
-Teil des Plans „Volumetrisches Licht und Nebel“ (siehe GOD_RAYS.md, Stufe 3). Ziel: ein sichtbarer Lichtkegel für
-Scheinwerfer, Taschenlampen und Bühnenlicht, ein weicher Schein um Lampen, in allen drei Renderern, mit einem Klick
-benutzbar.
+Part of the "volumetric light and fog" plan (see GOD_RAYS.md, stage 3). Goal: a visible light cone for headlights, flashlights and stage lights, and a soft glow around lamps, in all three renderers, usable with one click.
 
-## Was Godot heute hat
+## What Godot has today
 
-Der Froxel-Nebel (`Environment.volumetric_fog_*`) zeigt Kegel von Spot-Lichtern mit Schatten, aber nur in Forward+ und
-nur, wenn der Nebel an ist (er verfärbt dann die ganze Szene). Mobile und Compatibility haben nichts dergleichen.
+Froxel fog (`Environment.volumetric_fog_*`) shows spot-light cones with shadows, but only in Forward+ and only while the fog is on (it then tints the whole scene). Mobile and Compatibility have nothing like it.
 
-## Der Knoten
+## The node
 
-`LightBeam3D` (Modul `light_beams`) wird als Kind eines `SpotLight3D` (Kegel) oder `OmniLight3D` (Leuchtkugel)
-eingefügt. Standardmäßig folgt er dem Licht: Farbe, Energie, Reichweite und Winkel kommen vom Licht, und der Strahl
-verschwindet, wenn das Licht ausgeblendet oder auf Energie 0 gestellt wird. Die Lichtfarbe wird dabei von sRGB nach linear umgerechnet (wie bei Flächen), damit der Kegel dieselbe Farbe hat wie der Lichtfleck auf dem Boden; die eigene `color` bleibt unverändert. Ohne Licht als Elternknoten gelten die
-eigenen Werte (`range`, `angle`, `color`, `strength`).
+`LightBeam3D` (module `light_beams`) is added as a child of a `SpotLight3D` (cone) or `OmniLight3D` (glow sphere). By default it follows the light: colour, energy, range and angle come from the light, and the beam disappears when the light is hidden or set to energy 0. The light colour is converted from sRGB to linear (as for surfaces) so the cone has the same colour as the light spot on the ground; the beam's own `color` is left unchanged. Without a parent light, its own values apply (`range`, `angle`, `color`, `strength`).
 
 ```gdscript
 var spot := SpotLight3D.new()
@@ -24,39 +18,24 @@ add_child(spot)
 spot.add_child(LightBeam3D.new())
 ```
 
-Einstellungen: `strength`, `color`, `range`, `angle` (0 = vom Licht), `edge_softness`, `falloff`, `core_size`
-(Kugel), `dust`, `dust_scale`, `dust_speed`, `anisotropy` (heller beim Blick ins Licht), `near_fade` (kein Blenden,
-wenn die Kamera im Strahl steht), `steps` (Qualität).
+Settings: `strength`, `color`, `range`, `angle` (0 = from the light), `edge_softness`, `falloff`, `core_size` (sphere), `dust`, `dust_scale`, `dust_speed`, `anisotropy` (brighter when looking into the light), `near_fade` (no glare when the camera is inside the beam), `steps` (quality).
 
-## Wie es gezeichnet wird
+## How it is drawn
 
-Eine Einheitsform (Kegel mit Spitze im Ursprung, Länge 1, Radius 1 am Ende, oder Kugel mit Radius 1) wird auf die echte
-Größe gestreckt. Gezeichnet werden die Rückseiten, ohne Tiefentest, additiv. Jedes Pixel rechnet im Shader den Teil
-seines Sehstrahls, der in der Form liegt (geschlossene Lösung für Kegel und Kugel, also auch von innen richtig), kürzt ihn
-beim Szenen-Tiefenpuffer (ein Boden oder eine Wand beendet den Strahl, was dahinter liegt, wird nicht gezeichnet) und
-marschiert `steps` Schritte hindurch. Pro Schritt zählen Dichte (Rand weich, Länge fällt ab), Streuung (Henyey-Greenstein
-mit `anisotropy`) und Staub (Rauschen in Weltkoordinaten, steigt langsam). Das Ergebnis wird zum Bild addiert.
+A unit shape (cone with its tip at the origin, length 1, radius 1 at the end, or a sphere of radius 1) is stretched to the real size. Back faces are drawn, without depth test, additively. Each pixel computes in the shader the part of its view ray that lies in the shape (closed-form solution for cone and sphere, so also correct from inside), cuts it at the scene depth buffer (a floor or wall ends the ray; what lies behind is not drawn) and marches `steps` steps through it. Per step, density (soft edge, falling off with length), scattering (Henyey-Greenstein with `anisotropy`) and dust (noise in world coordinates that slowly rises) count. The result is added to the image.
 
-Die Kosten hängen von der Bildfläche ab, die die Form bedeckt (nicht von der Zahl der Lichter): ein Kegel, der das
-halbe Bild füllt, kostet `steps` Textur-Lesezugriffe pro bedecktem Pixel.
+Cost depends on the screen area the shape covers (not on the number of lights): a cone filling half the screen costs `steps` texture reads per covered pixel.
 
-## Renderer
+## Renderers
 
-Forward+, Mobile und Compatibility (im Cloud-Test sieht es in allen dreien gleich aus). Der Tiefenpuffer wird mit
-`hint_depth_texture` gelesen; die Umrechnung unterscheidet Compatibility über `CURRENT_RENDERER`.
+Forward+, Mobile and Compatibility (in the cloud test it looks the same in all three). The depth buffer is read with `hint_depth_texture`; the conversion distinguishes Compatibility via `CURRENT_RENDERER`.
 
-## Grenzen
+## Limits
 
-- Schatten im Strahl (`receive_shadows`, Standard an) gibt es nur in Forward+ und Mobile: dort liest der Strahl die
-  Schattenkarte des Lichts (Funktionen siehe `SHADOW_LOOKUP.md`), ein Gegenstand im Kegel schneidet einen dunklen Schacht
-  hinein. Das Licht braucht `shadow_enabled`. Compatibility kann die Schattenkarte nicht lesen und zeichnet den Strahl ohne
-  Schatten; harte Schatten ohne Weichzeichnung.
-- Durchsichtige Gegenstände (Glas, Partikel) stehen nicht im Tiefenpuffer: der Strahl wird über sie gezeichnet.
-- Mehrere Strahlen addieren sich (keine Sortierung nötig).
+- Shadows in the beam (`receive_shadows`, default on) exist only in Forward+ and Mobile: there the beam reads the light's shadow map (functions in `SHADOW_LOOKUP.md`), and an object in the cone cuts a dark shaft into it. The light needs `shadow_enabled`. Compatibility cannot read the shadow map and draws the beam without shadows; hard shadows, no blur.
+- Transparent objects (glass, particles) are not in the depth buffer: the beam is drawn over them.
+- Several beams add up (no sorting needed).
 
 ## Test
 
-`tests/light_beams`: dunkle Halle mit Spot (Kegel), Lampe (Kugel) und Säule. Aufrufe nach `--`: `--nobeam`,
-`--camera=front|side|inside|under`, `--dust=`, `--strength=`, `--steps=`, `--shadows=0|1`, `--plate` (Platte im Kegel), `--off`, `--scale=`, `--time=<n>`, `--out=`.
-Im Cloud-Test (Software-Vulkan, 960×540): Forward+, Mobile und Compatibility zeigen den Kegel gleich; Außenansicht,
-Innenansicht und Blick von unten stimmen; ein ausgeblendetes Licht nimmt den Strahl mit. Bildzeiten gibt es erst vom PC.
+`tests/light_beams`: a dark hall with a spot (cone), a lamp (sphere) and a pillar. Arguments after `--`: `--nobeam`, `--camera=front|side|inside|under`, `--dust=`, `--strength=`, `--steps=`, `--shadows=0|1`, `--plate` (a plate in the cone), `--off`, `--scale=`, `--time=<n>`, `--out=`. In the cloud test (software Vulkan, 960×540): Forward+, Mobile and Compatibility show the cone the same; outside view, inside view and view from below are correct; a hidden light takes its beam with it. Frame times will come from a PC.

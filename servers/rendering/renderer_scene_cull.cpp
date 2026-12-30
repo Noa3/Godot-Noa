@@ -1747,6 +1747,10 @@ uint32_t RendererSceneCull::get_raytracing_pending_shader_count() {
 	return scene_render->get_raytracing_pending_shader_count();
 }
 
+TypedArray<Dictionary> RendererSceneCull::get_pending_shader_info() {
+	return scene_render->get_pending_shader_info();
+}
+
 BitField<RSE::RenderingNotReadyReason> RendererSceneCull::get_not_ready_reasons() {
 	return scene_render->get_not_ready_reasons();
 }

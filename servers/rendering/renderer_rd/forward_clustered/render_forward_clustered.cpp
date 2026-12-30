@@ -32,6 +32,7 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/os/os.h"
 #include "servers/rendering/pso_trace_recorder.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
@@ -5059,6 +5060,10 @@ void RenderForwardClustered::_geometry_instance_free_surfaces(GeometryInstanceFo
 }
 
 RSE::ShaderCompileMode RenderForwardClustered::_async_get_mode(const GeometryInstanceForwardClustered *p_instance) const {
+	if (p_instance->async_forced_wait) {
+		// The safety net fired, the instance waits for its shaders until it is rebuilt.
+		return RSE::SHADER_COMPILE_MODE_WAIT;
+	}
 	return RenderShaderCompile::resolve_mode(p_instance->shader_compile_mode);
 }
 
@@ -5067,6 +5072,18 @@ void RenderForwardClustered::_update_async_mode_from_project() {
 		RenderShaderCompile::enabled.set();
 	} else {
 		RenderShaderCompile::enabled.clear();
+	}
+	// Safety net and diagnostics (see _update_async_instances()).
+	RenderShaderCompile::timeout_msec.set((uint32_t)CLAMP((int)GLOBAL_GET_CACHED(int, "rendering/shader_compiler/async_compile/timeout_seconds"), 0, 24 * 3600) * 1000);
+	if (GLOBAL_GET_CACHED(bool, "rendering/shader_compiler/async_compile/log_pending")) {
+		RenderShaderCompile::log_pending.set();
+	} else {
+		RenderShaderCompile::log_pending.clear();
+	}
+	if (GLOBAL_GET_CACHED(bool, "rendering/shader_compiler/async_compile/debug_stall_compile")) {
+		RenderShaderCompile::debug_stall_compile.set();
+	} else {
+		RenderShaderCompile::debug_stall_compile.clear();
 	}
 	const bool editor = Engine::get_singleton()->is_editor_hint();
 	const int setting = GLOBAL_GET_CACHED(int, editor ? "rendering/shader_compiler/async_compile/editor_mode" : "rendering/shader_compiler/async_compile/mode");
@@ -5086,6 +5103,7 @@ void RenderForwardClustered::_async_set_state(GeometryInstanceForwardClustered *
 	const bool is_pending = p_state != GeometryInstanceForwardClustered::ASYNC_NONE;
 	p_instance->async_state = p_state;
 	if (is_pending && !was_pending) {
+		p_instance->async_pending_since_msec = (uint32_t)OS::get_singleton()->get_ticks_msec();
 		geometry_instance_async_list.add(&p_instance->async_element);
 		RenderShaderCompile::pending_instances.increment();
 	} else if (!is_pending && was_pending) {
@@ -5104,7 +5122,7 @@ bool RenderForwardClustered::_async_chain_ready(GeometryInstanceForwardClustered
 		if (!material || !material->shader_data) {
 			break;
 		}
-		if (!material->shader_data->is_ready() || material_storage->material_has_pending_update(current)) {
+		if (RenderShaderCompile::debug_stall_compile.is_set() || !material->shader_data->is_ready() || material_storage->material_has_pending_update(current)) {
 			p_instance->async_blocked_materials.push_back(current);
 			ready = false;
 		} else {
@@ -5142,6 +5160,8 @@ void RenderForwardClustered::_geometry_instance_async_finish(GeometryInstanceFor
 	if (_async_get_mode(p_instance) == RSE::SHADER_COMPILE_MODE_WAIT) {
 		_async_set_state(p_instance, GeometryInstanceForwardClustered::ASYNC_NONE);
 		p_instance->async_warm = false;
+		// A fallback of the safety net is done once the instance was built with its real surfaces.
+		p_instance->async_forced_wait = false;
 		return;
 	}
 
@@ -5196,14 +5216,191 @@ void RenderForwardClustered::_geometry_instance_async_finish(GeometryInstanceFor
 	_async_set_state(p_instance, GeometryInstanceForwardClustered::ASYNC_NONE);
 }
 
+// Whether everything a waiting instance needs is ready, so that its real surfaces can be shown now.
+bool RenderForwardClustered::_async_instance_done(GeometryInstanceForwardClustered *p_instance) {
+	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
+
+	if (p_instance->async_state == GeometryInstanceForwardClustered::ASYNC_WAIT_SHADER) {
+		if (RenderShaderCompile::debug_stall_compile.is_set()) {
+			// Simulates a compilation that never finishes, see rendering/shader_compiler/async_compile/debug_stall_compile.
+			return false;
+		}
+		for (const RID &rid : p_instance->async_blocked_materials) {
+			SceneShaderForwardClustered::MaterialData *material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(rid, RendererRD::MaterialStorage::SHADER_TYPE_3D));
+			if (material && material->shader_data && (!material->shader_data->is_ready() || material_storage->material_has_pending_update(rid))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	for (const RID &rid : p_instance->async_used_materials) {
+		SceneShaderForwardClustered::MaterialData *material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(rid, RendererRD::MaterialStorage::SHADER_TYPE_3D));
+		if (material && material->shader_data && material->shader_data->get_pending_ubershader_pipelines() > 0) {
+			return false;
+		}
+	}
+	return _async_default_shader_ready();
+}
+
+// Explains what an instance waits for. Returns one dictionary, see RenderingServer.get_pending_shader_info().
+Dictionary RenderForwardClustered::_async_describe_material(RID p_material, bool p_check_pipelines) {
+	static const char *const group_names[] = { "base", "advanced", "multiview", "advanced_multiview", "oit", "oit_multiview", "oit_unused", "rt_capture" };
+
+	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
+	Dictionary info;
+	info["material"] = p_material;
+	info["stage"] = "unknown";
+	info["waiting_on"] = "";
+
+	SceneShaderForwardClustered::MaterialData *material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(p_material, RendererRD::MaterialStorage::SHADER_TYPE_3D));
+	if (!material || !material->shader_data) {
+		return info;
+	}
+	SceneShaderForwardClustered::ShaderData *shader_data = material->shader_data;
+	info["shader_path"] = shader_data->path; // Empty for shaders that have no resource file (e.g. generated by BaseMaterial3D).
+	info["shader_code_hash"] = (int64_t)shader_data->code.hash();
+
+	if (!shader_data->is_ready()) {
+		info["stage"] = "shader_group";
+		info["waiting_on"] = "compile_task";
+		LocalVector<ShaderRD::GroupProgress> groups;
+		scene_shader.shader.version_get_pending_groups(shader_data->version, groups);
+		Array group_array;
+		for (const ShaderRD::GroupProgress &progress : groups) {
+			Dictionary group;
+			group["group"] = progress.group >= 0 && progress.group < (int)(sizeof(group_names) / sizeof(group_names[0])) ? String(group_names[progress.group]) : itos(progress.group);
+			group["variants_done"] = progress.variants_done;
+			group["variants_total"] = progress.variants_total;
+			group_array.push_back(group);
+		}
+		info["groups"] = group_array;
+	} else if (RenderShaderCompile::debug_stall_compile.is_set()) {
+		info["stage"] = "debug_stall_compile";
+	} else if (material_storage->material_has_pending_update(p_material)) {
+		// The shader is compiled, the parameters of the material are updated in the next drawn frame.
+		info["stage"] = "material_update";
+		info["waiting_on"] = "draw";
+	} else if (p_check_pipelines && shader_data->get_pending_ubershader_pipelines() > 0) {
+		info["stage"] = "pipeline";
+		info["waiting_on"] = "compile_task";
+		info["pending_pipelines"] = shader_data->get_pending_ubershader_pipelines();
+	} else {
+		info["stage"] = "ready";
+	}
+	return info;
+}
+
+Dictionary RenderForwardClustered::_async_describe_instance(GeometryInstanceForwardClustered *p_instance, uint64_t p_now_msec, String *r_summary) {
+	Dictionary info;
+	const bool wait_shader = p_instance->async_state == GeometryInstanceForwardClustered::ASYNC_WAIT_SHADER;
+	info["mesh"] = p_instance->data->base;
+	info["base_type"] = (int)p_instance->data->base_type;
+	info["mode"] = (int)_async_get_mode(p_instance);
+	info["state"] = wait_shader ? "wait_shader" : "wait_pipelines";
+	info["age_msec"] = (int64_t)(uint32_t)((uint32_t)p_now_msec - p_instance->async_pending_since_msec);
+	// How long ago the renderer last processed the waiting instances. Nothing advances in frames that are not drawn.
+	const uint64_t last_update = RenderShaderCompile::last_update_msec.get();
+	info["msec_since_renderer_update"] = last_update == 0 || p_now_msec < last_update ? (int64_t)-1 : (int64_t)(p_now_msec - last_update);
+
+	Array materials;
+	String waiting_on;
+	String summary;
+	if (wait_shader) {
+		for (const RID &rid : p_instance->async_blocked_materials) {
+			Dictionary material = _async_describe_material(rid, false);
+			if (waiting_on.is_empty()) {
+				waiting_on = material["waiting_on"];
+			}
+			if (r_summary) {
+				summary += vformat("%sshader '%s' material %s stage %s", summary.is_empty() ? "" : "; ", String(material.get("shader_path", "")).is_empty() ? "(no path)" : String(material["shader_path"]), itos(rid.get_id()), material["stage"]);
+				const Array groups = material.get("groups", Array());
+				for (int i = 0; i < groups.size(); i++) {
+					const Dictionary group = groups[i];
+					summary += vformat(" group %s %d/%d variants", group["group"], (int)group["variants_done"], (int)group["variants_total"]);
+				}
+			}
+			materials.push_back(material);
+		}
+	} else {
+		for (const RID &rid : p_instance->async_used_materials) {
+			Dictionary material = _async_describe_material(rid, true);
+			if (material["stage"] != String("pipeline")) {
+				continue;
+			}
+			if (waiting_on.is_empty()) {
+				waiting_on = material["waiting_on"];
+			}
+			if (r_summary) {
+				summary += vformat("%sshader '%s' material %s stage pipeline (%d ubershader pipelines in flight)", summary.is_empty() ? "" : "; ", String(material.get("shader_path", "")).is_empty() ? "(no path)" : String(material["shader_path"]), itos(rid.get_id()), (int)material["pending_pipelines"]);
+			}
+			materials.push_back(material);
+		}
+		if (materials.is_empty() && !_async_default_shader_ready()) {
+			materials.push_back(_async_describe_material(scene_shader.default_material, false));
+			waiting_on = "compile_task";
+			summary = "the default (placeholder) shader is still compiling";
+		}
+	}
+	if (waiting_on.is_empty()) {
+		// Everything is ready, the instance is switched in the next drawn frame.
+		waiting_on = "draw";
+		if (summary.is_empty()) {
+			summary = "everything is ready, waiting for the next drawn frame";
+		}
+	}
+	info["waiting_on"] = waiting_on;
+	info["materials"] = materials;
+	if (r_summary) {
+		*r_summary = summary;
+	}
+	return info;
+}
+
+// The safety net: the instance waited for longer than rendering/shader_compiler/async_compile/timeout_seconds, so it is rebuilt
+// as if its mode was Wait. Its shaders are waited for in the next surface update, as they are without asynchronous compilation.
+void RenderForwardClustered::_async_watchdog_fire(GeometryInstanceForwardClustered *p_instance, uint64_t p_now_msec) {
+	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
+
+	// One warning per shader.
+	const void *shader_key = p_instance;
+	const LocalVector<RID> &materials = p_instance->async_state == GeometryInstanceForwardClustered::ASYNC_WAIT_SHADER ? p_instance->async_blocked_materials : p_instance->async_used_materials;
+	for (const RID &rid : materials) {
+		SceneShaderForwardClustered::MaterialData *material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(rid, RendererRD::MaterialStorage::SHADER_TYPE_3D));
+		if (material && material->shader_data) {
+			shader_key = material->shader_data;
+			break;
+		}
+	}
+	if (!async_warned_shaders.has(shader_key)) {
+		async_warned_shaders.insert(shader_key);
+		String summary;
+		const Dictionary info = _async_describe_instance(p_instance, p_now_msec, &summary);
+		WARN_PRINT(vformat("Asynchronous shader compilation: a geometry instance (mesh %d) has been waiting for %d ms (limit: rendering/shader_compiler/async_compile/timeout_seconds), waiting for the shader now like mode Wait. Waits for %s: %s.", itos(p_instance->data->base.get_id()), (int)info["age_msec"], String(info["waiting_on"]), summary));
+	}
+
+	p_instance->async_forced_wait = true;
+}
+
 // Once per frame: finds out which waiting instances can show their real surfaces now.
 void RenderForwardClustered::_update_async_instances() {
+	if (!RenderShaderCompile::enabled.is_set() && !geometry_instance_async_list.first()) {
+		return;
+	}
+
+	// Shaders only advance in frames that are drawn, so this runs once per drawn frame, and the safety net with it.
+	const uint64_t now_msec = OS::get_singleton()->get_ticks_msec();
+	RenderShaderCompile::last_update_msec.set(now_msec);
+
 	if (!geometry_instance_async_list.first()) {
 		return;
 	}
 
-	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
 	LocalVector<GeometryInstanceForwardClustered *> to_update;
+	const uint32_t timeout_msec = RenderShaderCompile::timeout_msec.get();
+	// Rebuilding an instance that waits for its shader stalls the frame like in mode Wait, so only a few per frame fall back.
+	// Instances that use the same shader are ready once the first one has waited for it.
+	uint32_t forced = 0;
 
 	for (SelfList<GeometryInstanceForwardClustered> *E = geometry_instance_async_list.first(); E; E = E->next()) {
 		GeometryInstanceForwardClustered *instance = E->self();
@@ -5213,39 +5410,59 @@ void RenderForwardClustered::_update_async_instances() {
 			continue;
 		}
 
-		bool done = true;
-		if (instance->async_state == GeometryInstanceForwardClustered::ASYNC_WAIT_SHADER) {
-			for (const RID &rid : instance->async_blocked_materials) {
-				SceneShaderForwardClustered::MaterialData *material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(rid, RendererRD::MaterialStorage::SHADER_TYPE_3D));
-				if (material && material->shader_data && (!material->shader_data->is_ready() || material_storage->material_has_pending_update(rid))) {
-					done = false;
-					break;
-				}
-			}
-		} else {
-			for (const RID &rid : instance->async_used_materials) {
-				SceneShaderForwardClustered::MaterialData *material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(rid, RendererRD::MaterialStorage::SHADER_TYPE_3D));
-				if (material && material->shader_data && material->shader_data->get_pending_ubershader_pipelines() > 0) {
-					done = false;
-					break;
-				}
-			}
-			if (done && !_async_default_shader_ready()) {
-				done = false;
-			}
-			if (done) {
-				instance->async_warm = true;
-			}
+		const bool done = _async_instance_done(instance);
+		if (done && instance->async_state == GeometryInstanceForwardClustered::ASYNC_WAIT_PIPELINES) {
+			instance->async_warm = true;
 		}
 
 		if (done) {
 			to_update.push_back(instance);
+		} else if (RenderShaderCompile::timeout_expired(instance->async_pending_since_msec, (uint32_t)now_msec, timeout_msec) && forced < ASYNC_WATCHDOG_MAX_PER_FRAME) {
+			forced++;
+			_async_watchdog_fire(instance, now_msec);
+			to_update.push_back(instance);
 		}
+	}
+
+	if (RenderShaderCompile::log_pending.is_set()) {
+		_async_log_pending(now_msec);
 	}
 
 	for (GeometryInstanceForwardClustered *instance : to_update) {
 		instance->_mark_dirty();
 	}
+}
+
+// Project setting rendering/shader_compiler/async_compile/log_pending: a list of what waits, every few seconds.
+void RenderForwardClustered::_async_log_pending(uint64_t p_now_msec) {
+	static const uint64_t LOG_INTERVAL_MSEC = 2000;
+	static const int LOG_MAX_INSTANCES = 32;
+	if (async_log_pending_msec != 0 && p_now_msec - async_log_pending_msec < LOG_INTERVAL_MSEC) {
+		return;
+	}
+	async_log_pending_msec = p_now_msec;
+
+	print_line(vformat("[async shaders] %d geometry instances wait for shaders.", (int)RenderShaderCompile::pending_instances.get()));
+	int logged = 0;
+	for (SelfList<GeometryInstanceForwardClustered> *E = geometry_instance_async_list.first(); E; E = E->next()) {
+		if (logged++ >= LOG_MAX_INSTANCES) {
+			print_line("[async shaders] ...");
+			break;
+		}
+		GeometryInstanceForwardClustered *instance = E->self();
+		String summary;
+		const Dictionary info = _async_describe_instance(instance, p_now_msec, &summary);
+		print_line(vformat("[async shaders] mesh %d, %s, mode %d, waiting %d ms for %s: %s", itos(instance->data->base.get_id()), String(info["state"]), (int)info["mode"], (int)info["age_msec"], String(info["waiting_on"]), summary));
+	}
+}
+
+TypedArray<Dictionary> RenderForwardClustered::get_pending_shader_info() {
+	TypedArray<Dictionary> result;
+	const uint64_t now_msec = OS::get_singleton()->get_ticks_msec();
+	for (SelfList<GeometryInstanceForwardClustered> *E = geometry_instance_async_list.first(); E; E = E->next()) {
+		result.push_back(_async_describe_instance(E->self(), now_msec));
+	}
+	return result;
 }
 
 void RenderForwardClustered::_geometry_instance_build_surfaces(GeometryInstanceForwardClustered *ginstance) {

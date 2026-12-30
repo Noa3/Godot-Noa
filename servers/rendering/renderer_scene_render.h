@@ -32,6 +32,7 @@
 
 #include "core/math/projection.h"
 #include "core/templates/paged_array.h"
+#include "core/variant/typed_array.h"
 #include "servers/rendering/renderer_geometry_instance.h"
 #include "servers/rendering/rendering_server_types.h"
 #include "servers/rendering/rt_scene_request.h"
@@ -67,6 +68,8 @@ public:
 	virtual uint32_t get_pipeline_compilations(RSE::PipelineSource p_source) = 0;
 	virtual BitField<RSE::RenderingNotReadyReason> get_not_ready_reasons() { return 0; }
 	virtual uint32_t get_raytracing_pending_shader_count() { return 0; }
+	// Why geometry instances still wait for shaders (asynchronous shader compilation), one dictionary per instance.
+	virtual TypedArray<Dictionary> get_pending_shader_info() { return TypedArray<Dictionary>(); }
 
 	/* SDFGI UPDATE */
 

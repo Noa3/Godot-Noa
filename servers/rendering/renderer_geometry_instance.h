@@ -53,6 +53,24 @@ inline SafeNumeric<uint32_t> explicit_async_instances;
 // Number of loading screens (ShaderWarmup) that wait for shaders. While there is one, shaders compile with full priority.
 inline SafeNumeric<uint32_t> urgent_requests;
 
+// Safety net: how long an instance may wait for its shaders (OS::get_ticks_msec()) before it waits for them like mode Wait.
+// The project setting rendering/shader_compiler/async_compile/timeout_seconds, 0 = off.
+inline SafeNumeric<uint32_t> timeout_msec(10000);
+// Print the pending instances to the console every few seconds (project setting rendering/shader_compiler/async_compile/log_pending).
+inline SafeFlag log_pending{ false };
+// Debug: surfaces in Hide and Placeholder mode never see their shader as ready, to test the safety net
+// (project setting rendering/shader_compiler/async_compile/debug_stall_compile).
+inline SafeFlag debug_stall_compile{ false };
+// OS::get_ticks_msec() of the last frame in which the renderer looked at the waiting instances. Shaders only advance in frames
+// that are drawn, so a value that stops growing means that nothing is being drawn.
+inline SafeNumeric<uint64_t> last_update_msec;
+
+// Whether something that started waiting at p_since_msec has waited for p_timeout_msec (0 disables the check).
+// The tick counters are 32 bit and wrap around, only their difference counts.
+inline bool timeout_expired(uint32_t p_since_msec, uint32_t p_now_msec, uint32_t p_timeout_msec) {
+	return p_timeout_msec > 0 && (uint32_t)(p_now_msec - p_since_msec) >= p_timeout_msec;
+}
+
 // The mode an instance really uses: Wait while the master switch is off, else its own mode or the project-wide one.
 inline RSE::ShaderCompileMode resolve_mode(RSE::ShaderCompileMode p_instance_mode) {
 	if (!enabled.is_set()) {

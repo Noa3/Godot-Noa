@@ -1038,6 +1038,7 @@ public:
 	virtual void set_shader_compile_mode(RSE::ShaderCompileMode p_mode) = 0;
 	virtual RSE::ShaderCompileMode get_shader_compile_mode() const = 0;
 	virtual uint32_t get_pending_shader_compilations() const = 0;
+	virtual TypedArray<Dictionary> get_pending_shader_info() = 0;
 
 	virtual String get_video_adapter_name() const = 0;
 	virtual String get_video_adapter_vendor() const = 0;

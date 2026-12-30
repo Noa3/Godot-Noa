@@ -451,6 +451,16 @@ uint32_t RenderingServerDefault::get_pending_shader_compilations() const {
 	return RenderShaderCompile::pending_instances.get();
 }
 
+TypedArray<Dictionary> RenderingServerDefault::get_pending_shader_info() {
+	if (Thread::get_caller_id() != server_thread) {
+		TypedArray<Dictionary> ret;
+		command_queue.push_and_ret(RSG::scene, &RenderingMethod::get_pending_shader_info, &ret);
+		return ret;
+	}
+	command_queue.flush_if_pending();
+	return RSG::scene->get_pending_shader_info();
+}
+
 RenderingDeviceEnums::DeviceType RenderingServerDefault::get_video_adapter_type() const {
 	return RSG::utilities->get_video_adapter_type();
 }

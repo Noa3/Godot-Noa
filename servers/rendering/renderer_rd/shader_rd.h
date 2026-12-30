@@ -247,6 +247,15 @@ public:
 	void set_priority_version(RID p_version) { priority_version = p_version; }
 	bool version_is_group_compiled(RID p_version, int p_group);
 
+	struct GroupProgress {
+		int group = 0;
+		uint32_t variants_done = 0;
+		uint32_t variants_total = 0;
+	};
+	// Never blocks. Adds the groups of the version whose compile tasks are still queued or running, with how many of their
+	// variants are done (a group at 0 has not been started by any worker thread yet). For diagnostics only.
+	void version_get_pending_groups(RID p_version, LocalVector<GroupProgress> &r_groups);
+
 	bool version_free(RID p_version);
 
 	// Enable/disable variants for things that you know won't be used at engine initialization time .

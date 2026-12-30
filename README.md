@@ -4,19 +4,20 @@
   </a>
 </p>
 
-**GodotN** is a game engine and editor for 2D and 3D games. It is an unofficial fork of the
-[Godot Engine](https://godotengine.org) that follows Godot's development (currently **4.9-dev**) and adds what
-people coming from Unity, or from big commercial engines, tend to miss: an editor with the same elements and
-workflows as Unity's, a Unity project importer, better-looking defaults, optional path tracing and real-time
-global illumination, many ready-made gameplay systems, and export tools that keep a finished game small.
+**GodotN** is a free 2D and 3D game engine and editor, built on [Godot](https://godotengine.org) 4.9 (unofficial fork).
+It is made for **developers coming from Unity** and for anyone who wants a Godot with more built in: an editor with
+Unity's panels and workflows, a Unity project importer, optional path tracing and real-time global illumination,
+ready-made gameplay systems, and export tools that keep finished games small. Godot projects, GDScript and C# keep
+working as before.
 
-It is free to use, copy and modify (see [Licence](#licence-and-credits)). Everything of Godot stays: GDScript,
-C#, the node and scene system, the renderers and all platforms.
+> **Status: early development.** No release or download yet, so for now you [build from source](#getting-godotn).
+> Almost everything was built and checked on Linux with Vulkan; Windows builds have barely been run and there is no
+> macOS build ([platform status](#platform-status)). Experimental parts are marked below.
 
-> **Status: early development.** There is no tagged release and no download yet, so for now you build GodotN
-> from source. Almost everything was built and checked on Linux with Vulkan. Windows builds compile but have
-> barely been run, and there is no macOS build. See [Platform status](#platform-status). Parts that are
-> experimental are marked as such below.
+<p align="center">
+  <img src="docs/godot-noa/images/readme/editor-product-studio.jpg" width="100%" alt="The GodotN editor in its default Unity-style layout, showing a studio scene with a gold knot, a glass sphere and a red car-paint sphere">
+  <br><sub>The editor in its default layout (Hierarchy, Scene view, Inspector, Project): a small studio scene built with Stage Kit. Screenshot of a build from current <code>master</code>.</sub>
+</p>
 
 <table>
   <tr>

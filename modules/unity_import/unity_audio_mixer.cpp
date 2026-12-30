@@ -412,18 +412,26 @@ Error UnityAudioMixer::convert_file(const String &p_path, Result &r_result) {
 	return convert_text(text, r_result);
 }
 
-String UnityAudioMixer::get_bus_name(const String &p_path, int64_t p_group_file_id) {
+static Dictionary _mixer_buses(const String &p_path) {
 	static HashMap<String, Dictionary> cache;
 	static Mutex mutex;
 	MutexLock lock(mutex);
 	if (!cache.has(p_path)) {
-		Result result;
-		if (convert_file(p_path, result) != OK) {
+		UnityAudioMixer::Result result;
+		if (UnityAudioMixer::convert_file(p_path, result) != OK) {
 			cache[p_path] = Dictionary();
 		} else {
 			cache[p_path] = result.group_buses;
 		}
 	}
-	const Dictionary &buses = cache[p_path];
-	return String(buses.get(itos(p_group_file_id), ""));
+	return cache[p_path];
+}
+
+String UnityAudioMixer::get_bus_name(const String &p_path, int64_t p_group_file_id) {
+	return String(_mixer_buses(p_path).get(itos(p_group_file_id), ""));
+}
+
+bool UnityAudioMixer::has_mixer(const String &p_path) {
+	// A converted mixer always has its master group, so an empty table means the file could not be converted.
+	return !_mixer_buses(p_path).is_empty();
 }

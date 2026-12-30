@@ -538,6 +538,8 @@ struct ControllerBuilder {
 	Ref<AnimationLibrary> library;
 	HashMap<String, Ref<Animation>> clips; // By file path.
 	HashMap<String, int> used_names;
+	// Godot state name -> the name Unity shows (only where they differ), for the base layer.
+	Dictionary state_renames;
 	HashMap<int64_t, StringName> state_names;
 	HashMap<int64_t, StringName> machine_entry; // Sub state machine file id to its default state.
 	HashMap<int64_t, int64_t> machine_default;
@@ -788,8 +790,10 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 	}
 
 	// One state machine per layer.
+	bool is_base_layer = true;
 	auto build_layer = [&](const UnityYAML::Document *root_machine) -> Ref<AnimationNodeStateMachine> {
 		b.all_states.clear();
+		HashSet<String> layer_names;
 		Ref<AnimationNodeStateMachine> sm;
 		sm.instantiate();
 
@@ -812,7 +816,23 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 				if (!st) {
 					continue;
 				}
-				const String name = b.unique_name(f.prefix + String(st->data.get("m_Name", "State")));
+				// A state name must be unique inside its layer's machine, may not hold "/" and may not be "Start" or "End".
+				const String unity_name = String(st->data.get("m_Name", "State"));
+				String name = (f.prefix + unity_name).replace("/", ".");
+				if (name == "Start" || name == "End") {
+					name += " state";
+				}
+				if (layer_names.has(name)) {
+					int n = 2;
+					while (layer_names.has(vformat("%s_%d", name, n))) {
+						n++;
+					}
+					name = vformat("%s_%d", name, n);
+				}
+				layer_names.insert(name);
+				if (is_base_layer && name != unity_name) {
+					b.state_renames[name] = unity_name;
+				}
 				b.state_names[st->file_id] = StringName(name);
 				b.all_states.push_back(StringName(name));
 				real_t length = 0;
@@ -904,8 +924,8 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 						continue;
 					}
 					const StringName to = target_of(*td);
-					if (from == to || sm->has_transition(from, to)) {
-						UnityImportReport::count("animation:transition not converted (to itself or a second one between two states)");
+					if (from == to || sm->has_transition(from, to) || !sm->has_node(from) || (to != StringName("End") && !sm->has_node(to))) {
+						UnityImportReport::count("animation:transition not converted (to itself, a second one between two states, or to a state that does not exist)");
 						continue;
 					}
 					sm->add_transition(from, to, make_transition(*td, from));
@@ -924,7 +944,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 				}
 				const StringName to = target_of(*td);
 				for (const StringName &from : b.all_states) {
-					if (from == to || sm->has_transition(from, to)) {
+					if (from == to || sm->has_transition(from, to) || !sm->has_node(from) || (to != StringName("End") && !sm->has_node(to))) {
 						continue;
 					}
 					sm->add_transition(from, to, make_transition(*td, from));
@@ -933,7 +953,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 			}
 		}
 		// Entry.
-		if (b.machine_entry.has(root_machine->file_id)) {
+		if (b.machine_entry.has(root_machine->file_id) && sm->has_node(b.machine_entry[root_machine->file_id])) {
 			Ref<AnimationNodeStateMachineTransition> start;
 			start.instantiate();
 			start->set_advance_mode(AnimationNodeStateMachineTransition::ADVANCE_MODE_AUTO);
@@ -948,6 +968,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 	// Layer 0 is the base; every further layer is blended over the layers below (Unity: weight, override or additive,
 	// optional transform mask).
 	Ref<AnimationNodeStateMachine> sm = build_layer(first_machine);
+	is_base_layer = false;
 	{
 		// What the controller had and what became of it: states and clips in Unity, then after the conversion.
 		int listed_states = 0;
@@ -1093,6 +1114,11 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 	tree->set_animation_player(NodePath("../AnimationPlayer"));
 	tree->set_root_animation_node(root_node);
 	tree->set_active(true);
+	if (!b.state_renames.is_empty()) {
+		// States whose Godot name differs from the one in Unity (sub state machine prefix, "Start"/"End", duplicates): scripts
+		// still call Play / IsName with the Unity name.
+		tree->set_meta("unity_state_names", b.state_renames);
+	}
 
 	// Parameters: the expressions read them from an AnimatorVariables node when the unity_api module is there
 	// (Animators.set_float() and friends write to it), else from the Animator's own node.

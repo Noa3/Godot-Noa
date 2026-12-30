@@ -64,4 +64,6 @@ public:
 	// The bus that belongs to a group of the mixer file at p_path (a res:// path), for an AudioSource that plays
 	// through that group. Empty if the file or the group is not found. The result of a file is kept.
 	static String get_bus_name(const String &p_path, int64_t p_group_file_id);
+	// True when the mixer file converted (its groups are known).
+	static bool has_mixer(const String &p_path);
 };

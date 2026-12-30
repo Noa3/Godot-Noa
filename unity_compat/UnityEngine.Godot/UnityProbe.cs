@@ -10,7 +10,16 @@ namespace UnityEngine
     static class UnityProbe
     {
         static readonly string setting = Godot.OS.GetEnvironment("GODOTN_UNITY_PROBE") ?? "";
-        static readonly float[] times = { 1f, 3f, 6f, 12f };
+        // GODOTN_UNITY_PROBE_AT=20,40,60 sets the times in seconds (the default ones are over before a big scene has loaded).
+        static readonly float[] times = ParseTimes(Godot.OS.GetEnvironment("GODOTN_UNITY_PROBE_AT"));
+        static float[] ParseTimes(string text)
+        {
+            var list = new List<float>();
+            foreach (var part in (text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+                if (float.TryParse(part.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)) list.Add(v);
+            list.Sort();
+            return list.Count > 0 ? list.ToArray() : new[] { 1f, 3f, 6f, 12f };
+        }
         static int next;
 
         internal static void Tick()
@@ -29,10 +38,38 @@ namespace UnityEngine
                 else if (part.StartsWith("static=")) StaticValue(part.Substring(7), sb);
                 else if (part.StartsWith("uidump=")) UiDump(tree.Root, part.Substring(7), sb);
                 else if (part.StartsWith("sort=")) Sorting(tree.CurrentScene, part.Substring(5), sb);
+                else if (part.StartsWith("at=")) NodesAt(tree, part.Substring(3), sb);
             }
             if (setting.Contains("tags")) Tags(tree.Root, sb);
             if (setting.Contains("cameras")) Cameras(tree.Root, sb);
             Godot.GD.Print(sb.ToString());
+        }
+
+        // at=X:Y (a screen position in pixels): every visible canvas item, tile layer or control that is drawn at that point, with
+        // its path, z index, sorting layer and the object it belongs to (finds the node of a picture whose origin is unknown).
+        static void NodesAt(Godot.SceneTree tree, string text, StringBuilder sb)
+        {
+            var xy = text.Split(':');
+            if (xy.Length != 2 || !float.TryParse(xy[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) ||
+                !float.TryParse(xy[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y)) { sb.AppendLine("at: expected at=X:Y"); return; }
+            var screen = new Godot.Vector2(x, y);
+            var camera = tree.Root.GetCamera2D();
+            var world = camera != null ? tree.Root.GetCanvasTransform().AffineInverse() * screen : screen;
+            int shown = 0;
+            foreach (var n in All(tree.Root))
+            {
+                if (!(n is Godot.CanvasItem ci) || !ci.IsVisibleInTree()) continue;
+                bool hit = false; string what = "";
+                if (n is Godot.Control c) { hit = c.GetGlobalRect().HasPoint(c.GetViewport() == tree.Root && c.GetParent() is Godot.CanvasLayer ? screen : world) || c.GetGlobalRect().HasPoint(screen); what = $"control size={c.Size}"; }
+                else if (n is Godot.Sprite2D s && s.Texture != null) { hit = s.GetRect().HasPoint(s.ToLocal(world)); what = $"sprite {s.Texture.GetSize()} z={s.ZIndex}"; }
+                else if (n is Godot.TileMapLayer tl && tl.TileSet != null) { var cell = tl.LocalToMap(tl.ToLocal(world)); hit = tl.GetCellSourceId(cell) != -1; what = $"tile cell {cell} z={tl.ZIndex}"; }
+                else if (n is Godot.ColorRect cr) { hit = cr.GetGlobalRect().HasPoint(screen); what = $"colorrect {cr.Color.ToHtml()}"; }
+                if (!hit) continue;
+                var owner = GameObject.OwnerOf(n);
+                sb.AppendLine($"at {x}:{y}: {n.GetPath()} ({n.GetClass()}) {what} layer='{(n.Get("sorting_layer").AsString())}' object='{owner?.name}'");
+                if (++shown >= 40) { sb.AppendLine("at: more not listed"); break; }
+            }
+            if (shown == 0) sb.AppendLine($"at {x}:{y}: nothing is drawn there (the screen is cleared with the background colour)");
         }
 
         static IEnumerable<Godot.Node> All(Godot.Node n)

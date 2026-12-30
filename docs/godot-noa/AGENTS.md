@@ -31,6 +31,21 @@ run/main_script="res://main.gd"
 renderer/rendering_method="forward_plus"
 ```
 
+## Look up the API instead of guessing
+
+```bash
+godotn --describe Node3D               # one class: parents, brief, then every own property, method, signal, enum
+godotn --describe Node3D.look_at       # one member, full text (also inherited ones: Node3D.name says "inherited from Node")
+godotn --describe look_at              # a bare member name: every class that has it, with the signature
+godotn --describe Node.ProcessMode     # an enum with its values
+godotn --describe Node3D.look_at --describe-json    # one JSON line: found, kind, member{signature, arguments[], description}
+```
+
+The text comes from the class reference of the same build, so it matches the engine you run (GodotN classes
+included), with the BBCode removed and C# examples left out. Exit code 0 if the name exists, 1 if not; then the
+output lists the nearest names (`Node3D.positon` prints `Node3D.position`). It needs no project, no window and
+no display, and it exists only in the editor binary: exported games carry no class reference.
+
 ## Three demos that act as tests
 
 `misc/noa/packages/stage_kit/addons/stage_kit/demo/` has a product shot (metal, glass, car paint), a galaxy

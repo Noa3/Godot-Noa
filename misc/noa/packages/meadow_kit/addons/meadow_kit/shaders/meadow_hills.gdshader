@@ -18,7 +18,8 @@ varying float v_top;
 void vertex() {
 	// VERTEX.x = angle (radians), VERTEX.y = 0 bottom / 1 top, VERTEX.z = radius
 	float ang = VERTEX.x;
-	float h = meadow_noise(vec2(ang * 3.0 + u_seed * 10.0, u_seed)) * 0.7 + meadow_noise(vec2(ang * 11.0, u_seed * 3.0)) * 0.3;
+	vec2 circle = vec2(cos(ang), sin(ang)); // noise on the circle, so the ring closes without a seam
+	float h = meadow_noise(circle * 2.2 + u_seed * 10.0) * 0.7 + meadow_noise(circle * 7.0 + u_seed * 3.0) * 0.3;
 	h = pow(h, 1.4) * u_height;
 	// mesa ring: flat tops
 	h = mix(h, floor(h / 14.0) * 14.0, step(0.5, fract(u_seed * 0.5)) * 0.8);

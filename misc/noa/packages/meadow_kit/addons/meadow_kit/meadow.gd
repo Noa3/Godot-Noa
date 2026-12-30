@@ -54,6 +54,7 @@ var _grass_mats: Array[ShaderMaterial] = []
 var _sky_mat: ShaderMaterial
 var _rng := RandomNumberGenerator.new()
 var _tree_spots: Array[Vector3] = [] # x, z, crown radius
+var _tree_crown: Array[float] = [] # height of the underside of the crown
 var _rock_spots: Array[Vector3] = []
 var _mask_texture: ImageTexture
 var _built := false
@@ -73,7 +74,7 @@ const MOODS := {
 
 ## Height of the ground at a world position (x, z). The same formula runs in the shaders.
 static func height_at(x: float, z: float) -> float:
-	var h := 0.9 * sin(x * 0.045) * cos(z * 0.037) + 0.45 * sin(x * 0.11 + z * 0.07) + 0.2 * sin(z * 0.23 - x * 0.17)
+	var h := 2.4 * sin(x * 0.031) * cos(z * 0.027) + 1.1 * sin(x * 0.072 + z * 0.05) + 0.35 * sin(z * 0.23 - x * 0.17) + 0.15 * sin(x * 0.5 + z * 0.4)
 	return h * smoothstep(0.0, 40.0, Vector2(x, z).length() + 8.0)
 
 
@@ -108,6 +109,7 @@ func rebuild() -> void:
 	_focus_materials.clear()
 	_grass_mats.clear()
 	_tree_spots.clear()
+	_tree_crown.clear()
 	_rock_spots.clear()
 	_rng.seed = seed_value
 	effective_quality = quality_for_this_device() if quality == Quality.AUTO else quality
@@ -121,6 +123,8 @@ func rebuild() -> void:
 		_make_trees(q)
 	if rocks:
 		_make_rocks(q)
+	if trees and q["shafts"] > 0:
+		_make_shafts(q)
 	_bake_mask(q)
 	if grass:
 		_make_grass(q)
@@ -136,14 +140,14 @@ func rebuild() -> void:
 static func _settings(level: int) -> Dictionary:
 	match level:
 		Quality.LOW:
-			return {"grass": 2600, "blades": 4, "grass_span": 36.0, "far": 0, "flowers": 0, "trees": 6, "variants": 2, "cards": 34,
-				"petals": 0, "mask": 96, "hill_rings": 2, "shadows": false, "cloud_shadow": 0.0, "msaa": 0, "glow": false}
+			return {"grass": 2600, "close": 900, "blades": 4, "grass_span": 36.0, "far": 0, "flowers": 0, "trees": 6, "variants": 2, "cards": 34,
+				"petals": 0, "shafts": 0, "mask": 96, "hill_rings": 2, "shadows": false, "cloud_shadow": 0.0, "msaa": 0, "glow": false}
 		Quality.MEDIUM:
-			return {"grass": 6500, "blades": 5, "grass_span": 50.0, "far": 2800, "flowers": 700, "trees": 14, "variants": 3, "cards": 70,
-				"petals": 120, "mask": 160, "hill_rings": 3, "shadows": true, "cloud_shadow": 0.3, "msaa": 2, "glow": true}
+			return {"grass": 6500, "close": 2600, "blades": 5, "grass_span": 50.0, "far": 2800, "flowers": 700, "trees": 14, "variants": 3, "cards": 70,
+				"petals": 120, "shafts": 3, "mask": 160, "hill_rings": 3, "shadows": true, "cloud_shadow": 0.45, "msaa": 2, "glow": true}
 		_:
-			return {"grass": 11000, "blades": 7, "grass_span": 64.0, "far": 9000, "flowers": 2400, "trees": 26, "variants": 4, "cards": 120,
-				"petals": 320, "mask": 256, "hill_rings": 3, "shadows": true, "cloud_shadow": 0.35, "msaa": 3, "glow": true}
+			return {"grass": 11000, "close": 5200, "blades": 7, "grass_span": 64.0, "far": 9000, "flowers": 2400, "trees": 26, "variants": 4, "cards": 120,
+				"petals": 320, "shafts": 5, "mask": 256, "hill_rings": 3, "shadows": true, "cloud_shadow": 0.5, "msaa": 3, "glow": true}
 
 
 func _shader_material(shader_name: String, follows_camera := false) -> ShaderMaterial:
@@ -324,7 +328,7 @@ func _make_hills(q: Dictionary) -> void:
 
 # ------------------------------------------------------------------ grass and flowers
 
-static func _tuft_mesh(blades: int, height: float, rng: RandomNumberGenerator) -> ArrayMesh:
+static func _tuft_mesh(blades: int, height: float, rng: RandomNumberGenerator, wide := 1.0) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var idx := PackedInt32Array()
 	var segs := 3
@@ -332,7 +336,7 @@ static func _tuft_mesh(blades: int, height: float, rng: RandomNumberGenerator) -
 		var ang := rng.randf() * TAU
 		var dist := 0.16 * sqrt((float(b) + 0.35) / float(blades)) * (0.6 + 0.8 * rng.randf())
 		var h := height * (0.55 + 0.65 * rng.randf())
-		var w := 0.028 * (0.8 + 0.5 * rng.randf())
+		var w := 0.034 * wide * (0.8 + 0.5 * rng.randf())
 		var lean := 0.16 + 0.22 * rng.randf()
 		var face := ang + 1.4 + rng.randf()
 		var fx := Vector3(cos(face), 0, sin(face))   # direction the blade leans
@@ -403,12 +407,21 @@ func _make_grass(q: Dictionary) -> void:
 	_grass_mats.append(near_mat)
 	var mm := _scatter_multimesh(_tuft_mesh(q["blades"], 0.55, _rng), q["grass"], q["grass_span"], 0.8, 1.3)
 	_multimesh_node(mm, near_mat, "GrassNear")
+	# dense, wider tufts right around the camera
+	var close_mat := _shader_material("meadow_grass", true)
+	close_mat.set_shader_parameter("u_span", 15.0)
+	close_mat.set_shader_parameter("u_blade_height", 0.55)
+	close_mat.set_shader_parameter("u_fade_start", 0.28)
+	_grass_mats.append(close_mat)
+	var mm_close := _scatter_multimesh(_tuft_mesh(q["blades"], 0.55, _rng, 1.6), q["close"], 15.0, 0.9, 1.4)
+	_multimesh_node(mm_close, close_mat, "GrassClose")
 	if q["far"] > 0:
 		var far_mat := _shader_material("meadow_grass", true)
 		var far_span := float(q["grass_span"]) * 3.2
 		far_mat.set_shader_parameter("u_span", far_span)
 		far_mat.set_shader_parameter("u_blade_height", 0.8)
 		far_mat.set_shader_parameter("u_fade_start", 0.3)
+		far_mat.set_shader_parameter("u_near_cut", float(q["grass_span"]) * 0.3)
 		_grass_mats.append(far_mat)
 		var mm2 := _scatter_multimesh(_tuft_mesh(max(3, int(q["blades"]) - 1), 0.8, _rng), q["far"], far_span, 1.5, 2.4)
 		_multimesh_node(mm2, far_mat, "GrassFar")
@@ -420,7 +433,7 @@ func _flower_mesh() -> ArrayMesh:
 	var cols := PackedColorArray()
 	var idx := PackedInt32Array()
 	# stem: a thin quad
-	var stem := [Vector3(-0.012, 0, 0), Vector3(0.012, 0, 0), Vector3(-0.008, 0.9, 0), Vector3(0.008, 0.9, 0)]
+	var stem := [Vector3(-0.02, 0, 0), Vector3(0.02, 0, 0), Vector3(-0.014, 0.9, 0), Vector3(0.014, 0.9, 0)]
 	for v in stem:
 		verts.append(v)
 		uvs.append(Vector2(0, 0))
@@ -623,6 +636,7 @@ func _make_trees(q: Dictionary) -> void:
 		var t := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * scale_), Vector3(x, height_at(x, z) - 0.1, z))
 		transforms[vi].append(t)
 		_tree_spots.append(Vector3(x, z, float(variants[vi]["radius"]) * scale_))
+		_tree_crown.append(float(variants[vi]["height"]) * scale_ * 0.62)
 		placed += 1
 	var wood_mat := _shader_material("meadow_solid")
 	wood_mat.set_shader_parameter("u_stroke", 0.5)
@@ -730,6 +744,54 @@ func _make_rocks(q: Dictionary) -> void:
 		mmi.material_override = mat
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mmi)
+
+
+func _make_shafts(q: Dictionary) -> void:
+	var dir := sun_direction()
+	var per: int = q["shafts"]
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	quad.center_offset = Vector3(0.5, 0.5, 0.0) # UV (0..1) maps to x 0..1, y 0..1 below: the shader uses UV only
+	var mesh := ArrayMesh.new()
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
+	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(0, 1), Vector2(1, 1)])
+	arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2, 2, 1, 3])
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.custom_aabb = AABB(Vector3(-1000, -100, -1000), Vector3(2000, 400, 2000))
+	var count := _tree_spots.size() * per
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = count
+	var buf := PackedFloat32Array()
+	buf.resize(count * 16)
+	var i := 0
+	for ti in _tree_spots.size():
+		var s := _tree_spots[ti]
+		for k in per:
+			var ang := _rng.randf() * TAU
+			var off := Vector2(cos(ang), sin(ang)) * s.z * _rng.randf_range(0.2, 0.85)
+			var x := s.x + off.x
+			var z := s.y + off.y
+			var top_y := height_at(x, z) + _tree_crown[ti] * _rng.randf_range(0.9, 1.15)
+			var length_ := (top_y - height_at(x, z)) / maxf(dir.y, 0.25)
+			var o := i * 16
+			buf[o + 0] = 1.0
+			buf[o + 3] = x
+			buf[o + 5] = 1.0
+			buf[o + 7] = top_y
+			buf[o + 10] = 1.0
+			buf[o + 11] = z
+			buf[o + 12] = _rng.randf_range(0.8, 1.8) # width
+			buf[o + 13] = length_
+			buf[o + 14] = _rng.randf()
+			buf[o + 15] = _rng.randf_range(0.5, 1.0)
+			i += 1
+	mm.buffer = buf
+	_multimesh_node(mm, _shader_material("meadow_shafts"), "LightShafts")
 
 
 # ------------------------------------------------------------------ baked shadow mask

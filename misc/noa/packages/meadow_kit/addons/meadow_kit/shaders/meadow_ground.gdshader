@@ -6,10 +6,6 @@ render_mode unshaded;
 #include "meadow_common.gdshaderinc"
 
 uniform vec3 u_focus = vec3(0.0);
-uniform vec3 u_soil : source_color = vec3(0.10, 0.18, 0.07);
-uniform vec3 u_grass : source_color = vec3(0.16, 0.38, 0.10);
-uniform vec3 u_dirt : source_color = vec3(0.45, 0.33, 0.20);
-uniform vec3 u_moss : source_color = vec3(0.10, 0.30, 0.16);
 
 varying vec3 v_world;
 
@@ -27,11 +23,11 @@ void fragment() {
 	// normal from the height function (for the light ramp)
 	vec2 e = vec2(0.6, 0.0);
 	vec3 n = normalize(vec3(meadow_height(xz - e.xy) - meadow_height(xz + e.xy), 1.2, meadow_height(xz - e.yx) - meadow_height(xz + e.yx)));
-	float patch = meadow_noise(xz * 0.09) * 0.6 + meadow_noise(xz * 0.31) * 0.4;
-	vec3 col = mix(meadow_dec(u_soil), meadow_dec(u_grass), 0.55 + 0.45 * patch);
-	col = mix(col, meadow_dec(u_moss), smoothstep(0.55, 0.8, meadow_noise(xz * 0.05 + 11.0)) * 0.6);
-	float path = meadow_path(xz);
-	col = mix(col, meadow_dec(u_dirt) * (0.85 + 0.3 * meadow_noise(xz * 1.7)), path);
+	vec3 col = meadow_ground_paint(xz);
+	// near the camera: fine blade-like flecks, so the ground itself reads as grass
+	float near = 1.0 - smoothstep(6.0, 45.0, length(v_world - INV_VIEW_MATRIX[3].xyz));
+	float flecks = meadow_noise(xz * vec2(34.0, 21.0)) * 0.55 + meadow_noise(xz * vec2(9.0, 15.0) + 4.0) * 0.45;
+	col *= 1.0 + near * (flecks - 0.5) * 0.7 * (1.0 - meadow_path(xz) * 0.7);
 	float light = clamp(dot(n, u_sun_dir) * 0.8 + 0.25, 0.0, 1.0) * meadow_mask_lit(xz) * meadow_cloud_lit(xz);
 	col = meadow_sunlit(col, light);
 	col = meadow_haze(col, v_world, INV_VIEW_MATRIX[3].xyz);

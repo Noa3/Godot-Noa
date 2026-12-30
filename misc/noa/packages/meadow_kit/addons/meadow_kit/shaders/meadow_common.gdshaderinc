@@ -40,13 +40,19 @@ vec3 meadow_out(vec3 c) { // linear -> value for ALBEDO / EMISSION
 
 // ---- ground shape (the same formulas are in meadow.gd: Meadow.height_at / path_mask)
 float meadow_height(vec2 p) {
-	float h = 0.9 * sin(p.x * 0.045) * cos(p.y * 0.037) + 0.45 * sin(p.x * 0.11 + p.y * 0.07) + 0.2 * sin(p.y * 0.23 - p.x * 0.17);
-	return h * smoothstep(0.0, 40.0, length(p) + 8.0) ; // calm near the middle
+	float h = 2.4 * sin(p.x * 0.031) * cos(p.y * 0.027) + 1.1 * sin(p.x * 0.072 + p.y * 0.05) + 0.35 * sin(p.y * 0.23 - p.x * 0.17) + 0.15 * sin(p.x * 0.5 + p.y * 0.4);
+	return h * smoothstep(0.0, 40.0, length(p) + 8.0); // calmer near the middle
 }
 float meadow_path(vec2 p) { // 1 on the dirt path, 0 in the grass
 	float c = p.y - 7.0 * sin(p.x * 0.022) - 6.0;
 	return 1.0 - smoothstep(1.3, 2.4, abs(c));
 }
+
+// ---- ground colours (the grass blades start in the colour of the ground below them)
+uniform vec3 u_soil : source_color = vec3(0.10, 0.20, 0.07);
+uniform vec3 u_grass : source_color = vec3(0.17, 0.40, 0.10);
+uniform vec3 u_dirt : source_color = vec3(0.45, 0.33, 0.20);
+uniform vec3 u_ground_moss : source_color = vec3(0.10, 0.30, 0.16);
 
 // ---- noise
 float meadow_hash(vec2 p) {
@@ -85,8 +91,19 @@ vec3 meadow_haze(vec3 col, vec3 world_pos, vec3 cam) {
 	vec3 v = world_pos - cam;
 	float d = length(v);
 	float hf = exp(-max(world_pos.y - 1.0, 0.0) * u_haze_falloff);
-	float f = 1.0 - exp(-d * u_haze_density * hf);
+	// layered: drifting banks of mist near the ground thicken the haze, the air above stays clear
+	float bank = meadow_noise(world_pos.xz * 0.012 + u_wind * u_time * 0.01) * 0.8 + meadow_noise(world_pos.xz * 0.035) * 0.4;
+	float layer = 0.55 + 0.9 * bank * exp(-max(world_pos.y, 0.0) * 0.12);
+	float f = 1.0 - exp(-d * u_haze_density * hf * layer);
 	float s = pow(max(dot(v / max(d, 1e-3), u_sun_dir), 0.0), 6.0);
 	vec3 hc = mix(meadow_dec(u_haze_color), meadow_dec(u_haze_sun), s * 0.6);
 	return mix(col, hc, clamp(f, 0.0, 0.97));
+}
+
+// ground colour without light: patches of lighter and darker grass, moss, the path
+vec3 meadow_ground_paint(vec2 xz) {
+	float patch = meadow_noise(xz * 0.09) * 0.6 + meadow_noise(xz * 0.31) * 0.4;
+	vec3 col = mix(meadow_dec(u_soil), meadow_dec(u_grass), 0.5 + 0.5 * patch);
+	col = mix(col, meadow_dec(u_ground_moss), smoothstep(0.55, 0.8, meadow_noise(xz * 0.05 + 11.0)) * 0.6);
+	return mix(col, meadow_dec(u_dirt) * (0.85 + 0.3 * meadow_noise(xz * 1.7)), meadow_path(xz));
 }

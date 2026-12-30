@@ -21,6 +21,7 @@ Open `addons/meadow_kit/demo/meadow_demo.tscn` to walk along the path.
 | Rocks | noise-pushed icospheres, flat shaded, moss on top faces |
 | Hills | rings of silhouette in the haze, nothing to load |
 | Sky | painted gradient, sun glow, noise clouds; the horizon colour equals the haze colour |
+| Light shafts | soft beams through the crowns (alpha blended quads along the sun direction, MEDIUM and HIGH) |
 | Light and shadow | painted sun/shade ramp, a baked shadow mask for trees and rocks, moving cloud shadows |
 | Petals and seeds | drift in a box around the camera, motion computed from time in the shader |
 | Haze | distance haze with height falloff and warm glow towards the sun, in every shader (no fog volume needed) |
@@ -36,17 +37,17 @@ AUTO picks LOW on phones, MEDIUM in Compatibility and Mobile, HIGH in Forward+ (
 
 | | tufts near / far | blades | flowers | trees (cards per crown mass) | petals | MSAA, glow, shadows |
 |---|---|---|---|---|---|---|
-| LOW | 2,600 / 0 | 4 | 0 | 6 (34) | 0 | off |
-| MEDIUM | 6,500 / 2,800 | 5 | 700 | 14 (70) | 120 | 2x, on |
-| HIGH | 11,000 / 9,000 | 7 | 2,400 | 26 (120) | 320 | 4x, on |
+| LOW | 2,600 + 900 close / 0 | 4 | 0 | 6 (34) | 0 | off |
+| MEDIUM | 6,500 + 2,600 close / 2,800 | 5 | 700 | 14 (70) | 120 | 2x, on |
+| HIGH | 11,000 + 5,200 close / 9,000 | 7 | 2,400 | 26 (120) | 320 | 4x, on |
 
 ## Renderers
 
 All Meadow shaders are `unshaded`: they compute the painted light themselves in linear colour and write the result
 once through `meadow_out()`, which encodes for Compatibility (see `docs/godot-noa/SHADERS_ALL_RENDERERS.md`). Measured
 mean picture colour of the five test views in Forward+, Mobile and Compatibility differs by at most 3 of 255.
-Not included: light shafts through the crowns and a depth-based colour veil (anime-meadow does them in a post pass);
-a post-process effect could be added later.
+Not included: a depth-based colour veil and true volumetric shafts (anime-meadow does them in a post pass); the shafts here are
+simple beams. A post-process effect could be added later.
 
 ## Checking
 

@@ -10,8 +10,9 @@ render_mode unshaded, cull_disabled, skip_vertex_transform;
 uniform vec3 u_focus = vec3(0.0);        // camera position
 uniform float u_span = 60.0;             // side of the square the tufts wrap in
 uniform float u_blade_height = 0.55;
-uniform vec3 u_root : source_color = vec3(0.04, 0.16, 0.08);
-uniform vec3 u_tip : source_color = vec3(0.50, 0.72, 0.20);
+uniform float u_root_dark = 0.78;        // how much darker the blade foot is than the ground below
+uniform float u_near_cut = 0.0;          // metres around the camera where this patch fades out (the far patch)
+uniform vec3 u_tip : source_color = vec3(0.34, 0.58, 0.14);
 uniform vec3 u_dry : source_color = vec3(0.62, 0.58, 0.22);
 uniform vec4 u_walker = vec4(0.0, -1000.0, 0.0, 1.2); // xyz position, w radius: grass parts around it
 uniform float u_fade_start = 0.34;       // where the patch edge starts to fade, fraction of span
@@ -32,7 +33,7 @@ void vertex() {
 	float cover = (1.0 - meadow_path(xz)) * (0.35 + 0.65 * smoothstep(0.25, 0.5, meadow_noise(xz * 0.07)));
 	// each instance has its own random density threshold so the thinning is spread evenly
 	float keep = step(INSTANCE_CUSTOM.w, cover + 0.15);
-	float scale = size * edge * keep;
+	float scale = size * edge * keep * smoothstep(u_near_cut, u_near_cut * 1.7 + 0.001, length(rel));
 	float t = clamp(VERTEX.y / u_blade_height, 0.0, 1.0);
 
 	float c = cos(yaw), s = sin(yaw);
@@ -60,11 +61,11 @@ void vertex() {
 	float lit = meadow_mask_lit(xz) * meadow_cloud_lit(xz);
 	v_light = lit * (0.5 + 0.5 * t) * (0.82 + 0.36 * gust);
 	float var = INSTANCE_CUSTOM.z;
-	vec3 root = meadow_dec(u_root);
+	vec3 root = meadow_ground_paint(xz) * u_root_dark;
 	vec3 tip = mix(meadow_dec(u_tip), meadow_dec(u_dry), smoothstep(0.55, 1.0, var) * 0.8);
 	// large patches of lighter and darker grass
 	float patch = meadow_noise(xz * 0.11);
-	tip *= 0.8 + 0.4 * patch;
+	tip *= 0.75 + 0.5 * patch;
 	v_paint = mix(root, tip, smoothstep(0.0, 0.85, t));
 	VERTEX = (VIEW_MATRIX * vec4(world, 1.0)).xyz;
 }

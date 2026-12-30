@@ -43,7 +43,11 @@ class CameraOverlay : public Resource {
 	bool enabled = true;
 	bool clear_depth = true;
 	bool render_shadows = true;
+	bool base_lighting = true;
+	int msaa_3d = -1;
 	uint32_t canvas_cull_mask = 0xFFFFFFFF;
+	bool draw_canvas_items = false;
+	float canvas_pixels_per_unit = 100.0;
 	Ref<Material> material;
 	Vector<NodePath> canvas_layers;
 
@@ -63,8 +67,20 @@ public:
 	void set_render_shadows(bool p_render);
 	bool is_rendering_shadows() const { return render_shadows; }
 
+	void set_base_lighting(bool p_inherit);
+	bool is_using_base_lighting() const { return base_lighting; }
+
+	void set_msaa_3d(int p_msaa);
+	int get_msaa_3d() const { return msaa_3d; }
+
 	void set_canvas_cull_mask(uint32_t p_mask);
 	uint32_t get_canvas_cull_mask() const { return canvas_cull_mask; }
+
+	void set_draw_canvas_items(bool p_draw);
+	bool is_drawing_canvas_items() const { return draw_canvas_items; }
+
+	void set_canvas_pixels_per_unit(float p_ppu);
+	float get_canvas_pixels_per_unit() const { return canvas_pixels_per_unit; }
 
 	void set_material(const Ref<Material> &p_material);
 	Ref<Material> get_material() const { return material; }

@@ -106,6 +106,7 @@ public:
 	bool rt_msaa_multiview_supported = false;
 	bool multiview_supported = false;
 	bool external_texture_supported = false;
+	bool parallel_shader_compile_supported = false;
 
 	// Adreno 3XX compatibility.
 	bool disable_particles_workaround = false; // Set to 'true' to disable 'GPUParticles'.

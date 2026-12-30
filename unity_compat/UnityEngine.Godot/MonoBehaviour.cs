@@ -25,6 +25,17 @@ namespace UnityEngine
         internal readonly Stack<IEnumerator> stack = new Stack<IEnumerator>();
         internal object waiting;
         internal bool finished;
+        internal int startFrame = -1; // The frame it was started in: its first wait is not over in that same frame.
+        internal string name;         // StartCoroutine("Name"), for StopCoroutine("Name").
+    }
+
+    // Unity's base class for waits of your own: keepWaiting says whether the coroutine goes on waiting this frame.
+    public abstract class CustomYieldInstruction : IEnumerator
+    {
+        public abstract bool keepWaiting { get; }
+        public object Current => null;
+        public bool MoveNext() => keepWaiting;
+        public void Reset() { }
     }
 
     public partial class MonoBehaviour : Behaviour
@@ -47,12 +58,33 @@ namespace UnityEngine
             return null;
         }
 
+        internal bool visHooked;
+        internal bool wantsVisibility => HasMessage("OnBecameVisible") || HasMessage("OnBecameInvisible");
         internal void Bind()
         {
             var t = GetType();
             mAwake = Find(t, "Awake"); mOnEnable = Find(t, "OnEnable"); mStart = Find(t, "Start");
             mUpdate = Find(t, "Update"); mFixedUpdate = Find(t, "FixedUpdate"); mLateUpdate = Find(t, "LateUpdate");
             mOnDisable = Find(t, "OnDisable"); mOnDestroy = Find(t, "OnDestroy");
+            WarnUnsupported(t);
+        }
+
+        // Messages Unity sends that this layer does not: said once per script type, so a missing behaviour is not silent.
+        static readonly string[] unsupportedMessages = {
+            "OnControllerColliderHit", "OnParticleCollision", "OnParticleTrigger",
+            "OnAnimatorIK", "OnAnimatorMove", "OnRenderObject", "OnWillRenderObject", "OnPreRender", "OnPostRender",
+            "OnRenderImage", "OnGUI", "OnJointBreak", "OnJointBreak2D", "OnTransformChildrenChanged", "OnTransformParentChanged", "OnAudioFilterRead",
+        };
+        static readonly HashSet<Type> warnedTypes = new HashSet<Type>();
+        static void WarnUnsupported(Type t)
+        {
+            if (!warnedTypes.Add(t)) return;
+            foreach (var name in new[] { "OnMouseDown", "OnMouseUp", "OnMouseUpAsButton", "OnMouseEnter", "OnMouseExit", "OnMouseOver", "OnMouseDrag" })
+                if (FindMethod(t, name) != null) { UnityMouseMessages.MouseActive = true; break; }
+            if (FindMethod(t, "OnBecameVisible") != null || FindMethod(t, "OnBecameInvisible") != null) UnityMouseMessages.VisibilityActive = true;
+            var found = new List<string>();
+            foreach (var name in unsupportedMessages) if (FindMethod(t, name) != null) found.Add(name);
+            if (found.Count > 0) Debug.LogWarning($"Unity message(s) not supported by GodotN yet, never called: {t.Name}.{string.Join(", ", found)}");
         }
 
         void Call(MethodInfo m)
@@ -105,22 +137,50 @@ namespace UnityEngine
 
         public Coroutine StartCoroutine(IEnumerator routine)
         {
-            var c = new Coroutine();
+            var c = new Coroutine { startFrame = Time.frameCount };
             c.stack.Push(routine);
             coroutines.Add(c);
             Step(c); // Unity runs the first segment immediately.
             return c;
         }
+        public Coroutine StartCoroutine(string methodName) => StartCoroutine(methodName, null);
+        public Coroutine StartCoroutine(string methodName, object value)
+        {
+            var m = FindMethod(GetType(), methodName);
+            if (m == null) { Debug.LogError($"StartCoroutine: couldn't find the coroutine '{methodName}' in {GetType().Name}"); return null; }
+            var routine = m.Invoke(this, m.GetParameters().Length == 1 ? new[] { value } : null) as IEnumerator;
+            if (routine == null) return null;
+            var c = StartCoroutine(routine);
+            c.name = methodName;
+            return c;
+        }
+        public void StopCoroutine(string methodName) { foreach (var c in coroutines.Where(x => x.name == methodName).ToArray()) { c.finished = true; coroutines.Remove(c); } }
         public void StopCoroutine(Coroutine c) { if (c != null) { c.finished = true; coroutines.Remove(c); } }
+
+        // A method of this class or of a base class (private ones too), as Unity's string based calls find it.
+        static MethodInfo FindMethod(Type t, string name)
+        {
+            for (var type = t; type != null && type != typeof(MonoBehaviour); type = type.BaseType)
+            {
+                var m = type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly).FirstOrDefault(x => x.Name == name && x.GetParameters().Length <= 1);
+                if (m != null) return m;
+            }
+            return null;
+        }
+        // True when the script has a method of this name (Unity messages like OnMouseDown).
+        internal bool HasMessage(string name) => FindMethod(GetType(), name) != null;
         public void StopAllCoroutines() => coroutines.Clear();
 
         internal void TickCoroutines(bool endOfFrame, bool fixedStep)
         {
             if (NodeGone) { coroutines.Clear(); return; } // Unity stops the coroutines of a destroyed object.
+            if (!gameObject.activeInHierarchy) { coroutines.Clear(); return; } // ... and of an object that is switched off.
             for (int i = coroutines.Count - 1; i >= 0; i--)
             {
                 if (i >= coroutines.Count) continue;
                 var c = coroutines[i];
+                // Started in this frame (by Awake, Start or Update): the first "yield return null" waits for the next frame.
+                if (!endOfFrame && !fixedStep && c.startFrame == Time.frameCount) continue;
                 bool ready;
                 switch (c.waiting)
                 {
@@ -173,8 +233,14 @@ namespace UnityEngine
             bool Cancelled() => (invokeGeneration.TryGetValue(method, out var g) ? g : 0) != generation;
             yield return new WaitForSeconds(time);
             if (Cancelled()) yield break;
-            var m = GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            do { m?.Invoke(this, null); if (repeat) { yield return new WaitForSeconds(rate); if (Cancelled()) yield break; } } while (repeat);
+            var m = FindMethod(GetType(), method);
+            if (m == null) { Debug.LogError($"Invoke: couldn't find the method '{method}' in {GetType().Name}"); yield break; }
+            do
+            {
+                try { m.Invoke(this, m.GetParameters().Length == 1 ? new object[] { null } : null); }
+                catch (TargetInvocationException e) { Debug.LogError($"{GetType().Name}.{method}: {e.InnerException}"); }
+                if (repeat) { yield return new WaitForSeconds(rate); if (Cancelled()) yield break; }
+            } while (repeat);
             if (invokePending.TryGetValue(method, out var n1) && n1 > 0) invokePending[method] = n1 - 1;
         }
         public static void print(object message) => Debug.Log(message);

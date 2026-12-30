@@ -527,6 +527,12 @@ void EditorExport::load_config() {
 			preset->set(GodotNoaStripUnusedPlugin::OPTION_FILES, GodotNoaStripUnusedPlugin::FILES_OFF);
 		}
 
+		// Godot-Noa: a Web preset saved before "Template Size" existed keeps exporting with the full template. Only presets made
+		// from now on start with Auto (the option's default), which uses a slim template once one is built.
+		if (preset->get_platform()->get_name() == "Web" && !config->has_section_key(option_section, "godot_noa/template_size")) {
+			preset->set("godot_noa/template_size", 1);
+		}
+
 		// Godot-Noa: a Web preset saved before the loading bar pages existed keeps its Classic page. Only presets made
 		// from now on start with the Loading Bar page (the option's default).
 		if (preset->get_platform()->get_name() == "Web" && !config->has_section_key(option_section, "html/template")) {

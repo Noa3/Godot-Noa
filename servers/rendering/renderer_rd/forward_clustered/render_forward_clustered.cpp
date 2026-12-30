@@ -30,7 +30,9 @@
 
 #include "render_forward_clustered.h"
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "servers/rendering/pso_trace_recorder.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
@@ -395,6 +397,10 @@ bool RenderForwardClustered::free(RID p_rid) {
 
 void RenderForwardClustered::update() {
 	RendererSceneRenderRD::update();
+	_update_async_mode_from_project();
+	// Nothing waits for the shaders of surfaces in asynchronous modes, so their compilation can run in the background (unless a loading screen waits for it).
+	scene_shader.shader.set_compile_high_priority(!RenderShaderCompile::is_async_possible() || RenderShaderCompile::urgent_requests.get() > 0);
+	_update_async_instances();
 	_update_global_pipeline_data_requirements_from_project();
 	_update_global_pipeline_data_requirements_from_light_storage();
 }
@@ -4753,16 +4759,7 @@ void RenderForwardClustered::GeometryInstanceForwardClustered::_mark_dirty() {
 	}
 
 	//clear surface caches
-	GeometryInstanceSurfaceDataCache *surf = surface_caches;
-
-	while (surf) {
-		GeometryInstanceSurfaceDataCache *next = surf->next;
-		RenderForwardClustered::get_singleton()->geometry_instance_surface_alloc.free(surf);
-		surf = next;
-	}
-
-	surface_caches = nullptr;
-	rt_surface_count = 0;
+	RenderForwardClustered::get_singleton()->_geometry_instance_free_surfaces(this);
 
 	RenderForwardClustered::get_singleton()->geometry_instance_dirty_list.add(&dirty_list_element);
 }
@@ -4972,12 +4969,35 @@ void RenderForwardClustered::_geometry_instance_add_surface(GeometryInstanceForw
 
 	m_src = ginstance->data->material_override.is_valid() ? ginstance->data->material_override : p_material;
 
+	const RSE::ShaderCompileMode compile_mode = _async_get_mode(ginstance);
+	const bool async = compile_mode != RSE::SHADER_COMPILE_MODE_WAIT;
+	const bool async_possible = RenderShaderCompile::is_async_possible();
+
 	SceneShaderForwardClustered::MaterialData *material = nullptr;
 
 	if (m_src.is_valid()) {
-		material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(m_src, RendererRD::MaterialStorage::SHADER_TYPE_3D));
-		if (!material || !material->shader_data->is_valid()) {
-			material = nullptr;
+		bool placeholder = false;
+		if (async) {
+			if (ginstance->async_force_placeholder || !_async_chain_ready(ginstance, m_src)) {
+				placeholder = true;
+			}
+		} else if (async_possible) {
+			// Other instances may skip the wait, so the parameter update of the material may still be queued.
+			_async_wait_chain(m_src);
+		}
+
+		if (placeholder) {
+			if (ginstance->data->dirty_dependencies) {
+				material_storage->material_update_dependency(m_src, &ginstance->data->dependency_tracker);
+			}
+			if (compile_mode == RSE::SHADER_COMPILE_MODE_HIDE) {
+				return;
+			}
+		} else {
+			material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(m_src, RendererRD::MaterialStorage::SHADER_TYPE_3D));
+			if (!material || !material->shader_data->is_valid()) {
+				material = nullptr;
+			}
 		}
 	}
 
@@ -4986,6 +5006,10 @@ void RenderForwardClustered::_geometry_instance_add_surface(GeometryInstanceForw
 			material_storage->material_update_dependency(m_src, &ginstance->data->dependency_tracker);
 		}
 	} else {
+		if (async_possible) {
+			// The placeholder must never lack its uniform set. Only the update is forced here, it does not wait for variant groups that are still compiling.
+			material_storage->material_force_update(scene_shader.default_material);
+		}
 		material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(scene_shader.default_material, RendererRD::MaterialStorage::SHADER_TYPE_3D));
 		m_src = scene_shader.default_material;
 	}
@@ -4997,25 +5021,236 @@ void RenderForwardClustered::_geometry_instance_add_surface(GeometryInstanceForw
 	if (ginstance->data->material_overlay.is_valid()) {
 		m_src = ginstance->data->material_overlay;
 
-		material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(m_src, RendererRD::MaterialStorage::SHADER_TYPE_3D));
-		if (material && material->shader_data->is_valid()) {
+		bool overlay_ready = true;
+		if (async) {
+			overlay_ready = !ginstance->async_force_placeholder && _async_chain_ready(ginstance, m_src);
+		} else if (async_possible) {
+			_async_wait_chain(m_src);
+		}
+
+		if (!overlay_ready) {
 			if (ginstance->data->dirty_dependencies) {
 				material_storage->material_update_dependency(m_src, &ginstance->data->dependency_tracker);
 			}
+		} else {
+			material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(m_src, RendererRD::MaterialStorage::SHADER_TYPE_3D));
+			if (material && material->shader_data->is_valid()) {
+				if (ginstance->data->dirty_dependencies) {
+					material_storage->material_update_dependency(m_src, &ginstance->data->dependency_tracker);
+				}
 
-			_geometry_instance_add_surface_with_material_chain(ginstance, p_surface, material, m_src, p_mesh, false);
+				_geometry_instance_add_surface_with_material_chain(ginstance, p_surface, material, m_src, p_mesh, false);
+			}
 		}
 	}
 }
 
-void RenderForwardClustered::_geometry_instance_update(RenderGeometryInstance *p_geometry_instance) {
+void RenderForwardClustered::_geometry_instance_free_surfaces(GeometryInstanceForwardClustered *p_instance) {
+	GeometryInstanceSurfaceDataCache *surf = p_instance->surface_caches;
+
+	while (surf) {
+		GeometryInstanceSurfaceDataCache *next = surf->next;
+		geometry_instance_surface_alloc.free(surf);
+		surf = next;
+	}
+
+	p_instance->surface_caches = nullptr;
+	p_instance->rt_surface_count = 0;
+}
+
+RSE::ShaderCompileMode RenderForwardClustered::_async_get_mode(const GeometryInstanceForwardClustered *p_instance) const {
+	return RenderShaderCompile::resolve_mode(p_instance->shader_compile_mode);
+}
+
+void RenderForwardClustered::_update_async_mode_from_project() {
+	if (GLOBAL_GET_CACHED(bool, "rendering/shader_compiler/async_compile/enabled")) {
+		RenderShaderCompile::enabled.set();
+	} else {
+		RenderShaderCompile::enabled.clear();
+	}
+	const bool editor = Engine::get_singleton()->is_editor_hint();
+	const int setting = GLOBAL_GET_CACHED(int, editor ? "rendering/shader_compiler/async_compile/editor_mode" : "rendering/shader_compiler/async_compile/mode");
+	int &seen = editor ? async_mode_editor_setting_seen : async_mode_setting_seen;
+	if (setting != seen) {
+		seen = setting;
+		// The setting counts from 0 (Wait), the enum has "default" in front.
+		RenderShaderCompile::default_mode.set(CLAMP(setting, 0, 2) + RSE::SHADER_COMPILE_MODE_WAIT);
+	}
+}
+
+void RenderForwardClustered::_async_set_state(GeometryInstanceForwardClustered *p_instance, GeometryInstanceForwardClustered::AsyncState p_state) {
+	if (p_instance->async_state == p_state) {
+		return;
+	}
+	const bool was_pending = p_instance->async_state != GeometryInstanceForwardClustered::ASYNC_NONE;
+	const bool is_pending = p_state != GeometryInstanceForwardClustered::ASYNC_NONE;
+	p_instance->async_state = p_state;
+	if (is_pending && !was_pending) {
+		geometry_instance_async_list.add(&p_instance->async_element);
+		RenderShaderCompile::pending_instances.increment();
+	} else if (!is_pending && was_pending) {
+		geometry_instance_async_list.remove(&p_instance->async_element);
+		RenderShaderCompile::pending_instances.decrement();
+	}
+}
+
+// Walks the material and its next passes. Returns false (and remembers the materials) when one of them still compiles.
+bool RenderForwardClustered::_async_chain_ready(GeometryInstanceForwardClustered *p_instance, RID p_material) {
+	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
+	bool ready = true;
+	RID current = p_material;
+	for (int depth = 0; current.is_valid() && depth < 32; depth++) {
+		SceneShaderForwardClustered::MaterialData *material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(current, RendererRD::MaterialStorage::SHADER_TYPE_3D));
+		if (!material || !material->shader_data) {
+			break;
+		}
+		if (!material->shader_data->is_ready() || material_storage->material_has_pending_update(current)) {
+			p_instance->async_blocked_materials.push_back(current);
+			ready = false;
+		} else {
+			p_instance->async_used_materials.push_back(current);
+		}
+		current = material->next_pass;
+	}
+	return ready;
+}
+
+// Used by instances that wait: finishes everything the material still has queued.
+void RenderForwardClustered::_async_wait_chain(RID p_material) {
+	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
+	RID current = p_material;
+	for (int depth = 0; current.is_valid() && depth < 32; depth++) {
+		SceneShaderForwardClustered::MaterialData *material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(current, RendererRD::MaterialStorage::SHADER_TYPE_3D));
+		if (!material || !material->shader_data) {
+			break;
+		}
+		if (material->shader_data->is_valid()) {
+			material_storage->material_force_update(current);
+		}
+		current = material->next_pass;
+	}
+}
+
+// Called after the surfaces of an instance were built. Decides whether the real surfaces may be shown.
+bool RenderForwardClustered::_async_default_shader_ready() const {
+	// Placeholders and elements of other instances draw with the default shader, which must have all of its enabled variants.
+	SceneShaderForwardClustered::MaterialData *material = static_cast<SceneShaderForwardClustered::MaterialData *>(RendererRD::MaterialStorage::get_singleton()->material_get_data(scene_shader.default_material, RendererRD::MaterialStorage::SHADER_TYPE_3D));
+	return !material || !material->shader_data || material->shader_data->is_ready();
+}
+
+void RenderForwardClustered::_geometry_instance_async_finish(GeometryInstanceForwardClustered *p_instance, const GlobalSurfaceData &p_surface_data_before) {
+	if (_async_get_mode(p_instance) == RSE::SHADER_COMPILE_MODE_WAIT) {
+		_async_set_state(p_instance, GeometryInstanceForwardClustered::ASYNC_NONE);
+		p_instance->async_warm = false;
+		return;
+	}
+
+	if (!p_instance->async_blocked_materials.is_empty()) {
+		// The placeholder (or nothing) is shown until the materials are ready, see _update_async_instances().
+		// Surfaces whose own materials are ready wait as well, so that the whole instance switches at once.
+		if (!p_instance->async_force_placeholder) {
+			_geometry_instance_free_surfaces(p_instance);
+			p_instance->async_force_placeholder = true;
+			_geometry_instance_build_surfaces(p_instance);
+		}
+		global_surface_data = p_surface_data_before;
+		_async_set_state(p_instance, GeometryInstanceForwardClustered::ASYNC_WAIT_SHADER);
+		p_instance->async_warm = false;
+		return;
+	}
+
+	// The real surfaces were built. If they need the advanced shader variants, start compiling them in the background now,
+	// instead of stalling when the surfaces become visible.
+	const bool needs_advanced_group = global_surface_data.sss_used && !p_surface_data_before.sss_used;
+	if (needs_advanced_group) {
+		scene_shader.enable_advanced_shader_group();
+	}
+
+	// Every shader is ready. Ask for the pipelines the real surfaces need and keep the placeholder until they exist.
+	bool pipelines_pending = false;
+	for (GeometryInstanceSurfaceDataCache *surf = p_instance->surface_caches; surf; surf = surf->next) {
+		if (surf->compilation_dirty_element.in_list()) {
+			_mesh_generate_all_pipelines_for_surface_cache(surf, global_pipeline_data_required);
+			surf->compilation_dirty_element.remove_from_list();
+		}
+		if ((surf->shader && surf->shader->get_pending_ubershader_pipelines() > 0) || (surf->shader_shadow && surf->shader_shadow->get_pending_ubershader_pipelines() > 0)) {
+			pipelines_pending = true;
+		}
+	}
+
+	if (needs_advanced_group && !_async_default_shader_ready()) {
+		pipelines_pending = true;
+	}
+
+	if (pipelines_pending && !p_instance->async_warm) {
+		_geometry_instance_free_surfaces(p_instance);
+		p_instance->async_force_placeholder = true;
+		_geometry_instance_build_surfaces(p_instance);
+		// Surfaces that are not visible yet must not change what the renderer allocates or compiles.
+		global_surface_data = p_surface_data_before;
+		_async_set_state(p_instance, GeometryInstanceForwardClustered::ASYNC_WAIT_PIPELINES);
+		return;
+	}
+
+	p_instance->async_warm = false;
+	_async_set_state(p_instance, GeometryInstanceForwardClustered::ASYNC_NONE);
+}
+
+// Once per frame: finds out which waiting instances can show their real surfaces now.
+void RenderForwardClustered::_update_async_instances() {
+	if (!geometry_instance_async_list.first()) {
+		return;
+	}
+
+	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
+	LocalVector<GeometryInstanceForwardClustered *> to_update;
+
+	for (SelfList<GeometryInstanceForwardClustered> *E = geometry_instance_async_list.first(); E; E = E->next()) {
+		GeometryInstanceForwardClustered *instance = E->self();
+		if (_async_get_mode(instance) == RSE::SHADER_COMPILE_MODE_WAIT) {
+			// The mode was changed, rebuild so the instance waits for what it needs.
+			to_update.push_back(instance);
+			continue;
+		}
+
+		bool done = true;
+		if (instance->async_state == GeometryInstanceForwardClustered::ASYNC_WAIT_SHADER) {
+			for (const RID &rid : instance->async_blocked_materials) {
+				SceneShaderForwardClustered::MaterialData *material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(rid, RendererRD::MaterialStorage::SHADER_TYPE_3D));
+				if (material && material->shader_data && (!material->shader_data->is_ready() || material_storage->material_has_pending_update(rid))) {
+					done = false;
+					break;
+				}
+			}
+		} else {
+			for (const RID &rid : instance->async_used_materials) {
+				SceneShaderForwardClustered::MaterialData *material = static_cast<SceneShaderForwardClustered::MaterialData *>(material_storage->material_get_data(rid, RendererRD::MaterialStorage::SHADER_TYPE_3D));
+				if (material && material->shader_data && material->shader_data->get_pending_ubershader_pipelines() > 0) {
+					done = false;
+					break;
+				}
+			}
+			if (done && !_async_default_shader_ready()) {
+				done = false;
+			}
+			if (done) {
+				instance->async_warm = true;
+			}
+		}
+
+		if (done) {
+			to_update.push_back(instance);
+		}
+	}
+
+	for (GeometryInstanceForwardClustered *instance : to_update) {
+		instance->_mark_dirty();
+	}
+}
+
+void RenderForwardClustered::_geometry_instance_build_surfaces(GeometryInstanceForwardClustered *ginstance) {
 	RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
 	RendererRD::ParticlesStorage *particles_storage = RendererRD::ParticlesStorage::get_singleton();
-	GeometryInstanceForwardClustered *ginstance = static_cast<GeometryInstanceForwardClustered *>(p_geometry_instance);
-
-	if (ginstance->data->dirty_dependencies) {
-		ginstance->data->dependency_tracker.update_begin();
-	}
 
 	//add geometry for drawing
 	switch (ginstance->data->base_type) {
@@ -5093,6 +5328,24 @@ void RenderForwardClustered::_geometry_instance_update(RenderGeometryInstance *p
 		default: {
 		}
 	}
+}
+
+void RenderForwardClustered::_geometry_instance_update(RenderGeometryInstance *p_geometry_instance) {
+	RendererRD::MeshStorage *mesh_storage = RendererRD::MeshStorage::get_singleton();
+	RendererRD::ParticlesStorage *particles_storage = RendererRD::ParticlesStorage::get_singleton();
+	GeometryInstanceForwardClustered *ginstance = static_cast<GeometryInstanceForwardClustered *>(p_geometry_instance);
+
+	if (ginstance->data->dirty_dependencies) {
+		ginstance->data->dependency_tracker.update_begin();
+	}
+
+	ginstance->async_blocked_materials.clear();
+	ginstance->async_used_materials.clear();
+	ginstance->async_force_placeholder = false;
+
+	const GlobalSurfaceData surface_data_before = global_surface_data;
+	_geometry_instance_build_surfaces(ginstance);
+	_geometry_instance_async_finish(ginstance, surface_data_before);
 
 	//Fill push constant
 
@@ -5473,6 +5726,12 @@ void RenderForwardClustered::_mesh_compile_pipelines_for_surface(const SurfacePi
 }
 
 void RenderForwardClustered::_mesh_generate_all_pipelines_for_surface_cache(GeometryInstanceSurfaceDataCache *p_surface_cache, const GlobalPipelineData &p_global) {
+#ifdef DEBUG_ENABLED
+	if (PSOTraceRecorder::is_recording() && p_surface_cache->shader && p_surface_cache->surface) {
+		RendererRD::MeshStorage *recorded_mesh_storage = RendererRD::MeshStorage::get_singleton();
+		PSOTraceRecorder::get_singleton()->record_surface(p_surface_cache->shader->code, recorded_mesh_storage->mesh_surface_get_format(p_surface_cache->surface), recorded_mesh_storage->mesh_surface_get_primitive(p_surface_cache->surface));
+	}
+#endif
 	bool uses_alpha_pass = (p_surface_cache->flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_ALPHA) != 0;
 	float multiplied_fade_alpha = p_surface_cache->owner->force_alpha * p_surface_cache->owner->parent_fade_alpha;
 	bool uses_fade = (multiplied_fade_alpha < FADE_ALPHA_PASS_THRESHOLD) || p_surface_cache->owner->fade_near || p_surface_cache->owner->fade_far;
@@ -5704,6 +5963,7 @@ void RenderForwardClustered::geometry_instance_free(RenderGeometryInstance *p_ge
 		geometry_instance_lightmap_sh.free(ginstance->lightmap_sh);
 	}
 	ginstance->_free_procedural_state();
+	_async_set_state(ginstance, GeometryInstanceForwardClustered::ASYNC_NONE);
 	GeometryInstanceSurfaceDataCache *surf = ginstance->surface_caches;
 	while (surf) {
 		GeometryInstanceSurfaceDataCache *next = surf->next;
@@ -5852,6 +6112,7 @@ RenderForwardClustered::RenderForwardClustered() {
 		sdf_proxy_buffer = RD::get_singleton()->storage_buffer_create(zeros.size(), zeros);
 	}
 	preserve_front_facing_when_mirrored = GLOBAL_GET("rendering/shading/overrides/preserve_front_facing_when_mirrored");
+	_update_async_mode_from_project();
 
 	/* SCENE SHADER */
 

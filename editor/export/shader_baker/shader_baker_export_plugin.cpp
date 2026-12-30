@@ -33,6 +33,8 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/os/os.h"
 #include "core/string/string_builder.h"
 #include "core/version.h"
@@ -83,8 +85,41 @@ void ShaderBakerExportPlugin::_cleanup_container_format() {
 	}
 }
 
+bool ShaderBakerExportPlugin::_should_leave_out_optional_groups() {
+	bool leave_out = GLOBAL_GET("rendering/shader_compiler/shader_baker/leave_out_rare_variants");
+
+	// Godot-Noa: recorded traces (see PSOTrace) say which optional groups the game really turned on. If at least one trace
+	// can be read, they decide: the optional group is baked only when a trace used it.
+	PackedStringArray traces = GLOBAL_GET("rendering/shader_compiler/shader_baker/pso_traces");
+	bool any_trace_read = false;
+	bool any_trace_used_optional = false;
+	for (const String &path : traces) {
+		Ref<FileAccess> f = FileAccess::open(path, FileAccess::READ);
+		if (f.is_null()) {
+			WARN_PRINT(vformat("Shader baker: can't read the trace file '%s'.", path));
+			continue;
+		}
+		Variant parsed = JSON::parse_string(f->get_as_text());
+		if (parsed.get_type() != Variant::DICTIONARY) {
+			WARN_PRINT(vformat("Shader baker: '%s' is not a trace file.", path));
+			continue;
+		}
+		Dictionary trace = parsed;
+		any_trace_read = true;
+		Array groups = trace.get("groups", Array());
+		if (groups.has("advanced")) {
+			any_trace_used_optional = true;
+		}
+	}
+	if (any_trace_read) {
+		leave_out = !any_trace_used_optional;
+	}
+	return leave_out;
+}
+
 String ShaderBakerExportPlugin::_get_shader_cache_directory() const {
-	return get_export_base_path().path_join("shader_baker").path_join(shader_cache_platform_name).path_join(shader_container_driver);
+	// Godot-Noa: a separate folder when rare variants are left out, so the cache of a full export is not added back by mistake.
+	return get_export_base_path().path_join(leave_out_optional_groups ? "shader_baker_lean" : "shader_baker").path_join(shader_cache_platform_name).path_join(shader_container_driver);
 }
 
 String ShaderBakerDependencies::shader_fingerprint(const String &p_path) {
@@ -221,6 +256,7 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
 		return false;
 	}
 
+	leave_out_optional_groups = _should_leave_out_optional_groups();
 	shader_cache_platform_name = p_platform->get_os_name();
 	shader_cache_renderer_name = RendererSceneRenderRD::get_singleton()->get_name();
 	tasks_processed = 0;
@@ -237,6 +273,13 @@ bool ShaderBakerExportPlugin::_begin_customize_resources(const Ref<EditorExportP
 	to_hash.append(shader_container_driver);
 	to_hash.append("[Renderer]");
 	to_hash.append(shader_cache_renderer_name);
+	// Godot-Noa: the dependency fingerprint of a file only lists the shader groups that were baked for it. Groups that were
+	// left out are not recorded, so a cached file could not tell that a group is missing. The decision (setting plus recorded
+	// traces) therefore must be part of the configuration hash: it selects the export cache folder (see get_export_base_path())
+	// and with it every cached file and the shader cache folder, so a lean bake is never reused for a full export or the other way round.
+	to_hash.append("[LeaveOutOptionalGroups]");
+	to_hash.append(bool(GLOBAL_GET("rendering/shader_compiler/shader_baker/leave_out_rare_variants")) ? "setting:1" : "setting:0");
+	to_hash.append(leave_out_optional_groups ? "effective:1" : "effective:0");
 	customization_configuration_hash = to_hash.as_string().hash64();
 
 	BitField<RenderingShaderLibrary::FeatureBits> renderer_features = {};
@@ -519,8 +562,10 @@ void ShaderBakerExportPlugin::_customize_shader_version(ShaderRD *p_shader, RID 
 	group_items.resize(group_count);
 
 	RBSet<uint32_t> groups_to_compile;
+	// Godot-Noa: groups only some games need can be left out. The game compiles them itself if it ever needs them.
+	const bool leave_out_optional = leave_out_optional_groups;
 	for (int64_t i = 0; i < group_count; i++) {
-		if (!p_shader->is_group_enabled(i)) {
+		if (!p_shader->is_group_enabled(i) || (leave_out_optional && p_shader->is_group_optional(i))) {
 			continue;
 		}
 

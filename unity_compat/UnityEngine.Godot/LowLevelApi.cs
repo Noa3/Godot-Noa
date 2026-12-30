@@ -102,8 +102,8 @@ namespace UnityEngine
     {
         public static bool enabled = true;
         public static Color color = new Color(1, 1, 1, 1);
-        public static void Label(Rect position, string text) { }
-        public static bool Button(Rect position, string text) => false;
+        public static void Label(Rect position, string text) { UnityStub.NoOp("IMGUI (GUI.*)"); }
+        public static bool Button(Rect position, string text) { UnityStub.NoOp("IMGUI (GUI.*)"); return false; }
         public static void Box(Rect position, string text) { }
         public static string TextField(Rect position, string text) => text;
         public static void Label(Rect position, GUIContent content) { }
@@ -159,8 +159,8 @@ namespace UnityEngine
 
     public static class GUILayout
     {
-        public static void Label(string text, params object[] options) { }
-        public static bool Button(string text, params object[] options) => false;
+        public static void Label(string text, params object[] options) { UnityStub.NoOp("IMGUI (GUILayout.*)"); }
+        public static bool Button(string text, params object[] options) { UnityStub.NoOp("IMGUI (GUILayout.*)"); return false; }
         public static string TextField(string text, params object[] options) => text;
         public static void BeginArea(Rect screenRect) { }
         public static void EndArea() { }

@@ -25,15 +25,51 @@ namespace UnityEngine
 
         // Adds a behaviour without running Awake (the scene loader runs Awake/OnEnable in Unity's order).
         internal static IEnumerable<MonoBehaviour> AllBehaviours() => behaviours.ToArray();
-        internal static void AddBehaviour(MonoBehaviour mb) { mb.Bind(); behaviours.Add(mb); }
+        internal static void AddBehaviour(MonoBehaviour mb) { mb.Bind(); UnityTrace.ScriptBound(mb); behaviours.Add(mb); }
 
         internal static void RegisterBehaviour(MonoBehaviour mb)
         {
             mb.Bind();
+            UnityTrace.ScriptBound(mb);
             behaviours.Add(mb);
             mb.RunAwake();
         }
-        internal static void UnregisterBehaviour(MonoBehaviour mb) { behaviours.Remove(mb); mb.RunDestroy(); }
+        // Set once the game is shutting down: the tree is being freed, so no user code runs from node exits any more.
+        internal static bool Quitting;
+        static bool quitRan;
+        // OnApplicationFocus(hasFocus) and OnApplicationPause(!hasFocus) for every behaviour.
+        internal static void NotifyFocus(bool hasFocus)
+        {
+            foreach (var b in behaviours.ToArray()) if (!b.NodeGone) { b.SendMessageInternal("OnApplicationFocus", hasFocus); b.SendMessageInternal("OnApplicationPause", !hasFocus); }
+        }
+        internal static void UnregisterBehaviour(MonoBehaviour mb)
+        {
+            behaviours.Remove(mb);
+            if (Quitting) return; // the quit sequence already ran OnDisable / OnDestroy with every object alive
+            mb.RunDestroy();
+        }
+
+        // Unity's quit order, run once while all objects are still alive: OnApplicationQuit on every behaviour,
+        // Application.quitting, then OnDisable and OnDestroy. After that nothing calls into scripts.
+        internal static void RunQuit()
+        {
+            if (quitRan) return;
+            quitRan = true;
+            Quitting = true;
+            try
+            {
+                var all = behaviours.ToArray();
+                foreach (var b in all) if (!b.NodeGone) b.SendMessageInternal("OnApplicationQuit", null);
+                Application.RaiseQuitting();
+                foreach (var b in all) b.RunDestroy();
+            }
+            catch (Exception e) { Debug.LogError("Quit sequence: " + e); }
+            PlayerPrefs.FlushIfDirty();
+            behaviours.Clear();
+            delayed.Clear();
+            pendingAdds.Clear();
+            AdditiveRoots.Clear();
+        }
         // Behaviours of objects that were freed without a TreeExited call (the scene was replaced) are dropped here.
         static void PurgeGone()
         {
@@ -105,6 +141,8 @@ namespace UnityEngine
                     PurgeGone();
                     SyncTime(delta);
                     Input.InternalTick((float)delta);
+                    UnityMouseMessages.Tick();
+                    UnitySpriteMasks.Tick();
                     UnityEngine.InputSystem.InputSystemRuntime.Tick();
                     // A pending object can be freed before the scene exists (scene changes while loading in a row).
                     pendingAdds.RemoveAll(p => !Godot.GodotObject.IsInstanceValid(p));
@@ -148,9 +186,14 @@ namespace UnityEngine
                 if (Math.Abs(Godot.Engine.TimeScale - want) > 1e-6) Godot.Engine.TimeScale = want;
                 Time.InternalBeginFrame(raw);
             }
+            public override void _ExitTree()
+            {
+                // The tree is closing (Application.Quit or the last window): run the quit order while the objects still exist.
+                if (!Late) { RunQuit(); UnityScripts.Unhook(); }
+            }
             public override void _Notification(int what)
             {
-                if (what == (int)Godot.Node.NotificationWMCloseRequest) PlayerPrefs.FlushIfDirty();
+                if (what == (int)Godot.Node.NotificationWMCloseRequest) { PlayerPrefs.FlushIfDirty(); if (!Late) RunQuit(); }
                 if (what == (int)Godot.Node.NotificationApplicationFocusIn) Application.RaiseFocus(true);
                 else if (what == (int)Godot.Node.NotificationApplicationFocusOut) Application.RaiseFocus(false);
             }

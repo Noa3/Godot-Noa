@@ -107,6 +107,58 @@ Unknown until someone builds it: whether a minimal profile compiles for Android 
 Java class wrapper or the JavaScript bridge may reference classes that a profile disables). Run it and report
 errors; `check_slim_build.py` only covers the Linux editor/template build so far.
 
+## Template Size (Web presets)
+
+The Web preset has the option `Godot Noa > Template Size`: **Auto**, **Full** or **Slim**.
+
+- **Full** is the stock template, as before. Presets saved before the option existed are Full.
+- **Slim** builds a template for this project during the export, the same way as the desktop option "Slim Template"
+  (`GodotNoaSlimTemplate`, same cache folder `godot_noa_slim` in the editor cache, same engine source path setting or
+  `GODOT_NOA_SOURCE`). The build takes minutes (about 6 on 4 cores here, with a warm object cache) and shows a progress
+  box with a cancel button; it starts because you started the export, and the result is kept for the next export. It needs
+  the engine source, Python with SCons, and Emscripten: start the editor from a shell where `emsdk_env.sh` was sourced.
+  Without them the export stops and says what is missing.
+- **Auto** (default for new presets) uses a slim template if one for the current project and preset is already in the
+  cache, and otherwise the stock template with a one-line hint in the export log. It never builds and never downloads.
+  Without source or Emscripten it says so in the same way and exports with the stock template.
+
+C# projects always use the stock template (the scan cannot read C#). So do projects that export with WebGPU (experimental): Auto uses the full WebGPU template with a hint, Slim stops with a message, and a slim WebGL template (its manifest says `webgpu: false`) is refused for such a project even as a custom template. The editor builds with `lto=none`, no GDExtension
+unless the preset has Extensions Support, and threads as the preset says. It leaves out classes, modules and build options
+that the scan finds unused; the extra parts that `build_slim_template.py` drops by reading the project files (jpg, mbedtls,
+gltf, tinyexr, advanced GUI) are not dropped by the editor, so a template from the editor is a few percent bigger than one
+from the script (measured here: 18.0 MB against 16.1 MB of wasm for the same 2D project, 35.4 MB for the stock template).
+Every slim template, from the editor or from the script, has the manifest below, and the export checks it. A cached
+template without a manifest is not used.
+
+## Slim web templates carry a manifest, and the export checks it
+
+A slim template is built for one project. If another project, or the same project after a change, uses an engine class
+that the template left out, the page fails in the browser, long after the export. Two real cases from the measurements:
+a template built from a project without scenes failed with "No loader found for resource .scn" (`PackedScene` missing),
+one built from another project with "Identifier JSON not declared".
+
+Every slim web template zip therefore holds `godotn_template.json`, written by `build_slim_template.py` right after the
+build: engine version, thread and extension support, the classes the profile disabled, the build options turned off, the
+classes of the modules that SCons left out (SCons writes them to `bin/godotn_left_out_modules.json`), and the parts the
+tool dropped on its own rules (jpg, mbedtls, gltf, tinyexr, advanced GUI, fallback text server) with the class names that
+would keep each of them.
+
+When the editor exports a Web preset it reads the manifest of the template it is going to use (the stock templates have
+none and are not checked). It scans the project the way the build did and compares. If something does not fit, the export
+stops before any file is written, with the names:
+
+    The slim template "godot.web.template_release.wasm32.nothreads.zip" does not fit this project:
+    - Engine classes that the project uses but the template does not have: JSON, PackedScene, ...
+    - Engine features that the project needs but the template has turned off: 3D (disable_3d).
+    - JPEG decoder (module jpg): art/hero.jpg may need it.
+    Export with a full template, or build the slim template again for this project.
+
+What is checked: engine version, Thread Support and Extensions Support against the preset, the classes, the build options,
+each dropped part (same rules as `slim_parts_scan.py`, ported to C++; the checks read scripts, scenes, resources and the file
+list), a complex script when the template has the fallback text server (translation files are read for characters, not for
+language codes), C# code and GDExtensions (a slim template is refused for them). What is not known stays unknown: text,
+classes and files the game gets at run time.
+
 ## Fallback text server (smaller web and Android templates)
 
 The advanced text server (ICU, HarfBuzz, Graphite, Brotli) is a big part of the engine that a 2D game without right-to-left

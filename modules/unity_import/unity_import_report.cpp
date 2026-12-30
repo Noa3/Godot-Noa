@@ -194,6 +194,64 @@ bool UnityImportReport::is_summary_only() {
 	return ProjectSettings::get_singleton() && ProjectSettings::get_singleton()->has_setting("unity_import/report/summary_only") && bool(GLOBAL_GET("unity_import/report/summary_only"));
 }
 
+// Summary mode lists no file names: words that look like a file name become <file>, sizes like 2048x1024 become <size>, so lines
+// that differ only in the file merge into one.
+static String _unmark(const String &p_text, bool p_summary_only) {
+	String out;
+	bool inside = false;
+	for (int i = 0; i < p_text.length(); i++) {
+		const char32_t c = p_text[i];
+		if (c == 0x2063) {
+			inside = true;
+			if (p_summary_only) {
+				out += "<name>";
+			}
+		} else if (c == 0x2064) {
+			inside = false;
+		} else if (!inside || !p_summary_only) {
+			out += c;
+		}
+	}
+	return out;
+}
+
+String UnityImportReport::unmark(const String &p_text) {
+	return _unmark(p_text, false);
+}
+
+static String _scrub_names(const String &p_key) {
+	static const char *extensions[] = { "png", "jpg", "jpeg", "tga", "psd", "bmp", "exr", "hdr", "tif", "tiff", "gif", "prefab", "unity", "mat", "asset", "anim", "controller", "overridecontroller", "cs", "shader", "cginc", "fbx", "obj", "blend", "ogg", "wav", "mp3", "ttf", "otf", "meta", "mask", "physicmaterial2d", "physicmaterial", "flare", "cubemap", "spriteatlas", "playable", "signal", "uxml", "uss", "tss", "json", "txt", "xml" };
+	Vector<String> words = p_key.split(" ");
+	for (int i = 0; i < words.size(); i++) {
+		String w = words[i];
+		String tail;
+		while (w.length() > 1 && (w.ends_with(":") || w.ends_with(",") || w.ends_with(";") || w.ends_with(")") || w.ends_with("'") || w.ends_with("\""))) {
+			tail = w.right(1) + tail;
+			w = w.left(w.length() - 1);
+		}
+		const int dot = w.rfind(".");
+		if (dot > 0 && dot < w.length() - 1) {
+			const String ext = w.substr(dot + 1).to_lower();
+			for (const char *e : extensions) {
+				if (ext == e) {
+					words.write[i] = "<file>" + tail;
+					break;
+				}
+			}
+			continue;
+		}
+		if (w.length() >= 6 && w.is_valid_int()) {
+			words.write[i] = "<id>" + tail;
+			continue;
+		}
+		const int x = w.find("x");
+		if (x > 0 && x < w.length() - 1 && w.substr(0, x).is_valid_int() && w.substr(x + 1).is_valid_int()) {
+			words.write[i] = "<size>" + tail;
+		}
+	}
+	return String(" ").join(words);
+}
+
 String UnityImportReport::build_markdown(bool p_summary_only) {
 	MutexLock lock(mutex);
 	load_if_needed();
@@ -207,7 +265,7 @@ String UnityImportReport::build_markdown(bool p_summary_only) {
 	HashMap<String, Total> totals;
 	for (const KeyValue<String, HashMap<String, int>> &f : per_file) {
 		for (const KeyValue<String, int> &kv : f.value) {
-			Total &t = totals[kv.key];
+			Total &t = totals[p_summary_only ? _scrub_names(_unmark(kv.key, true)) : _unmark(kv.key, false)];
 			t.count += kv.value;
 			t.files++;
 			if (t.examples.size() < 5) {

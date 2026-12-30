@@ -161,7 +161,7 @@ namespace UnityEngine
         // True for nodes that stand for a Unity GameObject (not for a sprite, collision shape or script host child).
         internal static bool IsGameObjectNode(Godot.Node n)
         {
-            if (n is UnityBehaviourHost) return false;
+            if (n is UnityBehaviourHost || n is Godot.VisibleOnScreenNotifier3D) return false;
             if (n is Godot.Node3D) return true;
             return (n is Godot.Node2D || n is Godot.Control || n is Godot.CanvasLayer) && n.HasMeta("unity_go");
         }

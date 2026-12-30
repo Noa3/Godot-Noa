@@ -16,7 +16,7 @@ namespace UnityEngine
         public int shortNameHash => Animator.StringToHash(stateName ?? "");
         public int fullPathHash => shortNameHash;
         public bool loop { get; internal set; }
-        public bool IsName(string name) => stateName == name;
+        public bool IsName(string name) => stateName == name || (name != null && stateName != null && name.EndsWith("." + stateName));
         public bool IsTag(string tag) => false;
     }
 
@@ -27,6 +27,12 @@ namespace UnityEngine
             string current = null;
             var pb = Playback();
             if (pb != null) current = pb.GetCurrentNode();
+            // A state that was renamed on import (sub machine prefix, "Start"/"End", duplicate) reports its Unity name.
+            if (current != null && Tree != null && Tree.HasMeta("unity_state_names"))
+            {
+                var names = (Godot.Collections.Dictionary)Tree.GetMeta("unity_state_names");
+                if (names.ContainsKey(current)) current = (string)names[current];
+            }
             return new AnimatorStateInfo { stateName = current, speed = 1f, normalizedTime = pb != null ? (float)(pb.GetCurrentPlayPosition() / Math.Max(0.0001, pb.GetCurrentLength())) : 0f, length = pb != null ? (float)pb.GetCurrentLength() : 0f };
         }
         public AnimatorStateInfo GetNextAnimatorStateInfo(int layerIndex) => default;

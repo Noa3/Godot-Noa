@@ -65,6 +65,7 @@ private:
 	Vector<uint32_t> variant_to_group;
 	HashMap<int, LocalVector<int>> group_to_variant_map;
 	Vector<bool> group_enabled;
+	Vector<bool> group_optional; // Godot-Noa: groups the shader baker can leave out because most games never use them.
 
 	Vector<RD::PipelineImmutableSampler> immutable_samplers;
 	Vector<uint64_t> dynamic_buffers;
@@ -157,6 +158,8 @@ private:
 	static bool shader_cache_save_compressed_zstd;
 	static bool shader_cache_save_debug;
 	bool shader_cache_user_dir_valid = false;
+	bool compile_high_priority = true;
+	RID priority_version;
 	bool shader_cache_res_dir_valid = false;
 
 	enum StageType {
@@ -234,6 +237,14 @@ public:
 	}
 
 	bool version_is_valid(RID p_version);
+	// Never blocks. True once every enabled group of the version has finished compiling (successfully or not), so version_is_valid() will not stall.
+	bool version_is_ready(RID p_version);
+	// Shader compilation tasks normally run with high priority because the renderer waits for them. When nothing waits
+	// (asynchronous shader compilation) they can run in the background and leave worker threads free for the game.
+	void set_compile_high_priority(bool p_high_priority) { compile_high_priority = p_high_priority; }
+	bool is_compile_high_priority() const { return compile_high_priority; }
+	// This version always compiles with high priority, as the renderer needs it right away (e.g. the default material).
+	void set_priority_version(RID p_version) { priority_version = p_version; }
 	bool version_is_group_compiled(RID p_version, int p_group);
 
 	bool version_free(RID p_version);
@@ -247,6 +258,9 @@ public:
 	// Enable/disable groups for things that might be enabled at run time.
 	void enable_group(int p_group);
 	bool is_group_enabled(int p_group) const;
+	// Godot-Noa: marks a group that only some games need (for example variants for TAA motion vectors or lightmaps).
+	void set_group_optional(int p_group, bool p_optional);
+	bool is_group_optional(int p_group) const;
 	int64_t get_group_count() const;
 	const LocalVector<int> &get_group_to_variants(int p_group) const;
 

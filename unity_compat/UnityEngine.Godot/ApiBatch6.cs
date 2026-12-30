@@ -69,6 +69,7 @@ namespace UnityEngine.Rendering
     // Recorded rendering commands. The engine's renderer is not driven by them: they are accepted and ignored.
     public class CommandBuffer : IDisposable
     {
+        public CommandBuffer() { UnityStub.NoOp("CommandBuffer"); }
         public string name { get; set; } = "";
         public int sizeInBytes => 0;
         public void Clear() { }

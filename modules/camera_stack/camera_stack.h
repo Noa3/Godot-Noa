@@ -33,6 +33,7 @@
 #include "camera_overlay.h"
 
 #include "core/object/object_id.h"
+#include "core/variant/dictionary.h"
 #include "core/variant/typed_array.h"
 #include "scene/main/node.h"
 #include "scene/resources/environment.h"
@@ -61,6 +62,9 @@ private:
 		bool is_3d = false;
 		Ref<Environment> derived_environment;
 		ObjectID derived_from;
+		bool derived_base_lighting = true;
+		bool shares_world_2d = false;
+		bool suspended = false; // Kept (with the canvases handed to it) but not drawn: the base camera is not current, or the camera is hidden.
 		Vector<ObjectID> layers; // CanvasLayers handed to the overlay viewport.
 	};
 
@@ -82,6 +86,7 @@ private:
 	Node *_get_base_camera() const;
 	int _effective_layer() const;
 	bool _base_is_3d() const;
+	bool _base_camera_is_current() const;
 
 	void _queue_rebuild();
 	void _rebuild();
@@ -94,7 +99,7 @@ private:
 	void _apply_base_mask();
 	void _restore_base_mask();
 	void _overlay_changed();
-	Ref<Environment> _derive_environment(const Ref<Environment> &p_base) const;
+	Ref<Environment> _derive_environment(const Ref<Environment> &p_base, bool p_base_lighting) const;
 
 protected:
 	void _notification(int p_what);
@@ -109,6 +114,11 @@ public:
 
 	void set_base_canvas_cull_mask(uint32_t p_mask);
 	uint32_t get_base_canvas_cull_mask() const { return base_canvas_cull_mask; }
+
+	void apply_culling_masks(int64_t p_base_mask, const PackedInt64Array &p_overlay_masks);
+	Dictionary get_debug_info() const;
+	Array get_subtree_report(Node *p_root, int p_overlay_index, int p_max_nodes = 200) const;
+	Dictionary get_overlay_image_stats(int p_index, const String &p_save_path = String()) const;
 
 	void set_auto_layer(bool p_auto);
 	bool is_auto_layer() const { return auto_layer; }

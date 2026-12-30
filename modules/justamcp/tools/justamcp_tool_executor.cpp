@@ -840,7 +840,7 @@ Dictionary JustAMCPToolExecutor::execute_tool_inner(const String &p_tool_name, c
 	if (!tool_found) {
 		Dictionary err;
 		err["code"] = -32601;
-		err["message"] = "Tool not found or disabled: " + p_tool_name;
+		err["message"] = "Tool not found or disabled: " + p_tool_name + ". A tool that is switched off is turned on with the setting blazium/justamcp/tools/<category>/<tool name> (editor setting, or project setting when the editor runs headless); an MCP client cannot change it.";
 		result["ok"] = false;
 		result["error"] = err;
 		return result;
@@ -854,7 +854,7 @@ Dictionary JustAMCPToolExecutor::execute_tool_inner(const String &p_tool_name, c
 	if (!allow_disabled_dispatch && !JustAMCPToolDispatcher::is_tool_enabled(full_name, listed_category)) {
 		Dictionary err;
 		err["code"] = -32601;
-		err["message"] = "Tool is disabled: " + p_tool_name;
+		err["message"] = "Tool is disabled: " + p_tool_name + ". Turn it on with the setting blazium/justamcp/tools/" + listed_category + "/" + full_name + " (editor setting, or project setting when the editor runs headless); an MCP client cannot change it.";
 		result["ok"] = false;
 		result["error"] = err;
 		return result;

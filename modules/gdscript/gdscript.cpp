@@ -2220,7 +2220,7 @@ void GDScriptLanguage::init() {
 	LocalVector<StringName> class_list;
 	ClassDB::get_class_list(class_list);
 	for (const StringName &class_name : class_list) {
-		if (globals.has(class_name) || !GDScriptAnalyzer::class_exists(class_name)) {
+		if (globals.has(class_name) || !GDScriptAnalyzer::native_class_exists(class_name)) {
 			continue;
 		}
 		Ref<GDScriptNativeClass> nc = memnew(GDScriptNativeClass(class_name));

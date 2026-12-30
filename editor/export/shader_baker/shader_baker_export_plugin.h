@@ -74,6 +74,7 @@ protected:
 
 	String shader_cache_platform_name;
 	String shader_cache_renderer_name;
+	bool leave_out_optional_groups = false; // Godot-Noa: decided once per export, see _should_leave_out_optional_groups().
 	String shader_cache_export_path;
 	ShaderBakerDependencies dependencies;
 	HashMap<String, String> dependency_hashes;
@@ -96,6 +97,7 @@ protected:
 	virtual bool _initialize_container_format(const Ref<EditorExportPlatform> &p_platform, const Ref<EditorExportPreset> &p_preset);
 	virtual void _cleanup_container_format();
 	virtual bool _initialize_cache_directory();
+	static bool _should_leave_out_optional_groups();
 	void _clear_bake();
 	virtual void _export_end() override;
 	String _get_shader_cache_directory() const;

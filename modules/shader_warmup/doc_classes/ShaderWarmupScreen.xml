@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ShaderWarmupScreen" inherits="Control" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A ready-made loading screen that runs a [ShaderWarmup] and then opens the next scene.
+	</brief_description>
+	<description>
+		[ShaderWarmupScreen] shows a dark background, a title, a progress bar and the file that is being prepared. When the warm-up is done it opens [member next_scene]. The next scene is read ahead together with the rest, so it usually opens without waiting.
+		Make a scene with this node as its root, set it as the main scene of the project and fill in [member warm_up_paths] and [member next_scene].
+		To change the look, build your own scene with a [ShaderWarmup] node and connect its signals. The nodes of this screen are created at run time and do not appear in the scene tree of the editor.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_warmup" qualifiers="const">
+			<return type="ShaderWarmup" />
+			<description>
+				Returns the [ShaderWarmup] node that does the work, or [code]null[/code] before the screen is ready.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="next_scene" type="String" setter="set_next_scene" getter="get_next_scene" default="&quot;&quot;">
+			The scene to open when the warm-up is done.
+		</member>
+		<member name="preload_paths" type="PackedStringArray" setter="set_preload_paths" getter="get_preload_paths" default="PackedStringArray()">
+			Files to read ahead without drawing them. See [member ShaderWarmup.preload_paths].
+		</member>
+		<member name="title" type="String" setter="set_title" getter="get_title" default="&quot;&quot;">
+			The text above the progress bar. Empty uses a translated default.
+		</member>
+		<member name="warm_up_paths" type="PackedStringArray" setter="set_warm_up_paths" getter="get_warm_up_paths" default="PackedStringArray()">
+			Scenes and resources to compile and draw once. See [member ShaderWarmup.warm_up_paths].
+		</member>
+	</members>
+</class>

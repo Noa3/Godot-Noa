@@ -33,11 +33,11 @@
 #ifdef TOOLS_ENABLED
 
 #include "../editor/project_checker.h"
-#include "../editor/project_checker_fork_classes.h"
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
+#include "core/object/fork_classes.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -63,10 +63,10 @@ static Vector<ProjectChecker::Finding> _findings(const Vector<ProjectChecker::Fi
 
 TEST_CASE("[ProjectChecker][ClassNames] the list of GodotN classes is sorted and has no duplicates") {
 	String previous;
-	for (int i = 0; ProjectCheckerForkClasses::ENTRIES[i].name; i++) {
-		const String name = ProjectCheckerForkClasses::ENTRIES[i].name;
+	for (int i = 0; i < ForkClasses::COUNT; i++) {
+		const String name = ForkClasses::ENTRIES[i].name;
 		CHECK_MESSAGE(previous < name, vformat("'%s' must come after '%s'.", name, previous));
-		CHECK(!String(ProjectCheckerForkClasses::ENTRIES[i].module).is_empty());
+		CHECK(!String(ForkClasses::ENTRIES[i].module).is_empty());
 		previous = name;
 	}
 	CHECK(!previous.is_empty());
@@ -108,7 +108,7 @@ TEST_CASE("[ProjectChecker][ClassNames] script classes and autoloads named like 
 	CHECK(top[0].severity == ProjectChecker::SEVERITY_WARNING);
 	CHECK(top[0].line == 3);
 	CHECK(top[0].title.contains("Timeline"));
-	CHECK(top[0].explanation.contains("hides a native class"));
+	CHECK(top[0].explanation.contains("SHADOWED_FORK_CLASS"));
 	CHECK(top[0].explanation.contains("GameTimeline")); // The suggested new name.
 	CHECK(top[0].explanation.contains("module timeline"));
 
@@ -125,7 +125,7 @@ TEST_CASE("[ProjectChecker][ClassNames] script classes and autoloads named like 
 	REQUIRE(member.size() == 2);
 	CHECK(member[0].line == 3);
 	CHECK(member[0].title.contains("Timeline"));
-	CHECK(member[0].explanation.contains("shadows a native class"));
+	CHECK(member[0].explanation.contains("means your member"));
 	CHECK(member[1].line == 4);
 	CHECK(member[1].title.contains("SaveSystem"));
 

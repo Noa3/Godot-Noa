@@ -31,6 +31,15 @@ namespace UnityEngine
             Schedule();
         }
 
+        internal static void Unhook()
+        {
+            if (!hooked) return;
+            hooked = false;
+            var tree = UnityRuntime.Tree;
+            if (tree != null && Godot.GodotObject.IsInstanceValid(tree)) tree.NodeAdded -= OnNodeAdded;
+            pending.Clear();
+        }
+
         static void Collect(Godot.Node n)
         {
             OnNodeAdded(n);
@@ -39,6 +48,7 @@ namespace UnityEngine
 
         static void OnNodeAdded(Godot.Node n)
         {
+            if (n.HasMeta("unity_sprite_mask") || n.HasMeta("unity_mask_interaction")) UnitySpriteMasks.Register(n);
             if (n.HasMeta("unity_ui") || n.HasMeta("unity_canvas_scaler") || (n is Godot.Control && n.HasMeta("unity_components"))) UnityUI.Wire(n);
             if (!n.HasMeta("unity_components") || n.HasMeta("_unity_scripts_done")) return;
             n.SetMeta("_unity_scripts_done", true);
@@ -154,16 +164,18 @@ namespace UnityEngine
                 }
                 return UnityAssets.Load(path, fieldType, d);
             }
-            if (owner == null) return null;
+            if (owner == null) { if (UnityTrace.Refs) UnityTrace.Log($"reference to {d["path"]} as {fieldType.Name} not resolved: no owner node"); return null; }
             var target = owner.GetNodeOrNull((string)d["path"]);
             var go = GameObject.FromNode(target);
-            if (go == null) return null;
+            if (go == null) { if (UnityTrace.Refs) UnityTrace.Log($"reference from {owner.GetPath()} to {d["path"]} as {fieldType.Name} not resolved: " + (target == null ? "node not found" : "node is no game object")); return null; }
             if (fieldType == typeof(GameObject) || fieldType == typeof(Object)) return go;
             long id = d.ContainsKey("id") ? (long)d["id"] : 0;
             if (id != 0)
                 foreach (var c in go.AllComponents())
                     if (c is MonoBehaviour mb && mb.scriptId == id && fieldType.IsInstanceOfType(c)) return c;
-            return go.GetComponentOfType(fieldType);
+            var found = go.GetComponentOfType(fieldType);
+            if (found == null && UnityTrace.Refs) UnityTrace.Log($"reference from {owner.GetPath()} to {target.GetPath()} as {fieldType.Name} not resolved: no such component there (node class {target.GetClass()})");
+            return found;
         }
     }
 }

@@ -32,6 +32,7 @@
 
 #ifdef GLES3_ENABLED
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/templates/sort_array.h"
 #include "drivers/gles3/effects/copy_effects.h"
@@ -3450,6 +3451,9 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 	}
 
 	bool should_request_redraw = false;
+	GLES3::SceneShaderData *async_checked_shader = nullptr;
+	bool async_checked_ready = true;
+	bool async_placeholder_ready = false;
 	if constexpr (p_pass_mode != PASS_MODE_DEPTH && p_pass_mode != PASS_MODE_MOTION_VECTORS) {
 		// Don't count elements during depth pre-pass or motion vector pass to match the RD renderers.
 		if (p_render_data->render_info) {
@@ -3549,6 +3553,43 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 
 		if (!mesh_surface) {
 			continue;
+		}
+
+		// Shaders that are still compiling in the background (see RSE::ShaderCompileMode).
+		if (unlikely(SceneShaderGLES3::is_async_compile_enabled())) {
+			const RSE::ShaderCompileMode compile_mode = RenderShaderCompile::resolve_mode(inst->shader_compile_mode);
+			if (compile_mode != RSE::SHADER_COMPILE_MODE_WAIT) {
+				if (shader != async_checked_shader) {
+					async_checked_shader = shader;
+					async_checked_ready = material_storage->shaders.scene_shader.version_is_ready(shader->version);
+				}
+				if (!async_checked_ready) {
+					bool use_placeholder = false;
+					if (compile_mode == RSE::SHADER_COMPILE_MODE_PLACEHOLDER) {
+						GLES3::SceneShaderData *placeholder_shader = default_material_data_ptr->shader_data;
+						if (!async_placeholder_ready) {
+							// The default shader is small and every placeholder needs it, so it is worth a short wait.
+							material_storage->shaders.scene_shader.version_wait_ready(placeholder_shader->version);
+							async_placeholder_ready = true;
+						}
+						if (placeholder_shader != shader) {
+							material_data = default_material_data_ptr;
+							shader = placeholder_shader;
+							use_placeholder = true;
+						} else {
+							// This surface already uses the default shader, which was just waited for. Never leave it out.
+							async_checked_ready = true;
+						}
+					}
+					if (!async_checked_ready) {
+						async_hidden_surfaces++;
+						should_request_redraw = true; // Come back when the shader is done.
+						if (!use_placeholder) {
+							continue;
+						}
+					}
+				}
+			}
 		}
 
 		//request a redraw if one of the shaders uses TIME
@@ -4894,6 +4935,41 @@ bool RasterizerSceneGLES3::free(RID p_rid) {
 
 void RasterizerSceneGLES3::update() {
 	_update_dirty_skys();
+
+	_update_async_mode_from_project();
+	// Surfaces that were left out in the last frame are what loading screens wait for.
+	RenderShaderCompile::pending_instances.set(async_hidden_surfaces);
+	async_hidden_surfaces = 0;
+	SceneShaderGLES3::begin_async_frame();
+}
+
+void RasterizerSceneGLES3::_update_async_mode_from_project() {
+	const bool editor = Engine::get_singleton()->is_editor_hint();
+	const bool enabled = GLOBAL_GET_CACHED(bool, "rendering/shader_compiler/async_compile/enabled");
+	if (enabled) {
+		RenderShaderCompile::enabled.set();
+	} else {
+		RenderShaderCompile::enabled.clear();
+	}
+	const int setting = GLOBAL_GET_CACHED(int, editor ? "rendering/shader_compiler/async_compile/editor_mode" : "rendering/shader_compiler/async_compile/mode");
+	int &seen = editor ? async_mode_editor_setting_seen : async_mode_setting_seen;
+	if (setting != seen) {
+		seen = setting;
+		// The setting counts from 0 (Wait), the enum has "default" in front.
+		RenderShaderCompile::default_mode.set(CLAMP(setting, 0, 2) + RSE::SHADER_COMPILE_MODE_WAIT);
+	}
+	// Without the master switch shaders are compiled one after the other, as the engine always did.
+	SceneShaderGLES3::set_parallel_compile_enabled(enabled);
+	// Shaders are only compiled in the background when someone can do without them for a while (and the driver supports it).
+	SceneShaderGLES3::set_async_compile_enabled(RenderShaderCompile::is_async_possible());
+}
+
+BitField<RSE::RenderingNotReadyReason> RasterizerSceneGLES3::get_not_ready_reasons() {
+	BitField<RSE::RenderingNotReadyReason> ret = 0;
+	if (RenderShaderCompile::pending_instances.get() > 0) {
+		ret.set_flag(RSE::RENDERING_NOT_READY_SHADER_COMPILATION);
+	}
+	return ret;
 }
 
 void RasterizerSceneGLES3::sdfgi_set_debug_probe_select(const Vector3 &p_position, const Vector3 &p_dir) {
@@ -4916,6 +4992,9 @@ void RasterizerSceneGLES3::material_set_use_debanding(bool p_enable) {
 
 RasterizerSceneGLES3::RasterizerSceneGLES3() {
 	singleton = this;
+
+	// Read now, so that a mode a script sets before the first frame is not overwritten by the (unchanged) setting.
+	_update_async_mode_from_project();
 
 	GLES3::MaterialStorage *material_storage = GLES3::MaterialStorage::get_singleton();
 	GLES3::Config *config = GLES3::Config::get_singleton();

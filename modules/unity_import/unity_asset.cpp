@@ -95,7 +95,7 @@ Dictionary UnityAsset::sprite_data(const String &p_texture_path, int64_t p_file_
 		return out;
 	}
 	// A sprite sheet without the referenced sprite: the reference falls back to the whole texture.
-	UnityImportReport::count("warning:sprite id " + itos(p_file_id) + " is not in the sprite sheet " + p_texture_path.get_file() + " (" + itos(sprites.size()) + " sprites listed), the whole texture is used");
+	UnityImportReport::count("warning:sprite id " + itos(p_file_id) + " is not in the sprite sheet " + UnityImportReport::mark(p_texture_path.get_file()) + " (" + itos(sprites.size()) + " sprites listed), the whole texture is used");
 	return out;
 }
 
@@ -156,7 +156,7 @@ Error UnityAsset::read(const String &p_path, Dictionary &r_asset) {
 		if (doc.data.size() > 0) {
 			last = doc.data.get_key_at_index(doc.data.size() - 1);
 		}
-		UnityImportReport::count("warning:asset " + p_path.get_file() + ": " + itos(doc.unparsed_lines) + " lines were not read (after field '" + last + "')");
+		UnityImportReport::count("warning:asset " + UnityImportReport::mark(p_path.get_file()) + ": " + itos(doc.unparsed_lines) + " lines were not read (after field '" + last + "')");
 	}
 	r_asset["type"] = doc.type_name;
 	r_asset["class_id"] = doc.class_id;

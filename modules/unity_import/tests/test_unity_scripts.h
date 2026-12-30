@@ -286,6 +286,96 @@ TEST_CASE("[SceneTree][UnityScripts] A component added to a prefab instance can 
 	UnityProject::test_paths.clear();
 }
 
+TEST_CASE("[SceneTree][UnityScripts] A prefab instance removes the prefab's UI document and adds another one that a field points to") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_swap_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Stats.cs";
+	UnityProject::test_paths["pppp"] = "user://unity_swap_test/Stats.prefab";
+	UnityProject::test_paths["cccc"] = "user://unity_swap_test/menu.uxml";
+	UnityProject::test_paths["dddd"] = "user://unity_swap_test/other.uxml";
+	TestUnity2D::write_text("user://unity_swap_test/menu.uxml", "<ui:UXML xmlns:ui=\"UnityEngine.UIElements\"><ui:Button name=\"start\" text=\"Start\"/></ui:UXML>");
+	TestUnity2D::write_text("user://unity_swap_test/other.uxml", "<ui:UXML xmlns:ui=\"UnityEngine.UIElements\"><ui:Label name=\"stat\" text=\"Stat\"/></ui:UXML>");
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_swap_test/Stats.prefab",
+			header + TestUnity2D::go_doc(100, "StatsPrefab", "  - component: {fileID: 400}\n  - component: {fileID: 1140}\n  - component: {fileID: 1150}\n") +
+					TestUnity2D::transform_doc(400, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!114 &1140\nMonoBehaviour:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  UIDocument_Stats: {fileID: 0}\n"
+					"--- !u!1931382934 &1150\nPanelRenderer:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  serializedVersion: 1\n  m_PanelSettings: {fileID: 0}\n  sourceAsset: {fileID: 9197481963319205126, guid: cccc, type: 3}\n");
+	TestUnity2D::write_text("user://unity_swap_test/Scene.unity",
+			header +
+					"--- !u!1001 &1000\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n"
+					"    - target: {fileID: 1140, guid: pppp, type: 3}\n      propertyPath: UIDocument_Stats\n      value: \n      objectReference: {fileID: 1202}\n"
+					"    - target: {fileID: 100, guid: pppp, type: 3}\n      propertyPath: m_Name\n      value: Stats\n      objectReference: {fileID: 0}\n"
+					"    m_RemovedComponents:\n    - {fileID: 1150, guid: pppp, type: 3}\n    m_RemovedGameObjects: []\n    m_AddedGameObjects: []\n    m_AddedComponents:\n"
+					"    - targetCorrespondingSourceObject: {fileID: 100, guid: pppp, type: 3}\n      insertIndex: -1\n      addedObject: {fileID: 1202}\n"
+					"  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n"
+					"--- !u!1 &1201 stripped\nGameObject:\n  m_CorrespondingSourceObject: {fileID: 100, guid: pppp, type: 3}\n  m_PrefabInstance: {fileID: 1000}\n  m_PrefabAsset: {fileID: 0}\n"
+					"--- !u!1931382934 &1202\nPanelRenderer:\n  m_PrefabInstance: {fileID: 0}\n  m_GameObject: {fileID: 1201}\n  m_Enabled: 1\n  serializedVersion: 1\n  m_PanelSettings: {fileID: 0}\n  sourceAsset: {fileID: 9197481963319205126, guid: dddd, type: 3}\n"
+					"--- !u!1660057539 &9223372036854775807\nSceneRoots:\n  m_Roots:\n  - {fileID: 1000}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_swap_test/Scene.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *inst = root->find_child("Stats", true, false);
+	REQUIRE(inst != nullptr);
+	int documents = 0;
+	for (int i = 0; i < inst->get_child_count(); i++) {
+		documents += inst->get_child(i)->get_class() == "UIDocument" ? 1 : 0;
+	}
+	CHECK_MESSAGE(documents == 1, "The removed document is gone, the added one is there.");
+	Array infos = inst->get_meta("unity_components");
+	REQUIRE(infos.size() == 1);
+	Dictionary doc = Dictionary(Dictionary(infos[0])["fields"])["UIDocument_Stats"];
+	CHECK(String(doc["__ref"]) == "scene");
+	CHECK(int64_t(doc["id"]) == 1202);
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
+TEST_CASE("[SceneTree][UnityScripts] The same swap of UI documents on a prefab whose root is a RectTransform") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_swap2_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Stats.cs";
+	UnityProject::test_paths["pppp"] = "user://unity_swap2_test/Stats.prefab";
+	UnityProject::test_paths["cccc"] = "user://unity_swap2_test/menu.uxml";
+	UnityProject::test_paths["dddd"] = "user://unity_swap2_test/other.uxml";
+	TestUnity2D::write_text("user://unity_swap2_test/menu.uxml", "<ui:UXML xmlns:ui=\"UnityEngine.UIElements\"><ui:Button name=\"start\" text=\"Start\"/></ui:UXML>");
+	TestUnity2D::write_text("user://unity_swap2_test/other.uxml", "<ui:UXML xmlns:ui=\"UnityEngine.UIElements\"><ui:Label name=\"stat\" text=\"Stat\"/></ui:UXML>");
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_swap2_test/Stats.prefab",
+			header + TestUnity2D::go_doc(100, "StatsPrefab", "  - component: {fileID: 400}\n  - component: {fileID: 1140}\n  - component: {fileID: 1150}\n") +
+					String("--- !u!224 &400\nRectTransform:\n  m_GameObject: {fileID: 100}\n  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}\n  m_LocalPosition: {x: 0, y: 0, z: 0}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: 0}\n  m_Children: []\n  m_AnchorMin: {x: 0, y: 0}\n  m_AnchorMax: {x: 1, y: 1}\n  m_AnchoredPosition: {x: 0, y: 0}\n  m_SizeDelta: {x: 0, y: 0}\n  m_Pivot: {x: 0.5, y: 0.5}\n") +
+					"--- !u!114 &1140\nMonoBehaviour:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n  UIDocument_Stats: {fileID: 0}\n"
+					"--- !u!1931382934 &1150\nPanelRenderer:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  serializedVersion: 1\n  m_PanelSettings: {fileID: 0}\n  sourceAsset: {fileID: 9197481963319205126, guid: cccc, type: 3}\n");
+	TestUnity2D::write_text("user://unity_swap2_test/Scene.unity",
+			header +
+					"--- !u!1001 &1000\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n"
+					"    - target: {fileID: 1140, guid: pppp, type: 3}\n      propertyPath: UIDocument_Stats\n      value: \n      objectReference: {fileID: 1202}\n"
+					"    - target: {fileID: 100, guid: pppp, type: 3}\n      propertyPath: m_Name\n      value: Stats\n      objectReference: {fileID: 0}\n"
+					"    m_RemovedComponents:\n    - {fileID: 1150, guid: pppp, type: 3}\n    m_RemovedGameObjects: []\n    m_AddedGameObjects: []\n    m_AddedComponents:\n"
+					"    - targetCorrespondingSourceObject: {fileID: 100, guid: pppp, type: 3}\n      insertIndex: -1\n      addedObject: {fileID: 1202}\n"
+					"  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n"
+					"--- !u!1 &1201 stripped\nGameObject:\n  m_CorrespondingSourceObject: {fileID: 100, guid: pppp, type: 3}\n  m_PrefabInstance: {fileID: 1000}\n  m_PrefabAsset: {fileID: 0}\n"
+					"--- !u!1931382934 &1202\nPanelRenderer:\n  m_PrefabInstance: {fileID: 0}\n  m_GameObject: {fileID: 1201}\n  m_Enabled: 1\n  serializedVersion: 1\n  m_PanelSettings: {fileID: 0}\n  sourceAsset: {fileID: 9197481963319205126, guid: dddd, type: 3}\n"
+					"--- !u!1660057539 &9223372036854775807\nSceneRoots:\n  m_Roots:\n  - {fileID: 1000}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_swap2_test/Scene.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *inst = root->find_child("Stats", true, false);
+	REQUIRE(inst != nullptr);
+	int documents = 0;
+	for (int i = 0; i < inst->get_child_count(); i++) {
+		documents += inst->get_child(i)->get_class() == "UIDocument" ? 1 : 0;
+	}
+	CHECK_MESSAGE(documents == 1, "The removed document is gone, the added one is there.");
+	Array infos = inst->get_meta("unity_components");
+	REQUIRE(infos.size() == 1);
+	Dictionary doc = Dictionary(Dictionary(infos[0])["fields"])["UIDocument_Stats"];
+	CHECK(String(doc["__ref"]) == "scene");
+	CHECK(int64_t(doc["id"]) == 1202);
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
 TEST_CASE("[SceneTree][UnityScripts] A reference to an object a prefab variant inherits from its base resolves") {
 	UnityImportReport::reset_for_tests();
 	DirAccess::make_dir_recursive_absolute("user://unity_variant_test");

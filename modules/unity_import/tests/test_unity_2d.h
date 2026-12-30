@@ -557,6 +557,16 @@ TEST_CASE("[SceneTree][Unity2D] The live Cinemachine camera sets the scene camer
 	REQUIRE(rt != nullptr);
 	CHECK(rt->get_node(rt->get_remote_node()) == cam);
 	CHECK(UnityImportReport::build_markdown(true).contains("Cinemachine live virtual camera"));
+	// The virtual camera is also a class of the compatibility layer, with its follow target as a field, so that scripts and the
+	// run-time follow find it.
+	Node *live = root->find_child("Live", true, false);
+	REQUIRE(live != nullptr);
+	Array infos = live->get_meta("unity_components", Array());
+	REQUIRE(infos.size() == 1);
+	CHECK(String(Dictionary(infos[0])["script"]) == "CinemachineVirtualCamera.cs");
+	Dictionary fields = Dictionary(infos[0])["fields"];
+	CHECK(fields.has("m_Follow"));
+	CHECK(String(Dictionary(fields["m_Follow"])["__ref"]) == "scene");
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 	UnityImportReport::reset_for_tests();

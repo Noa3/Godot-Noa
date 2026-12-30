@@ -275,7 +275,7 @@ TEST_CASE("[SceneTree][UnityUGUI] Scripts of Unity's own packages are named, not
 	UnityImportReport::end_file();
 	REQUIRE(root != nullptr);
 	const String md = UnityImportReport::build_markdown(true);
-	CHECK(md.contains("package script com.unity.cinemachine CinemachineBrain (not converted)"));
+	CHECK(md.contains("package script CinemachineBrain (attached as a class of the compatibility layer)"));
 	CHECK(md.contains("package script com.unity.render-pipelines.universal UniversalAdditionalLightData"));
 	// PlayerInput has a class of the same name in the compatibility layer: it is attached with its serialized fields.
 	CHECK(md.contains("package script PlayerInput (attached as a class of the compatibility layer)"));

@@ -156,7 +156,44 @@ public partial class Main : Node3D
         {
             Check("input: a PlayerInput component of the scene is attached as a compat class", UnityEngine.InputSystem.PlayerInput.allPlayers.Count == 1);
         }
+        else if (f == 22)
+        {
+            // Cinemachine: the live virtual camera moves the orthographic scene camera to its follow target, inside the confiner.
+            var old2d = GetViewport().GetCamera2D(); if (old2d != null) old2d.Enabled = false; // An orthographic Camera3D scene has no Camera2D.
+            cineCam = new Camera3D { Name = "CineCamera", Projection = Camera3D.ProjectionType.Orthogonal, Size = 10f, Current = true };
+            AddChild(cineCam);
+            cineCam.GlobalPosition = new Vector3(0, 0, 10);
+            cineTarget = new UnityEngine.GameObject("CineTarget");
+            cineTarget.transform.position = new UnityEngine.Vector3(2, 1, 0);
+            var vgo = new UnityEngine.GameObject("CineVcam");
+            var vc = vgo.AddComponent<global::Cinemachine.CinemachineVirtualCamera>();
+            vc.Follow = cineTarget.transform;
+            vc.Priority = 20;
+            var bounds = new UnityEngine.GameObject("CineBounds");
+            var cs = new Godot.CollisionShape2D { Shape = new Godot.RectangleShape2D { Size = new Godot.Vector2(10000, 6000) } };
+            bounds.node.AddChild(cs); // 100 x 60 units, centred on the object
+            bounds.transform.position = new UnityEngine.Vector3(0, 0, 0);
+            var conf = vgo.AddComponent<global::Cinemachine.CinemachineConfiner2D>();
+            conf.BoundingShape2D = bounds.AddComponent<UnityEngine.BoxCollider2D>();
+        }
+        else if (f == 26)
+        {
+            // Start offset (0,0) - (2,1) = (-2,-1): the camera is at the target plus the offset it began with.
+            Check("cinemachine: the scene camera sits at the follow target plus its start offset", Mathf.IsEqualApprox(cineCam.GlobalPosition.X, 0f, 0.01f) && Mathf.IsEqualApprox(cineCam.GlobalPosition.Y, 0f, 0.01f));
+            cineTarget.transform.position = new UnityEngine.Vector3(5, 3, 0);
+        }
+        else if (f == 30)
+        {
+            Check("cinemachine: the camera follows the moved target", Mathf.IsEqualApprox(cineCam.GlobalPosition.X, 3f, 0.01f) && Mathf.IsEqualApprox(cineCam.GlobalPosition.Y, 2f, 0.01f));
+            cineTarget.transform.position = new UnityEngine.Vector3(100, 0, 0);
+        }
+        else if (f == 34)
+        {
+            // The view is 10 units high and as wide as the window shows (half width = 5 * aspect): the centre stays that far from x = 50.
+            Check("cinemachine: the confiner keeps the view inside the bounds", cineCam.GlobalPosition.X > 20f && cineCam.GlobalPosition.X < 50f);
+        }
     }
+    Camera3D cineCam; UnityEngine.GameObject cineTarget;
 
     void ExtraPhase()
     {

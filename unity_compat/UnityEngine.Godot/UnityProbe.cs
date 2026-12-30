@@ -21,7 +21,8 @@ namespace UnityEngine
             var sb = new StringBuilder();
             sb.AppendLine($"[unity probe t={Time.realtimeSinceStartup:0.0}s]");
             if (setting.Contains("ui")) Ui(tree.CurrentScene, sb);
-            if (setting.Contains("big")) BigControls(tree, sb);
+            if (setting.Contains("big")) { BigControls(tree, sb); BigCanvasItems(tree, sb); }
+            foreach (var part in setting.Split(',')) if (part.StartsWith("find=")) Find(tree.CurrentScene, part.Substring(5), sb);
             if (setting.Contains("tags")) Tags(tree.CurrentScene, sb);
             if (setting.Contains("cameras")) Cameras(tree.CurrentScene, sb);
             Godot.GD.Print(sb.ToString());
@@ -73,6 +74,40 @@ namespace UnityEngine
             }
         }
 
+        // Visible canvas items that are no Control (sprites, polygons, tile layers...) and cover a large part of the screen.
+        static void BigCanvasItems(Godot.SceneTree tree, StringBuilder sb)
+        {
+            var screen = tree.Root.GetVisibleRect().Size;
+            var canvas = tree.Root.GetCanvasTransform();
+            int shown = 0;
+            foreach (var n in All(tree.CurrentScene))
+            {
+                if (!(n is Godot.CanvasItem ci) || n is Godot.Control || !ci.IsVisibleInTree()) continue;
+                Godot.Rect2? rect = null;
+                if (n is Godot.Sprite2D sp && sp.Texture != null) { var ts = sp.Texture.GetSize() * sp.GlobalScale.Abs(); rect = new Godot.Rect2(sp.GlobalPosition - (sp.Centered ? ts / 2f : Godot.Vector2.Zero), ts); }
+                else if (n is Godot.Polygon2D pg && pg.Polygon.Length > 2) { var xf = pg.GlobalTransform; Godot.Rect2 r = new Godot.Rect2(xf * pg.Polygon[0], Godot.Vector2.Zero); foreach (var pt in pg.Polygon) r = r.Expand(xf * pt); rect = r; }
+                else if (n is Godot.TextureRect) continue;
+                if (rect == null) continue;
+                var on = canvas * rect.Value.Size; // Size in screen pixels.
+                if (Math.Abs(on.X) < screen.X * 0.4f || Math.Abs(on.Y) < screen.Y * 0.25f) continue;
+                sb.AppendLine($"bigitem {n.GetPath()} ({n.GetClass()}) rect={rect} modulate={ci.Modulate.ToHtml()} z={ci.ZIndex} sorting={ci.Get("sorting_layer")}/{ci.Get("order_in_layer")}");
+                if (++shown >= 40) { sb.AppendLine("bigitem: more than 40, list cut"); break; }
+            }
+        }
+
+        static void Find(Godot.Node root, string part, StringBuilder sb)
+        {
+            int shown = 0;
+            foreach (var n in All(root))
+            {
+                if (n.Name.ToString().IndexOf(part, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                string vis = n is Godot.CanvasItem ci ? $"visible={ci.Visible} inTree={ci.IsVisibleInTree()}" : n is Godot.Node3D n3 ? $"visible={n3.Visible}" : "";
+                sb.AppendLine($"find {n.GetPath()} ({n.GetClass()}) {vis} {Chain(n)}");
+                if (++shown >= 30) { sb.AppendLine("find: more than 30, list cut"); break; }
+            }
+            if (shown == 0) sb.AppendLine($"find: no node has \"{part}\" in its name");
+        }
+
         static void Tags(Godot.Node root, StringBuilder sb)
         {
             var tags = new SortedDictionary<string, int[]>();
@@ -90,6 +125,9 @@ namespace UnityEngine
 
         static void Cameras(Godot.Node root, StringBuilder sb)
         {
+            foreach (var b in UnityRuntime.AllBehaviours())
+                if (b is global::Cinemachine.CinemachineVirtualCameraBase v)
+                    sb.AppendLine($"cinemachine {v.gameObject.Node.GetPath()} ({v.GetType().Name}): live={v.IsLive} priority={v.Priority} follow={(v.Follow == null ? "none" : v.Follow.gameObject.Node.GetPath().ToString() + " at " + v.Follow.position)}");
             foreach (var n in All(root))
             {
                 if (n is Godot.Camera3D c3) sb.AppendLine($"camera3d {n.GetPath()}: current={c3.Current} at {c3.GlobalPosition}, {Chain(n)}");

@@ -703,6 +703,15 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 	}
 	c->set_meta("unity_go", true);
 
+	// Nodes that are no 3D objects (the UIDocument of a UI Toolkit component on this object) move over to the control.
+	for (int i = p_src->get_child_count() - 1; i >= 0; i--) {
+		Node *other = p_src->get_child(i);
+		if (!Object::cast_to<Node3D>(other)) {
+			const_cast<Node3D *>(p_src)->remove_child(other);
+			c->add_child(other, true);
+			c->move_child(other, 0);
+		}
+	}
 	for (int i = 0; i < p_src->get_child_count(); i++) {
 		const Node3D *child = Object::cast_to<Node3D>(p_src->get_child(i));
 		if (!child) {

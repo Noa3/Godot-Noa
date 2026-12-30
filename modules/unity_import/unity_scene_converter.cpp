@@ -1266,8 +1266,8 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 					vcam["near"] = UnityYAML::to_float(lens.get("NearClipPlane", 0.3), 0.3);
 					vcam["far"] = UnityYAML::to_float(lens.get("FarClipPlane", 1000.0), 1000.0);
 					r_primary->set_meta("unity_vcam", vcam);
-					UnityImportReport::count("script:package script " + String(known->package) + " " + known_name + " (live camera sets the scene camera; blends, damping and noise are not converted)");
-					continue;
+					UnityImportReport::count("script:package script " + String(known->package) + " " + known_name + " (live camera sets the scene camera and follows its target; blends, damping and noise are not converted)");
+					// Also attached as a class of the compatibility layer (below): its follow target and priority are read at run time.
 				}
 				if (known_name == "Volume") {
 					// Global volumes are applied to the scene's environment at the end (see _apply_volumes).
@@ -1285,7 +1285,7 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 					UnityImportReport::count("script:package script Volume (global volumes are applied to the environment)");
 					continue;
 				}
-				if (known_name != "PlayerInput" && known_name != "OnScreenStick" && known_name != "OnScreenButton") {
+				if (known_name != "PlayerInput" && known_name != "OnScreenStick" && known_name != "OnScreenButton" && known_name != "CinemachineCamera" && known_name != "CinemachineVirtualCamera" && known_name != "CinemachineBrain" && known_name != "CinemachineConfiner2D") {
 					UnityImportReport::count(String("script:package script ") + known->package + " " + known->name + " (not converted)");
 					continue;
 				}

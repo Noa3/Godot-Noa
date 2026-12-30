@@ -31,10 +31,12 @@
 #pragma once
 
 #include "gi_budget.h"
+#include "hardware_tier.h"
 
 #include "core/object/object.h"
 #include "core/templates/hash_map.h"
 #include "core/variant/binder_common.h"
+#include "servers/rendering/gpu_time_fallback.h"
 
 class Environment;
 
@@ -120,9 +122,31 @@ private:
 
 	Level level = LEVEL_CUSTOM;
 	bool started = false;
+
+	// Automatic level (rendering/quality/auto_level): the level follows the hardware, and with step_down on it also
+	// goes down when the frames stay too slow because of the GPU. A script that calls set_level() takes control and
+	// ends both.
+	bool auto_active = false;
+	bool step_down_enabled = false;
+	bool remember_level = true;
+	float target_fps = 60.0f;
+	QualityStepDown step_down;
+	uint64_t step_down_last_ticks = 0;
+	uint64_t step_down_last_compilations = 0;
+	bool step_down_measuring = false;
+	void _set_level(Level p_level);
+	void _update_step_down();
+	String _get_device_key() const;
+	void _save_remembered_level(Level p_level);
+	int _load_remembered_level() const;
+
+	// BBLight time budget without GPU times: judged from the frame time (see GpuTimeFallback).
+	GpuTimeFallback gi_budget_fallback;
+	bool gi_budget_wall_time = false;
 	int sync_countdown = 0;
 	HashMap<ObjectID, EnvironmentState> environments;
 
+	static HardwareTier::Info _get_hardware_info();
 	static Preset _get_preset(Level p_level);
 	static Preset _get_project_preset();
 
@@ -162,6 +186,21 @@ public:
 	String get_level_name(Level p_level) const;
 
 	void sync_environments();
+
+	// The level that fits this device, from its graphics card, memory, renderer and platform. Only a recommendation:
+	// nothing changes unless the project setting rendering/quality/auto_level is on or a script uses the value.
+	Level get_recommended_level() const;
+	Dictionary get_hardware_summary() const;
+
+	// With auto_level on: lower the level when the frames stay below the target frame rate because of the GPU.
+	void set_auto_step_down(bool p_enabled);
+	bool get_auto_step_down() const;
+	void set_target_fps(float p_fps);
+	float get_target_fps() const;
+	// Forgets the level that was saved after a step down and returns to the recommended one (if auto_level is on and
+	// no script took control).
+	void reset_remembered_level();
+	bool is_auto_level_active() const { return auto_active; }
 
 	void set_gi_budget_ms(float p_budget_ms);
 	float get_gi_budget_ms() const;

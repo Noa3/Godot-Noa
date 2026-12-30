@@ -1038,35 +1038,6 @@ void RenderForwardClusteredPT::_update_pt_volumetric_fog(RenderDataRD *p_render_
 	_update_volumetric_fog(rb, p_render_data->environment, p_render_data->scene_data->cam_projection, p_render_data->scene_data->cam_transform, p_render_data->scene_data->prev_cam_transform.affine_inverse(), RID(), p_directional_light_count, false, p_positional_light_count, p_render_data->voxel_gi_count, *p_render_data->fog_volumes, &ray_query_shadows);
 }
 
-void RenderForwardClusteredPT::_age_out_motion_vectors(const RenderDataRD *p_render_data) {
-	if (!p_render_data) {
-		return;
-	}
-	const uint64_t frame = RSG::rasterizer->get_frame_number();
-
-	// Process RT-only instances
-	if (p_render_data->rt_instances) {
-		for (uint32_t i = 0; i < (uint32_t)p_render_data->rt_instances->size(); i++) {
-			GeometryInstanceForwardClustered *inst =
-					static_cast<GeometryInstanceForwardClustered *>((*p_render_data->rt_instances)[i]);
-			if (inst) {
-				inst->age_out_motion(frame);
-			}
-		}
-	}
-
-	// Process raster instances
-	if (p_render_data->instances) {
-		for (uint32_t i = 0; i < (uint32_t)p_render_data->instances->size(); i++) {
-			GeometryInstanceForwardClustered *inst =
-					static_cast<GeometryInstanceForwardClustered *>((*p_render_data->instances)[i]);
-			if (inst) {
-				inst->age_out_motion(frame);
-			}
-		}
-	}
-}
-
 void RenderForwardClusteredPT::_free_rt_viewport_state(RenderSceneBuffersRD *p_render_buffers) {
 	ERR_FAIL_NULL(p_render_buffers);
 	p_render_buffers->clear_context(RB_SCOPE_DLSS_RR);

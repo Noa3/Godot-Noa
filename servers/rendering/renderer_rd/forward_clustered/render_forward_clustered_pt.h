@@ -68,7 +68,6 @@ class RenderForwardClusteredPT : public RenderForwardClustered {
 	SceneShaderForwardClustered::ShaderData::PipelineKey _rt_capture_pipeline_key(const GeometryInstanceSurfaceDataCache *p_surface_cache, RD::VertexFormatID p_vertex_format) const;
 	bool _preload_rt_capture_pipeline(const GeometryInstanceSurfaceDataCache *p_surface_cache, RTVertexCapture::Mode p_mode);
 	void _update_rt_capture_preloads();
-	void _age_out_motion_vectors(const RenderDataRD *p_render_data);
 	void _update_pt_volumetric_fog(RenderDataRD *p_render_data, RTViewportState *p_rt_state, uint32_t p_directional_light_count, uint32_t p_positional_light_count);
 
 protected:

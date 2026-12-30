@@ -231,6 +231,8 @@
 #endif
 #endif // RD_ENABLED
 
+#include "editor/shader/shader_baker/shader_baker_export_plugin_platform_webgpu.h"
+
 #ifndef PHYSICS_2D_DISABLED
 #include "servers/physics_2d/physics_server_2d.h"
 #endif // PHYSICS_2D_DISABLED
@@ -8997,6 +8999,8 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["application/config/safe_file_writes"] = true;
 	settings["application/run/parallel_scene_loading"] = true;
 	settings["physics/3d/physics_engine"] = PhysicsServer3DManager::JOLT_PHYSICS_NAME;
+	// The engine default is 32 MiB like Godot 4.8; new projects get the 64 MiB that the raised Jolt limits of Godot-Noa need.
+	settings["physics/jolt_physics_3d/limits/temporary_memory_buffer_size"] = 64;
 	settings["rendering/rendering_device/driver.windows"] = "d3d12";
 	settings["rendering/lights_and_shadows/directional_shadow/automatic_splits"] = true;
 	settings["rendering/lights_and_shadows/directional_shadow/narrow_split_blend"] = true;
@@ -10360,6 +10364,10 @@ EditorNode::EditorNode() {
 	shader_baker_export_plugin_platform_metal.instantiate();
 	shader_baker_export_plugin->add_platform(shader_baker_export_plugin_platform_metal);
 #endif
+
+	Ref<ShaderBakerExportPluginPlatformWebGPU> shader_baker_export_plugin_platform_webgpu;
+	shader_baker_export_plugin_platform_webgpu.instantiate();
+	shader_baker_export_plugin->add_platform(shader_baker_export_plugin_platform_webgpu);
 
 	EditorExport::get_singleton()->add_export_plugin(shader_baker_export_plugin);
 #endif // RD_ENABLED

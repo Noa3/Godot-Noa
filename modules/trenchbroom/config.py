@@ -1,4 +1,7 @@
 def can_build(env, platform):
+    # fgd/blazium_fgd_model_point_class.cpp uses GLTFDocument.
+    env.module_add_dependencies("trenchbroom", ["gltf"])
+
     # Mold and gold both fail once this module is linked into the huge GCC sanitizer
     # editor binary. Skip on that CI matrix (same as luau_module).
     if platform == "linuxbsd" and env.get("linker") == "mold":

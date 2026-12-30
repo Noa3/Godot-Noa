@@ -64,8 +64,9 @@ public:
 	// Web: the slim template for the Template Size option, or an empty string when the stock template is to be used.
 	// r_error is set when the export must stop (Slim was chosen and cannot be done). r_hint is a short reason, shown
 	// as information, when Auto or Slim could not use a slim template. Never builds for Auto; a build for Slim starts
-	// only because the export was started, shows progress and can be canceled. C# projects (p_csharp) use the stock template.
-	static String get_web_template(const Ref<EditorExportPreset> &p_preset, bool p_debug, bool p_csharp, String &r_error, String &r_hint);
+	// only because the export was started, shows progress and can be canceled. C# projects (p_csharp) and WebGPU projects
+	// (p_webgpu, experimental renderer) use the stock template; Slim stops with a message for them.
+	static String get_web_template(const Ref<EditorExportPreset> &p_preset, bool p_debug, bool p_csharp, bool p_webgpu, String &r_error, String &r_hint);
 
 	// Scans the project, builds (or reuses a cached) slim template for the preset and returns its path.
 	// On failure returns an empty string and puts the reason in r_error.

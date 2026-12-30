@@ -1,7 +1,7 @@
 # Slim exports: leave unused engine parts out
 
 Godot already supports compiling templates without unused classes and features (build profiles).
-Godot-Noa adds the missing automation.
+GodotN adds the missing automation.
 
 ## Usage
 
@@ -13,7 +13,7 @@ Compilation Configuration > Detect from Project"), (2) compiles an export templa
 with `optimize=size`, (3) prints the template path. Set it as "Custom Template" (release/debug) in the
 export preset, then export as usual.
 
-Extra SCons arguments can be appended, e.g. `lto=full production=yes`.
+Extra SCons arguments can be appended, e.g. `lto=full production=yes`. Web templates are built without LTO by default (`lto=auto` means none on the web): measured, thin is larger and full saves nothing after gzip or brotli.
 
 ## What gets left out
 
@@ -35,7 +35,7 @@ Tick "Godot Noa > Slim Template" in the export preset. On export the editor scan
 the slim template with SCons (first time: 10 to 40 minutes, the editor is blocked meanwhile) and caches it
 by profile/platform/arch/version in the editor cache folder. A manually set Custom Template wins.
 
-Needs on the developer machine: the Godot-Noa source (same version as the editor; set editor setting
+Needs on the developer machine: the GodotN source (same version as the editor; set editor setting
 "Export > Godot Noa > Engine Source Path" or env `GODOT_NOA_SOURCE`), Python with SCons, and a C++ toolchain
 (MSVC Build Tools on Windows, g++/clang++ on Linux). Missing parts are reported in the export dialog.
 
@@ -57,7 +57,7 @@ that is missing there only shows up in that combination, so before a release run
 
 ## Modules that switch themselves off
 
-A Godot-Noa module can opt in by adding `can_disable_if_unused()` (returns `True`) to its `config.py`. The project scan writes all classes it found into the build profile (`used_classes`, including `RefCounted` and `Object` classes, because the GDScript scan finds class names), and SCons leaves out an opt-in module when none of the classes in its `get_doc_classes()` is in that list. The developer does not have to think of it.
+A GodotN module can opt in by adding `can_disable_if_unused()` (returns `True`) to its `config.py`. The project scan writes all classes it found into the build profile (`used_classes`, including `RefCounted` and `Object` classes, because the GDScript scan finds class names), and SCons leaves out an opt-in module when none of the classes in its `get_doc_classes()` is in that list. The developer does not have to think of it.
 
 What the scan cannot see, so these keep modules in:
 
@@ -122,7 +122,7 @@ The Web preset has the option `Godot Noa > Template Size`: **Auto**, **Full** or
   cache, and otherwise the stock template with a one-line hint in the export log. It never builds and never downloads.
   Without source or Emscripten it says so in the same way and exports with the stock template.
 
-C# projects always use the stock template (the scan cannot read C#). The editor builds with `lto=none`, no GDExtension
+C# projects always use the stock template (the scan cannot read C#). So do projects that export with WebGPU (experimental): Auto uses the full WebGPU template with a hint, Slim stops with a message, and a slim WebGL template (its manifest says `webgpu: false`) is refused for such a project even as a custom template. The editor builds with `lto=none`, no GDExtension
 unless the preset has Extensions Support, and threads as the preset says. It leaves out classes, modules and build options
 that the scan finds unused; the extra parts that `build_slim_template.py` drops by reading the project files (jpg, mbedtls,
 gltf, tinyexr, advanced GUI) are not dropped by the editor, so a template from the editor is a few percent bigger than one

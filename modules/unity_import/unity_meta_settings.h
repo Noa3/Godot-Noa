@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/math/vector2i.h"
 #include "core/string/ustring.h"
 #include "core/templates/hash_map.h"
 #include "core/variant/variant.h"
@@ -43,6 +44,10 @@ public:
 	static void apply_first_import(const String &p_file, const String &p_importer, HashMap<StringName, Variant> &r_params);
 
 	// Pure mapping functions (also used by the tests). Return a note for every setting without a Godot counterpart.
+	// The largest size Unity makes the texture for the desktop build: the Standalone override when it is switched on, else the default.
+	// Pixel size of the source image of a texture (Unity's sprite rects are in these pixels); (0, 0) when it cannot be read.
+	static Vector2i source_image_size(const String &p_path);
+	static int64_t effective_max_texture_size(const Dictionary &p_importer);
 	static void map_texture(const Dictionary &p_importer, HashMap<StringName, Variant> &r_params, Vector<String> &r_notes);
 	static void map_audio(const Dictionary &p_importer, const String &p_godot_importer, HashMap<StringName, Variant> &r_params, Vector<String> &r_notes);
 	static void map_model(const Dictionary &p_importer, HashMap<StringName, Variant> &r_params, Vector<String> &r_notes);

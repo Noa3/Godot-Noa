@@ -651,6 +651,30 @@ TEST_CASE("[SceneTree][NetLagCompensator] a shot is tested against where the tar
 	memdelete(target);
 }
 
+TEST_CASE("[SceneTree][NetLagCompensator] shot rules: default interval, host shot without a character") {
+	NetClock *clock = memnew(NetClock);
+	SceneTree::get_singleton()->get_root()->add_child(clock);
+	NetLagCompensator *lag = memnew(NetLagCompensator);
+	SceneTree::get_singleton()->get_root()->add_child(lag);
+	CHECK(lag->get_min_shot_interval() == doctest::Approx(0.01));
+	CHECK(lag->get_max_origin_distance() == doctest::Approx(4.0));
+
+	// The host has no registered character and still shoots (max_origin_distance is on).
+	lag->fire(Vector3(0, 0, 0), Vector3(1, 0, 0), 10.0);
+	CHECK(int(lag->get_statistics()["shots"]) == 1);
+	CHECK(int(lag->get_statistics()["rejected"]) == 0);
+	// The next shot in the same instant is faster than the default interval allows.
+	lag->fire(Vector3(0, 0, 0), Vector3(1, 0, 0), 10.0);
+	CHECK(int(lag->get_statistics()["shots"]) == 2);
+	CHECK(int(lag->get_statistics()["rejected"]) == 1);
+	// A remote shot without a sender id is dropped without being counted.
+	lag->call("_net_shot", Vector3(), Vector3(1, 0, 0), 10.0, 0);
+	CHECK(int(lag->get_statistics()["shots"]) == 2);
+
+	memdelete(lag);
+	memdelete(clock);
+}
+
 TEST_CASE("[NetSimulatedPeer] wrap_with_project_settings follows the project settings") {
 	Ref<FakePeer> fake;
 	fake.instantiate();

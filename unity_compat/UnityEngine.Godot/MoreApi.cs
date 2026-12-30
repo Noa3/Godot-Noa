@@ -101,7 +101,44 @@ namespace UnityEngine
                 if (includeInactive || go.activeSelf) list.AddRange(go.GetComponents<T>());
             return list.ToArray();
         }
-        public Component GetComponentInChildren(Type type) => GetComponentOfType(type) as Component ?? transform.Children().Select(c => c.gameObject.GetComponentInChildren(type)).FirstOrDefault(c => c != null);
+        // Non-generic overloads (the type is only known at run time, interfaces included).
+        public Component GetComponentInChildren(Type type, bool includeInactive = false)
+        {
+            if (!includeInactive && !activeInHierarchy) return null;
+            return GetComponentOfType(type) as Component ?? transform.Children().Select(c => c.gameObject.GetComponentInChildren(type, includeInactive)).FirstOrDefault(c => c != null);
+        }
+        public Component[] GetComponentsInChildren(Type type, bool includeInactive = false)
+        {
+            var list = new List<Component>();
+            void Walk(GameObject g)
+            {
+                if (!includeInactive && !g.activeSelf) return;
+                foreach (var c in g.AllComponents()) if (type.IsInstanceOfType(c)) list.Add(c);
+                foreach (var child in g.transform.Children()) Walk(child.gameObject);
+            }
+            Walk(this);
+            return list.ToArray();
+        }
+        public Component GetComponentInParent(Type type, bool includeInactive = false)
+        {
+            for (var g = this; g != null; g = g.transform.parent?.gameObject)
+            {
+                if (!includeInactive && !g.activeSelf) continue;
+                var c = g.GetComponentOfType(type) as Component;
+                if (c != null) return c;
+            }
+            return null;
+        }
+        public Component[] GetComponentsInParent(Type type, bool includeInactive = false)
+        {
+            var list = new List<Component>();
+            for (var g = this; g != null; g = g.transform.parent?.gameObject)
+            {
+                if (!includeInactive && !g.activeSelf) continue;
+                foreach (var c in g.AllComponents()) if (type.IsInstanceOfType(c)) list.Add(c);
+            }
+            return list.ToArray();
+        }
         public Component GetComponent(Type type) => GetComponentOfType(type) as Component;
         public T GetComponentInChildren<T>(bool includeInactive) where T : class
         {
@@ -156,6 +193,10 @@ namespace UnityEngine
         public T[] GetComponentsInChildren<T>(bool includeInactive = false) where T : class => gameObject.GetComponentsInChildren<T>(includeInactive);
         public T[] GetComponentsInParent<T>(bool includeInactive = false) where T : class => gameObject.GetComponentsInParent<T>(includeInactive);
         public Component GetComponent(Type type) => gameObject.GetComponent(type);
+        public Component GetComponentInChildren(Type type, bool includeInactive = false) => gameObject.GetComponentInChildren(type, includeInactive);
+        public Component[] GetComponentsInChildren(Type type, bool includeInactive = false) => gameObject.GetComponentsInChildren(type, includeInactive);
+        public Component GetComponentInParent(Type type, bool includeInactive = false) => gameObject.GetComponentInParent(type, includeInactive);
+        public Component[] GetComponentsInParent(Type type, bool includeInactive = false) => gameObject.GetComponentsInParent(type, includeInactive);
         public T GetComponentInChildren<T>(bool includeInactive) where T : class => gameObject.GetComponentInChildren<T>(includeInactive);
         public void SendMessage(string methodName) => gameObject.SendMessage(methodName);
         public void SendMessage(string methodName, object value) => gameObject.SendMessage(methodName, value);
@@ -212,8 +253,8 @@ namespace UnityEngine
         public static event Func<bool> wantsToQuit;
         public static bool CanStreamedLevelBeLoaded(string name) => UnityEngine.SceneManagement.SceneManager.InBuild(name);
         public static bool CanStreamedLevelBeLoaded(int index) => UnityEngine.SceneManagement.SceneManager.InBuild(index);
-        public static void Quit() { if (wantsToQuit != null) foreach (Func<bool> f in wantsToQuit.GetInvocationList()) if (!f()) return; UnityRuntime.Tree?.Quit(); }
-        public static void Quit(int exitCode) => UnityRuntime.Tree?.Quit(exitCode);
+        public static void Quit() { PlayerPrefs.FlushIfDirty(); if (wantsToQuit != null) foreach (Func<bool> f in wantsToQuit.GetInvocationList()) if (!f()) return; UnityRuntime.Tree?.Quit(); }
+        public static void Quit(int exitCode) { PlayerPrefs.FlushIfDirty(); UnityRuntime.Tree?.Quit(exitCode); }
         public static void OpenURL(string url) => Godot.OS.ShellOpen(url);
         public static int GetBuildTags() => 0;
 
@@ -282,16 +323,27 @@ namespace UnityEngine
                 return cfg;
             }
         }
-        public static void SetInt(string key, int value) => Cfg.SetValue("prefs", key, value);
-        public static void SetFloat(string key, float value) => Cfg.SetValue("prefs", key, value);
-        public static void SetString(string key, string value) => Cfg.SetValue("prefs", key, value);
+        // Unity writes the preferences on its own (at the latest when the application quits); a script that never calls Save must
+        // not lose them. A change is written once at the end of the frame.
+        static bool dirty, pending;
+        static void Touch()
+        {
+            dirty = true;
+            if (pending) return;
+            pending = true;
+            Godot.Callable.From(() => { pending = false; FlushIfDirty(); }).CallDeferred();
+        }
+        internal static void FlushIfDirty() { if (dirty) { dirty = false; Cfg.Save(File); } }
+        public static void SetInt(string key, int value) { Cfg.SetValue("prefs", key, value); Touch(); }
+        public static void SetFloat(string key, float value) { Cfg.SetValue("prefs", key, value); Touch(); }
+        public static void SetString(string key, string value) { Cfg.SetValue("prefs", key, value); Touch(); }
         public static int GetInt(string key, int defaultValue = 0) => Cfg.HasSectionKey("prefs", key) ? (int)Cfg.GetValue("prefs", key).AsInt64() : defaultValue;
         public static float GetFloat(string key, float defaultValue = 0f) => Cfg.HasSectionKey("prefs", key) ? (float)Cfg.GetValue("prefs", key).AsDouble() : defaultValue;
         public static string GetString(string key, string defaultValue = "") => Cfg.HasSectionKey("prefs", key) ? Cfg.GetValue("prefs", key).AsString() : defaultValue;
         public static bool HasKey(string key) => Cfg.HasSectionKey("prefs", key);
-        public static void DeleteKey(string key) { if (Cfg.HasSectionKey("prefs", key)) Cfg.EraseSectionKey("prefs", key); }
-        public static void DeleteAll() => Cfg.Clear();
-        public static void Save() => Cfg.Save(File);
+        public static void DeleteKey(string key) { if (Cfg.HasSectionKey("prefs", key)) { Cfg.EraseSectionKey("prefs", key); Touch(); } }
+        public static void DeleteAll() { Cfg.Clear(); Touch(); }
+        public static void Save() { dirty = false; Cfg.Save(File); }
     }
 
     // ---- Resources, TextAsset, AsyncOperation ----

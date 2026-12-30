@@ -1,30 +1,30 @@
-# Compatibility: Echtzeit-Reflexions-Probes blieben schwarz
+# Compatibility: realtime reflection probes stayed black
 
-## Befund
+## Finding
 
-Im Compatibility-Renderer zeigte eine Reflexions-Probe mit `UPDATE_ALWAYS` auf einer Metallfläche gar nichts (schwarz), mit `UPDATE_ONCE` ging sie. Das fiel auf, weil der Boden in `tests/probe_roughness` im PC-Lauf mit Compatibility schwarz blieb.
+In the Compatibility renderer, a reflection probe with `UPDATE_ALWAYS` showed nothing (black) on a metal surface; with `UPDATE_ONCE` it worked. This was noticed because the floor in `tests/probe_roughness` stayed black in a PC run with Compatibility.
 
-Gemessen mit `tests/probe_realtime` (geschlossener Raum aus ungeschatteten Wänden, Probe in der Mitte, raue Metallkugel, Kamera im Raum; die Kugelmitte spiegelt die Wand hinter der Kamera, erst cyan, dann rot):
+Measured with `tests/probe_realtime` (a closed room of unshaded walls, probe in the middle, rough metal sphere, camera in the room; the sphere centre reflects the wall behind the camera, first cyan, then red):
 
-| Compatibility (Software-GL) | erstes Bild (Soll cyan) | nach Wand rot (Soll rot) |
+| Compatibility (software GL) | first frame (expected cyan) | after wall turns red (expected red) |
 |---|---|---|
-| vorher `UPDATE_ALWAYS` | 0,00 / 0,00 / 0,00 FAIL | 0,00 / 0,00 / 0,00 FAIL |
-| vorher `UPDATE_ONCE` | 0,00 / 0,93 / 0,93 ok | 0,93 / 0,00 / 0,00 ok |
-| nachher `UPDATE_ALWAYS` | 0,00 / 0,93 / 0,93 ok | 0,93 / 0,00 / 0,00 ok |
+| before, `UPDATE_ALWAYS` | 0.00 / 0.00 / 0.00 FAIL | 0.00 / 0.00 / 0.00 FAIL |
+| before, `UPDATE_ONCE` | 0.00 / 0.93 / 0.93 ok | 0.93 / 0.00 / 0.00 ok |
+| after, `UPDATE_ALWAYS` | 0.00 / 0.93 / 0.93 ok | 0.93 / 0.00 / 0.00 ok |
 
-Forward+ und Mobile (Software-Vulkan) bestehen den Test schon vorher.
+Forward+ and Mobile (software Vulkan) passed the test before.
 
-## Ursache
+## Cause
 
-`RendererSceneCull::render_probes` rendert bei `UPDATE_ALWAYS` die sechs Seiten und filtert die Rauheitsstufen in demselben Aufruf. Der Szenen-Renderer beendet jedes Render mit `reset_gl_state()` und lässt damit `GL_CULL_FACE` (Rückseiten) eingeschaltet. `CubemapFilter::filter_radiance` zeichnet nur ein Dreieck und setzt selbst keinen Zustand, es lag also direkt nach dem Szenen-Render im Culling und wurde verworfen: die Radiance-Karte blieb leer. Bei `UPDATE_ONCE` laufen die Filter-Schritte in späteren Frames, nachdem anderes Zeichnen den Zustand geändert hat (vermutlich das Canvas, nicht einzeln geprüft); deshalb ging es dort. Beleg: wird der Filter-Schritt von `UPDATE_ALWAYS` auf mehrere Frames verteilt, wird es ebenfalls richtig.
+With `UPDATE_ALWAYS`, `RendererSceneCull::render_probes` renders the six faces and filters the roughness levels in the same call. The scene renderer ends every render with `reset_gl_state()`, which leaves `GL_CULL_FACE` (back faces) enabled. `CubemapFilter::filter_radiance` draws a single triangle and sets no state itself, so right after the scene render it was culled and discarded: the radiance map stayed empty. With `UPDATE_ONCE` the filter steps run in later frames, after other drawing has changed the state (presumably the canvas, not checked individually); that is why it worked there. Evidence: if the filter step of `UPDATE_ALWAYS` is spread over several frames, it also comes out right.
 
-## Korrektur
+## Fix
 
-`filter_radiance` schaltet `GL_CULL_FACE` für den Filter-Durchlauf aus und stellt den vorherigen Zustand wieder her (`drivers/gles3/effects/cubemap_filter.cpp`). Keine Einstellung nötig: vorher zeigte `UPDATE_ALWAYS` in Compatibility nichts.
+`filter_radiance` switches `GL_CULL_FACE` off for the filter pass and restores the previous state (`drivers/gles3/effects/cubemap_filter.cpp`). No setting is needed: before, `UPDATE_ALWAYS` showed nothing in Compatibility.
 
-Mit der Korrektur misst `tests/probe_roughness` in Compatibility (Software-GL) einen Gesamtfehler von 0,0814 (Rauheit 0,3 / 0,6 / 1,0: 0,066 / 0,102 / 0,076); vorher war der Boden schwarz.
+With the fix, `tests/probe_roughness` in Compatibility (software GL) measures a total error of 0.0814 (roughness 0.3 / 0.6 / 1.0: 0.066 / 0.102 / 0.076); before, the floor was black.
 
-## Prüfen
+## Checking
 
 ```
 godot --path tests/probe_realtime --rendering-method gl_compatibility
@@ -32,4 +32,4 @@ godot --path tests/probe_realtime --rendering-method gl_compatibility -- --once
 godot --path tests/probe_realtime --rendering-method forward_plus
 godot --path tests/probe_realtime --rendering-method mobile
 ```
-Jeweils `PROBEMODE done ok` (vorher in Compatibility ohne `--once`: `FAIL`).
+Each prints `PROBEMODE done ok` (before, in Compatibility without `--once`: `FAIL`).

@@ -32,6 +32,7 @@
 
 #include "../unity_2d_converter.h"
 #include "../unity_import_report.h"
+#include "../unity_meta_settings.h"
 #include "../unity_project.h"
 #include "../unity_scene_converter.h"
 
@@ -52,7 +53,9 @@
 #include "scene/2d/physics/rigid_body_2d.h"
 #include "scene/2d/remote_transform_2d.h"
 #include "scene/2d/sprite_2d.h"
+#include "scene/gui/color_rect.h"
 #include "scene/gui/nine_patch_rect.h"
+#include "scene/main/canvas_layer.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/canvas_item_material.h"
 #include "scene/resources/image_texture.h"
@@ -90,6 +93,33 @@ inline String transform_doc(int64_t p_id, int64_t p_go, const String &p_pos, con
 
 inline String go_doc(int64_t p_id, const String &p_name, const String &p_components) {
 	return vformat("--- !u!1 &%d\nGameObject:\n  m_Component:\n%s  m_Layer: 3\n  m_Name: %s\n", p_id, p_components, p_name);
+}
+
+TEST_CASE("[Unity2D] Sprite rects follow a texture shrunk by Maximum Texture Size") {
+	prepare_sprite_sheet();
+	// The source image is twice as big as the imported texture (64x32); Unity's rects are in source pixels.
+	Ref<Image> source = Image::create_empty(128, 64, false, Image::FORMAT_RGBA8);
+	const String shrunk_path = "user://unity2d_test/shrunk.png";
+	source->save_png(ProjectSettings::get_singleton()->globalize_path(shrunk_path));
+	Unity2DConverter::test_textures[shrunk_path] = Unity2DConverter::test_textures[TEX_PATH];
+	Unity2DConverter::test_guid_paths["aaab"] = shrunk_path;
+	write_text(shrunk_path + ".meta",
+			"fileFormatVersion: 2\nguid: aaab\nTextureImporter:\n  spriteMode: 2\n  spritePixelsToUnits: 32\n  maxTextureSize: 4096\n  platformSettings:\n"
+			"  - serializedVersion: 3\n    buildTarget: DefaultTexturePlatform\n    maxTextureSize: 4096\n    overridden: 0\n"
+			"  - serializedVersion: 3\n    buildTarget: Standalone\n    maxTextureSize: 64\n    overridden: 1\n"
+			"  spriteSheet:\n    sprites:\n"
+			"    - serializedVersion: 2\n      name: hero_1\n      rect:\n        serializedVersion: 2\n        x: 32\n        y: 0\n        width: 32\n        height: 16\n"
+			"      alignment: 9\n      pivot: {x: 0.25, y: 0.75}\n      border: {x: 1, y: 2, z: 3, w: 4}\n      internalID: 100\n");
+	Variant ref = UnityYAML::parse_inline("{fileID: 100, guid: aaab, type: 3}");
+	Unity2DConverter::SpriteInfo si = Unity2DConverter::resolve_sprite(ref, nullptr);
+	REQUIRE(si.found);
+	CHECK(si.rect == Rect2i(16, 24, 16, 8));
+	CHECK(si.pixels_per_unit == doctest::Approx(16.0));
+	CHECK(si.border == Vector4i(1, 1, 2, 2));
+	CHECK(UnityMetaSettings::effective_max_texture_size(UnityYAML::parse_map("maxTextureSize: 2048\nplatformSettings:\n- buildTarget: Standalone\n  maxTextureSize: 512\n  overridden: 1\n")) == 512);
+	CHECK(UnityMetaSettings::effective_max_texture_size(UnityYAML::parse_map("maxTextureSize: 2048\nplatformSettings:\n- buildTarget: Standalone\n  maxTextureSize: 512\n  overridden: 0\n")) == 2048);
+	Unity2DConverter::test_textures.clear();
+	UnityImportReport::reset_for_tests();
 }
 
 TEST_CASE("[Unity2D] Sprite sheet entries from the .meta file") {
@@ -228,6 +258,55 @@ TEST_CASE("[SceneTree][Unity2D] Joints become pin, spring and groove joints") {
 	CHECK(groove->get_position().is_equal_approx(Vector2(-100, 0)));
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D] Negative sorting layer ids match the TagManager's unsigned ones, a Sorting Group sets layer and order of its sprites") {
+	prepare_sprite_sheet();
+	Unity2DConverter::test_sorting_layers[2639279857LL] = "Foreground"; // -1655687439 as unsigned 32 bit.
+	write_text("user://unity2d_test/Sorting.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Roof", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_SortingLayerID: -1655687439\n  m_SortingOrder: -1\n" +
+					go_doc(20, "Actor", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 31}\n  - {fileID: 41}") +
+					"--- !u!210 &22\nSortingGroup:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_SortingLayerID: -1655687439\n  m_SortingOrder: 2\n" +
+					go_doc(30, "Body", "  - component: {fileID: 31}\n  - component: {fileID: 32}\n") +
+					transform_doc(31, 30, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 21, "[]") +
+					"--- !u!212 &32\nSpriteRenderer:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_SortingLayerID: 5\n  m_SortingOrder: 9\n" +
+					go_doc(40, "Shadow", "  - component: {fileID: 41}\n  - component: {fileID: 42}\n") +
+					transform_doc(41, 40, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 21, "[]") +
+					"--- !u!212 &42\nSpriteRenderer:\n  m_GameObject: {fileID: 40}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_SortingLayerID: 5\n  m_SortingOrder: 3\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Sorting.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *roof = root->find_child("Roof", true, false);
+	REQUIRE(roof != nullptr);
+	Node *roof_sprite = roof->find_child("Sprite", false, false);
+	REQUIRE(roof_sprite != nullptr);
+	CHECK(String(roof_sprite->get("sorting_layer")) == "Foreground");
+	CHECK(int(roof_sprite->get("order_in_layer")) == -1);
+	Node *body = root->find_child("Body", true, false);
+	REQUIRE(body != nullptr);
+	Node *body_sprite = body->find_child("Sprite", false, false);
+	REQUIRE(body_sprite != nullptr);
+	// The group is one unit: its node carries layer and order, the member sorts inside it by its own order (relative Z).
+	Node *actor = root->find_child("Actor", true, false);
+	REQUIRE(actor != nullptr);
+	CHECK(String(actor->get("sorting_layer")) == "Foreground");
+	CHECK(int(actor->get("order_in_layer")) == 2);
+	CHECK(String(body_sprite->get("sorting_layer")) == "");
+	// Members sort by layer then order: the shadow (order 3) is rank 0, the body (order 9) rank 1.
+	CHECK(int(body_sprite->get("z_index")) == 1);
+	Node *shadow = root->find_child("Shadow", true, false);
+	REQUIRE(shadow != nullptr);
+	Node *shadow_sprite = shadow->find_child("Sprite", false, false);
+	REQUIRE(shadow_sprite != nullptr);
+	CHECK(int(shadow_sprite->get("z_index")) == 0);
+	CHECK(bool(body_sprite->get("z_as_relative")));
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+	Unity2DConverter::test_sorting_layers.clear();
 }
 
 TEST_CASE("[SceneTree][Unity2D] Tilemap becomes a TileMapLayer") {
@@ -572,6 +651,57 @@ TEST_CASE("[SceneTree][Unity2D] The live Cinemachine camera sets the scene camer
 	UnityImportReport::reset_for_tests();
 }
 
+TEST_CASE("[SceneTree][Unity2D] The base camera gives the background, overlay and render texture cameras are not the view") {
+	prepare_sprite_sheet();
+	UnityImportReport::reset_for_tests();
+	const String urp_guid = "a79441f348de89743a2939f4d699eac1";
+	auto camera = [&](int p_go, const String &p_name, int p_flags, const String &p_color, int p_depth, const String &p_extra) {
+		return go_doc(p_go, p_name, "  - component: {fileID: " + itos(p_go + 1) + "}\n  - component: {fileID: " + itos(p_go + 2) + "}\n" + (p_go == 40 ? "  - component: {fileID: 99}\n" : "")) +
+				transform_doc(p_go + 1, p_go, "{x: 0, y: 0, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+				"--- !u!20 &" + itos(p_go + 2) + "\nCamera:\n  m_GameObject: {fileID: " + itos(p_go) + "}\n  m_Enabled: 1\n  m_ClearFlags: " + itos(p_flags) +
+				"\n  m_BackGroundColor: " + p_color + "\n  m_Depth: " + itos(p_depth) + "\n  orthographic: 1\n  orthographic size: 5\n" + p_extra;
+	};
+	const String overlay_data = String("--- !u!114 &99\nMonoBehaviour:\n  m_GameObject: {fileID: 40}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ") + urp_guid + ", type: 3}\n  m_CameraType: 1\n";
+	const String body = String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+			go_doc(10, "Sprite", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+			transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+			"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n" +
+			camera(20, "Overlay First", 3, "{r: 1, g: 1, b: 1, a: 0}", -5, "") + // Different object ids below; this one is made an overlay by 99.
+			camera(40, "Overlay Camera", 3, "{r: 0, g: 1, b: 0, a: 1}", 5, "") + overlay_data +
+			camera(60, "Main Camera", 2, "{r: 0.2, g: 0.4, b: 0.6, a: 0}", 0, "") +
+			camera(80, "Texture Camera", 2, "{r: 1, g: 0, b: 0, a: 1}", -1, "  m_TargetTexture: {fileID: 8400000, guid: bbbb, type: 2}\n");
+	write_text("user://unity2d_test/Backgrounds.unity", body);
+	UnityImportReport::begin_file("res://Backgrounds.unity");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Backgrounds.unity", warnings);
+	UnityImportReport::end_file();
+	REQUIRE(root != nullptr);
+	CHECK(Object::cast_to<Camera2D>(root->find_child("Main Camera", true, false)) != nullptr);
+	// A URP overlay camera is a disabled Camera2D (the camera stack draws it), never the view of the scene.
+	Camera2D *overlay_camera = Object::cast_to<Camera2D>(root->find_child("Overlay Camera", true, false));
+	REQUIRE(overlay_camera != nullptr);
+	CHECK_FALSE(overlay_camera->is_enabled());
+	CHECK(Object::cast_to<Camera2D>(root->find_child("Texture Camera", true, false)) == nullptr);
+	Node *overlay = root->find_child("Overlay Camera", true, false);
+	REQUIRE(overlay != nullptr);
+	CHECK(bool(Dictionary(overlay->get_meta("unity_camera"))["overlay"]));
+	// "Overlay First" has Depth Only clear flags and the lowest depth, "Texture Camera" renders into a texture: neither gives the
+	// background, the base camera does.
+	ColorRect *background = Object::cast_to<ColorRect>(root->find_child("Color", true, false));
+	REQUIRE(background != nullptr);
+	CHECK(background->get_color().is_equal_approx(Color(0.2, 0.4, 0.6, 1)));
+	CanvasLayer *layer = Object::cast_to<CanvasLayer>(background->get_parent());
+	REQUIRE(layer != nullptr);
+	CHECK(layer->get_layer() < 0);
+	// Every object is on its Unity layer (3 here) for the culling masks of cameras.
+	CanvasItem *sprite_item = Object::cast_to<CanvasItem>(root->find_child("Sprite", true, false));
+	REQUIRE(sprite_item != nullptr);
+	CHECK(sprite_item->get_visibility_layer() == (1u << 3));
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+	UnityImportReport::reset_for_tests();
+}
+
 TEST_CASE("[SceneTree][Unity2D] A scene with meshes stays 3D") {
 	UnityImportReport::reset_for_tests();
 	write_text("user://unity2d_test/Mixed.unity",
@@ -601,7 +731,18 @@ TEST_CASE("[Unity2D] Sorting layers of the Unity project become a project settin
 	write_text(dir.path_join("ProjectSettings/ProjectVersion.txt"), "m_EditorVersion: 6000.5.8f1\n");
 	write_text(dir.path_join("ProjectSettings/TagManager.asset"),
 			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!78 &1\nTagManager:\n  m_SortingLayers:\n"
-			"  - name: Default\n    uniqueID: 0\n    locked: 0\n  - name: Background\n    uniqueID: 7\n    locked: 0\n  - name: Foreground\n    uniqueID: 5\n    locked: 0\n");
+			"  - name: Default\n    uniqueID: 0\n    locked: 0\n  - name: Background\n    uniqueID: 7\n    locked: 0\n  - name: Foreground\n    uniqueID: 5\n    locked: 0\n"
+			"  layers:\n  - Default\n  - TransparentFX\n  - Ignore Raycast\n  - \n  - Water\n  - UI\n  - \n  - \n  - Enemies\n  - Player\n");
+	// A collision matrix where layer 0 and layer 1 do not collide (rows are 32 little endian words in hex).
+	String rows;
+	for (int i = 0; i < 32; i++) {
+		const uint32_t v = i == 0 ? 0xFFFFFFFDu : i == 1 ? 0xFFFFFFFEu
+														 : 0xFFFFFFFFu;
+		for (int b = 0; b < 4; b++) {
+			rows += String::num_int64((v >> (8 * b)) & 0xFF, 16).lpad(2, "0");
+		}
+	}
+	write_text(dir.path_join("ProjectSettings/Physics2DSettings.asset"), "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!19 &1\nPhysics2DSettings:\n  m_LayerCollisionMatrix: " + rows + "\n");
 	DirAccess::remove_file_or_error(dir.path_join("project.godot")); // Left over from an earlier run.
 	REQUIRE(UnityProject::prepare_godot_project(dir) == OK);
 	Ref<FileAccess> f = FileAccess::open(dir.path_join("project.godot"), FileAccess::READ);
@@ -609,6 +750,11 @@ TEST_CASE("[Unity2D] Sorting layers of the Unity project become a project settin
 	const String text = f->get_as_text();
 	CHECK(text.contains("[rendering]"));
 	CHECK(text.contains("2d/sorting/layers=PackedStringArray(\"Default\", \"Background\", \"Foreground\")"));
+	// Layer names for LayerMask.NameToLayer and GetMask (index 8 is layer_9), the matrix for run-time layer changes.
+	CHECK(text.contains("[layer_names]"));
+	CHECK(text.contains("2d_physics/layer_9=\"Enemies\""));
+	CHECK(text.contains("3d_physics/layer_10=\"Player\""));
+	CHECK(text.contains("layer_matrix_2d=PackedInt32Array(-3, -2, -1,"));
 }
 
 TEST_CASE("[SceneTree][Unity2D] The 2D layer collision matrix becomes collision masks") {

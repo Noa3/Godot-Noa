@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using Godot;
 
@@ -192,13 +193,211 @@ public partial class Main : Node3D
             // The view is 10 units high and as wide as the window shows (half width = 5 * aspect): the centre stays that far from x = 50.
             Check("cinemachine: the confiner keeps the view inside the bounds", cineCam.GlobalPosition.X > 20f && cineCam.GlobalPosition.X < 50f);
         }
+        else if (f >= 36 && f <= 76) CompositeConfiner(f);
     }
     Camera3D cineCam; UnityEngine.GameObject cineTarget;
+
+    // An object that detaches itself from its scene and persists (SetParent(null) + DontDestroyOnLoad) is found after the scene
+    // it came from was unloaded and other scenes became active.
+    void PersistentObject(int f)
+    {
+        if (f == 42)
+        {
+            var holder = new Node3D { Name = "DM" };
+            holder.SetMeta("unity_components", new Godot.Collections.Array {
+                new Godot.Collections.Dictionary { { "script", "res://Detacher.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+            var packed = new PackedScene(); packed.Pack(holder); holder.Free();
+            ResourceSaver.Save(packed, "user://holder.tscn");
+            ProjectSettings.SetSetting("unity_import/build_scenes", new string[] { "user://globalscene.tscn", "user://holder.tscn" });
+            UnityEngine.SceneManagement.SceneManager.LoadScene("holder", UnityEngine.SceneManagement.LoadSceneMode.Additive);
+        }
+        else if (f == 46)
+        {
+            UnityEngine.SceneManagement.SceneManager.SetActiveScene(UnityEngine.SceneManagement.SceneManager.GetSceneByName("holder"));
+            UnityEngine.SceneManagement.SceneManager.LoadScene("globalscene", UnityEngine.SceneManagement.LoadSceneMode.Additive);
+            UnityEngine.SceneManagement.SceneManager.SetActiveScene(UnityEngine.SceneManagement.SceneManager.GetSceneByName("globalscene"));
+        }
+        else if (f == 50) UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync("holder");
+        else if (f == 52)
+        {
+            // A scene whose one object persists itself: only that object survives the unload, not the rest of the scene.
+            Node3D Go(string name, string script, Node parent, Node owner)
+            {
+                var n = new Node3D { Name = name };
+                n.SetMeta("unity_components", new Godot.Collections.Array {
+                    new Godot.Collections.Dictionary { { "script", "res://" + script + ".cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+                if (parent != null) { parent.AddChild(n); n.Owner = owner; }
+                return n;
+            }
+            var host = Go("Host", "Quiet", null, null);
+            Go("Other", "Quiet", host, host);
+            Go("KeepMe", "Persister", host, host);
+            var packed = new PackedScene(); packed.Pack(host); host.Free();
+            ResourceSaver.Save(packed, "user://host.tscn");
+            ProjectSettings.SetSetting("unity_import/build_scenes", new string[] { "user://globalscene.tscn", "user://holder.tscn", "user://host.tscn" });
+            UnityEngine.SceneManagement.SceneManager.LoadScene("host", UnityEngine.SceneManagement.LoadSceneMode.Additive);
+        }
+        else if (f == 55) UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync("host");
+        else if (f == 62)
+        {
+            // Shaped like a scene full of persistent managers: while the scene lives they stay where they are (no second Awake, found
+            // by type and name from the other scenes); when it goes away they move below the tree root with their names kept.
+            var bulk = new Node3D { Name = "Bulk" };
+            bulk.SetMeta("unity_components", new Godot.Collections.Array {
+                new Godot.Collections.Dictionary { { "script", "res://Quiet.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+            foreach (var n in new[] { "Mgr A", "Twin", "Twin", "Mgr B" })
+            {
+                var c = new Node3D { Name = n };
+                c.SetMeta("unity_components", new Godot.Collections.Array {
+                    new Godot.Collections.Dictionary { { "script", "res://Counter.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+                bulk.AddChild(c, true); c.Owner = bulk;
+            }
+            var packed = new PackedScene(); packed.Pack(bulk); bulk.Free();
+            ResourceSaver.Save(packed, "user://bulk.tscn");
+            ProjectSettings.SetSetting("unity_import/build_scenes", new string[] { "user://globalscene.tscn", "user://holder.tscn", "user://host.tscn", "user://bulk.tscn" });
+            UnityEngine.SceneManagement.SceneManager.LoadScene("bulk", UnityEngine.SceneManagement.LoadSceneMode.Additive);
+        }
+        else if (f == 65)
+        {
+            var all = UnityEngine.Object.FindObjectsOfType<Counter>();
+            var mgr = UnityEngine.GameObject.Find("Mgr B");
+            Check("persist: objects stay in their scene, Awake ran once each, found by type and name",
+                all.Length == 4 && Counter.awakes == 4 && mgr != null && GetTree().Root.GetNodeOrNull("Mgr B") == null);
+            UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync("bulk");
+        }
+        else if (f == 72)
+        {
+            // Layers at run time: names from the project settings, a layer change moves the body's collision layer and mask, and
+            // Physics.IgnoreLayerCollision changes the masks of existing bodies.
+            ProjectSettings.SetSetting("layer_names/3d_physics/layer_9", "Enemies");
+            var body = new RigidBody3D { Name = "LayerBody", CollisionLayer = 1, CollisionMask = 0xFFFFFFFF };
+            body.SetMeta("unity_components", new Godot.Collections.Array {
+                new Godot.Collections.Dictionary { { "script", "res://Quiet.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+            var layerMesh = new MeshInstance3D { Name = "LayerMesh" };
+            AddChild(layerMesh);
+            var layerLabel = new Node2D { Name = "LayerHolder" };
+            var layerSprite = new Sprite2D { Name = "LayerSprite" };
+            layerLabel.AddChild(layerSprite);
+            body.AddChild(layerLabel);
+            AddChild(body);
+            var go = UnityEngine.GameObject.FromNode(body);
+            go.layer = 5;
+            UnityEngine.GameObject.FromNode(layerMesh).layer = 5;
+            Check("layers: a layer change sets the render layers of the object's visuals, 2D parents carry the layers below",
+                layerMesh.Layers == (1u << 5) && layerSprite.VisibilityLayer == (1u << 5) && layerLabel.VisibilityLayer == (1u << 5));
+            bool moved = body.CollisionLayer == (1u << 5) && body.CollisionMask == 0xFFFFFFFF;
+            UnityEngine.Physics.IgnoreLayerCollision(5, 6, true);
+            bool ignored = UnityEngine.Physics.GetIgnoreLayerCollision(5, 6) && UnityEngine.Physics.GetIgnoreLayerCollision(6, 5) && (body.CollisionMask & (1u << 6)) == 0 && (body.CollisionMask & (1u << 7)) != 0;
+            UnityEngine.Physics.IgnoreLayerCollision(5, 6, false);
+            bool restored = !UnityEngine.Physics.GetIgnoreLayerCollision(5, 6) && (body.CollisionMask & (1u << 6)) != 0;
+            Check("layers: NameToLayer reads project layer names, GetMask builds the mask",
+                UnityEngine.LayerMask.NameToLayer("Enemies") == 8 && UnityEngine.LayerMask.GetMask("Enemies", "Default") == ((1 << 8) | 1));
+            Check("layers: a layer change moves the collision layer and keeps the mask from the matrix", moved);
+            Check("layers: Physics.IgnoreLayerCollision updates existing bodies and can be undone", ignored && restored);
+            body.QueueFree();
+            layerMesh.QueueFree();
+            // A camera that is not the scene's view (overlay or render texture camera) is only a node with recorded settings:
+            // scripts still find the component and read them.
+            var camNode = new Node3D { Name = "Lacto Camera Test" };
+            camNode.SetMeta("unity_components", new Godot.Collections.Array {
+                new Godot.Collections.Dictionary { { "script", "res://Quiet.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+            camNode.SetMeta("unity_camera", new Godot.Collections.Dictionary { { "clear_flags", 4 }, { "orthographic", true }, { "ortho_size", 4.0 }, { "culling_mask", 32 }, { "overlay", true } });
+            AddChild(camNode);
+            var detached = UnityEngine.GameObject.Find("Lacto Camera Test")?.GetComponent<UnityEngine.Camera>();
+            Check("camera: an overlay camera node still has a Camera component with its recorded settings",
+                detached != null && detached.orthographic && Math.Abs(detached.orthographicSize - 4f) < 0.001f && detached.cullingMask == 32 && (int)detached.clearFlags == 4);
+            camNode.QueueFree();
+        }
+        else if (f == 73)
+        {
+            // GetComponentInChildren(includeInactive: true) in the parent's Awake finds a component on an inactive descendant.
+            Node3D Obj(string name, string script, bool active)
+            {
+                var n = new Node3D { Name = name, Visible = active };
+                n.SetMeta("unity_components", new Godot.Collections.Array {
+                    new Godot.Collections.Dictionary { { "script", "res://" + script + ".cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+                if (!active) n.SetMeta("unity_self_active", false);
+                return n;
+            }
+            var seeker = Obj("Seeker", "DeepSeeker", true);
+            var mid = Obj("Mid", "Quiet", true);
+            var deep = Obj("Deep", "DeepChild", false);
+            seeker.AddChild(mid); mid.AddChild(deep);
+            AddChild(seeker);
+        }
+        else if (f == 74)
+        {
+            UnityEngine.PlayerPrefs.SetInt("lifecycle_pref", 7);
+            UnityEngine.Time.timeScale = 0.5f;
+            UnityEngine.Time.fixedDeltaTime = 0.01f;
+        }
+        else if (f == 76)
+        {
+            var prefs = new ConfigFile();
+            prefs.Load("user://unity_playerprefs.cfg");
+            Check("time: timeScale and fixedDeltaTime reach the engine (time scale, physics ticks)", Math.Abs(Engine.TimeScale - 0.5) < 1e-6 && Engine.PhysicsTicksPerSecond == 100
+                && UnityEngine.Time.unscaledDeltaTime >= UnityEngine.Time.deltaTime * 1.9f);
+            Check("prefs: PlayerPrefs are written on their own, without Save()", prefs.HasSectionKey("prefs", "lifecycle_pref"));
+            UnityEngine.Time.timeScale = 1f;
+            UnityEngine.Time.fixedDeltaTime = 1f / 60f;
+        }
+        else if (f == 75)
+        {
+            Check("find: GetComponentInChildren(true) in Awake finds a component on an inactive object below", DeepSeeker.foundInAwake == 1);
+            GetNodeOrNull("Seeker")?.QueueFree();
+        }
+        else if (f == 70)
+        {
+            var all = UnityEngine.Object.FindObjectsOfType<Counter>();
+            Check("persist: after the unload all four live below the tree root, Awake did not run again, names kept",
+                all.Length == 4 && Counter.awakes == 4 && GetTree().Root.GetNodeOrNull("Mgr A") != null && GetTree().Root.GetNodeOrNull("Mgr B") != null
+                && GetTree().Root.GetNodeOrNull("Twin") != null && GetTree().Root.GetNodeOrNull("Twin2") != null && UnityEngine.GameObject.Find("Twin") != null);
+        }
+        else if (f == 60)
+        {
+            bool found = UnityEngine.Object.FindFirstObjectByType<Detacher>() != null;
+            var dm = UnityEngine.GameObject.Find("DM");
+            GD.Print("persist: found=" + found + " go=" + (dm != null) + " parent=" + (dm?.transform.parent == null ? "root-level" : "child"));
+            // The non-generic overloads and the class that exists in two Cinemachine namespaces.
+            Check("type overloads: GetComponentInChildren/InParent(Type) find the script on the object and below it",
+                dm != null && dm.GetComponentInChildren(typeof(Detacher)) != null && dm.GetComponentInParent(typeof(Detacher)) != null && dm.GetComponentsInChildren(typeof(Detacher)).Length == 1);
+            Check("persist: only the object that called DontDestroyOnLoad survives the unload of its scene",
+                UnityEngine.GameObject.Find("KeepMe") != null && UnityEngine.GameObject.Find("Other") == null && UnityEngine.GameObject.Find("Host") == null);
+            Check("find: an object that detached itself and persists is found after its scene was unloaded", found && dm != null);
+        }
+    }
+
+    // The shape is assigned at run time and is a composite of two boxes: the bounds are the union of both.
+    void CompositeConfiner(int f)
+    {
+        if (f >= 42) { PersistentObject(f); return; }
+        if (f == 36)
+        {
+            var comp = new UnityEngine.GameObject("CompBounds");
+            comp.node.AddChild(new Godot.CollisionShape2D { Shape = new Godot.RectangleShape2D { Size = new Godot.Vector2(2500, 6000) }, Position = new Godot.Vector2(-750, 0) });
+            comp.node.AddChild(new Godot.CollisionShape2D { Shape = new Godot.RectangleShape2D { Size = new Godot.Vector2(3000, 6000) }, Position = new Godot.Vector2(1500, 0) });
+            var c = comp.AddComponent<UnityEngine.CompositeCollider2D>();
+            foreach (var b in UnityEngine.UnityRuntime.AllBehaviours())
+                if (b is global::Cinemachine.CinemachineConfiner2D conf) { conf.BoundingShape2D = c; conf.InvalidateCache(); }
+        }
+        else if (f == 37)
+        {
+            // A scene root that stays below the tree root (it holds objects that survive a scene load) is still searched.
+            var stranded = new Node2D { Name = "StrandedScene" };
+            GetTree().Root.AddChild(stranded);
+            Spawn(stranded, "StrandedObject", "Normal");
+        }
+        else if (f == 40)
+        {
+            Check("find: objects below a scene root that stays under the tree root are found by name and by type", UnityEngine.GameObject.Find("StrandedObject") != null && UnityEngine.Object.FindObjectsOfType<Normal>().Length >= 1 && UnityEngine.GameObject.Find("StrandedObject").GetComponent<Normal>() != null);
+            Check("cinemachine: a composite shape assigned at run time confines to the union of its boxes", cineCam.GlobalPosition.X > 20f && cineCam.GlobalPosition.X < 26f);
+        }
+    }
 
     void ExtraPhase()
     {
         InputStep(frame - extraStart);
-        if (frame - extraStart < 40) return;
+        if (frame - extraStart < 76) return;
         Check("additive: the global object's Awake ran before the menu looked for it", Log.addGotInstance);
         Check("additive: FindObjectOfType and GameObject.Find see the additive scene", Log.addFoundObject && Log.addFoundGo);
         Check("additive: two scenes are loaded", Log.addSceneCount == 2);

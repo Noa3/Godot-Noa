@@ -2865,8 +2865,8 @@
 			The maximum linear velocity that a [RigidBody3D] can reach, in meters per second.
 			This is mainly used as a fail-safe, to prevent the simulation from exploding, as fast-moving objects colliding with complex physics structures can otherwise cause them to go out of control. Fast-moving objects can also cause a lot of stress on the collision detection system, which can slow down the simulation considerably.
 		</member>
-		<member name="physics/jolt_physics_3d/limits/temporary_memory_buffer_size" type="int" setter="" getter="" default="64">
-			The amount of memory to pre-allocate for the stack allocator used within Jolt, in MiB. This allocator is used within the physics step to store things that are only needed during it, like which bodies are in contact, how they form islands and the data needed to solve the contacts. The buffers inside it grow with [member physics/jolt_physics_3d/limits/max_body_pairs] and [member physics/jolt_physics_3d/limits/max_contact_constraints], so raise this value together with them. When it is exceeded a warning is reported and a slower allocator is used.
+		<member name="physics/jolt_physics_3d/limits/temporary_memory_buffer_size" type="int" setter="" getter="" default="32">
+			The amount of memory to pre-allocate for the stack allocator used within Jolt, in MiB. This allocator is used within the physics step to store things that are only needed during it, like which bodies are in contact, how they form islands and the data needed to solve the contacts. The buffers inside it grow with [member physics/jolt_physics_3d/limits/max_body_pairs] and [member physics/jolt_physics_3d/limits/max_contact_constraints], so raise this value together with them. The default is 32 for existing projects, as in Godot 4.8; new projects created with Godot-Noa start with 64, because the raised default limits of Godot-Noa need more. When it is exceeded a warning is reported and a slower allocator is used.
 		</member>
 		<member name="physics/jolt_physics_3d/limits/world_boundary_shape_size" type="float" setter="" getter="" default="2000.0">
 			The size of [WorldBoundaryShape3D] boundaries, for all three dimensions. The plane is effectively centered within a box of this size, and anything outside of the box will not collide with it. This is necessary as [WorldBoundaryShape3D] is not unbounded when using Jolt, in order to prevent precision issues.
@@ -3349,8 +3349,8 @@
 			If [code]true[/code], applies a bicubic filter during lightmap sampling. This makes lightmaps look much smoother, at a moderate performance cost.
 			[b]Note:[/b] The bicubic filter exaggerates the 'bleeding' effect that occurs when a lightmap's resolution is low enough.
 		</member>
-		<member name="rendering/lightmapping/lightmap_gi/max_visible_lightmaps" type="int" setter="" getter="" default="16">
-			How many [LightmapGI] nodes can show their baked light at the same time in the Forward+ and Mobile renderers. Meshes of further [LightmapGI] nodes that are in view are drawn without baked light. A [LightmapGI] with many meshes counts once, so prefer one node per level and use more only where parts of a level are baked separately. Every lightmap takes two texture bindings in the scene shader; on devices that offer fewer than 128 textures per shader stage the limit stays at 8.
+		<member name="rendering/lightmapping/lightmap_gi/max_visible_lightmaps" type="int" setter="" getter="" default="8">
+			How many [LightmapGI] nodes can show their baked light at the same time in the Forward+ and Mobile renderers. Meshes of further [LightmapGI] nodes that are in view are drawn without baked light. A [LightmapGI] with many meshes counts once, so prefer one node per level and use more only where parts of a level are baked separately. Every lightmap takes two texture bindings in the scene shader; on devices that offer fewer than 128 textures per shader stage the limit stays at 8. The default is 8 for existing projects, as in Godot 4.8; new Forward+ and Mobile projects created with Godot-Noa start with 16.
 		</member>
 		<member name="rendering/lightmapping/primitive_meshes/texel_size" type="float" setter="" getter="" default="0.2">
 			The texel_size that is used to calculate the [member Mesh.lightmap_size_hint] on [PrimitiveMesh] resources if [member PrimitiveMesh.add_uv2] is enabled.
@@ -3611,7 +3611,7 @@
 			Override for [member rendering/renderer/rendering_method] on mobile devices.
 		</member>
 		<member name="rendering/renderer/rendering_method.web" type="String" setter="" getter="" default="&quot;gl_compatibility&quot;">
-			Override for [member rendering/renderer/rendering_method] on web.
+			Override for [member rendering/renderer/rendering_method] on web. The default [code]gl_compatibility[/code] exports with WebGL 2. [code]mobile[/code] and [code]forward_plus[/code] export with WebGPU, which is [b]experimental[/b] in GodotN: it needs the WebGPU export template ([code]web_webgpu_nothreads_release.zip[/code]) and a browser with WebGPU. See [code]docs/godot-noa/WEBGPU.md[/code].
 		</member>
 		<member name="rendering/rendering_device/d3d12/agility_sdk_version" type="int" setter="" getter="" default="618">
 			Version code of the [url=https://devblogs.microsoft.com/directx/directx12agility/]Direct3D 12 Agility SDK[/url] to use ([code]D3D12SDKVersion[/code]). This must match the [i]minor[/i] version that is installed next to the editor binary and in the export templates directory for the current editor version. For example, if you have [code]1.618.5[/code] installed, you need to input [code]618[/code] here.
@@ -3663,6 +3663,11 @@
 			visionOS override for [member rendering/rendering_device/driver].
 			Only one option is supported:
 			- [code]metal[/code] (default), Metal from native drivers.
+		</member>
+		<member name="rendering/rendering_device/driver.web" type="String" setter="" getter="" default="&quot;webgpu&quot;">
+			Web override for [member rendering/rendering_device/driver].
+			Only one option is supported:
+			- [code]webgpu[/code] (default), WebGPU from the browser.
 		</member>
 		<member name="rendering/rendering_device/driver.windows" type="String" setter="" getter="" default="&quot;vulkan&quot;">
 			Windows override for [member rendering/rendering_device/driver].
@@ -3923,8 +3928,14 @@
 			- 8×8 = rgb(255, 255, 0) - #ffff00 - Not supported on most hardware
 			[/codeblock]
 		</member>
+		<member name="threading/worker_pool/group_wake_min_work_us" type="int" setter="" getter="" default="200">
+			[b]Godot-Noa only.[/b] A [WorkerThreadPool] group task started with the automatic number of tasks ([code]tasks_needed = -1[/code]) first wakes a few workers and times the first elements. It wakes more only while every worker would get at least this many microseconds of work. This keeps a group of cheap elements from waking dozens of threads that cost more than they bring, and does not slow down groups with long elements. [code]0[/code] wakes all workers at once, as before. The result of the group is the same either way; only the order and the threads differ.
+		</member>
 		<member name="threading/worker_pool/low_priority_thread_ratio" type="float" setter="" getter="" default="0.3">
 			The ratio of [WorkerThreadPool]'s threads that will be reserved for low-priority tasks. For example, if 10 threads are available and this value is set to [code]0.3[/code], 3 of the worker threads will be reserved for low-priority tasks. The actual value won't exceed the number of CPU cores minus one, and if possible, at least one worker thread will be dedicated to low-priority tasks.
+		</member>
+		<member name="threading/worker_pool/max_group_tasks" type="int" setter="" getter="" default="0">
+			[b]Godot-Noa only.[/b] The most tasks a [WorkerThreadPool] group task gets when it is started with the automatic number of tasks ([code]tasks_needed = -1[/code]). [code]0[/code] means the number of physical CPU cores (without SMT siblings; on platforms that cannot tell, all logical cores), at most [member threading/worker_pool/max_threads]. A group that passes its own task count is not limited.
 		</member>
 		<member name="threading/worker_pool/max_threads" type="int" setter="" getter="" default="-1">
 			Maximum number of threads to be used by [WorkerThreadPool]. On Web, a value of [code]-1[/code] means [code]1[/code]. On other platforms, it means all [i]logical[/i] CPU cores available (see [method OS.get_processor_count]).

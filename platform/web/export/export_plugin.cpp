@@ -172,6 +172,11 @@ void EditorExportPlatformWeb::_replace_strings(const HashMap<String, String> &p_
 	}
 }
 
+// Godot-Noa: The web renderer setting is the switch between WebGL (Compatibility, default) and WebGPU (Mobile, Forward+).
+static bool _renderer_uses_webgpu(const String &p_rendering_method) {
+	return p_rendering_method == "mobile" || p_rendering_method == "forward_plus";
+}
+
 void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<EditorExportPreset> &p_preset, const String &p_name, bool p_debug, BitField<EditorExportPlatform::DebugFlags> p_flags, const Vector<SharedObject> p_shared_objects, const Dictionary &p_file_sizes) {
 	// Engine.js config
 	Dictionary config;
@@ -195,6 +200,8 @@ void EditorExportPlatformWeb::_fix_html(Vector<uint8_t> &p_html, const Ref<Edito
 
 	config["godotPoolSize"] = p_preset->get("threads/godot_pool_size");
 	config["emscriptenPoolSize"] = p_preset->get("threads/emscripten_pool_size");
+	const String rendering_method = get_project_setting(p_preset, "rendering/renderer/rendering_method.web");
+	config["renderingDriver"] = _renderer_uses_webgpu(rendering_method) ? "webgpu" : "opengl3";
 
 	String head_include;
 	if (p_preset->get("html/export_icon")) {
@@ -408,6 +415,10 @@ void EditorExportPlatformWeb::get_preset_features(const Ref<EditorExportPreset> 
 	} else {
 		r_features->push_back("web_noextensions");
 	}
+	// The editor can only bake the shaders of the renderer it is running with.
+	if (p_preset->get("shader_baker/enabled") && OS::get_singleton()->get_current_rendering_method() == String(GLOBAL_GET("rendering/renderer/rendering_method.web"))) {
+		r_features->push_back("shader_baker");
+	}
 	r_features->push_back("wasm32");
 }
 
@@ -417,11 +428,12 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "variant/extensions_support"), false)); // GDExtension support.
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "variant/thread_support"), false, true)); // Thread support (i.e. run with or without COEP/COOP headers).
-	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "godot_noa/compress_download"), false)); // Godot-Noa: gzip the wasm and pck files (smaller download, unpacked by the page's loader).
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "godot_noa/compress_download"), true)); // Godot-Noa: gzip the wasm and pck files (smaller download, unpacked by the page's loader). On for new presets; presets saved before keep their value (editor_export.cpp).
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_desktop"), true)); // S3TC
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_mobile"), false)); // ETC or ETC2, depending on renderer
 	// Godot-Noa: Auto uses a slim template (only the engine parts the project uses) when one is already built, Slim builds it with the export. Presets saved before keep Full (editor_export.cpp).
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, GodotNoaSlimTemplate::WEB_OPTION_NAME, PROPERTY_HINT_ENUM, "Auto,Full,Slim"), int(GodotNoaSlimTemplate::WEB_SIZE_AUTO)));
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), true));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "html/export_icon"), true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "html/custom_html_shell", PROPERTY_HINT_FILE, "*.html"), ""));
@@ -446,6 +458,17 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, "threads/godot_pool_size"), 4));
 }
 
+String EditorExportPlatformWeb::get_export_option_warning(const EditorExportPreset *p_preset, const StringName &p_name) const {
+	if (p_name == "shader_baker/enabled" && bool(p_preset->get("shader_baker/enabled"))) {
+		const String export_renderer = GLOBAL_GET("rendering/renderer/rendering_method.web");
+		if (OS::get_singleton()->get_current_rendering_method() != export_renderer) {
+			return vformat(TTR("The editor is currently using a different renderer than what the target platform will use. \"Shader Baker\" won't be able to include any shaders. Switch to the \"%s\" renderer temporarily to fix this."), export_renderer);
+		}
+	}
+
+	return String();
+}
+
 bool EditorExportPlatformWeb::get_export_option_visibility(const EditorExportPreset *p_preset, const String &p_option) const {
 	bool advanced_options_enabled = p_preset->are_advanced_options_enabled();
 	if (p_option == "custom_template/debug" || p_option == "custom_template/release") {
@@ -458,6 +481,10 @@ bool EditorExportPlatformWeb::get_export_option_visibility(const EditorExportPre
 
 	if (p_option == "html/loading_bar_color") {
 		return p_preset->get("html/custom_html_shell").operator String().is_empty() && int(p_preset->get("html/template")) > 0;
+	}
+
+	if (p_option == "shader_baker/enabled") {
+		return String(GLOBAL_GET("rendering/renderer/rendering_method.web")) != "gl_compatibility";
 	}
 
 	if (p_option == "threads/godot_pool_size" || p_option == "threads/emscripten_pool_size") {
@@ -501,6 +528,10 @@ bool EditorExportPlatformWeb::has_valid_export_configuration(const Ref<EditorExp
 	bool thread_support = (bool)p_preset->get("variant/thread_support");
 
 	const bool uses_csharp = _project_uses_csharp();
+	const bool uses_webgpu = _renderer_uses_webgpu(get_project_setting(p_preset, "rendering/renderer/rendering_method.web"));
+	if (uses_webgpu) {
+		err += TTR("EXPERIMENTAL: The web renderer of this project is Mobile or Forward+, so it is exported with WebGPU instead of WebGL. Players need a browser with WebGPU (and JSPI for the best performance, for example Chrome or Edge 137 or newer). Set \"Rendering > Renderer > Rendering Method.web\" to Compatibility to export with WebGL for all browsers.") + "\n";
+	}
 #ifdef MODULE_MONO_ENABLED
 	// Web export of C# projects is experimental and only available for the single-threaded template without GDExtension.
 	if (uses_csharp) {
@@ -513,10 +544,13 @@ bool EditorExportPlatformWeb::has_valid_export_configuration(const Ref<EditorExp
 
 	// Look for export templates (first official, and if defined custom templates).
 	const String config_err = err;
-	bool dvalid = exists_export_template(_get_template_name(extensions, thread_support, true, uses_csharp), &err);
-	bool rvalid = exists_export_template(_get_template_name(extensions, thread_support, false, uses_csharp), &err);
+	bool dvalid = exists_export_template(_get_template_name(extensions, thread_support, true, uses_csharp, uses_webgpu), &err);
+	bool rvalid = exists_export_template(_get_template_name(extensions, thread_support, false, uses_csharp, uses_webgpu), &err);
 	// Godot-Noa: with Template Size = Slim the template is built during the export, so no stock template is needed.
-	if (!uses_csharp && GodotNoaSlimTemplate::get_web_template_size(p_preset) == GodotNoaSlimTemplate::WEB_SIZE_SLIM) {
+	if (uses_webgpu && GodotNoaSlimTemplate::get_web_template_size(p_preset) == GodotNoaSlimTemplate::WEB_SIZE_SLIM) {
+		err += TTR("Template Size Slim is not supported for WebGPU projects yet. Use Auto or Full.") + "\n";
+		dvalid = rvalid = false;
+	} else if (!uses_csharp && GodotNoaSlimTemplate::get_web_template_size(p_preset) == GodotNoaSlimTemplate::WEB_SIZE_SLIM) {
 		const String slim_req = GodotNoaSlimTemplate::check_requirements(true);
 		err = config_err + (slim_req.is_empty() ? String() : slim_req + "\n");
 		dvalid = rvalid = slim_req.is_empty();
@@ -560,6 +594,13 @@ bool EditorExportPlatformWeb::has_valid_project_configuration(const Ref<EditorEx
 		}
 	}
 
+	// Godot-Noa: phones and tablets have no S3TC/BPTC. With desktop formats only, the browser decompresses every texture
+	// on the CPU while loading (it runs, but needs more memory and time). A warning only: for a game that targets
+	// desktop browsers this is the right choice, and both formats together make the pck bigger.
+	if (p_preset->get("vram_texture_compression/for_desktop") && !p_preset->get("vram_texture_compression/for_mobile")) {
+		err += TTR("Only desktop texture formats (S3TC/BPTC) are exported. Phones and tablets cannot use them and will decompress every texture on the CPU while loading (slower start, more memory). If the game should run on mobile browsers, enable 'Vram Texture Compression > For Mobile' (it needs 'Import ETC2 ASTC' in the project settings and makes the pck bigger).") + "\n";
+	}
+
 	if (!err.is_empty()) {
 		r_error = err;
 	}
@@ -597,11 +638,12 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	if (template_path.is_empty()) {
 		bool extensions = (bool)p_preset->get("variant/extensions_support");
 		bool thread_support = (bool)p_preset->get("variant/thread_support");
+		const bool webgpu = _renderer_uses_webgpu(get_project_setting(p_preset, "rendering/renderer/rendering_method.web"));
 		// Godot-Noa: Template Size. A slim template is only used when one for this project is already built (Auto), or built
 		// now because the preset says Slim. Otherwise, and for C#, the stock template.
 		String slim_error;
 		String slim_hint;
-		template_path = GodotNoaSlimTemplate::get_web_template(p_preset, p_debug, _project_uses_csharp(), slim_error, slim_hint);
+		template_path = GodotNoaSlimTemplate::get_web_template(p_preset, p_debug, _project_uses_csharp(), webgpu, slim_error, slim_hint);
 		if (!slim_error.is_empty()) {
 			add_message(EXPORT_MESSAGE_ERROR, TTR("Slim Template"), slim_error);
 			return ERR_UNCONFIGURED;
@@ -610,7 +652,7 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 			if (!slim_hint.is_empty()) {
 				add_message(EXPORT_MESSAGE_INFO, TTR("Slim Template"), slim_hint);
 			}
-			template_path = find_export_template(_get_template_name(extensions, thread_support, p_debug, _project_uses_csharp()));
+			template_path = find_export_template(_get_template_name(extensions, thread_support, p_debug, _project_uses_csharp(), webgpu));
 		}
 	}
 
@@ -625,7 +667,7 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	if (!template_path.is_empty()) {
 		const Dictionary manifest = GodotNoaSlimManifest::read(template_path);
 		if (!manifest.is_empty()) {
-			const String problem = GodotNoaSlimManifest::check_project(manifest, (bool)p_preset->get("variant/thread_support"), (bool)p_preset->get("variant/extensions_support"));
+			const String problem = GodotNoaSlimManifest::check_project(manifest, (bool)p_preset->get("variant/thread_support"), (bool)p_preset->get("variant/extensions_support"), _renderer_uses_webgpu(get_project_setting(p_preset, "rendering/renderer/rendering_method.web")));
 			if (!problem.is_empty()) {
 				add_message(EXPORT_MESSAGE_ERROR, TTR("Slim Template"), vformat(TTR("The slim template \"%s\" does not fit this project:\n%s\nExport with a full template, or build the slim template again for this project (tools/godot-noa/build_slim_template.py)."), template_path.get_file(), problem));
 				return ERR_UNCONFIGURED;

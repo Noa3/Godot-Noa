@@ -56,7 +56,7 @@ public:
 
 	// Compares the template with the project (scans it). Returns an empty string when they fit, otherwise the reason with
 	// the names of everything the project uses and the template lacks.
-	static String check_project(const Dictionary &p_manifest, bool p_threads, bool p_extensions);
+	static String check_project(const Dictionary &p_manifest, bool p_threads, bool p_extensions, bool p_webgpu);
 
 	// The engine version a template must have been built from, as "major.minor.status".
 	static String get_engine_version();

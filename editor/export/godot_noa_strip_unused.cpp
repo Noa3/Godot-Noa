@@ -162,6 +162,12 @@ static bool _is_variable_argument(const String &p_text, int p_from, int p_call) 
 	return true; // Outside of any function (a member initializer): not a parameter.
 }
 
+// True when the text just before p_at is p_suffix ("GD." before the name of a call).
+static bool _ends_with_at(const String &p_text, int p_at, const char *p_suffix) {
+	const int len = strlen(p_suffix);
+	return p_at >= len && p_text.substr(p_at - len, len) == p_suffix;
+}
+
 // Reads a text and notes everything in it that can name another file.
 void GodotNoaStripUnused::_scan_text(const String &p_text, const HashMap<String, String> &p_classes, Scan &r_scan) {
 	const char32_t *c = p_text.ptr();
@@ -226,13 +232,28 @@ void GodotNoaStripUnused::_scan_text(const String &p_text, const HashMap<String,
 		}
 
 		// load(x) with something other than a plain string: the target is only known while the game runs.
-		if (token == "load" || token == "load_threaded_request") {
+		// C# spells it GD.Load<T>(x), ResourceLoader.Load(x) or ResourceLoader.LoadThreadedRequest(x).
+		const bool is_cs_load = (token == "Load" && (_ends_with_at(p_text, i, "GD.") || _ends_with_at(p_text, i, "ResourceLoader."))) || (token == "LoadThreadedRequest" && _ends_with_at(p_text, i, "ResourceLoader."));
+		if (token == "load" || token == "load_threaded_request" || is_cs_load) {
 			int back = i - 1;
 			while (back >= 0 && (c[back] == ' ' || c[back] == '\t')) {
 				back--;
 			}
-			const bool is_definition = back >= 3 && c[back - 3] == 'f' && c[back - 2] == 'u' && c[back - 1] == 'n' && c[back] == 'c';
+			const bool is_definition = !is_cs_load && back >= 3 && c[back - 3] == 'f' && c[back - 2] == 'u' && c[back - 1] == 'n' && c[back] == 'c';
 			int k = j;
+			if (is_cs_load && k < n && c[k] == '<') {
+				// The generic argument: Load<PackedScene>(...).
+				int depth = 0;
+				while (k < n && c[k] != '\n' && c[k] != '(') {
+					if (c[k] == '<') {
+						depth++;
+					} else if (c[k] == '>' && --depth == 0) {
+						k++;
+						break;
+					}
+					k++;
+				}
+			}
 			while (k < n && (c[k] == ' ' || c[k] == '\t')) {
 				k++;
 			}
@@ -240,6 +261,12 @@ void GodotNoaStripUnused::_scan_text(const String &p_text, const HashMap<String,
 				k++;
 				while (k < n && (c[k] == ' ' || c[k] == '\t')) {
 					k++;
+				}
+				if (is_cs_load) {
+					// Verbatim and interpolated strings (@"...", $"...", $@"...") are string literals as well.
+					while (k < n && (c[k] == '@' || c[k] == '$')) {
+						k++;
+					}
 				}
 				if (k < n && c[k] != '"' && c[k] != '\'' && c[k] != ')') {
 					if (_is_variable_argument(p_text, k, i)) {
@@ -459,7 +486,7 @@ GodotNoaStripUnused::Result GodotNoaStripUnused::analyze(const Input &p_input) {
 			}
 			handle_scan(scan);
 
-			if (script_set.has(path)) {
+			if (script_set.has(path) || path.get_extension().to_lower() == "cs") {
 				if (scan.lists_files && !lists_files) {
 					// Code that lists folders can make paths that are written nowhere: a path in a variable is no longer safe.
 					lists_files = true;
@@ -532,7 +559,7 @@ static String _resolve_uid(const String &p_uid) {
 }
 
 static bool _is_text_extension(const String &p_ext) {
-	static const char *exts[] = { "gd", "godot", "tscn", "tres", "escn", "cfg", "json", "gdshader", "gdshaderinc", "shader", "gdextension", "theme", "txt", "csv", "xml", "ini", "gltf", "obj", "mtl", nullptr };
+	static const char *exts[] = { "gd", "cs", "godot", "tscn", "tres", "escn", "cfg", "json", "gdshader", "gdshaderinc", "shader", "gdextension", "theme", "txt", "csv", "xml", "ini", "gltf", "obj", "mtl", nullptr };
 	for (int i = 0; exts[i]; i++) {
 		if (p_ext == exts[i]) {
 			return true;
@@ -967,6 +994,12 @@ void GodotNoaStripUnusedPlugin::_export_begin(const HashSet<String> &p_features,
 			return true;
 		}
 		if (unity_project && (_in_unity_always_folder(p_file) || unity_keep.has(p_file))) {
+			return true;
+		}
+		// C# classes are not named by a path: a class that only another class uses (new Spawner()) is in no scene. Every
+		// C# file is compiled into the game, so every one is read for the paths it names. (In a Unity project the
+		// Unity rules above decide, as before.)
+		if (!unity_project && p_file.get_extension().to_lower() == "cs") {
 			return true;
 		}
 		for (const String &pattern : include_patterns) {

@@ -177,5 +177,7 @@ public:
 	static String project_dir_of(const String &p_scene_path);
 	static void load_layer_matrices(const String &p_scene_path, bool p_report);
 	static void reset_layer_matrices();
+	// The 32 rows of a project's collision matrix file (false when it has none); the run-time layer changes use them.
+	static bool read_layer_matrix(const String &p_file, uint32_t *r_rows);
 	static uint32_t collision_mask(int p_layer, bool p_2d);
 };

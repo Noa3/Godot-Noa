@@ -936,7 +936,7 @@ bool JustAMCPAgentPolicy::before_execute(const String &p_tool_name, const Dictio
 			}
 
 			const bool read = _read_tool(effective_name);
-			const bool is_eval_tool = (effective_name == "eval_expression" || effective_name == "execute_gdscript_snippet" || effective_name == "runtime_execute_gdscript" || effective_name == "runtime_eval" || effective_name == "debug_eval" || effective_name == "remote_control_eval");
+			const bool is_eval_tool = (effective_name == "eval_expression" || effective_name == "execute_gdscript_snippet" || effective_name == "runtime_execute_gdscript" || effective_name == "runtime_eval" || effective_name == "debug_eval" || effective_name == "remote_control_eval" || effective_name == "remote_control_run_headless_script");
 			if (is_eval_tool && !allow_eval()) {
 				r_early = _err("denied: eval tools are disabled by policy (blazium/justamcp/allow_eval=false)");
 				r_early["error_category"] = "denied";

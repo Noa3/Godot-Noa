@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Compiling the scripts of an imported Unity project asks first in the editor; these headless tests allow it.
+export GODOTN_UNITY_BUILD=1
 # Scripts that reparent, destroy, clone and throw in Awake/OnEnable while a scene is built must not take the engine down.
 # Usage: run.sh /path/to/godot.mono  (needs NUGET_CONFIG with the local GodotSharp packages)
 set -euo pipefail

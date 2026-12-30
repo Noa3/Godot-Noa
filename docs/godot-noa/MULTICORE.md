@@ -1,6 +1,6 @@
 # Using many CPU cores
 
-Status of the work on making Godot-Noa use more cores at runtime (the editor side is handled in the
+Status of the work on making GodotN use more cores at runtime (the editor side is handled in the
 "background work in the editor" work). PCs get more and more cores, so the question is what still runs on
 one core, and what does not get faster when threads are added.
 
@@ -40,3 +40,14 @@ Tests: `--test --test-case="*WorkerThreadPool*"`. Run the thread sanitizer with
   animation 2.4x (the rest is serial frame work), but only when the developer sets `Sub Thread`.
 
 See the pull requests for the step by step changes and the measured tables.
+
+## Group width and gradual wake-up (32 logical cores)
+
+Measured on the author's PC (16 physical cores, two chiplets, 32 logical, about 12 background tasks, best of 3, microseconds per frame; threads 1/2/4/8/16/24/32): a group of cheap script elements 5561 / 4183 / 7636 / 10714 / 44747 / 56512 / 64778, 200 threaded animation players 1781 / 878 / 453 / 294 / 1975 / 2230 / 2471, 100000 expensive elements 214021 down to 21602 at 16 threads and then 53747 / 65296 at 24 / 32. More workers than cores that do real work, or woken for work that is too short, make a group slower.
+
+Two changes, both without a different result (only the order and the threads of the elements differ):
+
+* **Width.** A group started with the automatic task count (`tasks_needed = -1`, the default of `add_group_task`) gets at most as many tasks as the machine has physical cores (`OS.get_physical_processor_count()`, read from sysfs on Linux; other platforms fall back to the logical count until they are implemented). `threading/worker_pool/max_group_tasks` overrides it (`0` = physical cores). A group with its own task count is not limited.
+* **Gradual wake-up.** Such a group posts 2 tasks. Each task times its first few elements and wakes more (at most as many as are running, so 2, 4, 8, ...) only while every worker would get at least `threading/worker_pool/group_wake_min_work_us` (200) microseconds of the remaining work. A group of 8 cheap elements stays on one or two threads; a group of 2000 elements of 100 µs ramps up in a few steps. `0` wakes all at once as before.
+
+Cloud (4 logical cores, cannot show the 32 core effect): groups of 8 / 64 cheap elements 33 / 46 µs against 42 / 54 µs when all four tasks are posted at once, 1000 elements and 200000 elements unchanged (110 µs, 5.5 ms). Compare on the 32 core PC with `tools/godot-noa/bench/threads/run.py --threads 1,2,4,8,16,24,32 --repeat 3` for the new default, `--group-tasks 32 --wake-us 0` for the old behaviour, and `--group-tasks 8|16|32` or `--wake-us 50|200|1000` to find the best values. The microbenchmark `--test --test-case="*Group task scaling*" --no-skip` prints the automatic count as `auto` and with 1 or 2 start tasks.

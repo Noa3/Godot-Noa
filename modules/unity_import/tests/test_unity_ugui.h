@@ -35,7 +35,11 @@
 #include "../unity_scene_converter.h"
 #include "test_unity_2d.h"
 
+#include "scene/2d/camera_2d.h"
+#include "scene/3d/camera_3d.h"
 #include "scene/3d/world_environment.h"
+#include "scene/animation/animation_player.h"
+#include "scene/animation/animation_tree.h"
 #include "scene/gui/button.h"
 #include "scene/gui/color_rect.h"
 #include "scene/gui/label.h"
@@ -379,6 +383,95 @@ TEST_CASE("[SceneTree][UnityUGUI] A global Volume applies bloom, tone mapper and
 	UnityImportReport::reset_for_tests();
 }
 
+// A URP camera stack: the base camera lists an overlay camera, a Screen Space - Camera canvas renders through that overlay.
+static String stack_scene(bool p_with_sprite, bool p_clear_depth_off = false) {
+	const String urp = "a79441f348de89743a2939f4d699eac1";
+	auto camera = [&](int p_go, const String &p_name, int p_mask) {
+		return TestUnity2D::go_doc(p_go, p_name, "  - component: {fileID: " + itos(p_go + 1) + "}\n  - component: {fileID: " + itos(p_go + 2) + "}\n  - component: {fileID: " + itos(p_go + 3) + "}\n") +
+				TestUnity2D::transform_doc(p_go + 1, p_go, "{x: 0, y: 0, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+				"--- !u!20 &" + itos(p_go + 2) + "\nCamera:\n  m_GameObject: {fileID: " + itos(p_go) + "}\n  m_Enabled: 1\n  m_ClearFlags: 2\n  m_BackGroundColor: {r: 0, g: 0, b: 0, a: 1}\n  m_Depth: " + itos(p_go) +
+				"\n  m_CullingMask:\n    m_Bits: " + itos(p_mask) + "\n  orthographic: 1\n  orthographic size: 5\n";
+	};
+	String s = String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n");
+	if (p_with_sprite) {
+		s += TestUnity2D::go_doc(10, "Sprite", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+				TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+				"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n";
+	}
+	// Base camera (go 60, camera 62, URP data 63) with the overlay (camera 42) in its stack; overlay (go 40, URP data 43) sees layer 5 only.
+	s += camera(60, "Main Camera", -33) +
+			"--- !u!114 &63\nMonoBehaviour:\n  m_GameObject: {fileID: 60}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " + urp + ", type: 3}\n  m_CameraType: 0\n  m_Cameras:\n  - {fileID: 42}\n";
+	s += camera(40, "Portrait Camera", 32) +
+			"--- !u!114 &43\nMonoBehaviour:\n  m_GameObject: {fileID: 40}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " + urp + ", type: 3}\n  m_CameraType: 1\n  m_ClearDepth: " + (p_clear_depth_off ? "0" : "1") + "\n  m_RenderShadows: 0\n";
+	s += TestUnity2D::go_doc(20, "Portrait Canvas", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+			rect_doc(21, 20, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "[]") +
+			"--- !u!223 &22\nCanvas:\n  m_GameObject: {fileID: 20}\n  m_RenderMode: 1\n  m_SortingOrder: 100\n  m_Camera: {fileID: 42}\n";
+	return s;
+}
+
+static void check_stack(Node *p_root, bool p_2d) {
+	Node *base = p_root->find_child("Main Camera", true, false);
+	Node *overlay_cam = p_root->find_child("Portrait Camera", true, false);
+	REQUIRE(base != nullptr);
+	REQUIRE(overlay_cam != nullptr);
+	// The overlay camera is never the view of the scene.
+	if (p_2d) {
+		Camera2D *o2 = Object::cast_to<Camera2D>(overlay_cam);
+		REQUIRE(o2 != nullptr);
+		CHECK_FALSE(o2->is_enabled());
+	} else {
+		CHECK_FALSE(Object::cast_to<Camera3D>(overlay_cam)->is_current());
+	}
+	if (!ClassDB::class_exists("CameraStack")) {
+		return;
+	}
+	Node *stack = base->get_node_or_null(NodePath("CameraStack"));
+	REQUIRE(stack != nullptr);
+	TypedArray<Resource> overlays = stack->get("overlays");
+	REQUIRE(overlays.size() == 1);
+	Ref<Resource> ov = overlays[0];
+	CHECK(stack->get_node(ov->get("camera")) == overlay_cam);
+	CHECK(bool(ov->get("render_shadows")) == false);
+	if (p_2d) {
+		CHECK(uint32_t(int64_t(ov->get("canvas_cull_mask"))) == 32u);
+		CHECK(uint32_t(int64_t(stack->get("base_canvas_cull_mask"))) == 0xFFFFFFDFu);
+	}
+	TypedArray<NodePath> layers = ov->get("canvas_layers");
+	REQUIRE(layers.size() == 1);
+	CanvasLayer *canvas = Object::cast_to<CanvasLayer>(stack->get_node(layers[0]));
+	REQUIRE(canvas != nullptr);
+	CHECK(canvas->get_layer() == 100);
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] A URP camera stack becomes a CameraStack, a camera canvas goes to its overlay (3D scene)") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	TestUnity2D::write_text("user://unity_ui_test/Stack3D.unity", stack_scene(false));
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/Stack3D.unity", warnings);
+	REQUIRE(root != nullptr);
+	check_stack(root, false);
+	memdelete(root);
+	UnityImportReport::reset_for_tests();
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] A URP camera stack becomes a CameraStack, a camera canvas goes to its overlay (2D scene)") {
+	TestUnity2D::prepare_sprite_sheet();
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	TestUnity2D::write_text("user://unity_ui_test/Stack2D.unity", stack_scene(true, true));
+	UnityImportReport::begin_file("res://Stack2D.unity");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/Stack2D.unity", warnings);
+	UnityImportReport::end_file();
+	REQUIRE(root != nullptr);
+	check_stack(root, true);
+	CHECK(UnityImportReport::build_markdown(true).contains("Clear Depth off"));
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+	UnityImportReport::reset_for_tests();
+}
+
 TEST_CASE("[SceneTree][UnityUGUI] A sliced image of size 0 stays 0 (no minimum size from the borders)") {
 	Ref<Image> img = Image::create_empty(16, 16, false, Image::FORMAT_RGBA8);
 	Ref<ImageTexture> tex = ImageTexture::create_from_image(img);
@@ -400,6 +493,144 @@ TEST_CASE("[SceneTree][UnityUGUI] A sliced image of size 0 stays 0 (no minimum s
 	np->set_size(Size2(600, 130));
 	CHECK(np->get_size() == Size2(600, 130));
 	memdelete(parent);
+}
+
+// The LactoEscape shape: the overlay camera sits below a portrait object below a holder object of a Canvas, and a second
+// Screen Space - Camera canvas renders through it.
+TEST_CASE("[SceneTree][UnityUGUI] An overlay camera below a UI object stays in the stack, its camera canvas goes to it (2D scene)") {
+	TestUnity2D::prepare_sprite_sheet();
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	const String urp = "a79441f348de89743a2939f4d699eac1";
+	String s = String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n");
+	s += TestUnity2D::go_doc(10, "Sprite", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+			TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+			"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n";
+	// Base camera with the overlay in its stack.
+	s += TestUnity2D::go_doc(60, "Main Camera", "  - component: {fileID: 61}\n  - component: {fileID: 62}\n  - component: {fileID: 63}\n") +
+			TestUnity2D::transform_doc(61, 60, "{x: 0, y: 0, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+			"--- !u!20 &62\nCamera:\n  m_GameObject: {fileID: 60}\n  m_Enabled: 1\n  m_ClearFlags: 2\n  m_BackGroundColor: {r: 0, g: 0, b: 0, a: 1}\n  m_Depth: 10\n  m_CullingMask:\n    m_Bits: 4294967263\n  orthographic: 1\n  orthographic size: 5\n"
+			"--- !u!114 &63\nMonoBehaviour:\n  m_GameObject: {fileID: 60}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " + urp + ", type: 3}\n  m_CameraType: 0\n  m_Cameras:\n  - {fileID: 132}\n";
+	// Canvas "HUD" (Screen Space - Overlay) > Holder (RectTransform) > Portrait (Transform) > Lacto Camera (overlay).
+	s += TestUnity2D::go_doc(100, "HUD", "  - component: {fileID: 101}\n  - component: {fileID: 102}\n") +
+			rect_doc(101, 100, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 111}") +
+			"--- !u!223 &102\nCanvas:\n  m_GameObject: {fileID: 100}\n  m_RenderMode: 0\n" +
+			TestUnity2D::go_doc(110, "Holder", "  - component: {fileID: 111}\n") +
+			rect_doc(111, 110, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 101, "\n  - {fileID: 121}") +
+			TestUnity2D::go_doc(120, "Portrait", "  - component: {fileID: 121}\n") +
+			TestUnity2D::transform_doc(121, 120, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 111, "\n  - {fileID: 131}") +
+			TestUnity2D::go_doc(130, "Lacto Camera", "  - component: {fileID: 131}\n  - component: {fileID: 132}\n  - component: {fileID: 133}\n") +
+			TestUnity2D::transform_doc(131, 130, "{x: 0, y: 0, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 121, "[]") +
+			"--- !u!20 &132\nCamera:\n  m_GameObject: {fileID: 130}\n  m_Enabled: 1\n  m_ClearFlags: 4\n  m_Depth: 20\n  m_CullingMask:\n    m_Bits: 32\n  orthographic: 1\n  orthographic size: 5\n"
+			"--- !u!114 &133\nMonoBehaviour:\n  m_GameObject: {fileID: 130}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " + urp + ", type: 3}\n  m_CameraType: 1\n  m_ClearDepth: 1\n";
+	// Canvas "Portrait Canvas" (Screen Space - Camera) rendered by the Lacto Camera.
+	s += TestUnity2D::go_doc(20, "Portrait Canvas", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+			rect_doc(21, 20, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "[]") +
+			"--- !u!223 &22\nCanvas:\n  m_GameObject: {fileID: 20}\n  m_RenderMode: 1\n  m_SortingOrder: 100\n  m_Camera: {fileID: 132}\n";
+	TestUnity2D::write_text("user://unity_ui_test/StackBelowUI.unity", s);
+	UnityImportReport::begin_file("res://StackBelowUI.unity");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/StackBelowUI.unity", warnings);
+	UnityImportReport::end_file();
+	REQUIRE(root != nullptr);
+	Node *base = root->find_child("Main Camera", true, false);
+	Camera2D *lacto = Object::cast_to<Camera2D>(root->find_child("Lacto Camera", true, false));
+	REQUIRE(base != nullptr);
+	REQUIRE(lacto != nullptr); // kept below the UI object, not dropped
+	CHECK_FALSE(lacto->is_enabled());
+	if (ClassDB::class_exists("CameraStack")) {
+		Node *stack = base->get_node_or_null(NodePath("CameraStack"));
+		REQUIRE(stack != nullptr);
+		TypedArray<Resource> overlays = stack->get("overlays");
+		REQUIRE(overlays.size() == 1);
+		Ref<Resource> ov = overlays[0];
+		CHECK(stack->get_node(ov->get("camera")) == lacto);
+		CHECK(uint32_t(int64_t(ov->get("canvas_cull_mask"))) == 32u);
+		TypedArray<NodePath> layers = ov->get("canvas_layers");
+		REQUIRE(layers.size() == 1);
+		CanvasLayer *canvas = Object::cast_to<CanvasLayer>(stack->get_node(layers[0]));
+		REQUIRE(canvas != nullptr);
+		CHECK(canvas->get_layer() == 100);
+	}
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+	UnityImportReport::reset_for_tests();
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] A graphic below a button passes the click on, a graphic outside of buttons still blocks") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	const String image_script = "  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}\n  m_Color: {r: 1, g: 1, b: 1, a: 1}\n  m_Sprite: {fileID: 0}\n  m_Type: 0\n  m_RaycastTarget: 1\n";
+	TestUnity2D::write_text("user://unity_ui_test/Pass.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}\n  - {fileID: 31}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n" +
+					TestUnity2D::go_doc(20, "Backdrop", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					rect_doc(21, 20, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 11, "[]") +
+					"--- !u!114 &22\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n" + image_script +
+					TestUnity2D::go_doc(30, "Continue", "  - component: {fileID: 31}\n  - component: {fileID: 32}\n  - component: {fileID: 33}\n") +
+					rect_doc(31, 30, "{x: 0.5, y: 0}", "{x: 0.5, y: 0}", "{x: 10, y: 30}", "{x: 160, y: 40}", "{x: 0, y: 0}", 11, "\n  - {fileID: 41}") +
+					"--- !u!114 &32\nMonoBehaviour:\n  m_GameObject: {fileID: 30}\n" + image_script +
+					"--- !u!114 &33\nMonoBehaviour:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 4e29b1a8efbd4b44bb3f3716e73f07ff, type: 3}\n  m_Interactable: 1\n  m_OnClick:\n    m_PersistentCalls:\n      m_Calls: []\n" +
+					TestUnity2D::go_doc(40, "Arrow Overlay", "  - component: {fileID: 41}\n  - component: {fileID: 42}\n") +
+					rect_doc(41, 40, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 31, "[]") +
+					"--- !u!114 &42\nMonoBehaviour:\n  m_GameObject: {fileID: 40}\n" + image_script);
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/Pass.unity", warnings);
+	REQUIRE(root != nullptr);
+	Control *arrow = Object::cast_to<Control>(root->find_child("Arrow Overlay", true, false));
+	Control *backdrop = Object::cast_to<Control>(root->find_child("Backdrop", true, false));
+	REQUIRE(arrow != nullptr);
+	REQUIRE(backdrop != nullptr);
+	CHECK(arrow->get_mouse_filter() == Control::MOUSE_FILTER_PASS);
+	CHECK(backdrop->get_mouse_filter() == Control::MOUSE_FILTER_STOP);
+	memdelete(root);
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] The Animator of a panel under a Canvas hides it from the first frame (default state)") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	Unity2DConverter::test_guid_paths["c0c0"] = "user://unity_ui_test/Panel.controller";
+	Unity2DConverter::test_guid_paths["a0a0"] = "user://unity_ui_test/Hidden.anim";
+	TestUnity2D::write_text("user://unity_ui_test/Hidden.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: Hidden\n"
+			"  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: 0}\n    attribute: m_Alpha\n    path: \n    classID: 225\n"
+			"  - curve:\n      m_Curve:\n      - {time: 0, value: 0}\n    attribute: m_LocalScale.x\n    path: \n    classID: 224\n"
+			"  m_AnimationClipSettings:\n    m_StopTime: 0\n    m_LoopTime: 0\n");
+	TestUnity2D::write_text("user://unity_ui_test/Panel.controller",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Panel\n"
+			"  m_AnimatorParameters: []\n  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: 1100}\n"
+			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_States:\n  - serializedVersion: 1\n    m_State: {fileID: 1101}\n    m_Position: {x: 10, y: 20, z: 0}\n"
+			"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
+			"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Hidden\n  m_Speed: 1\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: a0a0, type: 2}\n");
+	TestUnity2D::write_text("user://unity_ui_test/Animated.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n" +
+					TestUnity2D::go_doc(20, "Item Panel", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n  - component: {fileID: 23}\n") +
+					rect_doc(21, 20, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 11, "[]") +
+					"--- !u!225 &22\nCanvasGroup:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Alpha: 1\n"
+					"--- !u!95 &23\nAnimator:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Controller: {fileID: 9100000, guid: c0c0, type: 2}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/Animated.unity", warnings);
+	REQUIRE(root != nullptr);
+	Control *panel = Object::cast_to<Control>(root->find_child("Item Panel", true, false));
+	REQUIRE(panel != nullptr);
+	AnimationPlayer *player = Object::cast_to<AnimationPlayer>(panel->find_child("AnimationPlayer", false, false));
+	REQUIRE(player != nullptr);
+	AnimationTree *tree = Object::cast_to<AnimationTree>(panel->find_child("AnimationTree", false, false));
+	REQUIRE(tree != nullptr);
+	Ref<Animation> hidden = player->get_animation("Hidden");
+	REQUIRE(hidden.is_valid());
+	CHECK(hidden->find_track(NodePath(".:modulate:a"), Animation::TYPE_VALUE) >= 0);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	tree->advance(0.1);
+	CHECK(panel->get_modulate().a == doctest::Approx(0.0));
+	CHECK(panel->get_scale().x == doctest::Approx(0.0));
+	SceneTree::get_singleton()->get_root()->remove_child(root);
+	memdelete(root);
 }
 
 } // namespace TestUnityUGUI

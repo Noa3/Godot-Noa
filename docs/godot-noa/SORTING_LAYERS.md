@@ -1,27 +1,27 @@
-# Sorting Layers (wie in Unity)
+# Sorting layers
 
-Zeichenreihenfolge in 2D über **benannte Ebenen** statt nackter Z-Zahlen.
+Draw order in 2D through **named layers** instead of bare Z numbers.
 
-- Projekteinstellung `rendering/2d/sorting/layers`: geordnete Liste, **weiter unten = weiter vorn**. Standard: `Default`.
-- Jeder `CanvasItem` (Sprites, TileMapLayer, Control, ...) hat im Inspector unter **Ordering** zwei neue Felder: **Sorting Layer** (Name aus der Liste) und **Order in Layer** (ganze Zahl, höher = weiter vorn, etwa -511 bis 511).
-- Wie Unity: erst nach Ebene, dann nach Order in Layer, dann (wie bisher) nach Baumreihenfolge beziehungsweise Y-Sort.
+- Project setting `rendering/2d/sorting/layers`: an ordered list, **further down = further in front**. Default: `Default`.
+- Every `CanvasItem` (sprites, TileMapLayer, Control, ...) has two new fields in the inspector under **Ordering**: **Sorting Layer** (a name from the list) and **Order in Layer** (an integer, higher = further in front, about -511 to 511).
+- Sorting first by layer, then by order in layer, then (as before) by tree order or Y-sort.
 
-## Bestehende Szenen bleiben gleich
-Standard von **Sorting Layer** ist *leer* = aus. Dann gelten `z_index` und `z_as_relative` wie immer. Ist eine Ebene gesetzt, ersetzt sie beide (im Inspector sind sie dann schreibgeschützt).
+## Existing scenes stay the same
+The default of **Sorting Layer** is *empty* = off. Then `z_index` and `z_as_relative` apply as always. If a layer is set, it replaces both (they are read-only in the inspector then).
 
-Intern wird die Ebene in einen absoluten Z-Index umgerechnet, rund um die Ebene `Default`, die bei Z-Index 0 liegt. Knoten ohne Ebene (Z-Index 0) mischen sich also mit der Ebene `Default`, so wie Unity-Objekte standardmäßig in `Default` liegen. Je mehr Ebenen, desto kleiner der Wertebereich von Order in Layer (bis 8 Ebenen: etwa ±511).
+Internally the layer is converted into an absolute Z index, around the layer `Default`, which sits at Z index 0. Nodes without a layer (Z index 0) therefore mix with the layer `Default`. The more layers, the smaller the value range of order in layer (up to 8 layers: about ±511).
 
-Eine Ebene, die nicht mehr in der Liste steht, zählt als `Default`. Wird die Liste geändert oder umsortiert, sortieren sich alle Knoten mit Ebene sofort neu.
+A layer that is no longer in the list counts as `Default`. If the list is changed or reordered, all nodes with a layer re-sort at once.
 
-## Skript
+## Script
 ```gdscript
 sprite.sorting_layer = &"Characters"
 sprite.order_in_layer = 3
 var layers := CanvasItem.get_sorting_layer_names()
 ```
 
-## Für den Unity-Import
-Unity-Sortierebenen (Name, Reihenfolge) werden 1:1 in die Liste übernommen, `sortingLayerID`/`sortingOrder` eines Renderers werden zu `sorting_layer`/`order_in_layer`. Namen und Reihenfolge sind absichtlich wie in Unity.
+## For the Unity import
+Unity sorting layers (name, order) are taken over one to one into the list, and `sortingLayerID`/`sortingOrder` of a renderer become `sorting_layer`/`order_in_layer`. Names and order are deliberately kept as in Unity.
 
 ## Test
-`tools/godot-noa/tests/sorting_layers`: vier Prüfungen (Ebene schlägt Baumreihenfolge, Order in Layer, unveränderte z_index-Szene, Mischung mit Knoten ohne Ebene) und eine Neusortierung der Liste zur Laufzeit; druckt `RESULT PASS`.
+`tools/godot-noa/tests/sorting_layers`: four checks (layer beats tree order, order in layer, unchanged z_index scene, mixing with nodes without a layer) and a re-sort of the list at run time; prints `RESULT PASS`.

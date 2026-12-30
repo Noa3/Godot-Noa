@@ -315,16 +315,23 @@ Error MovieWriterFFmpeg::write_begin(const Size2i &p_movie_size, uint32_t p_fps,
 	args.push_back("-an");
 	args.push_back(video_path);
 
+	// Open the temporary wav before ffmpeg starts, so a failure here cannot leave an ffmpeg process waiting on stdin.
+	if (with_audio) {
+		f_wav = FileAccess::open(wav_path, FileAccess::WRITE_READ);
+		ERR_FAIL_COND_V(f_wav.is_null(), ERR_CANT_OPEN);
+	}
+
 	Dictionary d = OS::get_singleton()->execute_with_pipe(ffmpeg, args, false);
-	ERR_FAIL_COND_V_MSG(d.is_empty(), ERR_CANT_FORK, "Could not start ffmpeg.");
+	if (d.is_empty()) {
+		f_wav.unref();
+		ERR_FAIL_V_MSG(ERR_CANT_FORK, "Could not start ffmpeg.");
+	}
 	stdin_pipe = d["stdio"];
 	stderr_pipe = d["stderr"];
 	pid = d["pid"];
 	print_line(vformat("ffmpeg (%s) encodes with %s.", ffmpeg, encoder_used));
 
 	if (with_audio) {
-		f_wav = FileAccess::open(wav_path, FileAccess::WRITE_READ);
-		ERR_FAIL_COND_V(f_wav.is_null(), ERR_CANT_OPEN);
 		uint32_t channels = 2;
 		switch (speaker_mode) {
 			case AuSE::SPEAKER_MODE_STEREO:

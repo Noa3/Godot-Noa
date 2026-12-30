@@ -1,6 +1,6 @@
 # Boot splash: one picture instead of "loading, splash, loading"
 
-Godot shows its boot splash as one still picture and then loads the autoloads and the main scene on the main thread. For the player the window looks frozen. In Godot-Noa the splash can stay up, keep moving and show real progress while the game loads behind it. Everything is an option and everything is off by default: a project that sets nothing looks exactly as before.
+Godot shows its boot splash as one still picture and then loads the autoloads and the main scene on the main thread. For the player the window looks frozen. In GodotN the splash can stay up, keep moving and show real progress while the game loads behind it. Everything is an option and everything is off by default: a project that sets nothing looks exactly as before.
 
 ## Settings (`application/boot_splash/*`)
 

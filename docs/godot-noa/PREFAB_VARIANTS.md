@@ -1,13 +1,13 @@
-# Prefab-Varianten: Overrides gegen die Basis
+# Prefab variants: overrides against the base
 
-Eine Variante ist eine geerbte Szene (Projekt > Werkzeuge > Prefab: Create Variant...). Ist eine Variante geöffnet und kein Prefab-Instanz-Node gewählt, zeigt **Prefab: Overrides...** (derselbe Dialog wie für Instanzen) die Overrides der Variante gegen ihre Basis:
+A variant is an inherited scene (Project > Tools > Prefab: Create Variant...). When a variant is open and no prefab instance node is selected, **Prefab: Overrides...** (the same dialog as for instances) shows the variant's overrides against its base:
 
-- geänderte Eigenschaften (auch am Wurzel-Node), mit Revert-Knopf: setzt den Wert der Basis zurück (Strg+Z geht);
-- in der Variante hinzugefügte Nodes ("Added node"), Revert entfernt sie.
-- Geerbte Nodes lassen sich in Godot nicht löschen, daher gibt es kein "Removed".
+- changed properties (also on the root node), with a Revert button: resets the value to that of the base (Ctrl+Z works);
+- nodes added in the variant ("Added node"); Revert removes them.
+- Inherited nodes cannot be deleted in Godot, so there is no "Removed".
 
-**Apply** (einzeln oder "Apply All") schreibt den Override in die **Basis-Szene** (wie "Apply to Base" in Unity). Das ändert alle anderen Varianten und Instanzen der Basis und lässt sich nicht mit Strg+Z zurücknehmen; der Tooltip am Knopf sagt das. Danach ist der Wert kein Override der Variante mehr.
+**Apply** (single or "Apply All") writes the override into the **base scene** (like "Apply to Base" in Unity). This changes all other variants and instances of the base and cannot be undone with Ctrl+Z; the button's tooltip says so. Afterwards the value is no longer an override of the variant.
 
-Instanzen einer Variante in einer anderen Szene funktionieren wie bisher (Overrides gegen die Variante).
+Instances of a variant in another scene work as before (overrides against the variant).
 
-Test: `godot --headless --editor --path tools/godot-noa/tests/variant_overrides` gibt `RESULT: PASS` aus.
+Test: `godot --headless --editor --path tools/godot-noa/tests/variant_overrides` prints `RESULT: PASS`.

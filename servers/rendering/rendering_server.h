@@ -1040,7 +1040,7 @@ public:
 	virtual RenderingDeviceEnums::DeviceType get_video_adapter_type() const = 0;
 
 	// Ray tracing mode switch. Does nothing unless the developer enabled
-	// rendering/raytracing/enabled and the GPU supports ray tracing pipelines.
+	// rendering/raytracing/enabled and the GPU supports ray tracing pipelines and ray queries.
 	void set_raytracing_mode(RSE::RaytracingMode p_mode);
 	RSE::RaytracingMode get_raytracing_mode() const;
 	RSE::RaytracingMode get_effective_raytracing_mode() const; // Mode actually used by the renderer (OFF if unavailable).

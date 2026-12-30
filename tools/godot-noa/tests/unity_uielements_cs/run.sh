@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Compiling the scripts of an imported Unity project asks first in the editor; these headless tests allow it.
+export GODOTN_UNITY_BUILD=1
 # Builds this project against a mono editor build (module_mono_enabled, module_ui_toolkit_enabled, module_unity_api_enabled) and
 # runs it headless. Prints "ALL OK" when every check passed. Usage: run.sh /path/to/godot.mono  (NUGET_CONFIG=... lists the local GodotSharp packages)
 set -euo pipefail

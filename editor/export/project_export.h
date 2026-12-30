@@ -129,6 +129,7 @@ class ProjectExportDialog : public ConfirmationDialog {
 	int patch_index = -1;
 	EditorFileDialog *patch_dialog = nullptr;
 	ConfirmationDialog *patch_erase = nullptr;
+	ConfirmationDialog *replace_script_key_confirm = nullptr;
 	Button *patch_add_btn = nullptr;
 
 	LineEdit *custom_features = nullptr;
@@ -241,6 +242,7 @@ class ProjectExportDialog : public ConfirmationDialog {
 	void _script_encryption_key_visibility_changed(bool p_visible);
 	bool _validate_script_encryption_key(const String &p_key);
 	void _generate_and_protect_script_key_pressed();
+	void _generate_and_protect_script_key_confirmed();
 
 	void _script_export_mode_changed(EditorExportPreset::ScriptExportMode p_mode);
 

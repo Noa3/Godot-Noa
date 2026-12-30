@@ -1,10 +1,9 @@
 const Preloader = /** @constructor */ function () { // eslint-disable-line no-unused-vars
-	const filesWithInvalidTotal = {};
+	const loadingFiles = {};
 	// Godot-Noa: called once, as soon as every file that is being downloaded has arrived (before it
 	// is unpacked, if it is gzip-compressed). Used to tell the page that the download stage is over.
 	let downloadsDoneFunc = null;
 	let downloadsDoneSent = false;
-	const loadingFiles = {};
 
 	function notifyIfDownloadsDone() {
 		if (downloadsDoneSent || typeof downloadsDoneFunc !== 'function') {
@@ -19,7 +18,8 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 		downloadsDoneSent = true;
 		downloadsDoneFunc();
 	}
-	function getTrackedResponse(response, load_status) {
+
+	function getTrackedResponse(response, load_status, raw) {
 		function onloadprogress(reader, controller) {
 			return reader.read().then(function (result) {
 				if (load_status.done) {
@@ -40,8 +40,16 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 		const reader = response.body.getReader();
 		return new Response(new ReadableStream({
 			start: function (controller) {
-				onloadprogress(reader, controller).then(function () {
+				return onloadprogress(reader, controller).then(function () {
 					controller.close();
+				}, function (err) {
+					// A raw Response already belongs to its consumer. Buffered loads
+					// can still retry, so keep their progress animation alive.
+					if (raw) {
+						load_status.done = true;
+						notifyIfDownloadsDone();
+					}
+					controller.error(err);
 				});
 			},
 		}), { headers: response.headers });
@@ -111,17 +119,14 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 		});
 	}
 
-	function loadFetch(file, tracker, fileSize, raw) {
-		tracker[file] = {
-			total: fileSize || 0,
-			loaded: 0,
-			done: false,
-		};
+	function loadFetch(file, status, raw) {
+		status.loaded = 0;
 		return fetch(file).then(function (response) {
 			if (!response.ok) {
 				return Promise.reject(new Error(`Failed loading file '${file}'`));
 			}
-			return decompressIfGzip(getTrackedResponse(response, tracker[file]));
+			// Godot-Noa: progress counts the bytes on the wire, a gzip-compressed file is unpacked afterwards.
+			return decompressIfGzip(getTrackedResponse(response, status, raw));
 		}).then(function (tr) {
 			if (raw) {
 				return Promise.resolve(tr);
@@ -160,10 +165,6 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 				progressIsFinal = false;
 			}
 			if (!totalIsValid || stat.total === 0) {
-				if (stat.total === 0 && !(file in filesWithInvalidTotal)) {
-					console.error(`File ${file} doesn't have a valid file size established.`); // eslint-disable-line no-console
-					filesWithInvalidTotal[file] = true;
-				}
 				totalIsValid = false;
 				total = 0;
 			} else {
@@ -185,6 +186,14 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 
 	this.animateProgress = animateProgress;
 
+	/**
+	 * Godot-Noa: how much of a file has arrived and how much was expected (for the message when it cannot be started).
+	 */
+	this.getFileStat = function (file) {
+		const stat = loadingFiles[file];
+		return stat ? { loaded: stat.loaded, total: stat.total } : null;
+	};
+
 	this.setProgressFunc = function (callback) {
 		progressFunc = callback;
 	};
@@ -196,7 +205,12 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 	};
 
 	this.loadPromise = function (file, fileSize, raw = false) {
-		return retry(loadFetch.bind(null, file, loadingFiles, fileSize, raw), DOWNLOAD_ATTEMPTS_MAX);
+		const status = { total: fileSize || 0, loaded: 0, done: false };
+		loadingFiles[file] = status;
+		return retry(loadFetch.bind(null, file, status, raw), DOWNLOAD_ATTEMPTS_MAX).catch(function (err) {
+			status.done = true;
+			throw err;
+		});
 	};
 
 	this.preloadedFiles = [];

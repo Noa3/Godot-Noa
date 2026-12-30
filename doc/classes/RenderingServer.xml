@@ -3295,7 +3295,7 @@
 			<param index="0" name="particles" type="RID" />
 			<param index="1" name="enable" type="bool" />
 			<description>
-				If [code]true[/code] (the default), the system may be thinned out by distance and by the particle limit. See [member GPUParticles3D.distance_reduction].
+				If [code]true[/code], the system may be thinned out by distance and by the particle limit. The default is [code]false[/code]. See [member GPUParticles3D.distance_reduction].
 			</description>
 		</method>
 		<method name="particles_set_distance_reduction_enabled">

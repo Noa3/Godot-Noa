@@ -113,21 +113,42 @@ namespace UnityEngine
             get => ShapeNode == null ? Vector2.zero : UnityConvert.ToUnity2(ShapeNode.Position);
             set { if (ShapeNode != null) ShapeNode.Position = UnityConvert.ToGodot2(value); }
         }
-        // World-space box around the shape (Unity units, y up).
+        // World-space box around the shape (Unity units, y up). An object with several shapes, polygons or a tile layer (a composite)
+        // gives the box around all of them.
         public Bounds bounds
         {
             get
             {
-                var s = ShapeNode;
-                if (s?.Shape == null) return new Bounds(gameObject.transform.position, Vector3.zero);
-                var rect = s.Shape.GetRect();
-                var xf = s.GlobalTransform;
                 float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
-                foreach (var corner in new[] { rect.Position, rect.Position + new Godot.Vector2(rect.Size.X, 0), rect.Position + new Godot.Vector2(0, rect.Size.Y), rect.End })
+                void Add(Godot.Transform2D xf, Godot.Vector2 p)
                 {
-                    var w = UnityConvert.ToUnity2(xf * corner);
+                    var w = UnityConvert.ToUnity2(xf * p);
                     minX = Mathf.Min(minX, w.x); maxX = Mathf.Max(maxX, w.x); minY = Mathf.Min(minY, w.y); maxY = Mathf.Max(maxY, w.y);
                 }
+                foreach (var c in gameObject.node.GetChildren())
+                {
+                    if (c is Godot.CollisionShape2D cs && cs.Shape != null)
+                    {
+                        var rect = cs.Shape.GetRect();
+                        var xf = cs.GlobalTransform;
+                        Add(xf, rect.Position); Add(xf, rect.Position + new Godot.Vector2(rect.Size.X, 0)); Add(xf, rect.Position + new Godot.Vector2(0, rect.Size.Y)); Add(xf, rect.End);
+                    }
+                    else if (c is Godot.CollisionPolygon2D cp)
+                    {
+                        var xf = cp.GlobalTransform;
+                        foreach (var p in cp.Polygon) Add(xf, p);
+                    }
+                    else if (this is CompositeCollider2D && c is Godot.TileMapLayer tl && tl.TileSet != null)
+                    {
+                        var used = tl.GetUsedRect();
+                        var ts = tl.TileSet.TileSize;
+                        var xf = tl.GlobalTransform;
+                        var a = new Godot.Vector2(used.Position.X * ts.X, used.Position.Y * ts.Y);
+                        var b = new Godot.Vector2(used.End.X * ts.X, used.End.Y * ts.Y);
+                        Add(xf, a); Add(xf, b); Add(xf, new Godot.Vector2(a.X, b.Y)); Add(xf, new Godot.Vector2(b.X, a.Y));
+                    }
+                }
+                if (minX > maxX) return new Bounds(gameObject.transform.position, Vector3.zero);
                 return new Bounds(new Vector3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, gameObject.transform.position.z), new Vector3(maxX - minX, maxY - minY, 0f));
             }
         }
@@ -160,6 +181,8 @@ namespace UnityEngine
         public bool overrideSorting { get; set; }
         public string sortingLayerName { get; set; } = "Default";
         public bool pixelPerfect { get; set; }
+        // Layout runs when Godot sorts its containers; nothing to force here.
+        public static void ForceUpdateCanvases() { }
     }
 
     public partial class RectTransform

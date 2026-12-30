@@ -960,6 +960,18 @@ static bool _unpack_tar_gz(const String &p_path, const String &p_stage, const St
 	return unpacker.unpack(p_path, r_written, r_error);
 }
 
+// The name of the current ZIP entry. The buffer has one byte more than minizip may write and starts zeroed, so the
+// name is always terminated; a name that does not fit (or an entry that cannot be read) is reported as false.
+static bool _read_zip_entry(unzFile p_pkg, unz_file_info64 &r_info, String &r_name) {
+	const uLong max_name = 16384;
+	char fname[max_name + 1] = {};
+	if (unzGetCurrentFileInfo64(p_pkg, &r_info, fname, max_name, nullptr, 0, nullptr, 0) != UNZ_OK || r_info.size_filename > max_name) {
+		return false;
+	}
+	r_name = String::utf8(fname);
+	return true;
+}
+
 Dictionary ExtensionCatalog::install_archive(const Dictionary &p_entry, const String &p_zip_path, bool p_consent) {
 	const String id = p_entry.get("id", String());
 	const String install_to = p_entry.get("install_to", String());
@@ -995,10 +1007,11 @@ Dictionary ExtensionCatalog::install_archive(const Dictionary &p_entry, const St
 	int ret = unzGoToFirstFile(pkg);
 	while (ret == UNZ_OK) {
 		unz_file_info64 info;
-		char fname[16384];
-		unzGetCurrentFileInfo64(pkg, &info, fname, 16384, nullptr, 0, nullptr, 0);
 		Item item;
-		item.name = String::utf8(fname);
+		if (!_read_zip_entry(pkg, info, item.name)) {
+			unzClose(pkg);
+			return _result(ERR_FILE_CORRUPT, "The archive has an entry that cannot be read.", id);
+		}
 		item.is_dir = item.name.ends_with("/");
 		if (!_is_safe_zip_path(item.name)) {
 			unzClose(pkg);
@@ -1062,9 +1075,13 @@ Dictionary ExtensionCatalog::install_archive(const Dictionary &p_entry, const St
 	ret = unzGoToFirstFile(pkg);
 	while (ret == UNZ_OK) {
 		unz_file_info64 info;
-		char fname[16384];
-		unzGetCurrentFileInfo64(pkg, &info, fname, 16384, nullptr, 0, nullptr, 0);
-		String name = String::utf8(fname);
+		String name;
+		if (!_read_zip_entry(pkg, info, name)) {
+			unzClose(pkg);
+			da->change_dir(stage);
+			da->erase_contents_recursive();
+			return _result(ERR_FILE_CORRUPT, "The archive has an entry that cannot be read.", id);
+		}
 		if (!skip_prefix.is_empty()) {
 			name = name.begins_with(skip_prefix) ? name.substr(skip_prefix.length()) : String();
 		}
@@ -1105,25 +1122,96 @@ Dictionary ExtensionCatalog::install_archive(const Dictionary &p_entry, const St
 	}
 
 	const String target_abs = ProjectSettings::get_singleton()->globalize_path(install_to);
-	Ref<DirAccess> old_da = DirAccess::open(install_to);
-	const bool existed = old_da.is_valid();
+	const bool existed = DirAccess::dir_exists_absolute(target_abs);
 	const bool had_ignore = existed && FileAccess::exists(install_to.path_join(".gitignore"));
-	if (old_da.is_valid()) {
-		old_da->erase_contents_recursive();
-	} else {
-		DirAccess::make_dir_recursive_absolute(target_abs);
-	}
-	const Error err = da->copy_dir(stage, target_abs);
-	Ref<DirAccess> stage_da = DirAccess::open(stage);
-	if (stage_da.is_valid()) {
-		stage_da->erase_contents_recursive();
-	}
-	if (err != OK) {
-		return _result(err, "Could not copy the files into " + install_to, id);
-	}
-
 	Dictionary manifest = PackageManager::_read_manifest();
 	Dictionary exts = manifest.get("extensions", Dictionary());
+	const Dictionary old_rec = exts.get(id, Dictionary());
+	String backup_note;
+	if (existed) {
+		// An existing folder (an update, or a folder the package manager never installed) is replaced as a whole:
+		// the new files are copied next to it first and checked, and only then are the two folders swapped. The old
+		// folder is deleted only if it still is what the package manager installed; otherwise it is kept in
+		// .godot/package_backups/.
+		const String work_dir = ProjectSettings::get_singleton()->globalize_path(ProjectSettings::get_singleton()->get_project_data_path()).path_join("package_tmp");
+		const String ticks = itos(Time::get_singleton()->get_ticks_usec());
+		const String fresh_dir = work_dir.path_join(id + "-" + ticks + "-new");
+		const String old_dir = work_dir.path_join(id + "-" + ticks + "-old");
+		DirAccess::make_dir_recursive_absolute(fresh_dir);
+		Error swap_err = da->copy_dir(stage, fresh_dir);
+		if (swap_err == OK && PackageManager::tree_hash(stage) != PackageManager::tree_hash(fresh_dir)) {
+			swap_err = ERR_FILE_CORRUPT;
+		}
+		if (swap_err == OK) {
+			swap_err = da->rename(target_abs, old_dir);
+			if (swap_err == OK) {
+				swap_err = da->rename(fresh_dir, target_abs);
+				if (swap_err != OK) {
+					da->rename(old_dir, target_abs);
+				}
+			}
+		}
+		Ref<DirAccess> stage_da = DirAccess::open(stage);
+		if (stage_da.is_valid()) {
+			stage_da->erase_contents_recursive();
+		}
+		if (swap_err != OK) {
+			Ref<DirAccess> fresh_da = DirAccess::open(fresh_dir);
+			if (fresh_da.is_valid()) {
+				fresh_da->erase_contents_recursive();
+				DirAccess::remove_absolute(fresh_dir);
+			}
+			return _result(swap_err, "Could not replace " + install_to + ". The existing folder was left as it was.", id);
+		}
+		const String recorded_hash = old_rec.get("tree_hash", String());
+		const bool untouched = !recorded_hash.is_empty() && !bool(old_rec.get("adopted", false)) && String(old_rec.get("install_to", String())).trim_suffix("/") == install_to.trim_suffix("/") && PackageManager::tree_hash(old_dir) == recorded_hash;
+		if (!untouched) {
+			String version = String(old_rec.get("version", String())).strip_edges();
+			if (version.is_empty()) {
+				version = "unmanaged";
+			}
+			for (int i = 0; i < version.length(); i++) {
+				const char32_t c = version[i];
+				if (!(is_ascii_alphanumeric_char(c) || c == '.' || c == '-' || c == '_')) {
+					version[i] = '_';
+				}
+			}
+			const String backups = ProjectSettings::get_singleton()->globalize_path(ProjectSettings::get_singleton()->get_project_data_path()).path_join("package_backups");
+			String backup_name = id + "-" + version;
+			if (DirAccess::dir_exists_absolute(backups.path_join(backup_name))) {
+				backup_name += "-" + ticks;
+			}
+			DirAccess::make_dir_recursive_absolute(backups);
+			if (da->rename(old_dir, backups.path_join(backup_name)) == OK) {
+				backup_note = " The previous folder had local changes (or was not installed by the package manager); it was moved to .godot/package_backups/" + backup_name + ".";
+			} else {
+				backup_note = " The previous folder had local changes (or was not installed by the package manager); it could not be moved to .godot/package_backups/ and was left in " + old_dir + ".";
+			}
+		} else {
+			Ref<DirAccess> old_da = DirAccess::open(old_dir);
+			if (old_da.is_valid()) {
+				old_da->erase_contents_recursive();
+				DirAccess::remove_absolute(old_dir);
+			}
+		}
+	} else {
+		DirAccess::make_dir_recursive_absolute(target_abs);
+		const Error err = da->copy_dir(stage, target_abs);
+		Ref<DirAccess> stage_da = DirAccess::open(stage);
+		if (stage_da.is_valid()) {
+			stage_da->erase_contents_recursive();
+		}
+		if (err != OK) {
+			// The folder did not exist before: do not leave a half-copied one behind.
+			Ref<DirAccess> partial_da = DirAccess::open(target_abs);
+			if (partial_da.is_valid()) {
+				partial_da->erase_contents_recursive();
+				DirAccess::remove_absolute(target_abs);
+			}
+			return _result(err, "Could not copy the files into " + install_to, id);
+		}
+	}
+
 	Dictionary rec;
 	rec["name"] = p_entry.get("name", id);
 	rec["version"] = p_entry.get("version", String());
@@ -1149,7 +1237,7 @@ Dictionary ExtensionCatalog::install_archive(const Dictionary &p_entry, const St
 	exts[id] = rec;
 	manifest["extensions"] = exts;
 	PackageManager::_write_manifest(manifest);
-	return _result(OK, "Installed " + String(p_entry.get("name", id)) + ". Enable it in Project Settings > Plugins if it is a plugin.", id);
+	return _result(OK, (old_rec.is_empty() ? "Installed " : "Updated ") + String(p_entry.get("name", id)) + ". Enable it in Project Settings > Plugins if it is a plugin." + backup_note, id);
 }
 
 Dictionary ExtensionCatalog::remove_extension(const String &p_id) {
@@ -1360,9 +1448,11 @@ Dictionary ExtensionCatalog::install_tool_archive(const Dictionary &p_entry, con
 		int ret = unzGoToFirstFile(pkg);
 		while (ret == UNZ_OK) {
 			unz_file_info64 info;
-			char fname[16384];
-			unzGetCurrentFileInfo64(pkg, &info, fname, 16384, nullptr, 0, nullptr, 0);
-			const String name = String::utf8(fname);
+			String name;
+			if (!_read_zip_entry(pkg, info, name)) {
+				unzClose(pkg);
+				return _result(ERR_FILE_CORRUPT, "The archive has an entry that cannot be read.", id);
+			}
 			if (!_is_safe_zip_path(name)) {
 				unzClose(pkg);
 				return _result(ERR_INVALID_DATA, "The archive contains an unsafe path: " + name, id);
@@ -1383,9 +1473,14 @@ Dictionary ExtensionCatalog::install_tool_archive(const Dictionary &p_entry, con
 		ret = unzGoToFirstFile(pkg);
 		while (ret == UNZ_OK) {
 			unz_file_info64 info;
-			char fname[16384];
-			unzGetCurrentFileInfo64(pkg, &info, fname, 16384, nullptr, 0, nullptr, 0);
-			String name = String::utf8(fname);
+			String name;
+			if (!_read_zip_entry(pkg, info, name)) {
+				unzClose(pkg);
+				da->change_dir(stage);
+				da->erase_contents_recursive();
+				DirAccess::remove_absolute(stage);
+				return _result(ERR_FILE_CORRUPT, "The archive has an entry that cannot be read.", id);
+			}
 			if (!strip.is_empty()) {
 				name = name.begins_with(strip) ? name.substr(strip.length()) : String();
 			}

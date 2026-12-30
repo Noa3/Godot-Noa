@@ -77,10 +77,32 @@ namespace UnityEngine
         {
             get { var t = this; while (t.parent != null) t = t.parent; return t; }
         }
+        // The node a parentless object of the scene that holds "n" belongs to: the scene root that already is its ancestor (the
+        // current scene or an additively loaded one), or null when "n" already is at the top of its scene.
+        static Godot.Node SceneContainerOf(Godot.Node n)
+        {
+            var tree = UnityRuntime.Tree;
+            var parent = n.GetParent();
+            if (tree == null || parent == null) return tree?.CurrentScene;
+            if (parent == tree.Root || !GameObject.IsGameObjectNode(parent)) return null;
+            // Go up through the objects until the scene root (the one below the tree root) or a plain container node.
+            var top = parent;
+            while (true)
+            {
+                var up = top.GetParent();
+                if (up == null || up == tree.Root || !GameObject.IsGameObjectNode(up)) break;
+                top = up;
+            }
+            var container = top.GetParent();
+            // A plain container (scene root without object data) takes the object; a scene root that is an object itself does too.
+            return container != null && container != tree.Root ? container : top;
+        }
         public void SetParent(Transform p, bool worldPositionStays = true)
         {
-            var newParent = p != null ? p.node : UnityRuntime.Tree?.CurrentScene;
             var old = node.GetParent();
+            var newParent = p != null ? p.node : SceneContainerOf(node);
+            // Already at the top of its own scene (a scene root, also an additively loaded or persistent one): nothing to move.
+            if (p == null && newParent == null) return;
             if (newParent == null || old == newParent) return;
             // Like Unity: a transform cannot become its own child or a child of its descendants (that used to orphan the node).
             if (newParent == node || node.IsAncestorOf(newParent))
@@ -92,11 +114,16 @@ namespace UnityEngine
             Godot.Transform3D world3 = default; Godot.Transform2D world2 = default;
             if (worldPositionStays && ctl == null) { if (is2D) world2 = n2.GlobalTransform; else world3 = n.GlobalTransform; }
             // A failed AddChild (the new parent is busy with its children) must not leave the node without a parent.
-            old?.RemoveChild(node);
-            newParent.AddChild(node);
+            GameObject.moving++;
+            try
+            {
+                old?.RemoveChild(node);
+                newParent.AddChild(node);
+                if (node.GetParent() == null && old != null && Godot.GodotObject.IsInstanceValid(old)) old.AddChild(node);
+            }
+            finally { GameObject.moving--; }
             if (node.GetParent() == null)
             {
-                if (old != null && Godot.GodotObject.IsInstanceValid(old)) old.AddChild(node);
                 Debug.LogError($"The GameObject '{node.Name}' could not be moved below '{newParent.Name}'.");
                 return;
             }

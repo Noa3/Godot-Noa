@@ -341,6 +341,11 @@ static String _get_template_impl(const Ref<EditorExportPreset> &p_preset, bool p
 	}
 
 	// 2. Cache key: profile + platform + arch + target + engine version.
+	// The child SCons process inherits the editor environment and core/SCsub compiles an encryption key from it
+	// into the template. Mix a hash of that key into the cache key (only when one is set, so existing caches stay
+	// valid) so a template built with another key is not reused. Never use the key itself.
+	const String env_key = OS::get_singleton()->has_environment("SCRIPT_AES256_ENCRYPTION_KEY") ? OS::get_singleton()->get_environment("SCRIPT_AES256_ENCRYPTION_KEY") : OS::get_singleton()->get_environment("GODOT_SCRIPT_ENCRYPTION_KEY");
+	const String env_key_hash = env_key.is_empty() ? String() : env_key.sha256_text();
 	const String profile_text = FileAccess::get_file_as_string(profile_path);
 	if (web) {
 		// C# code cannot be scanned; a slim template would fail on classes that only the C# code uses.
@@ -351,7 +356,7 @@ static String _get_template_impl(const Ref<EditorExportPreset> &p_preset, bool p
 			return String();
 		}
 	}
-	const String key = (profile_text + platform + arch + target + (web ? String(web_threads ? "t" : "n") + String(web_extensions ? "d" : "s") : String()) + String(GODOT_VERSION_FULL_CONFIG) + String(GODOT_VERSION_HASH)).md5_text().substr(0, 16);
+	const String key = (profile_text + platform + arch + target + (web ? String(web_threads ? "t" : "n") + String(web_extensions ? "d" : "s") : String()) + String(GODOT_VERSION_FULL_CONFIG) + String(GODOT_VERSION_HASH) + env_key_hash).md5_text().substr(0, 16);
 	const String out_dir = cache_root.path_join(key);
 	const String cached_marker = out_dir.path_join("template_path.txt");
 	if (FileAccess::exists(cached_marker)) {
@@ -475,12 +480,18 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 	return _get_template_impl(p_preset, p_debug, true, r_error, nullptr);
 }
 
-String GodotNoaSlimTemplate::get_web_template(const Ref<EditorExportPreset> &p_preset, bool p_debug, bool p_csharp, String &r_error, String &r_hint) {
+String GodotNoaSlimTemplate::get_web_template(const Ref<EditorExportPreset> &p_preset, bool p_debug, bool p_csharp, bool p_webgpu, String &r_error, String &r_hint) {
 	const WebTemplateSize mode = get_web_template_size(p_preset);
 	if (mode == WEB_SIZE_FULL) {
 		return String();
 	}
 	const bool slim = mode == WEB_SIZE_SLIM;
+	if (p_webgpu) {
+		// Slim templates are built for the WebGL renderer. A WebGPU project needs the WebGPU template (its own driver and
+		// shader translator), and a cached WebGL slim template must never be used for it.
+		(slim ? r_error : r_hint) = slim ? TTR("Template Size Slim is not supported for WebGPU projects yet. Use Auto or Full, which export with the full WebGPU template.") : TTR("Template Size is Auto: using the full WebGPU template (slim templates are not supported for WebGPU yet).");
+		return String();
+	}
 	if (p_csharp) {
 		// The C# template (Mono) has no slim variant.
 		(slim ? r_error : r_hint) = TTR("C# projects export with the full template; there is no slim one for them.");

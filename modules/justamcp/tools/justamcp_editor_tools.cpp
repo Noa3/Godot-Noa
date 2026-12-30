@@ -42,8 +42,10 @@
 #include "justamcp_agent_helpers.h"
 #include "justamcp_agent_policy.h"
 #include "justamcp_debugger_tools.h"
+#include "justamcp_error_taxonomy.h"
 #include "justamcp_gap_fill.h"
 #include "justamcp_scene_tree_dump.h"
+#include "justamcp_settings_resolver.h"
 
 #include "core/input/input_event.h"
 #include "core/io/file_access.h"
@@ -769,6 +771,9 @@ Dictionary JustAMCPEditorTools::editor_set_settings(const Dictionary &p_args) {
 		result["ok"] = false;
 		result["error"] = "Setting name is required.";
 		return result;
+	}
+	if (JustAMCPSettingsResolver::is_protected_setting_key(setting_name)) {
+		return justamcp_make_error(JustAMCPErrorPrefix::DENIED, vformat("The setting \"%s\" controls MCP and remote control access (allow_*, bind_*, oauth_*, tokens, blazium/remote_control/*) and cannot be changed through MCP. Change it in the Editor Settings window.", setting_name));
 	}
 
 	if (editor_plugin && editor_plugin->get_editor_interface()) {

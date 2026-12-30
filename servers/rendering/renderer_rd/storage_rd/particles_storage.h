@@ -266,7 +266,7 @@ private:
 		float applied_ratio = -1.0;
 		float view_distance = -1.0;
 		uint64_t view_distance_frame = UINT64_MAX;
-		bool distance_reduction = true;
+		bool distance_reduction = false;
 
 		Vector<uint8_t> emission_buffer_data;
 

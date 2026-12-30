@@ -177,6 +177,8 @@ static String _url_host(const String &p_url) {
 	return host.to_lower();
 }
 
+// Guards against accidents only. A script can still reach OS, FileAccess or the network by other
+// spellings, so this is not a security boundary: the tool is gated by blazium/justamcp/allow_eval.
 static bool _headless_source_allowed(const String &p_source, String &r_error) {
 	String first_code;
 	const PackedStringArray lines = p_source.split("\n");

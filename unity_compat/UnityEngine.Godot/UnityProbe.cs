@@ -10,7 +10,16 @@ namespace UnityEngine
     static class UnityProbe
     {
         static readonly string setting = Godot.OS.GetEnvironment("GODOTN_UNITY_PROBE") ?? "";
-        static readonly float[] times = { 1f, 3f, 6f, 12f };
+        // GODOTN_UNITY_PROBE_AT=20,40,60 sets the times in seconds (the default ones are over before a big scene has loaded).
+        static readonly float[] times = ParseTimes(Godot.OS.GetEnvironment("GODOTN_UNITY_PROBE_AT"));
+        static float[] ParseTimes(string text)
+        {
+            var list = new List<float>();
+            foreach (var part in (text ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))
+                if (float.TryParse(part.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v)) list.Add(v);
+            list.Sort();
+            return list.Count > 0 ? list.ToArray() : new[] { 1f, 3f, 6f, 12f };
+        }
         static int next;
 
         internal static void Tick()
@@ -21,16 +30,46 @@ namespace UnityEngine
             if (tree?.CurrentScene == null) return;
             var sb = new StringBuilder();
             sb.AppendLine($"[unity probe t={Time.realtimeSinceStartup:0.0}s]");
-            if (setting.Contains("ui")) Ui(tree.CurrentScene, sb);
+            if (setting.Contains("ui")) Ui(tree.Root, sb);
             if (setting.Contains("big")) { BigControls(tree, sb); BigCanvasItems(tree, sb); }
             foreach (var part in setting.Split(','))
             {
                 if (part.StartsWith("find=")) Find(tree.Root, part.Substring(5), sb);
                 else if (part.StartsWith("static=")) StaticValue(part.Substring(7), sb);
+                else if (part.StartsWith("uidump=")) UiDump(tree.Root, part.Substring(7), sb);
+                else if (part.StartsWith("sort=")) Sorting(tree.CurrentScene, part.Substring(5), sb);
+                else if (part.StartsWith("at=")) NodesAt(tree, part.Substring(3), sb);
             }
-            if (setting.Contains("tags")) Tags(tree.CurrentScene, sb);
-            if (setting.Contains("cameras")) Cameras(tree.CurrentScene, sb);
+            if (setting.Contains("tags")) Tags(tree.Root, sb);
+            if (setting.Contains("cameras")) Cameras(tree.Root, sb);
             Godot.GD.Print(sb.ToString());
+        }
+
+        // at=X:Y (a screen position in pixels): every visible canvas item, tile layer or control that is drawn at that point, with
+        // its path, z index, sorting layer and the object it belongs to (finds the node of a picture whose origin is unknown).
+        static void NodesAt(Godot.SceneTree tree, string text, StringBuilder sb)
+        {
+            var xy = text.Split(':');
+            if (xy.Length != 2 || !float.TryParse(xy[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) ||
+                !float.TryParse(xy[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y)) { sb.AppendLine("at: expected at=X:Y"); return; }
+            var screen = new Godot.Vector2(x, y);
+            var camera = tree.Root.GetCamera2D();
+            var world = camera != null ? tree.Root.GetCanvasTransform().AffineInverse() * screen : screen;
+            int shown = 0;
+            foreach (var n in All(tree.Root))
+            {
+                if (!(n is Godot.CanvasItem ci) || !ci.IsVisibleInTree()) continue;
+                bool hit = false; string what = "";
+                if (n is Godot.Control c) { hit = c.GetGlobalRect().HasPoint(c.GetViewport() == tree.Root && c.GetParent() is Godot.CanvasLayer ? screen : world) || c.GetGlobalRect().HasPoint(screen); what = $"control size={c.Size}"; }
+                else if (n is Godot.Sprite2D s && s.Texture != null) { hit = s.GetRect().HasPoint(s.ToLocal(world)); what = $"sprite {s.Texture.GetSize()} z={s.ZIndex}"; }
+                else if (n is Godot.TileMapLayer tl && tl.TileSet != null) { var cell = tl.LocalToMap(tl.ToLocal(world)); hit = tl.GetCellSourceId(cell) != -1; what = $"tile cell {cell} z={tl.ZIndex}"; }
+                else if (n is Godot.ColorRect cr) { hit = cr.GetGlobalRect().HasPoint(screen); what = $"colorrect {cr.Color.ToHtml()}"; }
+                if (!hit) continue;
+                var owner = GameObject.OwnerOf(n);
+                sb.AppendLine($"at {x}:{y}: {n.GetPath()} ({n.GetClass()}) {what} layer='{(n.Get("sorting_layer").AsString())}' object='{owner?.name}'");
+                if (++shown >= 40) { sb.AppendLine("at: more not listed"); break; }
+            }
+            if (shown == 0) sb.AppendLine($"at {x}:{y}: nothing is drawn there (the screen is cleared with the background colour)");
         }
 
         static IEnumerable<Godot.Node> All(Godot.Node n)
@@ -130,6 +169,57 @@ namespace UnityEngine
             sb.AppendLine($"static: no type named {typeName}");
         }
 
+        // sort=Name: the draw order data (sorting layer, order, z index, y sort) of every tile layer and of every item below an object
+        // whose name contains Name, with the project's sorting layers in order and the position, to compare with Unity's order.
+        static void Sorting(Godot.Node root, string part, StringBuilder sb)
+        {
+            var layers = Godot.ProjectSettings.HasSetting("rendering/2d/sorting/layers") ? Godot.ProjectSettings.GetSetting("rendering/2d/sorting/layers").ToString() : "(setting not present)";
+            sb.AppendLine($"sorting layers (back to front): {layers}");
+            int shown = 0;
+            foreach (var n in All(root))
+            {
+                if (!(n is Godot.CanvasItem ci)) continue;
+                bool tile = n.GetClass() == "TileMapLayer";
+                bool under = false;
+                for (var a = n; a != null && !under; a = a.GetParent()) under = a.Name.ToString().IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0;
+                // Sprites, and the nodes of a Sorting Group (they carry the group's layer, order or z index) so that the group is shown too.
+                bool grouped = n is Godot.Node2D && !(n is Godot.Sprite2D || n is Godot.AnimatedSprite2D) && (ci.Get("sorting_layer").ToString() != "" || (int)ci.Get("order_in_layer") != 0 || ci.ZIndex != 0);
+                if (!tile && !(under && (n is Godot.Sprite2D || n is Godot.AnimatedSprite2D || grouped))) continue;
+                string pos = n is Godot.Node2D n2 ? n2.GlobalPosition.ToString() : "";
+                sb.AppendLine($"sort {n.GetPath()} ({n.GetClass()}) layer='{ci.Get("sorting_layer")}' order={ci.Get("order_in_layer")} z={ci.ZIndex} zrel={ci.ZAsRelative} ysort={(n is Godot.Node2D ? ((Godot.Node2D)n).YSortEnabled.ToString() : "")} pos={pos} visible={ci.IsVisibleInTree()}");
+                if (++shown >= 80) { sb.AppendLine("sort: more than 80, list cut"); break; }
+            }
+        }
+
+        // uidump=Text: every element of the UI document whose uxml path or object name contains Text, with class, USS classes, rectangle,
+        // visibility, opacity and the length of its text, to see whether the tree has size, text and is shown.
+        static void UiDump(Godot.Node root, string part, StringBuilder sb)
+        {
+            foreach (var n in All(root))
+            {
+                if (n.GetClass() != "UIDocument") continue;
+                var vta = n.Get("visual_tree_asset").AsGodotObject() as Godot.Resource;
+                string uxml = vta?.ResourcePath ?? "";
+                if (uxml.IndexOf(part, StringComparison.OrdinalIgnoreCase) < 0 && n.GetPath().ToString().IndexOf(part, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                sb.AppendLine($"uidump {n.GetPath()} uxml={uxml}");
+                int lines = 0;
+                void Walk(Godot.Node e, int depth)
+                {
+                    if (lines++ > 150) return;
+                    if (e is Godot.Control c)
+                    {
+                        string classes = "";
+                        try { if (!c.HasMethod("get_classes")) throw new InvalidOperationException(); var cl = c.Call("get_classes"); classes = string.Join(" ", cl.AsStringArray()); } catch { }
+                        object text = c.Get("text").VariantType == Godot.Variant.Type.String ? c.Get("text").AsString().Length : (object)"-";
+                        sb.AppendLine($"{new string(' ', depth * 2)}el {c.Name} ({c.GetClass()}) .{classes} pos={c.Position} size={c.Size} visible={c.Visible} shown={c.IsVisibleInTree()} opacity={c.Modulate.A:0.##} textLen={text}");
+                    }
+                    foreach (var ch in e.GetChildren()) Walk(ch, depth + 1);
+                }
+                foreach (var ch in n.GetChildren()) Walk(ch, 1);
+                if (lines > 150) sb.AppendLine("uidump: more than 150 elements, list cut");
+            }
+        }
+
         static void Find(Godot.Node root, string part, StringBuilder sb)
         {
             int shown = 0;
@@ -163,6 +253,13 @@ namespace UnityEngine
             foreach (var b in UnityRuntime.AllBehaviours())
                 if (b is global::Cinemachine.CinemachineVirtualCameraBase v)
                     sb.AppendLine($"cinemachine {v.gameObject.Node.GetPath()} ({v.GetType().Name}): live={v.IsLive} priority={v.Priority} follow={(v.Follow == null ? "none" : v.Follow.gameObject.Node.GetPath().ToString() + " at " + v.Follow.position)}");
+            foreach (var b in UnityRuntime.AllBehaviours())
+                if (b is global::Cinemachine.CinemachineConfiner2D cf)
+                {
+                    var shape = cf.BoundingShape2D ?? cf.m_BoundingShape2D;
+                    string info = shape == null ? "no shape assigned" : $"shape {shape.GetType().Name} on {shape.gameObject.Node.GetPath()}, bounds center={shape.bounds.center} size={shape.bounds.size}";
+                    sb.AppendLine($"confiner {cf.gameObject.Node.GetPath()} ({cf.GetType().FullName}): {info}; live camera here={CinemachineRuntime.Live != null && CinemachineRuntime.Live.gameObject == cf.gameObject}, clamp active={shape != null && shape.bounds.size.x > 0f && shape.bounds.size.y > 0f}");
+                }
             foreach (var n in All(root))
             {
                 if (n is Godot.Camera3D c3) sb.AppendLine($"camera3d {n.GetPath()}: current={c3.Current} at {c3.GlobalPosition}, {Chain(n)}");

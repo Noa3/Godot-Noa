@@ -11,7 +11,7 @@ never changes the project files (only the exported output).
 Android packages are split into native libraries (per architecture), code, Android resources, assets (the
 game's `.pck`) and signature. Web exports list every file plain, gzip and, where available, brotli.
 
-Typical picture (official templates, from Godot's own release notes, not yet measured on Godot-Noa):
+Typical picture (official templates, from Godot's own release notes, not yet measured on GodotN):
 
 - Android: the engine's native library is by far the biggest part that is not game data, per architecture.
   Fewer architectures and a slim template (see `SLIM_EXPORT.md`) help most. Scripts are a tiny part.
@@ -20,7 +20,7 @@ Typical picture (official templates, from Godot's own release notes, not yet mea
 
 ## 2. Web: compressed download (this change)
 
-Export preset (Web) > `Godot Noa > Compress Download` (default off).
+Export preset (Web) > `Godot Noa > Compress Download` (default on for new presets; presets saved before it was on by default keep their value).
 
 The editor stores `<name>.wasm` and `<name>.pck` gzip-compressed (level 9) under their normal names, and the
 page's loader unpacks them while downloading with the browser's `DecompressionStream`. Why this way:

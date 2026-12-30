@@ -1,21 +1,21 @@
-# Unity-Partikelsysteme importieren
+# Importing Unity particle systems
 
-Der Import von `.unity` und `.prefab` (Modul `unity_import`) wandelt jedes `ParticleSystem` samt `ParticleSystemRenderer` in einen `GPUParticles3D` um. Ist das Modul `particle_system` im Build, wird es ein `ParticleSystem3D` (Dauer, Bursts, Rate over Distance), sonst ein einfacher `GPUParticles3D`. Zu den Teilen im Material siehe `UNITY_PARTICLES.md` (Formen, Module, Zeitablauf).
+The import of `.unity` and `.prefab` files (module `unity_import`) converts every `ParticleSystem` with its `ParticleSystemRenderer` into a `GPUParticles3D`. If the module `particle_system` is in the build, the result is a `ParticleSystem3D` (duration, bursts, rate over distance), otherwise a plain `GPUParticles3D`. For the parts in the material see `UNITY_PARTICLES.md` (shapes, modules, timeline).
 
-Der Umwandler arbeitet nur mit Namen von Eigenschaften. Fehlt dem Build ein Teil (z. B. die neuen Emitter-Formen), nimmt er eine Näherung und sagt es im Import-Bericht.
+The converter works only with property names. If the build lacks a part (for example the new emitter shapes), it uses an approximation and says so in the import report.
 
-## Was übernommen wird
+## What is converted
 
 | Unity | Godot |
 | --- | --- |
-| Duration, Looping, Prewarm, Start Delay, Play On Awake, Max Particles | `ParticleSystem3D.duration/looping/prewarm/start_delay/play_on_awake/max_particles` (ohne das Modul: `one_shot`, `preprocess`, `emitting`, `amount`) |
+| Duration, Looping, Prewarm, Start Delay, Play On Awake, Max Particles | `ParticleSystem3D.duration/looping/prewarm/start_delay/play_on_awake/max_particles` (without the module: `one_shot`, `preprocess`, `emitting`, `amount`) |
 | Simulation Speed | `speed_scale` |
-| Simulation Space Local/World | `local_coords` an/aus. Die Schwerkraft wird beim Import in den Raum des Emitters gedreht, damit sie wie in Unity nach unten zeigt (dreht der Emitter sich zur Laufzeit, dreht sie mit) |
-| Start Lifetime, Speed, Size, Rotation (Konstante, zwei Konstanten) | `lifetime` (+ `lifetime_randomness`), `initial_velocity_min/max`, `scale_min/max`, `angle_min/max` (Bogenmaß wird zu Grad) |
-| Start Color (Farbe, zwei Farben, Verlauf, Zufallsfarbe) | `color` oder `color_initial_ramp` |
+| Simulation Space Local/World | `local_coords` on/off. Gravity is rotated into the emitter's space at import so that it points down as in Unity (if the emitter rotates at runtime, gravity rotates with it) |
+| Start Lifetime, Speed, Size, Rotation (constant, two constants) | `lifetime` (+ `lifetime_randomness`), `initial_velocity_min/max`, `scale_min/max`, `angle_min/max` (radians become degrees) |
+| Start Color (colour, two colours, gradient, random colour) | `color` or `color_initial_ramp` |
 | Gravity Modifier | `gravity` |
 | Emission: Rate over Time, Rate over Distance, Bursts | `rate_over_time`, `rate_over_distance`, `bursts` (`ParticleBurst`) |
-| Shape: Sphere, Hemisphere, Cone, Box, Circle, Edge, Rectangle, Donut (+ Position, Scale, Rotation, Randomize/Spherize Direction, Randomize Position) | `emission_shape` und die Eigenschaften aus PR 290; Position/Scale als `emission_shape_offset/_scale`, Rotation über einen Halte-Knoten; Donut wird ein flacher Ring |
+| Shape: Sphere, Hemisphere, Cone, Box, Circle, Edge, Rectangle, Donut (+ Position, Scale, Rotation, Randomize/Spherize Direction, Randomize Position) | `emission_shape` and the properties described in `UNITY_PARTICLES.md`; Position/Scale as `emission_shape_offset/_scale`, Rotation through a holder node; Donut becomes a flat ring |
 | Size over Lifetime | `scale_curve` |
 | Rotation over Lifetime | `angular_velocity_curve` |
 | Color over Lifetime | `color_ramp` |
@@ -23,31 +23,31 @@ Der Umwandler arbeitet nur mit Namen von Eigenschaften. Fehlt dem Build ein Teil
 | Force over Lifetime | `force_curve` |
 | Noise | `noise_*` |
 | Rotation by Speed, Color by Speed | `rotation_by_speed_*`, `color_by_speed_*` |
-| Texture Sheet Animation (Raster, ganze Tafel, eine Zeile, Zufallszeile, Zyklen) | `particles_anim_h/v_frames` am Material, `anim_speed`, `anim_row_*` |
-| Renderer: Billboard, Stretched Billboard, Horizontal Billboard, Mesh | Quad mit `BILLBOARD_PARTICLES`; Stretch über `transform_align` + Material ohne Billboard; Horizontal als flaches Quad; Mesh als Zeichen-Pass |
-| Trails (je Partikel): Lifetime, Width over Trail | `trail_enabled`, `trail_lifetime` (Anteil der Lebensdauer mal Lebensdauer), Zeichen-Pass `RibbonTrailMesh` (Breite = größte Breite, Verlauf als Kurve des Meshes), Material mit `use_particle_trails`. Das Band ersetzt das gezeichnete Partikel (Unity zeichnet beides) und nimmt das Partikel-Material statt des Trail-Materials. Nicht übernommen: Ribbon-Modus, Ratio, Min Vertex Distance, Texture Mode, Color over Trail/Lifetime, „bleibt nach dem Partikel“ (steht im Bericht) |
-| Material, Blend-Modus (Additiv, Subtraktiv, Multiplikativ, Alpha) | `StandardMaterial3D`, ungeschattet, Scheitelfarbe als Albedo, beidseitig |
-| Culling | `visibility_aabb` wird aus Tempo, Lebensdauer, Schwerkraft und Form geschätzt (Godots Standard ist nur 8 m breit) |
+| Texture Sheet Animation (grid, whole sheet, single row, random row, cycles) | `particles_anim_h/v_frames` on the material, `anim_speed`, `anim_row_*` |
+| Renderer: Billboard, Stretched Billboard, Horizontal Billboard, Mesh | Quad with `BILLBOARD_PARTICLES`; stretch through `transform_align` + a material without billboard; horizontal as a flat quad; mesh as a draw pass |
+| Trails (per particle): Lifetime, Width over Trail | `trail_enabled`, `trail_lifetime` (fraction of the lifetime times lifetime), draw pass `RibbonTrailMesh` (width = largest width, gradient as the mesh curve), material with `use_particle_trails`. The ribbon replaces the drawn particle (Unity draws both) and uses the particle material instead of the trail material. Not converted: ribbon mode, ratio, min vertex distance, texture mode, colour over trail/lifetime, "stays after the particle" (listed in the report) |
+| Material, blend mode (additive, subtractive, multiply, alpha) | `StandardMaterial3D`, unshaded, vertex colour as albedo, double-sided |
+| Culling | `visibility_aabb` is estimated from speed, lifetime, gravity and shape (Godot's default is only 8 m wide) |
 
-Kurven werden an 65 Stellen abgetastet (Unity-Hermite-Splines), zwei Kurven im Zufallsmodus ergeben den Mittelwert. Der Wertebereich der `Curve` wird auf die Werte erweitert (sonst würde Godot sie auf 0 bis 1 kappen).
+Curves are sampled at 65 points (Unity Hermite splines); two curves in random mode give the mean. The value range of the `Curve` is widened to the values (otherwise Godot would clamp them to 0 to 1).
 
-## Was nicht übernommen wird (steht im Import-Bericht)
+## What is not converted (listed in the import report)
 
-Inherit Velocity, Lifetime by Emitter Speed, External Forces, Limit Velocity over Lifetime, Collision, Triggers, Sub Emitters, Lights, Custom Data, Size by Speed, Orbital/Radial Velocity, Mesh- und Sprite-Formen, getrennte Achsen bei Größe, Rotation und Noise, 3D-Startgröße und -rotation, Zufalls-Startverzögerung, Sortier-Modus, das Trail-Material des Renderers, Vertikal-Billboard (wird normales Billboard), Raum „Custom“ (wird lokal). Ohne `particle_system` im Build gehen außerdem Bursts, Rate over Distance und Startverzögerung verloren (Bursts werden als gleichmäßige Rate ausgegeben).
+Inherit Velocity, Lifetime by Emitter Speed, External Forces, Limit Velocity over Lifetime, Collision, Triggers, Sub Emitters, Lights, Custom Data, Size by Speed, Orbital/Radial Velocity, mesh and sprite shapes, separate axes for size, rotation and noise, 3D start size and rotation, random start delay, sort mode, the renderer's trail material, vertical billboard (becomes a normal billboard), space "Custom" (becomes local). Without `particle_system` in the build, bursts, rate over distance and start delay are also lost (bursts are output as an even rate).
 
-Die Meldungen erscheinen wie die übrigen des Unity-Imports als Warnung `[Unity import] <Datei>: ParticleSystem on '<Name>': ...`.
+The messages appear like the other Unity-import messages as the warning `[Unity import] <file>: ParticleSystem on '<name>': ...`.
 
-## Unsicher
+## Uncertain
 
-Der Umwandler wurde nach dem dokumentierten Aufbau der Unity-Textserialisierung geschrieben und an einer selbst erzeugten Szene geprüft (`tests/unity_particles_import`, `make_sample.py`). Er ist **noch nicht** an einer echten, von Unity gespeicherten Datei gegengeprüft. Annahmen: Feldnamen der Module (`InitialModule`, `ShapeModule`, `EmissionModule` ...), `moveWithTransform: 1` bedeutet lokaler Raum, `startRotation` und Rotation over Lifetime sind im Bogenmaß, die Drehrichtung ist nicht verglichen, Noise-Stärke wird 1:1 als m/s übernommen (Unitys Rauschfunktion ist nicht öffentlich).
+The converter was written from the documented structure of Unity's text serialisation and checked against a scene generated by ourselves (`tests/unity_particles_import`, `make_sample.py`). It has **not yet** been checked against a real file saved by Unity. Assumptions: the field names of the modules (`InitialModule`, `ShapeModule`, `EmissionModule` ...), `moveWithTransform: 1` means local space, `startRotation` and rotation over lifetime are in radians, the rotation direction is not compared, noise strength is taken 1:1 as m/s (Unity's noise function is not public).
 
 ## Test
 
-Im Editor-Build (der Import läuft nur dort):
+In the editor build (the import runs only there):
 
 ```
 godot --headless --import --path tests/unity_particles_import
 godot --path tests/unity_particles_import res://test.tscn -- --out=/tmp/ptest
 ```
 
-`make_sample.py` schreibt die Beispielszene neu (Springbrunnen, Explosion mit Bursts, Funken als Stretched Billboard, Rauch mit Noise und Kraft, gedrehte Box mit nicht unterstützten Modulen). `test.gd` gibt den Baum aus und speichert drei Bilder.
+`make_sample.py` rewrites the sample scene (fountain, explosion with bursts, sparks as stretched billboard, smoke with noise and force, rotated box with unsupported modules). `test.gd` prints the tree and saves three images.

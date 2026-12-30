@@ -121,6 +121,36 @@ TEST_CASE("[UnityYAML] Block sequences with inline maps, GUIDs and numeric-looki
 	CHECK(String(docs[2].data["m_Text"]) == String::utf8("line one \"quoted\" é"));
 }
 
+TEST_CASE("[UnityYAML] Wrapped scalars and flow collections do not end the enclosing blocks") {
+	// Unity wraps long strings over several indented lines; the parser used to stop at the first continuation line and lose
+	// everything after it (a dialogue database imported without its conversations).
+	const String text =
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!114 &11400000\nMonoBehaviour:\n"
+			"  m_Name: Database\n  version: 1\n"
+			"  actors:\n"
+			"  - id: 1\n    description: A long plain description that Unity wraps onto\n      a second line and then\n      a third line: with a colon\n    name: Hero\n"
+			"  - id: 2\n    fields:\n    - {title: Pictures, value: first,\n      type: 4, typeString: CustomFieldType_Files}\n    name: Villain\n"
+			"  items: []\n"
+			"  conversations:\n  - id: 1\n    title: Area 1/Shirt\n";
+	Vector<UnityYAML::Document> docs;
+	REQUIRE(UnityYAML::parse_documents(text, docs) == OK);
+	REQUIRE(docs.size() == 1);
+	CHECK(docs[0].unparsed_lines == 0);
+	Dictionary data = docs[0].data;
+	Array actors = data["actors"];
+	REQUIRE(actors.size() == 2);
+	CHECK(String(Dictionary(actors[0])["description"]) == "A long plain description that Unity wraps onto a second line and then a third line: with a colon");
+	CHECK(String(Dictionary(actors[0])["name"]) == "Hero");
+	Array fields = Dictionary(actors[1])["fields"];
+	REQUIRE(fields.size() == 1);
+	CHECK(int(Dictionary(fields[0])["type"]) == 4);
+	CHECK(String(Dictionary(actors[1])["name"]) == "Villain");
+	CHECK(data.has("items"));
+	Array conversations = data["conversations"];
+	REQUIRE(conversations.size() == 1);
+	CHECK(String(Dictionary(conversations[0])["title"]) == "Area 1/Shirt");
+}
+
 TEST_CASE("[UnityYAML] Meta files without document header") {
 	const String meta =
 			"fileFormatVersion: 2\n"

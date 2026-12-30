@@ -43,7 +43,7 @@
 
 bool ProjectShare::is_secret_file(const String &p_file_name) {
 	const String n = p_file_name.to_lower();
-	if (n == "export_credentials.cfg" || n == ".env" || n.begins_with(".env.")) {
+	if (n == "export_credentials.cfg" || n == ".env" || n.begins_with(".env.") || n == "mcp.json" || n == ".mcp.json") {
 		return true;
 	}
 	for (const String ext : { ".keystore", ".jks", ".p12", ".pfx", ".pem", ".key", ".p8", ".mobileprovision" }) {

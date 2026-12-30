@@ -41,6 +41,7 @@
 #include "core/os/os.h"
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
+#include "editor/export/godot_noa_slim_manifest.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/import/resource_importer_texture_settings.h"
 #include "editor/settings/editor_settings.h"
@@ -76,6 +77,11 @@ Error EditorExportPlatformWeb::_extract_template(const String &p_template, const
 
 		// Skip folders.
 		if (file.ends_with("/")) {
+			continue;
+		}
+
+		// Godot-Noa: the slim template manifest is read by the export, it is not part of the page.
+		if (file == GodotNoaSlimManifest::FILE_NAME) {
 			continue;
 		}
 
@@ -626,6 +632,20 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	if (!template_path.is_empty() && !FileAccess::exists(template_path)) {
 		add_message(EXPORT_MESSAGE_ERROR, TTR("Prepare Templates"), vformat(TTR("Template file not found: \"%s\"."), template_path));
 		return ERR_FILE_NOT_FOUND;
+	}
+
+	// Godot-Noa: a slim template leaves out the engine parts of the project it was built for. Its manifest says which; stop
+	// here with the names instead of a page that fails in the browser ("Identifier JSON not declared"). Stock templates have
+	// no manifest and are not checked.
+	if (!template_path.is_empty()) {
+		const Dictionary manifest = GodotNoaSlimManifest::read(template_path);
+		if (!manifest.is_empty()) {
+			const String problem = GodotNoaSlimManifest::check_project(manifest, (bool)p_preset->get("variant/thread_support"), (bool)p_preset->get("variant/extensions_support"));
+			if (!problem.is_empty()) {
+				add_message(EXPORT_MESSAGE_ERROR, TTR("Slim Template"), vformat(TTR("The slim template \"%s\" does not fit this project:\n%s\nExport with a full template, or build the slim template again for this project (tools/godot-noa/build_slim_template.py)."), template_path.get_file(), problem));
+				return ERR_UNCONFIGURED;
+			}
+		}
 	}
 
 	// Export pck and shared objects

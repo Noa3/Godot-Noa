@@ -107,6 +107,35 @@ Unknown until someone builds it: whether a minimal profile compiles for Android 
 Java class wrapper or the JavaScript bridge may reference classes that a profile disables). Run it and report
 errors; `check_slim_build.py` only covers the Linux editor/template build so far.
 
+## Slim web templates carry a manifest, and the export checks it
+
+A slim template is built for one project. If another project, or the same project after a change, uses an engine class
+that the template left out, the page fails in the browser, long after the export. Two real cases from the measurements:
+a template built from a project without scenes failed with "No loader found for resource .scn" (`PackedScene` missing),
+one built from another project with "Identifier JSON not declared".
+
+Every slim web template zip therefore holds `godotn_template.json`, written by `build_slim_template.py` right after the
+build: engine version, thread and extension support, the classes the profile disabled, the build options turned off, the
+classes of the modules that SCons left out (SCons writes them to `bin/godotn_left_out_modules.json`), and the parts the
+tool dropped on its own rules (jpg, mbedtls, gltf, tinyexr, advanced GUI, fallback text server) with the class names that
+would keep each of them.
+
+When the editor exports a Web preset it reads the manifest of the template it is going to use (the stock templates have
+none and are not checked). It scans the project the way the build did and compares. If something does not fit, the export
+stops before any file is written, with the names:
+
+    The slim template "godot.web.template_release.wasm32.nothreads.zip" does not fit this project:
+    - Engine classes that the project uses but the template does not have: JSON, PackedScene, ...
+    - Engine features that the project needs but the template has turned off: 3D (disable_3d).
+    - JPEG decoder (module jpg): art/hero.jpg may need it.
+    Export with a full template, or build the slim template again for this project.
+
+What is checked: engine version, Thread Support and Extensions Support against the preset, the classes, the build options,
+each dropped part (same rules as `slim_parts_scan.py`, ported to C++; the checks read scripts, scenes, resources and the file
+list), a complex script when the template has the fallback text server (translation files are read for characters, not for
+language codes), C# code and GDExtensions (a slim template is refused for them). What is not known stays unknown: text,
+classes and files the game gets at run time.
+
 ## Fallback text server (smaller web and Android templates)
 
 The advanced text server (ICU, HarfBuzz, Graphite, Brotli) is a big part of the engine that a 2D game without right-to-left

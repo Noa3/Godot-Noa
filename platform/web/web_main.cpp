@@ -128,6 +128,12 @@ void main_loop_callback() {
 #ifdef WEBGPU_ENABLED
 extern "C" EMSCRIPTEN_KEEPALIVE void godot_web_frame() {
 	main_loop_callback();
+	// Godot-Noa: tell the page that the first frame has been drawn (for the page's loading screen).
+	static bool first_frame_sent = false;
+	if (!first_frame_sent) {
+		first_frame_sent = true;
+		godot_js_os_first_frame();
+	}
 }
 #endif
 

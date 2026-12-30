@@ -157,7 +157,7 @@ const Engine = (function () {
 	}
 
 	// Keep the automatic pack and arguments local to a successful launch.
-	function startRuntime(me, args, pack = null) {
+	function startRuntime(me, args, pack = null, stages = null) {
 		if (!me.rtenv) {
 			return Promise.reject(new Error('The engine must be initialized before it can be started'));
 		}
@@ -166,6 +166,13 @@ const Engine = (function () {
 		try {
 			config = me.config.getGodotConfig(function () {
 				me.rtenv = null;
+				if (stages) {
+					stages.report(me, 'ready'); // The engine quit, there will be no first frame.
+				}
+			}, function () {
+				if (stages) {
+					stages.report(me, 'ready');
+				}
 			});
 		} catch (e) {
 			return Promise.reject(e);
@@ -178,24 +185,35 @@ const Engine = (function () {
 			return Promise.reject(new Error('GDExtension libraries are not supported by this engine version. '
 				+ 'Enable "Extensions Support" for your export preset and/or build your custom template with "dlink_enabled=yes".'));
 		}
-		return new Promise(function (resolve, reject) {
-			for (const file of preloader.preloadedFiles) {
-				me.rtenv['copyToFS'](file.path, file.buffer);
+		// Godot-Noa: report the 'start' stage and let the browser paint it first (only if a page asked to be told
+		// about stages), because the engine boots in the page's main thread and the page cannot repaint while it runs.
+		let painted = Promise.resolve();
+		if (stages) {
+			stages.report(me, 'start');
+			if (typeof (me.config.onStage) === 'function') {
+				painted = stages.afterPaint();
 			}
-			preloader.preloadedFiles.length = 0; // Clear memory
-			if (pack) {
-				me.rtenv['copyToFS'](pack.path, pack.buffer);
-			}
-			// Read by RenderingContextDriverWebGPU::initialize().
-			me.rtenv['preinitializedWebGPUDevice'] = me.config.preinitializedWebGPUDevice;
-			me.rtenv['webgpuAdapterInfo'] = me.config.webgpuAdapterInfo;
-			// Under JSPI (-sJSPI=1), callMain wraps main() via WebAssembly.promising()
-			// and returns a Promise; await it before treating startup as complete.
-			Promise.resolve(me.rtenv['callMain'](args)).then(function () {
-				initPromise = null;
-				me.installServiceWorker();
-				resolve();
-			}, reject);
+		}
+		return painted.then(function () {
+			return new Promise(function (resolve, reject) {
+				for (const file of preloader.preloadedFiles) {
+					me.rtenv['copyToFS'](file.path, file.buffer);
+				}
+				preloader.preloadedFiles.length = 0; // Clear memory
+				if (pack) {
+					me.rtenv['copyToFS'](pack.path, pack.buffer);
+				}
+				// Read by RenderingContextDriverWebGPU::initialize().
+				me.rtenv['preinitializedWebGPUDevice'] = me.config.preinitializedWebGPUDevice;
+				me.rtenv['webgpuAdapterInfo'] = me.config.webgpuAdapterInfo;
+				// Under JSPI (-sJSPI=1), callMain wraps main() via WebAssembly.promising()
+				// and returns a Promise; await it before treating startup as complete.
+				Promise.resolve(me.rtenv['callMain'](args)).then(function () {
+					initPromise = null;
+					me.installServiceWorker();
+					resolve();
+				}, reject);
+			});
 		});
 	}
 
@@ -235,6 +253,8 @@ const Engine = (function () {
 				});
 			});
 		}
+
+		const stages = { report: reportStage, afterPaint: afterPaint };
 
 		const proto = /** @lends Engine.prototype */ {
 			/**
@@ -292,6 +312,11 @@ const Engine = (function () {
 					});
 				}
 				preloader.setProgressFunc(this.config.onProgress);
+				preloader.setDownloadsDoneFunc(function () {
+					progress.download = true;
+					stageUpdate();
+				});
+				stageUpdate();
 				const request = loadPromise;
 				initPromise = doInit(request).catch(function (err) {
 					// A streaming load can resolve at the headers and fail later when
@@ -344,7 +369,7 @@ const Engine = (function () {
 				const me = this;
 				// The device request runs alongside the engine download.
 				return Promise.all([requestGPU(me), me.init()]).then(function () {
-					return startRuntime(me, me.config.args.slice());
+					return startRuntime(me, me.config.args.slice(), null, stages);
 				});
 			},
 
@@ -374,7 +399,7 @@ const Engine = (function () {
 					me.init(exe),
 					preloader.loadPromise(pack, me.config.fileSizes[pack]),
 				]).then(function (results) {
-					return startRuntime(me, args, { path: pack, buffer: results[2] });
+					return startRuntime(me, args, { path: pack, buffer: results[2] }, stages);
 				});
 			},
 

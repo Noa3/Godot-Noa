@@ -14,7 +14,9 @@ here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.abspath(os.path.join(here, "..", "..", "..", ".."))
 conv = os.path.join(root, "modules", "unity_import")
 
-allowed, unverified, cur = set(), set(), None
+allowed: set[str] = set()
+unverified: set[str] = set()
+cur = ""
 for line in open(os.path.join(here, "known_keys.txt"), encoding="utf-8"):
     line = line.rstrip("\n")
     if not line or line.startswith("#"):

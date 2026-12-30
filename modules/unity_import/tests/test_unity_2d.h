@@ -53,6 +53,7 @@
 #include "scene/2d/physics/rigid_body_2d.h"
 #include "scene/2d/remote_transform_2d.h"
 #include "scene/2d/sprite_2d.h"
+#include "scene/3d/camera_3d.h"
 #include "scene/gui/color_rect.h"
 #include "scene/gui/nine_patch_rect.h"
 #include "scene/main/canvas_layer.h"

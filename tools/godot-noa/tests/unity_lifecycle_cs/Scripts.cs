@@ -275,6 +275,11 @@ public class CameraProbe : MonoBehaviour
         Check("moving the transform moves the view", Near(moved.x, 5f) && Near(moved.y, 3f));
         cam.backgroundColor = new Color(1f, 0f, 0f, 1f);
         Check("backgroundColor", Near(cam.backgroundColor.r, 1f) && Near(cam.backgroundColor.g, 0f));
+        // The colour belongs to the camera node (Camera2D.background_color), the project's clear colour is left alone.
+        var node2 = ((Godot.SceneTree)Godot.Engine.GetMainLoop()).Root.GetViewport().GetCamera2D();
+        Check("backgroundColor drives Camera2D.BackgroundColor", node2 != null && node2.BackgroundColor.R > 0.99f && node2.BackgroundColor.G < 0.01f);
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        Check("clearFlags SolidColor sets Camera2D background mode Color", node2.BackgroundMode == Godot.Camera2D.BackgroundModeEnum.Color && cam.clearFlags == CameraClearFlags.SolidColor);
     }
 }
 

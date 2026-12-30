@@ -250,6 +250,30 @@ public partial class Main : Node
             Check(k + "3D base: the overlay is active and sees the distant sprite", o0["active"].AsBool() && o0["world_items_matching"].AsInt32() >= 1);
             GD.Print(Json.Stringify(info, "  "));
         }
+        // The HUD of a Screen Space - Overlay canvas on Unity layer 5 and a sprite on layer 5, with an overlay camera that has mask 32.
+        var hudLayer = new CanvasLayer { Name = "HUD Canvas" };
+        sceneC.AddChild(hudLayer);
+        var hud = new ColorRect { Name = "HUD", Size = new Vector2(30, 30) };
+        hud.SetMeta("unity_go", true);
+        hudLayer.AddChild(hud);
+        part.SetMeta("unity_go", true);
+        UnityEngine.GameObject.FromNode(hud).layer = 5;
+        UnityEngine.GameObject.FromNode(part).layer = 5;
+        await Frames(4);
+        Check(k + "script: the HUD control still reports Unity layer 5", UnityEngine.GameObject.FromNode(hud).layer == 5);
+        Check(k + "the HUD control stays on the first render layer, the sprite is on layer 5", hud.VisibilityLayer == 1 && part.VisibilityLayer == 32);
+        if (stackC != null && Count(stackC) == 1)
+        {
+            var info2 = stackC.Call("get_debug_info").AsGodotDictionary();
+            var o1 = info2["overlays"].AsGodotArray()[0].AsGodotDictionary();
+            uint baseMask = (uint)info2["base_viewport_canvas_cull_mask"].AsInt64();
+            uint ovMask = (uint)o1["viewport_canvas_cull_mask"].AsInt64();
+            Check(k + "the HUD is drawn by the base view and not by the overlay (exactly once)", (baseMask & hud.VisibilityLayer) != 0 && (ovMask & hud.VisibilityLayer) == 0);
+            Check(k + "the layer 5 sprite is drawn by the overlay and not by the base view", (ovMask & part.VisibilityLayer) != 0 && (baseMask & part.VisibilityLayer) == 0);
+            bool hudListed = false;
+            foreach (var it in o1["world_items"].AsGodotArray()) if (it.AsGodotDictionary()["path"].ToString().EndsWith("/HUD")) hudListed = true;
+            Check(k + "the overlay's item list has the sprite and not the HUD", o1["world_items_matching"].AsInt32() >= 1 && !hudListed);
+        }
         sceneC.QueueFree();
         global.QueueFree();
         await Frames(3);

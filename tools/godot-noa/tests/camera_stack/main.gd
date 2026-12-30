@@ -469,6 +469,12 @@ func test_3d_world_2d() -> void:
 	var centre := square(holder, RED, 50, 32, Vector2(300, -100)) # Unity (3, 1): the middle of the overlay view.
 	var far := square(holder, BLUE, 50, 32, Vector2(-4000, 3000))
 	var decoy := square(holder, GREEN, 20, 32, Vector2(100, 100)) # In the base view's pixels when the base draws layer 32.
+	# User interface of an overlay canvas: a control on the first layer (a Unity import keeps it there whatever its Unity layer is).
+	var hud := ColorRect.new()
+	hud.color = BLUE
+	hud.position = Vector2(250, 20)
+	hud.size = Vector2(30, 30)
+	holder.add_child(hud)
 	var stack := CameraStack.new()
 	base.add_child(stack)
 	var ov := stack.add_overlay(stack.get_path_to(over))
@@ -486,6 +492,8 @@ func test_3d_world_2d() -> void:
 	check_px("... 22 px wide (50 * 0.45)", 140, 90, RED)
 	check_px("... and not beyond", 130, 90, GREY)
 	check_px("the item far outside is not drawn", 20, 20, GREY)
+	check_px("the HUD control stays in the base view, once", 260, 35, BLUE)
+	check_px("... the overlay does not draw it a second time (it would sit at 140, 150 there)", 150, 155, GREY)
 	var info: Dictionary = stack.get_debug_info()
 	check("debug info: item counted and located", info.overlays[0].world_items_matching >= 2 and info.overlays[0].world_items_union_rect != "(none)", str(info.overlays[0].get("world_items_union_rect")))
 	over.position = Vector3(4, 1, 10)

@@ -58,6 +58,14 @@ public:
 		DOPPLER_TRACKING_PHYSICS_STEP
 	};
 
+	// What this camera shows where it sees nothing. Same values as Camera2D::BackgroundMode.
+	enum BackgroundMode {
+		BACKGROUND_INHERIT, // The background of the Environment in use (the behaviour before this option existed).
+		BACKGROUND_SKY, // The sky of the Environment in use; the colour below where that Environment has no sky.
+		BACKGROUND_COLOR, // A solid colour, alpha included.
+		BACKGROUND_KEEP, // Neither colour nor depth is kept from this camera's own clear: what the view held before stays (Unity: Depth only / Don't clear).
+	};
+
 private:
 	bool force_change = false;
 	bool current = false;
@@ -83,6 +91,17 @@ private:
 	uint32_t layers = 0xfffff;
 
 	Ref<Environment> environment;
+	BackgroundMode background_mode = BACKGROUND_INHERIT;
+	Color background_color = Color(0.19, 0.3, 0.47, 1);
+	// The Environment in use with its background replaced; only exists while background_mode is not BACKGROUND_INHERIT.
+	Ref<Environment> background_environment;
+	Ref<Environment> background_source;
+	bool background_dirty = false;
+	bool background_polling = false;
+	void _background_source_changed();
+	void _background_refresh();
+	void _background_update();
+	Ref<Environment> _background_pick_source() const;
 	Ref<CameraAttributes> attributes;
 	Ref<Compositor> compositor;
 	void _attributes_changed();
@@ -189,6 +208,11 @@ public:
 	virtual Vector<Plane> get_frustum() const;
 	bool is_position_in_frustum(const Vector3 &p_position) const;
 
+	void set_background_mode(BackgroundMode p_mode);
+	BackgroundMode get_background_mode() const { return background_mode; }
+	void set_background_color(const Color &p_color);
+	Color get_background_color() const { return background_color; }
+
 	void set_environment(const Ref<Environment> &p_environment);
 	Ref<Environment> get_environment() const;
 
@@ -223,3 +247,4 @@ public:
 VARIANT_ENUM_CAST(Camera3D::ProjectionType);
 VARIANT_ENUM_CAST(Camera3D::KeepAspect);
 VARIANT_ENUM_CAST(Camera3D::DopplerTracking);
+VARIANT_ENUM_CAST(Camera3D::BackgroundMode);

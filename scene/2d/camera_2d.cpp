@@ -36,6 +36,7 @@
 #include "core/object/class_db.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
+#include "servers/rendering/rendering_server.h"
 
 void Camera2D::_update_scroll() {
 	if (!is_inside_tree() || !viewport) {
@@ -380,6 +381,7 @@ void Camera2D::_notification(int p_what) {
 			if (is_current()) {
 				clear_current();
 			}
+			_release_background(viewport);
 			viewport = nullptr;
 			just_exited_tree = true;
 			_interpolation_data.accepting_resets = false;
@@ -547,6 +549,60 @@ Camera2D::Camera2DProcessCallback Camera2D::get_process_callback() const {
 	return process_callback;
 }
 
+// The camera that is current in a viewport decides how that viewport is cleared. The viewport remembers which camera applied
+// its setting, so a camera that stops being current only undoes its own change, whatever the order of the calls.
+void Camera2D::_release_background(Viewport *p_viewport) {
+	if (!p_viewport || !p_viewport->has_meta("_camera_2d_background") || ObjectID(uint64_t(p_viewport->get_meta("_camera_2d_background"))) != get_instance_id()) {
+		return;
+	}
+	p_viewport->remove_meta("_camera_2d_background");
+	const RID rid = p_viewport->get_viewport_rid();
+	RS::get_singleton()->viewport_set_clear_color_override(rid, false, Color());
+	SubViewport *sub = Object::cast_to<SubViewport>(p_viewport);
+	RS::get_singleton()->viewport_set_clear_mode(rid, RSE::ViewportClearMode(sub ? int(sub->get_clear_mode()) : int(RSE::VIEWPORT_CLEAR_ALWAYS)));
+}
+
+void Camera2D::_update_background() {
+	if (Engine::get_singleton()->is_editor_hint() || (is_inside_tree() && is_part_of_edited_scene())) {
+		return;
+	}
+	Viewport *vp = viewport;
+	if (!vp || !ObjectDB::get_instance(vp->get_instance_id())) {
+		return;
+	}
+	const bool wanted = background_mode != BACKGROUND_INHERIT && is_inside_tree() && is_current();
+	if (!wanted) {
+		_release_background(vp);
+		return;
+	}
+	const RID rid = vp->get_viewport_rid();
+	vp->set_meta("_camera_2d_background", uint64_t(get_instance_id()));
+	if (background_mode == BACKGROUND_KEEP) {
+		RS::get_singleton()->viewport_set_clear_color_override(rid, false, Color());
+		RS::get_singleton()->viewport_set_clear_mode(rid, RSE::VIEWPORT_CLEAR_NEVER);
+	} else {
+		SubViewport *sub = Object::cast_to<SubViewport>(vp);
+		RS::get_singleton()->viewport_set_clear_mode(rid, RSE::ViewportClearMode(sub ? int(sub->get_clear_mode()) : int(RSE::VIEWPORT_CLEAR_ALWAYS)));
+		RS::get_singleton()->viewport_set_clear_color_override(rid, true, background_color);
+	}
+}
+
+void Camera2D::set_background_mode(BackgroundMode p_mode) {
+	if (background_mode == p_mode) {
+		return;
+	}
+	background_mode = p_mode;
+	_update_background();
+}
+
+void Camera2D::set_background_color(const Color &p_color) {
+	if (background_color == p_color) {
+		return;
+	}
+	background_color = p_color;
+	_update_background();
+}
+
 void Camera2D::_make_current(Object *p_which) {
 	if (!is_inside_tree() || !viewport) {
 		return;
@@ -570,6 +626,7 @@ void Camera2D::_make_current(Object *p_which) {
 	if (is_current != was_current) {
 		_update_process_callback();
 	}
+	_update_background();
 }
 
 void Camera2D::set_limit_rect(const Rect2i &p_limit_rect) {
@@ -927,6 +984,11 @@ void Camera2D::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("get_target_position"), &Camera2D::get_camera_position);
 	ClassDB::bind_method(D_METHOD("get_screen_center_position"), &Camera2D::get_camera_screen_center);
+
+	ClassDB::bind_method(D_METHOD("set_background_mode", "mode"), &Camera2D::set_background_mode);
+	ClassDB::bind_method(D_METHOD("get_background_mode"), &Camera2D::get_background_mode);
+	ClassDB::bind_method(D_METHOD("set_background_color", "color"), &Camera2D::set_background_color);
+	ClassDB::bind_method(D_METHOD("get_background_color"), &Camera2D::get_background_color);
 	ClassDB::bind_method(D_METHOD("get_screen_rotation"), &Camera2D::get_screen_rotation);
 
 	ClassDB::bind_method(D_METHOD("set_zoom", "zoom"), &Camera2D::set_zoom);
@@ -968,6 +1030,10 @@ void Camera2D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "custom_viewport", PROPERTY_HINT_RESOURCE_TYPE, Viewport::get_class_static(), PROPERTY_USAGE_NONE), "set_custom_viewport", "get_custom_viewport");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "process_callback", PROPERTY_HINT_ENUM, "Physics,Idle"), "set_process_callback", "get_process_callback");
 
+	ADD_GROUP("Background", "background_");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "background_mode", PROPERTY_HINT_ENUM, "Inherit,Sky,Color,Keep"), "set_background_mode", "get_background_mode");
+	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "background_color"), "set_background_color", "get_background_color");
+
 	ADD_GROUP("Limit", "limit_");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "limit_enabled", PROPERTY_HINT_GROUP_ENABLE), "set_limit_enabled", "is_limit_enabled");
 	ADD_PROPERTYI(PropertyInfo(Variant::INT, "limit_left", PROPERTY_HINT_NONE, "suffix:px"), "set_limit", "get_limit", SIDE_LEFT);
@@ -1003,6 +1069,11 @@ void Camera2D::_bind_methods() {
 	BIND_ENUM_CONSTANT(ANCHOR_MODE_DRAG_CENTER);
 	BIND_ENUM_CONSTANT(CAMERA2D_PROCESS_PHYSICS);
 	BIND_ENUM_CONSTANT(CAMERA2D_PROCESS_IDLE);
+
+	BIND_ENUM_CONSTANT(BACKGROUND_INHERIT);
+	BIND_ENUM_CONSTANT(BACKGROUND_SKY);
+	BIND_ENUM_CONSTANT(BACKGROUND_COLOR);
+	BIND_ENUM_CONSTANT(BACKGROUND_KEEP);
 }
 
 Camera2D::Camera2D() {

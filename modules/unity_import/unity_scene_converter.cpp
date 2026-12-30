@@ -1115,6 +1115,8 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				if (c->data.has("m_BackGroundColor") && c->data["m_BackGroundColor"].get_type() == Variant::DICTIONARY) {
 					const Dictionary bg = c->data["m_BackGroundColor"];
 					cam_info["background"] = Color(UnityYAML::to_float(bg.get("r", 0.0), 0.0), UnityYAML::to_float(bg.get("g", 0.0), 0.0), UnityYAML::to_float(bg.get("b", 0.0), 0.0), 1.0);
+					// Unity's default camera colour has alpha 0, and a window or an ordinary screen ignores it; only a texture target keeps it.
+					cam_info["background_alpha"] = UnityYAML::to_float(bg.get("a", 1.0), 1.0);
 				}
 				if (c->data.has("m_CullingMask") && c->data["m_CullingMask"].get_type() == Variant::DICTIONARY) {
 					cam_info["culling_mask"] = UnityYAML::to_int(Dictionary(c->data["m_CullingMask"]).get("m_Bits", 0xFFFFFFFF));
@@ -1148,6 +1150,22 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				cam_info["overlay"] = overlay;
 				cam_info["render_texture"] = renders_to_texture;
 				cam->set_meta("unity_camera", cam_info);
+				if (!overlay) {
+					// What the camera shows where it sees nothing (m_ClearFlags). An overlay never clears colour, so its background stays unset.
+					const int clear_flags = cam_info["clear_flags"];
+					Color bg_color = cam_info.has("background") ? (Color)cam_info["background"] : Color(0.19, 0.3, 0.47, 1);
+					if (renders_to_texture && cam_info.has("background_alpha")) {
+						bg_color.a = cam_info["background_alpha"];
+					}
+					cam->set_background_color(bg_color);
+					if (clear_flags == 1) {
+						cam->set_background_mode(Camera3D::BACKGROUND_SKY);
+					} else if (clear_flags == 2) {
+						cam->set_background_mode(Camera3D::BACKGROUND_COLOR);
+					} else {
+						UnityImportReport::count("warning:camera clear flags Depth only / Don't clear on a base camera: one camera draws per view here, so the view is cleared as usual (flags kept in meta unity_camera)");
+					}
+				}
 				if (renders_to_texture) {
 					UnityImportReport::count("warning:camera renders into a texture (m_TargetTexture): not the view of the scene");
 				}

@@ -160,6 +160,12 @@
 		<member name="attributes" type="CameraAttributes" setter="set_attributes" getter="get_attributes">
 			The [CameraAttributes] to use for this camera.
 		</member>
+		<member name="background_color" type="Color" setter="set_background_color" getter="get_background_color" default="Color(0.19, 0.3, 0.47, 1)">
+			The colour shown where nothing is drawn, used when [member background_mode] is [constant BACKGROUND_COLOR], and by [constant BACKGROUND_SKY] where the [Environment] in use has no [Sky]. A [Viewport] with [member Viewport.transparent_bg] stays transparent behind the scene whatever the colour, as with any [Environment] (the 3D renderers do not carry the colour's alpha there).
+		</member>
+		<member name="background_mode" type="int" setter="set_background_mode" getter="get_background_mode" enum="Camera3D.BackgroundMode" default="0">
+			What this camera shows where it sees nothing. This is the counterpart of Unity's camera [i]Clear Flags[/i] / [i]Background Type[/i]. Anything but [constant BACKGROUND_INHERIT] makes the camera render with a copy of the [Environment] in use ([member environment], else the world's) with only the background replaced: fog, glow, ambient light and reflections stay as they were. The copy follows changes of that [Environment] and of the world's environment.
+		</member>
 		<member name="compositor" type="Compositor" setter="set_compositor" getter="get_compositor">
 			The [Compositor] to use for this camera.
 		</member>
@@ -239,5 +245,17 @@
 		<constant name="DOPPLER_TRACKING_PHYSICS_STEP" value="2" enum="DopplerTracking">
 			Simulate [url=https://en.wikipedia.org/wiki/Doppler_effect]Doppler effect[/url] by tracking positions of objects that are changed in [code]_physics_process[/code]. Changes in the relative velocity of this camera compared to those objects affect how audio is perceived (changing the audio's [member AudioStreamPlayer3D.pitch_scale]).
 		</constant>
-	</constants>
+		<constant name="BACKGROUND_INHERIT" value="0" enum="BackgroundMode">
+			The background of the [Environment] in use (the behaviour before this option existed).
+		</constant>
+		<constant name="BACKGROUND_SKY" value="1" enum="BackgroundMode">
+			The [Sky] of the [Environment] in use. Where it has none, [member background_color] is drawn (as Unity does with a camera set to Skybox and no skybox set).
+		</constant>
+		<constant name="BACKGROUND_COLOR" value="2" enum="BackgroundMode">
+			A solid colour, [member background_color].
+		</constant>
+		<constant name="BACKGROUND_KEEP" value="3" enum="BackgroundMode">
+			The colour of the last frame is kept ([constant Environment.BG_KEEP]); depth is cleared as always. Unity's [i]Don't Clear[/i] / [i]Depth only[/i] for a view that draws on top of what was there. Anything the camera does not cover leaves a trail.
+		</constant>
+</constants>
 </class>

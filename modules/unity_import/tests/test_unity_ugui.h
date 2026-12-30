@@ -603,7 +603,7 @@ TEST_CASE("[SceneTree][UnityUGUI] The Animator of a panel under a Canvas hides i
 	TestUnity2D::write_text("user://unity_ui_test/Panel.controller",
 			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Panel\n"
 			"  m_AnimatorParameters: []\n  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: 1100}\n"
-			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_States:\n  - serializedVersion: 1\n    m_State: {fileID: 1101}\n    m_Position: {x: 10, y: 20, z: 0}\n"
+			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_ChildStates:\n  - serializedVersion: 1\n    m_State: {fileID: 1101}\n    m_Position: {x: 10, y: 20, z: 0}\n"
 			"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
 			"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Hidden\n  m_Speed: 1\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: a0a0, type: 2}\n");
 	TestUnity2D::write_text("user://unity_ui_test/Animated.unity",
@@ -648,10 +648,10 @@ TEST_CASE("[SceneTree][UnityUGUI] An Animator Override Controller uses the state
 	TestUnity2D::write_text("user://unity_ui_test/Concealed.anim", clip_head + "Concealed\n  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: 0}\n    attribute: m_Alpha\n    path: \n    classID: 225\n" + clip_tail);
 	TestUnity2D::write_text("user://unity_ui_test/Base.controller",
 			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Base\n"
-			"  m_AnimatorParameters: []\n  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: 1100}\n"
-			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_States:\n  - serializedVersion: 1\n    m_State: {fileID: 1101}\n    m_Position: {x: 10, y: 20, z: 0}\n"
-			"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
-			"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Idle\n  m_Speed: 1\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: a1a1, type: 2}\n");
+			"  m_AnimatorParameters: []\n  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: -6718000000000000001}\n"
+			"--- !u!1107 &-6718000000000000001\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_ChildStates:\n  - serializedVersion: 1\n    m_State: {fileID: -6718000000000000002}\n    m_Position: {x: 10, y: 20, z: 0}\n"
+			"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: -6718000000000000002}\n"
+			"--- !u!1102 &-6718000000000000002\nAnimatorState:\n  m_Name: Idle\n  m_Speed: 1\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: a1a1, type: 2}\n");
 	TestUnity2D::write_text("user://unity_ui_test/Over.overrideController",
 			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!221 &22100000\nAnimatorOverrideController:\n  m_Name: Over\n  m_Controller: {fileID: 9100000, guid: c1c1, type: 2}\n"
 			"  m_Clips:\n  - m_OriginalClip: {fileID: 7400000, guid: a1a1, type: 2}\n    m_OverrideClip: {fileID: 7400000, guid: b1b1, type: 2}\n");

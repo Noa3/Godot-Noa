@@ -796,7 +796,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 			stack.resize(stack.size() - 1);
 			machines.push_back(f.machine);
 			b.machine_default[f.machine->file_id] = (int64_t)UnityYAML::to_int(Dictionary(f.machine->data.get("m_DefaultState", Dictionary())).get("fileID", 0));
-			Array states = f.machine->data.get("m_States", Array());
+			Array states = f.machine->data.get("m_ChildStates", f.machine->data.get("m_States", Array())); // Unity writes m_ChildStates.
 			for (int i = 0; i < states.size(); i++) {
 				const UnityYAML::Document *st = b.doc_of(Dictionary(states[i]).get("m_State", Variant()));
 				if (!st) {
@@ -880,7 +880,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 
 		// Pass 2: transitions.
 		for (const UnityYAML::Document *machine : machines) {
-			Array states = machine->data.get("m_States", Array());
+			Array states = machine->data.get("m_ChildStates", machine->data.get("m_States", Array()));
 			for (int i = 0; i < states.size(); i++) {
 				const UnityYAML::Document *st = b.doc_of(Dictionary(states[i]).get("m_State", Variant()));
 				if (!st || !b.state_names.has(st->file_id)) {
@@ -950,6 +950,14 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 		}
 		if (b.clips_listed > 0 && b.clips_converted < b.clips_listed) {
 			UnityImportReport::count("warning:Animator controller clips not converted: " + itos(b.clips_listed - b.clips_converted) + " of " + itos(b.clips_listed));
+		}
+		if (listed_states > 0 && converted_states == 0) {
+			// Why: the keys of the first state machine (structure only) and how many of its listed states resolve.
+			String keys;
+			for (const KeyValue<Variant, Variant> &kv : first_machine->data) {
+				keys += (keys.is_empty() ? "" : ",") + String(kv.key);
+			}
+			print_line(vformat("[trace animator] controller with %d states became empty: first machine keys [%s], child states listed %d, sub machines %d", listed_states, keys, Array(first_machine->data.get("m_ChildStates", Array())).size(), Array(first_machine->data.get("m_ChildStateMachines", Array())).size()));
 		}
 		if (OS::get_singleton()->get_environment("GODOTN_UNITY_TRACE").contains("animator")) {
 			print_line(vformat("[trace animator] %s: states in Unity %d, converted %d; clips referenced %d, converted %d; layers %d; parameters %d",

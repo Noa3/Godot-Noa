@@ -425,6 +425,52 @@ namespace TMPro
         public FontStyles fontStyle { get; set; }
         public void SetText(string s) { text = s; }
         public void SetText(string s, float a) { text = string.Format(s.Replace("{0}", a.ToString())); }
+        public void SetText(string s, float a, float b) { text = string.Format(s.Replace("{0}", a.ToString()).Replace("{1}", b.ToString())); }
+        public void SetText(System.Text.StringBuilder sb) { text = sb?.ToString() ?? ""; }
+        public void SetText(System.Text.StringBuilder sb, int start, int length) { text = sb == null ? "" : sb.ToString(start, length); }
+        public void SetCharArray(char[] chars) { text = chars == null ? "" : new string(chars); }
+        public void SetCharArray(char[] chars, int start, int length) { text = chars == null ? "" : new string(chars, start, length); }
+        public bool richText { get; set; } = true;
+        public bool enableAutoSizing { get; set; }
+        public float fontSizeMin { get; set; } = 18f;
+        public float fontSizeMax { get; set; } = 72f;
+        public bool autoSizeTextContainer { get; set; }
+        public float characterSpacing { get; set; }
+        public float lineSpacing { get; set; }
+        public float wordSpacing { get; set; }
+        public float paragraphSpacing { get; set; }
+        public bool parseCtrlCharacters { get; set; } = true;
+        public bool isTextTruncated => false;
+        public bool havePropertiesChanged { get; set; }
+        public bool isTextOverflowing => false;
+        public bool raycastTarget { get; set; } = true;
+        public Vector4 margin { get; set; }
+        public int maxVisibleLines { get; set; } = 99999;
+        public int maxVisibleWords { get; set; } = 99999;
+        // Typewriter effects reveal the text by raising this; -1 / a large number shows everything.
+        int maxVisible = 99999;
+        public int maxVisibleCharacters
+        {
+            get => maxVisible;
+            set
+            {
+                if (UnityTrace.Text && value != maxVisible) UnityTrace.Log($"maxVisibleCharacters at {UnityTrace.PathOf(this)} = {value}");
+                maxVisible = value;
+                int shown = value >= 99999 || value < 0 ? -1 : value;
+                if (C is Godot.Label l) l.VisibleCharacters = shown; else if (C is Godot.RichTextLabel r) r.VisibleCharacters = shown;
+            }
+        }
+        public string GetParsedText() => System.Text.RegularExpressions.Regex.Replace(text ?? "", "<[^>]*>", "");
+        public float preferredWidth => C?.GetCombinedMinimumSize().X ?? 0f;
+        public float preferredHeight => C?.GetCombinedMinimumSize().Y ?? 0f;
+        public void ForceMeshUpdate() { }
+        public void ForceMeshUpdate(bool ignoreActiveState, bool forceTextReparsing = false) { }
+        public void SetAllDirty() { }
+        public void SetVerticesDirty() { }
+        public void SetLayoutDirty() { }
+        public void UpdateMeshPadding() { }
+        public TMPro.TMP_TextInfo textInfo => new TMPro.TMP_TextInfo(GetParsedText());
+        public TMPro.TMP_TextInfo GetTextInfo(string t) => new TMPro.TMP_TextInfo(System.Text.RegularExpressions.Regex.Replace(t ?? "", "<[^>]*>", ""));
     }
     public class TextMeshProUGUI : TMP_Text { }
     public class TextMeshPro : TMP_Text { }

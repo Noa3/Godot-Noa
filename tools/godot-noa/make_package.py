@@ -69,7 +69,12 @@ def package_files(package_dir: Path, meta: dict[str, Any]) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     for path in sorted(addon_dir.rglob("*")):
         relative = path.relative_to(addon_dir)
-        if path.is_file() and path.name not in SKIP_NAMES and not any(part.startswith(".") for part in relative.parts):
+        if (
+            path.is_file()
+            and path.name not in SKIP_NAMES
+            and path.suffix != ".pyc"
+            and not any(part.startswith(".") or part == "__pycache__" for part in relative.parts)
+        ):
             files[f"{prefix}/{relative.as_posix()}"] = path.read_bytes()
     files[f"{prefix}/LICENSE-NOA.md"] = LICENSE_FILE.read_bytes()
     return files

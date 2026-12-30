@@ -97,7 +97,15 @@ func test_window() -> void:
 	studio.set_document(doc)
 	await process_frame
 	await process_frame
-	check(studio._items.size() == doc.document["nodes"].size(), "the tree lists every node (%d of %d)" % [studio._items.size(), doc.document["nodes"].size()])
+	var missing := []
+	var alone := 0 # groups around one layer are folded away
+	for n: Dictionary in doc.document["nodes"]:
+		if String(n["type"]) == "mesh" and not studio._items.has(n["id"]):
+			missing.append(n["id"])
+		if String(n["type"]) == "part" and doc.children_of(String(n["id"])).size() == 1:
+			alone += 1
+	check(missing.is_empty(), "the tree lists every layer (missing %s)" % str(missing))
+	check(studio._items.size() == doc.document["nodes"].size() - alone, "the tree lists every node but the groups around one layer (%d of %d, %d folded)" % [studio._items.size(), doc.document["nodes"].size(), alone])
 	check(studio._sliders.size() == doc.document["parameters"].size(), "one slider per parameter")
 	check(studio._undo_btn.disabled and studio._save_btn.disabled, "undo and save are off for a clean figure")
 	# Slider moves the figure.

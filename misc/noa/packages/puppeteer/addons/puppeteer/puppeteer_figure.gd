@@ -60,7 +60,11 @@ signal motion_finished(motion: String)
 		_reseed()
 
 ## Lets the life behaviors run inside the editor (not saved). The Studio uses it for the "Test" step.
-var preview_life := false
+var preview_life := false:
+	set(value):
+		if value and not preview_life:
+			_breath_time = 0.0 # the breath starts from the beginning of its cycle, not wherever the clock was
+		preview_life = value
 
 @export var calm_idle := false:
 	set(v):

@@ -118,6 +118,7 @@ func _initialize() -> void:
 	studio._nav.select("test")
 	check(f.preview_life and f.auto_blink and f.auto_breath and f.calm_idle and not f.look_at_mouse, "the Test step starts blink, breath and the calm idle")
 	var std := f.get_backend().get_standard_parameters()
+	f._breath_time = 0.0 # outside the editor the life also runs before the Test step, so the clock depends on how long the test ran
 	f._process(0.9)
 	check(absf(f.get_parameter(String(std["breath"])) - 1.0) < 0.05, "the figure breathes in the editor while testing")
 	studio._life_checks["mouse"].button_pressed = true

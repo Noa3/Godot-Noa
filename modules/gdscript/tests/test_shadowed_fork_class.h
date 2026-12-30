@@ -167,7 +167,10 @@ TEST_CASE("[Modules][GDScript][ForkClass] a class_name with the name of a GodotN
 	}
 
 	SUBCASE("an inner class with the name") {
-		const Result result = _analyze("extends Node\n\nclass Timeline:\n\tvar x := 1\n\nfunc f():\n\tvar t: Timeline = Timeline.new()\n\treturn t.x\n", TestUtils::get_temp_path("fork_class_inner.gd"));
+		const String inner_path = TestUtils::get_temp_path("fork_class_inner.gd");
+		const String inner_code = "extends Node\n\nclass Timeline:\n\tvar x := 1\n\nfunc f():\n\tvar t: Timeline = Timeline.new()\n\treturn t.x\n";
+		_write(inner_path, inner_code); // The compiler reads the script file; without it "Error while getting cache" is logged.
+		const Result result = _analyze(inner_code, inner_path);
 		CHECK_MESSAGE(result.errors.is_empty(), String("\n").join(result.errors));
 		CHECK(result.compile_error == OK);
 #ifdef DEBUG_ENABLED

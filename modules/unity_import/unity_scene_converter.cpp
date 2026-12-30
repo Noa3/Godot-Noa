@@ -49,6 +49,7 @@
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
 #include "core/os/os.h"
+#include "scene/resources/material.h"
 #include "core/object/class_db.h"
 #include "scene/2d/physics/collision_object_2d.h"
 #include "scene/3d/audio_stream_player_3d.h"
@@ -453,6 +454,80 @@ Ref<Material> UnitySceneConverter::_convert_material(const String &p_mat_path) {
 				fallback_prop = prop;
 				break;
 			}
+		}
+	}
+	// A Shader Graph (or other custom shader) with several pictures: the graph itself is not read, so the pictures are laid over each other in
+	// the order of the material (alpha over), each with its own tiling and offset and the offset vector named after it (_<Name>_Offset, x and y),
+	// times the colour. One picture alone keeps the standard material path.
+	if (!shader_path.is_empty() && ClassDB::class_exists("Shader")) {
+		struct Layer {
+			String prop;
+			Ref<Texture2D> tex;
+			Vector2 scale = Vector2(1, 1);
+			Vector2 offset;
+		};
+		Vector<Layer> layers;
+		for (const Variant &key : tex_envs.get_key_list()) {
+			const String prop = key;
+			const String lower = prop.to_lower();
+			if (lower.contains("bump") || lower.contains("normal") || lower.contains("metal") || lower.contains("occlusion") || lower.contains("emission") || lower.contains("detail") || lower.contains("mask") || lower.contains("parallax") || lower.contains("spec") || lower.contains("gloss") || lower.contains("height") || lower.contains("noise")) {
+				continue;
+			}
+			Dictionary env = tex_envs[key];
+			Ref<Texture2D> candidate = _load_texture(env.get("m_Texture", Variant()));
+			if (candidate.is_null()) {
+				continue;
+			}
+			Layer layer;
+			layer.prop = prop;
+			layer.tex = candidate;
+			layer.scale = UnityYAML::to_vector2(env.get("m_Scale", Variant()), Vector2(1, 1));
+			layer.offset = UnityYAML::to_vector2(env.get("m_Offset", Variant()), Vector2());
+			layers.push_back(layer);
+		}
+		if (layers.size() >= 2) {
+			// Offset vectors: "_Body_Offset" belongs to the picture whose name contains "body" (when exactly one does).
+			for (const Variant &key : colors.get_key_list()) {
+				const String cname = key;
+				if (!cname.to_lower().ends_with("_offset") || cname.length() < 9) {
+					continue;
+				}
+				const String token = cname.substr(1, cname.length() - 8).to_lower();
+				int match = -1;
+				int matches = 0;
+				for (int i = 0; i < layers.size(); i++) {
+					if (layers[i].prop.to_lower().contains(token)) {
+						match = i;
+						matches++;
+					}
+				}
+				if (matches == 1) {
+					const Color c = UnityYAML::to_color(colors[key]);
+					layers.write[match].offset += Vector2(c.r, c.g);
+				}
+			}
+			String code = "shader_type spatial;\nrender_mode cull_disabled;\nuniform vec4 tint : source_color = vec4(1.0);\n";
+			String body;
+			for (int i = 0; i < layers.size(); i++) {
+				code += vformat("uniform sampler2D tex%d : source_color, repeat_enable, filter_linear_mipmap;\nuniform vec4 rect%d = vec4(1.0, 1.0, 0.0, 0.0);\n", i, i);
+				body += vformat("\tvec4 t%d = texture(tex%d, UV * rect%d.xy + rect%d.zw);\n\tfloat a%d = t%d.a + c.a * (1.0 - t%d.a);\n\tc = vec4((t%d.rgb * t%d.a + c.rgb * c.a * (1.0 - t%d.a)) / max(a%d, 0.0001), a%d);\n", i, i, i, i, i, i, i, i, i, i, i, i);
+			}
+			code += "void fragment() {\n\tvec4 c = vec4(0.0);\n" + body + "\tALBEDO = c.rgb * tint.rgb;\n\tALPHA = c.a * tint.a;\n}\n";
+			Ref<Shader> shader;
+			shader.instantiate();
+			shader->set_code(code);
+			Ref<ShaderMaterial> sm;
+			sm.instantiate();
+			sm->set_name(p_mat_path.get_file().get_basename());
+			sm->set_shader(shader);
+			sm->set_shader_parameter("tint", albedo);
+			for (int i = 0; i < layers.size(); i++) {
+				sm->set_shader_parameter(vformat("tex%d", i), layers[i].tex);
+				sm->set_shader_parameter(vformat("rect%d", i), Vector4(layers[i].scale.x, layers[i].scale.y, layers[i].offset.x, layers[i].offset.y));
+			}
+			UnityImportReport::count("shader:custom shader with several pictures: pictures laid over each other (the graph is not read)");
+			material_cache[p_mat_path] = sm;
+			return sm;
 		}
 	}
 	if (OS::get_singleton()->get_environment("GODOTN_UNITY_TRACE").contains("materials")) {

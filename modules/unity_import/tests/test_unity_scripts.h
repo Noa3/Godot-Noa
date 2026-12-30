@@ -991,4 +991,43 @@ TEST_CASE("[SceneTree][UnityScripts] A component added to an object of a prefab 
 	UnityImportReport::reset_for_tests();
 }
 
+TEST_CASE("[SceneTree][UnityScripts] A Shader Graph material with several pictures lays them over each other with their offsets") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_layers_test");
+	UnityProject::test_paths["gggg"] = "user://unity_layers_test/Layered.shadergraph";
+	UnityProject::test_paths["t001"] = "user://unity_layers_test/Body.png";
+	UnityProject::test_paths["t002"] = "user://unity_layers_test/Face.png";
+	UnityProject::test_paths["t003"] = "user://unity_layers_test/Bump.png";
+	for (const char *name : { "Body", "Face", "Bump" }) {
+		Ref<Image> img = Image::create_empty(4, 4, false, Image::FORMAT_RGBA8);
+		img->fill(Color(1, 0, 0, 1));
+		img->save_png(vformat("user://unity_layers_test/%s.png", name));
+	}
+	TestUnity2D::write_text("user://unity_layers_test/Layered.shadergraph", "{}");
+	TestUnity2D::write_text("user://unity_layers_test/Layered.mat",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!21 &2100000\nMaterial:\n  m_Name: Layered\n  m_Shader: {fileID: -6465566751694194690, guid: gggg, type: 3}\n  m_SavedProperties:\n    m_TexEnvs:\n") +
+					"    - _Body_Texture:\n        m_Texture: {fileID: 2800000, guid: t001, type: 3}\n        m_Scale: {x: 0.5, y: 0.5}\n        m_Offset: {x: 0.25, y: 0}\n"
+					"    - _Face_Texture:\n        m_Texture: {fileID: 2800000, guid: t002, type: 3}\n        m_Scale: {x: 1, y: 1}\n        m_Offset: {x: 0, y: 0}\n"
+					"    - _BumpMap:\n        m_Texture: {fileID: 2800000, guid: t003, type: 3}\n        m_Scale: {x: 1, y: 1}\n        m_Offset: {x: 0, y: 0}\n"
+					"    m_Colors:\n    - _Color: {r: 1, g: 0.5, b: 1, a: 1}\n    - _Face_Offset: {r: 0.5, g: 0.25, b: 0, a: 0}\n");
+	HashSet<String> warnings;
+	Ref<Material> m = UnitySceneConverter::convert_material_file("user://unity_layers_test/Layered.mat", &warnings);
+	REQUIRE(m.is_valid());
+	Ref<ShaderMaterial> sm = m;
+	REQUIRE(sm.is_valid());
+	// Two pictures (the bump map is not one of them); the face picture gets its own offset vector.
+	CHECK(sm->get_shader_parameter("tex0").get_type() == Variant::OBJECT);
+	CHECK(sm->get_shader_parameter("tex1").get_type() == Variant::OBJECT);
+	CHECK(sm->get_shader_parameter("tex2").get_type() == Variant::NIL);
+	const Vector4 body = sm->get_shader_parameter("rect0");
+	const Vector4 face = sm->get_shader_parameter("rect1");
+	CHECK(body.x == doctest::Approx(0.5));
+	CHECK(body.z == doctest::Approx(0.25));
+	CHECK(face.z == doctest::Approx(0.5));
+	CHECK(face.w == doctest::Approx(0.25));
+	CHECK(Color(sm->get_shader_parameter("tint")).g == doctest::Approx(0.5));
+	UnityProject::test_paths.clear();
+	UnityImportReport::reset_for_tests();
+}
+
 } // namespace TestUnityScripts

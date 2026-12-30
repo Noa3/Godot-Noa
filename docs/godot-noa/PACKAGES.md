@@ -152,6 +152,10 @@ Neue, alle optionalen Felder eines Katalogeintrags (alte Einträge ohne sie funk
   Werkzeuge (`"kind": "tool"`) in einem Sammelpaket werden übersprungen und einzeln installiert; unbekannte Ids werden genannt.
 - Im Dialog (Paketmanager > Extensions...): Einträge nach Gruppen, Suche (alle Wörter müssen in Name, Id, Beschreibung, Gruppe oder
   Tags vorkommen), Filter Alle / Installiert / Nicht installiert / Updates. Jedes Paket bleibt einzeln wählbar.
+- **Updates:** Hat der Katalog eine andere Version als die installierte, zeigt der Dialog „Update available“ und die Frage mit „Update“ führt das Update
+  aus. Die neuen Dateien werden erst neben dem Ordner angelegt und geprüft, dann werden die Ordner getauscht; schlägt das Kopieren fehl, bleibt
+  der alte Ordner unverändert. Hat der alte Ordner lokale Änderungen (oder hat ihn der Paketmanager nicht angelegt), wird er nach
+  `.godot/package_backups/<id>-<version>/` verschoben statt gelöscht.
 
 Test: `godot --headless --editor --path tools/godot-noa/tests/catalog_groups` gibt `RESULT: PASS` aus.
 

@@ -135,8 +135,8 @@ def main():
     ap.add_argument(
         "--lto",
         choices=["none", "thin", "full"],
-        help="Link-time optimization. Web default (without --web-extensions): full, which makes the wasm about 5 % smaller than none (thin gives "
-        "nothing at optimize=size) and costs about 3 more minutes of linking. Other platforms: the SCons default.",
+        help="Link-time optimization. Web default: none (full is 2.3 % smaller raw and equal after compression, thin is larger; see "
+        "docs/godot-noa/WEB_COMPAT.md). Other platforms: the SCons default.",
     )
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--export-preset", help="Also export the project with this preset using the slim template.")
@@ -259,8 +259,9 @@ def main():
             f"threads={'yes' if args.web_threads else 'no'}",
             f"dlink_enabled={'yes' if args.web_extensions else 'no'}",
         ]
-        # Full LTO is only measured without GDExtension support; with it the SCons default stays unless --lto is given.
-        wanted_lto = args.lto or (None if args.web_extensions else "full")
+        # Godot-Noa: no LTO by default (measured: full saves 2.3 % raw and 0 % compressed, thin is larger, neither is
+        # faster; docs/godot-noa/WEB_COMPAT.md). --lto thin|full still works.
+        wanted_lto = args.lto or "none"
         if wanted_lto and not any(a.startswith("lto=") for a in args.scons_args):
             extra.append(f"lto={wanted_lto}")
         run([*base, "arch=wasm32", *extra, *args.scons_args], cwd=REPO)

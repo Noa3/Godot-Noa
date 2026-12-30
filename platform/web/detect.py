@@ -169,8 +169,12 @@ def configure(env: "SConsEnvironment"):
     env["ENV"] = os.environ
 
     # LTO
-    if env["lto"] == "auto":  # Enable LTO for production.
-        env["lto"] = "thin"
+    # Godot-Noa: "auto" means none on the web. Measured on the web template (optimize=size, 2D and 3D scan-slim and
+    # stock): thin made the wasm 2.7 % larger than none and was not faster, full saved 2.3 % raw and nothing after gzip
+    # or brotli (what the player downloads), cost about 3 more minutes of linking and showed no frame time difference.
+    # See docs/godot-noa/WEB_COMPAT.md. Pass lto=thin or lto=full to get them anyway.
+    if env["lto"] == "auto":
+        env["lto"] = "none"
 
     if env["lto"] != "none":
         if env["lto"] == "thin":

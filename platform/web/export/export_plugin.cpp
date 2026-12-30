@@ -521,7 +521,7 @@ bool EditorExportPlatformWeb::has_valid_export_configuration(const Ref<EditorExp
 	const bool uses_csharp = _project_uses_csharp();
 	const bool uses_webgpu = _renderer_uses_webgpu(get_project_setting(p_preset, "rendering/renderer/rendering_method.web"));
 	if (uses_webgpu) {
-		err += TTR("The web renderer of this project is Mobile or Forward+, so it is exported with WebGPU instead of WebGL. Players need a browser with WebGPU (and JSPI for the best performance, for example Chrome or Edge 137 or newer). Set \"Rendering > Renderer > Rendering Method.web\" to Compatibility to export with WebGL for all browsers.") + "\n";
+		err += TTR("EXPERIMENTAL: The web renderer of this project is Mobile or Forward+, so it is exported with WebGPU instead of WebGL. Players need a browser with WebGPU (and JSPI for the best performance, for example Chrome or Edge 137 or newer). Set \"Rendering > Renderer > Rendering Method.web\" to Compatibility to export with WebGL for all browsers.") + "\n";
 	}
 #ifdef MODULE_MONO_ENABLED
 	// Web export of C# projects is experimental and only available for the single-threaded template without GDExtension.

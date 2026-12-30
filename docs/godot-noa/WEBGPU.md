@@ -1,6 +1,6 @@
 # WebGPU web export (trial port)
 
-Status: **trial, not merged, opt-in build option** (`webgpu=yes`, off by default).
+Status: **experimental, optional** (decided by Noa 2026-12-30): a separate web template, never the default. The build option `webgpu=yes` is off by default; WebGL (Compatibility) stays the default web renderer.
 
 This branch carries the WebGPU rendering driver of
 [komm64/godot-webgpu](https://github.com/komm64/godot-webgpu) (branch `4.8`, commit `f5cbdb0`, MIT) on

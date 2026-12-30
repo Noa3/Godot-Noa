@@ -489,15 +489,15 @@ void ExportTemplateManager::_initialize_template_data() {
 	{
 		// Godot-Noa: used when the project's web renderer is Mobile or Forward+ (rendering/renderer/rendering_method.web).
 		TemplateInfo info;
-		info.name = TTR("Web WebGPU Single-Threaded");
-		info.description = TTRC("Web build that renders with WebGPU (Mobile and Forward+ renderers) instead of WebGL, without threading support. Needs a browser with WebGPU. Used when the project's web renderer is Mobile or Forward+.");
+		info.name = TTR("Web WebGPU Single-Threaded (Experimental)");
+		info.description = TTRC("Experimental web build that renders with WebGPU (Mobile and Forward+ renderers) instead of WebGL, without threading support. Needs a browser with WebGPU. Used when the project's web renderer is Mobile or Forward+.");
 		info.file_list = { "web_webgpu_nothreads_debug.zip", "web_webgpu_nothreads_release.zip" };
 		template_data[TemplateID::WEB_WEBGPU_NOTHREADS] = info;
 	}
 	{
 		TemplateInfo info;
-		info.name = TTR("Web WebGPU C# Single-Threaded");
-		info.description = TTRC("Web build with the Mono WebAssembly runtime for C# projects that renders with WebGPU, without threading support.");
+		info.name = TTR("Web WebGPU C# Single-Threaded (Experimental)");
+		info.description = TTRC("Experimental web build with the Mono WebAssembly runtime for C# projects that renders with WebGPU, without threading support.");
 		info.file_list = { "web_dotnet_webgpu_nothreads_debug.zip", "web_dotnet_webgpu_nothreads_release.zip" };
 		template_data[TemplateID::WEB_DOTNET_WEBGPU_NOTHREADS] = info;
 	}
@@ -1380,8 +1380,8 @@ void ExportTemplateManager::_notification(int p_what) {
 			template_data[TemplateID::WEB_NOTHREADS].name = TTR("Web Single-Threaded");
 			template_data[TemplateID::WEB_EXTENSIONS_NOTHREADS].name = TTR("Web with Extensions Single-Threaded");
 			template_data[TemplateID::WEB_DOTNET_NOTHREADS].name = TTR("Web C# Single-Threaded");
-			template_data[TemplateID::WEB_WEBGPU_NOTHREADS].name = TTR("Web WebGPU Single-Threaded");
-			template_data[TemplateID::WEB_DOTNET_WEBGPU_NOTHREADS].name = TTR("Web WebGPU C# Single-Threaded");
+			template_data[TemplateID::WEB_WEBGPU_NOTHREADS].name = TTR("Web WebGPU Single-Threaded (Experimental)");
+			template_data[TemplateID::WEB_DOTNET_WEBGPU_NOTHREADS].name = TTR("Web WebGPU C# Single-Threaded (Experimental)");
 			template_data[TemplateID::ICU_DATA].name = TTR("ICU Data");
 		} break;
 

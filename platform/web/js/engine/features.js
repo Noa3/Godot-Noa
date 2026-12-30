@@ -86,7 +86,7 @@ const Features = {
 		if (usesWebGPU) {
 			// Creating a WebGL context to test for it takes a few hundred milliseconds.
 			if (typeof navigator === 'undefined' || !navigator.gpu) {
-				missing.push('WebGPU - Check web browser version and hardware support');
+				missing.push('WebGPU - This game needs a browser with WebGPU (for example Chrome or Edge 113 or newer on Windows or Mac, Safari 26, Android 12 or newer). Update the browser, or try another one; WebGPU is not available on every device yet.');
 			}
 		} else if (!Features.isWebGLAvailable(2)) {
 			missing.push('WebGL2 - Check web browser configuration and hardware support');

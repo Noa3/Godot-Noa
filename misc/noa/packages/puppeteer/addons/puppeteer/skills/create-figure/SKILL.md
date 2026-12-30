@@ -85,6 +85,10 @@ PCLI call figures/hana.puppet set_key_value '["group","scale",["mouth_smile"],[1
   `add_lattice '[["head.hair_front"],3,3]'` prints the new id, `points figures/hana.puppet <id>` lists its points (index x y), and
   `add_offsets '["<id>",["ParamAngleX"],[30],[0,3,6],[[8,0],[8,0],[8,0]]]'` moves points 0, 3 and 6 by 8 px at ParamAngleX = 30.
   `add_curve '[["head.lock"],5,true]'` makes a vertical curve (a strand bends along it). `points` also lists a mesh's vertices.
+- To fan layers out about a point (feathers of a wing, the ribs of a fan, a tail of ribbons) use `add_fan`:
+  `add_fan '[["wing.f1","wing.f2","wing.f3"],[960,730],"ParamWing",10,-14,0.2,"Feather",true]'` makes one group per layer, all turning about the point (960, 730)
+  (with the last argument `true`: pixels of the picture the figure was made from; without it: figure units, 0,0 = middle of the canvas), 10 degrees at the
+  slider's minimum and -14 at its maximum (0 at its default), and every next layer turns 20 % more than the one before. A missing slider is made (-1 to 1).
 - The sliders the presets make have Live2D-style ids (`ParamAngleX`, `ParamAngleY`, `ParamAngleZ`, `ParamEyeLOpen`, `ParamEyeROpen`, `ParamEyeBallX`, `ParamEyeBallY`,
   `ParamMouthOpenY`, `ParamBreath`, `ParamHairSway`); `info` shows them and the `standard` names that make blinking, breathing, looking at the mouse and lip sync
   work without code. Your own sliders can have any id.
@@ -129,7 +133,8 @@ problem with the layer and the pose, for example `ERROR: head.hair_front: 14 of 
 - *travels ... of the figure's height*: a layer moves too far for the slider's range; lower the key's value.
 - *jumps in one frame during a motion*: a kink in the motion's keys or two key shapes that fight; smooth the keys (`set_curve_interp '["<motion>","<slider>","smooth"]'`).
 `render` writes the poses side by side (tile 1, 2, ...); `--motion idle@1.5` draws a motion at 1.5 s, and with `--physics` the motion is played frame by frame
-so hair, skirts and springs are swinging in the picture (`--motion` can be given several times for several tiles).
+so hair, skirts and springs are swinging in the picture (`--motion` can be given several times for several tiles). Every tile is framed on its own; add `--same-frame` to draw all `--pose` tiles in one frame (the box of
+all the poses), which you need to judge a wing or a tail that moves a long way.
 
 **A clean `check` does not mean the figure looks right. Always look at close-ups of the face at the extremes**, one sheet, and judge each tile:
 

@@ -326,6 +326,21 @@ func add_group(ids: Array, display_name := "Group", origin := Vector2.ZERO) -> S
 	return _make("Add group", func(doc: Dictionary) -> String: return PuppeteerDeformers.group(doc, ids, "group", display_name, origin))
 
 
+## Fans layers out about a pivot on a slider, see [method PuppeteerDeformers.add_fan] (a wing, the ribs of a fan, a tail of ribbons). One
+## undoable step. [param pivot] is in figure units (the middle of the canvas is 0, 0) or, with [param pivot_in_picture], in pixels of the
+## picture the figure was made from (the point of the layers.json or PSD canvas). Returns the ids of the groups ([] if refused).
+func add_fan(ids: Array, pivot: Vector2, param: String, deg_min: float, deg_max: float, spread := 0.0, display_name := "Fan", pivot_in_picture := false) -> Array:
+	var made := []
+	_edit("Add fan", "", func(doc: Dictionary) -> bool:
+		var at := pivot
+		if pivot_in_picture:
+			var origin: Array = doc.get("source", {}).get("origin", [0, 0])
+			at = pivot - Vector2(float(origin[0]), float(origin[1]))
+		made.assign(PuppeteerDeformers.add_fan(doc, ids, at, param, deg_min, deg_max, spread, display_name))
+		return not made.is_empty())
+	return made
+
+
 ## Takes a lattice, curve or group out again; its children keep their place.
 func remove_deformer(id: String) -> bool:
 	return _edit("Remove %s" % id, "", func(doc: Dictionary) -> bool: return PuppeteerDeformers.remove_deformer(doc, id))

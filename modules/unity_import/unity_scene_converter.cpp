@@ -2646,7 +2646,14 @@ static uint32_t _apply_render_layers(Node *p_node, int p_layer) {
 	}
 	if (CanvasItem *ci = Object::cast_to<CanvasItem>(p_node)) {
 		const String cls = ci->get_class();
-		const bool container = cls == "Node2D" || cls == "Control";
+		if (Object::cast_to<Control>(ci)) {
+			// User interface: a Screen Space - Overlay canvas ignores the cameras' culling masks in Unity (and the default UI layer 5
+			// would otherwise hide the HUD from a view that an overlay camera claims that layer for), a canvas bound to a camera is
+			// handed over by the camera stack. Controls stay on the first layer and add nothing to the layers of their parents.
+			ci->set_visibility_layer(1);
+			return 0;
+		}
+		const bool container = cls == "Node2D";
 		const uint32_t mask = container ? (own | below) : own;
 		ci->set_visibility_layer(mask);
 		return mask;

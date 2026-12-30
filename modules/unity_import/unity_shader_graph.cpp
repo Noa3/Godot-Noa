@@ -34,6 +34,8 @@
 #include "core/io/json.h"
 #include "core/templates/hash_map.h"
 #include "core/variant/dictionary.h"
+#include "servers/rendering/shader_language.h"
+#include "servers/rendering/shader_types.h"
 
 namespace {
 
@@ -248,8 +250,13 @@ public:
 		}
 		return vformat("vec%d(%s)", p_dim, parts);
 	}
+	// Unity's dynamic vector inputs: a vector is cut to the common size, a scalar is repeated (Godot's functions do not accept a mix of both).
 	static Val to_dim(const Val &p_v, int p_dim) {
-		return p_v.dim == 1 ? p_v : trunc(p_v, p_dim);
+		Val r = p_v.dim == 1 ? p_v : trunc(p_v, p_dim);
+		if (p_dim > 1 && r.dim == 1) {
+			r = splat(r, p_dim);
+		}
+		return r;
 	}
 
 	Dictionary obj(Ctx &c, const String &p_id) {
@@ -654,12 +661,12 @@ public:
 			Vector<Val> v;
 			v.push_back(in("A"));
 			v.push_back(in("B"));
-			Val tt = in("T");
+			v.push_back(in("T"));
 			if (failed) {
 				return Val();
 			}
 			const int d = common_dim(v);
-			Val t2 = to_dim(tt, d);
+			Val t2 = to_dim(v[2], d);
 			return var(vformat("mix(%s, %s, %s)", to_dim(v[0], d).e, to_dim(v[1], d).e, t2.e), MAX(d, 1));
 		}
 		if (t == "StepNode") {
@@ -1165,6 +1172,21 @@ UnityShaderGraph::Result UnityShaderGraph::translate(const String &p_path, Strin
 	code += "}\n";
 	res.code = code;
 	res.ok = true;
+	// Only a shader that compiles counts as translated: a generated function that Godot rejects would leave the material without a surface.
+	if (ShaderTypes::get_singleton()) {
+		ShaderLanguage parser;
+		ShaderLanguage::ShaderCompileInfo info;
+		info.functions = ShaderTypes::get_singleton()->get_functions(RSE::SHADER_SPATIAL);
+		info.render_modes = ShaderTypes::get_singleton()->get_modes(RSE::SHADER_SPATIAL);
+		info.shader_types = ShaderTypes::get_singleton()->get_types();
+		if (parser.compile(code, info) != OK) {
+			res.ok = false;
+			const Vector<String> code_lines = code.split("\n");
+			const int line = parser.get_error_line();
+			res.compile_error = parser.get_error_text() + " in: " + (line >= 1 && line <= code_lines.size() ? code_lines[line - 1].strip_edges() : String());
+			res.unsupported.insert("(generated shader does not compile)");
+		}
+	}
 	memdelete(g);
 	return res;
 }

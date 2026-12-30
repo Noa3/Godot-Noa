@@ -550,6 +550,9 @@ Ref<Material> UnitySceneConverter::_convert_material(const String &p_mat_path) {
 			material_cache[p_mat_path] = sm;
 			return sm;
 		}
+		if (first_graph_read && !graph.compile_error.is_empty()) {
+			UnityImportReport::count("shadergraph:generated shader rejected: " + graph.compile_error);
+		}
 		if (first_graph_read) {
 			for (const String &node_type : graph.unsupported) {
 				UnityImportReport::count("shadergraph:unsupported " + node_type);

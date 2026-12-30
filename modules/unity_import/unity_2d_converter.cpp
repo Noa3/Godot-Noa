@@ -49,6 +49,8 @@
 #include "scene/2d/light_2d.h"
 #include "scene/2d/light_occluder_2d.h"
 #include "scene/2d/physics/collision_object_2d.h"
+#include "scene/2d/physics/collision_polygon_2d.h"
+#include "scene/2d/physics/collision_shape_2d.h"
 #include "scene/2d/physics/physics_body_2d.h"
 #include "scene/2d/physics/rigid_body_2d.h"
 #include "scene/2d/remote_transform_2d.h"
@@ -1443,17 +1445,30 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 } // namespace
 
 // A camera that followed a target in Unity (Cinemachine) gets a RemoteTransform2D on the target that moves it along (position only).
-// Nodes whose transform cannot be inverted (a scale of zero on one axis): the engine reports "det == 0" when something inverts one of them,
-// so the report names them (first 20), which tells where that comes from.
-static void _report_singular_2d(Node *p_node, int &r_count) {
+// Nodes whose transform cannot be inverted (a scale of zero on one axis): the engine reports "det == 0" when a collision shape under one is placed
+// in the world. A collider of zero size touches nothing in Unity either, so such shapes are disabled; the report names the nodes (first 20).
+static void _handle_singular_2d(Node2D *p_root, Node *p_node, const Transform2D &p_parent_global, int &r_count) {
+	Transform2D global = p_parent_global;
 	if (Node2D *n2 = Object::cast_to<Node2D>(p_node)) {
-		if (Math::is_zero_approx(n2->get_transform().determinant()) && r_count < 20) {
-			r_count++;
-			UnityImportReport::count("warning:2D node with a scale of zero on one axis (its transform cannot be inverted): " + UnityImportReport::mark(String(p_node->get_name())) + " " + n2->get_class() + " scale " + String(Variant(n2->get_scale())));
+		global = p_parent_global * n2->get_transform();
+		// The importer keeps a scale of zero as 0.0001 so that nothing divides by zero; both count as flat here.
+		const Vector2 gs = global.get_scale().abs();
+		if (Math::is_zero_approx(global.determinant()) || MIN(gs.x, gs.y) < 0.0005) {
+			if (CollisionShape2D *cs = Object::cast_to<CollisionShape2D>(p_node)) {
+				cs->set_disabled(true);
+				UnityImportReport::count("converted:collider with a scale of zero on one axis is disabled (a Unity collider of zero size touches nothing)");
+			} else if (CollisionPolygon2D *cp = Object::cast_to<CollisionPolygon2D>(p_node)) {
+				cp->set_disabled(true);
+				UnityImportReport::count("converted:collider with a scale of zero on one axis is disabled (a Unity collider of zero size touches nothing)");
+			}
+			if (MIN(n2->get_scale().abs().x, n2->get_scale().abs().y) < 0.0005 && r_count < 20) {
+				r_count++;
+				UnityImportReport::count("warning:2D node with a scale of zero on one axis (its transform cannot be inverted): " + UnityImportReport::mark(String(p_root->get_path_to(p_node))) + " " + n2->get_class() + " scale " + String(Variant(n2->get_scale())));
+			}
 		}
 	}
 	for (int i = 0; i < p_node->get_child_count(); i++) {
-		_report_singular_2d(p_node->get_child(i), r_count);
+		_handle_singular_2d(p_root, p_node->get_child(i), global, r_count);
 	}
 }
 
@@ -1587,6 +1602,6 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 	}
 	_attach_camera_follow(root, root);
 	int singular = 0;
-	_report_singular_2d(root, singular);
+	_handle_singular_2d(root, root, Transform2D(), singular);
 	return root;
 }

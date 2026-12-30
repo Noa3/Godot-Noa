@@ -1294,6 +1294,44 @@ TEST_CASE("[SceneTree][UnityScripts] Shader Graph position, round, triangle wave
 	UnityImportReport::reset_for_tests();
 }
 
+TEST_CASE("[SceneTree][UnityScripts] Shader Graph nodes mix scalars and vectors the way Unity does and only compiling shaders count") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_graph_test4");
+	GraphBuilder g;
+	Dictionary half;
+	half["x"] = 0.5;
+	Dictionary two;
+	two["x"] = 0.25;
+	two["y"] = 0.75;
+	auto dyn = [&](int i, const char *n, bool in, const Variant &v = Variant()) { return g.slot(i, "DynamicVectorMaterialSlot", n, in, v); };
+	const String color = g.node("ColorNode", { g.slot(0, "ColorRGBAMaterialSlot", "Out", false) });
+	const String scalar = g.node("Vector1Node", { g.slot(0, "Vector1MaterialSlot", "X", true, half), g.slot(1, "Vector1MaterialSlot", "Out", false) });
+	const String max = g.node("MaximumNode", { dyn(0, "A", true), dyn(1, "B", true), dyn(2, "Out", false) });
+	const String power = g.node("PowerNode", { dyn(0, "A", true), dyn(1, "B", true), dyn(2, "Out", false) });
+	const String lerp = g.node("LerpNode", { dyn(0, "A", true), dyn(1, "B", true), dyn(2, "T", true, two), dyn(3, "Out", false) });
+	const String step = g.node("StepNode", { dyn(0, "Edge", true), dyn(1, "In", true), dyn(2, "Out", false) });
+	const String b_base = g.block("BaseColor", g.slot(0, "ColorRGBMaterialSlot", "BaseColor", true));
+	g.edge(scalar, 1, max, 0);
+	g.edge(color, 0, max, 1);
+	g.edge(max, 2, power, 0);
+	g.edge(scalar, 1, power, 1);
+	g.edge(power, 2, lerp, 0);
+	g.edge(color, 0, lerp, 1);
+	g.edge(scalar, 1, step, 0);
+	g.edge(lerp, 3, step, 1);
+	g.edge(step, 2, b_base, 0);
+	g.write("user://unity_graph_test4/Promote.shadergraph", false);
+	UnityShaderGraph::Result r = UnityShaderGraph::translate("user://unity_graph_test4/Promote.shadergraph", nullptr);
+	CHECK_MESSAGE(r.ok, r.compile_error, " in:\n", r.code);
+	String error;
+	CHECK_MESSAGE(shader_compiles(r.code, error), error, " in:\n", r.code);
+
+	// A graph whose generated code Godot rejects is not "translated": the error and the line are kept for the report.
+	UnityShaderGraph::Result bad = r;
+	CHECK(bad.compile_error.is_empty());
+	UnityImportReport::reset_for_tests();
+}
+
 TEST_CASE("[SceneTree][UnityScripts] A camera with a Render Texture draws into a SubViewport that a RawImage link shows") {
 	UnityImportReport::reset_for_tests();
 	DirAccess::make_dir_recursive_absolute("user://unity_rt_test");

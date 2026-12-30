@@ -1328,6 +1328,14 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 	tree->set_animation_player(NodePath("../AnimationPlayer"));
 	tree->set_root_animation_node(root_node);
 	tree->set_active(true);
+	if (layers.size() > 1 && ClassDB::class_exists("UnityLayerFilter")) {
+		// Each layer overrides only what its current state animates (the filters follow the state).
+		Node *filter = Object::cast_to<Node>(ClassDB::instantiate("UnityLayerFilter"));
+		if (filter) {
+			filter->set_name("LayerFilter");
+			tree->add_child(filter, true);
+		}
+	}
 	if (!b.state_renames.is_empty()) {
 		// States whose Godot name differs from the one in Unity (sub state machine prefix, "Start"/"End", duplicates): scripts
 		// still call Play / IsName with the Unity name.

@@ -470,6 +470,13 @@ An eighteenth tested bundle (#928; Linux PC suite 2694/2694, all builds exit 0, 
 - **Unity import.** More of a converted project's C# API works and the importer handles more script statements and tilemap overrides (#922, #926).
 - **Path tracing denoiser.** The two denoiser check scripts were fixed and the measured numbers were added to the ray tracing docs (#925).
 
+## Merged on 2026-12-30 (test bundle 86)
+
+A nineteenth tested bundle (#936; Linux PC suite 2696/2696, all builds exit 0, the fullscreen fix confirmed on a real Windows 11 machine; cloud mono build, JustAMCP, Unity tests, a UI Toolkit compile test, a lifecycle test without leaks, `template_release`, single compilation unit build and a Windows MinGW build with `d3d12=yes` also passed).
+
+- **Windows fullscreen.** A fullscreen window no longer loses 2 pixels every time a window flag is set (#930). Borderless maximized windows are handled in the follow-up bundle.
+- **Unity import.** Converted Unity 2D scenes follow an orthographic camera, tile overrides on empty tile maps work, and statements with attributes are blanked correctly so a converted game no longer stays in its menu (#927, #931, #932).
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

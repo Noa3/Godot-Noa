@@ -782,6 +782,19 @@ void ProjectExportDialog::_generate_and_protect_script_key_pressed() {
 	Ref<EditorExportPreset> current = get_current_preset();
 	ERR_FAIL_COND(current.is_null());
 
+	if (!current->get_script_encryption_key().is_empty()) {
+		// The old key cannot be recovered afterwards, so ask first.
+		replace_script_key_confirm->popup_centered();
+		replace_script_key_confirm->get_cancel_button()->grab_focus(); // To prevent accidents.
+		return;
+	}
+	_generate_and_protect_script_key_confirmed();
+}
+
+void ProjectExportDialog::_generate_and_protect_script_key_confirmed() {
+	Ref<EditorExportPreset> current = get_current_preset();
+	ERR_FAIL_COND(current.is_null());
+
 	uint8_t raw_key[32];
 	Error err = CryptoCore::generate_random(raw_key, sizeof(raw_key));
 	ERR_FAIL_COND_MSG(err != OK, "Could not generate a random encryption key.");
@@ -1984,6 +1997,13 @@ ProjectExportDialog::ProjectExportDialog() {
 	patch_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
 	patch_dialog->connect("file_selected", callable_mp(this, &ProjectExportDialog::_patch_file_selected));
 	add_child(patch_dialog);
+
+	replace_script_key_confirm = memnew(ConfirmationDialog);
+	replace_script_key_confirm->set_title(TTRC("Replace Encryption Key?"));
+	replace_script_key_confirm->set_text(TTRC("This preset already has an encryption key. Generating a new key replaces it, and the old key cannot be recovered.\n\nBuilds that were already shipped, and patch or content packs made with the old key, can no longer be read with the new key (and the other way round).\n\nOnly continue if you have a copy of the old key or have not shipped a build yet."));
+	replace_script_key_confirm->set_ok_button_text(TTRC("Replace Key"));
+	replace_script_key_confirm->connect(SceneStringName(confirmed), callable_mp(this, &ProjectExportDialog::_generate_and_protect_script_key_confirmed));
+	add_child(replace_script_key_confirm);
 
 	patch_erase = memnew(ConfirmationDialog);
 	patch_erase->set_ok_button_text(TTRC("Delete"));

@@ -15,7 +15,7 @@ This protection is for developers who want to protect **their own** exported gam
 
 At export, `EditorExportPlatformPC::_patch_script_encryption_key()` (Windows, Linux/BSD; shared base in `editor_export_platform_pc.cpp`) searches the already copied official template file for exactly this byte sequence and writes the project-specific key into it, **without** building a custom template.
 
-Usage: the "Generate & Protect" button next to the key field in the export dialog ("Encryption" tab). It generates a random 256-bit key (`CryptoCore::generate_random`), enables "Encrypt Exported PCK" and, on Windows/Linux, the new export option `binary_format/auto_protect_script_key` (default: **off**).
+Usage: the "Generate & Protect" button next to the key field in the export dialog ("Encryption" tab). It generates a random 256-bit key (`CryptoCore::generate_random`), enables "Encrypt Exported PCK" and, on Windows/Linux, the new export option `binary_format/auto_protect_script_key` (default: **off**). If the preset already has a key, the button asks before replacing it (default: Cancel), because the old key cannot be restored afterwards and shipped builds and patch packs need it. Back the key up outside the project folder (password manager / CI secret `GODOT_SCRIPT_ENCRYPTION_KEY`).
 
 Limits:
 - Windows and Linux/BSD only (shared `EditorExportPlatformPC` base). macOS/iOS/Android/Web use other export paths and are not yet connected.

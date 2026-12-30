@@ -385,6 +385,20 @@ TEST_CASE("[SceneTree][Unity2D] Tilemap becomes a TileMapLayer") {
 	REQUIRE(off_data != nullptr);
 	CHECK(int(off_data->call("get_collision_polygons_count", 0)) == 1);
 	memdelete(off_root);
+
+	// A Tile Anchor of (0, 0) puts the sprite pivot into the lower left corner of the cell (half a cell to the lower left), and
+	// the Individual render mode sorts every tile on its own.
+	String anchored = FileAccess::get_file_as_string("user://unity2d_test/Tiles.unity");
+	anchored = anchored.replace("Tilemap:\n  m_GameObject: {fileID: 20}\n", "Tilemap:\n  m_GameObject: {fileID: 20}\n  m_TileAnchor: {x: 0, y: 0, z: 0}\n");
+	anchored = anchored.replace("m_SortingLayerID: 5\n", "m_SortingLayerID: 5\n  m_Mode: 1\n");
+	write_text("user://unity2d_test/TilesAnchor.unity", anchored);
+	Node *anchor_root = UnitySceneConverter::convert_file("user://unity2d_test/TilesAnchor.unity", warnings);
+	REQUIRE(anchor_root != nullptr);
+	Node2D *anchor_layer = Object::cast_to<Node2D>(anchor_root->find_child("Tilemap", true, false));
+	REQUIRE(anchor_layer != nullptr);
+	CHECK(anchor_layer->get_position().is_equal_approx(Vector2(-50, 50)));
+	CHECK(anchor_layer->is_y_sort_enabled());
+	memdelete(anchor_root);
 	Unity2DConverter::test_textures.clear();
 }
 

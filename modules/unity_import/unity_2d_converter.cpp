@@ -947,6 +947,27 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 		_apply_sorting(p_ctx, layer_node, p_renderer->data);
 	}
 	layer_node->set_modulate(UnityYAML::to_color(p_tm.data.get("m_Color", Variant())));
+	// Tile Anchor: where the sprite pivot of a tile sits in its cell (0.5, 0.5 = centred, the layout used above).
+	if (p_tm.data.get("m_TileAnchor", Variant()).get_type() == Variant::DICTIONARY) {
+		const Vector2 anchor = UnityYAML::to_vector2(p_tm.data["m_TileAnchor"], Vector2(0.5, 0.5));
+		if (!anchor.is_equal_approx(Vector2(0.5, 0.5))) {
+			layer_node->set_position(Vector2((anchor.x - 0.5) * p_cell.x, -(anchor.y - 0.5) * p_cell.y) * Unity2DConverter::PIXELS_PER_UNIT);
+			UnityImportReport::count("tilemap:Tile Anchor other than the cell centre (layer moved by the difference)");
+		}
+	}
+	if (UnityYAML::to_int(p_tm.data.get("m_TileOrientation", 0)) != 0) {
+		UnityImportReport::count("warning:Tilemap tile orientation other than XY is not applied");
+	}
+	if (p_renderer) {
+		// Individual mode sorts every tile on its own (with the sprites around it) instead of the chunk as a whole.
+		if (UnityYAML::to_int(p_renderer->data.get("m_Mode", 0)) == 1) {
+			layer_node->set_y_sort_enabled(true);
+			UnityImportReport::count("tilemap:Individual sort mode became y sort (other objects sort with it when their common parent has y sort on)");
+		}
+		if (UnityYAML::to_int(p_renderer->data.get("m_SortOrder", 0)) != 0) {
+			UnityImportReport::count("warning:Tilemap Renderer Sort Order other than Bottom Left is not applied");
+		}
+	}
 	if (rule_tiles) {
 		UnityImportReport::count("converted:Rule Tile cells (the sprites Unity chose at save time are baked in; the map looks as in Unity)");
 		UnityImportReport::count("warning:Rule Tile rules are not attached: tiles painted at runtime are not re-resolved");

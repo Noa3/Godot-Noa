@@ -53,7 +53,7 @@ python3 modules/mono/build_scripts/build_assemblies.py --godot-output-dir bin \
 dotnet nuget add source /tmp/nuget-local --name local
 ```
 
-Wichtig: `module_tilemap_enabled=yes` ist nötig, sonst bricht `GodotSharp` ab (`Compat.cs` nutzt `TileMap`). Kein `scu_build=yes` verwenden: das gdscript-Modul hat dort doppelte `MAGIC`-Konstanten.
+Wichtig: `module_tilemap_enabled=yes` ist nötig, sonst bricht `GodotSharp` ab (`Compat.cs` nutzt `TileMap`). Der Mono-Build oben wurde ohne `scu_build=yes` gemacht. Die doppelten `MAGIC`-Konstanten im gdscript-Modul, die `scu_build=yes` früher brachen, gibt es nicht mehr (`FUNCTION_MAGIC` und `PRECOMPILED_MAGIC` sind getrennte Namen); der Editor-Build mit `scu_build=yes` läuft laut `DIFFERENCES_FROM_GODOT_4_8.md` wieder, ein Mono-Build damit wurde nicht geprüft.
 
 Ergebnis (2026-12-26): `GodotSharp`, Source Generators, `GodotTools` bauen; ein Testprojekt mit `net10.0` läuft headless auf `.NET 10.0.0` mit
 - `field`-Schlüsselwort in einer `[Export]`-Eigenschaft,

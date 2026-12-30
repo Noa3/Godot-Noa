@@ -6,7 +6,8 @@ extends SceneTree
 ## (run `godot --headless --editor --quit` once before)
 ## The voices are made up (the formants of Japanese vowels): real voices are rougher; this catches broken code, not a poor ear.
 
-const FORMANTS := {"a": [770.0, 1310.0, 2500.0], "i": [285.0, 2260.0, 3000.0], "u": [340.0, 1370.0, 2300.0], "e": [520.0, 1910.0, 2600.0], "o": [510.0, 900.0, 2400.0]}
+const FORMANTS := {"a": [770.0, 1310.0, 2500.0], "i": [285.0, 2260.0, 3000.0], "u": [340.0, 1370.0, 2300.0], "e": [520.0, 1910.0, 2600.0], "o": [510.0, 900.0, 2400.0],
+		"E": [650.0, 1850.0, 2500.0]} # E: the open e of "bed" (only the european profile finds it)
 
 var failures := 0
 var checks := 0
@@ -27,6 +28,7 @@ func _initialize() -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 	test_level()
 	test_vowels()
+	test_profiles()
 	test_rejects()
 	test_whole_sound()
 	test_cli()
@@ -75,8 +77,8 @@ func voice(vowel: String, f0: float, rate: float, seconds: float, seed_ := 1, pe
 	return out
 
 
-func frames_of(pcm: PackedFloat32Array, rate: float) -> Dictionary:
-	var d := PuppeteerVowelDetector.new()
+func frames_of(pcm: PackedFloat32Array, rate: float, profile := PuppeteerVowelDetector.JAPANESE) -> Dictionary:
+	var d := PuppeteerVowelDetector.new(1.0, profile)
 	var need := PuppeteerVowelDetector.window_size(rate)
 	var counts := {}
 	var pos := need
@@ -110,6 +112,29 @@ func test_vowels() -> void:
 					total += int(counts[k])
 				var right := int(counts.get(v, 0))
 				check(total > 0 and float(right) / float(total) >= 0.9, "%s at %d Hz, pitch %d: %s" % [v, rate, f0, str(counts)])
+
+
+func test_profiles() -> void:
+	for rate: float in [16000.0, 44100.0]:
+		for f0: float in [100.0, 140.0, 200.0, 260.0]:
+			var counts := frames_of(voice("E", f0, rate, 0.4), rate, PuppeteerVowelDetector.EUROPEAN)
+			var total := 0
+			for k in counts:
+				total += int(counts[k])
+			check(total > 0 and float(counts.get("e", 0)) / float(total) >= 0.9, "european: the open e is found at %d Hz, pitch %d: %s" % [rate, f0, str(counts)])
+			# the five vowels are still found with the european profile
+			for v in "aiueo":
+				var c2 := frames_of(voice(v, f0, rate, 0.4), rate, PuppeteerVowelDetector.EUROPEAN)
+				var t2 := 0
+				for k in c2:
+					t2 += int(c2[k])
+				check(t2 > 0 and float(c2.get(v, 0)) / float(t2) >= 0.9, "european: %s at %d Hz, pitch %d: %s" % [v, rate, f0, str(c2)])
+	var t := PuppeteerVowelDetector.analyze_pcm(voice("E", 150.0, 22050.0, 0.5), 22050.0, {"profile": "european"})
+	var votes := 0
+	for row: Array in t["w"]:
+		if float(row[3]) > 0.0:
+			votes += 1
+	check(votes > 15, "analyze_pcm takes the profile option (%d frames of e)" % votes)
 
 
 func test_rejects() -> void:
@@ -231,6 +256,15 @@ func test_cli() -> void:
 	check(FileAccess.file_exists(file), "the file is written beside the sound")
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(file))
 	check(parsed is Dictionary and PuppeteerLipTrack.from_timeline(parsed, []) != null, "the lip track reads it")
+	all = ["--headless", "--path", ProjectSettings.globalize_path("res://"), "-s", "res://addons/puppeteer/editor/puppet_cli.gd", "--", "vowels", path, dir.path_join("eu.json"), "--profile", "european", "--fps", "25"]
+	out = []
+	code = OS.execute(OS.get_executable_path(), all, out, true)
+	var eu: Variant = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("eu.json")))
+	check(code == 0 and eu is Dictionary and int(eu["rate"]) == 25, "--profile and --fps are accepted")
+	all = ["--headless", "--path", ProjectSettings.globalize_path("res://"), "-s", "res://addons/puppeteer/editor/puppet_cli.gd", "--", "vowels", path, "--profile", "klingon"]
+	out = []
+	code = OS.execute(OS.get_executable_path(), all, out, true)
+	check(code == 2, "an unknown profile is refused with exit 2")
 	all = ["--headless", "--path", ProjectSettings.globalize_path("res://"), "-s", "res://addons/puppeteer/editor/puppet_cli.gd", "--", "vowels", dir.path_join("nope.wav")]
 	out = []
 	code = OS.execute(OS.get_executable_path(), all, out, true)
@@ -243,6 +277,7 @@ func test_speaker() -> void:
 	root.add_child(holder)
 	var speaker := PuppeteerSpeaker.new()
 	speaker.detect_vowels = true
+	speaker.vowel_profile = "european"
 	holder.add_child(speaker)
 	await process_frame
 	var sound := wav_of(sequence(float(rate)), rate)

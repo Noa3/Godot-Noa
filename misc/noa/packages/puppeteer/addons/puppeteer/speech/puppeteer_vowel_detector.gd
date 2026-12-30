@@ -22,6 +22,8 @@ extends RefCounted
 ## recognize words, and a sung, whispered or very noisy voice gives gaps. Where a frame gives no vowel the track keeps the
 ## last one for a short time.
 
+const JAPANESE := "japanese"
+const EUROPEAN := "european"
 const WINDOW := 512
 const ORDER := 10
 const FIRST_BIN := 125
@@ -34,7 +36,14 @@ const DEFAULT_FPS := 50.0
 ## A frame without a vowel keeps the last vowel for this long (seconds), as long as it is not silent.
 const HOLD := 0.12
 
+## What the thresholds are tuned for. [constant JAPANESE] is the original: its "e" is a close-mid vowel. [constant EUROPEAN] adds the
+## open "e" of German, English, French and others (as in "bed", "Bett"), which the original reads as "a".
+var profile := JAPANESE
 var gain := 1.0
+## Keeps the measurements of the last frame in [member last_features] (for tuning; costs nothing noticeable).
+var collect_features := false
+## The measurements the last [method analyze] decided with: first, second_low, front, shoulder, ... (only with [member collect_features]).
+var last_features := {}
 
 var _signal := PackedFloat64Array()
 var _hann := PackedFloat64Array()
@@ -57,8 +66,9 @@ var _periodicity := 0.0
 var _clear_pitch := false
 
 
-func _init(p_gain := 1.0) -> void:
+func _init(p_gain := 1.0, p_profile := JAPANESE) -> void:
 	gain = p_gain
+	profile = p_profile
 	_signal.resize(WINDOW)
 	_hann.resize(WINDOW)
 	_raw.resize(WINDOW)
@@ -121,11 +131,11 @@ func analyze(samples: PackedFloat32Array, sample_rate: float) -> Dictionary:
 
 ## Analyses a whole sound and returns a vowel file (version 1, see [PuppeteerLipTrack]): [code]{version, rate, vowels, w, vol}[/code].
 ## [param options]: [code]fps[/code] (frames per second, default 50; the analysis costs about 10 ms of script time per frame),
-## [code]gain[/code], [code]progress[/code] (a Callable that gets 0..1; return true from it to stop, the result is then empty).
+## [code]gain[/code], [code]profile[/code] ([constant JAPANESE] or [constant EUROPEAN]), [code]progress[/code] (a Callable that gets 0..1; return true from it to stop, the result is then empty).
 ## [code]w[/code] has one entry per frame: the weights of a, i, u, e, o (0 everywhere where no vowel is sounding).
 static func analyze_pcm(pcm: PackedFloat32Array, mix_rate: float, options := {}) -> Dictionary:
 	var fps := clampf(float(options.get("fps", DEFAULT_FPS)), 10.0, 100.0)
-	var detector := PuppeteerVowelDetector.new(float(options.get("gain", 1.0)))
+	var detector := PuppeteerVowelDetector.new(float(options.get("gain", 1.0)), String(options.get("profile", JAPANESE)))
 	var progress: Callable = options.get("progress", Callable())
 	var frames := int(ceil(float(pcm.size()) / mix_rate * fps))
 	var need := window_size(mix_rate)
@@ -434,6 +444,11 @@ func _classify(level: float) -> Dictionary:
 	var front_rise := front - (_density(1480, 1800) - low)
 	var back_lead := back - front
 
+	if collect_features:
+		last_features = {"first": first, "second_low": second_low, "has_front_peak": has_front_peak, "low": low, "shoulder": shoulder, "low_mid": low_mid,
+				"middle": middle, "upper": upper, "high": high, "front": front, "back": back, "front_rise": front_rise, "back_lead": back_lead,
+				"clear_pitch": _clear_pitch}
+
 	# Rough or noisy voiced frames can have a weaker repetition pattern: there, independent evidence of a vocal-tract pair is needed.
 	var open_pair := first >= 650.0 and first <= 1050.0 and second_low > 1130.0 and second_low < 1665.0 and low_mid > -12.0
 	var rounded_pair := first >= 390.0 and first < 630.0 and second_low >= 690.0 and second_low <= 1140.0 and back_lead > 7.0
@@ -442,6 +457,12 @@ func _classify(level: float) -> Dictionary:
 	var front_pair := has_front_peak and first <= 620.0 and front_rise > 8.0 and back_lead < 0.0
 	if not _clear_pitch and not open_pair and not rounded_pair and not mid_pair and not front_pair:
 		return _none(level)
+
+	# The open "e" (as in "bed"): a high F1 like "a", but nothing leads in the back: in "a" the back resonance leads the front one by 18 dB or
+	# more (measured on made-up and formant-synthesised voices), here by less than 10; the second resonance is high or not seen.
+	if profile == EUROPEAN and has_front_peak and first >= 575.0 and first <= 860.0 and (second_low == 0.0 or second_low >= 1650.0) \
+			and low_mid > -5.0 and back_lead < 10.0:
+		return _vowel(level, "e", 0.74)
 
 	# An open vowel has a high F1 or a broad, strong low-mid resonance.
 	if (first >= 645.0 and low_mid > -15.0 and (second_low > 1075.0 or low_mid > 2.0 or (back_lead > 8.0 and low_mid > shoulder + 3.0))) \

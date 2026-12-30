@@ -432,11 +432,18 @@ not a voiced sound (silence, noise, a pure tone, a hiss) gives no vowel; where a
   plays; the mouth follows the loudness until it is ready, then takes the vowel shapes.
 - Command line: `puppet_cli.gd -- vowels voice.wav` writes `voice.vowels.json` beside the sound; do this once for sounds played often.
 
+Profiles: `japanese` (default, the original thresholds; its "e" is a close-mid vowel) and `european`, which also finds the open "e"
+of German, English or French ("bed", "Bett") that the original reads as "a". Set `PuppeteerVowelDetector.new(1.0, "european")`, the option
+`profile` of `analyze_pcm` / `from_pcm_vowels`, `PuppeteerSpeaker.vowel_profile` or `vowels --profile european`. The open "e" is told from "a" by
+the back resonance: in "a" it leads the front one by 18 dB or more, in the open "e" by less than 10 dB (measured on espeak-ng voices and on
+made-up ones). `european` found 160 of 178 voiced frames of an open "e" (the rest read as "o"), and "a", "i", "o" and the close "e" came out as
+with `japanese`. The vowels "ö" and "ü" of German are not among the five and map to whichever shape is closest.
+
 Cost: about 6-11 ms of script time per frame (50 frames per second by default, so about 0.4 s of work per second of sound;
-`fps` can be lowered). Tested (`tests/run_vowels.gd`, 93 checks) with made-up voices (a pulse train through formant filters, pitches
+`fps` can be lowered). Tested (`tests/run_vowels.gd`) with made-up voices (a pulse train through formant filters, pitches
 100-260 Hz, 16/44.1/48 kHz): every vowel is found in at least 90 % of its frames; silence, noise, a tone and a voice under the noise gate give
 none. Also tried by hand with espeak-ng's formant voice (male and female, several pitches): a, i, o and u are found, "e" as a
-close-mid sound is found, an open "e" (as in English "bed") is read as "a". The thresholds are those of the original, tuned for Japanese vowels.
+close-mid sound is found, an open "e" (as in English "bed") is read as "a" with the japanese profile and as "e" with the european one. The japanese thresholds are those of the original, tuned for Japanese vowels.
 Not tested on recordings of real people, whose voices are rougher: expect gaps and some mix-ups, and judge by looking at the mouth.
 
 ## Chain physics (0.14.0)

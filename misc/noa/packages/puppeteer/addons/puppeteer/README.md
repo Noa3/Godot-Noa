@@ -141,7 +141,7 @@ $Speaker.speak(preload("res://voice/hello.wav"), "res://voice/hello.vowels.json"
   sound starts, so smoothing adds no delay, and the mouth runs 20 ms ahead of the sound (`lead`).
   `PuppeteerLipTrack` is the same without the node (`from_file`, `from_stream`, `sample(t)`), for your own playback.
   **No vowel file?** Set `detect_vowels` on the speaker: the vowels are then found in the sound itself (approximate, on a worker thread,
-  the mouth follows the loudness until it is ready). For a sound you play often, write the file once:
+  the mouth follows the loudness until it is ready; `vowel_profile` "european" also finds the open "e" of German and English). For a sound you play often, write the file once:
   `godot --headless --path <project> -s res://addons/puppeteer/editor/puppet_cli.gd -- vowels voice.wav` makes `voice.vowels.json`.
 - **Cues.** `[{"t": 0.0, "expression": "smile"}, {"t": 1.2, "motion": "nod"}, {"t": 2.5, "expression": "neutral"}]`: expressions
   and motions at points in time. A cue with a name the figure does not have is dropped with a warning (signal `warning`), the

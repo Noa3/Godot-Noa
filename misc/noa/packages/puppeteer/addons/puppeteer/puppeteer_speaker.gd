@@ -42,6 +42,9 @@ signal warning(text: String)
 ## sound in seconds), then takes the shapes of the vowels. For a sound you play often, make the vowel file once instead
 ## ([code]puppet_cli.gd vowels[/code]) and keep it beside the sound.
 @export var detect_vowels := false
+## The language group the vowels are tuned for: "japanese" (the original; its "e" is close-mid) or "european" (also finds the open "e"
+## of German, English or French, as in "bed" or "Bett"). Only used with [member detect_vowels].
+@export_enum("japanese", "european") var vowel_profile := "japanese"
 ## The mouth runs this many seconds ahead of the sound.
 @export_range(0.0, 0.2, 0.001) var lead := 0.02
 ## Width of the smoothing window in seconds.
@@ -132,8 +135,9 @@ func _start_vowel_task(sound: AudioStream) -> void:
 	_vowel_cancel = false
 	_vowel_result = {}
 	var rate := float((sound as AudioStreamWAV).mix_rate)
+	var profile := vowel_profile
 	_vowel_task = WorkerThreadPool.add_task(func() -> void:
-		_vowel_result = PuppeteerVowelDetector.analyze_pcm(pcm, rate, {"progress": func(_p: float) -> bool: return _vowel_cancel}))
+		_vowel_result = PuppeteerVowelDetector.analyze_pcm(pcm, rate, {"profile": profile, "progress": func(_p: float) -> bool: return _vowel_cancel}))
 
 
 func _cancel_vowel_task() -> void:

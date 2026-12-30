@@ -32,9 +32,10 @@ const HELP := """Puppeteer command line (godot --headless --path <project> -s re
                                            draws the figure into a picture; every --pose or --motion adds one tile next to the others;
                                            --physics plays the motion frame by frame so hair, skirts and springs swing;
                                            --focus face (or a rectangle in figure units) draws a close-up, for judging eyes, mouth and nose
-  vowels <sound.wav> [out.json] [--fps 50]
+  vowels <sound.wav> [out.json] [--fps 50] [--profile japanese|european]
                                            finds the vowels (a i u e o) in a voice and writes a vowel file for the speaker
-                                           (default: beside the sound, name.vowels.json); approximate, about 10 ms of work per frame
+                                           (default: beside the sound, name.vowels.json); approximate, about 10 ms of work per frame;
+                                           "european" also finds the open e of German and English (as in "bed")
 """
 
 const _ALLOWED := ["add_", "set_", "remove_", "capture_", "apply_presets", "update_from_psd"]
@@ -172,7 +173,7 @@ func _validate(args: PackedStringArray) -> int:
 
 
 func _vowels(args: PackedStringArray) -> int:
-	var pos := _positional(args, ["--fps"])
+	var pos := _positional(args, ["--fps", "--profile"])
 	if pos.is_empty() or pos.size() > 2:
 		return _wrong("vowels needs a WAV file and, if you like, the file to write")
 	var bytes := FileAccess.get_file_as_bytes(pos[0])
@@ -188,6 +189,10 @@ func _vowels(args: PackedStringArray) -> int:
 	var options := {}
 	if _flag(args, "--fps") != "":
 		options["fps"] = float(_flag(args, "--fps"))
+	if _flag(args, "--profile") != "":
+		if not [PuppeteerVowelDetector.JAPANESE, PuppeteerVowelDetector.EUROPEAN].has(_flag(args, "--profile")):
+			return _wrong("--profile is japanese or european")
+		options["profile"] = _flag(args, "--profile")
 	var timeline := PuppeteerVowelDetector.analyze_pcm(pcm, float(stream.mix_rate), options)
 	var out := pos[1] if pos.size() == 2 else pos[0].get_basename() + ".vowels.json"
 	var file := FileAccess.open(out, FileAccess.WRITE)

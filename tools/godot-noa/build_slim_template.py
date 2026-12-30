@@ -99,6 +99,7 @@ def write_manifest(zip_path, profile, args, drop_parts, fallback_text):
         "platform": "web",
         "target": args.target,
         "engine_version": f"{version['major']}.{version['minor']}.{version['status']}",
+        "webgpu": False,  # Slim templates are built for the WebGL renderer only.
         "threads": bool(args.web_threads),
         "extensions": bool(args.web_extensions),
         "scan_complete": data.get("scan_complete", True),

@@ -127,6 +127,7 @@ Dictionary GodotNoaSlimManifest::make(const Dictionary &p_profile, const Diction
 	m["target"] = p_debug ? "template_debug" : "template_release";
 	m["engine_version"] = get_engine_version();
 	m["engine_hash"] = String(GODOT_VERSION_HASH);
+	m["webgpu"] = false; // Slim templates are built for the WebGL renderer only.
 	m["threads"] = p_threads;
 	m["extensions"] = p_extensions;
 	m["scan_complete"] = p_profile.get("scan_complete", true);
@@ -469,7 +470,7 @@ static String _join_limited(const Vector<String> &p_items, int p_limit = 12) {
 	return out;
 }
 
-String GodotNoaSlimManifest::check_project(const Dictionary &p_manifest, bool p_threads, bool p_extensions) {
+String GodotNoaSlimManifest::check_project(const Dictionary &p_manifest, bool p_threads, bool p_extensions, bool p_webgpu) {
 	if (int(p_manifest.get("format", 0)) != FORMAT) {
 		return TTR("The slim template has a manifest in a format that this editor does not know. Build the template again with this version, or use the Full template.");
 	}
@@ -479,6 +480,9 @@ String GodotNoaSlimManifest::check_project(const Dictionary &p_manifest, bool p_
 	const String built = p_manifest.get("engine_version", "");
 	if (built != get_engine_version()) {
 		return vformat(TTR("The slim template was built from engine version %s, this editor is %s. Build it again, or use the Full template."), built, get_engine_version());
+	}
+	if (bool(p_manifest.get("webgpu", false)) != p_webgpu) {
+		return p_webgpu ? TTR("The project renders with WebGPU, but the slim template was built for WebGL. Use the full WebGPU template.") : TTR("The slim template was built for WebGPU, but the project renders with WebGL.");
 	}
 	if (bool(p_manifest.get("threads", false)) != p_threads) {
 		return p_threads ? TTR("The preset asks for Thread Support, but the slim template was built without it.") : TTR("The slim template was built with Thread Support, but the preset has it turned off.");

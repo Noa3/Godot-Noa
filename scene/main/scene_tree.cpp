@@ -48,6 +48,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "scene/audio/audio_stream_player.h"
 #include "scene/debugger/scene_debugger.h"
 #include "scene/gui/control.h"
+#include "scene/main/canvas_item.h"
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/node.h"
 #include "scene/main/viewport.h"
@@ -755,6 +756,7 @@ bool SceneTree::process(double p_time) {
 
 	// This should happen last because any processing that deletes something beforehand might expect the object to be removed in the same frame.
 	_flush_delete_queue();
+	_process_gradual_free();
 
 	_flush_accessibility_changes();
 
@@ -885,6 +887,7 @@ void SceneTree::process_tweens(double p_delta, bool p_physics) {
 
 void SceneTree::finalize() {
 	_flush_delete_queue();
+	_process_gradual_free(true);
 
 	_flush_ugc();
 
@@ -1782,6 +1785,100 @@ void SceneTree::queue_delete(RequiredParam<Object> p_object) {
 	delete_queue.push_back(object->get_instance_id());
 }
 
+void SceneTree::free_gradually(RequiredParam<Node> p_node, bool p_leave_tree_now) {
+	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "Nodes can only be freed gradually from the main thread.");
+	EXTRACT_PARAM_OR_FAIL(node, p_node);
+	ERR_FAIL_COND_MSG(node == root, "The root node can't be freed gradually.");
+	ERR_FAIL_COND_MSG(gradual_free_queue.find(node->get_instance_id()) != nullptr, "The node is already being freed gradually.");
+
+	// Leaving the tree happens now, exactly as with `queue_free()`, so signals, `_exit_tree()` and
+	// groups behave as usual. Only taking the detached nodes apart is spread over frames.
+	if (p_leave_tree_now || !node->is_inside_tree()) {
+		Node *parent = node->get_parent();
+		if (parent) {
+			parent->remove_child(node);
+		}
+	} else {
+		// Stay in the tree and leave it node by node. Until then the subtree must not react to anything:
+		// no processing or input (this also removes physics bodies from the space, see `Node.process_mode`)
+		// and nothing is drawn.
+		node->set_process_mode(Node::PROCESS_MODE_DISABLED);
+		if (CanvasItem *ci = Object::cast_to<CanvasItem>(node)) {
+			ci->set_visible(false);
+		}
+#ifndef _3D_DISABLED
+		if (Node3D *n3 = Object::cast_to<Node3D>(node)) {
+			n3->set_visible(false);
+		}
+#endif
+	}
+	node->_is_queued_for_deletion = true;
+	gradual_free_queue.push_back(node->get_instance_id());
+}
+
+int SceneTree::get_gradual_free_pending_count() const {
+	return gradual_free_queue.size();
+}
+
+void SceneTree::flush_gradual_free() {
+	_process_gradual_free(true);
+}
+
+void SceneTree::set_gradual_free_budget_ms(double p_ms) {
+	gradual_free_budget_ms = MAX(p_ms, 0.0);
+}
+
+double SceneTree::get_gradual_free_budget_ms() const {
+	return gradual_free_budget_ms;
+}
+
+void SceneTree::_process_gradual_free(bool p_all) {
+	if (gradual_free_queue.is_empty()) {
+		return;
+	}
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	const uint64_t budget_us = (uint64_t)(gradual_free_budget_ms * 1000.0);
+	uint32_t freed = 0;
+
+	while (!gradual_free_queue.is_empty()) {
+		Node *top = ObjectDB::get_instance<Node>(gradual_free_queue.front()->get());
+		if (!top) {
+			// Freed from a script in the meantime.
+			gradual_free_queue.pop_front();
+			gradual_free_cursor = ObjectID();
+			continue;
+		}
+		Node *cur = ObjectDB::get_instance<Node>(gradual_free_cursor);
+		if (!cur) {
+			cur = top;
+		}
+		// Go down to a leaf (last child first, the order in which `free()` removes children).
+		while (cur->get_child_count() > 0) {
+			cur = cur->get_child(cur->get_child_count() - 1);
+		}
+		Node *parent = cur->get_parent();
+		if (cur == top) {
+			gradual_free_queue.pop_front();
+			gradual_free_cursor = ObjectID();
+			memdelete(cur);
+			parent = nullptr;
+		} else {
+			parent->remove_child(cur);
+			gradual_free_cursor = parent->get_instance_id();
+			memdelete(cur);
+		}
+		freed++;
+
+		if (!p_all && (freed & 15) == 0 && OS::get_singleton()->get_ticks_usec() - start >= budget_us) {
+			break;
+		}
+	}
+	if (gradual_free_queue.is_empty()) {
+		gradual_free_cursor = ObjectID();
+		emit_signal(SNAME("gradual_free_finished"));
+	}
+}
+
 int SceneTree::get_node_count() const {
 	return nodes_in_tree_count;
 }
@@ -1814,7 +1911,13 @@ void SceneTree::_flush_scene_change() {
 	if (prev_scene_id.is_valid()) {
 		// Might have already been freed externally.
 		Node *prev_scene = ObjectDB::get_instance<Node>(prev_scene_id);
-		memdelete(prev_scene);
+		if (prev_scene && gradual_scene_free) {
+			// Already out of the tree (see `change_scene_to_node()`); only the taking apart is spread.
+			prev_scene->_is_queued_for_deletion = true;
+			gradual_free_queue.push_back(prev_scene_id);
+		} else {
+			memdelete(prev_scene);
+		}
 		prev_scene_id = ObjectID();
 	}
 
@@ -2073,6 +2176,11 @@ void SceneTree::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_physics_interpolation_enabled"), &SceneTree::is_physics_interpolation_enabled);
 
 	ClassDB::bind_method(D_METHOD("queue_delete", "obj"), &SceneTree::queue_delete);
+	ClassDB::bind_method(D_METHOD("free_gradually", "node", "leave_tree_now"), &SceneTree::free_gradually, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("get_gradual_free_pending_count"), &SceneTree::get_gradual_free_pending_count);
+	ClassDB::bind_method(D_METHOD("flush_gradual_free"), &SceneTree::flush_gradual_free);
+	ClassDB::bind_method(D_METHOD("set_gradual_free_budget_ms", "milliseconds"), &SceneTree::set_gradual_free_budget_ms);
+	ClassDB::bind_method(D_METHOD("get_gradual_free_budget_ms"), &SceneTree::get_gradual_free_budget_ms);
 
 	MethodInfo mi;
 	mi.name = "call_group_flags";
@@ -2120,6 +2228,7 @@ void SceneTree::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "debug_paths_hint"), "set_debug_paths_hint", "is_debugging_paths_hint");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "debug_navigation_hint"), "set_debug_navigation_hint", "is_debugging_navigation_hint");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "paused"), "set_pause", "is_paused");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "gradual_free_budget_ms", PROPERTY_HINT_RANGE, "0.1,50,0.1,or_greater,suffix:ms", PROPERTY_USAGE_NONE), "set_gradual_free_budget_ms", "get_gradual_free_budget_ms");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "edited_scene_root", PROPERTY_HINT_RESOURCE_TYPE, Node::get_class_static(), PROPERTY_USAGE_NONE), "set_edited_scene_root", "get_edited_scene_root");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "current_scene", PROPERTY_HINT_RESOURCE_TYPE, Node::get_class_static(), PROPERTY_USAGE_NONE), "set_current_scene", "get_current_scene");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "root", PROPERTY_HINT_RESOURCE_TYPE, Node::get_class_static(), PROPERTY_USAGE_NONE), "", "get_root");
@@ -2128,6 +2237,7 @@ void SceneTree::_bind_methods() {
 
 	ADD_SIGNAL(MethodInfo("tree_changed"));
 	ADD_SIGNAL(MethodInfo("scene_changed"));
+	ADD_SIGNAL(MethodInfo("gradual_free_finished"));
 	ADD_SIGNAL(MethodInfo("tree_process_mode_changed")); //editor only signal, but due to API hash it can't be removed in run-time
 	ADD_SIGNAL(MethodInfo("node_added", PropertyInfo(Variant::OBJECT, "node", PROPERTY_HINT_RESOURCE_TYPE, Node::get_class_static())));
 	ADD_SIGNAL(MethodInfo("node_removed", PropertyInfo(Variant::OBJECT, "node", PROPERTY_HINT_RESOURCE_TYPE, Node::get_class_static())));
@@ -2200,6 +2310,8 @@ SceneTree::SceneTree() {
 	if (singleton == nullptr) {
 		singleton = this;
 	}
+	gradual_free_budget_ms = GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "godot_noa/memory/gradual_free_budget_ms", PROPERTY_HINT_RANGE, "0.1,50,0.1,or_greater,suffix:ms"), 2.0);
+	gradual_scene_free = GLOBAL_DEF("godot_noa/memory/gradual_free_on_scene_change", false);
 	debug_collisions_color = GLOBAL_DEF("debug/shapes/collision/shape_color", Color(0.0, 0.6, 0.7, 0.42));
 	debug_collision_contact_color = GLOBAL_DEF("debug/shapes/collision/contact_color", Color(1.0, 0.2, 0.1, 0.8));
 	debug_paths_color = GLOBAL_DEF("debug/shapes/paths/geometry_color", Color(0.1, 1.0, 0.7, 0.4));

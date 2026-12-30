@@ -18,4 +18,4 @@ Size by file type:
 - Content packs (extra packs) and ZIP exports are not covered by this log message. The Build Size Inspector
   (`BUILD_INSPECTOR.md`) reads every kind of finished build and lists all files, with sources, users and advice.
 
-This is Godot-Noa's counterpart of Unity's build report (see `STRIP_VS_UNITY.md`).
+This is GodotN's counterpart of Unity's build report (see `STRIP_VS_UNITY.md`).

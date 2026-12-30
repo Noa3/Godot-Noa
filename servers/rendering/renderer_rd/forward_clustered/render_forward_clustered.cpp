@@ -1054,7 +1054,7 @@ void RenderForwardClustered::_fill_instance_data(RenderListType p_render_list, i
 	}
 
 	if (p_update_buffer && element_total > 0u) {
-		RenderingDevice::get_singleton()->buffer_flush(scene_state.instance_buffer[p_render_list]._get(0u));
+		RenderingDevice::get_singleton()->buffer_flush(scene_state.instance_buffer[p_render_list]._get(0u), (p_offset + element_total) * sizeof(SceneState::InstanceData));
 	}
 }
 
@@ -2088,7 +2088,7 @@ void RenderForwardClustered::_render_3d_upscaling(const RenderDataRD *p_render_d
 		for (uint32_t v = 0; v < rb->get_view_count(); v++) {
 			real_t fov = p_render_data->scene_data->cam_projection.get_fov();
 			real_t aspect = p_render_data->scene_data->cam_projection.get_aspect();
-			real_t fovy = p_render_data->scene_data->cam_projection.get_fovy(fov, aspect);
+			real_t fovy = p_render_data->scene_data->cam_projection.get_fovy(fov, 1.0 / aspect);
 			Vector2 jitter = p_render_data->scene_data->taa_jitter * Vector2(rb->get_internal_size()) * 0.5f;
 			RendererRD::DLSSContext::Parameters params;
 			params.context = rb_data->get_dlss_context();
@@ -2295,6 +2295,35 @@ void RenderForwardClustered::_render_3d_upscaling(const RenderDataRD *p_render_d
 	}
 }
 
+void RenderForwardClustered::_age_out_motion_vectors(const RenderDataRD *p_render_data) {
+	if (!p_render_data) {
+		return;
+	}
+	const uint64_t frame = RSG::rasterizer->get_frame_number();
+
+	// Process RT-only instances
+	if (p_render_data->rt_instances) {
+		for (uint32_t i = 0; i < (uint32_t)p_render_data->rt_instances->size(); i++) {
+			GeometryInstanceForwardClustered *inst =
+					static_cast<GeometryInstanceForwardClustered *>((*p_render_data->rt_instances)[i]);
+			if (inst) {
+				inst->age_out_motion(frame);
+			}
+		}
+	}
+
+	// Process raster instances
+	if (p_render_data->instances) {
+		for (uint32_t i = 0; i < (uint32_t)p_render_data->instances->size(); i++) {
+			GeometryInstanceForwardClustered *inst =
+					static_cast<GeometryInstanceForwardClustered *>((*p_render_data->instances)[i]);
+			if (inst) {
+				inst->age_out_motion(frame);
+			}
+		}
+	}
+}
+
 void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Color &p_default_bg_color) {
 	scene_state.used_uniform_buffer_count = 0;
 
@@ -2304,6 +2333,11 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 	Ref<RenderSceneBuffersRD> rb = p_render_data->render_buffers;
 	ERR_FAIL_COND(rb.is_null());
+
+	// Must run before _fill_render_list(). Builds with ray tracing compiled in age the instances
+	// earlier in RenderForwardClusteredPT, then this is a no-op (last_aged_frame).
+	_age_out_motion_vectors(p_render_data);
+
 	Ref<RenderBufferDataForwardClustered> rb_data;
 	if (rb->has_custom_data(RB_SCOPE_FORWARD_CLUSTERED)) {
 		// Our forward clustered custom data buffer will only be available when we're rendering our normal view.
@@ -2444,9 +2478,6 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 		reverse_cull = true; // for some reason our views are inverted
 		samplers = RendererRD::MaterialStorage::get_singleton()->samplers_rd_get_default();
-
-		// Indicate pipelines for reflection probes are required.
-		global_pipeline_data_required.use_reflection_probes = true;
 	} else {
 		screen_size = rb->get_internal_size();
 
@@ -3437,7 +3468,7 @@ void RenderForwardClustered::_render_shadow_append(RID p_framebuffer, const Page
 void RenderForwardClustered::_render_shadow_process() {
 	RenderingDevice *rd = RenderingDevice::get_singleton();
 	if (scene_state.instance_buffer[RENDER_LIST_SECONDARY].get_size(0u) > 0u) {
-		rd->buffer_flush(scene_state.instance_buffer[RENDER_LIST_SECONDARY]._get(0u));
+		rd->buffer_flush(scene_state.instance_buffer[RENDER_LIST_SECONDARY]._get(0u), render_list[RENDER_LIST_SECONDARY].elements.size() * sizeof(SceneState::InstanceData));
 	}
 
 	//render shadows one after the other, so this can be done un-barriered and the driver can optimize (as well as allow us to run compute at the same time)
@@ -4620,7 +4651,7 @@ void RenderForwardClustered::sub_surface_scattering_set_scale(float p_scale, flo
 
 RenderForwardClustered *RenderForwardClustered::singleton = nullptr;
 
-void RenderForwardClustered::sdfgi_update(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, const Vector3 &p_world_position) {
+void RenderForwardClustered::sdfgi_update(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, const Vector3 &p_world_position, RID p_viewport) {
 	Ref<RenderSceneBuffersRD> rb = p_render_buffers;
 	ERR_FAIL_COND(rb.is_null());
 	Ref<RendererRD::GI::SDFGI> sdfgi;
@@ -4628,8 +4659,9 @@ void RenderForwardClustered::sdfgi_update(const Ref<RenderSceneBuffers> &p_rende
 		sdfgi = rb->get_custom_data(RB_SCOPE_SDFGI);
 	}
 
-	// SDFGI is incompatible with raytracing -- disable entirely when RT is active.
-	bool rt_active = p_environment.is_valid() && (environment_get_pathtracing_enabled(p_environment) || RS::get_singleton()->get_effective_raytracing_mode() != RSE::RAYTRACING_MODE_OFF);
+	// SDFGI is incompatible with raytracing -- disable it only for views that are really ray traced.
+	// This is the same test the renderer uses to decide whether to trace (mode, viewport setting, hardware support).
+	bool rt_active = pathtracing_is_used(p_environment, p_viewport);
 	bool needs_sdfgi = !rt_active && p_environment.is_valid() && environment_get_sdfgi_enabled(p_environment);
 	bool needs_reset = sdfgi.is_valid() ? sdfgi->version != gi.sdfgi_current_version : false;
 
@@ -4745,6 +4777,7 @@ void RenderForwardClustered::_update_global_pipeline_data_requirements_from_ligh
 	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
 	global_pipeline_data_required.use_shadow_cubemaps = light_storage->get_shadow_cubemaps_used();
 	global_pipeline_data_required.use_shadow_dual_paraboloid = light_storage->get_shadow_dual_paraboloid_used();
+	global_pipeline_data_required.use_reflection_probes = light_storage->get_reflection_probes_used();
 }
 
 void RenderForwardClustered::_geometry_instance_add_surface_with_material(GeometryInstanceForwardClustered *ginstance, uint32_t p_surface, SceneShaderForwardClustered::MaterialData *p_material, uint32_t p_material_id, uint32_t p_shader_id, RID p_mesh) {

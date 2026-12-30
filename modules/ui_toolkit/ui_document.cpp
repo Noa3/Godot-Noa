@@ -292,6 +292,7 @@ void UIDocument::_do_rebuild() {
 	StyleEngine::restyle(root);
 	_update_scale();
 	UITK::Binding::update(root);
+	emit_signal(SNAME("rebuilt"));
 }
 
 void UIDocument::set_data_source(const Variant &p_source) {
@@ -454,6 +455,8 @@ void UIDocument::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_navigation_focus", "enable"), &UIDocument::set_navigation_focus);
 	ClassDB::bind_method(D_METHOD("get_navigation_focus"), &UIDocument::get_navigation_focus);
 	ClassDB::bind_method(D_METHOD("focus_first"), &UIDocument::focus_first);
+
+	ADD_SIGNAL(MethodInfo("rebuilt"));
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "visual_tree_asset", PROPERTY_HINT_RESOURCE_TYPE, "VisualTreeAsset"), "set_visual_tree_asset", "get_visual_tree_asset");
 	ADD_PROPERTY(PropertyInfo(Variant::NIL, "data_source", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE | PROPERTY_USAGE_NIL_IS_VARIANT), "set_data_source", "get_data_source");

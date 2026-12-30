@@ -256,6 +256,62 @@ TEST_CASE("[SceneTree][InputManager] mouse buttons, movement and wheel") {
 	manager._end_frame(0.016);
 }
 
+TEST_CASE("[SceneTree][InputManager] stays idle until the first use") {
+	InputManager manager;
+	CHECK_FALSE(manager._is_active());
+	// Looking at the axis definitions is not use.
+	CHECK(manager.has_axis("Horizontal"));
+	CHECK(manager.get_axis_names().size() > 0);
+	CHECK(manager.get_axes().size() > 0);
+	manager.reset_axes();
+	CHECK(manager.is_any_key_pressed() == Input::get_singleton()->is_anything_pressed());
+	CHECK_FALSE(manager._is_active());
+
+	// The first query starts it, whichever kind it is.
+	CHECK(manager.get_axis("Horizontal") == doctest::Approx(0.0));
+	CHECK(manager._is_active());
+
+	InputManager by_button;
+	by_button.get_button_down("Jump");
+	CHECK(by_button._is_active());
+
+	InputManager by_key;
+	by_key.get_key(Key::SPACE);
+	CHECK(by_key._is_active());
+
+	InputManager by_mouse;
+	by_mouse.get_mouse_delta();
+	CHECK(by_mouse._is_active());
+
+	// So does defining axes.
+	InputManager by_definition;
+	by_definition.set_axes(Array());
+	CHECK(by_definition._is_active());
+}
+
+TEST_CASE("[SceneTree][InputManager] the first query after the start sees the held keys and the new events") {
+	InputManager manager;
+	manager.set_axes(InputManager::get_default_axes());
+	// Frames pass before anyone asks; the manager does not see them.
+	manager._end_frame(0.016);
+	manager._end_frame(0.016);
+	// Held state is polled, so it is right on the first call.
+	Input::get_singleton()->parse_input_event(make_key(Key::D, true));
+	Input::get_singleton()->flush_buffered_events();
+	CHECK(manager.get_key(Key::D));
+	CHECK(manager.get_axis_raw("Horizontal") == doctest::Approx(1.0));
+	// The press was not recorded (no events reached the manager), so there is no edge for it.
+	CHECK_FALSE(manager.get_key_down(Key::D));
+	// An event that reaches the manager after the start has its edge as usual.
+	send(manager, make_key(Key::D, false));
+	manager._end_frame(0.016);
+	send(manager, make_key(Key::D, true));
+	CHECK(manager.get_key_down(Key::D));
+	manager._end_frame(0.016);
+	send(manager, make_key(Key::D, false));
+	manager._end_frame(0.016);
+}
+
 TEST_CASE("[SceneTree][InputManager] unknown names fall back to Godot actions") {
 	InputManager manager;
 	manager.set_axes(Array());

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Compiling the scripts of an imported Unity project asks first in the editor; these headless tests allow it.
+export GODOTN_UNITY_BUILD=1
 # Imports a Unity folder like a user does (no manual script): the mono editor copies it, creates the Godot project and
 # on the first import compiles the C# scripts in the background (headless: blocking), then the project is started.
 # Usage: run.sh [--platformer | --3d | UNITY_PROJECT_DIR NAME [res://scene.unity]]

@@ -78,7 +78,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "path", "string" }, Vector<String>{ "path" });
 	add_schema("editor_get_settings", "Inspects current user-level settings configurations applied in EditorSettings directly.",
 			Vector<String>{ "setting", "string" }, Vector<String>{ "setting" });
-	add_schema("editor_set_settings", "Manipulates current user-level Editor configurations dynamically applying layout changes instantly.",
+	add_schema("editor_set_settings", "Manipulates current user-level Editor configurations dynamically applying layout changes instantly. Refuses the MCP and remote control access keys (blazium/justamcp/allow_*, bind_*, oauth_*, tokens; blazium/remote_control/*).",
 			Vector<String>{ "setting", "string", "value", "any" }, Vector<String>{ "setting", "value" });
 	add_schema("editor_clear_output", "Clears the editor output panel through the native command palette.",
 			Vector<String>{}, Vector<String>{});
@@ -466,7 +466,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "query", "string", "path", "string", "max_results", "number", "regex", "boolean", "file_type", "string" }, Vector<String>{ "query" }, "forbidden", "worker");
 	add_schema("run_project_script", "Runs one EditorScript file of the project (a @tool script that extends EditorScript, res:// .gd or .cs) in the editor, like File > Run. Does not need allow_eval, but is off unless the project setting blazium/justamcp/allow_run_project_script is true. Only files inside the project are accepted. Script output goes to the editor log; runtime errors in the script are not returned.",
 			Vector<String>{ "path", "string" }, Vector<String>{ "path" });
-	add_schema("set_project_setting", "Sets a specific global setting in the project settings file (project.blazium or project.godot).",
+	add_schema("set_project_setting", "Sets a specific global setting in the project settings file (project.blazium or project.godot). Refuses the MCP and remote control access keys (blazium/justamcp/allow_*, bind_*, oauth_*, tokens; blazium/remote_control/*).",
 			Vector<String>{ "key", "string", "value", "string" }, Vector<String>{ "key", "value" });
 	add_schema("uid_to_project_path", "Resolves a resource UID (uid://) to a sandboxed res:// or user:// path.",
 			Vector<String>{ "uid", "string" }, Vector<String>{ "uid" }, "forbidden", "worker");

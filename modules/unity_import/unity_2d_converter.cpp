@@ -28,15 +28,16 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#pragma once
 #include "unity_2d_converter.h"
 
 #include "unity_animation_converter.h"
 #include "unity_import_report.h"
+#include "unity_meta_settings.h"
 #include "unity_package_scripts.h"
 #include "unity_project.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
@@ -57,6 +58,7 @@
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/3d/physics/collision_object_3d.h"
 #include "scene/3d/physics/collision_shape_3d.h"
+#include "scene/gui/color_rect.h"
 #include "scene/gui/control.h"
 #include "scene/gui/nine_patch_rect.h"
 #include "scene/main/canvas_item.h"
@@ -76,7 +78,7 @@ static const char *STASH_META = "_unity_2d";
 
 bool Unity2DConverter::is_2d_component(const UnityYAML::Document &p_component) {
 	const String &t = p_component.type_name;
-	return t == "Animator" || t == "SpriteRenderer" || t == "Tilemap" || t == "TilemapRenderer" || t == "TilemapCollider2D" || t == "Grid" || UnityPhysicsConverter::is_joint_2d(t) || UnityPhysicsConverter::is_handled_2d_class(p_component.class_id);
+	return t == "Animator" || t == "SortingGroup" || t == "SpriteRenderer" || t == "Tilemap" || t == "TilemapRenderer" || t == "TilemapCollider2D" || t == "Grid" || UnityPhysicsConverter::is_joint_2d(t) || UnityPhysicsConverter::is_handled_2d_class(p_component.class_id);
 }
 
 void Unity2DConverter::stash(Node3D *p_node, const UnityYAML::Document &p_component, int p_layer) {
@@ -96,7 +98,8 @@ bool Unity2DConverter::has_2d(const Node *p_root) {
 		// An Animator alone does not make a scene 2D.
 		Array list = p_root->get_meta(STASH_META);
 		for (int i = 0; i < list.size(); i++) {
-			if (String(Dictionary(list[i]).get("type_name", "")) != "Animator") {
+			const String type_name = Dictionary(list[i]).get("type_name", "");
+			if (type_name != "Animator" && type_name != "SortingGroup") {
 				return true;
 			}
 		}
@@ -218,6 +221,22 @@ Unity2DConverter::SpriteInfo Unity2DConverter::resolve_sprite(const Variant &p_s
 	if (info.pixels_per_unit <= 0) {
 		info.pixels_per_unit = 100.0;
 	}
+	// Maximum Texture Size shrinks the image, Unity's rects, borders and pixels per unit stay in the pixels of the source image:
+	// everything is scaled by the ratio between the texture and its source.
+	Vector2i src_size = tex_size;
+	Vector2 sc(1, 1);
+	{
+		const int64_t limit = UnityMetaSettings::effective_max_texture_size(importer);
+		if (limit > 0 && MAX(tex_size.x, tex_size.y) <= limit) {
+			const Vector2i s = UnityMetaSettings::source_image_size(info.texture_path);
+			if (s.x > tex_size.x || s.y > tex_size.y) {
+				src_size = s;
+				sc = Vector2(tex_size.x / (real_t)s.x, tex_size.y / (real_t)s.y);
+				info.pixels_per_unit *= sc.x;
+				UnityImportReport::count("texture:sprite sheet shrunk by Maximum Texture Size " + itos(limit) + " (rects scaled): " + info.texture_path.get_file() + " " + itos(s.x) + "x" + itos(s.y) + " -> " + itos(tex_size.x) + "x" + itos(tex_size.y));
+			}
+		}
+	}
 	info.rect = Rect2i(Vector2i(), tex_size);
 	info.found = true;
 
@@ -242,12 +261,18 @@ Unity2DConverter::SpriteInfo Unity2DConverter::resolve_sprite(const Variant &p_s
 			matched = true;
 			info.name = s.get("name", "");
 			Dictionary r = s.get("rect", Dictionary());
-			const int x = (int)UnityYAML::to_int(r.get("x", 0));
-			const int y = (int)UnityYAML::to_int(r.get("y", 0));
-			const int w = (int)UnityYAML::to_int(r.get("width", tex_size.x));
-			const int h = (int)UnityYAML::to_int(r.get("height", tex_size.y));
+			// Rects are floats in Unity (sheets sliced by hand or by a scale have fractional edges): round outwards to whole pixels so
+			// the edge pixels are not cut off.
+			const double fx = UnityYAML::to_float(r.get("x", 0.0), 0.0) * sc.x;
+			const double fy = UnityYAML::to_float(r.get("y", 0.0), 0.0) * sc.y;
+			const double fw = UnityYAML::to_float(r.get("width", src_size.x), src_size.x) * sc.x;
+			const double fh = UnityYAML::to_float(r.get("height", src_size.y), src_size.y) * sc.y;
 			// Unity's rect origin is bottom-left.
-			info.rect = Rect2i(x, tex_size.y - (y + h), w, h);
+			const int left = (int)Math::floor(fx + 1e-4);
+			const int top = (int)Math::floor(tex_size.y - (fy + fh) + 1e-4);
+			const int right = (int)Math::ceil(fx + fw - 1e-4);
+			const int bottom = (int)Math::ceil(tex_size.y - fy - 1e-4);
+			info.rect = Rect2i(left, top, MAX(1, right - left), MAX(1, bottom - top)).intersection(Rect2i(Vector2i(), tex_size));
 			const int alignment = (int)UnityYAML::to_int(s.get("alignment", 0));
 			info.pivot = alignment == 9 ? UnityYAML::to_vector2(s.get("pivot", Variant()), Vector2(0.5, 0.5)) : Vector2(0.5, 0.5);
 			if (alignment != 9) {
@@ -255,7 +280,7 @@ Unity2DConverter::SpriteInfo Unity2DConverter::resolve_sprite(const Variant &p_s
 				info.pivot = ALIGN[CLAMP(alignment, 0, 8)];
 			}
 			Dictionary b = s.get("border", Dictionary());
-			info.border = Vector4i((int)UnityYAML::to_int(b.get("x", 0)), (int)UnityYAML::to_int(b.get("y", 0)), (int)UnityYAML::to_int(b.get("z", 0)), (int)UnityYAML::to_int(b.get("w", 0)));
+			info.border = Vector4i((int)Math::round(UnityYAML::to_float(b.get("x", 0)) * sc.x), (int)Math::round(UnityYAML::to_float(b.get("y", 0)) * sc.y), (int)Math::round(UnityYAML::to_float(b.get("z", 0)) * sc.x), (int)Math::round(UnityYAML::to_float(b.get("w", 0)) * sc.y));
 		}
 		if (!matched && p_host) {
 			p_host->warn("Sprite " + itos(file_id) + " was not found in the sprite sheet of " + info.texture_path.get_file() + "; the whole texture is used.");
@@ -270,7 +295,7 @@ Unity2DConverter::SpriteInfo Unity2DConverter::resolve_sprite(const Variant &p_s
 		}
 		Dictionary b = importer.get("spriteBorder", Dictionary());
 		if (!b.is_empty()) {
-			info.border = Vector4i((int)UnityYAML::to_int(b.get("x", 0)), (int)UnityYAML::to_int(b.get("y", 0)), (int)UnityYAML::to_int(b.get("z", 0)), (int)UnityYAML::to_int(b.get("w", 0)));
+			info.border = Vector4i((int)Math::round(UnityYAML::to_float(b.get("x", 0)) * sc.x), (int)Math::round(UnityYAML::to_float(b.get("y", 0)) * sc.y), (int)Math::round(UnityYAML::to_float(b.get("z", 0)) * sc.x), (int)Math::round(UnityYAML::to_float(b.get("w", 0)) * sc.y));
 		}
 	}
 	return info;
@@ -293,7 +318,16 @@ struct Ctx {
 	bool has_global_light = false;
 	int point_lights = 0;
 	bool has_camera = false;
+	// The scene's own view: the base camera with the lowest depth gives the background (clear flags Skybox or Solid Color).
+	bool has_background = false;
+	float background_depth = 0.0f;
+	Color background;
 	bool linear_color_space = false;
+	// A Sorting Group on an ancestor: its members sort among themselves by layer, then order (dense ranks, used as relative Z);
+	// against the outside the group is one unit on its own layer and order.
+	bool group_active = false;
+	HashMap<int64_t, int> group_ranks;
+	HashMap<int64_t, int> layer_index; // Sorting layer id to its place in the layer list, back to front.
 	HashMap<int64_t, Node2D *> bodies; // Rigidbody2D component file id to the body node.
 	struct PendingJoint {
 		UnityPhysicsConverter::Joint2DInfo info;
@@ -327,9 +361,45 @@ UnityYAML::Document _doc_from(const Dictionary &p_stash) {
 	return d;
 }
 
+int64_t _sort_key(const Ctx &p_ctx, int64_t p_layer_id, int p_order) {
+	const int *index = p_ctx.layer_index.getptr(p_layer_id & 0xFFFFFFFFLL);
+	return int64_t(index ? *index : 0) * 1000000 + CLAMP(p_order, -499999, 499999);
+}
+
+// The keys of everything that sorts inside a group: the renderers below the node, and nested groups as one member each.
+void _collect_group_keys(const Ctx &p_ctx, const Node *p_node, Vector<int64_t> &r_keys, bool p_is_root) {
+	if (p_node->has_meta(STASH_META)) {
+		Array list = p_node->get_meta(STASH_META);
+		for (int i = 0; i < list.size(); i++) {
+			const Dictionary entry = list[i];
+			const String type = entry.get("type_name", "");
+			const Dictionary data = entry.get("data", Dictionary());
+			if (type == "SortingGroup" && !p_is_root) {
+				r_keys.push_back(_sort_key(p_ctx, UnityYAML::to_int(data.get("m_SortingLayerID", 0)), (int)UnityYAML::to_int(data.get("m_SortingOrder", 0))));
+				return;
+			}
+			if (type == "SpriteRenderer" || type == "TilemapRenderer") {
+				r_keys.push_back(_sort_key(p_ctx, UnityYAML::to_int(data.get("m_SortingLayerID", 0)), (int)UnityYAML::to_int(data.get("m_SortingOrder", 0))));
+			}
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_collect_group_keys(p_ctx, p_node->get_child(i), r_keys, false);
+	}
+}
+
 void _apply_sorting(Ctx &p_ctx, CanvasItem *p_item, const Dictionary &p_renderer) {
-	const int64_t id = UnityYAML::to_int(p_renderer.get("m_SortingLayerID", 0));
 	const int order = (int)UnityYAML::to_int(p_renderer.get("m_SortingOrder", 0));
+	// Scene files store the ID as a signed 32 bit number, the TagManager lists the same value as unsigned.
+	const int64_t id = UnityYAML::to_int(p_renderer.get("m_SortingLayerID", 0)) & 0xFFFFFFFFLL;
+	if (p_ctx.group_active) {
+		// Below a Sorting Group the members only sort among themselves (the group node carries layer and order against the
+		// outside): the rank of their layer and order becomes a Z index relative to the group.
+		if (const int *rank = p_ctx.group_ranks.getptr(_sort_key(p_ctx, id, order))) {
+			p_item->set_z_index(*rank);
+		}
+		return;
+	}
 	const String *name = p_ctx.layers.getptr(id);
 	if (name) {
 		p_item->set_sorting_layer(StringName(*name));
@@ -960,6 +1030,29 @@ Node2D *_make_shadow_caster_2d(Ctx &p_ctx, const UnityYAML::Document &p_doc, con
 	return occ;
 }
 
+Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, const Transform2D &p_parent_bake, int p_depth, Node2D *p_body_ancestor);
+
+// World objects that sit below UI objects (a portrait with its camera below a holder Control) are converted like the rest of
+// the scene: they become 2D nodes in place of the 3D ones.
+static void _convert_world_below_ui(Ctx &p_ctx, Node *p_ui, Vector2 p_grid_cell, int p_depth) {
+	for (int i = 0; i < p_ui->get_child_count(); i++) {
+		Node *child = p_ui->get_child(i);
+		if (Node3D *world = Object::cast_to<Node3D>(child)) {
+			Node2D *c2 = _convert_node(p_ctx, world, p_grid_cell, Transform2D(), p_depth + 1, nullptr);
+			p_ui->remove_child(world);
+			if (c2) {
+				p_ui->add_child(c2, true);
+				p_ui->move_child(c2, i);
+			} else {
+				i--;
+			}
+			memdelete(world);
+			continue;
+		}
+		_convert_world_below_ui(p_ctx, child, p_grid_cell, p_depth);
+	}
+}
+
 Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, const Transform2D &p_parent_bake, int p_depth, Node2D *p_body_ancestor) {
 	if (Object::cast_to<CollisionShape3D>(p_node) || Object::cast_to<Light3D>(p_node) || p_node->is_class("LightmapGI") || p_node->is_class("LightmapProbe")) {
 		UnityImportReport::count(vformat("component:%s in a 2D scene", p_node->get_class()));
@@ -982,6 +1075,7 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	const UnityYAML::Document *tm_renderer = nullptr;
 	const UnityYAML::Document *tm_collider = nullptr;
 	const UnityYAML::Document *animator = nullptr;
+	const UnityYAML::Document *sorting_group = nullptr;
 	bool composite = false;
 	Vector<const UnityYAML::Document *> sprites;
 	Vector<const UnityYAML::Document *> light_docs;
@@ -1010,6 +1104,8 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 			sprites.push_back(d);
 		} else if (d->type_name == "Animator") {
 			animator = d;
+		} else if (d->type_name == "SortingGroup") {
+			sorting_group = d;
 		} else if (const UnityPackageScripts::Entry *known = package_script_of_doc(*d)) {
 			if (String(known->name) == "Light2D") {
 				light_docs.push_back(d);
@@ -1018,6 +1114,33 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 			}
 		}
 	}
+	// RAII: the group applies to this object and everything below it.
+	struct GroupScope {
+		Ctx &ctx;
+		bool saved_active;
+		HashMap<int64_t, int> saved_ranks;
+		GroupScope(Ctx &p_ctx, const UnityYAML::Document *p_group, const Node *p_node) :
+				ctx(p_ctx), saved_active(p_ctx.group_active), saved_ranks(p_ctx.group_ranks) {
+			if (p_group) {
+				Vector<int64_t> keys;
+				_collect_group_keys(ctx, p_node, keys, true);
+				keys.sort();
+				ctx.group_active = true;
+				ctx.group_ranks.clear();
+				int rank = 0;
+				for (int i = 0; i < keys.size(); i++) {
+					if (i > 0 && keys[i] == keys[i - 1]) {
+						continue;
+					}
+					ctx.group_ranks[keys[i]] = rank++;
+				}
+			}
+		}
+		~GroupScope() {
+			ctx.group_active = saved_active;
+			ctx.group_ranks = saved_ranks;
+		}
+	} group_scope(p_ctx, sorting_group, p_node);
 	if (grid) {
 		Vector3 cs = UnityYAML::to_vector3(grid->data.get("m_CellSize", Variant()), Vector3(1, 1, 1));
 		p_grid_cell = Vector2(cs.x, cs.y);
@@ -1053,11 +1176,47 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 		}
 	}
 	if (!go) {
-		if (const Camera3D *cam3 = Object::cast_to<Camera3D>(p_node)) {
-			p_ctx.has_camera = true;
+		if (Object::cast_to<Camera3D>(p_node)) {
+			Dictionary info;
+			if (p_node->has_meta("unity_camera")) {
+				info = p_node->get_meta("unity_camera");
+			}
+			if ((bool)info.get("render_texture", false)) {
+				// Not the view of the scene: a plain node keeps the object (and its data) without taking over the screen.
+				Node2D *other = memnew(Node2D);
+				other->set_meta("unity_camera", info);
+				go = other;
+			}
+		}
+		if (go) {
+			// Handled above.
+		} else if (const Camera3D *cam3 = Object::cast_to<Camera3D>(p_node)) {
+			Dictionary cam_meta;
+			if (p_node->has_meta("unity_camera")) {
+				cam_meta = p_node->get_meta("unity_camera");
+			}
+			// A URP overlay camera is not the view of the scene: it stays off (never current) and a CameraStack draws it.
+			const bool is_overlay = (bool)cam_meta.get("overlay", false);
+			if (!is_overlay) {
+				p_ctx.has_camera = true;
+			}
 			Camera2D *cam = memnew(Camera2D);
+			if (is_overlay) {
+				cam->set_enabled(false);
+			}
 			if (p_node->has_meta("unity_follow")) {
 				cam->set_meta("unity_follow", p_node->get_meta("unity_follow"));
+			}
+			if (p_node->has_meta("unity_camera")) {
+				const Dictionary info = p_node->get_meta("unity_camera");
+				cam->set_meta("unity_camera", info);
+				const int flags = info.get("clear_flags", 1);
+				const float depth = info.get("depth", 0.0);
+				if (!is_overlay && (flags == 1 || flags == 2) && info.has("background") && (bool)info.get("enabled", true) && (!p_ctx.has_background || depth < p_ctx.background_depth)) {
+					p_ctx.has_background = true;
+					p_ctx.background_depth = depth;
+					p_ctx.background = info["background"];
+				}
 			}
 			if (cam3->get_projection() == Camera3D::PROJECTION_ORTHOGONAL) {
 				const real_t view_h = GLOBAL_GET("display/window/size/viewport_height");
@@ -1083,6 +1242,22 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	go->set_name(p_node->get_name());
 	go->set_transform(t2);
 	go->set_visible(p_node->is_visible());
+	if (sorting_group) {
+		// The group is one unit against the outside: its node takes the group's layer and order.
+		const int group_order = (int)UnityYAML::to_int(sorting_group->data.get("m_SortingOrder", 0));
+		const String *group_name = p_ctx.layers.getptr(UnityYAML::to_int(sorting_group->data.get("m_SortingLayerID", 0)) & 0xFFFFFFFFLL);
+		if (group_scope.saved_active) {
+			// A group inside a group sorts among the members of the outer one.
+			if (const int *rank = group_scope.saved_ranks.getptr(_sort_key(p_ctx, UnityYAML::to_int(sorting_group->data.get("m_SortingLayerID", 0)), group_order))) {
+				go->set_z_index(*rank);
+			}
+		} else if (group_name) {
+			go->set_sorting_layer(StringName(*group_name));
+			go->set_order_in_layer(CLAMP(group_order, -511, 511));
+		} else if (group_order != 0) {
+			go->set_z_index(CLAMP(group_order, -4096, 4096));
+		}
+	}
 	go->set_process_mode(p_node->get_process_mode());
 	if (p_node->has_meta("unity_components")) {
 		go->set_meta("unity_components", p_node->get_meta("unity_components"));
@@ -1153,6 +1328,7 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 			const_cast<Node3D *>(p_node)->remove_child(ui);
 			go->add_child(ui, true);
 			go->move_child(ui, 0);
+			_convert_world_below_ui(p_ctx, ui, p_grid_cell, p_depth);
 			_collect_ui_animators(p_ctx, ui);
 		}
 	}
@@ -1199,7 +1375,15 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 	ctx.host = p_host;
 	ctx.physics = &physics;
 	if (!test_sorting_layers.is_empty()) {
-		ctx.layers = test_sorting_layers;
+		Vector<int64_t> ids;
+		for (const KeyValue<int64_t, String> &kv : test_sorting_layers) {
+			ctx.layers[kv.key & 0xFFFFFFFFLL] = kv.value;
+			ids.push_back(kv.key & 0xFFFFFFFFLL);
+		}
+		ids.sort();
+		for (int i = 0; i < ids.size(); i++) {
+			ctx.layer_index[ids[i]] = i;
+		}
 	} else {
 		Vector<UnityYAML::Document> docs;
 		if (UnityYAML::parse_file("res://ProjectSettings/TagManager.asset", docs) == OK) {
@@ -1208,7 +1392,10 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 				for (int i = 0; i < list.size(); i++) {
 					if (list[i].get_type() == Variant::DICTIONARY) {
 						Dictionary l = list[i];
-						ctx.layers[UnityYAML::to_int(l.get("uniqueID", 0))] = l.get("name", "");
+						const int64_t unique_id = UnityYAML::to_int(l.get("uniqueID", 0)) & 0xFFFFFFFFLL;
+						const int place = ctx.layer_index.size();
+						ctx.layer_index[unique_id] = place;
+						ctx.layers[unique_id] = l.get("name", "");
 					}
 				}
 			}
@@ -1255,6 +1442,22 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 	} else if (ctx.has_global_light || ctx.point_lights > 0) {
 		root->set_meta("unity_global_light", ctx.global_light);
 		UnityImportReport::count(ctx.has_global_light ? "warning:Global light in a prefab: no base brightness added (kept as meta unity_global_light)" : "warning:2D lights without a Global light in a prefab or a scene without camera: no black base added");
+	}
+	if (ctx.has_background && p_is_scene) {
+		// The camera's background colour (the screen is cleared with it before anything is drawn). A canvas layer behind everything,
+		// as large as the view, so it also covers what the camera sees outside the sprites.
+		CanvasLayer *layer = memnew(CanvasLayer);
+		layer->set_name("CameraBackground");
+		layer->set_layer(-128);
+		ColorRect *rect = memnew(ColorRect);
+		rect->set_name("Color");
+		rect->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
+		rect->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		rect->set_color(ctx.background);
+		layer->add_child(rect, true);
+		root->add_child(layer, true);
+		root->move_child(layer, 0);
+		UnityImportReport::count("converted:camera background colour (clear flags Skybox or Solid Color) -> a full-view colour behind everything");
 	}
 	// Animators last: their clips address nodes that must exist by now.
 	for (const Pair<Node *, Dictionary> &ua : ctx.ui_animators) {

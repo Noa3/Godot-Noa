@@ -16,7 +16,7 @@ func _physics_process(_delta):
 
 ## Mapping
 
-| Unity | Godot-Noa (3D) | Godot-Noa (2D) |
+| Unity | GodotN (3D) | GodotN (2D) |
 | --- | --- | --- |
 | `Physics.Raycast` | `PhysicsQueries.raycast` | `PhysicsQueries2D.raycast` |
 | `Physics.RaycastAll` | `raycast_all` | `raycast_all` |

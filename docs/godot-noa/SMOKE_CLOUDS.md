@@ -1,111 +1,56 @@
-# Rauchwolken (`SmokeCloud3D`)
+# Smoke clouds (`SmokeCloud3D`)
 
-Teil des Plans „Volumetrisches Licht und Nebel“ (Noas Wunsch: eine Rauchgranate wie in CS2, mit eigener Farbe, die das Licht
-von Mündungsfeuer und Umgebung teilweise zeigt). Stufe 1: die Wolke selbst. Stufe 2: Löcher durch Schüsse und Explosionen
-in feiner Auflösung.
+A volumetric smoke cloud, for example for a smoke grenade, with its own colour that partly shows the light of muzzle flashes and the surroundings. Stage 1 is the cloud itself. Stage 2 (not built) is holes from shots and explosions at fine resolution.
 
-## Warum kein Partikelsystem
+## Why not a particle system
 
-Eine Rauchgranate ist ein Volumen: man sieht nichts durch sie hindurch, sie füllt einen Raum und hört an Wänden auf. Mit
-Partikeln braucht man sehr viele (Kosten, Löcher zwischen den Bildflächen) und sie wissen nichts von Wänden. Die Wolke hier ist
-ein grobes 3D-Dichtegitter, das ein Shader mit Raymarching zeichnet, genau wie `FogZone3D` und `LightBeam3D`.
+A smoke grenade is a volume: you see nothing through it, it fills a space and stops at walls. With particles you need very many (cost, gaps between billboards) and they know nothing of walls. This cloud is a coarse 3D density grid drawn by a raymarching shader, like `FogZone3D` and `LightBeam3D`.
 
-## Der Knoten
+## The node
 
-`SmokeCloud3D` (Modul `smoke_clouds`): an die Stelle setzen, an der der Rauch austritt, `start()` aufrufen (oder
-`auto_start`). Wichtige Eigenschaften: `volume` (m³, 150 ist eine Kugel mit 3,3 m Radius), `emit_time` (bis zur vollen Größe),
-`size` (Kasten um den Knoten, den die Wolke nicht verlassen kann), `color`, `density`, `lifetime`/`fade_time`,
-`collision_mask` (welche Physikebenen den Rauch stoppen, 0 = keine Wände), Aussehen (`erosion`, `noise_*`, `wind`), Licht
-(`ambient`, `sun_glow`, `light_glow`, `max_lamps`, `receive_shadows`, `self_shadow_*`), Qualität (`cell_size`, `steps`).
-Methoden: `start()`, `fade_out()`, `clear()`, `add_hole(position, radius)`, `get_density_at(position)` (für Spielregeln wie
-Sichtschutz), Signal `finished`.
+`SmokeCloud3D` (module `smoke_clouds`): place it where the smoke comes out and call `start()` (or use `auto_start`). Main properties: `volume` (m³; 150 is a sphere of 3.3 m radius), `emit_time` (until full size), `size` (box around the node that the cloud cannot leave), `color`, `density`, `lifetime`/`fade_time`, `collision_mask` (which physics layers stop the smoke, 0 = no walls), look (`erosion`, `noise_*`, `wind`), light (`ambient`, `sun_glow`, `light_glow`, `max_lamps`, `receive_shadows`, `self_shadow_*`), quality (`cell_size`, `steps`). Methods: `start()`, `fade_out()`, `clear()`, `add_hole(position, radius)`, `get_density_at(position)` (for game rules such as line of sight), signal `finished`.
 
 ```gdscript
 var smoke := SmokeCloud3D.new()
-smoke.color = Color(0.85, 0.2, 0.18)   # roter Rauch
+smoke.color = Color(0.85, 0.2, 0.18)   # red smoke
 smoke.volume = 200.0
 add_child(smoke)
 smoke.global_position = grenade.global_position
-# Schuss oder Explosion nimmt Rauch weg; er fließt in refill_time zurück:
+# A shot or explosion removes smoke; it flows back within refill_time:
 smoke.add_hole(impact_point, 1.2)
 ```
 
-## So funktioniert es
+## How it works
 
-- **Gitter.** Beim Start wird ein Gitter um den Knoten aufgebaut (Zellgröße `cell_size`, höchstens etwa 120000 Zellen).
-- **Ausbreitung.** Der Rauch füllt die Zellen in der Reihenfolge ihrer Weglänge zur Quelle (Fast Marching, eine euklidische
-  Entfernung auf dem Gitter), bis das Volumen verbraucht ist. Der Weg wird um Wände herum gemessen und führt durch Türöffnungen,
-  nicht durch die Wand daneben. Die Wolke wächst in `emit_time` (schnell am Anfang, dann langsamer); die vorderste Schicht
-  ist weich gefüllt.
-- **Wände.** Zellen und Flächen werden bei Bedarf mit der Physik abgefragt (Punkt in einem Körper, Strahl zwischen zwei
-  Zellmitten), so zählen auch dünne Wände und geschlossene Türen. Alle 0,5 s wird neu gefragt (Türen, bewegte Dinge) und die
-  Reihenfolge neu berechnet (etwa 4 ms für eine Wolke von 5000 Zellen im Cloud-Test, die Abfragen dominieren). Zellen in einer
-  Wand zeigen die Dichte ihrer Nachbarn, damit der Rauch bis an die Fläche reicht.
-- **Zeichnen.** Rückseiten eines Kastens, Strahlmarsch bis zum Szenen-Tiefenpuffer (Boden, Wände und Gegenstände stehen
-  richtig davor oder darin, Kamera im Rauch geht). Gezeichnet und marschiert wird nur der Kasten um den belegten Teil des
-  Gitters (bei jedem Hochladen neu berechnet), nicht das ganze Gitter: die Schritte gehen in den Rauch, nicht in leere Luft.
-- **Struktur.** Drei Maßstäbe Billows (groß, mittel, fein) rollen langsam gegeneinander (`wind`, `noise_speed`) und werden
-  von einem langsamen Warp verbogen. Sie fressen die dünnen Ränder an (`erosion`) und lassen das Innere unregelmäßig dick
-  (`billows`). Der Rand der Wolke ist weich gefüllt, dazu kommt das Rauschen: keine glatte Kugel.
-- **Rand.** Die Kontur ist keine glatte Kuppel (`edge_roughness`): ein grober Versatz entlang der Richtung von der Mitte nach
-  außen gibt Klumpen verschiedener Größe, am äußeren Rand lösen sich dünne, nach oben gezogene Fetzen. Am Boden kriecht eine
-  dünne Schicht nach außen (`base_spread`, nur wenn unter der Wolke ein Boden liegt), und der Rauch wird kurz vor Flächen weich
-  ausgeblendet, damit keine harte Linie entsteht. Der Rand wird nur dort berechnet, wo er hinkommen kann (eine Probe zuerst).
-- **Licht auf Flächen.** `surface_shadow`: für Flächen im Kasten (Boden, Wände) wird der Rauch zwischen Fläche und Sonne
-  beziehungsweise Lampen gemessen und die Fläche darunter abgedunkelt (eine schwarze Schicht unter dem Rauch, Gewicht je Licht =
-  seine Helligkeit an der Stelle, Umgebungslicht bleibt). Die Wolke wirft so einen Schatten auf den Boden, und eine Lampe hinter
-  der Wolke beleuchtet den Boden weniger. Der Schatten endet weich am Rand des gezeichneten Kastens.
-- **Abtastung.** Der Startversatz je Pixel kommt aus einer kleinen Blaurausch-Textur (64 x 64, beim Start im Code gerechnet): das
-  frühere Schachbrett-/Punktmuster ist weg, übrig ist feines Korn bei wenigen Schritten. Die feinste Rauschstufe und die Fetzen
-  werden nur genutzt, wenn der Schritt kurz genug ist (mehr `steps` = mehr Feinheit).
-- **Licht.** Lampen (Omni/Spot, die stärksten und nächsten, höchstens 4), die stärkste Sonne, Umgebungslicht aus dem
-  Environment (Farbe und Stärke; bei Himmel als Quelle das gemischte Himmelsblau, zur Hälfte entsättigt), Farbe des Rauchs als
-  Tönung. Alle Farben werden von sRGB nach linear umgerechnet (das hatte den Blitzfarbton zu Creme gebleicht). Das direkte Licht
-  wird weich bei 1 abgeschnitten, ohne den Farbton zu ändern: ein sehr starker oranger Blitz bleibt orange.
-- **Streuung.** Vorwärtsstreuung (`anisotropy`, Standard 0,6) mit einem kleinen Rückstreuanteil: ein Licht hinter dem Rauch
-  lässt dünne Stellen und Ränder leuchten, die Seiten sind dunkler. Die Seite einer Billow zum Licht ist heller als die
-  abgewandte (Verlauf der Billows Richtung Licht), die abgewandten, dichten Teile werden bläulich (`shade_color`) und bekommen
-  nur wenig Licht (der Rauch lässt auch dort etwas durch, Mehrfachstreuung). Das Umgebungslicht wird von dem Rauch darüber und
-  außen abgeschwächt: die Tiefe der Wolke und die Höhlung eines Lochs sind dunkler. Die Lampenliste kennt auch ausgeschaltete Lichter im Bereich
-  und wird bei jedem neuen Licht im Baum sofort neu aufgebaut: ein Mündungsfeuer, das erst ein Bild lang existiert oder
-  eingeschaltet wird, beleuchtet den Rauch in diesem Bild (Test `--appear=1`).
-- **Schatten.** Der Rauch beschattet sich selbst (`self_shadow_steps` Proben Richtung Licht durch das Gitter, 0 = aus; die
-  Proben liegen nahe am Punkt dichter und werden nur leicht versetzt, sonst entsteht ein Schraffurmuster): die Seite weg vom
-  Licht ist dunkler. In Forward+ und Mobile schneiden die Schattenkarten der Lichter dazu Schatten in den Rauch
-  (`receive_shadows`, Funktionen siehe `SHADOW_LOOKUP.md`).
+- **Grid.** At start a grid is built around the node (cell size `cell_size`, at most about 120000 cells).
+- **Spreading.** The smoke fills cells in the order of their path length to the source (fast marching, a Euclidean distance on the grid) until the volume is used up. The path is measured around walls and goes through doorways, not through the wall next to it. The cloud grows over `emit_time` (fast at first, then slower); the front layer is filled softly.
+- **Walls.** Cells and faces are queried from physics when needed (point inside a body, ray between two cell centres), so thin walls and closed doors count. Every 0.5 s the query is repeated (doors, moving things) and the order recomputed (about 4 ms for a 5000-cell cloud in the cloud test; the queries dominate). Cells inside a wall show the density of their neighbours so the smoke reaches the surface.
+- **Drawing.** Back faces of a box, ray march up to the scene depth buffer (floor, walls and objects stand correctly in front or inside; a camera inside the smoke works). Only the box around the occupied part of the grid (recomputed on every upload) is drawn and marched, not the whole grid: the steps go into smoke, not into empty air.
+- **Structure.** Three scales of billows (large, medium, fine) roll slowly against each other (`wind`, `noise_speed`) and are bent by a slow warp. They eat into thin edges (`erosion`) and leave the inside irregularly thick (`billows`). The cloud's edge is filled softly and noisy: no smooth sphere.
+- **Edge.** The outline is not a smooth dome (`edge_roughness`): a coarse offset along the direction from the centre outwards gives lumps of different sizes, and thin, upward-pulled wisps break away at the outer edge. A thin layer creeps outwards along the ground (`base_spread`, only when there is ground below the cloud), and the smoke fades softly close to surfaces so no hard line appears. The edge is computed only where it can reach (one probe first).
+- **Light on surfaces.** `surface_shadow`: for surfaces inside the box (floor, walls) the smoke between the surface and the sun or lamps is measured and the surface below is darkened (a black layer under the smoke, weight per light = its brightness there, ambient light stays). So the cloud casts a shadow on the floor, and a lamp behind the cloud lights the floor less. The shadow ends softly at the edge of the drawn box.
+- **Sampling.** The start offset per pixel comes from a small blue-noise texture (64 x 64, computed in code at start): the earlier checkerboard/dot pattern is gone, leaving a fine grain at few steps. The finest noise level and the wisps are used only when the step is short enough (more `steps` = more detail).
+- **Light.** Lamps (omni/spot, the strongest and nearest, at most 4), the strongest sun, ambient light from the environment (colour and strength; with the sky as source, the blended sky blue, half desaturated), the smoke colour as tint. All colours are converted from sRGB to linear (this had bleached the flash colour to cream). Direct light is soft-clipped at 1 without changing the hue: a very strong orange flash stays orange.
+- **Scattering.** Forward scattering (`anisotropy`, default 0.6) with a small back-scattering share: a light behind the smoke makes thin spots and edges glow, the sides are darker. The side of a billow facing the light is brighter than the far side; the far, dense parts turn bluish (`shade_color`) and get little light (some light still passes through, multiple scattering). Ambient light is weakened by the smoke above and outside: the depth of the cloud and the hollow of a hole are darker. The lamp list also knows lights that are switched off in range and is rebuilt immediately for every new light in the tree: a muzzle flash that exists for only one frame, or is switched on, lights the smoke in that frame (test `--appear=1`).
+- **Shadows.** The smoke shades itself (`self_shadow_steps` samples towards the light through the grid, 0 = off; the samples are denser near the point and only slightly offset, otherwise a hatching pattern appears): the side away from the light is darker. In Forward+ and Mobile the lights' shadow maps also cut shadows into the smoke (`receive_shadows`, functions in `SHADOW_LOOKUP.md`).
 
-## Renderer
+## Renderers
 
-Forward+ und Mobile gleich. Compatibility: der Shader gleicht die sRGB-Auslegung des Unshaded-Ausgangs aus und sieht dann wie
-Forward+ aus (die Szene selbst hat dort einen anderen Tonemapper). Läuft, aber ohne Schattenkarten der Lichter (Wände schatten das Licht im Rauch
-nicht ab); Selbstschatten gibt es auch dort. Gebaut auf PR 186 (die Schattenfunktionen); ohne sie fehlt der Engine-Teil.
+Forward+ and Mobile are the same. Compatibility: the shader compensates for the sRGB interpretation of the unshaded output and then looks like Forward+ (the scene itself has a different tonemapper there). It runs, but without the lights' shadow maps (walls do not shade the light in the smoke); self-shadowing exists there too. Built on the shadow functions of `SHADOW_LOOKUP.md`; without them the engine part is missing.
 
-## Kosten
+## Cost
 
-Auf dem PC zu messen. Gitter: einmal je Wolke bis zu 120000 Bytes als 3D-Textur, neu hochgeladen nur solange die Wolke wächst
-oder ein Loch sich füllt. CPU: pro Physikschritt eine Runde über alle Zellen (nur Zahlenvergleich, kein Rechnen), alle 0,5 s
-die Reihenfolge. GPU: `steps` Proben je Pixel im Kasten, dazu je Lampe und Sonne `self_shadow_steps` Texturzugriffe. Der Rauch
-bricht bei 99 % Deckung ab, deshalb ist eine Kamera mitten im dichten Rauch billiger als am Rand. Mehrere Wolken kosten
-mehr: jede zeichnet ihren Kasten. `max_lamps`, `self_shadow_steps`, `steps` und `cell_size` sind die Stellschrauben.
-Der Flächenschatten kostet nur Pixel, deren Fläche im Kasten liegt (sechs Proben je Licht). `tests/smoke_clouds/measure_steps.sh`
-misst 32, 48 und 64 Schritte, mit und ohne die neuen Randeffekte (`--rough=0 --spread=0 --surf=0` ist der alte Stand).
+To be measured on a PC. Grid: once per cloud up to 120000 bytes as a 3D texture, re-uploaded only while the cloud grows or a hole refills. CPU: one pass over all cells per physics step (only number comparisons, no calculation), and every 0.5 s the order. GPU: `steps` samples per pixel in the box, plus `self_shadow_steps` texture reads per lamp and sun. The smoke stops at 99 % opacity, so a camera in the middle of dense smoke is cheaper than one at the edge. Several clouds cost more: each draws its box. `max_lamps`, `self_shadow_steps`, `steps` and `cell_size` are the knobs. The surface shadow costs only pixels whose surface lies in the box (six samples per light). `tests/smoke_clouds/measure_steps.sh` measures 32, 48 and 64 steps with and without the newer edge effects (`--rough=0 --spread=0 --surf=0` is the old state).
 
-## Grenzen (Stufe 1)
+## Limits (stage 1)
 
-- Der Flächenschatten gilt nur für Flächen im gezeichneten Kasten um die Wolke und endet dort weich: ein langer Schatten bei tiefer
-  Sonne reicht nicht darüber hinaus. Er ist eine Annäherung (sechs Proben je Licht), keine Schattenkarte.
-- Die Zellen sind grob (0,4 m): Löcher von Schüssen sind Kugeln dieser Größe; feine Tunnel kommen in Stufe 2.
-- Der Kasten der Wolke ist fest (Weltachsen, Drehung und Skalierung des Knotens zählen nicht); die Wolke bewegt sich nicht mit
-  dem Knoten.
-- Der Rauch steigt und sinkt nicht und windet sich nicht um Hindernisse; er hat die Form „nächste Zellen zuerst“.
-- Nur das Licht von bis zu 4 Lampen wirkt gleichzeitig; Lichter außerhalb ihres Bereichs zählen nicht.
-- Transparente Gegenstände (Glas, Partikel) stehen nicht im Tiefenpuffer: der Rauch wird über sie gezeichnet.
+- The surface shadow applies only to surfaces inside the drawn box around the cloud and ends softly there: a long shadow from a low sun does not reach beyond. It is an approximation (six samples per light), not a shadow map.
+- Cells are coarse (0.4 m): holes from shots are spheres of that size; fine tunnels would come in stage 2.
+- The cloud's box is fixed (world axes; rotation and scale of the node do not count); the cloud does not move with the node.
+- The smoke does not rise or sink and does not wind around obstacles; its shape is "nearest cells first".
+- Only the light of up to 4 lamps acts at once; lights outside their range do not count.
+- Transparent objects (glass, particles) are not in the depth buffer: the smoke is drawn over them.
 
 ## Test
 
-`tests/smoke_clouds`: Raum (24 × 6 × 16 m) mit Trennwand und Türöffnung, Tisch und Kiste, Wolke links der Wand. Aufrufe nach
-`--`: `--seconds=`, `--volume=`, `--color=gray|red|green`, `--flash=none|in|out|both` (kurzes Mündungsfeuer innerhalb oder
-außerhalb des Rauchs), `--appear=1` (das Licht entsteht erst im letzten Bild), `--sun=`, `--lamp=1`, `--camera=front|top|inside|door`,
-`--walls=0|1`, `--self=`, `--shadows=0|1`, `--hole`, `--scene=room|day`, `--sun_dir=x,y,z` (Tageslicht, Sonnenrichtung), `--steps=`, `--density=`, `--erosion=`, `--probe`, `--scale=`, `--time=`,
-`--out=`. Im Cloud-Test (Software-Vulkan, 960 × 540): Forward+ und Mobile gleich, Compatibility läuft, Vulkan-Validierung
-(`--gpu-validation`) ohne Shaderfehler. Bildzeiten gibt es erst vom PC.
+`tests/smoke_clouds`: a room (24 × 6 × 16 m) with a partition and doorway, a table and a crate, the cloud left of the wall. Arguments after `--`: `--seconds=`, `--volume=`, `--color=gray|red|green`, `--flash=none|in|out|both` (a short muzzle flash inside or outside the smoke), `--appear=1` (the light appears only in the last frame), `--sun=`, `--lamp=1`, `--camera=front|top|inside|door`, `--walls=0|1`, `--self=`, `--shadows=0|1`, `--hole`, `--scene=room|day`, `--sun_dir=x,y,z` (daylight, sun direction), `--steps=`, `--density=`, `--erosion=`, `--probe`, `--scale=`, `--time=`, `--out=`. In the cloud test (software Vulkan, 960 × 540): Forward+ and Mobile are the same, Compatibility runs, Vulkan validation (`--gpu-validation`) shows no shader errors. Frame times will come from a PC.

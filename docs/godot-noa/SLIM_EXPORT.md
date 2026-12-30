@@ -1,7 +1,7 @@
 # Slim exports: leave unused engine parts out
 
 Godot already supports compiling templates without unused classes and features (build profiles).
-Godot-Noa adds the missing automation.
+GodotN adds the missing automation.
 
 ## Usage
 
@@ -13,7 +13,7 @@ Compilation Configuration > Detect from Project"), (2) compiles an export templa
 with `optimize=size`, (3) prints the template path. Set it as "Custom Template" (release/debug) in the
 export preset, then export as usual.
 
-Extra SCons arguments can be appended, e.g. `lto=full production=yes`.
+Extra SCons arguments can be appended, e.g. `lto=full production=yes`. Web templates are built without LTO by default (`lto=auto` means none on the web): measured, thin is larger and full saves nothing after gzip or brotli.
 
 ## What gets left out
 
@@ -35,7 +35,7 @@ Tick "Godot Noa > Slim Template" in the export preset. On export the editor scan
 the slim template with SCons (first time: 10 to 40 minutes, the editor is blocked meanwhile) and caches it
 by profile/platform/arch/version in the editor cache folder. A manually set Custom Template wins.
 
-Needs on the developer machine: the Godot-Noa source (same version as the editor; set editor setting
+Needs on the developer machine: the GodotN source (same version as the editor; set editor setting
 "Export > Godot Noa > Engine Source Path" or env `GODOT_NOA_SOURCE`), Python with SCons, and a C++ toolchain
 (MSVC Build Tools on Windows, g++/clang++ on Linux). Missing parts are reported in the export dialog.
 
@@ -57,7 +57,7 @@ that is missing there only shows up in that combination, so before a release run
 
 ## Modules that switch themselves off
 
-A Godot-Noa module can opt in by adding `can_disable_if_unused()` (returns `True`) to its `config.py`. The project scan writes all classes it found into the build profile (`used_classes`, including `RefCounted` and `Object` classes, because the GDScript scan finds class names), and SCons leaves out an opt-in module when none of the classes in its `get_doc_classes()` is in that list. The developer does not have to think of it.
+A GodotN module can opt in by adding `can_disable_if_unused()` (returns `True`) to its `config.py`. The project scan writes all classes it found into the build profile (`used_classes`, including `RefCounted` and `Object` classes, because the GDScript scan finds class names), and SCons leaves out an opt-in module when none of the classes in its `get_doc_classes()` is in that list. The developer does not have to think of it.
 
 What the scan cannot see, so these keep modules in:
 

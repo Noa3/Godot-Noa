@@ -3774,11 +3774,12 @@ bool RenderingServer::is_raytracing_available() const {
 #if defined(RAYTRACING_DISABLED) || !defined(RD_ENABLED)
 	return false; // Built with raytracing=no, or without the RenderingDevice (web, no Vulkan or Metal).
 #else
-	if (!GLOBAL_GET("rendering/raytracing/enabled")) {
+	if (!GLOBAL_GET_CACHED(bool, "rendering/raytracing/enabled")) {
 		return false;
 	}
+	// The path tracing shaders use both ray tracing pipelines and ray queries (rayQueryEXT).
 	RenderingDevice *rd = RenderingDevice::get_singleton();
-	return rd && rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_PIPELINE);
+	return rd && rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_PIPELINE) && rd->has_feature(RenderingDevice::SUPPORTS_RAY_QUERY);
 #endif // RAYTRACING_DISABLED || !RD_ENABLED
 }
 
@@ -3989,7 +3990,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/probe_capture/update_speed", PROPERTY_HINT_RANGE, "0.001,256,0.001"), 15);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/primitive_meshes/texel_size", PROPERTY_HINT_RANGE, "0.001,100,0.001"), 0.2);
 	GLOBAL_DEF("rendering/lightmapping/lightmap_gi/use_bicubic_filter", true);
-	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lightmapping/lightmap_gi/max_visible_lightmaps", PROPERTY_HINT_RANGE, "8,32,1", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_RESTART_IF_CHANGED), 16);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lightmapping/lightmap_gi/max_visible_lightmaps", PROPERTY_HINT_RANGE, "8,32,1", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_RESTART_IF_CHANGED), 8);
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/probe_ray_count", PROPERTY_HINT_ENUM, "8 (Fastest),16,32,64,96,128 (Slowest)"), 1);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/frames_to_converge", PROPERTY_HINT_ENUM, "5 (Less Latency but Lower Quality),10,15,20,25,30 (More Latency but Higher Quality)"), 5);

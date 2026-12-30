@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		[RenderQuality] bundles the 3D quality settings of a game into four levels: [constant LEVEL_LOW], [constant LEVEL_MEDIUM], [constant LEVEL_HIGH] and [constant LEVEL_ULTRA]. A level sets anti-aliasing, 3D resolution scale, shadow resolution and filtering, texture filtering, mesh level of detail, and the quality of screen-space ambient occlusion, indirect lighting, reflections, subsurface scattering, SDFGI and volumetric fog. With the project setting [code]rendering/quality/gi_ladder_from_level[/code] (off by default) the levels from that one upwards also allow SDFGI, use the global illumination ladder and switch on the BBLight probe visibility test of SDFGI ([code]rendering/global_illumination/bblight/*[/code]); the project's values are restored at [constant LEVEL_CUSTOM]. Without that setting only [constant LEVEL_ULTRA] allows SDFGI, with the project's own settings, as before. It also decides which of these effects an [Environment] may use: an effect is on when the [Environment] asks for it and the level allows it.
-		The level is chosen with the project setting [code]rendering/quality/level[/code]. New projects created from a Godot-Noa template start with [constant LEVEL_HIGH]. The default [constant LEVEL_CUSTOM] does nothing, so the individual project settings stay in charge and existing projects keep their look.
+		The level is chosen with the project setting [code]rendering/quality/level[/code], or follows the hardware when [code]rendering/quality/auto_level[/code] is on (off by default; a script that calls [method set_level] in [code]_ready()[/code] still wins). New projects created from a Godot-Noa template start with [constant LEVEL_HIGH]. The default [constant LEVEL_CUSTOM] does nothing, so the individual project settings stay in charge and existing projects keep their look.
 		[codeblock]
 		func _on_quality_option_selected(index):
 		    RenderQuality.set_level(index + RenderQuality.LEVEL_LOW)
@@ -22,6 +22,36 @@
 				Returns the English name of [param level], for example [code]"High"[/code].
 			</description>
 		</method>
+		<method name="get_hardware_summary" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				[b]Godot-Noa only.[/b] Describes the device the way [method get_recommended_level] sees it. Keys: [code]adapter_name[/code], [code]rendering_method[/code] ([code]"forward_plus"[/code], [code]"mobile"[/code] or [code]"gl_compatibility"[/code]), [code]device_type[/code] ([code]"integrated"[/code], [code]"discrete"[/code], [code]"software"[/code] or [code]"unknown"[/code]), [code]video_memory_mb[/code] (the largest device-local memory heap, [code]0[/code] when the driver does not report it), [code]ram_mb[/code] ([code]0[/code] when unknown), [code]cores[/code], [code]recommended_level[/code] and [code]reason[/code] (a short English text, for a log or a settings screen).
+			</description>
+		</method>
+		<method name="get_recommended_level" qualifiers="const">
+			<return type="int" enum="RenderQuality.Level" />
+			<description>
+				[b]Godot-Noa only.[/b] Returns the level that fits this device, from [constant LEVEL_LOW] to [constant LEVEL_ULTRA], using the type and memory of the graphics card, the renderer, the RAM, the CPU cores and the platform. It never returns [constant LEVEL_CUSTOM] and changes nothing by itself. A game can use it for its first start, then let the player change the level:
+				[codeblock]
+				if not FileAccess.file_exists("user://settings.cfg"):
+				    RenderQuality.set_level(RenderQuality.get_recommended_level())
+				[/codeblock]
+				Or switch on the project setting [code]rendering/quality/auto_level[/code] to apply it at every start.
+				The limits are a first estimate and have not been measured on weak hardware yet. Phones and the web export get [constant LEVEL_LOW] (a phone with 8 GB of RAM or more and the Mobile renderer gets [constant LEVEL_MEDIUM]), software rendering gets [constant LEVEL_LOW], integrated graphics get [constant LEVEL_LOW] ([constant LEVEL_MEDIUM] only with the Mobile renderer, 16 GB of RAM or more and 8 cores or more; RAM and cores say nothing about the speed of the graphics part), dedicated cards get a level from their memory (below 4 GB [constant LEVEL_LOW], 4 GB [constant LEVEL_MEDIUM], 8 GB [constant LEVEL_HIGH], 12 GB or more [constant LEVEL_ULTRA]). The Mobile and Compatibility renderers stop at [constant LEVEL_HIGH], and a machine with less than 4 GB of RAM at [constant LEVEL_LOW].
+			</description>
+		</method>
+		<method name="is_auto_level_active" qualifiers="const">
+			<return type="bool" />
+			<description>
+				[b]Godot-Noa only.[/b] Returns [code]true[/code] while the level is set by [code]rendering/quality/auto_level[/code] (and, with [member auto_step_down], lowered by the frame times). It becomes [code]false[/code] as soon as a script calls [method set_level] or sets [member level].
+			</description>
+		</method>
+		<method name="reset_remembered_level">
+			<return type="void" />
+			<description>
+				[b]Godot-Noa only.[/b] Deletes the level that was saved after a step down ([code]user://godot_noa_auto_quality.cfg[/code]) and, if the level is still automatic, goes back to the recommended level and starts measuring again. Use it for a "reset graphics" button or after a driver or hardware change that the saved key does not notice.
+			</description>
+		</method>
 		<method name="get_gi_tier" qualifiers="const">
 			<return type="int" />
 			<description>
@@ -36,6 +66,12 @@
 		</method>
 	</methods>
 	<members>
+		<member name="auto_step_down" type="bool" setter="set_auto_step_down" getter="get_auto_step_down" default="false">
+			[b]Godot-Noa only.[/b] With [code]rendering/quality/auto_level[/code] on, lowers the level by one step (Ultra, High, Medium, Low; never up) when the frames stay below [member target_fps] for about 2 seconds because of the GPU. The project setting is [code]rendering/quality/auto_level_step_down[/code] (off by default). At most 3 steps; the first 3 seconds after the start and after each step, frames of a window that is not in front, frames in which shaders were compiled and hitches over 250 ms are not judged.
+			Wall time alone cannot tell a slow GPU from slow game code, and lowering the graphics does not help a game limited by its CPU. With a GPU time from the driver, that time is compared with the target. Without one (RADV on integrated graphics), the frame time is compared and the step is made only when the CPU time of the frame (process, physics and render setup) is less than half of it. The CPU time is rounded up, so the doubt goes towards "no step". A frame limit ([member Engine.max_fps]) below [member target_fps] lowers the frame time that is wanted, so a game capped at 30 fps is not lowered for running at 30.
+			The result is saved in [code]user://godot_noa_auto_quality.cfg[/code] for the adapter, driver, renderer and engine version (project setting [code]rendering/quality/auto_level_remember[/code], on by default) and used at the next start. See [method reset_remembered_level]. A script that calls [method set_level] takes control and ends the automatic level.
+			The same frame time judgement (and the same CPU check) replaces the GPU time for the BBLight time budget ([member gi_budget_ms]) when the driver gives none; the ladder then holds while the frames meet the target and goes down only when the GPU limits them.
+		</member>
 		<member name="gi_budget_ms" type="float" setter="set_gi_budget_ms" getter="get_gi_budget_ms" default="0.0">
 			[b]Godot-Noa only.[/b] BBLight time budget in milliseconds of GPU time per frame, [code]0[/code] for off. The project setting is [code]rendering/global_illumination/bblight/time_budget_ms[/code].
 			SDFGI global illumination is expensive, and how much of it a card can afford depends on the card and the scene. With a budget, the game measures the GPU time of its frames and moves along a ladder of five rungs: from 8 rays, half resolution GI and slow light updates (rung 0) up to 32 rays, full resolution and fast light updates (rung 4). When the frames stay over the budget for about a second, it steps down one rung (faster when far over). When they stay well under the budget for several seconds, it tries one rung up, and undoes that when the frame goes over the budget again, waiting longer for the next try.
@@ -45,6 +81,9 @@
 		</member>
 		<member name="level" type="int" setter="set_level" getter="get_level" enum="RenderQuality.Level" default="0">
 			The current quality level. Setting it applies the level immediately and emits [signal level_changed].
+		</member>
+		<member name="target_fps" type="float" setter="set_target_fps" getter="get_target_fps" default="60.0">
+			[b]Godot-Noa only.[/b] The frame rate that [member auto_step_down] and the frame time fallback of the BBLight time budget aim for. It is not the display's refresh rate: a game on a 240 Hz screen that is happy at 150 fps keeps its level. The project setting is [code]rendering/quality/target_fps[/code].
 		</member>
 	</members>
 	<signals>

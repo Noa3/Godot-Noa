@@ -1,89 +1,89 @@
-# Audio: Messung vieler Quellen
+# Audio: measuring many sources
 
-Messaufbau: Cloud-Container, 4 Kerne, Build `target=editor optimize=speed`, `--headless --audio-driver Dummy`, `Engine.max_fps = 60`.
-n Player (`AudioStreamPlayer3D`, WAV mono 44,1 kHz, Schleife, Standardwerte) werden gestartet, 3 s Pause, dann 8 s CPU-Zeit je Thread aus `/proc/self/task/*/stat`. Angaben in Prozent eines Kerns. Messskript: `tools/godot-noa/audio_bench/`.
+Setup: cloud container, 4 cores, build `target=editor optimize=speed`, `--headless --audio-driver Dummy`, `Engine.max_fps = 60`.
+n players (`AudioStreamPlayer3D`, WAV mono 44.1 kHz, loop, default values) are started, 3 s pause, then 8 s of CPU time per thread from `/proc/self/task/*/stat`. Values are in percent of one core. Measuring script: `tools/godot-noa/audio_bench/`.
 
-Ausgangslage (Stand vor den Optimierungen):
+Baseline (before the optimisations):
 
-| Quellen | Fall | Audio-Thread | Hauptthread | Summe |
+| Sources | Case | Audio thread | Main thread | Sum |
 |---|---|---|---|---|
-| 0 | - | 0 | 0,6 | 0,6 |
-| 100 | nah | 6,9 | 1,5 | 8,4 |
-| 100 | fern (max_distance 100, Quellen 300 m weg) | 2,6 | 1,1 | 3,7 |
-| 100 | leise (-80 dB) | 7,7 | 1,6 | 9,4 |
-| 500 | nah | 29,1 | 9,1 | 38,2 |
-| 500 | fern | 12,5 | 5,0 | 17,5 |
-| 500 | leise | 26,9 | 8,9 | 35,8 |
-| 2000 | nah | 61,7 | 75,0 | 136,7 |
-| 2000 | fern | 43,2 | 49,3 | 92,4 |
-| 2000 | leise | 58,4 | 76,7 | 135,1 |
+| 0 | - | 0 | 0.6 | 0.6 |
+| 100 | near | 6.9 | 1.5 | 8.4 |
+| 100 | far (max_distance 100, sources 300 m away) | 2.6 | 1.1 | 3.7 |
+| 100 | quiet (-80 dB) | 7.7 | 1.6 | 9.4 |
+| 500 | near | 29.1 | 9.1 | 38.2 |
+| 500 | far | 12.5 | 5.0 | 17.5 |
+| 500 | quiet | 26.9 | 8.9 | 35.8 |
+| 2000 | near | 61.7 | 75.0 | 136.7 |
+| 2000 | far | 43.2 | 49.3 | 92.4 |
+| 2000 | quiet | 58.4 | 76.7 | 135.1 |
 
-Befunde:
+Findings:
 
-- Eine leise Quelle (-80 dB, null Lautstärke auf allen Kanälen) kostet genauso viel wie eine nahe. Der Mixer dekodiert und mischt jede laufende Wiedergabe in jedem Schritt, auch mit Lautstärke 0.
-- Eine Quelle außerhalb von `max_distance` wird weiter dekodiert, nur der Mischteil fällt weg (rund 60 % der Kosten bleiben).
-- Der Hauptthread rechnet für jede Quelle in jedem Mischschritt die Position, das Panning und die Bereichsabfrage neu (bei 2000 Quellen 75 % eines Kerns).
-- Je Quelle und Schritt wird die Speaker-Matrix (`Spcap`) neu aufgebaut, mit Speicherzuweisung.
+- A quiet source (-80 dB, zero volume on all channels) costs as much as a near one. The mixer decodes and mixes every running playback in every step, even at volume 0.
+- A source beyond `max_distance` is still decoded; only the mixing part drops out (about 60 % of the cost remains).
+- The main thread recomputes position, panning and area query for every source in every mix step (75 % of a core at 2000 sources).
+- For every source and step the speaker matrix (`Spcap`) is rebuilt, with a memory allocation.
 
-## Nach den Änderungen dieses PRs
+## After the changes
 
-Gleicher Aufbau. Spalten: Audio-Thread / Hauptthread, Prozent eines Kerns.
+Same setup. Columns: audio thread / main thread, percent of one core.
 
-| Quellen | Fall | vorher | nach Stufe 1 (immer an) | mit `audio/voices/virtual_loops` und `inaudible_threshold_db = -70` |
+| Sources | Case | before | after step 1 (always on) | with `audio/voices/virtual_loops` and `inaudible_threshold_db = -70` |
 |---|---|---|---|---|
-| 500 | nah | 29,1 / 9,1 | 25,1 / 1,9 | 26,7 / 2,2 |
-| 500 | fern | 12,5 / 5,0 | 10,5 / 2,0 | 0 / 2,5 |
-| 500 | leise (-80 dB) | 26,9 / 8,9 | 27,1 / 2,1 | 1,3 / 3,0 |
-| 2000 | nah | 61,7 / 75,0 | 59,8 / 5,8 | 62,7 / 6,5 |
-| 2000 | fern | 43,2 / 49,3 | 39,5 / 6,0 | 1,0 / 7,6 |
-| 2000 | leise (-80 dB) | 58,4 / 76,7 | 59,5 / 5,1 | 3,6 / 7,0 |
+| 500 | near | 29.1 / 9.1 | 25.1 / 1.9 | 26.7 / 2.2 |
+| 500 | far | 12.5 / 5.0 | 10.5 / 2.0 | 0 / 2.5 |
+| 500 | quiet (-80 dB) | 26.9 / 8.9 | 27.1 / 2.1 | 1.3 / 3.0 |
+| 2000 | near | 61.7 / 75.0 | 59.8 / 5.8 | 62.7 / 6.5 |
+| 2000 | far | 43.2 / 49.3 | 39.5 / 6.0 | 1.0 / 7.6 |
+| 2000 | quiet (-80 dB) | 58.4 / 76.7 | 59.5 / 5.1 | 3.6 / 7.0 |
 
-Was gemacht wurde:
+What was done:
 
-1. **Suche in der Wiedergabeliste** (`AudioServer::_find_playback_list_node`) lief für jeden Aufruf durch die ganze Liste. Jetzt merkt sich die Wiedergabe ihren Eintrag. Das machte den Hauptthread bei vielen Quellen quadratisch langsam (2000 Quellen: 75 % auf 6 %). Gleicher Klang.
-2. **Unveränderte Updates auslassen:** steht der Hörer still, schickt der Player nichts mehr an den Audio-Server (jeder Aufruf legt Speicher an). Gleicher Klang.
-3. **Stille Pegel überspringen** und gleichbleibende Pegel ohne Rampe mischen. Exakt gleicher Klang (bei Nullpegel entfällt nur das Addieren von null; ein NaN aus dem Stream vergiftet den Bus nicht mehr).
-4. **Lautsprecher-Tabelle (Spcap)** wird einmal gebaut statt bei jedem Update.
-5. **Virtuelle Schleifen** (`audio/voices/virtual_loops`, Standard aus): eine Schleife mit Pegel null wird weder dekodiert noch gemischt. Kommt sie zurück, springt sie dorthin, wo sie jetzt wäre (geprüft: Position nach dem Zurückkommen gleich der einer ständig hörbaren Kontrollquelle). Für WAV (PCM, vorwärts), Ogg Vorbis und MP3. `audio/voices/inaudible_threshold_db` setzt zu leise Quellen auf exakt null (Standard -120 dB, weit unter dem Hörbaren; um -70 dB sparen große Szenen viel).
+1. **Search in the playback list** (`AudioServer::_find_playback_list_node`) walked the whole list on every call. Now the playback remembers its entry. This made the main thread quadratically slow with many sources (2000 sources: 75 % down to 6 %). Same sound.
+2. **Skip unchanged updates:** when the listener stands still, the player no longer sends anything to the audio server (every call allocates memory). Same sound.
+3. **Skip silent levels** and mix constant levels without a ramp. Exactly the same sound (at level zero only the addition of zero is dropped; a NaN from the stream no longer poisons the bus).
+4. **Speaker table (Spcap)** is built once instead of on every update.
+5. **Virtual loops** (`audio/voices/virtual_loops`, default off): a loop at level zero is neither decoded nor mixed. When it comes back, it jumps to where it would be now (checked: the position after coming back equals that of a control source that was always audible). For WAV (PCM, forward), Ogg Vorbis and MP3. `audio/voices/inaudible_threshold_db` sets sources that are too quiet to exactly zero (default -120 dB, far below audible; around -70 dB large scenes save a lot).
 
-Übrig bleibt: viele *nahe, hörbare* Quellen kosten wie bisher (Dekodieren und Mischen). Dafür kommen Priorität und Grenzen (maximale echte Stimmen, maximale Stimmen je Klang).
+What remains: many *near, audible* sources cost as before (decoding and mixing). For that there are priority and limits (maximum real voices, maximum voices per sound).
 
-## Stimmenlimit und Priorität
+## Voice limit and priority
 
-`audio/voices/max_real_voices` (alle 2D/3D-Player) und `audio/voices/max_per_sound` (gleicher Stream, z. B. 8 gleiche Schritte), beide Standard 0 = kein Limit. `AudioStreamPlayer2D/3D.priority` (0 = wichtigste, Standard 128). Es zählen zuerst die Priorität, dann die Lautstärke am Hörer; wer schon echt ist, bleibt (Bonus 1,4), damit zwei gleich laute Stimmen nicht jedes Bild wechseln. Stumm gestellte Stimmen laufen leise weiter (Schleifen werden mit `virtual_loops` nicht einmal dekodiert) und sind rechtzeitig wieder da.
+`audio/voices/max_real_voices` (all 2D/3D players) and `audio/voices/max_per_sound` (same stream, e.g. 8 identical footsteps), both default 0 = no limit. `AudioStreamPlayer2D/3D.priority` (0 = most important, default 128). Priority counts first, then loudness at the listener; a voice that is already real stays (bonus 1.4), so two equally loud voices do not swap every frame. Muted voices keep running quietly (loops are not even decoded with `virtual_loops`) and are back in time.
 
-Test (Cloud): 100 gleiche Töne in 2 bis 101 m Abstand, RMS der Aufnahme: alle 100 = 0,889; nur die 8 nächsten existieren = 0,3661; alle 100 mit `max_per_sound=8` = 0,3661; dasselbe, aber die fernste Quelle hat Priorität 0 = 0,3249 (die fernste ersetzt die achte).
+Test (cloud): 100 identical tones at 2 to 101 m distance, RMS of the recording: all 100 = 0.889; only the 8 nearest exist = 0.3661; all 100 with `max_per_sound=8` = 0.3661; the same, but the farthest source has priority 0 = 0.3249 (the farthest replaces the eighth).
 
-## Kopfhörer-Modus (`audio/general/3d_binaural_headphones`)
+## Headphone mode (`audio/general/3d_binaural_headphones`)
 
-500 hörbare 3D-Quellen, Dummy-Treiber: Audio-Thread 26,4 % ohne, 37,8 % mit Kopfhörer-Modus (je Stimme eine Verzögerung für beide Ohren und je ein Tiefpass). Hauptthread unverändert (2,2 % / 2,3 %). Bei 2000 Quellen 55,9 % gegen 64,7 %.
+500 audible 3D sources, dummy driver: audio thread 26.4 % without, 37.8 % with headphone mode (one delay for both ears per voice and one low-pass each). Main thread unchanged (2.2 % / 2.3 %). With 2000 sources 55.9 % against 64.7 %.
 
-## Stille Quellen und Stimmenlimit: Standard für neue Projekte
+## Silent sources and voice limit: defaults for new projects
 
-Messung auf Noas PC (Dummy-Treiber, 2000 Quellen, Hauptthread + Audio-Thread in % eines Kerns, vor und nach PR 224): hörbar 56,6 + 53,5 vor, 3,1 + 53,4 nach; außer Reichweite 44,7 + 33,4 vor, 2,2 + 27,6 nach; still 52,1 + 54,0 vor, 2,1 + 51,1 nach. Der Hauptthread ist gelöst, der Audio-Thread ist der Rest, weil `audio/voices/virtual_loops` standardmäßig aus ist.
+Measurement on the author's PC (dummy driver, 2000 sources, main thread + audio thread in % of one core, before and after the change): audible 56.6 + 53.5 before, 3.1 + 53.4 after; out of range 44.7 + 33.4 before, 2.2 + 27.6 after; silent 52.1 + 54.0 before, 2.1 + 51.1 after. The main thread is solved; the audio thread is what remains because `audio/voices/virtual_loops` is off by default.
 
-Cloud-Messung mit allen Einstellungen (2000 Quellen, `bench.gd`), Hauptthread + Audio-Thread:
+Cloud measurement with all settings (2000 sources, `bench.gd`), main thread + audio thread:
 
-| Fall | Einstellungen | Ergebnis |
+| Case | Settings | Result |
 |---|---|---|
-| still (-80 dB) | Standard (aus, -120 dB) | 6,4 + 59,2 |
-| still | `virtual_loops` an, Schwelle -120 | 6,1 + 60,2 (hilft nicht: -80 dB ist nicht null) |
-| still | `virtual_loops` an, Schwelle -80 | 7,9 + 16,8 |
-| still | `virtual_loops` an, Schwelle -70 | 7,5 + 3,2 |
-| außer Reichweite (100 m) | aus / an mit -70 | 6,1 + 38,7 / 6,5 + 1,0 |
+| silent (-80 dB) | default (off, -120 dB) | 6.4 + 59.2 |
+| silent | `virtual_loops` on, threshold -120 | 6.1 + 60.2 (does not help: -80 dB is not zero) |
+| silent | `virtual_loops` on, threshold -80 | 7.9 + 16.8 |
+| silent | `virtual_loops` on, threshold -70 | 7.5 + 3.2 |
+| out of range (100 m) | off / on with -70 | 6.1 + 38.7 / 6.5 + 1.0 |
 
-`virtual_loops` allein reicht also nicht: Quellen, die nur leise gestellt sind (z. B. `volume_db = -80`), sind nicht exakt null und werden erst mit `inaudible_threshold_db` ab -70 übersprungen. -70 dB liegt unter der Auflösung von 16 Bit und ist unter jedem Nutzsignal nicht zu hören. Darum bekommen **neue Projekte** beide Werte vom Projektassistenten (`audio/voices/virtual_loops = true`, `audio/voices/inaudible_threshold_db = -70`); bestehende Projekte behalten ihre Einstellung (aus, -120), eine Vorlage kann beides überschreiben.
+So `virtual_loops` alone is not enough: sources that are only turned down (e.g. `volume_db = -80`) are not exactly zero and are skipped only with `inaudible_threshold_db` from -70. -70 dB is below the resolution of 16 bits and inaudible under any useful signal. For that reason **new projects** get both values from the project wizard (`audio/voices/virtual_loops = true`, `audio/voices/inaudible_threshold_db = -70`); existing projects keep their setting (off, -120); a template can override both.
 
-Hörbare Quellen (2000 nahe Quellen, `virtual_loops` an, Schwelle -70), Hauptthread + Audio-Thread, je nach `audio/voices/max_real_voices`:
+Audible sources (2000 near sources, `virtual_loops` on, threshold -70), main thread + audio thread, by `audio/voices/max_real_voices`:
 
-| Limit | Hauptthread | Audio-Thread |
+| Limit | Main thread | Audio thread |
 |---|---|---|
-| keins | 5,5 % | 60,4 % |
-| 256 | 8,7 % | 19,1 % |
-| 128 | 11,2 % | 14,1 % |
-| 64 | 10,7 % | 8,7 % |
-| 32 | 10,9 % | 6,7 % |
+| none | 5.5 % | 60.4 % |
+| 256 | 8.7 % | 19.1 % |
+| 128 | 11.2 % | 14.1 % |
+| 64 | 10.7 % | 8.7 % |
+| 32 | 10.9 % | 6.7 % |
 
-Der Hauptthread steigt bei einem Limit etwas (die Sortierung der 2000 Meldungen je Bild). Mit 500 Quellen: 28,7 % ohne Limit, 4,4 % mit 64.
+The main thread rises somewhat with a limit (sorting the 2000 reports per frame). With 500 sources: 28.7 % without a limit, 4.4 % with 64.
 
-**Empfehlung:** Desktop 128 (bei 2000 Quellen 14 % eines Kerns im Audio-Thread), Telefon 32 (7 % in der Cloud, Telefonkerne sind langsamer, darum 32 und auf dem Gerät prüfen). Dazu `max_per_sound` 8 bis 16, damit zum Beispiel 50 gleiche Schritte nicht alle Stimmen belegen. Das Limit bleibt standardmäßig aus (0), weil es hörbar ist; die Zahlen stehen in der Beschreibung der Einstellung.
+**Recommendation:** desktop 128 (at 2000 sources 14 % of a core in the audio thread), phone 32 (7 % in the cloud; phone cores are slower, so 32 and check on the device). Plus `max_per_sound` 8 to 16 so that, for example, 50 identical footsteps do not occupy all voices. The limit stays off by default (0) because it is audible; the numbers are in the setting's description.

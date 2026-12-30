@@ -138,6 +138,27 @@ public class GlobalMgr : MonoBehaviour
     void Awake() { Instance = this; }
 }
 
+// A singleton below a scene root that persists only itself, and a plain object next to it.
+public class Quiet : MonoBehaviour { }
+public class Persister : MonoBehaviour { void Awake() { DontDestroyOnLoad(gameObject); } }
+
+// Many persistent objects in one scene (two with the same name), each counting its Awake.
+public class Counter : MonoBehaviour { public static int awakes; void Awake() { awakes++; DontDestroyOnLoad(gameObject); } }
+
+// A manager that fills a reference in Awake from a component on an inactive object two levels below it.
+public class DeepChild : MonoBehaviour { }
+public class DeepSeeker : MonoBehaviour
+{
+    public static int foundInAwake = -1;
+    void Awake() { foundInAwake = GetComponentInChildren<DeepChild>(true) != null ? 1 : 0; }
+}
+
+// Like a dialogue manager: detaches itself from its scene and persists.
+public class Detacher : MonoBehaviour
+{
+    void Awake() { transform.SetParent(null, false); DontDestroyOnLoad(gameObject); }
+}
+
 public class Survivor : MonoBehaviour
 {
     void Awake() { DontDestroyOnLoad(gameObject); }

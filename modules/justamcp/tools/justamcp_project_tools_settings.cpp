@@ -559,6 +559,9 @@ Dictionary JustAMCPProjectTools::set_project_setting(const Dictionary &p_args) {
 		ret["error"] = "key is required.";
 		return ret;
 	}
+	if (JustAMCPSettingsResolver::is_protected_setting_key(key)) {
+		return justamcp_make_error(JustAMCPErrorPrefix::DENIED, vformat("The setting \"%s\" controls MCP and remote control access (allow_*, bind_*, oauth_*, tokens, blazium/remote_control/*) and cannot be changed through MCP. Change it in the Project Settings or Editor Settings window.", key));
+	}
 
 	Variant value = p_args.get("value", Variant());
 	if (value.get_type() == Variant::STRING) {

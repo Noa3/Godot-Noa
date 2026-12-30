@@ -1,50 +1,48 @@
-# Pakete und Erweiterungen
+# Packages and extensions
 
-Der Paketmanager (Projekt > Werkzeuge > Paketmanager...) verwaltet `res://packages.json`.
+The package manager (Project > Tools > Package Manager...) manages `res://packages.json`.
 
-## Pakete (Stufe 1)
+## Packages
 
-- Quellen: Git-Adresse (https, ssh, lokaler Ordner) oder ein Ordner. Installiert wird nach `res://packages/<name>`.
-- Sicherheit: Namen nur `A-Z a-z 0-9 . _ -`, keine Hooks oder Submodule, `.git` wird entfernt, keine Symlinks.
+- Sources: a Git address (https, ssh, local folder) or a folder. Packages are installed to `res://packages/<name>`.
+- Safety: names may contain only `A-Z a-z 0-9 . _ -`; no hooks or submodules, `.git` is removed, no symlinks.
 
-## Erweiterungen aus einem Katalog (Stufe 2)
+## Extensions from a catalog
 
-Schaltfläche **Extensions...** im Paketmanager. Ein Katalog ist ein Ordner im Netz (nur `https://`) mit
+The **Extensions...** button in the package manager. A catalog is a folder on the network (`https://` only) with
 
 - `index.json`: `{"entries": ["steam.json", ...]}`
-- je Erweiterung eine JSON-Datei:
+- one JSON file per extension:
 
 ```json
 {
   "id": "steam_ext",
   "name": "Steam",
   "version": "1.0",
-  "description": "Steam-Anbindung",
+  "description": "Steam integration",
   "install_to": "res://addons/steam_ext",
   "download_url": "https://example.org/steam_ext.zip",
-  "sha256": "<64 Hex-Zeichen der Zip-Datei>",
-  "requires_user_consent": { "title": "Steam", "text": "Text, dem der Entwickler zustimmen muss." }
+  "sha256": "<64 hex characters of the zip file>",
+  "requires_user_consent": { "title": "Steam", "text": "Text the developer must agree to." }
 }
 ```
 
-Regeln:
+Rules:
 
-- **Ohne gültigen `sha256` wird nichts installiert.** Stimmt der Hash des Downloads nicht, wird nichts entpackt.
-- `requires_user_consent`: der Text wird vor dem Download angezeigt; installiert wird erst nach Klick auf "I agree".
-- `install_to` ist genau ein Ordner unter `res://addons/` oder `res://packages/`. Pfade mit `..`, absolute Pfade, `\`, `:` und Symlinks im Zip werden abgelehnt.
-- Ein einzelner oberster Ordner im Zip (wie bei GitHub-Releases) wird entfernt.
-- Ist das Zip wie ein Projekt aufgebaut (`addons/<ordner>/...`, so sind die meisten Addon-Zips), landet der Inhalt von `addons/<ordner>/` direkt in `install_to` (der Ordnername muss dem letzten Teil von `install_to` entsprechen; weitere Ordner im Zip werden abgelehnt).
-- Plugins werden **nie automatisch aktiviert**; das macht der Entwickler in den Projekteinstellungen.
-- Der Zustand steht im Abschnitt `extensions` von `packages.json`.
-- Standardkatalog: `https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/catalog/` (im Dialog änderbar).
+- **Nothing is installed without a valid `sha256`.** If the hash of the download does not match, nothing is unpacked.
+- `requires_user_consent`: the text is shown before the download; installation starts only after clicking "I agree".
+- `install_to` is exactly one folder under `res://addons/` or `res://packages/`. Paths with `..`, absolute paths, `\`, `:` and symlinks in the zip are rejected.
+- A single top-level folder in the zip (as in GitHub releases) is removed.
+- If the zip is laid out like a project (`addons/<folder>/...`, as most addon zips are), the content of `addons/<folder>/` goes directly into `install_to` (the folder name must match the last part of `install_to`; other folders in the zip are rejected).
+- Plugins are **never enabled automatically**; the developer does that in the project settings.
+- State is kept in the `extensions` section of `packages.json`.
+- Default catalog: `https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/catalog/` (changeable in the dialog).
 
-Test ohne Netz: `godot --headless --editor --path tools/godot-noa/tests/extension_catalog` gibt `RESULT: PASS` aus.
+Offline test: `godot --headless --editor --path tools/godot-noa/tests/extension_catalog` prints `RESULT: PASS`.
 
-## Werkzeuge im Katalog (`"kind": "tool"`)
+## Tools in the catalog (`"kind": "tool"`)
 
-Ein Eintrag mit `"kind": "tool"` ist ein Programm, das der **Editor** benutzt (zum Beispiel der Compiler `zig`, mit dem der
-Export `@native`-Funktionen in Maschinencode übersetzt, siehe `NATIVE_FUNCTIONS.md`), kein Teil des Projekts. Einträge ohne
-`kind` (alle bisherigen, zum Beispiel `steam.json`) funktionieren unverändert.
+An entry with `"kind": "tool"` is a program used by the **editor** (for example the compiler `zig`, with which the export translates `@native` functions to machine code, see `NATIVE_FUNCTIONS.md`), not part of the project. Entries without `kind` (all earlier ones, for example `steam.json`) work unchanged.
 
 ```json
 {
@@ -53,84 +51,54 @@ Export `@native`-Funktionen in Maschinencode übersetzt, siehe `NATIVE_FUNCTIONS
   "name": "zig (C compiler for @native)",
   "version": "0.17.1",
   "downloads": {
-    "linuxbsd.x86_64": { "url": "https://...", "sha256": "<64 Hex>", "strip": "ziglang/", "executables": ["zig"] },
-    "windows.x86_64":  { "url": "https://...", "sha256": "<64 Hex>", "strip": "ziglang/", "executables": ["zig.exe"] }
+    "linuxbsd.x86_64": { "url": "https://...", "sha256": "<64 hex>", "strip": "ziglang/", "executables": ["zig"] },
+    "windows.x86_64":  { "url": "https://...", "sha256": "<64 hex>", "strip": "ziglang/", "executables": ["zig.exe"] }
   },
   "requires_user_consent": { "title": "...", "text": "..." }
 }
 ```
 
-- Statt `install_to`, `download_url` und `sha256` gibt es `downloads`: je Rechnertyp (`<System>.<Prozessor>`, zum Beispiel
-  `linuxbsd.x86_64`, `windows.x86_64`, `macos.arm64`) eine Datei. Der Editor nimmt die Datei, die zu seinem eigenen Rechner passt.
-  Fehlt sie, sagt der Dialog das und lädt nichts.
-- Je Datei: `url` (nur https), `sha256` (Pflicht, ohne gültigen Hash wird nichts installiert), `strip` (Ordner im Zip, dessen Inhalt
-  entpackt wird, alles andere im Zip wird ignoriert) und `executables` (Dateien darin, die das Ausführen-Recht bekommen).
-- Es werden nur Zip-Dateien unterstützt, mit denselben Prüfungen wie bei Erweiterungen (keine `..`-Pfade, keine Symlinks, Größengrenze).
-- Installiert wird **einmal für den Editor** nach `<Editor-Datenordner>/tools/<id>/<version>/` (unter Linux
-  `~/.local/share/godot/tools/...`), gilt für alle Projekte, steht nie im Projekt und wird nie mit dem Spiel exportiert. Eine
-  Datei `.installed.json` im Ordner zeigt, dass die Installation fertig ist; unfertige Ordner zählen nicht.
-- Geladen wird erst nach dem Klick auf "Install" (mit dem Text aus `requires_user_consent`, falls der Eintrag einen hat). Nichts
-  lädt von selbst, auch nicht beim Export.
-- Entfernen im selben Dialog löscht den Ordner des Werkzeugs.
+- Instead of `install_to`, `download_url` and `sha256` there is `downloads`: one file per machine type (`<system>.<processor>`, for example `linuxbsd.x86_64`, `windows.x86_64`, `macos.arm64`). The editor takes the file that matches its own machine. If there is none, the dialog says so and downloads nothing.
+- Per file: `url` (https only), `sha256` (required; nothing is installed without a valid hash), `strip` (folder in the zip whose content is unpacked; everything else in the zip is ignored) and `executables` (files in it that get the execute permission).
+- Only zip files are supported, with the same checks as for extensions (no `..` paths, no symlinks, size limit).
+- Tools are installed **once for the editor** into `<editor data folder>/tools/<id>/<version>/` (on Linux `~/.local/share/godot/tools/...`), apply to all projects, are never in the project and are never exported with the game. A file `.installed.json` in the folder shows that the installation is complete; incomplete folders do not count.
+- Download starts only after clicking "Install" (with the text from `requires_user_consent`, if the entry has one). Nothing downloads on its own, not even at export.
+- Removing in the same dialog deletes the tool's folder.
 
-Der Eintrag `zig.json` nennt die offiziellen `ziglang`-Dateien (Wheels, das sind Zip-Dateien) des zig-Projekts auf PyPI,
-Version 0.17.1, mit den Hashes, die PyPI dafür angibt. Die Hashes der Dateien für Linux und Windows x86_64 wurden nach dem
-Herunterladen nachgerechnet. Größe: etwa 100 MB Download, etwa 360 MB entpackt.
+The `zig.json` entry names the official `ziglang` files (wheels, which are zip files) of the zig project on PyPI, version 0.17.1, with the hashes PyPI gives for them. The hashes of the Linux and Windows x86_64 files were recomputed after downloading. Size: about 100 MB download, about 360 MB unpacked.
 
-## Projekt im Team oder als ZIP weitergeben
+## Sharing a project with a team or as a ZIP
 
-`res://packages.json` ist die Sperrdatei des Projekts (sortiert, eine Zeile pro Eintrag, merged gut in Git). Sie nennt je Paket die
-genaue Quelle: bei Git-Paketen Adresse, Ref und Commit; bei Erweiterungen `download_url`, `sha256`, `size_bytes` und `license`.
-Sie gehört in Git und in jede ZIP. Die Pakete selbst (`res://packages/`, `res://addons/<ordner>/`) sind normale Projektdateien und
-werden **nicht** automatisch ignoriert, damit Änderungen und Offline-Arbeit sicher sind.
+`res://packages.json` is the project's lock file (sorted, one line per entry, merges well in Git). For each package it names the exact source: for Git packages address, ref and commit; for extensions `download_url`, `sha256`, `size_bytes` and `license`. It belongs in Git and in every ZIP. The packages themselves (`res://packages/`, `res://addons/<folder>/`) are normal project files and are **not** ignored automatically, so that changes and offline work are safe.
 
-- **Öffnen:** fehlt etwas, fragt der Editor einmal ("This project needs N package(s) ... Load all"), mit Anzahl, Größe, Quelle und
-  Lizenz. Bis zur Antwort wird nichts geladen oder ausgeführt, das Projekt öffnet normal. "Not now" lässt alles wie es ist;
-  später geht es über Paketmanager > Restore Missing.
-- **Prüfungen:** jede Zeile der Datei wird wie ein Katalogeintrag geprüft (nur https, gültiger SHA-256, Zielordner direkt unter
-  `res://addons/` oder `res://packages/`); ungültige Zeilen erscheinen nie in der Liste. Ein Download mit falschem Hash wird nicht entpackt.
-- **Build-Server:** `godot --headless --editor --path <projekt> -- --restore-packages` lädt alles ohne Rückfrage (wer den Befehl startet,
-  stimmt zu), gibt das Ergebnis aus und beendet sich mit 0 (ok) oder 1 (Fehler). Ist nichts zu laden, beendet er sich sofort mit 0.
-- Plugins werden nie automatisch aktiviert.
+- **Opening:** if something is missing, the editor asks once ("This project needs N package(s) ... Load all"), with count, size, source and licence. Until you answer, nothing is loaded or run and the project opens normally. "Not now" leaves everything as it is; later it can be done via Package Manager > Restore Missing.
+- **Checks:** every line of the file is checked like a catalog entry (https only, valid SHA-256, target folder directly under `res://addons/` or `res://packages/`); invalid lines never appear in the list. A download with a wrong hash is not unpacked.
+- **Build server:** `godot --headless --editor --path <project> -- --restore-packages` loads everything without asking (whoever runs the command agrees), prints the result and exits with 0 (ok) or 1 (error). If there is nothing to load, it exits at once with 0.
+- Plugins are never enabled automatically.
 
-Test: `godot --headless --editor --path tools/godot-noa/tests/package_lock` gibt `RESULT: PASS` aus.
+Test: `godot --headless --editor --path tools/godot-noa/tests/package_lock` prints `RESULT: PASS`.
 
-## Git, Paketspeicher und eigene Änderungen
+## Git, package store and your own changes
 
-- **Git sieht nur die Liste.** Jeder Ordner, den der Paketmanager anlegt (`res://packages/<name>`, `res://addons/<ordner>`), bekommt
-  eine `.gitignore` mit `*`. So landen unveränderte Pakete nicht im Repository (auch nicht in einem öffentlichen), mit oder ohne
-  das Git-Paket des Editors; `packages.json` bringt sie wieder zurück. Bereits vorhandene Ordner bleiben unverändert, auch bei Updates.
-- **Projekteinstellung `godot_noa/packages/keep_in_git`** (Standard aus): an, dann bekommen *neue* Pakete keine `.gitignore`
-  (manche Teams wollen alles im Repository). Pakete mit `"no_redistribute": true` im Katalogeintrag (Lizenz erlaubt keine
-  Weitergabe, zum Beispiel NVIDIAs DLSS) bleiben immer ignoriert und lassen sich nicht übernehmen.
-- **Änderungen an Paketen:** der Paketmanager merkt sich einen Hash der installierten Dateien. Wurde ein Paket danach verändert,
-  steht in der Liste "Modified" mit Warnung, denn Git sieht die Änderung nicht. **Take Over** löscht die `.gitignore`, das Paket wird
-  wie eigener Code committet (und künftig nicht mehr als verändert gemeldet).
-- **Paketspeicher pro Rechner:** jedes geprüfte Archiv liegt zusätzlich in `<Editor-Datenordner>/package_store/<sha256>.zip`.
-  Beim Wiederherstellen wird zuerst dort gesucht (Hash wird erneut geprüft, beschädigte Dateien werden gelöscht), so geht es
-  offline und ohne zweiten Download. Ein Ordner, der im Projekt existiert, wird beim Wiederherstellen nie überschrieben.
+- **Git sees only the list.** Every folder the package manager creates (`res://packages/<name>`, `res://addons/<folder>`) gets a `.gitignore` with `*`. Unmodified packages therefore do not end up in the repository (not even a public one), with or without the editor's Git package; `packages.json` brings them back. Existing folders stay unchanged, also on updates.
+- **Project setting `godot_noa/packages/keep_in_git`** (default off): when on, *new* packages get no `.gitignore` (some teams want everything in the repository). Packages with `"no_redistribute": true` in the catalog entry (the licence does not allow redistribution, for example NVIDIA's DLSS) are always ignored and cannot be taken over.
+- **Changes to packages:** the package manager remembers a hash of the installed files. If a package was changed afterwards, the list shows "Modified" with a warning, because Git does not see the change. **Take Over** deletes the `.gitignore`; the package is then committed like your own code (and no longer reported as modified).
+- **Per-machine package store:** every verified archive is also kept in `<editor data folder>/package_store/<sha256>.zip`. When restoring, this is searched first (the hash is checked again, damaged files are deleted), so it works offline and without a second download. A folder that exists in the project is never overwritten on restore.
+- **Updates:** If the catalog has a different version than the installed one, the dialog shows "Update available" and the question with "Update" runs the update. The new files are first created next to the folder and checked, then the folders are swapped; if copying fails, the old folder stays unchanged. If the old folder has local changes (or the package manager did not create it), it is moved to `.godot/package_backups/<id>-<version>/` instead of being deleted.
 
-## Projekt teilen (Werkzeuge > Share Project...)
+## Sharing a project (Tools > Share Project...)
 
-Packt eine saubere ZIP für Teammitglieder oder als Sicherung (der Ordner im ZIP trägt den Projektnamen). Ausgelassen werden `.godot`
-(Caches, importierte Dateien, Export-Zugangsdaten), `.git`, `.hg`, `.svn`, Signierschlüssel und Zertifikate (`*.keystore`, `*.jks`,
-`*.p12`, `*.pfx`, `*.pem`, `*.key`, `*.p8`, `*.mobileprovision`), `.env`-Dateien und `export_credentials.cfg`. In `export_presets.cfg`
-werden die Werte von Schlüsseln mit Passwort, Verschlüsselungsschlüssel, Token oder Keystore geleert (die Originaldatei bleibt
-unverändert). `packages.json` ist immer dabei. Mit "Include packages" werden die vom Paketmanager installierten Pakete mitgepackt
-(läuft dann offline), außer solchen mit `no_redistribute` (zum Beispiel DLSS). Die ZIP darf nicht im Projektordner liegen.
+Packs a clean ZIP for team members or as a backup (the folder in the ZIP carries the project name). Left out: `.godot` (caches, imported files, export credentials), `.git`, `.hg`, `.svn`, signing keys and certificates (`*.keystore`, `*.jks`, `*.p12`, `*.pfx`, `*.pem`, `*.key`, `*.p8`, `*.mobileprovision`), `.env` files and `export_credentials.cfg`. In `export_presets.cfg`, the values of keys with password, encryption key, token or keystore are blanked (the original file stays unchanged). `packages.json` is always included. With "Include packages", the packages installed by the package manager are packed too (so it works offline), except those with `no_redistribute` (for example DLSS). The ZIP must not be inside the project folder.
 
-## Warnung bei älterer Editor-Version
+## Warning for an older editor version
 
-Das Projekt merkt sich in `godot_noa/project/editor_version` (Hauptversion.Nebenversion.Patch), mit welchem Editor es zuletzt
-gespeichert wurde (kommt mit dem nächsten normalen Speichern, beim Öffnen wird nichts geschrieben). Öffnet ein *älterer* Editor ein
-Projekt, das ein neuerer gespeichert hat, fragt er: "Open anyway" oder "Close editor". Die Prüfung vor dem Öffnen im Projektmanager
-(Kompatibilität mit anderen Godot-Versionen) bleibt unverändert.
+The project records in `godot_noa/project/editor_version` (major.minor.patch) which editor saved it last (written at the next normal save; nothing is written on open). If an *older* editor opens a project that a newer one saved, it asks: "Open anyway" or "Close editor". The check before opening in the project manager (compatibility with other Godot versions) is unchanged.
 
-Test: `godot --headless --editor --path tools/godot-noa/tests/project_share` gibt `RESULT: PASS` aus.
+Test: `godot --headless --editor --path tools/godot-noa/tests/project_share` prints `RESULT: PASS`.
 
-## Gruppen, Suche und Sammelpakete im Katalog
+## Groups, search and bundles in the catalog
 
-Neue, alle optionalen Felder eines Katalogeintrags (alte Einträge ohne sie funktionieren unverändert und stehen unter "Other"):
+New, all optional fields of a catalog entry (old entries without them work unchanged and appear under "Other"):
 
 ```json
 {
@@ -144,22 +112,13 @@ Neue, alle optionalen Felder eines Katalogeintrags (alte Einträge ohne sie funk
 }
 ```
 
-- `category`: `Graphics`, `Physics`, `World`, `Services` oder `Tools` (Groß-/Kleinschreibung egal); alles andere und fehlend = `Other`.
-- `tags`: bis zu 10 Suchwörter (je höchstens 30 Zeichen). `renderers`: nur zur Anzeige (leer = alle). `size_bytes`: für die Größenangabe
-  vor dem Download. `depends`: Ids, die mitinstalliert werden (zuerst, ohne Doppelte, Zyklen schaden nicht).
-- **Sammelpakete** (`"kind": "bundle"`) haben keine Dateien, nur `"includes": ["cloth", "destruction"]` (Ids). "Install" installiert
-  alle Mitglieder samt Abhängigkeiten, die das Projekt noch nicht hat, mit **einer** Frage (Quellen, Größe, alle Zustimmungstexte).
-  Werkzeuge (`"kind": "tool"`) in einem Sammelpaket werden übersprungen und einzeln installiert; unbekannte Ids werden genannt.
-- Im Dialog (Paketmanager > Extensions...): Einträge nach Gruppen, Suche (alle Wörter müssen in Name, Id, Beschreibung, Gruppe oder
-  Tags vorkommen), Filter Alle / Installiert / Nicht installiert / Updates. Jedes Paket bleibt einzeln wählbar.
+- `category`: `Graphics`, `Physics`, `World`, `Services` or `Tools` (case does not matter); anything else or missing = `Other`.
+- `tags`: up to 10 search words (at most 30 characters each). `renderers`: display only (empty = all). `size_bytes`: for the size shown before download. `depends`: ids that are installed with it (first, without duplicates; cycles do no harm).
+- **Bundles** (`"kind": "bundle"`) have no files, only `"includes": ["cloth", "destruction"]` (ids). "Install" installs all members with their dependencies that the project does not have yet, with **one** question (sources, size, all consent texts). Tools (`"kind": "tool"`) in a bundle are skipped and installed individually; unknown ids are named.
+- In the dialog (Package Manager > Extensions...): entries by group, search (all words must appear in name, id, description, group or tags), filter All / Installed / Not installed / Updates. Every package can still be chosen individually.
 
-Test: `godot --headless --editor --path tools/godot-noa/tests/catalog_groups` gibt `RESULT: PASS` aus.
+Test: `godot --headless --editor --path tools/godot-noa/tests/catalog_groups` prints `RESULT: PASS`.
 
-## Wunschliste eines Projekts (`packages.wanted.json`)
+## A project's wish list (`packages.wanted.json`)
 
-Der Unity-Import schreibt `res://packages.wanted.json` mit `{"wanted": ["spline_kit", "level_kit"]}`: Katalog-Ids von Paketen, die zum
-Unity-Projekt passen (`catalog_id` in `misc/noa/unity_package_map.json`). Beim Öffnen (wenn nichts anderes fehlt) lädt der Paketmanager den
-Katalog, löst die Ids samt Abhängigkeiten auf und stellt **eine** Frage (Quellen, Größe, Zustimmungstexte). Nichts wird vorher geladen; "Abbrechen"
-lässt alles unverändert (die Datei bleibt, die Frage kommt beim nächsten Öffnen wieder). Nach der Installation, oder wenn alles schon
-im Projekt ist, wird die Datei gelöscht. Ungültige Ids, Doppelte und mehr als 50 Einträge werden verworfen; Ids, die der Katalog nicht kennt,
-werden in der Frage genannt und übersprungen.
+The Unity import writes `res://packages.wanted.json` with `{"wanted": ["spline_kit", "level_kit"]}`: catalog ids of packages that fit the Unity project (`catalog_id` in `misc/noa/unity_package_map.json`). When the project opens (if nothing else is missing), the package manager loads the catalog, resolves the ids with their dependencies and asks **one** question (sources, size, consent texts). Nothing is downloaded beforehand; "Cancel" leaves everything unchanged (the file stays, and the question comes again at the next open). After installation, or if everything is already in the project, the file is deleted. Invalid ids, duplicates and more than 50 entries are discarded; ids the catalog does not know are named in the question and skipped.

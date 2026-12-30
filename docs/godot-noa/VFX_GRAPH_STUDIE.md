@@ -1,71 +1,66 @@
-# VFX Graph: was passt auf den Graph-Editor?
+# VFX Graph: what fits the graph editor?
 
-Untersuchung, kein Code. Ziel (Noa): Unitys VFX Graph (Partikel-Effekte als Graph, auf der GPU) so weit übernehmen, wie es auf unseren Graph-Editor (`VisualShader` mit den Partikel-Funktionen, die Graph-Bedienung aus PR 198/212) passt.
+A study, no code. Goal: take over as much of Unity's VFX Graph (particle effects as a graph, on the GPU) as fits our graph editor (`VisualShader` with the particle functions, graph handling from PR 198/212).
 
-**Quellen und Grenzen.** Nachgeführt am 2026-12-26: die Seiten des Unity-Handbuchs zu den Kontexten, zu Set Position (Cone), Velocity from Direction & Speed (Spherical), Conform to Sphere, Collision Shape und Kill Shape sind jetzt gelesen (Lesezugriff über die Websuche, curl bleibt gesperrt). Gelesen sind **nicht** alle Seiten: die Tabelle unten ist weiter aus dem Aufbau zusammengestellt, nur Spawn, Initialize, Update und die genannten Blöcke sind gegen das Handbuch geprüft. Der Spawn-Kontext hat dort Loop Duration, Loop Count, Delay Before Loop und Delay After Loop; Blöcke schreiben Attribute mit Composition (Set, Add, Multiply, Blend). Für Conform to Sphere nennt das Handbuch keine Formel. Kein Unity-Code, keine Dekompilierung.
+**Sources and limits.** The Unity manual pages on the contexts, Set Position (Cone), Velocity from Direction & Speed (Spherical), Conform to Sphere, Collision Shape and Kill Shape have been read (read access through web search). **Not** all pages were read: the table below is otherwise put together from the structure, and only Spawn, Initialize, Update and the named blocks are checked against the manual. The spawn context there has Loop Duration, Loop Count, Delay Before Loop and Delay After Loop; blocks write attributes with a composition mode (Set, Add, Multiply, Blend). For Conform to Sphere the manual gives no formula. No Unity code, no decompilation.
 
-**Gebaut seit der Studie:** Schritt 2 als zehn Knoten (PR 327, `VFX_GRAPH_BLOECKE.md`), Schritt 1 als Erweiterung von `ParticleSystem3D` (Schleifenzahl, Pausen, Raten-Kurve, `UNITY_PARTICLES.md` Abschnitt PR 6) statt als eigener Reiter im Shader-Editor.
+**Built since the study:** step 2 as ten nodes (`VFX_GRAPH_BLOECKE.md`); step 1 as an extension of `ParticleSystem3D` (loop count, pauses, rate curve, see `UNITY_PARTICLES.md`, section Spawn) instead of its own tab in the shader editor.
 
-## Aufbau des VFX Graph und was Godot hat
+## Structure of the VFX Graph and what Godot has
 
-| VFX Graph | Godot-Noa heute | Passt? |
+| VFX Graph | GodotN today | Fits? |
 | --- | --- | --- |
-| **System** aus Kontexten Spawn → Initialize → Update → Output | `GPUParticles3D` mit Partikel-Shader: Funktionen Start (Initialize), Process (Update), Collide, dazu Zeichen-Durchgang (Output); Zeitablauf in `ParticleSystem3D` (PR 295) | ja, als Gliederung |
-| **Spawn**: Constant Rate, Periodic Burst, Single Burst, Variable Rate, Verzögerung | `ParticleSystem3D`: `rate_over_time`, `bursts`, `start_delay`, `duration`, `emit()` | ja für die festen Arten; „Variable Rate“ nur über Kurve im Skript, ein Spawn-Graph fehlt |
-| Spawn-Ereignisse von außen (`SendEvent`, Start/Stop) | `play()`, `stop()`, `emit(n)` | ja |
-| **Initialize**: Capacity, Bounds, Set Position (Shape), Set Velocity, Set Lifetime, Set Color/Size/Angle | `amount`, `visibility_aabb`, Start-Funktion des Partikel-Shaders, Formen aus PR 290, Material-Werte | ja; die Blöcke selbst (z. B. „Set Position Shape: Cone“) gibt es als Knoten nur zum Teil |
-| **Update**: Gravity, Drag (Linear Drag), Turbulence, Force, Conform to Sphere/Signed Distance Field, Age/Kill | Process-Funktion; Kraft-Knoten aus PR 123 (Turbulence, Drag, Vortex, Attract, Age, offen); Material: Gravity, Damping, Turbulence, Force-Kurve (PR 291) | größtenteils; „Conform to SDF“ fehlt |
-| Collision (Plane, Sphere, Box, Depth Buffer, SDF) | Partikel-Kollider (Box, Sphere, SDF, Heightfield) an `GPUParticles3D`; Kollisions-Funktion im Shader | Formen ja, **Depth Buffer** fehlt |
-| **Output**: Quad, Mesh, Point, Strip, Decal, Distortion, Lit-Varianten | Draw-Pass mit Quad oder Mesh, Billboard- und Stretch-Modi, Licht über Standard-Material; Verzerrung über Post-Process-Shader (PR 96) | Quad/Mesh/Lit ja; **Strip** und Decal-Ausgabe fehlen, Point nur als kleines Quad |
-| **Attribute** (position, velocity, age, lifetime, color, size, angle, alive, seed, particleId, benutzerdefiniert) | Shader-Eingänge `TRANSFORM`, `VELOCITY`, `COLOR`, `CUSTOM` (4 Werte), `USERDATA1–6` (je 4 Werte), `ACTIVE`, `NUMBER`, `INDEX` | ja; eigene Attribute gehen bis etwa 28 Zahlen, Unity hat keine feste Grenze |
-| **Operatoren** (Mathe, Rauschen, Kurve/Verlauf abtasten, Zufall, Texturen, Transformationen) | `VisualShader`-Knoten: Mathe, Noise, Curve-/Gradient-Textur, Zufall (`ParticleRandomness`), Texturen | ja, im Wesentlichen |
-| **Point Cache**, Position von Mesh/Skinned Mesh/Textur | `emission_point_texture`, `ParticleMeshEmitter`; Skinned Mesh fehlt | Mesh/Textur ja, Skinned nein |
-| **GPU Event** (Partikel erzeugt Partikel: bei Tod, Kollision, Rate) | Sub-Emitter am `GPUParticles3D` (bei Ende, Kollision, Anfang, Rate) | ja |
-| **Exposed Properties** (Blackboard) | Shader-Parameter (`uniform`), am Material setzbar; Graph-Blackboard aus PR 198 | ja |
-| **Subgraphs** und Block-Subgraphs | Gruppen/Notizen im Graph-Editor; echte Unterdiagramme als Knoten: nur über `VisualShaderNodeCustom`/Ausdruck | teils |
-| **Mehrere Systeme in einem Effekt**, Systeme tauschen Daten | mehrere Knoten im Baum; **kein** Lesen fremder Partikel-Puffer | Gruppierung ja, Datenaustausch nein |
-| Sortierung, Culling, Bounds-Modi, Fixed Time Step, Prewarm, Simulation Space | `sort`-Optionen der Zeichnung, Engine-Culling, `visibility_aabb`, `fixed_fps`, `prewarm`, `local_coords` | ja |
-| Shader-Graph als Ausgabe-Material | `VisualShader` als Material | ja |
-| Visual Effect Asset (`.vfx`) und Komponente | `.tscn` mit `GPUParticles3D`/`ParticleSystem3D`; Import siehe unten | Format neu zu lesen |
+| **System** of contexts Spawn → Initialize → Update → Output | `GPUParticles3D` with particle shader: functions Start (Initialize), Process (Update), Collide, plus the draw pass (Output); timeline in `ParticleSystem3D` | yes, as a structure |
+| **Spawn**: Constant Rate, Periodic Burst, Single Burst, Variable Rate, delay | `ParticleSystem3D`: `rate_over_time`, `bursts`, `start_delay`, `duration`, `emit()` | yes for the fixed kinds; "Variable Rate" only through the rate curve; no spawn graph |
+| Spawn events from outside (`SendEvent`, Start/Stop) | `play()`, `stop()`, `emit(n)` | yes |
+| **Initialize**: Capacity, Bounds, Set Position (shape), Set Velocity, Set Lifetime, Set Color/Size/Angle | `amount`, `visibility_aabb`, start function of the particle shader, emission shapes, material values | yes; the blocks themselves (e.g. "Set Position Shape: Cone") exist as nodes only in part |
+| **Update**: Gravity, Drag (Linear Drag), Turbulence, Force, Conform to Sphere/Signed Distance Field, Age/Kill | process function; force nodes (Turbulence, Drag, Vortex, Attract, Age); material: gravity, damping, turbulence, force curve | mostly; "Conform to SDF" missing |
+| Collision (Plane, Sphere, Box, Depth Buffer, SDF) | particle colliders (box, sphere, SDF, heightfield) on `GPUParticles3D`; collision function in the shader | shapes yes, **depth buffer** missing |
+| **Output**: Quad, Mesh, Point, Strip, Decal, Distortion, lit variants | draw pass with quad or mesh, billboard and stretch modes, lighting through the standard material; distortion through a post-process shader | quad/mesh/lit yes; **strip** and decal output missing, point only as a small quad |
+| **Attributes** (position, velocity, age, lifetime, color, size, angle, alive, seed, particleId, custom) | shader inputs `TRANSFORM`, `VELOCITY`, `COLOR`, `CUSTOM` (4 values), `USERDATA1–6` (4 values each), `ACTIVE`, `NUMBER`, `INDEX` | yes; custom attributes go up to about 28 numbers, Unity has no fixed limit |
+| **Operators** (maths, noise, sample curve/gradient, random, textures, transforms) | `VisualShader` nodes: maths, noise, curve/gradient texture, random (`ParticleRandomness`), textures | yes, in essence |
+| **Point Cache**, position from mesh/skinned mesh/texture | `emission_point_texture`, `ParticleMeshEmitter`; skinned mesh missing | mesh/texture yes, skinned no |
+| **GPU Event** (particle creates particles: on death, collision, rate) | sub-emitter on `GPUParticles3D` (at end, collision, start, rate) | yes |
+| **Exposed Properties** (blackboard) | shader parameters (`uniform`), settable on the material; graph blackboard | yes |
+| **Subgraphs** and block subgraphs | groups/notes in the graph editor; real sub-diagrams as nodes only through `VisualShaderNodeCustom`/expression | partly |
+| **Several systems in one effect**, systems exchange data | several nodes in the tree; **no** reading of other particle buffers | grouping yes, data exchange no |
+| Sorting, culling, bounds modes, fixed time step, prewarm, simulation space | `sort` options of the draw pass, engine culling, `visibility_aabb`, `fixed_fps`, `prewarm`, `local_coords` | yes |
+| Shader graph as output material | `VisualShader` as material | yes |
+| Visual Effect Asset (`.vfx`) and component | `.tscn` with `GPUParticles3D`/`ParticleSystem3D`; import see below | format would have to be read anew |
 
-## Einschätzung
+## Assessment
 
-Nach unserer Einschätzung (nicht gemessen, nur aus dem Aufbau gefolgert) braucht der größere Teil der üblichen Effekte (Feuer, Rauch, Funken, Zauber-Aura, Regen, Staub, Explosionen) nur Spawn, Initialize, Update und eine Quad-/Mesh-Ausgabe. Das ist mit `VisualShader` (Start/Process), `ParticleSystem3D` und den neuen Formen und Modulen abgedeckt, der Graph-Editor ist da. Was **nicht** passt oder erst gebaut werden muss:
+By our estimate (not measured, only inferred from the structure), the larger part of the usual effects (fire, smoke, sparks, magic aura, rain, dust, explosions) needs only Spawn, Initialize, Update and a quad or mesh output. That is covered by `VisualShader` (Start/Process), `ParticleSystem3D` and the new shapes and modules; the graph editor exists. What does **not** fit or has yet to be built:
 
-1. **Strips** (Bänder, die zwischen Partikeln gezogen werden, etwa Blitze, Schweife, Magie-Spuren). Godot hat nur Spur-Meshes je Partikel (`RibbonTrailMesh`, `TubeTrailMesh`), keine freien Strips.
-2. **Partikel lesen andere Systeme** und Systeme als Eingabe füreinander. Godot kapselt jeden Puffer.
-3. **Signed Distance Fields** als Kraft („Conform to SDF“) und ein Werkzeug zum Berechnen (SDF-Baker).
-4. **Depth-Buffer-Kollision** (Partikel prallen an dem ab, was die Kamera sieht).
-5. **Spawn als Graph** (Variable Rate, verschachtelte Zeitabläufe): heute nur feste Arten.
-6. **Block-Bibliothek**: die vielen fertigen Blöcke („Set Position: Cone“, „Orient: Face Camera“, „Kill Sphere“ …) gibt es als einzelne Knoten nur zum Teil.
-7. **Unterdiagramme** als eigener Knoten.
-8. Mehr als etwa 28 eigene Attribute und Skinned-Mesh-Positionen.
+1. **Strips** (ribbons drawn between particles, e.g. lightning, tails, magic trails). Godot has only per-particle trail meshes (`RibbonTrailMesh`, `TubeTrailMesh`), no free strips. See below.
+2. **Particles reading other systems**, and systems as input for each other. Godot encapsulates every buffer.
+3. **Signed distance fields** as a force ("Conform to SDF") and a tool to compute them (SDF baker).
+4. **Depth-buffer collision** (particles bounce off what the camera sees).
+5. **Spawn as a graph** (variable rate, nested timelines): today only fixed kinds.
+6. **Block library**: the many ready-made blocks ("Set Position: Cone", "Orient: Face Camera", "Kill Sphere" …) exist as single nodes only in part.
+7. **Sub-diagrams** as their own node.
+8. More than about 28 custom attributes, and skinned-mesh positions.
 
-## Vorschlag (kleine Schritte, jeder einzeln nutzbar)
+## Proposal (small steps, each usable on its own)
 
-Kein zweiter, getrennter Editor: der Graph-Editor mit den Kontexten Start/Process/Collide bekommt die VFX-Sprache obenauf.
+No second, separate editor: the graph editor with the contexts Start/Process/Collide gets the VFX vocabulary on top.
 
-1. **Spawn-Reiter** im Partikel-Graph, der die Felder von `ParticleSystem3D` (Rate, Bursts, Delay, Dauer) als Blöcke zeigt und schreibt. Klein, nutzt PR 295.
-2. **Block-Bibliothek** als Knoten für Start und Process (Positions-Formen aus PR 290, „Set Velocity from Direction“, Conform, Orient, Kill-Volumen, Turbulence u. a.), im Suchfenster (PR 212) nach Unitys Namen auffindbar. Mittlerer Aufwand, größter Nutzen.
-3. **Kontext-Ansicht**: Start/Process/Output als gestapelte Kästen wie im VFX Graph statt als Reiter. Reine Oberfläche, später.
-4. **Unterdiagramme** als Knoten (auch für Block-Gruppen).
-5. **Import `.vfx`** (Textdatei von Unity, wie `.asset`): nur einfache Graphen (Spawn-, Initialize-, Update-, Quad/Mesh-Output, übliche Operatoren), der Rest im Bericht. Erst nach Schritt 2, und nur an einer echten Datei prüfbar.
-6. **Strips** als eigenes Vorhaben (neuer Zeichen-Typ im Renderer), erst wenn Noa sie braucht.
+1. **Spawn tab** in the particle graph that shows and writes the fields of `ParticleSystem3D` (rate, bursts, delay, duration) as blocks. Small.
+2. **Block library** as nodes for Start and Process (position shapes, "Set Velocity from Direction", conform, orient, kill volume, turbulence and others), findable by Unity's names in the search popup. Medium effort, biggest benefit.
+3. **Context view**: Start/Process/Output as stacked boxes like in the VFX Graph instead of tabs. Pure interface, later.
+4. **Sub-diagrams** as nodes (also for block groups).
+5. **Import `.vfx`** (Unity text file, like `.asset`): only simple graphs (spawn, initialize, update, quad/mesh output, usual operators), the rest in the report. Only after step 2, and verifiable only on a real file.
+6. **Strips** as a project of their own (new draw type in the renderer), only if needed.
 
-SDF-Kraft, Depth-Buffer-Kollision und Datenaustausch zwischen Systemen: nicht planen, bis ein Projekt sie braucht.
+SDF force, depth-buffer collision and data exchange between systems: do not plan until a project needs them.
 
-## Offene Entscheidungen für Noa
+## Strips and `.vfx` import
 
-- Reicht „deckt die üblichen Effekte ab, Strips später“? Das ist unsere Empfehlung.
-- Sollen wir mit Schritt 1 und 2 anfangen? Beide hängen am Graph-Editor aus dem Thread „Postprocessing und Effekte visuell bauen“ (PR 123, 198, 212); die Absprache dort ist nötig, bevor Knoten gebaut werden.
+**Strips: already covered, build nothing new.** Godot has two things that together replace Unity's strips and Trail Renderer:
 
-## Strips und Import `.vfx` (Stand 2026-12-26, nach den Blöcken)
+- *Particle trails* in `GPUParticles3D` (`trail_enabled`, `trail_lifetime`, draw pass `RibbonTrailMesh` or `TubeTrailMesh`): every particle pulls a ribbon behind it. This corresponds to the VFX Graph output "Particle Strip" and the Particle System's Trails module. It works with `ParticleSystem3D` (which inherits from `GPUParticles3D`) and with the blocks; the trail follows the motion that the blocks produce.
+- `Trail3D` (upstream, `scene/3d/trail_3d.h`): a trail behind a moving node, with width curve, colour gradient, length or lifetime. This corresponds to the Trail Renderer.
 
-**Strips: schon abgedeckt, nichts neu bauen.** Godot hat zwei Dinge, die zusammen Unitys Strips und Trail Renderer ersetzen:
+What remains are differences, not gaps in the renderer: a strip in Unity has attributes per strip (`stripIndex`, `particleIndexInStrip`) and its own spawn rules per strip, which do not exist here. In Godot the trail mesh replaces the particle mesh (Unity usually draws the particle as well). The Trails module of the Unity particle import is covered in `UNITY_PARTICLES_IMPORT.md`.
 
-- *Partikelspuren* in `GPUParticles3D` (`trail_enabled`, `trail_lifetime`, Draw-Pass `RibbonTrailMesh` oder `TubeTrailMesh`): jedes Partikel zieht ein Band hinter sich her. Das entspricht dem Output „Particle Strip“ des VFX Graph und dem Trails-Modul des Particle System. Es läuft mit `ParticleSystem3D` (erbt von `GPUParticles3D`) und mit den Blöcken, die Spur folgt der Bewegung, die die Blöcke erzeugen.
-- `Trail3D` (Upstream, `scene/3d/trail_3d.h`): eine Spur hinter einem bewegten Knoten, mit Breitenkurve, Farbverlauf, Länge oder Lebensdauer. Das entspricht dem Trail Renderer.
-
-Was bleibt, sind Unterschiede, keine Lücken im Renderer: ein Strip in Unity hat Attribute je Strip (`stripIndex`, `particleIndexInStrip`) und eigene Spawn-Regeln je Strip, das gibt es hier nicht. In Godot ersetzt der Spur-Mesh den Partikel-Mesh (Unity zeichnet das Partikel meist zusätzlich). Ein kleiner, sinnvoller Schritt wäre der **Import des Trails-Moduls** im Importer (PR 302: `trail_enabled`, Lebensdauer, Breite, mit Warnung wegen des ersetzten Meshes); dort steht es heute nur als Warnung. Das ist nicht gebaut.
-
-**Import von `.vfx`: nach heutigem Stand nicht realistisch.** Die Datei ist ein von Unity erzeugter Text mit vielen verschachtelten Objekten (Kontexte, Blöcke, Operatoren, Slots). Nach meinem Kenntnisstand ist dieser Aufbau nicht dokumentiert und ändert sich mit der Version des VFX-Graph-Pakets. Ohne Dekompilierung und ohne den Paketcode (Lizenz) ließe er sich nur aus echten Beispieldateien ableiten, und ich habe keine. Außerdem hat Unitys Graph Operatoren, Kurven, Verläufe, Unterdiagramme und Ereignisse, die teils gar nicht auf unsere Knoten passen. Diese Einschätzung ist **nicht an einer Datei geprüft**. Sinnvoll wäre erst: Noa legt einen kleinen eigenen Effekt aus Unity ab (nur Spawn, Initialize, Update, Quad-Output), dann lässt sich sagen, ob sich ein Import für diesen Ausschnitt lohnt. Bis dahin ist der Weg „Effekt in Godot mit den Blöcken nachbauen“.
+**Importing `.vfx`: not realistic at the moment.** The file is text generated by Unity with many nested objects (contexts, blocks, operators, slots). To our knowledge this structure is not documented and changes with the version of the VFX Graph package. Without decompilation and without the package code (licence), it could only be derived from real example files, and we have none. Unity's graph also has operators, curves, gradients, sub-diagrams and events that partly do not fit our nodes at all. This assessment is **not checked against a file**. A sensible start would be a small effect of your own exported from Unity (only spawn, initialize, update, quad output); then we can say whether an import is worth it for that subset. Until then, the way is to rebuild the effect in GodotN with the blocks.

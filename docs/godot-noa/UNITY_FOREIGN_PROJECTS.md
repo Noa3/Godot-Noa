@@ -72,7 +72,7 @@ a C++ port of the script, no Python needed):
 
 - It starts with the first import of the converted project. In the editor it is a background task ("Compiling Unity
   C# scripts" in the background tasks panel, status line per build round, cancelable); headless it runs in place.
-- It only touches the converted copy: the project manager copies the Unity folder first, the builder writes
+- It only touches the converted copy: the project manager copies the Unity folder first (to a destination you choose, without Library, Temp, Logs, obj, Builds and .git, after a free-space check, with progress; there is no in-place option), the builder writes
   `unity_excluded_scripts.props`, `.unity_patched/`, `unity_disabled_statements.json`, and the report section next to
   `project.godot`. `tools/godot-noa/tests/unity_user_path/run.sh` checks that the original folder is unchanged.
 - The check build writes into `.unity_build/`, not into the editor's own output: a project assembly that appears in

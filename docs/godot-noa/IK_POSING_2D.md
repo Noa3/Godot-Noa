@@ -1,26 +1,25 @@
-# 2D-Figuren mit IK posen (Modul `ik_posing_2d`)
+# Posing 2D characters with IK (module `ik_posing_2d`)
 
-Ziel: Eine 2D-Figur mit `Skeleton2D` und `Bone2D` bequem einrichten: Ziel setzen, ziehen, Keyframes machen. Das Gegenstück zu `IK_POSING.md` (3D).
+Goal: set up a 2D character made of `Skeleton2D` and `Bone2D` conveniently: set a target, drag it, make keyframes. The 2D counterpart of `IK_POSING.md`.
 
-Das Modul benutzt den vorhandenen IK-Stapel (`SkeletonModificationStack2D` mit `SkeletonModification2DTwoBoneIK` und `SkeletonModification2DFABRIK`), kein zweites System. Es ist nur im Editor vorhanden.
+The module uses the existing IK stack (`SkeletonModificationStack2D` with `SkeletonModification2DTwoBoneIK` and `SkeletonModification2DFABRIK`), not a second system. It exists only in the editor.
 
-## Benutzen
+## Use
 
-1. Im Hierarchy-Dock den **Bone2D** wählen, der das Ziel erreichen soll (Spitze des Arms oder Beins), Rechtsklick, **Add IK Handle...**.
-2. Löser wählen: *Two Bone* (Arm, Bein: der gewählte Knochen und sein Elternknochen) oder *FABRIK* (lange Kette, „Bones in chain“ legt die Länge fest). Bei Two Bone lässt sich die Knickrichtung umdrehen.
-3. Es entsteht ein `Marker2D` als Ziel direkt unter der Szenenwurzel, an der Spitze des gewählten Knochens, und der IK-Stapel am `Skeleton2D` (ein vorhandener Stapel bekommt nur den neuen Eintrag und wird eingeschaltet). Das Ziel ist danach gewählt.
-4. Das Ziel mit dem normalen Verschieben-Werkzeug im 2D-Fenster ziehen: Die Knochen folgen.
-5. Keyframes: einen `AnimationPlayer` mit Animation öffnen, das `Skeleton2D` wählen, Rechtsklick:
-   - **Key IK Targets** schreibt die Position aller Ziele als Keys. Der IK-Stapel bleibt aktiv und rechnet die Knochen zur Laufzeit.
-   - **Bake IK Pose to Bone Keys** schreibt stattdessen die Drehung aller Knochen der IK-Ketten. Danach den Stapel ausschalten (*Enabled* aus), sonst zieht er die Knochen weiter zum Ziel.
+1. In the Hierarchy dock select the **Bone2D** that should reach the target (tip of the arm or leg), right-click, **Add IK Handle...**.
+2. Choose the solver: *Two Bone* (arm, leg: the chosen bone and its parent) or *FABRIK* (long chain, "Bones in chain" sets the length). With Two Bone the bend direction can be flipped.
+3. This creates a `Marker2D` as target directly under the scene root, at the tip of the chosen bone, and the IK stack on the `Skeleton2D` (an existing stack only gets the new entry and is switched on). The target is selected afterwards.
+4. Drag the target with the normal Move tool in the 2D view: the bones follow.
+5. Keyframes: open an `AnimationPlayer` with an animation, select the `Skeleton2D`, right-click:
+   - **Key IK Targets** writes the position of all targets as keys. The IK stack stays active and computes the bones at run time.
+   - **Bake IK Pose to Bone Keys** writes the rotation of all bones in the IK chains instead. Then switch the stack off (*Enabled* off), otherwise it keeps pulling the bones to the target.
 
-## Grenzen
+## Limits
 
-- Nur Two Bone und FABRIK. CCDIK, Look At und Jiggle gibt es weiter über den Inspector des IK-Stapels.
-- Es gibt keine eigenen Griffe: Das Ziel ist ein normaler Knoten und wird mit den normalen Werkzeugen bewegt.
-- Skeletons aus instanzierten Szenen brauchen „Editable Children“. Der Dialog weist darauf hin.
-- Sprite-Editor und Polygon-Gewichte gehören zum Thread „2D auf Unity-Niveau bringen“.
+- Only Two Bone and FABRIK. CCDIK, Look At and Jiggle remain available through the IK stack's Inspector.
+- There are no handles of their own: the target is a normal node and is moved with the normal tools.
+- Skeletons from instanced scenes need "Editable Children". The dialog says so.
 
-## Dateien
+## Files
 
 `modules/ik_posing_2d/editor/ik_posing_2d_editor.{h,cpp}`.

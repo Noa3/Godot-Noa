@@ -552,18 +552,47 @@ void CrashReport::update_system_info() {
 	if (mem.has("physical") && int64_t(mem["physical"]) > 0) {
 		snprintf(info.memory, sizeof(info.memory), "%d MiB physical", (int)(int64_t(mem["physical"]) / (1024 * 1024)));
 	}
-	String args;
-	for (const String &arg : os->get_cmdline_args()) {
-		args += " " + arg;
-	}
 	const List<String> user_args = os->get_cmdline_user_args();
-	if (!user_args.is_empty()) {
-		args += " --";
-		for (const String &arg : user_args) {
-			args += " " + arg;
+	copy_string(info.cmdline, sizeof(info.cmdline), anonymize(mask_secret_arguments(os->get_cmdline_args(), user_args)));
+}
+
+// A name that looks like it carries a secret: --remote-control-token, --mcp-client-secret, --password, --api-key, ...
+static bool is_secret_argument_name(const String &p_name) {
+	const String name = p_name.to_lower();
+	return name.contains("token") || name.contains("secret") || name.contains("password") || name.contains("key");
+}
+
+String CrashReport::mask_secret_arguments(const List<String> &p_args, const List<String> &p_user_args) {
+	String ret;
+	for (int pass = 0; pass < 2; pass++) {
+		const List<String> &list = pass == 0 ? p_args : p_user_args;
+		if (pass == 1 && !list.is_empty()) {
+			ret += " --";
+		}
+		bool mask_next = false;
+		for (const String &arg : list) {
+			String shown = arg;
+			if (mask_next && !arg.begins_with("-")) {
+				shown = "<masked>"; // "--name value" form.
+				mask_next = false;
+			} else if (arg.begins_with("-")) {
+				const int eq = arg.find_char('=');
+				const String name = eq >= 0 ? arg.left(eq) : arg;
+				mask_next = false;
+				if (is_secret_argument_name(name)) {
+					if (eq >= 0) {
+						shown = name + "=<masked>"; // "--name=value" form.
+					} else {
+						mask_next = true;
+					}
+				}
+			} else {
+				mask_next = false;
+			}
+			ret += " " + shown;
 		}
 	}
-	copy_string(info.cmdline, sizeof(info.cmdline), anonymize(args.strip_edges()));
+	return ret.strip_edges();
 }
 
 void CrashReport::set_report_directory(const String &p_dir) {
@@ -571,8 +600,12 @@ void CrashReport::set_report_directory(const String &p_dir) {
 		return;
 	}
 	String dir = p_dir.replace("\\", "/");
-	DirAccess::make_dir_recursive_absolute(dir);
 	copy_string(report_dir, sizeof(report_dir), dir);
+	if (!enabled.load()) {
+		// No report will be written, so do not create the folder and do not delete old reports.
+		return;
+	}
+	DirAccess::make_dir_recursive_absolute(dir);
 
 	// Keep the newest reports only, with room for the one this run may still write (nothing can be deleted safely at
 	// crash time), so the folder never holds more than max_reports files.

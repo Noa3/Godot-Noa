@@ -1,23 +1,23 @@
-# Schatten: Prüfungen und Korrekturen
+# Shadows: checks and fixes
 
-Teil der Prüfung von Materialien, Schatten und Reflexionen (Rangliste: `MATERIAL_CHECKS.md`).
+Part of the review of materials, shadows and reflections (ranking: `MATERIAL_CHECKS.md`).
 
-## Weiche Sonnenschatten: Überblendung über die ganze Stufe
+## Soft sun shadows: blending over the whole cascade
 
-Projekteinstellung `rendering/lights_and_shadows/directional_shadow/narrow_split_blend`. Standard **aus**, in neuen Projekten **an**. Wirkt nur in Forward+ und nur bei Sonnenlicht mit weichen Schatten (`light_angular_distance > 0`, `shadow_blur > 0`) und `directional_shadow_blend_splits`.
+Project setting `rendering/lights_and_shadows/directional_shadow/narrow_split_blend`. Default **off**, in new projects **on**. Applies only in Forward+ and only to sunlight with soft shadows (`light_angular_distance > 0`, `shadow_blur > 0`) and `directional_shadow_blend_splits`.
 
-- **Befund:** Im Zweig für weiche Schatten blendet `scene_forward_clustered.glsl` jede Schattenstufe über ihre **ganze Tiefe** in die nächste (gröbere) Stufe, mit `smoothstep(0, ende, tiefe)`. Der harte Zweig, Mobile und Compatibility blenden nur auf den letzten 10 %. Folge: Die feine Auflösung einer Stufe gilt nur an ihrem Anfang, am Ende ist der Schatten schon der der nächsten, gröberen Stufe. Dazu wird die nächste Stufe überall mitgelesen, auch wo ihr Gewicht null ist.
-- **Korrektur:** Mit der Einstellung an wird nur auf den letzten 10 % einer Stufe überblendet, und die nächste Stufe wird nur dort gelesen. Das ist auch billiger.
-- **Messung** (`tests/directional_shadow_blend`, Software-Vulkan, vier Stufen bei 6, 12, 30 und 60 m, Breite der Schattenkante in cm, kleiner ist schärfer):
+- **Finding:** in the soft-shadow branch, `scene_forward_clustered.glsl` blends every shadow cascade over its **whole depth** into the next (coarser) cascade, with `smoothstep(0, end, depth)`. The hard branch, Mobile and Compatibility blend only over the last 10 %. Consequence: the fine resolution of a cascade applies only at its start; at its end the shadow is already that of the next, coarser cascade. In addition the next cascade is read everywhere, even where its weight is zero.
+- **Fix:** with the setting on, blending happens only over the last 10 % of a cascade, and the next cascade is read only there. This is also cheaper.
+- **Measurement** (`tests/directional_shadow_blend`, software Vulkan, four cascades at 6, 12, 30 and 60 m, width of the shadow edge in cm, smaller is sharper):
 
-| Abstand der Säule zur Kamera | 8 m | 10 m | 20 m | 27 m | 40 m |
+| Distance of the pillar from the camera | 8 m | 10 m | 20 m | 27 m | 40 m |
 |---|---|---|---|---|---|
-| Einstellung aus | 212 | 210 | 237 | 238 | 285 |
-| Einstellung an | 206 | 205 | 212 | 212 | 285 |
-| Überblendung der Stufen aus (Vergleich) | 206 | 203 | 212 | 212 | 227 |
+| Setting off | 212 | 210 | 237 | 238 | 285 |
+| Setting on | 206 | 205 | 212 | 212 | 285 |
+| Cascade blending off (comparison) | 206 | 203 | 212 | 212 | 227 |
 
-  Mit der Einstellung an stimmen die Werte mit "Überblendung aus" überein, außer ganz am Rand einer Stufe, wo die Überblendung gewollt ist. Die Breite ist hier hauptsächlich die echte Halbschatten-Breite der Sonnengröße 0,3°; der Unterschied von 10 bis 25 % ist der Auflösungsverlust der gröberen Stufe.
-- Test starten: `godot --path tests/directional_shadow_blend --rendering-method forward_plus -- [--noblend] [--out=bild.png]`, Zeile `BLEND ...`.
+  With the setting on, the values match "blending off", except right at the edge of a cascade where the blend is intended. The width here is mainly the true penumbra width of the sun size 0.3°; the difference of 10 to 25 % is the loss of resolution of the coarser cascade.
+- Run the test: `godot --path tests/directional_shadow_blend --rendering-method forward_plus -- [--noblend] [--out=image.png]`, line `BLEND ...`.
 
 ## Automatic split distances for the sun
 

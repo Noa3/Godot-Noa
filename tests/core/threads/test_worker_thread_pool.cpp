@@ -34,7 +34,9 @@ TEST_FORCE_LINK(test_worker_thread_pool)
 
 #include "core/object/callable_mp.h"
 #include "core/object/worker_thread_pool.h"
+#include "core/os/mutex.h"
 #include "core/os/os.h"
+#include "core/templates/hash_set.h"
 
 namespace TestWorkerThreadPool {
 
@@ -143,6 +145,121 @@ TEST_CASE("[WorkerThreadPool] Group task with default task count and fewer eleme
 	CHECK(counter[1].get() == 1);
 }
 
+static Mutex ramp_mutex;
+static HashSet<Thread::ID> ramp_threads;
+static void static_slow_group_test(void *p_arg, uint32_t p_index) {
+	// An element that takes about 100 microseconds, so a group of a few hundred of them is worth many workers.
+	const uint64_t end = OS::get_singleton()->get_ticks_usec() + 100;
+	while (OS::get_singleton()->get_ticks_usec() < end) {
+	}
+	counter[p_index].increment();
+	MutexLock lock(ramp_mutex);
+	ramp_threads.insert(Thread::get_caller_id());
+}
+
+TEST_CASE("[WorkerThreadPool] Group tasks with the automatic count start small, ramp up, and run every element once") {
+	WorkerThreadPool *pool = WorkerThreadPool::get_singleton();
+	const int threads = pool->get_thread_count();
+	if (threads < 2) {
+		return;
+	}
+	// Start with one task, allow all threads, wake more once an element is known to take long.
+	pool->set_group_tuning(threads, 200, 1);
+
+	// Long elements: every element runs once, and more than one worker takes part.
+	const int count = 2000;
+	counter.clear();
+	counter.resize(count);
+	ramp_threads.clear();
+	WorkerThreadPool::GroupID group = pool->add_native_group_task(static_slow_group_test, nullptr, count, -1, true);
+	pool->wait_for_group_task_completion(group);
+	int wrong = 0;
+	for (int i = 0; i < count; i++) {
+		wrong += counter[i].get() != 1;
+	}
+	CHECK(wrong == 0);
+	CHECK(ramp_threads.size() >= 2);
+
+	// Cheap elements and every size around the start wave: every element runs exactly once.
+	const int sizes[] = { 1, 2, 7, 8, 9, 63, 64, 65, 1000, 100000 };
+	for (int n : sizes) {
+		counter.clear();
+		counter.resize(n);
+		WorkerThreadPool::GroupID g = pool->add_native_group_task(static_count_group_test, nullptr, n, -1, true);
+		pool->wait_for_group_task_completion(g);
+		int bad = 0;
+		for (int i = 0; i < n; i++) {
+			bad += counter[i].get() != 1;
+		}
+		CHECK_MESSAGE(bad == 0, vformat("%d elements: %d did not run exactly once.", n, bad));
+	}
+
+	// Ramp switched off: all at once, same result.
+	pool->set_group_tuning(threads, 0, 1);
+	counter.clear();
+	counter.resize(count);
+	group = pool->add_native_group_task(static_slow_group_test, nullptr, count, -1, true);
+	pool->wait_for_group_task_completion(group);
+	wrong = 0;
+	for (int i = 0; i < count; i++) {
+		wrong += counter[i].get() != 1;
+	}
+	CHECK(wrong == 0);
+
+	pool->set_group_tuning(0, 200, 2); // Back to the defaults (the width is clamped to the thread count).
+}
+
+static void static_uneven_group_test(void *p_arg, uint32_t p_element) {
+	const uint32_t p_index = p_element + uint32_t(reinterpret_cast<uintptr_t>(p_arg)); // Slice of the counters of this group.
+	// The first element is long and the others are cheap. The thread that runs the long one asks for more workers
+	// (its measurement says the rest of the group is long) while the other thread, which only saw cheap elements,
+	// runs the group out of elements, which is the moment the number of tasks of the group must not change anymore.
+	const uint64_t spin_usec = p_element == 0 ? 500 : 1;
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	while (OS::get_singleton()->get_ticks_usec() - start < spin_usec) {
+	}
+	counter[p_index].increment();
+}
+
+TEST_CASE("[WorkerThreadPool] Groups that wake more workers while their elements run out are freed exactly once") {
+	// Stress test for the accounting that frees a group: the number of tasks of a group can still grow while its
+	// elements run out (a ramp-up posts more tasks), and the thread that frees the group must know the final
+	// number. The test stretches the critical places on purpose (set_group_test_delay). Against the unfixed
+	// accounting (number read without task_mutex) this crashes with a use after free every time.
+	WorkerThreadPool pool(false);
+	pool.init(12, 0.3, 12, 200);
+	// Two start tasks, a very low wake-up threshold: every probe batch wants to wake more workers.
+	pool.set_group_tuning(12, 200, 2);
+	pool.set_group_test_delay(3000);
+
+	const int groups_at_once = 1;
+	const int rounds = 40;
+	const int count = 700;
+	counter.clear();
+	counter.resize(count * groups_at_once);
+	int wrong = 0;
+	for (int r = 0; r < rounds; r++) {
+		for (int i = 0; i < count * groups_at_once; i++) {
+			counter[i].set(0);
+		}
+		WorkerThreadPool::GroupID ids[groups_at_once];
+		for (int g = 0; g < groups_at_once; g++) {
+			// Each group counts into its own slice of the counters.
+			ids[g] = pool.add_native_group_task(static_uneven_group_test, reinterpret_cast<void *>(uintptr_t(g * count)), count, -1, true);
+		}
+		// Wait in a different order than they were added.
+		for (int g = groups_at_once - 1; g >= 0; g--) {
+			pool.wait_for_group_task_completion(ids[g]);
+		}
+		for (int i = 0; i < count * groups_at_once; i++) {
+			wrong += counter[i].get() != 1;
+		}
+	}
+	CHECK(wrong == 0);
+	CHECK_MESSAGE(pool.get_group_accounting_errors() == 0, "A group was freed with a stale number of users.");
+	pool.finish();
+}
+
 static LocalVector<uint32_t> bench_results;
 static void static_cheap_work(void *p_arg, uint32_t p_index) {
 	// Small element (a few dozen ns): arithmetic steps, written to its own slot so it can't be optimized away.
@@ -160,14 +277,21 @@ TEST_CASE("[WorkerThreadPool][.bench] Group task scaling with cheap elements") {
 	const int counts[] = { 2, 8, 64, 1000, 200000 };
 	for (int count : counts) {
 		const int rounds = count >= 100000 ? 30 : 2000;
-		for (int tasks = 1; tasks <= max_tasks; tasks *= 2) {
+		// tasks = 0 stands for the automatic count (-1); negative values are the automatic count with that many
+		// start tasks (-1 = one, -2 = two), to compare start waves.
+		for (int tasks = -2; tasks <= max_tasks; tasks = (tasks == 0 ? 1 : (tasks < 1 ? tasks + 1 : tasks * 2))) {
+			if (tasks < 0) {
+				WorkerThreadPool::get_singleton()->set_group_tuning(max_tasks, 200, -tasks);
+			} else if (tasks == 0) {
+				WorkerThreadPool::get_singleton()->set_group_tuning(max_tasks, 200, 2);
+			}
 			uint64_t start = OS::get_singleton()->get_ticks_usec();
 			for (int r = 0; r < rounds; r++) {
-				WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_native_group_task(static_cheap_work, nullptr, count, tasks, true);
+				WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_native_group_task(static_cheap_work, nullptr, count, tasks <= 0 ? -1 : tasks, true);
 				WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
 			}
 			uint64_t elapsed = OS::get_singleton()->get_ticks_usec() - start;
-			print_line(vformat("BENCH elements=%d tasks=%d us_per_group=%.1f", count, tasks, (double)elapsed / rounds));
+			print_line(vformat("BENCH elements=%d tasks=%s us_per_group=%.1f", count, tasks < 0 ? vformat("auto-start%d", -tasks) : (tasks == 0 ? String("auto") : itos(tasks)), (double)elapsed / rounds));
 		}
 	}
 	CHECK(bench_results[1] != 0);

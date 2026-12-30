@@ -126,6 +126,30 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		serviceWorker: '',
 		/**
+		 * The rendering driver to use (e.g. ``'webgpu'`` or ``'opengl3'``).
+		 *
+		 * @export
+		 * @memberof EngineConfig
+		 * @default
+		 * @type {string}
+		 */
+		renderingDriver: '',
+		/**
+		 * A ``GPUDevice`` to use instead of requesting one, see :js:meth:`Engine.requestWebGPUDevice`.
+		 *
+		 * @export
+		 * @memberof EngineConfig
+		 * @default
+		 * @type {?GPUDevice}
+		 */
+		preinitializedWebGPUDevice: null,
+		/**
+		 * @ignore
+		 * @export
+		 * @type {?Object}
+		 */
+		webgpuAdapterInfo: null,
+		/**
 		 * @ignore
 		 * @export
 		 * @type {!Array<string>}
@@ -215,6 +239,15 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		onExit: null,
 		/**
+		 * Called when the active WebGPU device is lost. Custom shells can use this
+		 * callback to tell the player to reload the page. Not called after exit.
+		 *
+		 * @export
+		 * @memberof EngineConfig
+		 * @type {?function(?Object)}
+		 */
+		onWebGPUDeviceLost: null,
+		/**
 		 * A callback function for displaying download progress.
 		 *
 		 * The function is called once per frame while downloading files, so the usage of ``requestAnimationFrame()``
@@ -263,6 +296,19 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 * @type {?function(string)}
 		 */
 		onStage: null,
+		/**
+		 * A callback function that is called when the engine crashes (for example because the device ran out of memory).
+		 * By default a message is shown on top of the page.
+		 *
+		 * @callback EngineConfig.onAbort
+		 * @param {string} message The abort message from the engine.
+		 */
+		/**
+		 * @ignore
+		 * @export
+		 * @type {?function(string)}
+		 */
+		onAbort: null,
 		/**
 		 * A callback function for handling the standard output stream. This method should usually only be used in debug pages.
 		 *
@@ -329,12 +375,29 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 	 * @ignore
 	 * @param {string} loadPath
 	 * @param {!Response} response
+	 * @param {function(*)=} onFail Godot-Noa: called with the browser's error when the engine's WebAssembly cannot be compiled or started.
 	 * @return {!Object}
 	 */
-	Config.prototype.getModuleConfig = function (loadPath, response) {
+	Config.prototype.getModuleConfig = function (loadPath, response, onFail) {
 		let r = response;
 		const gdext = this.gdextensionLibs;
+		// Godot-Noa: without this the start-up promise never settled when the browser refused the module (old browser,
+		// out of memory on a phone), and the page stayed on the progress bar for ever.
+		function fail(err) {
+			if (typeof (onFail) === 'function') {
+				onFail(err);
+			}
+		}
+		const onAbort = this.onAbort;
 		return {
+			'onAbort': function (what) {
+				// The engine crashed (typically out of memory on a small device). Without a message the canvas just freezes.
+				if (typeof (onAbort) === 'function') {
+					onAbort(what);
+				} else {
+					Features.showFatalNotice(Features.explainAbort(what));
+				}
+			},
 			'print': this.onPrint,
 			'printErr': this.onPrintError,
 			'thisProgram': this.executable,
@@ -346,11 +409,11 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 					onSuccess(result['instance'], result['module']);
 				}
 				if (typeof (WebAssembly.instantiateStreaming) !== 'undefined') {
-					WebAssembly.instantiateStreaming(Promise.resolve(r), imports).then(done);
+					WebAssembly.instantiateStreaming(Promise.resolve(r), imports).then(done, fail);
 				} else {
 					r.arrayBuffer().then(function (buffer) {
-						WebAssembly.instantiate(buffer, imports).then(done);
-					});
+						WebAssembly.instantiate(buffer, imports).then(done, fail);
+					}, fail);
 				}
 				r = null;
 				return {};
@@ -407,6 +470,26 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		}
 		locale = locale.replace('-', '_');
 		const onExit = this.onExit;
+		let onDeviceLost = this.onWebGPUDeviceLost;
+		let exited = false;
+		if (this.renderingDriver === 'webgpu' && this.preinitializedWebGPUDevice) {
+			// Godot-Noa: without a custom callback, tell the player on the page (same notice as a crash or a lost WebGL
+			// context). The GPU is taken away when the tab sleeps, the driver resets or the device runs out of memory.
+			const customCallback = typeof onDeviceLost === 'function';
+			this.preinitializedWebGPUDevice.lost.then(function (info) {
+				if (info && info.reason === 'destroyed') {
+					return;
+				}
+				if (exited) {
+					return; // Not an error: the engine quit first.
+				}
+				if (customCallback) {
+					onDeviceLost(info);
+				} else {
+					Features.showFatalNotice(Features.explainDeviceLost(info));
+				}
+			});
+		}
 
 		// Godot configuration.
 		return {
@@ -422,6 +505,8 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 			'onTerminatePID': this.onTerminatePID,
 			'onFirstFrame': onFirstFrame,
 			'onExit': function (p_code) {
+				onDeviceLost = null;
+				exited = true;
 				cleanup(); // We always need to call the cleanup callback to free memory.
 				if (typeof (onExit) === 'function') {
 					onExit(p_code);

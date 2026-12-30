@@ -1,17 +1,17 @@
 extends Control
-## Lautsprechertest: spielt der Reihe nach jeden Lautsprecher einer Anlage und nennt ihn.
-## Jeder Lautsprecher bekommt eine eigene Anzahl Pieptöne (vorne links 1, Mitte 2, vorne rechts 3,
-## seitlich rechts 4, hinten rechts 5, hinten links 6, seitlich links 7), dazu steht der Name auf dem Bildschirm.
-## Der Subwoofer (LFE) bekommt in Godot jeden 3D-Ton mit, er hat darum einen eigenen Brummton.
+## Speaker test: plays each speaker of a setup in turn and names it.
+## Each speaker gets its own number of beeps (front left 1, centre 2, front right 3,
+## side right 4, rear right 5, rear left 6, side left 7), and the name is shown on screen.
+## In Godot the subwoofer (LFE) receives every 3D sound, so it has its own hum.
 
 const SPEAKERS := [
-	{"name": "Vorne links", "dir": Vector3(-1, 0, -1), "beeps": 1, "pitch": 440.0},
-	{"name": "Mitte", "dir": Vector3(0, 0, -1), "beeps": 2, "pitch": 523.0},
-	{"name": "Vorne rechts", "dir": Vector3(1, 0, -1), "beeps": 3, "pitch": 659.0},
-	{"name": "Seite rechts", "dir": Vector3(1, 0, 0), "beeps": 4, "pitch": 587.0},
-	{"name": "Hinten rechts", "dir": Vector3(1, 0, 1), "beeps": 5, "pitch": 494.0},
-	{"name": "Hinten links", "dir": Vector3(-1, 0, 1), "beeps": 6, "pitch": 392.0},
-	{"name": "Seite links", "dir": Vector3(-1, 0, 0), "beeps": 7, "pitch": 349.0},
+	{"name": "Front left", "dir": Vector3(-1, 0, -1), "beeps": 1, "pitch": 440.0},
+	{"name": "Centre", "dir": Vector3(0, 0, -1), "beeps": 2, "pitch": 523.0},
+	{"name": "Front right", "dir": Vector3(1, 0, -1), "beeps": 3, "pitch": 659.0},
+	{"name": "Side right", "dir": Vector3(1, 0, 0), "beeps": 4, "pitch": 587.0},
+	{"name": "Rear right", "dir": Vector3(1, 0, 1), "beeps": 5, "pitch": 494.0},
+	{"name": "Rear left", "dir": Vector3(-1, 0, 1), "beeps": 6, "pitch": 392.0},
+	{"name": "Side left", "dir": Vector3(-1, 0, 0), "beeps": 7, "pitch": 349.0},
 ]
 # Which speakers a mode has (indexes into SPEAKERS): stereo, 3.1, 5.1, 7.1.
 const MODE_SPEAKERS := [[0, 2], [0, 1, 2], [0, 1, 2, 4, 5], [0, 1, 2, 3, 4, 5, 6]]
@@ -36,32 +36,32 @@ func _ready() -> void:
 
 	status = Label.new()
 	status.add_theme_font_size_override("font_size", 36)
-	status.text = "Bereit"
+	status.text = "Ready"
 	box.add_child(status)
 
 	var info := Label.new()
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD
-	info.text = "Gerät: %s, Aufbau des Geräts: %s" % [AudioServer.get_driver_name(), _mode_name(AudioServer.get_driver_speaker_mode())]
+	info.text = "Device: %s, device layout: %s" % [AudioServer.get_driver_name(), _mode_name(AudioServer.get_driver_speaker_mode())]
 	box.add_child(info)
 
 	var row := HBoxContainer.new()
 	box.add_child(row)
 	var label := Label.new()
-	label.text = "Das Spiel mischt für: "
+	label.text = "The game mixes for: "
 	row.add_child(label)
 	mode_box = OptionButton.new()
-	for item in ["Automatisch (wie das Gerät)", "Stereo", "Surround 3.1", "Surround 5.1", "Surround 7.1"]:
+	for item in ["Automatic (like the device)", "Stereo", "Surround 3.1", "Surround 5.1", "Surround 7.1"]:
 		mode_box.add_item(item)
 	mode_box.item_selected.connect(_on_mode_selected)
 	row.add_child(mode_box)
 
 	binaural_box = CheckBox.new()
-	binaural_box.text = "Kopfhörer-Modus (nur Stereo): Laufzeit und Dämpfung zwischen den Ohren"
+	binaural_box.text = "Headphone mode (stereo only): delay and attenuation between the ears"
 	binaural_box.toggled.connect(func(on): AudioServer.set_binaural_headphones(on))
 	box.add_child(binaural_box)
 
 	var all := Button.new()
-	all.text = "Jeden Lautsprecher der Reihe nach"
+	all.text = "Each speaker in turn"
 	all.pressed.connect(_play_all)
 	box.add_child(all)
 
@@ -74,12 +74,12 @@ func _ready() -> void:
 		b.pressed.connect(_play_one.bind(i))
 		grid.add_child(b)
 	var lfe := Button.new()
-	lfe.text = "Subwoofer (Brummton)"
+	lfe.text = "Subwoofer (hum)"
 	lfe.pressed.connect(_play_lfe)
 	grid.add_child(lfe)
 
 	var circle := Button.new()
-	circle.text = "Quelle einmal um den Hörer kreisen lassen"
+	circle.text = "Move a source once around the listener"
 	circle.pressed.connect(_play_circle)
 	box.add_child(circle)
 
@@ -88,8 +88,8 @@ func _mode_name(mode: int) -> String:
 
 func _on_mode_selected(index: int) -> void:
 	AudioServer.set_speaker_mode_override(index - 1)
-	# Der Wechsel dauert einen Augenblick.
-	status.text = "Mischt jetzt für: " + _mode_name(AudioServer.get_speaker_mode())
+	# The switch takes a moment.
+	status.text = "Now mixing for: " + _mode_name(AudioServer.get_speaker_mode())
 
 func _tone(pitch: float, seconds: float) -> AudioStreamWAV:
 	var wav := AudioStreamWAV.new()
@@ -99,7 +99,7 @@ func _tone(pitch: float, seconds: float) -> AudioStreamWAV:
 	var data := PackedByteArray()
 	data.resize(count * 2)
 	for i in count:
-		# Kurze Ein- und Ausblendung gegen Knacken.
+		# Short fade in and out to avoid clicks.
 		var env := minf(1.0, minf(i / 400.0, (count - i) / 400.0))
 		data.encode_s16(i * 2, int(sin(i * TAU * pitch / 44100.0) * 11000.0 * env))
 	wav.data = data
@@ -118,7 +118,7 @@ func _spawn(dir: Vector3, stream: AudioStream) -> AudioStreamPlayer3D:
 
 func _beeps(index: int) -> void:
 	var speaker: Dictionary = SPEAKERS[index]
-	status.text = "%s (%d Pieptöne)" % [speaker.name, speaker.beeps]
+	status.text = "%s (%d beeps)" % [speaker.name, speaker.beeps]
 	var tone := _tone(speaker.pitch, 0.25)
 	for i in speaker.beeps:
 		_spawn(speaker.dir, tone)
@@ -139,14 +139,14 @@ func _play_all() -> void:
 	for index in MODE_SPEAKERS[mode]:
 		await _beeps(index)
 		await get_tree().create_timer(0.6).timeout
-	status.text = "Fertig"
+	status.text = "Done"
 	running = false
 
 func _play_lfe() -> void:
 	if running:
 		return
 	running = true
-	status.text = "Subwoofer: tiefer Brummton (kommt auch leise aus den anderen Lautsprechern)"
+	status.text = "Subwoofer: deep hum (also faintly audible from the other speakers)"
 	var p := _spawn(Vector3(0, 0, -1), _tone(45.0, 1.5))
 	p.surround_center_level = 0.0
 	await get_tree().create_timer(1.8).timeout
@@ -156,7 +156,7 @@ func _play_circle() -> void:
 	if running:
 		return
 	running = true
-	status.text = "Quelle kreist um den Hörer"
+	status.text = "Source is circling the listener"
 	var wav := _tone(500.0, 4.0)
 	var p := _spawn(Vector3(0, 0, -1), wav)
 	var t := 0.0

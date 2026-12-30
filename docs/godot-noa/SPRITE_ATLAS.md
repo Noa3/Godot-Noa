@@ -1,63 +1,63 @@
-# Modul `sprite_atlas`: automatischer Atlas beim Export
+# Module `sprite_atlas`: automatic atlas at export
 
-Viele verschiedene kleine Texturen, die durcheinander gezeichnet werden, kosten je Wechsel einen Draw Call. Gemessen (Software-Vulkan, 600 Sprites, 24 Texturen, Mobile und Forward+ gleich): **573 Draw Calls** einzeln, **24** wenn nach Textur sortiert, **1** mit Atlas. Godots Batching fasst nur direkt aufeinanderfolgende gleiche Texturen zusammen. Messprojekt: `tools/godot-noa/tests/atlas_drawcalls`.
+Many different small textures drawn in a mixed order cost one draw call per switch. Measured (software Vulkan, 600 sprites, 24 textures, Mobile and Forward+ the same): **573 draw calls** individually, **24** when sorted by texture, **1** with an atlas. Godot's batching merges only directly consecutive identical textures. Measurement project: `tools/godot-noa/tests/atlas_drawcalls`.
 
-## Wann es sich lohnt
+## When it pays off
 
-Gemessen am PC (CPU-Zeit je Bild, einzelne Texturen gegen Atlas, gemischte Zeichenreihenfolge):
+Measured on a PC (CPU time per frame, individual textures against atlas, mixed draw order):
 
-| Fall | Forward+ | Mobile | Compatibility |
+| Case | Forward+ | Mobile | Compatibility |
 |---|---|---|---|
-| 600 Sprites, 24 Texturen | 0,152 → 0,089 ms | 0,148 → 0,088 ms | 0,776 → 0,100 ms |
-| 3000 Sprites, 64 Texturen | 0,862 → 0,543 ms | 0,714 → 0,317 ms | 3,731 → 0,340 ms |
+| 600 sprites, 24 textures | 0.152 → 0.089 ms | 0.148 → 0.088 ms | 0.776 → 0.100 ms |
+| 3000 sprites, 64 textures | 0.862 → 0.543 ms | 0.714 → 0.317 ms | 3.731 → 0.340 ms |
 
-Draw Calls fallen jeweils auf 1 (573 bzw. 2953 vorher). Der größte Gewinn liegt bei **Compatibility** (bis etwa 11-mal weniger CPU-Zeit) und **Mobile**, weil dort jeder Draw Call teurer ist. **Empfehlung: für Compatibility und Mobile einschalten.** Bei Forward+ ist der Gewinn klein; im 3000er Fall stieg die GPU-Zeit sogar leicht (0,099 → 0,308 ms, möglicherweise Messrauschen), also dort erst messen. Rohdaten und Aufruf: `tools/godot-noa/tests/atlas_drawcalls/README.md`.
+Draw calls fall to 1 in each case (573 and 2953 before). The biggest gain is with **Compatibility** (up to about 11 times less CPU time) and **Mobile**, because each draw call is more expensive there. **Recommendation: turn it on for Compatibility and Mobile.** With Forward+ the gain is small; in the 3000 case GPU time even rose slightly (0.099 → 0.308 ms, possibly measurement noise), so measure there first. Raw data and call: `tools/godot-noa/tests/atlas_drawcalls/README.md`.
 
-## Schalter
+## Switches
 
-Alles in den Projekteinstellungen unter `rendering/2d/sprite_atlas/`. Standard ist **aus**, bestehende Projekte ändern sich also nicht.
+All in the project settings under `rendering/2d/sprite_atlas/`. The default is **off**, so existing projects do not change.
 
-| Einstellung | Standard | Bedeutung |
+| Setting | Default | Meaning |
 |---|---|---|
-| `enabled` | aus | Atlas beim Export |
-| `max_texture_size` | 512 | Größere Texturen bleiben einzeln (ein Atlas bringt dort nichts) |
-| `max_atlas_size` | 2048 | Größe einer Atlas-Seite |
-| `exclude` | leer | Ausnahmen: eine Datei (`res://a/b.png`), ein Ordner (`res://ui/`, mit `/` am Ende) oder ein Muster (`res://**/*_n.png`) |
+| `enabled` | off | Atlas at export |
+| `max_texture_size` | 512 | Larger textures stay individual (an atlas brings nothing there) |
+| `max_atlas_size` | 2048 | Size of one atlas page |
+| `exclude` | empty | Exceptions: a file (`res://a/b.png`), a folder (`res://ui/`, with `/` at the end) or a pattern (`res://**/*_n.png`) |
 
-Das Modul ist reiner Editor-Code (`module_sprite_atlas_enabled=no` entfernt es). Im Spiel gibt es nichts davon, außer dass ein Atlas eine normale Textur ist.
+The module is pure editor code (`module_sprite_atlas_enabled=no` removes it). There is nothing of it in the game, except that an atlas is a normal texture.
 
-## Was passiert
+## What happens
 
-Nur die **exportierte Kopie** ändert sich, die Projektdateien nie. Beim Export:
+Only the **exported copy** changes, never the project files. At export:
 
-1. Alle Szenen und Ressourcen des Projekts werden gelesen (ohne sie zu starten) und es wird festgehalten, wo jede Textur benutzt wird.
-2. Eine Textur wird nur gepackt, wenn **jede** Stelle, die sie benutzt, mit einem Atlas-Ausschnitt funktioniert: `Sprite2D.texture`, `AnimatedSprite2D` (über SpriteFrames) und `TextureRect.texture`.
-3. Texturen, die in derselben Szene gezeichnet werden, kommen möglichst in denselben Atlas. Szenen mit nur einer packbaren Textur teilen sich einen gemeinsamen Atlas.
-4. Jeder Atlas ist eine verlustfreie `.ctex` unter `res://.godot/exported/sprite_atlas/`, jede gepackte Textur wird im Spiel zu einer `AtlasTexture` (mit `filter_clip`) auf ihren Ausschnitt. `load("res://x.png")` liefert also weiter eine Textur, die in Sprites und Buttons genauso aussieht.
-5. Jede Textur bekommt 2 px Rand aus den äußersten Pixeln, damit Filterung nie den Nachbarn zeigt. Pixel-Art bleibt scharf (kein Mipmap, kein Skalieren der Pixel).
+1. All scenes and resources of the project are read (without running them) and it is recorded where each texture is used.
+2. A texture is packed only if **every** place that uses it works with an atlas slice: `Sprite2D.texture`, `AnimatedSprite2D` (through SpriteFrames) and `TextureRect.texture`.
+3. Textures drawn in the same scene go into the same atlas where possible. Scenes with only one packable texture share a common atlas.
+4. Each atlas is a lossless `.ctex` under `res://.godot/exported/sprite_atlas/`, and each packed texture becomes an `AtlasTexture` (with `filter_clip`) on its slice in the game. `load("res://x.png")` therefore still returns a texture that looks the same in sprites and buttons.
+5. Each texture gets a 2 px border from its outermost pixels so filtering never shows the neighbour. Pixel art stays sharp (no mipmaps, no scaling of the pixels).
 
-## Was draußen bleibt (und im Bericht steht)
+## What stays out (and is listed in the report)
 
-- Material/Shader am Node, `use_parent_material`, `texture_repeat`, gekachelte TextureRect, Standard-Wiederholung des Projekts.
-- Alles, was in einem TileSet, Theme, Material, einer CanvasTexture (Normal-/Specular-Map), AtlasTexture, Animation, einem 3D-Material oder auf einem anderen Node-Typ steckt.
-- Texturen, deren Pfad in einem Skript, Shader oder in `project.godot` vorkommt (z. B. `load("res://…")`). Pfade, die ein Skript erst zur Laufzeit aus Teilen zusammensetzt, kann niemand vorher sehen. Deshalb gilt: **Texturen, die in keiner Szene stehen, werden nie angefasst.**
-- Nicht verlustfrei importierte Texturen (VRAM, Lossy, Basis), Texturen mit Mipmaps, ungewöhnliche Pixelformate.
-- Texturen über `max_texture_size`, solche auf der `exclude`-Liste, und Texturen, die allein auf einer Atlas-Seite wären.
+- Material/shader on the node, `use_parent_material`, `texture_repeat`, tiled TextureRect, the project's default repeat.
+- Anything inside a TileSet, Theme, Material, a CanvasTexture (normal/specular map), AtlasTexture, animation, a 3D material or on another node type.
+- Textures whose path appears in a script, shader or in `project.godot` (e.g. `load("res://…")`). Paths a script assembles from parts at run time cannot be seen beforehand. Hence: **textures that appear in no scene are never touched.**
+- Textures not imported losslessly (VRAM, lossy, Basis), textures with mipmaps, unusual pixel formats.
+- Textures above `max_texture_size`, those on the `exclude` list, and textures that would be alone on an atlas page.
 
-## Bericht
+## Report
 
-Nach jedem Export steht im Output eine Zeile `[Sprite Atlas] Packed N textures into M atlas pages, left out K` und neben der Exportdatei eine Textdatei `<Name>.sprite-atlas-report.txt`: erst jede Atlas-Seite mit ihren Texturen, dann alle ausgelassenen Texturen mit Grund.
+After every export there is a line in the output `[Sprite Atlas] Packed N textures into M atlas pages, left out K` and, next to the export file, a text file `<name>.sprite-atlas-report.txt`: first each atlas page with its textures, then all left-out textures with the reason.
 
-## Reihenfolge der Export-Schritte
+## Order of the export steps
 
-Das Modul ist ein normales `EditorExportPlugin` und fasst nur Dateien an, die es selbst als Textur gepackt hat: für diese ersetzt es mit `add_file(..., remap)` die exportierte Datei und überspringt die Originaldatei. Skripte, Szenen und andere Dateien bleiben anderen Export-Plugins (Skript-Stripping, Slim-Export, Web-gzip) überlassen. Hängt PCK-Kompression davor oder dahinter, ist beides egal, weil ein Atlas dort eine ganz normale Datei ist.
+The module is a normal `EditorExportPlugin` and touches only files it packed as a texture itself: for these it replaces the exported file with `add_file(..., remap)` and skips the original. Scripts, scenes and other files are left to other export plugins (script stripping, slim export, web gzip). Whether PCK compression comes before or after does not matter, because an atlas is a perfectly normal file there.
 
-## Gemessen
+## Measured
 
-Testprojekt `tools/godot-noa/tests/sprite_atlas_export` (48 Sprites mit 12 Texturen durcheinander, 4 Animationsbilder, 3 UI-Icons und sechs absichtlich ungeeignete Texturen), Mobile-Renderer mit Software-Vulkan: **53 Draw Calls ohne, 8 mit Atlas**, das Bild ist Pixel für Pixel gleich (0 abweichende Pixel). Der Bericht listete 18 gepackte Texturen auf 2 Seiten und für die 6 ungeeigneten den Grund (Shader, Repeat, Skript, CanvasTexture, zu groß).
+Test project `tools/godot-noa/tests/sprite_atlas_export` (48 sprites with 12 textures mixed, 4 animation frames, 3 UI icons and six deliberately unsuitable textures), Mobile renderer with software Vulkan: **53 draw calls without, 8 with an atlas**; the image is identical pixel for pixel (0 differing pixels). The report listed 18 packed textures on 2 pages and, for the 6 unsuitable ones, the reason (shader, repeat, script, CanvasTexture, too large).
 
-## Grenzen
+## Limits
 
-- Der Export liest die importierten Texturen. Ein neuer Import (`.godot/imported` fehlt) muss vorher gelaufen sein, was der Editor-Export ohnehin sicherstellt.
-- Texturen, die Skripte aus Teilen zusammensetzen, werden wegen ihrer Unsichtbarkeit nicht gepackt (siehe oben). Wer sie packen will, legt sie in eine Szene.
-- Ein Atlas spart Draw Calls, wenn Texturen **gemischt** gezeichnet werden. Sind sie schon nach Textur sortiert, bleibt der Gewinn klein, und ein Atlas kann etwas mehr Grafikspeicher brauchen als einzelne Texturen (Rand und leere Flächen).
+- The export reads the imported textures. A fresh import (`.godot/imported` missing) must have run beforehand, which the editor export ensures anyway.
+- Textures that scripts assemble from parts are not packed because they are invisible (see above). If you want them packed, put them in a scene.
+- An atlas saves draw calls when textures are drawn **mixed**. If they are already sorted by texture, the gain stays small, and an atlas can need slightly more graphics memory than individual textures (border and empty areas).

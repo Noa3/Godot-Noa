@@ -105,14 +105,20 @@ namespace UnityEngine
         {
             if (string.IsNullOrEmpty(scriptPath) || scriptPath.StartsWith("guid:")) return null;
             var name = System.IO.Path.GetFileNameWithoutExtension(scriptPath);
+            Type best = null;
             foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
             {
                 Type[] types;
                 try { types = asm.GetTypes(); } catch (ReflectionTypeLoadException e) { types = e.Types.Where(t => t != null).ToArray(); }
                 foreach (var t in types)
-                    if (t.Name == name && typeof(MonoBehaviour).IsAssignableFrom(t) && !t.IsAbstract) return t;
+                {
+                    if (t.Name != name || !typeof(MonoBehaviour).IsAssignableFrom(t) || t.IsAbstract) continue;
+                    // The same class name exists in the old and the new Cinemachine namespace (the new one derives from the old):
+                    // take the most derived one, so a field of either type accepts the component.
+                    if (best == null || best.IsAssignableFrom(t)) best = t;
+                }
             }
-            return null;
+            return best;
         }
 
         internal static void InjectFields(object target, Godot.Collections.Dictionary fields, Godot.Node owner)

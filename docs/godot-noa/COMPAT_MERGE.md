@@ -1,58 +1,58 @@
-# Compatibility: gleiche Objekte mit einem Aufruf zeichnen
+# Compatibility: drawing identical objects with one call
 
-Der Compatibility-Renderer (OpenGL) zeichnet jedes Objekt mit einem eigenen Zeichenaufruf und schreibt vorher rund 40 Shader-Werte (Transform, Lichtindizes, ...). Bei vielen gleichen Objekten (Bäume, Kisten, Laternen) ist das die Hauptlast der CPU. Forward+ und Mobile fassen solche Objekte schon zusammen (Mobile seit PR 169).
+The Compatibility renderer (OpenGL) draws every object with its own draw call and writes about 40 shader values (transform, light indices, ...) beforehand. With many identical objects (trees, crates, lanterns) this is the main CPU load. Forward+ and Mobile already merge such objects (Mobile since PR 169).
 
-Standard: **aus** (`rendering/limits/opengl/merge_identical_instances`, braucht Neustart). Bestehende Projekte sehen genauso aus wie vorher.
+Default: **off** (`rendering/limits/opengl/merge_identical_instances`, needs a restart). Existing projects look exactly as before.
 
-## Was zusammengefasst wird
+## What is merged
 
-Aufeinanderfolgende Elemente der sortierten Zeichenliste, die in allem gleich sind außer dem Transform: gleiches Mesh (Fläche, LOD), gleiches Material und Shader, gleiche Flags (z. B. ungleichmäßige Skalierung), gleiche Spiegelung, gleiche Layer-Maske, gleiche Lichtindizes (Omni, Spot, Fläche). Die Transforms landen in einem Puffer im Format eines MultiMesh (3 Zeilen je 4 Werte), der Shader nimmt die vorhandene Instanzierungs-Variante, `WORLD_TRANSFORM` ist die Einheitsmatrix. Das gilt für Farb-, Tiefen-, Transparenz- und Schattendurchgang.
+Consecutive elements of the sorted draw list that are the same in everything except the transform: same mesh (surface, LOD), same material and shader, same flags (e.g. non-uniform scale), same mirroring, same layer mask, same light indices (omni, spot, area). The transforms go into a buffer in the format of a MultiMesh (3 rows of 4 values), the shader uses the existing instancing variant, and `WORLD_TRANSFORM` is the identity matrix. This applies to the colour, depth, transparency and shadow passes.
 
-Immer einzeln gezeichnet werden: Objekte mit Skelett oder Blendshapes, Lightmap-Captures (SH-Proben), Reflexionssonden, Decals, Schatten werfenden Punktlichtern (eigene Durchgänge), MultiMesh und Partikel, der Bewegungsvektor-Durchgang, und Materialien, deren Shader `MODEL_MATRIX`, `MODEL_NORMAL_MATRIX`, `NODE_POSITION_WORLD`, `NODE_POSITION_VIEW` oder `INSTANCE_ID` liest (das Fragment-Programm kennt die Instanzdaten nicht, `INSTANCE_ID` würde sich ändern). Höchstens 4096 Objekte pro Aufruf.
+Always drawn individually: objects with a skeleton or blend shapes, lightmap captures (SH probes), reflection probes, decals, shadow-casting point lights (own passes), MultiMesh and particles, the motion-vector pass, and materials whose shader reads `MODEL_MATRIX`, `MODEL_NORMAL_MATRIX`, `NODE_POSITION_WORLD`, `NODE_POSITION_VIEW` or `INSTANCE_ID` (the fragment program does not know the instance data, and `INSTANCE_ID` would change). At most 4096 objects per call.
 
-Code: `drivers/gles3/rasterizer_scene_gles3.cpp` (`_render_list_template`, `_can_merge_instance`, `_instances_can_merge`), Shader-Flag `uses_object_data` in `drivers/gles3/storage/material_storage.cpp`. Shader: `drivers/gles3/shaders/scene.glsl` (nur Varianten mit Lightmap, siehe unten).
+Code: `drivers/gles3/rasterizer_scene_gles3.cpp` (`_render_list_template`, `_can_merge_instance`, `_instances_can_merge`), shader flag `uses_object_data` in `drivers/gles3/storage/material_storage.cpp`. Shader: `drivers/gles3/shaders/scene.glsl` (only the variants with lightmap, see below).
 
-## Objekte mit Lightmap
+## Objects with a lightmap
 
-Objekte mit gebackener Lightmap werden im Farbdurchgang zusammengefasst, wenn sie dieselbe Lightmap (dieselbe LightmapGI-Instanz, also Textur und Einstellungen) benutzen. Slice und UV-Rechteck sind je Objekt verschieden und reisen als Instanzdaten mit: der Instanzpuffer hat dann 16 statt 12 Werte je Objekt, die vier Werte des Rechtecks tragen in den drei unteren Mantissenbits je 3 Bit des Slice (12 Bit, bis 4095). Der Vertex-Shader gibt Slice und Rechteck als flache Werte an das Fragment-Programm weiter (sie sind sonst Uniforms; Einzelobjekte setzen weiter die Uniforms). Passt ein Rechteck nicht verlustfrei (untere Bits nicht null, etwa bei Atlas-Größen, die keine Zweierpotenz sind) oder ist der Slice größer als 4095, wird das Objekt einzeln gezeichnet, das Bild bleibt also exakt. Szenen ohne Lightmap sind nicht betroffen (gleiche Puffergröße, Shader-Varyings gibt es nur in Lightmap-Varianten).
+Objects with a baked lightmap are merged in the colour pass if they use the same lightmap (the same LightmapGI instance, i.e. texture and settings). Slice and UV rectangle differ per object and travel as instance data: the instance buffer then has 16 instead of 12 values per object, and the four rectangle values carry 3 bits each of the slice in their lowest three mantissa bits (12 bits, up to 4095). The vertex shader passes slice and rectangle to the fragment program as flat values (otherwise they are uniforms; single objects still set the uniforms). If a rectangle does not fit losslessly (low bits not zero, for example with atlas sizes that are not a power of two) or the slice is larger than 4095, the object is drawn individually, so the image stays exact. Scenes without a lightmap are not affected (same buffer size, shader varyings exist only in lightmap variants).
 
-Weil der Sortierschlüssel die Lightmap nicht enthält, werden Elemente mit gleichem Schlüssel nach der Sortierung nach Lightmap gruppiert (stabil, nur wenn die Szene Lightmaps hat und das Zusammenfassen an ist), sonst würde die Cull-Reihenfolge die Läufe zerschneiden. Das ändert nur die Reihenfolge bei gleichem Schlüssel (wie beim Radix-Sort, PR 554).
+Because the sort key does not contain the lightmap, elements with the same key are grouped by lightmap after sorting (stable, only if the scene has lightmaps and merging is on); otherwise the cull order would cut the runs. This changes only the order among equal keys (as with the radix sort, PR 554).
 
-Gemessen (`tests/lightmap_batching`, 1300 Objekte, Software-OpenGL, aus -> an, Bild pixelgleich, Lightmap-Schicht je Objekt in anderer Farbe): eine Lightmap 1300 -> 34, 5 Lightmap-Texturen 1300 -> 170, 20 (je Raum) 1300 -> 587, ohne Lightmap 1300 -> 34. Bei einer Lightmap-Textur je Objekt bleibt es bei 1300 (verschiedene Texturen). Ein Einzelpixel im Fall "eine Textur je Objekt" unterscheidet sich durch die geänderte Reihenfolge gleicher Schlüssel.
+Measured (`tests/lightmap_batching`, 1300 objects, software OpenGL, off -> on, image pixel-identical, lightmap slice per object in a different colour): one lightmap 1300 -> 34, 5 lightmap textures 1300 -> 170, 20 (one per room) 1300 -> 587, no lightmap 1300 -> 34. With one lightmap texture per object it stays at 1300 (different textures). A single pixel in the "one texture per object" case differs because of the changed order among equal keys.
 
-## Gemessen (Software-OpenGL, llvmpipe, 1280 x 720)
+## Measured (software OpenGL, llvmpipe, 1280 x 720)
 
-Zeichenaufrufe pro Bild (Haupt / Schatten), aus -> an:
+Draw calls per frame (main / shadow), off -> on:
 
-| Szene | Haupt | Schatten |
+| Scene | Main | Shadow |
 |---|---|---|
-| 2000 Objekte, 4 Meshes, 8 Materialien | 1356 -> 78 | 1603 -> 277 |
-| 2000 gleiche Objekte | 1355 -> 3 | 1606 -> 10 |
-| 500 Objekte + 50 Lichter | 498 -> 142 | 545 -> 213 |
-| gemischte Szene (400 Objekte) | 506 -> 469 | 378 -> 337 |
-| 1500 Kisten, Sonne 4 Stufen, ungleichmäßig skaliert | | 519 -> 10 |
+| 2000 objects, 4 meshes, 8 materials | 1356 -> 78 | 1603 -> 277 |
+| 2000 identical objects | 1355 -> 3 | 1606 -> 10 |
+| 500 objects + 50 lights | 498 -> 142 | 545 -> 213 |
+| mixed scene (400 objects) | 506 -> 469 | 378 -> 337 |
+| 1500 crates, sun with 4 cascades, non-uniformly scaled | | 519 -> 10 |
 
-Bilder mit "an" und "aus" sind in allen geprüften Szenen **pixelgleich** (größter Unterschied 0): many_meshes, same_mesh, lights, mixed, moving (alle bewegt), transparent, shadow_lights und die Sonnen-Szene aus `tests/far_shadow_reuse`.
+Images with "on" and "off" are **pixel-identical** in all checked scenes (largest difference 0): many_meshes, same_mesh, lights, mixed, moving (all moving), transparent, shadow_lights and the sun scene from `tests/far_shadow_reuse`.
 
-CPU-Zeit: auf Software-OpenGL zählt die Rasterisierung mit, daher sind die Zeiten dort nicht aussagekräftig. Die Zeit pro Aufruf auf echter Hardware (Treiber) fehlt noch und ist der eigentliche Gewinn.
+CPU time: on software OpenGL rasterisation counts too, so the times there are not meaningful. The time per call on real hardware (driver) is still missing and is the real gain.
 
-## Prüfen
+## Checking
 
 ```
 godot --rendering-method gl_compatibility --path tests/renderer_budget -- --scenario=many_meshes --count=2000 --out=/tmp/off.png
-# mit limits/opengl/merge_identical_instances=true in project.godot ([rendering]) wiederholen, Bilder vergleichen
+# repeat with limits/opengl/merge_identical_instances=true in project.godot ([rendering]), compare the images
 ```
 
-## Offen
+## Short runs and buffers
 
-- Zeit auf echter GPU und auf Handy/Web (WebGL 2 nutzt denselben Weg).
-- Objekte mit Lichtindizes, die sich gerade unterscheiden, bilden getrennte Läufe; ein Sortierschlüssel, der die Lichter mit einbezieht, würde mehr Läufe bringen.
-- Reflexionssonden und Decals könnten mit Instanzdaten unterstützt werden.
+An early PC test (RTX 5090, 40 coloured lights) was slower with merging (CPU 3.70 against 2.56 ms): many short runs, and each run created its own buffer (`glBufferData`) and switched to the shader's instancing variant and back. Now:
 
-## Kurze Läufe und Puffer (nach dem PC-Test mit 40 Lichtern)
+- Before the first draw call of a pass, the transforms of all mergeable objects are written into **one** buffer (in element order, one `glBufferData`), and after that only drawing happens: a run is a range of this buffer (attribute pointers with a byte offset). So the buffer is never written between draw calls while earlier calls still read it (driver wait or internal copy, especially in WebGL).
+- Runs shorter than `rendering/limits/opengl/merge_min_run_length` (default 4, 2 to 64) are drawn individually. The value 4 is an estimate; compare 2, 4 and 8 on a PC (`override.cfg`).
+- Test: `tests/renderer_budget --scenario=lights --count=40`. Cloud (count only): calls off 536, on with length 4: 536, with length 2: 409; images pixel-identical in all scenes.
 
-Der erste PC-Test (RTX 5090, 40 farbige Lichter) war mit Zusammenfassen langsamer (CPU 3,70 gegen 2,56 ms): viele kurze Läufe, und jeder Lauf legte einen eigenen Puffer an (`glBufferData`) und wechselte auf die Instanzierungs-Variante des Shaders und zurück. Jetzt:
+## Open
 
-- Vor dem ersten Zeichenaufruf eines Durchgangs werden die Transforms aller zusammenfassbaren Objekte in **einen** Puffer geschrieben (in Elementreihenfolge, ein `glBufferData`), danach wird nur noch gezeichnet: ein Lauf ist ein Bereich dieses Puffers (Attribut-Zeiger mit Byte-Offset). Es wird also nie zwischen Zeichenaufrufen in einen Puffer geschrieben, den frühere Aufrufe noch lesen (Treiber-Wartezeit oder interne Kopie, besonders in WebGL).
-- Läufe kürzer als `rendering/limits/opengl/merge_min_run_length` (Standard 4, 2 bis 64) werden einzeln gezeichnet. Der Wert 4 ist eine Schätzung; auf dem PC mit 2, 4 und 8 vergleichen (`override.cfg`).
-- Test: `tests/renderer_budget --scenario=lights --count=40`. Cloud (nur Zählung): Aufrufe aus 536, an mit Länge 4: 536, mit Länge 2: 409; Bilder pixelgleich in allen Szenen.
+- Time on a real GPU and on phone/web (WebGL 2 uses the same path).
+- Objects whose light indices differ form separate runs; a sort key that includes the lights would give more runs.
+- Reflection probes and decals could be supported with instance data.

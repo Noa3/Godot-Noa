@@ -32,17 +32,29 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/io/config_file.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "core/version.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
 #include "scene/resources/3d/world_3d.h"
 #include "scene/resources/environment.h"
+#include "servers/rendering/frame_timing.h"
+#include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 
 RenderQuality *RenderQuality::singleton = nullptr;
+
+// HardwareTier returns the numbers of the levels without knowing this class.
+static_assert(int(HardwareTier::LEVEL_LOW) == int(RenderQuality::LEVEL_LOW));
+static_assert(int(HardwareTier::LEVEL_MEDIUM) == int(RenderQuality::LEVEL_MEDIUM));
+static_assert(int(HardwareTier::LEVEL_HIGH) == int(RenderQuality::LEVEL_HIGH));
+static_assert(int(HardwareTier::LEVEL_ULTRA) == int(RenderQuality::LEVEL_ULTRA));
 
 // The environments are checked again this often (in frames), so that scenes that load later
 // or swap their Environment still follow the current level.
@@ -366,16 +378,31 @@ void RenderQuality::_update_gi_budget() {
 		gpu_ms = fake_gpu_ms.to_float() + 3.0f * MAX(gi_tier, 0);
 	}
 	if (gpu_ms <= 0.0f) {
-		// The graphics driver gives no GPU timing: the budget cannot work. Say so once and stay on the top rung.
-		if (++gi_budget_missing_frames == 300) {
-			WARN_PRINT("BBLight time budget: the graphics driver reports no GPU render time, so the budget is ignored.");
-			gi_budget_running = false;
-			rs->viewport_set_measure_render_time(SceneTree::get_singleton()->get_root()->get_viewport_rid(), false);
-			gi_budget_measuring = false;
+		// The graphics driver gives no GPU timing. Judge from the frame time instead: the ladder goes down only when
+		// the frames miss the target frame rate and the CPU does not explain it, and it holds otherwise.
+		if (++gi_budget_missing_frames < 300) {
+			return;
 		}
-		return;
+		if (!gi_budget_wall_time) {
+			gi_budget_wall_time = true;
+			print_verbose("BBLight time budget: the graphics driver reports no GPU render time, judging from the frame time.");
+		}
+		const RID vp = SceneTree::get_singleton()->get_root()->get_viewport_rid();
+		const float wall_ms = delta * 1000.0f;
+		if (!FrameTiming::is_window_active() || wall_ms > 250.0f) {
+			return;
+		}
+		const GpuTimeFallback::State state = gi_budget_fallback.update(wall_ms, FrameTiming::get_cpu_ms(vp), FrameTiming::get_target_ms(target_fps));
+		if (state == GpuTimeFallback::STATE_CPU_LIMITED) {
+			return; // Lowering the lighting would not help.
+		}
+		// Fine: pretend the frame sits just under the budget, so the rung holds. Slow because of the GPU: the whole
+		// frame time (the budget covers the whole frame).
+		gpu_ms = state == GpuTimeFallback::STATE_FINE ? gi_budget_ms * 0.8f : gi_budget_fallback.get_wall_ms();
+	} else {
+		gi_budget_missing_frames = 0;
+		gi_budget_wall_time = false;
 	}
-	gi_budget_missing_frames = 0;
 
 	const int tier = gi_budget.update(gpu_ms, delta);
 	if (tier != gi_tier) {
@@ -479,14 +506,161 @@ void RenderQuality::sync_environments() {
 	_sync_environments(_get_preset(level));
 }
 
+HardwareTier::Info RenderQuality::_get_hardware_info() {
+	HardwareTier::Info info;
+	RenderingServer *rs = RenderingServer::get_singleton();
+	OS *os = OS::get_singleton();
+
+	const String method = rs->get_current_rendering_method();
+	if (method == "mobile") {
+		info.method = HardwareTier::METHOD_MOBILE;
+	} else if (method == "gl_compatibility") {
+		info.method = HardwareTier::METHOD_COMPATIBILITY;
+	}
+
+	switch (rs->get_video_adapter_type()) {
+		case RenderingDeviceEnums::DEVICE_TYPE_INTEGRATED_GPU:
+			info.device = HardwareTier::DEVICE_INTEGRATED;
+			break;
+		case RenderingDeviceEnums::DEVICE_TYPE_DISCRETE_GPU:
+			info.device = HardwareTier::DEVICE_DISCRETE;
+			break;
+		case RenderingDeviceEnums::DEVICE_TYPE_VIRTUAL_GPU:
+		case RenderingDeviceEnums::DEVICE_TYPE_CPU:
+			info.device = HardwareTier::DEVICE_SOFTWARE;
+			break;
+		default:
+			break;
+	}
+
+	// The Compatibility renderer does not report a device type. The names of software rasterizers and of Intel's
+	// integrated graphics are well known, so they are told apart by name.
+	const String adapter = rs->get_video_adapter_name().to_lower();
+	if (info.device == HardwareTier::DEVICE_UNKNOWN) {
+		if (adapter.contains("llvmpipe") || adapter.contains("softpipe") || adapter.contains("swiftshader") || adapter.contains("software")) {
+			info.device = HardwareTier::DEVICE_SOFTWARE;
+		} else if (adapter.contains("intel") && !adapter.contains("arc")) {
+			info.device = HardwareTier::DEVICE_INTEGRATED;
+		}
+	}
+
+#ifdef RD_ENABLED
+	// The RenderingDevice only exists in builds with the Vulkan/Metal/D3D12 renderers (not in the web export).
+	RenderingDevice *rd = rs->get_rendering_device();
+	if (rd) {
+		info.video_memory_mb = int64_t(rd->get_device_memory_size() / (1024 * 1024));
+	}
+#endif
+
+	const Dictionary memory = os->get_memory_info();
+	const int64_t physical = memory.get("physical", -1);
+	if (physical > 0) {
+		info.ram_mb = physical / (1024 * 1024);
+	}
+	info.cores = os->get_processor_count();
+	info.mobile_os = os->has_feature("mobile");
+	info.web = os->has_feature("web");
+	return info;
+}
+
+RenderQuality::Level RenderQuality::get_recommended_level() const {
+	if (!RenderingServer::get_singleton()) {
+		return LEVEL_MEDIUM;
+	}
+	return Level(HardwareTier::recommend(_get_hardware_info()));
+}
+
+Dictionary RenderQuality::get_hardware_summary() const {
+	Dictionary d;
+	if (!RenderingServer::get_singleton()) {
+		return d;
+	}
+	const HardwareTier::Info info = _get_hardware_info();
+	String reason;
+	const int level = HardwareTier::recommend(info, &reason);
+	static const char *const methods[] = { "forward_plus", "mobile", "gl_compatibility" };
+	static const char *const devices[] = { "unknown", "integrated", "discrete", "software" };
+	d["adapter_name"] = RenderingServer::get_singleton()->get_video_adapter_name();
+	d["rendering_method"] = methods[info.method];
+	d["device_type"] = devices[info.device];
+	d["video_memory_mb"] = info.video_memory_mb;
+	d["ram_mb"] = info.ram_mb;
+	d["cores"] = info.cores;
+	d["recommended_level"] = level;
+	d["reason"] = reason;
+	return d;
+}
+
+String RenderQuality::_get_device_key() const {
+	RenderingServer *rs = RenderingServer::get_singleton();
+	// The adapter, its driver and the engine decide: a new driver or engine version measures again.
+	return vformat("%s|%s|%s|%s", rs->get_video_adapter_name(), rs->get_video_adapter_api_version(), rs->get_current_rendering_method(), GODOT_VERSION_FULL_BUILD);
+}
+
+static const char *AUTO_LEVEL_FILE = "user://godot_noa_auto_quality.cfg";
+
+int RenderQuality::_load_remembered_level() const {
+	Ref<ConfigFile> cfg;
+	cfg.instantiate();
+	if (cfg->load(AUTO_LEVEL_FILE) != OK) {
+		return -1;
+	}
+	if (String(cfg->get_value("auto_level", "device", "")) != _get_device_key()) {
+		return -1;
+	}
+	return int(cfg->get_value("auto_level", "level", -1));
+}
+
+void RenderQuality::_save_remembered_level(Level p_level) {
+	Ref<ConfigFile> cfg;
+	cfg.instantiate();
+	cfg->set_value("auto_level", "device", _get_device_key());
+	cfg->set_value("auto_level", "level", int(p_level));
+	cfg->save(AUTO_LEVEL_FILE);
+}
+
+void RenderQuality::reset_remembered_level() {
+	if (DirAccess::exists("user://") && FileAccess::exists(AUTO_LEVEL_FILE)) {
+		Ref<DirAccess> dir = DirAccess::create(DirAccess::ACCESS_USERDATA);
+		if (dir.is_valid()) {
+			dir->remove(AUTO_LEVEL_FILE);
+		}
+	}
+	if (auto_active && _can_apply()) {
+		_set_level(get_recommended_level());
+		step_down.reset();
+	}
+}
+
 void RenderQuality::_start() {
 	started = true;
 	if (!_can_apply()) {
 		return;
 	}
 	gi_budget_ms = GLOBAL_GET("rendering/global_illumination/bblight/time_budget_ms");
+	target_fps = GLOBAL_GET("rendering/quality/target_fps");
+	step_down_enabled = GLOBAL_GET("rendering/quality/auto_level_step_down");
+	remember_level = GLOBAL_GET("rendering/quality/auto_level_remember");
+	if (GLOBAL_GET("rendering/quality/auto_level")) {
+		// The developer asked for the level to follow the hardware. A script that calls set_level() before the first
+		// frame wins, because that sets `started`.
+		String reason;
+		Level chosen = Level(HardwareTier::recommend(_get_hardware_info(), &reason));
+		if (step_down_enabled && remember_level) {
+			const int remembered = _load_remembered_level();
+			if (remembered >= LEVEL_LOW && remembered < chosen) {
+				chosen = Level(remembered);
+				reason = "lowered in an earlier run on this device";
+			}
+		}
+		print_verbose(vformat("RenderQuality: automatic level %s (%s).", get_level_name(chosen), reason));
+		_set_level(chosen);
+		auto_active = true;
+		step_down.reset();
+		return;
+	}
 	const int project_level = GLOBAL_GET("rendering/quality/level");
-	set_level(Level(CLAMP(project_level, 0, LEVEL_MAX - 1)));
+	_set_level(Level(CLAMP(project_level, 0, LEVEL_MAX - 1)));
 }
 
 void RenderQuality::idle_callback() {
@@ -498,6 +672,7 @@ void RenderQuality::idle_callback() {
 		return;
 	}
 	singleton->_update_gi_budget();
+	singleton->_update_step_down();
 	if (singleton->level == LEVEL_CUSTOM) {
 		return;
 	}
@@ -508,6 +683,63 @@ void RenderQuality::idle_callback() {
 }
 
 void RenderQuality::set_level(Level p_level) {
+	ERR_FAIL_INDEX(p_level, LEVEL_MAX);
+	// A script or the player's menu decides from here on: the hardware level and the step down end.
+	auto_active = false;
+	_set_level(p_level);
+}
+
+void RenderQuality::_update_step_down() {
+	if (!auto_active || !step_down_enabled || level <= LEVEL_LOW || !_can_apply()) {
+		return;
+	}
+	SceneTree *tree = SceneTree::get_singleton();
+	RenderingServer *rs = RenderingServer::get_singleton();
+	const RID vp = tree->get_root()->get_viewport_rid();
+	if (!step_down_measuring) {
+		rs->viewport_set_measure_render_time(vp, true);
+		step_down_measuring = true;
+		step_down_last_ticks = OS::get_singleton()->get_ticks_usec();
+		step_down_last_compilations = FrameTiming::get_pipeline_compilations();
+		return;
+	}
+	const uint64_t now = OS::get_singleton()->get_ticks_usec();
+	const float wall_ms = float(now - step_down_last_ticks) / 1000.0f;
+	step_down_last_ticks = now;
+	const uint64_t compilations = FrameTiming::get_pipeline_compilations();
+	const bool compiling = compilations != step_down_last_compilations;
+	step_down_last_compilations = compilations;
+
+	const bool judged = FrameTiming::is_window_active() && !compiling;
+	const float gpu_ms = float(rs->viewport_get_measured_render_time_gpu(vp));
+	if (step_down.update(wall_ms / 1000.0f, wall_ms, FrameTiming::get_cpu_ms(vp), FrameTiming::get_target_ms(target_fps), judged, gpu_ms)) {
+		const Level lower = Level(level - 1);
+		print_verbose(vformat("RenderQuality: frames too slow because of the GPU, level lowered from %s to %s.", get_level_name(level), get_level_name(lower)));
+		_set_level(lower);
+		if (remember_level) {
+			_save_remembered_level(lower);
+		}
+	}
+}
+
+void RenderQuality::set_auto_step_down(bool p_enabled) {
+	step_down_enabled = p_enabled;
+	step_down.reset();
+}
+
+bool RenderQuality::get_auto_step_down() const {
+	return step_down_enabled;
+}
+
+void RenderQuality::set_target_fps(float p_fps) {
+	target_fps = CLAMP(p_fps, 10.0f, 1000.0f);
+}
+
+float RenderQuality::get_target_fps() const {
+	return target_fps;
+}
+
+void RenderQuality::_set_level(Level p_level) {
 	ERR_FAIL_INDEX(p_level, LEVEL_MAX);
 	started = true;
 	const Level previous = level;
@@ -560,11 +792,21 @@ void RenderQuality::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_level"), &RenderQuality::get_level);
 	ClassDB::bind_method(D_METHOD("get_level_name", "level"), &RenderQuality::get_level_name);
 	ClassDB::bind_method(D_METHOD("sync_environments"), &RenderQuality::sync_environments);
+	ClassDB::bind_method(D_METHOD("get_recommended_level"), &RenderQuality::get_recommended_level);
+	ClassDB::bind_method(D_METHOD("get_hardware_summary"), &RenderQuality::get_hardware_summary);
+	ClassDB::bind_method(D_METHOD("set_auto_step_down", "enabled"), &RenderQuality::set_auto_step_down);
+	ClassDB::bind_method(D_METHOD("get_auto_step_down"), &RenderQuality::get_auto_step_down);
+	ClassDB::bind_method(D_METHOD("set_target_fps", "fps"), &RenderQuality::set_target_fps);
+	ClassDB::bind_method(D_METHOD("get_target_fps"), &RenderQuality::get_target_fps);
+	ClassDB::bind_method(D_METHOD("reset_remembered_level"), &RenderQuality::reset_remembered_level);
+	ClassDB::bind_method(D_METHOD("is_auto_level_active"), &RenderQuality::is_auto_level_active);
 	ClassDB::bind_method(D_METHOD("set_gi_budget_ms", "budget_ms"), &RenderQuality::set_gi_budget_ms);
 	ClassDB::bind_method(D_METHOD("get_gi_budget_ms"), &RenderQuality::get_gi_budget_ms);
 	ClassDB::bind_method(D_METHOD("get_gi_tier"), &RenderQuality::get_gi_tier);
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "level", PROPERTY_HINT_ENUM, "Custom,Low,Medium,High,Ultra"), "set_level", "get_level");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "auto_step_down"), "set_auto_step_down", "get_auto_step_down");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "target_fps", PROPERTY_HINT_RANGE, "10,1000,0.1,or_greater"), "set_target_fps", "get_target_fps");
 
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "gi_budget_ms", PROPERTY_HINT_RANGE, "0,100,0.1,or_greater,suffix:ms"), "set_gi_budget_ms", "get_gi_budget_ms");
 
@@ -583,6 +825,10 @@ RenderQuality::RenderQuality() {
 
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/bblight/time_budget_ms", PROPERTY_HINT_RANGE, "0,100,0.1,or_greater,suffix:ms"), 0.0);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/quality/gi_ladder_from_level", PROPERTY_HINT_ENUM, "Off (as before),Low,Medium,High,Ultra"), 0);
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/quality/auto_level"), false);
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/quality/auto_level_step_down"), false);
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/quality/auto_level_remember"), true);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/quality/target_fps", PROPERTY_HINT_RANGE, "10,1000,0.1,or_greater"), 60.0);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "rendering/quality/level", PROPERTY_HINT_ENUM, "Custom (Project Settings),Low,Medium,High,Ultra"), LEVEL_CUSTOM);
 }
 

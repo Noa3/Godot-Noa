@@ -34,6 +34,7 @@
 #include "unity_animation_converter.h"
 #include "unity_asset.h"
 #include "unity_audio_mixer.h"
+#include "unity_camera_stack.h"
 #include "unity_class_names.h"
 #include "unity_import_report.h"
 #include "unity_lighting_converter.h"
@@ -58,6 +59,7 @@
 #include "scene/3d/physics/rigid_body_3d.h"
 #include "scene/3d/physics/static_body_3d.h"
 #include "scene/3d/skeleton_3d.h"
+#include "scene/3d/visual_instance_3d.h"
 #include "scene/3d/world_environment.h"
 #include "scene/animation/animation_player.h"
 #include "scene/gui/control.h"
@@ -1077,7 +1079,58 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				} else {
 					cam->set_fov(UnityYAML::to_float(c->data.get("field of view", 60.0), 60.0));
 				}
-				if (!camera_made_current && UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) != 0) {
+				// What the camera draws and how: kept for the 2D rebuild and the compatibility layer. A URP overlay camera and a camera
+				// that renders into a texture are not the view of the scene.
+				Dictionary cam_info;
+				cam_info["clear_flags"] = (int)UnityYAML::to_int(c->data.get("m_ClearFlags", 1), 1);
+				cam_info["orthographic"] = cam->get_projection() == Camera3D::PROJECTION_ORTHOGONAL;
+				cam_info["ortho_size"] = UnityYAML::to_float(c->data.get("orthographic size", 5.0), 5.0);
+				cam_info["fov"] = UnityYAML::to_float(c->data.get("field of view", 60.0), 60.0);
+				cam_info["depth"] = UnityYAML::to_float(c->data.get("m_Depth", 0.0), 0.0);
+				cam_info["enabled"] = UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) != 0;
+				if (c->data.has("m_BackGroundColor") && c->data["m_BackGroundColor"].get_type() == Variant::DICTIONARY) {
+					const Dictionary bg = c->data["m_BackGroundColor"];
+					cam_info["background"] = Color(UnityYAML::to_float(bg.get("r", 0.0), 0.0), UnityYAML::to_float(bg.get("g", 0.0), 0.0), UnityYAML::to_float(bg.get("b", 0.0), 0.0), 1.0);
+				}
+				if (c->data.has("m_CullingMask") && c->data["m_CullingMask"].get_type() == Variant::DICTIONARY) {
+					cam_info["culling_mask"] = UnityYAML::to_int(Dictionary(c->data["m_CullingMask"]).get("m_Bits", 0xFFFFFFFF));
+				}
+				const Variant target_texture = c->data.get("m_TargetTexture", Variant());
+				bool renders_to_texture = target_texture.get_type() == Variant::DICTIONARY && !_ref_guid(target_texture).is_empty();
+				bool overlay = false;
+				cam_info["file_id"] = (int64_t)c->file_id;
+				for (const UnityYAML::Document *other : p_components) {
+					if (other->class_id == CLASS_MONO_BEHAVIOUR && _ref_guid(other->data.get("m_Script", Variant())) == "a79441f348de89743a2939f4d699eac1") {
+						// The URP camera data: camera type, the stack of a base camera, and what an overlay does.
+						overlay = UnityYAML::to_int(other->data.get("m_CameraType", 0), 0) == 1;
+						cam_info["clear_depth"] = UnityYAML::to_int(other->data.get("m_ClearDepth", 1), 1) != 0;
+						cam_info["render_shadows"] = UnityYAML::to_int(other->data.get("m_RenderShadows", 1), 1) != 0;
+						cam_info["post_processing"] = UnityYAML::to_int(other->data.get("m_RenderPostProcessing", 0), 0) != 0;
+						const Variant stack_list = other->data.get("m_Cameras", Variant());
+						if (stack_list.get_type() == Variant::ARRAY) {
+							Array ids;
+							for (const Variant &entry : Array(stack_list)) {
+								const int64_t id = _ref_id(entry);
+								if (id != 0) {
+									ids.push_back(id);
+								}
+							}
+							if (!ids.is_empty()) {
+								cam_info["stack"] = ids;
+							}
+						}
+					}
+				}
+				cam_info["overlay"] = overlay;
+				cam_info["render_texture"] = renders_to_texture;
+				cam->set_meta("unity_camera", cam_info);
+				if (renders_to_texture) {
+					UnityImportReport::count("warning:camera renders into a texture (m_TargetTexture): not the view of the scene");
+				}
+				if (overlay && UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) == 0) {
+					cam->set_visible(false); // A disabled overlay camera is off until a script enables it.
+				}
+				if (!camera_made_current && !overlay && !renders_to_texture && UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) != 0) {
 					cam->set_current(true);
 					camera_made_current = true;
 				}
@@ -1451,6 +1504,41 @@ static bool _same_tree(const Node *p_a, const Node *p_b) {
 	return a == b;
 }
 
+// Says why an object of a prefab instance has no node (for the report: which file in the chain lacks what).
+String UnitySceneConverter::_explain_missing(int64_t p_id, int p_level) const {
+	if (p_level > 8) {
+		return "chain too deep";
+	}
+	const String file = path.get_file();
+	const String hex = "0x" + String::num_uint64(uint64_t(p_id), 16);
+	const UnityYAML::Document *d = _doc(p_id);
+	if (!d) {
+		int objects = 0;
+		for (const UnityYAML::Document &doc : docs) {
+			objects += doc.class_id == CLASS_GAMEOBJECT ? 1 : 0;
+		}
+		String out = "id " + hex + " is no document of " + file + " (" + itos(docs.size()) + " documents, " + itos(objects) + " objects, " + itos(instances.size()) + " nested instances)";
+		for (const KeyValue<int64_t, UnitySceneConverter *> &kv : instances) {
+			if (kv.value && kv.value != this) {
+				out += "; in " + kv.value->path.get_file() + " (instance 0x" + String::num_uint64(uint64_t(kv.key), 16) + ") as plain id: " + kv.value->_explain_missing(p_id, p_level + 1);
+				const int64_t mixed = p_id ^ kv.key;
+				out += "; xor instance id: " + kv.value->_explain_missing(mixed, p_level + 1);
+			}
+		}
+		return out;
+	}
+	if (!d->stripped) {
+		return "document of class " + itos(d->class_id) + " in " + file + " but no node was built for it";
+	}
+	const int64_t inst = _ref_id(d->data.get("m_PrefabInstance", Variant()));
+	const int64_t src = _ref_id(d->data.get("m_CorrespondingSourceObject", Variant()));
+	UnitySceneConverter *const *conv = instances.getptr(inst);
+	if (!conv || !*conv) {
+		return "placeholder in " + file + " points at an instance without a converter";
+	}
+	return "placeholder in " + file + " -> " + (*conv)->_explain_missing(src, p_level + 1);
+}
+
 bool UnitySceneConverter::_find_object(int64_t p_id, Node3D *&r_node, String &r_type, int64_t &r_component_id) const {
 	r_component_id = 0;
 	if (p_id == 0) {
@@ -1489,6 +1577,19 @@ bool UnitySceneConverter::_find_object(int64_t p_id, Node3D *&r_node, String &r_
 		for (const KeyValue<int64_t, UnitySceneConverter *> &kv : instances) {
 			if (kv.value && kv.value != this && kv.value->_find_object(p_id, r_node, r_type, r_component_id)) {
 				return true;
+			}
+		}
+		// An object of a prefab that is nested in a prefab this file is a variant of is named by the id of the object in the
+		// nested prefab combined (XOR) with the id of the nested prefab instance.
+		for (const KeyValue<int64_t, UnitySceneConverter *> &kv : instances) {
+			if (!kv.value || kv.value == this) {
+				continue;
+			}
+			const int64_t mixed = p_id ^ kv.key;
+			for (const int64_t candidate : { mixed, int64_t(mixed & 0x7FFFFFFFFFFFFFFFLL) }) {
+				if (candidate != 0 && candidate != p_id && kv.value->_find_object(candidate, r_node, r_type, r_component_id)) {
+					return true;
+				}
 			}
 		}
 	}
@@ -1860,8 +1961,13 @@ Node3D *UnitySceneConverter::_resolve_transform(int64_t p_transform_id) {
 	_create_instance(instance_id);
 	UnitySceneConverter **inst = instances.getptr(instance_id);
 	if (inst && *inst) {
-		if (Node3D **n = (*inst)->transform_nodes.getptr(source_id)) {
-			return *n;
+		// The object may live in a prefab nested inside the instance's prefab (variants, prefabs of prefabs): ids are those of
+		// the innermost file.
+		UnitySceneConverter *owner = (*inst)->_converter_owning(source_id);
+		if (owner) {
+			if (Node3D **n = owner->transform_nodes.getptr(source_id)) {
+				return *n;
+			}
 		}
 	}
 	return nullptr;
@@ -1884,6 +1990,7 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 	Dictionary mod = inst->data.get("m_Modification", Dictionary());
 	const Variant source_ref = inst->data.get("m_SourcePrefab", Variant());
 	if (source_ref.get_type() == Variant::NIL) {
+		UnityImportReport::count("warning:prefab instance not created (it has no source prefab) in " + path.get_file());
 		instances_in_progress.erase(p_instance_id);
 		return nullptr;
 	}
@@ -2509,6 +2616,48 @@ static bool _ancestors_visible(const Node *p_node) {
 	return true;
 }
 
+// Unity's layer of an object is also its render layer: a camera draws what its culling mask contains. Godot has 20 render layers
+// (bit = layer number, so layer 5 is bit 5). 2D parents that draw nothing themselves carry the layers of everything below
+// them, because Godot hides the children of a canvas item that a camera does not see, Unity does not.
+static uint32_t _apply_render_layers(Node *p_node, int p_layer) {
+	if (p_node->has_meta("unity_layer")) {
+		p_layer = (int)UnityYAML::to_int(p_node->get_meta("unity_layer"));
+	}
+	uint32_t own = 0;
+	if (p_layer >= 0 && p_layer < 20) {
+		own = 1u << p_layer;
+	} else if (p_layer >= 20) {
+		UnityImportReport::count("warning:layer " + itos(p_layer) + " is above the 20 render layers of GodotN, objects on it stay on layer 0 for cameras");
+		own = 1;
+	}
+	uint32_t below = 0;
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		below |= _apply_render_layers(p_node->get_child(i), p_layer);
+	}
+	if (own == 0) {
+		own = 1;
+	}
+	if (VisualInstance3D *vi = Object::cast_to<VisualInstance3D>(p_node)) {
+		vi->set_layer_mask(own);
+	}
+	if (CanvasItem *ci = Object::cast_to<CanvasItem>(p_node)) {
+		const String cls = ci->get_class();
+		const bool container = cls == "Node2D" || cls == "Control";
+		const uint32_t mask = container ? (own | below) : own;
+		ci->set_visibility_layer(mask);
+		return mask;
+	}
+	if (Camera3D *cam = Object::cast_to<Camera3D>(p_node)) {
+		if (cam->has_meta("unity_camera")) {
+			Dictionary d = cam->get_meta("unity_camera");
+			if (d.has("culling_mask")) {
+				cam->set_cull_mask((uint32_t)(UnityYAML::to_int(d["culling_mask"]) & 0xFFFFF));
+			}
+		}
+	}
+	return below | own;
+}
+
 static void _apply_ui_visibility(Node *p_node) {
 	CanvasLayer *layer = Object::cast_to<CanvasLayer>(p_node);
 	Control *control = Object::cast_to<Control>(p_node);
@@ -2595,6 +2744,9 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 				if (!instance_roots.has(inst_id)) {
 					reason = "the prefab instance was not created";
 				}
+			}
+			if (reason.begins_with("its object")) {
+				reason += "; " + _explain_missing(go_id);
 			}
 			UnityImportReport::count("warning:added component not built (" + reason + "): " + (d.type_name.is_empty() ? "class " + itos(d.class_id) : d.type_name) + " on an instance of " + prefab_name + " in " + path.get_file());
 			UnityImportReport::count("prefab instance:added component on an object that was not converted");
@@ -2798,6 +2950,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 			// The root itself was a UI object: it is no Node3D any more, nothing else is left to convert.
 			UnityImportReport::count("ui:file whose root is a UI object");
 			_apply_ui_visibility(converted);
+			_apply_render_layers(converted, 0);
 			_set_owner(converted, converted);
 			return converted;
 		}
@@ -2813,13 +2966,17 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 				Node2D *root2d = Unity2DConverter::flatten(root, this, is_scene);
 				memdelete(root);
 				root = nullptr;
+				UnityCameraStacks::build(root2d);
 				_apply_ui_visibility(root2d);
+				_apply_render_layers(root2d, 0);
 				_set_owner(root2d, root2d);
 				return root2d;
 			}
 		}
 		UnityParticleConverter::apply_world_gravity(root);
+		UnityCameraStacks::build(root);
 		_apply_ui_visibility(root);
+		_apply_render_layers(root, 0);
 		_set_owner(root, root);
 	}
 	return root;

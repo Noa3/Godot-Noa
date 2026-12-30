@@ -1,11 +1,11 @@
-# UI-Effekte
+# UI effects
 
-Modul `ui_effects` (abschaltbar mit `module_ui_effects_enabled=no`), Node `UIBackdropEffect` (ein Control).
+Module `ui_effects` (can be left out with `module_ui_effects_enabled=no`), node `UIBackdropEffect` (a `Control`).
 
-Zeigt den Bildinhalt hinter sich mit Unschärfe (`blur` 0 bis 1), Tönung (`tint`, Alpha = Stärke), Sättigung (`saturation`, 0 = Graustufen) und Helligkeit (`brightness`). Kein Shader nötig.
+It shows what is drawn behind it with blur (`blur`, 0 to 1), tint (`tint`, alpha = strength), saturation (`saturation`, 0 = greyscale) and brightness (`brightness`). No shader is needed.
 
-Hintergrund-Unschärfe hinter einem Panel: `UIBackdropEffect` als erstes Kind des Panels (oder dahinter) auf dieselbe Größe ziehen, `blur` auf etwa 0.5 setzen. Es liest, was vorher im selben Viewport gezeichnet wurde.
+Background blur behind a panel: make `UIBackdropEffect` the first child of the panel (or put it behind the panel), give it the panel's size and set `blur` to about 0.5. It reads what was drawn earlier in the same viewport.
 
-Kosten: mit allen Werten auf Standard wird nichts gezeichnet und kein Material benutzt. Mit Effekt braucht Godot für den Bildschirminhalt eine Kopie des Hintergrunds (wie bei jedem Shader mit `hint_screen_texture`); der Shader selbst liest neun Stellen einer Mip-Stufe.
+Cost: with all values at their defaults nothing is drawn and no material is used. With an effect, Godot needs a copy of the screen contents (as for any shader that uses `hint_screen_texture`); the shader itself reads nine samples of one mip level.
 
-Der Shader ist im Test gegen den echten Shader-Compiler geprüft; wie es aussieht (Weichheit der Unschärfe, Panelränder) muss am PC angesehen werden.
+The shader was checked against the real shader compiler. How it looks (softness of the blur, panel edges) has to be judged on a real display.

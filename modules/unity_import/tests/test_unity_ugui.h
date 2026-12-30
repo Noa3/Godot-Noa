@@ -49,6 +49,7 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/camera_attributes.h"
+#include "scene/resources/font.h"
 #include "scene/resources/image_texture.h"
 #include "tests/test_macros.h"
 
@@ -491,6 +492,50 @@ TEST_CASE("[SceneTree][UnityUGUI] A URP camera stack becomes a CameraStack, a ca
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 	UnityImportReport::reset_for_tests();
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] TextMeshPro style, overflow, margins, spacing, material look and auto sizing") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_tmp_test");
+	UnityProject::test_paths["tmpm"] = "user://unity_tmp_test/Look.mat";
+	TestUnity2D::write_text("user://unity_tmp_test/Look.mat",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!21 &2100000\nMaterial:\n  m_Name: Look\n  m_ShaderKeywords: OUTLINE_ON UNDERLAY_ON\n  m_SavedProperties:\n    m_Floats:\n    - _OutlineWidth: 0.2\n    - _UnderlayOffsetX: 1\n    - _UnderlayOffsetY: -1\n    m_Colors:\n    - _OutlineColor: {r: 1, g: 0, b: 0, a: 1}\n    - _UnderlayColor: {r: 0, g: 0, b: 0, a: 0.5}\n");
+	TestUnity2D::write_text("user://unity_tmp_test/Tmp.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n  m_SortingOrder: 1\n" +
+					TestUnity2D::go_doc(20, "Title", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					rect_doc(21, 20, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 11, "[]") +
+					"--- !u!114 &22\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: f4688fdb7df04437aeb418b961361dc5, type: 3}\n"
+					"  m_text: Hello\n  m_fontSize: 30\n  m_fontStyle: 3\n  m_overflowMode: 1\n  m_TextWrappingMode: 0\n  m_margin: {x: 4, y: 2, z: 6, w: 8}\n"
+					"  m_characterSpacing: 10\n  m_lineSpacing: 20\n  m_enableAutoSizing: 1\n  m_fontSizeMin: 10\n  m_fontSizeMax: 40\n"
+					"  m_sharedMaterial: {fileID: 2100000, guid: tmpm, type: 2}\n  m_fontColor: {r: 1, g: 1, b: 1, a: 1}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_tmp_test/Tmp.unity", warnings);
+	REQUIRE(root != nullptr);
+	Label *title = Object::cast_to<Label>(root->find_child("Title", true, false));
+	REQUIRE(title != nullptr);
+	CHECK(title->get_autowrap_mode() == TextServer::AUTOWRAP_OFF); // m_TextWrappingMode 0.
+	CHECK(title->get_text_overrun_behavior() == TextServer::OVERRUN_TRIM_ELLIPSIS);
+	CHECK(title->get_theme_constant("outline_size") > 0);
+	CHECK(title->get_theme_color("font_outline_color") == Color(1, 0, 0, 1));
+	CHECK(title->get_theme_constant("shadow_offset_x") > 0);
+	CHECK(title->get_theme_constant("shadow_offset_y") > 0); // Unity's y is up.
+	Ref<StyleBox> box = title->get_theme_stylebox("normal");
+	REQUIRE(box.is_valid());
+	CHECK(box->get_content_margin(SIDE_LEFT) == 4);
+	CHECK(box->get_content_margin(SIDE_BOTTOM) == 8);
+	CHECK(title->get_theme_constant("line_spacing") == 6);
+	Ref<FontVariation> variation = title->get_theme_font("font");
+	REQUIRE(variation.is_valid());
+	CHECK(variation->get_variation_embolden() > 0);
+	Node *fit = title->get_node_or_null(NodePath("TextFit"));
+	REQUIRE(fit != nullptr);
+	CHECK(int(fit->get("min_size")) == 10);
+	CHECK(int(fit->get("max_size")) == 40);
+	memdelete(root);
+	UnityProject::test_paths.clear();
 }
 
 TEST_CASE("[SceneTree][UnityUGUI] A sliced image of size 0 stays 0 (no minimum size from the borders)") {

@@ -69,6 +69,12 @@ existing project, and never over a file that is already there. The engine does n
 The text is `editor/project_manager/project_agent_guide.cpp`; keep it short and keep it true: when a command named there
 changes, change the text.
 
+## Modelling from a script
+
+Package `level_kit` (1.2.0): `LevelModel` builds editable polygon meshes with a chain of calls and picks faces by direction;
+`level_model_cli.gd` checks the model (JSON, exit code: open edges, flipped faces, duplicate vertices) and takes four pictures
+plus a sheet. Read the package README, section "Modelling from a script".
+
 ## Three demos that act as tests
 
 `misc/noa/packages/stage_kit/addons/stage_kit/demo/` has a product shot (metal, glass, car paint), a galaxy

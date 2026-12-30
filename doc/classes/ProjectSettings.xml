@@ -3753,7 +3753,7 @@
 		<member name="rendering/shader_compiler/async_compile/mode" type="int" setter="" getter="" default="0">
 			What a surface does while the shader of its material is still being compiled. [code]0[/code] (Wait) stalls until the shader is ready, which is what Godot always did. [code]1[/code] (Hide Until Ready) does not draw the object, and not its shadow, until its shader and pipelines are ready. [code]2[/code] (Placeholder Until Ready) draws it with a plain default material until then. In the last two modes shaders and pipelines are compiled on worker threads and the render thread does not stall.
 			Can be overridden per instance with [member GeometryInstance3D.shader_compile_mode] and changed at run time with [method RenderingServer.set_shader_compile_mode]. [method RenderingServer.get_pending_shader_compilations] and [constant RenderingServer.RENDERING_NOT_READY_SHADER_COMPILATION] tell when everything is ready.
-			[b]Note:[/b] Only supported when using the Forward+ rendering method.
+			[b]Note:[/b] Only supported when using the Forward+ rendering method, or the Compatibility rendering method with a driver that has [code]GL_KHR_parallel_shader_compile[/code] (not Mobile). Otherwise the setting is ignored and surfaces wait.
 		</member>
 		<member name="rendering/shader_compiler/shader_cache/compress" type="bool" setter="" getter="" default="true">
 		</member>

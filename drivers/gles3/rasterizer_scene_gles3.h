@@ -159,6 +159,17 @@ private:
 	RSE::ViewportDebugDraw debug_draw = RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
 	uint64_t scene_pass = 0;
 
+	// Asynchronous shader compilation (see RSE::ShaderCompileMode).
+	int async_mode_setting_seen = -1;
+	int async_mode_editor_setting_seen = -1;
+	uint32_t async_hidden_surfaces = 0; // Surfaces that were not drawn since the last update() because their shader still compiles.
+	void _update_async_mode_from_project();
+
+public:
+	// Called when something was left out of (or replaced in) a frame because its shader still compiles.
+	_FORCE_INLINE_ void note_async_hidden_surface() { async_hidden_surfaces++; }
+
+private:
 	template <typename T>
 	struct InstanceSort {
 		float depth;
@@ -1025,6 +1036,7 @@ public:
 
 	bool free(RID p_rid) override;
 	void update() override;
+	virtual BitField<RSE::RenderingNotReadyReason> get_not_ready_reasons() override;
 	void sdfgi_set_debug_probe_select(const Vector3 &p_position, const Vector3 &p_dir) override;
 
 	void decals_set_filter(RSE::DecalFilter p_filter) override;

@@ -1154,6 +1154,8 @@ DisplayServerWeb::DisplayServerWeb(const String &p_rendering_driver, DisplayServ
 		if (!emscripten_webgl_enable_extension(webgl_ctx, "OVR_multiview2")) {
 			print_verbose("Failed to enable WebXR extension.");
 		}
+		// Lets the browser compile shaders on its own threads, see ShaderGLES3.
+		emscripten_webgl_enable_extension(webgl_ctx, "KHR_parallel_shader_compile");
 		RasterizerGLES3::make_current(false);
 
 	} else {

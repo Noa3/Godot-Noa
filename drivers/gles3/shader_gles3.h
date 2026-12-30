@@ -42,6 +42,11 @@
 
 class StringBuilder;
 
+// GL_KHR_parallel_shader_compile (also exposed by WebGL 2 and ANGLE). Not part of the generated loader, only the token is needed.
+#ifndef GL_COMPLETION_STATUS_KHR
+#define GL_COMPLETION_STATUS_KHR 0x91B1
+#endif
+
 class ShaderGLES3 {
 public:
 	struct TextureUniformData {
@@ -95,6 +100,8 @@ private:
 			LocalVector<GLint> texture_uniform_locations;
 			bool build_queued = false;
 			bool ok = false;
+			// Compilation was started but the result has not been collected yet (see `_compile_specialization_start()`).
+			bool pending = false;
 			Specialization() {
 				id = 0;
 				vert_id = 0;
@@ -103,13 +110,40 @@ private:
 		};
 
 		LocalVector<AHashMap<uint64_t, Specialization>> variants;
+
+		// Specializations that are still compiling in the background (asynchronous compilation only).
+		struct PendingSpecialization {
+			uint32_t variant;
+			uint64_t specialization;
+			bool started = false; // Handed to the driver. Not-started ones are started a few per frame.
+		};
+		LocalVector<PendingSpecialization> pending;
 	};
 
 	void _get_uniform_locations(Version::Specialization &spec, Version *p_version);
 	void _compile_specialization(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization);
+	void _compile_specialization_start(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization);
+	void _compile_specialization_finish(Version::Specialization &spec, uint32_t p_variant, Version *p_version, uint64_t p_specialization);
+	static bool _specialization_is_complete(const Version::Specialization &p_spec);
+
+	// Collects the specializations of the version that the driver has finished. Returns true when none is left.
+	bool _poll_version(Version *p_version);
+	// Blocks until the specialization is usable (it may have been started in the background).
+	void _finish_pending_specialization(Version *p_version, uint32_t p_variant, uint64_t p_specialization);
+	void _remember_specialization(uint32_t p_variant, uint64_t p_specialization);
+	void _start_pending_specialization(Version *p_version, Version::PendingSpecialization &r_pending);
 
 	void _clear_version(Version *p_version);
-	void _initialize_version(Version *p_version);
+	void _initialize_version(Version *p_version, bool p_async = false);
+
+	// Specializations that were needed lately. A shader that is compiled in the background starts them together with its
+	// default specialization, so that it does not have to compile them on the spot at its first draw.
+	LocalVector<Version::PendingSpecialization> recent_specializations;
+
+	static inline bool parallel_compile_supported = false;
+	static inline bool async_compile_enabled = false;
+	static inline uint64_t async_start_usec_used = 0;
+	static constexpr uint64_t async_start_budget_usec = 8000;
 
 	RID_Owner<Version, true> version_owner;
 
@@ -194,20 +228,22 @@ protected:
 
 		Version::Specialization *spec = version->variants[p_variant].getptr(p_specialization);
 		if (!spec) {
-			if (false) {
-				// Queue load this specialization and use defaults in the meantime (TODO)
-
-				spec = version->variants[p_variant].getptr(specialization_default_mask);
-			} else {
-				// Compile on the spot
-				Version::Specialization s;
-				_compile_specialization(s, p_variant, version, p_specialization);
-				version->variants[p_variant].insert(p_specialization, s);
-				spec = version->variants[p_variant].getptr(p_specialization);
-				if (shader_cache_dir_valid) {
-					_save_to_cache(version);
-				}
+			// Compile on the spot. Shaders that are drawn with asynchronous compilation only get here for the rare
+			// specializations that their warm-up did not cover.
+			Version::Specialization s;
+			_compile_specialization(s, p_variant, version, p_specialization);
+			version->variants[p_variant].insert(p_specialization, s);
+			spec = version->variants[p_variant].getptr(p_specialization);
+			if (async_compile_enabled) {
+				_remember_specialization(p_variant, p_specialization);
 			}
+			if (shader_cache_dir_valid) {
+				_save_to_cache(version);
+			}
+		} else if (unlikely(spec->pending)) {
+			// Started in the background but needed now.
+			_finish_pending_specialization(version, p_variant, p_specialization);
+			spec = version->variants[p_variant].getptr(p_specialization);
 		} else if (spec->build_queued) {
 			// Still queued, wait
 			spec = version->variants[p_variant].getptr(specialization_default_mask);
@@ -244,6 +280,22 @@ public:
 	bool version_is_valid(RID p_version);
 
 	bool version_free(RID p_version);
+
+	// True when a shader can be queried without waiting for the driver (GL_KHR_parallel_shader_compile).
+	static void set_parallel_compile_supported(bool p_supported) { parallel_compile_supported = p_supported; }
+	static bool is_parallel_compile_supported() { return parallel_compile_supported; }
+	// Whether shaders are compiled in the background and `version_is_ready()` may answer "not yet".
+	static void set_async_compile_enabled(bool p_enabled) { async_compile_enabled = p_enabled && parallel_compile_supported; }
+	static bool is_async_compile_enabled() { return async_compile_enabled; }
+
+	// To be called once per frame: allows the next batch of shaders to be handed to the driver.
+	static void begin_async_frame() { async_start_usec_used = 0; }
+
+	// Non-blocking. Starts compiling the version if that did not happen yet and tells whether every variant can be used.
+	// Always true without asynchronous compilation.
+	bool version_is_ready(RID p_version);
+	// Blocking counterpart of `version_is_ready()`: compiles the version if needed and waits until it can be used.
+	void version_wait_ready(RID p_version);
 
 	static void set_shader_cache_dir(const String &p_dir);
 	static void set_shader_cache_save_compressed(bool p_enable);

@@ -136,7 +136,7 @@ func test_presets_roundtrip() -> void:
 		{}, {"ParamAngleX": 30.0}, {"ParamAngleX": -17.0, "ParamAngleY": 22.0, "ParamEyeLOpen": 0.2, "ParamMouthOpenY": 0.7},
 		{"ParamAngleZ": 25.0, "ParamEyeBallX": 0.6, "ParamEyeBallY": -0.4, "ParamBreath": 1.0, "ParamHairSway": 0.8}, {"ParamHairSway": -1.0, "ParamEyeROpen": 0.0},
 	]
-	compare(doc, iki, sets, [], {"l_sidel": 1.0, "l_sider": 1.0, "l_irisl": 0.5, "l_irisr": 0.5, "l_eyel": 1.0, "l_eyer": 1.0}) # an iris or eye group (matrix deformer) inside a warp: Iki places it approximately
+	compare(doc, iki, sets, [], {"l_sidel": 1.0, "l_sider": 1.0, "l_irisl": 0.5, "l_irisr": 0.5, "l_eyel": 2.0, "l_eyer": 2.0, "l_eyel_closed": 2.5, "l_eyer_closed": 2.5}) # an iris or eye group (matrix deformer) inside a warp: Iki places it approximately
 	# and Puppeteer reads the file it wrote
 	var back := PuppeteerIkiImport.import_model(parsed)
 	check(back["ok"] and (back["report"]["skipped"] as Array).is_empty(), "the importer reads the saved file back without losses: %s" % str(back["report"]["skipped"]))

@@ -58,6 +58,9 @@ class PipelineCacheRD {
 	Version *versions = nullptr;
 	uint32_t version_count;
 
+	// Counts pipelines by what differs between them (setting `rendering/rendering_device/pipeline_cache/log_variant_stats`).
+	void _count_variant(RD::VertexFormatID p_vertex_format_id, RD::FramebufferFormatID p_framebuffer_format_id, uint32_t p_render_pass, uint32_t p_bool_specializations, const RD::PipelineMultisampleState &p_multisample, bool p_wireframe, uint32_t p_specialization_count);
+
 	RID _generate_version(RD::VertexFormatID p_vertex_format_id, RD::FramebufferFormatID p_framebuffer_format_id, bool p_wireframe, uint32_t p_render_pass, uint32_t p_bool_specializations = 0);
 
 	void _clear();

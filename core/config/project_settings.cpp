@@ -1943,6 +1943,8 @@ ProjectSettings::ProjectSettings() {
 	// Godot-Noa: ubershaders on drivers that cannot build them (Adreno 6xx). Upstream (existing projects) only knows one compiler version, Auto (new projects) also turns them off on the Adreno 6xx family. Both react to what happened in earlier runs.
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/rendering_device/driver_quirks/ubershaders", PROPERTY_HINT_ENUM, "Upstream,On,Off,Auto"), 0);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/rendering_device/driver_quirks/crash_guard"), true);
+	// Godot-Noa: counts how many render pipelines differ only in cull mode, front face, depth test or primitive (what VK_EXT_extended_dynamic_state could merge). Prints a line per 10 new pipelines.
+	GLOBAL_DEF("rendering/rendering_device/pipeline_cache/log_variant_stats", false);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/rendering_device/pipeline_cache/save_chunk_size_mb", PROPERTY_HINT_RANGE, "0.000001,64.0,0.001,or_greater"), 3.0);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/rendering_device/pipeline_cache/max_size_mb", PROPERTY_HINT_RANGE, "1,2047,1"), 1024);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/rendering_device/vulkan/max_descriptors_per_pool", PROPERTY_HINT_RANGE, "1,256,1,or_greater"), 64);

@@ -30,7 +30,62 @@
 
 #include "pipeline_cache_rd.h"
 
+#include "core/config/project_settings.h"
 #include "core/os/memory.h"
+#include "core/templates/hash_set.h"
+#include "core/templates/hashfuncs.h"
+
+namespace {
+struct VariantStats {
+	Mutex mutex;
+	HashSet<uint32_t> keys_without_cull;
+	HashSet<uint32_t> keys_without_cull_depth_primitive;
+	uint64_t total = 0;
+};
+
+VariantStats &_get_variant_stats() {
+	static VariantStats stats;
+	return stats;
+}
+} //namespace
+
+void PipelineCacheRD::_count_variant(RD::VertexFormatID p_vertex_format_id, RD::FramebufferFormatID p_framebuffer_format_id, uint32_t p_render_pass, uint32_t p_bool_specializations, const RD::PipelineMultisampleState &p_multisample, bool p_wireframe, uint32_t p_specialization_count) {
+	static const bool enabled = GLOBAL_GET("rendering/rendering_device/pipeline_cache/log_variant_stats");
+	if (!enabled) {
+		return;
+	}
+	// Hash of everything that makes pipelines different, in two steps: first without cull mode and front face, then also
+	// without the depth test state and the primitive type. Hash collisions only make the numbers a little small.
+	uint32_t h = hash_murmur3_one_64(shader.get_id());
+	h = hash_murmur3_one_32(uint32_t(p_vertex_format_id), h);
+	h = hash_murmur3_one_32(uint32_t(p_framebuffer_format_id), h);
+	h = hash_murmur3_one_32(p_render_pass, h);
+	h = hash_murmur3_one_32(p_bool_specializations, h);
+	h = hash_murmur3_one_32(p_specialization_count, h);
+	h = hash_murmur3_one_32(uint32_t(p_wireframe), h);
+	h = hash_murmur3_one_32(uint32_t(p_multisample.sample_count) | (uint32_t(p_multisample.enable_alpha_to_coverage) << 8), h);
+	h = hash_murmur3_one_32(uint32_t(rasterization_state.enable_depth_clamp) | (uint32_t(rasterization_state.discard_primitives) << 1) | (uint32_t(rasterization_state.depth_bias_enabled) << 2), h);
+	h = hash_murmur3_one_float(rasterization_state.depth_bias_constant_factor, h);
+	h = hash_murmur3_one_float(rasterization_state.depth_bias_slope_factor, h);
+	h = hash_murmur3_one_32(uint32_t(blend_state.enable_logic_op), h);
+	for (const RD::PipelineColorBlendState::Attachment &a : blend_state.attachments) {
+		uint32_t v = uint32_t(a.enable_blend) | (uint32_t(a.write_r) << 1) | (uint32_t(a.write_g) << 2) | (uint32_t(a.write_b) << 3) | (uint32_t(a.write_a) << 4);
+		v |= uint32_t(a.src_color_blend_factor) << 8 | uint32_t(a.dst_color_blend_factor) << 13 | uint32_t(a.src_alpha_blend_factor) << 18 | uint32_t(a.dst_alpha_blend_factor) << 23;
+		h = hash_murmur3_one_32(v, h);
+		h = hash_murmur3_one_32(uint32_t(a.color_blend_op) | (uint32_t(a.alpha_blend_op) << 8), h);
+	}
+	uint32_t h2 = h; // Without the depth test state and the primitive type.
+	h = hash_murmur3_one_32(uint32_t(depth_stencil_state.enable_depth_test) | (uint32_t(depth_stencil_state.enable_depth_write) << 1) | (uint32_t(depth_stencil_state.depth_compare_operator) << 2) | (uint32_t(render_primitive) << 8), h);
+
+	VariantStats &stats = _get_variant_stats();
+	MutexLock lock(stats.mutex);
+	stats.total++;
+	stats.keys_without_cull.insert(h);
+	stats.keys_without_cull_depth_primitive.insert(h2);
+	if (stats.total % 10 == 0) {
+		print_line(vformat("PIPELINE_VARIANTS total=%d without_cull_and_front_face=%d without_cull_front_depth_test_primitive=%d", stats.total, stats.keys_without_cull.size(), stats.keys_without_cull_depth_primitive.size()));
+	}
+}
 
 RID PipelineCacheRD::_generate_version(RD::VertexFormatID p_vertex_format_id, RD::FramebufferFormatID p_framebuffer_format_id, bool p_wireframe, uint32_t p_render_pass, uint32_t p_bool_specializations) {
 	RD::PipelineMultisampleState multisample_state_version = multisample_state;
@@ -55,6 +110,7 @@ RID PipelineCacheRD::_generate_version(RD::VertexFormatID p_vertex_format_id, RD
 		bool_index++;
 	}
 
+	_count_variant(p_vertex_format_id, p_framebuffer_format_id, p_render_pass, p_bool_specializations, multisample_state_version, wireframe, specialization_constants.size());
 	RID pipeline = RD::get_singleton()->render_pipeline_create(shader, p_framebuffer_format_id, p_vertex_format_id, render_primitive, raster_state_version, multisample_state_version, depth_stencil_state, blend_state, dynamic_state_flags, p_render_pass, specialization_constants);
 	ERR_FAIL_COND_V(pipeline.is_null(), RID());
 	versions = static_cast<Version *>(memrealloc(versions, sizeof(Version) * (version_count + 1)));

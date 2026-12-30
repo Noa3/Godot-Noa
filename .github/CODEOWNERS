@@ -287,6 +287,7 @@
 /modules/meshoptimizer/**/*.py                @godotengine/rendering @godotengine/buildsystem
 /modules/meshoptimizer/**/SCsub               @godotengine/rendering @godotengine/buildsystem
 /modules/raycast/                             @godotengine/rendering
+/modules/raycast/tests/                       @godotengine/rendering @godotengine/tests
 /modules/raycast/**/*.py                      @godotengine/rendering @godotengine/buildsystem
 /modules/raycast/**/SCsub                     @godotengine/rendering @godotengine/buildsystem
 /modules/rust_support/                        @Noa3

@@ -487,6 +487,16 @@ func set_note_done(id: String, done: bool) -> bool:
 	return _edit("Mark note done" if done else "Reopen note", "", func(doc: Dictionary) -> bool: return PuppeteerNotes.set_done(doc, id, done))
 
 
+## The end of the stretch of its motion a note covers (seconds; at or before the note's time = one moment again).
+func set_note_until(id: String, until: float, merge_key := "") -> bool:
+	return _edit("Change note time", merge_key, func(doc: Dictionary) -> bool: return PuppeteerNotes.set_until(doc, id, until))
+
+
+## The place a note's arrow ends at (Vector2.INF takes the arrow away).
+func set_note_arrow(id: String, to: Vector2) -> bool:
+	return _edit("Change note arrow" if to != Vector2.INF else "Remove note arrow", "", func(doc: Dictionary) -> bool: return PuppeteerNotes.set_arrow(doc, id, to))
+
+
 func move_note(id: String, point: Vector2, node_id: String) -> bool:
 	return _edit("Move note", "", func(doc: Dictionary) -> bool: return PuppeteerNotes.move_note(doc, id, point, node_id))
 

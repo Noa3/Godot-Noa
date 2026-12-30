@@ -10,13 +10,13 @@ extends RefCounted
 ## All functions work on a figure document (a Dictionary) and are called from [PuppeteerDocument.apply_presets] as one undoable step.
 ## They assume layers lie in the same space (at the top, or in groups without their own transform): positions are measured at rest.
 
-const KINDS := ["head_tilt", "head_turn", "head_nod", "blink", "eye_look", "mouth_open", "breath", "hair_sway"]
+const KINDS := ["head_tilt", "head_turn", "head_nod", "blink", "eye_look", "mouth_open", "mouth_width", "breath", "hair_sway"]
 const _ROLES_OF_HEAD := ["face", "eye_l", "eye_r", "eye", "lid_l", "lid_r", "lid", "iris", "brow", "nose", "mouth", "mouth_inner", "lip_upper", "lip_lower", "blush", "hair_front", "hair_side", "hair_back"]
 
 const TITLES := {
 	"head_tilt": "Head tilt (ParamAngleZ)", "head_turn": "Head turn (ParamAngleX)", "head_nod": "Head nod (ParamAngleY)",
 	"blink": "Blink (ParamEyeLOpen, ParamEyeROpen)", "eye_look": "Eyes look around (ParamEyeBallX/Y)",
-	"mouth_open": "Mouth opens (ParamMouthOpenY)", "breath": "Breathing (ParamBreath)", "hair_sway": "Hair sways (ParamHairSway, follows the head)",
+	"mouth_open": "Mouth opens (ParamMouthOpenY)", "mouth_width": "Mouth pursed or wide (ParamMouthWidth)", "breath": "Breathing (ParamBreath)", "hair_sway": "Hair sways (ParamHairSway, follows the head)",
 }
 
 
@@ -254,6 +254,8 @@ static func _apply_one(doc: Dictionary, kind: String, roles: Dictionary, head: R
 			return _eye_look(doc, roles)
 		"mouth_open":
 			return _mouth_open(doc, roles, head)
+		"mouth_width":
+			return _mouth_width(doc, roles)
 		"breath":
 			return _breath(doc, roles)
 		"hair_sway":
@@ -674,6 +676,22 @@ static func _mouth_open(doc: Dictionary, roles: Dictionary, head: Rect2) -> Stri
 	return ""
 
 
+## The mouth's width: -1 pursed to a small round "o", 1 pulled wide for an "ee" (the name and range of Iki's ParamMouthWidth). The mouth layers
+## get narrower and a little taller, or wider and flatter; with it the vowels of a voice show on any figure with a mouth, even without a
+## smile slider. A speaker drives it from the vowels (standard slider "mouth_width").
+static func _mouth_width(doc: Dictionary, roles: Dictionary) -> String:
+	if _has_param(doc, "ParamMouthWidth"):
+		return "ParamMouthWidth already exists."
+	var ids := _ids(roles, ["mouth", "mouth_inner", "lip_upper", "lip_lower"])
+	if ids.is_empty():
+		return "No layers named mouth or lips found."
+	var box := _box(doc, ids)
+	_ensure_param(doc, "ParamMouthWidth", "Mouth width", "Mouth", -1.0, 1.0, 0.0)
+	for g: String in _groups(doc, ids, "mouth_width", "Mouth width", box.get_center()):
+		_bind(doc, g, "scale", ["ParamMouthWidth"], [-1.0, 0.0, 1.0], [[0.75, 1.1], [1.0, 1.0], [1.25, 0.9]])
+	return ""
+
+
 static func _breath(doc: Dictionary, roles: Dictionary) -> String:
 	var body := _ids(roles, ["body"])
 	if body.is_empty():
@@ -744,7 +762,7 @@ static func _fill_standard(doc: Dictionary) -> void:
 	if not doc.has("standard"):
 		doc["standard"] = {}
 	var map := {"eye_open_left": "ParamEyeLOpen", "eye_open_right": "ParamEyeROpen", "look_x": "ParamEyeBallX", "look_y": "ParamEyeBallY",
-			"mouth_open": "ParamMouthOpenY", "breath": "ParamBreath", "angle_x": "ParamAngleX", "angle_y": "ParamAngleY", "angle_z": "ParamAngleZ"}
+			"mouth_open": "ParamMouthOpenY", "mouth_width": "ParamMouthWidth", "breath": "ParamBreath", "angle_x": "ParamAngleX", "angle_y": "ParamAngleY", "angle_z": "ParamAngleZ"}
 	for key: String in map:
 		if _has_param(doc, map[key]) and not (doc["standard"] as Dictionary).has(key):
 			doc["standard"][key] = map[key]

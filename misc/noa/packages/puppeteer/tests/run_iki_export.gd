@@ -117,7 +117,7 @@ func compare(doc: PuppeteerDocument, iki: Dictionary, sets: Array, skip := [], l
 func test_presets_roundtrip() -> void:
 	var doc := head_figure()
 	var report := doc.apply_presets([])
-	check((report["applied"] as Array).size() == 8, "presets applied: %s" % str(report["skipped"]))
+	check((report["applied"] as Array).size() == 9, "presets applied: %s" % str(report["skipped"]))
 	var result := PuppeteerIkiExport.export_document(doc.document, doc.images)
 	check(result["ok"], "the rigged figure exports: %s" % result["error"])
 	if not result["ok"]:

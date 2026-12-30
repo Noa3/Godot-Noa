@@ -14745,6 +14745,17 @@
 			"preset": "mouth_open"
 		},
 		{
+			"id": "preset_mouth_width_2",
+			"type": "part",
+			"name": "Mouth width",
+			"origin": [
+				0.0,
+				-124.0
+			],
+			"parent": "preset_mouth_open",
+			"preset": "mouth_width"
+		},
+		{
 			"id": "head.mouth_open",
 			"type": "mesh",
 			"name": "Mouth open",
@@ -14759,7 +14770,7 @@
 					46.0
 				]
 			},
-			"parent": "preset_mouth_open",
+			"parent": "preset_mouth_width_2",
 			"indices": [
 				0,
 				1,
@@ -14943,6 +14954,17 @@
 			"opacity": 1.0
 		},
 		{
+			"id": "preset_mouth_width",
+			"type": "part",
+			"name": "Mouth width",
+			"origin": [
+				0.0,
+				-124.0
+			],
+			"parent": "preset_head_nod_3",
+			"preset": "mouth_width"
+		},
+		{
 			"id": "group_3",
 			"type": "part",
 			"name": "Mouth group",
@@ -14950,7 +14972,7 @@
 				0.0,
 				0.0
 			],
-			"parent": "preset_head_nod_3"
+			"parent": "preset_mouth_width"
 		},
 		{
 			"id": "head.mouth",
@@ -21316,6 +21338,14 @@
 			"default": 0.0
 		},
 		{
+			"id": "ParamMouthWidth",
+			"name": "Mouth width",
+			"group": "Mouth",
+			"min": -1.0,
+			"max": 1.0,
+			"default": 0.0
+		},
+		{
 			"id": "ParamBreath",
 			"name": "Breath",
 			"group": "Body",
@@ -22385,6 +22415,58 @@
 			]
 		},
 		{
+			"node": "preset_mouth_width",
+			"property": "scale",
+			"params": [
+				"ParamMouthWidth"
+			],
+			"keys": [
+				-1.0,
+				0.0,
+				1.0
+			],
+			"values": [
+				[
+					0.75,
+					1.1
+				],
+				[
+					1.0,
+					1.0
+				],
+				[
+					1.25,
+					0.9
+				]
+			]
+		},
+		{
+			"node": "preset_mouth_width_2",
+			"property": "scale",
+			"params": [
+				"ParamMouthWidth"
+			],
+			"keys": [
+				-1.0,
+				0.0,
+				1.0
+			],
+			"values": [
+				[
+					0.75,
+					1.1
+				],
+				[
+					1.0,
+					1.0
+				],
+				[
+					1.25,
+					0.9
+				]
+			]
+		},
+		{
 			"node": "preset_breath",
 			"property": "scale",
 			"params": [
@@ -22895,7 +22977,7 @@
 		}
 	],
 	"source": {
-		"psd": "/tmp/tmp.jjKTY7Zrn7/layers.json",
+		"psd": "/tmp/tmp.I5IHyL7Vmy/layers.json",
 		"canvas": [
 			800.0,
 			1200.0
@@ -22932,6 +23014,7 @@
 		"look_x": "ParamEyeBallX",
 		"look_y": "ParamEyeBallY",
 		"mouth_open": "ParamMouthOpenY",
+		"mouth_width": "ParamMouthWidth",
 		"breath": "ParamBreath",
 		"angle_x": "ParamAngleX",
 		"angle_y": "ParamAngleY",

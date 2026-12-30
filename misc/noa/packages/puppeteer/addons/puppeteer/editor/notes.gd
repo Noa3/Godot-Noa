@@ -60,6 +60,40 @@ static func set_done(doc: Dictionary, id: String, done: bool) -> bool:
 	return true
 
 
+## Lets a note cover a stretch of its motion: [param until] is the end time in seconds (the note's own motion time is the start). A time at or
+## before the start takes the end away (the note is one moment again). Only a note that has a motion can have an end.
+static func set_until(doc: Dictionary, id: String, until: float) -> bool:
+	var n := find(doc, id)
+	if n.is_empty() or not n.has("motion") or not is_finite(until):
+		return false
+	var m: Dictionary = n["motion"]
+	var start := float(m["time"])
+	if until <= start + 0.001:
+		return m.erase("until")
+	var value := snappedf(until, 0.001)
+	if m.has("until") and is_equal_approx(float(m["until"]), value):
+		return false
+	m["until"] = value
+	return true
+
+
+## Makes the note point in a direction: [param to] is the figure place the arrow ends at (it starts at the note's place). Vector2.INF
+## takes the arrow away. An arrow of no length is refused.
+static func set_arrow(doc: Dictionary, id: String, to: Vector2) -> bool:
+	var n := find(doc, id)
+	if n.is_empty():
+		return false
+	if to == Vector2.INF:
+		return n.erase("arrow")
+	if not to.is_finite() or to.distance_to(Vector2(float(n["point"][0]), float(n["point"][1]))) < 1.0:
+		return false
+	var value := [snappedf(to.x, 0.01), snappedf(to.y, 0.01)]
+	if n.has("arrow") and is_equal_approx(float(n["arrow"][0]), value[0]) and is_equal_approx(float(n["arrow"][1]), value[1]):
+		return false
+	n["arrow"] = value
+	return true
+
+
 static func move_note(doc: Dictionary, id: String, point: Vector2, node_id: String) -> bool:
 	var n := find(doc, id)
 	if n.is_empty() or not point.is_finite():
@@ -95,6 +129,23 @@ static func number_of(doc: Dictionary, id: String) -> int:
 	return 0
 
 
+## The notes that are marked done, as text lines for a revision request: the result they asked for is there now, so it must stay as it is.
+## Empty when no note is done.
+static func fixed_lines(doc: Dictionary) -> PackedStringArray:
+	var lines := PackedStringArray()
+	for n: Dictionary in doc.get("notes", []):
+		if bool(n.get("done", false)):
+			var first := String(n["text"]).strip_edges().split("\n")[0]
+			lines.append("- Note %d: %s" % [number_of(doc, String(n["id"])), first if first != "" else "(no text)"])
+	if lines.is_empty():
+		return lines
+	lines.insert(0, "")
+	lines.insert(0, "These earlier notes were checked against your last result and are fixed. Keep that result as it is; do not undo it while you work on the open notes.")
+	lines.insert(0, "")
+	lines.insert(0, "## Notes that are fixed")
+	return lines
+
+
 ## A text for whoever works on the figure: the open notes (or all) in order, each with its place, the layer under it and the pose.
 ## Written in English; the note texts are the person's own words and are copied unchanged.
 static func brief(doc: Dictionary, figure_name: String, open_only := true, picture_names := {}) -> String:
@@ -119,7 +170,15 @@ static func brief(doc: Dictionary, figure_name: String, open_only := true, pictu
 			pose.append("%s = %s" % [pid, String.num(float(n["pose"][pid]), 3)])
 		lines.append("- Pose: %s" % (", ".join(pose) if not pose.is_empty() else "all sliders at their defaults"))
 		if n.has("motion"):
-			lines.append("- Motion: `%s` paused at %s s" % [n["motion"]["id"], String.num(float(n["motion"]["time"]), 2)])
+			if n["motion"].has("until"):
+				lines.append("- Motion: `%s` from %s s to %s s" % [n["motion"]["id"], String.num(float(n["motion"]["time"]), 2), String.num(float(n["motion"]["until"]), 2)])
+			else:
+				lines.append("- Motion: `%s` paused at %s s" % [n["motion"]["id"], String.num(float(n["motion"]["time"]), 2)])
+		if n.has("arrow"):
+			var d := Vector2(float(n["arrow"][0]) - float(n["point"][0]), float(n["arrow"][1]) - float(n["point"][1]))
+			lines.append("- Direction: the arrow ends at (%s, %s), that is %s units %s and %s units %s of the place: move or bend it that way" % [
+					String.num(float(n["arrow"][0]), 1), String.num(float(n["arrow"][1]), 1), String.num(absf(d.x), 1), "right" if d.x >= 0.0 else "left",
+					String.num(absf(d.y), 1), "down" if d.y >= 0.0 else "up"])
 		if picture_names.has(String(n["id"])):
 			lines.append("- Picture: %s" % picture_names[String(n["id"])])
 		lines.append("")

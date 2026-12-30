@@ -215,6 +215,7 @@ func _init() -> void:
 	notes_panel.current_motion = _paused_motion
 	view.pin_placed.connect(notes_panel.on_pin_placed)
 	view.pin_clicked.connect(notes_panel.on_pin_clicked)
+	view.arrow_placed.connect(notes_panel.on_arrow_placed)
 	for panel: PuppeteerTimedPanel in _timed_panels():
 		panel.view = view
 		panel.values_of = _slider_values_of

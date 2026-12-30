@@ -176,6 +176,7 @@ static func add_revision(commission_dir: String, document: PuppeteerDocument, ex
 			fence += "`"
 		lines.append_array(["## In the person's own words", "", fence, extra_text.strip_edges(), fence, ""])
 	lines.append(notes)
+	lines.append_array(PuppeteerNotes.fixed_lines(document.document))
 	_write(commission_dir.path_join("revision-%d.md" % n), "\n".join(lines))
 	out["ok"] = true
 	out["number"] = n

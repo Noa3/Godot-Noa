@@ -82,6 +82,38 @@ func test_panels() -> void:
 	pp._on_remove()
 	check(pp._list_springs.item_count == 1, "Remove")
 
+	# Preview pace: speed, a marked section and repeating it
+	var pace := studio.motion_panel
+	pace._select_by_meta(pace._list_motions, "nod")
+	pace._show_selected()
+	var dur := float(doc.document["motions"][0]["duration"])
+	pace._speed.select(1)
+	pace._speed.item_selected.emit(1)
+	pace._timeline.time = 0.1
+	pace._mark_section(true)
+	pace._timeline.time = 0.1
+	pace._mark_section(false)
+	check(pace._section.y - pace._section.x >= PuppeteerMotionPanel.MIN_SECTION - 0.0001 and pace._section.x >= 0.0, "an end on the start still leaves a section: %s" % str(pace._section))
+	pace._timeline.time = minf(0.6, dur)
+	pace._mark_section(false)
+	check(is_equal_approx(pace._section.x, 0.1) and is_equal_approx(pace._section.y, minf(0.6, dur)) and pace._timeline.section == pace._section, "the section marks the playhead places and the timeline shows it")
+	pace._repeat.button_pressed = true
+	pace._timeline.time = 0.0
+	pace._on_play()
+	await process_frame
+	check(pace._playing and is_equal_approx(pace._player.speed_scale, 0.5), "Play runs at half speed")
+	check(absf(pace._player.current_animation_position - pace._section.x) < 0.1, "with Repeat on, Play starts at the section (%f)" % pace._player.current_animation_position)
+	pace._player.seek(pace._section.y, true)
+	pace._process(0.016)
+	check(pace._player.current_animation_position < pace._section.y - 0.01, "at the end of the section it jumps back (%f)" % pace._player.current_animation_position)
+	pace._on_play()
+	pace._set_section(Vector2(-1.0, -1.0))
+	check(pace._timeline.section.x < 0.0, "Clear takes the mark away")
+	pace._section = Vector2(0.1, 0.4)
+	pace._select_by_meta(pace._list_motions, "wave" if doc.document["motions"].size() > 3 else "nod")
+	pace._show_selected()
+	pace._speed.select(0)
+
 	# Expressions
 	var ep := studio.expression_panel
 	check(ep._list_expr.item_count == 3, "three expressions of the demo figure")

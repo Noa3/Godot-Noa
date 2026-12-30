@@ -725,7 +725,7 @@ func _read_clips(groups: Variant, loop: bool) -> void:
 func _set_standard() -> void:
 	var map := {
 		"eye_open_left": "ParamEyeLOpen", "eye_open_right": "ParamEyeROpen", "look_x": "ParamEyeBallX", "look_y": "ParamEyeBallY",
-		"mouth_open": "ParamMouthOpenY", "mouth_smile": "ParamMouthForm", "breath": "ParamBreath",
+		"mouth_open": "ParamMouthOpenY", "mouth_smile": "ParamMouthForm", "mouth_width": "ParamMouthWidth", "mouth_x": "ParamMouthX", "mouth_corner": "ParamMouthCorner", "breath": "ParamBreath",
 		"angle_x": "ParamAngleX", "angle_y": "ParamAngleY", "angle_z": "ParamAngleZ",
 	}
 	for key: String in map:

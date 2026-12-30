@@ -278,6 +278,8 @@ func _apply_voice(std: Dictionary) -> void:
 		var def := _find_parameter(std["mouth_smile"])
 		if def != null:
 			_backend.set_parameter(std["mouth_smile"], lerpf(def.default_value, def.max_value if _voice.y > 0.0 else def.min_value, clampf(absf(_voice.y), 0.0, 1.0)))
+	if std.has("mouth_width"):
+		_backend.set_parameter(std["mouth_width"], clampf(_voice.y, -1.0, 1.0))
 	if std.has("mouth_round"):
 		_backend.set_parameter(std["mouth_round"], clampf(_voice.z, 0.0, 1.0))
 
@@ -299,6 +301,10 @@ func clear_voice() -> void:
 			var def := _find_parameter(std["mouth_smile"])
 			if def != null:
 				_backend.set_parameter(std["mouth_smile"], def.default_value)
+		if std.has("mouth_width"):
+			var wdef := _find_parameter(std["mouth_width"])
+			if wdef != null:
+				_backend.set_parameter(std["mouth_width"], wdef.default_value)
 		if std.has("mouth_round"):
 			_backend.set_parameter(std["mouth_round"], 0.0)
 	_voice_active = false

@@ -69,9 +69,18 @@ nutzbar, auch aus Code, der in Unity-Schreibweise geschrieben ist.
 
 ### Zeitpunkt
 
-`get_*_down` und `get_*_up` stimmen für genau den Frame, in dem das Ereignis eintraf, auch wenn in
-den Frames davor niemand gefragt hat (der Manager sieht die Ereignisse über einen internen Knoten).
-Achsen machen jeden Frame genau einen Schritt, auch ohne Abfrage.
+Der Manager startet erst bei der ersten Benutzung: Bis dahin gibt es keinen internen Knoten und keine
+Arbeit pro Frame (ein Spiel, das ihn nie anfasst, zahlt nichts). Benutzung heißt: die erste Abfrage von Achse,
+Taste, Maus oder Touch, das erste `set_axes()`, ein aktiviertes Aktions-Set, eine laufende Rebind-Operation oder
+ein eingetragenes `input_actions/project_actions` (dann ab dem ersten Frame). Nur Nachschlagen
+(`has_axis`, `get_axis_names`, `get_axes`) startet ihn nicht. Der Knoten entsteht am Ende des Frames der ersten
+Benutzung.
+
+Ab da stimmen `get_*_down` und `get_*_up` für genau den Frame, in dem das Ereignis eintraf, auch wenn in den
+Frames davor niemand gefragt hat (der Manager sieht die Ereignisse über den internen Knoten), und Achsen machen
+jeden Frame genau einen Schritt, auch ohne Abfrage. Im Frame der allerersten Benutzung (und davor) sind `_down`,
+`_up` und die Mausdeltas leer, weil noch kein Ereignis aufgezeichnet wurde; Achsenwerte und gehaltene Tasten
+(`get_axis`, `get_button`, `get_key`) sind auch dort richtig, sie lesen den Zustand direkt.
 
 ### Grenzen
 

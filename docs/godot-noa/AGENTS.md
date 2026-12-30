@@ -31,6 +31,20 @@ run/main_script="res://main.gd"
 renderer/rendering_method="forward_plus"
 ```
 
+## Play a scene instead of only looking at it
+
+For a game with input and state (not just a still), install the package `test_framework` and write a play script:
+press keys or actions, wait frames, read named nodes as data and take pictures.
+
+```bash
+godotn --path <project> -s res://addons/test_framework/playtest_cli.gd -- --play=res://tests/play_x.gd [--scene=res://main.tscn] [--update-baselines]
+```
+
+`p.screenshot("name")` writes `name.png` and `name.json` (every node with class, position, screen position, text, groups),
+`p.check_screenshot` compares with a baseline, the exit code says passed (0) or failed (1). It also fails when the engine
+printed an error, and a watchdog kills a run that draws no frame for 30 s (a covered window is suspended by some desktops).
+Details: the package README (`addons/test_framework/README.md`); tested by `tools/godot-noa/test_playtest.sh`.
+
 ## Three demos that act as tests
 
 `misc/noa/packages/stage_kit/addons/stage_kit/demo/` has a product shot (metal, glass, car paint), a galaxy

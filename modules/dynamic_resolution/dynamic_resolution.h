@@ -33,6 +33,7 @@
 #include "dynamic_resolution_controller.h"
 
 #include "core/object/object.h"
+#include "servers/rendering/gpu_time_fallback.h"
 
 class Viewport;
 
@@ -51,6 +52,10 @@ class DynamicResolution : public Object {
 	bool measuring = false;
 	bool gpu_timing_available = true;
 	int missing_samples = 0;
+	// Without GPU times the frame time and the CPU time are judged instead (see GpuTimeFallback): the scale only goes
+	// down, when the frames miss the target because of the GPU.
+	GpuTimeFallback wall_fallback;
+	uint64_t last_ticks = 0;
 	float user_scale = 1.0f; // The scale the player or the project chose, the upper limit.
 	float last_applied = 1.0f; // The last value this class wrote to the viewport.
 	float scale_cap = 0.0f; // Upper limit set by another system, 0 = none.
@@ -93,6 +98,7 @@ public:
 	float get_current_scale() const;
 	float get_smoothed_gpu_time() const;
 	bool is_gpu_timing_available() const;
+	bool is_using_frame_time() const;
 
 	DynamicResolution();
 	~DynamicResolution();

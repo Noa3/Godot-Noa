@@ -31,6 +31,7 @@
 #include "unity_asset.h"
 
 #include "unity_import_report.h"
+#include "unity_meta_settings.h"
 #include "unity_project.h"
 #include "unity_yaml.h"
 
@@ -85,6 +86,12 @@ Dictionary UnityAsset::sprite_data(const String &p_texture_path, int64_t p_file_
 		out["rect"] = rect;
 		out["pivot"] = pv;
 		out["ppu"] = UnityYAML::to_float(importer.get("spritePixelsToUnits", 100.0), 100.0);
+		// Rects are in the pixels of the source image; Maximum Texture Size may have shrunk the imported texture.
+		const Vector2i src = UnityMetaSettings::source_image_size(p_texture_path);
+		Array ss;
+		ss.push_back(src.x);
+		ss.push_back(src.y);
+		out["source_size"] = ss;
 		return out;
 	}
 	// A sprite sheet without the referenced sprite: the reference falls back to the whole texture.

@@ -30,6 +30,14 @@ namespace UnityEngine
             if (go == null) return;
             foreach (var c in go.GetComponents<MonoBehaviour>()) if (Traced(c.GetType())) { Log($"Destroy({(o is GameObject ? "gameObject" : o.GetType().Name)}) of {c.GetType().Name} at {PathOf(go)}"); return; }
         }
+        // GODOTN_UNITY_TRACE=text: every text assignment of a Text / TextMeshPro component (path, node class, first 60 characters).
+        internal static readonly bool Text = types.Contains("text");
+        // GODOTN_UNITY_TRACE=scaler: the canvas scaler settings and what they made of every canvas (window size, factor, virtual size).
+        internal static readonly bool Scaler = types.Contains("scaler");
+        internal static void TextSet(Component c, string value, string target)
+        {
+            Log($"text set at {PathOf(c)} [{target}] = \"{(value ?? "null").Replace("\n", "\\n")[..Math.Min(60, (value ?? "null").Replace("\n", "\\n").Length)]}\"");
+        }
         internal static void Find(Type type, string api, IEnumerable<Object> found, bool includeInactive)
         {
             if (types.Count == 0 || !Traced(type)) return;

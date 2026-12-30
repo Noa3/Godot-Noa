@@ -33,10 +33,12 @@
 
 #include "unity_animation_converter.h"
 #include "unity_import_report.h"
+#include "unity_meta_settings.h"
 #include "unity_package_scripts.h"
 #include "unity_project.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
@@ -220,6 +222,22 @@ Unity2DConverter::SpriteInfo Unity2DConverter::resolve_sprite(const Variant &p_s
 	if (info.pixels_per_unit <= 0) {
 		info.pixels_per_unit = 100.0;
 	}
+	// Maximum Texture Size shrinks the image, Unity's rects, borders and pixels per unit stay in the pixels of the source image:
+	// everything is scaled by the ratio between the texture and its source.
+	Vector2i src_size = tex_size;
+	Vector2 sc(1, 1);
+	{
+		const int64_t limit = UnityMetaSettings::effective_max_texture_size(importer);
+		if (limit > 0 && MAX(tex_size.x, tex_size.y) <= limit) {
+			const Vector2i s = UnityMetaSettings::source_image_size(info.texture_path);
+			if (s.x > tex_size.x || s.y > tex_size.y) {
+				src_size = s;
+				sc = Vector2(tex_size.x / (real_t)s.x, tex_size.y / (real_t)s.y);
+				info.pixels_per_unit *= sc.x;
+				UnityImportReport::count("texture:sprite sheet shrunk by Maximum Texture Size " + itos(limit) + " (rects scaled): " + info.texture_path.get_file() + " " + itos(s.x) + "x" + itos(s.y) + " -> " + itos(tex_size.x) + "x" + itos(tex_size.y));
+			}
+		}
+	}
 	info.rect = Rect2i(Vector2i(), tex_size);
 	info.found = true;
 
@@ -246,10 +264,10 @@ Unity2DConverter::SpriteInfo Unity2DConverter::resolve_sprite(const Variant &p_s
 			Dictionary r = s.get("rect", Dictionary());
 			// Rects are floats in Unity (sheets sliced by hand or by a scale have fractional edges): round outwards to whole pixels so
 			// the edge pixels are not cut off.
-			const double fx = UnityYAML::to_float(r.get("x", 0.0), 0.0);
-			const double fy = UnityYAML::to_float(r.get("y", 0.0), 0.0);
-			const double fw = UnityYAML::to_float(r.get("width", tex_size.x), tex_size.x);
-			const double fh = UnityYAML::to_float(r.get("height", tex_size.y), tex_size.y);
+			const double fx = UnityYAML::to_float(r.get("x", 0.0), 0.0) * sc.x;
+			const double fy = UnityYAML::to_float(r.get("y", 0.0), 0.0) * sc.y;
+			const double fw = UnityYAML::to_float(r.get("width", src_size.x), src_size.x) * sc.x;
+			const double fh = UnityYAML::to_float(r.get("height", src_size.y), src_size.y) * sc.y;
 			// Unity's rect origin is bottom-left.
 			const int left = (int)Math::floor(fx + 1e-4);
 			const int top = (int)Math::floor(tex_size.y - (fy + fh) + 1e-4);
@@ -263,7 +281,7 @@ Unity2DConverter::SpriteInfo Unity2DConverter::resolve_sprite(const Variant &p_s
 				info.pivot = ALIGN[CLAMP(alignment, 0, 8)];
 			}
 			Dictionary b = s.get("border", Dictionary());
-			info.border = Vector4i((int)UnityYAML::to_int(b.get("x", 0)), (int)UnityYAML::to_int(b.get("y", 0)), (int)UnityYAML::to_int(b.get("z", 0)), (int)UnityYAML::to_int(b.get("w", 0)));
+			info.border = Vector4i((int)Math::round(UnityYAML::to_float(b.get("x", 0)) * sc.x), (int)Math::round(UnityYAML::to_float(b.get("y", 0)) * sc.y), (int)Math::round(UnityYAML::to_float(b.get("z", 0)) * sc.x), (int)Math::round(UnityYAML::to_float(b.get("w", 0)) * sc.y));
 		}
 		if (!matched && p_host) {
 			p_host->warn("Sprite " + itos(file_id) + " was not found in the sprite sheet of " + info.texture_path.get_file() + "; the whole texture is used.");
@@ -278,7 +296,7 @@ Unity2DConverter::SpriteInfo Unity2DConverter::resolve_sprite(const Variant &p_s
 		}
 		Dictionary b = importer.get("spriteBorder", Dictionary());
 		if (!b.is_empty()) {
-			info.border = Vector4i((int)UnityYAML::to_int(b.get("x", 0)), (int)UnityYAML::to_int(b.get("y", 0)), (int)UnityYAML::to_int(b.get("z", 0)), (int)UnityYAML::to_int(b.get("w", 0)));
+			info.border = Vector4i((int)Math::round(UnityYAML::to_float(b.get("x", 0)) * sc.x), (int)Math::round(UnityYAML::to_float(b.get("y", 0)) * sc.y), (int)Math::round(UnityYAML::to_float(b.get("z", 0)) * sc.x), (int)Math::round(UnityYAML::to_float(b.get("w", 0)) * sc.y));
 		}
 	}
 	return info;
@@ -1013,6 +1031,29 @@ Node2D *_make_shadow_caster_2d(Ctx &p_ctx, const UnityYAML::Document &p_doc, con
 	return occ;
 }
 
+Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, const Transform2D &p_parent_bake, int p_depth, Node2D *p_body_ancestor);
+
+// World objects that sit below UI objects (a portrait with its camera below a holder Control) are converted like the rest of
+// the scene: they become 2D nodes in place of the 3D ones.
+static void _convert_world_below_ui(Ctx &p_ctx, Node *p_ui, Vector2 p_grid_cell, int p_depth) {
+	for (int i = 0; i < p_ui->get_child_count(); i++) {
+		Node *child = p_ui->get_child(i);
+		if (Node3D *world = Object::cast_to<Node3D>(child)) {
+			Node2D *c2 = _convert_node(p_ctx, world, p_grid_cell, Transform2D(), p_depth + 1, nullptr);
+			p_ui->remove_child(world);
+			if (c2) {
+				p_ui->add_child(c2, true);
+				p_ui->move_child(c2, i);
+			} else {
+				i--;
+			}
+			memdelete(world);
+			continue;
+		}
+		_convert_world_below_ui(p_ctx, child, p_grid_cell, p_depth);
+	}
+}
+
 Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, const Transform2D &p_parent_bake, int p_depth, Node2D *p_body_ancestor) {
 	if (Object::cast_to<CollisionShape3D>(p_node) || Object::cast_to<Light3D>(p_node) || p_node->is_class("LightmapGI") || p_node->is_class("LightmapProbe")) {
 		UnityImportReport::count(vformat("component:%s in a 2D scene", p_node->get_class()));
@@ -1277,6 +1318,7 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 			const_cast<Node3D *>(p_node)->remove_child(ui);
 			go->add_child(ui, true);
 			go->move_child(ui, 0);
+			_convert_world_below_ui(p_ctx, ui, p_grid_cell, p_depth);
 			_collect_ui_animators(p_ctx, ui);
 		}
 	}

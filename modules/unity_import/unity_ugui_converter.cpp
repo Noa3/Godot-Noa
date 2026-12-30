@@ -37,14 +37,18 @@
 
 #include "core/io/resource_loader.h"
 #include "scene/2d/node_2d.h"
+#include "scene/gui/base_button.h"
 #include "scene/gui/button.h"
 #include "scene/gui/color_rect.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/nine_patch_rect.h"
 #include "scene/gui/option_button.h"
+#include "scene/gui/range.h"
 #include "scene/gui/rich_text_label.h"
+#include "scene/gui/scroll_container.h"
 #include "scene/gui/slider.h"
+#include "scene/gui/text_edit.h"
 #include "scene/gui/texture_rect.h"
 #include "scene/main/canvas_layer.h"
 #include "scene/resources/image_texture.h"
@@ -727,7 +731,13 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 			continue;
 		}
 		if (!_find(_docs_of(child), UnityUGUIConverter::RECT_TRANSFORM)) {
-			UnityImportReport::count("ui:non-UI object below a Canvas (left out)");
+			// A world object below a UI object (a character portrait with its camera, a prefab instance): it is not UI, but it
+			// stays in the tree below the Control so that its scripts and children exist; the 2D conversion turns it into 2D nodes.
+			UnityImportReport::count("ui:non-UI object below a Canvas kept as world content: " + String(child->get_name()));
+			Node3D *world = const_cast<Node3D *>(child);
+			const_cast<Node3D *>(p_src)->remove_child(world);
+			c->add_child(world, true);
+			i--;
 			continue;
 		}
 		Control *cc = _build(p_ctx, child, p_depth + 1);
@@ -906,6 +916,23 @@ const Vector<String> &UnityUGUIConverter::reference_keys() {
 	return keys;
 }
 
+// Unity gives a click to the nearest object with a click handler above the graphic that was hit, so the graphics below a button
+// (an arrow overlay with Raycast Target on) must not swallow it: they pass it on to their parent. Graphics outside of any
+// interactive control keep blocking what lies behind them.
+static void _pass_clicks_up(Node *p_node, bool p_under_interactive) {
+	Control *c = Object::cast_to<Control>(p_node);
+	bool interactive = false;
+	if (c) {
+		interactive = Object::cast_to<BaseButton>(c) || Object::cast_to<Range>(c) || Object::cast_to<ScrollContainer>(c) || Object::cast_to<LineEdit>(c) || Object::cast_to<TextEdit>(c);
+		if (p_under_interactive && !interactive && c->get_mouse_filter() == Control::MOUSE_FILTER_STOP) {
+			c->set_mouse_filter(Control::MOUSE_FILTER_PASS);
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_pass_clicks_up(p_node->get_child(i), p_under_interactive || interactive);
+	}
+}
+
 Node *UnityUGUIConverter::convert(Node *p_root, UnityPhysicsConverter::Host *p_host) {
 	if (!has_ui(p_root)) {
 		return p_root;
@@ -960,6 +987,7 @@ Node *UnityUGUIConverter::convert(Node *p_root, UnityPhysicsConverter::Host *p_h
 			replacement = layer;
 			UnityImportReport::count("ui:Canvas");
 		}
+		_pass_clicks_up(replacement, false);
 		Node *parent = src->get_parent();
 		if (parent) {
 			const int index = src->get_index();

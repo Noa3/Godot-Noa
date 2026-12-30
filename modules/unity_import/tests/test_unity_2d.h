@@ -32,6 +32,7 @@
 
 #include "../unity_2d_converter.h"
 #include "../unity_import_report.h"
+#include "../unity_meta_settings.h"
 #include "../unity_project.h"
 #include "../unity_scene_converter.h"
 
@@ -92,6 +93,33 @@ inline String transform_doc(int64_t p_id, int64_t p_go, const String &p_pos, con
 
 inline String go_doc(int64_t p_id, const String &p_name, const String &p_components) {
 	return vformat("--- !u!1 &%d\nGameObject:\n  m_Component:\n%s  m_Layer: 3\n  m_Name: %s\n", p_id, p_components, p_name);
+}
+
+TEST_CASE("[Unity2D] Sprite rects follow a texture shrunk by Maximum Texture Size") {
+	prepare_sprite_sheet();
+	// The source image is twice as big as the imported texture (64x32); Unity's rects are in source pixels.
+	Ref<Image> source = Image::create_empty(128, 64, false, Image::FORMAT_RGBA8);
+	const String shrunk_path = "user://unity2d_test/shrunk.png";
+	source->save_png(ProjectSettings::get_singleton()->globalize_path(shrunk_path));
+	Unity2DConverter::test_textures[shrunk_path] = Unity2DConverter::test_textures[TEX_PATH];
+	Unity2DConverter::test_guid_paths["aaab"] = shrunk_path;
+	write_text(shrunk_path + ".meta",
+			"fileFormatVersion: 2\nguid: aaab\nTextureImporter:\n  spriteMode: 2\n  spritePixelsToUnits: 32\n  maxTextureSize: 4096\n  platformSettings:\n"
+			"  - serializedVersion: 3\n    buildTarget: DefaultTexturePlatform\n    maxTextureSize: 4096\n    overridden: 0\n"
+			"  - serializedVersion: 3\n    buildTarget: Standalone\n    maxTextureSize: 64\n    overridden: 1\n"
+			"  spriteSheet:\n    sprites:\n"
+			"    - serializedVersion: 2\n      name: hero_1\n      rect:\n        serializedVersion: 2\n        x: 32\n        y: 0\n        width: 32\n        height: 16\n"
+			"      alignment: 9\n      pivot: {x: 0.25, y: 0.75}\n      border: {x: 1, y: 2, z: 3, w: 4}\n      internalID: 100\n");
+	Variant ref = UnityYAML::parse_inline("{fileID: 100, guid: aaab, type: 3}");
+	Unity2DConverter::SpriteInfo si = Unity2DConverter::resolve_sprite(ref, nullptr);
+	REQUIRE(si.found);
+	CHECK(si.rect == Rect2i(16, 24, 16, 8));
+	CHECK(si.pixels_per_unit == doctest::Approx(16.0));
+	CHECK(si.border == Vector4i(1, 1, 2, 2));
+	CHECK(UnityMetaSettings::effective_max_texture_size(UnityYAML::parse_map("maxTextureSize: 2048\nplatformSettings:\n- buildTarget: Standalone\n  maxTextureSize: 512\n  overridden: 1\n")) == 512);
+	CHECK(UnityMetaSettings::effective_max_texture_size(UnityYAML::parse_map("maxTextureSize: 2048\nplatformSettings:\n- buildTarget: Standalone\n  maxTextureSize: 512\n  overridden: 0\n")) == 2048);
+	Unity2DConverter::test_textures.clear();
+	UnityImportReport::reset_for_tests();
 }
 
 TEST_CASE("[Unity2D] Sprite sheet entries from the .meta file") {

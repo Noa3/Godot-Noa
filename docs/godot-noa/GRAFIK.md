@@ -67,7 +67,7 @@ Downloads the template (or all of them) from the template source, checks the SHA
 
 1. Create a folder `templates/<version>/<id>/` with the project files (`main.tscn`, scripts, ...) and a `template.json` with `name`, `description`, `renderer` and `settings`. Settings use the text format of `project.godot`, for example `"rendering/quality/level": "3"` or `"application/run/main_scene": "\"res://main.tscn\""`.
 2. Optionally put a `preview.png` (for example 384x216) next to it.
-3. Run `python3 tools/godot-noa/make_template_index.py` and commit `index.json` too.
+3. Run `python3 tools/godot-noa/make_template_index.py` and commit `index.json` too. `python3 tools/godot-noa/make_template_index.py --check` writes nothing and exits with 1 if an `index.json` no longer matches the template folders (a stale size or checksum makes the template download be refused).
 
 ### Sources and licences
 

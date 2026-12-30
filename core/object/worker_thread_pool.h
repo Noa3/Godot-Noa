@@ -73,27 +73,30 @@ private:
 	static const uint32_t GROUP_PROBE_BATCHES = 2;
 
 	struct Group {
+		// Fields are grouped by who touches them and kept on separate cache lines. With many cores, a line that one
+		// thread writes all the time (the index every worker bumps while claiming work, the counter bumped when
+		// finishing it) slows down every other thread that merely reads something stored next to it.
 		GroupID self = -1;
-		SafeNumeric<uint32_t> index;
-		// Keep the counter that every worker bumps while claiming work away from the one bumped when
-		// finishing it: with many cores they would otherwise share a cache line and fight over it.
-		uint8_t cache_line_padding[64] = {};
-		SafeNumeric<uint32_t> completed_index;
 		uint32_t max = 0;
-		Semaphore done_semaphore;
-		SafeFlag completed;
-		SafeNumeric<uint32_t> finished;
-		// Tasks posted so far. It only grows while the group ramps up, and only before the group completes
-		// (a task that wakes more runs before it reports its own batch as done).
-		SafeNumeric<uint32_t> tasks_used;
-		// What is needed to post more tasks later: tasks not posted yet, and the prototype of a task.
-		SafeNumeric<uint32_t> ramp_pending;
 		bool high_priority = false;
 		Callable callable;
 		void (*native_group_func)(void *, uint32_t) = nullptr;
 		void *native_func_userdata = nullptr;
 		BaseTemplateUserdata *template_userdata = nullptr;
 		String description;
+		uint8_t cache_line_padding_0[128] = {};
+		SafeNumeric<uint32_t> index;
+		uint8_t cache_line_padding_1[128] = {};
+		SafeNumeric<uint32_t> completed_index;
+		uint8_t cache_line_padding_2[128] = {};
+		Semaphore done_semaphore;
+		SafeFlag completed;
+		SafeNumeric<uint32_t> finished;
+		// Tasks posted so far. It only grows while the group ramps up, and only before the group completes
+		// (a task that wakes more runs before it reports its own batch as done).
+		SafeNumeric<uint32_t> tasks_used;
+		// What is needed to post more tasks later: the number of tasks not posted yet.
+		SafeNumeric<uint32_t> ramp_pending;
 	};
 
 	struct Task {

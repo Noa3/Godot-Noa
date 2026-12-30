@@ -195,6 +195,9 @@ namespace UnityEngine
     public class Camera : Behaviour
     {
         public CameraClearFlags clearFlags { get; set; } = CameraClearFlags.Skybox;
+        public bool allowHDR { get; set; } = true;
+        public bool allowMSAA { get; set; } = true;
+        public bool allowDynamicResolution { get; set; }
         Godot.Camera3D cam
         {
             get

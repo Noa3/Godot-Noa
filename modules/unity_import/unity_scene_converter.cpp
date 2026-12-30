@@ -905,6 +905,7 @@ Node3D *UnitySceneConverter::_build_game_object(const UnityYAML::Document &p_go)
 		const String tag = p_go.data["m_TagString"];
 		if (tag != "Untagged") {
 			primary->set_meta("unity_tag", tag);
+			primary->add_to_group(tag, true); // Also a Godot group, so the tag can be looked up either way.
 		}
 	}
 	if (p_go.data.has("m_Layer")) {
@@ -1868,6 +1869,7 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 		return *existing;
 	}
 	if (instances_in_progress.has(p_instance_id)) {
+		UnityImportReport::count("warning:prefab instance not created (it contains itself) in " + path.get_file());
 		return nullptr;
 	}
 	const UnityYAML::Document *inst = _doc(p_instance_id);
@@ -1885,6 +1887,7 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 	const String source_path = UnityProject::get_path(_ref_guid(source_ref));
 	if (source_path.is_empty()) {
 		_warn("Prefab with GUID " + _ref_guid(source_ref) + " was not found in the project.");
+		UnityImportReport::count("warning:prefab instance not created (prefab file not found) in " + path.get_file());
 		instances_in_progress.erase(p_instance_id);
 		return nullptr;
 	}
@@ -1916,6 +1919,7 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 	instances[p_instance_id] = conv;
 	Node3D *root3d = Object::cast_to<Node3D>(converted);
 	if (!root3d) {
+		UnityImportReport::count("warning:prefab instance not created (" + String(converted ? "its root is not a 3D node" : "the prefab could not be converted") + "): " + source_path.get_file());
 		if (converted) {
 			memdelete(converted);
 		}
@@ -1928,6 +1932,8 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 	Node3D *parent = _resolve_transform(_ref_id(mod.get("m_TransformParent", Variant())));
 	if (parent) {
 		parent->add_child(root3d, true);
+	} else if (_ref_id(mod.get("m_TransformParent", Variant())) != 0) {
+		UnityImportReport::count("warning:prefab instance not attached (its parent object was not found): " + source_path.get_file() + " in " + path.get_file());
 	}
 	instances_in_progress.erase(p_instance_id);
 	return root3d;
@@ -2357,6 +2363,15 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 		}
 		if (prop == "m_Name") {
 			node->set_name(String(value));
+		} else if (prop == "m_TagString") {
+			if (String(value) == "Untagged" || String(value).is_empty()) {
+				node->remove_meta("unity_tag");
+			} else {
+				node->set_meta("unity_tag", String(value));
+				node->add_to_group(String(value), true);
+			}
+		} else if (prop == "m_Layer") {
+			node->set_meta("unity_layer", UnityYAML::to_int(value));
 		} else if (prop == "m_IsActive") {
 			const bool active = UnityYAML::to_int(value, 1) != 0;
 			node->set_visible(active);

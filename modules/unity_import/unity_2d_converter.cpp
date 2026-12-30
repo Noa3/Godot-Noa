@@ -1070,6 +1070,9 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 			go->set_meta(key, p_node->get_meta(key));
 		}
 	}
+	if (p_node->has_meta("unity_tag")) {
+		go->add_to_group(String(p_node->get_meta("unity_tag")), true);
+	}
 	Node2D *body_for_children = is_body && Object::cast_to<CollisionObject2D>(go) ? go : p_body_ancestor;
 	if (is_body && body_file_id != 0) {
 		p_ctx.bodies[body_file_id] = go;

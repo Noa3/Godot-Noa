@@ -127,6 +127,8 @@ TEST_CASE("[SceneTree][UnityScripts] References between a scene and its nested p
 					"--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n"
 					"    - target: {fileID: 103, guid: pppp, type: 3}\n      propertyPath: boss\n      value: \n      objectReference: {fileID: 10}\n"
 					"    - target: {fileID: 100, guid: pppp, type: 3}\n      propertyPath: m_Name\n      value: Enemy2\n      objectReference: {fileID: 0}\n"
+					"    - target: {fileID: 100, guid: pppp, type: 3}\n      propertyPath: m_TagString\n      value: Player\n      objectReference: {fileID: 0}\n"
+					"    - target: {fileID: 100, guid: pppp, type: 3}\n      propertyPath: m_Layer\n      value: 9\n      objectReference: {fileID: 0}\n"
 					"    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n");
 	Vector<String> warnings;
 	Node *root = UnitySceneConverter::convert_file("user://unity_scripts_test/Level.unity", warnings);
@@ -145,6 +147,9 @@ TEST_CASE("[SceneTree][UnityScripts] References between a scene and its nested p
 	Dictionary ef = Dictionary(e_infos[0])["fields"];
 	CHECK(String(Dictionary(ef["boss"])["__ref"]) == "scene");
 	CHECK(String(Dictionary(ef["gun"])["path"]) == "Gun");
+	CHECK_MESSAGE(String(enemy->get_meta("unity_tag", "")) == "Player", "A prefab instance can override the tag.");
+	CHECK(enemy->is_in_group("Player"));
+	CHECK(int(enemy->get_meta("unity_layer", 0)) == 9);
 	memdelete(root);
 	UnityProject::test_paths.clear();
 }

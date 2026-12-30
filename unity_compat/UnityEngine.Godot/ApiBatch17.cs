@@ -1225,6 +1225,23 @@ namespace UnityEngine.InputSystem.OnScreen
             else InputPaths.virtualValues[key] = value;
         }
         protected void InputSystemUpdate() { }
+        InputControl controlCache;
+        // The control this component writes to (a virtual control: its value is what SendValueToControl last stored).
+        protected InputControl control
+        {
+            get
+            {
+                string key = (controlPathInternal ?? "").ToLowerInvariant();
+                if (controlCache == null || controlCache.path != key)
+                {
+                    var c = new Vector2Control { path = controlPathInternal ?? "", name = controlPathInternal ?? "" };
+                    c.source = () => InputPaths.virtualValues.TryGetValue(key, out var v) && v is Vector2 vec ? vec : default;
+                    controlCache = c;
+                }
+                return controlCache;
+            }
+            set { controlCache = value; }
+        }
     }
 
     public class OnScreenStick : OnScreenControl, IPointerDownHandler, IPointerUpHandler, IDragHandler

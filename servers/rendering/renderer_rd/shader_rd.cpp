@@ -976,6 +976,28 @@ bool ShaderRD::version_is_group_compiled(RID p_version, int p_group) {
 	return version->valid;
 }
 
+void ShaderRD::version_get_pending_groups(RID p_version, LocalVector<GroupProgress> &r_groups) {
+	Version *version = version_owner.get_or_null(p_version);
+	if (!version) {
+		return;
+	}
+
+	MutexLock lock(*version->mutex);
+
+	for (int i = 0; i < version->group_compilation_tasks.size(); i++) {
+		const WorkerThreadPool::GroupID task = version->group_compilation_tasks[i];
+		if (task == 0 || WorkerThreadPool::get_singleton()->is_group_task_completed(task)) {
+			continue;
+		}
+		GroupProgress progress;
+		progress.group = i;
+		progress.variants_done = WorkerThreadPool::get_singleton()->get_group_processed_element_count(task);
+		const LocalVector<int> *variants = group_to_variant_map.getptr(i);
+		progress.variants_total = variants ? variants->size() : 0;
+		r_groups.push_back(progress);
+	}
+}
+
 bool ShaderRD::version_free(RID p_version) {
 	if (version_owner.owns(p_version)) {
 		{

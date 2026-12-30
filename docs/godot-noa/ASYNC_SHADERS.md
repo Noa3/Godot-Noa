@@ -44,12 +44,51 @@ Mobile projects do not get the settings. Delete the two lines (or set `enabled` 
 ## Waiting for it
 
 * `RenderingServer.get_pending_shader_compilations()` is the number of objects that still show a placeholder or nothing.
+  `RenderingServer.get_pending_shader_info()` says why (see "Safety net").
 * `RenderingServer.get_rendering_not_ready_reasons()` has the new flag `RENDERING_NOT_READY_SHADER_COMPILATION`.
 * `ShaderWarmup` and `ShaderWarmupScreen` wait for that flag as well, so a loading screen that warms up the first level
   also covers objects in Hide and Placeholder mode. While a warm-up runs, shaders compile with full priority again.
 
 If a level is entered without a warm-up and the first picture must not be an empty scene, wait until
 `get_pending_shader_compilations()` is 0 (or use Placeholder).
+
+## Safety net: nothing stays hidden forever (Forward+)
+
+Hide and Placeholder only work while the compilation finishes. If it does not (a driver that never returns, worker
+threads that never start the task, a window that is not drawn), an object would stay invisible or a placeholder, and
+`get_pending_shader_compilations()` would stay above 0 for ever. Two things help:
+
+* `rendering/shader_compiler/async_compile/timeout_seconds` (project setting, default 10, 0 = off). A geometry instance
+  that has been pending for longer than this (rendered time: for each drawn frame the time since the previous one, at most 0.5 s, so a covered or minimised window does not count) falls back to waiting for its
+  shader and pipelines, exactly like mode Wait, and is shown with its real surfaces. One warning per shader is printed
+  once. It names the mesh, the shader path (empty for shaders without a file, like the ones `BaseMaterial3D` generates),
+  the material, the shader groups that were still compiling and how many of their variants were done. At most two
+  instances per frame fall back, so many timeouts at once do not stall one frame for long; instances that share a
+  shader are ready after the first one has waited for it. The check runs in every drawn frame. While the window is not
+  drawn nothing advances at all (see below) and the pause does not count towards the limit; the first drawn frame
+  picks up the compiles that finished in the meantime before it looks at any timeout.
+  If the compile itself never returns, the fallback waits for it like Wait does (that is what stock Godot does) and the
+  frame hangs there, but the warning is already in the log and names the shader.
+* `RenderingServer.get_pending_shader_info()` returns one dictionary per pending instance: the mesh, its state
+  (`wait_shader` or `wait_pipelines`), how long it waits, what it waits on (`compile_task`: a compile task is not
+  finished; `draw`: everything is ready or a material update is queued and the next drawn frame switches it) and per
+  material the shader path, the stage and the shader groups that are still compiling with the number of variants done.
+  A group with 0 variants done has not been started by any worker thread, a group with some done is running.
+  `msec_since_renderer_update` is the time since the renderer last looked at the pending instances; if it keeps growing
+  the window is not being drawn. `rendering/shader_compiler/async_compile/log_pending` prints the same to the console
+  every two seconds (from the render path, so it stops while nothing is drawn; use the call from a script then).
+
+Why a pending count can stay on one value: every step advances only inside a drawn frame
+(`RenderingServer.draw()` is skipped when `DisplayServer.can_any_window_draw()` is false, e.g. a minimized or covered
+window, or a Wayland window that gets no frame callbacks, `low_processor_mode` without changes, or
+`RenderingServer.render_loop_enabled = false`), so check `Engine.get_frames_drawn()` first.
+
+To test the net without a broken driver, set `rendering/shader_compiler/async_compile/debug_stall_compile` to true (a
+debug setting): the shaders of Hide and Placeholder surfaces then never become ready. After `timeout_seconds` the
+objects must appear, the pending count must drop to 0, and one warning per shader must be in the log.
+
+The Compatibility renderer has its own per-shader poll and no per-instance state. It has no safety net and returns an
+empty array from `get_pending_shader_info()`.
 
 ## How it works
 

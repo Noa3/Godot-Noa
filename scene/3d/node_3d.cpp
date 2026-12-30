@@ -408,7 +408,15 @@ Basis Node3D::get_basis() const {
 }
 
 Quaternion Node3D::get_quaternion() const {
-	return get_transform().basis.get_rotation_quaternion();
+	const Basis basis = get_transform().basis;
+	if (basis.get_column(0).length_squared() < CMP_EPSILON2 || basis.get_column(1).length_squared() < CMP_EPSILON2 || basis.get_column(2).length_squared() < CMP_EPSILON2) {
+		// Scaled to zero on an axis: the rotation lives only in the Euler values, when they are still valid.
+		if (!_test_dirty_bits(DIRTY_EULER_ROTATION_AND_SCALE)) {
+			return Basis::from_euler(data.euler_rotation, data.euler_rotation_order).get_rotation_quaternion();
+		}
+		return Quaternion();
+	}
+	return basis.get_rotation_quaternion();
 }
 
 void Node3D::set_global_transform(const Transform3D &p_transform) {

@@ -17,9 +17,123 @@ namespace UnityEngine
                 {
                     tree = null;
                     foreach (var ch in gameObject.node.GetChildren()) if (ch is Godot.AnimationTree t) { tree = t; break; }
+                    if (tree != null && !traced && UnityTrace.Animator)
+                    {
+                        traced = true;
+                        inactiveAtFirstUse = !gameObject.activeInHierarchy;
+                        TraceRuntime("first use");
+                        if (tree.IsInsideTree()) tree.GetTree().CreateTimer(2.0).Timeout += () => TraceRuntime("after 2 s");
+                    }
+                    if (tree != null && !live && UnityTrace.AnimLive && tree.IsInsideTree())
+                    {
+                        live = true;
+                        var st = tree.GetTree();
+                        void Tick()
+                        {
+                            if (!Godot.GodotObject.IsInstanceValid(tree) || !tree.IsInsideTree()) return;
+                            TraceLive();
+                            st.CreateTimer(1.0).Timeout += Tick;
+                        }
+                        st.CreateTimer(1.0).Timeout += Tick;
+                    }
                 }
                 return tree;
             }
+        }
+
+        bool live;
+        // GODOTN_UNITY_TRACE=animlive: once per second per Animator: the current state of the base layer with the clip that plays (name, time,
+        // length), the values of all parameters, and every transition out of the state with its condition text.
+        void TraceLive()
+        {
+            var t = tree;
+            try
+            {
+                var pb = Playback();
+                string cur = pb == null ? "no playback" : pb.GetCurrentNode().ToString();
+                string clipInfo = "";
+                if (pb != null)
+                {
+                    clipInfo = $" position={pb.GetCurrentPlayPosition():0.###} length={pb.GetCurrentLength():0.###} playing={pb.IsPlaying()}";
+                    var travel = pb.GetTravelPath();
+                    if (travel.Count > 0) clipInfo += $" travel_path={string.Join(">", travel)}";
+                }
+                var player = t.GetNodeOrNull<Godot.AnimationPlayer>(t.AnimPlayer);
+                string playerInfo = player == null ? "" : $" player_current='{player.CurrentAnimation}' player_playing={player.IsPlaying()}";
+                var vars = t.GetNodeOrNull(t.AdvanceExpressionBaseNode);
+                var sb = new System.Text.StringBuilder();
+                if (t.HasMeta("unity_animator_parameters") && vars != null)
+                    foreach (var p in t.GetMeta("unity_animator_parameters").AsGodotArray())
+                    {
+                        var d = p.AsGodotDictionary();
+                        string n = (string)d["name"];
+                        var chars = n.ToCharArray(); // The importer's variable names: letters, digits (not first) and "_" only.
+                        for (int k = 0; k < chars.Length; k++) { char c = chars[k]; bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || (k > 0 && c >= '0' && c <= '9'); if (!ok) chars[k] = '_'; }
+                        sb.Append($" {n}={vars.Get(new string(chars)).ToString()}");
+                    }
+                UnityTrace.Log($"[animlive] {UnityTrace.PathOf(this)} state='{cur}'{clipInfo}{playerInfo} parameters:{sb}");
+                if (t.TreeRoot is Godot.AnimationNodeStateMachine sm && pb != null)
+                    for (int i = 0; i < sm.GetTransitionCount(); i++)
+                        if (sm.GetTransitionFrom(i) == pb.GetCurrentNode())
+                        {
+                            var tr = sm.GetTransition(i);
+                            UnityTrace.Log($"[animlive]   transition to '{sm.GetTransitionTo(i)}' condition='{tr.AdvanceExpression}' mode={tr.AdvanceMode} switch={tr.SwitchMode}");
+                        }
+            }
+            catch (System.Exception e) { UnityTrace.Log($"[animlive] failed: {e.Message}"); }
+        }
+
+        readonly HashSet<string> scriptKeys = new HashSet<string>();
+        bool traced;
+        internal bool inactiveAtFirstUse;
+        internal bool controllerSetByScript;
+
+        // GODOTN_UNITY_TRACE=animator: the runtime side of the controller at first use and 2 s later (why a character does not play).
+        void TraceRuntime(string when)
+        {
+            var t = tree;
+            if (t == null || !Godot.GodotObject.IsInstanceValid(t)) { UnityTrace.Log($"[animator {when}] {UnityTrace.PathOf(this)}: no AnimationTree"); return; }
+            var player = t.GetNodeOrNull<Godot.AnimationPlayer>(t.AnimPlayer);
+            string root = t.TreeRoot?.GetType().Name ?? "null";
+            var pb = Playback();
+            string current;
+            try { current = pb == null ? "no playback" : "'" + pb.GetCurrentNode() + "' playing=" + pb.IsPlaying(); } catch (System.Exception e) { current = "error " + e.Message; }
+            string rootNode = player != null ? (player.GetNodeOrNull(player.RootNode) != null ? "yes" : "no") : "n/a";
+            UnityTrace.Log($"[animator {when}] {UnityTrace.PathOf(this)}: tree_root={root} active={t.Active} callback={t.CallbackModeProcess} in_tree={t.IsInsideTree()} " +
+                $"current={current} player_path={(player != null ? "yes" : "no")} animations={(player != null ? player.GetAnimationList().Length : -1)} player_root_resolves={rootNode} " +
+                $"player_playing={(player != null && player.IsPlaying())} enabled={enabled} speed={speed} controller_set_by_script={controllerSetByScript} " +
+                $"script_parameter_keys={scriptKeys.Count} inactive_at_first_use={inactiveAtFirstUse} active_now={gameObject.activeInHierarchy} layers={layerCount}");
+            try
+            {
+                foreach (var l in Layers)
+                {
+                    var d = l.AsGodotDictionary();
+                    int index = (int)(long)d["index"];
+                    string cur = "n/a";
+                    var lpb = t.Get($"parameters/Layer{index}/playback").Obj as Godot.AnimationNodeStateMachinePlayback;
+                    if (lpb != null) cur = "'" + lpb.GetCurrentNode() + "'";
+                    UnityTrace.Log($"[animator {when}]   layer {index} '{(string)d["name"]}': weight={GetLayerWeight(index):0.##} mode={((bool)d["additive"] ? "additive" : "override")} current={cur}");
+                }
+                if (player != null)
+                {
+                    var root2 = player.GetNodeOrNull(player.RootNode);
+                    int total = 0, missing = 0;
+                    var sample = new System.Collections.Generic.List<string>();
+                    foreach (string an in player.GetAnimationList())
+                    {
+                        var anim = player.GetAnimation(an);
+                        for (int i = 0; i < anim.GetTrackCount(); i++)
+                        {
+                            total++;
+                            var np = anim.TrackGetPath(i);
+                            var nodePart = new Godot.NodePath(np.GetConcatenatedNames());
+                            if (root2 == null || !root2.HasNode(nodePart)) { missing++; if (sample.Count < 3) sample.Add($"{an}:{np}"); }
+                        }
+                    }
+                    UnityTrace.Log($"[animator {when}]   tracks total={total} path_does_not_resolve={missing}" + (sample.Count > 0 ? " e.g. " + string.Join(", ", sample) : ""));
+                }
+            }
+            catch (System.Exception e) { UnityTrace.Log($"[animator {when}]   layer detail failed: {e.Message}"); }
         }
 
         public static int StringToHash(string name)
@@ -45,13 +159,13 @@ namespace UnityEngine
         Godot.AnimationPlayer Player => Tree != null ? Tree.GetNodeOrNull<Godot.AnimationPlayer>(Tree.AnimPlayer) : null;
 
         public bool HasParameter(string name) => Tree != null && Godot.Animators.HasParameter(Tree, name);
-        public void SetBool(string name, bool value) { if (Tree != null) Godot.Animators.SetBool(Tree, name, value); }
+        public void SetBool(string name, bool value) { scriptKeys.Add(name); if (Tree != null) Godot.Animators.SetBool(Tree, name, value); }
         public bool GetBool(string name) => Tree != null && Godot.Animators.GetBool(Tree, name);
-        public void SetFloat(string name, float value) { if (Tree != null) Godot.Animators.SetFloat(Tree, name, value); }
+        public void SetFloat(string name, float value) { scriptKeys.Add(name); if (Tree != null) Godot.Animators.SetFloat(Tree, name, value); }
         public float GetFloat(string name) => Tree != null ? (float)Godot.Animators.GetFloat(Tree, name) : 0f;
-        public void SetInteger(string name, int value) { if (Tree != null) Godot.Animators.SetInteger(Tree, name, value); }
+        public void SetInteger(string name, int value) { scriptKeys.Add(name); if (Tree != null) Godot.Animators.SetInteger(Tree, name, value); }
         public int GetInteger(string name) => Tree != null ? (int)Godot.Animators.GetInteger(Tree, name) : 0;
-        public void SetTrigger(string name) { if (Tree != null) Godot.Animators.SetTrigger(Tree, name); }
+        public void SetTrigger(string name) { scriptKeys.Add(name); if (Tree != null) Godot.Animators.SetTrigger(Tree, name); }
         public void ResetTrigger(string name) { if (Tree != null) Godot.Animators.ResetTrigger(Tree, name); }
 
         public void SetBool(int id, bool value) { var n = NameOf(id); if (n != null) SetBool(n, value); }

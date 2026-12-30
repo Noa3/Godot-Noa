@@ -37,10 +37,14 @@
 #include "core/object/class_db.h"
 #include "scene/2d/camera_2d.h"
 #include "scene/2d/node_2d.h"
+#include "scene/2d/polygon_2d.h"
 #include "scene/2d/sprite_2d.h"
 #include "scene/gui/nine_patch_rect.h"
 #include "scene/gui/control.h"
 #include "scene/3d/camera_3d.h"
+#include "scene/3d/light_3d.h"
+#include "scene/3d/mesh_instance_3d.h"
+#include "scene/3d/visual_instance_3d.h"
 #include "scene/gui/texture_rect.h"
 #include "scene/main/canvas_layer.h"
 #include "scene/main/viewport.h"
@@ -818,6 +822,8 @@ static void _debug_collect_items(Node *p_node, Viewport *p_stop_at, uint32_t p_m
 	}
 }
 
+static void _collect_3d(Node *p_node, Camera3D *p_cam, uint32_t p_mask, Array &r_samples, Dictionary &r_classes, int &r_total, int &r_on_mask, int &r_in_frustum, int &r_lights, int &r_lights_on_mask);
+
 Dictionary CameraStack::get_debug_info() const {
 	Dictionary info;
 	Viewport *base = _get_base_viewport();
@@ -884,6 +890,28 @@ Dictionary CameraStack::get_debug_info() const {
 				d["mirror_position"] = String(Variant(p2->get_global_position()));
 				d["mirror_zoom"] = String(Variant(p2->get_zoom()));
 			}
+			if (slot.is_3d && base) {
+				// Does the overlay see the 3D world of the base view, with the same layers, and what is in front of its camera?
+				d["world_3d_shared"] = vp->find_world_3d() == base->find_world_3d();
+				d["own_world_3d"] = vp->is_using_own_world_3d();
+				d["disable_3d"] = vp->is_3d_disabled();
+				Camera3D *cam3 = Object::cast_to<Camera3D>(slot.proxy);
+				const uint32_t cull = cam3 ? cam3->get_cull_mask() : 0;
+				d["mirror_cull_mask_bits"] = cull;
+				Array samples;
+				Dictionary classes;
+				int total = 0, on_mask = 0, in_frustum = 0, lights = 0, lights_on_mask = 0;
+				_collect_3d(base, cam3, cull, samples, classes, total, on_mask, in_frustum, lights, lights_on_mask);
+				d["visual_instances_total"] = total;
+				d["visual_instances_by_class"] = classes;
+				d["visual_instances_on_cull_mask"] = on_mask;
+				d["visual_instances_in_frustum"] = in_frustum;
+				d["visual_instances_sample"] = samples;
+				d["lights_visible"] = lights;
+				d["lights_on_cull_mask"] = lights_on_mask;
+				Ref<World3D> w3 = vp->find_world_3d();
+				d["environment_set"] = w3.is_valid() && w3->get_environment().is_valid();
+			}
 			Array layers;
 			for (const ObjectID &id : slot.layers) {
 				CanvasLayer *cl = Object::cast_to<CanvasLayer>(ObjectDB::get_instance(id));
@@ -931,7 +959,87 @@ Dictionary CameraStack::get_debug_info() const {
 	return info;
 }
 
-static void _report_nodes(Node *p_node, Viewport *p_overlay, uint32_t p_mask, const Transform2D &p_canvas, Array &r_out, int p_max) {
+// Where a 3D node is seen from the overlay's camera: layers against the camera's cull mask, the bounding box in camera space
+// (x right, y up, depth in front of the camera) and whether any of it is inside the view volume.
+static Dictionary _describe_visual(VisualInstance3D *p_vi, Camera3D *p_cam, uint32_t p_cull_mask) {
+	Dictionary d;
+	d["layers"] = p_vi->get_layer_mask();
+	d["layer_in_cull_mask"] = (p_vi->get_layer_mask() & p_cull_mask) != 0;
+	d["visible_in_tree"] = p_vi->is_visible_in_tree();
+	if (MeshInstance3D *mi = Object::cast_to<MeshInstance3D>(p_vi)) {
+		d["mesh"] = mi->get_mesh().is_valid();
+		d["surfaces"] = mi->get_mesh().is_valid() ? mi->get_mesh()->get_surface_count() : 0;
+		d["skeleton"] = mi->get_skeleton_path() != NodePath() ? String(mi->get_skeleton_path()) : String();
+	}
+	const AABB local = p_vi->get_aabb();
+	d["aabb_local"] = String(Variant(local));
+	d["global_position"] = String(Variant(p_vi->get_global_position()));
+	if (p_cam && p_cam->is_inside_tree()) {
+		const Transform3D to_cam = p_cam->get_global_transform().affine_inverse() * p_vi->get_global_transform();
+		const AABB in_cam = to_cam.xform(local);
+		d["aabb_camera_space"] = String(Variant(in_cam)); // z is negative in front of the camera.
+		d["depth_from"] = -(in_cam.position.z + in_cam.size.z);
+		d["depth_to"] = -in_cam.position.z;
+		bool inside = true;
+		const Vector<Plane> planes = p_cam->get_frustum();
+		const AABB global = p_vi->get_global_transform().xform(local);
+		for (const Plane &plane : planes) {
+			// The planes of Camera3D::get_frustum() face outward: a box is outside when all its corners are in front of one plane.
+			bool all_in_front = true;
+			for (int i = 0; i < 8; i++) {
+				if (plane.distance_to(global.get_endpoint(i)) <= 0) {
+					all_in_front = false;
+					break;
+				}
+			}
+			if (all_in_front) {
+				inside = false;
+				break;
+			}
+		}
+		d["in_frustum"] = inside;
+	}
+	return d;
+}
+
+static void _collect_3d(Node *p_node, Camera3D *p_cam, uint32_t p_mask, Array &r_samples, Dictionary &r_classes, int &r_total, int &r_on_mask, int &r_in_frustum, int &r_lights, int &r_lights_on_mask) {
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		Node *child = p_node->get_child(i);
+		if (Object::cast_to<Viewport>(child)) {
+			continue;
+		}
+		if (Light3D *light = Object::cast_to<Light3D>(child)) {
+			if (light->is_visible_in_tree()) {
+				r_lights++;
+				if (light->get_cull_mask() & p_mask) {
+					r_lights_on_mask++;
+				}
+			}
+		}
+		if (VisualInstance3D *vi = Object::cast_to<VisualInstance3D>(child)) {
+			if (!Object::cast_to<Light3D>(child)) {
+				r_total++;
+				const String cls = vi->get_class();
+				r_classes[cls] = int(r_classes.get(cls, 0)) + 1;
+				if (vi->is_visible_in_tree() && (vi->get_layer_mask() & p_mask)) {
+					r_on_mask++;
+					Dictionary d = _describe_visual(vi, p_cam, p_mask);
+					if (bool(d.get("in_frustum", false))) {
+						r_in_frustum++;
+					}
+					if (r_samples.size() < 12) {
+						d["path"] = String(vi->get_path());
+						d["class"] = cls;
+						r_samples.push_back(d);
+					}
+				}
+			}
+		}
+		_collect_3d(child, p_cam, p_mask, r_samples, r_classes, r_total, r_on_mask, r_in_frustum, r_lights, r_lights_on_mask);
+	}
+}
+
+static void _report_nodes(Node *p_node, Viewport *p_overlay, Camera3D *p_cam, uint32_t p_cull_3d, uint32_t p_mask, const Transform2D &p_canvas, Array &r_out, int p_max) {
 	if (r_out.size() >= p_max) {
 		return;
 	}
@@ -939,7 +1047,16 @@ static void _report_nodes(Node *p_node, Viewport *p_overlay, uint32_t p_mask, co
 	d["path"] = String(p_node->get_path());
 	d["class"] = p_node->get_class();
 	CanvasItem *ci = Object::cast_to<CanvasItem>(p_node);
-	if (Object::cast_to<Node3D>(p_node)) {
+	if (VisualInstance3D *vi = Object::cast_to<VisualInstance3D>(p_node)) {
+		if (!Object::cast_to<Light3D>(p_node)) {
+			d.merge(_describe_visual(vi, p_cam, p_cull_3d));
+		}
+	}
+	bool has_canvas_child = false;
+	for (int i = 0; i < p_node->get_child_count() && !has_canvas_child; i++) {
+		has_canvas_child = Object::cast_to<CanvasItem>(p_node->get_child(i)) != nullptr;
+	}
+	if (Object::cast_to<Node3D>(p_node) && has_canvas_child) {
 		d["note"] = "Node3D: a CanvasItem below it has no canvas parent (it lands on the root canvas of its viewport, not on a CanvasLayer above the Node3D)";
 	}
 	if (CanvasLayer *cl = Object::cast_to<CanvasLayer>(p_node)) {
@@ -993,6 +1110,16 @@ static void _report_nodes(Node *p_node, Viewport *p_overlay, uint32_t p_mask, co
 			local = sp->get_rect();
 			has_rect = true;
 			has_texture = sp->get_texture().is_valid();
+		} else if (Polygon2D *pg = Object::cast_to<Polygon2D>(ci)) {
+			const Vector<Vector2> pts = pg->get_polygon();
+			if (!pts.is_empty()) {
+				local = Rect2(pts[0], Vector2());
+				for (const Vector2 &pt : pts) {
+					local.expand_to(pt);
+				}
+				has_rect = true;
+			}
+			has_texture = pg->get_texture().is_valid();
 		}
 		d["has_texture"] = has_texture;
 		if (has_rect) {
@@ -1002,7 +1129,7 @@ static void _report_nodes(Node *p_node, Viewport *p_overlay, uint32_t p_mask, co
 	}
 	r_out.push_back(d);
 	for (int i = 0; i < p_node->get_child_count(); i++) {
-		_report_nodes(p_node->get_child(i), p_overlay, p_mask, p_canvas, r_out, p_max);
+		_report_nodes(p_node->get_child(i), p_overlay, p_cam, p_cull_3d, p_mask, p_canvas, r_out, p_max);
 	}
 }
 
@@ -1014,7 +1141,8 @@ Array CameraStack::get_subtree_report(Node *p_root, int p_overlay_index, int p_m
 		return out;
 	}
 	SubViewport *vp = slots[p_overlay_index].viewport;
-	_report_nodes(p_root, vp, vp->get_canvas_cull_mask(), vp->get_canvas_transform(), out, p_max_nodes);
+	Camera3D *cam3 = Object::cast_to<Camera3D>(slots[p_overlay_index].proxy);
+	_report_nodes(p_root, vp, cam3, cam3 ? cam3->get_cull_mask() : 0xFFFFF, vp->get_canvas_cull_mask(), vp->get_canvas_transform(), out, p_max_nodes);
 	return out;
 }
 

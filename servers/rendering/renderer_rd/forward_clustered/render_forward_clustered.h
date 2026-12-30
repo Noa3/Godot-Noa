@@ -709,6 +709,12 @@ protected:
 			ASYNC_WAIT_PIPELINES, // All shaders are compiled, the pipelines for the real surfaces are still being created.
 		};
 		AsyncState async_state = ASYNC_NONE;
+		// OS::get_ticks_msec() (32 bit, wraps) of the moment the instance started to wait, for diagnostics.
+		uint32_t async_pending_since_msec = 0;
+		// The rendered clock (async_render_clock_msec) at that moment, for the safety net.
+		uint64_t async_pending_since_render_msec = 0;
+		// The safety net fired: the instance waits for its shaders like mode Wait until it was rebuilt.
+		bool async_forced_wait = false;
 		// Set once the pipelines of the real surfaces exist, so the next update may show them.
 		bool async_warm = false;
 		// Set while the surfaces are rebuilt to show the placeholder although every shader is ready.
@@ -773,6 +779,18 @@ protected:
 	void _async_set_state(GeometryInstanceForwardClustered *p_instance, GeometryInstanceForwardClustered::AsyncState p_state);
 	RSE::ShaderCompileMode _async_get_mode(const GeometryInstanceForwardClustered *p_instance) const;
 	bool _async_chain_ready(GeometryInstanceForwardClustered *p_instance, RID p_material);
+	bool _async_instance_done(GeometryInstanceForwardClustered *p_instance);
+	Dictionary _async_describe_material(RID p_material, bool p_check_pipelines);
+	Dictionary _async_describe_instance(GeometryInstanceForwardClustered *p_instance, uint64_t p_now_msec, String *r_summary = nullptr);
+	void _async_watchdog_fire(GeometryInstanceForwardClustered *p_instance, uint64_t p_now_msec);
+	void _async_log_pending(uint64_t p_now_msec);
+	// At most this many waiting instances fall back to waiting per frame (the safety net).
+	static constexpr uint32_t ASYNC_WATCHDOG_MAX_PER_FRAME = 2;
+	HashSet<const void *> async_warned_shaders;
+	uint64_t async_log_pending_msec = 0;
+	// Time in which the renderer updated the waiting instances, see RenderShaderCompile::advance_render_clock().
+	uint64_t async_render_clock_msec = 0;
+	uint64_t async_last_update_tick_msec = 0;
 	void _async_wait_chain(RID p_material);
 	void _geometry_instance_build_surfaces(GeometryInstanceForwardClustered *p_instance);
 	void _geometry_instance_free_surfaces(GeometryInstanceForwardClustered *p_instance);
@@ -1037,6 +1055,7 @@ public:
 
 	virtual void mesh_generate_pipelines(RID p_mesh, bool p_background_compilation) override;
 	virtual uint32_t get_pipeline_compilations(RSE::PipelineSource p_source) override;
+	virtual TypedArray<Dictionary> get_pending_shader_info() override;
 
 	/* SHADER LIBRARY */
 

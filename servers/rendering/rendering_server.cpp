@@ -2617,6 +2617,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("positional_soft_shadow_filter_set_quality", "quality"), &RenderingServer::positional_soft_shadow_filter_set_quality);
 	ClassDB::bind_method(D_METHOD("directional_soft_shadow_filter_set_quality", "quality"), &RenderingServer::directional_soft_shadow_filter_set_quality);
 	ClassDB::bind_method(D_METHOD("directional_shadow_atlas_set_size", "size", "is_16bits"), &RenderingServer::directional_shadow_atlas_set_size);
+	ClassDB::bind_method(D_METHOD("directional_shadow_set_max_distance_cap", "distance"), &RenderingServer::directional_shadow_set_max_distance_cap);
 
 	BIND_ENUM_CONSTANT(RSE::SHADOW_QUALITY_HARD);
 	BIND_ENUM_CONSTANT(RSE::SHADOW_QUALITY_SOFT_VERY_LOW);
@@ -3663,6 +3664,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_shader_compile_mode", "mode"), &RenderingServer::set_shader_compile_mode);
 	ClassDB::bind_method(D_METHOD("get_shader_compile_mode"), &RenderingServer::get_shader_compile_mode);
 	ClassDB::bind_method(D_METHOD("get_pending_shader_compilations"), &RenderingServer::get_pending_shader_compilations);
+	ClassDB::bind_method(D_METHOD("get_pending_shader_info"), &RenderingServer::get_pending_shader_info);
 
 	BIND_ENUM_CONSTANT(RSE::SHADER_COMPILE_MODE_DEFAULT);
 	BIND_ENUM_CONSTANT(RSE::SHADER_COMPILE_MODE_WAIT);
@@ -3871,6 +3873,13 @@ void RenderingServer::init() {
 	// Hide skips the surface and Placeholder draws it with a plain default material until the shader is ready.
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/shader_compiler/async_compile/mode", PROPERTY_HINT_ENUM, "Wait,Hide Until Ready,Placeholder Until Ready"), 0);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/shader_compiler/async_compile/editor_mode", PROPERTY_HINT_ENUM, "Wait,Hide Until Ready,Placeholder Until Ready"), 0);
+	// Godot-Noa: safety net. A surface that has been hidden or drawn as a placeholder for this long falls back to waiting for
+	// its shader (like mode Wait), so that nothing stays invisible forever. 0 turns it off. Forward+ only.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/shader_compiler/async_compile/timeout_seconds", PROPERTY_HINT_RANGE, "0,3600,1,or_greater,suffix:s"), 10);
+	// Godot-Noa: print the geometry instances that still wait for shaders to the console every few seconds.
+	GLOBAL_DEF("rendering/shader_compiler/async_compile/log_pending", false);
+	// Godot-Noa: debug aid. Shaders of surfaces in Hide and Placeholder mode never become ready, to test timeout_seconds.
+	GLOBAL_DEF("rendering/shader_compiler/async_compile/debug_stall_compile", false);
 
 	GLOBAL_DEF_RST("rendering/reflections/specular_occlusion/relative_to_environment", false);
 	GLOBAL_DEF_RST("rendering/reflections/specular_dfg/height_correlated", false);

@@ -355,6 +355,7 @@ public:
 	virtual void shadow_atlas_set_quadrant_subdivision(RID p_atlas, int p_quadrant, int p_subdivision) = 0;
 
 	virtual void directional_shadow_atlas_set_size(int p_size, bool p_16_bits = true) = 0;
+	virtual void directional_shadow_set_max_distance_cap(float p_distance) = 0;
 
 	virtual void positional_soft_shadow_filter_set_quality(RSE::ShadowQuality p_quality) = 0;
 	virtual void directional_soft_shadow_filter_set_quality(RSE::ShadowQuality p_quality) = 0;
@@ -1038,6 +1039,7 @@ public:
 	virtual void set_shader_compile_mode(RSE::ShaderCompileMode p_mode) = 0;
 	virtual RSE::ShaderCompileMode get_shader_compile_mode() const = 0;
 	virtual uint32_t get_pending_shader_compilations() const = 0;
+	virtual TypedArray<Dictionary> get_pending_shader_info() = 0;
 
 	virtual String get_video_adapter_name() const = 0;
 	virtual String get_video_adapter_vendor() const = 0;

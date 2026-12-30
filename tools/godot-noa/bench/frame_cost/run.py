@@ -258,6 +258,7 @@ def main():
     p.add_argument("--skip-blocks", type=int, default=3, help="per second blocks to drop as warm-up")
     p.add_argument("--only", default="all", choices=["all", "matrix", "ablation", "levels"])
     p.add_argument("--levels", default="low,medium,high,ultra,auto", help="for --only levels (RenderQuality levels)")
+    p.add_argument("--ablate-level", default="", help="for --only ablation: apply this RenderQuality level first (low, medium, ...), to see what is left to save inside it")
     p.add_argument("--ablate", default=",".join(ABLATE))
     p.add_argument("--timeout", type=int, default=900)
     p.add_argument("--xvfb", action="store_true", help="run under xvfb-run (machines without a display)")
@@ -290,11 +291,11 @@ def main():
     if args.only in ("all", "ablation"):
         res = []
         for motion in ("stand", "turn"):
-            base = run_one(args, "outdoor", motion, args.upscalers.split(",")[0], [], f"outdoor {motion} all on")
+            base = run_one(args, "outdoor", motion, args.upscalers.split(",")[0], [], f"outdoor {motion} all on", args.ablate_level)
             if base:
                 res.append(base)
             for e in args.ablate.split(","):
-                r = run_one(args, "outdoor", motion, args.upscalers.split(",")[0], [e], f"outdoor {motion} without {e}")
+                r = run_one(args, "outdoor", motion, args.upscalers.split(",")[0], [e], f"outdoor {motion} without {e}", args.ablate_level)
                 if r:
                     res.append(r)
         if res:

@@ -1,68 +1,47 @@
-# SDF-Proxies: bewegte Objekte im Fernschatten
+# SDF proxies: moving objects in distant shadows
 
-Die Fernschatten (siehe `BILDQUALITAET.md`, Baustein 1) lesen das statische SDFGI-Distanzfeld.
-Bewegte Objekte (Figuren, Fahrzeuge) sind darin nicht enthalten, werfen also in der Ferne
-keinen Schatten. Der Knoten **`SDFShadowProxy3D`** schließt diese Lücke: Er beschreibt das
-Objekt durch eine einfache Form (Box, Kugel oder Kapsel), die der Shader zusammen mit dem
-Feld auswertet.
+The distant shadows (see `BILDQUALITAET.md`, building block 1) read the static SDFGI distance field. Moving objects (characters, vehicles) are not in it and therefore cast no shadow at a distance. The **`SDFShadowProxy3D`** node closes this gap: it describes the object by a simple shape (box, sphere or capsule) that the shader evaluates together with the field.
 
-Das ist Stufe 3a der Brücke zu BBLight. Stufe 3b (Mesh-Distanzfelder) ist ein eigener,
-späterer Schritt.
+This is stage 3a of the bridge to BBLight. Stage 3b (mesh distance fields) is a separate, later step.
 
-## Benutzung
+## Usage
 
-1. Einen `SDFShadowProxy3D` als Kind des bewegten Knotens anlegen.
-2. `shape` wählen (Kapsel ist der Standard), `radius`/`height` oder `box_size` setzen.
-3. Fertig. Der Knoten folgt seinem Elternknoten; Skalierung wird berücksichtigt (Rundformen
-   nehmen den Mittelwert).
+1. Add an `SDFShadowProxy3D` as a child of the moving node.
+2. Choose `shape` (capsule is the default), set `radius`/`height` or `box_size`.
+3. Done. The node follows its parent; scale is taken into account (round shapes use the mean).
 
-Ausschalten:
+Switching off:
 
-- pro Knoten: `enabled = false` oder Knoten unsichtbar machen,
-- für das ganze Projekt: `rendering/lights_and_shadows/sdf_far_shadows/use_proxies = false`,
-- im Build: ohne das Modul (`module_sdf_proxies_enabled=no`) gibt es weder Knoten noch Kosten.
+- per node: `enabled = false` or hide the node,
+- for the whole project: `rendering/lights_and_shadows/sdf_far_shadows/use_proxies = false`,
+- in the build: without the module (`module_sdf_proxies_enabled=no`) there is neither node nor cost.
 
-Ohne Proxies ändert sich nichts gegenüber dem bisherigen Verhalten (der Puffer enthält dann
-null Einträge, der Shader überspringt die Schleife).
+Without proxies nothing changes from the previous behaviour (the buffer then holds zero entries and the shader skips the loop).
 
-## Technik
+## How it works
 
-- `servers/rendering/sdf_proxy_registry.{h,cpp}`: Server-Singleton, bis zu 32 Proxies
-  (`MAX_PROXIES`), Handle-API `create/update/free`. Das Modul schreibt hinein, der Renderer liest.
-- `RenderForwardClustered::_update_sdf_proxy_buffer`: pro Bild, nur wenn Fernschatten aktiv sind.
-  Bei mehr als 32 Proxies zählen die nächsten zur Kamera. Jede Form wird als inverse Affin-Matrix
-  relativ zur Kamera hochgeladen (SSBO `set 1, binding 40`).
-- `scene_forward_clustered_inc.glsl`: `sdf_proxy_distance()` liefert die **vorzeichenbehaftete
-  Distanz in Metern** (negativ innen). `sdfgi_far_shadow()` nimmt pro Schritt das Minimum aus
-  Feld und Proxies. Die Proxy-Distanz ist exakt, deshalb gibt es dafür keine Zwei-Proben-Regel.
-- Selbstschatten: Proxies, denen der schattierte Punkt näher als 0,5 m + Pixelzelle ist, werden
-  für diesen Pixel ausgeschlossen (Maske pro Pixel), sonst würde jedes Objekt auf sich selbst
-  und den Boden unter sich Schatten werfen.
+- `servers/rendering/sdf_proxy_registry.{h,cpp}`: a server singleton, up to 32 proxies (`MAX_PROXIES`), handle API `create/update/free`. The module writes into it, the renderer reads.
+- `RenderForwardClustered::_update_sdf_proxy_buffer`: per frame, only when distant shadows are active. With more than 32 proxies, those nearest the camera count. Each shape is uploaded as an inverse affine matrix relative to the camera (SSBO `set 1, binding 40`).
+- `scene_forward_clustered_inc.glsl`: `sdf_proxy_distance()` returns the **signed distance in metres** (negative inside). `sdfgi_far_shadow()` takes per step the minimum of field and proxies. The proxy distance is exact, so there is no two-sample rule for it.
+- Self-shadowing: proxies closer than 0.5 m + a pixel cell to the shaded point are excluded for that pixel (per-pixel mask), otherwise every object would cast a shadow on itself and on the ground below it.
 
-## Schnittstelle für BBLight (`scene_sdf`)
+## Interface for BBLight (`scene_sdf`)
 
-Wert in Metern im y_mult-skalierten Raum, bei Proxies vorzeichenbehaftet. Die Funktion
-`sdf_proxy_distance(i, p)` ist die Grundlage; ein gemeinsames `scene_sdf(p)` kommt, sobald
-BBLight es braucht (eigene Bindung im GI-Compute-Pass).
+Value in metres in the y_mult-scaled space, signed for proxies. The function `sdf_proxy_distance(i, p)` is the basis; a common `scene_sdf(p)` comes once BBLight needs it (its own binding in the GI compute pass).
 
 ## Test
 
-`tests/sdf_proxies` (Argumente `--proxy=on|off`, `--far=on|off`, `--shape=capsule|box|sphere`,
-`--shadowmax`, `--cam=high`, `--move`, `--proxies=off`). Messung unter lavapipe (Kamera von oben,
-Schattenpixel gegen Boden):
+`tests/sdf_proxies` (arguments `--proxy=on|off`, `--far=on|off`, `--shape=capsule|box|sphere`, `--shadowmax`, `--cam=high`, `--move`, `--proxies=off`). Measured under lavapipe (camera from above, shadow pixels against floor):
 
-| Lauf | Schattenpixel an der Kapsel |
+| Run | Shadow pixels at the capsule |
 |---|---|
-| ohne Proxy | 0 |
-| mit Proxy | 1220 |
-| Referenz (echte Schattenmap, 900 m) | 594 |
-| mit Proxy, Einstellung `use_proxies` aus | gleiches Bild wie ohne Proxy |
+| without proxy | 0 |
+| with proxy | 1220 |
+| reference (real shadow map, 900 m) | 594 |
+| with proxy, setting `use_proxies` off | same image as without proxy |
 
-Box und Kugel verhalten sich gleich (1515/926 bzw. 1194/684 gegen die Referenz). Bei `--move`
-wandert der Schatten mit (30 Pixel bei 30 m Weg).
+Box and sphere behave the same (1515/926 and 1194/684 against the reference). With `--move` the shadow moves along (30 pixels over 30 m).
 
-Der Proxy-Schatten ist ungefähr doppelt so breit wie die Referenz, weil die Weichheit der
-Fernschatten (Standard 2°) und die einfache Form zusammenkommen; die Lage stimmt.
+The proxy shadow is about twice as wide as the reference, because the softness of the distant shadows (default 2°) and the simple shape combine; the position is right.
 
-Nicht geprüft (nur am PC): echte GPU, Bildzeit, Mobile/Compatibility (nicht betroffen, nur
-Forward+), VR.
+Not checked (PC only): real GPU, frame time, Mobile/Compatibility (not affected, Forward+ only), VR.

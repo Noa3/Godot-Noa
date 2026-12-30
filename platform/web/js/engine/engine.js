@@ -138,7 +138,8 @@ const Engine = (function () {
 					return new Promise(function (resolve, reject) {
 						promise.then(function (response) {
 							const cloned = new Response(response.clone().body, { 'headers': [['content-type', 'application/wasm']] });
-							Godot(me.config.getModuleConfig(loadPath, cloned)).then(function (module) {
+							// Godot-Noa: a module the browser cannot compile or start must reject, or the page hangs.
+							Godot(me.config.getModuleConfig(loadPath, cloned, reject)).then(function (module) {
 								const paths = me.config.persistentPaths;
 								progress.module = true;
 								stageUpdate();
@@ -149,9 +150,11 @@ const Engine = (function () {
 										Engine.unload();
 									}
 									resolve();
-								});
+								}, reject);
+							}, function (err) {
+								reject(Features.explainWasmError(err));
 							});
-						});
+						}, reject);
 					});
 				}
 				preloader.setProgressFunc(this.config.onProgress);
@@ -235,6 +238,20 @@ const Engine = (function () {
 								me.rtenv['copyToFS'](file.path, file.buffer);
 							}
 							preloader.preloadedFiles.length = 0; // Clear memory
+							// Godot-Noa: a crash after start (a WebAssembly trap, e.g. out of memory on a small device) leaves a frozen
+							// canvas. Say so on the page instead of failing silently.
+							window.addEventListener('error', function (event) {
+								const e = event['error'];
+								const msg = String((e && e.message) || event['message'] || '');
+								if ((typeof WebAssembly === 'object' && e instanceof WebAssembly.RuntimeError)
+									|| /^(unreachable|memory access out of bounds|aborted)/i.test(msg)) {
+									if (typeof (me.config.onAbort) === 'function') {
+										me.config.onAbort(msg);
+									} else {
+										Features.showFatalNotice(Features.explainAbort(msg));
+									}
+								}
+							});
 							me.rtenv['callMain'](me.config.args);
 							initPromise = null;
 							me.installServiceWorker();

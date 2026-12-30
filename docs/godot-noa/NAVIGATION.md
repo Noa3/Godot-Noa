@@ -1,121 +1,86 @@
-# Navigation und Pathfinding: Godot gegen Unity
+# Navigation and pathfinding
 
-Ziel: Wer von Unity kommt, soll Figuren ohne Skript-Gerüst zu einem Ziel laufen lassen können. Grundlage ist das
-öffentliche Unity-Handbuch zu *AI Navigation* (Konzepte und Verhalten, kein Unity-Code, keine Assets). Die Tabellen
-beruhen auf der Kenntnis des Handbuchs, nicht auf einem Abgleich mit einem laufenden Unity; bitte bei Zweifeln
-nachprüfen.
+Goal: characters can walk to a target without a script scaffold. This file lists what Godot offers, what GodotN adds, and how Unity navigation components map when importing a Unity project. The Unity side is based on Unity's public manual on *AI Navigation* (concepts and behaviour, no Unity code, no assets), not on a comparison with a running Unity; please check when in doubt.
 
-## Vergleich
+## Overview
 
-| Unity | Godot / Godot-Noa | Status |
+| Concept | Godot / GodotN | Status |
 |---|---|---|
-| NavMesh Surface (Bake-Knopf, Geometrie sammeln, Agent-Typ) | `NavigationRegion3D` + `NavigationMesh`, Bake-Knopf in der Editor-Leiste, Quellgeometrie aus Kindern/Gruppe/Wurzel, Mesh oder Collider | ✅ vorhanden |
-| NavMesh Agent (Ziel setzen, läuft los) | `NavigationAgent3D` liefert nur Pfad und Ausweichen, **bewegt nichts**; jedes Spiel braucht ein Skript | ❌ Hauptlücke, **jetzt `NavigationMover3D`** |
-| Speed, Angular Speed, Acceleration, Stopping Distance, Auto Braking | im Skript selbst zu schreiben | ✅ mit `NavigationMover3D` |
-| Remaining Distance, Is Stopped, ResetPath, Warp | im Skript selbst | ✅ mit `NavigationMover3D` |
-| Obstacle Avoidance (Radius, Höhe, Priorität) | `NavigationAgent3D` (RVO, Layer/Mask, Priorität) | ✅ vorhanden |
-| Area Mask und Area-Kosten | Navigation-Layer an Region und Agent, `enter_cost`/`travel_cost` je Region | ✅ jetzt Areas mit Kosten (`NavigationAreas`, `NavigationSurface3D.area`) und Kosten je Agent |
-| NavMesh Obstacle mit Carving | `NavigationObstacle3D` (Ausweichen zur Laufzeit; Ausschneiden nur beim Backen) | ✅ jetzt `NavigationSurface3D.rebake_on_obstacle_change` (ganzes Mesh neu backen, im Thread) |
-| NavMesh Link / Off-Mesh Link | `NavigationLink3D` | ✅ vorhanden |
-| NavMesh Modifier (Area überschreiben, Kinder) | keine Entsprechung je Objekt | ❌ |
-| Agent Types (mehrere Größen, eigene Meshes) | je Größe eine eigene Map und Region per Skript | ✅ jetzt `NavigationAgentTypes` + `NavigationSurface3D` |
-| Navigation-Fenster mit Visualisierung | Debug-Menü „Navigation sichtbar“ | ✅ |
-
-Reihenfolge der Arbeit: 1. `NavigationMover3D`, 2. `NavigationMover2D`, 3. Agent-Typen (3D), 4. Area-Namen mit
-Kosten, 5. Carving zur Laufzeit (3, 4 und 5 sind umgesetzt).
+| Navigation mesh from level geometry (bake button, collect geometry, agent type) | `NavigationRegion3D` + `NavigationMesh`, bake button in the editor bar, source geometry from children/group/root, mesh or collider | available |
+| Agent that walks to a target | `NavigationAgent3D` only returns path and avoidance and **moves nothing**; every game needs a script | main gap, **now `NavigationMover3D`** |
+| Speed, angular speed, acceleration, stopping distance, auto braking | to be written in the script yourself | with `NavigationMover3D` |
+| Remaining distance, is stopped, reset path, warp | in the script yourself | with `NavigationMover3D` |
+| Obstacle avoidance (radius, height, priority) | `NavigationAgent3D` (RVO, layer/mask, priority) | available |
+| Area mask and area costs | Navigation layers on region and agent, `enter_cost`/`travel_cost` per region | now areas with costs (`NavigationAreas`, `NavigationSurface3D.area`) and costs per agent |
+| Obstacle with carving | `NavigationObstacle3D` (avoidance at run time; cutting out only when baking) | now `NavigationSurface3D.rebake_on_obstacle_change` (rebake the whole mesh, in a thread) |
+| Off-mesh link | `NavigationLink3D` | available |
+| Modifier (override area, children) | no per-object equivalent | missing |
+| Agent types (several sizes, own meshes) | one map and region per size by script | now `NavigationAgentTypes` + `NavigationSurface3D` |
+| Navigation window with visualisation | Debug menu "Visible Navigation" | available |
 
 ## NavigationMover3D
 
-Ein `NavigationAgent3D`, der seinen Eltern-Node selbst bewegt. Als Kind unter einen `CharacterBody3D` (oder
-irgendeinen `Node3D`) hängen, `set_destination(position)` aufrufen, fertig. Der Name ist bewusst ein eigener; in der
-Hilfe und in der Suche findet man ihn auch unter „NavMesh Agent“.
+A `NavigationAgent3D` that moves its parent node itself. Attach it as a child of a `CharacterBody3D` (or any `Node3D`), call `set_destination(position)`, done. The name is deliberately its own; in the help and in the search it is also found under "NavMesh Agent".
 
-- `CharacterBody3D`: Bewegung mit `move_and_slide()`, Schwerkraft aus den Projekteinstellungen, bleibt am Boden.
-- anderer `Node3D`: wird direkt entlang des Pfads bewegt, die Höhe des Pfads inklusive (wie ein Unity-Agent).
-- `RigidBody3D`: wird nicht bewegt (Warnung); `get_current_velocity()` lesen und selbst anwenden.
-- Ist kein Ziel aktiv, fasst die Node den Eltern-Node nicht an. Eigener Bewegungscode kann also weiter laufen.
-- Alles von `NavigationAgent3D` bleibt: Ausweichen, Layer, Signale (`navigation_finished`, `target_reached`).
-  `target_desired_distance` wird durch `stopping_distance` ersetzt (Mindestwert 0,05 m, damit das Ankommen sicher klappt).
+- `CharacterBody3D`: movement with `move_and_slide()`, gravity from the project settings, stays on the ground.
+- other `Node3D`: moved directly along the path, including the path's height.
+- `RigidBody3D`: not moved (warning); read `get_current_velocity()` and apply it yourself.
+- If no target is active, the node does not touch its parent. Your own movement code can keep running.
+- Everything from `NavigationAgent3D` stays: avoidance, layers, signals (`navigation_finished`, `target_reached`). `target_desired_distance` is replaced by `stopping_distance` (minimum 0.05 m so that arriving works reliably).
 
-`NavigationMover2D` ist das 2D-Gegenstück (`NavigationAgent2D`, Eltern: `CharacterBody2D` oder beliebiger `Node2D`, Einheiten
-in Pixeln). Das Drehen ist dort standardmäßig aus; ist es an, schaut die +X-Achse in Laufrichtung (Sprite blickt nach rechts).
-`speed` setzt zugleich das Limit des Ausweichens (`max_speed`), das deshalb im Inspector fehlt.
+`NavigationMover2D` is the 2D counterpart (`NavigationAgent2D`, parent: `CharacterBody2D` or any `Node2D`, units in pixels). Rotating is off by default there; when on, the +X axis points in the walking direction (the sprite faces right). `speed` also sets the avoidance limit (`max_speed`), which is therefore missing in the inspector.
 
-Beide Klassen gehören zum Modul `navigation_mover` und fliegt aus Spielen, die sie nicht benutzen (`can_disable_if_unused`).
-Abschalten beim Bauen: `module_navigation_mover_enabled=no`.
+Both classes belong to the module `navigation_mover` and drop out of games that do not use them (`can_disable_if_unused`). Disable at build time: `module_navigation_mover_enabled=no`.
 
-## Agent-Typen (3D)
+## Agent types (3D)
 
-Unity kennt benannte Agent-Typen (Radius, Höhe, Stufenhöhe, Neigung), je Typ ein eigenes NavMesh. Godot-Noa:
+Named agent types (radius, height, step height, slope), one navigation mesh each:
 
-- Projekteinstellungen `navigation/agent_types/type_1` bis `type_8` (`name`, `radius`, `height`, `max_climb`, `max_slope`).
-  Der erste Platz bringt „Humanoid“ (0,5 m, 2 m, 0,75 m, 45°) mit; Plätze ohne Namen zählen nicht.
-- `NavigationSurface3D` (erbt `NavigationRegion3D`, Bake-Knopf wie gewohnt) hat `agent_type`. Das Setzen schreibt die Größe in sein
-  `NavigationMesh` (je Typ ein eigenes Mesh-Resource!) und legt die Region auf die Navigationskarte dieses Typs.
-- `NavigationMover3D` hat ebenfalls `agent_type` und sucht seinen Pfad auf der Karte seines Typs.
-- Ohne Typ ändert sich nichts: Region und Agent bleiben auf der Standardkarte. Bestehende Projekte laufen wie bisher.
-- Die Karten je Typ und Welt entstehen beim ersten Gebrauch und werden beim Beenden freigegeben.
-- Nicht dabei: ein eigenes Navigations-Fenster im Editor (die Typen stehen in den Projekteinstellungen), und 2D.
+- Project settings `navigation/agent_types/type_1` to `type_8` (`name`, `radius`, `height`, `max_climb`, `max_slope`). The first slot ships "Humanoid" (0.5 m, 2 m, 0.75 m, 45°); slots without a name do not count.
+- `NavigationSurface3D` (inherits `NavigationRegion3D`, bake button as usual) has `agent_type`. Setting it writes the size into its `NavigationMesh` (one mesh resource per type!) and puts the region on the navigation map of that type.
+- `NavigationMover3D` also has `agent_type` and searches its path on the map of its type.
+- Without a type nothing changes: region and agent stay on the default map. Existing projects run as before.
+- The maps per type and world are created on first use and freed at exit.
+- Not included: a navigation window of its own in the editor (the types are in the project settings), and 2D.
 
-## Areas mit Kosten (3D)
+## Areas with costs (3D)
 
-- Eine Area ist eine Navigation-Layer-Nummer 1 bis 32. Der Name ist der Layer-Name aus den Projekteinstellungen
-  (`layer_names/3d_navigation/layer_N`), die Kosten stehen in `navigation/areas/layer_N/cost` (Standard 1,0).
-- `NavigationSurface3D.area` legt die Region auf genau diese Layer und gibt ihr diese Kosten (Unity: ein Polygon hat eine Area).
-  `0` lässt Layer und Kosten der Region unverändert.
-- `NavigationMover3D.set_area_cost(area, kosten)` überschreibt die Kosten nur für diesen Agenten (Unity: `SetAreaCost`),
-  `reset_area_cost` nimmt es zurück. Dafür gibt es eine kleine Engine-Änderung: `NavigationPathQueryParameters3D` und
-  `NavigationAgent3D` haben `set_layer_travel_cost(layer, kosten)`; die Suche nimmt für Regionen auf dieser Layer die Kosten
-  des Agenten statt der Regionskosten (die niedrigste passende Layer gewinnt, nur die Reise-, nicht die Eintrittskosten).
-  Die Änderung berührt vier Upstream-Dateien (Pfadsuche, Query-Parameter, Agent, Doku) und kann bei Godot-Updates Merge-Arbeit machen.
-- Eine Area gilt für einen Agenten nur, wenn sie in seinen `navigation_layers` ist. Der `NavigationMover3D` läuft standardmäßig auf
-  allen Layern (wie Unitys „Everything“-Maske); normale `NavigationAgent3D` behalten Layer 1.
-- Sperren geht wie bisher über die Maske: Area aus den `navigation_layers` nehmen (Unity: Not Walkable).
+- An area is a navigation layer number 1 to 32. The name is the layer name from the project settings (`layer_names/3d_navigation/layer_N`), the costs are in `navigation/areas/layer_N/cost` (default 1.0).
+- `NavigationSurface3D.area` puts the region on exactly this layer and gives it these costs. `0` leaves the region's layer and costs unchanged.
+- `NavigationMover3D.set_area_cost(area, cost)` overrides the costs for this agent only, `reset_area_cost` takes it back. This needs a small engine change: `NavigationPathQueryParameters3D` and `NavigationAgent3D` have `set_layer_travel_cost(layer, cost)`; for regions on that layer the search uses the agent's costs instead of the region costs (the lowest matching layer wins; travel costs only, not enter costs). The change touches four upstream files (path search, query parameters, agent, docs) and can cause merge work at Godot updates.
+- An area applies to an agent only if it is in its `navigation_layers`. The `NavigationMover3D` runs on all layers by default; normal `NavigationAgent3D` keep layer 1.
+- Blocking works as before through the mask: take the area out of the `navigation_layers`.
 
-## Carving zur Laufzeit (3D)
+## Carving at run time (3D)
 
-`NavigationSurface3D.rebake_on_obstacle_change`: backt das Mesh neu (im Thread, höchstens alle `rebake_delay` Sekunden), sobald sich ein
-`NavigationObstacle3D` mit `affect_navigation_mesh` bewegt, seine Form ändert oder in die Szene kommt oder sie verlässt. Das ist ehrlich
-eine Neuberechnung des **ganzen** Meshes, kein kachelweises Update wie bei Unity: gut für kleine und mittlere Level und Hindernisse,
-die sich selten ändern (Türen, Kisten), schlecht für viele ständig bewegte. Die Hindernisse müssen im Parse-Bereich der Region liegen
-(Standard: Kinder der Surface), und das Mesh sollte aus Kollisionsformen oder Skript-Geometrie gebacken werden, weil das Parsen sichtbarer
-Meshes zur Laufzeit langsam ist. `request_rebake()` stößt ein Backen von Hand an.
+`NavigationSurface3D.rebake_on_obstacle_change`: rebakes the mesh (in a thread, at most every `rebake_delay` seconds) as soon as a `NavigationObstacle3D` with `affect_navigation_mesh` moves, changes shape, or enters or leaves the scene. This is honestly a recomputation of the **whole** mesh, not a tile-by-tile update: good for small and medium levels and for obstacles that change rarely (doors, crates), bad for many constantly moving ones. The obstacles must lie in the region's parse area (default: children of the surface), and the mesh should be baked from collision shapes or script geometry, because parsing visible meshes at run time is slow. `request_rebake()` triggers a bake by hand.
 
-## Abbildung Unity-Komponente → Godot-Node (für den Projekt-Import)
+## Mapping a Unity component to a Godot node (for the project import)
 
-Unity-Klassen-IDs: NavMeshAgent 195, NavMeshObstacle 208, OffMeshLink 191. Die Feldnamen stammen aus der
-Erinnerung an die serialisierten Felder (`m_…`) und sind **nicht an einem echten Projekt geprüft**.
+Unity class IDs: NavMeshAgent 195, NavMeshObstacle 208, OffMeshLink 191. The field names are from memory of the serialised fields (`m_…`) and are **not verified against a real project**.
 
-| Unity | Godot-Noa | Hinweis |
+| Unity | GodotN | Note |
 |---|---|---|
-| NavMeshAgent (195) | `NavigationMover3D` unter dem Objekt, in 2D-Szenen `NavigationMover2D` | Einheiten: Unity-Meter, 2D in Pixeln, Umrechnung nach der Pixel-pro-Einheit des Spiels |
+| NavMeshAgent (195) | `NavigationMover3D` under the object, in 2D scenes `NavigationMover2D` | Units: Unity metres, 2D in pixels, conversion by the game's pixels per unit |
 | `m_Speed` | `speed` | |
-| `m_AngularSpeed` | `angular_speed` | beide in Grad pro Sekunde |
+| `m_AngularSpeed` | `angular_speed` | both in degrees per second |
 | `m_Acceleration` | `acceleration` | |
 | `m_StoppingDistance` | `stopping_distance` | |
 | `m_AutoBraking` | `auto_braking` | |
 | `m_Radius`, `m_Height` | `radius`, `height` | |
-| `m_AvoidancePriority` (0 = wichtigste, 50 Standard) | `avoidance_priority` (höher = wichtiger) | `1 - Wert / 99` |
-| `m_ObstacleAvoidanceType` 0 | `avoidance_enabled = false` | sonst `true` |
-| `m_WalkableMask` | `navigation_layers` | Area-Index → Layer-Bit; Kosten je Area in `navigation/areas/layer_N/cost` |
-| `m_AgentTypeID` | `agent_type` (Name aus den Projekteinstellungen) | Unity-Typen als Einträge in `navigation/agent_types` anlegen |
-| `m_BaseOffset` | `path_height_offset` | Vorzeichen prüfen |
-| NavMeshObstacle (208) | `NavigationObstacle3D` | Radius bzw. Größe; „Carve“ → `affect_navigation_mesh` und `carve_navigation_mesh`, dazu `rebake_on_obstacle_change` an der Surface |
-| OffMeshLink (191) | `NavigationLink3D` | Start/Ende, `bidirectional` |
-| NavMeshSurface (Skript des Pakets) | `NavigationSurface3D` | **gebackene Daten werden nicht übernommen**, im Editor neu backen |
-| NavMeshLink, NavMeshModifier (Skripte) | `NavigationLink3D` / keine Entsprechung | |
+| `m_AvoidancePriority` (0 = most important, 50 default) | `avoidance_priority` (higher = more important) | `1 - value / 99` |
+| `m_ObstacleAvoidanceType` 0 | `avoidance_enabled = false` | otherwise `true` |
+| `m_WalkableMask` | `navigation_layers` | Area index → layer bit; costs per area in `navigation/areas/layer_N/cost` |
+| `m_AgentTypeID` | `agent_type` (name from the project settings) | Create Unity types as entries in `navigation/agent_types` |
+| `m_BaseOffset` | `path_height_offset` | check the sign |
+| NavMeshObstacle (208) | `NavigationObstacle3D` | radius or size; "Carve" → `affect_navigation_mesh` and `carve_navigation_mesh`, plus `rebake_on_obstacle_change` on the surface |
+| OffMeshLink (191) | `NavigationLink3D` | start/end, `bidirectional` |
+| NavMeshSurface (package script) | `NavigationSurface3D` | **baked data is not taken over**, rebake in the editor |
+| NavMeshLink, NavMeshModifier (scripts) | `NavigationLink3D` / no equivalent | |
 
-## Was das für bestehende Unity-Projekte heißt
+## What this means for existing Unity projects
 
-- Die **Komponenten** (Agent, Obstacle, Link) und ihre Einstellungen kommen mit; die Figuren laufen nach dem Import
-  also wieder, sobald ein Ziel gesetzt wird.
-- **C#-Skripte werden vom Import nicht übersetzt**, aber sie müssen auch nicht in GDScript umgeschrieben werden: der
-  .NET-Build des Forks führt C# aus, und die Klassen dieses Moduls stehen dort wie alle Engine-Klassen zur Verfügung
-  (Godots C#-API nennt Methoden in PascalCase, also `SetDestination(ziel)` auf einem `NavigationMover3D`).
-  Ein Unity-Skript bleibt damit in C#, nur seine Engine-Aufrufe (`agent.SetDestination(...)`, `transform`,
-  `Input`, ...) müssen auf Godot-Typen angepasst werden. In GDScript ist es eine Zeile:
-  `$NavigationMover3D.set_destination(ziel)`. Ungeprüft: ob die Bindings für Klassen aus Modulen im Fork-Build bereits
-  erzeugt werden (Godots Glue-Generator macht das normalerweise selbst); das bitte beim ersten C#-Test am PC ansehen.
-- Das **gebackene NavMesh** (NavMeshData) wird nicht gelesen. Die Region wird aus der importierten Geometrie neu gebacken.
-- Pakete-Komponenten (Surface, Modifier, Link) sind Skripte des AI-Navigation-Pakets. Der Import erkennt sie nur am
-  Skriptnamen, solange die Skript-GUIDs des Pakets nicht aus einem echten Projekt belegt sind.
+- The **components** (agent, obstacle, link) and their settings come along; the characters walk again after the import as soon as a target is set.
+- **C# scripts are not translated by the import**, but they do not have to be rewritten in GDScript: the fork's .NET build runs C#, and the classes of this module are available there like all engine classes (Godot's C# API uses PascalCase, so `SetDestination(target)` on a `NavigationMover3D`). A Unity script thus stays in C#; only its engine calls (`agent.SetDestination(...)`, `transform`, `Input`, ...) must be adapted to Godot types. In GDScript it is one line: `$NavigationMover3D.set_destination(target)`. Unchecked: whether bindings for classes from modules are already generated in the fork build (Godot's glue generator normally does this itself); please look at this in the first C# test on a PC.
+- The **baked NavMesh** (NavMeshData) is not read. The region is rebaked from the imported geometry.
+- Package components (surface, modifier, link) are scripts of the AI Navigation package. The import recognises them only by script name, as long as the package's script GUIDs are not confirmed from a real project.

@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		[RenderQuality] bundles the 3D quality settings of a game into four levels: [constant LEVEL_LOW], [constant LEVEL_MEDIUM], [constant LEVEL_HIGH] and [constant LEVEL_ULTRA]. A level sets anti-aliasing, 3D resolution scale, shadow resolution and filtering, texture filtering, mesh level of detail, and the quality of screen-space ambient occlusion, indirect lighting, reflections, subsurface scattering, SDFGI and volumetric fog. With the project setting [code]rendering/quality/gi_ladder_from_level[/code] (off by default) the levels from that one upwards also allow SDFGI, use the global illumination ladder and switch on the BBLight probe visibility test of SDFGI ([code]rendering/global_illumination/bblight/*[/code]); the project's values are restored at [constant LEVEL_CUSTOM]. Without that setting only [constant LEVEL_ULTRA] allows SDFGI, with the project's own settings, as before. It also decides which of these effects an [Environment] may use: an effect is on when the [Environment] asks for it and the level allows it.
-		The level is chosen with the project setting [code]rendering/quality/level[/code]. New projects created from a Godot-Noa template start with [constant LEVEL_HIGH]. The default [constant LEVEL_CUSTOM] does nothing, so the individual project settings stay in charge and existing projects keep their look.
+		The level is chosen with the project setting [code]rendering/quality/level[/code], or follows the hardware when [code]rendering/quality/auto_level[/code] is on (off by default; a script that calls [method set_level] in [code]_ready()[/code] still wins). New projects created from a Godot-Noa template start with [constant LEVEL_HIGH]. The default [constant LEVEL_CUSTOM] does nothing, so the individual project settings stay in charge and existing projects keep their look.
 		[codeblock]
 		func _on_quality_option_selected(index):
 		    RenderQuality.set_level(index + RenderQuality.LEVEL_LOW)
@@ -20,6 +20,24 @@
 			<param index="0" name="level" type="int" enum="RenderQuality.Level" />
 			<description>
 				Returns the English name of [param level], for example [code]"High"[/code].
+			</description>
+		</method>
+		<method name="get_hardware_summary" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				[b]Godot-Noa only.[/b] Describes the device the way [method get_recommended_level] sees it. Keys: [code]adapter_name[/code], [code]rendering_method[/code] ([code]"forward_plus"[/code], [code]"mobile"[/code] or [code]"gl_compatibility"[/code]), [code]device_type[/code] ([code]"integrated"[/code], [code]"discrete"[/code], [code]"software"[/code] or [code]"unknown"[/code]), [code]video_memory_mb[/code] (the largest device-local memory heap, [code]0[/code] when the driver does not report it), [code]ram_mb[/code] ([code]0[/code] when unknown), [code]cores[/code], [code]recommended_level[/code] and [code]reason[/code] (a short English text, for a log or a settings screen).
+			</description>
+		</method>
+		<method name="get_recommended_level" qualifiers="const">
+			<return type="int" enum="RenderQuality.Level" />
+			<description>
+				[b]Godot-Noa only.[/b] Returns the level that fits this device, from [constant LEVEL_LOW] to [constant LEVEL_ULTRA], using the type and memory of the graphics card, the renderer, the RAM, the CPU cores and the platform. It never returns [constant LEVEL_CUSTOM] and changes nothing by itself. A game can use it for its first start, then let the player change the level:
+				[codeblock]
+				if not FileAccess.file_exists("user://settings.cfg"):
+				    RenderQuality.set_level(RenderQuality.get_recommended_level())
+				[/codeblock]
+				Or switch on the project setting [code]rendering/quality/auto_level[/code] to apply it at every start.
+				The limits are a first estimate and have not been measured on weak hardware yet. Phones and the web export get [constant LEVEL_LOW] (a phone with 8 GB of RAM or more and the Mobile renderer gets [constant LEVEL_MEDIUM]), software rendering gets [constant LEVEL_LOW], integrated graphics get [constant LEVEL_LOW] ([constant LEVEL_MEDIUM] only with the Mobile renderer, 16 GB of RAM or more and 8 cores or more; RAM and cores say nothing about the speed of the graphics part), dedicated cards get a level from their memory (below 4 GB [constant LEVEL_LOW], 4 GB [constant LEVEL_MEDIUM], 8 GB [constant LEVEL_HIGH], 12 GB or more [constant LEVEL_ULTRA]). The Mobile and Compatibility renderers stop at [constant LEVEL_HIGH], and a machine with less than 4 GB of RAM at [constant LEVEL_LOW].
 			</description>
 		</method>
 		<method name="get_gi_tier" qualifiers="const">

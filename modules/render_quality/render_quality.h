@@ -31,6 +31,7 @@
 #pragma once
 
 #include "gi_budget.h"
+#include "hardware_tier.h"
 
 #include "core/object/object.h"
 #include "core/templates/hash_map.h"
@@ -123,6 +124,7 @@ private:
 	int sync_countdown = 0;
 	HashMap<ObjectID, EnvironmentState> environments;
 
+	static HardwareTier::Info _get_hardware_info();
 	static Preset _get_preset(Level p_level);
 	static Preset _get_project_preset();
 
@@ -162,6 +164,11 @@ public:
 	String get_level_name(Level p_level) const;
 
 	void sync_environments();
+
+	// The level that fits this device, from its graphics card, memory, renderer and platform. Only a recommendation:
+	// nothing changes unless the project setting rendering/quality/auto_level is on or a script uses the value.
+	Level get_recommended_level() const;
+	Dictionary get_hardware_summary() const;
 
 	void set_gi_budget_ms(float p_budget_ms);
 	float get_gi_budget_ms() const;

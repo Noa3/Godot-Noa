@@ -2093,6 +2093,8 @@ public:
 	String get_device_vendor_name() const;
 	String get_device_name() const;
 	RenderingDeviceEnums::DeviceType get_device_type() const;
+	// Size of the largest device-local memory heap in bytes, 0 when the driver does not report it.
+	uint64_t get_device_memory_size() const;
 	String get_device_api_name() const;
 	String get_device_api_version() const;
 	String get_device_pipeline_cache_uuid() const;

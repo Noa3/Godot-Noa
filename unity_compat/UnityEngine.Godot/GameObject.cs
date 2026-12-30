@@ -19,12 +19,21 @@ namespace UnityEngine
             var tree = UnityRuntime.Tree;
             if (go == null || go.node == null || tree == null) return;
             var top = go.node;
-            while (top.GetParent() != null && top.GetParent() != tree.Root && top.GetParent() != tree.CurrentScene && GameObject.IsGameObjectNode(top.GetParent())) top = top.GetParent();
+            // Only this object and its children become persistent, not the scene around it: climb to the topmost object that is
+            // not a scene root itself (the current scene or an additively loaded one).
+            bool IsSceneRoot(Godot.Node n) => n == tree.CurrentScene || UnityRuntime.AdditiveRoots.Contains(n);
+            while (!IsSceneRoot(top) && top.GetParent() != null && top.GetParent() != tree.Root && !IsSceneRoot(top.GetParent()) && GameObject.IsGameObjectNode(top.GetParent())) top = top.GetParent();
+            // The object is the root of an additively loaded scene: it stays where it is, but the scene no longer owns it, so unloading
+            // the scene keeps it.
+            if (UnityRuntime.AdditiveRoots.Remove(top)) return;
             if (top.GetParent() == tree.Root) return;
-            Godot.Callable.From(() =>
-            {
-                if (Godot.GodotObject.IsInstanceValid(top) && top.GetParent() != null && top.GetParent() != tree.Root) top.Reparent(tree.Root);
-            }).CallDeferred();
+            // Any other object is only marked: it stays below its scene (names, order and the objects around it unchanged, no
+            // re-entering the tree) and is moved below the tree root when its scene goes away (UnityRuntime.RescuePersistent).
+            top.SetMeta("unity_persistent", true);
+            // Below the main scene (the one a scene change replaces) the object moves right away, as it always did.
+            var scene = top.GetParent();
+            if (scene == tree.CurrentScene)
+                Godot.Callable.From(() => { if (Godot.GodotObject.IsInstanceValid(top) && top.GetParent() == scene) UnityRuntime.RescueOne(top); }).CallDeferred();
         }
 
         // Instantiate: a prefab asset (imported .prefab scene) or a clone of an object in the scene.
@@ -164,6 +173,9 @@ namespace UnityEngine
             return null;
         }
 
+        // Set while an object is taken out of the tree only to be put back elsewhere (SetParent, DontDestroyOnLoad): it is not destroyed.
+        internal static int moving;
+
         public static GameObject FromNode(Godot.Node node)
         {
             if (node == null || !(node is Godot.Node3D || node is Godot.Node2D || node is Godot.Control || node is Godot.CanvasLayer)) return null;
@@ -171,7 +183,7 @@ namespace UnityEngine
             {
                 go = new GameObject(node);
                 registry[node] = go;
-                node.TreeExited += () => { go.destroyed = true; registry.Remove(node); foreach (var c in go.components.ToArray()) if (c is MonoBehaviour mb) UnityRuntime.UnregisterBehaviour(mb); };
+                node.TreeExited += () => { if (moving > 0) return; go.destroyed = true; registry.Remove(node); foreach (var c in go.components.ToArray()) if (c is MonoBehaviour mb) UnityRuntime.UnregisterBehaviour(mb); };
             }
             return go;
         }

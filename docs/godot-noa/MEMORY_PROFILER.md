@@ -1,38 +1,38 @@
 # Memory Profiler
 
-Zeigt, wie viel Speicher ein laufendes Spiel belegt, nach Typ und nach Ressource (Texturen, Meshes, Audio, Skript-Ressourcen, Nodes), und vergleicht zwei Messungen miteinander, um Lecks zu finden. Entspricht dem Memory Profiler aus Unity (Snapshots und Vergleich), mit Godots Begriffen.
+Shows how much memory a running game uses, by type and by resource (textures, meshes, audio, script resources, nodes), and compares two measurements to find leaks (snapshots and comparison).
 
-## Bestehende Werkzeuge in Godot
+## Existing tools in Godot
 
-- **Video RAM** (Debugger): Texturen und Meshes mit GPU-Größe, aber ohne Vergleich und ohne Hauptspeicher.
-- **Monitors**: Zahlen über die Zeit (Speicher, Objekte, Nodes, Video-RAM), ohne Aufschlüsselung.
-- **ObjectDB Profiler**: Snapshots mit Vergleich, aber nur nach Objektklasse und Anzahl, ohne Bytes.
+- **Video RAM** (debugger): textures and meshes with their GPU size, but no comparison and no main memory.
+- **Monitors**: numbers over time (memory, objects, nodes, video RAM), without a breakdown.
+- **ObjectDB Profiler**: snapshots with comparison, but only by object class and count, without bytes.
 
-Der Memory Profiler verbindet die drei: Bytes im Hauptspeicher und auf der GPU, aufgeschlüsselt nach Ressource, mit Vergleich.
+The Memory Profiler combines the three: bytes in main memory and on the GPU, broken down by resource, with a comparison.
 
-## Benutzen
+## Use
 
-1. Das Spiel aus dem Editor starten, im Debugger den Tab **Memory** öffnen.
-2. **Take Snapshot** drücken. Jeder Snapshot bekommt einen Namen mit Uhrzeit.
-3. Später (zum Beispiel nach einem Levelwechsel) einen zweiten Snapshot machen. Der neue wird automatisch mit dem davor verglichen (**Compare with** ändert das), die größten Zuwächse stehen oben.
-4. Drei Ansichten:
-   - **Summary**: Gesamtzahlen (Speicher, Spitze, GPU, Objekte, Nodes, Nodes ohne Baum) mit Änderung, dazu eine Schätzung, wie viel Speicher keiner Ressource gehört.
-   - **By Type**: Ressourcen, Nodes im Baum, Nodes ohne Baum und GPU-Speicher ohne Ressource, je nach Typ mit Anzahl, Hauptspeicher, GPU, Summe und Änderung.
-   - **Resources**: einzelne Ressourcen (Pfad oder "built-in" mit Typ), filterbar, mit Status Neu/Entfernt/Gewachsen/Geschrumpft. "Only changes" blendet Unverändertes aus.
+1. Run the game from the editor and open the **Memory** tab in the debugger.
+2. Press **Take Snapshot**. Each snapshot is named with its time.
+3. Later (for example after a level change) take a second snapshot. The new one is compared with the previous one automatically (**Compare with** changes that); the biggest increases are listed first.
+4. Three views:
+   - **Summary**: totals (memory, peak, GPU, objects, nodes, nodes outside the tree) with their change, and an estimate of how much memory belongs to no resource.
+   - **By Type**: resources, nodes in the tree, nodes outside the tree and GPU memory without a resource, per type with count, main memory, GPU, sum and change.
+   - **Resources**: single resources (path, or "built-in" with the type), filterable, with the status New/Removed/Grown/Shrunk. "Only changes" hides what is unchanged.
 
-**Nodes ohne Baum** (Orphan Nodes) sind erzeugte, aber nie eingefügte oder aus dem Baum entfernte, nicht freigegebene Nodes: das häufigste Leck.
+**Nodes outside the tree** (orphan nodes) are nodes that were created but never added, or removed from the tree and not freed: the most common leak.
 
-## Wie gemessen wird
+## How it measures
 
-- Hauptspeicher je Ressource ist eine **Schätzung**: Bild-Daten, Packed-Arrays und Strings in gespeicherten Eigenschaften, Animationen nach Anzahl der Schlüssel. Ressourcen mit weniger als 1 KiB werden je Typ zusammengefasst.
-- GPU-Speicher je Ressource kommt vom Rendering Server (Texturen und Meshes), zugeordnet über die RID der Ressource. Was keiner Ressource zugeordnet werden kann, erscheint als "GPU memory without a resource".
-- Skript-Ressourcen tragen den Skriptnamen im Typ, zum Beispiel `Resource ("level.gd".Blob)`.
-- **Memory in use** ist der Zähler der Engine (`OS.get_static_memory_usage()`), nur in Debug-Builds befüllt.
-- Ein Snapshot geht über alle Objekte und dauert in sehr großen Spielen einen Moment.
+- Main memory per resource is an **estimate**: image data, packed arrays and strings in stored properties, animations by key count. Resources under 1 KiB are grouped per type.
+- GPU memory per resource comes from the rendering server (textures and meshes), matched by the resource's RID. What cannot be matched appears as "GPU memory without a resource".
+- Script resources carry the script name in the type, for example `Resource ("level.gd".Blob)`.
+- **Memory in use** is the engine's counter (`OS.get_static_memory_usage()`), filled only in debug builds.
+- A snapshot walks all objects and takes a moment in very large games.
 
-## Aus einem Skript
+## From a script
 
-Nur in Editor und Debug-Builds (in Release-Vorlagen gibt es die Klasse nicht, vorher `OS.is_debug_build()` prüfen):
+Only in the editor and debug builds (release templates do not have the class; check `OS.is_debug_build()` first):
 
 ```gdscript
 var before := MemoryProfiler.take_snapshot()
@@ -40,22 +40,22 @@ load_level()
 unload_level()
 var changes := MemoryProfiler.compare_snapshots(before, MemoryProfiler.take_snapshot())
 for entry in changes.slice(0, 5):
-    print(entry.change, " ", entry.name, " ", entry.delta, " Bytes")
+    print(entry.change, " ", entry.name, " ", entry.delta, " bytes")
 ```
 
-Praktisch für automatische Tests ("nach dem Levelwechsel bleibt nichts zurück"). Details in der Klassenreferenz (`MemoryProfiler`).
+Handy for automatic tests ("nothing is left behind after the level change"). Details are in the class reference (`MemoryProfiler`).
 
-## Nicht im Export
+## Not in exports
 
-Das Modul `memory_profiler` wird nur für Editor und Debug-Vorlagen gebaut. Release-Vorlagen enthalten weder die Klasse noch den Tab.
+The `memory_profiler` module is built only for the editor and debug templates. Release templates contain neither the class nor the tab.
 
-## Änderung am Kern
+## Change in the core
 
-`texture_debug_usage` (RenderingDevice- und GLES3-Speicher) trug die RID der Textur nicht ein, obwohl das Feld existiert; jetzt schon. Das ist nötig, um GPU-Speicher einer Ressource zuzuordnen, und ändert für Video RAM nichts.
+`texture_debug_usage` (RenderingDevice and GLES3 memory) did not record the texture's RID although the field exists; now it does. This is needed to match GPU memory to a resource and changes nothing for Video RAM.
 
-## Grenzen
+## Limits
 
-- Schätzung, kein Abbild des Heaps: Skripte, Nodes, Caches und Engine-Daten stehen unter "gehört keiner Ressource".
-- Nodes haben nur Anzahlen, keine Bytes.
-- Aufschlüsselung nach Auslöser (wer hält die Ressource?) fehlt noch; dafür ist der ObjectDB Profiler (Referenzen) da.
-- Nicht auf echter GPU und nicht mit Compatibility-Renderer geprüft.
+- An estimate, not an image of the heap: scripts, nodes, caches and engine data appear under "belongs to no resource".
+- Nodes have counts only, no bytes.
+- A breakdown by holder (who keeps the resource?) is missing; the ObjectDB Profiler (references) is for that.
+- Not checked on a real GPU or with the Compatibility renderer.

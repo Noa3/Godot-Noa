@@ -1,6 +1,6 @@
 # Stylised (anime) look: what the engine has, what is missing
 
-Question (Noa, 2026-12-26): what is missing in Godot-Noa to reach and show the visual quality of stylised anime
+Question (Noa, 2026-12-26): what is missing in GodotN to reach and show the visual quality of stylised anime
 games (the genre of Zenless Zone Zero or Genshin Impact)?
 
 Scope: the **technique** is the subject, not any game's content. Sources are public: developer talks and papers on
@@ -66,7 +66,7 @@ package, so existing projects and builds without the package do not change at al
 Everything above that is a shader or a GDScript (toon material, outline hull, face shadow, matcaps, eyes through
 hair, step animator, sky, water, grass, effect presets) can be written by the game developer with what the engine
 already has (custom `light()`, stencil modes, depth texture, instance uniforms, `SpringBoneSimulator3D`,
-`AnimationMixer.advance()`). It is **not** built into Godot-Noa and there is no Toon Kit package. Only what a
+`AnimationMixer.advance()`). It is **not** built into GodotN and there is no Toon Kit package. Only what a
 developer cannot do without changing the engine is built.
 
 Engine items, in order:

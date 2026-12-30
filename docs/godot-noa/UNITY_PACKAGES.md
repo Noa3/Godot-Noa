@@ -1,116 +1,109 @@
-# Offizielle Unity-Pakete und was Godot-Noa dafür hat
+# Official Unity packages and what GodotN has for them
 
-Grundlage: die öffentlichen Paketlisten des Unity-Handbuchs ("Released packages" und "Core packages", Unity 6.6, Stand der
-Seiten 2026-11) plus ein paar bekannte Pakete, die dort nicht stehen (Burst, Mathematics, Netcode for GameObjects, TextMeshPro;
-diese aus Kenntnis, nicht aus der Liste). Alles ist nach dokumentiertem Verhalten nachgebaut, **kein Unity-Paketcode**, keine
-Unity-Assets, kein kopierter Doku-Text. Zweck: Wer ein Unity-Projekt importiert, soll für jedes benutzte Paket ein Gegenstück
-finden, und der Import kann `Packages/manifest.json` lesen und die Namen unten zuordnen (`com.unity.*` → Gegenstück).
+Basis: the public package lists of the Unity manual ("Released packages" and "Core packages", Unity 6.6, state of the pages 2026-11) plus a few well-known packages that are not listed there (Burst, Mathematics, Netcode for GameObjects, TextMeshPro; these from knowledge, not from the list). Everything is rebuilt from documented behaviour, **no Unity package code**, no Unity assets, no copied documentation text. Purpose: whoever imports a Unity project should find a counterpart for each package used, and the import can read `Packages/manifest.json` and map the names below (`com.unity.*` → counterpart).
 
-Legende: ✅ vorhanden (eingebaut, Modul oder Katalog-Paket), 🟡 teilweise oder in Arbeit, ❌ fehlt, 🚫 bewusst nicht
-(Dienst von Unity, passt nicht zur Engine oder lohnt nicht). "Paket" = Eintrag im Paketmanager (optional, aus dem Katalog).
+Legend: ✅ available (built in, module or catalogue package), 🟡 partial or in progress, ❌ missing, 🚫 deliberately not (a Unity service, does not fit the engine or not worth it). "Package" = an entry in the package manager (optional, from the catalogue).
 
-## Grafik und Aussehen
+## Graphics and look
 
-| Unity-Paket | Gegenstück | Stand |
+| Unity package | Counterpart | State |
 |---|---|---|
-| Universal / High Definition Render Pipeline, SRP Core | Renderer Forward+/Mobile/Compatibility; kein Pipeline-Austausch | 🚫 1:1. Der Import übersetzt Materialien und Einstellungen, nicht die Pipeline |
-| Shader Graph | VisualShader (+ Graph-Editor-Ausbau) | 🟡 Import von Shader-Graph-Dateien fehlt |
+| Universal / High Definition Render Pipeline, SRP Core | renderers Forward+/Mobile/Compatibility; no pipeline swapping | 🚫 1:1. The import translates materials and settings, not the pipeline |
+| Shader Graph | VisualShader (+ graph editor extensions) | 🟡 import of Shader Graph files missing |
 | Visual Effect Graph | `particle_system`, `particle_effects`, `UNITY_PARTICLES*.md`, `VFX_GRAPH_STUDIE.md` | 🟡 |
-| Post Processing (v2) | Modul `post_process` (Volumes, Profile) | ✅ |
-| Cinemachine | Modul `virtual_camera` (3D); 2D folgt im 2D-Thread | ✅ 3D |
-| Timeline | Modul `timeline` | ✅ |
-| Unity Denoising | Lightmapper-Denoiser (eingebaut) | ✅ |
-| Terrain Tools | Terrain-Modul (BBTerrain), Gelände-Thread | 🟡 |
-| ProBuilder | Paket Level Kit | ✅ |
-| Splines | Paket Spline Kit | ✅ |
-| Alembic | – | ❌ klein, wenig Bedarf |
-| FBX Exporter | FBX-Import ja, Export nein | ❌ klein |
-| Recorder | Movie Maker Modus (eingebaut) | ✅ |
-| Decals (URP/HDRP) | Paket Decal Kit | ✅ |
+| Post Processing (v2) | module `post_process` (volumes, profiles) | ✅ |
+| Cinemachine | module `virtual_camera` (3D); 2D follows | ✅ 3D |
+| Timeline | module `timeline` | ✅ |
+| Unity Denoising | lightmapper denoiser (built in) | ✅ |
+| Terrain Tools | terrain module (BBTerrain) | 🟡 |
+| ProBuilder | package Level Kit | ✅ |
+| Splines | package Spline Kit | ✅ |
+| Alembic | – | ❌ small, little demand |
+| FBX Exporter | FBX import yes, export no | ❌ small |
+| Recorder | Movie Maker mode (built in) | ✅ |
+| Decals (URP/HDRP) | package Decal Kit | ✅ |
 
 ## 2D
 
-| Unity-Paket | Gegenstück | Stand |
+| Unity package | Counterpart | State |
 |---|---|---|
-| 2D Sprite, 2D Tilemap Editor | Sprite2D, TileMap (eingebaut) | ✅ |
-| 2D Animation (Skinning, Bones) | Skeleton2D, Polygon2D (eingebaut); Editor-Ausbau im 2D-Thread | 🟡 |
-| 2D SpriteShape | Kurvenformen im 2D-Thread | 🟡 |
-| 2D Tilemap Extras (Rule Tiles) | Tile-Regeln im 2D-Thread | 🟡 |
-| 2D Pixel Perfect | Pixel-Snap im Viewport vorhanden, eigene Kamerakomponente fehlt | ❌ klein, viel genutzt |
-| 2D PSD Importer, 2D Aseprite Importer | – | ❌ Importer als Paket, 2D-Thread abstimmen |
+| 2D Sprite, 2D Tilemap Editor | Sprite2D, TileMap (built in) | ✅ |
+| 2D Animation (skinning, bones) | Skeleton2D, Polygon2D (built in); editor extensions in progress | 🟡 |
+| 2D SpriteShape | curve shapes in progress | 🟡 |
+| 2D Tilemap Extras (Rule Tiles) | tile rules in progress | 🟡 |
+| 2D Pixel Perfect | pixel snap in the viewport exists, a dedicated camera component is missing | ❌ small, widely used |
+| 2D PSD Importer, 2D Aseprite Importer | – | ❌ importer as a package |
 | 2D Tooling | – | 🚫 |
 
-## UI, Eingabe, Text
+## UI, input, text
 
-| Unity-Paket | Gegenstück | Stand |
+| Unity package | Counterpart | State |
 |---|---|---|
-| uGUI, TextMeshPro | Control-Nodes, RichTextLabel | ✅ (Import der Zuordnung: Import-Thread) |
-| UI Toolkit | UI Builder (eigener Thread) | 🟡 in Arbeit |
-| Input System | Modul `input_system`; Import der Input-Manager-Achsen (PR 262) | ✅ |
-| Localization | Übersetzungs-Server (eingebaut); Import der String Tables fehlt | 🟡 |
+| uGUI, TextMeshPro | Control nodes, RichTextLabel | ✅ (import mapping handled by the Unity import) |
+| UI Toolkit | UI Builder | 🟡 in progress |
+| Input System | module `input_system`; import of the Input Manager axes | ✅ |
+| Localization | translation server (built in); import of string tables missing | 🟡 |
 
-## Gameplay und KI
+## Gameplay and AI
 
-| Unity-Paket | Gegenstück | Stand |
+| Unity package | Counterpart | State |
 |---|---|---|
-| AI Navigation | Navigation + `NavigationMover3D` | ✅ |
-| Animation Rigging | `ik_posing`, Skeleton-IK | 🟡 |
-| Character Controller | CharacterBody2D/3D (eingebaut) | ✅ |
-| Behavior (Verhaltensbäume) | `goap`, `graph_script`; kein Verhaltensbaum-Editor | 🚫 vorerst nicht (Entscheidung von Noa) |
-| ML Agents, Sentis (Inference) | – | 🚫 eingebaut; später als GDExtension-Paket möglich |
-| Visual Scripting | `graph_script` / VISUAL_SCRIPT.md | ✅ |
-| Entities, Collections, Burst, Mathematics, Unity Physics, Entities Graphics | `packed_math`, `@native`-Funktionen, Jolt; **kein ECS-Umbau** (Entscheidung von Noa: Systeme der Nutzer werden nicht umgewandelt) | 🚫 / 🟡 |
+| AI Navigation | navigation + `NavigationMover3D` | ✅ |
+| Animation Rigging | `ik_posing`, skeleton IK | 🟡 |
+| Character Controller | CharacterBody2D/3D (built in) | ✅ |
+| Behavior (behaviour trees) | `goap`, `graph_script`; no behaviour tree editor | 🚫 not for now |
+| ML Agents, Sentis (inference) | – | 🚫 built in; possible later as a GDExtension package |
+| Visual Scripting | `graph_script` / `VISUAL_SCRIPT.md` | ✅ |
+| Entities, Collections, Burst, Mathematics, Unity Physics, Entities Graphics | `packed_math`, `@native` functions, Jolt; **no ECS conversion** (users' systems are not converted) | 🚫 / 🟡 |
 
-## Netzwerk, Server
+## Networking, server
 
-| Unity-Paket | Gegenstück | Stand |
+| Unity package | Counterpart | State |
 |---|---|---|
-| Netcode for GameObjects, Unity Transport, Multiplayer Tools | Modul `netcode`, ENet/WebSocket/WebRTC | ✅ |
+| Netcode for GameObjects, Unity Transport, Multiplayer Tools | module `netcode`, ENet/WebSocket/WebRTC | ✅ |
 | Netcode for Entities | – | 🚫 (ECS) |
-| Dedicated Server | `server_runtime`, Server-Export | ✅ |
-| Multiplayer Play Mode | mehrere Instanzen (eingebaut) | ✅ |
-| Multiplayer Services, Vivox, Friends, Leaderboards, Authentication, Player Accounts, Cloud Save, Economy, Analytics, Remote Config, Moderation, User Reporting, Push Notifications, Cloud Build, CCD, Cloud Diagnostics, Ads Mediation, Advertisement | Dienste von Unity, die es nur mit Unitys Servern gibt | 🚫. Gegenstücke, wo sinnvoll: Steam/Discord/Xbox-Pakete (Freunde, Bestenlisten), Modul `savegame` (lokale Spielstände) |
+| Dedicated Server | `server_runtime`, server export | ✅ |
+| Multiplayer Play Mode | several instances (built in) | ✅ |
+| Multiplayer Services, Vivox, Friends, Leaderboards, Authentication, Player Accounts, Cloud Save, Economy, Analytics, Remote Config, Moderation, User Reporting, Push Notifications, Cloud Build, CCD, Cloud Diagnostics, Ads Mediation, Advertisement | Unity services that exist only with Unity's servers | 🚫. Counterparts where sensible: Steam/Discord/Xbox packages (friends, leaderboards), module `savegame` (local save games) |
 
-## Plattformen und XR
+## Platforms and XR
 
-| Unity-Paket | Gegenstück | Stand |
+| Unity package | Counterpart | State |
 |---|---|---|
-| Steamworks API | Paket Steam (GodotSteam) + Steam-Exportprofil | ✅ |
-| Microsoft GDK (+Tools, Intelligent Delivery) | Paket Xbox | 🟡 |
-| OpenXR, XR Plugin Management, Oculus XR, Meta OpenXR, Android XR, XR Hands, XR Composition Layers | OpenXR (eingebaut), `mobile_vr`, `webxr` | ✅ |
-| visionOS, PolySpatial | Modul `visionos_xr` | 🟡 |
-| ARKit, ARCore, AR Foundation | – | ❌ Paket (große Arbeit) |
-| XR Interaction Toolkit | – | ❌ Paket (Greifen, Teleport, UI im Raum) |
-| In-App Purchasing, Mobile Notifications | – | ❌ Pakete je Store (Android/iOS-Plugins) |
-| Adaptive Performance | eigener Thread | 🟡 in Arbeit |
-| Android Logcat, Device Simulator Devices | – | ❌ klein |
-| Addressables (+ Android), Scriptable Build Pipeline, Asset Manager | `content_packs` (nachladbare Inhalte), PCK | 🟡 |
-| Web Stripping Tool | Slim Export (Web) | ✅ |
+| Steamworks API | package Steam (GodotSteam) + Steam export profile | ✅ |
+| Microsoft GDK (+Tools, Intelligent Delivery) | package Xbox | 🟡 |
+| OpenXR, XR Plugin Management, Oculus XR, Meta OpenXR, Android XR, XR Hands, XR Composition Layers | OpenXR (built in), `mobile_vr`, `webxr` | ✅ |
+| visionOS, PolySpatial | module `visionos_xr` | 🟡 |
+| ARKit, ARCore, AR Foundation | – | ❌ package (large work) |
+| XR Interaction Toolkit | – | ❌ package (grabbing, teleport, UI in space) |
+| In-App Purchasing, Mobile Notifications | – | ❌ packages per store (Android/iOS plugins) |
+| Adaptive Performance | – | 🟡 in progress |
+| Android Logcat, Device Simulator Devices | – | ❌ small |
+| Addressables (+ Android), Scriptable Build Pipeline, Asset Manager | `content_packs` (downloadable content), PCK | 🟡 |
+| Web Stripping Tool | slim export (web) | ✅ |
 | Platform Toolkit | – | 🚫 |
-| Sysroot-/Toolchain-Pakete | – | 🚫 |
+| Sysroot/toolchain packages | – | 🚫 |
 
-## Werkzeuge
+## Tools
 
-| Unity-Paket | Gegenstück | Stand |
+| Unity package | Counterpart | State |
 |---|---|---|
-| Unity Version Control (collab-proxy) | Paket Git Support | ✅ |
-| JetBrains Rider, Visual Studio Editor | Externe Editoren (eingebaut) | ✅ |
+| Unity Version Control (collab-proxy) | package Git Support | ✅ |
+| JetBrains Rider, Visual Studio Editor | external editors (built in) | ✅ |
 | Editor Coroutines | `await` | ✅ |
-| Memory Profiler, Frame Debugger | Memory Profiler (PR), Frame Debugger (PR) | 🟡 |
-| Profile Analyzer, Profiling Core API | – | ❌ klein |
-| Project Auditor (Rules) | Modul `project_checker` | ✅ |
-| Test Framework (+ Performance, UI Test, Code Coverage) | – (nur eigene Skripte) | ❌ Paket, nützlich für Teams |
+| Memory Profiler, Frame Debugger | Memory Profiler, Frame Debugger | 🟡 |
+| Profile Analyzer, Profiling Core API | – | ❌ small |
+| Project Auditor (rules) | module `project_checker` | ✅ |
+| Test Framework (+ Performance, UI Test, Code Coverage) | – (own scripts only) | ❌ package, useful for teams |
 | External Dependency Manager, SharpZipLib, Services Tooling, Deployment, Cloud Services Apis | – | 🚫 |
 | Tutorial Framework / Authoring Tools | – | 🚫 |
-| Occlusion Culling, Portale | eigener Thread | 🟡 in Arbeit |
+| Occlusion Culling, portals | – | 🟡 in progress |
 
-## Was der Import damit macht
+## What the import does with this
 
-1. `Packages/manifest.json` (und `packages-lock.json`) lesen; jede `com.unity.*`-Zeile gegen diese Tabelle prüfen.
-2. Mit Gegenstück ✅/🟡: im Bericht nennen, was zugeordnet wurde, und anbieten, das passende Paket aus dem Katalog zu laden
-   (eine Frage, siehe PACKAGES.md "Projekt im Team"). Sammelpaket pro Gruppe ist möglich.
-3. 🚫/❌: klar auflisten ("nicht übernommen: Unity Analytics, weil es Unitys Dienst ist"), ohne den Import zu stoppen.
-4. Unbekannte Pakete (Drittanbieter): nur nennen.
+1. Read `Packages/manifest.json` (and `packages-lock.json`); check every `com.unity.*` line against this table.
+2. With a counterpart ✅/🟡: name in the report what was mapped and offer to load the matching package from the catalogue (one question, see `PACKAGES.md`, "Project in a team"). One bundle per group is possible.
+3. 🚫/❌: list clearly ("not taken over: Unity Analytics, because it is a Unity service"), without stopping the import.
+4. Unknown packages (third party): only name them.
 
-Die Zuordnung steht als Daten in `misc/noa/unity_package_map.json` (id → Gegenstück, Stand, Hinweis, bei Katalog-Paketen `catalog_id` = Id des Eintrags im Erweiterungskatalog), damit der Import sie ohne Code
-liest und Lücken, die geschlossen werden, nur dort geändert werden müssen.
+The mapping is stored as data in `misc/noa/unity_package_map.json` (id → counterpart, state, note; for catalogue packages `catalog_id` = id of the entry in the extension catalogue), so the import reads it without code and gaps that get closed need to be changed only there.

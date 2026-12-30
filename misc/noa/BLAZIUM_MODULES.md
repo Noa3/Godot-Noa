@@ -1,40 +1,34 @@
-# Blazium-Module: Bewertung für Godot-Noa
+# Blazium modules: assessment for GodotN
 
-Stand: 2026-12-25, Quelle: Branch `blazium_4.8` (MIT, Godot 4.8). Größe = Quelltext des Moduls
-ohne Fremdcode (Schätzung). "Aufwand" = Pflege bei Godot-Updates. Die Einstufungen beruhen auf
-Modulbeschreibung, Abhängigkeiten und Build-Dateien; Lizenzen von Fremdcode und SDKs sind vor
-einer Übernahme einzeln zu prüfen.
+Status: 2026-12-25, source: branch `blazium_4.8` (MIT, Godot 4.8). Size = module source without third-party code (estimate). "Effort" = upkeep on Godot updates. The ratings are based on module descriptions, dependencies and build files; licences of third-party code and SDKs must be checked individually before taking a module over.
 
-## Schon übernommen
-dotenv, dotini, dotcsv, yaml, jwttool, autowork, httpserver, remote_control, goap, justamcp,
-assettags, semanticsearch (PR 8, 32). Als eigene PRs offen (je ein Modul, ohne SDK und Konto):
-sqlite3, tiled_importer, json_module, clickertools (BigNum), socketio, rcon, dragonbones,
-trenchbroom, navimesh_export.
+## Already taken over
+dotenv, dotini, dotcsv, yaml, jwttool, autowork, httpserver, remote_control, goap, justamcp, assettags, semanticsearch. Open as separate PRs (one module each, without SDK and account): sqlite3, tiled_importer, json_module, clickertools (BigNum), socketio, rcon, dragonbones, trenchbroom, navimesh_export.
 
-## Als optionale Erweiterung empfohlen (proprietäres SDK oder Online-Dienst)
+## Recommended as an optional extension (proprietary SDK or online service)
 
-| Modul | Nutzen | SDK / Dienst | Größe | Aufwand | Empfehlung |
+| Module | Use | SDK / service | Size | Effort | Recommendation |
 |---|---|---|---|---|---|
-| steam | Steamworks: Tickets, Erfolge, Workshop | Steamworks-SDK (Valve-Bedingungen, nicht im Repo erlaubt) | 615 KB | hoch | Erweiterung, SDK holt der Entwickler |
-| discord_module | Rich Presence, OAuth, Einladungen | Discord Social SDK (proprietär) | 248 KB | mittel | Erweiterung |
-| socialexports | Discord Embedded App | Discord-Dienst | 113 KB | niedrig | Erweiterung, zusammen mit discord |
-| xbox_module | Xbox auf PC | Microsoft GDK (proprietär, nur Windows) | 868 KB | hoch | Erweiterung |
-| portals | Web-Portale (CrazyGames, Poki, Newgrounds, Meta ...) | deren Web-SDKs und Konten | 102 KB | mittel | Erweiterung, nur Web-Export |
-| blazium_games, town_sdk, warcry | Blazium-Multiplayer-Dienste, Voice | Blazium-Server nötig | 95-275 KB | hoch | nicht übernehmen |
-| anticheat | Anti-Cheat-Runtime | lädt Closed-Source-Runtimes | 127 KB | hoch | nicht übernehmen |
-| crash_reporter, analytics, coldstorage | Absturzberichte, Telemetrie, Cold Storage | Blazium-Backend bzw. eigener Server | 176-457 KB | mittel | später, nur mit eigenem Server |
-| twitchapi, kickapi, obsclient, crowdcontrol, ircclient | Streaming-Integration | kein SDK, aber Konten/Tokens des Entwicklers | 123-490 KB | niedrig | Erweiterung, gebündelt als "Streaming" |
+| steam | Steamworks: tickets, achievements, workshop | Steamworks SDK (Valve terms, not allowed in the repo) | 615 KB | high | Extension; the developer gets the SDK |
+| discord_module | Rich presence, OAuth, invitations | Discord Social SDK (proprietary) | 248 KB | medium | Extension |
+| socialexports | Discord embedded app | Discord service | 113 KB | low | Extension, together with discord |
+| xbox_module | Xbox on PC | Microsoft GDK (proprietary, Windows only) | 868 KB | high | Extension |
+| portals | Web portals (CrazyGames, Poki, Newgrounds, Meta ...) | their web SDKs and accounts | 102 KB | medium | Extension, web export only |
+| blazium_games, town_sdk, warcry | Blazium multiplayer services, voice | Blazium server needed | 95-275 KB | high | Do not take over |
+| anticheat | Anti-cheat runtime | loads closed-source runtimes | 127 KB | high | Do not take over |
+| crash_reporter, analytics, coldstorage | Crash reports, telemetry, cold storage | Blazium backend or own server | 176-457 KB | medium | Later, only with an own server |
+| twitchapi, kickapi, obsclient, crowdcontrol, ircclient | Streaming integration | no SDK, but the developer's accounts/tokens | 123-490 KB | low | Extension, bundled as "Streaming" |
 
-## Ohne SDK, aber groß oder mit offener Frage
+## Without SDK, but large or with an open question
 
-| Modul | Nutzen | Lizenz / Fremdcode | Größe | Aufwand | Empfehlung |
+| Module | Use | Licence / third-party code | Size | Effort | Recommendation |
 |---|---|---|---|---|---|
-| gif | GIF laden/speichern, Aufnahme | cgif (MIT) | 187 KB | mittel (braucht Image-Hooks im Core) | als Nächstes, mit kleinem Core-Patch |
-| multiuser_editor | Gemeinsames Bearbeiten im Editor | nutzt ENet (in Godot) | 711 KB | hoch (Editor-Eingriffe) | später |
-| enet_server, games_enet_webrtc | ENet-Server, ENet über WebRTC | ENet (in Godot) | 130 KB | mittel | später, für Dedicated Server |
-| luau_module | Luau-Skriptsprache | Luau (MIT), sehr großer Fremdcode | 696 KB | hoch | nicht jetzt |
-| llama_cpp, sherpa_onnx, ai_context, ai_controller, justaacp | Lokale KI, Sprache, Agenten im Spiel/Editor | llama.cpp (MIT), sherpa-onnx (Apache-2.0), Modelle nötig | 115-260 KB + riesiger Fremdcode | hoch | später, einzeln und abschaltbar; passt nicht zu "klein bleiben" |
-| openssl_tls | OpenSSL statt mbedTLS | OpenSSL (Apache-2.0) | 98 KB | hoch | nicht übernehmen |
-| obfuscation | Blazium-Kennzeichnung (Identität, Marken) | Blazium-spezifisch | 388 KB | - | nicht übernehmen (Noas Build-Schutz ist eigener Weg) |
-| dddbrowser | Luau-Browser/Debug | braucht luau_module | 253 KB | mittel | nicht jetzt |
-| inter_dvd, livewallpaper, screensaver, device_autorun | Windows-Spezialexporte (DVD, Wallpaper, Screensaver, Autorun) | keine | 33-588 KB | mittel | nur auf Wunsch |
+| gif | Load/save GIF, capture | cgif (MIT) | 187 KB | medium (needs image hooks in core) | Next, with a small core patch |
+| multiuser_editor | Shared editing in the editor | uses ENet (in Godot) | 711 KB | high (editor changes) | Later |
+| enet_server, games_enet_webrtc | ENet server, ENet over WebRTC | ENet (in Godot) | 130 KB | medium | Later, for dedicated servers |
+| luau_module | Luau scripting language | Luau (MIT), very large third-party code | 696 KB | high | Not now |
+| llama_cpp, sherpa_onnx, ai_context, ai_controller, justaacp | Local AI, speech, agents in game/editor | llama.cpp (MIT), sherpa-onnx (Apache-2.0), models needed | 115-260 KB + huge third-party code | high | Later, individually and switchable; does not fit "stay small" |
+| openssl_tls | OpenSSL instead of mbedTLS | OpenSSL (Apache-2.0) | 98 KB | high | Do not take over |
+| obfuscation | Blazium branding (identity, marks) | Blazium-specific | 388 KB | - | Do not take over (our build protection is a separate path) |
+| dddbrowser | Luau browser/debug | needs luau_module | 253 KB | medium | Not now |
+| inter_dvd, livewallpaper, screensaver, device_autorun | Special Windows exports (DVD, wallpaper, screensaver, autorun) | none | 33-588 KB | medium | Only on request |

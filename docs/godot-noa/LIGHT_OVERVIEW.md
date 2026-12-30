@@ -1,13 +1,13 @@
-# Licht-Übersicht
+# Light overview
 
-Projekt > Werkzeuge > Light Overview... öffnet ein Dock mit allen Lichtern (3D und 2D), Reflection Probes und Materialien mit eingeschaltetem Emission der geöffneten Szene.
+Project > Tools > Light Overview... opens a dock with all lights (3D and 2D), reflection probes and materials with emission enabled in the open scene.
 
-- Suche und Filter (Alle, Lights, Reflection Probes, Emissive Materials).
-- Sortieren: Klick auf einen Spaltenkopf (nochmal klicken kehrt um).
-- Spalten: On, Energy, Color, Shadows, Range. Was ein Objekt nicht hat (zum Beispiel Range bei Richtungslicht und 2D-Licht), bleibt leer.
-- Zelle ändern: Häkchen oder Zahl direkt in der Tabelle. Sind mehrere Zeilen gewählt und die geänderte gehört dazu, gilt die Änderung für alle.
-- Mehrfachbearbeitung: Zeilen wählen (Strg/Umschalt), unten Eigenschaft und Wert wählen, "Apply". Bei Energy und Range kann "Multiply" den Wert skalieren statt zu setzen.
-- Doppelklick wählt das Objekt im Inspector.
-- Jede Änderung ist ein Undo-Schritt für alle betroffenen Objekte.
+- Search and filter (All, Lights, Reflection Probes, Emissive Materials).
+- Sorting: click a column header (click again to reverse).
+- Columns: On, Energy, Color, Shadows, Range. What an object does not have (for example Range on directional and 2D lights) stays empty.
+- Editing a cell: tick the box or type the number directly in the table. If several rows are selected and the edited one is among them, the change applies to all.
+- Bulk edit: select rows (Ctrl/Shift), choose a property and value at the bottom and press "Apply". For Energy and Range, "Multiply" scales the value instead of setting it.
+- Double-click selects the object in the Inspector.
+- Every change is one undo step for all affected objects.
 
-Das Dock ist nur im Editor und kostet im Spiel nichts. Test: `godot --headless --editor --path tools/godot-noa/tests/light_overview` gibt `RESULT: PASS` aus.
+The dock exists only in the editor and costs nothing in games. Test: `godot --headless --editor --path tools/godot-noa/tests/light_overview` prints `RESULT: PASS`.

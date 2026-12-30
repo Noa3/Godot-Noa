@@ -1,12 +1,12 @@
-# Lautsprechertest
+# Speaker test
 
-Kleines Projekt zum Hören der Lautsprecher einer Anlage (Stereo, 3.1, 5.1, 7.1) und des Kopfhörer-Modus.
+A small project for listening to the speakers of a setup (stereo, 3.1, 5.1, 7.1) and to headphone mode.
 
 ```
 $GODOT --path tools/godot-noa/speaker_test
 ```
 
-- „Jeden Lautsprecher der Reihe nach“ spielt jeden Lautsprecher der gewählten Anlage mit einer eigenen Anzahl Pieptöne (vorne links 1, Mitte 2, vorne rechts 3, Seite rechts 4, hinten rechts 5, hinten links 6, Seite links 7) und schreibt den Namen auf den Bildschirm.
-- „Das Spiel mischt für“ stellt den Lautsprechermodus ein (`AudioServer.set_speaker_mode_override`). Bei Stereo-Ausgabe hört man bei 5.1 die Abmischung auf zwei Lautsprecher, bei 5.1-Ausgabe mit „Stereo“ spielen nur die vorderen.
-- „Kopfhörer-Modus“ schaltet die Laufzeit- und Dämpfungsunterschiede zwischen den Ohren ein (nur bei Stereo).
-- Die Töne kommen aus 3D-Quellen in Richtung des Lautsprechers; ein wenig kommt auch aus den Nachbarn (so arbeitet die Raumabbildung), der Subwoofer bekommt in Godot jeden 3D-Ton mit.
+- "Each speaker in turn" plays every speaker of the chosen setup with its own number of beeps (front left 1, centre 2, front right 3, side right 4, rear right 5, rear left 6, side left 7) and writes the name on the screen.
+- "The game mixes for" sets the speaker mode (`AudioServer.set_speaker_mode_override`). With stereo output, 5.1 lets you hear the downmix to two speakers; with 5.1 output and "Stereo", only the front speakers play.
+- "Headphone mode" turns on the delay and attenuation differences between the ears (stereo only).
+- The sounds come from 3D sources in the direction of the speaker; a little also comes from the neighbours (this is how spatialisation works), and the subwoofer receives every 3D sound in Godot.

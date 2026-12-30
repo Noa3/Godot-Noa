@@ -1451,6 +1451,41 @@ static bool _same_tree(const Node *p_a, const Node *p_b) {
 	return a == b;
 }
 
+// Says why an object of a prefab instance has no node (for the report: which file in the chain lacks what).
+String UnitySceneConverter::_explain_missing(int64_t p_id, int p_level) const {
+	if (p_level > 8) {
+		return "chain too deep";
+	}
+	const String file = path.get_file();
+	const String hex = "0x" + String::num_uint64(uint64_t(p_id), 16);
+	const UnityYAML::Document *d = _doc(p_id);
+	if (!d) {
+		int objects = 0;
+		for (const UnityYAML::Document &doc : docs) {
+			objects += doc.class_id == CLASS_GAMEOBJECT ? 1 : 0;
+		}
+		String out = "id " + hex + " is no document of " + file + " (" + itos(docs.size()) + " documents, " + itos(objects) + " objects, " + itos(instances.size()) + " nested instances)";
+		for (const KeyValue<int64_t, UnitySceneConverter *> &kv : instances) {
+			if (kv.value && kv.value != this) {
+				out += "; in " + kv.value->path.get_file() + " (instance 0x" + String::num_uint64(uint64_t(kv.key), 16) + ") as plain id: " + kv.value->_explain_missing(p_id, p_level + 1);
+				const int64_t mixed = p_id ^ kv.key;
+				out += "; xor instance id: " + kv.value->_explain_missing(mixed, p_level + 1);
+			}
+		}
+		return out;
+	}
+	if (!d->stripped) {
+		return "document of class " + itos(d->class_id) + " in " + file + " but no node was built for it";
+	}
+	const int64_t inst = _ref_id(d->data.get("m_PrefabInstance", Variant()));
+	const int64_t src = _ref_id(d->data.get("m_CorrespondingSourceObject", Variant()));
+	UnitySceneConverter *const *conv = instances.getptr(inst);
+	if (!conv || !*conv) {
+		return "placeholder in " + file + " points at an instance without a converter";
+	}
+	return "placeholder in " + file + " -> " + (*conv)->_explain_missing(src, p_level + 1);
+}
+
 bool UnitySceneConverter::_find_object(int64_t p_id, Node3D *&r_node, String &r_type, int64_t &r_component_id) const {
 	r_component_id = 0;
 	if (p_id == 0) {
@@ -1489,6 +1524,19 @@ bool UnitySceneConverter::_find_object(int64_t p_id, Node3D *&r_node, String &r_
 		for (const KeyValue<int64_t, UnitySceneConverter *> &kv : instances) {
 			if (kv.value && kv.value != this && kv.value->_find_object(p_id, r_node, r_type, r_component_id)) {
 				return true;
+			}
+		}
+		// An object of a prefab that is nested in a prefab this file is a variant of is named by the id of the object in the
+		// nested prefab combined (XOR) with the id of the nested prefab instance.
+		for (const KeyValue<int64_t, UnitySceneConverter *> &kv : instances) {
+			if (!kv.value || kv.value == this) {
+				continue;
+			}
+			const int64_t mixed = p_id ^ kv.key;
+			for (const int64_t candidate : { mixed, int64_t(mixed & 0x7FFFFFFFFFFFFFFFLL) }) {
+				if (candidate != 0 && candidate != p_id && kv.value->_find_object(candidate, r_node, r_type, r_component_id)) {
+					return true;
+				}
 			}
 		}
 	}
@@ -2595,6 +2643,9 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 				if (!instance_roots.has(inst_id)) {
 					reason = "the prefab instance was not created";
 				}
+			}
+			if (reason.begins_with("its object")) {
+				reason += "; " + _explain_missing(go_id);
 			}
 			UnityImportReport::count("warning:added component not built (" + reason + "): " + (d.type_name.is_empty() ? "class " + itos(d.class_id) : d.type_name) + " on an instance of " + prefab_name + " in " + path.get_file());
 			UnityImportReport::count("prefab instance:added component on an object that was not converted");

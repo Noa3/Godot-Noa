@@ -67,7 +67,7 @@ done
 echo "info start to first C# log line: $((($(date +%s%N) - START) / 1000000)) ms"
 sleep 4
 LOGS=$($DOCKER logs "$NAME" 2>&1)
-check "C# code runs in the container" "echo \"\$LOGS\" | grep -q 'TEST csharp running=true dedicated=true'"
+check "C# code runs in the container" "echo \"\$LOGS\" | grep -q 'TEST csharp running=true dedicated=True'"
 check "ServerRuntime is reachable from C#" "echo \"\$LOGS\" | grep -q 'TEST serverruntime=true'"
 check "environment setting reaches C# code" "echo \"\$LOGS\" | grep -q 'TEST max_players=9'"
 echo "info $(echo "$LOGS" | grep -E 'TEST (dotnet|culture)' | tr '\n' ' ')"

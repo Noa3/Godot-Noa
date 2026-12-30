@@ -39,11 +39,11 @@ The program is dynamically linked against the glibc of the computer that built t
 
     python3 tools/godot-noa/build_slim_template.py --editor <editor> --project <game> --server --container
 
-The build then runs in `ubuntu:22.04` (glibc 2.35; `--container-base` changes it, the source is copied into a Docker volume that later builds reuse) and the script prints which glibc the result needs. Such a template runs in the image and on every server with that glibc or newer. The other way is to set **Server Docker Base** to a newer distribution (`ubuntu:rolling`, `debian:testing-slim`; they need a `/bin/sh` with `date` and `stat` for the health check).
+The build then runs in `ubuntu:22.04` (glibc 2.35; `--container-base` changes it, the source is copied into a Docker volume that later builds reuse) and the script prints which glibc the result needs (tested in the cloud: the template built in `ubuntu:22.04` needs glibc 2.34, the same game exports and runs in the image with all 30 checks passing; the first build of the builder image and the engine takes about 8 minutes). The builder image installs SCons and `zstandard` with pip, so it needs network access the first time. Such a template runs in the image and on every server with that glibc or newer. The other way is to set **Server Docker Base** to a newer distribution (`ubuntu:rolling`, `debian:testing-slim`; they need a `/bin/sh` with `date` and `stat` for the health check).
 
 ## C# games
 
-The export of a C# game has a `data_*` folder with the .NET runtime (self-contained). The Dockerfile then uses `runtime-deps` (glibc, libstdc++, ICU; about 120 MB) and `DOTNET_EnableDiagnostics=0` for the read-only file system. **Not tested here** (no .NET template in the cloud). A smaller base without shell (`...-noble-chiseled`) works too, but the health check needs a shell: remove the `HEALTHCHECK` line then.
+The export of a C# game has a `data_*` folder with the .NET runtime (self-contained). The Dockerfile then uses `runtime-deps` (glibc, libstdc++, ICU; about 120 MB) and `DOTNET_EnableDiagnostics=0` for the read-only file system. Tested in the cloud with a small C# server project (mono server template, .NET 10, self-contained export): image 228 MB (export folder 114 MB), first C# log line after about 0.6 s, idle memory about 41 MB, health `healthy`, `docker stop` ends in 0 s with exit code 0 and the C# code sees the close request, runs as user 10001. The container uses invariant globalization (`Culture` is invariant) although ICU is present. If the C# build of the export fails, no Docker files are written and no image is built (an error says so). A smaller base without shell (`...-noble-chiseled`) works too, but the health check needs a shell: remove the `HEALTHCHECK` line then.
 
 ## Podman
 
@@ -68,6 +68,6 @@ Memory and CPU come from the program, not from the base, and are equal. The size
 
 ## Limits
 
-- Not run: Windows or macOS as the export computer (the executable bit of the program must survive the copy into the build context; Docker Desktop is expected to keep it), a real internet game with players, arm64 containers, C#, Podman.
+- Not run: Windows or macOS as the export computer (the executable bit of the program must survive the copy into the build context; Docker Desktop is expected to keep it), a real internet game with players, arm64 containers (an arm64 image builds on x86 and has the right architecture, but cannot be started there without qemu), Podman.
 - The image holds no TLS certificates or timezone data (BusyBox base). A game that calls HTTPS needs a base with them (`Server Docker Base`).
 - Players reach the server only if the UDP/TCP ports are open on the host and forwarded; the container does not do that.

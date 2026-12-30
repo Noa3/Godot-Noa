@@ -770,6 +770,16 @@ void DedicatedServerExportPlugin::_write_docker_files(const String &p_export_pat
 			da->list_dir_end();
 		}
 	}
+	const bool csharp_project = ProjectSettings::get_singleton()->has_setting("dotnet/project/assembly_name") && !String(GLOBAL_GET("dotnet/project/assembly_name")).strip_edges().is_empty();
+	if (csharp_project && !settings.csharp) {
+		// The C# export failed (the build of the project, for example): there is no .NET runtime next to the program.
+		notify(EditorExportPlatform::EXPORT_MESSAGE_ERROR, TTR("The project uses C#, but the export has no data_* folder with the .NET runtime (the C# build probably failed, see the messages above). No Docker files were written and no image was built."));
+		return;
+	}
+	if (p_build && platform->get_worst_message_type() == EditorExportPlatform::EXPORT_MESSAGE_ERROR) {
+		notify(EditorExportPlatform::EXPORT_MESSAGE_WARNING, TTR("The export has errors, so no image was built."));
+		p_build = false;
+	}
 	settings.base_image = String(preset->get(DOCKER_BASE_OPTION)).strip_edges();
 	if (settings.base_image.is_empty()) {
 		settings.base_image = DedicatedServerDocker::get_default_base(settings.csharp);

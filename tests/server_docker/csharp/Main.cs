@@ -7,8 +7,8 @@ public partial class Main : Node
 {
 	public override void _Ready()
 	{
-		GD.Print("TEST csharp running=true dedicated=", OS.HasFeature("dedicated_server"));
-		GD.Print("TEST dotnet=", Environment.Version, " os=", System.Runtime.InteropServices.RuntimeInformation.OSDescription);
+		GD.Print($"TEST csharp running=true dedicated={OS.HasFeature("dedicated_server")}");
+		GD.Print("TEST dotnet=", System.Environment.Version, " os=", System.Runtime.InteropServices.RuntimeInformation.OSDescription);
 		// Culture data: with ICU the comparison below is culture aware, with invariant globalization it is ordinal.
 		GD.Print("TEST culture=", CultureInfo.CurrentCulture.Name == "" ? "invariant" : CultureInfo.CurrentCulture.Name,
 			" icu=", string.Compare("a", "A", new CultureInfo("de-DE"), CompareOptions.IgnoreCase) == 0);

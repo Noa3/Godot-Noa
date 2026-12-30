@@ -30,14 +30,13 @@
 
 #include "dedicated_server_export_plugin.h"
 
-#include "dedicated_server_docker.h"
-
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_importer.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "editor/export/dedicated_server_docker.h"
 
 static const char *EXAMPLE_FILES_OPTION = "godot_noa/server_example_files";
 static const char *DOCKER_OPTION = "godot_noa/server_docker"; // 0 = off, 1 = write the files, 2 = also build the image

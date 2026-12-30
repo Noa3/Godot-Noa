@@ -196,8 +196,15 @@ DockTabContainer *EditorDockManager::get_dock_container(int p_slot) const {
 }
 
 EditorDock *EditorDockManager::get_dock_by_name(const String &p_name) const {
+	// Exact title first, so a third-party dock named like a legacy alias is not mixed up with the renamed built-in dock.
 	for (EditorDock *dock : all_docks) {
-		if (dock->get_display_title() == p_name || dock->get_display_title() == EditorDock::resolve_legacy_title(p_name)) {
+		if (dock->get_display_title() == p_name) {
+			return dock;
+		}
+	}
+	const String legacy_title = EditorDock::resolve_legacy_title(p_name);
+	for (EditorDock *dock : all_docks) {
+		if (dock->get_display_title() == legacy_title) {
 			return dock;
 		}
 	}

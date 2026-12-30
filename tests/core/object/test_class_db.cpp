@@ -35,6 +35,8 @@ TEST_FORCE_LINK(test_class_db)
 #include "core/config/engine.h"
 #include "core/core_constants.h"
 #include "core/object/class_db.h"
+#include "core/object/fork_classes.h"
+#include "core/object/script_language.h"
 
 namespace TestClassDB {
 
@@ -959,6 +961,56 @@ TEST_CASE("[ClassDB] No two methods of a class share a C# name") {
 		}
 	}
 	CHECK_MESSAGE(report.is_empty(), "Names that clash in the C# bindings:\n", report);
+}
+
+TEST_CASE("[ClassDB] Class names that only GodotN has are found in the generated list") {
+	// Every entry is found, in order, so the binary search sees the whole list.
+	for (int i = 0; i < ForkClasses::COUNT; i++) {
+		CHECK_MESSAGE(ClassDB::is_class_fork_added(ForkClasses::ENTRIES[i].name), vformat("'%s' must be found.", ForkClasses::ENTRIES[i].name));
+		if (i > 0) {
+			CHECK_MESSAGE(strcmp(ForkClasses::ENTRIES[i - 1].name, ForkClasses::ENTRIES[i].name) < 0, vformat("'%s' is out of order.", ForkClasses::ENTRIES[i].name));
+		}
+	}
+	// Upstream classes, names between entries and prefixes of entries are not in the list.
+	CHECK_FALSE(ClassDB::is_class_fork_added("Node"));
+	CHECK_FALSE(ClassDB::is_class_fork_added("Node2D"));
+	CHECK_FALSE(ClassDB::is_class_fork_added("Object"));
+	CHECK_FALSE(ClassDB::is_class_fork_added("Resource"));
+	CHECK_FALSE(ClassDB::is_class_fork_added(""));
+	CHECK_FALSE(ClassDB::is_class_fork_added("Timelin"));
+	CHECK_FALSE(ClassDB::is_class_fork_added("Timelines"));
+	CHECK(ClassDB::is_class_fork_added("Timeline"));
+	CHECK(ClassDB::is_class_fork_added("InputManager"));
+	CHECK(ClassDB::is_class_fork_added("SaveSystem"));
+	CHECK(ClassDB::is_class_fork_added("PlayerPrefs"));
+	// An upstream class never counts, even when a project has a script class with its name.
+	CHECK_FALSE(ClassDB::is_class_shadowed("Node"));
+}
+
+TEST_CASE("[ClassDB] A project script class makes a GodotN-only class shadowed, on demand") {
+	if (!ClassDB::class_exists("Timeline")) {
+		return; // The module is not in this build.
+	}
+	CHECK_FALSE(ClassDB::is_class_shadowed("Timeline"));
+
+	ScriptServer::add_global_class("Timeline", "Node", "GDScript", "res://noa_shadow_test_timeline.gd", false, false);
+	CHECK(ClassDB::is_class_shadowed("Timeline"));
+	// The engine class itself is untouched: the scene loader and C++ still use it.
+	CHECK(ClassDB::class_exists("Timeline"));
+	CHECK(ClassDB::is_class_exposed("Timeline"));
+	Object *engine_object = ClassDB::instantiate("Timeline");
+	REQUIRE(engine_object != nullptr);
+	CHECK(engine_object->get_class() == "Timeline");
+	CHECK(engine_object->get_script().is_null());
+	memdelete(engine_object);
+
+	// An upstream class is never shadowed.
+	ScriptServer::add_global_class("Node", "Object", "GDScript", "res://noa_shadow_test_node.gd", false, false);
+	CHECK_FALSE(ClassDB::is_class_shadowed("Node"));
+	ScriptServer::remove_global_class("Node");
+
+	ScriptServer::remove_global_class("Timeline");
+	CHECK_FALSE(ClassDB::is_class_shadowed("Timeline"));
 }
 
 } // namespace TestClassDB

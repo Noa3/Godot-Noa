@@ -277,9 +277,17 @@ Error GDScriptAnalyzer::check_native_member_name_conflict(const StringName &p_me
 		return ERR_PARSE_ERROR;
 	}
 
-	if (class_exists(p_member_name)) {
-		push_error(vformat(R"(The member "%s" shadows a native class.)", p_member_name), p_member_node);
-		return ERR_PARSE_ERROR;
+	if (native_class_exists(p_member_name)) {
+		if (!ClassDB::is_class_fork_added(p_member_name)) {
+			push_error(vformat(R"(The member "%s" shadows a native class.)", p_member_name), p_member_node);
+			return ERR_PARSE_ERROR;
+		}
+		// Godot-Noa: the script's own member wins over a class that only GodotN has.
+#ifdef DEBUG_ENABLED
+		if (p_member_node->type != GDScriptParser::Node::CLASS) { // An inner class is reported when its inheritance is resolved.
+			parser->push_warning(p_member_node, GDScriptWarning::SHADOWED_FORK_CLASS, "member", p_member_name);
+		}
+#endif // DEBUG_ENABLED
 	}
 
 	if (GDScriptParser::get_builtin_type(p_member_name) < Variant::VARIANT_MAX) {
@@ -399,14 +407,31 @@ Error GDScriptAnalyzer::resolve_class_inheritance(GDScriptParser::ClassNode *p_c
 		StringName class_name = p_class->identifier->name;
 		if (GDScriptParser::get_builtin_type(class_name) < Variant::VARIANT_MAX) {
 			push_error(vformat(R"(Class "%s" hides a built-in type.)", class_name), p_class->identifier);
-		} else if (class_exists(class_name)) {
+		} else if (native_class_exists(class_name) && !ClassDB::is_class_fork_added(class_name)) {
 			push_error(vformat(R"(Class "%s" hides a native class.)", class_name), p_class->identifier);
 		} else if (ScriptServer::is_global_class(class_name) && (!GDScript::is_canonically_equal_paths(ScriptServer::get_global_class_path(class_name), parser->script_path) || p_class != parser->head)) {
 			push_error(vformat(R"(Class "%s" hides a global script class.)", class_name), p_class->identifier);
 		} else if (ProjectSettings::get_singleton()->has_autoload(class_name) && ProjectSettings::get_singleton()->get_autoload(class_name).is_singleton) {
 			push_error(vformat(R"(Class "%s" hides an autoload singleton.)", class_name), p_class->identifier);
 		}
+#ifdef DEBUG_ENABLED
+		// Godot-Noa: the project's class wins over a class that only GodotN has (not in upstream Godot), with a warning.
+		if (native_class_exists(class_name) && ClassDB::is_class_fork_added(class_name)) {
+			parser->push_warning(p_class->identifier, GDScriptWarning::SHADOWED_FORK_CLASS, p_class == parser->head ? "class_name" : "inner class", class_name);
+		}
+#endif // DEBUG_ENABLED
 	}
+
+#ifdef DEBUG_ENABLED
+	if (p_class == parser->head) {
+		// Godot-Noa: an autoload script whose autoload name is the name of a class that only GodotN has.
+		for (const KeyValue<StringName, ProjectSettings::AutoloadInfo> &kv : ProjectSettings::get_singleton()->get_autoload_list()) {
+			if (kv.value.is_singleton && native_class_exists(kv.key) && ClassDB::is_class_fork_added(kv.key) && GDScript::is_canonically_equal_paths(kv.value.path, parser->script_path)) {
+				parser->push_warning(p_class, GDScriptWarning::SHADOWED_FORK_CLASS, "autoload", kv.key);
+			}
+		}
+	}
+#endif // DEBUG_ENABLED
 
 	GDScriptParser::DataType resolving_datatype;
 	resolving_datatype.kind = GDScriptParser::DataType::RESOLVING;
@@ -824,8 +849,8 @@ GDScriptParser::DataType GDScriptAnalyzer::resolve_datatype(GDScriptParser::Type
 					result.set_container_element_type(1, value_type);
 				}
 			}
-		} else if (class_exists(first)) {
-			// Native engine classes.
+		} else if (class_exists(first) && !(ClassDB::is_class_fork_added(first) && scope_declares_name(first, p_type))) {
+			// Native engine classes. A class or constant of this script wins over a class that only GodotN has.
 			result.kind = GDScriptParser::DataType::NATIVE;
 			result.builtin_type = Variant::OBJECT;
 			result.native_type = first;
@@ -4327,7 +4352,7 @@ void GDScriptAnalyzer::reduce_identifier_from_base(GDScriptParser::IdentifierNod
 	// Check native members. No need for native class recursion because Node exposes all Object's properties.
 	const StringName &native = base.native_type;
 
-	if (class_exists(native)) {
+	if (native_class_exists(native)) {
 		if (is_constructor) {
 			name = "_init";
 		}
@@ -5813,7 +5838,7 @@ GDScriptParser::DataType GDScriptAnalyzer::type_from_property_hint_string(const 
 		// Built-in type.
 		result.kind = GDScriptParser::DataType::BUILTIN;
 		result.builtin_type = builtin_type;
-	} else if (class_exists(p_type_name)) {
+	} else if (native_class_exists(p_type_name)) {
 		result.kind = GDScriptParser::DataType::NATIVE;
 		result.builtin_type = Variant::OBJECT;
 		result.native_type = p_type_name;
@@ -5847,7 +5872,7 @@ GDScriptParser::DataType GDScriptAnalyzer::type_from_property(const PropertyInfo
 		const StringName &class_name = p_property.class_name.is_empty() ? Object::get_class_static() : p_property.class_name;
 		if (ScriptServer::is_global_class(class_name)) {
 			result = type_from_metatype(make_global_class_meta_type(class_name, p_source));
-		} else if (class_exists(class_name)) {
+		} else if (native_class_exists(class_name)) {
 			result.kind = GDScriptParser::DataType::NATIVE;
 			result.native_type = class_name;
 		} else {
@@ -5932,7 +5957,7 @@ bool GDScriptAnalyzer::get_function_signature(GDScriptParser::Node *p_source, bo
 	if (base_native != StringName()) {
 		// Empty native class might happen in some Script implementations.
 		// Just ignore it.
-		if (!class_exists(base_native)) {
+		if (!native_class_exists(base_native)) {
 			push_error(vformat("Native class %s used in script doesn't exist or isn't exposed.", base_native), p_source);
 			return false;
 		} else if (p_is_constructor && ClassDB::is_abstract(base_native)) {
@@ -6170,7 +6195,7 @@ void GDScriptAnalyzer::is_shadowing(GDScriptParser::IdentifierNode *p_identifier
 
 	StringName native_base_class = current_class_type.native_type;
 	while (native_base_class != StringName()) {
-		ERR_FAIL_COND_MSG(!class_exists(native_base_class), "Non-existent native base class.");
+		ERR_FAIL_COND_MSG(!native_class_exists(native_base_class), "Non-existent native base class.");
 
 		if (ClassDB::has_method(native_base_class, name, true)) {
 			parser->push_warning(p_identifier, GDScriptWarning::SHADOWED_VARIABLE_BASE_CLASS, p_context, p_identifier->name, "method", native_base_class);
@@ -6225,7 +6250,7 @@ void GDScriptAnalyzer::warn_confusable_temporary_modification(GDScriptParser::Ex
 
 			if (base_id && base_id->source == GDScriptParser::IdentifierNode::INHERITED_VARIABLE) {
 				const StringName &scope_native_type = scope_type.native_type;
-				if (class_exists(scope_native_type) && ClassDB::has_property(scope_native_type, base_id->name)) {
+				if (native_class_exists(scope_native_type) && ClassDB::has_property(scope_native_type, base_id->name)) {
 					if (p_expression->type == GDScriptParser::Node::ASSIGNMENT) {
 						parser->push_warning(p_expression, GDScriptWarning::CONFUSABLE_TEMPORARY_MODIFICATION, scope_native_type, base_id->name);
 					} else if (p_expression->type == GDScriptParser::Node::SUBSCRIPT) {
@@ -6636,8 +6661,38 @@ void GDScriptAnalyzer::resolve_pending_lambda_bodies() {
 	static_context = previous_static_context;
 }
 
-bool GDScriptAnalyzer::class_exists(const StringName &p_class) {
+bool GDScriptAnalyzer::native_class_exists(const StringName &p_class) {
 	return ClassDB::class_exists(p_class) && ClassDB::is_class_exposed(p_class);
+}
+
+bool GDScriptAnalyzer::class_exists(const StringName &p_class) {
+	// Godot-Noa: a project's global script class or autoload singleton wins over a class that only GodotN has (not in
+	// upstream Godot). Upstream classes are never shadowed, so their behaviour does not change.
+	return native_class_exists(p_class) && !ClassDB::is_class_shadowed(p_class);
+}
+
+bool GDScriptAnalyzer::scope_declares_name(const StringName &p_name, GDScriptParser::Node *p_source) {
+	// Godot-Noa: true if this script declares an inner class or a member (for example `const Timeline = preload(...)`)
+	// with the name, in the scope of the current class.
+	List<GDScriptParser::ClassNode *> script_classes;
+	get_class_node_current_scope_classes(parser->current_class, &script_classes, p_source);
+	for (const GDScriptParser::ClassNode *script_class : script_classes) {
+		if (script_class->identifier && script_class->identifier->name == p_name) {
+			return true;
+		}
+		if (script_class->members_indices.has(p_name)) {
+			// Only what a type name can refer to; a variable or function is not a type.
+			switch (script_class->get_member(p_name).type) {
+				case GDScriptParser::ClassNode::Member::CLASS:
+				case GDScriptParser::ClassNode::Member::ENUM:
+				case GDScriptParser::ClassNode::Member::CONSTANT:
+					return true;
+				default:
+					break;
+			}
+		}
+	}
+	return false;
 }
 
 Error GDScriptAnalyzer::resolve_inheritance() {

@@ -32,16 +32,17 @@
 
 #include "project_checker.h"
 #include "project_checker_context.h"
-#include "project_checker_fork_classes.h"
 
 #include "core/io/config_file.h"
 #include "core/object/class_db.h"
+#include "core/object/fork_classes.h"
 #include "core/string/translation_server.h"
 
 // GodotN adds classes that upstream Godot does not have (Timeline, InputManager, SaveSystem, PlayerPrefs, ...). A project
-// from upstream Godot may already use one of these names for its own script class or autoload. GDScript then reports
-// "Class X hides a native class", and an autoload with the name of an engine class or singleton is typed as the engine
-// class. This check names every such project name and says what to do, before the person finds it in a compile error.
+// from upstream Godot may already use one of these names for its own script class or autoload. The project's own class
+// wins in scripts (GDScript warning SHADOWED_FORK_CLASS, see ClassDB::is_class_shadowed()), so the project keeps working,
+// but a script, plugin or GodotN package that expects the GodotN class under that name now gets the project's class. This
+// check names every such project name and says what it means, so the person can decide whether to rename.
 
 namespace {
 
@@ -103,19 +104,19 @@ void ProjectChecker::_check_class_names(Context &p_ctx) {
 		return;
 	}
 	HashMap<String, String> fork;
-	for (int i = 0; ProjectCheckerForkClasses::ENTRIES[i].name; i++) {
-		fork[ProjectCheckerForkClasses::ENTRIES[i].name] = ProjectCheckerForkClasses::ENTRIES[i].module;
+	for (int i = 0; i < ForkClasses::COUNT; i++) {
+		fork[ForkClasses::ENTRIES[i].name] = ForkClasses::ENTRIES[i].module;
 	}
 	const String category = TTR("Scripts");
 
 	auto report = [&](const String &p_path, int p_line, const String &p_name, const String &p_module, const String &p_what, const String &p_effect) {
 		p_ctx.report("class_name_collision", SEVERITY_WARNING, category, p_path, p_line,
 				vformat(TTR("%s \"%s\" has the same name as a GodotN class"), p_what, p_name),
-				vformat(TTR("GodotN adds a built-in class named \"%s\" (module %s) that upstream Godot does not have, so this project from upstream Godot now collides with it. %s Rename it, for example to \"Game%s\" (update the places that use the name; Project Settings > Globals > Autoload for an autoload). See docs/godot-noa/DIFFERENCES_FROM_GODOT_4_8.md, \"Class names that can collide with your own classes\"."), p_name, p_module, p_effect, p_name));
+				vformat(TTR("GodotN adds a built-in class named \"%s\" (module %s) that upstream Godot does not have. %s Nothing is broken: the project's own declaration wins and GDScript only shows the warning SHADOWED_FORK_CLASS. If a script, plugin or package expects the GodotN class under this name, rename yours, for example to \"Game%s\" (update the places that use the name; Project Settings > Globals > Autoload for an autoload). See docs/godot-noa/DIFFERENCES_FROM_GODOT_4_8.md, \"Class names that can collide with your own classes\"."), p_name, p_module, p_effect, p_name));
 	};
-	const String effect_class = TTR("GDScript reports \"Class hides a native class\" and the script does not compile; in most other scripts the name means the engine class.");
-	const String effect_member = TTR("GDScript reports \"The member shadows a native class\" and the script does not compile.");
-	const String effect_autoload = TTR("An autoload with this name is typed as the engine class, so calls to its own functions fail the type check.");
+	const String effect_class = TTR("In scripts the name now means your class, not the engine class; scenes (.tscn/.tres) and ClassDB.instantiate() still create the engine class.");
+	const String effect_member = TTR("Inside this script the name means your member, not the engine class.");
+	const String effect_autoload = TTR("In scripts the name now means your autoload, not the engine class or singleton; Engine.get_singleton() still returns the engine singleton.");
 
 	// GDScript: class_name, inner classes and members.
 	Vector<String> script_paths;

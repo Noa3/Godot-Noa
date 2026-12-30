@@ -459,6 +459,14 @@ public:
 	static bool is_class_enabled(const StringName &p_class);
 
 	static bool is_class_exposed(const StringName &p_class);
+	// Godot-Noa: true for a class name that GodotN registers and upstream Godot does not (generated list, see
+	// core/object/fork_classes.h). The answer does not depend on the build: the module may be left out.
+	static bool is_class_fork_added(const StringName &p_class);
+	// Godot-Noa: true when a fork-added class exists in this build and the project has a global script class
+	// (GDScript class_name, C# [GlobalClass]) or an autoload singleton with the same name. Scripts then mean the
+	// project's class by that name; ClassDB, scene loading and C++ still mean the engine class. Computed on demand, so
+	// it cannot go stale when a class is added or removed while the editor runs.
+	static bool is_class_shadowed(const StringName &p_class);
 	static bool is_class_reloadable(const StringName &p_class);
 	static bool is_class_runtime(const StringName &p_class);
 

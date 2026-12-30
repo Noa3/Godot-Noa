@@ -527,7 +527,7 @@ void GDScriptLanguage::debug_get_globals(List<String> *r_globals, List<Variant> 
 	get_public_constants(&cinfo);
 
 	for (const KeyValue<StringName, int> &E : name_idx) {
-		if (GDScriptAnalyzer::class_exists(E.key) || Engine::get_singleton()->has_singleton(E.key)) {
+		if (GDScriptAnalyzer::native_class_exists(E.key) || Engine::get_singleton()->has_singleton(E.key)) {
 			continue;
 		}
 
@@ -855,7 +855,7 @@ static String _trim_parent_class(const String &p_class, const String &p_base_cla
 	Vector<String> names = p_class.split(".", false, 1);
 	if (names.size() == 2) {
 		const String &first = names[0];
-		if (GDScriptAnalyzer::class_exists(p_base_class) && GDScriptAnalyzer::class_exists(first) && ClassDB::is_parent_class(p_base_class, first)) {
+		if (GDScriptAnalyzer::native_class_exists(p_base_class) && GDScriptAnalyzer::native_class_exists(first) && ClassDB::is_parent_class(p_base_class, first)) {
 			const String &rest = names[1];
 			return rest;
 		}
@@ -1587,7 +1587,7 @@ static void _find_identifiers_in_base(const GDScriptCompletionIdentifier &p_base
 			} break;
 			case GDScriptParser::DataType::NATIVE: {
 				StringName type = base_type.native_type;
-				if (!GDScriptAnalyzer::class_exists(type)) {
+				if (!GDScriptAnalyzer::native_class_exists(type)) {
 					return;
 				}
 
@@ -1891,7 +1891,7 @@ static void _find_identifiers(const GDScriptParser::CompletionContext &p_context
 	// Native classes and global constants.
 	for (const KeyValue<StringName, int> &E : GDScriptLanguage::get_singleton()->get_global_map()) {
 		EditorLanguage::CompletionOption option;
-		if (GDScriptAnalyzer::class_exists(E.key) || Engine::get_singleton()->has_singleton(E.key)) {
+		if (GDScriptAnalyzer::native_class_exists(E.key) || Engine::get_singleton()->has_singleton(E.key)) {
 			option = EditorLanguage::CompletionOption(E.key.string(), EditorLanguage::CompletionKind::CLASS);
 		} else {
 			option = EditorLanguage::CompletionOption(E.key.string(), EditorLanguage::CompletionKind::CONSTANT);
@@ -2935,7 +2935,7 @@ static bool _guess_identifier_type_from_base(GDScriptParser::CompletionContext &
 			} break;
 			case GDScriptParser::DataType::NATIVE: {
 				StringName class_name = base_type.native_type;
-				if (!GDScriptAnalyzer::class_exists(class_name)) {
+				if (!GDScriptAnalyzer::native_class_exists(class_name)) {
 					return false;
 				}
 
@@ -3126,7 +3126,7 @@ static bool _guess_method_return_type_from_base(GDScriptParser::CompletionContex
 				}
 			} break;
 			case GDScriptParser::DataType::NATIVE: {
-				if (!GDScriptAnalyzer::class_exists(base_type.native_type)) {
+				if (!GDScriptAnalyzer::native_class_exists(base_type.native_type)) {
 					return false;
 				}
 				const MethodBind *mb = ClassDB::get_method(base_type.native_type, p_method);
@@ -3202,7 +3202,7 @@ static void _find_enumeration_candidates(GDScriptParser::CompletionContext &p_co
 		String class_name = p_enum_hint.get_slicec('.', 0);
 		String enum_name = p_enum_hint.get_slicec('.', 1);
 
-		if (!GDScriptAnalyzer::class_exists(class_name)) {
+		if (!GDScriptAnalyzer::native_class_exists(class_name)) {
 			return;
 		}
 
@@ -3273,7 +3273,7 @@ static void _list_call_arguments(GDScriptParser::CompletionContext &p_context, c
 			} break;
 			case GDScriptParser::DataType::NATIVE: {
 				StringName class_name = base_type.native_type;
-				if (!GDScriptAnalyzer::class_exists(class_name)) {
+				if (!GDScriptAnalyzer::native_class_exists(class_name)) {
 					base_type.kind = GDScriptParser::DataType::UNRESOLVED;
 					break;
 				}
@@ -3942,7 +3942,7 @@ static void _find_call_arguments(GDScriptParser::CompletionContext &p_context, c
 			}
 
 			StringName class_name = native_type.native_type;
-			if (!GDScriptAnalyzer::class_exists(class_name)) {
+			if (!GDScriptAnalyzer::native_class_exists(class_name)) {
 				break;
 			}
 
@@ -4293,7 +4293,7 @@ static Error _lookup_symbol_from_base(const GDScriptParser::DataType &p_base, co
 			case GDScriptParser::DataType::NATIVE: {
 				const StringName &class_name = base_type.native_type;
 
-				ERR_FAIL_COND_V(!GDScriptAnalyzer::class_exists(class_name), ERR_BUG);
+				ERR_FAIL_COND_V(!GDScriptAnalyzer::native_class_exists(class_name), ERR_BUG);
 
 				if (ClassDB::has_method(class_name, p_symbol, true)) {
 					r_result.type = EditorLanguage::LookupResult::Type::CLASS_METHOD;

@@ -47,6 +47,12 @@
 #include "scene/gui/menu_button.h"
 #include "scene/gui/tree.h"
 
+// Godot-Noa: a project script class or autoload wins over a class that only GodotN has, so the dialog lists the project's
+// class once and treats the name as a script class instead of the engine class (see ClassDB::is_class_shadowed()).
+static bool _is_native_type(const StringName &p_type) {
+	return ClassDB::class_exists(p_type) && !ClassDB::is_class_shadowed(p_type);
+}
+
 void CreateDialog::popup_create(bool p_dont_clear, bool p_replace_mode, const String &p_current_type, const String &p_current_name) {
 	_fill_type_list();
 
@@ -102,7 +108,14 @@ void CreateDialog::_fill_type_list() {
 	EditorData &ed = EditorNode::get_editor_data();
 	HashMap<String, DocData::ClassDoc> &class_docs_list = EditorHelp::get_doc_data()->class_list;
 
+	HashSet<StringName> listed_shadowed_types;
 	for (const StringName &type : complete_type_list) {
+		if (ClassDB::is_class_shadowed(type)) {
+			if (listed_shadowed_types.has(type)) {
+				continue; // The engine class and the project's class of the same name are listed once.
+			}
+			listed_shadowed_types.insert(type);
+		}
 		if (!_should_hide_type(type)) {
 			TypeInfo type_info;
 			type_info.type_name = type;
@@ -146,7 +159,7 @@ void CreateDialog::_fill_type_list() {
 }
 
 bool CreateDialog::_is_type_preferred(const String &p_type) const {
-	if (ClassDB::class_exists(p_type)) {
+	if (_is_native_type(p_type)) {
 		return ClassDB::is_parent_class(p_type, preferred_search_result_type);
 	}
 
@@ -182,7 +195,7 @@ bool CreateDialog::_should_hide_type(const StringName &p_type) const {
 		return true;
 	}
 
-	if (ClassDB::class_exists(p_type)) {
+	if (_is_native_type(p_type)) {
 		if (!ClassDB::can_instantiate(p_type) || ClassDB::is_virtual(p_type)) {
 			return true; // Can't create abstract or virtual class.
 		}
@@ -214,7 +227,7 @@ bool CreateDialog::_should_hide_type(const StringName &p_type) const {
 		}
 
 		StringName native_type = ScriptServer::get_global_class_native_base(p_type);
-		if (ClassDB::class_exists(native_type)) {
+		if (_is_native_type(native_type)) {
 			if (!ClassDB::can_instantiate(native_type)) {
 				return true;
 			} else if (custom_type_blocklist.has(p_type) || custom_type_blocklist.has(native_type)) {
@@ -250,7 +263,7 @@ void CreateDialog::_update_search() {
 	root->set_text(0, base_type);
 	root->set_icon(0, search_options->get_editor_theme_icon(icon_fallback));
 	search_options_types[base_type] = root;
-	_configure_search_option_item(root, base_type, ClassDB::class_exists(base_type) ? TypeCategory::CPP_TYPE : TypeCategory::OTHER_TYPE, "");
+	_configure_search_option_item(root, base_type, _is_native_type(base_type) ? TypeCategory::CPP_TYPE : TypeCategory::OTHER_TYPE, "");
 
 	const String search_text = search_box->get_text();
 	bool type_filter_enabled = search_text.is_empty();
@@ -258,7 +271,7 @@ void CreateDialog::_update_search() {
 	selectable_types.clear();
 	if (type_filter_enabled) {
 		for (const TypeInfo &candidate : type_info_list) {
-			bool is_script_type = !ClassDB::class_exists(candidate.type_name);
+			bool is_script_type = !_is_native_type(candidate.type_name);
 			bool is_extension = !is_script_type && ClassDB::is_gdextension(candidate.type_name);
 			bool is_editor = false;
 			if (!is_script_type) {
@@ -320,7 +333,7 @@ void CreateDialog::_update_search() {
 			continue;
 		}
 
-		_add_type(candidate.type_name, ClassDB::class_exists(candidate.type_name) ? TypeCategory::CPP_TYPE : TypeCategory::OTHER_TYPE, match_keyword);
+		_add_type(candidate.type_name, _is_native_type(candidate.type_name) ? TypeCategory::CPP_TYPE : TypeCategory::OTHER_TYPE, match_keyword);
 
 		if (score > highest_score) {
 			highest_score = score;
@@ -379,11 +392,11 @@ void CreateDialog::_add_type(const StringName &p_type, TypeCategory p_type_categ
 			}
 		} else if (ScriptServer::is_global_class(p_type)) {
 			inherits = ScriptServer::get_global_class_base(p_type);
-			bool is_native_class = ClassDB::class_exists(inherits);
+			bool is_native_class = _is_native_type(inherits);
 			inherited_type = is_native_class ? TypeCategory::CPP_TYPE : TypeCategory::OTHER_TYPE;
 		} else {
 			inherits = custom_type_parents[p_type];
-			if (ClassDB::class_exists(inherits)) {
+			if (_is_native_type(inherits)) {
 				inherited_type = TypeCategory::CPP_TYPE;
 			}
 		}
@@ -457,7 +470,7 @@ void CreateDialog::_configure_search_option_item(TreeItem *r_item, const StringN
 
 	bool can_instantiate = (p_type_category == TypeCategory::CPP_TYPE && ClassDB::can_instantiate(p_type)) ||
 			(p_type_category == TypeCategory::OTHER_TYPE && !(!allow_abstract_scripts && is_abstract));
-	bool instantiable = can_instantiate && !(ClassDB::class_exists(p_type) && ClassDB::is_virtual(p_type));
+	bool instantiable = can_instantiate && !(_is_native_type(p_type) && ClassDB::is_virtual(p_type));
 
 	r_item->set_meta(SNAME("__instantiable"), instantiable);
 
@@ -721,7 +734,7 @@ String CreateDialog::get_selected_type() {
 	}
 
 	String type = selected->get_text(0).get_slicec(' ', 0);
-	if (ClassDB::class_exists(type)) {
+	if (_is_native_type(type)) {
 		return type; // CPP type - from the core or GDExtensions
 	}
 

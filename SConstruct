@@ -1234,11 +1234,13 @@ def _noa_module_unused_by_profile(name, path):
         sys.modules.pop("config", None)
 
 
+env.noa_left_out_modules = []  # Modules that a profile leaves out (or that lose a dependency), for the template manifest.
 if env["build_profile"] != "":
     for name, path in modules_detected.items():
         if env[f"module_{name}_enabled"] and _noa_module_unused_by_profile(name, path):
             print(f'Module "{name}" is left out: the project does not use any of its classes.')
             env[f"module_{name}_enabled"] = False
+            env.noa_left_out_modules.append(name)
 
 for name, path in modules_detected.items():
     if not env[f"module_{name}_enabled"]:
@@ -1253,6 +1255,8 @@ for name, path in modules_detected.items():
         # Disable it if a required dependency is missing.
         if not env.module_check_dependencies(name):
             # Godot-Noa: the module's path and config must not stay loaded, the next module would use its config.py.
+            if env["build_profile"] != "":
+                env.noa_left_out_modules.append(name)
             sys.path.remove(path)
             sys.modules.pop("config")
             continue
@@ -1280,6 +1284,25 @@ for name, path in modules_detected.items():
 
 env.module_list = modules_enabled
 methods.sort_module_list(env)
+
+# Godot-Noa: write the classes of the modules that the build profile left out next to the template, for the manifest that
+# build_slim_template.py and the editor put into a slim web template (the export checks it against the project).
+if env["build_profile"] != "" and env["platform"] == "web":
+    import json
+
+    left_out = {}
+    for name in sorted(set(env.noa_left_out_modules)):
+        sys.path.insert(0, modules_detected[name])
+        try:
+            import config
+
+            left_out[name] = sorted(config.get_doc_classes()) if hasattr(config, "get_doc_classes") else []
+        finally:
+            sys.path.remove(modules_detected[name])
+            sys.modules.pop("config", None)
+    os.makedirs("bin", exist_ok=True)
+    with open("bin/godotn_left_out_modules.json", "w", encoding="utf-8") as noa_f:
+        json.dump(left_out, noa_f, indent="\t", sort_keys=True)
 
 if env.editor_build:
     # Add editor-specific dependencies to the dependency graph.

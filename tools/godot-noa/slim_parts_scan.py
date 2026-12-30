@@ -247,6 +247,17 @@ def parts_to_drop(project, profile_data, platform="web"):
     return drop, notes
 
 
+def part_blockers():
+    """The classes that keep a part in the template; the template manifest lists them so the export can run the same rule."""
+    tls = set(TLS_CLASSES)
+    for module in TLS_USER_MODULES:
+        tls |= module_classes(module)
+    gui = set(ADVANCED_GUI_CLASSES)
+    for module in ADVANCED_GUI_USER_MODULES:
+        gui |= module_classes(module)
+    return {"mbedtls": sorted(tls), "option:disable_advanced_gui": sorted(gui)}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--project", required=True)

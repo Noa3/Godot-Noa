@@ -75,6 +75,52 @@ def run(cmd, **kw):
     subprocess.run([str(c) for c in cmd], check=True, **kw)
 
 
+MANIFEST_NAME = "godotn_template.json"
+
+
+def write_manifest(zip_path, profile, args, drop_parts, fallback_text):
+    """Puts godotn_template.json into the web template zip: what the template leaves out. The editor's export reads it and
+    stops, with the names, when the project uses something that is missing (editor/export/godot_noa_slim_manifest.cpp)."""
+    import json
+    import zipfile
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import slim_parts_scan
+
+    data = json.loads(Path(profile).read_text(encoding="utf-8"))
+    left_out_file = REPO / "bin" / "godotn_left_out_modules.json"
+    left_out = json.loads(left_out_file.read_text(encoding="utf-8")) if left_out_file.exists() else {}
+    blockers = slim_parts_scan.part_blockers()
+    version = {}
+    exec((REPO / "version.py").read_text(encoding="utf-8"), version)
+    manifest = {
+        "format": 1,
+        "kind": "slim",
+        "platform": "web",
+        "target": args.target,
+        "engine_version": f"{version['major']}.{version['minor']}.{version['status']}",
+        "threads": bool(args.web_threads),
+        "extensions": bool(args.web_extensions),
+        "scan_complete": data.get("scan_complete", True),
+        "disabled_classes": data.get("disabled_classes", []),
+        "used_classes": data.get("used_classes", []),
+        "disabled_build_options": data.get("disabled_build_options", {}),
+        "keep_modules": data.get("keep_modules", ""),
+        "left_out_modules": left_out,
+        "parts_dropped": [{"id": m, "classes": blockers.get(m, [])} for m, _why in drop_parts],
+        "fallback_text_server": bool(fallback_text),
+        "built_by": "build_slim_template.py",
+    }
+    tmp = Path(str(zip_path) + ".tmp")
+    with zipfile.ZipFile(zip_path) as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            if item.filename != MANIFEST_NAME:
+                zout.writestr(item, zin.read(item.filename))
+        zout.writestr(MANIFEST_NAME, json.dumps(manifest, indent="\t"))
+    tmp.replace(zip_path)
+    print(f"Manifest {MANIFEST_NAME} written into {Path(zip_path).name}.")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--editor", required=True, help="Godot-Noa editor binary used to scan the project.")
@@ -268,6 +314,7 @@ def main():
         if not zips:
             sys.exit("Build finished but no template zip was found in bin/.")
         template = zips[-1]
+        write_manifest(template, profile, args, drop_parts, fallback_text)
     else:
         run([*base, f"arch={args.arch}", *args.scons_args], cwd=REPO)
         bins = sorted((REPO / "bin").glob(f"godot.{args.platform}.{args.target}*"), key=os.path.getmtime)

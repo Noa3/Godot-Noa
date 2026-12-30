@@ -490,6 +490,16 @@ A twenty-first tested bundle (#954; Linux PC suite 2704/2704 with 3 skipped, all
 
 - **Unity import.** Tile maps and `PanelRenderer` from converted projects, stacked fixes to the C# layer (#940, #941, #942, #945, #946, #947), trace output for debugging a converted game (#948), and a camera that follows its target (#949).
 
+## Merged on 2026-12-30 (test bundle 89)
+
+A twenty-second tested bundle (#1002; Linux PC suite 2713/2713 with 3 skipped, editor and test projects, automatic quality level on both GPUs, the itch.io window, the web pages in Chromium and Firefox on the real GPU, a converted Unity game; cloud mono build, JustAMCP, Unity tests, a UI Toolkit compile test, a lifecycle test without leaks, `template_release`, single compilation unit build, a Windows MinGW build with `d3d12=yes` and the web template also passed).
+
+- **Quality level from the hardware** (option, off by default). `RenderQuality.get_recommended_level()` and an automatic level at start that picks a quality level from the graphics device (#959). The module compiles without a rendering device (web).
+- **Documents in English.** The documents under `docs/godot-noa/` and `misc/noa/` are shortened and in English (#960).
+- **Upload to itch.io** from Build Profiles (editor only, after a confirmation). It uses the `butler` tool, which is downloaded as a pinned, checksum-checked catalog tool; no login data is read by the editor (#962).
+- **Unity import and runtime.** The stack #950 to #958 and #961 merged by #963 (a moving counter in `GameObject` so re-parenting no longer destroys objects).
+- **Web page messages.** The web page now says in clear words why a game does not start (#967).
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

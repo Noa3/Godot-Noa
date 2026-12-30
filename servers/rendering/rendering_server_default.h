@@ -779,6 +779,7 @@ public:
 	FUNC2(viewport_set_parent_viewport, RID, RID)
 
 	FUNC2(viewport_set_clear_mode, RID, RSE::ViewportClearMode)
+	FUNC3(viewport_set_clear_color_override, RID, bool, const Color &)
 
 	FUNC3(viewport_attach_to_screen, RID, const Rect2 &, int)
 	FUNC2(viewport_set_render_direct_to_screen, RID, bool)
@@ -889,6 +890,7 @@ public:
 	FUNC2(environment_set_sky_custom_fov, RID, float)
 	FUNC2(environment_set_sky_orientation, RID, const Basis &)
 	FUNC2(environment_set_bg_color, RID, const Color &)
+	FUNC2(environment_set_bg_alpha, RID, bool)
 	FUNC3(environment_set_bg_energy, RID, float, float)
 	FUNC2(environment_set_canvas_max_layer, RID, int)
 	FUNC6(environment_set_ambient_light, RID, const Color &, RSE::EnvironmentAmbientSource, float, float, RSE::EnvironmentReflectionSource)

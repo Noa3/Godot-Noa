@@ -68,14 +68,47 @@ namespace UnityEngine
         // GODOTN_UNITY_TRACE=fields: per script type with animated fields (curves on script fields): how many fields the clips write, how many were found
         // in the class, writes per second, the last value of each field and which Unity messages the type defines. Printed every 5 s.
         internal static readonly bool Fields = types.Contains("fields");
-        sealed class FieldStat { public int writes; public string last; public Type type; public string owner; }
+        sealed class FieldStat { public bool haveWritten; public double lastWritten; public int foreignLogged; public int writes; public string last; public Type type; public string owner; public WeakReference<MonoBehaviour> script; }
         static readonly Dictionary<string, FieldStat> fieldStats = new Dictionary<string, FieldStat>();
         static ulong lastFieldFlush;
         static readonly string[] messageNames = { "Awake", "OnEnable", "Start", "Update", "FixedUpdate", "LateUpdate", "OnValidate", "OnDidApplyAnimationProperties", "OnDisable" };
-        internal static void FieldWrite(MonoBehaviour b, string key, double value)
+        // The fields of a script as its Update sees them: numbers and strings with value, arrays with their length (and the length of the first
+        // element's arrays one level down), objects with their name. For finding out why a script chooses what it chooses.
+        static string Describe(object o)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var f in o.GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+            {
+                object v; try { v = f.GetValue(o); } catch { continue; }
+                string text;
+                if (v == null) text = "null";
+                else if (v is System.Collections.IList list)
+                {
+                    text = $"[{list.Count}]";
+                    if (list.Count > 0 && list[0] != null)
+                    {
+                        var first = list[0]; text += $" first={first.GetType().Name}";
+                        foreach (var inner in first.GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic))
+                            try { if (inner.GetValue(first) is System.Collections.IList l2) { text += $" {inner.Name}[{l2.Count}]"; if (l2.Count > 0 && l2[0] is System.Collections.IList l3) text += $"[{l3.Count}]"; if (l2.Count > 0 && l2[0] != null) foreach (var in2 in l2[0].GetType().GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)) if (in2.GetValue(l2[0]) is System.Collections.IList l4) text += $" .{in2.Name}[{l4.Count}]"; } } catch { }
+                    }
+                }
+                else if (v is Object uo) text = uo.name;
+                else text = v.ToString();
+                sb.Append($"{f.Name}={text}; ");
+            }
+            return sb.ToString();
+        }
+        internal static void FieldWrite(MonoBehaviour b, string key, double value, double? current = null)
         {
             string id = b.GetType().Name + "." + key;
-            if (!fieldStats.TryGetValue(id, out var st)) fieldStats[id] = st = new FieldStat { type = b.GetType(), owner = PathOf(b) };
+            if (!fieldStats.TryGetValue(id, out var st)) fieldStats[id] = st = new FieldStat { type = b.GetType(), owner = PathOf(b), script = new WeakReference<MonoBehaviour>(b) };
+            // The field held something else than what the clip wrote last time: the script (or another clip) changed it in between.
+            if (current.HasValue && st.haveWritten && Math.Abs(current.Value - st.lastWritten) > 0.51 && st.foreignLogged < 25)
+            {
+                st.foreignLogged++;
+                Log($"fields {id} at {PathOf(b)}: changed from {st.lastWritten:0.###} to {current.Value:0.###} between two clip writes (not by the clip), now overwritten with {value:0.###}");
+            }
+            st.haveWritten = true; st.lastWritten = value;
             st.writes++; st.last = value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
             ulong now = Godot.Time.GetTicksMsec();
             if (lastFieldFlush == 0) lastFieldFlush = now;
@@ -91,6 +124,7 @@ namespace UnityEngine
                         if (x.GetMethod(m, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null) != null) { defined.Add(m); break; }
                 Log($"fields {kv.Key}: {kv.Value.writes / secs:0.#} writes/s, last value {kv.Value.last}, at {kv.Value.owner}, messages defined: {string.Join(",", defined)}");
                 kv.Value.writes = 0;
+                if (kv.Value.script.TryGetTarget(out var inst)) Log($"fields   state of {kv.Value.owner}: {Describe(inst)}");
             }
         }
         internal static void TextSet(Component c, string value, string target)

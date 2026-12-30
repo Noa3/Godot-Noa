@@ -320,10 +320,6 @@ struct Ctx {
 	bool has_global_light = false;
 	int point_lights = 0;
 	bool has_camera = false;
-	// The scene's own view: the base camera with the lowest depth gives the background (clear flags Skybox or Solid Color).
-	bool has_background = false;
-	float background_depth = 0.0f;
-	Color background;
 	bool linear_color_space = false;
 	// A Sorting Group on an ancestor: its members sort among themselves by layer, then order (dense ranks, used as relative Z);
 	// against the outside the group is one unit on its own layer and order.
@@ -1306,11 +1302,11 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 				const Dictionary info = p_node->get_meta("unity_camera");
 				cam->set_meta("unity_camera", info);
 				const int flags = info.get("clear_flags", 1);
-				const float depth = info.get("depth", 0.0);
-				if (!is_overlay && (flags == 1 || flags == 2) && info.has("background") && (bool)info.get("enabled", true) && (!p_ctx.has_background || depth < p_ctx.background_depth)) {
-					p_ctx.has_background = true;
-					p_ctx.background_depth = depth;
-					p_ctx.background = info["background"];
+				if (!is_overlay && (flags == 1 || flags == 2) && info.has("background")) {
+					// The screen is cleared with the camera's colour whenever this camera is the view (there is no sky in 2D).
+					cam->set_background_mode(Camera2D::BACKGROUND_COLOR);
+					cam->set_background_color(info["background"]);
+					UnityImportReport::count("converted:camera background colour (clear flags Skybox or Solid Color) -> Camera2D background colour");
 				}
 			}
 			if (cam3->get_projection() == Camera3D::PROJECTION_ORTHOGONAL) {
@@ -1540,22 +1536,6 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 	} else if (ctx.has_global_light || ctx.point_lights > 0) {
 		root->set_meta("unity_global_light", ctx.global_light);
 		UnityImportReport::count(ctx.has_global_light ? "warning:Global light in a prefab: no base brightness added (kept as meta unity_global_light)" : "warning:2D lights without a Global light in a prefab or a scene without camera: no black base added");
-	}
-	if (ctx.has_background && p_is_scene) {
-		// The camera's background colour (the screen is cleared with it before anything is drawn). A canvas layer behind everything,
-		// as large as the view, so it also covers what the camera sees outside the sprites.
-		CanvasLayer *layer = memnew(CanvasLayer);
-		layer->set_name("CameraBackground");
-		layer->set_layer(-128);
-		ColorRect *rect = memnew(ColorRect);
-		rect->set_name("Color");
-		rect->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-		rect->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		rect->set_color(ctx.background);
-		layer->add_child(rect, true);
-		root->add_child(layer, true);
-		root->move_child(layer, 0);
-		UnityImportReport::count("converted:camera background colour (clear flags Skybox or Solid Color) -> a full-view colour behind everything");
 	}
 	// Animators last: their clips address nodes that must exist by now.
 	for (const Pair<Node *, Dictionary> &ua : ctx.ui_animators) {

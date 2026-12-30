@@ -73,6 +73,9 @@
 		<member name="background_color" type="Color" setter="set_bg_color" getter="get_bg_color" default="Color(0, 0, 0, 1)">
 			The [Color] displayed for clear areas of the scene. Only effective when using the [constant BG_COLOR] background mode.
 		</member>
+		<member name="background_use_alpha" type="bool" setter="set_bg_alpha_enabled" getter="is_bg_alpha_enabled" default="false">
+			If [code]true[/code], the alpha of [member background_color] is written to a viewport with a transparent background ([member Viewport.transparent_bg]) behind the scene: alpha 1 gives an opaque background, 0 a transparent one. If [code]false[/code], such a viewport stays transparent behind the scene whatever the colour. Only effective when using the [constant BG_COLOR] background mode.
+		</member>
 		<member name="background_energy_multiplier" type="float" setter="set_bg_energy_multiplier" getter="get_bg_energy_multiplier" default="1.0">
 			Multiplier for background energy. Increase to make background brighter, decrease to make background dimmer.
 		</member>

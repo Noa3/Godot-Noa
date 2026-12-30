@@ -1344,6 +1344,14 @@
 				Color displayed for clear areas of the scene. Only effective if using the [constant ENV_BG_COLOR] background mode.
 			</description>
 		</method>
+		<method name="environment_set_bg_alpha">
+			<return type="void" />
+			<param index="0" name="env" type="RID" />
+			<param index="1" name="enabled" type="bool" />
+			<description>
+				If [code]true[/code], the alpha of the colour set with [method environment_set_bg_color] is written to a viewport with a transparent background ([member Viewport.transparent_bg]) behind the scene: alpha 1 gives an opaque background, 0 a transparent one. If [code]false[/code] (default), such a viewport stays transparent behind the scene whatever the colour. Only effective if using the [constant ENV_BG_COLOR] background mode.
+			</description>
+		</method>
 		<method name="environment_set_bg_energy">
 			<return type="void" />
 			<param index="0" name="env" type="RID" />
@@ -4435,6 +4443,15 @@
 			<param index="1" name="clear_mode" type="int" enum="RenderingServer.ViewportClearMode" />
 			<description>
 				Sets the clear mode of a viewport.
+			</description>
+		</method>
+		<method name="viewport_set_clear_color_override">
+			<return type="void" />
+			<param index="0" name="viewport" type="RID" />
+			<param index="1" name="enabled" type="bool" />
+			<param index="2" name="color" type="Color" />
+			<description>
+				If [param enabled], the viewport is cleared with [param color], alpha included, instead of the project's default clear colour (or full transparency for a transparent viewport). Used by [member Camera2D.background_color].
 			</description>
 		</method>
 		<method name="viewport_set_debug_draw">

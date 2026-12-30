@@ -868,7 +868,8 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 			} else {
 				Array entries = m->data.get("m_EntryTransitions", Array());
 				for (int i = 0; i < entries.size() && entry == StringName(); i++) {
-					const UnityYAML::Document *dst = b.doc_of(Dictionary(entries[i]).get("m_DestinationState", Variant()));
+					const UnityYAML::Document *et = b.doc_of(entries[i]);
+					const UnityYAML::Document *dst = et ? b.doc_of(et->data.get("m_DstState", Variant())) : nullptr;
 					if (dst && b.state_names.has(dst->file_id)) {
 						entry = b.state_names[dst->file_id];
 					}

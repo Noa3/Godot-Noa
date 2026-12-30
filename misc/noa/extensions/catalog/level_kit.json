@@ -1,8 +1,8 @@
 {
 	"id": "level_kit",
 	"name": "Level Kit",
-	"version": "1.1.0",
-	"description": "Block out levels in the editor like Unity's ProBuilder: boxes, stairs, ramps, arches, doorways and cylinders as editable polygon meshes (selected and dragged in the 3D viewport) with extrude, inset, bevel, loop cut, subdivide and weld, texture placement per face, collision, and a bake step that turns the blocks into plain meshes with lightmap UVs so the game needs nothing of the package. GDScript only, runs in every build of Godot-Noa.",
+	"version": "1.2.0",
+	"description": "Block out levels in the editor like Unity's ProBuilder: boxes, stairs, ramps, arches, doorways and cylinders as editable polygon meshes (selected and dragged in the 3D viewport) with extrude, inset, bevel, loop cut, subdivide and weld, texture placement per face, collision, and a bake step that turns the blocks into plain meshes with lightmap UVs so the game needs nothing of the package. Also scriptable: LevelModel (chain of calls, faces picked by direction) with a closed-solid check and a command line tool that prints the check as JSON and takes pictures from four sides. GDScript only, runs in every build of Godot-Noa.",
 	"license": "Noa Additions, see LICENSE-NOA.md",
 	"install_to": "res://addons/level_kit",
 	"notes": [
@@ -10,6 +10,6 @@
 		"After installing, enable the plugin Level Kit in Project Settings > Plugins, then use Project > Tools > Level Kit to add a block, select it and use the Level Kit panel (keys 1, 2, 3 for vertices, edges, faces).",
 		"Own code in GDScript. Free projects with similar goals (Cyclops Level Builder, godot-ply, CSG Blockout, all MIT) were only looked at for features; none of their code or files is used."
 	],
-	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/level_kit-1.1.0.zip",
-	"sha256": "b0baff5586e91be4eb49d273ff9638577c390ad4fb434631d3298ad556cd479a"
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/level_kit-1.2.0.zip",
+	"sha256": "e011218697bd095153405314d1372c516ea9eff4c03f9572f27e40fa8936cde4"
 }

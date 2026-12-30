@@ -1,27 +1,27 @@
-# Physik und Rendering trennen
+# Separating physics and rendering
 
-## Was Godot schon trennt
+## What Godot already separates
 
-- **Eigener Takt.** Die Physik rechnet mit fester Rate (`physics/common/physics_ticks_per_second`, Standard 60), das Bild läuft so schnell wie die Grafikkarte kann.
-- **Physik-Interpolation** (`physics/common/physics_interpolation`) glättet Bewegungen zwischen zwei Physikschritten. Ab Werk **aus**. Sinnvoll bei Monitoren über der Physikrate (zum Beispiel 144 Hz bei 60 Ticks).
-- **Eigene Threads.** `physics/3d/run_on_separate_thread` und `physics/2d/run_on_separate_thread` lassen den Physikserver in einem eigenen Thread rechnen, `rendering/driver/threads/thread_model` = *Multi-Threaded* tut das für das Rendern. Alle drei sind ab Werk **aus**.
-- Nicht getrennt: Skripte (`_physics_process`) und der Physikschritt hängen am selben Hauptablauf. Dauert ein Schritt zu lange, stockt auch das Bild. Das ändert der eigene Physik-Thread nur teilweise (siehe unten).
+- **Its own clock.** Physics runs at a fixed rate (`physics/common/physics_ticks_per_second`, default 60); the picture runs as fast as the GPU allows.
+- **Physics interpolation** (`physics/common/physics_interpolation`) smooths motion between two physics steps. **Off** by default. Useful on monitors above the physics rate (for example 144 Hz with 60 ticks).
+- **Separate threads.** `physics/3d/run_on_separate_thread` and `physics/2d/run_on_separate_thread` run the physics server in its own thread, and `rendering/driver/threads/thread_model` = *Multi-Threaded* does the same for rendering. All three are **off** by default.
+- Not separated: scripts (`_physics_process`) and the physics step share the same main loop. If a step takes too long, the picture stalls too. A separate physics thread only partly changes that (see below).
 
-## Was dieser Fork macht
+## What this fork does
 
-1. **Neue 3D-Vorlagen** (`3d_high`, `3d_light`) schalten die Physik-Interpolation ein. Die freie Kamera der Vorlagen wird in `_process` bewegt und hat deshalb `physics_interpolation_mode = Off`. Bestehende Projekte und die 2D-Vorlage bleiben unverändert.
-2. **Netcode angepasst.** `NetInterpolator` bewegt fremde Objekte in jedem gezeichneten Bild aus seinem Puffer. Mit Physik-Interpolation würde das nur einmal pro Tick sichtbar. Darum setzt er den `physics_interpolation_mode` seines Ziels auf *Off*, wenn die Interpolation läuft und der Modus noch *Inherit* war, und gibt ihn beim Verlassen des Baums zurück. `NetPredictor` verschiebt das Bild der Korrektur (`visual_path`) mit Interpolation im Physikschritt statt in `_process`, damit es glatt mitläuft.
-3. **Messwerkzeug** `tools/godot-noa/bench/physics-render-threads` (siehe dort).
-4. **Eigene Threads bleiben ab Werk aus**, bis die PC-Messung zeigt, dass sie stabil und schneller sind. Erst dann werden sie für neue Projekte Standard (über die Vorlagen, nicht für bestehende Projekte).
+1. **New 3D templates** (`3d_high`, `3d_light`) switch physics interpolation on. The templates' free camera moves in `_process` and therefore has `physics_interpolation_mode = Off`. Existing projects and the 2D template are unchanged.
+2. **Netcode adjusted.** `NetInterpolator` moves remote objects from its buffer in every drawn frame. With physics interpolation that would only be visible once per tick, so it sets `physics_interpolation_mode` of its target to *Off* while interpolating (if the mode was still *Inherit*) and gives it back when it leaves the tree. `NetPredictor` moves the correction's visual offset (`visual_path`) in the physics step with interpolation instead of in `_process`, so it moves smoothly.
+3. **Measuring tool** `tools/godot-noa/bench/physics-render-threads` (see there).
+4. **Separate threads stay off by default** until a PC measurement shows they are stable and faster. Only then will they become the default for new projects (through the templates, not for existing projects).
 
-## Regeln für Skripte und Add-ons mit eigenem Physik-Thread
+## Rules for scripts and add-ons with a separate physics thread
 
-- Der Raumzustand (`get_world_3d().direct_space_state`, auch 2D) darf **nur im Physikschritt** abgefragt werden (`_physics_process`), sonst gibt es "Space state is inaccessible right now".
-- Bewegte Objekte im Physikschritt bewegen, nicht in `_process`. Was in `_process` bewegt wird (Kamera, Effekte), bekommt mit Interpolation `physics_interpolation_mode = Off` (oder `reset_physics_interpolation()` nach einem Sprung).
-- Eigene Module des Forks, die Physik anfassen, fragen den Raumzustand nur im Physikschritt ab (geprüft: `spatial_audio`, `large_world` `ProjectileTracer3D`; `FloatingOrigin` ruft `reset_physics_interpolation()` nach dem Verschieben).
+- Query the space state (`get_world_3d().direct_space_state`, also 2D) **only in the physics step** (`_physics_process`), otherwise you get "Space state is inaccessible right now".
+- Move physics objects in the physics step, not in `_process`. What is moved in `_process` (camera, effects) needs `physics_interpolation_mode = Off` when interpolation is on (or `reset_physics_interpolation()` after a jump).
+- The fork's own modules that touch physics query the space state only in the physics step (checked: `spatial_audio`, `large_world` `ProjectileTracer3D`; `FloatingOrigin` calls `reset_physics_interpolation()` after shifting).
 
-## Messung in der Cloud (Stabilität, 2026-12-26)
+## Stability measurement in the cloud
 
-Messprojekt, Editor-Build mit Godot Physics und Jolt, Vulkan über lavapipe (CPU, deshalb nur 30 bis 48 fps, Zeiten nicht aussagekräftig). 7 Konfigurationen mal 2 Physikmotoren, je 5 s, 120 Körper in 2D und 3D: **keine Fehler- oder Warnzeilen, alle Raumabfragen und alle Tracer-Treffer richtig, die Positionen der Körper nach 180 Physikschritten sind in allen Konfigurationen eines Motors identisch** (Threads und Interpolation ändern das Ergebnis nicht). Die Glätte des Movers verbessert sich mit Interpolation (Variation 0,11 gegen 0,2 bis 0,35).
+Measuring project, editor build with Godot Physics and Jolt, Vulkan through lavapipe (CPU, so only 30 to 48 fps and the timings mean little). 7 configurations times 2 physics engines, 5 s each, 120 bodies in 2D and 3D: **no error or warning lines, all space queries and all tracer hits correct, and body positions after 180 physics steps are identical across all configurations of one engine** (threads and interpolation do not change the result). The mover's smoothness improves with interpolation (variation 0.11 against 0.2 to 0.35).
 
-Noch offen (braucht den PC mit echter GPU): Bildzeiten mit 300+ Körpern, Rendering-Thread auf NVIDIA und AMD, Test mit 144 Hz und mehr, Prüfung der Vorlagen auf dem Bildschirm.
+Still open (needs a PC with a real GPU): frame times with 300+ bodies, the rendering thread on NVIDIA and AMD, a test at 144 Hz and above, a check of the templates on screen.

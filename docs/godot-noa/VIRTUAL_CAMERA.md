@@ -1,39 +1,34 @@
-# Virtual Cameras (Modul `virtual_camera`)
+# Virtual cameras (module `virtual_camera`)
 
-Abschaltbar mit `module_virtual_camera_enabled=no` (braucht 3D). Gegenstück zu Unitys Cinemachine, nur nach dem dokumentierten Konzept gebaut.
+Can be left out with `module_virtual_camera_enabled=no` (needs 3D).
 
-- **VirtualCamera3D**: eine Kameraposition mit Linse, die selbst nicht rendert. `priority`, `active`, `follow` (+ `follow_offset`, `follow_damping`), `look_at_target` (+ `look_at_offset`, `dead_zone` in Grad, `aim_damping`), `fov`, `blend_time`/`blend_style`, `shake(strength, duration)` und Dauerrauschen (`noise_amplitude`). Ohne Follow/Look-At gilt die Transformation des Nodes.
-- **CameraBrain3D**: auf der Camera3D (oder `camera` setzen). Nimmt die aktive virtuelle Kamera mit der höchsten Priorität (bei Gleichstand die zuletzt aktivierte) und schreibt Transform und FOV in die echte Kamera. Wechselt die Wahl, wird mit `default_blend_time`/`default_blend_style` (oder den Werten der Zielkamera) geblendet; das erste Bild ist ein Schnitt. Signal `camera_changed`.
-- Reihenfolge pro Frame: gefolgte Nodes (Priorität 0), virtuelle Kameras (900), Brain (1000). Im Editor läuft nichts.
-- `camera_blend.h` enthält die gemeinsame Mathematik (Blend-Kurven, bildratenunabhängige Dämpfung, Rauschen) auch für die 2D-Variante.
+- **VirtualCamera3D**: a camera position with a lens that does not render itself. `priority`, `active`, `follow` (+ `follow_offset`, `follow_damping`), `look_at_target` (+ `look_at_offset`, `dead_zone` in degrees, `aim_damping`), `fov`, `blend_time`/`blend_style`, `shake(strength, duration)` and continuous noise (`noise_amplitude`). Without follow/look-at the node's transform applies.
+- **CameraBrain3D**: on the `Camera3D` (or set `camera`). Takes the active virtual camera with the highest priority (on a tie the one activated last) and writes its transform and FOV into the real camera. When the choice changes it blends with `default_blend_time`/`default_blend_style` (or the target camera's values); the first frame is a cut. Signal `camera_changed`.
+- Order per frame: followed nodes (priority 0), virtual cameras (900), brain (1000). Nothing runs in the editor.
+- `camera_blend.h` holds the shared maths (blend curves, frame-rate independent damping, noise), also used by the 2D variant.
 
-Noch nicht: Editor-Gizmos und Vorschau, 2D, mehrere Brains mit Kanälen, Kamera-Zonen/Trigger, Orbit- und Schienen-Körper. Test: `--test --test-case="*VirtualCamera*"`; wie es sich anfühlt (Dämpfung, Blend-Kurven, Rütteln) muss am PC probiert werden.
+Not yet: editor gizmos and preview, multiple brains with channels, camera zones/triggers, orbit and rail bodies. Test: `--test --test-case="*VirtualCamera*"`; how it feels (damping, blend curves, shake) has to be tried on a real display.
 
-## Pixel Perfect (2D)
+## Pixel perfect (2D)
 
-`PixelPerfectCamera2D` (Gegenstück zu Unitys 2D Pixel Perfect): als Kind der `Camera2D` (oder `camera` setzen). Setzt den Zoom auf die größte
-ganze Zahl, bei der `reference_resolution` (Standard 320×180) noch ins Fenster passt (nie unter 1), und rundet die Kameraposition auf ganze
-Bildschirmpixel (`integer_zoom`, `snap_position`, `enabled`). Läuft nach Skripten und Kamera-Brains (Priorität 1100) und merkt sich die
-ungerundete Position, daher kein Wegdriften und kein Konflikt mit Folgen, Rütteln oder eigenen Skripten. Funktioniert mit einer normalen
-`Camera2D`, ohne virtuelle Kameras. Das Modul baut jetzt auch mit `disable_3d` (nur diese Klasse) und lässt sich mit `disable_2d` auf 3D
-beschränken. Test: `--test --test-case="*PixelPerfect*"`; das Aussehen der Pixel (kein Flimmern beim Scrollen) muss am PC angesehen werden.
+`PixelPerfectCamera2D`: a child of the `Camera2D` (or set `camera`). Sets the zoom to the largest whole number at which `reference_resolution` (default 320×180) still fits the window (never below 1) and rounds the camera position to whole screen pixels (`integer_zoom`, `snap_position`, `enabled`). It runs after scripts and camera brains (priority 1100) and remembers the unrounded position, so there is no drifting and no conflict with following, shaking or your own scripts. Works with a normal `Camera2D`, without virtual cameras. The module also builds with `disable_3d` (this class only) and can be limited to 3D with `disable_2d`. Test: `--test --test-case="*PixelPerfect*"`; how the pixels look (no flicker when scrolling) has to be checked on a real display.
 
-## Virtuelle 2D-Kameras
+## Virtual 2D cameras
 
-`VirtualCamera2D` (Node2D) und `CameraBrain2D` sind das 2D-Gegenstück zu den 3D-Klassen, mit derselben Mathematik (`camera_blend.h`) und denselben Regeln: Das Brain sitzt auf der `Camera2D` (oder `camera` setzen), nimmt die aktive virtuelle Kamera mit der höchsten Priorität und schreibt Position und Zoom in die echte Kamera. Wechselt die Wahl, wird geblendet (Position nach Kurve, Zoom auf einer Log-Skala, damit 1 auf 4 so gleichmäßig wirkt wie 4 auf 16); das erste Bild ist ein Schnitt. Signal `camera_changed`.
+`VirtualCamera2D` (`Node2D`) and `CameraBrain2D` are the 2D counterparts of the 3D classes, with the same maths (`camera_blend.h`) and the same rules: the brain sits on the `Camera2D` (or set `camera`), takes the active virtual camera with the highest priority and writes position and zoom into the real camera. When the choice changes it blends (position along the curve, zoom on a log scale so that 1 to 4 feels as even as 4 to 16); the first frame is a cut. Signal `camera_changed`.
 
-Die virtuelle Kamera kann:
+The virtual camera can:
 
-- **Folgen** (`follow`, `follow_offset`, `follow_damping` als Zeitkonstante, bildratenunabhängig).
-- **Totzone** (`dead_zone`, halbe Breite/Höhe in Pixeln): das Ziel darf sich darin frei bewegen, die Kamera zieht erst nach, wenn es den Rand verlässt.
-- **Vorausschau** (`look_ahead_time`, `look_ahead_smoothing`): zielt um Geschwindigkeit mal Zeit vor das Ziel.
-- **Begrenzen** (`confine_enabled`, `confine_rect`): der sichtbare Ausschnitt (Fenstergröße geteilt durch `zoom`) verlässt das Rechteck nie; ist der Ausschnitt größer als das Rechteck, liegt die Kamera in dessen Mitte (Gegenstück zu Cinemachine Confiner 2D).
-- **Zoom** (`zoom`, eine Zahl), eigene Blend-Zeit und -Kurve, **Rütteln** (`shake(strength, duration)`, Stärke in Pixeln) und Dauerrauschen (`noise_amplitude`).
+- **Follow** (`follow`, `follow_offset`, `follow_damping` as a time constant, frame-rate independent).
+- **Dead zone** (`dead_zone`, half width/height in pixels): the target may move freely inside it; the camera only follows when it leaves the edge.
+- **Look ahead** (`look_ahead_time`, `look_ahead_smoothing`): aims at velocity times time ahead of the target.
+- **Confine** (`confine_enabled`, `confine_rect`): the visible area (window size divided by `zoom`) never leaves the rectangle; if the area is larger than the rectangle the camera sits at its centre.
+- **Zoom** (`zoom`, one number), its own blend time and curve, **shake** (`shake(strength, duration)`, strength in pixels) and continuous noise (`noise_amplitude`).
 
-Reihenfolge pro Frame: gefolgte Nodes (0), virtuelle Kameras (900), Brain (1000), `PixelPerfectCamera2D` (1100). Mit Pixel Perfect darunter wird die Brain-Position danach auf ganze Bildschirmpixel gerundet, ohne zu driften. Hinweise:
+Order per frame: followed nodes (0), virtual cameras (900), brain (1000), `PixelPerfectCamera2D` (1100). With Pixel Perfect below it, the brain position is rounded to whole screen pixels afterwards without drifting. Notes:
 
-- Die eigene Positionsglättung der `Camera2D` ausschalten, das Brain glättet selbst.
-- Pixel Perfect setzt den Zoom auf eine ganze Zahl und überschreibt damit den `zoom` der virtuellen Kamera. Für die Begrenzung dann denselben ganzzahligen Zoom in `zoom` eintragen oder `integer_zoom` ausschalten.
-- Kein Gizmo und keine Vorschau im Editor, kein Kamera-Wechsel durch Trigger-Zonen (siehe "Noch nicht" oben).
+- Turn off the `Camera2D`'s own position smoothing; the brain smooths by itself.
+- Pixel Perfect sets the zoom to a whole number and so overrides the virtual camera's `zoom`. For confining, enter the same whole-number zoom in `zoom` or turn off `integer_zoom`.
+- No gizmo and no preview in the editor, and no camera switching by trigger zones (see "Not yet" above).
 
-Test: `tools/godot-noa/tests/camera_2d` (`godot --headless --fixed-fps 60 --path ...`, druckt `RESULT PASS`), prüft Follow, Totzone, Dämpfung (63 % nach einer Zeitkonstante), Vorausschau, Begrenzung, Blend (Position, Zoom), Schnitt, Rütteln und die Kombination mit Pixel Perfect. Wie es sich anfühlt, muss am PC probiert werden.
+Test: `tools/godot-noa/tests/camera_2d` (`godot --headless --fixed-fps 60 --path ...`, prints `RESULT PASS`). It checks follow, dead zone, damping (63 % after one time constant), look-ahead, confining, blending (position, zoom), cut, shake and the combination with Pixel Perfect. How it feels has to be tried on a real display.

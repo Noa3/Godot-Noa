@@ -1,66 +1,66 @@
-# Server-Export: klein und ohne Grafik
+# Server export: small and without graphics
 
-Ein Spiel, das Spieler selbst hosten sollen, braucht weder Bilder noch Töne noch ein Fenster. Es gibt zwei Hebel: weniger **Inhalte** im Paket (`.pck`) und ein **Programm** (die Exportvorlage) ohne Renderer, Fenstersystem und Soundtreiber. Beides ändert nie die Projektdateien.
+A game that players host themselves needs no images, no sound and no window. There are two levers: less **content** in the package (`.pck`) and a **program** (the export template) without renderer, windowing system and sound drivers. Neither ever changes the project files.
 
-## Inhalte (Export-Modus „Export as dedicated server“)
+## Content (export mode "Export as dedicated server")
 
-Godot ersetzt in diesem Modus Texturen, Materialien und Meshes durch Platzhalter (`PlaceholderTexture2D` und so weiter, mit der Größe beziehungsweise dem Umriss des Originals). Godot-Noa ergänzt:
+In this mode Godot replaces textures, materials and meshes with placeholders (`PlaceholderTexture2D` and so on, with the size or outline of the original). GodotN adds:
 
-- **Töne** (WAV, Ogg, MP3, QOA) werden durch einen kurzen stillen Ton mit der gleichen Länge ersetzt, damit Code, der `get_length()` abwartet, weiterläuft. **Schriften** (`FontFile`) werden leer.
-- **Daten, die Skripte lesen:** Skripte (`.gd`, `.cs`) werden vor dem Export durchsucht. Liest ein Skript Bilder als Daten (`get_image()`, `Image.load...`) und nennt es die Datei mit Pfad (`"res://heightmap.png"`), bleibt diese Datei erhalten. Dasselbe gilt für Meshes, die ein Skript in Daten verwandelt (`create_trimesh_shape()`, `create_convex_shape()`, `surface_get_arrays()`, `MeshDataTool` ...). Ohne Pfad im Skript (die Textur kommt aus einer Szene oder einer exportierten Variablen) kann der Export die Datei nicht finden: es gibt eine **Warnung** mit dem Namen des Skripts, und die Datei wird im Export-Dialog von Hand auf „Keep“ gestellt (so bleibt sie, auch ein ganzer Ordner).
-- **Navigation:** Backt ein Skript zur Laufzeit ein Navigations-Mesh aus Meshes (`parse_source_geometry_data`, `bake_navigation_mesh`), gibt es ebenfalls eine Warnung, denn Platzhalter-Meshes haben keine Dreiecke. Im Editor gebackene Navigationsdaten bleiben.
-- **Bericht** nach dem Export (Ausgabe und Datei `<Exportname>.server-report.txt`): was ersetzt wurde (Anzahl und Größe vorher), was erhalten blieb und warum, Warnungen. Die Größen im Bericht sind die Originale; ein Platzhalter kostet einige hundert Bytes bis wenige KB.
+- **Sounds** (WAV, Ogg, MP3, QOA) are replaced by a short silent clip of the same length, so code that waits for `get_length()` keeps running. **Fonts** (`FontFile`) become empty.
+- **Data that scripts read:** scripts (`.gd`, `.cs`) are searched before export. If a script reads images as data (`get_image()`, `Image.load...`) and names the file with a path (`"res://heightmap.png"`), that file is kept. The same goes for meshes that a script turns into data (`create_trimesh_shape()`, `create_convex_shape()`, `surface_get_arrays()`, `MeshDataTool` ...). Without a path in the script (the texture comes from a scene or an exported variable) the export cannot find the file: you get a **warning** naming the script, and you set the file to "Keep" by hand in the export dialog (a whole folder works too).
+- **Navigation:** if a script bakes a navigation mesh from meshes at run time (`parse_source_geometry_data`, `bake_navigation_mesh`), there is also a warning, because placeholder meshes have no triangles. Navigation data baked in the editor stays.
+- **Report** after the export (output and the file `<export name>.server-report.txt`): what was replaced (count and size before), what was kept and why, warnings. The sizes in the report are those of the originals; a placeholder costs a few hundred bytes to a few KB.
 
-Bleibt in jedem Fall: Kollisionsformen, Navigationsdaten, Animationen, Szenen, Skripte.
+Always kept: collision shapes, navigation data, animations, scenes, scripts.
 
-Der Server-Modus ändert nichts an normalen Exporten: ohne den Modus passiert nichts davon.
+Server mode changes nothing about normal exports: without the mode none of this happens.
 
-## Programm (schlanke Server-Vorlage)
+## Program (slim server template)
 
-Mit „Godot Noa > Slim Template“ im Export-Preset (siehe `SLIM_EXPORT.md`) baut der Editor eine Vorlage nur aus dem, was das Projekt braucht. Ist das Preset ein Dedicated-Server-Preset, kommen dazu weg: Fenstersystem (X11, Wayland), Grafik-Schnittstellen (Vulkan, D3D12, Metal, OpenGL), beide Renderer, Raytracing, Soundtreiber (ALSA, PulseAudio), AccessKit und SDL. Das Modul `server_runtime` bleibt drin, auch wenn kein Skript es nennt. Von Hand:
+With "Godot Noa > Slim Template" in the export preset (see `SLIM_EXPORT.md`) the editor builds a template from only what the project needs. If the preset is a dedicated-server preset, these also go: windowing system (X11, Wayland), graphics interfaces (Vulkan, D3D12, Metal, OpenGL), both renderers, ray tracing, sound drivers (ALSA, PulseAudio), AccessKit and SDL. The `server_runtime` module stays in even if no script names it. By hand:
 
     python3 tools/godot-noa/build_slim_template.py --editor bin/godot.linuxbsd.editor.x86_64 \
-        --project /pfad/zum/Spiel --platform linuxbsd --server
+        --project /path/to/game --platform linuxbsd --server
 
-Die Vorlage läuft nur ohne Fenster; ein Export mit dem Feature `dedicated_server` startet ohnehin ohne Grafik und ohne Ton (`--headless` ist nicht nötig). Auf einem Server ohne Grafikbibliotheken (kein X11, kein Vulkan) startet so ein Programm trotzdem.
+The template runs without a window only; an export with the feature `dedicated_server` starts without graphics and sound anyway (`--headless` is not needed). Such a program still starts on a server without graphics libraries (no X11, no Vulkan).
 
-## Beispieldateien
+## Example files
 
-Bei einem Export als Dedicated Server schreibt der Export neben das Programm (Option „Godot Noa > Server Example Files“, an): `server.cfg` (Einstellungen für `ServerRuntime`), `start-server.sh` (Windows: `start-server.bat`), eine systemd-Datei `<name>.service` und ein `Dockerfile`. Vorhandene Dateien werden nie überschrieben. Es gibt keine Server-Uploads und keine Konten; die Dateien sind Vorlagen zum Anpassen (Benutzer, Pfade, Port). Die systemd-Datei und das Dockerfile geben `SIGTERM` weiter, sodass das Spiel vor dem Beenden speichern kann (siehe `SERVER_RUNTIME.md`).
+For a dedicated server export, the export writes these next to the program (option "Godot Noa > Server Example Files", on): `server.cfg` (settings for `ServerRuntime`), `start-server.sh` (Windows: `start-server.bat`), a systemd file `<name>.service` and a `Dockerfile`. Existing files are never overwritten. There are no server uploads and no accounts; the files are templates to adapt (user, paths, port). The systemd file and the Dockerfile pass on `SIGTERM` so the game can save before it exits (see `SERVER_RUNTIME.md`).
 
-## Messen
+## Measuring
 
-Messwerte stehen unten in „Gemessen“. Selbst nachprüfen: `tests/server_export/run_test.sh <Editor> [<normale Vorlage> <Server-Vorlage>]` exportiert ein Beispielspiel (Texturen, Ton, Mesh, Kollisionsform, Ray-Cast, Navigation) normal und als Server und prüft Größe, Bericht und gleiche Ergebnisse. Mit beiden Vorlagen läuft das Spiel auf beiden und vergleicht Physik, Ray-Cast, Navigation, Höhenkarte, Mesh-Größe und Tonlänge.
+Measured values are below under "Measured". To check them yourself: `tests/server_export/run_test.sh <editor> [<normal template> <server template>]` exports a sample game (textures, sound, mesh, collision shape, ray cast, navigation) normally and as a server and checks size, report and identical results. With both templates the game runs on both and compares physics, ray cast, navigation, height map, mesh size and sound length.
 
-## Gemessen
+## Measured
 
-Beispielspiel `tests/server_export` (drei Texturen 1024², 5 s Ton, Kugel-Mesh mit 300×150 Segmenten, Trimesh-Kollisionsform, Navigation, RigidBody, Ray-Cast), Linux, Cloud-VM mit 4 Kernen:
+Sample game `tests/server_export` (three 1024² textures, 5 s of sound, a sphere mesh with 300×150 segments, a trimesh collision shape, navigation, a RigidBody, a ray cast), Linux, cloud VM with 4 cores:
 
-| | normaler Export | Server-Export |
+| | normal export | server export |
 | --- | --- | --- |
-| Paket (`.pck`) | 12,9 MB | 3,3 MB (davon 3,26 MB die Kollisionsform, die bleibt) |
-| Programm (Vorlage) | 55,2 MB | 38,3 MB |
-| Arbeitsspeicher im Betrieb (Spitze) | 111,8 MB | 76,7 MB |
-| Start bis Ende der 2 s Simulation | 2,28 s | 2,35 s |
+| Package (`.pck`) | 12.9 MB | 3.3 MB (3.26 MB of it the collision shape, which stays) |
+| Program (template) | 55.2 MB | 38.3 MB |
+| Memory in operation (peak) | 111.8 MB | 76.7 MB |
+| Start to end of the 2 s simulation | 2.28 s | 2.35 s |
 
-Ergebnisse im Spiel, auf beiden gemessen: Höhenkarte (vom Skript gelesen), Mesh-Größe, Tonlänge (5,0 s), Navigationspfad (2 Punkte, gleiches Ziel), Endhöhe des fallenden RigidBody (0,163) und Ray-Cast-Treffer sind **gleich**. Die Programmgrößen sind ehrlich zu lesen: beide Vorlagen sind ohne X11, Wayland und Vulkan/OpenGL gebaut (die Cloud-VM hat keine Entwicklungsdateien dafür), die 17 MB kommen aus dem Weglassen nicht benutzter Klassen und Module (2D-Physik, 2D-Navigation, XR, Renderer-Code und anderes). Gegen eine Standardvorlage mit Fenstersystem und Grafik-Schnittstellen ist die Ersparnis größer; das wurde hier nicht gemessen. Auch die Startzeit hängt vom Inhalt ab; hier ist sie gleich.
+Results in the game, measured on both: height map (read by the script), mesh size, sound length (5.0 s), navigation path (2 points, same target), final height of the falling RigidBody (0.163) and ray-cast hit are **the same**. Read the program sizes honestly: both templates are built without X11, Wayland and Vulkan/OpenGL (the cloud VM has no development files for them); the 17 MB come from leaving out unused classes and modules (2D physics, 2D navigation, XR, renderer code and more). Against a standard template with a windowing system and graphics interfaces the saving is larger; that was not measured here. Start time also depends on the content; here it is the same.
 
-Beim Bau fielen zwei Fehler auf, die schlanke Vorlagen ohne `RenderingDevice` trafen und behoben sind: `modules/post_process` übersetzte nicht, und `servers/rendering/renderer_viewport.cpp` rief `RenderingDevice` ohne Schutz auf (Linkfehler). Außerdem muss die Server-Vorlage die Platzhalter-Klassen behalten (`PlaceholderMaterial` und andere), die nur der Export erzeugt; die Projektsuche sieht sie nicht.
+Two errors that hit slim templates without `RenderingDevice` showed up during the build and are fixed: `modules/post_process` did not compile, and `servers/rendering/renderer_viewport.cpp` called `RenderingDevice` unguarded (link error). The server template must also keep the placeholder classes (`PlaceholderMaterial` and others) that only the export creates; the project search does not see them.
 
-## Grenzen
+## Limits
 
-- Die Suche nach Datenzugriffen liest nur Quelltext. Zugriffe, die ein Pfad aus Teilen zusammensetzt oder die über mehrere Skripte laufen, findet sie nicht (dann die Warnung oder „Keep“).
-- Eine Szene, die nur ein sichtbares Mesh hat und eine Kollisionsform daraus beim Start baut (`MeshInstance3D.create_trimesh_collision()`), wird nicht gefunden, wenn der Aufruf in einem Skript steht, das das Mesh nicht mit Pfad nennt: Warnung.
-- Windows, macOS und Android sind nicht gemessen. Die Vorlage für Server auf anderen Plattformen entsteht auf diesem Weg, wurde aber nur für Linux gebaut.
+- The search for data access reads source text only. Accesses that build a path from parts, or that go through several scripts, are not found (then use the warning or "Keep").
+- A scene that has only a visible mesh and builds a collision shape from it at start (`MeshInstance3D.create_trimesh_collision()`) is not found if the call is in a script that does not name the mesh with a path: warning.
+- Windows, macOS and Android are not measured. The server template for other platforms is made the same way but was built for Linux only.
 
-## Nur für den Server: der Ordner `server_only`
+## Server only: the `server_only` folder
 
-Alles in einem Ordner mit dem Namen `server_only` (an beliebiger Stelle unter `res://`, auch mehrere) ist nur im Server-Export. Ein normaler Export für Spieler lässt den Ordner samt Inhalt weg; Bilder, Skripte und Szenen darin kommen nicht in das Spielerpaket (kleiner, und niemand findet dort Serverlogik). Der Export als Dedicated Server enthält ihn.
+Everything in a folder named `server_only` (anywhere under `res://`, several are fine) is in the server export only. A normal export for players leaves out the folder with its contents; images, scripts and scenes in it do not get into the player package (smaller, and nobody finds server logic there). The dedicated server export contains it.
 
-Verweist anderer Code auf den Ordner, bricht das beim Spieler zur Laufzeit. Deshalb prüft der Export (nur für Spieler-Exporte) vorher und meldet jeden Fund als **Fehler** in der Export-Meldungsliste:
+If other code refers to the folder, that breaks at run time for the player. So the export checks beforehand (player exports only) and reports every finding as an **error** in the export message list:
 
-- ein Skript, eine Szene, eine Ressource oder ein Shader außerhalb des Ordners nennt einen Pfad in den Ordner (`res://game/server_only/...`),
-- ein Skript außerhalb nutzt eine `class_name` aus einem Skript im Ordner,
-- `project.godot` verweist hinein (zum Beispiel ein Autoload).
+- a script, scene, resource or shader outside the folder names a path into the folder (`res://game/server_only/...`),
+- a script outside uses a `class_name` from a script in the folder,
+- `project.godot` refers into it (for example an autoload).
 
-Server-Code, der Nur-Server-Teile laden will, prüft `OS.has_feature("dedicated_server")` und benutzt dann den Pfad aus einem Skript innerhalb des Ordners. Nicht erkannt werden Pfade, die zur Laufzeit zusammengesetzt werden. Projektdateien werden nie geändert, der Ordner bleibt im Projekt.
+Server code that wants to load server-only parts checks `OS.has_feature("dedicated_server")` and then uses the path from a script inside the folder. Paths assembled at run time are not detected. Project files are never changed; the folder stays in the project.

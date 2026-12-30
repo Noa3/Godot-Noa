@@ -1,28 +1,28 @@
-# Figuren im Editor mit IK posen (Modul `ik_posing`)
+# Posing characters with IK in the editor (module `ik_posing`)
 
-Ziel: Eine Figur im 3D-Editor wie in Unitys Animation Rigging bedienen. Man zieht Hand oder Fuß an einem Griff, die Knochen folgen, und aus dieser Pose werden Keyframes.
+Goal: pose a character in the 3D editor. Drag a hand or foot by a handle, the bones follow, and the pose becomes keyframes.
 
-Das Modul baut auf den vorhandenen Dingen auf (`Skeleton3D`, `TwoBoneIK3D`, `FABRIK3D`, `CCDIK3D`, `JacobianIK3D`, `AnimationPlayer`). Es bringt kein zweites IK-System mit und ist nur im Editor vorhanden: Exportierte Spiele enthalten nichts davon (`config.py` baut es nur für den Editor).
+The module builds on what exists (`Skeleton3D`, `TwoBoneIK3D`, `FABRIK3D`, `CCDIK3D`, `JacobianIK3D`, `AnimationPlayer`). It brings no second IK system and exists only in the editor: exported games contain nothing of it (`config.py` builds it for the editor only).
 
-## Benutzen
+## Use
 
-1. Das `Skeleton3D` der Figur im Hierarchy-Dock wählen, Rechtsklick, **Add IK Handle...**.
-2. Den Knochen anklicken, der das Ziel erreichen soll (Hand, Fuß), den Löser wählen und **Create**.
-   - *Two Bone* (Standard, für Arme und Beine): Kette aus dem gewählten Knochen, seinem Elternknochen und dem Großelternknochen (Hand, Unterarm, Oberarm). Dazu ein Pol-Ziel, das zeigt, wohin Ellbogen oder Knie zeigen.
-   - *FABRIK*, *CCD*, *Jacobian*: lange Ketten (Schwanz, Tentakel, Wirbelsäule). „Bones in chain“ legt die Länge fest.
-3. Es entstehen ein IK-Knoten unter dem Skeleton und ein `Marker3D` als Ziel (bei Two Bone ein zweiter als Pol) direkt unter der Szenenwurzel. Der neue IK-Knoten ist danach gewählt.
-4. Im 3D-Fenster erscheinen am gewählten IK-Knoten Griffe für Ziel und Pol, verbunden mit dem Knochen. Den Griff ziehen: Er bewegt sich auf der Ebene, die zur Kamera zeigt. Rückgängig ist ein Schritt pro Zug. Die Marker lassen sich auch mit den normalen Werkzeugen verschieben, die Griffe folgen.
-5. Keyframes: einen `AnimationPlayer` mit Animation öffnen, den IK-Knoten wählen, Rechtsklick:
-   - **Key IK Handles** schreibt die Position von Ziel und Pol als Keys. Das ist der übliche Weg: Der IK-Knoten bleibt aktiv und rechnet die Knochen zur Laufzeit.
-   - **Bake IK Pose to Bone Keys** schreibt stattdessen die Drehung aller Knochen der Kette als Keys. Danach den IK-Knoten auf *Active = aus* stellen, sonst zieht er die Knochen weiter zum Ziel.
+1. Select the character's `Skeleton3D` in the Hierarchy dock, right-click, **Add IK Handle...**.
+2. Click the bone that should reach the target (hand, foot), choose the solver and press **Create**.
+   - *Two Bone* (default, for arms and legs): a chain of the chosen bone, its parent and its grandparent (hand, forearm, upper arm), plus a pole target that shows where the elbow or knee points.
+   - *FABRIK*, *CCD*, *Jacobian*: long chains (tail, tentacle, spine). "Bones in chain" sets the length.
+3. This creates an IK node under the skeleton and a `Marker3D` as target (for Two Bone a second one as pole) directly under the scene root. The new IK node is selected afterwards.
+4. In the 3D view, handles for target and pole appear on the selected IK node, connected to the bone. Drag a handle: it moves on the plane facing the camera. Each drag is one undo step. The markers can also be moved with the normal tools; the handles follow.
+5. Keyframes: open an `AnimationPlayer` with an animation, select the IK node, right-click:
+   - **Key IK Handles** writes the position of target and pole as keys. This is the usual way: the IK node stays active and computes the bones at run time.
+   - **Bake IK Pose to Bone Keys** writes the rotation of all bones in the chain as keys instead. Then set the IK node to *Active = off*, otherwise it keeps pulling the bones to the target.
 
-## Grenzen
+## Limits
 
-- Nur 3D. Humanoid-Einrichtung (Folge 2) und 2D (Folge 3) sind noch nicht gebaut.
-- Griffe erscheinen am gewählten IK-Knoten, nicht schon, wenn nur das Skeleton gewählt ist.
-- Die Hand-Drehung bestimmt der IK-Löser nicht, nur die Position.
-- Skeletons in importierten Szenen brauchen „Editable Children“, damit die neuen Knoten gespeichert werden können. Der Dialog weist darauf hin.
+- 3D only (2D is in `IK_POSING_2D.md`).
+- Handles appear on the selected IK node, not when only the skeleton is selected.
+- The solver determines only the position of the hand, not its rotation.
+- Skeletons in imported scenes need "Editable Children" so the new nodes can be saved. The dialog says so.
 
-## Dateien
+## Files
 
-`modules/ik_posing/editor/ik_posing_editor.{h,cpp}`: Griffe (`IKHandleGizmoPlugin`), Hierarchy-Menü (`IKPosingContextMenu`) und Dialog samt Keys (`IKPosingEditorPlugin`).
+`modules/ik_posing/editor/ik_posing_editor.{h,cpp}`: handles (`IKHandleGizmoPlugin`), Hierarchy menu (`IKPosingContextMenu`) and the dialog with keys (`IKPosingEditorPlugin`).

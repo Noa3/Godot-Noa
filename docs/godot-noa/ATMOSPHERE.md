@@ -1,38 +1,38 @@
-# Atmosphäre mit Mehrfachstreuung (AtmosphereSkyMaterial)
+# Atmosphere with multiple scattering (`AtmosphereSkyMaterial`)
 
-Ein physikalisch gerechneter Himmel: Luft (Rayleigh), Dunst (Mie) und Ozon, mit Mehrfachstreuung. Blau am Mittag, orange am Abend, dunkelblaues Band in der Dämmerung. Das Modell folgt Hillaire (2020, öffentliche Veröffentlichung). Es ist kein Unreal- oder Unity-Code enthalten.
+A physically based sky: air (Rayleigh), haze (Mie) and ozone, with multiple scattering. Blue at noon, orange in the evening, a dark blue band at dusk. The model follows Hillaire (2020, public paper). No code from another engine is included.
 
-## Benutzen
+## Use
 
-1. `Environment` → Hintergrund `Sky`.
-2. `Sky.sky_material` auf `AtmosphereSkyMaterial` setzen.
-3. Die Sonne ist das erste `DirectionalLight3D` der Szene. Wird es gedreht, ändert sich der Himmel.
+1. `Environment` > Background `Sky`.
+2. Set `Sky.sky_material` to `AtmosphereSkyMaterial`.
+3. The sun is the first `DirectionalLight3D` of the scene. Rotate it and the sky changes.
 
 Optional:
 
-- `apply_to_light(licht, basis_energie)` färbt das Sonnenlicht so, wie die Atmosphäre es bei der aktuellen Sonnenhöhe übrig lässt (warm am Abend, schwarz unter dem Horizont). Dann `use_light_color = false` setzen, damit der Himmel das gefärbte Licht nicht doppelt nutzt.
-- Entfernte Objekte: im `Environment` Nebel mit „Aerial Perspective“ einschalten. Der Nebel liest die Himmelsfarbe, es gibt keinen zweiten Nebelmodus.
-- Wolken: `clouds` auf eine `CloudLayer` setzen (siehe `CLOUDS.md`); ohne Ebene ist der Shader unverändert.
-- `get_sky_color` und `get_sun_transmittance` liefern dieselben Werte auf der CPU, zum Beispiel für Werkzeuge oder eine Tageszeit-Steuerung.
+- `apply_to_light(light, base_energy)` colours the sunlight the way the atmosphere leaves it at the current sun height (warm in the evening, black below the horizon). Then set `use_light_color = false` so the sky does not use the coloured light twice.
+- Distant objects: turn on fog with "Aerial Perspective" in the `Environment`. The fog reads the sky colour; there is no second fog mode.
+- Clouds: set `clouds` to a `CloudLayer` (see `CLOUDS.md`); without a layer the shader is unchanged.
+- `get_sky_color` and `get_sun_transmittance` return the same values on the CPU, for example for tools or a time-of-day control.
 
-## Verhalten
+## Behaviour
 
-- Bestehende Projekte ändern sich nicht: nichts ist aktiv, bis das Material einem `Sky` zugewiesen wird.
-- Läuft in Forward+, Mobile und Compatibility. Der Compatibility-Renderer behandelt die Farbe eines Himmels-Shaders als sRGB, das Material codiert sie dort entsprechend. Alle drei Renderer zeigen dasselbe Bild (Bildvergleich Mittag und Abend unten im Test).
-- Kosten: eine Schleife mit `view_samples` Schritten (Standard 24) je Himmelspixel, dazu zwei kleine Tabellen (128×32 und 32×32), die auf der CPU berechnet werden. Die Tabellen werden nur neu gerechnet, wenn sich Planet- oder Mediumwerte ändern, nicht beim Drehen der Sonne. Gemessen auf Noas PC (RTX 3080) im Vergleich zum ProceduralSky: +0,35 ms bei stillstehender Sonne, +0,7 ms bei bewegter Sonne.
-- Pfad-Tracer: liest die Himmels-Radianz und nutzt damit automatisch denselben Himmel. Sonnenscheibe und Richtungslicht dürfen nicht doppelt zählen; für die Sonnenscheibe gilt die Einstellung `DirectionalLight3D.sky_mode` wie bei anderen Himmeln.
+- Existing projects do not change: nothing is active until the material is assigned to a `Sky`.
+- Works in Forward+, Mobile and Compatibility. The Compatibility renderer treats the colour of a sky shader as sRGB, and the material encodes it accordingly. All three renderers show the same picture.
+- Cost: one loop with `view_samples` steps (default 24) per sky pixel, plus two small tables (128×32 and 32×32) computed on the CPU. The tables are recomputed only when planet or medium values change, not when the sun rotates. Measured on the author's PC (RTX 3080) against `ProceduralSkyMaterial`: +0.35 ms with a still sun, +0.7 ms with a moving sun.
+- Path tracing reads the sky radiance and so uses the same sky automatically. The sun disc and the directional light must not count twice; for the sun disc the `DirectionalLight3D.sky_mode` setting applies as with other skies.
 
-## Modul entfernen
+## Removing the module
 
-Der Code liegt in `modules/atmosphere`. Mit `module_atmosphere_enabled=no` ist er nicht im Build. Ohne Modul gibt es die Klasse nicht, andere Himmel funktionieren weiter.
+The code is in `modules/atmosphere`. With `module_atmosphere_enabled=no` it is not in the build. Without the module the class does not exist; other skies keep working.
 
 ## Test
 
-Testprojekt `tests/atmosphere`. Argumente: `--sun=<Grad>`, `--pitch=`, `--yaw=`, `--scene` (Türme, Nebel, Schatten, `apply_to_light`), `--old` (PhysicalSkyMaterial), `--proc` (ProceduralSkyMaterial), `--linear`, `--out=`.
+Test project `tests/atmosphere`. Arguments: `--sun=<degrees>`, `--pitch=`, `--yaw=`, `--scene` (towers, fog, shadows, `apply_to_light`), `--old` (`PhysicalSkyMaterial`), `--proc` (`ProceduralSkyMaterial`), `--linear`, `--out=`.
 
-Geprüft mit Software-Vulkan (lavapipe) und Software-OpenGL: Mittag, Sonne bei 4° und −4°, Szene mit Aerial Perspective, Forward+, Mobile und Compatibility. Nicht geprüft: echte GPU, Bildzeit, Nachthimmel-Textur, großer `observer_altitude`.
+Checked with software Vulkan (lavapipe) and software OpenGL: noon, sun at 4° and −4°, a scene with aerial perspective, Forward+, Mobile and Compatibility. Not checked: a real GPU, frame time, a night-sky texture, a large `observer_altitude`.
 
-## Bekannte Grenzen
+## Known limits
 
-- Kein Planet von außen. Wolken gibt es als `CloudLayer` (siehe `CLOUDS.md`).
-- Im Compatibility-Renderer wird der Himmel nur in der Radianz-Karte gefiltert wie bei jedem Himmels-Shader; sehr feine Farbverläufe können dort leicht stufig sein.
+- No planet seen from outside. Clouds exist as `CloudLayer` (see `CLOUDS.md`).
+- In the Compatibility renderer the sky is filtered only in the radiance map, as with any sky shader; very fine colour gradients can look slightly stepped there.

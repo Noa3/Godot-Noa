@@ -7,6 +7,9 @@ extends Node3D
 #   --off=ssao,ssil,ssr,sdfgi,fog,glow,shadows,sky,taa  (switch effects off for ablation)
 #   --level=auto|low|medium|high|ultra  (apply a RenderQuality level before measuring; "auto" uses
 #     RenderQuality.get_recommended_level(); --off then only matters for effects the level allows)
+#   --sun_splits=1|2|4  --sun_distance=200  --dir_shadow_size=2048  (sun shadow variants, applied after --level)
+#   --sky_radiance=32|64|128|256|512  --sky_mode=automatic|quality|incremental|realtime  --sky_material=procedural|panorama
+#     (sky variants: how much of the cost at a quality level is the sky pass, how much the radiance update)
 #   --shot=path.png (save the last frame)
 # Print the per pass table with the engine flag --gpu-profile; tools/godot-noa/bench/frame_cost/run.py does both.
 # Motion is counted in frames, not time, so every run sees the same camera path.
@@ -15,6 +18,7 @@ var cfg := {
 	"scene": "outdoor", "motion": "stand", "upscale": "none", "scale": "0.67",
 	"frames": "600", "warmup": "180", "turn": "1.5", "walk": "0.08", "objects": "1500",
 	"off": "", "shot": "", "seed": "7", "level": "",
+	"sun_splits": "", "sun_distance": "", "dir_shadow_size": "", "sky_radiance": "", "sky_mode": "", "sky_material": "",
 }
 var off: PackedStringArray
 var cam: Camera3D
@@ -55,9 +59,23 @@ func _ready() -> void:
 		_build_indoor(rng)
 	_setup_viewport()
 	_apply_level()
+	_apply_sun_variants()
 	vp = get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp, true)
 	last_ticks = Time.get_ticks_usec()
+
+
+func _apply_sun_variants() -> void:
+	if sun == null:
+		return
+	match String(cfg["sun_splits"]):
+		"1": sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		"2": sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		"4": sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	if cfg["sun_distance"] != "":
+		sun.directional_shadow_max_distance = float(cfg["sun_distance"])
+	if cfg["dir_shadow_size"] != "":
+		RenderingServer.directional_shadow_atlas_set_size(int(cfg["dir_shadow_size"]), false)
 
 
 func _apply_level() -> void:
@@ -83,7 +101,23 @@ func _build_environment() -> void:
 	env.background_mode = Environment.BG_SKY if not off.has("sky") else Environment.BG_COLOR
 	env.background_color = Color(0.45, 0.6, 0.8)
 	var sky := Sky.new()
-	sky.sky_material = ProceduralSkyMaterial.new()
+	if cfg["sky_material"] == "panorama":
+		# A plain gradient, no procedural shader: what is left of the sky when its shader costs nothing.
+		var img := Image.create(64, 32, false, Image.FORMAT_RGBH)
+		for y in 32:
+			for x in 64:
+				img.set_pixel(x, y, Color(0.45, 0.6, 0.8).lerp(Color(0.2, 0.3, 0.5), float(y) / 31.0))
+		var pm := PanoramaSkyMaterial.new()
+		pm.panorama = ImageTexture.create_from_image(img)
+		sky.sky_material = pm
+	else:
+		sky.sky_material = ProceduralSkyMaterial.new()
+	if cfg["sky_radiance"] != "":
+		sky.radiance_size = {"32": Sky.RADIANCE_SIZE_32, "64": Sky.RADIANCE_SIZE_64, "128": Sky.RADIANCE_SIZE_128,
+			"256": Sky.RADIANCE_SIZE_256, "512": Sky.RADIANCE_SIZE_512}[cfg["sky_radiance"]]
+	if cfg["sky_mode"] != "":
+		sky.process_mode = {"automatic": Sky.PROCESS_MODE_AUTOMATIC, "quality": Sky.PROCESS_MODE_QUALITY,
+			"incremental": Sky.PROCESS_MODE_INCREMENTAL, "realtime": Sky.PROCESS_MODE_REALTIME}[cfg["sky_mode"]]
 	env.sky = sky
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY

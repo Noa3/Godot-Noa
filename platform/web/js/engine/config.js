@@ -297,6 +297,19 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		onStage: null,
 		/**
+		 * A callback function that is called when the engine crashes (for example because the device ran out of memory).
+		 * By default a message is shown on top of the page.
+		 *
+		 * @callback EngineConfig.onAbort
+		 * @param {string} message The abort message from the engine.
+		 */
+		/**
+		 * @ignore
+		 * @export
+		 * @type {?function(string)}
+		 */
+		onAbort: null,
+		/**
 		 * A callback function for handling the standard output stream. This method should usually only be used in debug pages.
 		 *
 		 * By default, ``console.log()`` is used.
@@ -362,13 +375,30 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 	 * @ignore
 	 * @param {string} loadPath
 	 * @param {!Response} response
-	 * @param {function(*):void} onError
+	 * @param {function(!Error)=} onFail Godot-Noa: called when the engine's WebAssembly cannot be compiled or started.
 	 * @return {!Object}
 	 */
-	Config.prototype.getModuleConfig = function (loadPath, response, onError) {
+	Config.prototype.getModuleConfig = function (loadPath, response, onFail) {
 		let r = response;
 		const gdext = this.gdextensionLibs;
+		// Godot-Noa: without this the start-up promise never settled when the browser refused the module (old browser,
+		// out of memory on a phone), and the page stayed on the progress bar for ever.
+		function fail(err) {
+			const explained = Features.explainWasmError(err);
+			if (typeof (onFail) === 'function') {
+				onFail(explained);
+			}
+		}
+		const onAbort = this.onAbort;
 		return {
+			'onAbort': function (what) {
+				// The engine crashed (typically out of memory on a small device). Without a message the canvas just freezes.
+				if (typeof (onAbort) === 'function') {
+					onAbort(what);
+				} else {
+					Features.showFatalNotice(Features.explainAbort(what));
+				}
+			},
 			'print': this.onPrint,
 			'printErr': this.onPrintError,
 			'thisProgram': this.executable,
@@ -380,11 +410,11 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 					onSuccess(result['instance'], result['module']);
 				}
 				if (typeof (WebAssembly.instantiateStreaming) !== 'undefined') {
-					WebAssembly.instantiateStreaming(Promise.resolve(r), imports).then(done).catch(onError);
+					WebAssembly.instantiateStreaming(Promise.resolve(r), imports).then(done, fail);
 				} else {
 					r.arrayBuffer().then(function (buffer) {
-						return WebAssembly.instantiate(buffer, imports);
-					}).then(done).catch(onError);
+						WebAssembly.instantiate(buffer, imports).then(done, fail);
+					}, fail);
 				}
 				r = null;
 				return {};
@@ -442,10 +472,22 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		locale = locale.replace('-', '_');
 		const onExit = this.onExit;
 		let onDeviceLost = this.onWebGPUDeviceLost;
-		if (this.renderingDriver === 'webgpu' && this.preinitializedWebGPUDevice && typeof onDeviceLost === 'function') {
+		let exited = false;
+		if (this.renderingDriver === 'webgpu' && this.preinitializedWebGPUDevice) {
+			// Godot-Noa: without a custom callback, tell the player on the page (same notice as a crash or a lost WebGL
+			// context). The GPU is taken away when the tab sleeps, the driver resets or the device runs out of memory.
+			const customCallback = typeof onDeviceLost === 'function';
 			this.preinitializedWebGPUDevice.lost.then(function (info) {
-				if (onDeviceLost) {
+				if (info && info.reason === 'destroyed') {
+					return;
+				}
+				if (exited) {
+					return; // Not an error: the engine quit first.
+				}
+				if (customCallback) {
 					onDeviceLost(info);
+				} else {
+					Features.showFatalNotice(Features.explainDeviceLost(info));
 				}
 			});
 		}
@@ -465,6 +507,7 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 			'onFirstFrame': onFirstFrame,
 			'onExit': function (p_code) {
 				onDeviceLost = null;
+				exited = true;
 				cleanup(); // We always need to call the cleanup callback to free memory.
 				if (typeof (onExit) === 'function') {
 					onExit(p_code);

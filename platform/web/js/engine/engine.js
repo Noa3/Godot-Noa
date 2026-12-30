@@ -206,6 +206,20 @@ const Engine = (function () {
 				// Read by RenderingContextDriverWebGPU::initialize().
 				me.rtenv['preinitializedWebGPUDevice'] = me.config.preinitializedWebGPUDevice;
 				me.rtenv['webgpuAdapterInfo'] = me.config.webgpuAdapterInfo;
+				// Godot-Noa: a crash after start (a WebAssembly trap, e.g. out of memory on a small device) leaves a frozen
+				// canvas. Say so on the page instead of failing silently.
+				window.addEventListener('error', function (event) {
+					const e = event['error'];
+					const msg = String((e && e.message) || event['message'] || '');
+					if ((typeof WebAssembly === 'object' && e instanceof WebAssembly.RuntimeError)
+						|| /^(unreachable|memory access out of bounds|aborted)/i.test(msg)) {
+						if (typeof (me.config.onAbort) === 'function') {
+							me.config.onAbort(msg);
+						} else {
+							Features.showFatalNotice(Features.explainAbort(msg));
+						}
+					}
+				});
 				// Under JSPI (-sJSPI=1), callMain wraps main() via WebAssembly.promising()
 				// and returns a Promise; await it before treating startup as complete.
 				Promise.resolve(me.rtenv['callMain'](args)).then(function () {
@@ -295,6 +309,7 @@ const Engine = (function () {
 					return new Promise(function (resolve, reject) {
 						promise.then(function (response) {
 							const cloned = new Response(response.clone().body, { 'headers': [['content-type', 'application/wasm']] });
+							// Godot-Noa: a module the browser cannot compile or start must reject, or the page hangs.
 							Godot(me.config.getModuleConfig(loadPath, cloned, reject)).then(function (module) {
 								const paths = me.config.persistentPaths;
 								progress.module = true;
@@ -306,9 +321,11 @@ const Engine = (function () {
 										Engine.unload();
 									}
 									resolve();
-								});
-							}).catch(reject);
-						}).catch(reject);
+								}, reject);
+							}, function (err) {
+								reject(Features.explainWasmError(err));
+							});
+						}, reject);
 					});
 				}
 				preloader.setProgressFunc(this.config.onProgress);

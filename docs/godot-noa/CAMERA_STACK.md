@@ -34,15 +34,24 @@ A 3D overlay without an environment of its own keeps the lighting, fog and tone 
 
 ## Cost
 
-Per active overlay, computed (not measured yet): one render target of the base view's size.
+Measured on an RTX 5090 at 1080p with TAA off (GPU time of the whole frame, video memory of the process), one overlay with an empty or small scene:
 
-| | 1080p | 4K |
+| | GPU time | Video memory |
 |---|---|---|
-| 2D overlay, RGBA8 | 8 MB | 33 MB |
-| 3D overlay, no MSAA (RGBA16F colour, depth, RGBA8 output) | about 33 MB | about 133 MB |
-| 3D overlay, 4x MSAA | about 125 MB | about 500 MB |
+| No overlay | 0.93 ms | 695 MiB |
+| 2D overlay | 0.95 ms | +12.5 MiB |
+| 3D overlay | 1.30 to 1.33 ms | +64 MiB |
+| 3D overlay, MSAA 4x (base also 4x) | 1.43 ms (1.02 ms without overlay) | +165 MiB |
+| 3D overlay at 4K | | +231 MiB (MSAA 4x: +637 MiB) |
 
-A 3D overlay renders sky handling, tone mapping and shadows again; set `CameraOverlay.render_shadows` to false to skip the positional shadow atlas. Use overlays for a few, small jobs. Scaling (`scaling_3d_scale`) of the base viewport applies to the overlay too.
+An integrated GPU spends about 26 % more frame time on a 3D overlay. A disabled overlay costs nothing.
+
+- A **2D overlay is nearly free**. Use it for HUD-like jobs (UI, portraits, 2D effects on their own layer).
+- A **3D overlay is not**: even with nothing to draw it adds about 0.3 ms, because each viewport repeats fixed work (sky setup, scene setup, depth pre-pass, lighting data, tone mapping, composition). Keep their number small and turn them off while unused (`enabled`).
+- `CameraOverlay.base_lighting = false` gives the overlay no ambient light or reflections from the base view's sky and skips the sky setup (about 0.07 ms). Use it when the overlay shows self-lit or unlit objects.
+- `CameraOverlay.render_shadows = false` skips the positional shadow atlas of the overlay. Directional shadows cannot be turned off per viewport without a renderer change.
+- `CameraOverlay.msaa_3d` lets a 3D overlay use less (or no) multisampling than the base view. The multisampled buffers dominate its memory (MSAA 4x about 2.5 times more than none), so an overlay for a small job rarely needs it. Screen-space anti-aliasing (FXAA, SMAA) is inherited and much cheaper.
+- Scaling (`scaling_3d_scale`) of the base viewport applies to the overlay too. TAA and upscalers (FSR, DLSS, MetalFX) are turned off for the overlay because they make its output opaque; it uses bilinear scaling at the base scale instead.
 
 ## Known limits
 

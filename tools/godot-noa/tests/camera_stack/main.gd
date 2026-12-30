@@ -430,6 +430,12 @@ func test_3d_base_lighting() -> void:
 	await frames(8)
 	var without := stack.get_overlay_viewport(0).get_texture().get_image().get_pixel(SIZE.x / 2, SIZE.y / 2)
 	check("base lighting off: no ambient light, the object is dark but still drawn", without.a > 0.9 and (without.r + without.g + without.b) < 0.05, str(without))
+	host.msaa_3d = Viewport.MSAA_4X
+	await frames(4)
+	check("msaa_3d inherit: the overlay uses the base view's MSAA", stack.get_overlay_viewport(0).msaa_3d == Viewport.MSAA_4X)
+	ov.msaa_3d = 0
+	await frames(4)
+	check("msaa_3d 0: the overlay has none while the base keeps 4x", stack.get_overlay_viewport(0).msaa_3d == Viewport.MSAA_DISABLED and host.msaa_3d == Viewport.MSAA_4X)
 	stack.queue_free()
 	world.queue_free()
 

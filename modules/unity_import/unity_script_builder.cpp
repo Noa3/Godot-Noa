@@ -50,7 +50,7 @@
 namespace {
 
 const char *PATCH_DIR = ".unity_patched";
-const int MAX_PATCHED_LINES = 25;
+const int MAX_PATCHED_LINES = 60;
 // A big project (thousands of scripts) needs many rounds: every round removes the statements the compiler names.
 const int MAX_ROUNDS = 200;
 const double MAX_BLANK_SHARE = 0.4; // A script with more than this share of its code disabled is left out instead.
@@ -315,6 +315,9 @@ int UnityScriptBuilder::statement_start(const Vector<String> &p_lines, int p_ind
 		if (prev.is_empty()) {
 			continue;
 		}
+		if (prev.begins_with("#")) {
+			break; // #if / #endif / #region lines are never part of a statement.
+		}
 		if (prev.ends_with(";") || prev.ends_with("{") || prev.ends_with("}") || prev.ends_with(":") || (prev.begins_with("[") && prev.ends_with("]"))) {
 			break; // An attribute line.
 		}
@@ -497,8 +500,8 @@ static bool _is_return_statement_start(const String &p_trimmed) {
 	return next == ' ' || next == '\t' || next == '(' || next == '/' || next == '"' || next == '-' || next == '!' || next == '@' || next == '$';
 }
 
-String UnityScriptBuilder::disabled_line_text(const String &p_original, bool p_empty_statement) {
-	const bool is_return = _is_return_statement_start(p_original.strip_edges());
+String UnityScriptBuilder::disabled_line_text(const String &p_original, bool p_empty_statement, bool p_statement_start) {
+	const bool is_return = p_statement_start && _is_return_statement_start(p_original.strip_edges());
 	return String(p_empty_statement ? "; " : is_return ? "return default; "
 													   : "") +
 			"// [unity_import] disabled: it uses an API the compatibility layer does not have";
@@ -530,7 +533,7 @@ static String _kept_declaration(const String &p_line) {
 	return m->get_string(1) + type + " " + name + " = default; // [unity_import] disabled: it uses an API the compatibility layer does not have (the variable is kept)";
 }
 
-Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines, HashSet<int> *r_empty_statement, HashMap<int, String> *r_kept_declaration, const HashSet<int> *p_hard) {
+Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines, HashSet<int> *r_empty_statement, HashMap<int, String> *r_kept_declaration, const HashSet<int> *p_hard, HashSet<int> *r_starts) {
 	HashSet<int> blank;
 	for (int n : p_error_lines) {
 		if (n <= 0 || n > p_lines.size() || blank.has(n - 1)) {
@@ -548,16 +551,33 @@ Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const
 			a = n - 1;
 			b = a; // Most likely a misparse; blank only the line.
 		}
+		// The attributes above a declaration go with it, or they would attach to the next member (two [SerializeField] on one field).
+		const int decl_line = a;
+		const bool keeps_declaration = r_kept_declaration && (p_hard == nullptr || !p_hard->has(decl_line)) && !_kept_declaration(p_lines[decl_line]).is_empty();
+		for (int i = a - 1; i >= 0 && !keeps_declaration; i--) {
+			const String prev = _code_of(p_lines[i]).strip_edges();
+			if (prev.is_empty()) {
+				continue;
+			}
+			if (prev.begins_with("[") && prev.ends_with("]")) {
+				a = i;
+				continue;
+			}
+			break;
+		}
 		for (int i = a; i <= b; i++) {
 			blank.insert(i);
 		}
-		if (r_empty_statement && _is_braceless_body(p_lines, a)) {
-			r_empty_statement->insert(a);
+		if (r_starts) {
+			r_starts->insert(decl_line);
 		}
-		if (r_kept_declaration && (p_hard == nullptr || !p_hard->has(a)) && !(r_empty_statement && r_empty_statement->has(a))) {
-			const String kept = _kept_declaration(p_lines[a]);
+		if (r_empty_statement && _is_braceless_body(p_lines, decl_line)) {
+			r_empty_statement->insert(decl_line);
+		}
+		if (r_kept_declaration && (p_hard == nullptr || !p_hard->has(decl_line)) && !(r_empty_statement && r_empty_statement->has(decl_line))) {
+			const String kept = _kept_declaration(p_lines[decl_line]);
 			if (!kept.is_empty()) {
-				(*r_kept_declaration)[a] = kept;
+				(*r_kept_declaration)[decl_line] = kept;
 			}
 		}
 	}
@@ -668,7 +688,8 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 			}
 			HashSet<int> empty_statement;
 			HashMap<int, String> kept_declaration;
-			const Vector<int> blank = blank_lines(lines, errs, &empty_statement, &kept_declaration, hard.getptr(kv.key));
+			HashSet<int> starts;
+			const Vector<int> blank = blank_lines(lines, errs, &empty_statement, &kept_declaration, hard.getptr(kv.key), &starts);
 			int code_lines = 0;
 			for (const String &l : lines) {
 				const String t = l.strip_edges();
@@ -681,7 +702,11 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				continue;
 			}
 			for (int i : blank) {
-				lines.write[i] = kept_declaration.has(i) ? kept_declaration[i] : disabled_line_text(lines[i], empty_statement.has(i));
+				if (lines[i].strip_edges().begins_with("#")) {
+					continue; // A preprocessor line stays, so #if and #endif keep matching.
+				}
+				// `return default;` only where a whole `return` statement is disabled; a return inside a disabled member goes with it.
+				lines.write[i] = kept_declaration.has(i) ? kept_declaration[i] : disabled_line_text(lines[i], empty_statement.has(i), starts.has(i));
 				if (kept_declaration.has(i)) {
 					weakened[kv.key].insert(i + 1);
 				}

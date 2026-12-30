@@ -111,8 +111,8 @@ namespace UnityEngine
         internal Godot.Texture2D native; // The sprite's own picture: the whole texture or a region of a sheet.
         internal Godot.Texture2D sheet; // The whole texture when the sprite is a region of a sheet.
         internal Godot.Vector2 pivotFraction = new Godot.Vector2(0.5f, 0.5f); // Unity's pivot, origin bottom-left.
-        float ppu = Convert.PixelsPerUnit;
-        public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot) => Create(texture, rect, pivot, Convert.PixelsPerUnit);
+        float ppu = UnityConvert.PixelsPerUnit;
+        public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot) => Create(texture, rect, pivot, UnityConvert.PixelsPerUnit);
         public static Sprite Create(Texture2D texture, Rect rect, Vector2 pivot, float pixelsPerUnit)
         {
             var whole = texture?.native;
@@ -287,10 +287,10 @@ namespace UnityEngine
         {
             get
             {
-                if (Patch != null) return new Vector2(Patch.Size.X, Patch.Size.Y) / Convert.PixelsPerUnit;
-                var t = sprite?.native; return t == null ? Vector2.zero : new Vector2(t.GetWidth(), t.GetHeight()) / Convert.PixelsPerUnit;
+                if (Patch != null) return new Vector2(Patch.Size.X, Patch.Size.Y) / UnityConvert.PixelsPerUnit;
+                var t = sprite?.native; return t == null ? Vector2.zero : new Vector2(t.GetWidth(), t.GetHeight()) / UnityConvert.PixelsPerUnit;
             }
-            set { if (Patch != null) { Patch.Size = new Godot.Vector2(value.x, value.y) * Convert.PixelsPerUnit; } }
+            set { if (Patch != null) { Patch.Size = new Godot.Vector2(value.x, value.y) * UnityConvert.PixelsPerUnit; } }
         }
         public bool flipX
         {
@@ -391,7 +391,7 @@ namespace UnityEngine
         public static void PlayClipAtPoint(AudioClip c, Vector3 position, float volume = 1f)
         {
             if (c?.native == null) return;
-            var p = new Godot.AudioStreamPlayer3D { Stream = c.native, VolumeDb = volume <= 0.0001f ? -80f : 20f * Mathf.Log10(volume), Position = Convert.ToGodot(position) };
+            var p = new Godot.AudioStreamPlayer3D { Stream = c.native, VolumeDb = volume <= 0.0001f ? -80f : 20f * Mathf.Log10(volume), Position = UnityConvert.ToGodot(position) };
             p.Finished += p.QueueFree;
             UnityRuntime.AddToScene(p);
             p.CallDeferred("play");
@@ -468,6 +468,15 @@ namespace UnityEngine.SceneManagement
             return null;
         }
 
+        // A scene of the build that is not loaded is an invalid scene, like in Unity (scripts test IsValid() to decide to load it).
+        static Scene DescribeLoaded(string path)
+        {
+            if (path != null && UnityRuntime.Tree != null)
+                foreach (var r in LoadedRoots())
+                    if (r.SceneFilePath == path) return DescribeRoot(r);
+            return default;
+        }
+
         static Scene Describe(string path)
         {
             var scene = new Scene
@@ -524,7 +533,7 @@ namespace UnityEngine.SceneManagement
             hit.QueueFree();
             return op;
         }
-        public static Scene GetSceneByPath(string path) => Describe(Resolve(path) ?? path);
+        public static Scene GetSceneByPath(string path) => DescribeLoaded(Resolve(path) ?? path);
         public static bool SetActiveScene(Scene scene)
         {
             if (scene.root == null || !Godot.GodotObject.IsInstanceValid(scene.root) || UnityRuntime.Tree == null) return scene.root == null;
@@ -542,10 +551,10 @@ namespace UnityEngine.SceneManagement
         public static AsyncOperation UnloadSceneAsync(int sceneBuildIndex) => Unload(GetSceneByBuildIndex(sceneBuildIndex).path);
         public static AsyncOperation UnloadSceneAsync(Scene scene) => Unload(scene.path);
         public static AsyncOperation LoadSceneAsync(string name, LoadSceneParameters p) => LoadSceneAsync(name, p.loadSceneMode);
-        public static Scene LoadScene(string name, LoadSceneParameters p) { LoadScene(name, p.loadSceneMode); return GetSceneByName(name); }
+        public static Scene LoadScene(string name, LoadSceneParameters p) { LoadScene(name, p.loadSceneMode); return Describe(Resolve(name)); }
         public static Scene GetActiveScene() => Describe(UnityRuntime.Tree?.CurrentScene?.SceneFilePath);
-        public static Scene GetSceneByName(string name) => Describe(Resolve(name));
-        public static Scene GetSceneByBuildIndex(int i) => Describe(i >= 0 && i < BuildScenes.Length ? BuildScenes[i] : null);
+        public static Scene GetSceneByName(string name) => DescribeLoaded(Resolve(name));
+        public static Scene GetSceneByBuildIndex(int i) => DescribeLoaded(i >= 0 && i < BuildScenes.Length ? BuildScenes[i] : null);
 
         public static void LoadScene(string name, LoadSceneMode mode = LoadSceneMode.Single) => Load(Resolve(name), name, mode);
         public static void LoadScene(int buildIndex, LoadSceneMode mode = LoadSceneMode.Single) =>

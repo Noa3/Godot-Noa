@@ -2877,10 +2877,28 @@ void DisplayServerWindows::_update_window_style(DisplayServerEnums::WindowID p_w
 	SetWindowPos(wd.hWnd, _is_always_on_top_recursive(p_window) ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | ((wd.no_focus || wd.is_popup) ? SWP_NOACTIVATE : 0));
 
 	if (p_repaint) {
-		RECT rect;
-		GetWindowRect(wd.hWnd, &rect);
-		Vector2i off = (wd.multiwindow_fs || (!wd.fullscreen && wd.borderless && wd.maximized)) ? _get_screen_expand_offset(window_get_current_screen(p_window)) : Vector2i();
-		MoveWindow(wd.hWnd, rect.left, rect.top, rect.right - rect.left + off.x, rect.bottom - rect.top - off.y, TRUE);
+		// Re-apply the window rect so the new style takes effect. This must be idempotent: it is called for every
+		// flag change, and adding or subtracting the fullscreen expand offset to the current rect each time made a
+		// fullscreen window shrink (or grow) by the offset (2 px) with every call.
+		if (wd.fullscreen && wd.multiwindow_fs) {
+			int cs = window_get_current_screen(p_window);
+			Point2 pos = screen_get_position(cs) + _get_screens_origin();
+			Size2 size = screen_get_size(cs);
+			Vector2i off = _get_screen_expand_offset(cs);
+			MoveWindow(wd.hWnd, pos.x, pos.y, size.width + off.x, size.height + off.y, TRUE);
+		} else if (!wd.fullscreen && wd.borderless && wd.maximized) {
+			// Borderless maximized window: usable area plus the expand border. The old code added the offset to the
+			// current rect, so this case drifted by the offset on every call as well.
+			int cs = window_get_current_screen(p_window);
+			Rect2i usable = screen_get_usable_rect(cs);
+			Point2 pos = usable.position + _get_screens_origin();
+			Vector2i off = _get_screen_expand_offset(cs);
+			MoveWindow(wd.hWnd, pos.x, pos.y, usable.size.width + off.x, usable.size.height + off.y, TRUE);
+		} else {
+			RECT rect;
+			GetWindowRect(wd.hWnd, &rect);
+			MoveWindow(wd.hWnd, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, TRUE);
+		}
 	}
 }
 
@@ -3108,6 +3126,10 @@ void DisplayServerWindows::window_set_flag(DisplayServerEnums::WindowFlags p_fla
 			ERR_FAIL_COND_MSG(wd.transient_parent != DisplayServerEnums::INVALID_WINDOW_ID && p_enabled, "Transient windows can't become on top.");
 			if (p_enabled && wd.parent_hwnd) {
 				print_line("Embedded window can't become on top.");
+				return;
+			}
+			if (wd.always_on_top == p_enabled) {
+				// Nothing changes; skip the style and rect update.
 				return;
 			}
 			wd.always_on_top = p_enabled;

@@ -57,6 +57,9 @@
 #include "scene/3d/skeleton_3d.h"
 #include "scene/3d/world_environment.h"
 #include "scene/animation/animation_player.h"
+#include "scene/gui/control.h"
+#include "scene/main/canvas_item.h"
+#include "scene/main/canvas_layer.h"
 #include "scene/resources/3d/primitive_meshes.h"
 #include "scene/resources/3d/skin.h"
 #include "scene/resources/3d/sky_material.h"
@@ -2098,6 +2101,10 @@ static bool _set_field_path(Dictionary &r_fields, const String &p_path, const Va
 				return true;
 			}
 			Variant child = d.get(st.key, Variant());
+			// An empty list is saved as `{}` by some Unity versions: it is a list as soon as an entry or its size is set.
+			if (child.get_type() == Variant::DICTIONARY && Dictionary(child).is_empty() && (p_steps[p_at + 1].is_index || p_steps[p_at + 1].is_size)) {
+				child = Array();
+			}
 			if (child.get_type() != Variant::DICTIONARY && child.get_type() != Variant::ARRAY) {
 				child = p_steps[p_at + 1].is_index || p_steps[p_at + 1].is_size ? Variant(Array()) : Variant(Dictionary());
 			}
@@ -2128,6 +2135,12 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 	Array arr = list;
 	int unsupported = 0;
 	int applied_2d = 0;
+	HashMap<String, int> list_sizes; // Lists whose size the instance set, by property path.
+	// Why overrides were not applied, by property (the first name of its path): the report shows them for the next check.
+	HashMap<String, int> skipped;
+	auto skip = [&](const String &p_reason, const String &p_prop) {
+		skipped[p_reason + " (" + p_prop.get_slice(".", 0) + ")"]++;
+	};
 	// Components and objects the instance removed from its prefab (Unity: "Removed Component" / "Removed GameObject").
 	{
 		Variant removed_gos = mod.get("m_RemovedGameObjects", Array());
@@ -2209,6 +2222,7 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 			if (cn && (*cn)->has_meta("_unity_2d")) {
 				Array stash_list = (*cn)->get_meta("_unity_2d");
 				bool done = false;
+				bool leftover = false;
 				for (int i = 0; i < stash_list.size() && !done; i++) {
 					Dictionary entry_doc = stash_list[i];
 					if (int64_t(entry_doc.get("file_id", 0)) != target) {
@@ -2216,6 +2230,21 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 					}
 					const Variant ref = e.get("objectReference", Variant());
 					const bool is_object = ref.get_type() == Variant::DICTIONARY && (_ref_id(ref) != 0 || !_ref_guid(ref).is_empty());
+					// Entries after the size that the instance set are leftovers of a longer list: they do not grow it.
+					const int arr_at = prop.find(".Array.");
+					if (arr_at >= 0) {
+						const String list_path = prop.left(arr_at);
+						if (prop.ends_with(".Array.size")) {
+							list_sizes[prop.left(prop.length() - 11)] = (int)UnityYAML::to_int(value, 0);
+						} else if (prop.substr(arr_at).begins_with(".Array.data[") && list_sizes.has(list_path)) {
+							const int idx = prop.substr(arr_at + 12).to_int();
+							if (idx >= list_sizes[list_path]) {
+								skip("entry beyond the size of its list", prop);
+								leftover = true;
+								break;
+							}
+						}
+					}
 					Dictionary data = entry_doc.get("data", Dictionary());
 					if (!entry_doc.has("own_copy")) {
 						// The first override takes a private copy, so other instances of the same prefab are not changed.
@@ -2232,6 +2261,9 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 				if (done) {
 					(*cn)->set_meta("_unity_2d", stash_list);
 					applied_2d++;
+					continue;
+				}
+				if (leftover) {
 					continue;
 				}
 			}
@@ -2283,6 +2315,9 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 				}
 			}
 			unsupported++;
+			skip(cn == nullptr ? "target component not found in the prefab" : (*cn)->has_meta("_unity_2d") ? "2D component data did not accept the path"
+																										   : "component has nothing to override",
+					prop);
 			continue;
 		}
 		if (prop == "m_Name") {
@@ -2328,6 +2363,7 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 			// Editor-only hints.
 		} else {
 			unsupported++;
+			skip("property of the object itself", prop);
 		}
 	}
 	for (Node3D *n : dirty) {
@@ -2339,10 +2375,57 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 		owner->_apply_trs(n);
 	}
 	if (applied_2d > 0) {
-		UnityImportReport::count("prefab overrides applied to 2D components", applied_2d);
+		UnityImportReport::count("converted:prefab overrides applied to 2D components", applied_2d);
+		UnityImportReport::count("converted:prefab overrides applied in " + p_source->path.get_file(), applied_2d);
+	}
+	for (const KeyValue<String, int> &kv : skipped) {
+		UnityImportReport::count("warning:prefab override not applied: " + kv.key, kv.value);
+		UnityImportReport::count("warning:prefab overrides skipped in " + p_source->path.get_file(), kv.value);
 	}
 	if (unsupported > 0) {
 		_warn(itos(unsupported) + " property override(s) of prefab instances (components, materials, added objects) were not applied.");
+	}
+}
+
+// Canvas layers and Controls below a 3D object (or below a layer) do not follow the visibility of the objects above them: a document
+// of an inactive game object would be shown. Each such node keeps its own flag (meta "unity_self_active"), and is hidden while
+// an object above it is hidden; SetActive in the C# layer refreshes it the other way round.
+static bool _ancestors_visible(const Node *p_node) {
+	for (const Node *a = p_node->get_parent(); a; a = a->get_parent()) {
+		if (const Node3D *n3 = Object::cast_to<Node3D>(a)) {
+			if (!n3->is_visible()) {
+				return false;
+			}
+		} else if (const CanvasItem *ci = Object::cast_to<CanvasItem>(a)) {
+			if (!ci->is_visible()) {
+				return false;
+			}
+		} else if (const CanvasLayer *cl = Object::cast_to<CanvasLayer>(a)) {
+			if (!cl->is_visible()) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+static void _apply_ui_visibility(Node *p_node) {
+	CanvasLayer *layer = Object::cast_to<CanvasLayer>(p_node);
+	Control *control = Object::cast_to<Control>(p_node);
+	const bool boundary = layer || (control && p_node->get_parent() && !Object::cast_to<CanvasItem>(p_node->get_parent()) && !Object::cast_to<CanvasLayer>(p_node->get_parent()));
+	if (boundary) {
+		const bool self_visible = layer ? layer->is_visible() : control->is_visible();
+		p_node->set_meta("unity_self_active", self_visible);
+		if (self_visible && !_ancestors_visible(p_node)) {
+			if (layer) {
+				layer->set_visible(false);
+			} else {
+				control->set_visible(false);
+			}
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_apply_ui_visibility(p_node->get_child(i));
 	}
 }
 
@@ -2603,6 +2686,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 		if (converted != root) {
 			// The root itself was a UI object: it is no Node3D any more, nothing else is left to convert.
 			UnityImportReport::count("ui:file whose root is a UI object");
+			_apply_ui_visibility(converted);
 			_set_owner(converted, converted);
 			return converted;
 		}
@@ -2618,11 +2702,13 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 				Node2D *root2d = Unity2DConverter::flatten(root, this, is_scene);
 				memdelete(root);
 				root = nullptr;
+				_apply_ui_visibility(root2d);
 				_set_owner(root2d, root2d);
 				return root2d;
 			}
 		}
 		UnityParticleConverter::apply_world_gravity(root);
+		_apply_ui_visibility(root);
 		_set_owner(root, root);
 	}
 	return root;

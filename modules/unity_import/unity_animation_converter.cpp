@@ -46,6 +46,7 @@
 #include "scene/animation/animation_node_state_machine.h"
 #include "scene/animation/animation_player.h"
 #include "scene/animation/animation_tree.h"
+#include "scene/gui/control.h"
 #include "scene/resources/animation_library.h"
 #include "scene/resources/packed_scene.h"
 
@@ -1029,13 +1030,13 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 
 namespace {
 
-void _collect_animators_3d(Node *p_node, Vector<Node3D *> &r_nodes) {
-	if (Node3D *n3 = Object::cast_to<Node3D>(p_node)) {
-		if (n3->has_meta("_unity_2d")) {
-			Array list = n3->get_meta("_unity_2d");
+void _collect_animators_3d(Node *p_node, Vector<Node *> &r_nodes) {
+	if (Object::cast_to<Node3D>(p_node) || Object::cast_to<Control>(p_node)) {
+		if (p_node->has_meta("_unity_2d")) {
+			Array list = p_node->get_meta("_unity_2d");
 			for (int i = 0; i < list.size(); i++) {
 				if (String(Dictionary(list[i]).get("type_name", "")) == "Animator") {
-					r_nodes.push_back(n3);
+					r_nodes.push_back(p_node);
 					break;
 				}
 			}
@@ -1049,9 +1050,9 @@ void _collect_animators_3d(Node *p_node, Vector<Node3D *> &r_nodes) {
 } // namespace
 
 void UnityAnimationConverter::build_animators_3d(Node *p_root, UnityPhysicsConverter::Host *p_host) {
-	Vector<Node3D *> nodes;
+	Vector<Node *> nodes;
 	_collect_animators_3d(p_root, nodes);
-	for (Node3D *n : nodes) {
+	for (Node *n : nodes) {
 		Array list = n->get_meta("_unity_2d");
 		for (int i = 0; i < list.size(); i++) {
 			Dictionary entry = list[i];

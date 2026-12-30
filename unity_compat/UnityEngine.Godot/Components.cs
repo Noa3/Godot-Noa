@@ -18,8 +18,8 @@ namespace UnityEngine
     public class Rigidbody : Component
     {
         Godot.RigidBody3D body => gameObject.node as Godot.RigidBody3D;
-        public Vector3 velocity { get => Convert.ToUnity(Godot.PhysicsServer3D.BodyGetState(body.GetRid(), Godot.PhysicsServer3D.BodyState.LinearVelocity).AsVector3()); set => body.LinearVelocity = Convert.ToGodot(value); }
-        public Vector3 angularVelocity { get => Convert.ToUnity(Godot.PhysicsServer3D.BodyGetState(body.GetRid(), Godot.PhysicsServer3D.BodyState.AngularVelocity).AsVector3()); set => body.AngularVelocity = Convert.ToGodot(value); }
+        public Vector3 velocity { get => UnityConvert.ToUnity(Godot.PhysicsServer3D.BodyGetState(body.GetRid(), Godot.PhysicsServer3D.BodyState.LinearVelocity).AsVector3()); set => body.LinearVelocity = UnityConvert.ToGodot(value); }
+        public Vector3 angularVelocity { get => UnityConvert.ToUnity(Godot.PhysicsServer3D.BodyGetState(body.GetRid(), Godot.PhysicsServer3D.BodyState.AngularVelocity).AsVector3()); set => body.AngularVelocity = UnityConvert.ToGodot(value); }
         public float mass { get => body.Mass; set => body.Mass = value; }
         public float drag { get => body.LinearDamp; set => body.LinearDamp = value; }
         public float angularDrag { get => body.AngularDamp; set => body.AngularDamp = value; }
@@ -56,10 +56,10 @@ namespace UnityEngine
         }
         public Vector3 centerOfMass
         {
-            get => Convert.ToUnity(body.CenterOfMass);
-            set { body.CenterOfMassMode = Godot.RigidBody3D.CenterOfMassModeEnum.Custom; body.CenterOfMass = Convert.ToGodot(value); }
+            get => UnityConvert.ToUnity(body.CenterOfMass);
+            set { body.CenterOfMassMode = Godot.RigidBody3D.CenterOfMassModeEnum.Custom; body.CenterOfMass = UnityConvert.ToGodot(value); }
         }
-        public Vector3 worldCenterOfMass => Convert.ToUnity(body.GlobalTransform * body.CenterOfMass);
+        public Vector3 worldCenterOfMass => UnityConvert.ToUnity(body.GlobalTransform * body.CenterOfMass);
         public void ResetCenterOfMass() => body.CenterOfMassMode = Godot.RigidBody3D.CenterOfMassModeEnum.Auto;
         public float maxAngularVelocity { get; set; } = 7f;
         public float maxDepenetrationVelocity { get; set; } = 10f;
@@ -71,8 +71,8 @@ namespace UnityEngine
         public void WakeUp() => body.Sleeping = false;
         public void AddForceAtPosition(Vector3 force, Vector3 position, ForceMode mode = ForceMode.Force)
         {
-            var f = Convert.ToGodot(force);
-            var offset = Convert.ToGodot(position) - body.GlobalPosition;
+            var f = UnityConvert.ToGodot(force);
+            var offset = UnityConvert.ToGodot(position) - body.GlobalPosition;
             if (mode == ForceMode.Impulse || mode == ForceMode.VelocityChange) body.ApplyImpulse(f, offset); else body.ApplyForce(f, offset);
         }
         public void AddExplosionForce(float explosionForce, Vector3 explosionPosition, float explosionRadius, float upwardsModifier = 0f, ForceMode mode = ForceMode.Force)
@@ -92,7 +92,7 @@ namespace UnityEngine
 
         public void AddForce(Vector3 force, ForceMode mode = ForceMode.Force)
         {
-            var f = Convert.ToGodot(force);
+            var f = UnityConvert.ToGodot(force);
             switch (mode)
             {
                 case ForceMode.Force: body.ApplyCentralForce(f); break;
@@ -146,7 +146,7 @@ namespace UnityEngine
                 for (int i = 0; i < 8; i++)
                 {
                     var corner = box.Position + new Godot.Vector3((i & 1) != 0 ? box.Size.X : 0f, (i & 2) != 0 ? box.Size.Y : 0f, (i & 4) != 0 ? box.Size.Z : 0f);
-                    var w = Convert.ToUnity(t * corner);
+                    var w = UnityConvert.ToUnity(t * corner);
                     if (first) { min = max = w; first = false; } else { min = Vector3.Min(min, w); max = Vector3.Max(max, w); }
                 }
                 var b = new Bounds(); b.SetMinMax(min, max); return b;
@@ -168,13 +168,13 @@ namespace UnityEngine
     {
         Godot.BoxShape3D S => Shape3D?.Shape as Godot.BoxShape3D;
         public Vector3 size { get => S == null ? Vector3.zero : new Vector3(S.Size.X, S.Size.Y, S.Size.Z); set { if (S != null) S.Size = new Godot.Vector3(value.x, value.y, value.z); } }
-        public Vector3 center { get => Shape3D == null ? Vector3.zero : Convert.ToUnity(Shape3D.Position); set { if (Shape3D != null) Shape3D.Position = Convert.ToGodot(value); } }
+        public Vector3 center { get => Shape3D == null ? Vector3.zero : UnityConvert.ToUnity(Shape3D.Position); set { if (Shape3D != null) Shape3D.Position = UnityConvert.ToGodot(value); } }
     }
     public class SphereCollider : Collider
     {
         Godot.SphereShape3D S => Shape3D?.Shape as Godot.SphereShape3D;
         public float radius { get => S?.Radius ?? 0f; set { if (S != null) S.Radius = value; } }
-        public Vector3 center { get => Shape3D == null ? Vector3.zero : Convert.ToUnity(Shape3D.Position); set { if (Shape3D != null) Shape3D.Position = Convert.ToGodot(value); } }
+        public Vector3 center { get => Shape3D == null ? Vector3.zero : UnityConvert.ToUnity(Shape3D.Position); set { if (Shape3D != null) Shape3D.Position = UnityConvert.ToGodot(value); } }
     }
     public class CapsuleCollider : Collider
     {
@@ -183,7 +183,7 @@ namespace UnityEngine
         public float height { get => S?.Height ?? 0f; set { if (S != null) S.Height = value; } }
         // 0 = X, 1 = Y, 2 = Z axis.
         public int direction { get; set; } = 1;
-        public Vector3 center { get => Shape3D == null ? Vector3.zero : Convert.ToUnity(Shape3D.Position); set { if (Shape3D != null) Shape3D.Position = Convert.ToGodot(value); } }
+        public Vector3 center { get => Shape3D == null ? Vector3.zero : UnityConvert.ToUnity(Shape3D.Position); set { if (Shape3D != null) Shape3D.Position = UnityConvert.ToGodot(value); } }
     }
     public class MeshCollider : Collider
     {
@@ -215,7 +215,7 @@ namespace UnityEngine
             }
         }
         bool is2D => cam == null && cam2 != null;
-        const float Ppu = Convert.PixelsPerUnit;
+        const float Ppu = UnityConvert.PixelsPerUnit;
         Godot.Vector2 ViewSize => cam2.GetViewport().GetVisibleRect().Size;
         static Color clearColor = new Color(0.19f, 0.30f, 0.47f, 0f);
         public Color backgroundColor
@@ -238,14 +238,14 @@ namespace UnityEngine
             var c = cam2; var size = ViewSize;
             var offset = (new Godot.Vector2(screen.x, size.Y - screen.y) - size / 2f) / c.Zoom;
             if (!c.IgnoreRotation) offset = offset.Rotated(c.GlobalRotation);
-            var w = Convert.ToUnity2D3(c.GetScreenCenterPosition() + offset);
+            var w = UnityConvert.ToUnity2D3(c.GetScreenCenterPosition() + offset);
             w.z = transform.position.z + screen.z;
             return w;
         }
         Vector3 World2DToScreen(Vector3 world)
         {
             var c = cam2; var size = ViewSize;
-            var offset = Convert.ToGodot2(new Vector2(world.x, world.y)) - c.GetScreenCenterPosition();
+            var offset = UnityConvert.ToGodot2(new Vector2(world.x, world.y)) - c.GetScreenCenterPosition();
             if (!c.IgnoreRotation) offset = offset.Rotated(-c.GlobalRotation);
             var s = offset * c.Zoom + size / 2f;
             return new Vector3(s.X, size.Y - s.Y, world.z - transform.position.z);
@@ -295,13 +295,13 @@ namespace UnityEngine
         {
             if (is2D) return Screen2DToWorld(screen);
             var origin = cam.ProjectPosition(new Godot.Vector2(screen.x, screen.y), screen.z);
-            return Convert.ToUnity(origin);
+            return UnityConvert.ToUnity(origin);
         }
         public Vector3 WorldToScreenPoint(Vector3 world)
         {
             if (is2D) return World2DToScreen(world);
-            var p = cam.UnprojectPosition(Convert.ToGodot(world));
-            float depth = -cam.ToLocal(Convert.ToGodot(world)).Z;
+            var p = cam.UnprojectPosition(UnityConvert.ToGodot(world));
+            float depth = -cam.ToLocal(UnityConvert.ToGodot(world)).Z;
             return new Vector3(p.X, p.Y, depth);
         }
         public Ray ScreenPointToRay(Vector3 screen)
@@ -309,7 +309,7 @@ namespace UnityEngine
             if (is2D) return new Ray(Screen2DToWorld(screen), new Vector3(0, 0, 1));
             var from = cam.ProjectRayOrigin(new Godot.Vector2(screen.x, screen.y));
             var dir = cam.ProjectRayNormal(new Godot.Vector2(screen.x, screen.y));
-            return new Ray(Convert.ToUnity(from), Convert.ToUnity(dir));
+            return new Ray(UnityConvert.ToUnity(from), UnityConvert.ToUnity(dir));
         }
     }
 
@@ -361,12 +361,12 @@ namespace UnityEngine
             hit = default;
             direction = direction.normalized;
             float len = float.IsPositiveInfinity(maxDistance) ? 100000f : maxDistance;
-            using var q = Godot.PhysicsRayQueryParameters3D.Create(Convert.ToGodot(origin), Convert.ToGodot(origin + direction * len), (uint)layerMask);
+            using var q = Godot.PhysicsRayQueryParameters3D.Create(UnityConvert.ToGodot(origin), UnityConvert.ToGodot(origin + direction * len), (uint)layerMask);
             var r = Space.IntersectRay(q);
             if (r.Count == 0) return false;
-            var pos = Convert.ToUnity((Godot.Vector3)r["position"]);
+            var pos = UnityConvert.ToUnity((Godot.Vector3)r["position"]);
             hit.point = pos;
-            hit.normal = Convert.ToUnity((Godot.Vector3)r["normal"]);
+            hit.normal = UnityConvert.ToUnity((Godot.Vector3)r["normal"]);
             hit.distance = Vector3.Distance(origin, pos);
             hit.collider = ColliderOf((Godot.GodotObject)r["collider"]);
             return true;
@@ -386,12 +386,12 @@ namespace UnityEngine
             float len = float.IsPositiveInfinity(maxDistance) ? 100000f : maxDistance;
             while (n < results.Length)
             {
-                using var q = Godot.PhysicsRayQueryParameters3D.Create(Convert.ToGodot(origin), Convert.ToGodot(origin + dir * len), (uint)layerMask);
+                using var q = Godot.PhysicsRayQueryParameters3D.Create(UnityConvert.ToGodot(origin), UnityConvert.ToGodot(origin + dir * len), (uint)layerMask);
                 q.Exclude = skip;
                 var r = Space.IntersectRay(q);
                 if (r.Count == 0) break;
-                var pos = Convert.ToUnity((Godot.Vector3)r["position"]);
-                results[n++] = new RaycastHit { point = pos, normal = Convert.ToUnity((Godot.Vector3)r["normal"]), distance = Vector3.Distance(origin, pos), collider = ColliderOf((Godot.GodotObject)r["collider"]) };
+                var pos = UnityConvert.ToUnity((Godot.Vector3)r["position"]);
+                results[n++] = new RaycastHit { point = pos, normal = UnityConvert.ToUnity((Godot.Vector3)r["normal"]), distance = Vector3.Distance(origin, pos), collider = ColliderOf((Godot.GodotObject)r["collider"]) };
                 skip.Add((Godot.Rid)r["rid"]);
             }
             return n;
@@ -423,7 +423,7 @@ namespace UnityEngine
             using var q = new Godot.PhysicsShapeQueryParameters3D
             {
                 Shape = shape,
-                Transform = new Godot.Transform3D(Godot.Basis.Identity, Convert.ToGodot(position)),
+                Transform = new Godot.Transform3D(Godot.Basis.Identity, UnityConvert.ToGodot(position)),
                 CollisionMask = (uint)layerMask,
                 CollideWithAreas = true,
             };

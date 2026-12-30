@@ -79,14 +79,14 @@ namespace UnityEngine
         public Vector2[] GetPath(int index)
         {
             if (index < paths.Count) return paths[index];
-            if (index == 0 && Poly != null) return Poly.Polygon.Select(Convert.ToUnity2).ToArray();
+            if (index == 0 && Poly != null) return Poly.Polygon.Select(UnityConvert.ToUnity2).ToArray();
             return new Vector2[0];
         }
         public void SetPath(int index, Vector2[] points)
         {
             while (paths.Count <= index) paths.Add(new Vector2[0]);
             paths[index] = points ?? new Vector2[0];
-            if (index == 0 && Poly != null) Poly.Polygon = paths[0].Select(Convert.ToGodot2).ToArray();
+            if (index == 0 && Poly != null) Poly.Polygon = paths[0].Select(UnityConvert.ToGodot2).ToArray();
         }
         public void CreatePrimitive(int sides, Vector2? scale = null, Vector2? offset = null)
         {

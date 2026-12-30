@@ -144,6 +144,11 @@ namespace UnityEngine
 
     public partial class Component
     {
+        internal bool removed;
+    }
+
+    public partial class Component
+    {
         public T[] GetComponents<T>() where T : class => gameObject.GetComponents<T>();
         public void GetComponents<T>(List<T> results) where T : class => gameObject.GetComponents(results);
         public T[] GetComponentsInChildren<T>(bool includeInactive = false) where T : class => gameObject.GetComponentsInChildren<T>(includeInactive);
@@ -457,7 +462,7 @@ namespace UnityEngine
                     min = new Godot.Vector3(Mathf.Min(min.X, p.X), Mathf.Min(min.Y, p.Y), Mathf.Min(min.Z, p.Z));
                     max = new Godot.Vector3(Mathf.Max(max.X, p.X), Mathf.Max(max.Y, p.Y), Mathf.Max(max.Z, p.Z));
                 }
-                return new Bounds(Convert.ToUnity((min + max) * 0.5f), new Vector3(max.X - min.X, max.Y - min.Y, max.Z - min.Z));
+                return new Bounds(UnityConvert.ToUnity((min + max) * 0.5f), new Vector3(max.X - min.X, max.Y - min.Y, max.Z - min.Z));
             }
         }
         public Material material
@@ -652,7 +657,7 @@ namespace UnityEngine
         float fall;
         public CollisionFlags collisionFlags { get; private set; }
         public bool isGrounded => B != null && B.IsOnFloor();
-        public Vector3 velocity => B == null ? Vector3.zero : Convert.ToUnity(B.Velocity);
+        public Vector3 velocity => B == null ? Vector3.zero : UnityConvert.ToUnity(B.Velocity);
         public float slopeLimit { get => B == null ? 45f : Mathf.Rad2Deg * B.FloorMaxAngle; set { if (B != null) B.FloorMaxAngle = value * Mathf.Deg2Rad; } }
         public float stepOffset { get => B != null && B.HasMeta("unity_step_offset") ? (float)B.GetMeta("unity_step_offset").AsDouble() : 0.3f; set { if (B != null) B.SetMeta("unity_step_offset", value); } }
         public float skinWidth { get => B?.SafeMargin ?? 0.08f; set { if (B != null) B.SafeMargin = value; } }
@@ -669,7 +674,7 @@ namespace UnityEngine
             collisionFlags = CollisionFlags.None;
             var b = B;
             if (b == null) { transform.position += motion; return collisionFlags; }
-            var col = b.MoveAndCollide(Convert.ToGodot(motion));
+            var col = b.MoveAndCollide(UnityConvert.ToGodot(motion));
             // Slide along the first hit once for the rest of the motion, as the character controller does.
             if (col != null)
             {

@@ -75,8 +75,11 @@ namespace UnityEngine.UIElements
                 if (type == typeof(StyleSheet)) return StyleSheet.Load(path);
                 if (type == typeof(PanelSettings))
                 {
-                    var r = Godot.ResourceLoader.Load<Godot.PanelSettings>(path);
-                    return r == null ? null : new PanelSettings(r);
+                    // A PanelSettings asset that was imported as a plain resource (its values are in the documents that use it)
+                    // still gives a usable object, with the defaults.
+                    var loaded = Godot.ResourceLoader.Exists(path) ? Godot.ResourceLoader.Load(path) : null;
+                    if (loaded == null) return null;
+                    return new PanelSettings(loaded as Godot.PanelSettings ?? new Godot.PanelSettings());
                 }
                 return null;
             });

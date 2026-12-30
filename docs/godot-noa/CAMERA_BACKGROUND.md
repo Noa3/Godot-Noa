@@ -26,6 +26,8 @@ texture with an alpha format, or a transparent window. A normal window ignores i
 | `COLOR` | `background_color` as a solid colour. | `background_color` incl. alpha. |
 | `KEEP` | The last frame's colour stays (`Environment.BG_KEEP`); depth is cleared as always. | The view is not cleared. |
 
+Use `Inherit` to change nothing, `Sky` where Unity says Skybox, `Color` for Solid Color (with the alpha when the target is transparent).
+
 - 3D: the camera renders with a **copy of the `Environment` in use** (its own, else the world's) with only the background replaced. Fog,
   glow, tone mapping and the *lighting* stay as they were: ambient light and reflections that followed the old background keep its
   look. The copy follows changes of the source and of the world's environment. Nothing is built for `INHERIT`.
@@ -37,9 +39,25 @@ texture with an alpha format, or a transparent window. A normal window ignores i
 ### Alpha
 
 - 2D: the colour's alpha reaches the viewport, so a transparent `SubViewport` gets a half-transparent background.
-- 3D: a viewport with `transparent_bg` stays transparent behind the scene, whatever the colour (the 3D renderers always did this and
-  the setting keeps it, so existing projects look the same). The colour decides what an **opaque** viewport shows; whether there is a
-  background at all is the viewport's `transparent_bg`. Partial alpha of a 3D background is not carried.
+- 3D: `Color` (and `Sky` where it falls back to the colour) writes the alpha of the colour to a viewport with `transparent_bg`: alpha 1 an opaque
+  background, 0.5 a half transparent one, 0 a transparent one, as Unity does into a render texture with alpha. It is opt-in per
+  `Environment` (`background_use_alpha`, set by the camera's copy; also usable on a plain `BG_COLOR` environment). **`Inherit` and every
+  environment without the flag keep the old rule**: a transparent viewport stays transparent behind the scene whatever the colour.
+  On an opaque viewport the alpha is ignored.
+- What carries the alpha: Forward+, Mobile and Compatibility, with glow, tonemapping, adjustments and MSAA (checked by the test).
+  **Not carried**: TAA and FSR 1 upscaling write alpha 1 (any transparent viewport background is opaque with them, with or without this
+  option; FSR 2/3 and DLSS not checked). Mobile has a 2 bit alpha channel in its colour buffer: 0 and 1 are exact, values in between are
+  rounded to thirds.
+
+### Unity's Depth only and Don't Clear
+
+Unity's *Depth only* means "keep the colour of the cameras drawn before, clear depth, draw on top". In GodotN a view has one current
+camera, so there are two cases:
+
+- **Stacked cameras**: a `CameraStack` overlay is exactly that (transparent, depth always cleared, composited on the base view), and it has no
+  background setting, like a URP overlay camera. This is the mapping for *Depth only* on a second camera.
+- `KEEP` on a base camera means "do not clear": the colour of the camera's **own** last frame stays (Unity's *Don't Clear*), depth is cleared
+  as always. It is not a way to draw over another camera.
 
 ## Import from Unity
 
@@ -47,9 +65,9 @@ texture with an alpha format, or a transparent window. A normal window ignores i
 | --- | --- |
 | `m_ClearFlags` 1 (Skybox) | 3D: `SKY` + `background_color`. 2D scene: `COLOR`. |
 | `m_ClearFlags` 2 (Solid Color) | `COLOR` + `m_BackGroundColor`. |
-| `m_ClearFlags` 3 (Depth only), 4 (Nothing) on a base camera | Kept as `INHERIT` and in meta `unity_camera.clear_flags`, with an import warning: one camera is current per view, so there is nothing to draw over. Use a `CameraStack` overlay for it. |
+| `m_ClearFlags` 3 (Depth only), 4 (Nothing) on a base camera | Kept as `INHERIT` and in meta `unity_camera.clear_flags`, with an import warning: one camera is current per view, so there is nothing to draw over. A camera that draws on top of another is a `CameraStack` overlay (see above). |
 | URP overlay camera | No background set (overlays never clear colour). |
-| `m_BackGroundColor` alpha | Kept as meta `unity_camera.background_alpha`. Applied only to a camera that renders into a texture; a window ignores it in Unity as well. |
+| `m_BackGroundColor` alpha | Kept as meta `unity_camera.background_alpha`. Applied only to a camera that renders into a texture (there it is the texture's alpha, as in Unity); a window ignores it in Unity as well. |
 
 The 2D scene converter used to add a full-view `CameraBackground` canvas layer behind everything; the camera's own background replaces it.
 
@@ -62,6 +80,6 @@ changes the project's clear colour).
 
 ## Test
 
-`tools/godot-noa/tests/camera_background` renders every option in 2D and 3D (opaque and transparent viewport, change of colour at run time,
+`tools/godot-noa/tests/camera_background` renders every option in 2D and 3D (opaque and transparent viewport, alpha 1 / 0.5 / 0 in 3D incl. glow, tonemapping and MSAA, change of colour at run time,
 two cameras taking turns, camera removal, world environment replaced) and reads the pixels back. Forward+, Mobile and Compatibility pass in the cloud
 (software Vulkan / OpenGL).

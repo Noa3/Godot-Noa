@@ -62,7 +62,7 @@ public:
 	enum BackgroundMode {
 		BACKGROUND_INHERIT, // The background of the Environment in use (the behaviour before this option existed).
 		BACKGROUND_SKY, // The sky of the Environment in use; the colour below where that Environment has no sky.
-		BACKGROUND_COLOR, // A solid colour, alpha included.
+		BACKGROUND_COLOR, // A solid colour, alpha included (in a transparent viewport the alpha is the background's alpha).
 		BACKGROUND_KEEP, // Neither colour nor depth is kept from this camera's own clear: what the view held before stays (Unity: Depth only / Don't clear).
 	};
 

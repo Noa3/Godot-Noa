@@ -1074,6 +1074,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 
 	Color clear_color = p_default_bg_color;
 	bool load_color = false;
+	bool keep_clear_alpha = false; // Environment.background_use_alpha: the alpha of the background colour reaches a transparent viewport.
 	bool copy_canvas = false;
 	bool use_ambient_cubemap = false;
 	bool use_reflection_cubemap = false;
@@ -1099,6 +1100,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 			case RSE::ENV_BG_CLEAR_COLOR:
 			case RSE::ENV_BG_COLOR: {
 				clear_color = bg_mode == RSE::ENV_BG_CLEAR_COLOR ? p_default_bg_color : environment_get_bg_color(p_render_data->environment);
+				keep_clear_alpha = bg_mode == RSE::ENV_BG_COLOR && p_render_data->transparent_bg && environment_get_bg_alpha(p_render_data->environment);
 
 				if (!p_render_data->transparent_bg && environment_get_fog_enabled(p_render_data->environment)) {
 					draw_sky_fog_only = true;
@@ -1253,13 +1255,16 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 		if (!load_color) {
 			Color cc = clear_color * inverse_luminance_multiplier;
 			if (rb_data.is_valid()) {
-				cc.a = 0; // For transparent viewport backgrounds.
+				// For transparent viewport backgrounds: transparent, or the alpha of the colour (the luminance multiplier is not for alpha).
+				cc.a = keep_clear_alpha ? clear_color.a : 0;
 			}
 
 			c.push_back(cc); // Our render buffer.
 			if (rb_data.is_valid()) {
 				if (use_msaa) {
-					c.push_back(clear_color * inverse_luminance_multiplier); // Our resolve buffer.
+					Color resolve_cc = clear_color * inverse_luminance_multiplier;
+					resolve_cc.a = clear_color.a;
+					c.push_back(resolve_cc); // Our resolve buffer.
 				}
 				if (using_subpass_post_process) {
 					c.push_back(Color()); // Our 2D buffer we're copying into.

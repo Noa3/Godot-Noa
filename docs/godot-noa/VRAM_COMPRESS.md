@@ -4,12 +4,22 @@ Export preset option `godot_noa/vram_compress` (off by default, also off for exi
 "Convert Grey Textures" (`GREY_TEXTURES.md`), which handles the exact cases first.
 
 Textures that the project imported as **lossless** (RGB8/RGBA8 with mipmaps, i.e. 3D textures, and HDR skies stored as
-RGBE9995) are stored **VRAM compressed** in the exported copy: BC7 for colour/normal/data, BC6H for HDR. The graphics
+RGBE9995) are stored **VRAM compressed** in the exported copy: BC7 for colour/normal/data and BC6H for HDR on desktop, ASTC 4x4
+or ETC2/EAC on phones (see below). The graphics
 memory drops to a quarter (BC7) and nothing has to be decoded while loading. Project files and import settings are
 never touched, the editor still shows the original.
 
 This is **not exact**, so every texture is compressed, decompressed and measured against the original before it is
 used. If the error is above the limit of its kind, the texture stays lossless.
+
+## Formats per platform
+
+* Desktop (the preset has the `s3tc`/`bptc` features): BC7, BC6H for HDR.
+* Phones (Android, iOS, web without BC): **ASTC 4x4** (default, 1 byte per pixel, error close to BC7) or **ETC2/EAC**
+  (RGB 0.5 byte per pixel, normal maps RG11 1 byte per pixel, clearly more error on colour), set with
+  `godot_noa/vram_compress_mobile_format`. An Android preset always has both features, so the option decides. A device
+  that lacks the chosen format decompresses it when loading (the engine does that for every unsupported format), which
+  costs back the memory but not the picture.
 
 ## Limits (per way the texture is used)
 
@@ -31,7 +41,7 @@ A colour texture needs a perceptual measure and a normal map needs an angle, so 
   measured and listed as kept with that reason.
 * 2D textures (no mipmaps), already VRAM compressed textures, one or two channel textures.
 * Sizes that are not a multiple of 4 pixels: the compressors would stretch the picture to the next multiple of 4.
-* Platforms without BC7/BC6H (mobile: ETC2/ASTC are not supported yet). The report says so.
+* HDR textures on phones: BC6H only exists on desktop, and ASTC HDR is not on every phone. They stay as they are.
 * Anything in the exclude list `godot_noa/vram_compress_exclude` (wildcards and folders).
 
 ## Report
@@ -50,7 +60,29 @@ developer can see what a looser limit or a change in the project would gain.
 * Compressing takes time at every export (nothing is cached yet); the editor build used for the measurements was
   `optimize=none`, 1.5 to 8 s per megapixel.
 
-## Measured
+## Measured on phones' formats
+
+material_testers textures (aligned sizes only), 99th percentile of the error against lossless, and the size of the
+mipmapped texture as a share of the lossless file in the pack:
+
+| Texture | ETC2 | ASTC 4x4 | ASTC 8x8 |
+| --- | --- | --- | --- |
+| rock_albedo (colour) | dE 5.3, 42 % | dE 2.7, 84 % | dE 4.9, 21 % |
+| sand_albedo (colour) | dE 10.9, 36 % | dE 4.3, 71 % | dE 21.6, 18 % |
+| texture_bricks (colour) | dE 9.9, 33 % | dE 5.2, 65 % | dE 8.9, 16 % |
+| texture_bricks_normal | 5.3 deg, 54 % | 8.3 deg, 54 % | 18.8 deg, 14 % |
+| sand_normal | 5.1 deg, 45 % | 7.9 deg, 45 % | 26.6 deg, 11 % |
+| texture_bricks_metal (data) | 7 levels, 108 % | 1 level, 216 % | 3 levels, 54 % |
+
+So ASTC 4x4 meets the default limits for colour, ETC2 does not for most photos; ETC2 is better for normal maps; 8x8
+is too lossy for the default limits and is not offered. Data maps get bigger than their lossless WebP in every
+format (grey ones are better served by the exact one channel conversion first). On the whole material_testers
+export for Android (ASTC 4x4, without the grey conversion) 14 textures went from 69.7 to 17.4 MiB of graphics memory
+and from 18.0 to 17.4 MiB of file size; with the grey conversion on and ETC2, 5 textures went from 26.4 to 5.9 MiB
+(file 11.9 to 5.9 MiB). The export takes a few seconds for these textures (ETC2/ASTC are fast; BC7 is the slow one),
+so no cache was added.
+
+## Measured on desktop
 
 material_testers (Godot demo projects), BC7 against the lossless textures, dE76 / degrees / levels, 99th percentile:
 rock_albedo 2.8, sand_albedo 6.3, texture_bricks 5.3, texture_bricks_normal 7.7 degrees, wool_normal 8.5 degrees,

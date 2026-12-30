@@ -266,7 +266,7 @@ namespace UnityEngine.InputSystem
     }
 
     // The Input System's static entry point, as far as projects use it to watch devices.
-    public static class InputSystem
+    public static partial class InputSystem
     {
         public static event Action<InputDevice, InputDeviceChange> onDeviceChange;
         internal static void Raise(InputDevice device, InputDeviceChange change) => onDeviceChange?.Invoke(device, change);

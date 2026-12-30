@@ -1,3 +1,4 @@
+using UnityEngine.InputSystem;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -41,5 +42,57 @@ public class ApiCompile : MonoBehaviour
         var l2w = transform.localToWorldMatrix; var w2l = transform.worldToLocalMatrix; var l2w2 = tr.localToWorldMatrix; var rl = rect.localToWorldMatrix;
         var v = Vector2.zero; v.Set(1f, 2f); var v3 = Vector3.zero; v3.Set(1, 2, 3);
         particles.Simulate(1f); particles.Simulate(1f, true); particles.Simulate(1f, true, true); particles.Simulate(1f, true, true, true);
+    }
+}
+
+// Input System shapes: a generated action class (wraps an asset read from JSON), PlayerInput messages, rebinding, users.
+public class ApiCompileInput : MonoBehaviour, UnityEngine.InputSystem.IInputActionCollection2, System.IDisposable
+{
+    public UnityEngine.InputSystem.InputActionAsset asset { get; }
+    readonly UnityEngine.InputSystem.InputActionMap m_Player;
+    readonly UnityEngine.InputSystem.InputAction m_Move;
+    int m_SchemeIndex = -1;
+    public ApiCompileInput()
+    {
+        asset = UnityEngine.InputSystem.InputActionAsset.FromJson("{}");
+        m_Player = asset.FindActionMap("Player", throwIfNotFound: true);
+        m_Move = m_Player.FindAction("Move", throwIfNotFound: true);
+        m_Move.performed += ctx => { var v = ctx.ReadValue<Vector2>(); };
+        m_Move.canceled += ctx => { var b = ctx.ReadValueAsButton(); var ph = ctx.phase; };
+    }
+    public UnityEngine.InputSystem.InputBinding? bindingMask { get => asset.bindingMask; set => asset.bindingMask = value; }
+    public UnityEngine.InputSystem.Utilities.ReadOnlyArray<UnityEngine.InputSystem.InputDevice>? devices { get => asset.devices; set => asset.devices = value; }
+    public UnityEngine.InputSystem.Utilities.ReadOnlyArray<UnityEngine.InputSystem.InputControlScheme> controlSchemes => asset.controlSchemes;
+    public bool Contains(UnityEngine.InputSystem.InputAction action) => asset.Contains(action);
+    public System.Collections.Generic.IEnumerator<UnityEngine.InputSystem.InputAction> GetEnumerator() => asset.GetEnumerator();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    public void Enable() => asset.Enable();
+    public void Disable() => asset.Disable();
+    public System.Collections.Generic.IEnumerable<UnityEngine.InputSystem.InputBinding> bindings => asset.bindings;
+    public UnityEngine.InputSystem.InputAction FindAction(string actionNameOrId, bool throwIfNotFound = false) => asset.FindAction(actionNameOrId, throwIfNotFound);
+    public int FindBinding(UnityEngine.InputSystem.InputBinding bindingMask, out UnityEngine.InputSystem.InputAction action) => asset.FindBinding(bindingMask, out action);
+    public void Dispose() => UnityEngine.Object.Destroy(asset);
+    public UnityEngine.InputSystem.InputControlScheme KeyboardScheme { get { if (m_SchemeIndex == -1) m_SchemeIndex = asset.FindControlSchemeIndex("Keyboard&Mouse"); return asset.controlSchemes[m_SchemeIndex]; } }
+
+    void OnMove(UnityEngine.InputSystem.InputValue value) { var v = value.Get<Vector2>(); var pressed = value.isPressed; }
+    void Rebind(UnityEngine.InputSystem.InputAction action)
+    {
+        var op = action.PerformInteractiveRebinding().WithControlsExcluding("<Mouse>/position").WithCancelingThrough("<Keyboard>/escape")
+            .OnComplete(o => { o.Dispose(); }).OnCancel(o => o.Dispose()).Start();
+        action.ApplyBindingOverride(0, "<Keyboard>/k"); action.RemoveAllBindingOverrides();
+        var name = action.GetBindingDisplayString(0); var nm2 = action.GetBindingDisplayString(UnityEngine.InputSystem.InputBinding.DisplayStringOptions.DontIncludeInteractions);
+        action.AddCompositeBinding("2DVector").With("Up", "<Keyboard>/w").With("Down", "<Keyboard>/s");
+        action.AddBinding("<Gamepad>/leftStick").WithGroup("Gamepad");
+        var json = asset.SaveBindingOverridesAsJson(); asset.LoadBindingOverridesFromJson(json);
+        var user = UnityEngine.InputSystem.Users.InputUser.PerformPairingWithDevice(UnityEngine.InputSystem.Keyboard.current);
+        user.AssociateActionsWithUser(this); user.ActivateControlScheme("Keyboard&Mouse");
+        UnityEngine.InputSystem.Users.InputUser.onChange += (u, change, device) => { };
+        var pi = GetComponent<UnityEngine.InputSystem.PlayerInput>();
+        pi.onActionTriggered += c => { }; pi.SwitchCurrentActionMap("UI"); var scheme = pi.currentControlScheme; var map = pi.currentActionMap; var acts = pi.actions;
+        pi.onControlsChanged += p => { }; pi.DeactivateInput(); pi.ActivateInput(); var idx = pi.playerIndex;
+        var touch = UnityEngine.InputSystem.Touchscreen.current; if (touch != null) { var pos = touch.primaryTouch.position.ReadValue(); var pressed = touch.primaryTouch.press.isPressed; }
+        UnityEngine.InputSystem.InputSystem.onActionChange += (obj, ch) => { if (ch == UnityEngine.InputSystem.InputActionChange.ActionPerformed) { var a = (UnityEngine.InputSystem.InputAction)obj; } };
+        UnityEngine.Application.focusChanged += focus => { };
+        var stick = GetComponent<UnityEngine.InputSystem.OnScreen.OnScreenStick>(); stick.movementRange = 10f; var cp = stick.controlPath;
     }
 }

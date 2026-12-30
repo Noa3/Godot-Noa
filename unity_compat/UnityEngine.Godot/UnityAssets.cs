@@ -106,7 +106,7 @@ namespace UnityEngine
         public static void ReleaseTemporary(RenderTexture temp) { }
     }
 
-    public class Sprite : Object
+    public partial class Sprite : Object
     {
         internal Godot.Texture2D native; // The sprite's own picture: the whole texture or a region of a sheet.
         internal Godot.Texture2D sheet; // The whole texture when the sprite is a region of a sheet.
@@ -173,6 +173,18 @@ namespace UnityEngine
         static object LoadNew(string path, Type t, Godot.Collections.Dictionary reference)
         {
             string name = System.IO.Path.GetFileNameWithoutExtension(path);
+            if (path.EndsWith(".inputactions", StringComparison.OrdinalIgnoreCase) && Godot.FileAccess.FileExists(path))
+            {
+                // An Input System action asset is JSON text; read it into a working asset.
+                var asset = UnityEngine.InputSystem.InputActionAsset.FromJson(Godot.FileAccess.GetFileAsString(path));
+                asset.name = name;
+                if (t == typeof(UnityEngine.InputSystem.InputActionReference))
+                {
+                    var first = asset.FindAction(reference != null && reference.ContainsKey("name") ? (string)reference["name"] : "");
+                    return new UnityEngine.InputSystem.InputActionReference { action = first };
+                }
+                return asset;
+            }
             if (!Godot.ResourceLoader.Exists(path)) { Debug.LogWarning($"Asset {path} not found."); return null; }
             var res = Godot.ResourceLoader.Load(path);
             if (typeof(ScriptableObject).IsAssignableFrom(t) || (res.HasMeta("unity_asset") && path.EndsWith(".asset")))

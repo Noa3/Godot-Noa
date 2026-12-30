@@ -1276,7 +1276,7 @@ void UnityPhysicsConverter::finish_joint_2d(const Joint2DInfo &p_info, Node2D *p
 		const Vector2 dir = Vector2(Math::cos(Math::deg_to_rad(p_info.angle_deg)), -Math::sin(Math::deg_to_rad(p_info.angle_deg)));
 		const Vector2 start = anchor_a + dir * p_info.lower_px;
 		const real_t rotation = Math::deg_to_rad(-p_info.angle_deg) - Math::PI / 2;
-		const Transform2D parent_inv = p_owner_global.affine_inverse();
+		const Transform2D parent_inv = Math::is_zero_approx(p_owner_global.determinant()) ? Transform2D() : p_owner_global.affine_inverse();
 		joint->set_transform(Transform2D(rotation - p_owner_global.get_rotation(), parent_inv.xform(start)));
 		groove->set_length(p_info.upper_px - p_info.lower_px);
 		groove->set_initial_offset(-p_info.lower_px);

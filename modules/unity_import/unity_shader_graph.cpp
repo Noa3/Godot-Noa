@@ -58,6 +58,18 @@ static String type_of(const Dictionary &p_obj) {
 	return String(p_obj.get("m_Type", "")).get_slicec('.', String(p_obj.get("m_Type", "")).get_slice_count(".") - 1);
 }
 
+// JSON::parse_string prints an error for every bad chunk; the graph files are read leniently and bad chunks are just skipped.
+static Variant parse_silent(const String &p_text) {
+	if (p_text.is_empty()) {
+		return Variant();
+	}
+	JSON json;
+	if (json.parse(p_text) != OK) {
+		return Variant();
+	}
+	return json.get_data();
+}
+
 static Graph *load_graph(const String &p_path) {
 	String text = FileAccess::get_file_as_string(p_path);
 	if (text.is_empty()) {
@@ -68,7 +80,11 @@ static Graph *load_graph(const String &p_path) {
 	const Vector<String> parts = text.split("\n\n{");
 	for (int i = 0; i < parts.size(); i++) {
 		const String blob = i == 0 ? parts[i] : "{" + parts[i];
-		Variant v = JSON::parse_string(blob.strip_edges());
+		const String stripped = blob.strip_edges().trim_prefix(String::chr(0xFEFF));
+		if (!stripped.begins_with("{")) {
+			continue; // An empty chunk at the end or a byte order mark alone.
+		}
+		Variant v = parse_silent(stripped);
 		if (v.get_type() != Variant::DICTIONARY) {
 			continue;
 		}
@@ -123,6 +139,36 @@ public:
 	HashMap<String, String> uniform_of_prop; // "ctx-independent": property object id of the root graph -> uniform name.
 	HashSet<String> uniform_names;
 	int depth = 0;
+	HashMap<String, String> helpers; // Function name -> source, written before fragment().
+
+	void helper(const String &p_name, const String &p_code) {
+		if (!helpers.has(p_name)) {
+			helpers[p_name] = p_code;
+		}
+	}
+
+	// A texture input nobody connected: the node's own default picture, or white.
+	Val texture_default(Ctx &c, const String &p_node_id, const Dictionary &p_slot) {
+		UnityShaderGraph::Uniform u;
+		u.name = "t" + itos((int64_t)(c.id + "|" + p_node_id).hash());
+		u.type = "sampler2D";
+		Dictionary tex = p_slot.get("m_Texture", Dictionary());
+		Variant ser = parse_silent(String(tex.get("m_SerializedTexture", "")));
+		if (ser.get_type() == Variant::DICTIONARY) {
+			u.default_texture_guid = String(Dictionary(Dictionary(ser).get("texture", Dictionary())).get("guid", ""));
+		}
+		bool known = false;
+		for (const UnityShaderGraph::Uniform &e : res.uniforms) {
+			known = known || e.name == u.name;
+		}
+		if (!known) {
+			res.uniforms.push_back(u);
+		}
+		Val v;
+		v.e = u.name;
+		v.dim = -1;
+		return v;
+	}
 
 	Translator(UnityShaderGraph::Result &r_res, String (*p_resolve)(const String &)) :
 			res(r_res), resolve(p_resolve) {}
@@ -262,6 +308,9 @@ public:
 			Dictionary src = c.g->in_edge[key];
 			return eval(c, String(src["node"]), (int64_t)src["slot"]);
 		}
+		if (type_of(s).begins_with("Texture2D")) {
+			return texture_default(c, p_node_id, s);
+		}
 		return slot_default(s, type_of(p_node));
 	}
 
@@ -274,6 +323,9 @@ public:
 		if (c.g->in_edge.has(key)) {
 			Dictionary src = c.g->in_edge[key];
 			return eval(c, String(src["node"]), (int64_t)src["slot"]);
+		}
+		if (type_of(s).begins_with("Texture2D")) {
+			return texture_default(c, p_node_id, s);
 		}
 		return slot_default(s, type_of(p_node));
 	}
@@ -311,7 +363,7 @@ public:
 		} else if (t == "Texture2DShaderProperty") {
 			u.type = "sampler2D";
 			Dictionary d = val.get_type() == Variant::DICTIONARY ? Dictionary(val) : Dictionary();
-			Variant ser = JSON::parse_string(String(d.get("m_SerializedTexture", "")));
+			Variant ser = parse_silent(String(d.get("m_SerializedTexture", "")));
 			if (ser.get_type() == Variant::DICTIONARY) {
 				u.default_texture_guid = String(Dictionary(Dictionary(ser).get("texture", Dictionary())).get("guid", ""));
 			}
@@ -328,7 +380,7 @@ public:
 	}
 
 	Val sub_graph(Ctx &c, const String &p_node_id, const Dictionary &p_node, int64_t p_slot_id) {
-		Variant ser = JSON::parse_string(String(p_node.get("m_SerializedSubGraph", "")));
+		Variant ser = parse_silent(String(p_node.get("m_SerializedSubGraph", "")));
 		const String guid = ser.get_type() == Variant::DICTIONARY ? String(Dictionary(Dictionary(ser).get("subGraph", Dictionary())).get("guid", "")) : String();
 		const String path = guid.is_empty() || !resolve ? String() : resolve(guid);
 		if (path.is_empty() || depth > 6) {
@@ -654,6 +706,127 @@ public:
 			}
 			return var(vformat("mix(%s, %s, %s)", b, f, trunc(op, 1).e), d);
 		}
+		if (t == "PolarCoordinatesNode") {
+			Val uv = trunc(in("UV"), 2);
+			Val center = trunc(in("Center"), 2);
+			Val rs = trunc(in("Radial Scale"), 1);
+			Val ls = trunc(in("Length Scale"), 1);
+			if (failed) {
+				return Val();
+			}
+			return var(vformat("vec2(length(%s - %s) * 2.0 * %s, atan((%s - %s).x, (%s - %s).y) * 0.15915494 * %s)", exact(uv, 2), exact(center, 2), rs.e, exact(uv, 2), exact(center, 2), exact(uv, 2), exact(center, 2), ls.e), 2);
+		}
+		if (t == "PosterizeNode") {
+			Vector<Val> v;
+			v.push_back(in("In"));
+			v.push_back(in("Steps"));
+			if (failed) {
+				return Val();
+			}
+			const int d = common_dim(v);
+			return var(vformat("floor(%s / (1.0 / %s)) * (1.0 / %s)", to_dim(v[0], d).e, to_dim(v[1], d).e, to_dim(v[1], d).e), d);
+		}
+		if (t == "ModuloNode") {
+			Vector<Val> v;
+			v.push_back(in("A"));
+			v.push_back(in("B"));
+			if (failed) {
+				return Val();
+			}
+			const int d = common_dim(v);
+			// HLSL fmod keeps the sign of the dividend (truncation), unlike Godot's mod().
+			return var(vformat("%s - %s * trunc(%s / %s)", to_dim(v[0], d).e, to_dim(v[1], d).e, to_dim(v[0], d).e, to_dim(v[1], d).e), d);
+		}
+		if (t == "RemapNode") {
+			Val x = in("In");
+			Val a = trunc(in("In Min Max"), 2);
+			Val b = trunc(in("Out Min Max"), 2);
+			if (failed) {
+				return Val();
+			}
+			const String am = exact(a, 2);
+			const String bm = exact(b, 2);
+			return var(vformat("%s.x + (%s - %s.x) * (%s.y - %s.x) / (%s.y - %s.x)", bm, x.e, am, bm, bm, am, am), MAX(x.dim, 1));
+		}
+		if (t == "SaturationNode") {
+			Val x = trunc(in("In"), 3);
+			Val sat = trunc(in("Saturation"), 1);
+			if (failed) {
+				return Val();
+			}
+			const String c3 = exact(x, 3);
+			return var(vformat("vec3(dot(%s, vec3(0.2126729, 0.7151522, 0.0721750))) + %s * (%s - vec3(dot(%s, vec3(0.2126729, 0.7151522, 0.0721750))))", c3, sat.e, c3, c3), 3);
+		}
+		if (t == "HueNode") {
+			Val x = trunc(in("In"), 3);
+			Val off = trunc(in("Offset"), 1);
+			if (failed) {
+				return Val();
+			}
+			helper("hue_shift", "vec3 hue_shift(vec3 c, float off) {\n\tvec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);\n\tvec4 P = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));\n\tvec4 Q = mix(vec4(P.xyw, c.r), vec4(c.r, P.yzx), step(P.x, c.r));\n\tfloat D = Q.x - min(Q.w, Q.y);\n\tfloat eps = 1e-10;\n\tvec3 hsv = vec3(abs(Q.z + (Q.w - Q.y) / (6.0 * D + eps)), D / (Q.x + eps), Q.x);\n\tfloat h = hsv.x + off;\n\thsv.x = (h < 0.0) ? h + 1.0 : ((h > 1.0) ? h - 1.0 : h);\n\tvec3 P2 = abs(fract(hsv.xxx + K.xyz) * 6.0 - K.www);\n\treturn hsv.z * mix(K.xxx, clamp(P2 - K.xxx, 0.0, 1.0), hsv.y);\n}\n");
+			const bool degrees = (int)(int64_t)n.get("m_HueMode", 0) == 0;
+			return var(vformat("hue_shift(%s, %s)", exact(x, 3), degrees ? off.e + " / 360.0" : off.e), 3);
+		}
+		if (t == "FlipbookNode") {
+			Val uv = trunc(in("UV"), 2);
+			Val w = trunc(in("Width"), 1);
+			Val h = trunc(in("Height"), 1);
+			Val tile = trunc(in("Tile"), 1);
+			String inv;
+			if (!find_slot(c, n, true, "Invert").is_empty()) {
+				inv = exact(trunc(in("Invert"), 2), 2);
+			} else {
+				inv = vformat("vec2(%s, %s)", bool(n.get("m_InvertX", false)) ? "1.0" : "0.0", bool(n.get("m_InvertY", false)) ? "1.0" : "0.0");
+			}
+			if (failed) {
+				return Val();
+			}
+			Val wv = var(vformat("max(1.0, %s)", w.e), 1);
+			Val hv = var(vformat("max(1.0, %s)", h.e), 1);
+			Val tv = var(vformat("trunc(%s - %s * trunc(%s / (%s * %s)))", tile.e, wv.e + " * " + hv.e, tile.e, wv.e, hv.e), 1);
+			Val count = var(vformat("vec2(1.0) / vec2(%s, %s)", wv.e, hv.e), 2);
+			Val tile_y = var(vformat("abs(%s.y * %s - (floor(%s * %s.x) + %s.y))", inv, hv.e, tv.e, count.e, inv), 1);
+			Val tile_x = var(vformat("abs(%s.x * %s - ((%s - %s * floor(%s * %s.x)) + %s.x))", inv, wv.e, tv.e, wv.e, tv.e, count.e, inv), 1);
+			return var(vformat("(%s + vec2(%s, %s)) * %s", exact(uv, 2), tile_x.e, tile_y.e, count.e), 2);
+		}
+		if (t == "AndNode") {
+			Val a = trunc(in("A"), 1);
+			Val b = trunc(in("B"), 1);
+			if (failed) {
+				return Val();
+			}
+			return var(vformat("(%s > 0.5 && %s > 0.5) ? 1.0 : 0.0", a.e, b.e), 1);
+		}
+		if (t == "GradientNoiseNode") {
+			Val uv = trunc(in("UV"), 2);
+			Val scale = trunc(in("Scale"), 1);
+			if (failed) {
+				return Val();
+			}
+			helper("gradient_noise", "vec2 gradient_noise_dir(vec2 p) {\n\tp = mod(p, 289.0);\n\tfloat x = mod((34.0 * p.x + 1.0) * p.x, 289.0) + p.y;\n\tx = mod((34.0 * x + 1.0) * x, 289.0);\n\tx = fract(x / 41.0) * 2.0 - 1.0;\n\treturn normalize(vec2(x - floor(x + 0.5), abs(x) - 0.5));\n}\nfloat gradient_noise(vec2 p) {\n\tvec2 ip = floor(p);\n\tvec2 fp = fract(p);\n\tfloat d00 = dot(gradient_noise_dir(ip), fp);\n\tfloat d01 = dot(gradient_noise_dir(ip + vec2(0.0, 1.0)), fp - vec2(0.0, 1.0));\n\tfloat d10 = dot(gradient_noise_dir(ip + vec2(1.0, 0.0)), fp - vec2(1.0, 0.0));\n\tfloat d11 = dot(gradient_noise_dir(ip + vec2(1.0, 1.0)), fp - vec2(1.0, 1.0));\n\tfp = fp * fp * fp * (fp * (fp * 6.0 - 15.0) + 10.0);\n\treturn mix(mix(d00, d10, fp.x), mix(d01, d11, fp.x), fp.y);\n}\n");
+			return var(vformat("gradient_noise(%s * %s) + 0.5", exact(uv, 2), scale.e), 1);
+		}
+		if (t == "Texture2DPropertiesNode") {
+			Val tex = in("Texture");
+			if (failed) {
+				return Val();
+			}
+			if (tex.dim != -1) {
+				return fail("Texture2DProperties (texture input)");
+			}
+			Val v;
+			v.dim = 1;
+			if (out_name == "Width") {
+				v.e = vformat("float(textureSize(%s, 0).x)", tex.e);
+			} else if (out_name == "Height") {
+				v.e = vformat("float(textureSize(%s, 0).y)", tex.e);
+			} else if (out_name == "Texel Width") {
+				v.e = vformat("(1.0 / float(textureSize(%s, 0).x))", tex.e);
+			} else {
+				v.e = vformat("(1.0 / float(textureSize(%s, 0).y))", tex.e);
+			}
+			return v;
+		}
 		if (t == "SubGraphNode") {
 			return sub_graph(c, p_node_id, n, p_slot_id);
 		}
@@ -841,10 +1014,13 @@ UnityShaderGraph::Result UnityShaderGraph::translate(const String &p_path, Strin
 		if (u.type == "color") {
 			code += "uniform vec4 " + u.name + " : source_color = vec4(1.0);\n";
 		} else if (u.type == "sampler2D") {
-			code += "uniform sampler2D " + u.name + " : source_color, repeat_enable, filter_linear_mipmap;\n";
+			code += "uniform sampler2D " + u.name + " : source_color, hint_default_white, repeat_enable, filter_linear_mipmap;\n";
 		} else {
 			code += "uniform " + u.type + " " + u.name + ";\n";
 		}
+	}
+	for (const KeyValue<String, String> &kv : tr.helpers) {
+		code += kv.value;
 	}
 	code += "void fragment() {\n";
 	for (const String &l : tr.lines) {

@@ -461,9 +461,24 @@ Ref<Material> UnitySceneConverter::_convert_material(const String &p_mat_path) {
 	// A Shader Graph: follow the graph from its outputs and write the same fragment function as a Godot shader. A node that cannot be translated
 	// keeps the single picture chosen above (and is reported), because stacking pictures without the graph's logic can look worse.
 	if (!shader_path.is_empty() && shader_path.get_extension().to_lower() == "shadergraph") {
-		UnityShaderGraph::Result graph = UnityShaderGraph::translate(shader_path, [](const String &p_guid) -> String { return UnityProject::get_path(p_guid); });
-		for (const String &node_type : graph.node_types) {
-			UnityImportReport::count("shadergraph:node " + node_type);
+		const bool first_read = !shader_graph_cache.has(shader_path);
+		if (first_read) {
+			shader_graph_cache[shader_path] = UnityShaderGraph::translate(shader_path, [](const String &p_guid) -> String { return UnityProject::get_path(p_guid); });
+		}
+		const UnityShaderGraph::Result &graph = shader_graph_cache[shader_path];
+		if (first_read) {
+			for (const String &node_type : graph.node_types) {
+				UnityImportReport::count("shadergraph:node " + node_type);
+			}
+			if (!graph.ok) {
+				// Which graph is blocked by which nodes (the portrait graphs can be told apart by the file name).
+				Vector<String> blockers;
+				for (const String &node_type : graph.unsupported) {
+					blockers.push_back(node_type);
+				}
+				blockers.sort();
+				UnityImportReport::count("shadergraph:blocked " + shader_path.get_file() + " by " + String(", ").join(blockers));
+			}
 		}
 		if (graph.ok) {
 			Ref<Shader> shader;
@@ -512,8 +527,10 @@ Ref<Material> UnitySceneConverter::_convert_material(const String &p_mat_path) {
 			material_cache[p_mat_path] = sm;
 			return sm;
 		}
-		for (const String &node_type : graph.unsupported) {
-			UnityImportReport::count("shadergraph:unsupported " + node_type);
+		if (first_read) {
+			for (const String &node_type : graph.unsupported) {
+				UnityImportReport::count("shadergraph:unsupported " + node_type);
+			}
 		}
 		UnityImportReport::count("shadergraph:not translated (one picture kept)");
 	}

@@ -1191,14 +1191,56 @@ TEST_CASE("[SceneTree][UnityScripts] A Shader Graph is followed from its outputs
 
 	// A node that cannot be translated on the path to an output: no shader, the node type is reported.
 	GraphBuilder h;
-	const String h_fresnel = h.node("GradientNoiseNode", { h.slot(3, "Vector1MaterialSlot", "Out", false) });
+	const String h_fresnel = h.node("TriplanarNode", { h.slot(3, "Vector1MaterialSlot", "Out", false) });
 	const String h_base = h.block("BaseColor", h.slot(0, "ColorRGBMaterialSlot", "BaseColor", true));
 	h.edge(h_fresnel, 3, h_base, 0);
 	h.write("user://unity_graph_test/Bad.shadergraph", false);
 	UnityShaderGraph::Result bad = UnityShaderGraph::translate("user://unity_graph_test/Bad.shadergraph", nullptr);
 	CHECK_FALSE(bad.ok);
-	CHECK(bad.unsupported.has("GradientNoise"));
+	CHECK(bad.unsupported.has("Triplanar"));
 	UnityProject::test_paths.clear();
+	UnityImportReport::reset_for_tests();
+}
+
+TEST_CASE("[SceneTree][UnityScripts] Shader Graph formula nodes are written as Godot shader code that compiles") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_graph_test2");
+	GraphBuilder g;
+	auto dyn = [&](int i, const char *n, bool in) { return g.slot(i, "DynamicVectorMaterialSlot", n, in); };
+	const String uv = g.node("UVNode", { g.slot(0, "UVMaterialSlot", "Out", false) });
+	const String polar = g.node("PolarCoordinatesNode", { g.slot(0, "UVMaterialSlot", "UV", true), g.slot(1, "Vector2MaterialSlot", "Center", true), g.slot(2, "Vector1MaterialSlot", "Radial Scale", true), g.slot(3, "Vector1MaterialSlot", "Length Scale", true), g.slot(4, "Vector2MaterialSlot", "Out", false) });
+	const String flip = g.node("FlipbookNode", { g.slot(0, "UVMaterialSlot", "UV", true), g.slot(1, "Vector1MaterialSlot", "Width", true), g.slot(2, "Vector1MaterialSlot", "Height", true), g.slot(3, "Vector1MaterialSlot", "Tile", true), g.slot(4, "Vector2MaterialSlot", "Invert", true), g.slot(5, "Vector2MaterialSlot", "Out", false) });
+	const String noise = g.node("GradientNoiseNode", { g.slot(0, "UVMaterialSlot", "UV", true), g.slot(1, "Vector1MaterialSlot", "Scale", true), g.slot(2, "Vector1MaterialSlot", "Out", false) });
+	const String post = g.node("PosterizeNode", { dyn(0, "In", true), dyn(1, "Steps", true), dyn(2, "Out", false) });
+	const String mod = g.node("ModuloNode", { dyn(0, "A", true), dyn(1, "B", true), dyn(2, "Out", false) });
+	const String remap = g.node("RemapNode", { dyn(0, "In", true), g.slot(1, "Vector2MaterialSlot", "In Min Max", true), g.slot(2, "Vector2MaterialSlot", "Out Min Max", true), dyn(3, "Out", false) });
+	const String hue = g.node("HueNode", { g.slot(0, "Vector3MaterialSlot", "In", true), g.slot(1, "Vector1MaterialSlot", "Offset", true), g.slot(2, "Vector3MaterialSlot", "Out", false) });
+	const String sat = g.node("SaturationNode", { g.slot(0, "Vector3MaterialSlot", "In", true), g.slot(1, "Vector1MaterialSlot", "Saturation", true), g.slot(2, "Vector3MaterialSlot", "Out", false) });
+	const String both = g.node("AndNode", { g.slot(0, "BooleanMaterialSlot", "A", true), g.slot(1, "BooleanMaterialSlot", "B", true), g.slot(2, "BooleanMaterialSlot", "Out", false) });
+	const String sample = g.node("SampleTexture2DNode", { g.slot(0, "Vector4MaterialSlot", "RGBA", false), g.slot(4, "Vector1MaterialSlot", "A", false), g.slot(5, "Texture2DInputMaterialSlot", "Texture", true), g.slot(6, "UVMaterialSlot", "UV", true) });
+	const String b_base = g.block("BaseColor", g.slot(0, "ColorRGBMaterialSlot", "BaseColor", true));
+	const String b_alpha = g.block("Alpha", g.slot(0, "Vector1MaterialSlot", "Alpha", true));
+	g.edge(uv, 0, polar, 0);
+	g.edge(uv, 0, flip, 0);
+	g.edge(flip, 5, sample, 6);
+	g.edge(sample, 0, hue, 0);
+	g.edge(hue, 2, sat, 0);
+	g.edge(sat, 2, b_base, 0);
+	g.edge(polar, 4, noise, 0);
+	g.edge(noise, 2, post, 0);
+	g.edge(post, 2, mod, 0);
+	g.edge(mod, 2, remap, 0);
+	g.edge(both, 2, mod, 1);
+	g.edge(remap, 3, b_alpha, 0);
+	g.write("user://unity_graph_test2/Formulas.shadergraph", true);
+	UnityShaderGraph::Result r = UnityShaderGraph::translate("user://unity_graph_test2/Formulas.shadergraph", nullptr);
+	CHECK_MESSAGE(r.ok, "unsupported nodes: ", r.unsupported.size());
+	String error;
+	CHECK_MESSAGE(shader_compiles(r.code, error), error, " in:\n", r.code);
+	CHECK(r.code.contains("gradient_noise("));
+	CHECK(r.code.contains("hue_shift("));
+	CHECK(r.code.contains("hint_default_white")); // The sample node's unconnected texture is a white default.
+	CHECK(r.uniforms.size() == 1);
 	UnityImportReport::reset_for_tests();
 }
 

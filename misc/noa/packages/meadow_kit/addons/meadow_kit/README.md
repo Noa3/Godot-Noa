@@ -1,0 +1,56 @@
+# Meadow Kit
+
+A whole stylised meadow from code. One node, no textures, no imported assets.
+
+```gdscript
+var meadow := Meadow.new()
+add_child(meadow)            # builds itself; the camera of the viewport is followed
+meadow.walker = $Player      # grass parts around it (optional)
+```
+
+Open `addons/meadow_kit/demo/meadow_demo.tscn` to walk along the path.
+
+## What is in it
+
+| Part | How |
+|---|---|
+| Ground | ring mesh that follows the camera, shaped by `Meadow.height_at(x, z)` in the vertex shader, grass/moss/dirt path, painted light |
+| Grass | `GrassNear` and `GrassFar`: a fixed set of tufts that wraps around the camera (the patch slides, the tufts stay at fixed world spots). Wind with travelling gusts, parting around `walker`, fades at the edge |
+| Flowers | wrapped like the grass, in clumps, not on the path |
+| Trees | trunk and limbs as tubes, crowns as clusters of camera-facing leaf cards lit by their crown mass (the crown shades like a ball), 2 to 4 variants instanced |
+| Rocks | noise-pushed icospheres, flat shaded, moss on top faces |
+| Hills | rings of silhouette in the haze, nothing to load |
+| Sky | painted gradient, sun glow, noise clouds; the horizon colour equals the haze colour |
+| Light and shadow | painted sun/shade ramp, a baked shadow mask for trees and rocks, moving cloud shadows |
+| Petals and seeds | drift in a box around the camera, motion computed from time in the shader |
+| Haze | distance haze with height falloff and warm glow towards the sun, in every shader (no fog volume needed) |
+
+## Settings (on the node)
+
+`quality` (AUTO, LOW, MEDIUM, HIGH), `mood` (DAY, GOLDEN_HOUR), `seed_value`, `extent` (metres), `wind_strength`,
+`wind_direction`, `sun_elevation`, `sun_azimuth`, switches for `grass`, `flowers`, `trees`, `rocks`, `hills`, `petals`,
+`add_light_and_environment` (WorldEnvironment with the sky, tone mapping, glow, and a DirectionalLight3D for your own
+objects), `walker`. After changing a setting call `meadow.rebuild()`.
+
+AUTO picks LOW on phones, MEDIUM in Compatibility and Mobile, HIGH in Forward+ (`Meadow.quality_for_this_device()`).
+
+| | tufts near / far | blades | flowers | trees (cards per crown mass) | petals | MSAA, glow, shadows |
+|---|---|---|---|---|---|---|
+| LOW | 2,600 / 0 | 4 | 0 | 6 (34) | 0 | off |
+| MEDIUM | 6,500 / 2,800 | 5 | 700 | 14 (70) | 120 | 2x, on |
+| HIGH | 11,000 / 9,000 | 7 | 2,400 | 26 (120) | 320 | 4x, on |
+
+## Renderers
+
+All Meadow shaders are `unshaded`: they compute the painted light themselves in linear colour and write the result
+once through `meadow_out()`, which encodes for Compatibility (see `docs/godot-noa/SHADERS_ALL_RENDERERS.md`). Measured
+mean picture colour of the five test views in Forward+, Mobile and Compatibility differs by at most 3 of 255.
+Not included: light shafts through the crowns and a depth-based colour veil (anime-meadow does them in a post pass);
+a post-process effect could be added later.
+
+## Checking
+
+`tools/godot-noa/test_meadow_kit.sh <godot binary>` looks at the meadow from five places in every renderer and quality step with
+the play test of the `test_framework` package, fails on any engine error or a black picture and writes a contact sheet.
+
+Notice: see `LICENSE.md` (technique credit and MIT notice for anime-meadow).

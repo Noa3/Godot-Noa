@@ -95,6 +95,25 @@ models folder (NGX only logs that it cannot create it, and says the same when Su
 NVIDIA's forum says the CUDA route of Ray Reconstruction was not enabled in public Linux drivers at some point; the Vulkan path
 reports it as supported. If somebody picks this up: start with the unchecked list above, and with NVIDIA's own sample on this machine.
 
+### The last retry (written before the run, 2026-12-30)
+
+What is new compared with the 17 variants of the earlier search:
+
+* **A real mismatch was found in the engine.** The path tracing shaders declare the guide normals as `rgba16f`
+  (`raytracing_common_inc.glsl`, `layout(binding = 11, rgba16f) uniform image2D dlss_rr_normal_roughness`), but the texture was created
+  as `R8G8B8A8_SNORM`. A storage image whose view format differs from the format in the shader is not allowed by Vulkan and makes the
+  writes undefined on some drivers. The earlier comparison called SNORM8 "the same as NVIDIA's engine buffer", but the shader format
+  was never compared with the texture. The texture is now `R16G16B16A16_SFLOAT` (what the shader says and what the guide recommends);
+  the project setting `rendering/pathtracing/debug/dlss_rr_normals_snorm8` brings the old format back for comparing.
+* **A moving camera.** All earlier runs had a static scene (velocity exactly 0).
+* Still not tried, and not part of this run: linear depth instead of hardware depth, NVIDIA's own sample, the RTX 3080 (excluded from
+  tests).
+
+`dlss_package_check.sh <editor> --accept-nvidia-license --dev-runtime --retry` starts three processes: 16-bit normals with a static
+camera, 16-bit normals with a moving camera, and (only to tell which change mattered) the old 8-bit normals with a moving camera.
+The answer is the last line: `RESULT PASS` if one of the two 16-bit runs wrote a picture (the engine judges the output buffer, not the
+screen), else `RESULT FAIL`, and then the search is closed: Ray Reconstruction stays off and experimental.
+
 ### The debugging switches of the package
 
 On the RTX 5090 (driver 620.85, NGX 310.9.16) the feature is created, `evaluate` returns success, NVIDIA's dev library draws its

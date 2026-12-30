@@ -60,7 +60,7 @@ func _initialize() -> void:
 			return
 		RenderingServer.set_raytracing_mode(2) # path tracing
 		if phase == "rrvariant":
-			var st := {"name": "pt_rrv_" + OS.get_environment("VARIANT_NAME"), "mode": plugin, "scale": 0.67, "denoiser": 1, "frames": 80, "dump": int(OS.get_environment("DUMP_ID")), "rr_debug": OS.get_environment("RR_DEBUG"), "info": true, "variant": true}
+			var st := {"name": "pt_rrv_" + OS.get_environment("VARIANT_NAME"), "mode": plugin, "scale": 0.67, "denoiser": 1, "frames": 80, "dump": int(OS.get_environment("DUMP_ID")), "rr_debug": OS.get_environment("RR_DEBUG"), "info": true, "variant": true, "move": OS.get_environment("MOVE") == "1"}
 			if OS.get_environment("RR_PRESET") != "":
 				st["rr_preset"] = OS.get_environment("RR_PRESET")
 			stages = [st]

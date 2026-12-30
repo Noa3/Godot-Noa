@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the NVIDIA DLSS package and checks it on a machine with an NVIDIA RTX GPU: Super Resolution, then Ray Reconstruction.
-# Usage: tools/godot-noa/dlss_package_check.sh <godot-noa-editor> --accept-nvidia-license [--skip-build] [--dev-runtime] [--validation] [--variants]
+# Usage: tools/godot-noa/dlss_package_check.sh <godot-noa-editor> --accept-nvidia-license [--skip-build] [--dev-runtime] [--validation] [--variants] [--retry]
 #   --accept-nvidia-license  you accept https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt (build.py downloads NVIDIA's SDK, ~700 MB)
 #   --skip-build             reuse the package from an earlier run
 #   --dev-runtime            install NVIDIA's development runtime libraries (more logging, a debug overlay on Ctrl+Alt+F12). Test only.
@@ -8,6 +8,7 @@
 #                            has real content (mean brightness), not just the overlay.
 #   --variants               run only the Ray Reconstruction variants: ONE PROCESS PER VARIANT (the debugging switches of the package
 #                            and the model presets, one at a time), then a summary of which ones give a picture
+#   --retry                  the one last Ray Reconstruction run: 16-bit float normals, static and moving camera (3 processes), PASS or FAIL
 #   --validation             run with the Vulkan validation layers (needs them installed, for example vulkan-validation-layers)
 # Needs: git, python3, scons, a C++ compiler, network access to github.com, a Vulkan driver of an NVIDIA RTX GPU, a display.
 # Everything goes to packages/nvidia-dlss/build/pc_test (ignored by git); nothing of NVIDIA's is committed.
@@ -23,6 +24,7 @@ BUILD=1
 DEV=""
 VALIDATION=""
 VARIANTS=""
+RETRY=""
 for a in "$@"; do
 	case "$a" in
 		--accept-nvidia-license) ACCEPT="--accept-nvidia-license" ;;
@@ -30,6 +32,7 @@ for a in "$@"; do
 		--dev-runtime) DEV="--dev-runtime" ;;
 		--validation) VALIDATION="--gpu-validation" ;;
 		--variants) VARIANTS=1 ;;
+		--retry) RETRY=1 ;;
 	esac
 done
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -60,7 +63,7 @@ VARIANT_LIST=(
 	"preset_F||F"
 )
 
-write_project() { # $1: raytracing enabled? (the renderer only has the path tracer when it is), $2: NGX log level. Ray Reconstruction is off by default in the package: the rr phases switch it on.
+write_project() { # $1: raytracing enabled? (the renderer only has the path tracer when it is), $2: NGX log level, $3: extra line for [rendering]. Ray Reconstruction is off by default in the package: the rr phases switch it on.
 	cat > "$WORK/project.godot" <<PROJ
 config_version=5
 
@@ -78,6 +81,7 @@ scaling_3d/plugin="dlss"
 scaling_3d/dlss/log_level=${2:-1}
 scaling_3d/dlss/ray_reconstruction=$1
 scaling_3d/debug/dump_plugin_inputs_readable=$1
+${3:-}
 PROJ
 }
 
@@ -111,6 +115,53 @@ echo "Files in addons/nvidia_dlss:"
 ls "$WORK/addons/nvidia_dlss" 2>/dev/null
 
 rc=0
+
+if [ -n "$RETRY" ]; then
+	# The one last Ray Reconstruction run (see packages/nvidia-dlss/README.md, "The last retry"). Three processes, one question: does
+	# Ray Reconstruction give a picture once the normals buffer has the format the shaders declare (RGBA16F) and, in the second
+	# run, with a moving camera (the earlier runs had a static scene: velocity exactly 0)? The third run is the old 8-bit format
+	# with a moving camera, only to tell which of the two changes mattered.
+	# PASS = at least one of the first two runs wrote a picture. FAIL = none did: the search is closed for good.
+	declare -a retry_list=(
+		"retry_f16_static|0||0"
+		"retry_f16_moving|0|1|0"
+		"retry_snorm8_moving|1|1|0"
+	)
+	id=200
+	passes=0
+	for entry in "${retry_list[@]}"; do
+		IFS='|' read -r name snorm move _ <<< "$entry"
+		log="$OUT/$name.log"
+		extra="pathtracing/debug/dlss_rr_normals_snorm8=$([ "$snorm" = 1 ] && echo true || echo false)"
+		write_project true 1 "$extra"
+		echo "=== $name (normals $([ "$snorm" = 1 ] && echo 8-bit SNORM || echo RGBA16F), camera $([ "$move" = 1 ] && echo moving || echo static), dump id $id; log: $log)"
+		PHASE=rrvariant VARIANT_NAME="$name" RR_DEBUG="" RR_PRESET="" MOVE="$move" DUMP_ID="$id" OUT_DIR="$OUT" "$GODOT" --rendering-driver vulkan $VALIDATION --path "$WORK" -s res://check.gd > "$log" 2>&1
+		grep "^NGX:" "$log" > "$OUT/ngx_$name.log"
+		grep -E "^(DLSS package: (created|first)|UPSCALER DUMP $id)" "$log" | cut -c1-400
+		result="NO FEATURE (Ray Reconstruction was not created)"
+		if grep -q "DLSS package: created Ray Reconstruction feature" "$log"; then
+			IFS='|' read -r cls mean <<< "$(output_verdict "$log" "$id")"
+			case "$cls" in
+				picture) result="picture (mean brightness $mean)" ;;
+				overlay) result="BLACK (only NVIDIA's dev overlay, mean $mean)" ;;
+				BLACK) result="BLACK (DLSS wrote zeros)" ;;
+				UNCHANGED) result="UNCHANGED (DLSS wrote nothing)" ;;
+				NONFINITE) result="NOT A NUMBER values" ;;
+				*) result="NO VERDICT (needs a debug editor with the input dump)" ;;
+			esac
+		fi
+		echo "RETRY $name: $result"
+		case "$name:$result" in retry_f16_*:picture*) passes=$((passes + 1)) ;; esac
+		cp -f "$OUT/${id}_output.png" "$OUT/${name}_output.png" 2>/dev/null
+		id=$((id + 1))
+	done
+	if [ "$passes" -gt 0 ]; then
+		echo "RESULT PASS: Ray Reconstruction gave a picture with 16-bit float normals ($passes of 2 runs). Send $OUT/retry_*_output.png and the logs."
+		exit 0
+	fi
+	echo "RESULT FAIL: no picture with 16-bit float normals, static or moving. The Ray Reconstruction search is closed. Send the three retry_*.log files."
+	exit 1
+fi
 
 if [ -n "$VARIANTS" ]; then
 	# One process per variant. The first line of the list is the base variant; everything else is compared with it.

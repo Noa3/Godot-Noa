@@ -110,10 +110,29 @@ struct UbershaderHealth {
 	}
 };
 
-// Name of the section in user://godot_noa_gpu_quirks.cfg. The driver version is part of it: a driver update gets a
-// fresh chance.
-inline String quirks_key(const String &p_device_name, const String &p_pipeline_cache_uuid) {
-	return p_device_name.strip_edges() + "|" + p_pipeline_cache_uuid;
+// Name of the section in user://godot_noa_gpu_quirks.cfg. The driver version (inside the pipeline cache UUID string)
+// and the engine build are part of it: a driver or engine update gets a fresh chance.
+inline String quirks_key(const String &p_device_name, const String &p_pipeline_cache_uuid, const String &p_engine_build) {
+	return p_device_name.strip_edges() + "|" + p_pipeline_cache_uuid + "|" + p_engine_build;
+}
+
+// A run that ends while an ubershader pipeline is being built is not proof of a driver crash: Android ends background
+// apps, and players close a game that loads slowly. So one such run changes nothing; only this many in a row do.
+constexpr int DEATH_LIMIT = 3;
+
+// A remembered "broken" verdict is only kept for a while. Nothing visible is lost while ubershaders are off (only a
+// hitch on first use), but a wrong verdict must not last for good.
+constexpr int64_t BROKEN_RETRY_SECONDS = 14 * 24 * 3600;
+
+inline bool broken_verdict_active(bool p_broken, int64_t p_broken_at, int64_t p_now) {
+	return p_broken && p_now >= p_broken_at && (p_now - p_broken_at) < BROKEN_RETRY_SECONDS;
+}
+
+// Consecutive runs that ended during an ubershader build, after this one. Returns true in r_give_up when it is too many.
+inline int count_death(int p_deaths_before, bool &r_give_up) {
+	const int deaths = p_deaths_before + 1;
+	r_give_up = deaths >= DEATH_LIMIT;
+	return deaths;
 }
 
 } // namespace GpuQuirks

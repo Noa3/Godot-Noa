@@ -8768,40 +8768,66 @@ String RenderingDevice::get_device_pipeline_cache_uuid() const {
 //
 // Three layers, all only active in "Auto" mode:
 // 1. The Vulkan driver turns ubershaders off for known bad drivers (driver_workarounds.disable_ubershaders).
-// 2. A build that fails over and over turns them off for the rest of the run and for later runs.
-// 3. On Qualcomm GPUs a small marker file exists while an ubershader pipeline is being built. If the app dies inside the
-//    driver's compiler, the marker is still there at the next start and ubershaders stay off for that driver.
+// 2. A build that fails over and over (GpuQuirks::UbershaderHealth) turns them off for the rest of the run and for later
+//    runs.
+// 3. On Qualcomm GPUs a small marker file exists while an ubershader pipeline is being built. If the app ended inside a
+//    build at GpuQuirks::DEATH_LIMIT starts in a row, ubershaders stay off for that driver. A run that finishes its
+//    builds resets the count. On Adreno 6xx the builds never happen (layer 1), so this layer is for other Qualcomm GPUs.
+// A verdict is kept per GPU, driver and engine build, and for GpuQuirks::BROKEN_RETRY_SECONDS only.
+// The file also takes a player-side override of the project setting: section [override], key ubershaders (0 Auto, 1 On, 2 Off).
 static const char *UBERSHADER_QUIRKS_FILE = "user://godot_noa_gpu_quirks.cfg";
 static const char *UBERSHADER_GUARD_FILE = "user://godot_noa_ubershader_guard";
 
 void RenderingDevice::_ubershader_quirks_initialize() {
-	const int mode = GLOBAL_GET("rendering/rendering_device/driver_quirks/ubershaders");
+	Ref<ConfigFile> quirks;
+	quirks.instantiate();
+	quirks->load(UBERSHADER_QUIRKS_FILE); // A missing file is fine.
+
+	int mode = GLOBAL_GET("rendering/rendering_device/driver_quirks/ubershaders");
+	if (quirks->has_section_key("override", "ubershaders")) {
+		mode = CLAMP(int(quirks->get_value("override", "ubershaders")), 0, 2);
+		print_line(vformat("GodotN: ubershader mode %d comes from %s.", mode, UBERSHADER_QUIRKS_FILE));
+	}
 	ubershaders_forced_on = mode == GpuQuirks::UBERSHADERS_ON;
 	ubershaders_off_by_driver = mode == GpuQuirks::UBERSHADERS_OFF || driver->get_driver_workarounds().disable_ubershaders;
+	if (mode == GpuQuirks::UBERSHADERS_ON) {
+		ubershaders_off_by_driver = false;
+	}
 	if (mode != GpuQuirks::UBERSHADERS_AUTO) {
 		return;
 	}
 
-	ubershader_quirks_key = GpuQuirks::quirks_key(device.name, driver->get_pipeline_cache_uuid());
+	ubershader_quirks_key = GpuQuirks::quirks_key(device.name, driver->get_pipeline_cache_uuid(), String(Engine::get_singleton()->get_version_info()["hash"]));
 	const bool is_qualcomm = device.vendor == RenderingContextDriver::Vendor::VENDOR_QUALCOMM;
 	ubershader_guard_enabled = bool(GLOBAL_GET("rendering/rendering_device/driver_quirks/crash_guard")) && is_qualcomm;
+	const int64_t now = int64_t(OS::get_singleton()->get_unix_time());
 
-	// An earlier run found this driver broken.
-	Ref<ConfigFile> quirks;
-	quirks.instantiate();
-	if (quirks->load(UBERSHADER_QUIRKS_FILE) == OK && bool(quirks->get_value(ubershader_quirks_key, "ubershaders_broken", false))) {
+	// An earlier run found this driver broken, and the verdict is not too old.
+	if (quirks->has_section(ubershader_quirks_key) &&
+			GpuQuirks::broken_verdict_active(quirks->get_value(ubershader_quirks_key, "ubershaders_broken", false), int64_t(quirks->get_value(ubershader_quirks_key, "broken_at", 0)), now)) {
 		ubershaders_off_at_runtime.set();
 		print_line(vformat("GodotN: ubershaders are off for \"%s\" (an earlier run failed with them; delete %s or set rendering/rendering_device/driver_quirks/ubershaders to On to try again).", device.name, UBERSHADER_QUIRKS_FILE));
 	}
 
-	// The last run died while building an ubershader pipeline.
+	// The last run ended while an ubershader pipeline was being built. One such run proves nothing.
 	if (ubershader_guard_enabled && FileAccess::exists(UBERSHADER_GUARD_FILE)) {
 		String stale_key = FileAccess::get_file_as_string(UBERSHADER_GUARD_FILE).strip_edges();
 		DirAccess::remove_absolute(UBERSHADER_GUARD_FILE);
 		if (stale_key == ubershader_quirks_key && !ubershaders_off_at_runtime.is_set()) {
-			ubershaders_off_at_runtime.set();
-			_ubershader_remember_broken("the app ended while an ubershader pipeline was being built");
+			bool give_up = false;
+			const int deaths = GpuQuirks::count_death(quirks->get_value(ubershader_quirks_key, "deaths", 0), give_up);
+			if (give_up) {
+				ubershaders_off_at_runtime.set();
+				_ubershader_remember_broken(vformat("the app ended during an ubershader build %d starts in a row", deaths));
+			} else {
+				quirks->set_value(ubershader_quirks_key, "deaths", deaths);
+				quirks->save(UBERSHADER_QUIRKS_FILE);
+				ubershader_deaths_recorded = true;
+				print_line(vformat("GodotN: the last run ended during an ubershader build (%d of %d before they are turned off).", deaths, GpuQuirks::DEATH_LIMIT));
+			}
 		}
+	} else if (quirks->has_section_key(ubershader_quirks_key, "deaths")) {
+		ubershader_deaths_recorded = true;
 	}
 
 	if (ubershaders_disabled()) {
@@ -8814,12 +8840,30 @@ void RenderingDevice::_ubershader_remember_broken(const String &p_reason) {
 		return;
 	}
 	WARN_PRINT(vformat("GodotN: turning ubershaders off for \"%s\": %s.", device.name, p_reason));
+	MutexLock lock(ubershader_guard_mutex);
 	Ref<ConfigFile> quirks;
 	quirks.instantiate();
 	quirks->load(UBERSHADER_QUIRKS_FILE); // A missing file is fine.
 	quirks->set_value(ubershader_quirks_key, "ubershaders_broken", true);
+	quirks->set_value(ubershader_quirks_key, "broken_at", int64_t(OS::get_singleton()->get_unix_time()));
 	quirks->set_value(ubershader_quirks_key, "reason", p_reason);
+	quirks->set_value(ubershader_quirks_key, "deaths", 0);
 	quirks->save(UBERSHADER_QUIRKS_FILE);
+	ubershader_deaths_recorded = false;
+}
+
+void RenderingDevice::_ubershader_deaths_reset() {
+	// The builds of this run finished: the earlier runs that ended during a build were not the driver's fault.
+	if (!ubershader_deaths_recorded || ubershader_quirks_key.is_empty()) {
+		return;
+	}
+	Ref<ConfigFile> quirks;
+	quirks.instantiate();
+	if (quirks->load(UBERSHADER_QUIRKS_FILE) == OK && quirks->has_section_key(ubershader_quirks_key, "deaths")) {
+		quirks->set_value(ubershader_quirks_key, "deaths", 0);
+		quirks->save(UBERSHADER_QUIRKS_FILE);
+	}
+	ubershader_deaths_recorded = false;
 }
 
 void RenderingDevice::ubershader_compile_begin() {
@@ -8861,6 +8905,7 @@ void RenderingDevice::_ubershader_guard_tick() {
 	}
 	if (ubershader_compiles_in_flight.get() == 0 && OS::get_singleton()->get_ticks_msec() - ubershader_last_compile_end_msec.get() > 1000) {
 		_ubershader_guard_remove();
+		_ubershader_deaths_reset();
 	}
 }
 
@@ -9963,6 +10008,9 @@ void RenderingDevice::finalize() {
 
 	// A clean shutdown is not a crash during a pipeline build.
 	_ubershader_guard_remove();
+	if (ubershader_compiles_in_flight.get() == 0) {
+		_ubershader_deaths_reset();
+	}
 
 	if (!frames.is_empty()) {
 		// Wait for all frames to have finished rendering.

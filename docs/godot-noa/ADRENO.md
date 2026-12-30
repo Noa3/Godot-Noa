@@ -40,23 +40,45 @@ Turning them off costs a hitch the first time a material is drawn (the engine wa
 
 Test: Mobile renderer on lavapipe (software Vulkan, 4 CPU cores), 12 new spatial materials, a sun and an omni light with shadows, empty shader and pipeline caches. Time until the scene is drawn the first time (longest frame):
 
-| | Ubershaders on | Ubershaders off |
+| | Ubershaders **on** | Ubershaders **off** |
 | --- | --- | --- |
 | Longest frame | 35.6 s | 8.0 s |
 | SPIR-V variants compiled | 349 (17.4 s CPU) | 254 (10.0 s CPU) |
 | Pipelines built | 39 | 24 |
 
-So turning ubershaders off made the scene build up 4.5 times faster here. lavapipe is not Adreno: its compiler (LLVM) is slow on ubershaders in particular, so the factor on a phone will differ. The counts (variants and pipelines) do not depend on the GPU. The numbers need to be repeated on the A52, see the test list.
+Off is the smaller and faster column: 95 variants and 15 pipelines fewer (the ubershader ones), and the whole scene appeared 4.5 times sooner.
+
+### The price: hitches later in the game
+
+Without ubershaders, a combination of material and scene state that the engine has not seen has to wait for its specialised pipeline. With ubershaders the generic pipeline is used meanwhile. Same test, scene settled after 45 s, then one change every 12 s. Longest frame after each change:
+
+| Change during play | Ubershaders on | Ubershaders off |
+| --- | --- | --- |
+| New spot light with shadow (16 materials in view) | 0.55 s | 7.0 s |
+| Fog switched on | 0.6 s | 7.8 s |
+| 4 new materials | 10.3 s | 2.9 s |
+| Glow and SSAO switched on | 41.2 s | 10.2 s |
+
+So off is much worse when the whole scene changes state (a light, fog) and better for new materials and new screen effects. On lavapipe, as before; the sizes on Adreno are not known. A level that has its lights, fog and effects from the start is covered by the warm-up screen (`ShaderWarmup` draws a copy of the scene with them). Without a warm-up, expect a hitch the first time a light or fog changes. The A52 test (below) repeats these four changes.
+
+lavapipe is not Adreno: its compiler (LLVM) is slow on ubershaders in particular, so the factors on a phone will differ. The counts (variants and pipelines) do not depend on the GPU. The numbers need to be repeated on the A52, see the test list.
 
 ## What GodotN does
 
 1. **Auto, by GPU.** On a Qualcomm GPU whose name says Adreno 600 to 699, ubershaders are off (Mobile renderer). Adreno 7xx and older, Mali, PowerVR, desktop GPUs and Mesa's open Turnip driver are not touched. The upstream compiler-version rule stays.
 2. **Auto, by failures.** If 8 ubershader pipelines fail to build on any GPU, they are turned off for the rest of the run and remembered for later runs (keyed by GPU name and driver version, so a driver update tries again).
-3. **Auto, after a crash (Qualcomm only).** While an ubershader pipeline is being built, a small marker file `user://godot_noa_ubershader_guard` exists. If the app died inside the driver, the marker is still there at the next start and ubershaders are turned off for that driver. A clean exit removes the marker. Swiping the app away at the exact moment of a build can leave it, which only costs the hitch described above.
+3. **Auto, after dying during a build (Qualcomm only).** While an ubershader pipeline is being built, a small marker file `user://godot_noa_ubershader_guard` exists. Android ends background apps and players close a game that loads slowly, so one dead run proves nothing: ubershaders are turned off only after **three starts in a row** found the marker. A run whose builds finish resets the count to zero. On Adreno 6xx no ubershader is built (rule 1), so this rule is for other Qualcomm GPUs (5xx, 7xx) that nobody has reported yet.
 4. **Fewer variants.** With ubershaders off, their shader variants are not compiled at all (they are never asked for). That is 95 of 349 variants in the test above.
-5. **Setting.** `rendering/rendering_device/driver_quirks/ubershaders`: **Auto** (default), **On** (never turned off, for testing), **Off**. `rendering/rendering_device/driver_quirks/crash_guard` (default on) switches the marker file off.
+5. **Setting and file.** `rendering/rendering_device/driver_quirks/ubershaders`: **Auto** (default), **On** (never turned off, for testing), **Off**. `rendering/rendering_device/driver_quirks/crash_guard` (default on) switches the marker file off.
 
-The remembered state lives in `user://godot_noa_gpu_quirks.cfg`. Delete the file, or set the setting to On, to try again. The game prints a line at start (`GodotN: ubershaders are off on ...`) so the state is visible in `adb logcat`.
+The remembered state lives in `user://godot_noa_gpu_quirks.cfg`, per GPU, driver **and engine build** (an update tries again), and a "broken" verdict lapses after **14 days**, so a wrong verdict never lasts for good. Delete the file, or set the setting to On, to try again. The same file takes a player-side override of the project setting, which also lets a tester switch modes without a new build:
+
+```
+[override]
+ubershaders=2
+```
+
+(0 Auto, 1 On, 2 Off.) The game prints a line at start (`GodotN: ubershaders are off on ...`) so the state is visible in `adb logcat`.
 
 ## Recommended order for the rest
 

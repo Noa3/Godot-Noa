@@ -1270,10 +1270,12 @@ private:
 	GpuQuirks::UbershaderHealth ubershader_health;
 	bool ubershader_guard_enabled = false;
 	bool ubershader_guard_file_written = false;
+	bool ubershader_deaths_recorded = false;
 	String ubershader_quirks_key;
 	void _ubershader_quirks_initialize();
 	void _ubershader_guard_tick();
 	void _ubershader_guard_remove();
+	void _ubershader_deaths_reset();
 	void _ubershader_remember_broken(const String &p_reason);
 	size_t pipeline_cache_size = 0;
 	size_t pipeline_cache_max_size = 0; // Bytes; from rendering/rendering_device/pipeline_cache/max_size_mb.

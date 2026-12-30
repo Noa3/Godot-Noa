@@ -80,9 +80,36 @@ TEST_CASE("[GpuQuirks] A few failed builds are tolerated, a stream of them is no
 	CHECK_FALSE(health.record(false));
 }
 
-TEST_CASE("[GpuQuirks] The quirks key contains the driver") {
-	CHECK(GpuQuirks::quirks_key(" Adreno (TM) 618 ", "abc-driver-1") == "Adreno (TM) 618|abc-driver-1");
-	CHECK(GpuQuirks::quirks_key("Adreno (TM) 618", "abc-driver-1") != GpuQuirks::quirks_key("Adreno (TM) 618", "abc-driver-2"));
+TEST_CASE("[GpuQuirks] The quirks key contains the driver and the engine build") {
+	CHECK(GpuQuirks::quirks_key(" Adreno (TM) 618 ", "abc-driver-1", "e1") == "Adreno (TM) 618|abc-driver-1|e1");
+	CHECK(GpuQuirks::quirks_key("Adreno (TM) 618", "abc-driver-1", "e1") != GpuQuirks::quirks_key("Adreno (TM) 618", "abc-driver-2", "e1"));
+	CHECK(GpuQuirks::quirks_key("Adreno (TM) 618", "abc-driver-1", "e1") != GpuQuirks::quirks_key("Adreno (TM) 618", "abc-driver-1", "e2"));
+}
+
+TEST_CASE("[GpuQuirks] One run that ended during a build is not enough") {
+	bool give_up = true;
+	int deaths = GpuQuirks::count_death(0, give_up);
+	CHECK(deaths == 1);
+	CHECK_FALSE(give_up);
+	deaths = GpuQuirks::count_death(deaths, give_up);
+	CHECK(deaths == 2);
+	CHECK_FALSE(give_up);
+	deaths = GpuQuirks::count_death(deaths, give_up);
+	CHECK(deaths == GpuQuirks::DEATH_LIMIT);
+	CHECK(give_up);
+}
+
+TEST_CASE("[GpuQuirks] A broken verdict expires") {
+	const int64_t day = 24 * 3600;
+	const int64_t t0 = 1'800'000'000;
+	CHECK(GpuQuirks::broken_verdict_active(true, t0, t0));
+	CHECK(GpuQuirks::broken_verdict_active(true, t0, t0 + 13 * day));
+	CHECK_FALSE(GpuQuirks::broken_verdict_active(true, t0, t0 + 14 * day));
+	CHECK_FALSE(GpuQuirks::broken_verdict_active(false, t0, t0));
+	// A clock that went backwards must not keep the verdict for good.
+	CHECK_FALSE(GpuQuirks::broken_verdict_active(true, t0, t0 - 1));
+	// An entry without a time (hand-edited file) is old, not eternal.
+	CHECK_FALSE(GpuQuirks::broken_verdict_active(true, 0, t0));
 }
 
 } // namespace TestGpuQuirks

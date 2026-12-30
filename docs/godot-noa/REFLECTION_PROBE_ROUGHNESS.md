@@ -1,59 +1,59 @@
-# Reflexions-Proben: Box-Projektion und Rauheit (Punkt 9)
+# Reflection probes: box projection and roughness
 
-Befund aus [MATERIAL_CHECKS.md](MATERIAL_CHECKS.md), Punkt 9: Eine Reflexions-Probe mit Box-Projektion wendet die Projektion auf jede Rauheit gleich an, raue Flächen bekämen deshalb eine scharfe Parallaxe-Korrektur, und verwaschene Reflexionen würden „wandern“. Vorgeschlagen war, die Projektion mit steigender Rauheit zur unprojizierten Richtung zu mischen.
+Finding from [MATERIAL_CHECKS.md](MATERIAL_CHECKS.md), item 9: a reflection probe with box projection applies the projection equally at every roughness, so rough surfaces would get a sharp parallax correction and blurred reflections would "swim". The proposal was to blend the projection towards the unprojected direction as roughness rises.
 
-**Ergebnis: nicht bestätigt, es gibt dafür keine Änderung am Shader.** Die Messung zeigt, dass die Box-Projektion bei jeder Rauheit gebraucht wird und die vorgeschlagene Änderung das Bild verschlechtern würde.
+**Result: not confirmed, no shader change.** The measurement shows that box projection is needed at every roughness and that the proposed change would make the image worse.
 
-## Messaufbau
+## Test setup
 
-`tests/probe_roughness`: ein Raum 9,8 × 5,8 × 9,8 m mit einer Box-Probe, links eine helle Wand (1,0), Decke und Rückwand dunkel (0,1), rechts und vorn offen (Himmel 0,2). Ein Metallstreifen liegt als Boden im Raum, die Kamera schaut aus dem Raum darauf. Für sieben Positionen entlang des Bodens und mehrere Rauheiten wird das Bild mit einer Monte-Carlo-Referenz verglichen: Der GGX-Lappen des Punktes wird abgetastet (gewichtet mit N·L), jeder Strahl gegen den Raum verfolgt und die Strahldichte der getroffenen Wand summiert. Beide Seiten werden durch denselben Raum mit lauter weißen Wänden geteilt, so kürzt sich der Faktor des Spekularterms heraus. Ausgegeben wird der mittlere absolute Unterschied `err` (0 = gleich).
+`tests/probe_roughness`: a room of 9.8 × 5.8 × 9.8 m with a box probe, a bright wall on the left (1.0), ceiling and back wall dark (0.1), right and front open (sky 0.2). A metal strip lies on the floor of the room and the camera looks at it from outside. For seven positions along the floor and several roughness values, the image is compared with a Monte Carlo reference: the GGX lobe at the point is sampled (weighted by N·L), each ray is traced against the room, and the radiance of the wall it hits is summed. Both sides are normalised by the same room with all-white walls, so the specular-term factor cancels. The output is the mean absolute difference `err` (0 = equal).
 
 ```
 RM=forward_plus RD=vulkan  godot --path tests/probe_roughness --rendering-method forward_plus -- --frames=10
-                                                                   (--nobox schaltet die Box-Projektion aus, --rough=0.1,0.3,... wählt die Rauheiten)
+                                                                   (--nobox turns box projection off, --rough=0.1,0.3,... picks the roughness values)
 ```
 
-## Messwerte (Software-Vulkan, lavapipe, Rauheiten 0,1 / 0,3 / 0,6 / 0,8 / 1,0)
+## Measured (software Vulkan, lavapipe, roughness 0.1 / 0.3 / 0.6 / 0.8 / 1.0)
 
-| Variante | Forward+ `err` gesamt | Mobile `err` gesamt |
+| Variant | Forward+ total `err` | Mobile total `err` |
 |---|---|---|
-| Box-Projektion, wie jetzt | **0,094** | **0,115** |
-| ohne Box-Projektion (= vollständig zur unprojizierten Richtung gemischt) | 0,335 | 0,316 |
+| Box projection, as now | **0.094** | **0.115** |
+| without box projection (= fully blended to the unprojected direction) | 0.335 | 0.316 |
 
-Einzelwerte Forward+ mit Projektion: Rauheit 0,1 → 0,063, 0,3 → 0,040, 0,6 → 0,075, 0,8 → 0,090, 1,0 → 0,199. Ohne Projektion liegt der Fehler bei jeder Rauheit zwischen 0,27 und 0,45. Ein Mischen mit der Rauheit liegt zwischen diesen beiden Spalten, also nie besser als die Projektion.
+Forward+ single values with projection: roughness 0.1 → 0.063, 0.3 → 0.040, 0.6 → 0.075, 0.8 → 0.090, 1.0 → 0.199. Without projection the error is between 0.27 and 0.45 at every roughness. Blending with roughness lies between the two columns, so it is never better than the projection.
 
-Zwei weitere Varianten, in Forward+ probiert und wieder verworfen:
+Two more variants tried in Forward+ and dropped:
 
-- **Weichzeichnung nach Abstand:** die Rauheit, mit der die Probe gelesen wird, mit `sqrt(Abstand Fläche→Wand / Abstand Probenmitte→Wand)` skalieren (die Breite des Lappens auf der Wand ist proportional zum Abstand von der Fläche, die der Würfelkarte zum Abstand von der Mitte). Gesamtfehler 0,149 statt 0,105 (Standard-Rauheiten 0,3 / 0,6 / 1,0). Der GGX-Lappen hat lange Ausläufer, die auch andere Wände treffen, und die verschwinden bei einer scharfen Wandabtastung.
-- **Pauschal unschärfer lesen** (Rauheit × 1,3): 0,108 statt 0,105, also kein Gewinn. Der Rest-Fehler hängt nicht an der Unschärfe.
+- **Blur by distance:** scale the roughness the probe is read with by `sqrt(distance surface→wall / distance probe centre→wall)` (the width of the lobe on the wall is proportional to the distance from the surface, that of the cube map to the distance from the centre). Total error 0.149 instead of 0.105 (standard roughness 0.3 / 0.6 / 1.0). The GGX lobe has long tails that also hit other walls, and these vanish with a sharp wall lookup.
+- **Blur everything more** (roughness × 1.3): 0.108 instead of 0.105, so no gain. The remaining error does not come from blur.
 
-## Was bleibt
+## What remains
 
-Bei Rauheit nahe 1,0 liefert die Probe keinen Unterschied zwischen Positionen mehr (der Wert ist überall 0,19, die Referenz geht von 0,65 an der hellen Wand bis 0,26 weit davon). Die gröbste Stufe der Würfelkarte ist von der Probenmitte aus gefiltert und enthält die Nähe zur Wand nicht. Das ist eine Grenze von Würfelkarten, kein Fehler der Projektion, und mit einer Anpassung der Suche nicht zu beheben (dafür bräuchte es Daten pro Position, etwa Lichtkarten oder SDFGI).
+At roughness near 1.0 the probe no longer gives any difference between positions (the value is 0.19 everywhere, the reference goes from 0.65 at the bright wall to 0.26 far from it). The coarsest cube-map level is filtered from the probe centre and does not contain proximity to the wall. This is a limit of cube maps, not an error of the projection, and cannot be fixed by changing the lookup (that would need per-position data such as light maps or SDFGI).
 
-Mobile liegt bei kleinen Rauheiten im dunklen Bereich über Forward+ (Rauheit 0,3, x = −2: 0,40 gegen 0,24, Referenz 0,21). Die Ursache wurde nicht gesucht, die Box-Projektion ist es nicht (sie ist in beiden Renderern dieselbe Rechnung).
+Mobile is above Forward+ at small roughness in dark areas (roughness 0.3, x = −2: 0.40 against 0.24, reference 0.21). The cause was not investigated; box projection is not it (it is the same calculation in both renderers).
 
-## Rauheit 1,0: die gröbste Stufe ist fast reine Decke
+## Roughness 1.0: the coarsest level is almost pure ceiling
 
-Bei Rauheit 1,0 gibt die Engine auf dem ganzen Boden denselben Wert (Software-Vulkan Forward+ 0,191, Mobile 0,190; PC mit RTX 3080: 0,105), die Referenz geht von 0,26 bis 0,65. Mit `--dim=<Wert>` (Helligkeit von Decke und Rückwand im zweiten Bild, die linke Wand bleibt 1,0, der Himmel 0,2) lässt sich zeigen, woraus der Wert besteht. Roh gemessen (Software-Vulkan, Forward+, weißes Bild 0,815):
+At roughness 1.0 the engine gives the same value over the whole floor (software Vulkan Forward+ 0.191, Mobile 0.190; PC with RTX 3080: 0.105), while the reference goes from 0.26 to 0.65. With `--dim=<value>` (brightness of ceiling and back wall in the second image; the left wall stays 1.0, the sky 0.2) one can show what the value consists of. Raw measurement (software Vulkan, Forward+, white image 0.815):
 
-| `--dim` | Wert zweites Bild | Verhältnis |
+| `--dim` | Value, second image | Ratio |
 |---|---|---|
-| 0,1 | 0,156 | 0,191 |
-| 0,5 | 0,451 | 0,553 |
-| 1,0 | 0,815 | 1,000 |
+| 0.1 | 0.156 | 0.191 |
+| 0.5 | 0.451 | 0.553 |
+| 1.0 | 0.815 | 1.000 |
 
-Der Wert ist linear in `dim`: in der Software (Software-Vulkan) kommen etwa 90 % des Ergebnisses von Decke und Rückwand, rund 10 % von der linken Wand und dem Himmel. Auf der echten GPU (RTX 3080, Messung des Koordinators, `dim` 0,1 / 0,5 / 1,0 gibt 0,105 / 0,501 / 1,000, roh 0,0931 / 0,4452 / 0,8879) kommt praktisch nichts von den hellen Seitenwänden an: der Wert ist genau die Helligkeit der Decke.
+The value is linear in `dim`: in software (software Vulkan) about 90 % of the result comes from ceiling and back wall, about 10 % from the left wall and the sky. On a real GPU (RTX 3080; `dim` 0.1 / 0.5 / 1.0 gives 0.105 / 0.501 / 1.000, raw 0.0931 / 0.4452 / 0.8879) practically nothing arrives from the bright side walls: the value is exactly the brightness of the ceiling.
 
-**Korrektur einer früheren Fassung dieses Abschnitts:** Dort stand, ein Cosinus-Lappen am Bodenpunkt ergäbe nur 41 bis 59 % Decke und Rückwand, die gröbste Stufe sei also „enger als ein Cosinus-Lappen“. Das war falsch gerechnet: Die Probe filtert von der *Probenmitte* aus, nicht am Bodenpunkt. Der Lappen mit Rauheit 1,0 liegt um die Box-projizierte Richtung nach oben, und von der Mitte aus gesehen ist die Decke 2,9 m entfernt. Monte Carlo (Raum 9,8 × 5,8 × 9,8 m, Probe in der Mitte) gibt für Decke plus Rückwand zusammen 55 % (x = −4,5), 83 % (x = 0) und 57 % (x = 4). Die Software mit etwa 90 % liegt also nahe an dem, was der Filter meinen soll; nur die GPU mit fast 100 % liegt klar darüber. Die Frage ist deshalb nicht „enger als Cosinus“, sondern „warum filtert die GPU weniger als die Software“. Das wird in [REFLECTION_PROBE_FILTER.md](REFLECTION_PROBE_FILTER.md) mit einem eigenen Test (`tests/probe_filter`) untersucht.
+**Note on how to read this:** a cosine lobe at the floor point would give only 41 to 59 % ceiling and back wall, but the probe filters from the *probe centre*, not at the floor point. The roughness 1.0 lobe lies around the box-projected direction upwards, and seen from the centre the ceiling is 2.9 m away. Monte Carlo (room 9.8 × 5.8 × 9.8 m, probe in the middle) gives 55 % (x = −4.5), 83 % (x = 0) and 57 % (x = 4) for ceiling plus back wall. The software result of about 90 % is close to what the filter should produce; only the GPU with almost 100 % is clearly above. The question is therefore not "narrower than cosine" but "why does the GPU filter less than the software". That is investigated in [REFLECTION_PROBE_FILTER.md](REFLECTION_PROBE_FILTER.md) with its own test (`tests/probe_filter`).
 
-Das ist unabhängig von der Box-Projektion (mit und ohne gleich konstant). Die Einstellungen `sky_reflections/ggx_samples`, `texture_array_reflections` und `roughness_layers` ändern den Wert in der Cloud nicht. Mit `--once` (Probe `UPDATE_ONCE`, also Importance Sampling statt schnellem Filter) wird die Stufe in der Software breiter: Rauheit 1,0 gibt 0,421 statt 0,191, Gesamtfehler 0,132 statt 0,199.
+This is independent of box projection (constant with and without). The settings `sky_reflections/ggx_samples`, `texture_array_reflections` and `roughness_layers` do not change the value in the cloud. With `--once` (probe `UPDATE_ONCE`, i.e. importance sampling instead of the fast filter) the level gets wider in software: roughness 1.0 gives 0.421 instead of 0.191, total error 0.132 instead of 0.199.
 
-## Fallen beim Bau der Messung
+## Pitfalls when building the measurement
 
-- Die Probe blendet innerhalb von `blend_distance` (Standard 1 m) zu den Boxflächen hin aus (`pow(…, 2)`); ein Boden, der auf der Boxfläche liegt, bekommt nur ca. 1 % der Probe. Im Test steht `blend_distance` auf 0.
-- Die Wände müssen innerhalb der Aufnahmereichweite liegen: die Ferne-Ebene der Probe endet an der Boxfläche, eine Wand genau darauf wird abgeschnitten.
-- Mit rein schwarzem Hintergrund zeigte eine Metallkugel in Forward+ keine Reflexion der Probe, mit dunkelgrauem Hintergrund schon (einmal beobachtet, Ursache nicht gesucht). Deshalb ist der Himmel im Test 0,2.
-- `ReflectionProbe.cull_mask` (was die Probe sieht) und `reflection_mask` (was sie beleuchtet) sind getrennt.
-- Farben im Material und im Hintergrund sind sRGB, die Rechnung ist linear. Der Test wandelt mit `linear_to_srgb()`.
-- Compatibility: die Probe wirkt in dieser Szene nicht auf den Boden (Wert 0), daher dort nicht gemessen.
+- The probe fades out within `blend_distance` (default 1 m) towards the box faces (`pow(…, 2)`); a floor lying on the box face gets only about 1 % of the probe. The test sets `blend_distance` to 0.
+- Walls must lie within capture range: the probe's far plane ends at the box face, and a wall exactly on it is cut off.
+- With a pure black background a metal sphere in Forward+ showed no reflection of the probe, with dark grey it did (observed once, cause not investigated). That is why the sky is 0.2 in the test.
+- `ReflectionProbe.cull_mask` (what the probe sees) and `reflection_mask` (what it lights) are separate.
+- Colours in the material and background are sRGB, the calculation is linear. The test converts with `linear_to_srgb()`.
+- Compatibility: the probe has no effect on the floor in this scene (value 0), so it was not measured there.

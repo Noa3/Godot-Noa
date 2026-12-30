@@ -1,6 +1,6 @@
 # Web export: loading bar pages
 
-Godot-Noa adds ready-made HTML pages to the Web export that show how far the start-up is, similar to the
+GodotN adds ready-made HTML pages to the Web export that show how far the start-up is, similar to the
 WebGL templates of Unity (Default, Minimal, custom templates in the project). Everything is optional.
 
 ## Choosing a page

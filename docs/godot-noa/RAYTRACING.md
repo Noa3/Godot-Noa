@@ -1,6 +1,6 @@
-# Ray tracing and path tracing (Godot-Noa)
+# Ray tracing and path tracing (GodotN)
 
-Godot-Noa integrates NVIDIA's path tracer from
+GodotN integrates NVIDIA's path tracer from
 [NVIDIA-RTX/godot](https://github.com/NVIDIA-RTX/godot) (branch `nvidia-pt-dlss`, MIT)
 on top of the current Godot master. Status: **work in progress**, built on Linux,
 not yet verified on a GPU.
@@ -78,66 +78,31 @@ Open questions: how much of the path tracer's material evaluation (closest-hit s
 reflections) can be reused with ray queries only, and a vendor-neutral denoiser for reflections.
 Effort: several days of focused work plus GPU testing on AMD and NVIDIA.
 
-## Build ohne Raytracing (`raytracing=no`)
+## Build without ray tracing (`raytracing=no`)
 
-Mit `scons raytracing=no` fehlen `RenderForwardClusteredPT`, `SceneShaderRaytracing`, `RenderRaytracing`
-und alle Raytracing-Shader im Binary (geprüft mit `nm`: 0 Symbole). Die ClassDB-Eigenschaften
-`Environment.pathtracing_*`, `Viewport.use_pathtracing`, `Light3D.shadow_renderers` und
-`VisualInstance3D.rt_blas_update` werden dann nicht registriert.
+With `scons raytracing=no`, `RenderForwardClusteredPT`, `SceneShaderRaytracing`, `RenderRaytracing` and all ray tracing shaders are missing from the binary (checked with `nm`: 0 symbols). The ClassDB properties `Environment.pathtracing_*`, `Viewport.use_pathtracing`, `Light3D.shadow_renderers` and `VisualInstance3D.rt_blas_update` are then not registered.
 
-Bewusst im Binary geblieben (klein, für Szenen-/API-Kompatibilität): die `RenderingServer`-API
-(`set_raytracing_mode` usw., meldet dann `is_raytracing_available() == false`), die BLAS-Hooks und
-Buffer-Flags im Mesh-Storage sowie die C++-Member von `Environment`, `Viewport` und `Light3D`.
-Szenen, die diese Eigenschaften gespeichert haben, laden weiterhin; die Werte werden ignoriert.
+Deliberately left in the binary (small, for scene/API compatibility): the `RenderingServer` API (`set_raytracing_mode` etc., which then reports `is_raytracing_available() == false`), the BLAS hooks and buffer flags in the mesh storage, and the C++ members of `Environment`, `Viewport` and `Light3D`. Scenes that stored these properties still load; the values are ignored.
 
 ## Denoiser
 
-Ray Tracing und Path Tracing zeigen ohne Entrauschen Körnung. Es gibt zwei Denoiser:
+Without denoising, ray tracing and path tracing show grain. There are two denoisers:
 
-- **DLSS Ray Reconstruction**: nur mit NVIDIA, Windows, Streamline und wenn das Viewport-Skalieren auf DLSS steht.
-- **Eingebauter Denoiser** (`Environment.pathtracing_denoiser`: "Built-in", und Ersatz für "DLSS Ray Reconstruction",
-  wenn DLSS nicht aktiv ist): läuft auf jeder GPU mit Vulkan-Raytracing, also auch auf AMD und unter Linux.
-  Zeitliche Akkumulation mit Reprojektion (Geschwindigkeit, Tiefe und Normale lehnen falsche Historie ab), danach
-  vier À-trous-Durchläufe, geführt von Tiefe, Normale und Luminanzvarianz. Gefiltert wird die Beleuchtung ohne
-  Albedo (Farbe geteilt durch die Albedo-Guides), deshalb bleiben Texturen scharf. Spiegel werden nicht räumlich
-  gefiltert. Eine Änderung, die die Geometrie nicht erklärt (Schatten wandert, Licht schaltet), verkürzt die Historie.
-  Himmel und Pixel ohne Normale laufen unverändert durch. Ein Wechsel des Modus oder ein Viewport, der einen Frame
-  aussetzt, verwirft die Historie. Nur eine Ansicht (kein Multiview).
-- `None` schaltet beides ab und lässt das Rauschen stehen.
+- **DLSS Ray Reconstruction**: only with NVIDIA, Windows, Streamline, and when viewport scaling is set to DLSS.
+- **Built-in denoiser** (`Environment.pathtracing_denoiser`: "Built-in", and the fallback for "DLSS Ray Reconstruction" when DLSS is not active): runs on every GPU with Vulkan ray tracing, so also on AMD and under Linux. Temporal accumulation with reprojection (velocity, depth and normal reject wrong history), then four À-trous passes guided by depth, normal and luminance variance. The lighting without albedo is filtered (colour divided by the albedo guides), so textures stay sharp. Mirrors are not filtered spatially. A change that the geometry does not explain (a shadow moves, a light switches) shortens the history. Sky and pixels without a normal pass through unchanged. A mode change or a viewport that skips a frame discards the history. One view only (no multiview).
+- `None` turns both off and leaves the noise.
 
-Qualität: `rendering/pathtracing/denoiser_quality` (Niedrig, Mittel = Standard, Hoch). Niedrig macht 2 À-trous-Durchläufe
-mit 3x3 (16 Abtastungen je Pixel), Mittel 3 mit 3x3 (24), Hoch 4 mit 5x5 (96). Auf einer RTX 3080 kostete der
-Denoiser bei 1152x648 vor dieser Einstellung etwa 2,2 ms. Gemessen auf Lavapipe: Bodenrauschen 0,0037 (Niedrig),
-0,0031 (Mittel), 0,0030 (Hoch), also kaum Unterschied in einfachen Szenen; Hoch hilft bei feinen Details.
+Quality: `rendering/pathtracing/denoiser_quality` (Low, Medium = default, High). Low does 2 À-trous passes with 3x3 (16 samples per pixel), Medium 3 with 3x3 (24), High 4 with 5x5 (96). On an RTX 3080 the denoiser cost about 2.2 ms at 1152x648 before this setting. Measured on lavapipe: floor noise 0.0037 (Low), 0.0031 (Medium), 0.0030 (High), so hardly any difference in simple scenes; High helps with fine detail.
 
-Stabile Historie: `rendering/pathtracing/denoiser_stable_history` (Standard aus, neue Projekte an). Ohne sie wird die
-lange Historie auf Mittelwert ± 3 Sigma der 3x3-Nachbarn des aktuellen Frames begrenzt; wo Licht selten ankommt (Moos im
-Waldschatten bei einem Sample pro Pixel) sind alle neun Nachbarn schwarz, die Grenze ist null und das gesammelte Licht
-geht verloren (gemessen: 16 % der richtigen Helligkeit bei 1 spp). Mit der Einstellung führt der Denoiser eine zweite,
-kurze Historie (etwa 6 Frames) und begrenzt die lange auf deren 5x5-Nachbarschaft. Das Bild wird dadurch dort heller
-(richtig), deshalb ist sie für bestehende Projekte aus. Kosten: zwei Texturen RGBA16F (16 Byte je Pixel, bei 1080p
-rund 33 MB) und 25 zusätzliche Texturzugriffe im Temporal-Durchlauf, nur wenn die Historie lang genug ist.
-Gemessen auf der RTX 5090 (Anteil der Helligkeit an der langen Akkumulation ohne Denoiser, Einstellung aus / an):
-1 spp 16,3 % / 94,3 %, 4 spp 39,2 % / 99,1 %, 16 spp 90,5 % / 99,5 %. Abgeschaltetes Licht ist nach 31 Frames (aus) bzw.
-15 Frames (an) unter 10 %. Ganzes Bild bei 1 spp: 1080p 0,88 auf 0,99 ms, 4K 3,66 auf 4,01 ms; Speicher +34 MB bzw.
-+128 MB. Bewegung: der Schattenschweif hinter einer Kugel ist etwas länger und weicher, ein Geisterbild des Objekts gibt
-es nicht. Mit ausgeschalteter Einstellung ist das Bild gleich wie vorher.
-Prüfskripte: `raytracing_denoise_dark_check.gd` (Helligkeit gegen lange Akkumulation bei 1, 4, 16 spp) und
-`raytracing_denoise_fade_check.gd` (wie schnell abgeschaltetes Licht verschwindet).
+Stable history: `rendering/pathtracing/denoiser_stable_history` (default off, new projects on). Without it, the long history is clamped to mean ± 3 sigma of the 3x3 neighbours of the current frame; where light arrives rarely (moss in forest shade at one sample per pixel), all nine neighbours are black, the bound is zero and the accumulated light is lost (measured: 16 % of the correct brightness at 1 spp). With the setting, the denoiser keeps a second, short history (about 6 frames) and clamps the long one to its 5x5 neighbourhood. The picture becomes brighter there (correctly), so it is off for existing projects. Cost: two RGBA16F textures (16 bytes per pixel, about 33 MB at 1080p) and 25 additional texture lookups in the temporal pass, only when the history is long enough. Measured on the RTX 5090 (share of the brightness of long accumulation without a denoiser, setting off / on): 1 spp 16.3 % / 94.3 %, 4 spp 39.2 % / 99.1 %, 16 spp 90.5 % / 99.5 %. Switched-off light is below 10 % after 31 frames (off) or 15 frames (on). Whole frame at 1 spp: 1080p 0.88 to 0.99 ms, 4K 3.66 to 4.01 ms; memory +34 MB and +128 MB. Motion: the shadow tail behind a sphere is somewhat longer and softer; there is no ghost image of the object. With the setting off, the picture is the same as before. Check scripts: `raytracing_denoise_dark_check.gd` (brightness against long accumulation at 1, 4, 16 spp) and `raytracing_denoise_fade_check.gd` (how fast switched-off light disappears).
 
-Mit `raytracing=no` ist der Denoiser nicht im Binary. Kosten: sechs Compute-Durchläufe in Render-Auflösung und etwa
-60 Bytes je Pixel an Texturen (bei 1080p rund 125 MB).
+With `raytracing=no` the denoiser is not in the binary. Cost: six compute passes at render resolution and about 60 bytes per pixel of textures (about 125 MB at 1080p).
 
-Messung (Lavapipe, 640x360, ein Sample pro Pixel): Bodenrauschen (Standardabweichung) 0,028 ohne und 0,003 mit
-Denoiser, mittlere Helligkeit 0,736 gegen 0,733. Skripte: `tools/godot-noa/raytracing_diag.gd` (`DENOISER=0|1|2`)
-und `tools/godot-noa/raytracing_denoise_motion.gd` (bewegte Kugel und Kamera, Bilder zum Prüfen auf Nachziehen).
+Measurement (lavapipe, 640x360, one sample per pixel): floor noise (standard deviation) 0.028 without and 0.003 with the denoiser, mean brightness 0.736 against 0.733. Scripts: `tools/godot-noa/raytracing_diag.gd` (`DENOISER=0|1|2`) and `tools/godot-noa/raytracing_denoise_motion.gd` (moving sphere and camera, pictures to check for trailing).
 
-## Helligkeit in allen Modi
+## Brightness in all modes
 
-`tools/godot-noa/raytracing_greycard.gd` misst eine Graukarte in Off, Ray Tracing und Path Tracing. Direktes
-Sonnenlicht auf einfacher Fläche ist in allen drei Modi gleich. Meshes ohne Material nutzen im Path Tracer jetzt
-dasselbe Standardmaterial wie der Raster (Albedo 0,6, Roughness 0,8, Metallic 0,2). Himmellicht liegt im Path
-Tracer etwa 3 bis 7 % über dem Raster (andere Ambient-Näherung).
+`tools/godot-noa/raytracing_greycard.gd` measures a grey card in Off, Ray Tracing and Path Tracing. Direct sunlight on a plain surface is the same in all three modes. Meshes without a material now use the same default material in the path tracer as the rasterizer (albedo 0.6, roughness 0.8, metallic 0.2). Sky light in the path tracer is about 3 to 7 % above the rasterizer (a different ambient approximation).
 
 ## Closing the game while shaders compile
 
@@ -151,22 +116,16 @@ A ray tracing shader compile is one driver call that cannot be interrupted and c
 
 Shader disk cache: the base stages and every custom hit group are cached in `user://shader_cache/RaytracingShaders/<build and device>/` (SPIR-V keyed by the fully expanded source, driver binary keyed by the SPIR-V and the device cache uuid), so a second start skips glslang and the driver shader compile. It follows `rendering/shader_compiler/shader_cache/enabled`. Entries have a size and checksum; a missing, truncated or damaged file is ignored and rebuilt, files are written under a temporary name and renamed, folders of other engine builds or drivers are removed and the newest 2000 entries are kept. The Vulkan pipeline cache (which holds the expensive ray tracing pipeline compile of the driver) is saved on a worker thread right after each ray tracing pipeline is built, not only at a clean exit. Check: run `tools/godot-noa/raytracing_shader_cache_check.gd` twice with `rendering/pathtracing/debug/log_custom_materials=true`, once after deleting `user://shader_cache`.
 
-## Async-Shaderkompilierung
+## Async shader compilation
 
-`rendering/pathtracing/async_shader_compilation` ist standardmäßig `true`: neue Materialien lösen keinen Ruckler
-aus. Solange der Hit-Group-Shader eines Materials noch kompiliert wird, wird die Oberfläche mit dem Standard-Hit-Group
-und den Standardparametern des Materials (Albedo, Metallic, Roughness) getract, ohne Alpha-Test und ohne eigenen
-Shadercode, und wechselt danach ohne Lücke zum echten Shader. Gemessen (Lavapipe): beide Objekte der Diag-Szene
-sind ab Frame 2 im TLAS, nach 5 Frames ist der echte Hit-Group live. `RenderingServer.get_rendering_not_ready_reasons()`
-meldet `PENDING_SURFACES`, solange noch Ersatz benutzt wird (nützlich für Ladebildschirme). Mit `false` wird
-synchron kompiliert (Ruckler beim ersten Auftauchen, aber nie ein Ersatzbild).
+`rendering/pathtracing/async_shader_compilation` is `true` by default: new materials cause no stutter. While the hit-group shader of a material is still compiling, the surface is traced with the default hit group and the material's default parameters (albedo, metallic, roughness), without alpha test and without custom shader code, and then switches to the real shader without a gap. Measured (lavapipe): both objects of the diag scene are in the TLAS from frame 2; after 5 frames the real hit group is live. `RenderingServer.get_rendering_not_ready_reasons()` reports `PENDING_SURFACES` as long as stand-ins are still in use (useful for loading screens). With `false`, compilation is synchronous (a stutter on first appearance, but never a stand-in picture).
 
-## Testskripte
+## Test scripts
 
 ```
-xvfb-run -a godot --rendering-driver vulkan --path <Projekt mit rendering/raytracing/enabled=true> \
-  -s tools/godot-noa/raytracing_diag.gd      # Zähler + Screenshot (TRACE=1: pro Frame)
-  -s tools/godot-noa/raytracing_modes_scene.gd  # Off / Ray Tracing / Path Tracing im Vergleich
+xvfb-run -a godot --rendering-driver vulkan --path <project with rendering/raytracing/enabled=true> \
+  -s tools/godot-noa/raytracing_diag.gd      # counters + screenshot (TRACE=1: per frame)
+  -s tools/godot-noa/raytracing_modes_scene.gd  # Off / Ray Tracing / Path Tracing compared
 ```
 
 ## StandardMaterial3D features under path tracing

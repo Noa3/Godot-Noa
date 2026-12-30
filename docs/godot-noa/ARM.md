@@ -1,6 +1,6 @@
-# Godot-Noa on ARM (arm64)
+# GodotN on ARM (arm64)
 
-This page says which ARM platforms of Godot-Noa build, and what was tested and what was only built. "Built" means the compiler and linker finished without errors. "Tested" means it ran and the checks passed. Nothing here ran on real ARM hardware yet: all runs were in an emulator (qemu) on an x86_64 computer.
+This page says which ARM platforms of GodotN build, and what was tested and what was only built. "Built" means the compiler and linker finished without errors. "Tested" means it ran and the checks passed. Nothing here ran on real ARM hardware yet: all runs were in an emulator (qemu) on an x86_64 computer.
 
 | Platform | Built | Tested | How |
 |---|---|---|---|
@@ -10,7 +10,7 @@ This page says which ARM platforms of Godot-Noa build, and what was tested and w
 | macOS arm64 (Apple Silicon) | no | no | needs a Mac or the Apple SDK, which we cannot download in the cloud |
 | iOS, visionOS | no | no | same |
 
-Godot's own build files already supported all of these processors. The work for Godot-Noa was to build every Godot-Noa module on them, run the tests, and fix what broke.
+Godot's own build files already supported all of these processors. The work for GodotN was to build every GodotN module on them, run the tests, and fix what broke.
 
 ## What was tested (Linux arm64, qemu-aarch64 user mode, `-Os`, 2026-12-26)
 

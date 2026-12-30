@@ -1,7 +1,7 @@
 # Project Checker
 
 Looks through the whole project for things that cost size or speed, or that are broken, and explains each one in plain
-words. It is the Godot-Noa counterpart of what other engines call a project auditor.
+words. It is the GodotN counterpart of what other engines call a project auditor.
 
 - **Editor**: Project → Tools → Project Checker…, then "Run Checks".
 - **Command line** (for build scripts):

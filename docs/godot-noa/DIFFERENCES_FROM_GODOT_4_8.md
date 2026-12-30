@@ -36,15 +36,15 @@ Documents under `docs/godot-noa/` are linked where they exist. Several of them a
 - **Own editor translations.** Texts added by the fork are in `editor/translations/godot_noa/` (German so far) and never touch upstream's `.po` files. [TRANSLATIONS.md](TRANSLATIONS.md)
 - **Community fixes.** Upstream pull requests that were rejected or are still open were ported in batches (PRs #12, #24, #31). Batch 1 was tested, batches 2, 4 and 5 are marked "untested" in their pull requests. Each commit names the original upstream PR. Later "port check" commits (PRs #331, #335) restore upstream changes that a merge had lost.
 
-## Editor: a Unity-style workflow
+## Editor
 
-Goal: the same elements and workflows as Unity (hierarchy, components, prefabs, project window), not a pixel copy. Only layout and behaviour are followed, never Unity assets. [UI-REWORK.md](UI-REWORK.md), [UNITY_GAPS.md](UNITY_GAPS.md)
+The editor has a Unity-like UI mode (the default) next to the original Godot UI, so people coming from Unity find their way around. It is a familiar arrangement and workflow, not a copy of Unity: most components are built from scratch for Godot's nodes, and no Unity assets are used. [UI-REWORK.md](UI-REWORK.md), [UNITY_GAPS.md](UNITY_GAPS.md)
 
 ![Project window, two-column layout](images/changes/project-window-two-column.png)
 
 - **Layout** (**default**). Panels are named Hierarchy, Project and Console, the run bar is centred, and Step was added. Layout presets "2 by 3", "Tall" and "Wide" are in the Layout menu.
 - **Keyboard shortcuts** (**default**). A Unity shortcut preset is applied at start; Godot's own shortcuts stay available through the editor setting `interface/keyboard_shortcuts/preset`. Some Unity commands have no Godot equivalent yet, the list is in [UI-REWORK.md](UI-REWORK.md).
-- **Hierarchy.** Unity-style create menu, instanced scenes in blue, a prefab breadcrumb with a back arrow, and **H / Shift+H** to hide or isolate nodes in the viewports. Hiding is editor-only: the node's `visible` property and the scene file are not changed.
+- **Hierarchy.** Create menu, instanced scenes in blue, a prefab breadcrumb with a back arrow, and **H / Shift+H** to hide or isolate nodes in the viewports. Hiding is editor-only: the node's `visible` property and the scene file are not changed.
 - **Inspector.** Header with name and tag, component blocks (Active, Move, Remove), Transform block on top with Godot's base classes folded (switchable), a lock button and extra Inspector windows.
 - **Prefabs.** Variants, Revert and Apply, an Overrides dialog with Apply and Revert per entry, an Overrides button on selected instances, overrides on child nodes, and removed nodes of an instance are saved.
 - **Project window.** One-column or two-column layout (menu), two-column with breadcrumb, size slider and thumbnails. Create menu with in-place naming, `t:` type filter, asset labels with an `l:` filter, an Assets root and saved searches under Favorites.
@@ -54,12 +54,12 @@ Goal: the same elements and workflows as Unity (hierarchy, components, prefabs, 
 - **Main script and `--still`** (**option**). A project can start from a script instead of a scene (`application/run/main_script`), and `--still <file.png>` renders a few frames, writes the last one as a PNG and exits (a script error gives a non-zero exit code). Meant for tests and for agents that check a picture. [AGENTS.md](AGENTS.md)
 - **Console.** Identical messages are collapsed even when not adjacent, and **Error Pause** is in Project > Tools > Console.
 - **Tags, layers, components.** `NodeTags` (one tag per node), a layer collision matrix, and `GetComponent` / `AddComponent`-style helpers for nodes (module `unity_api`, which also adds a `Mathf` class). [UNITY_GAPS.md](UNITY_GAPS.md)
-- **Timeline** (module). `TimelineAsset` and a `Timeline` node with an editor panel, audio and signal tracks. The Animator parameter panel and script API follow Unity's names.
+- **Timeline** (module). `TimelineAsset` and a `Timeline` node with an editor panel, audio and signal tracks. The Animator parameter panel and script API use the same names as Unity so that imported projects keep working.
 - **Visual graph view of scripts** (module `graph_script`, **tool**). Right-click a `.gd` file and choose **Open as Visual Graph**. The `.gd` file stays the only source; the graph is a second view of the same file, with flow wires, collapsed values and a minimap. [VISUAL_SCRIPT.md](VISUAL_SCRIPT.md)
 
 ![Script shown as a graph](images/changes/visual-script-graph.png)
 
-- **Shader graph editor** (**tool**). `VisualShader` gets a floating Blackboard, Graph Inspector and Main Preview, a search popup and error marks, the way Unity's Shader Graph is organised. [GRAPH_EDITOR.md](GRAPH_EDITOR.md)
+- **Shader graph editor** (**tool**). `VisualShader` gets a floating Blackboard, Graph Inspector and Main Preview, a search popup and error marks, organised like other shader graph tools. [GRAPH_EDITOR.md](GRAPH_EDITOR.md)
 
 ![Graph editor panels](images/changes/graph-editor-panels.png)
 
@@ -323,7 +323,7 @@ A third tested bundle (#769). On the Linux PC the suite passed 2619/2619 and the
 
 - **BBLight.** Spot, omni and area lights contribute to the RT probes again when they reach the outermost cascade (#752).
 - **LOD Kit 1.1** (**package**, #740): full-sphere impostors, a shared side array, thin views, compression, parallax; shared build for forests (#749).
-- **Editor.** Unity-style scene view toolbar (**tool**, #754), prefab override look and Apply to Prefab (#742), visual script: create functions and variables from the graph (#747), own SVG icons for the fork's classes (#753), "Upscale Textures..." tool (#743), faster first scan (#746), German translations (#757).
+- **Editor.** Scene view toolbar (**tool**, #754), prefab override look and Apply to Prefab (#742), visual script: create functions and variables from the graph (#747), own SVG icons for the fork's classes (#753), "Upscale Textures..." tool (#743), faster first scan (#746), German translations (#757).
 - **Start-up and shaders.** An editor shader cache that ships next to the binary, with a script that fills it (**option**, #751).
 - **Smoke clouds** (#744): rough outline, floor layer, cloud shadow, no dither pattern.
 - **Export.** Optional integrity check of a separate `.pck` at game start (**option**, off by default, #758). It detects accidental or crude changes; it is not copy protection, because anyone who patches the stored hash as well gets past it.
@@ -382,7 +382,7 @@ A ninth tested bundle (#868; Linux PC suite 2655/2655, default look, ray tracing
 
 - **Web export with C#.** C# projects can be exported to the web (Mono WebAssembly; #823, first head; the template manager lists the C# web templates, #831). Newer commits on #823 are not in master yet.
 - **Ray tracing and path tracing (preview).** `MODEL_MATRIX` of merged MultiMesh instances reaches custom shaders (#832); a merged MultiMesh of meshes without attributes no longer reads and writes one buffer in the same dispatch (#834).
-- **Editor.** A Layout dropdown at the top right in the Unity UI mode (#835); Unity-style prefab bar in the Inspector (#838); Apply to Prefab for children of an instance (#837).
+- **Editor.** A Layout dropdown at the top right in the Unity UI mode (#835); prefab bar in the Inspector (#838); Apply to Prefab for children of an instance (#837).
 - **Visual script.** The node where the debugger stopped lights up and there is a Breakpoint button (#836); inferred variable types filter the suggestions of the input menu (#833).
 - **DLSS package.** Ray Reconstruction dump and NVIDIA-style matrices, switchable candidates, off by default (#830).
 - **Tests and texts.** `tests/bblight` no longer depends on GPU speed (#829); German texts of rounds 5 and of builds 72 and 73 (#828, #839).
@@ -401,7 +401,7 @@ A tenth tested bundle (#874; Linux PC suite 2660/2660, particles, small object c
 
 An eleventh tested bundle (#884; Linux PC suite 2668/2668, Unity import, auto exposure, DLSS settings, C# web export and export order checked on the PC; cloud mono build, JustAMCP tests, `template_release` and single compilation unit build also passed). Windows builds with MinGW and `d3d12=yes` and the slim Forward+ export without BBLight were not part of it; both are fixed in the next bundle.
 
-- **Unity import.** Further Unity APIs and import fixes (#849, #854, #858, #859, #862, #864, #865, #866, #870), including Unity-style script and asset handling for imported projects.
+- **Unity import.** Further Unity APIs and import fixes (#849, #854, #858, #859, #862, #864, #865, #866, #870), including script and asset handling for imported projects.
 - **Slim exports.** Slimmer export templates (#861). The slim 3D export in Forward+ without BBLight fails at run time in this build (older than this bundle); the fix comes in the next bundle. Mobile and Compatibility were fine.
 - **Loading.** Parallel scene loading (`application/run/parallel_scene_loading`, #867) is **on in new projects** and off in existing ones. The hang it caused (two bugs in the resource loader and the worker thread pool) and a use-after-free at exit are fixed and passed the PC checks (999 starts each with the setting on and off, 0 hangs). On the PC a scene change with a cold file cache is about 1.5 to 1.6 times faster; warm is within noise.
 - **C# web export.** The mono runtime is chosen per platform again (#823); the C# web export still needs a recheck on a real browser.

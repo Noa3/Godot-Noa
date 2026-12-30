@@ -27,7 +27,7 @@ func sum_squares(values: PackedFloat32Array) -> float:
 
 ## Stock Godot cannot open these scripts
 
-`@native` is an addition of Godot-Noa. Stock Godot (upstream) reports
+`@native` is an addition of GodotN. Stock Godot (upstream) reports
 `Unrecognized annotation: "@native"` and does not load the script. If scripts must stay usable
 in stock Godot, do not use `@native`. Upstream has no annotation of this name (checked against the
 annotation list of this version); if one appears, the name is defined in one place

@@ -1,58 +1,58 @@
-# StrandHairMaterial: Haare als dünne Bänder mit Strähnen-Beleuchtung
+# StrandHairMaterial: hair as thin ribbons with per-strand lighting
 
-Neue Klasse im Modul `material_types` (`StrandHairMaterial`, ein `ShaderPresetMaterial`). `HairMaterial` (Karten mit Strähnentextur) bleibt unverändert, bestehende Projekte sehen gleich aus. Für Haare, die Geometrie sind: ein dünnes Band je Strähne.
+A new class in the module `material_types` (`StrandHairMaterial`, a `ShaderPresetMaterial`). `HairMaterial` (cards with a strand texture) stays unchanged, and existing projects look the same. For hair that is geometry: one thin ribbon per strand.
 
-## Was sie löst
+## What it solves
 
-1. **Beleuchtung je Strähne (Marschner-artig).** Hauptglanz (leicht neben der Spiegelrichtung), Licht durch die Strähne (macht Haar im Gegenlicht leuchtend), zweiter, getönter Glanz; dazu ein weicher Körper (Kajiya-Kay, mit `scatter` aufgehellt, steht für das Streuen zwischen den Strähnen). Die Strähnenrichtung kommt aus dem Band selbst (Richtung, in der V wächst), das Mesh braucht dafür keine Tangenten.
-2. **Mindestbreite mit Abdeckung.** Strähnen sind oft dünner als ein Pixel und zerfallen dann zu einzelnen Punkten (der alte Mann: 0,28 mm = 0,17 Pixel). Mit `min_width_pixels` > 0 wird das Band im Vertex-Shader auf mindestens diese Pixelbreite verbreitert und um das gleiche Verhältnis durchsichtig gemacht. Gemischt wird normal (Transparenz-Durchgang, kein Tiefenschreiben). Compatibility mischt in sRGB (seine Ausgabe ist sRGB): eine Abdeckung von 0,2 ergäbe dort nur etwa 0,03 in linearem Licht, dünnes Haar wurde halb so hell (PC-Messung `thin`: 0,2456 gegen 0,5099). Dort wird die Abdeckung mit `pow(coverage, 1/1,6)` angehoben; 1/2,2 wäre für eine Lage exakt, aber Strähnen überlappen. Messwert `thin` (Cloud = PC): 600 Strähnen 0,585 (vorher 0,245, Soll 0,510), 200 Strähnen 0,188 (Soll 0,224); Forward+ und Mobile unverändert.
-3. **Wurzel-Abdunklung und Schattenleck.** Nahe der Kopfhaut liegen die Strähnen unter den anderen (`root_darkening`). `shadow_leak` lässt einen Teil des Lichts durch Schatten, weil Strähnen in der Schattenkarte einander viel stärker abschatten als echtes Haar.
+1. **Lighting per strand (Marschner-like).** Primary highlight (slightly off the mirror direction), light through the strand (makes hair glow when backlit), a second, tinted highlight; plus a soft body (Kajiya-Kay, brightened with `scatter`, standing for scattering between strands). The strand direction comes from the ribbon itself (the direction in which V grows), so the mesh needs no tangents.
+2. **Minimum width with coverage.** Strands are often thinner than a pixel and then break into single dots (the old man: 0.28 mm = 0.17 pixel). With `min_width_pixels` > 0 the ribbon is widened in the vertex shader to at least this pixel width and made transparent by the same ratio. Blending is normal (transparent pass, no depth writing). Compatibility blends in sRGB (its output is sRGB): a coverage of 0.2 would give only about 0.03 in linear light there, and thin hair came out half as bright (PC measurement `thin`: 0.2456 against 0.5099). There the coverage is raised with `pow(coverage, 1/1.6)`; 1/2.2 would be exact for one layer, but strands overlap. Measured `thin` (cloud = PC): 600 strands 0.585 (before 0.245, target 0.510), 200 strands 0.188 (target 0.224); Forward+ and Mobile unchanged.
+3. **Root darkening and shadow leak.** Near the scalp the strands lie under the others (`root_darkening`). `shadow_leak` lets part of the light through shadows, because strands in the shadow map shade each other much more strongly than real hair.
 
-## Was das Mesh braucht
+## What the mesh needs
 
-- V wächst von der Wurzel zur Spitze (`tip_at_v_one`).
-- Nur für `min_width_pixels` > 0: `ARRAY_TANGENT` mit der Strähnenrichtung in xyz (Modellraum, Wurzel zur Spitze) und `ARRAY_TEX_UV2` mit x = +1 an der Bandseite, die in Richtung `cross(Tangente, Normale)` liegt, -1 an der anderen. `strand_width` und `tip_width_scale` müssen die Breite im Mesh angeben (0,28 mm, Spitze 0,07).
+- V grows from the root to the tip (`tip_at_v_one`).
+- Only for `min_width_pixels` > 0: `ARRAY_TANGENT` with the strand direction in xyz (model space, root to tip) and `ARRAY_TEX_UV2` with x = +1 on the ribbon side that lies in the direction `cross(tangent, normal)`, -1 on the other. `strand_width` and `tip_width_scale` must state the width in the mesh (0.28 mm, tip 0.07).
 
-## Kontrast: Variation je Strähne und gebackene Verdeckung
+## Contrast: variation per strand and baked occlusion
 
-Nur mit Mittelwert-Helligkeit abgestimmt wirkt Haar wie ein gleichmäßiger Schleier (Bart im Cloud-Test: Hochpass-Streuung 0,045 gegen 0,101 bei Cycles, 99-Prozent-Wert 0,65 gegen 0,91, keine dunklen Lücken). Zwei Schalter, beide aus (0), bestehende Materialien bleiben gleich:
+Tuned only to mean brightness, hair looks like a uniform veil (beard in the cloud test: high-pass scatter 0.045 against 0.101 in Cycles, 99th percentile 0.65 against 0.91, no dark gaps). Two switches, both off (0), existing materials stay the same:
 
-- `strand_variation`: jede Strähne bekommt eigene Helligkeit (Faktor 0,35 bis 1,65, Mittel 1) und leicht andere Kutikula-Neigung, aus `UV.x` (im Mesh je Strähne konstant, zufällig).
-- `occlusion_strength` / `occlusion_power`: Verdeckung aus `COLOR.a` (1 = offen, 0 = tief im Haar). Sie dunkelt alle Strähnenlichter und das Umgebungslicht ab. Strähnen von 0,3 mm sind in einer Schattenkarte kleiner als ein Texel, deshalb wird die Verdeckung ins Mesh gebacken statt per Schattenkarte berechnet.
+- `strand_variation`: every strand gets its own brightness (factor 0.35 to 1.65, mean 1) and a slightly different cuticle tilt, from `UV.x` (constant per strand in the mesh, random).
+- `occlusion_strength` / `occlusion_power`: occlusion from `COLOR.a` (1 = open, 0 = deep in the hair). It darkens all strand lights and the ambient light. Strands of 0.3 mm are smaller than a texel in a shadow map, which is why the occlusion is baked into the mesh instead of computed from a shadow map.
 
-Was das Inhaltsskript schreiben muss: `COLOR.a = exp(-tau)` mit `tau = k * Summe der Strähnensegmente in den Zellen entlang eines Strahls`. Der Strahl startet am Vertex und läuft von der Haut weg (Hautnormale an der Wurzel, ersatzweise vom Kopfmittelpunkt weg), 8 Schritte von 3 mm; gezählt wird in einem Gitter mit 3 mm Zellen die Zahl der Segmente je Zelle; k so wählen, dass die äußersten Strähnen etwa 1 und die tiefsten etwa 0,1 bekommen (alter Mann: k = 0,03). `COLOR.rgb` bleibt die Strähnenfarbe (Ton). Mit `occlusion_strength` 0 wird `COLOR.a` ignoriert.
+What the content script must write: `COLOR.a = exp(-tau)` with `tau = k * sum of the strand segments in the cells along a ray`. The ray starts at the vertex and runs away from the skin (skin normal at the root, otherwise away from the head centre), 8 steps of 3 mm; in a grid of 3 mm cells the number of segments per cell is counted; choose k so the outermost strands get about 1 and the deepest about 0.1 (old man: k = 0.03). `COLOR.rgb` stays the strand colour (tone). With `occlusion_strength` 0, `COLOR.a` is ignored.
 
-Test `--scene=volume` (4000 Strähnen in einem Block, Vorderseite offen, Rückseite verdeckt), Forward+:
+Test `--scene=volume` (4000 strands in a block, front open, back occluded), Forward+:
 
-| variation | occlusion | Mittel | Hochpass-Streuung | 99-Prozent |
+| variation | occlusion | Mean | High-pass scatter | 99th percentile |
 |---|---|---|---|---|
-| 0 | 0 | 0,556 | 0,078 | 0,687 |
-| 0,8 | 0 | 0,565 | 0,158 | 0,956 |
-| 0 | 1 | 0,258 | 0,190 | 0,651 |
-| 0,8 | 1 | 0,262 | 0,210 | 0,831 |
+| 0 | 0 | 0.556 | 0.078 | 0.687 |
+| 0.8 | 0 | 0.565 | 0.158 | 0.956 |
+| 0 | 1 | 0.258 | 0.190 | 0.651 |
+| 0.8 | 1 | 0.262 | 0.210 | 0.831 |
 
-Alter Mann (Cloud, Bartmaske unten, Cycles in Klammern), Verdeckung per Skript gebacken (Rezept oben), `strand_variation` 0,6, `occlusion_strength` 1, `occlusion_power` 1,5, `min_width_pixels` 0,7: Hochpass-Streuung 0,045 auf 0,059 (0,101), 99-Prozent-Wert 0,65 auf 0,71 (0,91), Mittelwert bei `hair_color` 0,75 zu hoch (0,40 gegen 0,33), also etwa 0,62 nehmen. Aus dem Schleier werden einzelne silberne Strähnen mit Tiefe. Ein Lauf mit noch mehr Glanz (`primary_strength` 2,5, `occlusion_power` 2) wurde nur dunkler (Mittel 0,23) und nicht kontrastreicher. Die verbleibende Lücke zu Cycles liegt am Mesh: bei einer Probe je Pixel mitteln sich viele verbreiterte, teiltransparente Bänder, und an Wange und Kiefer scheint Haut durch; dichtere oder breitere Strähnen dort helfen mehr als weitere Shaderwerte.
+Old man (cloud, beard mask below, Cycles in brackets), occlusion baked by script (recipe above), `strand_variation` 0.6, `occlusion_strength` 1, `occlusion_power` 1.5, `min_width_pixels` 0.7: high-pass scatter 0.045 to 0.059 (0.101), 99th percentile 0.65 to 0.71 (0.91), mean at `hair_color` 0.75 too high (0.40 against 0.33), so take about 0.62. The veil turns into individual silver strands with depth. A run with even more gloss (`primary_strength` 2.5, `occlusion_power` 2) only got darker (mean 0.23) and not more contrasty. The remaining gap to Cycles lies in the mesh: with one sample per pixel, many widened, semi-transparent ribbons average out, and skin shows through at cheek and jaw; denser or wider strands there help more than further shader values.
 
-## Messungen (Cloud, Software-Vulkan, `tests/hair_strands`)
+## Measurements (cloud, software Vulkan, `tests/hair_strands`)
 
 `godot --path tests/hair_strands --rendering-method forward_plus -- --scene=lobes|rotate|thin [--frames=3] [--strands=N] [--widths=0,1.2]`
 
-| Messung | Ergebnis |
+| Measurement | Result |
 |---|---|
-| `lobes`: Helligkeit eines breiten Bandes, Licht über die Neigung gefahren, gegen unabhängige Auswertung desselben Modells in GDScript | Verhältnis 1,00 über den ganzen Verlauf (Spitze bei Neigung 8 bis 15 Grad) |
-| `rotate`: Band und Licht um 40 Grad zusammen gedreht | gleiche Werte (Strähnenrichtung aus Ableitungen stimmt) |
-| `thin`, 20 einzelne Strähnen (0,17 Pixel breit): Summe der Helligkeit, ohne und mit 1,2 Pixel | 488 gegen 483 (99 %), Rauschen zwischen Nachbarpixeln 0,21 gegen 0,07 |
-| `thin`, 600 Strähnen (dicht, Überlappung) | Mittel 0,510 gegen 0,502 (98 %), Rauschen 0,70 gegen 0,21 |
+| `lobes`: brightness of a wide ribbon, light swept over the tilt, against an independent evaluation of the same model in GDScript | ratio 1.00 over the whole sweep (peak at tilt 8 to 15 degrees) |
+| `rotate`: ribbon and light rotated together by 40 degrees | same values (strand direction from derivatives is right) |
+| `thin`, 20 single strands (0.17 pixel wide): sum of brightness, without and with 1.2 pixel | 488 against 483 (99 %), noise between neighbouring pixels 0.21 against 0.07 |
+| `thin`, 600 strands (dense, overlapping) | mean 0.510 against 0.502 (98 %), noise 0.70 against 0.21 |
 
-Mischart: normales Alpha-Blending. Alpha-Hash verlor 30 % Helligkeit (die Hashwerte überlappender Strähnen sind verwandt), Alpha-to-Coverage fast alles (alle Fragmente gleicher Alpha-Stufe belegen dieselben Samples). MSAA oder TAA senken das Rauschen noch einmal.
+Blend mode: normal alpha blending. Alpha hash lost 30 % brightness (the hash values of overlapping strands are related), alpha-to-coverage almost everything (all fragments of the same alpha level occupy the same samples). MSAA or TAA reduce the noise further.
 
-## Alter Mann (Cloud, 1050x1320, Vorderansicht)
+## Old man (cloud, 1050x1320, front view)
 
-Bei `hair_color` 0,64 trifft die mittlere Helligkeit der Bartfläche die Cycles-Referenz (0,33 gegen 0,30, Haar links 0,49 gegen 0,44); mit 1,0 war sie 2,2-fach zu hell. Die Haare sind geschlossene Strähnen statt grauer Punkte. Was gegenüber Cycles bleibt: weniger Kontrast zwischen einzelnen Strähnen (Mindestbreite 1 Pixel mittelt die Feinheit weg) und eine dünnere Behaarung oben auf dem Kopf (Inhalt).
+At `hair_color` 0.64 the mean brightness of the beard area matches the Cycles reference (0.33 against 0.30, hair on the left 0.49 against 0.44); at 1.0 it was 2.2 times too bright. The hairs are closed strands instead of grey dots. What remains compared with Cycles: less contrast between individual strands (a minimum width of 1 pixel averages away the fineness) and sparser hair on top of the head (content).
 
-## Grenzen
+## Limits
 
-- Kosten auf der GPU sind in der Cloud nicht messbar (Software-Rendering). Die Bänder sind Dreiecke, ein Kopf hat etwa 1,6 Mio Scheitelpunkte Haar; mit Mindestbreite wächst die Zahl der Fragmente (Überzeichnung), bei Alpha-Blending ohne Tiefenschreiben.
-- Eigene Schatten der Strähnen (Deep Opacity) sind nicht gebaut: nur `shadow_leak` und `root_darkening` als Näherung.
-- Der Pfadverfolger sieht nur die Albedo, nicht das Strähnenmodell.
-- Forward+, Mobile und Compatibility geben bei `lobes` dieselben Werte (Verhältnis 0,98 bis 1,00 zum Modell).
+- GPU cost cannot be measured in the cloud (software rendering). The ribbons are triangles; a head has about 1.6 million hair vertices; with a minimum width the number of fragments grows (overdraw), with alpha blending without depth writing.
+- Own shadows of the strands (deep opacity) are not built: only `shadow_leak` and `root_darkening` as an approximation.
+- The path tracer sees only the albedo, not the strand model.
+- Forward+, Mobile and Compatibility give the same values for `lobes` (ratio 0.98 to 1.00 to the model).

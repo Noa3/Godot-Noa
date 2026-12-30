@@ -1,30 +1,23 @@
-# Nebel-Zonen (`FogZone3D`)
+# Fog zones (`FogZone3D`)
 
-Teil des Plans „Volumetrisches Licht und Nebel“ (Stufe 5: einfach benutzen, ausgewählt vor dem feineren Froxel-Nebel, weil
-es in allen Renderern geht).
+Part of the "volumetric light and fog" plan (stage 5: easy to use, chosen ahead of finer froxel fog because it works in all renderers).
 
-## Wofür
+## What it is for
 
-Nebel, der sich einfach hinstellen lässt: Morgendunst über einer Wiese, Staub in einem Raum, Dunst im Wald, Sumpfnebel.
-Godots eigener Nebel (`FogVolume` plus `Environment.volumetric_fog_*`) gibt es nur in Forward+, und er verfärbt dazu die
-ganze Szene, wenn man ihn einschaltet. Die Zone ist ein einzelner Knoten, der in Forward+, Mobile und Compatibility gleich
-aussieht und kein Volumetric Fog im Environment braucht.
+Fog you can simply place: morning mist over a meadow, dust in a room, haze in a forest, swamp fog. Godot's own fog (`FogVolume` plus `Environment.volumetric_fog_*`) exists only in Forward+, and it tints the whole scene when switched on. A fog zone is a single node that looks the same in Forward+, Mobile and Compatibility and needs no volumetric fog in the environment.
 
-## Der Knoten
+## The node
 
-`FogZone3D` (Modul `fog_zones`): Box oder Ellipsoid der Größe `size`, an beliebiger Stelle, mit `preset` für einen guten
-Anfang. Ein Preset zu wählen kopiert seine Werte in die Eigenschaften; gespeichert werden immer die Eigenschaften, die man
-danach frei ändern kann.
+`FogZone3D` (module `fog_zones`): a box or ellipsoid of size `size`, anywhere, with `preset` for a good start. Choosing a preset copies its values into the properties; the properties are what is saved, and they can be changed freely afterwards.
 
 | Preset | Look |
 |---|---|
-| Morning Mist | kühl, hell, dicht am Boden (starker `height_falloff`) |
-| Dusty Room | dünn, warm, feiner Staub, leuchtet in der Sonne |
-| Forest Haze | grünlich, mittlerer Falloff |
-| Swamp | dick, dunkelgrün, am Boden, kaum Sonnenglanz |
+| Morning Mist | cool, bright, dense near the ground (strong `height_falloff`) |
+| Dusty Room | thin, warm, fine dust, glows in sunlight |
+| Forest Haze | greenish, medium falloff |
+| Swamp | thick, dark green, near the ground, hardly any sun glow |
 
-Weitere Einstellungen: `density` (pro Meter), `color`, `height_falloff`, `edge_softness`, Rauschen (`noise_amount`,
-`noise_scale`, `noise_speed`, `wind`), Licht (`ambient`, `sun_glow`, `anisotropy`), `max_opacity`, `steps`.
+Other settings: `density` (per metre), `color`, `height_falloff`, `edge_softness`, noise (`noise_amount`, `noise_scale`, `noise_speed`, `wind`), light (`ambient`, `sun_glow`, `anisotropy`), `max_opacity`, `steps`.
 
 ```gdscript
 var zone := FogZone3D.new()
@@ -33,56 +26,29 @@ zone.preset = FogZone3D.PRESET_MORNING_MIST
 add_child(zone)
 ```
 
-## Wie es gezeichnet wird
+## How it is drawn
 
-Wie bei `LightBeam3D`: die Rückseiten einer Einheitsform (Box von −0,5 bis 0,5 oder Kugel mit Radius 1) werden ohne Tiefentest
-gezeichnet, jedes Pixel rechnet den Teil seines Sehstrahls, der in der Form liegt (geschlossene Lösung, auch von innen),
-kürzt ihn am Szenen-Tiefenpuffer und marschiert `steps` Schritte. Pro Schritt zählen Dichte (Rand weich, Höhenabfall,
-Rauschen in Weltkoordinaten, das mit dem Wind driftet). Die Deckkraft ist `1 − exp(−Dichte·Weg)`, begrenzt durch
-`max_opacity`. Die Farbe ist `color · (ambient + Sonnenlicht · Phase)`: Beim Blick zur Sonne leuchtet der Nebel
-(Henyey-Greenstein mit `anisotropy`). Die Sonne ist das hellste sichtbare `DirectionalLight3D` der Welt; die Suche wird
-zwischengespeichert und wiederholt sich ohne Treffer nur alle 60 Bilder. Mit `sun_glow = 0` entfällt sie.
+As for `LightBeam3D`: the back faces of a unit shape (box from −0.5 to 0.5, or sphere of radius 1) are drawn without depth test, each pixel computes the part of its view ray that lies in the shape (closed-form, also from inside), cuts it at the scene depth buffer and marches `steps` steps. Per step, density counts (soft edge, height falloff, noise in world coordinates that drifts with the wind). Opacity is `1 − exp(−density·path)`, limited by `max_opacity`. The colour is `color · (ambient + sunlight · phase)`: looking towards the sun, the fog glows (Henyey-Greenstein with `anisotropy`). The sun is the brightest visible `DirectionalLight3D` in the world; the search is cached and, without a hit, repeats only every 60 frames. With `sun_glow = 0` it is skipped.
 
-Die Kosten hängen von der Bildfläche ab, die die Zone bedeckt, nicht von der Zahl der Lichter.
+Cost depends on the screen area the zone covers, not on the number of lights.
 
-## Licht und Schatten im Nebel
+## Light and shadow in the fog
 
-`receive_light` (Standard an): die Sonne und bis zu `max_lamps` (0 bis 4, Standard 3) Omni- und Spot-Lichter, die die Zone
-erreichen, leuchten im Nebel, mit Farbe, Energie, Reichweite, Abfall und Spotkegel des Lichts (`light_glow` skaliert).
-Die Lichter werden im Baum gesucht (die der Mitte der Zone nächsten) und alle 60 Bilder neu, ihre Werte jedes Bild.
-Die Lichtfarben (Lampen und Sonne) werden von sRGB nach linear umgerechnet, wie es der Renderer bei Flächen tut: ein oranges
-Licht bleibt orange. Die Nebelfarbe `color` wird weiter unverändert verwendet, damit bestehende Zonen gleich aussehen.
+`receive_light` (default on): the sun and up to `max_lamps` (0 to 4, default 3) omni and spot lights that reach the zone shine in the fog, with the light's colour, energy, range, attenuation and spot cone (`light_glow` scales them). The lights are searched in the tree (those nearest the centre of the zone) and refreshed every 60 frames, their values every frame. Light colours (lamps and sun) are converted from sRGB to linear as the renderer does for surfaces: an orange light stays orange. The fog `color` is still used unchanged, so existing zones look the same.
 
-`receive_shadows` (Standard an): für jeden Nebelschritt und jedes Licht läuft ein Schattenstrahl vom Punkt zum Licht
-(`shadow_steps` Schritte, bei der Sonne `shadow_distance` Meter lang, bei einer Lampe bis zur Lampe). Der Strahl wird in
-den Bildschirm projiziert und gegen den Tiefenpuffer geprüft: liegt ein Punkt des Strahls bis zu `shadow_thickness` Meter
-hinter einer sichtbaren Fläche, ist das Licht blockiert. Die Schritte liegen gleichmäßig, die Dicke ist mindestens 1,3 Schrittlängen, damit
-dünne Säulen nicht durchrutschen. So schneiden Wände, Säulen und Fensterrahmen sichtbare Lichtschächte in den Nebel, auch für
-farbige Lampen. Es braucht keine Änderung am Renderer und läuft in Forward+, Mobile und Compatibility gleich.
+`receive_shadows` (default on): for each fog step and each light, a shadow ray runs from the point to the light (`shadow_steps` steps; for the sun `shadow_distance` metres long, for a lamp up to the lamp). The ray is projected onto the screen and checked against the depth buffer: if a point of the ray lies up to `shadow_thickness` metres behind a visible surface, the light is blocked. Steps are evenly spaced, and the thickness is at least 1.3 step lengths so thin pillars do not slip through. Walls, pillars and window frames thus cut visible light shafts into the fog, also for coloured lamps. It needs no renderer change and works the same in Forward+, Mobile and Compatibility.
 
-Mit `use_shadow_maps` (Standard an; Forward+ und Mobile) liest der Nebel stattdessen die **echten Schattenkarten** der Lichter
-(Funktionen siehe `SHADOW_LOOKUP.md`): Schatten stimmen auch für Dinge außerhalb des Bildes, die Kamera kann sich drehen, und es
-kostet eine Lesung je Licht und Nebelschritt statt `shadow_steps`. Compatibility hat die Funktionen nicht und benutzt immer
-den Strahl durch das Bild (Beschreibung oben).
+With `use_shadow_maps` (default on; Forward+ and Mobile) the fog reads the lights' **real shadow maps** instead (functions in `SHADOW_LOOKUP.md`): shadows are right also for things outside the image, the camera can turn, and it costs one read per light and fog step instead of `shadow_steps`. Compatibility lacks the functions and always uses the ray through the image (described above).
 
-Kosten (Strahl durch das Bild): Nebelschritte × (1 + Lampen) × `shadow_steps` Tiefenlesungen je Pixel (Standard 24 × 4 × 12 am Maximum). Wenn es zu
-teuer ist: `shadow_steps`, `steps` oder `max_lamps` senken, oder `receive_shadows` ausschalten (dann nur Licht ohne
-Schatten). Beide Schalter aus = Nebel mit eigener Farbe wie vorher.
+Cost (ray through the image): fog steps × (1 + lamps) × `shadow_steps` depth reads per pixel (default 24 × 4 × 12 at the maximum). If that is too expensive: lower `shadow_steps`, `steps` or `max_lamps`, or switch `receive_shadows` off (then light without shadows). With both switches off, fog has its own colour as before.
 
-## Grenzen
+## Limits
 
-- In Compatibility kommen die Schatten aus dem Bild der Kamera (siehe oben): was nicht im Bild ist, wirft keinen Schatten in
-  den Nebel, und ein sehr nahes dünnes Objekt kann Nebel hinter sich fälschlich abdunkeln (`shadow_thickness`). In Forward+
-  und Mobile werden die echten Schattenkarten gelesen (harte Schatten, Sonne nur innerhalb der Schattendistanz des Lichts).
-- Glas und Partikel stehen nicht im Tiefenpuffer: die Zone wird über sie gezeichnet.
-- Mehrere Zonen werden nacheinander übereinander gelegt, die weiter entfernte zuerst (normale Sortierung transparenter
-  Objekte nach der Mitte).
-- Compatibility rechnet Farben etwas anders (siehe Bildvergleich): der Boden wirkt dort heller, der Nebel gleich.
+- In Compatibility, shadows come from the camera image (see above): what is not in the image casts no shadow into the fog, and a very close thin object can wrongly darken fog behind it (`shadow_thickness`). In Forward+ and Mobile the real shadow maps are read (hard shadows; the sun only within the light's shadow distance).
+- Glass and particles are not in the depth buffer: the zone is drawn over them.
+- Several zones are layered one over the other, the farther one first (normal sorting of transparent objects by their centre).
+- Compatibility computes colours slightly differently: the floor looks brighter there, the fog the same.
 
 ## Test
 
-`tests/fog_zones` (zusätzlich `--scene=hall` = Halle mit drei Fenstern und tiefer Sonne draußen, `--light=0|1`, `--shadows=0|1`,
-`--lamp=0|1|2` = farbige Omni-/Spot-Lampe, `--shadow_steps=`, `--thick=`, `--dist=`): Säulen, tiefe Sonne, eine Zone. Aufrufe nach `--`: `--preset=0..4` (0 = keine Zone), `--shape=box|sphere`,
-`--camera=front|inside|side`, `--sun=`, `--density=`, `--scale=`, `--time=<n>`, `--out=`. Im Cloud-Test (Software-Vulkan und
-Software-GL, 960×540): alle vier Presets, Forward+, Mobile und Compatibility, Kamera davor, drin und seitlich, Ellipsoid.
-Bildzeiten gibt es erst vom PC.
+`tests/fog_zones` (also `--scene=hall` = a hall with three windows and a low sun outside, `--light=0|1`, `--shadows=0|1`, `--lamp=0|1|2` = coloured omni/spot lamp, `--shadow_steps=`, `--thick=`, `--dist=`): pillars, a low sun, one zone. Arguments after `--`: `--preset=0..4` (0 = no zone), `--shape=box|sphere`, `--camera=front|inside|side`, `--sun=`, `--density=`, `--scale=`, `--time=<n>`, `--out=`. In the cloud test (software Vulkan and software GL, 960×540): all four presets, Forward+, Mobile and Compatibility, camera in front, inside and at the side, ellipsoid. Frame times will come from a PC.

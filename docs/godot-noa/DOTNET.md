@@ -1,43 +1,43 @@
-# C# im Fork: .NET 10, C# 14 und die Laufzeit je Plattform
+# C# in the fork: .NET 10, C# 14 and the runtime per platform
 
-Stand 2026-12-26, geprüft am Quellcode (`master` bei `a6adce9266`) und mit einem eigenen Mono-Build.
+Checked against the source (`master` at `a6adce9266`) and with a Mono build of our own.
 
-## Kurzfassung
+## Summary
 
-- Der Fork nutzt schon **.NET 10 und C# 14**. Das kommt von Godot selbst (Upstream-PR #123738, „Upgrade packages and minimum TFM required to `net10.0`“). Dafür muss im Fork nichts gebaut werden.
-- Auf dem Desktop läuft C# auf **CoreCLR** (über `hostfxr`). Das Spiel bringt die Laufzeit beim Export mit; auf dem Rechner der Spieler muss kein .NET installiert sein.
-- Alte Projekte (net8.0, net9.0) werden beim Öffnen automatisch auf `net10.0` angehoben. Das ist nötig, weil `GodotSharp` nur noch für `net10.0` gebaut wird.
-- Neue Projekte bekommen `net10.0`. Wer will, kann in der `.csproj` ein höheres Framework (z. B. `net11.0`) eintragen; der Editor lässt das stehen.
+- The fork already uses **.NET 10 and C# 14**. This comes from Godot itself (upstream PR #123738, "Upgrade packages and minimum TFM required to `net10.0`"). Nothing has to be built in the fork for this.
+- On the desktop, C# runs on **CoreCLR** (through `hostfxr`). The game brings the runtime along at export; .NET does not have to be installed on the players' machines.
+- Old projects (net8.0, net9.0) are raised to `net10.0` automatically when opened. This is necessary because `GodotSharp` is now built only for `net10.0`.
+- New projects get `net10.0`. If you want, you can enter a higher framework (e.g. `net11.0`) in the `.csproj`; the editor leaves it.
 
-## Wo im Quelltext was festgelegt ist
+## Where things are set in the source
 
-| Was | Wo |
+| What | Where |
 |---|---|
-| Mindest-Framework neuer und geöffneter Projekte | `modules/mono/editor/GodotTools/GodotTools.ProjectEditor/ProjectGenerator.cs` (`GodotMinimumRequiredTfm`) |
-| Anheben alter Projekte beim Öffnen | `ProjectUtils.UpgradeProjectIfNeeded` → `EnsureTargetFrameworkMatchesMinimumRequirement` |
-| `GodotSharp`, Editor-Werkzeuge | alle `.csproj` unter `modules/mono` mit `net10.0` und `LangVersion` 14 |
-| Source Generators, SDK-Paket | `netstandard2.0` (Roslyn-Vorgabe), `LangVersion` 10; sie lesen aber auch Code in C# 14 |
-| SDK-Version zum Bauen | `modules/mono/global.json`: 10.0.100, `rollForward: latestMajor` |
-| Laufzeit laden | `modules/mono/mono_gd/gd_mono.cpp`: `hostfxr`/`coreclr` (Desktop), `libmonosgen-2.0.so` (Android) |
-| Android-Export prüft das Framework | `platform/android/export/export_plugin.cpp` (`_validate_dotnet_tfm("net10.0")`, nur ohne Gradle-Build) |
+| Minimum framework of new and opened projects | `modules/mono/editor/GodotTools/GodotTools.ProjectEditor/ProjectGenerator.cs` (`GodotMinimumRequiredTfm`) |
+| Raising old projects when opening | `ProjectUtils.UpgradeProjectIfNeeded` → `EnsureTargetFrameworkMatchesMinimumRequirement` |
+| `GodotSharp`, editor tools | all `.csproj` under `modules/mono` with `net10.0` and `LangVersion` 14 |
+| Source generators, SDK package | `netstandard2.0` (Roslyn requirement), `LangVersion` 10; they also read C# 14 code |
+| SDK version for building | `modules/mono/global.json`: 10.0.100, `rollForward: latestMajor` |
+| Loading the runtime | `modules/mono/mono_gd/gd_mono.cpp`: `hostfxr`/`coreclr` (desktop), `libmonosgen-2.0.so` (Android) |
+| Android export checks the framework | `platform/android/export/export_plugin.cpp` (`_validate_dotnet_tfm("net10.0")`, only without Gradle build) |
 
-## Plattformen
+## Platforms
 
-| Plattform | Laufzeit im Fork | Stand |
+| Platform | Runtime in the fork | State |
 |---|---|---|
-| Windows, Linux, macOS | CoreCLR (self-contained beim Export) | läuft; mit diesem Fork getestet: Linux |
-| Android | Mono-Laufzeit (`UseMonoRuntime`); optional Export-Option `dotnet/android_use_linux_bionic` (Runtime-ID `linux-bionic`, also die .NET-Laufzeit statt Mono) | Der Export meldet selbst „experimentell“. Microsoft stellt .NET MAUI in .NET 11 auf CoreCLR um und entfernt dort den Mono-Schalter für Android; Godot ist noch nicht so weit |
-| iOS | NativeAOT (`PublishAot`) | im Quelltext vorgesehen (`iOS.props`); nicht getestet (braucht macOS und Xcode) |
-| Web | Mono-Interpreter, statisch in die Web-Vorlage gelinkt (`UseMonoRuntime`, `browser-wasm`) | experimentell, nur 2D im Browser-Test geprüft; braucht den Workload `wasm-tools`. Idee und Grundlage: Upstream-Draft-PR #106125 von Raul Santos. Siehe `CSHARP_WEB.md` |
-| Konsolen | nicht vorgesehen | |
+| Windows, Linux, macOS | CoreCLR (self-contained at export) | runs; tested with this fork: Linux |
+| Android | Mono runtime (`UseMonoRuntime`); optionally the export option `dotnet/android_use_linux_bionic` (runtime ID `linux-bionic`, i.e. the .NET runtime instead of Mono) | The export itself says "experimental". Microsoft moves .NET MAUI to CoreCLR in .NET 11 and removes the Mono switch for Android there; Godot is not there yet |
+| iOS | NativeAOT (`PublishAot`) | foreseen in the source (`iOS.props`); not tested (needs macOS and Xcode) |
+| Web | Mono interpreter, statically linked into the web template (`UseMonoRuntime`, `browser-wasm`) | experimental, only 2D checked in a browser test; needs the workload `wasm-tools`. Idea and basis: upstream draft PR #106125 by Raul Santos. See `CSHARP_WEB.md` |
+| Consoles | not planned | |
 
 ## .NET 11
 
-.NET 11 ist seit dem 10. November 2026 draußen (Support 24 Monate), .NET 10 bleibt die LTS-Version bis November 2028. C# 15 (Union-Typen) braucht .NET 11. Empfehlung: Standard bleibt `net10.0`; `net11.0` nicht als Standard setzen, solange Android/iOS bei Godot noch auf der alten Laufzeit-Anbindung sind. Der Android-Export ohne Gradle verlangt genau `net10.0`.
+.NET 11 came out on 10 November 2026 (support 24 months); .NET 10 stays the LTS version until November 2028. C# 15 (union types) needs .NET 11. Recommendation: the default stays `net10.0`; do not make `net11.0` the default while Android/iOS in Godot still use the old runtime binding. The Android export without Gradle requires exactly `net10.0`.
 
-## Testrezept (Cloud, ohne Grafikkarte)
+## Test recipe (cloud, no graphics card)
 
-Mit dem .NET SDK 10.0.100 (von `builds.dotnet.microsoft.com`) und einem Mono-Build des Editors mit wenigen Modulen:
+With the .NET SDK 10.0.100 (from `builds.dotnet.microsoft.com`) and a Mono build of the editor with few modules:
 
 ```bash
 scons platform=linuxbsd target=editor module_mono_enabled=yes \
@@ -53,19 +53,19 @@ python3 modules/mono/build_scripts/build_assemblies.py --godot-output-dir bin \
 dotnet nuget add source /tmp/nuget-local --name local
 ```
 
-Wichtig: `module_tilemap_enabled=yes` ist nötig, sonst bricht `GodotSharp` ab (`Compat.cs` nutzt `TileMap`). Kein `scu_build=yes` verwenden: das gdscript-Modul hat dort doppelte `MAGIC`-Konstanten.
+Important: `module_tilemap_enabled=yes` is needed, otherwise `GodotSharp` fails (`Compat.cs` uses `TileMap`). Do not use `scu_build=yes`: the gdscript module has duplicate `MAGIC` constants there.
 
-Ergebnis (2026-12-26): `GodotSharp`, Source Generators, `GodotTools` bauen; ein Testprojekt mit `net10.0` läuft headless auf `.NET 10.0.0` mit
-- `field`-Schlüsselwort in einer `[Export]`-Eigenschaft,
-- partieller Eigenschaft mit `[Export]`,
-- Erweiterungsmitgliedern (`extension(int[] src) { … }`),
-- null-bedingter Zuweisung (`h?.Value = 7`),
-- `[Signal]`, `Callable.From`, Godot-Typen.
+Result: `GodotSharp`, source generators and `GodotTools` build; a test project with `net10.0` runs headless on `.NET 10.0.0` with
+- the `field` keyword in an `[Export]` property,
+- a partial property with `[Export]`,
+- extension members (`extension(int[] src) { … }`),
+- null-conditional assignment (`h?.Value = 7`),
+- `[Signal]`, `Callable.From`, Godot types.
 
-Ein altes Projekt (`Godot.NET.Sdk/4.5.0`, `net8.0`, zusätzlich `net9.0` nur für Android) wird beim Öffnen auf `Godot.NET.Sdk/<aktuell>` und `net10.0` umgeschrieben, baut und läuft. Der Linux-Export (Release-Template, `.sln` vorhanden) liefert Spiel plus `data_<Projekt>_linuxbsd_x86_64/` mit `libcoreclr.so`, `libhostfxr.so`, `libclrjit.so`; das Spiel läuft mit `DOTNET_ROOT` auf einen nicht vorhandenen Pfad.
+An old project (`Godot.NET.Sdk/4.5.0`, `net8.0`, plus `net9.0` only for Android) is rewritten when opened to `Godot.NET.Sdk/<current>` and `net10.0`, builds and runs. The Linux export (release template, `.sln` present) produces the game plus `data_<project>_linuxbsd_x86_64/` with `libcoreclr.so`, `libhostfxr.so`, `libclrjit.so`; the game runs with `DOTNET_ROOT` pointing to a non-existent path.
 
-Nicht geprüft (braucht Oberfläche oder andere Systeme): Neuladen der Skripte im laufenden Editor (Code im Editor wird über eine entladbare `AssemblyLoadContext` neu geladen, wie bei Unity 7), Debugger in Rider/VS Code, Export für Windows/macOS/Android/iOS.
+Not checked (needs a UI or other systems): reloading scripts in a running editor (code in the editor is reloaded through an unloadable `AssemblyLoadContext`), debugger in Rider/VS Code, export for Windows/macOS/Android/iOS.
 
-## Unity
+## Unity scripts
 
-Unity stellt seine Skript-Laufzeit auf CoreCLR um: in Unity 6.7 als Vorschau (nur Windows, macOS, Linux), in Unity 7 ist es kein Experiment mehr, der Editor läuft dann selbst auf CoreCLR. Für importierte Unity-Skripte heißt das: moderne .NET-APIs und neuere C#-Versionen sind als Quelle zu erwarten, der Fork kann sie mit .NET 10 und C# 14 übersetzen. Der Import selbst gehört in den Unity-Import-Thread.
+Unity is moving its scripting runtime to CoreCLR: as a preview in Unity 6.7 (Windows, macOS, Linux only), and in Unity 7 it is no longer an experiment and the editor itself runs on CoreCLR. For imported Unity scripts this means: modern .NET APIs and newer C# versions are to be expected as source, and the fork can compile them with .NET 10 and C# 14. The import itself belongs to the Unity import work.

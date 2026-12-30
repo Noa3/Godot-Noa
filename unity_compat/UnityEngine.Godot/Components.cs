@@ -343,8 +343,8 @@ namespace UnityEngine
         public static float bounceThreshold { get; set; } = 2f;
         public static float defaultContactOffset { get; set; } = 0.01f;
         public static void SyncTransforms() { }
-        public static void IgnoreLayerCollision(int layer1, int layer2, bool ignore = true) { }
-        public static bool GetIgnoreLayerCollision(int layer1, int layer2) => false;
+        public static void IgnoreLayerCollision(int layer1, int layer2, bool ignore = true) => UnityLayers.Ignore(layer1, layer2, ignore, false);
+        public static bool GetIgnoreLayerCollision(int layer1, int layer2) => UnityLayers.GetIgnore(layer1, layer2, false);
         public static void IgnoreCollision(Collider a, Collider b, bool ignore = true) { }
         public static Vector3 gravity
         {

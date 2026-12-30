@@ -193,7 +193,7 @@ public partial class Main : Node3D
             // The view is 10 units high and as wide as the window shows (half width = 5 * aspect): the centre stays that far from x = 50.
             Check("cinemachine: the confiner keeps the view inside the bounds", cineCam.GlobalPosition.X > 20f && cineCam.GlobalPosition.X < 50f);
         }
-        else if (f >= 36 && f <= 72) CompositeConfiner(f);
+        else if (f >= 36 && f <= 76) CompositeConfiner(f);
     }
     Camera3D cineCam; UnityEngine.GameObject cineTarget;
 
@@ -265,6 +265,28 @@ public partial class Main : Node3D
                 all.Length == 4 && Counter.awakes == 4 && mgr != null && GetTree().Root.GetNodeOrNull("Mgr B") == null);
             UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync("bulk");
         }
+        else if (f == 72)
+        {
+            // Layers at run time: names from the project settings, a layer change moves the body's collision layer and mask, and
+            // Physics.IgnoreLayerCollision changes the masks of existing bodies.
+            ProjectSettings.SetSetting("layer_names/3d_physics/layer_9", "Enemies");
+            var body = new RigidBody3D { Name = "LayerBody", CollisionLayer = 1, CollisionMask = 0xFFFFFFFF };
+            body.SetMeta("unity_components", new Godot.Collections.Array {
+                new Godot.Collections.Dictionary { { "script", "res://Quiet.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+            AddChild(body);
+            var go = UnityEngine.GameObject.FromNode(body);
+            go.layer = 5;
+            bool moved = body.CollisionLayer == (1u << 5) && body.CollisionMask == 0xFFFFFFFF;
+            UnityEngine.Physics.IgnoreLayerCollision(5, 6, true);
+            bool ignored = UnityEngine.Physics.GetIgnoreLayerCollision(5, 6) && UnityEngine.Physics.GetIgnoreLayerCollision(6, 5) && (body.CollisionMask & (1u << 6)) == 0 && (body.CollisionMask & (1u << 7)) != 0;
+            UnityEngine.Physics.IgnoreLayerCollision(5, 6, false);
+            bool restored = !UnityEngine.Physics.GetIgnoreLayerCollision(5, 6) && (body.CollisionMask & (1u << 6)) != 0;
+            Check("layers: NameToLayer reads project layer names, GetMask builds the mask",
+                UnityEngine.LayerMask.NameToLayer("Enemies") == 8 && UnityEngine.LayerMask.GetMask("Enemies", "Default") == ((1 << 8) | 1));
+            Check("layers: a layer change moves the collision layer and keeps the mask from the matrix", moved);
+            Check("layers: Physics.IgnoreLayerCollision updates existing bodies and can be undone", ignored && restored);
+            body.QueueFree();
+        }
         else if (f == 70)
         {
             var all = UnityEngine.Object.FindObjectsOfType<Counter>();
@@ -316,7 +338,7 @@ public partial class Main : Node3D
     void ExtraPhase()
     {
         InputStep(frame - extraStart);
-        if (frame - extraStart < 72) return;
+        if (frame - extraStart < 76) return;
         Check("additive: the global object's Awake ran before the menu looked for it", Log.addGotInstance);
         Check("additive: FindObjectOfType and GameObject.Find see the additive scene", Log.addFoundObject && Log.addFoundGo);
         Check("additive: two scenes are loaded", Log.addSceneCount == 2);

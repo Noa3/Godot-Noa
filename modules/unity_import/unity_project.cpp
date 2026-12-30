@@ -32,6 +32,7 @@
 
 #include "unity_import_report.h"
 #include "unity_input.h"
+#include "unity_physics_converter.h"
 #include "unity_yaml.h"
 
 #include "core/config/project_settings.h"
@@ -504,6 +505,20 @@ Error UnityProject::prepare_godot_project(const String &p_dir) {
 			f->store_line("sprite_borders={" + list + "}");
 		}
 	}
+	{
+		// The collision matrices, for layers and Physics.IgnoreLayerCollision changed at run time (32 rows each).
+		for (const char *kind : { "2D", "3D" }) {
+			uint32_t rows[32];
+			const String file = p_dir.path_join(String(kind) == "2D" ? "ProjectSettings/Physics2DSettings.asset" : "ProjectSettings/DynamicsManager.asset");
+			if (UnityPhysicsConverter::read_layer_matrix(file, rows)) {
+				String list;
+				for (int i = 0; i < 32; i++) {
+					list += String(i ? ", " : "") + itos((int32_t)rows[i]);
+				}
+				f->store_line(String("layer_matrix_") + String(kind).to_lower() + "=PackedInt32Array(" + list + ")");
+			}
+		}
+	}
 	if (!build_scenes.is_empty()) {
 		String list;
 		for (const String &scene : build_scenes) {
@@ -546,6 +561,32 @@ Error UnityProject::prepare_godot_project(const String &p_dir) {
 				f->store_line("[rendering]");
 				f->store_line("");
 				f->store_line("2d/sorting/layers=PackedStringArray(" + line + ")");
+			}
+		}
+	}
+	// Layer names (TagManager "layers", index = layer number) for the physics and render layers, which LayerMask.LayerToName and
+	// NameToLayer read. Unity's built-in names (0 to 7) are not listed there and are filled in by the scripts.
+	{
+		Vector<UnityYAML::Document> tag_docs;
+		if (UnityYAML::parse_file(p_dir.path_join("ProjectSettings/TagManager.asset"), tag_docs) == OK) {
+			String lines;
+			for (const UnityYAML::Document &d : tag_docs) {
+				Array list = d.data.get("layers", Array());
+				for (int i = 0; i < list.size() && i < 32; i++) {
+					const String name = String(list[i]).strip_edges();
+					if (name.is_empty()) {
+						continue;
+					}
+					for (const char *kind : { "2d_physics", "3d_physics", "2d_render", "3d_render" }) {
+						lines += String(kind) + "/layer_" + itos(i + 1) + "=\"" + name.c_escape() + "\"\n";
+					}
+				}
+			}
+			if (!lines.is_empty()) {
+				f->store_line("");
+				f->store_line("[layer_names]");
+				f->store_line("");
+				f->store_string(lines);
 			}
 		}
 	}

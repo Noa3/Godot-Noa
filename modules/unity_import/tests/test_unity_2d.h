@@ -696,7 +696,18 @@ TEST_CASE("[Unity2D] Sorting layers of the Unity project become a project settin
 	write_text(dir.path_join("ProjectSettings/ProjectVersion.txt"), "m_EditorVersion: 6000.5.8f1\n");
 	write_text(dir.path_join("ProjectSettings/TagManager.asset"),
 			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!78 &1\nTagManager:\n  m_SortingLayers:\n"
-			"  - name: Default\n    uniqueID: 0\n    locked: 0\n  - name: Background\n    uniqueID: 7\n    locked: 0\n  - name: Foreground\n    uniqueID: 5\n    locked: 0\n");
+			"  - name: Default\n    uniqueID: 0\n    locked: 0\n  - name: Background\n    uniqueID: 7\n    locked: 0\n  - name: Foreground\n    uniqueID: 5\n    locked: 0\n"
+			"  layers:\n  - Default\n  - TransparentFX\n  - Ignore Raycast\n  - \n  - Water\n  - UI\n  - \n  - \n  - Enemies\n  - Player\n");
+	// A collision matrix where layer 0 and layer 1 do not collide (rows are 32 little endian words in hex).
+	String rows;
+	for (int i = 0; i < 32; i++) {
+		const uint32_t v = i == 0 ? 0xFFFFFFFDu : i == 1 ? 0xFFFFFFFEu
+														 : 0xFFFFFFFFu;
+		for (int b = 0; b < 4; b++) {
+			rows += String::num_int64((v >> (8 * b)) & 0xFF, 16).lpad(2, "0");
+		}
+	}
+	write_text(dir.path_join("ProjectSettings/Physics2DSettings.asset"), "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!19 &1\nPhysics2DSettings:\n  m_LayerCollisionMatrix: " + rows + "\n");
 	DirAccess::remove_file_or_error(dir.path_join("project.godot")); // Left over from an earlier run.
 	REQUIRE(UnityProject::prepare_godot_project(dir) == OK);
 	Ref<FileAccess> f = FileAccess::open(dir.path_join("project.godot"), FileAccess::READ);
@@ -704,6 +715,11 @@ TEST_CASE("[Unity2D] Sorting layers of the Unity project become a project settin
 	const String text = f->get_as_text();
 	CHECK(text.contains("[rendering]"));
 	CHECK(text.contains("2d/sorting/layers=PackedStringArray(\"Default\", \"Background\", \"Foreground\")"));
+	// Layer names for LayerMask.NameToLayer and GetMask (index 8 is layer_9), the matrix for run-time layer changes.
+	CHECK(text.contains("[layer_names]"));
+	CHECK(text.contains("2d_physics/layer_9=\"Enemies\""));
+	CHECK(text.contains("3d_physics/layer_10=\"Player\""));
+	CHECK(text.contains("layer_matrix_2d=PackedInt32Array(-3, -2, -1,"));
 }
 
 TEST_CASE("[SceneTree][Unity2D] The 2D layer collision matrix becomes collision masks") {

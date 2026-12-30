@@ -471,7 +471,7 @@ CanvasItem *_make_sprite_mask(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 	}
 	sp->set_visible(false);
 	Dictionary info;
-	info["alpha_cutoff"] = UnityYAML::to_float(p_doc.data.get("m_AlphaCutoff", 0.2), 0.2);
+	info["alpha_cutoff"] = UnityYAML::to_float(p_doc.data.get("m_MaskAlphaCutoff", p_doc.data.get("m_AlphaCutoff", 0.2)), 0.2);
 	info["enabled"] = UnityYAML::to_int(p_doc.data.get("m_Enabled", 1), 1) != 0;
 	sp->set_meta("unity_sprite_mask", info);
 	if (UnityYAML::to_int(p_doc.data.get("m_IsCustomRangeActive", 0), 0) != 0) {

@@ -1165,8 +1165,29 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				}
 				a->set_autoplay(UnityYAML::to_int(c->data.get("m_PlayOnAwake", 1), 1) != 0);
 				a->set_volume_db(Math::linear_to_db(UnityYAML::to_float(c->data.get("m_Volume", 1.0), 1.0)));
+				// AudioSource keeps these fields without the "m_" prefix in Unity files.
+				if (UnityYAML::to_int(c->data.get("Mute", 0)) != 0) {
+					a->set_volume_db(-80.0);
+				}
+				a->set_pitch_scale(MAX(0.01, UnityYAML::to_float(c->data.get("m_Pitch", 1.0), 1.0)));
+				a->set_unit_size(MAX(0.1, UnityYAML::to_float(c->data.get("MinDistance", 1.0), 1.0)));
+				a->set_max_distance(MAX(0.0, UnityYAML::to_float(c->data.get("MaxDistance", 500.0), 500.0)));
+				if (UnityYAML::to_int(c->data.get("Loop", 0)) != 0 && a->get_stream().is_valid()) {
+					Ref<AudioStream> looped = a->get_stream();
+					bool has_loop = false;
+					List<PropertyInfo> stream_props;
+					looped->get_property_list(&stream_props);
+					for (const PropertyInfo &pi : stream_props) {
+						has_loop = has_loop || pi.name == "loop";
+					}
+					if (has_loop) {
+						looped->set("loop", true);
+					} else {
+						_warn("Audio source loops in Unity, but its clip type has no loop switch; it plays once.");
+					}
+				}
 				// The mixer group the source plays through becomes the bus (see UnityAudioMixer).
-				const Variant output_group = c->data.get("m_OutputAudioMixerGroup", Variant());
+				Variant output_group = c->data.get("OutputAudioMixerGroup", c->data.get("m_OutputAudioMixerGroup", Variant()));
 				if (output_group.get_type() == Variant::DICTIONARY) {
 					const String mixer_path = UnityProject::get_path(_ref_guid(output_group));
 					const int64_t group_id = UnityYAML::to_int(Dictionary(output_group).get("fileID", 0));

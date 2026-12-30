@@ -68,7 +68,7 @@ private:
 	bool one_shot = false;
 	int amount = 0;
 	float amount_ratio = 1.0;
-	bool distance_reduction = true;
+	bool distance_reduction = false;
 	double lifetime = 0.0;
 	double pre_process_time = 0.0;
 	real_t explosiveness_ratio = 0.0;

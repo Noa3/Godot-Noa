@@ -28,7 +28,7 @@ CPU render time per frame (ms, tendency): kit Forward+ 1.3, merged 0.58; unique 
   (68 instead of 34), because those meshes fall into a second sort key. A LightmapGI with many meshes counts once.
   Every visible lightmap needs two texture bindings in the scene shader (light and shadow mask) and one 64-byte entry
   in a storage buffer; the arrays were already sized for it. New project setting
-  `rendering/lightmapping/lightmap_gi/max_visible_lightmaps` (8..32, default 16, restart): Forward+ and Mobile read it
+  `rendering/lightmapping/lightmap_gi/max_visible_lightmaps` (8..32, default 8 like Godot 4.8, restart; new Forward+ and Mobile projects and the 3D templates set 16): Forward+ and Mobile read it
   once at start and fall back to 8 when the device offers fewer than 128 textures per shader stage (Forward+ itself needs
   48). Measured with the 20-room scene (`lightmap=per_room red=1`, lightmap shown red, via an `override.cfg`): max 8 lights
   8 rooms, 16 lights 16, 32 lights all 20, in Forward+ and Mobile; CPU render time unchanged (1.2 / 1.2 / 1.15 ms

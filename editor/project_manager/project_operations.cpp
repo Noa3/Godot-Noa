@@ -257,8 +257,15 @@ Error ProjectOperations::create_project(const String &p_path, const HashMap<Stri
 		project_features.push_back("Forward Plus");
 		// New projects get the denoiser history that keeps rarely lit surfaces from going dark. Existing projects keep the old look.
 		initial_settings["rendering/pathtracing/denoiser_stable_history"] = true;
+		// New projects can show 16 lightmaps at once; the engine default stays at 8 like Godot 4.8. A template can set its own value.
+		if (!initial_settings.has("rendering/lightmapping/lightmap_gi/max_visible_lightmaps")) {
+			initial_settings["rendering/lightmapping/lightmap_gi/max_visible_lightmaps"] = 16;
+		}
 	} else if (renderer_type == "mobile") {
 		project_features.push_back("Mobile");
+		if (!initial_settings.has("rendering/lightmapping/lightmap_gi/max_visible_lightmaps")) {
+			initial_settings["rendering/lightmapping/lightmap_gi/max_visible_lightmaps"] = 16;
+		}
 	} else if (renderer_type == "gl_compatibility") {
 		project_features.push_back("GL Compatibility");
 		// Also change the default renderer for the mobile override.

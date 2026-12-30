@@ -1719,10 +1719,18 @@ void SceneTreeDock::_create_node_of_type(const String &p_type) {
 }
 
 Node *SceneTreeDock::_instantiate_new_node() {
+	Node *node = nullptr;
 	if (!forced_create_type.is_empty()) {
-		return Object::cast_to<Node>(ClassDB::instantiate(forced_create_type));
+		node = Object::cast_to<Node>(ClassDB::instantiate(forced_create_type));
+	} else {
+		node = create_dialog->instantiate_selected<Node>();
 	}
-	return create_dialog->instantiate_selected<Node>();
+	// The class default is off, so scenes of existing projects (which have no such property) load as before. A system
+	// created in the editor takes part in the particle limit and the distance reduction; the developer can opt out.
+	if (node && node->is_class("GPUParticles3D")) {
+		node->set("distance_reduction", true);
+	}
+	return node;
 }
 
 void SceneTreeDock::add_root_node(Node *p_node) {

@@ -8,7 +8,7 @@ Two things against too many particles at once. Both work through the `amount_rat
 |---|---|---|
 | **Distance reduction:** the farther a system is from the camera, the fewer particles it emits | project settings `rendering/particles/distance_reduction/*` | **off** (existing projects look as before) |
 | **Limit for the whole game:** sum of the expected living particles over all systems that are simulated in a frame | `rendering/particles/budget/max_particles` | **1,000,000**, 0 = no limit |
-| Opt one system out | `GPUParticles3D.distance_reduction` | on (only matters when the distance reduction or the limit reduces something) |
+| Per system switch | `GPUParticles3D.distance_reduction` | **off** in the class and so in every scene of an existing project (a scene file without the property loads as off). A `GPUParticles3D` added in the editor starts with it **on**. Only matters when the distance reduction or the limit reduces something. |
 | Change at runtime | `RenderingServer.particles_set_budget()`, `particles_set_distance_reduction_enabled()`, `particles_set_distance_reduction_range()` | |
 | See what a system really emits right now | `GPUParticles3D.get_applied_amount_ratio()` | |
 
@@ -17,7 +17,7 @@ Distance reduction settings: `start_distance` (30 m, full amount up to here), `e
 ## How it works
 
 - Every system that is simulated in a frame gets a ratio: the developer's `amount_ratio` times the distance factor. With the distance reduction off and under the limit, it is **exactly** `amount_ratio`, as before.
-- When the sum of `amount x ratio` is above the limit, one common factor lambda is searched so that the sum meets the limit. Each system gets `ratio x lambda^exponent`. The exponent is large for far and small systems and small for near and large ones, so **far and small effects give up first and most**, near large ones least. The limit never takes a system below 2% of its value. Systems with `distance_reduction = false` and 2D particles are counted but not reduced.
+- When the sum of `amount x ratio` is above the limit, one common factor lambda is searched so that the sum meets the limit. Each system gets `ratio x lambda^exponent`. The exponent is large for far and small systems and small for near and large ones, so **far and small effects give up first and most**, near large ones least. The limit never takes a system below 2% of its value. Systems with `distance_reduction = false` (the default for nodes of existing scenes) and 2D particles are counted but not reduced.
 - **No popping:** the engine rolls the ratio for each particle when it restarts (`AMOUNT_RATIO`). Particles that are alive are never touched. When the ratio falls, the system gets thinner over one lifetime. The value is also smoothed with a time constant of about 0.4 s.
 - The first time the limit is exceeded (and for every new limit) a warning is printed **once** in the debugger.
 - The distance is the distance from the camera to the nearest point of the system's visibility AABB (the nearest camera if there are several). A very large AABB therefore makes a system count as "near". The distance comes from the previous frame's culling.

@@ -8997,6 +8997,8 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["application/config/safe_file_writes"] = true;
 	settings["application/run/parallel_scene_loading"] = true;
 	settings["physics/3d/physics_engine"] = PhysicsServer3DManager::JOLT_PHYSICS_NAME;
+	// The engine default is 32 MiB like Godot 4.8; new projects get the 64 MiB that the raised Jolt limits of Godot-Noa need.
+	settings["physics/jolt_physics_3d/limits/temporary_memory_buffer_size"] = 64;
 	settings["rendering/rendering_device/driver.windows"] = "d3d12";
 	settings["rendering/lights_and_shadows/directional_shadow/automatic_splits"] = true;
 	settings["rendering/lights_and_shadows/directional_shadow/narrow_split_blend"] = true;

@@ -588,7 +588,7 @@ TEST_CASE("[SceneTree][UnityScripts] Components without a counterpart are listed
 	TestUnity2D::write_text("user://unity_names_test/Level.unity",
 			header + TestUnity2D::go_doc(100, "Flat", "  - component: {fileID: 101}\n  - component: {fileID: 102}\n") +
 					TestUnity2D::transform_doc(101, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 0, z: 1}", 0, "[]") +
-					"--- !u!210 &102\nSortingGroup:\n  m_GameObject: {fileID: 100}\n");
+					"--- !u!192 &102\nOcclusionArea:\n  m_GameObject: {fileID: 100}\n");
 	UnityImportReport::begin_file("res://Level.unity");
 	Vector<String> warnings;
 	Node *root = UnitySceneConverter::convert_file("user://unity_names_test/Level.unity", warnings);
@@ -603,8 +603,8 @@ TEST_CASE("[SceneTree][UnityScripts] Components without a counterpart are listed
 	}
 	CHECK(warned);
 	const String md = UnityImportReport::build_markdown(true);
-	CHECK(md.contains("SortingGroup"));
-	CHECK_FALSE(md.contains("class 210"));
+	CHECK(md.contains("OcclusionArea"));
+	CHECK_FALSE(md.contains("class 192"));
 	memdelete(root);
 	UnityImportReport::reset_for_tests();
 }
@@ -868,6 +868,75 @@ TEST_CASE("[SceneTree][UnityScripts] A SkinnedMeshRenderer keeps the skeleton an
 	CHECK(mesh->get_skin()->get_bind_count() == 2);
 	CHECK(mesh->get_skeleton_path() == NodePath(".."));
 	CHECK(mesh->get_mesh()->get_surface_count() == 1);
+	memdelete(root);
+	UnityProject::test_paths.clear();
+	UnityImportReport::reset_for_tests();
+}
+
+TEST_CASE("[SceneTree][UnityScripts] An added component whose object is missing in the prefab says why in the report") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_missing_added_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Holder.cs";
+	UnityProject::test_paths["hhhh"] = "user://unity_missing_added_test/Holder.prefab";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_missing_added_test/Holder.prefab",
+			header + TestUnity2D::go_doc(100, "Holder", "  - component: {fileID: 400}\n") +
+					TestUnity2D::transform_doc(400, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]"));
+	TestUnity2D::write_text("user://unity_missing_added_test/Scene.unity",
+			header + "--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications: []\n    m_RemovedComponents: []\n    m_AddedGameObjects: []\n    m_AddedComponents:\n"
+					 "    - targetCorrespondingSourceObject: {fileID: 777, guid: hhhh, type: 3}\n      insertIndex: -1\n      addedObject: {fileID: 950}\n"
+					 "  m_SourcePrefab: {fileID: 100100000, guid: hhhh, type: 3}\n"
+					 "--- !u!1 &903 stripped\nGameObject:\n  m_CorrespondingSourceObject: {fileID: 777, guid: hhhh, type: 3}\n  m_PrefabInstance: {fileID: 500}\n"
+					 "--- !u!114 &950\nMonoBehaviour:\n  m_GameObject: {fileID: 903}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n");
+	UnityImportReport::begin_file("user://unity_missing_added_test/Scene.unity");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_missing_added_test/Scene.unity", warnings);
+	UnityImportReport::end_file();
+	REQUIRE(root != nullptr);
+	const String md = UnityImportReport::build_markdown(false);
+	CHECK(md.contains("id 0x309 is no document of Holder.prefab"));
+	memdelete(root);
+	UnityProject::test_paths.clear();
+	UnityImportReport::reset_for_tests();
+}
+
+TEST_CASE("[SceneTree][UnityScripts] A component added to an object of a prefab nested in a variant's base is built (ids are combined with the nested instance id)") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_mixed_id_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Holder.cs";
+	UnityProject::test_paths["p1p1"] = "user://unity_mixed_id_test/Part.prefab";
+	UnityProject::test_paths["b2b2"] = "user://unity_mixed_id_test/Base.prefab";
+	UnityProject::test_paths["v3v3"] = "user://unity_mixed_id_test/Variant.prefab";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_mixed_id_test/Part.prefab",
+			header + TestUnity2D::go_doc(100, "Part", "  - component: {fileID: 400}\n") +
+					TestUnity2D::transform_doc(400, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]"));
+	TestUnity2D::write_text("user://unity_mixed_id_test/Base.prefab",
+			header + TestUnity2D::go_doc(10, "Base", "  - component: {fileID: 11}\n") +
+					TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 901}") +
+					"--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 11}\n    m_Modifications: []\n    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: p1p1, type: 3}\n"
+					"--- !u!4 &901 stripped\nTransform:\n  m_CorrespondingSourceObject: {fileID: 400, guid: p1p1, type: 3}\n  m_PrefabInstance: {fileID: 500}\n");
+	TestUnity2D::write_text("user://unity_mixed_id_test/Variant.prefab",
+			header + "--- !u!1001 &600\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications: []\n    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: b2b2, type: 3}\n");
+	// The scene uses the variant and adds a script to the Part object, named by 100 XOR 500 = 400... (100 ^ 500 = 400 is a Transform id, so use the object id 100 mixed with 500).
+	const int64_t mixed = 100 ^ 500;
+	TestUnity2D::write_text("user://unity_mixed_id_test/Scene.unity",
+			header + "--- !u!1001 &700\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications: []\n    m_RemovedComponents: []\n    m_AddedGameObjects: []\n    m_AddedComponents:\n"
+					 "    - targetCorrespondingSourceObject: {fileID: " +
+					itos(mixed) + ", guid: v3v3, type: 3}\n      insertIndex: -1\n      addedObject: {fileID: 950}\n"
+								  "  m_SourcePrefab: {fileID: 100100000, guid: v3v3, type: 3}\n"
+								  "--- !u!1 &903 stripped\nGameObject:\n  m_CorrespondingSourceObject: {fileID: " +
+					itos(mixed) + ", guid: v3v3, type: 3}\n  m_PrefabInstance: {fileID: 700}\n"
+								  "--- !u!114 &950\nMonoBehaviour:\n  m_GameObject: {fileID: 903}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n");
+	UnityImportReport::begin_file("user://unity_mixed_id_test/Scene.unity");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_mixed_id_test/Scene.unity", warnings);
+	UnityImportReport::end_file();
+	REQUIRE(root != nullptr);
+	Node *part = root->find_child("Part", true, false);
+	REQUIRE(part != nullptr);
+	CHECK(part->has_meta("unity_components"));
+	CHECK_FALSE(UnityImportReport::build_markdown(false).contains("added component not built"));
 	memdelete(root);
 	UnityProject::test_paths.clear();
 	UnityImportReport::reset_for_tests();

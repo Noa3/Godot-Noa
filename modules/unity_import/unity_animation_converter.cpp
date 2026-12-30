@@ -549,6 +549,8 @@ struct ControllerBuilder {
 	int states_without_motion = 0;
 	HashMap<StringName, real_t> state_length;
 	Dictionary blend_parameters;
+	Array blend_targets; // {path, x, y}: tree parameters that follow the Animator parameters of a blend tree.
+	String layer_prefix; // "Layer<n>/" when the controller has more than one layer (the layers sit in a blend tree).
 	LocalVector<UnityYAML::Document> mask_docs;
 	int approximations = 0;
 	HashMap<String, Variant> clip_overrides; // "guid:fileID" of an original clip to the clip of an Animator Override Controller.
@@ -654,6 +656,13 @@ struct ControllerBuilder {
 				bs->set_max_space(hi);
 			}
 			blend_parameters[p_state] = param;
+			{
+				Dictionary target;
+				target["path"] = "parameters/" + layer_prefix + p_state + "/blend_position";
+				target["x"] = param;
+				target["y"] = "";
+				blend_targets.push_back(target);
+			}
 			return bs;
 		}
 		if (type == 1 || type == 2 || type == 3) {
@@ -679,6 +688,13 @@ struct ControllerBuilder {
 			names["x"] = param;
 			names["y"] = param_y;
 			blend_parameters[p_state] = names;
+			{
+				Dictionary target;
+				target["path"] = "parameters/" + layer_prefix + p_state + "/blend_position";
+				target["x"] = param;
+				target["y"] = param_y;
+				blend_targets.push_back(target);
+			}
 			if (type != 1) {
 				approximations++;
 				UnityImportReport::count("animation:2D blend tree freeform type approximated by a blend space");
@@ -1001,6 +1017,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 
 	// Layer 0 is the base; every further layer is blended over the layers below (Unity: weight, override or additive,
 	// optional transform mask).
+	b.layer_prefix = layers.size() > 1 ? String("Layer0/") : String();
 	Ref<AnimationNodeStateMachine> sm = build_layer(first_machine);
 	is_base_layer = false;
 	{
@@ -1042,6 +1059,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 			if (UnityYAML::to_int(Dictionary(layer).get("m_SyncedLayerIndex", -1), -1) >= 0) {
 				UnityImportReport::count("animation:synced animator layer (own states used)");
 			}
+			b.layer_prefix = vformat("Layer%d/", li);
 			Ref<AnimationNodeStateMachine> layer_sm = build_layer(machine);
 			Vector<StringName> layer_anims;
 			for (const StringName &an : b.layer_anims) {
@@ -1205,6 +1223,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 	}
 	if (!b.blend_parameters.is_empty()) {
 		tree->set_meta("unity_blend_parameters", b.blend_parameters);
+		tree->set_meta("unity_blend_targets", b.blend_targets);
 	}
 }
 

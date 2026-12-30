@@ -1188,9 +1188,9 @@ static void _move_world_content(CanvasLayer *p_layer, const Dictionary &p_canvas
 		info["camera"] = UnityYAML::to_int(Dictionary(p_canvas["m_Camera"]).get("fileID", 0));
 	}
 	holder->set_meta("unity_canvas_space", info);
-	if (mode == 2) {
-		holder->set_transform(p_canvas_transform);
-	}
+	// The transform the canvas has in the file (for Screen Space - Camera the one Unity computed last): kept for a World Space canvas
+	// and for a camera canvas whose own camera is one of its children (no placement from that camera is possible then).
+	holder->set_transform(p_canvas_transform);
 	p_layer->add_child(holder, true);
 	UnityImportReport::count("ui:3D objects below a " + String(mode == 1 ? "Screen Space - Camera" : "World Space") + " canvas placed in the canvas space (" + itos(found.size()) + " roots)");
 }

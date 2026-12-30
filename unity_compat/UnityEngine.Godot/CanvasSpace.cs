@@ -25,11 +25,19 @@ namespace UnityEngine
             long cameraId = info.ContainsKey("camera") ? System.Convert.ToInt64(info["camera"].Obj) : 0;
             float plane = System.Convert.ToSingle(info["plane_distance"].Obj);
             Godot.Camera3D cached = null;
+            bool stop = false;
             void Update()
             {
-                if (!Godot.GodotObject.IsInstanceValid(h) || !h.IsInsideTree()) return;
+                if (stop || !Godot.GodotObject.IsInstanceValid(h) || !h.IsInsideTree()) return;
                 if (cached == null || !Godot.GodotObject.IsInstanceValid(cached) || !cached.IsInsideTree()) cached = FindCamera(h, cameraId);
                 if (cached == null) return;
+                // A camera below its own canvas would move with every placement (drift): the canvas keeps the transform of the file.
+                if (h.IsAncestorOf(cached))
+                {
+                    if (UnityTrace.CameraStack) UnityTrace.Log($"canvas space {h.GetPath()}: its camera {cached.Name} is a child of the canvas, the saved canvas transform stays");
+                    stop = true;
+                    return;
+                }
                 var window = h.GetWindow();
                 float height = window != null ? window.Size.Y / window.ContentScaleFactor : h.GetViewport().GetVisibleRect().Size.Y;
                 float factor = h.GetParent() != null && h.GetParent().HasMeta("_unity_scaler_factor") ? System.Convert.ToSingle(h.GetParent().GetMeta("_unity_scaler_factor").Obj) : 1f;

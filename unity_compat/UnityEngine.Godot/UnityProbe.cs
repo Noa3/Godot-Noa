@@ -42,6 +42,7 @@ namespace UnityEngine
                 else if (part.StartsWith("subtree=")) Subtree(tree.Root, part.Substring(8), sb);
                 else if (part.StartsWith("overlaypng=")) OverlayPngs(tree.Root, part.Substring(11), sb);
             }
+            if (setting.Contains("blend")) BlendPositions(tree.Root, sb);
             if (setting.Contains("tags")) Tags(tree.Root, sb);
             if (setting.Contains("cameras")) Cameras(tree.Root, sb);
             Godot.GD.Print(sb.ToString());
@@ -55,8 +56,10 @@ namespace UnityEngine
             var start = root.GetNodeOrNull(path);
             if (start == null) { sb.AppendLine($"subtree: no node at {path}"); return; }
             int shown = 0;
+            bool visualOnly = (Godot.OS.GetEnvironment("GODOTN_UNITY_PROBE") ?? "").Contains("visualonly");
             foreach (var n in All(start))
             {
+                if (visualOnly && !(n is Godot.VisualInstance3D) && !(n is Godot.Camera3D)) continue;
                 if (++shown > 150) { sb.AppendLine("subtree: more than 150 nodes, rest left out"); break; }
                 string rel = n == start ? "." : start.GetPathTo(n).ToString();
                 var line = new StringBuilder($"subtree {rel} [{n.GetClass()}]");
@@ -80,6 +83,25 @@ namespace UnityEngine
                 }
                 var vp = n.GetViewport();
                 line.Append($" viewport={(vp == null ? "none" : (vp is Godot.Window ? "window" : vp.Name.ToString()))}");
+                sb.AppendLine(line.ToString());
+            }
+        }
+
+        // blend: for every AnimationTree the blend positions and amounts of its nodes (the live values the scripts wrote) and the
+        // state each state machine is in. visualonly: subtree= lists only VisualInstance3D and Camera3D nodes (no bones).
+        static void BlendPositions(Godot.Node root, StringBuilder sb)
+        {
+            foreach (var n in All(root))
+            {
+                if (!(n is Godot.AnimationTree at) || !at.Active) continue;
+                var line = new StringBuilder($"blend {at.GetPath()}:");
+                foreach (var prop in at.GetPropertyList())
+                {
+                    string name = (string)prop["name"];
+                    if (!name.StartsWith("parameters/")) continue;
+                    if (name.EndsWith("blend_position") || name.EndsWith("blend_amount") || name.EndsWith("add_amount")) line.Append($" {name}={at.Get(name)}");
+                    else if (name.EndsWith("/playback") && at.Get(name).Obj is Godot.AnimationNodeStateMachinePlayback pb) line.Append($" {name}='{pb.GetCurrentNode()}'");
+                }
                 sb.AppendLine(line.ToString());
             }
         }

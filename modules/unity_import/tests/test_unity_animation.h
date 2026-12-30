@@ -41,6 +41,8 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 
+#include "modules/unity_api/animators.h"
+
 namespace TestUnityAnimation {
 
 using TestUnity2D::go_doc;
@@ -336,6 +338,75 @@ TEST_CASE("[SceneTree][Unity2D][Animation] A layered character swaps sprites thr
 	Ref<Texture2D> after = sprite->get_texture();
 	CHECK(after.is_valid());
 	CHECK(after != before); // The second sprite of the clip reached the node.
+	memdelete(root);
+	Unity2DConverter::test_guid_paths.clear();
+	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D][Animation] A 2D blend tree follows the Animator parameters and shows the sprite of the nearest direction") {
+	prepare_sprite_sheet();
+	Ref<Image> img = Image::create_empty(64, 32, false, Image::FORMAT_RGBA8);
+	const String second_path = "user://unity2d_test/hero_b.png";
+	Unity2DConverter::test_textures[second_path] = ImageTexture::create_from_image(img);
+	Unity2DConverter::test_guid_paths["aaac"] = second_path;
+	write_text(second_path + ".meta",
+			"fileFormatVersion: 2\nguid: aaac\nTextureImporter:\n  spriteMode: 2\n  spritePixelsToUnits: 32\n  spriteSheet:\n    sprites:\n"
+			"    - serializedVersion: 2\n      name: hero_b\n      rect:\n        serializedVersion: 2\n        x: 0\n        y: 0\n        width: 16\n        height: 16\n"
+			"      alignment: 9\n      pivot: {x: 0.5, y: 0.5}\n      border: {x: 0, y: 0, z: 0, w: 0}\n      internalID: 200\n");
+	Unity2DConverter::test_guid_paths["gggg"] = "user://unity2d_test/Dirs.controller";
+	Unity2DConverter::test_guid_paths["hhh1"] = "user://unity2d_test/FaceA.anim";
+	Unity2DConverter::test_guid_paths["hhh2"] = "user://unity2d_test/FaceB.anim";
+	write_text("user://unity2d_test/FaceA.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: FaceA\n"
+			"  m_PPtrCurves:\n  - curve:\n    - {time: 0, value: {fileID: 100, guid: aaaa, type: 3}}\n    attribute: m_Sprite\n    path: \n    classID: 212\n"
+			"  m_AnimationClipSettings:\n    m_StopTime: 0.4\n    m_LoopTime: 1\n");
+	write_text("user://unity2d_test/FaceB.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: FaceB\n"
+			"  m_PPtrCurves:\n  - curve:\n    - {time: 0, value: {fileID: 200, guid: aaac, type: 3}}\n    attribute: m_Sprite\n    path: \n    classID: 212\n"
+			"  m_AnimationClipSettings:\n    m_StopTime: 0.4\n    m_LoopTime: 1\n");
+	write_text("user://unity2d_test/Dirs.controller",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Dirs\n"
+			"  m_AnimatorParameters:\n  - m_Name: x\n    m_Type: 1\n    m_DefaultFloat: 0\n  - m_Name: y\n    m_Type: 1\n    m_DefaultFloat: 0\n"
+			"  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: 1100}\n"
+			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_ChildStates:\n  - m_State: {fileID: 1101}\n    m_Position: {x: 0, y: 0, z: 0}\n"
+			"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
+			"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Directions\n  m_Transitions: []\n  m_Motion: {fileID: 1201}\n"
+			"--- !u!206 &1201\nBlendTree:\n  m_Name: Blend\n  m_Childs:\n"
+			"  - m_Motion: {fileID: 7400000, guid: hhh1, type: 2}\n    m_Position: {x: 0, y: 1}\n    m_Threshold: 0\n"
+			"  - m_Motion: {fileID: 7400000, guid: hhh2, type: 2}\n    m_Position: {x: 1, y: 0}\n    m_Threshold: 0\n"
+			"  - m_Motion: {fileID: 7400000, guid: hhh1, type: 2}\n    m_Position: {x: 0, y: -1}\n    m_Threshold: 0\n"
+			"  - m_Motion: {fileID: 7400000, guid: hhh2, type: 2}\n    m_Position: {x: -1, y: 0}\n    m_Threshold: 0\n"
+			"  m_BlendParameter: x\n  m_BlendParameterY: y\n  m_BlendType: 1\n");
+	write_text("user://unity2d_test/Dirs.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Hero", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n"
+					"--- !u!95 &13\nAnimator:\n  m_GameObject: {fileID: 10}\n  m_Controller: {fileID: 9100000, guid: gggg, type: 2}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Dirs.unity", warnings);
+	REQUIRE(root != nullptr);
+	Sprite2D *sprite = Object::cast_to<Sprite2D>(root->find_child("Sprite", true, false));
+	AnimationTree *tree = Object::cast_to<AnimationTree>(root->find_child("AnimationTree", true, false));
+	REQUIRE(sprite != nullptr);
+	REQUIRE(tree != nullptr);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Animators::set_float(tree, "x", 1.0);
+	Animators::set_float(tree, "y", 0.0);
+	for (int i = 0; i < 4; i++) {
+		tree->advance(0.1);
+	}
+	Ref<AtlasTexture> right = sprite->get_texture();
+	REQUIRE(right.is_valid());
+	CHECK(right->get_region().size == Size2(16, 16)); // The sprite of the point at (1, 0).
+	Animators::set_float(tree, "x", 0.0);
+	Animators::set_float(tree, "y", 1.0);
+	for (int i = 0; i < 4; i++) {
+		tree->advance(0.1);
+	}
+	Ref<AtlasTexture> up = sprite->get_texture();
+	REQUIRE(up.is_valid());
+	CHECK(up->get_region().size == Size2(32, 16)); // The sprite of the point at (0, 1).
 	memdelete(root);
 	Unity2DConverter::test_guid_paths.clear();
 	Unity2DConverter::test_textures.clear();

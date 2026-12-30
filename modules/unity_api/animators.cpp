@@ -153,7 +153,42 @@ bool Animators::get_bool(AnimationTree *p_tree, const String &p_name) {
 	return p_tree->get(path);
 }
 
+// The blend positions of the blend trees of an imported controller follow the Animator parameters they are bound to.
+static void _drive_blends(AnimationTree *p_tree, const String &p_name, double p_value) {
+	if (!p_tree || !p_tree->has_meta("unity_blend_targets")) {
+		return;
+	}
+	Array targets = p_tree->get_meta("unity_blend_targets");
+	for (int i = 0; i < targets.size(); i++) {
+		Dictionary t = targets[i];
+		const bool is_x = String(t["x"]) == p_name;
+		const bool is_y = !String(t["y"]).is_empty() && String(t["y"]) == p_name;
+		if (!is_x && !is_y) {
+			continue;
+		}
+		const String path = t["path"];
+		bool valid = false;
+		Variant current = p_tree->get(path, &valid);
+		if (!valid) {
+			continue;
+		}
+		if (current.get_type() == Variant::VECTOR2) {
+			Vector2 v = current;
+			if (is_x) {
+				v.x = p_value;
+			}
+			if (is_y) {
+				v.y = p_value;
+			}
+			p_tree->set(path, v);
+		} else if (is_x) {
+			p_tree->set(path, p_value);
+		}
+	}
+}
+
 void Animators::set_float(AnimationTree *p_tree, const String &p_name, double p_value) {
+	_drive_blends(p_tree, p_name, p_value);
 	SET_OR_FAIL(p_value);
 	p_tree->set(path, p_value);
 }
@@ -164,6 +199,7 @@ double Animators::get_float(AnimationTree *p_tree, const String &p_name) {
 }
 
 void Animators::set_integer(AnimationTree *p_tree, const String &p_name, int64_t p_value) {
+	_drive_blends(p_tree, p_name, (double)p_value);
 	SET_OR_FAIL(p_value);
 	p_tree->set(path, p_value);
 }

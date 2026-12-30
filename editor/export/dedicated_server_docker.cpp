@@ -225,7 +225,7 @@ String DedicatedServerDocker::check_glibc(const ElfInfo &p_elf, const Settings &
 	if (p_elf.glibc_major < base_major || (p_elf.glibc_major == base_major && p_elf.glibc_minor <= base_minor)) {
 		return String();
 	}
-	return vformat(TTR("The server program needs glibc %d.%d, the base image %s has %d.%d, so the program will not start in the image. Export with a template that was built on an older system (the official templates are), or set \"Base Image\" to a newer distribution (for example ubuntu:rolling)."), p_elf.glibc_major, p_elf.glibc_minor, p_settings.base_image, base_major, base_minor);
+	return vformat(TTR("The server program needs glibc %d.%d, but the base image %s has %d.%d, so the program will not start in the image. Build the server template on an older Linux: python3 tools/godot-noa/build_slim_template.py --server --container (uses Docker, builds against glibc 2.35, runs on every system with that glibc or newer). Or set \"Server Docker Base\" to a newer distribution (for example ubuntu:rolling) that has glibc %d.%d or newer."), p_elf.glibc_major, p_elf.glibc_minor, p_settings.base_image, base_major, base_minor, p_elf.glibc_major, p_elf.glibc_minor);
 }
 
 static String _port_list(const Vector<DedicatedServerDocker::Port> &p_ports, const String &p_separator, bool p_publish) {

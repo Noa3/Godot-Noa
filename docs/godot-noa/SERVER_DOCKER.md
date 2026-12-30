@@ -35,7 +35,11 @@ Without Compose: the `Run:` line at the top of the Dockerfile.
 
 ## Check before the build (glibc)
 
-The program is dynamically linked against the glibc of the computer that built the export template. The image has glibc 2.41. A template built on a newer system (for example a rolling distribution) needs a newer glibc and **does not start in the image**. The export reads the version the program needs and warns before the build. After a build it starts the program once with `--version` inside the image, so such a problem shows up at export time with the real message from the loader. Remedies: build the template on an older system (the official Godot templates are built on an old one on purpose), or set **Server Docker Base** to a newer distribution (`ubuntu:rolling`, `debian:testing-slim`; they need a `/bin/sh` with `date` and `stat` for the health check).
+The program is dynamically linked against the glibc of the computer that built the export template. The image has glibc 2.41. A template built on a newer system (for example a rolling distribution) needs a newer glibc and **does not start in the image**. The export reads the version the program needs and warns before the build. After a build it starts the program once with `--version` inside the image, so such a problem shows up at export time with the real message from the loader. Remedies: build the template on an older Linux. The script does that in a container, with nothing installed on your computer:
+
+    python3 tools/godot-noa/build_slim_template.py --editor <editor> --project <game> --server --container
+
+The build then runs in `ubuntu:22.04` (glibc 2.35; `--container-base` changes it, the source is copied into a Docker volume that later builds reuse) and the script prints which glibc the result needs. Such a template runs in the image and on every server with that glibc or newer. The other way is to set **Server Docker Base** to a newer distribution (`ubuntu:rolling`, `debian:testing-slim`; they need a `/bin/sh` with `date` and `stat` for the health check).
 
 ## C# games
 

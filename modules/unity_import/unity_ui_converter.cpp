@@ -35,8 +35,27 @@
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 
+// The UIDocument component and Unity 6.3's PanelRenderer keep the UXML file and the panel settings under slightly different names.
+String UnityUIConverter::source_key(const Dictionary &p_data) {
+	for (const char *key : { "sourceAsset", "uxml", "m_Uxml", "m_SourceAsset", "m_VisualTreeAsset" }) {
+		if (p_data.has(key)) {
+			return key;
+		}
+	}
+	return "sourceAsset";
+}
+
+String UnityUIConverter::panel_key(const Dictionary &p_data) {
+	for (const char *key : { "m_PanelSettings", "panelSettings", "m_PanelSettingsAsset" }) {
+		if (p_data.has(key)) {
+			return key;
+		}
+	}
+	return "m_PanelSettings";
+}
+
 bool UnityUIConverter::is_ui_document(const Dictionary &p_data) {
-	return p_data.has("sourceAsset") && p_data.has("m_PanelSettings");
+	return p_data.has(source_key(p_data)) && p_data.has(panel_key(p_data));
 }
 
 bool UnityUIConverter::is_panel_settings(const Dictionary &p_data) {

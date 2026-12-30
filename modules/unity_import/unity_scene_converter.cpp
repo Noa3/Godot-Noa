@@ -1192,6 +1192,19 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 			_add_ui_document(c->data, p_name, r_primary);
 			continue; // Converted to a UIDocument node.
 		}
+		if (c->class_id == CLASS_UI_DOCUMENT) {
+			// A document of the UI Toolkit that does not carry the fields of a UIDocument (Unity 6.3's PanelRenderer keeps its own): name them.
+			String keys;
+			int shown = 0;
+			for (const Variant &k : c->data.get_key_list()) {
+				if (shown++ < 12) {
+					keys += (shown > 1 ? ", " : "") + String(k);
+				}
+			}
+			UnityImportReport::count("component:UI Toolkit document without UXML or panel settings fields (not converted): fields " + keys);
+			_warn("A UI Toolkit component on '" + p_name + "' has no UXML or PanelSettings field that was recognised (fields: " + keys + "); it was skipped.", false);
+			continue;
+		}
 		if (UnityUGUIConverter::kind_of(*c) != UnityUGUIConverter::NONE) {
 			if (!r_primary) {
 				r_primary = memnew(Node3D);
@@ -1375,13 +1388,13 @@ void UnitySceneConverter::_add_ui_document(const Dictionary &p_data, const Strin
 		return;
 	}
 	Vector<String> doc_warnings;
-	const String uxml_guid = _ref_guid(p_data.get("sourceAsset", Variant()));
+	const String uxml_guid = _ref_guid(p_data.get(UnityUIConverter::source_key(p_data), Variant()));
 	const String uxml_path = UnityProject::get_path(uxml_guid);
 	if (!uxml_guid.is_empty() && uxml_path.is_empty()) {
 		_warn("The UXML file (GUID " + uxml_guid + ") of the UIDocument on '" + p_name + "' was not found in the project.");
 	}
 	Ref<Resource> panel;
-	const String panel_guid = _ref_guid(p_data.get("m_PanelSettings", Variant()));
+	const String panel_guid = _ref_guid(p_data.get(UnityUIConverter::panel_key(p_data), Variant()));
 	if (!panel_guid.is_empty()) {
 		if (panel_settings_cache.has(panel_guid)) {
 			panel = panel_settings_cache[panel_guid];
@@ -2257,7 +2270,10 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 							list_sizes[itos(target) + ":" + prop.left(prop.length() - 11)] = (int)UnityYAML::to_int(value, 0);
 						} else if (prop.substr(arr_at).begins_with(".Array.data[") && list_sizes.has(list_path)) {
 							const int idx = prop.substr(arr_at + 12).to_int();
-							if (idx >= list_sizes[list_path]) {
+							// A tilemap list saved with size 0 and entries after it (every override of a prefab whose tilemaps start empty) still
+							// holds those entries in Unity: the tiles exist only there. The size is ignored when it is 0.
+							const bool zero_tile_list = list_sizes[list_path] == 0 && prop.begins_with("m_Tile");
+							if (idx >= list_sizes[list_path] && !zero_tile_list) {
 								skip("entry beyond the size of its list", prop);
 								leftover = true;
 								break;

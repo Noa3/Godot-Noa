@@ -1,0 +1,4 @@
+extends Node
+func g():
+	var a := Alpha.new()
+	a.nothing()

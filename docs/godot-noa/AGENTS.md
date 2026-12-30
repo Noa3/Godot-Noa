@@ -38,6 +38,20 @@ renderer/rendering_method="forward_plus"
 15 to 37 lines. `tools/godot-noa/test_stage_kit.sh <godotn binary>` runs all three, fails on errors or empty
 pictures and prints `RESULT: PASS`. Run it after any change to rendering defaults, tonemapping, glow or sky.
 
+## Check the whole project in one command
+
+```bash
+godotn --path <project> --check-project            # text: file:line: error: message (+ hint)
+godotn --path <project> --check-project --check-json   # one JSON line (the last line of the output): ok, errors[], checked{}, skipped[]
+```
+
+Loads every script (parse and analysis errors), every `.gdshader` (compile errors, so it needs a renderer: not with `--headless`,
+under `xvfb-run` it works), every scene and resource, checks `project.godot` (main scene, main script, autoload paths) and builds
+the C# project when a `.csproj` is in the project folder and `dotnet` is installed. Exit code 1 if there is an error, 0 if not.
+Errors that only follow from another error (`Failed to compile depended scripts`) are marked `cascade` and hidden in the text, so the
+first error is the one to fix. A project that was never opened in the editor has no class list (`.godot/global_script_class_cache.cfg`):
+the check writes it and runs again. `--check-no-shaders`, `--check-no-csharp` skip parts. Test: `tests/check_project/run.sh <binary>`.
+
 ## Pitfalls (each cost an hour once)
 
 | Symptom | Cause | Fix |

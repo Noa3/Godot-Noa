@@ -636,6 +636,18 @@ A twenty-fifth tested bundle (#1058; Linux PC suite 3 x 2774/2774, all builds an
 - **Unity import and runtime line up to level 146** (#1043, #1048).
 - **Tools and tests.** `tools/godot-noa/check_fork_classes.sh` fails when `core/object/fork_classes.h` is stale (454 classes now); PlayerPrefs at quit test (#1041); frame cost variants (#1021); multicore docs (#1032).
 
+## Merged on 2026-12-30 (test bundle 93)
+
+A twenty-sixth tested bundle (#1097; Linux PC suite 3 x 2794/2794, all builds including the `disable_3d` template exit 0, camera stack in all renderers and 2D-only, templates windowed on the RTX 5090 and the AMD iGPU).
+
+- **3D project templates and starters** (#48, #53), **new-project defaults** such as the ubershader setting (#1052, with a test), and a written **agent guide** for new projects (#1063).
+- **Server/Docker export** (#1056): Dockerfile, Compose file and health check from the export. The container itself was not run on the PC.
+- **Unity import and runtime line up to level 149** (#1057, #1054).
+- **Meadow Kit fixes** (#1055), **warm-up and start-up changes** (#1050, #1053), project checks and `describe` output (#1060, #1062), physical core count on Windows and macOS (#1061, not run there), camera stack without 3D (#1064).
+- **`disable_3d=yes` builds work again.** SCons no longer loops forever in `sort_module_list` (it raises an error that names the modules); `trenchbroom`, `shader_warmup` and `texture_upscale` are left out without 3D.
+- **Tools and tests.** `core/object/fork_classes.h` regenerated; tests for the new-project defaults and the agent guide.
+- **Known, not blocking:** Compatibility trees of the Meadow Kit are darker than in Forward+ (fix in #1096); the warm-up hold ends early at very high frame rates.
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

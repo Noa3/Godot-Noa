@@ -124,6 +124,7 @@
 #ifdef TOOLS_ENABLED
 #include "editor/debugger/debug_adapter/debug_adapter_server.h"
 #include "editor/debugger/editor_debugger_node.h"
+#include "editor/doc/api_describe.h"
 #include "editor/doc/doc_data_class_path.gen.h"
 #include "editor/doc/doc_tools.h"
 #include "editor/doc/editor_help.h"
@@ -708,6 +709,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("  [max_file_kb] [max_line_size]", "Shows what elements will be renamed when converting project from Godot 3.x to Godot 4.x.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #endif // DISABLE_DEPRECATED
 	print_help_option("--doctool [path]", "Dump the engine API reference to the given <path> (defaults to current directory) in XML format, merging if existing files are found.\n", CLI_OPTION_AVAILABILITY_EDITOR);
+	print_help_option("--describe <name>", "Print the API reference of a class (Node3D), a member (Node3D.look_at, Node.ProcessMode) or any member name (look_at, lerp) and quit. Add --describe-json for one JSON line. Exit code 1 if the name does not exist (similar names are printed). Needs no project.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--no-docbase", "Disallow dumping the base types (used with --doctool).\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--gdextension-docs", "Rather than dumping the engine API, generate API reference from all the GDExtensions loaded in the current project (used with --doctool).\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #ifdef MODULE_GDSCRIPT_ENABLED
@@ -1816,6 +1818,20 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				}
 			}
 #endif // DISABLE_DEPRECATED
+		} else if (arg == "--describe") {
+			// Handled in start(): a command line tool without window or sound, no project needed, and no banner in the
+			// output (a script reads it).
+			cmdline_tool = true;
+			Engine::get_singleton()->_print_header = false;
+			audio_driver = NULL_AUDIO_DRIVER;
+			display_driver = NULL_DISPLAY_DRIVER;
+			main_args.push_back(arg);
+			if (N) {
+				main_args.push_back(N->get());
+				N = N->next();
+			}
+		} else if (arg == "--describe-json") {
+			main_args.push_back(arg);
 		} else if (arg == "--doctool") {
 			// Actually handling is done in start().
 			cmdline_tool = true;
@@ -4389,6 +4405,9 @@ int Main::start() {
 
 #ifdef TOOLS_ENABLED
 	String doc_tool_path;
+	String describe_query;
+	bool describe_json = false;
+	bool describe_requested = false;
 	bool doc_tool_implicit_cwd = false;
 	BitField<DocTools::GenerateFlags> gen_flags = {};
 	String _export_preset;
@@ -4421,6 +4440,13 @@ int Main::start() {
 		} else if (E->get() == "--check-project") {
 			check_project = true;
 #ifdef TOOLS_ENABLED
+		} else if (E->get() == "--describe-json") {
+			describe_json = true;
+		} else if (E->get() == "--describe") {
+			describe_requested = true;
+			if (E->next()) {
+				describe_query = E->next()->get();
+			}
 		} else if (E->get() == "--no-docbase") {
 			gen_flags.set_flag(DocTools::GENERATE_FLAG_SKIP_BASIC_TYPES);
 		} else if (E->get() == "--gdextension-docs") {
@@ -4563,6 +4589,12 @@ int Main::start() {
 	if (Engine::get_singleton()->is_editor_hint()) {
 		minimum_time_msec = 0;
 	}
+
+#ifdef TOOLS_ENABLED
+	if (describe_requested) {
+		return ApiDescribe::run(describe_query, describe_json);
+	}
+#endif
 
 #ifdef TOOLS_ENABLED
 #ifdef MODULE_GDSCRIPT_ENABLED

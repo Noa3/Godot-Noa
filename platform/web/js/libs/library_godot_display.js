@@ -744,8 +744,30 @@ const GodotDisplay = {
 			ev.preventDefault();
 		}, false);
 		GodotEventListeners.add(canvas, 'webglcontextlost', function (ev) {
-			alert('WebGL context lost, please reload the page'); // eslint-disable-line no-alert
+			// Godot-Noa: alert() is blocked in embedded pages (itch.io, iframes without allow-modals) and on some
+			// phones, which left a frozen canvas without any hint. Show the message in the page instead. Phones
+			// drop the context when the tab goes to the background or the GPU runs out of memory.
 			ev.preventDefault();
+			const text = 'The graphics context was lost (the browser took the GPU away, often because the tab was in the background or the device ran out of graphics memory).';
+			if (document.getElementById('godotn-fatal')) {
+				return;
+			}
+			const box = document.createElement('div');
+			box.id = 'godotn-fatal';
+			box.setAttribute('role', 'alert');
+			box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483647;margin:1rem;padding:1rem;'
+				+ 'background:#5b3943;border:1px solid #9b3943;border-radius:.5rem;color:#e0e0e0;text-align:center;'
+				+ 'font-family:"Noto Sans","Droid Sans",Arial,sans-serif;line-height:1.3;';
+			box.appendChild(document.createTextNode(text));
+			box.appendChild(document.createElement('br'));
+			const button = document.createElement('button');
+			button.textContent = 'Reload the page';
+			button.style.cssText = 'margin-top:.5rem;padding:.4rem 1rem;font-size:1rem;';
+			button.addEventListener('click', function () {
+				window.location.reload();
+			});
+			box.appendChild(button);
+			document.body.appendChild(box);
 		}, false);
 		GodotDisplayScreen.hidpi = !!p_hidpi;
 		switch (GodotConfig.canvas_resize_policy) {

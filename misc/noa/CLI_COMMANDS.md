@@ -10,7 +10,7 @@ The Go program `blazium-cli` is not used. What was useful is done in C++ inside 
 | `skill install`, `skill mcp-setup` (writes config for ~20 agent clients) | Not built. The setup is one entry: command `godot`, args `--headless --quiet --mcp-stdio-proxy`, env `BLAZIUM_MCP_TOKEN`. |
 | `doctor` | `mcp_effect_test.sh` checks that the MCP server works; no separate command. |
 | `install`, `editors`, `update`, `upgrade`, `starters`, `projects`, `open`, `run` (Hub) | Not needed: Godot-Noa has its own project manager and the package manager. |
-| `deploy` (Steam, itch) | Not built. Candidate for a package-manager tool entry (steamcmd, butler) if wanted. |
+| `deploy` (Steam, itch) | Steam: build scripts after export (`docs/godot-noa/STEAM_EXPORT.md`). itch.io: Build Profiles > itch.io runs butler after a confirmation (`docs/godot-noa/ITCH_EXPORT.md`); butler is an extension catalog tool entry. |
 
 ## Using the stdio bridge
 

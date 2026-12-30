@@ -368,6 +368,22 @@ func set_chain_value(id: String, field: String, value: float, merge_key := "") -
 	return _edit("Change chain", merge_key, func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_chain_value(doc, id, field, value))
 
 
+func set_chain_stiffness(id: String, stiffness: String) -> bool:
+	return _edit("Change chain", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_chain_stiffness(doc, id, stiffness))
+
+
+func add_chain_input(id: String, param: String, weight: float, kind: String) -> bool:
+	return _edit("Add chain input", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.add_chain_input(doc, id, param, weight, kind))
+
+
+func set_chain_input(id: String, param: String, weight: float, kind := "", merge_key := "") -> bool:
+	return _edit("Change chain input", merge_key, func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_chain_input(doc, id, param, weight, kind))
+
+
+func remove_chain_input(id: String, param: String) -> bool:
+	return _edit("Remove chain input", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.remove_chain_input(doc, id, param))
+
+
 func remove_chain(id: String) -> bool:
 	return _edit("Remove chain", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.remove_chain(doc, id))
 

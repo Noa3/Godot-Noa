@@ -467,8 +467,11 @@ nothing differs below that).
   particle moves at most a quarter of the chain per step (a jump of the input slides instead of tearing the rods). Tested: 30 and
   144 fps follow 60 fps within 0.08 of the full range over 10 s with wind and a moving root; irregular frame times give the motion of
   a steady run; frames of 5 s, 100 s, 0, negative, INF and NAN leave the chain sane; the rods keep their length under hard shaking.
-- Document edits (`add_chain`, `set_chain_value`, `remove_chain`, undo, cleanup when a slider is deleted) and validation. Not done: a
-  Studio panel for chains (the Physics tab shows springs only); chains are made by script or by hand in the file for now.
+- Document edits (`add_chain`, `set_chain_value`, `remove_chain`, undo, cleanup when a slider is deleted) and validation. Studio (0.24.0,
+  `editor/chains_panel.gd`): the **Chains** tab in the Rig step lists the chains, edits stiffness, length, drag, wind, intensity, reach, tilt,
+  the output scale and the inputs (each drag is one undo step; `set_chain_stiffness`, `add_chain_input`, `set_chain_input`,
+  `remove_chain_input` are the matching document edits), makes a chain that bends a curve or writes a slider, and *Try* swings its first
+  input. Refusals say why. `tests/run_chains_panel.gd`, 42 checks. The number of rods of an existing chain is not editable (add a new one).
 - `.iki`: an Iki angular-pendulum chain is imported as a chain (inputs from the rotation and horizontal key shapes of its anchor deformer,
   outputs in degrees as in Iki, frequency and drag from the first segment). The two solvers differ, so it is reported as approximated, and
   the direction of the output is not checked against Iki's own player. Saving a figure with chains as `.iki` reports them as not saved.

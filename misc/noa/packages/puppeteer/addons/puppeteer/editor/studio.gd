@@ -20,6 +20,7 @@ var document: PuppeteerDocument
 var view: PuppeteerStudioView
 var keys: PuppeteerKeyPanel
 var physics_panel: PuppeteerPhysicsPanel
+var chains_panel: PuppeteerChainsPanel
 var expression_panel: PuppeteerExpressionPanel
 var motion_panel: PuppeteerMotionPanel
 var notes_panel: PuppeteerNotesPanel
@@ -205,6 +206,7 @@ func _init() -> void:
 		if _tabs.get_current_tab_control() != motion_panel.get_parent():
 			motion_panel.stop_preview())
 	physics_panel = PuppeteerPhysicsPanel.new()
+	chains_panel = PuppeteerChainsPanel.new()
 	expression_panel = PuppeteerExpressionPanel.new()
 	motion_panel = PuppeteerMotionPanel.new()
 	notes_panel = PuppeteerNotesPanel.new()
@@ -228,7 +230,7 @@ func _init() -> void:
 	_rig_page = _make_rig_page()
 	_tabs.add_child(_rig_page)
 	_nav.add_step("layers", "Layers", "1. The parts of the figure: where they come from and which are shown", _icon("Image"), [["Layers", _layers_page]])
-	_nav.add_step("rig", "Rig", "2. Give the layers sliders: head turn, blink, mouth, key shapes, springs", _icon("Skeleton2D"), [["Start", _rig_page], ["Key shapes", keys], ["Physics", physics_panel.get_parent()]])
+	_nav.add_step("rig", "Rig", "2. Give the layers sliders: head turn, blink, mouth, key shapes, springs, hair chains", _icon("Skeleton2D"), [["Start", _rig_page], ["Key shapes", keys], ["Physics", physics_panel.get_parent()], ["Chains", chains_panel.get_parent()]])
 	_nav.add_step("motion", "Motion", "3. Faces (expressions) and motions that change sliders over time", _icon("Animation"), [["Faces", expression_panel.get_parent()], ["Motions", motion_panel.get_parent()]])
 	_nav.add_step("test", "Test", "4. See the figure alive: blink, breath, idle, eyes that follow the mouse, a spoken sample, and the sliders", _icon("Play"), [["Play", _params_page]])
 	_nav.add_side("Notes", "Notes pinned on a frame of the figure", _icon("Edit"), notes_panel.get_parent())
@@ -285,7 +287,7 @@ func _open_notes_text() -> String:
 
 
 func _timed_panels() -> Array[PuppeteerTimedPanel]:
-	return [physics_panel, expression_panel, motion_panel, notes_panel, helper_panel]
+	return [physics_panel, chains_panel, expression_panel, motion_panel, notes_panel, helper_panel]
 
 
 func _button(text: String, tip: String, callback: Callable, icon_name := "") -> Button:

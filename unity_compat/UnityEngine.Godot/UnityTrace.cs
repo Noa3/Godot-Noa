@@ -34,6 +34,8 @@ namespace UnityEngine
         internal static readonly bool Text = types.Contains("text");
         // GODOTN_UNITY_TRACE=scaler: the canvas scaler settings and what they made of every canvas (window size, factor, virtual size).
         internal static readonly bool Scaler = types.Contains("scaler");
+        // GODOTN_UNITY_TRACE=camerastack: every change of a camera stack list and what the bridge made of it (engine node, entries, why one was left out).
+        internal static readonly bool CameraStack = types.Contains("camerastack");
         internal static void TextSet(Component c, string value, string target)
         {
             Log($"text set at {PathOf(c)} [{target}] = \"{(value ?? "null").Replace("\n", "\\n")[..Math.Min(60, (value ?? "null").Replace("\n", "\\n").Length)]}\"");

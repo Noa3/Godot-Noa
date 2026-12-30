@@ -165,6 +165,24 @@ namespace UnityEngine.UIElements
                 node.VisibilityChanged += () => { if (node.Visible) RaiseReload(st); };
             }
             if (node.GetRootVisualElement() != null) call(this, visualTree, st.version);
+            else WaitForRoot(st);
+        }
+
+        // A script that registers before the tree exists is called as soon as it does (Unity calls it when the panel is loaded).
+        void WaitForRoot(ReloadState st)
+        {
+            var tree = Godot.Engine.GetMainLoop() as Godot.SceneTree;
+            if (tree == null) return;
+            int frames = 0;
+            Action tick = null;
+            tick = () =>
+            {
+                if (!Godot.GodotObject.IsInstanceValid(node) || ++frames > 1200) { tree.ProcessFrame -= tick; return; }
+                if (node.GetRootVisualElement() == null) return;
+                tree.ProcessFrame -= tick;
+                RaiseReload(st);
+            };
+            tree.ProcessFrame += tick;
         }
 
         void Remove(Delegate original) { Reload.callbacks.RemoveAll(c => c.original == original); }

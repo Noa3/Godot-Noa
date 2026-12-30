@@ -21,7 +21,7 @@ namespace UnityEngine
             if (tree?.CurrentScene == null) return;
             var sb = new StringBuilder();
             sb.AppendLine($"[unity probe t={Time.realtimeSinceStartup:0.0}s]");
-            if (setting.Contains("ui")) Ui(tree.CurrentScene, sb);
+            if (setting.Contains("ui")) Ui(tree.Root, sb);
             if (setting.Contains("big")) { BigControls(tree, sb); BigCanvasItems(tree, sb); }
             foreach (var part in setting.Split(','))
             {
@@ -29,8 +29,8 @@ namespace UnityEngine
                 else if (part.StartsWith("static=")) StaticValue(part.Substring(7), sb);
                 else if (part.StartsWith("sort=")) Sorting(tree.CurrentScene, part.Substring(5), sb);
             }
-            if (setting.Contains("tags")) Tags(tree.CurrentScene, sb);
-            if (setting.Contains("cameras")) Cameras(tree.CurrentScene, sb);
+            if (setting.Contains("tags")) Tags(tree.Root, sb);
+            if (setting.Contains("cameras")) Cameras(tree.Root, sb);
             Godot.GD.Print(sb.ToString());
         }
 

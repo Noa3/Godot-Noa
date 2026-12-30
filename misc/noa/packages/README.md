@@ -21,6 +21,7 @@ Packages for the GodotN package manager that do not ship with the editor. The de
 | `destruction_kit` | Things that break: cut a model into pieces once in the editor, bonds that tear on impact, pieces that fall off, limits for loose pieces |
 | `git_support` | Git in the editor: marks on changed files in the project window, a Git dock with commit, push, pull, branches, diffs and history; GitHub, GitLab, GitGud, Codeberg, Gitea, Bitbucket and others through the installed git |
 | `soft_body_kit` | Soft tissue for figures and objects: jiggle bones, soft regions on the mesh (painted in the editor, tissue types), free soft bodies (jelly, cushions, tyres), collision bodies, quality levels, sleeping and budget |
+| `astronomy_kit` | The real sky for any place and time, driving the sky you already have: sun position (turns the sun light), 8404 catalogue stars (fills the night sky of the sky material), the moon with true phase and tilt, the five bright planets, sunrise and twilight times; ephemeris in GDScript checked against published examples |
 
 ## Structure of a package
 

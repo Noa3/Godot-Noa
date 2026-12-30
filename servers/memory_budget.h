@@ -72,6 +72,8 @@ public:
 		bool unload_idle = false;
 		uint32_t idle_seconds = 30;
 		bool allow_quality_loss = false;
+		// Take the VRAM budget from the driver while `vram_mb` is 0 (needs Vulkan; VK_EXT_memory_budget).
+		bool vram_from_driver = false;
 	};
 
 	class Consumer {
@@ -108,6 +110,11 @@ public:
 
 	static void register_settings();
 	static Settings load_settings();
+
+	// The share of the driver's budget (what the OS lets this process use of the largest device-local heap) that is used as
+	// the VRAM budget. The rest stays free for what is not tracked here (swapchain, render targets, driver internals).
+	// Returns 0 when the driver reports nothing.
+	static uint64_t get_vram_budget_from_driver(uint64_t p_driver_budget_bytes);
 
 	static void register_consumer(Consumer *p_consumer);
 	static void unregister_consumer(Consumer *p_consumer);

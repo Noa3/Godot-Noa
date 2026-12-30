@@ -150,8 +150,9 @@ void DynamicResolution::_update() {
 		}
 	}
 
+	// Set every frame: RenderQuality (BBLight GI budget) shares this switch and turns it off when its budget stops.
+	RenderingServer::get_singleton()->viewport_set_measure_render_time(rid, true);
 	if (!measuring) {
-		RenderingServer::get_singleton()->viewport_set_measure_render_time(rid, true);
 		measuring = true;
 		return; // The first measurement arrives with the next frames.
 	}

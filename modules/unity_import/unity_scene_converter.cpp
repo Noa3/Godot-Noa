@@ -1457,15 +1457,22 @@ String UnitySceneConverter::_explain_missing(int64_t p_id, int p_level) const {
 		return "chain too deep";
 	}
 	const String file = path.get_file();
+	const String hex = "0x" + String::num_int64(p_id, 16);
 	const UnityYAML::Document *d = _doc(p_id);
 	if (!d) {
-		String out;
+		int objects = 0;
+		for (const UnityYAML::Document &doc : docs) {
+			objects += doc.class_id == CLASS_GAMEOBJECT ? 1 : 0;
+		}
+		String out = "id " + hex + " is no document of " + file + " (" + itos(docs.size()) + " documents, " + itos(objects) + " objects, " + itos(instances.size()) + " nested instances)";
 		for (const KeyValue<int64_t, UnitySceneConverter *> &kv : instances) {
 			if (kv.value && kv.value != this) {
-				out += (out.is_empty() ? "" : ", ") + kv.value->_explain_missing(p_id, p_level + 1);
+				out += "; in " + kv.value->path.get_file() + " (instance 0x" + String::num_int64(kv.key, 16) + ") as plain id: " + kv.value->_explain_missing(p_id, p_level + 1);
+				const int64_t mixed = p_id ^ kv.key;
+				out += "; xor instance id: " + kv.value->_explain_missing(mixed, p_level + 1);
 			}
 		}
-		return out.is_empty() ? "no document " + itos(p_id) + " in " + file + " and no nested instance has it" : out;
+		return out;
 	}
 	if (!d->stripped) {
 		return "document of class " + itos(d->class_id) + " in " + file + " but no node was built for it";
@@ -1476,7 +1483,7 @@ String UnitySceneConverter::_explain_missing(int64_t p_id, int p_level) const {
 	if (!conv || !*conv) {
 		return "placeholder in " + file + " points at an instance without a converter";
 	}
-	return (*conv)->_explain_missing(src, p_level + 1);
+	return "placeholder in " + file + " -> " + (*conv)->_explain_missing(src, p_level + 1);
 }
 
 bool UnitySceneConverter::_find_object(int64_t p_id, Node3D *&r_node, String &r_type, int64_t &r_component_id) const {

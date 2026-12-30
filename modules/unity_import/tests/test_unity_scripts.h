@@ -894,7 +894,7 @@ TEST_CASE("[SceneTree][UnityScripts] An added component whose object is missing 
 	UnityImportReport::end_file();
 	REQUIRE(root != nullptr);
 	const String md = UnityImportReport::build_markdown(false);
-	CHECK(md.contains("added component not built (its object was not found in the instance; no document 777 in Holder.prefab"));
+	CHECK(md.contains("id 0x309 is no document of Holder.prefab"));
 	memdelete(root);
 	UnityProject::test_paths.clear();
 	UnityImportReport::reset_for_tests();

@@ -239,11 +239,14 @@ TEST_CASE("[SceneTree][Unity2D] Negative sorting layer ids match the TagManager'
 					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
 					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_SortingLayerID: -1655687439\n  m_SortingOrder: -1\n" +
 					go_doc(20, "Actor", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
-					transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 31}") +
+					transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 31}\n  - {fileID: 41}") +
 					"--- !u!210 &22\nSortingGroup:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_SortingLayerID: -1655687439\n  m_SortingOrder: 2\n" +
 					go_doc(30, "Body", "  - component: {fileID: 31}\n  - component: {fileID: 32}\n") +
 					transform_doc(31, 30, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 21, "[]") +
-					"--- !u!212 &32\nSpriteRenderer:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_SortingLayerID: 5\n  m_SortingOrder: 9\n");
+					"--- !u!212 &32\nSpriteRenderer:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_SortingLayerID: 5\n  m_SortingOrder: 9\n" +
+					go_doc(40, "Shadow", "  - component: {fileID: 41}\n  - component: {fileID: 42}\n") +
+					transform_doc(41, 40, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 21, "[]") +
+					"--- !u!212 &42\nSpriteRenderer:\n  m_GameObject: {fileID: 40}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_SortingLayerID: 5\n  m_SortingOrder: 3\n");
 	Vector<String> warnings;
 	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Sorting.unity", warnings);
 	REQUIRE(root != nullptr);
@@ -263,7 +266,13 @@ TEST_CASE("[SceneTree][Unity2D] Negative sorting layer ids match the TagManager'
 	CHECK(String(actor->get("sorting_layer")) == "Foreground");
 	CHECK(int(actor->get("order_in_layer")) == 2);
 	CHECK(String(body_sprite->get("sorting_layer")) == "");
-	CHECK(int(body_sprite->get("z_index")) == 9);
+	// Members sort by layer then order: the shadow (order 3) is rank 0, the body (order 9) rank 1.
+	CHECK(int(body_sprite->get("z_index")) == 1);
+	Node *shadow = root->find_child("Shadow", true, false);
+	REQUIRE(shadow != nullptr);
+	Node *shadow_sprite = shadow->find_child("Sprite", false, false);
+	REQUIRE(shadow_sprite != nullptr);
+	CHECK(int(shadow_sprite->get("z_index")) == 0);
 	CHECK(bool(body_sprite->get("z_as_relative")));
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();

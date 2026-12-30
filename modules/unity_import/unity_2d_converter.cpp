@@ -295,10 +295,11 @@ struct Ctx {
 	int point_lights = 0;
 	bool has_camera = false;
 	bool linear_color_space = false;
-	// A Sorting Group on an ancestor: its sprites are drawn as one unit on the group's layer and order, their own values are ignored.
+	// A Sorting Group on an ancestor: its members sort among themselves by layer, then order (dense ranks, used as relative Z);
+	// against the outside the group is one unit on its own layer and order.
 	bool group_active = false;
-	int64_t group_layer = 0;
-	int group_order = 0;
+	HashMap<int64_t, int> group_ranks;
+	HashMap<int64_t, int> layer_index; // Sorting layer id to its place in the layer list, back to front.
 	HashMap<int64_t, Node2D *> bodies; // Rigidbody2D component file id to the body node.
 	struct PendingJoint {
 		UnityPhysicsConverter::Joint2DInfo info;
@@ -332,16 +333,45 @@ UnityYAML::Document _doc_from(const Dictionary &p_stash) {
 	return d;
 }
 
+int64_t _sort_key(const Ctx &p_ctx, int64_t p_layer_id, int p_order) {
+	const int *index = p_ctx.layer_index.getptr(p_layer_id & 0xFFFFFFFFLL);
+	return int64_t(index ? *index : 0) * 1000000 + CLAMP(p_order, -499999, 499999);
+}
+
+// The keys of everything that sorts inside a group: the renderers below the node, and nested groups as one member each.
+void _collect_group_keys(const Ctx &p_ctx, const Node *p_node, Vector<int64_t> &r_keys, bool p_is_root) {
+	if (p_node->has_meta(STASH_META)) {
+		Array list = p_node->get_meta(STASH_META);
+		for (int i = 0; i < list.size(); i++) {
+			const Dictionary entry = list[i];
+			const String type = entry.get("type_name", "");
+			const Dictionary data = entry.get("data", Dictionary());
+			if (type == "SortingGroup" && !p_is_root) {
+				r_keys.push_back(_sort_key(p_ctx, UnityYAML::to_int(data.get("m_SortingLayerID", 0)), (int)UnityYAML::to_int(data.get("m_SortingOrder", 0))));
+				return;
+			}
+			if (type == "SpriteRenderer" || type == "TilemapRenderer") {
+				r_keys.push_back(_sort_key(p_ctx, UnityYAML::to_int(data.get("m_SortingLayerID", 0)), (int)UnityYAML::to_int(data.get("m_SortingOrder", 0))));
+			}
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_collect_group_keys(p_ctx, p_node->get_child(i), r_keys, false);
+	}
+}
+
 void _apply_sorting(Ctx &p_ctx, CanvasItem *p_item, const Dictionary &p_renderer) {
 	const int order = (int)UnityYAML::to_int(p_renderer.get("m_SortingOrder", 0));
-	if (p_ctx.group_active) {
-		// Below a Sorting Group the members only sort among themselves (the group node carries layer and order against the
-		// outside): their order becomes a Z index relative to the group.
-		p_item->set_z_index(CLAMP(order, -511, 511));
-		return;
-	}
 	// Scene files store the ID as a signed 32 bit number, the TagManager lists the same value as unsigned.
 	const int64_t id = UnityYAML::to_int(p_renderer.get("m_SortingLayerID", 0)) & 0xFFFFFFFFLL;
+	if (p_ctx.group_active) {
+		// Below a Sorting Group the members only sort among themselves (the group node carries layer and order against the
+		// outside): the rank of their layer and order becomes a Z index relative to the group.
+		if (const int *rank = p_ctx.group_ranks.getptr(_sort_key(p_ctx, id, order))) {
+			p_item->set_z_index(*rank);
+		}
+		return;
+	}
 	const String *name = p_ctx.layers.getptr(id);
 	if (name) {
 		p_item->set_sorting_layer(StringName(*name));
@@ -1037,22 +1067,29 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 	struct GroupScope {
 		Ctx &ctx;
 		bool saved_active;
-		int64_t saved_layer;
-		int saved_order;
-		GroupScope(Ctx &p_ctx, const UnityYAML::Document *p_group) :
-				ctx(p_ctx), saved_active(p_ctx.group_active), saved_layer(p_ctx.group_layer), saved_order(p_ctx.group_order) {
+		HashMap<int64_t, int> saved_ranks;
+		GroupScope(Ctx &p_ctx, const UnityYAML::Document *p_group, const Node *p_node) :
+				ctx(p_ctx), saved_active(p_ctx.group_active), saved_ranks(p_ctx.group_ranks) {
 			if (p_group) {
+				Vector<int64_t> keys;
+				_collect_group_keys(ctx, p_node, keys, true);
+				keys.sort();
 				ctx.group_active = true;
-				ctx.group_layer = UnityYAML::to_int(p_group->data.get("m_SortingLayerID", 0)) & 0xFFFFFFFFLL;
-				ctx.group_order = (int)UnityYAML::to_int(p_group->data.get("m_SortingOrder", 0));
+				ctx.group_ranks.clear();
+				int rank = 0;
+				for (int i = 0; i < keys.size(); i++) {
+					if (i > 0 && keys[i] == keys[i - 1]) {
+						continue;
+					}
+					ctx.group_ranks[keys[i]] = rank++;
+				}
 			}
 		}
 		~GroupScope() {
 			ctx.group_active = saved_active;
-			ctx.group_layer = saved_layer;
-			ctx.group_order = saved_order;
+			ctx.group_ranks = saved_ranks;
 		}
-	} group_scope(p_ctx, sorting_group);
+	} group_scope(p_ctx, sorting_group, p_node);
 	if (grid) {
 		Vector3 cs = UnityYAML::to_vector3(grid->data.get("m_CellSize", Variant()), Vector3(1, 1, 1));
 		p_grid_cell = Vector2(cs.x, cs.y);
@@ -1123,7 +1160,10 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 		const int group_order = (int)UnityYAML::to_int(sorting_group->data.get("m_SortingOrder", 0));
 		const String *group_name = p_ctx.layers.getptr(UnityYAML::to_int(sorting_group->data.get("m_SortingLayerID", 0)) & 0xFFFFFFFFLL);
 		if (group_scope.saved_active) {
-			go->set_z_index(CLAMP(group_order, -511, 511)); // A group inside a group sorts among the members of the outer one.
+			// A group inside a group sorts among the members of the outer one.
+			if (const int *rank = group_scope.saved_ranks.getptr(_sort_key(p_ctx, UnityYAML::to_int(sorting_group->data.get("m_SortingLayerID", 0)), group_order))) {
+				go->set_z_index(*rank);
+			}
 		} else if (group_name) {
 			go->set_sorting_layer(StringName(*group_name));
 			go->set_order_in_layer(CLAMP(group_order, -511, 511));
@@ -1247,8 +1287,14 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 	ctx.host = p_host;
 	ctx.physics = &physics;
 	if (!test_sorting_layers.is_empty()) {
+		Vector<int64_t> ids;
 		for (const KeyValue<int64_t, String> &kv : test_sorting_layers) {
 			ctx.layers[kv.key & 0xFFFFFFFFLL] = kv.value;
+			ids.push_back(kv.key & 0xFFFFFFFFLL);
+		}
+		ids.sort();
+		for (int i = 0; i < ids.size(); i++) {
+			ctx.layer_index[ids[i]] = i;
 		}
 	} else {
 		Vector<UnityYAML::Document> docs;
@@ -1258,7 +1304,10 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 				for (int i = 0; i < list.size(); i++) {
 					if (list[i].get_type() == Variant::DICTIONARY) {
 						Dictionary l = list[i];
-						ctx.layers[UnityYAML::to_int(l.get("uniqueID", 0)) & 0xFFFFFFFFLL] = l.get("name", "");
+						const int64_t unique_id = UnityYAML::to_int(l.get("uniqueID", 0)) & 0xFFFFFFFFLL;
+						const int place = ctx.layer_index.size();
+						ctx.layer_index[unique_id] = place;
+						ctx.layers[unique_id] = l.get("name", "");
 					}
 				}
 			}

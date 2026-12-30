@@ -2463,9 +2463,11 @@ void postinitialize_handler(Object *p_object) {
 void ObjectDB::debug_objects(DebugFunc p_func, void *p_user_data) {
 	spin_lock.lock();
 
-	for (uint32_t i = 0, count = slot_count; i < slot_max && count != 0; i++) {
-		if (object_slots[i].validator) {
-			p_func(object_slots[i].object, p_user_data);
+	const uint32_t max = slot_max.load(std::memory_order_relaxed);
+	for (uint32_t i = 0, count = slot_count.load(std::memory_order_relaxed); i < max && count != 0; i++) {
+		const ObjectSlot &object_slot = _get_slot(i);
+		if (object_slot.get_validator()) {
+			p_func(object_slot.object.load(std::memory_order_relaxed), p_user_data);
 			count--;
 		}
 	}
@@ -2519,43 +2521,51 @@ void Object::get_argument_options(const StringName &p_function, int p_idx, List<
 #endif
 
 SpinLock ObjectDB::spin_lock;
-uint32_t ObjectDB::slot_count = 0;
-uint32_t ObjectDB::slot_max = 0;
-ObjectDB::ObjectSlot *ObjectDB::object_slots = nullptr;
+std::atomic<uint32_t> ObjectDB::slot_count{ 0 };
+std::atomic<uint32_t> ObjectDB::slot_max{ 0 };
+std::atomic<ObjectDB::ObjectSlot *> ObjectDB::slot_chunks[1 << (OBJECTDB_SLOT_MAX_COUNT_BITS - ObjectDB::SLOT_CHUNK_BITS)];
 uint64_t ObjectDB::validator_counter = 0;
 
 int ObjectDB::get_object_count() {
-	return slot_count;
+	return slot_count.load(std::memory_order_relaxed);
 }
 
 ObjectID ObjectDB::add_instance(Object *p_object) {
 	spin_lock.lock();
-	if (unlikely(slot_count == slot_max)) {
-		CRASH_COND(slot_count == (1 << OBJECTDB_SLOT_MAX_COUNT_BITS));
+	uint32_t count = slot_count.load(std::memory_order_relaxed);
+	if (unlikely(count == slot_max.load(std::memory_order_relaxed))) {
+		CRASH_COND(count == (1 << OBJECTDB_SLOT_MAX_COUNT_BITS));
 
-		uint32_t new_slot_max = slot_max > 0 ? slot_max * 2 : 1;
-		object_slots = (ObjectSlot *)memrealloc(object_slots, sizeof(ObjectSlot) * new_slot_max);
-		for (uint32_t i = slot_max; i < new_slot_max; i++) {
-			object_slots[i].object = nullptr;
-			object_slots[i].is_ref_counted = false;
-			object_slots[i].next_free = i;
-			object_slots[i].validator = 0;
+		// A new chunk. Its slots are free and each one is its own next free slot. Readers get to it through
+		// slot_chunks (published below, before slot_max says it exists).
+		const uint32_t first = slot_max.load(std::memory_order_relaxed);
+		// A chunk that cleanup() left behind (the ObjectDB was set up again in the same process) is reused.
+		ObjectSlot *chunk = slot_chunks[first >> SLOT_CHUNK_BITS].load(std::memory_order_relaxed);
+		if (!chunk) {
+			chunk = (ObjectSlot *)memalloc(sizeof(ObjectSlot) * SLOT_CHUNK_SIZE);
 		}
-		slot_max = new_slot_max;
+		for (uint32_t i = 0; i < SLOT_CHUNK_SIZE; i++) {
+			new (&chunk[i]) ObjectSlot();
+			chunk[i].object.store(nullptr, std::memory_order_relaxed);
+			chunk[i].meta.store(uint64_t(first + i) << OBJECTDB_VALIDATOR_BITS, std::memory_order_relaxed);
+		}
+		slot_chunks[first >> SLOT_CHUNK_BITS].store(chunk, std::memory_order_release);
+		slot_max.store(first + SLOT_CHUNK_SIZE, std::memory_order_release);
 	}
 
-	uint32_t slot = object_slots[slot_count].next_free;
-	if (object_slots[slot].object != nullptr) {
+	uint32_t slot = _get_slot(count).get_next_free();
+	ObjectSlot &object_slot = _get_slot(slot);
+	if (object_slot.object.load(std::memory_order_relaxed) != nullptr) {
 		spin_lock.unlock();
-		ERR_FAIL_COND_V(object_slots[slot].object != nullptr, ObjectID());
+		ERR_FAIL_COND_V(object_slot.object.load(std::memory_order_relaxed) != nullptr, ObjectID());
 	}
-	object_slots[slot].object = p_object;
-	object_slots[slot].is_ref_counted = p_object->is_ref_counted();
+	// The object goes first, the validator (which makes the slot valid for readers) last.
+	object_slot.object.store(p_object, std::memory_order_release);
 	validator_counter = (validator_counter + 1) & OBJECTDB_VALIDATOR_MASK;
 	if (unlikely(validator_counter == 0)) {
 		validator_counter = 1;
 	}
-	object_slots[slot].validator = validator_counter;
+	object_slot.set_validator_and_ref(validator_counter, p_object->is_ref_counted());
 
 	uint64_t id = validator_counter;
 	id <<= OBJECTDB_SLOT_MAX_COUNT_BITS;
@@ -2565,7 +2575,7 @@ ObjectID ObjectDB::add_instance(Object *p_object) {
 		id |= OBJECTDB_REFERENCE_BIT;
 	}
 
-	slot_count++;
+	slot_count.store(count + 1, std::memory_order_relaxed);
 
 	spin_lock.unlock();
 
@@ -2578,29 +2588,38 @@ void ObjectDB::remove_instance(Object *p_object) {
 
 	spin_lock.lock();
 
+	uint32_t count = slot_count.load(std::memory_order_relaxed);
+	if (unlikely(count == 0 || slot >= slot_max.load(std::memory_order_relaxed))) {
+		// An object freed after cleanup(): its slot is gone already.
+		spin_lock.unlock();
+		return;
+	}
+
+	ObjectSlot &object_slot = _get_slot(slot);
+
 #ifdef DEBUG_ENABLED
 
-	if (object_slots[slot].object != p_object) {
+	if (object_slot.object.load(std::memory_order_relaxed) != p_object) {
 		spin_lock.unlock();
-		ERR_FAIL_COND(object_slots[slot].object != p_object);
+		ERR_FAIL_COND(object_slot.object.load(std::memory_order_relaxed) != p_object);
 	}
 	{
 		uint64_t validator = (t >> OBJECTDB_SLOT_MAX_COUNT_BITS) & OBJECTDB_VALIDATOR_MASK;
-		if (object_slots[slot].validator != validator) {
+		if (object_slot.get_validator() != validator) {
 			spin_lock.unlock();
-			ERR_FAIL_COND(object_slots[slot].validator != validator);
+			ERR_FAIL_COND(object_slot.get_validator() != validator);
 		}
 	}
 
 #endif
 	//decrease slot count
-	slot_count--;
+	count--;
+	slot_count.store(count, std::memory_order_relaxed);
 	//set the free slot properly
-	object_slots[slot_count].next_free = slot;
-	//invalidate, so checks against it fail
-	object_slots[slot].validator = 0;
-	object_slots[slot].is_ref_counted = false;
-	object_slots[slot].object = nullptr;
+	_get_slot(count).set_next_free(slot);
+	//invalidate, so checks against it fail. The validator first, so a reader that still sees the object fails its re-check.
+	object_slot.set_validator_and_ref(0, false);
+	object_slot.object.store(nullptr, std::memory_order_release);
 
 	spin_lock.unlock();
 }
@@ -2612,8 +2631,9 @@ void ObjectDB::setup() {
 void ObjectDB::cleanup() {
 	spin_lock.lock();
 
-	if (slot_count > 0) {
-		WARN_PRINT(vformat("%d ObjectDB %s leaked at exit (run with `--verbose` for details).", slot_count, slot_count == 1 ? "instance was" : "instances were"));
+	const uint32_t leaked = slot_count.load(std::memory_order_relaxed);
+	if (leaked > 0) {
+		WARN_PRINT(vformat("%d ObjectDB %s leaked at exit (run with `--verbose` for details).", leaked, leaked == 1 ? "instance was" : "instances were"));
 		if (OS::get_singleton()->is_stdout_verbose()) {
 			// Ensure calling the native classes because if a leaked instance has a script
 			// that overrides any of those methods, it'd not be OK to call them at this point,
@@ -2622,9 +2642,11 @@ void ObjectDB::cleanup() {
 			const MethodBind *resource_get_path = ClassDB::get_method("Resource", "get_path");
 			Callable::CallError call_error;
 
-			for (uint32_t i = 0, count = slot_count; i < slot_max && count != 0; i++) {
-				if (object_slots[i].validator) {
-					Object *obj = object_slots[i].object;
+			const uint32_t max = slot_max.load(std::memory_order_relaxed);
+			for (uint32_t i = 0, count = leaked; i < max && count != 0; i++) {
+				const ObjectSlot &object_slot = _get_slot(i);
+				if (object_slot.get_validator()) {
+					Object *obj = object_slot.object.load(std::memory_order_relaxed);
 
 					String extra_info;
 					if (obj->is_class("Node")) {
@@ -2637,7 +2659,7 @@ void ObjectDB::cleanup() {
 						extra_info = " - Reference count: " + itos((static_cast<RefCounted *>(obj))->get_reference_count());
 					}
 
-					uint64_t id = uint64_t(i) | (uint64_t(object_slots[i].validator) << OBJECTDB_SLOT_MAX_COUNT_BITS) | (object_slots[i].is_ref_counted ? OBJECTDB_REFERENCE_BIT : 0);
+					uint64_t id = uint64_t(i) | (object_slot.get_validator() << OBJECTDB_SLOT_MAX_COUNT_BITS) | (object_slot.is_ref_counted() ? OBJECTDB_REFERENCE_BIT : 0);
 					DEV_ASSERT(id == (uint64_t)obj->get_instance_id()); // We could just use the id from the object, but this check may help catching memory corruption catastrophes.
 					print_line("Leaked instance: " + String(obj->get_class()) + ":" + uitos(id) + extra_info);
 
@@ -2648,11 +2670,10 @@ void ObjectDB::cleanup() {
 		}
 	}
 
-	if (object_slots) {
-		memfree(object_slots);
-		object_slots = nullptr;
-	}
-	slot_count = 0;
-	slot_max = 0;
+	// The chunks of slots are not freed: a lookup on another thread reads them without the lock and must never
+	// see freed memory. With slot_max at 0 every lookup fails from here on, like it did when the table was freed.
+	// (A few kilobytes per chunk, reachable through slot_chunks until the process ends.)
+	slot_count.store(0, std::memory_order_relaxed);
+	slot_max.store(0, std::memory_order_release);
 	spin_lock.unlock();
 }

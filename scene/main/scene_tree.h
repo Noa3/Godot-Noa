@@ -106,10 +106,16 @@ private:
 		Vector<Node *> physics_nodes;
 		bool node_order_dirty = true;
 		bool physics_node_order_dirty = true;
+		uint32_t sorted_count = 0; // Length of the sorted prefix of `nodes`.
+		uint32_t physics_sorted_count = 0; // Same for `physics_nodes`.
 		bool removed = false;
 		Node *owner = nullptr;
 		uint64_t last_pass = 0;
 	};
+
+	static bool _erase_from_process_list(Vector<Node *> &r_nodes, uint32_t &r_sorted_count, Node *p_node);
+	template <typename Comparator>
+	static void _sort_process_list(Vector<Node *> &r_nodes, uint32_t &r_sorted_count);
 
 	struct ProcessGroupSort {
 		_FORCE_INLINE_ bool operator()(const ProcessGroup *p_left, const ProcessGroup *p_right) const;

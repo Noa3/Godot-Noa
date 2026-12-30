@@ -286,7 +286,9 @@ void ThemeModern::populate_shared_styles(const Ref<EditorTheme> &p_theme, Editor
 			p_config.widget_margin = Vector2(EDSCALE_RND(p_config.increased_margin + 2), EDSCALE_RND(p_config.increased_margin + 1));
 
 			p_config.button_style = p_config.base_style->duplicate();
-			p_config.button_style->set_content_margin_individual(EDSCALE_RND(p_config.base_margin * 2), EDSCALE_RND(p_config.base_margin * 1.5), EDSCALE_RND(p_config.base_margin * 2), EDSCALE_RND(p_config.base_margin * 1.5));
+			// Godot-Noa: in the Unity style buttons are lower.
+			const float button_v_margin = p_config.style == "Unity" ? 0.9f : 1.5f;
+			p_config.button_style->set_content_margin_individual(EDSCALE_RND(p_config.base_margin * 2), EDSCALE_RND(p_config.base_margin * button_v_margin), EDSCALE_RND(p_config.base_margin * 2), EDSCALE_RND(p_config.base_margin * button_v_margin));
 			p_config.button_style->set_bg_color(p_config.button_normal_color);
 			p_config.button_style->set_border_width_all(EDSCALE_RND(1));
 			p_config.button_style->set_shadow_color(p_config.dark_theme ? Color(0, 0, 0, 0.005) : Color(1, 1, 1, 0.005));

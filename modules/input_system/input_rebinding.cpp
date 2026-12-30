@@ -30,6 +30,7 @@
 
 #include "input_rebinding.h"
 
+#include "input_manager.h"
 #include "input_player.h"
 
 #include "core/object/class_db.h"
@@ -214,6 +215,8 @@ void InputRebindOperation::start() {
 	running = true;
 	// The list holds no reference: whoever started the operation keeps it alive, as long as it wants the answer.
 	operations.push_back(this);
+	// The host node hands the events to the operation.
+	InputManager::request_activation();
 }
 
 void InputRebindOperation::cancel() {

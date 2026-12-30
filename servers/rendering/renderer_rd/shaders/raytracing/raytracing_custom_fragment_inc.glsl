@@ -27,7 +27,36 @@ GeometryData rt_geom = geometries[rt_geometry_idx];
 #ifdef RT_USES_INSTANCE_CUSTOM
 instance_custom = fetch_instance_custom(rt_geom, uint(gl_PrimitiveID));
 #endif
+#if defined(CUSTOM0_USED) || defined(CUSTOM1_USED) || defined(CUSTOM2_USED) || defined(CUSTOM3_USED)
+{
+	uint rt_ci0, rt_ci1, rt_ci2;
+	get_triangle_indices(rt_geom, rt_ci0, rt_ci1, rt_ci2);
+	vec3 rt_cbary = vec3(1.0 - attribs.x - attribs.y, attribs.x, attribs.y);
+#ifdef CUSTOM0_USED
+	custom0_attrib = fetch_custom(rt_geom, 0u, rt_ci0, rt_ci1, rt_ci2, rt_cbary);
+#endif
+#ifdef CUSTOM1_USED
+	custom1_attrib = fetch_custom(rt_geom, 1u, rt_ci0, rt_ci1, rt_ci2, rt_cbary);
+#endif
+#ifdef CUSTOM2_USED
+	custom2_attrib = fetch_custom(rt_geom, 2u, rt_ci0, rt_ci1, rt_ci2, rt_cbary);
+#endif
+#ifdef CUSTOM3_USED
+	custom3_attrib = fetch_custom(rt_geom, 3u, rt_ci0, rt_ci1, rt_ci2, rt_cbary);
+#endif
+}
+#endif
 read_model_matrix = mat4(gl_ObjectToWorldEXT);
+mat4 rt_world_to_object = mat4(gl_WorldToObjectEXT);
+#ifdef RT_USES_MODEL_MATRIX
+// Merged MultiMesh: the hit instance is the node and the placement is baked into the vertices. In vertex(), make
+// MODEL_MATRIX the per-instance matrix like the rasterizer and express VERTEX and the normals in the mesh's own space.
+{
+	mat4 rt_instance_matrix = fetch_instance_transform(rt_geom, uint(gl_PrimitiveID));
+	read_model_matrix = read_model_matrix * rt_instance_matrix;
+	rt_world_to_object = inverse(rt_instance_matrix) * rt_world_to_object;
+}
+#endif
 // Matches the rasterizer's uniform-scale case; instance scale flags that would
 // select the inverse-transpose form are not available to hit shaders.
 model_normal_matrix = mat3(read_model_matrix);
@@ -41,7 +70,6 @@ inv_projection_matrix = scene_data_block.data.inv_projection_matrix;
 read_viewport_size = scene_data_block.data.viewport_size;
 global_time = scene_data_block.data.time;
 
-mat4 rt_world_to_object = mat4(gl_WorldToObjectEXT);
 
 vertex = (rt_world_to_object * vec4(rt_hit_pos, 1.0)).xyz;
 normal = mat3(rt_world_to_object) * rt_normal;
@@ -78,6 +106,11 @@ if (rt_captured) {
 	rt_modelview_matrix = rt_default_modelview_matrix;
 	rt_modelview_normal_matrix = mat3(rt_modelview_matrix);
 }
+
+#ifdef RT_USES_MODEL_MATRIX
+// Like the rasterizer, only vertex() sees the per-instance matrix; fragment() reads the node matrix.
+read_model_matrix = mat4(gl_ObjectToWorldEXT);
+#endif
 
 // Post-vertex transform: object-space -> view-space (mirrors rasterizer post-vertex,
 // honoring MODELVIEW_MATRIX overrides from the vertex code).

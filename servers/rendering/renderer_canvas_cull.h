@@ -164,15 +164,18 @@ public:
 		float parent_scale;
 
 		int find_item(Item *p_item) {
-			// Both ends at once: scene teardown removes the last (or first) child first.
-			const int count = child_items.size();
-			for (int lo = 0, hi = count - 1; lo <= hi; lo++, hi--) {
-				if (child_items[hi].item == p_item) {
-					return hi;
-				}
+			// Search from both ends: items usually leave in the order they were added, or in reverse.
+			int lo = 0;
+			int hi = child_items.size();
+			while (lo < hi) {
 				if (child_items[lo].item == p_item) {
 					return lo;
 				}
+				hi--;
+				if (child_items[hi].item == p_item) {
+					return hi;
+				}
+				lo++;
 			}
 			return -1;
 		}

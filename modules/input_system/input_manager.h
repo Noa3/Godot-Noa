@@ -37,6 +37,7 @@
 #include "core/object/object.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/safe_refcount.h"
 #include "core/variant/dictionary.h"
 #include "scene/main/node.h"
 
@@ -82,11 +83,19 @@ private:
 	Array axes_source;
 	bool loaded = false;
 
+	// Lazy start. Until the first call of the API (or the first enabled action set, rebind operation or project
+	// actions asset) nothing runs per frame and no host node exists, see _activate().
+	mutable SafeFlag active;
+
 	// Frame bookkeeping. `frame` starts at 1 so that "never happened" (0) never matches.
 	uint64_t frame = 1;
 	uint64_t updated_frame = 0;
 	double frame_dt = 1.0 / 60.0;
 	uint64_t last_tick_usec = 0;
+
+	// The connected gamepads, asked once per frame and not once per button or axis.
+	mutable Vector<int> pads_cache;
+	mutable uint64_t pads_frame = 0;
 
 	HashMap<uint64_t, uint64_t> pressed_at;
 	HashMap<uint64_t, uint64_t> released_at;
@@ -106,6 +115,7 @@ private:
 	static Axis _axis_from_dictionary(const Dictionary &p_dict);
 
 	void _update_axes();
+	const Vector<int> &_connected_pads() const;
 	bool _is_held(const InputButtonRef &p_ref) const;
 	bool _pressed_this_frame(const InputButtonRef &p_ref) const;
 	bool _released_this_frame(const InputButtonRef &p_ref) const;
@@ -130,6 +140,8 @@ public:
 
 	static void register_settings();
 	static void install_runtime_hook();
+	// Starts the per-frame work of the singleton, if there is one. Called by everything that needs the host node.
+	static void request_activation();
 	static Array get_default_axes();
 
 	// Axes.
@@ -161,14 +173,29 @@ public:
 	Vector2 get_mouse_delta();
 	Vector2 get_mouse_scroll_delta();
 	// The first finger on a touch screen.
-	bool is_touch_pressed() const { return touch_pressed; }
-	Vector2 get_touch_position() const { return touch_position; }
-	Vector2 get_touch_delta() const { return touch_delta; }
+	bool is_touch_pressed() const {
+		_activate();
+		return touch_pressed;
+	}
+	Vector2 get_touch_position() const {
+		_activate();
+		return touch_position;
+	}
+	Vector2 get_touch_delta() const {
+		_activate();
+		return touch_delta;
+	}
 	PackedStringArray get_joystick_names() const;
 
 	// The action asset named in the project setting input_actions/project_actions, enabled while the game runs. Null if none.
 	Ref<InputActionSet> get_project_actions();
 	void _enable_project_actions();
+
+	// The first call makes the runtime hook create the host node and step the axes every frame (from the end of the
+	// current frame on). Events and edges (`get_*_down`/`get_*_up`, mouse and scroll deltas) are only recorded from
+	// then on, so on the very first frame of use they report nothing; held state and axis values are polled and correct.
+	void _activate() const { active.set(); }
+	bool _is_active() const { return active.is_set(); }
 
 	// Called by the runtime hook, or directly by tests.
 	void _on_input_event(const Ref<InputEvent> &p_event);

@@ -47,12 +47,27 @@ void NinePatchRect::_notification(int p_what) {
 			texture->get_rect_region(rect, src_rect, rect, src_rect);
 
 			RID ci = get_canvas_item();
-			RS::get_singleton()->canvas_item_add_nine_patch(ci, rect, src_rect, texture->get_scaled_rid(), Vector2(margin[SIDE_LEFT], margin[SIDE_TOP]), Vector2(margin[SIDE_RIGHT], margin[SIDE_BOTTOM]), RSE::NinePatchAxisMode(axis_h), RSE::NinePatchAxisMode(axis_v), draw_center);
+			Vector2 top_left = Vector2(margin[SIDE_LEFT], margin[SIDE_TOP]);
+			Vector2 bottom_right = Vector2(margin[SIDE_RIGHT], margin[SIDE_BOTTOM]);
+			if (shrink_to_fit) {
+				// Like Unity's sliced Image: a rectangle smaller than the borders scales the borders down, a size of 0 draws nothing.
+				const real_t fit_x = top_left.x + bottom_right.x > rect.size.x ? rect.size.x / (top_left.x + bottom_right.x) : 1;
+				const real_t fit_y = top_left.y + bottom_right.y > rect.size.y ? rect.size.y / (top_left.y + bottom_right.y) : 1;
+				if (rect.size.x <= 0 || rect.size.y <= 0) {
+					return;
+				}
+				top_left *= Vector2(fit_x, fit_y);
+				bottom_right *= Vector2(fit_x, fit_y);
+			}
+			RS::get_singleton()->canvas_item_add_nine_patch(ci, rect, src_rect, texture->get_scaled_rid(), top_left, bottom_right, RSE::NinePatchAxisMode(axis_h), RSE::NinePatchAxisMode(axis_v), draw_center);
 		} break;
 	}
 }
 
 Size2 NinePatchRect::get_minimum_size() const {
+	if (shrink_to_fit) {
+		return Size2();
+	}
 	return Size2(margin[SIDE_LEFT] + margin[SIDE_RIGHT], margin[SIDE_TOP] + margin[SIDE_BOTTOM]);
 }
 
@@ -63,6 +78,8 @@ void NinePatchRect::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_patch_margin", "margin"), &NinePatchRect::get_patch_margin);
 	ClassDB::bind_method(D_METHOD("set_region_rect", "rect"), &NinePatchRect::set_region_rect);
 	ClassDB::bind_method(D_METHOD("get_region_rect"), &NinePatchRect::get_region_rect);
+	ClassDB::bind_method(D_METHOD("set_shrink_to_fit", "enabled"), &NinePatchRect::set_shrink_to_fit);
+	ClassDB::bind_method(D_METHOD("is_shrink_to_fit_enabled"), &NinePatchRect::is_shrink_to_fit_enabled);
 	ClassDB::bind_method(D_METHOD("set_draw_center", "draw_center"), &NinePatchRect::set_draw_center);
 	ClassDB::bind_method(D_METHOD("is_draw_center_enabled"), &NinePatchRect::is_draw_center_enabled);
 	ClassDB::bind_method(D_METHOD("set_h_axis_stretch_mode", "mode"), &NinePatchRect::set_h_axis_stretch_mode);
@@ -74,6 +91,7 @@ void NinePatchRect::_bind_methods() {
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "texture", PROPERTY_HINT_RESOURCE_TYPE, Texture2D::get_class_static()), "set_texture", "get_texture");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "draw_center"), "set_draw_center", "is_draw_center_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "shrink_to_fit"), "set_shrink_to_fit", "is_shrink_to_fit_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::RECT2, "region_rect", PROPERTY_HINT_NONE, "suffix:px"), "set_region_rect", "get_region_rect");
 
 	ADD_GROUP("Patch Margin", "patch_margin_");
@@ -148,6 +166,19 @@ void NinePatchRect::set_region_rect(const Rect2 &p_region_rect) {
 
 Rect2 NinePatchRect::get_region_rect() const {
 	return region_rect;
+}
+
+void NinePatchRect::set_shrink_to_fit(bool p_enabled) {
+	if (shrink_to_fit == p_enabled) {
+		return;
+	}
+	shrink_to_fit = p_enabled;
+	update_minimum_size();
+	queue_redraw();
+}
+
+bool NinePatchRect::is_shrink_to_fit_enabled() const {
+	return shrink_to_fit;
 }
 
 void NinePatchRect::set_draw_center(bool p_enabled) {

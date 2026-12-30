@@ -64,6 +64,7 @@
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/shader/shader_create_dialog.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/2d/node_2d.h"
@@ -1448,7 +1449,7 @@ void SceneTreeDock::_tool_selected(int p_tool, bool p_confirm_override) {
 
 			Node *root = EditorNode::get_singleton()->get_edited_scene();
 			EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-			undo_redo->create_action(TTR("Make Local"));
+			undo_redo->create_action(TTR("Unpack Prefab"));
 			for (Node *node : selection) {
 				if (node) {
 					if (!root) {
@@ -1700,6 +1701,10 @@ void SceneTreeDock::_show_create_menu() {
 	if (!profile_allow_editing) {
 		return;
 	}
+	if (!NoaUIMode::is_unity()) {
+		_tool_selected(TOOL_NEW); // Godot mode: the Create New Node dialog, as in upstream.
+		return;
+	}
 	create_menu->set_position(button_add->get_screen_position() + Vector2(0, button_add->get_size().height));
 	create_menu->reset_size();
 	create_menu->popup();
@@ -1714,10 +1719,18 @@ void SceneTreeDock::_create_node_of_type(const String &p_type) {
 }
 
 Node *SceneTreeDock::_instantiate_new_node() {
+	Node *node = nullptr;
 	if (!forced_create_type.is_empty()) {
-		return Object::cast_to<Node>(ClassDB::instantiate(forced_create_type));
+		node = Object::cast_to<Node>(ClassDB::instantiate(forced_create_type));
+	} else {
+		node = create_dialog->instantiate_selected<Node>();
 	}
-	return create_dialog->instantiate_selected<Node>();
+	// The class default is off, so scenes of existing projects (which have no such property) load as before. A system
+	// created in the editor takes part in the particle limit and the distance reduction; the developer can opt out.
+	if (node && node->is_class("GPUParticles3D")) {
+		node->set("distance_reduction", true);
+	}
+	return node;
 }
 
 void SceneTreeDock::add_root_node(Node *p_node) {
@@ -4404,7 +4417,7 @@ void SceneTreeDock::_tree_rmb(const Vector2 &p_menu_pos) {
 			ItemCheckState placeholder_state = _is_placeholder(full_selection_list);
 			if (profile_allow_editing) {
 				BEGIN_SECTION()
-				menu->add_item(TTR("Make Local"), TOOL_SCENE_MAKE_LOCAL);
+				menu->add_item(TTR("Unpack Prefab"), TOOL_SCENE_MAKE_LOCAL); // Godot: "Make Local".
 
 				menu->add_check_item(TTR("Editable Children"), TOOL_SCENE_EDITABLE_CHILDREN);
 				menu->set_item_shortcut(-1, ED_GET_SHORTCUT("scene_tree/toggle_editable_children"));
@@ -4467,7 +4480,7 @@ void SceneTreeDock::_tree_rmb(const Vector2 &p_menu_pos) {
 		menu->add_icon_item(get_editor_theme_icon(SNAME("Load")), TTRC("Open in Editor"), TOOL_SCENE_OPEN_INHERITED);
 		menu->set_item_shortcut(-1, ED_GET_SHORTCUT("scene_tree/open_scene_in_editor"));
 	} else if (is_tool_scene_open_available) {
-		menu->add_icon_item(get_editor_theme_icon(SNAME("Load")), TTRC("Open in Editor"), TOOL_SCENE_OPEN);
+		menu->add_icon_item(get_editor_theme_icon(SNAME("Load")), TTRC("Open Prefab"), TOOL_SCENE_OPEN); // Godot: "Open in Editor".
 		menu->set_item_shortcut(-1, ED_GET_SHORTCUT("scene_tree/open_scene_in_editor"));
 	}
 
@@ -5326,7 +5339,7 @@ Dictionary SceneTreeDock::_get_context_data(const List<Node *> &p_selected_nodes
 }
 
 SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selection, EditorData &p_editor_data) {
-	set_name(TTRC("Hierarchy")); // Unity-style naming (Godot-Noa).
+	set_name(NoaUIMode::is_unity() ? TTRC("Hierarchy") : TTRC("Scene")); // Unity naming (Godot-Noa), see NoaUIMode.
 	set_icon_name("PackedScene");
 	set_dock_shortcut(ED_SHORTCUT_AND_COMMAND("docks/open_scene", TTRC("Open Scene Dock")));
 	set_default_slot(EditorDock::DOCK_SLOT_LEFT_UR);
@@ -5339,7 +5352,9 @@ SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selec
 	VBoxContainer *main_vbox = memnew(VBoxContainer);
 	add_child(main_vbox);
 
-	main_vbox->add_child(memnew(PrefabBreadcrumb));
+	if (NoaUIMode::is_unity()) {
+		main_vbox->add_child(memnew(PrefabBreadcrumb));
+	}
 
 	HBoxContainer *filter_hbc = memnew(HBoxContainer);
 	filter_hbc->add_theme_constant_override("separate", 0);
@@ -5370,7 +5385,7 @@ SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selec
 	ED_SHORTCUT("scene_tree/make_root", TTRC("Make Scene Root"));
 	ED_SHORTCUT("scene_tree/save_branch_as_scene", TTRC("Save Branch as Scene..."));
 	ED_SHORTCUT("scene_tree/copy_node_path", TTRC("Copy Node Path"), KeyModifierMask::CMD_OR_CTRL | KeyModifierMask::SHIFT | Key::C);
-	ED_SHORTCUT("scene_tree/show_in_file_system", TTRC("Show in FileSystem"));
+	ED_SHORTCUT("scene_tree/show_in_file_system", TTRC("Select Prefab Asset")); // Godot: "Show in FileSystem".
 	ED_SHORTCUT("scene_tree/show_in_file_system_inherited", TTRC("Show Base Scene in FileSystem"));
 	ED_SHORTCUT("scene_tree/toggle_unique_name", TTRC("Toggle Access as Unique Name"));
 	ED_SHORTCUT("scene_tree/toggle_editable_children", TTRC("Toggle Editable Children"));
@@ -5419,7 +5434,9 @@ SceneTreeDock::SceneTreeDock(Node *p_scene_root, EditorSelection *p_editor_selec
 	filter_hbc->add_child(button_create_script);
 	button_create_script->hide();
 
-	filter_hbc->add_child(memnew(PrefabOverridesButton));
+	if (NoaUIMode::is_unity()) {
+		filter_hbc->add_child(memnew(PrefabOverridesButton));
+	}
 
 	button_detach_script = memnew(Button);
 	button_detach_script->set_theme_type_variation("FlatMenuButton");

@@ -1,40 +1,38 @@
-# Rust in Godot-Noa
+# Rust in GodotN
 
-Rust ist **nicht in die Engine eingebaut**. Es läuft als normale GDExtension mit [godot-rust (gdext)](https://github.com/godot-rust/gdext).
-Dadurch bleiben Godot-Updates einfach, und Spiele ohne Rust enthalten nichts davon.
+Rust is **not built into the engine**. It runs as a normal GDExtension with [godot-rust (gdext)](https://github.com/godot-rust/gdext). This keeps Godot updates simple, and games without Rust contain nothing of it.
 
-## Was der Fork dazu mitbringt
+## What the fork adds
 
-Das Modul `modules/rust_support` ist **nur im Editor** enthalten (`env.editor_build`). In Export-Templates und Spielen ist davon nichts.
+The module `modules/rust_support` is included **in the editor only** (`env.editor_build`). Export templates and games contain none of it.
 
-- **Project > Tools > Set Up Rust Project...** legt `res://rust/` an: `Cargo.toml`, `src/lib.rs` (Beispielklasse `RustHello`), `.gitignore` und eine `.gdextension`-Datei für Linux, Windows und macOS.
-  Vorhandene Rust-Projekte werden nie überschrieben.
-- **Rust Build** (Knopf in der Editor-Leiste, nur sichtbar, wenn `res://rust/Cargo.toml` existiert) startet `cargo build` im Hintergrund. Der Editor bleibt bedienbar.
-- **Project > Tools > Build Rust Project (Release)** baut mit `--release`.
-- Compilerfehler und Warnungen erscheinen im Ausgabe-Panel des Editors, eine Meldung zeigt das Ergebnis.
-- Nach einem erfolgreichen Build wird die Bibliothek neu geladen (Hot Reload). Beim allerersten Build wird sie geladen, falls der Editor das ohne Neustart kann, sonst erscheint ein Hinweis zum Neustart.
-- `res://rust/target/` bekommt eine `.gdignore`, damit der Editor den Build-Ordner nicht durchsucht.
+- **Project > Tools > Set Up Rust Project...** creates `res://rust/`: `Cargo.toml`, `src/lib.rs` (example class `RustHello`), `.gitignore` and a `.gdextension` file for Linux, Windows and macOS. Existing Rust projects are never overwritten.
+- **Rust Build** (a button in the editor bar, visible only if `res://rust/Cargo.toml` exists) starts `cargo build` in the background. The editor stays usable.
+- **Project > Tools > Build Rust Project (Release)** builds with `--release`.
+- Compiler errors and warnings appear in the editor's output panel, and a message shows the result.
+- After a successful build the library is reloaded (hot reload). On the very first build it is loaded if the editor can do so without a restart; otherwise a notice asks for a restart.
+- `res://rust/target/` gets a `.gdignore` so the editor does not scan the build folder.
 
-## Voraussetzungen
+## Requirements
 
-- Rust und Cargo ([rustup.rs](https://rustup.rs)). Der Editor sucht `cargo` im `PATH` und in `~/.cargo/bin`.
-- Die Vorlage nutzt `godot = "0.4"` und `compatibility_minimum = 4.2`.
+- Rust and Cargo ([rustup.rs](https://rustup.rs)). The editor looks for `cargo` in `PATH` and in `~/.cargo/bin`.
+- The template uses `godot = "0.4"` and `compatibility_minimum = 4.2`.
 
-## Wann sich Rust lohnt
+## When Rust is worthwhile
 
-- **Ja:** CPU-lastiger Code wie Pfadsuche, Weltgenerierung, Simulationen, eigene Physik oder Datenverarbeitung.
-- **Nein:** normaler Spielcode (Eingaben, UI, Abläufe). Dort bringt Rust kaum etwas, und das Kompilieren macht Änderungen langsamer als in GDScript.
+- **Yes:** CPU-heavy code such as path finding, world generation, simulations, custom physics or data processing.
+- **No:** ordinary game code (input, UI, flow). Rust brings little there, and compiling makes changes slower than in GDScript.
 
 ## Export
 
-Der Export bündelt die `.gdextension`-Datei und die Bibliothek, die dort für die Zielplattform eingetragen ist. Vor dem Export muss die passende Bibliothek gebaut sein (Release-Build). Android, iOS und Web sind bei gdext noch experimentell und nicht in der Vorlage eingetragen.
+The export bundles the `.gdextension` file and the library listed there for the target platform. The matching library must be built (release build) before export. Android, iOS and web are still experimental in gdext and are not listed in the template.
 
-## Lizenz
+## Licence
 
-godot-rust steht unter der **MPL-2.0**. Der Spielcode darf damit auch kommerziell und geschlossen bleiben. Änderungen an godot-rust selbst müssen unter der MPL-2.0 veröffentlicht werden. Die Vorlage bindet godot-rust nur als Cargo-Abhängigkeit ein und kopiert keinen Code in dieses Repository.
+godot-rust is under the **MPL-2.0**. Game code that uses it can stay commercial and closed. Changes to godot-rust itself must be published under the MPL-2.0. The template includes godot-rust only as a Cargo dependency and copies no code into this repository.
 
-## Bekannte Grenzen (erste Version)
+## Known limits (first version)
 
-- Nicht auf Noas PC getestet. Geprüft wurde nur, dass das Modul kompiliert und die Vorlage mit `cargo build` (godot 0.4.5) baut.
-- Keine Rust-Syntaxhervorhebung und keine Sprungmarken von Fehlern zur Datei im Editor.
-- Die Vorlage nutzt feste Pfade unter `res://rust/`.
+- Not tested on a PC. Only checked that the module compiles and the template builds with `cargo build` (godot 0.4.5).
+- No Rust syntax highlighting and no jump from errors to the file in the editor.
+- The template uses fixed paths under `res://rust/`.

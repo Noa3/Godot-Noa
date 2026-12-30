@@ -1,0 +1,68 @@
+/* One style sheet for the whole game UI. Everything below is plain USS: variables, transitions, transforms. */
+:root {
+    --bg: rgba(10, 12, 18, 0.78);
+    --panel: #1d2230;
+    --panel-line: #3a4258;
+    --text: #e8ecf5;
+    --muted: #8d97b0;
+    --gold: #e6b84a;
+    --accent: #4aa3e6;
+    --danger: #e0584f;
+    --hp: #d8504a;
+    --mana: #4a7be0;
+}
+
+Label { color: var(--text); font-size: 18px; text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.6); }
+
+/* ---------- HUD ---------- */
+.hud { position: absolute; left: 0; top: 0; right: 0; bottom: 0; padding: 24px; justify-content: space-between; }
+.hud__top { flex-direction: row; justify-content: space-between; align-items: flex-start; }
+.hud__player { width: 320px; padding: 12px 16px; background-color: rgba(10, 12, 18, 0.55); border-radius: 10px;
+    border-width: 1px; border-color: rgba(255, 255, 255, 0.12); }
+.hud__name { font-size: 22px; -unity-font-style: bold; margin-bottom: 6px; }
+.bar { height: 16px; margin: 3px 0; background-color: rgba(0, 0, 0, 0.55); border-radius: 8px; }
+.bar--hp { --fill-color: var(--hp); }
+.bar--mana { --fill-color: var(--mana); }
+.hud__coins { padding: 10px 18px; background-color: rgba(10, 12, 18, 0.55); border-radius: 10px; border-width: 1px;
+    border-color: rgba(230, 184, 74, 0.5); }
+.hud__coins Label { color: var(--gold); font-size: 22px; -unity-font-style: bold; }
+.hotbar { flex-direction: row; align-self: center; }
+.slot { width: 76px; height: 76px; margin: 0 5px; background-color: rgba(10, 12, 18, 0.6); border-radius: 10px;
+    border-width: 2px; border-color: rgba(255, 255, 255, 0.15); padding: 6px; justify-content: space-between;
+    transition: scale 120ms ease-out, border-color 120ms ease-out; }
+.slot--selected { border-color: var(--gold); scale: 1.1; }
+.slot__key { color: var(--muted); font-size: 14px; }
+.slot__name { font-size: 14px; -unity-text-align: lower-center; }
+
+/* ---------- overlays (pause, inventory) ---------- */
+.overlay { position: absolute; left: 0; top: 0; right: 0; bottom: 0; align-items: center; justify-content: center;
+    background-color: rgba(0, 0, 0, 0); transition: background-color 200ms ease-out; }
+.overlay--shown { background-color: var(--bg); }
+.overlay--gone { display: none; }
+.panel { width: 440px; padding: 24px; background-color: var(--panel); border-radius: 14px; border-width: 1px;
+    border-color: var(--panel-line); opacity: 0; translate: 0 30px; transition: opacity 220ms ease-out, translate 220ms ease-out; }
+.overlay--shown .panel { opacity: 1; translate: 0 0; }
+.panel--wide { width: 760px; }
+.title { font-size: 34px; -unity-font-style: bold; -unity-text-align: middle-center; margin-bottom: 14px; }
+
+.menu-button { height: 46px; margin: 5px 0; font-size: 20px; background-color: #2a3147; color: var(--text);
+    border-width: 2px; border-color: transparent; border-radius: 8px;
+    transition: background-color 120ms ease-out, scale 120ms ease-out, border-color 120ms ease-out; }
+.menu-button:hover { background-color: #36405e; scale: 1.03; }
+.menu-button:focus { border-color: var(--gold); scale: 1.03; }
+.menu-button:active { background-color: #46527a; scale: 0.98; }
+.menu-button--danger:hover, .menu-button--danger:focus { background-color: #5a2f33; }
+
+.options { margin-top: 12px; padding: 12px; background-color: rgba(0, 0, 0, 0.25); border-radius: 8px; }
+.hidden { display: none; }
+
+/* ---------- inventory ---------- */
+.inventory { flex-direction: row; }
+.inventory__list { width: 330px; height: 320px; background-color: #151925; border-radius: 8px; border-width: 1px;
+    border-color: var(--panel-line); }
+.inventory__detail { flex-grow: 1; margin-left: 20px; }
+.item-name { font-size: 26px; -unity-font-style: bold; color: var(--gold); }
+.item-desc { color: var(--muted); margin: 8px 0 14px 0; white-space: normal; width: 340px; }
+.row { flex-direction: row; justify-content: space-between; align-items: center; }
+.row__count { color: var(--muted); }
+.unity-collection-view__item--selected { background-color: #2c5d87; }

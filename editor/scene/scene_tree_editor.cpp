@@ -51,6 +51,7 @@
 #include "editor/scene/editor_hidden_nodes.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/2d/node_2d.h"
 #include "scene/gui/check_box.h"
@@ -588,7 +589,7 @@ void SceneTreeEditor::_update_node(Node *p_node, TreeItem *p_item, bool p_part_o
 		_set_item_custom_color(p_item, get_theme_color(SNAME("accent_color"), EditorStringName(Editor)));
 	} else if (is_scene_tree_dock && !p_node->can_process()) {
 		_set_item_custom_color(p_item, get_theme_color(SNAME("font_disabled_color"), EditorStringName(Editor)));
-	} else if (is_scene_tree_dock && p_node != get_scene_node() && p_node->is_instance()) {
+	} else if (is_scene_tree_dock && p_node != get_scene_node() && p_node->is_instance() && NoaUIMode::is_unity()) {
 		// Unity-style: instanced scenes (prefabs) are shown in blue.
 		_set_item_custom_color(p_item, Color(0.45, 0.7, 1.0));
 	} else if (!marked_selectable && !marked_children_selectable) {

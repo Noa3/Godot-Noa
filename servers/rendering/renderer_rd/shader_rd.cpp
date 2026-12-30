@@ -38,7 +38,14 @@
 #include "core/os/os.h"
 #include "core/string/string_builder.h"
 #include "core/version.h"
+#include "servers/rendering/rendering_shader_container.h"
 #include "servers/rendering/shader_include_db.h"
+
+#include "modules/modules_enabled.gen.h"
+
+#ifdef MODULE_GLSLANG_ENABLED
+#include "modules/glslang/shader_compile.h"
+#endif
 
 #define ENABLE_SHADER_CACHE 1
 
@@ -652,6 +659,12 @@ bool ShaderRD::_load_from_cache(Version *p_version, int p_group) {
 		f = FileAccess::open(_get_cache_file_path(p_version, p_group, api_safe_name, false), FileAccess::READ);
 	}
 
+	if (f.is_null() && !shader_cache_bundled_dir.is_empty()) {
+		// A file from another build or driver simply is not found (the name holds the hash of the shader source), and
+		// one that does not load is recompiled by _load_variant_from_cache.
+		f = FileAccess::open(shader_cache_bundled_dir.path_join(_get_cache_file_relative_path(p_version, p_group, api_safe_name)), FileAccess::READ);
+	}
+
 	if (f.is_null()) {
 		const String &sha1 = _version_get_sha1(p_version);
 		print_verbose(vformat("Shader cache miss for %s", name.path_join(group_sha256[p_group]).path_join(sha1)));
@@ -739,7 +752,7 @@ void ShaderRD::_compile_version_start(Version *p_version, int p_group) {
 	p_version->dirty = false;
 
 #if ENABLE_SHADER_CACHE
-	if (shader_cache_user_dir_valid || shader_cache_res_dir_valid) {
+	if (shader_cache_user_dir_valid || shader_cache_res_dir_valid || !shader_cache_bundled_dir.is_empty()) {
 		if (_load_from_cache(p_version, p_group)) {
 			return;
 		}
@@ -750,7 +763,7 @@ void ShaderRD::_compile_version_start(Version *p_version, int p_group) {
 	compile_data.version = p_version;
 	compile_data.group = p_group;
 
-	WorkerThreadPool::GroupID group_task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &ShaderRD::_compile_variant, compile_data, group_to_variant_map[p_group].size(), -1, true, SNAME("ShaderCompilation"));
+	WorkerThreadPool::GroupID group_task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &ShaderRD::_compile_variant, compile_data, group_to_variant_map[p_group].size(), -1, compile_high_priority || version_owner.get_or_null(priority_version) == p_version, SNAME("ShaderCompilation"));
 	p_version->group_compilation_tasks.write[p_group] = group_task;
 	p_version->group_loaded_from_cache.write[p_group] = false;
 }
@@ -903,6 +916,35 @@ bool ShaderRD::version_is_valid(RID p_version) {
 	return version->valid;
 }
 
+bool ShaderRD::version_is_ready(RID p_version) {
+	Version *version = version_owner.get_or_null(p_version);
+	ERR_FAIL_NULL_V(version, true);
+
+	MutexLock lock(*version->mutex);
+
+	if (version->dirty) {
+		_initialize_version(version);
+		for (int i = 0; i < group_enabled.size(); i++) {
+			if (!group_enabled[i]) {
+				_allocate_placeholders(version, i);
+				continue;
+			}
+			_compile_version_start(version, i);
+		}
+	}
+
+	for (int i = 0; i < version->group_compilation_tasks.size(); i++) {
+		const WorkerThreadPool::GroupID task = version->group_compilation_tasks[i];
+		if (task != 0 && !WorkerThreadPool::get_singleton()->is_group_task_completed(task)) {
+			return false;
+		}
+	}
+
+	// Every task has finished, so this only collects the results.
+	_compile_ensure_finished(version);
+	return true;
+}
+
 bool ShaderRD::version_is_group_compiled(RID p_version, int p_group) {
 	ERR_FAIL_INDEX_V(p_group, group_enabled.size(), false);
 	if (!group_enabled[p_group]) {
@@ -932,6 +974,28 @@ bool ShaderRD::version_is_group_compiled(RID p_version, int p_group) {
 		_compile_version_end(version, p_group);
 	}
 	return version->valid;
+}
+
+void ShaderRD::version_get_pending_groups(RID p_version, LocalVector<GroupProgress> &r_groups) {
+	Version *version = version_owner.get_or_null(p_version);
+	if (!version) {
+		return;
+	}
+
+	MutexLock lock(*version->mutex);
+
+	for (int i = 0; i < version->group_compilation_tasks.size(); i++) {
+		const WorkerThreadPool::GroupID task = version->group_compilation_tasks[i];
+		if (task == 0 || WorkerThreadPool::get_singleton()->is_group_task_completed(task)) {
+			continue;
+		}
+		GroupProgress progress;
+		progress.group = i;
+		progress.variants_done = WorkerThreadPool::get_singleton()->get_group_processed_element_count(task);
+		const LocalVector<int> *variants = group_to_variant_map.getptr(i);
+		progress.variants_total = variants ? variants->size() : 0;
+		r_groups.push_back(progress);
+	}
 }
 
 bool ShaderRD::version_free(RID p_version) {
@@ -999,6 +1063,16 @@ void ShaderRD::enable_group(int p_group) {
 
 bool ShaderRD::is_group_enabled(int p_group) const {
 	return group_enabled[p_group];
+}
+
+void ShaderRD::set_group_optional(int p_group, bool p_optional) {
+	ERR_FAIL_INDEX(p_group, group_enabled.size());
+	group_optional.resize_initialized(group_enabled.size());
+	group_optional.write[p_group] = p_optional;
+}
+
+bool ShaderRD::is_group_optional(int p_group) const {
+	return p_group >= 0 && p_group < group_optional.size() && group_optional[p_group];
 }
 
 int64_t ShaderRD::get_group_count() const {
@@ -1183,6 +1257,10 @@ const String &ShaderRD::get_shader_cache_user_dir() {
 	return shader_cache_user_dir;
 }
 
+void ShaderRD::set_shader_cache_bundled_dir(const String &p_dir) {
+	shader_cache_bundled_dir = p_dir;
+}
+
 void ShaderRD::set_shader_cache_res_dir(const String &p_dir) {
 	shader_cache_res_dir = p_dir;
 }
@@ -1203,7 +1281,7 @@ void ShaderRD::set_shader_cache_save_debug(bool p_enable) {
 	shader_cache_save_debug = p_enable;
 }
 
-Vector<RD::ShaderStageSPIRVData> ShaderRD::compile_stages(const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers) {
+Vector<RD::ShaderStageSPIRVData> ShaderRD::compile_stages(const Vector<String> &p_stage_sources, const Vector<uint64_t> &p_dynamic_buffers, const RenderingShaderContainerFormat *p_format) {
 	RD::ShaderStageSPIRVData stage;
 	Vector<RD::ShaderStageSPIRVData> stages;
 	String error;
@@ -1214,7 +1292,15 @@ Vector<RD::ShaderStageSPIRVData> ShaderRD::compile_stages(const Vector<String> &
 			continue;
 		}
 
-		stage.spirv = RD::get_singleton()->shader_compile_spirv_from_source(RD::ShaderStage(i), p_stage_sources[i], RD::SHADER_LANGUAGE_GLSL, &error);
+#ifdef MODULE_GLSLANG_ENABLED
+		if (p_format) {
+			// An export bake may target a different compiler environment than the active device.
+			stage.spirv = compile_glslang_shader(RD::ShaderStage(i), ShaderIncludeDB::parse_include_files(p_stage_sources[i]), p_format->get_shader_language_version(), p_format->get_shader_spirv_version(RD::ShaderStage(i)), &error);
+		} else
+#endif
+		{
+			stage.spirv = RD::get_singleton()->shader_compile_spirv_from_source(RD::ShaderStage(i), p_stage_sources[i], RD::SHADER_LANGUAGE_GLSL, &error);
+		}
 		stage.dynamic_buffers = p_dynamic_buffers;
 		stage.shader_stage = RD::ShaderStage(i);
 		if (!stage.spirv.is_empty()) {
@@ -1276,6 +1362,7 @@ PackedByteArray ShaderRD::save_shader_cache_bytes(const LocalVector<int> &p_vari
 
 String ShaderRD::shader_cache_user_dir;
 String ShaderRD::shader_cache_res_dir;
+String ShaderRD::shader_cache_bundled_dir;
 bool ShaderRD::shader_cache_save_compressed = true;
 bool ShaderRD::shader_cache_save_compressed_zstd = true;
 bool ShaderRD::shader_cache_save_debug = true;

@@ -48,6 +48,7 @@ public:
 		bool stripped = false;
 		String type_name; // Top level key, e.g. "GameObject".
 		Dictionary data; // Value of the top level key.
+		int unparsed_lines = 0; // Lines at the end that no block took (the parser lost the structure there).
 	};
 
 	// Parses a (possibly multi-document) Unity YAML text.

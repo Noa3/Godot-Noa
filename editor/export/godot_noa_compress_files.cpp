@@ -30,21 +30,43 @@
 
 #include "godot_noa_compress_files.h"
 
+#include "core/config/project_settings.h"
 #include "editor/export/editor_export_platform.h"
 #include "editor/export/editor_export_preset.h"
 
 void GodotNoaCompressFilesPlugin::_get_export_options(const Ref<EditorExportPlatform> &p_platform, List<EditorExportPlatform::ExportOption> *r_options) const {
-	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_COMPRESS), false));
+	// Project templates switch this project setting on, so that the export presets the developer adds later
+	// start with Compress Files on. It is off for all other projects.
+	const bool on_for_new_presets = GLOBAL_GET(SETTING_DEFAULT_ON);
+	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_COMPRESS), on_for_new_presets));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::INT, OPTION_LEVEL, PROPERTY_HINT_ENUM, "Fast,Balanced,Strong,Maximum"), 2));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_CACHE), true));
-	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_EXCLUDE, PROPERTY_HINT_MULTILINE_TEXT), "*.ogv, *.webm, *.mp4, *.mkv, *.mov"));
+	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_EXCLUDE, PROPERTY_HINT_MULTILINE_TEXT), "*.ogv, *.webm, *.mp4, *.mkv, *.mov, *.audiodata"));
+	// Pack the files in the order a game run asked for them (made with `--record-load-order`). Empty: the usual order.
+	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_LOAD_ORDER_FILE, PROPERTY_HINT_GLOBAL_FILE, "*.txt"), String()));
+	// Only in a build that has the texture transform (modules/texture_transform).
+	if (EditorExportPlatform::texture_transform_encoder.encode) {
+		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_TEXTURE_TRANSFORM), false));
+	}
 }
 
 String GodotNoaCompressFilesPlugin::_get_export_option_warning(const Ref<EditorExportPlatform> &p_platform, const String &p_option) const {
 	if (p_option == OPTION_COMPRESS) {
 		const Ref<EditorExportPreset> preset = get_export_preset();
 		if (preset.is_valid() && bool(preset->get(OPTION_COMPRESS))) {
-			return TTR("A pack with compressed files can only be read by Godot-Noa; other Godot builds refuse it. Only files that get at least 10% smaller are compressed. Not used for ZIP exports, sparse packs or patch deltas.");
+			return TTR("A pack with compressed files can only be read by GodotN; other Godot builds refuse it. Only files that get at least 10% smaller are compressed. Not used for ZIP exports, sparse packs or patch deltas.");
+		}
+	}
+	if (p_option == OPTION_LOAD_ORDER_FILE) {
+		const Ref<EditorExportPreset> preset = get_export_preset();
+		if (preset.is_valid() && !String(preset->get(OPTION_LOAD_ORDER_FILE)).strip_edges().is_empty()) {
+			return TTR("The files named in this text file are packed first, in this order; this helps a game that starts from a slow disk. Make it by running the game with --record-load-order <file>. Files that are not in the pack are skipped and the pack stays readable by every build.");
+		}
+	}
+	if (p_option == OPTION_TEXTURE_TRANSFORM) {
+		const Ref<EditorExportPreset> preset = get_export_preset();
+		if (preset.is_valid() && bool(preset->get(OPTION_TEXTURE_TRANSFORM))) {
+			return TTR("Block textures (BC1, BC3, BC4, BC5, ETC2; BC7 only in a build that includes it) are re-ordered before they are compressed (smaller by about 4 to 5 points). A pack made this way can only be read by a GodotN build that contains the texture transform; older builds and builds without it refuse the textures with a message. Only has an effect when Compress Files is on.");
 		}
 	}
 	return String();

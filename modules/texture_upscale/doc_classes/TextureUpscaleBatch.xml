@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TextureUpscaleBatch" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Editor only: enlarges picture files and saves the results as PNG files next to them.
+	</brief_description>
+	<description>
+		[TextureUpscaleBatch] is the core of the editor's "Upscale Textures" dialog (FileSystem dock context menu and Project &gt; Tools). It reads picture files, enlarges them with a [TextureUpscaler] and writes [code]name_x2.png[/code] (or [code]name_x4.png[/code] and so on) next to each file. An existing file is never overwritten: a number is added ([code]name_x2_2.png[/code]). The originals are not changed. The class only exists in the editor and is not part of exported games.
+		The picture file itself is read, not its imported copy, so a texture that the import compressed with loss is not enlarged from the lossy copy.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="cancel">
+			<return type="void" />
+			<description>
+				Stops the run. Files that were not finished are reported by [method get_error].
+			</description>
+		</method>
+		<method name="get_error" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns why [param path] could not be upscaled, or an empty string.
+			</description>
+		</method>
+		<method name="get_failed_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many files could not be upscaled.
+			</description>
+		</method>
+		<method name="get_output_path" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns the file the result for [param path] was saved to, or an empty string.
+			</description>
+		</method>
+		<method name="get_progress" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the progress from [code]0.0[/code] to [code]1.0[/code].
+			</description>
+		</method>
+		<method name="get_saved_paths" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the files that were written.
+			</description>
+		</method>
+		<method name="get_upscaler" qualifiers="const">
+			<return type="TextureUpscaler" />
+			<description>
+				Returns the [TextureUpscaler] that does the work (a child of this node), for example to change [member TextureUpscaler.sharpen] or [member TextureUpscaler.grain].
+			</description>
+		</method>
+		<method name="is_running" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a run is going.
+			</description>
+		</method>
+		<method name="is_supported_file" qualifiers="static">
+			<return type="bool" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Returns [code]true[/code] for picture files this tool reads (png, jpg, jpeg, webp, bmp, tga).
+			</description>
+		</method>
+		<method name="start">
+			<return type="void" />
+			<param index="0" name="paths" type="PackedStringArray" />
+			<description>
+				Starts upscaling the files. The node must be in the scene tree. Wait for [signal finished].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="kind" type="int" setter="set_kind" getter="get_kind" enum="TextureUpscaler.Kind" default="0">
+			What the pictures are: colour pictures get sharpening and grain, data maps and normal maps the plain filter (normals are made unit length again).
+		</member>
+		<member name="method" type="int" setter="set_method" getter="get_method" enum="TextureUpscaler.Method" default="2">
+			The filter, see [member TextureUpscaler.method].
+		</member>
+		<member name="scale" type="int" setter="set_scale" getter="get_scale" default="2">
+			The factor, 2 to 8.
+		</member>
+		<member name="tileable" type="bool" setter="set_tileable" getter="get_tileable" default="false">
+			If [code]true[/code], the edges wrap around so that a tiling texture stays seamless.
+		</member>
+	</members>
+	<signals>
+		<signal name="finished">
+			<description>
+				Emitted when all files are done (saved or failed).
+			</description>
+		</signal>
+	</signals>
+</class>

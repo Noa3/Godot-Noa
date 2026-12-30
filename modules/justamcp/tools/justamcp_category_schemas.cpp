@@ -2,10 +2,11 @@
 /*  justamcp_category_schemas.cpp                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -29,7 +30,10 @@
 
 #ifdef TOOLS_ENABLED
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
 #include "justamcp_category_schemas.h"
+
+#include "modules/modules_enabled.gen.h" // For MODULE_VISUAL_SHADER_ENABLED.
 
 #include "justamcp_tool_schema_builder.h"
 
@@ -74,7 +78,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "path", "string" }, Vector<String>{ "path" });
 	add_schema("editor_get_settings", "Inspects current user-level settings configurations applied in EditorSettings directly.",
 			Vector<String>{ "setting", "string" }, Vector<String>{ "setting" });
-	add_schema("editor_set_settings", "Manipulates current user-level Editor configurations dynamically applying layout changes instantly.",
+	add_schema("editor_set_settings", "Manipulates current user-level Editor configurations dynamically applying layout changes instantly. Refuses the MCP and remote control access keys (blazium/justamcp/allow_*, bind_*, oauth_*, tokens; blazium/remote_control/*).",
 			Vector<String>{ "setting", "string", "value", "any" }, Vector<String>{ "setting", "value" });
 	add_schema("editor_clear_output", "Clears the editor output panel through the native command palette.",
 			Vector<String>{}, Vector<String>{});
@@ -84,6 +88,8 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "limit", "number", "cursor", "string", "since_index", "number", "format", "string" }, Vector<String>{}, "forbidden", "worker");
 	add_schema("editor_state", "Returns a live editor snapshot: open scene, playing state, game_status, open dialogs, and new_errors_since_last_request.",
 			Vector<String>{}, Vector<String>{});
+	add_schema("wait_for_idle", "Waits until the editor is idle (no import and no file scan) or timeout_ms passes (default 60000, at most 600000). Returns idle, state (idle/importing/scanning) and waited_ms; editor_state shows the same state and a busy flag.",
+			Vector<String>{ "timeout_ms", "number" }, Vector<String>{});
 	add_schema("editor_dialog_close", "Closes a visible editor dialog by title or the topmost open dialog. Optional action: ok, cancel, reload, keep.",
 			Vector<String>{ "title", "string", "action", "string" }, Vector<String>{});
 	add_schema("editor_get_errors", "Returns recent error and warning lines captured by the JustAMCP engine log hook.",
@@ -206,12 +212,14 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "image_a", "string", "image_b", "string", "threshold", "number" }, Vector<String>{ "image_a", "image_b" });
 	add_schema("runtime_record_video", "Records PNG frame sequences to res://.video_recordings/. action is start or stop.",
 			Vector<String>{ "action", "string" }, Vector<String>{ "action" });
-	add_schema("take_game_screenshot", "Captures the running game's viewport as a PNG base64 blob natively from the active viewport.",
-			Vector<String>{}, Vector<String>{});
+	add_schema("take_game_screenshot", "Captures the running game's viewport as a PNG base64 blob natively from the active viewport. Optional crop ({x,y,w,h} or crop_x/crop_y/crop_w/crop_h) and scale (0 to 1) shrink it; as_file=true writes the PNG to a temp folder and returns its path instead of base64.",
+			Vector<String>{ "crop_x", "number", "crop_y", "number", "crop_w", "number", "crop_h", "number", "scale", "number", "as_file", "boolean" }, Vector<String>{});
 	add_schema("runtime_info", "Snapshots active engine state including FPS, current scene, and frame counters.",
 			Vector<String>{}, Vector<String>{});
 	add_schema("runtime_get_errors", "Polls the engine's internal error and warning logs incrementally.",
 			Vector<String>{ "since_index", "number" }, Vector<String>{});
+	add_schema("memory_report", "Memory numbers of the running game (needs a running game): static memory, objects, nodes, orphan nodes, texture/buffer/video memory, and the resource classes with the most cached instances (top, default 15).",
+			Vector<String>{ "top", "number" }, Vector<String>{});
 	add_schema("runtime_capabilities", "Lists all blazium_ commands currently exposed by this MCP session.",
 			Vector<String>{}, Vector<String>{});
 	add_schema("eval_expression", "Evaluates a sandboxed GDScript expression for rapid diagnostic querying.",
@@ -393,10 +401,12 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "resource_path", "string", "material_type", "string", "properties", "object" }, Vector<String>{ "resource_path", "material_type" });
 	add_schema("create_shader_template", "Creates a shader file from code or one of the resource shader templates.",
 			Vector<String>{ "shaderPath", "string", "shaderType", "string", "code", "string", "template", "string" }, Vector<String>{ "shaderPath" });
+#ifdef MODULE_TILEMAP_ENABLED
 	add_schema("create_tileset", "Creates a standard tileset natively.",
 			Vector<String>{ "resource_path", "string" }, Vector<String>{ "resource_path" });
 	add_schema("set_tilemap_cells", "Modifies bulk tilemap data.",
 			Vector<String>{ "scene_path", "string", "node_path", "string", "cells", "array" }, Vector<String>{ "scene_path", "node_path", "cells" });
+#endif
 	add_schema("set_theme_resource_color", "Configures theme colors natively.",
 			Vector<String>{ "resource_path", "string", "theme_type", "string", "color_name", "string", "color", "object" }, Vector<String>{ "resource_path", "color_name" });
 	add_schema("set_theme_resource_font_size", "Configures theme font sizes natively.",
@@ -454,7 +464,9 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "query", "string", "path", "string", "file_type", "string", "max_results", "number" }, Vector<String>{ "query" }, "forbidden", "worker");
 	add_schema("search_in_files", "Searches file contents using string matching or regex.",
 			Vector<String>{ "query", "string", "path", "string", "max_results", "number", "regex", "boolean", "file_type", "string" }, Vector<String>{ "query" }, "forbidden", "worker");
-	add_schema("set_project_setting", "Sets a specific global setting in the project settings file (project.blazium or project.godot).",
+	add_schema("run_project_script", "Runs one EditorScript file of the project (a @tool script that extends EditorScript, res:// .gd or .cs) in the editor, like File > Run. Does not need allow_eval, but is off unless the project setting blazium/justamcp/allow_run_project_script is true. Only files inside the project are accepted. Script output goes to the editor log; runtime errors in the script are not returned.",
+			Vector<String>{ "path", "string" }, Vector<String>{ "path" });
+	add_schema("set_project_setting", "Sets a specific global setting in the project settings file (project.blazium or project.godot). Refuses the MCP and remote control access keys (blazium/justamcp/allow_*, bind_*, oauth_*, tokens; blazium/remote_control/*).",
 			Vector<String>{ "key", "string", "value", "string" }, Vector<String>{ "key", "value" });
 	add_schema("uid_to_project_path", "Resolves a resource UID (uid://) to a sandboxed res:// or user:// path.",
 			Vector<String>{ "uid", "string" }, Vector<String>{ "uid" }, "forbidden", "worker");
@@ -515,7 +527,13 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	add_schema("list_export_presets", "Reads and returns all export presets from export_presets.cfg.",
 			Vector<String>{}, Vector<String>{});
 	add_schema("export_project", "Runs a headless export and returns the process exit status and export path.",
-			Vector<String>{ "preset_index", "number", "preset_name", "string", "debug", "boolean" }, Vector<String>{}, "required");
+			Vector<String>{ "preset_index", "number", "preset_name", "string", "output_path", "string", "pack_only", "boolean", "debug", "boolean" }, Vector<String>{}, "required");
+	add_schema("export_report", "Exports and returns a size report: files produced (size_bytes), the biggest files in the pack and the size per file type. pack_only=true exports just the .pck/.zip (works without export templates).",
+			Vector<String>{ "preset_index", "number", "preset_name", "string", "output_path", "string", "pack_only", "boolean", "debug", "boolean" }, Vector<String>{}, "required");
+	add_schema("run_engine_tests", "Runs the engine's unit tests (doctest) with this editor binary in a child process and returns counts and the names of failed test cases. Needs a binary built with tests=yes; test_case is a filter like *Tiled*.",
+			Vector<String>{ "test_case", "string", "test_suite", "string" }, Vector<String>{}, "required");
+	add_schema("render_snapshot", "Runs a script (res://x.gd, a Node script or a SceneTree/MainLoop script) or a scene (res://x.tscn) of the open project, or without either the project's main scene or main script (application/run/main_scene, main_script) in a separate engine process, without editor or play mode, and returns a PNG (png_base64 and path) plus structured errors and warnings with file and line. Waits until shaders and pipelines are compiled for several frames in a row. Needs a display and GPU (no headless). Pick the moment with frame or time_sec; optional renderer (forward_plus, mobile, gl_compatibility), driver, camera ({position:[x,y,z], look_at:[x,y,z], fov} or {position:[x,y], zoom}), timeout_ms, as_file.",
+			Vector<String>{ "script", "string", "scene", "string", "width", "number", "height", "number", "frame", "number", "time_sec", "number", "fps", "number", "renderer", "string", "driver", "string", "camera", "object", "timeout_ms", "number", "output", "string", "as_file", "boolean", "include_log", "boolean", "ready_frames", "number", "max_wait_frames", "number" }, Vector<String>{}, "required");
 	add_schema("export_smoke", "Launches an exported binary for a bounded interval and returns exit status, timeout, and the output tail.",
 			Vector<String>{ "path", "string", "timeout_ms", "number" }, Vector<String>{ "path" }, "required");
 	add_schema("export_release", "Exports the project using the release preset.",
@@ -526,6 +544,8 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "preset_name", "string", "preset_index", "number", "debug", "boolean" }, Vector<String>{}, "required");
 	add_schema("get_export_info", "Returns metadata regarding absolute template directions and binary configurations.",
 			Vector<String>{}, Vector<String>{});
+	add_schema("inspect_build", "Reads a finished build (.pck, .zip, .apk, a program with the pack inside, or the .html of a web export; give path, or preset_name to use that preset's export path and know which export options are on) and returns where its size is: file_bytes, engine_bytes, the game data by type and by folder, the biggest files (top, default 30) each with stored_bytes (what it takes in the build), unpacked_bytes, source (file in the project), used_by, info (for textures size and format), hints (advice with the option that helps and saves_bytes), files stored more than once, and hints summed per kind. Only reads, nothing is changed. A pack with an encrypted file list needs the key in the environment variable GODOT_SCRIPT_ENCRYPTION_KEY.",
+			Vector<String>{ "path", "string", "preset_name", "string", "top", "number" }, Vector<String>{});
 	add_schema("list_android_devices", "Lists Android devices visible to adb.",
 			Vector<String>{}, Vector<String>{}, "required");
 	add_schema("get_android_preset_info", "Reads Android export preset metadata.",
@@ -653,15 +673,17 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "sequence_buffer_id", "string" }, Vector<String>{ "sequence_buffer_id" });
 
 	add_schema("editor_ui_screenshot", "Captures an editor window as a PNG (not the game); the main window by default, or a popup menu or dialog via 'window' (id from editor_ui_windows). Needs --enable-mcp-game-control and a window.",
-			Vector<String>{ "window", "string" }, Vector<String>{});
+			Vector<String>{ "window", "string", "crop_x", "number", "crop_y", "number", "crop_w", "number", "crop_h", "number", "scale", "number", "as_file", "boolean" }, Vector<String>{});
 	add_schema("editor_ui_click", "Clicks at a position of the editor's own window (not the game). Needs --enable-mcp-game-control and a window.",
-			Vector<String>{ "x", "number", "y", "number", "button", "number", "window", "string" }, Vector<String>{ "x", "y" });
+			Vector<String>{ "x", "number", "y", "number", "button", "number", "window", "string", "close_popups", "boolean" }, Vector<String>{ "x", "y" });
 	add_schema("editor_ui_text", "Types a whole text into the focused control of an editor window (not the game). Needs --enable-mcp-game-control and a window.",
 			Vector<String>{ "text", "string", "window", "string" }, Vector<String>{ "text" });
 	add_schema("editor_ui_windows", "Lists the editor's visible windows including popup menus (id, class, title, position, size). Use the id as 'window' in the other editor_ui_* tools.",
 			Vector<String>{ "visible_only", "boolean" }, Vector<String>{});
-	add_schema("editor_ui_menu_item", "Activates a menu entry by its text (open popup menus first, then any menu). Popup menus are separate windows, so this is more reliable than clicking coordinates.",
-			Vector<String>{ "text", "string", "window", "string" }, Vector<String>{ "text" });
+	add_schema("editor_ui_menu_item", "Activates a menu entry by its text (case-insensitive, trailing dots and spaces ignored, unique prefix or part of the text; English texts work in other languages) or by index in the open popup menu. Open popup menus are searched first, then every menu. On a miss the available entries are listed. Popup menus are separate windows, so this is more reliable than clicking coordinates.",
+			Vector<String>{ "text", "string", "index", "number", "open_only", "boolean", "window", "string" }, Vector<String>{});
+	add_schema("editor_ui_menu_open", "Opens a top level menu (Scene, Project, ...) by its name in the editor's language (English names work too). Returns the entries of the opened menu; on a miss, lists the menu names.",
+			Vector<String>{ "text", "string" }, Vector<String>{ "text" });
 	add_schema("simulate_text", "Types a whole string into the running game's focused control.",
 			Vector<String>{ "text", "string" }, Vector<String>{ "text" });
 	add_schema("editor_ui_key", "Presses a key in the editor's own window (not the game). Needs --enable-mcp-game-control and a window.",
@@ -709,8 +731,10 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "parent_path", "string", "name", "string", "node_path", "string", "background_mode", "string", "background_color", "any", "sky", "object", "ambient_light_color", "any", "ambient_light_energy", "number", "ambient_light_source", "any", "tonemap_mode", "any", "tonemap_exposure", "number", "tonemap_white", "number", "fog_enabled", "boolean", "fog_light_color", "any", "fog_density", "number", "fog_light_energy", "number", "glow_enabled", "boolean", "glow_intensity", "number", "glow_strength", "number", "glow_bloom", "number", "ssao_enabled", "boolean", "ssao_radius", "number", "ssao_intensity", "number", "ssr_enabled", "boolean", "ssr_max_steps", "number", "ssr_fade_in", "number", "ssr_fade_out", "number", "sdfgi_enabled", "boolean" }, Vector<String>{ "parent_path" });
 	add_schema("setup_camera_3d", "Allocates viewport Camera3D projection mapping native structural properties inside godot runtime.",
 			Vector<String>{ "parent_path", "string", "name", "string", "node_path", "string", "projection", "string", "fov", "number", "size", "number", "near", "number", "far", "number", "cull_mask", "number", "current", "boolean", "position", "any", "rotation", "any", "look_at", "any", "environment_path", "string" }, Vector<String>{ "parent_path" });
+#ifdef MODULE_GRIDMAP_ENABLED
 	add_schema("add_gridmap", "Mints and instantiates Godot high performance GridMap bounding memory grids locally.",
 			Vector<String>{ "parent_path", "string", "name", "string", "node_path", "string", "mesh_library_path", "string", "cell_size", "any", "position", "any", "cells", "array" }, Vector<String>{ "parent_path" });
+#endif
 	add_schema("scene3d_render_probe", "Reports whether Node3D instances are visible, inside the editor camera frustum, on the camera cull mask, and how their material cull mode is set.",
 			Vector<String>{ "node_path", "string", "limit", "number" }, Vector<String>{});
 	add_schema("scene3d_set_debug_draw", "Sets the 3D editor viewport debug draw mode.",
@@ -732,8 +756,10 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "node_path", "string" }, Vector<String>{ "node_path" });
 	add_schema("validate_shader", "Compiles shader source code or a .gdshader file in memory without writing to disk, returning any syntax or type error with line number.",
 			Vector<String>{ "path", "string", "code", "string", "is_include", "boolean" }, Vector<String>{});
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 	add_schema("visual_shader_edit", "Applies atomic graph edits (add_node, remove_node, connect, disconnect, set_node_property, set_mode) to a VisualShader in memory, validates generated shader code, and only saves if compilation succeeds.",
 			Vector<String>{ "path", "string", "operations", "array", "create_if_missing", "boolean", "mode", "string" }, Vector<String>{ "path", "operations" });
+#endif
 
 	current_category = "theme_tools";
 	is_core = false;
@@ -752,6 +778,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	add_schema("get_theme_info", "Interrogates godot Inspector bindings wrapping metadata and dynamic lists natively.",
 			Vector<String>{ "node_path", "string" }, Vector<String>{ "node_path" });
 
+#ifdef MODULE_TILEMAP_ENABLED
 	current_category = "tilemap_tools";
 	is_core = false;
 	add_schema("tilemap_set_cell", "Sets a cell on a live or file-based TileMap or TileMapLayer.",
@@ -778,6 +805,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "node_path", "string", "file_path", "string", "texture_path", "string", "tile_size_x", "number", "tile_size_y", "number", "separation_x", "number", "separation_y", "number", "source_id", "number", "physics_collision_layer", "number", "physics_collision_mask", "number", "add_collision_shapes", "boolean" }, Vector<String>{ "node_path", "texture_path" });
 	add_schema("validate_tilemap_structure", "Validates TileMap or TileMapLayer cell counts, continuity, and bounds.",
 			Vector<String>{ "node_path", "string", "file_path", "string", "layer", "number", "checks", "object", "tile_count", "number" }, Vector<String>{ "node_path" });
+#endif
 
 	current_category = "project_tools";
 	is_core = false;
@@ -1066,6 +1094,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	add_schema("scatter_multimesh", "Scatters a MultiMesh, capped at 32 instances.",
 			Vector<String>{ "parent_path", "string", "node_name", "string", "count", "number" }, Vector<String>{});
 
+#ifdef MODULE_TILEMAP_ENABLED
 	current_category = "tilemap_tools";
 	is_core = false;
 	add_schema("configure_tileset_layers", "Adds a physics layer to the edited tile set.",
@@ -1078,6 +1107,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "node_path", "string", "cells", "array", "terrain_set", "number", "terrain", "number" }, Vector<String>{});
 	add_schema("tilemap_set_cells", "Sets several TileMapLayer cells in one call.",
 			Vector<String>{ "node_path", "string", "cells", "array", "source_id", "number" }, Vector<String>{});
+#endif
 
 	current_category = "theme_tools";
 	is_core = false;
@@ -1092,6 +1122,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	is_core = false;
 	add_schema("add_shader_preset", "Writes a named spatial, canvas, or outline shader preset.",
 			Vector<String>{ "path", "string", "preset", "string" }, Vector<String>{});
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 	add_schema("create_visual_shader", "Creates a VisualShader resource.",
 			Vector<String>{ "path", "string", "mode", "string" }, Vector<String>{});
 	add_schema("add_visual_shader_node", "Adds a float constant node to a visual shader graph.",
@@ -1106,6 +1137,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "path", "string", "shader_type", "string", "node_id", "number", "property", "string", "value", "any" }, Vector<String>{});
 	add_schema("get_visual_shader_info", "Reads the node count and mode of a visual shader.",
 			Vector<String>{ "path", "string", "shader_type", "string" }, Vector<String>{});
+#endif
 
 	current_category = "animation_tools";
 	is_core = false;
@@ -1203,8 +1235,8 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "path", "string", "options", "object" }, Vector<String>{});
 	add_schema("get_image_info", "Reads an image width, height, and format.",
 			Vector<String>{ "path", "string" }, Vector<String>{});
-	add_schema("diff_images", "Samples two images and reports how many sampled pixels differ.",
-			Vector<String>{ "left", "string", "right", "string" }, Vector<String>{});
+	add_schema("diff_images", "Compares two image files pixel by pixel (res://, user:// or absolute paths). Reports different, different_ratio, max_channel_delta, changed_area and match; threshold (0-255) is a per-channel tolerance; output writes a difference PNG.",
+			Vector<String>{ "image_a", "string", "image_b", "string", "threshold", "number", "output", "string" }, Vector<String>{ "image_a", "image_b" });
 
 	current_category = "analysis_tools";
 	is_core = false;
@@ -1218,7 +1250,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	current_category = "export_tools";
 	is_core = false;
 	add_schema("create_export_preset", "Appends an export preset to export_presets.cfg.",
-			Vector<String>{ "path", "string", "name", "string", "platform", "string" }, Vector<String>{});
+			Vector<String>{ "path", "string", "name", "string", "platform", "string", "export_path", "string" }, Vector<String>{});
 
 	current_category = "debugger_tools";
 	is_core = false;
@@ -1316,6 +1348,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 	add_schema("animated_sprite_set_options", "Configures speed_scale, centered, flip_h, flip_v, and offset on an AnimatedSprite2D/3D.",
 			Vector<String>{ "node_path", "string", "speed_scale", "number", "centered", "boolean", "flip_h", "boolean", "flip_v", "boolean", "offset_x", "number", "offset_y", "number" }, Vector<String>{ "node_path" });
 
+#ifdef MODULE_TILEMAP_ENABLED
 	current_category = "tilemap_tools";
 	is_core = false;
 	add_schema("tileset_info", "Inspects a TileSet resource or TileMap/TileMapLayer's TileSet (sources, layers, terrains, patterns).",
@@ -1354,6 +1387,7 @@ void JustAMCPCategorySchemas::register_category_schemas(const JustAMCPCategorySc
 			Vector<String>{ "node_path", "string", "layer", "number", "x", "number", "y", "number", "source_id", "number", "atlas_x", "number", "atlas_y", "number", "max_cells", "number" }, Vector<String>{ "node_path", "x", "y" });
 	add_schema("tilemap_convert_legacy", "Converts a legacy TileMap node's layers into modern TileMapLayer sibling nodes.",
 			Vector<String>{ "node_path", "string", "remove_legacy", "boolean" }, Vector<String>{ "node_path" });
+#endif
 
 	current_category = "ergonomics_tools";
 	is_core = false;

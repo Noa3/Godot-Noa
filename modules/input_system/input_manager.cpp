@@ -91,11 +91,25 @@ void idle_end_frame() {
 	if (!manager || !tree) {
 		return;
 	}
-	if (!host && !Engine::get_singleton()->is_editor_hint() && tree->get_root()) {
+	const bool editor = Engine::get_singleton()->is_editor_hint();
+	if (!manager->_is_active()) {
+		// Nothing asked for the manager yet: no node, no axis steps. A project that names an actions asset
+		// wants it enabled from the first frame on, so that alone counts as use (checked once).
+		static bool project_actions_checked = false;
+		if (editor || project_actions_checked) {
+			return;
+		}
+		project_actions_checked = true;
+		if (String(GLOBAL_GET("input_actions/project_actions")).is_empty()) {
+			return;
+		}
+		manager->_activate();
+	}
+	if (!host && !editor && tree->get_root()) {
 		host = memnew(InputManagerHost);
 		tree->get_root()->add_child(host, false, Node::INTERNAL_MODE_BACK);
 	}
-	if (!Engine::get_singleton()->is_editor_hint()) {
+	if (!editor) {
 		manager->_enable_project_actions();
 	}
 	manager->_end_frame_measured();
@@ -166,6 +180,12 @@ void InputManager::install_runtime_hook() {
 	SceneTree::add_idle_callback(&idle_end_frame);
 }
 
+void InputManager::request_activation() {
+	if (singleton) {
+		singleton->_activate();
+	}
+}
+
 InputManager::Axis InputManager::_axis_from_dictionary(const Dictionary &p_dict) {
 	Axis a;
 	a.name = p_dict.get("name", "");
@@ -213,6 +233,7 @@ Array InputManager::get_axes() {
 }
 
 void InputManager::set_axes(const Array &p_axes) {
+	_activate();
 	loaded = true;
 	_parse_axes(p_axes);
 }
@@ -230,6 +251,19 @@ void InputManager::reset_axes() {
 
 // ---- Reading the state -----------------------------------------------------------------------------------------
 
+const Vector<int> &InputManager::_connected_pads() const {
+	// A pad that connects in the middle of a frame is seen from the next frame on.
+	if (pads_frame != frame) {
+		pads_frame = frame;
+		pads_cache.clear();
+		const TypedArray<int> pads = Input::get_singleton()->get_connected_joypads();
+		for (int i = 0; i < pads.size(); i++) {
+			pads_cache.push_back(pads[i]);
+		}
+	}
+	return pads_cache;
+}
+
 bool InputManager::_is_held(const InputButtonRef &p_ref) const {
 	Input *input = Input::get_singleton();
 	if (!input) {
@@ -244,9 +278,8 @@ bool InputManager::_is_held(const InputButtonRef &p_ref) const {
 			if (p_ref.joy_number > 0) {
 				return input->is_joy_button_pressed(p_ref.joy_number - 1, p_ref.joy_button);
 			}
-			TypedArray<int> pads = input->get_connected_joypads();
-			for (int i = 0; i < pads.size(); i++) {
-				if (input->is_joy_button_pressed(pads[i], p_ref.joy_button)) {
+			for (const int pad : _connected_pads()) {
+				if (input->is_joy_button_pressed(pad, p_ref.joy_button)) {
 					return true;
 				}
 			}
@@ -309,9 +342,8 @@ float InputManager::_read_joystick(const Axis &p_axis) const {
 		return _joystick_value(p_axis.joy_num - 1, p_axis.axis) * p_axis.sensitivity;
 	}
 	float best = 0;
-	TypedArray<int> pads = input->get_connected_joypads();
-	for (int i = 0; i < pads.size(); i++) {
-		const float v = _joystick_value(pads[i], p_axis.axis);
+	for (const int pad : _connected_pads()) {
+		const float v = _joystick_value(pad, p_axis.axis);
 		if (Math::abs(v) > Math::abs(best)) {
 			best = v;
 		}
@@ -385,6 +417,7 @@ float InputManager::_axis_output(const Axis &p_axis, bool p_raw) const {
 }
 
 bool InputManager::_find_axes(const String &p_name, Vector<int> &r_indices) {
+	_activate();
 	_update_axes();
 	for (int i = 0; i < axes.size(); i++) {
 		if (axes[i].name == p_name) {
@@ -535,6 +568,7 @@ bool InputManager::get_button_up(const String &p_name) {
 }
 
 bool InputManager::_get_key_ref(const InputButtonRef &p_ref, int p_mode) {
+	_activate();
 	switch (p_mode) {
 		case QUERY_HELD:
 			return _is_held(p_ref);
@@ -600,14 +634,17 @@ bool InputManager::is_any_key_pressed() const {
 }
 
 bool InputManager::is_any_key_down() const {
+	_activate();
 	return any_pressed_at == frame;
 }
 
 Vector2 InputManager::get_mouse_delta() {
+	_activate();
 	return mouse_delta;
 }
 
 Vector2 InputManager::get_mouse_scroll_delta() {
+	_activate();
 	return scroll_delta;
 }
 

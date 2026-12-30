@@ -1,0 +1,29 @@
+<Project>
+  <PropertyGroup>
+    <UseMonoRuntime Condition=" '$(UseMonoRuntime)' == '' and '$(PublishAot)' != 'true' ">true</UseMonoRuntime>
+
+    <!-- Default to relinking in ExportDebug and ExportRelease configurations. -->
+    <WasmBuildNative Condition=" '$(WasmBuildNative)' == '' and '$(Configuration)' == 'ExportDebug' ">true</WasmBuildNative>
+    <WasmBuildNative Condition=" '$(WasmBuildNative)' == '' and '$(Configuration)' == 'ExportRelease' ">true</WasmBuildNative>
+  </PropertyGroup>
+
+  <!-- Configuration for the Mono WASM runtime. Must match the features enabled on GetRuntimePack.csproj. -->
+  <PropertyGroup>
+    <WasmEnableThreads>false</WasmEnableThreads>
+    <WasmEnableExceptionHandling>true</WasmEnableExceptionHandling>
+    <WasmEnableSIMD>true</WasmEnableSIMD>
+  </PropertyGroup>
+
+  <!-- Godot doesn't load globalization data so we must enable invariant mode. -->
+  <PropertyGroup>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!--
+    Trimming turns off reflection-based System.Text.Json serialization by default. Games commonly rely on it and the
+    game assembly is not trimmed, so keep it working unless the project says otherwise.
+  -->
+  <PropertyGroup>
+    <JsonSerializerIsReflectionEnabledByDefault Condition=" '$(JsonSerializerIsReflectionEnabledByDefault)' == '' ">true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+</Project>

@@ -106,6 +106,9 @@ public:
 	static constexpr int32_t JOYPADS_MAX = 16;
 
 	typedef void (*EventDispatchFunc)(const Ref<InputEvent> &p_event);
+	// Godot-Noa: an optional filter that sees every event given to parse_input_event() first. Returning true drops the event.
+	// Used by the console simulator (controller-only input). Null in normal runs.
+	typedef bool (*EventFilterFunc)(const Ref<InputEvent> &p_event);
 
 private:
 	BitField<MouseButtonMask> mouse_button_mask = MouseButtonMask::NONE;
@@ -345,6 +348,7 @@ private:
 	static void (*set_custom_mouse_cursor_func)(const Ref<Resource> &, CursorShape, const Vector2 &);
 
 	EventDispatchFunc event_dispatch_function = nullptr;
+	EventFilterFunc event_filter_function = nullptr;
 
 	bool _should_ignore_joypad_events() const;
 
@@ -368,7 +372,7 @@ public:
 	void get_argument_options(const StringName &p_function, int p_idx, List<String> *r_options) const override;
 #endif
 
-	static Input *get_singleton();
+	static Input *get_singleton() { return singleton; }
 
 	bool is_anything_pressed() const;
 	bool is_any_key_pressed() const;
@@ -513,6 +517,7 @@ public:
 	void release_pressed_events();
 
 	void set_event_dispatch_function(EventDispatchFunc p_function);
+	void set_event_filter_function(EventFilterFunc p_function);
 
 	void set_disable_input(bool p_disable);
 	bool is_input_disabled() const;

@@ -68,6 +68,21 @@ void RendererCanvasCull::_dependency_deleted(const RID &p_dependency, Dependency
 	_canvas_cull_singleton->_item_queue_update(item, true);
 }
 
+// Children are marked as needing a sort whenever one is added, but a new child normally lands at the end,
+// so the list is mostly still in order. Checking that costs O(n) and sorting O(n log n) every frame.
+template <typename T, typename Comparator>
+static void _sort_unless_sorted(Vector<T> &r_items) {
+	const int count = r_items.size();
+	const T *ptr = r_items.ptr();
+	Comparator cmp;
+	for (int i = 1; i < count; i++) {
+		if (cmp(ptr[i], ptr[i - 1])) {
+			r_items.template sort_custom<Comparator>();
+			return;
+		}
+	}
+}
+
 void RendererCanvasCull::_render_canvas_item_tree(RID p_to_render_target, Canvas::ChildItem *p_child_items, int p_child_item_count, const Transform2D &p_transform, const Rect2 &p_clip_rect, const Color &p_modulate, RendererCanvasRender::Light *p_lights, RendererCanvasRender::Light *p_directional_lights, RSE::CanvasItemTextureFilter p_default_filter, RSE::CanvasItemTextureRepeat p_default_repeat, bool p_snap_2d_vertices_to_pixel, uint32_t p_canvas_cull_mask, RenderingServerTypes::RenderInfo *r_render_info) {
 	RENDER_TIMESTAMP("Cull CanvasItem Tree");
 
@@ -313,7 +328,7 @@ void RendererCanvasCull::_cull_canvas_item(Item *p_canvas_item, const Transform2
 	}
 
 	if (ci->children_order_dirty) {
-		ci->child_items.sort_custom<ItemIndexSort>();
+		_sort_unless_sorted<Item *, ItemIndexSort>(ci->child_items);
 		ci->children_order_dirty = false;
 	}
 
@@ -497,7 +512,7 @@ void RendererCanvasCull::render_canvas(RID p_render_target, Canvas *p_canvas, co
 	snapping_2d_transforms_to_pixel = p_snap_2d_transforms_to_pixel;
 
 	if (p_canvas->children_order_dirty) {
-		p_canvas->child_items.sort();
+		_sort_unless_sorted<Canvas::ChildItem, Comparator<Canvas::ChildItem>>(p_canvas->child_items);
 		p_canvas->children_order_dirty = false;
 	}
 
@@ -573,22 +588,6 @@ void RendererCanvasCull::canvas_item_initialize(RID p_rid) {
 	instance->self = p_rid;
 }
 
-// Index of `p_item` in `p_items`, searching from the front and the back at the same time.
-// Gives the same result as a front-to-back search (items are unique), but is fast when the
-// item sits near either end.
-template <typename T>
-static int _find_from_ends(const T *p_items, int p_count, const T &p_item) {
-	for (int lo = 0, hi = p_count - 1; lo <= hi; lo++, hi--) {
-		if (p_items[hi] == p_item) {
-			return hi;
-		}
-		if (p_items[lo] == p_item) {
-			return lo;
-		}
-	}
-	return -1;
-}
-
 void RendererCanvasCull::canvas_item_set_parent(RID p_item, RID p_parent) {
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
@@ -599,11 +598,10 @@ void RendererCanvasCull::canvas_item_set_parent(RID p_item, RID p_parent) {
 			canvas->erase_item(canvas_item);
 		} else if (canvas_item_owner.owns(canvas_item->parent)) {
 			Item *item_owner = canvas_item_owner.get_or_null(canvas_item->parent);
-			// Scene teardown removes the last child first (and the first child when freeing in
-			// creation order), so look from both ends: O(1) instead of O(children) per removal.
-			const int idx = _find_from_ends(item_owner->child_items.ptr(), item_owner->child_items.size(), canvas_item);
-			if (idx >= 0) {
-				item_owner->child_items.remove_at(idx);
+			// Items usually leave in the order they were added, or in reverse, so search from both ends.
+			int64_t child_idx = item_owner->child_items.span().find_from_ends(canvas_item);
+			if (child_idx >= 0) {
+				item_owner->child_items.remove_at(child_idx);
 			}
 
 			if (item_owner->sort_y) {

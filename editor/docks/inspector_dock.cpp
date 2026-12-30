@@ -48,6 +48,7 @@
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/check_box.h"
@@ -679,8 +680,9 @@ void InspectorDock::update(Object *p_object) {
 				active_check->set_pressed_no_signal(v);
 			}
 		}
-		active_check->set_visible(has_visible);
-		add_component_button->set_visible(shown_is_node);
+		const bool unity_ui = NoaUIMode::is_unity();
+		active_check->set_visible(has_visible && unity_ui);
+		add_component_button->set_visible(shown_is_node && unity_ui);
 	}
 	search->set_editable(is_object && !is_text_file);
 	resource_save_button->set_disabled(!is_resource || is_text_file);
@@ -890,12 +892,14 @@ InspectorDock::InspectorDock(EditorData &p_editor_data) {
 	lock_button->set_toggle_mode(true);
 	lock_button->set_tooltip_text(TTRC("Lock the Inspector to the current object.\nThe selection can change without changing what is shown here."));
 	lock_button->connect(SceneStringName(toggled), callable_mp(this, &InspectorDock::_lock_toggled));
+	lock_button->set_visible(NoaUIMode::is_unity()); // Godot mode: the original Inspector header.
 	button_hb->add_child(lock_button);
 
 	new_inspector_button = memnew(Button);
 	new_inspector_button->set_theme_type_variation(SceneStringName(FlatButton));
 	new_inspector_button->set_tooltip_text(TTRC("Open the current object in a new Inspector window."));
 	new_inspector_button->connect(SceneStringName(pressed), callable_mp(this, &InspectorDock::_open_new_inspector));
+	new_inspector_button->set_visible(NoaUIMode::is_unity());
 	button_hb->add_child(new_inspector_button);
 
 	forward_button = memnew(Button);

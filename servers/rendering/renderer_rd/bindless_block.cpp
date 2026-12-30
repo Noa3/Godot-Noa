@@ -48,6 +48,23 @@ void BindlessBlock::begin_frame() {
 		return;
 	}
 
+	// A texture whose GPU image was swapped (streaming, texture_replace) keeps its table slot: the materials hold the
+	// slot number, so it must not be freed and handed to another texture.
+	LocalVector<Pair<RID, RID>> replacements;
+	RendererRD::TextureStorage::get_singleton()->rd_texture_replacements_take(replacements);
+	for (const Pair<RID, RID> &r : replacements) {
+		HashMap<RID, uint32_t>::Iterator it = texture_to_index.find(r.first);
+		if (it == texture_to_index.end() || it->value == 0) {
+			continue;
+		}
+		uint32_t slot = it->value;
+		texture_to_index.remove(it);
+		textures[slot] = r.second;
+		if (r.second.is_valid() && r.second != default_texture && !texture_to_index.has(r.second)) {
+			texture_to_index[r.second] = slot;
+		}
+	}
+
 	bool set_valid = uniform_set.is_valid() && rd->uniform_set_is_valid(uniform_set);
 	if (set_valid) {
 		return;
@@ -78,6 +95,13 @@ void BindlessBlock::begin_frame() {
 	version++;
 }
 
+bool BindlessBlock::is_supported_texture(RID p_texture) const {
+	if (!p_texture.is_valid() || !rd->texture_is_valid(p_texture)) {
+		return true; // Replaced by the default texture.
+	}
+	return rd->texture_get_format(p_texture).texture_type == RD::TEXTURE_TYPE_2D;
+}
+
 uint32_t BindlessBlock::add_texture(RID p_texture) {
 	ERR_FAIL_COND_V_MSG(!is_initialized(), 0, "BindlessBlock not initialized. Call initialize() first.");
 
@@ -89,6 +113,13 @@ uint32_t BindlessBlock::add_texture(RID p_texture) {
 	HashMap<RID, uint32_t>::Iterator it = texture_to_index.find(p_texture);
 	if (it != texture_to_index.end()) {
 		return it->value;
+	}
+
+	// The table is texture2D only. An array, cube or 3D texture in it would make the whole uniform set invalid and
+	// with it every material, so such a texture reads as the default texture (index 0) instead.
+	if (!is_supported_texture(p_texture)) {
+		WARN_PRINT_ONCE("BindlessBlock: a texture that is not a plain 2D texture (array, cube map or 3D) cannot be used by ray tracing shaders; the default texture is used instead.");
+		return 0;
 	}
 
 	if (textures.size() >= MAX_BINDLESS_TEXTURES && free_indices_count == 0) {

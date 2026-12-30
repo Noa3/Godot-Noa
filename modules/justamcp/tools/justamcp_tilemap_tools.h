@@ -29,6 +29,9 @@
 
 #pragma once
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
+
+#ifdef MODULE_TILEMAP_ENABLED
 #ifdef TOOLS_ENABLED
 
 #include "justamcp_tilemap_access.h"
@@ -99,3 +102,5 @@ public:
 };
 
 #endif
+
+#endif // MODULE_TILEMAP_ENABLED

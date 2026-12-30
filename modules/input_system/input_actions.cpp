@@ -31,6 +31,7 @@
 #include "input_actions.h"
 
 #include "input_glyphs.h"
+#include "input_manager.h"
 
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -1256,6 +1257,8 @@ Vector<InputActionSet *> &enabled_sets() {
 } // namespace
 
 void InputActionRunner::add(InputActionSet *p_set) {
+	// The host node runs the sets, it exists only once something needs it.
+	InputManager::request_activation();
 	if (!enabled_sets().has(p_set)) {
 		enabled_sets().push_back(p_set);
 	}

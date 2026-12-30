@@ -36,6 +36,7 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/crypto/crypto_core.h"
+#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
 #include "core/object/callable_mp.h"
@@ -489,7 +490,48 @@ Dictionary remote_control_cmd_play_status(const Dictionary &p_args) {
 #endif
 }
 
+// Snapshot files may only be written below user:// (for example user://screenshots/shot.png), must end in .png,
+// must not contain ".." and must not replace an existing file that is not a PNG.
+static bool _validate_snapshot_path(const String &p_path, String &r_path, String &r_error) {
+	const String allowed = "Snapshots can only be saved as .png files below user:// (for example user://screenshots/shot.png).";
+	String path = p_path.replace("\\", "/");
+	if (!path.begins_with("user://")) {
+		r_error = vformat("Path '%s' is not allowed. %s", p_path, allowed);
+		return false;
+	}
+	const Vector<String> parts = path.substr(7).split("/");
+	for (int i = 0; i < parts.size(); i++) {
+		if (parts[i] == "..") {
+			r_error = vformat("Path '%s' must not contain '..'. %s", p_path, allowed);
+			return false;
+		}
+	}
+	if (path.get_file().is_empty() || path.get_extension().to_lower() != "png") {
+		r_error = vformat("Path '%s' must name a .png file. %s", p_path, allowed);
+		return false;
+	}
+	if (FileAccess::exists(path)) {
+		Ref<FileAccess> existing = FileAccess::open(path, FileAccess::READ);
+		static const uint8_t png_magic[8] = { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A };
+		uint8_t head[8] = {};
+		if (existing.is_null() || existing->get_buffer(head, 8) != 8 || memcmp(head, png_magic, 8) != 0) {
+			r_error = vformat("Refusing to overwrite '%s': it exists and is not a PNG file. %s", p_path, allowed);
+			return false;
+		}
+	}
+	r_path = path;
+	return true;
+}
+
 static Dictionary _snapshot_from_image(const Ref<Image> &p_img, const String &p_source, const String &p_optional_path) {
+	const String requested_path = p_optional_path.strip_edges();
+	String save_path;
+	if (!requested_path.is_empty()) {
+		String path_error;
+		if (!_validate_snapshot_path(requested_path, save_path, path_error)) {
+			return _err(path_error);
+		}
+	}
 	if (p_img.is_null() || p_img->is_empty()) {
 		return _err("Captured image is empty");
 	}
@@ -504,13 +546,13 @@ static Dictionary _snapshot_from_image(const Ref<Image> &p_img, const String &p_
 	ret["mime"] = "image/png";
 	ret["source"] = p_source;
 
-	const String path = p_optional_path.strip_edges();
-	if (!path.is_empty()) {
-		Error err = p_img->save_png(path);
+	if (!save_path.is_empty()) {
+		DirAccess::make_dir_recursive_absolute(save_path.get_base_dir());
+		Error err = p_img->save_png(save_path);
 		if (err != OK) {
-			return _err(vformat("Failed to save PNG to %s", path));
+			return _err(vformat("Failed to save PNG to %s", save_path));
 		}
-		ret["path"] = path;
+		ret["path"] = save_path;
 	}
 	return _ok(ret);
 }
@@ -992,9 +1034,9 @@ void remote_control_register_builtin_commands(RemoteControlRegistry *p_registry)
 	p_registry->register_command("resume_playing", callable_mp_static(remote_control_cmd_resume_playing), "Resume from pause (editor)");
 	p_registry->register_command("resume_scene", callable_mp_static(remote_control_cmd_resume_playing), "Alias for resume_playing");
 	p_registry->register_command("play_status", callable_mp_static(remote_control_cmd_play_status), "Report play/pause state (editor)");
-	p_registry->register_command("snapshot_editor", callable_mp_static(remote_control_cmd_snapshot_editor), "Capture editor main-screen PNG (base64)");
+	p_registry->register_command("snapshot_editor", callable_mp_static(remote_control_cmd_snapshot_editor), "Capture editor main-screen PNG (base64); optional args.path saves a .png below user://");
 	p_registry->register_command("take_editor_screenshot", callable_mp_static(remote_control_cmd_snapshot_editor), "Alias for snapshot_editor");
-	p_registry->register_command("snapshot_scene", callable_mp_static(remote_control_cmd_snapshot_scene), "Capture playing/paused scene PNG (base64)");
+	p_registry->register_command("snapshot_scene", callable_mp_static(remote_control_cmd_snapshot_scene), "Capture playing/paused scene PNG (base64); optional args.path saves a .png below user://");
 	p_registry->register_command("snapshot_play", callable_mp_static(remote_control_cmd_snapshot_scene), "Alias for snapshot_scene");
 	p_registry->register_command("take_game_screenshot", callable_mp_static(remote_control_cmd_snapshot_scene), "Alias for snapshot_scene");
 	p_registry->register_command("save_scene", callable_mp_static(remote_control_cmd_save_scene), "Save current edited scene (editor)");

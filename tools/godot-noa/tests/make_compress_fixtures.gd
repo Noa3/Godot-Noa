@@ -28,6 +28,23 @@ func _init() -> void:
 			noisy.set_pixel(x, y, Color(rng.randf(), rng.randf(), rng.randf(), 1.0))
 	noisy.save_png("res://tex_b.png")
 	noisy.save_png("res://tex_c.png")
+	# tex_d: big flat bands with some alpha (a block-compressed format of 16 bytes per block), 2 MiB and more with mip levels,
+	# so that it is stored in chunks that follow the mip levels.
+	# Smooth random blotches (like a photo scaled up) with flat bands on top; the transform has something to gain there.
+	var small := Image.create(256, 128, false, Image.FORMAT_RGBA8)
+	var rng_d := RandomNumberGenerator.new()
+	rng_d.seed = 11
+	for y in 128:
+		for x in 256:
+			small.set_pixel(x, y, Color(rng_d.randf(), rng_d.randf(), rng_d.randf(), 0.5 + rng_d.randf() * 0.5))
+	small.resize(2048, 1024, Image.INTERPOLATE_CUBIC)
+	var big := small
+	for by in 16:
+		for bx in 32:
+			var band := (bx + by) % 4
+			if band == 0:
+				big.fill_rect(Rect2i(bx * 64, by * 64, 64, 64), Color(0.2, 0.9, 0.3, 0.5))
+	big.save_png("res://tex_d.png")
 
 	var text := ""
 	for i in 3000:

@@ -27,7 +27,7 @@ func sum_squares(values: PackedFloat32Array) -> float:
 
 ## Stock Godot cannot open these scripts
 
-`@native` is an addition of Godot-Noa. Stock Godot (upstream) reports
+`@native` is an addition of GodotN. Stock Godot (upstream) reports
 `Unrecognized annotation: "@native"` and does not load the script. If scripts must stay usable
 in stock Godot, do not use `@native`. Upstream has no annotation of this name (checked against the
 annotation list of this version); if one appears, the name is defined in one place
@@ -44,7 +44,10 @@ warning (`NATIVE_FUNCTION_NOT_TRANSLATABLE`) at the line that is the problem, wi
 The function keeps working in the VM, nothing is silently dropped. What can be translated: `int`, `float`, `bool`,
 `Vector2`, `Vector3` and the packed arrays `PackedFloat32Array`, `PackedInt32Array`, `PackedVector2Array`,
 `PackedVector3Array` as arguments and members; `if`, `while`, `for` over ranges and ints; math functions
-(`sqrt`, `sin`, `abs`, `min`, `max`, `clamp`, ...) and a few Vector functions. Everything else is reported.
+(`sqrt`, `sin`, `cos`, `tan`, `acos`, `asin`, `atan`, `atan2`, `exp`, `log`, `pow`, `floor`, `ceil`, `absf`, `absi`,
+`minf`, `maxf`, `clampf`, `lerpf`, `mini`, `maxi`, `clampi`) and a few Vector functions (`length`, `length_squared`, `dot`,
+on Vector2 also `distance_to` and `normalized`). Not translated: `cross` and `normalized` of a Vector3 (write them out with
+`.x`, `.y`, `.z`), calls of other functions (put the whole calculation into one function), `Color`, `Dictionary` and `&`/`|`. Everything else is reported.
 
 ## Arrays made by a function, and as the body of a job
 

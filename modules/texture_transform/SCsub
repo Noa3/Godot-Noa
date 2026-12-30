@@ -1,0 +1,23 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_texture_transform = env_modules.Clone()
+
+thirdparty_dir = "#thirdparty/noa_compression/"
+env_texture_transform.Prepend(CPPPATH=[thirdparty_dir])
+
+if not env["noa_texture_transform_bc7"]:
+    env_texture_transform.Append(CPPDEFINES=["NOAC_XT_NO_BC7"])
+
+thirdparty_obj = []
+env_thirdparty = env_texture_transform.Clone()
+env_thirdparty.disable_warnings()
+env_thirdparty.add_source_files(thirdparty_obj, [thirdparty_dir + "xt.cpp"])
+env.modules_sources += thirdparty_obj
+
+module_obj = []
+env_texture_transform.add_source_files(module_obj, "*.cpp")
+env.modules_sources += module_obj

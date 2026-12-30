@@ -2062,6 +2062,9 @@ void TextureStorage::texture_replace(RID p_texture, RID p_by_texture) {
 		return;
 	}
 
+	_rd_texture_replaced(tex->rd_texture, by_tex->rd_texture);
+	_rd_texture_replaced(tex->rd_texture_srgb, by_tex->rd_texture_srgb);
+
 	if (tex->rd_texture_srgb.is_valid()) {
 		RD::get_singleton()->free_rid(tex->rd_texture_srgb);
 	}
@@ -2098,6 +2101,23 @@ void TextureStorage::texture_replace(RID p_texture, RID p_by_texture) {
 
 	decal_atlas_mark_dirty_on_texture(p_texture);
 	area_light_atlas_mark_dirty_on_texture(p_texture);
+}
+
+void TextureStorage::_rd_texture_replaced(RID p_old, RID p_new) {
+	if (p_old.is_null() || p_old == p_new) {
+		return;
+	}
+	MutexLock lock(rd_replacements_mutex);
+	if (rd_replacements_wanted) {
+		rd_replacements.push_back(Pair<RID, RID>(p_old, p_new));
+	}
+}
+
+void TextureStorage::rd_texture_replacements_take(LocalVector<Pair<RID, RID>> &r_replacements) {
+	MutexLock lock(rd_replacements_mutex);
+	rd_replacements_wanted = true;
+	r_replacements = rd_replacements;
+	rd_replacements.clear();
 }
 
 void TextureStorage::texture_replace_compatible(RID p_texture, RID p_by_texture) {
@@ -2139,6 +2159,9 @@ void TextureStorage::texture_replace_compatible(RID p_texture, RID p_by_texture)
 	for (int i = 0; i < proxies_to_redirect.size(); i++) {
 		texture_proxy_update(proxies_to_redirect[i], p_texture);
 	}
+
+	_rd_texture_replaced(old_rd_texture, new_rd_texture);
+	_rd_texture_replaced(old_rd_texture_srgb, new_rd_texture_srgb);
 
 	// Replace RD-level textures: patches uniform sets and defers old resources.
 	if (old_rd_texture_srgb.is_valid() && old_rd_texture_srgb != new_rd_texture_srgb) {
@@ -2219,6 +2242,7 @@ void TextureStorage::texture_debug_usage(List<RenderingServerTypes::TextureInfo>
 			continue;
 		}
 		RenderingServerTypes::TextureInfo tinfo;
+		tinfo.texture = rid;
 		tinfo.path = t->path;
 		tinfo.format = t->format;
 		tinfo.width = t->width;
@@ -3390,9 +3414,11 @@ void TextureStorage::_texture_format_from_rd(RD::DataFormat p_rd_format, Texture
 			r_format.swizzle_b = RD::TEXTURE_SWIZZLE_ZERO;
 			r_format.swizzle_a = RD::TEXTURE_SWIZZLE_ONE;
 		} break;
-		case RD::DATA_FORMAT_D32_SFLOAT: {
+		case RD::DATA_FORMAT_D24_UNORM_S8_UINT:
+		case RD::DATA_FORMAT_D32_SFLOAT:
+		case RD::DATA_FORMAT_D32_SFLOAT_S8_UINT: {
 			r_format.image_format = Image::FORMAT_RF;
-			r_format.rd_format = RD::DATA_FORMAT_D32_SFLOAT;
+			r_format.rd_format = p_rd_format;
 			r_format.swizzle_r = RD::TEXTURE_SWIZZLE_R;
 			r_format.swizzle_g = RD::TEXTURE_SWIZZLE_ZERO;
 			r_format.swizzle_b = RD::TEXTURE_SWIZZLE_ZERO;

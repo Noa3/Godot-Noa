@@ -33,6 +33,7 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/dictionary.h"
+#include "scene/main/multiplayer_api.h"
 #include "scene/main/node.h"
 
 // Hit tests against the world as the shooter saw it.
@@ -94,7 +95,7 @@ private:
 	HashMap<ObjectID, Target> targets;
 	double max_rewind = 0.3;
 	double max_origin_distance = 4.0;
-	double min_shot_interval = 0.0;
+	double min_shot_interval = 0.01;
 	double max_range = 1000.0;
 	double view_delay = 0.1;
 	bool enabled = true;
@@ -107,6 +108,9 @@ private:
 	int64_t stat_clamped = 0;
 	bool warned_no_clock = false;
 	int local_sender = 0; // Set while the host's own shot goes through _net_shot().
+	Ref<MultiplayerAPI> connected_api; // The API whose peer_disconnected signal is connected (only while in the tree).
+
+	void _on_peer_disconnected(int p_id);
 
 	int _frame_capacity() const;
 	bool _read_node(Node *p_node, const Target &p_target, Frame &r_frame) const;

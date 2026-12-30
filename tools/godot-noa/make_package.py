@@ -15,6 +15,11 @@ the files changed), then commit the results:
     python3 tools/godot-noa/make_package.py            build all packages
     python3 tools/godot-noa/make_package.py --check    check that the ZIPs and entries match the sources
 
+A published ZIP <id>-<version>.zip is never replaced with different content: people who installed that version
+have its SHA-256 in their packages.json and could not restore it. Raise the version in package.json instead.
+--force replaces it anyway (only for a version nobody has downloaded yet). A ZIP whose content is already
+right is kept as it is, so its hash does not change.
+
 The ZIP is written with fixed times and a fixed order. The check does not compare the ZIP bytes with a new
 build (they depend on the zlib version) but its content, file by file, and the catalog's hash with the
 committed ZIP.
@@ -81,6 +86,16 @@ def write_zip(target: Path, files: dict[str, bytes]) -> None:
             archive.writestr(info, files[name])
 
 
+def zip_matches(target: Path, expected: dict[str, bytes]) -> bool:
+    """True if the ZIP holds exactly these files with this content (compared member by member, not as bytes)."""
+    try:
+        with zipfile.ZipFile(target) as archive:
+            names = sorted(archive.namelist())
+            return names == sorted(expected) and all(archive.read(name) == expected[name] for name in names)
+    except (zipfile.BadZipFile, OSError):
+        return False
+
+
 def catalog_entry(meta: dict[str, Any], zip_name: str, digest: str) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "id": meta["id"],
@@ -93,6 +108,10 @@ def catalog_entry(meta: dict[str, Any], zip_name: str, digest: str) -> dict[str,
         "download_url": BASE_URL + zip_name,
         "sha256": digest,
     }
+    # Optional catalog fields for groups and search (docs/godot-noa/PACKAGES.md).
+    for key in ("category", "tags", "depends", "renderers"):
+        if key in meta:
+            entry[key] = meta[key]
     return entry
 
 
@@ -100,15 +119,33 @@ def package_dirs() -> list[Path]:
     return sorted(p for p in PACKAGES.iterdir() if (p / "package.json").is_file())
 
 
-def build() -> None:
+def build(only: str | None = None, force: bool = False) -> None:
+    selected = [p for p in package_dirs() if only is None or p.name == only]
+    # Refuse before anything is written: a published version must not change.
+    conflicts: list[str] = []
+    for package_dir in selected:
+        meta = load_meta(package_dir)
+        target = ZIPS / f"{meta['id']}-{meta['version']}.zip"
+        if target.exists() and not zip_matches(target, package_files(package_dir, meta)):
+            conflicts.append(
+                f"{target.name} is already published with different content. Raise the version in {package_dir.name}/package.json (currently {meta['version']}) and run this again."
+            )
+    if conflicts and not force:
+        for conflict in conflicts:
+            print("ERROR:", conflict, file=sys.stderr)
+        raise SystemExit("Nothing was written. Use --force only for a version nobody has downloaded yet.")
     ids: list[str] = []
-    for package_dir in package_dirs():
+    for package_dir in selected:
         meta = load_meta(package_dir)
         zip_name = f"{meta['id']}-{meta['version']}.zip"
         target = ZIPS / zip_name
-        if target.exists():
-            print(f"{zip_name} exists, replaced")
-        write_zip(target, package_files(package_dir, meta))
+        files = package_files(package_dir, meta)
+        if target.exists() and zip_matches(target, files):
+            print(f"{zip_name} is up to date, kept")
+        else:
+            if target.exists():
+                print(f"{zip_name} exists with different content, replaced (--force)")
+            write_zip(target, files)
         digest = sha256_of(target.read_bytes())
         CATALOG.mkdir(parents=True, exist_ok=True)
         with open(CATALOG / f"{meta['id']}.json", "w", encoding="utf-8", newline="\n") as fh:
@@ -164,10 +201,14 @@ def check() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("--check", action="store_true", help="check that ZIPs and catalog entries match the sources")
+    parser.add_argument("--only", metavar="ID", help="build only this package (the other ZIPs stay untouched)")
+    parser.add_argument(
+        "--force", action="store_true", help="replace a ZIP of the same version even if its content differs"
+    )
     args = parser.parse_args()
     if args.check:
         return check()
-    build()
+    build(args.only, args.force)
     return 0
 
 

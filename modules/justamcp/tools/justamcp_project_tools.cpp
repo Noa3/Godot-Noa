@@ -99,6 +99,9 @@ Dictionary JustAMCPProjectTools::execute_tool(const String &p_tool_name, const D
 	if (tool_name == "get_project_info") {
 		return get_project_info(p_args);
 	}
+	if (tool_name == "run_project_script") {
+		return run_project_script(p_args);
+	}
 	if (tool_name == "set_project_setting") {
 		return set_project_setting(p_args);
 	}

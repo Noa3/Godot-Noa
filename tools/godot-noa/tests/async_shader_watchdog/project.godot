@@ -1,0 +1,15 @@
+config_version=5
+
+[application]
+
+config/name="AsyncShaderWatchdog"
+run/main_scene="res://main.tscn"
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+shader_compiler/async_compile/enabled=true
+shader_compiler/async_compile/mode=2
+shader_compiler/async_compile/timeout_seconds=3
+shader_compiler/async_compile/debug_stall_compile=true
+shader_compiler/async_compile/log_pending=true

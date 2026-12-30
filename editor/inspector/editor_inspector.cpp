@@ -50,9 +50,11 @@
 #include "editor/inspector/editor_property_name_processor.h"
 #include "editor/inspector/editor_resource_picker.h"
 #include "editor/inspector/multi_node_edit.h"
+#include "editor/inspector/prefab_override_support.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/settings/noa_ui_mode.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/margin_container.h"
 #include "scene/gui/separator.h"
@@ -608,6 +610,13 @@ void EditorProperty::_notification(int p_what) {
 				color.a = 0.5;
 			}
 
+			if (prefab_override) {
+				// Godot-Noa: Unity-style override look, a blue bar at the left edge and a bold name.
+				draw_rect(Rect2(is_layout_rtl() ? size.width - 3 * EDSCALE : 0, 0, 3 * EDSCALE, size.height), Color(0.27, 0.58, 0.96));
+				font = theme_cache.bold_font;
+				font_size = theme_cache.bold_font_size;
+			}
+
 			int ofs = theme_cache.font_offset;
 			int text_limit = text_size - ofs;
 			int padding = theme_cache.padding;
@@ -1040,10 +1049,14 @@ void EditorProperty::update_editor_property_status() {
 		}
 	}
 
-	if (new_can_revert != can_revert || new_pinned != pinned || new_checked != checked || new_warning != draw_prop_warning) {
+	// Godot-Noa: only the Unity look marks prefab overrides.
+	const bool new_prefab_override = new_can_revert && NoaUIMode::is_unity() && PrefabOverrideSupport::is_prefab_node(object);
+
+	if (new_can_revert != can_revert || new_prefab_override != prefab_override || new_pinned != pinned || new_checked != checked || new_warning != draw_prop_warning) {
 		if (new_can_revert != can_revert) {
 			emit_signal(SNAME("property_can_revert_changed"), property, new_can_revert);
 		}
+		prefab_override = new_prefab_override;
 		draw_prop_warning = new_warning;
 		can_revert = new_can_revert;
 		pinned = new_pinned;
@@ -1664,6 +1677,19 @@ void EditorProperty::menu_option(int p_option) {
 			emit_changed(_get_revert_property(), revert_value);
 			update_property();
 		} break;
+		case MENU_APPLY_TO_PREFAB: {
+			accept_event();
+			Node *node = Object::cast_to<Node>(object);
+			ERR_FAIL_NULL(node);
+			const String error = PrefabOverrideSupport::apply_to_prefab(node, property);
+			if (!error.is_empty()) {
+				EditorNode::get_singleton()->show_warning(error, TTR("Apply to Prefab"));
+				break;
+			}
+			NodePath applied_path;
+			EditorToaster::get_singleton()->popup_str(vformat(TTR("Applied '%s' to the prefab '%s'."), property, PrefabOverrideSupport::get_source_scene(node, applied_path).get_file()), EditorToaster::SEVERITY_INFO);
+			update_property();
+		} break;
 		case MENU_OPEN_DOCUMENTATION: {
 			ScriptEditor::get_singleton()->goto_help(doc_path);
 			ScriptEditor::get_singleton()->focus_editor();
@@ -1782,6 +1808,7 @@ EditorProperty::EditorProperty() {
 	add_child(right_container);
 
 	set_process_shortcut_input(true);
+	set_translation_domain(EditorStringName(godot_editor));
 }
 
 void EditorProperty::_update_popup() {
@@ -1833,6 +1860,9 @@ void EditorProperty::_update_popup() {
 		}
 		if (can_revert) {
 			menu->add_icon_item(theme_cache.revert_icon, TTR("Revert Value"), MENU_REVERT_VALUE);
+		}
+		if (prefab_override && PrefabOverrideSupport::can_apply_to_prefab(Object::cast_to<Node>(object), property)) {
+			menu->add_item(TTRC("Apply to Prefab"), MENU_APPLY_TO_PREFAB);
 		}
 	}
 	if (!doc_path.is_empty() && ScriptEditor::get_singleton() && EditorNode::get_singleton()) {
@@ -1994,7 +2024,7 @@ void EditorInspectorCategory::_notification(int p_what) {
 			int hs = theme_cache.horizontal_separation;
 			int icon_size = theme_cache.class_icon_size;
 
-			if (!is_favorite) {
+			if (NoaUIMode::is_unity() && !is_favorite) {
 				Ref<Texture2D> arrow = folded ? theme_cache.icon_arrow_collapsed : theme_cache.icon_arrow;
 				if (arrow.is_valid()) {
 					Point2 arrow_pos = Point2(sb->get_content_margin(SIDE_LEFT) + hs, (get_size().height - arrow->get_height()) / 2).round();
@@ -2005,7 +2035,7 @@ void EditorInspectorCategory::_notification(int p_what) {
 				}
 			}
 
-			if (!is_favorite && theme_cache.icon_menu.is_valid()) {
+			if (NoaUIMode::is_unity() && !is_favorite && theme_cache.icon_menu.is_valid()) {
 				const Ref<Texture2D> &dots = theme_cache.icon_menu;
 				Point2 dots_pos = Point2(get_size().width - sb->get_content_margin(SIDE_RIGHT) - hs - dots->get_width(), (get_size().height - dots->get_height()) / 2).round();
 				if (is_layout_rtl()) {
@@ -2084,7 +2114,7 @@ void EditorInspectorCategory::set_property_info(const PropertyInfo &p_info) {
 		}
 	}
 	if (label.is_empty()) {
-		label = String(info.name).capitalize(); // Unity-style display name, e.g. "Mesh Instance 3D".
+		label = NoaUIMode::is_unity() ? String(info.name).capitalize() : String(info.name); // Unity-style display name, e.g. "Mesh Instance 3D".
 	}
 	_update_icon();
 }
@@ -2265,16 +2295,18 @@ void EditorInspectorCategory::gui_input(const Ref<InputEvent> &p_event) {
 	const Ref<InputEventMouseButton> &mb = p_event;
 	if (mb.is_valid() && mb->is_pressed() && mb->get_button_index() == MouseButton::LEFT && !is_favorite) {
 		// Three-dot button at the right edge opens the block menu (Unity-style).
-		if (theme_cache.icon_menu.is_valid() && mb->get_position().x > get_size().width - theme_cache.icon_menu->get_width() * 2) {
+		if (NoaUIMode::is_unity() && theme_cache.icon_menu.is_valid() && mb->get_position().x > get_size().width - theme_cache.icon_menu->get_width() * 2) {
 			_popup_context_menu(get_screen_position() + mb->get_position());
 			accept_event();
 			return;
 		}
 		// Unity-style foldout: clicking the header collapses the block.
-		set_folded(!folded);
-		emit_signal(SNAME("folded_changed"), folded);
-		accept_event();
-		return;
+		if (NoaUIMode::is_unity()) {
+			set_folded(!folded);
+			emit_signal(SNAME("folded_changed"), folded);
+			accept_event();
+			return;
+		}
 	}
 	if (mb.is_valid() && mb->is_pressed() && mb->get_button_index() == MouseButton::RIGHT) {
 		_popup_context_menu(get_screen_position() + mb->get_position());
@@ -4201,6 +4233,8 @@ void EditorInspector::initialize_property_theme(EditorProperty::ThemeCache &p_ca
 	}
 
 	p_cache.font = p_control->get_theme_font(SceneStringName(font), SNAME("Tree"));
+	p_cache.bold_font = p_control->get_theme_font(SNAME("bold"), EditorStringName(EditorFonts));
+	p_cache.bold_font_size = p_control->get_theme_font_size(SNAME("bold_size"), EditorStringName(EditorFonts));
 
 	p_cache.background = p_control->get_theme_stylebox(SNAME("bg"), SNAME("EditorProperty"));
 	p_cache.background_selected = p_control->get_theme_stylebox(SNAME("bg_selected"), SNAME("EditorProperty"));
@@ -6819,4 +6853,5 @@ EditorInspector::EditorInspector() {
 
 	set_draw_focus_border(true);
 	set_scroll_on_drag_hover(true);
+	set_translation_domain(EditorStringName(godot_editor));
 }

@@ -118,6 +118,7 @@ public:
 
 	virtual String get_unique_id() const override;
 	virtual String get_processor_name() const override;
+	virtual int get_physical_processor_count() const override;
 
 	virtual bool is_sandboxed() const override;
 

@@ -36,6 +36,7 @@
 #include "core/os/os.h"
 #include "core/string/ustring.h"
 #include "drivers/gles3/rasterizer_util_gles3.h"
+#include "drivers/gles3/shader_gles3.h"
 
 #ifdef ANDROID_ENABLED
 #include <platform_egl.h>
@@ -133,6 +134,14 @@ Config::Config() {
 
 	// sanity clamp buffer size to 16K..1MB
 	max_uniform_buffer_size = CLAMP(max_uniform_buffer_size, 16384, 1048576);
+
+	// The driver can compile and link programs on its own threads and tells when it is done (WebGL 2 and ANGLE have it too).
+	parallel_shader_compile_supported = extensions.has("GL_KHR_parallel_shader_compile");
+	ShaderGLES3::set_parallel_compile_supported(parallel_shader_compile_supported);
+	// Used only when the project turned on rendering/shader_compiler/async_compile/enabled, otherwise shaders compile as ever.
+	const bool parallel_shader_compile_enabled = GLOBAL_GET("rendering/shader_compiler/async_compile/enabled");
+	ShaderGLES3::set_parallel_compile_enabled(parallel_shader_compile_enabled);
+	print_verbose(String("OpenGL: parallel shader compilation is ") + (parallel_shader_compile_supported ? "available" : "not available") + (parallel_shader_compile_enabled ? ", async compile is enabled." : ", async compile is off."));
 
 	support_anisotropic_filter = extensions.has("GL_EXT_texture_filter_anisotropic");
 	if (support_anisotropic_filter) {

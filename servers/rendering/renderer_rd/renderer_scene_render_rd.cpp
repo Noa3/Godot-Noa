@@ -36,6 +36,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/image.h"
+#include "servers/rendering/renderer_geometry_instance.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
 #include "servers/rendering/renderer_rd/pipeline_hash_map_rd.h"
@@ -1923,6 +1924,9 @@ BitField<RSE::RenderingNotReadyReason> RendererSceneRenderRD::get_not_ready_reas
 	BitField<RSE::RenderingNotReadyReason> reasons = 0;
 	if (pipeline_hash_map_rd_compilations_in_flight.get() > 0) {
 		reasons.set_flag(RSE::RENDERING_NOT_READY_PIPELINE_COMPILATION);
+	}
+	if (RenderShaderCompile::pending_instances.get() > 0) {
+		reasons.set_flag(RSE::RENDERING_NOT_READY_SHADER_COMPILATION);
 	}
 	return reasons;
 }

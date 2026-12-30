@@ -65,6 +65,11 @@ public:
 	void set_parallel_threshold(int p_threshold);
 	int get_parallel_threshold() const;
 
+	// The instruction set level of the fast loops (see CPUFeatures). Setting it caps the level, it never goes above what the CPU can do.
+	void set_cpu_level(const String &p_level);
+	String get_cpu_level() const;
+	String get_detected_cpu_level() const;
+
 	// Float arrays.
 	PackedFloat32Array add(const PackedFloat32Array &p_a, const PackedFloat32Array &p_b) const;
 	PackedFloat32Array sub(const PackedFloat32Array &p_a, const PackedFloat32Array &p_b) const;

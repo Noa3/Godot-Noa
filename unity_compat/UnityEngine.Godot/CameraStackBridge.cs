@@ -36,6 +36,19 @@ namespace UnityEngine
             return d;
         }
 
+        // The engine node of a camera, or null when the camera's object is gone (scene change, Destroy).
+        static Godot.Node NodeOf(Camera c)
+        {
+            try
+            {
+                var go = c?.gameObject;
+                if (go == null || !Godot.GodotObject.IsInstanceValid(go.node)) return null;
+                var n = c.GodotNode;
+                return n != null && Godot.GodotObject.IsInstanceValid(n) ? n : null;
+            }
+            catch (Exception) { return null; }
+        }
+
         static Godot.Node FindStack(Godot.Node cameraNode)
         {
             foreach (var c in cameraNode.GetChildren()) if (c.GetClass() == "CameraStack") return c;
@@ -76,7 +89,7 @@ namespace UnityEngine
                 try
                 {
                     baseCam = d.gameObject?.GetComponent<Camera>();
-                    node = baseCam?.GodotNode;
+                    node = NodeOf(baseCam);
                 }
                 catch (Exception) { continue; }
                 if (node == null || !Godot.GodotObject.IsInstanceValid(node) || !node.IsInsideTree()) continue;
@@ -114,8 +127,8 @@ namespace UnityEngine
             var wanted = new List<Camera>();
             foreach (var c in d.cameraStack)
             {
-                var n = c?.GodotNode;
-                if (n == null || !Godot.GodotObject.IsInstanceValid(n) || !n.IsInsideTree() || !c.enabled || n == node) continue;
+                var n = NodeOf(c);
+                if (n == null || !n.IsInsideTree() || !c.enabled || n == node) continue;
                 wanted.Add(c);
             }
             if (wanted.Count == 0)
@@ -138,13 +151,13 @@ namespace UnityEngine
             foreach (var c in wanted)
             {
                 var ov = (Godot.Resource)Godot.ClassDB.Instantiate("CameraOverlay").Obj;
-                ov.Set("camera", stack.GetPathTo(c.GodotNode));
+                ov.Set("camera", stack.GetPathTo(NodeOf(c)));
                 var ucd = c.gameObject.GetComponent<UniversalAdditionalCameraData>();
                 ov.Set("clear_depth", ucd == null || ucd.clearDepth);
                 ov.Set("render_shadows", ucd == null || ucd.renderShadows);
-                if (!(c.GodotNode is Godot.Camera3D)) ov.Set("canvas_cull_mask", (long)(uint)c.cullingMask);
+                if (!(NodeOf(c) is Godot.Camera3D)) ov.Set("canvas_cull_mask", (long)(uint)c.cullingMask);
                 var layers = new Godot.Collections.Array();
-                CollectCanvasLayers(UnityRuntime.Tree.Root, CameraFileId(c.GodotNode), stack, layers);
+                CollectCanvasLayers(UnityRuntime.Tree.Root, CameraFileId(NodeOf(c)), stack, layers);
                 ov.Set("canvas_layers", layers);
                 list.Add(ov);
             }
@@ -159,8 +172,8 @@ namespace UnityEngine
             sb.Append(baseCam.cullingMask).Append('|');
             foreach (var c in d.cameraStack)
             {
-                var n = c?.GodotNode;
-                if (n == null || !Godot.GodotObject.IsInstanceValid(n)) { sb.Append("x;"); continue; }
+                var n = NodeOf(c);
+                if (n == null) { sb.Append("x;"); continue; }
                 var ucd = c.gameObject.GetComponent<UniversalAdditionalCameraData>();
                 sb.Append(n.GetInstanceId()).Append(',').Append(c.enabled ? 1 : 0).Append(',').Append(c.cullingMask).Append(',')
                   .Append(ucd == null || ucd.clearDepth ? 1 : 0).Append(ucd == null || ucd.renderShadows ? 1 : 0).Append(n.IsInsideTree() ? 1 : 0).Append(';');

@@ -2865,8 +2865,8 @@
 			The maximum linear velocity that a [RigidBody3D] can reach, in meters per second.
 			This is mainly used as a fail-safe, to prevent the simulation from exploding, as fast-moving objects colliding with complex physics structures can otherwise cause them to go out of control. Fast-moving objects can also cause a lot of stress on the collision detection system, which can slow down the simulation considerably.
 		</member>
-		<member name="physics/jolt_physics_3d/limits/temporary_memory_buffer_size" type="int" setter="" getter="" default="64">
-			The amount of memory to pre-allocate for the stack allocator used within Jolt, in MiB. This allocator is used within the physics step to store things that are only needed during it, like which bodies are in contact, how they form islands and the data needed to solve the contacts. The buffers inside it grow with [member physics/jolt_physics_3d/limits/max_body_pairs] and [member physics/jolt_physics_3d/limits/max_contact_constraints], so raise this value together with them. When it is exceeded a warning is reported and a slower allocator is used.
+		<member name="physics/jolt_physics_3d/limits/temporary_memory_buffer_size" type="int" setter="" getter="" default="32">
+			The amount of memory to pre-allocate for the stack allocator used within Jolt, in MiB. This allocator is used within the physics step to store things that are only needed during it, like which bodies are in contact, how they form islands and the data needed to solve the contacts. The buffers inside it grow with [member physics/jolt_physics_3d/limits/max_body_pairs] and [member physics/jolt_physics_3d/limits/max_contact_constraints], so raise this value together with them. The default is 32 for existing projects, as in Godot 4.8; new projects created with Godot-Noa start with 64, because the raised default limits of Godot-Noa need more. When it is exceeded a warning is reported and a slower allocator is used.
 		</member>
 		<member name="physics/jolt_physics_3d/limits/world_boundary_shape_size" type="float" setter="" getter="" default="2000.0">
 			The size of [WorldBoundaryShape3D] boundaries, for all three dimensions. The plane is effectively centered within a box of this size, and anything outside of the box will not collide with it. This is necessary as [WorldBoundaryShape3D] is not unbounded when using Jolt, in order to prevent precision issues.
@@ -3349,8 +3349,8 @@
 			If [code]true[/code], applies a bicubic filter during lightmap sampling. This makes lightmaps look much smoother, at a moderate performance cost.
 			[b]Note:[/b] The bicubic filter exaggerates the 'bleeding' effect that occurs when a lightmap's resolution is low enough.
 		</member>
-		<member name="rendering/lightmapping/lightmap_gi/max_visible_lightmaps" type="int" setter="" getter="" default="16">
-			How many [LightmapGI] nodes can show their baked light at the same time in the Forward+ and Mobile renderers. Meshes of further [LightmapGI] nodes that are in view are drawn without baked light. A [LightmapGI] with many meshes counts once, so prefer one node per level and use more only where parts of a level are baked separately. Every lightmap takes two texture bindings in the scene shader; on devices that offer fewer than 128 textures per shader stage the limit stays at 8.
+		<member name="rendering/lightmapping/lightmap_gi/max_visible_lightmaps" type="int" setter="" getter="" default="8">
+			How many [LightmapGI] nodes can show their baked light at the same time in the Forward+ and Mobile renderers. Meshes of further [LightmapGI] nodes that are in view are drawn without baked light. A [LightmapGI] with many meshes counts once, so prefer one node per level and use more only where parts of a level are baked separately. Every lightmap takes two texture bindings in the scene shader; on devices that offer fewer than 128 textures per shader stage the limit stays at 8. The default is 8 for existing projects, as in Godot 4.8; new Forward+ and Mobile projects created with Godot-Noa start with 16.
 		</member>
 		<member name="rendering/lightmapping/primitive_meshes/texel_size" type="float" setter="" getter="" default="0.2">
 			The texel_size that is used to calculate the [member Mesh.lightmap_size_hint] on [PrimitiveMesh] resources if [member PrimitiveMesh.add_uv2] is enabled.

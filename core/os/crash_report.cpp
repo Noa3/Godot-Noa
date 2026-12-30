@@ -600,8 +600,12 @@ void CrashReport::set_report_directory(const String &p_dir) {
 		return;
 	}
 	String dir = p_dir.replace("\\", "/");
-	DirAccess::make_dir_recursive_absolute(dir);
 	copy_string(report_dir, sizeof(report_dir), dir);
+	if (!enabled.load()) {
+		// No report will be written, so do not create the folder and do not delete old reports.
+		return;
+	}
+	DirAccess::make_dir_recursive_absolute(dir);
 
 	// Keep the newest reports only, with room for the one this run may still write (nothing can be deleted safely at
 	// crash time), so the folder never holds more than max_reports files.

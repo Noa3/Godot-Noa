@@ -163,6 +163,33 @@ TEST_CASE("[CrashReport] Only the newest reports are kept") {
 	remove_dir(dir);
 }
 
+TEST_CASE("[CrashReport] A switched off report neither creates the folder nor deletes old reports") {
+	CrashReport::initialize();
+	const String base = make_temp_dir("off");
+	const String missing = base.path_join("crash_reports");
+	CrashReport::set_enabled(false);
+	CrashReport::set_report_directory(missing);
+	CHECK_FALSE(DirAccess::dir_exists_absolute(missing));
+	CHECK_FALSE(CrashReport::should_write_report());
+
+	for (int i = 1; i <= 5; i++) {
+		Ref<FileAccess> f = FileAccess::open(base.path_join(vformat("crash_20261229-00000%d_1.txt", i)), FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string("x");
+	}
+	CrashReport::set_max_reports(3);
+	CrashReport::set_report_directory(base);
+	CHECK(CrashReport::list_reports(base).size() == 5);
+
+	CrashReport::set_enabled(true);
+	CrashReport::set_report_directory(missing);
+	CHECK(DirAccess::dir_exists_absolute(missing));
+
+	CrashReport::set_max_reports(20);
+	remove_dir(missing);
+	remove_dir(base);
+}
+
 TEST_CASE("[CrashReport] No report is written while it is switched off") {
 	CrashReport::initialize();
 	CrashReport::set_enabled(false);

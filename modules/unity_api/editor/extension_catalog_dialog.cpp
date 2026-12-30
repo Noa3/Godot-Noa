@@ -288,9 +288,16 @@ void ExtensionCatalogDialog::_prepare_install() {
 		pending_install.clear();
 	} else {
 		// The entry, what it depends on and the members of a bundle, minus what the project has already.
+		// An installed entry whose catalog version differs is not "had": installing it again updates it.
 		PackedStringArray have;
+		bool updating = false;
 		for (const Variant &v : ExtensionCatalog::list_extensions()) {
-			have.push_back(Dictionary(v)["id"]);
+			const Dictionary installed = v;
+			if (installed["id"] == current["id"] && String(current["kind"]) != "bundle" && !String(current["version"]).is_empty() && String(installed["version"]) != String(current["version"])) {
+				updating = true;
+				continue;
+			}
+			have.push_back(installed["id"]);
 		}
 		Array catalog;
 		for (const Dictionary &e : entries) {
@@ -315,6 +322,10 @@ void ExtensionCatalogDialog::_prepare_install() {
 		}
 		text = vformat(TTR("Download %d package(s) (%s):"), pending_install.size(), String::humanize_size(int64_t(plan["bytes"])) + (int(plan["unknown_sizes"]) > 0 ? TTR(" + unknown") : String())) + "\n" + text;
 		text += TTR("\nThe files are checked against the SHA-256 of the catalog. Plugins are not enabled automatically.");
+		if (updating) {
+			title = TTR("Update extension");
+			text += "\n" + TTR("An update replaces the installed folder. If the folder has local changes, the old one is moved to .godot/package_backups/ first.");
+		}
 		if (!PackedStringArray(plan["unknown"]).is_empty()) {
 			text += "\n" + vformat(TTR("Not in this catalog (skipped): %s"), String(", ").join(plan["unknown"]));
 		}
@@ -323,7 +334,7 @@ void ExtensionCatalogDialog::_prepare_install() {
 		}
 		text = needs + text;
 		bool consent_needed = !needs.is_empty();
-		consent_dialog->set_ok_button_text(consent_needed ? TTR("I agree, install") : TTR("Install"));
+		consent_dialog->set_ok_button_text(consent_needed ? TTR("I agree, install") : (updating ? TTR("Update") : TTR("Install")));
 		consent_dialog->set_title(title);
 		consent_text->set_text(text);
 		consent_dialog->popup_centered(Size2(560, 320) * EDSCALE);

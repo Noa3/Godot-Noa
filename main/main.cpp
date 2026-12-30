@@ -906,6 +906,9 @@ void Main::test_cleanup() {
 		TextServerManager::get_singleton()->get_interface(i)->cleanup();
 	}
 
+	// Like `Main::cleanup()`: release scripts that tests loaded through the script cache, before the languages are freed.
+	ScriptServer::finish_languages();
+
 	ResourceLoader::remove_custom_loaders();
 	ResourceSaver::remove_custom_savers();
 	PropertyListHelper::clear_base_helpers();

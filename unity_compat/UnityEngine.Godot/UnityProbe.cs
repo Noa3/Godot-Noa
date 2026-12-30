@@ -184,6 +184,13 @@ namespace UnityEngine
             foreach (var b in UnityRuntime.AllBehaviours())
                 if (b is global::Cinemachine.CinemachineVirtualCameraBase v)
                     sb.AppendLine($"cinemachine {v.gameObject.Node.GetPath()} ({v.GetType().Name}): live={v.IsLive} priority={v.Priority} follow={(v.Follow == null ? "none" : v.Follow.gameObject.Node.GetPath().ToString() + " at " + v.Follow.position)}");
+            foreach (var b in UnityRuntime.AllBehaviours())
+                if (b is global::Cinemachine.CinemachineConfiner2D cf)
+                {
+                    var shape = cf.BoundingShape2D ?? cf.m_BoundingShape2D;
+                    string info = shape == null ? "no shape assigned" : $"shape {shape.GetType().Name} on {shape.gameObject.Node.GetPath()}, bounds center={shape.bounds.center} size={shape.bounds.size}";
+                    sb.AppendLine($"confiner {cf.gameObject.Node.GetPath()} ({cf.GetType().FullName}): {info}; live camera here={CinemachineRuntime.Live != null && CinemachineRuntime.Live.gameObject == cf.gameObject}, clamp active={shape != null && shape.bounds.size.x > 0f && shape.bounds.size.y > 0f}");
+                }
             foreach (var n in All(root))
             {
                 if (n is Godot.Camera3D c3) sb.AppendLine($"camera3d {n.GetPath()}: current={c3.Current} at {c3.GlobalPosition}, {Chain(n)}");

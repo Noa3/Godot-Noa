@@ -192,8 +192,25 @@ public partial class Main : Node3D
             // The view is 10 units high and as wide as the window shows (half width = 5 * aspect): the centre stays that far from x = 50.
             Check("cinemachine: the confiner keeps the view inside the bounds", cineCam.GlobalPosition.X > 20f && cineCam.GlobalPosition.X < 50f);
         }
+        else if (f >= 36 && f <= 40) CompositeConfiner(f);
     }
     Camera3D cineCam; UnityEngine.GameObject cineTarget;
+
+    // The shape is assigned at run time and is a composite of two boxes: the bounds are the union of both.
+    void CompositeConfiner(int f)
+    {
+        if (f == 36)
+        {
+            var comp = new UnityEngine.GameObject("CompBounds");
+            comp.node.AddChild(new Godot.CollisionShape2D { Shape = new Godot.RectangleShape2D { Size = new Godot.Vector2(2500, 6000) }, Position = new Godot.Vector2(-750, 0) });
+            comp.node.AddChild(new Godot.CollisionShape2D { Shape = new Godot.RectangleShape2D { Size = new Godot.Vector2(3000, 6000) }, Position = new Godot.Vector2(1500, 0) });
+            var c = comp.AddComponent<UnityEngine.CompositeCollider2D>();
+            foreach (var b in UnityEngine.UnityRuntime.AllBehaviours())
+                if (b is global::Cinemachine.CinemachineConfiner2D conf) { conf.BoundingShape2D = c; conf.InvalidateCache(); }
+        }
+        else if (f == 40)
+            Check("cinemachine: a composite shape assigned at run time confines to the union of its boxes", cineCam.GlobalPosition.X > 20f && cineCam.GlobalPosition.X < 26f);
+    }
 
     void ExtraPhase()
     {

@@ -264,6 +264,19 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		onStage: null,
 		/**
+		 * A callback function that is called when the engine crashes (for example because the device ran out of memory).
+		 * By default a message is shown on top of the page.
+		 *
+		 * @callback EngineConfig.onAbort
+		 * @param {string} message The abort message from the engine.
+		 */
+		/**
+		 * @ignore
+		 * @export
+		 * @type {?function(string)}
+		 */
+		onAbort: null,
+		/**
 		 * A callback function for handling the standard output stream. This method should usually only be used in debug pages.
 		 *
 		 * By default, ``console.log()`` is used.
@@ -329,12 +342,30 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 	 * @ignore
 	 * @param {string} loadPath
 	 * @param {!Response} response
+	 * @param {function(!Error)=} onFail Godot-Noa: called when the engine's WebAssembly cannot be compiled or started.
 	 * @return {!Object}
 	 */
-	Config.prototype.getModuleConfig = function (loadPath, response) {
+	Config.prototype.getModuleConfig = function (loadPath, response, onFail) {
 		let r = response;
 		const gdext = this.gdextensionLibs;
+		// Godot-Noa: without this the start-up promise never settled when the browser refused the module (old browser,
+		// out of memory on a phone), and the page stayed on the progress bar for ever.
+		function fail(err) {
+			const explained = Features.explainWasmError(err);
+			if (typeof (onFail) === 'function') {
+				onFail(explained);
+			}
+		}
+		const onAbort = this.onAbort;
 		return {
+			'onAbort': function (what) {
+				// The engine crashed (typically out of memory on a small device). Without a message the canvas just freezes.
+				if (typeof (onAbort) === 'function') {
+					onAbort(what);
+				} else {
+					Features.showFatalNotice(Features.explainAbort(what));
+				}
+			},
 			'print': this.onPrint,
 			'printErr': this.onPrintError,
 			'thisProgram': this.executable,
@@ -346,11 +377,11 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 					onSuccess(result['instance'], result['module']);
 				}
 				if (typeof (WebAssembly.instantiateStreaming) !== 'undefined') {
-					WebAssembly.instantiateStreaming(Promise.resolve(r), imports).then(done);
+					WebAssembly.instantiateStreaming(Promise.resolve(r), imports).then(done, fail);
 				} else {
 					r.arrayBuffer().then(function (buffer) {
-						WebAssembly.instantiate(buffer, imports).then(done);
-					});
+						WebAssembly.instantiate(buffer, imports).then(done, fail);
+					}, fail);
 				}
 				r = null;
 				return {};

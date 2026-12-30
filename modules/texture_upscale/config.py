@@ -1,5 +1,6 @@
 def can_build(env, platform):
-    return True
+    # The queue measures texture size on screen through the 3D camera (Viewport::get_camera_3d()).
+    return not env["disable_3d"]
 
 
 def can_disable_if_unused():

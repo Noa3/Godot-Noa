@@ -152,8 +152,12 @@ def write_report(results, path, args):
     out.append("|---|---|---|---|---|---|---|")
     for r in results:
         d = parse_summary(r["summary"])
-        g, w = d.get("gpu", (0, 0, 0)), d.get("wall", (0, 0, 0))
-        out.append(f"| {r['label']} | {g[0]:.2f} | {g[1]:.2f} | {g[2]:.2f} | {w[0]:.2f} | {w[1]:.2f} | {w[2]:.2f} |")
+        g, w = d.get("gpu"), d.get("wall", (0, 0, 0))
+        if g is None:  # The driver reported no GPU timestamps (all 0): say so instead of printing 0.00.
+            gpu_cells = "n/a (no GPU timestamps) | n/a | n/a"
+        else:
+            gpu_cells = f"{g[0]:.2f} | {g[1]:.2f} | {g[2]:.2f}"
+        out.append(f"| {r['label']} | {gpu_cells} | {w[0]:.2f} | {w[1]:.2f} | {w[2]:.2f} |")
     out.append("")
     out.append("## Per pass (ms per frame, engine `--gpu-profile`, passes below 0.01 ms are not printed)")
     out.append("")
@@ -163,7 +167,7 @@ def write_report(results, path, args):
         if n.startswith("vp_") or n.startswith("Cull "):
             continue
         out.append(f"| {n} | " + " | ".join(f"{r['passes'].get(n, 0.0):.2f}" for r in results) + " |")
-    out.append("| total GPU | " + " | ".join(f"{r['total']:.2f}" for r in results) + " |")
+    out.append("| total GPU | " + " | ".join((f"{r['total']:.2f}" if r["total"] > 0 else "n/a") for r in results) + " |")
     with open(path, "w") as f:
         f.write("\n".join(out) + "\n")
     print(f"[done] {path}")

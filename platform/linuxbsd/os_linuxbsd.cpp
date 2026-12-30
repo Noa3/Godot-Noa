@@ -213,6 +213,34 @@ String OS_LinuxBSD::get_unique_id() const {
 	return machine_id;
 }
 
+int OS_LinuxBSD::get_physical_processor_count() const {
+	// Every logical CPU lists the CPUs that share its core (itself and its SMT siblings). Counting the distinct lists
+	// gives the number of cores. Without the sysfs folder (some containers) the logical count is returned.
+	const int logical = get_processor_count();
+	Ref<DirAccess> dir = DirAccess::open("/sys/devices/system/cpu");
+	if (dir.is_null()) {
+		return logical;
+	}
+	HashSet<String> cores;
+	for (const String &name : dir->get_directories()) {
+		if (!name.begins_with("cpu") || name.length() < 4 || !name.substr(3).is_valid_int()) {
+			continue;
+		}
+		const String path = vformat("/sys/devices/system/cpu/%s/topology/thread_siblings_list", name);
+		if (!FileAccess::exists(path)) {
+			continue;
+		}
+		const String siblings = FileAccess::get_file_as_string(path).strip_edges();
+		if (!siblings.is_empty()) {
+			cores.insert(siblings);
+		}
+	}
+	if (cores.is_empty()) {
+		return logical;
+	}
+	return CLAMP(int(cores.size()), 1, logical);
+}
+
 String OS_LinuxBSD::get_processor_name() const {
 #if defined(__FreeBSD__)
 	const int mib[2] = { CTL_HW, HW_MODEL };

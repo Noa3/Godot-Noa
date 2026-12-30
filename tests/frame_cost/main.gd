@@ -264,7 +264,10 @@ func _finish() -> void:
 	var g := _stat(gpu)
 	var c := _stat(cpu)
 	var w := _stat(wall.slice(int(cfg["warmup"])))
-	print("FRAMECOST scene=%s motion=%s upscale=%s off=%s frames=%d | gpu avg=%.3f p95=%.3f max=%.3f | cpu avg=%.3f p95=%.3f | wall avg=%.3f p95=%.3f max=%.3f" % [
+	# Some drivers (for example RADV on an integrated GPU) report no GPU timestamps: every sample is 0.
+	var gpu_ok := g.max > 0.0
+	var gpu_text := "gpu avg=%.3f p95=%.3f max=%.3f" % [g.avg, g.p95, g.max] if gpu_ok else "gpu unavailable (GPU timestamps unavailable)"
+	print("FRAMECOST scene=%s motion=%s upscale=%s off=%s frames=%d | %s | cpu avg=%.3f p95=%.3f | wall avg=%.3f p95=%.3f max=%.3f" % [
 		cfg["scene"], cfg["motion"], cfg["upscale"], cfg["off"], gpu.size(),
-		g.avg, g.p95, g.max, c.avg, c.p95, w.avg, w.p95, w.max])
+		gpu_text, c.avg, c.p95, w.avg, w.p95, w.max])
 	get_tree().quit()

@@ -96,7 +96,7 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 
 		Group *group = p_task->group;
 		const uint32_t group_max = group->max;
-		const uint32_t group_workers = MAX(1u, group->tasks_used);
+		uint32_t probe_batches_left = GROUP_PROBE_BATCHES;
 
 		while (true) {
 			// Claim a batch of elements per atomic operation instead of one. Batches start large and shrink
@@ -106,12 +106,24 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 			if (claimed >= group_max) {
 				break;
 			}
+			const uint32_t group_workers = MAX(1u, group->tasks_used.get());
 			uint32_t batch = CLAMP((group_max - claimed) / (group_workers * GROUP_BATCHES_PER_WORKER), 1u, GROUP_MAX_BATCH);
+			// While the group has tasks it has not posted, the first batches are small and timed: they tell how long
+			// an element takes, and with that whether more workers are worth waking.
+			const bool ramping = group->ramp_pending.get() > 0;
+			uint64_t probe_start = 0;
+			if (ramping && probe_batches_left > 0) {
+				batch = MIN(batch, CLAMP(group_max / 16, 1u, GROUP_PROBE_BATCH));
+				probe_batches_left--;
+			}
 			uint32_t first = group->index.postadd(batch);
 			if (first >= group_max) {
 				break;
 			}
 			uint32_t last = MIN(first + batch, group_max);
+			if (ramping) {
+				probe_start = OS::get_singleton()->get_ticks_usec();
+			}
 
 			for (uint32_t work_index = first; work_index < last; work_index++) {
 				if (p_task->native_group_func) {
@@ -121,6 +133,14 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 				} else {
 					p_task->callable.call(work_index);
 				}
+			}
+
+			// More workers are woken before this batch is reported as done, so the group cannot complete (and be
+			// freed) while it still posts tasks.
+			if (ramping && group->ramp_pending.get() > 0) {
+				const uint64_t now = OS::get_singleton()->get_ticks_usec();
+				const uint32_t next = group->index.get();
+				_group_ramp_up(group, next >= group_max ? 0 : group_max - next, now - probe_start, last - first);
 			}
 
 			// This is the only way to ensure posting is done when all tasks are really complete.
@@ -139,7 +159,7 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 			p_task->group->done_semaphore.post();
 			p_task->group->completed.set_to(true);
 		}
-		uint32_t max_users = p_task->group->tasks_used + 1; // Add 1 because the thread waiting for it is also user. Read before to avoid another thread freeing task after increment.
+		uint32_t max_users = p_task->group->tasks_used.get() + 1; // Add 1 because the thread waiting for it is also user. Read before to avoid another thread freeing task after increment.
 		uint32_t finished_users = p_task->group->finished.increment();
 
 		if (finished_users == max_users) {
@@ -700,14 +720,65 @@ void WorkerThreadPool::notify_yield_over(TaskID p_task_id) {
 	td.cond_var.notify_one();
 }
 
+void WorkerThreadPool::_group_ramp_up(Group *p_group, uint32_t p_remaining_elements, uint64_t p_probe_usec, uint32_t p_probe_elements) {
+	if (p_remaining_elements == 0 || p_probe_elements == 0 || group_ramp_min_us == 0) {
+		return;
+	}
+	// A timer that reads 0 means "under 1 microsecond for the whole batch": assume half of it.
+	const double usec_per_element = MAX(double(p_probe_usec), 0.5) / double(p_probe_elements);
+	const double remaining_usec = usec_per_element * double(p_remaining_elements);
+	const uint32_t active = MAX(1u, p_group->tasks_used.get());
+	// Every worker should get at least group_ramp_min_us of work, otherwise waking it costs more than it brings.
+	const uint32_t useful = uint32_t(MIN(remaining_usec / double(group_ramp_min_us), 4096.0));
+	if (useful <= active) {
+		return;
+	}
+
+	MutexLock lock(task_mutex);
+	const uint32_t pending = p_group->ramp_pending.get();
+	if (pending == 0 || p_group->index.get() >= p_group->max) {
+		return;
+	}
+	// At most as many new tasks as there are running ones: the group grows by doubling, and the next batch of
+	// every task measures again.
+	const uint32_t add = MIN(MIN(pending, active), useful - active);
+	if (add == 0) {
+		return;
+	}
+	p_group->ramp_pending.sub(add);
+	p_group->tasks_used.add(add);
+
+	Task **tasks_posted = (Task **)alloca(sizeof(Task *) * add);
+	for (uint32_t i = 0; i < add; i++) {
+		Task *task = task_allocator.alloc();
+		task->native_group_func = p_group->native_group_func;
+		task->native_func_userdata = p_group->native_func_userdata;
+		task->description = p_group->description;
+		task->group = p_group;
+		task->callable = p_group->callable;
+		task->template_userdata = p_group->template_userdata;
+		tasks_posted[i] = task;
+	}
+	_post_tasks(tasks_posted, add, p_group->high_priority, lock, false);
+}
+
 WorkerThreadPool::GroupID WorkerThreadPool::_add_group_task(const Callable &p_callable, void (*p_func)(void *, uint32_t), void *p_userdata, BaseTemplateUserdata *p_template_userdata, int p_elements, int p_tasks, bool p_high_priority, const String &p_description) {
 	ERR_FAIL_COND_V(p_elements < 0, INVALID_TASK_ID);
-	if (p_tasks < 0) {
-		p_tasks = MAX(1u, threads.size());
+	// The automatic count: as many tasks as there are cores that do real work. SMT siblings share a core with a task that
+	// already runs, and with a busy machine the extra tasks only wait for each other.
+	const bool automatic = p_tasks < 0;
+	if (automatic) {
+		p_tasks = MAX(1u, group_width > 0 ? MIN(group_width, (uint32_t)threads.size()) : (uint32_t)threads.size());
 	}
 	if (p_elements > 0 && p_tasks > p_elements) {
 		// More tasks than elements would only wake threads that find nothing to do.
 		p_tasks = p_elements;
+	}
+	// Only the first tasks are posted at once; the rest follow when the elements take long enough.
+	int ramp_pending = 0;
+	if (automatic && group_ramp_min_us > 0 && p_tasks > (int)group_start_tasks && p_elements > (int)group_start_tasks) {
+		ramp_pending = p_tasks - group_start_tasks;
+		p_tasks = group_start_tasks;
 	}
 
 	MutexLock<BinaryMutex> lock(task_mutex);
@@ -722,12 +793,21 @@ WorkerThreadPool::GroupID WorkerThreadPool::_add_group_task(const Callable &p_ca
 		// Should really not call it with zero Elements, but at least it should work.
 		group->completed.set_to(true);
 		group->done_semaphore.post();
-		group->tasks_used = 0;
+		group->tasks_used.set(0);
 		p_tasks = 0;
 		memdelete(p_template_userdata);
 
 	} else {
-		group->tasks_used = p_tasks;
+		group->tasks_used.set(p_tasks);
+		if (ramp_pending > 0) {
+			group->ramp_pending.set(ramp_pending);
+			group->high_priority = p_high_priority;
+			group->callable = p_callable;
+			group->native_group_func = p_func;
+			group->native_func_userdata = p_userdata;
+			group->template_userdata = p_template_userdata;
+			group->description = p_description;
+		}
 		tasks_posted = (Task **)alloca(sizeof(Task *) * p_tasks);
 		for (int i = 0; i < p_tasks; i++) {
 			Task *task = task_allocator.alloc();
@@ -794,7 +874,7 @@ void WorkerThreadPool::wait_for_group_task_completion(GroupID p_group) {
 			_lock_unlockable_mutexes();
 		}
 
-		uint32_t max_users = group->tasks_used + 1; // Add 1 because the thread waiting for it is also user. Read before to avoid another thread freeing task after increment.
+		uint32_t max_users = group->tasks_used.get() + 1; // Add 1 because the thread waiting for it is also user. Read before to avoid another thread freeing task after increment.
 		uint32_t finished_users = group->finished.increment(); // fetch happens before inc, so increment later.
 
 		if (finished_users == max_users) {
@@ -858,7 +938,17 @@ void WorkerThreadPool::thread_exit_unlock_allowance_zone(uint32_t p_zone_id) {
 }
 #endif
 
-void WorkerThreadPool::init(int p_thread_count, float p_low_priority_task_ratio) {
+void WorkerThreadPool::set_group_tuning(int p_group_width, int p_group_ramp_min_us, int p_group_start_tasks) {
+	if (p_group_width <= 0) {
+		p_group_width = MAX(1, OS::get_singleton()->get_physical_processor_count());
+	}
+	MutexLock lock(task_mutex);
+	group_width = CLAMP(p_group_width, 1, MAX(1, (int)threads.size()));
+	group_ramp_min_us = MAX(0, p_group_ramp_min_us);
+	group_start_tasks = MAX(1, p_group_start_tasks);
+}
+
+void WorkerThreadPool::init(int p_thread_count, float p_low_priority_task_ratio, int p_group_width, int p_group_ramp_min_us) {
 	ERR_FAIL_COND(threads.size() > 0);
 
 	runlevel = RUNLEVEL_NORMAL;
@@ -869,14 +959,15 @@ void WorkerThreadPool::init(int p_thread_count, float p_low_priority_task_ratio)
 
 	max_low_priority_threads = CLAMP(p_thread_count * p_low_priority_task_ratio, 1, p_thread_count - 1);
 
-	print_verbose(vformat("WorkerThreadPool: %d threads, %d max low-priority.", p_thread_count, max_low_priority_threads));
-
 #ifdef THREADS_ENABLED
 	// Reserve 4 threads in case we need separate threads for 1) 2D physics 2) 3D physics 3) GPU texture compression, 4) all other tasks.
 	// We cannot safely increase the Vector size at runtime, so reserve enough up front, but only launch those needed.
 	threads.reserve(4);
 #endif
 	threads.resize(p_thread_count);
+
+	set_group_tuning(p_group_width, p_group_ramp_min_us, 2);
+	print_verbose(vformat("WorkerThreadPool: %d threads, %d max low-priority, groups use up to %d tasks (wake more at %d us of work per worker).", p_thread_count, max_low_priority_threads, group_width, group_ramp_min_us));
 
 	for (uint32_t i = 0; i < threads.size(); i++) {
 		threads[i].index = i;

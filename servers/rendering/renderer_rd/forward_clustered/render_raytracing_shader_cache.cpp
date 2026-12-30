@@ -82,8 +82,8 @@ void _init_cache_dir() {
 	}
 	const String root = base.path_join("RaytracingShaders");
 	// Engine build + device: SPIR-V depends on the engine (glslang, shader includes), binaries on the driver.
-	const String ident = _sha256_hex((const uint8_t *)VERSION_FULL_BUILD, strlen(VERSION_FULL_BUILD)).substr(0, 8) + "_" +
-			String(VERSION_HASH).substr(0, 10) + "_" + _sha256_hex((const uint8_t *)RD::get_singleton()->get_device_pipeline_cache_uuid().utf8().get_data(), RD::get_singleton()->get_device_pipeline_cache_uuid().utf8().length()).substr(0, 8);
+	const String ident = _sha256_hex((const uint8_t *)GODOT_VERSION_FULL_BUILD, strlen(GODOT_VERSION_FULL_BUILD)).substr(0, 8) + "_" +
+			String(GODOT_VERSION_HASH).substr(0, 10) + "_" + _sha256_hex((const uint8_t *)RD::get_singleton()->get_device_pipeline_cache_uuid().utf8().get_data(), RD::get_singleton()->get_device_pipeline_cache_uuid().utf8().length()).substr(0, 8);
 	if (DirAccess::make_dir_recursive_absolute(root.path_join(ident)) != OK) {
 		return;
 	}

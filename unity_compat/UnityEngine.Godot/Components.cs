@@ -291,11 +291,14 @@ namespace UnityEngine
         public Rect rect { get; set; } = new Rect(0, 0, 1, 1);
         public float depth { get => gameObject.node.GetMeta("unity_depth", 0f).AsSingle(); set => gameObject.node.SetMeta("unity_depth", value); }
         int detachedMask = int.MinValue;
+        // 3D: the camera's cull mask. 2D and detached cameras: what a script set, else the mask the importer kept in meta unity_camera.
         public int cullingMask
         {
-            get => cam != null ? (int)cam.CullMask : Detached ? (detachedMask != int.MinValue ? detachedMask : Info.ContainsKey("culling_mask") ? unchecked((int)Info["culling_mask"].AsInt64()) : -1) : -1;
+            get => cam != null ? (int)cam.CullMask : (detachedMask != int.MinValue ? detachedMask : Info.ContainsKey("culling_mask") ? unchecked((int)Info["culling_mask"].AsInt64()) : -1);
             set { if (cam != null) cam.CullMask = (uint)value; else detachedMask = value; }
         }
+        // The engine camera node this component stands for (a Camera3D or a Camera2D), for the camera stack.
+        internal Godot.Node GodotNode => (Godot.Node)cam ?? cam2;
         public float aspect { get; set; } = 16f / 9f;
         public void Render() { }
         public float fieldOfView { get => cam?.Fov ?? (Info.ContainsKey("fov") ? Info["fov"].AsSingle() : 60f); set { if (cam != null) cam.Fov = value; } }

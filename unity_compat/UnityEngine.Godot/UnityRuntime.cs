@@ -122,6 +122,7 @@ namespace UnityEngine
                     UnityProbe.Tick();
                     CinemachineRuntime.Tick();
                     OrthoCameraBridge.Tick();
+                    CameraStackBridge.Tick();
                     UnityLayoutEngine.Tick();
                     UnityEngine.UI.UnityScroll.Tick();
                 }

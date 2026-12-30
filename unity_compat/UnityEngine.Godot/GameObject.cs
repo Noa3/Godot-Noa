@@ -19,9 +19,13 @@ namespace UnityEngine
             var tree = UnityRuntime.Tree;
             if (go == null || go.node == null || tree == null) return;
             var top = go.node;
-            while (top.GetParent() != null && top.GetParent() != tree.Root && top.GetParent() != tree.CurrentScene && GameObject.IsGameObjectNode(top.GetParent())) top = top.GetParent();
-            // The root of an additively loaded scene stays where it is but no longer belongs to the scene, so unloading the scene keeps it.
-            if (UnityRuntime.AdditiveRoots.Remove(top) || UnityRuntime.AdditiveRoots.Remove(go.node)) return;
+            // Only this object and its children become persistent, not the scene around it: climb to the topmost object that is
+            // not a scene root itself (the current scene or an additively loaded one).
+            bool IsSceneRoot(Godot.Node n) => n == tree.CurrentScene || UnityRuntime.AdditiveRoots.Contains(n);
+            while (!IsSceneRoot(top) && top.GetParent() != null && top.GetParent() != tree.Root && !IsSceneRoot(top.GetParent()) && GameObject.IsGameObjectNode(top.GetParent())) top = top.GetParent();
+            // The object is the root of an additively loaded scene: it stays where it is, but the scene no longer owns it, so unloading
+            // the scene keeps it.
+            if (UnityRuntime.AdditiveRoots.Remove(top)) return;
             if (top.GetParent() == tree.Root) return;
             Godot.Callable.From(() =>
             {

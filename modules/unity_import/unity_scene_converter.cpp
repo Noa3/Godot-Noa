@@ -1457,7 +1457,7 @@ String UnitySceneConverter::_explain_missing(int64_t p_id, int p_level) const {
 		return "chain too deep";
 	}
 	const String file = path.get_file();
-	const String hex = "0x" + String::num_int64(p_id, 16);
+	const String hex = "0x" + String::num_uint64(uint64_t(p_id), 16);
 	const UnityYAML::Document *d = _doc(p_id);
 	if (!d) {
 		int objects = 0;
@@ -1467,7 +1467,7 @@ String UnitySceneConverter::_explain_missing(int64_t p_id, int p_level) const {
 		String out = "id " + hex + " is no document of " + file + " (" + itos(docs.size()) + " documents, " + itos(objects) + " objects, " + itos(instances.size()) + " nested instances)";
 		for (const KeyValue<int64_t, UnitySceneConverter *> &kv : instances) {
 			if (kv.value && kv.value != this) {
-				out += "; in " + kv.value->path.get_file() + " (instance 0x" + String::num_int64(kv.key, 16) + ") as plain id: " + kv.value->_explain_missing(p_id, p_level + 1);
+				out += "; in " + kv.value->path.get_file() + " (instance 0x" + String::num_uint64(uint64_t(kv.key), 16) + ") as plain id: " + kv.value->_explain_missing(p_id, p_level + 1);
 				const int64_t mixed = p_id ^ kv.key;
 				out += "; xor instance id: " + kv.value->_explain_missing(mixed, p_level + 1);
 			}

@@ -138,6 +138,10 @@ public class GlobalMgr : MonoBehaviour
     void Awake() { Instance = this; }
 }
 
+// A singleton below a scene root that persists only itself, and a plain object next to it.
+public class Quiet : MonoBehaviour { }
+public class Persister : MonoBehaviour { void Awake() { DontDestroyOnLoad(gameObject); } }
+
 // Like a dialogue manager: detaches itself from its scene and persists.
 public class Detacher : MonoBehaviour
 {

@@ -217,6 +217,26 @@ public partial class Main : Node3D
             UnityEngine.SceneManagement.SceneManager.SetActiveScene(UnityEngine.SceneManagement.SceneManager.GetSceneByName("globalscene"));
         }
         else if (f == 50) UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync("holder");
+        else if (f == 52)
+        {
+            // A scene whose one object persists itself: only that object survives the unload, not the rest of the scene.
+            Node3D Go(string name, string script, Node parent, Node owner)
+            {
+                var n = new Node3D { Name = name };
+                n.SetMeta("unity_components", new Godot.Collections.Array {
+                    new Godot.Collections.Dictionary { { "script", "res://" + script + ".cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+                if (parent != null) { parent.AddChild(n); n.Owner = owner; }
+                return n;
+            }
+            var host = Go("Host", "Quiet", null, null);
+            Go("Other", "Quiet", host, host);
+            Go("KeepMe", "Persister", host, host);
+            var packed = new PackedScene(); packed.Pack(host); host.Free();
+            ResourceSaver.Save(packed, "user://host.tscn");
+            ProjectSettings.SetSetting("unity_import/build_scenes", new string[] { "user://globalscene.tscn", "user://holder.tscn", "user://host.tscn" });
+            UnityEngine.SceneManagement.SceneManager.LoadScene("host", UnityEngine.SceneManagement.LoadSceneMode.Additive);
+        }
+        else if (f == 55) UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync("host");
         else if (f == 60)
         {
             bool found = UnityEngine.Object.FindFirstObjectByType<Detacher>() != null;
@@ -225,6 +245,8 @@ public partial class Main : Node3D
             // The non-generic overloads and the class that exists in two Cinemachine namespaces.
             Check("type overloads: GetComponentInChildren/InParent(Type) find the script on the object and below it",
                 dm != null && dm.GetComponentInChildren(typeof(Detacher)) != null && dm.GetComponentInParent(typeof(Detacher)) != null && dm.GetComponentsInChildren(typeof(Detacher)).Length == 1);
+            Check("persist: only the object that called DontDestroyOnLoad survives the unload of its scene",
+                UnityEngine.GameObject.Find("KeepMe") != null && UnityEngine.GameObject.Find("Other") == null && UnityEngine.GameObject.Find("Host") == null);
             Check("find: an object that detached itself and persists is found after its scene was unloaded", found && dm != null);
         }
     }

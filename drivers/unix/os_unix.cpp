@@ -30,6 +30,13 @@
 
 #include "os_unix.h"
 
+#if defined(__GLIBC__) || defined(__ANDROID__)
+#include <malloc.h>
+#endif
+#if defined(__APPLE__)
+#include <malloc/malloc.h>
+#endif
+
 #ifdef UNIX_ENABLED
 
 #include "core/debugger/engine_debugger.h"
@@ -365,6 +372,24 @@ uint64_t OS_Unix::get_ticks_usec() const {
 	longtime -= _clock_start;
 
 	return longtime;
+}
+
+bool OS_Unix::trim_memory() {
+	// Godot-Noa: what the engine freed (a closed level, a loaded and dropped resource) stays inside the C allocator
+	// and counts as used by the process. Hand it back; the next allocation gets it again from the system.
+#if defined(__GLIBC__)
+	malloc_trim(0); // Returns 0 when nothing could be released, which is not an error.
+	return true;
+#elif defined(__APPLE__)
+	malloc_zone_pressure_relief(nullptr, 0);
+	return true;
+#elif defined(__ANDROID__) && defined(M_PURGE_ALL)
+	return mallopt(M_PURGE_ALL, 0) != 0;
+#elif defined(__ANDROID__) && defined(M_PURGE)
+	return mallopt(M_PURGE, 0) != 0;
+#else
+	return false;
+#endif
 }
 
 Dictionary OS_Unix::get_memory_info() const {

@@ -1,37 +1,39 @@
-# Wetter auf Oberflächen (SurfaceWeather)
+# Weather on surfaces (`SurfaceWeather`)
 
-Ein Knoten, der alle Meshes unter sich nass oder verschneit macht: dunklere, glänzende Flächen, spiegelnde Pfützen mit Regenringen und Schnee, der auf nach oben zeigenden Flächen liegt.
+A node that makes all meshes below it wet or snowy: darker, glossy surfaces, reflective puddles with rain rings, and snow that lies on upward-facing surfaces.
 
-## Benutzen
+## Use
 
-1. Knoten `SurfaceWeather` als Kind des Knotens anlegen, der das Level enthält (oder `target` auf einen anderen Knoten setzen).
-2. `wetness` und `snow` (0 bis 1) einstellen, oder im Spiel `transition_to(nass, schnee, sekunden)` aufrufen.
-3. Meshes, die trocken bleiben sollen (Innenräume), in die Gruppe `weather_exempt` legen.
+1. Add a `SurfaceWeather` node as a child of the node that holds the level (or set `target` to another node).
+2. Set `wetness` and `snow` (0 to 1), or call `transition_to(wetness, snow, seconds)` in game.
+3. Optional: set `clouds` to the sky's `CloudLayer` (see `CLOUDS.md`); `wetness` and `snow` then raise its `weather_boost` and the sky closes up.
+4. Put meshes that must stay dry (interiors) in the group `weather_exempt`.
 
-## Wie es funktioniert
+## How it works
 
-Der Knoten setzt auf jedem Mesh das `material_overlay` (eine zweite, durchscheinende Lage). Die Materialien der Meshes bleiben unverändert und können beliebig sein. Hat ein Mesh schon ein eigenes Overlay (zum Beispiel ein `SurfaceLayerMaterial`), bekommt dieses Mesh eine private Kopie der `next_pass`-Kette des Entwicklers, mit dem Wetter als letzter Lage: Moos und Schnee zeigen sich dann zusammen. Das Material des Entwicklers selbst wird nie verändert. Teilen sich Meshes außerhalb des `target` dasselbe Overlay-Material, bleiben sie trocken. Endet das Wetter (oder verlässt das Mesh das `target`), bekommt das Mesh sein ursprüngliches Overlay zurück. Ändert der Entwickler das Original während das Wetter läuft (Farbe, Parameter, Shader), wird die Kopie nachgeführt (Abgleich einmal pro Frame, nur solange Kopien existieren; Ändert sich der Aufbau der Kette, wird die Kopie neu gebaut). Das Wetter hat `render_priority` 1, damit es über den Schichten des Entwicklers liegt. Die Maske für Schnee und Pfützen entsteht aus der Weltposition und der Flächenrichtung, es werden keine Texturen oder UVs gebraucht.
+The node sets `material_overlay` (a second, translucent layer) on every mesh. The meshes' own materials stay unchanged and can be anything. If a mesh already has an overlay of its own (for example a `SurfaceLayerMaterial`), that mesh gets a private copy of the developer's `next_pass` chain with the weather as the last layer, so moss and snow show together. The developer's own material is never modified. Meshes outside `target` that share the same overlay material stay dry. When the weather ends (or the mesh leaves `target`) the mesh gets its original overlay back. If the developer changes the original while the weather runs (colour, parameters, shader), the copy follows (checked once per frame, only while copies exist; if the structure of the chain changes the copy is rebuilt). The weather uses `render_priority` 1 so it lies above the developer's layers. The mask for snow and puddles comes from the world position and surface direction, so no textures or UVs are needed.
 
-- Läuft in Forward+, Mobile und Compatibility.
-- Sind `wetness` und `snow` 0, wird das Overlay von den Meshes genommen: ein trockenes Level kostet nichts (Bild ist pixelgleich zu einem Level ohne den Knoten).
-- Nur im Spiel, nicht im Editor, damit nichts in die Szene gespeichert wird.
-- Kosten sonst: ein zusätzlicher Durchlauf pro Mesh. Auf schwachen Karten Overlay nur für wichtige Meshes verwenden (`target` auf einen kleineren Knoten).
+- Works in Forward+, Mobile and Compatibility.
+- When `wetness` and `snow` are 0 the overlay is taken off the meshes: a dry level costs nothing (the picture is pixel-identical to a level without the node).
+- Runs in game only, not in the editor, so nothing is saved into the scene.
+- Otherwise the cost is one extra pass per mesh. On weak GPUs use the overlay only for important meshes (set `target` to a smaller node).
 
-## Modul entfernen
+## Removing the module
 
-`modules/weather`. Mit `module_weather_enabled=no` ist es nicht im Build. Mit der Build-Profil-Erkennung (PR 67) lässt ein Slim-Export es von selbst weg, wenn das Projekt den Knoten nicht nutzt.
+`modules/weather`. With `module_weather_enabled=no` it is not in the build. A slim export leaves it out by itself when the project does not use the node.
 
 ## Test
 
-`tests/weather`, Argumente `--wet=`, `--snow=`, `--off`, `--fade`, `--reparent`, `--shared`, `--out=`. Geprüft mit Software-Vulkan und Software-OpenGL (Forward+, Mobile, Compatibility): trocken, nass 0,3 und 0,8, Schnee 0,4 bis 1,0, nass mit Schnee, Übergang mit `transition_to`. `--reparent` entfernt den Knoten mit `remove_child` und fügt ihn wieder ein: danach tragen wieder alle 8 Meshes das Overlay (vorher 0 von 8, Fehler im PC-Test). `--shared` prüft zwei Meshes mit demselben Overlay-Material, nur eines im `target`: das andere und das gemeinsame Material bleiben unverändert (`next_pass` leer), die Kopie folgt einer Farbänderung des Originals, und nach dem Wetter hat das Mesh das Original zurück. Nicht geprüft: MultiMesh-Gras.
+`tests/weather`, arguments `--wet=`, `--snow=`, `--off`, `--fade`, `--reparent`, `--shared`, `--out=`. Checked with software Vulkan and software OpenGL (Forward+, Mobile, Compatibility): dry, wet 0.3 and 0.8, snow 0.4 to 1.0, wet with snow, transition with `transition_to`. `--reparent` removes the node with `remove_child` and adds it again: afterwards all 8 meshes carry the overlay again. `--shared` checks two meshes with the same overlay material, only one inside `target`: the other mesh and the shared material stay unchanged (`next_pass` empty), the copy follows a colour change of the original, and after the weather the mesh has the original back. Not checked: MultiMesh grass.
 
-## Kosten
+## Cost
 
-Gemessen auf Noas PC (RTX 3080, 3 Renderer, Szene mit 1500 Meshes): etwa +0,3 bis +0,5 ms, solange nass oder Schnee größer als 0 ist. Bei trockenem Wetter ist das Overlay abgenommen und das Bild pixelgleich wie ohne den Knoten, es kostet nichts.
+Measured on the author's PC (RTX 3080, three renderers, scene with 1500 meshes): about +0.3 to +0.5 ms while wetness or snow is above 0. In dry weather the overlay is removed and the picture is pixel-identical to one without the node, so it costs nothing.
 
-## Grenzen
+## Limits
 
-- Kein Regen oder Schneefall (Partikel, Ton), das ist ein eigener Baustein.
-- Das Overlay kennt die Normalmap des Materials nicht: Schnee und Wasser folgen der Mesh-Form, nicht der Oberflächenstruktur.
-- Schnee hat keine Dicke (kein Verschieben der Geometrie).
-- Das Overlay wirft keine Schatten.
+- No rain or snowfall (particles, sound); that is a separate building block.
+- The overlay does not know the material's normal map: snow and water follow the mesh shape, not the surface structure.
+- Snow has no thickness (no displacement of the geometry).
+- The overlay casts no shadows.
+- **Path tracing:** with the default `rendering/pathtracing/max_transparency_layers = 4`, wetness and snow are missing completely, because path tracing knows only the first material of a mesh and skips the raster overlay (`material_overlay` and `next_pass` are affected). Workaround: `max_transparency_layers = 0`; they then appear as in raster (measured on an RTX 3080: difference to the dry picture 30.6 for wetness and 63.7 for snow, no difference with budget 4).

@@ -30,9 +30,13 @@
 
 #pragma once
 
+#include "gi_budget.h"
+#include "hardware_tier.h"
+
 #include "core/object/object.h"
 #include "core/templates/hash_map.h"
 #include "core/variant/binder_common.h"
+#include "servers/rendering/gpu_time_fallback.h"
 
 class Environment;
 
@@ -66,6 +70,8 @@ public:
 		int positional_shadow_atlas_size = 4096;
 		int directional_shadow_size = 4096;
 		bool directional_shadow_16_bits = true;
+		// Longest distance the sun's shadows are drawn to, in meters; 0 = the lights decide (no cap).
+		float directional_shadow_max_distance = 0.0;
 		int directional_shadow_filter = 2; // RSE::ShadowQuality
 		int positional_shadow_filter = 2; // RSE::ShadowQuality
 		int ssao_quality = 2; // RSE::EnvironmentSSAOQuality
@@ -78,6 +84,12 @@ public:
 		int sss_quality = 1; // RSE::SubSurfaceScatteringQuality
 		int sdfgi_ray_count = 1; // RSE::EnvironmentSDFGIRayCount
 		int sdfgi_frames_to_converge = 0; // RSE::EnvironmentSDFGIFramesToConverge
+		int sdfgi_frames_to_update_light = 2; // RSE::EnvironmentSDFGIFramesToUpdateLight
+		bool gi_half_resolution = false;
+		// BBLight: the highest rung of the global illumination ladder this level may use (see GI_TIERS in
+		// render_quality.cpp), or -1 for none. With a rung set, it decides the SDFGI ray count, half resolution
+		// GI, light update speed and BBLight quality, and the time budget can move down the ladder from here.
+		int gi_tier_cap = -1;
 		int volumetric_fog_size = 64;
 		int volumetric_fog_depth = 64;
 
@@ -112,11 +124,53 @@ private:
 
 	Level level = LEVEL_CUSTOM;
 	bool started = false;
+
+	// Automatic level (rendering/quality/auto_level): the level follows the hardware, and with step_down on it also
+	// goes down when the frames stay too slow because of the GPU. A script that calls set_level() takes control and
+	// ends both.
+	bool auto_active = false;
+	bool step_down_enabled = false;
+	bool remember_level = true;
+	float target_fps = 60.0f;
+	QualityStepDown step_down;
+	uint64_t step_down_last_ticks = 0;
+	uint64_t step_down_last_compilations = 0;
+	bool step_down_measuring = false;
+	void _set_level(Level p_level);
+	void _update_step_down();
+	String _get_device_key() const;
+	void _save_remembered_level(Level p_level);
+	int _load_remembered_level() const;
+
+	// BBLight time budget without GPU times: judged from the frame time (see GpuTimeFallback).
+	GpuTimeFallback gi_budget_fallback;
+	bool gi_budget_wall_time = false;
 	int sync_countdown = 0;
 	HashMap<ObjectID, EnvironmentState> environments;
 
+	static HardwareTier::Info _get_hardware_info();
 	static Preset _get_preset(Level p_level);
 	static Preset _get_project_preset();
+
+	// The cap on the sun's shadow distance in meters (0 = none). Every level sets it again.
+	float shadow_distance_cap = 0.0;
+
+	// BBLight time budget.
+	GIBudgetController gi_budget;
+	float gi_budget_ms = 0.0;
+	int gi_tier = -1; // The rung in use, -1 when the ladder is not active.
+	bool gi_budget_running = false;
+	bool gi_budget_measuring = false;
+	uint64_t gi_budget_last_ticks = 0;
+	int gi_budget_missing_frames = 0;
+	bool bblight_saved = false; // The project's BBLight settings, kept while a level overrides them.
+	bool saved_bblight_enabled = false;
+	int saved_bblight_quality = 1;
+	void _restore_bblight_settings();
+
+	void _apply_gi_tier(int p_tier);
+	void _restart_gi_budget();
+	void _update_gi_budget();
 
 	void _apply_viewport_and_server_settings(const Preset &p_preset);
 	void _sync_environment(Environment *p_environment, const Preset &p_preset);
@@ -137,6 +191,28 @@ public:
 	String get_level_name(Level p_level) const;
 
 	void sync_environments();
+
+	// The level that fits this device, from its graphics card, memory, renderer and platform. Only a recommendation:
+	// nothing changes unless the project setting rendering/quality/auto_level is on or a script uses the value.
+	Level get_recommended_level() const;
+	Dictionary get_hardware_summary() const;
+
+	// With auto_level on: lower the level when the frames stay below the target frame rate because of the GPU.
+	void set_auto_step_down(bool p_enabled);
+	bool get_auto_step_down() const;
+	void set_target_fps(float p_fps);
+	float get_target_fps() const;
+	// Forgets the level that was saved after a step down and returns to the recommended one (if auto_level is on and
+	// no script took control).
+	void reset_remembered_level();
+	bool is_auto_level_active() const { return auto_active; }
+
+	void set_shadow_distance_cap(float p_distance);
+	float get_shadow_distance_cap() const;
+
+	void set_gi_budget_ms(float p_budget_ms);
+	float get_gi_budget_ms() const;
+	int get_gi_tier() const;
 
 	RenderQuality();
 	~RenderQuality();

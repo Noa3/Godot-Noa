@@ -34,6 +34,7 @@
 #include "net_world.h"
 
 #include "core/config/engine.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #ifndef _2D_DISABLED
@@ -740,6 +741,11 @@ void NetLagCompensator::_net_shot(const Variant &p_origin, const Variant &p_dire
 			break;
 		}
 	}
+	if (!shooter && max_origin_distance > 0.0 && local_sender == 0) {
+		// A remote peer without a registered character cannot be checked against anything. (The host's own shot may have
+		// no character and keeps working.)
+		return reject("no_shooter");
+	}
 
 	// How far back? The shooter says which moment they saw, but never further than the limit.
 	const int64_t now_tick = clock->get_tick();
@@ -773,15 +779,27 @@ Dictionary NetLagCompensator::get_statistics() const {
 	return d;
 }
 
+void NetLagCompensator::_on_peer_disconnected(int p_id) {
+	last_shot_time.erase(p_id);
+}
+
 void NetLagCompensator::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			if (!Engine::get_singleton()->is_editor_hint()) {
 				set_physics_process_internal(true);
+				connected_api = get_multiplayer();
+				if (connected_api.is_valid() && !connected_api->is_connected(SNAME("peer_disconnected"), callable_mp(this, &NetLagCompensator::_on_peer_disconnected))) {
+					connected_api->connect(SNAME("peer_disconnected"), callable_mp(this, &NetLagCompensator::_on_peer_disconnected));
+				}
 			}
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
 			set_physics_process_internal(false);
+			if (connected_api.is_valid() && connected_api->is_connected(SNAME("peer_disconnected"), callable_mp(this, &NetLagCompensator::_on_peer_disconnected))) {
+				connected_api->disconnect(SNAME("peer_disconnected"), callable_mp(this, &NetLagCompensator::_on_peer_disconnected));
+			}
+			connected_api.unref();
 		} break;
 		case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
 			if (!enabled) {

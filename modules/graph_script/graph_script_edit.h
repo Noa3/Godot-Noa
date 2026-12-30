@@ -74,6 +74,40 @@ public:
 	// replaced by the source's variable name or expression text.
 	static bool plan_connect(const String &p_source, const GraphScriptFunction &p_function, int p_from_node, int p_from_port, int p_to_node, int p_to_port, GraphScriptChange &r_change, String &r_error);
 
+	// The text that stands for an output when it is used elsewhere: the variable's name or the
+	// expression of a value node. Fails for the result of a statement (store it in a variable).
+	static bool get_value_text(const String &p_source, const GraphScriptFunction &p_function, int p_node, int p_port, String &r_text, String &r_error);
+	// Insert statements where an execution output leads. "Next" and "Done" mean right after
+	// the statement (and its block), the function's "Start" means in front of its first
+	// statement, and a branch output (True, False, Loop Body) means in front of the first
+	// statement of that branch. A branch that only holds `pass` gets the new statements
+	// instead of the `pass`. The False output of an `if` or `elif` that has no `else` creates
+	// one: the new statements go into a new `else:` block behind the `if`; a snippet that
+	// starts with `elif ` is added as an `elif` branch instead. The False output of an `if`
+	// that continues with an `elif` is refused, the statements belong inside one of the
+	// branches there.
+	static bool plan_insert_at_output(const String &p_source, const GraphScriptFunction &p_function, int p_node, int p_port, const String &p_snippet, GraphScriptChange &r_change, String &r_error);
+
+	// Insert statements that use the output of p_from_node (`print(x)` for a variable x):
+	// right after the statement that makes the value, or at the start of the function for
+	// parameters. The snippet is built by the caller with the text from get_value_text.
+	static bool plan_insert_for_value(const String &p_source, const GraphScriptFunction &p_function, int p_from_node, const String &p_snippet, GraphScriptChange &r_change, String &r_error);
+
+	// The type the type analysis finds for the initializer of `var x := expression` that starts at
+	// p_expression. Empty when it is not known or not a plain type name (a Variant, a script
+	// that is only known by its path).
+	static String get_expression_type(const String &p_source, const GraphScriptRange &p_expression);
+
+	// For the debugger: the function that holds p_line (1-based) and, inside it, the innermost
+	// statement or entry node that holds it (a value node never; -1 when there is none).
+	static int find_function_at_line(const GraphScriptResult &p_result, int p_line);
+	static int find_statement_at_line(const GraphScriptFunction &p_function, int p_line);
+
+	// Puts p_expression into the input p_port of p_node, in place of what is there now (a
+	// literal, a variable, any expression). The expression is wrapped in parentheses when it
+	// would change meaning inside a larger expression.
+	static bool plan_set_input(const String &p_source, const GraphScriptFunction &p_function, int p_node, int p_port, const String &p_expression, GraphScriptChange &r_change, String &r_error);
+
 	// Take a value away from an input: the expression is replaced by a value that is valid
 	// for the input's type (`null`, `0`, `false`, ...).
 	static bool plan_disconnect(const String &p_source, const GraphScriptFunction &p_function, int p_to_node, int p_to_port, GraphScriptChange &r_change, String &r_error);
@@ -89,8 +123,36 @@ public:
 	static bool move_statement(const String &p_source, const GraphScriptFunction &p_function, int p_move_node, int p_anchor_node, int p_anchor_port, GraphScriptChange &r_change, String &r_new_source, String &r_error);
 
 	// Applies the change to the text and runs all safety checks. r_new_source is only
-	// valid when this returns true.
-	static bool check_change(const String &p_source, const GraphScriptChange &p_change, String &r_new_source, String &r_error);
+	// valid when this returns true. An edit may not add or remove functions or members,
+	// except the one the caller announces with p_addition and p_added_name (see
+	// plan_add_function and plan_add_variable); everything else must stay as it was.
+	enum Addition {
+		ADDITION_NONE,
+		ADDITION_FUNCTION,
+		ADDITION_MEMBER,
+	};
+	static bool check_change(const String &p_source, const GraphScriptChange &p_change, String &r_new_source, String &r_error, Addition p_addition = ADDITION_NONE, const String &p_added_name = String(), int p_allowed_new_errors = 0);
+
+	// Creating new script members from the graph. Each is one text change that is checked with
+	// check_change(..., ADDITION_FUNCTION / ADDITION_MEMBER, name).
+	//
+	// A new function goes to the end of the script. p_parameters is the text between the
+	// brackets (`delta: float, name := ""`, may be empty), p_return_type an optional type;
+	// with a return type the body returns a typed default value, otherwise it is `pass`.
+	static bool plan_add_function(const String &p_source, const String &p_name, const String &p_parameters, const String &p_return_type, GraphScriptChange &r_change, String &r_error);
+	// A new variable goes after the last variable at the top of the script (or after
+	// `extends`). p_type and p_value are optional; p_exported adds `@export`.
+	static bool plan_add_variable(const String &p_source, const String &p_name, const String &p_type, const String &p_value, bool p_exported, GraphScriptChange &r_change, String &r_error);
+	// A new signal goes after the last signal (else after `extends`), a new constant after the
+	// last constant (else after the last signal or enum). Both are checked with ADDITION_MEMBER.
+	static bool plan_add_signal(const String &p_source, const String &p_name, const String &p_parameters, GraphScriptChange &r_change, String &r_error);
+	static bool plan_add_constant(const String &p_source, const String &p_name, const String &p_type, const String &p_value, GraphScriptChange &r_change, String &r_error);
+	// A new parameter at the end of the parameter list of an existing function. A parameter
+	// without a default value breaks the calls of the function in this script: they are not
+	// changed, r_broken_calls says how many there are and r_call_lines (1-based) where. Pass
+	// r_broken_calls to check_change as p_allowed_new_errors so the type check accepts exactly
+	// these errors and no others. Calls from other scripts cannot be found.
+	static bool plan_add_parameter(const String &p_source, const GraphScriptFunction &p_function, const String &p_name, const String &p_type, const String &p_default, GraphScriptChange &r_change, int &r_broken_calls, Vector<int> &r_call_lines, String &r_error);
 
 	static String get_indent_unit(const String &p_source);
 	static String wrap_if_needed(const String &p_expression);

@@ -33,6 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/math/geometry_3d.h"
 #include "core/os/os.h"
+#include "servers/rendering/directional_shadow_splits.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/rendering_server_globals.h"
@@ -439,6 +440,22 @@ bool LightStorage::light_directional_get_blend_splits(RID p_light) const {
 	return light->directional_blend_splits;
 }
 
+void LightStorage::light_directional_set_split_mode(RID p_light, RSE::LightDirectionalSplitMode p_mode) {
+	Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL(light);
+
+	light->directional_split_mode = p_mode;
+	light->version++;
+	light->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_LIGHT);
+}
+
+RSE::LightDirectionalSplitMode LightStorage::light_directional_get_split_mode(RID p_light) const {
+	const Light *light = light_owner.get_or_null(p_light);
+	ERR_FAIL_NULL_V(light, RSE::LIGHT_DIRECTIONAL_SPLIT_PROJECT_DEFAULT);
+
+	return light->directional_split_mode;
+}
+
 void LightStorage::light_directional_set_sky_mode(RID p_light, RSE::LightDirectionalSkyMode p_mode) {
 	Light *light = light_owner.get_or_null(p_light);
 	ERR_FAIL_NULL(light);
@@ -758,6 +775,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 	uint32_t directional_contact_shadows_count = 0;
 
 	r_directional_light_soft_shadows = false;
+	const bool area_shadow_from_size = GLOBAL_GET("rendering/lights_and_shadows/area_light/shadow_penumbra_from_size");
 
 	for (int i = 0; i < (int)p_lights.size(); i++) {
 		LightInstance *light_instance = light_instance_owner.get_or_null(p_lights[i]);
@@ -846,7 +864,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 					}
 
 					int limit = smode == RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL ? 0 : (smode == RSE::LIGHT_DIRECTIONAL_SHADOW_PARALLEL_2_SPLITS ? 1 : 3);
-					light_data.blend_splits = (smode != RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL) && light->directional_blend_splits;
+					light_data.blend_splits = (smode != RSE::LIGHT_DIRECTIONAL_SHADOW_ORTHOGONAL) && DirectionalShadowSplits::uses_blending(light->directional_split_mode, light->directional_blend_splits);
 					for (int j = 0; j < 4; j++) {
 						Rect2 atlas_rect = light_instance->shadow_transform[j].atlas_rect;
 						Projection correction;
@@ -1130,6 +1148,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			}
 		}
 		light_data.mask = light->cull_mask;
+		light_data.area_shadow_shape = 0.0;
 
 		light_data.atlas_rect[0] = 0;
 		light_data.atlas_rect[1] = 0;
@@ -1257,7 +1276,11 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				light_data.direction[0] = omni_offset.x * float(rect.size.width);
 				light_data.direction[1] = omni_offset.y * float(rect.size.height);
 			} else if (type == RSE::LIGHT_AREA) {
-				if (light_data.size > 0.0 && light_data.soft_shadow_scale > 0.0) {
+				if (area_shadow_from_size && light_data.soft_shadow_scale > 0.0) {
+					// The penumbra follows the rectangle (the shader takes the axes from area_width / area_height).
+					light_data.soft_shadow_size = 1.0;
+					light_data.area_shadow_shape = 1.0;
+				} else if (light_data.size > 0.0 && light_data.soft_shadow_scale > 0.0) {
 					// Only enable PCSS-like soft shadows if blurring is enabled.
 					// Otherwise, performance would decrease with no visual difference.
 					light_data.soft_shadow_size = light_data.size;
@@ -1667,6 +1690,8 @@ int LightStorage::reflection_atlas_get_size(RID p_ref_atlas) const {
 /* REFLECTION PROBE INSTANCE */
 
 RID LightStorage::reflection_probe_instance_create(RID p_probe) {
+	reflection_probes_used = true;
+
 	ReflectionProbeInstance rpi;
 	rpi.probe = p_probe;
 	rpi.forward_id = ForwardIDStorage::get_singleton()->allocate_forward_id(FORWARD_ID_TYPE_REFLECTION_PROBE);
@@ -2131,6 +2156,50 @@ void LightStorage::lightmap_free(RID p_rid) {
 	Lightmap *lightmap = lightmap_owner.get_or_null(p_rid);
 	lightmap->dependency.deleted_notify(p_rid);
 	lightmap_owner.free(p_rid);
+}
+
+uint32_t LightStorage::get_max_visible_lightmaps(uint32_t p_capacity) {
+	// Every visible lightmap takes two texture bindings in the scene shader (light and shadow mask), so the old
+	// limit of 8 stays on devices that offer few textures per stage. Plenty of room: use the project setting.
+	constexpr uint32_t DEFAULT_MAX = 8;
+	constexpr uint64_t TEXTURES_NEEDED_FOR_MORE = 128;
+	const uint32_t wanted = CLAMP(uint32_t(int(GLOBAL_GET("rendering/lightmapping/lightmap_gi/max_visible_lightmaps"))), DEFAULT_MAX, p_capacity);
+	if (RD::get_singleton()->limit_get(RD::LIMIT_MAX_TEXTURES_PER_SHADER_STAGE) < TEXTURES_NEEDED_FOR_MORE) {
+		return DEFAULT_MAX;
+	}
+	return wanted;
+}
+
+void LightStorage::select_nearest_lightmaps(const PagedArray<RID> &p_lightmaps, const Vector3 &p_camera_position, uint32_t p_max, LocalVector<RID> &r_selected) {
+	r_selected.clear();
+	if (p_lightmaps.size() <= p_max) {
+		for (uint32_t i = 0; i < p_lightmaps.size(); i++) {
+			r_selected.push_back(p_lightmaps[i]);
+		}
+		return;
+	}
+
+	struct Candidate {
+		real_t distance_squared;
+		RID instance;
+		bool operator<(const Candidate &p_other) const {
+			if (distance_squared != p_other.distance_squared) {
+				return distance_squared < p_other.distance_squared;
+			}
+			return instance.get_id() < p_other.instance.get_id(); // Culling order is not stable; keep the pick steady.
+		}
+	};
+	LocalVector<Candidate> candidates;
+	for (uint32_t i = 0; i < p_lightmaps.size(); i++) {
+		const RID instance = p_lightmaps[i];
+		const AABB bounds = lightmap_instance_get_transform(instance).xform(lightmap_get_aabb(lightmap_instance_get_lightmap(instance)));
+		const Vector3 nearest = p_camera_position.clamp(bounds.position, bounds.position + bounds.size);
+		candidates.push_back({ nearest.distance_squared_to(p_camera_position), instance });
+	}
+	candidates.sort();
+	for (uint32_t i = 0; i < p_max; i++) {
+		r_selected.push_back(candidates[i].instance);
+	}
 }
 
 void LightStorage::lightmap_set_textures(RID p_lightmap, RID p_light, bool p_uses_spherical_haromics) {
@@ -2954,6 +3023,10 @@ uint32_t LightStorage::get_cubemap_depth_usage_bits() {
 
 bool LightStorage::get_shadow_cubemaps_used() const {
 	return shadow_cubemaps_used;
+}
+
+bool LightStorage::get_reflection_probes_used() const {
+	return reflection_probes_used;
 }
 
 bool LightStorage::get_shadow_dual_paraboloid_used() const {

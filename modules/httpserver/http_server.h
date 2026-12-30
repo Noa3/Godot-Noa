@@ -96,6 +96,7 @@ private:
 	int max_request_size = 8192;
 	String static_directory;
 	bool directory_listing_enabled = false;
+	String bind_address;
 
 	// MIME types
 	HashMap<String, String> mimes;
@@ -128,6 +129,8 @@ public:
 	void stop();
 	bool is_listening() const;
 	int get_port() const;
+	// Address the listener is really bound to (as an IP string), empty when not listening. Not exposed to scripts.
+	String get_bind_address() const;
 
 	// Route registration
 	void register_route(const String &p_method, const String &p_path, const Callable &p_callback);

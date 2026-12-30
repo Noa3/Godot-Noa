@@ -63,6 +63,20 @@ public:
 		bool delta = false;
 	};
 
+	// Set by modules/texture_transform when the build carries it (nullptr otherwise).
+	struct TextureTransformEncoder {
+		int (*kind_for_format)(int p_image_format) = nullptr; // 0 = this format is not transformed.
+		uint32_t (*block_bytes)(int p_kind) = nullptr;
+		// Encodes whole blocks into a chunk (first byte: 0 = plain Zstandard frame follows, 1 = transformed).
+		bool (*encode)(int p_kind, const uint8_t *p_in, size_t p_blocks, int p_zstd_level, Vector<uint8_t> &r_chunk) = nullptr;
+		int version = 0; // Part of the cache key.
+	};
+	static TextureTransformEncoder texture_transform_encoder;
+
+	// Set by an export plugin whose output only a GodotN build can read (the mesh codec): the pack then gets version 5
+	// like a pack with compressed files, so other engines refuse it with a clear message.
+	static bool pack_needs_version_5;
+
 	typedef Error (*SaveFileFunction)(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const SaveFileInfo &p_info, const Vector<uint8_t> &p_data);
 	typedef Error (*RemoveFileFunction)(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const String &p_path);
 	typedef Error (*SaveSharedObjectFunction)(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const SharedObject &p_so);
@@ -91,6 +105,7 @@ public:
 	struct SavedData {
 		uint64_t ofs = 0;
 		uint64_t size = 0;
+		uint64_t stored_size = 0; // Godot-Noa: bytes the file takes in the pack (smaller than size when compressed).
 		bool encrypted = false;
 		bool removal = false;
 		bool delta = false;
@@ -124,6 +139,8 @@ public:
 			Vector<uint8_t> stored; // Header + Zstandard data when compressed is true.
 			bool compressed = false;
 			bool cached = false;
+			bool transform = false; // Texture transform tier (method 4) wanted for this file.
+			bool skip = false; // Not compressed: only waits here so that the files stay in the order of the load order file.
 			int level = 19;
 			String cache_dir;
 		};
@@ -133,9 +150,13 @@ public:
 
 	static bool _store_header(Ref<FileAccess> p_fd, bool p_enc, bool p_sparse, uint64_t &r_file_base_ofs, uint64_t &r_dir_base_ofs, const String &p_salt);
 	static bool _wants_compression(const Ref<EditorExportPreset> &p_preset, const String &p_path, int64_t p_size);
+	// Godot-Noa: the files of an export in the order they are written to the pack (see godot_noa/load_order_file).
+	Vector<String> _order_export_paths(const Ref<EditorExportPreset> &p_preset, const HashSet<String> &p_paths);
 	static void _compress_pending_file(void *p_userdata, uint32_t p_index);
+	static Vector<int64_t> _plan_chunks(const String &p_path, const Vector<uint8_t> &p_data, int p_kind = 0, Vector<uint8_t> *r_kinds = nullptr);
 	static Error _write_pack_entry(const Ref<EditorExportPreset> &p_preset, PackData *pd, const SaveFileInfo &p_info, const String &p_simplified_path, const Vector<uint8_t> &p_data, const Vector<uint8_t> *p_stored);
 	static Error _flush_pending_compression(const Ref<EditorExportPreset> &p_preset, PackData *pd);
+	void _report_pack_sizes(const PackData &p_pack_data);
 	static void _prune_compression_cache(const String &p_dir);
 	static bool _encrypt_and_store_directory(Ref<FileAccess> p_fd, PackData &p_pack_data, const Vector<uint8_t> &p_key, uint64_t p_seed, uint64_t p_file_base);
 	static Error _encrypt_and_store_data(Ref<FileAccess> p_fd, const Ref<EditorExportPreset> &p_preset, const String &p_path, const Vector<uint8_t> &p_data, bool &r_encrypt);
@@ -188,6 +209,7 @@ private:
 		uint64_t source_modified_time = 0;
 		String source_md5;
 		String saved_path;
+		Vector<String> plugin_data;
 		bool used = false;
 	};
 

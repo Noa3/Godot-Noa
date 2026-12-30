@@ -36,6 +36,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/main/viewport.h"
+#include "scene/resources/3d/world_3d.h"
 #include "servers/rendering/rendering_server.h"
 
 #ifndef PHYSICS_3D_DISABLED
@@ -202,6 +203,9 @@ void Camera3D::_notification(int p_what) {
 			// therefore making it impossible to subclasses to access it
 			viewport = get_viewport();
 			ERR_FAIL_NULL(viewport);
+			if (background_mode != BACKGROUND_INHERIT) {
+				_background_update();
+			}
 
 			bool first_camera = viewport->_camera_3d_add(this);
 			if (current || first_camera) {
@@ -235,6 +239,10 @@ void Camera3D::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_EXIT_WORLD: {
+			if (background_polling) {
+				RS::get_singleton()->disconnect("frame_pre_draw", callable_mp(this, &Camera3D::_background_refresh));
+				background_polling = false;
+			}
 			if (!is_part_of_edited_scene()) {
 				if (is_current()) {
 					clear_current();
@@ -627,8 +635,166 @@ Vector3 Camera3D::project_position(const Point2 &p_point, real_t p_z_depth) cons
 	return get_camera_transform().xform(p);
 }
 
+Ref<Environment> Camera3D::_background_pick_source() const {
+	if (environment.is_valid()) {
+		return environment;
+	}
+	if (viewport) {
+		Ref<World3D> world = viewport->find_world_3d();
+		if (world.is_valid()) {
+			if (world->get_environment().is_valid()) {
+				return world->get_environment();
+			}
+			return world->get_fallback_environment();
+		}
+	}
+	return Ref<Environment>();
+}
+
+void Camera3D::_background_source_changed() {
+	background_dirty = true;
+}
+
+// Builds the Environment this camera really renders with when its background is set on the camera: a copy of the Environment
+// in use (the camera's own, else the world's) with only the background replaced. Ambient light and reflections that followed
+// the old background keep its look, so changing the background does not change how the scene is lit.
+void Camera3D::_background_refresh() {
+	if (background_mode == BACKGROUND_INHERIT) {
+		return;
+	}
+	Ref<Environment> source = _background_pick_source();
+	if (source != background_source) {
+		if (background_source.is_valid()) {
+			background_source->disconnect_changed(callable_mp(this, &Camera3D::_background_source_changed));
+		}
+		background_source = source;
+		if (background_source.is_valid()) {
+			background_source->connect_changed(callable_mp(this, &Camera3D::_background_source_changed));
+		}
+		background_dirty = true;
+	}
+	if (!background_dirty && background_environment.is_valid()) {
+		return;
+	}
+	background_dirty = false;
+
+	Ref<Environment> env;
+	if (source.is_valid()) {
+		env = source->duplicate();
+	} else {
+		env.instantiate();
+	}
+	const Environment::BGMode old_bg = source.is_valid() ? source->get_background() : Environment::BG_CLEAR_COLOR;
+	const Environment::AmbientSource ambient = env->get_ambient_source();
+	const Environment::ReflectionSource reflection = env->get_reflection_source();
+	if (ambient == Environment::AMBIENT_SOURCE_BG || reflection == Environment::REFLECTION_SOURCE_BG) {
+		switch (old_bg) {
+			case Environment::BG_SKY: {
+				if (ambient == Environment::AMBIENT_SOURCE_BG) {
+					env->set_ambient_source(Environment::AMBIENT_SOURCE_SKY);
+				}
+				if (reflection == Environment::REFLECTION_SOURCE_BG) {
+					env->set_reflection_source(Environment::REFLECTION_SOURCE_SKY);
+				}
+			} break;
+			case Environment::BG_COLOR:
+			case Environment::BG_CLEAR_COLOR: {
+				if (ambient == Environment::AMBIENT_SOURCE_BG) {
+					env->set_ambient_source(Environment::AMBIENT_SOURCE_COLOR);
+					env->set_ambient_light_color(old_bg == Environment::BG_COLOR ? source->get_bg_color() : RS::get_singleton()->get_default_clear_color());
+				}
+				if (reflection == Environment::REFLECTION_SOURCE_BG) {
+					env->set_reflection_source(Environment::REFLECTION_SOURCE_DISABLED);
+				}
+			} break;
+			default: {
+				if (ambient == Environment::AMBIENT_SOURCE_BG) {
+					env->set_ambient_source(Environment::AMBIENT_SOURCE_DISABLED);
+				}
+				if (reflection == Environment::REFLECTION_SOURCE_BG) {
+					env->set_reflection_source(Environment::REFLECTION_SOURCE_DISABLED);
+				}
+			} break;
+		}
+	}
+	switch (background_mode) {
+		case BACKGROUND_SKY: {
+			if (env->get_sky().is_valid()) {
+				env->set_background(Environment::BG_SKY);
+			} else {
+				env->set_background(Environment::BG_COLOR);
+				env->set_bg_color(background_color);
+				env->set_bg_alpha_enabled(true);
+			}
+		} break;
+		case BACKGROUND_COLOR: {
+			env->set_background(Environment::BG_COLOR);
+			env->set_bg_color(background_color);
+			// The colour's alpha is the background's alpha in a transparent viewport (opt-in: Inherit keeps the old rule).
+			env->set_bg_alpha_enabled(true);
+		} break;
+		case BACKGROUND_KEEP: {
+			env->set_background(Environment::BG_KEEP);
+		} break;
+		case BACKGROUND_INHERIT: {
+		} break;
+	}
+	background_environment = env;
+	RS::get_singleton()->camera_set_environment(camera, env->get_rid());
+}
+
+void Camera3D::_background_update() {
+	const bool wanted = background_mode != BACKGROUND_INHERIT && is_inside_tree() && !is_part_of_edited_scene();
+	if (!wanted) {
+		if (background_polling) {
+			RS::get_singleton()->disconnect("frame_pre_draw", callable_mp(this, &Camera3D::_background_refresh));
+			background_polling = false;
+		}
+		if (background_source.is_valid()) {
+			background_source->disconnect_changed(callable_mp(this, &Camera3D::_background_source_changed));
+			background_source.unref();
+		}
+		if (background_environment.is_valid()) {
+			background_environment.unref();
+			RS::get_singleton()->camera_set_environment(camera, environment.is_valid() ? environment->get_rid() : RID());
+		}
+		return;
+	}
+	if (!background_polling) {
+		// The Environment in use can change without this camera hearing of it (the world gets another one), so the identity is checked before each frame.
+		RS::get_singleton()->connect("frame_pre_draw", callable_mp(this, &Camera3D::_background_refresh));
+		background_polling = true;
+	}
+	background_dirty = true;
+	_background_refresh();
+}
+
+void Camera3D::set_background_mode(BackgroundMode p_mode) {
+	if (background_mode == p_mode) {
+		return;
+	}
+	background_mode = p_mode;
+	_background_update();
+}
+
+void Camera3D::set_background_color(const Color &p_color) {
+	if (background_color == p_color) {
+		return;
+	}
+	background_color = p_color;
+	if (background_mode != BACKGROUND_INHERIT) {
+		background_dirty = true;
+		_background_refresh();
+	}
+}
+
 void Camera3D::set_environment(const Ref<Environment> &p_environment) {
 	environment = p_environment;
+	if (background_mode != BACKGROUND_INHERIT) {
+		_background_update();
+		_update_camera_mode();
+		return;
+	}
 	if (environment.is_valid()) {
 		RS::get_singleton()->camera_set_environment(camera, environment->get_rid());
 	} else {
@@ -764,6 +930,10 @@ void Camera3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_v_offset"), &Camera3D::get_v_offset);
 	ClassDB::bind_method(D_METHOD("set_cull_mask", "mask"), &Camera3D::set_cull_mask);
 	ClassDB::bind_method(D_METHOD("get_cull_mask"), &Camera3D::get_cull_mask);
+	ClassDB::bind_method(D_METHOD("set_background_mode", "mode"), &Camera3D::set_background_mode);
+	ClassDB::bind_method(D_METHOD("get_background_mode"), &Camera3D::get_background_mode);
+	ClassDB::bind_method(D_METHOD("set_background_color", "color"), &Camera3D::set_background_color);
+	ClassDB::bind_method(D_METHOD("get_background_color"), &Camera3D::get_background_color);
 	ClassDB::bind_method(D_METHOD("set_environment", "env"), &Camera3D::set_environment);
 	ClassDB::bind_method(D_METHOD("get_environment"), &Camera3D::get_environment);
 	ClassDB::bind_method(D_METHOD("set_attributes", "env"), &Camera3D::set_attributes);
@@ -789,6 +959,8 @@ void Camera3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "keep_aspect", PROPERTY_HINT_ENUM, "Keep Width,Keep Height"), "set_keep_aspect_mode", "get_keep_aspect_mode");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "cull_mask", PROPERTY_HINT_LAYERS_3D_RENDER), "set_cull_mask", "get_cull_mask");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "environment", PROPERTY_HINT_RESOURCE_TYPE, Environment::get_class_static()), "set_environment", "get_environment");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "background_mode", PROPERTY_HINT_ENUM, "Inherit,Sky,Color,Keep"), "set_background_mode", "get_background_mode");
+	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "background_color"), "set_background_color", "get_background_color");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "attributes", PROPERTY_HINT_RESOURCE_TYPE, "CameraAttributesPractical,CameraAttributesPhysical"), "set_attributes", "get_attributes");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "compositor", PROPERTY_HINT_RESOURCE_TYPE, Compositor::get_class_static()), "set_compositor", "get_compositor");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "h_offset", PROPERTY_HINT_NONE, "suffix:m"), "set_h_offset", "get_h_offset");
@@ -812,6 +984,11 @@ void Camera3D::_bind_methods() {
 	BIND_ENUM_CONSTANT(DOPPLER_TRACKING_DISABLED);
 	BIND_ENUM_CONSTANT(DOPPLER_TRACKING_IDLE_STEP);
 	BIND_ENUM_CONSTANT(DOPPLER_TRACKING_PHYSICS_STEP);
+
+	BIND_ENUM_CONSTANT(BACKGROUND_INHERIT);
+	BIND_ENUM_CONSTANT(BACKGROUND_SKY);
+	BIND_ENUM_CONSTANT(BACKGROUND_COLOR);
+	BIND_ENUM_CONSTANT(BACKGROUND_KEEP);
 }
 
 real_t Camera3D::get_fov() const {
@@ -984,6 +1161,9 @@ Camera3D::Camera3D() {
 
 Camera3D::~Camera3D() {
 	ERR_FAIL_NULL(RenderingServer::get_singleton());
+	if (background_polling) {
+		RenderingServer::get_singleton()->disconnect("frame_pre_draw", callable_mp(this, &Camera3D::_background_refresh));
+	}
 	RenderingServer::get_singleton()->free_rid(camera);
 #ifndef PHYSICS_3D_DISABLED
 	if (pyramid_shape.is_valid()) {

@@ -129,5 +129,22 @@ func _enter_tree():
 	ExtensionCatalog.remove_extension("nr_ext")
 	ExtensionCatalog.set_store_dir("")
 
+	# packages.wanted.json (written by the Unity import): valid ids the project does not have, no duplicates; the file goes away when nothing is left.
+	var wf := FileAccess.open("res://packages.wanted.json", FileAccess.WRITE)
+	wf.store_string(JSON.stringify({"wanted": ["spline_kit", "bad id!", "../x", "spline_kit", "ext_a", 5, "level_kit"]}))
+	wf.close()
+	var wanted: PackedStringArray = PackageLock.get_wanted()
+	print("wanted: ", wanted)
+	ok = ok and wanted == PackedStringArray(["spline_kit", "level_kit"]) # ext_a is in the project already
+	ok = ok and FileAccess.file_exists("res://packages.wanted.json")
+	wf = FileAccess.open("res://packages.wanted.json", FileAccess.WRITE)
+	wf.store_string('{"wanted": ["ext_a"]}')
+	wf.close()
+	ok = ok and PackageLock.get_wanted().is_empty() and not FileAccess.file_exists("res://packages.wanted.json")
+	wf = FileAccess.open("res://packages.wanted.json", FileAccess.WRITE)
+	wf.store_string("not json")
+	wf.close()
+	ok = ok and PackageLock.get_wanted().is_empty() and not FileAccess.file_exists("res://packages.wanted.json")
+
 	print("RESULT: ", "PASS" if ok else "FAIL")
 	get_tree().quit()

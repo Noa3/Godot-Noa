@@ -323,6 +323,7 @@ void EditorFileSystem::_first_scan_filesystem() {
 
 	if (!first_scan_root_dir) {
 		ep.step(TTR("Scanning file structure..."), 0, true);
+		EDITOR_STALL_SCOPE("EditorFileSystem::_first_scan: file structure");
 		_load_first_scan_root_dir();
 	}
 
@@ -335,7 +336,10 @@ void EditorFileSystem::_first_scan_filesystem() {
 	// global_script_class_cache.cfg was missing or invalid, the global class names are valid in ScriptServer.
 	// At the same time, to prevent looping multiple times in all files, it looks for extensions.
 	ep.step(TTR("Loading global class names..."), 1, true);
-	_first_scan_process_scripts(first_scan_root_dir, gdextension_extensions, existing_class_names, extensions);
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::_first_scan: global class names");
+		_first_scan_process_scripts(first_scan_root_dir, gdextension_extensions, existing_class_names, extensions);
+	}
 
 	// Removing invalid global class to prevent having invalid paths in ScriptServer.
 	bool save_scripts = _remove_invalid_global_class_names(existing_class_names);
@@ -349,19 +353,29 @@ void EditorFileSystem::_first_scan_filesystem() {
 	// Important to do it in the first scan so custom types, new class names, custom importers, etc...
 	// from extensions are ready to go before plugins, autoloads and resources validation/importation.
 	// At this point, a restart of the editor should not be needed so we don't use the return value.
-	ep.step(TTR("Verifying GDExtensions..."), 2, true);
-	GDExtensionManager::get_singleton()->ensure_extensions_loaded(extensions);
+	// Steps that are usually quick do not force a redraw (each one runs a whole nested editor frame); the 200 ms throttle still shows them when the phase before took long.
+	ep.step(TTR("Verifying GDExtensions..."), 2, false);
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::_first_scan: GDExtensions");
+		GDExtensionManager::get_singleton()->ensure_extensions_loaded(extensions);
+	}
 
 	// Now that all the global class names should be loaded, create autoloads and plugins.
 	// This is done after loading the global class names because autoloads and plugins can use
 	// global class names.
-	ep.step(TTR("Creating autoload scripts..."), 3, true);
-	ProjectSettingsEditor::get_singleton()->init_autoloads();
+	ep.step(TTR("Creating autoload scripts..."), 3, false);
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::_first_scan: autoloads");
+		ProjectSettingsEditor::get_singleton()->init_autoloads();
+	}
 
 	ep.step(TTR("Initializing plugins..."), 4, true);
-	EditorNode::get_singleton()->init_plugins();
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::_first_scan: plugins");
+		EditorNode::get_singleton()->init_plugins();
+	}
 
-	ep.step(TTR("Starting file scan..."), 5, true);
+	ep.step(TTR("Starting file scan..."), 5, false);
 }
 
 void EditorFileSystem::_first_scan_process_scripts(const ScannedDirectory *p_scan_dir, List<String> &p_gdextension_extensions, HashSet<String> &p_existing_class_names, HashSet<String> &p_extensions) {
@@ -1678,6 +1692,7 @@ void EditorFileSystem::_scan_fs_changes(EditorFileSystemDirectory *p_dir, ScanPr
 }
 
 static Vector<String> companion_extensions;
+EditorFileSystem::FirstImportHook EditorFileSystem::first_import_hook = nullptr;
 
 void EditorFileSystem::add_companion_extension(const String &p_extension) {
 	if (!companion_extensions.has(p_extension)) {
@@ -2445,9 +2460,11 @@ void EditorFileSystem::_update_script_classes() {
 	{
 		MutexLock update_script_lock(update_script_mutex);
 
+		EDITOR_STALL_SCOPE_DETAIL("EditorFileSystem::_update_script_classes: register", vformat("%d scripts", update_script_paths.size()));
 		EditorProgress *ep = nullptr;
 		if (update_script_paths.size() > 1) {
-			if (MessageQueue::get_singleton()->is_flushing()) {
+			// A modal progress dialog runs the main loop (a whole frame) when it opens. Only the first scan is worth it.
+			if (!first_scan || MessageQueue::get_singleton()->is_flushing()) {
 				// Use background progress when message queue is flushing.
 				ep = memnew(EditorProgress("update_scripts_classes", TTR("Registering global classes..."), update_script_paths.size(), false, true));
 			} else {
@@ -2468,13 +2485,20 @@ void EditorFileSystem::_update_script_classes() {
 		update_script_paths.clear();
 	}
 
-	EditorNode::get_editor_data().script_class_save_global_classes();
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::_update_script_classes: save global classes");
+		EditorNode::get_editor_data().script_class_save_global_classes();
+	}
 
-	emit_signal("script_classes_updated");
+	{
+		EDITOR_STALL_SCOPE("EditorFileSystem::script_classes_updated handlers");
+		emit_signal("script_classes_updated");
+	}
 
 	// Rescan custom loaders and savers.
 	// Doing the following here because the `filesystem_changed` signal fires multiple times and isn't always followed by script classes update.
 	// So I thought it's better to do this when script classes really get updated
+	EDITOR_STALL_SCOPE("EditorFileSystem::_update_script_classes: custom loaders and savers");
 	ResourceLoader::remove_custom_loaders();
 	ResourceLoader::add_custom_loaders();
 	ResourceSaver::remove_custom_savers();
@@ -3369,6 +3393,10 @@ Error EditorFileSystem::_reimport_file_core(const String &p_file, const HashMap<
 		for (const KeyValue<Variant, Variant> &kv : d) {
 			params[kv.key] = kv.value;
 		}
+	}
+
+	if (load_default && first_import_hook) {
+		first_import_hook(p_file, importer->get_importer_name(), params);
 	}
 
 	if (uid == ResourceUID::INVALID_ID) {

@@ -297,4 +297,46 @@ TEST_CASE("[FileAccess] Cursor positioning") {
 	}
 }
 
+TEST_CASE("[FileAccess] Safe write keeps the old file until the new one is closed") {
+	const String path = TestUtils::get_temp_path("safe_write.txt");
+
+	// Without safe writes the file is cut off as soon as it is opened.
+	FileAccess::set_backup_save(false);
+	{
+		Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string("old");
+	}
+	{
+		Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string("partial");
+		f->flush();
+		CHECK(FileAccess::get_file_as_string(path) == "partial");
+	}
+
+	// With safe writes a crash before close would leave the old content, because the new content is in a temporary file.
+	FileAccess::set_backup_save(true);
+	{
+		Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string("new content");
+		f->flush();
+		CHECK(FileAccess::get_file_as_string(path) == "partial");
+	}
+	CHECK(FileAccess::get_file_as_string(path) == "new content");
+
+	// A file that does not exist yet is created normally.
+	DirAccess::remove_file_or_error(path);
+	{
+		Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string("first");
+	}
+	CHECK(FileAccess::get_file_as_string(path) == "first");
+
+	FileAccess::set_backup_save(false);
+	DirAccess::remove_file_or_error(path);
+}
+
 } // namespace TestFileAccess

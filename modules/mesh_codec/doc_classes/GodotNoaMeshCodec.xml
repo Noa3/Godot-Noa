@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GodotNoaMeshCodec" inherits="Object" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Lossless packing of the vertex and index data of a mesh surface, as used by the export option [b]Compress Meshes[/b].
+	</brief_description>
+	<description>
+		The export option [b]Compress Meshes[/b] stores imported scenes and meshes with their surface arrays packed. This class gives scripts and tools the same codec for the dictionaries of [code]ArrayMesh[/code]'s [code]_surfaces[/code] property. Meshes load bit-identical to before. It is meant for tests and tools; games do not need it, because a mesh from a packed export is unpacked when it is loaded.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="decode_surface" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="surface" type="Dictionary" />
+			<param index="1" name="quiet" type="bool" default="false" />
+			<description>
+				Returns the plain surface for a packed one. A surface that was not packed is returned as it is. If the packed surface is damaged or unknown, returns an empty dictionary and prints an error, unless [param quiet] is [code]true[/code].
+			</description>
+		</method>
+		<method name="encode_surface" qualifiers="static">
+			<return type="Dictionary" />
+			<param index="0" name="surface" type="Dictionary" />
+			<description>
+				Returns the packed version of the surface (it has the key [code]noa_codec[/code]), or the surface as it is when packing would not make it smaller or the build is not an editor build.
+			</description>
+		</method>
+	</methods>
+</class>

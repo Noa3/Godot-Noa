@@ -1,6 +1,6 @@
 # Audio mixer: snapshots and named parameters
 
-Godot has audio buses (the "Audio" panel, `AudioServer`). Godot-Noa adds the parts of a mixer that
+Godot has audio buses (the "Audio" panel, `AudioServer`). GodotN adds the parts of a mixer that
 were missing: snapshots with smooth blending, and names for values so scripts need no bus numbers.
 Module `audio_mixer`, left out of a game that never names `AudioMixer` or `AudioMixerSnapshot`
 (slim export), or with `module_audio_mixer_enabled=no`. Existing projects sound the same: nothing

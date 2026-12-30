@@ -35,6 +35,7 @@
 #include "core/object/class_db.h"
 #include "editor/docks/dock_tab_container.h"
 #include "editor/docks/editor_dock_manager.h"
+#include "editor/settings/noa_ui_mode.h"
 
 void EditorDock::_set_default_slot_bind(DockSlot p_slot) {
 	ERR_FAIL_COND(p_slot < DOCK_SLOT_NONE || p_slot >= DOCK_SLOT_MAX);
@@ -259,6 +260,20 @@ Ref<Shortcut> EditorDock::get_dock_shortcut() const {
 }
 
 String EditorDock::resolve_legacy_title(const String &p_name) {
+	if (!NoaUIMode::is_unity()) { // Godot mode: the names are Godot's again, so saved Unity names map back.
+		if (p_name == "Hierarchy") {
+			return "Scene";
+		} else if (p_name == "Project") {
+			return "FileSystem";
+		} else if (p_name == "Console") {
+			return "Output";
+		} else if (p_name == "Scene 2D") {
+			return "2D";
+		} else if (p_name == "Scene 3D") {
+			return "3D";
+		}
+		return p_name;
+	}
 	if (p_name == "Scene") {
 		return "Hierarchy";
 	} else if (p_name == "FileSystem") {

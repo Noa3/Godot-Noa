@@ -42,7 +42,19 @@ class PackedMath : public Object {
 
 	static PackedMath *singleton;
 
-	int parallel_threshold = 32768;
+	int parallel_threshold = 0; // 0: by the cost of each operation, -1: never, above 0: this many elements for every operation.
+
+public:
+	// How much work one element is. Decides from which size an operation is split over the threads.
+	enum Cost {
+		COST_CHEAP, // One or two simple operations per element (add, sum): limited by memory, threads help late.
+		COST_MEDIUM, // A square root or a few more operations (length, normalize, distance).
+		COST_HEAVY, // A matrix per element (transform).
+		COST_BUFFER, // Writes 8 to 16 floats per element (MultiMesh buffers).
+	};
+
+private:
+	bool _use_threads(int p_count, Cost p_cost) const;
 
 protected:
 	static void _bind_methods();
@@ -52,6 +64,11 @@ public:
 
 	void set_parallel_threshold(int p_threshold);
 	int get_parallel_threshold() const;
+
+	// The instruction set level of the fast loops (see CPUFeatures). Setting it caps the level, it never goes above what the CPU can do.
+	void set_cpu_level(const String &p_level);
+	String get_cpu_level() const;
+	String get_detected_cpu_level() const;
 
 	// Float arrays.
 	PackedFloat32Array add(const PackedFloat32Array &p_a, const PackedFloat32Array &p_b) const;
@@ -96,6 +113,7 @@ public:
 	PackedVector2Array vec2_lerp(const PackedVector2Array &p_a, const PackedVector2Array &p_b, float p_weight) const;
 	PackedVector2Array vec2_normalize(const PackedVector2Array &p_a) const;
 	PackedVector2Array vec2_transform(const PackedVector2Array &p_a, const Transform2D &p_transform) const;
+	PackedVector2Array vec2_warp(const PackedVector2Array &p_points, const PackedVector2Array &p_lattice, const Rect2 &p_rect, int p_columns, int p_rows) const;
 	PackedFloat32Array vec2_length(const PackedVector2Array &p_a) const;
 	PackedFloat32Array vec2_length_squared(const PackedVector2Array &p_a) const;
 	PackedFloat32Array vec2_dot(const PackedVector2Array &p_a, const PackedVector2Array &p_b) const;

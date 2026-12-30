@@ -1,0 +1,3 @@
+shader_type spatial;
+float helper() { return INV_VIEW_MATRIX[3].x; }
+void fragment() { ALBEDO = vec3(helper()); }

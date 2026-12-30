@@ -29,6 +29,9 @@
 
 #pragma once
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
+
+#ifdef MODULE_TILEMAP_ENABLED
 #include "core/math/vector2i.h"
 #include "core/string/ustring.h"
 #include "core/templates/vector.h"
@@ -61,3 +64,5 @@ Ref<TileSet> justamcp_tile_get_tileset(const JustAMCPTileTarget &p_target);
 void justamcp_tile_set_tileset(const JustAMCPTileTarget &p_target, const Ref<TileSet> &p_tileset);
 int justamcp_tile_set_cells(const JustAMCPTileTarget &p_target, const Vector<Vector2i> &p_cells, int p_source_id, const Vector2i &p_atlas, int p_alternative);
 int justamcp_tile_erase_cells(const JustAMCPTileTarget &p_target, const Vector<Vector2i> &p_cells);
+
+#endif // MODULE_TILEMAP_ENABLED

@@ -33,9 +33,11 @@
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/error/error_backtrace.h"
+#include "core/os/crash_report.h"
 #include "core/os/os.h"
 #include "core/templates/fixed_vector.h"
 #include "drivers/vulkan/vulkan_hooks.h"
+#include "servers/rendering/upscaler_plugin.h"
 
 #include <thirdparty/misc/smolv.h>
 
@@ -647,6 +649,32 @@ Error RenderingDeviceDriverVulkan::_initialize_device_extensions() {
 	}
 
 	_register_requested_device_extension(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME, false);
+
+	// Upscaler packages (DLSS, ...) can ask for extra device extensions. They are optional here:
+	// a package that cannot run without them reports itself as unavailable.
+	if (UpscalerRegistry *upscaler_registry = UpscalerRegistry::get_singleton()) {
+		for (const String &extension_name : upscaler_registry->collect_vulkan_device_extensions((uint64_t)context_driver->instance_get(), (uint64_t)physical_device)) {
+			const CharString extension_name_utf8 = extension_name.utf8();
+			if (!requested_device_extensions.has(extension_name_utf8)) {
+				_register_requested_device_extension(extension_name_utf8, false);
+			}
+		}
+		// Features that packages ask for by name need their extension, too.
+		for (const String &feature_name : upscaler_registry->collect_vulkan_device_features()) {
+			const char *extension_name = nullptr;
+			if (feature_name == "mutable_descriptor_type") {
+				extension_name = VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME;
+			} else if (feature_name == "shader_integer_dot_product") {
+				extension_name = VK_KHR_SHADER_INTEGER_DOT_PRODUCT_EXTENSION_NAME;
+			} else {
+				WARN_PRINT(vformat("An upscaler package asked for the unknown Vulkan feature '%s'; ignored.", feature_name));
+				continue;
+			}
+			if (!requested_device_extensions.has(extension_name)) {
+				_register_requested_device_extension(extension_name, false);
+			}
+		}
+	}
 
 	uint32_t device_extension_count = 0;
 	VkResult err = vkEnumerateDeviceExtensionProperties(physical_device, nullptr, &device_extension_count, nullptr);
@@ -1424,15 +1452,23 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
 	}
 
 	void *create_info_next = nullptr;
+
+	// The Vulkan 1.2 features struct (added further below) already holds shaderFloat16, shaderInt8, bufferDeviceAddress
+	// and the memory model features. The spec forbids chaining the separate structs for them next to it
+	// (VUID-VkDeviceCreateInfo-pNext-02830), so they are only used on Vulkan 1.0 and 1.1.
+	const bool use_separate_vulkan_1_2_structs = physical_device_properties.apiVersion < VK_API_VERSION_1_2;
+
 	VkPhysicalDeviceShaderFloat16Int8FeaturesKHR shader_features = {};
-	shader_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES_KHR;
-	shader_features.pNext = create_info_next;
-	shader_features.shaderFloat16 = shader_capabilities.shader_float16_is_supported;
-	shader_features.shaderInt8 = shader_capabilities.shader_int8_is_supported;
-	create_info_next = &shader_features;
+	if (use_separate_vulkan_1_2_structs) {
+		shader_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES_KHR;
+		shader_features.pNext = create_info_next;
+		shader_features.shaderFloat16 = shader_capabilities.shader_float16_is_supported;
+		shader_features.shaderInt8 = shader_capabilities.shader_int8_is_supported;
+		create_info_next = &shader_features;
+	}
 
 	VkPhysicalDeviceBufferDeviceAddressFeaturesKHR buffer_device_address_features = {};
-	if (buffer_device_address_support) {
+	if (use_separate_vulkan_1_2_structs && buffer_device_address_support) {
 		buffer_device_address_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES_KHR;
 		buffer_device_address_features.pNext = create_info_next;
 		buffer_device_address_features.bufferDeviceAddress = buffer_device_address_support;
@@ -1440,7 +1476,7 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
 	}
 
 	VkPhysicalDeviceVulkanMemoryModelFeaturesKHR vulkan_memory_model_features = {};
-	if (vulkan_memory_model_support && vulkan_memory_model_device_scope_support) {
+	if (use_separate_vulkan_1_2_structs && vulkan_memory_model_support && vulkan_memory_model_device_scope_support) {
 		vulkan_memory_model_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_MEMORY_MODEL_FEATURES_KHR;
 		vulkan_memory_model_features.pNext = create_info_next;
 		vulkan_memory_model_features.vulkanMemoryModel = vulkan_memory_model_support;
@@ -1555,6 +1591,60 @@ Error RenderingDeviceDriverVulkan::_initialize_device(const LocalVector<VkDevice
 		print_line("Vulkan: NVIDIA ray tracing validation enabled; messages are printed as Vulkan validation errors, annotated with the acceleration structures they reference.");
 	} else if (Engine::get_singleton()->is_raytracing_validation_enabled()) {
 		WARN_PRINT("Vulkan: --raytracing-validation was requested, but the driver doesn't expose VK_NV_ray_tracing_validation.");
+	}
+
+	// Features that upscaler packages asked for by name. Each is enabled only if its extension is enabled and the GPU supports it.
+	VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT mutable_descriptor_type_features = {};
+	VkPhysicalDeviceShaderIntegerDotProductFeaturesKHR shader_integer_dot_product_features = {};
+	{
+		const RenderingContextDriverVulkan::Functions &functions = context_driver->functions_get();
+		PackedStringArray enabled_package_features;
+		UpscalerRegistry *upscaler_registry = UpscalerRegistry::get_singleton();
+		if (upscaler_registry && functions.GetPhysicalDeviceFeatures2 != nullptr) {
+			for (const String &feature_name : upscaler_registry->collect_vulkan_device_features()) {
+				if (feature_name == "mutable_descriptor_type" && enabled_device_extension_names.has(VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME)) {
+					VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT supported = {};
+					supported.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT;
+					VkPhysicalDeviceFeatures2 query = {};
+					query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+					query.pNext = &supported;
+					functions.GetPhysicalDeviceFeatures2(physical_device, &query);
+					if (supported.mutableDescriptorType) {
+						mutable_descriptor_type_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT;
+						mutable_descriptor_type_features.pNext = create_info_next;
+						mutable_descriptor_type_features.mutableDescriptorType = VK_TRUE;
+						create_info_next = &mutable_descriptor_type_features;
+						enabled_package_features.push_back(feature_name);
+					}
+				} else if (feature_name == "shader_integer_dot_product" && enabled_device_extension_names.has(VK_KHR_SHADER_INTEGER_DOT_PRODUCT_EXTENSION_NAME)) {
+					VkPhysicalDeviceShaderIntegerDotProductFeaturesKHR supported = {};
+					supported.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES_KHR;
+					VkPhysicalDeviceFeatures2 query = {};
+					query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+					query.pNext = &supported;
+					functions.GetPhysicalDeviceFeatures2(physical_device, &query);
+					if (supported.shaderIntegerDotProduct) {
+						shader_integer_dot_product_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES_KHR;
+						shader_integer_dot_product_features.pNext = create_info_next;
+						shader_integer_dot_product_features.shaderIntegerDotProduct = VK_TRUE;
+						create_info_next = &shader_integer_dot_product_features;
+						enabled_package_features.push_back(feature_name);
+					}
+				}
+			}
+			upscaler_registry->set_enabled_vulkan_features(enabled_package_features);
+		}
+		if (upscaler_registry) {
+			PackedStringArray instance_extensions;
+			for (const String &extension_name : context_driver->enabled_instance_extensions_get()) {
+				instance_extensions.push_back(extension_name);
+			}
+			PackedStringArray device_extensions;
+			for (const CharString &extension_name : enabled_device_extension_names) {
+				device_extensions.push_back(String::utf8(extension_name.get_data()));
+			}
+			upscaler_registry->set_enabled_vulkan_extensions(instance_extensions, device_extensions);
+		}
 	}
 
 	VkPhysicalDeviceVulkan11Features vulkan_1_1_features = {};
@@ -2340,7 +2430,7 @@ uint64_t RenderingDeviceDriverVulkan::buffer_get_dynamic_offsets(Span<BufferID> 
 	return mask;
 }
 
-void RenderingDeviceDriverVulkan::buffer_flush(BufferID p_buffer) {
+void RenderingDeviceDriverVulkan::buffer_flush(BufferID p_buffer, uint32_t p_used_size) {
 	BufferDynamicInfo *buf_info = (BufferDynamicInfo *)p_buffer.id;
 
 	VkMemoryPropertyFlags mem_props_flags;
@@ -3553,6 +3643,12 @@ Error RenderingDeviceDriverVulkan::command_queue_execute_and_present(CommandQueu
 				context_driver->surface_set_needs_resize(swap_chain->surface, true);
 				any_result_is_out_of_date = true;
 			}
+		}
+
+		if (err == VK_ERROR_DEVICE_LOST) {
+			CrashReport::note_event("Vulkan: VK_ERROR_DEVICE_LOST while presenting to the screen (driver reset, timeout or hardware problem)");
+		} else if (err == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
+			CrashReport::note_event("Vulkan: VK_ERROR_OUT_OF_DEVICE_MEMORY while presenting to the screen (video memory is full)");
 		}
 
 		if (any_result_is_out_of_date || err == VK_ERROR_OUT_OF_DATE_KHR) {
@@ -7598,6 +7694,8 @@ void RenderingDeviceDriverVulkan::on_device_lost() const {
 }
 
 void RenderingDeviceDriverVulkan::print_lost_device_info() {
+	// The crash report that follows shows this, so that GPU device loss is easy to tell apart from engine bugs.
+	CrashReport::note_event("Vulkan: VK_ERROR_DEVICE_LOST while submitting to the GPU queue (driver reset, timeout or hardware problem)");
 #if defined(DEBUG_ENABLED) || defined(DEV_ENABLED)
 	{
 		String error_msg = "Printing last known breadcrumbs in reverse order (last executed first).";
@@ -8011,6 +8109,8 @@ bool RenderingDeviceDriverVulkan::has_feature(Features p_feature) {
 			return framebuffer_depth_resolve;
 		case SUPPORTS_POINT_SIZE:
 			return true;
+		case SUPPORTS_DEPTH_CLAMP:
+			return requested_device_features.depthClamp;
 		case SUPPORTS_RAY_QUERY:
 			return acceleration_structure_capabilities.acceleration_structure_support && ray_query_support;
 		case SUPPORTS_RAYTRACING_INVOCATION_REORDER:
@@ -8110,6 +8210,14 @@ RenderingDeviceDriverVulkan::~RenderingDeviceDriverVulkan() {
 #endif
 
 	memdelete(powervr_rogue_shader_crash_workaround_mutex);
+
+#if VULKAN_RAYTRACING_ENABLED
+	// The hit group libraries are cached for the whole life of the driver, so free them here.
+	for (KeyValue<RTHitGroupLibraryKey, RaytracingPipelineID> &kv : rt_hit_group_library_cache) {
+		raytracing_pipeline_free(kv.value);
+	}
+	rt_hit_group_library_cache.clear();
+#endif
 
 	for (VmaPool &pool : small_allocs_pools) {
 		vmaDestroyPool(allocator, pool);

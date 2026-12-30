@@ -93,6 +93,20 @@ half SchlickFresnel(half u) {
 	return m2 * m2 * m; // pow(m,5)
 }
 
+#ifdef DIFFUSE_BURLEY_ENERGY
+// The Burley diffuse term is not normalized: with roughness 1 its albedo is 1.04 head-on and 1.38 at a grazing view (white furnace test),
+// rough white surfaces glow at their edges. This factor removes the surplus (the albedo of the term is computed numerically for the
+// view direction, the excess over 1 is fitted by a polynomial in roughness and 1 - N.V). The term stays untouched where it is below 1.
+float burley_energy_factor(float p_NdotV, float p_roughness) {
+	float m = 1.0 - p_NdotV;
+	float r2 = p_roughness * p_roughness;
+	float r3 = r2 * p_roughness;
+	float excess = r2 * (0.040407 + m * (-0.432478 + m * (1.483155 + m * -1.079206))) +
+			r3 * (-0.005736 + m * (0.546971 + m * (-2.208877 + m * 2.239156)));
+	return 1.0 / (1.0 + max(excess, 0.0));
+}
+#endif // DIFFUSE_BURLEY_ENERGY
+
 hvec3 F0(half metallic, half specular, hvec3 albedo) {
 	half dielectric = half(0.16) * specular * specular;
 	// use albedo * metallic as colored specular reflectance at 0 angle for metallic materials;
@@ -205,6 +219,7 @@ void light_compute(hvec3 N, hvec3 L, hvec3 V, half A, hvec3 light_color, bool is
 	vec3 area_specular = vec3(1.0);
 	vec3 area_diffuse_tex_color = vec3(1.0);
 	vec3 area_specular_tex_color = vec3(1.0);
+	float area_solid_angle = 0.0;
 
 #CODE : LIGHT
 
@@ -273,6 +288,9 @@ void light_compute(hvec3 N, hvec3 L, hvec3 V, half A, hvec3 light_color, bool is
 				half FdV = half(1.0) + FD90_minus_1 * SchlickFresnel(cNdotV);
 				half FdL = half(1.0) + FD90_minus_1 * SchlickFresnel(cNdotL);
 				diffuse_brdf_NL = half(1.0 / M_PI) * FdV * FdL * cNdotL;
+#ifdef DIFFUSE_BURLEY_ENERGY
+				diffuse_brdf_NL *= half(burley_energy_factor(float(cNdotV), float(roughness)));
+#endif
 			}
 #else
 			// lambert
@@ -566,6 +584,7 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 		vec3 local_normal = normalize(mat3(omni_lights.data[idx].shadow_matrix) * vec3(normal));
 		vec3 normal_bias = local_normal * omni_lights.data[idx].shadow_normal_bias * (1.0 - abs(dot(local_normal, shadow_dir)));
 
+#ifndef SHADOW_ATLAS_RAW_DEPTH_DISABLED
 		if (sc_use_light_soft_shadows() && omni_lights.data[idx].soft_shadow_size > 0.0) {
 			//soft shadow
 
@@ -658,7 +677,9 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 				//no blockers found, so no shadow
 				shadow = half(1.0);
 			}
-		} else {
+		} else
+#endif // !SHADOW_ATLAS_RAW_DEPTH_DISABLED
+		{
 			vec4 uv_rect = base_uv_rect;
 
 			vec3 shadow_sample = normalize(shadow_dir + normal_bias);
@@ -682,7 +703,7 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 #ifdef LIGHT_TRANSMITTANCE_USED
 	half transmittance_z = transmittance_depth; //no transmittance by default
 	transmittance_color.a *= omni_attenuation;
-#ifndef SHADOWS_DISABLED
+#if !defined(SHADOWS_DISABLED) && !defined(SHADOW_ATLAS_RAW_DEPTH_DISABLED)
 	if (omni_lights.data[idx].shadow_opacity > 0.001) {
 		// Redo shadowmapping, but shrink the model a bit to avoid artifacts.
 		vec2 texel_size = scene_data_block.data.shadow_atlas_pixel_size;
@@ -872,6 +893,7 @@ void light_process_spot(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 		splane.z += spot_lights.data[idx].shadow_bias;
 		splane /= splane.w;
 
+#ifndef SHADOW_ATLAS_RAW_DEPTH_DISABLED
 		if (sc_use_light_soft_shadows() && spot_lights.data[idx].soft_shadow_size > 0.0) {
 			//soft shadow
 
@@ -927,7 +949,9 @@ void light_process_spot(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 				//no blockers found, so no shadow
 				shadow = half(1.0);
 			}
-		} else {
+		} else
+#endif // !SHADOW_ATLAS_RAW_DEPTH_DISABLED
+		{
 			//hard shadow
 			vec3 shadow_uv = vec3(splane.xy * spot_lights.data[idx].atlas_rect.zw + spot_lights.data[idx].atlas_rect.xy, splane.z);
 			shadow = mix(half(1.0), sample_pcf_shadow(shadow_atlas, spot_lights.data[idx].soft_shadow_scale * scene_data_block.data.shadow_atlas_pixel_size, shadow_uv, taa_frame_count), half(spot_lights.data[idx].shadow_opacity));
@@ -940,7 +964,7 @@ void light_process_spot(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 #ifdef LIGHT_TRANSMITTANCE_USED
 	half transmittance_z = transmittance_depth;
 	transmittance_color.a *= spot_attenuation;
-#ifndef SHADOWS_DISABLED
+#if !defined(SHADOWS_DISABLED) && !defined(SHADOW_ATLAS_RAW_DEPTH_DISABLED)
 	if (spot_lights.data[idx].shadow_opacity > 0.001) {
 		vec4 splane = (spot_lights.data[idx].shadow_matrix * vec4(vertex - vec3(normal) * spot_lights.data[idx].transmittance_bias, 1.0));
 		splane /= splane.w;
@@ -1077,6 +1101,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 
 		float inv_center_range = area_lights.data[idx].cone_attenuation;
 
+#ifndef SHADOW_ATLAS_RAW_DEPTH_DISABLED
 		if (sc_use_light_soft_shadows() && area_lights.data[idx].soft_shadow_size > 0.0) {
 			//soft shadow
 
@@ -1094,13 +1119,26 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 			}
 
 			vec3 basis_normal = shadow_dir;
-			vec3 v0 = abs(basis_normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
-			vec3 tangent = normalize(cross(v0, basis_normal));
-			vec3 bitangent = normalize(cross(tangent, basis_normal));
+			vec3 tangent;
+			vec3 bitangent;
 			float z_norm = 1.0 - shadow_len * inv_center_range;
 
-			tangent *= area_lights.data[idx].soft_shadow_size * area_lights.data[idx].soft_shadow_scale;
-			bitangent *= area_lights.data[idx].soft_shadow_size * area_lights.data[idx].soft_shadow_scale;
+			if (area_lights.data[idx].area_shadow_shape > 0.5) {
+				// Kernel spans the rectangle: its half axes, seen from the receiver (perpendicular to the ray).
+				mat3 to_light = mat3(area_lights.data[idx].shadow_matrix);
+				tangent = to_light * vec3(area_lights.data[idx].area_width) * 0.5641896; // half axis x sqrt(4 / pi): a disc of the same area as the rectangle
+				bitangent = to_light * vec3(area_lights.data[idx].area_height) * 0.5641896;
+				tangent -= basis_normal * dot(tangent, basis_normal);
+				bitangent -= basis_normal * dot(bitangent, basis_normal);
+				tangent *= area_lights.data[idx].soft_shadow_scale;
+				bitangent *= area_lights.data[idx].soft_shadow_scale;
+			} else {
+				vec3 v0 = abs(basis_normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+				tangent = normalize(cross(v0, basis_normal));
+				bitangent = normalize(cross(tangent, basis_normal));
+				tangent *= area_lights.data[idx].soft_shadow_size * area_lights.data[idx].soft_shadow_scale;
+				bitangent *= area_lights.data[idx].soft_shadow_size * area_lights.data[idx].soft_shadow_scale;
+			}
 
 			SPEC_CONSTANT_LOOP_ANNOTATION
 			for (uint i = 0; i < sc_penumbra_shadow_samples(); i++) {
@@ -1161,7 +1199,9 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 				//no blockers found, so no shadow
 				shadow = half(1.0);
 			}
-		} else {
+		} else
+#endif // !SHADOW_ATLAS_RAW_DEPTH_DISABLED
+		{
 			vec4 uv_rect = base_uv_rect;
 
 			vec3 shadow_sample = normalize(shadow_dir + normal_bias);
@@ -1250,6 +1290,11 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	bool is_area = true;
 	vec3 area_diffuse = ltc_diffuse * ltc_diffuse_tex_color;
 	vec3 area_specular = ltc_specular * vec3(fresnel_color) * ltc_specular_tex_color;
+#ifdef AREA_SOLID_ANGLE_USED
+	float area_solid_angle = quad_solid_angle(points);
+#else
+	float area_solid_angle = 0.0;
+#endif
 
 #CODE : LIGHT
 
@@ -1276,7 +1321,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	{
 		half transmittance_z = transmittance_depth;
 		transmittance_color.a *= light_attenuation_raw; // not including shadows or ltc falloff
-#ifndef SHADOWS_DISABLED
+#if !defined(SHADOWS_DISABLED) && !defined(SHADOW_ATLAS_RAW_DEPTH_DISABLED)
 		if (area_lights.data[idx].shadow_opacity > 0.001) {
 			// Redo shadowmapping, but shrink the model a bit to avoid artifacts.
 			vec2 texel_size = scene_data_block.data.shadow_atlas_pixel_size;
@@ -1398,6 +1443,9 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 		if (reflections.data[ref_index].box_project) { //box project
 
 			vec3 nrdir = normalize(local_ref_vec);
+			// A component of exactly zero (a straight up or down reflection on a flat floor) would divide by zero below and,
+			// for +0, select the -infinity of the far side: the projected direction became NaN and the result differed per GPU.
+			nrdir = mix(nrdir, vec3(1e-6), lessThan(abs(nrdir), vec3(1e-6)));
 			vec3 rbmax = (box_extents - local_pos) / nrdir;
 			vec3 rbmin = (-box_extents - local_pos) / nrdir;
 
@@ -1429,6 +1477,9 @@ void reflection_process(uint ref_index, vec3 vertex, hvec3 ref_vec, hvec3 normal
 		if (reflections.data[ref_index].box_project) { // Box project.
 
 			vec3 nrdir = normalize(local_cc_ref_vec);
+			// A component of exactly zero (a straight up or down reflection on a flat floor) would divide by zero below and,
+			// for +0, select the -infinity of the far side: the projected direction became NaN and the result differed per GPU.
+			nrdir = mix(nrdir, vec3(1e-6), lessThan(abs(nrdir), vec3(1e-6)));
 			vec3 rbmax = (box_extents - local_pos) / nrdir;
 			vec3 rbmin = (-box_extents - local_pos) / nrdir;
 

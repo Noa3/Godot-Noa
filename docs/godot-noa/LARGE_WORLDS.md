@@ -1,50 +1,50 @@
-# Riesige Welten ohne Zittern (Modul `large_world`)
+# Huge worlds without jitter (module `large_world`)
 
-Godot rechnet Positionen mit 32-Bit-Kommazahlen. Diese Zahlen werden weit weg vom Nullpunkt grob. Dann wackeln Meshes, wenn sich die Kamera bewegt, langsame Körper bleiben stehen, und Schüsse treffen daneben. Das Modul `large_world` löst das, ohne dass der Entwickler eine besondere Godot-Version braucht.
+Godot calculates positions with 32-bit floating-point numbers. These numbers become coarse far from the zero point. Then meshes wobble when the camera moves, slow bodies stand still, and shots miss. The module `large_world` solves this without the developer needing a special Godot version.
 
-## Ab welcher Weltgröße braucht man das?
+## From what world size do you need it?
 
-Gemessen im 32-Bit-Build (Zahlen aus den Messwerten unten, Entfernung vom Nullpunkt der Szene, nicht Größe der Karte):
+Measured in the 32-bit build (numbers from the measurements below; distance from the scene's zero point, not size of the map):
 
-| Entfernung vom Nullpunkt | Schrittweite | Folge |
+| Distance from the zero point | Step size | Consequence |
 |---|---|---|
-| bis 2 km | unter 0,25 mm | nichts zu sehen, `FloatingOrigin` nicht nötig |
-| 2 bis 10 km | bis 1 mm | Meshes und Kamera beginnen bei genauem Hinsehen zu zittern (Kanten, dünne Linien) |
-| 10 bis 100 km | 1 bis 8 mm | sichtbares Zittern, langsame Bewegung ruckelt (0,2 m/s: bei 10 km nur noch 352 statt 400 mm in 2 s), Schüsse werden ungenau |
-| über 100 km | über 8 mm | langsame Körper (0,2 m/s) bewegen sich gar nicht mehr, Bild springt in Stufen von mehreren Pixeln |
+| up to 2 km | under 0.25 mm | nothing visible, `FloatingOrigin` not needed |
+| 2 to 10 km | up to 1 mm | meshes and camera begin to jitter on close inspection (edges, thin lines) |
+| 10 to 100 km | 1 to 8 mm | visible jitter, slow movement stutters (0.2 m/s: at 10 km only 352 instead of 400 mm in 2 s), shots become imprecise |
+| over 100 km | over 8 mm | slow bodies (0.2 m/s) no longer move at all, the picture jumps in steps of several pixels |
 
-Faustregel: Alles, was der Spieler erreichen kann, liegt innerhalb von 5 km um den Nullpunkt, dann ist nichts nötig. Reicht die Karte weiter als 10 km (Weltraum, riesige Open Worlds, Flugsimulator) oder ist sie klein und sehr genau (Käferwelt mit Millimeterwerten), den `FloatingOrigin` einschalten; er kostet im Normalfall nichts, solange nicht verschoben wird. Der Projekt-Prüfer soll bei Szenen mit Knoten weiter als 8 km vom Nullpunkt ohne `FloatingOrigin` darauf hinweisen (Anfrage an den Thread „Projekt vor dem Export prüfen“, noch nicht gebaut).
+Rule of thumb: if everything the player can reach lies within 5 km of the zero point, nothing is needed. If the map reaches further than 10 km (space, huge open worlds, flight simulators), or it is small and very precise (an insect world with millimetre values), turn on `FloatingOrigin`; normally it costs nothing as long as no shift happens. The project checker should point out scenes with nodes further than 8 km from the zero point without a `FloatingOrigin` (check `large_world_origin`, see `PROJECT_CHECKER.md`).
 
-## Benutzen
+## Using it
 
-1. Knoten `FloatingOrigin` als Kind des Knotens anlegen, der die Welt enthält (oder `world_root` setzen). Kamera oder Spieler müssen darunter liegen. Mit `target` kann man einen anderen Knoten wählen, sonst gilt die aktive Kamera.
-2. Fertig. Entfernt sich das Ziel weiter als `shift_threshold` (Standard 1024 m, je Achse) vom Nullpunkt, wird die ganze Welt um ganze Zellen zurückgeschoben. Der Spieler merkt nichts und die Verschiebung verliert keine Genauigkeit (Zellgröße ist eine Zweierpotenz).
-3. Knoten, die stehen bleiben sollen (zum Beispiel ein Himmel, der der Kamera folgt), kommen in die Gruppe `floating_origin_ignore`.
-4. Positionen, die ein Skript länger speichert (Wegpunkte, Markierungen), entweder als `WorldPosition` speichern oder das Signal `origin_shifted(shift, cells)` abfragen und `shift` addieren.
+1. Create a `FloatingOrigin` node as a child of the node that holds the world (or set `world_root`). The camera or player must lie below it. With `target` you can choose another node; otherwise the active camera is used.
+2. Done. When the target moves further than `shift_threshold` (default 1024 m, per axis) from the zero point, the whole world is pushed back by whole cells. The player notices nothing, and the shift loses no precision (the cell size is a power of two).
+3. Nodes that should stay put (for example a sky that follows the camera) go into the group `floating_origin_ignore`.
+4. Positions that a script stores for longer (waypoints, markers) should either be stored as a `WorldPosition`, or you listen to the signal `origin_shifted(shift, cells)` and add `shift`.
 
-Wer nur die Höhe nicht verschoben haben will (Spiel am Boden, Boden bei `y = 0`), schaltet `shift_vertical` aus.
+If you only want the height not to be shifted (a game on the ground, floor at `y = 0`), turn off `shift_vertical`.
 
-## WorldPosition: exakte Position für alles, was kein Knoten ist
+## WorldPosition: an exact position for everything that is not a node
 
-`WorldPosition` hat `space_id`, `cell` (`Vector3i`) und `offset` (`Vector3` innerhalb der Zelle). Die Zellgröße steht in der Projekteinstellung `large_world/cell_size` (Standard 1024, wird auf eine Zweierpotenz gerundet, braucht Neustart). So ist die Position überall gleich genau (unter 0,1 mm), bis zu etwa 2 Milliarden Zellen, also Milliarden Kilometer. Alles geht auch im normalen Single-Precision-Build.
+`WorldPosition` has `space_id`, `cell` (`Vector3i`) and `offset` (`Vector3` within the cell). The cell size is in the project setting `large_world/cell_size` (default 1024, rounded to a power of two, needs a restart). The position is equally precise everywhere (under 0.1 mm), up to about 2 billion cells, i.e. billions of kilometres. Everything also works in the normal single-precision build.
 
-- `FloatingOrigin.to_world_position(local)` und `to_local(world_position)` rechnen zwischen Knotenposition und `WorldPosition` um.
-- `relative_to(other)` liefert den exakten Abstand als `Vector3` (in 64 Bit gerechnet), `moved_by(delta)`, `lerp_to`, `distance_to` sind exakt über jede Entfernung.
-- `to_bytes()` / `from_bytes()` schreibt 29 Bytes in einem festen Format (erstes Byte = Version) für Netzwerk und Spielstände.
-- Gleichheit: `is_equal()` / `is_equal_approx()` (nicht `==`, das vergleicht die Objekte).
-- Verschiedene `space_id` lassen sich nicht messen: Fehlermeldung, Ergebnis Null. Das ist der Platz für die verschachtelten Räume mit eigenem Maßstab (siehe unten).
+- `FloatingOrigin.to_world_position(local)` and `to_local(world_position)` convert between a node position and a `WorldPosition`.
+- `relative_to(other)` returns the exact distance as a `Vector3` (computed in 64 bit); `moved_by(delta)`, `lerp_to`, `distance_to` are exact over any distance.
+- `to_bytes()` / `from_bytes()` writes 29 bytes in a fixed format (first byte = version) for network and save games.
+- Equality: `is_equal()` / `is_equal_approx()` (not `==`, which compares the objects).
+- Different `space_id`s cannot be measured: error message, result zero. This is the place for the nested spaces with their own scale (see below).
 
-### Mehrspieler
+### Multiplayer
 
-Jeder Spieler hat seinen eigenen Nullpunkt. Über das Netz gehen nur `WorldPosition`-Werte (oder die drei Felder `space_id`, `cell`, `offset`), nie `Vector3` der Welt. Der Empfänger rechnet mit seinem eigenen `FloatingOrigin` in lokale Koordinaten um. Der Server mit weit verteilten Spielern kann nicht für alle nahe am Nullpunkt sein: Empfehlung ist dort die Bauart `precision=double` (nur der Server, die Clients bleiben Single), alternativ je Gebiet eine eigene Physikwelt mit eigenem `FloatingOrigin`.
+Every player has their own zero point. Only `WorldPosition` values (or the three fields `space_id`, `cell`, `offset`) go over the network, never world `Vector3`s. The receiver converts to local coordinates with its own `FloatingOrigin`. A server with widely scattered players cannot be near the zero point for all of them: the recommendation there is the build type `precision=double` (the server only; clients stay single), or alternatively a separate physics world with its own `FloatingOrigin` per area.
 
-## Messwerte (Cloud, Software-Vulkan, GodotPhysics)
+## Measurements (cloud, software Vulkan, GodotPhysics)
 
-`tests/large_world/measure_precision.gd` (Rechengenauigkeit und Physik) und `render_jitter.gd` (Bild).
+`tests/large_world/measure_precision.gd` (calculation precision and physics) and `render_jitter.gd` (picture).
 
-**Rechengenauigkeit** (Kamera und Objekt als 32-Bit-Transform, wie der Renderer sie verrechnet; Spalte 3 ist der größte Fehler beim Bewegen der Kamera in 1-mm-Schritten):
+**Calculation precision** (camera and object as a 32-bit transform, as the renderer combines them; column 3 is the largest error when moving the camera in 1 mm steps):
 
-| Abstand vom Nullpunkt | Kleinster Schritt | Größter Fehler (Kamera in 1-mm-Schritten) | Bildfehler bei 2 m, 1080p (Pixel) |
+| Distance from zero point | Smallest step | Largest error (camera in 1 mm steps) | Picture error at 2 m, 1080p (pixels) |
 |---|---|---|---|
 | 0 m | 0.0 mm | 0.00 mm | 0.0 |
 | 1000 m | 0.061 mm | 0.03 mm | 0.0 |
@@ -53,133 +53,126 @@ Jeder Spieler hat seinen eigenen Nullpunkt. Über das Netz gehen nur `WorldPosit
 | 1000000 m | 62.5 mm | 31.00 mm | 10.9 |
 | 10000000 m | 1000.0 mm | 39.00 mm | 13.7 |
 
-Bei 10 000 km kann sich die Kamera gar nicht mehr in Schritten unter 1 m bewegen, der Fehler in der Tabelle ist dort nur ein Zufallswert.
+At 10,000 km the camera can no longer move in steps below 1 m at all; the error in the table is only a random value there.
 
-**Physik** (GodotPhysics, ein Körper mit 0,2 m/s, 2 Sekunden lang; erwartet 400 mm):
+**Physics** (GodotPhysics, one body at 0.2 m/s for 2 seconds; expected 400 mm):
 
-| Abstand vom Nullpunkt | Körper bewegt sich um |
+| Distance from zero point | Body moves by |
 |---|---|
-| 0 m | 400,0 mm |
-| 1 km | 402,8 mm |
-| 10 km | 351,6 mm (ruckelt: Schritte zu klein für die Zahl) |
-| 100 km | **0,0 mm (bleibt stehen)** |
-| 1000 km | 0,0 mm |
-| 10 000 km | 0,0 mm |
+| 0 m | 400.0 mm |
+| 1 km | 402.8 mm |
+| 10 km | 351.6 mm (stutters: steps too small for the number) |
+| 100 km | **0.0 mm (stands still)** |
+| 1000 km | 0.0 mm |
+| 10,000 km | 0.0 mm |
 
-Ein schräger Strahl (Raycast) traf in diesem Test bis 10 000 km auf den Punkt genau, weil Start und Ziel dort exakt darstellbare Zahlen waren. Das Problem ist also nicht die Strahlberechnung, sondern dass Körper und Ziele nur auf die Zahlengrenzen genau stehen können.
+An oblique ray (raycast) hit the point exactly up to 10,000 km in this test because start and target were exactly representable numbers there. So the problem is not the ray calculation but that bodies and targets can only stand exactly on the number boundaries.
 
-**Bild** (`render_jitter.gd`, Forward+, 640x400, Sichtfeld 5 Grad, Kamera in 0,5-mm-Schritten bewegt, Kante eines Balkens in 2 m Abstand; Nullpunkt = Ergebnis bei 0 km):
+**Picture** (`render_jitter.gd`, Forward+, 640x400, field of view 5 degrees, camera moved in 0.5 mm steps, edge of a bar at 2 m; zero point = result at 0 km):
 
-![Kante des Balkens beim Bewegen der Kamera, ohne und mit FloatingOrigin](images/large-worlds-jitter.png)
+![Edge of the bar while moving the camera, without and with FloatingOrigin](images/large-worlds-jitter.png)
 
-Ohne `FloatingOrigin` springt die Kante bei 100 km in Stufen von 18 Pixeln (alle 8 mm) und steht bei 1000 km ganz still. Mit `FloatingOrigin` ist die Linie bei 10 km, 100 km, 1000 km und 10 000 km gleich der bei 0 km (bis auf ein Pixel).
+Without `FloatingOrigin`, the edge jumps at 100 km in steps of 18 pixels (every 8 mm) and stands completely still at 1000 km. With `FloatingOrigin`, the line at 10 km, 100 km, 1000 km and 10,000 km equals the one at 0 km (to within one pixel).
 
-## Schüsse auf große Entfernung: ProjectileTracer3D
+## Shots over long distances: ProjectileTracer3D
 
-`ProjectileTracer3D` (RefCounted) fliegt ein Geschoss in Teilstrecken durch die Physikwelt. Jede Teilstrecke (höchstens `max_segment_length`, Standard 50 m, und `max_step_time`, Standard 0,1 s) ist ein Strahl von der letzten zur nächsten Position, so kann auch ein Geschoss mit 3000 m/s keine dünne Wand überspringen (getestet mit einer 5-cm-Platte). Schwerkraft und Luftwiderstand (`drag_linear`, `drag_quadratic`) werden mit Runge-Kutta 4 gerechnet. Position, Geschwindigkeit und Zeit stehen in 64 Bit und in absoluten Weltkoordinaten: Mit `origin` (dem `FloatingOrigin`) bleibt das Geschoss richtig, auch wenn die Welt mitten im Flug verschoben wird (getestet). `trace(space, position, velocity)` erledigt einen Schuss sofort; für sichtbare Kugeln `start()` und jedes Physik-Bild `advance(space, delta)`. Das Ergebnis enthält `position` (lokal), `world_position` (exakt), `collider`, `normal`, `time`, `distance`. `exclude` lässt den Schützen aus; um nach einem Treffer durchzuschießen, den Körper eintragen und `advance` noch einmal rufen.
+`ProjectileTracer3D` (RefCounted) flies a projectile through the physics world in segments. Each segment (at most `max_segment_length`, default 50 m, and `max_step_time`, default 0.1 s) is a ray from the last to the next position, so even a projectile at 3000 m/s cannot skip over a thin wall (tested with a 5 cm plate). Gravity and air drag (`drag_linear`, `drag_quadratic`) are computed with Runge-Kutta 4. Position, velocity and time are in 64 bit and in absolute world coordinates: with `origin` (the `FloatingOrigin`) the projectile stays correct even if the world is shifted in mid-flight (tested). `trace(space, position, velocity)` handles a shot immediately; for visible bullets use `start()` and `advance(space, delta)` every physics frame. The result contains `position` (local), `world_position` (exact), `collider`, `normal`, `time`, `distance`. `exclude` leaves out the shooter; to shoot through after a hit, add the body and call `advance` again.
 
-## Mehrspieler: WorldAnchor3D
+## Multiplayer: WorldAnchor3D
 
-`WorldAnchor3D` als Kind jedes replizierten Objekts hinzufügen und `space_id`, `cell`, `offset` im `MultiplayerSynchronizer` eintragen. Die Seite mit der Autorität schreibt die exakte Position, alle anderen setzen das Objekt mit ihrem eigenen `FloatingOrigin` an die richtige Stelle (getestet mit zwei Welten mit verschiedenem Nullpunkt). `mode` ist `AUTO`: Autorität sendet, die anderen empfangen. Für Vorhersage und Interpolation liefert `world_position` die `WorldPosition`; der Netcode rechnet damit.
+Add `WorldAnchor3D` as a child of every replicated object and enter `space_id`, `cell`, `offset` in the `MultiplayerSynchronizer`. The side with authority writes the exact position; all others place the object at the right spot with their own `FloatingOrigin` (tested with two worlds with different zero points). `mode` is `AUTO`: authority sends, the others receive. For prediction and interpolation, `world_position` provides the `WorldPosition`; the netcode computes with it.
 
-## Doppelte Genauigkeit (`precision=double`)
+## Double precision (`precision=double`)
 
-Godot hat dafür schon eine eigene Bauart: `scons precision=double` (Editor und Exportvorlagen müssen beide so gebaut sein, GDExtensions ebenfalls). Dann sind `Vector3`, `Transform3D`, Physik und Strahlen 64 Bit, und der Renderer rechnet kamerarelativ. Im Cloud-Build des Forks (Forward+, lavapipe, GodotPhysics) gemessen:
+Godot already has its own build type for this: `scons precision=double` (editor and export templates must both be built this way, GDExtensions too). Then `Vector3`, `Transform3D`, physics and rays are 64 bit, and the renderer calculates camera-relative. Measured in the cloud build of the fork (Forward+, lavapipe, GodotPhysics):
 
-- Der Fork baut mit `precision=double` ohne Fehler (geprüft mit den Modulen dieses Tests, nicht mit allen Fork-Modulen).
-- `render_jitter.gd` ohne `FloatingOrigin`: die Kante bewegt sich bei 10 km, 100 km, 1000 km und 10 000 km genauso gleichmäßig wie bei 0 km. Der langsame Körper (0,2 m/s) bewegt sich überall um die erwarteten 400 mm.
-- `shift_test.gd`, `projectile_test.gd`, `spaces_test.gd` laufen in beiden Bauarten fehlerfrei.
-- `WorldPosition` ist in beiden Bauarten gleich: der Offset wird immer auf 32 Bit gerundet, das Byteformat ist gleich, ein Server mit `precision=double` und Clients mit Single können sich Positionen schicken.
+- The fork builds with `precision=double` without errors (checked with the modules of this test, not with all fork modules).
+- `render_jitter.gd` without `FloatingOrigin`: the edge moves as evenly at 10 km, 100 km, 1000 km and 10,000 km as at 0 km. The slow body (0.2 m/s) moves by the expected 400 mm everywhere.
+- `shift_test.gd`, `projectile_test.gd`, `spaces_test.gd` run without errors in both build types.
+- `WorldPosition` is the same in both build types: the offset is always rounded to 32 bits, the byte format is the same; a server with `precision=double` and clients with single can send each other positions.
 
-Nicht gemessen: Mehrverbrauch an Speicher und Zeit, Verhalten der Shader des Forks (Atmosphäre, Wasser, Gelände) mit Weltpositionen weit weg vom Nullpunkt, Jolt in doppelter Genauigkeit.
+Overhead, Jolt in double precision, all modules and the picture tests in double have since been measured: see `PRECISION.md` (speed +4 to +15 %, memory of vector data ×2, Jolt and GodotPhysics with double clean up to 1000 km). Not measured: frame time on a real GPU.
 
-Empfehlung: Für Clients reicht `FloatingOrigin` (normale Vorlagen, keine Zusatzkosten). Die Double-Bauart lohnt für den Server eines Spiels, in dem Spieler weit voneinander entfernt sind (ein Nullpunkt kann nicht für alle nah sein), und für Spiele, die sehr große Strecken ohne Teilräume brauchen. Beides lässt sich mischen.
+Recommendation: for clients `FloatingOrigin` is enough (normal templates, no extra cost). The double build pays off for the server of a game in which players are far apart (one zero point cannot be near for all), and for games that need very large distances without subspaces. The two can be mixed.
 
-## Verschachtelte Räume: WorldSpace3D
+## Nested spaces: WorldSpace3D
 
-Für Weltraumspiele und sehr kleine Welten gibt es `WorldSpace3D`: ein Raum in einem anderen Raum mit eigener Einheit, zum Beispiel Sonnensystem (Raum 0, 1 Einheit = 1 m), Planet (Raum 1), Raumschiff (Raum 2), Innenraum (Raum 3), Käferwelt (Raum 4, `unit_scale = 0.001`: 1 Einheit = 1 mm des Innenraums). In jedem Raum bleiben die Zahlen klein und normal (eine Tür ist 2 Einheiten hoch), egal wie groß oder klein der Raum von außen ist.
+For space games and very small worlds there is `WorldSpace3D`: a space inside another space with its own unit, for example solar system (space 0, 1 unit = 1 m), planet (space 1), spaceship (space 2), interior (space 3), insect world (space 4, `unit_scale = 0.001`: 1 unit = 1 mm of the interior). In every space the numbers stay small and normal (a door is 2 units high), however large or small the space is from outside.
 
-Jeder Raum hat `space_id`, `parent_space_id`, `origin_in_parent` (eine `WorldPosition` im Elternraum) und `unit_scale` (Einheiten des Elternraums je Einheit dieses Raums). Während die Knoten im Baum sind, kennt eine Registry alle Räume. `WorldSpace3D.convert_position(position, to_space)` rechnet eine `WorldPosition` über beliebig viele Ebenen in einen anderen verbundenen Raum um (in 64 Bit, getestet: ein Punkt im Innenraum, der 1,5e11 m vom Sonnenursprung entfernt ist, bleibt bei der Hin- und Rückrechnung auf 1 mm genau, zwei Punkte 1 mm auseinander bleiben 1 mm auseinander); `convert_vector` und `get_relative_scale` rechnen Längen und Richtungen um. Ein `FloatingOrigin` mit der passenden `space_id` hält den Spieler in seinem Raum nahe null.
+Every space has `space_id`, `parent_space_id`, `origin_in_parent` (a `WorldPosition` in the parent space) and `unit_scale` (units of the parent space per unit of this space). While the nodes are in the tree, a registry knows all spaces. `WorldSpace3D.convert_position(position, to_space)` converts a `WorldPosition` across any number of levels into another connected space (in 64 bit; tested: a point in the interior that is 1.5e11 m from the sun origin stays accurate to 1 mm in the round trip, and two points 1 mm apart stay 1 mm apart); `convert_vector` and `get_relative_scale` convert lengths and directions. A `FloatingOrigin` with the matching `space_id` keeps the player near zero in their space.
 
-## Ferne Räume zeichnen: WorldSpaceLayer3D
+## Drawing distant spaces: WorldSpaceLayer3D
 
-`WorldSpaceLayer3D` (eine `CanvasLayer`) zeichnet einen anderen Raum hinter dem normalen 3D-Bild: ein Planet in 30 000 km Entfernung, eine Miniaturwelt aus der Sicht eines Riesen. Der andere Raum bekommt eine eigene 3D-Welt (eigene `World3D` in einem `SubViewport`); Knoten, die man unter den Layer hängt, ziehen beim Start dorthin um. Eine eigene Kamera folgt der Hauptkamera: ihre Position wird jedes Bild mit `WorldSpace3D.convert_position` in den anderen Raum umgerechnet (in 64 Bit, mit dem absoluten Ort aus dem `FloatingOrigin`, sonst über `source_space_id`). Im fernen Raum bleiben die Zahlen deshalb klein, und das Bild ändert sich nicht, wenn der Nullpunkt verschoben wird. Nahe Objekte verdecken den fernen Raum immer.
+`WorldSpaceLayer3D` (a `CanvasLayer`) draws another space behind the normal 3D picture: a planet 30,000 km away, a miniature world seen from a giant's point of view. The other space gets its own 3D world (its own `World3D` in a `SubViewport`); nodes you hang below the layer move there at start. A camera of its own follows the main camera: its position is converted into the other space every frame with `WorldSpace3D.convert_position` (in 64 bit, with the absolute location from the `FloatingOrigin`, otherwise via `source_space_id`). In the distant space the numbers therefore stay small, and the picture does not change when the zero point is shifted. Near objects always occlude the distant space.
 
-Einrichtung: `WorldSpace3D` für den fernen Raum in die Szene, `WorldSpaceLayer3D` mit `space_id` dazu (Layer negativ, Standard -10), Inhalt als Kinder, und im Environment des Hauptbilds den Hintergrund auf „Canvas“ stellen. Mehrere Layer werden nach ihrer Layer-Nummer gezeichnet, der fernste Raum zuerst. Der ferne Raum ist nur Bild, er hat keinen Physikkontakt mit der nahen Welt.
+Setup: put a `WorldSpace3D` for the distant space into the scene, add a `WorldSpaceLayer3D` with `space_id` (layer negative, default -10), content as children, and set the background to "Canvas" in the main picture's environment. Several layers are drawn by their layer number, the farthest space first. The distant space is only a picture; it has no physics contact with the near world.
 
-Gemessen (Cloud, lavapipe, Forward+ und Mobile, `tests/large_world/render_layer.gd`): Planet mit 6400 km Radius in 30 000 km Abstand hat die erwartete Größe (10 160 Pixel, Erwartung ca. 9700), wird beim Heranfliegen um 10 000 km 2,4-mal größer (erwartet 2,25), bleibt nach der Verschiebung des Nullpunkts um 9766 Zellen exakt gleich, wird von einem nahen Körper vollständig verdeckt (0 Pixel Durchschlag) und verschwindet bei `enabled = false`.
+Measured (cloud, lavapipe, Forward+ and Mobile, `tests/large_world/render_layer.gd`): a planet of 6400 km radius at 30,000 km distance has the expected size (10,160 pixels, expectation about 9700), becomes 2.4 times larger when flying 10,000 km closer (expected 2.25), stays exactly the same after shifting the zero point by 9766 cells, is fully occluded by a near body (0 pixels bleed-through) and disappears with `enabled = false`.
 
-Was noch fehlt: Inhalte um den Spieler laden und entladen (macht der Thread „Spielinhalte bei Bedarf nachladen“), Entfernungsnebel/Atmosphärenübergang zwischen Layer und Hauptbild und Beleuchtung des fernen Raums durch eine Sonne des nahen Raums (heute eigene Lichter im fernen Raum). Im Editor wird der Layer nicht gerendert (Kinder bleiben dort in der Szene).
+What is still missing: loading and unloading content around the player (see `WorldStreamer3D` below), distance fog/atmosphere transition between layer and main picture, and lighting of the distant space by a sun of the near space (today the distant space has its own lights). In the editor the layer is not rendered (children stay in the scene there).
 
-## Laden um den Spieler: WorldStreamer3D
+## Loading around the player: WorldStreamer3D
 
-`WorldStreamer3D` teilt die Welt in Würfel (`cell_size`) und lädt die Zellen um einen oder mehrere Beobachter im Hintergrund, die nächsten zuerst (`max_concurrent_loads`, `max_instances_per_frame` gegen Ruckler). Zellen im Abstand `load_distance` werden geladen und erst jenseits von `unload_distance` entladen (so flackern Zellen an der Grenze nicht). Mit `proxy_distance` größer als `load_distance` bekommen weiter entfernte Zellen einen billigen Stellvertreter (Stufe 1) und werden beim Näherkommen durch die volle Zelle ersetzt. Eine Zellszene hat ihren Ursprung an der Minimalecke der Zelle und wird unter dem Elternknoten (oder `container`) eingefügt, also bewegt der `FloatingOrigin` sie bei jeder Verschiebung mit; der Streamer rechnet die Platzierung in 64 Bit über `WorldPosition`.
+`WorldStreamer3D` divides the world into cubes (`cell_size`) and loads the cells around one or more observers in the background, nearest first (`max_concurrent_loads`, `max_instances_per_frame` against stutter). Cells within `load_distance` are loaded and unloaded only beyond `unload_distance` (so cells at the border do not flicker). With `proxy_distance` greater than `load_distance`, cells farther away get a cheap stand-in (level 1) and are replaced by the full cell as you come closer. A cell scene has its origin at the minimum corner of the cell and is inserted under the parent node (or `container`), so the `FloatingOrigin` moves it along at every shift; the streamer computes the placement in 64 bit through `WorldPosition`.
 
-Woher der Inhalt kommt, sagt eine `CellSource`: **Pfad-Schema** (`res://welt/zelle_{x}_{y}_{z}.tscn`, `ResourceLoader` im Hintergrund, braucht kein Paket) oder **Adress-Schema** (`welt/zelle_{x}_{z}_{level}`), das zur Laufzeit den Singleton `ContentPacks` benutzt, falls das Projekt das Modul `content_packs` hat (sonst klare Fehlermeldung, nichts wird geladen). Eine Zelle ohne Datei bleibt leer. Die Schnittstelle zu `ContentPacks` ist nur `has_address`, `load_asset` (Signal `completed`, `succeeded()`, `result`, `cancel()`) und `release`; keines der beiden Module hängt vom anderen ab. Empfehlung für Content Packs: eine Gruppe je Gebiet, nicht je Zelle.
+Where the content comes from is given by a `CellSource`: **path scheme** (`res://world/cell_{x}_{y}_{z}.tscn`, `ResourceLoader` in the background, needs no package) or **address scheme** (`world/cell_{x}_{z}_{level}`), which at runtime uses the singleton `ContentPacks` if the project has the module `content_packs` (otherwise a clear error message, nothing is loaded). A cell without a file stays empty. The interface to `ContentPacks` is only `has_address`, `load_asset` (signal `completed`, `succeeded()`, `result`, `cancel()`) and `release`; neither module depends on the other. Recommendation for content packs: one group per area, not per cell.
 
-Beobachter: die aktive Kamera (`camera_observer`), Knoten mit `track_node(key, node)` oder Positionen mit `set_observer(key, world_position)`. **Mehrspieler:** Der Server ruft `set_observer(peer_id, world_position)` für jeden Spieler auf (die `WorldPosition` kommt zum Beispiel aus `WorldAnchor3D`), die Vereinigung aller Umgebungen bleibt geladen, `remove_observer` beim Verlassen. Ein Client hat nur seine eigene Kamera. Signale: `cell_loaded`, `cell_unloaded`, `cell_load_failed`.
+Observers: the active camera (`camera_observer`), nodes with `track_node(key, node)`, or positions with `set_observer(key, world_position)`. **Multiplayer:** the server calls `set_observer(peer_id, world_position)` for every player (the `WorldPosition` comes for example from `WorldAnchor3D`); the union of all surroundings stays loaded; `remove_observer` on leaving. A client has only its own camera. Signals: `cell_loaded`, `cell_unloaded`, `cell_load_failed`.
 
-Gemessen (Cloud, headless, `tests/large_world/stream_test.gd`, 0 Fehler): 16 Zellen im Radius 150 m bei 100-m-Zellen, Hysterese, Vereinigung zweier Beobachter, Stellvertreter und Aufwertung, nach einer Nullpunkt-Verschiebung liegt jede Zelle auf 1 cm genau am absoluten Ort und es werden keine Zellen doppelt geladen, Adress-Schema über einen nachgebauten `ContentPacks` (16 Anfragen, 16 Freigaben). Nicht gemessen: Ladezeit großer Zellen, Zusammenspiel mit dem echten `ContentPacks`, Physik- und Navigationsdaten beim Hinzufügen einer Zelle (der Zellinhalt bringt sie selbst mit).
+Measured (cloud, headless, `tests/large_world/stream_test.gd`, 0 errors): 16 cells in a radius of 150 m with 100 m cells, hysteresis, union of two observers, stand-in and upgrade, after a zero-point shift every cell lies within 1 cm of its absolute location and no cell is loaded twice, address scheme through a mock `ContentPacks` (16 requests, 16 releases). Not measured: load time of large cells, interplay with the real `ContentPacks`, physics and navigation data when adding a cell (the cell content brings them itself).
 
-## Was beim Verschieben passiert
+## What happens on a shift
 
-- Alle `Node3D` unter der Wurzel (außer in der Ignore-Gruppe) werden um `-Zellen * Zellgröße` verschoben, die Wurzel selbst nicht. `top_level`-Knoten werden einzeln verschoben. Bodys, Areas, Lichter, Meshes, Navigationsregionen laufen so mit; Geschwindigkeiten bleiben, Areas lösen kein Signal aus (getestet).
-- Ist die Physik-Interpolation an, wird sie für die verschobenen Knoten zurückgesetzt (sonst würden die Objekte einen Frame lang über die Karte fliegen).
-- `Camera3D` und `AudioStreamPlayer3D` setzen beim Zurücksetzen ihre Geschwindigkeitsverfolgung für den Doppler-Effekt zurück (kleine Engine-Änderung, gilt auch für normale Teleports): sonst gäbe es einen Frame mit riesiger Geschwindigkeit.
-- Partikel in Weltkoordinaten (`local_coords` aus) werden mitgenommen: `GPUParticles3D.apply_world_shift(offset)` und `CPUParticles3D.apply_world_shift(offset)` (vom `FloatingOrigin` automatisch gerufen). Bei GPU-Partikeln verschiebt der Prozess-Shader alle Partikel einschließlich der Spuren-Plätze (neue Schnittstelle `RenderingServer.particles_shift_world`, Forward+/Mobile in Vulkan getestet, die Compatibility-Variante ebenfalls (mit Software-GL getestet)); steht ein System still (Pause, `speed_scale` 0), läuft ein eigener Verschiebe-Durchgang ohne Simulation.
-- Ein laufendes `NavigationAgent3D` bekommt sein Ziel um die Verschiebung korrigiert (getestet: `tests/large_world/nav_shift_test.gd`, der Agent erreicht sein Ziel wie ohne Verschiebung).
-- Ohne Physik-Interpolation bleiben die Vorwerte der Instanzen unverändert: Kamera und Objekte sind gemeinsam verschoben, die Bewegungsvektoren für TAA sollten damit stimmen (am PC prüfen).
-- Das optionale globale Shader-Parameter (`shader_parameter`, ein `vec3`) enthält den Nullpunkt modulo `shader_wrap_size`, damit Muster nach Weltposition (Wolken, Wasser, Rauschen) nicht springen.
-- Die Verschiebung läuft im Physik-Tick (Priorität 1000, nach den Knoten, die den Spieler bewegen).
-- Knoten, die Weltpositionen in Variablen merken (Spuren, Reifenspuren), treten der Gruppe `floating_origin_listener` bei und definieren `apply_world_shift(shift)`; der `FloatingOrigin` ruft es nach jeder Verschiebung auf (Spline Kit und Decal Kit tun das, siehe unten).
-- Der Parameter `shader_parameter` wird beim Start angelegt (oder aus den Shader-Globals des Projekts genommen). `SurfaceLayerMaterial` nutzt ihn über `world_origin_parameter` (Rauschen, Welt-Textur und Höhengrenzen springen sonst bei jeder Verschiebung); Test `tests/large_world/render_surface_shift.gd`: mit dem Parameter 0 Pixel Unterschied nach der Verschiebung, ohne ihn 96 797.
+- All `Node3D`s under the root (except in the ignore group) are moved by `-cells * cell size`, the root itself is not. `top_level` nodes are moved individually. Bodies, areas, lights, meshes and navigation regions come along; velocities stay, areas emit no signal (tested).
+- If physics interpolation is on, it is reset for the shifted nodes (otherwise the objects would fly across the map for one frame).
+- `Camera3D` and `AudioStreamPlayer3D` reset their velocity tracking for the Doppler effect on reset (a small engine change, which also applies to normal teleports): otherwise there would be one frame of huge velocity.
+- Particles in world coordinates (`local_coords` off) are taken along: `GPUParticles3D.apply_world_shift(offset)` and `CPUParticles3D.apply_world_shift(offset)` (called automatically by the `FloatingOrigin`). For GPU particles, the process shader shifts all particles including the trail slots (new interface `RenderingServer.particles_shift_world`, tested in Forward+/Mobile on Vulkan; the Compatibility variant also tested with software GL); if a system stands still (pause, `speed_scale` 0), a separate shift pass without simulation runs.
+- A running `NavigationAgent3D` gets its target corrected by the shift (tested: `tests/large_world/nav_shift_test.gd`, the agent reaches its target as without a shift).
+- Without physics interpolation, the previous values of the instances stay unchanged: camera and objects are shifted together, so the motion vectors for TAA should be right (check on a PC).
+- The optional global shader parameter (`shader_parameter`, a `vec3`) holds the zero point modulo `shader_wrap_size`, so that patterns by world position (clouds, water, noise) do not jump.
+- The shift runs in the physics tick (priority 1000, after the nodes that move the player).
+- Nodes that remember world positions in variables (trails, tyre tracks) join the group `floating_origin_listener` and define `apply_world_shift(shift)`; the `FloatingOrigin` calls it after every shift (Spline Kit and Decal Kit do this).
+- The parameter `shader_parameter` is created at start (or taken from the project's shader globals). `SurfaceLayerMaterial` uses it through `world_origin_parameter` (noise, world texture and height limits would otherwise jump at every shift); test `tests/large_world/render_surface_shift.gd`: with the parameter 0 pixels of difference after the shift, without it 96,797.
+- `FogZone3D` and `SmokeCloud3D` join the group `floating_origin_listener` and keep their noise at the same place after the shift (uniform `noise_origin`; before, the pattern jumped: fog zone 4335, smoke cloud 24,954 pixels difference after one cell). For the smoke cloud the grid (`grid_origin`, `grid_center`) and the mesh also move along. Test `tests/large_world/render_zones_shift.gd`: 0 pixels difference in Forward+, Mobile and Compatibility. The noise is reshuffled once after 262,144 m of total shift (so the numbers in the shader stay small).
+- `WorldSpaceLayer3D` is also checked in Compatibility: the same test `render_layer.gd` (12 checks: layer world, occlusion by near objects, size, flying toward the planet, shift) runs identically in Forward+, Mobile and Compatibility. For ranges over 4 km with depth range splitting see `CAMERA_RANGE.md`.
+- Not yet handled: `BBWater` (wave phase and pattern by `v_world`), `BBTerrain` (noise by world position) and `BBTerrainFoliage` (wind by world position), where they are not in master yet. When integrating, use the same pattern as `FogZone3D`: the node joins `floating_origin_listener`, remembers `noise_origin -= offset` in `apply_world_shift(offset)` and passes it as a uniform to the shader, which adds it to the world position (or reads the `shader_parameter` of the `FloatingOrigin` as a `global uniform`).
 
-## Grenzen (Stand Stufe 1)
+## Limits
 
-- Eine Verschiebung weckt schlafende Körper und kann in sehr großen Szenen einen Frame lang ruckeln (viele statische Körper).
-- SDFGI, Volumennebel mit Zeit-Glättung und Reflexionssonden zeichnen nach dem Verschieben einmal neu. Nicht gemessen (keine GPU in der Cloud).
-- Code, der Weltpositionen länger als einen Tick in `Vector3` hält, muss `origin_shifted` auswerten oder `WorldPosition` nehmen.
-- Nicht gemessen: Verhalten der Shader des Forks mit Weltpositionen weit weg vom Nullpunkt, wenn sie den `shader_parameter` nicht nutzen (Stand: nur `SurfaceLayerMaterial` benutzt Weltpositionen im Shader; die Atmosphäre rechnet mit Richtungen und Höhe aus Skriptwerten).
+- A shift wakes sleeping bodies and can stutter for one frame in very large scenes (many static bodies).
+- SDFGI, volumetric fog with temporal smoothing and reflection probes redraw once after shifting. Not measured (no GPU in the cloud).
+- Code that holds world positions in `Vector3` for longer than one tick must evaluate `origin_shifted` or use `WorldPosition`.
+- Not measured: behaviour of the fork's shaders with world positions far from the zero point if they do not use the `shader_parameter` (state: only `SurfaceLayerMaterial` uses world positions in the shader; the atmosphere computes with directions and height from script values).
 
-## Bildtests beim Verschieben (Stufe 1b)
+## Picture tests on shifting
 
-`tests/large_world/render_shift.gd` zeichnet eine Szene bei 1,5 km, verschiebt die Welt um eine Zelle und vergleicht die Bilder davor und danach (Forward+, lavapipe, Pixel mit Abweichung über 8/255):
+`tests/large_world/render_shift.gd` draws a scene at 1.5 km, shifts the world by one cell and compares the pictures before and after (Forward+, lavapipe, pixels with a deviation over 8/255):
 
-| Fall | ohne Partikel-Schnittstelle | mit |
+| Case | without the particle interface | with |
 |---|---|---|
-| GPU-Partikel in Weltkoordinaten (eingefroren) | alle Partikel und ihre Schatten weg (3830 Pixel anders) | 0 Pixel an Partikeln, nur Schattenkanten eine Texelbreite versetzt (312 Pixel) |
-| GPU-Partikel mit Spuren (Ribbon) | – | Spuren am richtigen Ort, nur Schattenkanten |
-| CPU-Partikel | – | am richtigen Ort |
-| Laufende Partikel mit Spuren | – | Abweichung nach der Verschiebung genauso groß wie ohne Verschiebung (durch die Bewegung) |
-| Volumennebel mit Omni-Licht | – | kein Aufblitzen (0 Pixel über der Schwelle, Rauschen wie im Ruhezustand) |
-| TAA | – | kein Geisterbild; Kanten brauchen etwa 40 Bilder, bis das Bild wieder zum Vorher gleicht (Unterschied unter 0,2 von 255 im Mittel) |
+| GPU particles in world coordinates (frozen) | all particles and their shadows gone (3830 pixels different) | 0 pixels of particles, only shadow edges offset by one texel width (312 pixels) |
+| GPU particles with trails (ribbon) | – | trails at the right place, only shadow edges |
+| CPU particles | – | at the right place |
+| Running particles with trails | – | deviation after the shift as large as without a shift (due to the motion) |
+| Volumetric fog with omni light | – | no flash (0 pixels over the threshold, noise as at rest) |
+| TAA | – | no ghosting; edges need about 40 frames until the picture equals the one before again (difference under 0.2 of 255 on average) |
 
-Schattenkanten verschieben sich um ein Texel, weil die Schattenkarte an der Weltposition ausgerichtet wird; das ist normal und unabhängig von den Partikeln.
+Shadow edges shift by one texel because the shadow map is aligned to the world position; this is normal and independent of the particles.
 
-## Plan
-
-1. `WorldPosition`, `FloatingOrigin`, Messungen (PR 210).
-2. `ProjectileTracer3D` und `WorldAnchor3D` (dieser PR).
-3. Doppelte Genauigkeit geprüft (siehe oben, Dokumentation).
-4. `WorldSpace3D`: Umrechnung zwischen verschachtelten Räumen (PR 239).
-5. Partikel in Weltkoordinaten, Bildtests beim Verschieben (Stufe 1b, PR 251, 260).
-6. Ferne Räume zeichnen: `WorldSpaceLayer3D` (PR 271).
-7. Laden um den Spieler: `WorldStreamer3D` und `CellSource` (PR 276).
-8. Spuren der Pakete und Oberflächenschichten überstehen die Verschiebung (Gruppe `floating_origin_listener`, `world_origin_parameter`).
-
-## Testen
+## Testing
 
 ```
-godot --headless --path tests/large_world -s shift_test.gd         # Funktionstest, Exitcode 0 = gut
-godot --headless --path tests/large_world -s projectile_test.gd     # Schuss und WorldAnchor3D
-godot --headless --path tests/large_world -s spaces_test.gd         # verschachtelte Räume
-xvfb-run godot --path tests/large_world --resolution 640x400 -s render_layer.gd   # ferner Raum als Layer, Exitcode 0 = gut
-godot --headless --path tests/large_world -s stream_test.gd         # Laden und Entladen von Zellen
-godot --headless --path tests/large_world -s measure_precision.gd  # Messtabellen
+godot --headless --path tests/large_world -s shift_test.gd         # functional test, exit code 0 = good
+godot --headless --path tests/large_world -s projectile_test.gd     # shot and WorldAnchor3D
+godot --headless --path tests/large_world -s spaces_test.gd         # nested spaces
+xvfb-run godot --path tests/large_world --resolution 640x400 -s render_layer.gd   # distant space as a layer, exit code 0 = good
+godot --headless --path tests/large_world -s stream_test.gd         # loading and unloading cells
+godot --headless --path tests/large_world -s measure_precision.gd  # measurement tables
 xvfb-run godot --path tests/large_world --resolution 640x400 -s render_jitter.gd -- [--origin] --distances=0,1e4,1e5,1e6
 xvfb-run godot --path tests/large_world --resolution 640x400 -s render_shift.gd -- --case=particles|trails|cpu|fog|taa [--noshift] [--live]
+xvfb-run godot --path tests/large_world --resolution 640x400 -s render_zones_shift.gd   # fog zone and smoke cloud, exit code 0 = good
 ```
 
-## Modul entfernen
+## Removing the module
 
-`scons module_large_world_enabled=no`. Ohne die Knoten `FloatingOrigin` und `WorldPosition` im Projekt lässt ein Export das Modul von selbst weg. Bestehende Projekte ändern sich nicht; nur die zwei kleinen Doppler-Änderungen in `camera_3d.cpp` und `audio_stream_player_3d.cpp` bleiben.
+`scons module_large_world_enabled=no`. Without the nodes `FloatingOrigin` and `WorldPosition` in the project, an export leaves the module out by itself. Existing projects do not change; only the two small Doppler changes in `camera_3d.cpp` and `audio_stream_player_3d.cpp` remain.

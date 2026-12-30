@@ -32,7 +32,9 @@
 
 #include "audio_stream_mp3.h"
 
+#include "core/io/file_access.h"
 #include "core/io/resource_saver.h"
+#include "scene/resources/audio/audio_stream_disk.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/import/audio_stream_import_settings.h"
@@ -80,6 +82,9 @@ void ResourceImporterMP3::get_import_options(const String &p_path, List<ImportOp
 	r_options->push_back(ImportOption(PropertyInfo(Variant::FLOAT, "bpm", PROPERTY_HINT_RANGE, "0,400,0.01,or_greater"), 0));
 	r_options->push_back(ImportOption(PropertyInfo(Variant::INT, "beat_count", PROPERTY_HINT_RANGE, "0,512,or_greater"), 0));
 	r_options->push_back(ImportOption(PropertyInfo(Variant::INT, "bar_beats", PROPERTY_HINT_RANGE, "2,32,or_greater"), 4));
+	// Godot-Noa: In Memory keeps the whole compressed file in memory (as before). Streamed From Disk reads it while it plays;
+	// use it for music, long speech and ambience. See docs/godot-noa/AUDIO_STREAMING.md.
+	r_options->push_back(ImportOption(PropertyInfo(Variant::INT, "load_mode", PROPERTY_HINT_ENUM, "In Memory,Streamed From Disk"), 0));
 }
 
 #ifdef TOOLS_ENABLED
@@ -112,6 +117,25 @@ Error ResourceImporterMP3::import(ResourceUID::ID p_source_id, const String &p_s
 	mp3_stream->set_bpm(bpm);
 	mp3_stream->set_beat_count(beat_count);
 	mp3_stream->set_bar_beats(bar_beats);
+
+	if (int(p_options["load_mode"]) == 1) {
+		// Streamed: the compressed file goes next to the resource and the resource keeps only what it knows about it.
+		const String data_path = p_save_path + "." + AudioStreamDiskFile::EXTENSION;
+		{
+			Ref<FileAccess> out = FileAccess::open(data_path, FileAccess::WRITE);
+			ERR_FAIL_COND_V_MSG(out.is_null(), ERR_CANT_CREATE, vformat("Can't write '%s'.", data_path));
+			const Vector<uint8_t> bytes = mp3_stream->get_data();
+			out->store_buffer(bytes.ptr(), bytes.size());
+		}
+		Ref<AudioStreamDiskFile> disk_file;
+		disk_file.instantiate();
+		disk_file->set_size(FileAccess::get_size(data_path)); // Also checks that the file exists.
+		disk_file->set_path(data_path, true);
+		mp3_stream->make_streamed(disk_file);
+		if (r_gen_files) {
+			r_gen_files->push_back(data_path);
+		}
+	}
 
 	return ResourceSaver::save(mp3_stream, p_save_path + ".mp3str");
 }

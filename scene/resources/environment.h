@@ -74,6 +74,7 @@ public:
 		TONE_MAPPER_FILMIC,
 		TONE_MAPPER_ACES,
 		TONE_MAPPER_AGX,
+		TONE_MAPPER_NEUTRAL,
 	};
 
 	enum SDFGIYScale {
@@ -138,6 +139,7 @@ private:
 	float bg_sky_custom_fov = 0.0;
 	Vector3 bg_sky_rotation;
 	Color bg_color;
+	bool bg_alpha_enabled = false;
 	int bg_canvas_max_layer = 0;
 	int bg_camera_feed_id = 1;
 	float bg_energy_multiplier = 1.0;
@@ -296,6 +298,8 @@ public:
 	Vector3 get_sky_rotation() const;
 	void set_bg_color(const Color &p_color);
 	Color get_bg_color() const;
+	void set_bg_alpha_enabled(bool p_enabled);
+	bool is_bg_alpha_enabled() const;
 	void set_bg_energy_multiplier(float p_energy);
 	float get_bg_energy_multiplier() const;
 	void set_bg_intensity(float p_energy);

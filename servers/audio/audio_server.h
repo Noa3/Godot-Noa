@@ -318,6 +318,9 @@ public:
 	void set_playback_speed_scale(float p_scale);
 	float get_playback_speed_scale() const;
 
+	// Godot-Noa: state of the streaming-from-disk worker (see docs/godot-noa/AUDIO_STREAMING.md).
+	Dictionary get_disk_stream_stats() const;
+
 	// Convenience method.
 	void start_playback_stream(Ref<AudioStreamPlayback> p_playback, const StringName &p_bus, Vector<AudioFrame> p_volume_db_vector, float p_start_time = 0, float p_pitch_scale = 1, bool p_paused = false);
 	// Expose all parameters.

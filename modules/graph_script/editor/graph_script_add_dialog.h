@@ -60,7 +60,14 @@ class GraphScriptAddDialog : public ConfirmationDialog {
 
 public:
 	void set_picked_callback(const Callable &p_callback) { picked_callback = p_callback; }
-	void popup_entries(const Vector<GraphScriptNodeEntry> &p_entries);
+	// The indices of p_entries in the order the menus show them: what is at hand first
+	// ("This Function", then the common methods, the basics, this script), then the rest by
+	// category, each category in the order its entries were made in.
+	static Vector<int> get_menu_order(const Vector<GraphScriptNodeEntry> &p_entries);
+	// What the menus show about an entry: the signature and the description.
+	static String get_entry_info(const GraphScriptNodeEntry &p_entry);
+	// p_title replaces the default title (used when the menu was opened from a wire).
+	void popup_entries(const Vector<GraphScriptNodeEntry> &p_entries, const String &p_title = String());
 
 	GraphScriptAddDialog();
 };

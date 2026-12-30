@@ -48,6 +48,8 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 
+#include <stdio.h>
+
 #if defined(UNIX_ENABLED)
 #include <errno.h>
 #include <poll.h>
@@ -507,6 +509,11 @@ void _rotate_log_locked() {
 	g_log.size = 0;
 }
 
+// A text log line must stay one line: line breaks in a message or field would let a printed string forge log entries.
+String _escape_log_text(const String &p_text) {
+	return p_text.replace("\n", "\\n").replace("\r", "\\r");
+}
+
 void _write_log(const String &p_level, const String &p_message, const Dictionary &p_fields) {
 	MutexLock lock(g_log.mutex);
 	if (!g_log.open || g_log.file.is_null()) {
@@ -523,9 +530,9 @@ void _write_log(const String &p_level, const String &p_message, const Dictionary
 		}
 		line = JSON::stringify(d, "", false);
 	} else {
-		line = "[" + _utc_now() + "] [" + p_level.to_upper() + "] " + p_message;
+		line = "[" + _utc_now() + "] [" + p_level.to_upper() + "] " + _escape_log_text(p_message);
 		for (const Variant &key : p_fields.keys()) {
-			line += " " + String(key) + "=" + String(p_fields[key]);
+			line += " " + _escape_log_text(String(key)) + "=" + _escape_log_text(String(p_fields[key]));
 		}
 	}
 	line += "\n";
@@ -931,6 +938,12 @@ bool ServerRuntime::start() {
 	if (!options.has("console")) {
 		declare_option("console", console_enabled, "Read commands from the terminal.");
 	}
+	if (!options.has("health_file")) {
+		declare_option("health_file", String(), "Write the current time to this file every 5 seconds while the main loop runs (for container health checks).");
+	}
+	health_file_path = String(get_option("health_file")).strip_edges();
+	health_warned = false;
+	last_health_msec = 0;
 
 	handled_signal_count = g_signal_count.get();
 #if defined(UNIX_ENABLED)
@@ -1095,6 +1108,28 @@ void ServerRuntime::_update_idle_mode() {
 	}
 }
 
+void ServerRuntime::_write_health_file() {
+	if (health_file_path.is_empty()) {
+		return;
+	}
+	const uint64_t now = OS::get_singleton()->get_ticks_msec();
+	if (last_health_msec != 0 && now - last_health_msec < 5000) {
+		return;
+	}
+	last_health_msec = now;
+	bool has_peer;
+	const int players = _get_connected_peer_count(has_peer);
+	Ref<FileAccess> f = FileAccess::open(health_file_path, FileAccess::WRITE);
+	if (f.is_null()) {
+		if (!health_warned) {
+			health_warned = true;
+			WARN_PRINT(vformat("ServerRuntime: could not write the health file '%s'.", health_file_path));
+		}
+		return;
+	}
+	f->store_string(vformat("%d players=%d\n", (int64_t)Time::get_singleton()->get_unix_time_from_system(), players));
+}
+
 void ServerRuntime::_poll() {
 	if (!running) {
 		return;
@@ -1102,6 +1137,10 @@ void ServerRuntime::_poll() {
 	_check_signals();
 	_process_console_lines();
 	_update_idle_mode();
+	_write_health_file();
+	// Output goes to a pipe in a container or under a service manager, where stdout is buffered in large blocks. Without this
+	// "docker logs" would show nothing for minutes. A flush with an empty buffer costs no system call.
+	fflush(stdout);
 	if (shutdown_requested_flag && shutdown_grace_seconds > 0.0 && (OS::get_singleton()->get_ticks_msec() - shutdown_msec) / 1000.0 > shutdown_grace_seconds) {
 		ERR_PRINT(vformat("ServerRuntime: the game did not finish within %.0f seconds after the stop request. Stopping now.", shutdown_grace_seconds));
 		shutdown_requested_flag = true;

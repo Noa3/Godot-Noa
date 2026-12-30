@@ -1,0 +1,13 @@
+; Regression test for RigidBody2D.continuous_cd: a fast ball must not pass through a thin wall in either CCD mode,
+; and a bounce, a one-way platform and a thin dynamic body must still work.
+; Run: godot --headless --fixed-fps 60 --path tools/godot-noa/tests/physics_2d_ccd -s check.gd   (prints RESULT: PASS)
+
+config_version=5
+
+[application]
+
+config/name="Godot-Noa physics 2D CCD test"
+
+[physics]
+
+common/physics_ticks_per_second=60

@@ -31,6 +31,8 @@
 
 #include "justamcp_addon_gap_tools.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED and MODULE_VISUAL_SHADER_ENABLED.
+
 #include "../justamcp_editor_scene_access.h"
 #include "../justamcp_server.h"
 #include "../justamcp_tool_context.h"
@@ -80,10 +82,14 @@
 #include "servers/rendering/rendering_server.h"
 
 #include "modules/gdscript/gdscript.h"
+#ifdef MODULE_TILEMAP_ENABLED
 #include "modules/tilemap/tile_map_layer.h"
 #include "modules/tilemap/tile_set.h"
+#endif
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 #include "modules/visual_shader/visual_shader.h"
 #include "modules/visual_shader/vs_nodes/visual_shader_nodes.h"
+#endif
 
 static Dictionary _err(const String &p_message) {
 	Dictionary result;
@@ -656,47 +662,89 @@ static Dictionary _image_info(const Dictionary &p_args) {
 }
 
 static Dictionary _diff_images(const Dictionary &p_args) {
-	String left_path = _arg_string(p_args, "left", "path", "");
-	String right_path = _arg_string(p_args, "right", "other_path", "");
-	if (left_path.is_empty() || right_path.is_empty()) {
-		Dictionary left_args;
-		left_args["path"] = "user://justamcp_gap_diff_left.png";
-		Dictionary right_args;
-		right_args["path"] = "user://justamcp_gap_diff_right.png";
-		Dictionary left_written = _placeholder(left_args);
-		Dictionary right_written = _placeholder(right_args);
-		if (!bool(left_written.get("ok", false)) || !bool(right_written.get("ok", false))) {
-			return _err("Failed to write images to compare");
+	// Two images are required. (An earlier version compared two generated placeholders when a path was missing
+	// and reported a match.) Accepted names: image_a/image_b, left/right, path_a/path_b, path/other_path.
+	auto pick = [&](const char *a, const char *b, const char *c, const char *d) -> String {
+		for (const char *key : { a, b, c, d }) {
+			if (key && p_args.has(key) && !String(p_args[key]).is_empty()) {
+				return String(p_args[key]);
+			}
 		}
-		left_path = left_written["path"];
-		right_path = right_written["path"];
+		return String();
+	};
+	const String left_path = pick("image_a", "left", "path_a", "path");
+	const String right_path = pick("image_b", "right", "path_b", "other_path");
+	if (left_path.is_empty() || right_path.is_empty()) {
+		return _err("Two images are required: image_a and image_b (res://, user:// or absolute paths).");
 	}
 	Ref<Image> left;
 	left.instantiate();
 	Ref<Image> right;
 	right.instantiate();
-	if (left_path.is_empty() || right_path.is_empty() || left->load(left_path) != OK || right->load(right_path) != OK) {
-		return _err("left and right must be readable images");
+	if (left->load(left_path) != OK) {
+		return _err("Cannot read image_a: " + left_path);
 	}
+	if (right->load(right_path) != OK) {
+		return _err("Cannot read image_b: " + right_path);
+	}
+	left->convert(Image::FORMAT_RGBA8);
+	right->convert(Image::FORMAT_RGBA8);
+	const bool same_size = left->get_size() == right->get_size();
 	const int width = MIN(left->get_width(), right->get_width());
 	const int height = MIN(left->get_height(), right->get_height());
-	int different = 0;
-	const int cap = 64;
-	const int step_x = MAX(1, width / cap);
-	const int step_y = MAX(1, height / cap);
-	int sampled = 0;
-	for (int y = 0; y < height; y += step_y) {
-		for (int x = 0; x < width; x += step_x) {
-			sampled++;
-			if (left->get_pixel(x, y) != right->get_pixel(x, y)) {
+	// Per-channel tolerance (0 to 255): differences up to it do not count.
+	const int tolerance = CLAMP(int(p_args.get("threshold", 0)), 0, 255);
+	const String output = String(p_args.get("output", ""));
+	Ref<Image> diff;
+	if (!output.is_empty()) {
+		diff = Image::create_empty(width, height, false, Image::FORMAT_RGBA8);
+	}
+	int64_t different = 0;
+	int max_delta = 0;
+	Rect2i bounds;
+	bool has_bounds = false;
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			const Color a = left->get_pixel(x, y);
+			const Color b = right->get_pixel(x, y);
+			const int delta = MAX(MAX(Math::abs(int(a.r * 255 + 0.5f) - int(b.r * 255 + 0.5f)), Math::abs(int(a.g * 255 + 0.5f) - int(b.g * 255 + 0.5f))),
+					MAX(Math::abs(int(a.b * 255 + 0.5f) - int(b.b * 255 + 0.5f)), Math::abs(int(a.a * 255 + 0.5f) - int(b.a * 255 + 0.5f))));
+			const bool differs = delta > tolerance;
+			if (differs) {
 				different++;
+				if (!has_bounds) {
+					bounds = Rect2i(x, y, 1, 1);
+					has_bounds = true;
+				} else {
+					bounds.expand_to(Point2i(x, y));
+					bounds.expand_to(Point2i(x + 1, y + 1));
+				}
+			}
+			max_delta = MAX(max_delta, delta);
+			if (diff.is_valid()) {
+				diff->set_pixel(x, y, differs ? Color(1, 0, 0, 1) : Color(a.r * 0.4f, a.g * 0.4f, a.b * 0.4f, 1));
 			}
 		}
 	}
 	Dictionary result = _ok();
-	result["sampled"] = sampled;
+	const int64_t total = int64_t(width) * height;
+	result["compared_pixels"] = total;
 	result["different"] = different;
-	result["match"] = different == 0 && left->get_width() == right->get_width() && left->get_height() == right->get_height();
+	result["different_ratio"] = total > 0 ? double(different) / double(total) : 0.0;
+	result["max_channel_delta"] = max_delta;
+	result["size_a"] = left->get_size();
+	result["size_b"] = right->get_size();
+	result["same_size"] = same_size;
+	result["match"] = different == 0 && same_size;
+	if (has_bounds) {
+		result["changed_area"] = bounds;
+	}
+	if (diff.is_valid()) {
+		if (diff->save_png(output) != OK) {
+			return _err("Cannot write the difference image: " + output);
+		}
+		result["output"] = output;
+	}
 	return result;
 }
 
@@ -1065,6 +1113,7 @@ static Dictionary _scatter(const Dictionary &p_args) {
 	return spawned;
 }
 
+#ifdef MODULE_TILEMAP_ENABLED
 static Ref<TileSet> _load_tileset(const Dictionary &p_args, Dictionary &r_error) {
 	const String path = _arg_string(p_args, "tileset_path", "path", "");
 	Ref<TileSet> tileset;
@@ -1201,6 +1250,7 @@ static Dictionary _paint_terrain(const Dictionary &p_args) {
 	return result;
 }
 
+#endif // MODULE_TILEMAP_ENABLED
 static Dictionary _assign_theme(const Dictionary &p_args) {
 	Dictionary error;
 	Node *node = _need_node(p_args, "Button", error);
@@ -1292,6 +1342,7 @@ static Dictionary _shader_preset(const Dictionary &p_args) {
 	return result;
 }
 
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 static VisualShader::Type _visual_type(const String &p_name) {
 	if (p_name == "vertex") {
 		return VisualShader::TYPE_VERTEX;
@@ -1445,6 +1496,7 @@ static Dictionary _visual_info(const Dictionary &p_args) {
 	result["mode"] = shader->get_mode();
 	return result;
 }
+#endif // MODULE_VISUAL_SHADER_ENABLED
 
 static Skeleton3D *_skeleton(const Dictionary &p_args, Dictionary &r_error) {
 	Node *node = _need_node(p_args, "Skeleton3D", r_error);
@@ -2125,6 +2177,18 @@ static Dictionary _export_preset(const Dictionary &p_args) {
 	config->set_value(section, "name", name);
 	config->set_value(section, "platform", platform);
 	config->set_value(section, "runnable", true);
+	// The editor reads these keys without defaults; without them the export aborts with config errors.
+	config->set_value(section, "advanced_options", false);
+	config->set_value(section, "dedicated_server", false);
+	config->set_value(section, "custom_features", "");
+	config->set_value(section, "export_filter", "all_resources");
+	config->set_value(section, "include_filter", "");
+	config->set_value(section, "exclude_filter", "");
+	config->set_value(section, "export_path", String(p_args.get("export_path", "")));
+	config->set_value(section, "encryption_include_filters", "");
+	config->set_value(section, "encryption_exclude_filters", "");
+	config->set_value(section, "encrypt_pck", false);
+	config->set_value(section, "encrypt_directory", false);
 	config->set_value(section + ".options", "custom_template/debug", "");
 	_snapshot_file(path);
 	if (config->save(path) != OK) {
@@ -2244,15 +2308,18 @@ static const char *const _gap_tools[] = {
 	"paint_gridmap_region",
 	"create_terrain",
 	"scatter_multimesh",
+#ifdef MODULE_TILEMAP_ENABLED
 	"configure_tileset_layers",
 	"configure_tileset_terrains",
 	"set_tileset_tile_data",
 	"tilemap_paint_terrain",
 	"tilemap_set_cells",
+#endif
 	"assign_theme",
 	"merge_theme",
 	"configure_theme",
 	"add_shader_preset",
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 	"create_visual_shader",
 	"add_visual_shader_node",
 	"connect_visual_shader_nodes",
@@ -2260,6 +2327,7 @@ static const char *const _gap_tools[] = {
 	"remove_visual_shader_node",
 	"set_visual_shader_node_property",
 	"get_visual_shader_info",
+#endif
 	"add_bone",
 	"set_bone_rest",
 	"set_bone_pose",
@@ -2515,6 +2583,7 @@ Dictionary JustAMCPAddonGapTools::execute(const String &p_tool_name, const Dicti
 	if (p_tool_name == "scatter_multimesh") {
 		return _scatter(p_args);
 	}
+#ifdef MODULE_TILEMAP_ENABLED
 	if (p_tool_name == "configure_tileset_layers") {
 		return _tileset_layers(p_args);
 	}
@@ -2530,6 +2599,7 @@ Dictionary JustAMCPAddonGapTools::execute(const String &p_tool_name, const Dicti
 	if (p_tool_name == "tilemap_set_cells") {
 		return _tile_cells(p_args);
 	}
+#endif
 	if (p_tool_name == "assign_theme") {
 		return _assign_theme(p_args);
 	}
@@ -2542,6 +2612,7 @@ Dictionary JustAMCPAddonGapTools::execute(const String &p_tool_name, const Dicti
 	if (p_tool_name == "add_shader_preset") {
 		return _shader_preset(p_args);
 	}
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 	if (p_tool_name == "create_visual_shader") {
 		return _create_visual(p_args);
 	}
@@ -2563,6 +2634,7 @@ Dictionary JustAMCPAddonGapTools::execute(const String &p_tool_name, const Dicti
 	if (p_tool_name == "get_visual_shader_info") {
 		return _visual_info(p_args);
 	}
+#endif
 	if (p_tool_name == "add_bone") {
 		return _add_bone(p_args);
 	}

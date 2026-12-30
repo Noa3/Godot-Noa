@@ -73,8 +73,17 @@ class RenderingServerDefault : public RenderingServer {
 	//for printing
 	bool print_gpu_profile = false;
 	HashMap<String, float> print_gpu_profile_task_time;
+	HashMap<String, float> print_gpu_profile_task_cpu_time;
 	uint64_t print_frame_profile_ticks_from = 0;
 	uint32_t print_frame_profile_frame_count = 0;
+
+	float print_gpu_spike_factor = 0.0;
+	HashMap<String, float> print_gpu_spike_pass_average; // Running average of the GPU time of each pass.
+	double print_gpu_spike_total_average = 0.0;
+	uint32_t print_gpu_spike_frames = 0;
+	uint32_t print_gpu_spike_printed = 0;
+	uint64_t print_gpu_spike_last_ticks = 0;
+	void _print_gpu_profile_spike();
 
 	mutable CommandQueueMT command_queue;
 
@@ -512,6 +521,7 @@ public:
 
 	FUNC2(light_directional_set_shadow_mode, RID, RSE::LightDirectionalShadowMode)
 	FUNC2(light_directional_set_blend_splits, RID, bool)
+	FUNC2(light_directional_set_split_mode, RID, RSE::LightDirectionalSplitMode)
 	FUNC2(light_directional_set_sky_mode, RID, RSE::LightDirectionalSkyMode)
 
 	FUNC2(light_area_set_size, RID, const Vector2 &)
@@ -566,6 +576,7 @@ public:
 	FUNC3(shadow_atlas_set_quadrant_subdivision, RID, int, int)
 
 	FUNC2(directional_shadow_atlas_set_size, int, bool)
+	FUNC1(directional_shadow_set_max_distance_cap, float)
 
 	/* DECAL API */
 
@@ -634,6 +645,15 @@ public:
 	FUNC1R(bool, particles_get_emitting, RID)
 	FUNC2(particles_set_amount, RID, int)
 	FUNC2(particles_set_amount_ratio, RID, float)
+	FUNC2(particles_set_distance_reduction, RID, bool)
+	FUNC1R(float, particles_get_applied_amount_ratio, RID)
+	FUNC1(particles_set_distance_reduction_enabled, bool)
+	FUNC0R(bool, particles_is_distance_reduction_enabled)
+	FUNC3(particles_set_distance_reduction_range, float, float, float)
+	FUNC1(particles_set_budget, int64_t)
+	FUNC0R(int64_t, particles_get_budget)
+	FUNC1(particles_set_draw_living_only, bool)
+	FUNC0R(bool, particles_is_draw_living_only)
 	FUNC2(particles_set_lifetime, RID, double)
 	FUNC2(particles_set_one_shot, RID, bool)
 	FUNC2(particles_set_pre_process_time, RID, double)
@@ -759,6 +779,7 @@ public:
 	FUNC2(viewport_set_parent_viewport, RID, RID)
 
 	FUNC2(viewport_set_clear_mode, RID, RSE::ViewportClearMode)
+	FUNC3(viewport_set_clear_color_override, RID, bool, const Color &)
 
 	FUNC3(viewport_attach_to_screen, RID, const Rect2 &, int)
 	FUNC2(viewport_set_render_direct_to_screen, RID, bool)
@@ -869,6 +890,7 @@ public:
 	FUNC2(environment_set_sky_custom_fov, RID, float)
 	FUNC2(environment_set_sky_orientation, RID, const Basis &)
 	FUNC2(environment_set_bg_color, RID, const Color &)
+	FUNC2(environment_set_bg_alpha, RID, bool)
 	FUNC3(environment_set_bg_energy, RID, float, float)
 	FUNC2(environment_set_canvas_max_layer, RID, int)
 	FUNC6(environment_set_ambient_light, RID, const Color &, RSE::EnvironmentAmbientSource, float, float, RSE::EnvironmentReflectionSource)
@@ -980,6 +1002,7 @@ public:
 	FUNC2(instance_set_visibility_parent, RID, RID)
 
 	FUNC2(instance_set_ignore_culling, RID, bool)
+	FUNC3(instance_set_cull_hidden, RID, bool, bool)
 
 	// don't use these in a game!
 	FUNC2RC(Vector<ObjectID>, instances_cull_aabb, const AABB &, RID)
@@ -996,6 +1019,7 @@ public:
 	FUNC6(instance_geometry_set_visibility_range, RID, float, float, float, float, RSE::VisibilityRangeFadeMode)
 	FUNC4(instance_geometry_set_lightmap, RID, RID, const Rect2 &, int)
 	FUNC2(instance_geometry_set_lod_bias, RID, float)
+	FUNC2(instance_geometry_set_shader_compile_mode, RID, RSE::ShaderCompileMode)
 	FUNC2(instance_geometry_set_transparency, RID, float)
 	FUNC3(instance_geometry_set_shader_parameter, RID, const StringName &, const Variant &)
 	FUNC2RC(Variant, instance_geometry_get_shader_parameter, RID, const StringName &)
@@ -1203,6 +1227,11 @@ public:
 
 	virtual uint64_t get_rendering_info(RSE::RenderingInfo p_info) override;
 	virtual BitField<RSE::RenderingNotReadyReason> get_rendering_not_ready_reasons() override;
+	virtual uint32_t get_raytracing_pending_shader_count() override;
+	virtual void set_shader_compile_mode(RSE::ShaderCompileMode p_mode) override;
+	virtual RSE::ShaderCompileMode get_shader_compile_mode() const override;
+	virtual uint32_t get_pending_shader_compilations() const override;
+	virtual TypedArray<Dictionary> get_pending_shader_info() override;
 	virtual RenderingDeviceEnums::DeviceType get_video_adapter_type() const override;
 
 	virtual void set_frame_profiling_enabled(bool p_enable) override;
@@ -1270,6 +1299,7 @@ public:
 	virtual void sdfgi_set_debug_probe_select(const Vector3 &p_position, const Vector3 &p_dir) override;
 
 	virtual void set_print_gpu_profile(bool p_enable) override;
+	virtual void set_print_gpu_profile_spikes(float p_factor) override;
 
 	virtual Size2i get_maximum_viewport_size() const override;
 

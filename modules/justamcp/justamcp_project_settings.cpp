@@ -101,6 +101,7 @@ void JustAMCPProjectSettings::register_project_settings() {
 	GLOBAL_DEF_BASIC("blazium/justamcp/checkpoint_before_destructive", false);
 	GLOBAL_DEF_BASIC("blazium/justamcp/allow_eval", false);
 	GLOBAL_DEF_BASIC("blazium/justamcp/allow_quit", false);
+	GLOBAL_DEF_BASIC("blazium/justamcp/allow_run_project_script", false);
 	GLOBAL_DEF_BASIC("blazium/justamcp/pump_budget_usec", 8000);
 
 	JustAMCPToolExecutor::register_tool_settings();

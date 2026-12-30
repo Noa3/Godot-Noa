@@ -34,6 +34,7 @@
 #include "core/config/project_settings.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "scene/animation/animation_blend_space_1d.h"
@@ -47,6 +48,7 @@
 #include "scene/animation/tween.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/audio/audio_voice_limiter.h"
+#include "scene/debugger/audio_bus_debugger.h"
 #include "scene/debugger/scene_debugger.h"
 #include "scene/gui/aspect_ratio_container.h"
 #include "scene/gui/box_container.h"
@@ -105,6 +107,7 @@
 #include "scene/main/instance_placeholder.h"
 #include "scene/main/missing_node.h"
 #include "scene/main/multiplayer_api.h"
+#include "scene/main/node_pool.h"
 #include "scene/main/resource_preloader.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/shader_globals_override.h"
@@ -115,6 +118,7 @@
 #include "scene/resources/animation_library.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "scene/resources/audio/audio_stream_disk.h"
 #include "scene/resources/audio/audio_stream_microphone.h"
 #include "scene/resources/audio/audio_stream_polyphonic.h"
 #include "scene/resources/audio/audio_stream_randomizer.h"
@@ -392,6 +396,8 @@ static Ref<ResourceFormatLoaderStreamedTexture2D> resource_loader_streamed_textu
 static Ref<ResourceFormatLoaderCompressedTextureLayered> resource_loader_texture_layered;
 static Ref<ResourceFormatLoaderCompressedTexture3D> resource_loader_texture_3d;
 
+static Ref<ResourceFormatLoaderAudioStreamDiskFile> resource_loader_audio_disk_file;
+
 static Ref<ResourceFormatSaverShader> resource_saver_shader;
 static Ref<ResourceFormatLoaderShader> resource_loader_shader;
 
@@ -406,6 +412,9 @@ void register_scene_types() {
 	OS::get_singleton()->yield(); // may take time to init
 
 	Node::init_node_hrcr();
+
+	resource_loader_audio_disk_file.instantiate();
+	ResourceLoader::add_resource_format_loader(resource_loader_audio_disk_file);
 
 	if constexpr (GD_IS_CLASS_ENABLED(CompressedTexture2D)) {
 		resource_loader_compressed_texture.instantiate();
@@ -597,6 +606,7 @@ void register_scene_types() {
 
 	/* REGISTER ANIMATION */
 	GDREGISTER_CLASS(Tween);
+	GDREGISTER_CLASS(NodePool);
 	GDREGISTER_ABSTRACT_CLASS(Tweener);
 	GDREGISTER_CLASS(PropertyTweener);
 	GDREGISTER_CLASS(IntervalTweener);
@@ -1048,6 +1058,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioStream);
 	GDREGISTER_CLASS(AudioStreamPlayback);
 	GDREGISTER_VIRTUAL_CLASS(AudioStreamPlaybackResampled);
+	GDREGISTER_INTERNAL_CLASS(AudioStreamPlaybackDisk);
+	GDREGISTER_INTERNAL_CLASS(AudioStreamDiskFile);
 	GDREGISTER_CLASS(AudioStreamPlayer);
 	GDREGISTER_CLASS(AudioStreamWAV);
 	GDREGISTER_CLASS(AudioStreamMicrophone);
@@ -1324,6 +1336,10 @@ void register_scene_types() {
 
 	OS::get_singleton()->yield(); // may take time to init
 
+	// Sorting layers (Unity-style): ordered list, first entry is drawn first (behind the others).
+	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, "rendering/2d/sorting/layers"), PackedStringArray({ "Default" }));
+	ProjectSettings::get_singleton()->connect("settings_changed", callable_mp_static(&CanvasItem::_sorting_settings_changed));
+
 	for (int i = 0; i < 20; i++) {
 		GLOBAL_DEF_BASIC(vformat("%s/layer_%d", PNAME("layer_names/2d_render"), i + 1), "");
 		GLOBAL_DEF_BASIC(vformat("%s/layer_%d", PNAME("layer_names/3d_render"), i + 1), "");
@@ -1355,6 +1371,7 @@ void register_scene_types() {
 
 #ifdef DEBUG_ENABLED
 	SceneDebugger::initialize();
+	AudioBusDebugger::initialize();
 #endif
 
 	OS::get_singleton()->benchmark_end_measure("Scene", "Register Types");
@@ -1378,6 +1395,9 @@ void unregister_scene_types() {
 		ResourceLoader::remove_resource_format_loader(resource_loader_texture_3d);
 		resource_loader_texture_3d.unref();
 	}
+
+	ResourceLoader::remove_resource_format_loader(resource_loader_audio_disk_file);
+	resource_loader_audio_disk_file.unref();
 
 	if constexpr (GD_IS_CLASS_ENABLED(CompressedTexture2D)) {
 		ResourceLoader::remove_resource_format_loader(resource_loader_compressed_texture);

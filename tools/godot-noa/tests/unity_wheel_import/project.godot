@@ -1,0 +1,14 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="Unity wheel import test"
+
+[editor]
+
+import/background_import=false
+
+[unity_import]
+
+source_unity_version="2022.3.10f1"

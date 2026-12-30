@@ -295,6 +295,12 @@ enum LightDirectionalShadowMode {
 	LIGHT_DIRECTIONAL_SHADOW_PARALLEL_4_SPLITS,
 };
 
+enum LightDirectionalSplitMode {
+	LIGHT_DIRECTIONAL_SPLIT_PROJECT_DEFAULT,
+	LIGHT_DIRECTIONAL_SPLIT_MANUAL,
+	LIGHT_DIRECTIONAL_SPLIT_AUTOMATIC,
+};
+
 enum LightDirectionalSkyMode {
 	LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_AND_SKY,
 	LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_ONLY,
@@ -482,6 +488,8 @@ enum ViewportScaling3DMode {
 	VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL,
 	VIEWPORT_SCALING_3D_MODE_NEAREST,
 	VIEWPORT_SCALING_3D_MODE_DLSS,
+	VIEWPORT_SCALING_3D_MODE_FSR3 = 7, // AMD FSR 3.1 temporal upscaler (no frame generation). Appended so that existing values keep their meaning.
+	VIEWPORT_SCALING_3D_MODE_PLUGIN = 8, // A temporal upscaler from a downloadable package, see UpscalerRegistry.
 	VIEWPORT_SCALING_3D_MODE_MAX,
 	VIEWPORT_SCALING_3D_MODE_OFF = 255, // for internal use only
 };
@@ -496,7 +504,7 @@ enum ViewportScaling3DType {
 inline ViewportScaling3DType scaling_3d_mode_type(ViewportScaling3DMode p_mode) {
 	if (p_mode == VIEWPORT_SCALING_3D_MODE_NEAREST || p_mode == VIEWPORT_SCALING_3D_MODE_BILINEAR || p_mode == VIEWPORT_SCALING_3D_MODE_FSR || p_mode == VIEWPORT_SCALING_3D_MODE_METALFX_SPATIAL) {
 		return VIEWPORT_SCALING_3D_TYPE_SPATIAL;
-	} else if (p_mode == VIEWPORT_SCALING_3D_MODE_FSR2 || p_mode == VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL || p_mode == VIEWPORT_SCALING_3D_MODE_DLSS) {
+	} else if (p_mode == VIEWPORT_SCALING_3D_MODE_FSR2 || p_mode == VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL || p_mode == VIEWPORT_SCALING_3D_MODE_DLSS || p_mode == VIEWPORT_SCALING_3D_MODE_FSR3 || p_mode == VIEWPORT_SCALING_3D_MODE_PLUGIN) {
 		return VIEWPORT_SCALING_3D_TYPE_TEMPORAL;
 	}
 	return VIEWPORT_SCALING_3D_TYPE_NONE;
@@ -719,6 +727,7 @@ enum EnvironmentToneMapper {
 	ENV_TONE_MAPPER_FILMIC,
 	ENV_TONE_MAPPER_ACES,
 	ENV_TONE_MAPPER_AGX,
+	ENV_TONE_MAPPER_NEUTRAL,
 };
 
 enum EnvironmentSSRRoughnessQuality {
@@ -861,6 +870,7 @@ enum InstanceFlags {
 	INSTANCE_FLAG_USE_DYNAMIC_GI,
 	INSTANCE_FLAG_DRAW_NEXT_FRAME_IF_VISIBLE,
 	INSTANCE_FLAG_IGNORE_OCCLUSION_CULLING,
+	INSTANCE_FLAG_IGNORE_SMALL_OBJECT_CULLING, // Godot-Noa
 	INSTANCE_FLAG_MAX,
 };
 
@@ -1001,6 +1011,15 @@ enum RenderingNotReadyReason {
 	RENDERING_NOT_READY_RT_SHADER_COMPILATION = 1 << 1,
 	RENDERING_NOT_READY_RT_PENDING_SURFACES = 1 << 2,
 	RENDERING_NOT_READY_RT_STALE_GEOMETRY = 1 << 3,
+	RENDERING_NOT_READY_SHADER_COMPILATION = 1 << 4,
+};
+
+// What a geometry instance does while the shader of one of its materials is still being compiled.
+enum ShaderCompileMode {
+	SHADER_COMPILE_MODE_DEFAULT, // Use the project-wide mode (only valid per instance).
+	SHADER_COMPILE_MODE_WAIT, // Stall until the shader is ready (engine default).
+	SHADER_COMPILE_MODE_HIDE, // Do not draw the surface until its shader is ready.
+	SHADER_COMPILE_MODE_PLACEHOLDER, // Draw the surface with a simple default material until its shader is ready.
 };
 
 /* BACKGROUND */

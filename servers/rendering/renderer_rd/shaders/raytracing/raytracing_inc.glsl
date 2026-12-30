@@ -44,6 +44,10 @@
 #define RT_PARAM_SELF_SHADOW_MASK 21 // rt_params[5].y - TLAS shadow group bit of SELF_SHADOWING casters (0 = none)
 #define RT_PARAM_VOLUMETRIC_FOG_SAMPLING 22 // rt_params[5].z - VOLUMETRIC_FOG_SAMPLING_* froxel lookup filter
 #define RT_PARAM_LIGHT_REUSE_PARITY 23 // rt_params[5].w - frame parity: reservoir image 0/1 is written, the other read (RT_LIGHT_REUSE_ENABLED)
+#define RT_PARAM_BACKGROUND_COLOR 24 // rt_params[6] - rgb + a = 1 when the visible background is a plain colour, shown instead of the sky
+#define RT_PARAM_MAX_DIFFUSE_BOUNCES 29 // rt_params[7].y - diffuse bounces per path (rendering/pathtracing/max_diffuse_bounces, 1 to MAX_DIFFUSE_BOUNCES_LIMIT)
+#define RT_PARAM_DIFFUSE_TRANSMISSION 30 // rt_params[7].z - 1 = indirect light passes through backlit / transmissive surfaces (rendering/pathtracing/diffuse_transmission)
+#define RT_PARAM_BURLEY_ENERGY 28 // rt_params[7].x - 1 = rendering/shading/burley_diffuse/energy_conserving (Burley term without its surplus)
 // RT_PARAM_VIS_MODE values. Must match Environment::PathtracingDebugMode.
 #define RT_VIS_TRANSPARENCY_LAYERS 23
 #define RT_VIS_DYNAMIC_GEOMETRY 29
@@ -142,7 +146,7 @@ float payload_peel_scene_depth(PathPayload p) {
 	return 0.0;
 }
 
-// Bounce count helpers. Bits 0-3: total, must hold RT_MAX_BOUNCES_LIMIT; bits 4-6: diffuse, must hold MAX_DIFFUSE_BOUNCES.
+// Bounce count helpers. Bits 0-3: total, must hold RT_MAX_BOUNCES_LIMIT; bits 4-6: diffuse, must hold MAX_DIFFUSE_BOUNCES_LIMIT.
 // Bit 7: PEEL_SCENE_DEPTH_FLAG. Bit 8: LAST_BOUNCE_DIFFUSE_FLAG. Bits 9-13: DLSS-RR guide rays and replacement. Bit 14 is reserved.
 uint get_total_bounces(uint packed) {
 	return packed & 0xFu;
@@ -241,7 +245,8 @@ bool rt_ray_is_singular(uint packed) {
 }
 
 // Bounce limits
-#define MAX_DIFFUSE_BOUNCES 2u
+// Bits 4-6 of the packed bounce counter hold at most 7 diffuse bounces; the setting rendering/pathtracing/max_diffuse_bounces (default 2) is below this.
+#define MAX_DIFFUSE_BOUNCES_LIMIT 7u
 #define MAX_DENOISER_SPECULAR_HIT_THRESHOLD 0.25
 
 // DLSS-RR primary surface replacement only follows mirrors up to this roughness; rougher ones keep

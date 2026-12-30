@@ -194,6 +194,14 @@ Basis RendererSceneRender::environment_get_sky_orientation(RID p_env) const {
 	return environment_storage.environment_get_sky_orientation(p_env);
 }
 
+void RendererSceneRender::environment_set_bg_alpha(RID p_env, bool p_enabled) {
+	environment_storage.environment_set_bg_alpha(p_env, p_enabled);
+}
+
+bool RendererSceneRender::environment_get_bg_alpha(RID p_env) const {
+	return environment_storage.environment_get_bg_alpha(p_env);
+}
+
 Color RendererSceneRender::environment_get_bg_color(RID p_env) const {
 	return environment_storage.environment_get_bg_color(p_env);
 }

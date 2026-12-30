@@ -1035,6 +1035,9 @@ void Label3D::set_draw_flag(DrawFlags p_flag, bool p_enable) {
 	ERR_FAIL_INDEX(p_flag, FLAG_MAX);
 	if (flags[p_flag] != p_enable) {
 		flags[p_flag] = p_enable;
+		if (p_flag == FLAG_FIXED_SIZE) {
+			set_small_object_culling_exempt(p_enable); // Godot-Noa: its size on screen does not depend on distance.
+		}
 		_queue_update();
 	}
 }

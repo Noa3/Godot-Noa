@@ -1,0 +1,6 @@
+class_name Alpha
+extends Node
+func f(d: Dictionary):
+	for k in d:
+		var x := d[k] * 2.0
+	return x

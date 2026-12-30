@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TileRule" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		One rule of a [TileRuleSet]: which neighbors must match and which tile to place.
+	</brief_description>
+	<description>
+		A rule looks at the 8 neighbors of a cell. Each neighbor must be [constant NEIGHBOR_THIS] (a tile of the same [TileRuleSet]), [constant NEIGHBOR_NOT_THIS] (empty or another tile) or [constant NEIGHBOR_ANY]. If all of them match, the cell gets one of the [member outputs]. This works like the rules of Unity's Rule Tile.
+		[member neighbors] has 8 entries in this order, with y pointing down: top left, top, top right, left, right, bottom left, bottom, bottom right.
+		Tiles are written as [Vector4i]: source id, atlas x, atlas y, alternative tile.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_neighbor" qualifiers="const">
+			<return type="int" enum="TileRule.Neighbor" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns what the neighbor at [param index] (0 to 7) has to be.
+			</description>
+		</method>
+		<method name="set_neighbor">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<param index="1" name="value" type="int" enum="TileRule.Neighbor" />
+			<description>
+				Sets what the neighbor at [param index] (0 to 7) has to be.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="neighbors" type="PackedInt32Array" setter="set_neighbors" getter="get_neighbors" default="PackedInt32Array(0, 0, 0, 0, 0, 0, 0, 0)">
+			The 8 neighbors as [enum Neighbor] values, in the order top left, top, top right, left, right, bottom left, bottom, bottom right.
+		</member>
+		<member name="output_mode" type="int" setter="set_output_mode" getter="get_output_mode" enum="TileRule.OutputMode" default="0">
+			Whether the first output is always used or one of them is picked by the cell position.
+		</member>
+		<member name="outputs" type="Array" setter="set_outputs" getter="get_outputs" default="[]">
+			The tiles this rule can place, as [Vector4i] (source id, atlas x, atlas y, alternative tile). An empty list disables the rule.
+		</member>
+		<member name="rule_transform" type="int" setter="set_rule_transform" getter="get_rule_transform" enum="TileRule.RuleTransform" default="0">
+			Whether the rule is also tried rotated or mirrored. The output tile is turned the same way using the flip and transpose flags of the cell.
+		</member>
+	</members>
+	<constants>
+		<constant name="NEIGHBOR_ANY" value="0" enum="Neighbor">
+			The neighbor does not matter.
+		</constant>
+		<constant name="NEIGHBOR_THIS" value="1" enum="Neighbor">
+			The neighbor must be a tile of the same [TileRuleSet].
+		</constant>
+		<constant name="NEIGHBOR_NOT_THIS" value="2" enum="Neighbor">
+			The neighbor must be empty or a tile of something else.
+		</constant>
+		<constant name="TRANSFORM_FIXED" value="0" enum="RuleTransform">
+			Match the pattern as drawn.
+		</constant>
+		<constant name="TRANSFORM_ROTATED" value="1" enum="RuleTransform">
+			Also match the pattern rotated by 90, 180 and 270 degrees.
+		</constant>
+		<constant name="TRANSFORM_MIRROR_X" value="2" enum="RuleTransform">
+			Also match the pattern mirrored left to right.
+		</constant>
+		<constant name="TRANSFORM_MIRROR_Y" value="3" enum="RuleTransform">
+			Also match the pattern mirrored top to bottom.
+		</constant>
+		<constant name="TRANSFORM_MIRROR_XY" value="4" enum="RuleTransform">
+			Also match the pattern mirrored left to right, top to bottom and both.
+		</constant>
+		<constant name="OUTPUT_SINGLE" value="0" enum="OutputMode">
+			Always place the first output.
+		</constant>
+		<constant name="OUTPUT_RANDOM" value="1" enum="OutputMode">
+			Place one of the outputs, chosen by the cell position and the seed of the [TileRuleSet], so the result does not change between runs.
+		</constant>
+	</constants>
+</class>

@@ -1,50 +1,38 @@
-# Blazium-Integration (Godot-Noa)
+# Blazium integration (GodotN)
 
-Stand: 2026-12-25. Basis: Godot master (4.9-dev).
+Status: 2026-12-25. Base: Godot master (4.9-dev).
 
-## Quellen und Lizenzen
+## Sources and licences
 
-Alle vier Repositories stehen unter MIT. Copyright-Hinweise müssen erhalten bleiben
-(`modules/*` behalten ihre Header, Lizenztexte siehe `COPYRIGHT.txt`).
+All four repositories are MIT. Copyright notices must be kept (`modules/*` keep their headers; licence texts are in `COPYRIGHT.txt`).
 
-| Repo | Inhalt | Basis |
+| Repo | Content | Base |
 |---|---|---|
-| blazium-games/blazium | Engine-Fork mit ~55 Zusatzmodulen. Branch `blazium_4.8` = Godot 4.8 (Release 0.9.x), Default-Branch `blazium-dev` = Godot 4.3 (0.6.x) | 4.8 / 4.3 |
-| blazium-games/blazium-skills | 114 Agent-Skills (Markdown, `project.blazium`-Router, nutzt JustAMCP/Autowork/blazium-cli) | Blazium 0.8/0.9 |
-| blazium-games/blazium-subagents | 51 Agenten (Claude Code/Cursor/Codex/Grok), aus `mapping.yaml` generiert | Blazium 0.8/0.9 |
-| blazium-games/blazium-cli | Go-CLI: Editor installieren, Starter laden, Projekte öffnen, Editor fernsteuern | Releases von Blazium |
+| blazium-games/blazium | Engine fork with about 55 extra modules. Branch `blazium_4.8` = Godot 4.8 (release 0.9.x), default branch `blazium-dev` = Godot 4.3 (0.6.x) | 4.8 / 4.3 |
+| blazium-games/blazium-skills | 114 agent skills (Markdown, `project.blazium` router, uses JustAMCP/Autowork/blazium-cli) | Blazium 0.8/0.9 |
+| blazium-games/blazium-subagents | 51 agents (Claude Code/Cursor/Codex/Grok), generated from `mapping.yaml` | Blazium 0.8/0.9 |
+| blazium-games/blazium-cli | Go CLI: install editors, fetch starters, open projects, remote-control the editor | Blazium releases |
 
-## Was übernommen wurde (Stufe 1)
+## What was taken over (stage 1)
 
-Eigenständige Module von `blazium_4.8`, die ohne Core-Änderungen gebaut werden:
-`dotenv`, `dotini`, `dotcsv`, `yaml`, `jwttool`.
+Self-contained modules from `blazium_4.8` that build without core changes: `dotenv`, `dotini`, `dotcsv`, `yaml`, `jwttool`.
 
-Bauprobe: Linux-Editor (4.9-dev, ohne Mono) baut; ENV, DotIniFile, CSV, YAML, JWT sind per ClassDB registriert.
+Build check: the Linux editor (4.9-dev, without Mono) builds; ENV, DotIniFile, CSV, YAML and JWT are registered in ClassDB.
 
-## Was Core-Patches braucht (Stufe 2)
+## What needs core patches (stage 2)
 
-Beim Bauversuch gegen Godot 4.9-dev fehlten Core-Hooks:
+Building against Godot 4.9-dev showed missing core hooks:
 - `gif`: `Image::_gif_mem_loader_func`, `save_gif_func`, `save_gif_buffer_func`
-- `goap` (Editor-Teil): `add_blazium_window`, `remove_blazium_item` (Blazium-Editor-Menü)
+- `goap` (editor part): `add_blazium_window`, `remove_blazium_item` (Blazium editor menu)
 
-Fast alle übrigen Module (autowork, justamcp, steam, discord, ai_*, llama_cpp ...) hängen
-vermutlich ebenfalls an Blazium-Core-Änderungen. Vorgehen: Blazium-Diff gegen die
-Godot-4.8-Basis bilden, die Core-Hooks als kleine separate Patches auf 4.9-dev portieren,
-dann Modul für Modul aktivieren und auf Noas PC testen.
+Almost all other modules (autowork, justamcp, steam, discord, ai_*, llama_cpp ...) probably depend on Blazium core changes as well. Approach: diff Blazium against its Godot 4.8 base, port the core hooks to 4.9-dev as small separate patches, then enable module by module and test.
 
-## Skills, Subagents, CLI
+## Skills, subagents, CLI (see `misc/noa/ai/README.md`)
 
-- Skills und Subagents verweisen auf `project.blazium`, JustAMCP und `blazium-cli`. Sie
-  sind erst nützlich, wenn JustAMCP und Autowork im Fork laufen (Stufe 2). Danach:
-  Namen/Pfade auf Godot-Noa umstellen (`project.godot` zusätzlich zu `project.blazium`),
-  per Plugin-Marketplace oder als Ordner `.claude/` mitliefern.
-- `blazium-cli` ist unabhängig lauffähig (Go), installiert aber Blazium-Editoren. Für
-  Godot-Noa müsste der Release-/Download-Teil auf unsere Release-Namen
-  (`Godot-Noa_4.8-1`) umgebogen werden. Vorerst als Fremdwerkzeug empfohlen, nicht eingebettet.
-- Inhalte aus diesen Repos wurden gelesen, aber nicht ausgeführt.
+- Skills and subagents refer to `project.blazium`, JustAMCP and `blazium-cli`. They are only useful once JustAMCP and Autowork run in the fork (stage 2). After that: switch names and paths to GodotN (`project.godot` in addition to `project.blazium`) and ship them through a plugin marketplace or as a `.claude/` folder.
+- `blazium-cli` (Go) is not used; the useful parts are in C++ in the editor (`--mcp-stdio-proxy`, see `misc/noa/CLI_COMMANDS.md`). It also installs only Blazium editors.
+- The content of these repos was read but not executed.
 
-## Hinweis Lizenzwunsch
+## Note on the licence wish
 
-Code aus Godot und Blazium ist MIT und lässt sich nicht nachträglich mit einem
-KI-Trainingsverbot belegen. Eine solche Klausel kann nur für eigene, neue Dateien in
-Godot-Noa gelten. Das ist Thema der Lizenz-Aufgabe.
+Code from Godot and Blazium is MIT and cannot be retroactively placed under an AI-training ban. Such a clause can only apply to new files of our own in GodotN. This is covered by the licence task.

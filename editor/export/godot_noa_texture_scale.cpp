@@ -47,7 +47,7 @@
 //  52  the pixel data: PNG and WebP store one (u32 size, bytes) per level, raw images store all levels as one block.
 // The original width and height at the start are what the texture reports as its size, so storing fewer pixels
 // below does not change how big anything is drawn.
-static constexpr int CTEX_DATA_START = 52;
+static constexpr int CTEX_SCALE_DATA_START = 52;
 static constexpr int64_t CACHE_LIMIT = int64_t(2) * 1024 * 1024 * 1024;
 static constexpr int CACHE_VERSION = 1;
 static const char *NO_MIPMAPS_REASON = "no mipmaps (2D)";
@@ -62,7 +62,7 @@ static void _level_dims(int p_width, int p_height, int p_level, int &r_width, in
 }
 
 bool GodotNoaTextureScalePlugin::read_ctex_info(const Vector<uint8_t> &p_data, CtexInfo &r_info) {
-	if (p_data.size() < CTEX_DATA_START) {
+	if (p_data.size() < CTEX_SCALE_DATA_START) {
 		return false;
 	}
 	const uint8_t *r = p_data.ptr();
@@ -130,7 +130,7 @@ Vector<uint8_t> GodotNoaTextureScalePlugin::reduce_ctex(const Vector<uint8_t> &p
 		const int new_mipmaps = info.mipmaps - p_steps;
 
 		if (info.data_format == CompressedTexture2D::DATA_FORMAT_PNG || info.data_format == CompressedTexture2D::DATA_FORMAT_WEBP) {
-			int64_t at = CTEX_DATA_START;
+			int64_t at = CTEX_SCALE_DATA_START;
 			int64_t keep_from = -1;
 			for (int i = 0; i <= info.mipmaps; i++) {
 				if (i == p_steps) {
@@ -154,7 +154,7 @@ Vector<uint8_t> GodotNoaTextureScalePlugin::reduce_ctex(const Vector<uint8_t> &p
 
 		if (info.data_format == CompressedTexture2D::DATA_FORMAT_IMAGE) {
 			const int64_t total = Image::get_image_data_size(info.width, info.height, format, info.mipmaps > 0);
-			if (CTEX_DATA_START + total > p_data.size()) {
+			if (CTEX_SCALE_DATA_START + total > p_data.size()) {
 				r_reason = "damaged file";
 				return Vector<uint8_t>();
 			}
@@ -172,7 +172,7 @@ Vector<uint8_t> GodotNoaTextureScalePlugin::reduce_ctex(const Vector<uint8_t> &p
 				return Vector<uint8_t>();
 			}
 			Vector<uint8_t> out = _start_ctex(p_data, info.data_format, nw, nh, new_mipmaps, info.format);
-			_put_bytes(out, p_data.ptr() + CTEX_DATA_START + offset, rest);
+			_put_bytes(out, p_data.ptr() + CTEX_SCALE_DATA_START + offset, rest);
 			return out;
 		}
 		r_reason = "unknown data format";
@@ -193,27 +193,27 @@ Vector<uint8_t> GodotNoaTextureScalePlugin::reduce_ctex(const Vector<uint8_t> &p
 			return Vector<uint8_t>();
 		}
 		const int64_t size = Image::get_image_data_size(info.width, info.height, format, false);
-		if (CTEX_DATA_START + size > p_data.size()) {
+		if (CTEX_SCALE_DATA_START + size > p_data.size()) {
 			r_reason = "damaged file";
 			return Vector<uint8_t>();
 		}
 		Vector<uint8_t> raw;
 		raw.resize(size);
-		memcpy(raw.ptrw(), p_data.ptr() + CTEX_DATA_START, size);
+		memcpy(raw.ptrw(), p_data.ptr() + CTEX_SCALE_DATA_START, size);
 		img = Image::create_from_data(info.width, info.height, false, format, raw);
 	} else {
-		if (CTEX_DATA_START + 4 > p_data.size()) {
+		if (CTEX_SCALE_DATA_START + 4 > p_data.size()) {
 			r_reason = "damaged file";
 			return Vector<uint8_t>();
 		}
-		const int64_t size = decode_uint32(p_data.ptr() + CTEX_DATA_START);
-		if (CTEX_DATA_START + 4 + size > p_data.size()) {
+		const int64_t size = decode_uint32(p_data.ptr() + CTEX_SCALE_DATA_START);
+		if (CTEX_SCALE_DATA_START + 4 + size > p_data.size()) {
 			r_reason = "damaged file";
 			return Vector<uint8_t>();
 		}
 		Vector<uint8_t> blob;
 		blob.resize(size);
-		memcpy(blob.ptrw(), p_data.ptr() + CTEX_DATA_START + 4, size);
+		memcpy(blob.ptrw(), p_data.ptr() + CTEX_SCALE_DATA_START + 4, size);
 		if (info.data_format == CompressedTexture2D::DATA_FORMAT_PNG && Image::png_unpacker) {
 			img = Image::png_unpacker(blob);
 		} else if (info.data_format == CompressedTexture2D::DATA_FORMAT_WEBP && Image::webp_unpacker) {
@@ -288,7 +288,7 @@ String GodotNoaTextureScalePlugin::_get_export_option_warning(const Ref<EditorEx
 	return String();
 }
 
-static Vector<String> _split_patterns(const String &p_text) {
+static Vector<String> _split_patterns_scale(const String &p_text) {
 	Vector<String> result;
 	for (const String &part : p_text.replace("\n", ",").split(",", false)) {
 		const String s = part.strip_edges();
@@ -315,7 +315,7 @@ void GodotNoaTextureScalePlugin::_export_begin(const HashSet<String> &p_features
 	min_size = MAX(1, int(preset->get(OPTION_MIN_SIZE)));
 	scope = int(preset->get(OPTION_SCOPE));
 	use_cache = bool(preset->get(OPTION_CACHE));
-	exclude = _split_patterns(String(preset->get(OPTION_EXCLUDE)));
+	exclude = _split_patterns_scale(String(preset->get(OPTION_EXCLUDE)));
 	// Default texture filter 0 is Nearest: most likely pixel art.
 	nearest_default = int(GLOBAL_GET("rendering/textures/canvas_textures/default_texture_filter")) == 0;
 	cache_dir = use_cache ? EditorPaths::get_singleton()->get_cache_dir().path_join("godot_noa_texture_scale") : String();
@@ -475,7 +475,7 @@ Vector<uint8_t> GodotNoaTextureScalePlugin::_convert_imported_file(const String 
 	return out;
 }
 
-static String _format_size(int64_t p_bytes) {
+static String _format_size_scale(int64_t p_bytes) {
 	if (p_bytes >= 1024 * 1024) {
 		return vformat("%.1f MiB", p_bytes / (1024.0 * 1024.0));
 	}
@@ -527,7 +527,7 @@ void GodotNoaTextureScalePlugin::_export_end() {
 		report = TTR("No texture was made smaller.");
 	} else {
 		const int64_t saved = stats.bytes_before - stats.bytes_after;
-		report = vformat(TTR("%d textures stored smaller: %s -> %s (%d%% less)."), stats.converted, _format_size(stats.bytes_before), _format_size(stats.bytes_after), int(saved * 100 / MAX(stats.bytes_before, int64_t(1))));
+		report = vformat(TTR("%d textures stored smaller: %s -> %s (%d%% less)."), stats.converted, _format_size_scale(stats.bytes_before), _format_size_scale(stats.bytes_after), int(saved * 100 / MAX(stats.bytes_before, int64_t(1))));
 		struct BiggestSaving {
 			bool operator()(const Stats::Item &a, const Stats::Item &b) const { return a.saved > b.saved; }
 		};
@@ -535,17 +535,17 @@ void GodotNoaTextureScalePlugin::_export_end() {
 		items.sort_custom<BiggestSaving>();
 		report += "\n" + TTR("Biggest savings:");
 		for (int i = 0; i < MIN(5, items.size()); i++) {
-			report += vformat("\n  %s: %dx%d -> %dx%d pixels, %s less", items[i].path, items[i].from_w, items[i].from_h, items[i].to_w, items[i].to_h, _format_size(items[i].saved));
+			report += vformat("\n  %s: %dx%d -> %dx%d pixels, %s less", items[i].path, items[i].from_w, items[i].from_h, items[i].to_w, items[i].to_h, _format_size_scale(items[i].saved));
 		}
 	}
 	if (!stats.skipped.is_empty()) {
 		report += "\n" + TTR("Left as they were:");
 		for (const KeyValue<String, int> &kv : stats.skipped) {
-			report += vformat("\n  %d x %s (%s)", kv.value, kv.key, _format_size(stats.skipped_bytes[kv.key]));
+			report += vformat("\n  %d x %s (%s)", kv.value, kv.key, _format_size_scale(stats.skipped_bytes[kv.key]));
 		}
 	}
 	if (scope == SCOPE_MIPMAPPED && stats.skipped_bytes.has(NO_MIPMAPS_REASON) && stats.skipped_bytes[NO_MIPMAPS_REASON] >= 1024 * 1024) {
-		report += "\n" + vformat(TTR("Textures without mipmaps (2D, skies, backgrounds) take %s and were not touched. Set the scope to \"All Textures\" to include them."), _format_size(stats.skipped_bytes[NO_MIPMAPS_REASON]));
+		report += "\n" + vformat(TTR("Textures without mipmaps (2D, skies, backgrounds) take %s and were not touched. Set the scope to \"All Textures\" to include them."), _format_size_scale(stats.skipped_bytes[NO_MIPMAPS_REASON]));
 	}
 	Ref<EditorExportPlatform> platform = get_export_platform();
 	if (platform.is_valid()) {

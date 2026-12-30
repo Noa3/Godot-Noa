@@ -247,16 +247,30 @@ void PostProcess::_update() {
 	}
 }
 
-void PostProcess::_source_environment_changed(uint64_t p_camera_id) {
-	HashMap<ObjectID, CameraState>::Iterator E = cameras.find(ObjectID(p_camera_id));
-	if (E) {
-		E->value.ao_dirty = true;
+// The signal of an Environment has one connection however many cameras use it (a connection with a bound camera id would be the same
+// connection for every camera: Godot compares only the method), so every copy is made again when any watched Environment changes.
+void PostProcess::_source_environment_changed() {
+	for (KeyValue<ObjectID, CameraState> &E : cameras) {
+		if (E.value.ao_source.is_valid()) {
+			E.value.ao_dirty = true;
+		}
 	}
 }
 
 void PostProcess::_release_ambient_occlusion(CameraState &p_state) {
-	if (p_state.ao_source.is_valid() && p_state.ao_source->is_connected(CoreStringName(changed), callable_mp(this, &PostProcess::_source_environment_changed).bind(uint64_t(p_state.camera_id)))) {
-		p_state.ao_source->disconnect(CoreStringName(changed), callable_mp(this, &PostProcess::_source_environment_changed).bind(uint64_t(p_state.camera_id)));
+	if (p_state.ao_source.is_valid()) {
+		// The connection stays while another camera still uses the same Environment.
+		bool used_by_other = false;
+		for (const KeyValue<ObjectID, CameraState> &E : cameras) {
+			if (&E.value != &p_state && E.value.ao_source == p_state.ao_source) {
+				used_by_other = true;
+				break;
+			}
+		}
+		const Callable changed_callable = callable_mp(this, &PostProcess::_source_environment_changed);
+		if (!used_by_other && p_state.ao_source->is_connected(CoreStringName(changed), changed_callable)) {
+			p_state.ao_source->disconnect(CoreStringName(changed), changed_callable);
+		}
 	}
 	Camera3D *camera = ObjectDB::get_instance<Camera3D>(p_state.camera_id);
 	if (camera && p_state.ao_attached) {
@@ -320,7 +334,10 @@ void PostProcess::_update_ambient_occlusion(Camera3D *p_camera, CameraState &p_s
 		}
 		if (p_state.ao_source != source) {
 			p_state.ao_source = source;
-			source->connect(CoreStringName(changed), callable_mp(this, &PostProcess::_source_environment_changed).bind(uint64_t(p_state.camera_id)));
+			const Callable changed_callable = callable_mp(this, &PostProcess::_source_environment_changed);
+			if (!source->is_connected(CoreStringName(changed), changed_callable)) {
+				source->connect(CoreStringName(changed), changed_callable);
+			}
 		}
 		p_state.ao_environment = Ref<Environment>(source->duplicate());
 		p_state.ao_dirty = false;

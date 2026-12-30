@@ -46,6 +46,14 @@ public:
 		CAMERA2D_PROCESS_IDLE
 	};
 
+	// What the view shows where this camera draws nothing. Same values as Camera3D::BackgroundMode.
+	enum BackgroundMode {
+		BACKGROUND_INHERIT, // The project's clear colour or the viewport's own settings (the behaviour before this option existed).
+		BACKGROUND_SKY, // Same as BACKGROUND_COLOR in 2D (there is no sky).
+		BACKGROUND_COLOR,
+		BACKGROUND_KEEP, // Neither colour nor depth is cleared: the view keeps what was drawn before.
+	};
+
 protected:
 	Point2 camera_pos;
 	Point2 smoothed_camera_pos;
@@ -65,6 +73,8 @@ protected:
 	AnchorMode anchor_mode = ANCHOR_MODE_DRAG_CENTER;
 	bool ignore_rotation = true;
 	bool enabled = true;
+	BackgroundMode background_mode = BACKGROUND_INHERIT;
+	Color background_color = Color(0.19, 0.3, 0.47, 1);
 	real_t position_smoothing_speed = 5.0;
 	bool position_smoothing_enabled = false;
 
@@ -87,6 +97,8 @@ protected:
 	Point2 camera_screen_center;
 	bool _is_editing_in_editor() const;
 	void _update_process_callback();
+	void _update_background();
+	void _release_background(Viewport *p_viewport);
 	void _update_scroll();
 
 #ifdef TOOLS_ENABLED
@@ -176,6 +188,11 @@ public:
 	void set_process_callback(Camera2DProcessCallback p_mode);
 	Camera2DProcessCallback get_process_callback() const;
 
+	void set_background_mode(BackgroundMode p_mode);
+	BackgroundMode get_background_mode() const { return background_mode; }
+	void set_background_color(const Color &p_color);
+	Color get_background_color() const { return background_color; }
+
 	void set_enabled(bool p_enabled);
 	bool is_enabled() const;
 
@@ -211,3 +228,4 @@ public:
 
 VARIANT_ENUM_CAST(Camera2D::AnchorMode);
 VARIANT_ENUM_CAST(Camera2D::Camera2DProcessCallback);
+VARIANT_ENUM_CAST(Camera2D::BackgroundMode);

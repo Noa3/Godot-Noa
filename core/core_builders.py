@@ -60,14 +60,57 @@ def encryption_key_builder(target, source, env):
         )
         raise
 
+    # Godot-Noa: the key is wrapped in two fixed marker sequences and kept in
+    # a single contiguous array, so that an official (unmodified) export
+    # template can later have its key patched in place by the editor without
+    # recompiling. See core/io/script_encryption_key_markers.h for why, and
+    # keep the marker bytes below in sync with that file.
+    marker_begin = bytes((0x47, 0x4E, 0x6F, 0x61, 0x4B, 0x65, 0x79, 0x42, 0x65, 0x67, 0x69, 0x6E, 0xA5, 0x5A, 0x3C, 0x01))
+    marker_end = bytes((0x47, 0x4E, 0x6F, 0x61, 0x4B, 0x65, 0x79, 0x45, 0x6E, 0x64, 0x00, 0x00, 0x99, 0x36, 0xC2, 0x5E))
+    block = marker_begin + buffer + marker_end
+
     with methods.generated_wrapper(str(target[0])) as file:
         file.write(
             f"""\
 #include <cstdint>
 
-uint8_t script_encryption_key[32] = {{
-	{methods.format_buffer(buffer, 1)}
-}};"""
+#include "core/io/script_encryption_key_markers.h"
+
+// Godot-Noa: kept as a single array (not three separate globals) so the
+// compiler/linker cannot reorder the markers away from the key between them.
+static_assert(sizeof(uint8_t[{len(block)}]) == GodotNoaExportKey::BLOCK_SIZE);
+uint8_t godot_noa_script_key_block[{len(block)}] = {{
+	{methods.format_buffer(block, 1)}
+}};
+
+uint8_t *script_encryption_key = godot_noa_script_key_block + GodotNoaExportKey::MARKER_SIZE;"""
+        )
+
+
+def pck_integrity_hash_builder(target, source, env):
+    # Godot-Noa: always zero at compile time (see core/io/pck_integrity_markers.h).
+    # There is no build-time equivalent of SCRIPT_AES256_ENCRYPTION_KEY here:
+    # this slot only ever gets a real value when the editor's export step
+    # patches it into an already-built template, after the .pck is written.
+    marker_begin = bytes((0x47, 0x4E, 0x6F, 0x61, 0x50, 0x63, 0x6B, 0x48, 0x61, 0x73, 0x68, 0x42, 0x65, 0x67, 0x11, 0x7A))
+    marker_end = bytes((0x47, 0x4E, 0x6F, 0x61, 0x50, 0x63, 0x6B, 0x48, 0x61, 0x73, 0x68, 0x45, 0x6E, 0x64, 0x2B, 0x8F))
+    block = marker_begin + (b"\x00" * 32) + marker_end
+
+    with methods.generated_wrapper(str(target[0])) as file:
+        file.write(
+            f"""\
+#include <cstdint>
+
+#include "core/io/pck_integrity_markers.h"
+
+// Godot-Noa: kept as a single array, see script_encryption_key_builder above
+// for why.
+static_assert(sizeof(uint8_t[{len(block)}]) == GodotNoaPckIntegrity::BLOCK_SIZE);
+uint8_t godot_noa_pck_integrity_block[{len(block)}] = {{
+	{methods.format_buffer(block, 1)}
+}};
+
+uint8_t *pck_integrity_hash = godot_noa_pck_integrity_block + GodotNoaPckIntegrity::MARKER_SIZE;"""
         )
 
 

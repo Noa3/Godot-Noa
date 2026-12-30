@@ -586,6 +586,7 @@ public:
 	void clear();
 
 	void optimize(real_t p_allowed_velocity_err = 0.01, real_t p_allowed_angular_err = 0.01, int p_precision = 3);
+	uint64_t get_compressed_data_size() const; // Godot-Noa: bytes held by the compressed pages (0 if not compressed).
 	void compress(uint32_t p_page_size = 8192, uint32_t p_fps = 120, float p_split_tolerance = 4.0); // 4.0 seems to be the split tolerance sweet spot from many tests.
 
 #ifdef TOOLS_ENABLED

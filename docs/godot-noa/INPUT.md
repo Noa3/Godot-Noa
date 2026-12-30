@@ -1,24 +1,21 @@
-# Eingabe wie in Unity: altes und neues System
+# Input: Input Manager and Input System
 
-Godot hat `Input` und `InputMap`: Aktionen mit einer Liste von Tasten. Wer von Unity kommt, kennt
-zwei Systeme, und beide gibt es hier, ohne dass Godots eigene Eingabe wegfällt. Alles liegt im
-optionalen Modul `input_system`. Es fällt aus Spielen heraus, die keine seiner Klassen benutzen
-(`module_input_system_enabled=no` schaltet es ganz ab).
+Godot has `Input` and `InputMap`: actions with a list of keys. GodotN adds two more systems with the API names of the two Unity input systems, without removing Godot's own input. Everything lives in the optional module `input_system`. It drops out of games that use none of its classes (`module_input_system_enabled=no` turns it off completely).
 
-| Unity | Godot-Noa | Stand |
+| Unity | GodotN | PR |
 |---|---|---|
-| Input Manager (`Input.GetAxis`, `GetButton`, `GetKey`, Achsen in den Projekteinstellungen) | `InputManager` | PR A (PR 237) |
-| Input System (Action-Asset, Action Maps, Bindings, Composites, Prozessoren, Interaktionen) | `InputActionSet` und Verwandte | PR B (dieser Stand) |
-| `PlayerInput`, Control Schemes, mehrere lokale Spieler | `InputPlayer`, `InputPlayerManager` | PR C (dieser Stand) |
-| Rebinding mit Speichern, Tastensymbole je Gerät | `InputRebindOperation`, Overrides am Binding, `InputGlyphs`, `InputGlyphSet` | PR D (dieser Stand) |
-| Editor für das Action-Asset | | PR E |
-| Import (`InputManager.asset`, `.inputactions`) | Importer-Thread, Format siehe unten | mit PR B/E |
+| Input Manager (`Input.GetAxis`, `GetButton`, `GetKey`, axes in the project settings) | `InputManager` | A (PR 237) |
+| Input System (action asset, action maps, bindings, composites, processors, interactions) | `InputActionSet` and related classes | B |
+| `PlayerInput`, control schemes, several local players | `InputPlayer`, `InputPlayerManager` | C |
+| Rebinding with saving, button glyphs per device | `InputRebindOperation`, overrides on the binding, `InputGlyphs`, `InputGlyphSet` | D |
+| Editor for the action asset | `.inputactions` dock | E |
+| Import (`InputManager.asset`, `.inputactions`) | importer, format below | with B/E |
 
-Beide Systeme lesen denselben Zustand (Tasten, Maus, Gamepad). Man kann in einem Spiel mischen.
+Both systems read the same state (keys, mouse, gamepad). You can mix them in one game.
 
-## Altes System: `InputManager`
+## Input Manager: `InputManager`
 
-Ein Singleton, aus GDScript und C# gleich erreichbar:
+A singleton, reachable from GDScript and C# alike:
 
 ```gdscript
 func _process(delta):
@@ -34,72 +31,61 @@ func _process(delta):
 |---|---|
 | `GetAxis` / `GetAxisRaw` | `get_axis` / `get_axis_raw` |
 | `GetButton` / `GetButtonDown` / `GetButtonUp` | `get_button` / `get_button_down` / `get_button_up` |
-| `GetKey(KeyCode)` / `GetKey("space")` | `get_key(Key)` / `get_key_by_name("space")` (jeweils auch `_down`, `_up`) |
-| `GetMouseButton(0)` | `get_mouse_button(0)` (auch `_down`, `_up`) |
+| `GetKey(KeyCode)` / `GetKey("space")` | `get_key(Key)` / `get_key_by_name("space")` (each also `_down`, `_up`) |
+| `GetMouseButton(0)` | `get_mouse_button(0)` (also `_down`, `_up`) |
 | `anyKey` / `anyKeyDown` | `is_any_key_pressed()` / `is_any_key_down()` |
 | `mouseScrollDelta` | `get_mouse_scroll_delta()` |
 | `GetJoystickNames()` | `get_joystick_names()` |
 
-### Achsen
+### Axes
 
-Die Achsen stehen in der Projekteinstellung `input_manager/axes` (Projekteinstellungen, Bereich
-Input Manager). Es ist eine Liste von Einträgen mit denselben Feldern wie im Unity-Input-Manager:
+The axes are in the project setting `input_manager/axes` (project settings, section Input Manager). It is a list of entries with the same fields as the Unity Input Manager:
 
-`name`, `descriptive_name`, `descriptive_negative_name`, `negative_button`, `positive_button`,
-`alt_negative_button`, `alt_positive_button`, `gravity`, `dead`, `sensitivity`, `snap`, `invert`,
-`type` (0 Taste/Maus-Taste, 1 Mausbewegung, 2 Stick-Achse), `axis`, `joy_num`.
+`name`, `descriptive_name`, `descriptive_negative_name`, `negative_button`, `positive_button`, `alt_negative_button`, `alt_positive_button`, `gravity`, `dead`, `sensitivity`, `snap`, `invert`, `type` (0 key/mouse button, 1 mouse movement, 2 stick axis), `axis`, `joy_num`.
 
-Ohne eigene Einstellung gelten die üblichen Voreinstellungen: Horizontal, Vertical, Fire1 bis Fire3,
-Jump, Mouse X, Mouse Y, Mouse ScrollWheel, Submit, Cancel, jeweils für Tastatur, Maus und Gamepad.
-Mehrere Achsen dürfen denselben Namen tragen, es gilt der stärkste Wert.
+Without your own setting the usual defaults apply: Horizontal, Vertical, Fire1 to Fire3, Jump, Mouse X, Mouse Y, Mouse ScrollWheel, Submit, Cancel, each for keyboard, mouse and gamepad. Several axes may share a name; the strongest value wins.
 
-Die Tastennamen sind die aus dem Input Manager: `a`, `left shift`, `space`, `return`, `enter`
-(Ziffernblock), `[3]`, `f5`, `page up`, `mouse 1`, `joystick button 0`, `joystick 2 button 3`.
+Key names are those of the Input Manager: `a`, `left shift`, `space`, `return`, `enter` (numpad), `[3]`, `f5`, `page up`, `mouse 1`, `joystick button 0`, `joystick 2 button 3`.
 
-Verhalten wie dort: Eine Taste-Achse läuft mit `sensitivity` pro Sekunde zum Ziel und fällt mit
-`gravity` zurück; `snap` setzt beim Richtungswechsel auf 0; `dead` schneidet kleine Werte ab;
-Mausachsen liefern die Bewegung dieses Frames in Pixeln mal `sensitivity` (nach oben ist positiv,
-das Mausrad liefert 0,1 je Raste); Stick-Achsen folgen der Windows-Belegung (0 und 1 linker Stick,
-2 beide Trigger zusammen, 3 und 4 rechter Stick, 5 und 6 Steuerkreuz, 8 und 9 die Trigger einzeln).
+Behaviour:
+- A key axis moves toward its target with `sensitivity` per second and falls back with `gravity`.
+- `snap` resets to 0 on a change of direction; `dead` cuts small values.
+- Mouse axes give the movement of the frame in pixels times `sensitivity` (up is positive, the wheel gives 0.1 per notch).
+- Stick axes follow the Windows mapping (0 and 1 left stick, 2 both triggers together, 3 and 4 right stick, 5 and 6 d-pad, 8 and 9 the triggers separately).
 
-### Anschluss an Godots Aktionen
+### Godot actions
 
-Ist ein Name keine Achse, aber eine Godot-Aktion, wird die Aktion gelesen. So bleiben `InputMap`-Aktionen
-nutzbar, auch aus Code, der in Unity-Schreibweise geschrieben ist.
+If a name is not an axis but is a Godot action, the action is read. So `InputMap` actions stay usable, also from code written in Unity style.
 
-### Zeitpunkt
+### Timing
 
-`get_*_down` und `get_*_up` stimmen für genau den Frame, in dem das Ereignis eintraf, auch wenn in
-den Frames davor niemand gefragt hat (der Manager sieht die Ereignisse über einen internen Knoten).
-Achsen machen jeden Frame genau einen Schritt, auch ohne Abfrage.
+The manager starts on first use: until then there is no internal node and no per-frame work (a game that never touches it pays nothing). Use means: the first query of an axis, key, mouse or touch, the first `set_axes()`, an enabled action set, a running rebind operation, or an entry in `input_actions/project_actions` (then from the first frame). Only looking things up (`has_axis`, `get_axis_names`, `get_axes`) does not start it. The node is created at the end of the frame of the first use.
 
-### Grenzen
+From then on, `get_*_down` and `get_*_up` are true for exactly the frame in which the event arrived, even if nobody asked in the frames before (the manager sees the events through the internal node), and axes advance exactly one step per frame, with or without a query. In the frame of the very first use (and before), `_down`, `_up` and the mouse deltas are empty because no event was recorded yet; axis values and held keys (`get_axis`, `get_button`, `get_key`) are correct there too, they read the state directly.
 
-- Godot meldet linke und rechte Umschalt-/Strg-/Alt-Taste als eine Taste; `left shift` und `right shift`
-  sind hier gleich.
-- Buchstaben gelten nach dem Tastenaufdruck der Belegung (wie bei Unity), nicht nach der Position der Taste.
-- Touch-Eingaben des alten Systems (`touchCount`, `GetTouch`) gibt es hier nicht; dafür Godots `InputEventScreenTouch`.
+### Limits
 
-## Neues System: `InputActionSet`
+- Godot reports the left and right Shift/Ctrl/Alt keys as one key; `left shift` and `right shift` are the same here.
+- Letters follow the printed key of the layout, not the key position.
+- Touch input of the old system (`touchCount`, `GetTouch`) does not exist here; use Godot's `InputEventScreenTouch`.
 
-Ein Action-Asset mit Maps (`Player`, `UI`, `Vehicle` ...), Actions, Bindings und Control Schemes.
-Die Datei `.inputactions` ist JSON im selben Aufbau wie in Unity (`maps`, `actions`, `bindings`,
-`controlSchemes`), eine solche Datei lässt sich also unverändert laden und speichern.
-(`load("res://Controls.inputactions")`, `ResourceSaver.save(...)`.) Man kann das Asset auch im Code bauen.
+## Input System: `InputActionSet`
+
+An action asset with maps (`Player`, `UI`, `Vehicle` ...), actions, bindings and control schemes. The `.inputactions` file is JSON in the same structure as Unity's (`maps`, `actions`, `bindings`, `controlSchemes`), so such a file can be loaded and saved unchanged (`load("res://Controls.inputactions")`, `ResourceSaver.save(...)`). You can also build the asset in code.
 
 ```gdscript
 var controls: InputActionSet = load("res://Controls.inputactions")
-controls.enable()                       # ab jetzt wird jeden Frame vor allen anderen Knoten aktualisiert
+controls.enable()                       # from now on updated every frame before all other nodes
 var move: InputAction = controls.find_action("Player/Move")
 var jump: InputAction = controls.find_action("Jump")
 jump.performed.connect(func(ctx): player.jump())
 
 func _process(delta):
-    var v: Vector2 = move.read_value()      # y zeigt nach oben, wie bei Sticks in Unity
+    var v: Vector2 = move.read_value()      # y points up, like sticks in Unity
     if jump.was_pressed_this_frame(): ...
 ```
 
-Im Code bauen:
+Building in code:
 
 ```gdscript
 var set := InputActionSet.new()
@@ -111,67 +97,51 @@ set.add_control_scheme("Keyboard"); set.add_control_scheme("Gamepad")
 set.enable()
 ```
 
-| Unity | Godot-Noa |
+| Unity | GodotN |
 |---|---|
-| `InputActionAsset`, `Instantiate()` | `InputActionSet`, `instantiate()` (eigene Kopie mit eigenem Zustand, z. B. je Spieler) |
+| `InputActionAsset`, `Instantiate()` | `InputActionSet`, `instantiate()` (own copy with own state, e.g. per player) |
 | `InputActionMap.Enable()/Disable()` | `InputActionMap.enable()/disable()` |
-| `action.ReadValue<T>()` | `read_value()` (float oder Vector2) |
+| `action.ReadValue<T>()` | `read_value()` (float or Vector2) |
 | `IsPressed()`, `WasPressedThisFrame()`, `WasReleasedThisFrame()`, `WasPerformedThisFrame()` | `is_pressed()`, `was_pressed_this_frame()`, ... |
-| `started`, `performed`, `canceled` | Signale `started`, `performed`, `canceled` mit `InputActionContext` |
-| Action-Typen Value, Button, PassThrough | `InputAction.TYPE_VALUE`, `TYPE_BUTTON`, `TYPE_PASS_THROUGH` |
-| Control Schemes, Binding Groups | `InputControlScheme`, `set_active_control_scheme()`, Gruppen am Binding |
+| `started`, `performed`, `canceled` | signals `started`, `performed`, `canceled` with `InputActionContext` |
+| Action types Value, Button, PassThrough | `InputAction.TYPE_VALUE`, `TYPE_BUTTON`, `TYPE_PASS_THROUGH` |
+| Control schemes, binding groups | `InputControlScheme`, `set_active_control_scheme()`, groups on the binding |
 
-**Pfade der Controls:** `<Keyboard>/space`, `<Keyboard>/leftArrow`, `<Keyboard>/anyKey`, `<Mouse>/leftButton`,
-`<Mouse>/delta` (und `/x`, `/y`), `<Mouse>/scroll`, `<Mouse>/position`, `<Gamepad>/buttonSouth` (auch `a`, `cross` ...),
-`<Gamepad>/leftStick` (und `/up`, `/x` ...), `<Gamepad>/dpad`, `<Gamepad>/leftTrigger`, `<Touchscreen>/primaryTouch/press|position|delta`,
-`<Pointer>/position`, `<Pointer>/press` und die Nutzungen `*/{Submit}`, `*/{Cancel}`, `*/{PrimaryAction}`, `*/{SecondaryAction}`.
-Tasten gelten nach ihrer Position auf der Tastatur, nicht nach dem Aufdruck.
+**Control paths:** `<Keyboard>/space`, `<Keyboard>/leftArrow`, `<Keyboard>/anyKey`, `<Mouse>/leftButton`, `<Mouse>/delta` (and `/x`, `/y`), `<Mouse>/scroll`, `<Mouse>/position`, `<Gamepad>/buttonSouth` (also `a`, `cross` ...), `<Gamepad>/leftStick` (and `/up`, `/x` ...), `<Gamepad>/dpad`, `<Gamepad>/leftTrigger`, `<Touchscreen>/primaryTouch/press|position|delta`, `<Pointer>/position`, `<Pointer>/press` and the usages `*/{Submit}`, `*/{Cancel}`, `*/{PrimaryAction}`, `*/{SecondaryAction}`. Keys are matched by their position on the keyboard, not by the printed letter.
 
-**Composites:** `1DAxis`, `2DVector(mode=0|1|2)` (normalisiert, digital, analog), `ButtonWithOneModifier`, `ButtonWithTwoModifiers`.
+**Composites:** `1DAxis`, `2DVector(mode=0|1|2)` (normalised, digital, analog), `ButtonWithOneModifier`, `ButtonWithTwoModifiers`.
 
-**Prozessoren:** `invert`, `invertVector2`, `scale`, `scaleVector2`, `clamp`, `normalize`, `normalizeVector2`, `axisDeadzone`, `stickDeadzone`.
+**Processors:** `invert`, `invertVector2`, `scale`, `scaleVector2`, `clamp`, `normalize`, `normalizeVector2`, `axisDeadzone`, `stickDeadzone`.
 
-**Interaktionen:** `press(behavior)`, `hold(duration)`, `tap(duration)`, `slowTap(duration)`, `multiTap(tapTime,tapDelay,tapCount)`.
+**Interactions:** `press(behavior)`, `hold(duration)`, `tap(duration)`, `slowTap(duration)`, `multiTap(tapTime,tapDelay,tapCount)`.
 
-### Unterschiede, die man kennen sollte
-- Vector2-Werte haben `y` nach oben (Stick, Steuerkreuz, Mausbewegung, 2D-Composites), anders als Godots `Input.get_vector`.
-- `<Mouse>/position` ist in Godot-Koordinaten (Ursprung oben links), das Mausrad liefert 1 je Raste.
-- Interaktionen am Binding werden zu denen der Action hinzugefügt (sie gelten für die ganze Action), nicht nur für dieses Binding.
-- Godot meldet linke und rechte Umschalt-/Strg-/Alt-Taste als eine Taste.
-- Noch nicht in diesem Stand: Editor (PR E).
+### Differences to know
+- Vector2 values have `y` pointing up (stick, d-pad, mouse movement, 2D composites), unlike Godot's `Input.get_vector`.
+- `<Mouse>/position` is in Godot coordinates (origin top left); the mouse wheel gives 1 per notch.
+- Interactions on a binding are added to those of the action (they apply to the whole action), not only to that binding.
+- Godot reports the left and right Shift/Ctrl/Alt keys as one key.
 
-## Spieler: `InputPlayer` und `InputPlayerManager`
+## Players: `InputPlayer` and `InputPlayerManager`
 
-`InputPlayer` (Knoten) macht beim Eintritt in den Baum eine eigene Kopie seines `actions`-Assets (oder des
-Projekt-Assets), aktiviert die Start-Map und das Start-Control-Scheme und liest nur seine Geräte. Die Aktionen
-meldet er über Signale (`action_started`, `action_performed`, `action_canceled`) oder, mit
-`notification_behavior = Call Methods`, durch Aufruf von `on_<aktionsname>(context)` am Elternknoten
-(`FireWeapon` ruft `on_fire_weapon`).
+`InputPlayer` (node) makes its own copy of its `actions` asset (or the project asset) when it enters the tree, enables the start map and the start control scheme, and reads only its own devices. It reports actions through signals (`action_started`, `action_performed`, `action_canceled`) or, with `notification_behavior = Call Methods`, by calling `on_<action name>(context)` on the parent node (`FireWeapon` calls `on_fire_weapon`).
 
 ```gdscript
-# Player.gd, Kind-Knoten InputPlayer mit gesetztem Asset und Call Methods
-func on_move(ctx): direction = ctx.get_value()      # Vector2, y nach oben
+# Player.gd, child node InputPlayer with an asset set and Call Methods
+func on_move(ctx): direction = ctx.get_value()      # Vector2, y up
 func on_jump(ctx): jump()
 ```
 
-- `switch_current_action_map("UI")` schaltet die Map um (Player aus, UI an), `deactivate_input()` schaltet alles ab.
-- Automatisches Umschalten: Wird ein Gerät benutzt, das zu einem anderen Control Scheme gehört (Tastatur, dann Gamepad),
-  wechselt der Spieler Scheme und Gerät (`auto_switch_control_schemes`, Signal `control_scheme_changed`).
-- Verliert ein Spieler sein Gamepad, kommt `device_lost`, beim Wiederanstecken `device_regained`.
+- `switch_current_action_map("UI")` switches the map (Player off, UI on); `deactivate_input()` turns everything off.
+- Automatic switching: if a device is used that belongs to another control scheme (keyboard, then gamepad), the player switches scheme and device (`auto_switch_control_schemes`, signal `control_scheme_changed`).
+- If a player loses their gamepad, `device_lost` is emitted; on reconnect, `device_regained`.
 
-`InputPlayerManager` lässt Spieler beitreten: Wird auf einem Gerät, das noch kein Spieler benutzt, eine Taste oder ein
-Knopf gedrückt, entsteht aus `player_scene` ein neuer Spieler mit genau diesem Gerät (je Gamepad einer, Tastatur und Maus
-zusammen als ein Gerät), bis `max_player_count`. `join_player()`, `leave_player()` und die Signale `player_joined`/`player_left`
-gibt es auch für den manuellen Weg. Geteilte Bildschirme (Split-Screen) gehören nicht dazu.
+`InputPlayerManager` lets players join: when a key or button is pressed on a device that no player uses yet, a new player is created from `player_scene` with exactly that device (one per gamepad; keyboard and mouse together count as one device), up to `max_player_count`. `join_player()`, `leave_player()` and the signals `player_joined`/`player_left` exist for the manual way too. Split screen is not part of it.
 
-**Projekt-Asset:** Die Projekteinstellung `input_actions/project_actions` nennt ein `.inputactions`-Asset, das beim
-Spielstart aktiviert wird (`InputManager.get_project_actions()`); ein `InputPlayer` ohne eigenes Asset nutzt eine Kopie davon.
+**Project asset:** the project setting `input_actions/project_actions` names an `.inputactions` asset that is enabled at game start (`InputManager.get_project_actions()`); an `InputPlayer` without its own asset uses a copy of it.
 
-## Rebinding und Symbole
+## Rebinding and glyphs
 
-**Neu belegen:** `InputRebindOperation` wartet auf die nächste Eingabe (Taste, Maustaste, Gamepad-Knopf, Stick weit genug
-bewegt) und legt sie auf ein Binding. Das Ereignis wird verbraucht, kein anderer Knoten reagiert auf die gewählte Taste.
-Escape bricht ab (`cancel_paths`), `excluded_paths` und `allowed_device_classes` schränken ein.
+**Rebinding:** `InputRebindOperation` waits for the next input (key, mouse button, gamepad button, stick moved far enough) and puts it on a binding. The event is consumed, so no other node reacts to the chosen key. Escape cancels (`cancel_paths`); `excluded_paths` and `allowed_device_classes` restrict the choice.
 
 ```gdscript
 var op := InputRebindOperation.new()
@@ -180,27 +150,18 @@ op.completed.connect(func(path): button.text = InputGlyphs.get_display_name(path
 op.start()
 ```
 
-Die gewählte Taste steht als **Override** am Binding (`override_path`); die Asset-Datei bleibt unverändert, und
-`remove_override()` stellt die Voreinstellung wieder her. Speichern und Laden:
-`save_binding_overrides_as_json()` / `load_binding_overrides_from_json()` (Text, lässt sich in den Spielstand legen) oder
-`save_binding_overrides()` / `load_binding_overrides()` (Datei, Voreinstellung `user://input_bindings.json`).
-`find_bindings_with_path()` zeigt doppelt belegte Tasten. Kopien (`instantiate()`, `InputPlayer`) übernehmen die Overrides.
+The chosen key is stored as an **override** on the binding (`override_path`); the asset file stays unchanged, and `remove_override()` restores the default. Saving and loading: `save_binding_overrides_as_json()` / `load_binding_overrides_from_json()` (text, can go into the save game) or `save_binding_overrides()` / `load_binding_overrides()` (file, default `user://input_bindings.json`). `find_bindings_with_path()` shows doubly assigned keys. Copies (`instantiate()`, `InputPlayer`) take over the overrides.
 
-**Namen und Symbole:** `InputGlyphs.get_display_name(path, style)` gibt kurze Namen für Eingabeaufforderungen ("Space", "A",
-"Cross", "ZR", "Left Stick Up"); `get_style_for_device(device)` erkennt Xbox, PlayStation, Nintendo oder generisch am Namen
-des Gamepads. `InputAction.get_display_string(group, style)` gibt die Taste, die gerade eine Aktion auslöst ("W/S/A/D" bei
-einem Composite). `InputGlyphs.get_glyph_id(path, style)` liefert Ids wie `playstation/button_south`; ein `InputGlyphSet`
-ordnet ihnen Texturen zu. Bilder von Knöpfen liefert die Engine nicht mit, ein freies Symbolpaket lässt sich als
-Erweiterung anbieten.
+**Names and glyphs:** `InputGlyphs.get_display_name(path, style)` gives short names for prompts ("Space", "A", "Cross", "ZR", "Left Stick Up"); `get_style_for_device(device)` recognises Xbox, PlayStation, Nintendo or generic from the gamepad name. `InputAction.get_display_string(group, style)` gives the key that currently triggers an action ("W/S/A/D" for a composite). `InputGlyphs.get_glyph_id(path, style)` returns ids like `playstation/button_south`; an `InputGlyphSet` maps them to textures. The engine ships no button images; a free glyph pack can be offered as an extension.
 
-## Editor für `.inputactions`
+## Editor for `.inputactions`
 
-Ein Doppelklick auf eine `.inputactions`-Datei im Dateisystem öffnet unten das Dock „Input Actions“. Es ist wie der Editor des Unity Input Systems aufgebaut:
+Double-clicking an `.inputactions` file in the file system opens the "Input Actions" dock at the bottom:
 
-- **Action Maps** links: hinzufügen, entfernen, per Doppelklick umbenennen.
-- **Actions** in der Mitte, darunter ihre Bindings. Composites (1D Axis, 2D Vector, Button With One/Two Modifiers) haben ihre Teile als Unterpunkte. Über die Auswahl oben rechts in dieser Spalte zeigt man nur die Bindings eines Control Schemes; dort lassen sich Schemes auch hinzufügen, bearbeiten und entfernen.
-- **Properties** rechts: der normale Inspektor für die Auswahl (Typ, Control Type, Interaktionen, Prozessoren, Pfad, Gruppen).
-- **Listen** setzt den Pfad des gewählten Bindings auf die nächste gedrückte Taste, Maustaste oder Gamepad-Taste (Esc bricht ab).
-- **Save Asset** oder **Auto-Save** schreibt die Datei; Änderungen an der Struktur lassen sich mit Strg+Z zurücknehmen.
+- **Action Maps** on the left: add, remove, rename by double-click.
+- **Actions** in the middle, with their bindings below. Composites (1D Axis, 2D Vector, Button With One/Two Modifiers) show their parts as children. The selector at the top right of this column shows only the bindings of one control scheme; schemes can also be added, edited and removed there.
+- **Properties** on the right: the normal inspector for the selection (type, control type, interactions, processors, path, groups).
+- **Listen** sets the path of the selected binding to the next key, mouse button or gamepad button pressed (Esc cancels).
+- **Save Asset** or **Auto-Save** writes the file; structural changes can be undone with Ctrl+Z.
 
-Grenzen: Die Pfade der Teile eines Composites und die Gruppen (Schemes) trägt man als Text ein oder setzt sie mit Listen. Der Editor erscheint nur im Editor, nicht im exportierten Spiel.
+Limits: the paths of the parts of a composite and the groups (schemes) are entered as text or set with Listen. The editor exists only in the editor, not in the exported game.

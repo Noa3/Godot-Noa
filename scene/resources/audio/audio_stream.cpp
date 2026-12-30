@@ -165,7 +165,9 @@ void AudioStreamPlaybackResampled::begin_resample() {
 	internal_buffer[2] = AudioFrame(0.0, 0.0);
 	internal_buffer[3] = AudioFrame(0.0, 0.0);
 	//mix buffer
-	_mix_internal(internal_buffer + 4, INTERNAL_BUFFER_LEN);
+	if (!decode_only) {
+		_mix_internal(internal_buffer + 4, INTERNAL_BUFFER_LEN);
+	}
 	mix_offset = 0;
 }
 

@@ -45,6 +45,7 @@
 #include "servers/rendering/rendering_method.h"
 #include "servers/rendering/rendering_server_globals.h"
 #include "servers/rendering/storage/texture_storage.h"
+#include "servers/rendering/upscaler_plugin.h"
 
 #ifndef XR_DISABLED
 #include "servers/xr/xr_interface.h"
@@ -55,10 +56,11 @@
 #include "drivers/streamline/streamline_context.h"
 #endif
 
-// No RenderingDevice exists under the Compatibility renderer.
+// No RenderingDevice is used for drawing under the Compatibility renderer. A local device that some module made
+// (for example for compute work on another thread) must not be told about the frame's labels.
 static void _set_gpu_label_prefix(const String &p_prefix) {
 #ifdef RD_ENABLED
-	if (RD::get_singleton()) {
+	if (!RendererCompositor::is_low_end() && RD::get_singleton()) {
 		RD::get_singleton()->draw_command_set_label_prefix(p_prefix);
 	}
 #endif // RD_ENABLED
@@ -173,10 +175,29 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 				WARN_PRINT_ONCE("MetalFX and FSR upscaling are not supported in the Compatibility renderer. Falling back to bilinear scaling.");
 			}
 
-			if ((scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL) && OS::get_singleton()->get_current_rendering_method() == "mobile") {
+			if ((scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR2 || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR3 || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL || scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN) && OS::get_singleton()->get_current_rendering_method() == "mobile") {
 				scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_BILINEAR;
 				scaling_type = RSE::scaling_3d_mode_type(scaling_3d_mode);
 				WARN_PRINT_ONCE("MetalFX temporal and FSR upscaling are not supported in the Mobile renderer. Falling back to bilinear scaling.");
+			}
+
+#ifdef FSR3_DISABLED
+			if (scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR3) {
+				scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_FSR2;
+				scaling_type = RSE::scaling_3d_mode_type(scaling_3d_mode);
+				WARN_PRINT_ONCE("FSR 3.1 was left out of this build (build option fsr3=no). Falling back to FSR 2 scaling.");
+			}
+#endif
+			// An upscaler package (DLSS, ...) is only used when it is installed and runs on this GPU.
+			Ref<UpscalerPlugin> upscaler_plugin;
+			if (scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN) {
+				if (UpscalerRegistry *upscaler_registry = UpscalerRegistry::get_singleton()) {
+					upscaler_plugin = upscaler_registry->get_active_plugin();
+				}
+				if (upscaler_plugin.is_null()) {
+					scaling_3d_mode = RSE::VIEWPORT_SCALING_3D_MODE_FSR2;
+					WARN_PRINT_ONCE("No upscaler package is installed or it does not run on this GPU. Falling back to FSR 2 scaling.");
+				}
 			}
 
 			RenderingServerEnums::ViewportMSAA msaa_3d = p_viewport->msaa_3d;
@@ -267,10 +288,18 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 				case RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL:
 				case RSE::VIEWPORT_SCALING_3D_MODE_FSR:
 				case RSE::VIEWPORT_SCALING_3D_MODE_FSR2:
-				case RSE::VIEWPORT_SCALING_3D_MODE_DLSS:
+					// Keep truncating, as in Godot 4.8, so existing projects render at the same internal size.
 					target_width = p_viewport->size.width;
 					target_height = p_viewport->size.height;
-					render_width = MAX(ceilf((float)target_width * scaling_3d_scale), 1.0); // target_width / (target_width * scaling)
+					render_width = MAX(target_width * scaling_3d_scale, 1.0); // target_width / (target_width * scaling)
+					render_height = MAX(target_height * scaling_3d_scale, 1.0);
+					break;
+				case RSE::VIEWPORT_SCALING_3D_MODE_FSR3: // New in GodotN: no 4.8 behavior to keep, rounds up like DLSS.
+				case RSE::VIEWPORT_SCALING_3D_MODE_DLSS:
+				case RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN:
+					target_width = p_viewport->size.width;
+					target_height = p_viewport->size.height;
+					render_width = MAX(ceilf((float)target_width * scaling_3d_scale), 1.0);
 					render_height = MAX(ceilf((float)target_height * scaling_3d_scale), 1.0);
 					break;
 				case RSE::VIEWPORT_SCALING_3D_MODE_OFF:
@@ -289,6 +318,17 @@ void RendererViewport::_configure_3d_render_buffers(Viewport *p_viewport) {
 					render_width = target_width;
 					render_height = target_height;
 					break;
+			}
+
+			if (scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN && upscaler_plugin.is_valid()) {
+				// The package may only support some render sizes (DLSS has a minimum and a maximum scale).
+				const Size2i plugin_render_size = upscaler_plugin->get_render_size(Size2i(target_width, target_height), scaling_3d_scale);
+				if (plugin_render_size.x != render_width || plugin_render_size.y != render_height) {
+					WARN_PRINT_ONCE(vformat("%s does not support the requested 3D resolution scale. Using an internal resolution of %dx%d.", upscaler_plugin->get_display_name(), plugin_render_size.x, plugin_render_size.y));
+					render_width = plugin_render_size.x;
+					render_height = plugin_render_size.y;
+					scaling_3d_scale = (float)render_width / (float)target_width;
+				}
 			}
 
 #ifdef STREAMLINE_ENABLED
@@ -357,7 +397,16 @@ void RendererViewport::_draw_3d(Viewport *p_viewport) {
 	}
 
 	float screen_mesh_lod_threshold = p_viewport->mesh_lod_threshold / float(p_viewport->size.width);
-	RSG::scene->render_camera(p_viewport->render_buffers, p_viewport->camera, p_viewport->scenario, p_viewport->self, p_viewport->internal_size, p_viewport->jitter_phase_count, screen_mesh_lod_threshold, p_viewport->shadow_atlas, p_viewport->window_output_max_value, &p_viewport->render_info);
+
+	// Godot-Noa: small object culling. The limit is set in screen pixels; the culling pass works in render pixels (3D scale).
+	float small_object_pixels = GLOBAL_GET("rendering/limits/small_object_culling/min_pixels");
+	if (small_object_pixels > 0.0f && p_viewport->size.height > 0) {
+		small_object_pixels *= float(p_viewport->internal_size.height) / float(p_viewport->size.height);
+	} else {
+		small_object_pixels = 0.0f;
+	}
+	const bool small_object_shadows = small_object_pixels > 0.0f && bool(GLOBAL_GET("rendering/limits/small_object_culling/shadows"));
+	RSG::scene->render_camera(p_viewport->render_buffers, p_viewport->camera, p_viewport->scenario, p_viewport->self, p_viewport->internal_size, p_viewport->jitter_phase_count, screen_mesh_lod_threshold, p_viewport->shadow_atlas, p_viewport->window_output_max_value, &p_viewport->render_info, small_object_pixels, small_object_shadows);
 
 	RENDER_TIMESTAMP("< Render 3D Scene");
 #endif // _3D_DISABLED
@@ -399,6 +448,15 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
 				force_clear_render_target = true;
 			}
 		}
+		if (!scenario_draw_canvas_bg && RSG::scene->is_camera(p_viewport->camera)) {
+			// The environment of the camera replaces the one of the scenario. If it uses the canvas as background, the scene renderer
+			// copies the render target too, but the canvas is not drawn first for it (only the scenario's environment does that),
+			// so the target has to be cleared or the copy shows whatever was left in it.
+			const RID camera_environment = RSG::scene->camera_get_environment(p_viewport->camera);
+			if (RSG::scene->is_environment(camera_environment) && RSG::scene->environment_get_background(camera_environment) == RSE::ENV_BG_CANVAS) {
+				force_clear_render_target = true;
+			}
+		}
 
 		p_viewport->window_output_max_value = 1.0;
 #ifdef RD_ENABLED
@@ -429,7 +487,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
 		_configure_3d_render_buffers(p_viewport);
 	}
 
-	Color bgcolor = p_viewport->transparent_bg ? Color(0, 0, 0, 0) : RSG::texture_storage->get_default_clear_color();
+	Color bgcolor = p_viewport->clear_color_override_enabled ? p_viewport->clear_color_override : (p_viewport->transparent_bg ? Color(0, 0, 0, 0) : RSG::texture_storage->get_default_clear_color());
 
 	if (p_viewport->clear_mode != RSE::VIEWPORT_CLEAR_NEVER) {
 		RSG::texture_storage->render_target_request_clear(p_viewport->render_target, bgcolor);
@@ -835,6 +893,19 @@ void RendererViewport::draw_viewports(bool p_swap_buffers) {
 		RSG::texture_storage->set_default_clear_color(GLOBAL_GET_CACHED(Color, "rendering/environment/defaults/default_clear_color"));
 	}
 
+	if (UpscalerRegistry *upscaler_registry = UpscalerRegistry::get_singleton()) {
+		// The player picked another upscaler package, or one became available: re-plan the 3D buffers.
+		const uint32_t generation = upscaler_registry->get_generation();
+		if (generation != upscaler_registry_generation) {
+			upscaler_registry_generation = generation;
+			for (Viewport *viewport : active_viewports) {
+				if (viewport->scaling_3d_mode == RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN) {
+					_configure_3d_render_buffers(viewport);
+				}
+			}
+		}
+	}
+
 	if (sorted_active_viewports_dirty) {
 		GodotProfileZoneGrouped(_profile_zone, "_sort_active_viewports");
 		sorted_active_viewports = _sort_active_viewports();
@@ -846,6 +917,11 @@ void RendererViewport::draw_viewports(bool p_swap_buffers) {
 	RENDER_TIMESTAMP("> Render Viewports");
 
 	GodotProfileZoneGrouped(_profile_zone, "render viewports");
+
+	// Resizes that waited for this frame. A size that was set and set back in the meantime is gone by now.
+	for (Viewport *viewport : active_viewports) {
+		_viewport_apply_pending_size(viewport);
+	}
 
 	//determine what is visible
 	draw_viewports_pass++;
@@ -1063,6 +1139,8 @@ void RendererViewport::viewport_set_use_xr(RID p_viewport, bool p_use_xr) {
 		return;
 	}
 
+	_viewport_apply_pending_size(viewport);
+
 	viewport->use_xr = p_use_xr;
 
 	// Re-configure the 3D render buffers when disabling XR. They'll get
@@ -1088,12 +1166,20 @@ void RendererViewport::viewport_set_scaling_3d_mode(RID p_viewport, RSE::Viewpor
 			WARN_PRINT_ONCE_ED("FSR2 3D scaling is only available when using the Forward+ renderer.");
 			return;
 		}
+		if (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_FSR3) {
+			WARN_PRINT_ONCE_ED("FSR3 3D scaling is only available when using the Forward+ renderer.");
+			return;
+		}
 		if (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL) {
 			WARN_PRINT_ONCE_ED("MetalFX Temporal 3D scaling is only available when using the Forward+ renderer.");
 			return;
 		}
 		if (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_DLSS) {
 			WARN_PRINT_ONCE_ED("DLSS 3D scaling is only available when using the Forward+ renderer.");
+			return;
+		}
+		if (p_mode == RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN) {
+			WARN_PRINT_ONCE_ED("Upscaler package 3D scaling is only available when using the Forward+ renderer.");
 			return;
 		}
 	}
@@ -1182,17 +1268,46 @@ void RendererViewport::viewport_set_size(RID p_viewport, int p_width, int p_heig
 	_viewport_set_size(viewport, p_width, p_height, p_view_count);
 }
 
-void RendererViewport::_viewport_set_size(Viewport *p_viewport, int p_width, int p_height, uint32_t p_view_count) {
-	Size2i new_size(p_width, p_height);
-	if (p_viewport->size != new_size || p_viewport->view_count != p_view_count) {
-		p_viewport->size = new_size;
+void RendererViewport::_viewport_apply_size(Viewport *p_viewport, const Size2i &p_size, uint32_t p_view_count) {
+	p_viewport->size_pending = false;
+	if (p_viewport->size != p_size || p_viewport->view_count != p_view_count) {
+		p_viewport->size = p_size;
 		p_viewport->view_count = p_view_count;
 
-		RSG::texture_storage->render_target_set_size(p_viewport->render_target, p_width, p_height, p_view_count);
+		RSG::texture_storage->render_target_set_size(p_viewport->render_target, p_size.width, p_size.height, p_view_count);
 		_configure_3d_render_buffers(p_viewport);
 
 		p_viewport->occlusion_buffer_dirty = true;
 	}
+}
+
+void RendererViewport::_viewport_apply_pending_size(Viewport *p_viewport) {
+	if (p_viewport->size_pending) {
+		_viewport_apply_size(p_viewport, p_viewport->pending_size, p_viewport->pending_view_count);
+	}
+}
+
+void RendererViewport::_viewport_set_size(Viewport *p_viewport, int p_width, int p_height, uint32_t p_view_count) {
+	const Size2i new_size(p_width, p_height);
+
+	// Only a viewport that already has buffers, is not shown in a window and is not XR can wait. Everything
+	// else (first allocation, freeing at size 0, windows) is applied at once, as before.
+	const bool can_wait = !p_viewport->use_xr && p_viewport->viewport_to_screen == DisplayServerEnums::INVALID_WINDOW_ID &&
+			p_viewport->size.x > 0 && p_viewport->size.y > 0 && new_size.x > 0 && new_size.y > 0;
+	if (!can_wait) {
+		_viewport_apply_size(p_viewport, new_size, p_view_count);
+		return;
+	}
+
+	if (p_viewport->size == new_size && p_viewport->view_count == p_view_count) {
+		// Back to what the render target has: nothing to do.
+		p_viewport->size_pending = false;
+		return;
+	}
+
+	p_viewport->size_pending = true;
+	p_viewport->pending_size = new_size;
+	p_viewport->pending_view_count = p_view_count;
 }
 
 bool RendererViewport::_viewport_requires_motion_vectors(Viewport *p_viewport) {
@@ -1230,9 +1345,19 @@ void RendererViewport::viewport_set_clear_mode(RID p_viewport, RSE::ViewportClea
 	viewport->clear_mode = p_clear_mode;
 }
 
+void RendererViewport::viewport_set_clear_color_override(RID p_viewport, bool p_enabled, const Color &p_color) {
+	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
+	ERR_FAIL_NULL(viewport);
+
+	viewport->clear_color_override_enabled = p_enabled;
+	viewport->clear_color_override = p_color;
+}
+
 void RendererViewport::viewport_attach_to_screen(RID p_viewport, const Rect2 &p_rect, DisplayServerEnums::WindowID p_screen) {
 	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
 	ERR_FAIL_NULL(viewport);
+
+	_viewport_apply_pending_size(viewport);
 
 	if (p_screen != DisplayServerEnums::INVALID_WINDOW_ID) {
 		// If using OpenGL we can optimize this operation by rendering directly to system_fbo

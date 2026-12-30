@@ -1,0 +1,9 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://leaf.tscn" id="1"]
+[ext_resource type="Texture2D" path="res://does_not_exist.png" id="2"]
+
+[node name="Root" type="Node3D"]
+metadata/tex = ExtResource("2")
+
+[node name="A" parent="." instance=ExtResource("1")]

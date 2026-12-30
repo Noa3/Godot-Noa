@@ -489,23 +489,36 @@ const GodotWebGPU = {
 		GodotWebGPU.active = false;
 		GodotWebGPU.running = true;
 		runtimeKeepalivePush();
+		// Read once: changing it while the loop runs could leave two chains of frames.
+		const armFirst = globalThis.godotWebGPUArmFirst === true;
 		function frame(p_time) {
 			// The page can force the runtime to exit between two frames.
 			if (!GodotWebGPU.running || GodotWebGPU.exited) {
 				return;
 			}
-			if (GodotWebGPU.active) {
+			// Experiment: globalThis.godotWebGPUArmFirst = true (set before the engine starts) asks for the next animation frame before the
+			// engine iteration starts, not after its promise resolved. An iteration that waits for the GPU then
+			// resolves in a completion task, and a request made there can miss the next rendering opportunity.
+			// An iteration that is still running makes the next callback return at once, so two never overlap.
+			if (armFirst) {
 				requestAnimationFrame(frame);
-				return;
-			}
-			if (GodotWebGPU.holds > 0) {
-				GodotWebGPU.heldFrame = frame; // As a frame that suspends: goes on once the GPU is done.
-				return;
+				if (GodotWebGPU.active || GodotWebGPU.holds > 0) {
+					return; // Goes on with the next animation frame.
+				}
+			} else {
+				if (GodotWebGPU.active) {
+					requestAnimationFrame(frame);
+					return;
+				}
+				if (GodotWebGPU.holds > 0) {
+					GodotWebGPU.heldFrame = frame; // As a frame that suspends: goes on once the GPU is done.
+					return;
+				}
 			}
 			const trace = GodotWebGPU.traceBegin(typeof p_time === 'number' ? p_time : performance.now());
 			GodotWebGPU.enter(GodotWebGPU.iterate, []).then(function () {
 				GodotWebGPU.traceEnd(trace);
-				if (GodotWebGPU.running) {
+				if (GodotWebGPU.running && !armFirst) {
 					requestAnimationFrame(frame);
 				}
 			}, function (err) {

@@ -959,6 +959,13 @@ Node *UnityUGUIConverter::convert(Node *p_root, UnityPhysicsConverter::Host *p_h
 			if (UnityYAML::to_int(canvas->data.get("m_RenderMode", 0)) == 2) {
 				UnityImportReport::count("ui:world-space Canvas shown as a screen overlay");
 			}
+			if (UnityYAML::to_int(canvas->data.get("m_RenderMode", 0)) == 1 && canvas->data.get("m_Camera", Variant()).get_type() == Variant::DICTIONARY) {
+				// Screen Space - Camera: the canvas belongs to that camera (an overlay camera of a stack draws it).
+				const int64_t camera_id = UnityYAML::to_int(Dictionary(canvas->data["m_Camera"]).get("fileID", 0));
+				if (camera_id != 0) {
+					layer->set_meta("unity_canvas_camera", camera_id);
+				}
+			}
 			while (ui->get_child_count() > 0) {
 				Node *child = ui->get_child(0);
 				ui->remove_child(child);

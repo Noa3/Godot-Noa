@@ -677,7 +677,10 @@ TEST_CASE("[SceneTree][Unity2D] The base camera gives the background, overlay an
 	UnityImportReport::end_file();
 	REQUIRE(root != nullptr);
 	CHECK(Object::cast_to<Camera2D>(root->find_child("Main Camera", true, false)) != nullptr);
-	CHECK(Object::cast_to<Camera2D>(root->find_child("Overlay Camera", true, false)) == nullptr);
+	// A URP overlay camera is a disabled Camera2D (the camera stack draws it), never the view of the scene.
+	Camera2D *overlay_camera = Object::cast_to<Camera2D>(root->find_child("Overlay Camera", true, false));
+	REQUIRE(overlay_camera != nullptr);
+	CHECK_FALSE(overlay_camera->is_enabled());
 	CHECK(Object::cast_to<Camera2D>(root->find_child("Texture Camera", true, false)) == nullptr);
 	Node *overlay = root->find_child("Overlay Camera", true, false);
 	REQUIRE(overlay != nullptr);

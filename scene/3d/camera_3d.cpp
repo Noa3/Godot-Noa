@@ -724,11 +724,14 @@ void Camera3D::_background_refresh() {
 			} else {
 				env->set_background(Environment::BG_COLOR);
 				env->set_bg_color(background_color);
+				env->set_bg_alpha_enabled(true);
 			}
 		} break;
 		case BACKGROUND_COLOR: {
 			env->set_background(Environment::BG_COLOR);
 			env->set_bg_color(background_color);
+			// The colour's alpha is the background's alpha in a transparent viewport (opt-in: Inherit keeps the old rule).
+			env->set_bg_alpha_enabled(true);
 		} break;
 		case BACKGROUND_KEEP: {
 			env->set_background(Environment::BG_KEEP);

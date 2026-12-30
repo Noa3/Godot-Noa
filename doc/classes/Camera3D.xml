@@ -161,7 +161,7 @@
 			The [CameraAttributes] to use for this camera.
 		</member>
 		<member name="background_color" type="Color" setter="set_background_color" getter="get_background_color" default="Color(0.19, 0.3, 0.47, 1)">
-			The colour shown where nothing is drawn, used when [member background_mode] is [constant BACKGROUND_COLOR], and by [constant BACKGROUND_SKY] where the [Environment] in use has no [Sky]. A [Viewport] with [member Viewport.transparent_bg] stays transparent behind the scene whatever the colour, as with any [Environment] (the 3D renderers do not carry the colour's alpha there).
+			The colour shown where nothing is drawn, used when [member background_mode] is [constant BACKGROUND_COLOR], and by [constant BACKGROUND_SKY] where the [Environment] in use has no [Sky]. In a [Viewport] with [member Viewport.transparent_bg] the colour's alpha is the background's alpha for [constant BACKGROUND_COLOR] (and for [constant BACKGROUND_SKY] where it falls back to the colour): 1 opaque, 0 transparent. TAA and FSR 1 upscaling write alpha 1.
 		</member>
 		<member name="background_mode" type="int" setter="set_background_mode" getter="get_background_mode" enum="Camera3D.BackgroundMode" default="0">
 			What this camera shows where it sees nothing. This is the counterpart of Unity's camera [i]Clear Flags[/i] / [i]Background Type[/i]. Anything but [constant BACKGROUND_INHERIT] makes the camera render with a copy of the [Environment] in use ([member environment], else the world's) with only the background replaced: fog, glow, ambient light and reflections stay as they were. The copy follows changes of that [Environment] and of the world's environment.

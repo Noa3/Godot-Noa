@@ -57,6 +57,9 @@ func check_color(name: String, want: Color, p := CORNER) -> void:
 
 
 func check_alpha(name: String, want: float, tol := 0.06) -> void:
+	# The Mobile renderer's colour buffer has a 2 bit alpha channel: 0, 1/3, 2/3 and 1 (0 and 1 are exact).
+	if RenderingServer.get_current_rendering_method() == "mobile":
+		tol = maxf(tol, 0.18)
 	var c := px()
 	check(name, absf(c.a - want) < tol, "alpha %.3f want %.3f" % [c.a, want])
 
@@ -249,13 +252,68 @@ func test_3d() -> void:
 	await frames()
 	check_color("3d back to inherit: project colour", GREY)
 
-	# The 3D renderers keep a transparent viewport transparent behind the scene whatever the environment colour (as before):
-	# the colour decides what an opaque viewport shows, the viewport's transparent_bg decides whether there is a background at all.
+	# Colour mode writes the alpha of the colour to a transparent viewport (opaque for 1, half for 0.5, none for 0), like Unity into a
+	# render texture. Without the camera setting (Inherit), a transparent viewport stays transparent behind the scene.
 	await new_host(true)
 	make_3d(Camera3D.BACKGROUND_COLOR, Color(0, 1, 0, 1.0), env_clear())
+	box(host, RED)
 	await frames()
-	check_alpha("3d color: a transparent viewport stays transparent behind the scene", 0.0)
-	shot("3d_color_transparent_viewport")
+	check_color("3d color alpha 1: opaque background on a transparent viewport", GREEN)
+	check_alpha("3d color alpha 1: alpha", 1.0)
+	shot("3d_color_alpha_1")
+
+	await new_host(true)
+	make_3d(Camera3D.BACKGROUND_COLOR, Color(0, 1, 0, 0.5), env_clear())
+	box(host, RED)
+	await frames()
+	check_color("3d color alpha 0.5: colour", GREEN)
+	check_alpha("3d color alpha 0.5: alpha", 0.5)
+	check("3d color alpha 0.5: content still opaque", px(Vector2i(160, 90)).a > 0.9)
+	shot("3d_color_alpha_half")
+
+	await new_host(true)
+	var legacy := Environment.new()
+	legacy.background_mode = Environment.BG_COLOR
+	legacy.background_color = Color(0, 1, 0, 1.0)
+	var lc := Camera3D.new()
+	lc.environment = legacy
+	host.add_child(lc)
+	await frames()
+	check_alpha("3d plain BG_COLOR environment (no camera mode): transparent viewport stays transparent as before", 0.0)
+
+	# The alpha survives the post-processing that touches the whole picture.
+	await new_host(true)
+	var fx := env_clear()
+	fx.glow_enabled = true
+	fx.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	fx.adjustment_enabled = true
+	make_3d(Camera3D.BACKGROUND_COLOR, Color(0, 1, 0, 0.5), fx)
+	box(host, RED)
+	await frames()
+	check_alpha("3d color alpha 0.5 with glow, tonemapper and adjustments", 0.5, 0.08)
+	shot("3d_color_alpha_half_glow")
+
+	# FSR 1 and TAA write alpha 1 (any transparent viewport background is opaque with them, with or without this option): not checked,
+	# the result is only reported so a change shows up in the log.
+	await new_host(true)
+	host.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+	host.scaling_3d_scale = 0.77
+	make_3d(Camera3D.BACKGROUND_COLOR, Color(0, 1, 0, 0.5), env_clear())
+	await frames()
+	print("note FSR upscaling: alpha %.2f (known: FSR 1 writes alpha 1)" % px().a)
+
+	await new_host(true)
+	host.use_taa = true
+	make_3d(Camera3D.BACKGROUND_COLOR, Color(0, 1, 0, 0.5), env_clear())
+	await frames(8)
+	print("note TAA: alpha %.2f (known: TAA writes alpha 1)" % px().a)
+
+	await new_host(true)
+	host.msaa_3d = Viewport.MSAA_4X
+	make_3d(Camera3D.BACKGROUND_COLOR, Color(0, 1, 0, 0.5), env_clear())
+	box(host, RED)
+	await frames()
+	check_alpha("3d color alpha 0.5 with MSAA", 0.5, 0.08)
 
 	await new_host(true)
 	make_3d(Camera3D.BACKGROUND_COLOR, Color(0, 1, 0, 0.0), env_clear())

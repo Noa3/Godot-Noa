@@ -58,11 +58,18 @@ TEST_CASE("[HardwareTier] Dedicated cards follow their memory") {
 	CHECK(H::recommend(make(H::METHOD_FORWARD_PLUS, H::DEVICE_DISCRETE, 0, 16000, 8)) == H::LEVEL_MEDIUM);
 }
 
-TEST_CASE("[HardwareTier] Integrated graphics start low unless the machine is large") {
+TEST_CASE("[HardwareTier] Integrated graphics start low, only the Mobile renderer on a large machine gets Medium") {
 	using H = HardwareTier;
+	// Forward+: RAM and cores do not matter (a 16-core CPU can have a 2-unit iGPU that reports 42 GB of "device memory").
 	CHECK(H::recommend(make(H::METHOD_FORWARD_PLUS, H::DEVICE_INTEGRATED, 512, 8192, 4)) == H::LEVEL_LOW);
-	CHECK(H::recommend(make(H::METHOD_FORWARD_PLUS, H::DEVICE_INTEGRATED, 512, 16384, 4)) == H::LEVEL_LOW);
-	CHECK(H::recommend(make(H::METHOD_FORWARD_PLUS, H::DEVICE_INTEGRATED, 512, 16384, 16)) == H::LEVEL_MEDIUM);
+	CHECK(H::recommend(make(H::METHOD_FORWARD_PLUS, H::DEVICE_INTEGRATED, 512, 16384, 16)) == H::LEVEL_LOW);
+	CHECK(H::recommend(make(H::METHOD_FORWARD_PLUS, H::DEVICE_INTEGRATED, 42985, 65536, 32)) == H::LEVEL_LOW);
+	// Mobile renderer.
+	CHECK(H::recommend(make(H::METHOD_MOBILE, H::DEVICE_INTEGRATED, 42985, 65536, 32)) == H::LEVEL_MEDIUM);
+	CHECK(H::recommend(make(H::METHOD_MOBILE, H::DEVICE_INTEGRATED, 512, 16384, 4)) == H::LEVEL_LOW);
+	CHECK(H::recommend(make(H::METHOD_MOBILE, H::DEVICE_INTEGRATED, 512, 8192, 16)) == H::LEVEL_LOW);
+	// Compatibility renderer (Intel graphics recognised by name): Low.
+	CHECK(H::recommend(make(H::METHOD_COMPATIBILITY, H::DEVICE_INTEGRATED, 0, 32768, 16)) == H::LEVEL_LOW);
 }
 
 TEST_CASE("[HardwareTier] Software rendering, web and phones") {

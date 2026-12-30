@@ -27,8 +27,8 @@ The measured numbers are in the linked documents; numbers that do not exist yet 
 | Web export | Low |
 | Phone (Android, iOS), Mobile renderer, 8 GB RAM or more and 8 cores or more | Medium |
 | Phone, anything else | Low |
-| Integrated graphics, 16 GB RAM or more and 8 cores or more | Medium |
-| Integrated graphics, anything else | Low |
+| Integrated graphics, Mobile renderer, 16 GB RAM or more and 8 cores or more | Medium |
+| Integrated graphics, anything else (Forward+ always) | Low |
 | Dedicated card, memory below 4 GB | Low |
 | Dedicated card, 4 GB | Medium |
 | Dedicated card, 8 GB | High |

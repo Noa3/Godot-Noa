@@ -131,8 +131,11 @@ private:
 				return LEVEL_LOW;
 			}
 			case DEVICE_INTEGRATED: {
-				if (p_info.ram_mb >= 15000 && p_info.cores >= 8) {
-					r_reason = "integrated graphics with 16 GB or more RAM and 8 or more cores";
+				// RAM and cores say nothing about the speed of the graphics part: the iGPU of a 16-core desktop CPU
+				// (2 compute units) needed 26 ms indoors even at Low in Forward+ (measured). Only the Mobile renderer,
+				// which is much cheaper, keeps Medium on a large machine.
+				if (p_info.method == METHOD_MOBILE && p_info.ram_mb >= 15000 && p_info.cores >= 8) {
+					r_reason = "integrated graphics with the Mobile renderer, 16 GB or more RAM and 8 or more cores";
 					return LEVEL_MEDIUM;
 				}
 				r_reason = "integrated graphics";

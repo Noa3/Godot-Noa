@@ -23,6 +23,8 @@ Web (needs Emscripten on the PATH):
 import argparse
 import hashlib
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -76,6 +78,60 @@ def run(cmd, **kw):
 
 
 MANIFEST_NAME = "godotn_template.json"
+
+BUILDER_DOCKERFILE = """FROM {base}
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential pkg-config python3 python3-pip rsync ca-certificates \\
+    && pip3 install --no-cache-dir scons zstandard \\
+    && rm -rf /var/lib/apt/lists/*
+"""
+
+
+def max_glibc(path):
+    """Highest GLIBC_2.x version a Linux program needs (plain text in its dynamic string table), or None."""
+    import re
+
+    versions = [int(m) for m in re.findall(rb"GLIBC_2\.(\d+)", Path(path).read_bytes())]
+    return max(versions) if versions else None
+
+
+def build_in_container(args, scons_args, profile):
+    """Runs the SCons build inside a container of an older Linux (default ubuntu:22.04, glibc 2.35).
+
+    A program links against the glibc of the computer that builds it, and needs at least that version at run time. A template
+    built on a rolling distribution does not start in a small container image or on an older server. Built here, it runs
+    everywhere with that glibc or newer. The source is copied into a Docker volume (kept between runs, so later builds are
+    incremental); nothing is installed on this computer. Needs Docker or Podman and a network for the first image build.
+    """
+    tool = shutil.which("docker") or shutil.which("podman") or sys.exit("--container needs docker or podman.")
+    image = "godotn-template-builder:" + re.sub(r"[^a-z0-9.]+", "-", args.container_base.lower())
+    have = subprocess.run([tool, "image", "inspect", image], capture_output=True).returncode == 0
+    if not have:
+        print(f"Building the builder image {image} from {args.container_base} (once)...", flush=True)
+        proc = subprocess.run(
+            [tool, "build", "--network", "host", "-t", image, "-"],
+            input=BUILDER_DOCKERFILE.format(base=args.container_base).encode(),
+        )
+        if proc.returncode != 0:
+            sys.exit("Could not build the builder image (is the network reachable from Docker?).")
+    volume = "godotn-template-build-" + hashlib.sha256((str(REPO) + image).encode()).hexdigest()[:10]
+    out_dir = REPO / "bin"
+    out_dir.mkdir(exist_ok=True)
+    # The profile lives next to the project; mount its folder read-only and point SCons at the mounted copy.
+    inner = [a if not a.startswith("build_profile=") else "build_profile=/profile/" + profile.name for a in scons_args]
+    script = (
+        "set -e; rsync -a --exclude=.git --exclude=/bin --exclude='*.o' --exclude='.sconsign*' /src/ /build/; "
+        "cd /build; scons " + " ".join(shlex.quote(a) for a in inner) + "; "
+        "cp -f bin/godot.* /out/; chown -R $HOST_UID:$HOST_GID /out || true"
+    )
+    cmd = [
+        tool, "run", "--rm", "--network", "host",
+        "-e", f"HOST_UID={os.getuid() if hasattr(os, 'getuid') else 0}",
+        "-e", f"HOST_GID={os.getgid() if hasattr(os, 'getgid') else 0}",
+        "-v", f"{REPO}:/src:ro", "-v", f"{volume}:/build", "-v", f"{out_dir}:/out", "-v", f"{profile.parent}:/profile:ro",
+        image, "bash", "-c", script,
+    ]  # fmt: skip
+    run(cmd)
 
 
 def write_manifest(zip_path, profile, args, drop_parts, fallback_text):
@@ -172,6 +228,17 @@ def main():
         action="store_true",
         help="Template for a dedicated server: no window system, graphics API, renderer or sound driver, and the "
         "server_runtime module stays in. The template only runs headless (as the 'dedicated_server' export does).",
+    )
+    ap.add_argument(
+        "--container",
+        action="store_true",
+        help="Linux: run the SCons build in a container of an older Linux (--container-base), so the template runs on any "
+        "system with that glibc or newer (a small container image, an older server). Needs Docker or Podman.",
+    )
+    ap.add_argument(
+        "--container-base",
+        default="ubuntu:22.04",
+        help="Image for --container (glibc 2.35 for ubuntu:22.04; use ubuntu:20.04 for 2.31 if the compiler is new enough).",
     )
     ap.add_argument(
         "--keep-all-parts",
@@ -319,12 +386,22 @@ def main():
         template = zips[-1]
         write_manifest(template, profile, args, drop_parts, fallback_text)
     else:
-        run([*base, f"arch={args.arch}", *args.scons_args], cwd=REPO)
+        if args.container:
+            if args.platform != "linuxbsd":
+                sys.exit("--container is for Linux templates (--platform linuxbsd).")
+            # The container has the processor type of this computer; "auto" lets SCons pick it there.
+            build_in_container(args, [*base[1:], f"arch={args.arch}", *args.scons_args], profile)
+        else:
+            run([*base, f"arch={args.arch}", *args.scons_args], cwd=REPO)
         bins = sorted((REPO / "bin").glob(f"godot.{args.platform}.{args.target}*"), key=os.path.getmtime)
         if not bins:
             sys.exit("Build finished but no template binary was found in bin/.")
         template = bins[-1]
     print(f"\nSlim template: {template}\nSize: {template.stat().st_size / 1e6:.1f} MB")
+    if args.platform == "linuxbsd":
+        glibc = max_glibc(template)
+        if glibc:
+            print(f"Needs glibc 2.{glibc} or newer to run" + ("." if args.container else " (the glibc of this computer; --container builds against an older one)."))
     if args.platform in ("android", "web"):
         print(
             "Use it as Custom Template (release or debug) in the export preset of your project, export, then run\n"

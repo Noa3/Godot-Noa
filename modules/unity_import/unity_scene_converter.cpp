@@ -2623,7 +2623,11 @@ static bool _ancestors_visible(const Node *p_node) {
 // Unity's layer of an object is also its render layer: a camera draws what its culling mask contains. Godot has 20 render layers
 // (bit = layer number, so layer 5 is bit 5). 2D parents that draw nothing themselves carry the layers of everything below
 // them, because Godot hides the children of a canvas item that a camera does not see, Unity does not.
-static uint32_t _apply_render_layers(Node *p_node, int p_layer) {
+static uint32_t _apply_render_layers(Node *p_node, int p_layer, bool p_camera_canvas = false) {
+	if (Object::cast_to<CanvasLayer>(p_node)) {
+		// The nearest canvas decides how its Controls are filtered (see below).
+		p_camera_canvas = p_node->has_meta("unity_canvas_camera");
+	}
 	if (p_node->has_meta("unity_layer")) {
 		p_layer = (int)UnityYAML::to_int(p_node->get_meta("unity_layer"));
 	}
@@ -2636,7 +2640,7 @@ static uint32_t _apply_render_layers(Node *p_node, int p_layer) {
 	}
 	uint32_t below = 0;
 	for (int i = 0; i < p_node->get_child_count(); i++) {
-		below |= _apply_render_layers(p_node->get_child(i), p_layer);
+		below |= _apply_render_layers(p_node->get_child(i), p_layer, p_camera_canvas);
 	}
 	if (own == 0) {
 		own = 1;
@@ -2646,14 +2650,15 @@ static uint32_t _apply_render_layers(Node *p_node, int p_layer) {
 	}
 	if (CanvasItem *ci = Object::cast_to<CanvasItem>(p_node)) {
 		const String cls = ci->get_class();
-		if (Object::cast_to<Control>(ci)) {
-			// User interface: a Screen Space - Overlay canvas ignores the cameras' culling masks in Unity (and the default UI layer 5
-			// would otherwise hide the HUD from a view that an overlay camera claims that layer for), a canvas bound to a camera is
-			// handed over by the camera stack. Controls stay on the first layer and add nothing to the layers of their parents.
+		if (Object::cast_to<Control>(ci) && !p_camera_canvas) {
+			// User interface of a Screen Space - Overlay canvas: ignores the cameras' culling masks in Unity (and the default UI layer 5
+			// would otherwise hide the HUD from a view that an overlay camera claims that layer for). Controls stay on the first layer
+			// and add nothing to the layers of their parents. The Controls of a canvas bound to a camera keep their layer: that camera's
+			// culling mask filters them, and the camera stack hands the canvas to that camera's overlay view.
 			ci->set_visibility_layer(1);
 			return 0;
 		}
-		const bool container = cls == "Node2D";
+		const bool container = cls == "Node2D" || cls == "Control";
 		const uint32_t mask = container ? (own | below) : own;
 		ci->set_visibility_layer(mask);
 		return mask;

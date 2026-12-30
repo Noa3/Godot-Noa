@@ -270,6 +270,12 @@ public partial class Main : Node
             uint ovMask = (uint)o1["viewport_canvas_cull_mask"].AsInt64();
             Check(k + "the HUD is drawn by the base view and not by the overlay (exactly once)", (baseMask & hud.VisibilityLayer) != 0 && (ovMask & hud.VisibilityLayer) == 0);
             Check(k + "the layer 5 sprite is drawn by the overlay and not by the base view", (ovMask & part.VisibilityLayer) != 0 && (baseMask & part.VisibilityLayer) == 0);
+            // A control of the canvas bound to the overlay camera is filtered by that camera's mask like anything else: layer 5, so the
+            // overlay (mask 32) draws it; on the first layer it would be culled by the overlay view.
+            var face = (Control)canvas.GetChild(0);
+            face.SetMeta("unity_go", true);
+            UnityEngine.GameObject.FromNode(face).layer = 5;
+            Check(k + "a control of the camera's canvas keeps layer 5 and the overlay view draws it", face.VisibilityLayer == 32 && (ovMask & face.VisibilityLayer) != 0 && UnityEngine.GameObject.FromNode(face).layer == 5);
             bool hudListed = false;
             foreach (var it in o1["world_items"].AsGodotArray()) if (it.AsGodotDictionary()["path"].ToString().EndsWith("/HUD")) hudListed = true;
             Check(k + "the overlay's item list has the sprite and not the HUD", o1["world_items_matching"].AsInt32() >= 1 && !hudListed);

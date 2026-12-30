@@ -533,6 +533,12 @@ void EditorExport::load_config() {
 			preset->set("html/template", 0);
 		}
 
+		// Godot-Noa: likewise a Web preset saved before "Compress Download" existed keeps exporting uncompressed files.
+		// Only presets made from now on start with it on (the option's default).
+		if (preset->get_platform()->get_name() == "Web" && !config->has_section_key(option_section, "godot_noa/compress_download")) {
+			preset->set("godot_noa/compress_download", false);
+		}
+
 		if (credentials->has_section(option_section)) {
 			options = credentials->get_section_keys(option_section);
 

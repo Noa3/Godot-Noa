@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GodotN - game engine and browser demos</title>
+<meta name="description" content="GodotN is an unofficial fork of the Godot Engine. Try the browser demos, made with it.">
+<meta name="theme-color" content="#1a1a1c">
+<meta property="og:title" content="GodotN - game engine and browser demos">
+<meta property="og:description" content="GodotN is an unofficial fork of the Godot Engine.">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<style>
+:root {
+	--bg: #1a1a1c;
+	--bg2: #242426;
+	--panel: #2a2a2c;
+	--gold: #ffc445;
+	--gold2: #ffe08a;
+	--ink: #f0ece4;
+	--dim: #a8a49a;
+	--line: rgba(255, 196, 69, .28);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+	margin: 0; background: var(--bg); color: var(--ink);
+	font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+	line-height: 1.55; -webkit-font-smoothing: antialiased;
+}
+a { color: var(--gold); text-decoration: none; }
+a:hover { color: var(--gold2); }
+.wrap { width: min(1080px, 92vw); margin: 0 auto; }
+header { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(10px); background: rgba(26, 26, 28, .82); border-bottom: 1px solid rgba(255, 255, 255, .06); }
+header .wrap { display: flex; align-items: center; justify-content: space-between; height: 66px; }
+header img { height: 42px; display: block; }
+nav { display: flex; gap: 22px; align-items: center; font-size: 15px; }
+nav a { color: var(--ink); opacity: .85; }
+nav a:hover { color: var(--gold); opacity: 1; }
+.lang { border: 1px solid var(--line); background: transparent; color: var(--gold); border-radius: 8px; padding: 4px 10px; cursor: pointer; font: inherit; font-size: 13px; }
+.lang:hover { background: rgba(255, 196, 69, .1); }
+.hero {
+	position: relative; overflow: hidden; padding: 84px 0 72px; text-align: center;
+	background:
+		radial-gradient(ellipse 70% 60% at 50% 0%, rgba(255, 196, 69, .18), transparent 70%),
+		linear-gradient(180deg, #232325 0%, var(--bg) 100%);
+}
+.hero::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 120px; background: linear-gradient(180deg, transparent, var(--bg)); pointer-events: none; }
+.hero img.mark { width: 96px; height: 96px; filter: drop-shadow(0 8px 26px rgba(255, 170, 40, .35)); }
+.hero h1 { font-size: clamp(42px, 8vw, 84px); margin: 12px 0 6px; letter-spacing: .01em; line-height: 1.05; }
+.hero h1 span { color: var(--gold); }
+.hero p.lead { font-size: clamp(17px, 2.4vw, 22px); color: var(--dim); max-width: 640px; margin: 0 auto 30px; }
+.btns { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; position: relative; z-index: 2; }
+.btn { display: inline-block; padding: 13px 26px; border-radius: 12px; font-weight: 700; font-size: 17px; border: 2px solid var(--gold); transition: transform .12s, background .12s; }
+.btn.primary { background: var(--gold); color: #1c1608; }
+.btn.primary:hover { background: var(--gold2); color: #1c1608; transform: translateY(-2px); }
+.btn.ghost { color: var(--gold); background: transparent; }
+.btn.ghost:hover { background: rgba(255, 196, 69, .1); transform: translateY(-2px); }
+section { padding: 56px 0; }
+h2 { font-size: clamp(26px, 4vw, 36px); margin: 0 0 8px; }
+h2 + p.sub { color: var(--dim); margin: 0 0 28px; max-width: 640px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 22px; }
+.card { background: var(--panel); border: 1px solid rgba(255, 255, 255, .06); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; transition: transform .15s, border-color .15s, box-shadow .15s; }
+a.card { color: inherit; }
+a.card:hover { transform: translateY(-4px); border-color: var(--line); box-shadow: 0 18px 40px rgba(0, 0, 0, .35); }
+.card .shot { aspect-ratio: 16 / 9; background: #151516 center / cover no-repeat; position: relative; }
+.card .shot .play { position: absolute; right: 14px; bottom: 14px; background: var(--gold); color: #1c1608; font-weight: 800; padding: 9px 18px; border-radius: 10px; box-shadow: 0 6px 18px rgba(0, 0, 0, .4); }
+.card .body { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.card h3 { margin: 0; font-size: 22px; }
+.card p { margin: 0; color: var(--dim); font-size: 15px; }
+.tags { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; padding-top: 6px; }
+.tags span { font-size: 12px; color: var(--gold2); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; }
+.card.soon { border: 2px dashed rgba(255, 196, 69, .25); background: transparent; justify-content: center; align-items: center; text-align: center; padding: 30px; min-height: 260px; color: var(--dim); }
+.card.soon strong { color: var(--ink); font-size: 20px; display: block; margin-bottom: 6px; }
+.about { background: var(--bg2); border-top: 1px solid rgba(255, 255, 255, .05); border-bottom: 1px solid rgba(255, 255, 255, .05); }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 26px; }
+.cols h3 { color: var(--gold); margin: 0 0 6px; font-size: 18px; }
+.cols p { margin: 0; color: var(--dim); font-size: 15px; }
+footer { padding: 36px 0 60px; color: var(--dim); font-size: 14px; }
+footer .wrap { display: flex; flex-direction: column; gap: 10px; }
+footer .links { display: flex; gap: 20px; flex-wrap: wrap; }
+@media (max-width: 560px) { nav a.hide-sm { display: none; } .hero { padding-top: 56px; } }
+</style>
+</head>
+<body>
+<header>
+	<div class="wrap">
+		<a href="./" aria-label="GodotN"><img src="assets/logo_dark.svg" alt="GodotN"></a>
+		<nav>
+			<a href="#demos" class="hide-sm" data-i18n="nav_demos">Demos</a>
+			<a href="#about" class="hide-sm" data-i18n="nav_about">About</a>
+			<a href="https://github.com/Noa3/Godot-Noa">GitHub</a>
+			<button class="lang" id="lang" type="button" aria-label="Language">DE</button>
+		</nav>
+	</div>
+</header>
+
+<div class="hero">
+	<div class="wrap">
+		<img class="mark" src="assets/icon.svg" alt="">
+		<h1>Godot<span>N</span></h1>
+		<p class="lead" data-i18n="lead">An unofficial fork of the Godot Engine. Browser demos made with it will show up here.</p>
+		<div class="btns">
+			<a class="btn primary" href="https://github.com/Noa3/Godot-Noa" data-i18n="repo_cta">View the source</a>
+		</div>
+	</div>
+</div>
+
+<section id="demos">
+	<div class="wrap">
+		<h2 data-i18n="demos_h">Browser demos</h2>
+		<p class="sub" data-i18n="demos_sub">Made with GodotN, running on the Compatibility renderer. No install, works on phones.</p>
+		<div class="grid">
+			<div class="card soon">
+				<div><strong data-i18n="soon_h">More demos soon</strong><span data-i18n="soon_t">The engine showcase is being built.</span></div>
+			</div>
+		</div>
+	</div>
+</section>
+
+<section id="about" class="about">
+	<div class="wrap">
+		<h2 data-i18n="about_h">About GodotN</h2>
+		<p class="sub" data-i18n="about_sub">A fork of the Godot Engine, maintained by Noa. A full presentation of what is different is coming to this page.</p>
+		<div class="cols">
+			<div><h3 data-i18n="c1_h">Built on Godot</h3><p data-i18n="c1_t">GodotN follows Godot 4 and keeps its scene system, its editor and GDScript. Your Godot knowledge carries over.</p></div>
+			<div><h3 data-i18n="c2_h">Open source</h3><p data-i18n="c2_t">The whole source, including these demos, is on GitHub. Godot itself is MIT licensed; the extra terms for GodotN additions are listed in the repository.</p></div>
+			<div><h3 data-i18n="c3_h">Made for the web too</h3><p data-i18n="c3_t">The demos use a slim web template compiled just for them, without threads, so they run on any host, even simple static ones.</p></div>
+		</div>
+	</div>
+</section>
+
+<footer>
+	<div class="wrap">
+		<div class="links">
+			<a href="https://github.com/Noa3/Godot-Noa">GitHub</a>
+			<a href="https://godotengine.org">Godot Engine</a>
+			<a href="https://github.com/Noa3/Godot-Noa/blob/master/LICENSE.txt">Godot license (MIT)</a>
+			<a href="https://github.com/Noa3/Godot-Noa/blob/master/LICENSE-NOA.md">GodotN terms</a>
+		</div>
+		<div data-i18n="legal">GodotN is an unofficial fork of the Godot Engine and is not endorsed by the Godot Foundation. Godot is a trademark of its owners.</div>
+	</div>
+</footer>
+
+<script>
+const T = {
+	de: {
+		nav_demos: 'Demos', nav_about: 'Über GodotN',
+		lead: 'Ein inoffizieller Fork der Godot Engine. Browser-Demos, die damit gemacht sind, erscheinen hier.',
+		repo_cta: 'Quellcode ansehen',
+		demos_h: 'Browser-Demos', demos_sub: 'Mit GodotN gemacht, auf dem Compatibility-Renderer. Ohne Installation, auch auf dem Handy.',
+		soon_h: 'Bald mehr Demos', soon_t: 'Die Vorstellung der Engine entsteht gerade.',
+		about_h: 'Über GodotN', about_sub: 'Ein Fork der Godot Engine, gepflegt von Noa. Eine ausführliche Vorstellung, was anders ist, kommt auf diese Seite.',
+		c1_h: 'Auf Godot gebaut', c1_t: 'GodotN folgt Godot 4 und behält Szenensystem, Editor und GDScript. Dein Godot-Wissen gilt weiter.',
+		c2_h: 'Open Source', c2_t: 'Der ganze Quellcode samt dieser Demos liegt auf GitHub. Godot selbst steht unter der MIT-Lizenz; die zusätzlichen Bedingungen für GodotN-Erweiterungen stehen im Repository.',
+		c3_h: 'Auch für das Web gemacht', c3_t: 'Die Demos nutzen eine schlanke Web-Vorlage nur für sie, ohne Threads, sodass sie auf jedem Hoster laufen, auch auf einfachen statischen.',
+		legal: 'GodotN ist ein inoffizieller Fork der Godot Engine und wird von der Godot Foundation nicht unterstützt. Godot ist eine Marke ihrer Inhaber.',
+	},
+};
+const en = {};
+document.querySelectorAll('[data-i18n]').forEach((el) => { en[el.dataset.i18n] = el.textContent; });
+let lang = (navigator.language || 'en').toLowerCase().startsWith('de') ? 'de' : 'en';
+try { lang = localStorage.getItem('godotn-lang') || lang; } catch (e) {}
+function apply() {
+	document.documentElement.lang = lang;
+	document.querySelectorAll('[data-i18n]').forEach((el) => {
+		const k = el.dataset.i18n;
+		el.textContent = lang === 'de' ? (T.de[k] || en[k]) : en[k];
+	});
+	document.getElementById('lang').textContent = lang === 'de' ? 'EN' : 'DE';
+}
+document.getElementById('lang').addEventListener('click', () => {
+	lang = lang === 'de' ? 'en' : 'de';
+	try { localStorage.setItem('godotn-lang', lang); } catch (e) {}
+	apply();
+});
+apply();
+</script>
+</body>
+</html>

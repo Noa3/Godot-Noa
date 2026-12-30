@@ -694,6 +694,8 @@ TEST_CASE("[Object] RequiredResult") {
 	CHECK_EQ(ref, var);
 }
 
+#ifdef THREADS_ENABLED
+
 struct ObjectDBLookupBench {
 	const LocalVector<ObjectID> *ids = nullptr;
 	uint32_t rounds = 0;
@@ -749,8 +751,11 @@ TEST_CASE("[Object][.bench] ObjectDB lookups from many threads") {
 	}
 }
 
-// Lock-free lookups against objects being created and freed (the slots are reused all the time): a lookup may
-// fail, but it must never return an object other than the one the ID was made for.
+// Lock-free lookups against objects being created and freed on another thread, with the table growing. This is a
+// smoke test (no crash, nothing for ThreadSanitizer to report): it compares pointers, and the allocator hands the
+// same address out again, so it cannot see a wrong object at a reused address. The ordering of the two validator
+// reads is checked by tools/godot-noa/tests/objectdb_lockfree_model.cpp, which never reuses objects.
+// Run: `--test --test-case="*Lookups while objects*" --no-skip`.
 struct ObjectDBChurnCell {
 	std::atomic<uint64_t> id{ 0 };
 	std::atomic<Object *> ptr{ nullptr };
@@ -812,7 +817,7 @@ static void _object_db_churn_reader(void *p_arg) {
 	}
 }
 
-TEST_CASE("[Object] Lookups while objects are created and freed on other threads never return the wrong object") {
+TEST_CASE("[Object][.stress] Lookups while objects are created and freed on other threads never return the wrong object") {
 	ObjectDBChurn churn;
 	LocalVector<Thread *> threads;
 	// One writer per cell group would race on the cells, so a single writer owns them, and the others read.
@@ -838,5 +843,7 @@ TEST_CASE("[Object] Lookups while objects are created and freed on other threads
 	CHECK_MESSAGE(churn.hits.load() > 0, "No lookup ever found its object.");
 	CHECK(churn.wrong.load() == 0);
 }
+
+#endif // THREADS_ENABLED
 
 } // namespace TestObject

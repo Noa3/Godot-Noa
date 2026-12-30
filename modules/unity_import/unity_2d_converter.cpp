@@ -1550,7 +1550,13 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 			continue;
 		}
 		if (ps.body && ps.owner_node) {
-			ps.shape->set_transform(_global_of(ps.body).affine_inverse() * _global_of(ps.owner_node) * ps.shape->get_transform());
+			const Transform2D body_global = _global_of(ps.body);
+			if (Math::is_zero_approx(body_global.determinant())) {
+				// A body scaled to zero cannot be inverted; the shape keeps its own transform (a zero-size body draws and collides with nothing anyway).
+				UnityImportReport::count("physics:a Rigidbody2D with a scale of zero keeps its child collider's own transform");
+			} else {
+				ps.shape->set_transform(body_global.affine_inverse() * _global_of(ps.owner_node) * ps.shape->get_transform());
+			}
 			ps.body->add_child(ps.shape, true);
 		} else {
 			memdelete(ps.shape);

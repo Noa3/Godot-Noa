@@ -34,6 +34,8 @@
 #include "../animators.h"
 
 #include "scene/animation/animation_blend_tree.h"
+#include "scene/animation/animation_node_state_machine.h"
+#include "scene/animation/animation_player.h"
 #include "scene/animation/animation_tree.h"
 #include "scene/main/window.h"
 #include "tests/test_macros.h"
@@ -96,6 +98,76 @@ TEST_CASE("[SceneTree][Animators] variables of an imported Animator") {
 	Animators::reset_trigger(tree, "jump");
 	CHECK_FALSE(Animators::get_bool(tree, "jump"));
 	CHECK(Animators::get_parameter_names(tree).has("speed"));
+
+	SceneTree::get_singleton()->get_root()->remove_child(go);
+	memdelete(go);
+}
+
+TEST_CASE("[SceneTree][Animators] a trigger stays set until the transition took it") {
+	Node *go = memnew(Node);
+	AnimationPlayer *player = memnew(AnimationPlayer);
+	player->set_name("Player");
+	AnimationTree *tree = memnew(AnimationTree);
+	tree->set_name("Tree");
+	go->add_child(player);
+	go->add_child(tree);
+	Ref<AnimationLibrary> lib;
+	lib.instantiate();
+	for (const char *n : { "idle", "shown" }) {
+		Ref<Animation> a;
+		a.instantiate();
+		a->set_length(0.1);
+		a->set_loop_mode(Animation::LOOP_LINEAR);
+		lib->add_animation(n, a);
+	}
+	player->add_animation_library("", lib);
+	Ref<AnimationNodeStateMachine> sm;
+	sm.instantiate();
+	Ref<AnimationNodeAnimation> idle;
+	idle.instantiate();
+	idle->set_animation("idle");
+	Ref<AnimationNodeAnimation> shown;
+	shown.instantiate();
+	shown->set_animation("shown");
+	sm->add_node("Start state", idle);
+	sm->add_node("Show", shown);
+	Ref<AnimationNodeStateMachineTransition> start;
+	start.instantiate();
+	start->set_advance_mode(AnimationNodeStateMachineTransition::ADVANCE_MODE_AUTO);
+	sm->add_transition("Start", "Start state", start);
+	Ref<AnimationNodeStateMachineTransition> take;
+	take.instantiate();
+	take->set_advance_mode(AnimationNodeStateMachineTransition::ADVANCE_MODE_AUTO);
+	take->set_advance_condition("show");
+	take->set_xfade_time(0.0);
+	sm->add_transition("Start state", "Show", take);
+	tree->set_animation_player(NodePath("../Player"));
+	tree->set_root_animation_node(sm);
+	SceneTree::get_singleton()->get_root()->add_child(go);
+	tree->set_active(true);
+	tree->advance(0.05);
+	tree->advance(0.05);
+	{
+		Ref<AnimationNodeStateMachinePlayback> first = tree->get("parameters/playback");
+		REQUIRE(first.is_valid());
+		CHECK(String(first->get_current_node()) == "Start state");
+	}
+
+	// Set while the tree has not moved on: several frames pass without the tree being advanced, then it runs.
+	Animators::set_trigger(tree, "show");
+	for (int i = 0; i < 8; i++) {
+		SceneTree::get_singleton()->emit_signal("process_frame");
+	}
+	CHECK(Animators::get_bool(tree, "show"));
+	tree->advance(0.05);
+	tree->advance(0.05);
+	Ref<AnimationNodeStateMachinePlayback> pb = tree->get("parameters/playback");
+	REQUIRE(pb.is_valid());
+	CHECK(String(pb->get_current_node()) == "Show");
+	// Taken: the next frame resets it.
+	SceneTree::get_singleton()->emit_signal("process_frame");
+	SceneTree::get_singleton()->emit_signal("process_frame");
+	CHECK_FALSE(Animators::get_bool(tree, "show"));
 
 	SceneTree::get_singleton()->get_root()->remove_child(go);
 	memdelete(go);

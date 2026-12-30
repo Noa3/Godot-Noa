@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "unity_shader_graph.h"
 #include "unity_physics_converter.h"
 #include "unity_yaml.h"
 
@@ -112,6 +113,7 @@ private:
 	void _add_navigation(const UnityYAML::Document &p_component, Node3D *&r_primary, const String &p_name);
 	void _resolve_pending_links();
 	HashMap<String, Ref<Material>> material_cache;
+	HashMap<String, UnityShaderGraph::Result> shader_graph_cache; // Shader Graph file -> its translation (one read per graph, not per material).
 	HashMap<String, Ref<Resource>> panel_settings_cache; // PanelSettings asset guid -> converted resource
 	void _add_ui_document(const Dictionary &p_data, const String &p_name, Node3D *&r_primary);
 	bool camera_made_current = false;

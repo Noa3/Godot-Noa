@@ -83,9 +83,23 @@ namespace UnityEngine
         public static Texture2D blackTexture { get { var t = new Texture2D(4, 4); var c = new Color[16]; for (int i = 0; i < 16; i++) c[i] = Color.black; t.SetPixels(c); t.Apply(); return t; } }
     }
 
-    // Off-screen target. It has a size, but this runtime does not draw into it: cameras keep drawing to the window.
+    // Off-screen target. A camera whose targetTexture is set draws into a SubViewport (see Camera.targetTexture); the pictures that show this
+    // texture (RawImage, materials) get that viewport's texture.
     public class RenderTexture : Texture
     {
+        internal Godot.SubViewport viewport;
+        internal readonly System.Collections.Generic.List<Godot.TextureRect> users = new System.Collections.Generic.List<Godot.TextureRect>();
+        internal void Attach(Godot.SubViewport vp)
+        {
+            viewport = vp;
+            native = null;
+            foreach (var u in users) if (Godot.GodotObject.IsInstanceValid(u)) u.Texture = vp.GetTexture();
+        }
+        internal void Show(Godot.TextureRect tr)
+        {
+            if (!users.Contains(tr)) users.Add(tr);
+            if (viewport != null && Godot.GodotObject.IsInstanceValid(viewport)) tr.Texture = viewport.GetTexture();
+        }
         int w, h;
         public RenderTexture(int width, int height, int depth) { w = width; h = height; this.depth = depth; }
         public RenderTexture(int width, int height, int depth, RenderTextureFormat format) : this(width, height, depth) { this.format = format; }

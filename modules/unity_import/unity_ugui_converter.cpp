@@ -660,7 +660,16 @@ Control *_make_raw_image(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 	if (d.get("m_Texture", Variant()).get_type() == Variant::DICTIONARY) {
 		const String guid = Dictionary(d["m_Texture"]).get("guid", "");
 		const String path = guid.is_empty() ? String() : UnityProject::get_path(guid);
-		if (!path.is_empty()) {
+		if (!path.is_empty() && path.get_extension().to_lower() == "rendertexture") {
+			// A Render Texture: the camera that fills it is a SubViewport in the scene; the link hands its image to this rectangle.
+			if (ClassDB::class_exists("UnityRenderTextureLink")) {
+				Node *link = Object::cast_to<Node>(ClassDB::instantiate("UnityRenderTextureLink"));
+				link->set("guid", guid);
+				link->set_name("RenderTextureLink");
+				tr->add_child(link, true);
+				UnityImportReport::count("converted:RawImage with a Render Texture -> TextureRect linked to the camera's SubViewport");
+			}
+		} else if (!path.is_empty()) {
 			tr->set_texture(ResourceLoader::load(path, "Texture2D"));
 		}
 	}

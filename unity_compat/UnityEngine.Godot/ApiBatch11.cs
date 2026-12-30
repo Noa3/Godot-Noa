@@ -173,7 +173,39 @@ namespace UnityEngine
     public partial class Animator
     {
         RuntimeAnimatorController controller;
-        public RuntimeAnimatorController runtimeAnimatorController { get => controller; set { controller = value; controllerSetByScript = true; } }
+        // An Animator whose controller was imported has one (scripts test it for null before they use the Animator: Pixel Crushers' UIPanel
+        // only sets its triggers when runtimeAnimatorController != null).
+        public RuntimeAnimatorController runtimeAnimatorController
+        {
+            get
+            {
+                if (controller == null && Tree != null)
+                {
+                    controller = new ImportedAnimatorController(this);
+                    if (UnityTrace.Animator) UnityTrace.Log($"[animator] runtimeAnimatorController of {UnityTrace.PathOf(this)} read: the imported controller (was null before)");
+                }
+                return controller;
+            }
+            set { controller = value; controllerSetByScript = true; }
+        }
+
+        sealed class ImportedAnimatorController : RuntimeAnimatorController
+        {
+            readonly Animator owner;
+            public ImportedAnimatorController(Animator a) { owner = a; }
+            public override AnimationClip[] animationClips
+            {
+                get
+                {
+                    var t = owner.Tree;
+                    var player = t != null ? t.GetNodeOrNull<Godot.AnimationPlayer>(t.AnimPlayer) : null;
+                    if (player == null) return new AnimationClip[0];
+                    var list = new List<AnimationClip>();
+                    foreach (string n in player.GetAnimationList()) list.Add(new AnimationClip { name = n });
+                    return list.ToArray();
+                }
+            }
+        }
     }
 
     public enum AnimatorUpdateMode { Normal, AnimatePhysics, UnscaledTime }

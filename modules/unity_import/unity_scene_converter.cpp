@@ -1261,6 +1261,7 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				}
 				const Variant target_texture = c->data.get("m_TargetTexture", Variant());
 				bool renders_to_texture = target_texture.get_type() == Variant::DICTIONARY && !_ref_guid(target_texture).is_empty();
+				cam_info["target_texture"] = target_texture.get_type() == Variant::DICTIONARY ? ("guid " + (_ref_guid(target_texture).is_empty() ? String("none") : _ref_guid(target_texture)) + ", file id " + itos(_ref_id(target_texture))) : String("not in the scene file");
 				bool overlay = false;
 				cam_info["file_id"] = (int64_t)c->file_id;
 				for (const UnityYAML::Document *other : p_components) {

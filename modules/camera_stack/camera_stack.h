@@ -61,6 +61,7 @@ private:
 		bool is_3d = false;
 		Ref<Environment> derived_environment;
 		ObjectID derived_from;
+		bool derived_base_lighting = true;
 		Vector<ObjectID> layers; // CanvasLayers handed to the overlay viewport.
 	};
 
@@ -94,7 +95,7 @@ private:
 	void _apply_base_mask();
 	void _restore_base_mask();
 	void _overlay_changed();
-	Ref<Environment> _derive_environment(const Ref<Environment> &p_base) const;
+	Ref<Environment> _derive_environment(const Ref<Environment> &p_base, bool p_base_lighting) const;
 
 protected:
 	void _notification(int p_what);

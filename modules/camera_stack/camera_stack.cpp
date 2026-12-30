@@ -277,7 +277,7 @@ bool CameraStack::_try_build_slot(int p_index) {
 	return true;
 }
 
-Ref<Environment> CameraStack::_derive_environment(const Ref<Environment> &p_base) const {
+Ref<Environment> CameraStack::_derive_environment(const Ref<Environment> &p_base, bool p_base_lighting) const {
 	// The overlay keeps the lighting, fog and tone mapping of the base view, but draws no background of its own and
 	// none of the screen effects: those belong to the base view and are not applied to the overlay.
 	if (p_base.is_null()) {
@@ -320,6 +320,11 @@ Ref<Environment> CameraStack::_derive_environment(const Ref<Environment> &p_base
 	// the environment of a camera, so a camera environment with BG_CANVAS copies whatever the target held (stale or uninitialised
 	// memory on real GPUs).
 	env->set_background(Environment::BG_CLEAR_COLOR);
+	if (!p_base_lighting) {
+		// Only the overlay's own lights: no sky for ambient light or reflections, so the sky is not set up for this view at all.
+		env->set_ambient_source(Environment::AMBIENT_SOURCE_DISABLED);
+		env->set_reflection_source(Environment::REFLECTION_SOURCE_DISABLED);
+	}
 	env->set_glow_enabled(false);
 	env->set_adjustment_enabled(false);
 	env->set_ssr_enabled(false);
@@ -446,8 +451,9 @@ void CameraStack::_sync_slot(int p_index, Viewport *p_base, const Vector2i &p_pi
 			}
 			if (env.is_null()) {
 				ObjectID from = base_env.is_valid() ? base_env->get_instance_id() : ObjectID();
-				if (slot.derived_from != from || (slot.derived_environment.is_valid() && Engine::get_singleton()->get_frames_drawn() % ENV_REFRESH_FRAMES == 0)) {
-					slot.derived_environment = _derive_environment(base_env);
+				if (slot.derived_from != from || slot.derived_base_lighting != ov->is_using_base_lighting() || (slot.derived_environment.is_valid() && Engine::get_singleton()->get_frames_drawn() % ENV_REFRESH_FRAMES == 0)) {
+					slot.derived_environment = _derive_environment(base_env, ov->is_using_base_lighting());
+					slot.derived_base_lighting = ov->is_using_base_lighting();
 					slot.derived_from = from;
 				}
 				env = slot.derived_environment;

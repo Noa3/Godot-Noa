@@ -174,6 +174,26 @@ func test_2d() -> void:
 	check("mask back to all: base cull mask restored", host.canvas_cull_mask == 0xFFFFFFFF, str(host.canvas_cull_mask))
 	check_px("cleared: base shows both layers again", 160, 90, BLUE)
 
+	# Size follows the base viewport, and the base viewport's stretch (2D size override) applies to the overlay too.
+	stack.base_canvas_cull_mask = 1
+	var ov_size := stack.add_overlay(stack.get_path_to(over))
+	ov_size.canvas_cull_mask = 2
+	over.zoom = Vector2(0.5, 0.5)
+	await frames()
+	host.size = Vector2i(400, 200)
+	await frames()
+	check("overlay follows the base viewport size", stack.get_overlay_viewport(0).size == Vector2i(400, 200), str(stack.get_overlay_viewport(0).size))
+	host.size = SIZE
+	host.size_2d_override = Vector2i(160, 90)
+	host.size_2d_override_stretch = true
+	await frames()
+	check_px("stretched base: overlay blue (half zoom, 100 px on screen) at +40 px", 160 + 40, 90, BLUE)
+	check_px("stretched base: overlay ends at +50 px, red beyond it at +60 px", 160 + 60, 90, RED)
+	host.size_2d_override = Vector2i()
+	host.size_2d_override_stretch = false
+	stack.clear_overlays()
+	await frames()
+
 	# What a parent outside the mask does to its children (Godot hides them, Unity does not).
 	var parent := Node2D.new()
 	parent.visibility_layer = 1

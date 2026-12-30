@@ -953,6 +953,9 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 		p_ctx.host->warn("Rule tiles on a Tilemap: the sprites chosen at save time were converted, so the map looks as in Unity; the rules are not attached, so cells changed at runtime are not re-resolved.");
 	}
 	UnityImportReport::count("tilemap:tiles", placed);
+	if (!tiles.is_empty() && placed == 0) {
+		UnityImportReport::count("warning:Tilemap with " + itos(tiles.size()) + " listed tiles became a tilemap without tiles");
+	}
 	return layer_node;
 }
 

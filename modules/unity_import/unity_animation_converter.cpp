@@ -463,6 +463,16 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 	const real_t stop = UnityYAML::to_float(settings.get("m_StopTime", 0.0));
 	b.anim->set_length(MAX(stop, b.max_time) > 0 ? MAX(stop, b.max_time) : 0.1);
 	b.anim->set_loop_mode(UnityYAML::to_int(settings.get("m_LoopTime", 0)) != 0 ? Animation::LOOP_LINEAR : Animation::LOOP_NONE);
+	{
+		// A clip that has curves in Unity but no track here: the keys the converter reads did not match the file.
+		int listed = 0;
+		for (const char *key : { "m_PositionCurves", "m_RotationCurves", "m_ScaleCurves", "m_EulerCurves", "m_FloatCurves", "m_PPtrCurves" }) {
+			listed += Array(d.get(key, Array())).size();
+		}
+		if (listed > 0 && b.anim->get_track_count() == 0) {
+			UnityImportReport::count("warning:animation clip with " + itos(listed) + " curves became a clip without tracks");
+		}
+	}
 	if (b.skipped > 0 && p_host) {
 		p_host->warn(vformat("Animation clip %s: %d curve(s) could not be converted.", UnityImportReport::mark(p_path.get_file()), b.skipped));
 	}
@@ -999,9 +1009,9 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 				mix = bl;
 			}
 			// Avatar mask: transform elements become the filter of the blend node.
-			const UnityYAML::Document *mask = b.doc_of(layer.get("m_AvatarMask", Variant()));
+			const UnityYAML::Document *mask = b.doc_of(layer.get("m_Mask", layer.get("m_AvatarMask", Variant())));
 			if (!mask) {
-				Variant ref = layer.get("m_AvatarMask", Variant());
+				Variant ref = layer.get("m_Mask", layer.get("m_AvatarMask", Variant()));
 				if (ref.get_type() == Variant::DICTIONARY && !String(Dictionary(ref).get("guid", "")).is_empty()) {
 					const String mask_path = Unity2DConverter::path_for_guid(Dictionary(ref).get("guid", ""));
 					Vector<UnityYAML::Document> mask_docs;

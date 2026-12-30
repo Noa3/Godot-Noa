@@ -1,0 +1,173 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+
+namespace UnityEngine
+{
+    // GODOTN_UNITY_PROBE=ui,tags,cameras prints what the converted scene looks like at run time (at 1, 3, 6 and 12 seconds),
+    // for finding out why an object is shown or missing. Off unless the variable is set.
+    static class UnityProbe
+    {
+        static readonly string setting = Godot.OS.GetEnvironment("GODOTN_UNITY_PROBE") ?? "";
+        static readonly float[] times = { 1f, 3f, 6f, 12f };
+        static int next;
+
+        internal static void Tick()
+        {
+            if (setting.Length == 0 || next >= times.Length || Time.realtimeSinceStartup < times[next]) return;
+            next++;
+            var tree = (Godot.SceneTree)Godot.Engine.GetMainLoop();
+            if (tree?.CurrentScene == null) return;
+            var sb = new StringBuilder();
+            sb.AppendLine($"[unity probe t={Time.realtimeSinceStartup:0.0}s]");
+            if (setting.Contains("ui")) Ui(tree.CurrentScene, sb);
+            if (setting.Contains("big")) { BigControls(tree, sb); BigCanvasItems(tree, sb); }
+            foreach (var part in setting.Split(','))
+            {
+                if (part.StartsWith("find=")) Find(tree.Root, part.Substring(5), sb);
+                else if (part.StartsWith("static=")) StaticValue(part.Substring(7), sb);
+            }
+            if (setting.Contains("tags")) Tags(tree.CurrentScene, sb);
+            if (setting.Contains("cameras")) Cameras(tree.CurrentScene, sb);
+            Godot.GD.Print(sb.ToString());
+        }
+
+        static IEnumerable<Godot.Node> All(Godot.Node n)
+        {
+            yield return n;
+            foreach (var c in n.GetChildren()) foreach (var d in All(c)) yield return d;
+        }
+
+        static string Chain(Godot.Node n)
+        {
+            var sb = new StringBuilder();
+            for (var a = n.GetParent(); a != null; a = a.GetParent())
+            {
+                bool vis = a is Godot.CanvasItem ci ? ci.Visible : a is Godot.Node3D n3 ? n3.Visible : a is Godot.CanvasLayer cl ? cl.Visible : true;
+                string self = a.HasMeta("unity_self_active") ? (a.GetMeta("unity_self_active").AsBool() ? "+" : "-") : "";
+                if (!vis || self == "-") sb.Append($" {a.Name}(visible={vis},self={self})");
+            }
+            return sb.Length == 0 ? "all ancestors shown" : "hidden by:" + sb;
+        }
+
+        static void Ui(Godot.Node root, StringBuilder sb)
+        {
+            foreach (var n in All(root))
+            {
+                if (n.GetClass() != "UIDocument") continue;
+                var doc = (Godot.CanvasItem)n;
+                Godot.Node r = null;
+                foreach (var c in n.GetChildren()) if (c is Godot.Control) { r = c; break; }
+                string inline = r != null && r.HasMeta("_uitk_inline") ? (string)r.GetMeta("_uitk_inline") : "(none)";
+                var vta = n.Get("visual_tree_asset").AsGodotObject();
+                sb.AppendLine($"ui {n.GetPath()}: uxml={(vta == null ? "NONE" : (vta as Godot.Resource)?.ResourcePath)}, document visible={doc.Visible} inTree={doc.IsVisibleInTree()}, root={(r == null ? "NOT BUILT" : $"visible={((Godot.Control)r).Visible} children={r.GetChildCount()}")}, root inline='{inline}', {Chain(n)}");
+            }
+        }
+
+        // Visible controls that cover a large part of the screen: finds rectangles and popups that should be hidden.
+        static void BigControls(Godot.SceneTree tree, StringBuilder sb)
+        {
+            var screen = tree.Root.GetVisibleRect().Size;
+            var foundC = new List<(float area, string line)>();
+            foreach (var n in All(tree.Root))
+            {
+                if (!(n is Godot.Control c) || !c.IsVisibleInTree() || n.GetClass() == "UIDocument") continue;
+                if (c.Size.X < screen.X * 0.4f || c.Size.Y < screen.Y * 0.25f) continue;
+                string color = c is Godot.ColorRect cr ? cr.Color.ToHtml() : c is Godot.TextureRect ? "texture" : c is Godot.Panel ? "panel" : "";
+                foundC.Add((c.Size.X * c.Size.Y, $"big {n.GetPath()} ({n.GetClass()}) size={c.Size} modulate.a={c.Modulate.A:0.##} {color} {(n.HasMeta("unity_ui") ? "uGUI" : "")}"));
+            }
+            foundC.Sort((a, b) => b.area.CompareTo(a.area));
+            foreach (var f in foundC.Take(40)) sb.AppendLine(f.line);
+            if (foundC.Count > 40) sb.AppendLine($"big: {foundC.Count - 40} smaller ones not listed");
+        }
+
+        // Visible canvas items that are no Control (sprites, polygons, tile layers...) and cover a large part of the screen.
+        static void BigCanvasItems(Godot.SceneTree tree, StringBuilder sb)
+        {
+            var screen = tree.Root.GetVisibleRect().Size;
+            var canvas = tree.Root.GetCanvasTransform();
+            var found = new List<(float area, string line)>();
+            foreach (var n in All(tree.Root))
+            {
+                if (!(n is Godot.CanvasItem ci) || n is Godot.Control || !ci.IsVisibleInTree()) continue;
+                Godot.Rect2? rect = null;
+                if (n is Godot.Sprite2D sp && sp.Texture != null) { var ts = sp.Texture.GetSize() * sp.GlobalScale.Abs(); rect = new Godot.Rect2(sp.GlobalPosition - (sp.Centered ? ts / 2f : Godot.Vector2.Zero), ts); }
+                else if (n is Godot.Polygon2D pg && pg.Polygon.Length > 2) { var xf = pg.GlobalTransform; Godot.Rect2 r = new Godot.Rect2(xf * pg.Polygon[0], Godot.Vector2.Zero); foreach (var pt in pg.Polygon) r = r.Expand(xf * pt); rect = r; }
+                else if (n is Godot.TextureRect) continue;
+                if (rect == null) continue;
+                var on = canvas * rect.Value.Size; // Size in screen pixels.
+                if (Math.Abs(on.X) < screen.X * 0.4f || Math.Abs(on.Y) < screen.Y * 0.25f) continue;
+                found.Add((Math.Abs(on.X * on.Y), $"bigitem {n.GetPath()} ({n.GetClass()}) rect={rect} modulate={ci.Modulate.ToHtml()} z={ci.ZIndex} sorting={ci.Get("sorting_layer")}/{ci.Get("order_in_layer")}"));
+            }
+            found.Sort((a, b) => b.area.CompareTo(a.area));
+            foreach (var f in found.Take(40)) sb.AppendLine(f.line);
+            if (found.Count > 40) sb.AppendLine($"bigitem: {found.Count - 40} smaller ones not listed");
+        }
+
+        // static=Type.member: the value of a static field or property of a script type (a singleton's instance), with its node path.
+        static void StaticValue(string spec, StringBuilder sb)
+        {
+            int dot = spec.LastIndexOf('.');
+            if (dot <= 0) { sb.AppendLine($"static: '{spec}' is not Type.member"); return; }
+            string typeName = spec.Substring(0, dot), member = spec.Substring(dot + 1);
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                System.Type[] types;
+                try { types = asm.GetTypes(); } catch (System.Reflection.ReflectionTypeLoadException e) { types = Array.FindAll(e.Types, t => t != null); }
+                foreach (var t in types)
+                {
+                    if (t.Name != typeName) continue;
+                    const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.FlattenHierarchy;
+                    object v;
+                    try { v = t.GetField(member, flags)?.GetValue(null) ?? t.GetProperty(member, flags)?.GetValue(null); }
+                    catch (Exception e) { sb.AppendLine($"static {spec}: {e.GetType().Name}"); return; }
+                    if (v is Object o) sb.AppendLine($"static {spec} = {o.GetType().Name} at {UnityTrace.PathOf(o)} (null by Unity's ==: {o == null})");
+                    else sb.AppendLine($"static {spec} = {(v == null ? "null" : v.ToString())}");
+                    return;
+                }
+            }
+            sb.AppendLine($"static: no type named {typeName}");
+        }
+
+        static void Find(Godot.Node root, string part, StringBuilder sb)
+        {
+            int shown = 0;
+            foreach (var n in All(root))
+            {
+                if (n.Name.ToString().IndexOf(part, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                string vis = n is Godot.CanvasItem ci ? $"visible={ci.Visible} inTree={ci.IsVisibleInTree()}" : n is Godot.Node3D n3 ? $"visible={n3.Visible}" : "";
+                sb.AppendLine($"find {n.GetPath()} ({n.GetClass()}) {vis} {Chain(n)}");
+                if (++shown >= 30) { sb.AppendLine("find: more than 30, list cut"); break; }
+            }
+            if (shown == 0) sb.AppendLine($"find: no node has \"{part}\" in its name");
+        }
+
+        static void Tags(Godot.Node root, StringBuilder sb)
+        {
+            var tags = new SortedDictionary<string, int[]>();
+            foreach (var n in All(root))
+            {
+                if (!n.HasMeta("unity_tag")) continue;
+                string t = (string)n.GetMeta("unity_tag");
+                if (!tags.TryGetValue(t, out var c)) tags[t] = c = new int[2];
+                c[0]++;
+                if (n.IsInGroup(t)) c[1]++;
+            }
+            foreach (var kv in tags) sb.AppendLine($"tag {kv.Key}: {kv.Value[0]} nodes, {kv.Value[1]} in the group of the same name");
+            if (tags.Count == 0) sb.AppendLine("tag: no node has a unity_tag");
+        }
+
+        static void Cameras(Godot.Node root, StringBuilder sb)
+        {
+            foreach (var b in UnityRuntime.AllBehaviours())
+                if (b is global::Cinemachine.CinemachineVirtualCameraBase v)
+                    sb.AppendLine($"cinemachine {v.gameObject.Node.GetPath()} ({v.GetType().Name}): live={v.IsLive} priority={v.Priority} follow={(v.Follow == null ? "none" : v.Follow.gameObject.Node.GetPath().ToString() + " at " + v.Follow.position)}");
+            foreach (var n in All(root))
+            {
+                if (n is Godot.Camera3D c3) sb.AppendLine($"camera3d {n.GetPath()}: current={c3.Current} at {c3.GlobalPosition}, {Chain(n)}");
+                else if (n is Godot.Camera2D c2) sb.AppendLine($"camera2d {n.GetPath()}: enabled={c2.Enabled} at {c2.GlobalPosition}, {Chain(n)}");
+            }
+        }
+    }
+}

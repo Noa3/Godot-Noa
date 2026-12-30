@@ -43,6 +43,8 @@
 class UnityUIConverter {
 public:
 	// The built-in UIDocument script has no project file, so the component is recognised by its fields.
+	static String source_key(const Dictionary &p_data);
+	static String panel_key(const Dictionary &p_data);
 	static bool is_ui_document(const Dictionary &p_data);
 	static bool is_panel_settings(const Dictionary &p_data);
 	// True when the classes needed to represent the result exist in this build.

@@ -385,6 +385,7 @@ Control *_make_image(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 		np->set_patch_margin(SIDE_RIGHT, sprite.info.border.z);
 		np->set_patch_margin(SIDE_TOP, sprite.info.border.w);
 		np->set_draw_center(UnityYAML::to_int(d.get("m_FillCenter", 1), 1) != 0);
+		np->set_shrink_to_fit(true); // The rect of the RectTransform decides the size, also when it is 0.
 		np->set_self_modulate(color);
 		if (sprite.info.point_filter) {
 			np->set_texture_filter(CanvasItem::TEXTURE_FILTER_NEAREST);
@@ -695,6 +696,14 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 		c->set_meta("unity_ui", ui);
 	}
 	c->set_visible(p_src->is_visible() && p_src->get_process_mode() != Node::PROCESS_MODE_DISABLED);
+	if (p_depth > 0) {
+		// A Canvas on a child object (override sorting) that is switched off hides everything below it.
+		const UnityYAML::Document *child_canvas = _find(docs, UnityUGUIConverter::CANVAS);
+		if (child_canvas && UnityYAML::to_int(child_canvas->data.get("m_Enabled", 1), 1) == 0) {
+			c->set_visible(false);
+			UnityImportReport::count("component:Canvas disabled in Unity (kept hidden, Canvas.enabled shows it)");
+		}
+	}
 	c->set_process_mode(p_src->get_process_mode());
 	for (const char *key : { "unity_components", "unity_tag", "unity_layer", "unity_builtin_components", "_unity_2d" }) {
 		if (p_src->has_meta(key)) {
@@ -703,6 +712,15 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 	}
 	c->set_meta("unity_go", true);
 
+	// Nodes that are no 3D objects (the UIDocument of a UI Toolkit component on this object) move over to the control.
+	for (int i = p_src->get_child_count() - 1; i >= 0; i--) {
+		Node *other = p_src->get_child(i);
+		if (!Object::cast_to<Node3D>(other)) {
+			const_cast<Node3D *>(p_src)->remove_child(other);
+			c->add_child(other, true);
+			c->move_child(other, 0);
+		}
+	}
 	for (int i = 0; i < p_src->get_child_count(); i++) {
 		const Node3D *child = Object::cast_to<Node3D>(p_src->get_child(i));
 		if (!child) {
@@ -925,7 +943,10 @@ Node *UnityUGUIConverter::convert(Node *p_root, UnityPhysicsConverter::Host *p_h
 				}
 			}
 			layer->set_process_mode(ui->get_process_mode());
-			layer->set_visible(ui->is_visible());
+			layer->set_visible(ui->is_visible() && UnityYAML::to_int(canvas->data.get("m_Enabled", 1), 1) != 0);
+			if (UnityYAML::to_int(canvas->data.get("m_Enabled", 1), 1) == 0) {
+				UnityImportReport::count("component:Canvas disabled in Unity (kept hidden, Canvas.enabled shows it)");
+			}
 			if (const UnityYAML::Document *scaler = _find(docs, CANVAS_SCALER)) {
 				Dictionary s;
 				s["mode"] = UnityYAML::to_int(scaler->data.get("m_UiScaleMode", 0));

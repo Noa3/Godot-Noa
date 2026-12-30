@@ -39,9 +39,13 @@
 #include "scene/gui/button.h"
 #include "scene/gui/color_rect.h"
 #include "scene/gui/label.h"
+#include "scene/gui/nine_patch_rect.h"
 #include "scene/gui/option_button.h"
 #include "scene/main/canvas_layer.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "scene/resources/camera_attributes.h"
+#include "scene/resources/image_texture.h"
 #include "tests/test_macros.h"
 
 namespace TestUnityUGUI {
@@ -107,7 +111,18 @@ TEST_CASE("[SceneTree][UnityUGUI] A Canvas becomes a CanvasLayer with anchored C
 	// The scripts on the same object stay scripts; the Image and Button components are not listed as scripts.
 	Array scripts = play->get_meta("unity_components");
 	CHECK(scripts.size() == 2);
+	CHECK(layer->is_visible());
 	memdelete(root);
+
+	// A Canvas component that is switched off keeps its layer hidden (Canvas.enabled shows it).
+	const String off_text = FileAccess::get_file_as_string("user://unity_ui_test/Menu.unity").replace("m_RenderMode: 0\n  m_SortingOrder: 3\n", "m_Enabled: 0\n  m_RenderMode: 0\n  m_SortingOrder: 3\n");
+	TestUnity2D::write_text("user://unity_ui_test/MenuOff.unity", off_text);
+	Node *off_root = UnitySceneConverter::convert_file("user://unity_ui_test/MenuOff.unity", warnings);
+	REQUIRE(off_root != nullptr);
+	CanvasLayer *off_layer = Object::cast_to<CanvasLayer>(off_root->get_node_or_null(NodePath("Canvas")));
+	REQUIRE(off_layer != nullptr);
+	CHECK_FALSE(off_layer->is_visible());
+	memdelete(off_root);
 	UnityProject::test_paths.clear();
 }
 
@@ -275,7 +290,7 @@ TEST_CASE("[SceneTree][UnityUGUI] Scripts of Unity's own packages are named, not
 	UnityImportReport::end_file();
 	REQUIRE(root != nullptr);
 	const String md = UnityImportReport::build_markdown(true);
-	CHECK(md.contains("package script com.unity.cinemachine CinemachineBrain (not converted)"));
+	CHECK(md.contains("package script CinemachineBrain (attached as a class of the compatibility layer)"));
 	CHECK(md.contains("package script com.unity.render-pipelines.universal UniversalAdditionalLightData"));
 	// PlayerInput has a class of the same name in the compatibility layer: it is attached with its serialized fields.
 	CHECK(md.contains("package script PlayerInput (attached as a class of the compatibility layer)"));
@@ -362,6 +377,29 @@ TEST_CASE("[SceneTree][UnityUGUI] A global Volume applies bloom, tone mapper and
 	memdelete(root);
 	UnityProject::test_paths.clear();
 	UnityImportReport::reset_for_tests();
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] A sliced image of size 0 stays 0 (no minimum size from the borders)") {
+	Ref<Image> img = Image::create_empty(16, 16, false, Image::FORMAT_RGBA8);
+	Ref<ImageTexture> tex = ImageTexture::create_from_image(img);
+	NinePatchRect *np = memnew(NinePatchRect);
+	np->set_texture(tex);
+	np->set_patch_margin(SIDE_LEFT, 6);
+	np->set_patch_margin(SIDE_RIGHT, 6);
+	np->set_patch_margin(SIDE_TOP, 6);
+	np->set_patch_margin(SIDE_BOTTOM, 6);
+	CHECK(np->get_combined_minimum_size() == Size2(12, 12));
+	np->set_shrink_to_fit(true);
+	CHECK(np->get_minimum_size() == Size2());
+	Control *parent = memnew(Control);
+	SceneTree::get_singleton()->get_root()->add_child(parent);
+	parent->add_child(np);
+	np->set_anchors_and_offsets_preset(Control::PRESET_TOP_LEFT);
+	np->set_size(Size2(0, 130));
+	CHECK(np->get_size() == Size2(0, 130));
+	np->set_size(Size2(600, 130));
+	CHECK(np->get_size() == Size2(600, 130));
+	memdelete(parent);
 }
 
 } // namespace TestUnityUGUI

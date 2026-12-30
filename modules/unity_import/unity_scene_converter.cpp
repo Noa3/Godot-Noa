@@ -48,10 +48,13 @@
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
+#include "scene/2d/physics/collision_object_2d.h"
 #include "scene/3d/audio_stream_player_3d.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/light_3d.h"
 #include "scene/3d/mesh_instance_3d.h"
+#include "scene/3d/physics/collision_object_3d.h"
+#include "scene/3d/physics/collision_shape_3d.h"
 #include "scene/3d/physics/rigid_body_3d.h"
 #include "scene/3d/physics/static_body_3d.h"
 #include "scene/3d/skeleton_3d.h"
@@ -905,6 +908,7 @@ Node3D *UnitySceneConverter::_build_game_object(const UnityYAML::Document &p_go)
 		const String tag = p_go.data["m_TagString"];
 		if (tag != "Untagged") {
 			primary->set_meta("unity_tag", tag);
+			primary->add_to_group(tag, true); // Also a Godot group, so the tag can be looked up either way.
 		}
 	}
 	if (p_go.data.has("m_Layer")) {
@@ -1192,6 +1196,19 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 			_add_ui_document(c->data, p_name, r_primary);
 			continue; // Converted to a UIDocument node.
 		}
+		if (c->class_id == CLASS_UI_DOCUMENT) {
+			// A document of the UI Toolkit that does not carry the fields of a UIDocument (Unity 6.3's PanelRenderer keeps its own): name them.
+			String keys;
+			int shown = 0;
+			for (const Variant &k : c->data.get_key_list()) {
+				if (shown++ < 12) {
+					keys += (shown > 1 ? ", " : "") + String(k);
+				}
+			}
+			UnityImportReport::count("component:UI Toolkit document without UXML or panel settings fields (not converted): fields " + keys);
+			_warn("A UI Toolkit component on '" + p_name + "' has no UXML or PanelSettings field that was recognised (fields: " + keys + "); it was skipped.", false);
+			continue;
+		}
 		if (UnityUGUIConverter::kind_of(*c) != UnityUGUIConverter::NONE) {
 			if (!r_primary) {
 				r_primary = memnew(Node3D);
@@ -1249,8 +1266,8 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 					vcam["near"] = UnityYAML::to_float(lens.get("NearClipPlane", 0.3), 0.3);
 					vcam["far"] = UnityYAML::to_float(lens.get("FarClipPlane", 1000.0), 1000.0);
 					r_primary->set_meta("unity_vcam", vcam);
-					UnityImportReport::count("script:package script " + String(known->package) + " " + known_name + " (live camera sets the scene camera; blends, damping and noise are not converted)");
-					continue;
+					UnityImportReport::count("script:package script " + String(known->package) + " " + known_name + " (live camera sets the scene camera and follows its target; blends, damping and noise are not converted)");
+					// Also attached as a class of the compatibility layer (below): its follow target and priority are read at run time.
 				}
 				if (known_name == "Volume") {
 					// Global volumes are applied to the scene's environment at the end (see _apply_volumes).
@@ -1268,7 +1285,7 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 					UnityImportReport::count("script:package script Volume (global volumes are applied to the environment)");
 					continue;
 				}
-				if (known_name != "PlayerInput" && known_name != "OnScreenStick" && known_name != "OnScreenButton") {
+				if (known_name != "PlayerInput" && known_name != "OnScreenStick" && known_name != "OnScreenButton" && known_name != "CinemachineCamera" && known_name != "CinemachineVirtualCamera" && known_name != "CinemachineBrain" && known_name != "CinemachineConfiner2D") {
 					UnityImportReport::count(String("script:package script ") + known->package + " " + known->name + " (not converted)");
 					continue;
 				}
@@ -1375,13 +1392,13 @@ void UnitySceneConverter::_add_ui_document(const Dictionary &p_data, const Strin
 		return;
 	}
 	Vector<String> doc_warnings;
-	const String uxml_guid = _ref_guid(p_data.get("sourceAsset", Variant()));
+	const String uxml_guid = _ref_guid(p_data.get(UnityUIConverter::source_key(p_data), Variant()));
 	const String uxml_path = UnityProject::get_path(uxml_guid);
 	if (!uxml_guid.is_empty() && uxml_path.is_empty()) {
 		_warn("The UXML file (GUID " + uxml_guid + ") of the UIDocument on '" + p_name + "' was not found in the project.");
 	}
 	Ref<Resource> panel;
-	const String panel_guid = _ref_guid(p_data.get("m_PanelSettings", Variant()));
+	const String panel_guid = _ref_guid(p_data.get(UnityUIConverter::panel_key(p_data), Variant()));
 	if (!panel_guid.is_empty()) {
 		if (panel_settings_cache.has(panel_guid)) {
 			panel = panel_settings_cache[panel_guid];
@@ -1855,6 +1872,7 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 		return *existing;
 	}
 	if (instances_in_progress.has(p_instance_id)) {
+		UnityImportReport::count("warning:prefab instance not created (it contains itself) in " + path.get_file());
 		return nullptr;
 	}
 	const UnityYAML::Document *inst = _doc(p_instance_id);
@@ -1872,6 +1890,7 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 	const String source_path = UnityProject::get_path(_ref_guid(source_ref));
 	if (source_path.is_empty()) {
 		_warn("Prefab with GUID " + _ref_guid(source_ref) + " was not found in the project.");
+		UnityImportReport::count("warning:prefab instance not created (prefab file not found) in " + path.get_file());
 		instances_in_progress.erase(p_instance_id);
 		return nullptr;
 	}
@@ -1903,6 +1922,7 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 	instances[p_instance_id] = conv;
 	Node3D *root3d = Object::cast_to<Node3D>(converted);
 	if (!root3d) {
+		UnityImportReport::count("warning:prefab instance not created (" + String(converted ? "its root is not a 3D node" : "the prefab could not be converted") + "): " + source_path.get_file());
 		if (converted) {
 			memdelete(converted);
 		}
@@ -1915,6 +1935,8 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 	Node3D *parent = _resolve_transform(_ref_id(mod.get("m_TransformParent", Variant())));
 	if (parent) {
 		parent->add_child(root3d, true);
+	} else if (_ref_id(mod.get("m_TransformParent", Variant())) != 0) {
+		UnityImportReport::count("warning:prefab instance not attached (its parent object was not found): " + source_path.get_file() + " in " + path.get_file());
 	}
 	instances_in_progress.erase(p_instance_id);
 	return root3d;
@@ -2257,7 +2279,10 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 							list_sizes[itos(target) + ":" + prop.left(prop.length() - 11)] = (int)UnityYAML::to_int(value, 0);
 						} else if (prop.substr(arr_at).begins_with(".Array.data[") && list_sizes.has(list_path)) {
 							const int idx = prop.substr(arr_at + 12).to_int();
-							if (idx >= list_sizes[list_path]) {
+							// A tilemap list saved with size 0 and entries after it (every override of a prefab whose tilemaps start empty) still
+							// holds those entries in Unity: the tiles exist only there. The size is ignored when it is 0.
+							const bool zero_tile_list = list_sizes[list_path] == 0 && prop.begins_with("m_Tile");
+							if (idx >= list_sizes[list_path] && !zero_tile_list) {
 								skip("entry beyond the size of its list", prop);
 								leftover = true;
 								break;
@@ -2284,6 +2309,24 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 				}
 				if (leftover) {
 					continue;
+				}
+			}
+			if (cn && prop == "m_Enabled") {
+				// A 3D collider switched on or off by the instance: its shape (the only shape of the object) follows.
+				const UnityYAML::Document *cdoc = src->_doc(target);
+				if (cdoc && cdoc->type_name.ends_with("Collider")) {
+					CollisionShape3D *only = nullptr;
+					int shapes = 0;
+					for (int k = 0; k < (*cn)->get_child_count(); k++) {
+						if (CollisionShape3D *cs = Object::cast_to<CollisionShape3D>((*cn)->get_child(k))) {
+							only = cs;
+							shapes++;
+						}
+					}
+					if (only && shapes == 1) {
+						only->set_disabled(UnityYAML::to_int(value, 1) == 0);
+						continue;
+					}
 				}
 			}
 			if (cn && prop.begins_with("m_Materials.Array.data[") && prop.ends_with("]")) {
@@ -2341,6 +2384,44 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 		}
 		if (prop == "m_Name") {
 			node->set_name(String(value));
+		} else if (prop == "m_TagString") {
+			if (String(value) == "Untagged" || String(value).is_empty()) {
+				node->remove_meta("unity_tag");
+			} else {
+				node->set_meta("unity_tag", String(value));
+				node->add_to_group(String(value), true);
+			}
+		} else if (prop == "m_Layer") {
+			const int layer = UnityYAML::to_int(value);
+			node->set_meta("unity_layer", layer);
+			if (node->has_meta("_unity_layer")) {
+				node->set_meta("_unity_layer", layer); // Not converted to 2D bodies yet: they are made with this layer.
+			}
+			// The bodies and areas of this object follow the new layer (and the collision matrix row of it).
+			Vector<Node *> bodies;
+			bodies.push_back(node);
+			for (int i = 0; i < node->get_child_count(); i++) {
+				if (!node->get_child(i)->has_meta("unity_go")) {
+					bodies.push_back(node->get_child(i));
+				}
+			}
+			for (Node *b : bodies) {
+				if (CollisionObject3D *co = Object::cast_to<CollisionObject3D>(b)) {
+					if (co->get_collision_layer() != 0) {
+						co->set_collision_layer(UnityPhysicsConverter::layer_bit(layer));
+					}
+					if (co->get_collision_mask() != 0) {
+						co->set_collision_mask(UnityPhysicsConverter::collision_mask(layer, false));
+					}
+				} else if (CollisionObject2D *co2 = Object::cast_to<CollisionObject2D>(b)) {
+					if (co2->get_collision_layer() != 0) {
+						co2->set_collision_layer(UnityPhysicsConverter::layer_bit(layer));
+					}
+					if (co2->get_collision_mask() != 0) {
+						co2->set_collision_mask(UnityPhysicsConverter::collision_mask(layer, true));
+					}
+				}
+			}
 		} else if (prop == "m_IsActive") {
 			const bool active = UnityYAML::to_int(value, 1) != 0;
 			node->set_visible(active);
@@ -2453,6 +2534,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 	warnings = p_warnings;
 	depth = p_depth;
 	is_scene = p_path.get_extension().to_lower() == "unity";
+	UnityPhysicsConverter::load_layer_matrices(p_path, p_depth == 0);
 
 	if (depth > MAX_PREFAB_DEPTH) {
 		_warn("Prefab nesting is too deep (possible cycle) at " + p_path);
@@ -2505,6 +2587,16 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 		String type;
 		int64_t comp_id = 0;
 		if (!_find_object(go_id, target, type, comp_id) || !target) {
+			String prefab_name = "?";
+			String reason = "its object was not found in the instance";
+			const int64_t inst_id = _ref_id(placeholder->data.get("m_PrefabInstance", Variant()));
+			if (const UnityYAML::Document *inst_doc = inst_id != 0 ? _doc(inst_id) : nullptr) {
+				prefab_name = UnityProject::get_path(_ref_guid(inst_doc->data.get("m_SourcePrefab", Variant()))).get_file();
+				if (!instance_roots.has(inst_id)) {
+					reason = "the prefab instance was not created";
+				}
+			}
+			UnityImportReport::count("warning:added component not built (" + reason + "): " + (d.type_name.is_empty() ? "class " + itos(d.class_id) : d.type_name) + " on an instance of " + prefab_name + " in " + path.get_file());
 			UnityImportReport::count("prefab instance:added component on an object that was not converted");
 			continue;
 		}

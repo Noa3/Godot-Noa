@@ -132,6 +132,7 @@ namespace UnityEngine
                     case WaitUntil w: ready = !endOfFrame && !fixedStep && w.pred(); break;
                     case WaitWhile w: ready = !endOfFrame && !fixedStep && !w.pred(); break;
                     case Coroutine inner: ready = inner.finished; break;
+                    case AsyncOperation op: ready = !endOfFrame && !fixedStep && op.isDone; break;
                     default: ready = !endOfFrame && !fixedStep; break;
                 }
                 if (ready) Step(c);

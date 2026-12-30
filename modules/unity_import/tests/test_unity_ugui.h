@@ -39,9 +39,13 @@
 #include "scene/gui/button.h"
 #include "scene/gui/color_rect.h"
 #include "scene/gui/label.h"
+#include "scene/gui/nine_patch_rect.h"
 #include "scene/gui/option_button.h"
 #include "scene/main/canvas_layer.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "scene/resources/camera_attributes.h"
+#include "scene/resources/image_texture.h"
 #include "tests/test_macros.h"
 
 namespace TestUnityUGUI {
@@ -373,6 +377,29 @@ TEST_CASE("[SceneTree][UnityUGUI] A global Volume applies bloom, tone mapper and
 	memdelete(root);
 	UnityProject::test_paths.clear();
 	UnityImportReport::reset_for_tests();
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] A sliced image of size 0 stays 0 (no minimum size from the borders)") {
+	Ref<Image> img = Image::create_empty(16, 16, false, Image::FORMAT_RGBA8);
+	Ref<ImageTexture> tex = ImageTexture::create_from_image(img);
+	NinePatchRect *np = memnew(NinePatchRect);
+	np->set_texture(tex);
+	np->set_patch_margin(SIDE_LEFT, 6);
+	np->set_patch_margin(SIDE_RIGHT, 6);
+	np->set_patch_margin(SIDE_TOP, 6);
+	np->set_patch_margin(SIDE_BOTTOM, 6);
+	CHECK(np->get_combined_minimum_size() == Size2(12, 12));
+	np->set_shrink_to_fit(true);
+	CHECK(np->get_minimum_size() == Size2());
+	Control *parent = memnew(Control);
+	SceneTree::get_singleton()->get_root()->add_child(parent);
+	parent->add_child(np);
+	np->set_anchors_and_offsets_preset(Control::PRESET_TOP_LEFT);
+	np->set_size(Size2(0, 130));
+	CHECK(np->get_size() == Size2(0, 130));
+	np->set_size(Size2(600, 130));
+	CHECK(np->get_size() == Size2(600, 130));
+	memdelete(parent);
 }
 
 } // namespace TestUnityUGUI

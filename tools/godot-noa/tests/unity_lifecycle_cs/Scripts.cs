@@ -14,6 +14,7 @@ public static class Log
     public static bool cloneOk;
     public static bool notLoadedInvalid, loadedValid, unloadedInvalid, destroyedIsNull;
     public static bool invokeOk, componentOk;
+    public static string activeEvents = ""; public static bool asyncLoadPending, asyncLoadDone, unloadPending, unloadDone;
     public static bool addActiveSet, addActiveBack, queriesRan, patchOk;
     public static string addActiveName = "";
 }
@@ -153,6 +154,7 @@ public class MenuLoader : MonoBehaviour
         SceneManager.LoadScene("globalscene", LoadSceneMode.Additive);
         Log.loadedValid = SceneManager.GetSceneByName("globalscene").IsValid() && SceneManager.GetSceneByName("globalscene").isLoaded;
         // The load call returns with the scene in the tree, so it can be made active at once.
+        SceneManager.activeSceneChanged += (o, n) => Log.activeEvents += o.name + ">" + n.name + ";";
         Log.addActiveSet = SceneManager.SetActiveScene(SceneManager.GetSceneByName("globalscene"));
         Log.addActiveName = SceneManager.GetActiveScene().name;
         Log.addActiveBack = SceneManager.SetActiveScene(menu) && SceneManager.GetActiveScene().name == menu.name;
@@ -173,6 +175,14 @@ public class MenuLoader : MonoBehaviour
         var doomed = new GameObject("Doomed");
         yield return null;
         Destroy(doomed);
+        var unload = SceneManager.UnloadSceneAsync("globalscene");
+        Log.unloadPending = !unload.isDone;
+        yield return unload;
+        Log.unloadDone = unload.isDone && FindObjectOfType<GlobalMgr>() == null;
+        var again = SceneManager.LoadSceneAsync("globalscene", LoadSceneMode.Additive);
+        Log.asyncLoadPending = !again.isDone;
+        yield return again;
+        Log.asyncLoadDone = again.isDone && SceneManager.GetSceneByName("globalscene").IsValid();
         SceneManager.UnloadSceneAsync("globalscene");
         for (int i = 0; i < 4; i++) yield return null;
         Log.unloadedInvalid = !SceneManager.GetSceneByName("globalscene").IsValid();

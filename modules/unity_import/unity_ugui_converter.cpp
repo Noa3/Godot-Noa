@@ -385,6 +385,7 @@ Control *_make_image(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 		np->set_patch_margin(SIDE_RIGHT, sprite.info.border.z);
 		np->set_patch_margin(SIDE_TOP, sprite.info.border.w);
 		np->set_draw_center(UnityYAML::to_int(d.get("m_FillCenter", 1), 1) != 0);
+		np->set_shrink_to_fit(true); // The rect of the RectTransform decides the size, also when it is 0.
 		np->set_self_modulate(color);
 		if (sprite.info.point_filter) {
 			np->set_texture_filter(CanvasItem::TEXTURE_FILTER_NEAREST);

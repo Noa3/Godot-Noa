@@ -31,6 +31,15 @@ namespace UnityEngine
             Schedule();
         }
 
+        internal static void Unhook()
+        {
+            if (!hooked) return;
+            hooked = false;
+            var tree = UnityRuntime.Tree;
+            if (tree != null && Godot.GodotObject.IsInstanceValid(tree)) tree.NodeAdded -= OnNodeAdded;
+            pending.Clear();
+        }
+
         static void Collect(Godot.Node n)
         {
             OnNodeAdded(n);

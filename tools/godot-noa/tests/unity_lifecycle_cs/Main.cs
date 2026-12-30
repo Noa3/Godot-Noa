@@ -127,6 +127,16 @@ public partial class Main : Node3D
             inAsset.FindActionMap("Player", true).Enable();
             Check("input: the asset reads maps, actions, bindings and the control scheme", inAsset.actionMaps.Count == 1 && move.bindings.Count == 5 && inAsset.FindControlSchemeIndex("Keyboard&Mouse") == 0);
         }
+        else if (f == 2)
+        {
+            foreach (var sc in new[] { "QuitProbe", "CoProbe" })
+            {
+                var q = new Node3D { Name = sc };
+                q.SetMeta("unity_components", new Godot.Collections.Array {
+                    new Godot.Collections.Dictionary { { "script", "res://" + sc + ".cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+                AddChild(q);
+            }
+        }
         else if (f == 3) Key(Godot.Key.W, true);
         else if (f == 7)
         {
@@ -414,6 +424,12 @@ public partial class Main : Node3D
         Check("components: typed GameObject constructor and AddComponent(Type)", Log.componentOk);
         Check("queries: 2D/3D rays and overlaps ran", Log.queriesRan);
         Check("sliced sprite: SpriteRenderer reads and sets the texture and size", Log.patchOk);
+        Check("coroutines: the first wait of a new coroutine ends in a later frame", Log.coFirst == Log.coStart && Log.coSecond > Log.coStart);
+        Check("coroutines: CustomYieldInstruction waits until keepWaiting is false", Log.coCustom > Log.coSecond);
+        int named = Log.coNamed;
+        Check("coroutines: StartCoroutine(name) runs and StopCoroutine(name) stops it", named >= 2 && named <= 12 && Log.coInvoked == 1);
+        UnityEngine.Application.Quit();
+        Check("quit: OnApplicationQuit, OnDisable, OnDestroy run once, in that order, with the objects alive", Log.quitOrder == "quit,alive,disable,destroy");
         GD.Print("DONE");
         GetTree().Quit();
     }

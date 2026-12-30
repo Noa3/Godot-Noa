@@ -1,3 +1,4 @@
+using System.Collections;
 using System;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -17,6 +18,9 @@ public static class Log
     public static string activeEvents = ""; public static bool asyncLoadPending, asyncLoadDone, unloadPending, unloadDone;
     public static bool addActiveSet, addActiveBack, queriesRan, patchOk;
     public static string addActiveName = "";
+    public static string quitOrder = "";
+    public static int coStart = -1, coFirst = -1, coSecond = -1, coCustom = -1, coNamed, coInvoked;
+    public static bool coCustomFlag;
 }
 
 public class AwakeReparent : MonoBehaviour
@@ -372,4 +376,40 @@ public class InvokeProbe : MonoBehaviour
         var go = new GameObject("Typed", typeof(ClickCounter));
         Log.componentOk = go.GetComponent<ClickCounter>() != null && go.AddComponent(typeof(ClickCounter)) != null;
     }
+}
+
+// Quit order: OnApplicationQuit, then OnDisable, then OnDestroy, all while the objects are alive.
+public class QuitProbe : MonoBehaviour
+{
+    void Awake() { DontDestroyOnLoad(gameObject); }
+    void OnApplicationQuit() { Log.quitOrder += "quit," + (gameObject != null && gameObject.activeInHierarchy ? "alive," : "gone,"); }
+    void OnDisable() { Log.quitOrder += "disable,"; }
+    void OnDestroy() { Log.quitOrder += "destroy"; }
+}
+
+public class WaitForFlag : CustomYieldInstruction { public override bool keepWaiting => !Log.coCustomFlag; }
+
+// Coroutine rules: a new coroutine's first wait ends in a later frame, custom waits, string based start and stop.
+public class CoProbe : MonoBehaviour
+{
+    int ticks;
+    void Awake() { DontDestroyOnLoad(gameObject); }
+    void Start()
+    {
+        Log.coStart = Time.frameCount;
+        StartCoroutine(Main());
+        StartCoroutine("Named");
+        Invoke("Later", 0.05f);
+    }
+    void Update() { if (++ticks == 6) Log.coCustomFlag = true; if (ticks == 8) StopCoroutine("Named"); }
+    IEnumerator Main()
+    {
+        Log.coFirst = Time.frameCount;
+        yield return null;
+        Log.coSecond = Time.frameCount;
+        yield return new WaitForFlag();
+        Log.coCustom = Time.frameCount;
+    }
+    IEnumerator Named() { while (true) { Log.coNamed++; yield return null; } }
+    void Later() { Log.coInvoked++; }
 }

@@ -9,4 +9,4 @@ xvfb-run -a godot --path tools/godot-noa/tests/camera_background -- 2d 3d
 ```
 
 Add `--rendering-method mobile` or `--rendering-driver opengl3 --rendering-method gl_compatibility` for the other renderers.
-Prints `RESULT PASS` or `RESULT FAIL`. A `SCRIPT ERROR` in the output also means failure, even when `RESULT PASS` is printed.
+Add `save=<dir>` to also write one PNG per scene (transparent parts over a checkerboard). Prints `RESULT PASS` or `RESULT FAIL`. A `SCRIPT ERROR` in the output also means failure, even when `RESULT PASS` is printed.

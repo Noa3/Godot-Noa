@@ -11,6 +11,7 @@ const CORNER := Vector2i(8, 8)
 
 var failures := 0
 var host: SubViewport
+var save_dir := ""
 
 
 func check(name: String, ok: bool, detail := "") -> void:
@@ -23,6 +24,23 @@ func frames(n: int = 4) -> void:
 	for i in n:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
+
+
+# With "save=<dir>" among the arguments every labelled scene is also written as a PNG (for the picture sheet in the docs).
+func shot(label: String) -> void:
+	if save_dir == "":
+		return
+	var img := host.get_texture().get_image()
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	# A transparent result is shown over a checkerboard so the alpha is visible.
+	var out := Image.create(img.get_width(), img.get_height(), false, Image.FORMAT_RGBA8)
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			var chk := Color(0.75, 0.75, 0.75) if ((x / 16 + y / 16) % 2 == 0) else Color(0.55, 0.55, 0.55)
+			out.set_pixel(x, y, Color(chk.r * (1.0 - c.a) + c.r * c.a, chk.g * (1.0 - c.a) + c.g * c.a, chk.b * (1.0 - c.a) + c.b * c.a, 1.0))
+	out.save_png(save_dir.path_join(label + ".png"))
 
 
 func px(p := CORNER) -> Color:
@@ -94,6 +112,7 @@ func test_2d() -> void:
 	square(host, GREEN, 20).position = Vector2(160, 90)
 	await frames()
 	check_color("2d inherit: project clear colour", GREY)
+	shot("2d_inherit")
 	check_color("2d inherit: content drawn", GREEN, Vector2i(160, 90))
 
 	await new_host()
@@ -101,6 +120,7 @@ func test_2d() -> void:
 	square(host, GREEN, 20).position = Vector2(160, 90)
 	await frames()
 	check_color("2d color: solid colour", BLUE)
+	shot("2d_color")
 	check_color("2d color: content drawn", GREEN, Vector2i(160, 90))
 
 	await new_host()
@@ -112,6 +132,7 @@ func test_2d() -> void:
 	make_2d(Camera2D.BACKGROUND_COLOR, Color(0, 0, 1, 0.5))
 	await frames()
 	check_alpha("2d color: alpha reaches a transparent viewport", 0.5)
+	shot("2d_color_alpha_half")
 
 	await new_host(true)
 	make_2d(Camera2D.BACKGROUND_COLOR, Color(0, 0, 1, 0.0))
@@ -122,6 +143,7 @@ func test_2d() -> void:
 	make_2d(Camera2D.BACKGROUND_INHERIT)
 	await frames()
 	check_alpha("2d inherit: transparent viewport stays transparent", 0.0)
+	shot("2d_inherit_transparent")
 
 	# Keep: the view keeps what it held, here the red the colour mode drew before.
 	await new_host()
@@ -136,6 +158,7 @@ func test_2d() -> void:
 	cam.background_mode = Camera2D.BACKGROUND_KEEP
 	await frames()
 	check_color("2d keep: old picture stays", RED)
+	shot("2d_keep")
 	cam.background_mode = Camera2D.BACKGROUND_INHERIT
 	await frames()
 	check_color("2d back to inherit: cleared again", GREY)
@@ -205,6 +228,7 @@ func test_3d() -> void:
 	box(host, RED)
 	await frames()
 	check_color("3d inherit: project clear colour", GREY)
+	shot("3d_inherit")
 	check_color("3d inherit: content drawn", RED, Vector2i(160, 90))
 
 	await new_host()
@@ -212,6 +236,7 @@ func test_3d() -> void:
 	box(host, RED)
 	await frames()
 	check_color("3d color: solid colour", GREEN)
+	shot("3d_color")
 	check_color("3d color: content drawn", RED, Vector2i(160, 90))
 
 	await new_host()
@@ -230,6 +255,7 @@ func test_3d() -> void:
 	make_3d(Camera3D.BACKGROUND_COLOR, Color(0, 1, 0, 1.0), env_clear())
 	await frames()
 	check_alpha("3d color: a transparent viewport stays transparent behind the scene", 0.0)
+	shot("3d_color_transparent_viewport")
 
 	await new_host(true)
 	make_3d(Camera3D.BACKGROUND_COLOR, Color(0, 1, 0, 0.0), env_clear())
@@ -247,11 +273,13 @@ func test_3d() -> void:
 	make_3d(Camera3D.BACKGROUND_SKY, GREEN, env_sky())
 	await frames()
 	check_color("3d sky: the sky of the environment", Color(1, 0, 1), CORNER)
+	shot("3d_sky")
 
 	await new_host()
 	make_3d(Camera3D.BACKGROUND_SKY, GREEN, env_clear())
 	await frames()
 	check_color("3d sky: no sky in the environment, colour instead", GREEN)
+	shot("3d_sky_without_sky")
 
 	await new_host()
 	make_3d(Camera3D.BACKGROUND_COLOR, BLUE, env_sky())
@@ -287,11 +315,16 @@ func test_3d() -> void:
 	k.background_mode = Camera3D.BACKGROUND_KEEP
 	await frames()
 	check_color("3d keep: old picture stays", RED)
+	shot("3d_keep")
 
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
-	var all := args.is_empty()
+	for a in args:
+		if a.begins_with("save="):
+			save_dir = a.substr(5)
+			DirAccess.make_dir_recursive_absolute(save_dir)
+	var all := args.is_empty() or (args.size() == 1 and save_dir != "")
 	if all or "2d" in args:
 		await test_2d()
 	if all or "3d" in args:

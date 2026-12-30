@@ -81,17 +81,24 @@ namespace UnityEngine
         {
             uint bit = layer >= 0 && layer < 20 ? 1u << layer : 1u;
             if (n is Godot.VisualInstance3D vi) vi.Layers = bit;
+            if (n is Godot.Control)
+            {
+                // User interface stays on the first render layer, as the importer leaves it (a Screen Space - Overlay canvas ignores the
+                // cameras' culling masks in Unity); gameObject.layer is still the Unity value.
+                ((Godot.Control)n).VisibilityLayer = 1;
+                return;
+            }
             if (n is Godot.CanvasItem ci)
             {
                 string cls = ci.GetClass();
-                bool container = cls == "Node2D" || cls == "Control";
+                bool container = cls == "Node2D";
                 uint mask = bit;
-                if (container) foreach (var d in Descendants(n)) if (d is Godot.CanvasItem dc) mask |= dc.VisibilityLayer;
+                if (container) foreach (var d in Descendants(n)) if (d is Godot.CanvasItem dc && !(dc is Godot.Control)) mask |= dc.VisibilityLayer;
                 ci.VisibilityLayer = mask;
                 for (var p = n.GetParent(); p is Godot.CanvasItem pc; p = p.GetParent())
                 {
                     string pcls = pc.GetClass();
-                    if (pcls == "Node2D" || pcls == "Control") pc.VisibilityLayer |= mask;
+                    if (pcls == "Node2D") pc.VisibilityLayer |= mask;
                 }
             }
         }

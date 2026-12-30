@@ -285,6 +285,7 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 			cs->set_transform(Transform3D(shape_basis, to_godot_position(center)));
 			if (field_int(d, "m_Enabled", 1) == 0) {
 				cs->set_disabled(true);
+				UnityImportReport::count("component:disabled colliders (kept switched off, a script can enable them)");
 			}
 			Entry e;
 			e.node = cs;
@@ -975,6 +976,9 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 			node->set_name("CollisionShape2D");
 			if (CollisionShape2D *cs = Object::cast_to<CollisionShape2D>(node)) {
 				cs->set_disabled(!enabled);
+				if (!enabled) {
+					UnityImportReport::count("component:disabled colliders (kept switched off, a script can enable them)");
+				}
 			}
 			Entry e;
 			e.node = node;

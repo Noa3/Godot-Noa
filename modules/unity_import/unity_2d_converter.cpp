@@ -813,6 +813,13 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 	if (p_composite) {
 		layer->set("physics_quadrant_size", 32);
 	}
+	if (p_collider && UnityYAML::to_int(p_collider->data.get("m_Enabled", 1), 1) == 0) {
+		// A TilemapCollider2D that is switched off: the cells keep their collision shapes, the layer does not use them
+		// until a script enables the collider (TilemapCollider2D.enabled).
+		layer->set("collision_enabled", false);
+		layer_node->set_meta("unity_collider_enabled", false);
+		UnityImportReport::count("component:disabled tilemap colliders (kept switched off, a script can enable them)");
+	}
 	if (p_renderer) {
 		_apply_sorting(p_ctx, layer_node, p_renderer->data);
 	}

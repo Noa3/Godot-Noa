@@ -248,6 +248,21 @@ namespace UnityEngine.Tilemaps
     public class TilemapCollider2D : Collider2D
     {
         public uint extrusionFactor { get; set; }
+        // The collision of the tile layer as a whole (switched off by the import when the collider is disabled in Unity).
+        public override bool enabled
+        {
+            get => go_layer != null && go_layer.CollisionEnabled;
+            set { if (go_layer != null) go_layer.CollisionEnabled = value; }
+        }
+        Godot.TileMapLayer go_layer
+        {
+            get
+            {
+                if (gameObject.Node is Godot.TileMapLayer self) return self;
+                foreach (var c in gameObject.Node.GetChildren()) if (c is Godot.TileMapLayer l) return l;
+                return null;
+            }
+        }
         public float maximumTileChangeCount { get; set; } = 1000f;
         [System.Runtime.CompilerServices.ModuleInitializer]
         internal static void Register() => GameObject.RegisterBuiltin(typeof(TilemapCollider2D), go => go.Node is Godot.TileMapLayer ? new TilemapCollider2D() : null);

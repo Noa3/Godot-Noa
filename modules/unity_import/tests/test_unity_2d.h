@@ -291,7 +291,21 @@ TEST_CASE("[SceneTree][Unity2D] Tilemap becomes a TileMapLayer") {
 	REQUIRE(source != nullptr);
 	CHECK(int(source->call("get_tile_animation_frames_count", Vector2i(0, 0))) == 2);
 	CHECK(double(source->call("get_tile_animation_speed", Vector2i(0, 0))) == doctest::Approx(4.0));
+	CHECK(bool(layer->get("collision_enabled")));
 	memdelete(root);
+
+	// A TilemapCollider2D that is disabled in Unity keeps its shapes but the layer does not collide.
+	const String text = FileAccess::get_file_as_string("user://unity2d_test/Tiles.unity").replace("TilemapCollider2D:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1", "TilemapCollider2D:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 0");
+	write_text("user://unity2d_test/TilesOff.unity", text);
+	Node *off_root = UnitySceneConverter::convert_file("user://unity2d_test/TilesOff.unity", warnings);
+	REQUIRE(off_root != nullptr);
+	Node2D *off_layer = Object::cast_to<Node2D>(off_root->find_child("Tilemap", true, false));
+	REQUIRE(off_layer != nullptr);
+	CHECK_FALSE(bool(off_layer->get("collision_enabled")));
+	Object *off_data = off_layer->call("get_cell_tile_data", Vector2i(0, 0));
+	REQUIRE(off_data != nullptr);
+	CHECK(int(off_data->call("get_collision_polygons_count", 0)) == 1);
+	memdelete(off_root);
 	Unity2DConverter::test_textures.clear();
 }
 

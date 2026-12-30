@@ -54,6 +54,7 @@
 #include "scene/3d/light_3d.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/3d/physics/collision_object_3d.h"
+#include "scene/3d/physics/collision_shape_3d.h"
 #include "scene/3d/physics/rigid_body_3d.h"
 #include "scene/3d/physics/static_body_3d.h"
 #include "scene/3d/skeleton_3d.h"
@@ -2308,6 +2309,24 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 				}
 				if (leftover) {
 					continue;
+				}
+			}
+			if (cn && prop == "m_Enabled") {
+				// A 3D collider switched on or off by the instance: its shape (the only shape of the object) follows.
+				const UnityYAML::Document *cdoc = src->_doc(target);
+				if (cdoc && cdoc->type_name.ends_with("Collider")) {
+					CollisionShape3D *only = nullptr;
+					int shapes = 0;
+					for (int k = 0; k < (*cn)->get_child_count(); k++) {
+						if (CollisionShape3D *cs = Object::cast_to<CollisionShape3D>((*cn)->get_child(k))) {
+							only = cs;
+							shapes++;
+						}
+					}
+					if (only && shapes == 1) {
+						only->set_disabled(UnityYAML::to_int(value, 1) == 0);
+						continue;
+					}
 				}
 			}
 			if (cn && prop.begins_with("m_Materials.Array.data[") && prop.ends_with("]")) {

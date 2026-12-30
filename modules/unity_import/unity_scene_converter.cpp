@@ -48,6 +48,7 @@
 
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
+#include "core/os/os.h"
 #include "core/object/class_db.h"
 #include "scene/2d/physics/collision_object_2d.h"
 #include "scene/3d/audio_stream_player_3d.h"
@@ -433,6 +434,41 @@ Ref<Material> UnitySceneConverter::_convert_material(const String &p_mat_path) {
 	Ref<Texture2D> albedo_tex = tex_for("_MainTex", &main_env);
 	if (albedo_tex.is_null()) {
 		albedo_tex = tex_for("_BaseMap", &main_env);
+	}
+	// A custom shader names its main texture differently (_Tex, _BaseTex, _Diffuse ...): use the first picture that is not a normal, metallic, occlusion,
+	// emission, detail or mask map, so that the surface is not left flat grey.
+	String fallback_prop;
+	if (albedo_tex.is_null()) {
+		for (const Variant &key : tex_envs.get_key_list()) {
+			const String prop = key;
+			const String lower = prop.to_lower();
+			if (lower.contains("bump") || lower.contains("normal") || lower.contains("metal") || lower.contains("occlusion") || lower.contains("emission") || lower.contains("detail") || lower.contains("mask") || lower.contains("parallax") || lower.contains("spec") || lower.contains("gloss") || lower.contains("height") || lower.contains("noise")) {
+				continue;
+			}
+			Dictionary env = tex_envs[key];
+			Ref<Texture2D> candidate = _load_texture(env.get("m_Texture", Variant()));
+			if (candidate.is_valid()) {
+				albedo_tex = candidate;
+				main_env = env;
+				fallback_prop = prop;
+				break;
+			}
+		}
+	}
+	if (OS::get_singleton()->get_environment("GODOTN_UNITY_TRACE").contains("materials")) {
+		String line = "material " + p_mat_path.get_file() + " shader " + (shader_path.is_empty() ? String("(built-in or unresolved)") : shader_path.get_file()) + ": ";
+		for (const Variant &key : tex_envs.get_key_list()) {
+			Dictionary env = tex_envs[key];
+			Dictionary ref = env.get("m_Texture", Dictionary());
+			const String guid = String(ref.get("guid", ""));
+			line += String(key) + "=" + (guid.is_empty() || guid == "00000000000000000000000000000000" ? String("none") : (UnityProject::get_path(guid).is_empty() ? String("unresolved guid") : UnityProject::get_path(guid).get_file())) + " ";
+		}
+		line += "| colors ";
+		for (const Variant &key : colors.get_key_list()) {
+			line += String(key) + " ";
+		}
+		line += String("| albedo texture ") + (albedo_tex.is_valid() ? (fallback_prop.is_empty() ? String("main") : "fallback " + fallback_prop) : String("none"));
+		print_line("[unity trace] " + line);
 	}
 	if (albedo_tex.is_valid()) {
 		m->set_texture(BaseMaterial3D::TEXTURE_ALBEDO, albedo_tex);

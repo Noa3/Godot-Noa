@@ -172,7 +172,12 @@ namespace UnityEngine
                 double v = n.GetMeta(animatedKeys[i]).AsDouble();
                 var f = animatedFields[i];
                 var ft = f.FieldType;
-                if (UnityTrace.Fields) UnityTrace.FieldWrite(this, animatedKeys[i], v);
+                if (UnityTrace.Fields)
+                {
+                    double? cur = null;
+                    if (animatedParts[i] == null) { try { var o = f.GetValue(this); if (o is IConvertible) cur = Convert.ToDouble(o); } catch (Exception) { } }
+                    UnityTrace.FieldWrite(this, animatedKeys[i], v, cur);
+                }
                 try
                 {
                     if (animatedParts[i] != null) SetPart(f, animatedParts[i], (float)v);

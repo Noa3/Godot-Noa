@@ -43,6 +43,7 @@ namespace UnityEngine
                 else if (part.StartsWith("meshes=")) Meshes(tree.Root, part.Substring(7), sb);
                 else if (part.StartsWith("overlaypng=")) OverlayPngs(tree.Root, part.Substring(11), sb);
             }
+            if (setting.Contains("particles")) Particles(tree.Root, sb);
             if (setting.Contains("skin")) Skins(tree.Root, sb);
             if (setting.Contains("blend")) BlendPositions(tree.Root, sb);
             if (setting.Contains("tags")) Tags(tree.Root, sb);
@@ -157,6 +158,54 @@ namespace UnityEngine
                     catch (Exception e) { sb.AppendLine($"  skinned mesh sample failed: {e.Message}"); }
                 }
             }
+        }
+
+        // particles: every particle node: path, class, emitting, amount, visibility, render layers or canvas layer, the mesh or texture it draws with and its
+        // material (shader or standard: texture yes/no, billboard mode), and where its origin lands on the screen of its camera (or its canvas position).
+        static void Particles(Godot.Node root, StringBuilder sb)
+        {
+            int count = 0;
+            foreach (var n in All(root))
+            {
+                if (!(n is Godot.GpuParticles3D || n is Godot.CpuParticles3D || n is Godot.GpuParticles2D || n is Godot.CpuParticles2D)) continue;
+                count++;
+                if (count > 60) break;
+                var line = new StringBuilder($"particles {n.GetPath()} {n.GetClass()}");
+                Godot.Material mat = null; string drawn = "";
+                if (n is Godot.GpuParticles3D g3)
+                {
+                    line.Append($" emitting={g3.Emitting} amount={g3.Amount} visible={g3.IsVisibleInTree()} layers={g3.Layers}");
+                    var pass = g3.DrawPass1; drawn = pass == null ? "no draw pass" : pass.GetClass();
+                    mat = g3.MaterialOverride ?? pass?.SurfaceGetMaterial(0);
+                }
+                else if (n is Godot.CpuParticles3D c3)
+                {
+                    line.Append($" emitting={c3.Emitting} amount={c3.Amount} visible={c3.IsVisibleInTree()} layers={c3.Layers}");
+                    drawn = c3.Mesh == null ? "no mesh" : c3.Mesh.GetClass();
+                    mat = c3.MaterialOverride ?? c3.Mesh?.SurfaceGetMaterial(0);
+                }
+                else if (n is Godot.GpuParticles2D g2)
+                {
+                    line.Append($" emitting={g2.Emitting} amount={g2.Amount} visible={g2.IsVisibleInTree()} z={g2.ZIndex} pos={g2.GlobalPosition}");
+                    drawn = g2.Texture == null ? "no texture" : "texture " + g2.Texture.GetSize(); mat = g2.Material;
+                }
+                else if (n is Godot.CpuParticles2D c2)
+                {
+                    line.Append($" emitting={c2.Emitting} amount={c2.Amount} visible={c2.IsVisibleInTree()} z={c2.ZIndex} pos={c2.GlobalPosition}");
+                    drawn = c2.Texture == null ? "no texture" : "texture " + c2.Texture.GetSize(); mat = c2.Material;
+                }
+                line.Append($" draws={drawn}");
+                if (mat is Godot.ShaderMaterial sm) line.Append($" material=Shader({sm.Shader?.ResourcePath ?? sm.Shader?.GetClass()})");
+                else if (mat is Godot.BaseMaterial3D bm) line.Append($" material=Standard(texture={(bm.AlbedoTexture != null ? "yes" : "no")} billboard={bm.BillboardMode} transparency={bm.Transparency} color={bm.AlbedoColor})");
+                else line.Append($" material={(mat == null ? "none" : mat.GetClass())}");
+                if (n is Godot.Node3D n3)
+                {
+                    var cam = n3.GetViewport()?.GetCamera3D();
+                    if (cam != null) line.Append(cam.IsPositionBehind(n3.GlobalPosition) ? " screen=behind camera" : $" screen={cam.UnprojectPosition(n3.GlobalPosition):0}");
+                }
+                sb.AppendLine(line.ToString());
+            }
+            sb.AppendLine($"particles: {count} node(s)");
         }
 
         // skin: for every SkinBoneDriver: how many bones it drives and moved in the last frame, the box around all bone origins (size 0 means a

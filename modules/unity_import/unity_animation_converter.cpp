@@ -767,12 +767,8 @@ struct ControllerBuilder {
 		}
 		// Direct blend trees and nested trees: the first clip stands in.
 		UnityImportReport::count("animation:direct blend tree (first clip used)");
-		Ref<AnimationNodeAnimation> n;
-		n.instantiate();
-		if (!children.is_empty()) {
-			n = clip_node(Dictionary(children[0]).get("m_Motion", Variant()));
-		}
-		return n;
+		// (with no children it still needs the empty animation: a node without one invalidates the tree)
+		return clip_node(children.is_empty() ? Variant() : Dictionary(children[0]).get("m_Motion", Variant()));
 	}
 };
 

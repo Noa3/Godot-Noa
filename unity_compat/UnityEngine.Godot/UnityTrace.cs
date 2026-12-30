@@ -68,7 +68,7 @@ namespace UnityEngine
         // GODOTN_UNITY_TRACE=fields: per script type with animated fields (curves on script fields): how many fields the clips write, how many were found
         // in the class, writes per second, the last value of each field and which Unity messages the type defines. Printed every 5 s.
         internal static readonly bool Fields = types.Contains("fields");
-        sealed class FieldStat { public int writes; public string last; public Type type; public string owner; public WeakReference<MonoBehaviour> script; }
+        sealed class FieldStat { public bool haveWritten; public double lastWritten; public int foreignLogged; public int writes; public string last; public Type type; public string owner; public WeakReference<MonoBehaviour> script; }
         static readonly Dictionary<string, FieldStat> fieldStats = new Dictionary<string, FieldStat>();
         static ulong lastFieldFlush;
         static readonly string[] messageNames = { "Awake", "OnEnable", "Start", "Update", "FixedUpdate", "LateUpdate", "OnValidate", "OnDidApplyAnimationProperties", "OnDisable" };
@@ -98,10 +98,17 @@ namespace UnityEngine
             }
             return sb.ToString();
         }
-        internal static void FieldWrite(MonoBehaviour b, string key, double value)
+        internal static void FieldWrite(MonoBehaviour b, string key, double value, double? current = null)
         {
             string id = b.GetType().Name + "." + key;
             if (!fieldStats.TryGetValue(id, out var st)) fieldStats[id] = st = new FieldStat { type = b.GetType(), owner = PathOf(b), script = new WeakReference<MonoBehaviour>(b) };
+            // The field held something else than what the clip wrote last time: the script (or another clip) changed it in between.
+            if (current.HasValue && st.haveWritten && Math.Abs(current.Value - st.lastWritten) > 0.51 && st.foreignLogged < 25)
+            {
+                st.foreignLogged++;
+                Log($"fields {id} at {PathOf(b)}: changed from {st.lastWritten:0.###} to {current.Value:0.###} between two clip writes (not by the clip), now overwritten with {value:0.###}");
+            }
+            st.haveWritten = true; st.lastWritten = value;
             st.writes++; st.last = value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
             ulong now = Godot.Time.GetTicksMsec();
             if (lastFieldFlush == 0) lastFieldFlush = now;

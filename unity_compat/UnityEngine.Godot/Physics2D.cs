@@ -69,7 +69,7 @@ namespace UnityEngine
                 return null;
             }
         }
-        public bool enabled { get => shape != null && !shape.Disabled; set { var s = shape; if (s != null) s.Disabled = !value; } }
+        public virtual bool enabled { get => shape != null && !shape.Disabled; set { var s = shape; if (s != null) s.Disabled = !value; } }
         public Rigidbody2D attachedRigidbody => gameObject.GetComponent<Rigidbody2D>();
     }
     public partial class BoxCollider2D : Collider2D { }

@@ -24,6 +24,7 @@ namespace UnityEngine
         }
 
         // Adds a behaviour without running Awake (the scene loader runs Awake/OnEnable in Unity's order).
+        internal static IEnumerable<MonoBehaviour> AllBehaviours() => behaviours.ToArray();
         internal static void AddBehaviour(MonoBehaviour mb) { mb.Bind(); behaviours.Add(mb); }
 
         internal static void RegisterBehaviour(MonoBehaviour mb)
@@ -85,6 +86,8 @@ namespace UnityEngine
                 {
                     foreach (var b in behaviours.ToArray()) b.RunFrame(true);
                     foreach (var b in behaviours.ToArray()) b.TickCoroutines(true, false);
+                    UnityProbe.Tick();
+                    CinemachineRuntime.Tick();
                     OrthoCameraBridge.Tick();
                     UnityLayoutEngine.Tick();
                     UnityEngine.UI.UnityScroll.Tick();

@@ -502,6 +502,7 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 	if (p_collider) {
 		tile_set->call("add_physics_layer");
 		tile_set->call("set_physics_layer_collision_layer", 0, UnityPhysicsConverter::layer_bit(p_layer));
+		tile_set->call("set_physics_layer_collision_mask", 0, UnityPhysicsConverter::collision_mask(p_layer, true));
 	}
 
 	HashMap<String, int> alternatives; // Variant key to alternative id.
@@ -812,6 +813,13 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 	if (p_composite) {
 		layer->set("physics_quadrant_size", 32);
 	}
+	if (p_collider && UnityYAML::to_int(p_collider->data.get("m_Enabled", 1), 1) == 0) {
+		// A TilemapCollider2D that is switched off: the cells keep their collision shapes, the layer does not use them
+		// until a script enables the collider (TilemapCollider2D.enabled).
+		layer->set("collision_enabled", false);
+		layer_node->set_meta("unity_collider_enabled", false);
+		UnityImportReport::count("component:disabled tilemap colliders (kept switched off, a script can enable them)");
+	}
 	if (p_renderer) {
 		_apply_sorting(p_ctx, layer_node, p_renderer->data);
 	}
@@ -1069,6 +1077,9 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 		if (p_node->has_meta(key)) {
 			go->set_meta(key, p_node->get_meta(key));
 		}
+	}
+	if (p_node->has_meta("unity_tag")) {
+		go->add_to_group(String(p_node->get_meta("unity_tag")), true);
 	}
 	Node2D *body_for_children = is_body && Object::cast_to<CollisionObject2D>(go) ? go : p_body_ancestor;
 	if (is_body && body_file_id != 0) {

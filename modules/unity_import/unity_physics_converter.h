@@ -173,4 +173,9 @@ public:
 
 	// Unity collision flags to Godot values.
 	static uint32_t layer_bit(int p_layer) { return p_layer >= 0 && p_layer < 32 ? (1u << p_layer) : 1u; }
+	// Layers a layer collides with, from the project's collision matrix (all layers when none was loaded).
+	static String project_dir_of(const String &p_scene_path);
+	static void load_layer_matrices(const String &p_scene_path, bool p_report);
+	static void reset_layer_matrices();
+	static uint32_t collision_mask(int p_layer, bool p_2d);
 };

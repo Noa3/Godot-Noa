@@ -37,6 +37,7 @@
 #include "editor/translations/doc_translations.gen.h"
 #include "editor/translations/editor_translations.gen.h"
 #include "editor/translations/extractable_translations.gen.h"
+#include "editor/translations/noa_translations.gen.h"
 #include "editor/translations/property_translations.gen.h"
 
 Vector<String> get_editor_locales() {
@@ -80,6 +81,8 @@ void load_editor_translations(const String &p_locale) {
 
 	domain = TranslationServer::get_singleton()->get_editor_domain();
 	domain->clear();
+	// Godot-Noa texts first: the first exact match wins, so they can also replace upstream wording.
+	_load(domain, p_locale, _noa_translations, (const uint8_t *)_noa_translation_compressed, _noa_decomp_size, _noa_comp_size);
 	_load(domain, p_locale, _editor_translations, (const uint8_t *)_editor_translation_compressed, _editor_decomp_size, _editor_comp_size);
 	_load(domain, p_locale, _extractable_translations, (const uint8_t *)_extractable_translation_compressed, _extractable_decomp_size, _extractable_comp_size);
 

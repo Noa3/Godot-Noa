@@ -1,0 +1,16 @@
+; GodotN test project for "rendering/camera/auto_exposure/measure_whole_picture", see docs/godot-noa/AUTO_EXPOSURE.md
+config_version=5
+
+[application]
+
+config/name="auto_exposure_whole_picture"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+
+[rendering]
+
+renderer/rendering_method="forward_plus"

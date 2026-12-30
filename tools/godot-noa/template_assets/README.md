@@ -15,4 +15,5 @@ work: no photos, no downloaded assets and nothing from other engines. The genera
 | `mkimport.py <dir>` | `.import` files for the textures (mipmaps on, lossless, normal map flag), so that textures filter well in 3D from the first start |
 
 `3d_light` uses the same textures downscaled to 512 px (Pillow, Lanczos). After changing anything under
-`templates/`, run `python3 tools/godot-noa/make_template_index.py`.
+`templates/`, run `python3 tools/godot-noa/make_template_index.py`
+(`--check` only reports a stale `index.json` and exits with 1, it writes nothing).

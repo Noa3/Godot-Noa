@@ -1,8 +1,11 @@
-# Godot Engine
+# GodotN
 
 <p align="center">
-  <a href="https://godotengine.org">
-    <img src="misc/logo/logo_outlined.svg" width="400" alt="Godot Engine logo">
+  <a href="https://github.com/Noa3/Godot-Noa">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="misc/logo/logo_dark.svg">
+      <img src="misc/logo/logo.svg" width="400" alt="GodotN">
+    </picture>
   </a>
 </p>
 
@@ -54,6 +57,17 @@ The best way to get in touch with the core engine developers is to join the
 
 To get started contributing to the project, see the [contributing guide](CONTRIBUTING.md).
 This document also includes guidelines for reporting bugs.
+
+## Support
+
+GodotN (formerly called Godot-Noa; the repository keeps that name) is an unofficial fork of Godot Engine maintained by Noa; it is not endorsed by the Godot Foundation. If you like it, you can
+support its development with a donation: **[paypal.me/Noa3Donation](https://paypal.me/Noa3Donation)**.
+This donation goes to Noa for the work on this fork. It does **not** go to the
+Godot Foundation or to the Godot Engine developers.
+
+Godot Engine itself is developed by the Godot Foundation and its contributors.
+To support them, please use [Godot's own donation page](https://fund.godotengine.org).
+In the editor, the Donate button lets you choose between the two.
 
 ## Documentation and demos
 

@@ -32,9 +32,11 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/crypto/crypto_core.h"
 #include "core/io/resource_loader.h"
 #include "core/math/projection.h"
 #include "core/templates/local_vector.h"
+#include "servers/rendering/renderer_geometry_instance.h"
 #include "servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h"
 #include "servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
@@ -47,6 +49,13 @@
 #endif
 
 using namespace RendererRD;
+
+// Defined below with the other UBO helpers.
+static void _fill_std140_variant_ubo_value(ShaderLanguage::DataType type, int p_array_size, const Variant &value, uint8_t *data, bool p_linear_color);
+
+void MaterialStorage::fill_std140_variant_ubo_value(ShaderLanguage::DataType p_type, int p_array_size, const Variant &p_value, uint8_t *r_data, bool p_linear_color) {
+	_fill_std140_variant_ubo_value(p_type, p_array_size, p_value, r_data, p_linear_color);
+}
 
 ///////////////////////////////////////////////////////////////////////////
 // UBI helper functions
@@ -703,7 +712,8 @@ RD::PipelineColorBlendState::Attachment MaterialStorage::ShaderData::blend_mode_
 			attachment.src_alpha_blend_factor = RD::BLEND_FACTOR_ONE;
 			attachment.dst_alpha_blend_factor = RD::BLEND_FACTOR_ZERO;
 		} break;
-		case BLEND_MODE_PREMULTIPLIED_ALPHA: {
+		case BLEND_MODE_PREMULTIPLIED_ALPHA:
+		case BLEND_MODE_OIT: { // Raster fallback for OIT: premultiplied mix.
 			attachment.enable_blend = true;
 			attachment.alpha_blend_op = RD::BLEND_OP_ADD;
 			attachment.color_blend_op = RD::BLEND_OP_ADD;
@@ -734,6 +744,8 @@ bool MaterialStorage::ShaderData::blend_mode_uses_blend_alpha(BlendMode p_mode) 
 		case BLEND_MODE_ALPHA_TO_COVERAGE:
 			return false;
 		case BLEND_MODE_PREMULTIPLIED_ALPHA:
+			return true;
+		case BLEND_MODE_OIT:
 			return true;
 		case BLEND_MODE_DISABLED:
 		default:
@@ -1908,7 +1920,10 @@ void MaterialStorage::global_shader_parameter_set(const StringName &p_name, cons
 				Material *material = material_storage->get_material(E);
 				ERR_CONTINUE(!material);
 				material_storage->_material_queue_update(material, false, true);
+				// Ray tracing reads global textures when it captures a material, so it has to capture it again.
+				material_storage->_material_rt_invalidate(material);
 			}
+			material_storage->_global_shader_uniform_rt_invalidate_users(p_name);
 		}
 	}
 }
@@ -1940,7 +1955,9 @@ void MaterialStorage::global_shader_parameter_set_override(const StringName &p_n
 			Material *material = material_storage->get_material(E);
 			ERR_CONTINUE(!material);
 			material_storage->_material_queue_update(material, false, true);
+			material_storage->_material_rt_invalidate(material);
 		}
+		material_storage->_global_shader_uniform_rt_invalidate_users(p_name);
 	}
 }
 
@@ -2060,10 +2077,53 @@ RID MaterialStorage::global_shader_uniforms_get_storage_buffer() const {
 	return global_shader_uniforms.buffer;
 }
 
+void MaterialStorage::global_shader_uniform_rt_use(const StringName &p_name, RID p_material) {
+	global_shader_uniforms.rt_texture_users[p_name].insert(p_material);
+}
+
+void MaterialStorage::_global_shader_uniform_rt_invalidate_users(const StringName &p_name) {
+	HashMap<StringName, HashSet<RID>>::Iterator it = global_shader_uniforms.rt_texture_users.find(p_name);
+	if (it == global_shader_uniforms.rt_texture_users.end()) {
+		return;
+	}
+	for (HashSet<RID>::Iterator m = it->value.begin(); m != it->value.end();) {
+		Material *material = get_material(*m);
+		if (!material) {
+			HashSet<RID>::Iterator dead = m;
+			++m;
+			it->value.remove(dead);
+			continue;
+		}
+		_material_rt_invalidate(material);
+		++m;
+	}
+}
+
+RID MaterialStorage::global_shader_uniform_get_texture(const StringName &p_name) const {
+	const GlobalShaderUniforms::Variable *v = global_shader_uniforms.variables.getptr(p_name);
+	if (!v || v->buffer_index >= 0) {
+		return RID();
+	}
+	RID rid = v->override;
+	if (!rid.is_valid()) {
+		rid = v->value;
+	}
+	return rid;
+}
+
+int32_t MaterialStorage::global_shader_uniform_get_buffer_index(const StringName &p_name) const {
+	const GlobalShaderUniforms::Variable *v = global_shader_uniforms.variables.getptr(p_name);
+	if (!v) {
+		return -1;
+	}
+	return v->buffer_index;
+}
+
 int32_t MaterialStorage::global_shader_parameters_instance_allocate(RID p_instance) {
 	ERR_FAIL_COND_V(global_shader_uniforms.instance_buffer_pos.has(p_instance), -1);
 	int32_t pos = _global_shader_uniform_allocate(ShaderLanguage::MAX_INSTANCE_UNIFORM_INDICES);
 	global_shader_uniforms.instance_buffer_pos[p_instance] = pos; //save anyway
+	global_shader_uniforms.instance_version++;
 	ERR_FAIL_COND_V_MSG(pos < 0, -1, "Too many instances using shader instance variables. Increase buffer size in Project Settings.");
 	global_shader_uniforms.buffer_usage[pos].elements = ShaderLanguage::MAX_INSTANCE_UNIFORM_INDICES;
 	return pos;
@@ -2076,6 +2136,7 @@ void MaterialStorage::global_shader_parameters_instance_free(RID p_instance) {
 		global_shader_uniforms.buffer_usage[pos].elements = 0;
 	}
 	global_shader_uniforms.instance_buffer_pos.erase(p_instance);
+	global_shader_uniforms.instance_version++;
 }
 
 void MaterialStorage::global_shader_parameters_instance_update(RID p_instance, int p_index, const Variant &p_value, int p_flags_count) {
@@ -2138,6 +2199,7 @@ void MaterialStorage::global_shader_parameters_instance_update(RID p_instance, i
 
 	_fill_std140_variant_ubo_value(datatype, 0, p_value, (uint8_t *)&global_shader_uniforms.buffer_values[pos], true); //instances always use linear color in this renderer
 	_global_shader_uniform_mark_buffer_dirty(pos, 1);
+	global_shader_uniforms.instance_version++;
 }
 
 void MaterialStorage::_update_global_shader_uniforms() {
@@ -2239,6 +2301,20 @@ void MaterialStorage::shader_free(RID p_rid) {
 	shader_owner.free(p_rid);
 }
 
+void MaterialStorage::Shader::update_rt_hashes() {
+	const String &source = code_rt.is_empty() ? code : code_rt;
+	if (source.is_empty()) {
+		code_rt_hash = 0;
+		code_rt_hash_b = 0;
+		return;
+	}
+	const CharString utf8 = source.utf8();
+	uint64_t digest[2];
+	CryptoCore::md5((const uint8_t *)utf8.get_data(), utf8.length(), (unsigned char *)digest);
+	code_rt_hash = digest[0];
+	code_rt_hash_b = digest[1];
+}
+
 void MaterialStorage::shader_set_code(RID p_shader, const String &p_code) {
 	Shader *shader = shader_owner.get_or_null(p_shader);
 	ERR_FAIL_NULL(shader);
@@ -2246,6 +2322,7 @@ void MaterialStorage::shader_set_code(RID p_shader, const String &p_code) {
 	MutexLock lock(*shader->mutex);
 
 	shader->code = p_code;
+	shader->update_rt_hashes();
 	String mode_string = ShaderLanguage::get_shader_type(p_code);
 
 	ShaderType new_type;
@@ -2261,6 +2338,8 @@ void MaterialStorage::shader_set_code(RID p_shader, const String &p_code) {
 		new_type = SHADER_TYPE_FOG;
 	} else if (mode_string == "texture_blit") {
 		new_type = SHADER_TYPE_TEXTURE_BLIT;
+	} else if (mode_string == "post_process") {
+		new_type = SHADER_TYPE_POST_PROCESS;
 	} else {
 		new_type = SHADER_TYPE_MAX;
 	}
@@ -2311,13 +2390,48 @@ void MaterialStorage::shader_set_code(RID p_shader, const String &p_code) {
 	if (shader->data) {
 		shader->data->set_path_hint(shader->path_hint);
 		shader->data->set_code(p_code);
+		// rt_* fields are seeded from raster inside `set_code`; the
+		// authoritative RT classification arrives via the follow-up
+		// `shader_set_code_rt` from the resource layer.
 	}
 
 	for (Material *E : shader->owners) {
 		Material *material = E;
+		_material_rt_invalidate(material); // RT caches shader-derived state per material.
 		material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
 		_material_queue_update(material, true, true);
 	}
+}
+
+void MaterialStorage::shader_set_code_rt(RID p_shader, const String &p_code_rt) {
+	Shader *shader = shader_owner.get_or_null(p_shader);
+	ERR_FAIL_NULL(shader);
+
+	const bool changed = shader->code_rt != p_code_rt;
+	shader->code_rt = p_code_rt;
+	shader->update_rt_hashes();
+
+	// Always forward: the preceding `shader_set_code()` reset rt_* to raster
+	// mirrors, so we must re-establish the RT classification even when the
+	// preprocessed text is byte-identical to the previous run.
+	if (shader->data) {
+		shader->data->set_code_rt(p_code_rt);
+	}
+
+	if (changed) {
+		for (Material *E : shader->owners) {
+			Material *material = E;
+			_material_rt_invalidate(material);
+			material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
+			_material_queue_update(material, false, false);
+		}
+	}
+}
+
+void MaterialStorage::shader_set_builtin_standard_3d(RID p_shader, bool p_enabled) {
+	Shader *shader = shader_owner.get_or_null(p_shader);
+	ERR_FAIL_NULL(shader);
+	shader->builtin_standard_3d = p_enabled;
 }
 
 void MaterialStorage::shader_set_path_hint(RID p_shader, const String &p_path) {
@@ -2429,15 +2543,22 @@ void MaterialStorage::shader_embedded_set_unlock() {
 
 /* MATERIAL API */
 
+void MaterialStorage::_material_rt_invalidate(Material *p_material) {
+	p_material->rt_invalidation_counter++;
+	material_rt_version++;
+}
+
 void MaterialStorage::_material_uniform_set_erased(void *p_material) {
 	RID rid = *(RID *)p_material;
-	Material *material = MaterialStorage::get_singleton()->get_material(rid);
+	MaterialStorage *material_storage = MaterialStorage::get_singleton();
+	Material *material = material_storage->get_material(rid);
 	if (material) {
 		if (material->data) {
 			// Uniform set may be gone because a dependency was erased. This happens
 			// if a texture is deleted, so re-create it.
-			MaterialStorage::get_singleton()->_material_queue_update(material, false, true);
+			material_storage->_material_queue_update(material, false, true);
 		}
+		material_storage->_material_rt_invalidate(material);
 		material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
 	}
 }
@@ -2454,6 +2575,45 @@ void MaterialStorage::_material_queue_update(Material *material, bool p_uniform,
 	material_update_list.add(&material->update_element);
 }
 
+void MaterialStorage::_update_material_now(Material *p_material) {
+	bool uniforms_changed = false;
+
+	if (p_material->data) {
+		uniforms_changed = p_material->data->update_parameters(p_material->params, p_material->uniform_dirty, p_material->texture_dirty);
+	}
+	p_material->texture_dirty = false;
+	p_material->uniform_dirty = false;
+
+	if (uniforms_changed) {
+		//some implementations such as 3D renderer cache the material uniform set, so update is required
+		p_material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
+	}
+}
+
+void MaterialStorage::material_force_update(RID p_material) {
+	Material *material = material_owner.get_or_null(p_material);
+	if (!material) {
+		return;
+	}
+	{
+		MutexLock lock(material_update_list_mutex);
+		if (!material->update_element.in_list()) {
+			return;
+		}
+		material_update_list.remove(&material->update_element);
+	}
+	_update_material_now(material);
+}
+
+bool MaterialStorage::material_has_pending_update(RID p_material) {
+	Material *material = material_owner.get_or_null(p_material);
+	if (!material) {
+		return false;
+	}
+	MutexLock lock(material_update_list_mutex);
+	return material->update_element.in_list();
+}
+
 void MaterialStorage::_update_queued_materials() {
 	SelfList<Material>::List copy;
 	{
@@ -2465,21 +2625,20 @@ void MaterialStorage::_update_queued_materials() {
 		}
 	}
 
+	const bool async_possible = RenderShaderCompile::is_async_possible();
+
 	while (SelfList<Material> *E = copy.first()) {
 		Material *material = E->self();
 		copy.remove(E);
-		bool uniforms_changed = false;
 
-		if (material->data) {
-			uniforms_changed = material->data->update_parameters(material->params, material->uniform_dirty, material->texture_dirty);
+		if (async_possible && material->data && !material->data->is_shader_ready()) {
+			// The update would wait for the shader to compile. Try again next frame, the dirty flags stay set.
+			MutexLock lock(material_update_list_mutex);
+			material_update_list.add(&material->update_element);
+			continue;
 		}
-		material->texture_dirty = false;
-		material->uniform_dirty = false;
 
-		if (uniforms_changed) {
-			//some implementations such as 3D renderer cache the material uniform set, so update is required
-			material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
-		}
+		_update_material_now(material);
 	}
 }
 
@@ -2520,6 +2679,9 @@ void MaterialStorage::material_free(RID p_rid) {
 void MaterialStorage::material_set_shader(RID p_material, RID p_shader) {
 	Material *material = material_owner.get_or_null(p_material);
 	ERR_FAIL_NULL(material);
+
+	// Invalidate RT cache for this material (shader change).
+	_material_rt_invalidate(material);
 
 	if (material->data) {
 		memdelete(material->data);
@@ -2576,15 +2738,50 @@ MaterialStorage::ShaderData *MaterialStorage::material_get_shader_data(RID p_mat
 	return nullptr;
 }
 
+String MaterialStorage::material_get_shader_code(RID p_material) const {
+	const Material *material = material_owner.get_or_null(p_material);
+	if (material && material->shader) {
+		return material->shader->code;
+	}
+	return String();
+}
+
+String MaterialStorage::material_get_shader_code_rt(RID p_material) const {
+	const Material *material = material_owner.get_or_null(p_material);
+	if (material && material->shader) {
+		if (!material->shader->code_rt.is_empty()) {
+			return material->shader->code_rt;
+		}
+		return material->shader->code;
+	}
+	return String();
+}
+
+uint64_t MaterialStorage::material_get_shader_code_rt_hash(RID p_material) const {
+	const Material *material = material_owner.get_or_null(p_material);
+	return material && material->shader ? material->shader->code_rt_hash : 0;
+}
+
+uint64_t MaterialStorage::material_get_shader_code_rt_hash_b(RID p_material) const {
+	const Material *material = material_owner.get_or_null(p_material);
+	return material && material->shader ? material->shader->code_rt_hash_b : 0;
+}
+
 void MaterialStorage::material_set_param(RID p_material, const StringName &p_param, const Variant &p_value) {
 	Material *material = material_owner.get_or_null(p_material);
 	ERR_FAIL_NULL(material);
 
+	const Variant *previous = material->params.getptr(p_param);
+	const bool changed = previous ? *previous != p_value : p_value.get_type() != Variant::NIL;
 	if (p_value.get_type() == Variant::NIL) {
 		material->params.erase(p_param);
 	} else {
 		ERR_FAIL_COND(p_value.get_type() == Variant::OBJECT); //object not allowed
 		material->params[p_param] = p_value;
+	}
+
+	if (changed) {
+		_material_rt_invalidate(material);
 	}
 
 	if (material->shader && material->shader->data) { //shader is valid

@@ -32,8 +32,10 @@
 
 #include "servers/rendering/renderer_rd/effects/sort_effects.h"
 #include "servers/rendering/renderer_rd/renderer_compositor_rd.h"
+#include "servers/rendering/renderer_rd/storage_rd/mesh_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/renderer_viewport.h"
+#include "servers/rendering/rendering_server.h"
 #include "servers/rendering/rendering_server_globals.h"
 
 using namespace RendererRD;
@@ -169,10 +171,16 @@ void process() {
 				copy_modes.push_back("\n#define MODE_FILL_INSTANCES\n");
 				copy_modes.push_back("\n#define MODE_FILL_SORT_BUFFER\n#define USE_SORT_BUFFER\n");
 				copy_modes.push_back("\n#define MODE_FILL_INSTANCES\n#define USE_SORT_BUFFER\n");
+				copy_modes.push_back("\n#define MODE_COMPACT_COUNT\n#define COMPACT\n");
+				copy_modes.push_back("\n#define MODE_COMPACT_SCAN\n#define COMPACT\n");
+				copy_modes.push_back("\n#define MODE_FILL_INSTANCES\n#define COMPACT\n");
 			} else {
 				copy_modes.push_back("\n#define MODE_FILL_INSTANCES\n#define USERDATA_COUNT " + itos(i) + "\n");
 				copy_modes.push_back("\n#define MODE_FILL_SORT_BUFFER\n#define USE_SORT_BUFFER\n#define USERDATA_COUNT " + itos(i) + "\n");
 				copy_modes.push_back("\n#define MODE_FILL_INSTANCES\n#define USE_SORT_BUFFER\n#define USERDATA_COUNT " + itos(i) + "\n");
+				copy_modes.push_back("\n#define MODE_COMPACT_COUNT\n#define COMPACT\n#define USERDATA_COUNT " + itos(i) + "\n");
+				copy_modes.push_back("\n#define MODE_COMPACT_SCAN\n#define COMPACT\n#define USERDATA_COUNT " + itos(i) + "\n");
+				copy_modes.push_back("\n#define MODE_FILL_INSTANCES\n#define COMPACT\n#define USERDATA_COUNT " + itos(i) + "\n");
 			}
 		}
 
@@ -270,10 +278,123 @@ bool ParticlesStorage::particles_get_emitting(RID p_particles) {
 	return particles->emitting;
 }
 
+// Systems with at least this many slots get their own profile entries in --gpu-profile.
+static const int LARGE_SYSTEM_SLOTS = 16384;
+
+void ParticlesStorage::_particles_free_living_only(Particles *p_particles) {
+	p_particles->compact_draw = false;
+	if (p_particles->compact_block_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(p_particles->compact_block_buffer); // Frees the uniform set that uses it.
+	}
+	if (p_particles->compact_command_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(p_particles->compact_command_buffer);
+	}
+	p_particles->compact_block_buffer = RID();
+	p_particles->compact_command_buffer = RID();
+	p_particles->compact_block_uniform_set = RID();
+	p_particles->compact_command_uniform_set = RID();
+	p_particles->compact_block_capacity = 0;
+	p_particles->compact_command_counts.clear();
+}
+
+// Decides whether this system draws only its living slots this frame, and makes the buffers for it. The result is
+// the same picture, so this is only about whether the extra passes are possible and worth it.
+bool ParticlesStorage::_particles_prepare_living_only(Particles *p_particles, bool p_uses_motion_vectors, uint32_t p_total_amount) {
+	const ParticleBudget::Settings &settings = ParticleBudget::get_settings();
+
+	bool eligible = settings.living_only && !p_uses_motion_vectors && !p_particles->seen_by_raytracing;
+	// Motion vectors (TAA, upscalers) compare a slot with the same slot of the last frame, which packing would break.
+	// Trails, view-dependent orders and billboard alignments are drawn from other passes that keep every slot.
+	eligible = eligible && p_particles->mode == RSE::PARTICLES_MODE_3D && p_particles->draw_order == RSE::PARTICLES_DRAW_ORDER_INDEX;
+	eligible = eligible && !(p_particles->trails_enabled && p_particles->trail_bind_poses.size() > 1);
+	eligible = eligible && int64_t(p_total_amount) >= int64_t(settings.living_only_min_amount) && p_total_amount > 0;
+	eligible = eligible && p_particles->draw_passes.size() == 1 && p_particles->draw_passes[0].is_valid();
+	eligible = eligible && RD::get_singleton()->has_feature(RD::SUPPORTS_POINT_SIZE); // Point size emulation draws without a command buffer.
+	eligible = eligible && RenderingServer::get_singleton()->get_effective_raytracing_mode() == RSE::RAYTRACING_MODE_OFF;
+
+	LocalVector<uint32_t> counts;
+	if (eligible) {
+		// The indirect command carries the index count of the surface, so the surface must have only one: no LODs and
+		// no separate shadow mesh.
+		MeshStorage *mesh_storage = MeshStorage::get_singleton();
+		RID mesh = p_particles->draw_passes[0];
+		int surface_count = mesh_storage->mesh_get_surface_count(mesh);
+		eligible = surface_count > 0 && mesh_storage->mesh_get_shadow_mesh(mesh).is_null();
+		for (int i = 0; eligible && i < surface_count; i++) {
+			void *surface = mesh_storage->mesh_get_surface(mesh, uint32_t(i));
+			if (!surface || mesh_storage->mesh_surface_has_lod(surface)) {
+				eligible = false;
+			} else {
+				counts.push_back(mesh_storage->mesh_surface_get_vertices_drawn_count(surface));
+			}
+		}
+	}
+
+	if (!eligible) {
+		p_particles->compact_draw = false;
+		return false;
+	}
+
+	uint32_t blocks = (p_total_amount + 63) / 64;
+	if (p_particles->compact_block_buffer.is_null() || p_particles->compact_block_capacity < blocks) {
+		if (p_particles->compact_block_buffer.is_valid()) {
+			RD::get_singleton()->free_rid(p_particles->compact_block_buffer);
+		}
+		// One count and two words of living bits per block of 64 slots.
+		p_particles->compact_block_buffer = RD::get_singleton()->storage_buffer_create(blocks * 3 * sizeof(uint32_t));
+		p_particles->compact_block_capacity = blocks;
+		p_particles->compact_block_uniform_set = RID();
+	}
+
+	if (p_particles->compact_command_buffer.is_null() || p_particles->compact_command_counts.size() != counts.size() || memcmp(p_particles->compact_command_counts.ptr(), counts.ptr(), counts.size() * sizeof(uint32_t)) != 0) {
+		if (p_particles->compact_command_buffer.is_valid()) {
+			RD::get_singleton()->free_rid(p_particles->compact_command_buffer);
+		}
+		// One DrawElementsIndirectCommand per surface: count, instance count (written by the GPU), and zeros.
+		const uint32_t stride = MeshStorage::INDIRECT_MULTIMESH_COMMAND_STRIDE;
+		Vector<uint8_t> data;
+		data.resize_initialized(counts.size() * stride * sizeof(uint32_t));
+		uint32_t *words = reinterpret_cast<uint32_t *>(data.ptrw());
+		for (uint32_t i = 0; i < counts.size(); i++) {
+			words[i * stride] = counts[i];
+		}
+		p_particles->compact_command_buffer = RD::get_singleton()->storage_buffer_create(data.size(), data, RD::STORAGE_BUFFER_USAGE_DISPATCH_INDIRECT);
+		p_particles->compact_command_counts = counts;
+		p_particles->compact_command_uniform_set = RID();
+	}
+
+	if (!RD::get_singleton()->uniform_set_is_valid(p_particles->compact_block_uniform_set)) {
+		Vector<RD::Uniform> uniforms;
+		RD::Uniform u;
+		u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+		u.binding = 0;
+		u.append_id(p_particles->compact_block_buffer);
+		uniforms.push_back(u);
+		p_particles->compact_block_uniform_set = RD::get_singleton()->uniform_set_create(uniforms, particles_shader.copy_shader.version_get_shader(particles_shader.copy_shader_version, ParticlesShader::COPY_MODE_COMPACT_COUNT), 1);
+	}
+	if (!RD::get_singleton()->uniform_set_is_valid(p_particles->compact_command_uniform_set)) {
+		Vector<RD::Uniform> uniforms;
+		RD::Uniform u;
+		u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+		u.binding = 0;
+		u.append_id(p_particles->compact_command_buffer);
+		uniforms.push_back(u);
+		p_particles->compact_command_uniform_set = RD::get_singleton()->uniform_set_create(uniforms, particles_shader.copy_shader.version_get_shader(particles_shader.copy_shader_version, ParticlesShader::COPY_MODE_COMPACT_SCAN), 3);
+	}
+
+	p_particles->compact_draw = true;
+	return true;
+}
+
 void ParticlesStorage::_particles_free_data(Particles *particles) {
+	_particles_free_living_only(particles);
 	if (particles->particle_buffer.is_valid()) {
 		RD::get_singleton()->free_rid(particles->particle_buffer);
 		particles->particle_buffer = RID();
+		if (particles->slot_flags_buffer.is_valid()) {
+			RD::get_singleton()->free_rid(particles->slot_flags_buffer);
+			particles->slot_flags_buffer = RID();
+		}
 		RD::get_singleton()->free_rid(particles->particle_instance_buffer);
 		particles->particle_instance_buffer = RID();
 	}
@@ -348,6 +469,79 @@ void ParticlesStorage::particles_set_amount(RID p_particles, int p_amount) {
 	particles->clear = true;
 
 	particles->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_PARTICLES);
+}
+
+void ParticlesStorage::particles_set_distance_reduction(RID p_particles, bool p_enable) {
+	Particles *particles = particles_owner.get_or_null(p_particles);
+	ERR_FAIL_NULL(particles);
+	particles->distance_reduction = p_enable;
+}
+
+float ParticlesStorage::particles_get_applied_amount_ratio(RID p_particles) {
+	Particles *particles = particles_owner.get_or_null(p_particles);
+	ERR_FAIL_NULL_V(particles, 1.0);
+	return particles->applied_ratio < 0.0 ? particles->amount_ratio : particles->applied_ratio;
+}
+
+void ParticlesStorage::particles_set_view_distance(RID p_particles, float p_distance) {
+	Particles *particles = particles_owner.get_or_null(p_particles);
+	ERR_FAIL_NULL(particles);
+	uint64_t frame = RSG::rasterizer->get_frame_number();
+	if (particles->view_distance_frame == frame) {
+		// Several cameras saw it this frame: the nearest one counts.
+		particles->view_distance = MIN(particles->view_distance, p_distance);
+	} else {
+		particles->view_distance = p_distance;
+		particles->view_distance_frame = frame;
+	}
+}
+
+// Works out how many particles each system that is simulated this frame should emit.
+void ParticlesStorage::_update_applied_ratios() {
+	const ParticleBudget::Settings &settings = ParticleBudget::get_settings();
+	const uint64_t frame = RSG::rasterizer->get_frame_number();
+
+	LocalVector<Particles *> systems;
+	LocalVector<ParticleBudget::Item> items;
+	for (SelfList<Particles> *E = particle_update_list.first(); E; E = E->next()) {
+		Particles *p = E->self();
+		ParticleBudget::Item item;
+		item.amount = p->amount;
+		item.user_ratio = p->amount_ratio;
+		item.distance = (p->view_distance_frame != UINT64_MAX && p->view_distance_frame + 2 >= frame) ? p->view_distance : -1.0f;
+		item.reducible = p->mode == RSE::PARTICLES_MODE_3D && p->distance_reduction;
+		systems.push_back(p);
+		items.push_back(item);
+	}
+	if (systems.is_empty()) {
+		return;
+	}
+
+	double before = 0.0, after = 0.0;
+	bool reduced = ParticleBudget::solve(settings, items.ptr(), items.size(), &before, &after);
+	if (reduced) {
+		static int64_t notified_budget = -1;
+		if (notified_budget != settings.max_particles) {
+			notified_budget = settings.max_particles;
+			WARN_PRINT(vformat("Particle limit reached: about %d living particles are expected and the limit is %d. Far and small effects are thinned out. Raise rendering/particles/budget/max_particles or call RenderingServer.particles_set_budget() if this is too low.", int64_t(before), settings.max_particles));
+		}
+	}
+
+	const bool reducing = settings.distance_enabled || reduced;
+	const float blend = 1.0f - Math::exp(-float(RendererCompositorRD::get_singleton()->get_frame_delta_time()) / 0.4f);
+	for (uint32_t i = 0; i < systems.size(); i++) {
+		Particles *p = systems[i];
+		float target = items[i].ratio;
+		if (!reducing || p->applied_ratio < 0.0 || !items[i].reducible) {
+			// Nothing to reduce: exactly what the developer set, as before.
+			p->applied_ratio = reducing ? target : p->amount_ratio;
+		} else {
+			p->applied_ratio += (target - p->applied_ratio) * blend;
+			if (Math::abs(target - p->applied_ratio) < 0.002f) {
+				p->applied_ratio = target;
+			}
+		}
+	}
 }
 
 void ParticlesStorage::particles_set_amount_ratio(RID p_particles, float p_amount_ratio) {
@@ -726,6 +920,16 @@ void ParticlesStorage::particles_set_emitter_velocity(RID p_particles, const Vec
 	particles->emitter_velocity = p_velocity;
 }
 
+void ParticlesStorage::particles_shift_world(RID p_particles, const Vector3 &p_offset) {
+	Particles *particles = particles_owner.get_or_null(p_particles);
+	ERR_FAIL_NULL(particles);
+
+	if (particles->use_local_coords) {
+		return; // Local particles move with their node.
+	}
+	particles->pending_world_shift += p_offset;
+}
+
 void ParticlesStorage::particles_set_interp_to_end(RID p_particles, float p_interp) {
 	Particles *particles = particles_owner.get_or_null(p_particles);
 	ERR_FAIL_NULL(particles);
@@ -782,7 +986,60 @@ void ParticlesStorage::particles_set_canvas_sdf_collision(RID p_particles, bool 
 	particles->sdf_collision_texture = p_texture;
 }
 
+// Godot-Noa: moves the particles of a system that is not simulating at the moment (paused, speed scale 0), after the world origin was shifted.
+void ParticlesStorage::_particles_shift_only(Particles *p_particles) {
+	MaterialStorage *material_storage = MaterialStorage::get_singleton();
+	if (p_particles->particles_material_uniform_set.is_null() || !RD::get_singleton()->uniform_set_is_valid(p_particles->particles_material_uniform_set) || p_particles->collision_textures_uniform_set.is_null() || !RD::get_singleton()->uniform_set_is_valid(p_particles->collision_textures_uniform_set)) {
+		return; // Never simulated, so there is nothing to move yet.
+	}
+	ParticleProcessMaterialData *m = static_cast<ParticleProcessMaterialData *>(material_storage->material_get_data(p_particles->process_material, MaterialStorage::SHADER_TYPE_PARTICLES));
+	if (!m) {
+		m = static_cast<ParticleProcessMaterialData *>(material_storage->material_get_data(particles_shader.default_material, MaterialStorage::SHADER_TYPE_PARTICLES));
+	}
+	ERR_FAIL_NULL(m);
+
+	ParticlesShader::PushConstant push_constant = {};
+	int process_amount = p_particles->amount;
+	if (p_particles->trails_enabled && p_particles->trail_bind_poses.size() > 1) {
+		process_amount *= p_particles->trail_bind_poses.size();
+	}
+	push_constant.total_particles = p_particles->amount;
+	push_constant.lifetime = p_particles->lifetime;
+	push_constant.trail_size = p_particles->trail_params.size();
+	push_constant.world_shift[0] = p_particles->pending_world_shift.x;
+	push_constant.world_shift[1] = p_particles->pending_world_shift.y;
+	push_constant.world_shift[2] = p_particles->pending_world_shift.z;
+	push_constant.shift_only = 1;
+	p_particles->pending_world_shift = Vector3();
+
+	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
+	RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, m->shader_data->pipeline.get_rid());
+	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles_shader.base_uniform_set, BASE_UNIFORM_SET);
+	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, p_particles->particles_material_uniform_set, MATERIAL_UNIFORM_SET);
+	RD::get_singleton()->compute_list_bind_uniform_set(compute_list, p_particles->collision_textures_uniform_set, COLLISION_TEXTURTES_UNIFORM_SET);
+	if (m->uniform_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(m->uniform_set)) {
+		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, m->uniform_set, 3);
+		m->set_as_used();
+	}
+	RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(ParticlesShader::PushConstant));
+	if (p_particles->trails_enabled && p_particles->trail_bind_poses.size() > 1) {
+		RD::get_singleton()->compute_list_dispatch_threads(compute_list, process_amount / p_particles->trail_bind_poses.size(), 1, 1);
+		RD::get_singleton()->compute_list_add_barrier(compute_list);
+		push_constant.trail_pass = true;
+		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(ParticlesShader::PushConstant));
+		RD::get_singleton()->compute_list_dispatch_threads(compute_list, process_amount - p_particles->amount, 1, 1);
+	} else {
+		RD::get_singleton()->compute_list_dispatch_threads(compute_list, process_amount, 1, 1);
+	}
+	RD::get_singleton()->compute_list_end();
+}
+
 void ParticlesStorage::_particles_process(Particles *p_particles, double p_delta) {
+	if (p_particles->amount >= LARGE_SYSTEM_SLOTS) {
+		// A timestamp names the section that follows it. Splits the profile of a big system into simulate and copy.
+		RENDER_TIMESTAMP("Update GPUParticles: simulate (large systems)");
+	}
+
 	TextureStorage *texture_storage = TextureStorage::get_singleton();
 	MaterialStorage *material_storage = MaterialStorage::get_singleton();
 
@@ -802,6 +1059,13 @@ void ParticlesStorage::_particles_process(Particles *p_particles, double p_delta
 			u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
 			u.binding = 1;
 			u.append_id(p_particles->particle_buffer);
+			uniforms.push_back(u);
+		}
+		{
+			RD::Uniform u;
+			u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+			u.binding = 4;
+			u.append_id(p_particles->slot_flags_buffer);
 			uniforms.push_back(u);
 		}
 
@@ -875,7 +1139,7 @@ void ParticlesStorage::_particles_process(Particles *p_particles, double p_delta
 
 	frame_params.cycle = p_particles->cycle_number;
 	frame_params.frame = p_particles->frame_counter++;
-	frame_params.amount_ratio = p_particles->amount_ratio;
+	frame_params.amount_ratio = p_particles->applied_ratio < 0.0 ? p_particles->amount_ratio : p_particles->applied_ratio;
 	frame_params.pad1 = 0;
 	frame_params.pad2 = 0;
 	frame_params.emitter_velocity[0] = p_particles->emitter_velocity.x;
@@ -1146,6 +1410,11 @@ void ParticlesStorage::_particles_process(Particles *p_particles, double p_delta
 	push_constant.use_fractional_delta = p_particles->fractional_delta;
 	push_constant.sub_emitter_mode = !p_particles->emitting && p_particles->emission_buffer && (p_particles->emission_buffer->particle_count > 0 || p_particles->force_sub_emit);
 	push_constant.trail_pass = false;
+	push_constant.world_shift[0] = p_particles->pending_world_shift.x;
+	push_constant.world_shift[1] = p_particles->pending_world_shift.y;
+	push_constant.world_shift[2] = p_particles->pending_world_shift.z;
+	push_constant.shift_only = 0;
+	p_particles->pending_world_shift = Vector3();
 
 	p_particles->force_sub_emit = false; //reset
 
@@ -1192,7 +1461,19 @@ void ParticlesStorage::_particles_process(Particles *p_particles, double p_delta
 		p_particles->trail_params[0] = p_particles->frame_history[0];
 	}
 
-	RD::get_singleton()->buffer_update(p_particles->frame_params_buffer, 0, sizeof(ParticlesFrameParams) * p_particles->trail_params.size(), p_particles->trail_params.ptr());
+	// Send only what the shader reads: the header, plus the attractors and colliders that are in use. The arrays
+	// are 32 entries each and make the struct about 6.6 KB, which was copied for every system every step. With
+	// trails there are several structs back to back, so that case keeps sending everything.
+	size_t frame_params_size = sizeof(ParticlesFrameParams) * p_particles->trail_params.size();
+	if (p_particles->trail_params.size() == 1) {
+		const ParticlesFrameParams &used = p_particles->trail_params[0];
+		if (used.collider_count > 0) {
+			frame_params_size = offsetof(ParticlesFrameParams, colliders) + sizeof(ParticlesFrameParams::Collider) * MIN<uint32_t>(used.collider_count, ParticlesFrameParams::MAX_COLLIDERS);
+		} else {
+			frame_params_size = offsetof(ParticlesFrameParams, attractors) + sizeof(ParticlesFrameParams::Attractor) * MIN<uint32_t>(used.attractor_count, ParticlesFrameParams::MAX_ATTRACTORS);
+		}
+	}
+	RD::get_singleton()->buffer_update(p_particles->frame_params_buffer, 0, frame_params_size, p_particles->trail_params.ptr());
 
 	ParticleProcessMaterialData *m = static_cast<ParticleProcessMaterialData *>(material_storage->material_get_data(p_particles->process_material, MaterialStorage::SHADER_TYPE_PARTICLES));
 	if (!m) {
@@ -1373,6 +1654,10 @@ void ParticlesStorage::_particles_update_buffers(Particles *particles) {
 			RD::get_singleton()->free_rid(particles->particle_buffer);
 			particles->particle_buffer = RID();
 		}
+		if (particles->slot_flags_buffer.is_valid()) {
+			RD::get_singleton()->free_rid(particles->slot_flags_buffer);
+			particles->slot_flags_buffer = RID();
+		}
 
 	} else if (enable_motion_vectors) {
 		// Only motion vectors are required, release the transforms buffer and uniform set.
@@ -1399,6 +1684,11 @@ void ParticlesStorage::_particles_update_buffers(Particles *particles) {
 			particles->particle_buffer = RD::get_singleton()->storage_buffer_create((sizeof(ParticleData) + userdata_count * sizeof(float) * 4) * total_amount);
 			particles->userdata_count = userdata_count;
 			particles->restart_request = true;
+
+			// Godot-Noa: all slots start dead.
+			PackedByteArray flags_data;
+			flags_data.resize_initialized(sizeof(uint32_t) * total_amount);
+			particles->slot_flags_buffer = RD::get_singleton()->storage_buffer_create(flags_data.size(), flags_data);
 		}
 
 		if (particles->particle_instance_buffer.is_null()) {
@@ -1411,7 +1701,12 @@ void ParticlesStorage::_particles_update_buffers(Particles *particles) {
 
 			data.resize_initialized(particle_instance_buffer_size);
 
-			particles->particle_instance_buffer = RD::get_singleton()->storage_buffer_create(particle_instance_buffer_size, data);
+			// Ray tracing reads per-instance custom data through the buffer device address.
+			BitField<RD::BufferCreationBits> instance_flags = 0;
+			if (RD::get_singleton()->has_feature(RD::SUPPORTS_RAYTRACING_PIPELINE) || RD::get_singleton()->has_feature(RD::SUPPORTS_RAY_QUERY)) {
+				instance_flags.set_flag(RD::BUFFER_CREATION_DEVICE_ADDRESS_BIT);
+			}
+			particles->particle_instance_buffer = RD::get_singleton()->storage_buffer_create(particle_instance_buffer_size, data, 0, instance_flags);
 		}
 
 		{
@@ -1429,6 +1724,13 @@ void ParticlesStorage::_particles_update_buffers(Particles *particles) {
 				u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
 				u.binding = 2;
 				u.append_id(particles->particle_instance_buffer);
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+				u.binding = 3;
+				u.append_id(particles->slot_flags_buffer);
 				uniforms.push_back(u);
 			}
 
@@ -1450,6 +1752,7 @@ void ParticlesStorage::update_particles() {
 		return;
 	}
 
+	_update_applied_ratios();
 	RENDER_TIMESTAMP("Update GPUParticles");
 	uint32_t frame = RSG::rasterizer->get_frame_number();
 	bool uses_motion_vectors = RSG::viewport->get_num_viewports_with_motion_vectors() > 0 || (RendererCompositorStorage::get_singleton()->get_num_compositor_effects_with_motion_vectors() > 0);
@@ -1632,6 +1935,11 @@ void ParticlesStorage::update_particles() {
 		// Ensure that memory is initialized (the code above should ensure that _particles_process is always called at least once upon clearing).
 		DEV_ASSERT(!particles->clear);
 
+		if (particles->pending_world_shift != Vector3()) {
+			// Not simulated in this frame (paused, speed scale 0): the world origin still has to be followed.
+			_particles_shift_only(particles);
+		}
+
 		int total_amount = particles->amount;
 		if (particles->trails_enabled && particles->trail_bind_poses.size() > 1) {
 			total_amount *= particles->trail_bind_poses.size();
@@ -1713,16 +2021,53 @@ void ParticlesStorage::update_particles() {
 			copy_push_constant.lifetime_reverse = particles->draw_order == RSE::PARTICLES_DRAW_ORDER_REVERSE_LIFETIME;
 			copy_push_constant.motion_vectors_current_offset = particles->instance_motion_vectors_current_offset;
 
+			bool living_only = _particles_prepare_living_only(particles, uses_motion_vectors, total_amount);
+			if (particles->amount >= LARGE_SYSTEM_SLOTS) {
+				RENDER_TIMESTAMP(living_only ? "Update GPUParticles: pack living slots (large systems)" : "Update GPUParticles: copy to instances (large systems)");
+			}
+
 			RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
 			copy_push_constant.copy_mode_2d = particles->mode == RSE::PARTICLES_MODE_2D ? 1 : 0;
-			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, particles_shader.copy_pipelines[particles->userdata_count][ParticlesShader::COPY_MODE_FILL_INSTANCES].get_rid());
-			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->particles_copy_uniform_set, 0);
-			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->trail_bind_pose_uniform_set, 2);
-			RD::get_singleton()->compute_list_set_push_constant(compute_list, &copy_push_constant, sizeof(ParticlesShader::CopyPushConstant));
+			if (living_only) {
+				// Count the living slots per workgroup, scan the counts (the total goes into the draw commands), then
+				// write each living slot to its packed place. The order of the slots stays the same.
+				copy_push_constant.lifetime_split = particles->compact_command_counts.size(); // The scan pass reads the number of commands from here.
+				const uint32_t pass_modes[3] = { ParticlesShader::COPY_MODE_COMPACT_COUNT, ParticlesShader::COPY_MODE_COMPACT_SCAN, ParticlesShader::COPY_MODE_FILL_INSTANCES_COMPACT };
+				for (uint32_t pass = 0; pass < 3; pass++) {
+					if (pass > 0) {
+						RD::get_singleton()->compute_list_add_barrier(compute_list);
+					}
+					RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, particles_shader.copy_pipelines[particles->userdata_count][pass_modes[pass]].get_rid());
+					RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->particles_copy_uniform_set, 0);
+					RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->compact_block_uniform_set, 1);
+					RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->trail_bind_pose_uniform_set, 2);
+					if (pass == 1) {
+						RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->compact_command_uniform_set, 3);
+					}
+					RD::get_singleton()->compute_list_set_push_constant(compute_list, &copy_push_constant, sizeof(ParticlesShader::CopyPushConstant));
+					if (pass == 1) {
+						RD::get_singleton()->compute_list_dispatch(compute_list, 1, 1, 1);
+					} else {
+						RD::get_singleton()->compute_list_dispatch_threads(compute_list, total_amount, 1, 1);
+					}
+				}
+			} else {
+				RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, particles_shader.copy_pipelines[particles->userdata_count][ParticlesShader::COPY_MODE_FILL_INSTANCES].get_rid());
+				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->particles_copy_uniform_set, 0);
+				RD::get_singleton()->compute_list_bind_uniform_set(compute_list, particles->trail_bind_pose_uniform_set, 2);
+				RD::get_singleton()->compute_list_set_push_constant(compute_list, &copy_push_constant, sizeof(ParticlesShader::CopyPushConstant));
 
-			RD::get_singleton()->compute_list_dispatch_threads(compute_list, total_amount, 1, 1);
+				RD::get_singleton()->compute_list_dispatch_threads(compute_list, total_amount, 1, 1);
+			}
 
 			RD::get_singleton()->compute_list_end();
+
+			if (particles->amount >= LARGE_SYSTEM_SLOTS) {
+				RENDER_TIMESTAMP("Update GPUParticles"); // Back to the general section until the next system.
+			}
+		} else {
+			// The view-dependent copy in particles_set_view_axis() writes every slot.
+			particles->compact_draw = false;
 		}
 
 		particles->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_AABB);

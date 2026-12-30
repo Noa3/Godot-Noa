@@ -53,6 +53,8 @@ params;
 
 #include "../samplers_inc.glsl"
 
+layout(set = 0, binding = 0) uniform texture2DArray volumetric_fog_noise;
+
 layout(set = 0, binding = 1, std430) restrict readonly buffer GlobalShaderUniformData {
 	vec4 data[];
 }
@@ -79,7 +81,12 @@ layout(set = 0, binding = 2, std140) uniform SkySceneData {
 	float z_far; // 4 - 52
 	uint directional_light_count; // 4 - 56
 	bool fog_use_legacy_blending; // 4 - 60
-	uint pad1; // 4 - 64
+	uint volumetric_fog_sampling; // 4 - 64
+
+	uint frame_number; // 4 - 68
+	uint pad2; // 4 - 72
+	uint pad3; // 4 - 76
+	uint pad4; // 4 - 80
 }
 sky_scene_data;
 
@@ -147,6 +154,8 @@ vec3 interleaved_gradient_noise(vec2 pos) {
 }
 #endif
 
+#include "../volumetric_fog_sampling_inc.glsl"
+
 vec4 volumetric_fog_process(vec2 screen_uv) {
 #ifdef USE_MULTIVIEW
 	vec4 reprojected = sky_scene_data.combined_reprojection[ViewIndex] * vec4(screen_uv * 2.0 - 1.0, 0.0, 1.0); // Unproject at the far plane
@@ -155,7 +164,7 @@ vec4 volumetric_fog_process(vec2 screen_uv) {
 	vec3 fog_pos = vec3(screen_uv, 1.0);
 #endif
 
-	return texture(sampler3D(volumetric_fog_texture, SAMPLER_LINEAR_CLAMP), fog_pos);
+	return volumetric_fog_sample(volumetric_fog_texture, volumetric_fog_noise, SAMPLER_LINEAR_CLAMP, fog_pos, sky_scene_data.volumetric_fog_sampling, uvec2(gl_FragCoord.xy), sky_scene_data.frame_number);
 }
 
 vec4 fog_process(vec3 view, vec3 sky_color) {
@@ -234,6 +243,9 @@ void main() {
 
 	vec3 color = vec3(0.0, 0.0, 0.0);
 	float alpha = 1.0; // Only available to subpasses
+	// The half and quarter resolution buffers were written with the brightness multiplier applied, and the final colour
+	// gets it again, so it is taken out of the colour when they are read (otherwise it would count twice). The alpha
+	// was written as it is and is left alone.
 	vec4 half_res_color = vec4(1.0);
 	vec4 quarter_res_color = vec4(1.0);
 	vec4 custom_fog = vec4(0.0);
@@ -241,27 +253,33 @@ void main() {
 #ifdef USE_CUBEMAP_PASS
 
 #ifdef USES_HALF_RES_COLOR
-	half_res_color = texture(sampler2D(half_res, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3_to_oct_with_border(cube_normal, params.border_size)) / params.luminance_multiplier;
+	half_res_color = texture(sampler2D(half_res, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3_to_oct_with_border(cube_normal, params.border_size));
+	half_res_color.rgb /= params.luminance_multiplier * max(params.brightness_multiplier, 0.0001);
 #endif
 #ifdef USES_QUARTER_RES_COLOR
-	quarter_res_color = texture(sampler2D(quarter_res, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3_to_oct_with_border(cube_normal, params.border_size)) / params.luminance_multiplier;
+	quarter_res_color = texture(sampler2D(quarter_res, SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3_to_oct_with_border(cube_normal, params.border_size));
+	quarter_res_color.rgb /= params.luminance_multiplier * max(params.brightness_multiplier, 0.0001);
 #endif
 
 #else
 
 #ifdef USES_HALF_RES_COLOR
 #ifdef USE_MULTIVIEW
-	half_res_color = textureLod(sampler2DArray(half_res, SAMPLER_LINEAR_CLAMP), vec3(uv, ViewIndex), 0.0) / params.luminance_multiplier;
+	half_res_color = textureLod(sampler2DArray(half_res, SAMPLER_LINEAR_CLAMP), vec3(uv, ViewIndex), 0.0);
+	half_res_color.rgb /= params.luminance_multiplier * max(params.brightness_multiplier, 0.0001);
 #else
-	half_res_color = textureLod(sampler2D(half_res, SAMPLER_LINEAR_CLAMP), uv, 0.0) / params.luminance_multiplier;
+	half_res_color = textureLod(sampler2D(half_res, SAMPLER_LINEAR_CLAMP), uv, 0.0);
+	half_res_color.rgb /= params.luminance_multiplier * max(params.brightness_multiplier, 0.0001);
 #endif // USE_MULTIVIEW
 #endif // USES_HALF_RES_COLOR
 
 #ifdef USES_QUARTER_RES_COLOR
 #ifdef USE_MULTIVIEW
-	quarter_res_color = textureLod(sampler2DArray(quarter_res, SAMPLER_LINEAR_CLAMP), vec3(uv, ViewIndex), 0.0) / params.luminance_multiplier;
+	quarter_res_color = textureLod(sampler2DArray(quarter_res, SAMPLER_LINEAR_CLAMP), vec3(uv, ViewIndex), 0.0);
+	quarter_res_color.rgb /= params.luminance_multiplier * max(params.brightness_multiplier, 0.0001);
 #else
-	quarter_res_color = textureLod(sampler2D(quarter_res, SAMPLER_LINEAR_CLAMP), uv, 0.0) / params.luminance_multiplier;
+	quarter_res_color = textureLod(sampler2D(quarter_res, SAMPLER_LINEAR_CLAMP), uv, 0.0);
+	quarter_res_color.rgb /= params.luminance_multiplier * max(params.brightness_multiplier, 0.0001);
 #endif // USE_MULTIVIEW
 #endif // USES_QUARTER_RES_COLOR
 

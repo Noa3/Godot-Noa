@@ -579,7 +579,18 @@ Node *SceneState::_instantiate(GenEditState p_edit_state, LocalVector<DeferredNo
 				}
 			}
 
-			//name
+			// Prefab nodes that this scene removed from an instance (Godot-Noa): the instance stores their
+			// paths in the "_removed_nodes" metadata. Plain Godot ignores the metadata and keeps the nodes.
+			if (n.instance >= 0 && node->has_meta(SNAME("_removed_nodes"))) {
+				const Array removed = node->get_meta(SNAME("_removed_nodes"));
+				for (const Variant &path : removed) {
+					Node *target = node->get_node_or_null(path);
+					if (target && target != node && target->get_parent()) {
+						target->get_parent()->remove_child(target);
+						memdelete(target);
+					}
+				}
+			}
 
 			//groups
 			for (int j = 0; j < n.groups.size(); j++) {
@@ -1778,11 +1789,21 @@ void SceneState::set_bundled_scene(const Dictionary &p_dictionary) {
 		variants.clear();
 	}
 
-	nodes.resize(node_count);
-	if (node_count) {
+	// The arrays come from a file and can be damaged: every read is checked against the array size,
+	// and the state is cleared again if the data does not hold together.
+	const int nodes_size = snodes.size();
+	const int conns_size = sconns.size();
+	bool valid = node_count >= 0 && conn_count >= 0;
+
+	nodes.resize(valid ? node_count : 0);
+	if (valid && node_count) {
 		const int *r = snodes.ptr();
 		int idx = 0;
-		for (int i = 0; i < node_count; i++) {
+		for (int i = 0; i < node_count && valid; i++) {
+			if (idx + 6 > nodes_size) {
+				valid = false;
+				break;
+			}
 			NodeData &nd = nodes.write[i];
 			nd.parent = r[idx++];
 			nd.owner = r[idx++];
@@ -1792,30 +1813,49 @@ void SceneState::set_bundled_scene(const Dictionary &p_dictionary) {
 			nd.index = (name_index >> NAME_INDEX_BITS);
 			nd.index--; //0 is invalid, stored as 1
 			nd.instance = r[idx++];
-			nd.properties.resize(r[idx++]);
+			int property_count = r[idx++];
+			if (property_count < 0 || (int64_t)property_count * 2 + 1 > nodes_size - idx) {
+				valid = false;
+				break;
+			}
+			nd.properties.resize(property_count);
 			for (int j = 0; j < nd.properties.size(); j++) {
 				nd.properties.write[j].name = r[idx++];
 				nd.properties.write[j].value = r[idx++];
 			}
-			nd.groups.resize(r[idx++]);
+			int group_count = r[idx++];
+			if (group_count < 0 || group_count > nodes_size - idx) {
+				valid = false;
+				break;
+			}
+			nd.groups.resize(group_count);
 			for (int j = 0; j < nd.groups.size(); j++) {
 				nd.groups.write[j] = r[idx++];
 			}
 		}
 	}
 
-	connections.resize(conn_count);
-	if (conn_count) {
+	connections.resize(valid ? conn_count : 0);
+	if (valid && conn_count) {
 		const int *r = sconns.ptr();
 		int idx = 0;
-		for (int i = 0; i < conn_count; i++) {
+		for (int i = 0; i < conn_count && valid; i++) {
+			if (idx + 6 > conns_size) {
+				valid = false;
+				break;
+			}
 			ConnectionData &cd = connections.write[i];
 			cd.from = r[idx++];
 			cd.to = r[idx++];
 			cd.signal = r[idx++];
 			cd.method = r[idx++];
 			cd.flags = r[idx++];
-			cd.binds.resize(r[idx++]);
+			int bind_count = r[idx++];
+			if (bind_count < 0 || (int64_t)bind_count + (version >= 3 ? 1 : 0) > conns_size - idx) {
+				valid = false;
+				break;
+			}
+			cd.binds.resize(bind_count);
 
 			for (int j = 0; j < cd.binds.size(); j++) {
 				cd.binds.write[j] = r[idx++];
@@ -1864,7 +1904,74 @@ void SceneState::set_bundled_scene(const Dictionary &p_dictionary) {
 		editable_instances.write[i] = ei[i];
 	}
 
+	if (valid) {
+		valid = _are_indices_valid();
+	}
+	if (!valid) {
+		clear();
+		ERR_FAIL_MSG("Invalid scene: the bundled scene data is damaged or inconsistent.");
+	}
+
 	//path=p_dictionary["path"];
+}
+
+bool SceneState::_are_indices_valid() const {
+	// Instantiating reads names, variants and node paths by index without further checks, so every index must be valid here.
+	const int name_count = names.size();
+	const int variant_count = variants.size();
+	const int node_count = nodes.size();
+	const int path_count = node_paths.size();
+
+	if (base_scene_idx >= variant_count) {
+		return false;
+	}
+	for (int i = 0; i < node_count; i++) {
+		const NodeData &nd = nodes[i];
+		if ((int)nd.name >= name_count || (nd.type != TYPE_INSTANTIATED && (nd.type < 0 || nd.type >= name_count))) {
+			return false;
+		}
+		if (nd.parent != -1 && !_is_node_id_valid(nd.parent, node_count, path_count)) {
+			return false;
+		}
+		if (nd.owner >= 0 && !_is_node_id_valid(nd.owner, node_count, path_count)) {
+			return false;
+		}
+		if (nd.instance >= 0 && (nd.instance & FLAG_MASK) >= variant_count) {
+			return false;
+		}
+		for (const NodeData::Property &prop : nd.properties) {
+			if ((prop.name & FLAG_PROP_NAME_MASK) >= name_count || prop.value < 0 || prop.value >= variant_count) {
+				return false;
+			}
+		}
+		for (int group : nd.groups) {
+			if (group < 0 || group >= name_count) {
+				return false;
+			}
+		}
+	}
+	for (const ConnectionData &cd : connections) {
+		if (!_is_node_id_valid(cd.from, node_count, path_count) || !_is_node_id_valid(cd.to, node_count, path_count)) {
+			return false;
+		}
+		if (cd.signal < 0 || cd.signal >= name_count || cd.method < 0 || cd.method >= name_count) {
+			return false;
+		}
+		for (int bind : cd.binds) {
+			if (bind < 0 || bind >= variant_count) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+bool SceneState::_is_node_id_valid(int p_id, int p_node_count, int p_path_count) {
+	if (p_id < 0) {
+		return false;
+	}
+	const int index = p_id & FLAG_MASK;
+	return index < ((p_id & FLAG_ID_IS_PATH) ? p_path_count : p_node_count);
 }
 
 Dictionary SceneState::get_bundled_scene() const {

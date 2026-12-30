@@ -1486,6 +1486,14 @@
 				Sets the variables to be used with the screen-space ambient occlusion (SSAO) post-process effect. See [Environment] for more details.
 			</description>
 		</method>
+		<method name="environment_set_ssao_method">
+			<return type="void" />
+			<param index="0" name="env" type="RID" />
+			<param index="1" name="method" type="int" enum="RenderingServer.EnvironmentSSAOMethod" />
+			<description>
+				Sets the algorithm of the screen-space ambient occlusion (SSAO) post-process effect. See [Environment] for more details.
+			</description>
+		</method>
 		<method name="environment_set_ssao_quality">
 			<return type="void" />
 			<param index="0" name="quality" type="int" enum="RenderingServer.EnvironmentSSAOQuality" />
@@ -1690,6 +1698,18 @@
 
 					print(RenderingServer.get_rendering_info(RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
 				[/codeblock]
+			</description>
+		</method>
+		<method name="get_pending_shader_compilations" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many geometry instances currently show a placeholder, or nothing, because a shader or a pipeline of theirs is still being compiled in the background (see [method set_shader_compile_mode]). Is [code]0[/code] when every shader is ready, so a loading screen can wait for it. The same information is available as [constant RENDERING_NOT_READY_SHADER_COMPILATION] in [code]get_rendering_not_ready_reasons()[/code].
+			</description>
+		</method>
+		<method name="get_shader_compile_mode" qualifiers="const">
+			<return type="int" enum="RenderingServer.ShaderCompileMode" />
+			<description>
+				Returns the project-wide shader compile mode. See [method set_shader_compile_mode].
 			</description>
 		</method>
 		<method name="get_shader_parameter_list" qualifiers="const">
@@ -1934,6 +1954,14 @@
 				Sets the level of detail bias to use when rendering the specified 3D geometry instance. Higher values result in higher detail from further away. Equivalent to [member GeometryInstance3D.lod_bias].
 			</description>
 		</method>
+		<method name="instance_geometry_set_shader_compile_mode">
+			<return type="void" />
+			<param index="0" name="instance" type="RID" />
+			<param index="1" name="mode" type="int" enum="RenderingServer.ShaderCompileMode" />
+			<description>
+				Sets what the specified 3D geometry instance does while the shader of one of its materials is still being compiled. Equivalent to [member GeometryInstance3D.shader_compile_mode].
+			</description>
+		</method>
 		<method name="instance_geometry_set_material_overlay">
 			<return type="void" />
 			<param index="0" name="instance" type="RID" />
@@ -1997,6 +2025,17 @@
 			<param index="2" name="weight" type="float" />
 			<description>
 				Sets the weight for a given blend shape associated with this instance.
+			</description>
+		</method>
+		<method name="instance_set_cull_hidden">
+			<return type="void" />
+			<param index="0" name="instance" type="RID" />
+			<param index="1" name="hidden" type="bool" />
+			<param index="2" name="keep_shadows" type="bool" default="true" />
+			<description>
+				If [code]true[/code], the instance is left out when the camera is culled, like an instance that is not visible. This state is separate from [method instance_set_visible], so something that culls by its own rules (such as [RoomCulling3D]) never changes the visibility that a node or a script has set.
+				If [param keep_shadows] is [code]true[/code], a hidden instance still casts shadows (sun and omni and spot lights), so it is only left out of the picture and not of the lighting. If [code]false[/code], it is left out of the shadows as well, which is faster but can make shadows missing. Only has an effect while [param hidden] is [code]true[/code].
+				The instance is still used for global illumination, path tracing and when reflection probes are captured, so lighting and reflections do not change when it is hidden.
 			</description>
 		</method>
 		<method name="instance_set_custom_aabb">
@@ -2144,6 +2183,14 @@
 			<param index="1" name="enable" type="bool" />
 			<description>
 				If [code]true[/code], this directional light will blend between shadow map splits resulting in a smoother transition between them. Equivalent to [member DirectionalLight3D.directional_shadow_blend_splits].
+			</description>
+		</method>
+		<method name="light_directional_set_split_mode">
+			<return type="void" />
+			<param index="0" name="light" type="RID" />
+			<param index="1" name="mode" type="int" enum="RenderingServer.LightDirectionalSplitMode" />
+			<description>
+				Sets how the shadow split distances of this directional light are chosen. Equivalent to [member DirectionalLight3D.directional_shadow_split_mode].
 			</description>
 		</method>
 		<method name="light_directional_set_shadow_mode">
@@ -3154,6 +3201,19 @@
 				Manually emits particles from the [param particles] instance.
 			</description>
 		</method>
+		<method name="particles_get_applied_amount_ratio">
+			<return type="float" />
+			<param index="0" name="particles" type="RID" />
+			<description>
+				Returns the ratio of particles the system really emits at the moment: its amount ratio, lowered by the distance reduction and by the particle limit. See [member ProjectSettings.rendering/particles/distance_reduction/enabled] and [member ProjectSettings.rendering/particles/budget/max_particles].
+			</description>
+		</method>
+		<method name="particles_get_budget">
+			<return type="int" />
+			<description>
+				Returns the limit set by [method particles_set_budget]. [code]0[/code] means no limit.
+			</description>
+		</method>
 		<method name="particles_get_current_aabb">
 			<return type="AABB" />
 			<param index="0" name="particles" type="RID" />
@@ -3166,6 +3226,18 @@
 			<param index="0" name="particles" type="RID" />
 			<description>
 				Returns [code]true[/code] if particles are currently set to emitting.
+			</description>
+		</method>
+		<method name="particles_is_distance_reduction_enabled">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while the distance reduction is on. See [method particles_set_distance_reduction_enabled].
+			</description>
+		</method>
+		<method name="particles_is_draw_living_only">
+			<return type="bool" />
+			<description>
+				[b]Godot-Noa only.[/b] Returns [code]true[/code] while large GPU particle systems draw only their living particles. See [method particles_set_draw_living_only].
 			</description>
 		</method>
 		<method name="particles_is_inactive">
@@ -3215,6 +3287,13 @@
 				Sets the amount ratio for particles to be emitted. Equivalent to [member GPUParticles3D.amount_ratio].
 			</description>
 		</method>
+		<method name="particles_set_budget">
+			<return type="void" />
+			<param index="0" name="max_particles" type="int" />
+			<description>
+				Sets the limit of expected living particles over all particle systems that are simulated in a frame. [code]0[/code] means no limit. Starts with the value of [member ProjectSettings.rendering/particles/budget/max_particles]. When the expected number is above the limit, far and small systems are thinned out first, evenly and without popping, and a warning is printed once.
+			</description>
+		</method>
 		<method name="particles_set_collision_base_size">
 			<return type="void" />
 			<param index="0" name="particles" type="RID" />
@@ -3229,6 +3308,37 @@
 			<param index="1" name="aabb" type="AABB" />
 			<description>
 				Sets a custom axis-aligned bounding box for the particle system. Equivalent to [member GPUParticles3D.visibility_aabb].
+			</description>
+		</method>
+		<method name="particles_set_distance_reduction">
+			<return type="void" />
+			<param index="0" name="particles" type="RID" />
+			<param index="1" name="enable" type="bool" />
+			<description>
+				If [code]true[/code], the system may be thinned out by distance and by the particle limit. The default is [code]false[/code]. See [member GPUParticles3D.distance_reduction].
+			</description>
+		</method>
+		<method name="particles_set_distance_reduction_enabled">
+			<return type="void" />
+			<param index="0" name="enable" type="bool" />
+			<description>
+				Turns the distance reduction on or off while the game runs, for example from a quality menu. Starts with [member ProjectSettings.rendering/particles/distance_reduction/enabled].
+			</description>
+		</method>
+		<method name="particles_set_distance_reduction_range">
+			<return type="void" />
+			<param index="0" name="start_distance" type="float" />
+			<param index="1" name="end_distance" type="float" />
+			<param index="2" name="min_ratio" type="float" />
+			<description>
+				Sets the distances in meters between which systems go from all their particles down to [param min_ratio] of them. Starts with the values of the project settings under [code]rendering/particles/distance_reduction/[/code].
+			</description>
+		</method>
+		<method name="particles_set_draw_living_only">
+			<return type="void" />
+			<param index="0" name="enable" type="bool" />
+			<description>
+				[b]Godot-Noa only.[/b] If [code]true[/code], a GPU particle system with many slots draws only the slots that hold a living particle, in the same order, so the picture does not change. Starts with the project setting [member ProjectSettings.rendering/particles/draw_living_only/enabled]. The plain draw is kept for small systems, for systems with trails, for draw orders other than index, for billboard alignments that are computed per view, while motion vectors are needed (TAA, upscalers), and while ray tracing or path tracing is on.
 			</description>
 		</method>
 		<method name="particles_set_draw_order">
@@ -3434,6 +3544,14 @@
 				If [code]true[/code], particles use local coordinates. If [code]false[/code] they use global coordinates. Equivalent to [member GPUParticles3D.local_coords].
 			</description>
 		</method>
+		<method name="particles_shift_world">
+			<return type="void" />
+			<param index="0" name="particles" type="RID" />
+			<param index="1" name="offset" type="Vector3" />
+			<description>
+				Moves all particles that live in world space by [param offset], after the whole world was moved by that vector. Used by [method GPUParticles3D.apply_world_shift]. Does nothing for particles that use local coordinates.
+			</description>
+		</method>
 		<method name="positional_soft_shadow_filter_set_quality">
 			<return type="void" />
 			<param index="0" name="quality" type="int" enum="RenderingServer.ShadowQuality" />
@@ -3632,6 +3750,15 @@
 			<param index="2" name="limit" type="float" />
 			<description>
 				Sets the screen-space roughness limiter parameters, such as whether it should be enabled and its thresholds. Equivalent to [member ProjectSettings.rendering/anti_aliasing/screen_space_roughness_limiter/enabled], [member ProjectSettings.rendering/anti_aliasing/screen_space_roughness_limiter/amount] and [member ProjectSettings.rendering/anti_aliasing/screen_space_roughness_limiter/limit].
+			</description>
+		</method>
+		<method name="set_shader_compile_mode">
+			<return type="void" />
+			<param index="0" name="mode" type="int" enum="RenderingServer.ShaderCompileMode" />
+			<description>
+				Sets what geometry instances do while the shader of one of their materials is still being compiled. Must be [constant SHADER_COMPILE_MODE_WAIT], [constant SHADER_COMPILE_MODE_HIDE] or [constant SHADER_COMPILE_MODE_PLACEHOLDER]. Individual instances can override it with [method instance_geometry_set_shader_compile_mode]. Initially taken from the project setting [member ProjectSettings.rendering/shader_compiler/async_compile/mode].
+				Wait is the engine's behavior so far. In the other two modes the shader code is compiled and the pipelines are created on worker threads and the render thread does not stall for them.
+				[b]Note:[/b] Only supported when using the Forward+ rendering method, or the Compatibility rendering method with a driver that has [code]GL_KHR_parallel_shader_compile[/code]. Has no effect while [member ProjectSettings.rendering/shader_compiler/async_compile/enabled] is [code]false[/code], every instance waits then.
 			</description>
 		</method>
 		<method name="set_boot_image" deprecated="Use [method set_boot_image_with_stretch] instead.">
@@ -4861,7 +4988,10 @@
 		<constant name="SHADER_TEXTURE_BLIT" value="5" enum="ShaderMode">
 			Shader is a texture_blit shader.
 		</constant>
-		<constant name="SHADER_MAX" value="6" enum="ShaderMode">
+		<constant name="SHADER_POST_PROCESS" value="6" enum="ShaderMode">
+			Shader is a post_process shader.
+		</constant>
+		<constant name="SHADER_MAX" value="7" enum="ShaderMode">
 			Represents the size of the [enum ShaderMode] enum.
 		</constant>
 		<constant name="MATERIAL_RENDER_PRIORITY_MIN" value="-128">
@@ -5202,6 +5332,15 @@
 		<constant name="LIGHT_DIRECTIONAL_SHADOW_PARALLEL_4_SPLITS" value="2" enum="LightDirectionalShadowMode">
 			Use 4 splits for shadow projection when using directional light.
 		</constant>
+		<constant name="LIGHT_DIRECTIONAL_SPLIT_PROJECT_DEFAULT" value="0" enum="LightDirectionalSplitMode">
+			Follow [member ProjectSettings.rendering/lights_and_shadows/directional_shadow/automatic_splits].
+		</constant>
+		<constant name="LIGHT_DIRECTIONAL_SPLIT_MANUAL" value="1" enum="LightDirectionalSplitMode">
+			Split distances are the fractions set with [method light_set_param].
+		</constant>
+		<constant name="LIGHT_DIRECTIONAL_SPLIT_AUTOMATIC" value="2" enum="LightDirectionalSplitMode">
+			Split distances are computed from the camera and the shadow distance, and the splits always blend.
+		</constant>
 		<constant name="LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_AND_SKY" value="0" enum="LightDirectionalSkyMode">
 			Use DirectionalLight3D in both sky rendering and scene lighting.
 		</constant>
@@ -5437,7 +5576,14 @@
 			Use nearest-neighbor filtering for the viewport's 3D buffer. This looks crisper than [constant VIEWPORT_SCALING_3D_MODE_BILINEAR] and has no additional rendering cost. The amount of scaling can be set using [member Viewport.scaling_3d_scale]. Values greater than [code]1.0[/code] are not supported and bilinear downsampling will be used instead. A value of [code]1.0[/code] disables scaling.
 			[b]Note:[/b] When using the [b]Nearest[/b] scaling mode, to avoid uneven pixel scaling, it's highly recommended to use a value equal to an integer divisor with a dividend of [code]1[/code]. For example, it's best to use a scale of [code]0.5[/code] (1/2), [code]0.3333[/code] (1/3), [code]0.25[/code] (1/4), [code]0.2[/code] (1/5), and so on.
 		</constant>
-		<constant name="VIEWPORT_SCALING_3D_MODE_MAX" value="6" enum="ViewportScaling3DMode">
+		<constant name="VIEWPORT_SCALING_3D_MODE_FSR3" value="7" enum="ViewportScaling3DMode">
+			Use AMD FidelityFX Super Resolution 3.1 temporal upscaling for the viewport's 3D buffer. The amount of scaling can be set using [member Viewport.scaling_3d_scale]. Values less than [code]1.0[/code] will result in the viewport being upscaled using FSR3. Values greater than [code]1.0[/code] are not supported and will fall back to bilinear scaling. Like FSR2, it needs motion vectors and costs more than the spatial modes, but it gives a cleaner result on thin geometry.
+			[b]Note:[/b] Only supported when the Forward+ renderer is in use. Existing projects keep the mode they use. The mode can be left out of the engine build with the [code]fsr3=no[/code] SCons option, in which case this mode falls back to [constant VIEWPORT_SCALING_3D_MODE_FSR2].
+		</constant>
+		<constant name="VIEWPORT_SCALING_3D_MODE_PLUGIN" value="8" enum="ViewportScaling3DMode">
+			Use the temporal upscaler of an installed upscaler package, see [constant Viewport.SCALING_3D_MODE_PLUGIN] and [UpscalerRegistry].
+		</constant>
+		<constant name="VIEWPORT_SCALING_3D_MODE_MAX" value="9" enum="ViewportScaling3DMode">
 			Represents the size of the [enum ViewportScaling3DMode] enum.
 		</constant>
 		<constant name="VIEWPORT_UPDATE_DISABLED" value="0" enum="ViewportUpdateMode">
@@ -5840,6 +5986,9 @@
 		<constant name="ENV_TONE_MAPPER_AGX" value="4" enum="EnvironmentToneMapper">
 			Uses an adjustable film-like tonemapping curve and desaturates bright values for a more realistic appearance. Better than other tonemappers at maintaining the hue of colors as they become brighter. The slowest tonemapping option.
 		</constant>
+		<constant name="ENV_TONE_MAPPER_NEUTRAL" value="5" enum="EnvironmentToneMapper">
+			Keeps the colors. Everything below 80% of the output range is left exactly as rendered; above that, the brightest colour channel is compressed smoothly and the other channels follow in the same ratio, so hue and saturation stay the same as colors get brighter. Only the part that was compressed away is faded a little toward white. Fast, and not tied to a white point ([member Environment.tonemap_white] has no effect). Intended for stylised looks (cel shading, anime, flat colors) where [constant ENV_TONE_MAPPER_FILMIC], [constant ENV_TONE_MAPPER_ACES] and [constant ENV_TONE_MAPPER_AGX] would change the colors that were chosen. Photorealistic scenes look better with one of the film-like tonemappers.
+		</constant>
 		<constant name="ENV_SSR_ROUGHNESS_QUALITY_DISABLED" value="0" enum="EnvironmentSSRRoughnessQuality">
 			Lowest quality of roughness filter for screen-space reflections. Rough materials will not have blurrier screen-space reflections compared to smooth (non-rough) materials. This is the fastest option.
 		</constant>
@@ -5866,6 +6015,12 @@
 		</constant>
 		<constant name="ENV_SSAO_QUALITY_ULTRA" value="4" enum="EnvironmentSSAOQuality">
 			Highest quality screen-space ambient occlusion. Uses the adaptive target setting which can be dynamically adjusted to smoothly balance performance and visual quality.
+		</constant>
+		<constant name="ENV_SSAO_METHOD_ASSAO" value="0" enum="EnvironmentSSAOMethod">
+			Adaptive screen-space ambient occlusion (the default).
+		</constant>
+		<constant name="ENV_SSAO_METHOD_GTAO" value="1" enum="EnvironmentSSAOMethod">
+			Ground-truth ambient occlusion.
 		</constant>
 		<constant name="ENV_SSIL_QUALITY_VERY_LOW" value="0" enum="EnvironmentSSILQuality">
 			Lowest quality of screen-space indirect lighting.
@@ -6044,7 +6199,10 @@
 		<constant name="INSTANCE_FLAG_IGNORE_OCCLUSION_CULLING" value="3" enum="InstanceFlags">
 			Always draw, even if the instance would be culled by occlusion culling. Does not affect view frustum culling.
 		</constant>
-		<constant name="INSTANCE_FLAG_MAX" value="4" enum="InstanceFlags">
+		<constant name="INSTANCE_FLAG_IGNORE_SMALL_OBJECT_CULLING" value="4" enum="InstanceFlags">
+			[b]Godot-Noa:[/b] Always draw, even if the instance covers fewer pixels than [member ProjectSettings.rendering/limits/small_object_culling/min_pixels]. Use it for things that stay visible when tiny, such as bright emissive objects or objects whose shader keeps their size on screen.
+		</constant>
+		<constant name="INSTANCE_FLAG_MAX" value="5" enum="InstanceFlags">
 			Represents the size of the [enum InstanceFlags] enum.
 		</constant>
 		<constant name="SHADOW_CASTING_SETTING_OFF" value="0" enum="ShadowCastingSetting">
@@ -6310,6 +6468,21 @@
 		</constant>
 		<constant name="RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION" value="10" enum="RenderingInfo">
 			Number of pipeline compilations that were triggered to optimize the current scene. These compilations are done in the background and should not cause any stutters whatsoever.
+		</constant>
+		<constant name="RENDERING_NOT_READY_SHADER_COMPILATION" value="16" enum="RenderingNotReadyReason" is_bitfield="true">
+			At least one geometry instance still waits for a shader or a pipeline (see [method get_pending_shader_compilations]).
+		</constant>
+		<constant name="SHADER_COMPILE_MODE_DEFAULT" value="0" enum="ShaderCompileMode">
+			Use the project-wide mode. Only valid for a single instance.
+		</constant>
+		<constant name="SHADER_COMPILE_MODE_WAIT" value="1" enum="ShaderCompileMode">
+			Stop and wait until the shader is compiled.
+		</constant>
+		<constant name="SHADER_COMPILE_MODE_HIDE" value="2" enum="ShaderCompileMode">
+			Do not draw the surface until its shader is ready.
+		</constant>
+		<constant name="SHADER_COMPILE_MODE_PLACEHOLDER" value="3" enum="ShaderCompileMode">
+			Draw the surface with a plain default material until its shader is ready.
 		</constant>
 		<constant name="PIPELINE_SOURCE_CANVAS" value="0" enum="PipelineSource">
 			Pipeline compilation that was triggered by the 2D canvas renderer.

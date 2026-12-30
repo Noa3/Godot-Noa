@@ -52,6 +52,12 @@ public:
 		Size2i internal_size;
 		Size2i size;
 		uint32_t view_count;
+		// A resize of a viewport that already has buffers waits here until the viewport is drawn, so that a size
+		// that is set and set back within one frame frees nothing. `size` and `view_count` above are what the
+		// render target has now.
+		bool size_pending = false;
+		Size2i pending_size;
+		uint32_t pending_view_count = 0;
 		RID camera;
 		RID scenario;
 
@@ -61,6 +67,8 @@ public:
 		float texture_mipmap_bias = 0.0f;
 		RSE::ViewportAnisotropicFiltering anisotropic_filtering_level = RSE::VIEWPORT_ANISOTROPY_4X;
 		bool fsr_enabled = false;
+		bool dlss_enabled = false;
+		bool frame_generation = false;
 		uint32_t jitter_phase_count = 0;
 		RSE::ViewportUpdateMode update_mode = RSE::VIEWPORT_UPDATE_WHEN_VISIBLE;
 		RID render_target;
@@ -71,8 +79,11 @@ public:
 		RSE::ViewportMSAA msaa_3d = RSE::VIEWPORT_MSAA_DISABLED;
 		RSE::ViewportScreenSpaceAA screen_space_aa = RSE::VIEWPORT_SCREEN_SPACE_AA_DISABLED;
 		bool use_taa = false;
+		bool use_pathtracing = true;
 		bool use_debanding = false;
 		bool force_motion_vectors = false;
+
+		String debug_name;
 
 		RendererSceneRender::CameraData prev_camera_data;
 		uint64_t prev_camera_data_frame = 0;
@@ -201,10 +212,13 @@ public:
 	int total_draw_calls_used = 0;
 
 	int num_viewports_with_motion_vectors = 0;
+	uint32_t upscaler_registry_generation = 0; // Last seen state of the upscaler package registry.
 
 private:
 	Vector<Viewport *> _sort_active_viewports();
 	void _viewport_set_size(Viewport *p_viewport, int p_width, int p_height, uint32_t p_view_count);
+	void _viewport_apply_size(Viewport *p_viewport, const Size2i &p_size, uint32_t p_view_count);
+	void _viewport_apply_pending_size(Viewport *p_viewport);
 	bool _viewport_requires_motion_vectors(Viewport *p_viewport);
 	void _viewport_set_force_motion_vectors(Viewport *p_viewport, bool p_force_motion_vectors);
 	void _configure_3d_render_buffers(Viewport *p_viewport);
@@ -234,6 +248,7 @@ public:
 
 	void viewport_set_scaling_3d_mode(RID p_viewport, RSE::ViewportScaling3DMode p_mode);
 	void viewport_set_scaling_3d_scale(RID p_viewport, float p_scaling_3d_scale);
+	void viewport_set_frame_generation(RID p_viewport, bool p_frame_generation);
 	void viewport_set_fsr_sharpness(RID p_viewport, float p_sharpness);
 	void viewport_set_texture_mipmap_bias(RID p_viewport, float p_mipmap_bias);
 	void viewport_set_anisotropic_filtering_level(RID p_viewport, RSE::ViewportAnisotropicFiltering p_anisotropic_filtering_level);
@@ -279,6 +294,8 @@ public:
 	void viewport_set_msaa_3d(RID p_viewport, RSE::ViewportMSAA p_msaa);
 	void viewport_set_screen_space_aa(RID p_viewport, RSE::ViewportScreenSpaceAA p_mode);
 	void viewport_set_use_taa(RID p_viewport, bool p_use_taa);
+	void viewport_set_use_pathtracing(RID p_viewport, bool p_use_pathtracing);
+	bool viewport_get_use_pathtracing(RID p_viewport) const;
 	void viewport_set_use_debanding(RID p_viewport, bool p_use_debanding);
 	void viewport_set_force_motion_vectors(RID p_viewport, bool p_force_motion_vectors);
 	void viewport_set_use_occlusion_culling(RID p_viewport, bool p_use_occlusion_culling);
@@ -306,6 +323,8 @@ public:
 	void viewport_set_vrs_mode(RID p_viewport, RSE::ViewportVRSMode p_mode);
 	void viewport_set_vrs_update_mode(RID p_viewport, RSE::ViewportVRSUpdateMode p_mode);
 	void viewport_set_vrs_texture(RID p_viewport, RID p_texture);
+
+	void viewport_set_debug_name(RID p_viewport, const String &p_name);
 
 	void handle_timestamp(String p_timestamp, uint64_t p_cpu_time, uint64_t p_gpu_time);
 

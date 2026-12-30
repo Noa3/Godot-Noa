@@ -80,6 +80,8 @@ uniform vec3 position;
 uniform float time;
 uniform float sky_energy_multiplier;
 uniform float luminance_multiplier;
+// True if the radiance cubemap holds linear floats instead of sRGB.
+uniform bool linear_output;
 
 uniform float fog_aerial_perspective;
 uniform vec4 fog_light_color;
@@ -276,7 +278,9 @@ void main() {
 #ifdef APPLY_TONEMAPPING
 	color = apply_tonemapping(color);
 #endif
-	color = linear_to_srgb(color);
+	if (!linear_output) {
+		color = linear_to_srgb(color);
+	}
 
 	frag_color.rgb = color * luminance_multiplier;
 	frag_color.a = alpha;

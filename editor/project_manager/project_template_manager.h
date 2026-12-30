@@ -85,6 +85,7 @@ private:
 	String index_error;
 	bool has_index = false;
 	bool index_requested = false;
+	bool force_online = false;
 
 	List<Job> jobs;
 	bool job_running = false;
@@ -119,6 +120,10 @@ protected:
 public:
 	// Starts loading the template list. Does nothing if it was loaded before, unless `p_force` is set.
 	void refresh(bool p_force = false);
+
+	// Ignores the network mode of the editor. Used by the command line test (`--test-templates`), where the user
+	// asks for the download explicitly.
+	void set_force_online(bool p_force) { force_online = p_force; }
 
 	bool is_offline() const { return offline; }
 	// Why the list could not be loaded from GitHub (empty if it could).

@@ -1,0 +1,8 @@
+# Everything build.py downloads or builds. Intel's SDK and libxess.dll are not committed.
+build/
+bin/
+*.dll
+*.lib
+*.so
+*.a
+.sconsign.dblite

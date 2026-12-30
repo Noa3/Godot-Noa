@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PostProcessProfile" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A set of post-processing effects.
+	</brief_description>
+	<description>
+		Holds one [PostProcessOverride] per effect. Assign it to a [PostProcessVolume3D] to apply the effects in the scene.
+		[codeblock]
+		var profile = PostProcessProfile.new()
+		var vignette = PostProcessVignette.new()
+		vignette.intensity = 0.5
+		profile.add_override(vignette)
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_override">
+			<return type="void" />
+			<param index="0" name="override" type="PostProcessOverride" />
+			<description>
+				Adds [param override] to [member overrides].
+			</description>
+		</method>
+		<method name="get_override" qualifiers="const">
+			<return type="PostProcessOverride" />
+			<param index="0" name="class_name" type="StringName" />
+			<description>
+				Returns the override of the given class, for example [code]&amp;"PostProcessVignette"[/code], or [code]null[/code] if there is none.
+			</description>
+		</method>
+		<method name="remove_override">
+			<return type="void" />
+			<param index="0" name="override" type="PostProcessOverride" />
+			<description>
+				Removes [param override] from [member overrides].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="overrides" type="Array" setter="set_overrides" getter="get_overrides" default="[]">
+			The effects of this profile (one per class). The array is typed [PostProcessOverride].
+		</member>
+	</members>
+</class>

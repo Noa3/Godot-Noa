@@ -33,10 +33,16 @@
 #include "rendering_context_driver_vulkan.h"
 
 #include "core/config/engine.h"
+
+#if defined(USE_VOLK) && defined(STREAMLINE_ENABLED) && defined(_WIN32)
+#include <windows.h>
+#endif
+
 #include "core/config/project_settings.h"
 #include "core/version.h"
 #include "drivers/vulkan/rendering_device_driver_vulkan.h"
 #include "drivers/vulkan/vulkan_hooks.h"
+#include "servers/rendering/upscaler_plugin.h"
 
 #ifndef DEV_ENABLED
 #include "core/os/os.h"
@@ -456,8 +462,23 @@ Error RenderingContextDriverVulkan::_initialize_instance_extensions() {
 #else
 	bool want_debug_utils = OS::get_singleton()->is_stdout_verbose();
 #endif
+	// Ray tracing validation reports through the debug utils messenger.
+	if (Engine::get_singleton() && (Engine::get_singleton()->is_gpu_markers_enabled() || Engine::get_singleton()->is_raytracing_validation_enabled())) {
+		want_debug_utils = true;
+	}
 	if (want_debug_utils) {
 		_register_requested_instance_extension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, false);
+	}
+
+	// Upscaler packages (DLSS, ...) can ask for extra instance extensions. They are optional here:
+	// a package that cannot run without them reports itself as unavailable.
+	if (UpscalerRegistry *upscaler_registry = UpscalerRegistry::get_singleton()) {
+		for (const String &extension_name : upscaler_registry->collect_vulkan_instance_extensions()) {
+			const CharString extension_name_utf8 = extension_name.utf8();
+			if (!requested_instance_extensions.has(extension_name_utf8)) {
+				_register_requested_instance_extension(extension_name_utf8, false);
+			}
+		}
 	}
 
 	// Load instance extensions that are available.
@@ -583,6 +604,12 @@ VKAPI_ATTR VkBool32 VKAPI_CALL RenderingContextDriverVulkan::_debug_messenger_ca
 		return VK_FALSE;
 	}
 
+	// glslang emits DebugGlobalVariable referencing gl_WorkGroupSize as OpSpecConstantComposite, which is invalid per
+	// the NonSemantic.Shader.DebugInfo.100 spec. Nothing we can do about it from the shader side.
+	if (strstr(p_callback_data->pMessage, "DebugGlobalVariable: expected operand Variable must be a result id of OpVariable or OpConstant or DebugInfoNone") != nullptr) {
+		return VK_FALSE;
+	}
+
 	String type_string;
 	switch (p_message_type) {
 		case (VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT):
@@ -637,50 +664,56 @@ VKAPI_ATTR VkBool32 VKAPI_CALL RenderingContextDriverVulkan::_debug_messenger_ca
 		}
 	}
 
+	RenderingContextDriverVulkan *context = static_cast<RenderingContextDriverVulkan *>(p_user_data);
+	const String acceleration_structures_string = context ? context->rt_validation_tracker.annotate(p_callback_data->pMessage) : String();
+
 	String error_message(type_string +
 			" - Message Id Number: " + String::num_int64(p_callback_data->messageIdNumber) +
 			" | Message Id Name: " + p_callback_data->pMessageIdName +
 			"\n\t" + p_callback_data->pMessage +
-			objects_string + labels_string);
+			objects_string + labels_string + acceleration_structures_string);
 
-	// Convert VK severity to our own log macros.
-	// Note: Which severity we receive depends on what's set in VkDebugUtilsMessengerCreateInfoEXT,
-	// we don't enable everything by default.
+	// Use fprintf to stderr directly to avoid re-entering the rendering device via EditorLog.
 	switch (p_message_severity) {
 		case VK_DEBUG_UTILS_MESSAGE_SEVERITY_VERBOSE_BIT_EXT:
-			print_verbose(error_message);
+			fprintf(stderr, "VERBOSE: %s\n", error_message.utf8().get_data());
 			break;
 		case VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT:
-			print_line(error_message);
+			fprintf(stderr, "INFO: %s\n", error_message.utf8().get_data());
 			break;
 		case VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT:
-			WARN_PRINT(error_message);
+			fprintf(stderr, "WARNING: %s\n", error_message.utf8().get_data());
 			break;
 		case VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT:
-			ERR_PRINT(error_message);
+			fprintf(stderr, "ERROR: %s\n", error_message.utf8().get_data());
 			CRASH_COND_MSG(Engine::get_singleton()->is_abort_on_gpu_errors_enabled(), "Crashing, because abort on GPU errors is enabled.");
 			break;
 		case VK_DEBUG_UTILS_MESSAGE_SEVERITY_FLAG_BITS_MAX_ENUM_EXT:
-			break; // Shouldn't happen, only handling to make compilers happy.
+			break;
 	}
 
 	return VK_FALSE;
 }
 
 VKAPI_ATTR VkBool32 VKAPI_CALL RenderingContextDriverVulkan::_debug_report_callback(VkDebugReportFlagsEXT p_flags, VkDebugReportObjectTypeEXT p_object_type, uint64_t p_object, size_t p_location, int32_t p_message_code, const char *p_layer_prefix, const char *p_message, void *p_user_data) {
+	// Same glslang debug-info bug as filtered in _debug_messenger_callback.
+	if (strstr(p_message, "DebugGlobalVariable: expected operand Variable must be a result id of OpVariable or OpConstant or DebugInfoNone") != nullptr) {
+		return VK_FALSE;
+	}
+
 	String debug_message = String("Vulkan Debug Report: object - ") + String::num_int64(p_object) + "\n" + p_message;
 
 	switch (p_flags) {
 		case VK_DEBUG_REPORT_DEBUG_BIT_EXT:
 		case VK_DEBUG_REPORT_INFORMATION_BIT_EXT:
-			print_line(debug_message);
+			fprintf(stderr, "INFO: %s\n", debug_message.utf8().get_data());
 			break;
 		case VK_DEBUG_REPORT_WARNING_BIT_EXT:
 		case VK_DEBUG_REPORT_PERFORMANCE_WARNING_BIT_EXT:
-			WARN_PRINT(debug_message);
+			fprintf(stderr, "WARNING: %s\n", debug_message.utf8().get_data());
 			break;
 		case VK_DEBUG_REPORT_ERROR_BIT_EXT:
-			ERR_PRINT(debug_message);
+			fprintf(stderr, "ERROR: %s\n", debug_message.utf8().get_data());
 			break;
 	}
 
@@ -704,7 +737,8 @@ Error RenderingContextDriverVulkan::_initialize_instance() {
 	VkApplicationInfo app_info = {};
 	app_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
 	app_info.pApplicationName = cs.get_data();
-	app_info.pEngineName = GODOT_VERSION_NAME;
+	// GodotN reports itself to the driver as "Godot Engine": drivers match their per-engine workarounds on that name.
+	app_info.pEngineName = "Godot Engine";
 	app_info.engineVersion = VK_MAKE_VERSION(GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH);
 	app_info.apiVersion = application_api_version;
 
@@ -864,6 +898,14 @@ Error RenderingContextDriverVulkan::_initialize_devices() {
 		driver_device.vendor = props.vendorID;
 		driver_device.type = DeviceType(props.deviceType);
 
+		VkPhysicalDeviceMemoryProperties memory_properties = {};
+		vkGetPhysicalDeviceMemoryProperties(physical_devices[i], &memory_properties);
+		for (uint32_t j = 0; j < memory_properties.memoryHeapCount; j++) {
+			if (memory_properties.memoryHeaps[j].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+				driver_device.memory_size = MAX(driver_device.memory_size, (uint64_t)memory_properties.memoryHeaps[j].size);
+			}
+		}
+
 		uint32_t queue_family_properties_count = 0;
 		vkGetPhysicalDeviceQueueFamilyProperties(physical_devices[i], &queue_family_properties_count, nullptr);
 
@@ -905,7 +947,19 @@ Error RenderingContextDriverVulkan::_create_vulkan_instance(const VkInstanceCrea
 Error RenderingContextDriverVulkan::initialize() {
 	Error err;
 
-#ifdef USE_VOLK
+#if defined(USE_VOLK) && defined(STREAMLINE_ENABLED) && defined(_WIN32)
+	HMODULE module;
+	module = LoadLibraryA("sl.interposer.dll");
+	if (module != nullptr) {
+		// note: function pointer is cast through void function pointer to silence cast-function-type warning on gcc8
+		PFN_vkGetInstanceProcAddr vk_getInstanceProcAddr = (PFN_vkGetInstanceProcAddr)(void (*)())GetProcAddress(module, "vkGetInstanceProcAddr");
+		volkInitializeCustom(vk_getInstanceProcAddr);
+	} else {
+		if (volkInitialize() != VK_SUCCESS) {
+			return FAILED;
+		}
+	}
+#elif defined(USE_VOLK)
 	if (volkInitialize() != VK_SUCCESS) {
 		return FAILED;
 	}
@@ -1065,6 +1119,14 @@ VkInstance RenderingContextDriverVulkan::instance_get() const {
 	return instance;
 }
 
+Vector<String> RenderingContextDriverVulkan::enabled_instance_extensions_get() const {
+	Vector<String> ret;
+	for (const CharString &extension_name : enabled_instance_extension_names) {
+		ret.push_back(String::utf8(extension_name.get_data()));
+	}
+	return ret;
+}
+
 VkPhysicalDevice RenderingContextDriverVulkan::physical_device_get(uint32_t p_device_index) const {
 	DEV_ASSERT(p_device_index < physical_devices.size());
 	return physical_devices[p_device_index];
@@ -1092,6 +1154,10 @@ bool RenderingContextDriverVulkan::queue_family_supports_present(VkPhysicalDevic
 
 const RenderingContextDriverVulkan::Functions &RenderingContextDriverVulkan::functions_get() const {
 	return functions;
+}
+
+RTValidationTracker &RenderingContextDriverVulkan::rt_validation_tracker_get() {
+	return rt_validation_tracker;
 }
 
 #endif // VULKAN_ENABLED

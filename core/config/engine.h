@@ -66,6 +66,7 @@ private:
 	double physics_jitter_fix = 0.5;
 	double _fps = 1;
 	int _max_fps = 0;
+	int _max_fps_unfocused = 0;
 	int _audio_output_latency = 0;
 	double _time_scale = 1.0;
 	double _game_time_scale = 1.0;
@@ -76,7 +77,9 @@ private:
 	double _physics_interpolation_fraction = 0.0f;
 	bool abort_on_gpu_errors = false;
 	bool use_validation_layers = false;
+	bool use_raytracing_validation = false;
 	bool generate_spirv_debug_info = false;
+	bool use_gpu_markers = false;
 	bool extra_gpu_memory_tracking = false;
 #if defined(DEBUG_ENABLED) || defined(DEV_ENABLED)
 	bool accurate_breadcrumbs = false;
@@ -112,7 +115,7 @@ protected:
 	void _update_time_scale();
 
 public:
-	static Engine *get_singleton();
+	static Engine *get_singleton() { return singleton; }
 
 	virtual void set_physics_ticks_per_second(int p_ips);
 	virtual int get_physics_ticks_per_second() const;
@@ -127,6 +130,9 @@ public:
 
 	virtual void set_max_fps(int p_fps);
 	virtual int get_max_fps() const;
+
+	void set_max_fps_unfocused(int p_fps);
+	int get_max_fps_unfocused() const;
 
 	virtual void set_audio_output_latency(int p_msec);
 	virtual int get_audio_output_latency() const;
@@ -210,7 +216,9 @@ public:
 
 	bool is_abort_on_gpu_errors_enabled() const;
 	bool is_validation_layers_enabled() const;
+	bool is_raytracing_validation_enabled() const;
 	bool is_generate_spirv_debug_info_enabled() const;
+	bool is_gpu_markers_enabled() const;
 	bool is_extra_gpu_memory_tracking_enabled() const;
 #if defined(DEBUG_ENABLED) || defined(DEV_ENABLED)
 	bool is_accurate_breadcrumbs_enabled() const;

@@ -1,0 +1,261 @@
+class_name LodForest
+extends Node3D
+## A forest in two layers that fade into each other: the detailed model near the camera and an
+## octahedral impostor beyond [member switch_start] ... [member switch_end] (meters, for a 25 m tree;
+## taller and shorter trees switch proportionally later and earlier). Both layers are drawn with the
+## screen-door dither of lod_fade.gdshaderinc, so every pixel belongs to exactly one of them: no
+## double trees, no holes, no popping.
+##
+## Instances are sorted into square chunks; each chunk is one MultiMesh per variant and layer, with a
+## visibility range so that chunks far from the camera cost nothing. Call [method build] once with all
+## tree transforms (the trees can be anything that was baked as a variant). The position of the camera
+## is published as the global shader parameter lod_camera every frame.
+##
+## [codeblock]
+## var forest := LodForest.new()
+## forest.atlas = atlas                                   # from ImpostorBaker / ImpostorAtlas.save_to
+## forest.near_meshes = [LodForest.convert_mesh(mesh_a, 12.0), LodForest.convert_mesh(mesh_b, 9.0)]
+## add_child(forest)
+## forest.build(transforms, variants)                     # Array[Transform3D], PackedInt32Array
+## [/codeblock]
+
+## The baked impostors (one layer per variant).
+@export var atlas: ImpostorAtlas
+## The detailed model of each variant, in the order of the atlas. The materials must fade with the
+## dither: make them with [method convert_mesh] or [method convert_material].
+@export var near_meshes: Array[Mesh] = []
+## The detailed layer starts to fade out at this distance (25 m tree) ...
+@export_range(10.0, 2000.0, 1.0, "suffix:m") var switch_start := 130.0
+## ... and is gone at this one. The impostors fade in over the same range.
+@export_range(10.0, 2000.0, 1.0, "suffix:m") var switch_end := 150.0
+## Impostors start to fade out here (0 = never) ...
+@export_range(0.0, 20000.0, 10.0, "suffix:m") var far_start := 5600.0
+## ... and are gone here.
+@export_range(0.0, 20000.0, 10.0, "suffix:m") var far_end := 6000.0
+## Side of a chunk in meters.
+@export_range(32.0, 1024.0, 1.0, "suffix:m") var chunk_size := 128.0
+## All models of a chunk share one impostor MultiMesh (one draw call per chunk instead of one per model and
+## chunk). Falls back to one per model when the atlas does not fit the shared build (see
+## [method can_share_impostors]).
+@export var shared_impostor_batches := true
+## Most array layers (pages) the shared build uses; more fall back to the per-model build. Phones and the
+## Compatibility renderer allow 256 layers.
+@export_range(1, 2048, 1) var max_shared_pages := 256
+## The near layer casts shadows (the impostors never do).
+@export var near_casts_shadows := true
+## Colors the impostors (to see where they are drawn).
+@export var debug_tint := false:
+	set(value):
+		debug_tint = value
+		if _impostor_material != null:
+			_impostor_material.set_shader_parameter("debug_tint", Color(1.0, 0.1, 0.1, 0.6 if value else 0.0))
+
+var _impostor_material: ShaderMaterial
+var _chunk_count := 0
+var _multimesh_count := 0
+var _instance_count := 0
+
+
+func _process(_delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera != null:
+		LodGlobals.set_camera(camera.global_position)
+
+
+func _enter_tree() -> void:
+	LodGlobals.declare()
+
+
+## True when the impostors can be drawn with one MultiMesh per chunk: the atlas has at most
+## [constant ImpostorAtlas.MAX_VARIANTS] variants and its pages fit [member max_shared_pages].
+func can_share_impostors() -> bool:
+	if atlas == null or atlas.variants.size() > ImpostorAtlas.MAX_VARIANTS:
+		return false
+	return atlas.albedo != null and atlas.albedo.get_layers() <= max_shared_pages
+
+
+## Number of impostor and near MultiMeshes (the draw calls of a full view), for statistics.
+func get_multimesh_count() -> int:
+	return _multimesh_count
+
+
+## Number of chunks (per variant and layer) and trees, for statistics.
+func get_chunk_count() -> int:
+	return _chunk_count
+
+
+func get_instance_count() -> int:
+	return _instance_count
+
+
+## Builds the forest. [param transforms] are world transforms of the trees (relative to this node),
+## [param variants] the index into the atlas and [member near_meshes] of each tree.
+func build(transforms: Array[Transform3D], variants: PackedInt32Array) -> void:
+	for child in get_children():
+		child.queue_free()
+	_chunk_count = 0
+	_multimesh_count = 0
+	_instance_count = 0
+	if atlas == null or atlas.variants.is_empty():
+		push_error("LodForest: an ImpostorAtlas with at least one variant is needed.")
+		return
+	if near_meshes.size() < atlas.variants.size() or transforms.size() != variants.size():
+		push_error("LodForest: one near mesh per variant and one variant per transform are needed.")
+		return
+	_instance_count = transforms.size()
+	LodGlobals.declare()
+
+	var near_band := Vector4(0.0, 0.0, switch_start, switch_end)
+	var far_band := Vector4(switch_start, switch_end, far_start, far_end)
+	for i in atlas.variants.size():
+		_set_near_band(near_meshes[i], float(atlas.variants[i].get("height", 10.0)), near_band)
+	_impostor_material = atlas.make_material(far_band)
+	debug_tint = debug_tint  # applies the setter to the new material
+
+	# Sort the trees into chunks: key -> variant -> indices.
+	var chunks := {}
+	for i in transforms.size():
+		var p := transforms[i].origin
+		var key := chunk_key(p, chunk_size)
+		if not chunks.has(key):
+			chunks[key] = {}
+		var by_variant: Dictionary = chunks[key]
+		var v := variants[i]
+		var list: PackedInt32Array = by_variant.get(v, PackedInt32Array())
+		list.append(i)
+		by_variant[v] = list  # packed arrays are copied on read: store the changed one back
+
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	var shared := shared_impostor_batches and can_share_impostors()
+	for key: Vector2i in chunks:
+		var center := Vector3((key.x + 0.5) * chunk_size, 0.0, (key.y + 0.5) * chunk_size)
+		var by_variant: Dictionary = chunks[key]
+		var all := PackedInt32Array()
+		for v: int in by_variant:
+			var indices: PackedInt32Array = by_variant[v]
+			_add_near(center, transforms, indices, v)
+			if not shared:
+				_add_far(center, transforms, indices, variants, quad)
+			all.append_array(indices)
+			_chunk_count += 1
+		if shared:
+			_add_far(center, transforms, all, variants, quad)
+
+
+## The chunk (a square of [param size] meters on the ground) a point belongs to.
+static func chunk_key(point: Vector3, size: float) -> Vector2i:
+	return Vector2i(floori(point.x / size), floori(point.z / size))
+
+
+## Statistics of a set of trees for the visibility ranges: scale of the distance band, tallest scale,
+## lowest and highest origin, largest sphere radius and model height.
+func _stats(transforms: Array[Transform3D], indices: PackedInt32Array, variants: PackedInt32Array) -> Dictionary:
+	var st := {"k_min": 100.0, "k_max": 0.0, "lowest": INF, "highest": -INF, "max_scale": 0.0, "radius": 0.0, "top": 0.0}
+	for i in indices:
+		var info := atlas.variants[variants[i]]
+		var height := float(info.get("height", 10.0))
+		var scale := transforms[i].basis.y.length()
+		var k := clampf(height * scale / ImpostorMath.REFERENCE_HEIGHT, 0.35, 1.6)
+		st.k_min = minf(st.k_min, k)
+		st.k_max = maxf(st.k_max, k)
+		st.max_scale = maxf(st.max_scale, scale)
+		st.lowest = minf(st.lowest, transforms[i].origin.y)
+		st.highest = maxf(st.highest, transforms[i].origin.y)
+		st.radius = maxf(st.radius, float(info.get("radius", 5.0)) * scale)
+		st.top = maxf(st.top, height * scale)
+	return st
+
+
+func _add_near(center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, variant: int) -> void:
+	var variants := PackedInt32Array()
+	variants.resize(transforms.size())
+	variants.fill(variant)
+	var st := _stats(transforms, indices, variants)
+	var margin: float = chunk_size * 0.75 + st.radius
+	var near := MultiMeshInstance3D.new()
+	near.multimesh = _multimesh(near_meshes[variant], center, transforms, indices, false, PackedInt32Array())
+	near.position = center
+	near.visibility_range_end = switch_end * st.k_max + margin
+	near.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if near_casts_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(near)
+	_multimesh_count += 1
+
+
+## The impostors of [param indices] (one variant in the per-model build, all models of a chunk in the shared one).
+func _add_far(center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, variants: PackedInt32Array, quad: Mesh) -> void:
+	var st := _stats(transforms, indices, variants)
+	var margin: float = chunk_size * 0.75 + st.radius
+	var far := MultiMeshInstance3D.new()
+	far.multimesh = _multimesh(quad, center, transforms, indices, true, variants)
+	far.material_override = _impostor_material
+	far.position = center
+	far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	far.visibility_range_begin = maxf(switch_start * st.k_min - margin, 0.0)
+	if far_end > 0.0:
+		far.visibility_range_end = far_end * st.k_max + margin
+	var extent: float = chunk_size * 0.5 + st.radius * 2.0
+	far.multimesh.custom_aabb = AABB(Vector3(-extent, st.lowest - center.y - st.radius * 2.0, -extent),
+			Vector3(extent * 2.0, st.highest - st.lowest + st.radius * 4.0 + st.top, extent * 2.0))
+	add_child(far)
+	_multimesh_count += 1
+
+
+func _multimesh(mesh: Mesh, center: Vector3, transforms: Array[Transform3D], indices: PackedInt32Array, with_variant: bool, variants: PackedInt32Array) -> MultiMesh:
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_custom_data = with_variant
+	multimesh.mesh = mesh
+	multimesh.instance_count = indices.size()
+	for n in indices.size():
+		var t := transforms[indices[n]]
+		t.origin -= center
+		multimesh.set_instance_transform(n, t)
+		if with_variant:
+			multimesh.set_instance_custom_data(n, Color(float(variants[indices[n]]), 0.0, 0.0, 0.0))
+	return multimesh
+
+
+func _set_near_band(mesh: Mesh, height: float, band: Vector4) -> void:
+	for s in mesh.get_surface_count():
+		var material := mesh.surface_get_material(s) as ShaderMaterial
+		if material != null and material.shader == NEAR_SHADER:
+			material.set_shader_parameter("band", band)
+			material.set_shader_parameter("model_height", height)
+
+
+const NEAR_SHADER := preload("res://addons/lod_kit/lod_near.gdshader")
+
+
+## A ShaderMaterial for the detailed layer made from a StandardMaterial3D (albedo texture and colour, alpha
+## scissor, normal map, roughness, metallic, vertex colour). [param model_height] is the height of the
+## model in meters. Other materials are returned as they are, which means they do not fade.
+static func convert_material(source: Material, model_height: float) -> Material:
+	if not source is StandardMaterial3D:
+		return source
+	var m := source as StandardMaterial3D
+	var material := ShaderMaterial.new()
+	material.shader = NEAR_SHADER
+	material.set_shader_parameter("albedo_texture", m.albedo_texture)
+	material.set_shader_parameter("albedo_color", m.albedo_color)
+	material.set_shader_parameter("roughness", m.roughness)
+	material.set_shader_parameter("metallic", m.metallic)
+	material.set_shader_parameter("vertex_color_as_albedo", m.vertex_color_use_as_albedo)
+	material.set_shader_parameter("uv_scale", m.uv1_scale)
+	material.set_shader_parameter("model_height", model_height)
+	if m.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
+		material.set_shader_parameter("alpha_cut", m.alpha_scissor_threshold)
+	elif m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+		material.set_shader_parameter("alpha_cut", 0.5)
+	if m.normal_enabled and m.normal_texture != null:
+		material.set_shader_parameter("use_normal_texture", true)
+		material.set_shader_parameter("normal_texture", m.normal_texture)
+	return material
+
+
+## A copy of [param mesh] whose StandardMaterial3D surfaces are replaced by [method convert_material].
+static func convert_mesh(mesh: Mesh, model_height: float) -> Mesh:
+	var result := mesh.duplicate() as Mesh
+	for s in result.get_surface_count():
+		result.surface_set_material(s, convert_material(result.surface_get_material(s), model_height))
+	return result

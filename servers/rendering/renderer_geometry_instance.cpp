@@ -89,8 +89,47 @@ void RenderGeometryInstanceBase::set_lod_bias(float p_lod_bias) {
 	lod_bias = p_lod_bias;
 }
 
+static bool _is_explicit_async_mode(RSE::ShaderCompileMode p_mode) {
+	return p_mode == RSE::SHADER_COMPILE_MODE_HIDE || p_mode == RSE::SHADER_COMPILE_MODE_PLACEHOLDER;
+}
+
+RenderGeometryInstanceBase::~RenderGeometryInstanceBase() {
+	if (_is_explicit_async_mode(shader_compile_mode)) {
+		RenderShaderCompile::explicit_async_instances.decrement();
+	}
+}
+
+void RenderGeometryInstanceBase::set_shader_compile_mode(RSE::ShaderCompileMode p_mode) {
+	if (shader_compile_mode == p_mode) {
+		return;
+	}
+	if (_is_explicit_async_mode(p_mode) && !_is_explicit_async_mode(shader_compile_mode)) {
+		RenderShaderCompile::explicit_async_instances.increment();
+	} else if (!_is_explicit_async_mode(p_mode) && _is_explicit_async_mode(shader_compile_mode)) {
+		RenderShaderCompile::explicit_async_instances.decrement();
+	}
+	shader_compile_mode = p_mode;
+	_mark_dirty();
+}
+
 void RenderGeometryInstanceBase::set_layer_mask(uint32_t p_layer_mask) {
 	layer_mask = p_layer_mask;
+}
+
+void RenderGeometryInstanceBase::set_rt_shadows_only(bool p_shadows_only) {
+	rt_shadows_only = p_shadows_only;
+}
+
+void RenderGeometryInstanceBase::set_rt_self_shadowing(bool p_self_shadowing) {
+	rt_self_shadowing = p_self_shadowing;
+}
+
+void RenderGeometryInstanceBase::set_rt_shadow_caster(bool p_casts) {
+	rt_shadow_caster = p_casts;
+}
+
+void RenderGeometryInstanceBase::set_rt_blas_update(RSE::RTBlasUpdate p_update) {
+	rt_blas_update = p_update;
 }
 
 void RenderGeometryInstanceBase::set_fade_range(bool p_enable_near, float p_near_begin, float p_near_end, bool p_enable_far, float p_far_begin, float p_far_end) {

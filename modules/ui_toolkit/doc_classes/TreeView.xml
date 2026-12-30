@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TreeView" inherits="ListView" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A tree of expandable rows that only creates the rows that are visible. Counterpart of Unity's [code]TreeView[/code].
+	</brief_description>
+	<description>
+		Give the tree its content with [method set_root_items]: an array of dictionaries [code]{"id": 1, "data": "Gear", "children": [...]}[/code]. [code]id[/code] is optional (a number is chosen), [code]data[/code] is what [method get_data_for_index] returns. Rows are made and bound like in [ListView] ([method ListView.set_make_item], [method ListView.set_bind_item]); the index passed to [code]bind_item[/code] is the row index, use [method get_data_for_index] and [method get_id_for_index] to read the item. Click the triangle to open or close a row; Right opens, Left closes or moves to the parent. The triangle and indent are added around the element that [code]make_item[/code] returns. Style the row with [code].unity-tree-view__item[/code].
+		[codeblock]
+		var tree = TreeView.new()
+		tree.make_item = func(): return Label.new()
+		tree.bind_item = func(element, index): element.text = str(tree.get_data_for_index(index))
+		tree.set_root_items([{"id": 1, "data": "Gear", "children": [{"data": "Sword"}, {"data": "Shield"}]}, {"data": "Potions"}])
+		tree.expand_item(1)
+		[/codeblock]
+		Not supported yet: reordering by drag, rows of different heights.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="collapse_all">
+			<return type="void" />
+			<description>
+				Closes every row.
+			</description>
+		</method>
+		<method name="collapse_item">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Closes the item with [param id].
+			</description>
+		</method>
+		<method name="expand_all">
+			<return type="void" />
+			<description>
+				Opens every row.
+			</description>
+		</method>
+		<method name="expand_item">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="expand_parents" type="bool" />
+			<description>
+				Opens the item with [param id]. With [param expand_parents] its parents are opened too, so the row is visible.
+			</description>
+		</method>
+		<method name="get_data_for_index" qualifiers="const">
+			<return type="Variant" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the [code]data[/code] of the item shown in row [param index].
+			</description>
+		</method>
+		<method name="get_depth_for_index" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns how deep the item in row [param index] is nested (0 for top level).
+			</description>
+		</method>
+		<method name="get_id_for_index" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the id of the item in row [param index], or [code]-1[/code].
+			</description>
+		</method>
+		<method name="get_index_for_id" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns the row of the item with [param id], or [code]-1[/code] while it is hidden inside a closed parent.
+			</description>
+		</method>
+		<method name="get_parent_id" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns the id of the parent of the item with [param id], or [code]-1[/code] for a top level item.
+			</description>
+		</method>
+		<method name="get_selected_id" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the id of the selected item, or [code]-1[/code].
+			</description>
+		</method>
+		<method name="has_children" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns [code]true[/code] if the item with [param id] has children.
+			</description>
+		</method>
+		<method name="is_expanded" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns [code]true[/code] if the item with [param id] is open.
+			</description>
+		</method>
+		<method name="set_selected_id">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Selects the item with [param id] and opens its parents so it is visible.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="item_indent" type="float" setter="set_item_indent" getter="get_item_indent" default="16.0">
+			How far each level is indented, in pixels.
+		</member>
+		<member name="root_items" type="Array" setter="set_root_items" getter="get_root_items" default="[]">
+			The top level items. See the class description for the format.
+		</member>
+	</members>
+	<signals>
+		<signal name="item_expanded_changed">
+			<param index="0" name="id" type="int" />
+			<param index="1" name="expanded" type="bool" />
+			<description>
+				Emitted when an item is opened or closed.
+			</description>
+		</signal>
+	</signals>
+</class>

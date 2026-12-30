@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PixelPerfectCamera2D" inherits="Node" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Keeps a [Camera2D] pixel perfect: whole-number zoom and a position on whole screen pixels.
+	</brief_description>
+	<description>
+		For pixel art. Every frame, after scripts and cameras have moved the [Camera2D], it sets the zoom to the biggest whole number at which [member reference_resolution] still fits into the window, and moves the camera to the nearest screen pixel at that zoom. This stops shimmering and uneven pixel sizes. It remembers the unrounded position, so a script that moves the camera, a follow or a shake is not disturbed and the rounding does not make the camera drift. Put it under the [Camera2D] or set [member camera]. The module can be left out of a build with [code]module_virtual_camera_enabled=no[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_effective_zoom" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the zoom applied at the last update.
+			</description>
+		</method>
+		<method name="update">
+			<return type="void" />
+			<description>
+				Applies zoom and snapping now. This happens every frame by itself.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="camera" type="NodePath" setter="set_camera_path" getter="get_camera_path" default="NodePath(&quot;&quot;)">
+			The [Camera2D] to keep pixel perfect. If empty, the parent must be a [Camera2D].
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], the camera is left alone.
+		</member>
+		<member name="integer_zoom" type="bool" setter="set_integer_zoom" getter="is_integer_zoom" default="true">
+			If [code]true[/code], sets the zoom to a whole number (never below 1).
+		</member>
+		<member name="reference_resolution" type="Vector2i" setter="set_reference_resolution" getter="get_reference_resolution" default="Vector2i(320, 180)">
+			The size in pixels that should fit into the window at the chosen zoom (the size of your pixel art screen).
+		</member>
+		<member name="snap_position" type="bool" setter="set_snap_position" getter="is_snap_position" default="true">
+			If [code]true[/code], moves the camera to whole screen pixels.
+		</member>
+	</members>
+</class>

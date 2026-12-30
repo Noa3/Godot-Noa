@@ -1,0 +1,12 @@
+; Godot-Noa test project for the FSR 3.1 upscaler (see docs/godot-noa/UPSCALER.md)
+config_version=5
+
+[application]
+
+config/name="FSR 3.1 test"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540

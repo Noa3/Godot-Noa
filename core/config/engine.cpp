@@ -102,6 +102,14 @@ int Engine::get_max_fps() const {
 	return _max_fps;
 }
 
+void Engine::set_max_fps_unfocused(int p_fps) {
+	_max_fps_unfocused = p_fps > 0 ? p_fps : 0;
+}
+
+int Engine::get_max_fps_unfocused() const {
+	return _max_fps_unfocused;
+}
+
 void Engine::set_audio_output_latency(int p_msec) {
 	_audio_output_latency = p_msec > 1 ? p_msec : 1;
 }
@@ -287,8 +295,16 @@ bool Engine::is_validation_layers_enabled() const {
 	return use_validation_layers;
 }
 
+bool Engine::is_raytracing_validation_enabled() const {
+	return use_raytracing_validation;
+}
+
 bool Engine::is_generate_spirv_debug_info_enabled() const {
 	return generate_spirv_debug_info;
+}
+
+bool Engine::is_gpu_markers_enabled() const {
+	return use_gpu_markers;
 }
 
 bool Engine::is_extra_gpu_memory_tracking_enabled() const {
@@ -418,10 +434,6 @@ void Engine::set_shader_cache_path(const String &p_path) {
 }
 String Engine::get_shader_cache_path() const {
 	return shader_cache_path;
-}
-
-Engine *Engine::get_singleton() {
-	return singleton;
 }
 
 bool Engine::notify_frame_server_synced() {

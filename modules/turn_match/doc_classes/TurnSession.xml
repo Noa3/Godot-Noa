@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TurnSession" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Connects a [TurnMatch] to Godot's multiplayer: joining, moves, updates and reconnecting.
+	</brief_description>
+	<description>
+		Add one [TurnSession] with the same name and path on the server and on every client (for example under the root node). The server calls [method host_match]; every machine that wants to play or watch (the host too) calls [method join]. After that:
+		- The client sends moves with [method submit_move]. The server checks them with the game's [TurnRules]; the answer comes as [signal move_accepted] or [signal move_rejected].
+		- Every applied move reaches every joined client as [signal events_received], filtered for that client: a player never receives another player's hidden cards, and a spectator only the public events.
+		- A client that joins, or comes back after a lost connection (also with a new peer id), gets what it missed: the events since it last saw the match, or its full view if it missed a lot ([signal synced]). A move that was waiting when the connection broke is sent again; the server ignores a move it already applied.
+		The server decides who a connection is: the move's author is always the seat of the peer that sent it. By default a peer is the player whose id equals its peer id. For matches that survive a reconnect (the peer id changes) set a [member join_authorizer] that maps the credentials of your own login to a player id.
+		Moves, updates and answers use reliable, ordered RPCs and are sent only when something happens; an idle match costs no traffic and, without a turn timer, no processing. Without a multiplayer peer the node works as a local host (hot seat, against a bot, tutorials) with the same code.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_active_players" qualifiers="const">
+			<return type="Array" />
+			<description>
+				Returns the players who may move now, as last reported to this client.
+			</description>
+		</method>
+		<method name="get_commitment" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the hash of the match's seed, received when joining. After the end, check it with [method get_revealed_seed] and [method TurnMatch.verify_commitment].
+			</description>
+		</method>
+		<method name="get_hosted_match" qualifiers="const">
+			<return type="TurnMatch" />
+			<description>
+				Returns the match this node hosts (the server), or [code]null[/code].
+			</description>
+		</method>
+		<method name="get_joined_peers" qualifiers="const">
+			<return type="int[]" />
+			<description>
+				Returns the peers that joined the hosted match.
+			</description>
+		</method>
+		<method name="get_last_seq" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the sequence number of the last move this client has seen.
+			</description>
+		</method>
+		<method name="get_pending_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of moves sent that have not been answered yet.
+			</description>
+		</method>
+		<method name="get_result" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the outcome of the match once it is over.
+			</description>
+		</method>
+		<method name="get_revealed_seed" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns [code]{"seed", "salt"}[/code] once the match is over. A client can rebuild the match from the public moves with this seed and compare the result.
+			</description>
+		</method>
+		<method name="get_time_left" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the seconds left in the current turn, counted down locally from the last update, or [code]-1.0[/code] if there is no limit.
+			</description>
+		</method>
+		<method name="get_view" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the last full view this client received (see [method TurnRules._get_view]). It is not updated by events; the game keeps its own picture up to date from [signal events_received].
+			</description>
+		</method>
+		<method name="get_viewer" qualifiers="const">
+			<return type="Variant" />
+			<description>
+				Returns who this client is in the match: a player id or [constant TurnMatch.SPECTATOR].
+			</description>
+		</method>
+		<method name="host_match">
+			<return type="void" />
+			<param index="0" name="match" type="TurnMatch" />
+			<description>
+				Makes this node the server of [param match] (started or restored). Set [member TurnMatch.turn_time_limit] before; the node then polls the timers by itself.
+			</description>
+		</method>
+		<method name="is_finished" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when the match is over.
+			</description>
+		</method>
+		<method name="is_joined_to_match" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] after the server accepted this client.
+			</description>
+		</method>
+		<method name="is_my_turn" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if this client is a player who may move now.
+			</description>
+		</method>
+		<method name="join">
+			<return type="void" />
+			<param index="0" name="credentials" type="Dictionary" default="{}" />
+			<description>
+				Asks the server to join the match. [param credentials] is passed to the server's [member join_authorizer]. After a lost connection the node joins again by itself when the client is connected again (see [member auto_join]).
+			</description>
+		</method>
+		<method name="leave">
+			<return type="void" />
+			<description>
+				Leaves the match; nothing more is sent to this client.
+			</description>
+		</method>
+		<method name="submit_move">
+			<return type="String" />
+			<param index="0" name="move" type="Dictionary" />
+			<description>
+				Sends a move and returns its id (empty if too many moves are waiting). It is kept until answered and sent again after a reconnect.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="allow_spectators" type="bool" setter="set_allow_spectators" getter="get_allow_spectators" default="false">
+			If [code]true[/code], peers that are not players may join and watch. They get only the public view and public events.
+		</member>
+		<member name="auto_join" type="bool" setter="set_auto_join" getter="is_auto_join" default="true">
+			If [code]true[/code], a client that called [method join] joins again whenever it connects to the server.
+		</member>
+		<member name="join_authorizer" type="Callable" setter="set_join_authorizer" getter="get_join_authorizer">
+			Server only. Called as [code]func(peer: int, credentials: Dictionary)[/code] when a peer wants to join. Return the player id of that peer, [constant TurnMatch.SPECTATOR] to let it watch, or [code]null[/code] to refuse. Without it a peer is the player whose id equals the peer id.
+		</member>
+		<member name="max_move_bytes" type="int" setter="set_max_move_bytes" getter="get_max_move_bytes" default="4096">
+			Server only. Moves larger than this (encoded) are refused before the rules see them.
+		</member>
+		<member name="max_moves_per_second" type="float" setter="set_max_moves_per_second" getter="get_max_moves_per_second" default="4.0">
+			Server only. Moves from one peer beyond this rate (with a burst of twice the rate) are refused with [code]too_fast[/code] before the rules see them.
+		</member>
+		<member name="max_spectators" type="int" setter="set_max_spectators" getter="get_max_spectators" default="32">
+			Server only. How many spectators may watch at the same time.
+		</member>
+		<member name="poll_interval" type="float" setter="set_poll_interval" getter="get_poll_interval" default="1.0">
+			Server only. How often the turn timers are checked, in seconds. Only runs while the hosted match has a [member TurnMatch.turn_time_limit].
+		</member>
+	</members>
+	<signals>
+		<signal name="connection_lost">
+			<description>
+				Emitted on a client when the server connection ended. Moves in flight stay queued; connect again and the node rejoins.
+			</description>
+		</signal>
+		<signal name="events_received">
+			<param index="0" name="events" type="Array" />
+			<param index="1" name="seq" type="int" />
+			<description>
+				Emitted with the events (filtered for this client, each with its [code]"seq"[/code]) up to move [param seq]. Always in order, never twice.
+			</description>
+		</signal>
+		<signal name="join_denied">
+			<param index="0" name="reason" type="String" />
+			<description>
+				Emitted when the server refused to let this client join ([code]denied[/code], [code]not_a_player[/code] or [code]full[/code]).
+			</description>
+		</signal>
+		<signal name="match_finished">
+			<param index="0" name="result" type="Dictionary" />
+			<description>
+				Emitted once when the match is over.
+			</description>
+		</signal>
+		<signal name="move_accepted">
+			<param index="0" name="move_id" type="String" />
+			<param index="1" name="seq" type="int" />
+			<description>
+				Emitted when the server applied a move sent with [method submit_move]. The events of the move arrive before this signal.
+			</description>
+		</signal>
+		<signal name="move_rejected">
+			<param index="0" name="move_id" type="String" />
+			<param index="1" name="error" type="String" />
+			<param index="2" name="message" type="String" />
+			<description>
+				Emitted when the server refused a move. [param error] is one of the codes of [method TurnMatch.submit_move] or [code]not_joined[/code], [code]spectator[/code], [code]too_fast[/code], [code]bad_move[/code].
+			</description>
+		</signal>
+		<signal name="peer_joined">
+			<param index="0" name="peer" type="int" />
+			<param index="1" name="viewer" type="Variant" />
+			<description>
+				Server: a peer joined as [param viewer].
+			</description>
+		</signal>
+		<signal name="peer_left">
+			<param index="0" name="peer" type="int" />
+			<param index="1" name="viewer" type="Variant" />
+			<description>
+				Server: a peer left or its connection ended. The match goes on; the turn timer decides what happens to a player who does not come back.
+			</description>
+		</signal>
+		<signal name="synced">
+			<param index="0" name="view" type="Dictionary" />
+			<param index="1" name="seq" type="int" />
+			<description>
+				Emitted when the client got a full view (first join, or back after missing a lot). Rebuild the whole picture from [param view].
+			</description>
+		</signal>
+		<signal name="turn_changed">
+			<param index="0" name="active_players" type="Array" />
+			<param index="1" name="time_left" type="float" />
+			<description>
+				Emitted with every update: who may move now and how many seconds they have ([code]-1[/code] = no limit).
+			</description>
+		</signal>
+	</signals>
+</class>

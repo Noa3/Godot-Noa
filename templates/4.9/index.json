@@ -5,7 +5,7 @@
 		{
 			"id": "2d",
 			"name": "2D platformer sample",
-			"description": "A 2D platformer scene at sunset: parallax hills, glowing gems and crystals, lights, fireflies and a small hero that squashes and stretches while it moves. HDR 2D and glow are on. The project uses no 3D, so the exported game can leave the 3D parts of the engine out.",
+			"description": "A 2D platformer scene at sunset: parallax hills, glowing gems and crystals, lights, fireflies and a small hero that squashes and stretches while it moves. HDR 2D and glow are on. The project uses no 3D, so the exported game can leave the 3D parts of the engine out. Export presets you add start with Compress Files (lossless, Godot-Noa only) switched on.",
 			"renderer": "mobile",
 			"settings": {
 				"application/run/main_scene": "\"res://main.tscn\"",
@@ -13,7 +13,9 @@
 				"display/window/size/viewport_height": "1080",
 				"display/window/stretch/mode": "\"canvas_items\"",
 				"rendering/viewport/hdr_2d": "true",
-				"rendering/anti_aliasing/quality/msaa_2d": "1"
+				"rendering/anti_aliasing/quality/msaa_2d": "1",
+				"export/compress_files/default_for_new_presets": "true",
+				"rendering/lightmapping/lightmap_gi/max_visible_lightmaps": "8"
 			},
 			"files": [
 				{
@@ -284,7 +286,10 @@
 			"renderer": "forward_plus",
 			"settings": {
 				"application/run/main_scene": "\"res://main.tscn\"",
+				"physics/common/physics_interpolation": "true",
 				"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
+				"rendering/limits/small_object_culling/min_pixels": "1.0",
+				"rendering/lightmapping/lightmap_gi/max_visible_lightmaps": "16",
 				"rendering/quality/level": "3",
 				"rendering/anti_aliasing/quality/msaa_3d": "1",
 				"rendering/anti_aliasing/quality/screen_space_aa": "2",
@@ -300,8 +305,8 @@
 				},
 				{
 					"path": "main.tscn",
-					"size": 97749,
-					"sha256": "19f143a240bc486bbd37c6b3b59fe1edfb83bfff7a26e0555fcc38fc128ed11e"
+					"size": 97780,
+					"sha256": "3876227bf15573e7df46dd0e15853f8f5ad3e7142180716439df7f9c638225d5"
 				},
 				{
 					"path": "scripts/demo.gd",
@@ -507,7 +512,10 @@
 			"renderer": "mobile",
 			"settings": {
 				"application/run/main_scene": "\"res://main.tscn\"",
+				"physics/common/physics_interpolation": "true",
 				"rendering/environment/defaults/default_environment": "\"res://default_env.tres\"",
+				"rendering/limits/small_object_culling/min_pixels": "1.0",
+				"rendering/lightmapping/lightmap_gi/max_visible_lightmaps": "16",
 				"rendering/quality/level": "2",
 				"rendering/anti_aliasing/quality/screen_space_aa": "2",
 				"rendering/textures/default_filters/anisotropic_filtering_level": "2",
@@ -522,8 +530,8 @@
 				},
 				{
 					"path": "main.tscn",
-					"size": 64522,
-					"sha256": "53334a9e657e5a31c4ed4cd440c0001fd4dd7f5198a6c3a0250e5eae81a30702"
+					"size": 64564,
+					"sha256": "66b02704f6a27e3321edba1c7c4ea5c03f387ca2974ee74f13694ccb2f2a8299"
 				},
 				{
 					"path": "scripts/demo.gd",

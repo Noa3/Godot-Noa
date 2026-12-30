@@ -148,6 +148,7 @@ class Node3DEditorViewport : public Control {
 	friend class Node3DEditor;
 	friend class ViewportNavigationControl;
 	friend class ViewportRotationControl;
+	friend class NoaSceneToolbar;
 	enum {
 		VIEW_TOP,
 		VIEW_BOTTOM,

@@ -1,0 +1,65 @@
+{
+	"id": "butler",
+	"kind": "tool",
+	"name": "butler (itch.io upload program)",
+	"version": "15.32.0",
+	"description": "itch.io's own command line program for publishing a build on your itch.io page (MIT). GodotN uses it for \"Upload to itch.io\" in the Build Profiles: it only uploads the files that changed since the last build. It is only used when you press Upload, and it is never part of an exported game.",
+	"license": "MIT",
+	"homepage": "https://itch.io/docs/butler/",
+	"source": "https://github.com/itchio/butler",
+	"notes": [
+		"The files are the official butler 15.32.0 builds that itch.io publishes on broth.itch.zone (the address itch.io's documentation names for scripts). Nothing of it is stored in the GodotN repository.",
+		"broth.itch.zone publishes no checksums. The sha256 of every file was computed here from the pinned address (butler/<platform>/15.32.0/archive/default, twice, same result); the Linux x86_64 file was unpacked and answered 'butler --version' with v15.32.0.",
+		"Each zip holds butler (butler.exe on Windows) next to two libraries it needs (7z and c7zip); everything is unpacked into one folder. Windows on ARM uses the x86_64 build (runs through Windows' own emulation); itch.io publishes no separate Windows ARM build.",
+		"Size: about 10 MB to download, 35 MB on disk. Installed once for the editor (editor data folder, tools/butler/15.32.0), not into a project.",
+		"The itch.io login is not part of this entry: 'butler login' stores it in butler's own file (or BUTLER_API_KEY is used); GodotN never reads it."
+	],
+	"requires_user_consent": {
+		"title": "Install butler (itch.io)",
+		"text": "butler is itch.io's own upload program (MIT license, itch.io/docs/butler). It is downloaded from itch.io (about 10 MB, 35 MB on disk) and installed once for the editor, not into your project. It is only started when you press Upload to itch.io in the Build Profiles. It signs in to itch.io through your browser (butler login) and keeps that login in its own file; the editor never reads it. Nothing of it is added to your game."
+	},
+	"downloads": {
+		"linuxbsd.x86_64": {
+			"url": "https://broth.itch.zone/butler/linux-amd64/15.32.0/archive/default",
+			"sha256": "2335971394ef6596f95ded0833e85ee28755e13761716ef4c91d6b11f69162f5",
+			"executables": [
+				"butler"
+			]
+		},
+		"linuxbsd.arm64": {
+			"url": "https://broth.itch.zone/butler/linux-arm64/15.32.0/archive/default",
+			"sha256": "4f2da37785fd9cbc15052427490e4e4f5cd735a019f21554d6273fa9a3490152",
+			"executables": [
+				"butler"
+			]
+		},
+		"windows.x86_64": {
+			"url": "https://broth.itch.zone/butler/windows-amd64/15.32.0/archive/default",
+			"sha256": "5902c488b86bb3518ca00bf4e706d7687f229e3f0f28653cd943348ea9ec8878",
+			"executables": [
+				"butler.exe"
+			]
+		},
+		"windows.arm64": {
+			"url": "https://broth.itch.zone/butler/windows-amd64/15.32.0/archive/default",
+			"sha256": "5902c488b86bb3518ca00bf4e706d7687f229e3f0f28653cd943348ea9ec8878",
+			"executables": [
+				"butler.exe"
+			]
+		},
+		"macos.x86_64": {
+			"url": "https://broth.itch.zone/butler/darwin-amd64/15.32.0/archive/default",
+			"sha256": "a92947c9556c9bfb0cc9bdc3814f342b30e0ee7269efc418658894a916ca9584",
+			"executables": [
+				"butler"
+			]
+		},
+		"macos.arm64": {
+			"url": "https://broth.itch.zone/butler/darwin-arm64/15.32.0/archive/default",
+			"sha256": "f1c460f08c02686b49f8da74344e5578ece9ea1a8bae1779445b5d98e0a794b3",
+			"executables": [
+				"butler"
+			]
+		}
+	}
+}

@@ -76,6 +76,10 @@ class InspectorDock : public EditorDock {
 	EditorData *editor_data = nullptr;
 
 	EditorInspector *inspector = nullptr;
+	Control *inspector_container = nullptr;
+	class PinnedInspector *locked_inspector = nullptr;
+	Button *lock_button = nullptr;
+	Button *new_inspector_button = nullptr;
 
 	Object *current = nullptr;
 
@@ -106,6 +110,10 @@ class InspectorDock : public EditorDock {
 	EditorPropertyNameProcessor::Style property_name_style;
 	List<Pair<StringName, Variant>> stored_properties;
 
+	Object *_get_target() const;
+	void _lock_toggled(bool p_pressed);
+	void _unlock();
+	void _open_new_inspector();
 	void _active_toggled(bool p_pressed);
 	void _add_component_option(int p_id);
 	void _prepare_menu();

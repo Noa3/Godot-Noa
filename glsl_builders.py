@@ -1,6 +1,9 @@
 """Functions used to generate source files during build time"""
 
 import os.path
+import re
+
+import SCons.Scanner
 
 from methods import compress_buffer, format_buffer, generated_wrapper, print_error, to_raw_cstring
 
@@ -229,6 +232,26 @@ public:
 	}}
 }};
 """)
+
+
+_GLSL_INCLUDE_RE = re.compile(r'^\s*#\s*include\s+"([^"]+)"', re.MULTILINE)
+
+
+def _scan_glsl_includes(node, env, path):
+    """Returns the files that a GLSL source includes directly. SCons applies it recursively, so a change in a nested
+    include (even one of another folder, like ../raytracing/foo_inc.glsl) rebuilds every generated header that uses it."""
+    includes = []
+    base_dir = os.path.dirname(node.get_abspath())
+    for name in _GLSL_INCLUDE_RE.findall(node.get_text_contents()):
+        # The builders resolve "thirdparty/..." from the source root and everything else from the including file.
+        candidate = os.path.join(env.Dir("#").abspath, name) if name.startswith("thirdparty/") else os.path.join(base_dir, name)
+        candidate = os.path.normpath(candidate)
+        if os.path.isfile(candidate):
+            includes.append(env.File(candidate))
+    return includes
+
+
+glsl_include_scanner = SCons.Scanner.Base(_scan_glsl_includes, name="GLSLIncludeScanner", recursive=True)
 
 
 def build_rd_headers(target, source, env):

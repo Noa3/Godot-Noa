@@ -1,62 +1,57 @@
-# Unity → Godot-Noa: Lückenanalyse
+# Unity concepts and their GodotN counterparts
 
-Ziel: Wer von Unity kommt, soll sich in Godot-Noa zurechtfinden. Grundlage ist
-die Gliederung des öffentlichen Unity-Handbuchs (Konzepte und Verhalten, kein
-Unity-Code, keine Unity-Assets, kein kopierter Doku-Text). Alles Neue wird als
-eigenes, abschaltbares Modul gebaut (`module_<name>_enabled=no`), damit es aus
-Exporten und Builds herausfallen kann und Upstream-Merges einfach bleiben.
+Goal: someone coming from Unity should find their way around GodotN. The basis is the structure of the public Unity manual (concepts and behaviour; no Unity code, no Unity assets, no copied documentation text). Everything new is built as a separate module that can be switched off (`module_<name>_enabled=no`), so it can drop out of exports and builds and upstream merges stay simple.
 
-Layout, Toolbar, Scene/Game-Tabs und Inspector gehören zum Thread
-„Editor wie Unity aufbauen“, der Projekt-Import zu „Unity-Projekte im Fork
-öffnen“. Hier geht es um **Features und APIs**.
+This page is about **features and APIs**. Editor layout and project import are covered in the other Unity documents.
 
-Legende: ✅ vorhanden (anderer Name), 🟡 teilweise, ❌ fehlt.
-Priorität: A = blockiert den Umstieg, B = spürbar, C = nice to have.
+Legend: ✅ available (under another name), 🟡 partial, ❌ missing. Priority: A = blocks switching, B = noticeable, C = nice to have.
 
-| Unity-Konzept | Godot heute | Status | Prio | Plan |
+| Unity concept | Godot today | State | Prio | Note |
 |---|---|---|---|---|
-| GameObject + Components | Node + Skripte, Szenen | 🟡 Denkmodell anders | A | Doku-Mapping (siehe unten); `GetComponent`-artiger Helfer als Modul `unity_api` |
-| Prefabs (Overrides, Variants, nested) | Vererbte/instanzierte Szenen | 🟡 Overrides ja, Variants über „Neue geerbte Szene“, UI anders | A | Prefab-Workflow im Editor (Thread Editor) + Doku |
-| ScriptableObject | Resource | ✅ | – | Doku-Mapping |
-| MonoBehaviour-Lifecycle (Awake/Start/Update/FixedUpdate/LateUpdate/OnEnable) | `_init/_ready/_process/_physics_process/_enter_tree`, kein LateUpdate | 🟡 | A | `process_priority`-Doku; LateUpdate-Äquivalent prüfen |
-| Coroutines (`yield return`) | `await` | ✅ | – | Doku-Mapping |
-| `Mathf` (SmoothDamp, Repeat, DeltaAngle, MoveTowardsAngle …) | `@GlobalScope`-Mathe, kein SmoothDamp | 🟡 | B | **erledigt**: Modul `unity_api`, Klasse `Mathf` |
-| Tags & Layers (Tag-Liste, Layer-Manager) | Gruppen, Layer-Namen je Typ | 🟡 | B | Einheitlicher Tag/Layer-Editor in Project Settings |
-| Animator (State Machine, Parameter, Transitions) | AnimationTree + StateMachine | 🟡 vorhanden, Bedienung anders | B | Editor-Ansicht angleichen |
-| Timeline | AnimationPlayer (keine Multi-Track-Timeline über Objekte) | ❌ | B | eigenes Modul `timeline` |
-| Cinemachine | Camera2D/3D, keine Virtual Cameras | ❌ | B | Modul `virtual_camera` (Priorität, Blends, Follow/LookAt) |
-| UI Toolkit / uGUI (Canvas, RectTransform, Anchors) | Control-Nodes | ✅ | – | Doku-Mapping |
-| Input System (Actions, Maps, Rebinding) | InputMap | ✅ | – | Doku-Mapping |
-| Physics (Rigidbody, Collider, Layer-Matrix) | CharacterBody/RigidBody/Area, Layer-Bitmasken | 🟡 | B | Layer-Collision-Matrix im Editor |
-| Particle System (Module-Inspector) | GPUParticles/CPUParticles | ✅ | – | |
-| Terrain | nur Community | ❌ | B | später |
-| ProBuilder / Grayboxing | CSG-Nodes | 🟡 | C | |
-| Package Manager | Asset Library, keine Versionsabhängigkeiten | ❌ | B | Manifest-Format + Fenster |
+| GameObject + components | node + scripts, scenes | 🟡 different mental model | A | documentation mapping; a `GetComponent`-style helper as module `unity_api` |
+| Prefabs (overrides, variants, nested) | inherited/instanced scenes | 🟡 overrides yes, variants through "New Inherited Scene", UI differs | A | prefab workflow in the editor, see `PREFAB_VARIANTS.md` |
+| ScriptableObject | Resource | ✅ | – | documentation mapping |
+| MonoBehaviour lifecycle (Awake/Start/Update/FixedUpdate/LateUpdate/OnEnable) | `_init/_ready/_process/_physics_process/_enter_tree`, no LateUpdate | 🟡 | A | document `process_priority`; check a LateUpdate equivalent |
+| Coroutines (`yield return`) | `await` | ✅ | – | documentation mapping |
+| `Mathf` (SmoothDamp, Repeat, DeltaAngle, MoveTowardsAngle …) | `@GlobalScope` maths, no SmoothDamp | 🟡 | B | **done**: module `unity_api`, class `Mathf` |
+| Tags & layers (tag list, layer manager) | groups, layer names per type | 🟡 | B | a unified tag/layer editor in Project Settings |
+| Animator (state machine, parameters, transitions) | AnimationTree + StateMachine | 🟡 present, handling differs | B | align the editor view |
+| 2D rigging and IK (bones, drag IK targets) | `Skeleton2D`/`Bone2D` + IK stack, set up only through the inspector | 🟡 | B | **step 1 done**: module `ik_posing_2d` (Add IK Handle, Key IK Targets), see `IK_POSING_2D.md`. Open: sprite editor and weights |
+| Animation Rigging (drag IK targets, constraints, rig builder) | `Skeleton3D` + IK modifier (4.6), targets created by hand as nodes | 🟡 | B | **step 1 done**: module `ik_posing` (Add IK Handle, draggable handles, Key IK Handles), see `IK_POSING.md` |
+| Humanoid rig (avatar, auto-configuration) | `BoneMap` + `SkeletonProfileHumanoid`, auto-mapping by hand in the import | 🟡 | B | **step 1 done**: module `humanoid_setup` (button "Set Up Humanoid" in the import dialog), see `HUMANOID_SETUP.md` |
+| Timeline | AnimationPlayer (no multi-track timeline across objects) | ❌ | B | own module `timeline` |
+| Cinemachine | Camera2D/3D, no virtual cameras | ✅ 3D | B | module `virtual_camera` (priority, blends, follow/look-at, shake); 2D follows |
+| UI Toolkit / uGUI (canvas, RectTransform, anchors) | Control nodes | ✅ | – | documentation mapping |
+| Input System (actions, maps, rebinding) | InputMap (actions, but no maps, composites, interactions, control schemes) | 🟡 | A | module `input_system`, see `INPUT.md`. Old system (`InputManager`) done; new system in steps B to E |
+| Physics (Rigidbody, collider, layer matrix) | CharacterBody/RigidBody/Area, layer bitmasks | 🟡 | B | layer collision matrix in the editor |
+| Particle System (module inspector) | GPUParticles/CPUParticles | ✅ | – | see `UNITY_PARTICLES.md` |
+| Post-Processing (volume, profile, overrides) | `Environment` + `CompositorEffect` by script, no volume system | ❌ | B | **step 1 done**: module `post_process` (volume, profile, vignette, chromatic aberration, film grain), see `POSTPROCESSING.md`. Open: own effects in the visual editor, particle graph |
+| Terrain | community only | ❌ | B | later |
+| ProBuilder / grayboxing | CSG nodes | 🟡 | C | |
+| Package Manager | Asset Library, no version dependencies | ❌ | B | manifest format + window |
 | Asset Store | Asset Library | 🟡 | C | |
-| Addressables / AssetBundles | PCK/DLC-Pakete | 🟡 | C | |
-| Console (Collapse, Clear on Play, Error Pause, Filter) | Output-Dock hat Collapse (aufeinanderfolgende), Typfilter, Clear-on-Play; fehlt: Error Pause | 🟡 | B | **Error Pause erledigt** (Projekt → Werkzeuge → Console: Toggle Error Pause); Ort/Aussehen gehört dem Editor-Thread |
-| Profiler / Frame Debugger | Debugger-Profiler, kein Frame Debugger | 🟡 | C | |
-| Build Profiles (Szenenliste, Plattform, Overrides) | Export-Presets | 🟡 | A | **Stufe 1 erledigt**: Dialog Projekt → Tools → Build Profiles (Szenenliste, Export-Presets), Export nimmt nur Szenen der Liste plus Abhängigkeiten und Hauptszene. Offen: Unity-Overrides je Profil, Abschnitt „ungenutzten Code weglassen“ (Export-Thread) |
-| Editor-Skripting (`[MenuItem]`, CustomEditor, Gizmos, `[ExecuteInEditMode]`) | EditorPlugin, `@tool` | ✅ | – | Doku-Mapping |
+| Addressables / AssetBundles | PCK/DLC packages | 🟡 | C | |
+| Console (collapse, clear on play, error pause, filter) | Output dock has collapse (consecutive), type filter, clear on play; missing: error pause | 🟡 | B | **Error Pause done** (Project → Tools → Console: Toggle Error Pause) |
+| Profiler / Frame Debugger | debugger profiler, no frame debugger | 🟡 | C | see `FRAME_DEBUGGER.md` |
+| Project Auditor (finds problems before the build) | nothing comparable | ❌ | B | **step 1 done**: module `project_checker` (Project → Tools → Project Checker, also from the command line), see `PROJECT_CHECKER.md` |
+| Build Profiles (scene list, platform, overrides) | export presets | 🟡 | A | **step 1 done**: dialog Project → Tools → Build Profiles (scene list, export presets); export takes only the scenes of the list plus dependencies and the main scene. Open: per-profile overrides, a section "leave out unused code" |
+| Editor scripting (`[MenuItem]`, CustomEditor, gizmos, `[ExecuteInEditMode]`) | EditorPlugin, `@tool` | ✅ | – | documentation mapping |
 
-## Prüfstatus gegen die Unity-Doku
+## What was checked against the Unity documentation
 
-Per Websuche bestätigt, dass die Seiten existieren (nur Titel, Inhalt aus der
-Cloud nicht abrufbar, docs.unity3d.com ist dort nicht freigegeben):
+Confirmed by web search that the pages exist (titles only; the content could not be fetched from the cloud):
 
-- Build Profiles (Unity 6): „Manage scenes in a build“, „Build Profiles window reference“. In Unity 6 ersetzen Build Profiles das alte Build-Settings-Fenster, daher Name und Aufbau danach ausrichten.
-- Prefabs: „Create variations of prefabs“, „Nest prefab instances in other prefabs“, „Overrides at multiple levels“ bestätigen Variants, Nesting und mehrstufige Overrides (Zeilen A/Prefab).
+- Build Profiles (Unity 6): "Manage scenes in a build", "Build Profiles window reference". In Unity 6, Build Profiles replace the old Build Settings window, so name and structure follow it.
+- Prefabs: "Create variations of prefabs", "Nest prefab instances in other prefabs", "Overrides at multiple levels" confirm variants, nesting and multi-level overrides.
 
-**Noch ungeprüft** (aus Kenntnis des Handbuchs): alle übrigen Zeilen, besonders Timeline, Cinemachine (ist ein Paket, nicht Kern), Package Manager, Tags & Layers.
+**Not yet checked** (from knowledge of the manual): all other rows, especially Timeline, Cinemachine (a package, not core), Package Manager, tags & layers.
 
-## Reihenfolge
+## Order of work
 
-1. **Mathf-Helfer** (`unity_api`, erledigt in diesem PR): kleiner, sicherer Einstieg, zeigt das Modulmuster.
-2. Doku-Mapping „Unity → Godot-Noa“ (Begriffe, Lifecycle-Tabelle, Code-Beispiele).
-3. Build-Settings-Dialog (A), danach Prefab-Workflow (A).
-4. Tags & Layers, Layer-Matrix, Console-Verbesserungen (B).
-5. Timeline, Virtual Cameras, Package Manager (B, größere Module).
+1. **Mathf helpers** (`unity_api`, done): a small, safe start that shows the module pattern.
+2. Documentation mapping "Unity → GodotN" (terms, lifecycle table, code examples).
+3. Build Settings dialog (A), then the prefab workflow (A).
+4. Tags & layers, layer matrix, console improvements (B).
+5. Timeline, virtual cameras, package manager (B, larger modules).
 
-Prefab-Workflow Stufe 1 (Branch claude/unity-prefab-workflow): Tools-Menü „Prefab: Create Variant…“ (geerbte Szene), „Revert Instance Overrides“ und „Apply Instance Overrides…“ (Eigenschaften des Instanz-Roots und der Prefab-Kinder; hinzugefügte/gelöschte Nodes folgen).
-
-Jede dieser Stufen wird ein eigener PR auf einem eigenen Branch.
+Prefab workflow, step 1: Tools menu "Prefab: Create Variant…" (inherited scene), "Revert Instance Overrides" and "Apply Instance Overrides…" (properties of the instance root and of the prefab children; added/deleted nodes follow).

@@ -78,6 +78,7 @@ class FileSystemList : public ItemList {
 	void _text_editor_popup_modal_close();
 
 protected:
+	void _notification(int p_what);
 	static void _bind_methods();
 
 public:
@@ -91,6 +92,13 @@ class FileSystemDock : public EditorDock {
 	GDCLASS(FileSystemDock, EditorDock);
 
 public:
+	// A mark packages put on a file or folder: colored name, short badge letter and a tooltip line.
+	struct PathMark {
+		Color color;
+		String badge;
+		String tooltip;
+	};
+
 	enum FileListDisplayMode {
 		FILE_LIST_DISPLAY_THUMBNAILS,
 		FILE_LIST_DISPLAY_LIST
@@ -132,6 +140,7 @@ private:
 		FILE_MENU_COPY_PATH,
 		FILE_MENU_COPY_ABSOLUTE_PATH,
 		FILE_MENU_COPY_UID,
+		FILE_MENU_EDIT_LABELS,
 		FILE_MENU_EXPAND_ALL,
 		FILE_MENU_COLLAPSE_ALL,
 		FILE_MENU_NEW_RESOURCE,
@@ -142,17 +151,28 @@ private:
 		FILE_MENU_EXTEND_SCRIPT,
 		FILE_MENU_RUN_SCRIPT,
 		FILE_MENU_RUN_SCENE,
+		FILE_MENU_OPEN_VISUAL_GRAPH,
 		FILE_MENU_MAX,
 		// Extra shortcuts that don't exist in the menu.
 		EXTRA_FOCUS_PATH,
 		EXTRA_FOCUS_FILTER,
 
+		QUICK_CREATE_BASE = 800, // Unity-style create entries (project_quick_create.h).
 		CONVERT_BASE_ID = 1000,
 		CONVERT_NEW_BASE_ID = 1500,
 	};
 
 	HashMap<String, TreeItem *> folder_map;
 	HashMap<String, Color> folder_colors;
+
+	// Marks that packages (for example version control) put on files and folders.
+	HashMap<StringName, HashMap<String, PathMark>> path_marks;
+	Vector<StringName> path_mark_sources;
+	static String _normalize_mark_path(const String &p_path);
+	void _decorate_tree_item(TreeItem *p_item, bool p_force = false);
+	void _decorate_list_item(int p_index);
+	void _apply_path_marks();
+	void _apply_path_marks_to_tree_item(TreeItem *p_item);
 	Dictionary assigned_folder_colors;
 
 	FileSortOption file_sort = FileSortOption::FILE_SORT_NAME;
@@ -169,6 +189,12 @@ private:
 	HashSet<String> favorites;
 
 	Button *button_toggle_display_mode = nullptr;
+	HBoxContainer *breadcrumb_hb = nullptr; // Clickable path above the file list (Unity: Assets > Models > ...).
+	void _update_breadcrumb();
+	void _breadcrumb_pressed(const String &p_path);
+	MenuButton *layout_menu_button = nullptr; // Unity names: One Column Layout, Two Column Layout.
+	void _layout_menu_pressed(int p_id);
+	void _layout_menu_prepare();
 	Button *button_file_list_display_mode = nullptr;
 	Button *button_hist_next = nullptr;
 	Button *button_hist_prev = nullptr;
@@ -259,6 +285,7 @@ private:
 
 	String current_path = "res://";
 	String select_after_scan;
+	String rename_after_scan;
 	String main_scene_path;
 	LocalVector<StringName> path_project_settings;
 
@@ -342,6 +369,9 @@ private:
 	void _folder_removed(const String &p_folder);
 
 	void _resource_created();
+	void _quick_create(int p_kind);
+	void _edit_current_file_item();
+	void _start_inline_rename(const String &p_path);
 	void _script_or_shader_created(const Ref<Resource> &p_resource);
 	void _make_scene_confirm();
 	void _rename_operation_confirm(bool p_from_tree);
@@ -370,7 +400,7 @@ private:
 	void _split_dragged(int p_offset);
 
 	void _search_changed(const String &p_text, const Control *p_from);
-	bool _matches_all_search_tokens(const String &p_text, const String &p_type = String());
+	bool _matches_all_search_tokens(const String &p_text, const String &p_type = String(), const String &p_path = String());
 
 	MenuButton *_create_file_menu_button();
 	void _file_sort_popup(int p_id);
@@ -449,6 +479,11 @@ public:
 
 	Vector<String> get_selected_paths() const;
 	Vector<String> get_uncollapsed_paths() const;
+
+	void set_path_marks(const StringName &p_source, const Dictionary &p_marks);
+	void clear_path_marks(const StringName &p_source);
+	bool get_path_mark(const String &p_path, PathMark &r_mark) const;
+	bool has_path_marks() const { return !path_mark_sources.is_empty(); }
 
 	String get_current_path() const;
 	String get_current_directory() const;

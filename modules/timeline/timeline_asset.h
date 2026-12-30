@@ -33,6 +33,7 @@
 #include "core/io/resource.h"
 #include "core/variant/typed_array.h"
 #include "scene/resources/animation.h"
+#include "scene/resources/audio/audio_stream.h"
 
 // A clip on a track: a time range, and for animation tracks the animation that plays in it.
 class TimelineClip : public Resource {
@@ -42,6 +43,9 @@ class TimelineClip : public Resource {
 	double duration = 1.0;
 	Ref<Animation> animation;
 	double animation_offset = 0.0;
+	Ref<AudioStream> audio;
+	StringName method;
+	Array arguments;
 
 protected:
 	static void _bind_methods();
@@ -56,6 +60,14 @@ public:
 	Ref<Animation> get_animation() const { return animation; }
 	void set_animation_offset(double p_offset);
 	double get_animation_offset() const { return animation_offset; }
+	// Audio tracks: the stream that plays in the clip, starting at animation_offset seconds into it.
+	void set_audio(const Ref<AudioStream> &p_audio);
+	Ref<AudioStream> get_audio() const { return audio; }
+	// Signal tracks: the method that is called on the track's target at the clip's start.
+	void set_method(const StringName &p_method);
+	StringName get_method() const { return method; }
+	void set_arguments(const Array &p_arguments);
+	Array get_arguments() const { return arguments; }
 };
 
 // A track targets one node (path relative to the parent of the Timeline node) and holds clips.
@@ -66,6 +78,8 @@ public:
 	enum TrackType {
 		TRACK_ACTIVATION,
 		TRACK_ANIMATION,
+		TRACK_AUDIO,
+		TRACK_SIGNAL,
 	};
 
 private:
@@ -96,6 +110,8 @@ class TimelineAsset : public Resource {
 	static NodePath _retarget(const NodePath &p_target, const NodePath &p_source);
 	static void _compile_activation(const Ref<TimelineTrack> &p_track, const Ref<Animation> &p_out);
 	static void _compile_animation(const Ref<TimelineTrack> &p_track, const Ref<Animation> &p_out);
+	static void _compile_audio(const Ref<TimelineTrack> &p_track, const Ref<Animation> &p_out);
+	static void _compile_signal(const Ref<TimelineTrack> &p_track, const Ref<Animation> &p_out);
 
 protected:
 	static void _bind_methods();

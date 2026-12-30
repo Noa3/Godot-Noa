@@ -30,6 +30,7 @@
 
 #include "project_settings.h"
 
+#include "core/crypto/crypto_core.h"
 #include "core/input/input_map.h"
 #include "core/io/compression.h"
 #include "core/io/config_file.h"
@@ -37,6 +38,7 @@
 #include "core/io/file_access.h"
 #include "core/io/file_access_pack.h"
 #include "core/io/marshalls.h"
+#include "core/io/pck_integrity_markers.h"
 #include "core/io/resource_uid.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -48,15 +50,14 @@
 #include "core/variant/variant_parser.h"
 #include "core/version.h"
 
+#include <cstdlib>
+#include <cstring>
+
 #ifdef TOOLS_ENABLED
 #include "core/config/engine.h"
 
 #include "modules/modules_enabled.gen.h" // For mono.
 #endif // TOOLS_ENABLED
-
-ProjectSettings *ProjectSettings::get_singleton() {
-	return singleton;
-}
 
 String ProjectSettings::get_project_data_dir_name() const {
 	return project_data_dir_name;
@@ -586,6 +587,54 @@ bool ProjectSettings::load_resource_pack(const String &p_pack, bool p_replace_fi
 	return ProjectSettings::_load_resource_pack(p_pack, p_replace_files, p_offset, false);
 }
 
+namespace {
+
+// Godot-Noa: optional, off-by-default tamper detection for the main .pck
+// (see core/io/pck_integrity_markers.h and docs/godot-noa/BUILD_PROTECTION.md).
+// Only ever does anything when the export step patched a real hash into
+// this build; for every other build pck_integrity_hash is all zero and
+// this is a single quick comparison against that, nothing more.
+void _godot_noa_check_pck_integrity(const String &p_pack) {
+	constexpr int hash_size = GodotNoaPckIntegrity::HASH_SIZE;
+	uint8_t zero_hash[hash_size] = {};
+	if (memcmp(pck_integrity_hash, zero_hash, hash_size) == 0) {
+		// Feature not used for this build; nothing to check.
+		return;
+	}
+
+	Ref<FileAccess> f = FileAccess::open(p_pack, FileAccess::READ);
+	if (f.is_null()) {
+		// Already failed to even open it; add_pack() succeeding first makes
+		// this very unlikely, but do not block startup on a read race.
+		return;
+	}
+
+	uint64_t len = f->get_length();
+	Vector<uint8_t> data;
+	data.resize(len);
+	if (len > 0) {
+		f->get_buffer(data.ptrw(), len);
+	}
+	f.unref();
+
+	unsigned char computed[hash_size];
+	if (CryptoCore::sha256(data.ptr(), data.size(), computed) != OK) {
+		return;
+	}
+
+	if (memcmp(computed, pck_integrity_hash, hash_size) != 0) {
+		ERR_PRINT(vformat("This game's data file (\"%s\") does not match what it was exported with. It may have been modified after export. Refusing to start.", p_pack));
+		// Godot-Noa: this runs very early in startup, before most engine
+		// systems exist, so a direct process exit is the simplest way to
+		// reliably refuse to continue. This is tamper DETECTION, not
+		// prevention — it does not stop a determined person from also
+		// recomputing and patching this hash.
+		exit(EXIT_FAILURE);
+	}
+}
+
+} //namespace
+
 bool ProjectSettings::_load_resource_pack(const String &p_pack, bool p_replace_files, int p_offset, bool p_main_pack) {
 	if (PackedData::get_singleton()->is_disabled()) {
 		return false;
@@ -608,6 +657,13 @@ bool ProjectSettings::_load_resource_pack(const String &p_pack, bool p_replace_f
 	bool ok = PackedData::get_singleton()->add_pack(p_pack, p_replace_files, p_offset) == OK;
 	if (!ok) {
 		return false;
+	}
+
+	if (p_main_pack && p_pack.ends_with(".pck")) {
+		// Godot-Noa: only the main, separate .pck file is covered (not one
+		// embedded in the executable, and not optional patch packs); see
+		// core/io/pck_integrity_markers.h.
+		_godot_noa_check_pck_integrity(p_pack);
 	}
 
 	if (project_loaded) {
@@ -1742,6 +1798,7 @@ ProjectSettings::ProjectSettings() {
 	GLOBAL_DEF_BASIC("application/config/version", "");
 	GLOBAL_DEF_INTERNAL(PropertyInfo(Variant::STRING, "application/config/tags"), PackedStringArray());
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "application/run/main_scene", PROPERTY_HINT_FILE, "*.tscn,*.scn,*.res"), "");
+	GLOBAL_DEF(PropertyInfo(Variant::STRING, "application/run/main_script", PROPERTY_HINT_FILE, "*.gd,*.cs"), "");
 	GLOBAL_DEF("application/run/disable_stdout", false);
 	GLOBAL_DEF("application/run/disable_stderr", false);
 	GLOBAL_DEF("application/run/print_header", true);
@@ -1852,6 +1909,9 @@ ProjectSettings::ProjectSettings() {
 			String("Please include this when reporting the bug to the project developer."));
 	GLOBAL_DEF("debug/settings/crash_handler/message.editor",
 			String("Please include this when reporting the bug on: https://github.com/godotengine/godot/issues"));
+	// Local crash report file, see core/os/crash_report.h. Nothing is sent anywhere.
+	GLOBAL_DEF("debug/settings/crash_handler/write_report", true);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "debug/settings/crash_handler/max_reports", PROPERTY_HINT_RANGE, "1,200,1"), 20);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/occlusion_culling/bvh_build_quality", PROPERTY_HINT_ENUM, "Low,Medium,High"), 1);
 	GLOBAL_DEF_RST("rendering/occlusion_culling/jitter_projection", true);
 
@@ -1878,8 +1938,10 @@ ProjectSettings::ProjectSettings() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/rendering_device/staging_buffer/max_size_mb", PROPERTY_HINT_RANGE, "1,1024,1,or_greater"), 128);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/rendering_device/staging_buffer/texture_upload_region_size_px", PROPERTY_HINT_RANGE, "1,256,1,or_greater"), 64);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/rendering_device/staging_buffer/texture_download_region_size_px", PROPERTY_HINT_RANGE, "1,256,1,or_greater"), 64);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/rendering_device/acceleration_structure/max_scratch_buffer_size_mb", PROPERTY_HINT_RANGE, "1,4095,1"), 256);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/rendering_device/pipeline_cache/enable"), true);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/rendering_device/pipeline_cache/save_chunk_size_mb", PROPERTY_HINT_RANGE, "0.000001,64.0,0.001,or_greater"), 3.0);
+	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/rendering_device/pipeline_cache/max_size_mb", PROPERTY_HINT_RANGE, "1,2047,1"), 1024);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/rendering_device/vulkan/max_descriptors_per_pool", PROPERTY_HINT_RANGE, "1,256,1,or_greater"), 64);
 
 	GLOBAL_DEF_RST("rendering/rendering_device/d3d12/max_resource_descriptors", 65536);

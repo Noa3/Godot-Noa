@@ -1,0 +1,14 @@
+<ui:UXML xmlns:ui="UnityEngine.UIElements">
+    <ui:Style src="project://database/main.uss" />
+    <ui:VisualElement name="window" class="window">
+        <ui:Label name="title" text="UI Toolkit in Godot-Noa" class="title" />
+        <ui:VisualElement class="row">
+            <ui:Button name="more" text="Add card" />
+            <ui:Button name="clear" text="Clear" class="secondary" />
+            <ui:Toggle name="dark" label="Dark" value="true" />
+        </ui:VisualElement>
+        <ui:ScrollView name="cards" class="cards">
+        </ui:ScrollView>
+        <ui:Label name="status" text="Ready" class="status" />
+    </ui:VisualElement>
+</ui:UXML>

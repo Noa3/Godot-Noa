@@ -35,14 +35,24 @@
 
 #include "core/object/class_db.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/plugins/editor_plugin.h"
+#include "editor/timeline_editor.h"
+#endif
+
 void initialize_timeline_module(ModuleInitializationLevel p_level) {
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
-		return;
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		GDREGISTER_CLASS(TimelineClip);
+		GDREGISTER_CLASS(TimelineTrack);
+		GDREGISTER_CLASS(TimelineAsset);
+		GDREGISTER_CLASS(Timeline);
 	}
-	GDREGISTER_CLASS(TimelineClip);
-	GDREGISTER_CLASS(TimelineTrack);
-	GDREGISTER_CLASS(TimelineAsset);
-	GDREGISTER_CLASS(Timeline);
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		TimelineEditorPlugin::register_classes();
+		EditorPlugins::add_by_type<TimelineEditorPlugin>();
+	}
+#endif
 }
 
 void uninitialize_timeline_module(ModuleInitializationLevel) {

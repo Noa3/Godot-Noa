@@ -34,5 +34,11 @@
 		<constant name="TRACK_ANIMATION" value="1" enum="TrackType">
 			Plays the animation of each clip on the target.
 		</constant>
+		<constant name="TRACK_AUDIO" value="2" enum="TrackType">
+			Plays the audio of each clip on the target, which must be an [AudioStreamPlayer], [AudioStreamPlayer2D] or [AudioStreamPlayer3D].
+		</constant>
+		<constant name="TRACK_SIGNAL" value="3" enum="TrackType">
+			Calls the method of each clip on the target at the clip's start.
+		</constant>
 	</constants>
 </class>

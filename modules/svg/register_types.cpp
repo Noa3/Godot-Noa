@@ -42,8 +42,10 @@
 
 static Ref<ImageLoaderSVG> image_loader_svg;
 
+// Godot-Noa: initialised at the core level (it needs nothing from the scene system), so that the boot splash can
+// rasterise an SVG logo at the real window size. The boot splash is drawn before the scene level is initialised.
 void initialize_svg_module(ModuleInitializationLevel p_level) {
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+	if (p_level != MODULE_INITIALIZATION_LEVEL_CORE) {
 		return;
 	}
 
@@ -56,7 +58,7 @@ void initialize_svg_module(ModuleInitializationLevel p_level) {
 }
 
 void uninitialize_svg_module(ModuleInitializationLevel p_level) {
-	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+	if (p_level != MODULE_INITIALIZATION_LEVEL_CORE) {
 		return;
 	}
 

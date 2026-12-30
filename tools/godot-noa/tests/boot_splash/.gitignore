@@ -1,0 +1,8 @@
+*.slow
+*.slow.uid
+main.tscn
+.godot/
+*.res
+main_heavy.tscn
+*.uid
+*.import

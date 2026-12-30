@@ -507,11 +507,13 @@ if HIGH:
             sc=(1, 1, 1),
         )
 
+# The light variant (Mobile) gets a larger near plane for more depth precision over the wide landscape.
+CAMERA_NEAR = "" if HIGH else "near = 0.1\n"
 add(
     "Camera",
     "Camera3D",
     ".",
-    f'transform = {look_at((6.6, 1.9, 7.4), (-1.2, 1.15, -1.8))}\nfov = 62.0\nscript = ExtResource("script_cam")\n',
+    f'transform = {look_at((6.6, 1.9, 7.4), (-1.2, 1.15, -1.8))}\nfov = 62.0\n{CAMERA_NEAR}physics_interpolation_mode = 2\nscript = ExtResource("script_cam")\n',
 )
 add("UI", "CanvasLayer", ".")
 add(

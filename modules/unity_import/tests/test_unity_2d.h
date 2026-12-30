@@ -58,6 +58,7 @@
 #include "scene/main/canvas_layer.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/canvas_item_material.h"
+#include "scene/resources/gradient_texture.h"
 #include "scene/resources/image_texture.h"
 #include "tests/test_macros.h"
 
@@ -532,6 +533,33 @@ TEST_CASE("[SceneTree][Unity2D] URP Light2D and ShadowCaster2D become a point li
 	REQUIRE(occ->get_occluder_polygon().is_valid());
 	CHECK(occ->get_occluder_polygon()->get_polygon().size() == 3);
 	CHECK(occ->get_occluder_polygon()->get_polygon()[0].is_equal_approx(Vector2(-100, 100)));
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D] Light2D falloff strength, shadow softness and parametric radius") {
+	prepare_sprite_sheet();
+	const String l2d = "073797afb82c5a1438f328866b10b3f0";
+	write_text("user://unity2d_test/Lit2.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Lamp", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n"
+					"--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " +
+					l2d + ", type: 3}\n  m_LightType: 0\n  m_Color: {r: 1, g: 1, b: 1, a: 1}\n  m_Intensity: 1\n  m_ShapeLightParametricRadius: 3\n  m_ShapeLightFalloffSize: 1\n"
+						  "  m_FalloffIntensity: 1\n  m_ShadowIntensity: 0.8\n  m_ShadowsEnabled: 1\n  m_ShadowSoftness: 0.9\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Lit2.unity", warnings);
+	REQUIRE(root != nullptr);
+	PointLight2D *light = Object::cast_to<PointLight2D>(root->find_child("Light2D", true, false));
+	REQUIRE(light != nullptr);
+	// Radius 3 + falloff 1 = 4 units, like the point light above.
+	CHECK(light->get_texture_scale() == doctest::Approx(3.125));
+	CHECK(light->get_shadow_filter() == Light2D::SHADOW_FILTER_PCF13);
+	Ref<GradientTexture2D> tex = light->get_texture();
+	REQUIRE(tex.is_valid());
+	// A strong falloff leaves less light halfway to the outer radius than a straight ramp (0.5).
+	CHECK(tex->get_gradient()->get_color_at_offset(0.5).r < 0.45);
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 }

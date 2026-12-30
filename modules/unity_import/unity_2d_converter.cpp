@@ -1023,6 +1023,10 @@ Node2D *_make_light_2d(Ctx &p_ctx, const UnityYAML::Document &p_doc, const Strin
 					extent = MAX(extent, Vector2(pt.x, pt.y).length());
 				}
 			}
+			if (type == 0) {
+				// A parametric light is a regular polygon of this radius (its path may not be saved).
+				extent = MAX(extent, (real_t)UnityYAML::to_float(d.get("m_ShapeLightParametricRadius", 0.0), 0.0));
+			}
 			outer = extent + UnityYAML::to_float(d.get("m_ShapeLightFalloffSize", 0.5), 0.5);
 			inner = 0;
 			p_ctx.host->warn("Light2D '" + p_object + "' is a shape light; it is approximated by a point light over its extent.");
@@ -1031,8 +1035,22 @@ Node2D *_make_light_2d(Ctx &p_ctx, const UnityYAML::Document &p_doc, const Strin
 		PointLight2D *pl = memnew(PointLight2D);
 		Ref<Gradient> grad;
 		grad.instantiate();
-		grad->set_offsets({ CLAMP(inner / outer, 0.0, 0.99), 1.0 });
-		grad->set_colors({ Color(1, 1, 1, 1), Color(0, 0, 0, 1) });
+		// Falloff Strength shapes the curve between the inner and the outer radius: 0.5 is a straight ramp (as before), higher
+		// values fall off faster, lower ones keep the light bright longer.
+		const real_t falloff = CLAMP((real_t)UnityYAML::to_float(d.get("m_FalloffIntensity", 0.5), 0.5), 0.0, 1.0);
+		const real_t curve = Math::pow((real_t)2.0, (falloff - 0.5) * 2.0);
+		const real_t start = CLAMP(inner / outer, 0.0, 0.99);
+		Vector<float> offsets;
+		Vector<Color> colors;
+		const int steps = Math::is_equal_approx(curve, (real_t)1.0) ? 1 : 8;
+		for (int i = 0; i <= steps; i++) {
+			const real_t t = (real_t)i / steps;
+			offsets.push_back(start + (1.0 - start) * t);
+			const real_t v = Math::pow(1.0 - t, curve);
+			colors.push_back(Color(v, v, v, 1));
+		}
+		grad->set_offsets(offsets);
+		grad->set_colors(colors);
 		Ref<GradientTexture2D> tex;
 		tex.instantiate();
 		tex->set_gradient(grad);
@@ -1046,6 +1064,20 @@ Node2D *_make_light_2d(Ctx &p_ctx, const UnityYAML::Document &p_doc, const Strin
 		pl->set_color(color);
 		pl->set_energy(intensity);
 		pl->set_shadow_enabled(shadows);
+		const real_t softness = UnityYAML::to_float(d.get("m_ShadowSoftness", 0.3), 0.3);
+		if (shadows && softness > 0.0) {
+			pl->set_shadow_filter(softness > 0.6 ? Light2D::SHADOW_FILTER_PCF13 : Light2D::SHADOW_FILTER_PCF5);
+			pl->set_shadow_smooth(softness * 4.0);
+		}
+		if (UnityYAML::to_int(d.get("m_BlendStyleIndex", 0)) != 0) {
+			UnityImportReport::count("warning:Light2D blend style other than the first (Multiply) is drawn like Multiply");
+		}
+		if (Variant(d.get("m_ApplyToSortingLayers", Array())).get_type() == Variant::ARRAY && Array(d.get("m_ApplyToSortingLayers", Array())).size() > 0) {
+			UnityImportReport::count("warning:Light2D Target Sorting Layers are not used (the light affects all layers)");
+		}
+		if (UnityYAML::to_int(d.get("m_UseNormalMap", 0)) != 0) {
+			UnityImportReport::count("warning:Light2D normal map lighting is not applied");
+		}
 		const real_t cone = UnityYAML::to_float(d.get("m_PointLightOuterAngle", 360.0), 360.0);
 		if (type == 3 && cone < 359.0) {
 			p_ctx.host->warn("Light2D '" + p_object + "' has an outer angle of " + String::num(cone) + "; it lights all around.");

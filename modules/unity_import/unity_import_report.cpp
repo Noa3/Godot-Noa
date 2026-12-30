@@ -266,6 +266,25 @@ String UnityImportReport::build_markdown(bool p_summary_only) {
 			out += "## " + String(titles[c]) + "\n\n| uses | files | what | " + String(p_summary_only ? "" : "examples") + " |\n|---|---|---|---|\n" + block + "\n";
 		}
 	}
+	// Counts with another prefix (ui:, tilemap:, prefab instance:, animation:, ...) are listed too, so nothing counted is hidden.
+	{
+		String block;
+		for (const String &k : keys) {
+			bool known = false;
+			for (int c = 0; c < 7; c++) {
+				known = known || k.begins_with(String(categories[c]) + ":");
+			}
+			if (known || !k.contains(":")) {
+				continue;
+			}
+			const Total &t = totals[k];
+			block += vformat("| %d | %d | %s |", (int)t.count, t.files, k.replace("|", "/"));
+			block += p_summary_only ? " |\n" : " " + String(", ").join(t.examples).replace("|", "/") + " |\n";
+		}
+		if (!block.is_empty()) {
+			out += "## More details\n\n| uses | files | what | " + String(p_summary_only ? "" : "examples") + " |\n|---|---|---|---|\n" + block + "\n";
+		}
+	}
 	for (const KeyValue<String, String> &kv : sections) {
 		out += kv.value + "\n";
 	}

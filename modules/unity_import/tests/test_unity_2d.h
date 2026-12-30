@@ -291,7 +291,21 @@ TEST_CASE("[SceneTree][Unity2D] Tilemap becomes a TileMapLayer") {
 	REQUIRE(source != nullptr);
 	CHECK(int(source->call("get_tile_animation_frames_count", Vector2i(0, 0))) == 2);
 	CHECK(double(source->call("get_tile_animation_speed", Vector2i(0, 0))) == doctest::Approx(4.0));
+	CHECK(bool(layer->get("collision_enabled")));
 	memdelete(root);
+
+	// A TilemapCollider2D that is disabled in Unity keeps its shapes but the layer does not collide.
+	const String text = FileAccess::get_file_as_string("user://unity2d_test/Tiles.unity").replace("TilemapCollider2D:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1", "TilemapCollider2D:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 0");
+	write_text("user://unity2d_test/TilesOff.unity", text);
+	Node *off_root = UnitySceneConverter::convert_file("user://unity2d_test/TilesOff.unity", warnings);
+	REQUIRE(off_root != nullptr);
+	Node2D *off_layer = Object::cast_to<Node2D>(off_root->find_child("Tilemap", true, false));
+	REQUIRE(off_layer != nullptr);
+	CHECK_FALSE(bool(off_layer->get("collision_enabled")));
+	Object *off_data = off_layer->call("get_cell_tile_data", Vector2i(0, 0));
+	REQUIRE(off_data != nullptr);
+	CHECK(int(off_data->call("get_collision_polygons_count", 0)) == 1);
+	memdelete(off_root);
 	Unity2DConverter::test_textures.clear();
 }
 
@@ -543,6 +557,16 @@ TEST_CASE("[SceneTree][Unity2D] The live Cinemachine camera sets the scene camer
 	REQUIRE(rt != nullptr);
 	CHECK(rt->get_node(rt->get_remote_node()) == cam);
 	CHECK(UnityImportReport::build_markdown(true).contains("Cinemachine live virtual camera"));
+	// The virtual camera is also a class of the compatibility layer, with its follow target as a field, so that scripts and the
+	// run-time follow find it.
+	Node *live = root->find_child("Live", true, false);
+	REQUIRE(live != nullptr);
+	Array infos = live->get_meta("unity_components", Array());
+	REQUIRE(infos.size() == 1);
+	CHECK(String(Dictionary(infos[0])["script"]) == "CinemachineVirtualCamera.cs");
+	Dictionary fields = Dictionary(infos[0])["fields"];
+	CHECK(fields.has("m_Follow"));
+	CHECK(String(Dictionary(fields["m_Follow"])["__ref"]) == "scene");
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 	UnityImportReport::reset_for_tests();
@@ -585,6 +609,86 @@ TEST_CASE("[Unity2D] Sorting layers of the Unity project become a project settin
 	const String text = f->get_as_text();
 	CHECK(text.contains("[rendering]"));
 	CHECK(text.contains("2d/sorting/layers=PackedStringArray(\"Default\", \"Background\", \"Foreground\")"));
+}
+
+TEST_CASE("[SceneTree][Unity2D] The 2D layer collision matrix becomes collision masks") {
+	DirAccess::make_dir_recursive_absolute("user://unity2d_matrix/Assets");
+	DirAccess::make_dir_recursive_absolute("user://unity2d_matrix/ProjectSettings");
+	write_text("user://unity2d_matrix/ProjectSettings/Physics2DSettings.asset",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!19 &1\nPhysics2DSettings:\n  m_LayerCollisionMatrix: ffffffffffffffffffffffffdffffffffffffffff7ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\n");
+	write_text("user://unity2d_matrix/Assets/Level.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Player", "  - component: {fileID: 11}\n  - component: {fileID: 13}\n  - component: {fileID: 14}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!50 &13\nRigidbody2D:\n  m_GameObject: {fileID: 10}\n  m_BodyType: 0\n  m_Mass: 1\n"
+					"--- !u!61 &14\nBoxCollider2D:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_IsTrigger: 0\n  m_Size: {x: 1, y: 1}\n  m_Offset: {x: 0, y: 0}\n");
+	UnityPhysicsConverter::reset_layer_matrices();
+	// The editor import uses res:// paths: the project folder is "res://", not "res:/".
+	CHECK(UnityPhysicsConverter::project_dir_of("res://Assets/Scenes/Level.unity") == "res://");
+	CHECK(UnityPhysicsConverter::project_dir_of("res://Assets/Scenes/Level.unity").path_join("ProjectSettings/Physics2DSettings.asset") == "res://ProjectSettings/Physics2DSettings.asset");
+	CHECK(UnityPhysicsConverter::project_dir_of("user://game/Assets/Level.unity") == "user://game");
+	UnityImportReport::reset_for_tests();
+	UnityImportReport::begin_file("matrix");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_matrix/Assets/Level.unity", warnings);
+	UnityImportReport::end_file();
+	CHECK_MESSAGE(UnityImportReport::build_markdown(false).contains("2D layer collision matrix converted ("), "The report names the matrix.");
+	REQUIRE(root != nullptr);
+	RigidBody2D *body = Object::cast_to<RigidBody2D>(root->find_child("Player", true, false));
+	REQUIRE(body != nullptr);
+	CHECK(body->get_collision_layer() == (1u << 3));
+	CHECK_MESSAGE(body->get_collision_mask() == 0xFFFFFFDFu, "Layer 3 does not collide with layer 5.");
+	memdelete(root);
+	UnityPhysicsConverter::reset_layer_matrices();
+}
+
+TEST_CASE("[SceneTree][Unity2D] A prefab instance that overrides the layer changes the collision layer of its body") {
+	DirAccess::make_dir_recursive_absolute("user://unity2d_layerover");
+	UnityProject::test_paths["pppp"] = "user://unity2d_layerover/Body.prefab";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	write_text("user://unity2d_layerover/Body.prefab",
+			header + go_doc(100, "Crate", "  - component: {fileID: 101}\n  - component: {fileID: 103}\n  - component: {fileID: 104}\n") +
+					transform_doc(101, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!50 &103\nRigidbody2D:\n  m_GameObject: {fileID: 100}\n  m_BodyType: 0\n  m_Mass: 1\n"
+					"--- !u!61 &104\nBoxCollider2D:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_IsTrigger: 0\n  m_Size: {x: 1, y: 1}\n  m_Offset: {x: 0, y: 0}\n");
+	write_text("user://unity2d_layerover/Level.unity",
+			header +
+					"--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications:\n"
+					"    - target: {fileID: 100, guid: pppp, type: 3}\n      propertyPath: m_Layer\n      value: 5\n      objectReference: {fileID: 0}\n"
+					"    m_RemovedComponents: []\n  m_SourcePrefab: {fileID: 100100000, guid: pppp, type: 3}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_layerover/Level.unity", warnings);
+	REQUIRE(root != nullptr);
+	RigidBody2D *body = Object::cast_to<RigidBody2D>(root->find_child("Crate", true, false));
+	REQUIRE(body != nullptr);
+	CHECK(body->get_collision_layer() == (1u << 5));
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D] A sprite that is visible only inside a Sprite Mask is hidden") {
+	prepare_sprite_sheet();
+	write_text("user://unity2d_test/Mask.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Overlay", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_MaskInteraction: 1\n" +
+					go_doc(20, "Outside", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					transform_doc(21, 20, "{x: 1, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &22\nSpriteRenderer:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_MaskInteraction: 2\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Mask.unity", warnings);
+	REQUIRE(root != nullptr);
+	Sprite2D *inside = Object::cast_to<Sprite2D>(root->find_child("Sprite", true, false));
+	REQUIRE(inside != nullptr);
+	CHECK_FALSE(inside->is_visible());
+	Node *outside_go = root->find_child("Outside", true, false);
+	REQUIRE(outside_go != nullptr);
+	Sprite2D *outside = Object::cast_to<Sprite2D>(outside_go->find_child("Sprite", true, false));
+	REQUIRE(outside != nullptr);
+	CHECK(outside->is_visible());
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
 }
 
 } // namespace TestUnity2D

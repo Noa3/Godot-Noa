@@ -34,6 +34,12 @@ namespace UnityEngine.UIElements
     public struct StyleLength
     {
         internal string uss;
+        public StyleKeyword keyword => string.IsNullOrEmpty(uss) ? StyleKeyword.Null : uss == "auto" ? StyleKeyword.Auto : uss == "none" ? StyleKeyword.None : uss == "initial" ? StyleKeyword.Initial : StyleKeyword.Undefined;
+        public Length value => InlineStyle.IsKeyword(uss) ? default : InlineStyle.ParseLength(uss);
+        public override bool Equals(object o) => o is StyleLength other && other.uss == uss;
+        public override int GetHashCode() => uss?.GetHashCode() ?? 0;
+        public static bool operator ==(StyleLength a, StyleLength b) => a.uss == b.uss;
+        public static bool operator !=(StyleLength a, StyleLength b) => a.uss != b.uss;
         public StyleLength(float v) { uss = new Length(v).ToUss(); }
         public StyleLength(Length v) { uss = v.ToUss(); }
         public StyleLength(StyleKeyword k) { uss = InlineStyle.Keyword(k); }
@@ -45,6 +51,12 @@ namespace UnityEngine.UIElements
     public struct StyleFloat
     {
         internal string uss;
+        public StyleKeyword keyword => string.IsNullOrEmpty(uss) ? StyleKeyword.Null : uss == "auto" ? StyleKeyword.Auto : uss == "none" ? StyleKeyword.None : uss == "initial" ? StyleKeyword.Initial : StyleKeyword.Undefined;
+        public float value => InlineStyle.IsKeyword(uss) ? default : InlineStyle.ParseFloat(uss);
+        public override bool Equals(object o) => o is StyleFloat other && other.uss == uss;
+        public override int GetHashCode() => uss?.GetHashCode() ?? 0;
+        public static bool operator ==(StyleFloat a, StyleFloat b) => a.uss == b.uss;
+        public static bool operator !=(StyleFloat a, StyleFloat b) => a.uss != b.uss;
         public StyleFloat(float v) { uss = v.ToString("0.####", CultureInfo.InvariantCulture); }
         public StyleFloat(StyleKeyword k) { uss = InlineStyle.Keyword(k); }
         public static implicit operator StyleFloat(float v) => new StyleFloat(v);
@@ -54,6 +66,12 @@ namespace UnityEngine.UIElements
     public struct StyleInt
     {
         internal string uss;
+        public StyleKeyword keyword => string.IsNullOrEmpty(uss) ? StyleKeyword.Null : uss == "auto" ? StyleKeyword.Auto : uss == "none" ? StyleKeyword.None : uss == "initial" ? StyleKeyword.Initial : StyleKeyword.Undefined;
+        public int value => InlineStyle.IsKeyword(uss) ? default : (int)InlineStyle.ParseFloat(uss);
+        public override bool Equals(object o) => o is StyleInt other && other.uss == uss;
+        public override int GetHashCode() => uss?.GetHashCode() ?? 0;
+        public static bool operator ==(StyleInt a, StyleInt b) => a.uss == b.uss;
+        public static bool operator !=(StyleInt a, StyleInt b) => a.uss != b.uss;
         public StyleInt(int v) { uss = v.ToString(CultureInfo.InvariantCulture); }
         public StyleInt(StyleKeyword k) { uss = InlineStyle.Keyword(k); }
         public static implicit operator StyleInt(int v) => new StyleInt(v);
@@ -63,6 +81,12 @@ namespace UnityEngine.UIElements
     public struct StyleColor
     {
         internal string uss;
+        public StyleKeyword keyword => string.IsNullOrEmpty(uss) ? StyleKeyword.Null : uss == "auto" ? StyleKeyword.Auto : uss == "none" ? StyleKeyword.None : uss == "initial" ? StyleKeyword.Initial : StyleKeyword.Undefined;
+        public Color value => InlineStyle.IsKeyword(uss) ? default : InlineStyle.ParseColor(uss);
+        public override bool Equals(object o) => o is StyleColor other && other.uss == uss;
+        public override int GetHashCode() => uss?.GetHashCode() ?? 0;
+        public static bool operator ==(StyleColor a, StyleColor b) => a.uss == b.uss;
+        public static bool operator !=(StyleColor a, StyleColor b) => a.uss != b.uss;
         public StyleColor(Color c)
         {
             uss = string.Format(CultureInfo.InvariantCulture, "rgba({0}, {1}, {2}, {3})",
@@ -76,6 +100,12 @@ namespace UnityEngine.UIElements
     public struct StyleEnum<T> where T : struct, Enum
     {
         internal string uss;
+        public StyleKeyword keyword => string.IsNullOrEmpty(uss) ? StyleKeyword.Null : uss == "auto" ? StyleKeyword.Auto : uss == "none" && !Enum.IsDefined(typeof(T), "None") ? StyleKeyword.None : uss == "initial" ? StyleKeyword.Initial : StyleKeyword.Undefined;
+        public T value => InlineStyle.ParseEnum<T>(uss);
+        public override bool Equals(object o) => o is StyleEnum<T> other && other.uss == uss;
+        public override int GetHashCode() => uss?.GetHashCode() ?? 0;
+        public static bool operator ==(StyleEnum<T> a, StyleEnum<T> b) => a.uss == b.uss;
+        public static bool operator !=(StyleEnum<T> a, StyleEnum<T> b) => a.uss != b.uss;
         public StyleEnum(T v) { uss = InlineStyle.Kebab(v.ToString()); }
         public StyleEnum(StyleKeyword k) { uss = InlineStyle.Keyword(k); }
         public static implicit operator StyleEnum<T>(T v) => new StyleEnum<T>(v);
@@ -112,57 +142,100 @@ namespace UnityEngine.UIElements
             return sb.ToString();
         }
 
+        internal static bool IsKeyword(string uss) => string.IsNullOrEmpty(uss) || uss == "auto" || uss == "none" || uss == "initial";
+        internal static float ParseFloat(string uss)
+        {
+            if (string.IsNullOrEmpty(uss)) return 0f;
+            var t = uss.EndsWith("px") ? uss.Substring(0, uss.Length - 2) : uss;
+            return float.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var f) ? f : 0f;
+        }
+        internal static Length ParseLength(string uss)
+        {
+            if (string.IsNullOrEmpty(uss)) return default;
+            if (uss == "auto") return Length.Auto();
+            if (uss.EndsWith("%")) return Length.Percent(ParseFloat(uss.Substring(0, uss.Length - 1)));
+            return new Length(ParseFloat(uss));
+        }
+        internal static Color ParseColor(string uss)
+        {
+            if (string.IsNullOrEmpty(uss)) return default;
+            if (uss.StartsWith("#")) { var c = Godot.Color.FromHtml(uss); return new Color(c.R, c.G, c.B, c.A); }
+            int o = uss.IndexOf('('), e = uss.LastIndexOf(')');
+            if (o > 0 && e > o)
+            {
+                var p = uss.Substring(o + 1, e - o - 1).Split(',');
+                float F(int i, float def) => i < p.Length && float.TryParse(p[i].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var f) ? f : def;
+                return new Color(F(0, 0) / 255f, F(1, 0) / 255f, F(2, 0) / 255f, F(3, 1f));
+            }
+            return default;
+        }
+        internal static T ParseEnum<T>(string uss) where T : struct, Enum
+            => !string.IsNullOrEmpty(uss) && Enum.TryParse<T>(uss.Replace("-", ""), true, out var v) ? v : default;
+
+        // The inline declaration text of the element ("property: value; ..."); the value of one property or null.
+        string Read(string property)
+        {
+            var c = element.control;
+            if (!c.HasMeta("_uitk_inline")) return null;
+            foreach (var piece in ((string)c.GetMeta("_uitk_inline")).Split(';'))
+            {
+                int colon = piece.IndexOf(':');
+                if (colon > 0 && piece.Substring(0, colon).Trim() == property) return piece.Substring(colon + 1).Trim();
+            }
+            return null;
+        }
+
         void Set(string property, string uss) { element.SetInlineStyle(property, uss); }
         internal void SetUss(string property, string uss) { element.SetInlineStyle(property, uss); }
 
-        public StyleLength width { set => Set("width", value.uss); }
-        public StyleLength height { set => Set("height", value.uss); }
-        public StyleLength minWidth { set => Set("min-width", value.uss); }
-        public StyleLength minHeight { set => Set("min-height", value.uss); }
-        public StyleLength maxWidth { set => Set("max-width", value.uss); }
-        public StyleLength maxHeight { set => Set("max-height", value.uss); }
-        public StyleLength left { set => Set("left", value.uss); }
-        public StyleLength top { set => Set("top", value.uss); }
-        public StyleLength right { set => Set("right", value.uss); }
-        public StyleLength bottom { set => Set("bottom", value.uss); }
-        public StyleLength marginLeft { set => Set("margin-left", value.uss); }
-        public StyleLength marginTop { set => Set("margin-top", value.uss); }
-        public StyleLength marginRight { set => Set("margin-right", value.uss); }
-        public StyleLength marginBottom { set => Set("margin-bottom", value.uss); }
-        public StyleLength paddingLeft { set => Set("padding-left", value.uss); }
-        public StyleLength paddingTop { set => Set("padding-top", value.uss); }
-        public StyleLength paddingRight { set => Set("padding-right", value.uss); }
-        public StyleLength paddingBottom { set => Set("padding-bottom", value.uss); }
-        public StyleLength flexBasis { set => Set("flex-basis", value.uss); }
-        public StyleFloat flexGrow { set => Set("flex-grow", value.uss); }
-        public StyleFloat flexShrink { set => Set("flex-shrink", value.uss); }
-        public StyleEnum<FlexDirection> flexDirection { set => Set("flex-direction", value.uss); }
-        public StyleEnum<Wrap> flexWrap { set => Set("flex-wrap", value.uss); }
-        public StyleEnum<Align> alignItems { set => Set("align-items", value.uss); }
-        public StyleEnum<Align> alignSelf { set => Set("align-self", value.uss); }
-        public StyleEnum<Justify> justifyContent { set => Set("justify-content", value.uss); }
-        public StyleEnum<Position> position { set => Set("position", value.uss); }
-        public StyleEnum<DisplayStyle> display { set => Set("display", value.uss); }
-        public StyleEnum<Visibility> visibility { set => Set("visibility", value.uss); }
-        public StyleEnum<WhiteSpace> whiteSpace { set => Set("white-space", value.uss); }
-        public StyleEnum<Overflow> overflow { set => Set("overflow", value.uss); }
-        public StyleFloat opacity { set => Set("opacity", value.uss); }
-        public StyleInt zIndex { set => Set("z-index", value.uss); }
-        public StyleColor backgroundColor { set => Set("background-color", value.uss); }
-        public StyleColor color { set => Set("color", value.uss); }
-        public StyleLength fontSize { set => Set("font-size", value.uss); }
-        public StyleColor borderLeftColor { set => Set("border-left-color", value.uss); }
-        public StyleColor borderTopColor { set => Set("border-top-color", value.uss); }
-        public StyleColor borderRightColor { set => Set("border-right-color", value.uss); }
-        public StyleColor borderBottomColor { set => Set("border-bottom-color", value.uss); }
-        public StyleFloat borderLeftWidth { set => Set("border-left-width", value.uss); }
-        public StyleFloat borderTopWidth { set => Set("border-top-width", value.uss); }
-        public StyleFloat borderRightWidth { set => Set("border-right-width", value.uss); }
-        public StyleFloat borderBottomWidth { set => Set("border-bottom-width", value.uss); }
-        public StyleLength borderTopLeftRadius { set => Set("border-top-left-radius", value.uss); }
-        public StyleLength borderTopRightRadius { set => Set("border-top-right-radius", value.uss); }
-        public StyleLength borderBottomLeftRadius { set => Set("border-bottom-left-radius", value.uss); }
-        public StyleLength borderBottomRightRadius { set => Set("border-bottom-right-radius", value.uss); }
+        public StyleLength width { get => new StyleLength { uss = Read("width") }; set => Set("width", value.uss); }
+        public StyleLength height { get => new StyleLength { uss = Read("height") }; set => Set("height", value.uss); }
+        public StyleLength minWidth { get => new StyleLength { uss = Read("min-width") }; set => Set("min-width", value.uss); }
+        public StyleLength minHeight { get => new StyleLength { uss = Read("min-height") }; set => Set("min-height", value.uss); }
+        public StyleLength maxWidth { get => new StyleLength { uss = Read("max-width") }; set => Set("max-width", value.uss); }
+        public StyleLength maxHeight { get => new StyleLength { uss = Read("max-height") }; set => Set("max-height", value.uss); }
+        public StyleLength left { get => new StyleLength { uss = Read("left") }; set => Set("left", value.uss); }
+        public StyleLength top { get => new StyleLength { uss = Read("top") }; set => Set("top", value.uss); }
+        public StyleLength right { get => new StyleLength { uss = Read("right") }; set => Set("right", value.uss); }
+        public StyleLength bottom { get => new StyleLength { uss = Read("bottom") }; set => Set("bottom", value.uss); }
+        public StyleLength marginLeft { get => new StyleLength { uss = Read("margin-left") }; set => Set("margin-left", value.uss); }
+        public StyleLength marginTop { get => new StyleLength { uss = Read("margin-top") }; set => Set("margin-top", value.uss); }
+        public StyleLength marginRight { get => new StyleLength { uss = Read("margin-right") }; set => Set("margin-right", value.uss); }
+        public StyleLength marginBottom { get => new StyleLength { uss = Read("margin-bottom") }; set => Set("margin-bottom", value.uss); }
+        public StyleLength paddingLeft { get => new StyleLength { uss = Read("padding-left") }; set => Set("padding-left", value.uss); }
+        public StyleLength paddingTop { get => new StyleLength { uss = Read("padding-top") }; set => Set("padding-top", value.uss); }
+        public StyleLength paddingRight { get => new StyleLength { uss = Read("padding-right") }; set => Set("padding-right", value.uss); }
+        public StyleLength paddingBottom { get => new StyleLength { uss = Read("padding-bottom") }; set => Set("padding-bottom", value.uss); }
+        public StyleLength flexBasis { get => new StyleLength { uss = Read("flex-basis") }; set => Set("flex-basis", value.uss); }
+        public StyleFloat flexGrow { get => new StyleFloat { uss = Read("flex-grow") }; set => Set("flex-grow", value.uss); }
+        public StyleFloat flexShrink { get => new StyleFloat { uss = Read("flex-shrink") }; set => Set("flex-shrink", value.uss); }
+        public StyleEnum<FlexDirection> flexDirection { get => new StyleEnum<FlexDirection> { uss = Read("flex-direction") }; set => Set("flex-direction", value.uss); }
+        public StyleEnum<Wrap> flexWrap { get => new StyleEnum<Wrap> { uss = Read("flex-wrap") }; set => Set("flex-wrap", value.uss); }
+        public StyleEnum<Align> alignItems { get => new StyleEnum<Align> { uss = Read("align-items") }; set => Set("align-items", value.uss); }
+        public StyleEnum<Align> alignSelf { get => new StyleEnum<Align> { uss = Read("align-self") }; set => Set("align-self", value.uss); }
+        public StyleEnum<Justify> justifyContent { get => new StyleEnum<Justify> { uss = Read("justify-content") }; set => Set("justify-content", value.uss); }
+        public StyleEnum<Position> position { get => new StyleEnum<Position> { uss = Read("position") }; set => Set("position", value.uss); }
+        public StyleEnum<DisplayStyle> display { get => new StyleEnum<DisplayStyle> { uss = Read("display") }; set => Set("display", value.uss); }
+        public StyleEnum<Visibility> visibility { get => new StyleEnum<Visibility> { uss = Read("visibility") }; set => Set("visibility", value.uss); }
+        public StyleEnum<WhiteSpace> whiteSpace { get => new StyleEnum<WhiteSpace> { uss = Read("white-space") }; set => Set("white-space", value.uss); }
+        public StyleEnum<Overflow> overflow { get => new StyleEnum<Overflow> { uss = Read("overflow") }; set => Set("overflow", value.uss); }
+        public StyleFloat opacity { get => new StyleFloat { uss = Read("opacity") }; set => Set("opacity", value.uss); }
+        public StyleInt zIndex { get => new StyleInt { uss = Read("z-index") }; set => Set("z-index", value.uss); }
+        public StyleColor backgroundColor { get => new StyleColor { uss = Read("background-color") }; set => Set("background-color", value.uss); }
+        public StyleColor color { get => new StyleColor { uss = Read("color") }; set => Set("color", value.uss); }
+        public StyleLength fontSize { get => new StyleLength { uss = Read("font-size") }; set => Set("font-size", value.uss); }
+        public StyleColor borderLeftColor { get => new StyleColor { uss = Read("border-left-color") }; set => Set("border-left-color", value.uss); }
+        public StyleColor borderTopColor { get => new StyleColor { uss = Read("border-top-color") }; set => Set("border-top-color", value.uss); }
+        public StyleColor borderRightColor { get => new StyleColor { uss = Read("border-right-color") }; set => Set("border-right-color", value.uss); }
+        public StyleColor borderBottomColor { get => new StyleColor { uss = Read("border-bottom-color") }; set => Set("border-bottom-color", value.uss); }
+        public StyleFloat borderLeftWidth { get => new StyleFloat { uss = Read("border-left-width") }; set => Set("border-left-width", value.uss); }
+        public StyleFloat borderTopWidth { get => new StyleFloat { uss = Read("border-top-width") }; set => Set("border-top-width", value.uss); }
+        public StyleFloat borderRightWidth { get => new StyleFloat { uss = Read("border-right-width") }; set => Set("border-right-width", value.uss); }
+        public StyleFloat borderBottomWidth { get => new StyleFloat { uss = Read("border-bottom-width") }; set => Set("border-bottom-width", value.uss); }
+        public StyleLength borderTopLeftRadius { get => new StyleLength { uss = Read("border-top-left-radius") }; set => Set("border-top-left-radius", value.uss); }
+        public StyleLength borderTopRightRadius { get => new StyleLength { uss = Read("border-top-right-radius") }; set => Set("border-top-right-radius", value.uss); }
+        public StyleLength borderBottomLeftRadius { get => new StyleLength { uss = Read("border-bottom-left-radius") }; set => Set("border-bottom-left-radius", value.uss); }
+        public StyleLength borderBottomRightRadius { get => new StyleLength { uss = Read("border-bottom-right-radius") }; set => Set("border-bottom-right-radius", value.uss); }
 
         // Anything the typed properties above do not cover (USS name and value as text).
         public void SetProperty(string ussProperty, string ussValue) { Set(ussProperty, ussValue); }

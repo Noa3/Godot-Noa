@@ -533,13 +533,138 @@ static String _kept_declaration(const String &p_line) {
 	return m->get_string(1) + type + " " + name + " = default; // [unity_import] disabled: it uses an API the compatibility layer does not have (the variable is kept)";
 }
 
+// `catch (UnknownType e)` where the exception type does not exist here: the clause stays and catches System.Exception, so the try
+// block keeps its handler (blanking the header alone leaves a try without catch). Empty when the line is no catch header.
+static String _catch_rewrite(const String &p_line) {
+	const String code = _code_of(p_line);
+	const int at = code.find("catch");
+	if (at < 0) {
+		return String();
+	}
+	const String before = code.substr(0, at).strip_edges();
+	if (!before.is_empty() && before != "}") {
+		return String();
+	}
+	int open = at + 5;
+	while (open < code.length() && (code[open] == ' ' || code[open] == '\t')) {
+		open++;
+	}
+	if (open >= code.length() || code[open] != '(') {
+		return String();
+	}
+	const int close = code.find_char(')', open);
+	if (close < 0) {
+		return String();
+	}
+	Vector<String> words = code.substr(open + 1, close - open - 1).strip_edges().split(" ", false);
+	if (words.is_empty() || words.size() > 2 || words[0] == "System.Exception" || words[0] == "Exception") {
+		return String();
+	}
+	return code.substr(0, open + 1) + "System.Exception" + (words.size() == 2 ? " " + words[1] : String()) + code.substr(close);
+}
+
+// Puts `return default;` before the closing brace of the method whose header is on line p_header (0-based), for a method that lost its
+// return statements. Does nothing when the braces cannot be found.
+static void _add_tail_return(Vector<String> &r_lines, int p_header) {
+	int depth = 0;
+	bool seen = false;
+	for (int j = p_header; j >= 0 && j < r_lines.size() && j < p_header + 400; j++) {
+		const String code = _code_of(r_lines[j]);
+		for (int c = 0; c < code.length(); c++) {
+			if (code[c] == '{') {
+				depth++;
+				seen = true;
+			} else if (code[c] == '}') {
+				depth--;
+				if (seen && depth == 0) {
+					r_lines.write[j] = code.substr(0, c) + " return default; " + code.substr(c);
+					return;
+				}
+			}
+		}
+		if (!seen && code.strip_edges().ends_with(";")) {
+			return; // An expression-bodied or abstract member: nothing to add.
+		}
+	}
+}
+
+// An error line inside the braces of a switch expression (`x switch { A => ..., B => ... }`): the range of the arm it belongs to, so the
+// other arms stay and the braces keep matching. False when the line is not inside such a block.
+static bool _switch_arm_range(const Vector<String> &p_lines, int p_index, int &r_a, int &r_b) {
+	int depth = 0;
+	int opener = -1;
+	for (int i = p_index; i >= 0 && i > p_index - 60; i--) {
+		const String code = _code_of(p_lines[i]);
+		for (int c = code.length() - 1; c >= 0; c--) {
+			if (i == p_index && c >= code.length()) {
+				continue;
+			}
+			if (code[c] == '}') {
+				depth++;
+			} else if (code[c] == '{') {
+				if (depth == 0) {
+					opener = i;
+					break;
+				}
+				depth--;
+			}
+		}
+		if (opener >= 0) {
+			break;
+		}
+	}
+	if (opener < 0) {
+		return false;
+	}
+	String head = _code_of(p_lines[opener]).strip_edges();
+	if (head == "{" && opener > 0) {
+		head = _code_of(p_lines[opener - 1]).strip_edges();
+	}
+	if (!(head.ends_with("switch {") || head.ends_with("switch") || head.ends_with("switch{"))) {
+		return false;
+	}
+	r_a = p_index;
+	while (r_a - 1 > opener && !_code_of(p_lines[r_a - 1]).strip_edges().ends_with(",")) {
+		r_a--;
+	}
+	r_b = p_index;
+	while (r_b + 1 < p_lines.size() && !_code_of(p_lines[r_b]).strip_edges().ends_with(",")) {
+		const String next = _code_of(p_lines[r_b + 1]).strip_edges();
+		if (next.begins_with("}")) {
+			break;
+		}
+		r_b++;
+	}
+	return true;
+}
+
 Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines, HashSet<int> *r_empty_statement, HashMap<int, String> *r_kept_declaration, const HashSet<int> *p_hard, HashSet<int> *r_starts) {
 	HashSet<int> blank;
 	for (int n : p_error_lines) {
 		if (n <= 0 || n > p_lines.size() || blank.has(n - 1)) {
 			continue;
 		}
+		if (r_kept_declaration && (p_hard == nullptr || !p_hard->has(n - 1))) {
+			const String rewritten = _catch_rewrite(p_lines[n - 1]);
+			if (!rewritten.is_empty()) {
+				blank.insert(n - 1);
+				(*r_kept_declaration)[n - 1] = rewritten;
+				if (r_starts) {
+					r_starts->insert(n - 1);
+				}
+				continue;
+			}
+		}
 		int a, b;
+		if (_switch_arm_range(p_lines, n - 1, a, b)) {
+			for (int i = a; i <= b; i++) {
+				blank.insert(i);
+			}
+			if (r_starts) {
+				r_starts->insert(a);
+			}
+			continue;
+		}
 		const int first = statement_start(p_lines, n - 1);
 		statement_range(p_lines, first, a, b);
 		if (b < n - 1) {
@@ -619,6 +744,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 		excluded[kv.key] = kv.value;
 	}
 	HashMap<String, HashSet<int>> patched;
+	HashMap<String, HashSet<int>> tail_return; // Lines (1-based) of methods that lost their return statements (CS0161): `return default;` is added at their end.
 	HashMap<String, HashSet<int>> hard; // First lines (0-based) of declarations that stayed broken when kept: blanked whole.
 	HashMap<String, HashSet<int>> weakened; // Lines (1-based) written as `Type name = default;` in the last round.
 	HashMap<String, HashMap<int, CompileError>> error_info; // The first compiler error of each line that was disabled.
@@ -680,6 +806,11 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				overlay[kv.key] = HashSet<int>();
 			}
 		}
+		for (const KeyValue<String, HashSet<int>> &kv : tail_return) {
+			if (!overlay.has(kv.key) && !stubs.has(kv.key) && !excluded.has(kv.key)) {
+				overlay[kv.key] = HashSet<int>();
+			}
+		}
 		for (const KeyValue<String, HashSet<int>> &kv : overlay) {
 			Vector<String> lines = (stubs.has(kv.key) ? stubs[kv.key] : _read_text(dir.path_join(kv.key))).split("\n", true);
 			Vector<int> errs;
@@ -709,6 +840,11 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 				lines.write[i] = kept_declaration.has(i) ? kept_declaration[i] : disabled_line_text(lines[i], empty_statement.has(i), starts.has(i));
 				if (kept_declaration.has(i)) {
 					weakened[kv.key].insert(i + 1);
+				}
+			}
+			if (const HashSet<int> *tails = tail_return.getptr(kv.key)) {
+				for (int header : *tails) {
+					_add_tail_return(lines, header - 1);
 				}
 			}
 			String joined;
@@ -774,6 +910,7 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 		// The check build writes into its own folder: the editor must not see a project assembly appear in the middle of
 		// an import; it builds the project itself when the user runs or builds it.
 		args.push_back("-p:OutDir=" + dir.path_join(".unity_build/bin") + "/");
+		args.push_back("-p:PreferredUILang=en"); // Compiler messages in English whatever the system language (they are parsed).
 		const Error err = OS::get_singleton()->execute(dotnet, args, &output, &exit_code, true);
 		if (err != OK) {
 			result.message = "Could not run dotnet.";
@@ -852,6 +989,14 @@ UnityScriptBuilder::Result UnityScriptBuilder::build(const String &p_project_dir
 			bool bad = false;
 			bool new_line = false;
 			for (const CompileError &e : kv.value) {
+				if (e.code == "CS0161" && !stubs.has(kv.key)) {
+					// A method whose return statements were disabled: it ends with `return default;`.
+					if (!tail_return[kv.key].has(e.line)) {
+						tail_return[kv.key].insert(e.line);
+						new_line = true;
+					}
+					continue;
+				}
 				bad = bad || _is_syntax_code(e.code);
 				if (!error_info[kv.key].has(e.line)) {
 					error_info[kv.key][e.line] = e;

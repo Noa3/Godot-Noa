@@ -30,7 +30,9 @@
 
 #include "unity_physics_converter.h"
 
+#include "unity_import_report.h"
 #include "unity_project.h"
+#include "unity_yaml.h"
 
 #include "core/config/engine.h"
 #include "core/io/resource_loader.h"
@@ -283,6 +285,7 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 			cs->set_transform(Transform3D(shape_basis, to_godot_position(center)));
 			if (field_int(d, "m_Enabled", 1) == 0) {
 				cs->set_disabled(true);
+				UnityImportReport::count("component:disabled colliders (kept switched off, a script can enable them)");
 			}
 			Entry e;
 			e.node = cs;
@@ -300,6 +303,7 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 	}
 	const bool own_body = rigidbody || character;
 	const uint32_t layer_bits = layer_bit(p_layer);
+	const uint32_t layer_mask = collision_mask(p_layer, false);
 
 	// An object inside a Rigidbody hierarchy: its solid shapes belong to the parent body.
 	if (p_compound_child && !own_body) {
@@ -309,7 +313,7 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 				if (!area) {
 					area = memnew(Area3D);
 					area->set_collision_layer(layer_bits);
-					area->set_collision_mask(0xFFFFFFFFu);
+					area->set_collision_mask(layer_mask);
 				}
 				area->add_child(e.node, true);
 			} else {
@@ -330,7 +334,7 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 		cb->set_safe_margin(MAX(0.001, field_float(d, "m_SkinWidth", nullptr, 0.08)));
 		cb->set_meta("unity_step_offset", field_float(d, "m_StepOffset", nullptr, 0.3));
 		cb->set_collision_layer(layer_bits);
-		cb->set_collision_mask(0xFFFFFFFFu);
+		cb->set_collision_mask(layer_mask);
 		body = cb;
 		result.body_suffix = "Body";
 	} else if (rigidbody) {
@@ -373,7 +377,7 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 			rb->set_center_of_mass(to_godot_position(UnityYAML::to_vector3(d.get("m_CenterOfMass", Variant()))));
 		}
 		rb->set_collision_layer(solid_count > 0 ? layer_bits : 0);
-		rb->set_collision_mask(solid_count > 0 ? 0xFFFFFFFFu : 0);
+		rb->set_collision_mask(solid_count > 0 ? layer_mask : 0);
 		body = rb;
 	} else {
 		bool all_triggers = true;
@@ -388,13 +392,13 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 		if (all_triggers) {
 			Area3D *area = memnew(Area3D);
 			area->set_collision_layer(layer_bits);
-			area->set_collision_mask(0xFFFFFFFFu);
+			area->set_collision_mask(layer_mask);
 			body = area;
 			result.body_suffix = "Trigger";
 		} else {
 			StaticBody3D *sb = memnew(StaticBody3D);
 			sb->set_collision_layer(layer_bits);
-			sb->set_collision_mask(0xFFFFFFFFu);
+			sb->set_collision_mask(layer_mask);
 			body = sb;
 		}
 	}
@@ -411,7 +415,7 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 				trigger_area = memnew(Area3D);
 				trigger_area->set_name("Trigger");
 				trigger_area->set_collision_layer(layer_bits);
-				trigger_area->set_collision_mask(0xFFFFFFFFu);
+				trigger_area->set_collision_mask(layer_mask);
 			}
 			trigger_area->add_child(e.node, true);
 		} else {
@@ -832,6 +836,7 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 		result.scale_baked = true;
 	}
 	const uint32_t layer_bits = layer_bit(p_layer);
+	const uint32_t layer_mask = collision_mask(p_layer, true);
 
 	struct Entry {
 		Node2D *node = nullptr;
@@ -971,6 +976,9 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 			node->set_name("CollisionShape2D");
 			if (CollisionShape2D *cs = Object::cast_to<CollisionShape2D>(node)) {
 				cs->set_disabled(!enabled);
+				if (!enabled) {
+					UnityImportReport::count("component:disabled colliders (kept switched off, a script can enable them)");
+				}
 			}
 			Entry e;
 			e.node = node;
@@ -1010,7 +1018,7 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 				if (!area) {
 					area = memnew(Area2D);
 					area->set_collision_layer(layer_bits);
-					area->set_collision_mask(0xFFFFFFFFu);
+					area->set_collision_mask(layer_mask);
 				}
 				area->add_child(e.node, true);
 			} else {
@@ -1077,7 +1085,7 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 			}
 		}
 		rb->set_collision_layer(solid_count > 0 ? layer_bits : 0);
-		rb->set_collision_mask(solid_count > 0 ? 0xFFFFFFFFu : 0);
+		rb->set_collision_mask(solid_count > 0 ? layer_mask : 0);
 		body = rb;
 	} else {
 		bool all_triggers = !entries.is_empty();
@@ -1089,13 +1097,13 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 		if (all_triggers && !rigidbody) {
 			Area2D *area = memnew(Area2D);
 			area->set_collision_layer(layer_bits);
-			area->set_collision_mask(0xFFFFFFFFu);
+			area->set_collision_mask(layer_mask);
 			body = area;
 			result.body_suffix = "Trigger";
 		} else {
 			StaticBody2D *sb = memnew(StaticBody2D);
 			sb->set_collision_layer(layer_bits);
-			sb->set_collision_mask(0xFFFFFFFFu);
+			sb->set_collision_mask(layer_mask);
 			body = sb;
 		}
 	}
@@ -1111,7 +1119,7 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 				trigger_area = memnew(Area2D);
 				trigger_area->set_name("Trigger");
 				trigger_area->set_collision_layer(layer_bits);
-				trigger_area->set_collision_mask(0xFFFFFFFFu);
+				trigger_area->set_collision_mask(layer_mask);
 			}
 			trigger_area->add_child(e.node, true);
 		} else {
@@ -1305,4 +1313,107 @@ void UnityPhysicsConverter::finish_joint_2d(const Joint2DInfo &p_info, Node2D *p
 	const real_t omega = Math::TAU * (p_info.frequency > 0 ? p_info.frequency : 6.0);
 	spring->set_stiffness(m * omega * omega);
 	spring->set_damping(2.0 * p_info.damping_ratio * m * omega);
+}
+
+// Unity's layer collision matrices (Physics2DSettings.asset and DynamicsManager.asset): the layers a layer collides with.
+static uint32_t layer_matrix_2d[32];
+static uint32_t layer_matrix_3d[32];
+static bool layer_matrix_loaded = false;
+static String layer_matrix_dir;
+
+static bool _load_matrix(const String &p_file, uint32_t *r_rows, int &r_disabled) {
+	for (int i = 0; i < 32; i++) {
+		r_rows[i] = 0xFFFFFFFFu;
+	}
+	Vector<UnityYAML::Document> docs;
+	if (UnityYAML::parse_file(p_file, docs) != OK) {
+		return false;
+	}
+	for (const UnityYAML::Document &d : docs) {
+		if (!d.data.has("m_LayerCollisionMatrix")) {
+			continue;
+		}
+		// 32 rows of 4 bytes, each as hex digits in memory (little endian) order.
+		const String hex = String(d.data["m_LayerCollisionMatrix"]).strip_edges();
+		if (hex.length() < 32 * 8) {
+			return false;
+		}
+		for (int i = 0; i < 32; i++) {
+			uint32_t v = 0;
+			for (int b = 0; b < 4; b++) {
+				v |= uint32_t(hex.substr(i * 8 + b * 2, 2).hex_to_int()) << (8 * b);
+			}
+			r_rows[i] = v;
+		}
+		for (int i = 0; i < 32; i++) {
+			for (int j = i; j < 32; j++) {
+				const bool a = r_rows[i] & (1u << j);
+				const bool c = r_rows[j] & (1u << i);
+				if (!a || !c) {
+					r_disabled++;
+				}
+			}
+		}
+		return true;
+	}
+	return false;
+}
+
+static Vector<String> layer_matrix_notes; // Report lines of the loaded project, counted again for every file.
+
+String UnityPhysicsConverter::project_dir_of(const String &p_scene_path) {
+	// The project folder is the one above "Assets".
+	int at = p_scene_path.find("/Assets/");
+	if (at < 0) {
+		return String();
+	}
+	String dir = p_scene_path.substr(0, at);
+	if (dir.ends_with(":/")) {
+		dir += "/"; // "res://Assets/..." has the folder name right after the scheme: the project is "res://".
+	}
+	return dir;
+}
+
+void UnityPhysicsConverter::load_layer_matrices(const String &p_scene_path, bool p_report) {
+	const String dir = project_dir_of(p_scene_path);
+	if (dir.is_empty()) {
+		return;
+	}
+	if (!layer_matrix_loaded || dir != layer_matrix_dir) {
+		layer_matrix_loaded = true;
+		layer_matrix_dir = dir;
+		layer_matrix_notes.clear();
+		int off2 = 0, off3 = 0;
+		const String file2 = dir.path_join("ProjectSettings/Physics2DSettings.asset");
+		const String file3 = dir.path_join("ProjectSettings/DynamicsManager.asset");
+		const bool ok2 = _load_matrix(file2, layer_matrix_2d, off2);
+		const bool ok3 = _load_matrix(file3, layer_matrix_3d, off3);
+		layer_matrix_notes.push_back(ok2 ? "setting:2D layer collision matrix converted (" + itos(off2) + " layer pairs do not collide)" : "warning:2D layer collision matrix not read (" + file2 + " not found or without m_LayerCollisionMatrix); every 2D layer collides with every layer");
+		layer_matrix_notes.push_back(ok3 ? "setting:3D layer collision matrix converted (" + itos(off3) + " layer pairs do not collide)" : "warning:3D layer collision matrix not read (" + file3 + " not found or without m_LayerCollisionMatrix); every 3D layer collides with every layer");
+	}
+	if (p_report) {
+		for (const String &note : layer_matrix_notes) {
+			UnityImportReport::count(note);
+		}
+	}
+}
+
+void UnityPhysicsConverter::reset_layer_matrices() {
+	layer_matrix_loaded = false;
+	layer_matrix_dir = String();
+}
+
+uint32_t UnityPhysicsConverter::collision_mask(int p_layer, bool p_2d) {
+	if (!layer_matrix_loaded || p_layer < 0 || p_layer > 31) {
+		return 0xFFFFFFFFu;
+	}
+	const uint32_t *rows = p_2d ? layer_matrix_2d : layer_matrix_3d;
+	uint32_t mask = 0;
+	for (int j = 0; j < 32; j++) {
+		// A pair collides when both rows allow it (the editor keeps them in step).
+		if ((rows[p_layer] & (1u << j)) && (rows[j] & (1u << p_layer))) {
+			mask |= 1u << j;
+		}
+	}
+	return mask;
 }

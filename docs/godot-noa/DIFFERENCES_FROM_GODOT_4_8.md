@@ -477,6 +477,19 @@ A nineteenth tested bundle (#936; Linux PC suite 2696/2696, all builds exit 0, t
 - **Windows fullscreen.** A fullscreen window no longer loses 2 pixels every time a window flag is set (#930). Borderless maximized windows are handled in the follow-up bundle.
 - **Unity import.** Converted Unity 2D scenes follow an orthographic camera, tile overrides on empty tile maps work, and statements with attributes are blanked correctly so a converted game no longer stays in its menu (#927, #931, #932).
 
+## Merged on 2026-12-30 (test bundle 87)
+
+A twentieth tested bundle (#943; Linux PC suite 2698/2698, all builds exit 0, the Windows window change passed on a real Windows 11 machine with 131 of 131 checks; cloud mono build, JustAMCP, Unity tests, a UI Toolkit compile test, a lifecycle test without leaks, `template_release`, single compilation unit build and a Windows MinGW build with `d3d12=yes` also passed).
+
+- **Windows borderless maximized window.** A borderless maximized window now uses one shared border rule everywhere (size reports, mouse clip, window events). With a taskbar it is kept at exactly the usable area, without one it covers the screen as before (#935).
+- **Unity import.** Unity Input System and `PlayerInput` support, more missing overloads in the C# layer, and correct tile list sizes in converted tile maps (#933, #939).
+
+## Merged on 2026-12-30 (test bundle 88)
+
+A twenty-first tested bundle (#954; Linux PC suite 2704/2704 with 3 skipped, all builds exit 0, a converted Unity game now starts, the player moves, walls stop it and the camera follows; cloud mono build, JustAMCP, Unity tests, a UI Toolkit compile test, a lifecycle test without leaks, `template_release`, single compilation unit build, a Windows MinGW build with `d3d12=yes` and the web template also passed).
+
+- **Unity import.** Tile maps and `PanelRenderer` from converted projects, stacked fixes to the C# layer (#940, #941, #942, #945, #946, #947), trace output for debugging a converted game (#948), and a camera that follows its target (#949).
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

@@ -38,6 +38,7 @@ namespace UnityEngine
                 if (typeof(T) == typeof(GameObject) || typeof(T) == typeof(Object)) { result.Add((T)(object)go); continue; }
                 foreach (var c in go.GetComponents<T>()) result.Add(c);
             }
+            if (UnityTrace.Any) UnityTrace.Find(typeof(T), "FindObjectsOfType", result.Cast<Object>(), includeInactive);
             return result.ToArray();
         }
         public static Object[] FindObjectsOfType(Type type, bool includeInactive = false)
@@ -49,6 +50,7 @@ namespace UnityEngine
                 var c = go.GetComponentOfType(type) as Object;
                 if (c != null) result.Add(c);
             }
+            if (UnityTrace.Any) UnityTrace.Find(type, "FindObjectsOfType", result, includeInactive);
             return result.ToArray();
         }
         public static T FindObjectOfType<T>(bool includeInactive = false) where T : Object => FindObjectsOfType<T>(includeInactive).FirstOrDefault();
@@ -175,7 +177,10 @@ namespace UnityEngine
     {
         public static bool isPlaying => true;
         public static bool isEditor => false;
-        public static bool isFocused => true;
+        static bool focused = true;
+        public static bool isFocused => focused;
+        public static event Action<bool> focusChanged;
+        internal static void RaiseFocus(bool hasFocus) { if (focused == hasFocus) return; focused = hasFocus; focusChanged?.Invoke(hasFocus); }
         public static bool runInBackground { get; set; }
         public static int targetFrameRate { get => Godot.Engine.MaxFps; set => Godot.Engine.MaxFps = value < 0 ? 0 : value; }
         public static string productName => Godot.ProjectSettings.GetSetting("application/config/name").AsString();

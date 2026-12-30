@@ -48,6 +48,14 @@ namespace UnityEngine.UIElements
     {
         Godot.UIDocument node;
         internal UIDocument(Godot.UIDocument node) { this.node = node; }
+        // AddComponent<UIDocument>(): the native node is made when the component is attached to its object.
+        public UIDocument() { }
+        protected override void OnAttached()
+        {
+            if (node != null) return;
+            node = new Godot.UIDocument { Name = "UIDocument" };
+            gameObject.Node.AddChild(node);
+        }
 
         public VisualElement rootVisualElement => VisualElement.Wrap(node.GetRootVisualElement());
         public VisualTreeAsset visualTreeAsset
@@ -96,6 +104,13 @@ namespace UnityEngine.UIElements
     {
         Godot.UIDocument node;
         internal PanelRenderer(Godot.UIDocument node) { this.node = node; }
+        public PanelRenderer() { }
+        protected override void OnAttached()
+        {
+            if (node != null) return;
+            node = new Godot.UIDocument { Name = "PanelRenderer" };
+            gameObject.Node.AddChild(node);
+        }
 
         public VisualElement visualTree => VisualElement.Wrap(node.GetRootVisualElement());
         public VisualElement rootVisualElement => visualTree;

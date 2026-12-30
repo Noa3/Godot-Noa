@@ -8,6 +8,7 @@ namespace UnityEngine
         public string name { get; set; }
         public static void Destroy(Object obj, float t = 0f)
         {
+            UnityTrace.Destroy(obj);
             if (obj is GameObject go) go.DestroyInternal(t);
             else if (obj is Component c) c.gameObject.DestroyComponent(c, t);
         }

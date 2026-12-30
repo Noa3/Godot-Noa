@@ -360,6 +360,20 @@ void _apply_unlit(CanvasItem *p_item, const Dictionary &p_renderer) {
 	}
 }
 
+// A sprite that is only visible inside a Sprite Mask (m_MaskInteraction 1) is not drawn: Sprite Masks are not converted, so there is
+// nothing that could show it. Sprites drawn outside masks (2) are drawn everywhere.
+void _apply_mask_interaction(CanvasItem *p_item, const Dictionary &p_data) {
+	const int interaction = (int)UnityYAML::to_int(p_data.get("m_MaskInteraction", 0), 0);
+	if (interaction == 1) {
+		p_item->set_visible(false);
+		p_item->set_meta("unity_mask_interaction", interaction);
+		UnityImportReport::count("component:SpriteRenderer visible only inside a Sprite Mask (hidden, masks are not converted)");
+	} else if (interaction == 2) {
+		p_item->set_meta("unity_mask_interaction", interaction);
+		UnityImportReport::count("component:SpriteRenderer visible outside Sprite Masks (drawn everywhere, masks are not converted)");
+	}
+}
+
 // Draw mode Sliced (1) and Tiled (2): a NinePatchRect of the size set on the SpriteRenderer.
 CanvasItem *_make_nine_patch(Ctx &p_ctx, const UnityYAML::Document &p_doc, const Unity2DConverter::SpriteInfo &p_info, int p_draw_mode) {
 	NinePatchRect *np = memnew(NinePatchRect);
@@ -390,6 +404,7 @@ CanvasItem *_make_nine_patch(Ctx &p_ctx, const UnityYAML::Document &p_doc, const
 	if (UnityYAML::to_int(p_doc.data.get("m_Enabled", 1), 1) == 0) {
 		np->set_visible(false);
 	}
+	_apply_mask_interaction(np, p_doc.data);
 	_apply_sorting(p_ctx, np, p_doc.data);
 	_apply_unlit(np, p_doc.data);
 	return np;
@@ -419,6 +434,7 @@ CanvasItem *_make_sprite(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 	if (UnityYAML::to_int(p_doc.data.get("m_Enabled", 1), 1) == 0) {
 		sp->set_visible(false);
 	}
+	_apply_mask_interaction(sp, p_doc.data);
 	_apply_sorting(p_ctx, sp, p_doc.data);
 	_apply_unlit(sp, p_doc.data);
 	return sp;
@@ -502,6 +518,7 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 	if (p_collider) {
 		tile_set->call("add_physics_layer");
 		tile_set->call("set_physics_layer_collision_layer", 0, UnityPhysicsConverter::layer_bit(p_layer));
+		tile_set->call("set_physics_layer_collision_mask", 0, UnityPhysicsConverter::collision_mask(p_layer, true));
 	}
 
 	HashMap<String, int> alternatives; // Variant key to alternative id.
@@ -812,6 +829,13 @@ Node2D *_make_tilemap(Ctx &p_ctx, const UnityYAML::Document &p_tm, const UnityYA
 	if (p_composite) {
 		layer->set("physics_quadrant_size", 32);
 	}
+	if (p_collider && UnityYAML::to_int(p_collider->data.get("m_Enabled", 1), 1) == 0) {
+		// A TilemapCollider2D that is switched off: the cells keep their collision shapes, the layer does not use them
+		// until a script enables the collider (TilemapCollider2D.enabled).
+		layer->set("collision_enabled", false);
+		layer_node->set_meta("unity_collider_enabled", false);
+		UnityImportReport::count("component:disabled tilemap colliders (kept switched off, a script can enable them)");
+	}
 	if (p_renderer) {
 		_apply_sorting(p_ctx, layer_node, p_renderer->data);
 	}
@@ -1069,6 +1093,9 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 		if (p_node->has_meta(key)) {
 			go->set_meta(key, p_node->get_meta(key));
 		}
+	}
+	if (p_node->has_meta("unity_tag")) {
+		go->add_to_group(String(p_node->get_meta("unity_tag")), true);
 	}
 	Node2D *body_for_children = is_body && Object::cast_to<CollisionObject2D>(go) ? go : p_body_ancestor;
 	if (is_body && body_file_id != 0) {

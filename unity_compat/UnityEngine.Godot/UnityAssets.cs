@@ -106,7 +106,7 @@ namespace UnityEngine
         public static void ReleaseTemporary(RenderTexture temp) { }
     }
 
-    public class Sprite : Object
+    public partial class Sprite : Object
     {
         internal Godot.Texture2D native; // The sprite's own picture: the whole texture or a region of a sheet.
         internal Godot.Texture2D sheet; // The whole texture when the sprite is a region of a sheet.
@@ -173,6 +173,18 @@ namespace UnityEngine
         static object LoadNew(string path, Type t, Godot.Collections.Dictionary reference)
         {
             string name = System.IO.Path.GetFileNameWithoutExtension(path);
+            if (path.EndsWith(".inputactions", StringComparison.OrdinalIgnoreCase) && Godot.FileAccess.FileExists(path))
+            {
+                // An Input System action asset is JSON text; read it into a working asset.
+                var asset = UnityEngine.InputSystem.InputActionAsset.FromJson(Godot.FileAccess.GetFileAsString(path));
+                asset.name = name;
+                if (t == typeof(UnityEngine.InputSystem.InputActionReference))
+                {
+                    var first = asset.FindAction(reference != null && reference.ContainsKey("name") ? (string)reference["name"] : "");
+                    return new UnityEngine.InputSystem.InputActionReference { action = first };
+                }
+                return asset;
+            }
             if (!Godot.ResourceLoader.Exists(path)) { Debug.LogWarning($"Asset {path} not found."); return null; }
             var res = Godot.ResourceLoader.Load(path);
             if (typeof(ScriptableObject).IsAssignableFrom(t) || (res.HasMeta("unity_asset") && path.EndsWith(".asset")))
@@ -521,16 +533,23 @@ namespace UnityEngine.SceneManagement
             foreach (var r in roots) if (r.SceneFilePath == path) hit = r;
             if (hit == null) return op;
             var scene = DescribeRoot(hit);
+            Scene? newActive = null;
             if (hit == UnityRuntime.Tree.CurrentScene)
             {
                 if (roots.Count < 2) return op; // The last scene cannot be unloaded.
                 var next = roots[1];
                 UnityRuntime.AdditiveRoots.Remove(next);
                 UnityRuntime.Tree.CurrentScene = next;
+                newActive = DescribeRoot(next);
             }
             else UnityRuntime.AdditiveRoots.Remove(hit);
             sceneUnloaded?.Invoke(scene);
-            hit.QueueFree();
+            if (newActive.HasValue) activeSceneChanged?.Invoke(scene, newActive.Value);
+            // The operation is done when the scene's objects are really gone (OnDestroy has run), not when the unload was requested.
+            op.isDone = false;
+            var node = hit;
+            node.TreeExited += () => op.Complete();
+            node.QueueFree();
             return op;
         }
         public static Scene GetSceneByPath(string path) => DescribeLoaded(Resolve(path) ?? path);
@@ -540,9 +559,11 @@ namespace UnityEngine.SceneManagement
             var main = UnityRuntime.Tree.CurrentScene;
             if (scene.root == main) return true;
             if (!scene.root.IsInsideTree() || scene.root.GetParent() != UnityRuntime.Tree.Root) return false;
+            var previous = main != null ? DescribeRoot(main) : default;
             UnityRuntime.AdditiveRoots.Remove(scene.root);
             if (main != null) UnityRuntime.AdditiveRoots.Insert(0, main);
             UnityRuntime.Tree.CurrentScene = scene.root;
+            activeSceneChanged?.Invoke(previous, DescribeRoot(scene.root));
             return true;
         }
         public static Scene CreateScene(string sceneName, CreateSceneParameters parameters = default) => new Scene { name = sceneName, path = "", isLoaded = true, buildIndex = -1 };
@@ -559,14 +580,14 @@ namespace UnityEngine.SceneManagement
         public static void LoadScene(string name, LoadSceneMode mode = LoadSceneMode.Single) => Load(Resolve(name), name, mode);
         public static void LoadScene(int buildIndex, LoadSceneMode mode = LoadSceneMode.Single) =>
             Load(buildIndex >= 0 && buildIndex < BuildScenes.Length ? BuildScenes[buildIndex] : null, "build index " + buildIndex, mode);
-        public static AsyncOperation LoadSceneAsync(string name, LoadSceneMode mode = LoadSceneMode.Single) { var op = new AsyncOperation(); LoadScene(name, mode); op.isDone = true; return op; }
-        public static AsyncOperation LoadSceneAsync(int buildIndex, LoadSceneMode mode = LoadSceneMode.Single) { var op = new AsyncOperation(); LoadScene(buildIndex, mode); op.isDone = true; return op; }
+        public static AsyncOperation LoadSceneAsync(string name, LoadSceneMode mode = LoadSceneMode.Single) { var op = new AsyncOperation(); Load(Resolve(name), name, mode, op); return op; }
+        public static AsyncOperation LoadSceneAsync(int buildIndex, LoadSceneMode mode = LoadSceneMode.Single) { var op = new AsyncOperation(); Load(buildIndex >= 0 && buildIndex < BuildScenes.Length ? BuildScenes[buildIndex] : null, "build index " + buildIndex, mode, op); return op; }
 
-        static void Load(string path, string what, LoadSceneMode mode)
+        static void Load(string path, string what, LoadSceneMode mode, AsyncOperation op = null)
         {
-            if (path == null) { Debug.LogError($"Scene '{what}' couldn't be loaded because it has not been added to the build settings."); return; }
+            if (path == null) { Debug.LogError($"Scene '{what}' couldn't be loaded because it has not been added to the build settings."); op?.Complete(); return; }
             var tree = UnityRuntime.Tree;
-            if (tree == null) return;
+            if (tree == null) { op?.Complete(); return; }
             var old = tree.CurrentScene?.SceneFilePath;
             if (mode == LoadSceneMode.Single)
             {
@@ -585,10 +606,11 @@ namespace UnityEngine.SceneManagement
                 UnityRuntime.AdditiveRoots.Add(inst);
                 tree.Root.AddChild(inst); // Immediately, so SetActiveScene and Find work right after the load call.
             }
-            tree.ProcessFrame += NotifyOnce(Describe(path), mode);
+            var previousActive = tree.CurrentScene != null ? DescribeRoot(tree.CurrentScene) : default;
+            tree.ProcessFrame += NotifyOnce(Describe(path), mode, op, previousActive);
         }
 
-        static Action NotifyOnce(Scene scene, LoadSceneMode mode)
+        static Action NotifyOnce(Scene scene, LoadSceneMode mode, AsyncOperation op, Scene previousActive)
         {
             int frames = 0;
             Action a = null;
@@ -598,7 +620,8 @@ namespace UnityEngine.SceneManagement
                 UnityRuntime.Tree.ProcessFrame -= a;
                 UnityScripts.FlushNow();
                 sceneLoaded?.Invoke(scene, mode);
-                if (mode == LoadSceneMode.Single) activeSceneChanged?.Invoke(default, scene);
+                if (mode == LoadSceneMode.Single) activeSceneChanged?.Invoke(previousActive, scene);
+                op?.Complete();
             };
             return a;
         }

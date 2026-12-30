@@ -222,6 +222,35 @@ public partial class Main : Node
         await Frames(4);
         Check(k + "scene B: the overlay is in the new stack", StackOf(baseB) != null && Count(StackOf(baseB)) == 1);
         sceneB.QueueFree();
+        await Frames(3);
+
+        // 2D sprites of the Lacto layer far from the origin, kept as world content (not in a canvas), seen by a 3D base camera that does
+        // not draw layer 5 (the Lacto Camera is at x 0, y 0 and sees +-10 units around it).
+        var sceneC = new Node { Name = "mixed scene C" };
+        AddChild(sceneC);
+        var baseC = MakeCamera(sceneC, "Main Camera", true, false);
+        ((Godot.Collections.Dictionary)baseC.GetMeta("unity_camera"))["culling_mask"] = 1048527;
+        ((Camera3D)baseC).CullMask = 1048527;
+        ((Camera3D)baseC).MakeCurrent();
+        var holder = new Node2D { Name = "PortraitHolder", VisibilityLayer = 33 };
+        sceneC.AddChild(holder);
+        var part = new Polygon2D { Name = "Face", Polygon = new[] { new Vector2(-50, -50), new Vector2(50, -50), new Vector2(50, 50), new Vector2(-50, 50) }, Color = new Color(1, 0, 0), VisibilityLayer = 32, Position = new Vector2(200, -300) };
+        holder.AddChild(part);
+        DataOf(baseC).cameraStack.Add(UnityEngine.GameObject.Find("Lacto Camera").GetComponent<UnityEngine.Camera>());
+        await Frames(8);
+        var stackC = StackOf(baseC);
+        Check(k + "3D base: the stack exists", stackC != null && Count(stackC) == 1);
+        if (stackC != null && Count(stackC) == 1)
+        {
+            var ovC = stackC.Get("overlays").AsGodotArray()[0].As<Resource>();
+            Check(k + "3D base: the overlay draws the 2D items of layer 5 (draw_canvas_items, mask 32)", ovC.Get("draw_canvas_items").AsBool() && ovC.Get("canvas_cull_mask").AsInt64() == 32);
+            Check(k + "3D base: the base view leaves layer 5 out", (uint)stackC.Get("base_canvas_cull_mask").AsInt64() == 0xFFFFFFDFu);
+            var info = stackC.Call("get_debug_info").AsGodotDictionary();
+            var o0 = info["overlays"].AsGodotArray()[0].AsGodotDictionary();
+            Check(k + "3D base: the overlay is active and sees the distant sprite", o0["active"].AsBool() && o0["world_items_matching"].AsInt32() >= 1);
+            GD.Print(Json.Stringify(info, "  "));
+        }
+        sceneC.QueueFree();
         global.QueueFree();
         await Frames(3);
     }

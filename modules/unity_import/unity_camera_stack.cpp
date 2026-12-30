@@ -89,6 +89,7 @@ int UnityCameraStacks::build(Node *p_root) {
 		stack->set_name("CameraStack");
 		base->add_child(stack, true);
 		Array overlays;
+		PackedInt64Array masks;
 		for (int i = 0; i < ids.size(); i++) {
 			Node **camera = cameras.getptr(int64_t(ids[i]));
 			if (!camera) {
@@ -100,9 +101,7 @@ int UnityCameraStacks::build(Node *p_root) {
 			overlay->set("camera", stack->get_path_to(*camera));
 			overlay->set("clear_depth", info.get("clear_depth", true));
 			overlay->set("render_shadows", info.get("render_shadows", true));
-			if (Object::cast_to<Camera2D>(*camera) && info.has("culling_mask")) {
-				overlay->set("canvas_cull_mask", int64_t(info["culling_mask"]) & 0xFFFFFFFF);
-			}
+			masks.push_back(info.has("culling_mask") ? (int64_t(info["culling_mask"]) & 0xFFFFFFFF) : int64_t(-1));
 			Array layers;
 			if (const Vector<CanvasLayer *> *bound = canvases.getptr(int64_t(info.get("file_id", 0)))) {
 				for (CanvasLayer *cl : *bound) {
@@ -116,8 +115,10 @@ int UnityCameraStacks::build(Node *p_root) {
 			}
 		}
 		stack->set("overlays", overlays);
-		if (Object::cast_to<Camera2D>(base) && base_info.has("culling_mask")) {
-			stack->set("base_canvas_cull_mask", int64_t(base_info["culling_mask"]) & 0xFFFFFFFF);
+		if (base_info.has("culling_mask")) {
+			// Unity's culling masks decide what each camera draws, also of the 2D sprites: layers only an overlay camera has are drawn
+			// by that overlay and left out of the base view.
+			stack->call("apply_culling_masks", int64_t(base_info["culling_mask"]) & 0xFFFFFFFF, masks);
 		}
 		UnityImportReport::count("converted:URP camera stack -> CameraStack node with " + itos(overlays.size()) + " overlay(s)");
 		built++;

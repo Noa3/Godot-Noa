@@ -76,13 +76,21 @@ Node *CameraStack::_get_base_camera() const {
 	} else {
 		cam = get_parent();
 	}
-	if (Object::cast_to<Camera3D>(cam) || Object::cast_to<Camera2D>(cam)) {
+#ifndef _3D_DISABLED
+	if (Object::cast_to<Camera3D>(cam)) {
+		return cam;
+	}
+#endif // _3D_DISABLED
+	if (Object::cast_to<Camera2D>(cam)) {
 		return cam;
 	}
 	return nullptr;
 }
 
 bool CameraStack::_base_is_3d() const {
+#ifdef _3D_DISABLED
+	return false;
+#else
 	Node *cam = _get_base_camera();
 	if (Object::cast_to<Camera3D>(cam)) {
 		return true;
@@ -92,13 +100,16 @@ bool CameraStack::_base_is_3d() const {
 	}
 	Viewport *vp = _get_base_viewport();
 	return vp && vp->get_camera_3d() != nullptr && vp->get_camera_2d() == nullptr;
+#endif // _3D_DISABLED
 }
 
 bool CameraStack::_base_camera_is_current() const {
 	Node *cam = _get_base_camera();
+#ifndef _3D_DISABLED
 	if (Camera3D *c3 = Object::cast_to<Camera3D>(cam)) {
 		return c3->is_current();
 	}
+#endif // _3D_DISABLED
 	if (Camera2D *c2 = Object::cast_to<Camera2D>(cam)) {
 		return c2->is_current();
 	}
@@ -222,20 +233,27 @@ bool CameraStack::_try_build_slot(int p_index) {
 	if (!src || !src->is_inside_tree()) {
 		return false;
 	}
+#ifndef _3D_DISABLED
 	Camera3D *src3 = Object::cast_to<Camera3D>(src);
+	const bool src_is_3d = src3 != nullptr;
+	const bool src3_visible = src3 && src3->is_visible_in_tree();
+#else
+	const bool src_is_3d = false; // No 3D in this build: every overlay is a Camera2D.
+	const bool src3_visible = false;
+#endif // _3D_DISABLED
 	Camera2D *src2 = Object::cast_to<Camera2D>(src);
-	if (!src3 && !src2) {
+	if (!src_is_3d && !src2) {
 		return false;
 	}
 	// A hidden camera or a base camera that is not current draws nothing, but the canvases that belong to the overlay must not fall
 	// back to the base view: such an overlay is kept, suspended, only if canvases are handed to it.
-	const bool visible = (src3 && src3->is_visible_in_tree()) || (src2 && src2->is_visible_in_tree());
+	const bool visible = src3_visible || (src2 && src2->is_visible_in_tree());
 	if ((!visible || !_base_camera_is_current()) && ov->get_canvas_layer_paths().is_empty()) {
 		return false;
 	}
 
 	Slot &slot = slots.write[p_index];
-	slot.is_3d = src3 != nullptr;
+	slot.is_3d = src_is_3d;
 	slot.source = src->get_instance_id();
 
 	if (!composite) {
@@ -251,9 +269,13 @@ bool CameraStack::_try_build_slot(int p_index) {
 	vp->set_update_mode(SubViewport::UPDATE_ALWAYS);
 	vp->set_size(Size2i(base->get_visible_rect().size.maxf(1)));
 	if (slot.is_3d) {
+#ifndef _3D_DISABLED
 		vp->set_positional_shadow_atlas_size(ov->is_rendering_shadows() ? base->get_positional_shadow_atlas_size() : 0);
+#endif // _3D_DISABLED
 	} else {
+#ifndef _3D_DISABLED
 		vp->set_disable_3d(true);
+#endif // _3D_DISABLED
 		vp->set_world_2d(base->find_world_2d());
 	}
 	slot.shares_world_2d = !slot.is_3d || ov->is_drawing_canvas_items();
@@ -263,13 +285,16 @@ bool CameraStack::_try_build_slot(int p_index) {
 	add_child(vp, false, INTERNAL_MODE_BACK);
 	slot.viewport = vp;
 
+#ifndef _3D_DISABLED
 	if (slot.is_3d) {
 		Camera3D *proxy = memnew(Camera3D);
 		proxy->set_physics_interpolation_mode(Node::PHYSICS_INTERPOLATION_MODE_OFF);
 		vp->add_child(proxy);
 		proxy->make_current();
 		slot.proxy = proxy;
-	} else {
+	} else
+#endif // _3D_DISABLED
+	{
 		Camera2D *proxy = memnew(Camera2D);
 		proxy->set_physics_interpolation_mode(Node::PHYSICS_INTERPOLATION_MODE_OFF);
 		vp->add_child(proxy);
@@ -368,11 +393,18 @@ void CameraStack::_sync_slot(int p_index, Viewport *p_base, const Vector2i &p_pi
 	Ref<CameraOverlay> ov = overlays[p_index];
 	Node *src = Object::cast_to<Node>(ObjectDB::get_instance(slot.source));
 	bool alive = ov.is_valid() && ov->is_enabled() && src && src->is_inside_tree();
+#ifndef _3D_DISABLED
 	Camera3D *src3 = Object::cast_to<Camera3D>(src);
+	const bool src3_visible = src3 && src3->is_visible_in_tree();
+	const bool src_is_3d = src3 != nullptr;
+#else
+	const bool src3_visible = false;
+	const bool src_is_3d = false;
+#endif // _3D_DISABLED
 	Camera2D *src2 = Object::cast_to<Camera2D>(src);
-	bool visible = (slot.is_3d && src3 && src3->is_visible_in_tree()) || (!slot.is_3d && src2 && src2->is_visible_in_tree());
+	bool visible = (slot.is_3d && src3_visible) || (!slot.is_3d && src2 && src2->is_visible_in_tree());
 	if (alive) {
-		alive = (slot.is_3d && src3) || (!slot.is_3d && src2);
+		alive = (slot.is_3d && src_is_3d) || (!slot.is_3d && src2);
 	}
 	const bool has_canvases = !ov->get_canvas_layer_paths().is_empty();
 	const bool suspend = !visible || !_base_camera_is_current();
@@ -384,6 +416,7 @@ void CameraStack::_sync_slot(int p_index, Viewport *p_base, const Vector2i &p_pi
 	}
 	if (alive) {
 		// Things that need a new viewport when they change.
+#ifndef _3D_DISABLED
 		if (slot.is_3d) {
 			int want = ov->is_rendering_shadows() ? p_base->get_positional_shadow_atlas_size() : 0;
 			alive = slot.viewport->get_positional_shadow_atlas_size() == want;
@@ -391,6 +424,7 @@ void CameraStack::_sync_slot(int p_index, Viewport *p_base, const Vector2i &p_pi
 				alive = false;
 			}
 		}
+#endif // _3D_DISABLED
 		Vector<ObjectID> want_layers;
 		for (const NodePath &path : ov->get_canvas_layer_paths()) {
 			CanvasLayer *cl = Object::cast_to<CanvasLayer>(get_node_or_null(path));
@@ -434,6 +468,7 @@ void CameraStack::_sync_slot(int p_index, Viewport *p_base, const Vector2i &p_pi
 
 	// The overlay renders with the quality settings of the base view.
 	vp->set_default_canvas_item_texture_filter(p_base->get_default_canvas_item_texture_filter());
+#ifndef _3D_DISABLED
 	if (slot.is_3d) {
 		vp->set_msaa_3d(ov->get_msaa_3d() < 0 ? p_base->get_msaa_3d() : (Viewport::MSAA)ov->get_msaa_3d());
 		vp->set_screen_space_aa(p_base->get_screen_space_aa());
@@ -530,7 +565,9 @@ void CameraStack::_sync_slot(int p_index, Viewport *p_base, const Vector2i &p_pi
 		if (proxy->get_attributes() != attr) {
 			proxy->set_attributes(attr);
 		}
-	} else {
+	} else
+#endif // _3D_DISABLED
+	{
 		vp->set_msaa_2d(p_base->get_msaa_2d());
 		vp->set_use_hdr_2d(p_base->is_using_hdr_2d());
 		vp->set_snap_2d_transforms_to_pixel(p_base->is_snap_2d_transforms_to_pixel_enabled());
@@ -565,6 +602,7 @@ void CameraStack::_sync() {
 		}
 		Node *src = get_node_or_null(ov->get_camera());
 		if (src && src != base_cam) {
+#ifndef _3D_DISABLED
 			if (Camera3D *c3 = Object::cast_to<Camera3D>(src)) {
 				if (c3->is_current()) {
 					c3->clear_current(false);
@@ -574,7 +612,9 @@ void CameraStack::_sync() {
 						}
 					}
 				}
-			} else if (Camera2D *c2 = Object::cast_to<Camera2D>(src)) {
+			} else
+#endif // _3D_DISABLED
+			if (Camera2D *c2 = Object::cast_to<Camera2D>(src)) {
 				if (c2->is_current()) {
 					c2->clear_current();
 					if (Camera2D *b2 = Object::cast_to<Camera2D>(base_cam)) {
@@ -757,6 +797,7 @@ void CameraStack::apply_culling_masks(int64_t p_base_mask, const PackedInt64Arra
 		}
 		const uint32_t mask = uint32_t(p_overlay_masks[i] & 0xFFFFFFFF);
 		Node *cam = get_node_or_null(ov->get_camera());
+#ifndef _3D_DISABLED
 		if (Object::cast_to<Camera3D>(cam)) {
 			const uint32_t only = mask & ~base_mask;
 			ov->set_draw_canvas_items(only != 0);
@@ -764,14 +805,19 @@ void CameraStack::apply_culling_masks(int64_t p_base_mask, const PackedInt64Arra
 				ov->set_canvas_cull_mask(only);
 				claimed |= only;
 			}
-		} else if (Object::cast_to<Camera2D>(cam)) {
+		} else
+#endif // _3D_DISABLED
+		if (Object::cast_to<Camera2D>(cam)) {
 			ov->set_canvas_cull_mask(mask);
 		}
 	}
 	Node *base = _get_base_camera();
+#ifndef _3D_DISABLED
 	if (Object::cast_to<Camera3D>(base)) {
 		set_base_canvas_cull_mask(~claimed);
-	} else if (Object::cast_to<Camera2D>(base)) {
+	} else
+#endif // _3D_DISABLED
+	if (Object::cast_to<Camera2D>(base)) {
 		set_base_canvas_cull_mask(base_mask);
 	}
 }
@@ -822,7 +868,9 @@ static void _debug_collect_items(Node *p_node, Viewport *p_stop_at, uint32_t p_m
 	}
 }
 
+#ifndef _3D_DISABLED
 static void _collect_3d(Node *p_node, Camera3D *p_cam, uint32_t p_mask, Array &r_samples, Dictionary &r_classes, int &r_total, int &r_on_mask, int &r_in_frustum, int &r_lights, int &r_lights_on_mask);
+#endif // _3D_DISABLED
 
 Dictionary CameraStack::get_debug_info() const {
 	Dictionary info;
@@ -856,7 +904,12 @@ Dictionary CameraStack::get_debug_info() const {
 		if (src) {
 			d["source_class"] = src->get_class();
 			d["source_path"] = String(src->get_path());
-			d["source_visible_in_tree"] = (Object::cast_to<Camera3D>(src) && Object::cast_to<Camera3D>(src)->is_visible_in_tree()) || (Object::cast_to<Camera2D>(src) && Object::cast_to<Camera2D>(src)->is_visible_in_tree());
+			bool source_visible = Object::cast_to<Camera2D>(src) && Object::cast_to<Camera2D>(src)->is_visible_in_tree();
+#ifndef _3D_DISABLED
+			source_visible = source_visible || (Object::cast_to<Camera3D>(src) && Object::cast_to<Camera3D>(src)->is_visible_in_tree());
+#endif // _3D_DISABLED
+			d["source_visible_in_tree"] = source_visible;
+#ifndef _3D_DISABLED
 			if (Camera3D *c3 = Object::cast_to<Camera3D>(src)) {
 				d["source_global_position"] = String(Variant(c3->get_global_position()));
 				d["source_projection"] = c3->get_projection() == Camera3D::PROJECTION_ORTHOGONAL ? "orthogonal" : (c3->get_projection() == Camera3D::PROJECTION_PERSPECTIVE ? "perspective" : "frustum");
@@ -866,6 +919,7 @@ Dictionary CameraStack::get_debug_info() const {
 				d["source_cull_mask"] = c3->get_cull_mask();
 				d["source_current"] = c3->is_current();
 			}
+#endif // _3D_DISABLED
 		}
 		const bool has_slot = i < slots.size() && slots[i].viewport;
 		d["has_viewport"] = has_slot;
@@ -881,15 +935,19 @@ Dictionary CameraStack::get_debug_info() const {
 			d["viewport_canvas_cull_mask"] = vp->get_canvas_cull_mask();
 			d["viewport_canvas_transform"] = String(Variant(vp->get_canvas_transform()));
 			d["texture_rect_visible"] = slot.rect && slot.rect->is_visible();
+#ifndef _3D_DISABLED
 			if (Camera3D *p3 = Object::cast_to<Camera3D>(slot.proxy)) {
 				d["mirror_origin"] = String(Variant(p3->get_global_position()));
 				d["mirror_projection"] = p3->get_projection() == Camera3D::PROJECTION_ORTHOGONAL ? "orthogonal" : "perspective";
 				d["mirror_size"] = p3->get_size();
 				d["mirror_cull_mask"] = p3->get_cull_mask();
-			} else if (Camera2D *p2 = Object::cast_to<Camera2D>(slot.proxy)) {
+			} else
+#endif // _3D_DISABLED
+			if (Camera2D *p2 = Object::cast_to<Camera2D>(slot.proxy)) {
 				d["mirror_position"] = String(Variant(p2->get_global_position()));
 				d["mirror_zoom"] = String(Variant(p2->get_zoom()));
 			}
+#ifndef _3D_DISABLED
 			if (slot.is_3d && base) {
 				// Does the overlay see the 3D world of the base view, with the same layers, and what is in front of its camera?
 				d["world_3d_shared"] = vp->find_world_3d() == base->find_world_3d();
@@ -912,6 +970,7 @@ Dictionary CameraStack::get_debug_info() const {
 				Ref<World3D> w3 = vp->find_world_3d();
 				d["environment_set"] = w3.is_valid() && w3->get_environment().is_valid();
 			}
+#endif // _3D_DISABLED
 			Array layers;
 			for (const ObjectID &id : slot.layers) {
 				CanvasLayer *cl = Object::cast_to<CanvasLayer>(ObjectDB::get_instance(id));
@@ -959,6 +1018,7 @@ Dictionary CameraStack::get_debug_info() const {
 	return info;
 }
 
+#ifndef _3D_DISABLED
 // Where a 3D node is seen from the overlay's camera: layers against the camera's cull mask, the bounding box in camera space
 // (x right, y up, depth in front of the camera) and whether any of it is inside the view volume.
 static Dictionary _describe_visual(VisualInstance3D *p_vi, Camera3D *p_cam, uint32_t p_cull_mask) {
@@ -1038,6 +1098,7 @@ static void _collect_3d(Node *p_node, Camera3D *p_cam, uint32_t p_mask, Array &r
 		_collect_3d(child, p_cam, p_mask, r_samples, r_classes, r_total, r_on_mask, r_in_frustum, r_lights, r_lights_on_mask);
 	}
 }
+#endif // _3D_DISABLED
 
 static void _report_nodes(Node *p_node, Viewport *p_overlay, Camera3D *p_cam, uint32_t p_cull_3d, uint32_t p_mask, const Transform2D &p_canvas, Array &r_out, int p_max) {
 	if (r_out.size() >= p_max) {
@@ -1047,18 +1108,22 @@ static void _report_nodes(Node *p_node, Viewport *p_overlay, Camera3D *p_cam, ui
 	d["path"] = String(p_node->get_path());
 	d["class"] = p_node->get_class();
 	CanvasItem *ci = Object::cast_to<CanvasItem>(p_node);
+#ifndef _3D_DISABLED
 	if (VisualInstance3D *vi = Object::cast_to<VisualInstance3D>(p_node)) {
 		if (!Object::cast_to<Light3D>(p_node)) {
 			d.merge(_describe_visual(vi, p_cam, p_cull_3d));
 		}
 	}
+#endif // _3D_DISABLED
 	bool has_canvas_child = false;
 	for (int i = 0; i < p_node->get_child_count() && !has_canvas_child; i++) {
 		has_canvas_child = Object::cast_to<CanvasItem>(p_node->get_child(i)) != nullptr;
 	}
+#ifndef _3D_DISABLED
 	if (Object::cast_to<Node3D>(p_node) && has_canvas_child) {
 		d["note"] = "Node3D: a CanvasItem below it has no canvas parent (it lands on the root canvas of its viewport, not on a CanvasLayer above the Node3D)";
 	}
+#endif // _3D_DISABLED
 	if (CanvasLayer *cl = Object::cast_to<CanvasLayer>(p_node)) {
 		d["canvas_layer"] = cl->get_layer();
 		d["visible"] = cl->is_visible();
@@ -1141,8 +1206,12 @@ Array CameraStack::get_subtree_report(Node *p_root, int p_overlay_index, int p_m
 		return out;
 	}
 	SubViewport *vp = slots[p_overlay_index].viewport;
+#ifndef _3D_DISABLED
 	Camera3D *cam3 = Object::cast_to<Camera3D>(slots[p_overlay_index].proxy);
 	_report_nodes(p_root, vp, cam3, cam3 ? cam3->get_cull_mask() : 0xFFFFF, vp->get_canvas_cull_mask(), vp->get_canvas_transform(), out, p_max_nodes);
+#else
+	_report_nodes(p_root, vp, nullptr, 0xFFFFF, vp->get_canvas_cull_mask(), vp->get_canvas_transform(), out, p_max_nodes);
+#endif // _3D_DISABLED
 	return out;
 }
 

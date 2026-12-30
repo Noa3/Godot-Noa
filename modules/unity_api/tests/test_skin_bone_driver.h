@@ -125,4 +125,45 @@ TEST_CASE("[SceneTree][SkinBoneDriver] A bone object with other axes than the re
 	memdelete(root);
 }
 
+TEST_CASE("[SceneTree][SkinBoneDriver] A bone object scaled to zero and back hides the part without errors or NaN") {
+	Node3D *root = memnew(Node3D);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Node3D *n0 = memnew(Node3D);
+	root->add_child(n0);
+	Node3D *n1 = memnew(Node3D);
+	n1->set_position(Vector3(0, 1, 0));
+	n0->add_child(n1);
+	Skeleton3D *sk = memnew(Skeleton3D);
+	root->add_child(sk);
+	sk->add_bone("a");
+	sk->add_bone("b");
+	sk->set_bone_parent(1, 0);
+	sk->set_bone_rest(0, Transform3D());
+	sk->set_bone_rest(1, Transform3D(Basis(), Vector3(0, 1, 0)));
+	SkinBoneDriver *driver = memnew(SkinBoneDriver);
+	sk->add_child(driver);
+	Array paths;
+	paths.push_back(driver->get_path_to(n0));
+	paths.push_back(driver->get_path_to(n1));
+	driver->set_bone_nodes(paths);
+	SceneTree::get_singleton()->process(0.016);
+	n1->set_rotation(Vector3(0, 0, 0.5));
+	SceneTree::get_singleton()->process(0.016);
+	n1->set_scale(Vector3(0, 0, 0)); // Hidden: the scale goes to zero while the rotation stays.
+	SceneTree::get_singleton()->process(0.016);
+	CHECK(sk->get_bone_pose_scale(1).is_zero_approx());
+	CHECK(sk->get_bone_pose_rotation(1).is_finite());
+	CHECK(n1->get_quaternion().angle_to(Quaternion(Vector3(0, 0, 1), 0.5)) < 1e-3); // The node still tells its rotation.
+	n0->set_scale(Vector3(0, 0, 0)); // The parent too: nothing below it has a rotation to read.
+	SceneTree::get_singleton()->process(0.016);
+	CHECK(sk->get_bone_pose_rotation(0).is_finite());
+	CHECK(Quaternion(n0->get_global_transform().basis.get_rotation_quaternion()).is_finite());
+	n0->set_scale(Vector3(1, 1, 1));
+	n1->set_scale(Vector3(1, 1, 1));
+	SceneTree::get_singleton()->process(0.016);
+	CHECK(sk->get_bone_pose_scale(1).is_equal_approx(Vector3(1, 1, 1)));
+	CHECK(sk->get_bone_pose_rotation(1).angle_to(Quaternion(Vector3(0, 0, 1), 0.5)) < 1e-3);
+	memdelete(root);
+}
+
 } // namespace TestSkinBoneDriver

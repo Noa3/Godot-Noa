@@ -36,6 +36,7 @@ namespace UnityEngine
                 float factor = h.GetParent() != null && h.GetParent().HasMeta("_unity_scaler_factor") ? System.Convert.ToSingle(h.GetParent().GetMeta("_unity_scaler_factor").Obj) : 1f;
                 bool ortho = cached.Projection == Godot.Camera3D.ProjectionType.Orthogonal;
                 float s = factor * UnitsPerPixel(ortho, cached.Size, cached.Fov, plane, height);
+                if (!(s > 1e-9f) || float.IsNaN(s) || float.IsInfinity(s)) return; // keep the last valid placement
                 if (h.IsAncestorOf(cached))
                 {
                     // The camera is a child of its own canvas (the canvas must not be placed after it: the camera would move with every

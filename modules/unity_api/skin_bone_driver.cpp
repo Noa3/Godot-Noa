@@ -153,6 +153,20 @@ void SkinBoneDriver::_update() {
 			if (n) {
 				const Transform3D world = n->get_global_transform();
 				b.last_world = world;
+				const Vector3 first_scale_now = b.first.basis.get_scale();
+				const Vector3 now_scale_now = n->get_transform().basis.get_scale();
+				if (world.basis.get_column(0).length_squared() < CMP_EPSILON2 || world.basis.get_column(1).length_squared() < CMP_EPSILON2 || world.basis.get_column(2).length_squared() < CMP_EPSILON2) {
+					// Scaled to zero (the usual way to hide a part): the bone keeps its last rotation and position, only its scale follows.
+					const Transform3D rest0 = skeleton->get_bone_rest(i);
+					Vector3 zero_scale = rest0.basis.get_scale();
+					for (int k = 0; k < 3; k++) {
+						zero_scale[k] = Math::abs(first_scale_now[k]) > 1e-9 ? zero_scale[k] * now_scale_now[k] / first_scale_now[k] : zero_scale[k];
+					}
+					skeleton->set_bone_pose_scale(i, zero_scale);
+					pose = Transform3D(Basis(skeleton->get_bone_pose_rotation(i)).scaled_local(zero_scale), skeleton->get_bone_pose_position(i));
+					global_poses[i] = parent_global * pose;
+					continue;
+				}
 				const Transform3D in_skeleton = skeleton_inverse * world;
 				const Transform3D rest = skeleton->get_bone_rest(i);
 				const Quaternion rest_global_q = _rotation_of(skeleton->get_bone_global_rest(i).basis);

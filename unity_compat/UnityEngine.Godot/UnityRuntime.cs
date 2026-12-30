@@ -103,7 +103,7 @@ namespace UnityEngine
                 if (!Late)
                 {
                     PurgeGone();
-                    Time.InternalBeginFrame((float)delta);
+                    SyncTime(delta);
                     Input.InternalTick((float)delta);
                     UnityEngine.InputSystem.InputSystemRuntime.Tick();
                     // A pending object can be freed before the scene exists (scene changes while loading in a row).
@@ -127,8 +127,30 @@ namespace UnityEngine
                     UnityEngine.UI.UnityScroll.Tick();
                 }
             }
+            // Time.timeScale and Time.fixedDeltaTime reach the engine: Godot's time scale slows or stops process, physics and
+            // animations alike, so the frame time given to scripts is the real one (delta / scale; when the scale is 0 the
+            // engine delta is 0 and the real time comes from the clock).
+            double lastTicks;
+            float seenFixed = -1f;
+            void SyncTime(double delta)
+            {
+                if (seenFixed < 0f) { Time.fixedDeltaTime = 1f / Math.Max(1, Godot.Engine.PhysicsTicksPerSecond); seenFixed = Time.fixedDeltaTime; }
+                else if (Time.fixedDeltaTime != seenFixed && Time.fixedDeltaTime > 0.0005f)
+                {
+                    Godot.Engine.PhysicsTicksPerSecond = Math.Max(1, (int)Math.Round(1.0 / Time.fixedDeltaTime));
+                    seenFixed = Time.fixedDeltaTime;
+                }
+                double now = Godot.Time.GetTicksUsec() / 1e6;
+                double scaleNow = Godot.Engine.TimeScale;
+                float raw = scaleNow > 0.0001 ? (float)(delta / scaleNow) : (float)Math.Min(now - lastTicks, 1.0);
+                lastTicks = now;
+                float want = Math.Max(0f, Time.timeScale);
+                if (Math.Abs(Godot.Engine.TimeScale - want) > 1e-6) Godot.Engine.TimeScale = want;
+                Time.InternalBeginFrame(raw);
+            }
             public override void _Notification(int what)
             {
+                if (what == (int)Godot.Node.NotificationWMCloseRequest) PlayerPrefs.FlushIfDirty();
                 if (what == (int)Godot.Node.NotificationApplicationFocusIn) Application.RaiseFocus(true);
                 else if (what == (int)Godot.Node.NotificationApplicationFocusOut) Application.RaiseFocus(false);
             }

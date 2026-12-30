@@ -1961,8 +1961,13 @@ Node3D *UnitySceneConverter::_resolve_transform(int64_t p_transform_id) {
 	_create_instance(instance_id);
 	UnitySceneConverter **inst = instances.getptr(instance_id);
 	if (inst && *inst) {
-		if (Node3D **n = (*inst)->transform_nodes.getptr(source_id)) {
-			return *n;
+		// The object may live in a prefab nested inside the instance's prefab (variants, prefabs of prefabs): ids are those of
+		// the innermost file.
+		UnitySceneConverter *owner = (*inst)->_converter_owning(source_id);
+		if (owner) {
+			if (Node3D **n = owner->transform_nodes.getptr(source_id)) {
+				return *n;
+			}
 		}
 	}
 	return nullptr;
@@ -1985,6 +1990,7 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 	Dictionary mod = inst->data.get("m_Modification", Dictionary());
 	const Variant source_ref = inst->data.get("m_SourcePrefab", Variant());
 	if (source_ref.get_type() == Variant::NIL) {
+		UnityImportReport::count("warning:prefab instance not created (it has no source prefab) in " + path.get_file());
 		instances_in_progress.erase(p_instance_id);
 		return nullptr;
 	}

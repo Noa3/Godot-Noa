@@ -93,6 +93,8 @@ public:
 	static void release_statics();
 
 	// Pure helpers (unit tested).
+	// A file name as it goes into an MSBuild item inside an XML attribute (MSBuild and XML escapes).
+	static String msbuild_item(const String &p_path);
 	static int statement_start(const Vector<String> &p_lines, int p_index);
 	static void statement_range(const Vector<String> &p_lines, int p_index, int &r_start, int &r_end);
 	// True for a C# file that declares or runs NUnit tests (see the definition for what does not count).
@@ -109,4 +111,8 @@ private:
 	static void _work(const Ref<EditorBackgroundTask> &p_task, const String &p_dir);
 	static void _finished(const Ref<EditorBackgroundTask> &p_task);
 	static void _present(const String &p_dir, const Result &p_result);
+	static void _start_build(const String &p_dir);
+	static void _ask(const String &p_dir);
+	static void _start_confirmed(Object *p_dialog, const String &p_dir);
+	static void _ask_canceled(Object *p_dialog);
 };

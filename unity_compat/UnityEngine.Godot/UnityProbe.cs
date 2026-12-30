@@ -182,7 +182,9 @@ namespace UnityEngine
                 bool tile = n.GetClass() == "TileMapLayer";
                 bool under = false;
                 for (var a = n; a != null && !under; a = a.GetParent()) under = a.Name.ToString().IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0;
-                if (!tile && !(under && (n is Godot.Sprite2D || n is Godot.AnimatedSprite2D))) continue;
+                // Sprites, and the nodes of a Sorting Group (they carry the group's layer, order or z index) so that the group is shown too.
+                bool grouped = n is Godot.Node2D && !(n is Godot.Sprite2D || n is Godot.AnimatedSprite2D) && (ci.Get("sorting_layer").ToString() != "" || (int)ci.Get("order_in_layer") != 0 || ci.ZIndex != 0);
+                if (!tile && !(under && (n is Godot.Sprite2D || n is Godot.AnimatedSprite2D || grouped))) continue;
                 string pos = n is Godot.Node2D n2 ? n2.GlobalPosition.ToString() : "";
                 sb.AppendLine($"sort {n.GetPath()} ({n.GetClass()}) layer='{ci.Get("sorting_layer")}' order={ci.Get("order_in_layer")} z={ci.ZIndex} zrel={ci.ZAsRelative} ysort={(n is Godot.Node2D ? ((Godot.Node2D)n).YSortEnabled.ToString() : "")} pos={pos} visible={ci.IsVisibleInTree()}");
                 if (++shown >= 80) { sb.AppendLine("sort: more than 80, list cut"); break; }

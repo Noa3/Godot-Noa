@@ -564,6 +564,24 @@ Error UnityProject::prepare_godot_project(const String &p_dir) {
 			}
 		}
 	}
+	// Time settings (TimeManager): Unity runs physics and FixedUpdate at the Fixed Timestep (0.02 s = 50 Hz by default), Godot at
+	// 60 Hz unless told otherwise.
+	{
+		Vector<UnityYAML::Document> time_docs;
+		if (UnityYAML::parse_file(p_dir.path_join("ProjectSettings/TimeManager.asset"), time_docs) == OK) {
+			for (const UnityYAML::Document &d : time_docs) {
+				const double step = UnityYAML::to_float(d.data.get("Fixed Timestep", d.data.get("m_FixedTimestep", 0.0)), 0.0);
+				if (step > 0.0005 && step < 1.0) {
+					f->store_line("");
+					f->store_line("[physics]");
+					f->store_line("");
+					f->store_line("common/physics_ticks_per_second=" + itos((int)Math::round(1.0 / step)));
+					UnityImportReport::count("converted:Fixed Timestep " + String::num(step) + " s -> " + itos((int)Math::round(1.0 / step)) + " physics ticks per second");
+					break;
+				}
+			}
+		}
+	}
 	// Layer names (TagManager "layers", index = layer number) for the physics and render layers, which LayerMask.LayerToName and
 	// NameToLayer read. Unity's built-in names (0 to 7) are not listed there and are filled in by the scripts.
 	{

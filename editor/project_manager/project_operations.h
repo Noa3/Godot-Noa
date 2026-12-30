@@ -32,6 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/error/error_list.h"
+#include "core/templates/safe_refcount.h"
 #include "editor/version_control/editor_vcs_interface.h"
 
 class ConfigFile;
@@ -57,6 +58,19 @@ public:
 
 	static Error create_project(const String &p_path, const HashMap<String, Variant> &p_settings, EditorVCSInterface::VCSMetadata p_vcs_metadata = EditorVCSInterface::VCSMetadata::NONE);
 	static Error duplicate_project(const String &p_origin_path, const String &p_destination_path);
+
+	// Opening a Unity folder copies it first: the original is never written to. Unity's own generated folders (Library, Temp, Logs,
+	// obj, Builds, ...) and the .git folder of the top level are left out, they are recreated by Unity or not needed.
+	struct UnityCopyProgress {
+		SafeNumeric<int64_t> bytes_done;
+		SafeNumeric<int64_t> bytes_total;
+		SafeNumeric<int> files_done;
+		SafeFlag cancel;
+	};
+	static bool is_unity_copy_skipped(const String &p_top_level_name);
+	static Error measure_unity_project(const String &p_origin_path, int64_t &r_bytes, int &r_files);
+	// Checks the free space of the destination first (r_err_str says what is missing), then copies. Never writes into the origin.
+	static Error copy_unity_project(const String &p_origin_path, const String &p_destination_path, UnityCopyProgress *p_progress, String &r_err_str);
 	static Error install_zip_project(const String &p_origin_path, const String &p_destination_path, const String &p_root_path, Vector<String> &r_failed_files);
 
 	static Error create_project_dir(const String &p_path);

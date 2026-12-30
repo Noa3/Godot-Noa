@@ -13,6 +13,11 @@ Needs the mono editor build with unity_import and a .NET 10 SDK (see ../unity_3d
 Everything runs inside the container; the scripts of the project are compiled but only run through the engine's headless start.
 """
 
+import os as _os
+
+_os.environ.setdefault(
+    "GODOTN_UNITY_BUILD", "1"
+)  # Compiling an imported project asks first in the editor; measuring is headless.
 import argparse
 import collections
 import glob

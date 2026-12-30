@@ -187,6 +187,11 @@ void RendererSceneCull::camera_set_use_vertical_aspect(RID p_camera, bool p_enab
 	camera->vaspect = p_enable;
 }
 
+RID RendererSceneCull::camera_get_environment(RID p_camera) const {
+	const Camera *camera = camera_owner.get_or_null(p_camera);
+	return camera ? camera->env : RID();
+}
+
 bool RendererSceneCull::is_camera(RID p_camera) const {
 	return camera_owner.owns(p_camera);
 }

@@ -851,4 +851,22 @@ TEST_CASE("[SceneTree][Unity2D] Sprite Masks: masked sprites get a shader, the m
 	Unity2DConverter::test_textures.clear();
 }
 
+TEST_CASE("[Unity2D] The summary report lists no file names") {
+	UnityImportReport::reset_for_tests();
+	UnityImportReport::begin_file("res://Secret.unity");
+	UnityImportReport::count("converted:prefab overrides applied in Hero.prefab");
+	UnityImportReport::count("texture:sprite sheet shrunk by Maximum Texture Size 2048 (rects scaled): Face.png 4096x4096 -> 2048x2048");
+	UnityImportReport::end_file();
+	UnityImportReport::begin_file("res://Other.unity");
+	UnityImportReport::count("converted:prefab overrides applied in Villain.prefab");
+	UnityImportReport::end_file();
+	const String summary = UnityImportReport::build_markdown(true);
+	CHECK_FALSE(summary.contains("Hero"));
+	CHECK_FALSE(summary.contains("Villain"));
+	CHECK_FALSE(summary.contains("Face.png"));
+	CHECK(summary.contains("prefab overrides applied in <file>"));
+	CHECK(summary.contains("| 2 | 2 | prefab overrides applied in <file> |"));
+	UnityImportReport::reset_for_tests();
+}
+
 } // namespace TestUnity2D

@@ -18,8 +18,11 @@ namespace UnityEngine
             try { return Godot.GodotObject.IsInstanceValid(go.Node) ? go.Node.GetPath().ToString() : go.name + " (freed)"; } catch { return go.name; }
         }
         internal static void Log(string what) => Godot.GD.Print($"[trace f={Time.frameCount}] {what}");
+        // GODOTN_UNITY_TRACE=scripts: the first Awake of every script type (one line per type), to see which scripts run at all.
+        static readonly HashSet<Type> seenTypes = new HashSet<Type>();
         internal static void Lifecycle(MonoBehaviour b, string method)
         {
+            if (types.Contains("scripts") && method == "Awake" && seenTypes.Add(b.GetType())) Log($"script type {b.GetType().FullName} first Awake at {PathOf(b)}");
             if (types.Count == 0 || !Traced(b.GetType())) return;
             Log($"{b.GetType().Name}.{method} at {PathOf(b)}");
         }

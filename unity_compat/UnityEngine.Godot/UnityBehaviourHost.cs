@@ -21,7 +21,16 @@ namespace UnityEngine
             var go = GameObject.FromNode(GetParent());
             if (go == null) { Debug.LogError("UnityBehaviourHost must be a child of a Node3D or an imported Node2D."); return; }
             var type = FindType(ScriptName);
-            if (type == null) { Debug.LogWarning($"Unity script '{ScriptName}' was not found in any loaded assembly."); return; }
+            if (type == null)
+            {
+                if (!notCompiledSaid)
+                {
+                    notCompiledSaid = true;
+                    Godot.GD.PushError("Unity scripts are not available: the project's C# assembly was not built or not loaded, so no script runs. Import with GODOTN_UNITY_BUILD=1 (or the setting unity_import/script_build_allowed), then build the project.");
+                }
+                Debug.LogWarning($"Unity script '{ScriptName}' was not found in any loaded assembly.");
+                return;
+            }
             instance = (MonoBehaviour)Activator.CreateInstance(type, nonPublic: true);
             instance.Attach(go);
             go.RegisterExisting(instance);
@@ -29,6 +38,7 @@ namespace UnityEngine
             UnityRuntime.RegisterBehaviour(instance);
         }
 
+        static bool notCompiledSaid;
         public override void _ExitTree()
         {
             if (instance != null) UnityRuntime.UnregisterBehaviour(instance);

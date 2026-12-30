@@ -150,6 +150,11 @@ public partial class Main : Node3D
             Key(Godot.Key.K, false);
             var round = UnityEngine.InputSystem.InputActionAsset.FromJson(inAsset.ToJson());
             Check("input: ToJson and FromJson keep the maps", round.FindAction("Player/Move").bindings.Count == 5);
+            Spawn(this, "InputHolder", "PlayerInput");
+        }
+        else if (f == 19)
+        {
+            Check("input: a PlayerInput component of the scene is attached as a compat class", UnityEngine.InputSystem.PlayerInput.allPlayers.Count == 1);
         }
     }
 

@@ -192,7 +192,7 @@ namespace UnityEngine.EventSystems
     public interface IPointerEnterHandler : IEventSystemHandler { void OnPointerEnter(PointerEventData eventData); }
     public interface IPointerExitHandler : IEventSystemHandler { void OnPointerExit(PointerEventData eventData); }
 
-    public class EventSystem : MonoBehaviour
+    public partial class EventSystem : MonoBehaviour
     {
         static readonly EventSystem instance = new EventSystem();
         public static EventSystem current => instance;
@@ -391,7 +391,7 @@ namespace UnityEngine.UI
 
     public class Mask : Behaviour { }
     public class CanvasScaler : Behaviour { }
-    public class GraphicRaycaster : Behaviour { }
+    public partial class GraphicRaycaster : Behaviour { }
 }
 
 namespace TMPro

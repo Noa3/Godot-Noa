@@ -246,6 +246,18 @@ TEST_CASE("[UnityScriptBuilder] a catch clause with an unknown exception type ca
 	UnityScriptBuilder::release_statics();
 }
 
+TEST_CASE("[UnityScriptBuilder] an arm of a switch expression that spans lines is blanked as a whole arm") {
+	const Vector<String> text = lines_of("void F() {\n  try {\n    var g = kind switch {\n      A => Foo(),\n      B or C =>\n        x ||\n        Missing.Call(),\n      _ => null\n    };\n  } catch (System.Exception) { }\n}");
+	Vector<int> errors;
+	errors.push_back(7);
+	const Vector<int> blank = UnityScriptBuilder::blank_lines(text, errors);
+	// Only the arm (lines 5 to 7) goes; the declaration and the other arms stay.
+	REQUIRE(blank.size() == 3);
+	CHECK(blank[0] == 4);
+	CHECK(blank[2] == 6);
+	UnityScriptBuilder::release_statics();
+}
+
 TEST_CASE("[UnityScriptBuilder] a stray NUnit using does not make a runtime script test code") {
 	CHECK_FALSE(UnityScriptBuilder::is_test_code("using NUnit.Framework.Constraints;\nusing UnityEngine;\npublic class Haptics : MonoBehaviour { void Update() {} }"));
 	CHECK_FALSE(UnityScriptBuilder::is_test_code("using UnityEngine.TestTools;\nusing UnityEngine.Assertions;\nclass A { void F() { Assert.IsNotNull(x); } }"));

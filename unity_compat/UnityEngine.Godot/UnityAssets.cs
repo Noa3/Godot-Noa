@@ -106,7 +106,7 @@ namespace UnityEngine
         public static void ReleaseTemporary(RenderTexture temp) { }
     }
 
-    public class Sprite : Object
+    public partial class Sprite : Object
     {
         internal Godot.Texture2D native; // The sprite's own picture: the whole texture or a region of a sheet.
         internal Godot.Texture2D sheet; // The whole texture when the sprite is a region of a sheet.

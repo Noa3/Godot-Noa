@@ -1200,6 +1200,7 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 			UnityUGUIConverter::stash(r_primary, *c);
 			continue;
 		}
+		String compat_class;
 		if (c->class_id == CLASS_MONO_BEHAVIOUR && UnityProject::get_path(_ref_guid(c->data.get("m_Script", Variant()))).is_empty()) {
 			// A script of one of Unity's packages: it has no file in the project, and it is not a missing script.
 			const UnityPackageScripts::Entry *known = UnityUGUIConverter::package_script_of(c->data);
@@ -1267,27 +1268,40 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 					UnityImportReport::count("script:package script Volume (global volumes are applied to the environment)");
 					continue;
 				}
-				UnityImportReport::count(String("script:package script ") + known->package + " " + known->name + " (not converted)");
-				continue;
+				if (known_name != "PlayerInput" && known_name != "OnScreenStick" && known_name != "OnScreenButton") {
+					UnityImportReport::count(String("script:package script ") + known->package + " " + known->name + " (not converted)");
+					continue;
+				}
+				// Input System components have a class of the same name in the compatibility layer: attached like a script.
+				compat_class = known_name;
 			}
 		}
 		if (c->class_id == CLASS_MONO_BEHAVIOUR) {
 			Dictionary info;
 			const String script_guid = _ref_guid(c->data.get("m_Script", Variant()));
 			const String script_path = UnityProject::get_path(script_guid);
-			info["script"] = script_path.is_empty() ? "guid:" + script_guid : script_path;
+			info["script"] = !compat_class.is_empty() ? compat_class + ".cs" : script_path.is_empty() ? "guid:" + script_guid
+																									  : script_path;
 			info["id"] = c->file_id;
 			info["enabled"] = UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) != 0;
 			Dictionary fields;
 			for (const Variant &k : c->data.get_key_list()) {
 				const String key = k;
-				if (!key.begins_with("m_")) {
+				// The component's own bookkeeping starts with m_; a compat class keeps the serialized m_ fields it declares.
+				static const char *unity_own[] = { "m_ObjectHideFlags", "m_CorrespondingSourceObject", "m_PrefabInstance", "m_PrefabAsset", "m_GameObject", "m_Enabled", "m_EditorHideFlags", "m_Script", "m_Name", "m_EditorClassIdentifier" };
+				bool own = key.begins_with("m_") && compat_class.is_empty();
+				for (const char *o : unity_own) {
+					own = own || key == o;
+				}
+				if (!own) {
 					fields[key] = c->data[k];
 				}
 			}
 			info["fields"] = fields;
 			script_info.push_back(info);
-			if (script_path.is_empty()) {
+			if (!compat_class.is_empty()) {
+				UnityImportReport::count("script:package script " + compat_class + " (attached as a class of the compatibility layer)");
+			} else if (script_path.is_empty()) {
 				// The GUID and the first serialized fields tell which package the script comes from (Unity's own packages keep
 				// their GUIDs and field names), so the report lists them one by one.
 				String field_names;

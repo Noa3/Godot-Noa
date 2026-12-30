@@ -263,8 +263,9 @@ TEST_CASE("[SceneTree][UnityUGUI] Scripts of Unity's own packages are named, not
 	DirAccess::make_dir_recursive_absolute("user://unity_pkg_test");
 	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
 	TestUnity2D::write_text("user://unity_pkg_test/Level.unity",
-			header + TestUnity2D::go_doc(10, "Rig", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n  - component: {fileID: 14}\n") +
+			header + TestUnity2D::go_doc(10, "Rig", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n  - component: {fileID: 14}\n  - component: {fileID: 15}\n") +
 					TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!114 &15\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 62899f850307741f2a39c98a8b639597, type: 3}\n  m_DefaultActionMap: Player\n  m_NotificationBehavior: 3\n"
 					"--- !u!114 &12\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 72ece51f2901e7445ab60da3685d6b5f, type: 3}\n  m_DefaultBlend: 1\n"
 					"--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 474bcb49853aa07438625e644c072ee6, type: 3}\n  m_UsePipelineSettings: 1\n"
 					"--- !u!114 &14\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: 0000000000000000000000000000aaaa, type: 3}\n  speed: 1\n");
@@ -276,6 +277,20 @@ TEST_CASE("[SceneTree][UnityUGUI] Scripts of Unity's own packages are named, not
 	const String md = UnityImportReport::build_markdown(true);
 	CHECK(md.contains("package script com.unity.cinemachine CinemachineBrain (not converted)"));
 	CHECK(md.contains("package script com.unity.render-pipelines.universal UniversalAdditionalLightData"));
+	// PlayerInput has a class of the same name in the compatibility layer: it is attached with its serialized fields.
+	CHECK(md.contains("package script PlayerInput (attached as a class of the compatibility layer)"));
+	Node *rig = root->find_child("Rig", true, false);
+	REQUIRE(rig != nullptr);
+	REQUIRE(rig->has_meta("unity_components"));
+	bool found_input = false;
+	for (const Variant &v : Array(rig->get_meta("unity_components"))) {
+		const Dictionary info = v;
+		if (String(info.get("script", "")) == "PlayerInput.cs") {
+			found_input = true;
+			CHECK(String(Dictionary(info.get("fields", Dictionary())).get("m_DefaultActionMap", "")) == "Player");
+		}
+	}
+	CHECK(found_input);
 	memdelete(root);
 	UnityImportReport::reset_for_tests();
 }

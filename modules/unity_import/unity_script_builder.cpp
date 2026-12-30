@@ -588,6 +588,56 @@ static void _add_tail_return(Vector<String> &r_lines, int p_header) {
 	}
 }
 
+// An error line inside the braces of a switch expression (`x switch { A => ..., B => ... }`): the range of the arm it belongs to, so the
+// other arms stay and the braces keep matching. False when the line is not inside such a block.
+static bool _switch_arm_range(const Vector<String> &p_lines, int p_index, int &r_a, int &r_b) {
+	int depth = 0;
+	int opener = -1;
+	for (int i = p_index; i >= 0 && i > p_index - 60; i--) {
+		const String code = _code_of(p_lines[i]);
+		for (int c = code.length() - 1; c >= 0; c--) {
+			if (i == p_index && c >= code.length()) {
+				continue;
+			}
+			if (code[c] == '}') {
+				depth++;
+			} else if (code[c] == '{') {
+				if (depth == 0) {
+					opener = i;
+					break;
+				}
+				depth--;
+			}
+		}
+		if (opener >= 0) {
+			break;
+		}
+	}
+	if (opener < 0) {
+		return false;
+	}
+	String head = _code_of(p_lines[opener]).strip_edges();
+	if (head == "{" && opener > 0) {
+		head = _code_of(p_lines[opener - 1]).strip_edges();
+	}
+	if (!(head.ends_with("switch {") || head.ends_with("switch") || head.ends_with("switch{"))) {
+		return false;
+	}
+	r_a = p_index;
+	while (r_a - 1 > opener && !_code_of(p_lines[r_a - 1]).strip_edges().ends_with(",")) {
+		r_a--;
+	}
+	r_b = p_index;
+	while (r_b + 1 < p_lines.size() && !_code_of(p_lines[r_b]).strip_edges().ends_with(",")) {
+		const String next = _code_of(p_lines[r_b + 1]).strip_edges();
+		if (next.begins_with("}")) {
+			break;
+		}
+		r_b++;
+	}
+	return true;
+}
+
 Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const Vector<int> &p_error_lines, HashSet<int> *r_empty_statement, HashMap<int, String> *r_kept_declaration, const HashSet<int> *p_hard, HashSet<int> *r_starts) {
 	HashSet<int> blank;
 	for (int n : p_error_lines) {
@@ -606,6 +656,15 @@ Vector<int> UnityScriptBuilder::blank_lines(const Vector<String> &p_lines, const
 			}
 		}
 		int a, b;
+		if (_switch_arm_range(p_lines, n - 1, a, b)) {
+			for (int i = a; i <= b; i++) {
+				blank.insert(i);
+			}
+			if (r_starts) {
+				r_starts->insert(a);
+			}
+			continue;
+		}
 		const int first = statement_start(p_lines, n - 1);
 		statement_range(p_lines, first, a, b);
 		if (b < n - 1) {

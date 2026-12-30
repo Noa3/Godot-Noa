@@ -87,6 +87,8 @@ Dictionary UnityAsset::sprite_data(const String &p_texture_path, int64_t p_file_
 		out["ppu"] = UnityYAML::to_float(importer.get("spritePixelsToUnits", 100.0), 100.0);
 		return out;
 	}
+	// A sprite sheet without the referenced sprite: the reference falls back to the whole texture.
+	UnityImportReport::count("warning:sprite id " + itos(p_file_id) + " is not in the sprite sheet " + p_texture_path.get_file() + " (" + itos(sprites.size()) + " sprites listed), the whole texture is used");
 	return out;
 }
 

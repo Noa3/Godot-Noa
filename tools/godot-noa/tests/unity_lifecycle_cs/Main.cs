@@ -298,6 +298,28 @@ public partial class Main : Node3D
                 detached != null && detached.orthographic && Math.Abs(detached.orthographicSize - 4f) < 0.001f && detached.cullingMask == 32 && (int)detached.clearFlags == 4);
             camNode.QueueFree();
         }
+        else if (f == 73)
+        {
+            // GetComponentInChildren(includeInactive: true) in the parent's Awake finds a component on an inactive descendant.
+            Node3D Obj(string name, string script, bool active)
+            {
+                var n = new Node3D { Name = name, Visible = active };
+                n.SetMeta("unity_components", new Godot.Collections.Array {
+                    new Godot.Collections.Dictionary { { "script", "res://" + script + ".cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+                if (!active) n.SetMeta("unity_self_active", false);
+                return n;
+            }
+            var seeker = Obj("Seeker", "DeepSeeker", true);
+            var mid = Obj("Mid", "Quiet", true);
+            var deep = Obj("Deep", "DeepChild", false);
+            seeker.AddChild(mid); mid.AddChild(deep);
+            AddChild(seeker);
+        }
+        else if (f == 75)
+        {
+            Check("find: GetComponentInChildren(true) in Awake finds a component on an inactive object below", DeepSeeker.foundInAwake == 1);
+            GetNodeOrNull("Seeker")?.QueueFree();
+        }
         else if (f == 70)
         {
             var all = UnityEngine.Object.FindObjectsOfType<Counter>();

@@ -225,6 +225,7 @@ namespace UnityEngine
                 sprite.pivotFraction = new Godot.Vector2((float)(double)pv[0], (float)(double)pv[1]);
                 sprite.pixelsPerUnit = (float)(double)data["ppu"];
                 sprite.name = (string)data["name"];
+                if (w < 2f || h < 2f) Debug.LogWarning($"Sprite '{sprite.name}' of {tex.ResourcePath} is only {w}x{h} pixels (rect {x}, {y}).");
             }
             return sprite;
         }

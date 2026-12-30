@@ -34,9 +34,14 @@
 #ifdef TESTS_ENABLED
 
 void test_remote_control_host_strict();
+void test_remote_control_editor_forces_loopback();
 
 TEST_CASE("[Modules][RemoteControl] Host and Origin validation rejects DNS rebinding") {
 	test_remote_control_host_strict();
+}
+
+TEST_CASE("[Modules][RemoteControl] The editor ignores a non-loopback bind address from project settings") {
+	test_remote_control_editor_forces_loopback();
 }
 
 #endif

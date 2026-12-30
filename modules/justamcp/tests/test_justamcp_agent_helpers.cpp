@@ -318,6 +318,9 @@ void test_justamcp_agent_gap_schemas() {
 	CHECK(_schema_has(disabled_included, "blazium_debugger_summary"));
 	CHECK(_schema_has(disabled_included, "blazium_focus_window"));
 	CHECK(_schema_has(disabled_included, "blazium_remote_control_run_headless_script"));
+	const Dictionary headless_schema = _schema_named(disabled_included, "blazium_remote_control_run_headless_script");
+	CHECK(String(headless_schema.get("description", "")).findn("sandboxed") == -1);
+	CHECK(String(headless_schema.get("description", "")).findn("Disabled by default") != -1);
 #endif
 	CHECK(_schema_has(schemas, "blazium_asset_assign_uid"));
 	CHECK(_schema_has(schemas, "blazium_asset_update_uid"));
@@ -500,6 +503,7 @@ void test_justamcp_agent_gap_dispatch() {
 	JustAMCPToolExecutor::register_tool_settings();
 	CHECK(!JustAMCPSettingsResolver::is_tool_executable("remote_control_tools", "blazium_remote_control_exec"));
 	CHECK(!JustAMCPSettingsResolver::is_tool_executable("remote_control_tools", "blazium_remote_control_eval"));
+	CHECK(!JustAMCPSettingsResolver::is_tool_executable("remote_control_tools", "blazium_remote_control_run_headless_script"));
 
 	ProjectSettings *ps = ProjectSettings::get_singleton();
 	const String exec_path = "blazium/justamcp/tools/remote_control_tools/blazium_remote_control_exec";

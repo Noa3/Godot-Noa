@@ -38,9 +38,25 @@ run() { # name quality renderer-args...
 	if [ $code = 0 ] && [ -f "$OUT/$name/look_sheet.png" ]; then echo "PASS $name"; else echo "FAIL $name (exit $code, see $OUT/$name.log)"; fail=1; fi
 }
 run forward_plus_high HIGH
+run forward_plus_medium MEDIUM
 run forward_plus_low LOW
 run mobile_medium MEDIUM --rendering-method mobile
 run compat_medium MEDIUM --rendering-method gl_compatibility --rendering-driver opengl3
 run compat_low LOW --rendering-method gl_compatibility --rendering-driver opengl3
+# Compatibility has no post processing, so its veil is a screen quad. At the SAME quality level the foliage of the
+# crown picture must come out like Forward+ (it was 24 % darker and without the warm light once).
+python3 - "$OUT/forward_plus_medium/crown_stats.json" "$OUT/compat_medium/crown_stats.json" <<'PY' || fail=1
+import json, sys
+a, b = (json.load(open(f)) for f in sys.argv[1:3])
+worst = 0.0
+for k in ("luma", "r", "g", "b"):
+    rel = abs(b[k] - a[k]) / max(a[k], 1e-6)
+    worst = max(worst, rel)
+    limit = 0.06 if k == "luma" else 0.08
+    if rel > limit:
+        print("FAIL crown %s: Compatibility %.3f, Forward+ %.3f (%.1f %% off, limit %.0f %%)" % (k, b[k], a[k], rel * 100, limit * 100))
+        sys.exit(1)
+print("PASS crown foliage Compatibility vs Forward+ at MEDIUM (worst channel %.1f %% off)" % (worst * 100))
+PY
 if [ $fail = 0 ]; then echo "RESULT: PASS"; else echo "RESULT: FAIL"; fi
 exit $fail

@@ -2534,7 +2534,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 	warnings = p_warnings;
 	depth = p_depth;
 	is_scene = p_path.get_extension().to_lower() == "unity";
-	UnityPhysicsConverter::load_layer_matrices(p_path);
+	UnityPhysicsConverter::load_layer_matrices(p_path, p_depth == 0);
 
 	if (depth > MAX_PREFAB_DEPTH) {
 		_warn("Prefab nesting is too deep (possible cycle) at " + p_path);

@@ -613,8 +613,16 @@ TEST_CASE("[SceneTree][Unity2D] The 2D layer collision matrix becomes collision 
 					"--- !u!50 &13\nRigidbody2D:\n  m_GameObject: {fileID: 10}\n  m_BodyType: 0\n  m_Mass: 1\n"
 					"--- !u!61 &14\nBoxCollider2D:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_IsTrigger: 0\n  m_Size: {x: 1, y: 1}\n  m_Offset: {x: 0, y: 0}\n");
 	UnityPhysicsConverter::reset_layer_matrices();
+	// The editor import uses res:// paths: the project folder is "res://", not "res:/".
+	CHECK(UnityPhysicsConverter::project_dir_of("res://Assets/Scenes/Level.unity") == "res://");
+	CHECK(UnityPhysicsConverter::project_dir_of("res://Assets/Scenes/Level.unity").path_join("ProjectSettings/Physics2DSettings.asset") == "res://ProjectSettings/Physics2DSettings.asset");
+	CHECK(UnityPhysicsConverter::project_dir_of("user://game/Assets/Level.unity") == "user://game");
+	UnityImportReport::reset_for_tests();
+	UnityImportReport::begin_file("matrix");
 	Vector<String> warnings;
 	Node *root = UnitySceneConverter::convert_file("user://unity2d_matrix/Assets/Level.unity", warnings);
+	UnityImportReport::end_file();
+	CHECK_MESSAGE(UnityImportReport::build_markdown(false).contains("2D layer collision matrix converted ("), "The report names the matrix.");
 	REQUIRE(root != nullptr);
 	RigidBody2D *body = Object::cast_to<RigidBody2D>(root->find_child("Player", true, false));
 	REQUIRE(body != nullptr);

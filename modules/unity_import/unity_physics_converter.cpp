@@ -1359,26 +1359,42 @@ static bool _load_matrix(const String &p_file, uint32_t *r_rows, int &r_disabled
 	return false;
 }
 
-void UnityPhysicsConverter::load_layer_matrices(const String &p_scene_path) {
+static Vector<String> layer_matrix_notes; // Report lines of the loaded project, counted again for every file.
+
+String UnityPhysicsConverter::project_dir_of(const String &p_scene_path) {
 	// The project folder is the one above "Assets".
 	int at = p_scene_path.find("/Assets/");
 	if (at < 0) {
+		return String();
+	}
+	String dir = p_scene_path.substr(0, at);
+	if (dir.ends_with(":/")) {
+		dir += "/"; // "res://Assets/..." has the folder name right after the scheme: the project is "res://".
+	}
+	return dir;
+}
+
+void UnityPhysicsConverter::load_layer_matrices(const String &p_scene_path, bool p_report) {
+	const String dir = project_dir_of(p_scene_path);
+	if (dir.is_empty()) {
 		return;
 	}
-	const String dir = p_scene_path.substr(0, at);
-	if (layer_matrix_loaded && dir == layer_matrix_dir) {
-		return;
+	if (!layer_matrix_loaded || dir != layer_matrix_dir) {
+		layer_matrix_loaded = true;
+		layer_matrix_dir = dir;
+		layer_matrix_notes.clear();
+		int off2 = 0, off3 = 0;
+		const String file2 = dir.path_join("ProjectSettings/Physics2DSettings.asset");
+		const String file3 = dir.path_join("ProjectSettings/DynamicsManager.asset");
+		const bool ok2 = _load_matrix(file2, layer_matrix_2d, off2);
+		const bool ok3 = _load_matrix(file3, layer_matrix_3d, off3);
+		layer_matrix_notes.push_back(ok2 ? "setting:2D layer collision matrix converted (" + itos(off2) + " layer pairs do not collide)" : "warning:2D layer collision matrix not read (" + file2 + " not found or without m_LayerCollisionMatrix); every 2D layer collides with every layer");
+		layer_matrix_notes.push_back(ok3 ? "setting:3D layer collision matrix converted (" + itos(off3) + " layer pairs do not collide)" : "warning:3D layer collision matrix not read (" + file3 + " not found or without m_LayerCollisionMatrix); every 3D layer collides with every layer");
 	}
-	layer_matrix_loaded = true;
-	layer_matrix_dir = dir;
-	int off2 = 0, off3 = 0;
-	const bool ok2 = _load_matrix(dir.path_join("ProjectSettings/Physics2DSettings.asset"), layer_matrix_2d, off2);
-	const bool ok3 = _load_matrix(dir.path_join("ProjectSettings/DynamicsManager.asset"), layer_matrix_3d, off3);
-	if (ok2) {
-		UnityImportReport::count("setting:2D layer collision matrix converted (" + itos(off2) + " layer pairs do not collide)");
-	}
-	if (ok3) {
-		UnityImportReport::count("setting:3D layer collision matrix converted (" + itos(off3) + " layer pairs do not collide)");
+	if (p_report) {
+		for (const String &note : layer_matrix_notes) {
+			UnityImportReport::count(note);
+		}
 	}
 }
 

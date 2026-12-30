@@ -625,6 +625,17 @@ A twenty-fourth tested bundle (#1044; Linux PC suite 2761/2761 with 3 skipped in
 - **Unity import and runtime line up to level 136**, including the camera stack trace and probe, Sprite Mask, mouse messages, quit order and coroutine rules, Animator controllers, canvas layers, TextMeshPro and Light2D settings.
 - **Small fixes.** MCP "tool is disabled" messages name the setting that enables the tool, the build inspector test no longer depends on the system language, the single compilation unit build compiles again.
 
+## Merged on 2026-12-30 (test bundle 92)
+
+A twenty-fifth tested bundle (#1058; Linux PC suite 3 x 2774/2774, all builds and startup checks exit 0, the async shader safety net, the C# shutdown guard, the Low shadow cap and the camera probe checked, a converted Unity game no worse than before; cloud mono build, JustAMCP, Unity tests, lifecycle tests including windowed runs, single compilation unit build, a Windows MinGW build with `d3d12=yes`, web template). Not tested on the PC: native Wayland paths, a naturally mismatching GodotSharp set, async shader timings without foreign load.
+
+- **Async shader safety net** (#1045). `rendering/shader_compiler/async_compile/timeout_seconds` (default 10, 0 = off): an object that waits longer than that in drawn time for its async shader is built as if its mode were Wait, with one warning naming the shader. `RenderingServer.get_pending_shader_info()` lists what is pending; `log_pending` prints it every 2 s.
+- **Safe C# shutdown** (#1040). A GodotSharp that does not match the engine binary (missing wrapper classes) no longer crashes at shutdown; a warning names the class. The lifecycle test now also runs windowed.
+- **Low quality level caps the sun shadow distance** at 100 m (#1036, `RenderQuality.shadow_distance_cap`).
+- **Camera stack probe** shows the 3D view volume, layers and lights (#1046).
+- **Unity import and runtime line up to level 146** (#1043, #1048).
+- **Tools and tests.** `tools/godot-noa/check_fork_classes.sh` fails when `core/object/fork_classes.h` is stale (454 classes now); PlayerPrefs at quit test (#1041); frame cost variants (#1021); multicore docs (#1032).
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

@@ -130,7 +130,47 @@ namespace UnityEngine
             if (active != wasEnabled) { wasEnabled = active; Call(active ? mOnEnable : mOnDisable); }
             if (!active) return;
             if (!started) { started = true; Call(mStart); }
-            if (late) Call(mLateUpdate); else Call(mUpdate);
+            if (late) { ApplyAnimatedFields(); Call(mLateUpdate); } else Call(mUpdate);
+        }
+
+        // Fields of this script that animation clips drive (curves on a script field): the clip writes the value as metadata on the
+        // node (unity_field_<name>), here it is copied into the field before LateUpdate, like Unity does after the animation update.
+        FieldInfo[] animatedFields;
+        string[] animatedKeys;
+        void ApplyAnimatedFields()
+        {
+            var n = gameObject?.node;
+            if (n == null || !Godot.GodotObject.IsInstanceValid(n)) return;
+            if (animatedFields == null)
+            {
+                var found = new System.Collections.Generic.List<FieldInfo>();
+                var keys = new System.Collections.Generic.List<string>();
+                if (n.HasMeta("unity_animated_fields"))
+                    foreach (var name in n.GetMeta("unity_animated_fields").AsStringArray())
+                        for (var t = GetType(); t != null && t != typeof(MonoBehaviour); t = t.BaseType)
+                        {
+                            var f = t.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+                            if (f != null) { found.Add(f); keys.Add("unity_field_" + name); break; }
+                        }
+                animatedFields = found.ToArray();
+                animatedKeys = keys.ToArray();
+            }
+            for (int i = 0; i < animatedFields.Length; i++)
+            {
+                if (!n.HasMeta(animatedKeys[i])) continue;
+                double v = n.GetMeta(animatedKeys[i]).AsDouble();
+                var f = animatedFields[i];
+                var ft = f.FieldType;
+                try
+                {
+                    if (ft == typeof(float)) f.SetValue(this, (float)v);
+                    else if (ft == typeof(double)) f.SetValue(this, v);
+                    else if (ft == typeof(int)) f.SetValue(this, (int)Math.Round(v));
+                    else if (ft == typeof(bool)) f.SetValue(this, v >= 0.5);
+                    else if (ft.IsEnum) f.SetValue(this, Enum.ToObject(ft, (int)Math.Round(v)));
+                }
+                catch (Exception) { }
+            }
         }
         internal void RunFixed() { if (Active && started) Call(mFixedUpdate); }
         internal void RunDestroy() { if (destroyed) return; destroyed = true; if (NodeGone) { coroutines.Clear(); return; } if (wasEnabled) Call(mOnDisable); Call(mOnDestroy); coroutines.Clear(); }

@@ -25,24 +25,25 @@ namespace UnityEngine
             long cameraId = info.ContainsKey("camera") ? System.Convert.ToInt64(info["camera"].Obj) : 0;
             float plane = System.Convert.ToSingle(info["plane_distance"].Obj);
             Godot.Camera3D cached = null;
-            bool stop = false;
             void Update()
             {
-                if (stop || !Godot.GodotObject.IsInstanceValid(h) || !h.IsInsideTree()) return;
+                if (!Godot.GodotObject.IsInstanceValid(h) || !h.IsInsideTree()) return;
                 if (cached == null || !Godot.GodotObject.IsInstanceValid(cached) || !cached.IsInsideTree()) cached = FindCamera(h, cameraId);
                 if (cached == null) return;
-                // A camera below its own canvas would move with every placement (drift): the canvas keeps the transform of the file.
-                if (h.IsAncestorOf(cached))
-                {
-                    if (UnityTrace.CameraStack) UnityTrace.Log($"canvas space {h.GetPath()}: its camera {cached.Name} is a child of the canvas, the saved canvas transform stays");
-                    stop = true;
-                    return;
-                }
                 var window = h.GetWindow();
                 float height = window != null ? window.Size.Y / window.ContentScaleFactor : h.GetViewport().GetVisibleRect().Size.Y;
                 float factor = h.GetParent() != null && h.GetParent().HasMeta("_unity_scaler_factor") ? System.Convert.ToSingle(h.GetParent().GetMeta("_unity_scaler_factor").Obj) : 1f;
                 bool ortho = cached.Projection == Godot.Camera3D.ProjectionType.Orthogonal;
                 float s = factor * UnitsPerPixel(ortho, cached.Size, cached.Fov, plane, height);
+                if (h.IsAncestorOf(cached))
+                {
+                    // The camera is a child of its own canvas (the canvas must not be placed after it: the camera would move with every
+                    // placement). Only the scale comes from the camera and the screen, position and rotation stay as saved; the camera's
+                    // own position below the canvas scales with it, the camera's size, near and far do not.
+                    var rot = info.ContainsKey("rotation") ? info["rotation"].AsQuaternion() : Godot.Quaternion.Identity;
+                    h.Transform = new Godot.Transform3D(new Godot.Basis(rot).Scaled(new Godot.Vector3(s, s, s)), h.Position);
+                    return;
+                }
                 var cam = cached.GlobalTransform;
                 var basis = cam.Basis.Orthonormalized().Scaled(new Godot.Vector3(s, s, s));
                 h.GlobalTransform = new Godot.Transform3D(basis, cam.Origin - cam.Basis.Z.Normalized() * plane);

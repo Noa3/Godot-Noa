@@ -359,10 +359,12 @@ TEST_CASE("[SceneTree][Unity2D][Animation] A 2D blend tree follows the Animator 
 	write_text("user://unity2d_test/FaceA.anim",
 			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: FaceA\n"
 			"  m_PPtrCurves:\n  - curve:\n    - {time: 0, value: {fileID: 100, guid: aaaa, type: 3}}\n    attribute: m_Sprite\n    path: \n    classID: 212\n"
+			"  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: 1}\n    attribute: currentDirection\n    path: \n    classID: 114\n"
 			"  m_AnimationClipSettings:\n    m_StopTime: 0.4\n    m_LoopTime: 1\n");
 	write_text("user://unity2d_test/FaceB.anim",
 			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: FaceB\n"
 			"  m_PPtrCurves:\n  - curve:\n    - {time: 0, value: {fileID: 200, guid: aaac, type: 3}}\n    attribute: m_Sprite\n    path: \n    classID: 212\n"
+			"  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: 2}\n    attribute: currentDirection\n    path: \n    classID: 114\n"
 			"  m_AnimationClipSettings:\n    m_StopTime: 0.4\n    m_LoopTime: 1\n");
 	write_text("user://unity2d_test/Dirs.controller",
 			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Dirs\n"
@@ -399,6 +401,11 @@ TEST_CASE("[SceneTree][Unity2D][Animation] A 2D blend tree follows the Animator 
 	Ref<AtlasTexture> right = sprite->get_texture();
 	REQUIRE(right.is_valid());
 	CHECK(right->get_region().size == Size2(16, 16)); // The sprite of the point at (1, 0).
+	// The clip animates a field of a script: the value arrives as metadata of the object for the compat layer.
+	Node *hero_node = root->find_child("Hero", true, false);
+	REQUIRE(hero_node != nullptr);
+	CHECK(double(hero_node->get_meta("unity_field_currentDirection", -1.0)) == doctest::Approx(2.0));
+	CHECK(PackedStringArray(hero_node->get_meta("unity_animated_fields", PackedStringArray())).has("currentDirection"));
 	Animators::set_float(tree, "x", 0.0);
 	Animators::set_float(tree, "y", 1.0);
 	for (int i = 0; i < 4; i++) {
@@ -407,6 +414,43 @@ TEST_CASE("[SceneTree][Unity2D][Animation] A 2D blend tree follows the Animator 
 	Ref<AtlasTexture> up = sprite->get_texture();
 	REQUIRE(up.is_valid());
 	CHECK(up->get_region().size == Size2(32, 16)); // The sprite of the point at (0, 1).
+	// A tree with six points and none at (0, -1) (the player's look direction is rounded to -1, 0, 1): the position lies on an
+	// edge between two points and must give a picture, the same one from frame to frame.
+	String six = FileAccess::get_file_as_string("user://unity2d_test/Dirs.controller");
+	const int first = six.find("  - m_Motion: {fileID: 7400000, guid: hhh1, type: 2}\n    m_Position: {x: 0, y: 1}");
+	const int last = six.find("  m_BlendParameter: x");
+	REQUIRE(first > 0);
+	REQUIRE(last > first);
+	six = six.substr(0, first) +
+			"  - m_Motion: {fileID: 7400000, guid: hhh1, type: 2}\n    m_Position: {x: 1, y: 0}\n    m_Threshold: 0\n"
+			"  - m_Motion: {fileID: 7400000, guid: hhh2, type: 2}\n    m_Position: {x: -1, y: 0}\n    m_Threshold: 0.2\n"
+			"  - m_Motion: {fileID: 7400000, guid: hhh1, type: 2}\n    m_Position: {x: 1, y: 1}\n    m_Threshold: 0.4\n"
+			"  - m_Motion: {fileID: 7400000, guid: hhh2, type: 2}\n    m_Position: {x: -1, y: 1}\n    m_Threshold: 0.6\n"
+			"  - m_Motion: {fileID: 7400000, guid: hhh1, type: 2}\n    m_Position: {x: 1, y: -1}\n    m_Threshold: 0.8\n"
+			"  - m_Motion: {fileID: 7400000, guid: hhh2, type: 2}\n    m_Position: {x: -1, y: -1}\n    m_Threshold: 1\n" +
+			six.substr(last);
+	write_text("user://unity2d_test/Dirs.controller", six);
+	Vector<String> warnings6;
+	Node *root6 = UnitySceneConverter::convert_file("user://unity2d_test/Dirs.unity", warnings6);
+	REQUIRE(root6 != nullptr);
+	Sprite2D *sprite6 = Object::cast_to<Sprite2D>(root6->find_child("Sprite", true, false));
+	AnimationTree *tree6 = Object::cast_to<AnimationTree>(root6->find_child("AnimationTree", true, false));
+	REQUIRE(sprite6 != nullptr);
+	REQUIRE(tree6 != nullptr);
+	SceneTree::get_singleton()->get_root()->add_child(root6);
+	Animators::set_float(tree6, "x", 0.0);
+	Animators::set_float(tree6, "y", -1.0);
+	tree6->advance(0.1);
+	tree6->advance(0.1);
+	Ref<AtlasTexture> edge_first = sprite6->get_texture();
+	REQUIRE(edge_first.is_valid());
+	for (int i = 0; i < 20; i++) {
+		tree6->advance(0.05);
+		Ref<AtlasTexture> again = sprite6->get_texture();
+		REQUIRE(again.is_valid());
+		CHECK(again->get_region() == edge_first->get_region());
+	}
+	memdelete(root6);
 	memdelete(root);
 	Unity2DConverter::test_guid_paths.clear();
 	Unity2DConverter::test_textures.clear();

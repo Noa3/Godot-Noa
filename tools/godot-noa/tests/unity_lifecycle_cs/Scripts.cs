@@ -103,6 +103,14 @@ public class StubLike : MonoBehaviour
     void Start() { Log.afterSurvivor++; }
 }
 
+// Fields that an animation clip drives (curves on script fields): copied in before LateUpdate.
+public class AnimatedFieldUser : MonoBehaviour
+{
+    [SerializeField] float currentDirection;
+    int currentFrame;
+    void LateUpdate() { Log.last = $"animated {currentDirection} {currentFrame}"; }
+}
+
 public class LightFlicker : MonoBehaviour
 {
     void Start()

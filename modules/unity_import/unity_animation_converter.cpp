@@ -387,10 +387,29 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 				b.add_value_track(sprite_path, "visible", keys, true, [&](const Dictionary &k) { return Variant(value(k) != 0); });
 			} else if (attr == "m_FlipX" || attr == "m_FlipY") {
 				b.add_value_track(sprite_path, attr == "m_FlipX" ? "flip_h" : "flip_v", keys, true, [&](const Dictionary &k) { return Variant(value(k) != 0); });
+			} else if (attr == "m_SortingOrder") {
+				CanvasItem *item = Object::cast_to<CanvasItem>(p_go->get_node_or_null(NodePath(sprite_path)));
+				const bool layered = item && item->get_sorting_layer() != StringName();
+				b.add_value_track(sprite_path, layered ? "order_in_layer" : "z_index", keys, true, [&](const Dictionary &k) { return Variant((int)Math::round(value(k))); });
 			} else if (attr.begins_with("m_Color.") && attr.length() == 9) {
 				b.add_value_track(sprite_path, String("modulate:") + attr.right(1), keys, false, [&](const Dictionary &k) { return Variant(value(k)); });
 			} else {
 				b.unsupported("curve of the SpriteRenderer property " + attr);
+			}
+		} else if (class_id == 114) {
+			// A field of a script (the sprite picks come from animated fields): the track writes a value on the node, the compat layer
+			// copies it into the script's field before LateUpdate.
+			Node *target = path.is_empty() ? const_cast<Node *>(p_go) : p_go->get_node_or_null(NodePath(path));
+			if (target) {
+				PackedStringArray names = target->get_meta("unity_animated_fields", PackedStringArray());
+				if (!names.has(attr)) {
+					names.push_back(attr);
+					target->set_meta("unity_animated_fields", names);
+				}
+				if (!target->has_meta("unity_field_" + attr)) {
+					target->set_meta("unity_field_" + attr, 0.0);
+				}
+				b.add_value_track(path, "metadata/unity_field_" + attr, keys, false, [&](const Dictionary &k) { return Variant((double)value(k)); });
 			}
 		} else {
 			b.unsupported(vformat("curve of class %d (%s)", class_id, attr));

@@ -1187,6 +1187,7 @@ static void _move_world_content(CanvasLayer *p_layer, const Dictionary &p_canvas
 	if (p_canvas.get("m_Camera", Variant()).get_type() == Variant::DICTIONARY) {
 		info["camera"] = UnityYAML::to_int(Dictionary(p_canvas["m_Camera"]).get("fileID", 0));
 	}
+	info["rotation"] = p_canvas_transform.basis.get_rotation_quaternion();
 	holder->set_meta("unity_canvas_space", info);
 	// The transform the canvas has in the file (for Screen Space - Camera the one Unity computed last): kept for a World Space canvas
 	// and for a camera canvas whose own camera is one of its children (no placement from that camera is possible then).

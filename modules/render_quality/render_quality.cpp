@@ -524,10 +524,13 @@ HardwareTier::Info RenderQuality::_get_hardware_info() {
 		}
 	}
 
+#ifdef RD_ENABLED
+	// The RenderingDevice only exists in builds with the Vulkan/Metal/D3D12 renderers (not in the web export).
 	RenderingDevice *rd = rs->get_rendering_device();
 	if (rd) {
 		info.video_memory_mb = int64_t(rd->get_device_memory_size() / (1024 * 1024));
 	}
+#endif
 
 	const Dictionary memory = os->get_memory_info();
 	const int64_t physical = memory.get("physical", -1);

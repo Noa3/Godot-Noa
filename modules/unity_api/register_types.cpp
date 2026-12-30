@@ -49,13 +49,15 @@
 #include "editor/component_blocks.h"
 #include "editor/error_pause.h"
 #include "editor/extension_catalog.h"
+#include "editor/itch_export.h"
+#include "editor/itch_upload_dialog.h"
 #include "editor/layer_matrix_editor.h"
+#include "editor/light_overview_panel.h"
 #include "editor/lighting_window.h"
 #include "editor/package_lock.h"
 #include "editor/package_manager.h"
 #include "editor/package_manager_dialog.h"
 #include "editor/package_restorer.h"
-#include "editor/light_overview_panel.h"
 #include "editor/plugins/editor_plugin.h"
 #include "editor/prefab_tools.h"
 #include "editor/project_share.h"
@@ -94,6 +96,8 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 		Engine::get_singleton()->add_singleton(Engine::Singleton("AssetLabels", memnew(AssetLabels)));
 		GDREGISTER_CLASS(BuildProfilesExportPlugin);
 		GDREGISTER_ABSTRACT_CLASS(SteamExport);
+		GDREGISTER_ABSTRACT_CLASS(ItchExport);
+		GDREGISTER_CLASS(ItchUploadDialog);
 		GDREGISTER_CLASS(BuildProfilesDialog);
 		GDREGISTER_CLASS(LayerMatrixDialog);
 		AnimatorParametersPlugin::register_classes();

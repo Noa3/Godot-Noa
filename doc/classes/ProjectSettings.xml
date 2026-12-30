@@ -701,6 +701,9 @@
 		<member name="debug/gdscript/warnings/rpc_not_on_node" type="int" setter="" getter="" default="2">
 			When set to [b]Warn[/b] or [b]Error[/b], produces a warning or an error respectively when adding the [code]@rpc[/code] annotation to a function belonging to a class that does not inherit from [Node].
 		</member>
+		<member name="debug/gdscript/warnings/shadowed_fork_class" type="int" setter="" getter="" default="1">
+			When set to [b]Warn[/b] or [b]Error[/b], produces a warning or an error respectively when a [code]class_name[/code], an inner class, a constant or other member of a script, or an autoload singleton has the same name as a class that only GodotN has (a class that is not in upstream Godot, for example [code]Timeline[/code] or [code]InputManager[/code]). The project's own class or autoload wins: in scripts the name means the project's declaration. Scene files and [method ClassDB.instantiate] still create the engine class. A class with the name of an upstream Godot class is still an error.
+		</member>
 		<member name="debug/gdscript/warnings/shadowed_global_identifier" type="int" setter="" getter="" default="1">
 			When set to [b]Warn[/b] or [b]Error[/b], produces a warning or an error respectively when defining a local or member variable, signal, or enum that would have the same name as a built-in function or global class name, thus shadowing it.
 		</member>

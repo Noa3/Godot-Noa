@@ -87,7 +87,9 @@ bool EditorAutoloadSettings::_autoload_name_is_valid(const String &p_name, Strin
 		return false;
 	}
 
-	if (ClassDB::class_exists(p_name)) {
+	// Godot-Noa: a class that only GodotN has (not in upstream Godot) may share its name with an autoload; the autoload
+	// wins in scripts. The dialog shows a warning for it, see _validate_autoload_name().
+	if (ClassDB::class_exists(p_name) && !ClassDB::is_class_fork_added(p_name)) {
 		if (r_error) {
 			*r_error = TTR("Must not collide with an existing engine class name.");
 		}
@@ -141,6 +143,8 @@ void EditorAutoloadSettings::_validate_autoload_name() {
 	bool is_valid = _autoload_name_is_valid(name_edit->get_text(), &error);
 	if (!is_valid) {
 		name_validator->set_message(0, error, EditorValidationPanel::MSG_ERROR);
+	} else if (ClassDB::class_exists(name_edit->get_text()) && ClassDB::is_class_fork_added(name_edit->get_text())) {
+		name_validator->set_message(0, TTR("Same name as a GodotN class: scripts will use this autoload, not the engine class."), EditorValidationPanel::MSG_WARNING);
 	}
 }
 

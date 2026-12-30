@@ -24,8 +24,57 @@ public partial class Main : Node3D
 
     public override void _Ready()
     {
+        // LIFECYCLE_MISSING_WRAPPER=<native class>[,<native class>]: the managed side does not know these classes, like a GodotSharp that does
+        // not match the engine binary. "InputManager": the wrapper of the engine singleton cannot be created, and its binding has no owner
+        // when C# is finalized. "Timer": a native Timer node whose wrapper cannot be created is freed long before shutdown (its entry must go).
+        var missing = System.Environment.GetEnvironmentVariable("LIFECYCLE_MISSING_WRAPPER");
+        if (!string.IsNullOrEmpty(missing))
+        {
+            var ctors = typeof(GodotObject).Assembly.GetType("Godot.Constructors");
+            var map = (System.Collections.Generic.Dictionary<string, Func<IntPtr, GodotObject>>)ctors.GetField("BuiltInMethodConstructors",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public).GetValue(null);
+            foreach (var cls in missing.Split(','))
+                GD.Print("missing wrapper: removed " + cls + " from the constructor table: " + map.Remove(cls));
+            if (missing.Contains("InputManager"))
+            {
+                try { Engine.GetSingleton("InputManager"); } catch (Exception e) { GD.Print("missing wrapper: " + e.GetType().Name + ": " + e.Message); }
+            }
+            if (missing.Contains("Timer"))
+            {
+                var holder = new Node { Name = "FreedEarly" };
+                var timer = new Godot.Timer { Name = "T" };
+                holder.AddChild(timer); timer.Owner = holder;
+                var packed = new PackedScene();
+                packed.Pack(holder);
+                holder.Free();
+                var inst = packed.Instantiate();
+                AddChild(inst);
+                try { GD.Print("missing wrapper: Timer wrapper " + (inst.GetNodeOrNull("T") == null ? "not created" : "created")); }
+                catch (Exception e) { GD.Print("missing wrapper: " + e.GetType().Name + ": " + e.Message); }
+                inst.QueueFree();
+            }
+        }
         UnityEngine.UnityRuntime.EnsureStarted(GetTree());
         UnityEngine.UnityScripts.Hook(GetTree());
+    }
+
+    // LIFECYCLE_QUIT: tree (default) = SceneTree.Quit, app = UnityEngine.Application.Quit, close = the window's close request
+    // (the notification and the signal Window sends for the window manager's close button; quits through auto_accept_quit).
+    bool finished;
+    void Finish()
+    {
+        if (finished) return;
+        finished = true;
+        GD.Print("DONE");
+        switch (System.Environment.GetEnvironmentVariable("LIFECYCLE_QUIT"))
+        {
+            case "app": UnityEngine.Application.Quit(); break;
+            case "close":
+                GetTree().Root.PropagateNotification((int)NotificationWMCloseRequest);
+                GetTree().Root.EmitSignal(Window.SignalName.CloseRequested);
+                break;
+            default: GetTree().Quit(); break;
+        }
     }
 
     Node3D arena;
@@ -414,8 +463,7 @@ public partial class Main : Node3D
         Check("components: typed GameObject constructor and AddComponent(Type)", Log.componentOk);
         Check("queries: 2D/3D rays and overlaps ran", Log.queriesRan);
         Check("sliced sprite: SpriteRenderer reads and sets the texture and size", Log.patchOk);
-        GD.Print("DONE");
-        GetTree().Quit();
+        Finish();
     }
 
     void Begin()

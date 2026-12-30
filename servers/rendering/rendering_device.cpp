@@ -8729,6 +8729,10 @@ RenderingDeviceEnums::DeviceType RenderingDevice::get_device_type() const {
 	return RenderingDeviceEnums::DeviceType(device.type);
 }
 
+uint64_t RenderingDevice::get_device_memory_size() const {
+	return device.memory_size;
+}
+
 String RenderingDevice::get_device_api_name() const {
 	return driver->get_api_name();
 }

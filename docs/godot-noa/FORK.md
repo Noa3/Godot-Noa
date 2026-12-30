@@ -1,44 +1,42 @@
-# GodotN: Fork-Workflow
+# GodotN: fork workflow
 
-GodotN basiert auf [godotengine/godot](https://github.com/godotengine/godot) und übernimmt dessen Fixes laufend.
-Eigene Änderungen und Community-Fixes liegen als separate Branches/Commits oben drauf.
+GodotN is based on [godotengine/godot](https://github.com/godotengine/godot) and keeps taking its fixes. Own changes and community fixes sit on top as separate branches/commits.
 
 ## Branches
 
-| Branch | Zweck |
+| Branch | Purpose |
 |---|---|
-| `master` | GodotN-Hauptlinie: Upstream-`master` plus integrierte Noa-Änderungen |
-| `claude/...`, `feature/...` | Einzelne Änderungen (Community-Fix, Feature), werden per Pull Request in `master` gemerged |
+| `master` | GodotN main line: upstream `master` plus integrated GodotN changes |
+| `claude/...`, `feature/...` | Individual changes (community fix, feature), merged into `master` through pull requests |
 
-Upstream wird nie direkt verändert; `master` bekommt Upstream-Änderungen nur per Merge (keine Rebases, damit die Historie stabil bleibt).
+Upstream is never changed directly; `master` receives upstream changes only by merge (no rebases, so the history stays stable).
 
-## Upstream-Updates übernehmen
+## Taking over upstream updates
 
 ```bash
-tools/godot-noa/sync_upstream.sh          # fetch + merge von upstream/master
-# Konflikte lösen, lokal bauen und testen, dann:
+tools/godot-noa/sync_upstream.sh          # fetch + merge of upstream/master
+# resolve conflicts, build and test locally, then:
 git push origin master
 ```
 
-Tipp: Eigene Änderungen möglichst in neuen Dateien/Ordnern halten (z. B. `modules/`, `docs/godot-noa/`), das verringert Merge-Konflikte.
+Tip: keep own changes in new files/folders where possible (e.g. `modules/`, `docs/godot-noa/`); this reduces merge conflicts.
 
-## Community-Fixes (auch KI-geschrieben oder abgelehnte)
+## Community fixes (also AI-written or rejected ones)
 
-Einen Upstream-PR als Branch holen und integrieren:
+Fetch an upstream PR as a branch and integrate it:
 
 ```bash
-git fetch upstream pull/<NUMMER>/head:community/<NUMMER>
-git merge community/<NUMMER>      # oder: git cherry-pick <commit>
+git fetch upstream pull/<NUMBER>/head:community/<NUMBER>
+git merge community/<NUMBER>      # or: git cherry-pick <commit>
 ```
 
-Jeder übernommene Fix kommt mit Hinweis auf den Original-PR in die Commit-Nachricht.
+Every adopted fix goes in with a reference to the original PR in the commit message.
 
 ## Releases
 
-Namensschema: `GodotN_<Godot-Version>-<Zähler>`, z. B. `GodotN_4.9-1`, danach `GodotN_4.9-2` usw.
-Bei einer neuen Godot-Version beginnt der Zähler wieder bei 1 (z. B. `GodotN_4.10-1`).
+Naming scheme: `GodotN_<Godot version>-<counter>`, e.g. `GodotN_4.9-1`, then `GodotN_4.9-2` and so on. With a new Godot version the counter starts again at 1 (e.g. `GodotN_4.10-1`).
 
-ARM64 (Linux, Android, Windows): was baut und was getestet ist, steht in `docs/godot-noa/ARM.md`.
+ARM64 (Linux, Android, Windows): what builds and what is tested is in `docs/godot-noa/ARM.md`.
 
 ```bash
 git tag -a GodotN_4.9-1 -m "GodotN 4.9-1"
@@ -62,9 +60,7 @@ hash of the shader source) and a damaged file is recompiled, so a stale folder i
 
 ## Tests / CI
 
-Die von Godot geerbten GitHub-Actions-Workflows laufen **nicht** mehr automatisch bei `push`, `pull_request` oder `merge_group`
-(`.github/workflows/runner.yml` reagiert nur noch auf `workflow_dispatch`, also manuellen Start).
-Gebaut und getestet wird lokal auf dem PC, z. B.:
+The GitHub Actions workflows inherited from Godot no longer run automatically on `push`, `pull_request` or `merge_group` (`.github/workflows/runner.yml` reacts only to `workflow_dispatch`, i.e. a manual start). Building and testing happen locally on a PC, e.g.:
 
 ```bash
 scons platform=linuxbsd tests=yes target=editor dev_build=yes

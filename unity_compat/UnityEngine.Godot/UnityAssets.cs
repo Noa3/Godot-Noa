@@ -549,6 +549,7 @@ namespace UnityEngine.SceneManagement
             op.isDone = false;
             var node = hit;
             node.TreeExited += () => op.Complete();
+            UnityRuntime.RescuePersistent(node);
             node.QueueFree();
             return op;
         }
@@ -594,8 +595,9 @@ namespace UnityEngine.SceneManagement
                 if (old != null) sceneUnloaded?.Invoke(Describe(old));
                 Time.timeScale = 1f;
                 Time.InternalLevelLoaded();
+                UnityRuntime.RescuePersistent(tree.CurrentScene);
                 foreach (var r in UnityRuntime.AdditiveRoots.ToArray())
-                    if (Godot.GodotObject.IsInstanceValid(r)) { sceneUnloaded?.Invoke(DescribeRoot(r)); r.QueueFree(); }
+                    if (Godot.GodotObject.IsInstanceValid(r)) { sceneUnloaded?.Invoke(DescribeRoot(r)); UnityRuntime.RescuePersistent(r); r.QueueFree(); }
                 UnityRuntime.AdditiveRoots.Clear();
                 tree.CallDeferred(Godot.SceneTree.MethodName.ChangeSceneToFile, path);
             }

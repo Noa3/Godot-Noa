@@ -117,8 +117,10 @@ namespace UnityEngine.UIElements
         public VisualTreeAsset uxml
         {
             get { var r = node.VisualTreeAsset; return r == null ? null : new VisualTreeAsset(r); }
-            set { node.VisualTreeAsset = value?.resource; var st = Reload; st.version++; RaiseReload(st); }
+            set { node.VisualTreeAsset = value?.resource; }
         }
+        // Unity's UIDocument names the same property visualTreeAsset; scripts written for either find it.
+        public VisualTreeAsset visualTreeAsset { get => uxml; set => uxml = value; }
         public PanelSettings panelSettings
         {
             get { var r = node.PanelSettings; return r == null ? null : new PanelSettings(r); }
@@ -163,6 +165,8 @@ namespace UnityEngine.UIElements
                 st.hooked = true;
                 // A panel that is shown again runs the callbacks again with the same version.
                 node.VisibilityChanged += () => { if (node.Visible) RaiseReload(st); };
+                // Every rebuild of the tree (a new asset, new panel settings) is a reload with a higher version.
+                node.Connect("rebuilt", Godot.Callable.From(() => { st.version++; RaiseReload(st); }));
             }
             if (node.GetRootVisualElement() != null) call(this, visualTree, st.version);
         }

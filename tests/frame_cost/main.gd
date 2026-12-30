@@ -5,6 +5,8 @@ extends Node3D
 #   --upscale=none|fsr2|fsr3|bilinear  --scale=0.67  --frames=600  --warmup=180
 #   --turn=1.5 (degrees per frame)  --walk=0.08 (metres per frame)  --objects=1500
 #   --off=ssao,ssil,ssr,sdfgi,fog,glow,shadows,sky,taa  (switch effects off for ablation)
+#   --level=auto|low|medium|high|ultra  (apply a RenderQuality level before measuring; "auto" uses
+#     RenderQuality.get_recommended_level(); --off then only matters for effects the level allows)
 #   --shot=path.png (save the last frame)
 # Print the per pass table with the engine flag --gpu-profile; tools/godot-noa/bench/frame_cost/run.py does both.
 # Motion is counted in frames, not time, so every run sees the same camera path.
@@ -12,7 +14,7 @@ extends Node3D
 var cfg := {
 	"scene": "outdoor", "motion": "stand", "upscale": "none", "scale": "0.67",
 	"frames": "600", "warmup": "180", "turn": "1.5", "walk": "0.08", "objects": "1500",
-	"off": "", "shot": "", "seed": "7",
+	"off": "", "shot": "", "seed": "7", "level": "",
 }
 var off: PackedStringArray
 var cam: Camera3D
@@ -52,9 +54,29 @@ func _ready() -> void:
 	if scene == "indoor" or scene == "mixed":
 		_build_indoor(rng)
 	_setup_viewport()
+	_apply_level()
 	vp = get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp, true)
 	last_ticks = Time.get_ticks_usec()
+
+
+func _apply_level() -> void:
+	var name: String = cfg["level"]
+	if name == "":
+		return
+	if not ClassDB.class_exists("RenderQuality"):
+		push_error("this build has no RenderQuality module")
+		return
+	var rq = Engine.get_singleton("RenderQuality")
+	var level := 0
+	match name:
+		"auto": level = rq.get_recommended_level()
+		"low": level = 1
+		"medium": level = 2
+		"high": level = 3
+		"ultra": level = 4
+	rq.set_level(level)
+	print("FRAMECOST level ", rq.get_level_name(level), " ", rq.get_hardware_summary())
 
 
 func _build_environment() -> void:

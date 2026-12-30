@@ -101,7 +101,44 @@ namespace UnityEngine
                 if (includeInactive || go.activeSelf) list.AddRange(go.GetComponents<T>());
             return list.ToArray();
         }
-        public Component GetComponentInChildren(Type type) => GetComponentOfType(type) as Component ?? transform.Children().Select(c => c.gameObject.GetComponentInChildren(type)).FirstOrDefault(c => c != null);
+        // Non-generic overloads (the type is only known at run time, interfaces included).
+        public Component GetComponentInChildren(Type type, bool includeInactive = false)
+        {
+            if (!includeInactive && !activeInHierarchy) return null;
+            return GetComponentOfType(type) as Component ?? transform.Children().Select(c => c.gameObject.GetComponentInChildren(type, includeInactive)).FirstOrDefault(c => c != null);
+        }
+        public Component[] GetComponentsInChildren(Type type, bool includeInactive = false)
+        {
+            var list = new List<Component>();
+            void Walk(GameObject g)
+            {
+                if (!includeInactive && !g.activeSelf) return;
+                foreach (var c in g.AllComponents()) if (type.IsInstanceOfType(c)) list.Add(c);
+                foreach (var child in g.transform.Children()) Walk(child.gameObject);
+            }
+            Walk(this);
+            return list.ToArray();
+        }
+        public Component GetComponentInParent(Type type, bool includeInactive = false)
+        {
+            for (var g = this; g != null; g = g.transform.parent?.gameObject)
+            {
+                if (!includeInactive && !g.activeSelf) continue;
+                var c = g.GetComponentOfType(type) as Component;
+                if (c != null) return c;
+            }
+            return null;
+        }
+        public Component[] GetComponentsInParent(Type type, bool includeInactive = false)
+        {
+            var list = new List<Component>();
+            for (var g = this; g != null; g = g.transform.parent?.gameObject)
+            {
+                if (!includeInactive && !g.activeSelf) continue;
+                foreach (var c in g.AllComponents()) if (type.IsInstanceOfType(c)) list.Add(c);
+            }
+            return list.ToArray();
+        }
         public Component GetComponent(Type type) => GetComponentOfType(type) as Component;
         public T GetComponentInChildren<T>(bool includeInactive) where T : class
         {
@@ -156,6 +193,10 @@ namespace UnityEngine
         public T[] GetComponentsInChildren<T>(bool includeInactive = false) where T : class => gameObject.GetComponentsInChildren<T>(includeInactive);
         public T[] GetComponentsInParent<T>(bool includeInactive = false) where T : class => gameObject.GetComponentsInParent<T>(includeInactive);
         public Component GetComponent(Type type) => gameObject.GetComponent(type);
+        public Component GetComponentInChildren(Type type, bool includeInactive = false) => gameObject.GetComponentInChildren(type, includeInactive);
+        public Component[] GetComponentsInChildren(Type type, bool includeInactive = false) => gameObject.GetComponentsInChildren(type, includeInactive);
+        public Component GetComponentInParent(Type type, bool includeInactive = false) => gameObject.GetComponentInParent(type, includeInactive);
+        public Component[] GetComponentsInParent(Type type, bool includeInactive = false) => gameObject.GetComponentsInParent(type, includeInactive);
         public T GetComponentInChildren<T>(bool includeInactive) where T : class => gameObject.GetComponentInChildren<T>(includeInactive);
         public void SendMessage(string methodName) => gameObject.SendMessage(methodName);
         public void SendMessage(string methodName, object value) => gameObject.SendMessage(methodName, value);

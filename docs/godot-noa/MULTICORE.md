@@ -1,6 +1,6 @@
 # Using many CPU cores
 
-Status of the work on making Godot-Noa use more cores at runtime (the editor side is handled in the
+Status of the work on making GodotN use more cores at runtime (the editor side is handled in the
 "background work in the editor" work). PCs get more and more cores, so the question is what still runs on
 one core, and what does not get faster when threads are added.
 
@@ -38,6 +38,15 @@ Tests: `--test --test-case="*WorkerThreadPool*"`. Run the thread sanitizer with
   whatever it does. On 32 cores this grows with the thread count (to be measured on the 32 core PC).
 * Sub-thread process groups scale well (3.6x with 4 threads on 200 script nodes per group) and
   animation 2.4x (the rest is serial frame work), but only when the developer sets `Sub Thread`.
+
+* **`ObjectDB::get_instance` took one global lock.** Every call through a `Callable` (a group element, a task,
+  a signal, a script calling a node) looks the object up by its ID, and all threads took the same spin lock.
+  A bench of 64 IDs, repeated lookups (`--test --test-case="*ObjectDB lookups*" --no-skip`, cloud, debug build):
+  24 ns per lookup on 1 thread, 189 ns on 2, 627 ns on 4, 1770 ns on 8. This is why a group of tiny script
+  elements was slowest with many threads on the 32 thread PC. Lookups now read the slot without the lock
+  (slots in fixed chunks that never move, validator read before and after the object). Same bench: 45 ns on 1, 2
+  and 4 threads. In an optimized build of the same two algorithms: 10 ns / 254 ns (1 / 4 threads) before,
+  2 ns / 4 ns after. Adding and removing objects still takes the lock.
 
 See the pull requests for the step by step changes and the measured tables.
 

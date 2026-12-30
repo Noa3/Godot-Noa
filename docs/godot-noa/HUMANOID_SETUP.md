@@ -1,25 +1,25 @@
-# Humanoid-Figur mit einem Klick einrichten (Modul `humanoid_setup`)
+# Setting up a humanoid figure with one click (module `humanoid_setup`)
 
-Ziel: Eine Menschenfigur so einrichten wie bei Unitys *Rig → Animation Type: Humanoid*. Danach lassen sich Animationen anderer Menschenfiguren auf sie übertragen.
+Goal: set up a human figure the way Unity's *Rig → Animation Type: Humanoid* does. Afterwards, animations of other human figures can be retargeted onto it.
 
-Godot kann das schon (`BoneMap` mit `SkeletonProfileHumanoid`, Umbenennen und Rest-Pose-Korrektur beim Import). Der Weg dorthin war aber lang: BoneMap anlegen, Profil wählen, Auto-Mapping starten. Das Modul verkürzt ihn auf einen Knopf. Es ist nur im Editor vorhanden (Exporte enthalten nichts davon).
+Godot can already do this (`BoneMap` with `SkeletonProfileHumanoid`, renaming and rest-pose correction at import). But the way there was long: create a BoneMap, choose a profile, start auto-mapping. The module shortens it to one button. It exists only in the editor (exports contain none of it).
 
-## Benutzen
+## Using it
 
-1. Das 3D-Modell (glTF, FBX) doppelklicken, **Advanced Import Settings** öffnet sich.
-2. Im Baum links das `Skeleton3D` wählen.
-3. Oben im Inspector steht **Set Up Humanoid**. Ein Klick legt die BoneMap mit dem Humanoid-Profil an und rät die Knochen anhand ihrer Namen.
-4. Darunter steht, wie viele der Profil-Knochen gefunden wurden und welche fehlen. Fehlende Knochen im Bone Map darunter von Hand zuordnen.
-5. **Reimport**. Die Knochen heißen danach wie im Profil (`Hips`, `LeftUpperArm`, ...), Animationen anderer Humanoid-Modelle passen darauf.
+1. Double-click the 3D model (glTF, FBX); **Advanced Import Settings** opens.
+2. Select the `Skeleton3D` in the tree on the left.
+3. At the top of the inspector is **Set Up Humanoid**. One click creates the BoneMap with the humanoid profile and guesses the bones from their names.
+4. Below it, it says how many of the profile's bones were found and which are missing. Assign missing bones in the Bone Map below by hand.
+5. **Reimport**. The bones are then named as in the profile (`Hips`, `LeftUpperArm`, ...); animations of other humanoid models fit onto it.
 
-Der Knopf erscheint nur auf der Skeleton-Seite der Import-Einstellungen. Eine bereits angelegte Bone Map wird durch eine neue ersetzt, der Revert-Pfeil am Property bringt den alten Stand zurück.
+The button appears only on the skeleton page of the import settings. An existing Bone Map is replaced by a new one; the revert arrow on the property brings the old state back.
 
-## Grenzen
+## Limits
 
-- Das Raten benutzt die Namensliste des vorhandenen Auto-Mappings (`hip`, `pelvis`, `spine`, `upperarm` ...). Ungewöhnliche Namen müssen von Hand zugeordnet werden.
-- Nur der Import-Dialog. Ein schon importiertes Modell richtet man dort neu ein.
-- Weitere Schritte wie Unitys Avatar-Maske sind nicht gebaut.
+- The guessing uses the name list of the existing auto-mapping (`hip`, `pelvis`, `spine`, `upperarm` ...). Unusual names must be assigned by hand.
+- Import dialog only. An already imported model is set up again there.
+- Further steps such as Unity's avatar mask are not built.
 
-## Dateien
+## Files
 
-`modules/humanoid_setup/editor/humanoid_setup_editor.{h,cpp}`. Dazu in `editor/scene/3d/bone_map_editor_plugin.{h,cpp}` eine kleine Funktion `BoneMapper::run_auto_mapping`, die das vorhandene Auto-Mapping ohne den Mapper-Dialog startet.
+`modules/humanoid_setup/editor/humanoid_setup_editor.{h,cpp}`. In addition, a small function `BoneMapper::run_auto_mapping` in `editor/scene/3d/bone_map_editor_plugin.{h,cpp}` that starts the existing auto-mapping without the mapper dialog.

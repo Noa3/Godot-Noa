@@ -40,9 +40,16 @@
 #include "scene/main/window.h"
 #include "scene/resources/3d/world_3d.h"
 #include "scene/resources/environment.h"
+#include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 
 RenderQuality *RenderQuality::singleton = nullptr;
+
+// HardwareTier returns the numbers of the levels without knowing this class.
+static_assert(int(HardwareTier::LEVEL_LOW) == int(RenderQuality::LEVEL_LOW));
+static_assert(int(HardwareTier::LEVEL_MEDIUM) == int(RenderQuality::LEVEL_MEDIUM));
+static_assert(int(HardwareTier::LEVEL_HIGH) == int(RenderQuality::LEVEL_HIGH));
+static_assert(int(HardwareTier::LEVEL_ULTRA) == int(RenderQuality::LEVEL_ULTRA));
 
 // The environments are checked again this often (in frames), so that scenes that load later
 // or swap their Environment still follow the current level.
@@ -479,12 +486,106 @@ void RenderQuality::sync_environments() {
 	_sync_environments(_get_preset(level));
 }
 
+HardwareTier::Info RenderQuality::_get_hardware_info() {
+	HardwareTier::Info info;
+	RenderingServer *rs = RenderingServer::get_singleton();
+	OS *os = OS::get_singleton();
+
+	const String method = rs->get_current_rendering_method();
+	if (method == "mobile") {
+		info.method = HardwareTier::METHOD_MOBILE;
+	} else if (method == "gl_compatibility") {
+		info.method = HardwareTier::METHOD_COMPATIBILITY;
+	}
+
+	switch (rs->get_video_adapter_type()) {
+		case RenderingDeviceEnums::DEVICE_TYPE_INTEGRATED_GPU:
+			info.device = HardwareTier::DEVICE_INTEGRATED;
+			break;
+		case RenderingDeviceEnums::DEVICE_TYPE_DISCRETE_GPU:
+			info.device = HardwareTier::DEVICE_DISCRETE;
+			break;
+		case RenderingDeviceEnums::DEVICE_TYPE_VIRTUAL_GPU:
+		case RenderingDeviceEnums::DEVICE_TYPE_CPU:
+			info.device = HardwareTier::DEVICE_SOFTWARE;
+			break;
+		default:
+			break;
+	}
+
+	// The Compatibility renderer does not report a device type. The names of software rasterizers and of Intel's
+	// integrated graphics are well known, so they are told apart by name.
+	const String adapter = rs->get_video_adapter_name().to_lower();
+	if (info.device == HardwareTier::DEVICE_UNKNOWN) {
+		if (adapter.contains("llvmpipe") || adapter.contains("softpipe") || adapter.contains("swiftshader") || adapter.contains("software")) {
+			info.device = HardwareTier::DEVICE_SOFTWARE;
+		} else if (adapter.contains("intel") && !adapter.contains("arc")) {
+			info.device = HardwareTier::DEVICE_INTEGRATED;
+		}
+	}
+
+#ifdef RD_ENABLED
+	// The RenderingDevice only exists in builds with the Vulkan/Metal/D3D12 renderers (not in the web export).
+	RenderingDevice *rd = rs->get_rendering_device();
+	if (rd) {
+		info.video_memory_mb = int64_t(rd->get_device_memory_size() / (1024 * 1024));
+	}
+#endif
+
+	const Dictionary memory = os->get_memory_info();
+	const int64_t physical = memory.get("physical", -1);
+	if (physical > 0) {
+		info.ram_mb = physical / (1024 * 1024);
+	}
+	info.cores = os->get_processor_count();
+	info.mobile_os = os->has_feature("mobile");
+	info.web = os->has_feature("web");
+	return info;
+}
+
+RenderQuality::Level RenderQuality::get_recommended_level() const {
+	if (!RenderingServer::get_singleton()) {
+		return LEVEL_MEDIUM;
+	}
+	return Level(HardwareTier::recommend(_get_hardware_info()));
+}
+
+Dictionary RenderQuality::get_hardware_summary() const {
+	Dictionary d;
+	if (!RenderingServer::get_singleton()) {
+		return d;
+	}
+	const HardwareTier::Info info = _get_hardware_info();
+	String reason;
+	const int level = HardwareTier::recommend(info, &reason);
+	static const char *const methods[] = { "forward_plus", "mobile", "gl_compatibility" };
+	static const char *const devices[] = { "unknown", "integrated", "discrete", "software" };
+	d["adapter_name"] = RenderingServer::get_singleton()->get_video_adapter_name();
+	d["rendering_method"] = methods[info.method];
+	d["device_type"] = devices[info.device];
+	d["video_memory_mb"] = info.video_memory_mb;
+	d["ram_mb"] = info.ram_mb;
+	d["cores"] = info.cores;
+	d["recommended_level"] = level;
+	d["reason"] = reason;
+	return d;
+}
+
 void RenderQuality::_start() {
 	started = true;
 	if (!_can_apply()) {
 		return;
 	}
 	gi_budget_ms = GLOBAL_GET("rendering/global_illumination/bblight/time_budget_ms");
+	if (GLOBAL_GET("rendering/quality/auto_level")) {
+		// The developer asked for the level to follow the hardware. A script that calls set_level() before the first
+		// frame wins, because that sets `started`.
+		String reason;
+		const Level recommended = Level(HardwareTier::recommend(_get_hardware_info(), &reason));
+		print_verbose(vformat("RenderQuality: automatic level %s (%s).", get_level_name(recommended), reason));
+		set_level(recommended);
+		return;
+	}
 	const int project_level = GLOBAL_GET("rendering/quality/level");
 	set_level(Level(CLAMP(project_level, 0, LEVEL_MAX - 1)));
 }
@@ -560,6 +661,8 @@ void RenderQuality::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_level"), &RenderQuality::get_level);
 	ClassDB::bind_method(D_METHOD("get_level_name", "level"), &RenderQuality::get_level_name);
 	ClassDB::bind_method(D_METHOD("sync_environments"), &RenderQuality::sync_environments);
+	ClassDB::bind_method(D_METHOD("get_recommended_level"), &RenderQuality::get_recommended_level);
+	ClassDB::bind_method(D_METHOD("get_hardware_summary"), &RenderQuality::get_hardware_summary);
 	ClassDB::bind_method(D_METHOD("set_gi_budget_ms", "budget_ms"), &RenderQuality::set_gi_budget_ms);
 	ClassDB::bind_method(D_METHOD("get_gi_budget_ms"), &RenderQuality::get_gi_budget_ms);
 	ClassDB::bind_method(D_METHOD("get_gi_tier"), &RenderQuality::get_gi_tier);
@@ -583,6 +686,7 @@ RenderQuality::RenderQuality() {
 
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/bblight/time_budget_ms", PROPERTY_HINT_RANGE, "0,100,0.1,or_greater,suffix:ms"), 0.0);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/quality/gi_ladder_from_level", PROPERTY_HINT_ENUM, "Off (as before),Low,Medium,High,Ultra"), 0);
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/quality/auto_level"), false);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "rendering/quality/level", PROPERTY_HINT_ENUM, "Custom (Project Settings),Low,Medium,High,Ultra"), LEVEL_CUSTOM);
 }
 

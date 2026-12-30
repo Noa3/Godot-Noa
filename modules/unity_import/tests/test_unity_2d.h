@@ -230,6 +230,55 @@ TEST_CASE("[SceneTree][Unity2D] Joints become pin, spring and groove joints") {
 	Unity2DConverter::test_textures.clear();
 }
 
+TEST_CASE("[SceneTree][Unity2D] Negative sorting layer ids match the TagManager's unsigned ones, a Sorting Group sets layer and order of its sprites") {
+	prepare_sprite_sheet();
+	Unity2DConverter::test_sorting_layers[2639279857LL] = "Foreground"; // -1655687439 as unsigned 32 bit.
+	write_text("user://unity2d_test/Sorting.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Roof", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_SortingLayerID: -1655687439\n  m_SortingOrder: -1\n" +
+					go_doc(20, "Actor", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 31}\n  - {fileID: 41}") +
+					"--- !u!210 &22\nSortingGroup:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_SortingLayerID: -1655687439\n  m_SortingOrder: 2\n" +
+					go_doc(30, "Body", "  - component: {fileID: 31}\n  - component: {fileID: 32}\n") +
+					transform_doc(31, 30, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 21, "[]") +
+					"--- !u!212 &32\nSpriteRenderer:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_SortingLayerID: 5\n  m_SortingOrder: 9\n" +
+					go_doc(40, "Shadow", "  - component: {fileID: 41}\n  - component: {fileID: 42}\n") +
+					transform_doc(41, 40, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 21, "[]") +
+					"--- !u!212 &42\nSpriteRenderer:\n  m_GameObject: {fileID: 40}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_SortingLayerID: 5\n  m_SortingOrder: 3\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Sorting.unity", warnings);
+	REQUIRE(root != nullptr);
+	Node *roof = root->find_child("Roof", true, false);
+	REQUIRE(roof != nullptr);
+	Node *roof_sprite = roof->find_child("Sprite", false, false);
+	REQUIRE(roof_sprite != nullptr);
+	CHECK(String(roof_sprite->get("sorting_layer")) == "Foreground");
+	CHECK(int(roof_sprite->get("order_in_layer")) == -1);
+	Node *body = root->find_child("Body", true, false);
+	REQUIRE(body != nullptr);
+	Node *body_sprite = body->find_child("Sprite", false, false);
+	REQUIRE(body_sprite != nullptr);
+	// The group is one unit: its node carries layer and order, the member sorts inside it by its own order (relative Z).
+	Node *actor = root->find_child("Actor", true, false);
+	REQUIRE(actor != nullptr);
+	CHECK(String(actor->get("sorting_layer")) == "Foreground");
+	CHECK(int(actor->get("order_in_layer")) == 2);
+	CHECK(String(body_sprite->get("sorting_layer")) == "");
+	// Members sort by layer then order: the shadow (order 3) is rank 0, the body (order 9) rank 1.
+	CHECK(int(body_sprite->get("z_index")) == 1);
+	Node *shadow = root->find_child("Shadow", true, false);
+	REQUIRE(shadow != nullptr);
+	Node *shadow_sprite = shadow->find_child("Sprite", false, false);
+	REQUIRE(shadow_sprite != nullptr);
+	CHECK(int(shadow_sprite->get("z_index")) == 0);
+	CHECK(bool(body_sprite->get("z_as_relative")));
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+	Unity2DConverter::test_sorting_layers.clear();
+}
+
 TEST_CASE("[SceneTree][Unity2D] Tilemap becomes a TileMapLayer") {
 	if (!ClassDB::can_instantiate("TileMapLayer")) {
 		return;

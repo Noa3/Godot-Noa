@@ -1,31 +1,31 @@
-# Triplanar-Normal-Maps
+# Triplanar normal maps
 
-Teil der Prüfung von Materialien, Schatten und Reflexionen (Rangliste: `MATERIAL_CHECKS.md`, Punkt 4).
+Part of the review of materials, shadows and reflections (ranking: `MATERIAL_CHECKS.md`, item 4).
 
-Projekteinstellung `rendering/textures/triplanar/whiteout_normal_blend`. Standard **aus**, in neuen Projekten **an**. Wirkt auf `StandardMaterial3D`/`ORMMaterial3D` mit `uv1_triplanar` und Normal-Map, nicht auf eigene Shader.
+Project setting `rendering/textures/triplanar/whiteout_normal_blend`. Default **off**, in new projects **on**. Acts on `StandardMaterial3D`/`ORMMaterial3D` with `uv1_triplanar` and a normal map, not on custom shaders.
 
-## Befund
+## Finding
 
-`BaseMaterial3D` setzt für Triplanar im Vertex-Shader pro Eckpunkt einen Tangentenrahmen passend zur **dominanten Achse** der Normalen. Im Fragment-Shader werden dann die drei Projektionen der Normal-Map **im Tangentenraum dieses einen Rahmens** gemittelt (`triplanar_texture(texture_normal, ...)`). Das stimmt nur für die dominante Projektion. Die beiden anderen Projektionen liegen im falschen Rahmen, und wo benachbarte Eckpunkte verschiedene dominante Achsen haben, wird der Rahmen über das Dreieck interpoliert und wechselt blockweise. Sichtbar sind Blöcke und Kanten auf Kugeln, Hängen, Gelände und CSG (siehe Bild).
+For triplanar, `BaseMaterial3D` sets a tangent frame per vertex in the vertex shader that matches the **dominant axis** of the normal. In the fragment shader the three projections of the normal map are then averaged **in the tangent space of that one frame** (`triplanar_texture(texture_normal, ...)`). This is correct only for the dominant projection. The other two projections lie in the wrong frame, and where neighbouring vertices have different dominant axes the frame is interpolated across the triangle and changes blockwise. Blocks and edges are visible on spheres, slopes, terrain and CSG.
 
-## Korrektur
+## Fix
 
-Mit der Einstellung an werden die drei Projektionen nach dem Whiteout-Verfahren gemischt (Ben Golus, "Normal Mapping for a Triplanar Shader"): jede Projektion wird mit der Oberflächennormalen gekippt, in Welt- oder Objektraum zurückgedreht und nach den Triplanar-Gewichten gemittelt. Das Ergebnis geht an den Renderer als Normal-Map in einem Rahmen, der im Fragment-Shader aus der Normalen gebaut wird, das Ergebnis hängt nicht vom Rahmen ab. Kosten: ein paar Dutzend Rechenbefehle je Pixel, nur bei Triplanar-Materialien mit Normal-Map.
+With the setting on, the three projections are blended with the whiteout method (Ben Golus, "Normal Mapping for a Triplanar Shader"): each projection is tilted with the surface normal, rotated back into world or object space and averaged by the triplanar weights. The result goes to the renderer as a normal map in a frame built in the fragment shader from the normal, so the result does not depend on the frame. Cost: a few dozen arithmetic instructions per pixel, only for triplanar materials with a normal map.
 
-## Messung
+## Measurement
 
-- **Rechnung** (Python, 200 000 Punkte auf einer Kugel, Bump-Höhe als Funktion, richtige Normale über den Gradienten der Höhe): mittlerer Winkelfehler 7,9° bisher gegen 1,8° mit Whiteout (95 % der Punkte: 19,8° gegen 4,2°). Auch nahe den Achsen: 4,6° gegen 1,5°.
-- **Bild** (`tests/triplanar_normal`, Software-Vulkan): eine Kugel mit Buckel-Normal-Map gegen eine Referenz, die dieselben Buckel direkt aus der Höhe rechnet. Mittlere Abweichung (Helligkeit 0 bis 1) von der Referenz:
+- **Calculation** (Python, 200 000 points on a sphere, bump height as a function, true normal from the gradient of the height): mean angular error 7.9° before against 1.8° with whiteout (95 % of the points: 19.8° against 4.2°). Also near the axes: 4.6° against 1.5°.
+- **Image** (`tests/triplanar_normal`, software Vulkan): a sphere with a bump normal map against a reference that computes the same bumps directly from height. Mean deviation (brightness 0 to 1) from the reference:
 
-| Überblendschärfe | bisher | neu |
+| Blend sharpness | before | new |
 |---|---|---|
-| 0,5 (Standard) | 0,079 | 0,030 |
-| 1,0 | 0,078 | 0,043 |
-| 20 | 0,062 | 0,054 |
+| 0.5 (default) | 0.079 | 0.030 |
+| 1.0 | 0.078 | 0.043 |
+| 20 | 0.062 | 0.054 |
 
-  Eine ebene Fläche (nur eine Projektion) liegt bei 0,019, das ist die Messgrenze durch die 8-Bit-Textur. Bild: `/mnt/project-files/materialien/triplanar-normal-map-vergleich.png`.
-- Test starten: `godot --path tests/triplanar_normal --rendering-method forward_plus -- [--sharp=0.5] [--zoom] [--world] [--flat] [--out=bild.png]`, Zeile `TRIPLANAR ...`. Einstellung in dessen `project.godot` umschalten.
+  A flat surface (one projection only) is at 0.019; that is the measurement limit set by the 8-bit texture.
+- Run the test: `godot --path tests/triplanar_normal --rendering-method forward_plus -- [--sharp=0.5] [--zoom] [--world] [--flat] [--out=image.png]`, line `TRIPLANAR ...`. Switch the setting in its `project.godot`.
 
-## Noch offen
+## Still open
 
-Materialien mit eingeschalteter Detail-Ebene (`detail_enabled`) und Bent-Normal-Maps laufen weiter über den alten Weg, weil die Detail-Normal-Map im Tangentenrahmen des Netzes kombiniert wird.
+Materials with the detail layer enabled (`detail_enabled`) and bent normal maps continue to use the old path, because the detail normal map is combined in the mesh's tangent frame.

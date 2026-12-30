@@ -1,4 +1,4 @@
-# UI Toolkit (module `ui_toolkit`): UXML and USS in Godot-Noa
+# UI Toolkit (module `ui_toolkit`): UXML and USS in GodotN
 
 Stages 1 and 2 of "UI Builder like Unity". The module reads Unity's UI formats directly, without converting them:
 

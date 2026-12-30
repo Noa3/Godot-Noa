@@ -19,10 +19,10 @@ so existing projects and presets do not change.
 
 What to know:
 
-- **Only Godot-Noa can read such a pack.** The pack gets format version 5 (same layout as version 4 plus a flag per
+- **Only GodotN can read such a pack.** The pack gets format version 5 (same layout as version 4 plus a flag per
   file) and only when at least one file is compressed. Stock Godot refuses it with "Pack version unsupported: 5"
   instead of reading compressed bytes as if they were the files. Packs without compressed files stay version 4 and
-  load everywhere. Old version 2 to 4 packs load in Godot-Noa as before.
+  load everywhere. Old version 2 to 4 packs load in GodotN as before.
 - **Small files** (under 1 MiB) are one Zstandard block that is unpacked into memory when the game opens the file.
   **Bigger files** are stored as independent chunks (compression method 3). A read unpacks only the chunks it
   touches, and a read that covers several chunks unpacks them at the same time on the worker threads, straight into the

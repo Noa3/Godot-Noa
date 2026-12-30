@@ -29,7 +29,7 @@ SPIKE = re.compile(
 SPIKE_LINE = re.compile(r"^\t-(.+) x(\d+): gpu ([0-9.eE+-]+) ms \(average ([0-9.eE+-]+)\), cpu ([0-9.eE+-]+) ms$")
 
 
-def run_one(args, scene, motion, upscale, off, label):
+def run_one(args, scene, motion, upscale, off, label, level=""):
     cmd = [
         args.godot,
         "--rendering-method",
@@ -64,6 +64,8 @@ def run_one(args, scene, motion, upscale, off, label):
         f"--walk={args.walk}",
         f"--off={','.join(off)}",
     ]
+    if level:
+        cmd.append(f"--level={level}")
     if args.dry_run:
         print(" ".join(cmd))
         return None
@@ -258,7 +260,8 @@ def main():
     p.add_argument("--turn", default="1.5", help="degrees per frame (1.5 = 90 degrees per second at 60 fps)")
     p.add_argument("--walk", default="0.08", help="meters per frame")
     p.add_argument("--skip-blocks", type=int, default=3, help="per second blocks to drop as warm-up")
-    p.add_argument("--only", default="all", choices=["all", "matrix", "ablation"])
+    p.add_argument("--only", default="all", choices=["all", "matrix", "ablation", "levels"])
+    p.add_argument("--levels", default="low,medium,high,ultra,auto", help="for --only levels (RenderQuality levels)")
     p.add_argument("--ablate", default=",".join(ABLATE))
     p.add_argument("--timeout", type=int, default=900)
     p.add_argument("--xvfb", action="store_true", help="run under xvfb-run (machines without a display)")
@@ -278,6 +281,16 @@ def main():
             write_report(res, os.path.join(args.out, "matrix.md"), args)
             if args.spikes:
                 write_spikes(res, os.path.join(args.out, "spikes.md"), args)
+    if args.only == "levels":
+        # One run per RenderQuality level and scene (weak hardware: where does the frame time go at each level).
+        res = []
+        for scene in args.scenes.split(","):
+            for level in args.levels.split(","):
+                r = run_one(args, scene, "stand", "none", [], f"{scene} level {level}", level)
+                if r:
+                    res.append(r)
+        if res:
+            write_report(res, os.path.join(args.out, "levels.md"), args)
     if args.only in ("all", "ablation"):
         res = []
         for motion in ("stand", "turn"):

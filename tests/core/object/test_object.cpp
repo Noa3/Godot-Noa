@@ -36,6 +36,9 @@ TEST_FORCE_LINK(test_object)
 #include "core/object/class_db.h"
 #include "core/object/object.h"
 #include "core/object/script_language.h"
+#include "core/os/os.h"
+#include "core/os/thread.h"
+#include "core/templates/local_vector.h"
 #include "tests/signal_watcher.h"
 
 namespace TestObject {
@@ -689,6 +692,151 @@ TEST_CASE("[Object] RequiredResult") {
 
 	CHECK_EQ(ref, unpacked);
 	CHECK_EQ(ref, var);
+}
+
+struct ObjectDBLookupBench {
+	const LocalVector<ObjectID> *ids = nullptr;
+	uint32_t rounds = 0;
+	uint64_t found = 0;
+};
+
+static void _object_db_lookup_thread(void *p_arg) {
+	ObjectDBLookupBench *b = static_cast<ObjectDBLookupBench *>(p_arg);
+	uint64_t found = 0;
+	const uint32_t count = b->ids->size();
+	for (uint32_t r = 0; r < b->rounds; r++) {
+		found += ObjectDB::get_instance((*b->ids)[r % count]) != nullptr;
+	}
+	b->found = found;
+}
+
+TEST_CASE("[Object][.bench] ObjectDB lookups from many threads") {
+	// Not run by default: `--test --test-case="*ObjectDB lookups from many threads*" --no-skip`.
+	LocalVector<Object *> objects;
+	LocalVector<ObjectID> ids;
+	for (int i = 0; i < 64; i++) {
+		Object *o = memnew(Object);
+		objects.push_back(o);
+		ids.push_back(o->get_instance_id());
+	}
+	const uint32_t rounds = 4000000;
+	for (int threads = 1; threads <= 8; threads *= 2) {
+		LocalVector<ObjectDBLookupBench> bench;
+		bench.resize(threads);
+		LocalVector<Thread *> ts;
+		for (int i = 0; i < threads; i++) {
+			bench[i].ids = &ids;
+			bench[i].rounds = rounds;
+		}
+		const uint64_t start = OS::get_singleton()->get_ticks_usec();
+		for (int i = 0; i < threads; i++) {
+			Thread *t = memnew(Thread);
+			t->start(_object_db_lookup_thread, &bench[i]);
+			ts.push_back(t);
+		}
+		for (Thread *t : ts) {
+			t->wait_to_finish();
+			memdelete(t);
+		}
+		const double usec = double(OS::get_singleton()->get_ticks_usec() - start);
+		print_line(vformat("BENCH ObjectDB::get_instance, %d threads: %.1f ns per lookup per thread", threads, usec * 1000.0 / rounds));
+		for (int i = 0; i < threads; i++) {
+			CHECK(bench[i].found == rounds);
+		}
+	}
+	for (Object *o : objects) {
+		memdelete(o);
+	}
+}
+
+// Lock-free lookups against objects being created and freed (the slots are reused all the time): a lookup may
+// fail, but it must never return an object other than the one the ID was made for.
+struct ObjectDBChurnCell {
+	std::atomic<uint64_t> id{ 0 };
+	std::atomic<Object *> ptr{ nullptr };
+};
+struct ObjectDBChurn {
+	ObjectDBChurnCell cells[4];
+	std::atomic<bool> stop{ false };
+	std::atomic<uint64_t> wrong{ 0 };
+	std::atomic<uint64_t> lookups{ 0 };
+	std::atomic<uint64_t> hits{ 0 };
+};
+
+static void _object_db_churn_writer(void *p_arg) {
+	ObjectDBChurn *c = static_cast<ObjectDBChurn *>(p_arg);
+	// Keep many objects alive too, so that the table of slots has to grow while readers are looking.
+	LocalVector<Object *> keep;
+	uint32_t n = 0;
+	while (!c->stop.load()) {
+		ObjectDBChurnCell &cell = c->cells[n % 4];
+		Object *o = memnew(Object);
+		cell.ptr.store(o);
+		cell.id.store(o->get_instance_id());
+		for (int i = 0; i < 20; i++) {
+			Thread::yield();
+		}
+		cell.id.store(0);
+		memdelete(o);
+		if ((n % 8) == 0 && keep.size() < 6000) {
+			keep.push_back(memnew(Object));
+		}
+		n++;
+	}
+	for (Object *o : keep) {
+		memdelete(o);
+	}
+}
+
+static void _object_db_churn_reader(void *p_arg) {
+	ObjectDBChurn *c = static_cast<ObjectDBChurn *>(p_arg);
+	uint32_t n = 0;
+	while (!c->stop.load()) {
+		const ObjectDBChurnCell &cell = c->cells[n++ % 4];
+		const uint64_t id1 = cell.id.load();
+		if (id1 == 0) {
+			continue;
+		}
+		Object *p = cell.ptr.load();
+		if (cell.id.load() != id1) {
+			continue;
+		}
+		Object *r = ObjectDB::get_instance(ObjectID(id1));
+		c->lookups.fetch_add(1);
+		if (r != nullptr) {
+			c->hits.fetch_add(1);
+			if (r != p) {
+				c->wrong.fetch_add(1);
+			}
+		}
+	}
+}
+
+TEST_CASE("[Object] Lookups while objects are created and freed on other threads never return the wrong object") {
+	ObjectDBChurn churn;
+	LocalVector<Thread *> threads;
+	// One writer per cell group would race on the cells, so a single writer owns them, and the others read.
+	Thread *writer = memnew(Thread);
+	writer->start(_object_db_churn_writer, &churn);
+	for (int i = 0; i < 3; i++) {
+		Thread *t = memnew(Thread);
+		t->start(_object_db_churn_reader, &churn);
+		threads.push_back(t);
+	}
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	while (OS::get_singleton()->get_ticks_usec() - start < 1500000) {
+		OS::get_singleton()->delay_usec(10000);
+	}
+	churn.stop.store(true);
+	writer->wait_to_finish();
+	memdelete(writer);
+	for (Thread *t : threads) {
+		t->wait_to_finish();
+		memdelete(t);
+	}
+	CHECK_MESSAGE(churn.lookups.load() > 1000, "The test did not look anything up.");
+	CHECK_MESSAGE(churn.hits.load() > 0, "No lookup ever found its object.");
+	CHECK(churn.wrong.load() == 0);
 }
 
 } // namespace TestObject

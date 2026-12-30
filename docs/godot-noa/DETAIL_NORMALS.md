@@ -1,29 +1,29 @@
-# Detail-Normal-Maps
+# Detail normal maps
 
-Teil der Prüfung von Materialien, Schatten und Reflexionen (Rangliste: `MATERIAL_CHECKS.md`, Punkt 5).
+Part of the review of materials, shadows and reflections (ranking: `MATERIAL_CHECKS.md`, item 5).
 
-Projekteinstellung `rendering/textures/detail_normal/whiteout_blend`. Standard **aus**, in neuen Projekten **an**. Wirkt auf `StandardMaterial3D`/`ORMMaterial3D` mit aktivierter Detail-Ebene und Normal-Map.
+Project setting `rendering/textures/detail_normal/whiteout_blend`. Default **off**, in new projects **on**. Applies to `StandardMaterial3D`/`ORMMaterial3D` with the detail layer and a normal map enabled.
 
-## Befund
+## Finding
 
-Die Detail-Ebene von `BaseMaterial3D` rechnet `mix(NORMAL_MAP, detail_normal, detail_albedo.a)`. Wo die Detail-Albedo deckt (Alpha 1, auch ohne Maske), **ersetzt** die Detail-Normal-Map die Basis-Normal-Map. Die grobe Form der Basis geht dort verloren, und eine flache Detail-Normal-Map löscht die Basis ganz. Unity (Detail Normal Map) und gängige PBR-Pipelines legen das Detail dagegen auf die Basis.
+The detail layer of `BaseMaterial3D` computes `mix(NORMAL_MAP, detail_normal, detail_albedo.a)`. Where the detail albedo covers (alpha 1, also without a mask), the detail normal map **replaces** the base normal map. The coarse shape of the base is lost there, and a flat detail normal map erases the base completely. Unity (Detail Normal Map) and common PBR pipelines, in contrast, lay the detail on top of the base.
 
-## Korrektur
+## Fix
 
-Mit der Einstellung wird die Detail-Normale per Whiteout-Blend (öffentliche Technik, Ben Golus 2017) auf die Basis gelegt: `normalize(vec3(n_basis.xy + n_detail.xy, n_basis.z * n_detail.z))`. Alpha der Detail-Albedo und die Detail-Maske steuern weiter, wie stark die kombinierte Normale gegenüber der Basis gilt. Kein Zusatz-Texturzugriff, ein paar ALU-Befehle.
+With the setting, the detail normal is laid on the base by whiteout blend (a public technique, Ben Golus 2017): `normalize(vec3(n_base.xy + n_detail.xy, n_base.z * n_detail.z))`. The alpha of the detail albedo and the detail mask still control how strongly the combined normal applies compared to the base. No extra texture lookup, a few ALU instructions.
 
-## Messung
+## Measurement
 
-`tests/detail_normal`: Quadrat mit grober Basis-Bump-Map (2 Wellen) und feiner Detail-Bump-Map (12 Wellen) gegen eine Referenz, die beide Höhenfelder addiert. Effektivwert der Pixeldifferenz (linear, Forward+, lavapipe):
+`tests/detail_normal`: a square with a coarse base bump map (2 waves) and a fine detail bump map (12 waves) against a reference that adds both height fields. RMS of the pixel difference (linear, Forward+, lavapipe):
 
-| Fall | Aus (alt) | An (neu) |
+| Case | Off (old) | On (new) |
 |---|---|---|
-| Basis + Detail | 0,156 | 0,031 |
-| Nur Detail (Basis flach) | 0,031 | 0,032 |
-| Nur Basis (Detail flach) | 0,161 | 0,020 |
+| Base + detail | 0.156 | 0.031 |
+| Detail only (base flat) | 0.031 | 0.032 |
+| Base only (detail flat) | 0.161 | 0.020 |
 
-Nur Basis ohne Detail-Normale als Vergleich: 0,034. Die Kombination liegt damit so nah an der Referenz wie jede der beiden Ebenen allein.
+Base only without a detail normal as a comparison: 0.034. The combination is thus as close to the reference as either layer alone.
 
-## Prüfliste für den PC
+## Checklist for a PC
 
-`godot --path tests/detail_normal -- --out=bild.png` mit der Einstellung `false` und `true` (Zeile in `project.godot`). Erwartet: `DETAIL whiteout=true rms=` etwa 0,03 und deutlich kleiner als `base_only=`. Mit `--detail-only` und `--base-only` die Zeilen der Tabelle. Mobile und Compatibility nutzen denselben generierten Material-Shader.
+`godot --path tests/detail_normal -- --out=image.png` with the setting `false` and `true` (a line in `project.godot`). Expected: `DETAIL whiteout=true rms=` about 0.03 and clearly smaller than `base_only=`. With `--detail-only` and `--base-only` you get the rows of the table. Mobile and Compatibility use the same generated material shader.

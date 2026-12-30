@@ -1,6 +1,6 @@
 # Recording images, GIFs and videos
 
-Godot-Noa records from a running game like Unity's Recorder. The engine part is the `recorder` module plus changes to the Movie Maker (`servers/movie_writer`); the user part is the optional package `recorder_kit` (`misc/noa/packages/recorder_kit`, see its README for usage).
+GodotN records from a running game like Unity's Recorder. The engine part is the `recorder` module plus changes to the Movie Maker (`servers/movie_writer`); the user part is the optional package `recorder_kit` (`misc/noa/packages/recorder_kit`, see its README for usage).
 
 ## What exists in Godot
 
@@ -49,7 +49,7 @@ Not yet: EXR (HDR) pictures and sequences; they need a capture before tonemappin
 
 ## Codec and patent check (2026-12-26, not legal advice)
 
-| Format | Status | In Godot-Noa |
+| Format | Status | In GodotN |
 | --- | --- | --- |
 | PNG, JPG, EXR sequences, WAV | free | built in |
 | APNG, animated WebP (libwebp, BSD + patent grant), GIF (LZW patent expired 2004) | free | built in (next stage) |

@@ -1,29 +1,23 @@
-# Unity-Import: Splines, Trail Renderer, Line Renderer
+# Unity import: splines, trail renderer, line renderer
 
-Der Unity-Import (`modules/unity_import`) wandelt jetzt auch diese Komponenten um. Alles ist eigener Code nach den
-öffentlich dokumentierten Einstellungen, kein Unity-Code.
+The Unity import (`modules/unity_import`) also converts these components. Everything is our own code written to the publicly documented settings; no Unity code.
 
-| Unity | Godot-Noa | Hinweis |
+| Unity | GodotN | Note |
 | --- | --- | --- |
-| `SplineContainer` (Paket Splines) | `Path3D` mit `Curve3D`, mit installiertem Spline Kit `SplinePath3D` | mehrere Splines im Container: ein Knoten „Spline n“ je Kurve |
-| Knoten: Position, TangentIn/Out, Rotation | Punkt mit Ein-/Ausgangsgriff (Tangenten in Knotenraum, mit der Knotendrehung gedreht, Z gespiegelt) | die Verdrehung der Knoten (Twist) wird nicht übernommen |
-| Tangentenmodus (AutoSmooth, Linear, Mirrored, Continuous, Broken) | `SplinePath3D.point_modes`: Smooth, Linear, Mirrored, Aligned, Free | ohne Spline Kit nur die Griffe; fehlt der Modus in der Datei, wird er aus den Griffen erschlossen |
+| `SplineContainer` (Splines package) | `Path3D` with `Curve3D`, with the Spline Kit installed `SplinePath3D` | several splines in the container: one node "Spline n" per curve |
+| Knot: position, TangentIn/Out, rotation | Point with in/out handle (tangents in knot space, rotated by the knot rotation, Z mirrored) | the knots' twist is not taken over |
+| Tangent mode (AutoSmooth, Linear, Mirrored, Continuous, Broken) | `SplinePath3D.point_modes`: Smooth, Linear, Mirrored, Aligned, Free | without the Spline Kit only the handles; if the mode is missing in the file it is inferred from the handles |
 | `m_Closed` | `Curve3D.closed` | |
-| `TrailRenderer` | `Trail3D` (Engine) | Time = `lifetime`, Min Vertex Distance = `min_section_length`, Breite, Breitenkurve, Farbverlauf, Ausrichtung (View = Billboard, Transform Z = lokal), Textur-Modus Stretch/Tile, Emitting |
-| `LineRenderer` | `RibbonLine3D` des Spline Kits (falls installiert), sonst ein einfaches Mesh | Positionen, Loop, Use World Space, Breite, Breitenkurve, Farbverlauf, Ecken- und Kappen-Eckpunkte, Ausrichtung, Textur-Modus |
-| Material von Trail/Line | Textur und Farbe aus dem umgewandelten Material, additive Mischung wird erkannt | |
+| `TrailRenderer` | `Trail3D` (engine) | Time = `lifetime`, Min Vertex Distance = `min_section_length`, width, width curve, colour gradient, alignment (View = billboard, Transform Z = local), texture mode Stretch/Tile, Emitting |
+| `LineRenderer` | `RibbonLine3D` of the Spline Kit (if installed), otherwise a simple mesh | positions, loop, use world space, width, width curve, colour gradient, corner and cap vertices, alignment, texture mode |
+| Material of trail/line | Texture and colour from the converted material, additive blending is detected | |
 
-Mit dem Spline Kit berechnet der Modus „Smooth“ (AutoSmooth) die Griffe selbst neu, die von Unity gespeicherten Griffe dieser Knoten gelten also nur ohne das Kit genau. Die Kurve bleibt beim Bearbeiten glatt.
+With the Spline Kit, the "Smooth" mode (AutoSmooth) recomputes the handles itself, so the handles Unity stored for these knots apply exactly only without the kit. The curve stays smooth while editing.
 
-Nicht umgewandelt (steht im Importbericht): Knoten-Verdrehung, Autodestruct, Ecken/Kappen beim Trail, die Textur-Modi
-Distribute/Repeat/Static beim Trail, Gradient im Farbraum Linear. `SplineExtrude`, `SplineAnimate` und andere Skripte
-des Splines-Pakets bleiben wie jedes C#-Skript in den Metadaten `unity_components` (Felder) erhalten.
+Not converted (listed in the import report): knot twist, autodestruct, corners/caps on the trail, the texture modes Distribute/Repeat/Static on the trail, gradient in the linear colour space. `SplineExtrude`, `SplineAnimate` and other scripts of the Splines package stay, like any C# script, in the metadata `unity_components` (fields).
 
-Das Spline Kit ist ein optionales Paket. Ohne es entsteht aus dem Line Renderer ein Mesh, das immer zur Kamera zeigt
-(Ausrichtung „View“) oder flach in der Z-Ebene liegt (Ausrichtung „Transform Z“), ohne Ecken- und Kappen-Rundung.
+The Spline Kit is an optional package. Without it, the line renderer becomes a mesh that always faces the camera (alignment "View") or lies flat in the Z plane (alignment "Transform Z"), without corner and cap rounding.
 
-**Nicht an einer echten Unity-Datei geprüft.** Die Feldnamen stammen aus der Dokumentation und dem bekannten Layout der
-Textserialisierung; die Beispielszene in `tests/unity_lines_import` ist nach diesem Layout geschrieben. Bei einer
-echten Szene mit Splines bitte Bericht und Ergebnis ansehen.
+**Not checked against a real Unity file.** The field names come from the documentation and the known layout of the text serialisation; the sample scene in `tests/unity_lines_import` is written to that layout. With a real scene containing splines, please look at the report and the result.
 
-Test: `tests/unity_lines_import` (`make_sample.py`, `test.gd`, Anleitung im Kopf von `test.gd`).
+Test: `tests/unity_lines_import` (`make_sample.py`, `test.gd`, instructions at the top of `test.gd`).

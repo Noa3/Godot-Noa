@@ -1,234 +1,118 @@
-# Bildqualität Richtung Fotorealismus: Was Unreal, Unity und Frostbite haben
+# Image quality toward photorealism: what Unreal, Unity and Frostbite have
 
-Ziel: herausfinden, welche Grafik-Techniken die großen Engines in den letzten
-Jahren eingeführt haben, was davon Godot (Stand dieses Forks, 4.9-dev) schon
-kann, und was sich lohnt zu übernehmen. Quellen sind nur öffentliche
-Dokumentation, Vorträge und Paper. Es wird kein Unreal- oder Unity-Code
-angesehen oder kopiert, die Techniken werden aus den veröffentlichten Ideen neu
-gebaut. Alles Neue ist abschaltbar und ändert bestehende Projekte nur, wenn der
-Entwickler es einschaltet.
+Goal: find out which graphics techniques the large engines have introduced in recent years, what of that Godot (this fork, 4.9-dev) already does, and what is worth adopting. Sources are public documentation, talks and papers only. No Unreal or Unity code is looked at or copied; the techniques are rebuilt from the published ideas. Everything new can be switched off and changes existing projects only if the developer turns it on.
 
-## Kurzfassung
+## Summary
 
-- Godot hat im Kern schon viel von dem, was Unity HDRP und Frostbite Mitte der
-  2010er hatten (PBR, Area Lights, Multi-Scatter, SDFGI, Volumetric Fog, SSR,
-  SSAO, SSIL, TAA, Subsurface). Die großen Lücken sind **Schatten in der
-  Ferne**, **Atmosphäre und Wolken**, **Material-Typen** (Stoff, Haar, Auge),
-  **Wasser/Gelände** und **sehr detaillierte Geometrie** (BBMesh) und **echte
-  globale Beleuchtung** (Path Tracing, später BBLight). Die beiden letzten laufen
-  schon in eigenen Threads.
-- „Distance Shadows“ meint bei Unreal die *Distance Field Shadows*: Sie
-  übernehmen genau dort, wo die Cascaded Shadow Maps enden. In Godot endet der
-  Sonnenschatten dagegen hart bei `directional_shadow_max_distance` (Standard
-  100 m) und blendet aus. Dahinter gibt es keinen Schatten, auch nicht für
-  Berge oder Hochhäuser.
-- Der erste Baustein, **Fernschatten über das SDFGI-Distanzfeld**, ist in diesem
-  PR gebaut (siehe unten).
-- Ehrlich dazu: Fotorealismus entsteht zur Hälfte aus Inhalt (gescannte
-  Materialien, viel Geometrie, gute Beleuchtungsarbeit), nicht nur aus
-  Engine-Features. Nanite und Lumen sehen in den Unreal-Demos auch deshalb so
-  gut aus, weil Quixel-Scans darunterliegen.
+- At its core Godot already has much of what Unity HDRP and Frostbite had in the mid-2010s (PBR, area lights, multi-scatter, SDFGI, volumetric fog, SSR, SSAO, SSIL, TAA, subsurface). The big gaps are **shadows at a distance**, **atmosphere and clouds**, **material types** (cloth, hair, eye), **water/terrain**, **very detailed geometry** (BBMesh) and **real global illumination** (path tracing, later BBLight). The last two are handled in their own work items.
+- "Distance Shadows" in Unreal means *distance field shadows*: they take over exactly where the cascaded shadow maps end. In Godot, the sun shadow ends hard at `directional_shadow_max_distance` (default 100 m) and fades out. Beyond it there is no shadow, not even for mountains or skyscrapers.
+- The first building block, **far shadows through the SDFGI distance field**, is built (see below).
+- To be honest: photorealism comes half from content (scanned materials, a lot of geometry, good lighting work), not only from engine features. Nanite and Lumen look so good in the Unreal demos partly because Quixel scans lie underneath.
 
-## Wie sich die drei Engines entwickelt haben
+## How the three engines developed
 
-Nur die Schritte, die das Bild sichtbar verändert haben. Mit „(geprüft)“ ist
-gekennzeichnet, was ich in der öffentlichen Doku nachgelesen habe, der Rest
-stammt aus meinem Wissen über die Vorträge und Release-Notes.
+Only the steps that visibly changed the picture. "(checked)" marks what was read in the public documentation; the rest comes from knowledge of talks and release notes.
 
 **Unreal Engine**
-- UE4 (ab 2014): physikalisch basiertes Shading, Reflection Captures,
-  Volumetric Fog (um 4.16), später Sky Atmosphere (4.26, Hillaire).
-- **Distance Field Shadows** und Distance-Field-AO (UE4): Aus Meshes werden
-  Distanzfelder erzeugt, darüber werden weiche Schatten und AO gestrahlt.
-  Direktionale Lichter nutzen sie *ab dem Ende der Cascaded Shadow Maps*, damit
-  ferne Objekte nicht ohne Schatten bleiben (geprüft, Epic-Doku
-  [Using Distance Field Shadows](https://dev.epicgames.com/documentation/unreal-engine/using-distance-field-shadows-in-unreal-engine)).
-- UE5 (ab 2022): **Nanite** (virtualisierte Geometrie, bei uns BBMesh),
-  **Lumen** (dynamische GI und Reflexionen, bei uns BBLight, später),
-  **Virtual Shadow Maps** (sehr hochauflösende Schatten über virtuelle Texturen,
-  [Doku](https://dev.epicgames.com/documentation/unreal-engine/virtual-shadow-maps-in-unreal-engine?lang=en-US)),
-  danach Substrate (neues Materialsystem) und MegaLights (viele schattenwerfende
-  Lichter).
+- UE4 (from 2014): physically based shading, reflection captures, volumetric fog (around 4.16), later Sky Atmosphere (4.26, Hillaire).
+- **Distance field shadows** and distance-field AO (UE4): distance fields are generated from meshes, and soft shadows and AO are traced through them. Directional lights use them *from the end of the cascaded shadow maps*, so that distant objects do not stay without shadows (checked, Epic documentation [Using Distance Field Shadows](https://dev.epicgames.com/documentation/unreal-engine/using-distance-field-shadows-in-unreal-engine)).
+- UE5 (from 2022): **Nanite** (virtualised geometry, BBMesh here), **Lumen** (dynamic GI and reflections, BBLight here, later), **Virtual Shadow Maps** (very high-resolution shadows through virtual textures, [documentation](https://dev.epicgames.com/documentation/unreal-engine/virtual-shadow-maps-in-unreal-engine?lang=en-US)), afterwards Substrate (a new material system) and MegaLights (many shadow-casting lights).
 
 **Unity (HDRP)**
-- ab 2018/2019: HDRP mit physikalischen Lichteinheiten, Contact Shadows, PCSS,
-  Volumetric Fog, Subsurface Scattering.
-- später: Volumetric Clouds und Cloud Layer, Water-System, Adaptive Probe
-  Volumes (GI), Path Tracer, Linsenflecken, IES-Profile, Planar Reflections
-  (geprüft, [HDRP-Featureliste](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.3/manual/HDRP-Features.html)).
-- Materialtypen: Lit, Layered Lit, StackLit, Hair, Fabric, Eye, Terrain Lit,
-  dazu Iridescence und Anisotropie (geprüft, gleiche Seite).
-- Schatten-Feinschliff: Micro Shadows, **Shadow Map Caching** und gestaffelte
-  Cascade-Updates (geprüft, gleiche Seite). Das spart Zeit und finanziert damit
-  bessere Schatten.
+- from 2018/2019: HDRP with physical light units, contact shadows, PCSS, volumetric fog, subsurface scattering.
+- later: volumetric clouds and cloud layer, water system, adaptive probe volumes (GI), path tracer, lens flares, IES profiles, planar reflections (checked, [HDRP feature list](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.3/manual/HDRP-Features.html)).
+- Material types: Lit, Layered Lit, StackLit, Hair, Fabric, Eye, Terrain Lit, plus iridescence and anisotropy (checked, same page).
+- Shadow refinement: micro shadows, **shadow map caching** and staggered cascade updates (checked, same page). This saves time and so pays for better shadows.
 
 **Frostbite (EA/DICE)**
-- 2014: Umstieg auf PBR und physikalische Einheiten, Vortrag
-  „Moving Frostbite to PBR“ (Lagarde, de Rousiers).
-- 2015: einheitliches Volumetric Rendering (Froxel-Fog; Godot hat das heute
-  im Kern auch). Fotogrammetrie-Pipeline (Star Wars Battlefront).
-- 2016: physikalischer Himmel mit Atmosphäre und Wolken
-  ([EA-Seite](https://www.ea.com/news/physically-based-sky-atmosphere-and-cloud-rendering),
-  [Folien](https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/s2016_pbs_frostbite_sky_clouds.pdf)).
-- 2020: Hillaires „Scalable and Production Ready Sky and Atmosphere“
-  ([Paper](https://diglib.eg.org/handle/10.1111/cgf14050)), danach auch in
-  Unreal.
-- Stochastic Screen-Space Reflections (Stachowiak, 2015) sind der Vorläufer
-  der SSR in vielen Engines, auch Godots.
+- 2014: move to PBR and physical units, talk "Moving Frostbite to PBR" (Lagarde, de Rousiers).
+- 2015: unified volumetric rendering (froxel fog; Godot also has this at its core today). Photogrammetry pipeline (Star Wars Battlefront).
+- 2016: physical sky with atmosphere and clouds ([EA page](https://www.ea.com/news/physically-based-sky-atmosphere-and-cloud-rendering), [slides](https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/s2016_pbs_frostbite_sky_clouds.pdf)).
+- 2020: Hillaire's "Scalable and Production Ready Sky and Atmosphere" ([paper](https://diglib.eg.org/handle/10.1111/cgf14050)), afterwards also in Unreal.
+- Stochastic screen-space reflections (Stachowiak, 2015) are the predecessor of SSR in many engines, Godot's too.
 
-## Was Godot (dieser Fork, 4.9-dev) schon hat und was fehlt
+## What Godot (this fork, 4.9-dev) already has and what is missing
 
-Geprüft am Quellcode und an den Doku-Dateien dieses Repositories, nicht aus dem
-Gedächtnis.
+Checked against the source code and the documentation files of this repository, not from memory.
 
-| Bereich | Schon da | Fehlt |
+| Area | Already there | Missing |
 |---|---|---|
-| Schatten | 1 bis 4 Cascades, PCF und PCSS-ähnliche Weichheit (`light_angular_distance`), Contact Shadows (Bildschirmraum, **nur direktionale Lichter**), Schatten-Atlas für Omni/Spot | **Schatten hinter `directional_shadow_max_distance`**, Contact Shadows für Punkt/Spot, Shadow-Caching für statische Lichter, Virtual Shadow Maps |
-| Beleuchtung | Flächenlichter (LTC), SDFGI, VoxelGI, LightmapGI, Reflection Probes, Multi-Scatter, Spekular-Okklusion, Bent Normals, Multi-Bounce-AO, SSAO, SSIL, SSR | echte dynamische GI/Reflexionen (Path Tracing und BBLight in Arbeit), IES-Profile, animierte Light Functions, Planar Reflections |
-| Himmel/Atmosphäre | `PhysicalSkyMaterial` (Rayleigh/Mie), Volumetric Fog, FogVolume, einfache „Aerial Perspective“ im Nebel | Mehrfachstreuung mit LUTs, Atmosphäre auf Geometrie, Volumetric Clouds und Wolkenschatten |
-| Materialien | Clearcoat, Anisotropie, Rim, Backlight, Subsurface (Bildschirmraum), Refraktion, Height Mapping | Sheen (Stoff), Iridescence/Thin Film, Haar-, Augen-, Haut-Shader, Layered Materials |
-| Kamera/Post | Glow, Auto-Exposure, DoF (Bokeh), AgX/ACES/Filmic, physikalische Kamera, TAA, FSR2, SMAA, Compositor-Effekte | Motion Blur, Linsenfehler (Vignette, Chromatic Aberration, Film Grain, Flare, Dirt), lokale Belichtung, Histogramm-Belichtung |
-| Welt | Decals, GridMap, Terrain nur per Addon | Wasser, Gelände mit Layer-Blending, Vegetation-Werkzeuge (Wind, Impostor) |
-| Geometrie | Mesh-LOD, BBMesh (Cluster-LOD, Modul an, automatische Nutzung noch aus bis zum GPU-Test) | Nanite-artige Streaming-Geometrie in voller Ausbaustufe |
+| Shadows | 1 to 4 cascades, PCF and PCSS-like softness (`light_angular_distance`), contact shadows (screen space, **directional lights only**), shadow atlas for omni/spot | **shadows beyond `directional_shadow_max_distance`**, contact shadows for point/spot, shadow caching for static lights, virtual shadow maps |
+| Lighting | area lights (LTC), SDFGI, VoxelGI, LightmapGI, reflection probes, multi-scatter, specular occlusion, bent normals, multi-bounce AO, SSAO, SSIL, SSR | real dynamic GI/reflections (path tracing and BBLight in progress), IES profiles, animated light functions, planar reflections |
+| Sky/atmosphere | `PhysicalSkyMaterial` (Rayleigh/Mie), volumetric fog, FogVolume, simple "aerial perspective" in fog | multiple scattering with LUTs, atmosphere on geometry, volumetric clouds and cloud shadows |
+| Materials | clearcoat, anisotropy, rim, backlight, subsurface (screen space), refraction, height mapping | sheen (cloth), iridescence/thin film, hair, eye and skin shaders, layered materials |
+| Camera/post | glow, auto exposure, DoF (bokeh), AgX/ACES/Filmic, physical camera, TAA, FSR2, SMAA, compositor effects | motion blur, lens effects (vignette, chromatic aberration, film grain, flare, dirt), local exposure, histogram exposure |
+| World | decals, GridMap, terrain only as an add-on | water, terrain with layer blending, vegetation tools (wind, impostors) |
+| Geometry | mesh LOD, BBMesh (cluster LOD) | Nanite-like streaming geometry in full form |
 
-## Rangliste nach sichtbarem Gewinn, Kosten und Aufwand
+## Ranking by visible gain, cost and effort
 
-Gewinn: ★ klein bis ★★★★★ sehr groß. Kosten sind die GPU-Zeit pro Bild.
-„Schwache Karte“ heißt: Das Feature läuft auch auf iGPU und Handy, wenn nötig in
-einer niedrigen Stufe.
+Gain: ★ small to ★★★★★ very large. Costs are GPU time per frame. "Weak GPU" means: the feature also runs on iGPUs and phones, in a low level if necessary.
 
-| # | Baustein | Vorbild | Gewinn | GPU-Kosten | Aufwand | Schwache Karten | Stand/Bemerkung |
+| # | Building block | Model | Gain | GPU cost | Effort | Weak GPUs | Note |
 |---|---|---|---|---|---|---|---|
-| 1 | **Fernschatten über das SDFGI-Distanzfeld** | Unreal Distance Field Shadows | ★★★ in offenen Welten | niedrig, nur für Pixel hinter der Schattenentfernung | klein (dieser PR) | nein, Forward+ und SDFGI nötig | **in diesem PR** |
-| 2 | **Atmosphäre mit Mehrfachstreuung** (LUT-Himmel, Aerial Perspective auf Geometrie, Tageszeit, Sonnenscheibe) | Frostbite 2016/2020, Unreal Sky Atmosphere | ★★★★ draußen | sehr niedrig (kleine LUTs) | mittel | **ja**, auch Mobile-Renderer möglich | nächster Kandidat |
-| 3 | **Material-Typen**: Sheen (Stoff), Iridescence, später Haar/Auge/Haut | Unity HDRP, Filament | ★★★ bei Figuren und Stoff | niedrig | mittel | ja | gut aufteilbar, ein Typ je PR |
-| 4 | **Kamera-/Linsenlook**: Motion Blur (Velocity-Buffer gibt es schon), Vignette, Chromatic Aberration, Film Grain, Flare, lokale Belichtung | alle drei | ★★★ für „Foto/Film“-Eindruck | niedrig | klein bis mittel | ja | gehört in den Thread „Postprocessing und Effekte“, nur übergeben |
-| 5 | **Volumetric Clouds** und Wolkenschatten | Frostbite 2016, HDRP, Unreal | ★★★★ draußen | mittel bis hoch (Ray-Marching, halbe Auflösung, temporal) | mittel bis groß | nur als flache Cloud Layer | nach Atmosphäre |
-| 6 | **Contact Shadows für Punkt- und Spotlichter**, Kapsel-Schatten für Figuren | HDRP, Unreal | ★★ | niedrig bis mittel | mittel | teils | |
-| 7 | **Shadow Map Caching** und gestaffelte Cascade-Updates | HDRP | ★ direkt, aber spart Zeit für höhere Auflösung | spart Zeit | mittel | ja, hilft gerade dort | |
-| 8 | **Mesh-Distanzfelder** (globales SDF aus Meshes beim Import, auch für AO und Reflexionen) | Unreal | ★★★★ als Grundlage für BBLight | mittel | groß | nein | Brücke zu BBLight, Fernschatten werden damit unabhängig von SDFGI |
-| 9 | **Wasser** (Wellen, Schaum, Unterwasser, Caustics) | HDRP, Unreal Water | ★★★★ in Outdoor-Szenen | mittel | groß | in einfacher Form | eigenes Modul |
-| 10 | **Gelände und Vegetation** (Layer-Blending, Wind, Impostors) | HDRP Terrain, Unreal Landscape | ★★★★ in Outdoor-Szenen | mittel | sehr groß | ja | eigenes Modul, danach |
-| 11 | **Planar Reflections** | HDRP | ★★ für Spiegel/Boden | mittel | mittel | begrenzt | |
-| 12 | **IES-Profile, animierte Light Functions** | HDRP, Unreal | ★★ in Architekturszenen | sehr niedrig | klein | ja | |
-| 13 | **Virtual Shadow Maps** | Unreal 5 | ★★★★ (scharfe Schatten überall) | hoch | sehr groß | nein | passt erst, wenn BBMesh läuft |
-| 14 | **Hardware-Raytracing** für Schatten, AO, Reflexionen | alle | ★★★★★ | hoch | im Path-Tracing-Thread | nur RTX/RDNA2+ | Thread Path Tracing |
-| 15 | **Tonemapper-Ergänzungen** (ACES 2, Khronos Neutral) | HDRP, Unreal | ★ | null | klein | ja | |
+| 1 | **Far shadows through the SDFGI distance field** | Unreal distance field shadows | ★★★ in open worlds | low, only for pixels beyond the shadow distance | small | no, Forward+ and SDFGI needed | **built** |
+| 2 | **Atmosphere with multiple scattering** (LUT sky, aerial perspective on geometry, time of day, sun disc) | Frostbite 2016/2020, Unreal Sky Atmosphere | ★★★★ outdoors | very low (small LUTs) | medium | **yes**, the Mobile renderer is also possible | next candidate |
+| 3 | **Material types**: sheen (cloth), iridescence, later hair/eye/skin | Unity HDRP, Filament | ★★★ for figures and cloth | low | medium | yes | easy to split, one type at a time |
+| 4 | **Camera/lens look**: motion blur (the velocity buffer already exists), vignette, chromatic aberration, film grain, flare, local exposure | all three | ★★★ for a "photo/film" impression | low | small to medium | yes | belongs to post-processing |
+| 5 | **Volumetric clouds** and cloud shadows | Frostbite 2016, HDRP, Unreal | ★★★★ outdoors | medium to high (ray marching, half resolution, temporal) | medium to large | only as flat cloud layers | after atmosphere |
+| 6 | **Contact shadows for point and spot lights**, capsule shadows for figures | HDRP, Unreal | ★★ | low to medium | medium | partly | |
+| 7 | **Shadow map caching** and staggered cascade updates | HDRP | ★ directly, but saves time for higher resolution | saves time | medium | yes, helps exactly there | |
+| 8 | **Mesh distance fields** (global SDF from meshes at import, also for AO and reflections) | Unreal | ★★★★ as a basis for BBLight | medium | large | no | bridge to BBLight; far shadows become independent of SDFGI |
+| 9 | **Water** (waves, foam, underwater, caustics) | HDRP, Unreal Water | ★★★★ in outdoor scenes | medium | large | in a simple form | own module |
+| 10 | **Terrain and vegetation** (layer blending, wind, impostors) | HDRP Terrain, Unreal Landscape | ★★★★ in outdoor scenes | medium | very large | yes | own module, afterwards |
+| 11 | **Planar reflections** | HDRP | ★★ for mirrors/floors | medium | medium | limited | |
+| 12 | **IES profiles, animated light functions** | HDRP, Unreal | ★★ in architectural scenes | very low | small | yes | |
+| 13 | **Virtual shadow maps** | Unreal 5 | ★★★★ (sharp shadows everywhere) | high | very large | no | makes sense only once BBMesh runs |
+| 14 | **Hardware ray tracing** for shadows, AO, reflections | all | ★★★★★ | high | in the path tracing work | only RTX/RDNA2+ | path tracing |
+| 15 | **Tonemapper additions** (ACES 2, Khronos Neutral) | HDRP, Unreal | ★ | zero | small | yes | |
 
-Reihenfolge der Umsetzung: 1 (fertig) → 2 → 3 → 5, parallel 4 über den
-Postprocessing-Thread. Danach 8 und 6/7 zusammen mit BBLight.
+Order of implementation: 1 (done) → 2 → 3 → 5, with 4 in parallel through post-processing. Then 8 and 6/7 together with BBLight.
 
-## Baustein 1: Fernschatten über das SDFGI-Distanzfeld
+## Building block 1: far shadows through the SDFGI distance field
 
-Godot baut für SDFGI schon ein Distanzfeld der Szene (128³ Zellen je Cascade).
-Die Fernschatten benutzen dieses Feld, statt ein zweites zu erzeugen.
+For SDFGI, Godot already builds a distance field of the scene (128³ cells per cascade). The far shadows use this field instead of creating a second one.
 
-**So funktioniert es:** Für jeden Pixel hinter der Entfernung, an der die
-Schattenkarte ausblendet, läuft ein Strahl zur Sonne (Sphere Tracing, höchstens
-40 Schritte). In jedem Schritt wird die Entfernung zum nächsten Objekt aus dem
-Distanzfeld der feinsten passenden Cascade gelesen. Trifft der Strahl ein
-Objekt, ist der Pixel im Schatten. Streift er eins, ergibt das Verhältnis
-„Abstand zum Objekt zu zurückgelegter Strecke“ einen weichen Rand
-(Halbschatten). Der Schatten blendet über genau den Bereich ein, in dem die
-Schattenkarte ausblendet, es gibt also keinen Sprung.
+**How it works:** for every pixel beyond the distance at which the shadow map fades out, a ray runs toward the sun (sphere tracing, at most 40 steps). In each step the distance to the nearest object is read from the distance field of the finest suitable cascade. If the ray hits an object, the pixel is in shadow. If it grazes one, the ratio "distance to the object to distance travelled" gives a soft edge (penumbra). The shadow fades in over exactly the range in which the shadow map fades out, so there is no jump.
 
-**Einschalten:** Projekteinstellung
-`rendering/lights_and_shadows/sdf_far_shadows/enabled` (Standard: aus, bestehende
-Projekte sehen unverändert aus). Dazu müssen in der `Environment` SDFGI an sein.
-Zusätzlich: `max_distance` (Standard 1000 m) und `softness` (Mindestgröße der
-Sonne in Grad, Standard 2).
+**Switching on:** project setting `rendering/lights_and_shadows/sdf_far_shadows/enabled` (default: off, existing projects look unchanged). SDFGI must be on in the `Environment`. In addition: `max_distance` (default 1000 m) and `softness` (minimum size of the sun in degrees, default 2).
 
-**Wichtig für gutes Ergebnis:**
-- `directional_shadow_max_distance` der Sonne kleiner stellen (z. B. 60 bis
-  100 m), damit die Schattenkarten die Auflösung auf den Nahbereich
-  konzentrieren.
-- SDFGI muss die Ferne abdecken: Der Standard (4 Cascades, kleinste Zelle 0,2 m)
-  reicht nur etwa 200 m weit. Für Berge und Hochhäuser mehr Cascades (6 bis 7)
-  und eine größere kleinste Zelle (z. B. 0,5 m) einstellen.
-- Es schatten nur Objekte, die SDFGI sieht (statische große Geometrie). Das Feld
-  ist grob (Zellen bis zu mehreren Metern in der Ferne), die Schatten sind darum
-  weich und ungenau im Detail. Das ist bei Unreal ebenso und gewollt.
+**Important for a good result:**
+- Set the sun's `directional_shadow_max_distance` smaller (e.g. 60 to 100 m) so that the shadow maps concentrate their resolution on the near range.
+- SDFGI must cover the distance: the default (4 cascades, smallest cell 0.2 m) reaches only about 200 m. For mountains and skyscrapers set more cascades (6 to 7) and a larger smallest cell (e.g. 0.5 m).
+- Only objects that SDFGI sees cast shadows (large static geometry). The field is coarse (cells up to several metres in the distance), so the shadows are soft and imprecise in detail. This is the same in Unreal and intended.
 
-**Grenzen (ehrlich):**
-- Nur Forward+ und nur bei SDFGI. Auf Mobile, Compatibility und ohne SDFGI
-  passiert nichts. Das ist keine Lösung für schwache Karten; für die sind
-  Baustein 2 und 7 besser.
-- Nur direktionale Lichter.
-- Nicht in Volumetric Fog und nicht für Objekte, die SDFGI nicht sieht.
-- Die Bindung der Distanzfeld-Texturen im Szenen-Shader ist neu (8 Texturen);
-  bei ausgeschalteter Einstellung wird nichts davon gelesen.
+**Limits (honestly):**
+- Forward+ only and only with SDFGI. On Mobile, Compatibility and without SDFGI nothing happens. This is no solution for weak GPUs; building blocks 2 and 7 are better for them.
+- Directional lights only.
+- Not in volumetric fog and not for objects that SDFGI does not see.
+- Binding the distance field textures in the scene shader is new (8 textures); with the setting off, none of it is read.
 
-**Überarbeitung nach dem PC-Test (RTX 3080):**
-- *Rechteckiger Rand, wo das Feld endet:* Der Strahl startet nicht mehr nahe am
-  Feldrand (2 Zellen Abstand nötig), und im äußersten Cascade blendet der
-  Schatten über 20 % der Feldbreite sanft aus. Der dunklere Innenbereich ist
-  weg, der Übergang ist weich.
-- *Türme beschatten sich selbst, Schatten beginnt neben dem Fuß:* Der Strahl
-  startet nur noch eine Dreiviertel-Zelle entlang der Normale über der Fläche
-  (vorher 1,5 Zellen entlang Licht und Normale), und das Feld zählt dort nicht
-  als Hindernis, wo es nur die Fläche des Pixels selbst beschreibt (Ebene
-  senkrecht zur Normale). Pixel, die der Sonne abgewandt sind, bekommen sofort
-  „kein Fernschatten“. Der Schatten setzt jetzt direkt am Fuß an. Die dunklen
-  Flecken auf den Türmen sind echte Schatten anderer Türme (gleich in der
-  Vergleichsaufnahme mit großer Schattenentfernung).
-- *Dünne dunkle Linien am Horizont:* Sie kamen von einzelnen Abtastwerten des
-  Feldes, die zu klein waren (Ausreißer von einer Zelle), nicht von Cascade-
-  Rändern. Ein Strahl zählt jetzt nur dann als verdeckt, wenn zwei Abtastungen
-  hintereinander klein sind. Rest: auf dem Software-Treiber etwa ein schwacher
-  Pixel (87 % Helligkeit) an einer Stelle; auf der GPU nicht beurteilbar.
-- *Die zwei kleinsten Türme werfen kaum Schatten:* Das ist die Auflösung des
-  Feldes. In der Ansicht von oben (Kamera 420 m hoch) liegt der Boden in den
-  gröbsten Cascades mit 8 bis 16 m Zellen, ein Turm von wenigen Metern
-  Kantenlänge ist dort kleiner als eine Zelle. Bodennah (feine Cascades) werfen
-  dieselben Türme Schatten. Abhilfe: kleinere kleinste Zelle, mehr Cascades
-  oder später Mesh-Distanzfelder (Nr. 8).
+**Refinements after the PC test (RTX 3080):**
+- *Rectangular edge where the field ends:* the ray no longer starts near the field edge (2 cells of distance required), and in the outermost cascade the shadow fades out gently over 20 % of the field width. The darker inner area is gone; the transition is soft.
+- *Towers shadow themselves, shadow starts beside the foot:* the ray now starts only three quarters of a cell along the normal above the surface (before: 1.5 cells along light and normal), and the field does not count as an obstacle where it merely describes the pixel's own surface (plane perpendicular to the normal). Pixels facing away from the sun get "no far shadow" at once. The shadow now begins right at the foot. The dark patches on the towers are real shadows of other towers (the same in the comparison shot with a large shadow distance).
+- *Thin dark lines at the horizon:* they came from single samples of the field that were too small (outliers of one cell), not from cascade edges. A ray now counts as blocked only if two consecutive samples are small. Remainder: on the software driver about one faint pixel (87 % brightness) at one spot; not assessable on a GPU.
+- *The two smallest towers cast hardly any shadow:* this is the resolution of the field. In the top view (camera 420 m high) the ground lies in the coarsest cascades with 8 to 16 m cells; a tower a few metres wide is smaller than a cell there. Near the ground (fine cascades) the same towers cast shadows. Remedies: a smaller smallest cell, more cascades or, later, mesh distance fields (no. 8).
 
-**Kosten:** Gemessen auf Noas RTX 3080 (960x540, 6 Cascades, Testszene) vor der
-Überarbeitung: 1,47 ms aus, 4,02 ms an, also etwa +2,5 ms. Die überarbeitete
-Fassung ist nicht neu gemessen (die Cloud-VM hat keinen echten Grafikchip, die
-Zeiten dort schwanken um Faktor 2 und sind unbrauchbar). Der Strahl läuft nur für
-Pixel hinter der Schattenentfernung und nur für Pixel, die der Sonne zugewandt
-sind. Eine Variante mit weniger Schritten (28 statt 40, größere Schrittweite)
-wurde ausprobiert und verworfen: Sie bringt die Linien am Horizont zurück.
-Mögliche spätere Einsparungen: Berechnung in halber Auflösung mit
-tiefenbewusstem Hochskalieren (größerer Umbau), oder weniger Schritte, wenn die
-Kamera nah am Boden ist.
+**Cost:** measured on an RTX 3080 (960x540, 6 cascades, test scene) before the refinements: 1.47 ms off, 4.02 ms on, so about +2.5 ms. The refined version has not been re-measured (the cloud VM has no real graphics chip; times there vary by a factor of 2 and are unusable). The ray runs only for pixels beyond the shadow distance and only for pixels facing the sun. A variant with fewer steps (28 instead of 40, larger step size) was tried and rejected: it brings the lines at the horizon back. Possible later savings: computing at half resolution with depth-aware upscaling (a larger rebuild), or fewer steps when the camera is close to the ground.
 
-**Dateien:** `servers/rendering/renderer_rd/shaders/forward_clustered/`
-(`scene_forward_clustered_inc.glsl`: Funktion `sdfgi_far_shadow`;
-`scene_forward_clustered.glsl`: Einbindung nach dem Cascade-Ausblenden),
-`render_forward_clustered.cpp/.h` (Flag, Parameter, Textur-Bindung 39),
-`rendering_server.cpp` (Projekteinstellungen), Testprojekt
-`tests/sdf_far_shadows`.
+**Files:** `servers/rendering/renderer_rd/shaders/forward_clustered/` (`scene_forward_clustered_inc.glsl`: function `sdfgi_far_shadow`; `scene_forward_clustered.glsl`: hook-in after the cascade fade-out), `render_forward_clustered.cpp/.h` (flag, parameters, texture binding 39), `rendering_server.cpp` (project settings), test project `tests/sdf_far_shadows`.
 
-## Test (Stand 2026-12-25)
+## Test
 
-Gebaut und gelaufen in der Cloud-VM mit Software-Vulkan (lavapipe, kein echter
-Grafikchip). Testprojekt: `tests/sdf_far_shadows` (flache Ebene 4 km groß,
-fünf Türme in 120 bis 450 m Entfernung, Sonne mit 40 m Schattenentfernung,
-SDFGI mit 6 Cascades und 0,5 m kleinster Zelle).
+Built and run in the cloud VM with software Vulkan (lavapipe, no real graphics chip). Test project: `tests/sdf_far_shadows` (a flat plane 4 km in size, five towers at 120 to 450 m distance, sun with a 40 m shadow distance, SDFGI with 6 cascades and 0.5 m smallest cell).
 
 ```
 cd tests/sdf_far_shadows
-godot --rendering-driver vulkan --rendering-method forward_plus -- --far=on --out=an.png
-godot --rendering-driver vulkan --rendering-method forward_plus -- --far=off --out=aus.png
+godot --rendering-driver vulkan --rendering-method forward_plus -- --far=on --out=on.png
+godot --rendering-driver vulkan --rendering-method forward_plus -- --far=off --out=off.png
 ```
 
-Weitere Argumente: `--cam=high` (Blick von oben), `--softness=<Grad>`,
-`--nosdfgi`, `--frames=<n>`. (Mit einem Template-Build braucht der Aufruf
-`disable_path_overrides=no`, im Editor-Build reicht `--path`.)
+More arguments: `--cam=high` (view from above), `--softness=<degrees>`, `--nosdfgi`, `--frames=<n>`. (With a template build the call needs `disable_path_overrides=no`; with the editor build `--path` is enough.)
 
-Ergebnis:
-- Die Shader übersetzen auf lavapipe ohne Fehler, alle Varianten.
-- **An:** Die Türme werfen ihre Schatten weit über die 40 m hinaus, auch auf
-  andere Türme. **Aus:** dahinter kein Schatten, wie bisher. Vergleichsbilder:
-  `/mnt/project-files/fernschatten/`.
-- Mit SDFGI aus ändert die Einstellung das Bild nicht (Pixel für Pixel gleich).
-- **Kantenqualität ist noch mäßig:** In der Ferne sind die SDFGI-Zellen 8 bis
-  16 m groß (6 Cascades, kleinste Zelle 0,5 m), die Schattenkanten zeigen daher
-  Stufen und sind weich. Die Kantenbreite ist auf mindestens zwei Zellen
-  gesetzt. Feineres Ergebnis: kleinere kleinste Zelle oder Mesh-Distanzfelder
-  (Rangliste Nr. 8).
-- Nicht getestet: echte GPU (RTX 5090, RTX 3080, iGPU), Messung der Bildzeit,
-  Mehrfachansicht (VR), Zusammenspiel mit Lightmaps (der Schatten greift dort
-  nur im Standard- und im Overlay-Modus).
+Result:
+- The shaders compile on lavapipe without errors, all variants.
+- **On:** the towers cast their shadows far beyond the 40 m, also onto other towers. **Off:** no shadow beyond, as before. Comparison pictures: `/mnt/project-files/fernschatten/`.
+- With SDFGI off, the setting does not change the picture (pixel for pixel the same).
+- **Edge quality is still moderate:** in the distance the SDFGI cells are 8 to 16 m (6 cascades, smallest cell 0.5 m), so the shadow edges show steps and are soft. The edge width is set to at least two cells. A finer result: a smaller smallest cell or mesh distance fields (ranking no. 8).
+- Not tested: a real GPU (RTX 5090, RTX 3080, iGPU), frame time measurement, multiview (VR), interplay with lightmaps (the shadow applies there only in standard and overlay mode).

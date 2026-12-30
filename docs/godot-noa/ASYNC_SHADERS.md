@@ -52,7 +52,7 @@ Mobile projects do not get the settings. Delete the two lines (or set `enabled` 
   frame or two (without the hold the first frame of a level showed hundreds of placeholders), so the screen moves into a
   `CanvasLayer` named `ShaderWarmupHold` (layer 128) under the root window and leaves when
   `get_pending_shader_compilations()` is 0, after `hold_timeout` seconds (default 5, wall clock, so a covered window
-  cannot hold it) or after 300 drawn frames. The level already runs under the screen during that time: `_ready`,
+  cannot hold it); there is no frame limit, so a high frame rate does not end the hold early. The level already runs under the screen during that time: `_ready`,
   `_process`, physics and animations are not delayed, they just are not seen yet; mouse input does not reach the level
   while the screen is on top. During the hold shaders compile with full priority. `hold_timeout = 0` turns it off.
 

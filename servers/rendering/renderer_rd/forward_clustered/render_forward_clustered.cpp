@@ -2289,6 +2289,35 @@ void RenderForwardClustered::_render_3d_upscaling(const RenderDataRD *p_render_d
 	}
 }
 
+void RenderForwardClustered::_age_out_motion_vectors(const RenderDataRD *p_render_data) {
+	if (!p_render_data) {
+		return;
+	}
+	const uint64_t frame = RSG::rasterizer->get_frame_number();
+
+	// Process RT-only instances
+	if (p_render_data->rt_instances) {
+		for (uint32_t i = 0; i < (uint32_t)p_render_data->rt_instances->size(); i++) {
+			GeometryInstanceForwardClustered *inst =
+					static_cast<GeometryInstanceForwardClustered *>((*p_render_data->rt_instances)[i]);
+			if (inst) {
+				inst->age_out_motion(frame);
+			}
+		}
+	}
+
+	// Process raster instances
+	if (p_render_data->instances) {
+		for (uint32_t i = 0; i < (uint32_t)p_render_data->instances->size(); i++) {
+			GeometryInstanceForwardClustered *inst =
+					static_cast<GeometryInstanceForwardClustered *>((*p_render_data->instances)[i]);
+			if (inst) {
+				inst->age_out_motion(frame);
+			}
+		}
+	}
+}
+
 void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Color &p_default_bg_color) {
 	scene_state.used_uniform_buffer_count = 0;
 
@@ -2298,6 +2327,11 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 	Ref<RenderSceneBuffersRD> rb = p_render_data->render_buffers;
 	ERR_FAIL_COND(rb.is_null());
+
+	// Must run before _fill_render_list(). Builds with ray tracing compiled in age the instances
+	// earlier in RenderForwardClusteredPT, then this is a no-op (last_aged_frame).
+	_age_out_motion_vectors(p_render_data);
+
 	Ref<RenderBufferDataForwardClustered> rb_data;
 	if (rb->has_custom_data(RB_SCOPE_FORWARD_CLUSTERED)) {
 		// Our forward clustered custom data buffer will only be available when we're rendering our normal view.

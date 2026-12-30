@@ -929,6 +929,10 @@ protected:
 
 	/* Rendering */
 
+	// Resets prev_transform of instances that did not move for a frame. Shared with the path tracing subclass,
+	// last_aged_frame makes repeated calls in the same frame a no-op.
+	void _age_out_motion_vectors(const RenderDataRD *p_render_data);
+
 	virtual void _render_scene(RenderDataRD *p_render_data, const Color &p_default_bg_color) override;
 	virtual void _render_buffers_debug_draw(const RenderDataRD *p_render_data) override;
 

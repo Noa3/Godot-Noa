@@ -149,7 +149,8 @@ String RemoteControlServer::configured_token() {
 	List<String> args = OS::get_singleton()->get_cmdline_args();
 	for (const String &arg : args) {
 		if (arg.begins_with("--remote-control-token=")) {
-			return arg.get_slice("=", 1);
+			// Everything after the first "=": a token may contain "=" (base64 padding).
+			return arg.substr(String("--remote-control-token=").length());
 		}
 	}
 	// Only for the process that was asked to serve: games started from the editor inherit the environment.

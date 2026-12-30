@@ -15,10 +15,10 @@ Module `modules/render_quality`. Four levels plus `Custom`:
 
 | Level | Antialiasing | 3D resolution | Shadows | Screen effects |
 |---|---|---|---|---|
-| Low | FXAA | 77 % (FSR 1.0) | hard, 2048 | none, no glow |
+| Low | FXAA | 67 % (FSR 1.0) | hard, 2048 | none, no glow |
 | Medium | SMAA | 100 % | soft (low), 4096 | SSAO, glow |
 | High | MSAA 2x + SMAA | 100 % | soft (medium), 4096 | SSAO, SSIL, SSR, glow, volumetric fog |
-| Ultra | MSAA 4x + SMAA | 100 % | soft (high), 8192 | everything, also SDFGI (if the environment asks for it), SSAO/SSR at full resolution |
+| Ultra | MSAA 4x + SMAA + TAA (Forward+ only) | 100 % | soft (high), 8192 | everything, also SDFGI (64 rays without the GI ladder, if the environment asks for it), SSAO/SSIL/SSR at full resolution |
 
 The levels also set anisotropic filtering (2x to 16x), the mesh LOD threshold and the quality of SSAO, SSIL, SSR, subsurface scattering, SDFGI and volumetric fog.
 
@@ -31,7 +31,7 @@ The levels also set anisotropic filtering (2x to 16x), the mesh LOD threshold an
 - **`Custom` (the default) does nothing.** Existing and imported projects keep their look. Only projects made from the templates start with a level.
 - Works in the running game only, not in the editor. The Compatibility renderer ignores what it cannot do.
 - The module can be left out (`module_render_quality_enabled=no`); the class is then missing in the game.
-- The levels are deliberately cautious (SDFGI only on Ultra). The exact values are in `modules/render_quality/render_quality.cpp` and are easy to change there if measurements on other hardware show something different.
+- The levels are deliberately cautious (SDFGI only on Ultra unless the project sets `rendering/quality/gi_ladder_from_level`; measured in the `3d_high` example at 1280x720: Ultra costs about 1.2 ms on an RTX 5090 and about 3.1 ms on an RTX 3080, so there is room). The exact values are in `modules/render_quality/render_quality.cpp` and are easy to change there if measurements on other hardware show something different.
 
 ## 2. Project templates
 
@@ -47,9 +47,12 @@ The templates are **not in the editor**. They live in this repository under `tem
 
 | id | Renderer | Content |
 |---|---|---|
-| `3d_high` | Forward+ | Courtyard with a wooden pergola, brick and plaster walls, tiled floor, mirror plinth and metal, ceramic and glass objects (own textures); sun through the pergola and windows shows shadows, reflections, ambient occlusion, haze and scattered light; quality level High; keys 1 to 4 switch levels in game, Ultra adds SDFGI lighting |
-| `3d_light` | Mobile | the same courtyard with 512 px textures, cheaper settings, level Medium, no screen effects; for weak hardware and phones |
+| `3d_high` | Forward+ | Courtyard with a wooden pergola, brick and plaster walls, tiled floor, mirror plinth and metal, ceramic and glass objects (own textures); sun through the pergola and windows shows shadows, reflections, ambient occlusion, haze and scattered light; quality level High; keys 1 to 4 switch levels in game; a landscape of hills, a path, rocks, bushes, conifers, oaks and birches, a textured meadow and flowers lies around the courtyard; SDFGI lighting from High on (GI ladder set in the template), Ultra adds more rays, TAA and full-resolution effects |
+| `3d_light` | Mobile | the same courtyard and landscape with 512 px textures, cheaper settings, level Medium, no screen effects (the Mobile renderer has none, so the game only offers Low, Medium and High); for weak hardware and phones |
 | `2d` | Mobile | 2D scene at sunset with parallax mountains, readable platforms, glowing gems, lights, fireflies and a character with squash and stretch; HDR 2D, glow; no 3D in the project, so the slim export leaves 3D out |
+| `3d_third_person` | Forward+ | Starter for a third-person game: character built from basic shapes (easy to swap for your own model), orbit camera on a SpringArm3D (does not clip into walls), mouse and controller look, walking, sprinting, jumping (coyote time), a ramp, a platform, stepping stones, crates, collectible orbs, a pause menu with the graphics level; input actions are set up in the Input Map |
+| `3d_first_person` | Forward+ | The same level from the first-person view: mouse and controller look, walking, sprinting, jumping, head bob, a flashlight (F) with shadows, collectible orbs, a pause menu with the graphics level |
+| `2d_platformer` | Mobile | A short platformer level at sunset: a character with a forgiving jump (coyote time, jump buffer, variable jump height), squash and stretch, a smoothly following camera, a moving platform, spikes, checkpoint flags, gems with a counter, a goal flag; keyboard and controller through the Input Map; no 3D in the project; new export presets start with Compress Files on |
 
 Each template also brings fitting project settings (main scene, suggested renderer, antialiasing, shadow filter, window size and so on). The renderer is only a suggestion and can be changed in the dialog. 3D templates set a default `Environment` (`default_env.tres`) so that every *new* 3D scene in the project looks good too.
 
@@ -77,4 +80,3 @@ All templates are original work. The textures are generated by scripts (`tools/g
 
 - The preview images (`preview.png`) were made with a software renderer and can be redone with a real GPU.
 - Measurements (frame time per level on different GPUs): `tools/godot-noa/bench_quality.gd` measures each level and Ultra with single settings turned back (usage is in the script). On a busy GPU the numbers jump; close other GPU programs first.
-- Genre starter templates (first person, third person, 2D platformer with levels) are a possible next step.

@@ -42,6 +42,10 @@ Quick way: make a scene with a `ShaderWarmupScreen` as root, set it as the main 
 (scenes, meshes, materials to draw once) and `next_scene`. Files in `preload_paths` are only read ahead, the next
 scene is read ahead automatically.
 
+With asynchronous shader compilation on (Hide or Placeholder mode, the default for new Forward+ projects) the screen stays
+on top of `next_scene` until its objects show their real materials (`get_pending_shader_compilations()` is 0), at
+most `hold_timeout` seconds (default 5). The level runs underneath during that time, see `ASYNC_SHADERS.md`.
+
 Own look: use a `ShaderWarmup` node and the signals `progress_changed(progress, status)` and `finished(skipped)`.
 
 Project-wide settings (module `shader_warmup`):

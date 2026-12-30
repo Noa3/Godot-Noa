@@ -26,7 +26,7 @@ The template runs without a window only; an export with the feature `dedicated_s
 
 ## Example files
 
-For a dedicated server export, the export writes these next to the program (option "Godot Noa > Server Example Files", on): `server.cfg` (settings for `ServerRuntime`), `start-server.sh` (Windows: `start-server.bat`), a systemd file `<name>.service` and a `Dockerfile`. Existing files are never overwritten. There are no server uploads and no accounts; the files are templates to adapt (user, paths, port). The systemd file and the Dockerfile pass on `SIGTERM` so the game can save before it exits (see `SERVER_RUNTIME.md`).
+For a dedicated server export, the export writes these next to the program (option "Godot Noa > Server Example Files", on): `server.cfg` (settings for `ServerRuntime`), `start-server.sh` (Windows: `start-server.bat`), and a systemd file `<name>.service`. Existing files are never overwritten. There are no server uploads and no accounts; the files are templates to adapt (user, paths, port). The systemd file passes on `SIGTERM` so the game can save before it exits (see `SERVER_RUNTIME.md`). A container image (Dockerfile, compose file, optional build) is its own option, see `SERVER_DOCKER.md`.
 
 ## Measuring
 

@@ -1072,6 +1072,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 
 	Color clear_color = p_default_bg_color;
 	bool load_color = false;
+	bool keep_clear_alpha = false; // Environment.background_use_alpha: the alpha of the background colour reaches a transparent viewport.
 	bool copy_canvas = false;
 	bool use_ambient_cubemap = false;
 	bool use_reflection_cubemap = false;
@@ -1097,6 +1098,7 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 			case RSE::ENV_BG_CLEAR_COLOR:
 			case RSE::ENV_BG_COLOR: {
 				clear_color = bg_mode == RSE::ENV_BG_CLEAR_COLOR ? p_default_bg_color : environment_get_bg_color(p_render_data->environment);
+				keep_clear_alpha = bg_mode == RSE::ENV_BG_COLOR && p_render_data->transparent_bg && environment_get_bg_alpha(p_render_data->environment);
 
 				if (!p_render_data->transparent_bg && environment_get_fog_enabled(p_render_data->environment)) {
 					draw_sky_fog_only = true;
@@ -1251,13 +1253,16 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 		if (!load_color) {
 			Color cc = clear_color * inverse_luminance_multiplier;
 			if (rb_data.is_valid()) {
-				cc.a = 0; // For transparent viewport backgrounds.
+				// For transparent viewport backgrounds: transparent, or the alpha of the colour (the luminance multiplier is not for alpha).
+				cc.a = keep_clear_alpha ? clear_color.a : 0;
 			}
 
 			c.push_back(cc); // Our render buffer.
 			if (rb_data.is_valid()) {
 				if (use_msaa) {
-					c.push_back(clear_color * inverse_luminance_multiplier); // Our resolve buffer.
+					Color resolve_cc = clear_color * inverse_luminance_multiplier;
+					resolve_cc.a = clear_color.a;
+					c.push_back(resolve_cc); // Our resolve buffer.
 				}
 				if (using_subpass_post_process) {
 					c.push_back(Color()); // Our 2D buffer we're copying into.
@@ -2658,7 +2663,7 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 		RID pipeline_rd;
 		RID vertex_array_rd;
 		RID index_array_rd;
-		uint32_t ubershader_iterations = (disable_ubershaders ? 1 : 2);
+		uint32_t ubershader_iterations = (RD::get_singleton()->ubershaders_disabled() ? 1 : 2);
 		bool pipeline_valid = false;
 		while (pipeline_key.ubershader < ubershader_iterations) {
 			// Skeleton and blend shape.
@@ -3436,7 +3441,7 @@ static RD::FramebufferFormatID _get_shadow_atlas_framebuffer_format_for_pipeline
 }
 
 void RenderForwardMobile::_mesh_compile_pipeline_for_surface(SceneShaderForwardMobile::ShaderData *p_shader, void *p_mesh_surface, bool p_instanced_surface, RSE::PipelineSource p_source, SceneShaderForwardMobile::ShaderData::PipelineKey &r_pipeline_key, Vector<ShaderPipelinePair> *r_pipeline_pairs) {
-	if (disable_ubershaders) {
+	if (RD::get_singleton()->ubershaders_disabled()) {
 		return;
 	}
 
@@ -3667,8 +3672,7 @@ RenderForwardMobile::RenderForwardMobile() {
 	// Godot-Noa: must be set before the first render buffer or pipeline asks for the depth format.
 	RenderSceneBuffersRD::prefer_float_depth = GLOBAL_DEF_RST("rendering/forward_mobile/float_depth_buffer", false);
 
-	disable_ubershaders = RD::get_singleton()->get_driver_workarounds().disable_ubershaders;
-	if (disable_ubershaders) {
+	if (RD::get_singleton()->ubershaders_disabled()) {
 		print_verbose("Ubershaders: Disabled");
 	} else {
 		print_verbose("Ubershaders: Enabled");

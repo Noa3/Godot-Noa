@@ -88,6 +88,12 @@ private:
 	int normal_max_fps = 0;
 	uint64_t last_idle_check_msec = 0;
 
+	// Health file (for container health checks).
+	String health_file_path;
+	uint64_t last_health_msec = 0;
+	bool health_warned = false;
+	void _write_health_file();
+
 	// Commands.
 	HashMap<String, Command> commands;
 

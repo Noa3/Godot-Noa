@@ -2655,6 +2655,8 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 	Color clear_color;
 	bool load_color = false;
+	// Environment.background_use_alpha: the alpha of the background colour reaches a transparent viewport.
+	bool keep_clear_alpha = false;
 
 	if (get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_OVERDRAW) {
 		clear_color = Color(0, 0, 0, 1); //in overdraw mode, BG should always be black
@@ -2672,6 +2674,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			case RSE::ENV_BG_CLEAR_COLOR:
 			case RSE::ENV_BG_COLOR: {
 				clear_color = bg_mode == RSE::ENV_BG_CLEAR_COLOR ? p_default_bg_color : environment_get_bg_color(p_render_data->environment);
+				keep_clear_alpha = bg_mode == RSE::ENV_BG_COLOR && p_render_data->transparent_bg && environment_get_bg_alpha(p_render_data->environment);
 
 				if (!p_render_data->transparent_bg && (RendererRD::Fog::get_active(rb.ptr(), p_render_data->environment).is_valid() || environment_get_fog_enabled(p_render_data->environment))) {
 					draw_sky_fog_only = true;
@@ -2856,7 +2859,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 		{
 			Vector<Color> c;
 			if (!load_color) {
-				if (using_separate_specular || rb_data.is_valid()) {
+				if ((using_separate_specular || rb_data.is_valid()) && !(keep_clear_alpha && !using_sss)) {
 					// Effects that rely on separate specular, like subsurface scattering, must clear the alpha to zero.
 					clear_color.a = 0;
 				}

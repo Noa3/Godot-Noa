@@ -30,6 +30,7 @@
 
 #include "os_windows.h"
 
+#include "cpu_topology.h"
 #include "display_server_windows.h"
 #include "lang_table.h"
 #include "windows_terminal_logger.h"
@@ -2356,6 +2357,27 @@ String OS_Windows::get_model_name() const {
 		return board_name;
 	}
 	return OS::get_model_name();
+}
+
+// The walk in cpu_topology.h relies on this record header.
+static_assert(offsetof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Relationship) == 0 && offsetof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX, Size) == 4 && RelationProcessorCore == WindowsCpuTopology::RELATION_PROCESSOR_CORE, "Unexpected SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX layout.");
+
+int OS_Windows::get_physical_processor_count() const {
+	// One record per core (SMT siblings share a record), over all processor groups. Without an answer the logical count is returned.
+	DWORD length = 0;
+	GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &length);
+	if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || length == 0) {
+		return get_processor_count();
+	}
+	Vector<uint8_t> buffer;
+	buffer.resize(length);
+	if (!GetLogicalProcessorInformationEx(RelationProcessorCore, (PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)buffer.ptrw(), &length)) {
+		return get_processor_count();
+	}
+	const int cores = WindowsCpuTopology::count_records(buffer.ptr(), length, WindowsCpuTopology::RELATION_PROCESSOR_CORE);
+	// Not limited to the logical count: that one may only cover the processor group of this process, and the worker
+	// pool never uses a group wider than its number of threads anyway.
+	return cores > 0 ? cores : get_processor_count();
 }
 
 String OS_Windows::get_processor_name() const {

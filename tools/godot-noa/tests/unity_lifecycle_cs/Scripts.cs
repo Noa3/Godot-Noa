@@ -114,6 +114,14 @@ public class AnimatedFieldUser : MonoBehaviour
     void LateUpdate() { Log.last = $"animated {currentDirection} {currentFrame} {tint.g:0.#} {tint.a:0.#} {(applied > 0 ? "applied" : "never")}"; }
 }
 
+// Receives animation events: a method without parameter and one with an int that has a default.
+public class EventUser : MonoBehaviour
+{
+    int footsteps, oneShots, lastNumber = -1;
+    void PlayFootstep() { footsteps++; Log.last = $"events {footsteps} {oneShots} {lastNumber}"; }
+    void CallEventOneShot(int number = 0) { oneShots++; lastNumber = number; Log.last = $"events {footsteps} {oneShots} {lastNumber}"; }
+}
+
 public class LightFlicker : MonoBehaviour
 {
     void Start()
@@ -275,6 +283,11 @@ public class CameraProbe : MonoBehaviour
         Check("moving the transform moves the view", Near(moved.x, 5f) && Near(moved.y, 3f));
         cam.backgroundColor = new Color(1f, 0f, 0f, 1f);
         Check("backgroundColor", Near(cam.backgroundColor.r, 1f) && Near(cam.backgroundColor.g, 0f));
+        // The colour belongs to the camera node (Camera2D.background_color), the project's clear colour is left alone.
+        var node2 = ((Godot.SceneTree)Godot.Engine.GetMainLoop()).Root.GetViewport().GetCamera2D();
+        Check("backgroundColor drives Camera2D.BackgroundColor", node2 != null && node2.BackgroundColor.R > 0.99f && node2.BackgroundColor.G < 0.01f);
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        Check("clearFlags SolidColor sets Camera2D background mode Color", node2.BackgroundMode == Godot.Camera2D.BackgroundModeEnum.Color && cam.clearFlags == CameraClearFlags.SolidColor);
     }
 }
 

@@ -105,6 +105,17 @@ String OS_MacOS::get_model_name() const {
 	return OS_Unix::get_model_name();
 }
 
+int OS_MacOS::get_physical_processor_count() const {
+	// All performance and efficiency cores of the machine; SMT threads are not counted. Without an answer the logical count is returned.
+	const int logical = get_processor_count();
+	int cores = 0;
+	size_t size = sizeof(cores);
+	if (sysctlbyname("hw.physicalcpu", &cores, &size, nullptr, 0) == 0 && cores > 0) {
+		return MIN(cores, logical);
+	}
+	return logical;
+}
+
 String OS_MacOS::get_processor_name() const {
 	char buffer[256];
 	size_t buffer_len = 256;

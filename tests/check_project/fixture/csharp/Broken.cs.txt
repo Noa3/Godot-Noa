@@ -1,0 +1,1 @@
+public class Broken { void F() { int x = "text"; } }

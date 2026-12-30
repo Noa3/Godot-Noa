@@ -34,7 +34,8 @@ Rule of thumb: **in Compatibility, everything a shader writes or reads as a colo
 8. **Vertex colour:** decide once which space is meant, and document it. Our ribbons read it as sRGB (as the developer enters the Color) and decode in Forward+/Mobile (`ribbon_vertex_color` in Spline Kit). Upstream (`StandardMaterial3D`, Trail3D) leaves it raw; that stays.
 9. **Shaders without preprocessing:** code that a module sets directly with `RenderingServer::shader_set_code` (SurfaceLayerMaterial, the sky of AtmosphereSkyMaterial) does not go through the shader preprocessor; `#if` does not work there ("Unknown character #"). Insert the Compat line from C++ there (placeholder in the shader code, `OS::get_singleton()->get_current_rendering_method() == "gl_compatibility"`). Shaders from a `Shader` resource (ShaderMaterial, `ShaderPresetMaterial`) have `#if`.
 10. **Partial opacity of coloured layers** (alpha 0 to 1 over any background) cannot be matched across the board in Compatibility because the result depends on the background (a bright layer with alpha 0.085 over a dark floor: Forward+ 0.0423, Compat 0.0214). This is a renderer limit; only black layers (rule 5) and full opacity match.
-11. **Always a test:** measure a construct you newly add with `tests/compat_srgb_probe` or with your own scene in the three renderers (below).
+11. **Built-in variables are not visible inside your own shader functions** (`INV_VIEW_MATRIX`, `VIEW_MATRIX`, `TIME`, `VERTEX`...): pass them in as arguments, otherwise every material using the include fails with `Unknown identifier`.
+12. **Always a test:** measure a construct you newly add with `tests/compat_srgb_probe` or with your own scene in the three renderers (below).
 
 ## Building blocks to copy (spatial shader)
 

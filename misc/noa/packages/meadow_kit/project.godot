@@ -1,0 +1,8 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="Meadow Kit"
+run/main_scene="res://addons/meadow_kit/demo/meadow_demo.tscn"
+config/features=PackedStringArray("4.8", "Forward Plus")

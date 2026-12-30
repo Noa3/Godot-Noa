@@ -462,16 +462,41 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 		}
 	}
 
-	// Events become method calls on the Animator's node (the scripts are not converted, so they find no method).
+	// Events become calls of UnityAnimationEvents.fire() on a child of the Animator's object; the compat layer, which knows the scripts, passes
+	// them on to the methods of that name (Unity: all scripts of the object, with the int, float or string parameter of the event).
 	Array events = d.get("m_Events", Array());
 	if (!events.is_empty()) {
+		NodePath event_target(".");
+		if (p_go && ClassDB::class_exists("UnityAnimationEvents")) {
+			Node *relay = const_cast<Node *>(p_go)->get_node_or_null(NodePath("UnityAnimationEvents"));
+			if (!relay) {
+				relay = Object::cast_to<Node>(ClassDB::instantiate("UnityAnimationEvents"));
+				if (relay) {
+					relay->set_name("UnityAnimationEvents");
+					const_cast<Node *>(p_go)->add_child(relay, true);
+				}
+			}
+			if (relay) {
+				event_target = NodePath("UnityAnimationEvents");
+			}
+		}
+		const bool relayed = event_target != NodePath(".");
 		const int track = b.anim->add_track(Animation::TYPE_METHOD);
-		b.anim->track_set_path(track, NodePath("."));
+		b.anim->track_set_path(track, event_target);
 		for (int i = 0; i < events.size(); i++) {
 			Dictionary ev = events[i];
 			Dictionary call;
-			call["method"] = StringName(String(ev.get("functionName", "")));
-			call["args"] = Array();
+			Array args;
+			if (relayed) {
+				call["method"] = StringName("fire");
+				args.push_back(String(ev.get("functionName", "")));
+				args.push_back((int)UnityYAML::to_int(ev.get("intParameter", 0)));
+				args.push_back((double)UnityYAML::to_float(ev.get("floatParameter", 0.0)));
+				args.push_back(String(ev.get("data", "")));
+			} else {
+				call["method"] = StringName(String(ev.get("functionName", "")));
+			}
+			call["args"] = args;
 			const real_t t = UnityYAML::to_float(ev.get("time", 0.0));
 			b.max_time = MAX(b.max_time, t);
 			b.anim->track_insert_key(track, t, call);
@@ -591,7 +616,25 @@ struct ControllerBuilder {
 		return n == 1 ? p_base : vformat("%s_%d", p_base, n);
 	}
 
+	// A state without a usable clip (an empty state, a clip that is missing) plays an empty animation: an animation node without an
+	// animation makes the whole tree invalid while it is blended in, and nothing of any layer is applied then.
 	Ref<AnimationNodeAnimation> clip_node(const Variant &p_original_ref) {
+		Ref<AnimationNodeAnimation> node = clip_node_inner(p_original_ref);
+		if (node->get_animation() == StringName()) {
+			const StringName empty_name("UnityEmptyClip");
+			if (!library->has_animation(empty_name)) {
+				Ref<Animation> empty;
+				empty.instantiate();
+				empty->set_length(1.0);
+				empty->set_loop_mode(Animation::LOOP_LINEAR);
+				library->add_animation(empty_name, empty);
+			}
+			node->set_animation(empty_name);
+		}
+		return node;
+	}
+
+	Ref<AnimationNodeAnimation> clip_node_inner(const Variant &p_original_ref) {
 		Ref<AnimationNodeAnimation> node;
 		node.instantiate();
 		if (p_original_ref.get_type() != Variant::DICTIONARY) {
@@ -723,12 +766,8 @@ struct ControllerBuilder {
 		}
 		// Direct blend trees and nested trees: the first clip stands in.
 		UnityImportReport::count("animation:direct blend tree (first clip used)");
-		Ref<AnimationNodeAnimation> n;
-		n.instantiate();
-		if (!children.is_empty()) {
-			n = clip_node(Dictionary(children[0]).get("m_Motion", Variant()));
-		}
-		return n;
+		// (with no children it still needs the empty animation: a node without one invalidates the tree)
+		return clip_node(children.is_empty() ? Variant() : Dictionary(children[0]).get("m_Motion", Variant()));
 	}
 };
 
@@ -1226,6 +1265,25 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 	p_go->add_child(player, true);
 	player->set_root_node(NodePath(".."));
 	player->add_animation_library(StringName(), b.library);
+	if (ClassDB::class_exists("UnityAnimationEvents") && !p_go->has_node(NodePath("UnityAnimationEvents"))) {
+		// A clip shared with another animator carries event tracks that point at this child: every animator that uses such a clip needs it.
+		bool needed = false;
+		LocalVector<StringName> clip_names;
+		b.library->get_animation_list(&clip_names);
+		for (const StringName &cn : clip_names) {
+			Ref<Animation> a = b.library->get_animation(cn);
+			for (int ti = 0; ti < a->get_track_count() && !needed; ti++) {
+				needed = a->track_get_type(ti) == Animation::TYPE_METHOD && a->track_get_path(ti) == NodePath("UnityAnimationEvents");
+			}
+		}
+		if (needed) {
+			Node *relay = Object::cast_to<Node>(ClassDB::instantiate("UnityAnimationEvents"));
+			if (relay) {
+				relay->set_name("UnityAnimationEvents");
+				const_cast<Node *>(static_cast<const Node *>(p_go))->add_child(relay, true);
+			}
+		}
+	}
 
 	AnimationTree *tree = memnew(AnimationTree);
 	tree->set_name("AnimationTree");

@@ -60,6 +60,15 @@ included), with the BBCode removed and C# examples left out. Exit code 0 if the 
 output lists the nearest names (`Node3D.positon` prints `Node3D.position`). It needs no project, no window and
 no display, and it exists only in the editor binary: exported games carry no class reference.
 
+## A guide inside new projects
+
+The New Project dialog has a box "Add an agent guide (AGENTS.md)", off by default. If ticked, the new project gets a short
+`AGENTS.md` written for the GodotN version that created it: how to check the project, look up the API and take a
+screenshot, and the mistakes that cost the most time. It is only ever written when a project is created, never into an
+existing project, and never over a file that is already there. The engine does not read it and exports do not include it.
+The text is `editor/project_manager/project_agent_guide.cpp`; keep it short and keep it true: when a command named there
+changes, change the text.
+
 ## Three demos that act as tests
 
 `misc/noa/packages/stage_kit/addons/stage_kit/demo/` has a product shot (metal, glass, car paint), a galaxy

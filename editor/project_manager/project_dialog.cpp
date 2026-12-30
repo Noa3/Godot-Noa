@@ -39,6 +39,7 @@
 #include "core/version.h"
 #include "editor/editor_string_names.h"
 #include "editor/gui/editor_file_dialog.h"
+#include "editor/project_manager/project_agent_guide.h"
 #include "editor/project_manager/project_operations.h"
 #include "editor/project_manager/project_template_manager.h"
 #include "editor/settings/editor_settings.h"
@@ -690,6 +691,11 @@ void ProjectDialog::ok_pressed() {
 				dialog_error->popup_centered();
 			}
 		}
+
+		// After the template, so a file of the template is never replaced.
+		if (agent_guide_check_box->is_pressed()) {
+			ProjectAgentGuide::write(project_destination_path);
+		}
 	} else {
 		HashMap<String, Variant> changed_settings;
 
@@ -1247,6 +1253,12 @@ ProjectDialog::ProjectDialog() {
 	vcs_metadata_selection->select((int)EditorVCSInterface::VCSMetadata::GIT);
 	vcs_metadata_selection->set_accessibility_name(TTRC("Version Control Metadata:"));
 	default_files_container->add_child(vcs_metadata_selection);
+
+	// Off by default. Only new projects can get the guide; nothing is ever written into an existing project.
+	agent_guide_check_box = memnew(CheckBox);
+	agent_guide_check_box->set_text(TTRC("Add an agent guide (AGENTS.md)"));
+	agent_guide_check_box->set_tooltip_text(TTRC("Writes a short AGENTS.md for coding agents into the new project: the commands to check the project, look up the API and take a screenshot, and the mistakes that cost the most time. The engine does not read it and exports do not contain it."));
+	default_files_container->add_child(agent_guide_check_box);
 
 	Control *spacer = memnew(Control);
 	spacer->set_h_size_flags(Control::SIZE_EXPAND_FILL);

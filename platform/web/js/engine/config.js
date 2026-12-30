@@ -126,6 +126,30 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 */
 		serviceWorker: '',
 		/**
+		 * The rendering driver to use (e.g. ``'webgpu'`` or ``'opengl3'``).
+		 *
+		 * @export
+		 * @memberof EngineConfig
+		 * @default
+		 * @type {string}
+		 */
+		renderingDriver: '',
+		/**
+		 * A ``GPUDevice`` to use instead of requesting one, see :js:meth:`Engine.requestWebGPUDevice`.
+		 *
+		 * @export
+		 * @memberof EngineConfig
+		 * @default
+		 * @type {?GPUDevice}
+		 */
+		preinitializedWebGPUDevice: null,
+		/**
+		 * @ignore
+		 * @export
+		 * @type {?Object}
+		 */
+		webgpuAdapterInfo: null,
+		/**
 		 * @ignore
 		 * @export
 		 * @type {!Array<string>}
@@ -214,6 +238,15 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		 * @type {?function(number)}
 		 */
 		onExit: null,
+		/**
+		 * Called when the active WebGPU device is lost. Custom shells can use this
+		 * callback to tell the player to reload the page. Not called after exit.
+		 *
+		 * @export
+		 * @memberof EngineConfig
+		 * @type {?function(?Object)}
+		 */
+		onWebGPUDeviceLost: null,
 		/**
 		 * A callback function for displaying download progress.
 		 *
@@ -329,9 +362,10 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 	 * @ignore
 	 * @param {string} loadPath
 	 * @param {!Response} response
+	 * @param {function(*):void} onError
 	 * @return {!Object}
 	 */
-	Config.prototype.getModuleConfig = function (loadPath, response) {
+	Config.prototype.getModuleConfig = function (loadPath, response, onError) {
 		let r = response;
 		const gdext = this.gdextensionLibs;
 		return {
@@ -346,11 +380,11 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 					onSuccess(result['instance'], result['module']);
 				}
 				if (typeof (WebAssembly.instantiateStreaming) !== 'undefined') {
-					WebAssembly.instantiateStreaming(Promise.resolve(r), imports).then(done);
+					WebAssembly.instantiateStreaming(Promise.resolve(r), imports).then(done).catch(onError);
 				} else {
 					r.arrayBuffer().then(function (buffer) {
-						WebAssembly.instantiate(buffer, imports).then(done);
-					});
+						return WebAssembly.instantiate(buffer, imports);
+					}).then(done).catch(onError);
 				}
 				r = null;
 				return {};
@@ -407,6 +441,14 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		}
 		locale = locale.replace('-', '_');
 		const onExit = this.onExit;
+		let onDeviceLost = this.onWebGPUDeviceLost;
+		if (this.renderingDriver === 'webgpu' && this.preinitializedWebGPUDevice && typeof onDeviceLost === 'function') {
+			this.preinitializedWebGPUDevice.lost.then(function (info) {
+				if (onDeviceLost) {
+					onDeviceLost(info);
+				}
+			});
+		}
 
 		// Godot configuration.
 		return {
@@ -422,6 +464,7 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 			'onTerminatePID': this.onTerminatePID,
 			'onFirstFrame': onFirstFrame,
 			'onExit': function (p_code) {
+				onDeviceLost = null;
 				cleanup(); // We always need to call the cleanup callback to free memory.
 				if (typeof (onExit) === 'function') {
 					onExit(p_code);

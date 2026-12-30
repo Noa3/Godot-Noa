@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Compiling the scripts of an imported Unity project asks first in the editor; these headless tests allow it.
+export GODOTN_UNITY_BUILD=1
 # The editor must never put files into an ordinary Godot project. This builds a plain project that even contains
 # files with Unity extensions (.unity, .prefab, .mat, .asset, .meta), opens it in the editor (import, scan, quit)
 # and compares the file list before and after. Only the editor's own cache (.godot) and the import files of the

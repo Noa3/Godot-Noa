@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Compiling the scripts of an imported Unity project asks first in the editor; these headless tests allow it.
+export GODOTN_UNITY_BUILD=1
 # Imports two self-made humanoid rigs with Unity-style .meta files (animationType Humanoid + humanDescription) and plays
 # the clip of one on the other. Needs an editor build with module_unity_import, gltf and (for FBX) fbx enabled.
 set -euo pipefail

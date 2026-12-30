@@ -268,4 +268,11 @@ TEST_CASE("[UnityScriptBuilder] a stray NUnit using does not make a runtime scri
 	UnityScriptBuilder::release_statics();
 }
 
+TEST_CASE("[UnityScriptBuilder] File names are escaped for MSBuild and XML") {
+	CHECK(UnityScriptBuilder::msbuild_item("Assets/Art & Sound/a.cs") == "Assets/Art &amp; Sound/a.cs");
+	CHECK(UnityScriptBuilder::msbuild_item("Assets/100%/a;b$(c)@d*e?.cs") == "Assets/100%25/a%3Bb%24%28c%29%40d%2Ae%3F.cs");
+	CHECK(UnityScriptBuilder::msbuild_item("Editor/\"/><Target Name=\"x\"") == "Editor/&quot;/&gt;&lt;Target Name=&quot;x&quot;");
+	CHECK(UnityScriptBuilder::msbuild_item("plain/Name.cs") == "plain/Name.cs");
+}
+
 } // namespace TestUnityScriptBuilder

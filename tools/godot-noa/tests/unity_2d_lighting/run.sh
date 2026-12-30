@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Compiling the scripts of an imported Unity project asks first in the editor; these headless tests allow it.
+export GODOTN_UNITY_BUILD=1
 # Renders a grey (128) sprite lit like URP's 2D renderer and checks the centre pixel against the hand calculation:
 #   Global light 0.3:               128 * 0.3          = 38
 #   Global 0.3 + white point light: 128 * (0.3 + 1.0)  = 166

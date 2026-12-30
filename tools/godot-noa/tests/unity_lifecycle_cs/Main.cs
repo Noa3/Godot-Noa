@@ -325,6 +325,22 @@ public partial class Main : Node3D
             seeker.AddChild(mid); mid.AddChild(deep);
             AddChild(seeker);
         }
+        else if (f == 74)
+        {
+            UnityEngine.PlayerPrefs.SetInt("lifecycle_pref", 7);
+            UnityEngine.Time.timeScale = 0.5f;
+            UnityEngine.Time.fixedDeltaTime = 0.01f;
+        }
+        else if (f == 76)
+        {
+            var prefs = new ConfigFile();
+            prefs.Load("user://unity_playerprefs.cfg");
+            Check("time: timeScale and fixedDeltaTime reach the engine (time scale, physics ticks)", Math.Abs(Engine.TimeScale - 0.5) < 1e-6 && Engine.PhysicsTicksPerSecond == 100
+                && UnityEngine.Time.unscaledDeltaTime >= UnityEngine.Time.deltaTime * 1.9f);
+            Check("prefs: PlayerPrefs are written on their own, without Save()", prefs.HasSectionKey("prefs", "lifecycle_pref"));
+            UnityEngine.Time.timeScale = 1f;
+            UnityEngine.Time.fixedDeltaTime = 1f / 60f;
+        }
         else if (f == 75)
         {
             Check("find: GetComponentInChildren(true) in Awake finds a component on an inactive object below", DeepSeeker.foundInAwake == 1);

@@ -29,6 +29,7 @@ const Engine = (function () {
 	function Engine(initConfig) { // eslint-disable-line no-shadow
 		this.config = new InternalConfig(initConfig);
 		this.rtenv = null;
+		this.gpuPromise = null;
 	}
 
 	/**
@@ -61,6 +62,174 @@ const Engine = (function () {
 	Engine.unload = function () {
 		loadPromise = null;
 	};
+
+	/**
+	 * Request a WebGPU device with the adapter's full limits and features.
+	 *
+	 * @returns {!Promise<{device: !GPUDevice, adapterInfo: !Object}>} A Promise resolving to the device and adapter info.
+	 *
+	 * @function Engine.requestWebGPUDevice
+	 */
+	Engine.requestWebGPUDevice = function () {
+		if (typeof navigator === 'undefined' || !navigator.gpu) {
+			return Promise.reject(new Error('WebGPU is not available in this browser.'));
+		}
+		function requestDevice(adapter, withFeatures) {
+			const requiredLimits = {};
+			if (adapter.limits) {
+				const proto = Object.getPrototypeOf(adapter.limits);
+				const keys = (proto && proto !== Object.prototype) ? Object.getOwnPropertyNames(proto) : Object.keys(adapter.limits);
+				for (let i = 0; i < keys.length; i++) {
+					const key = keys[i];
+					if (key === 'constructor') {
+						continue;
+					}
+					const val = adapter.limits[key];
+					if (typeof val === 'number') {
+						requiredLimits[key] = val;
+					}
+				}
+			}
+			const requiredFeatures = (withFeatures && adapter.features) ? Array.from(adapter.features) : [];
+			const info = adapter.info || {};
+			const adapterInfo = {
+				'vendor': info.vendor || '',
+				'architecture': info.architecture || '',
+				'device': info.device || '',
+				'description': info.description || '',
+			};
+			return adapter.requestDevice({
+				requiredFeatures: requiredFeatures,
+				requiredLimits: requiredLimits,
+			}).then(function (device) {
+				device.lost.then(function (lostInfo) {
+					console.error('WebGPU device lost:', lostInfo.reason, lostInfo.message); // eslint-disable-line no-console
+				});
+				device.addEventListener('uncapturederror', function (e) {
+					console.error('WebGPU error:', e.error.message); // eslint-disable-line no-console
+				});
+				return {
+					device: device,
+					adapterInfo: adapterInfo,
+				};
+			});
+		}
+		return navigator.gpu.requestAdapter().then(function (adapter) {
+			if (!adapter) {
+				return Promise.reject(new Error('WebGPU is not available in this browser.'));
+			}
+			return requestDevice(adapter, true).catch(function (err) {
+				console.warn('WebGPU device request failed, trying again without optional features:', err); // eslint-disable-line no-console
+				// An adapter gives only one device, even if the request fails.
+				return navigator.gpu.requestAdapter().then(function (newAdapter) {
+					return requestDevice(newAdapter, false);
+				}).catch(function () {
+					return Promise.reject(err);
+				});
+			});
+		});
+	};
+
+	// Requests the device once per instance when the WebGPU driver is selected.
+	function requestGPU(engine) {
+		if (engine.config.renderingDriver !== 'webgpu') {
+			return Promise.resolve();
+		}
+		if (engine.config.preinitializedWebGPUDevice) {
+			return Promise.resolve();
+		}
+		if (!engine.gpuPromise) {
+			// Ask again after a failure or a lost device, so that start() can be retried.
+			const reset = function () {
+				engine.config.preinitializedWebGPUDevice = null;
+				engine.gpuPromise = null;
+			};
+			engine.gpuPromise = Engine.requestWebGPUDevice().then(function (result) {
+				engine.config.preinitializedWebGPUDevice = result.device;
+				engine.config.webgpuAdapterInfo = result.adapterInfo;
+				result.device.lost.then(reset);
+			}).catch(function (err) {
+				reset();
+				throw err;
+			});
+		}
+		return engine.gpuPromise;
+	}
+
+	// Keep the automatic pack and arguments local to a successful launch.
+	function startRuntime(me, args, pack = null, stages = null) {
+		if (!me.rtenv) {
+			return Promise.reject(new Error('The engine must be initialized before it can be started'));
+		}
+
+		let config = {};
+		try {
+			config = me.config.getGodotConfig(function () {
+				me.rtenv = null;
+				if (stages) {
+					stages.report(me, 'ready'); // The engine quit, there will be no first frame.
+				}
+			}, function () {
+				if (stages) {
+					stages.report(me, 'ready');
+				}
+			});
+		} catch (e) {
+			return Promise.reject(e);
+		}
+		// Godot configuration.
+		me.rtenv['initConfig'](config);
+
+		// Preload GDExtension libraries.
+		if (me.config.gdextensionLibs.length > 0 && !me.rtenv['loadDynamicLibrary']) {
+			return Promise.reject(new Error('GDExtension libraries are not supported by this engine version. '
+				+ 'Enable "Extensions Support" for your export preset and/or build your custom template with "dlink_enabled=yes".'));
+		}
+		// Godot-Noa: report the 'start' stage and let the browser paint it first (only if a page asked to be told
+		// about stages), because the engine boots in the page's main thread and the page cannot repaint while it runs.
+		let painted = Promise.resolve();
+		if (stages) {
+			stages.report(me, 'start');
+			if (typeof (me.config.onStage) === 'function') {
+				painted = stages.afterPaint();
+			}
+		}
+		return painted.then(function () {
+			return new Promise(function (resolve, reject) {
+				for (const file of preloader.preloadedFiles) {
+					me.rtenv['copyToFS'](file.path, file.buffer);
+				}
+				preloader.preloadedFiles.length = 0; // Clear memory
+				if (pack) {
+					me.rtenv['copyToFS'](pack.path, pack.buffer);
+				}
+				// Read by RenderingContextDriverWebGPU::initialize().
+				me.rtenv['preinitializedWebGPUDevice'] = me.config.preinitializedWebGPUDevice;
+				me.rtenv['webgpuAdapterInfo'] = me.config.webgpuAdapterInfo;
+				// Godot-Noa: a crash after start (a WebAssembly trap, e.g. out of memory on a small device) leaves a frozen
+				// canvas. Say so on the page instead of failing silently.
+				window.addEventListener('error', function (event) {
+					const e = event['error'];
+					const msg = String((e && e.message) || event['message'] || '');
+					if ((typeof WebAssembly === 'object' && e instanceof WebAssembly.RuntimeError)
+						|| /^(unreachable|memory access out of bounds|aborted)/i.test(msg)) {
+						if (typeof (me.config.onAbort) === 'function') {
+							me.config.onAbort(msg);
+						} else {
+							Features.showFatalNotice(Features.explainAbort(msg));
+						}
+					}
+				});
+				// Under JSPI (-sJSPI=1), callMain wraps main() via WebAssembly.promising()
+				// and returns a Promise; await it before treating startup as complete.
+				Promise.resolve(me.rtenv['callMain'](args)).then(function () {
+					initPromise = null;
+					me.installServiceWorker();
+					resolve();
+				}, reject);
+			});
+		});
+	}
 
 	/**
 	 * Safe Engine constructor, creates a new prototype for every new instance to avoid prototype pollution.
@@ -98,6 +267,8 @@ const Engine = (function () {
 				});
 			});
 		}
+
+		const stages = { report: reportStage, afterPaint: afterPaint };
 
 		const proto = /** @lends Engine.prototype */ {
 			/**
@@ -163,7 +334,16 @@ const Engine = (function () {
 					stageUpdate();
 				});
 				stageUpdate();
-				initPromise = doInit(loadPromise);
+				const request = loadPromise;
+				initPromise = doInit(request).catch(function (err) {
+					// A streaming load can resolve at the headers and fail later when
+					// instantiating its body. A new launch needs a fresh response.
+					if (loadPromise === request) {
+						Engine.unload();
+					}
+					initPromise = null;
+					throw err;
+				});
 				return initPromise;
 			},
 
@@ -204,60 +384,9 @@ const Engine = (function () {
 			start: function (override) {
 				this.config.update(override);
 				const me = this;
-				return me.init().then(function () {
-					if (!me.rtenv) {
-						return Promise.reject(new Error('The engine must be initialized before it can be started'));
-					}
-
-					let config = {};
-					try {
-						config = me.config.getGodotConfig(function () {
-							me.rtenv = null;
-							reportStage(me, 'ready'); // The engine quit, there will be no first frame.
-						}, function () {
-							reportStage(me, 'ready');
-						});
-					} catch (e) {
-						return Promise.reject(e);
-					}
-					// Godot configuration.
-					me.rtenv['initConfig'](config);
-
-					// Preload GDExtension libraries.
-					if (me.config.gdextensionLibs.length > 0 && !me.rtenv['loadDynamicLibrary']) {
-						return Promise.reject(new Error('GDExtension libraries are not supported by this engine version. '
-							+ 'Enable "Extensions Support" for your export preset and/or build your custom template with "dlink_enabled=yes".'));
-					}
-					reportStage(me, 'start');
-					// The engine boots in the page's main thread, so the page cannot repaint while it runs.
-					// Let the browser paint the 'start' stage first (only if a page asked to be told about stages).
-					const painted = typeof (me.config.onStage) === 'function' ? afterPaint() : Promise.resolve();
-					return painted.then(function () {
-						return new Promise(function (resolve, reject) {
-							for (const file of preloader.preloadedFiles) {
-								me.rtenv['copyToFS'](file.path, file.buffer);
-							}
-							preloader.preloadedFiles.length = 0; // Clear memory
-							// Godot-Noa: a crash after start (a WebAssembly trap, e.g. out of memory on a small device) leaves a frozen
-							// canvas. Say so on the page instead of failing silently.
-							window.addEventListener('error', function (event) {
-								const e = event['error'];
-								const msg = String((e && e.message) || event['message'] || '');
-								if ((typeof WebAssembly === 'object' && e instanceof WebAssembly.RuntimeError)
-									|| /^(unreachable|memory access out of bounds|aborted)/i.test(msg)) {
-									if (typeof (me.config.onAbort) === 'function') {
-										me.config.onAbort(msg);
-									} else {
-										Features.showFatalNotice(Features.explainAbort(msg));
-									}
-								}
-							});
-							me.rtenv['callMain'](me.config.args);
-							initPromise = null;
-							me.installServiceWorker();
-							resolve();
-						});
-					});
+				// The device request runs alongside the engine download.
+				return Promise.all([requestGPU(me), me.init()]).then(function () {
+					return startRuntime(me, me.config.args.slice(), null, stages);
 				});
 			},
 
@@ -277,17 +406,17 @@ const Engine = (function () {
 			 */
 			startGame: function (override) {
 				this.config.update(override);
-				// Add main-pack argument.
 				const exe = this.config.executable;
 				const pack = this.config.mainPack || `${exe}.pck`;
-				this.config.args = ['--main-pack', pack].concat(this.config.args);
+				const args = ['--main-pack', pack].concat(this.config.args);
 				// Start and init with execName as loadPath if not inited.
 				const me = this;
 				return Promise.all([
-					this.init(exe),
-					this.preloadFile(pack, pack),
-				]).then(function () {
-					return me.start.apply(me);
+					requestGPU(me),
+					me.init(exe),
+					preloader.loadPromise(pack, me.config.fileSizes[pack]),
+				]).then(function (results) {
+					return startRuntime(me, args, { path: pack, buffer: results[2] }, stages);
 				});
 			},
 
@@ -372,6 +501,7 @@ const Engine = (function () {
 	// Closure compiler exported static methods.
 	SafeEngine['load'] = Engine.load;
 	SafeEngine['unload'] = Engine.unload;
+	SafeEngine['requestWebGPUDevice'] = Engine.requestWebGPUDevice;
 
 	// Feature-detection utilities.
 	SafeEngine['isWebGLAvailable'] = Features.isWebGLAvailable;

@@ -315,7 +315,11 @@ Ref<Environment> CameraStack::_derive_environment(const Ref<Environment> &p_base
 			}
 		} break;
 	}
-	env->set_background(Environment::BG_CANVAS);
+	// The clear colour of a transparent viewport is fully transparent, so the overlay draws nothing of its own behind its objects.
+	// Not Environment::BG_CANVAS: the viewport only clears its target before the 3D pass for the environment of its scenario, not for
+	// the environment of a camera, so a camera environment with BG_CANVAS copies whatever the target held (stale or uninitialised
+	// memory on real GPUs).
+	env->set_background(Environment::BG_CLEAR_COLOR);
 	env->set_glow_enabled(false);
 	env->set_adjustment_enabled(false);
 	env->set_ssr_enabled(false);

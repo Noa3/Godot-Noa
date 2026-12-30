@@ -108,6 +108,12 @@ func test_2d() -> void:
 	check_px("base mask 1 + overlay mask 2: centre is the overlay's blue", 160, 90, BLUE)
 	check_px("overlay draws blue at 2x zoom (200 px) beyond the red 100 px", 160 + 75, 90, BLUE)
 	check_px("outside both: clear colour shows through the transparent overlay", 10, 10, GREY)
+	var ov_img := stack.get_overlay_viewport(0).get_texture().get_image()
+	var stale := 0
+	for p in [Vector2i(10, 10), Vector2i(300, 10), Vector2i(10, 170), Vector2i(300, 170)]:
+		if ov_img.get_pixelv(p).a > 0.01:
+			stale += 1
+	check("overlay picture is transparent outside its objects (no stale target content)", stale == 0, str(stale))
 	check("base viewport's mask restored while stack is active is the base mask", host.canvas_cull_mask == 1)
 
 	over.global_position = Vector2(1000, 0)
@@ -249,6 +255,16 @@ func test_3d() -> void:
 	check("overlay active", stack.is_overlay_active(0))
 	check_px("overlay on top although the blue box is behind the red one (depth cleared)", 160, 90, BLUE)
 	check_px("transparent overlay background: base background shows", 10, 10, GREY)
+	# The overlay's own picture must be fully transparent where nothing is drawn (no stale or uninitialised memory in its target).
+	var ovp := stack.get_overlay_viewport(0)
+	var ov_img := ovp.get_texture().get_image()
+	var stale := 0
+	for p in [Vector2i(10, 10), Vector2i(300, 10), Vector2i(10, 170), Vector2i(300, 170), Vector2i(80, 45)]:
+		var px := ov_img.get_pixelv(p)
+		if px.a > 0.01:
+			stale += 1
+			print("overlay picture not transparent at ", p, ": ", px)
+	check("overlay picture is transparent outside its objects (no stale target content)", stale == 0, str(stale))
 
 	over.visible = false
 	await frames(5)

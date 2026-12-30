@@ -356,6 +356,44 @@ func test_3d_quality() -> void:
 		world.queue_free()
 
 
+# 2D overlays with the 2D quality settings of the base view (HDR 2D, 2D MSAA) stay transparent outside their objects.
+func test_2d_quality() -> void:
+	print("--- 2D quality settings ---")
+	var configs := {
+		"default": {},
+		"hdr 2d": {"use_hdr_2d": true},
+		"msaa 2d 4x": {"msaa_2d": Viewport.MSAA_4X},
+		"hdr 2d + msaa 2d": {"use_hdr_2d": true, "msaa_2d": Viewport.MSAA_4X},
+	}
+	for name in configs:
+		await new_host()
+		for key in configs[name]:
+			host.set(key, configs[name][key])
+		var world := Node2D.new()
+		world.visibility_layer = 0xFFFFF
+		host.add_child(world)
+		var base := Camera2D.new()
+		world.add_child(base)
+		var over := Camera2D.new()
+		over.enabled = true
+		world.add_child(over)
+		square(world, RED, 50, 1)
+		square(world, BLUE, 20, 2, Vector2(60, 0))
+		var stack := CameraStack.new()
+		base.add_child(stack)
+		stack.base_canvas_cull_mask = 1
+		await frames(6)
+		var bg_before := px(10, 10)
+		stack.add_overlay(stack.get_path_to(over)).canvas_cull_mask = 2
+		await frames(6)
+		var img := stack.get_overlay_viewport(0).get_texture().get_image()
+		check("[%s] overlay picture is transparent outside its objects" % name, img.get_pixel(10, 10).a < 0.02, str(img.get_pixel(10, 10)))
+		check("[%s] the base picture stays visible" % name, is_color(px(10, 10), bg_before, 0.08) and is_color(px(160, 90), RED, 0.1), str(px(160, 90)))
+		check("[%s] the overlay's object is drawn" % name, is_color(px(160 + 60, 90), BLUE, 0.1), str(px(160 + 60, 90)))
+		stack.queue_free()
+		world.queue_free()
+
+
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var all := args.is_empty()
@@ -365,5 +403,6 @@ func _ready() -> void:
 		await test_3d()
 	if all or "quality" in args:
 		await test_3d_quality()
+		await test_2d_quality()
 	print("RESULT ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	get_tree().quit(1 if failures else 0)

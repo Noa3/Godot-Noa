@@ -256,7 +256,20 @@ namespace UnityEngine
 
         [System.Runtime.CompilerServices.ModuleInitializer]
         internal static void Register() => GameObject.RegisterBuiltin(typeof(Camera), go =>
-            go.node is Godot.Camera2D || System.Linq.Enumerable.Any(System.Linq.Enumerable.OfType<Godot.Camera2D>(go.node.GetChildren())) ? new Camera() : null);
+        {
+            if (go.node is Godot.Camera2D || System.Linq.Enumerable.Any(System.Linq.Enumerable.OfType<Godot.Camera2D>(go.node.GetChildren()))) return new Camera();
+            // A camera that is not the view of the scene (an overlay camera, one that renders into a texture): the import keeps its
+            // data on the node, scripts still find the component and read its settings.
+            if (!go.node.HasMeta("unity_camera")) return null;
+            var info = go.node.GetMeta("unity_camera").AsGodotDictionary();
+            var cam = new Camera();
+            if (info.ContainsKey("clear_flags")) cam.clearFlags = (CameraClearFlags)info["clear_flags"].AsInt32();
+            return cam;
+        });
+
+        // Not backed by a Godot camera: only the recorded settings exist.
+        bool Detached => cam == null && cam2 == null;
+        Godot.Collections.Dictionary Info => gameObject.node.HasMeta("unity_camera") ? gameObject.node.GetMeta("unity_camera").AsGodotDictionary() : new Godot.Collections.Dictionary();
 
         public static Camera main
         {
@@ -277,31 +290,38 @@ namespace UnityEngine
         public RenderTexture targetTexture { get; set; }
         public Rect rect { get; set; } = new Rect(0, 0, 1, 1);
         public float depth { get => gameObject.node.GetMeta("unity_depth", 0f).AsSingle(); set => gameObject.node.SetMeta("unity_depth", value); }
-        public int cullingMask { get => cam != null ? (int)cam.CullMask : -1; set { if (cam != null) cam.CullMask = (uint)value; } }
+        int detachedMask = int.MinValue;
+        public int cullingMask
+        {
+            get => cam != null ? (int)cam.CullMask : Detached ? (detachedMask != int.MinValue ? detachedMask : Info.ContainsKey("culling_mask") ? unchecked((int)Info["culling_mask"].AsInt64()) : -1) : -1;
+            set { if (cam != null) cam.CullMask = (uint)value; else detachedMask = value; }
+        }
         public float aspect { get; set; } = 16f / 9f;
         public void Render() { }
-        public float fieldOfView { get => cam?.Fov ?? 60f; set { if (cam != null) cam.Fov = value; } }
+        public float fieldOfView { get => cam?.Fov ?? (Info.ContainsKey("fov") ? Info["fov"].AsSingle() : 60f); set { if (cam != null) cam.Fov = value; } }
         public float nearClipPlane { get => cam?.Near ?? 0.3f; set { if (cam != null) cam.Near = value; } }
         public float farClipPlane { get => cam?.Far ?? 1000f; set { if (cam != null) cam.Far = value; } }
         public bool orthographic
         {
-            get => is2D || cam.Projection == Godot.Camera3D.ProjectionType.Orthogonal;
+            get => Detached ? Info.ContainsKey("orthographic") && Info["orthographic"].AsBool() : is2D || cam.Projection == Godot.Camera3D.ProjectionType.Orthogonal;
             set { if (cam != null) cam.Projection = value ? Godot.Camera3D.ProjectionType.Orthogonal : Godot.Camera3D.ProjectionType.Perspective; }
         }
         // 2D: half of the visible height in Unity units (zoom 1 shows height / 100 units).
         public float orthographicSize
         {
-            get => is2D ? ViewSize.Y / (2f * cam2.Zoom.Y * Ppu) : cam.Size * 0.5f;
-            set { if (is2D) { float z = ViewSize.Y / (2f * Math.Max(0.0001f, value) * Ppu); cam2.Zoom = new Godot.Vector2(z, z); } else cam.Size = value * 2f; }
+            get => Detached ? (Info.ContainsKey("ortho_size") ? Info["ortho_size"].AsSingle() : 5f) : is2D ? ViewSize.Y / (2f * cam2.Zoom.Y * Ppu) : cam.Size * 0.5f;
+            set { if (Detached) { var d = Info; d["ortho_size"] = value; gameObject.node.SetMeta("unity_camera", d); } else if (is2D) { float z = ViewSize.Y / (2f * Math.Max(0.0001f, value) * Ppu); cam2.Zoom = new Godot.Vector2(z, z); } else cam.Size = value * 2f; }
         }
         public Vector3 ScreenToWorldPoint(Vector3 screen)
         {
+            if (Detached) return main != null && main != this ? main.ScreenToWorldPoint(screen) : screen;
             if (is2D) return Screen2DToWorld(screen);
             var origin = cam.ProjectPosition(new Godot.Vector2(screen.x, screen.y), screen.z);
             return UnityConvert.ToUnity(origin);
         }
         public Vector3 WorldToScreenPoint(Vector3 world)
         {
+            if (Detached) return main != null && main != this ? main.WorldToScreenPoint(world) : world;
             if (is2D) return World2DToScreen(world);
             var p = cam.UnprojectPosition(UnityConvert.ToGodot(world));
             float depth = -cam.ToLocal(UnityConvert.ToGodot(world)).Z;
@@ -309,6 +329,7 @@ namespace UnityEngine
         }
         public Ray ScreenPointToRay(Vector3 screen)
         {
+            if (Detached) return main != null && main != this ? main.ScreenPointToRay(screen) : new Ray(screen, new Vector3(0, 0, 1));
             if (is2D) return new Ray(Screen2DToWorld(screen), new Vector3(0, 0, 1));
             var from = cam.ProjectRayOrigin(new Godot.Vector2(screen.x, screen.y));
             var dir = cam.ProjectRayNormal(new Godot.Vector2(screen.x, screen.y));

@@ -286,6 +286,17 @@ public partial class Main : Node3D
             Check("layers: a layer change moves the collision layer and keeps the mask from the matrix", moved);
             Check("layers: Physics.IgnoreLayerCollision updates existing bodies and can be undone", ignored && restored);
             body.QueueFree();
+            // A camera that is not the scene's view (overlay or render texture camera) is only a node with recorded settings:
+            // scripts still find the component and read them.
+            var camNode = new Node3D { Name = "Lacto Camera Test" };
+            camNode.SetMeta("unity_components", new Godot.Collections.Array {
+                new Godot.Collections.Dictionary { { "script", "res://Quiet.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+            camNode.SetMeta("unity_camera", new Godot.Collections.Dictionary { { "clear_flags", 4 }, { "orthographic", true }, { "ortho_size", 4.0 }, { "culling_mask", 32 }, { "overlay", true } });
+            AddChild(camNode);
+            var detached = UnityEngine.GameObject.Find("Lacto Camera Test")?.GetComponent<UnityEngine.Camera>();
+            Check("camera: an overlay camera node still has a Camera component with its recorded settings",
+                detached != null && detached.orthographic && Math.Abs(detached.orthographicSize - 4f) < 0.001f && detached.cullingMask == 32 && (int)detached.clearFlags == 4);
+            camNode.QueueFree();
         }
         else if (f == 70)
         {

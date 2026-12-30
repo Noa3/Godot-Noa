@@ -1081,6 +1081,9 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				// that renders into a texture are not the view of the scene.
 				Dictionary cam_info;
 				cam_info["clear_flags"] = (int)UnityYAML::to_int(c->data.get("m_ClearFlags", 1), 1);
+				cam_info["orthographic"] = cam->get_projection() == Camera3D::PROJECTION_ORTHOGONAL;
+				cam_info["ortho_size"] = UnityYAML::to_float(c->data.get("orthographic size", 5.0), 5.0);
+				cam_info["fov"] = UnityYAML::to_float(c->data.get("field of view", 60.0), 60.0);
 				cam_info["depth"] = UnityYAML::to_float(c->data.get("m_Depth", 0.0), 0.0);
 				cam_info["enabled"] = UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) != 0;
 				if (c->data.has("m_BackGroundColor") && c->data["m_BackGroundColor"].get_type() == Variant::DICTIONARY) {

@@ -40,6 +40,7 @@ namespace UnityEngine
                 else if (part.StartsWith("sort=")) Sorting(tree.CurrentScene, part.Substring(5), sb);
                 else if (part.StartsWith("at=")) NodesAt(tree, part.Substring(3), sb);
                 else if (part.StartsWith("subtree=")) Subtree(tree.Root, part.Substring(8), sb);
+                else if (part.StartsWith("meshes=")) Meshes(tree.Root, part.Substring(7), sb);
                 else if (part.StartsWith("overlaypng=")) OverlayPngs(tree.Root, part.Substring(11), sb);
             }
             if (setting.Contains("skin")) Skins(tree.Root, sb);
@@ -86,6 +87,75 @@ namespace UnityEngine
                 line.Append($" viewport={(vp == null ? "none" : (vp is Godot.Window ? "window" : vp.Name.ToString()))}");
                 if (n is Godot.CanvasItem { Visible: false } || n is Godot.Node3D { Visible: false }) line.Append(HiddenBy(n));
                 sb.AppendLine(line.ToString());
+            }
+        }
+
+        // meshes=/root/Path: every mesh below the node: name, visibility, material kind (shader or standard material with shading mode, colour,
+        // texture yes/no, transparency), the rectangle it covers on the screen of the camera of its viewport, and for skinned meshes the first
+        // 10 vertices skinned on the CPU: the bones and weights that vertex has (with the bone names), its position in the mesh, with the rest
+        // pose of the skeleton (must equal the mesh position when bind poses and rest agree) and with the current pose.
+        static void Meshes(Godot.Node root, string path, StringBuilder sb)
+        {
+            var start = root.GetNodeOrNull(path);
+            if (start == null) { sb.AppendLine($"meshes: no node at {path}"); return; }
+            foreach (var n in All(start))
+            {
+                if (!(n is Godot.MeshInstance3D mi) || mi.Mesh == null) continue;
+                var line = new StringBuilder($"mesh {start.GetPathTo(n)} visible={mi.IsVisibleInTree()} surfaces={mi.Mesh.GetSurfaceCount()} layers={mi.Layers}");
+                for (int i = 0; i < mi.Mesh.GetSurfaceCount(); i++)
+                {
+                    var m = mi.GetActiveMaterial(i);
+                    if (m is Godot.ShaderMaterial sm) line.Append($" mat{i}=Shader({sm.Shader?.ResourcePath ?? sm.Shader?.GetClass()})");
+                    else if (m is Godot.BaseMaterial3D bm) line.Append($" mat{i}=Standard(unshaded={bm.ShadingMode == Godot.BaseMaterial3D.ShadingModeEnum.Unshaded} color={bm.AlbedoColor} texture={(bm.AlbedoTexture != null ? "yes" : "no")} transparency={bm.Transparency} cull={bm.CullMode})");
+                    else line.Append($" mat{i}={(m == null ? "none" : m.GetClass())}");
+                }
+                var cam = mi.GetViewport()?.GetCamera3D();
+                if (cam != null)
+                {
+                    var box = mi.GlobalTransform * mi.Mesh.GetAabb();
+                    float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue; bool any = false;
+                    for (int c = 0; c < 8; c++)
+                    {
+                        var corner = box.GetEndpoint(c);
+                        if (cam.IsPositionBehind(corner)) continue;
+                        var sp = cam.UnprojectPosition(corner); any = true;
+                        minX = Math.Min(minX, sp.X); minY = Math.Min(minY, sp.Y); maxX = Math.Max(maxX, sp.X); maxY = Math.Max(maxY, sp.Y);
+                    }
+                    line.Append(any ? $" screen=({minX:0},{minY:0})-({maxX:0},{maxY:0})" : " screen=behind camera");
+                }
+                sb.AppendLine(line.ToString());
+                var sk = mi.GetNodeOrNull<Godot.Skeleton3D>(mi.Skeleton);
+                if (sk != null && mi.Skin != null && mi.Mesh is Godot.ArrayMesh am && am.GetSurfaceCount() > 0)
+                {
+                    try
+                    {
+                        var arrays = am.SurfaceGetArrays(0);
+                        var verts = arrays[(int)Godot.Mesh.ArrayType.Vertex].AsVector3Array();
+                        var bones = arrays[(int)Godot.Mesh.ArrayType.Bones].AsInt32Array();
+                        var weights = arrays[(int)Godot.Mesh.ArrayType.Weights].AsFloat32Array();
+                        int per = bones.Length > 0 && verts.Length > 0 ? bones.Length / verts.Length : 0;
+                        sb.AppendLine($"  skinned mesh: vertices={verts.Length} bone_slots_per_vertex={per} skin_binds={mi.Skin.GetBindCount()} skeleton_bones={sk.GetBoneCount()}");
+                        int step = Math.Max(1, verts.Length / 10);
+                        for (int v = 0, shown = 0; v < verts.Length && shown < 10 && per > 0; v += step, shown++)
+                        {
+                            Godot.Vector3 rest = Godot.Vector3.Zero, now = Godot.Vector3.Zero; float sum = 0; var desc = new StringBuilder();
+                            for (int k = 0; k < per; k++)
+                            {
+                                float w = weights[v * per + k]; int bi = bones[v * per + k];
+                                if (w <= 0f) continue;
+                                int bone = bi >= 0 && bi < mi.Skin.GetBindCount() ? mi.Skin.GetBindBone(bi) : -1;
+                                if (bone < 0 && bi >= 0 && bi < mi.Skin.GetBindCount()) bone = sk.FindBone(mi.Skin.GetBindName(bi));
+                                if (bone < 0 || bone >= sk.GetBoneCount()) { desc.Append($" [index {bi} w={w:0.##} no bone]"); continue; }
+                                var bind = mi.Skin.GetBindPose(bi);
+                                rest += w * (sk.GetBoneGlobalRest(bone) * bind * verts[v]);
+                                now += w * (sk.GetBoneGlobalPose(bone) * bind * verts[v]);
+                                sum += w; desc.Append($" [{bi}:{sk.GetBoneName(bone)} w={w:0.##}]");
+                            }
+                            sb.AppendLine($"  vertex {v} pos={verts[v]} weights_sum={sum:0.##} bones:{desc} skinned_at_rest={rest} skinned_now={now}");
+                        }
+                    }
+                    catch (Exception e) { sb.AppendLine($"  skinned mesh sample failed: {e.Message}"); }
+                }
             }
         }
 

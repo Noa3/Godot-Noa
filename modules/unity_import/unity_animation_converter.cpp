@@ -592,7 +592,25 @@ struct ControllerBuilder {
 		return n == 1 ? p_base : vformat("%s_%d", p_base, n);
 	}
 
+	// A state without a usable clip (an empty state, a clip that is missing) plays an empty animation: an animation node without an
+	// animation makes the whole tree invalid while it is blended in, and nothing of any layer is applied then.
 	Ref<AnimationNodeAnimation> clip_node(const Variant &p_original_ref) {
+		Ref<AnimationNodeAnimation> node = clip_node_inner(p_original_ref);
+		if (node->get_animation() == StringName()) {
+			const StringName empty_name("UnityEmptyClip");
+			if (!library->has_animation(empty_name)) {
+				Ref<Animation> empty;
+				empty.instantiate();
+				empty->set_length(1.0);
+				empty->set_loop_mode(Animation::LOOP_LINEAR);
+				library->add_animation(empty_name, empty);
+			}
+			node->set_animation(empty_name);
+		}
+		return node;
+	}
+
+	Ref<AnimationNodeAnimation> clip_node_inner(const Variant &p_original_ref) {
 		Ref<AnimationNodeAnimation> node;
 		node.instantiate();
 		if (p_original_ref.get_type() != Variant::DICTIONARY) {
@@ -1205,7 +1223,9 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 			info["weight"] = UnityYAML::to_float(layer.get("m_DefaultWeight", 0.0));
 			layer_info.push_back(info);
 			info["parameter"] = String("parameters/") + mix_name + (additive ? "/add_amount" : "/blend_amount");
-			mix_weights[String("parameters/") + mix_name + (additive ? "/add_amount" : "/blend_amount")] = UnityYAML::to_float(layer.get("m_DefaultWeight", 0.0));
+			// Weight 1 of an override layer would give the layers below the weight 0, and Godot's mixer then drops what they animate
+			// outside the layer's filter. Just below 1 keeps those values (the mixer normalises by the total weight).
+			mix_weights[String("parameters/") + mix_name + (additive ? "/add_amount" : "/blend_amount")] = additive ? real_t(UnityYAML::to_float(layer.get("m_DefaultWeight", 0.0))) : MIN(real_t(UnityYAML::to_float(layer.get("m_DefaultWeight", 0.0))), real_t(0.999));
 			if (UnityYAML::to_int(layer.get("m_IKPass", 0)) != 0) {
 				UnityImportReport::count("animation:animator layer with IK pass");
 			}

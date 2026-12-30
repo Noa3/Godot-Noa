@@ -250,7 +250,7 @@ TEST_CASE("[SceneTree][Unity2D][Animation] A controller with a blend tree, a cli
 			"  - m_Motion: {fileID: 7400000, guid: hhhh, type: 2}\n    m_Position: {x: 1, y: 0}\n    m_Threshold: 0\n"
 			"  m_BlendParameter: x\n  m_BlendParameterY: y\n  m_BlendType: 1\n"
 			"--- !u!1107 &1500\nAnimatorStateMachine:\n  m_Name: Arms\n  m_ChildStates:\n  - m_State: {fileID: 1501}\n    m_Position: {x: 0, y: 0, z: 0}\n"
-			"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1501}\n"
+			"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1502}\n"
 			"--- !u!1102 &1501\nAnimatorState:\n  m_Name: Wave\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: hhhh, type: 2}\n");
 	write_text("user://unity2d_test/Layers.unity",
 			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
@@ -555,6 +555,82 @@ TEST_CASE("[SceneTree][Unity2D][Animation] An idle blend tree goes over to a wal
 		changed = sprite->get_texture() != first;
 	}
 	CHECK(changed);
+	memdelete(root);
+	Unity2DConverter::test_guid_paths.clear();
+	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D][Animation] Frame numbers of a script field cycle while a part walks, with other layers on top") {
+	prepare_sprite_sheet();
+	Unity2DConverter::test_guid_paths["fctl"] = "user://unity2d_test/Frames.controller";
+	Unity2DConverter::test_guid_paths["fidl"] = "user://unity2d_test/BodyIdle.anim";
+	Unity2DConverter::test_guid_paths["fmov"] = "user://unity2d_test/BodyMove.anim";
+	Unity2DConverter::test_guid_paths["bidl"] = "user://unity2d_test/BustIdle.anim";
+	auto curve = [](const String &p_path, const String &p_keys) {
+		return "  - curve:\n      m_Curve:\n" + p_keys + "    attribute: currentFrame\n    path: " + p_path + "\n    classID: 114\n";
+	};
+	write_text("user://unity2d_test/BodyIdle.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: BodyIdle\n  m_FloatCurves:\n" +
+					curve("Body", "      - {time: 0, value: 0, inSlope: Infinity, outSlope: Infinity}\n") +
+					"  m_AnimationClipSettings:\n    m_StopTime: 0.5\n    m_LoopTime: 1\n");
+	write_text("user://unity2d_test/BodyMove.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: BodyMove\n  m_FloatCurves:\n" +
+					curve("Body", "      - {time: 0, value: 0, inSlope: Infinity, outSlope: Infinity}\n      - {time: 0.1, value: 1, inSlope: Infinity, outSlope: Infinity}\n      - {time: 0.2, value: 2, inSlope: Infinity, outSlope: Infinity}\n      - {time: 0.3, value: 3, inSlope: Infinity, outSlope: Infinity}\n      - {time: 0.4, value: 4, inSlope: Infinity, outSlope: Infinity}\n") +
+					"  m_AnimationClipSettings:\n    m_StopTime: 0.5\n    m_LoopTime: 1\n");
+	write_text("user://unity2d_test/BustIdle.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: BustIdle\n  m_FloatCurves:\n" +
+					curve("Bust", "      - {time: 0, value: 0, inSlope: Infinity, outSlope: Infinity}\n") +
+					"  m_AnimationClipSettings:\n    m_StopTime: 0.5\n    m_LoopTime: 1\n");
+	write_text("user://unity2d_test/Frames.controller",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Frames\n") +
+					"  m_AnimatorParameters:\n  - m_Name: Speed\n    m_Type: 1\n    m_DefaultFloat: 0\n"
+					"  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Body\n    m_StateMachine: {fileID: 1100}\n    m_DefaultWeight: 0\n"
+					"  - serializedVersion: 5\n    m_Name: Bust\n    m_StateMachine: {fileID: 1500}\n    m_DefaultWeight: 1\n    m_BlendingMode: 0\n    m_Mask: {fileID: 0}\n"
+					"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Body\n  m_ChildStates:\n  - m_State: {fileID: 1101}\n    m_Position: {x: 0, y: 0, z: 0}\n  - m_State: {fileID: 1102}\n    m_Position: {x: 0, y: 50, z: 0}\n"
+					"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
+					"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Body Idle\n  m_Transitions:\n  - {fileID: 1301}\n  m_Motion: {fileID: 7400000, guid: fidl, type: 2}\n"
+					"--- !u!1102 &1102\nAnimatorState:\n  m_Name: Body Move\n  m_Transitions:\n  - {fileID: 1302}\n  m_Motion: {fileID: 7400000, guid: fmov, type: 2}\n"
+					"--- !u!1101 &1301\nAnimatorStateTransition:\n  m_Conditions:\n  - {m_ConditionMode: 3, m_ConditionEvent: Speed, m_EventTreshold: 0.1}\n  m_DstState: {fileID: 1102}\n  m_HasExitTime: 0\n  m_TransitionDuration: 0\n"
+					"--- !u!1101 &1302\nAnimatorStateTransition:\n  m_Conditions:\n  - {m_ConditionMode: 4, m_ConditionEvent: Speed, m_EventTreshold: 0.1}\n  m_DstState: {fileID: 1101}\n  m_HasExitTime: 0\n  m_TransitionDuration: 0\n"
+					"--- !u!1107 &1500\nAnimatorStateMachine:\n  m_Name: Bust\n  m_ChildStates:\n  - m_State: {fileID: 1501}\n    m_Position: {x: 0, y: 0, z: 0}\n  - m_State: {fileID: 1502}\n    m_Position: {x: 0, y: 50, z: 0}\n"
+					"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1502}\n"
+					"--- !u!1102 &1501\nAnimatorState:\n  m_Name: Bust Idle\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: bidl, type: 2}\n"
+					"--- !u!1102 &1502\nAnimatorState:\n  m_Name: Empty\n  m_Transitions: []\n  m_Motion: {fileID: 0}\n");
+	write_text("user://unity2d_test/Frames.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Hero", "  - component: {fileID: 11}\n  - component: {fileID: 13}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 21}\n  - {fileID: 31}") +
+					"--- !u!95 &13\nAnimator:\n  m_GameObject: {fileID: 10}\n  m_Controller: {fileID: 9100000, guid: fctl, type: 2}\n" +
+					go_doc(20, "Body", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 11, "[]") +
+					"--- !u!212 &22\nSpriteRenderer:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n" +
+					go_doc(30, "Bust", "  - component: {fileID: 31}\n  - component: {fileID: 32}\n") +
+					transform_doc(31, 30, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 11, "[]") +
+					"--- !u!212 &32\nSpriteRenderer:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Frames.unity", warnings);
+	REQUIRE(root != nullptr);
+	AnimationTree *tree = Object::cast_to<AnimationTree>(root->find_child("AnimationTree", true, false));
+	Node *hero = root->find_child("Hero", true, false);
+	REQUIRE(tree != nullptr);
+	REQUIRE(hero != nullptr);
+	Node *body = hero->get_node_or_null(NodePath("Body"));
+	REQUIRE(body != nullptr);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Animators::set_float(tree, "Speed", 2.7);
+	String seen;
+	HashSet<int> frames;
+	for (int i = 0; i < 20; i++) {
+		tree->advance(0.05);
+		const int f = (int)Math::round(double(body->get_meta("unity_field_currentFrame", -1.0)));
+		seen += itos(f) + " ";
+		frames.insert(f);
+	}
+	Ref<AnimationNodeStateMachinePlayback> pbk = tree->get("parameters/Layer0/playback");
+	MESSAGE(vformat("frames of the walking body: %s | state %s pos %f len %f | animated %s | bust meta %s", seen, String(pbk->get_current_node()), pbk->get_current_play_pos(), pbk->get_current_length(), String(Variant(body->get_meta("unity_animated_fields", PackedStringArray()))), String(Variant(hero->get_node(NodePath("Bust"))->get_meta("unity_field_currentFrame", -1.0)))));
+	// The Bust layer rests in a state without a clip: that must not stop the layers below it.
+	CHECK(frames.has(3));
+	CHECK(frames.has(4));
 	memdelete(root);
 	Unity2DConverter::test_guid_paths.clear();
 	Unity2DConverter::test_textures.clear();

@@ -32,7 +32,7 @@ SCENARIOS = {
 }
 
 
-def prepare(threads, physics3d=None):
+def prepare(threads, physics3d=None, group_tasks=None, wake_us=None):
     d = tempfile.mkdtemp(prefix="thrbench_")
     for f in os.listdir(HERE):
         if f.endswith((".gd", ".tscn", ".godot")):
@@ -41,13 +41,17 @@ def prepare(threads, physics3d=None):
     s = open(p).read().replace("worker_pool/max_threads=-1", f"worker_pool/max_threads={threads}")
     if physics3d:
         s = s.replace('3d/physics_engine="GodotPhysics3D"', f'3d/physics_engine="{physics3d}"')
+    if group_tasks is not None:
+        s += f"worker_pool/max_group_tasks={group_tasks}\n"
+    if wake_us is not None:
+        s += f"worker_pool/group_wake_min_work_us={wake_us}\n"
     open(p, "w").write(s)
     return d
 
 
-def run_one(godot, label, threads, pin, extra, physics3d=None):
+def run_one(godot, label, threads, pin, extra, physics3d=None, group_tasks=None, wake_us=None):
     scen, n, frames, work = SCENARIOS[label]
-    d = prepare(threads, physics3d)
+    d = prepare(threads, physics3d, group_tasks, wake_us)
     try:
         cmd = [os.path.abspath(godot), "--headless", "--fixed-fps", "60", "--path", d, *extra, "--",
                f"scenario={scen}", f"n={n}", f"frames={frames}", f"work={work}"]
@@ -73,6 +77,8 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--physics3d", help='3D physics engine for the physics_3d_* scenarios, e.g. "Jolt Physics" (default GodotPhysics3D)')
     ap.add_argument("--godot-arg", action="append", default=[])
+    ap.add_argument("--group-tasks", type=int, help="threading/worker_pool/max_group_tasks (0 = physical cores, the default)")
+    ap.add_argument("--wake-us", type=int, help="threading/worker_pool/group_wake_min_work_us (0 = wake all workers at once, as before)")
     a = ap.parse_args()
     threads = [int(x) for x in a.threads.split(",")]
     results = {}
@@ -81,7 +87,7 @@ def main():
         for t in threads:
             best = None
             for _ in range(a.repeat):
-                r = run_one(a.godot, label, t, a.pin, a.godot_arg, a.physics3d)
+                r = run_one(a.godot, label, t, a.pin, a.godot_arg, a.physics3d, a.group_tasks, a.wake_us)
                 if r and (best is None or r["us_per_frame"] < best["us_per_frame"]):
                     best = r
             results[label][t] = best["us_per_frame"] if best else None

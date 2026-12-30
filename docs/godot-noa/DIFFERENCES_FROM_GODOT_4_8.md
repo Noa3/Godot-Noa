@@ -222,6 +222,7 @@ Every number says where it was measured. Cloud means a 4-core container, "author
 | `@native` instead of a script loop | 1,000,000 floats, 20 arithmetic steps per element: 448 ms → 15.1 ms on one thread, 5.1 ms with `Parallel.collect` (exported release build, cloud). Little work per element gains much less. | [NATIVE_FUNCTIONS.md](NATIVE_FUNCTIONS.md) |
 | Slim 2D export template | 56.1 MB → 37.3 MB, game starts (author's PC, Linux). | [SLIM_EXPORT.md](SLIM_EXPORT.md) |
 | Radix sort for the render lists (Forward+, Mobile, Compatibility) | Same picture in Forward+ and Compatibility; one pixel differs in Mobile in a 3000-mesh scene, caused by a tie of equal sort keys. Render thread CPU time −13 % (Forward+), −9 % (Compatibility), 0 % (Mobile) in the author's test scene (author's PC, PC build 47) | PR #554 |
+| Worker pool groups with the automatic task count use at most the physical cores and wake more workers gradually (`threading/worker_pool/max_group_tasks`, `group_wake_min_work_us`) | Cloud (4 cores): groups of 8 / 64 cheap elements 33 / 46 µs instead of 42 / 54 µs. 32 core numbers: [MULTICORE.md](MULTICORE.md) (to be measured) | this PR |
 
 Also merged without a number on this page: imports scenes in the background and stepped per frame, scene groups updated in the background, thumbnails made only when the editor is idle, limit for scenes imported at once by memory, work for many changed scripts spread over frames and cores (see [MULTICORE_EDITOR.md](MULTICORE_EDITOR.md)).
 

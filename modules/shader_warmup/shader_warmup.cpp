@@ -30,6 +30,8 @@
 
 #include "shader_warmup.h"
 
+#include "pso_trace.h"
+
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
@@ -66,6 +68,7 @@ enum NodeKind {
 	KIND_LIGHT,
 	KIND_ENVIRONMENT,
 	KIND_CAMERA,
+	KIND_TRACE_SURFACE, // A surface from a recorded trace: shader code, vertex format and primitive.
 };
 
 bool ShaderWarmup::_skip_property(const String &p_name, bool p_control) {
@@ -89,6 +92,9 @@ bool ShaderWarmup::_skip_property(const String &p_name, bool p_control) {
 }
 
 int ShaderWarmup::_node_kind(const StringName &p_type) {
+	if (p_type == SNAME("@trace_surface")) {
+		return KIND_TRACE_SURFACE;
+	}
 	if (p_type == StringName() || !ClassDB::class_exists(p_type) || !ClassDB::can_instantiate(p_type)) {
 		return KIND_NONE;
 	}
@@ -329,6 +335,64 @@ void ShaderWarmup::_collect_resource(const Ref<Resource> &p_resource) {
 	}
 }
 
+void ShaderWarmup::_collect_trace(const String &p_path) {
+	Dictionary data;
+	if (PSOTrace::load_file(p_path, data) != OK) {
+		WARN_PRINT(vformat("ShaderWarmup: can't read the trace file '%s'.", p_path));
+		return;
+	}
+	Dictionary shaders = data["shaders"];
+	Array surfaces = data["surfaces"];
+	for (const Variant &entry : surfaces) {
+		Array a = entry;
+		// Entries that do not fit (unknown shader, bad numbers) are skipped.
+		if (a.size() != 3 || !shaders.has(a[0])) {
+			continue;
+		}
+		Dictionary props;
+		props["code"] = shaders[a[0]];
+		props["format"] = int64_t(a[1]);
+		props["primitive"] = int64_t(a[2]);
+		_add_desc(SNAME("@trace_surface"), props);
+	}
+}
+
+RID ShaderWarmup::_make_trace_mesh(uint64_t p_format, int p_primitive) const {
+	RenderingServer *rs = RenderingServer::get_singleton();
+	if (p_primitive < 0 || p_primitive >= RSE::PRIMITIVE_MAX || !(p_format & (RSE::ARRAY_FORMAT_VERTEX | RSE::ARRAY_FLAG_USES_EMPTY_VERTEX_ARRAY))) {
+		return RID();
+	}
+	// The replay surface has no index array and always uses the format version of this engine.
+	uint64_t format = p_format & ~uint64_t(RSE::ARRAY_FORMAT_INDEX);
+	format &= ~(uint64_t(RSE::ARRAY_FLAG_FORMAT_VERSION_MASK) << RSE::ARRAY_FLAG_FORMAT_VERSION_SHIFT);
+	format |= RSE::ARRAY_FLAG_FORMAT_CURRENT_VERSION & (uint64_t(RSE::ARRAY_FLAG_FORMAT_VERSION_MASK) << RSE::ARRAY_FLAG_FORMAT_VERSION_SHIFT);
+
+	int count = 3;
+	if (p_primitive == RSE::PRIMITIVE_POINTS) {
+		count = 1;
+	} else if (p_primitive == RSE::PRIMITIVE_LINES || p_primitive == RSE::PRIMITIVE_LINE_STRIP) {
+		count = 2;
+	}
+
+	uint32_t offsets[RSE::ARRAY_MAX];
+	uint32_t vertex_size, normal_size, attribute_size, skin_size;
+	rs->mesh_surface_make_offsets_from_format(format, count, 0, offsets, vertex_size, normal_size, attribute_size, skin_size);
+
+	RenderingServerTypes::SurfaceData surface;
+	surface.primitive = RSE::PrimitiveType(p_primitive);
+	surface.format = format;
+	surface.vertex_count = count;
+	surface.vertex_data.resize_initialized((vertex_size + normal_size) * count);
+	surface.attribute_data.resize_initialized(attribute_size * count);
+	surface.skin_data.resize_initialized(skin_size * count);
+	surface.aabb = AABB(Vector3(-0.5, -0.5, -0.5), Vector3(1, 1, 1));
+	surface.uv_scale = Vector4();
+
+	RID mesh = rs->mesh_create();
+	rs->mesh_add_surface(mesh, surface);
+	return mesh;
+}
+
 void ShaderWarmup::_ensure_viewport() {
 	if (viewport) {
 		return;
@@ -368,7 +432,7 @@ void ShaderWarmup::_ensure_viewport() {
 }
 
 void ShaderWarmup::_free_viewport() {
-	batch_nodes.clear();
+	_clear_batch();
 	if (viewport) {
 		viewport->queue_free();
 		viewport = nullptr;
@@ -383,6 +447,13 @@ void ShaderWarmup::_clear_batch() {
 		n->queue_free();
 	}
 	batch_nodes.clear();
+	if (!batch_rids.is_empty() && RenderingServer::get_singleton()) {
+		for (const RID &rid : batch_rids) {
+			RenderingServer::get_singleton()->free_rid(rid);
+		}
+	}
+	batch_rids.clear();
+	batch_resources.clear();
 }
 
 void ShaderWarmup::_start_batch() {
@@ -427,6 +498,34 @@ void ShaderWarmup::_start_batch() {
 	int rows = (count + GRID_COLUMNS - 1) / GRID_COLUMNS;
 	for (uint32_t i = 0; i < count; i++) {
 		const NodeDesc &desc = descs[desc_pos + i];
+		if (_node_kind(desc.type) == KIND_TRACE_SURFACE) {
+			// A recorded surface: a tiny mesh with the recorded vertex format and a material with the recorded code.
+			String code = desc.properties["code"];
+			RID mesh = _make_trace_mesh(desc.properties["format"], desc.properties["primitive"]);
+			if (!mesh.is_valid() || !code.contains("shader_type spatial")) {
+				if (mesh.is_valid()) {
+					RenderingServer::get_singleton()->free_rid(mesh);
+				}
+				continue;
+			}
+			Ref<Shader> shader;
+			shader.instantiate();
+			shader->set_code(code);
+			Ref<ShaderMaterial> material;
+			material.instantiate();
+			material->set_shader(shader);
+			RenderingServer *rs = RenderingServer::get_singleton();
+			RID instance = rs->instance_create2(mesh, root_3d->get_world_3d()->get_scenario());
+			real_t column_pos = (i % GRID_COLUMNS - (GRID_COLUMNS - 1) * 0.5) * GRID_CELL_3D;
+			real_t row_pos = (((count + GRID_COLUMNS - 1) / GRID_COLUMNS - 1) * 0.5 - i / GRID_COLUMNS) * GRID_CELL_3D;
+			rs->instance_set_transform(instance, Transform3D(Basis().scaled(Vector3(1, 1, 1) * 1.2), Vector3(column_pos, row_pos, 0)));
+			rs->instance_geometry_set_material_override(instance, material->get_rid());
+			batch_rids.push_back(instance);
+			batch_rids.push_back(mesh);
+			batch_resources.push_back(material);
+			batch_resources.push_back(shader);
+			continue;
+		}
 		Node *node = Object::cast_to<Node>(ClassDB::instantiate(desc.type));
 		if (!node) {
 			continue;
@@ -592,6 +691,13 @@ void ShaderWarmup::start(bool p_force) {
 	skipped = run_skip_warm_up;
 
 	for (Item &item : items) {
+		if (item.path.get_extension() == "psotrace") {
+			// A recorded trace is a plain file, read when it is its turn.
+			item.is_trace = true;
+			item.loaded = true;
+			item.requested = true;
+			continue;
+		}
 		if (ResourceLoader::load_threaded_request(item.path, "", true) != OK) {
 			item.failed = true;
 			WARN_PRINT(vformat("ShaderWarmup: can't load '%s'.", item.path));
@@ -748,7 +854,11 @@ void ShaderWarmup::_step() {
 		status = item.path;
 		descs.clear();
 		desc_pos = 0;
-		_collect_resource(item.resource);
+		if (item.is_trace) {
+			_collect_trace(item.path);
+		} else {
+			_collect_resource(item.resource);
+		}
 		if (descs.is_empty()) {
 			items_done++;
 			current_item++;

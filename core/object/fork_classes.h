@@ -51,6 +51,7 @@ struct Entry {
 };
 
 static constexpr Entry ENTRIES[] = {
+	{ "AnimationNodeUnityMotion", "unity_api" },
 	{ "AnimatorParametersPanel", "unity_api" },
 	{ "AnimatorTriggerReset", "unity_api" },
 	{ "AnimatorVariables", "unity_api" },
@@ -297,6 +298,7 @@ static constexpr Entry ENTRIES[] = {
 	{ "NetSnapshotBuffer", "netcode" },
 	{ "NetStateSchema", "netcode" },
 	{ "NodeHeader", "editor" },
+	{ "NodePool", "scene" },
 	{ "NodeTags", "unity_api" },
 	{ "PSOTrace", "shader_warmup" },
 	{ "PackageLock", "unity_api" },
@@ -466,6 +468,7 @@ static constexpr Entry ENTRIES[] = {
 	{ "UIElements", "ui_toolkit" },
 	{ "UnityAnimationEvents", "unity_api" },
 	{ "UnityProjectImport", "unity_import" },
+	{ "UnityRenderTextureLink", "unity_api" },
 	{ "UpscalerPlugin", "servers" },
 	{ "UpscalerRegistry", "servers" },
 	{ "VirtualCamera2D", "virtual_camera" },

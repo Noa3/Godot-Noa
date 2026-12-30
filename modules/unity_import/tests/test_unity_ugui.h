@@ -538,6 +538,27 @@ TEST_CASE("[SceneTree][UnityUGUI] TextMeshPro style, overflow, margins, spacing,
 	UnityProject::test_paths.clear();
 }
 
+TEST_CASE("[SceneTree][UnityUGUI] A nested Canvas with Override Sorting draws at its own order") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_sort_test");
+	TestUnity2D::write_text("user://unity_sort_test/Sort.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n  m_SortingOrder: 1\n" +
+					TestUnity2D::go_doc(20, "Popup", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					rect_doc(21, 20, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 11, "[]") +
+					"--- !u!223 &22\nCanvas:\n  m_GameObject: {fileID: 20}\n  m_RenderMode: 0\n  m_OverrideSorting: 1\n  m_SortingOrder: 7\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_sort_test/Sort.unity", warnings);
+	REQUIRE(root != nullptr);
+	Control *popup = Object::cast_to<Control>(root->find_child("Popup", true, false));
+	REQUIRE(popup != nullptr);
+	CHECK(popup->get_z_index() == 7);
+	CHECK_FALSE(popup->is_z_relative());
+	memdelete(root);
+}
+
 TEST_CASE("[SceneTree][UnityUGUI] A sliced image of size 0 stays 0 (no minimum size from the borders)") {
 	Ref<Image> img = Image::create_empty(16, 16, false, Image::FORMAT_RGBA8);
 	Ref<ImageTexture> tex = ImageTexture::create_from_image(img);

@@ -915,6 +915,12 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 			c->set_visible(false);
 			UnityImportReport::count("component:Canvas disabled in Unity (kept hidden, Canvas.enabled shows it)");
 		}
+		// Override Sorting: the nested canvas is drawn at its own sorting order among the other canvases of the root canvas.
+		if (child_canvas && UnityYAML::to_int(child_canvas->data.get("m_OverrideSorting", 0)) != 0) {
+			c->set_z_as_relative(false);
+			c->set_z_index(CLAMP((int)UnityYAML::to_int(child_canvas->data.get("m_SortingOrder", 0)), -4096, 4096));
+			UnityImportReport::count("ui:Canvas Override Sorting converted to z_index (the sorting layer of the canvas is ignored)");
+		}
 	}
 	c->set_process_mode(p_src->get_process_mode());
 	for (const char *key : { "unity_components", "unity_tag", "unity_layer", "unity_builtin_components", "_unity_2d" }) {

@@ -461,7 +461,15 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
 	RID shader_rid = get_shader_variant(p_pipeline_key.version, p_pipeline_key.ubershader);
 	ERR_FAIL_COND(shader_rid.is_null());
 
+	// Godot-Noa: let the device watch ubershader builds (crash marker, failure count), see RenderingDevice::ubershaders_disabled().
+	const bool watch_ubershader = p_pipeline_key.ubershader;
+	if (watch_ubershader) {
+		RD::get_singleton()->ubershader_compile_begin();
+	}
 	RID pipeline = RD::get_singleton()->render_pipeline_create(shader_rid, p_pipeline_key.framebuffer_format_id, p_pipeline_key.vertex_format_id, primitive_rd, raster_state, multisample_state, depth_stencil_state, blend_state, 0, p_pipeline_key.render_pass, specialization_constants);
+	if (watch_ubershader) {
+		RD::get_singleton()->ubershader_compile_end(pipeline.is_valid());
+	}
 
 	// Don't print error when it's expected.
 	if (unlikely(pipeline.is_null() && RD::get_singleton()->get_driver_workarounds().dont_print_on_render_pipeline_creation_failure)) {
@@ -639,6 +647,17 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 		dynamic_buffers.push_back(ShaderRD::DynamicBuffer::encode(RenderForwardMobile::RENDER_PASS_UNIFORM_SET, 0));
 		dynamic_buffers.push_back(ShaderRD::DynamicBuffer::encode(RenderForwardMobile::RENDER_PASS_UNIFORM_SET, 1));
 		shader.initialize(shader_versions, p_defines, immutable_samplers, dynamic_buffers);
+
+		// Godot-Noa: when ubershaders are off (Adreno 6xx phones, see docs/godot-noa/ADRENO.md) nothing asks for their variants,
+		// so they are not compiled either. That halves the shader code the phone has to turn into SPIR-V for every material.
+		// The variants are laid out as fp16 (outer), ubershader, version (inner), see get_shader_variant().
+		if (RD::get_singleton()->ubershaders_disabled()) {
+			for (uint32_t fp16 = 0; fp16 < 2; fp16++) {
+				for (uint32_t version = 0; version < SHADER_VERSION_MAX; version++) {
+					shader.set_variant_enabled((fp16 * 2 + 1) * SHADER_VERSION_MAX + version, false);
+				}
+			}
+		}
 
 		if (RendererCompositorRD::get_singleton()->is_xr_enabled()) {
 			enable_multiview_shader_group();

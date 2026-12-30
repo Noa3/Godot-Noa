@@ -2658,7 +2658,7 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 		RID pipeline_rd;
 		RID vertex_array_rd;
 		RID index_array_rd;
-		uint32_t ubershader_iterations = (disable_ubershaders ? 1 : 2);
+		uint32_t ubershader_iterations = (RD::get_singleton()->ubershaders_disabled() ? 1 : 2);
 		bool pipeline_valid = false;
 		while (pipeline_key.ubershader < ubershader_iterations) {
 			// Skeleton and blend shape.
@@ -3436,7 +3436,7 @@ static RD::FramebufferFormatID _get_shadow_atlas_framebuffer_format_for_pipeline
 }
 
 void RenderForwardMobile::_mesh_compile_pipeline_for_surface(SceneShaderForwardMobile::ShaderData *p_shader, void *p_mesh_surface, bool p_instanced_surface, RSE::PipelineSource p_source, SceneShaderForwardMobile::ShaderData::PipelineKey &r_pipeline_key, Vector<ShaderPipelinePair> *r_pipeline_pairs) {
-	if (disable_ubershaders) {
+	if (RD::get_singleton()->ubershaders_disabled()) {
 		return;
 	}
 
@@ -3667,8 +3667,7 @@ RenderForwardMobile::RenderForwardMobile() {
 	// Godot-Noa: must be set before the first render buffer or pipeline asks for the depth format.
 	RenderSceneBuffersRD::prefer_float_depth = GLOBAL_DEF_RST("rendering/forward_mobile/float_depth_buffer", false);
 
-	disable_ubershaders = RD::get_singleton()->get_driver_workarounds().disable_ubershaders;
-	if (disable_ubershaders) {
+	if (RD::get_singleton()->ubershaders_disabled()) {
 		print_verbose("Ubershaders: Disabled");
 	} else {
 		print_verbose("Ubershaders: Enabled");

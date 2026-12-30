@@ -74,7 +74,6 @@ private:
 	/* Scene Shader */
 
 	SceneShaderForwardMobile scene_shader;
-	bool disable_ubershaders = false;
 	// Draw consecutive identical elements with a single instanced draw call (see _fill_instance_data).
 	bool merge_identical_instances = true;
 

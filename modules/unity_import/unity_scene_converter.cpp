@@ -42,6 +42,7 @@
 #include "unity_particle_converter.h"
 #include "unity_physics_converter.h"
 #include "unity_project.h"
+#include "unity_shader_graph.h"
 #include "unity_ugui_converter.h"
 #include "unity_ui_converter.h"
 #include "unity_volume_converter.h"
@@ -456,79 +457,64 @@ Ref<Material> UnitySceneConverter::_convert_material(const String &p_mat_path) {
 			}
 		}
 	}
-	// A Shader Graph (or other custom shader) with several pictures: the graph itself is not read, so the pictures are laid over each other in
-	// the order of the material (alpha over), each with its own tiling and offset and the offset vector named after it (_<Name>_Offset, x and y),
-	// times the colour. One picture alone keeps the standard material path.
-	if (!shader_path.is_empty() && ClassDB::class_exists("Shader")) {
-		struct Layer {
-			String prop;
-			Ref<Texture2D> tex;
-			Vector2 scale = Vector2(1, 1);
-			Vector2 offset;
-		};
-		Vector<Layer> layers;
-		for (const Variant &key : tex_envs.get_key_list()) {
-			const String prop = key;
-			const String lower = prop.to_lower();
-			if (lower.contains("bump") || lower.contains("normal") || lower.contains("metal") || lower.contains("occlusion") || lower.contains("emission") || lower.contains("detail") || lower.contains("mask") || lower.contains("parallax") || lower.contains("spec") || lower.contains("gloss") || lower.contains("height") || lower.contains("noise")) {
-				continue;
-			}
-			Dictionary env = tex_envs[key];
-			Ref<Texture2D> candidate = _load_texture(env.get("m_Texture", Variant()));
-			if (candidate.is_null()) {
-				continue;
-			}
-			Layer layer;
-			layer.prop = prop;
-			layer.tex = candidate;
-			layer.scale = UnityYAML::to_vector2(env.get("m_Scale", Variant()), Vector2(1, 1));
-			layer.offset = UnityYAML::to_vector2(env.get("m_Offset", Variant()), Vector2());
-			layers.push_back(layer);
+	// A Shader Graph: follow the graph from its outputs and write the same fragment function as a Godot shader. A node that cannot be translated
+	// keeps the single picture chosen above (and is reported), because stacking pictures without the graph's logic can look worse.
+	if (!shader_path.is_empty() && shader_path.get_extension().to_lower() == "shadergraph") {
+		UnityShaderGraph::Result graph = UnityShaderGraph::translate(shader_path, [](const String &p_guid) -> String { return UnityProject::get_path(p_guid); });
+		for (const String &node_type : graph.node_types) {
+			UnityImportReport::count("shadergraph:node " + node_type);
 		}
-		if (layers.size() >= 2) {
-			// Offset vectors: "_Body_Offset" belongs to the picture whose name contains "body" (when exactly one does).
-			for (const Variant &key : colors.get_key_list()) {
-				const String cname = key;
-				if (!cname.to_lower().ends_with("_offset") || cname.length() < 9) {
-					continue;
-				}
-				const String token = cname.substr(1, cname.length() - 8).to_lower();
-				int match = -1;
-				int matches = 0;
-				for (int i = 0; i < layers.size(); i++) {
-					if (layers[i].prop.to_lower().contains(token)) {
-						match = i;
-						matches++;
-					}
-				}
-				if (matches == 1) {
-					const Color c = UnityYAML::to_color(colors[key]);
-					layers.write[match].offset += Vector2(c.r, c.g);
-				}
-			}
-			String code = "shader_type spatial;\nrender_mode cull_disabled;\nuniform vec4 tint : source_color = vec4(1.0);\n";
-			String body;
-			for (int i = 0; i < layers.size(); i++) {
-				code += vformat("uniform sampler2D tex%d : source_color, repeat_enable, filter_linear_mipmap;\nuniform vec4 rect%d = vec4(1.0, 1.0, 0.0, 0.0);\n", i, i);
-				body += vformat("\tvec4 t%d = texture(tex%d, UV * rect%d.xy + rect%d.zw);\n\tfloat a%d = t%d.a + c.a * (1.0 - t%d.a);\n\tc = vec4((t%d.rgb * t%d.a + c.rgb * c.a * (1.0 - t%d.a)) / max(a%d, 0.0001), a%d);\n", i, i, i, i, i, i, i, i, i, i, i, i);
-			}
-			code += "void fragment() {\n\tvec4 c = vec4(0.0);\n" + body + "\tALBEDO = c.rgb * tint.rgb;\n\tALPHA = c.a * tint.a;\n}\n";
+		if (graph.ok) {
 			Ref<Shader> shader;
 			shader.instantiate();
-			shader->set_code(code);
+			shader->set_code(graph.code);
 			Ref<ShaderMaterial> sm;
 			sm.instantiate();
 			sm->set_name(p_mat_path.get_file().get_basename());
 			sm->set_shader(shader);
-			sm->set_shader_parameter("tint", albedo);
-			for (int i = 0; i < layers.size(); i++) {
-				sm->set_shader_parameter(vformat("tex%d", i), layers[i].tex);
-				sm->set_shader_parameter(vformat("rect%d", i), Vector4(layers[i].scale.x, layers[i].scale.y, layers[i].offset.x, layers[i].offset.y));
+			for (const UnityShaderGraph::Uniform &u : graph.uniforms) {
+				if (u.type == "float") {
+					sm->set_shader_parameter(u.name, floats.has(u.reference) ? UnityYAML::to_float(floats[u.reference]) : (real_t)(double)u.default_value);
+				} else if (u.type == "sampler2D") {
+					Ref<Texture2D> t;
+					if (tex_envs.has(u.reference)) {
+						t = _load_texture(Dictionary(tex_envs[u.reference]).get("m_Texture", Variant()));
+					}
+					if (t.is_null() && !u.default_texture_guid.is_empty()) {
+						Dictionary ref;
+						ref["guid"] = u.default_texture_guid;
+						ref["fileID"] = 2800000;
+						t = _load_texture(ref);
+					}
+					sm->set_shader_parameter(u.name, t);
+				} else if (u.type == "color") {
+					sm->set_shader_parameter(u.name, colors.has(u.reference) ? UnityYAML::to_color(colors[u.reference]) : (Color)u.default_value);
+				} else {
+					Vector4 vec = u.default_value;
+					if (colors.has(u.reference)) {
+						const Color col = UnityYAML::to_color(colors[u.reference]);
+						vec = Vector4(col.r, col.g, col.b, col.a);
+					}
+					if (u.type == "vec2") {
+						sm->set_shader_parameter(u.name, Vector2(vec.x, vec.y));
+					} else if (u.type == "vec3") {
+						sm->set_shader_parameter(u.name, Vector3(vec.x, vec.y, vec.z));
+					} else {
+						sm->set_shader_parameter(u.name, vec);
+					}
+				}
 			}
-			UnityImportReport::count("shader:custom shader with several pictures: pictures laid over each other (the graph is not read)");
+			for (const String &ignored : graph.ignored) {
+				UnityImportReport::count("shadergraph:output not used: " + ignored);
+			}
+			UnityImportReport::count("shadergraph:translated to a Godot shader");
 			material_cache[p_mat_path] = sm;
 			return sm;
 		}
+		for (const String &node_type : graph.unsupported) {
+			UnityImportReport::count("shadergraph:unsupported " + node_type);
+		}
+		UnityImportReport::count("shadergraph:not translated (one picture kept)");
 	}
 	if (OS::get_singleton()->get_environment("GODOTN_UNITY_TRACE").contains("materials")) {
 		String line = "material " + p_mat_path.get_file() + " shader " + (shader_path.is_empty() ? String("(built-in or unresolved)") : shader_path.get_file()) + ": ";

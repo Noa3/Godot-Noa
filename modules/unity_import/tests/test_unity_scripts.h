@@ -34,10 +34,14 @@
 #include "../unity_import_report.h"
 #include "../unity_project.h"
 #include "../unity_scene_converter.h"
+#include "../unity_shader_graph.h"
 #include "../unity_ugui_converter.h"
 #include "test_unity_2d.h"
 
+#include "core/io/json.h"
 #include "core/io/resource_saver.h"
+#include "servers/rendering/shader_language.h"
+#include "servers/rendering/shader_types.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/3d/skeleton_3d.h"
 #include "scene/main/scene_tree.h"
@@ -991,41 +995,206 @@ TEST_CASE("[SceneTree][UnityScripts] A component added to an object of a prefab 
 	UnityImportReport::reset_for_tests();
 }
 
-TEST_CASE("[SceneTree][UnityScripts] A Shader Graph material with several pictures lays them over each other with their offsets") {
-	UnityImportReport::reset_for_tests();
-	DirAccess::make_dir_recursive_absolute("user://unity_layers_test");
-	UnityProject::test_paths["gggg"] = "user://unity_layers_test/Layered.shadergraph";
-	UnityProject::test_paths["t001"] = "user://unity_layers_test/Body.png";
-	UnityProject::test_paths["t002"] = "user://unity_layers_test/Face.png";
-	UnityProject::test_paths["t003"] = "user://unity_layers_test/Bump.png";
-	for (const char *name : { "Body", "Face", "Bump" }) {
-		Ref<Image> img = Image::create_empty(4, 4, false, Image::FORMAT_RGBA8);
-		img->fill(Color(1, 0, 0, 1));
-		img->save_png(vformat("user://unity_layers_test/%s.png", name));
+// Builds a Shader Graph file in Unity's JSON layout (one object per block, ids as strings) from lists of nodes, slots and edges.
+struct GraphBuilder {
+	Vector<Dictionary> objs;
+	Array nodes;
+	Array props;
+	Array edges;
+	Array fragment_blocks;
+	Array targets;
+	int counter = 0;
+
+	String slot(int p_id, const String &p_class, const String &p_name, bool p_input, const Variant &p_value = Variant()) {
+		Dictionary d;
+		const String id = vformat("slot%d", counter++);
+		d["m_Type"] = "UnityEditor.ShaderGraph." + p_class;
+		d["m_ObjectId"] = id;
+		d["m_Id"] = p_id;
+		d["m_SlotType"] = p_input ? 0 : 1;
+		d["m_ShaderOutputName"] = p_name;
+		d["m_Value"] = p_value;
+		objs.push_back(d);
+		return id;
 	}
-	TestUnity2D::write_text("user://unity_layers_test/Layered.shadergraph", "{}");
-	TestUnity2D::write_text("user://unity_layers_test/Layered.mat",
-			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!21 &2100000\nMaterial:\n  m_Name: Layered\n  m_Shader: {fileID: -6465566751694194690, guid: gggg, type: 3}\n  m_SavedProperties:\n    m_TexEnvs:\n") +
-					"    - _Body_Texture:\n        m_Texture: {fileID: 2800000, guid: t001, type: 3}\n        m_Scale: {x: 0.5, y: 0.5}\n        m_Offset: {x: 0.25, y: 0}\n"
-					"    - _Face_Texture:\n        m_Texture: {fileID: 2800000, guid: t002, type: 3}\n        m_Scale: {x: 1, y: 1}\n        m_Offset: {x: 0, y: 0}\n"
-					"    - _BumpMap:\n        m_Texture: {fileID: 2800000, guid: t003, type: 3}\n        m_Scale: {x: 1, y: 1}\n        m_Offset: {x: 0, y: 0}\n"
-					"    m_Colors:\n    - _Color: {r: 1, g: 0.5, b: 1, a: 1}\n    - _Face_Offset: {r: 0.5, g: 0.25, b: 0, a: 0}\n");
+	Dictionary ref(const String &p_id) {
+		Dictionary r;
+		r["m_Id"] = p_id;
+		return r;
+	}
+	String node(const String &p_type, Vector<String> p_slots, const Dictionary &p_extra = Dictionary()) {
+		Dictionary d = p_extra.duplicate();
+		const String id = vformat("node%d", counter++);
+		d["m_Type"] = "UnityEditor.ShaderGraph." + p_type;
+		d["m_ObjectId"] = id;
+		Array sl;
+		for (const String &sid : p_slots) {
+			sl.push_back(ref(sid));
+		}
+		d["m_Slots"] = sl;
+		objs.push_back(d);
+		nodes.push_back(ref(id));
+		return id;
+	}
+	String property(const String &p_type, const String &p_reference, const Variant &p_value) {
+		Dictionary d;
+		const String id = vformat("prop%d", counter++);
+		d["m_Type"] = "UnityEditor.ShaderGraph.Internal." + p_type;
+		d["m_ObjectId"] = id;
+		d["m_DefaultReferenceName"] = "Default_" + itos(counter);
+		d["m_OverrideReferenceName"] = p_reference;
+		d["m_Value"] = p_value;
+		objs.push_back(d);
+		props.push_back(ref(id));
+		return id;
+	}
+	String block(const String &p_name, const String &p_slot) {
+		Dictionary d;
+		const String id = vformat("block%d", counter++);
+		d["m_Type"] = "UnityEditor.ShaderGraph.BlockNode";
+		d["m_ObjectId"] = id;
+		d["m_Name"] = "SurfaceDescription." + p_name;
+		Array sl;
+		sl.push_back(ref(p_slot));
+		d["m_Slots"] = sl;
+		objs.push_back(d);
+		fragment_blocks.push_back(ref(id));
+		return id;
+	}
+	void edge(const String &p_from, int p_from_slot, const String &p_to, int p_to_slot) {
+		Dictionary e;
+		Dictionary o;
+		o["m_Node"] = ref(p_from);
+		o["m_SlotId"] = p_from_slot;
+		Dictionary i;
+		i["m_Node"] = ref(p_to);
+		i["m_SlotId"] = p_to_slot;
+		e["m_OutputSlot"] = o;
+		e["m_InputSlot"] = i;
+		edges.push_back(e);
+	}
+	void write(const String &p_path, bool p_transparent) {
+		Dictionary sub;
+		sub["m_Type"] = "UnityEditor.Rendering.Universal.ShaderGraph.UniversalUnlitSubTarget";
+		sub["m_ObjectId"] = "subtarget";
+		Dictionary target;
+		target["m_Type"] = "UnityEditor.Rendering.Universal.ShaderGraph.UniversalTarget";
+		target["m_ObjectId"] = "target";
+		target["m_ActiveSubTarget"] = ref("subtarget");
+		target["m_SurfaceType"] = p_transparent ? 1 : 0;
+		target["m_TwoSided"] = true;
+		Dictionary root;
+		root["m_Type"] = "UnityEditor.ShaderGraph.GraphData";
+		root["m_ObjectId"] = "graph";
+		root["m_Properties"] = props;
+		root["m_Nodes"] = nodes;
+		root["m_Edges"] = edges;
+		Dictionary frag;
+		frag["m_Blocks"] = fragment_blocks;
+		root["m_FragmentContext"] = frag;
+		Array tg;
+		tg.push_back(ref("target"));
+		root["m_ActiveTargets"] = tg;
+		String text = JSON::stringify(root, "    ");
+		text += "\n\n" + JSON::stringify(sub, "    ") + "\n\n" + JSON::stringify(target, "    ");
+		for (const Dictionary &d : objs) {
+			text += "\n\n" + JSON::stringify(d, "    ");
+		}
+		TestUnity2D::write_text(p_path, text);
+	}
+};
+
+static bool shader_compiles(const String &p_code, String &r_error) {
+	ShaderLanguage parser;
+	ShaderLanguage::ShaderCompileInfo info;
+	info.functions = ShaderTypes::get_singleton()->get_functions(RSE::SHADER_SPATIAL);
+	info.render_modes = ShaderTypes::get_singleton()->get_modes(RSE::SHADER_SPATIAL);
+	info.shader_types = ShaderTypes::get_singleton()->get_types();
+	const Error err = parser.compile(p_code, info);
+	r_error = parser.get_error_text() + " (line " + itos(parser.get_error_line()) + ")";
+	return err == OK;
+}
+
+TEST_CASE("[SceneTree][UnityScripts] A Shader Graph is followed from its outputs and written as a Godot shader") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_graph_test");
+	UnityProject::test_paths["gggg"] = "user://unity_graph_test/Layered.shadergraph";
+	UnityProject::test_paths["t001"] = "user://unity_graph_test/Body.png";
+	Ref<Image> img = Image::create_empty(4, 4, false, Image::FORMAT_RGBA8);
+	img->fill(Color(1, 0, 0, 1));
+	img->save_png("user://unity_graph_test/Body.png");
+
+	GraphBuilder g;
+	Dictionary tex_value;
+	tex_value["m_SerializedTexture"] = "{\"texture\":{\"fileID\":2800000,\"guid\":\"t001\",\"type\":3}}";
+	const String p_tex = g.property("Texture2DShaderProperty", "_Body_Texture", tex_value);
+	Dictionary color_value;
+	color_value["r"] = 1.0;
+	color_value["g"] = 0.5;
+	color_value["b"] = 1.0;
+	color_value["a"] = 1.0;
+	const String p_tint = g.property("ColorShaderProperty", "_Tint", color_value);
+	Dictionary vec_value;
+	vec_value["x"] = 0.25;
+	vec_value["y"] = 0.5;
+	const String p_off = g.property("Vector2ShaderProperty", "_Body_Offset", vec_value);
+	auto prop_node = [&](const String &p_prop, const char *p_class, int p_slot_id) {
+		Dictionary extra;
+		extra["m_Property"] = g.ref(p_prop);
+		return g.node("PropertyNode", { g.slot(p_slot_id, p_class, "Out", false) }, extra);
+	};
+	const String n_tex = prop_node(p_tex, "Texture2DMaterialSlot", 0);
+	const String n_tint = prop_node(p_tint, "Vector4MaterialSlot", 0);
+	const String n_off = prop_node(p_off, "Vector2MaterialSlot", 0);
+	Dictionary two;
+	two["x"] = 1.0;
+	two["y"] = 1.0;
+	const String n_tile = g.node("TilingAndOffsetNode", { g.slot(0, "UVMaterialSlot", "UV", true), g.slot(1, "Vector2MaterialSlot", "Tiling", true, two), g.slot(2, "Vector2MaterialSlot", "Offset", true), g.slot(3, "Vector2MaterialSlot", "Out", false) });
+	const String n_sample = g.node("SampleTexture2DNode", { g.slot(0, "Vector4MaterialSlot", "RGBA", false), g.slot(1, "Vector1MaterialSlot", "R", false), g.slot(2, "Vector1MaterialSlot", "G", false), g.slot(3, "Vector1MaterialSlot", "B", false), g.slot(4, "Vector1MaterialSlot", "A", false), g.slot(5, "Texture2DInputMaterialSlot", "Texture", true), g.slot(6, "UVMaterialSlot", "UV", true), g.slot(7, "SamplerStateMaterialSlot", "Sampler", true) });
+	const String n_mul = g.node("MultiplyNode", { g.slot(0, "DynamicVectorMaterialSlot", "A", true), g.slot(1, "DynamicVectorMaterialSlot", "B", true), g.slot(2, "DynamicVectorMaterialSlot", "Out", false) });
+	const String b_base = g.block("BaseColor", g.slot(0, "ColorRGBMaterialSlot", "BaseColor", true));
+	const String b_alpha = g.block("Alpha", g.slot(0, "Vector1MaterialSlot", "Alpha", true));
+	g.edge(n_off, 0, n_tile, 2);
+	g.edge(n_tile, 3, n_sample, 6);
+	g.edge(n_tex, 0, n_sample, 5);
+	g.edge(n_sample, 0, n_mul, 0);
+	g.edge(n_tint, 0, n_mul, 1);
+	g.edge(n_mul, 2, b_base, 0);
+	g.edge(n_sample, 4, b_alpha, 0);
+	g.write("user://unity_graph_test/Layered.shadergraph", true);
+
+	UnityShaderGraph::Result r = UnityShaderGraph::translate("user://unity_graph_test/Layered.shadergraph", [](const String &p_guid) -> String { return UnityProject::get_path(p_guid); });
+	REQUIRE(r.ok);
+	String error;
+	CHECK_MESSAGE(shader_compiles(r.code, error), error, " in:\n", r.code);
+	CHECK(r.code.contains("texture(p_Body_Texture"));
+	CHECK(r.code.contains("ALBEDO"));
+	CHECK(r.code.contains("ALPHA = "));
+	CHECK(r.code.contains("cull_disabled"));
+	CHECK(r.code.contains("unshaded"));
+	CHECK(r.uniforms.size() == 3);
+	CHECK(r.node_types.has("SampleTexture2DNode"));
+
+	// Through the material: a value in the material replaces the default of the property.
+	TestUnity2D::write_text("user://unity_graph_test/Layered.mat",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!21 &2100000\nMaterial:\n  m_Name: Layered\n  m_Shader: {fileID: -6465566751694194690, guid: gggg, type: 3}\n  m_SavedProperties:\n    m_Colors:\n    - _Tint: {r: 0.5, g: 0.5, b: 0.5, a: 1}\n    - _Body_Offset: {r: 0.75, g: 0.5, b: 0, a: 0}\n"));
 	HashSet<String> warnings;
-	Ref<Material> m = UnitySceneConverter::convert_material_file("user://unity_layers_test/Layered.mat", &warnings);
-	REQUIRE(m.is_valid());
+	Ref<Material> m = UnitySceneConverter::convert_material_file("user://unity_graph_test/Layered.mat", &warnings);
 	Ref<ShaderMaterial> sm = m;
 	REQUIRE(sm.is_valid());
-	// Two pictures (the bump map is not one of them); the face picture gets its own offset vector.
-	CHECK(sm->get_shader_parameter("tex0").get_type() == Variant::OBJECT);
-	CHECK(sm->get_shader_parameter("tex1").get_type() == Variant::OBJECT);
-	CHECK(sm->get_shader_parameter("tex2").get_type() == Variant::NIL);
-	const Vector4 body = sm->get_shader_parameter("rect0");
-	const Vector4 face = sm->get_shader_parameter("rect1");
-	CHECK(body.x == doctest::Approx(0.5));
-	CHECK(body.z == doctest::Approx(0.25));
-	CHECK(face.z == doctest::Approx(0.5));
-	CHECK(face.w == doctest::Approx(0.25));
-	CHECK(Color(sm->get_shader_parameter("tint")).g == doctest::Approx(0.5));
+	CHECK(Color(sm->get_shader_parameter("p_Tint")).r == doctest::Approx(0.5));
+	CHECK(Vector2(sm->get_shader_parameter("p_Body_Offset")).x == doctest::Approx(0.75));
+	CHECK(sm->get_shader_parameter("p_Body_Texture").get_type() == Variant::OBJECT); // The default picture of the property.
+
+	// A node that cannot be translated on the path to an output: no shader, the node type is reported.
+	GraphBuilder h;
+	const String h_fresnel = h.node("GradientNoiseNode", { h.slot(3, "Vector1MaterialSlot", "Out", false) });
+	const String h_base = h.block("BaseColor", h.slot(0, "ColorRGBMaterialSlot", "BaseColor", true));
+	h.edge(h_fresnel, 3, h_base, 0);
+	h.write("user://unity_graph_test/Bad.shadergraph", false);
+	UnityShaderGraph::Result bad = UnityShaderGraph::translate("user://unity_graph_test/Bad.shadergraph", nullptr);
+	CHECK_FALSE(bad.ok);
+	CHECK(bad.unsupported.has("GradientNoise"));
 	UnityProject::test_paths.clear();
 	UnityImportReport::reset_for_tests();
 }

@@ -603,6 +603,15 @@ The names that are also **global singletons** (usable as `Name.method()` in ever
 
 </details>
 
+## Merged on 2026-12-30 (test bundle 90)
+
+A twenty-third tested bundle (#1028; Linux PC suite 2744/2744 with 3 skipped, every step that needs no mouse or Windows passed, a converted Unity game no worse than before; cloud mono build, JustAMCP, Unity tests, the camera stack test, a UI Toolkit compile test, a lifecycle test without leaks, `template_release`, single compilation unit build, a Windows MinGW build with `d3d12=yes` and the web templates, also WebGPU and C#, passed). Not checked on the PC: creating projects in the project manager, the package manager dialogs, the key overwrite question, the desktop-only texture warning, the step-down of the quality level, DLSS, the two-instance lag compensation check, online templates and the movie writer.
+
+- **WebGPU web template** (#938, experimental, never the default). A separate web template with `webgpu=yes`; the export picks it for projects that use the WebGPU renderer.
+- **Automatic step-down of the quality level** (option, off by default, #976) and **worker groups that wake fewer threads** (#975, with a fix for a rare free of a group that was still in use).
+- **Camera stack** (#985, with its cost options) and the Unity import and runtime line up to #984 (#964 to #984).
+- **Code review fixes.** Defaults for existing projects are back at the Godot 4.8 values (#992), the package update swaps the folder safely (#993), Strip Unused reads C# files (#990), remote control binds to loopback in the editor and MCP clients cannot change their own access settings (#994), the key overwrite question (#987), the lazy start of the input manager (#991), a class name check in the Project Checker (#996), smaller fixes (#977 to #981, #986, #988, #989, #998, #1000, #1005, #1006) and new Web presets with Compress Download on (#971).
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

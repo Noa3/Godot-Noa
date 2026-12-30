@@ -11,11 +11,17 @@ extends Node3D
 #   area:   the lobes under an AreaLight3D of 0.04 to 2 m (the small one calibrates the units): the rendered highlight against the same model
 #           averaged over many points of the light (brute force), evaluated towards the light's center only, and with the lobes widened by
 #           the light's angular size (what the shader does). "ratio_*" are rendered / prediction, 1 is perfect.
+#   scatter: the volume block for hair colors from black to white, occlusion on and off and multiple_scattering 0 / 0.5 / 1; prints the mean
+#           brightness of the block, the share of the unoccluded brightness that is kept ("kept" is 1 for white hair at multiple_scattering 1
+#           and never above 1: the term cannot add energy) and, with --save, the pictures /tmp/hair_scatter_<gray>_<ms>.png.
+#   facing: the block of the volume scene lit from the front, from the side and from behind (the ribbons face the camera), for diffuse_facing
+#           0 / 0.5 / 1; prints the mean brightness and its share of the front-lit value: with 0 the strands get the same diffuse light from every
+#           side, with 1 the light from behind the ribbon is cut off (only the highlights are left).
 #   color:  StrandHairMaterial (the class, not the test shader) set from a script the way the old-man scene does it,
 #           set("hair_color", gray): a gray hair must render gray. Prints "HAIR color ..." with the mean R, G, B and the largest
 #           spread between channels (a hair colour that was never applied renders orange-brown, the class default).
 #   thin:   a fan of strands far thinner than a pixel; prints mean brightness and the pixel-to-pixel noise for min_width_pixels 0 and 1.2.
-# Options: --frames=N  --rough=F  --tilt=F
+# Options: --module (use the engine's StrandHairMaterial class)  --frames=N  --rough=F  --tilt=F
 
 const SHADER := preload("res://strand_hair.gdshader")
 
@@ -36,8 +42,10 @@ func _lin(img: Image, x: int, y: int, r := 2) -> Color:
 	return Color(c.x, c.y, c.z)
 
 func _material(args: PackedStringArray) -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = SHADER
+	# --module: the engine's StrandHairMaterial instead of the copy of its shader in this folder
+	var m: ShaderMaterial = ClassDB.instantiate("StrandHairMaterial") if "--module" in args else ShaderMaterial.new()
+	if not "--module" in args:
+		m.shader = SHADER
 	m.set_shader_parameter("use_vertex_color", false)
 	m.set_shader_parameter("root_darkening", 0.0)
 	m.set_shader_parameter("primary_roughness", 0.3)
@@ -162,6 +170,10 @@ func _ready() -> void:
 			await _volume(args, frames)
 		"area":
 			await _area(args, frames)
+		"scatter":
+			await _scatter(args, frames)
+		"facing":
+			await _facing(args, frames)
 		"color":
 			await _color(frames)
 
@@ -258,6 +270,39 @@ func _thin(args: PackedStringArray, frames: int) -> void:
 		await get_tree().process_frame
 	get_tree().quit()
 
+# The block of the volume scene: 4000 vertical strands in a block 8 cm wide, 8 cm high and 4 cm deep, front open (COLOR.a = 1), back buried (0).
+func _block_mesh(n_strands: int, wid: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for s in n_strands:
+		var x0 := rng.randf_range(-0.04, 0.04)
+		var z0 := rng.randf_range(-0.04, 0.0)
+		var id := rng.randf()
+		var occ := smoothstep(-0.04, 0.0, z0)   # front of the block open, back buried
+		var pts := 8
+		for i in pts - 1:
+			var q := []
+			var uvy := []
+			for k in 2:
+				var v := float(i + k) / (pts - 1)
+				var c := Vector3(x0 + 0.004 * sin(id * 40.0 + v * 3.0), 0.04 - 0.08 * v, z0)
+				q.append([c + Vector3(wid * 0.5, 0, 0), c - Vector3(wid * 0.5, 0, 0)])
+				uvy.append(v)
+			var corners := [q[0][0], q[0][1], q[1][1], q[1][0]]
+			var side := [-1.0, 1.0, 1.0, -1.0]   # UV2.x = +1 on the side in direction cross(tangent, normal): tangent is -Y, normal +Z, so -X
+			var vv := [uvy[0], uvy[0], uvy[1], uvy[1]]
+			for tri in [[0, 1, 2], [0, 2, 3]]:
+				for idx in tri:
+					st.set_normal(Vector3(0, 0, 1))
+					st.set_tangent(Plane(Vector3(0, -1, 0), 1.0))
+					st.set_color(Color(1, 1, 1, occ))
+					st.set_uv(Vector2(id, vv[idx]))
+					st.set_uv2(Vector2(side[idx], 0))
+					st.add_vertex(corners[idx])
+	return st.commit()
+
 # Scene volume: 4000 vertical strands in a block 8 cm wide, 8 cm high and 4 cm deep, lit by a key light and a little ambient light.
 # Without occlusion all strands of a pixel have about the same brightness; the baked occlusion (COLOR.a) darkens the buried ones.
 func _volume(args: PackedStringArray, frames: int) -> void:
@@ -287,38 +332,9 @@ func _volume(args: PackedStringArray, frames: int) -> void:
 		light.rotation_degrees = Vector3(-35, 25, 0)
 		light.light_energy = 2.0
 		root.add_child(light)
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 11
 		var wid := 0.00028
-		for s in n_strands:
-			var x0 := rng.randf_range(-0.04, 0.04)
-			var z0 := rng.randf_range(-0.04, 0.0)
-			var id := rng.randf()
-			var occ := smoothstep(-0.04, 0.0, z0)   # front of the block open, back buried
-			var pts := 8
-			for i in pts - 1:
-				var q := []
-				var uvy := []
-				for k in 2:
-					var v := float(i + k) / (pts - 1)
-					var c := Vector3(x0 + 0.004 * sin(id * 40.0 + v * 3.0), 0.04 - 0.08 * v, z0)
-					q.append([c + Vector3(wid * 0.5, 0, 0), c - Vector3(wid * 0.5, 0, 0)])
-					uvy.append(v)
-				var corners := [q[0][0], q[0][1], q[1][1], q[1][0]]
-				var side := [-1.0, 1.0, 1.0, -1.0]   # UV2.x = +1 on the side in direction cross(tangent, normal): tangent is -Y, normal +Z, so -X
-				var vv := [uvy[0], uvy[0], uvy[1], uvy[1]]
-				for tri in [[0, 1, 2], [0, 2, 3]]:
-					for idx in tri:
-						st.set_normal(Vector3(0, 0, 1))
-						st.set_tangent(Plane(Vector3(0, -1, 0), 1.0))
-						st.set_color(Color(1, 1, 1, occ))
-						st.set_uv(Vector2(id, vv[idx]))
-						st.set_uv2(Vector2(side[idx], 0))
-						st.add_vertex(corners[idx])
 		var mi := MeshInstance3D.new()
-		mi.mesh = st.commit()
+		mi.mesh = _block_mesh(n_strands, wid)
 		var m := _material(args)
 		m.set_shader_parameter("use_vertex_color", false)
 		m.set_shader_parameter("min_width_pixels", 0.7)
@@ -416,6 +432,145 @@ func _area(args: PackedStringArray, frames: int) -> void:
 				k = rendered / sum_brute   # the small light calibrates units and the energy convention
 			print("HAIR area theta=%d size=%.2f solid_angle=%.3f rendered=%.4f brute=%.4f center=%.4f widened=%.4f ratio_brute=%.3f ratio_centre=%.3f ratio_widened=%.3f" % [theta, size, omega, rendered, k * sum_brute, k * centre_pred, k * wide_pred, rendered / (k * sum_brute), rendered / (k * centre_pred), rendered / (k * wide_pred)])
 			light.queue_free()
+# Scene scatter: the block of the volume scene (front open, back buried) in hair colors from black to white. The unoccluded render is the
+# reference; "kept" = occluded mean / unoccluded mean. With multiple_scattering 0 it is the same for every colour, with 1 it grows with the
+# colour towards 1 and never exceeds it. Diffuse light only (the highlights are not what the term changes).
+func _scatter(args: PackedStringArray, frames: int) -> void:
+	var grays := [0.05, 0.2, 0.4, 0.62, 0.85, 1.0]
+	var amounts := [0.0, 0.5, 1.0]
+	var n_strands := 4000
+	for a in args:
+		if a.begins_with("--strands="):
+			n_strands = int(a.substr(10))
+		elif a.begins_with("--greys="):
+			grays = Array(a.substr(8).split_floats(","))
+	var mesh := _block_mesh(n_strands, 0.00028)
+	var results := {}
+	for g in grays:
+		for variant in [[0.0, 0.0], [1.0, 0.0], [1.0, 0.5], [1.0, 1.0]]:   # [occlusion_strength, multiple_scattering]
+			var root := Node3D.new()
+			add_child(root)
+			var env := Environment.new()
+			env.background_mode = Environment.BG_COLOR
+			env.background_color = Color(0, 0, 0)
+			env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+			env.ambient_light_color = Color(1, 1, 1)
+			env.ambient_light_energy = 0.15
+			env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+			var we := WorldEnvironment.new()
+			we.environment = env
+			root.add_child(we)
+			var cam := Camera3D.new()
+			cam.position = Vector3(0, 0, 1.0)
+			cam.fov = 14
+			root.add_child(cam)
+			var light := DirectionalLight3D.new()
+			light.rotation_degrees = Vector3(-35, 25, 0)
+			light.light_energy = 2.0
+			root.add_child(light)
+			var mi := MeshInstance3D.new()
+			mi.mesh = mesh
+			var m := _material(args)
+			m.set_shader_parameter("use_vertex_color", false)
+			m.set_shader_parameter("min_width_pixels", 0.7)
+			m.set_shader_parameter("strand_width", 0.00028)
+			m.set_shader_parameter("tip_width_scale", 1.0)
+			m.set_shader_parameter("diffuse_strength", 1.0)
+			m.set_shader_parameter("scatter", 0.5)
+			m.set_shader_parameter("primary_strength", 0.0)
+			m.set_shader_parameter("transmission_strength", 0.0)
+			m.set_shader_parameter("secondary_strength", 0.0)
+			m.set_shader_parameter("hair_color", Color(g, g, g))
+			m.set_shader_parameter("occlusion_strength", variant[0])
+			m.set_shader_parameter("occlusion_power", 1.5)
+			m.set_shader_parameter("multiple_scattering", variant[1])
+			mi.material_override = m
+			root.add_child(mi)
+			await _frames(frames)
+			var img := get_viewport().get_texture().get_image()
+			if "--save" in args:
+				img.save_png("/tmp/hair_scatter_%d_%d_%d.png" % [int(g * 100), int(variant[0]), int(variant[1] * 10)])
+			var cx := img.get_width() / 2
+			var cy := img.get_height() / 2
+			var mean := 0.0
+			var n := 0
+			for y in range(cy - 100, cy + 100):
+				for x in range(cx - 100, cx + 100):
+					mean += img.get_pixel(x, y).srgb_to_linear().r
+					n += 1
+			results[[g, variant[0], variant[1]]] = mean / n
+			root.queue_free()
+			await get_tree().process_frame
+		var open: float = results[[g, 0.0, 0.0]]
+		print("HAIR scatter gray=%.2f unoccluded=%.4f | kept: ms0=%.3f ms0.5=%.3f ms1=%.3f | mean: ms0=%.4f ms0.5=%.4f ms1=%.4f" % [g, open,
+			results[[g, 1.0, 0.0]] / open, results[[g, 1.0, 0.5]] / open, results[[g, 1.0, 1.0]] / open,
+			results[[g, 1.0, 0.0]], results[[g, 1.0, 0.5]], results[[g, 1.0, 1.0]]])
+	get_tree().quit()
+
+# Scene facing: the block of the volume scene (no occlusion, diffuse light only, gray hair) under a directional light from the front, the side
+# and behind. The ribbons' normals point to the camera. diffuse_facing 0 gives the same brightness for all three (a free cylinder), 1 the
+# behavior of a flat surface: front like before, side about half, behind nothing.
+func _facing(args: PackedStringArray, frames: int) -> void:
+	var n_strands := 4000
+	for a in args:
+		if a.begins_with("--strands="):
+			n_strands = int(a.substr(10))
+	var mesh := _block_mesh(n_strands, 0.00028)
+	var lights := {"front": 25.0, "side": 90.0, "behind": 205.0}   # rotation about Y of a light that starts out shining away from the camera
+	var results := {}
+	for amount in [0.0, 0.5, 1.0]:
+		for name in lights:
+			var root := Node3D.new()
+			add_child(root)
+			var env := Environment.new()
+			env.background_mode = Environment.BG_COLOR
+			env.background_color = Color(0, 0, 0)
+			env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+			var we := WorldEnvironment.new()
+			we.environment = env
+			root.add_child(we)
+			var cam := Camera3D.new()
+			cam.position = Vector3(0, 0, 1.0)
+			cam.fov = 14
+			root.add_child(cam)
+			var light := DirectionalLight3D.new()
+			light.rotation_degrees = Vector3(-35, lights[name], 0)
+			light.light_energy = 2.0
+			root.add_child(light)
+			var mi := MeshInstance3D.new()
+			mi.mesh = mesh
+			var m := _material(args)
+			m.set_shader_parameter("use_vertex_color", false)
+			m.set_shader_parameter("min_width_pixels", 0.7)
+			m.set_shader_parameter("strand_width", 0.00028)
+			m.set_shader_parameter("tip_width_scale", 1.0)
+			m.set_shader_parameter("diffuse_strength", 1.0)
+			m.set_shader_parameter("scatter", 0.5)
+			m.set_shader_parameter("primary_strength", 0.0)
+			m.set_shader_parameter("transmission_strength", 0.0)
+			m.set_shader_parameter("secondary_strength", 0.0)
+			m.set_shader_parameter("hair_color", Color(0.62, 0.62, 0.62))
+			m.set_shader_parameter("diffuse_facing", amount)
+			mi.material_override = m
+			root.add_child(mi)
+			await _frames(frames)
+			var img := get_viewport().get_texture().get_image()
+			var cx := img.get_width() / 2
+			var cy := img.get_height() / 2
+			var mean := 0.0
+			var n := 0
+			for y in range(cy - 100, cy + 100):
+				for x in range(cx - 100, cx + 100):
+					mean += img.get_pixel(x, y).srgb_to_linear().r
+					n += 1
+			results[[amount, name]] = mean / n
+			root.queue_free()
+			await get_tree().process_frame
+		var front: float = results[[amount, "front"]]
+		print("HAIR facing diffuse_facing=%.1f mean: front=%.4f side=%.4f behind=%.4f | share of front: side=%.3f behind=%.3f" % [amount, front,
+			results[[amount, "side"]], results[[amount, "behind"]], results[[amount, "side"]] / front, results[[amount, "behind"]] / front])
+	get_tree().quit()
+
 # Scene color: gray in, gray out. The material is the class, its settings are written with set(name, value) (no "shader_parameter/").
 func _color(frames: int) -> void:
 	var s := _setup([])

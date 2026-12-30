@@ -642,6 +642,10 @@ uniform float transmission_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
 uniform float secondary_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
 uniform float diffuse_strength : hint_range(0.0, 2.0, 0.01) = 1.0;
 uniform float scatter : hint_range(0.0, 1.0, 0.01) = 0.5;
+// How much the soft body follows the ribbon's normal. 0: a strand gets the same diffuse light from every side, like a free cylinder (the old
+// look). 1: like a flat surface, light that comes from behind the ribbon (the side that faces away from the light) does not reach it. In a
+// hair mass the strands on the far side of the light are buried in the hair and in the head, which the direction-free occlusion cannot know.
+uniform float diffuse_facing : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform float shadow_leak : hint_range(0.0, 1.0, 0.01) = 0.0;
 
 group_uniforms strand_variation;
@@ -652,6 +656,11 @@ uniform float strand_variation : hint_range(0.0, 1.0, 0.01) = 0.0;
 // It darkens all strand lighting and the ambient light; real strand shadows are far too fine for a shadow map.
 uniform float occlusion_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform float occlusion_power : hint_range(0.5, 4.0, 0.05) = 1.5;
+// Light hair is a see-through medium: the light that the strands in front take away from the direct light is scattered on to the strands
+// behind them (forward scattering and bounces between neighbors, the "multiple scattering" of dual scattering hair models). 0 darkens
+// the buried strands by the same factor for every hair colour (the old look); 1 lets the occlusion fade with the hair's scattering
+// albedo: white hair hardly darkens, dark hair darkens as before, and no strand ever gets more light than an unoccluded one.
+uniform float multiple_scattering : hint_range(0.0, 1.0, 0.01) = 0.0;
 
 group_uniforms strand_shape;
 uniform float strand_width = 0.00028;
@@ -664,6 +673,7 @@ varying float strand_t;
 varying float strand_coverage;
 varying float strand_id;
 varying float strand_occlusion;
+varying vec3 strand_transmit;
 
 void vertex() {
 	float t = tip_at_v_one ? UV.y : 1.0 - UV.y;
@@ -727,7 +737,21 @@ void fragment() {
 		base *= strand_brightness;
 	}
 	ALBEDO = base;
-	AO = strand_occlusion;
+	// Light that reaches a buried strand: the occlusion lifted by the hair's scattering albedo. occlusion^(1 - ms * w(albedo)) is the occlusion
+	// itself for dark hair (w = 0 below an albedo of 0.05), and one for light hair at multiple_scattering = 1 (w = 1 from an albedo of 0.6).
+	// It never exceeds one, so a strand never gets more light than an unoccluded one: the term cannot add energy.
+	strand_transmit = vec3(strand_occlusion);
+	if (multiple_scattering > 0.0 && strand_occlusion < 1.0) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		// Compatibility works with the sRGB value of the albedo; one exponent from its luminance is enough there.
+		float albedo_lin = dot(pow(clamp(base, vec3(0.0), vec3(1.0)), vec3(2.2)), vec3(0.2126, 0.7152, 0.0722));
+		strand_transmit = vec3(pow(max(strand_occlusion, 1e-4), 1.0 - multiple_scattering * smoothstep(0.05, 0.6, albedo_lin)));
+#else
+		vec3 albedo_lin = clamp(base, vec3(0.0), vec3(1.0));
+		strand_transmit = pow(vec3(max(strand_occlusion, 1e-4)), vec3(1.0) - multiple_scattering * smoothstep(vec3(0.05), vec3(0.6), albedo_lin));
+#endif
+	}
+	AO = dot(strand_transmit, vec3(1.0 / 3.0));
 	AO_LIGHT_AFFECT = 0.0;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
@@ -802,12 +826,20 @@ void light() {
 	spec += a_tt * m_tt * n_tt * transmission_strength;
 	spec += a_trt * m_trt * n_trt * secondary_strength;
 	spec *= inv_cos2 * cos_i;
-	atten *= strand_occlusion;
-	SPECULAR_LIGHT += spec * LIGHT_COLOR * atten * light_scale / PI;
+	// The light that reaches a buried strand is the open light times strand_transmit (the plain occlusion unless multiple_scattering lifts it);
+	// all lobes and the soft body see the same light.
+	SPECULAR_LIGHT += spec * LIGHT_COLOR * atten * strand_transmit * light_scale / PI;
 
 	// Soft body of the hair (multiple scattering between strands): Kajiya-Kay term lifted towards 1 by `scatter`, wrapped a little around the strand.
 	float kk = mix(cos_i, 1.0, scatter);
-	DIFFUSE_LIGHT += diffuse_strength * kk * LIGHT_COLOR * atten * light_scale / PI;
+	float facing = 1.0;
+	if (diffuse_facing > 0.0) {
+		// A ribbon has two sides: the normal that counts is the one that faces the viewer, whichever way the mesh's winding turns NORMAL.
+		vec3 n = normalize(NORMAL);
+		n = dot(n, V) < 0.0 ? -n : n;
+		facing = mix(1.0, clamp((dot(n, L) + 0.25) / 1.25, 0.0, 1.0), diffuse_facing);
+	}
+	DIFFUSE_LIGHT += diffuse_strength * kk * facing * LIGHT_COLOR * atten * strand_transmit * light_scale / PI;
 }
 )GDSHADER";
 

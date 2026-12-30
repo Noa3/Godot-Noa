@@ -2656,14 +2656,10 @@ void ObjectDB::cleanup() {
 		}
 	}
 
-	for (uint32_t i = 0; i < (1 << (OBJECTDB_SLOT_MAX_COUNT_BITS - SLOT_CHUNK_BITS)); i++) {
-		ObjectSlot *chunk = slot_chunks[i].load(std::memory_order_relaxed);
-		if (chunk) {
-			memfree(chunk);
-			slot_chunks[i].store(nullptr, std::memory_order_relaxed);
-		}
-	}
+	// The chunks of slots are not freed: a lookup on another thread reads them without the lock and must never
+	// see freed memory. With slot_max at 0 every lookup fails from here on, like it did when the table was freed.
+	// (A few kilobytes per chunk, reachable through slot_chunks until the process ends.)
 	slot_count = 0;
-	slot_max.store(0, std::memory_order_relaxed);
+	slot_max.store(0, std::memory_order_release);
 	spin_lock.unlock();
 }

@@ -56,6 +56,20 @@ extern "C" int godot_js_webgpu_has_jspi(); // Same, 0 in Safari 26.
 extern "C" int godot_js_webgpu_can_suspend(); // Same, 0 without JSPI or below a JavaScript frame.
 extern "C" void godot_js_webgpu_hold(); // Same, the loop starts no frame until the matching release.
 extern "C" void godot_js_webgpu_release();
+extern "C" void godot_js_webgpu_trace(int p_event, uint32_t p_value); // Same, frame trace for benchmarks (nothing happens unless the page asks).
+extern "C" int godot_js_webgpu_max_in_flight(); // Same, 0 = wait for every fence RD asks for.
+
+namespace {
+// Reports the start and the end of a span to the frame trace.
+struct TraceSpan {
+	int end_event;
+	TraceSpan(int p_begin, int p_end) :
+			end_event(p_end) {
+		godot_js_webgpu_trace(p_begin, 0);
+	}
+	~TraceSpan() { godot_js_webgpu_trace(end_event, 0); }
+};
+} //namespace
 extern "C" int godot_js_webgpu_buffer_read_sync(WGPUDevice p_device, WGPUBuffer p_buffer, uint32_t p_offset, uint32_t p_size, uint8_t *p_dst); // Same, through a canvas.
 extern "C" int godot_js_webgpu_has_feature(WGPUDevice p_device, const char *p_name); // library_godot_webgpu.js.
 extern "C" void godot_js_webgpu_on_device_lost(WGPUDevice p_device, void (*p_callback)(void *), void *p_userdata); // Same, calls back at most once.
@@ -159,6 +173,7 @@ void RenderingDeviceDriverWebGPU::_on_work_done(WGPUQueueWorkDoneStatus p_status
 		return;
 	}
 	DeviceScope scope(driver, false);
+	godot_js_webgpu_trace(9, uint32_t(gen));
 
 	if (p_status == WGPUQueueWorkDoneStatus_Success) {
 		if (gen > driver->completed_generation) {
@@ -347,6 +362,7 @@ Error RenderingDeviceDriverWebGPU::_submit_and_signal(Fence *p_fence, WGPUComman
 		ERR_FAIL_V_MSG(FAILED, "WebGPU: cannot submit without a valid queue.");
 	}
 
+	godot_js_webgpu_trace(3, 0);
 	if (p_cmd_buf) {
 		wgpuQueueSubmit(queue, 1, &p_cmd_buf);
 		wgpuCommandBufferRelease(p_cmd_buf);
@@ -355,6 +371,7 @@ Error RenderingDeviceDriverWebGPU::_submit_and_signal(Fence *p_fence, WGPUComman
 	}
 
 	uint64_t gen = ++submitted_generation;
+	godot_js_webgpu_trace(4, uint32_t(gen));
 	if (p_fence) {
 		p_fence->detached = false;
 		p_fence->generation = gen;
@@ -2653,10 +2670,21 @@ Error RenderingDeviceDriverWebGPU::fence_wait(FenceID p_fence) {
 		}
 	}
 
+	// Experiment (the page sets the limit): with only a few submissions unfinished, RD may go on. Resources
+	// are kept by generation, so nothing it frees is destroyed too early, and the queue orders the writes.
+	// A frame that needs data back from the GPU still waits.
+	const uint32_t max_in_flight = uint32_t(godot_js_webgpu_max_in_flight());
+	if (max_in_flight != 0 && submitted_generation - completed_generation <= max_in_flight && !_needs_readback(fence->generation)) {
+		return OK;
+	}
+
 	// Wait for this fence only, not for later submissions: RD waits for the frame
 	// before the one it just submitted, and the CPU and the GPU must overlap.
 	awaited_generation = fence->generation;
-	if (!godot_js_webgpu_suspend()) {
+	godot_js_webgpu_trace(5, 0);
+	const int suspended = godot_js_webgpu_suspend();
+	godot_js_webgpu_trace(6, 0);
+	if (!suspended) {
 		awaited_generation = 0;
 		ERR_FAIL_V_MSG(FAILED, "WebGPU: could not wait for the fence.");
 	}
@@ -5166,6 +5194,7 @@ Error RenderingDeviceDriverWebGPU::command_queue_execute_and_present(CommandQueu
 }
 
 Error RenderingDeviceDriverWebGPU::_execute(VectorView<CommandBufferID> p_cmd_buffers, Fence *p_fence, bool p_present, const LocalVector<StagingWrite> *p_writes) {
+	TraceSpan trace_span(1, 2);
 	if (device_lost) {
 		ERR_PRINT_ONCE("WebGPU: cannot execute commands because the device was lost.");
 		return FAILED;

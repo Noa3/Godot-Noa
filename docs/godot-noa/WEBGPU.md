@@ -29,6 +29,17 @@ to `GODOT_CONFIG` in the exported page.
   ray tracing stays Vulkan only).
 - `mesh_storage.cpp`: range-for over a `Vector` replaced by an index loop (4.9-dev `Vector` is copy-on-write).
 
+## Frame trace and in-flight experiment (for the benchmark)
+
+- `godot_js_webgpu_trace()` reports spans of the frame to the page: execute (command replay, upload, submit), submit,
+  fence wait, pipeline wait, read-back wait, and for every submission the time until the browser reports the queue as done.
+  The page enables it with `globalThis.godotWebGPUTrace = { frames: [], gpu: [] }` before the engine starts; without it
+  every call returns at once. The benchmark page (`/mnt/project-files/webgpu/bench`) turns the rows into a fast/slow frame
+  table and a GPU latency summary.
+- `globalThis.godotWebGPUMaxInFlight = N` (default 0): `fence_wait()` does not suspend while at most N submissions are
+  unfinished and no read-back is pending. Experiment, off by default; it exists to tell whether the 19 to 20 ms frames
+  of the first PC run came from waiting for the browser's completion report.
+
 ## Known limits
 
 See `drivers/webgpu/README.md` section 10. Notably MSAA is always 4x, no wireframe, no recovery from device loss,

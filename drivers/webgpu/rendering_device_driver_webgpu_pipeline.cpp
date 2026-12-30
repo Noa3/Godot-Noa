@@ -43,6 +43,7 @@
 extern "C" int godot_js_webgpu_suspend(); // library_godot_webgpu.js, suspends via JSPI.
 extern "C" void godot_js_webgpu_resume(); // Same, ends that wait.
 extern "C" int godot_js_webgpu_can_suspend(); // Same, 0 without JSPI or below a JavaScript frame.
+extern "C" void godot_js_webgpu_trace(int p_event, uint32_t p_value); // Same, frame trace for benchmarks.
 
 namespace {
 
@@ -611,12 +612,17 @@ void RenderingDeviceDriverWebGPU::_wait_for_used_pipelines(VectorView<CommandBuf
 		}
 	}
 	_pipeline_jobs_pump();
-	if (awaited_pipeline_jobs > 0 && !godot_js_webgpu_suspend()) {
-		for (PipelineJob *job : pipeline_jobs) {
-			job->awaited = false;
+	if (awaited_pipeline_jobs > 0) {
+		godot_js_webgpu_trace(7, 0);
+		const int suspended = godot_js_webgpu_suspend();
+		godot_js_webgpu_trace(8, 0);
+		if (!suspended) {
+			for (PipelineJob *job : pipeline_jobs) {
+				job->awaited = false;
+			}
+			awaited_pipeline_jobs = 0;
+			ERR_PRINT("WebGPU: could not wait for pipeline compilation.");
 		}
-		awaited_pipeline_jobs = 0;
-		ERR_PRINT("WebGPU: could not wait for pipeline compilation.");
 	}
 }
 

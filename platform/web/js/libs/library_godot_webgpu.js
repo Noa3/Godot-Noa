@@ -128,15 +128,45 @@ const GodotWebGPU = {
 			};
 		},
 
+		// Optional frame trace for benchmarks: the page sets globalThis.godotWebGPUTrace = { frames: [], gpu: [] }
+		// before the engine starts. Nothing is recorded without it. A frame row is
+		// [rAF time, start, end, execute, submit, fence wait, pipeline wait, read-back wait, number of suspensions]
+		// (milliseconds, performance.now() clock); a gpu row is [generation, submitted, work done reported].
+		traceBegin: function (p_frame_time) {
+			const trace = globalThis.godotWebGPUTrace;
+			if (!trace) {
+				return null;
+			}
+			trace.acc = trace.acc || new Float64Array(8);
+			trace.acc.fill(0);
+			trace.starts = trace.starts || new Float64Array(16);
+			trace.submitted = trace.submitted || new Map();
+			trace.rafTime = p_frame_time;
+			trace.start = performance.now();
+			return trace;
+		},
+
+		traceEnd: function (p_trace) {
+			if (!p_trace || p_trace.frames.length >= (p_trace.limit || 60000)) {
+				return;
+			}
+			const a = p_trace.acc;
+			p_trace.frames.push([p_trace.rafTime, p_trace.start, performance.now(), a[0], a[1], a[2], a[3], a[4], a[5]]);
+		},
+
 		wait: function (p_start) {
 			if (this.nested > 0) {
 				console.error('A script called from JavaScript inside the engine cannot wait for the GPU.'); // eslint-disable-line no-console
 				return 0;
 			}
 			this.suspended = true;
+			const trace = globalThis.godotWebGPUTrace;
 			const promise = Asyncify.handleAsync(p_start);
 			const clear = () => {
 				this.suspended = false;
+				if (trace && trace.acc) {
+					trace.acc[5]++;
+				}
 			};
 			// Register before JSPI resumes the wasm stack.
 			promise.then(clear, clear);
@@ -352,6 +382,44 @@ const GodotWebGPU = {
 		}
 	},
 
+	// Events of the frame trace (see traceBegin). p_value is a generation for 3..4 and 9.
+	// 1/2 execute, 3/4 submit, 5/6 fence wait, 7/8 pipeline wait, 9 queue work done.
+	godot_js_webgpu_trace__sig: 'vii',
+	godot_js_webgpu_trace: function (p_event, p_value) {
+		const trace = globalThis.godotWebGPUTrace;
+		if (!trace || !trace.acc) {
+			return;
+		}
+		const now = performance.now();
+		const a = trace.acc;
+		const s = trace.starts;
+		switch (p_event) {
+			case 1: s[0] = now; break;
+			case 2: a[0] += now - s[0]; break;
+			case 3: s[1] = now; break;
+			case 4:
+				a[1] += now - s[1];
+				trace.submitted.set(p_value, now);
+				break;
+			case 5: s[2] = now; break;
+			case 6: a[2] += now - s[2]; break;
+			case 7: s[3] = now; break;
+			case 8: a[3] += now - s[3]; break;
+			case 9: {
+				const submitted = trace.submitted.get(p_value);
+				if (submitted !== undefined && trace.gpu.length < (trace.limit || 60000)) {
+					trace.gpu.push([p_value, submitted, now]);
+				}
+				trace.submitted.delete(p_value);
+			} break;
+		}
+	},
+
+	// Experiment: how many submissions may be unfinished before fence_wait() suspends the frame.
+	// 0 (default) waits for the fence RD asks for. The page sets globalThis.godotWebGPUMaxInFlight.
+	godot_js_webgpu_max_in_flight__sig: 'i',
+	godot_js_webgpu_max_in_flight: () => (globalThis.godotWebGPUMaxInFlight | 0),
+
 	// The frame suspends here through JSPI for a fence or for pipelines still
 	// compiling; the WebGPU callback that completes them calls
 	// godot_js_webgpu_resume(). Replaces wgpuInstanceWaitAny, whose i64 future id
@@ -377,6 +445,8 @@ const GodotWebGPU = {
 	godot_js_webgpu_buffers_read__sig: 'iippp',
 	godot_js_webgpu_buffers_read__async: true,
 	godot_js_webgpu_buffers_read: (p_count, p_buffers, p_ranges, p_dsts) => GodotWebGPU.wait(async () => {
+		const trace = globalThis.godotWebGPUTrace;
+		const began = trace && trace.acc ? performance.now() : 0;
 		const jobs = [];
 		for (let i = 0; i < p_count; i++) {
 			const buffer = WebGPU.getJsObject(HEAPU32[(p_buffers >> 2) + i]);
@@ -394,6 +464,9 @@ const GodotWebGPU = {
 		// Wait for every job, even after one fails: returning early would let the others
 		// write into wasm memory later and leave their buffers mapped.
 		const results = await Promise.allSettled(jobs);
+		if (began) {
+			trace.acc[4] += performance.now() - began;
+		}
 		let ok = 1;
 		for (const result of results) {
 			if (result.status === 'rejected') {
@@ -416,7 +489,7 @@ const GodotWebGPU = {
 		GodotWebGPU.active = false;
 		GodotWebGPU.running = true;
 		runtimeKeepalivePush();
-		function frame() {
+		function frame(p_time) {
 			// The page can force the runtime to exit between two frames.
 			if (!GodotWebGPU.running || GodotWebGPU.exited) {
 				return;
@@ -429,7 +502,9 @@ const GodotWebGPU = {
 				GodotWebGPU.heldFrame = frame; // As a frame that suspends: goes on once the GPU is done.
 				return;
 			}
+			const trace = GodotWebGPU.traceBegin(typeof p_time === 'number' ? p_time : performance.now());
 			GodotWebGPU.enter(GodotWebGPU.iterate, []).then(function () {
+				GodotWebGPU.traceEnd(trace);
 				if (GodotWebGPU.running) {
 					requestAnimationFrame(frame);
 				}

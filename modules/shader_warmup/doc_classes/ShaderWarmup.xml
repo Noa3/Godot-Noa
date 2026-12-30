@@ -20,7 +20,7 @@
 		For a ready-made loading screen use [ShaderWarmupScreen].
 		[b]What it cannot warm up:[/b] shaders and materials that a script creates while the game runs, effects that depend on game state (for example a material that is only assigned on a hit), and everything in a scene that is not a mesh, particle system, sprite, light or environment. Add such resources with [method warm_up_resource] or list their [code].tres[/code] files in [member warm_up_paths].
 		[b]Note:[/b] With the Compatibility renderer the warm-up runs on every start, because shader programs are built when they are first drawn and nothing the engine controls is kept on disk.
-		The project settings [code]rendering/shader_compiler/warm_up/paths[/code], [code]skip_when_cached[/code] and [code]timeout_seconds[/code] apply to every [ShaderWarmup] node. The skip is on if the node or the project setting asks for it.
+		The project settings [member ProjectSettings.rendering/shader_compiler/warm_up/paths], [member ProjectSettings.rendering/shader_compiler/warm_up/skip_when_cached] and [member ProjectSettings.rendering/shader_compiler/warm_up/timeout_seconds] apply to every [ShaderWarmup] node. The skip is on if the node or the project setting asks for it.
 	</description>
 	<tutorials>
 	</tutorials>

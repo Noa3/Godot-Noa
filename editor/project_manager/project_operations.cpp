@@ -246,6 +246,16 @@ bool ProjectOperations::is_destination_inside_origin(const String &p_destination
 	return is_subdirectory_or_equal;
 }
 
+// A template can set its own values.
+static void _set_async_shader_defaults(ProjectSettings::CustomMap &r_settings) {
+	if (!r_settings.has("rendering/shader_compiler/async_compile/enabled")) {
+		r_settings["rendering/shader_compiler/async_compile/enabled"] = true;
+	}
+	if (!r_settings.has("rendering/shader_compiler/async_compile/mode")) {
+		r_settings["rendering/shader_compiler/async_compile/mode"] = 2; // Placeholder Until Ready.
+	}
+}
+
 Error ProjectOperations::create_project(const String &p_path, const HashMap<String, Variant> &p_settings, EditorVCSInterface::VCSMetadata p_vcs_metadata) {
 	PackedStringArray project_features = ProjectSettings::get_required_features();
 	ProjectSettings::CustomMap initial_settings;
@@ -257,6 +267,8 @@ Error ProjectOperations::create_project(const String &p_path, const HashMap<Stri
 		project_features.push_back("Forward Plus");
 		// New projects get the denoiser history that keeps rarely lit surfaces from going dark. Existing projects keep the old look.
 		initial_settings["rendering/pathtracing/denoiser_stable_history"] = true;
+		// New projects do not stall on shader compilation, objects show a plain placeholder until their shader is ready. Existing projects keep waiting.
+		_set_async_shader_defaults(initial_settings);
 	} else if (renderer_type == "mobile") {
 		project_features.push_back("Mobile");
 	} else if (renderer_type == "gl_compatibility") {
@@ -265,6 +277,8 @@ Error ProjectOperations::create_project(const String &p_path, const HashMap<Stri
 		initial_settings["rendering/renderer/rendering_method.mobile"] = "gl_compatibility";
 		// New Compatibility projects get the HDR look (seven glow levels, floating point sky light). Existing projects keep the old look.
 		initial_settings["rendering/gl_compatibility/hdr_look"] = true;
+		// Same for Compatibility: shaders compile in parallel and objects show a placeholder until theirs is ready. Existing projects keep waiting.
+		_set_async_shader_defaults(initial_settings);
 	} else {
 		WARN_PRINT(vformat("Unknown renderer type: %s. Please report this as a bug on GitHub.", renderer_type));
 	}

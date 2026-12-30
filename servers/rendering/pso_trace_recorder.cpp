@@ -32,17 +32,15 @@
 
 #ifdef DEBUG_ENABLED
 
-PSOTraceRecorder *PSOTraceRecorder::singleton = nullptr;
-
 PSOTraceRecorder *PSOTraceRecorder::get_singleton() {
-	if (!singleton) {
-		singleton = memnew(PSOTraceRecorder);
-	}
-	return singleton;
+	// A function-local static is created once, even when render and worker threads get here at the same time.
+	// It lives until the process ends (debug and editor builds only).
+	static PSOTraceRecorder *instance = memnew(PSOTraceRecorder);
+	return instance;
 }
 
 void PSOTraceRecorder::set_recording(bool p_recording) {
-	recording = p_recording;
+	recording.set_to(p_recording);
 }
 
 void PSOTraceRecorder::clear() {
@@ -52,7 +50,7 @@ void PSOTraceRecorder::clear() {
 }
 
 void PSOTraceRecorder::record_surface(const String &p_code, uint64_t p_format, uint32_t p_primitive) {
-	if (!recording || p_code.is_empty()) {
+	if (!recording.is_set() || p_code.is_empty()) {
 		return;
 	}
 	uint64_t code_hash = p_code.hash64();
@@ -70,7 +68,7 @@ void PSOTraceRecorder::record_surface(const String &p_code, uint64_t p_format, u
 }
 
 void PSOTraceRecorder::record_group(const String &p_name) {
-	if (!recording) {
+	if (!recording.is_set()) {
 		return;
 	}
 	MutexLock lock(mutex);

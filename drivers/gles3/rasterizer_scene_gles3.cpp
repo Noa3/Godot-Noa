@@ -3557,10 +3557,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 
 		// Shaders that are still compiling in the background (see RSE::ShaderCompileMode).
 		if (unlikely(SceneShaderGLES3::is_async_compile_enabled())) {
-			RSE::ShaderCompileMode compile_mode = inst->shader_compile_mode;
-			if (compile_mode == RSE::SHADER_COMPILE_MODE_DEFAULT) {
-				compile_mode = RSE::ShaderCompileMode(RenderShaderCompile::default_mode.get());
-			}
+			const RSE::ShaderCompileMode compile_mode = RenderShaderCompile::resolve_mode(inst->shader_compile_mode);
 			if (compile_mode != RSE::SHADER_COMPILE_MODE_WAIT) {
 				if (shader != async_checked_shader) {
 					async_checked_shader = shader;
@@ -3570,24 +3567,27 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 					bool use_placeholder = false;
 					if (compile_mode == RSE::SHADER_COMPILE_MODE_PLACEHOLDER) {
 						GLES3::SceneShaderData *placeholder_shader = default_material_data_ptr->shader_data;
+						if (!async_placeholder_ready) {
+							// The default shader is small and every placeholder needs it, so it is worth a short wait.
+							material_storage->shaders.scene_shader.version_wait_ready(placeholder_shader->version);
+							async_placeholder_ready = true;
+						}
 						if (placeholder_shader != shader) {
-							if (!async_placeholder_ready) {
-								// The default shader is small and every placeholder needs it, so it is worth a short wait.
-								material_storage->shaders.scene_shader.version_wait_ready(placeholder_shader->version);
-								async_placeholder_ready = true;
-							}
 							material_data = default_material_data_ptr;
 							shader = placeholder_shader;
 							use_placeholder = true;
+						} else {
+							// This surface already uses the default shader, which was just waited for. Never leave it out.
+							async_checked_ready = true;
 						}
 					}
-					if (!use_placeholder) {
+					if (!async_checked_ready) {
 						async_hidden_surfaces++;
 						should_request_redraw = true; // Come back when the shader is done.
-						continue;
+						if (!use_placeholder) {
+							continue;
+						}
 					}
-					async_hidden_surfaces++;
-					should_request_redraw = true;
 				}
 			}
 		}
@@ -4945,6 +4945,12 @@ void RasterizerSceneGLES3::update() {
 
 void RasterizerSceneGLES3::_update_async_mode_from_project() {
 	const bool editor = Engine::get_singleton()->is_editor_hint();
+	const bool enabled = GLOBAL_GET_CACHED(bool, "rendering/shader_compiler/async_compile/enabled");
+	if (enabled) {
+		RenderShaderCompile::enabled.set();
+	} else {
+		RenderShaderCompile::enabled.clear();
+	}
 	const int setting = GLOBAL_GET_CACHED(int, editor ? "rendering/shader_compiler/async_compile/editor_mode" : "rendering/shader_compiler/async_compile/mode");
 	int &seen = editor ? async_mode_editor_setting_seen : async_mode_setting_seen;
 	if (setting != seen) {
@@ -4952,6 +4958,8 @@ void RasterizerSceneGLES3::_update_async_mode_from_project() {
 		// The setting counts from 0 (Wait), the enum has "default" in front.
 		RenderShaderCompile::default_mode.set(CLAMP(setting, 0, 2) + RSE::SHADER_COMPILE_MODE_WAIT);
 	}
+	// Without the master switch shaders are compiled one after the other, as the engine always did.
+	SceneShaderGLES3::set_parallel_compile_enabled(enabled);
 	// Shaders are only compiled in the background when someone can do without them for a while (and the driver supports it).
 	SceneShaderGLES3::set_async_compile_enabled(RenderShaderCompile::is_async_possible());
 }

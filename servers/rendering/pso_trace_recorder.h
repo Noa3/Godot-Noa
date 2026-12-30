@@ -37,6 +37,7 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
+#include "core/templates/safe_refcount.h"
 
 // Godot-Noa: writes down which 3D surfaces (shader code, vertex format, primitive) and which optional shader groups
 // a running game really needed, so that a later run can build them ahead of time (see the ShaderWarmup node).
@@ -53,8 +54,8 @@ public:
 	};
 
 private:
-	static inline bool recording = false;
-	static PSOTraceRecorder *singleton;
+	// Read by render and worker threads while the main thread may switch it.
+	static inline SafeFlag recording{ false };
 
 	Mutex mutex;
 	HashMap<uint64_t, Surface> surfaces;
@@ -62,7 +63,7 @@ private:
 
 public:
 	static PSOTraceRecorder *get_singleton();
-	static _FORCE_INLINE_ bool is_recording() { return recording; }
+	static _FORCE_INLINE_ bool is_recording() { return recording.is_set(); }
 
 	void set_recording(bool p_recording);
 	void clear();

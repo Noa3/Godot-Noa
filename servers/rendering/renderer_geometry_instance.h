@@ -40,6 +40,9 @@
 
 // Shared state of the asynchronous shader compilation modes (see RSE::ShaderCompileMode).
 namespace RenderShaderCompile {
+// Master switch, the project setting rendering/shader_compiler/async_compile/enabled (off unless a project turns it on).
+// While it is off every mode counts as Wait and shaders are compiled as the engine always did.
+inline SafeFlag enabled{ false };
 // Mode used by instances whose own mode is "default". Holds an RSE::ShaderCompileMode other than DEFAULT.
 inline SafeNumeric<uint32_t> default_mode(RSE::SHADER_COMPILE_MODE_WAIT);
 // Number of geometry instances that currently show a placeholder (or nothing) because a shader or pipeline is still compiling.
@@ -50,9 +53,20 @@ inline SafeNumeric<uint32_t> explicit_async_instances;
 // Number of loading screens (ShaderWarmup) that wait for shaders. While there is one, shaders compile with full priority.
 inline SafeNumeric<uint32_t> urgent_requests;
 
+// The mode an instance really uses: Wait while the master switch is off, else its own mode or the project-wide one.
+inline RSE::ShaderCompileMode resolve_mode(RSE::ShaderCompileMode p_instance_mode) {
+	if (!enabled.is_set()) {
+		return RSE::SHADER_COMPILE_MODE_WAIT;
+	}
+	if (p_instance_mode == RSE::SHADER_COMPILE_MODE_DEFAULT) {
+		return (RSE::ShaderCompileMode)default_mode.get();
+	}
+	return p_instance_mode;
+}
+
 // True when some instance may not want to wait for shaders, so shader dependent work has to be done non-blocking.
 inline bool is_async_possible() {
-	return default_mode.get() != RSE::SHADER_COMPILE_MODE_WAIT || explicit_async_instances.get() > 0;
+	return enabled.is_set() && (default_mode.get() != RSE::SHADER_COMPILE_MODE_WAIT || explicit_async_instances.get() > 0);
 }
 } // namespace RenderShaderCompile
 

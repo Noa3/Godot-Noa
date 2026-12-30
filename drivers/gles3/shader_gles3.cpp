@@ -337,6 +337,11 @@ void ShaderGLES3::_compile_specialization_start(Version::Specialization &spec, u
 		GLint cstr_len = cs.length();
 		glShaderSource(spec.vert_id, 1, &cstr, &cstr_len);
 		glCompileShader(spec.vert_id);
+		if (!is_parallel_compile_active()) {
+			// Same as before parallel compilation: the driver finishes this stage before the next one starts.
+			GLint status;
+			glGetShaderiv(spec.vert_id, GL_COMPILE_STATUS, &status);
+		}
 	}
 
 	// Fragment stage.
@@ -350,6 +355,10 @@ void ShaderGLES3::_compile_specialization_start(Version::Specialization &spec, u
 		GLint cstr_len = cs.length();
 		glShaderSource(spec.frag_id, 1, &cstr, &cstr_len);
 		glCompileShader(spec.frag_id);
+		if (!is_parallel_compile_active()) {
+			GLint status;
+			glGetShaderiv(spec.frag_id, GL_COMPILE_STATUS, &status);
+		}
 	}
 
 	glAttachShader(spec.id, spec.frag_id);
@@ -753,8 +762,20 @@ void ShaderGLES3::_initialize_version(Version *p_version, bool p_async) {
 		return;
 	}
 
-	// Start every variant before asking for the result of the first one. With parallel shader compilation the driver
-	// works on all of them at the same time, without it they are compiled one after the other as ever.
+	if (!is_parallel_compile_active()) {
+		// Compile one variant after the other and wait for each, as the engine always did.
+		for (int i = 0; i < variant_count; i++) {
+			Version::Specialization spec;
+			_compile_specialization(spec, i, p_version, specialization_default_mask);
+			p_version->variants[i].insert(specialization_default_mask, spec);
+		}
+		if (use_cache) {
+			_save_to_cache(p_version);
+		}
+		return;
+	}
+
+	// Start every variant before asking for the result of the first one. The driver works on all of them at the same time.
 	for (int i = 0; i < variant_count; i++) {
 		Version::Specialization spec;
 		_compile_specialization_start(spec, i, p_version, specialization_default_mask);

@@ -337,13 +337,13 @@ void ShaderWarmup::_collect_resource(const Ref<Resource> &p_resource) {
 }
 
 void ShaderWarmup::_collect_trace(const String &p_path) {
-	Dictionary data;
-	if (PSOTrace::load_file(p_path, data) != OK) {
+	Dictionary trace;
+	if (PSOTrace::load_file(p_path, trace) != OK) {
 		WARN_PRINT(vformat("ShaderWarmup: can't read the trace file '%s'.", p_path));
 		return;
 	}
-	Dictionary shaders = data["shaders"];
-	Array surfaces = data["surfaces"];
+	Dictionary shaders = trace["shaders"];
+	Array surfaces = trace["surfaces"];
 	for (const Variant &entry : surfaces) {
 		Array a = entry;
 		// Entries that do not fit (unknown shader, bad numbers) are skipped.

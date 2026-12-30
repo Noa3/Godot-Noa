@@ -141,6 +141,7 @@ private:
 	LocalVector<Version::PendingSpecialization> recent_specializations;
 
 	static inline bool parallel_compile_supported = false;
+	static inline bool parallel_compile_enabled = false;
 	static inline bool async_compile_enabled = false;
 	static inline uint64_t async_start_usec_used = 0;
 	static constexpr uint64_t async_start_budget_usec = 8000;
@@ -284,6 +285,10 @@ public:
 	// True when a shader can be queried without waiting for the driver (GL_KHR_parallel_shader_compile).
 	static void set_parallel_compile_supported(bool p_supported) { parallel_compile_supported = p_supported; }
 	static bool is_parallel_compile_supported() { return parallel_compile_supported; }
+	// Project setting rendering/shader_compiler/async_compile/enabled. Off: shaders are compiled one stage after the other
+	// and waited for right away, exactly as without GL_KHR_parallel_shader_compile.
+	static void set_parallel_compile_enabled(bool p_enabled) { parallel_compile_enabled = p_enabled; }
+	static bool is_parallel_compile_active() { return parallel_compile_supported && (parallel_compile_enabled || async_compile_enabled); }
 	// Whether shaders are compiled in the background and `version_is_ready()` may answer "not yet".
 	static void set_async_compile_enabled(bool p_enabled) { async_compile_enabled = p_enabled && parallel_compile_supported; }
 	static bool is_async_compile_enabled() { return async_compile_enabled; }

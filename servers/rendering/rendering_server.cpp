@@ -3863,6 +3863,9 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/shader_compiler/shader_baker/leave_out_rare_variants", false);
 	// Godot-Noa: recorded trace files (.psotrace). If one can be read, the baker bakes the rare variants only when a trace used them.
 	GLOBAL_DEF("rendering/shader_compiler/shader_baker/pso_traces", PackedStringArray());
+	// Godot-Noa: master switch of asynchronous shader compilation. Off (the default) keeps the engine's behavior so far:
+	// the modes below are ignored and Compatibility compiles shaders one after the other. New projects turn it on.
+	GLOBAL_DEF("rendering/shader_compiler/async_compile/enabled", false);
 	// Godot-Noa: what a surface does while its shader is still compiling. Wait stalls (the engine's behavior so far),
 	// Hide skips the surface and Placeholder draws it with a plain default material until the shader is ready.
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/shader_compiler/async_compile/mode", PROPERTY_HINT_ENUM, "Wait,Hide Until Ready,Placeholder Until Ready"), 0);

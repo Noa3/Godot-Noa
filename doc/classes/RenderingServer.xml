@@ -3758,7 +3758,7 @@
 			<description>
 				Sets what geometry instances do while the shader of one of their materials is still being compiled. Must be [constant SHADER_COMPILE_MODE_WAIT], [constant SHADER_COMPILE_MODE_HIDE] or [constant SHADER_COMPILE_MODE_PLACEHOLDER]. Individual instances can override it with [method instance_geometry_set_shader_compile_mode]. Initially taken from the project setting [member ProjectSettings.rendering/shader_compiler/async_compile/mode].
 				Wait is the engine's behavior so far. In the other two modes the shader code is compiled and the pipelines are created on worker threads and the render thread does not stall for them.
-				[b]Note:[/b] Only supported when using the Forward+ rendering method.
+				[b]Note:[/b] Only supported when using the Forward+ rendering method, or the Compatibility rendering method with a driver that has [code]GL_KHR_parallel_shader_compile[/code]. Has no effect while [member ProjectSettings.rendering/shader_compiler/async_compile/enabled] is [code]false[/code], every instance waits then.
 			</description>
 		</method>
 		<method name="set_boot_image" deprecated="Use [method set_boot_image_with_stretch] instead.">

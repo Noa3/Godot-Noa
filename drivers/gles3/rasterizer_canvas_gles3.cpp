@@ -722,7 +722,7 @@ void RasterizerCanvasGLES3::_render_items(RID p_to_render_target, int p_item_cou
 				bool material_ready = true;
 				if (unlikely(CanvasShaderGLES3::is_async_compile_enabled())) {
 					// A shader that is still compiling in the background is left out or replaced (see RSE::ShaderCompileMode).
-					const RSE::ShaderCompileMode compile_mode = RSE::ShaderCompileMode(RenderShaderCompile::default_mode.get());
+					const RSE::ShaderCompileMode compile_mode = RenderShaderCompile::resolve_mode(RSE::SHADER_COMPILE_MODE_DEFAULT);
 					if (compile_mode != RSE::SHADER_COMPILE_MODE_WAIT) {
 						material_ready = material_storage->shaders.canvas_shader.version_is_ready(material_data->shader_data->version);
 						if (!material_ready) {

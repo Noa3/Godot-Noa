@@ -30,6 +30,7 @@
 
 #include "render_forward_clustered.h"
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "servers/rendering/pso_trace_recorder.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
@@ -5025,13 +5026,15 @@ void RenderForwardClustered::_geometry_instance_free_surfaces(GeometryInstanceFo
 }
 
 RSE::ShaderCompileMode RenderForwardClustered::_async_get_mode(const GeometryInstanceForwardClustered *p_instance) const {
-	if (p_instance->shader_compile_mode != RSE::SHADER_COMPILE_MODE_DEFAULT) {
-		return p_instance->shader_compile_mode;
-	}
-	return (RSE::ShaderCompileMode)RenderShaderCompile::default_mode.get();
+	return RenderShaderCompile::resolve_mode(p_instance->shader_compile_mode);
 }
 
 void RenderForwardClustered::_update_async_mode_from_project() {
+	if (GLOBAL_GET_CACHED(bool, "rendering/shader_compiler/async_compile/enabled")) {
+		RenderShaderCompile::enabled.set();
+	} else {
+		RenderShaderCompile::enabled.clear();
+	}
 	const bool editor = Engine::get_singleton()->is_editor_hint();
 	const int setting = GLOBAL_GET_CACHED(int, editor ? "rendering/shader_compiler/async_compile/editor_mode" : "rendering/shader_compiler/async_compile/mode");
 	int &seen = editor ? async_mode_editor_setting_seen : async_mode_setting_seen;

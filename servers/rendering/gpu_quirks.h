@@ -43,11 +43,14 @@
 // hitches on the first use of a material, never correctness.
 namespace GpuQuirks {
 
-// Project setting rendering/rendering_device/driver_quirks/ubershaders.
+// Project setting rendering/rendering_device/driver_quirks/ubershaders. Existing projects have no value and get
+// UBERSHADERS_UPSTREAM, which is what Godot does: only the Adreno compiler version it knows is turned off. New projects get
+// UBERSHADERS_AUTO. Both watch for failures and for dead runs, see RenderingDevice::_ubershader_quirks_initialize().
 enum UbershaderMode {
-	UBERSHADERS_AUTO = 0,
+	UBERSHADERS_UPSTREAM = 0,
 	UBERSHADERS_ON = 1, // Never turn them off, not even after failures.
 	UBERSHADERS_OFF = 2,
+	UBERSHADERS_AUTO = 3, // Also off on the whole Adreno 6xx family.
 };
 
 // Returns the model number of a Qualcomm Adreno GPU from the device name ("Adreno (TM) 618" gives 618, "Adreno 642L"
@@ -81,11 +84,23 @@ inline bool is_adreno_6xx(int p_model) {
 	return p_model >= 600 && p_model < 700;
 }
 
-// What "Auto" does for a device. The compiler version check (EV031.32.02.) comes from upstream and stays in the Vulkan
+// What "Auto" adds for a device. The compiler version check (EV031.32.02.) comes from upstream and stays in the Vulkan
 // driver; this adds the whole Adreno 6xx family, because the same compiler family builds all of them and the
 // Galaxy A52 class (618/619) is not covered by that one version string.
 inline bool auto_disable_ubershaders(bool p_is_qualcomm, const String &p_device_name) {
 	return p_is_qualcomm && is_adreno_6xx(adreno_model(p_device_name));
+}
+
+// Whether a mode turns ubershaders off for a device, before any safety net acts. p_upstream_list is the Vulkan driver's own
+// list (upstream's Adreno compiler version).
+inline bool ubershaders_off_by_mode(int p_mode, bool p_upstream_list, bool p_is_qualcomm, const String &p_device_name) {
+	if (p_mode == UBERSHADERS_OFF) {
+		return true;
+	}
+	if (p_mode == UBERSHADERS_ON) {
+		return false;
+	}
+	return p_upstream_list || (p_mode == UBERSHADERS_AUTO && auto_disable_ubershaders(p_is_qualcomm, p_device_name));
 }
 
 // Counts failed ubershader pipelines. A few failures are not a reason to give up (out of memory spikes, a broken

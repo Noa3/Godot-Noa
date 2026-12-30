@@ -8766,15 +8766,16 @@ String RenderingDevice::get_device_pipeline_cache_uuid() const {
 
 // Godot-Noa: ubershader safety net.
 //
-// Three layers, all only active in "Auto" mode:
-// 1. The Vulkan driver turns ubershaders off for known bad drivers (driver_workarounds.disable_ubershaders).
+// Three layers, active in the Upstream and Auto modes (not when the project forces On or Off):
+// 1. The Vulkan driver turns ubershaders off for known bad drivers (driver_workarounds.disable_ubershaders), Auto also for
+//    the whole Adreno 6xx family.
 // 2. A build that fails over and over (GpuQuirks::UbershaderHealth) turns them off for the rest of the run and for later
 //    runs.
 // 3. On Qualcomm GPUs a small marker file exists while an ubershader pipeline is being built. If the app ended inside a
 //    build at GpuQuirks::DEATH_LIMIT starts in a row, ubershaders stay off for that driver. A run that finishes its
 //    builds resets the count. On Adreno 6xx the builds never happen (layer 1), so this layer is for other Qualcomm GPUs.
 // A verdict is kept per GPU, driver and engine build, and for GpuQuirks::BROKEN_RETRY_SECONDS only.
-// The file also takes a player-side override of the project setting: section [override], key ubershaders (0 Auto, 1 On, 2 Off).
+// The file also takes a player-side override of the project setting: section [override], key ubershaders (0 Upstream, 1 On, 2 Off, 3 Auto).
 static const char *UBERSHADER_QUIRKS_FILE = "user://godot_noa_gpu_quirks.cfg";
 static const char *UBERSHADER_GUARD_FILE = "user://godot_noa_ubershader_guard";
 
@@ -8785,16 +8786,13 @@ void RenderingDevice::_ubershader_quirks_initialize() {
 
 	int mode = GLOBAL_GET("rendering/rendering_device/driver_quirks/ubershaders");
 	if (quirks->has_section_key("override", "ubershaders")) {
-		mode = CLAMP(int(quirks->get_value("override", "ubershaders")), 0, 2);
+		mode = CLAMP(int(quirks->get_value("override", "ubershaders")), 0, 3);
 		print_line(vformat("GodotN: ubershader mode %d comes from %s.", mode, UBERSHADER_QUIRKS_FILE));
 	}
 	ubershaders_forced_on = mode == GpuQuirks::UBERSHADERS_ON;
-	ubershaders_off_by_driver = mode == GpuQuirks::UBERSHADERS_OFF || driver->get_driver_workarounds().disable_ubershaders;
-	if (mode == GpuQuirks::UBERSHADERS_ON) {
-		ubershaders_off_by_driver = false;
-	}
-	if (mode != GpuQuirks::UBERSHADERS_AUTO) {
-		return;
+	ubershaders_off_by_driver = GpuQuirks::ubershaders_off_by_mode(mode, driver->get_driver_workarounds().disable_ubershaders, device.vendor == RenderingContextDriver::Vendor::VENDOR_QUALCOMM, device.name);
+	if (mode == GpuQuirks::UBERSHADERS_ON || mode == GpuQuirks::UBERSHADERS_OFF) {
+		return; // Forced: no safety nets.
 	}
 
 	ubershader_quirks_key = GpuQuirks::quirks_key(device.name, driver->get_pipeline_cache_uuid(), String(Engine::get_singleton()->get_version_info()["hash"]));
@@ -8885,7 +8883,7 @@ void RenderingDevice::ubershader_compile_end(bool p_ok) {
 	ubershader_compiles_in_flight.decrement();
 
 	if (p_ok || ubershaders_forced_on || ubershader_quirks_key.is_empty()) {
-		return; // Quirks are only handled in Auto mode.
+		return; // The safety nets are off when the project forces a mode.
 	}
 	bool give_up = false;
 	{

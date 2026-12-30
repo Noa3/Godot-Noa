@@ -51,7 +51,7 @@ TEST_CASE("[GpuQuirks] Adreno model from the device name") {
 	CHECK(GpuQuirks::adreno_model("Turnip Adreno (TM) 618") == 0);
 }
 
-TEST_CASE("[GpuQuirks] Auto mode only touches Adreno 6xx") {
+TEST_CASE("[GpuQuirks] Auto rule only touches Adreno 6xx") {
 	CHECK(GpuQuirks::auto_disable_ubershaders(true, "Adreno (TM) 618"));
 	CHECK(GpuQuirks::auto_disable_ubershaders(true, "Adreno (TM) 619"));
 	CHECK(GpuQuirks::auto_disable_ubershaders(true, "Adreno (TM) 642L"));
@@ -64,6 +64,23 @@ TEST_CASE("[GpuQuirks] Auto mode only touches Adreno 6xx") {
 	CHECK_FALSE(GpuQuirks::auto_disable_ubershaders(true, "Turnip Adreno (TM) 618"));
 	CHECK_FALSE(GpuQuirks::auto_disable_ubershaders(false, "Adreno (TM) 618"));
 	CHECK_FALSE(GpuQuirks::auto_disable_ubershaders(false, "Mali-G78"));
+}
+
+TEST_CASE("[GpuQuirks] Modes: existing projects keep upstream's rule, new ones get Auto") {
+	using namespace GpuQuirks;
+	// Adreno 618: only Auto turns ubershaders off.
+	CHECK_FALSE(ubershaders_off_by_mode(UBERSHADERS_UPSTREAM, false, true, "Adreno (TM) 618"));
+	CHECK(ubershaders_off_by_mode(UBERSHADERS_AUTO, false, true, "Adreno (TM) 618"));
+	CHECK(ubershaders_off_by_mode(UBERSHADERS_OFF, false, true, "Adreno (TM) 618"));
+	CHECK_FALSE(ubershaders_off_by_mode(UBERSHADERS_ON, false, true, "Adreno (TM) 618"));
+	// Upstream's list (one compiler version) is honored in Upstream and Auto, and overruled by On.
+	CHECK(ubershaders_off_by_mode(UBERSHADERS_UPSTREAM, true, true, "Adreno (TM) 650"));
+	CHECK(ubershaders_off_by_mode(UBERSHADERS_AUTO, true, true, "Adreno (TM) 650"));
+	CHECK_FALSE(ubershaders_off_by_mode(UBERSHADERS_ON, true, true, "Adreno (TM) 650"));
+	// Other GPUs: only Off changes anything.
+	CHECK_FALSE(ubershaders_off_by_mode(UBERSHADERS_AUTO, false, false, "NVIDIA GeForce RTX 5090"));
+	CHECK_FALSE(ubershaders_off_by_mode(UBERSHADERS_AUTO, false, true, "Adreno (TM) 740"));
+	CHECK(ubershaders_off_by_mode(UBERSHADERS_OFF, false, false, "NVIDIA GeForce RTX 5090"));
 }
 
 TEST_CASE("[GpuQuirks] A few failed builds are tolerated, a stream of them is not") {

@@ -4,6 +4,14 @@ The symptom reported on a Galaxy A52: building up a 3D scene takes very long. Th
 
 **Status: the gain on real Adreno hardware is not measured.** Nobody has run this on an Adreno phone yet. Everything measured here comes from a software Vulkan driver in the cloud (lavapipe), and the rule for the whole Adreno 6xx family is derived from upstream reports about the 650 and 660. The test list at the end is for the first time a phone is at hand.
 
+## 3D scenes load slowly on Adreno 6xx? Do this
+
+1. **New projects already have the fix.** A project created with GodotN (Forward+ or Mobile) gets `rendering/rendering_device/driver_quirks/ubershaders` = **Auto**. On Adreno 6xx phones the Mobile renderer then builds no ubershaders, which makes a 3D scene appear much sooner (cloud measurement below).
+2. **Old projects keep Godot's behaviour** (setting **Upstream**, the default when the key is missing): only the one driver version upstream knows is handled. To switch an old project over, set the setting to **Auto** (Project Settings, Rendering, Rendering Device, Driver Quirks), or to **Off** to turn ubershaders off on every GPU, or **On** to never turn them off.
+3. **Add the warm-up screen to the first level** (`ShaderWarmupScreen`, see SHADER_WARMUP.md). It draws a hidden copy of the listed scenes before the player sees anything, and the copy contains the scenes' own lights (one per kind and shadow setting), their environment (fog, glow, SSAO and so on), the camera's environment and fog volumes, so the pipelines for those states are built behind the loading screen.
+4. **What gets worse.** Without ubershaders a change of scene state in the middle of the game waits for its pipelines: a shadowed light that only appears later, fog that is switched on by a script, a new screen effect. In the cloud test that was a hitch of 7 s instead of 0.5 s (on a software driver, the size on a phone is unknown). The warm-up does **not** cover states that only exist later at run time. Fix: list a scene that contains them (a hidden helper scene with that light and that environment is enough) in the warm-up, or set the setting back to **Upstream**.
+5. **Not measured on a phone.** See the status above.
+
 Phones such as the Samsung Galaxy A52 (Adreno 618 in the 4G model, Adreno 619 in the 5G model, Adreno 642L in the A52s; check your model) use Qualcomm's Vulkan driver. Several upstream reports show that this driver family has trouble with **ubershaders**. GodotN turns them off on these GPUs by itself and can detect a broken driver at run time.
 
 ## What an ubershader is
@@ -67,11 +75,20 @@ lavapipe is not Adreno: its compiler (LLVM) is slow on ubershaders in particular
 
 ## What GodotN does
 
-1. **Auto, by GPU.** On a Qualcomm GPU whose name says Adreno 600 to 699, ubershaders are off (Mobile renderer). Adreno 7xx and older, Mali, PowerVR, desktop GPUs and Mesa's open Turnip driver are not touched. The upstream compiler-version rule stays.
-2. **Auto, by failures.** If 8 ubershader pipelines fail to build on any GPU, they are turned off for the rest of the run and remembered for later runs (keyed by GPU name and driver version, so a driver update tries again).
-3. **Auto, after dying during a build (Qualcomm only).** While an ubershader pipeline is being built, a small marker file `user://godot_noa_ubershader_guard` exists. Android ends background apps and players close a game that loads slowly, so one dead run proves nothing: ubershaders are turned off only after **three starts in a row** found the marker. A run whose builds finish resets the count to zero. On Adreno 6xx no ubershader is built (rule 1), so this rule is for other Qualcomm GPUs (5xx, 7xx) that nobody has reported yet.
-4. **Fewer variants.** With ubershaders off, their shader variants are not compiled at all (they are never asked for). That is 95 of 349 variants in the test above.
-5. **Setting and file.** `rendering/rendering_device/driver_quirks/ubershaders`: **Auto** (default), **On** (never turned off, for testing), **Off**. `rendering/rendering_device/driver_quirks/crash_guard` (default on) switches the marker file off.
+The setting `rendering/rendering_device/driver_quirks/ubershaders` has four values:
+
+| Value | Used by | Behaviour |
+| --- | --- | --- |
+| **Upstream** (0) | Existing projects (no key) | Godot's own rule: ubershaders off for the Adreno compiler version `EV031.32.02.xx` only. Plus the safety nets below. |
+| **On** (1) | Tests | Never turned off, no safety nets. |
+| **Off** (2) | Developers who want it everywhere | Always off, no safety nets. |
+| **Auto** (3) | New Forward+ and Mobile projects | As Upstream, and also off on every Qualcomm GPU whose name says Adreno 600 to 699 (Adreno 7xx and older, Mali, PowerVR, desktop GPUs and Mesa's open Turnip driver are not touched). |
+
+Safety nets (Upstream and Auto):
+
+1. **By failures.** If 8 ubershader pipelines fail to build on any GPU, they are turned off for the rest of the run and remembered for later runs.
+2. **After dying during a build (Qualcomm only).** While an ubershader pipeline is being built, a small marker file `user://godot_noa_ubershader_guard` exists. Android ends background apps and players close a game that loads slowly, so one dead run proves nothing: ubershaders are turned off only after **three starts in a row** found the marker. A run whose builds finish resets the count to zero. Where Auto already builds no ubershaders (Adreno 6xx) this does nothing; it is for other Qualcomm GPUs (5xx, 7xx) that nobody has reported yet. `driver_quirks/crash_guard` (default on) switches it off.
+3. **Fewer variants.** Whenever ubershaders are off, their shader variants are not compiled at all (they are never asked for). That is 95 of 349 variants in the test above.
 
 The remembered state lives in `user://godot_noa_gpu_quirks.cfg`, per GPU, driver **and engine build** (an update tries again), and a "broken" verdict lapses after **14 days**, so a wrong verdict never lasts for good. Delete the file, or set the setting to On, to try again. The same file takes a player-side override of the project setting, which also lets a tester switch modes without a new build:
 
@@ -80,11 +97,11 @@ The remembered state lives in `user://godot_noa_gpu_quirks.cfg`, per GPU, driver
 ubershaders=2
 ```
 
-(0 Auto, 1 On, 2 Off.) The game prints a line at start (`GodotN: ubershaders are off on ...`) so the state is visible in `adb logcat`.
+(0 Upstream, 1 On, 2 Off, 3 Auto.) The safety-net lines of a test project need the project to be in Upstream or Auto. The game prints a line at start (`GodotN: ubershaders are off on ...`) so the state is visible in `adb logcat`.
 
 ## Recommended order for the rest
 
-1. This change, and a measurement on the A52 (test list below). It needs no new project setting and changes nothing on other GPUs.
+1. This change (new projects only, the setting for old ones), and a measurement on a real phone when one is at hand (test list below).
 2. **Shader warm-up behind a loading screen** (`ShaderWarmupScreen`, exists). It moves the whole cost out of the running game. It is a scene the developer adds, not a default.
 3. **Shader baker for Android exports** (existing export option, off by default). It removes step 1 above from the phone. Not made a default: it was never tested on a phone by us, and upstream has an open report of a crash at the boot splash on a Galaxy A53 (Mali) with the baker ([#127025](https://github.com/godotengine/godot/issues/127025), title only read). Try it on the A52 as part of the test.
 4. **Asynchronous modes (Hide/Placeholder) for the Mobile renderer.** This is the only way to stop the frozen look without a loading screen, but it does not make the total faster. It is a port of the Forward+ code (`render_forward_clustered.cpp`, about 300 lines of instance state plus `is_ready()` on the Mobile shader data, then tests) and needs its own pull request. Do it after step 1 shows how long the scene still takes on the phone.
@@ -95,9 +112,9 @@ Not done: the Forward+ renderer does not read the switch (it has no use on these
 
 Use a debug APK of any 3D project with the Mobile renderer.
 
-1. `adb logcat | grep -i godot`. Look for `GodotN: ubershaders are off on "Adreno (TM) 61x"`. If it is missing the name did not match: send the GPU name from the log.
+1. `adb logcat | grep -i godot`. Use a project in Auto mode. Look for `GodotN: ubershaders are off on "Adreno (TM) 61x"`. If it is missing the name did not match: send the GPU name from the log.
 2. Open a 3D scene with several materials. Expected: it draws, with at most a short hitch on first use of a material.
-3. Set `driver_quirks/ubershaders` to **On**, run again. If the old problem returns, the cause was the ubershaders and this change is the fix. If not, the cause is elsewhere: send the first error line from logcat.
+3. Set `driver_quirks/ubershaders` to **On** (or put `[override]` `ubershaders=1` into `user://godot_noa_gpu_quirks.cfg`), run again. If the old problem returns, the cause was the ubershaders and this change is the fix. If not, the cause is elsewhere: send the first error line from logcat.
 4. Restart the Auto build twice: the second start must not print the "earlier run failed" line unless something failed.
 5. With the shader baker on, repeat step 2.
 6. Time from tapping "start" to the first drawn 3D frame, three times: Auto, On, and Auto again (the second Auto start uses the saved pipeline cache). Send the three numbers.

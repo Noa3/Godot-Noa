@@ -1,29 +1,29 @@
-# Box-Projektion: Reflexion genau entlang einer Achse
+# Box projection: reflection exactly along an axis
 
-## Fehler
+## Bug
 
-Die Box-Projektion der Reflexions-Probe (`reflection_process` in `scene_forward_lights_inc.glsl`, Forward+ und Mobile; `scene.glsl`, Compatibility) rechnet die Abstände zu den Boxflächen mit `(± box_extents - local_pos) / nrdir`. Hat die Richtung eine Komponente, die genau 0 ist, kommt `±inf` heraus. Die Auswahl der Seite (`mix(rbmin, rbmax, greaterThan(nrdir, 0))`) nimmt bei +0 die Seite `rbmin` und damit `-inf`; `fa = min(...)` wird `-inf`, und `local_pos + nrdir * fa` ist `0 * -inf = NaN`. Das Ergebnis hängt dann von der Hardware ab (Cloud-Software: gleichmäßig 0,19, RTX 3080: Deckenhelligkeit 0,093).
+The box projection of the reflection probe (`reflection_process` in `scene_forward_lights_inc.glsl`, Forward+ and Mobile; `scene.glsl`, Compatibility) computes the distances to the box faces with `(± box_extents - local_pos) / nrdir`. If the direction has a component that is exactly 0, the result is `±inf`. The face selection (`mix(rbmin, rbmax, greaterThan(nrdir, 0))`) takes `rbmin` for +0 and therefore `-inf`; `fa = min(...)` becomes `-inf`, and `local_pos + nrdir * fa` is `0 * -inf = NaN`. The result then depends on the hardware (cloud software renderer: a uniform 0.19; RTX 3080: ceiling brightness 0.093).
 
-Genau eine solche Richtung entsteht bei Rauheit 1,0 (die Reflexionsrichtung wird ganz zur Normalen gemischt) auf einem ebenen Boden, bei Rauheit 0 mit senkrechtem Blick und überall dort, wo Normale oder Reflexion achsenparallel sind. Rauheit 1,0 ist der Standardwert, deshalb war es der häufigste Fall.
+Exactly such a direction arises at roughness 1.0 (the reflection direction is fully mixed toward the normal) on a flat floor, at roughness 0 with a perpendicular view, and wherever the normal or the reflection is axis-parallel. Roughness 1.0 is the default, so this was the most common case.
 
-## Beleg
+## Evidence
 
-`tests/probe_roughness` (PR 398/400) fiel auf: PC bei Rauheit 0,9 bis 0,995 stimmte mit der Cloud überein, nur genau 1,0 wich ab (always und once; `--nobox` ist flach). Nach der Korrektur geben 0,9999 und 1,0 dasselbe Bild:
+`tests/probe_roughness` noticed it: a PC at roughness 0.9 to 0.995 agreed with the cloud; only exactly 1.0 deviated (always and once; `--nobox` is flat). After the fix, 0.9999 and 1.0 give the same picture:
 
-| Forward+ (Software-Vulkan) | Rauheit 0,9999 | Rauheit 1,0 |
+| Forward+ (software Vulkan) | Roughness 0.9999 | Roughness 1.0 |
 |---|---|---|
-| vorher | 0,495 / 0,218 / 0,097 / 0,144 | 0,191 überall |
-| nachher | 0,495 / 0,218 / 0,097 / 0,144 | 0,495 / 0,218 / 0,097 / 0,144 |
+| before | 0.495 / 0.218 / 0.097 / 0.144 | 0.191 everywhere |
+| after | 0.495 / 0.218 / 0.097 / 0.144 | 0.495 / 0.218 / 0.097 / 0.144 |
 
-Mobile (Software-Vulkan): vorher 0,190 überall bei 0,9999 und 1,0, nachher 0,496 / 0,216 / 0,095 / 0,141 bei beiden.
+Mobile (software Vulkan): before 0.190 everywhere at 0.9999 and 1.0, after 0.496 / 0.216 / 0.095 / 0.141 at both.
 
-## Korrektur
+## Fix
 
-Komponenten von `nrdir`, deren Betrag unter 1e-6 liegt, werden auf +1e-6 gesetzt. Dann ist `rbmax` sehr groß und positiv (die Boxfläche in dieser Richtung wird nie getroffen), und die kleinste Achse entscheidet. Das gilt in allen drei Renderern und für den Clearcoat-Zweig. Bilder ändern sich nur dort, wo vorher NaN oder ein zufälliger Wert herauskam; eine Einstellung ist dafür nicht nötig.
+Components of `nrdir` whose magnitude is below 1e-6 are set to +1e-6. Then `rbmax` is very large and positive (the box face in this direction is never hit), and the smallest axis decides. This applies in all three renderers and for the clearcoat branch. Images change only where NaN or a random value came out before; no setting is needed for it.
 
-## Prüfen
+## Checking
 
 ```
 godot --path tests/probe_roughness --rendering-method forward_plus -- --rough=0.9999,1.0 --raw
 ```
-Die Zeile `PROBE axis_aligned max_diff=… ok` muss erscheinen (`FAIL` bei mehr als 0,02 Unterschied). Danach `--rough=0.3,0.6,1.0`: bei Rauheit 1,0 wird der Wert jetzt von der Position abhängig (Forward+ in der Cloud 0,495 / 0,218 / 0,097 / 0,144 statt 0,191 überall).
+The line `PROBE axis_aligned max_diff=… ok` must appear (`FAIL` for a difference over 0.02). Then `--rough=0.3,0.6,1.0`: at roughness 1.0 the value now depends on the position (Forward+ in the cloud 0.495 / 0.218 / 0.097 / 0.144 instead of 0.191 everywhere).

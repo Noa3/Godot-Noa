@@ -49,6 +49,11 @@ layered-avatar-studio is derived from mesh-avatar-studio (https://github.com/shi
 format is the one of its `my-avatar` performer, so the same sender can feed both. Its licence: The deformation check (`editor/rig_check.gd`) takes the kinds of measurement (flipped triangles, area ratio, stretch, vertex displacement and
 jitter over stress poses and motions) from its `docs/quality.md`; the code is written for Puppeteer's figures. The idea of a skill that lets an AI agent build avatars follows its `create-avatar` skill; `skills/create-figure/SKILL.md` is written for Puppeteer's own tools and copies none of its text.
 
+`speech/puppeteer_vowel_detector.gd` is a GDScript port of its vowel detector, `packages/runtime/src/engine/vowel-detector.ts` (the
+loudness gate, the reduction to about 8 kHz with a windowed-sinc filter, the pitch search 55-425 Hz, the order-10 linear prediction with
+the Levinson-Durbin recursion, the Goertzel bands, the voiced-harmonics test and all the thresholds that tell a, i, u, e and o apart).
+The constants and the algorithm are taken over; the code is new. The licence is the one printed below.
+
 ```text
 MIT License
 

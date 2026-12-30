@@ -122,9 +122,28 @@ func test_lids() -> void:
 	check(rt._effective_opacity(rt._nodes[rt._node_index["l_lidl"]]) > 0.99, "the closed eye shows when the eye is shut")
 	check(rt._effective_opacity(rt._nodes[rt._node_index["l_lidr"]]) < 0.01, "the other side does not follow")
 	check(rt._effective_opacity(rt._nodes[rt._node_index["l_eyel"]]) < 0.01, "the open eye is gone when the eye is shut")
-	pose(rt, {"ParamEyeLOpen": 0.15})
-	var o := rt._effective_opacity(rt._nodes[rt._node_index["l_lidl"]])
-	check(o > 0.3 and o < 0.7, "the closed eye is half faded in at the end of the blink (%.2f)" % o)
+	pose(rt, {"ParamEyeLOpen": 0.2})
+	check(rt._effective_opacity(rt._nodes[rt._node_index["l_lidl"]]) < 0.01 and rt._effective_opacity(rt._nodes[rt._node_index["l_eyel"]]) > 0.99, "no cross-fade: while the lids are apart the open eye shows alone")
+	pose(rt, {"ParamEyeLOpen": 0.1})
+	check(rt._effective_opacity(rt._nodes[rt._node_index["l_lidl"]]) > 0.99 and rt._effective_opacity(rt._nodes[rt._node_index["l_eyel"]]) < 0.01, "no cross-fade: once the lids have almost met the closed eye shows alone")
+	var flat := rt.get_mesh_vertices("l_lidl")
+	pose(rt, {"ParamEyeLOpen": 0.0})
+	var full := rt.get_mesh_vertices("l_lidl")
+	var h_flat := 0.0
+	var h_full := 0.0
+	var lo_f := INF
+	var hi_f := -INF
+	var lo_u := INF
+	var hi_u := -INF
+	for v in flat:
+		lo_f = minf(lo_f, v.y)
+		hi_f = maxf(hi_f, v.y)
+	for v in full:
+		lo_u = minf(lo_u, v.y)
+		hi_u = maxf(hi_u, v.y)
+	h_flat = hi_f - lo_f
+	h_full = hi_u - lo_u
+	check(h_flat < h_full * 0.8 and h_flat > 0.0, "the closed eye is flatter when it takes over than when fully shut, so it grows into place (%.1f < %.1f)" % [h_flat, h_full])
 
 
 func test_roles() -> void:
@@ -202,9 +221,13 @@ func test_presets() -> void:
 		for i in now.size():
 			worst = maxf(worst, now[i].distance_to((rest[id] as PackedVector2Array)[i]))
 	check(worst < 0.001, "the rig changes nothing at rest (%.5f)" % worst)
+	var iris_h := box_of(rt.get_mesh_vertices("l_irisl")).size.y
 	# blink: one eye closes, the other does not
 	pose(rt, {"ParamEyeLOpen": 0.0})
-	check(box_of(rt.get_mesh_vertices("l_eyel")).size.y < 8.0 and box_of(rt.get_mesh_vertices("l_irisl")).size.y < 3.0, "the left eye and its iris close (%.1f, %.1f)" % [box_of(rt.get_mesh_vertices("l_eyel")).size.y, box_of(rt.get_mesh_vertices("l_irisl")).size.y])
+	var iris_closed := rt._effective_opacity(rt._nodes[rt._node_index["l_irisl"]])
+	check(box_of(rt.get_mesh_vertices("l_eyel")).size.y < 8.0 and iris_closed < 0.01, "the left eye closes and its iris fades out (%.1f, opacity %.2f)" % [box_of(rt.get_mesh_vertices("l_eyel")).size.y, iris_closed])
+	check(is_equal_approx(box_of(rt.get_mesh_vertices("l_irisl")).size.y, iris_h), "the iris is not squeezed, it is clipped by the eye (%.1f of %.1f)" % [box_of(rt.get_mesh_vertices("l_irisl")).size.y, iris_h])
+	check((doc.find_node("l_irisl").get("masks", []) as Array).has("l_eyel") and (doc.find_node("l_irisr").get("masks", []) as Array).has("l_eyer"), "each iris is clipped by the eye of its own side")
 	pose(rt, {"ParamEyeLOpen": 0.5})
 	var half := box_of(rt.get_mesh_vertices("l_eyel")).size.y
 	check(half > 8.0 and half < 16.0, "the eye is half open at 0.5 (%.1f of 16)" % half)

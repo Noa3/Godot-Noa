@@ -209,6 +209,67 @@ static func set_chain_value(doc: Dictionary, id: String, field: String, value: f
 	return true
 
 
+## Sets how stiff a chain is: "soft", "low", "mid" or "high" (replaces a [code]frequency[/code] set before).
+static func set_chain_stiffness(doc: Dictionary, id: String, stiffness: String) -> bool:
+	var c := _find(_list(doc, "chains"), id)
+	if c.is_empty() or not stiffness in ["soft", "low", "mid", "high"]:
+		return false
+	if String(c.get("stiffness", "")) == stiffness and not c.has("frequency"):
+		return false
+	c.erase("frequency")
+	c["stiffness"] = stiffness
+	return true
+
+
+## Adds a slider that moves the chain's root ([param kind] "x" shifts it sideways, "angle" tilts it). Refused for a slider that
+## the chain already follows, one that the chain writes to, or one that any spring or chain writes to (no feedback).
+static func add_chain_input(doc: Dictionary, id: String, param: String, weight: float, kind: String) -> bool:
+	var c := _find(_list(doc, "chains"), id)
+	if c.is_empty() or not _has_param(doc, param) or not kind in ["x", "angle"]:
+		return false
+	for i: Dictionary in c["inputs"]:
+		if String(i["param"]) == param:
+			return false
+	for p: Dictionary in _list(doc, "physics"):
+		if String(p["output"]["param"]) == param:
+			return false
+	for ch: Dictionary in _list(doc, "chains"):
+		for o: Dictionary in ch["outputs"]:
+			if String(o["param"]) == param:
+				return false
+	(c["inputs"] as Array).append({"param": param, "weight": weight, "kind": kind})
+	return true
+
+
+## Changes the weight (and, if given, the kind) of one input of a chain.
+static func set_chain_input(doc: Dictionary, id: String, param: String, weight: float, kind := "") -> bool:
+	var c := _find(_list(doc, "chains"), id)
+	if c.is_empty() or not (kind == "" or kind in ["x", "angle"]):
+		return false
+	for i: Dictionary in c["inputs"]:
+		if String(i["param"]) == param:
+			var new_kind := kind if kind != "" else String(i.get("kind", "x"))
+			if is_equal_approx(float(i["weight"]), weight) and String(i.get("kind", "x")) == new_kind:
+				return false
+			i["weight"] = weight
+			i["kind"] = new_kind
+			return true
+	return false
+
+
+## Removes one input of a chain; the last one stays (a chain without input does not move).
+static func remove_chain_input(doc: Dictionary, id: String, param: String) -> bool:
+	var c := _find(_list(doc, "chains"), id)
+	if c.is_empty() or (c["inputs"] as Array).size() < 2:
+		return false
+	var inputs: Array = c["inputs"]
+	for k in inputs.size():
+		if String(inputs[k]["param"]) == param:
+			inputs.remove_at(k)
+			return true
+	return false
+
+
 static func remove_chain(doc: Dictionary, id: String) -> bool:
 	var list := _list(doc, "chains")
 	for i in list.size():

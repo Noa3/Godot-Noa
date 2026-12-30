@@ -336,7 +336,7 @@ func remove_deformer(id: String) -> bool:
 func apply_presets(kinds: Array = []) -> Dictionary:
 	var report := [{}]
 	_edit("Add presets", "", func(doc: Dictionary) -> bool:
-		report[0] = PuppeteerPresets.apply(doc, kinds)
+		report[0] = PuppeteerPresets.apply(doc, kinds, images)
 		return not (report[0]["applied"] as Array).is_empty())
 	return report[0]
 
@@ -366,6 +366,22 @@ func add_chain(id: String, inputs: Array, outputs: Array, config: Dictionary) ->
 ## Fields: "length", "frequency", "drag", "wind", "intensity", "reach", "tilt", "scale" (of all outputs).
 func set_chain_value(id: String, field: String, value: float, merge_key := "") -> bool:
 	return _edit("Change chain", merge_key, func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_chain_value(doc, id, field, value))
+
+
+func set_chain_stiffness(id: String, stiffness: String) -> bool:
+	return _edit("Change chain", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_chain_stiffness(doc, id, stiffness))
+
+
+func add_chain_input(id: String, param: String, weight: float, kind: String) -> bool:
+	return _edit("Add chain input", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.add_chain_input(doc, id, param, weight, kind))
+
+
+func set_chain_input(id: String, param: String, weight: float, kind := "", merge_key := "") -> bool:
+	return _edit("Change chain input", merge_key, func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.set_chain_input(doc, id, param, weight, kind))
+
+
+func remove_chain_input(id: String, param: String) -> bool:
+	return _edit("Remove chain input", "", func(doc: Dictionary) -> bool: return PuppeteerAnimEdits.remove_chain_input(doc, id, param))
 
 
 func remove_chain(id: String) -> bool:

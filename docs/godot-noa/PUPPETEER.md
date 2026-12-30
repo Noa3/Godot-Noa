@@ -41,6 +41,11 @@ Tested with a PSD the test writes itself (`tests/run_psd.gd`); the file dialogs 
 
 ## Studio (stage 2b, part 1)
 
+Navigation (0.18.0): `editor/step_nav.gd` (`PuppeteerStepNav`) is the side panel's navigation: four steps (Layers, Rig, Motion, Test) with sections, and Notes and AI helper
+as side buttons; the pages stay in a `TabContainer` with its tab bar hidden. The start screen, the folded rig groups (nodes with a `preset` key) and the Advanced switch
+are in `studio.gd` (the layer list shows in the Layers and Rig steps, the motion panel's `timeline_box` is moved below the figure, the Test step switches on
+`PuppeteerFigure.preview_life` so blink, breath, calm idle, mouse look and a `PuppeteerSpeaker` sample run inside the editor); `tests/run_studio_ux.gd` checks them and `tests/shot_studio_ux.gd` takes pictures of every page.
+
 `editor/figure_document.gd` (`PuppeteerDocument`) holds the open figure, its pictures and the undo history; every edit is one
 `apply()` call (one undoable step, drags merge by key) and nothing in it knows about windows, so scripts or the editor's MCP
 server can call the same functions. `editor/studio.gd` is the main-screen tab (tree, sliders, toolbar, PSD watcher),
@@ -99,9 +104,11 @@ layer and then selects the new node so its points can be dragged (Key shapes tab
 `editor/presets.gd` (`PuppeteerPresets`) recognises layers by role from their names ("Eye L", `eyeR`, `iris_L`, `Brow R`, `HairFront`,
 `hair back`, `Hair Side L`, `lip lower`, `Mouth open`, `Nose`, `Face`, `Body`, ... camelCase, spaces and underscores all work) and adds:
 head tilt, turn and nod (`ParamAngleZ/X/Y`: features slide over the face, the nose most, hair in front a little and hair at the back
-the other way for depth; the tilt turns the whole head about the chin), blink per eye (`ParamEyeLOpen/ROpen`, an eye with its
-iris and lashes; a layer named like "Eye closed L" is the drawn shut eye and fades in at the end of the blink, without one a 8x14 lattice bends the upper
-lash line down onto the lower lid as one curve and squeezes the white and iris away), gaze (`ParamEyeBallX/Y`), mouth (`ParamMouthOpenY`: lower lip drops, the inside opens), breathing, and hair sway
+the other way for depth; the tilt turns the whole head about the chin), blink per eye (`ParamEyeLOpen/ROpen`: the upper lid comes down while the lower lid stays; a layer named like "Eye closed L" is the drawn shut eye, without one
+the preset generates a closed eye of its own: a tapered stroke along the lower contour of the eye, with the thickness and colour sampled from the
+upper lash, plus a lash tip on the outer side. A copy of the lash is drawn in front of the iris so it stays visible while the eye is half shut. There is no
+cross-fade, so no ghost of both is seen: at about 12 % open the closed eye takes over, first flatter and thinner, and grows into its full
+thickness and curve as the eye shuts, so the lash does not jump). The iris is not squeezed: it keeps its round shape, is clipped by the eye layer of its side (a mask), and is hidden when the closed eye takes over, gaze (`ParamEyeBallX/Y`), mouth (`ParamMouthOpenY`: lower lip drops, the inside opens), breathing, and hair sway
 (`ParamHairSway`: lattices for back and front hair, curves for side locks, plus a spring that follows `ParamAngleX`). All of it is
 one undoable step; a preset whose slider already exists is skipped, so running it twice changes nothing. The numbers (how far
 things slide, in head heights) are own choices written for anime style figures, with the proportions of the Iki project's auto-rig
@@ -409,6 +416,41 @@ mesh-avatar-studio (its base and the origin of the cue format) and of Keshin2D (
 `tests/run_speech.gd` has 97 checks. Not done: speaking is not in the Studio yet (preview with a sound), and Ogg or MP3 sounds
 need a vowel file with `vol` (only WAV can be measured).
 
+### Vowel detector (0.21.0)
+
+A voice without a vowel file gets its vowels from the sound itself: `speech/puppeteer_vowel_detector.gd`
+(`PuppeteerVowelDetector`) is a GDScript port of the vowel detector of mesh-avatar-studio (MIT, Yuki Shindo; notice in
+`THIRD_PARTY_NOTICES.md`). It is plain signal processing, no model: the frame (about 64 ms) is reduced to ~8 kHz, a pitch is
+looked for (normalised autocorrelation, 55-425 Hz), a smooth envelope is made by linear prediction (order 10), and the formant
+peaks and the energy in a few bands, scaled to the speaker's pitch, are compared with the thresholds of the original. A frame that is
+not a voiced sound (silence, noise, a pure tone, a hiss) gives no vowel; where a frame gives none, the last vowel is kept for 0.12 s.
+
+- `PuppeteerVowelDetector.new().analyze(samples, rate)` -> `{level, vowel ("a","i","u","e","o" or ""), confidence}`, for live use.
+- `PuppeteerVowelDetector.analyze_pcm(pcm, rate, {fps, gain, progress})` -> a vowel file (version 1) for a whole sound;
+  `PuppeteerLipTrack.from_pcm_vowels(...)` makes the track from it.
+- `PuppeteerSpeaker.detect_vowels` (off by default): without a vowel file, the analysis runs on a worker thread while the sound
+  plays; the mouth follows the loudness until it is ready, then takes the vowel shapes.
+- Command line: `puppet_cli.gd -- vowels voice.wav` writes `voice.vowels.json` beside the sound; do this once for sounds played often.
+
+Profiles: `japanese` (default, the original thresholds; its "e" is a close-mid vowel) and `european`, which also finds the open "e"
+of German, English or French ("bed", "Bett") that the original reads as "a". Set `PuppeteerVowelDetector.new(1.0, "european")`, the option
+`profile` of `analyze_pcm` / `from_pcm_vowels`, `PuppeteerSpeaker.vowel_profile` or `vowels --profile european`. The open "e" is told from "a" by
+the back resonance: in "a" it leads the front one by 18 dB or more, in the open "e" by less than 10 dB (measured on espeak-ng voices and on
+made-up ones). `european` found 160 of 178 voiced frames of an open "e" (the rest read as "o"), and "a", "i", "o" and the close "e" came out as
+with `japanese`. The vowels "ö" and "ü" of German are not among the five and map to whichever shape is closest.
+
+In the Studio: the **Voice** box in the Test step (0.23.0, `editor/voice_box.gd`). *Open a voice (WAV)* loads a sound, *Find the vowels* runs the
+detector in the background (progress bar; language of the vowels: German/English/French or Japanese), *Speak the voice* plays it through the
+figure on screen (with the vowels once found, else with the loudness), *Save the vowel file* writes `voice.vowels.json` beside the sound, which a
+game's speaker finds without setup. A vowel file beside a voice is read when the voice is opened; an unusable one is ignored. `tests/run_voice_box.gd`, 29 checks.
+
+Cost: about 6-11 ms of script time per frame (50 frames per second by default, so about 0.4 s of work per second of sound;
+`fps` can be lowered). Tested (`tests/run_vowels.gd`) with made-up voices (a pulse train through formant filters, pitches
+100-260 Hz, 16/44.1/48 kHz): every vowel is found in at least 90 % of its frames; silence, noise, a tone and a voice under the noise gate give
+none. Also tried by hand with espeak-ng's formant voice (male and female, several pitches): a, i, o and u are found, "e" as a
+close-mid sound is found, an open "e" (as in English "bed") is read as "a" with the japanese profile and as "e" with the european one. The japanese thresholds are those of the original, tuned for Japanese vowels.
+Not tested on recordings of real people, whose voices are rougher: expect gaps and some mix-ups, and judge by looking at the mouth.
+
 ## Chain physics (0.14.0)
 
 Hair, skirts and tails need more than one spring: they are a row of parts that swing one after the other. `chains` in the figure
@@ -425,8 +467,11 @@ nothing differs below that).
   particle moves at most a quarter of the chain per step (a jump of the input slides instead of tearing the rods). Tested: 30 and
   144 fps follow 60 fps within 0.08 of the full range over 10 s with wind and a moving root; irregular frame times give the motion of
   a steady run; frames of 5 s, 100 s, 0, negative, INF and NAN leave the chain sane; the rods keep their length under hard shaking.
-- Document edits (`add_chain`, `set_chain_value`, `remove_chain`, undo, cleanup when a slider is deleted) and validation. Not done: a
-  Studio panel for chains (the Physics tab shows springs only); chains are made by script or by hand in the file for now.
+- Document edits (`add_chain`, `set_chain_value`, `remove_chain`, undo, cleanup when a slider is deleted) and validation. Studio (0.24.0,
+  `editor/chains_panel.gd`): the **Chains** tab in the Rig step lists the chains, edits stiffness, length, drag, wind, intensity, reach, tilt,
+  the output scale and the inputs (each drag is one undo step; `set_chain_stiffness`, `add_chain_input`, `set_chain_input`,
+  `remove_chain_input` are the matching document edits), makes a chain that bends a curve or writes a slider, and *Try* swings its first
+  input. Refusals say why. `tests/run_chains_panel.gd`, 42 checks. The number of rods of an existing chain is not editable (add a new one).
 - `.iki`: an Iki angular-pendulum chain is imported as a chain (inputs from the rotation and horizontal key shapes of its anchor deformer,
   outputs in degrees as in Iki, frequency and drag from the first segment). The two solvers differ, so it is reported as approximated, and
   the direction of the output is not checked against Iki's own player. Saving a figure with chains as `.iki` reports them as not saved.

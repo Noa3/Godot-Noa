@@ -22,6 +22,8 @@ var figure: PuppeteerFigure
 var document: PuppeteerDocument
 var selected := ""
 var zoom := 1.0
+## True once the person zoomed or panned: then a change of the control's size no longer fits the figure again.
+var user_view := false
 var pan := Vector2.ZERO # where the figure's origin is, in this control's pixels
 
 ## Handles: the vertices of a mesh or the control points of a warp, to move them with the mouse. Set [member handle_node] to the
@@ -69,10 +71,17 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	resized.connect(_redraw_all)
+	resized.connect(_on_resized)
 	if pan == Vector2.ZERO:
 		pan = size * 0.5
 	_apply_view()
+
+
+func _on_resized() -> void:
+	if not user_view and is_inside_tree():
+		frame_figure()
+	else:
+		_redraw_all()
 
 
 func _process(_delta: float) -> void:
@@ -141,6 +150,7 @@ func set_selected(id: String) -> void:
 
 ## Fits the figure into the control.
 func frame_figure() -> void:
+	user_view = false
 	var r := figure.get_figure_rect()
 	if r.size.x <= 0.0 or r.size.y <= 0.0:
 		zoom = 1.0
@@ -173,6 +183,7 @@ func _gui_input(event: InputEvent) -> void:
 			var new_zoom := clampf(zoom * factor, MIN_ZOOM, MAX_ZOOM)
 			var f := screen_to_figure(mb.position) # the point under the pointer stays under it
 			zoom = new_zoom
+			user_view = true
 			pan = mb.position - f * zoom
 			_apply_view()
 			accept_event()
@@ -201,6 +212,7 @@ func _gui_input(event: InputEvent) -> void:
 		var mm := event as InputEventMouseMotion
 		if _dragging:
 			pan += mm.relative
+			user_view = true
 			_apply_view()
 			accept_event()
 		elif _handle_drag and not handle_selection.is_empty():

@@ -336,7 +336,7 @@ func remove_deformer(id: String) -> bool:
 func apply_presets(kinds: Array = []) -> Dictionary:
 	var report := [{}]
 	_edit("Add presets", "", func(doc: Dictionary) -> bool:
-		report[0] = PuppeteerPresets.apply(doc, kinds)
+		report[0] = PuppeteerPresets.apply(doc, kinds, images)
 		return not (report[0]["applied"] as Array).is_empty())
 	return report[0]
 

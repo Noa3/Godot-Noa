@@ -18,7 +18,7 @@ extends RefCounted
 ##
 ## Editor code: it is not part of an exported game.
 
-const TOOL_LABEL := "puppeteer@0.19.0"
+const TOOL_LABEL := "puppeteer@0.20.0"
 const MAX_VERTICES := 65536
 const PROCEDURAL := ["ParamEyeLOpen", "ParamEyeROpen", "ParamBreath", "ParamAmbientSway"]
 const CURVE_LATTICE_COLS := 4
@@ -39,6 +39,7 @@ var _wants_masks := {}
 var _wants_occluders := {} # mesh id -> {by, rest, binding (or {})}
 var _approx_seen := {}
 var _texture_count := 0
+var _plain_texture := false ## a layer without a picture (a generated shape) needs one white pixel block to be colored through
 
 
 ## Converts a document. Returns {ok, error, iki, report}; [param images] are the pictures the document's meshes use.
@@ -101,6 +102,7 @@ func _run(doc: Dictionary, images: Array[Image]) -> Dictionary:
 	_doc = doc
 	_images = images
 	_texture_count = images.size()
+	_plain_texture = false
 	for p: Dictionary in doc.get("parameters", []):
 		var lo := float(p.get("min", 0.0))
 		var hi := float(p.get("max", 1.0))
@@ -129,6 +131,10 @@ func _run(doc: Dictionary, images: Array[Image]) -> Dictionary:
 		iki["textures"].append({"source": "data:image/png;base64," + Marshalls.raw_to_base64(img.save_png_to_buffer())})
 	for n: Dictionary in _kids.get("", []):
 		_node(n, "", {"factor": 1.0, "bindings": []})
+	if _plain_texture:
+		var white := Image.create_empty(4, 4, false, Image.FORMAT_RGBA8)
+		white.fill(Color.WHITE)
+		iki["textures"].append({"source": "data:image/png;base64," + Marshalls.raw_to_base64(white.save_png_to_buffer())})
 	_finish_parts(iki)
 	if not _deformers.is_empty():
 		iki["deformers"] = _deformers
@@ -519,7 +525,14 @@ func _mesh(n: Dictionary, parent: String, opq: Dictionary, bs: Array) -> void:
 		_skip("Layer \"%s\" has %d vertices; Iki allows %d. It is left out." % [id, count, MAX_VERTICES])
 		return
 	var tex := int(n.get("texture", 0))
-	if tex < 0 or tex >= _texture_count:
+	var plain := tex < 0 and n.has("generated")
+	if String(n.get("generated", "")) == "blink_front" and String(n.get("blend", "normal")) != "normal":
+		_approx("The lash copies that keep the lash in front of the iris while blinking are left out (Iki has no multiply blend).")
+		return
+	if plain:
+		tex = _texture_count # the white block is appended after the figure's own pictures
+		_plain_texture = true
+	elif tex < 0 or tex >= _texture_count:
 		_skip("Layer \"%s\" uses a picture the figure does not have. It is left out." % id)
 		return
 	var low := Vector2(INF, INF)
@@ -536,7 +549,7 @@ func _mesh(n: Dictionary, parent: String, opq: Dictionary, bs: Array) -> void:
 		local.append((center.y - float(verts[2 * i + 1])) / h)
 	var uvs := []
 	for u in n["uvs"]:
-		uvs.append(clampf(float(u), 0.0, 1.0))
+		uvs.append(0.5 if plain else clampf(float(u), 0.0, 1.0))
 	var tris := []
 	for ix in n["indices"]:
 		tris.append(int(ix))

@@ -727,20 +727,66 @@ TEST_CASE("[SceneTree][Unity2D] The base camera gives the background, overlay an
 	Node *overlay = root->find_child("Overlay Camera", true, false);
 	REQUIRE(overlay != nullptr);
 	CHECK(bool(Dictionary(overlay->get_meta("unity_camera"))["overlay"]));
-	// "Overlay First" has Depth Only clear flags and the lowest depth, "Texture Camera" renders into a texture: neither gives the
-	// background, the base camera does.
-	ColorRect *background = Object::cast_to<ColorRect>(root->find_child("Color", true, false));
-	REQUIRE(background != nullptr);
-	CHECK(background->get_color().is_equal_approx(Color(0.2, 0.4, 0.6, 1)));
-	CanvasLayer *layer = Object::cast_to<CanvasLayer>(background->get_parent());
-	REQUIRE(layer != nullptr);
-	CHECK(layer->get_layer() < 0);
+	// The camera's own background (clear flags Solid Color): a Camera2D that clears the view with the colour. Unity's alpha 0 of the
+	// default camera colour is not applied to a screen. Depth only (3) cannot draw over another base camera here: the camera stays Inherit.
+	Camera2D *main_camera = Object::cast_to<Camera2D>(root->find_child("Main Camera", true, false));
+	REQUIRE(main_camera != nullptr);
+	CHECK(main_camera->get_background_mode() == Camera2D::BACKGROUND_COLOR);
+	CHECK(main_camera->get_background_color().is_equal_approx(Color(0.2, 0.4, 0.6, 1)));
+	CHECK(overlay_camera->get_background_mode() == Camera2D::BACKGROUND_INHERIT);
+	Camera2D *first_camera = Object::cast_to<Camera2D>(root->find_child("Overlay First", true, false));
+	REQUIRE(first_camera != nullptr);
+	CHECK(first_camera->get_background_mode() == Camera2D::BACKGROUND_INHERIT);
+	CHECK(root->find_child("CameraBackground", true, false) == nullptr);
 	// Every object is on its Unity layer (3 here) for the culling masks of cameras.
 	CanvasItem *sprite_item = Object::cast_to<CanvasItem>(root->find_child("Sprite", true, false));
 	REQUIRE(sprite_item != nullptr);
 	CHECK(sprite_item->get_visibility_layer() == (1u << 3));
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
+	UnityImportReport::reset_for_tests();
+}
+
+TEST_CASE("[SceneTree][Unity2D] 3D cameras keep their clear flags as the camera background") {
+	UnityImportReport::reset_for_tests();
+	auto camera = [&](int p_go, const String &p_name, int p_flags, const String &p_color, const String &p_extra) {
+		return go_doc(p_go, p_name, "  - component: {fileID: " + itos(p_go + 1) + "}\n  - component: {fileID: " + itos(p_go + 2) + "}\n") +
+				transform_doc(p_go + 1, p_go, "{x: 0, y: 0, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+				"--- !u!20 &" + itos(p_go + 2) + "\nCamera:\n  m_GameObject: {fileID: " + itos(p_go) + "}\n  m_Enabled: 1\n  m_ClearFlags: " + itos(p_flags) +
+				"\n  m_BackGroundColor: " + p_color + "\n  m_Depth: " + itos(p_go) + "\n" + p_extra;
+	};
+	write_text("user://unity2d_test/Cameras3D.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Mesh", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!33 &12\nMeshFilter:\n  m_GameObject: {fileID: 10}\n  m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}\n"
+					"--- !u!23 &13\nMeshRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Materials: []\n" +
+					camera(20, "Sky Camera", 1, "{r: 0.1, g: 0.2, b: 0.3, a: 0}", "") +
+					camera(40, "Color Camera", 2, "{r: 0.4, g: 0.5, b: 0.6, a: 0}", "") +
+					camera(60, "Depth Camera", 3, "{r: 1, g: 1, b: 1, a: 1}", "") +
+					camera(80, "Texture Camera", 2, "{r: 1, g: 0, b: 0, a: 0.25}", "  m_TargetTexture: {fileID: 8400000, guid: bbbb, type: 2}\n"));
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Cameras3D.unity", warnings);
+	REQUIRE(root != nullptr);
+	Camera3D *sky = Object::cast_to<Camera3D>(root->find_child("Sky Camera", true, false));
+	Camera3D *color = Object::cast_to<Camera3D>(root->find_child("Color Camera", true, false));
+	Camera3D *depth = Object::cast_to<Camera3D>(root->find_child("Depth Camera", true, false));
+	Camera3D *texture = Object::cast_to<Camera3D>(root->find_child("Texture Camera", true, false));
+	REQUIRE(sky != nullptr);
+	REQUIRE(color != nullptr);
+	REQUIRE(depth != nullptr);
+	REQUIRE(texture != nullptr);
+	CHECK(sky->get_background_mode() == Camera3D::BACKGROUND_SKY);
+	CHECK(sky->get_background_color().is_equal_approx(Color(0.1, 0.2, 0.3, 1)));
+	CHECK(color->get_background_mode() == Camera3D::BACKGROUND_COLOR);
+	CHECK(color->get_background_color().is_equal_approx(Color(0.4, 0.5, 0.6, 1)));
+	// Depth only on a base camera: nothing to draw over here, so the camera is cleared as before (flags kept in meta).
+	CHECK(depth->get_background_mode() == Camera3D::BACKGROUND_INHERIT);
+	CHECK(int(Dictionary(depth->get_meta("unity_camera"))["clear_flags"]) == 3);
+	// A camera that renders into a texture keeps the alpha of its colour: the texture can carry it.
+	CHECK(texture->get_background_mode() == Camera3D::BACKGROUND_COLOR);
+	CHECK(texture->get_background_color().is_equal_approx(Color(1, 0, 0, 0.25)));
+	memdelete(root);
 	UnityImportReport::reset_for_tests();
 }
 

@@ -24,7 +24,9 @@ Freeing a tree of 20000 to 40000 nodes (`bench` scripts in the cloud session, re
 
 So the engine part of freeing is small for 3D nodes, and large for 2D and UI nodes. Whatever the game adds on top (scripts, physics bodies, GPU resources) comes in addition and could not be measured in the cloud.
 
-Removing a `CanvasItem` from its parent in the rendering server searched the parent's child list from the front (`Vector::erase`), which made tearing down a big 2D or UI tree quadratic. It now searches from both ends. The result is identical. 40000 `Node2D` leave the tree in 290 ms instead of 515 ms. The rest of the cost is the many signal connections and notifications each `CanvasItem` has.
+Removing a `CanvasItem` from its parent in the rendering server searched the parent's child list from the front (`Vector::erase`), which made tearing down a big 2D or UI tree quadratic. It now searches from both ends (master got the same fix from PR 63, so this branch uses master's version). The result is identical. 40000 `Node2D` left the tree in 290 ms instead of 515 ms. The rest of the cost is the many signal connections and notifications each `CanvasItem` has.
+
+Measured again on master of 2026-12-30 (which has the PR 63 and other speedups): 40000 `Node2D` leave the tree in 62 ms. A 24000 node tree with `queue_free()` is one frame of 79 ms; `free_gradually(node)` is a 45 ms call plus 12 frames of at most 9 ms; `free_gradually(node, false)` is an 8 ms call, 22 frames, worst frame 31 ms. The earlier numbers below are from before those speedups.
 
 ## What is new
 

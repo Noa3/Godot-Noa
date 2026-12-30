@@ -117,6 +117,8 @@ public:
 
 	void apply_culling_masks(int64_t p_base_mask, const PackedInt64Array &p_overlay_masks);
 	Dictionary get_debug_info() const;
+	Array get_subtree_report(Node *p_root, int p_overlay_index, int p_max_nodes = 200) const;
+	Dictionary get_overlay_image_stats(int p_index, const String &p_save_path = String()) const;
 
 	void set_auto_layer(bool p_auto);
 	bool is_auto_layer() const { return auto_layer; }

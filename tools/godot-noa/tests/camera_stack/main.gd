@@ -496,6 +496,23 @@ func test_3d_world_2d() -> void:
 	check_px("... the overlay does not draw it a second time (it would sit at 140, 150 there)", 150, 155, GREY)
 	var info: Dictionary = stack.get_debug_info()
 	check("debug info: item counted and located", info.overlays[0].world_items_matching >= 2 and info.overlays[0].world_items_union_rect != "(none)", str(info.overlays[0].get("world_items_union_rect")))
+	var stats: Dictionary = stack.get_overlay_image_stats(0, "user://camera_stack_probe.png")
+	check("probe: the overlay's own picture has the drawn item (alpha, box, saved png)", stats.get("pixels_with_alpha", 0) > 2000 and stats.get("pixels_with_alpha", 0) < 3000 and stats.get("average_alpha", 0.0) > 0.02 and stats.get("average_alpha", 0.0) < 0.06 and str(stats.get("saved", "")).ends_with("camera_stack_probe.png"), str(stats))
+	var report: Array = stack.get_subtree_report(holder, 0)
+	var found_centre := false
+	var found_hud_culled := false
+	for r in report:
+		if r.path.ends_with("/" + centre.name) and r.culled_by_overlay_mask == "(no)" and r.rect_in_overlay != "" and r.effective_alpha > 0.99:
+			found_centre = true
+		if r.class == "ColorRect" and r.culled_by_overlay_mask != "(no)":
+			found_hud_culled = true
+	check("probe: subtree report lists the item with its overlay rectangle and alpha, and the HUD as culled by the overlay mask", found_centre and found_hud_culled, str(report))
+	var node3d := Node3D.new()
+	host.add_child(node3d)
+	var below3d := square(node3d, RED, 10, 32)
+	var report3: Array = stack.get_subtree_report(node3d, 0)
+	check("probe: a canvas item below a Node3D is reported as on the root canvas, with the Node3D note", report3.size() == 2 and "Node3D" in str(report3[0].get("note", "")) and report3[1].canvas_layer_node == "(root canvas)", str(report3))
+	node3d.queue_free()
 	over.position = Vector3(4, 1, 10)
 	await frames(6)
 	check_px("the item moves with the overlay camera (45 px to the left)", 115, 90, RED)

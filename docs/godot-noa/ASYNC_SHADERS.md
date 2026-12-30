@@ -48,6 +48,13 @@ Mobile projects do not get the settings. Delete the two lines (or set `enabled` 
 * `RenderingServer.get_rendering_not_ready_reasons()` has the new flag `RENDERING_NOT_READY_SHADER_COMPILATION`.
 * `ShaderWarmup` and `ShaderWarmupScreen` wait for that flag as well, so a loading screen that warms up the first level
   also covers objects in Hide and Placeholder mode. While a warm-up runs, shaders compile with full priority again.
+* `ShaderWarmupScreen` also stays on top after it opened `next_scene`. Instances of the new scene need pipelines for a
+  frame or two (without the hold the first frame of a level showed hundreds of placeholders), so the screen moves into a
+  `CanvasLayer` named `ShaderWarmupHold` (layer 128) under the root window and leaves when
+  `get_pending_shader_compilations()` is 0, after `hold_timeout` seconds (default 5, wall clock, so a covered window
+  cannot hold it) or after 300 drawn frames. The level already runs under the screen during that time: `_ready`,
+  `_process`, physics and animations are not delayed, they just are not seen yet; mouse input does not reach the level
+  while the screen is on top. During the hold shaders compile with full priority. `hold_timeout = 0` turns it off.
 
 If a level is entered without a warm-up and the first picture must not be an empty scene, wait until
 `get_pending_shader_compilations()` is 0 (or use Placeholder).

@@ -42,6 +42,7 @@ namespace UnityEngine
                 else if (part.StartsWith("subtree=")) Subtree(tree.Root, part.Substring(8), sb);
                 else if (part.StartsWith("overlaypng=")) OverlayPngs(tree.Root, part.Substring(11), sb);
             }
+            if (setting.Contains("blend")) BlendPositions(tree.Root, sb);
             if (setting.Contains("tags")) Tags(tree.Root, sb);
             if (setting.Contains("cameras")) Cameras(tree.Root, sb);
             Godot.GD.Print(sb.ToString());
@@ -55,8 +56,10 @@ namespace UnityEngine
             var start = root.GetNodeOrNull(path);
             if (start == null) { sb.AppendLine($"subtree: no node at {path}"); return; }
             int shown = 0;
+            bool visualOnly = (Godot.OS.GetEnvironment("GODOTN_UNITY_PROBE") ?? "").Contains("visualonly");
             foreach (var n in All(start))
             {
+                if (visualOnly && !(n is Godot.VisualInstance3D) && !(n is Godot.Camera3D)) continue;
                 if (++shown > 150) { sb.AppendLine("subtree: more than 150 nodes, rest left out"); break; }
                 string rel = n == start ? "." : start.GetPathTo(n).ToString();
                 var line = new StringBuilder($"subtree {rel} [{n.GetClass()}]");
@@ -73,11 +76,97 @@ namespace UnityEngine
                     for (Godot.Node p = n.GetParent(); p != null && layer == null; p = p.GetParent()) layer = p as Godot.CanvasLayer;
                     line.Append(layer != null ? $" canvas_layer={layer.Layer} (visible={layer.Visible})" : " canvas_layer=none");
                 }
-                else if (n is Godot.Node3D n3) line.Append($" visible={n3.Visible} in_tree={n3.IsVisibleInTree()} pos={n3.GlobalPosition}");
+                else if (n is Godot.Node3D n3)
+                {
+                    line.Append($" visible={n3.Visible} in_tree={n3.IsVisibleInTree()} pos={n3.GlobalPosition}");
+                    if (n is Godot.MeshInstance3D mi) MeshDetails(mi, line);
+                }
                 var vp = n.GetViewport();
                 line.Append($" viewport={(vp == null ? "none" : (vp is Godot.Window ? "window" : vp.Name.ToString()))}");
+                if (n is Godot.CanvasItem { Visible: false } || n is Godot.Node3D { Visible: false }) line.Append(HiddenBy(n));
                 sb.AppendLine(line.ToString());
             }
+        }
+
+        // For a hidden node: the animation tracks that write its "visible" (player, animation, number of keys, first key value) and the
+        // last GameObject.SetActive call on it, so "who switched it off" has an answer (SetActive by a script, or a clip's active curve).
+        static string HiddenBy(Godot.Node n)
+        {
+            var sb = new StringBuilder();
+            string last = n.HasMeta("unity_last_set_active") ? n.GetMeta("unity_last_set_active").AsString() : null;
+            if (last != null) sb.Append($" last_set_active=[{last}]");
+            foreach (var player in All(n.GetTree().Root))
+            {
+                if (!(player is Godot.AnimationPlayer ap)) continue;
+                var rootNode = ap.GetNodeOrNull(ap.RootNode);
+                if (rootNode == null) continue;
+                foreach (string animName in ap.GetAnimationList())
+                {
+                    var anim = ap.GetAnimation(animName);
+                    for (int t = 0; t < anim.GetTrackCount(); t++)
+                    {
+                        var tp = anim.TrackGetPath(t);
+                        if (tp.GetConcatenatedSubNames() != "visible") continue;
+                        if (rootNode.GetNodeOrNull(new Godot.NodePath(tp.GetConcatenatedNames())) != n) continue;
+                        int keys = anim.TrackGetKeyCount(t);
+                        sb.Append($" animated_by=[{rootNode.GetPath()}/{animName} keys={keys} first={(keys > 0 ? anim.TrackGetKeyValue(t, 0).ToString() : "-")}]");
+                    }
+                }
+            }
+            return sb.ToString();
+        }
+
+        // blend: for every AnimationTree the blend positions and amounts of its nodes (the live values the scripts wrote) and the
+        // state each state machine is in. visualonly: subtree= lists only VisualInstance3D and Camera3D nodes (no bones).
+        static void BlendPositions(Godot.Node root, StringBuilder sb)
+        {
+            foreach (var n in All(root))
+            {
+                if (!(n is Godot.AnimationTree at) || !at.Active) continue;
+                var line = new StringBuilder($"blend {at.GetPath()}:");
+                foreach (var prop in at.GetPropertyList())
+                {
+                    string name = (string)prop["name"];
+                    if (!name.StartsWith("parameters/")) continue;
+                    if (name.EndsWith("blend_position") || name.EndsWith("blend_amount") || name.EndsWith("add_amount")) line.Append($" {name}={at.Get(name)}");
+                    else if (name.EndsWith("/playback") && at.Get(name).Obj is Godot.AnimationNodeStateMachinePlayback pb) line.Append($" {name}='{pb.GetCurrentNode()}'");
+                }
+                sb.AppendLine(line.ToString());
+            }
+        }
+
+        // What decides whether a mesh shows up in a camera: mesh and surfaces, materials, render layers, skeleton and skin, and where
+        // its bounds are seen from the camera of its own viewport (inside the view or not).
+        static void MeshDetails(Godot.MeshInstance3D mi, StringBuilder line)
+        {
+            var mesh = mi.Mesh;
+            line.Append($" mesh={(mesh == null ? "none" : mesh.GetClass() + " surfaces=" + mesh.GetSurfaceCount())} layers={mi.Layers} cast_shadow={mi.CastShadow} skeleton={(mi.Skeleton.IsEmpty ? "none" : mi.Skeleton.ToString())} skin={(mi.Skin != null ? "set" : "none")}");
+            if (mesh != null)
+            {
+                int missing = 0;
+                for (int i = 0; i < mesh.GetSurfaceCount(); i++) if (mi.GetActiveMaterial(i) == null) missing++;
+                line.Append($" surfaces_without_material={missing}");
+                var aabb = mi.GlobalTransform * mesh.GetAabb();
+                line.Append($" aabb_center={aabb.GetCenter()} aabb_size={aabb.Size}");
+            }
+            // The overlay cameras of camera stacks: the viewport they render into must show the world of the mesh.
+            foreach (var n in All(mi.GetTree().Root))
+            {
+                if (n.GetClass() != "CameraStack") continue;
+                int count = n.Get("overlays").AsGodotArray().Count;
+                for (int i = 0; i < count; i++)
+                {
+                    var ovp = n.Call("get_overlay_viewport", i).AsGodotObject() as Godot.SubViewport;
+                    var ocam = ovp?.GetCamera3D();
+                    if (ocam == null) continue;
+                    line.Append($" overlay{i}(cam={ocam.Name} cull_mask={ocam.CullMask} layer_match={(mi.Layers & ocam.CullMask) != 0} in_view={!ocam.IsPositionBehind(mi.GlobalTransform.Origin)} same_world={ovp.World3D == mi.GetWorld3D()} own_world={ovp.OwnWorld3D})");
+                }
+            }
+            var vp = mi.GetViewport();
+            var cam = vp?.GetCamera3D();
+            if (cam == null) { line.Append(" camera=none"); return; }
+            var local = cam.GlobalTransform.AffineInverse() * mi.GlobalTransform.Origin;
+            line.Append($" camera={cam.Name} cull_mask={cam.CullMask} layer_match={(mi.Layers & cam.CullMask) != 0} in_front={local.Z < 0} in_view={!cam.IsPositionBehind(mi.GlobalTransform.Origin)} same_world={vp.World3D == mi.GetWorld3D()} cam_local={local}");
         }
 
         // overlaypng=DIR: the picture of every active overlay viewport of a camera stack, saved as DIR/overlay_<time>_<index>.png.

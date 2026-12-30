@@ -173,7 +173,7 @@ namespace UnityEngine
     public partial class Animator
     {
         RuntimeAnimatorController controller;
-        public RuntimeAnimatorController runtimeAnimatorController { get => controller; set => controller = value; }
+        public RuntimeAnimatorController runtimeAnimatorController { get => controller; set { controller = value; controllerSetByScript = true; } }
     }
 
     public enum AnimatorUpdateMode { Normal, AnimatePhysics, UnscaledTime }

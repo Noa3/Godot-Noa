@@ -141,6 +141,14 @@ Error UnityAsset::read(const String &p_path, Dictionary &r_asset) {
 		return ERR_PARSE_ERROR;
 	}
 	const UnityYAML::Document &doc = docs[0];
+	if (doc.unparsed_lines > 0) {
+		// The parser lost the structure: say where, instead of silently importing a truncated asset.
+		String last;
+		if (doc.data.size() > 0) {
+			last = doc.data.get_key_at_index(doc.data.size() - 1);
+		}
+		UnityImportReport::count("warning:asset " + p_path.get_file() + ": " + itos(doc.unparsed_lines) + " lines were not read (after field '" + last + "')");
+	}
 	r_asset["type"] = doc.type_name;
 	r_asset["class_id"] = doc.class_id;
 	String script;

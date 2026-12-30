@@ -375,7 +375,7 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 	 * @ignore
 	 * @param {string} loadPath
 	 * @param {!Response} response
-	 * @param {function(!Error)=} onFail Godot-Noa: called when the engine's WebAssembly cannot be compiled or started.
+	 * @param {function(*)=} onFail Godot-Noa: called with the browser's error when the engine's WebAssembly cannot be compiled or started.
 	 * @return {!Object}
 	 */
 	Config.prototype.getModuleConfig = function (loadPath, response, onFail) {
@@ -384,9 +384,8 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 		// Godot-Noa: without this the start-up promise never settled when the browser refused the module (old browser,
 		// out of memory on a phone), and the page stayed on the progress bar for ever.
 		function fail(err) {
-			const explained = Features.explainWasmError(err);
 			if (typeof (onFail) === 'function') {
-				onFail(explained);
+				onFail(err);
 			}
 		}
 		const onAbort = this.onAbort;

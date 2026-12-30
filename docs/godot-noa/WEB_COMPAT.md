@@ -27,7 +27,7 @@ I found no Firefox-only failure in the template. If a game fails in Firefox on a
 | --- | --- |
 | No WebAssembly, no WebGL 2, no `fetch` | Listed as missing, with a hint to check hardware acceleration and drivers. (Before this change: WebGL 2 and `fetch` were listed, WebAssembly was not.) |
 | The browser cannot compile the engine file (too old, or a broken copy) | "This browser cannot run the game code (WebAssembly)", plus which of SIMD, exception handling and bulk memory it lacks. Before this change the page stayed on the progress bar for ever, because the start-up promise never settled. |
-| Out of memory while starting | "There is not enough memory to start the game", with what to close. |
+| Out of memory while starting, or a damaged or cut-off engine file | Firefox reports a truncated `.wasm` as "out of memory" too, so the message names both causes ("not enough memory, or the game file is damaged or incomplete"). When fewer bytes arrived than the export recorded, it says so instead: "The game file was not downloaded completely (2.9 MB of 3.3 MB)". Checked in Firefox 162 with a truncated file (both texts). |
 | The engine crashes later (a WebAssembly trap such as `unreachable`, or an abort) | A box at the bottom of the page: "The game stopped unexpectedly" (or "ran out of memory"), reload hint. Before: a frozen canvas. |
 | WebGL context lost (tab in the background, GPU memory) | A box with a "Reload the page" button. Before: `alert()`, which embedded pages (itch.io, iframes without `allow-modals`) silently drop. |
 | Thread export on a server without HTTPS or COOP/COEP | The three missing features plus one line saying to turn "Thread Support" off if the server cannot send the headers. |

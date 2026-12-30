@@ -40,9 +40,15 @@ namespace UnityEngine
             get => ctl != null ? new Vector3(ctl.Position.X, -ctl.Position.Y, 0f) : is2D ? UnityConvert.ToUnity2D3(n2.Position) : UnityConvert.ToUnity(n.Position);
             set { if (ctl != null) ctl.Position = new Godot.Vector2(value.x, -value.y); else if (is2D) n2.Position = UnityConvert.ToGodot2(new Vector2(value.x, value.y)); else n.Position = UnityConvert.ToGodot(value); }
         }
+        // An object scaled to zero on an axis has no rotation in its basis: the local rotation stands in (no NaN, no engine error).
+        static Godot.Quaternion SafeRotation(Godot.Basis b, Godot.Node3D n)
+        {
+            if (b.Column0.LengthSquared() < 1e-12f || b.Column1.LengthSquared() < 1e-12f || b.Column2.LengthSquared() < 1e-12f) return n.Quaternion;
+            return b.GetRotationQuaternion();
+        }
         public Quaternion rotation
         {
-            get => is2D ? Quaternion.Euler(0f, 0f, UnityConvert.ToUnityDegrees(n2.GlobalRotation)) : UnityConvert.ToUnity(n.GlobalTransform.Basis.GetRotationQuaternion());
+            get => is2D ? Quaternion.Euler(0f, 0f, UnityConvert.ToUnityDegrees(n2.GlobalRotation)) : UnityConvert.ToUnity(SafeRotation(n.GlobalTransform.Basis, n));
             set
             {
                 if (is2D) { n2.GlobalRotation = UnityConvert.ToGodotRadians(value.eulerAngles.z); return; }

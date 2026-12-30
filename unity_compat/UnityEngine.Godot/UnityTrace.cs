@@ -44,7 +44,55 @@ namespace UnityEngine
         // GODOTN_UNITY_TRACE=refs: every object reference of a script field that could not be resolved, with the reason.
         internal static readonly bool Refs = types.Contains("refs");
         // GODOTN_UNITY_TRACE=camerastack: every change of a camera stack list and what the bridge made of it (engine node, entries, why one was left out).
+        // GODOTN_UNITY_TRACE=animator: the runtime state of every Animator at first use and after 2 s.
+        internal static readonly bool Animator = types.Contains("animator");
+        internal static readonly bool AnimLive = types.Contains("animlive");
         internal static readonly bool CameraStack = types.Contains("camerastack");
+        // GODOTN_UNITY_TRACE=active: every SetActive call with the object and the first script frames that called it; the last call is also kept as
+        // node meta unity_last_set_active (the probe prints it for hidden nodes).
+        internal static readonly bool Active = types.Contains("active");
+        internal static void ActiveSet(GameObject go, bool value)
+        {
+            string stack = "";
+            try
+            {
+                var frames = new System.Diagnostics.StackTrace(2, false).GetFrames();
+                if (frames != null)
+                    stack = string.Join(" < ", frames.Select(f => f.GetMethod()).Where(m => m != null && m.DeclaringType != null && !(m.DeclaringType.Namespace ?? "").StartsWith("System") && m.DeclaringType != typeof(UnityTrace)).Take(3).Select(m => m.DeclaringType.Name + "." + m.Name));
+            }
+            catch { }
+            string text = $"f={Time.frameCount} {(value ? "on" : "off")} by {stack}";
+            Log($"SetActive({value}) of {PathOf(go)} by {stack}");
+            try { if (Godot.GodotObject.IsInstanceValid(go.Node)) go.Node.SetMeta("unity_last_set_active", text); } catch { }
+        }
+        // GODOTN_UNITY_TRACE=fields: per script type with animated fields (curves on script fields): how many fields the clips write, how many were found
+        // in the class, writes per second, the last value of each field and which Unity messages the type defines. Printed every 5 s.
+        internal static readonly bool Fields = types.Contains("fields");
+        sealed class FieldStat { public int writes; public string last; public Type type; public string owner; }
+        static readonly Dictionary<string, FieldStat> fieldStats = new Dictionary<string, FieldStat>();
+        static ulong lastFieldFlush;
+        static readonly string[] messageNames = { "Awake", "OnEnable", "Start", "Update", "FixedUpdate", "LateUpdate", "OnValidate", "OnDidApplyAnimationProperties", "OnDisable" };
+        internal static void FieldWrite(MonoBehaviour b, string key, double value)
+        {
+            string id = b.GetType().Name + "." + key;
+            if (!fieldStats.TryGetValue(id, out var st)) fieldStats[id] = st = new FieldStat { type = b.GetType(), owner = PathOf(b) };
+            st.writes++; st.last = value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            ulong now = Godot.Time.GetTicksMsec();
+            if (lastFieldFlush == 0) lastFieldFlush = now;
+            if (now - lastFieldFlush < 5000) return;
+            double secs = (now - lastFieldFlush) / 1000.0;
+            lastFieldFlush = now;
+            foreach (var kv in fieldStats)
+            {
+                var t = kv.Value.type;
+                var defined = new List<string>();
+                foreach (var m in messageNames)
+                    for (var x = t; x != null && x != typeof(MonoBehaviour); x = x.BaseType)
+                        if (x.GetMethod(m, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null) != null) { defined.Add(m); break; }
+                Log($"fields {kv.Key}: {kv.Value.writes / secs:0.#} writes/s, last value {kv.Value.last}, at {kv.Value.owner}, messages defined: {string.Join(",", defined)}");
+                kv.Value.writes = 0;
+            }
+        }
         internal static void TextSet(Component c, string value, string target)
         {
             Log($"text set at {PathOf(c)} [{target}] = \"{(value ?? "null").Replace("\n", "\\n")[..Math.Min(60, (value ?? "null").Replace("\n", "\\n").Length)]}\"");

@@ -48,6 +48,28 @@ Tests: `--test --test-case="*WorkerThreadPool*"`. Run the thread sanitizer with
   and 4 threads. In an optimized build of the same two algorithms: 10 ns / 254 ns (1 / 4 threads) before,
   2 ns / 4 ns after. Adding and removing objects still takes the lock.
 
+### 32 thread PC (AMD 7950X3D, 16 cores in two chiplets, 32 threads)
+
+`tools/godot-noa/bench/threads/run.py`, microseconds per frame (or per round), best of 3. "975 only" is the
+automatic group width and gradual wake-up, "with #1016" is the same plus the lock-free object lookup.
+
+| Scenario | 975 only, 8 / 16 / 32 threads | with #1016, 8 / 16 / 32 threads |
+|---|---|---|
+| `pool_group_light` (100000 script elements) | 9300 / 43142 / 43480 | 4870 / 7845 / 8007 |
+| `pool_group_big` (100000 elements, 100 steps each) | 27707 / 19636 / 21575 | 26928 / 14867 / 15218 |
+| `anim_threaded` (200 characters) | 297 / 1661 / 1752 | 319 / 262 / 286 |
+| `pool_tasks` (2000 tasks per round) | 3600 / 4236 / 5314 | 3060 / 3902 / 3953 |
+| `pool_group_small` | unchanged | unchanged |
+
+Moving the group fields onto separate cache lines (a variant tried on top of #1016) changed nothing within noise
+and was dropped.
+
+What is left: `pool_group_light` is 1.6x and `pool_tasks` 1.27x slower at 16 threads than at 8. Part of it is the
+crossing between the two chiplets: on one chiplet with 16 threads `pool_group_light` takes 5572, `pool_group_big`
+25232 and `pool_tasks` 3832. A fixed cap of 8 tasks per group (`threading/worker_pool/max_group_tasks`) only trades:
+`pool_group_light` 5999 but `pool_group_big` 27071, so the big groups lose what they gain from 16 threads. No cap is
+set by default.
+
 See the pull requests for the step by step changes and the measured tables.
 
 ## Group width and gradual wake-up (32 logical cores)

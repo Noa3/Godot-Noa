@@ -78,6 +78,14 @@ private:
 		int64_t end_transform = 0;
 	};
 	LocalVector<PendingLink> pending_links;
+	// Skinned meshes whose bones are objects of the file: the skeleton follows them (SkinBoneDriver of the unity_api module).
+	struct PendingSkin {
+		Skeleton3D *skeleton = nullptr;
+		Array bones; // Transform references of m_Bones, in the order of the renderer.
+		Ref<Skin> skin; // Bind poses of the mesh in the same order, when the model has them.
+	};
+	LocalVector<PendingSkin> pending_skins;
+	void _resolve_pending_skins();
 	struct PendingJoint {
 		Node3D *joint = nullptr;
 		int64_t connected_body = 0; // Rigidbody component file id.

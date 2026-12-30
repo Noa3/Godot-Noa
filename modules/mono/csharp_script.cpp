@@ -157,9 +157,18 @@ void CSharpLanguage::finalize() {
 			script_binding.inited = false;
 		}
 
+		// `owner` is only set once the managed wrapper was created. When that failed (for example the managed
+		// GodotSharp assembly does not match the engine binary, so it lacks a wrapper class), the entry has no owner
+		// and the object may still be alive at this point, like an engine singleton. The map key is the object that
+		// holds the binding: `_instance_binding_free_callback` erases the entry when that object is destroyed, and
+		// nothing destroys objects while this loop runs, so the key is a live object here.
+		if (!script_binding.owner) {
+			WARN_PRINT(vformat("C# wrapper for '%s' was never created, the GodotSharp assemblies probably do not match this engine build.", E.key->get_class()));
+		}
+
 		// Make sure we clear all the instance binding callbacks so they don't get called
 		// after finalizing the C# language.
-		script_binding.owner->free_instance_binding(this);
+		E.key->free_instance_binding(this);
 	}
 
 	if (gdmono) {

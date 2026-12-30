@@ -53,6 +53,36 @@ inline SafeNumeric<uint32_t> explicit_async_instances;
 // Number of loading screens (ShaderWarmup) that wait for shaders. While there is one, shaders compile with full priority.
 inline SafeNumeric<uint32_t> urgent_requests;
 
+// Safety net: how long an instance may wait for its shaders (rendered time, see advance_render_clock()) before it waits for them like mode Wait.
+// The project setting rendering/shader_compiler/async_compile/timeout_seconds, 0 = off.
+inline SafeNumeric<uint32_t> timeout_msec(10000);
+// Print the pending instances to the console every few seconds (project setting rendering/shader_compiler/async_compile/log_pending).
+inline SafeFlag log_pending{ false };
+// Debug: surfaces in Hide and Placeholder mode never see their shader as ready, to test the safety net
+// (project setting rendering/shader_compiler/async_compile/debug_stall_compile).
+inline SafeFlag debug_stall_compile{ false };
+// OS::get_ticks_msec() of the last frame in which the renderer looked at the waiting instances. Shaders only advance in frames
+// that are drawn, so a value that stops growing means that nothing is being drawn.
+inline SafeNumeric<uint64_t> last_update_msec;
+
+// The safety net does not count the time in which nothing is drawn (window minimized, covered, no frame callbacks), because
+// the shaders only advance in drawn frames. It counts "rendered time": the time between two renderer updates, but at most
+// WATCHDOG_MAX_STEP_MSEC per update, so a long gap (or a single very long frame) adds only a little.
+constexpr uint64_t WATCHDOG_MAX_STEP_MSEC = 500;
+
+// The rendered clock after an update at p_now_tick_msec. p_last_tick_msec is 0 before the first update.
+inline uint64_t advance_render_clock(uint64_t p_clock_msec, uint64_t p_last_tick_msec, uint64_t p_now_tick_msec) {
+	if (p_last_tick_msec == 0 || p_now_tick_msec <= p_last_tick_msec) {
+		return p_clock_msec;
+	}
+	return p_clock_msec + MIN(p_now_tick_msec - p_last_tick_msec, WATCHDOG_MAX_STEP_MSEC);
+}
+
+// Whether something that started waiting at p_since_msec (rendered clock) has waited for p_timeout_msec (0 disables the check).
+inline bool timeout_expired(uint64_t p_since_msec, uint64_t p_now_msec, uint32_t p_timeout_msec) {
+	return p_timeout_msec > 0 && p_now_msec >= p_since_msec && p_now_msec - p_since_msec >= p_timeout_msec;
+}
+
 // The mode an instance really uses: Wait while the master switch is off, else its own mode or the project-wide one.
 inline RSE::ShaderCompileMode resolve_mode(RSE::ShaderCompileMode p_instance_mode) {
 	if (!enabled.is_set()) {

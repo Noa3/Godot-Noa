@@ -131,6 +131,37 @@ TEST_CASE("[SceneTree][UnityUGUI] A Canvas becomes a CanvasLayer with anchored C
 	UnityProject::test_paths.clear();
 }
 
+TEST_CASE("[SceneTree][UnityUGUI] 3D objects below a Screen Space - Camera or World Space canvas move into the canvas space") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	for (int mode = 1; mode <= 2; mode++) {
+		TestUnity2D::write_text("user://unity_ui_test/Portrait.unity",
+				String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+						TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+						rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 41}") +
+						vformat("--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: %d\n  m_PlaneDistance: 100\n  m_Camera: {fileID: 777}\n", mode) +
+						TestUnity2D::go_doc(40, "Model", "  - component: {fileID: 41}\n  - component: {fileID: 42}\n  - component: {fileID: 43}\n") +
+						"--- !u!4 &41\nTransform:\n  m_GameObject: {fileID: 40}\n  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}\n  m_LocalPosition: {x: 100, y: 0, z: 0}\n  m_LocalScale: {x: 1, y: 1, z: 1}\n  m_Father: {fileID: 11}\n  m_Children: []\n"
+						"--- !u!33 &42\nMeshFilter:\n  m_GameObject: {fileID: 40}\n  m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}\n"
+						"--- !u!23 &43\nMeshRenderer:\n  m_GameObject: {fileID: 40}\n  m_Enabled: 1\n  m_Materials: []\n");
+		Vector<String> warnings;
+		Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/Portrait.unity", warnings);
+		REQUIRE(root != nullptr);
+		CanvasLayer *layer = Object::cast_to<CanvasLayer>(root->get_node_or_null(NodePath("Canvas")));
+		REQUIRE(layer != nullptr);
+		Node3D *holder = Object::cast_to<Node3D>(layer->get_node_or_null(NodePath("CanvasSpace")));
+		REQUIRE(holder != nullptr);
+		Dictionary info = holder->get_meta("unity_canvas_space");
+		CHECK(int(info["mode"]) == mode);
+		CHECK(double(info["plane_distance"]) == doctest::Approx(100.0));
+		CHECK(int64_t(info["camera"]) == 777);
+		Node3D *model = Object::cast_to<Node3D>(holder->get_node_or_null(NodePath("Model")));
+		REQUIRE(model != nullptr);
+		CHECK(model->get_position().x == doctest::Approx(100.0));
+		memdelete(root);
+	}
+}
+
 TEST_CASE("[SceneTree][UnityUGUI] Layout groups, fitters, layout elements and the canvas scaler keep their settings") {
 	UnityImportReport::reset_for_tests();
 	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");

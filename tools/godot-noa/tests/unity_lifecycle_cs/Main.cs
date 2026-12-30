@@ -6,7 +6,7 @@ public partial class Main : Node3D
 {
     int frame;
     int scenario;
-    string[] names = { "reparent", "cycle", "destroy-self", "destroy-sibling", "exception", "persist", "clone", "onenable-reparent", "destroy-parent", "stub-like", "light2d", "audio-destroyed" };
+    string[] names = { "reparent", "cycle", "destroy-self", "destroy-sibling", "exception", "persist", "clone", "onenable-reparent", "destroy-parent", "stub-like", "light2d", "audio-destroyed", "canvas-space", "animated-fields" };
 
     void Check(string what, bool ok) { GD.Print((ok ? "PASS " : "FAIL ") + what); }
 
@@ -24,8 +24,57 @@ public partial class Main : Node3D
 
     public override void _Ready()
     {
+        // LIFECYCLE_MISSING_WRAPPER=<native class>[,<native class>]: the managed side does not know these classes, like a GodotSharp that does
+        // not match the engine binary. "InputManager": the wrapper of the engine singleton cannot be created, and its binding has no owner
+        // when C# is finalized. "Timer": a native Timer node whose wrapper cannot be created is freed long before shutdown (its entry must go).
+        var missing = System.Environment.GetEnvironmentVariable("LIFECYCLE_MISSING_WRAPPER");
+        if (!string.IsNullOrEmpty(missing))
+        {
+            var ctors = typeof(GodotObject).Assembly.GetType("Godot.Constructors");
+            var map = (System.Collections.Generic.Dictionary<string, Func<IntPtr, GodotObject>>)ctors.GetField("BuiltInMethodConstructors",
+                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public).GetValue(null);
+            foreach (var cls in missing.Split(','))
+                GD.Print("missing wrapper: removed " + cls + " from the constructor table: " + map.Remove(cls));
+            if (missing.Contains("InputManager"))
+            {
+                try { Engine.GetSingleton("InputManager"); } catch (Exception e) { GD.Print("missing wrapper: " + e.GetType().Name + ": " + e.Message); }
+            }
+            if (missing.Contains("Timer"))
+            {
+                var holder = new Node { Name = "FreedEarly" };
+                var timer = new Godot.Timer { Name = "T" };
+                holder.AddChild(timer); timer.Owner = holder;
+                var packed = new PackedScene();
+                packed.Pack(holder);
+                holder.Free();
+                var inst = packed.Instantiate();
+                AddChild(inst);
+                try { GD.Print("missing wrapper: Timer wrapper " + (inst.GetNodeOrNull("T") == null ? "not created" : "created")); }
+                catch (Exception e) { GD.Print("missing wrapper: " + e.GetType().Name + ": " + e.Message); }
+                inst.QueueFree();
+            }
+        }
         UnityEngine.UnityRuntime.EnsureStarted(GetTree());
         UnityEngine.UnityScripts.Hook(GetTree());
+    }
+
+    // LIFECYCLE_QUIT: tree (default) = SceneTree.Quit, app = UnityEngine.Application.Quit, close = the window's close request
+    // (the notification and the signal Window sends for the window manager's close button; quits through auto_accept_quit).
+    bool finished;
+    void Finish()
+    {
+        if (finished) return;
+        finished = true;
+        GD.Print("DONE");
+        switch (System.Environment.GetEnvironmentVariable("LIFECYCLE_QUIT"))
+        {
+            case "app": UnityEngine.Application.Quit(); break;
+            case "close":
+                GetTree().Root.PropagateNotification((int)NotificationWMCloseRequest);
+                GetTree().Root.EmitSignal(Window.SignalName.CloseRequested);
+                break;
+            default: GetTree().Quit(); break;
+        }
     }
 
     Node3D arena;
@@ -455,8 +504,7 @@ public partial class Main : Node3D
             && Math.Abs((float)((ShaderMaterial)maskedSprite.Material).GetShaderParameter("cutoff") - 0.4f) < 0.001f);
         UnityEngine.Application.Quit();
         Check("quit: OnApplicationQuit, OnDisable, OnDestroy run once, in that order, with the objects alive", Log.quitOrder == "quit,alive,disable,destroy");
-        GD.Print("DONE");
-        GetTree().Quit();
+        Finish();
     }
 
     void Begin()
@@ -491,6 +539,31 @@ public partial class Main : Node3D
             case "destroy-parent": { var p = Spawn(arena, "Parent"); Spawn(p, "Kid", "DestroyParentFromChild"); Spawn(p, "Kid2", "DestroyParentFromChild"); break; }
             case "stub-like": Spawn(arena, "S", "StubLike"); break;
             case "light2d": { var l = Spawn(arena, "Lamp", "LightFlicker"); l.AddChild(new PointLight2D { Name = "Light" }); break; }
+            case "animated-fields":
+            {
+                var n = Spawn(arena, "Animated", "AnimatedFieldUser");
+                n.SetMeta("unity_animated_fields", new string[] { "currentDirection", "currentFrame", "tint.g", "tint.a" });
+                n.SetMeta("unity_field_tint_g", 0.25);
+                n.SetMeta("unity_field_tint_a", 0.5);
+                n.SetMeta("unity_field_currentDirection", 2.0);
+                n.SetMeta("unity_field_currentFrame", 3.4);
+                break;
+            }
+            case "canvas-space":
+            {
+                // A Screen Space - Camera canvas of scale 0 with its own orthographic camera below it (Unity size 5 = Godot size 10, 200 units behind the
+                // canvas) and content 1500 units in front, scaler reference 1980x720, match 0.5.
+                var layer = new CanvasLayer { Name = "PortraitCanvas" };
+                layer.SetMeta("unity_go", true);
+                layer.SetMeta("unity_canvas_scaler", new Godot.Collections.Dictionary { { "mode", 1 }, { "reference_resolution", new Vector2(1980, 720) }, { "match", 0.5 }, { "scale_factor", 1.0 }, { "screen_match_mode", 0 } });
+                arena.AddChild(layer);
+                var holder = new Node3D { Name = "CanvasSpace", Scale = new Vector3(1e-6f, 1e-6f, 1e-6f) };
+                holder.SetMeta("unity_canvas_space", new Godot.Collections.Dictionary { { "mode", 1 }, { "plane_distance", 100.0 }, { "camera", 0L }, { "rotation", Quaternion.Identity } });
+                layer.AddChild(holder);
+                holder.AddChild(new Camera3D { Name = "PortraitCamera", Projection = Camera3D.ProjectionType.Orthogonal, Size = 10, Near = 1, Far = 30, Position = new Vector3(0, 0, 200) });
+                holder.AddChild(new Node3D { Name = "Portrait", Position = new Vector3(0, 0, -1500) });
+                break;
+            }
             case "audio-destroyed": { var a = Spawn(arena, "Sound", "AudioUser"); a.AddChild(new AudioStreamPlayer3D { Name = "Player" }); break; }
         }
     }
@@ -509,6 +582,21 @@ public partial class Main : Node3D
             case "onenable-reparent": Check("onenable-reparent: the object moved to the scene root and OnEnable ran", Log.enabledCount == 1 && GetTree().CurrentScene.GetNodeOrNull("Hopper") != null); break;
             case "destroy-parent": Check("destroy-parent: parent is gone and nothing crashed", arena.GetNodeOrNull("Parent") == null); break;
             case "light2d": { var pl = arena.GetNode("Lamp/Light") as PointLight2D; Check("light2d: GetComponent<Light2D> finds the 2D light and drives it", Log.last == "light ok" && pl != null && Mathf.IsEqualApprox(pl.Energy, 0.5f)); break; }
+            case "animated-fields": Check("animated-fields: clip values reach the script's fields (private float, rounded int, a part of a Color) before LateUpdate and OnDidApplyAnimationProperties ran", Log.last == "animated 2 3 0.3 0.5 applied"); break; // 0.25 prints as 0.3 (round to even is not used by "0.#")
+            case "canvas-space":
+            {
+                var win = GetWindow();
+                float h = win.Size.Y / win.ContentScaleFactor, w = win.Size.X / win.ContentScaleFactor;
+                float f = (float)Math.Pow(2.0, Mathf.Lerp(Math.Log(w / 1980.0, 2.0), Math.Log(h / 720.0, 2.0), 0.5));
+                float expected = f * 2f * 5f / h;
+                var hold = arena.GetNode<Node3D>("PortraitCanvas/CanvasSpace");
+                var cam = hold.GetNode<Camera3D>("PortraitCamera");
+                var por = hold.GetNode<Node3D>("Portrait");
+                float distance = (cam.GlobalPosition - por.GlobalPosition).Length();
+                bool inView = !cam.IsPositionBehind(por.GlobalPosition) && distance > cam.Near && distance < cam.Far;
+                Check($"canvas-space: the canvas scale comes from camera size, screen height and scaler factor ({hold.Scale.X:0.#####} vs {expected:0.#####}) and the portrait is {distance:0.#} in front of the camera, inside near/far", Mathf.Abs(hold.Scale.X - expected) < expected * 0.01f && inView && Mathf.Abs(cam.Size - 10f) < 1e-4f);
+                break;
+            }
             case "stub-like": Check("stub-like: a null reference is caught and Start still ran", Log.last == "null reference caught" && Log.afterSurvivor == 1); break;
         }
     }

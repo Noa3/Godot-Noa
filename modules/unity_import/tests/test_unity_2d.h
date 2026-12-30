@@ -666,4 +666,29 @@ TEST_CASE("[SceneTree][Unity2D] A prefab instance that overrides the layer chang
 	UnityProject::test_paths.clear();
 }
 
+TEST_CASE("[SceneTree][Unity2D] A sprite that is visible only inside a Sprite Mask is hidden") {
+	prepare_sprite_sheet();
+	write_text("user://unity2d_test/Mask.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Overlay", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_MaskInteraction: 1\n" +
+					go_doc(20, "Outside", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					transform_doc(21, 20, "{x: 1, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &22\nSpriteRenderer:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_MaskInteraction: 2\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Mask.unity", warnings);
+	REQUIRE(root != nullptr);
+	Sprite2D *inside = Object::cast_to<Sprite2D>(root->find_child("Sprite", true, false));
+	REQUIRE(inside != nullptr);
+	CHECK_FALSE(inside->is_visible());
+	Node *outside_go = root->find_child("Outside", true, false);
+	REQUIRE(outside_go != nullptr);
+	Sprite2D *outside = Object::cast_to<Sprite2D>(outside_go->find_child("Sprite", true, false));
+	REQUIRE(outside != nullptr);
+	CHECK(outside->is_visible());
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+}
+
 } // namespace TestUnity2D

@@ -695,6 +695,14 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 		c->set_meta("unity_ui", ui);
 	}
 	c->set_visible(p_src->is_visible() && p_src->get_process_mode() != Node::PROCESS_MODE_DISABLED);
+	if (p_depth > 0) {
+		// A Canvas on a child object (override sorting) that is switched off hides everything below it.
+		const UnityYAML::Document *child_canvas = _find(docs, UnityUGUIConverter::CANVAS);
+		if (child_canvas && UnityYAML::to_int(child_canvas->data.get("m_Enabled", 1), 1) == 0) {
+			c->set_visible(false);
+			UnityImportReport::count("component:Canvas disabled in Unity (kept hidden, Canvas.enabled shows it)");
+		}
+	}
 	c->set_process_mode(p_src->get_process_mode());
 	for (const char *key : { "unity_components", "unity_tag", "unity_layer", "unity_builtin_components", "_unity_2d" }) {
 		if (p_src->has_meta(key)) {
@@ -934,7 +942,10 @@ Node *UnityUGUIConverter::convert(Node *p_root, UnityPhysicsConverter::Host *p_h
 				}
 			}
 			layer->set_process_mode(ui->get_process_mode());
-			layer->set_visible(ui->is_visible());
+			layer->set_visible(ui->is_visible() && UnityYAML::to_int(canvas->data.get("m_Enabled", 1), 1) != 0);
+			if (UnityYAML::to_int(canvas->data.get("m_Enabled", 1), 1) == 0) {
+				UnityImportReport::count("component:Canvas disabled in Unity (kept hidden, Canvas.enabled shows it)");
+			}
 			if (const UnityYAML::Document *scaler = _find(docs, CANVAS_SCALER)) {
 				Dictionary s;
 				s["mode"] = UnityYAML::to_int(scaler->data.get("m_UiScaleMode", 0));

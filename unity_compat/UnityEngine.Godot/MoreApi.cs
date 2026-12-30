@@ -38,6 +38,7 @@ namespace UnityEngine
                 if (typeof(T) == typeof(GameObject) || typeof(T) == typeof(Object)) { result.Add((T)(object)go); continue; }
                 foreach (var c in go.GetComponents<T>()) result.Add(c);
             }
+            if (UnityTrace.Any) UnityTrace.Find(typeof(T), "FindObjectsOfType", result.Cast<Object>(), includeInactive);
             return result.ToArray();
         }
         public static Object[] FindObjectsOfType(Type type, bool includeInactive = false)
@@ -49,6 +50,7 @@ namespace UnityEngine
                 var c = go.GetComponentOfType(type) as Object;
                 if (c != null) result.Add(c);
             }
+            if (UnityTrace.Any) UnityTrace.Find(type, "FindObjectsOfType", result, includeInactive);
             return result.ToArray();
         }
         public static T FindObjectOfType<T>(bool includeInactive = false) where T : Object => FindObjectsOfType<T>(includeInactive).FirstOrDefault();

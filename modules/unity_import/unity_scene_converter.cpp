@@ -2587,6 +2587,16 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 		String type;
 		int64_t comp_id = 0;
 		if (!_find_object(go_id, target, type, comp_id) || !target) {
+			String prefab_name = "?";
+			String reason = "its object was not found in the instance";
+			const int64_t inst_id = _ref_id(placeholder->data.get("m_PrefabInstance", Variant()));
+			if (const UnityYAML::Document *inst_doc = inst_id != 0 ? _doc(inst_id) : nullptr) {
+				prefab_name = UnityProject::get_path(_ref_guid(inst_doc->data.get("m_SourcePrefab", Variant()))).get_file();
+				if (!instance_roots.has(inst_id)) {
+					reason = "the prefab instance was not created";
+				}
+			}
+			UnityImportReport::count("warning:added component not built (" + reason + "): " + (d.type_name.is_empty() ? "class " + itos(d.class_id) : d.type_name) + " on an instance of " + prefab_name + " in " + path.get_file());
 			UnityImportReport::count("prefab instance:added component on an object that was not converted");
 			continue;
 		}

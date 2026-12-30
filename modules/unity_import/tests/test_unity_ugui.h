@@ -107,7 +107,18 @@ TEST_CASE("[SceneTree][UnityUGUI] A Canvas becomes a CanvasLayer with anchored C
 	// The scripts on the same object stay scripts; the Image and Button components are not listed as scripts.
 	Array scripts = play->get_meta("unity_components");
 	CHECK(scripts.size() == 2);
+	CHECK(layer->is_visible());
 	memdelete(root);
+
+	// A Canvas component that is switched off keeps its layer hidden (Canvas.enabled shows it).
+	const String off_text = FileAccess::get_file_as_string("user://unity_ui_test/Menu.unity").replace("m_RenderMode: 0\n  m_SortingOrder: 3\n", "m_Enabled: 0\n  m_RenderMode: 0\n  m_SortingOrder: 3\n");
+	TestUnity2D::write_text("user://unity_ui_test/MenuOff.unity", off_text);
+	Node *off_root = UnitySceneConverter::convert_file("user://unity_ui_test/MenuOff.unity", warnings);
+	REQUIRE(off_root != nullptr);
+	CanvasLayer *off_layer = Object::cast_to<CanvasLayer>(off_root->get_node_or_null(NodePath("Canvas")));
+	REQUIRE(off_layer != nullptr);
+	CHECK_FALSE(off_layer->is_visible());
+	memdelete(off_root);
 	UnityProject::test_paths.clear();
 }
 

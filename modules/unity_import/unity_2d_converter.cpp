@@ -360,6 +360,20 @@ void _apply_unlit(CanvasItem *p_item, const Dictionary &p_renderer) {
 	}
 }
 
+// A sprite that is only visible inside a Sprite Mask (m_MaskInteraction 1) is not drawn: Sprite Masks are not converted, so there is
+// nothing that could show it. Sprites drawn outside masks (2) are drawn everywhere.
+void _apply_mask_interaction(CanvasItem *p_item, const Dictionary &p_data) {
+	const int interaction = (int)UnityYAML::to_int(p_data.get("m_MaskInteraction", 0), 0);
+	if (interaction == 1) {
+		p_item->set_visible(false);
+		p_item->set_meta("unity_mask_interaction", interaction);
+		UnityImportReport::count("component:SpriteRenderer visible only inside a Sprite Mask (hidden, masks are not converted)");
+	} else if (interaction == 2) {
+		p_item->set_meta("unity_mask_interaction", interaction);
+		UnityImportReport::count("component:SpriteRenderer visible outside Sprite Masks (drawn everywhere, masks are not converted)");
+	}
+}
+
 // Draw mode Sliced (1) and Tiled (2): a NinePatchRect of the size set on the SpriteRenderer.
 CanvasItem *_make_nine_patch(Ctx &p_ctx, const UnityYAML::Document &p_doc, const Unity2DConverter::SpriteInfo &p_info, int p_draw_mode) {
 	NinePatchRect *np = memnew(NinePatchRect);
@@ -390,6 +404,7 @@ CanvasItem *_make_nine_patch(Ctx &p_ctx, const UnityYAML::Document &p_doc, const
 	if (UnityYAML::to_int(p_doc.data.get("m_Enabled", 1), 1) == 0) {
 		np->set_visible(false);
 	}
+	_apply_mask_interaction(np, p_doc.data);
 	_apply_sorting(p_ctx, np, p_doc.data);
 	_apply_unlit(np, p_doc.data);
 	return np;
@@ -419,6 +434,7 @@ CanvasItem *_make_sprite(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
 	if (UnityYAML::to_int(p_doc.data.get("m_Enabled", 1), 1) == 0) {
 		sp->set_visible(false);
 	}
+	_apply_mask_interaction(sp, p_doc.data);
 	_apply_sorting(p_ctx, sp, p_doc.data);
 	_apply_unlit(sp, p_doc.data);
 	return sp;

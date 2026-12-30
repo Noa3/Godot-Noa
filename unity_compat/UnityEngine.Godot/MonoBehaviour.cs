@@ -58,6 +58,7 @@ namespace UnityEngine
         void Call(MethodInfo m)
         {
             if (m == null) return;
+            UnityTrace.Lifecycle(this, m.Name);
             try
             {
                 var result = m.Invoke(this, null);

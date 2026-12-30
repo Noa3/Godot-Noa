@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace UnityEngine
@@ -22,7 +23,11 @@ namespace UnityEngine
             sb.AppendLine($"[unity probe t={Time.realtimeSinceStartup:0.0}s]");
             if (setting.Contains("ui")) Ui(tree.CurrentScene, sb);
             if (setting.Contains("big")) { BigControls(tree, sb); BigCanvasItems(tree, sb); }
-            foreach (var part in setting.Split(',')) if (part.StartsWith("find=")) Find(tree.CurrentScene, part.Substring(5), sb);
+            foreach (var part in setting.Split(','))
+            {
+                if (part.StartsWith("find=")) Find(tree.Root, part.Substring(5), sb);
+                else if (part.StartsWith("static=")) StaticValue(part.Substring(7), sb);
+            }
             if (setting.Contains("tags")) Tags(tree.CurrentScene, sb);
             if (setting.Contains("cameras")) Cameras(tree.CurrentScene, sb);
             Godot.GD.Print(sb.ToString());
@@ -55,7 +60,8 @@ namespace UnityEngine
                 Godot.Node r = null;
                 foreach (var c in n.GetChildren()) if (c is Godot.Control) { r = c; break; }
                 string inline = r != null && r.HasMeta("_uitk_inline") ? (string)r.GetMeta("_uitk_inline") : "(none)";
-                sb.AppendLine($"ui {n.GetPath()}: document visible={doc.Visible} inTree={doc.IsVisibleInTree()}, root={(r == null ? "NOT BUILT" : $"visible={((Godot.Control)r).Visible} children={r.GetChildCount()}")}, root inline='{inline}', {Chain(n)}");
+                var vta = n.Get("visual_tree_asset").AsGodotObject();
+                sb.AppendLine($"ui {n.GetPath()}: uxml={(vta == null ? "NONE" : (vta as Godot.Resource)?.ResourcePath)}, document visible={doc.Visible} inTree={doc.IsVisibleInTree()}, root={(r == null ? "NOT BUILT" : $"visible={((Godot.Control)r).Visible} children={r.GetChildCount()}")}, root inline='{inline}', {Chain(n)}");
             }
         }
 
@@ -63,15 +69,17 @@ namespace UnityEngine
         static void BigControls(Godot.SceneTree tree, StringBuilder sb)
         {
             var screen = tree.Root.GetVisibleRect().Size;
-            int shown = 0;
-            foreach (var n in All(tree.CurrentScene))
+            var foundC = new List<(float area, string line)>();
+            foreach (var n in All(tree.Root))
             {
                 if (!(n is Godot.Control c) || !c.IsVisibleInTree() || n.GetClass() == "UIDocument") continue;
                 if (c.Size.X < screen.X * 0.4f || c.Size.Y < screen.Y * 0.25f) continue;
                 string color = c is Godot.ColorRect cr ? cr.Color.ToHtml() : c is Godot.TextureRect ? "texture" : c is Godot.Panel ? "panel" : "";
-                sb.AppendLine($"big {n.GetPath()} ({n.GetClass()}) size={c.Size} modulate.a={c.Modulate.A:0.##} {color} id={(n.HasMeta("unity_ui") ? "uGUI" : "")}");
-                if (++shown >= 40) { sb.AppendLine("big: more than 40, list cut"); break; }
+                foundC.Add((c.Size.X * c.Size.Y, $"big {n.GetPath()} ({n.GetClass()}) size={c.Size} modulate.a={c.Modulate.A:0.##} {color} {(n.HasMeta("unity_ui") ? "uGUI" : "")}"));
             }
+            foundC.Sort((a, b) => b.area.CompareTo(a.area));
+            foreach (var f in foundC.Take(40)) sb.AppendLine(f.line);
+            if (foundC.Count > 40) sb.AppendLine($"big: {foundC.Count - 40} smaller ones not listed");
         }
 
         // Visible canvas items that are no Control (sprites, polygons, tile layers...) and cover a large part of the screen.
@@ -79,8 +87,8 @@ namespace UnityEngine
         {
             var screen = tree.Root.GetVisibleRect().Size;
             var canvas = tree.Root.GetCanvasTransform();
-            int shown = 0;
-            foreach (var n in All(tree.CurrentScene))
+            var found = new List<(float area, string line)>();
+            foreach (var n in All(tree.Root))
             {
                 if (!(n is Godot.CanvasItem ci) || n is Godot.Control || !ci.IsVisibleInTree()) continue;
                 Godot.Rect2? rect = null;
@@ -90,9 +98,36 @@ namespace UnityEngine
                 if (rect == null) continue;
                 var on = canvas * rect.Value.Size; // Size in screen pixels.
                 if (Math.Abs(on.X) < screen.X * 0.4f || Math.Abs(on.Y) < screen.Y * 0.25f) continue;
-                sb.AppendLine($"bigitem {n.GetPath()} ({n.GetClass()}) rect={rect} modulate={ci.Modulate.ToHtml()} z={ci.ZIndex} sorting={ci.Get("sorting_layer")}/{ci.Get("order_in_layer")}");
-                if (++shown >= 40) { sb.AppendLine("bigitem: more than 40, list cut"); break; }
+                found.Add((Math.Abs(on.X * on.Y), $"bigitem {n.GetPath()} ({n.GetClass()}) rect={rect} modulate={ci.Modulate.ToHtml()} z={ci.ZIndex} sorting={ci.Get("sorting_layer")}/{ci.Get("order_in_layer")}"));
             }
+            found.Sort((a, b) => b.area.CompareTo(a.area));
+            foreach (var f in found.Take(40)) sb.AppendLine(f.line);
+            if (found.Count > 40) sb.AppendLine($"bigitem: {found.Count - 40} smaller ones not listed");
+        }
+
+        // static=Type.member: the value of a static field or property of a script type (a singleton's instance), with its node path.
+        static void StaticValue(string spec, StringBuilder sb)
+        {
+            int dot = spec.LastIndexOf('.');
+            if (dot <= 0) { sb.AppendLine($"static: '{spec}' is not Type.member"); return; }
+            string typeName = spec.Substring(0, dot), member = spec.Substring(dot + 1);
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                System.Type[] types;
+                try { types = asm.GetTypes(); } catch (System.Reflection.ReflectionTypeLoadException e) { types = Array.FindAll(e.Types, t => t != null); }
+                foreach (var t in types)
+                {
+                    if (t.Name != typeName) continue;
+                    const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.FlattenHierarchy;
+                    object v;
+                    try { v = t.GetField(member, flags)?.GetValue(null) ?? t.GetProperty(member, flags)?.GetValue(null); }
+                    catch (Exception e) { sb.AppendLine($"static {spec}: {e.GetType().Name}"); return; }
+                    if (v is Object o) sb.AppendLine($"static {spec} = {o.GetType().Name} at {UnityTrace.PathOf(o)} (null by Unity's ==: {o == null})");
+                    else sb.AppendLine($"static {spec} = {(v == null ? "null" : v.ToString())}");
+                    return;
+                }
+            }
+            sb.AppendLine($"static: no type named {typeName}");
         }
 
         static void Find(Godot.Node root, string part, StringBuilder sb)

@@ -302,6 +302,10 @@ static bool _rt_particles_source(RID p_particles, RTInstanceSource &r_source) {
 	if (particles_storage->particles_get_mode(p_particles) != RSE::PARTICLES_MODE_3D) {
 		return false;
 	}
+	if (!particles_storage->particles_mark_seen_by_raytracing(p_particles)) {
+		// The instance buffer holds the living slots packed this frame; the plain draw is back from the next frame.
+		return false;
+	}
 	r_source.count = particles_storage->particles_get_amount(p_particles, r_source.trail_steps);
 	r_source.base = p_particles;
 	r_source.gpu_buffer = particles_storage->particles_get_instance_buffer(p_particles);
@@ -484,6 +488,7 @@ void RenderRaytracing::initialize(RenderForwardClustered *p_owner) {
 #ifdef RT_VALIDATION_ENABLED
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/strict_validation"), false);
 #endif
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/log_custom_materials"), false);
 
 	// Initialize merged MultiMesh BLAS compute shader.
 	Vector<String> merge_modes;
@@ -1683,7 +1688,7 @@ RTPlanContext RenderRaytracing::_make_plan_context(const RenderDataRD *p_render_
 	ctx.versions.material_version = ctx.material_storage->material_get_rt_version();
 	ctx.versions.mesh_version = ctx.mesh_storage->mesh_get_rt_invalidation_version();
 	// A changed hit group slot rebuilds its material with an unchanged counter, so it invalidates plans like readiness does.
-	ctx.versions.ready_version = ctx.rt_shader->get_ready_version() + uint32_t(material_slot_version);
+	ctx.versions.ready_version = ctx.rt_shader->get_ready_version() + uint32_t(material_slot_version) + scene_filter.stamp();
 	ctx.versions.capture_mode_version = capture_mode_version;
 	ctx.view_stamps.frame = RSG::rasterizer->get_frame_number();
 	ctx.view_stamps.mode_version = capture_mode_version;
@@ -1695,6 +1700,10 @@ RTPlanContext RenderRaytracing::_make_plan_context(const RenderDataRD *p_render_
 		};
 		ctx.view_stamps.camera = _rt_hash_bytes(camera, sizeof(camera));
 		ctx.camera_visible_layers = scene_data->camera_visible_layers;
+	}
+	if (scene_filter.active) {
+		ctx.camera_visible_layers = scene_filter.visible_layers;
+		ctx.gi_only = scene_filter.gi_only;
 	}
 	ctx.rt_flags = p_rt_flags;
 	ctx.capture_mode = read_capture_mode();
@@ -2442,6 +2451,7 @@ static void _fill_surface_geometry_data(
 	geom.uv_byte_offset = RT_OFFSET_NONE;
 	geom.uv2_byte_offset = RT_OFFSET_NONE;
 	geom.color_byte_offset = RT_OFFSET_NONE;
+	geom.custom_layout = RT_CUSTOM_LAYOUT_NONE;
 
 	if (surface_format & RSE::ARRAY_FORMAT_COLOR) {
 		geom.color_byte_offset = attrib_offset;
@@ -2460,6 +2470,7 @@ static void _fill_surface_geometry_data(
 		if (surface_format & (1ULL << (RSE::ARRAY_CUSTOM0 + ci))) {
 			uint32_t fmt = (surface_format >> fmt_shift[ci]) & RSE::ARRAY_FORMAT_CUSTOM_MASK;
 			const uint32_t fmtsize[RSE::ARRAY_CUSTOM_MAX] = { 4, 4, 4, 8, 4, 8, 12, 16 };
+			geom.custom_layout = (geom.custom_layout & ~(0xFFu << (8 * ci))) | (rt_pack_custom_layout_entry(attrib_offset, fmt) << (8 * ci));
 			attrib_offset += fmtsize[fmt];
 		}
 	}
@@ -2572,6 +2583,22 @@ static float _def_real(const ShaderLanguage::ShaderNode::Uniform &u, int idx) {
 	return (int)u.default_value.size() > idx ? u.default_value[idx].real : 0.0f;
 }
 
+// Default of a vec3/vec4 uniform component. Like the rasterizer's UBO fill, the default of a source_color uniform is
+// converted from sRGB to linear (alpha is not), and a source_color uniform without default is opaque black.
+static float _def_color(const ShaderLanguage::ShaderNode::Uniform &u, int idx) {
+	if (u.hint != ShaderLanguage::ShaderNode::Uniform::HINT_SOURCE_COLOR) {
+		return _def_real(u, idx);
+	}
+	if (u.default_value.is_empty()) {
+		return idx == 3 ? 1.0f : 0.0f;
+	}
+	if (idx >= 3) {
+		return _def_real(u, idx);
+	}
+	const Color c = Color(_def_real(u, 0), _def_real(u, 1), _def_real(u, 2)).srgb_to_linear();
+	return idx == 0 ? c.r : (idx == 1 ? c.g : c.b);
+}
+
 static int32_t _def_sint(const ShaderLanguage::ShaderNode::Uniform &u, int idx) {
 	return (int)u.default_value.size() > idx ? u.default_value[idx].sint : 0;
 }
@@ -2637,9 +2664,9 @@ static void pack_uniform(const ShaderLanguage::ShaderNode::Uniform &u, const Var
 				fv[1] = c.g;
 				fv[2] = c.b;
 			} else {
-				fv[0] = _def_real(u, 0);
-				fv[1] = _def_real(u, 1);
-				fv[2] = _def_real(u, 2);
+				fv[0] = _def_color(u, 0);
+				fv[1] = _def_color(u, 1);
+				fv[2] = _def_color(u, 2);
 			}
 			memcpy(dst, fv, 12);
 		} break;
@@ -2662,7 +2689,7 @@ static void pack_uniform(const ShaderLanguage::ShaderNode::Uniform &u, const Var
 				fv[3] = (float)v.w;
 			} else {
 				for (int i = 0; i < 4; i++) {
-					fv[i] = _def_real(u, i);
+					fv[i] = _def_color(u, i);
 				}
 			}
 			memcpy(dst, fv, 16);
@@ -3138,6 +3165,7 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 	const bool is_builtin_standard = material_storage->material_is_builtin_standard_3d(p_material_rid);
 	mat_data->is_custom_shader = !is_builtin_standard || material_storage->material_requires_custom_rt_hit_group(p_material_rid);
 
+	mat_data->uses_model_matrix = false;
 	if (!mat_data->is_custom_shader) {
 		mat_data->rt_sbt_offset = 0;
 		// Switched away from a custom shader: uniform storage is dead.
@@ -3152,6 +3180,7 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 
 		const SceneShaderRaytracing::CustomShaderEntry *cse =
 				SceneShaderRaytracing::get_singleton()->get_custom_shader_entry(mat_data->rt_sbt_offset);
+		mat_data->uses_model_matrix = cse && cse->uses_model_matrix;
 		if (!is_builtin_standard && (!cse || cse->alpha_texture_buffer_offset == UINT32_MAX)) {
 			mat.flags |= RT_MAT_FLAG_NO_RAY_QUERY_ALPHA;
 		}
@@ -3167,7 +3196,7 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 				}
 
 				uint32_t offset = cse->uniform_offsets[u.order];
-				uint32_t size = ShaderLanguage::get_datatype_size(u.type);
+				uint32_t size = SceneShaderRaytracing::material_buffer_uniform_size(u);
 				if (offset + size > cse->uniform_total_size) {
 					continue;
 				}
@@ -3180,16 +3209,37 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 					memcpy(dst, &uidx, sizeof(uint32_t));
 				} else {
 					Variant val = material_storage->material_get_param(p_material_rid, kv.key);
-					pack_uniform(u, val, dst);
+					if (u.array_size > 0) {
+						// Uniform arrays (vec3 colors[12]) use the raster pipeline's std140 array packing; an unset array stays zero.
+						if (val.get_type() != Variant::NIL) {
+							RendererRD::MaterialStorage::fill_std140_variant_ubo_value(u.type, u.array_size, val, dst, u.hint != ShaderLanguage::ShaderNode::Uniform::HINT_COLOR_CONVERSION_DISABLED);
+						}
+					} else {
+						pack_uniform(u, val, dst);
+					}
 				}
 			}
 
+			const bool log_custom_materials = GLOBAL_GET_CACHED(bool, "rendering/pathtracing/debug/log_custom_materials");
+			if (log_custom_materials) {
+				print_line(vformat("RT material %d: custom shader slot %d, uniform buffer %d bytes, rebuilt in frame %d",
+						(int)p_material_rid.get_id(), (int)mat_data->rt_sbt_offset, (int)cse->uniform_total_size, (int)current_frame));
+				for (const KeyValue<StringName, ShaderLanguage::ShaderNode::Uniform> &kv : cse->uniforms) {
+					if (!SceneShaderRaytracing::is_material_buffer_uniform(kv.value, cse->uniform_offsets)) {
+						continue;
+					}
+					print_line(vformat("  uniform %s @%d = %s", String(kv.key), (int)cse->uniform_offsets[kv.value.order],
+							String(material_storage->material_get_param(p_material_rid, kv.key))));
+				}
+			}
 			RendererRD::TextureStorage *ts = RendererRD::TextureStorage::get_singleton();
 			for (int ti = 0; ti < cse->texture_uniforms.size(); ti++) {
 				const SceneShaderRaytracing::TextureUniformInfo &tui = cse->texture_uniforms[ti];
 				uint32_t bindless_idx = 0;
 
 				if (tui.is_global) {
+					// Remember that this material read the global, so that setting it later captures the material again.
+					material_storage->global_shader_uniform_rt_use(tui.name, p_material_rid);
 					RID tex_rid = material_storage->global_shader_uniform_get_texture(tui.name);
 					if (tex_rid.is_valid()) {
 						RID rd_tex = ts->texture_get_rd_texture(tex_rid, tui.use_color);
@@ -3206,6 +3256,17 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 							if (rd_tex.is_valid()) {
 								bindless_idx = bindless_block->add_texture(rd_tex);
 							}
+						}
+					}
+				}
+
+				if (bindless_idx == 0 && !tui.is_global) {
+					Variant skipped_var = material_storage->material_get_param(p_material_rid, tui.name);
+					if (skipped_var.get_type() == Variant::OBJECT || skipped_var.get_type() == Variant::RID) {
+						RID skipped_rid = skipped_var;
+						RID skipped_rd = skipped_rid.is_valid() ? ts->texture_get_rd_texture(skipped_rid, tui.use_color) : RID();
+						if (skipped_rd.is_valid() && !bindless_block->is_supported_texture(skipped_rd)) {
+							WARN_PRINT_ONCE(vformat("Ray tracing: uniform '%s' of a shader is a Texture2DArray, cube map or 3D texture, which ray tracing cannot sample yet; it reads as the default texture. Use one 2D texture per layer under `#if defined(RT)`.", String(tui.name)));
 						}
 					}
 				}
@@ -3235,6 +3296,10 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 					}
 				}
 
+				if (log_custom_materials) {
+					print_line(vformat("RT material %d: texture '%s' -> bindless %d (param type %d)", (int)p_material_rid.get_id(), String(tui.name),
+							(int)bindless_idx, (int)material_storage->material_get_param(p_material_rid, tui.name).get_type()));
+				}
 				RT_VALIDATE(rt_validation().check_texture_slot(tui.name, tui.buffer_offset, cse->uniform_total_size, bindless_idx,
 						bindless_block ? bindless_block->get_texture_count() : 0));
 				if (tui.buffer_offset + 4 <= cse->uniform_total_size) {
@@ -3279,7 +3344,7 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 						: "pool exhausted";
 				WARN_PRINT_ONCE(vformat(
 						"RT Material UBO falling back to dedicated buffer (%s): "
-						"sbt_offset=%u, uniform_total_size=%u, slot_size=%u.",
+						"sbt_offset=%d, uniform_total_size=%d, slot_size=%d.",
 						String(reason), mat_data->rt_sbt_offset,
 						cse->uniform_total_size, MAT_UBO_POOL_SLOT_SIZE));
 
@@ -3304,9 +3369,10 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 			rt_state.orm ? 1.0f : get_float("metallic", 0.0f), get_float("specular", 0.5f));
 	// Also weights unshaded albedo, so it is read with the emission feature disabled.
 	mat.emission_indirect = get_float("emission_indirect_energy", 1.0f);
+	mat.ao_light_affect = ao_enabled ? get_float("ao_light_affect", 0.0f) : 0.0f;
 
-	// Back lighting and subsurface scattering. The path tracer has no screen-space blur, so both feed one soft
-	// light leak past the terminator (see rt_material_backlight()). Transmittance is handled separately.
+	// Back lighting. Subsurface scattering is not folded in here: the path tracer has no screen-space blur and smooths
+	// the diffuse term instead (see evalCombinedBRDFSeparate()). Transmittance is handled separately.
 	auto get_color = [&](const StringName &p_param, const Color &p_default) -> Color {
 		const Variant v = material_storage->material_get_param(p_material_rid, p_param);
 		return v.get_type() == Variant::COLOR ? ((Color)v).srgb_to_linear() : p_default;
@@ -3328,7 +3394,73 @@ RTMaterialData *RenderRaytracing::process_material(RID p_material_rid, uint16_t 
 		mat.transmittance_depth = get_float("transmittance_depth", 0.1f);
 		mat.transmittance_boost = get_float("transmittance_boost", 0.0f);
 	}
-
+	if (rt_state.clearcoat) {
+		mat.clearcoat = get_float("clearcoat", 1.0f);
+		mat.clearcoat_roughness = get_float("clearcoat_roughness", 0.5f);
+	}
+	if (rt_state.rim) {
+		mat.rim = get_float("rim", 0.0f);
+		mat.rim_tint = get_float("rim_tint", 0.5f);
+	}
+	mat.alpha_scissor_threshold = -1.0f;
+	mat.alpha_hash_scale = 0.0f;
+	if (is_base_material) {
+		// The default hit group alpha-tests these materials itself: scissor uses its own threshold, hash keeps a
+		// pixel with probability alpha.
+		Variant scissor_var = material_storage->material_get_param(p_material_rid, "alpha_scissor_threshold");
+		if (scissor_var.get_type() == Variant::FLOAT) {
+			mat.alpha_scissor_threshold = scissor_var;
+		}
+		Variant hash_var = material_storage->material_get_param(p_material_rid, "alpha_hash_scale");
+		if (hash_var.get_type() == Variant::FLOAT) {
+			mat.alpha_hash_scale = MAX((float)hash_var, 0.01f);
+		}
+	}
+	mat.glass_ior = 0.0f;
+	if (rt_state.refraction) {
+		// The refraction value (-1..1) strength maps to an index of refraction between 1.0 (clear) and 1.6.
+		mat.glass_ior = 1.0f + 0.6f * CLAMP(Math::abs(get_float("refraction", 0.05f)) * 10.0f, 0.0f, 1.0f);
+	}
+	if (rt_state.anisotropy) {
+		mat.anisotropy = get_float("anisotropy_ratio", 0.0f);
+		set_texture(mat.anisotropy_flowmap_texture, get_texture_idx("texture_flowmap"), RT_TEXTURE_CHANNEL_RED);
+	}
+	if (rt_state.detail) {
+		// Detail albedo is a colour texture, the others are data.
+		RID detail_albedo_rd = get_material_texture("texture_detail_albedo", true);
+		set_texture(mat.detail_albedo_texture, detail_albedo_rd.is_valid() ? bindless_block->add_texture(detail_albedo_rd) : 0u, RT_TEXTURE_CHANNEL_RED);
+		set_texture(mat.detail_normal_texture, get_texture_idx("texture_detail_normal"), RT_TEXTURE_CHANNEL_RED);
+		set_texture(mat.detail_mask_texture, get_texture_idx("texture_detail_mask"), RT_TEXTURE_CHANNEL_RED);
+		mat.detail_blend_mode = rt_state.detail_blend_mode;
+		mat.flags |= RT_MAT_FLAG_DETAIL;
+		if (rt_state.detail_uv2) {
+			mat.flags |= RT_MAT_FLAG_DETAIL_UV2;
+		}
+		if (rt_state.detail_whiteout) {
+			mat.flags |= RT_MAT_FLAG_DETAIL_WHITEOUT;
+		}
+	}
+	if (rt_state.heightmap) {
+		set_texture(mat.heightmap_texture, get_texture_idx("texture_heightmap"), RT_TEXTURE_CHANNEL_RED);
+		mat.heightmap_scale = get_float("heightmap_scale", 5.0f);
+		Variant flip_var = material_storage->material_get_param(p_material_rid, "heightmap_flip");
+		const Vector2 flip = flip_var.get_type() == Variant::VECTOR2 ? Vector2(flip_var) : Vector2(1, 1);
+		mat.heightmap_flip.x = Math::make_half_float(flip.x);
+		mat.heightmap_flip.y = Math::make_half_float(flip.y);
+		auto get_int = [&](const StringName &p_param, int p_default) -> int {
+			const Variant v = material_storage->material_get_param(p_material_rid, p_param);
+			return v.get_type() == Variant::INT ? int(v) : p_default;
+		};
+		mat.heightmap_layers.min_layers = CLAMP(get_int("heightmap_min_layers", 8), 1, 64);
+		mat.heightmap_layers.max_layers = CLAMP(get_int("heightmap_max_layers", 32), 1, 64);
+		mat.flags |= RT_MAT_FLAG_HEIGHTMAP;
+		if (rt_state.heightmap_deep) {
+			mat.flags |= RT_MAT_FLAG_HEIGHTMAP_DEEP;
+		}
+		if (rt_state.heightmap_invert) {
+			mat.flags |= RT_MAT_FLAG_HEIGHTMAP_INVERT;
+		}
+	}
 
 	if (rt_state.subsurface) {
 		mat.subsurface_strength = get_float("subsurface_scattering_strength", 0.0f);
@@ -3480,9 +3612,23 @@ void RenderRaytracing::_prepare_tlas(RID &r_tlas, uint32_t &r_max_instances, con
 		RD::get_singleton()->set_resource_name(r_tlas, p_name);
 	}
 
+	// A transform with NaN or infinite values, or an instance without a BLAS, in a TLAS build can stall the GPU (seen as a
+	// hang with a graphics MMU fault on Xid 31). Such instances are left out; the geometry id travels in the instance, so the
+	// others keep theirs.
 	r_instances.resize(p_instances.blass.size());
+	uint32_t written = 0;
+	uint32_t dropped = 0;
 	for (uint32_t i = 0; i < p_instances.blass.size(); i++) {
-		RD::AccelerationStructureInstance &inst = r_instances[i];
+		const Transform3D &xform = p_instances.transforms[i];
+		bool finite = p_instances.blass[i].is_valid();
+		for (int c = 0; c < 3 && finite; c++) {
+			finite = Math::is_finite(xform.basis.rows[c].x) && Math::is_finite(xform.basis.rows[c].y) && Math::is_finite(xform.basis.rows[c].z) && Math::is_finite(xform.origin[c]);
+		}
+		if (!finite) {
+			dropped++;
+			continue;
+		}
+		RD::AccelerationStructureInstance &inst = r_instances[written++];
 		inst.id = p_instances.custom_indices[i];
 		inst.transform = p_instances.transforms[i];
 		inst.blas = p_instances.blass[i];
@@ -3490,6 +3636,10 @@ void RenderRaytracing::_prepare_tlas(RID &r_tlas, uint32_t &r_max_instances, con
 		inst.mask = p_instances.masks[i];
 		uint32_t sbt_off = p_instances.sbt_offsets[i];
 		inst.hit_sbt_range = RD::HitShaderBindingTableRange((1ULL << 32) | uint64_t(sbt_off));
+	}
+	r_instances.resize(written);
+	if (dropped > 0) {
+		WARN_PRINT_ONCE(vformat("Ray tracing: %d instance(s) with a non-finite transform or without a BLAS were left out of the %s.", (int)dropped, p_name));
 	}
 }
 
@@ -3714,7 +3864,9 @@ bool RenderRaytracing::_build_merged_mm_blas(
 		src_attr_buf = mesh_storage->mesh_surface_get_attribute_buffer(p_mesh_surface);
 		ERR_FAIL_COND_V(!src_attr_buf.is_valid(), false);
 	} else {
-		src_attr_buf = entry.merged_attr_buffer;
+		// Never read (attr_stride_words is 0), but binding the destination buffer here too would use one buffer as both
+		// read and write in the compute list, which RD's dependency tracking forbids.
+		src_attr_buf = mesh_storage->get_default_rd_storage_buffer();
 	}
 
 	MergeShader::Mode merge_mode = indexed ? MergeShader::MODE_INDEXED : MergeShader::MODE_NON_INDEXED;
@@ -4126,6 +4278,9 @@ static RTSurfaceGroupKey _rt_member_key(const RTPlanGroup &p_group, const RTPlan
 }
 
 static RSE::CullMode _rt_cull_mode(const SceneShaderForwardClustered::ShaderData *p_shader) {
+	if (p_shader && p_shader->rt_is_glass()) {
+		return RSE::CULL_MODE_DISABLED; // Light inside solid glass must hit its inner side to leave it.
+	}
 	return p_shader ? p_shader->rt_cull_mode() : RSE::CULL_MODE_BACK;
 }
 
@@ -4309,7 +4464,7 @@ private:
 
 	void _upload_merge_billboards();
 	void _resolve_merged_jobs(LocalVector<MergedJob> &r_jobs);
-	bool _resolve_instance_data(const RTInstanceSource &p_source, MMInstanceData &r_data);
+	bool _resolve_instance_data(const RTInstanceSource &p_source, bool p_needs_transform, MMInstanceData &r_data);
 	bool _add_merged_mm_surface(const PendingMMSurface &p_pending, const MergedJob &p_job, const MMInstanceData &p_instance_data, RD::ComputeListID p_compute_list);
 	void _add_expanded_mm_surface(const PendingMMSurface &p_pending, const MMInstanceData &p_instance_data);
 
@@ -4426,7 +4581,7 @@ void RTTlasBuilder::add_multimesh_surfaces() {
 	for (uint32_t i = 0; i < pending_mm_surfaces.size(); i++) {
 		const PendingMMSurface &pending = pending_mm_surfaces[i];
 		MMInstanceData instance_data;
-		if (!_resolve_instance_data(pending.source, instance_data)) {
+		if (!_resolve_instance_data(pending.source, pending.mat_data->uses_model_matrix, instance_data)) {
 			continue;
 		}
 		const bool merged = _add_merged_mm_surface(pending, jobs[i], instance_data, compute_list);
@@ -4482,6 +4637,9 @@ void RTTlasBuilder::_register_shadow_groups() {
 
 RTTlasBuilder::InstanceMasks RTTlasBuilder::_instance_masks(const Instance &p_inst) const {
 	InstanceMasks masks;
+	if (ctx.gi_only && !(p_inst.data->use_baked_light || p_inst.data->use_dynamic_gi)) {
+		return masks; // GI mode disabled: not part of a GI scene request.
+	}
 	masks.camera_visible = (p_inst.layer_mask & ctx.camera_visible_layers) != 0 && !p_inst.rt_shadows_only;
 	masks.opaque = masks.camera_visible ? uint8_t(RT_VIS_BIT) : uint8_t(0);
 	if (_casts_self_shadow(p_inst)) {
@@ -4536,6 +4694,7 @@ void RTTlasBuilder::_add_procedural_instance(const Instance &p_inst, const Insta
 	geom.uv_byte_offset = RT_OFFSET_NONE;
 	geom.uv2_byte_offset = RT_OFFSET_NONE;
 	geom.color_byte_offset = RT_OFFSET_NONE;
+	geom.custom_layout = RT_CUSTOM_LAYOUT_NONE;
 	geom.aabb_size_x = (float)ps->culling_aabb.size.x;
 	geom.aabb_size_y = (float)ps->culling_aabb.size.y;
 	geom.aabb_size_z = (float)ps->culling_aabb.size.z;
@@ -4986,12 +5145,14 @@ void RTTlasBuilder::_resolve_merged_jobs(LocalVector<MergedJob> &r_jobs) {
 }
 
 // Resolves the per-instance data of p_source. False when the data is unusable.
-bool RTTlasBuilder::_resolve_instance_data(const RTInstanceSource &p_source, MMInstanceData &r_data) {
+bool RTTlasBuilder::_resolve_instance_data(const RTInstanceSource &p_source, bool p_needs_transform, MMInstanceData &r_data) {
 	r_data.stride_bytes = p_source.stride * sizeof(float);
 	r_data.layout = rt_pack_instance_data_layout(p_source.stride, p_source.color_offset, p_source.custom_offset);
-	if (p_source.color_offset == UINT32_MAX && p_source.custom_offset == UINT32_MAX) {
+	// A material that reads MODEL_MATRIX needs the records even without color or custom data (they start with the transform).
+	if (p_source.color_offset == UINT32_MAX && p_source.custom_offset == UINT32_MAX && !p_needs_transform) {
 		return true;
 	}
+	ERR_FAIL_COND_V(p_needs_transform && p_source.stride < 12, false);
 	ERR_FAIL_COND_V(!p_source.gpu_buffer.is_valid(), false);
 	const uint64_t buffer_address = _rt_buffer_address(p_source.gpu_buffer, r_data.source);
 	ERR_FAIL_COND_V(buffer_address == 0, false);
@@ -5019,7 +5180,7 @@ bool RTTlasBuilder::_add_merged_mm_surface(const PendingMMSurface &p_pending, co
 	if (p_instance_data.address != 0) {
 		geom.instance_data_address = p_instance_data.address;
 		geom.instance_data_primitive_divisor = merged_sd.geometry.primitive_count / p_pending.source.count;
-		geom.instance_data_layout = p_instance_data.layout;
+		geom.instance_data_layout = p_instance_data.layout | (p_pending.mat_data->uses_model_matrix ? RT_INSTANCE_DATA_HAS_TRANSFORM : 0u);
 		sources.instance_data = p_instance_data.source;
 	}
 	const uint32_t facing_flags = _push_tlas_instance(p_pending.instance_transform, merged_sd.blas, p_pending.key, p_pending.transparent, p_pending.raster_mirror);
@@ -5482,6 +5643,8 @@ uint32_t RenderRaytracing::gather_lights(const RenderDataRD *p_render_data, cons
 			e *= ls->light_get_param(p_base, RSE::LIGHT_PARAM_INTENSITY);
 			if (p_type == RSE::LIGHT_OMNI) {
 				e *= 1.0f / (Math::PI * 4.0f);
+			} else if (p_type == RSE::LIGHT_AREA) {
+				e *= 1.0f / (Math::PI * 2.0f);
 			} else if (p_type == RSE::LIGHT_SPOT) {
 				e *= 1.0f / Math::PI;
 			}
@@ -5605,9 +5768,17 @@ uint32_t RenderRaytracing::gather_lights(const RenderDataRD *p_render_data, cons
 
 		RT_LightData &ld = r_light_data[rt_light_count];
 		const Transform3D xform = ls->light_instance_get_base_transform(light_instance);
-		store_common(ld, base, type == RSE::LIGHT_SPOT ? RT_LIGHT_TYPE_SPOT : RT_LIGHT_TYPE_OMNI, xform.origin,
-				compute_light_energy(base, type) * positional_lights[i].distance_fade,
-				ls->light_get_param(base, RSE::LIGHT_PARAM_SIZE),
+		const RTLightType rt_type = type == RSE::LIGHT_SPOT ? RT_LIGHT_TYPE_SPOT : (type == RSE::LIGHT_AREA ? RT_LIGHT_TYPE_AREA : RT_LIGHT_TYPE_OMNI);
+		// The rasterizer divides an area light's colour by its area when it normalizes its energy (lights of different size send the same
+		// power); without it the radiance stays and the power grows with the size.
+		float area_scale = 1.0f;
+		if (type == RSE::LIGHT_AREA && ls->light_area_get_normalize_energy(base)) {
+			const Vector2 size = ls->light_area_get_size(base);
+			area_scale = size.x * size.y > 0.0f ? 1.0f / (size.x * size.y) : 0.0f;
+		}
+		store_common(ld, base, rt_type, xform.origin,
+				compute_light_energy(base, type) * positional_lights[i].distance_fade * area_scale,
+				type == RSE::LIGHT_AREA ? 0.0f : ls->light_get_param(base, RSE::LIGHT_PARAM_SIZE),
 				ls->light_get_param(base, RSE::LIGHT_PARAM_SPECULAR) * 2.0f, // Matches rasterizer convention (light_storage.cpp), normalizes 0.5 default to 1.0.
 				ls->light_get_param(base, RSE::LIGHT_PARAM_ATTENUATION),
 				ls->light_get_path_traced_shadow_opacity(base, positional_lights[i].camera_distance));
@@ -5618,6 +5789,12 @@ uint32_t RenderRaytracing::gather_lights(const RenderDataRD *p_render_data, cons
 		ld.orientation_xy.y = rt_snorm16(rotation.y);
 		ld.orientation_zw.z = rt_snorm16(rotation.z);
 		ld.orientation_zw.w = rt_snorm16(rotation.w);
+		if (type == RSE::LIGHT_AREA) {
+			// Width and height go into the spot fields (the energy was divided by the area above when the light normalizes it).
+			const Vector2 area_size = ls->light_area_get_size(base);
+			ld.spot.one_minus_cos = rt_half(area_size.x);
+			ld.spot.inv_attenuation = rt_half(area_size.y);
+		}
 		if (type == RSE::LIGHT_SPOT) {
 			// 2 sin^2(a/2) keeps 1 - cos(a) precise for narrow cones.
 			const float half_angle = Math::deg_to_rad(ls->light_get_param(base, RSE::LIGHT_PARAM_SPOT_ANGLE)) * 0.5f;
@@ -5658,6 +5835,23 @@ void RenderRaytracing::update_scene_ubo(RTViewportState *p_state, const RenderDa
 	RID env = owner->is_environment(p_render_data->environment) ? p_render_data->environment : RID();
 	RID reflection_probe_instance = p_render_data->reflection_probe.is_valid() ? RendererRD::LightStorage::get_singleton()->reflection_probe_instance_get_probe(p_render_data->reflection_probe) : RID();
 	float luminance_multiplier = p_render_data->render_buffers.is_valid() ? p_render_data->render_buffers->get_luminance_multiplier() : 1.0;
+
+	// A plain colour background must not show an assigned Sky to primary rays (the sky may still light the scene).
+	p_state->background_color[3] = 0.0f;
+	if (env.is_valid()) {
+		RSE::EnvironmentBG bg = owner->environment_get_background(env);
+		if (bg == RSE::ENV_BG_COLOR || bg == RSE::ENV_BG_CLEAR_COLOR) {
+			Color c = (bg == RSE::ENV_BG_CLEAR_COLOR ? p_default_bg_color : owner->environment_get_bg_color(env)).srgb_to_linear();
+			float energy = owner->environment_get_bg_energy_multiplier(env) * owner->environment_get_bg_intensity(env);
+			if (p_render_data->camera_attributes.is_valid()) {
+				energy *= RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
+			}
+			p_state->background_color[0] = c.r * energy;
+			p_state->background_color[1] = c.g * energy;
+			p_state->background_color[2] = c.b * energy;
+			p_state->background_color[3] = 1.0f;
+		}
+	}
 
 	// Keep the arguments in sync with the _setup_environment() call in the PT camera pass.
 	p_render_data->scene_data->update_ubo(p_state->scene_ubo, owner->get_debug_draw_mode(), env, reflection_probe_instance, p_render_data->camera_attributes, false, p_screen_size, p_screen_size, p_default_bg_color, luminance_multiplier, false, false);
@@ -5783,7 +5977,7 @@ RID RenderRaytracing::update_uniform_set(RTViewportState *p_state, const RenderD
 			RendererEnvironmentStorage *env_storage = RendererEnvironmentStorage::get_singleton();
 			RID env = p_render_data->environment;
 			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_VIS_MODE] = (float)env_storage->environment_get_pathtracing_debug_mode(env);
-			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_SAMPLE_COUNT] = (float)(RS::get_singleton()->get_effective_raytracing_mode() == RSE::RAYTRACING_MODE_RAYTRACED ? 1 : env_storage->environment_get_pathtracing_samples_per_pixel(env));
+			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_SAMPLE_COUNT] = (float)(RS::get_singleton()->get_effective_raytracing_mode() == RSE::RAYTRACING_MODE_RAYTRACED ? CLAMP((int)GLOBAL_GET_CACHED(int, "rendering/raytracing/preview/samples_per_pixel"), 1, 8) : env_storage->environment_get_pathtracing_samples_per_pixel(env));
 			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_MAX_BOUNCES] = (float)(RS::get_singleton()->get_effective_raytracing_mode() == RSE::RAYTRACING_MODE_RAYTRACED ? MIN(CLAMP((int)GLOBAL_GET_CACHED(int, "rendering/raytracing/preview/max_bounces"), 0, 4), env_storage->environment_get_pathtracing_max_bounces(env)) : env_storage->environment_get_pathtracing_max_bounces(env));
 			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_DENOISER] = (float)(int)SceneShaderRaytracing::get_effective_denoiser(env);
 		}
@@ -5799,6 +5993,12 @@ RID RenderRaytracing::update_uniform_set(RTViewportState *p_state, const RenderD
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_TRANSPARENCY_INDIRECT_RANGE] = (float)GLOBAL_GET_CACHED(double, "rendering/pathtracing/transparency_indirect_range");
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_TRANSPARENCY_INDIRECT_FADE] = (float)GLOBAL_GET_CACHED(double, "rendering/pathtracing/transparency_indirect_fade");
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_SKY_SCREEN_ENABLED] = p_state->sky_screen_enabled ? 1.0f : 0.0f;
+		for (int i = 0; i < 4; i++) {
+			rt_ubo.params[SceneShaderRaytracing::RT_PARAM_BACKGROUND_COLOR + i] = p_state->background_color[i];
+		}
+		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_MAX_DIFFUSE_BOUNCES] = float(CLAMP(int(GLOBAL_GET_CACHED(int, "rendering/pathtracing/max_diffuse_bounces")), 1, 7));
+		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_DIFFUSE_TRANSMISSION] = bool(GLOBAL_GET_CACHED(bool, "rendering/pathtracing/diffuse_transmission")) ? 1.0f : 0.0f;
+		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_BURLEY_ENERGY] = bool(GLOBAL_GET("rendering/shading/burley_diffuse/energy_conserving")) ? 1.0f : 0.0f;
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_LIGHT_REUSE_PARITY] = float(p_state->frame_counter & 1u);
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_FRAME_INDEX] = float(p_state->frame_counter++);
 		rt_ubo.params[SceneShaderRaytracing::RT_PARAM_DECAL_COUNT] = float(p_state->decal_count);
@@ -6177,6 +6377,10 @@ void RenderRaytracing::_flag_not_ready(RSE::RenderingNotReadyReason p_reason) {
 		frame_not_ready_reasons = 0;
 	}
 	frame_not_ready_reasons.set_flag(p_reason);
+}
+
+uint32_t RenderRaytracing::get_pending_shader_count() const {
+	return SceneShaderRaytracing::get_singleton()->get_pending_shader_count();
 }
 
 BitField<RSE::RenderingNotReadyReason> RenderRaytracing::get_not_ready_reasons() const {

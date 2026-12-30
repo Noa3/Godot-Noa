@@ -531,6 +531,7 @@ class DisplayServerWindows : public DisplayServer {
 	Point2i _get_screens_origin() const;
 
 	Vector2i _get_screen_expand_offset(int p_screen) const;
+	Vector2i _get_window_expand_offset(const WindowData &p_wd, int p_screen) const;
 
 	enum class WinKeyModifierMask {
 		ALT_GR = (1 << 1),

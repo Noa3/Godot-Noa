@@ -31,6 +31,7 @@
 #include "render_forward_mobile.h"
 
 #include "core/config/project_settings.h"
+#include "servers/rendering/pso_trace_recorder.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/mesh_storage.h"
@@ -596,8 +597,8 @@ RID RenderForwardMobile::_setup_render_pass_uniform_set(RenderListType p_render_
 		for (uint32_t i = 0; i < scene_state.max_lightmaps * 2; i++) {
 			uint32_t current_lightmap_index = i < scene_state.max_lightmaps ? i : i - scene_state.max_lightmaps;
 
-			if (p_render_data && current_lightmap_index < p_render_data->lightmaps->size()) {
-				RID base = light_storage->lightmap_instance_get_lightmap((*p_render_data->lightmaps)[current_lightmap_index]);
+			if (p_render_data && current_lightmap_index < scene_state.lightmaps_used) {
+				RID base = light_storage->lightmap_instance_get_lightmap(scene_state.lightmap_ids[current_lightmap_index]);
 				RID texture;
 
 				if (i < scene_state.max_lightmaps) {
@@ -737,15 +738,13 @@ void RenderForwardMobile::_setup_lightmaps(const RenderDataRD *p_render_data, co
 
 	// This probably needs to change...
 	scene_state.lightmaps_used = 0;
-	for (int i = 0; i < (int)p_lightmaps.size(); i++) {
-		if (i >= (int)scene_state.max_lightmaps) {
-			break;
-		}
-
-		RID lightmap = light_storage->lightmap_instance_get_lightmap(p_lightmaps[i]);
+	LocalVector<RID> selected_lightmaps;
+	light_storage->select_nearest_lightmaps(p_lightmaps, p_cam_transform.origin, scene_state.max_lightmaps, selected_lightmaps);
+	for (int i = 0; i < (int)selected_lightmaps.size(); i++) {
+		RID lightmap = light_storage->lightmap_instance_get_lightmap(selected_lightmaps[i]);
 
 		// Transform (for directional lightmaps).
-		Basis to_lm = light_storage->lightmap_instance_get_transform(p_lightmaps[i]).basis.inverse() * p_cam_transform.basis;
+		Basis to_lm = light_storage->lightmap_instance_get_transform(selected_lightmaps[i]).basis.inverse() * p_cam_transform.basis;
 		to_lm = to_lm.inverse().transposed(); //will transform normals
 		RendererRD::MaterialStorage::store_transform_3x3(to_lm, scene_state.lightmaps[i].normal_xform_and_specular_intensity);
 
@@ -763,7 +762,7 @@ void RenderForwardMobile::_setup_lightmaps(const RenderDataRD *p_render_data, co
 			scene_state.lightmaps[i].exposure_normalization = enf / baked_exposure;
 		}
 
-		scene_state.lightmap_ids[i] = p_lightmaps[i];
+		scene_state.lightmap_ids[i] = selected_lightmaps[i];
 		scene_state.lightmap_has_sh[i] = light_storage->lightmap_uses_spherical_harmonics(lightmap);
 
 		float &specular_intensity = scene_state.lightmaps[i].normal_xform_and_specular_intensity[3];
@@ -973,9 +972,6 @@ void RenderForwardMobile::_render_scene(RenderDataRD *p_render_data, const Color
 		merge_transparent_pass = true; // we ignore our screen/depth texture here
 		using_subpass_post_process = false; // not applicable at all for reflection probes.
 		samplers = RendererRD::MaterialStorage::get_singleton()->samplers_rd_get_default();
-
-		// Indicate pipelines for reflection probes are required.
-		global_pipeline_data_required.use_reflection_probes = true;
 	} else if (rb_data.is_valid()) {
 		// setup rendering to render buffer
 		screen_size = p_render_data->render_buffers->get_internal_size();
@@ -1639,7 +1635,11 @@ void RenderForwardMobile::_render_shadow_append(RID p_framebuffer, const PagedAr
 	if (viewport_size == Size2()) {
 		viewport_size = screen_size;
 	}
-	_setup_environment(&render_data, true, screen_size, viewport_size, Color(), false, p_use_pancake);
+	// Pancaking clamps the depth of casters between the light and the shadow frustum. Doing it per fragment
+	// with the depth clamp is exact, while clamping the vertices in the vertex shader distorts the depth of
+	// triangles with vertices far outside the frustum (a large roof then leaves the ground lit).
+	const bool use_depth_clamp = p_use_pancake && !p_use_dp && RD::get_singleton()->has_feature(RD::SUPPORTS_DEPTH_CLAMP);
+	_setup_environment(&render_data, true, screen_size, viewport_size, Color(), false, p_use_pancake && !use_depth_clamp);
 
 	if (get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_DISABLE_LOD) {
 		scene_data.screen_mesh_lod_threshold = 0.0;
@@ -1666,6 +1666,7 @@ void RenderForwardMobile::_render_shadow_append(RID p_framebuffer, const PagedAr
 		shadow_pass.element_count = render_list_size;
 		shadow_pass.flip_cull = flip_cull;
 		shadow_pass.pass_mode = pass_mode;
+		shadow_pass.use_depth_clamp = use_depth_clamp;
 
 		shadow_pass.rp_uniform_set = RID(); //will be filled later when instance buffer is complete
 		shadow_pass.screen_mesh_lod_threshold = scene_data.screen_mesh_lod_threshold;
@@ -1682,7 +1683,7 @@ void RenderForwardMobile::_render_shadow_append(RID p_framebuffer, const PagedAr
 void RenderForwardMobile::_render_shadow_process() {
 	RenderingDevice *rd = RenderingDevice::get_singleton();
 	if (scene_state.instance_buffer[RENDER_LIST_SECONDARY].get_size(0u) > 0u) {
-		rd->buffer_flush(scene_state.instance_buffer[RENDER_LIST_SECONDARY]._get(0u));
+		rd->buffer_flush(scene_state.instance_buffer[RENDER_LIST_SECONDARY]._get(0u), render_list[RENDER_LIST_SECONDARY].elements.size() * sizeof(SceneState::InstanceData));
 	}
 
 	//render shadows one after the other, so this can be done un-barriered and the driver can optimize (as well as allow us to run compute at the same time)
@@ -1701,6 +1702,7 @@ void RenderForwardMobile::_render_shadow_end() {
 
 	for (SceneState::ShadowPass &shadow_pass : scene_state.shadow_passes) {
 		RenderListParameters render_list_parameters(render_list[RENDER_LIST_SECONDARY].elements.ptr() + shadow_pass.element_from, render_list[RENDER_LIST_SECONDARY].element_info.ptr() + shadow_pass.element_from, shadow_pass.element_count, shadow_pass.flip_cull, shadow_pass.pass_mode, shadow_pass.rp_uniform_set, scene_shader.default_specialization, false, Vector2(), shadow_pass.lod_distance_multiplier, shadow_pass.screen_mesh_lod_threshold, 1, shadow_pass.element_from);
+		render_list_parameters.use_depth_clamp = shadow_pass.use_depth_clamp;
 		_render_list_with_draw_list(&render_list_parameters, shadow_pass.framebuffer, shadow_pass.clear_depth ? RD::DRAW_CLEAR_DEPTH : RD::DRAW_DEFAULT_ALL, Vector<Color>(), 0.0f, 0, shadow_pass.rect);
 	}
 
@@ -2109,8 +2111,12 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 
 	if (p_render_info) {
 		p_render_info[RSE::VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME] += element_total;
-		p_render_info[RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME] += element_total; // Mobile renderer does not merge draw calls
 	}
+
+	uint32_t repeats = 0;
+	GeometryInstanceSurfaceDataCache *prev_surface = nullptr;
+	decltype(GeometryInstanceSurfaceDataCache::sort) prev_sort_key = {};
+	uint32_t prev_lightmap_texture = 0xFFFFFFFF;
 
 	for (uint32_t i = 0; i < element_total; i++) {
 		GeometryInstanceSurfaceDataCache *surface = rl->elements[i + p_offset];
@@ -2176,14 +2182,73 @@ void RenderForwardMobile::_fill_instance_data(RenderListType p_render_list, int 
 
 		scene_state.curr_gpu_ptr[p_render_list][i + p_offset] = instance_data;
 
+		// Elements that are equal in everything that decides the pipeline, the bound resources and the geometry are drawn
+		// as one instanced draw call. All per-object data (transform, lights, probes, decals, lightmap) is read from the
+		// instance buffer by instance index, so the shader finds it for each copy. This is the same scheme Forward+ uses.
+		const bool cant_repeat = !merge_identical_instances || (instance_data.flags & (INSTANCE_DATA_FLAG_MULTIMESH | INSTANCE_DATA_FLAG_PARTICLES)) || inst->mesh_instance.is_valid();
+
+		// Strip out values that do not matter for equivalency.
+		decltype(GeometryInstanceSurfaceDataCache::sort) sort_key = surface->sort;
+		sort_key.depth_layer = 0;
+		sort_key.priority = 0;
+
+		// The light, probe and decal counts and the projector and soft shadow flags are not part of the sort key, but they
+		// select the pipeline (specialization constants), so they have to match as well.
+		bool same_specialization = false;
+		// The lightmap slice and UV rect are read per instance, but the lightmap texture itself is picked by an index into
+		// an array of textures. Mobile GPUs may need that index to be the same for the whole draw call, so objects that use
+		// different lightmaps are never drawn together.
+		const uint32_t lightmap_texture = (instance_data.flags & INSTANCE_DATA_FLAG_USE_LIGHTMAP) ? (instance_data.gi_offset & 0xFFFF) : 0xFFFFFFFF;
+		if (prev_surface != nullptr) {
+			const GeometryInstanceForwardMobile *prev_inst = prev_surface->owner;
+			same_specialization = SceneShaderForwardMobile::shader_count_for(inst->omni_light_count) == SceneShaderForwardMobile::shader_count_for(prev_inst->omni_light_count) &&
+					SceneShaderForwardMobile::shader_count_for(inst->spot_light_count) == SceneShaderForwardMobile::shader_count_for(prev_inst->spot_light_count) &&
+					SceneShaderForwardMobile::shader_count_for(inst->area_light_count) == SceneShaderForwardMobile::shader_count_for(prev_inst->area_light_count) &&
+					SceneShaderForwardMobile::shader_count_for(inst->reflection_probe_count) == SceneShaderForwardMobile::shader_count_for(prev_inst->reflection_probe_count) &&
+					(inst->decals_count > 0) == (prev_inst->decals_count > 0) &&
+					inst->use_projector == prev_inst->use_projector &&
+					inst->use_soft_shadow == prev_inst->use_soft_shadow &&
+					inst->mirror == prev_inst->mirror &&
+					lightmap_texture == prev_lightmap_texture;
+		}
+
+		if (prev_surface != nullptr && !cant_repeat && same_specialization && prev_sort_key.sort_key1 == sort_key.sort_key1 && prev_sort_key.sort_key2 == sort_key.sort_key2 && repeats < RenderElementInfo::MAX_REPEATS) {
+			// This element is the same as the previous one, count repeats to draw it using instancing.
+			repeats++;
+		} else {
+			if (repeats > 0) {
+				for (uint32_t j = 1; j <= repeats; j++) {
+					rl->element_info[p_offset + i - j].repeat = j;
+				}
+			}
+			repeats = 1;
+			if (p_render_info) {
+				p_render_info[RSE::VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME]++;
+			}
+		}
+
 		RenderElementInfo &element_info = rl->element_info[p_offset + i];
 
 		// Sets lod_index, uses_lightmap, and uses_lightmap_specular at once.
 		element_info.value = uint32_t((surface->sort.sort_key1 >> 4) & 0x3FF);
+
+		if (cant_repeat) {
+			prev_surface = nullptr;
+		} else {
+			prev_surface = surface;
+		}
+		prev_sort_key = sort_key;
+		prev_lightmap_texture = lightmap_texture;
+	}
+
+	if (repeats > 0) {
+		for (uint32_t j = 1; j <= repeats; j++) {
+			rl->element_info[p_offset + element_total - j].repeat = j;
+		}
 	}
 
 	if (p_update_buffer && element_total > 0u) {
-		RenderingDevice::get_singleton()->buffer_flush(scene_state.instance_buffer[p_render_list]._get(0u));
+		RenderingDevice::get_singleton()->buffer_flush(scene_state.instance_buffer[p_render_list]._get(0u), (p_offset + element_total) * sizeof(SceneState::InstanceData));
 	}
 }
 
@@ -2584,6 +2649,7 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 		pipeline_key.wireframe = p_params->force_wireframe;
 		pipeline_key.render_pass = p_params->subpass;
 		pipeline_key.ubershader = 0;
+		pipeline_key.depth_clamp = p_params->use_depth_clamp;
 
 		bool emulate_point_size = shader->uses_point_size && scene_shader.emulate_point_size;
 
@@ -2699,12 +2765,18 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 
 			RD::get_singleton()->draw_list_set_push_constant(draw_list, &push_constant, push_constant_size);
 
-			uint32_t instance_count = surf->owner->instance_count > 1 ? surf->owner->instance_count : 1;
+			uint32_t instance_count = surf->owner->instance_count > 1 ? surf->owner->instance_count : element_info.repeat;
 			if (surf->flags & GeometryInstanceSurfaceDataCache::FLAG_USES_PARTICLE_TRAILS) {
 				instance_count /= surf->owner->trail_steps;
 			}
 
 			bool indirect = bool(surf->owner->base_flags & INSTANCE_DATA_FLAG_MULTIMESH_INDIRECT);
+
+			// Godot-Noa: a particle system that draws only its living slots has its instance count written by the GPU.
+			RID living_only_commands;
+			if (!indirect && (surf->owner->base_flags & INSTANCE_DATA_FLAG_PARTICLES)) {
+				living_only_commands = particles_storage->particles_get_living_only_command_buffer(surf->owner->data->base);
+			}
 
 			if (emulate_point_size) {
 				if (indirect) {
@@ -2713,10 +2785,14 @@ void RenderForwardMobile::_render_list_template(RenderingDevice::DrawListID p_dr
 				RD::get_singleton()->draw_list_draw(draw_list, false, mesh_storage->mesh_surface_get_vertex_count(mesh_surface), instance_count * 6);
 			} else if (indirect) {
 				RD::get_singleton()->draw_list_draw_indirect(draw_list, index_array_rd.is_valid(), mesh_storage->_multimesh_get_command_buffer_rd_rid(surf->owner->data->base), surf->surface_index * sizeof(uint32_t) * mesh_storage->INDIRECT_MULTIMESH_COMMAND_STRIDE, 1, 0);
+			} else if (living_only_commands.is_valid()) {
+				RD::get_singleton()->draw_list_draw_indirect(draw_list, index_array_rd.is_valid(), living_only_commands, surf->surface_index * sizeof(uint32_t) * mesh_storage->INDIRECT_MULTIMESH_COMMAND_STRIDE, 1, 0);
 			} else {
 				RD::get_singleton()->draw_list_draw(draw_list, index_array_rd.is_valid(), instance_count);
 			}
 		}
+
+		i += element_info.repeat - 1; // Skip the elements drawn together with this one.
 	}
 
 	// Make the actual redraw request
@@ -2896,6 +2972,7 @@ void RenderForwardMobile::_update_global_pipeline_data_requirements_from_light_s
 	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
 	global_pipeline_data_required.use_shadow_cubemaps = light_storage->get_shadow_cubemaps_used();
 	global_pipeline_data_required.use_shadow_dual_paraboloid = light_storage->get_shadow_dual_paraboloid_used();
+	global_pipeline_data_required.use_reflection_probes = light_storage->get_reflection_probes_used();
 }
 
 void RenderForwardMobile::_geometry_instance_add_surface_with_material(GeometryInstanceForwardMobile *ginstance, uint32_t p_surface, SceneShaderForwardMobile::MaterialData *p_material, uint32_t p_material_id, uint32_t p_shader_id, RID p_mesh) {
@@ -3461,6 +3538,12 @@ void RenderForwardMobile::_mesh_compile_pipelines_for_surface(const SurfacePipel
 }
 
 void RenderForwardMobile::_mesh_generate_all_pipelines_for_surface_cache(GeometryInstanceSurfaceDataCache *p_surface_cache, const GlobalPipelineData &p_global) {
+#ifdef DEBUG_ENABLED
+	if (PSOTraceRecorder::is_recording() && p_surface_cache->shader && p_surface_cache->surface) {
+		RendererRD::MeshStorage *recorded_mesh_storage = RendererRD::MeshStorage::get_singleton();
+		PSOTraceRecorder::get_singleton()->record_surface(p_surface_cache->shader->code, recorded_mesh_storage->mesh_surface_get_format(p_surface_cache->surface), recorded_mesh_storage->mesh_surface_get_primitive(p_surface_cache->surface));
+	}
+#endif
 	bool uses_alpha_pass = (p_surface_cache->flags & GeometryInstanceSurfaceDataCache::FLAG_PASS_ALPHA) != 0;
 	SurfacePipelineData surface;
 	surface.mesh_surface = p_surface_cache->surface;
@@ -3581,12 +3664,17 @@ void RenderForwardMobile::_update_shader_quality_settings() {
 RenderForwardMobile::RenderForwardMobile() {
 	singleton = this;
 
+	// Godot-Noa: must be set before the first render buffer or pipeline asks for the depth format.
+	RenderSceneBuffersRD::prefer_float_depth = GLOBAL_DEF_RST("rendering/forward_mobile/float_depth_buffer", false);
+
 	disable_ubershaders = RD::get_singleton()->get_driver_workarounds().disable_ubershaders;
 	if (disable_ubershaders) {
 		print_verbose("Ubershaders: Disabled");
 	} else {
 		print_verbose("Ubershaders: Enabled");
 	}
+
+	merge_identical_instances = GLOBAL_DEF("rendering/limits/forward_mobile/merge_identical_instances", true);
 
 	sky.set_texture_format(_render_buffers_get_preferred_color_format());
 
@@ -3602,6 +3690,17 @@ RenderForwardMobile::RenderForwardMobile() {
 	bool force_vertex_shading = GLOBAL_GET("rendering/shading/overrides/force_vertex_shading");
 	if (force_vertex_shading) {
 		defines += "\n#define USE_VERTEX_LIGHTING\n";
+	}
+
+	// The LTC lookup textures and area light atlas leave too few slots for material
+	// textures on devices with only 16 sampled textures per stage.
+	const bool low_texture_budget = RD::get_singleton()->limit_get(RD::LIMIT_MAX_TEXTURES_PER_SHADER_STAGE) <= 16;
+	if (low_texture_budget) {
+		defines += "\n#define AREA_LIGHTS_DISABLED\n";
+		// PCSS reads shadow depth without a comparison, requiring an additional
+		// texture binding on WebGPU. Keep the existing PCF fallback on this tier.
+		defines += "\n#define SHADOW_ATLAS_RAW_DEPTH_DISABLED\n";
+		print_verbose("Mobile renderer: Area lights disabled, lightmaps limited to one per pass, and local shadows use PCF (16 or fewer textures per shader stage).");
 	}
 
 	bool specular_occlusion = GLOBAL_GET("rendering/reflections/specular_occlusion/enabled");
@@ -3627,14 +3726,19 @@ RenderForwardMobile::RenderForwardMobile() {
 		defines += "\n#define DIFFUSE_BURLEY_ENERGY\n";
 	}
 
+	if (GLOBAL_GET("rendering/shading/translucent_ambient/enabled")) {
+		defines += "\n#define TRANSLUCENT_AMBIENT\n";
+	}
+
 	bool multiscatter_specular = GLOBAL_GET("rendering/lights_and_shadows/multiscatter_specular/enabled");
 	if (multiscatter_specular) {
 		defines += "\n#define MULTISCATTER_SPECULAR_ENABLED\n";
 	}
 
 	{
-		//lightmaps
-		scene_state.max_lightmaps = MAX_LIGHTMAPS;
+		// Each lightmap also reserves one shadowmask texture. Eight lightmaps would
+		// consume the entire minimum texture budget even before lighting or materials.
+		scene_state.max_lightmaps = low_texture_budget ? 1 : RendererRD::LightStorage::get_max_visible_lightmaps(MAX_LIGHTMAPS);
 		defines += "\n#define MAX_LIGHTMAP_TEXTURES " + itos(scene_state.max_lightmaps) + "\n";
 		defines += "\n#define MAX_LIGHTMAPS " + itos(scene_state.max_lightmaps) + "\n";
 

@@ -33,6 +33,8 @@
 
 #include "../remote_control_server.h"
 
+#include "core/config/project_settings.h"
+
 #include "tests/test_macros.h"
 
 void test_remote_control_host_strict() {
@@ -72,6 +74,31 @@ void test_remote_control_host_strict() {
 	CHECK(!RemoteControlServer::is_allowed_host_header("127.0.0.1:1:2", 39220));
 	CHECK(!RemoteControlServer::is_allowed_host_header("localhost.:39220", 39220));
 	CHECK(!RemoteControlServer::is_allowed_host_header("", 39220));
+}
+
+void test_remote_control_editor_forces_loopback() {
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	const String key = "blazium/remote_control/bind_address";
+	const bool had = ps->has_setting(key);
+	const Variant prev = had ? ps->get_setting(key) : Variant();
+
+	ps->set_setting(key, "0.0.0.0");
+#ifdef TOOLS_ENABLED
+	// A project.godot must not open a network listener in the editor; only a command line flag may.
+	ERR_PRINT_OFF;
+	CHECK(RemoteControlServer::configured_bind_address() == "127.0.0.1");
+	ps->set_setting(key, "192.168.1.5");
+	CHECK(RemoteControlServer::configured_bind_address() == "127.0.0.1");
+	ERR_PRINT_ON;
+	ps->set_setting(key, "::1");
+	CHECK(RemoteControlServer::configured_bind_address() == "::1");
+#else
+	CHECK(RemoteControlServer::configured_bind_address() == "0.0.0.0");
+#endif
+	ps->set_setting(key, "127.0.0.1");
+	CHECK(RemoteControlServer::configured_bind_address() == "127.0.0.1");
+
+	ps->set_setting(key, had ? prev : Variant("127.0.0.1"));
 }
 
 #endif

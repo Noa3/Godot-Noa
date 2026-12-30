@@ -30,6 +30,10 @@
 
 #include "upscaler_plugin_effect.h"
 
+#include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/image.h"
+#include "core/math/math_funcs.h"
 #include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
 #include "servers/rendering/rendering_device.h"
 
@@ -141,6 +145,230 @@ void UpscalerPluginEffect::_decode_motion_vectors(const UpscalerPluginContext::P
 	RD::get_singleton()->draw_command_end_label();
 }
 
+#ifdef DEBUG_ENABLED
+UpscalerPluginEffect::DumpStats UpscalerPluginEffect::_dump_texture(const String &p_dir, int p_request, const String &p_name, RID p_texture, bool p_absolute) {
+	DumpStats result;
+	RD *rd = RD::get_singleton();
+	RD::TextureFormat format = rd->texture_get_format(p_texture);
+	const String label = vformat("UPSCALER DUMP %d %s %dx%d format %d:", p_request, p_name, (int)format.width, (int)format.height, (int)format.format);
+	if (!(format.usage_bits & RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT)) {
+		print_line(label + " cannot be read back (the texture has no copy-from usage; set rendering/scaling_3d/debug/dump_plugin_inputs_readable=true in project.godot).");
+		return result;
+	}
+
+	int channels = 0;
+	int bytes_per_channel = 0;
+	enum Kind { KIND_HALF,
+		KIND_FLOAT,
+		KIND_UNORM8,
+		KIND_SNORM8 } kind = KIND_FLOAT;
+	switch (format.format) {
+		case RD::DATA_FORMAT_R16G16B16A16_SFLOAT:
+			channels = 4, bytes_per_channel = 2, kind = KIND_HALF;
+			break;
+		case RD::DATA_FORMAT_R16G16_SFLOAT:
+			channels = 2, bytes_per_channel = 2, kind = KIND_HALF;
+			break;
+		case RD::DATA_FORMAT_R16_SFLOAT:
+			channels = 1, bytes_per_channel = 2, kind = KIND_HALF;
+			break;
+		case RD::DATA_FORMAT_R32G32B32A32_SFLOAT:
+			channels = 4, bytes_per_channel = 4, kind = KIND_FLOAT;
+			break;
+		case RD::DATA_FORMAT_R32G32_SFLOAT:
+			channels = 2, bytes_per_channel = 4, kind = KIND_FLOAT;
+			break;
+		case RD::DATA_FORMAT_R32_SFLOAT:
+		case RD::DATA_FORMAT_D32_SFLOAT:
+		case RD::DATA_FORMAT_D32_SFLOAT_S8_UINT: // Only the depth aspect is read back.
+			channels = 1, bytes_per_channel = 4, kind = KIND_FLOAT;
+			break;
+		case RD::DATA_FORMAT_R8G8B8A8_UNORM:
+		case RD::DATA_FORMAT_B8G8R8A8_UNORM:
+			channels = 4, bytes_per_channel = 1, kind = KIND_UNORM8;
+			break;
+		case RD::DATA_FORMAT_R8G8B8A8_SNORM:
+			channels = 4, bytes_per_channel = 1, kind = KIND_SNORM8;
+			break;
+		case RD::DATA_FORMAT_R8G8_UNORM:
+			channels = 2, bytes_per_channel = 1, kind = KIND_UNORM8;
+			break;
+		case RD::DATA_FORMAT_R8_UNORM:
+			channels = 1, bytes_per_channel = 1, kind = KIND_UNORM8;
+			break;
+		default:
+			print_line(label + " this format is not decoded by the dump.");
+			return result;
+	}
+
+	Vector<uint8_t> data = rd->texture_get_data(p_texture, 0);
+	const int64_t pixels = (int64_t)format.width * format.height;
+	if (data.size() < pixels * channels * bytes_per_channel) {
+		print_line(vformat("%s read back %d bytes, expected %d.", label, (int)data.size(), (int)(pixels * channels * bytes_per_channel)));
+		return result;
+	}
+
+	Vector<float> values;
+	values.resize(pixels * channels);
+	float *out = values.ptrw();
+	const uint8_t *in = data.ptr();
+	for (int64_t i = 0; i < pixels * channels; i++) {
+		switch (kind) {
+			case KIND_HALF: {
+				uint16_t h;
+				memcpy(&h, in + i * 2, 2);
+				out[i] = Math::half_to_float(h);
+			} break;
+			case KIND_FLOAT: {
+				memcpy(&out[i], in + i * 4, 4);
+			} break;
+			case KIND_UNORM8:
+				out[i] = in[i] / 255.0f;
+				break;
+			case KIND_SNORM8:
+				out[i] = MAX((int8_t)in[i] / 127.0f, -1.0f);
+				break;
+		}
+	}
+
+	float mins[4] = { 1e30f, 1e30f, 1e30f, 1e30f };
+	float maxs[4] = { -1e30f, -1e30f, -1e30f, -1e30f };
+	double sums[4] = { 0, 0, 0, 0 };
+	int64_t nonfinite = 0;
+	for (int64_t i = 0; i < pixels; i++) {
+		for (int c = 0; c < channels; c++) {
+			float v = out[i * channels + c];
+			if (!Math::is_finite(v)) {
+				nonfinite++;
+				continue;
+			}
+			mins[c] = MIN(mins[c], v);
+			maxs[c] = MAX(maxs[c], v);
+			sums[c] += v;
+		}
+	}
+	String stats;
+	for (int c = 0; c < channels; c++) {
+		stats += vformat(" ch%d[min %.4f max %.4f mean %.4f]", c, mins[c], maxs[c], sums[c] / MAX<int64_t>(pixels, 1));
+	}
+	print_line(label + stats + vformat(" non-finite values %d", (int)nonfinite));
+	result.ok = true;
+	result.channels = channels;
+	result.non_finite = nonfinite;
+	for (int c = 0; c < channels; c++) {
+		result.mins[c] = mins[c];
+		result.maxs[c] = maxs[c];
+		result.means[c] = sums[c] / MAX<int64_t>(pixels, 1);
+	}
+
+	// Pictures: colour channels stretched over their common range, alpha (if any) on its own.
+	const int colour_channels = MIN(channels, 3);
+	float lo = 1e30f, hi = -1e30f;
+	for (int c = 0; c < colour_channels; c++) {
+		lo = MIN(lo, mins[c]);
+		hi = MAX(hi, maxs[c]);
+	}
+	if (p_absolute) {
+		lo = 0.0f;
+		hi = 1.0f;
+	}
+	const float range = hi > lo ? hi - lo : 1.0f;
+	Vector<uint8_t> rgb;
+	rgb.resize(pixels * 3);
+	uint8_t *rgb_ptr = rgb.ptrw();
+	for (int64_t i = 0; i < pixels; i++) {
+		for (int c = 0; c < 3; c++) {
+			float v = (c < colour_channels) ? out[i * channels + c] : lo;
+			v = Math::is_finite(v) ? v : lo;
+			rgb_ptr[i * 3 + c] = (uint8_t)CLAMP((v - lo) / range * 255.0f + 0.5f, 0.0f, 255.0f);
+		}
+	}
+	Ref<Image> image = Image::create_from_data(format.width, format.height, false, Image::FORMAT_RGB8, rgb);
+	image->save_png(p_dir.path_join(vformat("%d_%s.png", p_request, p_name)));
+	if (channels == 4) {
+		const float a_range = maxs[3] > mins[3] ? maxs[3] - mins[3] : 1.0f;
+		Vector<uint8_t> alpha;
+		alpha.resize(pixels);
+		uint8_t *alpha_ptr = alpha.ptrw();
+		for (int64_t i = 0; i < pixels; i++) {
+			float v = out[i * channels + 3];
+			v = Math::is_finite(v) ? v : mins[3];
+			alpha_ptr[i] = (uint8_t)CLAMP((v - mins[3]) / a_range * 255.0f + 0.5f, 0.0f, 255.0f);
+		}
+		Ref<Image> alpha_image = Image::create_from_data(format.width, format.height, false, Image::FORMAT_L8, alpha);
+		alpha_image->save_png(p_dir.path_join(vformat("%d_%s_a.png", p_request, p_name)));
+	}
+	return result;
+}
+
+void UpscalerPluginEffect::_dump_inputs(const UpscalerPluginContext::Parameters &p_params) {
+	ProjectSettings *ps = ProjectSettings::get_singleton();
+	String dir = ps->globalize_path(ps->get_setting("rendering/scaling_3d/debug/dump_plugin_inputs_path", "user://upscaler_dump"));
+
+	// The frame after a dump: the output still holds what the plugin wrote in the dumped frame (nothing else touches it
+	// before this call), so it is written out now. It was filled with a known colour before the plugin ran.
+	if (pending_output_dump.is_valid()) {
+		const RID output = pending_output_dump;
+		const int request = pending_output_request;
+		pending_output_dump = RID();
+		pending_output_request = 0;
+		if (output == p_params.output) {
+			DumpStats stats = _dump_texture(dir, request, "output", output, true);
+			if (stats.ok) {
+				bool unchanged = true;
+				bool black = true;
+				for (int c = 0; c < MIN(stats.channels, 3); c++) {
+					const float sentinel[3] = { 0.25f, 0.5f, 0.75f };
+					unchanged = unchanged && Math::abs(stats.mins[c] - sentinel[c]) < 1e-3f && Math::abs(stats.maxs[c] - sentinel[c]) < 1e-3f;
+					black = black && stats.maxs[c] <= 1e-4f;
+				}
+				if (stats.non_finite > 0) {
+					print_line(vformat("UPSCALER DUMP %d output verdict: the plugin wrote %d values that are not numbers (NaN or infinity).", request, (int)stats.non_finite));
+				} else if (unchanged) {
+					print_line(vformat("UPSCALER DUMP %d output verdict: UNCHANGED, the plugin did not write the output at all (it still has the colour the engine filled it with).", request));
+				} else if (black) {
+					print_line(vformat("UPSCALER DUMP %d output verdict: BLACK, the plugin wrote the output and wrote zeros.", request));
+				} else {
+					print_line(vformat("UPSCALER DUMP %d output verdict: the plugin wrote a picture (maximum %f).", request, MAX(stats.maxs[0], MAX(stats.maxs[1], stats.maxs[2]))));
+				}
+			}
+		}
+	}
+
+	// A new value of the setting is a new request: the inputs of the next frame are written once.
+	const int request = ps->get_setting("rendering/scaling_3d/debug/dump_plugin_inputs", 0);
+	if (request == 0 || request == last_dump_request) {
+		return;
+	}
+	last_dump_request = request;
+	DirAccess::make_dir_recursive_absolute(dir);
+	print_line(vformat("UPSCALER DUMP %d: render size %dx%d, target size %dx%d, jitter (%f, %f), reverse depth %s, z near %f, z far %f, fovy %f, delta time %f s, reset %s, view %d", request, p_params.internal_size.x, p_params.internal_size.y, p_params.target_size.x, p_params.target_size.y, p_params.jitter.x, p_params.jitter.y, p_params.reverse_depth ? "yes" : "no", p_params.z_near, p_params.z_far, p_params.fovy, p_params.delta_time, p_params.reset_accumulation ? "yes" : "no", (int)p_params.view));
+	_dump_texture(dir, request, "color", p_params.color);
+	_dump_texture(dir, request, "depth", p_params.depth);
+	_dump_texture(dir, request, "velocity", p_params.velocity);
+	if (p_params.exposure.is_valid()) {
+		_dump_texture(dir, request, "exposure", p_params.exposure);
+	}
+	for (const KeyValue<String, RID> &guide : p_params.guides) {
+		if (guide.value.is_valid()) {
+			_dump_texture(dir, request, guide.key, guide.value);
+		}
+	}
+
+	// Fill the output with a known colour, so that the next frame's dump can tell "written" from "left alone".
+	if (p_params.output.is_valid()) {
+		const RD::TextureFormat output_format = RD::get_singleton()->texture_get_format(p_params.output);
+		if ((output_format.usage_bits & RD::TEXTURE_USAGE_CAN_COPY_TO_BIT) && (output_format.usage_bits & RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT)) {
+			RD::get_singleton()->texture_clear(p_params.output, Color(0.25f, 0.5f, 0.75f, 1.0f), 0, 1, 0, MAX(output_format.array_layers, 1u));
+			pending_output_dump = p_params.output;
+			pending_output_request = request;
+		} else {
+			print_line(vformat("UPSCALER DUMP %d output: the output texture cannot be read back or cleared (set rendering/scaling_3d/debug/dump_plugin_inputs_readable=true in project.godot).", request));
+		}
+	}
+}
+#endif // DEBUG_ENABLED
+
 void UpscalerPluginEffect::upscale(UpscalerPluginContext *p_context, const UpscalerPluginContext::Parameters &p_params) {
 	ERR_FAIL_NULL(p_context);
 	ERR_FAIL_COND(p_context->plugin.is_null());
@@ -148,6 +376,9 @@ void UpscalerPluginEffect::upscale(UpscalerPluginContext *p_context, const Upsca
 	if (p_context->needs_decoded_motion_vectors) {
 		_decode_motion_vectors(p_params);
 	}
+#ifdef DEBUG_ENABLED
+	_dump_inputs(p_params);
+#endif // DEBUG_ENABLED
 
 	// Collect the frame data now (render thread). The plugin gets it inside the render graph.
 	Dictionary frame;
@@ -168,6 +399,13 @@ void UpscalerPluginEffect::upscale(UpscalerPluginContext *p_context, const Upsca
 	frame["prev_cam_projection"] = p_params.prev_cam_projection;
 	frame["cam_transform"] = p_params.cam_transform;
 	frame["prev_cam_transform"] = p_params.prev_cam_transform;
+	{
+		// The matrices as the GPU uses them: view to clip with the flipped y axis and the reversed depth range.
+		Projection correction;
+		correction.set_depth_correction(true, true, false);
+		frame["view_to_clip"] = correction * p_params.cam_projection;
+		frame["world_to_view"] = Projection(p_params.cam_transform.affine_inverse());
+	}
 
 	LocalVector<RD::CallbackResource> resources;
 	auto add_input = [&](const char *p_key, RID p_rid, Dictionary &r_target, bool p_alias = false) {

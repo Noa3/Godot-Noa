@@ -39,6 +39,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
+#include "core/object/class_db.h"
 #include "core/string/translation_server.h"
 
 namespace ProjectCheckerUtil {
@@ -362,7 +363,9 @@ static const char *const CHECKS[][2] = {
 	{ "texture_too_large", "Textures|A texture is larger than the limit in the project settings." },
 	{ "texture_no_mipmaps", "Textures|A texture used in 3D has no mipmaps." },
 	{ "texture_uncompressed", "Textures|A large texture used in 3D is not compressed for the graphics card." },
+	{ "texture_streaming_candidates", "Textures|Many large 3D textures could use texture streaming to save graphics memory." },
 	{ "audio_wav_large", "Audio|A large WAV file is imported without compression." },
+	{ "audio_long_in_memory", "Audio|A long MP3 or Ogg track is imported In Memory instead of Streamed From Disk." },
 	{ "duplicate_file", "Files|Several files have exactly the same content." },
 	{ "unused_file", "Files|A file is not reachable from anything in the project." },
 	{ "script_expensive_call", "Scripts|_process or _physics_process looks nodes up or loads files every frame." },
@@ -371,6 +374,7 @@ static const char *const CHECKS[][2] = {
 	{ "no_main_scene", "Settings|The project has scenes but no main scene." },
 	{ "renderer_2d_project", "Settings|A project without any 3D content uses the Forward+ renderer." },
 	{ "large_world_origin", "Scenes|A scene places 3D content so far from the origin that positions get coarse." },
+	{ "class_name_collision", "Scripts|A script class_name or an autoload has the same name as a class that GodotN adds to Godot." },
 	{ "console_mouse_input", "Console|A script reads the mouse (console checks)." },
 	{ "console_keyboard_input", "Console|A script reads the keyboard (console checks)." },
 	{ "console_quit_item", "Console|A script ends the game, which many console platforms do not want in a menu (console checks)." },
@@ -417,6 +421,8 @@ ProjectChecker::Options ProjectChecker::options_from_project_settings() {
 	Options o;
 	o.max_texture_size = GLOBAL_GET(SETTING_MAX_TEXTURE_SIZE);
 	o.console_checks = GLOBAL_GET(SETTING_CONSOLE);
+	// Registered by the editor (Project > Tools > Convert 3D Textures to Streamed...), when that part is built in.
+	o.offer_streaming_convert = ClassDB::class_exists("GodotNoaStreamingConvertDialog");
 	for (const String &id : PackedStringArray(GLOBAL_GET(SETTING_DISABLED))) {
 		o.disabled_checks.insert(id);
 	}
@@ -455,6 +461,7 @@ Vector<ProjectChecker::Finding> ProjectChecker::run(const Options &p_options) {
 	ctx.step(TTR("Checking project settings"), 6, 10);
 	_check_settings(ctx);
 	_check_large_world(ctx);
+	_check_class_names(ctx);
 	ctx.step(TTR("Looking for duplicate files"), 7, 10);
 	_check_duplicates(ctx);
 	ctx.step(TTR("Looking for unused files"), 8, 10);

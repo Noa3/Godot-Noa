@@ -66,6 +66,8 @@ class ExtensionCatalogDialog : public AcceptDialog {
 	LineEdit *search = nullptr;
 	OptionButton *filter = nullptr;
 	PackageRestorer *restorer = nullptr;
+	bool wanted_pending = false;
+	PackedStringArray wanted; // Ids a project asked for, installed after one question once the catalog is loaded.
 	Array pending_install; // Entries the developer is asked about (with what they need) before they are installed.
 	Stage stage = STAGE_IDLE;
 	String base_url;
@@ -79,6 +81,8 @@ class ExtensionCatalogDialog : public AcceptDialog {
 	void _request_done(int p_result, int p_code, const PackedStringArray &p_headers, const PackedByteArray &p_body);
 	void _fill_tree();
 	void _install_pressed();
+	void _prepare_install();
+	void _apply_wanted();
 	void _remove_pressed();
 	void _consent_confirmed();
 	void _install_finished(const Dictionary &p_result);
@@ -88,6 +92,7 @@ class ExtensionCatalogDialog : public AcceptDialog {
 
 public:
 	void open();
+	void open_for_wanted(const PackedStringArray &p_ids);
 	ExtensionCatalogDialog();
 };
 

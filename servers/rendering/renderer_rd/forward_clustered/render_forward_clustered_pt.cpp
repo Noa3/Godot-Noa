@@ -119,7 +119,26 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 	}
 	bool is_reflection_probe = p_render_data->reflection_probe.is_valid();
 
-	const bool use_rt = !is_reflection_probe && pathtracing_is_used(p_render_data->environment, p_render_data->viewport) && _setup_rt();
+	const bool pt_wanted = !is_reflection_probe && pathtracing_is_used(p_render_data->environment, p_render_data->viewport);
+	// With switch_when_ready the view is drawn normally until the hit shaders of the scene are compiled. A scene request
+	// (the same one other passes use) builds the acceleration structures meanwhile, which is what starts the compiles.
+	bool warming_up = false;
+	if (!pt_wanted) {
+		rt_warm_ready = false;
+		rt_warm_ok_frames = 0;
+	} else {
+		warming_up = !rt_warm_ready && GLOBAL_GET_CACHED(bool, "rendering/raytracing/switch_when_ready") && _setup_rt();
+	}
+	// The first pipeline of a variant takes seconds in the driver on a cold cache and is created on a worker. Until it
+	// exists the view is drawn normally (same flags as the trace below uses), so the game does not freeze.
+	bool rt_boot_wait = false;
+	if (pt_wanted && raytracing && raytracing->get_shader() && _setup_rt()) {
+		RID rt_environment = p_render_data->environment.is_valid() ? p_render_data->environment : RID();
+		const bool fog_enabled = rt_environment.is_valid() && environment_get_fog_enabled(rt_environment);
+		const bool volumetric_fog_enabled = rt_environment.is_valid() && environment_get_volumetric_fog_enabled(rt_environment);
+		rt_boot_wait = !raytracing->get_shader()->is_variant_ready(SceneShaderRaytracing::compute_rt_flags(rt_environment, fog_enabled, volumetric_fog_enabled));
+	}
+	const bool use_rt = pt_wanted && !warming_up && !rt_boot_wait && _setup_rt();
 	const bool timing_enabled = use_rt &&
 			RendererEnvironmentStorage::get_singleton()->environment_get_pathtracing_debug_mode(p_render_data->environment) == SceneShaderRaytracing::RT_DEBUG_TIMING_HEATMAP &&
 			RD::get_singleton()->has_feature(RD::SUPPORTS_SHADER_DEVICE_CLOCK);
@@ -135,6 +154,21 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 				raytracing->dlss_rr_free_buffers(rb.ptr());
 			}
 			rb->set_depth_reconstruct_requested(false);
+		}
+		// Nothing to build for the path tracer while its first pipeline is being created: hit shaders only start
+		// compiling once it exists.
+		if (!is_reflection_probe && !rt_boot_wait) {
+			_build_requested_scene(p_render_data, p_default_bg_color, warming_up);
+			if (warming_up) {
+				// Ready once nothing is pending and the build reported nothing missing for a few frames in a row.
+				if (raytracing->get_pending_shader_count() == 0 && !raytracing->get_not_ready_reasons()) {
+					if (++rt_warm_ok_frames >= 3) {
+						rt_warm_ready = true;
+					}
+				} else {
+					rt_warm_ok_frames = 0;
+				}
+			}
 		}
 		RenderForwardClustered::_render_scene(p_render_data, p_default_bg_color);
 		return;
@@ -272,8 +306,10 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 
 		const bool dlss_rr_enabled = (rt_flags & SceneShaderRaytracing::RT_FLAG_DLSS_RR_ENABLED) != 0;
 		const RSE::PathtracingDenoiser denoiser = SceneShaderRaytracing::get_effective_denoiser(rt_environment);
-		// DLSS Ray Reconstruction only runs under DLSS upscaling; the built-in denoiser takes over everywhere else.
-		dlss_rr_in_use = dlss_rr_enabled && denoiser == RSE::PT_DENOISER_DLSS_RAY_RECONSTRUCTION && scale_type == SCALE_3D_DLSS;
+		// Ray Reconstruction only runs under DLSS upscaling, or under an upscaler package that offers it (the NVIDIA
+		// package); the built-in denoiser takes over everywhere else.
+		const bool rr_upscaler = scale_type == SCALE_3D_DLSS || (scale_type == SCALE_3D_PLUGIN && _plugin_supports_ray_reconstruction());
+		dlss_rr_in_use = dlss_rr_enabled && denoiser == RSE::PT_DENOISER_DLSS_RAY_RECONSTRUCTION && rr_upscaler;
 		use_builtin_denoiser = dlss_rr_enabled && !dlss_rr_in_use;
 		if (!use_builtin_denoiser) {
 			raytracing->free_denoiser_buffers(rb.ptr());
@@ -299,8 +335,7 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 			pt_sky_screen = raytracing->rt_has_sky_texture(rb.ptr());
 		}
 
-		_record_rt_captures(p_render_data, rt_flags, samplers, scene_uniform_buffer_index);
-		rt_state = raytracing->build_tlas(p_render_data, rt_flags, rt_capture_requests);
+		rt_state = _rt_record_and_build(p_render_data, rt_flags, samplers, scene_uniform_buffer_index);
 		if (rt_state) {
 			if (rt_flags & SceneShaderRaytracing::RT_FLAG_DECALS_ENABLED) {
 				raytracing->build_decal_volumes(rt_state, p_render_data);
@@ -688,6 +723,10 @@ BitField<RSE::RenderingNotReadyReason> RenderForwardClusteredPT::get_not_ready_r
 	return reasons;
 }
 
+uint32_t RenderForwardClusteredPT::get_raytracing_pending_shader_count() {
+	return raytracing ? raytracing->get_pending_shader_count() : 0;
+}
+
 bool RenderForwardClusteredPT::pathtracing_is_used(RID p_env, RID p_viewport) const {
 	// The developer's project setting plus the global mode decide; the Environment flag is not needed on top.
 	return p_env.is_valid() &&
@@ -722,6 +761,104 @@ bool RenderForwardClusteredPT::_setup_rt() {
 	}
 
 	return true;
+}
+
+void RenderForwardClusteredPT::rt_scene_request(uint64_t p_owner, const RTSceneRequest &p_request) {
+	scene_requests.request(p_owner, p_request, RSG::rasterizer->get_frame_number());
+}
+
+bool RenderForwardClusteredPT::rt_scene_get_info(RTSceneInfo &r_info) {
+	return scene_requests.get_info(r_info);
+}
+
+bool RenderForwardClusteredPT::rt_scene_requested(RID p_viewport) const {
+	return RD::get_singleton()->has_feature(RD::SUPPORTS_RAYTRACING_PIPELINE) &&
+			(bool(GLOBAL_GET("rendering/pathtracing/debug/scene_request_test")) || scene_requests.is_requested(p_viewport, RSG::rasterizer->get_frame_number()));
+}
+
+// Builds the scene acceleration structure for another pass while path tracing is off: the capture and build phases of
+// the path tracing frame, nothing else. Costs nothing when no pass asked in the last few frames.
+void RenderForwardClusteredPT::_build_requested_scene(RenderDataRD *p_render_data, const Color &p_default_bg_color, bool p_warm_up) {
+	const uint64_t frame = RSG::rasterizer->get_frame_number();
+	if (p_warm_up) {
+		// The warm-up of switch_when_ready is a requester of its own (owner 2, like the debug test is owner 1).
+		scene_requests.request(2, RTSceneRequest(), frame);
+	}
+	if (GLOBAL_GET("rendering/pathtracing/debug/scene_request_test")) {
+		// The debug test is a requester of its own (owner 1).
+		scene_requests.request(1, RTSceneRequest(), frame);
+	}
+	scene_requests.expire(frame);
+	if (!scene_requests.is_requested(p_render_data->viewport, frame)) {
+		return;
+	}
+	Ref<RenderSceneBuffersRD> rb = p_render_data->render_buffers;
+	if (rb.is_null() || !rb->has_custom_data(RB_SCOPE_FORWARD_CLUSTERED) || !_setup_rt()) {
+		return;
+	}
+	Ref<RenderBufferDataForwardClustered> rb_data = rb->get_custom_data(RB_SCOPE_FORWARD_CLUSTERED);
+	if (rb_data.is_null() || rb_data->cluster_builder == nullptr) {
+		return;
+	}
+	const RTSceneRequest request = scene_requests.merged(p_render_data->viewport, frame);
+
+	RENDER_TIMESTAMP("Build Requested Scene");
+	RD::get_singleton()->draw_command_begin_label("Build Requested Scene");
+
+	// Same setup as the path tracing frame needs before its capture phase.
+	scene_state.used_uniform_buffer_count = 0;
+	current_cluster_builder = rb_data->cluster_builder;
+	p_render_data->voxel_gi_count = 0;
+	p_render_data->cluster_buffer = current_cluster_builder->get_cluster_buffer();
+	p_render_data->cluster_size = current_cluster_builder->get_cluster_size();
+	p_render_data->cluster_max_elements = current_cluster_builder->get_max_cluster_elements();
+
+	_update_dirty_geometry_instances();
+	const Size2i screen_size = rb->get_internal_size();
+	_setup_lightmaps(p_render_data, *p_render_data->lightmaps, p_render_data->scene_data->cam_transform);
+	p_render_data->scene_data->directional_light_count = _count_directional_lights(p_render_data);
+	const uint32_t scene_uniform_buffer_index = _setup_environment(p_render_data, false, screen_size, screen_size, p_default_bg_color, false);
+	_update_render_base_uniform_set();
+
+	RID rt_environment = p_render_data->environment.is_valid() ? p_render_data->environment : RID();
+	// The warm-up has to compile the pipeline variant the real frame will use, so it asks for the same fog flags.
+	const bool warm_fog = p_warm_up && rt_environment.is_valid() && environment_get_fog_enabled(rt_environment);
+	const bool warm_volumetric_fog = p_warm_up && rt_environment.is_valid() && environment_get_volumetric_fog_enabled(rt_environment);
+	const uint32_t rt_flags = SceneShaderRaytracing::compute_rt_flags(rt_environment, warm_fog, warm_volumetric_fog);
+	RendererRD::MaterialStorage::Samplers samplers = rb->get_samplers();
+
+	raytracing->scene_filter.active = true;
+	raytracing->scene_filter.visible_layers = request.layer_mask;
+	raytracing->scene_filter.gi_only = request.gi_only;
+	RTViewportState *rt_state = _rt_record_and_build(p_render_data, rt_flags, samplers, scene_uniform_buffer_index);
+	raytracing->scene_filter = RenderRaytracing::SceneFilter();
+
+	RD::get_singleton()->draw_command_end_label();
+
+	RTSceneInfo info;
+	if (rt_state && rt_state->tlas.is_valid()) {
+		info.valid = true;
+		info.tlas = rt_state->tlas;
+		info.geometry_buffer = rt_state->geometry_buffer;
+		info.material_buffer = raytracing->get_material_buffer();
+		info.bindless_block = raytracing->get_bindless_block();
+		info.frame = frame;
+	}
+	scene_requests.set_info(info);
+
+	if (info.valid && GLOBAL_GET("rendering/pathtracing/debug/scene_request_test")) {
+		if (!scene_request_test) {
+			scene_request_test = memnew(RTSceneRequestTest);
+		}
+		scene_request_test->run(info, p_render_data->scene_data->cam_transform.origin + Vector3(0, 50, 0), frame);
+	}
+}
+
+// Phases 1 and 2 of the frame (see the comment at the top): records the captures of deformed surfaces and builds the
+// acceleration structures of this view. Needs the scene uniform buffer of the view and fresh surface caches.
+RTViewportState *RenderForwardClusteredPT::_rt_record_and_build(const RenderDataRD *p_render_data, uint32_t p_rt_flags, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index) {
+	_record_rt_captures(p_render_data, p_rt_flags, p_samplers, p_uniform_buffer_index);
+	return raytracing->build_tlas(p_render_data, p_rt_flags, rt_capture_requests);
 }
 
 void RenderForwardClusteredPT::_record_rt_captures(const RenderDataRD *p_render_data, uint32_t p_rt_flags, const RendererRD::MaterialStorage::Samplers &p_samplers, uint32_t p_uniform_buffer_index) {
@@ -901,35 +1038,6 @@ void RenderForwardClusteredPT::_update_pt_volumetric_fog(RenderDataRD *p_render_
 	_update_volumetric_fog(rb, p_render_data->environment, p_render_data->scene_data->cam_projection, p_render_data->scene_data->cam_transform, p_render_data->scene_data->prev_cam_transform.affine_inverse(), RID(), p_directional_light_count, false, p_positional_light_count, p_render_data->voxel_gi_count, *p_render_data->fog_volumes, &ray_query_shadows);
 }
 
-void RenderForwardClusteredPT::_age_out_motion_vectors(const RenderDataRD *p_render_data) {
-	if (!p_render_data) {
-		return;
-	}
-	const uint64_t frame = RSG::rasterizer->get_frame_number();
-
-	// Process RT-only instances
-	if (p_render_data->rt_instances) {
-		for (uint32_t i = 0; i < (uint32_t)p_render_data->rt_instances->size(); i++) {
-			GeometryInstanceForwardClustered *inst =
-					static_cast<GeometryInstanceForwardClustered *>((*p_render_data->rt_instances)[i]);
-			if (inst) {
-				inst->age_out_motion(frame);
-			}
-		}
-	}
-
-	// Process raster instances
-	if (p_render_data->instances) {
-		for (uint32_t i = 0; i < (uint32_t)p_render_data->instances->size(); i++) {
-			GeometryInstanceForwardClustered *inst =
-					static_cast<GeometryInstanceForwardClustered *>((*p_render_data->instances)[i]);
-			if (inst) {
-				inst->age_out_motion(frame);
-			}
-		}
-	}
-}
-
 void RenderForwardClusteredPT::_free_rt_viewport_state(RenderSceneBuffersRD *p_render_buffers) {
 	ERR_FAIL_NULL(p_render_buffers);
 	p_render_buffers->clear_context(RB_SCOPE_DLSS_RR);
@@ -993,6 +1101,9 @@ RenderForwardClusteredPT::~RenderForwardClusteredPT() {
 	}
 	if (fog_shadows) {
 		memdelete(fog_shadows);
+	}
+	if (scene_request_test) {
+		memdelete(scene_request_test);
 	}
 	if (raytracing) {
 		memdelete(raytracing);

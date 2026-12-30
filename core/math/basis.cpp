@@ -407,6 +407,10 @@ Quaternion Basis::get_rotation_quaternion() const {
 		// Ensure that the determinant is 1, such that result is a proper rotation matrix which can be represented by Euler angles.
 		m.scale(Vector3(-1, -1, -1));
 	}
+	if (!m.is_rotation()) {
+		// An axis of length zero (an object scaled to zero, a common way to hide a part) has no rotation: identity, no error.
+		return Quaternion();
+	}
 
 	return m.get_quaternion();
 }

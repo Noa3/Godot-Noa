@@ -95,6 +95,27 @@ namespace UnityEngine
             }
             return new Quaternion(a.x * k0 + b.x * k1, a.y * k0 + b.y * k1, a.z * k0 + b.z * k1, a.w * k0 + b.w * k1).normalized;
         }
+        public static Quaternion LerpUnclamped(Quaternion a, Quaternion b, float t)
+        {
+            if (Dot(a, b) < 0f) b = new Quaternion(-b.x, -b.y, -b.z, -b.w);
+            return new Quaternion(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t).normalized;
+        }
+        // The rotation that turns direction "from" into direction "to" by the shortest arc.
+        public static Quaternion FromToRotation(Vector3 from, Vector3 to)
+        {
+            float m = Mathf.Sqrt(from.sqrMagnitude * to.sqrMagnitude);
+            if (m < 1E-15f) return identity;
+            float d = Vector3.Dot(from, to) / m;
+            if (d < -0.999999f)
+            {
+                // Opposite directions: half a turn around any axis perpendicular to "from".
+                var axis = Vector3.Cross(Vector3.right, from);
+                if (axis.sqrMagnitude < 1E-6f) axis = Vector3.Cross(Vector3.up, from);
+                return AngleAxis(180f, axis.normalized);
+            }
+            var c = Vector3.Cross(from, to);
+            return new Quaternion(c.x, c.y, c.z, m + Vector3.Dot(from, to)).normalized;
+        }
         public static Quaternion Lerp(Quaternion a, Quaternion b, float t)
         {
             t = Mathf.Clamp01(t);

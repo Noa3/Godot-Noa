@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CameraOverlay" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		One overlay of a [CameraStack]: a camera whose view is drawn on top of the base view.
+	</brief_description>
+	<description>
+		The camera is a [Camera2D] or [Camera3D] elsewhere in the scene. It stays where it is and is not current in the base view; the stack renders what it sees in its own transparent viewport and draws the result over the base view. The viewport shares the world of the base view (same objects, lights and environment).
+		Effects of the base view (glow, screen space effects, adjustments, the background) do not apply to the overlay. An overlay camera's own [member Camera3D.environment], [member Camera3D.attributes] and [member Camera3D.compositor] apply to the overlay only. To process everything drawn so far, give the overlay a [member material] whose shader reads [code]hint_screen_texture[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="camera" type="NodePath" setter="set_camera" getter="get_camera" default="NodePath(&quot;&quot;)">
+			Path to the overlay camera, relative to the [CameraStack]. A [Camera3D] overlay uses its own [member Camera3D.cull_mask]; a [Camera2D] overlay uses [member canvas_cull_mask].
+		</member>
+		<member name="canvas_cull_mask" type="int" setter="set_canvas_cull_mask" getter="get_canvas_cull_mask" default="4294967295">
+			Which [member CanvasItem.visibility_layer] layers a 2D overlay draws. Used when the camera is a [Camera2D], or a [Camera3D] with [member draw_canvas_items]. Note that a [CanvasItem] outside the mask also hides its children, as everywhere in Godot.
+		</member>
+		<member name="canvas_pixels_per_unit" type="float" setter="set_canvas_pixels_per_unit" getter="get_canvas_pixels_per_unit" default="100.0">
+			With [member draw_canvas_items]: how many 2D pixels one 3D unit of the overlay camera stands for (Unity imports use 100). The 2D position of a point is [code](x, -y)[/code] times this value.
+		</member>
+		<member name="draw_canvas_items" type="bool" setter="set_draw_canvas_items" getter="is_drawing_canvas_items" default="false">
+			Only for a [Camera3D] overlay: the overlay also draws the 2D items of the base view's world (sprites, controls, polygons) whose [member CanvasItem.visibility_layer] is in [member canvas_cull_mask], as an orthogonal camera at its position and size would see them: the camera position (x, y) is the centre of the view and [member Camera3D.size] spans the view height (or width with [constant Camera3D.KEEP_WIDTH]) in units of [member canvas_pixels_per_unit] pixels. Rotation and perspective are ignored. Without it a 3D overlay draws only 3D objects and the [member canvas_layers] handed to it. Keep these layers out of the base view with [member CameraStack.base_canvas_cull_mask].
+		</member>
+		<member name="canvas_layers" type="Array" setter="set_canvas_layers" getter="get_canvas_layers" default="[]">
+			[CanvasLayer] nodes (paths relative to the [CameraStack]) that are drawn in this overlay instead of in the base view, for example a canvas that belongs to this camera. They go back to the base view when the overlay is removed or inactive.
+		</member>
+		<member name="clear_depth" type="bool" setter="set_clear_depth" getter="is_clear_depth" default="true">
+			Unity's Clear Depth. Only [code]true[/code] is supported: the overlay is always drawn on top of the view below it. Setting it to [code]false[/code] prints a warning once and has no effect.
+		</member>
+		<member name="base_lighting" type="bool" setter="set_base_lighting" getter="is_using_base_lighting" default="true">
+			If [code]true[/code] a 3D overlay without an environment of its own is lit by the ambient light and reflections of the base view's environment. If [code]false[/code] it gets none of them, only its own lights: an overlay that is unlit or lit by its own lights then skips the sky setup, which saves about 0.07 ms per frame at 1080p when the base view uses a sky. No effect on a 2D overlay or on a camera with its own [member Camera3D.environment].
+		</member>
+		<member name="msaa_3d" type="int" setter="set_msaa_3d" getter="get_msaa_3d" default="-1">
+			Multisample anti-aliasing of a 3D overlay: [code]-1[/code] uses the setting of the base view, [code]0[/code] turns it off, [code]1[/code] to [code]3[/code] are 2x, 4x and 8x. Each step costs memory (the multisampled buffers of the overlay, about 165 MiB at 1080p and 637 MiB at 4K for 4x); [member Viewport.screen_space_aa] is inherited and much cheaper.
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code] the overlay has no viewport and costs nothing.
+		</member>
+		<member name="material" type="Material" setter="set_material" getter="get_material">
+			Material of the quad that draws the overlay over the base view. A [ShaderMaterial] whose shader reads [code]hint_screen_texture[/code] sees everything drawn below the overlay, so an effect can apply to the whole stack so far.
+		</member>
+		<member name="render_shadows" type="bool" setter="set_render_shadows" getter="is_rendering_shadows" default="true">
+			If [code]false[/code] the 3D overlay gets no positional shadow atlas (less memory, no omni and spot light shadows on overlay objects).
+		</member>
+	</members>
+</class>

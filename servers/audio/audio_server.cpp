@@ -36,6 +36,7 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "scene/resources/audio/audio_stream_disk.h"
 #include "scene/scene_string_names.h"
 #include "servers/audio/audio_bus_layout.h"
 #include "servers/audio/audio_driver.h"
@@ -49,6 +50,8 @@
 #endif
 
 void AudioServer::_driver_process(int p_frames, int32_t *p_buffer) {
+	// Godot-Noa: playbacks streamed from disk must not wait for the worker on this thread (not on the main thread).
+	AudioStreamPlaybackDisk::mark_realtime_thread();
 	mix_count++;
 	int todo = p_frames;
 
@@ -1141,6 +1144,10 @@ void AudioServer::set_playback_speed_scale(float p_scale) {
 	playback_speed_scale = p_scale;
 }
 
+Dictionary AudioServer::get_disk_stream_stats() const {
+	return AudioDiskStreamer::get_stats();
+}
+
 float AudioServer::get_playback_speed_scale() const {
 	return playback_speed_scale;
 }
@@ -1529,6 +1536,7 @@ void AudioServer::init() {
 	virtual_loops = GLOBAL_DEF_RST("audio/voices/virtual_loops", false);
 	speaker_mode_override = GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "audio/driver/speaker_mode", PROPERTY_HINT_ENUM, "Automatic:-1,Stereo:0,Surround 3.1:1,Surround 5.1:2,Surround 7.1:3"), -1);
 	binaural_headphones = GLOBAL_DEF("audio/general/3d_binaural_headphones", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/streaming/buffer_ms", PROPERTY_HINT_RANGE, "50,5000,10,or_greater,suffix:ms"), 500);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/occlusion/max_queries_per_frame", PROPERTY_HINT_RANGE, "1,4096,1,or_greater"), 64);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/voices/max_real_voices", PROPERTY_HINT_RANGE, "0,1024,1,or_greater"), 0);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "audio/voices/max_per_sound", PROPERTY_HINT_RANGE, "0,256,1,or_greater"), 0);
@@ -2150,6 +2158,7 @@ void AudioServer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("set_playback_speed_scale", "scale"), &AudioServer::set_playback_speed_scale);
 	ClassDB::bind_method(D_METHOD("get_playback_speed_scale"), &AudioServer::get_playback_speed_scale);
+	ClassDB::bind_method(D_METHOD("get_disk_stream_stats"), &AudioServer::get_disk_stream_stats);
 
 	ClassDB::bind_method(D_METHOD("lock"), &AudioServer::lock);
 	ClassDB::bind_method(D_METHOD("unlock"), &AudioServer::unlock);
@@ -2221,6 +2230,8 @@ AudioServer::~AudioServer() {
 	// Cleanup resources while we still have an active AudioServer singleton,
 	// for resources that depend on the singleton still existing.
 	_cleanup_lists();
+
+	AudioDiskStreamer::shutdown();
 
 	singleton = nullptr;
 }

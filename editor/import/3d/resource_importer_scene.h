@@ -157,6 +157,9 @@ public:
 
 	virtual void pre_process(Node *p_scene, const HashMap<StringName, Variant> &p_options);
 	virtual void post_process(Node *p_scene, const HashMap<StringName, Variant> &p_options);
+
+	// The file being imported, set by the scene importer before pre_process() runs (for plugins that read data next to the file).
+	String source_file;
 };
 
 VARIANT_ENUM_CAST(EditorScenePostImportPlugin::InternalImportCategory)

@@ -1,7 +1,7 @@
 # Project Checker
 
 Looks through the whole project for things that cost size or speed, or that are broken, and explains each one in plain
-words. It is the Godot-Noa counterpart of what other engines call a project auditor.
+words. It is the GodotN counterpart of what other engines call a project auditor.
 
 - **Editor**: Project → Tools → Project Checker…, then "Run Checks".
 - **Command line** (for build scripts):
@@ -25,12 +25,14 @@ export template.
 | `texture_no_mipmaps` | Warning | A texture used by a 3D material that samples with mipmaps, imported without them. | Turn on mipmaps. |
 | `texture_uncompressed` | Warning | A texture ≥ 1024 px used in 3D that is Lossless, Lossy or VRAM Uncompressed. | Import as VRAM Compressed. |
 | `audio_wav_large` | Warning | An uncompressed WAV of 2 MiB or more. | None (quality decision). |
+| `audio_long_in_memory` | Info | An MP3 or Ogg track of about a minute or more that is imported In Memory (length read from the file header; for variable-bitrate MP3 without a Xing header it is a rough value). See [AUDIO_STREAMING.md](AUDIO_STREAMING.md). | None (note only; the person chooses Streamed From Disk). |
 | `script_expensive_call` | Warning | `get_node`, `$Path`, `%Name`, `find_child`, `get_nodes_in_group` or `load` inside `_process` / `_physics_process`. | None, the text says what to do (`@onready`, `preload`). |
 | `script_untyped_variables` | Info | Two or more `var x = …` without a type in `_process` / `_physics_process`. | None. |
 | `missing_reference` | Error | `ext_resource` paths of scenes/resources, `preload("res://…")` / `load("res://…")` with a plain path, the main scene and autoloads that point to a file that does not exist (a moved file that still resolves by its uid is fine). | None. |
 | `no_main_scene` | Warning | The project has scenes but no main scene. | None. |
 | `renderer_2d_project` | Info | No 3D content found anywhere, but the Forward+ renderer. | None. |
 | `large_world_origin` | Info / Warning | A text scene places a 3D node more than 8 km (Warning: more than 20 km) from the origin (positions of all parents are added up), the scene has no `FloatingOrigin` node (nor does a scene that instances it), no script mentions `FloatingOrigin` or `WorldPosition`, and the editor is not a double precision build. Directional lights are ignored. Only when the module `large_world` is in the build. | None. See `LARGE_WORLDS.md`. |
+| `class_name_collision` | Warning | A GDScript `class_name`, inner class or script member (`const Timeline = preload(...)`, `var`, `func`, `signal`, `enum`, not indented), a C# `[GlobalClass]` class or an autoload (not in `addons/`) that has the same name as a class GodotN adds to Godot (`Timeline`, `InputManager`, `SaveSystem`, ...). Only classes that exist in this build. Names in comments and strings do not count. The project class wins in scripts (GDScript warning `SHADOWED_FORK_CLASS`), so this is information, not a break. | None; rename it only if something expects the GodotN class. See "Class names that can collide with your own classes" in `DIFFERENCES_FROM_GODOT_4_8.md`. |
 | `duplicate_file` | Info | Files with exactly the same content (≥ 4 KiB, not in `addons/`). | None, because references are by path. |
 | `unused_file` | Info | Files that nothing reaches. Uses the same analysis as the export option "Strip Unused Files" (`editor/export/godot_noa_strip_unused.*`), so both agree. | None. |
 

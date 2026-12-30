@@ -72,6 +72,7 @@ const char *EditorBuildProfile::build_option_identifiers[BUILD_OPTION_MAX] = {
 	"metal",
 	"opengl3",
 	"raytracing",
+	"bblight",
 	"disable_physics_2d",
 	"module_godot_physics_2d_enabled",
 	"disable_physics_3d",
@@ -107,6 +108,7 @@ const bool EditorBuildProfile::build_option_disabled_by_default[BUILD_OPTION_MAX
 	false, // METAL
 	false, // OPENGL
 	false, // RAYTRACING
+	false, // BBLIGHT
 	false, // PHYSICS_2D
 	false, // PHYSICS_GODOT_2D
 	false, // PHYSICS_3D
@@ -142,6 +144,7 @@ const bool EditorBuildProfile::build_option_disable_values[BUILD_OPTION_MAX] = {
 	false, // METAL
 	false, // OPENGL
 	false, // RAYTRACING
+	false, // BBLIGHT
 	true, // PHYSICS_2D
 	false, // PHYSICS_GODOT_2D
 	true, // PHYSICS_3D
@@ -177,6 +180,7 @@ const bool EditorBuildProfile::build_option_explicit_use[BUILD_OPTION_MAX] = {
 	false, // METAL
 	false, // OPENGL
 	true, // RAYTRACING
+	true, // BBLIGHT
 	false, // PHYSICS_2D
 	false, // PHYSICS_GODOT_2D
 	false, // PHYSICS_3D
@@ -211,6 +215,7 @@ const EditorBuildProfile::BuildOptionCategory EditorBuildProfile::build_option_c
 	BUILD_OPTION_CATEGORY_GRAPHICS, // METAL
 	BUILD_OPTION_CATEGORY_GRAPHICS, // OPENGL
 	BUILD_OPTION_CATEGORY_GRAPHICS, // RAYTRACING
+	BUILD_OPTION_CATEGORY_GRAPHICS, // BBLIGHT
 	BUILD_OPTION_CATEGORY_PHYSICS, // PHYSICS_2D
 	BUILD_OPTION_CATEGORY_PHYSICS, // PHYSICS_GODOT_2D
 	BUILD_OPTION_CATEGORY_PHYSICS, // PHYSICS_3D
@@ -252,6 +257,9 @@ const HashMap<EditorBuildProfile::BuildOption, LocalVector<EditorBuildProfile::B
 			BUILD_OPTION_MOBILE_RENDERER,
 	} },
 	{ BUILD_OPTION_RAYTRACING, {
+			BUILD_OPTION_FORWARD_RENDERER,
+	} },
+	{ BUILD_OPTION_BBLIGHT, {
 			BUILD_OPTION_FORWARD_RENDERER,
 	} },
 	{ BUILD_OPTION_PHYSICS_GODOT_2D, {
@@ -764,6 +772,11 @@ EditorBuildProfile::EditorBuildProfile() {
 		{ "rendering/raytracing/enabled", { true } },
 	};
 	build_option_settings.insert(BUILD_OPTION_RAYTRACING, settings_raytracing);
+
+	HashMap<String, LocalVector<Variant>> settings_bblight = {
+		{ "rendering/global_illumination/bblight/enabled", { true } },
+	};
+	build_option_settings.insert(BUILD_OPTION_BBLIGHT, settings_bblight);
 
 	HashMap<String, LocalVector<Variant>> settings_d3d12 = {
 		{ "rendering/rendering_device/driver", { "d3d12" } },

@@ -31,7 +31,10 @@
 #include "class_db.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
+#include "core/object/fork_classes.h"
 #include "core/object/ref_counted.h"
+#include "core/object/script_language.h"
 #include "core/templates/sort_array.h"
 #include "core/version.h"
 
@@ -1788,6 +1791,43 @@ bool ClassDB::is_class_exposed(const StringName &p_class) {
 	ClassInfo *ti = classes.getptr(p_class);
 	ERR_FAIL_NULL_V_MSG(ti, false, vformat("Cannot get class '%s'.", String(p_class)));
 	return ti->exposed;
+}
+
+bool ClassDB::is_class_fork_added(const StringName &p_class) {
+	// Binary search in the sorted generated list. No allocation: this runs for every identifier the GDScript analyzer resolves.
+	const char32_t *name = p_class.get_data();
+	int low = 0;
+	int high = ForkClasses::COUNT - 1;
+	while (low <= high) {
+		const int mid = low + (high - low) / 2;
+		const char *entry = ForkClasses::ENTRIES[mid].name;
+		int i = 0;
+		while (name[i] != 0 && name[i] == (char32_t)(uint8_t)entry[i]) {
+			i++;
+		}
+		const char32_t a = name[i];
+		const char32_t b = (char32_t)(uint8_t)entry[i];
+		if (a == b) {
+			return true;
+		}
+		if (a < b) {
+			high = mid - 1;
+		} else {
+			low = mid + 1;
+		}
+	}
+	return false;
+}
+
+bool ClassDB::is_class_shadowed(const StringName &p_class) {
+	if (!is_class_fork_added(p_class) || !class_exists(p_class)) {
+		return false;
+	}
+	if (ScriptServer::is_global_class(p_class)) {
+		return true;
+	}
+	const ProjectSettings *ps = ProjectSettings::get_singleton();
+	return ps && ps->has_autoload(p_class) && ps->get_autoload(p_class).is_singleton;
 }
 
 bool ClassDB::is_class_reloadable(const StringName &p_class) {

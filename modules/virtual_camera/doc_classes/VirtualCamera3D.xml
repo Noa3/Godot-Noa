@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VirtualCamera3D" inherits="Node3D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A camera position and lens that a [CameraBrain3D] can switch to and blend to.
+	</brief_description>
+	<description>
+		A virtual camera is not rendered itself. A [CameraBrain3D] looks at all active virtual cameras, takes the one with the highest [member priority] (among equal ones the one activated last) and moves the real [Camera3D] there, blending when the choice changes.
+		A virtual camera can follow a node ([member follow]), look at a node ([member look_at_target]) with a dead zone in which the target may move without the camera turning, and shake ([method shake], [member noise_amplitude]). Without follow and look-at target the camera's own transform is used, so it can also just stand somewhere.
+		It does its work every frame (after the nodes it follows, before the brain), not in the editor. The module can be left out of a build with [code]module_virtual_camera_enabled=no[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_shake_transform" qualifiers="const">
+			<return type="Transform3D" />
+			<description>
+				Returns the extra movement of the shake and noise at this moment (position and roll, in camera space). The brain applies it to the real camera.
+			</description>
+		</method>
+		<method name="is_shaking" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a shake started with [method shake] lasts.
+			</description>
+		</method>
+		<method name="shake">
+			<return type="void" />
+			<param index="0" name="strength" type="float" />
+			<param index="1" name="duration" type="float" />
+			<param index="2" name="frequency" type="float" default="15.0" />
+			<description>
+				Starts a short shake (an impact, an explosion) that fades out over [param duration] seconds. [param strength] of [code]1.0[/code] is a clearly visible shake, [param frequency] is how fast it jitters.
+			</description>
+		</method>
+		<method name="snap_to_targets">
+			<return type="void" />
+			<description>
+				Forgets the smoothed position and aim; on the next frame the camera jumps to where [member follow] and [member look_at_target] want it.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="active" type="bool" setter="set_active" getter="is_active" default="true">
+			If [code]false[/code], the brain ignores this camera. Setting it to [code]true[/code] again makes it the most recently activated one.
+		</member>
+		<member name="aim_damping" type="float" setter="set_aim_damping" getter="get_aim_damping" default="0.0">
+			Time constant in seconds with which the camera turns toward the target after it left the dead zone. [code]0[/code] turns at once.
+		</member>
+		<member name="blend_style" type="int" setter="set_blend_style" getter="get_blend_style" default="-1">
+			The curve of the blend [i]to[/i] this camera: [code]-1[/code] the brain's default, [code]0[/code] cut, [code]1[/code] linear, [code]2[/code] ease in, [code]3[/code] ease out, [code]4[/code] ease in-out.
+		</member>
+		<member name="blend_time" type="float" setter="set_blend_time" getter="get_blend_time" default="-1.0">
+			How long the blend to this camera takes in seconds. [code]-1[/code] uses [member CameraBrain3D.default_blend_time].
+		</member>
+		<member name="dead_zone" type="Vector2" setter="set_dead_zone" getter="get_dead_zone" default="Vector2(0, 0)">
+			Half width and half height of the dead zone in degrees, seen from the camera. While the look-at target is inside, the camera does not turn.
+		</member>
+		<member name="follow" type="NodePath" setter="set_follow" getter="get_follow" default="NodePath(&quot;&quot;)">
+			A [Node3D] to follow (path relative to this node). The camera is placed at the target plus [member follow_offset].
+		</member>
+		<member name="follow_damping" type="float" setter="set_follow_damping" getter="get_follow_damping" default="0.0">
+			Time constant in seconds with which the camera catches up with the target. Frame-rate independent. [code]0[/code] follows exactly.
+		</member>
+		<member name="follow_offset" type="Vector3" setter="set_follow_offset" getter="get_follow_offset" default="Vector3(0, 2, 5)">
+			Position relative to the followed node.
+		</member>
+		<member name="follow_offset_in_target_space" type="bool" setter="set_follow_offset_in_target_space" getter="is_follow_offset_in_target_space" default="false">
+			If [code]true[/code], [member follow_offset] turns with the target (a camera behind a character); otherwise it is in world axes.
+		</member>
+		<member name="fov" type="float" setter="set_fov" getter="get_fov" default="75.0">
+			Field of view in degrees that the real camera gets while this camera is shown.
+		</member>
+		<member name="look_at_offset" type="Vector3" setter="set_look_at_offset" getter="get_look_at_offset" default="Vector3(0, 0, 0)">
+			Point to aim at relative to the look-at target (for example up to the head).
+		</member>
+		<member name="look_at_target" type="NodePath" setter="set_look_at" getter="get_look_at" default="NodePath(&quot;&quot;)">
+			A [Node3D] to keep in view (path relative to this node).
+		</member>
+		<member name="noise_amplitude" type="float" setter="set_noise_amplitude" getter="get_noise_amplitude" default="0.0">
+			Strength of a constant gentle movement, like a handheld camera. [code]0[/code] is off.
+		</member>
+		<member name="noise_frequency" type="float" setter="set_noise_frequency" getter="get_noise_frequency" default="1.0">
+			Speed of the constant movement.
+		</member>
+		<member name="priority" type="int" setter="set_priority" getter="get_priority" default="10">
+			The active camera with the highest priority is shown.
+		</member>
+	</members>
+</class>

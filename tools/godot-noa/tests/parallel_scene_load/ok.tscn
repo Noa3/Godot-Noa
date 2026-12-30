@@ -1,0 +1,20 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="PackedScene" path="res://leaf.tscn" id="1"]
+[ext_resource type="Script" path="res://tool_node.gd" id="2"]
+[ext_resource type="Resource" path="res://data.myfmt" id="3"]
+[ext_resource type="Script" path="res://side_effect_resource.gd" id="4"]
+
+[sub_resource type="Resource" id="Resource_1"]
+script = ExtResource("4")
+value = 11
+
+[node name="Root" type="Node3D"]
+script = ExtResource("2")
+metadata/fmt = ExtResource("3")
+metadata/sub = SubResource("Resource_1")
+
+[node name="A" parent="." instance=ExtResource("1")]
+
+[node name="B" parent="." instance=ExtResource("1")]
+amount = 5

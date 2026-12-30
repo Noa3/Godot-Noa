@@ -65,13 +65,15 @@ protected:
 	GDVIRTUAL0RC_REQUIRED(String, _get_name)
 	GDVIRTUAL0RC(String, _get_display_name)
 	GDVIRTUAL0RC(int, _get_features)
-	// Licence terms the developer has to follow before shipping a game with this package.
+	// License terms the developer has to follow before shipping a game with this package.
 	GDVIRTUAL0RC(String, _get_license_notice)
 	GDVIRTUAL0RC(String, _get_license_url)
 
 	// Called before the Vulkan instance or device exist. Return the extensions the vendor library needs.
 	GDVIRTUAL0RC(PackedStringArray, _get_vulkan_instance_extensions)
 	GDVIRTUAL2RC(PackedStringArray, _get_vulkan_device_extensions, int64_t, int64_t) // VkInstance, VkPhysicalDevice.
+	// Names of Vulkan device features the vendor library needs (see UpscalerRegistry::collect_vulkan_device_features).
+	GDVIRTUAL0RC(PackedStringArray, _get_vulkan_device_features)
 
 	// Called once on the render thread after the device exists. `device_info` has the keys
 	// "api", "instance", "physical_device", "device", "queue", "queue_family_index", "device_name"
@@ -106,6 +108,7 @@ public:
 	String get_license_url() const;
 	PackedStringArray get_vulkan_instance_extensions() const;
 	PackedStringArray get_vulkan_device_extensions(uint64_t p_instance, uint64_t p_physical_device) const;
+	PackedStringArray get_vulkan_device_features() const;
 	bool initialize(const Dictionary &p_device_info);
 	void shutdown();
 	Size2i get_render_size(const Size2i &p_target_size, float p_scale) const;
@@ -135,6 +138,9 @@ class UpscalerRegistry : public Object {
 	bool device_info_set = false;
 	uint32_t generation = 0; // Bumped whenever the set of usable plugins or the active plugin changes.
 	Dictionary device_info;
+	PackedStringArray enabled_vulkan_features;
+	PackedStringArray enabled_vulkan_instance_extensions;
+	PackedStringArray enabled_vulkan_device_extensions;
 
 	int _find(const String &p_name) const;
 	String _resolve_active_name_locked() const;
@@ -159,6 +165,13 @@ public:
 	// Vulkan extensions requested by all registered plugins. Called by the Vulkan drivers.
 	PackedStringArray collect_vulkan_instance_extensions() const;
 	PackedStringArray collect_vulkan_device_extensions(uint64_t p_instance, uint64_t p_physical_device) const;
+	// Vulkan device features requested by all registered plugins, by name. The Vulkan driver knows how to enable these:
+	// "mutable_descriptor_type" (VK_EXT_mutable_descriptor_type) and "shader_integer_dot_product" (VK_KHR_shader_integer_dot_product).
+	PackedStringArray collect_vulkan_device_features() const;
+	// The Vulkan driver reports which of the requested features it enabled; plugins see them as "enabled_features" in the device info.
+	void set_enabled_vulkan_features(const PackedStringArray &p_features);
+	// The Vulkan extensions the engine enabled, so a package can check that everything its vendor library asked for is there.
+	void set_enabled_vulkan_extensions(const PackedStringArray &p_instance_extensions, const PackedStringArray &p_device_extensions);
 	// Called by the renderer when the device exists (render thread). Initializes plugins, also those registered later.
 	void initialize_for_device(const Dictionary &p_device_info);
 	// The plugin the scaling mode "Plugin" uses right now, or null when none is usable.

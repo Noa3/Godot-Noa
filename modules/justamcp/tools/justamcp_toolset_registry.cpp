@@ -204,7 +204,8 @@ Dictionary JustAMCPToolsetRegistry::call_toolset(const String &p_toolset_name, c
 	}
 	if (!entry.category.is_empty() && !JustAMCPSettingsResolver::is_tool_executable(entry.category, full_tool_name)) {
 		result["ok"] = false;
-		result["error"] = "Tool is disabled: " + full_tool_name;
+		// Name the switch so the person (an MCP client cannot flip it) knows what to set before the editor starts.
+		result["error"] = "Tool is disabled: " + full_tool_name + ". Turn it on with the setting blazium/justamcp/tools/" + entry.category + "/" + full_tool_name + " (editor setting, or project setting when the editor runs headless); it cannot be changed through MCP.";
 		return result;
 	}
 	return entry.execute_tool.call(full_tool_name, p_args);

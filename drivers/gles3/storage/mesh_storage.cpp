@@ -2334,25 +2334,25 @@ void MeshStorage::_update_dirty_multimesh(MultiMesh *p_multimesh, bool p_uses_mo
 	}
 }
 
-void GLES3::MeshStorage::multimesh_vertex_attrib_setup(GLuint p_instance_buffer, uint32_t p_stride, bool p_uses_format_2d, bool p_has_color_or_custom_data, int p_attrib_base_index) {
+void GLES3::MeshStorage::multimesh_vertex_attrib_setup(GLuint p_instance_buffer, uint32_t p_stride, bool p_uses_format_2d, bool p_has_color_or_custom_data, int p_attrib_base_index, uint32_t p_byte_offset) {
 	glBindBuffer(GL_ARRAY_BUFFER, p_instance_buffer);
 
 	glEnableVertexAttribArray(p_attrib_base_index + 0);
-	glVertexAttribPointer(p_attrib_base_index + 0, 4, GL_FLOAT, GL_FALSE, p_stride * sizeof(float), CAST_INT_TO_UCHAR_PTR(0));
+	glVertexAttribPointer(p_attrib_base_index + 0, 4, GL_FLOAT, GL_FALSE, p_stride * sizeof(float), CAST_INT_TO_UCHAR_PTR(p_byte_offset));
 	glVertexAttribDivisor(p_attrib_base_index + 0, 1);
 	glEnableVertexAttribArray(p_attrib_base_index + 1);
-	glVertexAttribPointer(p_attrib_base_index + 1, 4, GL_FLOAT, GL_FALSE, p_stride * sizeof(float), CAST_INT_TO_UCHAR_PTR(sizeof(float) * 4));
+	glVertexAttribPointer(p_attrib_base_index + 1, 4, GL_FLOAT, GL_FALSE, p_stride * sizeof(float), CAST_INT_TO_UCHAR_PTR(p_byte_offset + sizeof(float) * 4));
 	glVertexAttribDivisor(p_attrib_base_index + 1, 1);
 	if (!p_uses_format_2d) {
 		glEnableVertexAttribArray(p_attrib_base_index + 2);
-		glVertexAttribPointer(p_attrib_base_index + 2, 4, GL_FLOAT, GL_FALSE, p_stride * sizeof(float), CAST_INT_TO_UCHAR_PTR(sizeof(float) * 8));
+		glVertexAttribPointer(p_attrib_base_index + 2, 4, GL_FLOAT, GL_FALSE, p_stride * sizeof(float), CAST_INT_TO_UCHAR_PTR(p_byte_offset + sizeof(float) * 8));
 		glVertexAttribDivisor(p_attrib_base_index + 2, 1);
 	}
 
 	if (p_has_color_or_custom_data) {
 		uint32_t color_custom_offset = p_uses_format_2d ? 8 : 12;
 		glEnableVertexAttribArray(p_attrib_base_index + 3);
-		glVertexAttribIPointer(p_attrib_base_index + 3, 4, GL_UNSIGNED_INT, p_stride * sizeof(float), CAST_INT_TO_UCHAR_PTR(color_custom_offset * sizeof(float)));
+		glVertexAttribIPointer(p_attrib_base_index + 3, 4, GL_UNSIGNED_INT, p_stride * sizeof(float), CAST_INT_TO_UCHAR_PTR(p_byte_offset + color_custom_offset * sizeof(float)));
 		glVertexAttribDivisor(p_attrib_base_index + 3, 1);
 	} else {
 		// Set all default instance color and custom data values to 1.0 or 0.0 using a compressed format.

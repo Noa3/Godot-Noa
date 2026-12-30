@@ -1,9 +1,9 @@
-# Audio-Messung
+# Audio measurement
 
-Linux, Engine-Binary `GODOT`:
+Linux, engine binary `GODOT`:
 
 ```
 $GODOT --headless --audio-driver Dummy --path tools/godot-noa/audio_bench -- n=500 mode=near
 ```
 
-`mode`: `near`, `far` (mit `max=100`), `silent`. Gibt eine Zeile `RESULT ...` mit CPU-Prozent je Thread aus. Siehe `docs/godot-noa/AUDIO_MESSUNG.md`.
+`mode`: `near`, `far` (with `max=100`), `silent`. Prints one `RESULT ...` line with the CPU percentage per thread. See `docs/godot-noa/AUDIO_MESSUNG.md`.

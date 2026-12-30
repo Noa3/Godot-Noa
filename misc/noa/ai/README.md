@@ -1,40 +1,23 @@
-# KI-Werkzeuge für Godot-Noa (Blazium Skills, Subagents, CLI)
+# AI tools for GodotN (Blazium skills, subagents, CLI)
 
-Stand: 2026-12-25. Alle drei Projekte stehen unter der MIT-Lizenz (Copyright Blazium Games).
-Wir übernehmen **keinen** ihrer Dateien in dieses Repository. Sie werden von den
-Entwicklern bei Bedarf selbst installiert. Dadurch bleibt die Engine klein und ohne
-fremde Updates im Repo. Der Adapter in `godot-noa-adapter/` ist unser eigener Text.
+Status: 2026-12-25. All three projects are MIT-licensed (copyright Blazium Games). We take **none** of their files into this repository. Developers install them themselves when needed, which keeps the engine small and free of third-party updates. The adapter in `godot-noa-adapter/` is our own text.
 
-| Projekt | Was es bringt | Einbindung |
+| Project | What it provides | Integration |
 |---|---|---|
-| [blazium-skills](https://github.com/blazium-games/blazium-skills) | 114 Markdown-Anleitungen, die ein KI-Assistent vor der Arbeit liest (GDScript, Szenen, Physik, UI, Export, Steam, Autowork, JustAMCP ...). | Per Claude-Code-Plugin installieren (siehe unten). Der Adapter sagt dem Assistenten, was in Godot-Noa anders ist. |
-| [blazium-subagents](https://github.com/blazium-games/blazium-subagents) | 51 Rollen (Producer, Designer, Programmierer, QA ...) mit einem Orchestrator, die die Skills nutzen. | Optional, nach den Skills. Gleiche Anpassung nötig. |
-| [blazium-cli](https://github.com/blazium-games/blazium-cli) | Go-Programm (Editor-Verwaltung, `remote`, `mcp`/`proxy`, `doctor`, `deploy`). | **Wird nicht gebraucht.** Das Nützliche steckt in C++ im Editor: `--mcp-stdio-proxy` (Brücke für KI-Clients) und `tools/godot-noa/mcp_call.py`. Tabelle: [`../CLI_COMMANDS.md`](../CLI_COMMANDS.md). `deploy` gibt es nicht. |
+| [blazium-skills](https://github.com/blazium-games/blazium-skills) | 114 Markdown guides that an AI assistant reads before working (GDScript, scenes, physics, UI, export, Steam, Autowork, JustAMCP ...). | Install as a Claude Code plugin (see below). The adapter tells the assistant what is different in GodotN. |
+| [blazium-subagents](https://github.com/blazium-games/blazium-subagents) | 51 roles (producer, designer, programmer, QA ...) with an orchestrator that use the skills. | Optional, after the skills. Needs the same adaptation. |
+| [blazium-cli](https://github.com/blazium-games/blazium-cli) | Go program (editor management, `remote`, `mcp`/`proxy`, `doctor`, `deploy`). | **Not needed.** The useful part is in C++ in the editor: `--mcp-stdio-proxy` (bridge for AI clients) and `tools/godot-noa/mcp_call.py`. Table: [`../CLI_COMMANDS.md`](../CLI_COMMANDS.md). There is no `deploy`. |
 
-## Was in Godot-Noa funktioniert
+## What works in GodotN
 
-Aus Blazium ist übernommen: JustAMCP (MCP-Server im Editor), Autowork (Tests), Remote Control,
-HTTP-Server, Asset Tags, Semantic Search, GOAP, DotEnv/INI/CSV/YAML, JWT, SQLite, Tiled-Import, JSON-Modul,
-ClickerTools, Socket.IO, RCON, DragonBones, TrenchBroom, NavMesh-Export.
-Passende Skills: `blazium-mcp`, `blazium-autowork`, `blazium-asset-tags`, `blazium-semantic-search`,
-`blazium-goap`, `blazium-httpserver`, `blazium-config`, `blazium-csv`, `blazium-jwt`, dazu alle
-Engine-Grundlagen (`blazium-gdscript`, Szenen, 2D/3D, Physik, UI, Animation, Shader, Input) und die
-Genre-Leitfäden, soweit sie nur Godot-APIs nutzen.
+Taken over from Blazium: JustAMCP (MCP server in the editor), Autowork (tests), Remote Control, HTTP server, Asset Tags, Semantic Search, GOAP, DotEnv/INI/CSV/YAML, JWT, SQLite, Tiled import, JSON module, ClickerTools, Socket.IO, RCON, DragonBones, TrenchBroom, NavMesh export. Matching skills: `blazium-mcp`, `blazium-autowork`, `blazium-asset-tags`, `blazium-semantic-search`, `blazium-goap`, `blazium-httpserver`, `blazium-config`, `blazium-csv`, `blazium-jwt`, plus all engine basics (`blazium-gdscript`, scenes, 2D/3D, physics, UI, animation, shaders, input) and the genre guides as far as they use only Godot APIs.
 
-Nicht vorhanden (Skills dazu laufen ins Leere): Steam, Discord, Luau, Xbox, Hub, Blazium Games,
-Crash Reporter, ColdStorage, Town SDK, KI-Module (llama.cpp, sherpa-onnx, AI Context/Controller),
-GIF, Multiuser-Editor, Twitch/Kick/OBS/IRC. Diese kommen erst, wenn die
-jeweiligen Module portiert sind.
+Not present (skills for them lead nowhere): Steam, Discord, Luau, Xbox, Hub, Blazium Games, Crash Reporter, ColdStorage, Town SDK, AI modules (llama.cpp, sherpa-onnx, AI Context/Controller), GIF, multiuser editor, Twitch/Kick/OBS/IRC. They come only when the respective modules are ported.
 
-## Sicherheit
+## Security
 
-- Der JustAMCP-Server ist aus, bindet nur an 127.0.0.1 und hat Eval aus. Einschalten bewusst
-  in den Einstellungen (`blazium/justamcp/server_enabled`). Die Skills raten teils, Eval oder
-  Schreibrechte zu nutzen; das gilt in Godot-Noa nur, wenn der Entwickler es freigibt.
-- Der Inhalt der drei Repositories wurde gelesen (Skills, Agent-Prompts, Skripte, Plugin-Manifeste):
-  keine versteckten Befehle, keine Hooks, keine `curl | sh`-Muster gefunden. Ausgeführt wurde nur
-  der Go-Build des CLI (baut ohne Fehler). Die Skills sind trotzdem fremder Text, der den Assistenten
-  steuert: vor jeder Aktualisierung kurz ansehen.
+- The JustAMCP server is off, binds only to 127.0.0.1 and has eval off. Turn it on deliberately in the settings (`blazium/justamcp/server_enabled`). Some skills advise using eval or write access; in GodotN that applies only if the developer allows it.
+- The content of the three repositories was read (skills, agent prompts, scripts, plugin manifests): no hidden commands, no hooks, no `curl | sh` patterns found. Only the Go build of the CLI was run (builds without errors). The skills are still third-party text that steers the assistant: look at them briefly before each update.
 
 ## Installation (Claude Code)
 
@@ -44,29 +27,21 @@ jeweiligen Module portiert sind.
 /plugin install blazium-infra@blazium-skills
 ```
 
-Danach `godot-noa-adapter/SKILL.md` in `.claude/skills/godot-noa-adapter/` des Spielprojekts kopieren.
-Die Subagents gibt es als npm-Paket `@blazium-engine/subagents` (siehe deren README).
+Then copy `godot-noa-adapter/SKILL.md` to `.claude/skills/godot-noa-adapter/` in the game project. The subagents are available as the npm package `@blazium-engine/subagents` (see their README).
 
-## MCP-Server benutzen
+## Using the MCP server
 
-Der Editor startet den Server nur mit `--enable-mcp` (127.0.0.1, Token Pflicht). Das Token setzt man selbst
-(`BLAZIUM_MCP_TOKEN`, mindestens 16 Zeichen) oder lässt es mit `--mcp-token-file <Datei>` schreiben.
-Für Agent-Clients, die einen Befehl per stdio starten wollen:
+The editor starts the server only with `--enable-mcp` (127.0.0.1, token required). Set the token yourself (`BLAZIUM_MCP_TOKEN`, at least 16 characters) or let it be written with `--mcp-token-file <file>`. For agent clients that want to start a command over stdio:
 
 ```text
 command: godot-noa-editor
 args:    --headless --quiet --mcp-stdio-proxy --mcp-port 6506
-env:     BLAZIUM_MCP_TOKEN=<Token des laufenden Editors>
+env:     BLAZIUM_MCP_TOKEN=<token of the running editor>
 ```
 
-Von der Shell aus: `tools/godot-noa/mcp_call.py call <werkzeug> '{"param": 1}' [--write] [--out bild.png]`.
-Eingaben und Laufzeit-Werkzeuge wirken im laufenden Spiel (`--enable-mcp-game-control` am Editor), eigene
-`editor_ui_*`-Werkzeuge bedienen das Editorfenster, `wait_for_idle` wartet auf Import. Einzelheiten und
-Prüfskript: [`../MCP_TESTING.md`](../MCP_TESTING.md).
+From the shell: `tools/godot-noa/mcp_call.py call <tool> '{"param": 1}' [--write] [--out image.png]`. Input and runtime tools act in the running game (`--enable-mcp-game-control` on the editor), dedicated `editor_ui_*` tools operate the editor window, and `wait_for_idle` waits for import. Details and the check script: [`../MCP_TESTING.md`](../MCP_TESTING.md).
 
-## Offen
+## Open
 
-- Die Skills erkennen Projekte an `project.blazium`. Der Adapter ersetzt das durch `project.godot`;
-  der Editor-MCP-Server selbst braucht kein `project.blazium`.
-- Ein eigener Satz Skills für Godot-Noa (Unity-ähnliche Bedienung, BBMesh, Pfadverfolgung) folgt, wenn
-  die Funktionen stehen.
+- The skills recognise projects by `project.blazium`. The adapter replaces that with `project.godot`; the editor's MCP server itself does not need `project.blazium`.
+- A dedicated set of skills for GodotN (BBMesh, path tracing and so on) follows once those features are in place.

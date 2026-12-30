@@ -94,6 +94,7 @@ public:
 	bool multi_bounce_occlusion = false;
 	bool specular_dfg_height_correlated = false;
 	bool burley_diffuse_energy = false;
+	bool translucent_ambient = false;
 
 	bool support_anisotropic_filter = false;
 	float anisotropic_level = 0.0f;
@@ -105,6 +106,7 @@ public:
 	bool rt_msaa_multiview_supported = false;
 	bool multiview_supported = false;
 	bool external_texture_supported = false;
+	bool parallel_shader_compile_supported = false;
 
 	// Adreno 3XX compatibility.
 	bool disable_particles_workaround = false; // Set to 'true' to disable 'GPUParticles'.

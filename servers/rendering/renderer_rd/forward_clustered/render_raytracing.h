@@ -115,8 +115,21 @@ struct alignas(8) RT_GeometryData {
 	uint32_t debug_state; // See RTDynamicGeometryDebug::pack().
 	uint32_t material_index; // See rt_pack_material_index().
 	uint32_t material_flags;
+	uint32_t custom_layout; // See rt_pack_custom_layout(): where CUSTOM0..CUSTOM3 sit in the attribute buffer.
+	uint32_t _pad;
 };
-static_assert(sizeof(RT_GeometryData) == 152, "RT_GeometryData must be 152 bytes for std430");
+static_assert(sizeof(RT_GeometryData) == 160, "RT_GeometryData must be 160 bytes for std430");
+
+// CUSTOM0..3 vertex streams: one byte per stream, bits 0-4 word offset inside the attribute stride, bits 5-7 the
+// RS::ArrayCustomFormat. 0xFF = stream absent. Must match fetch_custom() in raytracing_hit_inc.glsl.
+constexpr uint32_t RT_CUSTOM_LAYOUT_NONE = 0xFFFFFFFFu;
+constexpr uint32_t rt_pack_custom_layout_entry(uint32_t p_byte_offset, uint32_t p_format) {
+	return ((p_byte_offset >> 2) & 0x1F) | ((p_format & 7u) << 5);
+}
+
+// Bit 24 of RT_GeometryData::instance_data_layout: the record starts with the instance's row-major 3x4 transform
+// (merged MultiMesh geometry whose material reads MODEL_MATRIX; the placement is baked into the merged vertices).
+constexpr uint32_t RT_INSTANCE_DATA_HAS_TRANSFORM = 1u << 24;
 
 // Marks an absent field in RT_GeometryData::instance_data_layout.
 static constexpr uint32_t RT_INSTANCE_DATA_FIELD_NONE = 0xFF;
@@ -222,9 +235,48 @@ struct alignas(16) RT_MaterialData {
 	float transmittance_color[4]; // BaseMaterial3D transmittance_color, linear rgb and strength (alpha); alpha 0 = off.
 	float transmittance_depth; // BaseMaterial3D transmittance_depth.
 	float transmittance_boost; // BaseMaterial3D transmittance_boost.
-	float transmittance_padding[2];
+	float clearcoat; // BaseMaterial3D clearcoat strength, 0 = off.
+	float clearcoat_roughness;
+	// BaseMaterial3D detail layers and heightmap (flags RT_MAT_FLAG_DETAIL, RT_MAT_FLAG_HEIGHTMAP).
+	struct { // texture_detail_albedo.
+		uint32_t index : TEXTURE_INDEX_BITS;
+		uint32_t channel : 8;
+	} detail_albedo_texture;
+	struct { // texture_detail_normal.
+		uint32_t index : TEXTURE_INDEX_BITS;
+		uint32_t channel : 8;
+	} detail_normal_texture;
+	struct { // texture_detail_mask.
+		uint32_t index : TEXTURE_INDEX_BITS;
+		uint32_t channel : 8;
+	} detail_mask_texture;
+	struct { // texture_heightmap.
+		uint32_t index : TEXTURE_INDEX_BITS;
+		uint32_t channel : 8;
+	} heightmap_texture;
+	float heightmap_scale; // BaseMaterial3D heightmap_scale.
+	struct { // fp16 heightmap_flip.
+		uint32_t x : 16;
+		uint32_t y : 16;
+	} heightmap_flip;
+	struct { // Deep parallax layer counts.
+		uint32_t min_layers : 16;
+		uint32_t max_layers : 16;
+	} heightmap_layers;
+	uint32_t detail_blend_mode; // BaseMaterial3D::BlendMode of the detail albedo: 0 mix, 1 add, 2 sub, 3 mul.
+	float rim; // BaseMaterial3D rim, 0 = off.
+	float rim_tint;
+	float anisotropy; // BaseMaterial3D anisotropy ratio, 0 = off.
+	struct { // texture_flowmap (rg = flow, b = strength; index 0 = the flat default).
+		uint32_t index : TEXTURE_INDEX_BITS;
+		uint32_t channel : 8;
+	} anisotropy_flowmap_texture;
+	float alpha_scissor_threshold; // BaseMaterial3D alpha scissor threshold, -1 = not a scissor material.
+	float alpha_hash_scale; // BaseMaterial3D alpha hash scale, 0 = not a hash material.
+	float glass_ior; // Index of refraction of a BaseMaterial3D with refraction, 0 = not glass.
+	float ao_light_affect; // BaseMaterial3D ao_light_affect: how much the AO texture also darkens direct light.
 };
-static_assert(sizeof(RT_MaterialData) == 176, "RT_MaterialData must be 176 bytes for std430, with every bitfield struct in one uint");
+static_assert(sizeof(RT_MaterialData) == 240, "RT_MaterialData must be 240 bytes for std430, with every bitfield struct in one uint");
 static_assert(BindlessBlock::MAX_BINDLESS_TEXTURES <= (1u << RT_MaterialData::TEXTURE_INDEX_BITS), "Bindless texture indices must fit RT_MaterialData textures");
 
 // p_value clamped to [0, 1] as GLSL unpackUnorm4x8() reads one byte.
@@ -361,6 +413,7 @@ private:
 enum RTLightType : uint32_t {
 	RT_LIGHT_TYPE_OMNI = 0,
 	RT_LIGHT_TYPE_DIRECTIONAL = 1,
+	RT_LIGHT_TYPE_AREA = 2, // Rectangular, width and height in the spot fields.
 	RT_LIGHT_TYPE_SPOT = 3,
 };
 
@@ -468,6 +521,13 @@ enum {
 	RT_MAT_FLAG_INSTANCE_FADE = 131072u,
 	// BaseMaterial3D subsurface scattering in skin mode (redder scattering).
 	RT_MAT_FLAG_SSS_SKIN = 262144u,
+	// BaseMaterial3D detail layers and heightmap.
+	RT_MAT_FLAG_DETAIL = 524288u,
+	RT_MAT_FLAG_DETAIL_UV2 = 1048576u,
+	RT_MAT_FLAG_HEIGHTMAP = 2097152u,
+	RT_MAT_FLAG_HEIGHTMAP_DEEP = 4194304u,
+	RT_MAT_FLAG_HEIGHTMAP_INVERT = 8388608u,
+	RT_MAT_FLAG_DETAIL_WHITEOUT = 16777216u,
 	// Multi-bit fields fill the top bits so new single-bit flags can grow upward.
 	// Blend class of transparent surfaces (bits 25-27); opaque surfaces leave 0.
 	RT_MAT_BLEND_CLASS_SHIFT = 25u,
@@ -725,6 +785,7 @@ struct RTMaterialData {
 	uint32_t global_buffer_index = UINT32_MAX;
 	uint32_t rt_sbt_offset = 0;
 	bool is_custom_shader = false;
+	bool uses_model_matrix = false; // The custom shader reads MODEL_MATRIX; merged MultiMeshes then bind their instance transforms.
 	RID uniform_buffer; // Buffer pointer for mats > 512 bytes.
 	uint32_t uniform_pool_slot = UINT32_MAX; // Index into the material UBO pool, or UINT32_MAX (unused)
 	RID albedo_texture_rd;
@@ -831,6 +892,7 @@ struct RTPlanContext {
 	RTVertexCapture::Stamps view_stamps; // Per-view capture inputs: frame, camera, mode and instance uniform versions.
 	uint32_t rt_flags = 0; // SceneShaderRaytracing::RT_FLAG_* of the pipeline the view is traced with.
 	uint32_t camera_visible_layers = 0xFFFFFFFFu; // Camera lane input of the instance masks.
+	bool gi_only = false; // Scene request: only instances that contribute to GI (GI mode not disabled).
 	RTVertexCapture::Mode capture_mode = RTVertexCapture::MODE_DISABLED;
 	const RTViewFrustum *frustum = nullptr; // Camera frustum of the view while its captures are prepared, else null.
 	// Plans may update caches at their isolated points: material misses and first shader dependency analysis.
@@ -1143,7 +1205,8 @@ struct RTViewportState {
 
 	// Set per frame: the screen-space sky texture was drawn and primary-ray
 	// misses should read it instead of the prefiltered radiance octmap.
-	bool sky_screen_enabled = false;
+	float background_color[4] = { 0, 0, 0, 0 }; // rgb in linear, a = 1 when the visible background is a plain colour.
+		bool sky_screen_enabled = false;
 };
 
 class RenderRaytracing {
@@ -1593,6 +1656,7 @@ public:
 	RID dlss_rr_get_specular_motion_vectors(RenderSceneBuffersRD *p_render_buffers) const;
 
 	BitField<RSE::RenderingNotReadyReason> get_not_ready_reasons() const;
+	uint32_t get_pending_shader_count() const;
 
 #ifdef RT_VALIDATION_ENABLED
 	// Under strict validation, false when a BLAS that a TLAS of p_state references was freed, rebuilt or refit after
@@ -1603,6 +1667,15 @@ public:
 	SceneShaderRaytracing *get_shader() const { return shader; }
 
 	RID get_bindless_uniform_set() const { return bindless_uniform_set; }
+	// Set for the duration of a scene request build (see rt_scene_request.h); inactive for path tracing views.
+	struct SceneFilter {
+		bool active = false;
+		uint32_t visible_layers = 0xFFFFFFFFu;
+		bool gi_only = false;
+		uint32_t stamp() const { return active ? (0x9E3779B1u ^ visible_layers ^ (gi_only ? 0x5bd1e995u : 0u)) : 0u; }
+	};
+	SceneFilter scene_filter;
+
 	BindlessBlock *get_bindless_block() const { return bindless_block; }
 	RID get_mat_ubo_pool_buffer() const { return mat_ubo_pool_buffer; }
 	// Storage buffer of RTMaterialTable; null before the first view was finalized.

@@ -64,7 +64,7 @@ def parse_po_ids(path):
 
 
 # Unity's fixed terms stay English on purpose, even when Godot has a translation of the same word.
-ALLOWED_OVERRIDES = {"Inspector", "Hierarchy", "Prefab", "GameObject", "Component", "Overrides"}
+ALLOWED_OVERRIDES = {"Inspector", "Hierarchy", "Prefab", "GameObject", "Component", "Overrides", "Revert Value", "Revert Bone"}
 
 UPSTREAM_DIR = os.path.join(ROOT, "editor", "translations", "editor")
 

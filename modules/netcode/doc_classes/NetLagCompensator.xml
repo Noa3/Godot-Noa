@@ -118,7 +118,7 @@
 			If [code]false[/code], no history is kept and shots are ignored.
 		</member>
 		<member name="max_origin_distance" type="float" setter="set_max_origin_distance" getter="get_max_origin_distance" default="4.0">
-			A shot must start at most this far from the shooter's own character on the server (the eyes are above the feet, and the shooter is a little ahead of the server). [code]0[/code] turns the check off. It is skipped if the shooter has no registered target.
+			A shot must start at most this far from the shooter's own character on the server (the eyes are above the feet, and the shooter is a little ahead of the server). [code]0[/code] turns the check off. A shot from another player who has no registered target is rejected with the reason [code]"no_shooter"[/code]; the host's own shot is not checked against a character.
 		</member>
 		<member name="max_range" type="float" setter="set_max_range" getter="get_max_range" default="1000.0">
 			The longest shot the server accepts.
@@ -126,8 +126,8 @@
 		<member name="max_rewind" type="float" setter="set_max_rewind" getter="get_max_rewind" default="0.3">
 			How far back in time (seconds) a shot may be tested. A player with a worse connection than this shoots "at the present". The larger the value, the more a fast player can be hit after they thought they were safe behind a wall.
 		</member>
-		<member name="min_shot_interval" type="float" setter="set_min_shot_interval" getter="get_min_shot_interval" default="0.0">
-			The shortest time between two shots of one player. [code]0[/code] turns the check off; usually the weapon's fire rate goes here, slightly smaller.
+		<member name="min_shot_interval" type="float" setter="set_min_shot_interval" getter="get_min_shot_interval" default="0.01">
+			The shortest time between two shots of one player. [code]0[/code] turns the check off (a client could then flood the server with shots); usually the weapon's fire rate goes here, slightly smaller.
 		</member>
 		<member name="view_delay" type="float" setter="set_view_delay" getter="get_view_delay" default="0.1">
 			How far behind the server the shooter sees the others. Use the [member NetInterpolator.interpolation_delay] of the targets.
@@ -138,7 +138,7 @@
 			<param index="0" name="peer_id" type="int" />
 			<param index="1" name="result" type="Dictionary" />
 			<description>
-				On the server, after a shot was checked. [param result] has [code]valid[/code] (false: a rule refused it, [code]reason[/code] says which: [code]too_fast[/code], [code]origin_too_far[/code], [code]bad_origin[/code], [code]bad_direction[/code]) and, if valid, [code]hit[/code] and the fields of [method raycast], [code]rewound_ticks[/code] (how far back it was tested), and [code]origin[/code], [code]direction[/code] and [code]max_distance[/code] as the server used them.
+				On the server, after a shot was checked. [param result] has [code]valid[/code] (false: a rule refused it, [code]reason[/code] says which: [code]too_fast[/code], [code]no_shooter[/code], [code]origin_too_far[/code], [code]bad_origin[/code], [code]bad_direction[/code]) and, if valid, [code]hit[/code] and the fields of [method raycast], [code]rewound_ticks[/code] (how far back it was tested), and [code]origin[/code], [code]direction[/code] and [code]max_distance[/code] as the server used them.
 			</description>
 		</signal>
 	</signals>

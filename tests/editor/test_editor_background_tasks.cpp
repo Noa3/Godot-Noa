@@ -96,6 +96,24 @@ static bool _wait_for_done(int p_count) {
 	return true;
 }
 
+// Waits until the work of `p_label` has started on a worker, or gives up after a few seconds. Under heavy load a worker
+// can start late, and canceling a task that has not started yet is a different case than canceling a running one.
+static bool _wait_for_work_started(const String &p_label) {
+	const uint64_t start = OS::get_singleton()->get_ticks_msec();
+	while (true) {
+		{
+			MutexLock lock(log_mutex);
+			if (work_log.has(p_label)) {
+				return true;
+			}
+		}
+		OS::get_singleton()->delay_usec(500);
+		if (OS::get_singleton()->get_ticks_msec() - start > 5000) {
+			return false;
+		}
+	}
+}
+
 static void _reset() {
 	MutexLock lock(log_mutex);
 	work_log.clear();
@@ -137,7 +155,9 @@ TEST_CASE("[Editor][BackgroundTasks] Queued tasks wait for a free slot and can b
 	REQUIRE(_wait_for_done(1));
 	CHECK(done_log[0] == "second:error");
 
-	// Canceling the running one is cooperative.
+	// Canceling the running one is cooperative. Wait until it really runs, so the test does not depend on how fast the
+	// worker thread starts.
+	REQUIRE(_wait_for_work_started("first"));
 	tasks.cancel_task(first);
 	CHECK(first->is_cancel_requested());
 	REQUIRE(_wait_for_done(2));

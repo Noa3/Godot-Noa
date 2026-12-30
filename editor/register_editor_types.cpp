@@ -50,6 +50,7 @@
 #include "editor/export/editor_export_platform_extension.h"
 #include "editor/export/editor_export_platform_pc.h"
 #include "editor/export/editor_export_plugin.h"
+#include "editor/export/godot_noa_build_inspector_dialog.h"
 #include "editor/export/register_exporters.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/file_system/editor_paths.h"
@@ -62,6 +63,7 @@
 #include "editor/import/3d/resource_importer_obj.h"
 #include "editor/import/3d/resource_importer_scene.h"
 #include "editor/import/editor_import_plugin.h"
+#include "editor/import/godot_noa_streaming_convert_dialog.h"
 #include "editor/import/resource_importer_bitmask.h"
 #include "editor/import/resource_importer_bmfont.h"
 #include "editor/import/resource_importer_csv_translation.h"
@@ -170,6 +172,7 @@ void register_editor_types() {
 	GDREGISTER_INTERNAL_CLASS(EditorBackgroundTask);
 	GDREGISTER_INTERNAL_CLASS(EditorBackgroundTasks);
 	GDREGISTER_INTERNAL_CLASS(EditorBackgroundTasksButton);
+	GDREGISTER_INTERNAL_CLASS(GodotNoaStreamingConvertDialog);
 	GDREGISTER_ABSTRACT_CLASS(EditorResourcePreview);
 	GDREGISTER_CLASS(EditorResourcePreviewGenerator);
 	GDREGISTER_CLASS(EditorResourceTooltipPlugin);
@@ -303,6 +306,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<PhysicalBone3DEditorPlugin>();
 #ifndef DISABLE_DEPRECATED
 	EditorPlugins::add_by_type<SkeletonIK3DEditorPlugin>();
+	EditorPlugins::add_by_type<GodotNoaBuildInspectorPlugin>();
 #endif
 
 	// For correct doc generation.
@@ -318,6 +322,11 @@ void register_editor_types() {
 	GLOBAL_DEF("editor/import/reimport_missing_imported_files", true);
 	GLOBAL_DEF("editor/import/use_multiple_threads", true);
 	GLOBAL_DEF("editor/import/background_import", true);
+
+	// Project > Tools > Convert 3D Textures to Streamed (Godot-Noa).
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/textures/streaming/auto_import/mode", PROPERTY_HINT_ENUM, "Off,Suggest,Convert"), 0);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/textures/streaming/auto_import/min_size", PROPERTY_HINT_RANGE, "64,16384,1,or_greater,suffix:px"), 512);
+	GLOBAL_DEF(PropertyInfo(Variant::PACKED_STRING_ARRAY, "rendering/textures/streaming/auto_import/exclude"), PackedStringArray({ "res://addons/*" }));
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "editor/import/atlas_max_width", PROPERTY_HINT_RANGE, "128,8192,1,or_greater"), 2048);
 

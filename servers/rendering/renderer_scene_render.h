@@ -32,8 +32,10 @@
 
 #include "core/math/projection.h"
 #include "core/templates/paged_array.h"
+#include "core/variant/typed_array.h"
 #include "servers/rendering/renderer_geometry_instance.h"
 #include "servers/rendering/rendering_server_types.h"
+#include "servers/rendering/rt_scene_request.h"
 #include "servers/rendering/storage/compositor_storage.h"
 #include "servers/rendering/storage/environment_storage.h"
 #include "servers/rendering/storage/render_scene_buffers.h"
@@ -65,10 +67,13 @@ public:
 	virtual void mesh_generate_pipelines(RID p_mesh, bool p_background_compilation) = 0;
 	virtual uint32_t get_pipeline_compilations(RSE::PipelineSource p_source) = 0;
 	virtual BitField<RSE::RenderingNotReadyReason> get_not_ready_reasons() { return 0; }
+	virtual uint32_t get_raytracing_pending_shader_count() { return 0; }
+	// Why geometry instances still wait for shaders (asynchronous shader compilation), one dictionary per instance.
+	virtual TypedArray<Dictionary> get_pending_shader_info() { return TypedArray<Dictionary>(); }
 
 	/* SDFGI UPDATE */
 
-	virtual void sdfgi_update(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, const Vector3 &p_world_position) = 0;
+	virtual void sdfgi_update(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, const Vector3 &p_world_position, RID p_viewport) = 0;
 	virtual int sdfgi_get_pending_region_count(const Ref<RenderSceneBuffers> &p_render_buffers) const = 0;
 	virtual AABB sdfgi_get_pending_region_bounds(const Ref<RenderSceneBuffers> &p_render_buffers, int p_region) const = 0;
 	virtual uint32_t sdfgi_get_pending_region_cascade(const Ref<RenderSceneBuffers> &p_render_buffers, int p_region) const = 0;
@@ -266,6 +271,11 @@ public:
 	int environment_get_pathtracing_max_bounces(RID p_env) const;
 	RSE::PathtracingDenoiser environment_get_pathtracing_denoiser(RID p_env) const;
 	virtual bool pathtracing_is_used(RID p_env, RID p_viewport) const { return false; }
+
+	// Scene acceleration structure for other passes (see rt_scene_request.h). Answers nothing without raytracing.
+	virtual void rt_scene_request(uint64_t p_owner, const RTSceneRequest &p_request) {}
+	virtual bool rt_scene_get_info(RTSceneInfo &r_info) { return false; }
+	virtual bool rt_scene_requested(RID p_viewport) const { return false; }
 
 	// Adjustment
 	void environment_set_adjustment(RID p_env, bool p_enable, float p_brightness, float p_contrast, float p_saturation, bool p_use_1d_color_correction, RID p_color_correction);

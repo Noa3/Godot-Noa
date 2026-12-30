@@ -14,7 +14,7 @@
 		[/codeblock]
 		[b]Who decides the upper limit.[/b] The scale is never raised above the lowest of: [member max_scale], the scale the player chose, and [member scale_cap]. The player's scale is the value of [member Viewport.scaling_3d_scale] of the root viewport when [member enabled] became [code]true[/code]. If anything else sets that property later (for example a graphics menu), the new value becomes the player's scale and the new upper limit. When [member enabled] is turned off, the player's scale is put back.
 		[b]Working with other systems.[/b] A system that wants to lower the resolution for another reason, such as the thermal_kit package, must not write [member Viewport.scaling_3d_scale] while this is on. It sets [member scale_cap] instead (and sets it back to [code]0.0[/code] when it is done): thermal_kit sets the upper limit, this class moves below it. A cap below [member min_scale] wins over [member min_scale].
-		It works with every 3D scaling mode ([member Viewport.scaling_3d_mode]), including FSR, and needs GPU timing. The Compatibility renderer and drivers without timestamp queries give no GPU time; then [method is_gpu_timing_available] becomes [code]false[/code] and the scale stays unchanged.
+		It works with every 3D scaling mode ([member Viewport.scaling_3d_mode]), including FSR, and normally follows the GPU time. Drivers without timestamp queries (for example RADV on integrated graphics) and the Compatibility renderer give no GPU time; then [method is_gpu_timing_available] becomes [code]false[/code] and [b]Godot-Noa[/b] judges from the frame time instead ([method is_using_frame_time]): the scale goes down only while the frames miss the target frame rate and the CPU time of the frame (process, physics and render setup) does not explain it, because lowering the resolution does not help a game that is limited by its own code. In that mode the scale is only lowered, never raised, and a window that is not in front is not judged. A frame limit ([member Engine.max_fps]) below [member target_fps] lowers the frame time that is wanted. GPUs that report a GPU time are not affected.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -35,6 +35,12 @@
 			<return type="float" />
 			<description>
 				Returns the smoothed GPU time in milliseconds, scaled to the current resolution.
+			</description>
+		</method>
+		<method name="is_using_frame_time" qualifiers="const">
+			<return type="bool" />
+			<description>
+				[b]Godot-Noa only.[/b] Returns [code]true[/code] when [member enabled] is on and the scale is judged from the frame time because the driver gives no GPU time. See [method is_gpu_timing_available].
 			</description>
 		</method>
 		<method name="is_gpu_timing_available" qualifiers="const">

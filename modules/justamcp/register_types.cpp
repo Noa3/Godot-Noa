@@ -96,7 +96,9 @@
 #include "tools/justamcp_spriteframes_tools.h"
 #include "tools/justamcp_task_manager.h"
 #include "tools/justamcp_theme_tools.h"
+#ifdef MODULE_TILEMAP_ENABLED
 #include "tools/justamcp_tilemap_tools.h"
+#endif
 #include "tools/justamcp_tool_category_bridge.h"
 #include "tools/justamcp_tool_executor.h"
 #include "tools/justamcp_tool_schema_cache.h"
@@ -116,6 +118,8 @@
 #include "tests/test_justamcp_agent_helpers.cpp"
 #include "tests/test_justamcp_analysis_read_cap.cpp"
 #include "tests/test_justamcp_asset_tags_tools.cpp"
+#include "tests/test_justamcp_render_snapshot.cpp"
+#include "tests/test_justamcp_run_project_script.h"
 #include "tests/test_justamcp_autowork_read_cap.cpp"
 #include "tests/test_justamcp_bridge_execute_no_main_block.cpp"
 #include "tests/test_justamcp_bridge_no_main_wait.cpp"
@@ -220,7 +224,11 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 		// A relay for MCP clients that talk over stdin/stdout; no editor is started.
 		const int exit_code = JustAMCPStdioProxy::run();
 		fflush(stdout);
+#ifdef WINDOWS_ENABLED
+		_exit(exit_code); // MinGW has no quick_exit; _exit skips the engine's shutdown as well
+#else
 		std::quick_exit(exit_code); // skip the engine's shutdown: nothing was started that needs it
+#endif
 	}
 #endif
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
@@ -273,7 +281,9 @@ void initialize_justamcp_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(JustAMCPShaderTools);
 		GDREGISTER_CLASS(JustAMCPSpriteFramesTools);
 		GDREGISTER_CLASS(JustAMCPThemeTools);
+#ifdef MODULE_TILEMAP_ENABLED
 		GDREGISTER_CLASS(JustAMCPTileMapTools);
+#endif
 		GDREGISTER_CLASS(JustAMCPPrompt);
 		GDREGISTER_CLASS(JustAMCPPromptBlaziumContext);
 		GDREGISTER_CLASS(JustAMCPPromptBlaziumWorkflow);

@@ -43,6 +43,7 @@
 #include "editor/editor_node.h"
 #include "editor/export/editor_export_platform.h"
 #include "editor/export/editor_export_preset.h"
+#include "editor/export/godot_noa_slim_manifest.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/settings/editor_build_profile.h"
 #include "editor/settings/editor_settings.h"
@@ -94,7 +95,14 @@ static bool _find_scons(String &r_exe, List<String> &r_prefix_args) {
 	return false;
 }
 
-String GodotNoaSlimTemplate::check_requirements() {
+GodotNoaSlimTemplate::WebTemplateSize GodotNoaSlimTemplate::get_web_template_size(const Ref<EditorExportPreset> &p_preset) {
+	if (p_preset.is_null() || !p_preset->has(WEB_OPTION_NAME)) {
+		return WEB_SIZE_FULL;
+	}
+	return (WebTemplateSize)CLAMP(int(p_preset->get(WEB_OPTION_NAME)), 0, 2);
+}
+
+String GodotNoaSlimTemplate::check_requirements(bool p_web) {
 	const String source = _get_source_path();
 	if (source.is_empty()) {
 		return TTR("Slim export needs the GodotN source code. Set the editor setting \"Export > Godot Noa > Engine Source Path\" (or the environment variable GODOT_NOA_SOURCE) to a clone of the GodotN repository that matches this editor's version.");
@@ -106,6 +114,17 @@ String GodotNoaSlimTemplate::check_requirements() {
 	List<String> prefix;
 	if (!_find_scons(exe, prefix)) {
 		return TTR("Slim export needs Python and SCons. Install them (pip install scons) and make sure they are on the PATH.");
+	}
+	if (p_web) {
+		// The web template is built with Emscripten, not with the C++ compiler of the PC. SCons finds emcc on the PATH.
+		String emcc_out;
+		int emcc_code = -1;
+		List<String> emcc_args;
+		emcc_args.push_back("--version");
+		if (_run("emcc", emcc_args, emcc_out, emcc_code) != OK || emcc_code != 0) {
+			return TTR("Slim web export needs Emscripten (emcc) on the PATH. Install it with emsdk and start the editor from a shell where emsdk_env was sourced.");
+		}
+		return String();
 	}
 #ifndef WINDOWS_ENABLED
 	// MSVC is found by SCons itself on Windows; elsewhere check for a C++ compiler.
@@ -234,18 +253,26 @@ static bool _run_build(const String &p_exe, const List<String> &p_args, String &
 	return true;
 }
 
-String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_preset, bool p_debug, String &r_error) {
-	const String req = check_requirements();
+// Scans the project and returns the cached slim template for the preset. Builds it when it is missing and p_build is set;
+// otherwise *r_missing is set and an empty string returned.
+static String _get_template_impl(const Ref<EditorExportPreset> &p_preset, bool p_debug, bool p_build, String &r_error, bool *r_missing) {
+	const bool web = p_preset->get_platform()->get_os_name() == "Web";
+	const String req = GodotNoaSlimTemplate::check_requirements(web);
 	if (!req.is_empty()) {
 		r_error = req;
 		return String();
 	}
 	const String source = _get_source_path();
 
-	const String platform = _scons_platform(p_preset->get_platform()->get_os_name());
+	const String platform = web ? String("web") : _scons_platform(p_preset->get_platform()->get_os_name());
 	String arch = p_preset->has("binary_format/architecture") ? String(p_preset->get("binary_format/architecture")) : String("auto");
 	if (arch.is_empty()) {
 		arch = "auto";
+	}
+	const bool web_threads = web && p_preset->has("variant/thread_support") && bool(p_preset->get("variant/thread_support"));
+	const bool web_extensions = web && p_preset->has("variant/extensions_support") && bool(p_preset->get("variant/extensions_support"));
+	if (web) {
+		arch = "wasm32";
 	}
 	const String target = p_debug ? "template_debug" : "template_release";
 
@@ -259,7 +286,7 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 	}
 
 	// Modules that the developer wants to keep in any case (the scan cannot see everything).
-	String keep_modules = p_preset->has(KEEP_MODULES_OPTION_NAME) ? String(p_preset->get(KEEP_MODULES_OPTION_NAME)).strip_edges() : String();
+	String keep_modules = p_preset->has(GodotNoaSlimTemplate::KEEP_MODULES_OPTION_NAME) ? String(p_preset->get(GodotNoaSlimTemplate::KEEP_MODULES_OPTION_NAME)).strip_edges() : String();
 	const bool server_flavor = p_preset->is_dedicated_server();
 	if (server_flavor) {
 		// A dedicated server starts its runtime (stop signals, console) without a script naming it.
@@ -314,16 +341,37 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 	}
 
 	// 2. Cache key: profile + platform + arch + target + engine version.
+	// The child SCons process inherits the editor environment and core/SCsub compiles an encryption key from it
+	// into the template. Mix a hash of that key into the cache key (only when one is set, so existing caches stay
+	// valid) so a template built with another key is not reused. Never use the key itself.
+	const String env_key = OS::get_singleton()->has_environment("SCRIPT_AES256_ENCRYPTION_KEY") ? OS::get_singleton()->get_environment("SCRIPT_AES256_ENCRYPTION_KEY") : OS::get_singleton()->get_environment("GODOT_SCRIPT_ENCRYPTION_KEY");
+	const String env_key_hash = env_key.is_empty() ? String() : env_key.sha256_text();
 	const String profile_text = FileAccess::get_file_as_string(profile_path);
-	const String key = (profile_text + platform + arch + target + String(GODOT_VERSION_FULL_CONFIG) + String(GODOT_VERSION_HASH)).md5_text().substr(0, 16);
+	if (web) {
+		// C# code cannot be scanned; a slim template would fail on classes that only the C# code uses.
+		Ref<JSON> scan_json;
+		scan_json.instantiate();
+		if (scan_json->parse(profile_text) == OK && scan_json->get_data().get_type() == Variant::DICTIONARY && !bool(Dictionary(scan_json->get_data()).get("scan_complete", true))) {
+			r_error = TTR("The project has C# code, which the scan cannot read, so no slim template can be made for it.");
+			return String();
+		}
+	}
+	const String key = (profile_text + platform + arch + target + (web ? String(web_threads ? "t" : "n") + String(web_extensions ? "d" : "s") : String()) + String(GODOT_VERSION_FULL_CONFIG) + String(GODOT_VERSION_HASH) + env_key_hash).md5_text().substr(0, 16);
 	const String out_dir = cache_root.path_join(key);
 	const String cached_marker = out_dir.path_join("template_path.txt");
 	if (FileAccess::exists(cached_marker)) {
 		const String cached = FileAccess::get_file_as_string(cached_marker).strip_edges();
-		if (FileAccess::exists(cached)) {
+		// A web template without its manifest cannot be checked at export, so it is not used.
+		if (FileAccess::exists(cached) && (!web || !GodotNoaSlimManifest::read(cached).is_empty())) {
 			print_line(vformat("GodotN: using cached slim template %s", cached));
 			return cached;
 		}
+	}
+	if (!p_build) {
+		if (r_missing) {
+			*r_missing = true;
+		}
+		return String();
 	}
 	DirAccess::make_dir_recursive_absolute(out_dir);
 	const String profile_final = out_dir.path_join("profile.json");
@@ -348,6 +396,11 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 	args.push_back("build_profile=" + profile_final);
 	args.push_back("optimize=size");
 	args.push_back("debug_symbols=no");
+	if (web) {
+		args.push_back(String("threads=") + (web_threads ? "yes" : "no"));
+		args.push_back(String("dlink_enabled=") + (web_extensions ? "yes" : "no"));
+		args.push_back("lto=none"); // Measured: thin is bigger, full is 2 % smaller raw and equal gzipped, and links for minutes more.
+	}
 	args.push_back("-j" + itos(MAX(1, OS::get_singleton()->get_processor_count())));
 
 	print_line("GodotN: building slim export template. This can take a long time on the first export...");
@@ -370,7 +423,12 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 	if (da.is_valid()) {
 		const String prefix = "godot." + platform + "." + target;
 		for (const String &f : da->get_files()) {
-			if (!f.begins_with(prefix) || f.ends_with(".pdb") || f.ends_with(".lib") || f.ends_with(".exp") || f.ends_with(".a") || f.contains("console")) {
+			if (web) {
+				// godot.web.template_release.wasm32[.nothreads][.dlink].zip
+				if (!f.begins_with(prefix) || !f.ends_with(".zip") || f.contains(".nothreads") == web_threads || f.contains(".dlink") != web_extensions) {
+					continue;
+				}
+			} else if (!f.begins_with(prefix) || f.ends_with(".pdb") || f.ends_with(".lib") || f.ends_with(".exp") || f.ends_with(".a") || f.contains("console")) {
 				continue;
 			}
 			const uint64_t t = FileAccess::get_modified_time(bin_dir.path_join(f));
@@ -389,6 +447,26 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 		r_error = vformat(TTR("Slim export: could not copy the template to \"%s\"."), final_path);
 		return String();
 	}
+	if (web) {
+		// The manifest says what the template leaves out; the export checks it against the project (godot_noa_slim_manifest.h).
+		Dictionary left_out_modules;
+		Ref<JSON> left_out_json;
+		left_out_json.instantiate();
+		if (left_out_json->parse(FileAccess::get_file_as_string(source.path_join("bin").path_join("godotn_left_out_modules.json"))) == OK && left_out_json->get_data().get_type() == Variant::DICTIONARY) {
+			left_out_modules = left_out_json->get_data();
+		}
+		Dictionary profile_data;
+		Ref<JSON> profile_json;
+		profile_json.instantiate();
+		if (profile_json->parse(profile_text) == OK && profile_json->get_data().get_type() == Variant::DICTIONARY) {
+			profile_data = profile_json->get_data();
+		}
+		if (GodotNoaSlimManifest::write(final_path, GodotNoaSlimManifest::make(profile_data, left_out_modules, web_threads, web_extensions, p_debug)) != OK) {
+			DirAccess::remove_absolute(final_path);
+			r_error = vformat(TTR("Slim export: could not write the manifest into \"%s\"."), final_path);
+			return String();
+		}
+	}
 	{
 		Ref<FileAccess> f = FileAccess::open(cached_marker, FileAccess::WRITE);
 		if (f.is_valid()) {
@@ -396,4 +474,52 @@ String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_prese
 		}
 	}
 	return final_path;
+}
+
+String GodotNoaSlimTemplate::get_template(const Ref<EditorExportPreset> &p_preset, bool p_debug, String &r_error) {
+	return _get_template_impl(p_preset, p_debug, true, r_error, nullptr);
+}
+
+String GodotNoaSlimTemplate::get_web_template(const Ref<EditorExportPreset> &p_preset, bool p_debug, bool p_csharp, bool p_webgpu, String &r_error, String &r_hint) {
+	const WebTemplateSize mode = get_web_template_size(p_preset);
+	if (mode == WEB_SIZE_FULL) {
+		return String();
+	}
+	const bool slim = mode == WEB_SIZE_SLIM;
+	if (p_webgpu) {
+		// Slim templates are built for the WebGL renderer. A WebGPU project needs the WebGPU template (its own driver and
+		// shader translator), and a cached WebGL slim template must never be used for it.
+		(slim ? r_error : r_hint) = slim ? TTR("Template Size Slim is not supported for WebGPU projects yet. Use Auto or Full, which export with the full WebGPU template.") : TTR("Template Size is Auto: using the full WebGPU template (slim templates are not supported for WebGPU yet).");
+		return String();
+	}
+	if (p_csharp) {
+		// The C# template (Mono) has no slim variant.
+		(slim ? r_error : r_hint) = TTR("C# projects export with the full template; there is no slim one for them.");
+		return String();
+	}
+	const String req = check_requirements(true);
+	if (!req.is_empty()) {
+		if (slim) {
+			r_error = req;
+		} else {
+			r_hint = TTR("Template Size is Auto: using the full template. A slim one needs the GodotN source (Export > Godot Noa > Engine Source Path), Python with SCons and Emscripten; see docs/godot-noa/SLIM_EXPORT.md.");
+		}
+		return String();
+	}
+	String error;
+	bool missing = false;
+	const String path = _get_template_impl(p_preset, p_debug, slim, error, &missing);
+	if (!error.is_empty()) {
+		if (slim) {
+			r_error = error;
+		} else {
+			r_hint = vformat(TTR("Template Size is Auto: using the full template (%s)"), error);
+		}
+		return String();
+	}
+	if (path.is_empty() && missing) {
+		// Auto never starts a build: that takes many minutes and needs the user's click.
+		r_hint = TTR("Template Size is Auto: using the full template. A slim template for this project is not built yet; set Template Size to Slim to build it with this export (several minutes, the result is kept for the next exports).");
+	}
+	return path;
 }

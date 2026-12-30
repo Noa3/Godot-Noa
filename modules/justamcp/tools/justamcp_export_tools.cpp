@@ -2,10 +2,11 @@
 /*  justamcp_export_tools.cpp                                             */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -33,6 +34,7 @@
 #include "../justamcp_server.h"
 #include "../justamcp_tool_context.h"
 #include "justamcp_gap_fill.h"
+#include "justamcp_render_snapshot.h"
 
 #include "core/config/project_settings.h"
 #include "core/io/config_file.h"
@@ -41,6 +43,8 @@
 #include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
+#include "editor/export/editor_export.h"
+#include "editor/export/godot_noa_build_inspector_dialog.h"
 
 #ifdef TOOLS_ENABLED
 #include "editor/settings/editor_settings.h"
@@ -78,6 +82,9 @@ Dictionary JustAMCPExportTools::_execute_blocking_tool_sync(const String &p_tool
 	}
 	if (p_tool_name == "run_engine_tests") {
 		return _run_engine_tests(p_args);
+	}
+	if (p_tool_name == "render_snapshot") {
+		return justamcp_render_snapshot(p_args);
 	}
 	Dictionary err;
 	err["ok"] = false;
@@ -139,7 +146,9 @@ Dictionary JustAMCPExportTools::execute_tool(const String &p_tool_name, const Di
 		return _list_export_presets(p_args);
 	} else if (p_tool_name == "get_export_info") {
 		return _get_export_info(p_args);
-	} else if (p_tool_name == "list_android_devices" || p_tool_name == "deploy_to_android" || p_tool_name == "export_project" || p_tool_name == "export_release" || p_tool_name == "export_debug" || p_tool_name == "export_custom" || p_tool_name == "export_report" || p_tool_name == "export_smoke" || p_tool_name == "run_engine_tests") {
+	} else if (p_tool_name == "inspect_build") {
+		return _inspect_build(p_args);
+	} else if (p_tool_name == "list_android_devices" || p_tool_name == "deploy_to_android" || p_tool_name == "export_project" || p_tool_name == "export_release" || p_tool_name == "export_debug" || p_tool_name == "export_custom" || p_tool_name == "export_report" || p_tool_name == "export_smoke" || p_tool_name == "run_engine_tests" || p_tool_name == "render_snapshot") {
 		Dictionary export_args = p_args.duplicate();
 		String tool_name = p_tool_name;
 		if (p_tool_name == "export_release") {
@@ -806,6 +815,62 @@ Dictionary JustAMCPExportTools::_get_export_info(const Dictionary &p_params) {
 	info["templates_installed"] = DirAccess::dir_exists_absolute(templates_path);
 
 	return MCP_SUCCESS(info);
+}
+
+// Godot-Noa: where the size of a finished build is (the Build Size Inspector, as data). Read-only.
+Dictionary JustAMCPExportTools::_inspect_build(const Dictionary &p_params) {
+	String path = p_params.get("path", "");
+	const String preset_name = p_params.get("preset_name", "");
+	Ref<EditorExportPreset> preset;
+	if (!preset_name.is_empty()) {
+		for (int i = 0; i < EditorExport::get_singleton()->get_export_preset_count(); i++) {
+			Ref<EditorExportPreset> candidate = EditorExport::get_singleton()->get_export_preset(i);
+			if (candidate.is_valid() && candidate->get_name() == preset_name) {
+				preset = candidate;
+				break;
+			}
+		}
+		if (preset.is_null()) {
+			return MCP_INVALID_PARAMS(vformat("No export preset named \"%s\".", preset_name));
+		}
+		if (path.is_empty()) {
+			path = preset->get_export_path();
+		}
+	}
+	if (path.is_empty()) {
+		return MCP_INVALID_PARAMS("Give path (a .pck, .zip, .apk, a program or the .html of a web export) or preset_name (its export path is read).");
+	}
+	if (path.begins_with("res://") || path.begins_with("user://")) {
+		path = ProjectSettings::get_singleton()->globalize_path(path);
+	}
+	if (path.is_relative_path()) {
+		path = ProjectSettings::get_singleton()->globalize_path("res://").path_join(path);
+	}
+	if (!FileAccess::exists(path)) {
+		return MCP_INVALID_PARAMS(vformat("%s does not exist. Export first (export_project or export_report).", path));
+	}
+	const int top = CLAMP(int(p_params.get("top", 30)), 1, 500);
+
+	GodotNoaBuildInspector::Build build;
+	Vector<uint8_t> key;
+	const String hex = OS::get_singleton()->get_environment("GODOT_SCRIPT_ENCRYPTION_KEY");
+	if (hex.length() == 64 && hex.is_valid_hex_number(false)) {
+		key.resize(32);
+		for (int i = 0; i < 32; i++) {
+			key.write[i] = hex.substr(i * 2, 2).hex_to_int();
+		}
+	}
+	const Error err = GodotNoaBuildInspectorPlugin::run_report(path, GodotNoaBuildInspector::preset_options(preset), key, build);
+	if (err != OK) {
+		Dictionary data;
+		Array warnings;
+		for (const String &w : build.warnings) {
+			warnings.push_back(w);
+		}
+		data["warnings"] = warnings;
+		return MCP_ERROR_DATA(-32000, vformat("Can't read %s as a build.", path), data);
+	}
+	return MCP_SUCCESS(GodotNoaBuildInspector::to_dictionary(build, top));
 }
 
 Dictionary JustAMCPExportTools::_list_android_devices(const Dictionary &p_params) {

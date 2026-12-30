@@ -40,13 +40,10 @@
 #include "servers/rendering/rendering_server_types.h"
 #include "servers/rendering/shader_language.h"
 #include "servers/rendering/shader_warnings.h"
+#include "servers/rendering/storage/particle_budget.h"
 
 RenderingServer *RenderingServer::singleton = nullptr;
 RenderingServer *(*RenderingServer::create_func)() = nullptr;
-
-RenderingServer *RenderingServer::get_singleton() {
-	return singleton;
-}
 
 RenderingServer *RenderingServer::create() {
 	ERR_FAIL_COND_V(singleton, nullptr);
@@ -2549,6 +2546,7 @@ void RenderingServer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("light_directional_set_shadow_mode", "light", "mode"), &RenderingServer::light_directional_set_shadow_mode);
 	ClassDB::bind_method(D_METHOD("light_directional_set_blend_splits", "light", "enable"), &RenderingServer::light_directional_set_blend_splits);
+	ClassDB::bind_method(D_METHOD("light_directional_set_split_mode", "light", "mode"), &RenderingServer::light_directional_set_split_mode);
 	ClassDB::bind_method(D_METHOD("light_directional_set_sky_mode", "light", "mode"), &RenderingServer::light_directional_set_sky_mode);
 
 	ClassDB::bind_method(D_METHOD("light_area_set_size", "light", "size"), &RenderingServer::light_area_set_size);
@@ -2608,6 +2606,10 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SHADOW_PARALLEL_2_SPLITS);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SHADOW_PARALLEL_4_SPLITS);
 
+	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SPLIT_PROJECT_DEFAULT);
+	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SPLIT_MANUAL);
+	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SPLIT_AUTOMATIC);
+
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_AND_SKY);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SKY_MODE_LIGHT_ONLY);
 	BIND_ENUM_CONSTANT(RSE::LIGHT_DIRECTIONAL_SKY_MODE_SKY_ONLY);
@@ -2615,6 +2617,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("positional_soft_shadow_filter_set_quality", "quality"), &RenderingServer::positional_soft_shadow_filter_set_quality);
 	ClassDB::bind_method(D_METHOD("directional_soft_shadow_filter_set_quality", "quality"), &RenderingServer::directional_soft_shadow_filter_set_quality);
 	ClassDB::bind_method(D_METHOD("directional_shadow_atlas_set_size", "size", "is_16bits"), &RenderingServer::directional_shadow_atlas_set_size);
+	ClassDB::bind_method(D_METHOD("directional_shadow_set_max_distance_cap", "distance"), &RenderingServer::directional_shadow_set_max_distance_cap);
 
 	BIND_ENUM_CONSTANT(RSE::SHADOW_QUALITY_HARD);
 	BIND_ENUM_CONSTANT(RSE::SHADOW_QUALITY_SOFT_VERY_LOW);
@@ -2731,6 +2734,15 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("particles_get_emitting", "particles"), &RenderingServer::particles_get_emitting);
 	ClassDB::bind_method(D_METHOD("particles_set_amount", "particles", "amount"), &RenderingServer::particles_set_amount);
 	ClassDB::bind_method(D_METHOD("particles_set_amount_ratio", "particles", "ratio"), &RenderingServer::particles_set_amount_ratio);
+	ClassDB::bind_method(D_METHOD("particles_set_distance_reduction", "particles", "enable"), &RenderingServer::particles_set_distance_reduction);
+	ClassDB::bind_method(D_METHOD("particles_get_applied_amount_ratio", "particles"), &RenderingServer::particles_get_applied_amount_ratio);
+	ClassDB::bind_method(D_METHOD("particles_set_distance_reduction_enabled", "enable"), &RenderingServer::particles_set_distance_reduction_enabled);
+	ClassDB::bind_method(D_METHOD("particles_is_distance_reduction_enabled"), &RenderingServer::particles_is_distance_reduction_enabled);
+	ClassDB::bind_method(D_METHOD("particles_set_distance_reduction_range", "start_distance", "end_distance", "min_ratio"), &RenderingServer::particles_set_distance_reduction_range);
+	ClassDB::bind_method(D_METHOD("particles_set_budget", "max_particles"), &RenderingServer::particles_set_budget);
+	ClassDB::bind_method(D_METHOD("particles_get_budget"), &RenderingServer::particles_get_budget);
+	ClassDB::bind_method(D_METHOD("particles_set_draw_living_only", "enable"), &RenderingServer::particles_set_draw_living_only);
+	ClassDB::bind_method(D_METHOD("particles_is_draw_living_only"), &RenderingServer::particles_is_draw_living_only);
 	ClassDB::bind_method(D_METHOD("particles_set_lifetime", "particles", "lifetime"), &RenderingServer::particles_set_lifetime);
 	ClassDB::bind_method(D_METHOD("particles_set_one_shot", "particles", "one_shot"), &RenderingServer::particles_set_one_shot);
 	ClassDB::bind_method(D_METHOD("particles_set_pre_process_time", "particles", "time"), &RenderingServer::particles_set_pre_process_time);
@@ -2944,6 +2956,7 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_NEAREST);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_DLSS);
+	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_FSR3);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN);
 	BIND_ENUM_CONSTANT(RSE::VIEWPORT_SCALING_3D_MODE_MAX);
 
@@ -3185,6 +3198,7 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::ENV_TONE_MAPPER_FILMIC);
 	BIND_ENUM_CONSTANT(RSE::ENV_TONE_MAPPER_ACES);
 	BIND_ENUM_CONSTANT(RSE::ENV_TONE_MAPPER_AGX);
+	BIND_ENUM_CONSTANT(RSE::ENV_TONE_MAPPER_NEUTRAL);
 
 	BIND_ENUM_CONSTANT(RSE::ENV_SSR_ROUGHNESS_QUALITY_DISABLED);
 	BIND_ENUM_CONSTANT(RSE::ENV_SSR_ROUGHNESS_QUALITY_LOW);
@@ -3312,6 +3326,7 @@ void RenderingServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_visibility_range", "instance", "min", "max", "min_margin", "max_margin", "fade_mode"), &RenderingServer::instance_geometry_set_visibility_range);
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_lightmap", "instance", "lightmap", "lightmap_uv_scale", "lightmap_slice"), &RenderingServer::instance_geometry_set_lightmap);
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_lod_bias", "instance", "lod_bias"), &RenderingServer::instance_geometry_set_lod_bias);
+	ClassDB::bind_method(D_METHOD("instance_geometry_set_shader_compile_mode", "instance", "mode"), &RenderingServer::instance_geometry_set_shader_compile_mode);
 
 	ClassDB::bind_method(D_METHOD("instance_geometry_set_shader_parameter", "instance", "parameter", "value"), &RenderingServer::instance_geometry_set_shader_parameter);
 	ClassDB::bind_method(D_METHOD("instance_geometry_get_shader_parameter", "instance", "parameter"), &RenderingServer::instance_geometry_get_shader_parameter);
@@ -3343,6 +3358,7 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::INSTANCE_FLAG_USE_DYNAMIC_GI);
 	BIND_ENUM_CONSTANT(RSE::INSTANCE_FLAG_DRAW_NEXT_FRAME_IF_VISIBLE);
 	BIND_ENUM_CONSTANT(RSE::INSTANCE_FLAG_IGNORE_OCCLUSION_CULLING);
+	BIND_ENUM_CONSTANT(RSE::INSTANCE_FLAG_IGNORE_SMALL_OBJECT_CULLING);
 	BIND_ENUM_CONSTANT(RSE::INSTANCE_FLAG_MAX);
 
 	BIND_ENUM_CONSTANT(RSE::SHADOW_CASTING_SETTING_OFF);
@@ -3638,10 +3654,22 @@ void RenderingServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(RSE::RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION);
 
 	ClassDB::bind_method(D_METHOD("get_rendering_not_ready_reasons"), &RenderingServer::get_rendering_not_ready_reasons);
+	ClassDB::bind_method(D_METHOD("get_raytracing_pending_shader_count"), &RenderingServer::get_raytracing_pending_shader_count);
 	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_PIPELINE_COMPILATION);
 	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_RT_SHADER_COMPILATION);
 	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_RT_PENDING_SURFACES);
 	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_RT_STALE_GEOMETRY);
+	BIND_BITFIELD_FLAG(RSE::RENDERING_NOT_READY_SHADER_COMPILATION);
+
+	ClassDB::bind_method(D_METHOD("set_shader_compile_mode", "mode"), &RenderingServer::set_shader_compile_mode);
+	ClassDB::bind_method(D_METHOD("get_shader_compile_mode"), &RenderingServer::get_shader_compile_mode);
+	ClassDB::bind_method(D_METHOD("get_pending_shader_compilations"), &RenderingServer::get_pending_shader_compilations);
+	ClassDB::bind_method(D_METHOD("get_pending_shader_info"), &RenderingServer::get_pending_shader_info);
+
+	BIND_ENUM_CONSTANT(RSE::SHADER_COMPILE_MODE_DEFAULT);
+	BIND_ENUM_CONSTANT(RSE::SHADER_COMPILE_MODE_WAIT);
+	BIND_ENUM_CONSTANT(RSE::SHADER_COMPILE_MODE_HIDE);
+	BIND_ENUM_CONSTANT(RSE::SHADER_COMPILE_MODE_PLACEHOLDER);
 
 	BIND_ENUM_CONSTANT(RSE::PIPELINE_SOURCE_CANVAS);
 	BIND_ENUM_CONSTANT(RSE::PIPELINE_SOURCE_MESH);
@@ -3748,11 +3776,12 @@ bool RenderingServer::is_raytracing_available() const {
 #if defined(RAYTRACING_DISABLED) || !defined(RD_ENABLED)
 	return false; // Built with raytracing=no, or without the RenderingDevice (web, no Vulkan or Metal).
 #else
-	if (!GLOBAL_GET("rendering/raytracing/enabled")) {
+	if (!GLOBAL_GET_CACHED(bool, "rendering/raytracing/enabled")) {
 		return false;
 	}
+	// The path tracing shaders use both ray tracing pipelines and ray queries (rayQueryEXT).
 	RenderingDevice *rd = RenderingDevice::get_singleton();
-	return rd && rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_PIPELINE);
+	return rd && rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_PIPELINE) && rd->has_feature(RenderingDevice::SUPPORTS_RAY_QUERY);
 #endif // RAYTRACING_DISABLED || !RD_ENABLED
 }
 
@@ -3796,15 +3825,23 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/contact_shadow/shadow_length", PROPERTY_HINT_ENUM, "Short (Fast),Medium (Average),Long (Slow)"), 1);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/contact_shadow/surface_thickness", PROPERTY_HINT_RANGE, "0.001,0.1,0.001"), 0.01);
 
+	// Godot-Noa: shadows beyond the directional shadow distance, traced through the SDFGI distance field.
+	GLOBAL_DEF("rendering/lights_and_shadows/sdf_far_shadows/enabled", false);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/sdf_far_shadows/max_distance", PROPERTY_HINT_RANGE, "10,10000,1,or_greater,suffix:m"), 1000.0);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/sdf_far_shadows/softness", PROPERTY_HINT_RANGE, "0.1,20,0.1,suffix:°"), 2.0);
+	GLOBAL_DEF("rendering/lights_and_shadows/sdf_far_shadows/use_proxies", true);
+
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/directional_shadow/size", PROPERTY_HINT_RANGE, "256,16384"), 4096);
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/size.mobile", 2048);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality", PROPERTY_HINT_ENUM, "Hard (Fastest),Soft Very Low (Faster),Soft Low (Fast),Soft Medium (Average),Soft High (Slow),Soft Ultra (Slowest)"), 2);
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile", 0);
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/16_bits", true);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/directional_shadow/narrow_split_blend"), false);
+	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/automatic_splits", false);
 
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multi_bounce_occlusion/enabled"), false);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multiscatter_specular/enabled"), false);
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/area_light/shadow_penumbra_from_size"), false);
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality", PROPERTY_HINT_ENUM, "Hard (Fastest),Soft Very Low (Faster),Soft Low (Fast),Soft Medium (Average),Soft High (Slow),Soft Ultra (Slowest)"), 2);
 	GLOBAL_DEF("rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile", 0);
@@ -3817,16 +3854,38 @@ void RenderingServer::init() {
 	// Number of commands that can be drawn per frame.
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/gl_compatibility/item_buffer_size", PROPERTY_HINT_RANGE, "128,1048576,1"), 16384);
 	GLOBAL_DEF_RST("rendering/gl_compatibility/linear_shadowed_light_sum", false);
+	GLOBAL_DEF_RST("rendering/gl_compatibility/hdr_look", false);
 
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/enabled", true);
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/compress", true);
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/use_zstd_compression", true);
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/strip_debug", false);
 	GLOBAL_DEF("rendering/shader_compiler/shader_cache/strip_debug.release", true);
+	// Godot-Noa: the shader baker leaves out variants for motion vectors (TAA, FSR2), subsurface scattering, lightmaps and VoxelGI.
+	// A game that uses them anyway compiles them on first use, so this is safe, but can cause a hitch there.
+	GLOBAL_DEF("rendering/shader_compiler/shader_baker/leave_out_rare_variants", false);
+	// Godot-Noa: recorded trace files (.psotrace). If one can be read, the baker bakes the rare variants only when a trace used them.
+	GLOBAL_DEF("rendering/shader_compiler/shader_baker/pso_traces", PackedStringArray());
+	// Godot-Noa: master switch of asynchronous shader compilation. Off (the default) keeps the engine's behavior so far:
+	// the modes below are ignored and Compatibility compiles shaders one after the other. New projects turn it on.
+	GLOBAL_DEF("rendering/shader_compiler/async_compile/enabled", false);
+	// Godot-Noa: what a surface does while its shader is still compiling. Wait stalls (the engine's behavior so far),
+	// Hide skips the surface and Placeholder draws it with a plain default material until the shader is ready.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/shader_compiler/async_compile/mode", PROPERTY_HINT_ENUM, "Wait,Hide Until Ready,Placeholder Until Ready"), 0);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/shader_compiler/async_compile/editor_mode", PROPERTY_HINT_ENUM, "Wait,Hide Until Ready,Placeholder Until Ready"), 0);
+	// Godot-Noa: safety net. A surface that has been hidden or drawn as a placeholder for this long falls back to waiting for
+	// its shader (like mode Wait), so that nothing stays invisible forever. 0 turns it off. Forward+ only.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/shader_compiler/async_compile/timeout_seconds", PROPERTY_HINT_RANGE, "0,3600,1,or_greater,suffix:s"), 10);
+	// Godot-Noa: print the geometry instances that still wait for shaders to the console every few seconds.
+	GLOBAL_DEF("rendering/shader_compiler/async_compile/log_pending", false);
+	// Godot-Noa: debug aid. Shaders of surfaces in Hide and Placeholder mode never become ready, to test timeout_seconds.
+	GLOBAL_DEF("rendering/shader_compiler/async_compile/debug_stall_compile", false);
 
 	GLOBAL_DEF_RST("rendering/reflections/specular_occlusion/relative_to_environment", false);
 	GLOBAL_DEF_RST("rendering/reflections/specular_dfg/height_correlated", false);
 	GLOBAL_DEF_RST("rendering/shading/burley_diffuse/energy_conserving", false);
+	GLOBAL_DEF_RST("rendering/camera/auto_exposure/measure_whole_picture", false);
+	GLOBAL_DEF_RST("rendering/shading/translucent_ambient/enabled", false);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/reflections/sky_reflections/roughness_layers", PROPERTY_HINT_RANGE, "1,32,1"), 8);
 	GLOBAL_DEF_RST("rendering/reflections/sky_reflections/texture_array_reflections", true);
 	GLOBAL_DEF("rendering/reflections/sky_reflections/texture_array_reflections.mobile", false);
@@ -3891,7 +3950,11 @@ void RenderingServer::init() {
 		String mode_hints;
 		String mode_hints_metal;
 		{
-			Vector<String> mode_hints_arr = { "Bilinear (Fastest):0", "FSR 1.0 (Fast):1", "FSR 2.2 (Slow):2", "MetalFX (Spatial):3", "MetalFX (Temporal):4", "Nearest:5", "NVIDIA DLSS:6", "Upscaler Package:8" };
+			Vector<String> mode_hints_arr = { "Bilinear (Fastest):0", "FSR 1.0 (Fast):1", "FSR 2.2 (Slow):2", "MetalFX (Spatial):3", "MetalFX (Temporal):4", "Nearest:5", "NVIDIA DLSS:6" };
+#ifndef FSR3_DISABLED
+			mode_hints_arr.push_back("FSR 3.1 (Slow):7");
+#endif
+			mode_hints_arr.push_back("Upscaler Package:8");
 			mode_hints = String(",").join(mode_hints_arr);
 			mode_hints_metal = String(",").join(mode_hints_arr);
 		}
@@ -3902,6 +3965,13 @@ void RenderingServer::init() {
 	}
 	// Name of the upscaler package that the "Upscaler Package" mode uses. Empty = the first one that runs on this GPU.
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, "rendering/scaling_3d/plugin", PROPERTY_HINT_ENUM_SUGGESTION, "dlss,fsr4"), "");
+#ifdef DEBUG_ENABLED
+	// Debug aid for upscaler packages (not in release templates): set to a new number at run time to write every input of the upscaler as a picture (and print its value ranges) once.
+	GLOBAL_DEF("rendering/scaling_3d/debug/dump_plugin_inputs", 0);
+	GLOBAL_DEF("rendering/scaling_3d/debug/dump_plugin_inputs_path", "user://upscaler_dump");
+	// Read when the game starts: gives colour, depth and velocity the usage the dump needs to read them back (a little more video memory work, only for debugging).
+	GLOBAL_DEF_RST("rendering/scaling_3d/debug/dump_plugin_inputs_readable", false);
+#endif // DEBUG_ENABLED
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/scaling_3d/scale", PROPERTY_HINT_RANGE, "0.1,2.0,0.0001"), 1.0);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/scaling_3d/fsr_sharpness", PROPERTY_HINT_RANGE, "0,2,0.01"), 0.2f);
 
@@ -3929,10 +3999,27 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/probe_capture/update_speed", PROPERTY_HINT_RANGE, "0.001,256,0.001"), 15);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lightmapping/primitive_meshes/texel_size", PROPERTY_HINT_RANGE, "0.001,100,0.001"), 0.2);
 	GLOBAL_DEF("rendering/lightmapping/lightmap_gi/use_bicubic_filter", true);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lightmapping/lightmap_gi/max_visible_lightmaps", PROPERTY_HINT_RANGE, "8,32,1", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_RESTART_IF_CHANGED), 8);
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/probe_ray_count", PROPERTY_HINT_ENUM, "8 (Fastest),16,32,64,96,128 (Slowest)"), 1);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/frames_to_converge", PROPERTY_HINT_ENUM, "5 (Less Latency but Lower Quality),10,15,20,25,30 (More Latency but Higher Quality)"), 5);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/sdfgi/frames_to_update_lights", PROPERTY_HINT_ENUM, "1 (Slower),2,4,8,16 (Faster)"), 2);
+	GLOBAL_DEF("rendering/global_illumination/sdfgi/stagger_cascade_scroll", false);
+
+	// BBLight (Godot-Noa): extensions to SDFGI. Off by default, so existing projects look the same.
+	GLOBAL_DEF("rendering/global_illumination/bblight/enabled", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/quality", PROPERTY_HINT_ENUM, "Low,Medium,High,Ultra"), 1);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/global_illumination/bblight/strength", PROPERTY_HINT_RANGE, "0,1,0.01"), 1.0);
+	// RT probes: the probe rays are traced against the scene's ray tracing structure (Off, Auto = only on hardware ray tracing, On = also on software renderers). Off by default.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/rt_probes", PROPERTY_HINT_ENUM, "Off,Auto,On"), 0);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/rt_probes_shading", PROPERTY_HINT_ENUM, "Cached,Direct"), 1);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/rt_probes_dynamic_interval", PROPERTY_HINT_RANGE, "1,16,1"), 4);
+	GLOBAL_DEF("rendering/global_illumination/bblight/dynamic_objects", false);
+	GLOBAL_DEF("rendering/global_illumination/bblight/bounce_light", true);
+	GLOBAL_DEF("rendering/global_illumination/bblight/auto_proxies", true);
+	GLOBAL_DEF("rendering/global_illumination/bblight/mesh_fields", true);
+	GLOBAL_DEF("rendering/global_illumination/bblight/bake_fields_at_runtime", false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/global_illumination/bblight/field_memory_mb", PROPERTY_HINT_RANGE, "1,256,1"), 16);
 
 	GLOBAL_DEF_RST("rendering/environment/fog/use_legacy_blending", false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/volumetric_fog/volume_size", PROPERTY_HINT_RANGE, "16,512,1"), 64);
@@ -3940,27 +4027,57 @@ void RenderingServer::init() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/volumetric_fog/use_filter", PROPERTY_HINT_ENUM, "No (Faster),Yes (Higher Quality)"), 1);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/environment/volumetric_fog/sampling", PROPERTY_HINT_ENUM, "Trilinear (Fastest),Bicubic B-Spline (Smoothest),Temporal Dither (Requires TAA or Upscaler),FAST Noise (Requires TAA or Upscaler)"), 0);
 
+	// Godot-Noa: skip objects that cover only a few pixels (checked every frame, so it can be changed while running).
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/limits/small_object_culling/min_pixels", PROPERTY_HINT_RANGE, "0,16,0.1,or_greater,suffix:px"), 0.0);
+	GLOBAL_DEF("rendering/limits/small_object_culling/shadows", true);
+
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/limits/spatial_indexer/update_iterations_per_frame", PROPERTY_HINT_RANGE, "0,1024,1"), 10);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/limits/spatial_indexer/threaded_cull_minimum_instances", PROPERTY_HINT_RANGE, "32,65536,1"), 1000);
+
+	// Particle load. The distance reduction changes the look, so existing projects keep it off. The limit is a
+	// safety valve set high enough that a normal game never reaches it.
+	GLOBAL_DEF("rendering/particles/distance_reduction/enabled", false);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/particles/distance_reduction/start_distance", PROPERTY_HINT_RANGE, "0,10000,0.1,or_greater,suffix:m"), 30.0);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/particles/distance_reduction/end_distance", PROPERTY_HINT_RANGE, "0,10000,0.1,or_greater,suffix:m"), 120.0);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/particles/distance_reduction/min_ratio", PROPERTY_HINT_RANGE, "0,1,0.01"), 0.15);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/particles/budget/max_particles", PROPERTY_HINT_RANGE, "0,100000000,1000,or_greater"), 1000000);
+	// Drawing only the living slots gives the same picture, so it is on. It is skipped for small systems and for
+	// every case that needs the slot index to stay put (motion vectors, sorting, trails).
+	GLOBAL_DEF("rendering/particles/draw_living_only/enabled", true);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/particles/draw_living_only/min_amount", PROPERTY_HINT_RANGE, "0,10000000,1,or_greater"), 4096);
+	ParticleBudget::load_project_settings();
 
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/limits/cluster_builder/max_clustered_elements", PROPERTY_HINT_RANGE, "32,8192,1"), 512);
 	// Ray tracing master switch (developer) and player options. The build profile detects
 	// rendering/raytracing/enabled to decide whether the ray tracing code stays in the export template.
 	GLOBAL_DEF_RST("rendering/raytracing/enabled", false);
 	GLOBAL_DEF("rendering/raytracing/allow_player_switch", true);
-	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/default_mode", PROPERTY_HINT_ENUM, "Off,Ray Tracing (preview),Path Tracing"), 2);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/default_mode", PROPERTY_HINT_ENUM, "Off,Ray Tracing (preview),Path Tracing"), 0);
 	raytracing_mode.set(CLAMP(int(GLOBAL_GET("rendering/raytracing/default_mode")), 0, 2));
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/preview/samples_per_pixel", PROPERTY_HINT_RANGE, "1,8,1"), 1); // Ray tracing (preview) mode: rays per pixel and frame; more is cleaner and slower.
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/preview/max_bounces", PROPERTY_HINT_RANGE, "0,4,1"), 1); // Ray tracing (preview) mode: 0 = direct light and shadows only (cheapest, no bounced light or reflections), 1 = one bounce (default).
 	GLOBAL_DEF("rendering/pathtracing/use_shader_execution_reordering", true);
 	GLOBAL_DEF("rendering/pathtracing/light_reuse_spatial", false); // Also reuse neighboring pixels: less noise per frame, but about 5 % darker on average (no MIS); leave off for accumulated pictures.
 	GLOBAL_DEF("rendering/pathtracing/radiance_cache/enabled", false); // Work in progress (stage 1: grid and debug view only, no lighting yet).
 	GLOBAL_DEF("rendering/pathtracing/radiance_cache/debug_cells", false); // Paint the first hit with its cache cell, to check the grid.
 	GLOBAL_DEF("rendering/pathtracing/light_reuse", true); // ReSTIR-style reuse of the light choice for primary hits: fewer lamps missed per frame; costs two small images.
+	// Seconds to wait for a running ray tracing shader compile when the game closes; after that the process ends (games only, not the editor). 0 (default) waits for it.
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/shutdown_wait_seconds", PROPERTY_HINT_RANGE, "0,600,0.5,or_greater,suffix:s"), 0.0);
+	// On: a view that should path trace keeps drawing normally until the hit shaders are compiled, then switches. Off: it switches at once and shows surfaces with a stand-in shader meanwhile.
+	GLOBAL_DEF("rendering/raytracing/switch_when_ready", false);
 	GLOBAL_DEF("rendering/pathtracing/async_shader_compilation", true); // On: no hitches; surfaces whose hit group is still compiling are traced with the default hit group meanwhile.
+	// Read every frame by the path tracing renderer, so it has to exist in every build (the strict validation setting is registered with its checks in dev builds).
+	GLOBAL_DEF_INTERNAL(PropertyInfo(Variant::BOOL, "rendering/pathtracing/debug/scene_request_test"), false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/denoiser_quality", PROPERTY_HINT_ENUM, "Low (fast),Medium,High"), 1);
+	// Off keeps the look of existing projects; new projects get it on. See docs/godot-noa/RAYTRACING.md.
+	GLOBAL_DEF("rendering/pathtracing/denoiser_stable_history", false);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/debug_heatmap_max_ticks", PROPERTY_HINT_RANGE, "1,10000000,1,or_greater"), 100000.0);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/debug_heatmap_opacity", PROPERTY_HINT_RANGE, "0,1,0.01"), 0.35);
 	// Transparency budgets are live UBO parameters.
+	// Diffuse (matte) bounces per path, separate from the reflection bounces of the environment's max bounces; the packed counter holds 7.
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/max_diffuse_bounces", PROPERTY_HINT_RANGE, "1,7,1"), 2);
+	// Indirect light (sky, bounces) passes through surfaces with BACKLIGHT or transmittance, tinted by their albedo: lit leaves, grass, cloth. Off keeps the old look.
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/pathtracing/diffuse_transmission"), false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/max_transparency_layers", PROPERTY_HINT_RANGE, "0,64,1"), 4);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/max_transparency_layers_reflection", PROPERTY_HINT_RANGE, "0,64,1"), 4);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/pathtracing/max_transparency_layers_indirect", PROPERTY_HINT_RANGE, "0,64,1"), 1);
@@ -3992,6 +4109,8 @@ void RenderingServer::init() {
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/limits/opengl/max_decals", PROPERTY_HINT_RANGE, "2,512,1"), 64);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/limits/opengl/max_renderable_lights", PROPERTY_HINT_RANGE, "2,256,1"), 32);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/limits/opengl/max_lights_per_object", PROPERTY_HINT_RANGE, "2,1024,1"), 8);
+	GLOBAL_DEF_RST("rendering/limits/opengl/merge_identical_instances", false);
+	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/limits/opengl/merge_min_run_length", PROPERTY_HINT_RANGE, "2,64,1"), 4);
 
 #ifndef XR_DISABLED
 	GLOBAL_DEF_RST_BASIC("xr/shaders/enabled", false);

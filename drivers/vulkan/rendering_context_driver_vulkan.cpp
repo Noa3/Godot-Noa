@@ -898,6 +898,14 @@ Error RenderingContextDriverVulkan::_initialize_devices() {
 		driver_device.vendor = props.vendorID;
 		driver_device.type = DeviceType(props.deviceType);
 
+		VkPhysicalDeviceMemoryProperties memory_properties = {};
+		vkGetPhysicalDeviceMemoryProperties(physical_devices[i], &memory_properties);
+		for (uint32_t j = 0; j < memory_properties.memoryHeapCount; j++) {
+			if (memory_properties.memoryHeaps[j].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+				driver_device.memory_size = MAX(driver_device.memory_size, (uint64_t)memory_properties.memoryHeaps[j].size);
+			}
+		}
+
 		uint32_t queue_family_properties_count = 0;
 		vkGetPhysicalDeviceQueueFamilyProperties(physical_devices[i], &queue_family_properties_count, nullptr);
 
@@ -1109,6 +1117,14 @@ bool RenderingContextDriverVulkan::is_colorspace_supported() const {
 
 VkInstance RenderingContextDriverVulkan::instance_get() const {
 	return instance;
+}
+
+Vector<String> RenderingContextDriverVulkan::enabled_instance_extensions_get() const {
+	Vector<String> ret;
+	for (const CharString &extension_name : enabled_instance_extension_names) {
+		ret.push_back(String::utf8(extension_name.get_data()));
+	}
+	return ret;
 }
 
 VkPhysicalDevice RenderingContextDriverVulkan::physical_device_get(uint32_t p_device_index) const {

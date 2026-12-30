@@ -877,18 +877,51 @@ class ObjectDB {
 #define OBJECTDB_SLOT_MAX_COUNT_MASK ((uint64_t(1) << OBJECTDB_SLOT_MAX_COUNT_BITS) - 1)
 #define OBJECTDB_REFERENCE_BIT (uint64_t(1) << (OBJECTDB_SLOT_MAX_COUNT_BITS + OBJECTDB_VALIDATOR_BITS))
 
+	// Slots live in fixed-size chunks that never move once allocated, so that a lookup can read them without taking
+	// the lock: getting an object from its ID is done by every thread for every call through a Callable, and a
+	// single lock for all of them is what made such calls slower with every thread added.
+	// Writers (add_instance, remove_instance) still serialize on spin_lock.
 	struct ObjectSlot { // 128 bits per slot.
-		uint64_t validator : OBJECTDB_VALIDATOR_BITS;
-		uint64_t next_free : OBJECTDB_SLOT_MAX_COUNT_BITS;
-		uint64_t is_ref_counted : 1;
-		Object *object = nullptr;
+		// Bits 0..38: validator (0 = free slot), 39..62: next free slot, 63: is reference counted.
+		std::atomic<uint64_t> meta;
+		std::atomic<Object *> object;
+
+		_FORCE_INLINE_ uint64_t get_validator(std::memory_order p_order = std::memory_order_relaxed) const { return meta.load(p_order) & OBJECTDB_VALIDATOR_MASK; }
+		_FORCE_INLINE_ uint32_t get_next_free() const { return (meta.load(std::memory_order_relaxed) >> OBJECTDB_VALIDATOR_BITS) & OBJECTDB_SLOT_MAX_COUNT_MASK; }
+		_FORCE_INLINE_ bool is_ref_counted() const { return (meta.load(std::memory_order_relaxed) & OBJECTDB_REFERENCE_BIT) != 0; }
+		// Only called with spin_lock held. The release stores order the writes for readers that don't lock.
+		// set_next_free also rewrites the word of a live slot (the one at index slot_count), with the same validator
+		// bits, so readers keep seeing their validator. That is why meta must stay one atomic word.
+		_FORCE_INLINE_ void set_next_free(uint32_t p_next_free) {
+			uint64_t m = meta.load(std::memory_order_relaxed);
+			m &= ~(OBJECTDB_SLOT_MAX_COUNT_MASK << OBJECTDB_VALIDATOR_BITS);
+			m |= uint64_t(p_next_free) << OBJECTDB_VALIDATOR_BITS;
+			meta.store(m, std::memory_order_release);
+		}
+		_FORCE_INLINE_ void set_validator_and_ref(uint64_t p_validator, bool p_ref_counted) {
+			uint64_t m = meta.load(std::memory_order_relaxed);
+			m &= (OBJECTDB_SLOT_MAX_COUNT_MASK << OBJECTDB_VALIDATOR_BITS);
+			m |= p_validator | (p_ref_counted ? OBJECTDB_REFERENCE_BIT : 0);
+			meta.store(m, std::memory_order_release);
+		}
 	};
 
+	static_assert(OBJECTDB_VALIDATOR_BITS + OBJECTDB_SLOT_MAX_COUNT_BITS == 63, "validator, next free slot and the reference bit must fill the 64 bit meta word");
+	static_assert(sizeof(ObjectSlot) == 16, "an object slot is 128 bits");
+
+	static const uint32_t SLOT_CHUNK_BITS = 10;
+	static const uint32_t SLOT_CHUNK_SIZE = 1 << SLOT_CHUNK_BITS;
+	static const uint32_t SLOT_CHUNK_MASK = SLOT_CHUNK_SIZE - 1;
+
 	static SpinLock spin_lock;
-	static uint32_t slot_count;
-	static uint32_t slot_max;
-	static ObjectSlot *object_slots;
+	static std::atomic<uint32_t> slot_count; // Changed with spin_lock held; relaxed reads (get_object_count) need no lock.
+	static std::atomic<uint32_t> slot_max; // Slots available in the allocated chunks. Only grows, in whole chunks.
+	static std::atomic<ObjectSlot *> slot_chunks[1 << (OBJECTDB_SLOT_MAX_COUNT_BITS - SLOT_CHUNK_BITS)];
 	static uint64_t validator_counter;
+
+	_FORCE_INLINE_ static ObjectSlot &_get_slot(uint32_t p_slot, std::memory_order p_order = std::memory_order_relaxed) {
+		return slot_chunks[p_slot >> SLOT_CHUNK_BITS].load(p_order)[p_slot & SLOT_CHUNK_MASK];
+	}
 
 	friend class Object;
 	friend void unregister_core_types();
@@ -907,20 +940,27 @@ public:
 		uint64_t id = p_instance_id;
 		uint32_t slot = id & OBJECTDB_SLOT_MAX_COUNT_MASK;
 
-		ERR_FAIL_COND_V(slot >= slot_max, nullptr); // This should never happen unless RID is corrupted.
+		ERR_FAIL_COND_V(slot >= slot_max.load(std::memory_order_acquire), nullptr); // This should never happen unless RID is corrupted.
 
-		spin_lock.lock();
+		// The second read only protects the pairing of validator and pointer, not the lifetime of the object after
+		// this returns (the same contract as with the lock: the caller must not use an object that is being freed).
+		// No lock: the slot's validator is read, then the object, then the validator again. If the slot was freed or
+		// reused in between, the second read differs and the lookup fails like it would for any dead ID.
+		// (add_instance stores the object before the validator, remove_instance clears the validator first.)
+		const ObjectSlot &object_slot = _get_slot(slot, std::memory_order_acquire);
+		const uint64_t validator = (id >> OBJECTDB_SLOT_MAX_COUNT_BITS) & OBJECTDB_VALIDATOR_MASK;
 
-		uint64_t validator = (id >> OBJECTDB_SLOT_MAX_COUNT_BITS) & OBJECTDB_VALIDATOR_MASK;
-
-		if (unlikely(object_slots[slot].validator != validator)) {
-			spin_lock.unlock();
+		// Validator 0 is the free slot: an ID like that (ObjectID(), or a made-up number) never names an object, and
+		// while the slot is being filled or emptied its object pointer can be set while its validator still reads 0.
+		if (unlikely(validator == 0 || object_slot.get_validator(std::memory_order_acquire) != validator)) {
 			return nullptr;
 		}
 
-		Object *object = object_slots[slot].object;
+		Object *object = object_slot.object.load(std::memory_order_acquire);
 
-		spin_lock.unlock();
+		if (unlikely(object_slot.get_validator(std::memory_order_acquire) != validator)) {
+			return nullptr;
+		}
 
 		return object;
 	}

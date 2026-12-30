@@ -88,20 +88,21 @@ void fragment() {
 	float sgn = sw >= 0.0 ? 1.0 : -1.0;
 	float hwid = 0.5 * yarn_width;
 	// The width of a yarn wanders a little along its length, so that its edges are not cut straight.
-	vec2 hw2 = hwid * (1.0 + vec2(zoom_ynoise(yi.y, yi.x, u.y, 61u, 0.08, 0.05), zoom_ynoise(yi.x, yi.y + 5000.0, u.x, 62u, 0.08, 0.05)));
+	vec2 hw2 = hwid * vec2(mix(0.62, 1.0, smoothstep(-0.9, 0.9, sw)), mix(0.62, 1.0, smoothstep(-0.9, 0.9, -sf))) // the yarn narrows where it dives: round ends
+			* (1.0 + vec2(zoom_ynoise(yi.y, yi.x, u.y, 61u, 0.08, 0.05), zoom_ynoise(yi.x, yi.y + 5000.0, u.x, 62u, 0.08, 0.05)));
 	vec2 tt = (u - 0.5) / hw2; // -1 .. 1 across each yarn, beyond that is the gap
 	vec2 q = sqrt(max(1.0 - tt * tt, vec2(0.0)) + 0.02);
 	vec2 prof = q - sqrt(0.02);
 	vec2 dprof = -tt / q * step(abs(tt), vec2(1.0));
 	// A yarn flattens and sinks where it dives under the next one: its crown is lower there, so its end is round, not cut.
-	float dive_w = 0.55 + 0.45 * smoothstep(-0.8, 0.8, sw);
-	float dive_f = 0.55 + 0.45 * smoothstep(-0.8, 0.8, -sf);
+	float dive_w = 0.35 + 0.65 * smoothstep(-0.8, 0.8, sw);
+	float dive_f = 0.35 + 0.65 * smoothstep(-0.8, 0.8, -sf);
 	float hw = R * prof.x * dive_w + A * sw;    // warp yarn, runs along t
 	float hf = R * prof.y * dive_f - A * sf;    // weft yarn, runs along s
 	vec2 gw = vec2(R * dprof.x / (hw2.x * P0), -A * dsw * -kw / P0);
 	vec2 gf = vec2(-A * dsf * kw / P0, R * dprof.y / (hw2.y * P0));
 	float wA = 1.0 / (1.0 + exp(-(hw - hf) / 7.0e-5));
-	float contact = smoothstep(0.0, 1.3e-4, abs(hw - hf)); // 0 where the two yarns meet in height
+	float contact = smoothstep(0.0, 2.0e-4, abs(hw - hf)); // 0 where the two yarns meet in height
 	float height = mix(hf, hw, wA);
 	vec2 g0 = mix(gf, gw, wA);
 	g0 = g0 / max(1.0, length(g0) / 2.5); // the sides of a yarn are steep, not vertical
@@ -254,7 +255,7 @@ void fragment() {
 	// Occlusion: a yarn is darker where it dips under the next one and at its sides, the holes are nearly black.
 	float cav = clamp(0.5 + 0.5 * height / (yarn_height_m + yarn_radius_m), 0.0, 1.0);
 	float weave_ao = mix(0.35, 1.0, cav) * (1.0 - 0.35 * side) * (1.0 - 0.8 * gap);
-	weave_ao *= mix(0.5, 1.0, contact);
+	weave_ao *= mix(0.35, 1.0, contact);
 	ao = mix(0.8, weave_ao, w0) * ao;
 	// Colour differences between yarns are only drawn while single yarns can be told apart.
 	vec3 base = mix(0.5 * (warp_color + weft_color), warp_top ? warp_color : weft_color, w0);

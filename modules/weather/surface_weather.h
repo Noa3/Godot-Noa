@@ -58,6 +58,8 @@ class SurfaceWeather : public Node {
 	ObjectID state_map_id; // The SurfaceStateMap this weather reads, if the scene has one.
 	bool rain_sent = false;
 
+	Ref<Resource> clouds; // A CloudLayer (atmosphere module) that follows the weather, set by name so the modules do not depend on each other.
+
 	Ref<ShaderMaterial> material;
 	static Ref<Shader> shader;
 	static Ref<Shader> shader_state;
@@ -89,6 +91,7 @@ class SurfaceWeather : public Node {
 	void _sync_rain();
 	void _ensure_material();
 	void _push_parameters();
+	void _push_material_parameters();
 	bool _is_target_node(Node *p_node) const;
 	void _track(Node *p_node);
 	void _track_subtree(Node *p_node);
@@ -128,6 +131,8 @@ public:
 	Color get_snow_color() const;
 	void set_snow_roughness(float p_roughness);
 	float get_snow_roughness() const;
+	void set_clouds(const Ref<Resource> &p_clouds);
+	Ref<Resource> get_clouds() const;
 	void set_noise_scale(float p_scale);
 	float get_noise_scale() const;
 

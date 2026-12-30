@@ -41,6 +41,7 @@
 #include "../gdscript_parser.h"
 #include "../gdscript_precompiled.h"
 
+#include "core/config/engine.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
 #include "tests/test_macros.h"
@@ -288,7 +289,8 @@ TEST_CASE("[Modules][GDScript][Native] native functions give the same results an
 	// Build the library with a C compiler of this computer (the test is skipped when there is none).
 	HashSet<String> features;
 	features.insert("linux");
-	features.insert("x86_64");
+	// The library has to be one this computer can load, so the test follows the processor of the computer.
+	features.insert(Engine::get_singleton()->get_architecture_name() == "arm64" ? "arm64" : "x86_64");
 	GDScriptNativeExport::Target target;
 	String reason;
 	if (!GDScriptNativeExport::get_target(features, target, reason)) {

@@ -26,6 +26,9 @@
 		</method>
 	</methods>
 	<members>
+		<member name="shrink_to_fit" type="bool" setter="set_shrink_to_fit" getter="is_shrink_to_fit_enabled" default="false">
+			If [code]true[/code], the node has no minimum size. When the node is smaller than the patch margins, the margins are scaled down to fit (like a sliced Unity [code]Image[/code]), and a size of 0 on either axis draws nothing.
+		</member>
 		<member name="axis_stretch_horizontal" type="int" setter="set_h_axis_stretch_mode" getter="get_h_axis_stretch_mode" enum="NinePatchRect.AxisStretchMode" default="0">
 			The stretch mode to use for horizontal stretching/tiling.
 		</member>

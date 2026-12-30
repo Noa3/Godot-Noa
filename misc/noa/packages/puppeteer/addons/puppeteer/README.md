@@ -117,6 +117,55 @@ whose size changed (new mesh; their vertex key shapes are dropped because the ol
 
 The import tools live in `addons/puppeteer/editor/` and are not part of exported games.
 
+## Speaking figures and a calm idle
+
+A figure can speak. Add a `PuppeteerSpeaker` node, point its `figure` at the figure and give it a sound:
+
+```gdscript
+$Speaker.speak(preload("res://voice/hello.wav"), "res://voice/hello.vowels.json", "res://voice/hello.cues.json")
+```
+
+- **The mouth.** Without a vowel file the mouth opens and closes with the loudness of the sound (a WAV file; 8 or 16 bit).
+  With a vowel file (`vowels.json`, version 1: `rate`, `w` = the weights of a, i, u, e, o per frame, `vol` = the loudness,
+  optional `close` = frames where a consonant shuts the mouth) it takes the shape of each vowel: `mouth_open`, and `mouth_smile`
+  (wide to pursed). A standard parameter `mouth_round` is driven too if the figure has one. The whole track is known before the
+  sound starts, so smoothing adds no delay, and the mouth runs 20 ms ahead of the sound (`lead`).
+  `PuppeteerLipTrack` is the same without the node (`from_file`, `from_stream`, `sample(t)`), for your own playback.
+- **Cues.** `[{"t": 0.0, "expression": "smile"}, {"t": 1.2, "motion": "nod"}, {"t": 2.5, "expression": "neutral"}]`: expressions
+  and motions at points in time. A cue with a name the figure does not have is dropped with a warning (signal `warning`), the
+  others still play. The expression before the line comes back when it ends.
+- Files beside the sound (`hello.wav` -> `hello.vowels.json`, `hello.cues.json`) are found without a path.
+- While a line is spoken the figure's `lip_sync_bus` is not used (`PuppeteerFigure.set_voice` / `clear_voice` is what the
+  speaker calls; you can call it yourself).
+
+`PuppeteerFigure.calm_idle` (off by default, so existing figures move exactly as before) adds slow glances where the eyes lead and
+the head follows a little later, and small head gestures (tilt, nod, shake) between them. It uses the standard parameters
+`look_x`, `look_y`, `angle_x`, `angle_y`, `angle_z`, rests while the mouse is followed or a motion plays, and takes back what it
+added when it is switched off. `calm_idle_amount` scales it.
+
+`PuppeteerFigure.random_seed` (0 by default = random, as before) makes the random blink times and the calm idle repeatable: two figures with the
+same non-zero seed blink and glance at the same moments, which is what you want for tests and recorded clips.
+
+The method follows layered-avatar-studio (MIT); the copyright notices and the licence text are in `THIRD_PARTY_NOTICES.md`.
+
+## Building figures with an AI agent
+
+Optional: `skills/create-figure/SKILL.md` is a skill for your own AI agent and `editor/puppet_cli.gd` the command line it uses (import layers from PNGs or a PSD,
+presets, key shapes, chains, check, render). See `docs/godot-noa/PUPPETEER.md`. Nothing of it is part of an exported game.
+
+## Check deformation
+
+Studio menu Rig > "Check deformation..." (or `editor/check_cli.gd` on the command line, see `docs/godot-noa/PUPPETEER.md`) poses the figure into stress poses and
+its motions and reports triangles that turn inside out, stretch, crush or jitter, per layer and with the pose that causes it.
+
+## Chain physics: hair, skirts, tails
+
+For parts that swing one after the other add `chains` to the figure file (see `FORMAT.md`): a chain of 1 to 8 rods hangs from a root that follows
+your sliders (head angle, body angle ...) and writes the angle of every rod (and of the tip) to sliders that your key shapes turn into rotations
+or lattice shapes. It is opt-in, runs the same at 30, 60 and 144 frames per second and is not thrown by a long frame. From a script:
+`document.add_chain("hair", [{"param": "head_angle_x", "kind": "x"}, {"param": "head_angle_z", "kind": "angle"}], [{"segment": 0, "param": "hair_1", "relative": true}, ...], {"segments": 3, "length": 160, "stiffness": "low"})`.
+The demo `pomi_swing.puppet` (made by `demo/make_pomi_swing.gd`) has two locks and a frill on chains. To bend ONE drawn strand smoothly, put its mesh under a `curve` node and name that node in the chain (`"bend"`, see `FORMAT.md`); a chain with `bend` needs no output slider. Iki chains are imported (approximately).
+
 ## Demo
 
 `demo/puppeteer_demo.tscn` shows the figure Pomi with a panel built from the figure's own slider list, the expressions

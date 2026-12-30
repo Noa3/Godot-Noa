@@ -30,13 +30,21 @@
 
 #include "unity_physics_converter.h"
 
+#include "unity_import_report.h"
 #include "unity_project.h"
+#include "unity_yaml.h"
 
 #include "core/config/engine.h"
+#include "core/io/resource_loader.h"
 #include "core/math/geometry_2d.h"
+#include "core/object/script_language.h"
 #include "scene/2d/physics/area_2d.h"
 #include "scene/2d/physics/collision_polygon_2d.h"
 #include "scene/2d/physics/collision_shape_2d.h"
+#include "scene/2d/physics/joints/damped_spring_joint_2d.h"
+#include "scene/2d/physics/joints/groove_joint_2d.h"
+#include "scene/2d/physics/joints/pin_joint_2d.h"
+#include "scene/2d/physics/physics_body_2d.h"
 #include "scene/2d/physics/rigid_body_2d.h"
 #include "scene/2d/physics/static_body_2d.h"
 #include "scene/3d/physics/area_3d.h"
@@ -105,6 +113,7 @@ bool UnityPhysicsConverter::is_handled_3d_class(int p_class_id) {
 		case CLASS_SPHERE_COLLIDER:
 		case CLASS_CAPSULE_COLLIDER:
 		case CLASS_CHARACTER_CONTROLLER:
+		case CLASS_WHEEL_COLLIDER:
 			return true;
 		default:
 			return false;
@@ -276,6 +285,7 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 			cs->set_transform(Transform3D(shape_basis, to_godot_position(center)));
 			if (field_int(d, "m_Enabled", 1) == 0) {
 				cs->set_disabled(true);
+				UnityImportReport::count("component:disabled colliders (kept switched off, a script can enable them)");
 			}
 			Entry e;
 			e.node = cs;
@@ -293,6 +303,7 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 	}
 	const bool own_body = rigidbody || character;
 	const uint32_t layer_bits = layer_bit(p_layer);
+	const uint32_t layer_mask = collision_mask(p_layer, false);
 
 	// An object inside a Rigidbody hierarchy: its solid shapes belong to the parent body.
 	if (p_compound_child && !own_body) {
@@ -302,7 +313,7 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 				if (!area) {
 					area = memnew(Area3D);
 					area->set_collision_layer(layer_bits);
-					area->set_collision_mask(0xFFFFFFFFu);
+					area->set_collision_mask(layer_mask);
 				}
 				area->add_child(e.node, true);
 			} else {
@@ -323,7 +334,7 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 		cb->set_safe_margin(MAX(0.001, field_float(d, "m_SkinWidth", nullptr, 0.08)));
 		cb->set_meta("unity_step_offset", field_float(d, "m_StepOffset", nullptr, 0.3));
 		cb->set_collision_layer(layer_bits);
-		cb->set_collision_mask(0xFFFFFFFFu);
+		cb->set_collision_mask(layer_mask);
 		body = cb;
 		result.body_suffix = "Body";
 	} else if (rigidbody) {
@@ -366,7 +377,7 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 			rb->set_center_of_mass(to_godot_position(UnityYAML::to_vector3(d.get("m_CenterOfMass", Variant()))));
 		}
 		rb->set_collision_layer(solid_count > 0 ? layer_bits : 0);
-		rb->set_collision_mask(solid_count > 0 ? 0xFFFFFFFFu : 0);
+		rb->set_collision_mask(solid_count > 0 ? layer_mask : 0);
 		body = rb;
 	} else {
 		bool all_triggers = true;
@@ -381,13 +392,13 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 		if (all_triggers) {
 			Area3D *area = memnew(Area3D);
 			area->set_collision_layer(layer_bits);
-			area->set_collision_mask(0xFFFFFFFFu);
+			area->set_collision_mask(layer_mask);
 			body = area;
 			result.body_suffix = "Trigger";
 		} else {
 			StaticBody3D *sb = memnew(StaticBody3D);
 			sb->set_collision_layer(layer_bits);
-			sb->set_collision_mask(0xFFFFFFFFu);
+			sb->set_collision_mask(layer_mask);
 			body = sb;
 		}
 	}
@@ -404,7 +415,7 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 				trigger_area = memnew(Area3D);
 				trigger_area->set_name("Trigger");
 				trigger_area->set_collision_layer(layer_bits);
-				trigger_area->set_collision_mask(0xFFFFFFFFu);
+				trigger_area->set_collision_mask(layer_mask);
 			}
 			trigger_area->add_child(e.node, true);
 		} else {
@@ -479,6 +490,103 @@ Node3D *UnityPhysicsConverter::convert_hinge_joint(const UnityYAML::Document &p_
 		_warn("HingeJoint break force/torque was not converted (joints do not break in Godot).");
 	}
 	return joint;
+}
+
+// ---------------------------------------------------------------------------------------------
+// WheelCollider
+// ---------------------------------------------------------------------------------------------
+
+String UnityPhysicsConverter::wheel_collider_script = "res://addons/vehicle_kit/wheel_collider_3d.gd";
+String UnityPhysicsConverter::wheel_friction_script = "res://addons/vehicle_kit/wheel_friction_curve.gd";
+
+namespace {
+
+// One WheelFrictionCurve as a dictionary with the kit's property names (Unity's defaults for missing values).
+Dictionary read_friction_curve(const Variant &p_curve, bool p_forward) {
+	Dictionary d;
+	if (p_curve.get_type() == Variant::DICTIONARY) {
+		d = p_curve;
+	}
+	Dictionary out;
+	out["extremum_slip"] = field_float(d, "m_ExtremumSlip", "extremumSlip", p_forward ? 0.4 : 0.2);
+	out["extremum_value"] = field_float(d, "m_ExtremumValue", "extremumValue", 1.0);
+	out["asymptote_slip"] = field_float(d, "m_AsymptoteSlip", "asymptoteSlip", p_forward ? 0.8 : 0.5);
+	out["asymptote_value"] = field_float(d, "m_AsymptoteValue", "asymptoteValue", p_forward ? 0.5 : 0.75);
+	out["stiffness"] = field_float(d, "m_Stiffness", "stiffness", 1.0);
+	return out;
+}
+
+Ref<Resource> make_friction_curve(const Ref<Script> &p_script, const Dictionary &p_values) {
+	Ref<Resource> curve;
+	curve.instantiate();
+	curve->set_script(p_script);
+	for (const Variant &key : p_values.keys()) {
+		curve->set(key, p_values[key]);
+	}
+	return curve;
+}
+
+} // namespace
+
+Node3D *UnityPhysicsConverter::convert_wheel_collider(const UnityYAML::Document &p_wheel, const String &p_name, bool p_has_body) {
+	const Dictionary &d = p_wheel.data;
+	Dictionary spring;
+	if (d.get("m_SuspensionSpring", Variant()).get_type() == Variant::DICTIONARY) {
+		spring = d["m_SuspensionSpring"];
+	}
+
+	// Everything the project data holds, in the kit's units and names (Unity's units are the same: metres, kilograms, N/m).
+	Dictionary values;
+	values["radius"] = field_float(d, "m_Radius", nullptr, 0.5);
+	values["mass"] = field_float(d, "m_Mass", nullptr, 20.0);
+	values["wheel_damping_rate"] = field_float(d, "m_WheelDampingRate", nullptr, 0.25);
+	values["suspension_distance"] = field_float(d, "m_SuspensionDistance", nullptr, 0.3);
+	values["suspension_spring"] = field_float(spring, "spring", nullptr, 35000.0);
+	values["suspension_damper"] = field_float(spring, "damper", nullptr, 4500.0);
+	values["suspension_target_position"] = field_float(spring, "targetPosition", nullptr, 0.5);
+	values["forward_friction"] = read_friction_curve(d.get("m_ForwardFriction", Variant()), true);
+	values["sideways_friction"] = read_friction_curve(d.get("m_SidewaysFriction", Variant()), false);
+	const double force_point = field_float(d, "m_ForceAppPointDistance", nullptr, 0.0);
+	const bool enabled = field_int(d, "m_Enabled", 1) != 0;
+
+	Node3D *node = memnew(Node3D);
+	node->set_name("WheelCollider3D");
+	// The wheel's centre is the top of the suspension travel in the kit as well; Unity's Z axis is mirrored.
+	node->set_position(to_godot_position(UnityYAML::to_vector3(d.get("m_Center", Variant()))));
+	node->set_meta("unity_wheel_collider", values);
+
+	Ref<Script> wheel_script;
+	Ref<Script> friction_script;
+	if (ResourceLoader::exists(wheel_collider_script) && ResourceLoader::exists(wheel_friction_script)) {
+		wheel_script = ResourceLoader::load(wheel_collider_script, "Script");
+		friction_script = ResourceLoader::load(wheel_friction_script, "Script");
+	}
+	if (wheel_script.is_valid() && friction_script.is_valid()) {
+		node->set_script(wheel_script);
+		for (const Variant &key : values.keys()) {
+			const Variant &v = values[key];
+			if (v.get_type() == Variant::DICTIONARY) {
+				node->set(key, make_friction_curve(friction_script, v));
+			} else {
+				node->set(key, v);
+			}
+		}
+		// Unity's wheel raycasts against every layer.
+		node->set("collision_mask", (int64_t)0xFFFFFFFF);
+	} else {
+		_warn("WheelCollider on '" + p_name + "': the Vehicle Kit package (vehicle_kit) is not installed in this project, so the wheel is an empty node. All values are stored in its meta \"unity_wheel_collider\" and nothing is lost; install the package and import the scene again to get a working WheelCollider3D.");
+	}
+	if (!enabled) {
+		node->set_process_mode(Node::PROCESS_MODE_DISABLED);
+	}
+	if (!p_has_body) {
+		_warn("WheelCollider on '" + p_name + "': no Rigidbody was found on this object or above it in this file; a WheelCollider3D needs a RigidBody3D as an ancestor.");
+	}
+	if (force_point != 0.0) {
+		_warn("WheelCollider on '" + p_name + "': Force App Point Distance has no counterpart (the force acts at the wheel's hub).");
+	}
+	_warn("WheelCollider: motor torque, brake torque and steer angle are set from scripts in Unity and are not part of the project data. Unity C# scripts are not converted, so the wheels do not drive until a script sets motor_torque, brake_torque and steer_angle on the WheelCollider3D (motorTorque, brakeTorque, steerAngle; GetWorldPose is get_world_pose(), GetGroundHit is get_ground_hit()). The wheel's radius and travel are not scaled by the object's scale.");
+	return node;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -728,6 +836,7 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 		result.scale_baked = true;
 	}
 	const uint32_t layer_bits = layer_bit(p_layer);
+	const uint32_t layer_mask = collision_mask(p_layer, true);
 
 	struct Entry {
 		Node2D *node = nullptr;
@@ -867,6 +976,9 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 			node->set_name("CollisionShape2D");
 			if (CollisionShape2D *cs = Object::cast_to<CollisionShape2D>(node)) {
 				cs->set_disabled(!enabled);
+				if (!enabled) {
+					UnityImportReport::count("component:disabled colliders (kept switched off, a script can enable them)");
+				}
 			}
 			Entry e;
 			e.node = node;
@@ -906,7 +1018,7 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 				if (!area) {
 					area = memnew(Area2D);
 					area->set_collision_layer(layer_bits);
-					area->set_collision_mask(0xFFFFFFFFu);
+					area->set_collision_mask(layer_mask);
 				}
 				area->add_child(e.node, true);
 			} else {
@@ -973,7 +1085,7 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 			}
 		}
 		rb->set_collision_layer(solid_count > 0 ? layer_bits : 0);
-		rb->set_collision_mask(solid_count > 0 ? 0xFFFFFFFFu : 0);
+		rb->set_collision_mask(solid_count > 0 ? layer_mask : 0);
 		body = rb;
 	} else {
 		bool all_triggers = !entries.is_empty();
@@ -985,13 +1097,13 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 		if (all_triggers && !rigidbody) {
 			Area2D *area = memnew(Area2D);
 			area->set_collision_layer(layer_bits);
-			area->set_collision_mask(0xFFFFFFFFu);
+			area->set_collision_mask(layer_mask);
 			body = area;
 			result.body_suffix = "Trigger";
 		} else {
 			StaticBody2D *sb = memnew(StaticBody2D);
 			sb->set_collision_layer(layer_bits);
-			sb->set_collision_mask(0xFFFFFFFFu);
+			sb->set_collision_mask(layer_mask);
 			body = sb;
 		}
 	}
@@ -1007,7 +1119,7 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 				trigger_area = memnew(Area2D);
 				trigger_area->set_name("Trigger");
 				trigger_area->set_collision_layer(layer_bits);
-				trigger_area->set_collision_mask(0xFFFFFFFFu);
+				trigger_area->set_collision_mask(layer_mask);
 			}
 			trigger_area->add_child(e.node, true);
 		} else {
@@ -1042,4 +1154,271 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 	}
 	result.body = body;
 	return result;
+}
+
+bool UnityPhysicsConverter::is_joint_2d(const String &p_type_name) {
+	return p_type_name == "HingeJoint2D" || p_type_name == "FixedJoint2D" || p_type_name == "SpringJoint2D" || p_type_name == "DistanceJoint2D" || p_type_name == "SliderJoint2D";
+}
+
+bool UnityPhysicsConverter::convert_joint_2d(const UnityYAML::Document &p_joint, const Vector2 &p_anchor_scale, const Space2D &p_space, Joint2DInfo &r_info) {
+	const Dictionary &d = p_joint.data;
+	const String &type = p_joint.type_name;
+	const real_t ppu = p_space.pixels_per_unit;
+	if (d.has("m_ConnectedRigidBody") && d["m_ConnectedRigidBody"].get_type() == Variant::DICTIONARY) {
+		Dictionary ref = d["m_ConnectedRigidBody"];
+		r_info.connected_body = UnityYAML::to_int(ref.get("fileID", 0));
+	}
+	const Vector2 anchor = UnityYAML::to_vector2(d.get("m_Anchor", Variant()), Vector2());
+	r_info.ppu = ppu;
+	r_info.connected_anchor = UnityYAML::to_vector2(d.get("m_ConnectedAnchor", Variant()), Vector2());
+	const Vector2 local = Vector2(anchor.x * p_anchor_scale.x, -anchor.y * p_anchor_scale.y) * ppu;
+	const bool no_collision = field_int(d, "m_EnableCollision", 0) == 0;
+	if (d.has("m_BreakForce") && !is_infinite_value(d["m_BreakForce"]) && field_float(d, "m_BreakForce", nullptr, 0.0) < 1e30) {
+		_warn(type + ": break force was not converted (joints do not break in Godot).");
+	}
+
+	if (type == "HingeJoint2D" || type == "FixedJoint2D") {
+		PinJoint2D *pin = memnew(PinJoint2D);
+		pin->set_name(type);
+		pin->set_position(local);
+		pin->set_node_a(NodePath(".."));
+		pin->set_exclude_nodes_from_collision(no_collision);
+		r_info.nodes.push_back(pin);
+		if (type == "HingeJoint2D") {
+			if (field_int(d, "m_UseLimits", 0) != 0) {
+				Dictionary lim = d.get("m_AngleLimits", Dictionary());
+				const double lo = field_float(lim, "m_LowerAngle", nullptr, 0.0);
+				const double hi = field_float(lim, "m_UpperAngle", nullptr, 0.0);
+				// Unity turns counter-clockwise, Godot's y axis points down: the sense changes.
+				pin->set_angular_limit_enabled(true);
+				pin->set_angular_limit_lower(Math::deg_to_rad(-hi));
+				pin->set_angular_limit_upper(Math::deg_to_rad(-lo));
+			}
+			if (field_int(d, "m_UseMotor", 0) != 0) {
+				Dictionary motor = d.get("m_Motor", Dictionary());
+				pin->set_motor_enabled(true);
+				pin->set_motor_target_velocity(Math::deg_to_rad(-field_float(motor, "m_MotorSpeed", nullptr, 0.0)));
+			}
+		} else {
+			// A second pin a little to the side takes the rotation away, like Unity's fixed joint.
+			PinJoint2D *second = memnew(PinJoint2D);
+			second->set_name("FixedJoint2D_B");
+			second->set_position(local + Vector2(ppu * 0.2, 0));
+			second->set_node_a(NodePath(".."));
+			second->set_exclude_nodes_from_collision(no_collision);
+			r_info.nodes.push_back(second);
+		}
+		return true;
+	}
+	if (type == "SpringJoint2D" || type == "DistanceJoint2D") {
+		DampedSpringJoint2D *spring = memnew(DampedSpringJoint2D);
+		spring->set_name(type);
+		spring->set_position(local);
+		spring->set_node_a(NodePath(".."));
+		spring->set_exclude_nodes_from_collision(no_collision);
+		r_info.nodes.push_back(spring);
+		r_info.kind = Joint2DInfo::KIND_SPRING;
+		r_info.rest_px = field_float(d, "m_Distance", nullptr, 1.0) * ppu;
+		if (type == "SpringJoint2D") {
+			r_info.frequency = field_float(d, "m_Frequency", nullptr, 1.0);
+			r_info.damping_ratio = field_float(d, "m_DampingRatio", nullptr, 0.0);
+		} else {
+			r_info.frequency = 0.0; // Rigid: the stiffest spring that stays stable.
+			r_info.damping_ratio = 1.0;
+			r_info.max_only = field_int(d, "m_MaxDistanceOnly", 0) != 0;
+			if (r_info.max_only) {
+				_warn("DistanceJoint2D with 'Max Distance Only' pushes as well as pulls (Godot has no rope joint).");
+			}
+		}
+		return true;
+	}
+	if (type == "SliderJoint2D") {
+		GrooveJoint2D *groove = memnew(GrooveJoint2D);
+		groove->set_name(type);
+		groove->set_position(local);
+		groove->set_exclude_nodes_from_collision(no_collision);
+		r_info.nodes.push_back(groove);
+		r_info.kind = Joint2DInfo::KIND_SLIDER;
+		r_info.angle_deg = field_float(d, "m_Angle", nullptr, 0.0);
+		r_info.use_limits = field_int(d, "m_UseLimits", 0) != 0;
+		Dictionary lim = d.get("m_TranslationLimits", Dictionary());
+		r_info.lower_px = r_info.use_limits ? field_float(lim, "m_LowerTranslation", nullptr, 0.0) * ppu : -50000.0;
+		r_info.upper_px = r_info.use_limits ? field_float(lim, "m_UpperTranslation", nullptr, 0.0) * ppu : 50000.0;
+		if (field_int(d, "m_UseMotor", 0) != 0) {
+			_warn("SliderJoint2D motor was not converted (Godot's groove joint has none).");
+		}
+		return true;
+	}
+	return false;
+}
+
+void UnityPhysicsConverter::finish_joint_2d(const Joint2DInfo &p_info, Node2D *p_owner, Node2D *p_connected, const Transform2D &p_owner_global, const Transform2D &p_connected_global) {
+	if (p_info.nodes.is_empty()) {
+		return;
+	}
+	Node2D *joint = p_info.nodes[0];
+	RigidBody2D *owner_body = Object::cast_to<RigidBody2D>(p_owner);
+	if (p_connected && !Object::cast_to<PhysicsBody2D>(p_connected)) {
+		_warn(String(joint->get_name()) + ": the connected Rigidbody is not a physics body; the joint is attached to the world.");
+		p_connected = nullptr;
+	}
+	if (!p_connected && p_info.connected_body != 0) {
+		_warn(String(joint->get_name()) + ": the connected Rigidbody was not found in this file; the joint is attached to the world.");
+	}
+	const real_t ppu = p_info.ppu;
+	const Vector2 anchor_a = p_owner_global.xform(joint->get_position());
+	// The anchor on the other body, in the world.
+	const Vector2 anchor_b = p_connected ? p_connected_global.xform(Vector2(p_info.connected_anchor.x, -p_info.connected_anchor.y) * ppu) : Vector2(p_info.connected_anchor.x, -p_info.connected_anchor.y) * ppu;
+
+	if (p_info.kind == Joint2DInfo::KIND_SLIDER) {
+		// Godot's groove belongs to body A; the body that slides is B. In Unity the owner slides along the line.
+		GrooveJoint2D *groove = Object::cast_to<GrooveJoint2D>(joint);
+		const Vector2 dir = Vector2(Math::cos(Math::deg_to_rad(p_info.angle_deg)), -Math::sin(Math::deg_to_rad(p_info.angle_deg)));
+		const Vector2 start = anchor_a + dir * p_info.lower_px;
+		const real_t rotation = Math::deg_to_rad(-p_info.angle_deg) - Math::PI / 2;
+		const Transform2D parent_inv = p_owner_global.affine_inverse();
+		joint->set_transform(Transform2D(rotation - p_owner_global.get_rotation(), parent_inv.xform(start)));
+		groove->set_length(p_info.upper_px - p_info.lower_px);
+		groove->set_initial_offset(-p_info.lower_px);
+		groove->set_node_a(p_connected ? joint->get_path_to(p_connected) : NodePath());
+		groove->set_node_b(NodePath(".."));
+		return;
+	}
+
+	if (p_connected) {
+		for (Node2D *n : p_info.nodes) {
+			if (PinJoint2D *pin = Object::cast_to<PinJoint2D>(n)) {
+				pin->set_node_b(pin->get_path_to(p_connected));
+			}
+		}
+	}
+	if (p_info.kind != Joint2DInfo::KIND_SPRING) {
+		return;
+	}
+	DampedSpringJoint2D *spring = Object::cast_to<DampedSpringJoint2D>(joint);
+	const Vector2 delta = anchor_b - anchor_a;
+	const real_t dist = MAX(delta.length(), 1.0);
+	// The spring runs along the joint's local y axis from anchor A to anchor B.
+	const Vector2 dir = delta.length() > CMP_EPSILON ? delta / dist : Vector2(0, 1);
+	const real_t rotation = dir.angle() - Math::PI / 2;
+	joint->set_transform(Transform2D(rotation - p_owner_global.get_rotation(), joint->get_position()));
+	spring->set_length(dist);
+	spring->set_rest_length(p_info.rest_px > 0 ? p_info.rest_px : dist);
+	spring->set_node_b(p_connected ? joint->get_path_to(p_connected) : NodePath());
+	// Unity gives frequency and damping ratio; the Godot spring wants stiffness and damping coefficient.
+	real_t m = owner_body ? owner_body->get_mass() : 1.0;
+	if (RigidBody2D *other = Object::cast_to<RigidBody2D>(p_connected)) {
+		m = (m * other->get_mass()) / (m + other->get_mass());
+	}
+	const real_t omega = Math::TAU * (p_info.frequency > 0 ? p_info.frequency : 6.0);
+	spring->set_stiffness(m * omega * omega);
+	spring->set_damping(2.0 * p_info.damping_ratio * m * omega);
+}
+
+// Unity's layer collision matrices (Physics2DSettings.asset and DynamicsManager.asset): the layers a layer collides with.
+static uint32_t layer_matrix_2d[32];
+static uint32_t layer_matrix_3d[32];
+static bool layer_matrix_loaded = false;
+static String layer_matrix_dir;
+
+static bool _load_matrix(const String &p_file, uint32_t *r_rows, int &r_disabled) {
+	for (int i = 0; i < 32; i++) {
+		r_rows[i] = 0xFFFFFFFFu;
+	}
+	Vector<UnityYAML::Document> docs;
+	if (UnityYAML::parse_file(p_file, docs) != OK) {
+		return false;
+	}
+	for (const UnityYAML::Document &d : docs) {
+		if (!d.data.has("m_LayerCollisionMatrix")) {
+			continue;
+		}
+		// 32 rows of 4 bytes, each as hex digits in memory (little endian) order.
+		const String hex = String(d.data["m_LayerCollisionMatrix"]).strip_edges();
+		if (hex.length() < 32 * 8) {
+			return false;
+		}
+		for (int i = 0; i < 32; i++) {
+			uint32_t v = 0;
+			for (int b = 0; b < 4; b++) {
+				v |= uint32_t(hex.substr(i * 8 + b * 2, 2).hex_to_int()) << (8 * b);
+			}
+			r_rows[i] = v;
+		}
+		for (int i = 0; i < 32; i++) {
+			for (int j = i; j < 32; j++) {
+				const bool a = r_rows[i] & (1u << j);
+				const bool c = r_rows[j] & (1u << i);
+				if (!a || !c) {
+					r_disabled++;
+				}
+			}
+		}
+		return true;
+	}
+	return false;
+}
+
+bool UnityPhysicsConverter::read_layer_matrix(const String &p_file, uint32_t *r_rows) {
+	int disabled = 0;
+	return _load_matrix(p_file, r_rows, disabled);
+}
+
+static Vector<String> layer_matrix_notes; // Report lines of the loaded project, counted again for every file.
+
+String UnityPhysicsConverter::project_dir_of(const String &p_scene_path) {
+	// The project folder is the one above "Assets".
+	int at = p_scene_path.find("/Assets/");
+	if (at < 0) {
+		return String();
+	}
+	String dir = p_scene_path.substr(0, at);
+	if (dir.ends_with(":/")) {
+		dir += "/"; // "res://Assets/..." has the folder name right after the scheme: the project is "res://".
+	}
+	return dir;
+}
+
+void UnityPhysicsConverter::load_layer_matrices(const String &p_scene_path, bool p_report) {
+	const String dir = project_dir_of(p_scene_path);
+	if (dir.is_empty()) {
+		return;
+	}
+	if (!layer_matrix_loaded || dir != layer_matrix_dir) {
+		layer_matrix_loaded = true;
+		layer_matrix_dir = dir;
+		layer_matrix_notes.clear();
+		int off2 = 0, off3 = 0;
+		const String file2 = dir.path_join("ProjectSettings/Physics2DSettings.asset");
+		const String file3 = dir.path_join("ProjectSettings/DynamicsManager.asset");
+		const bool ok2 = _load_matrix(file2, layer_matrix_2d, off2);
+		const bool ok3 = _load_matrix(file3, layer_matrix_3d, off3);
+		layer_matrix_notes.push_back(ok2 ? "setting:2D layer collision matrix converted (" + itos(off2) + " layer pairs do not collide)" : "warning:2D layer collision matrix not read (" + file2 + " not found or without m_LayerCollisionMatrix); every 2D layer collides with every layer");
+		layer_matrix_notes.push_back(ok3 ? "setting:3D layer collision matrix converted (" + itos(off3) + " layer pairs do not collide)" : "warning:3D layer collision matrix not read (" + file3 + " not found or without m_LayerCollisionMatrix); every 3D layer collides with every layer");
+	}
+	if (p_report) {
+		for (const String &note : layer_matrix_notes) {
+			UnityImportReport::count(note);
+		}
+	}
+}
+
+void UnityPhysicsConverter::reset_layer_matrices() {
+	layer_matrix_loaded = false;
+	layer_matrix_dir = String();
+}
+
+uint32_t UnityPhysicsConverter::collision_mask(int p_layer, bool p_2d) {
+	if (!layer_matrix_loaded || p_layer < 0 || p_layer > 31) {
+		return 0xFFFFFFFFu;
+	}
+	const uint32_t *rows = p_2d ? layer_matrix_2d : layer_matrix_3d;
+	uint32_t mask = 0;
+	for (int j = 0; j < 32; j++) {
+		// A pair collides when both rows allow it (the editor keeps them in step).
+		if ((rows[p_layer] & (1u << j)) && (rows[j] & (1u << p_layer))) {
+			mask |= 1u << j;
+		}
+	}
+	return mask;
 }

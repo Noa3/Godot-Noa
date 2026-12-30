@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GraphFloatingPanel" inherits="Control" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A movable and resizable panel that floats above a graph.
+	</brief_description>
+	<description>
+		A panel with a title bar that can be dragged, folded with a double click or closed, and a grip to resize it. Add it as a child of the graph, and put your control in with [method set_content]. Its place is kept as the distance to the nearest edge of the parent, so it stays where the user put it when the graph is resized. Use [method get_state] and [method set_state] to remember the layout.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="fit_in_parent">
+			<return type="void" />
+			<description>
+				Brings the panel back inside the parent after the parent changed its size.
+			</description>
+		</method>
+		<method name="get_content" qualifiers="const">
+			<return type="Control" />
+			<description>
+				Returns the control set with [method set_content].
+			</description>
+		</method>
+		<method name="get_state" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns position, size and folded state as a [Dictionary], to be saved by the owner.
+			</description>
+		</method>
+		<method name="get_title" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the title.
+			</description>
+		</method>
+		<method name="is_collapsed" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if only the title bar is shown.
+			</description>
+		</method>
+		<method name="set_collapsed">
+			<return type="void" />
+			<param index="0" name="collapsed" type="bool" />
+			<description>
+				Folds the panel to its title bar or unfolds it.
+			</description>
+		</method>
+		<method name="set_content">
+			<return type="void" />
+			<param index="0" name="content" type="Control" />
+			<description>
+				Sets the control that fills the area below the title bar. The panel takes ownership of it.
+			</description>
+		</method>
+		<method name="set_default_layout">
+			<return type="void" />
+			<param index="0" name="edge_offset" type="Vector2" />
+			<param index="1" name="size" type="Vector2" />
+			<param index="2" name="right" type="bool" />
+			<param index="3" name="bottom" type="bool" />
+			<description>
+				Sets where the panel sits when it has no stored layout. [param edge_offset] is the distance to the left or right and to the top or bottom edge, depending on [param right] and [param bottom].
+			</description>
+		</method>
+		<method name="set_state">
+			<return type="void" />
+			<param index="0" name="state" type="Dictionary" />
+			<description>
+				Restores a layout from [method get_state].
+			</description>
+		</method>
+		<method name="set_title">
+			<return type="void" />
+			<param index="0" name="title" type="String" />
+			<description>
+				Sets the title.
+			</description>
+		</method>
+		<method name="set_title_icon">
+			<return type="void" />
+			<param index="0" name="icon" type="Texture2D" />
+			<description>
+				Sets the icon in front of the title.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="clip_contents" type="bool" setter="set_clip_contents" getter="is_clipping_contents" overrides="Control" default="true" />
+	</members>
+	<signals>
+		<signal name="close_requested">
+			<description>
+				Emitted when the close button is pressed. The panel does not hide itself.
+			</description>
+		</signal>
+		<signal name="layout_changed">
+			<description>
+				Emitted after the user moved, resized or folded the panel.
+			</description>
+		</signal>
+	</signals>
+</class>

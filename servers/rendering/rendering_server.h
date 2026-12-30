@@ -104,7 +104,7 @@ protected:
 #endif
 
 public:
-	static RenderingServer *get_singleton();
+	static RenderingServer *get_singleton() { return singleton; }
 	static RenderingServer *create();
 
 	/* TEXTURE API */
@@ -341,6 +341,7 @@ public:
 
 	virtual void light_directional_set_shadow_mode(RID p_light, RSE::LightDirectionalShadowMode p_mode) = 0;
 	virtual void light_directional_set_blend_splits(RID p_light, bool p_enable) = 0;
+	virtual void light_directional_set_split_mode(RID p_light, RSE::LightDirectionalSplitMode p_mode) = 0;
 	virtual void light_directional_set_sky_mode(RID p_light, RSE::LightDirectionalSkyMode p_mode) = 0;
 
 	virtual void light_area_set_size(RID p_light, const Vector2 &p_size) = 0;
@@ -354,6 +355,7 @@ public:
 	virtual void shadow_atlas_set_quadrant_subdivision(RID p_atlas, int p_quadrant, int p_subdivision) = 0;
 
 	virtual void directional_shadow_atlas_set_size(int p_size, bool p_16_bits = true) = 0;
+	virtual void directional_shadow_set_max_distance_cap(float p_distance) = 0;
 
 	virtual void positional_soft_shadow_filter_set_quality(RSE::ShadowQuality p_quality) = 0;
 	virtual void directional_soft_shadow_filter_set_quality(RSE::ShadowQuality p_quality) = 0;
@@ -456,6 +458,22 @@ public:
 	virtual bool particles_get_emitting(RID p_particles) = 0;
 	virtual void particles_set_amount(RID p_particles, int p_amount) = 0;
 	virtual void particles_set_amount_ratio(RID p_particles, float p_amount_ratio) = 0;
+	// Lets the distance reduction and the particle limit thin out this system. On by default, still off while the
+	// project setting for the distance reduction is off.
+	virtual void particles_set_distance_reduction(RID p_particles, bool p_enable) = 0;
+	// The ratio the system really runs with this frame: amount_ratio, lowered by distance and by the limit.
+	virtual float particles_get_applied_amount_ratio(RID p_particles) = 0;
+	// The project settings under rendering/particles/distance_reduction, changeable while the game runs, for
+	// example from a quality menu.
+	virtual void particles_set_distance_reduction_enabled(bool p_enable) = 0;
+	virtual bool particles_is_distance_reduction_enabled() = 0;
+	virtual void particles_set_distance_reduction_range(float p_start_distance, float p_end_distance, float p_min_ratio) = 0;
+	// Limit of expected living particles over all systems that are simulated in a frame. 0 = no limit.
+	virtual void particles_set_budget(int64_t p_max_particles) = 0;
+	virtual int64_t particles_get_budget() = 0;
+	// Draw only the living slots of large GPU particle systems (project setting rendering/particles/draw_living_only).
+	virtual void particles_set_draw_living_only(bool p_enable) = 0;
+	virtual bool particles_is_draw_living_only() = 0;
 	virtual void particles_set_lifetime(RID p_particles, double p_lifetime) = 0;
 	virtual void particles_set_one_shot(RID p_particles, bool p_one_shot) = 0;
 	virtual void particles_set_pre_process_time(RID p_particles, double p_time) = 0;
@@ -801,6 +819,7 @@ public:
 	virtual void instance_geometry_set_visibility_range(RID p_instance, float p_min, float p_max, float p_min_margin, float p_max_margin, RSE::VisibilityRangeFadeMode p_fade_mode) = 0;
 	virtual void instance_geometry_set_lightmap(RID p_instance, RID p_lightmap, const Rect2 &p_lightmap_uv_scale, int p_lightmap_slice) = 0;
 	virtual void instance_geometry_set_lod_bias(RID p_instance, float p_lod_bias) = 0;
+	virtual void instance_geometry_set_shader_compile_mode(RID p_instance, RSE::ShaderCompileMode p_mode) = 0;
 	virtual void instance_geometry_set_transparency(RID p_instance, float p_transparency) = 0;
 
 	virtual void instance_geometry_set_shader_parameter(RID p_instance, const StringName &, const Variant &p_value) = 0;
@@ -1016,13 +1035,18 @@ public:
 
 	// Why the last drawn frame may differ from a fully converged one; empty when output is final.
 	virtual BitField<RSE::RenderingNotReadyReason> get_rendering_not_ready_reasons() = 0;
+	virtual uint32_t get_raytracing_pending_shader_count() = 0;
+	virtual void set_shader_compile_mode(RSE::ShaderCompileMode p_mode) = 0;
+	virtual RSE::ShaderCompileMode get_shader_compile_mode() const = 0;
+	virtual uint32_t get_pending_shader_compilations() const = 0;
+	virtual TypedArray<Dictionary> get_pending_shader_info() = 0;
 
 	virtual String get_video_adapter_name() const = 0;
 	virtual String get_video_adapter_vendor() const = 0;
 	virtual RenderingDeviceEnums::DeviceType get_video_adapter_type() const = 0;
 
 	// Ray tracing mode switch. Does nothing unless the developer enabled
-	// rendering/raytracing/enabled and the GPU supports ray tracing pipelines.
+	// rendering/raytracing/enabled and the GPU supports ray tracing pipelines and ray queries.
 	void set_raytracing_mode(RSE::RaytracingMode p_mode);
 	RSE::RaytracingMode get_raytracing_mode() const;
 	RSE::RaytracingMode get_effective_raytracing_mode() const; // Mode actually used by the renderer (OFF if unavailable).
@@ -1077,6 +1101,8 @@ public:
 	virtual bool is_low_end() const = 0;
 
 	virtual void set_print_gpu_profile(bool p_enable) = 0;
+	// Prints the passes of every frame whose GPU time is p_factor times the running average (0 = off).
+	virtual void set_print_gpu_profile_spikes(float p_factor) = 0;
 
 	virtual Size2i get_maximum_viewport_size() const = 0;
 
@@ -1152,6 +1178,7 @@ VARIANT_BITFIELD_CAST_EXT(RSE::ShadowRenderer, RenderingServer::ShadowRenderer);
 VARIANT_ENUM_CAST_EXT(RSE::LightBakeMode, RenderingServer::LightBakeMode);
 VARIANT_ENUM_CAST_EXT(RSE::LightOmniShadowMode, RenderingServer::LightOmniShadowMode);
 VARIANT_ENUM_CAST_EXT(RSE::LightDirectionalShadowMode, RenderingServer::LightDirectionalShadowMode);
+VARIANT_ENUM_CAST_EXT(RSE::LightDirectionalSplitMode, RenderingServer::LightDirectionalSplitMode);
 VARIANT_ENUM_CAST_EXT(RSE::LightDirectionalSkyMode, RenderingServer::LightDirectionalSkyMode);
 VARIANT_ENUM_CAST_EXT(RSE::LightProjectorFilter, RenderingServer::LightProjectorFilter);
 VARIANT_ENUM_CAST_EXT(RSE::ReflectionProbeUpdateMode, RenderingServer::ReflectionProbeUpdateMode);
@@ -1211,6 +1238,7 @@ VARIANT_ENUM_CAST_EXT(RSE::InstanceType, RenderingServer::InstanceType);
 VARIANT_ENUM_CAST_EXT(RSE::InstanceFlags, RenderingServer::InstanceFlags);
 VARIANT_ENUM_CAST_EXT(RSE::ShadowCastingSetting, RenderingServer::ShadowCastingSetting);
 VARIANT_ENUM_CAST_EXT(RSE::RTBlasUpdate, RenderingServer::RTBlasUpdate);
+VARIANT_ENUM_CAST_EXT(RSE::ShaderCompileMode, RenderingServer::ShaderCompileMode);
 VARIANT_ENUM_CAST_EXT(RSE::VisibilityRangeFadeMode, RenderingServer::VisibilityRangeFadeMode);
 VARIANT_ENUM_CAST_EXT(RSE::NinePatchAxisMode, RenderingServer::NinePatchAxisMode);
 VARIANT_ENUM_CAST_EXT(RSE::CanvasItemTextureFilter, RenderingServer::CanvasItemTextureFilter);

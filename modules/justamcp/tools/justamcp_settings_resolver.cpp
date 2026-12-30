@@ -66,6 +66,23 @@ static bool _justamcp_variant_as_bool(const Variant &p_value, bool p_default) {
 	return p_value.booleanize();
 }
 
+bool JustAMCPSettingsResolver::is_protected_setting_key(const String &p_key) {
+	const String key = p_key.strip_edges().to_lower();
+	if (key == "blazium/remote_control" || key.begins_with("blazium/remote_control/")) {
+		return true;
+	}
+	const String justamcp_prefix = "blazium/justamcp/";
+	if (!key.begins_with(justamcp_prefix)) {
+		return false;
+	}
+	const String name = key.substr(justamcp_prefix.length());
+	// Enable flags of the privileged remote_control_tools category (exec, eval, headless script).
+	if (name == "tools/remote_control_tools" || name.begins_with("tools/remote_control_tools/")) {
+		return true;
+	}
+	return name.begins_with("allow_") || name.contains("_allow_") || name.begins_with("bind_") || name.begins_with("oauth_") || name.contains("local_bearer") || name.begins_with("streamable_http_") || name == "runtime_token" || name == "override_editor_settings" || name == "client_id" || name == "client_secret" || name == "mcp_clients" || name == "session_starts_read_only";
+}
+
 static Variant _justamcp_read_setting(const String &p_path, bool *r_found) {
 	*r_found = false;
 #ifdef TOOLS_ENABLED

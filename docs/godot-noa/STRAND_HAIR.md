@@ -1,0 +1,58 @@
+# StrandHairMaterial: hair as thin ribbons with per-strand lighting
+
+A new class in the module `material_types` (`StrandHairMaterial`, a `ShaderPresetMaterial`). `HairMaterial` (cards with a strand texture) stays unchanged, and existing projects look the same. For hair that is geometry: one thin ribbon per strand.
+
+## What it solves
+
+1. **Lighting per strand (Marschner-like).** Primary highlight (slightly off the mirror direction), light through the strand (makes hair glow when backlit), a second, tinted highlight; plus a soft body (Kajiya-Kay, brightened with `scatter`, standing for scattering between strands). The strand direction comes from the ribbon itself (the direction in which V grows), so the mesh needs no tangents.
+2. **Minimum width with coverage.** Strands are often thinner than a pixel and then break into single dots (the old man: 0.28 mm = 0.17 pixel). With `min_width_pixels` > 0 the ribbon is widened in the vertex shader to at least this pixel width and made transparent by the same ratio. Blending is normal (transparent pass, no depth writing). Compatibility blends in sRGB (its output is sRGB): a coverage of 0.2 would give only about 0.03 in linear light there, and thin hair came out half as bright (PC measurement `thin`: 0.2456 against 0.5099). There the coverage is raised with `pow(coverage, 1/1.6)`; 1/2.2 would be exact for one layer, but strands overlap. Measured `thin` (cloud = PC): 600 strands 0.585 (before 0.245, target 0.510), 200 strands 0.188 (target 0.224); Forward+ and Mobile unchanged.
+3. **Root darkening and shadow leak.** Near the scalp the strands lie under the others (`root_darkening`). `shadow_leak` lets part of the light through shadows, because strands in the shadow map shade each other much more strongly than real hair.
+
+## What the mesh needs
+
+- V grows from the root to the tip (`tip_at_v_one`).
+- Only for `min_width_pixels` > 0: `ARRAY_TANGENT` with the strand direction in xyz (model space, root to tip) and `ARRAY_TEX_UV2` with x = +1 on the ribbon side that lies in the direction `cross(tangent, normal)`, -1 on the other. `strand_width` and `tip_width_scale` must state the width in the mesh (0.28 mm, tip 0.07).
+
+## Contrast: variation per strand and baked occlusion
+
+Tuned only to mean brightness, hair looks like a uniform veil (beard in the cloud test: high-pass scatter 0.045 against 0.101 in Cycles, 99th percentile 0.65 against 0.91, no dark gaps). Two switches, both off (0), existing materials stay the same:
+
+- `strand_variation`: every strand gets its own brightness (factor 0.35 to 1.65, mean 1) and a slightly different cuticle tilt, from `UV.x` (constant per strand in the mesh, random).
+- `occlusion_strength` / `occlusion_power`: occlusion from `COLOR.a` (1 = open, 0 = deep in the hair). It darkens all strand lights and the ambient light. Strands of 0.3 mm are smaller than a texel in a shadow map, which is why the occlusion is baked into the mesh instead of computed from a shadow map.
+
+What the content script must write: `COLOR.a = exp(-tau)` with `tau = k * sum of the strand segments in the cells along a ray`. The ray starts at the vertex and runs away from the skin (skin normal at the root, otherwise away from the head centre), 8 steps of 3 mm; in a grid of 3 mm cells the number of segments per cell is counted; choose k so the outermost strands get about 1 and the deepest about 0.1 (old man: k = 0.03). `COLOR.rgb` stays the strand colour (tone). With `occlusion_strength` 0, `COLOR.a` is ignored.
+
+Test `--scene=volume` (4000 strands in a block, front open, back occluded), Forward+:
+
+| variation | occlusion | Mean | High-pass scatter | 99th percentile |
+|---|---|---|---|---|
+| 0 | 0 | 0.556 | 0.078 | 0.687 |
+| 0.8 | 0 | 0.565 | 0.158 | 0.956 |
+| 0 | 1 | 0.258 | 0.190 | 0.651 |
+| 0.8 | 1 | 0.262 | 0.210 | 0.831 |
+
+Old man (cloud, beard mask below, Cycles in brackets), occlusion baked by script (recipe above), `strand_variation` 0.6, `occlusion_strength` 1, `occlusion_power` 1.5, `min_width_pixels` 0.7: high-pass scatter 0.045 to 0.059 (0.101), 99th percentile 0.65 to 0.71 (0.91), mean at `hair_color` 0.75 too high (0.40 against 0.33), so take about 0.62. The veil turns into individual silver strands with depth. A run with even more gloss (`primary_strength` 2.5, `occlusion_power` 2) only got darker (mean 0.23) and not more contrasty. The remaining gap to Cycles lies in the mesh: with one sample per pixel, many widened, semi-transparent ribbons average out, and skin shows through at cheek and jaw; denser or wider strands there help more than further shader values.
+
+## Measurements (cloud, software Vulkan, `tests/hair_strands`)
+
+`godot --path tests/hair_strands --rendering-method forward_plus -- --scene=lobes|rotate|thin [--frames=3] [--strands=N] [--widths=0,1.2]`
+
+| Measurement | Result |
+|---|---|
+| `lobes`: brightness of a wide ribbon, light swept over the tilt, against an independent evaluation of the same model in GDScript | ratio 1.00 over the whole sweep (peak at tilt 8 to 15 degrees) |
+| `rotate`: ribbon and light rotated together by 40 degrees | same values (strand direction from derivatives is right) |
+| `thin`, 20 single strands (0.17 pixel wide): sum of brightness, without and with 1.2 pixel | 488 against 483 (99 %), noise between neighbouring pixels 0.21 against 0.07 |
+| `thin`, 600 strands (dense, overlapping) | mean 0.510 against 0.502 (98 %), noise 0.70 against 0.21 |
+
+Blend mode: normal alpha blending. Alpha hash lost 30 % brightness (the hash values of overlapping strands are related), alpha-to-coverage almost everything (all fragments of the same alpha level occupy the same samples). MSAA or TAA reduce the noise further.
+
+## Old man (cloud, 1050x1320, front view)
+
+At `hair_color` 0.64 the mean brightness of the beard area matches the Cycles reference (0.33 against 0.30, hair on the left 0.49 against 0.44); at 1.0 it was 2.2 times too bright. The hairs are closed strands instead of grey dots. What remains compared with Cycles: less contrast between individual strands (a minimum width of 1 pixel averages away the fineness) and sparser hair on top of the head (content).
+
+## Limits
+
+- GPU cost cannot be measured in the cloud (software rendering). The ribbons are triangles; a head has about 1.6 million hair vertices; with a minimum width the number of fragments grows (overdraw), with alpha blending without depth writing.
+- Own shadows of the strands (deep opacity) are not built: only `shadow_leak` and `root_darkening` as an approximation.
+- The path tracer sees only the albedo, not the strand model.
+- Forward+, Mobile and Compatibility give the same values for `lobes` (ratio 0.98 to 1.00 to the model).

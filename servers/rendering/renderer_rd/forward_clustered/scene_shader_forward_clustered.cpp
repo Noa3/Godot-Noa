@@ -32,6 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/math/math_defs.h"
+#include "servers/rendering/pso_trace_recorder.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h"
 #include "servers/rendering/renderer_rd/renderer_compositor_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
@@ -83,6 +84,7 @@ void SceneShaderForwardClustered::ShaderData::set_code(const String &p_code) {
 	uses_position = false;
 	uses_sss = false;
 	uses_transmittance = false;
+	uses_backlight = false;
 	uses_time = false;
 	writes_modelview_or_projection = false;
 	uses_world_coordinates = false;
@@ -169,6 +171,7 @@ void SceneShaderForwardClustered::ShaderData::set_code(const String &p_code) {
 
 	actions.usage_flag_pointers["SSS_STRENGTH"] = &uses_sss;
 	actions.usage_flag_pointers["SSS_TRANSMITTANCE_DEPTH"] = &uses_transmittance;
+	actions.usage_flag_pointers["BACKLIGHT"] = &uses_backlight;
 
 	actions.usage_flag_pointers["DISCARD"] = &uses_discard;
 	actions.usage_flag_pointers["SCENE_DEPTH"] = &uses_scene_depth;
@@ -613,6 +616,7 @@ void SceneShaderForwardClustered::ShaderData::_create_pipeline(PipelineKey p_pip
 	raster_state.cull_mode = p_pipeline_key.cull_mode;
 	raster_state.front_face = p_pipeline_key.front_face;
 	raster_state.wireframe = wireframe || p_pipeline_key.wireframe;
+	raster_state.enable_depth_clamp = p_pipeline_key.depth_clamp;
 
 	if (p_pipeline_key.version == PIPELINE_VERSION_RT_CAPTURE) {
 		// One point per vertex; the vertex stage stores its output and nothing is rasterized.
@@ -779,6 +783,15 @@ bool SceneShaderForwardClustered::ShaderData::is_valid() const {
 	}
 }
 
+bool SceneShaderForwardClustered::ShaderData::is_ready() const {
+	if (version.is_valid()) {
+		ERR_FAIL_NULL_V(SceneShaderForwardClustered::singleton, true);
+		return SceneShaderForwardClustered::singleton->shader.version_is_ready(version);
+	}
+	// Without code there is nothing to wait for, is_valid() reports false.
+	return true;
+}
+
 SceneShaderForwardClustered::ShaderData::ShaderData() :
 		shader_list_element(this) {
 	pipeline_hash_map.set_creation_object_and_function(this, &ShaderData::_create_pipeline);
@@ -940,6 +953,11 @@ void SceneShaderForwardClustered::init(const String p_defines) {
 		if (RendererCompositorRD::get_singleton()->is_xr_enabled()) {
 			shader.enable_group(SHADER_GROUP_MULTIVIEW);
 		}
+
+		// Godot-Noa: variants for motion vectors (TAA, FSR2), subsurface scattering, lightmaps and VoxelGI. The shader baker
+		// can leave them out; a game that needs them anyway compiles them on first use.
+		shader.set_group_optional(SHADER_GROUP_ADVANCED, true);
+		shader.set_group_optional(SHADER_GROUP_ADVANCED_MULTIVIEW, true);
 	}
 
 	material_storage->shader_set_data_request_function(RendererRD::MaterialStorage::SHADER_TYPE_3D, _create_shader_funcs);
@@ -955,6 +973,12 @@ void SceneShaderForwardClustered::init(const String p_defines) {
 		actions.renames["INV_VIEW_MATRIX"] = "inv_view_matrix";
 		actions.renames["PROJECTION_MATRIX"] = "projection_matrix";
 		actions.renames["INV_PROJECTION_MATRIX"] = "inv_projection_matrix";
+		actions.renames["shadow_find_directional"] = "shadow_find_directional";
+		actions.renames["shadow_find_omni"] = "shadow_find_omni";
+		actions.renames["shadow_find_spot"] = "shadow_find_spot";
+		actions.renames["shadow_directional"] = "shadow_directional";
+		actions.renames["shadow_omni"] = "shadow_omni";
+		actions.renames["shadow_spot"] = "shadow_spot";
 		actions.renames["MODELVIEW_MATRIX"] = "modelview";
 		actions.renames["MODELVIEW_NORMAL_MATRIX"] = "modelview_normal";
 		actions.renames["MAIN_CAM_INV_VIEW_MATRIX"] = "scene_data.main_cam_inv_view_matrix";
@@ -1206,6 +1230,8 @@ void fragment() {
 
 		MaterialData *md = static_cast<MaterialData *>(material_storage->material_get_data(default_material, RendererRD::MaterialStorage::SHADER_TYPE_3D));
 		default_shader_rd = md->shader_data->get_shader_variant(PIPELINE_VERSION_COLOR_PASS, 0, false);
+		// Placeholders and engine internals draw with it, so its variants must not queue behind other shaders.
+		shader.set_priority_version(md->shader_data->version);
 
 		default_material_shader_ptr = md->shader_data;
 		default_material_uniform_set = md->uniform_set;
@@ -1301,6 +1327,9 @@ void SceneShaderForwardClustered::enable_oit_shader_group(bool p_needs_multiview
 }
 
 void SceneShaderForwardClustered::enable_advanced_shader_group(bool p_needs_multiview) {
+#ifdef DEBUG_ENABLED
+	PSOTraceRecorder::get_singleton()->record_group("advanced");
+#endif
 	if (p_needs_multiview || RendererCompositorRD::get_singleton()->is_xr_enabled()) {
 		shader.enable_group(SHADER_GROUP_ADVANCED_MULTIVIEW);
 	}

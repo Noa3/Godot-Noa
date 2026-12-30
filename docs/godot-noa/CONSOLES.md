@@ -1,6 +1,6 @@
 # Preparing the engine for consoles
 
-Godot-Noa contains **no console SDK, no console header, no console documentation and no code derived from them**, and it will not. Everything described here is a neutral layer that works on a PC and that a developer who holds a console manufacturer's licence can connect to their own port. Everything is optional: a game that does not use it exports without any of it.
+GodotN contains **no console SDK, no console header, no console documentation and no code derived from them**, and it will not. Everything described here is a neutral layer that works on a PC and that a developer who holds a console manufacturer's licence can connect to their own port. Everything is optional: a game that does not use it exports without any of it.
 
 ## What is public (state of 2026-12-26)
 

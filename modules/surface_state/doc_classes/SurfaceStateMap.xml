@@ -32,6 +32,12 @@
 				Forgets the recorded events.
 			</description>
 		</method>
+		<method name="compact_recorded_events">
+			<return type="void" />
+			<description>
+				Shortens the recorded events now (it also happens by itself when the list is a quarter over [member max_events]). Prints, lines and wet spots older than [member event_lifetime] seconds are dropped, because the ground has filled them, dried, or the plants stood up by then. The time that passed and the last [member rain], [member snowfall] and [member temperature] before them stay, as one [code]advance[/code] and one event per setting. Over [member max_events] the oldest prints, lines and wet spots go first. Neighbouring [code]advance[/code] events (one per frame) are merged all the time while recording, so a long session does not grow the list by frames.
+			</description>
+		</method>
 		<method name="flush">
 			<return type="void" />
 			<description>
@@ -91,6 +97,19 @@
 				[code]true[/code] when the device is set up and the window has been placed.
 			</description>
 		</method>
+		<method name="request_state_bytes">
+			<return type="void" />
+			<description>
+				Starts saving the state of the map into bytes (for the save system). Nothing waits: on the GPU the textures are read back by the device a frame or two later and packed (zstd) on a worker thread, and then [signal state_bytes_ready] is emitted with the bytes (empty if reading failed). The CPU backend only copies its arrays and packs them on a worker thread too. Only the two windows around the target are in the bytes; for a world that must remember more, save the recorded events instead ([method get_recorded_events]) and replay them with [method apply_event]. Replaying an old [code]advance[/code] is done in steps of half a second, so a long replay costs one step per half second of game time.
+			</description>
+		</method>
+		<method name="restore_state_bytes">
+			<return type="int" enum="Error" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<description>
+				Puts a state saved with [method request_state_bytes] back: both windows, their position, [member rain], [member snowfall], [member temperature] and the time. The map must be ready ([method is_ready]) and have the same window sizes as when it was saved. It unpacks on the calling thread (a few tens of milliseconds), so call it while loading. Returns [constant OK], or an error code if the bytes are not a saved state, are damaged, or do not fit this map.
+			</description>
+		</method>
 		<method name="save_shader_include" qualifiers="static">
 			<return type="int" enum="Error" />
 			<param index="0" name="path" type="String" />
@@ -148,6 +167,9 @@
 		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
 			When off, nothing is kept and the global shader parameters are cleared.
 		</member>
+		<member name="event_lifetime" type="float" setter="set_event_lifetime" getter="get_event_lifetime" default="1800.0">
+			How long in seconds a recorded print, line or wet spot is kept when events are compacted. [code]0[/code] keeps them until [member max_events] is reached.
+		</member>
 		<member name="evaporation" type="float" setter="set_evaporation" getter="get_evaporation" default="0.00004">
 			Standing water lost per second, in metres.
 		</member>
@@ -162,6 +184,12 @@
 		</member>
 		<member name="flow" type="float" setter="set_flow" getter="get_flow" default="0.2">
 			Share of a height difference that standing water moves per step.
+		</member>
+		<member name="max_events" type="int" setter="set_max_events" getter="get_max_events" default="20000">
+			The most events the recorded list keeps (see [method compact_recorded_events]). [code]0[/code] means no limit.
+		</member>
+		<member name="melt_rate" type="float" setter="set_melt_rate" getter="get_melt_rate" default="3e-06">
+			Metres of snow depth that melt per second and per degree above zero ([member temperature]). Trodden snow melts 40 % slower. Melted snow becomes a quarter of its depth in water, which wets the ground and fills hollows.
 		</member>
 		<member name="prefer_gpu" type="bool" setter="set_prefer_gpu" getter="get_prefer_gpu" default="true">
 			Use compute shaders when the renderer has them.
@@ -181,13 +209,30 @@
 		<member name="regrow" type="float" setter="set_regrow" getter="get_regrow" default="0.02">
 			How fast trampled plants stand up, per second.
 		</member>
+		<member name="snow_rate" type="float" setter="set_snow_rate" getter="get_snow_rate" default="5e-05">
+			Metres of snow depth that fall per second at [member snowfall] [code]1.0[/code] (the default is 18 cm per hour).
+		</member>
+		<member name="snowfall" type="float" setter="set_snowfall" getter="get_snowfall" default="0.0">
+			How hard it snows, from [code]0.0[/code] to [code]1.0[/code]. Snow settles on ground that is not under water and where [member temperature] is below [code]2[/code] degrees (fading out from [code]0[/code]); trodden snow takes 30 % less. New snow also softens prints in it (30 % of their depth per centimetre). Set by [member SurfaceWeather.snowfall] when that node is used.
+		</member>
 		<member name="step_rate" type="float" setter="set_step_rate" getter="get_step_rate" default="4.0">
 			Time steps per second.
+		</member>
+		<member name="temperature" type="float" setter="set_temperature" getter="get_temperature" default="0.0">
+			Air temperature in degrees Celsius. Above [code]0[/code] the snow in the map melts ([member melt_rate]); below [code]2[/code] snow can settle ([member snowfall]).
 		</member>
 		<member name="target" type="NodePath" setter="set_target" getter="get_target" default="NodePath(&quot;..&quot;)">
 			The [Node3D] the windows follow (usually the player or the camera). The windows move in steps of 16 cells.
 		</member>
 	</members>
+	<signals>
+		<signal name="state_bytes_ready">
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<description>
+				Emitted when [method request_state_bytes] has the bytes, or with an empty array if reading the textures failed.
+			</description>
+		</signal>
+	</signals>
 	<constants>
 		<constant name="PATTERN_ELLIPSE" value="0" enum="Pattern">
 			An ellipse (a paw, a stick pushed in).

@@ -211,10 +211,25 @@ layout(push_constant, std430) uniform Params {
 	float recover; // per second, loose ground fills its prints
 	float regrow; // per second, plants stand up
 	float infiltration; // metres of water per second the dry ground takes in
+	float snowfall; // metres of snow per second that settle (intensity times snow_rate)
+	float melt; // metres of snow per second and degree above zero
+	float temperature; // degrees Celsius
+	float seed; // changes every step, for the dithered rounding of the snow depth
 	float pad1;
 	float pad2;
 }
 pc;
+
+// A half float keeps 11 bits: at 3 cm a step of 0.01 mm would round away and the snow would stop growing. So the depth
+// is rounded up or down to the two half floats around it with the chance that keeps the average right.
+float dither_half(float v, float r) {
+	if (v <= 0.0) {
+		return 0.0;
+	}
+	float ulp = exp2(max(floor(log2(v)), -14.0) - 10.0);
+	float lo = floor(v / ulp) * ulp;
+	return lo + (r < (v - lo) / ulp ? ulp : 0.0);
+}
 
 void main() {
 	ivec2 t = ivec2(gl_GlobalInvocationID.xy);
@@ -237,10 +252,22 @@ void main() {
 	}
 	float water = max(a.b - out_w + in_w, 0.0);
 
+	// Snow: falls where the air is cold and the ground is not under water, trodden snow takes less new snow, and it
+	// melts above zero degrees into water (a quarter of its depth), trodden snow more slowly.
+	float snow = a.a;
+	float settle = pc.snowfall * pc.dt * (1.0 - smoothstep(0.0, 2.0, pc.temperature)) * (1.0 - smoothstep(0.0, 0.004, water)) * (1.0 - 0.3 * b.r);
+	snow = min(snow + settle, 1.0);
+	float melted = min(snow, pc.melt * max(pc.temperature, 0.0) * pc.dt * (1.0 - 0.4 * b.r));
+	snow -= melted;
+	water += melted * 0.25;
+
 	// Moisture runs from 0 to 2: 0..1 is the wet surface, 1..2 is soil that is soaking full. Soaked soil takes in
 	// less water, so puddles on it stay; it also dries slowly.
 	float surf = min(a.g, 1.0);
 	float sat = max(a.g - 1.0, 0.0);
+	if (melted > 0.0) {
+		surf = 1.0;
+	}
 	surf += pc.rain * pc.dt * 0.5 * (1.0 - surf);
 	if (surf > 0.85) {
 		water += pc.rain * pc.dt * pc.rain_depth_rate;
@@ -263,6 +290,8 @@ void main() {
 	// Loose ground (low compaction) slowly fills its prints; mud dries with the ground.
 	float disp = a.r;
 	disp += (0.0 - disp) * min(pc.recover * pc.dt * (1.0 - b.r), 1.0);
+	// New snow softens prints in it: 30 % of the depth per centimetre of fresh snow.
+	disp -= disp * clamp(30.0 * settle, 0.0, 1.0);
 	float mud = b.g;
 	if (m < 0.3) {
 		mud = max(mud - pc.dry_rate * pc.dt * 0.5, 0.0);
@@ -270,7 +299,10 @@ void main() {
 	b.g = mud;
 	b.b = min(b.b + pc.regrow * pc.dt, 1.0);
 
-	imageStore(a_out, t, vec4(disp, m, water, a.a));
+	vec3 q = fract(vec3(vec2(t), pc.seed) * vec3(0.1031, 0.1030, 0.0973));
+	q += dot(q, q.yzx + 33.33);
+	float rnd = fract((q.x + q.y) * q.z);
+	imageStore(a_out, t, vec4(disp, m, water, dither_half(snow, rnd)));
 	imageStore(img_b, t, b);
 }
 )";

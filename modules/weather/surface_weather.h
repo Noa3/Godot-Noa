@@ -54,6 +54,10 @@ class SurfaceWeather : public Node {
 	float snow_roughness = 0.75f;
 	float noise_scale = 0.35f;
 	float rain = 0.0f;
+	float snowfall = 0.0f;
+	float temperature = 0.0f;
+	bool snowfall_sent = false;
+	bool temperature_sent = false;
 	bool use_surface_state = true;
 	ObjectID state_map_id; // The SurfaceStateMap this weather reads, if the scene has one.
 	bool rain_sent = false;
@@ -140,6 +144,10 @@ public:
 	bool is_using_surface_state() const;
 	void set_rain(float p_rain);
 	float get_rain() const;
+	void set_snowfall(float p_snowfall);
+	float get_snowfall() const;
+	void set_temperature(float p_temperature);
+	float get_temperature() const;
 
 	void transition_to(float p_wetness, float p_snow, float p_duration);
 	void refresh();

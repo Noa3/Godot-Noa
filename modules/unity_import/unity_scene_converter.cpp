@@ -996,7 +996,7 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				if (c->class_id == CLASS_SKINNED_MESH_RENDERER) {
 					if (_load_skinned_mesh(c->data.get("m_Mesh", Variant()), mesh, skin, skeleton)) {
 						UnityImportReport::count("converted:SkinnedMeshRenderer -> Skeleton3D + MeshInstance3D with skin");
-						_warn("SkinnedMeshRenderer on '" + p_name + "': the model's skeleton and skin are kept in the pose of the model file; the bone GameObjects of the prefab do not drive it.", false);
+						_warn("SkinnedMeshRenderer on '" + p_name + "': the model's skeleton and skin come from the model file; the bone GameObjects of the prefab drive the pose where their names match the skeleton's bones.", false);
 					} else {
 						mesh = _load_mesh(c->data.get("m_Mesh", Variant()));
 						UnityImportReport::count("converted:SkinnedMeshRenderer (no skeleton found in the model) -> MeshInstance3D");
@@ -1034,6 +1034,19 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 					UnityLightingConverter::apply_renderer(mi, p_go.data, c->data, gi_notes);
 					for (const String &n : gi_notes) {
 						_warn(n + " (" + p_name + ")");
+					}
+				}
+				if (skeleton && c->class_id == CLASS_SKINNED_MESH_RENDERER) {
+					Array bone_refs = c->data.get("m_Bones", Array());
+					if (!bone_refs.is_empty()) {
+						PendingSkin ps;
+						ps.skeleton = skeleton;
+						ps.bones = bone_refs;
+						pending_skins.push_back(ps);
+					}
+					Array blend_weights = c->data.get("m_BlendShapeWeights", Array());
+					if (!blend_weights.is_empty()) {
+						UnityImportReport::count("warning:SkinnedMeshRenderer with blend shape weights (the weights are not driven)");
 					}
 				}
 				if (skeleton) {
@@ -1969,6 +1982,59 @@ Transform3D UnitySceneConverter::_global_transform(const Node3D *p_node) {
 		t = p->get_transform() * t;
 	}
 	return t;
+}
+
+// The bone name to compare: the importers replace characters a node name cannot hold.
+static String _bone_key(const String &p_name) {
+	String key = p_name;
+	for (const char *bad : { ":", ".", "/", "@", "%" }) {
+		key = key.replace(bad, "_");
+	}
+	return key.to_lower();
+}
+
+void UnitySceneConverter::_resolve_pending_skins() {
+	if (pending_skins.is_empty()) {
+		return;
+	}
+	if (!ClassDB::class_exists("SkinBoneDriver")) {
+		pending_skins.clear();
+		return;
+	}
+	for (const PendingSkin &ps : pending_skins) {
+		if (!ps.skeleton) {
+			continue;
+		}
+		HashMap<String, Node3D *> by_name;
+		Vector<Node3D *> in_order;
+		for (int i = 0; i < ps.bones.size(); i++) {
+			Node3D *n = _resolve_transform(_ref_id(ps.bones[i]));
+			in_order.push_back(n);
+			if (n) {
+				by_name[_bone_key(String(n->get_name()))] = n;
+			}
+		}
+		Node *driver = Object::cast_to<Node>(ClassDB::instantiate("SkinBoneDriver"));
+		if (!driver) {
+			continue;
+		}
+		driver->set_name("SkinBoneDriver");
+		ps.skeleton->add_child(driver, true);
+		Array paths;
+		int matched = 0;
+		for (int i = 0; i < ps.skeleton->get_bone_count(); i++) {
+			Node3D **n = by_name.getptr(_bone_key(ps.skeleton->get_bone_name(i)));
+			if (n && *n) {
+				paths.push_back(driver->get_path_to(*n));
+				matched++;
+			} else {
+				paths.push_back(NodePath());
+			}
+		}
+		driver->set("bone_nodes", paths);
+		UnityImportReport::count(vformat("skin:bones of a skinned mesh driven by prefab objects: %d of %d skeleton bones", matched, ps.skeleton->get_bone_count()));
+	}
+	pending_skins.clear();
 }
 
 void UnitySceneConverter::_resolve_pending_links() {
@@ -2995,6 +3061,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 
 	_attach_compound_shapes();
 	_resolve_pending_links();
+	_resolve_pending_skins();
 	_resolve_pending_joints();
 	_resolve_script_references(root); // Every file resolves its own ids; nested prefabs are done before their parent.
 

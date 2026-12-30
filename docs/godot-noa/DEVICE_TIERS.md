@@ -42,7 +42,7 @@ Then two caps: less than 4 GB RAM → Low; Mobile and Compatibility renderer →
 
 ## Measuring the levels
 
-`tools/godot-noa/bench/frame_cost/run.py --godot <editor or template> --only levels --levels low,medium,high,ultra,auto --scenes outdoor,indoor --method forward_plus --res 1920x1080 --gpu-index <n>` runs the frame cost test once per level and writes `levels.md` (GPU and wall time, per pass). Run it per renderer (`--method forward_plus`, `--method mobile`) on the weak GPU and on a strong one. The line `FRAMECOST level ...` in the output shows what `auto` chose and why. The result decides where the limits above move and which effect to make cheaper next.
+`tools/godot-noa/bench/frame_cost/run.py --godot <editor or template> --only levels --levels low,medium,high,ultra,auto --scenes outdoor,indoor --method forward_plus --res 1920x1080 --gpu-index <n>` runs the frame cost test once per level and writes `levels.md` (GPU and wall time, per pass). Run it per renderer (`--method forward_plus`, `--method mobile`) on the weak GPU and on a strong one. The line `FRAMECOST level ...` in the output shows what `auto` chose and why. The result decides where the limits above move and which effect to make cheaper next. To see what is left to save inside a level, run the ablation at that level: `--only ablation --ablate-level low --ablate shadows,sky,taa,fog` (the wall time still works when the driver reports no GPU timestamps; the frame cost table then shows `n/a` for the GPU columns).
 
 ## Not done
 

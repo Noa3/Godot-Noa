@@ -41,6 +41,7 @@
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/os/os.h"
+#include "core/templates/hash_set.h"
 #include "core/version.h"
 
 Mutex UnityProject::mutex;
@@ -253,6 +254,9 @@ bool UnityProject::setup_csharp(const String &p_dir, const String &p_project_nam
 	}
 	const String target = p_dir.path_join("addons/unity_compat");
 	DirAccess::make_dir_recursive_absolute(target);
+	// A re-import replaces the copy: files that the compatibility layer no longer has are removed, so an old copy cannot linger.
+	HashSet<String> fresh;
+	int copied = 0;
 	for (const String &sub : { "UnityEngine.Core", "UnityEngine.Godot", "UnityEngine.UIElements" }) {
 		Ref<DirAccess> da = DirAccess::open(compat.path_join(sub));
 		if (da.is_null()) {
@@ -261,9 +265,23 @@ bool UnityProject::setup_csharp(const String &p_dir, const String &p_project_nam
 		for (const String &file : da->get_files()) {
 			if (file.get_extension() == "cs") {
 				DirAccess::copy_absolute(compat.path_join(sub).path_join(file), target.path_join(file));
+				fresh.insert(file);
+				copied++;
 			}
 		}
 	}
+	{
+		Ref<DirAccess> old = DirAccess::open(target);
+		if (old.is_valid()) {
+			for (const String &file : old->get_files()) {
+				if (file.get_extension() == "cs" && !fresh.has(file)) {
+					old->remove(file);
+				}
+			}
+		}
+	}
+	print_line(vformat("Unity import: %d C# compatibility files copied from %s to addons/unity_compat.", copied, compat));
+	UnityImportReport::count("script:C# compatibility layer copied (" + itos(copied) + " files)");
 	String sdk_version = itos(GODOT_VERSION_MAJOR) + "." + itos(GODOT_VERSION_MINOR) + "." + itos(GODOT_VERSION_PATCH);
 	if (String(GODOT_VERSION_STATUS) != "stable") {
 		sdk_version += "-" + String(GODOT_VERSION_STATUS);

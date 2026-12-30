@@ -68,14 +68,40 @@ namespace UnityEngine
         {
             if (Tree == null) return false;
             var pb = Playback();
-            return pb != null && pb.GetCurrentNode() == stateName;
+            if (pb == null) return false;
+            string current = pb.GetCurrentNode();
+            if (current == stateName) return true;
+            // A state whose Godot name differs from Unity's (sub state machine path, "Start"/"End", duplicates).
+            if (Tree.HasMeta("unity_state_names"))
+            {
+                var names = (Godot.Collections.Dictionary)Tree.GetMeta("unity_state_names");
+                if (names.ContainsKey(current))
+                {
+                    string unity = (string)names[current];
+                    if (unity == stateName || stateName.EndsWith("." + unity)) return true;
+                }
+            }
+            return false;
         }
 
         // Unity's Play(stateName): jump to a state of the root state machine.
         public void Play(string stateName)
         {
             if (Tree == null) return;
-            Playback()?.Start(stateName);
+            Playback()?.Start(GodotStateName(stateName));
+        }
+
+        // The Godot name of a state that was given in Unity's terms (renamed states, "Layer.State" paths).
+        string GodotStateName(string unityName)
+        {
+            if (Tree.HasMeta("unity_state_names"))
+            {
+                var names = (Godot.Collections.Dictionary)Tree.GetMeta("unity_state_names");
+                string shortName = unityName.Contains('.') ? unityName.Substring(unityName.LastIndexOf('.') + 1) : unityName;
+                foreach (var kv in names)
+                    if ((string)kv.Value == unityName || (string)kv.Value == shortName) return (string)kv.Key;
+            }
+            return unityName;
         }
 
         // The state machine of the base layer: the tree root, or "Layer0" of the blend tree used when there are more layers.

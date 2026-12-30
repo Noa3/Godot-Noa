@@ -49,6 +49,7 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/camera_attributes.h"
+#include "scene/resources/font.h"
 #include "scene/resources/image_texture.h"
 #include "tests/test_macros.h"
 
@@ -403,9 +404,20 @@ static String stack_scene(bool p_with_sprite, bool p_clear_depth_off = false) {
 			"--- !u!114 &63\nMonoBehaviour:\n  m_GameObject: {fileID: 60}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " + urp + ", type: 3}\n  m_CameraType: 0\n  m_Cameras:\n  - {fileID: 42}\n";
 	s += camera(40, "Portrait Camera", 32) +
 			"--- !u!114 &43\nMonoBehaviour:\n  m_GameObject: {fileID: 40}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " + urp + ", type: 3}\n  m_CameraType: 1\n  m_ClearDepth: " + (p_clear_depth_off ? "0" : "1") + "\n  m_RenderShadows: 0\n";
-	s += TestUnity2D::go_doc(20, "Portrait Canvas", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
-			rect_doc(21, 20, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "[]") +
-			"--- !u!223 &22\nCanvas:\n  m_GameObject: {fileID: 20}\n  m_RenderMode: 1\n  m_SortingOrder: 100\n  m_Camera: {fileID: 42}\n";
+	// The canvas of the portrait camera (Screen Space - Camera) with a control on layer 5, and a Screen Space - Overlay canvas with a control on layer 5.
+	auto ui_go = [](int64_t p_id, const String &p_name, const String &p_components) {
+		return vformat("--- !u!1 &%d\nGameObject:\n  m_Component:\n%s  m_Layer: 5\n  m_Name: %s\n", p_id, p_components, p_name);
+	};
+	s += ui_go(20, "Portrait Canvas", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+			rect_doc(21, 20, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 26}") +
+			"--- !u!223 &22\nCanvas:\n  m_GameObject: {fileID: 20}\n  m_RenderMode: 1\n  m_SortingOrder: 100\n  m_Camera: {fileID: 42}\n" +
+			ui_go(25, "Face", "  - component: {fileID: 26}\n") +
+			rect_doc(26, 25, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 21, "[]") +
+			ui_go(70, "HUD Canvas", "  - component: {fileID: 71}\n  - component: {fileID: 72}\n") +
+			rect_doc(71, 70, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 76}") +
+			"--- !u!223 &72\nCanvas:\n  m_GameObject: {fileID: 70}\n  m_RenderMode: 0\n  m_SortingOrder: 10\n" +
+			ui_go(75, "Hud Face", "  - component: {fileID: 76}\n") +
+			rect_doc(76, 75, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 71, "[]");
 	return s;
 }
 
@@ -441,6 +453,16 @@ static void check_stack(Node *p_root, bool p_2d) {
 	CanvasLayer *canvas = Object::cast_to<CanvasLayer>(stack->get_node(layers[0]));
 	REQUIRE(canvas != nullptr);
 	CHECK(canvas->get_layer() == 100);
+	// The Controls of a canvas bound to a camera are filtered by that camera's mask (layer 5 here); those of a Screen Space - Overlay canvas
+	// are drawn whatever a camera's mask says (first layer). The Unity layer stays 5 for scripts.
+	Control *face = Object::cast_to<Control>(p_root->find_child("Face", true, false));
+	Control *hud = Object::cast_to<Control>(p_root->find_child("Hud Face", true, false));
+	REQUIRE(face != nullptr);
+	REQUIRE(hud != nullptr);
+	CHECK(face->get_visibility_layer() == 32u);
+	CHECK(hud->get_visibility_layer() == 1u);
+	CHECK(int(face->get_meta("unity_layer", -1)) == 5);
+	CHECK(int(hud->get_meta("unity_layer", -1)) == 5);
 }
 
 TEST_CASE("[SceneTree][UnityUGUI] A URP camera stack becomes a CameraStack, a camera canvas goes to its overlay (3D scene)") {
@@ -470,6 +492,71 @@ TEST_CASE("[SceneTree][UnityUGUI] A URP camera stack becomes a CameraStack, a ca
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 	UnityImportReport::reset_for_tests();
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] TextMeshPro style, overflow, margins, spacing, material look and auto sizing") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_tmp_test");
+	UnityProject::test_paths["tmpm"] = "user://unity_tmp_test/Look.mat";
+	TestUnity2D::write_text("user://unity_tmp_test/Look.mat",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!21 &2100000\nMaterial:\n  m_Name: Look\n  m_ShaderKeywords: OUTLINE_ON UNDERLAY_ON\n  m_SavedProperties:\n    m_Floats:\n    - _OutlineWidth: 0.2\n    - _UnderlayOffsetX: 1\n    - _UnderlayOffsetY: -1\n    m_Colors:\n    - _OutlineColor: {r: 1, g: 0, b: 0, a: 1}\n    - _UnderlayColor: {r: 0, g: 0, b: 0, a: 0.5}\n");
+	TestUnity2D::write_text("user://unity_tmp_test/Tmp.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n  m_SortingOrder: 1\n" +
+					TestUnity2D::go_doc(20, "Title", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					rect_doc(21, 20, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 11, "[]") +
+					"--- !u!114 &22\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: f4688fdb7df04437aeb418b961361dc5, type: 3}\n"
+					"  m_text: Hello\n  m_fontSize: 30\n  m_fontStyle: 3\n  m_overflowMode: 1\n  m_TextWrappingMode: 0\n  m_margin: {x: 4, y: 2, z: 6, w: 8}\n"
+					"  m_characterSpacing: 10\n  m_lineSpacing: 20\n  m_enableAutoSizing: 1\n  m_fontSizeMin: 10\n  m_fontSizeMax: 40\n"
+					"  m_sharedMaterial: {fileID: 2100000, guid: tmpm, type: 2}\n  m_fontColor: {r: 1, g: 1, b: 1, a: 1}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_tmp_test/Tmp.unity", warnings);
+	REQUIRE(root != nullptr);
+	Label *title = Object::cast_to<Label>(root->find_child("Title", true, false));
+	REQUIRE(title != nullptr);
+	CHECK(title->get_autowrap_mode() == TextServer::AUTOWRAP_OFF); // m_TextWrappingMode 0.
+	CHECK(title->get_text_overrun_behavior() == TextServer::OVERRUN_TRIM_ELLIPSIS);
+	CHECK(title->get_theme_constant("outline_size") > 0);
+	CHECK(title->get_theme_color("font_outline_color") == Color(1, 0, 0, 1));
+	CHECK(title->get_theme_constant("shadow_offset_x") > 0);
+	CHECK(title->get_theme_constant("shadow_offset_y") > 0); // Unity's y is up.
+	Ref<StyleBox> box = title->get_theme_stylebox("normal");
+	REQUIRE(box.is_valid());
+	CHECK(box->get_content_margin(SIDE_LEFT) == 4);
+	CHECK(box->get_content_margin(SIDE_BOTTOM) == 8);
+	CHECK(title->get_theme_constant("line_spacing") == 6);
+	Ref<FontVariation> variation = title->get_theme_font("font");
+	REQUIRE(variation.is_valid());
+	CHECK(variation->get_variation_embolden() > 0);
+	Node *fit = title->get_node_or_null(NodePath("TextFit"));
+	REQUIRE(fit != nullptr);
+	CHECK(int(fit->get("min_size")) == 10);
+	CHECK(int(fit->get("max_size")) == 40);
+	memdelete(root);
+	UnityProject::test_paths.clear();
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] A nested Canvas with Override Sorting draws at its own order") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_sort_test");
+	TestUnity2D::write_text("user://unity_sort_test/Sort.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n  m_SortingOrder: 1\n" +
+					TestUnity2D::go_doc(20, "Popup", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					rect_doc(21, 20, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 11, "[]") +
+					"--- !u!223 &22\nCanvas:\n  m_GameObject: {fileID: 20}\n  m_RenderMode: 0\n  m_OverrideSorting: 1\n  m_SortingOrder: 7\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_sort_test/Sort.unity", warnings);
+	REQUIRE(root != nullptr);
+	Control *popup = Object::cast_to<Control>(root->find_child("Popup", true, false));
+	REQUIRE(popup != nullptr);
+	CHECK(popup->get_z_index() == 7);
+	CHECK_FALSE(popup->is_z_relative());
+	memdelete(root);
 }
 
 TEST_CASE("[SceneTree][UnityUGUI] A sliced image of size 0 stays 0 (no minimum size from the borders)") {
@@ -510,7 +597,8 @@ TEST_CASE("[SceneTree][UnityUGUI] An overlay camera below a UI object stays in t
 	s += TestUnity2D::go_doc(60, "Main Camera", "  - component: {fileID: 61}\n  - component: {fileID: 62}\n  - component: {fileID: 63}\n") +
 			TestUnity2D::transform_doc(61, 60, "{x: 0, y: 0, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
 			"--- !u!20 &62\nCamera:\n  m_GameObject: {fileID: 60}\n  m_Enabled: 1\n  m_ClearFlags: 2\n  m_BackGroundColor: {r: 0, g: 0, b: 0, a: 1}\n  m_Depth: 10\n  m_CullingMask:\n    m_Bits: 4294967263\n  orthographic: 1\n  orthographic size: 5\n"
-			"--- !u!114 &63\nMonoBehaviour:\n  m_GameObject: {fileID: 60}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " + urp + ", type: 3}\n  m_CameraType: 0\n  m_Cameras:\n  - {fileID: 132}\n";
+			"--- !u!114 &63\nMonoBehaviour:\n  m_GameObject: {fileID: 60}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " +
+			urp + ", type: 3}\n  m_CameraType: 0\n  m_Cameras:\n  - {fileID: 132}\n";
 	// Canvas "HUD" (Screen Space - Overlay) > Holder (RectTransform) > Portrait (Transform) > Lacto Camera (overlay).
 	s += TestUnity2D::go_doc(100, "HUD", "  - component: {fileID: 101}\n  - component: {fileID: 102}\n") +
 			rect_doc(101, 100, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 111}") +
@@ -522,7 +610,8 @@ TEST_CASE("[SceneTree][UnityUGUI] An overlay camera below a UI object stays in t
 			TestUnity2D::go_doc(130, "Lacto Camera", "  - component: {fileID: 131}\n  - component: {fileID: 132}\n  - component: {fileID: 133}\n") +
 			TestUnity2D::transform_doc(131, 130, "{x: 0, y: 0, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 121, "[]") +
 			"--- !u!20 &132\nCamera:\n  m_GameObject: {fileID: 130}\n  m_Enabled: 1\n  m_ClearFlags: 4\n  m_Depth: 20\n  m_CullingMask:\n    m_Bits: 32\n  orthographic: 1\n  orthographic size: 5\n"
-			"--- !u!114 &133\nMonoBehaviour:\n  m_GameObject: {fileID: 130}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " + urp + ", type: 3}\n  m_CameraType: 1\n  m_ClearDepth: 1\n";
+			"--- !u!114 &133\nMonoBehaviour:\n  m_GameObject: {fileID: 130}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " +
+			urp + ", type: 3}\n  m_CameraType: 1\n  m_ClearDepth: 1\n";
 	// Canvas "Portrait Canvas" (Screen Space - Camera) rendered by the Lacto Camera.
 	s += TestUnity2D::go_doc(20, "Portrait Canvas", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
 			rect_doc(21, 20, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "[]") +
@@ -601,7 +690,7 @@ TEST_CASE("[SceneTree][UnityUGUI] The Animator of a panel under a Canvas hides i
 	TestUnity2D::write_text("user://unity_ui_test/Panel.controller",
 			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Panel\n"
 			"  m_AnimatorParameters: []\n  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: 1100}\n"
-			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_States:\n  - serializedVersion: 1\n    m_State: {fileID: 1101}\n    m_Position: {x: 10, y: 20, z: 0}\n"
+			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_ChildStates:\n  - serializedVersion: 1\n    m_State: {fileID: 1101}\n    m_Position: {x: 10, y: 20, z: 0}\n"
 			"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
 			"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Hidden\n  m_Speed: 1\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: a0a0, type: 2}\n");
 	TestUnity2D::write_text("user://unity_ui_test/Animated.unity",
@@ -629,6 +718,53 @@ TEST_CASE("[SceneTree][UnityUGUI] The Animator of a panel under a Canvas hides i
 	tree->advance(0.1);
 	CHECK(panel->get_modulate().a == doctest::Approx(0.0));
 	CHECK(panel->get_scale().x == doctest::Approx(0.0));
+	SceneTree::get_singleton()->get_root()->remove_child(root);
+	memdelete(root);
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] An Animator Override Controller uses the states of its base controller with the replaced clips") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	Unity2DConverter::test_guid_paths["c1c1"] = "user://unity_ui_test/Base.controller";
+	Unity2DConverter::test_guid_paths["c2c2"] = "user://unity_ui_test/Over.overrideController";
+	Unity2DConverter::test_guid_paths["a1a1"] = "user://unity_ui_test/Shown.anim";
+	Unity2DConverter::test_guid_paths["b1b1"] = "user://unity_ui_test/Concealed.anim";
+	const String clip_head = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: ";
+	const String clip_tail = "  m_AnimationClipSettings:\n    m_StopTime: 0\n    m_LoopTime: 0\n";
+	TestUnity2D::write_text("user://unity_ui_test/Shown.anim", clip_head + "Shown\n  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: 1}\n    attribute: m_Alpha\n    path: \n    classID: 225\n" + clip_tail);
+	TestUnity2D::write_text("user://unity_ui_test/Concealed.anim", clip_head + "Concealed\n  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: 0}\n    attribute: m_Alpha\n    path: \n    classID: 225\n" + clip_tail);
+	TestUnity2D::write_text("user://unity_ui_test/Base.controller",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Base\n"
+			"  m_AnimatorParameters: []\n  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: -6718000000000000001}\n"
+			"--- !u!1107 &-6718000000000000001\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_ChildStates:\n  - serializedVersion: 1\n    m_State: {fileID: -6718000000000000002}\n    m_Position: {x: 10, y: 20, z: 0}\n"
+			"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: -6718000000000000002}\n"
+			"--- !u!1102 &-6718000000000000002\nAnimatorState:\n  m_Name: Idle\n  m_Speed: 1\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: a1a1, type: 2}\n");
+	TestUnity2D::write_text("user://unity_ui_test/Over.overrideController",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!221 &22100000\nAnimatorOverrideController:\n  m_Name: Over\n  m_Controller: {fileID: 9100000, guid: c1c1, type: 2}\n"
+			"  m_Clips:\n  - m_OriginalClip: {fileID: 7400000, guid: a1a1, type: 2}\n    m_OverrideClip: {fileID: 7400000, guid: b1b1, type: 2}\n");
+	TestUnity2D::write_text("user://unity_ui_test/Override.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n" +
+					TestUnity2D::go_doc(20, "Over Panel", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n  - component: {fileID: 23}\n") +
+					rect_doc(21, 20, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 11, "[]") +
+					"--- !u!225 &22\nCanvasGroup:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Alpha: 1\n"
+					"--- !u!95 &23\nAnimator:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Controller: {fileID: 22100000, guid: c2c2, type: 2}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/Override.unity", warnings);
+	REQUIRE(root != nullptr);
+	Control *panel = Object::cast_to<Control>(root->find_child("Over Panel", true, false));
+	REQUIRE(panel != nullptr);
+	AnimationPlayer *player = Object::cast_to<AnimationPlayer>(panel->find_child("AnimationPlayer", false, false));
+	AnimationTree *tree = Object::cast_to<AnimationTree>(panel->find_child("AnimationTree", false, false));
+	REQUIRE(player != nullptr);
+	REQUIRE(tree != nullptr);
+	CHECK(player->has_animation("Concealed"));
+	CHECK_FALSE(player->has_animation("Shown"));
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	tree->advance(0.1);
+	CHECK(panel->get_modulate().a == doctest::Approx(0.0));
 	SceneTree::get_singleton()->get_root()->remove_child(root);
 	memdelete(root);
 }

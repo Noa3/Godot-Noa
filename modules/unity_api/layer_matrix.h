@@ -50,6 +50,7 @@ public:
 
 	static void register_settings();
 	static void install_runtime_hook();
+	static void remove_runtime_hook();
 
 	static bool is_enabled(Space p_space);
 	static void set_enabled(Space p_space, bool p_enabled);

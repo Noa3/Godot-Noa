@@ -271,6 +271,42 @@ namespace UnityEngine.Tilemaps
 
 namespace TMPro
 {
+    public struct TMP_CharacterInfo
+    {
+        public char character; public int index; public int lineNumber; public int wordNumber; public bool isVisible; public int vertexIndex;
+    }
+    public struct TMP_LineInfo { public int characterCount; public int firstCharacterIndex; public int lastCharacterIndex; public int wordCount; }
+    public struct TMP_WordInfo { public int firstCharacterIndex; public int lastCharacterIndex; public int characterCount; }
+    // What typewriter effects read of a laid out text: the number of characters, lines and words (computed from the plain text).
+    public class TMP_TextInfo
+    {
+        public int characterCount, lineCount, wordCount, pageCount = 1, spaceCount, materialCount = 1;
+        public TMP_CharacterInfo[] characterInfo;
+        public TMP_LineInfo[] lineInfo;
+        public TMP_WordInfo[] wordInfo;
+        public TMP_TextInfo() { characterInfo = new TMP_CharacterInfo[0]; lineInfo = new TMP_LineInfo[0]; wordInfo = new TMP_WordInfo[0]; }
+        public TMP_TextInfo(string plain)
+        {
+            plain = plain ?? "";
+            characterCount = plain.Length;
+            lineCount = plain.Length == 0 ? 0 : plain.Split('\n').Length;
+            characterInfo = new TMP_CharacterInfo[plain.Length];
+            int line = 0, word = 0; bool inWord = false;
+            for (int i = 0; i < plain.Length; i++)
+            {
+                char c = plain[i];
+                bool ws = char.IsWhiteSpace(c);
+                if (ws) spaceCount++;
+                if (!ws && !inWord) { word++; inWord = true; } else if (ws) inWord = false;
+                characterInfo[i] = new TMP_CharacterInfo { character = c, index = i, lineNumber = line, wordNumber = word, isVisible = !ws };
+                if (c == '\n') line++;
+            }
+            wordCount = word;
+            lineInfo = new TMP_LineInfo[lineCount];
+            wordInfo = new TMP_WordInfo[wordCount];
+        }
+        public void Clear() { characterCount = lineCount = wordCount = 0; }
+    }
     public enum TextWrappingModes { NoWrap, Normal, PreserveWhitespace, PreserveWhitespaceNoWrap }
     public enum TextOverflowModes { Overflow, Ellipsis, Masking, Truncate, ScrollRect, Page, Linked }
     public class TMP_FontAsset : UnityEngine.ScriptableObject

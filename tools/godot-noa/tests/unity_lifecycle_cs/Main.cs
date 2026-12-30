@@ -117,6 +117,10 @@ public partial class Main : Node3D
       ""controlSchemes"":[{""name"":""Keyboard&Mouse"",""bindingGroup"":""Keyboard&Mouse"",""devices"":[{""devicePath"":""<Keyboard>"",""isOptional"":false,""isOR"":false}]}]}";
     static void Key(Godot.Key k, bool down) => Godot.Input.ParseInputEvent(new InputEventKey { Keycode = k, PhysicalKeycode = k, Pressed = down });
 
+    StaticBody2D clickBody; Sprite2D maskedSprite;
+    void MouseTo(Vector2 p) { UnityEngine.UnityMouseMessages.TestWorldPoint2D = p; }
+    void MouseButton(bool down) { UnityEngine.UnityMouseMessages.TestButton = down; }
+
     void InputStep(int f)
     {
         if (f == 1)
@@ -127,6 +131,32 @@ public partial class Main : Node3D
             inAsset.FindActionMap("Player", true).Enable();
             Check("input: the asset reads maps, actions, bindings and the control scheme", inAsset.actionMaps.Count == 1 && move.bindings.Count == 5 && inAsset.FindControlSchemeIndex("Keyboard&Mouse") == 0);
         }
+        else if (f == 2)
+        {
+            var body = new StaticBody2D { Name = "Clickable", Position = new Vector2(200, 200) };
+            body.SetMeta("unity_go", true);
+            body.AddChild(new CollisionShape2D { Shape = new RectangleShape2D { Size = new Vector2(40, 40) } });
+            body.SetMeta("unity_components", new Godot.Collections.Array {
+                new Godot.Collections.Dictionary { { "script", "res://MouseProbe.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+            AddChild(body); clickBody = body;
+            var maskSprite = new Sprite2D { Name = "MaskSprite", Visible = false, Texture = ImageTexture.CreateFromImage(Image.CreateEmpty(8, 8, false, Image.Format.Rgba8)) };
+            maskSprite.SetMeta("unity_sprite_mask", new Godot.Collections.Dictionary { { "alpha_cutoff", 0.4 }, { "enabled", true } });
+            AddChild(maskSprite);
+            maskedSprite = new Sprite2D { Name = "MaskedSprite", Material = new ShaderMaterial { Shader = new Shader { Code = "shader_type canvas_item;\nuniform sampler2D mask_tex;\nuniform bool mask_ready = false;\nuniform float cutoff = 0.2;\nvoid fragment() { COLOR.a *= mask_ready ? 1.0 : 0.0; }" } } };
+            maskedSprite.SetMeta("unity_mask_interaction", 1);
+            AddChild(maskedSprite);
+            foreach (var sc in new[] { "QuitProbe", "CoProbe" })
+            {
+                var q = new Node3D { Name = sc };
+                q.SetMeta("unity_components", new Godot.Collections.Array {
+                    new Godot.Collections.Dictionary { { "script", "res://" + sc + ".cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+                AddChild(q);
+            }
+        }
+        else if (f == 4) MouseTo(clickBody.GlobalPosition);
+        else if (f == 12) MouseButton(true);
+        else if (f == 14) MouseButton(false);
+        else if (f == 17) MouseTo(clickBody.GlobalPosition + new Vector2(300, 300));
         else if (f == 3) Key(Godot.Key.W, true);
         else if (f == 7)
         {
@@ -414,6 +444,17 @@ public partial class Main : Node3D
         Check("components: typed GameObject constructor and AddComponent(Type)", Log.componentOk);
         Check("queries: 2D/3D rays and overlaps ran", Log.queriesRan);
         Check("sliced sprite: SpriteRenderer reads and sets the texture and size", Log.patchOk);
+        Check("coroutines: the first wait of a new coroutine ends in a later frame", Log.coFirst == Log.coStart && Log.coSecond > Log.coStart);
+        Check("coroutines: CustomYieldInstruction waits until keepWaiting is false", Log.coCustom > Log.coSecond);
+        int named = Log.coNamed;
+        Check("coroutines: StartCoroutine(name) runs and StopCoroutine(name) stops it", named >= 2 && named <= 12 && Log.coInvoked == 1);
+        Check("mouse: enter, over, down, drag, up, up as button and exit reach a 2D collider", Log.mouseLog == "enter,over,down,drag,up,button,exit," || Log.mouseLog.Replace("over,", "").Replace("drag,", "") == "enter,down,up,button,exit," );
+        Check("visible: a screen notifier was added for OnBecameVisible / OnBecameInvisible (the dummy renderer never reports it)", clickBody.GetNodeOrNull("UnityVisibility") is VisibleOnScreenNotifier2D);
+        Check("mask: the mask sprite is mirrored into the mask view and the masked sprite's shader gets the picture",
+            GetTree().Root.GetNodeOrNull("UnitySpriteMaskView/Mirror") != null && (bool)((ShaderMaterial)maskedSprite.Material).GetShaderParameter("mask_ready")
+            && Math.Abs((float)((ShaderMaterial)maskedSprite.Material).GetShaderParameter("cutoff") - 0.4f) < 0.001f);
+        UnityEngine.Application.Quit();
+        Check("quit: OnApplicationQuit, OnDisable, OnDestroy run once, in that order, with the objects alive", Log.quitOrder == "quit,alive,disable,destroy");
         GD.Print("DONE");
         GetTree().Quit();
     }

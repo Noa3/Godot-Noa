@@ -39,10 +39,69 @@ namespace UnityEngine
                 else if (part.StartsWith("uidump=")) UiDump(tree.Root, part.Substring(7), sb);
                 else if (part.StartsWith("sort=")) Sorting(tree.CurrentScene, part.Substring(5), sb);
                 else if (part.StartsWith("at=")) NodesAt(tree, part.Substring(3), sb);
+                else if (part.StartsWith("subtree=")) Subtree(tree.Root, part.Substring(8), sb);
+                else if (part.StartsWith("overlaypng=")) OverlayPngs(tree.Root, part.Substring(11), sb);
             }
             if (setting.Contains("tags")) Tags(tree.Root, sb);
             if (setting.Contains("cameras")) Cameras(tree.Root, sb);
             Godot.GD.Print(sb.ToString());
+        }
+
+        // subtree=/root/Path: for every node below the path (and the node itself): class, visibility, the alpha it ends up with, render
+        // layer, where it is, whether a picture is set, and the canvas layer and viewport it is drawn in. Separates "not drawn" from
+        // "drawn somewhere else".
+        static void Subtree(Godot.Node root, string path, StringBuilder sb)
+        {
+            var start = root.GetNodeOrNull(path);
+            if (start == null) { sb.AppendLine($"subtree: no node at {path}"); return; }
+            int shown = 0;
+            foreach (var n in All(start))
+            {
+                if (++shown > 150) { sb.AppendLine("subtree: more than 150 nodes, rest left out"); break; }
+                string rel = n == start ? "." : start.GetPathTo(n).ToString();
+                var line = new StringBuilder($"subtree {rel} [{n.GetClass()}]");
+                if (n is Godot.CanvasItem ci)
+                {
+                    float inherited = 1f;
+                    for (Godot.Node p = n; p != null; p = p.GetParent()) if (p is Godot.CanvasItem pc) inherited *= pc.Modulate.A * (p == n ? pc.SelfModulate.A : 1f);
+                    line.Append($" visible={ci.Visible} in_tree={ci.IsVisibleInTree()} alpha_own={ci.Modulate.A:0.##} alpha_total={inherited:0.##} layer_mask={ci.VisibilityLayer} z={ci.ZIndex}");
+                    if (n is Godot.Control c) line.Append($" rect={c.GetGlobalRect()}");
+                    else if (n is Godot.Node2D n2) line.Append($" pos={n2.GlobalPosition}");
+                    if (n is Godot.Sprite2D sp) line.Append($" texture={(sp.Texture != null ? "set" : "none")}");
+                    else if (n is Godot.TextureRect tr) line.Append($" texture={(tr.Texture != null ? "set" : "none")}");
+                    Godot.CanvasLayer layer = null;
+                    for (Godot.Node p = n.GetParent(); p != null && layer == null; p = p.GetParent()) layer = p as Godot.CanvasLayer;
+                    line.Append(layer != null ? $" canvas_layer={layer.Layer} (visible={layer.Visible})" : " canvas_layer=none");
+                }
+                else if (n is Godot.Node3D n3) line.Append($" visible={n3.Visible} in_tree={n3.IsVisibleInTree()} pos={n3.GlobalPosition}");
+                var vp = n.GetViewport();
+                line.Append($" viewport={(vp == null ? "none" : (vp is Godot.Window ? "window" : vp.Name.ToString()))}");
+                sb.AppendLine(line.ToString());
+            }
+        }
+
+        // overlaypng=DIR: the picture of every active overlay viewport of a camera stack, saved as DIR/overlay_<time>_<index>.png.
+        static void OverlayPngs(Godot.Node root, string dir, StringBuilder sb)
+        {
+            try
+            {
+                System.IO.Directory.CreateDirectory(dir);
+                foreach (var n in All(root))
+                {
+                    if (n.GetClass() != "CameraStack") continue;
+                    int count = n.Get("overlays").AsGodotArray().Count;
+                    for (int i = 0; i < count; i++)
+                    {
+                        var vp = n.Call("get_overlay_viewport", i).AsGodotObject() as Godot.SubViewport;
+                        if (vp == null) { sb.AppendLine($"overlaypng: overlay {i} has no viewport (not active)"); continue; }
+                        var img = vp.GetTexture().GetImage();
+                        string file = System.IO.Path.Combine(dir, $"overlay_{Time.realtimeSinceStartup:0}s_{i}.png");
+                        var err = img.SavePng(file);
+                        sb.AppendLine($"overlaypng: {file} ({img.GetWidth()}x{img.GetHeight()}) -> {err}");
+                    }
+                }
+            }
+            catch (System.Exception e) { sb.AppendLine("overlaypng failed: " + e.Message); }
         }
 
         // at=X:Y (a screen position in pixels): every visible canvas item, tile layer or control that is drawn at that point, with
@@ -260,9 +319,24 @@ namespace UnityEngine
                     string info = shape == null ? "no shape assigned" : $"shape {shape.GetType().Name} on {shape.gameObject.Node.GetPath()}, bounds center={shape.bounds.center} size={shape.bounds.size}";
                     sb.AppendLine($"confiner {cf.gameObject.Node.GetPath()} ({cf.GetType().FullName}): {info}; live camera here={CinemachineRuntime.Live != null && CinemachineRuntime.Live.gameObject == cf.gameObject}, clamp active={shape != null && shape.bounds.size.x > 0f && shape.bounds.size.y > 0f}");
                 }
+            // How many visible canvas items sit on which render layers (a count per mask, no names).
+            var layerCount = new SortedDictionary<uint, int>();
+            foreach (var n in All(root)) if (n is Godot.CanvasItem ci && ci.IsVisibleInTree()) { layerCount.TryGetValue(ci.VisibilityLayer, out var k); layerCount[ci.VisibilityLayer] = k + 1; }
+            sb.AppendLine("visible canvas items per visibility_layer: " + string.Join(", ", System.Linq.Enumerable.Select(layerCount, kv => $"{kv.Key}:{kv.Value}")));
             foreach (var n in All(root))
             {
-                if (n is Godot.Camera3D c3) sb.AppendLine($"camera3d {n.GetPath()}: current={c3.Current} at {c3.GlobalPosition}, {Chain(n)}");
+                if (n.GetClass() == "CameraStack")
+                {
+                    var ov = n.Get("overlays").AsGodotArray();
+                    sb.AppendLine($"camerastack {n.GetPath()}: base_camera={n.Get("base_camera")} overlays={ov.Count} base_canvas_cull_mask={n.Get("base_canvas_cull_mask").AsInt64()} auto_layer={n.Get("auto_layer")}");
+                    for (int i = 0; i < ov.Count; i++)
+                    {
+                        bool active = n.Call("is_overlay_active", i).AsBool();
+                        var cam = n.Call("get_overlay_camera", i).AsGodotObject() as Godot.Node;
+                        sb.AppendLine($"  overlay {i}: {ov[i]} active={active} camera={(cam == null ? "none" : cam.GetPath().ToString())}" + (cam is Godot.Camera3D oc ? $" cull_mask={oc.CullMask} current={oc.Current}" : ""));
+                    }
+                }
+                if (n is Godot.Camera3D c3) sb.AppendLine($"camera3d {n.GetPath()}: current={c3.Current} cull_mask={c3.CullMask} at {c3.GlobalPosition}, {Chain(n)}");
                 else if (n is Godot.Camera2D c2) sb.AppendLine($"camera2d {n.GetPath()}: enabled={c2.Enabled} at {c2.GlobalPosition}, {Chain(n)}");
             }
         }

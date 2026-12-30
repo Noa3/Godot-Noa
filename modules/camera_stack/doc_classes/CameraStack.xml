@@ -33,6 +33,37 @@
 				Returns the index of the first overlay that uses the camera at [param camera], or -1.
 			</description>
 		</method>
+		<method name="apply_culling_masks">
+			<return type="void" />
+			<param index="0" name="base_mask" type="int" />
+			<param index="1" name="overlay_masks" type="PackedInt64Array" />
+			<description>
+				Sets the 2D layers from camera culling masks in the way Unity's cameras split them. [param overlay_masks] has one entry per overlay (a negative entry leaves that overlay alone). A [Camera2D] overlay draws its mask. A [Camera3D] overlay draws the 2D items of the layers that its mask has and the base mask has not (it sets [member CameraOverlay.draw_canvas_items] and [member CameraOverlay.canvas_cull_mask]); the base view then leaves exactly those layers out. With a [Camera2D] base, [member base_canvas_cull_mask] becomes [param base_mask].
+			</description>
+		</method>
+		<method name="get_debug_info" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns what the stack is doing, for diagnosing a view that stays empty: the base camera and whether it is current, the masks, and per overlay its state (active, suspended, why), source and mirror camera transforms, viewport size, canvas mask and transform, the canvas layers handed to it, and the visible 2D items on its layers with their rectangles in overlay coordinates. Walks the scene tree, so call it only for diagnostics.
+			</description>
+		</method>
+		<method name="get_overlay_image_stats" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="index" type="int" />
+			<param index="1" name="save_path" type="String" default="&quot;&quot;" />
+			<description>
+				Diagnostics: reads the overlay viewport's picture back from the GPU and returns its size, average alpha, number of pixels with any alpha and opaque pixels, and the bounding box of what was drawn. With [param save_path] the picture is also saved as a PNG. Separates "nothing was drawn into the overlay" from "drawn but not composited". Slow, do not call every frame.
+			</description>
+		</method>
+		<method name="get_subtree_report" qualifiers="const">
+			<return type="Array" />
+			<param index="0" name="root" type="Node" />
+			<param index="1" name="overlay_index" type="int" />
+			<param index="2" name="max_nodes" type="int" default="200" />
+			<description>
+				Diagnostics: one dictionary per node below [param root] (including it) with the class, visibility, [member CanvasItem.visibility_layer], the alpha that reaches the screen, whether the overlay's canvas mask or a parent's culls it, the canvas layer it is attached to, whether that layer is handed to the overlay, the rectangle in overlay pixels and whether it has a texture. A [CanvasItem] below a [Node3D] has no canvas parent and lands on the root canvas, not on a [CanvasLayer] above the [Node3D]; the report notes it.
+			</description>
+		</method>
 		<method name="get_overlay" qualifiers="const">
 			<return type="CameraOverlay" />
 			<param index="0" name="index" type="int" />
@@ -55,7 +86,7 @@
 			<return type="SubViewport" />
 			<param index="0" name="index" type="int" />
 			<description>
-				Returns the viewport the overlay is drawn in, or [code]null[/code] while it is not active (disabled, camera missing or hidden). Use it to read the overlay's picture or to cast rays with the overlay camera.
+				Returns the viewport the overlay is drawn in, or [code]null[/code] while it is not active (disabled, camera missing or hidden, or the base camera is not the current camera of its viewport). Use it to read the overlay's picture or to cast rays with the overlay camera.
 			</description>
 		</method>
 		<method name="is_overlay_active" qualifiers="const">

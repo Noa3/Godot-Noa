@@ -58,6 +58,7 @@
 #include "scene/main/canvas_layer.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/canvas_item_material.h"
+#include "scene/resources/gradient_texture.h"
 #include "scene/resources/image_texture.h"
 #include "tests/test_macros.h"
 
@@ -385,6 +386,20 @@ TEST_CASE("[SceneTree][Unity2D] Tilemap becomes a TileMapLayer") {
 	REQUIRE(off_data != nullptr);
 	CHECK(int(off_data->call("get_collision_polygons_count", 0)) == 1);
 	memdelete(off_root);
+
+	// A Tile Anchor of (0, 0) puts the sprite pivot into the lower left corner of the cell (half a cell to the lower left), and
+	// the Individual render mode sorts every tile on its own.
+	String anchored = FileAccess::get_file_as_string("user://unity2d_test/Tiles.unity");
+	anchored = anchored.replace("Tilemap:\n  m_GameObject: {fileID: 20}\n", "Tilemap:\n  m_GameObject: {fileID: 20}\n  m_TileAnchor: {x: 0, y: 0, z: 0}\n");
+	anchored = anchored.replace("m_SortingLayerID: 5\n", "m_SortingLayerID: 5\n  m_Mode: 1\n");
+	write_text("user://unity2d_test/TilesAnchor.unity", anchored);
+	Node *anchor_root = UnitySceneConverter::convert_file("user://unity2d_test/TilesAnchor.unity", warnings);
+	REQUIRE(anchor_root != nullptr);
+	Node2D *anchor_layer = Object::cast_to<Node2D>(anchor_root->find_child("Tilemap", true, false));
+	REQUIRE(anchor_layer != nullptr);
+	CHECK(anchor_layer->get_position().is_equal_approx(Vector2(-50, 50)));
+	CHECK(anchor_layer->is_y_sort_enabled());
+	memdelete(anchor_root);
 	Unity2DConverter::test_textures.clear();
 }
 
@@ -518,6 +533,33 @@ TEST_CASE("[SceneTree][Unity2D] URP Light2D and ShadowCaster2D become a point li
 	REQUIRE(occ->get_occluder_polygon().is_valid());
 	CHECK(occ->get_occluder_polygon()->get_polygon().size() == 3);
 	CHECK(occ->get_occluder_polygon()->get_polygon()[0].is_equal_approx(Vector2(-100, 100)));
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D] Light2D falloff strength, shadow softness and parametric radius") {
+	prepare_sprite_sheet();
+	const String l2d = "073797afb82c5a1438f328866b10b3f0";
+	write_text("user://unity2d_test/Lit2.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Lamp", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n"
+					"--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " +
+					l2d + ", type: 3}\n  m_LightType: 0\n  m_Color: {r: 1, g: 1, b: 1, a: 1}\n  m_Intensity: 1\n  m_ShapeLightParametricRadius: 3\n  m_ShapeLightFalloffSize: 1\n"
+						  "  m_FalloffIntensity: 1\n  m_ShadowIntensity: 0.8\n  m_ShadowsEnabled: 1\n  m_ShadowSoftness: 0.9\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Lit2.unity", warnings);
+	REQUIRE(root != nullptr);
+	PointLight2D *light = Object::cast_to<PointLight2D>(root->find_child("Light2D", true, false));
+	REQUIRE(light != nullptr);
+	// Radius 3 + falloff 1 = 4 units, like the point light above.
+	CHECK(light->get_texture_scale() == doctest::Approx(3.125));
+	CHECK(light->get_shadow_filter() == Light2D::SHADOW_FILTER_PCF13);
+	Ref<GradientTexture2D> tex = light->get_texture();
+	REQUIRE(tex.is_valid());
+	// A strong falloff leaves less light halfway to the outer radius than a straight ramp (0.5).
+	CHECK(tex->get_gradient()->get_color_at_offset(0.5).r < 0.45);
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 }
@@ -812,7 +854,7 @@ TEST_CASE("[SceneTree][Unity2D] A prefab instance that overrides the layer chang
 	UnityProject::test_paths.clear();
 }
 
-TEST_CASE("[SceneTree][Unity2D] A sprite that is visible only inside a Sprite Mask is hidden") {
+TEST_CASE("[SceneTree][Unity2D] Sprite Masks: masked sprites get a shader, the mask is a hidden sprite with its settings") {
 	prepare_sprite_sheet();
 	write_text("user://unity2d_test/Mask.unity",
 			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
@@ -821,20 +863,60 @@ TEST_CASE("[SceneTree][Unity2D] A sprite that is visible only inside a Sprite Ma
 					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_MaskInteraction: 1\n" +
 					go_doc(20, "Outside", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
 					transform_doc(21, 20, "{x: 1, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
-					"--- !u!212 &22\nSpriteRenderer:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_MaskInteraction: 2\n");
+					"--- !u!212 &22\nSpriteRenderer:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_MaskInteraction: 2\n" +
+					go_doc(30, "Window", "  - component: {fileID: 31}\n  - component: {fileID: 32}\n") +
+					transform_doc(31, 30, "{x: 2, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!331 &32\nSpriteMask:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n  m_AlphaCutoff: 0.4\n");
 	Vector<String> warnings;
 	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Mask.unity", warnings);
 	REQUIRE(root != nullptr);
 	Sprite2D *inside = Object::cast_to<Sprite2D>(root->find_child("Sprite", true, false));
 	REQUIRE(inside != nullptr);
-	CHECK_FALSE(inside->is_visible());
+	CHECK(inside->is_visible());
+	Ref<ShaderMaterial> inside_mat = inside->get_material();
+	REQUIRE(inside_mat.is_valid());
+	CHECK(inside_mat->get_shader()->get_code().contains("COLOR.a *= inside;"));
+	CHECK((int)inside->get_meta("unity_mask_interaction") == 1);
+	Node *window_go = root->find_child("Window", true, false);
+	REQUIRE(window_go != nullptr);
+	Sprite2D *mask = Object::cast_to<Sprite2D>(window_go->find_child("Sprite Mask", true, false));
+	REQUIRE(mask != nullptr);
+	CHECK_FALSE(mask->is_visible());
+	CHECK(mask->has_meta("unity_sprite_mask"));
+	CHECK((double)Dictionary(mask->get_meta("unity_sprite_mask"))["alpha_cutoff"] == doctest::Approx(0.4));
 	Node *outside_go = root->find_child("Outside", true, false);
 	REQUIRE(outside_go != nullptr);
 	Sprite2D *outside = Object::cast_to<Sprite2D>(outside_go->find_child("Sprite", true, false));
 	REQUIRE(outside != nullptr);
 	CHECK(outside->is_visible());
+	Ref<ShaderMaterial> outside_mat = outside->get_material();
+	REQUIRE(outside_mat.is_valid());
+	CHECK(outside_mat->get_shader()->get_code().contains("1.0 - inside"));
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[Unity2D] The summary report lists no file names") {
+	UnityImportReport::reset_for_tests();
+	UnityImportReport::begin_file("res://Secret.unity");
+	UnityImportReport::count("converted:prefab overrides applied in Hero.prefab");
+	UnityImportReport::count("texture:sprite sheet shrunk by Maximum Texture Size 2048 (rects scaled): Face.png 4096x4096 -> 2048x2048");
+	UnityImportReport::end_file();
+	UnityImportReport::begin_file("res://Other.unity");
+	UnityImportReport::count("converted:prefab overrides applied in Villain.prefab");
+	UnityImportReport::count("converted:zero axis (in " + UnityImportReport::mark("Evil Lord Big Room.unity") + ")");
+	UnityImportReport::end_file();
+	const String summary = UnityImportReport::build_markdown(true);
+	CHECK_FALSE(summary.contains("Hero"));
+	CHECK_FALSE(summary.contains("Villain"));
+	CHECK_FALSE(summary.contains("Face.png"));
+	CHECK_FALSE(summary.contains("Evil"));
+	CHECK_FALSE(summary.contains("Lord"));
+	CHECK(summary.contains("zero axis (in <name>)"));
+	CHECK(UnityImportReport::build_markdown(false).contains("zero axis (in Evil Lord Big Room.unity)"));
+	CHECK(summary.contains("prefab overrides applied in <file>"));
+	CHECK(summary.contains("| 2 | 2 | prefab overrides applied in <file> |"));
+	UnityImportReport::reset_for_tests();
 }
 
 } // namespace TestUnity2D

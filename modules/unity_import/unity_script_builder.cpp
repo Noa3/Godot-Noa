@@ -1266,6 +1266,7 @@ void UnityScriptBuilder::maybe_start() {
 	const bool headless = DisplayServer::get_singleton() && DisplayServer::get_singleton()->get_name() == "headless";
 	if (!allowed) {
 		if (headless || !EditorNode::get_singleton()) {
+			WARN_PRINT("Unity import: the C# scripts were NOT compiled, so scripts will not run. Set the environment variable GODOTN_UNITY_BUILD=1 (or the project setting unity_import/script_build_allowed) and import again.");
 			UnityImportReport::count("warning:C# scripts of the Unity project were not compiled: compiling runs the project's own build files and needs a yes (project setting unity_import/script_build_allowed, or environment GODOTN_UNITY_BUILD=1)");
 			return;
 		}

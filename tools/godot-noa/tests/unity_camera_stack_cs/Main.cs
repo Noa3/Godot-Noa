@@ -222,6 +222,66 @@ public partial class Main : Node
         await Frames(4);
         Check(k + "scene B: the overlay is in the new stack", StackOf(baseB) != null && Count(StackOf(baseB)) == 1);
         sceneB.QueueFree();
+        await Frames(3);
+
+        // 2D sprites of the Lacto layer far from the origin, kept as world content (not in a canvas), seen by a 3D base camera that does
+        // not draw layer 5 (the Lacto Camera is at x 0, y 0 and sees +-10 units around it).
+        var sceneC = new Node { Name = "mixed scene C" };
+        AddChild(sceneC);
+        var baseC = MakeCamera(sceneC, "Main Camera", true, false);
+        ((Godot.Collections.Dictionary)baseC.GetMeta("unity_camera"))["culling_mask"] = 1048527;
+        ((Camera3D)baseC).CullMask = 1048527;
+        ((Camera3D)baseC).MakeCurrent();
+        var holder = new Node2D { Name = "PortraitHolder", VisibilityLayer = 33 };
+        sceneC.AddChild(holder);
+        var part = new Polygon2D { Name = "Face", Polygon = new[] { new Vector2(-50, -50), new Vector2(50, -50), new Vector2(50, 50), new Vector2(-50, 50) }, Color = new Color(1, 0, 0), VisibilityLayer = 32, Position = new Vector2(200, -300) };
+        holder.AddChild(part);
+        DataOf(baseC).cameraStack.Add(UnityEngine.GameObject.Find("Lacto Camera").GetComponent<UnityEngine.Camera>());
+        await Frames(8);
+        var stackC = StackOf(baseC);
+        Check(k + "3D base: the stack exists", stackC != null && Count(stackC) == 1);
+        if (stackC != null && Count(stackC) == 1)
+        {
+            var ovC = stackC.Get("overlays").AsGodotArray()[0].As<Resource>();
+            Check(k + "3D base: the overlay draws the 2D items of layer 5 (draw_canvas_items, mask 32)", ovC.Get("draw_canvas_items").AsBool() && ovC.Get("canvas_cull_mask").AsInt64() == 32);
+            Check(k + "3D base: the base view leaves layer 5 out", (uint)stackC.Get("base_canvas_cull_mask").AsInt64() == 0xFFFFFFDFu);
+            var info = stackC.Call("get_debug_info").AsGodotDictionary();
+            var o0 = info["overlays"].AsGodotArray()[0].AsGodotDictionary();
+            Check(k + "3D base: the overlay is active and sees the distant sprite", o0["active"].AsBool() && o0["world_items_matching"].AsInt32() >= 1);
+            GD.Print(Json.Stringify(info, "  "));
+        }
+        // The HUD of a Screen Space - Overlay canvas on Unity layer 5 and a sprite on layer 5, with an overlay camera that has mask 32.
+        var hudLayer = new CanvasLayer { Name = "HUD Canvas" };
+        sceneC.AddChild(hudLayer);
+        var hud = new ColorRect { Name = "HUD", Size = new Vector2(30, 30) };
+        hud.SetMeta("unity_go", true);
+        hudLayer.AddChild(hud);
+        part.SetMeta("unity_go", true);
+        UnityEngine.GameObject.FromNode(hud).layer = 5;
+        UnityEngine.GameObject.FromNode(part).layer = 5;
+        await Frames(4);
+        Check(k + "script: the HUD control still reports Unity layer 5", UnityEngine.GameObject.FromNode(hud).layer == 5);
+        Check(k + "the HUD control stays on the first render layer, the sprite is on layer 5", hud.VisibilityLayer == 1 && part.VisibilityLayer == 32);
+        if (stackC != null && Count(stackC) == 1)
+        {
+            var info2 = stackC.Call("get_debug_info").AsGodotDictionary();
+            var o1 = info2["overlays"].AsGodotArray()[0].AsGodotDictionary();
+            uint baseMask = (uint)info2["base_viewport_canvas_cull_mask"].AsInt64();
+            uint ovMask = (uint)o1["viewport_canvas_cull_mask"].AsInt64();
+            Check(k + "the HUD is drawn by the base view and not by the overlay (exactly once)", (baseMask & hud.VisibilityLayer) != 0 && (ovMask & hud.VisibilityLayer) == 0);
+            Check(k + "the layer 5 sprite is drawn by the overlay and not by the base view", (ovMask & part.VisibilityLayer) != 0 && (baseMask & part.VisibilityLayer) == 0);
+            // A control of the canvas bound to the overlay camera is filtered by that camera's mask like anything else: layer 5, so the
+            // overlay (mask 32) draws it; on the first layer it would be culled by the overlay view.
+            var face = (Control)canvas.GetChild(0);
+            face.SetMeta("unity_go", true);
+            UnityEngine.GameObject.FromNode(face).layer = 5;
+            Check(k + "a control of the camera's canvas keeps layer 5 and the overlay view draws it", face.VisibilityLayer == 32 && (ovMask & face.VisibilityLayer) != 0 && UnityEngine.GameObject.FromNode(face).layer == 5);
+            bool hudListed = false;
+            foreach (var it in o1["world_items"].AsGodotArray()) if (it.AsGodotDictionary()["path"].ToString().EndsWith("/HUD")) hudListed = true;
+            Check(k + "the overlay's item list has the sprite and not the HUD", o1["world_items_matching"].AsInt32() >= 1 && !hudListed);
+        }
+        await Frames(130); // The trace probe (GODOTN_UNITY_TRACE=camerastack) runs 120 frames after a stack was built: it must not throw or log errors.
+        sceneC.QueueFree();
         global.QueueFree();
         await Frames(3);
     }

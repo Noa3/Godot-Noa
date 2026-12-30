@@ -8,6 +8,14 @@ namespace UnityEngine
     {
         static readonly HashSet<string> seen = new HashSet<string>();
 
+        // For API that exists only so scripts compile: says once that the call does nothing (IMGUI, CommandBuffer, ...).
+        public static void NoOp(string area)
+        {
+            lock (seen) { if (!seen.Add("noop:" + area)) return; }
+            try { Godot.GD.PushWarning("Unity API not supported yet: " + area + " is accepted but does nothing."); }
+            catch (System.Exception) { }
+        }
+
         // Called by the generated bodies of a stub. Warns the first time a member is called.
         public static void Called(string member)
         {

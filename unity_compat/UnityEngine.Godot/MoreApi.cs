@@ -221,7 +221,13 @@ namespace UnityEngine
         static bool focused = true;
         public static bool isFocused => focused;
         public static event Action<bool> focusChanged;
-        internal static void RaiseFocus(bool hasFocus) { if (focused == hasFocus) return; focused = hasFocus; focusChanged?.Invoke(hasFocus); }
+        internal static void RaiseFocus(bool hasFocus)
+        {
+            if (focused == hasFocus) return;
+            focused = hasFocus;
+            focusChanged?.Invoke(hasFocus);
+            UnityRuntime.NotifyFocus(hasFocus);
+        }
         public static bool runInBackground { get; set; }
         public static int targetFrameRate { get => Godot.Engine.MaxFps; set => Godot.Engine.MaxFps = value < 0 ? 0 : value; }
         public static string productName => Godot.ProjectSettings.GetSetting("application/config/name").AsString();
@@ -253,8 +259,8 @@ namespace UnityEngine
         public static event Func<bool> wantsToQuit;
         public static bool CanStreamedLevelBeLoaded(string name) => UnityEngine.SceneManagement.SceneManager.InBuild(name);
         public static bool CanStreamedLevelBeLoaded(int index) => UnityEngine.SceneManagement.SceneManager.InBuild(index);
-        public static void Quit() { PlayerPrefs.FlushIfDirty(); if (wantsToQuit != null) foreach (Func<bool> f in wantsToQuit.GetInvocationList()) if (!f()) return; UnityRuntime.Tree?.Quit(); }
-        public static void Quit(int exitCode) { PlayerPrefs.FlushIfDirty(); UnityRuntime.Tree?.Quit(exitCode); }
+        public static void Quit() { PlayerPrefs.FlushIfDirty(); if (wantsToQuit != null) foreach (Func<bool> f in wantsToQuit.GetInvocationList()) if (!f()) return; UnityRuntime.RunQuit(); UnityRuntime.Tree?.Quit(); }
+        public static void Quit(int exitCode) { PlayerPrefs.FlushIfDirty(); UnityRuntime.RunQuit(); UnityRuntime.Tree?.Quit(exitCode); }
         public static void OpenURL(string url) => Godot.OS.ShellOpen(url);
         public static int GetBuildTags() => 0;
 
@@ -559,6 +565,7 @@ namespace UnityEngine
     public partial class SkinnedMeshRenderer : Renderer { public Bounds localBounds { get; set; } public bool updateWhenOffscreen { get; set; } }
     public class MaterialPropertyBlock
     {
+        public MaterialPropertyBlock() { UnityStub.NoOp("MaterialPropertyBlock"); }
         public void SetColor(string name, Color value) { }
         public void SetFloat(string name, float value) { }
         public void SetVector(string name, Vector4 value) { }

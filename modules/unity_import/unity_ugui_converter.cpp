@@ -36,6 +36,7 @@
 #include "unity_project.h"
 
 #include "core/io/resource_loader.h"
+#include "core/object/class_db.h"
 #include "scene/2d/node_2d.h"
 #include "scene/gui/base_button.h"
 #include "scene/gui/button.h"
@@ -51,10 +52,13 @@
 #include "scene/gui/text_edit.h"
 #include "scene/gui/texture_rect.h"
 #include "scene/main/canvas_layer.h"
+#include "scene/resources/font.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/material.h"
+#include "scene/resources/style_box.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/resources/style_box_texture.h"
+#include "scene/theme/theme_db.h"
 
 // Held at file scope so it can be released before the engine shuts down; a function-local static
 // would be destroyed after ObjectDB::cleanup and crash at process exit.
@@ -309,6 +313,94 @@ void _text_alignment(Label *p_label, RichTextLabel *p_rich, int p_h, int p_v) {
 	}
 }
 
+// Upper/lower case for the parts of a text outside of <tags>.
+String _case_outside_tags(const String &p_text, bool p_upper) {
+	String out;
+	bool in_tag = false;
+	for (int i = 0; i < p_text.length(); i++) {
+		const char32_t c = p_text[i];
+		if (c == '<') {
+			in_tag = true;
+		}
+		if (in_tag) {
+			out += String::chr(c);
+		} else {
+			out += p_upper ? String::chr(String::chr(c).to_upper()[0]) : String::chr(String::chr(c).to_lower()[0]);
+		}
+		if (c == '>') {
+			in_tag = false;
+		}
+	}
+	return out;
+}
+
+// Looks a value up in the saved properties of a material file ("m_Floats" / "m_Colors" are lists of one-entry maps).
+Variant _material_property(const Dictionary &p_material, const char *p_list, const String &p_name) {
+	Dictionary saved = p_material.get("m_SavedProperties", Dictionary());
+	Array list = saved.get(p_list, Array());
+	for (int i = 0; i < list.size(); i++) {
+		if (list[i].get_type() == Variant::DICTIONARY && Dictionary(list[i]).has(p_name)) {
+			return Dictionary(list[i])[p_name];
+		}
+	}
+	return Variant();
+}
+
+// The look a TextMeshPro material adds to the text: face colour, outline and underlay (shadow).
+struct TmpMaterialLook {
+	Color face = Color(1, 1, 1, 1);
+	float outline_width = 0;
+	Color outline_color = Color(0, 0, 0, 1);
+	bool underlay = false;
+	Color underlay_color = Color(0, 0, 0, 0.5);
+	Vector2 underlay_offset;
+	float underlay_softness = 0;
+};
+
+TmpMaterialLook _tmp_material_look(const Dictionary &p_text) {
+	TmpMaterialLook look;
+	Variant ref = p_text.get("m_sharedMaterial", Variant());
+	if (ref.get_type() != Variant::DICTIONARY) {
+		return look;
+	}
+	const String guid = Dictionary(ref).get("guid", "");
+	const String path = guid.is_empty() ? String() : UnityProject::get_path(guid);
+	if (path.is_empty()) {
+		return look;
+	}
+	Vector<UnityYAML::Document> docs;
+	if (UnityYAML::parse_file(path, docs) != OK) {
+		return look;
+	}
+	for (const UnityYAML::Document &doc : docs) {
+		if (doc.type_name != "Material") {
+			continue;
+		}
+		const Dictionary &m = doc.data;
+		auto color_of = [&](const char *p_name, const Color &p_default) {
+			Variant v = _material_property(m, "m_Colors", p_name);
+			return v.get_type() == Variant::DICTIONARY ? UnityYAML::to_color(v) : p_default;
+		};
+		auto float_of = [&](const char *p_name, float p_default) {
+			Variant v = _material_property(m, "m_Floats", p_name);
+			return v.get_type() == Variant::NIL ? p_default : (float)UnityYAML::to_float(v);
+		};
+		const String keywords = String(m.get("m_ShaderKeywords", "")) + " " + String(Variant(m.get("m_ValidKeywords", Array())));
+		look.face = color_of("_FaceColor", look.face);
+		look.outline_width = float_of("_OutlineWidth", 0);
+		look.outline_color = color_of("_OutlineColor", look.outline_color);
+		look.underlay = keywords.contains("UNDERLAY_ON");
+		look.underlay_color = color_of("_UnderlayColor", look.underlay_color);
+		look.underlay_offset = Vector2(float_of("_UnderlayOffsetX", 0), float_of("_UnderlayOffsetY", 0));
+		look.underlay_softness = float_of("_UnderlaySoftness", 0);
+		if (!keywords.contains("OUTLINE_ON") && !keywords.strip_edges().is_empty()) {
+			look.outline_width = 0; // The outline is only drawn with its keyword.
+		}
+		break;
+	}
+	return look;
+}
+
 Control *_make_text(Ctx &p_ctx, const UnityYAML::Document &p_doc, bool p_tmp) {
 	const Dictionary &d = p_doc.data;
 	String text;
@@ -318,6 +410,13 @@ Control *_make_text(Ctx &p_ctx, const UnityYAML::Document &p_doc, bool p_tmp) {
 	bool wrap = true;
 	bool rich = false;
 	Ref<Font> font;
+	// TextMeshPro only.
+	int style = 0, overflow = 0;
+	Vector4 margin;
+	float char_spacing = 0, word_spacing = 0, line_spacing = 0;
+	bool auto_size = false;
+	float size_min = 18, size_max = 72;
+	TmpMaterialLook look;
 	if (p_tmp) {
 		text = d.get("m_text", "");
 		size = (int)Math::round(UnityYAML::to_float(d.get("m_fontSize", 36), 36));
@@ -326,8 +425,33 @@ Control *_make_text(Ctx &p_ctx, const UnityYAML::Document &p_doc, bool p_tmp) {
 		const int va = d.has("m_VerticalAlignment") ? (int)UnityYAML::to_int(d["m_VerticalAlignment"]) : ((int)UnityYAML::to_int(d.get("m_textAlignment", 256), 256) & 0xFF00);
 		h = ha & 2 ? 1 : (ha & 4 ? 2 : (ha & 8 ? 3 : 0));
 		v = va & 512 ? 1 : (va & 1024 ? 2 : 0);
-		wrap = UnityYAML::to_int(d.get("m_enableWordWrapping", 1), 1) != 0;
+		// Newer files keep the wrap switch as a mode (0 = no wrap), older ones as a flag.
+		wrap = d.has("m_TextWrappingMode") ? UnityYAML::to_int(d["m_TextWrappingMode"]) != 0 : UnityYAML::to_int(d.get("m_enableWordWrapping", 1), 1) != 0;
 		rich = UnityYAML::to_int(d.get("m_isRichText", 1), 1) != 0;
+		style = (int)UnityYAML::to_int(d.get("m_fontStyle", 0));
+		overflow = (int)UnityYAML::to_int(d.get("m_overflowMode", 0));
+		margin = d.get("m_margin", Variant()).get_type() == Variant::DICTIONARY ? Vector4(UnityYAML::to_float(Dictionary(d["m_margin"]).get("x", 0)), UnityYAML::to_float(Dictionary(d["m_margin"]).get("y", 0)), UnityYAML::to_float(Dictionary(d["m_margin"]).get("z", 0)), UnityYAML::to_float(Dictionary(d["m_margin"]).get("w", 0))) : Vector4();
+		char_spacing = UnityYAML::to_float(d.get("m_characterSpacing", 0));
+		word_spacing = UnityYAML::to_float(d.get("m_wordSpacing", 0));
+		line_spacing = UnityYAML::to_float(d.get("m_lineSpacing", 0));
+		auto_size = UnityYAML::to_int(d.get("m_enableAutoSizing", 0)) != 0;
+		size_min = UnityYAML::to_float(d.get("m_fontSizeMin", 18), 18);
+		size_max = UnityYAML::to_float(d.get("m_fontSizeMax", 72), 72);
+		look = _tmp_material_look(d);
+		color *= look.face;
+		if (UnityYAML::to_int(d.get("m_enableVertexGradient", 0)) != 0 && d.get("m_fontColorGradient", Variant()).get_type() == Variant::DICTIONARY) {
+			// A gradient over the glyphs cannot be drawn by a label; the average colour is used.
+			Dictionary g = d["m_fontColorGradient"];
+			const Color avg = (UnityYAML::to_color(g.get("topLeft", Variant())) + UnityYAML::to_color(g.get("topRight", Variant())) + UnityYAML::to_color(g.get("bottomLeft", Variant())) + UnityYAML::to_color(g.get("bottomRight", Variant()))) * 0.25;
+			color *= avg;
+			UnityImportReport::count("text:TextMeshPro vertex gradient drawn as its average colour");
+		}
+		if (overflow >= 4) {
+			UnityImportReport::count("text:TextMeshPro overflow mode Scroll/Page/Linked is drawn like Overflow");
+		}
+		if (UnityYAML::to_float(d.get("m_paragraphSpacing", 0)) != 0) {
+			UnityImportReport::count("text:TextMeshPro paragraph spacing is not applied");
+		}
 		UnityImportReport::count("text:TextMeshPro font assets are not imported (default font)");
 	} else {
 		text = d.get("m_Text", "");
@@ -341,10 +465,46 @@ Control *_make_text(Ctx &p_ctx, const UnityYAML::Document &p_doc, bool p_tmp) {
 		rich = UnityYAML::to_int(fd.get("m_RichText", 1), 1) != 0;
 		font = _font_from(fd.get("m_Font", Variant()));
 	}
-	if (rich && text.contains("<")) {
+	// TextMeshPro look: case, bold/italic, spacing (a font variation), underline/strikethrough (rich text).
+	const bool bold = style & 1, italic = style & 2, underline = style & 4, strike = style & 64;
+	if (style & 16 || style & 32) {
+		text = _case_outside_tags(text, true);
+		if (style & 32) {
+			UnityImportReport::count("text:TextMeshPro small caps are drawn as upper case");
+		}
+	} else if (style & 8) {
+		text = _case_outside_tags(text, false);
+	}
+	if (p_tmp && (bold || italic || char_spacing != 0 || word_spacing != 0)) {
+		Ref<FontVariation> variation;
+		variation.instantiate();
+		variation->set_base_font(font.is_valid() ? font : ThemeDB::get_singleton()->get_fallback_font());
+		if (bold) {
+			variation->set_variation_embolden(0.6);
+		}
+		if (italic) {
+			Transform2D skew;
+			skew[1].x = 0.25;
+			variation->set_variation_transform(skew);
+		}
+		// Spacing is in hundredths of an em in the file.
+		variation->set_spacing(TextServer::SPACING_GLYPH, (int)Math::round(char_spacing * 0.01 * size));
+		variation->set_spacing(TextServer::SPACING_SPACE, (int)Math::round(word_spacing * 0.01 * size));
+		font = variation;
+	}
+	const bool use_rich = (rich && text.contains("<")) || (p_tmp && (underline || strike));
+	Control *result = nullptr;
+	if (use_rich) {
 		RichTextLabel *rt = memnew(RichTextLabel);
 		rt->set_use_bbcode(true);
-		rt->set_text(_rich_text(text));
+		String bb = _rich_text(text);
+		if (underline) {
+			bb = "[u]" + bb + "[/u]";
+		}
+		if (strike) {
+			bb = "[s]" + bb + "[/s]";
+		}
+		rt->set_text(bb);
 		rt->set_fit_content(false);
 		rt->set_scroll_active(false);
 		rt->add_theme_font_size_override("normal_font_size", size);
@@ -355,20 +515,68 @@ Control *_make_text(Ctx &p_ctx, const UnityYAML::Document &p_doc, bool p_tmp) {
 		rt->set_autowrap_mode(wrap ? TextServer::AUTOWRAP_WORD_SMART : TextServer::AUTOWRAP_OFF);
 		_text_alignment(nullptr, rt, h, v);
 		rt->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		return rt;
+		if (line_spacing != 0) {
+			rt->add_theme_constant_override("line_separation", (int)Math::round(line_spacing * 0.01 * size));
+		}
+		result = rt;
+	} else {
+		Label *label = memnew(Label);
+		label->set_text(text);
+		label->add_theme_font_size_override("font_size", size);
+		label->add_theme_color_override("font_color", color);
+		if (font.is_valid()) {
+			label->add_theme_font_override("font", font);
+		}
+		label->set_autowrap_mode(wrap ? TextServer::AUTOWRAP_WORD_SMART : TextServer::AUTOWRAP_OFF);
+		// Unity's Overflow mode lets the text run out of its rect; Masking and Truncate cut it, Ellipsis ends it with "...".
+		label->set_clip_text(!p_tmp || overflow != 0 || auto_size);
+		if (p_tmp && overflow == 1) {
+			label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+		} else if (p_tmp && overflow == 3) {
+			label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_CHAR);
+		}
+		_text_alignment(label, nullptr, h, v);
+		label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
+		if (line_spacing != 0) {
+			label->add_theme_constant_override("line_spacing", (int)Math::round(line_spacing * 0.01 * size));
+		}
+		result = label;
 	}
-	Label *label = memnew(Label);
-	label->set_text(text);
-	label->add_theme_font_size_override("font_size", size);
-	label->add_theme_color_override("font_color", color);
-	if (font.is_valid()) {
-		label->add_theme_font_override("font", font);
+	if (p_tmp) {
+		if (margin != Vector4()) {
+			Ref<StyleBoxEmpty> box;
+			box.instantiate();
+			box->set_content_margin(SIDE_LEFT, margin.x);
+			box->set_content_margin(SIDE_TOP, margin.y);
+			box->set_content_margin(SIDE_RIGHT, margin.z);
+			box->set_content_margin(SIDE_BOTTOM, margin.w);
+			result->add_theme_style_override("normal", box);
+		}
+		if (look.outline_width > 0.001f && look.outline_color.a > 0) {
+			result->add_theme_constant_override("outline_size", MAX(1, (int)Math::round(look.outline_width * size * 0.4)));
+			result->add_theme_color_override("font_outline_color", look.outline_color);
+		}
+		if (look.underlay && look.underlay_color.a > 0) {
+			const float unit = size * 0.15f;
+			result->add_theme_constant_override("shadow_offset_x", (int)Math::round(look.underlay_offset.x * unit));
+			result->add_theme_constant_override("shadow_offset_y", (int)Math::round(-look.underlay_offset.y * unit));
+			result->add_theme_constant_override("shadow_outline_size", (int)Math::round(look.underlay_softness * size * 0.2));
+			result->add_theme_color_override("font_shadow_color", look.underlay_color);
+			UnityImportReport::count("text:TextMeshPro underlay drawn as a label shadow (size approximated)");
+		}
+		if (auto_size) {
+			Node *fit = Object::cast_to<Node>(ClassDB::instantiate("TextFit"));
+			if (fit) {
+				fit->set("min_size", (int)Math::round(size_min));
+				fit->set("max_size", (int)Math::round(size_max));
+				fit->set_name("TextFit");
+				result->add_child(fit);
+			} else {
+				UnityImportReport::count("text:TextMeshPro auto sizing needs the unity_api module; the saved size is used");
+			}
+		}
 	}
-	label->set_autowrap_mode(wrap ? TextServer::AUTOWRAP_WORD_SMART : TextServer::AUTOWRAP_OFF);
-	label->set_clip_text(true);
-	_text_alignment(label, nullptr, h, v);
-	label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-	return label;
+	return result;
 }
 
 Control *_make_image(Ctx &p_ctx, const UnityYAML::Document &p_doc) {
@@ -706,6 +914,12 @@ Control *_build(Ctx &p_ctx, const Node3D *p_src, int p_depth) {
 		if (child_canvas && UnityYAML::to_int(child_canvas->data.get("m_Enabled", 1), 1) == 0) {
 			c->set_visible(false);
 			UnityImportReport::count("component:Canvas disabled in Unity (kept hidden, Canvas.enabled shows it)");
+		}
+		// Override Sorting: the nested canvas is drawn at its own sorting order among the other canvases of the root canvas.
+		if (child_canvas && UnityYAML::to_int(child_canvas->data.get("m_OverrideSorting", 0)) != 0) {
+			c->set_z_as_relative(false);
+			c->set_z_index(CLAMP((int)UnityYAML::to_int(child_canvas->data.get("m_SortingOrder", 0)), -4096, 4096));
+			UnityImportReport::count("ui:Canvas Override Sorting converted to z_index (the sorting layer of the canvas is ignored)");
 		}
 	}
 	c->set_process_mode(p_src->get_process_mode());

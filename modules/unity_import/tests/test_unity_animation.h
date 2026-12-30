@@ -80,7 +80,7 @@ TEST_CASE("[SceneTree][Unity2D][Animation] Animator with clips, sprite swaps and
 	write_text("user://unity2d_test/Hero.controller",
 			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Hero\n"
 			"  m_AnimatorParameters:\n  - m_Name: speed\n    m_Type: 1\n    m_DefaultFloat: 0\n  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: 1100}\n"
-			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_States:\n  - serializedVersion: 1\n    m_State: {fileID: 1101}\n    m_Position: {x: 10, y: 20, z: 0}\n"
+			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_ChildStates:\n  - serializedVersion: 1\n    m_State: {fileID: 1101}\n    m_Position: {x: 10, y: 20, z: 0}\n"
 			"  - serializedVersion: 1\n    m_State: {fileID: 1102}\n    m_Position: {x: 30, y: 20, z: 0}\n  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
 			"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Idle\n  m_Speed: 1\n  m_Transitions:\n  - {fileID: 1201}\n  m_Motion: {fileID: 7400000, guid: dddd, type: 2}\n"
 			"--- !u!1102 &1102\nAnimatorState:\n  m_Name: Run\n  m_Speed: 1\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: eeee, type: 2}\n"
@@ -168,6 +168,53 @@ TEST_CASE("[SceneTree][Unity2D][Animation] Animator with clips, sprite swaps and
 	Unity2DConverter::test_textures.clear();
 }
 
+TEST_CASE("[SceneTree][Unity2D][Animation] State names Godot cannot take are made valid and stay findable") {
+	prepare_sprite_sheet();
+	Unity2DConverter::test_guid_paths["ffff"] = "user://unity2d_test/Names.controller";
+	write_text("user://unity2d_test/Names.controller",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Names\n"
+			"  m_AnimatorParameters: []\n  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: 1100}\n"
+			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_ChildStates:\n"
+			"  - m_State: {fileID: 1101}\n    m_Position: {x: 0, y: 0, z: 0}\n  - m_State: {fileID: 1102}\n    m_Position: {x: 0, y: 0, z: 0}\n"
+			"  - m_State: {fileID: 1103}\n    m_Position: {x: 0, y: 0, z: 0}\n  - m_State: {fileID: 1104}\n    m_Position: {x: 0, y: 0, z: 0}\n"
+			"  m_ChildStateMachines:\n  - m_StateMachine: {fileID: 1200}\n    m_Position: {x: 0, y: 0, z: 0}\n"
+			"  m_AnyStateTransitions:\n  - {fileID: 1301}\n  m_DefaultState: {fileID: 1101}\n"
+			"--- !u!1107 &1200\nAnimatorStateMachine:\n  m_Name: Sub\n  m_ChildStates:\n  - m_State: {fileID: 1201}\n    m_Position: {x: 0, y: 0, z: 0}\n  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_DefaultState: {fileID: 1201}\n"
+			"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Idle\n  m_Transitions:\n  - {fileID: 1302}\n  m_Motion: {fileID: 0}\n"
+			"--- !u!1102 &1102\nAnimatorState:\n  m_Name: Idle\n  m_Transitions: []\n  m_Motion: {fileID: 0}\n"
+			"--- !u!1102 &1103\nAnimatorState:\n  m_Name: Start\n  m_Transitions: []\n  m_Motion: {fileID: 0}\n"
+			"--- !u!1102 &1104\nAnimatorState:\n  m_Name: End\n  m_Transitions: []\n  m_Motion: {fileID: 0}\n"
+			"--- !u!1102 &1201\nAnimatorState:\n  m_Name: Idle\n  m_Transitions: []\n  m_Motion: {fileID: 0}\n"
+			"--- !u!1101 &1301\nAnimatorStateTransition:\n  m_Conditions: []\n  m_DstStateMachine: {fileID: 0}\n  m_DstState: {fileID: 1103}\n  m_HasExitTime: 0\n"
+			"--- !u!1101 &1302\nAnimatorStateTransition:\n  m_Conditions: []\n  m_DstStateMachine: {fileID: 1200}\n  m_DstState: {fileID: 0}\n  m_HasExitTime: 0\n");
+	write_text("user://unity2d_test/Names.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Hero", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n"
+					"--- !u!95 &13\nAnimator:\n  m_GameObject: {fileID: 10}\n  m_Controller: {fileID: 9100000, guid: ffff, type: 2}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Names.unity", warnings);
+	REQUIRE(root != nullptr);
+	AnimationTree *tree = Object::cast_to<AnimationTree>(root->find_child("AnimationTree", true, false));
+	REQUIRE(tree != nullptr);
+	Ref<AnimationNodeStateMachine> sm = tree->get_root_animation_node();
+	REQUIRE(sm.is_valid());
+	CHECK(sm->has_node("Idle"));
+	CHECK(sm->has_node("Idle_2")); // The second state of that name.
+	CHECK(sm->has_node("Start state")); // "Start" and "End" are the machine's own nodes.
+	CHECK(sm->has_node("End state"));
+	CHECK(sm->has_node("Sub.Idle")); // The sub machine's state, no "/" in the name.
+	CHECK(sm->has_transition("Idle", "Sub.Idle")); // Into the sub machine = its entry state.
+	CHECK(sm->has_transition("Idle_2", "Start state")); // Any State reaches the renamed state.
+	REQUIRE(tree->has_meta("unity_state_names"));
+	Dictionary names = tree->get_meta("unity_state_names");
+	CHECK(String(names["Start state"]) == "Start");
+	CHECK(String(names["Sub.Idle"]) == "Idle");
+	memdelete(root);
+	Unity2DConverter::test_guid_paths.clear();
+}
+
 TEST_CASE("[SceneTree][Unity3D][Animation] 3D Animator with two layers, an additive blend and a transform mask") {
 	DirAccess::make_dir_recursive_absolute("user://unity3d_anim_test");
 	Unity2DConverter::test_guid_paths["c3d1"] = "user://unity3d_anim_test/Door.controller";
@@ -192,9 +239,9 @@ TEST_CASE("[SceneTree][Unity3D][Animation] 3D Animator with two layers, an addit
 			"  m_AnimatorParameters: []\n  m_AnimatorLayers:\n"
 			"  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: 1100}\n    m_DefaultWeight: 0\n    m_BlendingMode: 0\n"
 			"  - serializedVersion: 5\n    m_Name: Lifting\n    m_StateMachine: {fileID: 1200}\n    m_DefaultWeight: 0.5\n    m_BlendingMode: 1\n    m_AvatarMask: {fileID: 31900000, guid: c3d4, type: 2}\n"
-			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_States:\n  - serializedVersion: 1\n    m_State: {fileID: 1101}\n    m_Position: {x: 0, y: 0, z: 0}\n  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
+			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_ChildStates:\n  - serializedVersion: 1\n    m_State: {fileID: 1101}\n    m_Position: {x: 0, y: 0, z: 0}\n  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
 			"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Spinning\n  m_Speed: 1\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: c3d2, type: 2}\n"
-			"--- !u!1107 &1200\nAnimatorStateMachine:\n  m_Name: Lifting\n  m_States:\n  - serializedVersion: 1\n    m_State: {fileID: 1201}\n    m_Position: {x: 0, y: 0, z: 0}\n  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_DefaultState: {fileID: 1201}\n"
+			"--- !u!1107 &1200\nAnimatorStateMachine:\n  m_Name: Lifting\n  m_ChildStates:\n  - serializedVersion: 1\n    m_State: {fileID: 1201}\n    m_Position: {x: 0, y: 0, z: 0}\n  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_DefaultState: {fileID: 1201}\n"
 			"--- !u!1102 &1201\nAnimatorState:\n  m_Name: Raised\n  m_Speed: 1\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: c3d3, type: 2}\n");
 	write_text("user://unity3d_anim_test/Door.unity",
 			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +

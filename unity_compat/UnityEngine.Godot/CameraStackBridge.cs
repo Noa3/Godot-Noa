@@ -15,6 +15,7 @@ namespace UnityEngine
             public bool pulled;
             public string signature = "";
             public bool failed;
+            public int dumpAt;
         }
 
         static readonly List<WeakReference<UniversalAdditionalCameraData>> tracked = new List<WeakReference<UniversalAdditionalCameraData>>();
@@ -89,7 +90,7 @@ namespace UnityEngine
                 foreach (var w in tracked)
                     if (w.TryGetTarget(out var td))
                     {
-                        try { var tn = NodeOf(td.gameObject?.GetComponent<Camera>()); UnityTrace.Log($"  data at {(tn != null ? tn.GetPath().ToString() : "(no engine camera)")}: {td.renderType}, list {td.cameraStack.Count}, inside tree {(tn != null && tn.IsInsideTree())}"); } catch (Exception) { }
+                        try { var tn = NodeOf(td.gameObject?.GetComponent<Camera>()); if (tn != null && tn.IsInsideTree()) DumpStack(tn); UnityTrace.Log($"  data at {(tn != null ? tn.GetPath().ToString() : "(no engine camera)")}: {td.renderType}, list {td.cameraStack.Count}, inside tree {(tn != null && tn.IsInsideTree())}"); } catch (Exception) { }
                     }
             }
             for (int i = tracked.Count - 1; i >= 0; i--)
@@ -105,6 +106,11 @@ namespace UnityEngine
                 catch (Exception) { continue; }
                 if (node == null || !Godot.GodotObject.IsInstanceValid(node) || !node.IsInsideTree()) continue;
                 if (d.renderType != CameraRenderType.Base) continue;
+                if (UnityTrace.CameraStack)
+                {
+                    var st0 = states.GetOrCreateValue(d);
+                    if (st0.dumpAt > 0 && Time.frameCount >= st0.dumpAt) { st0.dumpAt = 0; DumpStack(node); }
+                }
                 try { Sync(d, baseCam, node); }
                 catch (Exception e)
                 {
@@ -112,6 +118,37 @@ namespace UnityEngine
                     var st = states.GetOrCreateValue(d);
                     if (!st.failed) { st.failed = true; Godot.GD.PushError("CameraStack bridge: " + e.GetType().Name + ": " + e.Message); }
                 }
+            }
+        }
+
+        static int dumps;
+
+        // What the engine node holds and does: base camera, masks, per overlay state, canvas transform, camera mirror, canvases and the 2D items it draws.
+        static void DumpStack(Godot.Node baseNode)
+        {
+            var stack = FindStack(baseNode);
+            if (stack == null) { UnityTrace.Log($"camera stack probe of {baseNode.GetPath()}: no CameraStack node"); return; }
+            UnityTrace.Log($"camera stack probe of {baseNode.GetPath()}: {Godot.Json.Stringify(stack.Call("get_debug_info"), "  ")}");
+            if (dumps >= 4) return;
+            dumps++;
+            // Separates "not drawn into the overlay" from "drawn but not composited": the overlay's own picture, and every node around the overlay camera.
+            int count = stack.Call("get_overlay_count").AsInt32();
+            for (int i = 0; i < count; i++)
+            {
+                string png = $"user://camerastack_{System.IO.Path.GetFileName(baseNode.GetPath().ToString())}_overlay{i}_f{Time.frameCount}.png";
+                UnityTrace.Log($"camera stack overlay {i} picture: {Godot.Json.Stringify(stack.Call("get_overlay_image_stats", i, png), "  ")}");
+                var ov = stack.Call("get_overlay", i).As<Godot.Resource>();
+                var cam = ov == null ? null : stack.GetNodeOrNull(ov.Get("camera").AsNodePath());
+                var root = cam?.GetParent();
+                if (root != null)
+                    UnityTrace.Log($"camera stack overlay {i} subtree of {root.GetPath()}: {Godot.Json.Stringify(stack.Call("get_subtree_report", root, i, 150), "  ")}");
+                var layers = ov?.Get("canvas_layers").AsGodotArray();
+                if (layers != null)
+                    foreach (var lp in layers)
+                    {
+                        var cl = stack.GetNodeOrNull(lp.AsNodePath());
+                        if (cl != null) UnityTrace.Log($"camera stack overlay {i} canvas {cl.GetPath()}: {Godot.Json.Stringify(stack.Call("get_subtree_report", cl, i, 80), "  ")}");
+                    }
             }
         }
 
@@ -178,7 +215,6 @@ namespace UnityEngine
                 var ucd = c.gameObject.GetComponent<UniversalAdditionalCameraData>();
                 ov.Set("clear_depth", ucd == null || ucd.clearDepth);
                 ov.Set("render_shadows", ucd == null || ucd.renderShadows);
-                if (!(NodeOf(c) is Godot.Camera3D)) ov.Set("canvas_cull_mask", (long)(uint)c.cullingMask);
                 var layers = new Godot.Collections.Array();
                 CollectCanvasLayers(UnityRuntime.Tree.Root, CameraFileId(NodeOf(c)), stack, layers);
                 ov.Set("canvas_layers", layers);
@@ -187,7 +223,12 @@ namespace UnityEngine
             stack.Set("overlays", list);
             if (UnityTrace.CameraStack)
                 foreach (var c in wanted) { var cn = NodeOf(c); UnityTrace.Log($"camera stack of {node.GetPath()}: overlay {cn.GetPath()} ({cn.GetClass()}), cull mask {c.cullingMask}, canvases {(layers_count(stack, cn))}"); }
-            if (!(node is Godot.Camera3D)) stack.Set("base_canvas_cull_mask", (long)(uint)baseCam.cullingMask);
+            // Unity's culling masks decide what each camera draws, also of 2D sprites: a layer only an overlay camera has is drawn by that
+            // overlay and left out of the base view.
+            var masks = new long[wanted.Count];
+            for (int i = 0; i < wanted.Count; i++) masks[i] = (long)(uint)wanted[i].cullingMask;
+            stack.Call("apply_culling_masks", (long)(uint)baseCam.cullingMask, masks);
+            state.dumpAt = Time.frameCount + 120; // The overlays are built a frame later and settle after a few more: look then.
         }
 
         static int layers_count(Godot.Node stack, Godot.Node cameraNode)

@@ -44,6 +44,20 @@ godot_noa/server_docker_ports="7777/udp, 8080/tcp"
 PRESET
 
 "$EDITOR_BIN" --headless --path "$PROJECT" --import > "$OUT/import.log" 2>&1
+
+# 0. A preset saved before the Docker option existed (no godot_noa/server_docker lines) must not get new files.
+cp "$PROJECT/export_presets.cfg" "$OUT/presets_docker.cfg"
+# (customized filter: that is the mode in which the example files are written)
+grep -v '^godot_noa/server_docker' "$OUT/presets_docker.cfg" | sed 's/^export_filter=.*/export_filter="customized"/' > "$PROJECT/export_presets.cfg"
+mkdir -p "$OUT/old"
+"$EDITOR_BIN" --headless --path "$PROJECT" --export-release server "$OUT/old/game.x86_64" > "$OUT/old.log" 2>&1
+check "old preset: program and pack are exported" "[ -f '$OUT/old/game.x86_64' ] && [ -f '$OUT/old/game.pck' ]"
+check "old preset: no .dockerignore" "[ ! -e '$OUT/old/.dockerignore' ]"
+check "old preset: no compose file" "[ ! -e '$OUT/old/docker-compose.yml' ]"
+check "old preset: example Dockerfile is the old one" "grep -q 'debian:stable-slim' '$OUT/old/Dockerfile'"
+check "old preset: no image was built" "! grep -q 'was built with' '$OUT/old.log'"
+cp "$OUT/presets_docker.cfg" "$PROJECT/export_presets.cfg"
+
 mkdir -p "$OUT/export"
 "$EDITOR_BIN" --headless --path "$PROJECT" --export-release server "$OUT/export/game.x86_64" > "$OUT/export.log" 2>&1
 

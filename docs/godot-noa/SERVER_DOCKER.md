@@ -8,12 +8,12 @@ Export preset: platform **Linux**, "Export as dedicated server" (see `SERVER_EXP
 
 | Option | Meaning |
 | --- | --- |
-| **Server Docker** | `Off`, `Write Files` (default), or `Write Files and Build Image` (runs `docker build` after the export, `podman` if there is no Docker). |
+| **Server Docker** | `Off` (default), `Write Files`, or `Write Files and Build Image` (runs `docker build` after the export, `podman` if there is no Docker). Off keeps an export exactly as it was: presets saved before this option write no new files (the simple example Dockerfile of the example files stays). |
 | Server Docker Image | Name (and tag) of the image. Empty: named after the program. |
 | Server Docker Ports | Ports the server listens on, for example `7777/udp, 8080/tcp`. A number alone is UDP. First port becomes `SERVER_PORT`. |
 | Server Docker Base | Own base image. Empty: `busybox:stable-glibc` (C# games: `mcr.microsoft.com/dotnet/runtime-deps:10.0-noble`). |
 
-Next to the program the export writes `Dockerfile`, `.dockerignore`, `docker-compose.yml` and (if missing) `server.cfg`. Existing files are never overwritten, so changes to them stay.
+Set the option to `Write Files` (or `Write Files and Build Image`). Next to the program the export writes `Dockerfile`, `.dockerignore`, `docker-compose.yml` and (if missing) `server.cfg`. Existing files are never overwritten, so changes to them stay.
 
     docker compose up -d --build        # in the export folder
     docker compose logs -f

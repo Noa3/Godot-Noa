@@ -640,8 +640,8 @@ void DedicatedServerExportPlugin::_export_end() {
 void DedicatedServerExportPlugin::_get_export_options(const Ref<EditorExportPlatform> &p_platform, List<EditorExportPlatform::ExportOption> *r_options) const {
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, EXAMPLE_FILES_OPTION), true));
 	if (p_platform.is_valid() && p_platform->get_os_name() == "Linux") {
-		// Docker image for the server (Linux programs only). Default: write the files; building needs a click on "2".
-		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::INT, DOCKER_OPTION, PROPERTY_HINT_ENUM, "Off,Write Files,Write Files and Build Image"), 1));
+		// Docker image for the server (Linux programs only). Off by default: presets from before this option stay as they were.
+		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::INT, DOCKER_OPTION, PROPERTY_HINT_ENUM, "Off,Write Files,Write Files and Build Image"), 0));
 		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, DOCKER_IMAGE_OPTION), ""));
 		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, DOCKER_PORTS_OPTION), DedicatedServerDocker::DEFAULT_PORTS));
 		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, DOCKER_BASE_OPTION), ""));
@@ -720,6 +720,11 @@ void DedicatedServerExportPlugin::_write_example_files(const String &p_export_pa
 	}
 	write("start-server.sh", "#!/bin/sh\n# Starts the dedicated server of " + project + ". Options after -- are read by the game (see server.cfg).\ncd \"$(dirname \"$0\")\" || exit 1\nexec ./" + exe + " -- --server \"$@\"\n");
 	write(service_name + ".service", "# systemd unit. Copy the folder to /opt/" + service_name + ", then:\n#   sudo cp " + service_name + ".service /etc/systemd/system/ && sudo systemctl enable --now " + service_name + "\n# Stopping sends SIGTERM; the game gets time to save (see ServerRuntime.shutdown_requested).\n[Unit]\nDescription=" + project + " dedicated server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nUser=gameserver\nWorkingDirectory=/opt/" + service_name + "\nExecStart=/opt/" + service_name + "/" + exe + " -- --server --config=/opt/" + service_name + "/server.cfg\nRestart=on-failure\nKillSignal=SIGTERM\nTimeoutStopSec=45\nStandardInput=null\nNoNewPrivileges=true\nProtectSystem=strict\nReadWritePaths=/opt/" + service_name + "\n\n[Install]\nWantedBy=multi-user.target\n");
+	// Presets that do not use the Docker option keep the simple example Dockerfile from before. With the option the full set is written instead (see _write_docker_files).
+	Ref<EditorExportPreset> docker_preset = get_export_preset();
+	if (docker_preset.is_null() || int(docker_preset->get(DOCKER_OPTION)) == 0) {
+		write("Dockerfile", "# Build:  docker build -t " + service_name + " .\n# Run:    docker run -d -i --name " + service_name + " -p 7777:7777/udp " + service_name + "\n# (-i keeps the terminal commands of ServerRuntime working, docker stop sends SIGTERM)\nFROM debian:stable-slim\nRUN useradd --create-home gameserver\nWORKDIR /srv/game\nCOPY --chown=gameserver:gameserver . /srv/game\nRUN chmod +x /srv/game/" + exe + "\nUSER gameserver\nEXPOSE 7777/udp\nSTOPSIGNAL SIGTERM\nENTRYPOINT [\"/srv/game/" + exe + "\", \"--\", \"--server\"]\n");
+	}
 }
 
 void DedicatedServerExportPlugin::_write_docker_files(const String &p_export_path, bool p_build) const {

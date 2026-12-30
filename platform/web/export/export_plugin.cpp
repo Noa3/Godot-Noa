@@ -42,6 +42,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
 #include "editor/export/godot_noa_slim_manifest.h"
+#include "editor/export/godot_noa_slim_template.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/import/resource_importer_texture_settings.h"
 #include "editor/settings/editor_settings.h"
@@ -419,6 +420,8 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "godot_noa/compress_download"), false)); // Godot-Noa: gzip the wasm and pck files (smaller download, unpacked by the page's loader).
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_desktop"), true)); // S3TC
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_mobile"), false)); // ETC or ETC2, depending on renderer
+	// Godot-Noa: Auto uses a slim template (only the engine parts the project uses) when one is already built, Slim builds it with the export. Presets saved before keep Full (editor_export.cpp).
+	r_options->push_back(ExportOption(PropertyInfo(Variant::INT, GodotNoaSlimTemplate::WEB_OPTION_NAME, PROPERTY_HINT_ENUM, "Auto,Full,Slim"), int(GodotNoaSlimTemplate::WEB_SIZE_AUTO)));
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "html/export_icon"), true));
 	r_options->push_back(ExportOption(PropertyInfo(Variant::STRING, "html/custom_html_shell", PROPERTY_HINT_FILE, "*.html"), ""));
@@ -509,8 +512,15 @@ bool EditorExportPlatformWeb::has_valid_export_configuration(const Ref<EditorExp
 #endif
 
 	// Look for export templates (first official, and if defined custom templates).
+	const String config_err = err;
 	bool dvalid = exists_export_template(_get_template_name(extensions, thread_support, true, uses_csharp), &err);
 	bool rvalid = exists_export_template(_get_template_name(extensions, thread_support, false, uses_csharp), &err);
+	// Godot-Noa: with Template Size = Slim the template is built during the export, so no stock template is needed.
+	if (!uses_csharp && GodotNoaSlimTemplate::get_web_template_size(p_preset) == GodotNoaSlimTemplate::WEB_SIZE_SLIM) {
+		const String slim_req = GodotNoaSlimTemplate::check_requirements(true);
+		err = config_err + (slim_req.is_empty() ? String() : slim_req + "\n");
+		dvalid = rvalid = slim_req.is_empty();
+	}
 
 	if (p_preset->get("custom_template/debug") != "") {
 		dvalid = FileAccess::exists(p_preset->get("custom_template/debug"));
@@ -587,7 +597,21 @@ Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_p
 	if (template_path.is_empty()) {
 		bool extensions = (bool)p_preset->get("variant/extensions_support");
 		bool thread_support = (bool)p_preset->get("variant/thread_support");
-		template_path = find_export_template(_get_template_name(extensions, thread_support, p_debug, _project_uses_csharp()));
+		// Godot-Noa: Template Size. A slim template is only used when one for this project is already built (Auto), or built
+		// now because the preset says Slim. Otherwise, and for C#, the stock template.
+		String slim_error;
+		String slim_hint;
+		template_path = GodotNoaSlimTemplate::get_web_template(p_preset, p_debug, _project_uses_csharp(), slim_error, slim_hint);
+		if (!slim_error.is_empty()) {
+			add_message(EXPORT_MESSAGE_ERROR, TTR("Slim Template"), slim_error);
+			return ERR_UNCONFIGURED;
+		}
+		if (template_path.is_empty()) {
+			if (!slim_hint.is_empty()) {
+				add_message(EXPORT_MESSAGE_INFO, TTR("Slim Template"), slim_hint);
+			}
+			template_path = find_export_template(_get_template_name(extensions, thread_support, p_debug, _project_uses_csharp()));
+		}
 	}
 
 	if (!template_path.is_empty() && !FileAccess::exists(template_path)) {

@@ -107,6 +107,29 @@ Unknown until someone builds it: whether a minimal profile compiles for Android 
 Java class wrapper or the JavaScript bridge may reference classes that a profile disables). Run it and report
 errors; `check_slim_build.py` only covers the Linux editor/template build so far.
 
+## Template Size (Web presets)
+
+The Web preset has the option `Godot Noa > Template Size`: **Auto**, **Full** or **Slim**.
+
+- **Full** is the stock template, as before. Presets saved before the option existed are Full.
+- **Slim** builds a template for this project during the export, the same way as the desktop option "Slim Template"
+  (`GodotNoaSlimTemplate`, same cache folder `godot_noa_slim` in the editor cache, same engine source path setting or
+  `GODOT_NOA_SOURCE`). The build takes minutes (about 6 on 4 cores here, with a warm object cache) and shows a progress
+  box with a cancel button; it starts because you started the export, and the result is kept for the next export. It needs
+  the engine source, Python with SCons, and Emscripten: start the editor from a shell where `emsdk_env.sh` was sourced.
+  Without them the export stops and says what is missing.
+- **Auto** (default for new presets) uses a slim template if one for the current project and preset is already in the
+  cache, and otherwise the stock template with a one-line hint in the export log. It never builds and never downloads.
+  Without source or Emscripten it says so in the same way and exports with the stock template.
+
+C# projects always use the stock template (the scan cannot read C#). The editor builds with `lto=none`, no GDExtension
+unless the preset has Extensions Support, and threads as the preset says. It leaves out classes, modules and build options
+that the scan finds unused; the extra parts that `build_slim_template.py` drops by reading the project files (jpg, mbedtls,
+gltf, tinyexr, advanced GUI) are not dropped by the editor, so a template from the editor is a few percent bigger than one
+from the script (measured here: 18.0 MB against 16.1 MB of wasm for the same 2D project, 35.4 MB for the stock template).
+Every slim template, from the editor or from the script, has the manifest below, and the export checks it. A cached
+template without a manifest is not used.
+
 ## Slim web templates carry a manifest, and the export checks it
 
 A slim template is built for one project. If another project, or the same project after a change, uses an engine class

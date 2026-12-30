@@ -1,0 +1,268 @@
+extends Node
+# Renders small scenes and reads pixels back. Prints "RESULT PASS" or "RESULT FAIL" and quits.
+
+const SIZE := Vector2i(320, 180)
+const RED := Color(1, 0, 0)
+const BLUE := Color(0, 0, 1)
+const GREEN := Color(0, 1, 0)
+const GREY := Color(0.2, 0.2, 0.2)
+
+var failures := 0
+var host: SubViewport
+
+
+func check(name: String, ok: bool, detail := "") -> void:
+	print(("ok   " if ok else "FAIL ") + name + ("  " + detail if detail != "" else ""))
+	if not ok:
+		failures += 1
+
+
+func frames(n: int = 4) -> void:
+	for i in n:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+
+
+func px(x: int, y: int) -> Color:
+	return host.get_texture().get_image().get_pixel(x, y)
+
+
+func is_color(c: Color, want: Color, tol := 0.06) -> bool:
+	return absf(c.r - want.r) < tol and absf(c.g - want.g) < tol and absf(c.b - want.b) < tol
+
+
+func check_px(name: String, x: int, y: int, want: Color) -> void:
+	var c := px(x, y)
+	check(name, is_color(c, want), "got %s want %s" % [c, want])
+
+
+func new_host() -> SubViewport:
+	if host:
+		host.queue_free()
+		await get_tree().process_frame
+	host = SubViewport.new()
+	host.size = SIZE
+	host.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(host)
+	return host
+
+
+func square(parent: Node, color: Color, half: float, layer: int, pos := Vector2.ZERO) -> Polygon2D:
+	var p := Polygon2D.new()
+	p.polygon = PackedVector2Array([Vector2(-half, -half), Vector2(half, -half), Vector2(half, half), Vector2(-half, half)])
+	p.color = color
+	p.visibility_layer = layer
+	p.position = pos
+	parent.add_child(p)
+	return p
+
+
+func box(parent: Node, color: Color, size: Vector3, pos: Vector3, layer: int) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = color
+	mesh.material = mat
+	m.mesh = mesh
+	m.layers = layer
+	m.position = pos
+	parent.add_child(m)
+	return m
+
+
+func stack_internal_children(stack: Node) -> int:
+	return stack.get_child_count(true) - stack.get_child_count(false)
+
+
+func test_2d() -> void:
+	print("--- 2D ---")
+	RenderingServer.set_default_clear_color(GREY)
+	await new_host()
+	var world := Node2D.new()
+	world.visibility_layer = 0xFFFFF # A parent outside a mask hides its children: the parent is on every layer.
+	host.add_child(world)
+	var base := Camera2D.new()
+	world.add_child(base)
+	var over := Camera2D.new()
+	over.zoom = Vector2(2, 2)
+	over.enabled = true
+	world.add_child(over)
+	# Layer 1: red square 100 px at the origin. Layer 2: blue square 100 px at the origin, seen only by the overlay.
+	square(world, RED, 50, 1)
+	square(world, BLUE, 50, 2)
+	var stack := CameraStack.new()
+	base.add_child(stack)
+	await frames()
+	check_px("no overlay: base shows both layers (blue is later in the tree)", 160, 90, BLUE)
+	var internal_before := stack_internal_children(stack)
+	check("no overlay: no internal nodes", internal_before == 0, str(internal_before))
+
+	stack.base_canvas_cull_mask = 1
+	var ov := stack.add_overlay(stack.get_path_to(over))
+	ov.canvas_cull_mask = 2
+	await frames()
+	check("overlay is active", stack.is_overlay_active(0))
+	check("overlay camera did not take over the base view", base.is_current() and not over.is_current())
+	check_px("base mask 1 + overlay mask 2: centre is the overlay's blue", 160, 90, BLUE)
+	check_px("overlay draws blue at 2x zoom (200 px) beyond the red 100 px", 160 + 75, 90, BLUE)
+	check_px("outside both: clear colour shows through the transparent overlay", 10, 10, GREY)
+	check("base viewport's mask restored while stack is active is the base mask", host.canvas_cull_mask == 1)
+
+	over.global_position = Vector2(1000, 0)
+	await frames()
+	check_px("overlay camera away from its content: base red shows, overlay is transparent", 160, 90, RED)
+	over.global_position = Vector2.ZERO
+
+	ov.enabled = false
+	await frames()
+	check("disabled overlay has no viewport", not stack.is_overlay_active(0))
+	check("disabled overlay leaves no internal nodes", stack_internal_children(stack) == 0, str(stack_internal_children(stack)))
+	check_px("disabled overlay: base only (red)", 160, 90, RED)
+	ov.enabled = true
+	await frames()
+	check("enabled again", stack.is_overlay_active(0))
+	check_px("enabled again: blue", 160, 90, BLUE)
+
+	# A canvas layer handed to the overlay is drawn in the overlay viewport.
+	var cl := CanvasLayer.new()
+	var rect := ColorRect.new()
+	rect.color = GREEN
+	rect.visibility_layer = 3
+	rect.position = Vector2(0, 0)
+	rect.size = Vector2(40, 40)
+	cl.add_child(rect)
+	host.add_child(cl)
+	await frames()
+	check_px("canvas layer in the base view: green top-left", 10, 10, GREEN)
+	ov.canvas_layers = [stack.get_path_to(cl)]
+	await frames()
+	check("canvas layer uses the overlay viewport", cl.custom_viewport == stack.get_overlay_viewport(0))
+	check_px("canvas layer shown through the overlay: green top-left", 10, 10, GREEN)
+	ov.canvas_layers = []
+	await frames()
+	check("canvas layer back in the base view", cl.custom_viewport == null)
+	check_px("canvas layer back: green", 10, 10, GREEN)
+	cl.queue_free()
+
+	# Material on the composite: a shader that reads the screen below the overlay.
+	var sh := Shader.new()
+	sh.code = "shader_type canvas_item;\nuniform sampler2D screen : hint_screen_texture, filter_nearest;\nvoid fragment() { vec4 s = texture(screen, SCREEN_UV); COLOR = vec4(1.0 - s.rgb, 1.0); }"
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	ov.material = mat
+	await frames()
+	check_px("material reading the screen: inverts the pixel below the overlay (grey)", 10, 10, Color(0.8, 0.8, 0.8))
+	ov.material = null
+	await frames()
+
+	# Live list changes.
+	var o2 := stack.add_overlay(stack.get_path_to(over))
+	check("two overlays", stack.get_overlay_count() == 2)
+	await frames()
+	check("both active", stack.is_overlay_active(0) and stack.is_overlay_active(1))
+	stack.remove_overlay(1)
+	await frames()
+	check("one overlay left", stack.get_overlay_count() == 1 and stack.is_overlay_active(0))
+	stack.clear_overlays()
+	await frames()
+	check("cleared: no internal nodes", stack_internal_children(stack) == 0, str(stack_internal_children(stack)))
+	check("cleared: the base mask stays (layers that only an overlay draws stay hidden)", host.canvas_cull_mask == 1, str(host.canvas_cull_mask))
+	stack.base_canvas_cull_mask = 0xFFFFFFFF
+	await frames()
+	check("mask back to all: base cull mask restored", host.canvas_cull_mask == 0xFFFFFFFF, str(host.canvas_cull_mask))
+	check_px("cleared: base shows both layers again", 160, 90, BLUE)
+
+	# What a parent outside the mask does to its children (Godot hides them, Unity does not).
+	var parent := Node2D.new()
+	parent.visibility_layer = 1
+	world.add_child(parent)
+	square(parent, GREEN, 20, 2, Vector2(-100, 0))
+	stack.base_canvas_cull_mask = 1
+	var ov3 := stack.add_overlay(stack.get_path_to(over))
+	ov3.canvas_cull_mask = 2
+	over.zoom = Vector2(1, 1)
+	await frames()
+	var c := px(160 - 100, 90)
+	print("info: child on layer 2 under a parent on layer 1, overlay mask 2: pixel ", c)
+	check("a parent outside the mask hides its children (documented Godot behaviour)", not is_color(c, GREEN), str(c))
+	stack.queue_free()
+	world.queue_free()
+
+
+func test_3d() -> void:
+	print("--- 3D ---")
+	await new_host()
+	host.own_world_3d = true
+	var world := Node3D.new()
+	host.add_child(world)
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = GREY
+	we.environment = env
+	world.add_child(we)
+	var base := Camera3D.new()
+	base.position = Vector3(0, 0, 6)
+	base.cull_mask = 1
+	world.add_child(base)
+	var over := Camera3D.new()
+	over.position = Vector3(0, 0, 6)
+	over.cull_mask = 2
+	over.current = false
+	world.add_child(over)
+	# Red box in front on layer 1; blue box BEHIND it on layer 2. The overlay always draws on top.
+	box(world, RED, Vector3(2, 2, 2), Vector3(0, 0, 0), 1)
+	box(world, BLUE, Vector3(2, 2, 2), Vector3(0, 0, -3), 2)
+	var stack := CameraStack.new()
+	base.add_child(stack)
+	await frames(5)
+	check("overlay camera is not current in the base view", base.current and not over.current)
+	check_px("no overlay: base shows the red box only", 160, 90, RED)
+	check_px("no overlay: background", 10, 10, GREY)
+	check("no overlay: no internal nodes", stack_internal_children(stack) == 0)
+
+	var ov := stack.add_overlay(stack.get_path_to(over))
+	ov.render_shadows = false
+	await frames(5)
+	check("overlay active", stack.is_overlay_active(0))
+	check_px("overlay on top although the blue box is behind the red one (depth cleared)", 160, 90, BLUE)
+	check_px("transparent overlay background: base background shows", 10, 10, GREY)
+
+	over.visible = false
+	await frames(5)
+	check("hidden overlay camera: no viewport", not stack.is_overlay_active(0))
+	check("hidden overlay camera: no internal nodes", stack_internal_children(stack) == 0, str(stack_internal_children(stack)))
+	check_px("hidden: red again", 160, 90, RED)
+	over.visible = true
+	await frames(5)
+	check_px("visible again: blue", 160, 90, BLUE)
+
+	over.cull_mask = 1
+	await frames(5)
+	check_px("overlay cull mask follows the camera (now layer 1: red box on top)", 160, 90, RED)
+	over.cull_mask = 2
+
+	check_px("default field of view: blue box is small", 160 + 25, 90, GREY)
+	over.fov = 30.0
+	await frames(5)
+	check_px("overlay own field of view: narrower view makes the blue box bigger", 160 + 25, 90, BLUE)
+
+	stack.clear_overlays()
+	await frames(5)
+	check("cleared: no internal nodes", stack_internal_children(stack) == 0, str(stack_internal_children(stack)))
+	check_px("cleared: red", 160, 90, RED)
+	stack.queue_free()
+	world.queue_free()
+
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	var all := args.is_empty()
+	if all or "2d" in args:
+		await test_2d()
+	if all or "3d" in args:
+		await test_3d()
+	print("RESULT ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
+	get_tree().quit(1 if failures else 0)

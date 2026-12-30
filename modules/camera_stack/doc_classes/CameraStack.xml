@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CameraStack" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Draws overlay cameras on top of the view of the viewport this node is in, like Unity's camera stacking.
+	</brief_description>
+	<description>
+		Put a CameraStack under the base camera (the [Camera2D] or [Camera3D] that renders the main view) and add [CameraOverlay] entries. The overlays are drawn in list order over the base view. Each overlay has its own camera, culling mask and, in 3D, its own environment and field of view, so it can draw a cockpit, a weapon or a portrait that the base camera does not show.
+		Each active overlay is an internal [SubViewport] with a transparent background that shares the 2D and 3D world of the base view, shown on an internal [CanvasLayer]. A stack without active overlays creates no node and does no work. Overlays work in 2D and 3D, with all renderers and in web exports. A 2D and a 3D view can be mixed.
+		The overlay is a separate render target: its depth is always cleared, effects of the base view do not reach it, and it costs memory (one render target per overlay) and render time (sky, tone mapping and shadows run again for a 3D overlay). A 2D overlay is cheap. Use it for few, small jobs.
+		The stack does nothing in the editor.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_overlay">
+			<return type="CameraOverlay" />
+			<param index="0" name="camera" type="NodePath" />
+			<param index="1" name="index" type="int" default="-1" />
+			<description>
+				Adds an overlay for the camera at [param camera] (relative to this node) and returns it. [param index] -1 appends it on top.
+			</description>
+		</method>
+		<method name="clear_overlays">
+			<return type="void" />
+			<description>
+				Removes all overlays.
+			</description>
+		</method>
+		<method name="find_overlay" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="camera" type="NodePath" />
+			<description>
+				Returns the index of the first overlay that uses the camera at [param camera], or -1.
+			</description>
+		</method>
+		<method name="get_overlay" qualifiers="const">
+			<return type="CameraOverlay" />
+			<param index="0" name="index" type="int" />
+			<description>
+			</description>
+		</method>
+		<method name="get_overlay_camera" qualifiers="const">
+			<return type="Node" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the camera inside the overlay's viewport that mirrors the overlay camera, or [code]null[/code] when the overlay is not active.
+			</description>
+		</method>
+		<method name="get_overlay_count" qualifiers="const">
+			<return type="int" />
+			<description>
+			</description>
+		</method>
+		<method name="get_overlay_viewport" qualifiers="const">
+			<return type="SubViewport" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the viewport the overlay is drawn in, or [code]null[/code] while it is not active (disabled, camera missing or hidden). Use it to read the overlay's picture or to cast rays with the overlay camera.
+			</description>
+		</method>
+		<method name="is_overlay_active" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="index" type="int" />
+			<description>
+			</description>
+		</method>
+		<method name="remove_overlay">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="auto_layer" type="bool" setter="set_auto_layer" getter="is_auto_layer" default="true">
+			If [code]true[/code], the overlays are drawn on canvas layer 1 for a 2D base camera and layer -1 for a 3D one (above the 3D view, below the root canvas). Canvas layers above that (for example a Screen Space - Overlay canvas) stay on top of the overlays.
+		</member>
+		<member name="base_camera" type="NodePath" setter="set_base_camera" getter="get_base_camera" default="NodePath(&quot;&quot;)">
+			The base camera, if it is not the parent of this node.
+		</member>
+		<member name="base_canvas_cull_mask" type="int" setter="set_base_canvas_cull_mask" getter="get_base_canvas_cull_mask" default="4294967295">
+			The canvas cull mask of the base view while overlays are active, for 2D. Remove the layers that only an overlay draws. A [Camera3D] base uses its own [member Camera3D.cull_mask]. [code]0xFFFFFFFF[/code] leaves the viewport's mask alone.
+		</member>
+		<member name="layer" type="int" setter="set_layer" getter="get_layer" default="1">
+			The canvas layer of the overlays when [member auto_layer] is off.
+		</member>
+		<member name="overlays" type="Array" setter="set_overlays" getter="get_overlays" default="[]">
+			The overlays in drawing order; the last one is on top.
+		</member>
+	</members>
+</class>

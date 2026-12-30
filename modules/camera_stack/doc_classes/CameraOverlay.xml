@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CameraOverlay" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		One overlay of a [CameraStack]: a camera whose view is drawn on top of the base view.
+	</brief_description>
+	<description>
+		The camera is a [Camera2D] or [Camera3D] elsewhere in the scene. It stays where it is and is not current in the base view; the stack renders what it sees in its own transparent viewport and draws the result over the base view. The viewport shares the world of the base view (same objects, lights and environment).
+		Effects of the base view (glow, screen space effects, adjustments, the background) do not apply to the overlay. An overlay camera's own [member Camera3D.environment], [member Camera3D.attributes] and [member Camera3D.compositor] apply to the overlay only. To process everything drawn so far, give the overlay a [member material] whose shader reads [code]hint_screen_texture[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="camera" type="NodePath" setter="set_camera" getter="get_camera" default="NodePath(&quot;&quot;)">
+			Path to the overlay camera, relative to the [CameraStack]. A [Camera3D] overlay uses its own [member Camera3D.cull_mask]; a [Camera2D] overlay uses [member canvas_cull_mask].
+		</member>
+		<member name="canvas_cull_mask" type="int" setter="set_canvas_cull_mask" getter="get_canvas_cull_mask" default="4294967295">
+			Which [member CanvasItem.visibility_layer] layers a 2D overlay draws. Only used when the camera is a [Camera2D]. Note that a [CanvasItem] outside the mask also hides its children, as everywhere in Godot.
+		</member>
+		<member name="canvas_layers" type="Array" setter="set_canvas_layers" getter="get_canvas_layers" default="[]">
+			[CanvasLayer] nodes (paths relative to the [CameraStack]) that are drawn in this overlay instead of in the base view, for example a canvas that belongs to this camera. They go back to the base view when the overlay is removed or inactive.
+		</member>
+		<member name="clear_depth" type="bool" setter="set_clear_depth" getter="is_clear_depth" default="true">
+			Unity's Clear Depth. Only [code]true[/code] is supported: the overlay is always drawn on top of the view below it. Setting it to [code]false[/code] prints a warning once and has no effect.
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code] the overlay has no viewport and costs nothing.
+		</member>
+		<member name="material" type="Material" setter="set_material" getter="get_material">
+			Material of the quad that draws the overlay over the base view. A [ShaderMaterial] whose shader reads [code]hint_screen_texture[/code] sees everything drawn below the overlay, so an effect can apply to the whole stack so far.
+		</member>
+		<member name="render_shadows" type="bool" setter="set_render_shadows" getter="is_rendering_shadows" default="true">
+			If [code]false[/code] the 3D overlay gets no positional shadow atlas (less memory, no omni and spot light shadows on overlay objects).
+		</member>
+	</members>
+</class>

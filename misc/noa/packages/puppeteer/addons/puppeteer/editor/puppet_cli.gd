@@ -28,10 +28,12 @@ const HELP := """Puppeteer command line (godot --headless --path <project> -s re
                                            call hero.puppet add_chain '["hair", [{"param":"angle_x","kind":"x"}], [], {"segments":4,"length":200,"bend":"hair_curve"}]'
   check <figure.puppet> [--json file] [--quick] [--no-motions]
                                            the deformation check (flipped, stretched, crushed, jittering triangles per layer and pose)
-  render <figure.puppet> <out.png> [--pose a=1,b=-0.5]... [--motion id@seconds]... [--size 512] [--physics] [--focus face|x,y,w,h]
+  render <figure.puppet> <out.png> [--pose a=1,b=-0.5]... [--motion id@seconds]... [--size 512] [--physics] [--focus face|x,y,w,h] [--same-frame]
                                            draws the figure into a picture; every --pose or --motion adds one tile next to the others;
                                            --physics plays the motion frame by frame so hair, skirts and springs swing;
-                                           --focus face (or a rectangle in figure units) draws a close-up, for judging eyes, mouth and nose
+                                           --focus face (or a rectangle in figure units) draws a close-up, for judging eyes, mouth and nose;
+                                           --same-frame uses one picture frame for all tiles (the box of all the poses together), so a
+                                           wing that opens looks like a wing that opens, not like a head that moves (only for --pose tiles)
   vowels <sound.wav> [out.json] [--fps 50] [--profile japanese|european]
                                            finds the vowels (a i u e o) in a voice and writes a vowel file for the speaker
                                            (default: beside the sound, name.vowels.json); approximate, about 10 ms of work per frame;
@@ -382,7 +384,7 @@ func _call(args: PackedStringArray) -> int:
 				return _fail("%s is a %s and takes %s, not \"%s\".%s" % [converted[0], node["type"], ", ".join(PackedStringArray(allowed)), converted[1], hint])
 	var before := doc.document.hash()
 	var result: Variant = doc.callv(method, converted)
-	if (result is bool and not result) or (result is String and result == "" and method.begins_with("add_") and info.get("return", {}).get("type", 0) == TYPE_STRING):
+	if (result is bool and not result) or (result is Array and result.is_empty() and method.begins_with("add_")) or (result is String and result == "" and method.begins_with("add_") and info.get("return", {}).get("type", 0) == TYPE_STRING):
 		return _fail("%s was refused: nothing was changed. Check the ids (run `info`) and the values." % method)
 	if result is Dictionary and result.has("ok") and not result["ok"]:
 		return _fail(String(result.get("error", "%s failed" % method)))
@@ -390,7 +392,12 @@ func _call(args: PackedStringArray) -> int:
 	if err != OK:
 		return _fail("cannot save %s (error %d)" % [args[0], err])
 	var changed := doc.document.hash() != before
-	print("OK: %s%s%s" % [method, "" if not (result is String and result != "") else " -> " + str(result), "" if changed else " (the figure did not change)"])
+	var made := ""
+	if result is String and result != "":
+		made = " -> " + str(result)
+	elif result is Array and not result.is_empty():
+		made = " -> " + ", ".join(PackedStringArray(result))
+	print("OK: %s%s%s" % [method, made, "" if changed else " (the figure did not change)"])
 	return 0
 
 
@@ -443,6 +450,8 @@ func _render(args: PackedStringArray) -> int:
 	for i in args.size():
 		if args[i] == "--motion" and i + 1 < args.size():
 			motions.append(args[i + 1])
+	if args.has("--same-frame") and not focus.has_area() and not poses.is_empty() and motions.is_empty():
+		focus = await _union_frame(doc, tile, poses)
 	var tiles := maxi(poses.size(), motions.size())
 	while poses.size() < tiles:
 		poses.append(poses[poses.size() - 1] if not poses.is_empty() else {})
@@ -501,6 +510,27 @@ func _render(args: PackedStringArray) -> int:
 		names.append("tile %d: %s" % [t + 1, _describe_pose(poses[t], motions[t] if t < motions.size() else "")])
 	print("OK: wrote %s (%dx%d). %s" % [pos[1], sheet.get_width(), sheet.get_height(), "; ".join(names)])
 	return 0
+
+
+## The box that holds the figure in every one of [param poses] (figure units), for `render --same-frame`.
+func _union_frame(doc: PuppeteerDocument, tile: int, poses: Array) -> Rect2:
+	var box := Rect2()
+	var first := true
+	for pose: Dictionary in poses:
+		var view := PuppeteerFramePicture.new(doc, Vector2i(tile, tile))
+		root.add_child(view)
+		for i in 2:
+			await process_frame
+		var rt := view.figure.get_backend() as PuppeteerRuntime
+		if rt != null:
+			view.set_pose(pose)
+			rt.advance(0.0)
+			var r := view.figure.get_figure_rect()
+			if r.has_area():
+				box = r if first else box.merge(r)
+				first = false
+		view.queue_free()
+	return box
 
 
 ## The rectangle of a close-up: "face" = the layers of the face (face, eyes, brows, nose, mouth), or "x,y,w,h" in figure units.

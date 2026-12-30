@@ -97,7 +97,7 @@ description and auto-rig values are the starting points for own presets later; c
 
 `editor/deformer_tools.gd` (`PuppeteerDeformers`) puts layers under a new lattice (`warp`), `curve` or group (`part`) and takes them out
 again; the new node takes the layers' place, so nothing changes until key shapes move it. `PuppeteerDocument.add_lattice()`,
-`add_curve()`, `add_group()`, `remove_deformer()` make each one undoable step; the Studio's **Rig** menu calls them for the selected
+`add_curve()`, `add_group()`, `remove_deformer()` make each one undoable step; `add_fan()` (0.25.0, `PuppeteerDeformers.add_fan`) fans layers out about a pivot on a slider (a wing: one group per feather, each turning a bit more than the one before; the pivot in figure units or in pixels of the source picture), also `puppet_cli call <figure> add_fan ...`, and `puppet_cli render --same-frame` draws all pose tiles in one frame so a wing that opens does not look like a head that moves; the Studio's **Rig** menu calls them for the selected
 layer and then selects the new node so its points can be dragged (Key shapes tab). The `curve` node type is a warp for the runtime
 (`PuppeteerRuntime.curve_points()`: Catmull-Rom centre line, points keep their place along the line and their distance to it).
 

@@ -258,8 +258,7 @@ namespace UnityEngine
             foreach (var l in Layers)
             {
                 var d = l.AsGodotDictionary();
-                // Override layers stay just below 1: at 1 the mixer gives the layers below weight 0 and drops what the layer does not animate.
-                if ((int)(long)d["index"] == layerIndex) Tree.Set((string)d["parameter"], (bool)d["additive"] ? Mathf.Clamp01(weight) : Mathf.Min(Mathf.Clamp01(weight), 0.999f));
+                if ((int)(long)d["index"] == layerIndex) Tree.Set((string)d["parameter"], Mathf.Clamp01(weight));
             }
         }
     }

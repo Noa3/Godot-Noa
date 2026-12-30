@@ -463,16 +463,41 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 		}
 	}
 
-	// Events become method calls on the Animator's node (the scripts are not converted, so they find no method).
+	// Events become calls of UnityAnimationEvents.fire() on a child of the Animator's object; the compat layer, which knows the scripts, passes
+	// them on to the methods of that name (Unity: all scripts of the object, with the int, float or string parameter of the event).
 	Array events = d.get("m_Events", Array());
 	if (!events.is_empty()) {
+		NodePath event_target(".");
+		if (p_go && ClassDB::class_exists("UnityAnimationEvents")) {
+			Node *relay = const_cast<Node *>(p_go)->get_node_or_null(NodePath("UnityAnimationEvents"));
+			if (!relay) {
+				relay = Object::cast_to<Node>(ClassDB::instantiate("UnityAnimationEvents"));
+				if (relay) {
+					relay->set_name("UnityAnimationEvents");
+					const_cast<Node *>(p_go)->add_child(relay, true);
+				}
+			}
+			if (relay) {
+				event_target = NodePath("UnityAnimationEvents");
+			}
+		}
+		const bool relayed = event_target != NodePath(".");
 		const int track = b.anim->add_track(Animation::TYPE_METHOD);
-		b.anim->track_set_path(track, NodePath("."));
+		b.anim->track_set_path(track, event_target);
 		for (int i = 0; i < events.size(); i++) {
 			Dictionary ev = events[i];
 			Dictionary call;
-			call["method"] = StringName(String(ev.get("functionName", "")));
-			call["args"] = Array();
+			Array args;
+			if (relayed) {
+				call["method"] = StringName("fire");
+				args.push_back(String(ev.get("functionName", "")));
+				args.push_back((int)UnityYAML::to_int(ev.get("intParameter", 0)));
+				args.push_back((double)UnityYAML::to_float(ev.get("floatParameter", 0.0)));
+				args.push_back(String(ev.get("data", "")));
+			} else {
+				call["method"] = StringName(String(ev.get("functionName", "")));
+			}
+			call["args"] = args;
 			const real_t t = UnityYAML::to_float(ev.get("time", 0.0));
 			b.max_time = MAX(b.max_time, t);
 			b.anim->track_insert_key(track, t, call);
@@ -1223,9 +1248,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 			info["weight"] = UnityYAML::to_float(layer.get("m_DefaultWeight", 0.0));
 			layer_info.push_back(info);
 			info["parameter"] = String("parameters/") + mix_name + (additive ? "/add_amount" : "/blend_amount");
-			// Weight 1 of an override layer would give the layers below the weight 0, and Godot's mixer then drops what they animate
-			// outside the layer's filter. Just below 1 keeps those values (the mixer normalises by the total weight).
-			mix_weights[String("parameters/") + mix_name + (additive ? "/add_amount" : "/blend_amount")] = additive ? real_t(UnityYAML::to_float(layer.get("m_DefaultWeight", 0.0))) : MIN(real_t(UnityYAML::to_float(layer.get("m_DefaultWeight", 0.0))), real_t(0.999));
+			mix_weights[String("parameters/") + mix_name + (additive ? "/add_amount" : "/blend_amount")] = UnityYAML::to_float(layer.get("m_DefaultWeight", 0.0));
 			if (UnityYAML::to_int(layer.get("m_IKPass", 0)) != 0) {
 				UnityImportReport::count("animation:animator layer with IK pass");
 			}
@@ -1247,6 +1270,25 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 	p_go->add_child(player, true);
 	player->set_root_node(NodePath(".."));
 	player->add_animation_library(StringName(), b.library);
+	if (ClassDB::class_exists("UnityAnimationEvents") && !p_go->has_node(NodePath("UnityAnimationEvents"))) {
+		// A clip shared with another animator carries event tracks that point at this child: every animator that uses such a clip needs it.
+		bool needed = false;
+		LocalVector<StringName> clip_names;
+		b.library->get_animation_list(&clip_names);
+		for (const StringName &cn : clip_names) {
+			Ref<Animation> a = b.library->get_animation(cn);
+			for (int ti = 0; ti < a->get_track_count() && !needed; ti++) {
+				needed = a->track_get_type(ti) == Animation::TYPE_METHOD && a->track_get_path(ti) == NodePath("UnityAnimationEvents");
+			}
+		}
+		if (needed) {
+			Node *relay = Object::cast_to<Node>(ClassDB::instantiate("UnityAnimationEvents"));
+			if (relay) {
+				relay->set_name("UnityAnimationEvents");
+				const_cast<Node *>(static_cast<const Node *>(p_go))->add_child(relay, true);
+			}
+		}
+	}
 
 	AnimationTree *tree = memnew(AnimationTree);
 	tree->set_name("AnimationTree");

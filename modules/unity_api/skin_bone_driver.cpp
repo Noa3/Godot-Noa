@@ -211,6 +211,13 @@ void SkinBoneDriver::_update() {
 
 void SkinBoneDriver::_notification(int p_what) {
 	switch (p_what) {
+		case NOTIFICATION_READY: {
+			// The state of the bone objects now is the state of the file (no clip has run yet): it stands for the bind pose. Capturing
+			// at the first frame instead would take the first animated pose for it.
+			if (!prepared) {
+				_prepare();
+			}
+		} break;
 		case NOTIFICATION_ENTER_TREE: {
 			// After the animation update and the late scripts of the frame, before the skeleton is drawn.
 			set_process_priority(20000);

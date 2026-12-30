@@ -128,7 +128,12 @@ TEST_CASE("[SceneTree][Unity2D][Animation] Animator with clips, sprite swaps and
 	const int vis_track = idle->find_track(NodePath("Arm:visible"), Animation::TYPE_VALUE);
 	REQUIRE(vis_track >= 0);
 	CHECK(idle->track_get_interpolation_type(vis_track) == Animation::INTERPOLATION_NEAREST);
-	CHECK(idle->find_track(NodePath("."), Animation::TYPE_METHOD) >= 0);
+	// Events go to the relay child, which passes them to the scripts of the object (name and the three parameters).
+	const int event_track = idle->find_track(NodePath("UnityAnimationEvents"), Animation::TYPE_METHOD);
+	REQUIRE(event_track >= 0);
+	CHECK(hero->has_node(NodePath("UnityAnimationEvents")));
+	CHECK(StringName(Dictionary(idle->track_get_key_value(event_track, 0))["method"]) == StringName("fire"));
+	CHECK(Array(Dictionary(idle->track_get_key_value(event_track, 0))["args"]).size() == 4);
 
 	Ref<Animation> run = player->get_animation("Run");
 	REQUIRE(run.is_valid());
@@ -631,6 +636,68 @@ TEST_CASE("[SceneTree][Unity2D][Animation] Frame numbers of a script field cycle
 	// The Bust layer rests in a state without a clip: that must not stop the layers below it.
 	CHECK(frames.has(3));
 	CHECK(frames.has(4));
+	memdelete(root);
+	Unity2DConverter::test_guid_paths.clear();
+	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D][Animation] A layer that animates a value no lower layer writes does not accumulate it over time") {
+	prepare_sprite_sheet();
+	Unity2DConverter::test_guid_paths["acn1"] = "user://unity2d_test/Accum.controller";
+	Unity2DConverter::test_guid_paths["acb1"] = "user://unity2d_test/AccumBase.anim";
+	Unity2DConverter::test_guid_paths["aco1"] = "user://unity2d_test/AccumOver.anim";
+	Unity2DConverter::test_guid_paths["aca1"] = "user://unity2d_test/AccumAdd.anim";
+	auto clip = [](const String &p_name, const String &p_path, const String &p_attr, double p_value) {
+		return "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: " + p_name + "\n  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: " + String::num(p_value) +
+				"}\n    attribute: " + p_attr + "\n    path: " + p_path + "\n    classID: 114\n  m_AnimationClipSettings:\n    m_StopTime: 0.5\n    m_LoopTime: 1\n";
+	};
+	write_text("user://unity2d_test/AccumBase.anim", clip("AccumBase", "Body", "currentFrame", 1));
+	write_text("user://unity2d_test/AccumOver.anim", clip("AccumOver", "Body", "currentSize", 3));
+	write_text("user://unity2d_test/AccumAdd.anim", clip("AccumAdd", "Bust", "currentSize", 2) + "  m_PositionCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: {x: 0, y: 0.5, z: 0}}\n    path: Bust\n");
+	String c = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Accum\n  m_AnimatorParameters: []\n  m_AnimatorLayers:\n"
+			   "  - serializedVersion: 5\n    m_Name: Base\n    m_StateMachine: {fileID: 1100}\n    m_DefaultWeight: 0\n"
+			   "  - serializedVersion: 5\n    m_Name: Over\n    m_StateMachine: {fileID: 1200}\n    m_DefaultWeight: 1\n    m_BlendingMode: 0\n    m_Mask: {fileID: 0}\n"
+			   "  - serializedVersion: 5\n    m_Name: Add\n    m_StateMachine: {fileID: 1300}\n    m_DefaultWeight: 1\n    m_BlendingMode: 1\n    m_Mask: {fileID: 0}\n";
+	const char *guids[3] = { "acb1", "aco1", "aca1" };
+	for (int i = 0; i < 3; i++) {
+		const int m = 1100 + i * 100;
+		c += vformat("--- !u!1107 &%d\nAnimatorStateMachine:\n  m_Name: L\n  m_ChildStates:\n  - m_State: {fileID: %d}\n    m_Position: {x: 0, y: 0, z: 0}\n  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: %d}\n"
+					 "--- !u!1102 &%d\nAnimatorState:\n  m_Name: S%d\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: %s, type: 2}\n",
+				m, m + 1, m + 1, m + 1, i, guids[i]);
+	}
+	write_text("user://unity2d_test/Accum.controller", c);
+	write_text("user://unity2d_test/Accum.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Hero", "  - component: {fileID: 11}\n  - component: {fileID: 13}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 21}\n  - {fileID: 31}") +
+					"--- !u!95 &13\nAnimator:\n  m_GameObject: {fileID: 10}\n  m_Controller: {fileID: 9100000, guid: acn1, type: 2}\n" +
+					go_doc(20, "Body", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					transform_doc(21, 20, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 11, "[]") +
+					"--- !u!212 &22\nSpriteRenderer:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n" +
+					go_doc(30, "Bust", "  - component: {fileID: 31}\n  - component: {fileID: 32}\n") +
+					transform_doc(31, 30, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 11, "[]") +
+					"--- !u!212 &32\nSpriteRenderer:\n  m_GameObject: {fileID: 30}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Accum.unity", warnings);
+	REQUIRE(root != nullptr);
+	AnimationTree *tree = Object::cast_to<AnimationTree>(root->find_child("AnimationTree", true, false));
+	Node *hero = root->find_child("Hero", true, false);
+	REQUIRE(tree != nullptr);
+	Node *body = hero->get_node(NodePath("Body"));
+	Node *bust = hero->get_node(NodePath("Bust"));
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	for (int i = 0; i < 10; i++) {
+		tree->advance(0.016);
+	}
+	const Vector2 early = Object::cast_to<Node2D>(bust)->get_position();
+	for (int i = 0; i < 1000; i++) {
+		tree->advance(0.016);
+	}
+	CHECK(Object::cast_to<Node2D>(bust)->get_position().is_equal_approx(early)); // An additive clip does not pile up.
+	MESSAGE(vformat("after 1000 frames: Body currentFrame %s currentSize %s, Bust currentSize %s", String(Variant(body->get_meta("unity_field_currentFrame", -1.0))), String(Variant(body->get_meta("unity_field_currentSize", -1.0))), String(Variant(bust->get_meta("unity_field_currentSize", -1.0)))));
+	CHECK(double(body->get_meta("unity_field_currentFrame", -1.0)) == doctest::Approx(1.0).epsilon(0.01));
+	CHECK(double(body->get_meta("unity_field_currentSize", -1.0)) == doctest::Approx(3.0).epsilon(0.01));
+	CHECK(double(bust->get_meta("unity_field_currentSize", -1.0)) == doctest::Approx(2.0).epsilon(0.01));
 	memdelete(root);
 	Unity2DConverter::test_guid_paths.clear();
 	Unity2DConverter::test_textures.clear();

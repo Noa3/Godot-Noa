@@ -114,6 +114,14 @@ public class AnimatedFieldUser : MonoBehaviour
     void LateUpdate() { Log.last = $"animated {currentDirection} {currentFrame} {tint.g:0.#} {tint.a:0.#} {(applied > 0 ? "applied" : "never")}"; }
 }
 
+// Receives animation events: a method without parameter and one with an int that has a default.
+public class EventUser : MonoBehaviour
+{
+    int footsteps, oneShots, lastNumber = -1;
+    void PlayFootstep() { footsteps++; Log.last = $"events {footsteps} {oneShots} {lastNumber}"; }
+    void CallEventOneShot(int number = 0) { oneShots++; lastNumber = number; Log.last = $"events {footsteps} {oneShots} {lastNumber}"; }
+}
+
 public class LightFlicker : MonoBehaviour
 {
     void Start()

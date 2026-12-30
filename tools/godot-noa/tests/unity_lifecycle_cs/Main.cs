@@ -6,7 +6,7 @@ public partial class Main : Node3D
 {
     int frame;
     int scenario;
-    string[] names = { "reparent", "cycle", "destroy-self", "destroy-sibling", "exception", "persist", "clone", "onenable-reparent", "destroy-parent", "stub-like", "light2d", "audio-destroyed", "canvas-space", "animated-fields" };
+    string[] names = { "reparent", "cycle", "destroy-self", "destroy-sibling", "exception", "persist", "clone", "onenable-reparent", "destroy-parent", "stub-like", "light2d", "audio-destroyed", "canvas-space", "animated-fields", "anim-events" };
 
     void Check(string what, bool ok) { GD.Print((ok ? "PASS " : "FAIL ") + what); }
 
@@ -491,6 +491,15 @@ public partial class Main : Node3D
             case "destroy-parent": { var p = Spawn(arena, "Parent"); Spawn(p, "Kid", "DestroyParentFromChild"); Spawn(p, "Kid2", "DestroyParentFromChild"); break; }
             case "stub-like": Spawn(arena, "S", "StubLike"); break;
             case "light2d": { var l = Spawn(arena, "Lamp", "LightFlicker"); l.AddChild(new PointLight2D { Name = "Light" }); break; }
+            case "anim-events":
+            {
+                // The importer's relay node (a plain node with the same signal here) fires the events of a clip.
+                var n = Spawn(arena, "Eventful", "EventUser");
+                var relay = new Node { Name = "UnityAnimationEvents" };
+                relay.AddUserSignal("event_fired", new Godot.Collections.Array { new Godot.Collections.Dictionary { { "name", "method" }, { "type", (int)Variant.Type.String } }, new Godot.Collections.Dictionary { { "name", "i" }, { "type", (int)Variant.Type.Int } }, new Godot.Collections.Dictionary { { "name", "f" }, { "type", (int)Variant.Type.Float } }, new Godot.Collections.Dictionary { { "name", "s" }, { "type", (int)Variant.Type.String } } });
+                n.AddChild(relay);
+                break;
+            }
             case "animated-fields":
             {
                 var n = Spawn(arena, "Animated", "AnimatedFieldUser");
@@ -534,6 +543,13 @@ public partial class Main : Node3D
             case "onenable-reparent": Check("onenable-reparent: the object moved to the scene root and OnEnable ran", Log.enabledCount == 1 && GetTree().CurrentScene.GetNodeOrNull("Hopper") != null); break;
             case "destroy-parent": Check("destroy-parent: parent is gone and nothing crashed", arena.GetNodeOrNull("Parent") == null); break;
             case "light2d": { var pl = arena.GetNode("Lamp/Light") as PointLight2D; Check("light2d: GetComponent<Light2D> finds the 2D light and drives it", Log.last == "light ok" && pl != null && Mathf.IsEqualApprox(pl.Energy, 0.5f)); break; }
+            case "anim-events":
+                // The scripts are bound by now: the relay's signal reaches them.
+                var relayNode = arena.GetNode("Eventful/UnityAnimationEvents");
+                relayNode.EmitSignal("event_fired", "PlayFootstep", 0, 0.0, "");
+                relayNode.EmitSignal("event_fired", "CallEventOneShot", 7, 0.0, "");
+                relayNode.EmitSignal("event_fired", "NoSuchMethod", 0, 0.0, "");
+                Check("anim-events: the event reaches the script's method without and with a parameter (int 7), a missing method does no harm", Log.last == "events 1 1 7"); break;
             case "animated-fields": Check("animated-fields: clip values reach the script's fields (private float, rounded int, a part of a Color) before LateUpdate and OnDidApplyAnimationProperties ran", Log.last == "animated 2 3 0.3 0.5 applied"); break; // 0.25 prints as 0.3 (round to even is not used by "0.#")
             case "canvas-space":
             {

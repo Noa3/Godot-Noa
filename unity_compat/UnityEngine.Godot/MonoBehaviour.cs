@@ -67,6 +67,7 @@ namespace UnityEngine
             mUpdate = Find(t, "Update"); mFixedUpdate = Find(t, "FixedUpdate"); mLateUpdate = Find(t, "LateUpdate");
             mOnDisable = Find(t, "OnDisable"); mOnDestroy = Find(t, "OnDestroy"); mDidApply = Find(t, "OnDidApplyAnimationProperties");
             WarnUnsupported(t);
+            UnityAnimationEventRelay.Connect(gameObject?.node);
         }
 
         // Messages Unity sends that this layer does not: said once per script type, so a missing behaviour is not silent.

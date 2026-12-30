@@ -478,7 +478,7 @@ void RendererViewport::_draw_viewport(Viewport *p_viewport) {
 		_configure_3d_render_buffers(p_viewport);
 	}
 
-	Color bgcolor = p_viewport->transparent_bg ? Color(0, 0, 0, 0) : RSG::texture_storage->get_default_clear_color();
+	Color bgcolor = p_viewport->clear_color_override_enabled ? p_viewport->clear_color_override : (p_viewport->transparent_bg ? Color(0, 0, 0, 0) : RSG::texture_storage->get_default_clear_color());
 
 	if (p_viewport->clear_mode != RSE::VIEWPORT_CLEAR_NEVER) {
 		RSG::texture_storage->render_target_request_clear(p_viewport->render_target, bgcolor);
@@ -1334,6 +1334,14 @@ void RendererViewport::viewport_set_clear_mode(RID p_viewport, RSE::ViewportClea
 	ERR_FAIL_NULL(viewport);
 
 	viewport->clear_mode = p_clear_mode;
+}
+
+void RendererViewport::viewport_set_clear_color_override(RID p_viewport, bool p_enabled, const Color &p_color) {
+	Viewport *viewport = viewport_owner.get_or_null(p_viewport);
+	ERR_FAIL_NULL(viewport);
+
+	viewport->clear_color_override_enabled = p_enabled;
+	viewport->clear_color_override = p_color;
 }
 
 void RendererViewport::viewport_attach_to_screen(RID p_viewport, const Rect2 &p_rect, DisplayServerEnums::WindowID p_screen) {

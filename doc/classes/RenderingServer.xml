@@ -4384,6 +4384,15 @@
 				Sets the clear mode of a viewport.
 			</description>
 		</method>
+		<method name="viewport_set_clear_color_override">
+			<return type="void" />
+			<param index="0" name="viewport" type="RID" />
+			<param index="1" name="enabled" type="bool" />
+			<param index="2" name="color" type="Color" />
+			<description>
+				If [param enabled], the viewport is cleared with [param color], alpha included, instead of the project's default clear colour (or full transparency for a transparent viewport). Used by [member Camera2D.background_color].
+			</description>
+		</method>
 		<method name="viewport_set_debug_draw">
 			<return type="void" />
 			<param index="0" name="viewport" type="RID" />

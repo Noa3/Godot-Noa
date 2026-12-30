@@ -778,6 +778,7 @@ public:
 	FUNC2(viewport_set_parent_viewport, RID, RID)
 
 	FUNC2(viewport_set_clear_mode, RID, RSE::ViewportClearMode)
+	FUNC3(viewport_set_clear_color_override, RID, bool, const Color &)
 
 	FUNC3(viewport_attach_to_screen, RID, const Rect2 &, int)
 	FUNC2(viewport_set_render_direct_to_screen, RID, bool)

@@ -594,6 +594,8 @@ public:
 	virtual RSE::ViewportUpdateMode viewport_get_update_mode(RID p_viewport) const = 0;
 
 	virtual void viewport_set_clear_mode(RID p_viewport, RSE::ViewportClearMode p_clear_mode) = 0;
+	// A colour (with alpha) the viewport is cleared with instead of the project default clear colour or full transparency.
+	virtual void viewport_set_clear_color_override(RID p_viewport, bool p_enabled, const Color &p_color) = 0;
 
 	virtual RID viewport_get_render_target(RID p_viewport) const = 0;
 	virtual RID viewport_get_texture(RID p_viewport) const = 0;

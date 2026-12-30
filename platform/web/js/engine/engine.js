@@ -139,7 +139,12 @@ const Engine = (function () {
 						promise.then(function (response) {
 							const cloned = new Response(response.clone().body, { 'headers': [['content-type', 'application/wasm']] });
 							// Godot-Noa: a module the browser cannot compile or start must reject, or the page hangs.
-							Godot(me.config.getModuleConfig(loadPath, cloned, reject)).then(function (module) {
+							const wasmStat = function () {
+								return preloader.getFileStat(`${loadPath}.wasm`);
+							};
+							Godot(me.config.getModuleConfig(loadPath, cloned, function (err) {
+								reject(Features.explainWasmError(err, wasmStat()));
+							})).then(function (module) {
 								const paths = me.config.persistentPaths;
 								progress.module = true;
 								stageUpdate();
@@ -152,7 +157,7 @@ const Engine = (function () {
 									resolve();
 								}, reject);
 							}, function (err) {
-								reject(Features.explainWasmError(err));
+								reject(Features.explainWasmError(err, wasmStat()));
 							});
 						}, reject);
 					});

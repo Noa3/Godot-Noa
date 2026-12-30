@@ -185,6 +185,14 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 
 	this.animateProgress = animateProgress;
 
+	/**
+	 * Godot-Noa: how much of a file has arrived and how much was expected (for the message when it cannot be started).
+	 */
+	this.getFileStat = function (file) {
+		const stat = loadingFiles[file];
+		return stat ? { loaded: stat.loaded, total: stat.total } : null;
+	};
+
 	this.setProgressFunc = function (callback) {
 		progressFunc = callback;
 	};

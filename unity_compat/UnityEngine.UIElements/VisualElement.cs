@@ -194,6 +194,8 @@ namespace UnityEngine.UIElements
         public VisualElement ElementAt(int index) => this[index];
 
         public void Add(VisualElement child) { Insert(int.MaxValue, child); }
+        // Unity's "hierarchy" accessor: the same child operations, but on the element itself, not its content container.
+        public Hierarchy hierarchy => new Hierarchy(this);
         public void Insert(int index, VisualElement child)
         {
             if (child == null) throw new ArgumentNullException(nameof(child));
@@ -441,6 +443,22 @@ namespace UnityEngine.UIElements
     {
         public TemplateContainer() : base(new Godot.VisualElement(), "TemplateContainer") { }
         internal TemplateContainer(Godot.Control c) : base(c, null) { }
+    }
+
+    public struct Hierarchy
+    {
+        readonly VisualElement element;
+        internal Hierarchy(VisualElement e) { element = e; }
+        public VisualElement parent => element.parent;
+        public int childCount => element.childCount;
+        public VisualElement this[int key] => element[key];
+        public void Add(VisualElement child) => element.Add(child);
+        public void Insert(int index, VisualElement child) => element.Insert(index, child);
+        public void Remove(VisualElement child) => element.Remove(child);
+        public void RemoveAt(int index) => element.RemoveAt(index);
+        public void Clear() => element.Clear();
+        public int IndexOf(VisualElement child) => element.IndexOf(child);
+        public IEnumerable<VisualElement> Children() => element.Children();
     }
 
     public class VisualElementStyleSheetSet

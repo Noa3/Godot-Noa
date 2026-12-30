@@ -181,6 +181,8 @@ namespace UnityEngine
         public bool overrideSorting { get; set; }
         public string sortingLayerName { get; set; } = "Default";
         public bool pixelPerfect { get; set; }
+        // Layout runs when Godot sorts its containers; nothing to force here.
+        public static void ForceUpdateCanvases() { }
     }
 
     public partial class RectTransform

@@ -138,6 +138,12 @@ public class GlobalMgr : MonoBehaviour
     void Awake() { Instance = this; }
 }
 
+// Like a dialogue manager: detaches itself from its scene and persists.
+public class Detacher : MonoBehaviour
+{
+    void Awake() { transform.SetParent(null, false); DontDestroyOnLoad(gameObject); }
+}
+
 public class Survivor : MonoBehaviour
 {
     void Awake() { DontDestroyOnLoad(gameObject); }

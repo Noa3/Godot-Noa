@@ -192,13 +192,47 @@ public partial class Main : Node3D
             // The view is 10 units high and as wide as the window shows (half width = 5 * aspect): the centre stays that far from x = 50.
             Check("cinemachine: the confiner keeps the view inside the bounds", cineCam.GlobalPosition.X > 20f && cineCam.GlobalPosition.X < 50f);
         }
-        else if (f >= 36 && f <= 40) CompositeConfiner(f);
+        else if (f >= 36 && f <= 64) CompositeConfiner(f);
     }
     Camera3D cineCam; UnityEngine.GameObject cineTarget;
+
+    // An object that detaches itself from its scene and persists (SetParent(null) + DontDestroyOnLoad) is found after the scene
+    // it came from was unloaded and other scenes became active.
+    void PersistentObject(int f)
+    {
+        if (f == 42)
+        {
+            var holder = new Node3D { Name = "DM" };
+            holder.SetMeta("unity_components", new Godot.Collections.Array {
+                new Godot.Collections.Dictionary { { "script", "res://Detacher.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+            var packed = new PackedScene(); packed.Pack(holder); holder.Free();
+            ResourceSaver.Save(packed, "user://holder.tscn");
+            ProjectSettings.SetSetting("unity_import/build_scenes", new string[] { "user://globalscene.tscn", "user://holder.tscn" });
+            UnityEngine.SceneManagement.SceneManager.LoadScene("holder", UnityEngine.SceneManagement.LoadSceneMode.Additive);
+        }
+        else if (f == 46)
+        {
+            UnityEngine.SceneManagement.SceneManager.SetActiveScene(UnityEngine.SceneManagement.SceneManager.GetSceneByName("holder"));
+            UnityEngine.SceneManagement.SceneManager.LoadScene("globalscene", UnityEngine.SceneManagement.LoadSceneMode.Additive);
+            UnityEngine.SceneManagement.SceneManager.SetActiveScene(UnityEngine.SceneManagement.SceneManager.GetSceneByName("globalscene"));
+        }
+        else if (f == 50) UnityEngine.SceneManagement.SceneManager.UnloadSceneAsync("holder");
+        else if (f == 60)
+        {
+            bool found = UnityEngine.Object.FindFirstObjectByType<Detacher>() != null;
+            var dm = UnityEngine.GameObject.Find("DM");
+            GD.Print("persist: found=" + found + " go=" + (dm != null) + " parent=" + (dm?.transform.parent == null ? "root-level" : "child"));
+            // The non-generic overloads and the class that exists in two Cinemachine namespaces.
+            Check("type overloads: GetComponentInChildren/InParent(Type) find the script on the object and below it",
+                dm != null && dm.GetComponentInChildren(typeof(Detacher)) != null && dm.GetComponentInParent(typeof(Detacher)) != null && dm.GetComponentsInChildren(typeof(Detacher)).Length == 1);
+            Check("find: an object that detached itself and persists is found after its scene was unloaded", found && dm != null);
+        }
+    }
 
     // The shape is assigned at run time and is a composite of two boxes: the bounds are the union of both.
     void CompositeConfiner(int f)
     {
+        if (f >= 42) { PersistentObject(f); return; }
         if (f == 36)
         {
             var comp = new UnityEngine.GameObject("CompBounds");
@@ -225,7 +259,7 @@ public partial class Main : Node3D
     void ExtraPhase()
     {
         InputStep(frame - extraStart);
-        if (frame - extraStart < 40) return;
+        if (frame - extraStart < 64) return;
         Check("additive: the global object's Awake ran before the menu looked for it", Log.addGotInstance);
         Check("additive: FindObjectOfType and GameObject.Find see the additive scene", Log.addFoundObject && Log.addFoundGo);
         Check("additive: two scenes are loaded", Log.addSceneCount == 2);

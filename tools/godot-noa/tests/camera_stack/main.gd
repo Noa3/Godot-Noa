@@ -394,6 +394,52 @@ func test_2d_quality() -> void:
 		world.queue_free()
 
 
+# base_lighting: a lit overlay object gets the ambient light of the base sky, or nothing but its own lights when it is off.
+func test_3d_base_lighting() -> void:
+	print("--- 3D base lighting ---")
+	await new_host()
+	host.own_world_3d = true
+	var world := Node3D.new()
+	host.add_child(world)
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = Sky.new()
+	env.sky.sky_material = ProceduralSkyMaterial.new()
+	we.environment = env
+	world.add_child(we)
+	var base := Camera3D.new()
+	base.position = Vector3(0, 0, 6)
+	base.cull_mask = 1
+	world.add_child(base)
+	var over := Camera3D.new()
+	over.position = Vector3(0, 0, 6)
+	over.cull_mask = 2
+	over.current = false
+	world.add_child(over)
+	var lit := box(world, Color(1, 1, 1), Vector3(2, 2, 2), Vector3(0, 0, 0), 2)
+	(lit.mesh.material as StandardMaterial3D).shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	var stack := CameraStack.new()
+	base.add_child(stack)
+	var ov := stack.add_overlay(stack.get_path_to(over))
+	ov.render_shadows = false
+	await frames(8)
+	var with_sky := stack.get_overlay_viewport(0).get_texture().get_image().get_pixel(SIZE.x / 2, SIZE.y / 2)
+	check("base lighting on: the overlay object gets ambient light of the base sky", with_sky.a > 0.9 and (with_sky.r + with_sky.g + with_sky.b) > 0.15, str(with_sky))
+	ov.base_lighting = false
+	await frames(8)
+	var without := stack.get_overlay_viewport(0).get_texture().get_image().get_pixel(SIZE.x / 2, SIZE.y / 2)
+	check("base lighting off: no ambient light, the object is dark but still drawn", without.a > 0.9 and (without.r + without.g + without.b) < 0.05, str(without))
+	host.msaa_3d = Viewport.MSAA_4X
+	await frames(4)
+	check("msaa_3d inherit: the overlay uses the base view's MSAA", stack.get_overlay_viewport(0).msaa_3d == Viewport.MSAA_4X)
+	ov.msaa_3d = 0
+	await frames(4)
+	check("msaa_3d 0: the overlay has none while the base keeps 4x", stack.get_overlay_viewport(0).msaa_3d == Viewport.MSAA_DISABLED and host.msaa_3d == Viewport.MSAA_4X)
+	stack.queue_free()
+	world.queue_free()
+
+
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	var all := args.is_empty()
@@ -404,5 +450,6 @@ func _ready() -> void:
 	if all or "quality" in args:
 		await test_3d_quality()
 		await test_2d_quality()
+		await test_3d_base_lighting()
 	print("RESULT ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	get_tree().quit(1 if failures else 0)

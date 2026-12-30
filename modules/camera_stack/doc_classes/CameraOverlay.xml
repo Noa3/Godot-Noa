@@ -22,6 +22,12 @@
 		<member name="clear_depth" type="bool" setter="set_clear_depth" getter="is_clear_depth" default="true">
 			Unity's Clear Depth. Only [code]true[/code] is supported: the overlay is always drawn on top of the view below it. Setting it to [code]false[/code] prints a warning once and has no effect.
 		</member>
+		<member name="base_lighting" type="bool" setter="set_base_lighting" getter="is_using_base_lighting" default="true">
+			If [code]true[/code] a 3D overlay without an environment of its own is lit by the ambient light and reflections of the base view's environment. If [code]false[/code] it gets none of them, only its own lights: an overlay that is unlit or lit by its own lights then skips the sky setup, which saves about 0.07 ms per frame at 1080p when the base view uses a sky. No effect on a 2D overlay or on a camera with its own [member Camera3D.environment].
+		</member>
+		<member name="msaa_3d" type="int" setter="set_msaa_3d" getter="get_msaa_3d" default="-1">
+			Multisample anti-aliasing of a 3D overlay: [code]-1[/code] uses the setting of the base view, [code]0[/code] turns it off, [code]1[/code] to [code]3[/code] are 2x, 4x and 8x. Each step costs memory (the multisampled buffers of the overlay, about 165 MiB at 1080p and 637 MiB at 4K for 4x); [member Viewport.screen_space_aa] is inherited and much cheaper.
+		</member>
 		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
 			If [code]false[/code] the overlay has no viewport and costs nothing.
 		</member>

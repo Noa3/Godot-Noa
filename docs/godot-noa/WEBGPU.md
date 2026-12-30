@@ -41,6 +41,11 @@ scons platform=web target=template_release webgpu=yes opengl3=no threads=no dlin
 cp bin/godot.web.template_release.wasm32.nothreads.zip <templates>/web_webgpu_nothreads_release.zip
 ```
 
+C# projects work with the WebGPU template too (checked 2026-12-30 in headless Chromium with a software GPU: C# script,
+signal, LINQ, timer, 3D mesh with the Mobile renderer through WebGPU). Build it like the C# web template in
+`CSHARP_WEB.md`, with `webgpu=yes opengl3=no` added, and install it as `web_dotnet_webgpu_nothreads_release.zip`.
+Sizes of that test (3D, minimal modules): template wasm 30.6 MB raw, 10.1 MB gzip, 8.3 MB brotli.
+
 ## What was changed to fit GodotN
 
 - Merge conflicts in `platform/web/js/engine/engine.js`, `preloader.js`, `web_main.cpp`, `export_plugin.cpp`,

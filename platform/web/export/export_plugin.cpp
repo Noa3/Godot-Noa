@@ -421,7 +421,7 @@ void EditorExportPlatformWeb::get_export_options(List<ExportOption> *r_options) 
 
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "variant/extensions_support"), false)); // GDExtension support.
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "variant/thread_support"), false, true)); // Thread support (i.e. run with or without COEP/COOP headers).
-	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "godot_noa/compress_download"), false)); // Godot-Noa: gzip the wasm and pck files (smaller download, unpacked by the page's loader).
+	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "godot_noa/compress_download"), true)); // Godot-Noa: gzip the wasm and pck files (smaller download, unpacked by the page's loader). On for new presets; presets saved before keep their value (editor_export.cpp).
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_desktop"), true)); // S3TC
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "vram_texture_compression/for_mobile"), false)); // ETC or ETC2, depending on renderer
 	r_options->push_back(ExportOption(PropertyInfo(Variant::BOOL, "shader_baker/enabled"), true));
@@ -573,6 +573,13 @@ bool EditorExportPlatformWeb::has_valid_project_configuration(const Ref<EditorEx
 			}
 			valid = false;
 		}
+	}
+
+	// Godot-Noa: phones and tablets have no S3TC/BPTC. With desktop formats only, the browser decompresses every texture
+	// on the CPU while loading (it runs, but needs more memory and time). A warning only: for a game that targets
+	// desktop browsers this is the right choice, and both formats together make the pck bigger.
+	if (p_preset->get("vram_texture_compression/for_desktop") && !p_preset->get("vram_texture_compression/for_mobile")) {
+		err += TTR("Only desktop texture formats (S3TC/BPTC) are exported. Phones and tablets cannot use them and will decompress every texture on the CPU while loading (slower start, more memory). If the game should run on mobile browsers, enable 'Vram Texture Compression > For Mobile' (it needs 'Import ETC2 ASTC' in the project settings and makes the pck bigger).") + "\n";
 	}
 
 	if (!err.is_empty()) {

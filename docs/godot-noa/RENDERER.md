@@ -1,399 +1,276 @@
-# Renderer: Durchsicht und Verbesserungsvorschläge
+# Renderer: review and improvement proposals
 
-Stand: 4.9-dev, Master vom 2026-12-26. Gelesen wurde der Code von Forward+, Mobile und Compatibility (Culling bis 2D), dazu
-öffentliche Quellen zu Unity, Unreal und Godot-Upstream. Gemessen wurde mit einem Testprojekt (`tests/renderer_budget`).
+State: 4.9-dev, master of 2026-12-26. The code of Forward+, Mobile and Compatibility was read (culling through 2D), together with public sources on Unity, Unreal and Godot upstream. Measurements were taken with a test project (`tests/renderer_budget`).
 
-Bildqualität (Materialien, Schatten, Reflexionen) gehört nicht hierher, sondern in den Thread "Materialien, Schatten und
-Reflexionen verbessern". Hier geht es um Aufbau, Geschwindigkeit, den Frame im Ganzen und die Unterschiede der Renderer.
+Image quality (materials, shadows, reflections) does not belong here (see `MATERIAL_CHECKS.md`). This page is about structure, speed, the frame as a whole and the differences between the renderers.
 
-## Kurzfassung
+## Summary
 
-- **Nicht neu schreiben.** Godot hat zwei Familien: Forward+ und Mobile teilen sich eine Basis (`RendererSceneRenderRD`, Effekte,
-  Umgebung, Speicher), Compatibility (OpenGL) ist eine eigene Implementierung. Ein Umbau würde Godots Updates kaum noch zulassen,
-  und der Path Tracer sitzt schon in denselben Dateien wie Forward+.
-- **Größter gemessener Unterschied:** Forward+ fasst gleiche Objekte zu einem Zeichenaufruf zusammen, Mobile und Compatibility
-  nicht. Bei 2000 Objekten mit 4 Meshes und 8 Materialien sind es 25 Aufrufe in Forward+ und je etwa 1350 in Mobile und Compatibility
-  (Schattenpass: 92 gegen etwa 1600). Mobile ist damit repariert (siehe "Erster Schritt"), Compatibility ist die nächste Lücke.
-- **Verstreute Renderer-Unterschiede:** Welche Funktion in welchem Renderer geht, steht nur in rund 40 einzelnen Warntexten im Code
-  (`WARN_PRINT_ONCE_ED("... only available when using the Forward+ renderer")`). Eine zentrale Tabelle fehlt.
-- **Doppelter Code:** Forward+ und Mobile haben 29 gleich benannte Funktionen mit je mehr als 12 Zeilen, im Schnitt zu 62 % gleich
-  (rund 3000 Zeilen). Zusammenlegen würde jedes Upstream-Update erschweren, deshalb nur beobachten (Option I).
-- **Frame-Zeit:** Die Cloud hat nur Software-Vulkan. Die Zählwerte (Objekte, Zeichenaufrufe, Dreiecke) stimmen, GPU-Zeiten nicht.
-  Für echte Zeiten gibt es ein fertiges Skript für Noas PC (unten).
+- **Do not rewrite.** Godot has two families: Forward+ and Mobile share a base (`RendererSceneRenderRD`, effects, environment, memory); Compatibility (OpenGL) is a separate implementation. A rebuild would hardly allow Godot updates any more, and the path tracer already sits in the same files as Forward+.
+- **Largest measured difference:** Forward+ merges identical objects into one draw call; Mobile and Compatibility do not. With 2000 objects, 4 meshes and 8 materials there are 25 calls in Forward+ and about 1350 each in Mobile and Compatibility (shadow pass: 92 against about 1600). Mobile is fixed (see "First step"); Compatibility is the next gap.
+- **Scattered renderer differences:** which feature works in which renderer is recorded only in about 40 individual warning texts in the code (`WARN_PRINT_ONCE_ED("... only available when using the Forward+ renderer")`). A central table is missing.
+- **Duplicated code:** Forward+ and Mobile have 29 identically named functions of more than 12 lines each, on average 62 % identical (about 3000 lines). Merging would make every upstream update harder, so only observe (option I).
+- **Frame time:** the cloud has only software Vulkan. The counts (objects, draw calls, triangles) are right; GPU times are not. For real times there is a ready script for a PC (below).
 
-## Aufbau heute
+## Structure today
 
-| Teil | Zeilen (ungefähr) | Geteilt von |
+| Part | Lines (approx.) | Shared by |
 |---|---|---|
-| Culling, Instanzverwaltung (`renderer_scene_cull.cpp`) | 4700 | alle drei Renderer |
-| RD-Basis, Sky, Effekte, GI, Nebel (`renderer_rd/`, ohne die beiden Renderer) | 17 500 | Forward+ und Mobile |
-| Forward+ (`forward_clustered/`, ohne Path Tracer) | 7 400 | nur Forward+ |
-| Path Tracer (`render_raytracing*`, `*_pt`, `scene_shader_raytracing`) | 10 000 | nur Forward+, Fork |
-| Mobile (`forward_mobile/`) | 4 700 | nur Mobile |
-| Compatibility (`drivers/gles3/`, mit Shadern) | 33 000 | nur Compatibility |
-| 2D: `renderer_canvas_cull.cpp` geteilt, Zeichnen je einmal in RD (3400) und GLES3 (2900) | | |
+| Culling, instance management (`renderer_scene_cull.cpp`) | 4700 | all three renderers |
+| RD base, sky, effects, GI, fog (`renderer_rd/`, without the two renderers) | 17,500 | Forward+ and Mobile |
+| Forward+ (`forward_clustered/`, without path tracer) | 7,400 | Forward+ only |
+| Path tracer (`render_raytracing*`, `*_pt`, `scene_shader_raytracing`) | 10,000 | Forward+ only, fork |
+| Mobile (`forward_mobile/`) | 4,700 | Mobile only |
+| Compatibility (`drivers/gles3/`, with shaders) | 33,000 | Compatibility only |
+| 2D: `renderer_canvas_cull.cpp` shared, drawing once each in RD (3400) and GLES3 (2900) | | |
 
-Ein Frame (3D): `RendererViewport::draw_viewports` → `RendererSceneCull::render_camera` (Culling, Lichter und Probes zuordnen,
-Schatten-Listen) → `_render_scene` des Renderers (Schatten, Tiefen-Vorpass oder nicht, GI, opaque, Himmel, transparent, Auflösen)
-→ gemeinsame Nachbearbeitung (Tonemapper, Glow, DOF, Auflösungsskalierung) → Compositor.
+One frame (3D): `RendererViewport::draw_viewports` → `RendererSceneCull::render_camera` (culling, assigning lights and probes, shadow lists) → the renderer's `_render_scene` (shadows, depth pre-pass or not, GI, opaque, sky, transparent, resolve) → shared post-processing (tonemapper, glow, DOF, resolution scaling) → compositor.
 
-### Doppelt geschriebenes (Forward+ gegen Mobile)
+### Duplicated code (Forward+ against Mobile)
 
-Vergleich gleich benannter Funktionen in `render_forward_clustered.cpp` und `render_forward_mobile.cpp` (Zeilenähnlichkeit):
+Comparison of identically named functions in `render_forward_clustered.cpp` and `render_forward_mobile.cpp` (line similarity):
 
-| Funktion | Ähnlichkeit |
+| Function | Similarity |
 |---|---|
-| `_setup_lightmaps`, `_render_shadow_pass`, `_update_dirty_geometry_pipelines`, `_geometry_instance_update` | 95 bis 97 % |
-| `mesh_generate_pipelines`, `_render_uv2`, `_update_render_base_uniform_set`, `_render_shadow_append`, `_render_material` | 85 bis 89 % |
-| `_geometry_instance_add_surface_with_material`, `_render_particle_collider_heightfield` | 84 bis 85 % |
-| `_fill_instance_data`, `_render_list_template`, `_fill_render_list` | 68 bis 73 % |
-| `_setup_render_pass_uniform_set`, `_render_scene`, `_pre_opaque_render`, `_mesh_compile_pipelines_for_surface` | 28 bis 51 % |
+| `_setup_lightmaps`, `_render_shadow_pass`, `_update_dirty_geometry_pipelines`, `_geometry_instance_update` | 95 to 97 % |
+| `mesh_generate_pipelines`, `_render_uv2`, `_update_render_base_uniform_set`, `_render_shadow_append`, `_render_material` | 85 to 89 % |
+| `_geometry_instance_add_surface_with_material`, `_render_particle_collider_heightfield` | 84 to 85 % |
+| `_fill_instance_data`, `_render_list_template`, `_fill_render_list` | 68 to 73 % |
+| `_setup_render_pass_uniform_set`, `_render_scene`, `_pre_opaque_render`, `_mesh_compile_pipelines_for_surface` | 28 to 51 % |
 
-Im Shader teilen sich Forward+ und Mobile `scene_forward_lights_inc.glsl` (Licht, GGX) und die GI-Includes. Compatibility hat
-`scene.glsl` mit eigener Kopie der Licht- und Materialformeln (11 gleich benannte Funktionen).
+In the shader, Forward+ and Mobile share `scene_forward_lights_inc.glsl` (light, GGX) and the GI includes. Compatibility has `scene.glsl` with its own copy of the light and material formulas (11 identically named functions).
 
-## Was welcher Renderer kann
+## What each renderer can do
 
-Aus den Warn- und Fehlertexten im Code (`servers/rendering/storage`, `scene/`) und den Quelltexten; Forward+ = F+, Compatibility = Compat.
+From the warning and error texts in the code (`servers/rendering/storage`, `scene/`) and the sources; Forward+ = F+, Compatibility = Compat.
 
-| Merkmal | F+ | Mobile | Compat |
+| Feature | F+ | Mobile | Compat |
 |---|---|---|---|
-| Lichter je Objekt | Cluster (512 Elemente je Ansicht) | 8 je Typ, auf der CPU zugeordnet | 8 je Objekt, 32 je Frame |
-| Zusammenfassen gleicher Objekte | ja | **neu (PR), vorher nein** | nein |
-| SSAO | ja | nein | ja |
-| SSIL, SSR, Subsurface Scattering, Volumetric Fog, SDFGI | ja | nein | nein |
-| VoxelGI | ja | ja | nein |
-| LightmapGI, Reflection Probes, Decals | ja | ja | ja (Decals neu in 4.8) |
-| DOF-Unschärfe | ja | ja | nein |
-| Auto-Belichtung, TAA, FSR2, DLSS | ja | nein | nein |
-| FSR1 | ja | nein (bilinear) | nein (bilinear) |
-| MSAA, FXAA/SMAA | ja | ja | MSAA ja, SMAA nein |
-| Partikel-Trails und Sub-Emitter | ja | ja | nein |
-| Compositor-Effekte | ja | ja (ohne "post opaque") | nein |
-| Texture Streaming (Fork-Modul) | ja | ja | nein |
-| Path/Ray Tracing (Fork) | ja | nein | nein |
-| Postprocessing-Modul (Fork) | ja | ja | nein (übersprungen mit Warnung) |
-| Atmosphäre, Wetter, Materialschichten (Fork) | ja | ja | ja |
+| Lights per object | cluster (512 elements per view) | 8 per type, assigned on the CPU | 8 per object, 32 per frame |
+| Merging identical objects | yes | **new, before: no** | no |
+| SSAO | yes | no | yes |
+| SSIL, SSR, subsurface scattering, volumetric fog, SDFGI | yes | no | no |
+| VoxelGI | yes | yes | no |
+| LightmapGI, reflection probes, decals | yes | yes | yes (decals new in 4.8) |
+| DOF blur | yes | yes | no |
+| Auto exposure, TAA, FSR2, DLSS | yes | no | no |
+| FSR1 | yes | no (bilinear) | no (bilinear) |
+| MSAA, FXAA/SMAA | yes | yes | MSAA yes, SMAA no |
+| Particle trails and sub-emitters | yes | yes | no |
+| Compositor effects | yes | yes (without "post opaque") | no |
+| Texture streaming (fork module) | yes | yes | no |
+| Path/ray tracing (fork) | yes | no | no |
+| Post-processing module (fork) | yes | yes | no (skipped with a warning) |
+| Atmosphere, weather, material layers (fork) | yes | yes | yes |
 
-Ein Teil davon (Auto-Belichtung, FSR1, Sub-Emitter) kommt aus den Warntexten und wurde nicht auf einem Gerät gegengeprüft.
+Part of this (auto exposure, FSR1, sub-emitters) comes from the warning texts and was not checked on a device.
 
-Auffällig: Der Renderer-Name wird an etwa 40 Stellen als Text verglichen (`get_current_rendering_method() == "mobile"`). Fällt
-`RendererCompositorRD` auf Geräten mit weniger als 48 Texturen je Stufe von Forward+ auf Mobile zurück
-(`renderer_compositor_rd.cpp`), bleibt der gespeicherte Name `forward_plus`. Alle diese Prüfungen (zum Beispiel "SSAO nur in
-Forward+") bekommen dann die falsche Antwort.
+Notable: the renderer name is compared as text in about 40 places (`get_current_rendering_method() == "mobile"`). If `RendererCompositorRD` falls back from Forward+ to Mobile on devices with fewer than 48 textures per stage (`renderer_compositor_rd.cpp`), the stored name stays `forward_plus`. All these checks (for example "SSAO only in Forward+") then get the wrong answer.
 
-## Der Frame Schritt für Schritt
+## The frame step by step
 
 ### 1. Culling (`renderer_scene_cull.cpp`)
-- Stand: Dynamischer BVH, Frustum-Test mit Arbeitsthreads (`_scene_cull_threaded`, ab `threaded_cull_minimum_instances`),
-  optionaler CPU-Occlusion-Test (Embree, gebackene Occluder), Sichtbarkeitsbereiche, Mesh-LOD.
-- Schwäche: Jede Schattenkaskade und jedes Schattenlicht schneidet die Szene erneut (`cull.shadows[...]`). Mobile und Compatibility
-  ordnen jedem sichtbaren Objekt auf der CPU die nächsten Lichter zu (Heap in `_scene_cull`, Zeile 3150 bis 3250), und das jedes
-  Mal, wenn sich ein Objekt bewegt (`FLAG_GEOM_LIGHTING_DIRTY`). Forward+ hat das nicht, es baut Cluster auf der GPU.
-- Ideen: GPU-Occlusion (HZB) für Forward+ (groß), Zuordnung der Lichter nur bei Änderung weitergeben (Test unten, `lights_moving`).
+- State: dynamic BVH, frustum test with worker threads (`_scene_cull_threaded`, from `threaded_cull_minimum_instances`), optional CPU occlusion test (Embree, baked occluders), visibility ranges, mesh LOD.
+- Weakness: every shadow cascade and every shadow light cuts the scene again (`cull.shadows[...]`). Mobile and Compatibility assign the nearest lights to each visible object on the CPU (heap in `_scene_cull`, lines 3150 to 3250), and again every time an object moves (`FLAG_GEOM_LIGHTING_DIRTY`). Forward+ does not have this; it builds clusters on the GPU.
+- Ideas: GPU occlusion (HZB) for Forward+ (large); pass on light assignment only on change (test below, `lights_moving`).
 
-### 2. Listen füllen und sortieren (`_fill_render_list`, `_fill_instance_data`)
-- Stand: Ein Sortierschlüssel (Geometrie, Material, Shader, Priorität), danach Instanzdaten in einen Speicherpuffer (`SceneState::InstanceData`,
-  alle Daten je Objekt wie Matrix, Lichtindizes, Lightmap-Offset). Forward+ zählt Folgen gleicher Elemente und zeichnet sie instanziert.
-- Schwäche: Mobile tat das nicht (Kommentar im Code: "Mobile renderer does not merge draw calls"). Compat hat keinen Instanzpuffer,
-  jede Matrix und jeder Lichtindex geht einzeln als Uniform (`version_set_uniform` je Zeichenaufruf in `_render_list_template`).
-- Verbesserung: Mobile erledigt (PR). Compat: Instanz-Attribute (`glVertexAttribDivisor`) statt Uniform, siehe Option B.
+### 2. Filling and sorting lists (`_fill_render_list`, `_fill_instance_data`)
+- State: one sort key (geometry, material, shader, priority), then instance data into a storage buffer (`SceneState::InstanceData`, all per-object data such as matrix, light indices, lightmap offset). Forward+ counts runs of identical elements and draws them instanced.
+- Weakness: Mobile did not do this (comment in the code: "Mobile renderer does not merge draw calls"). Compat has no instance buffer; every matrix and light index goes as an individual uniform (`version_set_uniform` per draw call in `_render_list_template`).
+- Improvement: Mobile done. Compat: instance attributes (`glVertexAttribDivisor`) instead of uniforms, see option B.
 
-### 3. Schatten
-- Stand: Positionslichter benutzen einen Atlas und zeichnen nur neu, wenn sich etwas geändert hat (`shadow_dirty`). Direktionale
-  Schatten zeichnen alle Kaskaden jeden Frame neu. Die Schattenpässe sind Tiefen-Pässe mit eigener Shader-Variante; in Forward+
-  und Mobile gehen sie durch dieselbe Listenlogik wie das Bild.
-- Schwäche: Weit entfernte Kaskaden ändern sich selten, werden aber jedes Mal gezeichnet. Das ist der größte Posten in
-  Freiland-Szenen. In der Messung unten sind es bei 2000 Objekten 92 Schattenaufrufe in Forward+ gegen 1565 in Mobile (vorher).
-- Idee: Ferne Kaskaden nur jeden zweiten oder vierten Frame aktualisieren (Option F), nur im gemeinsamen Culling-Teil.
+### 3. Shadows
+- State: positional lights use an atlas and redraw only when something changed (`shadow_dirty`). Directional shadows redraw all cascades every frame. The shadow passes are depth passes with their own shader variant; in Forward+ and Mobile they go through the same list logic as the picture.
+- Weakness: far cascades change rarely but are drawn every time. This is the largest item in open-world scenes. In the measurement below, with 2000 objects there are 92 shadow calls in Forward+ against 1565 in Mobile (before).
+- Idea: update far cascades only every second or fourth frame (option F), in the shared culling part only.
 
-### 4. Lichter
-- Forward+: Cluster-Builder (`cluster_builder_rd.cpp`) auf der GPU, Lichter, Decals und Probes in einem Gitter.
-- Mobile: Je Objekt bis zu 8 Omni, 8 Spot, 8 Probes/Decals, zugeordnet auf der CPU, und die Anzahl (keine, eins, mehrere) wählt die
-  **Pipeline** (Spezialisierungskonstanten). Das ist der Grund, warum gleiche Objekte mit unterschiedlicher Lichtzahl nicht
-  zusammenpassen, und warum in einer Szene mit vielen Lichtern weniger zusammengefasst wird (Test: `lights`).
-- Compat: Je Objekt Lichtindizes als Uniform, harte Grenzen aus den Projekteinstellungen (`max_lights_per_object`, `max_renderable_lights`).
+### 4. Lights
+- Forward+: cluster builder (`cluster_builder_rd.cpp`) on the GPU, lights, decals and probes in one grid.
+- Mobile: per object up to 8 omni, 8 spot, 8 probes/decals, assigned on the CPU, and the count (none, one, several) selects the **pipeline** (specialisation constants). This is why identical objects with a different light count do not fit together, and why less is merged in a scene with many lights (test: `lights`).
+- Compat: per object the light indices as a uniform, hard limits from the project settings (`max_lights_per_object`, `max_renderable_lights`).
 
-### 5. Materialien und Pipelines
-- Stand: Ubershader-Pfad und asynchrone Pipeline-Kompilierung (`pipeline_hash_map_rd.h`), Shader-Cache auf der Platte,
-  Shader-Baker im Export. Pro Szenen-Shader gibt es in Forward+ 10 Versionen (+ Path-Tracing-Capture), in Mobile 9.
-- Schwäche: Erste Frames mit neuen Materialien laufen über den Ubershader (langsamer, Pop-in beim Wechsel). Das gehört zu
-  "Shader beim Spielstart vorwärmen" und wird dort gelöst.
+### 5. Materials and pipelines
+- State: ubershader path and asynchronous pipeline compilation (`pipeline_hash_map_rd.h`), on-disk shader cache, shader baker in export. Per scene shader there are 10 versions in Forward+ (+ path tracing capture), 9 in Mobile.
+- Weakness: the first frames with new materials run through the ubershader (slower, pop-in on switching). This belongs to "pre-warm shaders at game start" and is solved there.
 
-### 6. Transparenz
-- Stand: Sortierung nach Tiefe und Priorität (`sort_by_reverse_depth_and_priority`), Forward+ hat zusätzlich eine OIT-Variante
-  (`oit_resolve.glsl`). Mobile mischt den transparenten Pass in den Subpass, solange kein Screen-/Tiefenzugriff nötig ist.
-- Schwäche: Keine, die sich über Renderer-Aufbau lösen ließe. Zusammenfassen gilt auch hier (die Reihenfolge innerhalb einer
-  Gruppe bleibt die Sortierung).
+### 6. Transparency
+- State: sorting by depth and priority (`sort_by_reverse_depth_and_priority`); Forward+ additionally has an OIT variant (`oit_resolve.glsl`). Mobile merges the transparent pass into the subpass as long as no screen/depth access is needed.
+- Weakness: none that could be solved through the renderer structure. Merging applies here too (the order within a group remains the sort order).
 
-### 7. Reflexionen und GI
-- Reflection Probes: gemeinsame Logik in `light_storage`, Aktualisierung "einmal" oder "immer" je Probe.
-- GI: SDFGI nur Forward+, VoxelGI Forward+ und Mobile, LightmapGI alle drei. Alle Teile liegen in `environment/gi.cpp`, getrennt vom
-  Renderer-Code; das ist gut und sollte so bleiben (BBLight und Path Tracing sollten sich daran halten).
+### 7. Reflections and GI
+- Reflection probes: shared logic in `light_storage`, update "once" or "always" per probe.
+- GI: SDFGI only Forward+, VoxelGI Forward+ and Mobile, LightmapGI all three. All parts lie in `environment/gi.cpp`, separate from the renderer code; this is good and should stay that way (BBLight and path tracing should adhere to it).
 
-### 8. Nachbearbeitung
-- Stand: Eine Funktion `_render_buffers_post_process_and_tonemap` für Forward+ und Mobile, Compat hat eigene Effekte
-  (`drivers/gles3/effects`, 1050 Zeilen, nur Glow, Tonemapping, Kopieren). Mobile kann Tonemapping als Subpass erledigen, solange
-  kein Glow, DOF oder Skalierung aktiv ist.
-- Folge für den Fork: Neue Effekte (Postprocessing-Modul, lokale Belichtung) laufen über den Compositor und damit in Forward+ und
-  Mobile, nicht in Compat. Das ist in `POSTPROCESSING.md` so dokumentiert.
+### 8. Post-processing
+- State: one function `_render_buffers_post_process_and_tonemap` for Forward+ and Mobile; Compat has its own effects (`drivers/gles3/effects`, 1050 lines, only glow, tonemapping, copying). Mobile can do tonemapping as a subpass as long as no glow, DOF or scaling is active.
+- Consequence for the fork: new effects (post-processing module, local exposure) run through the compositor and therefore in Forward+ and Mobile, not in Compat. This is documented in `POSTPROCESSING.md`.
 
 ### 9. 2D
-- Stand: `renderer_canvas_cull.cpp` ist geteilt. Zeichnen: `renderer_canvas_render_rd.cpp` (Batching, `_render_batch`) und
-  `rasterizer_canvas_gles3.cpp` (zweite Implementierung). Beide begrenzen Lichter je Objekt auf 15 (`MAX_LIGHTS_PER_ITEM`) und
-  insgesamt auf 256 je Zeichnung.
-- Schwäche: 2D-Lichtschatten werden jeden Frame neu gezeichnet (`light_update_shadow`), auch wenn sich nichts bewegt hat.
-- Idee: Schatten eines 2D-Lichts nur neu zeichnen, wenn Occluder oder Licht sich geändert haben. Klein, aber nur sinnvoll mit vielen
-  Lichtern; Messung steht aus.
+- State: `renderer_canvas_cull.cpp` is shared. Drawing: `renderer_canvas_render_rd.cpp` (batching, `_render_batch`) and `rasterizer_canvas_gles3.cpp` (second implementation). Both limit lights per object to 15 (`MAX_LIGHTS_PER_ITEM`) and to 256 in total per draw.
+- Weakness: 2D light shadows are redrawn every frame (`light_update_shadow`), even if nothing has moved.
+- Idea: redraw the shadow of a 2D light only if occluders or the light have changed. Small, but useful only with many lights; measurement pending.
 
-### 10. Speicher
-- Render-Puffer (`RenderSceneBuffersRD`) werden je Viewport angelegt und zwischen Effekten wiederverwendet. 4.8 brachte Texture Streaming
-  für Forward+ und Mobile, Compatibility hat es nicht. Compat hält Texturen und Meshes immer komplett im Speicher.
-- Mobile benutzt 32-Bit-Puffer wegen AFBC auf Mali (Kommentar `render_forward_mobile.cpp`).
-- Nicht gemessen; der Fork hat dafür `RENDERING_INFO_VIDEO_MEM_USED`. Ein Eintrag im Messskript ist eine kleine Ergänzung.
+### 10. Memory
+- Render buffers (`RenderSceneBuffersRD`) are created per viewport and reused between effects. 4.8 brought texture streaming for Forward+ and Mobile; Compatibility does not have it. Compat always keeps textures and meshes completely in memory.
+- Mobile uses 32-bit buffers because of AFBC on Mali (comment in `render_forward_mobile.cpp`).
+- Not measured; the fork has `RENDERING_INFO_VIDEO_MEM_USED` for it. An entry in the measuring script is a small addition.
 
-## Messung
+## Measurement
 
-Testprojekt: `tests/renderer_budget`. Eine synthetische Szene (Boden, Sonne mit 4 Kaskaden, je nach Szenario Meshes, Lichter,
-Transparenz, MultiMesh) und eine Ausgabezeile mit Zeit, Objekten, Zeichenaufrufen und Dreiecken.
-Alle Renderer und Szenarien in einer Tabelle:
+Test project: `tests/renderer_budget`. A synthetic scene (floor, sun with 4 cascades, depending on the scenario meshes, lights, transparency, MultiMesh) and an output line with time, objects, draw calls and triangles. All renderers and scenarios in one table:
 
 ```
-tools/godot-noa/renderer_budget.sh <godot-binary> [forward_plus,mobile,gl_compatibility] [anzahl]
-# Cloud mit Software-Vulkan:
+tools/godot-noa/renderer_budget.sh <godot-binary> [forward_plus,mobile,gl_compatibility] [count]
+# cloud with software Vulkan:
 xvfb-run -a env VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json BUDGET_ARGS="--frames=8 --warmup=8" \
     tools/godot-noa/renderer_budget.sh <binary> forward_plus,mobile,gl_compatibility 2000 --resolution 320x180
 ```
 
-Auf Noas PC (echte GPU): ohne `--resolution` und mit Standard-Bildzahl (120 Frames nach 90 Aufwärmframes) laufen lassen, für die
-RTX 5090, die RTX 3080 und die AMD-iGPU getrennt (`DRI_PRIME` oder `--gpu-index` wählt die Karte). Die Spalte `gpu_ms` ist dort
-echt, `cpu_ms` ist der Zeitaufwand im Renderer auf der CPU, `wall_ms` die Gesamtzeit je Frame. `--scenario=mixed --out=a.png` und
-dieselbe Zeile mit einer geänderten Einstellung liefert Bilder zum Vergleichen.
+On a PC (real GPU): run without `--resolution` and with the default frame count (120 frames after 90 warm-up frames), separately for each GPU (`DRI_PRIME` or `--gpu-index` selects the card). The column `gpu_ms` is real there; `cpu_ms` is the time spent in the renderer on the CPU; `wall_ms` is the total time per frame. `--scenario=mixed --out=a.png` and the same line with a changed setting give pictures to compare.
 
-### Ergebnis in der Cloud (Software-Vulkan und Software-OpenGL, 320x180, 2000 Objekte)
+### Result in the cloud (software Vulkan and software OpenGL, 320x180, 2000 objects)
 
-Zählwerte; Zeiten sind hier nicht aussagekräftig. Sicht: Hauptpass / Schattenpass. "Mobile alt" ist der Stand vor dem PR.
+Counts; times are not meaningful here. View: main pass / shadow pass. "Mobile old" is the state before the change.
 
-| Szenario | F+ Aufrufe | Mobile alt | **Mobile neu** | Compat |
+| Scenario | F+ calls | Mobile old | **Mobile new** | Compat |
 |---|---|---|---|---|
-| 2000 Objekte, 4 Meshes, 8 Materialien | 25 / 92 | 1355 / 1565 | **25 / 92** | 1320 / 1592 |
-| 2000 Objekte, ein Mesh | 2 / 8 | 1357 / 1622 | **2 / 8** | 1356 / 1624 |
-| bewegte Objekte | 25 / 92 | 1349 / 1679 | **25 / 92** | 1331 / 1662 |
+| 2000 objects, 4 meshes, 8 materials | 25 / 92 | 1355 / 1565 | **25 / 92** | 1320 / 1592 |
+| 2000 objects, one mesh | 2 / 8 | 1357 / 1622 | **2 / 8** | 1356 / 1624 |
+| moving objects | 25 / 92 | 1349 / 1679 | **25 / 92** | 1331 / 1662 |
 | transparent (2000) | 1178 / 4 | 1333 / 4 | **1245 / 4** | 1355 / 4 |
 | MultiMesh 2000 | 2 / 8 | 2 / 8 | 2 / 8 | 2 / 8 |
-| 50 Lichter, 500 Objekte | 25 / 71 | 497 / 564 | **174 / 143** | 499 / 560 |
-| 8 Schattenlichter | 25 / 75 | 499 / 555 | **196 / 172** | 497 / 571 |
+| 50 lights, 500 objects | 25 / 71 | 497 / 564 | **174 / 143** | 499 / 560 |
+| 8 shadow lights | 25 / 75 | 499 / 555 | **196 / 172** | 497 / 571 |
 
-Lesehilfe: Die Dreiecks- und Objektzahlen sind in allen Spalten gleich (zum Beispiel 1,8 Millionen Dreiecke), nur die Zahl der
-Aufrufe unterscheidet sich. Mit vielen Lichtern fasst Mobile weniger zusammen, weil die Lichtzahl die Pipeline wählt.
+Reading aid: the triangle and object counts are the same in all columns (for example 1.8 million triangles); only the number of calls differs. With many lights Mobile merges less because the light count selects the pipeline.
 
-Nicht beantwortbar in der Cloud: wie viel Bildzeit das auf echter Hardware spart. Die Aufrufzahl ist aber genau die Größe, die auf
-schwachen CPUs und im Browser teuer ist.
+Not answerable in the cloud: how much frame time this saves on real hardware. But the call count is exactly the quantity that is expensive on weak CPUs and in the browser.
 
-## Wie andere es lösen (öffentliche Quellen)
+## How others solve it (public sources)
 
-- **Unity** hatte drei Pipelines (Built-in, URP, HDRP). Die Strategie 2026: URP wird die Hauptpipeline, für HDRP kommen keine neuen
-  Funktionen mehr, Built-in gilt ab 6.5 als veraltet; neue URP-Funktionen sollen Build-Größe und Laufzeit nicht belasten,
-  wenn man sie nicht nutzt ([Unity: Render Pipelines strategy for 2026](https://unity.com/topics/render-pipelines-strategy-for-2026)).
-  Der Weg dahin geht also gerade zu **einem** Renderer mit abschaltbaren Teilen, nicht zu mehreren gleichberechtigten.
-- **Unreal** hat einen Haupt-Renderer mit Skalierungsstufen und einen eigenen Mobile-Pfad, in dem Auto-Instancing ausdrücklich eine
-  Mobile-Funktion ist ([Using Mesh Auto-Instancing on Mobile Devices](https://dev.epicgames.com/documentation/unreal-engine/using-mesh-autoinstancing-on-mobile-devices-in-unreal-engine));
-  Nanite löst das Zeichenaufruf-Problem für Geometrie auf der GPU.
-- **Godot-Upstream**: Compatibility gilt als "feature complete", Parität zu Mobile kommt mit niedriger Priorität; Leistung ist die
-  oberste Priorität ([Rendering priorities, September 2024](https://godotengine.org/article/rendering-priorities-september-2024/)).
-  4.8 brachte Texture Streaming (F+ und Mobile), Decals für Compat und Mehrfach-Bounce-AO
-  ([Dev snapshot 4.8 dev 4](https://godotengine.org/article/dev-snapshot-godot-4-8-dev-4/), [Godot 4.8 Meldung](https://linuxiac.com/godot-4-8-game-engine-released-with-texture-streaming-native-3d-trails/)).
-  Zu GPU-getriebenem Rendern oder Bindless-Materialien gibt es in diesen Quellen keine Zusage. Der Fork hat dafür im Path Tracer
-  schon einen `BindlessBlock` (`bindless_block.h`), der für Raster-Renderer nicht benutzt wird.
+- **Unity** had three pipelines (Built-in, URP, HDRP). The 2026 strategy: URP becomes the main pipeline, HDRP gets no new features, Built-in is considered deprecated from 6.5; new URP features should not burden build size and runtime if you do not use them ([Unity: Render Pipelines strategy for 2026](https://unity.com/topics/render-pipelines-strategy-for-2026)). So the path is currently toward **one** renderer with parts that can be switched off, not toward several of equal standing.
+- **Unreal** has one main renderer with scalability levels and its own mobile path in which auto-instancing is explicitly a mobile feature ([Using Mesh Auto-Instancing on Mobile Devices](https://dev.epicgames.com/documentation/unreal-engine/using-mesh-autoinstancing-on-mobile-devices-in-unreal-engine)); Nanite solves the draw call problem for geometry on the GPU.
+- **Godot upstream**: Compatibility is considered "feature complete", parity with Mobile comes at low priority; performance is the top priority ([Rendering priorities, September 2024](https://godotengine.org/article/rendering-priorities-september-2024/)). 4.8 brought texture streaming (F+ and Mobile), decals for Compat and multi-bounce AO ([Dev snapshot 4.8 dev 4](https://godotengine.org/article/dev-snapshot-godot-4-8-dev-4/), [Godot 4.8 report](https://linuxiac.com/godot-4-8-game-engine-released-with-texture-streaming-native-3d-trails/)). These sources make no commitment on GPU-driven rendering or bindless materials. The fork already has a `BindlessBlock` (`bindless_block.h`) in the path tracer, which is not used for the raster renderers.
 
-## Optionen
+## Options
 
-Aufwand in Arbeitstagen eines Threads (grob), Risiko = Gefahr für Bilder oder Merges mit Upstream.
+Effort in working days of one thread (rough), risk = danger to images or merges with upstream.
 
-| | Option | Nutzen | Aufwand | Risiko |
+| | Option | Benefit | Effort | Risk |
 |---|---|---|---|---|
-| A | Mobile fasst gleiche Objekte zusammen | hoch bei vielen gleichen Objekten (gemessen: 1355 → 25 Aufrufe) | **erledigt** | gering, Bild identisch getestet, abschaltbar |
-| B | Compat: instanziertes Zeichnen mit Instanz-Attributen | hoch für Web und alte Hardware (dort sind Zeichenaufrufe der Engpass) | hoch (5 bis 10) | mittel, viele Pfade (Lichter, Lightmaps, Skelette) |
-| C | Zentrale Merkmalstabelle je Renderer, Abfrage per Skript und im Editor | mittel: eine Wahrheit für Hinweise, Projekt-Prüfer und Qualitätsstufen | gering (2 bis 3) | gering, wenn die alten Stellen unberührt bleiben |
-| D | Falschen Renderer-Namen nach Rückfall in `RendererCompositorRD` korrigieren | klein, aber behebt falsche Antworten aller Namensprüfungen | sehr gering | gering |
-| E | Renderer automatisch nach Hardware wählen und ausweichen (Projekteinstellung, aus) | mittel für schwache Rechner; erst sinnvoll, wenn Messung auf der AMD-iGPU zeigt, wo Mobile schneller ist | mittel (3 bis 5) | mittel, Renderer-Name ist beim Start festgelegt |
-| F | Ferne Schattenkaskaden seltener aktualisieren (aus, einstellbar) | hoch in Freiland-Szenen | mittel (3 bis 4) | mittel: sichtbares Nachziehen der Schatten, daher nur auf Wunsch |
-| G | 2D-Lichtschatten nur bei Änderung neu zeichnen | klein bis mittel bei vielen 2D-Lichtern | gering (1 bis 2) | gering |
-| H | GPU-Culling (HZB-Occlusion, indirektes Zeichnen) in Forward+ | sehr hoch in großen Szenen, ergänzt BBMesh | sehr hoch | hoch (große Änderung in `render_forward_clustered.cpp`) |
-| I | Forward+/Mobile-Doppelcode zusammenführen | Wartung, kein Tempo | hoch | hoch (jedes Upstream-Update trifft beide Dateien) |
-| J | Paritätsprüfer: Skript, das nach jedem Upstream-Merge zeigt, wo nur eine der beiden Seiten geändert wurde | Merge-Sicherheit statt Zusammenlegen | gering (1 bis 2) | keins |
-| K | SRP-Batcher-artiger gemeinsamer Material-Puffer oder Bindless für Raster-Renderer | klein: Materialwechsel kostet in RD nur 0,4 bis 0,65 µs beim Aufzeichnen | sehr hoch | hoch (Materialsystem), **nicht empfohlen** |
-| L | Mobile: Prüfer-Warnungen, die die Kachel verlassen (Projekt-Prüfer) | mittel für Handy-Projekte | gering (1) | keins |
-| M | Mobile: Effekte mit eigenem Pixel im Tonemapping-Subpass | mittel auf Kachel-GPUs, nur mit Messung belegt | mittel (3 bis 4) | gering bis mittel |
-| N | Mobile: nicht benötigte Anhänge verwerfen, MSAA transient | vermutlich mittel auf Kachel-GPUs, **nicht belegt** | gering (2) | mittel (Lesen im nächsten Frame) |
+| A | Mobile merges identical objects | high with many identical objects (measured: 1355 → 25 calls) | **done** | low, picture identical in tests, can be switched off |
+| B | Compat: instanced drawing with instance attributes | high for web and old hardware (draw calls are the bottleneck there) | high (5 to 10) | medium, many paths (lights, lightmaps, skeletons) |
+| C | Central feature table per renderer, queryable from script and in the editor | medium: one truth for hints, project checker and quality levels | low (2 to 3) | low if the old places stay untouched |
+| D | Correct the wrong renderer name after fallback in `RendererCompositorRD` | small, but fixes wrong answers of all name checks | very low | low |
+| E | Choose the renderer automatically by hardware and fall back (project setting, off) | medium for weak machines; sensible only once a measurement on the AMD iGPU shows where Mobile is faster | medium (3 to 5) | medium, the renderer name is fixed at start |
+| F | Update far shadow cascades less often (off, adjustable) | high in open-world scenes | medium (3 to 4) | medium: visible lag of the shadows, so only on request |
+| G | Redraw 2D light shadows only on change | small to medium with many 2D lights | low (1 to 2) | low |
+| H | GPU culling (HZB occlusion, indirect drawing) in Forward+ | very high in large scenes, complements BBMesh | very high | high (a large change in `render_forward_clustered.cpp`) |
+| I | Merge Forward+/Mobile duplicate code | maintenance, no speed | high | high (every upstream update hits both files) |
+| J | Parity checker: a script that shows after every upstream merge where only one of the two sides changed | merge safety instead of merging | low (1 to 2) | none |
+| K | SRP-Batcher-like shared material buffer or bindless for raster renderers | small: a material change costs only 0.4 to 0.65 µs when recording in RD | very high | high (material system), **not recommended** |
+| L | Mobile: checker warnings for settings that leave the tile (project checker) | medium for phone projects | low (1) | none |
+| M | Mobile: effects with their own pixel in the tonemapping subpass | medium on tile GPUs, proven only with a measurement | medium (3 to 4) | low to medium |
+| N | Mobile: discard unneeded attachments, transient MSAA | probably medium on tile GPUs, **not proven** | low (2) | medium (reading in the next frame) |
 
-Empfehlung in dieser Reihenfolge: **A** (fertig), danach **J**, **D** und **L** (klein), dann **C**, danach **F** und **B** je nach Noas Messung. **M** und **N** erst mit einem Handy zum Messen. **K** nicht bauen.
-**H** erst planen, wenn BBMesh eine eigene GPU-Culling-Stufe braucht; die sollte dann so gebaut werden, dass Forward+ sie
-mitbenutzen kann, statt zweimal. **I** nicht machen.
+Recommendation in this order: **A** (done), then **J**, **D** and **L** (small), then **C**, then **F** and **B** depending on a measurement on a PC. **M** and **N** only with a phone to measure on. Do not build **K**. Plan **H** only when BBMesh needs a GPU culling stage of its own; it should then be built so that Forward+ can use it too, instead of twice. Do not do **I**.
 
-## Erster Schritt: Mobile fasst gleiche Objekte zusammen (A)
+## First step: Mobile merges identical objects (A)
 
-Was geändert wurde:
+What was changed:
 
-- `render_forward_mobile.cpp`, `_fill_instance_data`: Folgen gleicher Elemente werden gezählt und in `RenderElementInfo::repeat`
-  abgelegt (wie in Forward+). Gleich heißt: gleicher Sortierschlüssel (Geometrie, Material, Shader, LOD, Lightmap) ohne
-  Priorität und Tiefenebene, **und** gleiche Pipeline-Spezialisierung (Lichtzahl-Stufe je Typ, Probes, Decals, Projektor,
-  weiche Schatten, Spiegelung). MultiMesh, Partikel und Skelett-/Blendshape-Meshes werden nie zusammengefasst.
-- `_render_list_template`: `instance_count = repeat`, danach werden die zusammengefassten Elemente übersprungen.
-- `scene_forward_mobile.glsl`: Der Vertex-Shader addiert `gl_InstanceIndex` zum Basisindex (nicht bei MultiMesh), gibt den Index als
-  flachen Wert (`instance_index_interp`, Location 10) an den Fragment-Shader weiter, und der liest alle Objektdaten damit.
-  Instanz-Uniforms in Nutzer-Shadern verwenden denselben Wert (`scene_shader_forward_mobile.cpp`).
-- Lightmaps: Slice, UV-Rechteck und Index stehen je Instanz im Instanzpuffer, Objekte mit verschiedenen Slices derselben Lightmap-Textur
-  werden also zusammengefasst. Die Lightmap-Textur selbst wird über einen Index in ein Texturfeld gewählt; weil mobile GPUs diesen Index
-  innerhalb eines Aufrufs einheitlich brauchen können, werden Elemente mit verschiedenen Lightmap-Texturen nie zusammen gezeichnet.
-- Projekteinstellung `rendering/limits/forward_mobile/merge_identical_instances` (Standard an). Aus = altes Verhalten.
+- `render_forward_mobile.cpp`, `_fill_instance_data`: runs of identical elements are counted and stored in `RenderElementInfo::repeat` (as in Forward+). Identical means: the same sort key (geometry, material, shader, LOD, lightmap) without priority and depth layer, **and** the same pipeline specialisation (light count level per type, probes, decals, projector, soft shadows, mirroring). MultiMesh, particles and skeleton/blend-shape meshes are never merged.
+- `_render_list_template`: `instance_count = repeat`; afterwards the merged elements are skipped.
+- `scene_forward_mobile.glsl`: the vertex shader adds `gl_InstanceIndex` to the base index (not for MultiMesh), passes the index as a flat value (`instance_index_interp`, location 10) to the fragment shader, which reads all object data with it. Instance uniforms in user shaders use the same value (`scene_shader_forward_mobile.cpp`).
+- Lightmaps: slice, UV rectangle and index are in the instance buffer per instance, so objects with different slices of the same lightmap texture are merged. The lightmap texture itself is chosen through an index into a texture array; because mobile GPUs may need this index to be uniform within a call, elements with different lightmap textures are never drawn together.
+- Project setting `rendering/limits/forward_mobile/merge_identical_instances` (default on). Off = old behaviour.
 
-Geprüft (Software-Vulkan): Szene `mixed` (400 Objekte, 6 Materialien, gespiegelte Kopien, Transparenz, 16 Omni- und 8 Spot-Lichter,
-4 mit Schatten): Mobile mit und ohne Zusammenfassen ergibt ein **pixelgleiches** Bild; Aufrufe 396 → 328, Schattenaufrufe 379 → 305.
-Ebenso Forward+ unverändert. Nicht geprüft: echte GPU, Android (Mali, Adreno), Multiview/XR, Partikel-Trails, Punktgröße-Emulation,
-Decals im `mixed`-Test (nicht enthalten). Lightmaps: Szene `tests/lightmap_batching` (Zweig `claude/lightmap-batching`, Cloud, Software-Vulkan) mit 1300 Objekten, jede Lightmap-Schicht andere Farbe: Mobile mit und ohne Zusammenfassen **pixelgleich**; eine Lightmap-Textur 1300 → 34 Aufrufe, 5 Texturen 1300 → 278, keine Lightmap 1300 → 34 (Forward+ 34).
+Checked (software Vulkan): scene `mixed` (400 objects, 6 materials, mirrored copies, transparency, 16 omni and 8 spot lights, 4 with shadows): Mobile with and without merging gives a **pixel-identical** picture; calls 396 → 328, shadow calls 379 → 305. Forward+ is unchanged as well. Not checked: a real GPU, Android (Mali, Adreno), multiview/XR, particle trails, point-size emulation, decals in the `mixed` test (not included). Lightmaps: scene `tests/lightmap_batching` (cloud, software Vulkan) with 1300 objects, each lightmap slice a different colour: Mobile with and without merging **pixel-identical**; one lightmap texture 1300 → 34 calls, 5 textures 1300 → 278, no lightmap 1300 → 34 (Forward+ 34).
 
-Auf Noas PC prüfen: `renderer_budget.sh` für Mobile vor und nach (Einstellung aus/an, siehe unten), `mixed` mit `--out` in beiden
-Fällen vergleichen, eine Szene mit LightmapGI, Decals und Skelett-Meshes (zum Beispiel die Vorlage `3d_light`) ansehen.
+To check on a PC: `renderer_budget.sh` for Mobile before and after (setting off/on, see below), compare `mixed` with `--out` in both cases, look at a scene with LightmapGI, decals and skeleton meshes (for example the template `3d_light`).
 
-Ohne Zusammenfassen starten: Datei `override.cfg` neben `project.godot` mit
+To start without merging: a file `override.cfg` next to `project.godot` with
 ```
 [rendering]
 
 limits/forward_mobile/merge_identical_instances=false
 ```
 
-## Gleicher Shader, viele Materialien (der Fall des SRP Batchers)
+## Same shader, many materials (the SRP Batcher case)
 
-Unitys SRP Batcher macht schnell, was viele Objekte mit **demselben Shader, aber verschiedenen Materialdaten** kosten: Die
-Materialwerte liegen dauerhaft in GPU-Puffern, ein Materialwechsel ist nur noch ein Verschieben des Puffer-Offsets
-([Unity: SRP Batcher](https://docs.unity3d.com/Manual/SRPBatcher.html)). Godot-RD arbeitet schon ähnlich: Jedes Material hat
-einen eigenen, dauerhaften Uniform-Puffer und ein fertiges Uniform-Set (`material_uniform_set`); ein Wechsel ist ein
-`draw_list_bind_uniform_set`. Verglichen wurde das mit `--scenario=materials` (3848 sichtbare kleine Würfel, ein Mesh, ein
-Shader, `--materials=K` verschiedene Materialien, `--textures=T` eigene Texturen je Material), 160x90 Pixel, damit die Zeit
-der Software-GPU kaum zählt. `cpu_ms` ist die Zeit, die der Renderer auf der CPU braucht, um den Frame aufzuzeichnen
-(Culling, Listen, Zeichenbefehle); das spätere Abspielen der Befehle im Treiber ist darin **nicht** enthalten.
+Unity's SRP Batcher makes fast what many objects with **the same shader but different material data** cost: the material values stay permanently in GPU buffers, a material change is only a shift of the buffer offset ([Unity: SRP Batcher](https://docs.unity3d.com/Manual/SRPBatcher.html)). Godot RD already works similarly: every material has its own permanent uniform buffer and a ready uniform set (`material_uniform_set`); a change is a `draw_list_bind_uniform_set`. This was compared with `--scenario=materials` (3848 visible small cubes, one mesh, one shader, `--materials=K` different materials, `--textures=T` own textures per material), 160x90 pixels so that the time of the software GPU hardly counts. `cpu_ms` is the time the renderer needs on the CPU to record the frame (culling, lists, draw commands); the later playback of the commands in the driver is **not** included.
 
-| Renderer | K=1 (gleiches Material) | K=64 | K=4000 (jedes Objekt ein Material) | Mehrkosten je Materialwechsel |
+| Renderer | K=1 (same material) | K=64 | K=4000 (every object its own material) | Extra cost per material change |
 |---|---|---|---|---|
-| Forward+ | 0,95 ms (2 Aufrufe) | 1,33 ms | 3,47 ms (3848 Aufrufe) | etwa 0,65 µs je Aufruf (Zeichnen und Material zusammen) |
-| Mobile, Zusammenfassen an | 0,78 ms (2 Aufrufe) | 1,18 ms | 2,67 ms | etwa 0,5 µs |
-| Mobile, Zusammenfassen aus | 1,53 ms (3848 Aufrufe) | | 3,19 ms | **0,43 µs** je Materialwechsel, dazu 0,2 µs je Aufruf |
-| Compatibility (Software-OpenGL) | 28,6 ms (3848 Aufrufe) | 30,8 ms | 109,7 ms | **etwa 21 µs** je Materialwechsel |
+| Forward+ | 0.95 ms (2 calls) | 1.33 ms | 3.47 ms (3848 calls) | about 0.65 µs per call (drawing and material together) |
+| Mobile, merging on | 0.78 ms (2 calls) | 1.18 ms | 2.67 ms | about 0.5 µs |
+| Mobile, merging off | 1.53 ms (3848 calls) | | 3.19 ms | **0.43 µs** per material change, plus 0.2 µs per call |
+| Compatibility (software OpenGL) | 28.6 ms (3848 calls) | 30.8 ms | 109.7 ms | **about 21 µs** per material change |
 
-Mit drei eigenen Texturen je Material ändert sich bei Forward+ und Mobile fast nichts (3,32 und 3,13 ms bei K=4000), in
-Compatibility steigt es auf 166,9 ms (etwa 35 µs je Wechsel).
+With three own textures per material, almost nothing changes in Forward+ and Mobile (3.32 and 3.13 ms at K=4000); in Compatibility it rises to 166.9 ms (about 35 µs per change).
 
-Einordnung:
+Assessment:
 
-- In Forward+ und Mobile kostet ein Materialwechsel beim Aufzeichnen etwa 0,4 bis 0,65 µs. Bei 10 000 verschiedenen Materialien
-  im Bild sind das 4 bis 6 ms. Ein gemeinsamer Material-Puffer oder Bindless könnte davon höchstens einen Teil sparen. Die Kosten
-  im Treiber (Abspielen der Befehle) sind hier nicht gemessen und könnten höher liegen; das zeigt nur ein Lauf auf echter Hardware.
-- **Kein klarer Gewinn, deshalb kein Umbau.** Der Aufwand wäre groß (Materialsystem, `material_storage.cpp`, beide Renderer,
-  Path Tracer hat ein eigenes Bindless), und jede Änderung dort trifft Upstream-Updates. Wichtiger ist, dass gleiche Objekte
-  zusammengefasst werden (A, B), denn jeder gesparte Aufruf spart auch den Materialwechsel.
-- In Compatibility ist der Wechsel mit Abstand am teuersten, auch gegenüber dem reinen Zeichnen (7,4 µs je Aufruf). Die absoluten
-  Zahlen stammen von Software-OpenGL (Mesa llvmpipe) und sind für echte Treiber nur ein Hinweis, das Verhältnis aber ist
-  eindeutig. Dort lohnt zuerst Zusammenfassen und danach das Sortieren nach Material (der Sortierschlüssel macht das schon).
-- Neu im Messprojekt: `--scenario=materials --materials=K --textures=T`. Für den PC: dieselben Läufe ohne `--resolution`,
-  besser mit einer starken und einer schwachen CPU, und `wall_ms` neben `cpu_ms` ansehen.
+- In Forward+ and Mobile a material change costs about 0.4 to 0.65 µs when recording. With 10,000 different materials in the picture that is 4 to 6 ms. A shared material buffer or bindless could save at most part of it. The cost in the driver (playing back the commands) is not measured here and could be higher; only a run on real hardware shows it.
+- **No clear gain, so no rebuild.** The effort would be large (material system, `material_storage.cpp`, both renderers; the path tracer has its own bindless), and every change there hits upstream updates. More important is that identical objects are merged (A, B), because every saved call also saves the material change.
+- In Compatibility the change is by far the most expensive, also compared with plain drawing (7.4 µs per call). The absolute numbers come from software OpenGL (Mesa llvmpipe) and are only a hint for real drivers, but the ratio is clear. There, merging pays first, then sorting by material (the sort key already does this).
+- New in the measuring project: `--scenario=materials --materials=K --textures=T`. For a PC: the same runs without `--resolution`, preferably with one strong and one weak CPU, and look at `wall_ms` next to `cpu_ms`.
 
-## Compatibility: gleiche Objekte zusammenfassen
+## Compatibility: merging identical objects
 
-Befund (Cloud, Software-OpenGL): 2000 Objekte, 4 Meshes, 8 Materialien: 1320 Zeichenaufrufe, bei einem einzigen Mesh 1356,
-`cpu_ms` 313 und 174 gegen unter 1 ms im RD-Pfad. Software-OpenGL ist hier nicht vergleichbar mit einer GPU, der Unterschied bei
-den Zeichenaufrufen ist es.
+Finding (cloud, software OpenGL): 2000 objects, 4 meshes, 8 materials: 1320 draw calls, with a single mesh 1356, `cpu_ms` 313 and 174 against under 1 ms in the RD path. Software OpenGL is not comparable with a GPU here; the difference in draw calls is.
 
-Warum es nicht einfach nachzubauen ist: Compat hat keinen Instanzpuffer. Matrix, vorherige Matrix, AABB-Dekompression,
-UV-Skalierung, Lichtindizes, Reflexions-Probes, Decals und Lightmap-Daten werden **je Aufruf als einzelne Uniforms** gesetzt
-(`_render_list_template`, rund 40 `version_set_uniform`-Stellen). WebGL2 und GLES3 haben keine Speicherpuffer im Vertex-Shader.
+Why it is not simply rebuilt: Compat has no instance buffer. Matrix, previous matrix, AABB decompression, UV scale, light indices, reflection probes, decals and lightmap data are set **as individual uniforms per call** (`_render_list_template`, about 40 `version_set_uniform` places). WebGL2 and GLES3 have no storage buffers in the vertex shader.
 
-Machbarer Weg (Option B, ausgearbeitet): Nur Läufe aus "einfachen" Objekten zusammenfassen, das heißt gleicher Sortierschlüssel,
-keine Lightmap, keine Probes, keine Decals, kein Skelett, gleiche Lichtindizes. Die Matrizen der Läufe werden in einen
-fortlaufend beschriebenen Vertex-Puffer geschrieben und über den vorhandenen MultiMesh-Pfad des Shaders gezeichnet
-(`glVertexAttribDivisor`, `glDrawElementsInstanced`). Damit entfällt der neue Shader-Pfad; neu ist nur das Sammeln der Läufe und
-die Regel, wann ein Objekt "einfach" ist. Schätzung 5 bis 8 Arbeitstage, Risiko mittel (Bilder müssen pixelgleich bleiben,
-Lichter und Schatten pro Objekt). Wirkt vor allem im Browser und auf alten Geräten; deshalb erst bauen, wenn Noa dafür eine
-Web-Messung (Chrome, WebGL2) will. Mit Schalter in den Projekteinstellungen, Standard aus, bis getestet.
+A feasible way (option B, worked out): merge only runs of "simple" objects, that is the same sort key, no lightmap, no probes, no decals, no skeleton, the same light indices. The matrices of the runs are written into a continuously written vertex buffer and drawn through the shader's existing MultiMesh path (`glVertexAttribDivisor`, `glDrawElementsInstanced`). This avoids a new shader path; new is only the collecting of runs and the rule for when an object is "simple". Estimate 5 to 8 working days, medium risk (pictures must stay pixel-identical, lights and shadows per object). It acts mainly in the browser and on old devices; so build it only when a web measurement (Chrome, WebGL2) is wanted. With a switch in the project settings, default off until tested.
 
-## On-Tile-Rendering (Mobile)
+## On-tile rendering (Mobile)
 
-"On-Tile" heißt: Auf Kachel-GPUs (Handys, Apple-Chips) bleibt ein Bild, solange möglich, im
-schnellen Kachelspeicher und wird nur einmal in den Hauptspeicher geschrieben. Die Treiberdokumentation nennt die Mittel dafür:
-Anhänge, die nicht mehr gebraucht werden, nicht zurückschreiben (`storeOp = DONT_CARE`), Nachbearbeitung als Subpass, der das Bild
-über einen Eingabe-Anhang liest (er darf nur den eigenen Pixel lesen), und "transiente" Anhänge, die gar keinen Hauptspeicher
-bekommen ([Vulkan Guide: Tile Based Rendering Best Practices](https://docs.vulkan.org/guide/latest/tile_based_rendering_best_practices.html),
-[Arm: Picking the most efficient load/store operations](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/picking-the-most-efficient-load-store-operations),
-[Arm: Vulkan subpasses, the good, the bad and the ugly](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/vulkan-subpasses-the-good-the-bad-and-the-ugly)).
-Gemessen wurde hier nichts, es gibt noch kein Handy. Alles unten steht im Code.
+"On-tile" means: on tile GPUs (phones, Apple chips) a picture stays in the fast tile memory as long as possible and is written to main memory only once. The driver documentation names the means: do not write back attachments that are no longer needed (`storeOp = DONT_CARE`), post-processing as a subpass that reads the picture through an input attachment (it may only read its own pixel), and "transient" attachments that get no main memory at all ([Vulkan Guide: Tile Based Rendering Best Practices](https://docs.vulkan.org/guide/latest/tile_based_rendering_best_practices.html), [Arm: Picking the most efficient load/store operations](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/picking-the-most-efficient-load-store-operations), [Arm: Vulkan subpasses, the good, the bad and the ugly](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/vulkan-subpasses-the-good-the-bad-and-the-ugly)). Nothing was measured here; there is no phone yet. Everything below is in the code.
 
-### Was der Mobile-Renderer heute schon tut
+### What the Mobile renderer already does
 
-- Ein Render-Pass mit zwei Subpässen (`render_forward_mobile.cpp`, `get_color_fbs`, `FB_CONFIG_RENDER_AND_POST_PASS`): Subpass 0 zeichnet
-  Opaque, Himmel und Transparentes (`merge_transparent_pass`), Subpass 1 macht Tonemapping, Belichtung, Helligkeit/Kontrast/Sättigung,
-  Farbkorrektur (LUT), Debanding und die sRGB-Umwandlung. Er liest das Bild als Eingabe-Anhang
-  (`blit_pass.input_attachments`) und schreibt direkt in das 2D-Ziel (`_post_process_subpass`).
-- MSAA wird im Pass aufgelöst (Resolve-Anhang). Die MSAA-Puffer für Farbe und Tiefe sind als "verwerfbar" angelegt
-  (`create_texture(..., unique, discardable = true)` in `render_scene_buffers_rd.cpp`). Der Render-Graph setzt dann Laden und
-  Speichern auf `DONT_CARE` und stellt auf `STORE` um, sobald ein späterer Befehl den Puffer liest
-  (`_check_discardable_attachment_dependency` in `rendering_device_graph.cpp`).
-- Tiefe wird nur aufgelöst, wenn ein Tiefen-Override oder ein Shader sie braucht.
+- One render pass with two subpasses (`render_forward_mobile.cpp`, `get_color_fbs`, `FB_CONFIG_RENDER_AND_POST_PASS`): subpass 0 draws opaque, sky and transparent (`merge_transparent_pass`); subpass 1 does tonemapping, exposure, brightness/contrast/saturation, colour correction (LUT), debanding and the sRGB conversion. It reads the picture as an input attachment (`blit_pass.input_attachments`) and writes directly to the 2D target (`_post_process_subpass`).
+- MSAA is resolved within the pass (resolve attachment). The MSAA buffers for colour and depth are created as "discardable" (`create_texture(..., unique, discardable = true)` in `render_scene_buffers_rd.cpp`). The render graph then sets load and store to `DONT_CARE` and switches to `STORE` as soon as a later command reads the buffer (`_check_discardable_attachment_dependency` in `rendering_device_graph.cpp`).
+- Depth is resolved only if a depth override or a shader needs it.
 
-### Was die Kachel verlässt
+### What leaves the tile
 
-Aus `_render_scene` in `render_forward_mobile.cpp` (Zeilen 880 bis 1010) und `_post_process_subpass`:
+From `_render_scene` in `render_forward_mobile.cpp` (lines 880 to 1010) and `_post_process_subpass`:
 
-| Auslöser | Folge |
+| Trigger | Consequence |
 |---|---|
-| Material liest `hint_screen_texture` oder `hint_depth_texture`; im StandardMaterial3D: **Refraktion** und **Proximity Fade** (auch Soft-Partikel) | transparenter Pass wird ein eigener Render-Pass, Farbe und Tiefe gehen in den Hauptspeicher und werden kopiert |
-| Compositor-Effekt "vor Transparent" | wie oben |
-| Compositor-Effekt "nach Transparent" (**unser Modul `post_process`** setzt genau diesen, sobald ein Volume aktiv ist) | Tonemapping verlässt den Subpass, Farbpuffer wird geschrieben und wieder gelesen |
-| Glow, DOF, Szenenhintergrund "Canvas" | kein Subpass-Tonemapping (Glow, DOF brauchen Nachbarpixel) |
-| FXAA, SMAA | kein Subpass-Tonemapping |
-| 3D-Skalierung (FSR, bilinear) | andere Auflösung, kein Subpass-Tonemapping |
-| Reflection-Probe-Rendern | kein Subpass-Tonemapping (gewollt) |
-| MSAA zusammen mit Tiefenzugriff | zusätzlicher Tiefen-Resolve |
-| Bewegungsvektoren (FSR2/MetalFX temporal) | eigener Pass vorweg |
-| VRS-Textur (XR) | Subpass nur mit Sonderformat |
-| Debug-Zeichenmodi | Effekte aus |
+| A material reads `hint_screen_texture` or `hint_depth_texture`; in StandardMaterial3D: **refraction** and **proximity fade** (also soft particles) | the transparent pass becomes its own render pass; colour and depth go to main memory and are copied |
+| Compositor effect "before transparent" | as above |
+| Compositor effect "after transparent" (**our module `post_process`** sets exactly this as soon as a volume is active) | tonemapping leaves the subpass; the colour buffer is written and read again |
+| Glow, DOF, scene background "Canvas" | no subpass tonemapping (glow, DOF need neighbouring pixels) |
+| FXAA, SMAA | no subpass tonemapping |
+| 3D scaling (FSR, bilinear) | different resolution, no subpass tonemapping |
+| Reflection probe rendering | no subpass tonemapping (intended) |
+| MSAA together with depth access | additional depth resolve |
+| Motion vectors (FSR2/MetalFX temporal) | own pass beforehand |
+| VRS texture (XR) | subpass only with a special format |
+| Debug draw modes | effects off |
 
-Beim Fork: `post_process` (siehe oben) verlässt die Kachel. `atmosphere`, `weather` und `surface_layers` lesen weder Bildschirm- noch
-Tiefentextur (`hint_screen_texture`/`hint_depth_texture` kommen im Quelltext der Module nicht vor), sie sind unkritisch. Die noch
-offenen Module (Lichtstrahlen, Nebelzonen und andere PRs) sind nicht im Master und noch nicht geprüft: Jeder Shader mit
-`hint_depth_texture` oder `hint_screen_texture` würde den transparenten Pass abspalten.
+In the fork: `post_process` (see above) leaves the tile. `atmosphere`, `weather` and `surface_layers` read neither screen nor depth textures (`hint_screen_texture`/`hint_depth_texture` do not appear in the modules' source), so they are uncritical. The still open modules (light beams, fog zones and other PRs) are not in master and not yet checked: any shader with `hint_depth_texture` or `hint_screen_texture` would split off the transparent pass.
 
-### Was heute nicht passiert (Code, nicht gemessen)
+### What does not happen today (code, not measured)
 
-- Es gibt **kein** `TEXTURE_USAGE_TRANSIENT_BIT` für Render-Puffer; im Code steht dazu ein TODO
-  (`render_scene_buffers_rd.cpp`, Zeile 189).
-- Der einfache Farbpuffer (`RB_TEX_COLOR`) und der Tiefenpuffer (`RB_TEX_DEPTH`) sind nicht verwerfbar. Im Subpass-Pfad liest nach
-  dem Tonemapping niemand mehr den Farbpuffer, er wird aber trotzdem gespeichert (Store-Op `STORE`), ebenso der Tiefenpuffer ohne MSAA.
-  Das wäre pro Frame ein ganzes Farbbild und ein Tiefenbild Schreibverkehr, den man sparen könnte. Ob und wie viel es auf einer
-  bestimmten GPU bringt, ist nicht belegt.
+- There is **no** `TEXTURE_USAGE_TRANSIENT_BIT` for render buffers; the code has a TODO for it (`render_scene_buffers_rd.cpp`, line 189).
+- The plain colour buffer (`RB_TEX_COLOR`) and the depth buffer (`RB_TEX_DEPTH`) are not discardable. In the subpass path nobody reads the colour buffer after tonemapping, yet it is stored anyway (store op `STORE`), as is the depth buffer without MSAA. That is a whole colour image and a depth image of write traffic per frame that could be saved. Whether and how much it brings on a specific GPU is not proven.
 
-### Vorschläge (klein, schaltbar)
+### Proposals (small, switchable)
 
-1. **Prüfer im Projekt-Prüfer (PR 139):** Warnung für Mobile-Projekte, wenn eine Einstellung die Kachel verlässt: Glow, DOF, FXAA/SMAA,
-   3D-Skalierung, Canvas-Hintergrund, Compositor-Effekte (auch `PostProcess`-Volumes), Materialien mit Refraktion, Proximity Fade oder
-   `hint_*_texture`. Geringer Aufwand, kein Risiko. Die Liste steht oben, ich schicke sie an "Projekt vor dem Export prüfen".
-2. **Effekte nur mit eigenem Pixel im Tonemapping-Subpass:** Vignette, Filmkorn, Farbton und Farbkorrektur brauchen keine Nachbarpixel und
-   könnten im Subpass-Shader laufen (`tonemapper_subpass`), statt als Compositor-Effekt. Das Modul `post_process` würde solche
-   Effekte bei Mobile dorthin schalten, solange nur diese aktiv sind. Mittlerer Aufwand (Shader-Variante, Modul-Weiche, Abgleich
-   mit "Postprocessing und Effekte visuell bauen"). Farbsaum (chromatische Aberration) und Unschärfe gehen nicht, sie lesen Nachbarpixel.
-3. **Nicht benötigte Anhänge verwerfen** (`rendering/mobile/discard_unused_attachments`, aus): Farbe und Tiefe im Subpass-Pfad als
-   verwerfbar anlegen, MSAA-Puffer als transient. Der Render-Graph stellt automatisch auf Speichern um, wenn ein späterer Befehl
-   liest, daher ist das Risiko vor allem, dass etwas **im nächsten Frame** liest. Das muss auf einem Handy gemessen werden; ohne
-   Gerät nicht bauen.
-4. Merge von Refraktion und Proximity Fade auf der Kachel gibt es nicht (Tiefenzugriff geht nur über Kopie). Der Ausweg wäre ein
-   Material-Hinweis im Prüfer, kein Umbau.
+1. **Checks in the project checker:** a warning for Mobile projects if a setting leaves the tile: glow, DOF, FXAA/SMAA, 3D scaling, canvas background, compositor effects (also `PostProcess` volumes), materials with refraction, proximity fade or `hint_*_texture`. Low effort, no risk. The list is above.
+2. **Effects with only their own pixel in the tonemapping subpass:** vignette, film grain, hue and colour correction need no neighbouring pixels and could run in the subpass shader (`tonemapper_subpass`) instead of as a compositor effect. The `post_process` module would switch such effects there on Mobile as long as only these are active. Medium effort (shader variant, module switch). Chromatic aberration and blur do not work; they read neighbouring pixels.
+3. **Discard unneeded attachments** (`rendering/mobile/discard_unused_attachments`, off): create colour and depth in the subpass path as discardable, MSAA buffers as transient. The render graph switches to storing automatically if a later command reads, so the risk is mainly that something reads **in the next frame**. This must be measured on a phone; do not build it without a device.
+4. Merging refraction and proximity fade on the tile does not exist (depth access works only through a copy). The way out would be a material hint in the checker, not a rebuild.
 
-Zu der Aussage "Godots Mobile-Renderer tut das teilweise schon": Das stimmt. Subpass-Tonemapping mit Eingabe-Anhang und verwerfbare
-MSAA-Puffer sind da. Es fehlen transiente Anhänge und das Verwerfen von Farbe und Tiefe, und jeder Compositor-Effekt, auch unserer,
-bricht den Subpass-Pfad.
+On the statement "Godot's Mobile renderer already does this in part": that is true. Subpass tonemapping with an input attachment and discardable MSAA buffers are there. Missing are transient attachments and discarding colour and depth, and every compositor effect, ours too, breaks the subpass path.
 
-## Offen
+## Open
 
-- Echte Zeiten auf der GPU (alle drei Karten) und auf einem Android-Gerät.
-- Messung von Speicher (Texturen, Puffer) je Renderer.
-- Compat: Instanzpfad (Option B) braucht eine eigene Planung, da dort Skelette, Lightmaps und Lichter über Uniforms laufen.
-- Die Merkmalstabelle oben ist aus dem Code gelesen. Eine Spalte "geprüft auf Gerät" fehlt noch.
+- Real GPU times (all three cards) and on an Android device.
+- Measuring memory (textures, buffers) per renderer.
+- Compat: the instance path (option B) needs its own planning, since skeletons, lightmaps and lights go through uniforms there.
+- The feature table above is read from the code. A column "checked on device" is still missing.

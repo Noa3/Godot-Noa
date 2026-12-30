@@ -979,6 +979,29 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 			return StringName("End");
 		};
 
+		// Unity allows several transitions between two states (any of them may fire); Godot has one per pair, so a second one is
+		// joined to the first with "or". Only when both have conditions and none of them waits for the end of the clip.
+		auto merge_transition = [&](const StringName &p_from, const StringName &p_to, const UnityYAML::Document &p_t) -> bool {
+			Ref<AnimationNodeStateMachineTransition> existing;
+			for (int i = 0; i < sm->get_transition_count(); i++) {
+				if (sm->get_transition_from(i) == p_from && sm->get_transition_to(i) == p_to) {
+					existing = sm->get_transition(i);
+				}
+			}
+			if (existing.is_null()) {
+				return false;
+			}
+			const String added = UnityAnimationConverter::condition_expression(p_t.data.get("m_Conditions", Array()));
+			const String current = existing->get_advance_expression();
+			const bool exit_time = UnityYAML::to_int(p_t.data.get("m_HasExitTime", 0)) != 0;
+			if (added.is_empty() || current.is_empty() || exit_time || existing->get_switch_mode() == AnimationNodeStateMachineTransition::SWITCH_MODE_AT_END) {
+				return false;
+			}
+			existing->set_advance_expression("(" + current + ") or (" + added + ")");
+			UnityImportReport::count("animation:second transition between two states joined with or");
+			return true;
+		};
+
 		// Pass 2: transitions.
 		for (const UnityYAML::Document *machine : machines) {
 			Array states = machine->data.get("m_ChildStates", machine->data.get("m_States", Array()));
@@ -995,6 +1018,10 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 						continue;
 					}
 					const StringName to = target_of(*td);
+					if (from != to && sm->has_transition(from, to) && merge_transition(from, to, *td)) {
+						register_triggers(*td, from, to);
+						continue;
+					}
 					if (from == to || sm->has_transition(from, to) || !sm->has_node(from) || (to != StringName("End") && !sm->has_node(to))) {
 						UnityImportReport::count("animation:transition not converted (to itself, a second one between two states, or to a state that does not exist)");
 						continue;
@@ -1015,6 +1042,10 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 				}
 				const StringName to = target_of(*td);
 				for (const StringName &from : b.all_states) {
+					if (from != to && sm->has_transition(from, to) && merge_transition(from, to, *td)) {
+						register_triggers(*td, from, to);
+						continue;
+					}
 					if (from == to || sm->has_transition(from, to) || !sm->has_node(from) || (to != StringName("End") && !sm->has_node(to))) {
 						continue;
 					}

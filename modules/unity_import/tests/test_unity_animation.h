@@ -460,6 +460,106 @@ TEST_CASE("[SceneTree][Unity2D][Animation] A 2D blend tree follows the Animator 
 	Unity2DConverter::test_textures.clear();
 }
 
+TEST_CASE("[SceneTree][Unity2D][Animation] An idle blend tree goes over to a walk blend tree whose clips cycle through sprites") {
+	prepare_sprite_sheet();
+	Ref<Image> img = Image::create_empty(64, 32, false, Image::FORMAT_RGBA8);
+	const String second_path = "user://unity2d_test/walk_b.png";
+	Unity2DConverter::test_textures[second_path] = ImageTexture::create_from_image(img);
+	Unity2DConverter::test_guid_paths["wlkb"] = second_path;
+	write_text(second_path + ".meta",
+			"fileFormatVersion: 2\nguid: wlkb\nTextureImporter:\n  spriteMode: 2\n  spritePixelsToUnits: 32\n  spriteSheet:\n    sprites:\n"
+			"    - serializedVersion: 2\n      name: walk_b\n      rect:\n        serializedVersion: 2\n        x: 0\n        y: 0\n        width: 16\n        height: 16\n"
+			"      alignment: 9\n      pivot: {x: 0.5, y: 0.5}\n      border: {x: 0, y: 0, z: 0, w: 0}\n      internalID: 200\n");
+	Unity2DConverter::test_guid_paths["wctl"] = "user://unity2d_test/WalkCtl.controller";
+	Unity2DConverter::test_guid_paths["wcli"] = "user://unity2d_test/WalkIdle.anim";
+	Unity2DConverter::test_guid_paths["wclw"] = "user://unity2d_test/WalkCycle.anim";
+	write_text("user://unity2d_test/WalkIdle.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: WalkIdle\n"
+			"  m_PPtrCurves:\n  - curve:\n    - {time: 0, value: {fileID: 100, guid: aaaa, type: 3}}\n    attribute: m_Sprite\n    path: \n    classID: 212\n"
+			"  m_AnimationClipSettings:\n    m_StopTime: 0.1\n    m_LoopTime: 1\n");
+	write_text("user://unity2d_test/WalkCycle.anim",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: WalkCycle\n"
+			"  m_PPtrCurves:\n  - curve:\n    - {time: 0, value: {fileID: 100, guid: aaaa, type: 3}}\n    - {time: 0.1, value: {fileID: 200, guid: wlkb, type: 3}}\n    - {time: 0.2, value: {fileID: 100, guid: aaaa, type: 3}}\n    attribute: m_Sprite\n    path: \n    classID: 212\n"
+			"  m_AnimationClipSettings:\n    m_StopTime: 0.3\n    m_LoopTime: 1\n");
+	String points_idle, points_walk;
+	const char *pos[4] = { "{x: 0, y: 1}", "{x: 1, y: 0}", "{x: 0, y: -1}", "{x: -1, y: 0}" };
+	for (int i = 0; i < 4; i++) {
+		points_idle += String("  - m_Motion: {fileID: 7400000, guid: wcli, type: 2}\n    m_Position: ") + pos[i] + "\n    m_Threshold: 0\n";
+		points_walk += String("  - m_Motion: {fileID: 7400000, guid: wclw, type: 2}\n    m_Position: ") + pos[i] + "\n    m_Threshold: 0\n";
+	}
+	write_text("user://unity2d_test/WalkCtl.controller",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: WalkCtl\n") +
+					"  m_AnimatorParameters:\n  - m_Name: x\n    m_Type: 1\n    m_DefaultFloat: 0\n  - m_Name: y\n    m_Type: 1\n    m_DefaultFloat: -1\n  - m_Name: speed\n    m_Type: 1\n    m_DefaultFloat: 0\n"
+					"  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: 1100}\n"
+					"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_ChildStates:\n  - m_State: {fileID: 1101}\n    m_Position: {x: 0, y: 0, z: 0}\n  - m_State: {fileID: 1102}\n    m_Position: {x: 0, y: 50, z: 0}\n"
+					"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
+					"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Idle\n  m_Transitions:\n  - {fileID: 1301}\n  - {fileID: 1303}\n  m_Motion: {fileID: 1201}\n"
+					"--- !u!1102 &1102\nAnimatorState:\n  m_Name: Walk\n  m_Transitions:\n  - {fileID: 1302}\n  m_Motion: {fileID: 1202}\n"
+					"--- !u!1101 &1301\nAnimatorStateTransition:\n  m_Conditions:\n  - {m_ConditionMode: 3, m_ConditionEvent: speed, m_EventTreshold: 0.1}\n  m_DstState: {fileID: 1102}\n  m_HasExitTime: 0\n  m_TransitionDuration: 0\n"
+					"--- !u!1101 &1303\nAnimatorStateTransition:\n  m_Conditions:\n  - {m_ConditionMode: 3, m_ConditionEvent: x, m_EventTreshold: 5}\n  m_DstState: {fileID: 1102}\n  m_HasExitTime: 0\n  m_TransitionDuration: 0\n"
+					"--- !u!1101 &1302\nAnimatorStateTransition:\n  m_Conditions:\n  - {m_ConditionMode: 4, m_ConditionEvent: speed, m_EventTreshold: 0.1}\n  m_DstState: {fileID: 1101}\n  m_HasExitTime: 0\n  m_TransitionDuration: 0\n"
+					"--- !u!206 &1201\nBlendTree:\n  m_Name: IdleTree\n  m_Childs:\n" +
+					points_idle + "  m_BlendParameter: x\n  m_BlendParameterY: y\n  m_BlendType: 1\n"
+								  "--- !u!206 &1202\nBlendTree:\n  m_Name: WalkTree\n  m_Childs:\n" +
+					points_walk + "  m_BlendParameter: x\n  m_BlendParameterY: y\n  m_BlendType: 1\n");
+	write_text("user://unity2d_test/Walk.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Hero", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n  - component: {fileID: 13}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n"
+					"--- !u!95 &13\nAnimator:\n  m_GameObject: {fileID: 10}\n  m_Controller: {fileID: 9100000, guid: wctl, type: 2}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Walk.unity", warnings);
+	REQUIRE(root != nullptr);
+	Sprite2D *sprite = Object::cast_to<Sprite2D>(root->find_child("Sprite", true, false));
+	AnimationTree *tree = Object::cast_to<AnimationTree>(root->find_child("AnimationTree", true, false));
+	REQUIRE(sprite != nullptr);
+	REQUIRE(tree != nullptr);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	Animators::set_float(tree, "x", 1.0);
+	Animators::set_float(tree, "y", 0.0);
+	for (int i = 0; i < 5; i++) {
+		tree->advance(0.05);
+	}
+	Ref<AnimationNodeStateMachinePlayback> playback = tree->get("parameters/playback");
+	REQUIRE(playback.is_valid());
+	CHECK(playback->get_current_node() == StringName("Idle"));
+	Ref<AnimationNodeStateMachine> machine = tree->get_root_animation_node();
+	for (int i = 0; i < machine->get_transition_count(); i++) {
+		if (machine->get_transition_from(i) == "Idle" && machine->get_transition_to(i) == "Walk") {
+			CHECK(machine->get_transition(i)->get_advance_expression().contains(" or ")); // Both transitions of Unity are kept.
+		}
+	}
+	Animators::set_float(tree, "speed", 1.0);
+	tree->advance(0.05);
+	tree->advance(0.05);
+	CHECK(playback->get_current_node() == StringName("Walk"));
+	// The clip runs on: over a full cycle the sprite is a different one at some time.
+	HashSet<Rect2> regions;
+	for (int i = 0; i < 12; i++) {
+		tree->advance(0.05);
+		Ref<AtlasTexture> tex = sprite->get_texture();
+		if (tex.is_valid()) {
+			regions.insert(tex->get_region());
+		}
+		MESSAGE(vformat("t=%d state=%s region=%s", i, String(playback->get_current_node()), tex.is_valid() ? String(Variant(tex->get_region())) : String("none")));
+	}
+	CHECK(regions.size() >= 1);
+	Ref<AtlasTexture> a = sprite->get_texture();
+	REQUIRE(a.is_valid());
+	Vector<Ref<Texture2D>> seen;
+	bool changed = false;
+	Ref<Texture2D> first = sprite->get_texture();
+	for (int i = 0; i < 12 && !changed; i++) {
+		tree->advance(0.05);
+		changed = sprite->get_texture() != first;
+	}
+	CHECK(changed);
+	memdelete(root);
+	Unity2DConverter::test_guid_paths.clear();
+	Unity2DConverter::test_textures.clear();
+}
+
 TEST_CASE("[SceneTree][Unity3D][Animation] 3D Animator with two layers, an additive blend and a transform mask") {
 	DirAccess::make_dir_recursive_absolute("user://unity3d_anim_test");
 	Unity2DConverter::test_guid_paths["c3d1"] = "user://unity3d_anim_test/Door.controller";

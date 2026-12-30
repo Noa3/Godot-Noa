@@ -292,6 +292,69 @@ func test_3d() -> void:
 	stack.queue_free()
 	world.queue_free()
 
+# The quality settings of the base view (temporal AA, upscalers, screen space AA, debanding, MSAA) must never make the overlay
+# opaque: its picture stays transparent outside its objects, the base picture stays visible, the overlay's object is drawn.
+func test_3d_quality() -> void:
+	print("--- 3D quality settings ---")
+	var configs := {
+		"default": {},
+		"taa": {"use_taa": true},
+		"fxaa": {"screen_space_aa": Viewport.SCREEN_SPACE_AA_FXAA},
+		"smaa": {"screen_space_aa": Viewport.SCREEN_SPACE_AA_SMAA},
+		"debanding": {"use_debanding": true},
+		"msaa 2x": {"msaa_3d": Viewport.MSAA_2X},
+		"msaa 4x": {"msaa_3d": Viewport.MSAA_4X},
+		"bilinear scale 0.7": {"scaling_3d_mode": Viewport.SCALING_3D_MODE_BILINEAR, "scaling_3d_scale": 0.7},
+		"nearest scale 0.7": {"scaling_3d_mode": Viewport.SCALING_3D_MODE_NEAREST, "scaling_3d_scale": 0.7},
+		"fsr scale 0.7": {"scaling_3d_mode": Viewport.SCALING_3D_MODE_FSR, "scaling_3d_scale": 0.7},
+		"fsr2 scale 0.7": {"scaling_3d_mode": Viewport.SCALING_3D_MODE_FSR2, "scaling_3d_scale": 0.7},
+		"fsr3 scale 0.7": {"scaling_3d_mode": Viewport.SCALING_3D_MODE_FSR3, "scaling_3d_scale": 0.7},
+		"taa + fsr2 + smaa": {"use_taa": true, "scaling_3d_mode": Viewport.SCALING_3D_MODE_FSR2, "scaling_3d_scale": 0.7, "screen_space_aa": Viewport.SCREEN_SPACE_AA_SMAA},
+	}
+	for name in configs:
+		await new_host()
+		var cfg: Dictionary = configs[name]
+		for key in cfg:
+			host.set(key, cfg[key])
+		host.own_world_3d = true
+		var world := Node3D.new()
+		host.add_child(world)
+		var we := WorldEnvironment.new()
+		var env := Environment.new()
+		env.background_mode = Environment.BG_SKY
+		env.sky = Sky.new()
+		env.sky.sky_material = ProceduralSkyMaterial.new()
+		env.tonemap_mode = Environment.TONE_MAPPER_ACES
+		we.environment = env
+		world.add_child(we)
+		var base := Camera3D.new()
+		base.position = Vector3(0, 0, 6)
+		base.cull_mask = 1
+		world.add_child(base)
+		var over := Camera3D.new()
+		over.position = Vector3(0, 0, 6)
+		over.cull_mask = 2
+		over.current = false
+		world.add_child(over)
+		box(world, RED, Vector3(2, 2, 2), Vector3(0, 0, 0), 1)
+		box(world, BLUE, Vector3(1, 1, 1), Vector3(1.2, 0, 0), 2)
+		var stack := CameraStack.new()
+		base.add_child(stack)
+		await frames(12)
+		var sky_before := px(10, 10)
+		stack.add_overlay(stack.get_path_to(over)).render_shadows = false
+		await frames(12)
+		var ovp := stack.get_overlay_viewport(0)
+		var img := ovp.get_texture().get_image()
+		var corner := img.get_pixel(10, 10)
+		var sky_after := px(10, 10)
+		check("[%s] overlay picture is transparent outside its objects" % name, corner.a < 0.02, str(corner))
+		check("[%s] the base picture stays visible with the overlay" % name, is_color(sky_after, sky_before, 0.08), "before %s after %s" % [sky_before, sky_after])
+		var blue_px := img.get_pixel(SIZE.x / 2 + 24, SIZE.y / 2)
+		check("[%s] the overlay's object is drawn opaque" % name, blue_px.a > 0.9 and blue_px.b > blue_px.r, str(blue_px))
+		stack.queue_free()
+		world.queue_free()
+
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -300,5 +363,7 @@ func _ready() -> void:
 		await test_2d()
 	if all or "3d" in args:
 		await test_3d()
+	if all or "quality" in args:
+		await test_3d_quality()
 	print("RESULT ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	get_tree().quit(1 if failures else 0)

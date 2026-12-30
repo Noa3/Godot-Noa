@@ -387,9 +387,18 @@ void CameraStack::_sync_slot(int p_index, Viewport *p_base, const Vector2i &p_pi
 	if (slot.is_3d) {
 		vp->set_msaa_3d(p_base->get_msaa_3d());
 		vp->set_screen_space_aa(p_base->get_screen_space_aa());
-		vp->set_use_taa(p_base->is_using_taa());
-		vp->set_scaling_3d_mode(p_base->get_scaling_3d_mode());
-		vp->set_scaling_3d_scale(p_base->get_scaling_3d_scale());
+		// Temporal anti-aliasing and the upscalers (FSR, FSR 2/3, DLSS, MetalFX, plugins) write an opaque picture: the overlay would cover the
+		// whole base view. The overlay never uses them; with an upscaler on the base it renders at full resolution (bilinear and
+		// nearest scaling keep the alpha channel and are inherited).
+		vp->set_use_taa(false);
+		const Viewport::Scaling3DMode base_mode = p_base->get_scaling_3d_mode();
+		if (base_mode == Viewport::SCALING_3D_MODE_BILINEAR || base_mode == Viewport::SCALING_3D_MODE_NEAREST) {
+			vp->set_scaling_3d_mode(base_mode);
+			vp->set_scaling_3d_scale(p_base->get_scaling_3d_scale());
+		} else {
+			vp->set_scaling_3d_mode(Viewport::SCALING_3D_MODE_BILINEAR);
+			vp->set_scaling_3d_scale(1.0);
+		}
 		vp->set_use_debanding(p_base->is_using_debanding());
 		vp->set_use_occlusion_culling(p_base->is_using_occlusion_culling());
 		vp->set_mesh_lod_threshold(p_base->get_mesh_lod_threshold());

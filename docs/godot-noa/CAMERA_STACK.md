@@ -15,7 +15,7 @@ From a script: `stack.add_overlay(path)`, `remove_overlay(i)`, `clear_overlays()
 
 ## How it works
 
-Each active overlay is an internal `SubViewport` with a transparent background. It shares the 2D and 3D world of the base view (same objects, lights, environment), has a camera that copies the overlay camera every frame, and is drawn over the base view by a `TextureRect` on a `CanvasLayer`. No change in the renderers: Forward+, Mobile, Compatibility and the web export behave the same. Its size follows the base viewport, including stretch modes, and it uses the base view's MSAA, scaling and debanding.
+Each active overlay is an internal `SubViewport` with a transparent background. It shares the 2D and 3D world of the base view (same objects, lights, environment), has a camera that copies the overlay camera every frame, and is drawn over the base view by a `TextureRect` on a `CanvasLayer`. No change in the renderers: Forward+, Mobile, Compatibility and the web export behave the same. Its size follows the base viewport, including stretch modes, and it uses the base view's MSAA, screen space AA, debanding and bilinear/nearest 3D scaling. Temporal anti-aliasing and the upscalers (FSR, FSR 2/3, DLSS, MetalFX) write an opaque picture, so a 3D overlay never uses them: it renders at full resolution, without TAA (test: `tests/camera_stack quality`).
 
 Costs nothing without overlays: no node, no signal connection. A disabled overlay, a hidden or missing camera, or an overlay whose list entry is removed frees its viewport.
 

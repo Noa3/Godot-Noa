@@ -89,10 +89,11 @@ TEST_CASE("[Editor][BuildInspector] A pack is read: sizes, types and files store
 	REQUIRE(build.duplicates.size() == 1);
 	CHECK(build.duplicates[0].paths.size() == 2);
 	CHECK(build.duplicates[0].wasted() == 8000);
-	// The text report names the biggest file and the duplicate advice.
+	// The text report names the biggest file and the duplicated file. (The advice sentence is translated, so the check
+	// must not depend on its wording or on the system language.)
 	const String text = GodotNoaBuildInspector::to_text(build, 3);
 	CHECK(text.contains("hero.png-abc.ctex"));
-	CHECK(text.contains("stored more than once"));
+	CHECK(text.contains(build.duplicates[0].paths[0]));
 }
 
 TEST_CASE("[Editor][BuildInspector] The report as data can be parsed again") {

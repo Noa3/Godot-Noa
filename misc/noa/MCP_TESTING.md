@@ -41,6 +41,12 @@ Regeln des Servers, die man kennen muss:
    sonst kommt ein Fehler. Nicht unterstützt (ehrlicher Fehler): `simulate_touch`, `input_record`, `input_replay`.
    Fürs Editorfenster selbst gibt es eigene Werkzeuge: `editor_ui_screenshot`, `editor_ui_click`, `editor_ui_key` (Editor mit Fenster).
 3. Werkzeuge zum Auswerten von Code (`eval`, `execute_gdscript_snippet`) sind gesperrt, solange `blazium/justamcp/allow_eval` aus ist.
+   Dazu zählt auch `remote_control_run_headless_script` (startet einen Kindprozess mit voller Engine, kein Sandkasten): es braucht `allow_eval`
+   **und** ist standardmäßig ausgeschaltet (Editor-Einstellung bzw. Projekteinstellung `blazium/justamcp/tools/remote_control_tools/blazium_remote_control_run_headless_script` auf `true`).
+   Der MCP-Client kann diese Schalter nicht selbst umlegen: `set_project_setting` und `editor_set_settings` lehnen `blazium/justamcp/allow_*`, `bind_*`, `oauth_*`,
+   `runtime_token`, `override_editor_settings`, `client_id`/`client_secret`, `*local_bearer*`, `streamable_http_*`, `mcp_clients`, `session_starts_read_only`,
+   `tools/remote_control_tools*` und alles unter `blazium/remote_control/` mit `denied:` ab. Diese Werte müssen vor dem Start in `project.godot`
+   bzw. in den Editor-Einstellungen stehen (siehe `docs/godot-noa/MCP_REMOTE_CONTROL.md`).
 4. Werkzeugnamen mit `search` suchen; ein Wort findet am meisten (zum Beispiel `screenshot`, `scene`, `node`, `input`).
 
 Nützlich zum Testen: `editor_state`, `editor_get_errors`, `editor_play_scene`, `editor_run_scene` (mit `duration_ms` und `inputs`,

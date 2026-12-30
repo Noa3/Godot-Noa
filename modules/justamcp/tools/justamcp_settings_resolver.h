@@ -41,6 +41,12 @@ public:
 	static Array resolve_array(const String &p_path, const Array &p_default = Array());
 	static void set_array(const String &p_path, const Array &p_value);
 
+	// True for settings an MCP client must not change: the switches that decide who may talk to the
+	// server and which privileged tools it may run (allow_*, bind_*, oauth_*, tokens, override flag,
+	// every blazium/remote_control/* key, the remote_control_tools enable flags). set_project_setting
+	// and editor_set_settings refuse these keys; the user changes them in the editor UI or by hand.
+	static bool is_protected_setting_key(const String &p_key);
+
 	static int resolve_server_port();
 	static int resolve_runtime_port();
 	static bool resolve_server_enabled();

@@ -214,12 +214,55 @@ namespace UnityEngine
             return false;
         }
 
-        // Unity's Play(stateName): jump to a state of the root state machine.
-        public void Play(string stateName)
+        // Unity's Play(stateName, layer): jump to a state. Without a layer (-1) the first layer that has a state of this name is used.
+        public void Play(string stateName) => PlayState(stateName, -1);
+
+        internal void PlayState(string stateName, int layer)
         {
-            if (Tree == null) return;
-            Playback()?.Start(GodotStateName(stateName));
+            if (Tree == null || stateName == null) return;
+            string godotName = GodotStateName(stateName);
+            if (layer < 0) layer = LayerOfState(godotName);
+            var pb = PlaybackOf(layer < 0 ? 0 : layer);
+            if (UnityTrace.Animator)
+                UnityTrace.Log($"[play] Play('{stateName}') on {UnityTrace.PathOf(this)}: layer={layer} playback={(pb == null ? "none" : "yes")} state_known={layer >= 0}");
+            pb?.Start(godotName);
         }
+
+        // The state machine of a layer of the controller (the tree root with one layer, else the layer's machine in the layer blend tree).
+        Godot.AnimationNodeStateMachine MachineOf(int layer)
+        {
+            if (Tree == null) return null;
+            if (Tree.TreeRoot is Godot.AnimationNodeStateMachine single) return layer == 0 ? single : null;
+            if (Tree.TreeRoot is Godot.AnimationNodeBlendTree bt && bt.HasNode("Layer" + layer)) return bt.GetNode("Layer" + layer) as Godot.AnimationNodeStateMachine;
+            return null;
+        }
+
+        // The index of the first layer that has a state of this (Godot) name; -1 when none has.
+        int LayerOfState(string godotName)
+        {
+            for (int i = 0; i < layerCount; i++)
+            {
+                var m = MachineOf(i);
+                if (m != null && m.HasNode(godotName)) return i;
+            }
+            return -1;
+        }
+
+        internal Godot.AnimationNodeStateMachinePlayback PlaybackOf(int layer)
+        {
+            if (layer <= 0) return Playback();
+            if (Tree == null) return null;
+            return Tree.Get($"parameters/Layer{layer}/playback").Obj as Godot.AnimationNodeStateMachinePlayback;
+        }
+
+        // Unity's SetFloat(name, value, dampTime, deltaTime): the parameter follows the value over about dampTime.
+        public void SetFloat(string name, float value, float dampTime, float deltaTime)
+        {
+            float current = GetFloat(name);
+            if (dampTime <= 0f || deltaTime <= 0f) { SetFloat(name, value); return; }
+            SetFloat(name, current + (value - current) * Mathf.Min(1f, deltaTime / dampTime));
+        }
+        public void SetFloat(int id, float value, float dampTime, float deltaTime) { var n = NameOf(id); if (n != null) SetFloat(n, value, dampTime, deltaTime); }
 
         // The Godot name of a state that was given in Unity's terms (renamed states, "Layer.State" paths).
         string GodotStateName(string unityName)

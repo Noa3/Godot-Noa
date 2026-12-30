@@ -66,7 +66,7 @@ namespace UnityEngine
         public Vector3 localScale
         {
             get => ctl != null ? new Vector3(ctl.Scale.X, ctl.Scale.Y, 1f) : is2D ? new Vector3(n2.Scale.X, n2.Scale.Y, 1f) : new Vector3(n.Scale.X, n.Scale.Y, n.Scale.Z);
-            set { if (ctl != null) ctl.Scale = new Godot.Vector2(value.x, value.y); else if (is2D) n2.Scale = new Godot.Vector2(value.x, value.y); else n.Scale = new Godot.Vector3(value.x, value.y, value.z); }
+            set { if (ctl != null) ctl.Scale = new Godot.Vector2(value.x, value.y); else if (is2D) n2.Scale = new Godot.Vector2(value.x, value.y); else { if (UnityTrace.ScaleWrites && (value.x == 0f || value.y == 0f || value.z == 0f)) UnityTrace.ZeroScaleSet(this, value); n.Scale = new Godot.Vector3(value.x, value.y, value.z); } }
         }
         public Vector3 lossyScale => is2D ? new Vector3(n2.GlobalScale.X, n2.GlobalScale.Y, 1f) : new Vector3(n.GlobalTransform.Basis.Scale.X, n.GlobalTransform.Basis.Scale.Y, n.GlobalTransform.Basis.Scale.Z);
 

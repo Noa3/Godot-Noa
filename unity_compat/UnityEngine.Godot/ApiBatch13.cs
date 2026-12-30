@@ -248,20 +248,21 @@ namespace UnityEngine
     {
         public bool isActiveAndEnabled => gameObject != null && gameObject.activeInHierarchy;
         public AnimatorUpdateMode updateMode { get; set; }
-        public void CrossFade(string stateName, float normalizedTransitionDuration) => Play(stateName);
-        public void CrossFade(string stateName, float normalizedTransitionDuration, int layer) => Play(stateName);
-        public void CrossFade(string stateName, float normalizedTransitionDuration, int layer, float normalizedTimeOffset) => Play(stateName);
-        public void CrossFade(string stateName, float normalizedTransitionDuration, int layer, float normalizedTimeOffset, float normalizedTransitionTime) => Play(stateName);
-        public void Play(int stateNameHash) { }
+        // Fading is not modelled: a cross fade starts the state (on its layer) right away.
+        public void CrossFade(string stateName, float normalizedTransitionDuration) => PlayState(stateName, -1);
+        public void CrossFade(string stateName, float normalizedTransitionDuration, int layer) => PlayState(stateName, layer);
+        public void CrossFade(string stateName, float normalizedTransitionDuration, int layer, float normalizedTimeOffset) => PlayState(stateName, layer);
+        public void CrossFade(string stateName, float normalizedTransitionDuration, int layer, float normalizedTimeOffset, float normalizedTransitionTime) => PlayState(stateName, layer);
+        public void Play(int stateNameHash) { var n = NameOf(stateNameHash); if (n != null) PlayState(n, -1); }
         public void CrossFade(int stateHashName, float normalizedTransitionDuration) => Play(stateHashName);
-        public void CrossFade(int stateHashName, float normalizedTransitionDuration, int layer) => Play(stateHashName);
-        public void CrossFade(int stateHashName, float normalizedTransitionDuration, int layer, float normalizedTimeOffset) => Play(stateHashName);
-        public void CrossFadeInFixedTime(string stateName, float fixedTransitionDuration) => Play(stateName);
-        public void CrossFadeInFixedTime(string stateName, float fixedTransitionDuration, int layer) => Play(stateName);
-        public void CrossFadeInFixedTime(string stateName, float fixedTransitionDuration, int layer, float fixedTimeOffset) => Play(stateName);
+        public void CrossFade(int stateHashName, float normalizedTransitionDuration, int layer) => Play(stateHashName, layer);
+        public void CrossFade(int stateHashName, float normalizedTransitionDuration, int layer, float normalizedTimeOffset) => Play(stateHashName, layer);
+        public void CrossFadeInFixedTime(string stateName, float fixedTransitionDuration) => PlayState(stateName, -1);
+        public void CrossFadeInFixedTime(string stateName, float fixedTransitionDuration, int layer) => PlayState(stateName, layer);
+        public void CrossFadeInFixedTime(string stateName, float fixedTransitionDuration, int layer, float fixedTimeOffset) => PlayState(stateName, layer);
         public void CrossFadeInFixedTime(int stateHashName, float fixedTransitionDuration) => Play(stateHashName);
-        public void CrossFadeInFixedTime(int stateHashName, float fixedTransitionDuration, int layer) => Play(stateHashName);
-        public void CrossFadeInFixedTime(int stateHashName, float fixedTransitionDuration, int layer, float fixedTimeOffset) => Play(stateHashName);
+        public void CrossFadeInFixedTime(int stateHashName, float fixedTransitionDuration, int layer) => Play(stateHashName, layer);
+        public void CrossFadeInFixedTime(int stateHashName, float fixedTransitionDuration, int layer, float fixedTimeOffset) => Play(stateHashName, layer);
         // The bone of an imported humanoid, found by name below the animator's object.
         public Transform GetBoneTransform(HumanBodyBones bone)
         {

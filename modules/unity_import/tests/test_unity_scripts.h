@@ -43,6 +43,9 @@
 #include "servers/rendering/shader_language.h"
 #include "servers/rendering/shader_types.h"
 #include "scene/3d/mesh_instance_3d.h"
+#include "scene/3d/camera_3d.h"
+#include "scene/3d/remote_transform_3d.h"
+#include "scene/gui/texture_rect.h"
 #include "scene/3d/skeleton_3d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -1195,6 +1198,49 @@ TEST_CASE("[SceneTree][UnityScripts] A Shader Graph is followed from its outputs
 	UnityShaderGraph::Result bad = UnityShaderGraph::translate("user://unity_graph_test/Bad.shadergraph", nullptr);
 	CHECK_FALSE(bad.ok);
 	CHECK(bad.unsupported.has("GradientNoise"));
+	UnityProject::test_paths.clear();
+	UnityImportReport::reset_for_tests();
+}
+
+TEST_CASE("[SceneTree][UnityScripts] A camera with a Render Texture draws into a SubViewport that a RawImage link shows") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_rt_test");
+	UnityProject::test_paths["rtex"] = "user://unity_rt_test/Portrait.renderTexture";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_rt_test/Portrait.renderTexture", header + "--- !u!84 &8400000\nRenderTexture:\n  m_Name: Portrait\n  m_Width: 64\n  m_Height: 32\n");
+	TestUnity2D::write_text("user://unity_rt_test/Level.unity",
+			header + TestUnity2D::go_doc(100, "Eye", "  - component: {fileID: 101}\n  - component: {fileID: 102}\n  - component: {fileID: 103}\n") +
+					TestUnity2D::transform_doc(101, 100, "{x: 1, y: 2, z: 3}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+					"--- !u!33 &102\nMeshFilter:\n  m_GameObject: {fileID: 100}\n  m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}\n"
+					"--- !u!20 &103\nCamera:\n  m_GameObject: {fileID: 100}\n  m_Enabled: 1\n  m_ClearFlags: 2\n  m_BackGroundColor: {r: 0, g: 0, b: 0, a: 0}\n  m_TargetTexture: {fileID: 8400000, guid: rtex, type: 2}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_rt_test/Level.unity", warnings);
+	REQUIRE(root != nullptr);
+	SubViewport *view = Object::cast_to<SubViewport>(root->find_child("RenderTexture", true, false));
+	REQUIRE(view != nullptr);
+	CHECK(view->get_size() == Vector2i(64, 32));
+	CHECK(view->has_transparent_background());
+	CHECK(String(view->get_meta("unity_render_texture")) == "rtex");
+	Camera3D *inner = Object::cast_to<Camera3D>(view->get_node_or_null(NodePath("Camera")));
+	REQUIRE(inner != nullptr);
+	CHECK(inner->is_current());
+	RemoteTransform3D *link = Object::cast_to<RemoteTransform3D>(view->get_parent()->get_node_or_null(NodePath("CameraLink")));
+	REQUIRE(link != nullptr);
+	CHECK(link->get_remote_node() == NodePath("../RenderTexture/Camera"));
+	CHECK_FALSE(Object::cast_to<Camera3D>(view->get_parent())->is_current());
+	// A RawImage's link hands the viewport's image to its rectangle.
+	TextureRect *rect = memnew(TextureRect);
+	Node *rt_link = Object::cast_to<Node>(ClassDB::instantiate("UnityRenderTextureLink"));
+	rt_link->set("guid", "rtex");
+	rect->add_child(rt_link);
+	SceneTree::get_singleton()->get_root()->add_child(rect);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	SceneTree::get_singleton()->process(0.0);
+	SceneTree::get_singleton()->process(0.0);
+	CHECK(bool(rt_link->call("is_linked")));
+	CHECK(rect->get_texture().is_valid());
+	memdelete(rect);
+	memdelete(root);
 	UnityProject::test_paths.clear();
 	UnityImportReport::reset_for_tests();
 }

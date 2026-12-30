@@ -71,13 +71,21 @@ namespace UnityEngine
                     float inherited = 1f;
                     for (Godot.Node p = n; p != null; p = p.GetParent()) if (p is Godot.CanvasItem pc) inherited *= pc.Modulate.A * (p == n ? pc.SelfModulate.A : 1f);
                     line.Append($" visible={ci.Visible} in_tree={ci.IsVisibleInTree()} alpha_own={ci.Modulate.A:0.##} alpha_total={inherited:0.##} layer_mask={ci.VisibilityLayer} z={ci.ZIndex}");
-                    if (n is Godot.Control c) line.Append($" rect={c.GetGlobalRect()}");
+                    if (n is Godot.Control c)
+                    {
+                        line.Append($" rect={c.GetGlobalRect()} modulate={ci.Modulate} self_modulate={ci.SelfModulate} clip_contents={c.ClipContents} mouse_filter={c.MouseFilter} material={(ci.Material == null ? "none" : ci.Material.GetClass())}");
+                        // The first ancestor that clips and does not contain this rectangle: the picture may be there but cut away.
+                        for (var anc = n.GetParent() as Godot.Control; anc != null; anc = anc.GetParent() as Godot.Control)
+                            if (anc.ClipContents && !anc.GetGlobalRect().Intersects(c.GetGlobalRect())) { line.Append($" clipped_away_by={anc.Name} (rect {anc.GetGlobalRect()})"); break; }
+                        var vr = c.GetViewportRect();
+                        if (!vr.Intersects(c.GetGlobalRect())) line.Append($" outside_viewport={vr}");
+                    }
                     else if (n is Godot.Node2D n2) line.Append($" pos={n2.GlobalPosition}");
                     if (n is Godot.Sprite2D sp) line.Append($" texture={(sp.Texture != null ? "set" : "none")}");
                     else if (n is Godot.TextureRect tr) line.Append($" texture={(tr.Texture != null ? "set" : "none")}");
                     Godot.CanvasLayer layer = null;
                     for (Godot.Node p = n.GetParent(); p != null && layer == null; p = p.GetParent()) layer = p as Godot.CanvasLayer;
-                    line.Append(layer != null ? $" canvas_layer={layer.Layer} (visible={layer.Visible})" : " canvas_layer=none");
+                    line.Append(layer != null ? $" canvas_layer={layer.Layer} (visible={layer.Visible}, offset={layer.Offset}, scale={layer.Scale}, follow_viewport={layer.FollowViewportEnabled})" : " canvas_layer=none");
                 }
                 else if (n is Godot.Node3D n3)
                 {
@@ -272,6 +280,27 @@ namespace UnityEngine
                     sb.AppendLine($"  bone {i} '{d["name"]}' driven={driven} rest={d["rest"]} pose_pos={d["pose_position"]} pose_rot={d["pose_rotation"]} pose_scale={d["pose_scale"]}" +
                         (driven ? $" object={d["object"]} object_world_scale={d["object_world_scale"]} object_local_scale={d["object_local_scale"]} axis_angle={d["axis_angle"]} object_world={d["applied_world"]}" : "") + $" bind={bind}");
                 }
+                // Bones whose scale is zero on an axis: who they are, their parents and what drives them. A skin that lies flat has these.
+                int zeroShown = 0;
+                for (int i = 0; i < sk.GetBoneCount() && zeroShown < 12; i++)
+                {
+                    var d = (Godot.Collections.Dictionary)n.Call("get_bone_debug", i);
+                    var sc = (Godot.Vector3)d["pose_scale"];
+                    if (Math.Abs(sc.X) > 1e-4f && Math.Abs(sc.Y) > 1e-4f && Math.Abs(sc.Z) > 1e-4f) continue;
+                    zeroShown++;
+                    var chain = new StringBuilder();
+                    for (int b = sk.GetBoneParent(i); b >= 0; b = sk.GetBoneParent(b)) chain.Append($" <- {sk.GetBoneName(b)}(scale {sk.GetBonePoseScale(b)}, rest scale {sk.GetBoneRest(b).Basis.Scale})");
+                    string driver = "";
+                    if ((bool)d["driven"])
+                    {
+                        driver = $" driven by {d["object"]} (local scale {d["object_local_scale"]}, world scale {d["object_world_scale"]})";
+                        var obj = sk.GetNodeOrNull((string)d["object"]) as Godot.Node3D ?? n.GetTree().Root.GetNodeOrNull((string)d["object"]) as Godot.Node3D;
+                        for (var up = obj?.GetParent() as Godot.Node3D; up != null; up = up.GetParent() as Godot.Node3D)
+                            driver += $" <- {up.Name}(scale {up.Scale}, rot {up.RotationDegrees})";
+                    }
+                    sb.AppendLine($"  zero_scale_bone {i} '{d["name"]}' pose_scale={sc} rest={d["rest"]}{driver} parents:{chain}");
+                }
+                sb.AppendLine($"  skeleton rotation_degrees={sk.GlobalRotationDegrees} scale={sk.Scale}, parents: " + Chain(sk));
             }
         }
 

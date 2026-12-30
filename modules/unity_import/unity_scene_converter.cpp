@@ -61,6 +61,7 @@
 #include "scene/3d/physics/collision_shape_3d.h"
 #include "scene/3d/physics/rigid_body_3d.h"
 #include "scene/3d/physics/static_body_3d.h"
+#include "scene/3d/remote_transform_3d.h"
 #include "scene/3d/skeleton_3d.h"
 #include "scene/3d/visual_instance_3d.h"
 #include "scene/3d/world_environment.h"
@@ -1264,7 +1265,40 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 					}
 				}
 				if (renders_to_texture) {
-					UnityImportReport::count("warning:camera renders into a texture (m_TargetTexture): not the view of the scene");
+					if (!overlay && ClassDB::class_exists("UnityRenderTextureLink")) {
+						// The camera draws into a SubViewport (tagged with the asset's guid, shown by the RawImages that use it); a RemoteTransform3D
+						// moves the real camera with this one. This node stays as the object and is never current.
+						const String rt_guid = _ref_guid(target_texture);
+						Vector2i rt_size(256, 256);
+						Vector<UnityYAML::Document> rt_docs;
+						const String rt_path = UnityProject::get_path(rt_guid);
+						if (!rt_path.is_empty() && UnityYAML::parse_file(rt_path, rt_docs) == OK) {
+							for (const UnityYAML::Document &rd : rt_docs) {
+								if (rd.data.has("m_Width") && rd.data.has("m_Height")) {
+									rt_size = Vector2i(MAX(1, (int)UnityYAML::to_int(rd.data["m_Width"], 256)), MAX(1, (int)UnityYAML::to_int(rd.data["m_Height"], 256)));
+									break;
+								}
+							}
+						}
+						SubViewport *rt_view = memnew(SubViewport);
+						rt_view->set_name("RenderTexture");
+						rt_view->set_size(rt_size);
+						rt_view->set_transparent_background(true);
+						rt_view->set_update_mode(SubViewport::UPDATE_ALWAYS);
+						rt_view->set_meta("unity_render_texture", rt_guid);
+						Camera3D *rt_cam = Object::cast_to<Camera3D>(cam->duplicate());
+						rt_cam->set_name("Camera");
+						rt_cam->set_current(true);
+						rt_view->add_child(rt_cam);
+						cam->add_child(rt_view, true);
+						RemoteTransform3D *link = memnew(RemoteTransform3D);
+						link->set_name("CameraLink");
+						cam->add_child(link, true);
+						link->set_remote_node(NodePath("../RenderTexture/Camera"));
+						UnityImportReport::count("converted:camera with a Render Texture -> SubViewport with the camera");
+					} else {
+						UnityImportReport::count("warning:camera renders into a texture (m_TargetTexture): not the view of the scene");
+					}
 				}
 				if (overlay && UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) == 0) {
 					cam->set_visible(false); // A disabled overlay camera is off until a script enables it.

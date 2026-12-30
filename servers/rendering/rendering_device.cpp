@@ -33,6 +33,7 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/io/config_file.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
@@ -8763,6 +8764,114 @@ String RenderingDevice::get_device_pipeline_cache_uuid() const {
 	return driver->get_pipeline_cache_uuid();
 }
 
+// Godot-Noa: ubershader safety net.
+//
+// Three layers, all only active in "Auto" mode:
+// 1. The Vulkan driver turns ubershaders off for known bad drivers (driver_workarounds.disable_ubershaders).
+// 2. A build that fails over and over turns them off for the rest of the run and for later runs.
+// 3. On Qualcomm GPUs a small marker file exists while an ubershader pipeline is being built. If the app dies inside the
+//    driver's compiler, the marker is still there at the next start and ubershaders stay off for that driver.
+static const char *UBERSHADER_QUIRKS_FILE = "user://godot_noa_gpu_quirks.cfg";
+static const char *UBERSHADER_GUARD_FILE = "user://godot_noa_ubershader_guard";
+
+void RenderingDevice::_ubershader_quirks_initialize() {
+	const int mode = GLOBAL_GET("rendering/rendering_device/driver_quirks/ubershaders");
+	ubershaders_forced_on = mode == GpuQuirks::UBERSHADERS_ON;
+	ubershaders_off_by_driver = mode == GpuQuirks::UBERSHADERS_OFF || driver->get_driver_workarounds().disable_ubershaders;
+	if (mode != GpuQuirks::UBERSHADERS_AUTO) {
+		return;
+	}
+
+	ubershader_quirks_key = GpuQuirks::quirks_key(device.name, driver->get_pipeline_cache_uuid());
+	const bool is_qualcomm = device.vendor == RenderingContextDriver::Vendor::VENDOR_QUALCOMM;
+	ubershader_guard_enabled = bool(GLOBAL_GET("rendering/rendering_device/driver_quirks/crash_guard")) && is_qualcomm;
+
+	// An earlier run found this driver broken.
+	Ref<ConfigFile> quirks;
+	quirks.instantiate();
+	if (quirks->load(UBERSHADER_QUIRKS_FILE) == OK && bool(quirks->get_value(ubershader_quirks_key, "ubershaders_broken", false))) {
+		ubershaders_off_at_runtime.set();
+		print_line(vformat("GodotN: ubershaders are off for \"%s\" (an earlier run failed with them; delete %s or set rendering/rendering_device/driver_quirks/ubershaders to On to try again).", device.name, UBERSHADER_QUIRKS_FILE));
+	}
+
+	// The last run died while building an ubershader pipeline.
+	if (ubershader_guard_enabled && FileAccess::exists(UBERSHADER_GUARD_FILE)) {
+		String stale_key = FileAccess::get_file_as_string(UBERSHADER_GUARD_FILE).strip_edges();
+		DirAccess::remove_absolute(UBERSHADER_GUARD_FILE);
+		if (stale_key == ubershader_quirks_key && !ubershaders_off_at_runtime.is_set()) {
+			ubershaders_off_at_runtime.set();
+			_ubershader_remember_broken("the app ended while an ubershader pipeline was being built");
+		}
+	}
+
+	if (ubershaders_disabled()) {
+		print_line(vformat("GodotN: ubershaders are off on \"%s\". Materials may hitch the first time they are used.", device.name));
+	}
+}
+
+void RenderingDevice::_ubershader_remember_broken(const String &p_reason) {
+	if (ubershader_quirks_key.is_empty()) {
+		return;
+	}
+	WARN_PRINT(vformat("GodotN: turning ubershaders off for \"%s\": %s.", device.name, p_reason));
+	Ref<ConfigFile> quirks;
+	quirks.instantiate();
+	quirks->load(UBERSHADER_QUIRKS_FILE); // A missing file is fine.
+	quirks->set_value(ubershader_quirks_key, "ubershaders_broken", true);
+	quirks->set_value(ubershader_quirks_key, "reason", p_reason);
+	quirks->save(UBERSHADER_QUIRKS_FILE);
+}
+
+void RenderingDevice::ubershader_compile_begin() {
+	if (ubershader_compiles_in_flight.increment() == 1 && ubershader_guard_enabled) {
+		MutexLock lock(ubershader_guard_mutex);
+		if (!ubershader_guard_file_written) {
+			Ref<FileAccess> f = FileAccess::open(UBERSHADER_GUARD_FILE, FileAccess::WRITE);
+			if (f.is_valid()) {
+				f->store_string(ubershader_quirks_key);
+				f->flush();
+				ubershader_guard_file_written = true;
+			}
+		}
+	}
+}
+
+void RenderingDevice::ubershader_compile_end(bool p_ok) {
+	ubershader_last_compile_end_msec.set(OS::get_singleton()->get_ticks_msec());
+	ubershader_compiles_in_flight.decrement();
+
+	if (p_ok || ubershaders_forced_on || ubershader_quirks_key.is_empty()) {
+		return; // Quirks are only handled in Auto mode.
+	}
+	bool give_up = false;
+	{
+		MutexLock lock(ubershader_guard_mutex);
+		give_up = ubershader_health.record(false);
+	}
+	if (give_up) {
+		ubershaders_off_at_runtime.set();
+		_ubershader_remember_broken(vformat("%d ubershader pipelines failed to build", GpuQuirks::UbershaderHealth::FAILURE_LIMIT));
+	}
+}
+
+void RenderingDevice::_ubershader_guard_tick() {
+	// Called once per frame. Keep the marker while builds are running, remove it one second after the last one.
+	if (!ubershader_guard_file_written) {
+		return;
+	}
+	if (ubershader_compiles_in_flight.get() == 0 && OS::get_singleton()->get_ticks_msec() - ubershader_last_compile_end_msec.get() > 1000) {
+		_ubershader_guard_remove();
+	}
+}
+
+void RenderingDevice::_ubershader_guard_remove() {
+	MutexLock lock(ubershader_guard_mutex);
+	if (ubershader_guard_file_written) {
+		DirAccess::remove_absolute(UBERSHADER_GUARD_FILE);
+		ubershader_guard_file_written = false;
+	}
+}
+
 RenderingDevice::DriverWorkarounds RenderingDevice::get_driver_workarounds() const {
 	return driver->get_driver_workarounds();
 }
@@ -8776,6 +8885,8 @@ void RenderingDevice::swap_buffers(bool p_present) {
 		observer_recording = false;
 	}
 #endif
+
+	_ubershader_guard_tick();
 
 	GodotProfileZoneGroupedFirst(_profile_zone, "_end_frame");
 	_end_frame();
@@ -9558,6 +9669,10 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
 		}
 	}
 
+	if (is_main_instance) {
+		_ubershader_quirks_initialize();
+	}
+
 	// Find the best method available for VRS on the current hardware.
 	_vrs_detect_method();
 
@@ -9845,6 +9960,9 @@ uint64_t RenderingDevice::limit_get(Limit p_limit) const {
 
 void RenderingDevice::finalize() {
 	ERR_RENDER_THREAD_GUARD();
+
+	// A clean shutdown is not a crash during a pipeline build.
+	_ubershader_guard_remove();
 
 	if (!frames.is_empty()) {
 		// Wait for all frames to have finished rendering.

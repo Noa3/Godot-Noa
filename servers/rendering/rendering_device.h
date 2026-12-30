@@ -40,6 +40,7 @@
 #include "core/variant/type_info.h"
 #include "core/variant/typed_array.h"
 #include "servers/display/display_server_enums.h"
+#include "servers/rendering/gpu_quirks.h"
 #include "servers/rendering/rendering_device_commons.h"
 #include "servers/rendering/rendering_device_driver.h"
 #include "servers/rendering/rendering_device_enums.h"
@@ -1258,6 +1259,22 @@ private:
 	RID_Owner<RenderPipeline, true> render_pipeline_owner;
 
 	bool pipeline_cache_enabled = false;
+
+	// Godot-Noa: ubershader safety net (driver quirks), see ubershaders_disabled().
+	bool ubershaders_forced_on = false;
+	bool ubershaders_off_by_driver = false;
+	SafeFlag ubershaders_off_at_runtime;
+	SafeNumeric<uint32_t> ubershader_compiles_in_flight;
+	SafeNumeric<uint64_t> ubershader_last_compile_end_msec;
+	Mutex ubershader_guard_mutex;
+	GpuQuirks::UbershaderHealth ubershader_health;
+	bool ubershader_guard_enabled = false;
+	bool ubershader_guard_file_written = false;
+	String ubershader_quirks_key;
+	void _ubershader_quirks_initialize();
+	void _ubershader_guard_tick();
+	void _ubershader_guard_remove();
+	void _ubershader_remember_broken(const String &p_reason);
 	size_t pipeline_cache_size = 0;
 	size_t pipeline_cache_max_size = 0; // Bytes; from rendering/rendering_device/pipeline_cache/max_size_mb.
 	bool pipeline_cache_full = false; // Set once the cache outgrows pipeline_cache_max_size; saving stops.
@@ -2101,6 +2118,14 @@ public:
 	String get_device_pipeline_cache_uuid() const;
 
 	DriverWorkarounds get_driver_workarounds() const;
+
+	// Godot-Noa: whether the renderer should leave out ubershader pipelines. True when the driver workarounds ask for it
+	// (known bad Adreno drivers), after a crash during an earlier ubershader build, or after repeated failures; false
+	// when the project forces them on. See docs/godot-noa/ADRENO.md.
+	bool ubershaders_disabled() const { return ubershaders_forced_on ? false : (ubershaders_off_by_driver || ubershaders_off_at_runtime.is_set()); }
+	// Wrap every ubershader pipeline build. The end call tells the device whether it worked.
+	void ubershader_compile_begin();
+	void ubershader_compile_end(bool p_ok);
 
 	uint64_t get_frames_drawn() const { return frames_drawn; }
 

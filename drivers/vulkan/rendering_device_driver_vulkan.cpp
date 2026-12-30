@@ -37,6 +37,7 @@
 #include "core/os/os.h"
 #include "core/templates/fixed_vector.h"
 #include "drivers/vulkan/vulkan_hooks.h"
+#include "servers/rendering/gpu_quirks.h"
 #include "servers/rendering/upscaler_plugin.h"
 
 #include <thirdparty/misc/smolv.h>
@@ -801,6 +802,14 @@ void RenderingDeviceDriverVulkan::_check_driver_workarounds(const VkPhysicalDevi
 		driver_workarounds.disable_ubershaders =
 				p_device_properties.vendorID == RenderingContextDriver::Vendor::VENDOR_QUALCOMM &&
 				strstr(p_driver_properties->driverInfo, "Compiler Version: EV031.32.02.") != nullptr;
+	}
+
+	// Godot-Noa: the same for the whole Adreno 6xx family (Galaxy A52 class: Adreno 618/619/642L, also 650/660). Upstream only
+	// knows one compiler version; the cost of being too careful is a hitch on the first use of a material. The project
+	// setting rendering/rendering_device/driver_quirks/ubershaders can force them on or off. Not applied to Turnip
+	// (Mesa's open driver). Derived from upstream reports, not tested on a device: docs/godot-noa/ADRENO.md.
+	if (GpuQuirks::auto_disable_ubershaders(p_device_properties.vendorID == RenderingContextDriver::Vendor::VENDOR_QUALCOMM, String::utf8(p_device_properties.deviceName))) {
+		driver_workarounds.disable_ubershaders = true;
 	}
 
 	// Workaround for a bug in NVIDIA drivers where submitting a render pass with no bound pipeline and an attachment using the "Don't Care" store operation causes a crash.

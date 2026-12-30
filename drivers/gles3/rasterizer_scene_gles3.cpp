@@ -3297,7 +3297,10 @@ void RasterizerSceneGLES3::_group_elements_by_lightmap(RenderList &p_list) {
 			for (uint32_t i = run_start; i < run_end; i++) {
 				const GeometryInstanceGLES3 *owner = elements[i]->owner;
 				// Index as the tie breaker, so the order within a lightmap stays as it was.
-				lightmap_group_scratch.push_back({ owner->uses_lightmap ? owner->lightmap_instance.get_id() : 0, i - run_start });
+				LightmapGroupEntry entry;
+				entry.lightmap_id = owner->uses_lightmap ? uint64_t(owner->lightmap_instance.get_id()) : 0;
+				entry.index = i - run_start;
+				lightmap_group_scratch.push_back(entry);
 			}
 			SortArray<LightmapGroupEntry> sorter;
 			sorter.sort(lightmap_group_scratch.ptr(), lightmap_group_scratch.size());

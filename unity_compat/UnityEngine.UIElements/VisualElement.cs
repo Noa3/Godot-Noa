@@ -243,6 +243,7 @@ namespace UnityEngine.UIElements
         public override void RegisterCallback<T>(EventCallback<T> callback, TrickleDown useTrickleDown = TrickleDown.NoTrickleDown)
         {
             if (!callbacks.TryGetValue(typeof(T), out var list)) callbacks[typeof(T)] = list = new List<Delegate>();
+            if (list.Contains(callback)) return; // Unity ignores the same callback registered twice.
             list.Add(callback);
             Hook(typeof(T));
         }
@@ -272,25 +273,32 @@ namespace UnityEngine.UIElements
             if (type == typeof(ClickEvent))
             {
                 if (control is Godot.BaseButton button) button.Pressed += () => Dispatch(new ClickEvent { position = Px.ToUnity(control.GetGlobalMousePosition()), localPosition = Px.ToUnity(control.GetLocalMousePosition()), button = 0 });
-                else { MakePickable(); control.GuiInput += OnClickInput; }
+                else { MakePickable(); HookInput(OnClickInput); }
             }
             else if (type == typeof(MouseDownEvent) || type == typeof(MouseUpEvent) || type == typeof(PointerDownEvent) || type == typeof(PointerUpEvent))
             {
                 MakePickable();
-                control.GuiInput += OnMouseInput;
+                HookInput(OnMouseInput);
             }
-            else if (type == typeof(MouseEnterEvent) || type == typeof(PointerEnterEvent)) { MakePickable(); control.MouseEntered += () => { Dispatch(new MouseEnterEvent()); Dispatch(new PointerEnterEvent()); }; }
-            else if (type == typeof(MouseLeaveEvent) || type == typeof(PointerLeaveEvent)) { MakePickable(); control.MouseExited += () => { Dispatch(new MouseLeaveEvent()); Dispatch(new PointerLeaveEvent()); }; }
+            else if (type == typeof(MouseEnterEvent) || type == typeof(PointerEnterEvent)) { hooked.Add(typeof(MouseEnterEvent)); hooked.Add(typeof(PointerEnterEvent)); MakePickable(); control.MouseEntered += () => { Dispatch(new MouseEnterEvent()); Dispatch(new PointerEnterEvent()); }; }
+            else if (type == typeof(MouseLeaveEvent) || type == typeof(PointerLeaveEvent)) { hooked.Add(typeof(MouseLeaveEvent)); hooked.Add(typeof(PointerLeaveEvent)); MakePickable(); control.MouseExited += () => { Dispatch(new MouseLeaveEvent()); Dispatch(new PointerLeaveEvent()); }; }
             else if (type == typeof(FocusEvent)) control.FocusEntered += () => Dispatch(new FocusEvent());
             else if (type == typeof(BlurEvent)) control.FocusExited += () => Dispatch(new BlurEvent());
             else if (type == typeof(AttachToPanelEvent)) control.TreeEntered += () => Dispatch(new AttachToPanelEvent());
             else if (type == typeof(DetachFromPanelEvent)) control.TreeExiting += () => Dispatch(new DetachFromPanelEvent());
-            else if (type == typeof(MouseMoveEvent) || type == typeof(PointerMoveEvent) || type == typeof(WheelEvent) || type == typeof(KeyUpEvent)) { MakePickable(); control.GuiInput += OnExtraInput; }
+            else if (type == typeof(MouseMoveEvent) || type == typeof(PointerMoveEvent) || type == typeof(WheelEvent) || type == typeof(KeyUpEvent)) { MakePickable(); HookInput(OnExtraInput); }
             else if (type == typeof(FocusInEvent)) control.FocusEntered += () => Dispatch(new FocusInEvent());
             else if (type == typeof(FocusOutEvent)) control.FocusExited += () => Dispatch(new FocusOutEvent());
             else if (type == typeof(GeometryChangedEvent)) control.Resized += () => Dispatch(new GeometryChangedEvent());
-            else if (type == typeof(KeyDownEvent)) control.GuiInput += OnKeyInput;
-            else if (typeof(NavigationEventBase).IsAssignableFrom(type) && navHooked == false) { navHooked = true; control.GuiInput += OnNavigationInput; }
+            else if (type == typeof(KeyDownEvent)) HookInput(OnKeyInput);
+            else if (typeof(NavigationEventBase).IsAssignableFrom(type) && navHooked == false) { navHooked = true; HookInput(OnNavigationInput); }
+        }
+
+        // Several event types share one input handler; the signal is connected to it once per element.
+        readonly HashSet<string> inputHooks = new HashSet<string>();
+        void HookInput(Godot.Control.GuiInputEventHandler handler)
+        {
+            if (inputHooks.Add(handler.Method.Name)) control.GuiInput += handler;
         }
 
         bool navHooked;

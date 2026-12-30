@@ -170,7 +170,7 @@ namespace UnityEngine
                     if (e is Godot.Control c)
                     {
                         string classes = "";
-                        try { var cl = c.Call("get_classes"); classes = string.Join(" ", cl.AsGodotArray().Select(v => v.ToString())); } catch { }
+                        try { if (!c.HasMethod("get_classes")) throw new InvalidOperationException(); var cl = c.Call("get_classes"); classes = string.Join(" ", cl.AsStringArray()); } catch { }
                         object text = c.Get("text").VariantType == Godot.Variant.Type.String ? c.Get("text").AsString().Length : (object)"-";
                         sb.AppendLine($"{new string(' ', depth * 2)}el {c.Name} ({c.GetClass()}) .{classes} pos={c.Position} size={c.Size} visible={c.Visible} shown={c.IsVisibleInTree()} opacity={c.Modulate.A:0.##} textLen={text}");
                     }

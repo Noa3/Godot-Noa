@@ -159,11 +159,15 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 			p_task->group->done_semaphore.post();
 			p_task->group->completed.set_to(true);
 		}
-		uint32_t max_users = p_task->group->tasks_used.get() + 1; // Add 1 because the thread waiting for it is also user. Read before to avoid another thread freeing task after increment.
+		uint32_t max_users = _group_get_final_users(p_task->group); // Read before to avoid another thread freeing task after increment.
+		_group_test_delay();
 		uint32_t finished_users = p_task->group->finished.increment();
 
 		if (finished_users == max_users) {
 			// Get rid of the group, because nobody else is using it.
+			DEV_ASSERT(p_task->group->ramp_pending.get() == 0 || p_task->group->index.get() >= p_task->group->max);
+			DEV_ASSERT(p_task->group->completed_index.get() == p_task->group->max);
+			_group_check_final_users(p_task->group, max_users);
 			MutexLock task_lock(task_mutex);
 			group_allocator.free(p_task->group);
 		}
@@ -720,6 +724,38 @@ void WorkerThreadPool::notify_yield_over(TaskID p_task_id) {
 	td.cond_var.notify_one();
 }
 
+void WorkerThreadPool::_group_test_delay() {
+	// Lets a test stretch the time between a thread reading the number of users of a group and reporting that it
+	// is done, which is the window in which the number could go stale.
+	const uint32_t delay = group_test_delay_usec.get();
+	if (delay > 0) {
+		const uint64_t start = OS::get_singleton()->get_ticks_usec();
+		while (OS::get_singleton()->get_ticks_usec() - start < delay) {
+		}
+	}
+}
+
+void WorkerThreadPool::_group_check_final_users(Group *p_group, uint32_t p_max_users) {
+	// No task may have been added to the group after the count was read.
+	DEV_ASSERT(p_group->tasks_used.get() + 1 == p_max_users);
+	if (p_group->tasks_used.get() + 1 != p_max_users) {
+		group_accounting_errors.increment();
+	}
+}
+
+uint32_t WorkerThreadPool::_group_get_final_users(Group *p_group) {
+	// Users of a group are its tasks plus the thread waiting for it. Tasks can still be added to a group while it
+	// has pending ones (_group_ramp_up), even after its elements ran out for the thread asking. That thread's
+	// ramp-up check and add happen under task_mutex, so reading the count under the same mutex returns the final
+	// number: either the add already happened, or the ramp-up sees the elements are gone and adds nothing.
+	// Groups without pending tasks never change their count and need no lock.
+	if (p_group->ramp_pending.get() == 0) {
+		return p_group->tasks_used.get() + 1;
+	}
+	MutexLock lock(task_mutex);
+	return p_group->tasks_used.get() + 1;
+}
+
 void WorkerThreadPool::_group_ramp_up(Group *p_group, uint32_t p_remaining_elements, uint64_t p_probe_usec, uint32_t p_probe_elements) {
 	if (p_remaining_elements == 0 || p_probe_elements == 0 || group_ramp_min_us == 0) {
 		return;
@@ -745,8 +781,12 @@ void WorkerThreadPool::_group_ramp_up(Group *p_group, uint32_t p_remaining_eleme
 	if (add == 0) {
 		return;
 	}
-	p_group->ramp_pending.sub(add);
+	// Tests stretch the time between the check above and the add below (still under the mutex).
+	_group_test_delay();
+	// The count of tasks goes up before the pending count goes down: a thread that sees no pending tasks (see
+	// _group_get_final_users) is then guaranteed to see the final count too.
 	p_group->tasks_used.add(add);
+	p_group->ramp_pending.sub(add);
 
 	Task **tasks_posted = (Task **)alloca(sizeof(Task *) * add);
 	for (uint32_t i = 0; i < add; i++) {
@@ -874,11 +914,13 @@ void WorkerThreadPool::wait_for_group_task_completion(GroupID p_group) {
 			_lock_unlockable_mutexes();
 		}
 
-		uint32_t max_users = group->tasks_used.get() + 1; // Add 1 because the thread waiting for it is also user. Read before to avoid another thread freeing task after increment.
+		uint32_t max_users = _group_get_final_users(group); // Read before to avoid another thread freeing task after increment.
+		_group_test_delay();
 		uint32_t finished_users = group->finished.increment(); // fetch happens before inc, so increment later.
 
 		if (finished_users == max_users) {
 			// All tasks using this group are gone (finished before the group), so clear the group too.
+			_group_check_final_users(group, max_users);
 			MutexLock task_lock(task_mutex);
 			group_allocator.free(group);
 		}

@@ -208,6 +208,11 @@ private:
 	uint32_t group_width = 0; // Tasks of a group with the automatic task count, at most.
 	uint32_t group_ramp_min_us = 200; // Work per worker (microseconds) that justifies waking another one; 0 = wake all at once.
 	uint32_t group_start_tasks = 2; // Tasks of the first wave of a group with the automatic task count.
+	uint32_t _group_get_final_users(Group *p_group);
+	void _group_test_delay();
+	void _group_check_final_users(Group *p_group, uint32_t p_max_users);
+	SafeNumeric<uint32_t> group_test_delay_usec; // Set by tests only.
+	SafeNumeric<uint32_t> group_accounting_errors; // Only ever raised if the accounting that frees groups is broken.
 	void _group_ramp_up(Group *p_group, uint32_t p_remaining_elements, uint64_t p_probe_usec, uint32_t p_probe_elements);
 
 	void _post_tasks(Task **p_tasks, uint32_t p_count, bool p_high_priority, MutexLock<BinaryMutex> &p_lock, bool p_pump_task);
@@ -336,6 +341,9 @@ public:
 	// p_group_ramp_min_us: see group_ramp_min_us.
 	void init(int p_thread_count = -1, float p_low_priority_task_ratio = 0.3, int p_group_width = 0, int p_group_ramp_min_us = 200);
 	// Changes the group settings of init() while the pool runs (groups that already started keep their plan). A width of 0 or less means the number of physical cores. Used by tests.
+	// Number of groups that were freed with a stale count of users (always 0 unless the accounting is broken).
+	uint32_t get_group_accounting_errors() const { return group_accounting_errors.get(); }
+	void set_group_test_delay(uint32_t p_usec) { group_test_delay_usec.set(p_usec); }
 	void set_group_tuning(int p_group_width, int p_group_ramp_min_us, int p_group_start_tasks = 2);
 	void exit_languages_threads();
 	void finish();

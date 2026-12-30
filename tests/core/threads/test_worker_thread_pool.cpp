@@ -209,6 +209,57 @@ TEST_CASE("[WorkerThreadPool] Group tasks with the automatic count start small, 
 	pool->set_group_tuning(0, 200, 2); // Back to the defaults (the width is clamped to the thread count).
 }
 
+static void static_uneven_group_test(void *p_arg, uint32_t p_element) {
+	const uint32_t p_index = p_element + uint32_t(reinterpret_cast<uintptr_t>(p_arg)); // Slice of the counters of this group.
+	// The first element is long and the others are cheap. The thread that runs the long one asks for more workers
+	// (its measurement says the rest of the group is long) while the other thread, which only saw cheap elements,
+	// runs the group out of elements, which is the moment the number of tasks of the group must not change anymore.
+	const uint64_t spin_usec = p_element == 0 ? 500 : 1;
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	while (OS::get_singleton()->get_ticks_usec() - start < spin_usec) {
+	}
+	counter[p_index].increment();
+}
+
+TEST_CASE("[WorkerThreadPool] Groups that wake more workers while their elements run out are freed exactly once") {
+	// Stress test for the accounting that frees a group: the number of tasks of a group can still grow while its
+	// elements run out (a ramp-up posts more tasks), and the thread that frees the group must know the final
+	// number. The test stretches the critical places on purpose (set_group_test_delay). Against the unfixed
+	// accounting (number read without task_mutex) this crashes with a use after free every time.
+	WorkerThreadPool pool(false);
+	pool.init(12, 0.3, 12, 200);
+	// Two start tasks, a very low wake-up threshold: every probe batch wants to wake more workers.
+	pool.set_group_tuning(12, 200, 2);
+	pool.set_group_test_delay(3000);
+
+	const int groups_at_once = 1;
+	const int rounds = 40;
+	const int count = 700;
+	counter.clear();
+	counter.resize(count * groups_at_once);
+	int wrong = 0;
+	for (int r = 0; r < rounds; r++) {
+		for (int i = 0; i < count * groups_at_once; i++) {
+			counter[i].set(0);
+		}
+		WorkerThreadPool::GroupID ids[groups_at_once];
+		for (int g = 0; g < groups_at_once; g++) {
+			// Each group counts into its own slice of the counters.
+			ids[g] = pool.add_native_group_task(static_uneven_group_test, reinterpret_cast<void *>(uintptr_t(g * count)), count, -1, true);
+		}
+		// Wait in a different order than they were added.
+		for (int g = groups_at_once - 1; g >= 0; g--) {
+			pool.wait_for_group_task_completion(ids[g]);
+		}
+		for (int i = 0; i < count * groups_at_once; i++) {
+			wrong += counter[i].get() != 1;
+		}
+	}
+	CHECK(wrong == 0);
+	CHECK_MESSAGE(pool.get_group_accounting_errors() == 0, "A group was freed with a stale number of users.");
+	pool.finish();
+}
+
 static LocalVector<uint32_t> bench_results;
 static void static_cheap_work(void *p_arg, uint32_t p_index) {
 	// Small element (a few dozen ns): arithmetic steps, written to its own slot so it can't be optimized away.

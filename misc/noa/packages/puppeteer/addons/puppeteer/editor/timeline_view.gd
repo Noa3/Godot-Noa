@@ -12,6 +12,11 @@ var time := 0.0:
 	set(v):
 		time = v
 		queue_redraw()
+## A section of the motion marked for repeating, in seconds (x = from, y = to); Vector2(-1, -1) = none. Only a mark for the preview.
+var section := Vector2(-1.0, -1.0):
+	set(v):
+		section = v
+		queue_redraw()
 var selected_param := "":
 	set(v):
 		selected_param = v
@@ -55,6 +60,10 @@ func _draw() -> void:
 	if motion.is_empty():
 		return
 	var dur := _duration()
+	if section.y > section.x and section.x >= 0.0:
+		draw_rect(Rect2(_x_of(section.x), 0.0, _x_of(minf(section.y, dur)) - _x_of(section.x), size.y), Color(1.0, 0.78, 0.3, 0.14))
+		draw_line(Vector2(_x_of(section.x), 0.0), Vector2(_x_of(section.x), size.y), Color(1.0, 0.78, 0.3, 0.6), 1.0)
+		draw_line(Vector2(_x_of(minf(section.y, dur)), 0.0), Vector2(_x_of(minf(section.y, dur)), size.y), Color(1.0, 0.78, 0.3, 0.6), 1.0)
 	var step := 0.5 if dur <= 5.0 else 1.0
 	var t := 0.0
 	while t <= dur + 0.0001:

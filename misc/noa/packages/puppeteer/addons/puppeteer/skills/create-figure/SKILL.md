@@ -90,7 +90,7 @@ PCLI call figures/hana.puppet set_key_value '["group","scale",["mouth_smile"],[1
   (with the last argument `true`: pixels of the picture the figure was made from; without it: figure units, 0,0 = middle of the canvas), 10 degrees at the
   slider's minimum and -14 at its maximum (0 at its default), and every next layer turns 20 % more than the one before. A missing slider is made (-1 to 1).
 - The sliders the presets make have Live2D-style ids (`ParamAngleX`, `ParamAngleY`, `ParamAngleZ`, `ParamEyeLOpen`, `ParamEyeROpen`, `ParamEyeBallX`, `ParamEyeBallY`,
-  `ParamMouthOpenY`, `ParamBreath`, `ParamHairSway`); `info` shows them and the `standard` names that make blinking, breathing, looking at the mouse and lip sync
+  `ParamMouthOpenY`, `ParamMouthWidth`, `ParamBreath`, `ParamHairSway`); `info` shows them and the `standard` names that make blinking, breathing, looking at the mouse and lip sync
   work without code. Your own sliders can have any id.
 - A step that is refused says why when it can (unknown id, a property the node cannot take); otherwise check that the sliders exist and the values fit.
 

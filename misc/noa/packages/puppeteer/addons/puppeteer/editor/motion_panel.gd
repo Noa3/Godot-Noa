@@ -22,6 +22,13 @@ var _play: Button
 var _player: AnimationPlayer
 var _save_dialog: FileDialog
 var _playing := false
+var _speed: OptionButton
+var _repeat: CheckBox
+## The marked section of the preview in seconds (from, to); (-1, -1) = none. Not saved: it is for judging a blink or an early stop.
+var _section := Vector2(-1.0, -1.0)
+var _section_motion := ""
+const SPEEDS := [1.0, 0.5, 0.25]
+const MIN_SECTION := 0.05
 
 
 ## The timeline with its playhead and the "Key sliders here" button. The Studio puts it below the figure over the full width; a panel
@@ -90,6 +97,21 @@ func _init() -> void:
 	trow.add_child(_time_label)
 	trow.add_child(_button("Key sliders here", "Put a key at the playhead for every slider that is not at its default or already has a curve", _on_key_here))
 	timeline_box.add_child(trow)
+	var prow := HBoxContainer.new()
+	_speed = OptionButton.new()
+	for sp: float in SPEEDS:
+		_speed.add_item("Speed %s" % ("full" if sp == 1.0 else ("1/2" if sp == 0.5 else "1/4")))
+	_speed.tooltip_text = "How fast Play runs. Slow it down to judge a blink or a stop; the motion itself keeps its timing."
+	_speed.item_selected.connect(func(_i: int) -> void: _apply_speed())
+	prow.add_child(_speed)
+	prow.add_child(_button("Section from here", "Start of a section to repeat: the playhead", func() -> void: _mark_section(true)))
+	prow.add_child(_button("to here", "End of the section: the playhead", func() -> void: _mark_section(false)))
+	_repeat = CheckBox.new()
+	_repeat.text = "Repeat"
+	_repeat.tooltip_text = "Play the marked section again and again. Without a section: the whole motion."
+	prow.add_child(_repeat)
+	prow.add_child(_button("Clear", "Take the section mark away", func() -> void: _set_section(Vector2(-1.0, -1.0))))
+	timeline_box.add_child(prow)
 	_details.add_child(_wrapped_label("The curves of the motion (the timeline is below the figure):"))
 	_curves = _list(24, _details, true)
 	_curves.item_selected.connect(func(_i: int) -> void: _show_curve())
@@ -141,7 +163,13 @@ func _ensure_player() -> AnimationPlayer:
 	if _player == null or not is_instance_valid(_player):
 		_player = AnimationPlayer.new()
 		_player.name = "MotionPreview"
-		_player.animation_finished.connect(func(_n: StringName) -> void: _set_playing(false))
+		_player.animation_finished.connect(func(_n: StringName) -> void:
+			if _playing and _repeat != null and _repeat.button_pressed:
+				_player.play("preview")
+				_apply_speed()
+				_player.seek(_section.x if _section.y > _section.x else 0.0, true)
+			else:
+				_set_playing(false))
 	return _player
 
 
@@ -181,6 +209,9 @@ func _ranges() -> Dictionary:
 func _show_selected() -> void:
 	_building = true
 	var m := _motion()
+	if String(m.get("id", "")) != _section_motion:
+		_section_motion = String(m.get("id", ""))
+		_set_section(Vector2(-1.0, -1.0))
 	var has := not m.is_empty()
 	_details.visible = has
 	_update_timeline_visible()
@@ -318,8 +349,44 @@ func _on_play() -> void:
 		_player.remove_animation_library("")
 	_player.add_animation_library("", lib)
 	_player.play("preview")
-	_player.seek(_timeline.time, true)
+	_apply_speed()
+	var from := _timeline.time
+	if _repeat.button_pressed and _section.y > _section.x and (from < _section.x or from >= _section.y):
+		from = _section.x
+	_player.seek(from, true)
 	_set_playing(true)
+
+
+## The speed of the preview (1, 1/2 or 1/4).
+func _apply_speed() -> void:
+	if _player != null and is_instance_valid(_player):
+		_player.speed_scale = SPEEDS[maxi(_speed.selected, 0)]
+
+
+## Marks the start or the end of the section at the playhead. The end stays a little after the start (an end on the start would be no section).
+func _mark_section(start: bool) -> void:
+	var t := _timeline.time
+	var dur := float(_motion().get("duration", 0.0))
+	var s := _section
+	if s.y <= s.x:
+		s = Vector2(0.0, dur)
+	if start:
+		s.x = t
+		s.y = maxf(s.y, minf(t + MIN_SECTION, dur))
+		if s.y <= s.x:
+			s.x = maxf(0.0, dur - MIN_SECTION)
+			s.y = dur
+	else:
+		s.y = maxf(t, minf(s.x + MIN_SECTION, dur))
+		if s.y <= s.x:
+			s.x = maxf(0.0, dur - MIN_SECTION)
+			s.y = dur
+	_set_section(s)
+
+
+func _set_section(s: Vector2) -> void:
+	_section = s
+	_timeline.section = s
 
 
 func _set_playing(on: bool) -> void:
@@ -342,6 +409,11 @@ func _stop_preview() -> void:
 func _process(_delta: float) -> void:
 	if not _playing:
 		return
+	if _repeat.button_pressed:
+		var from := _section.x if _section.y > _section.x else 0.0
+		var to := _section.y if _section.y > _section.x else float(_motion().get("duration", 0.0))
+		if _player.current_animation_position >= to - 0.001 and to > from:
+			_player.seek(from, true)
 	_timeline.time = _player.current_animation_position
 	_update_time_label()
 	# let the Studio's sliders follow what the AnimationPlayer sets

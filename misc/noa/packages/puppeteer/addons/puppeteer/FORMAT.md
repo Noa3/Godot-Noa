@@ -115,11 +115,12 @@ The figure's origin is the middle of the canvas, y points down.
 
 `hit_areas`: `{"id", "node"}`, a mesh that counts as a clickable region. `standard` maps the usual names to this figure's
 slider ids so blinking, breathing, looking at the mouse and lip sync work without setup: `eye_open_left`, `eye_open_right`,
-`look_x`, `look_y`, `mouth_open`, `mouth_smile`, `breath`, `angle_x`, `angle_y`, `angle_z`.
+`look_x`, `look_y`, `mouth_open`, `mouth_smile`, `mouth_width`, `mouth_x`, `mouth_corner`, `mouth_round`, `breath`, `angle_x`, `angle_y`, `angle_z`.
+`mouth_width` (-1 pursed to a small "o", 1 pulled wide) is driven from the vowels of a voice; `mouth_x` and `mouth_corner` (a mouth to one side, one corner up) are only recognised (Iki's `ParamMouthX`, `ParamMouthCorner`).
 
 ## notes
 
-`{"id", "text", "point": [x, y], "node", "pose": {slider id: value}, "done", "motion": {"id", "time"}?}`: remarks pinned in the Studio
+`{"id", "text", "point": [x, y], "node", "pose": {slider id: value}, "done", "motion": {"id", "time", "until"?}?, "arrow": [x, y]?}`: remarks pinned in the Studio
 (see `editor/notes.gd`). Not part of the figure: the import for games leaves them out, nothing reads them at run time.
 
 ## Results of the AI helper (takes)

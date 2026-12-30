@@ -150,7 +150,15 @@ side hair curves; everything else exact), checks that the report names each loss
 empty figure) and the checker, and the file round trip through the Studio (231 checks). With a path after `--` it re-saves any `.iki`
 file and prints the report (local: several of the Iki example files re-save with one or two approximated items, spring
 normalisation and a lattice or two). Not checked: that Iki's own web player shows a saved file the same way (no reference render
-here); that the Iki project's own validator accepts it (the validator was read, not run: its rules are rebuilt in `check()`).
+here). **Checked against Iki's own validator (0.26.0):** the published `@ikijs/format` 0.18.0 (MIT, still format version 1) was unpacked from
+npm and its `parseIkiModel` run over our re-saves of the 14 current Iki example models, Hana and Pomi: all accepted.
+
+**Update to Iki 0.18.0 (0.26.0).** Since the first review only new standard parameter ids were added to the format. The importer reads
+all 14 current example models (the report lists only what it did before: a matrix under a warp, spring approximations) and files from older
+versions of the format open as before. New: the standard ids `ParamMouthWidth`, `ParamMouthX` and `ParamMouthCorner` are recognised on import
+and written on export (`mouth_width`, `mouth_x`, `mouth_corner`), and the preset set has a ninth preset, **mouth width** (pursed to wide: the
+mouth and lips scale about the mouth's centre, linear so the `.iki` export stays exact). The vowels of the voice box drive it (`u`/`o` narrow,
+`i`/`e` wide). The Hana demo has it.
 
 ## Physics, expressions and motions in the Studio (stage 2e)
 
@@ -196,7 +204,13 @@ unchanged): number, text, place, layer, pose, motion and time. It is the text th
 request (`revision-N.md`), and it works as well for a human artist. The helper adds a picture of each note (see "AI helper, stage 2").
 Not done: moving a pin by dragging.
 
-`tests/run_notes.gd` (40 checks): the data functions (only moved sliders kept, refused points, numbering, done notes out of the brief),
+**Stretch, arrow and fixed notes (0.26.0, ideas from Kanadeus' note tools; own code).** A note on a motion can have an **Until** time (the
+change is wanted from the pinned time to that time; stored as `motion.until`, `PuppeteerNotes.set_until`) and an **arrow** (**Draw arrow**:
+click where the pinned part should go; stored as `arrow: [x, y]`, `set_arrow`; drawn in the view and in the note pictures; the brief says how
+many units right/left and up/down). Notes marked done are not forgotten: a revision request ends with a section "Notes that are fixed" that
+tells the agent to keep those results as they are (`PuppeteerNotes.fixed_lines`).
+
+`tests/run_notes.gd` (57 checks): the data functions (only moved sliders kept, refused points, numbering, done notes out of the brief),
 undo and merging, saving and loading keep the notes, the game's figure data has none, and the Studio tab with a mouse click on the view
 (pin, text, pose comes back, click on a pin makes no new note, done, brief file, remove and undo). Picture: `tests/shot_panels.gd -- x.png notes`.
 
@@ -234,6 +248,8 @@ undo, and the tab. Picture: `tests/shot_panels.gd -- x.png helper`. Stage 2 (bel
 - **Comparison** (`editor/take_preview.gd`, `PuppeteerTakePreview`, button "Compare..."): the open figure and a result side by side in a
   window, one set of sliders drives both, plus one expression and one motion (applied where a figure has them; sliders that only one has are
   marked "(new)" or "(removed)"). "Accept this result" there is the same one-undo-step accept. Nothing in the open figure changes.
+  With more than one result in the commission the left view can also hold an earlier result instead of the open figure ("Left: ..."), so two
+  results can be compared with the same sliders, expression and motion (0.26.0, idea from Kanadeus' compare view).
 
 `tests/run_helper.gd` now has 129 checks (revisions, pictures, the preview's sliders/expression/motion, the panel flow). `tests/shot_frame.gd`
 (needs xvfb and GL Compatibility) checks that the note picture is really drawn with its ring and saves it and a picture of the preview.
@@ -336,6 +352,10 @@ shape on the property `occlusion` in the Key shapes tab. Saved as `.iki`, an occ
 and so it covers nothing there.
 
 ## Motions preview
+
+**Pace and section (0.26.0, idea from Kanadeus' preview controls).** Next to Play the Motions tab has a speed (full, 1/2, 1/4), "Section from
+here" / "Section to here" (the playhead sets the start or end), "Repeat" (loops the section) and "Clear". The section is only for looking: it
+is not saved and the motion itself is not changed; it is reset when another motion is chosen. The timeline shades the section.
 
 Playing a motion in the Motions tab stops when another tab is opened or another figure is loaded (it used to go on in the hidden tab).
 

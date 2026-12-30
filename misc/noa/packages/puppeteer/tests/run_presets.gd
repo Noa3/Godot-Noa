@@ -204,7 +204,7 @@ func test_presets() -> void:
 	for n: Dictionary in doc.document["nodes"]:
 		rest[n["id"]] = plain.get_mesh_vertices(n["id"])
 	var report := doc.apply_presets([])
-	check((report["applied"] as Array).size() == 8, "all eight presets apply: %s / skipped %s" % [str(report["applied"]), str(report["skipped"])])
+	check((report["applied"] as Array).size() == 9, "all nine presets apply: %s / skipped %s" % [str(report["applied"]), str(report["skipped"])])
 	check(doc.validate().is_empty(), "the rigged document is valid: %s" % str(doc.validate()))
 	check(doc.can_undo() and doc.get_undo_name() == "Add presets", "all presets are one undo step")
 	for id in ["ParamAngleX", "ParamAngleY", "ParamAngleZ", "ParamEyeLOpen", "ParamEyeROpen", "ParamEyeBallX", "ParamEyeBallY", "ParamMouthOpenY", "ParamBreath", "ParamHairSway"]:
@@ -270,9 +270,20 @@ func test_presets() -> void:
 	check(side[2].x - side_rest[2].x > 8.0 and absf(side[0].x - side_rest[0].x) < 3.0, "a side lock bends along its curve: top %.1f, end %.1f" % [side[0].x - side_rest[0].x, side[2].x - side_rest[2].x])
 	pose(rt, {"ParamHairSway": -1.0})
 	check(rt.get_mesh_vertices("l_back")[2].x < hair_rest[2].x - 8.0, "and the other way")
+	# the mouth width: pursed is narrower and taller, wide is wider and flatter, rest is as drawn
+	var mouth_rest: PackedVector2Array = rest["l_lipu"]
+	pose(rt, {"ParamMouthWidth": 1.0})
+	var wide := rt.get_mesh_vertices("l_lipu")
+	pose(rt, {"ParamMouthWidth": -1.0})
+	var pursed := rt.get_mesh_vertices("l_lipu")
+	check(absf(wide[1].x - wide[0].x) > absf(mouth_rest[1].x - mouth_rest[0].x) * 1.2 and absf(pursed[1].x - pursed[0].x) < absf(mouth_rest[1].x - mouth_rest[0].x) * 0.8, "the mouth width slider makes the mouth wider and narrower")
+	check(absf(pursed[2].y - pursed[0].y) > absf(wide[2].y - wide[0].y), "a pursed mouth is taller than a wide one")
+	pose(rt)
+	check(rt.get_mesh_vertices("l_lipu")[1].distance_to(mouth_rest[1]) < 0.01, "at its default the width changes nothing")
+	check(doc.document["standard"].get("mouth_width", "") == "ParamMouthWidth", "the standard slider name is set")
 	# the same again changes nothing; undo takes it all back
 	var again := doc.apply_presets([])
-	check((again["applied"] as Array).is_empty() and (again["skipped"] as Array).size() == 8, "a second run adds nothing")
+	check((again["applied"] as Array).is_empty() and (again["skipped"] as Array).size() == 9, "a second run adds nothing")
 	var undo_count := 0
 	while doc.can_undo():
 		doc.undo()

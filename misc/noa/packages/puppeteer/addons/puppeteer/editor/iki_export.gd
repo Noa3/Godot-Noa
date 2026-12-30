@@ -18,7 +18,7 @@ extends RefCounted
 ##
 ## Editor code: it is not part of an exported game.
 
-const TOOL_LABEL := "puppeteer@0.25.0"
+const TOOL_LABEL := "puppeteer@0.26.1"
 const MAX_VERTICES := 65536
 const PROCEDURAL := ["ParamEyeLOpen", "ParamEyeROpen", "ParamBreath", "ParamAmbientSway"]
 const CURVE_LATTICE_COLS := 4
@@ -824,7 +824,7 @@ func _motions(iki: Dictionary) -> void:
 
 func _standard_note() -> void:
 	var expected := {"eye_open_left": "ParamEyeLOpen", "eye_open_right": "ParamEyeROpen", "look_x": "ParamEyeBallX", "look_y": "ParamEyeBallY",
-			"mouth_open": "ParamMouthOpenY", "mouth_smile": "ParamMouthForm", "breath": "ParamBreath", "angle_x": "ParamAngleX", "angle_y": "ParamAngleY", "angle_z": "ParamAngleZ"}
+			"mouth_open": "ParamMouthOpenY", "mouth_smile": "ParamMouthForm", "mouth_width": "ParamMouthWidth", "mouth_x": "ParamMouthX", "mouth_corner": "ParamMouthCorner", "breath": "ParamBreath", "angle_x": "ParamAngleX", "angle_y": "ParamAngleY", "angle_z": "ParamAngleZ"}
 	for key: String in _doc.get("standard", {}):
 		if expected.has(key) and String(_doc["standard"][key]) != expected[key]:
 			_approx("The standard slider names (%s is \"%s\") are not saved; Iki recognizes Live2D-style ids such as %s." % [key, _doc["standard"][key], expected[key]])

@@ -13,6 +13,8 @@ var _list_notes: ItemList
 var _pin_button: Button
 var _text: TextEdit
 var _done: CheckBox
+var _until: SpinBox
+var _arrow_button: Button
 var _status: Label
 var _save_dialog: FileDialog
 
@@ -47,6 +49,26 @@ func _init() -> void:
 		if not _building and document != null and _selected_meta(_list_notes) != "":
 			document.set_note_done(_selected_meta(_list_notes), on))
 	add_child(_done)
+	_until = _spin(0.0, 600.0, 0.05, " s")
+	_row("Until", _until, "Only for a note pinned on a paused motion: the end of the stretch of the motion the note is about. 0 = just the moment it was pinned at.")
+	_until.value_changed.connect(func(v: float) -> void:
+		if not _building and document != null and _selected_meta(_list_notes) != "":
+			document.set_note_until(_selected_meta(_list_notes), v, "note_until_" + _selected_meta(_list_notes)))
+	var arrow_row := HBoxContainer.new()
+	_arrow_button = Button.new()
+	_arrow_button.text = "Draw arrow"
+	_arrow_button.toggle_mode = true
+	_arrow_button.tooltip_text = "Then click the figure where the arrow should end: the direction something should move or bend"
+	_arrow_button.toggled.connect(func(on: bool) -> void:
+		if view != null:
+			view.arrow_mode = on
+			if on:
+				_pin_button.button_pressed = false)
+	arrow_row.add_child(_arrow_button)
+	arrow_row.add_child(_button("No arrow", "Take the arrow of the selected note away", func() -> void:
+		if document != null and _selected_meta(_list_notes) != "":
+			document.set_note_arrow(_selected_meta(_list_notes), Vector2.INF)))
+	add_child(arrow_row)
 	var row := HBoxContainer.new()
 	row.add_child(_button("Show pose", "Put the sliders back to the pose of the selected note", _on_show_pose))
 	row.add_child(_button("Remove", "Remove the selected note", _on_remove))
@@ -67,7 +89,8 @@ func refresh() -> void:
 		_list_notes.add_item("%d.  %s%s" % [number, "(done)  " if n.get("done", false) else "", first_line if first_line != "" else "(no text)"])
 		_list_notes.set_item_metadata(_list_notes.item_count - 1, String(n["id"]))
 		pins.append({"id": String(n["id"]), "point": Vector2(float(n["point"][0]), float(n["point"][1])), "number": number,
-				"selected": String(n["id"]) == keep, "done": bool(n.get("done", false))})
+				"selected": String(n["id"]) == keep, "done": bool(n.get("done", false)),
+				"arrow": Vector2(float(n["arrow"][0]), float(n["arrow"][1])) if n.has("arrow") else Vector2.INF})
 	_select_by_meta(_list_notes, keep)
 	if view != null:
 		view.pins = pins
@@ -84,13 +107,17 @@ func _show_selected_fields() -> void:
 	var n := _note()
 	_text.editable = not n.is_empty()
 	_done.disabled = n.is_empty()
+	_until.editable = not n.is_empty() and n.has("motion")
+	_arrow_button.disabled = n.is_empty()
 	if n.is_empty():
 		_text.text = ""
 		_done.button_pressed = false
+		_until.value = 0.0
 	else:
 		if _text.text != String(n["text"]):
 			_text.text = String(n["text"])
 		_done.button_pressed = bool(n.get("done", false))
+		_until.value = float(n["motion"].get("until", 0.0)) if n.has("motion") else 0.0
 	_building = false
 
 
@@ -107,6 +134,18 @@ func on_pin_placed(point: Vector2, node_id: String) -> void:
 	refresh()
 	_status.text = "Pinned note %d. Type what should change." % PuppeteerNotes.number_of(document.document, id)
 	_text.grab_focus()
+
+
+## Called by the Studio when the view reports a click in arrow mode.
+func on_arrow_placed(point: Vector2) -> void:
+	var id := _selected_meta(_list_notes)
+	_arrow_button.button_pressed = false
+	if document == null or id == "":
+		return
+	if document.set_note_arrow(id, point):
+		_status.text = "Arrow set."
+	else:
+		_status.text = "The arrow must end away from the pin."
 
 
 func on_pin_clicked(id: String) -> void:

@@ -137,7 +137,7 @@ $Speaker.speak(preload("res://voice/hello.wav"), "res://voice/hello.vowels.json"
 - **The mouth.** Without a vowel file the mouth opens and closes with the loudness of the sound (a WAV file; 8 or 16 bit).
   With a vowel file (`vowels.json`, version 1: `rate`, `w` = the weights of a, i, u, e, o per frame, `vol` = the loudness,
   optional `close` = frames where a consonant shuts the mouth) it takes the shape of each vowel: `mouth_open`, and `mouth_smile`
-  (wide to pursed). A standard parameter `mouth_round` is driven too if the figure has one. The whole track is known before the
+  (wide to pursed). A standard parameter `mouth_width` (-1 pursed to 1 wide) is driven from the same value, and `mouth_round` too, if the figure has them (the `mouth_width` preset makes the slider from the mouth layers). The whole track is known before the
   sound starts, so smoothing adds no delay, and the mouth runs 20 ms ahead of the sound (`lead`).
   `PuppeteerLipTrack` is the same without the node (`from_file`, `from_stream`, `sample(t)`), for your own playback.
   **No vowel file?** Set `detect_vowels` on the speaker: the vowels are then found in the sound itself (approximate, on a worker thread,

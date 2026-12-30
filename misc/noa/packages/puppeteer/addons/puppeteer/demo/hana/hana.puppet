@@ -13756,7 +13756,7 @@
 				-63.0,
 				-234.0
 			],
-			"parent": "preset_blink",
+			"parent": "preset_head_nod",
 			"preset": "eye_look"
 		},
 		{
@@ -13948,7 +13948,10 @@
 			],
 			"texture": 0.0,
 			"draw_order": 120.0,
-			"opacity": 1.0
+			"opacity": 1.0,
+			"masks": [
+				"head.eye_l"
+			]
 		},
 		{
 			"id": "preset_eye_look_2",
@@ -13958,7 +13961,7 @@
 				63.0,
 				-234.0
 			],
-			"parent": "preset_blink_2",
+			"parent": "preset_head_nod_2",
 			"preset": "eye_look"
 		},
 		{
@@ -14150,7 +14153,10 @@
 			],
 			"texture": 0.0,
 			"draw_order": 130.0,
-			"opacity": 1.0
+			"opacity": 1.0,
+			"masks": [
+				"head.eye_r"
+			]
 		},
 		{
 			"id": "group",
@@ -21082,6 +21088,21 @@
 			]
 		},
 		{
+			"node": "head.iris_l",
+			"property": "opacity",
+			"params": [
+				"ParamEyeLOpen"
+			],
+			"keys": [
+				0.0,
+				0.3
+			],
+			"values": [
+				0.0,
+				1.0
+			]
+		},
+		{
 			"node": "preset_blink_2",
 			"property": "scale",
 			"params": [
@@ -21135,6 +21156,21 @@
 			"values": [
 				1.0,
 				0.0
+			]
+		},
+		{
+			"node": "head.iris_r",
+			"property": "opacity",
+			"params": [
+				"ParamEyeROpen"
+			],
+			"keys": [
+				0.0,
+				0.3
+			],
+			"values": [
+				0.0,
+				1.0
 			]
 		},
 		{
@@ -21768,7 +21804,7 @@
 		}
 	],
 	"source": {
-		"psd": "/tmp/tmp.eFPUntpuNJ/layers.json",
+		"psd": "/tmp/tmp.zayHz9pxE4/layers.json",
 		"canvas": [
 			800.0,
 			1200.0

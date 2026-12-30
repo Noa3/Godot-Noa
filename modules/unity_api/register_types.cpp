@@ -39,6 +39,7 @@
 #include "mathf.h"
 #include "node_tags.h"
 #include "physics_queries.h"
+#include "layer_filter.h"
 #include "render_texture_link.h"
 #include "physics_queries_2d.h"
 #include "skin_bone_driver.h"
@@ -80,6 +81,7 @@ void initialize_unity_api_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(TextFit);
 		GDREGISTER_CLASS(AnimationNodeUnityMotion);
 		GDREGISTER_CLASS(UnityRenderTextureLink);
+		GDREGISTER_CLASS(UnityLayerFilter);
 #ifndef _3D_DISABLED
 		GDREGISTER_CLASS(SkinBoneDriver);
 		GDREGISTER_CLASS(UnityAnimationEvents);

@@ -55,9 +55,11 @@ public:
 		Vector<Uniform> uniforms;
 		HashSet<String> node_types; // Every node type the graph uses (for the import report).
 		HashSet<String> unsupported; // Node types on the path to the outputs that could not be translated.
+		String compile_error; // Set when the generated code was rejected by the shader compiler (the graph then counts as not translated).
 		HashSet<String> ignored; // Outputs that are connected but not used (normal, occlusion, vertex stage ...).
 	};
 
 	// p_resolve_guid turns the guid of a sub graph into its file path (empty = not found).
-	static Result translate(const String &p_path, String (*p_resolve_guid)(const String &));
+	// p_keywords: the keywords the material has switched on (Keyword nodes follow them); null = the keywords' own defaults.
+	static Result translate(const String &p_path, String (*p_resolve_guid)(const String &), const HashSet<String> *p_keywords = nullptr);
 };

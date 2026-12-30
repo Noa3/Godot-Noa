@@ -461,12 +461,35 @@ Ref<Material> UnitySceneConverter::_convert_material(const String &p_mat_path) {
 	// A Shader Graph: follow the graph from its outputs and write the same fragment function as a Godot shader. A node that cannot be translated
 	// keeps the single picture chosen above (and is reported), because stacking pictures without the graph's logic can look worse.
 	if (!shader_path.is_empty() && shader_path.get_extension().to_lower() == "shadergraph") {
-		const bool first_read = !shader_graph_cache.has(shader_path);
-		if (first_read) {
-			shader_graph_cache[shader_path] = UnityShaderGraph::translate(shader_path, [](const String &p_guid) -> String { return UnityProject::get_path(p_guid); });
+		// The keywords the material switched on (new files: m_ValidKeywords list, older ones: m_ShaderKeywords text) pick the branches of Keyword nodes,
+		// so the translation is cached per graph and keyword set.
+		HashSet<String> material_keywords;
+		Vector<String> keyword_list;
+		Variant valid = mat->data.get("m_ValidKeywords", Variant());
+		if (valid.get_type() == Variant::ARRAY) {
+			for (const Variant &kv : Array(valid)) {
+				keyword_list.push_back(String(kv));
+			}
 		}
-		const UnityShaderGraph::Result &graph = shader_graph_cache[shader_path];
+		Variant older = mat->data.get("m_ShaderKeywords", Variant());
+		if (older.get_type() == Variant::STRING) {
+			for (const String &kw : String(older).split(" ", false)) {
+				keyword_list.push_back(kw);
+			}
+		}
+		keyword_list.sort();
+		for (const String &kw : keyword_list) {
+			material_keywords.insert(kw);
+		}
+		const String cache_key = shader_path + "|" + String(",").join(keyword_list);
+		const bool first_read = !shader_graph_cache.has(cache_key);
 		if (first_read) {
+			shader_graph_cache[cache_key] = UnityShaderGraph::translate(shader_path, [](const String &p_guid) -> String { return UnityProject::get_path(p_guid); }, &material_keywords);
+		}
+		const UnityShaderGraph::Result &graph = shader_graph_cache[cache_key];
+		const bool first_graph_read = !shader_graph_reported.has(shader_path);
+		shader_graph_reported.insert(shader_path);
+		if (first_graph_read) {
 			for (const String &node_type : graph.node_types) {
 				UnityImportReport::count("shadergraph:node " + node_type);
 			}
@@ -527,7 +550,10 @@ Ref<Material> UnitySceneConverter::_convert_material(const String &p_mat_path) {
 			material_cache[p_mat_path] = sm;
 			return sm;
 		}
-		if (first_read) {
+		if (first_graph_read && !graph.compile_error.is_empty()) {
+			UnityImportReport::count("shadergraph:generated shader rejected: " + graph.compile_error);
+		}
+		if (first_graph_read) {
 			for (const String &node_type : graph.unsupported) {
 				UnityImportReport::count("shadergraph:unsupported " + node_type);
 			}
@@ -1051,6 +1077,14 @@ Node3D *UnitySceneConverter::_build_game_object(const UnityYAML::Document &p_go)
 			transform_nodes[c->file_id] = primary;
 		}
 	}
+	if (trs.scale.x == 0.0 || trs.scale.y == 0.0 || trs.scale.z == 0.0) {
+		// Unity files hide parts by scaling them to zero (an animation scales them up again): kept as a meta for the probes and named in the report.
+		primary->set_meta("unity_file_scale", trs.scale);
+		static int reported = 0;
+		if (reported++ < 40) {
+			UnityImportReport::count("warning:3D object with a scale of zero in the scene file: " + UnityImportReport::mark(String(primary->get_name())) + " " + String(Variant(trs.scale)));
+		}
+	}
 	node_trs[primary] = trs;
 	_apply_trs(primary);
 	go_nodes[p_go.file_id] = primary;
@@ -1238,6 +1272,7 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				}
 				const Variant target_texture = c->data.get("m_TargetTexture", Variant());
 				bool renders_to_texture = target_texture.get_type() == Variant::DICTIONARY && !_ref_guid(target_texture).is_empty();
+				cam_info["target_texture"] = target_texture.get_type() == Variant::DICTIONARY ? ("guid " + (_ref_guid(target_texture).is_empty() ? String("none") : _ref_guid(target_texture)) + ", file id " + itos(_ref_id(target_texture))) : String("not in the scene file");
 				bool overlay = false;
 				cam_info["file_id"] = (int64_t)c->file_id;
 				for (const UnityYAML::Document *other : p_components) {

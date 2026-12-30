@@ -187,6 +187,32 @@ Ref<Font> _font_from(const Variant &p_ref) {
 	return ResourceLoader::load(path, "Font");
 }
 
+// A TextMeshPro font asset (.asset) keeps the font file it was made from (m_SourceFontFile_EditorRef); that file is the font used here, so the
+// glyph sizes and line height of the text are close to the original instead of the engine's default font.
+Ref<Font> _tmp_font(const Variant &p_ref) {
+	if (p_ref.get_type() != Variant::DICTIONARY) {
+		return Ref<Font>();
+	}
+	const String guid = Dictionary(p_ref).get("guid", "");
+	const String path = guid.is_empty() ? String() : UnityProject::get_path(guid);
+	if (path.is_empty() || !path.ends_with(".asset")) {
+		return Ref<Font>();
+	}
+	Vector<UnityYAML::Document> docs;
+	if (UnityYAML::parse_file(path, docs) != OK) {
+		return Ref<Font>();
+	}
+	for (const UnityYAML::Document &doc : docs) {
+		for (const char *key : { "m_SourceFontFile_EditorRef", "m_SourceFontFile" }) {
+			Ref<Font> f = _font_from(doc.data.get(key, Variant()));
+			if (f.is_valid()) {
+				return f;
+			}
+		}
+	}
+	return Ref<Font>();
+}
+
 String _rich_text(const String &p_unity) {
 	// The tags both Text and TextMeshPro know: b, i, color, size.
 	String t = p_unity;
@@ -452,7 +478,10 @@ Control *_make_text(Ctx &p_ctx, const UnityYAML::Document &p_doc, bool p_tmp) {
 		if (UnityYAML::to_float(d.get("m_paragraphSpacing", 0)) != 0) {
 			UnityImportReport::count("text:TextMeshPro paragraph spacing is not applied");
 		}
-		UnityImportReport::count("text:TextMeshPro font assets are not imported (default font)");
+		font = _tmp_font(d.get("m_fontAsset", Variant()));
+		if (font.is_null()) {
+			UnityImportReport::count("text:TextMeshPro font asset without a readable source font file (default font)");
+		}
 	} else {
 		text = d.get("m_Text", "");
 		Dictionary fd = d.get("m_FontData", Dictionary());

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="UnityLayerFilter" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Makes the layers of an imported Unity Animator override only what their current state animates.
+	</brief_description>
+	<description>
+		Placed under the [AnimationTree] of an imported Animator with several layers. Unity layers only override what the current state of the layer animates; a Godot blend node with a filter would blend the lower layers away for every filtered track the upper input does not write. This node narrows each layer's filter to the tracks of the clips of the layer's current state (and the state it fades from) whenever that state changes. Part of the optional [code]unity_api[/code] module.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_layer_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of layers (above the base layer) this node manages.
+			</description>
+		</method>
+		<method name="update_filters">
+			<return type="void" />
+			<description>
+				Reads the current state of every layer and updates the filters. Called every frame.
+			</description>
+		</method>
+	</methods>
+</class>

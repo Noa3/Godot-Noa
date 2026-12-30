@@ -297,7 +297,7 @@ namespace UnityEngine
                         var obj = sk.GetNodeOrNull((string)d["object"]) as Godot.Node3D ?? n.GetTree().Root.GetNodeOrNull((string)d["object"]) as Godot.Node3D;
                         for (var up = obj?.GetParent() as Godot.Node3D; up != null; up = up.GetParent() as Godot.Node3D)
                             driver += $" <- {up.Name}(scale {up.Scale}, rot {up.RotationDegrees})";
-                        if (obj != null) driver += ScaleWriters(obj);
+                        if (obj != null) driver += (obj.HasMeta("unity_file_scale") ? $" scale_in_scene_file={obj.GetMeta("unity_file_scale")}" : " scale_in_scene_file=not zero") + ScaleWriters(obj);
                     }
                     sb.AppendLine($"  zero_scale_bone {i} '{d["name"]}' pose_scale={sc} rest={d["rest"]}{driver} parents:{chain}");
                 }
@@ -305,10 +305,70 @@ namespace UnityEngine
             }
         }
 
+        // For every layer mix of the trees on this player: whether the layer is additive, its blend amount, whether the node's track path is in the
+        // mix's filter (the layer decides this node) and whether the layer's CURRENT state has a scale track for it. A filtered node whose current
+        // state has no track gets nothing from the lower layers (Godot blends them away), where Unity keeps the lower layers' value.
+        static string LayersFor(Godot.AnimationPlayer ap, Godot.Node n)
+        {
+            var sb = new StringBuilder();
+            var rootNode = ap.GetNodeOrNull(ap.RootNode);
+            if (rootNode == null) return "";
+            var path = new Godot.NodePath(rootNode.GetPathTo(n).ToString());
+            foreach (var node in All(ap.GetTree().Root))
+            {
+                if (!(node is Godot.AnimationTree tree) || tree.GetNodeOrNull(tree.AnimPlayer) != ap) continue;
+                if (!(tree.TreeRoot is Godot.AnimationNodeBlendTree bt)) continue;
+                for (int li = 1; li < 40; li++)
+                {
+                    if (!bt.HasNode($"Mix{li}")) break;
+                    var mix = bt.GetNode($"Mix{li}");
+                    bool additive = mix is Godot.AnimationNodeAdd2;
+                    var amount = tree.Get(additive ? $"parameters/Mix{li}/add_amount" : $"parameters/Mix{li}/blend_amount");
+                    bool filtered = mix.IsPathFiltered(path);
+                    string state = "?";
+                    string hasTrack = "?";
+                    var layerSm = bt.GetNode($"Layer{li}") as Godot.AnimationNodeStateMachine;
+                    var pb = tree.Get($"parameters/Layer{li}/playback").AsGodotObject() as Godot.AnimationNodeStateMachinePlayback;
+                    if (layerSm != null && pb != null)
+                    {
+                        state = pb.GetCurrentNode();
+                        if (state != "" && layerSm.HasNode(state) && layerSm.GetNode(state) is Godot.AnimationNodeAnimation an)
+                            hasTrack = ap.HasAnimation(an.Animation) ? (ap.GetAnimation(an.Animation).FindTrack(path, Godot.Animation.TrackType.Scale3D) >= 0 || ap.GetAnimation(an.Animation).FindTrack(path, Godot.Animation.TrackType.Value) >= 0 ? "yes" : "no") : "no clip";
+                        else hasTrack = "state is not a plain clip";
+                    }
+                    sb.Append($" layer{li}[{(additive ? "additive" : "override")} amount={amount} in_filter={filtered} state='{state}' state_has_track={hasTrack}]");
+                }
+            }
+            return sb.ToString();
+        }
+
+        // The animation trees that play a player's clips: whether active, the state of every state machine and the blend amounts (layer weights),
+        // so that "no clip writes this scale right now" can be told from "a clip writes it with weight 0".
+        static string TreesOf(Godot.AnimationPlayer ap)
+        {
+            var sb = new StringBuilder();
+            foreach (var node in All(ap.GetTree().Root))
+            {
+                if (!(node is Godot.AnimationTree tree) || tree.GetNodeOrNull(tree.AnimPlayer) != ap) continue;
+                sb.Append($" tree[{tree.GetPath()} active={tree.Active}");
+                int shown = 0;
+                foreach (var prop in tree.GetPropertyList())
+                {
+                    string name = (string)prop["name"];
+                    if (!name.StartsWith("parameters/") || shown >= 24) continue;
+                    if (name.EndsWith("/playback")) { var pb = tree.Get(name).AsGodotObject() as Godot.AnimationNodeStateMachinePlayback; sb.Append($" {name.Substring(11)}='{pb?.GetCurrentNode()}'"); shown++; }
+                    else if (name.EndsWith("blend_amount") || name.EndsWith("/scale") || name.EndsWith("/add_amount")) { sb.Append($" {name.Substring(11)}={tree.Get(name)}"); shown++; }
+                }
+                sb.Append("]");
+            }
+            return sb.ToString();
+        }
+
         // The animation tracks that write the scale of a node (player, animation, number of keys, first and last key value): who makes it zero.
         static string ScaleWriters(Godot.Node n)
         {
             var sb = new StringBuilder();
+            var seenPlayers = new HashSet<Godot.AnimationPlayer>();
             int shown = 0;
             foreach (var player in All(n.GetTree().Root))
             {
@@ -325,6 +385,7 @@ namespace UnityEngine
                         if (!isScale || rootNode.GetNodeOrNull(new Godot.NodePath(tp.GetConcatenatedNames())) != n) continue;
                         int keys = anim.TrackGetKeyCount(t);
                         if (++shown > 6) return sb.ToString() + " ...";
+                        if (!seenPlayers.Contains(ap)) { seenPlayers.Add(ap); sb.Append(TreesOf(ap)); sb.Append(LayersFor(ap, n)); }
                         sb.Append($" scale_written_by=[{rootNode.GetPath()}/{animName} keys={keys} enabled={anim.TrackIsEnabled(t)} first={(keys > 0 ? anim.TrackGetKeyValue(t, 0).ToString() : "-")} last={(keys > 0 ? anim.TrackGetKeyValue(t, keys - 1).ToString() : "-")}]");
                     }
                 }
@@ -671,6 +732,14 @@ namespace UnityEngine
             if (tags.Count == 0) sb.AppendLine("tag: no node has a unity_tag");
         }
 
+        static string UnityCameraInfo(Godot.Node n)
+        {
+            var d = n.GetMeta("unity_camera").AsGodotDictionary();
+            var parts = new List<string>();
+            foreach (var k in d.Keys) parts.Add($"{k}={d[k]}");
+            return string.Join(" ", parts);
+        }
+
         static void Cameras(Godot.Node root, StringBuilder sb)
         {
             foreach (var b in UnityRuntime.AllBehaviours())
@@ -704,7 +773,7 @@ namespace UnityEngine
                 {
                     var vp = c3.GetViewport();
                     string target = vp is Godot.SubViewport sv ? $"SubViewport {sv.Size} transparent_bg={sv.TransparentBg}" : vp is Godot.Window w ? $"window transparent_bg={w.TransparentBg}" : vp?.GetClass() ?? "none";
-                    sb.AppendLine($"camera3d {n.GetPath()}: current={c3.Current} cull_mask={c3.CullMask} at {c3.GlobalPosition}, background mode={c3.BackgroundMode} colour={c3.BackgroundColor}, renders into {target}, {Chain(n)}");
+                    sb.AppendLine($"camera3d {n.GetPath()}: current={c3.Current} cull_mask={c3.CullMask} at {c3.GlobalPosition}, background mode={c3.BackgroundMode} colour={c3.BackgroundColor}, renders into {target}, {Chain(n)}" + (n.HasMeta("unity_camera") ? $", unity_camera: {UnityCameraInfo(n)}" : ""));
                 }
                 else if (n is Godot.Camera2D c2) sb.AppendLine($"camera2d {n.GetPath()}: enabled={c2.Enabled} at {c2.GlobalPosition}, background mode={c2.BackgroundMode} colour={c2.BackgroundColor}, {Chain(n)}");
             }

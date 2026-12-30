@@ -48,6 +48,8 @@
 #include "scene/2d/light_2d.h"
 #include "scene/2d/light_occluder_2d.h"
 #include "scene/2d/physics/collision_object_2d.h"
+#include "scene/2d/physics/collision_polygon_2d.h"
+#include "scene/2d/physics/collision_shape_2d.h"
 #include "scene/2d/physics/physics_body_2d.h"
 #include "scene/2d/physics/rigid_body_2d.h"
 #include "scene/2d/remote_transform_2d.h"
@@ -1442,6 +1444,20 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 } // namespace
 
 // A camera that followed a target in Unity (Cinemachine) gets a RemoteTransform2D on the target that moves it along (position only).
+// Nodes with a scale of (nearly) zero on one axis: the engine reports "det == 0" when something inverts their transform. The importer keeps zero as
+// 0.0001 (a zero-size Unity collider touches next to nothing, and an animation can scale it up again), and the report names the nodes (first 20).
+static void _report_flat_2d(Node2D *p_root, Node *p_node, int &r_count) {
+	if (Node2D *n2 = Object::cast_to<Node2D>(p_node)) {
+		if (MIN(Math::abs(n2->get_scale().x), Math::abs(n2->get_scale().y)) < 0.0005 && r_count < 20) {
+			r_count++;
+			UnityImportReport::count("warning:2D node with a scale of zero on one axis (kept as 0.0001): " + UnityImportReport::mark(String(p_root->get_path_to(p_node))) + " " + n2->get_class() + " scale " + String(Variant(n2->get_scale())));
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_report_flat_2d(p_root, p_node->get_child(i), r_count);
+	}
+}
+
 static void _attach_camera_follow(Node2D *p_root, Node *p_node) {
 	if (Camera2D *cam = Object::cast_to<Camera2D>(p_node)) {
 		if (cam->has_meta("unity_follow")) {
@@ -1571,5 +1587,7 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 		ctx.physics->finish_joint_2d(pj.info, pj.owner, connected, _global_of(pj.owner), connected ? _global_of(connected) : Transform2D());
 	}
 	_attach_camera_follow(root, root);
+	int singular = 0;
+	_report_flat_2d(root, root, singular);
 	return root;
 }

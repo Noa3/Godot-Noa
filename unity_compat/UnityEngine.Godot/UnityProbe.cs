@@ -27,6 +27,7 @@ namespace UnityEngine
             {
                 if (part.StartsWith("find=")) Find(tree.Root, part.Substring(5), sb);
                 else if (part.StartsWith("static=")) StaticValue(part.Substring(7), sb);
+                else if (part.StartsWith("sort=")) Sorting(tree.CurrentScene, part.Substring(5), sb);
             }
             if (setting.Contains("tags")) Tags(tree.CurrentScene, sb);
             if (setting.Contains("cameras")) Cameras(tree.CurrentScene, sb);
@@ -128,6 +129,26 @@ namespace UnityEngine
                 }
             }
             sb.AppendLine($"static: no type named {typeName}");
+        }
+
+        // sort=Name: the draw order data (sorting layer, order, z index, y sort) of every tile layer and of every item below an object
+        // whose name contains Name, with the project's sorting layers in order and the position, to compare with Unity's order.
+        static void Sorting(Godot.Node root, string part, StringBuilder sb)
+        {
+            var layers = Godot.ProjectSettings.HasSetting("rendering/2d/sorting/layers") ? Godot.ProjectSettings.GetSetting("rendering/2d/sorting/layers").ToString() : "(setting not present)";
+            sb.AppendLine($"sorting layers (back to front): {layers}");
+            int shown = 0;
+            foreach (var n in All(root))
+            {
+                if (!(n is Godot.CanvasItem ci)) continue;
+                bool tile = n.GetClass() == "TileMapLayer";
+                bool under = false;
+                for (var a = n; a != null && !under; a = a.GetParent()) under = a.Name.ToString().IndexOf(part, StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!tile && !(under && (n is Godot.Sprite2D || n is Godot.AnimatedSprite2D))) continue;
+                string pos = n is Godot.Node2D n2 ? n2.GlobalPosition.ToString() : "";
+                sb.AppendLine($"sort {n.GetPath()} ({n.GetClass()}) layer='{ci.Get("sorting_layer")}' order={ci.Get("order_in_layer")} z={ci.ZIndex} zrel={ci.ZAsRelative} ysort={(n is Godot.Node2D ? ((Godot.Node2D)n).YSortEnabled.ToString() : "")} pos={pos} visible={ci.IsVisibleInTree()}");
+                if (++shown >= 80) { sb.AppendLine("sort: more than 80, list cut"); break; }
+            }
         }
 
         static void Find(Godot.Node root, string part, StringBuilder sb)

@@ -873,4 +873,31 @@ TEST_CASE("[SceneTree][UnityScripts] A SkinnedMeshRenderer keeps the skeleton an
 	UnityImportReport::reset_for_tests();
 }
 
+TEST_CASE("[SceneTree][UnityScripts] An added component whose object is missing in the prefab says why in the report") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_missing_added_test");
+	UnityProject::test_paths["ssss"] = "res://Assets/Holder.cs";
+	UnityProject::test_paths["hhhh"] = "user://unity_missing_added_test/Holder.prefab";
+	const String header = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n";
+	TestUnity2D::write_text("user://unity_missing_added_test/Holder.prefab",
+			header + TestUnity2D::go_doc(100, "Holder", "  - component: {fileID: 400}\n") +
+					TestUnity2D::transform_doc(400, 100, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]"));
+	TestUnity2D::write_text("user://unity_missing_added_test/Scene.unity",
+			header + "--- !u!1001 &500\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications: []\n    m_RemovedComponents: []\n    m_AddedGameObjects: []\n    m_AddedComponents:\n"
+					 "    - targetCorrespondingSourceObject: {fileID: 777, guid: hhhh, type: 3}\n      insertIndex: -1\n      addedObject: {fileID: 950}\n"
+					 "  m_SourcePrefab: {fileID: 100100000, guid: hhhh, type: 3}\n"
+					 "--- !u!1 &903 stripped\nGameObject:\n  m_CorrespondingSourceObject: {fileID: 777, guid: hhhh, type: 3}\n  m_PrefabInstance: {fileID: 500}\n"
+					 "--- !u!114 &950\nMonoBehaviour:\n  m_GameObject: {fileID: 903}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ssss, type: 3}\n");
+	UnityImportReport::begin_file("user://unity_missing_added_test/Scene.unity");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_missing_added_test/Scene.unity", warnings);
+	UnityImportReport::end_file();
+	REQUIRE(root != nullptr);
+	const String md = UnityImportReport::build_markdown(false);
+	CHECK(md.contains("added component not built (its object was not found in the instance; no document 777 in Holder.prefab"));
+	memdelete(root);
+	UnityProject::test_paths.clear();
+	UnityImportReport::reset_for_tests();
+}
+
 } // namespace TestUnityScripts

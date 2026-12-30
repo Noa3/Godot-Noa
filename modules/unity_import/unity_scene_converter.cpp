@@ -1451,6 +1451,34 @@ static bool _same_tree(const Node *p_a, const Node *p_b) {
 	return a == b;
 }
 
+// Says why an object of a prefab instance has no node (for the report: which file in the chain lacks what).
+String UnitySceneConverter::_explain_missing(int64_t p_id, int p_level) const {
+	if (p_level > 8) {
+		return "chain too deep";
+	}
+	const String file = path.get_file();
+	const UnityYAML::Document *d = _doc(p_id);
+	if (!d) {
+		String out;
+		for (const KeyValue<int64_t, UnitySceneConverter *> &kv : instances) {
+			if (kv.value && kv.value != this) {
+				out += (out.is_empty() ? "" : ", ") + kv.value->_explain_missing(p_id, p_level + 1);
+			}
+		}
+		return out.is_empty() ? "no document " + itos(p_id) + " in " + file + " and no nested instance has it" : out;
+	}
+	if (!d->stripped) {
+		return "document of class " + itos(d->class_id) + " in " + file + " but no node was built for it";
+	}
+	const int64_t inst = _ref_id(d->data.get("m_PrefabInstance", Variant()));
+	const int64_t src = _ref_id(d->data.get("m_CorrespondingSourceObject", Variant()));
+	UnitySceneConverter *const *conv = instances.getptr(inst);
+	if (!conv || !*conv) {
+		return "placeholder in " + file + " points at an instance without a converter";
+	}
+	return (*conv)->_explain_missing(src, p_level + 1);
+}
+
 bool UnitySceneConverter::_find_object(int64_t p_id, Node3D *&r_node, String &r_type, int64_t &r_component_id) const {
 	r_component_id = 0;
 	if (p_id == 0) {
@@ -2595,6 +2623,9 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 				if (!instance_roots.has(inst_id)) {
 					reason = "the prefab instance was not created";
 				}
+			}
+			if (reason.begins_with("its object")) {
+				reason += "; " + _explain_missing(go_id);
 			}
 			UnityImportReport::count("warning:added component not built (" + reason + "): " + (d.type_name.is_empty() ? "class " + itos(d.class_id) : d.type_name) + " on an instance of " + prefab_name + " in " + path.get_file());
 			UnityImportReport::count("prefab instance:added component on an object that was not converted");

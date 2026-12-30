@@ -467,6 +467,7 @@ static constexpr Entry ENTRIES[] = {
 	{ "UIDocument", "ui_toolkit" },
 	{ "UIElements", "ui_toolkit" },
 	{ "UnityAnimationEvents", "unity_api" },
+	{ "UnityLayerFilter", "unity_api" },
 	{ "UnityProjectImport", "unity_import" },
 	{ "UnityRenderTextureLink", "unity_api" },
 	{ "UpscalerPlugin", "servers" },

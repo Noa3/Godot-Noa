@@ -1,107 +1,105 @@
-# Godot-Noa: Bestehende Godot-Projekte weiter öffnen
+# Opening existing Godot projects
 
-Ziel: Ein vorhandenes Godot-4.x-Projekt öffnet und läuft in Godot-Noa wie in Upstream-Godot 4.9.
-Das Original des Entwicklers wird dabei nicht verändert, wenn man das nicht ausdrücklich will.
+Goal: an existing Godot 4.x project opens and runs in GodotN as it does in upstream Godot 4.9. The developer's original is not changed unless explicitly wanted.
 
-## Kurzfassung
+## Summary
 
-- Godot-Noa ist 4.9-dev (config_version 5). Jedes Projekt, das Upstream 4.9 öffnet, öffnet auch Godot-Noa. Das Dateiformat (`project.godot`, `.tscn`, `.tres`, `.godot/`) ist unverändert.
-- Projekte aus Godot 4.0 bis 4.8 laufen über denselben Weg wie in Upstream (Projektmanager fragt nach, optional Upgrade-Werkzeug). Die Kompatibilitätsschicht für alte API-Aufrufe (`deprecated=yes`) bleibt in allen Godot-Noa-Builds an.
-- Godot-3.x-Projekte: der Upstream-Konverter (`--convert-3to4`) ist unverändert drin. Er ist Best-Effort und braucht danach Handarbeit.
-- Neu in diesem Fork: Beim Öffnen eines älteren Projekts ist **„Back Up Project First“ jetzt vorausgewählt** (es wird eine Kopie geöffnet und umgewandelt, das Original bleibt unberührt), und es gibt **„Check Compatibility“** (siehe unten) sowie `--check-project-compat <Pfad>` für die Kommandozeile.
+- GodotN is 4.9-dev (config_version 5). Every project that upstream 4.9 opens also opens in GodotN. The file format (`project.godot`, `.tscn`, `.tres`, `.godot/`) is unchanged.
+- Projects from Godot 4.0 to 4.8 go through the same path as upstream (the project manager asks, optional upgrade tool). The compatibility layer for old API calls (`deprecated=yes`) stays on in all GodotN builds.
+- Godot 3.x projects: the upstream converter (`--convert-3to4`) is included unchanged. It is best effort and needs manual work afterwards.
+- New in this fork: when opening an older project, **"Back Up Project First" is now preselected** (a copy is opened and converted, the original stays untouched), and there is **"Check Compatibility"** (see below) and `--check-project-compat <path>` for the command line.
 
-## Was Upstream schon kann (und wir nicht neu bauen)
+## What upstream already does (and we do not rebuild)
 
-| Werkzeug | Wo | Was es tut |
+| Tool | Where | What it does |
 |---|---|---|
-| Projektmanager-Abfrage | `editor/project_manager/project_manager.cpp` | erkennt ältere `config_version`, ältere Versions-Features (z. B. `4.5`), Double Precision, C# ohne .NET-Build |
-| Backup als Kopie | Checkbox „Back Up Project First“ | dupliziert das Projekt, öffnet/konvertiert die Kopie |
-| Project Upgrade Tool | Projekt → Werkzeuge → „Upgrade Project Files…“ oder Checkbox im Dialog | lädt und speichert alle Szenen/Ressourcen neu, UID-Cache neu, Reimport |
-| Minor-Migration | `_minor_project_migrate()` | kleine 4.x-Anpassungen (z. B. Layout nach Skalierungsänderung 4.3) |
-| 3→4-Konverter | `editor/project_upgrade/project_converter_3_to_4.cpp`, `--convert-3to4`, `--validate-conversion-3to4` | benennt Klassen, Methoden, Signale, Enums, Eingaben von Godot 3 nach 4 um |
-| Compat-Einstellungen | `*/compatibility/*` in den Projekteinstellungen | alte Projekte behalten altes Verhalten, neue Projekte bekommen das neue |
-| GDExtension-Prüfung | `compatibility_minimum` / `compatibility_maximum`, `misc/scripts/validate_extension_api.sh` | Erweiterungen, die gegen ältere 4.x gebaut sind, laufen weiter |
+| Project manager prompt | `editor/project_manager/project_manager.cpp` | detects older `config_version`, older version features (e.g. `4.5`), double precision, C# without a .NET build |
+| Backup as a copy | Checkbox "Back Up Project First" | duplicates the project, opens/converts the copy |
+| Project Upgrade Tool | Project → Tools → "Upgrade Project Files…" or checkbox in the dialog | reloads and saves all scenes/resources, rebuilds the UID cache, reimports |
+| Minor migration | `_minor_project_migrate()` | small 4.x adjustments (e.g. layout after the 4.3 scaling change) |
+| 3→4 converter | `editor/project_upgrade/project_converter_3_to_4.cpp`, `--convert-3to4`, `--validate-conversion-3to4` | renames classes, methods, signals, enums, inputs from Godot 3 to 4 |
+| Compat settings | `*/compatibility/*` in the project settings | old projects keep old behaviour, new projects get the new |
+| GDExtension check | `compatibility_minimum` / `compatibility_maximum`, `misc/scripts/validate_extension_api.sh` | extensions built against older 4.x keep running |
 
-## Neu: Kompatibilitätsprüfung (nur lesend)
+## New: compatibility check (read-only)
 
-`editor/project_manager/project_compat_check.{h,cpp}`. Ändert nie etwas im Projekt. Sie meldet:
+`editor/project_manager/project_compat_check.{h,cpp}`. Never changes anything in the project. It reports:
 
-- `config_version` zu neu / zu alt / Godot 3.x, zuletzt benutzte Godot-Version, C# ohne .NET-Build, Double Precision
-- fehlende Hauptszene und fehlenden `.godot`-Ordner (erster Start importiert dann alles, das dauert)
-- jede `.gdextension`: fehlende Pflichtfelder, `compatibility_minimum` neuer als diese Version, `compatibility_maximum` älter als diese Version, keine Bibliothek für dieses System, Bibliotheksdatei fehlt
-- Klassen in `.tscn`/`.tres`, die dieser Build nicht kennt (zum Beispiel weil sie aus einem Build ohne das Modul stammen). Hat das Projekt GDExtensions, ist das nur eine Info, weil deren Klassen im Projektmanager nicht geladen sind.
+- `config_version` too new / too old / Godot 3.x, last used Godot version, C# without a .NET build, double precision
+- a missing main scene and a missing `.godot` folder (the first start then imports everything, which takes a while)
+- every `.gdextension`: missing required fields, `compatibility_minimum` newer than this version, `compatibility_maximum` older than this version, no library for this system, library file missing
+- classes in `.tscn`/`.tres` that this build does not know (for example because they come from a build without the module). If the project has GDExtensions this is only info, because their classes are not loaded in the project manager.
 
-Ebenfalls gemeldet (nur Info, 2026-12-28): ein C#-Projekt mit anderer `Godot.NET.Sdk`-Version in der `.csproj` im Projektordner (der Editor ändert sie beim Öffnen), Textur-`.import`-Dateien, die beim Öffnen die neue Zeile `export/lower_resolution` bekommen, fehlende Export-Vorlagen für diese Version, wenn das Projekt Export-Voreinstellungen hat, und der Hinweis, ein umgewandeltes Projekt nicht mehr mit der älteren Version zu öffnen. Veraltete API-Aufrufe (zum Beispiel `SpinBox.suffix`) sucht `editor/project_manager/project_deprecation_check.{h,cpp}`: Die Liste kommt aus der Klassenreferenz (`deprecated=` in den Doc-XML, rund 450 Einträge), durchsucht werden `.gd`- und `.cs`-Dateien als Text sowie `.tscn`/`.tres` nach Knotentyp. Es ist ein Hinweis (Info, mit Dateiname und Zeile), keine Typprüfung. Die Regeln im Einzelnen:
+Also reported (info only): a C# project with a different `Godot.NET.Sdk` version in the `.csproj` in the project folder (the editor changes it on open), texture `.import` files that get the new line `export/lower_resolution` on open, missing export templates for this version if the project has export presets, and the hint not to open a converted project with the older version again. Deprecated API calls (for example `SpinBox.suffix`) are searched by `editor/project_manager/project_deprecation_check.{h,cpp}`: the list comes from the class reference (`deprecated=` in the doc XML, about 450 entries); `.gd` and `.cs` files are searched as text and `.tscn`/`.tres` by node type. It is a hint (info, with file name and line), not a type check. The rules in detail:
 
-- Text in Strings und Kommentaren zählt nie (auch mehrzeilige `"""`-Blöcke und `/* */`).
-- **Mit Punkt** (`box.suffix`, `Gadget.OLD_MODE`): Ein Name wird gemeldet, wenn die Datei auch die deklarierende Klasse oder eine davon abgeleitete nennt, auch über die Basisklasse des Skripts. Konstanten nur mit ihrem Klassennamen davor (nur GDScript).
-- **Ohne Punkt** (`auto_translate = false`, `NOTIFICATION_MOVED_IN_PARENT`, `set_suffix(...)`, `item_selected.connect(...)`): Der Name wird gegen die Basisklasse des Skripts aufgelöst. Die Basisklasse ist das erste `extends` ohne Einrückung (GDScript) bzw. `class X : Basis` (C#), auch über eine Kette eigener Klassen (`class_name` oder Pfad, bis zu 16 Stufen), bis eine Engine-Klasse erreicht ist. Ein Name zählt nur, wenn diese Klasse von der deklarierenden abgeleitet ist. Namen, die das Skript selbst deklariert (`var`, `const`, `func`, `signal`, `enum`, `class`, `for`, Funktionsparameter; in C# ein Typ davor), gelten als eigene und werden nicht gemeldet. Innere Klassen (`class X extends Y:`) werden nicht aufgelöst.
-- **Text-Szenen:** nach Knotentyp, auch über Elternklassen.
+- Text in strings and comments never counts (also multi-line `"""` blocks and `/* */`).
+- **With a dot** (`box.suffix`, `Gadget.OLD_MODE`): a name is reported if the file also names the declaring class or one derived from it, also through the script's base class. Constants only with their class name in front (GDScript only).
+- **Without a dot** (`auto_translate = false`, `NOTIFICATION_MOVED_IN_PARENT`, `set_suffix(...)`, `item_selected.connect(...)`): the name is resolved against the script's base class. The base class is the first unindented `extends` (GDScript) or `class X : Base` (C#), also through a chain of own classes (`class_name` or path, up to 16 levels), until an engine class is reached. A name counts only if this class is derived from the declaring one. Names the script declares itself (`var`, `const`, `func`, `signal`, `enum`, `class`, `for`, function parameters; in C# a type in front) count as its own and are not reported. Inner classes (`class X extends Y:`) are not resolved.
+- **Text scenes:** by node type, also through parent classes.
 
-**Grenzen (werden nicht gefunden):** ein Aufruf auf einem Objekt, dessen Klasse die Datei nie nennt, zum Beispiel `get_viewport().push_unhandled_input(...)` oder `$Foo.bar` ohne Typangabe (die Suche rät keine Typen), eine Basisklasse, die nur über `extends` auf einen Pfad in einem anderen Projekt führt, und Konstanten in C#. Bei C# meldet der Compiler zusätzlich CS0618.
+**Limits (not found):** a call on an object whose class the file never names, for example `get_viewport().push_unhandled_input(...)` or `$Foo.bar` without a type (the search does not guess types), a base class that leads through `extends` to a path in another project, and constants in C#. For C# the compiler additionally reports CS0618.
 
-Als Warnung gemeldet: C#-Dateien, die `using Godot;` und `System.Threading.Tasks` (ausdrücklich oder über `ImplicitUsings`) haben und `Parallel.` ohne Namensraum schreiben. Dieser Build hat eine eigene Klasse `Godot.Parallel` (Modul `parallel`), der Compiler meldet dann CS0104 (mehrdeutig). Umgehung: `global using Parallel = System.Threading.Tasks.Parallel;` in einer Datei oder der volle Name. Die Prüfung steht in `ProjectCompatCheck::_check_csharp_parallel`.
+Reported as a warning: C# files that have `using Godot;` and `System.Threading.Tasks` (explicitly or through `ImplicitUsings`) and write `Parallel.` without a namespace. This build has its own class `Godot.Parallel` (module `parallel`), and the compiler then reports CS0104 (ambiguous). Workaround: `global using Parallel = System.Threading.Tasks.Parallel;` in one file, or the full name. The check is in `ProjectCompatCheck::_check_csharp_parallel`.
 
-Wurde eine Klasse in Godot 4 umbenannt (Tabelle des 3→4-Konverters), steht der neue Name in der Meldung, z. B. „`AudioStreamRandomPitch` … neuer Name `AudioStreamRandomizer`“. Klassen ohne Nachfolger (z. B. `FontData` aus frühen 4.0-Vorabversionen) bekommen nur die Meldung „nicht vorhanden“.
+If a class was renamed in Godot 4 (table of the 3→4 converter), the message carries the new name, e.g. "`AudioStreamRandomPitch` … new name `AudioStreamRandomizer`". Classes without a successor (e.g. `FontData` from early 4.0 pre-releases) get only the "does not exist" message.
 
-Aufruf im Projektmanager: Projekt wählen → Öffnen → im Dialog „Check Compatibility“ (erscheint, wenn das Projekt umgewandelt oder aktualisiert werden müsste).
-Aufruf auf der Kommandozeile (Exit-Code 1 bei Fehlern, sonst 0):
+In the project manager: choose a project → Open → in the dialog "Check Compatibility" (it appears when the project would have to be converted or upgraded). On the command line (exit code 1 on errors, otherwise 0):
 
 ```bash
-bin/godot.linuxbsd.editor.x86_64 --headless --check-project-compat /pfad/zum/projekt
+bin/godot.linuxbsd.editor.x86_64 --headless --check-project-compat /path/to/project
 ```
 
-## GDExtension-API-Prüfung (`validate_extension_api.sh`) richtig laufen lassen
+## Running the GDExtension API check (`validate_extension_api.sh`) correctly
 
-`misc/scripts/validate_extension_api.sh bin/<editor>` vergleicht die API des Builds mit den Referenzdateien von 4.0 bis 4.8. Das Ergebnis taugt nur mit einem Build, der so konfiguriert ist wie der von Upstream-CI:
+`misc/scripts/validate_extension_api.sh bin/<editor>` compares the build's API with the reference files from 4.0 to 4.8. The result is meaningful only with a build configured like the upstream CI one:
 
 ```bash
 scons platform=linuxbsd target=editor dev_mode=yes module_text_server_fb_enabled=yes
 ```
 
-- **Alle Standard-Module müssen drin sein.** Fehlt ein Modul (z. B. durch `modules_enabled_by_default=no` oder ein Slim-Build), meldet das Skript für jede seiner Klassen „API was removed: classes/…“. Bei einem Testbuild mit nur 8 Modulen waren das über 2000 Zeilen, dazu `Performance.MONITOR_MAX` „60 → 59“, weil Monitore der fehlenden Module fehlen.
-- **`TextServerFallback`:** In Upstream 4.9-dev ist `module_text_server_fb` standardmäßig **aus** (`modules/text_server_fb/config.py`, `is_enabled()` gibt `False` zurück). Upstream-CI schaltet es deshalb in `.github/workflows/linux_builds.yml` ausdrücklich mit `module_text_server_fb_enabled=yes` ein. Ohne dieses Flag kommt „API was removed: classes/TextServerFallback“ für 4.7 und 4.8. Das liegt nicht am Fork.
-- **Der Fork entfernt keine API:** Der Vergleich Upstream-Stand beim Fork-Start gegen `master` zeigt keine entfernten Bindings (`D_METHOD`, `ADD_PROPERTY`, `ADD_SIGNAL`, `BIND_ENUM_CONSTANT`, …) außerhalb der eigenen Module. Änderungen an der API sind nur Zusätze (neue Klassen wie `Timeline`, `BBMeshInstance`, `NodeTags`).
-- Fehler für 4.0 bis 4.6, die nicht „API was removed“ lauten, sind mit einem vollständigen Build noch nicht nachgeprüft. Wenn nach einem Lauf mit den obigen Flags noch Zeilen übrig sind, die Ausgabe ablegen und mit einem Upstream-Build gleicher Konfiguration vergleichen, erst dann dem Fork zuschreiben.
+- **All default modules must be in.** If a module is missing (e.g. through `modules_enabled_by_default=no` or a slim build), the script reports "API was removed: classes/…" for each of its classes. A test build with only 8 modules produced over 2000 lines, plus `Performance.MONITOR_MAX` "60 → 59" because monitors of the missing modules are absent.
+- **`TextServerFallback`:** in upstream 4.9-dev `module_text_server_fb` is **off** by default (`modules/text_server_fb/config.py`, `is_enabled()` returns `False`). Upstream CI therefore enables it explicitly in `.github/workflows/linux_builds.yml` with `module_text_server_fb_enabled=yes`. Without this flag "API was removed: classes/TextServerFallback" appears for 4.7 and 4.8. This is not caused by the fork.
+- **The fork removes no API:** comparing the upstream state at fork start against `master` shows no removed bindings (`D_METHOD`, `ADD_PROPERTY`, `ADD_SIGNAL`, `BIND_ENUM_CONSTANT`, …) outside the fork's own modules. API changes are additions only (new classes such as `Timeline`, `BBMeshInstance`, `NodeTags`).
+- Errors for 4.0 to 4.6 that are not "API was removed" have not been re-checked with a complete build. If lines remain after a run with the flags above, save the output and compare with an upstream build of the same configuration before attributing it to the fork.
 
-## Was die Fork-Änderungen an normalen Projekten ändern
+## What the fork's changes alter in normal projects
 
-Stand der offenen PRs (2026-12-25). Alles ist additiv; ein normales 4.x-Projekt bleibt unverändert, solange es die neuen Dinge nicht benutzt.
+Everything is additive; a normal 4.x project stays unchanged as long as it does not use the new things.
 
-| PR | Berührt Projektdaten? |
+| Area | Touches project data? |
 |---|---|
-| Unity-Werkzeuge: Components, Tags, Layer-Matrix, Error Pause, Prefab-Werkzeuge (#9, #10, #14, #16, #18, #22) | Neue Klassen/Editor-Helfer in `modules/unity_api`. Tags liegen als Gruppe `tag:<name>`, Layer-Matrix als zusätzliche Projekteinstellung. Beides versteht auch Upstream (Gruppen) bzw. ignoriert es (unbekannte Einstellung bleibt in `project.godot` stehen). |
-| Timeline (#21), BBMesh (#6) | Neue Klassen (`Timeline`, `BBMeshInstance`, …). Ein Projekt ohne diese Knoten ist unberührt. Szenen, die sie enthalten, lädt Upstream-Godot nicht vollständig. |
-| GDExtensions pro Projekt abschalten (#20) | Neue Einstellung `gdextension/disabled_extensions`. Standard: leer, also alles wie vorher. |
-| Export-Schlüssel (#17), Slim-Export (#5, #13) | Nur Export; Slim-Templates entfernen nichts, was das Projekt braucht (Erkennung über das Projekt), `deprecated` bleibt an. |
-| Editor-Look, Layout, Inspector (#3, #11) | Nur Editor, keine Projektdaten. |
-| Unity-Import (#7) | Eigener Weg „Unity-Projekt importieren“, ändert Godot-Projekte nicht. |
-| Community-Fixes (#12) | Bugfixes im Engine-Code, kein Formatwechsel. |
+| Unity tools: components, tags, layer matrix, error pause, prefab tools | New classes/editor helpers in `modules/unity_api`. Tags are stored as the group `tag:<name>`, the layer matrix as an additional project setting. Upstream understands the first (groups) and ignores the second (an unknown setting stays in `project.godot`). |
+| Timeline, BBMesh | New classes (`Timeline`, `BBMeshInstance`, …). A project without these nodes is untouched. Scenes that contain them are not loaded completely by upstream Godot. |
+| Disabling GDExtensions per project | New setting `gdextension/disabled_extensions`. Default: empty, i.e. everything as before. |
+| Export key, slim export | Export only; slim templates remove nothing the project needs (detected from the project), `deprecated` stays on. |
+| Editor look, layout, inspector | Editor only, no project data. |
+| Unity import | Its own path "Import Unity project", does not change Godot projects. |
+| Community fixes | Bug fixes in engine code, no format change. |
 
-### Sichtbare Änderung: eigene Himmels-Shader mit `HALF_RES_COLOR` / `QUARTER_RES_COLOR` (PR 121)
+### Visible change: custom sky shaders with `HALF_RES_COLOR` / `QUARTER_RES_COLOR` (PR 121)
 
-Das ist die eine Fork-Änderung, die ein bestehendes Projekt anders aussehen lassen kann. Ein eigener Himmels-Shader (`shader_type sky`) mit `render_mode use_half_res_pass` oder `use_quarter_res_pass`, der `HALF_RES_COLOR` oder `QUARTER_RES_COLOR` liest, bekam bisher den Helligkeitsfaktor des Environments (`Environment.background_energy_multiplier`) doppelt: einmal beim Schreiben des Puffers und noch einmal beim Zusammensetzen. Außerdem wurde die Alpha des Puffers durch den Belichtungsfaktor der Kamera geteilt. Beides ist in `sky.glsl` behoben (nur die Farbe wird zurückgerechnet, die Alpha bleibt wie geschrieben).
+This is the one fork change that can make an existing project look different. A custom sky shader (`shader_type sky`) with `render_mode use_half_res_pass` or `use_quarter_res_pass` that reads `HALF_RES_COLOR` or `QUARTER_RES_COLOR` used to receive the environment's brightness factor (`Environment.background_energy_multiplier`) twice: once when writing the buffer and once when compositing. The buffer's alpha was also divided by the camera's exposure factor. Both are fixed in `sky.glsl` (only the colour is scaled back, alpha stays as written).
 
-Wer wirkt betroffen: nur Projekte, die einen solchen Himmels-Shader selbst geschrieben haben **und** `background_energy_multiplier` ≠ 1 oder Kamera-Belichtung (Auto-Exposure, physikalische Kamera) benutzen. Bei Energie 1 und ohne Belichtung ändert sich nichts. Die eingebauten Himmel (Procedural, Physical, Panorama, `AtmosphereSkyMaterial` ohne Wolken) benutzen die Puffer nicht. Wolken des Fork-Himmels benutzen sie (siehe `CLOUDS.md`).
+Who is affected: only projects that wrote such a sky shader themselves **and** use `background_energy_multiplier` ≠ 1 or camera exposure (auto exposure, physical camera). At energy 1 and without exposure nothing changes. The built-in skies (Procedural, Physical, Panorama, `AtmosphereSkyMaterial` without clouds) do not use the buffers. The fork sky's clouds do use them (see `CLOUDS.md`).
 
-Wenn ein solcher Himmel nach dem Wechsel dunkler (Energie > 1) oder heller (Energie < 1) wirkt als vorher: vorher war er falsch skaliert (um Energie² statt Energie). Wer das alte Aussehen braucht, rechnet im Shader die Farbe aus `HALF_RES_COLOR` mit dem alten Faktor selbst um oder stellt die Energie entsprechend ein.
+If such a sky looks darker (energy > 1) or brighter (energy < 1) than before after the switch: before, it was scaled wrongly (by energy² instead of energy). If you need the old look, scale the colour from `HALF_RES_COLOR` yourself in the shader with the old factor or adjust the energy accordingly.
 
-## Hin und zurück (Godot-Noa → Upstream)
+## Back and forth (GodotN → upstream)
 
-Ein Projekt, das nur Standard-Knoten benutzt, lässt sich jederzeit wieder mit Upstream 4.9 öffnen. Benutzt es Fork-Klassen (z. B. `Timeline`, `BBMeshInstance`), fehlen diese in Upstream: die Knoten werden dort nicht geladen. Das ist gewollt und ändert die Dateien nicht von allein; wer zurück will, sollte vorher keine Fork-Knoten in den Szenen haben. `--check-project-compat` in Upstream gibt es nicht; in Godot-Noa zeigt die Prüfung nur, was **dieser** Build nicht kennt.
+A project that uses only standard nodes can always be opened with upstream 4.9 again. If it uses fork classes (e.g. `Timeline`, `BBMeshInstance`), upstream lacks them: the nodes are not loaded there. This is intended and does not change the files by itself; anyone who wants to go back should have no fork nodes in the scenes beforehand. `--check-project-compat` does not exist in upstream; in GodotN the check shows only what **this** build does not know.
 
-## Regeln für alle Änderungen am Fork (damit alte Projekte nicht brechen)
+## Rules for all changes to the fork (so old projects do not break)
 
-1. **Neue Standardwerte gelten nur für neue Projekte.** Wer ein Einstellungsdefault ändert (Grafik, Physik, Eingabe, …), setzt es beim Anlegen eines neuen Projekts bzw. in der Vorlage, nicht über `GLOBAL_DEF`. Ändert es das Verhalten für Bestandsprojekte, braucht es eine `compatibility/`-Einstellung, die für alte Projekte das alte Verhalten behält.
-2. **Neue Daten additiv.** Neue Eigenschaften und Einstellungen haben einen Standardwert, der dem bisherigen Verhalten entspricht. Nichts umbenennen, was Upstream schon so heißt.
-3. **Keine API entfernen oder ändern.** Erweiterungen gegen 4.0–4.8 müssen weiter laufen: `misc/scripts/validate_extension_api.sh bin/<editor>` prüft das gegen die Referenzdateien von `godot-headers` (Netzwerk nötig, kein GitHub-CI).
-4. **`deprecated=yes` in jedem Release-Build und in Slim-Templates**, sonst brechen Skripte, die alte 4.x-Aufrufe benutzen.
-5. **Neue Dateiformate nur, wenn Upstream-Formate nicht reichen**, und dann mit Versionsfeld.
+1. **New defaults apply to new projects only.** Whoever changes a setting default (graphics, physics, input, …) sets it when creating a new project or in the template, not through `GLOBAL_DEF`. If it changes behaviour for existing projects, it needs a `compatibility/` setting that keeps the old behaviour for old projects.
+2. **New data is additive.** New properties and settings have a default value that matches the previous behaviour. Rename nothing that upstream already names that way.
+3. **Do not remove or change API.** Extensions built against 4.0–4.8 must keep running: `misc/scripts/validate_extension_api.sh bin/<editor>` checks this against the reference files from `godot-headers` (network needed, no GitHub CI).
+4. **`deprecated=yes` in every release build and in slim templates**, otherwise scripts that use old 4.x calls break.
+5. **New file formats only if upstream formats are not enough**, and then with a version field.
 
-## Grenzen
+## Limits
 
-- Godot 3.x → 4.x bleibt Best-Effort. Wir pflegen die Umbenennungstabellen nicht selbst, sondern übernehmen Upstream-Änderungen am Konverter.
-- Godot 2.x und Projekte aus Versionen **neuer** als dieser Build (`config_version` > 5) öffnen nicht; die Prüfung sagt das vorher.
-- C#-Projekte brauchen einen Build mit .NET-Unterstützung.
-- Binäre GDExtensions, die nicht für diese Plattform gebaut sind, laufen nicht. Die Prüfung meldet das vorher.
-- Andere Engines (Unity, RPG Maker) sind eigene Importer in eigenen Threads, nicht Teil dieser Datei.
+- Godot 3.x → 4.x stays best effort. We do not maintain the rename tables ourselves but take over upstream changes to the converter.
+- Godot 2.x and projects from versions **newer** than this build (`config_version` > 5) do not open; the check says so beforehand.
+- C# projects need a build with .NET support.
+- Binary GDExtensions not built for this platform do not run. The check reports this beforehand.
+- Other engines (Unity, RPG Maker) have their own importers and are not part of this file.

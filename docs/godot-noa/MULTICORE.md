@@ -1,6 +1,6 @@
 # Using many CPU cores
 
-Status of the work on making Godot-Noa use more cores at runtime (the editor side is handled in the
+Status of the work on making GodotN use more cores at runtime (the editor side is handled in the
 "background work in the editor" work). PCs get more and more cores, so the question is what still runs on
 one core, and what does not get faster when threads are added.
 

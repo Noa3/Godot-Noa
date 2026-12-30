@@ -1,6 +1,6 @@
-# Ray tracing and path tracing (Godot-Noa)
+# Ray tracing and path tracing (GodotN)
 
-Godot-Noa integrates NVIDIA's path tracer from
+GodotN integrates NVIDIA's path tracer from
 [NVIDIA-RTX/godot](https://github.com/NVIDIA-RTX/godot) (branch `nvidia-pt-dlss`, MIT)
 on top of the current Godot master. Status: **work in progress**, built on Linux,
 not yet verified on a GPU.

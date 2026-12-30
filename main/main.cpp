@@ -159,6 +159,7 @@
 #endif
 
 #ifdef MODULE_GDSCRIPT_ENABLED
+#include "main/check_project_script.h"
 #include "modules/gdscript/gdscript.h"
 #ifdef TOOLS_ENABLED
 #include "modules/gdscript/editor/gdscript_typing_report.h"
@@ -684,6 +685,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("-s, --script <script>", "Run a script.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE);
 	print_help_option("--main-loop <main_loop_name>", "Run a MainLoop specified by its global class name.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE);
 	print_help_option("--check-only", "Only parse for errors and quit (use with --script).\n", CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE);
+	print_help_option("--check-project", "Check the whole project (all scripts, shaders, scenes, resources, project settings and the C# build) and print every error with file and line. Add --check-json for one JSON line, --check-no-shaders, --check-no-csharp. Exit code 1 if there is an error. Shaders need a renderer: not with --headless.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE);
 #endif // defined(OVERRIDE_PATH_ENABLED)
 #ifdef TOOLS_ENABLED
 	print_help_option("--import", "Starts the editor, waits for any resources to be imported, and then quits.\n", CLI_OPTION_AVAILABILITY_EDITOR);
@@ -4383,6 +4385,7 @@ int Main::start() {
 	String script;
 	String main_loop_type;
 	bool check_only = false;
+	bool check_project = false; // --check-project: check every script, shader, scene and the C# build of the project
 
 #ifdef TOOLS_ENABLED
 	String doc_tool_path;
@@ -4415,6 +4418,8 @@ int Main::start() {
 		// Designed to override and pass arguments to the unit test handler.
 		if (E->get() == "--check-only") {
 			check_only = true;
+		} else if (E->get() == "--check-project") {
+			check_project = true;
 #ifdef TOOLS_ENABLED
 		} else if (E->get() == "--no-docbase") {
 			gen_flags.set_flag(DocTools::GENERATE_FLAG_SKIP_BASIC_TYPES);
@@ -4726,6 +4731,23 @@ int Main::start() {
 	main_loop_type = String();
 #endif // defined(OVERRIDE_PATH_ENABLED)
 
+#ifdef MODULE_GDSCRIPT_ENABLED
+	if (check_project && script.is_empty() && !editor) {
+		// The check is a GDScript (tools/godot-noa/check_project.gd) compiled into the binary. It is written to the cache
+		// folder and run like --script, so it behaves exactly like a script file (a script without a file does not get
+		// the engine's log callbacks).
+		String cache_dir = OS::get_singleton()->get_cache_path().path_join("godotn");
+		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+		da->make_dir_recursive(cache_dir);
+		String check_path = cache_dir.path_join("check_project.gd");
+		{
+			Ref<FileAccess> f = FileAccess::open(check_path, FileAccess::WRITE);
+			ERR_FAIL_COND_V_MSG(f.is_null(), EXIT_FAILURE, "--check-project: could not write the check script to " + check_path);
+			f->store_string(String::utf8(CHECK_PROJECT_SCRIPT));
+		}
+		script = check_path;
+	}
+#endif
 	if (script.is_empty() && game_path.is_empty()) {
 		const String main_scene = GLOBAL_GET("application/run/main_scene");
 		if (main_scene.begins_with("uid://")) {

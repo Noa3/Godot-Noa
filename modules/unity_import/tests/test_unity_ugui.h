@@ -495,6 +495,68 @@ TEST_CASE("[SceneTree][UnityUGUI] A sliced image of size 0 stays 0 (no minimum s
 	memdelete(parent);
 }
 
+// The LactoEscape shape: the overlay camera sits below a portrait object below a holder object of a Canvas, and a second
+// Screen Space - Camera canvas renders through it.
+TEST_CASE("[SceneTree][UnityUGUI] An overlay camera below a UI object stays in the stack, its camera canvas goes to it (2D scene)") {
+	TestUnity2D::prepare_sprite_sheet();
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	const String urp = "a79441f348de89743a2939f4d699eac1";
+	String s = String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n");
+	s += TestUnity2D::go_doc(10, "Sprite", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+			TestUnity2D::transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+			"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n";
+	// Base camera with the overlay in its stack.
+	s += TestUnity2D::go_doc(60, "Main Camera", "  - component: {fileID: 61}\n  - component: {fileID: 62}\n  - component: {fileID: 63}\n") +
+			TestUnity2D::transform_doc(61, 60, "{x: 0, y: 0, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+			"--- !u!20 &62\nCamera:\n  m_GameObject: {fileID: 60}\n  m_Enabled: 1\n  m_ClearFlags: 2\n  m_BackGroundColor: {r: 0, g: 0, b: 0, a: 1}\n  m_Depth: 10\n  m_CullingMask:\n    m_Bits: 4294967263\n  orthographic: 1\n  orthographic size: 5\n"
+			"--- !u!114 &63\nMonoBehaviour:\n  m_GameObject: {fileID: 60}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " + urp + ", type: 3}\n  m_CameraType: 0\n  m_Cameras:\n  - {fileID: 132}\n";
+	// Canvas "HUD" (Screen Space - Overlay) > Holder (RectTransform) > Portrait (Transform) > Lacto Camera (overlay).
+	s += TestUnity2D::go_doc(100, "HUD", "  - component: {fileID: 101}\n  - component: {fileID: 102}\n") +
+			rect_doc(101, 100, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 111}") +
+			"--- !u!223 &102\nCanvas:\n  m_GameObject: {fileID: 100}\n  m_RenderMode: 0\n" +
+			TestUnity2D::go_doc(110, "Holder", "  - component: {fileID: 111}\n") +
+			rect_doc(111, 110, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 101, "\n  - {fileID: 121}") +
+			TestUnity2D::go_doc(120, "Portrait", "  - component: {fileID: 121}\n") +
+			TestUnity2D::transform_doc(121, 120, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 111, "\n  - {fileID: 131}") +
+			TestUnity2D::go_doc(130, "Lacto Camera", "  - component: {fileID: 131}\n  - component: {fileID: 132}\n  - component: {fileID: 133}\n") +
+			TestUnity2D::transform_doc(131, 130, "{x: 0, y: 0, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 121, "[]") +
+			"--- !u!20 &132\nCamera:\n  m_GameObject: {fileID: 130}\n  m_Enabled: 1\n  m_ClearFlags: 4\n  m_Depth: 20\n  m_CullingMask:\n    m_Bits: 32\n  orthographic: 1\n  orthographic size: 5\n"
+			"--- !u!114 &133\nMonoBehaviour:\n  m_GameObject: {fileID: 130}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " + urp + ", type: 3}\n  m_CameraType: 1\n  m_ClearDepth: 1\n";
+	// Canvas "Portrait Canvas" (Screen Space - Camera) rendered by the Lacto Camera.
+	s += TestUnity2D::go_doc(20, "Portrait Canvas", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+			rect_doc(21, 20, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "[]") +
+			"--- !u!223 &22\nCanvas:\n  m_GameObject: {fileID: 20}\n  m_RenderMode: 1\n  m_SortingOrder: 100\n  m_Camera: {fileID: 132}\n";
+	TestUnity2D::write_text("user://unity_ui_test/StackBelowUI.unity", s);
+	UnityImportReport::begin_file("res://StackBelowUI.unity");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/StackBelowUI.unity", warnings);
+	UnityImportReport::end_file();
+	REQUIRE(root != nullptr);
+	Node *base = root->find_child("Main Camera", true, false);
+	Camera2D *lacto = Object::cast_to<Camera2D>(root->find_child("Lacto Camera", true, false));
+	REQUIRE(base != nullptr);
+	REQUIRE(lacto != nullptr); // kept below the UI object, not dropped
+	CHECK_FALSE(lacto->is_enabled());
+	if (ClassDB::class_exists("CameraStack")) {
+		Node *stack = base->get_node_or_null(NodePath("CameraStack"));
+		REQUIRE(stack != nullptr);
+		TypedArray<Resource> overlays = stack->get("overlays");
+		REQUIRE(overlays.size() == 1);
+		Ref<Resource> ov = overlays[0];
+		CHECK(stack->get_node(ov->get("camera")) == lacto);
+		CHECK(uint32_t(int64_t(ov->get("canvas_cull_mask"))) == 32u);
+		TypedArray<NodePath> layers = ov->get("canvas_layers");
+		REQUIRE(layers.size() == 1);
+		CanvasLayer *canvas = Object::cast_to<CanvasLayer>(stack->get_node(layers[0]));
+		REQUIRE(canvas != nullptr);
+		CHECK(canvas->get_layer() == 100);
+	}
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+	UnityImportReport::reset_for_tests();
+}
+
 TEST_CASE("[SceneTree][UnityUGUI] A graphic below a button passes the click on, a graphic outside of buttons still blocks") {
 	UnityImportReport::reset_for_tests();
 	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");

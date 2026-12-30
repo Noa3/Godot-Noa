@@ -43,6 +43,10 @@ public:
 	// Importers call begin_file, then count() while converting, then end_file. Importing runs on one thread.
 	static void begin_file(const String &p_file);
 	static void count(const String &p_key, int p_amount = 1);
+	// Wraps a file or object name in a report line: summary mode replaces the whole name (spaces included) with <name>, the full report
+	// shows it as it is.
+	static String unmark(const String &p_text);
+	static String mark(const String &p_name) { return String::chr(0x2063) + p_name + String::chr(0x2064); }
 	static void end_file();
 
 	// Removes asset names from a free-form warning so equal warnings of different files add up.

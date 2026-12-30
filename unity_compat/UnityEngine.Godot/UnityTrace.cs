@@ -20,9 +20,13 @@ namespace UnityEngine
         internal static void Log(string what) => Godot.GD.Print($"[trace f={Time.frameCount}] {what}");
         // GODOTN_UNITY_TRACE=scripts: the first Awake of every script type (one line per type), to see which scripts run at all.
         static readonly HashSet<Type> seenTypes = new HashSet<Type>();
+        // Called when a behaviour is registered: also scripts that have no Awake (only Update, for example) show up.
+        internal static void ScriptBound(MonoBehaviour b)
+        {
+            if (types.Contains("scripts") && seenTypes.Add(b.GetType())) Log($"script type {b.GetType().FullName} first instance at {PathOf(b)} (enabled={b.enabled})");
+        }
         internal static void Lifecycle(MonoBehaviour b, string method)
         {
-            if (types.Contains("scripts") && method == "Awake" && seenTypes.Add(b.GetType())) Log($"script type {b.GetType().FullName} first Awake at {PathOf(b)}");
             if (types.Count == 0 || !Traced(b.GetType())) return;
             Log($"{b.GetType().Name}.{method} at {PathOf(b)}");
         }
@@ -37,6 +41,8 @@ namespace UnityEngine
         internal static readonly bool Text = types.Contains("text");
         // GODOTN_UNITY_TRACE=scaler: the canvas scaler settings and what they made of every canvas (window size, factor, virtual size).
         internal static readonly bool Scaler = types.Contains("scaler");
+        // GODOTN_UNITY_TRACE=refs: every object reference of a script field that could not be resolved, with the reason.
+        internal static readonly bool Refs = types.Contains("refs");
         // GODOTN_UNITY_TRACE=camerastack: every change of a camera stack list and what the bridge made of it (engine node, entries, why one was left out).
         internal static readonly bool CameraStack = types.Contains("camerastack");
         internal static void TextSet(Component c, string value, string target)

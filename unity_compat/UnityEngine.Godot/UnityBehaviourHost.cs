@@ -121,7 +121,7 @@ namespace UnityEngine
                     foreach (var f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
                     {
                         if (f.IsInitOnly || !(f.IsPublic || f.IsDefined(typeof(SerializeField), false)) || !d.ContainsKey(f.Name)) continue;
-                        try { f.SetValue(inst, Convert(d[f.Name].Obj, f.FieldType, owner)); } catch (Exception) { }
+                        try { f.SetValue(inst, Convert(d[f.Name].Obj, f.FieldType, owner)); } catch (Exception e) { if (UnityTrace.Refs) UnityTrace.Log($"nested field {t.Name}.{f.Name} not set: {e.Message}"); }
                     }
                     return inst;
                 }

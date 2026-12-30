@@ -25,11 +25,12 @@ namespace UnityEngine
 
         // Adds a behaviour without running Awake (the scene loader runs Awake/OnEnable in Unity's order).
         internal static IEnumerable<MonoBehaviour> AllBehaviours() => behaviours.ToArray();
-        internal static void AddBehaviour(MonoBehaviour mb) { mb.Bind(); behaviours.Add(mb); }
+        internal static void AddBehaviour(MonoBehaviour mb) { mb.Bind(); UnityTrace.ScriptBound(mb); behaviours.Add(mb); }
 
         internal static void RegisterBehaviour(MonoBehaviour mb)
         {
             mb.Bind();
+            UnityTrace.ScriptBound(mb);
             behaviours.Add(mb);
             mb.RunAwake();
         }

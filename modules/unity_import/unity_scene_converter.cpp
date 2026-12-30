@@ -287,7 +287,7 @@ void UnitySceneConverter::_warn(const String &p_message, bool p_counted) {
 		UnityImportReport::count("warning:" + UnityImportReport::normalize_message(p_message));
 	}
 	if (warnings) {
-		warnings->insert(p_message);
+		warnings->insert(UnityImportReport::unmark(p_message));
 	}
 }
 
@@ -298,7 +298,7 @@ void UnitySceneConverter::_apply_trs(Node3D *p_node) {
 	for (int i = 0; i < 3; i++) {
 		if (Math::abs(scale[i]) < 1e-6f) {
 			// A flat object cannot be inverted (the engine reports "det == 0" for it); Unity draws nothing there either.
-			_warn("Scale " + String(Variant(t.scale)) + " of '" + String(p_node->get_name()) + "' has a zero axis (in " + path.get_file() + "); a tiny scale is used so that the transform stays valid.");
+			_warn("Scale " + String(Variant(t.scale)) + " of '" + UnityImportReport::mark(String(p_node->get_name())) + "' has a zero axis (in " + UnityImportReport::mark(path.get_file()) + "); a tiny scale is used so that the transform stays valid.");
 			scale[i] = scale[i] < 0 ? -1e-6f : 1e-6f;
 		}
 	}
@@ -401,7 +401,7 @@ Ref<Material> UnitySceneConverter::_convert_material(const String &p_mat_path) {
 	const String shader_path = UnityProject::get_path(_ref_guid(mat->data.get("m_Shader", Variant())));
 	if (!shader_path.is_empty()) {
 		UnityImportReport::count("shader:" + String(shader_path.get_extension() == "shadergraph" ? "Shader Graph" : "custom shader") + " replaced by StandardMaterial3D");
-		_warn("Custom shader " + shader_path + " (used by " + p_mat_path.get_file() + ") was replaced by a StandardMaterial3D.", false);
+		_warn("Custom shader " + shader_path + " (used by " + UnityImportReport::mark(p_mat_path.get_file()) + ") was replaced by a StandardMaterial3D.", false);
 	}
 
 	Color albedo(1, 1, 1, 1);
@@ -448,7 +448,7 @@ Ref<Material> UnitySceneConverter::_convert_material(const String &p_mat_path) {
 		m->set_texture(BaseMaterial3D::TEXTURE_METALLIC, metal_tex);
 		m->set_metallic_texture_channel(BaseMaterial3D::TEXTURE_CHANNEL_RED);
 		m->set_metallic(1.0);
-		_warn("Metallic/smoothness map of " + p_mat_path.get_file() + ": only the metallic (red) channel is used, smoothness is not converted.");
+		_warn("Metallic/smoothness map of " + UnityImportReport::mark(p_mat_path.get_file()) + ": only the metallic (red) channel is used, smoothness is not converted.");
 	}
 
 	Ref<Texture2D> normal_tex = tex_for("_BumpMap", nullptr);
@@ -1982,7 +1982,7 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 		return *existing;
 	}
 	if (instances_in_progress.has(p_instance_id)) {
-		UnityImportReport::count("warning:prefab instance not created (it contains itself) in " + path.get_file());
+		UnityImportReport::count("warning:prefab instance not created (it contains itself) in " + UnityImportReport::mark(path.get_file()));
 		return nullptr;
 	}
 	const UnityYAML::Document *inst = _doc(p_instance_id);
@@ -1994,14 +1994,14 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 	Dictionary mod = inst->data.get("m_Modification", Dictionary());
 	const Variant source_ref = inst->data.get("m_SourcePrefab", Variant());
 	if (source_ref.get_type() == Variant::NIL) {
-		UnityImportReport::count("warning:prefab instance not created (it has no source prefab) in " + path.get_file());
+		UnityImportReport::count("warning:prefab instance not created (it has no source prefab) in " + UnityImportReport::mark(path.get_file()));
 		instances_in_progress.erase(p_instance_id);
 		return nullptr;
 	}
 	const String source_path = UnityProject::get_path(_ref_guid(source_ref));
 	if (source_path.is_empty()) {
 		_warn("Prefab with GUID " + _ref_guid(source_ref) + " was not found in the project.");
-		UnityImportReport::count("warning:prefab instance not created (prefab file not found) in " + path.get_file());
+		UnityImportReport::count("warning:prefab instance not created (prefab file not found) in " + UnityImportReport::mark(path.get_file()));
 		instances_in_progress.erase(p_instance_id);
 		return nullptr;
 	}
@@ -2033,7 +2033,7 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 	instances[p_instance_id] = conv;
 	Node3D *root3d = Object::cast_to<Node3D>(converted);
 	if (!root3d) {
-		UnityImportReport::count("warning:prefab instance not created (" + String(converted ? "its root is not a 3D node" : "the prefab could not be converted") + "): " + source_path.get_file());
+		UnityImportReport::count("warning:prefab instance not created (" + String(converted ? "its root is not a 3D node" : "the prefab could not be converted") + "): " + UnityImportReport::mark(source_path.get_file()));
 		if (converted) {
 			memdelete(converted);
 		}
@@ -2047,7 +2047,7 @@ Node3D *UnitySceneConverter::_create_instance(int64_t p_instance_id) {
 	if (parent) {
 		parent->add_child(root3d, true);
 	} else if (_ref_id(mod.get("m_TransformParent", Variant())) != 0) {
-		UnityImportReport::count("warning:prefab instance not attached (its parent object was not found): " + source_path.get_file() + " in " + path.get_file());
+		UnityImportReport::count("warning:prefab instance not attached (its parent object was not found): " + UnityImportReport::mark(source_path.get_file()) + " in " + UnityImportReport::mark(path.get_file()));
 	}
 	instances_in_progress.erase(p_instance_id);
 	return root3d;
@@ -2587,11 +2587,11 @@ void UnitySceneConverter::_apply_modifications(const UnityYAML::Document &p_inst
 	}
 	if (applied_2d > 0) {
 		UnityImportReport::count("converted:prefab overrides applied to 2D components", applied_2d);
-		UnityImportReport::count("converted:prefab overrides applied in " + p_source->path.get_file(), applied_2d);
+		UnityImportReport::count("converted:prefab overrides applied in " + UnityImportReport::mark(p_source->path.get_file()), applied_2d);
 	}
 	for (const KeyValue<String, int> &kv : skipped) {
 		UnityImportReport::count("warning:prefab override not applied: " + kv.key, kv.value);
-		UnityImportReport::count("warning:prefab overrides skipped in " + p_source->path.get_file(), kv.value);
+		UnityImportReport::count("warning:prefab overrides skipped in " + UnityImportReport::mark(p_source->path.get_file()), kv.value);
 	}
 	if (unsupported > 0) {
 		_warn(itos(unsupported) + " property override(s) of prefab instances (components, materials, added objects) were not applied.");
@@ -2752,7 +2752,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 			if (reason.begins_with("its object")) {
 				reason += "; " + _explain_missing(go_id);
 			}
-			UnityImportReport::count("warning:added component not built (" + reason + "): " + (d.type_name.is_empty() ? "class " + itos(d.class_id) : d.type_name) + " on an instance of " + prefab_name + " in " + path.get_file());
+			UnityImportReport::count("warning:added component not built (" + reason + "): " + (d.type_name.is_empty() ? "class " + itos(d.class_id) : d.type_name) + " on an instance of " + UnityImportReport::mark(prefab_name) + " in " + UnityImportReport::mark(path.get_file()));
 			UnityImportReport::count("prefab instance:added component on an object that was not converted");
 			continue;
 		}

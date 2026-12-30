@@ -236,7 +236,7 @@ Unity2DConverter::SpriteInfo Unity2DConverter::resolve_sprite(const Variant &p_s
 				src_size = s;
 				sc = Vector2(tex_size.x / (real_t)s.x, tex_size.y / (real_t)s.y);
 				info.pixels_per_unit *= sc.x;
-				UnityImportReport::count("texture:sprite sheet shrunk by Maximum Texture Size " + itos(limit) + " (rects scaled): " + info.texture_path.get_file() + " " + itos(s.x) + "x" + itos(s.y) + " -> " + itos(tex_size.x) + "x" + itos(tex_size.y));
+				UnityImportReport::count("texture:sprite sheet shrunk by Maximum Texture Size " + itos(limit) + " (rects scaled): " + UnityImportReport::mark(info.texture_path.get_file()) + " " + itos(s.x) + "x" + itos(s.y) + " -> " + itos(tex_size.x) + "x" + itos(tex_size.y));
 			}
 		}
 	}
@@ -286,7 +286,7 @@ Unity2DConverter::SpriteInfo Unity2DConverter::resolve_sprite(const Variant &p_s
 			info.border = Vector4i((int)Math::round(UnityYAML::to_float(b.get("x", 0)) * sc.x), (int)Math::round(UnityYAML::to_float(b.get("y", 0)) * sc.y), (int)Math::round(UnityYAML::to_float(b.get("z", 0)) * sc.x), (int)Math::round(UnityYAML::to_float(b.get("w", 0)) * sc.y));
 		}
 		if (!matched && p_host) {
-			p_host->warn("Sprite " + itos(file_id) + " was not found in the sprite sheet of " + info.texture_path.get_file() + "; the whole texture is used.");
+			p_host->warn("Sprite " + itos(file_id) + " was not found in the sprite sheet of " + UnityImportReport::mark(info.texture_path.get_file()) + "; the whole texture is used.");
 		}
 	} else {
 		const int alignment = (int)UnityYAML::to_int(importer.get("spriteAlignment", 0));

@@ -862,11 +862,16 @@ TEST_CASE("[Unity2D] The summary report lists no file names") {
 	UnityImportReport::end_file();
 	UnityImportReport::begin_file("res://Other.unity");
 	UnityImportReport::count("converted:prefab overrides applied in Villain.prefab");
+	UnityImportReport::count("converted:zero axis (in " + UnityImportReport::mark("Evil Lord Big Room.unity") + ")");
 	UnityImportReport::end_file();
 	const String summary = UnityImportReport::build_markdown(true);
 	CHECK_FALSE(summary.contains("Hero"));
 	CHECK_FALSE(summary.contains("Villain"));
 	CHECK_FALSE(summary.contains("Face.png"));
+	CHECK_FALSE(summary.contains("Evil"));
+	CHECK_FALSE(summary.contains("Lord"));
+	CHECK(summary.contains("zero axis (in <name>)"));
+	CHECK(UnityImportReport::build_markdown(false).contains("zero axis (in Evil Lord Big Room.unity)"));
 	CHECK(summary.contains("prefab overrides applied in <file>"));
 	CHECK(summary.contains("| 2 | 2 | prefab overrides applied in <file> |"));
 	UnityImportReport::reset_for_tests();

@@ -37,6 +37,7 @@
 
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "scene/2d/sprite_2d.h"
 #include "scene/3d/node_3d.h"
 #include "scene/3d/skeleton_3d.h"
@@ -156,7 +157,7 @@ Ref<Animation> UnityAnimationConverter::clip_from_model(const String &p_path, in
 	Ref<PackedScene> model = ResourceLoader::load(p_path, "PackedScene");
 	if (model.is_null()) {
 		if (p_host) {
-			p_host->warn("Model with animation clips could not be loaded (not imported yet?): " + p_path.get_file());
+			p_host->warn("Model with animation clips could not be loaded (not imported yet?): " + UnityImportReport::mark(p_path.get_file()));
 		}
 		return Ref<Animation>();
 	}
@@ -204,10 +205,10 @@ Ref<Animation> UnityAnimationConverter::clip_from_model(const String &p_path, in
 			}
 			UnityImportReport::count("animation:clip taken from a model file (bone tracks)");
 		} else if (p_host) {
-			p_host->warn("Clip '" + wanted + "' was not found in " + p_path.get_file() + ".");
+			p_host->warn("Clip '" + wanted + "' was not found in " + UnityImportReport::mark(p_path.get_file()) + ".");
 		}
 	} else if (p_host) {
-		p_host->warn("The model has no animation clips: " + p_path.get_file());
+		p_host->warn("The model has no animation clips: " + UnityImportReport::mark(p_path.get_file()));
 	}
 	memdelete(inst);
 	return result;
@@ -463,7 +464,7 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 	b.anim->set_length(MAX(stop, b.max_time) > 0 ? MAX(stop, b.max_time) : 0.1);
 	b.anim->set_loop_mode(UnityYAML::to_int(settings.get("m_LoopTime", 0)) != 0 ? Animation::LOOP_LINEAR : Animation::LOOP_NONE);
 	if (b.skipped > 0 && p_host) {
-		p_host->warn(vformat("Animation clip %s: %d curve(s) could not be converted.", p_path.get_file(), b.skipped));
+		p_host->warn(vformat("Animation clip %s: %d curve(s) could not be converted.", UnityImportReport::mark(p_path.get_file()), b.skipped));
 	}
 	return b.anim;
 }
@@ -535,6 +536,8 @@ struct ControllerBuilder {
 	Dictionary blend_parameters;
 	LocalVector<UnityYAML::Document> mask_docs;
 	int approximations = 0;
+	HashMap<String, Variant> clip_overrides; // "guid:fileID" of an original clip to the clip of an Animator Override Controller.
+	int clips_listed = 0, clips_converted = 0;
 
 	const UnityYAML::Document *doc_of(const Variant &p_ref) const {
 		if (p_ref.get_type() != Variant::DICTIONARY) {
@@ -551,12 +554,21 @@ struct ControllerBuilder {
 		return n == 1 ? p_base : vformat("%s_%d", p_base, n);
 	}
 
-	Ref<AnimationNodeAnimation> clip_node(const Variant &p_motion_ref) {
+	Ref<AnimationNodeAnimation> clip_node(const Variant &p_original_ref) {
 		Ref<AnimationNodeAnimation> node;
 		node.instantiate();
-		if (p_motion_ref.get_type() != Variant::DICTIONARY) {
+		if (p_original_ref.get_type() != Variant::DICTIONARY) {
 			return node;
 		}
+		Variant p_motion_ref = p_original_ref;
+		const String original_key = String(Dictionary(p_original_ref).get("guid", "")) + ":" + itos(UnityYAML::to_int(Dictionary(p_original_ref).get("fileID", 0)));
+		if (clip_overrides.has(original_key)) {
+			p_motion_ref = clip_overrides[original_key];
+			if (p_motion_ref.get_type() != Variant::DICTIONARY) {
+				return node; // The override leaves the state without a clip.
+			}
+		}
+		clips_listed++;
 		const String guid = Dictionary(p_motion_ref).get("guid", "");
 		const String path = guid.is_empty() ? String() : Unity2DConverter::path_for_guid(guid);
 		if (path.is_empty()) {
@@ -586,6 +598,7 @@ struct ControllerBuilder {
 		}
 		Ref<Animation> a = clips[clip_key];
 		if (a.is_valid()) {
+			clips_converted++;
 			node->set_animation(StringName(String(a->get_meta("_unity_name", ""))));
 		}
 		return node;
@@ -674,20 +687,57 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 	if (ctrl_ref.get_type() != Variant::DICTIONARY) {
 		return;
 	}
-	const String ctrl_path = Unity2DConverter::path_for_guid(Dictionary(ctrl_ref).get("guid", ""));
+	String ctrl_path = Unity2DConverter::path_for_guid(Dictionary(ctrl_ref).get("guid", ""));
 	if (ctrl_path.is_empty()) {
+		UnityImportReport::count("warning:Animator controller file not found (no states or clips)");
 		return;
+	}
+	HashMap<String, Variant> overrides;
+	if (ctrl_path.get_extension().to_lower() == "overridecontroller") {
+		// An Animator Override Controller: the states of the controller it overrides, with other clips.
+		Vector<UnityYAML::Document> override_docs;
+		if (UnityYAML::parse_file(ctrl_path, override_docs) != OK) {
+			p_host->warn("Animator override controller could not be read: " + UnityImportReport::mark(ctrl_path.get_file()));
+			return;
+		}
+		String base_path;
+		for (const UnityYAML::Document &d : override_docs) {
+			if (d.type_name != "AnimatorOverrideController") {
+				continue;
+			}
+			Variant base = d.data.get("m_Controller", Variant());
+			if (base.get_type() == Variant::DICTIONARY) {
+				base_path = Unity2DConverter::path_for_guid(Dictionary(base).get("guid", ""));
+			}
+			Array pairs = d.data.get("m_Clips", Array());
+			for (int i = 0; i < pairs.size(); i++) {
+				Dictionary pair = pairs[i];
+				Variant orig = pair.get("m_OriginalClip", Variant());
+				if (orig.get_type() != Variant::DICTIONARY) {
+					continue;
+				}
+				const String key = String(Dictionary(orig).get("guid", "")) + ":" + itos(UnityYAML::to_int(Dictionary(orig).get("fileID", 0)));
+				Variant over = pair.get("m_OverrideClip", Variant());
+				const bool has_override = over.get_type() == Variant::DICTIONARY && !String(Dictionary(over).get("guid", "")).is_empty();
+				if (has_override) {
+					overrides[key] = over;
+				}
+			}
+		}
+		if (base_path.is_empty()) {
+			UnityImportReport::count("warning:Animator override controller without a base controller (no states or clips)");
+			return;
+		}
+		UnityImportReport::count("converted:Animator override controller (states of the base controller, " + itos(overrides.size()) + " clips replaced)");
+		ctrl_path = base_path;
 	}
 	Vector<UnityYAML::Document> docs;
 	if (UnityYAML::parse_file(ctrl_path, docs) != OK) {
-		p_host->warn("Animator controller could not be read: " + ctrl_path);
-		return;
-	}
-	if (ctrl_path.get_extension().to_lower() == "overridecontroller") {
-		UnityImportReport::count("animation:animator override controller");
+		p_host->warn("Animator controller could not be read: " + UnityImportReport::mark(ctrl_path.get_file()));
 		return;
 	}
 	ControllerBuilder b;
+	b.clip_overrides = overrides;
 	b.host = p_host;
 	b.go = p_go;
 	b.library.instantiate();
@@ -698,15 +748,25 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 			controller = &d;
 		}
 	}
+	int unparsed = 0;
+	for (const UnityYAML::Document &d : docs) {
+		unparsed += d.unparsed_lines;
+	}
+	if (unparsed > 0) {
+		UnityImportReport::count("warning:Animator controller: " + itos(unparsed) + " lines were not read, states or clips may be missing");
+	}
 	if (!controller) {
+		UnityImportReport::count("warning:Animator controller file has no AnimatorController object (no states or clips)");
 		return;
 	}
 	Array layers = controller->data.get("m_AnimatorLayers", Array());
 	if (layers.is_empty()) {
+		UnityImportReport::count("warning:Animator controller without layers (no states or clips)");
 		return;
 	}
 	const UnityYAML::Document *first_machine = b.doc_of(Dictionary(layers[0]).get("m_StateMachine", Variant()));
 	if (!first_machine) {
+		UnityImportReport::count("warning:Animator controller: the state machine of the first layer was not found (no states or clips)");
 		return;
 	}
 
@@ -878,6 +938,24 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 	// Layer 0 is the base; every further layer is blended over the layers below (Unity: weight, override or additive,
 	// optional transform mask).
 	Ref<AnimationNodeStateMachine> sm = build_layer(first_machine);
+	{
+		// What the controller had and what became of it: states and clips in Unity, then after the conversion.
+		int listed_states = 0;
+		for (const KeyValue<int64_t, const UnityYAML::Document *> &kv : b.docs) {
+			listed_states += kv.value->type_name == "AnimatorState" ? 1 : 0;
+		}
+		const int converted_states = b.all_states.size();
+		if (listed_states > 0 && converted_states == 0) {
+			UnityImportReport::count("warning:Animator controller with " + itos(listed_states) + " states became a state machine without states");
+		}
+		if (b.clips_listed > 0 && b.clips_converted < b.clips_listed) {
+			UnityImportReport::count("warning:Animator controller clips not converted: " + itos(b.clips_listed - b.clips_converted) + " of " + itos(b.clips_listed));
+		}
+		if (OS::get_singleton()->get_environment("GODOTN_UNITY_TRACE").contains("animator")) {
+			print_line(vformat("[trace animator] %s: states in Unity %d, converted %d; clips referenced %d, converted %d; layers %d; parameters %d",
+					String(p_go->get_name()), listed_states, converted_states, b.clips_listed, b.clips_converted, layers.size(), Array(controller->data.get("m_AnimatorParameters", Array())).size()));
+		}
+	}
 	Ref<AnimationRootNode> root_node = sm;
 	Array layer_info;
 	Dictionary mix_weights; // Parameter path of the blend node to the layer's default weight.

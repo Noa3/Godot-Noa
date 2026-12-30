@@ -510,7 +510,8 @@ TEST_CASE("[SceneTree][UnityUGUI] An overlay camera below a UI object stays in t
 	s += TestUnity2D::go_doc(60, "Main Camera", "  - component: {fileID: 61}\n  - component: {fileID: 62}\n  - component: {fileID: 63}\n") +
 			TestUnity2D::transform_doc(61, 60, "{x: 0, y: 0, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
 			"--- !u!20 &62\nCamera:\n  m_GameObject: {fileID: 60}\n  m_Enabled: 1\n  m_ClearFlags: 2\n  m_BackGroundColor: {r: 0, g: 0, b: 0, a: 1}\n  m_Depth: 10\n  m_CullingMask:\n    m_Bits: 4294967263\n  orthographic: 1\n  orthographic size: 5\n"
-			"--- !u!114 &63\nMonoBehaviour:\n  m_GameObject: {fileID: 60}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " + urp + ", type: 3}\n  m_CameraType: 0\n  m_Cameras:\n  - {fileID: 132}\n";
+			"--- !u!114 &63\nMonoBehaviour:\n  m_GameObject: {fileID: 60}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " +
+			urp + ", type: 3}\n  m_CameraType: 0\n  m_Cameras:\n  - {fileID: 132}\n";
 	// Canvas "HUD" (Screen Space - Overlay) > Holder (RectTransform) > Portrait (Transform) > Lacto Camera (overlay).
 	s += TestUnity2D::go_doc(100, "HUD", "  - component: {fileID: 101}\n  - component: {fileID: 102}\n") +
 			rect_doc(101, 100, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 111}") +
@@ -522,7 +523,8 @@ TEST_CASE("[SceneTree][UnityUGUI] An overlay camera below a UI object stays in t
 			TestUnity2D::go_doc(130, "Lacto Camera", "  - component: {fileID: 131}\n  - component: {fileID: 132}\n  - component: {fileID: 133}\n") +
 			TestUnity2D::transform_doc(131, 130, "{x: 0, y: 0, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 121, "[]") +
 			"--- !u!20 &132\nCamera:\n  m_GameObject: {fileID: 130}\n  m_Enabled: 1\n  m_ClearFlags: 4\n  m_Depth: 20\n  m_CullingMask:\n    m_Bits: 32\n  orthographic: 1\n  orthographic size: 5\n"
-			"--- !u!114 &133\nMonoBehaviour:\n  m_GameObject: {fileID: 130}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " + urp + ", type: 3}\n  m_CameraType: 1\n  m_ClearDepth: 1\n";
+			"--- !u!114 &133\nMonoBehaviour:\n  m_GameObject: {fileID: 130}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: " +
+			urp + ", type: 3}\n  m_CameraType: 1\n  m_ClearDepth: 1\n";
 	// Canvas "Portrait Canvas" (Screen Space - Camera) rendered by the Lacto Camera.
 	s += TestUnity2D::go_doc(20, "Portrait Canvas", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
 			rect_doc(21, 20, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "[]") +
@@ -629,6 +631,53 @@ TEST_CASE("[SceneTree][UnityUGUI] The Animator of a panel under a Canvas hides i
 	tree->advance(0.1);
 	CHECK(panel->get_modulate().a == doctest::Approx(0.0));
 	CHECK(panel->get_scale().x == doctest::Approx(0.0));
+	SceneTree::get_singleton()->get_root()->remove_child(root);
+	memdelete(root);
+}
+
+TEST_CASE("[SceneTree][UnityUGUI] An Animator Override Controller uses the states of its base controller with the replaced clips") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_ui_test");
+	Unity2DConverter::test_guid_paths["c1c1"] = "user://unity_ui_test/Base.controller";
+	Unity2DConverter::test_guid_paths["c2c2"] = "user://unity_ui_test/Over.overrideController";
+	Unity2DConverter::test_guid_paths["a1a1"] = "user://unity_ui_test/Shown.anim";
+	Unity2DConverter::test_guid_paths["b1b1"] = "user://unity_ui_test/Concealed.anim";
+	const String clip_head = "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!74 &7400000\nAnimationClip:\n  m_Name: ";
+	const String clip_tail = "  m_AnimationClipSettings:\n    m_StopTime: 0\n    m_LoopTime: 0\n";
+	TestUnity2D::write_text("user://unity_ui_test/Shown.anim", clip_head + "Shown\n  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: 1}\n    attribute: m_Alpha\n    path: \n    classID: 225\n" + clip_tail);
+	TestUnity2D::write_text("user://unity_ui_test/Concealed.anim", clip_head + "Concealed\n  m_FloatCurves:\n  - curve:\n      m_Curve:\n      - {time: 0, value: 0}\n    attribute: m_Alpha\n    path: \n    classID: 225\n" + clip_tail);
+	TestUnity2D::write_text("user://unity_ui_test/Base.controller",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!91 &9100000\nAnimatorController:\n  m_Name: Base\n"
+			"  m_AnimatorParameters: []\n  m_AnimatorLayers:\n  - serializedVersion: 5\n    m_Name: Base Layer\n    m_StateMachine: {fileID: 1100}\n"
+			"--- !u!1107 &1100\nAnimatorStateMachine:\n  m_Name: Base Layer\n  m_States:\n  - serializedVersion: 1\n    m_State: {fileID: 1101}\n    m_Position: {x: 10, y: 20, z: 0}\n"
+			"  m_ChildStateMachines: []\n  m_AnyStateTransitions: []\n  m_EntryTransitions: []\n  m_DefaultState: {fileID: 1101}\n"
+			"--- !u!1102 &1101\nAnimatorState:\n  m_Name: Idle\n  m_Speed: 1\n  m_Transitions: []\n  m_Motion: {fileID: 7400000, guid: a1a1, type: 2}\n");
+	TestUnity2D::write_text("user://unity_ui_test/Over.overrideController",
+			"%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!221 &22100000\nAnimatorOverrideController:\n  m_Name: Over\n  m_Controller: {fileID: 9100000, guid: c1c1, type: 2}\n"
+			"  m_Clips:\n  - m_OriginalClip: {fileID: 7400000, guid: a1a1, type: 2}\n    m_OverrideClip: {fileID: 7400000, guid: b1b1, type: 2}\n");
+	TestUnity2D::write_text("user://unity_ui_test/Override.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n" +
+					TestUnity2D::go_doc(20, "Over Panel", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n  - component: {fileID: 23}\n") +
+					rect_doc(21, 20, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 11, "[]") +
+					"--- !u!225 &22\nCanvasGroup:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Alpha: 1\n"
+					"--- !u!95 &23\nAnimator:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Controller: {fileID: 22100000, guid: c2c2, type: 2}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_ui_test/Override.unity", warnings);
+	REQUIRE(root != nullptr);
+	Control *panel = Object::cast_to<Control>(root->find_child("Over Panel", true, false));
+	REQUIRE(panel != nullptr);
+	AnimationPlayer *player = Object::cast_to<AnimationPlayer>(panel->find_child("AnimationPlayer", false, false));
+	AnimationTree *tree = Object::cast_to<AnimationTree>(panel->find_child("AnimationTree", false, false));
+	REQUIRE(player != nullptr);
+	REQUIRE(tree != nullptr);
+	CHECK(player->has_animation("Concealed"));
+	CHECK_FALSE(player->has_animation("Shown"));
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	tree->advance(0.1);
+	CHECK(panel->get_modulate().a == doctest::Approx(0.0));
 	SceneTree::get_singleton()->get_root()->remove_child(root);
 	memdelete(root);
 }

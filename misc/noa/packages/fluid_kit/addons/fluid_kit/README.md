@@ -1,7 +1,7 @@
 # Fluid Kit
 
 Liquids that flow, splash, fill containers and push things around, in **3D and 2D**, simulated on the graphics card.
-An optional package of Godot-Noa: nothing is installed into a project until you pick it in the package manager.
+An optional package of GodotN: nothing is installed into a project until you pick it in the package manager.
 
 - `FluidVolume3D` / `FluidVolume2D`: a box (rectangle) of space with a liquid in it.
 - `FluidSettings`: how a liquid behaves and looks. Presets: **water, oil, blood, slime, lava**.

@@ -1,5 +1,5 @@
-# Lizenz
+# Licence
 
-Fluid Kit ist eine Ergänzung von Godot-Noa ("Noa Additions") und steht under den Bedingungen in `LICENSE-NOA.md` (Kopie im Packet, Original im Wurzelverzeichnis des Forks). Copyright (c) 2026-present Noa (GitHub: Noa3) und die Mitwirkenden von Godot-Noa.
+Fluid Kit is an addition to GodotN ("Noa Additions") and is available under the terms in `LICENSE-NOA.md` (a copy is in the package, the original is in the root of the fork). Copyright (c) 2026-present Noa (GitHub: Noa3) and the GodotN contributors.
 
-Das Packet enthält keinen Code und keine Dateien von Dritten. Die Verfahren (Position Based Fluids, Kernel-Funktionen) sind in der Literatur beschrieben und hier neu geschrieben, siehe README.
+The package contains no code or files from third parties. The methods (Position Based Fluids, kernel functions) are described in the literature and were written anew here, see the README.

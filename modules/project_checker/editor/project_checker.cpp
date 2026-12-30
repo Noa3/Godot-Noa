@@ -373,6 +373,8 @@ static const char *const CHECKS[][2] = {
 	{ "missing_reference", "References|A scene, script or setting points to a file that does not exist." },
 	{ "no_main_scene", "Settings|The project has scenes but no main scene." },
 	{ "renderer_2d_project", "Settings|A project without any 3D content uses the Forward+ renderer." },
+	{ "dx11_compat_missing", "Export|A Windows preset uses DirectX 11 Compatibility, but the project uses features the Compatibility renderer does not have." },
+	{ "mobile_leaves_tile", "Mobile|A setting or material takes the Mobile renderer off its fast one-pass path (hint, not measured on a phone)." },
 	{ "large_world_origin", "Scenes|A scene places 3D content so far from the origin that positions get coarse." },
 	{ "class_name_collision", "Scripts|A script class_name or an autoload has the same name as a class that GodotN adds to Godot." },
 	{ "console_mouse_input", "Console|A script reads the mouse (console checks)." },
@@ -461,6 +463,7 @@ Vector<ProjectChecker::Finding> ProjectChecker::run(const Options &p_options) {
 	ctx.step(TTR("Checking project settings"), 6, 10);
 	_check_settings(ctx);
 	_check_large_world(ctx);
+	_check_renderer_features(ctx);
 	_check_class_names(ctx);
 	ctx.step(TTR("Looking for duplicate files"), 7, 10);
 	_check_duplicates(ctx);

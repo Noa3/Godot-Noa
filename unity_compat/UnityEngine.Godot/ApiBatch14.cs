@@ -63,10 +63,21 @@ namespace UnityEngine
 
     public partial class Animator
     {
-        public void Play(string stateName, int layer) => Play(stateName);
-        public void Play(string stateName, int layer, float normalizedTime) => Play(stateName);
-        public void Play(int stateNameHash, int layer) { var n = NameOf(stateNameHash); if (n != null) Play(n); }
-        public void Play(int stateNameHash, int layer, float normalizedTime) { var n = NameOf(stateNameHash); if (n != null) Play(n); }
+        public void Play(string stateName, int layer) => PlayState(stateName, layer);
+        public void Play(string stateName, int layer, float normalizedTime) => PlayState(stateName, layer);
+        public void Play(int stateNameHash, int layer) { var n = NameOf(stateNameHash); if (n != null) PlayState(n, layer); }
+        public void Play(int stateNameHash, int layer, float normalizedTime) { var n = NameOf(stateNameHash); if (n != null) PlayState(n, layer); }
+        // Members of Unity's Animator that scripts call and that have nothing to do here (the tree runs by itself).
+        public bool applyRootMotion { get; set; }
+        public bool hasRootMotion => false;
+        public bool isInitialized => Tree != null;
+        public bool fireEvents { get; set; } = true;
+        public bool keepAnimatorControllerStateOnDisable { get; set; }
+        public void Rebind() { }
+        public void Update(float deltaTime) => Tree?.Advance(deltaTime);
+        public void StartPlayback() { }
+        public void StopPlayback() { }
+        public bool HasState(int layerIndex, int stateID) { var n = NameOf(stateID); return n != null && (LayerOfState(GodotStateName(n)) >= 0); }
     }
 
     public partial class Component

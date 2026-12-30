@@ -65,6 +65,23 @@ namespace UnityEngine
             Log($"SetActive({value}) of {PathOf(go)} by {stack}");
             try { if (Godot.GodotObject.IsInstanceValid(go.Node)) go.Node.SetMeta("unity_last_set_active", text); } catch { }
         }
+        // GODOTN_UNITY_TRACE=zeroscale: every script write of a localScale with a zero component (first 80): object, value and the first script frames.
+        internal static readonly bool ScaleWrites = types.Contains("zeroscale");
+        static int zeroScaleLogged;
+        internal static void ZeroScaleSet(Transform t, Vector3 value)
+        {
+            if (zeroScaleLogged >= 80) return;
+            zeroScaleLogged++;
+            string stack = "";
+            try
+            {
+                var frames = new System.Diagnostics.StackTrace(2, false).GetFrames();
+                if (frames != null)
+                    stack = string.Join(" < ", frames.Select(f => f.GetMethod()).Where(m => m != null && m.DeclaringType != null && !(m.DeclaringType.Namespace ?? "").StartsWith("System") && m.DeclaringType != typeof(UnityTrace)).Take(3).Select(m => m.DeclaringType.Name + "." + m.Name));
+            }
+            catch { }
+            Log($"[zeroscale] f={Time.frameCount} localScale of {PathOf(t.gameObject)} set to {value} by {stack}");
+        }
         // GODOTN_UNITY_TRACE=fields: per script type with animated fields (curves on script fields): how many fields the clips write, how many were found
         // in the class, writes per second, the last value of each field and which Unity messages the type defines. Printed every 5 s.
         internal static readonly bool Fields = types.Contains("fields");

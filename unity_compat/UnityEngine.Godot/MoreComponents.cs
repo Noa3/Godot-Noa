@@ -25,7 +25,7 @@ namespace UnityEngine
         public AnimatorStateInfo GetCurrentAnimatorStateInfo(int layerIndex)
         {
             string current = null;
-            var pb = Playback();
+            var pb = PlaybackOf(layerIndex);
             if (pb != null) current = pb.GetCurrentNode();
             // A state that was renamed on import (sub machine prefix, "Start"/"End", duplicate) reports its Unity name.
             if (current != null && Tree != null && Tree.HasMeta("unity_state_names"))

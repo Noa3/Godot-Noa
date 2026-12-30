@@ -1077,7 +1077,34 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				} else {
 					cam->set_fov(UnityYAML::to_float(c->data.get("field of view", 60.0), 60.0));
 				}
-				if (!camera_made_current && UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) != 0) {
+				// What the camera draws and how: kept for the 2D rebuild and the compatibility layer. A URP overlay camera and a camera
+				// that renders into a texture are not the view of the scene.
+				Dictionary cam_info;
+				cam_info["clear_flags"] = (int)UnityYAML::to_int(c->data.get("m_ClearFlags", 1), 1);
+				cam_info["depth"] = UnityYAML::to_float(c->data.get("m_Depth", 0.0), 0.0);
+				cam_info["enabled"] = UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) != 0;
+				if (c->data.has("m_BackGroundColor") && c->data["m_BackGroundColor"].get_type() == Variant::DICTIONARY) {
+					const Dictionary bg = c->data["m_BackGroundColor"];
+					cam_info["background"] = Color(UnityYAML::to_float(bg.get("r", 0.0), 0.0), UnityYAML::to_float(bg.get("g", 0.0), 0.0), UnityYAML::to_float(bg.get("b", 0.0), 0.0), 1.0);
+				}
+				if (c->data.has("m_CullingMask") && c->data["m_CullingMask"].get_type() == Variant::DICTIONARY) {
+					cam_info["culling_mask"] = UnityYAML::to_int(Dictionary(c->data["m_CullingMask"]).get("m_Bits", 0xFFFFFFFF));
+				}
+				const Variant target_texture = c->data.get("m_TargetTexture", Variant());
+				bool renders_to_texture = target_texture.get_type() == Variant::DICTIONARY && !_ref_guid(target_texture).is_empty();
+				bool overlay = false;
+				for (const UnityYAML::Document *other : p_components) {
+					if (other->class_id == CLASS_MONO_BEHAVIOUR && _ref_guid(other->data.get("m_Script", Variant())) == "a79441f348de89743a2939f4d699eac1") {
+						overlay = UnityYAML::to_int(other->data.get("m_CameraType", 0), 0) == 1;
+					}
+				}
+				cam_info["overlay"] = overlay;
+				cam_info["render_texture"] = renders_to_texture;
+				cam->set_meta("unity_camera", cam_info);
+				if (overlay || renders_to_texture) {
+					UnityImportReport::count(overlay ? "warning:URP overlay camera: not the view of the scene (its culling mask layers are not drawn separately)" : "warning:camera renders into a texture (m_TargetTexture): not the view of the scene");
+				}
+				if (!camera_made_current && !overlay && !renders_to_texture && UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) != 0) {
 					cam->set_current(true);
 					camera_made_current = true;
 				}

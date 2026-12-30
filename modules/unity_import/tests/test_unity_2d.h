@@ -52,7 +52,9 @@
 #include "scene/2d/physics/rigid_body_2d.h"
 #include "scene/2d/remote_transform_2d.h"
 #include "scene/2d/sprite_2d.h"
+#include "scene/gui/color_rect.h"
 #include "scene/gui/nine_patch_rect.h"
+#include "scene/main/canvas_layer.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/canvas_item_material.h"
 #include "scene/resources/image_texture.h"
@@ -616,6 +618,50 @@ TEST_CASE("[SceneTree][Unity2D] The live Cinemachine camera sets the scene camer
 	Dictionary fields = Dictionary(infos[0])["fields"];
 	CHECK(fields.has("m_Follow"));
 	CHECK(String(Dictionary(fields["m_Follow"])["__ref"]) == "scene");
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+	UnityImportReport::reset_for_tests();
+}
+
+TEST_CASE("[SceneTree][Unity2D] The base camera gives the background, overlay and render texture cameras are not the view") {
+	prepare_sprite_sheet();
+	UnityImportReport::reset_for_tests();
+	const String urp_guid = "a79441f348de89743a2939f4d699eac1";
+	auto camera = [&](int p_go, const String &p_name, int p_flags, const String &p_color, int p_depth, const String &p_extra) {
+		return go_doc(p_go, p_name, "  - component: {fileID: " + itos(p_go + 1) + "}\n  - component: {fileID: " + itos(p_go + 2) + "}\n" + (p_go == 40 ? "  - component: {fileID: 99}\n" : "")) +
+				transform_doc(p_go + 1, p_go, "{x: 0, y: 0, z: -10}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+				"--- !u!20 &" + itos(p_go + 2) + "\nCamera:\n  m_GameObject: {fileID: " + itos(p_go) + "}\n  m_Enabled: 1\n  m_ClearFlags: " + itos(p_flags) +
+				"\n  m_BackGroundColor: " + p_color + "\n  m_Depth: " + itos(p_depth) + "\n  orthographic: 1\n  orthographic size: 5\n" + p_extra;
+	};
+	const String overlay_data = String("--- !u!114 &99\nMonoBehaviour:\n  m_GameObject: {fileID: 40}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: ") + urp_guid + ", type: 3}\n  m_CameraType: 1\n";
+	const String body = String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+			go_doc(10, "Sprite", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+			transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "[]") +
+			"--- !u!212 &12\nSpriteRenderer:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_Sprite: {fileID: 100, guid: aaaa, type: 3}\n" +
+			camera(20, "Overlay First", 3, "{r: 1, g: 1, b: 1, a: 0}", -5, "") + // Different object ids below; this one is made an overlay by 99.
+			camera(40, "Overlay Camera", 3, "{r: 0, g: 1, b: 0, a: 1}", 5, "") + overlay_data +
+			camera(60, "Main Camera", 2, "{r: 0.2, g: 0.4, b: 0.6, a: 0}", 0, "") +
+			camera(80, "Texture Camera", 2, "{r: 1, g: 0, b: 0, a: 1}", -1, "  m_TargetTexture: {fileID: 8400000, guid: bbbb, type: 2}\n");
+	write_text("user://unity2d_test/Backgrounds.unity", body);
+	UnityImportReport::begin_file("res://Backgrounds.unity");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/Backgrounds.unity", warnings);
+	UnityImportReport::end_file();
+	REQUIRE(root != nullptr);
+	CHECK(Object::cast_to<Camera2D>(root->find_child("Main Camera", true, false)) != nullptr);
+	CHECK(Object::cast_to<Camera2D>(root->find_child("Overlay Camera", true, false)) == nullptr);
+	CHECK(Object::cast_to<Camera2D>(root->find_child("Texture Camera", true, false)) == nullptr);
+	Node *overlay = root->find_child("Overlay Camera", true, false);
+	REQUIRE(overlay != nullptr);
+	CHECK(bool(Dictionary(overlay->get_meta("unity_camera"))["overlay"]));
+	// "Overlay First" has Depth Only clear flags and the lowest depth, "Texture Camera" renders into a texture: neither gives the
+	// background, the base camera does.
+	ColorRect *background = Object::cast_to<ColorRect>(root->find_child("Color", true, false));
+	REQUIRE(background != nullptr);
+	CHECK(background->get_color().is_equal_approx(Color(0.2, 0.4, 0.6, 1)));
+	CanvasLayer *layer = Object::cast_to<CanvasLayer>(background->get_parent());
+	REQUIRE(layer != nullptr);
+	CHECK(layer->get_layer() < 0);
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 	UnityImportReport::reset_for_tests();

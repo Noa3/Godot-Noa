@@ -2,7 +2,7 @@
 
 This is the living list of what GodotN does differently from the official **Godot 4.8** (stable, released 2026-12-10). Upstream does not mark 4.8 as an "LTS" release, so this page says "Godot 4.8". It is kept by hand, one short entry per change, and every pull request that adds or changes something users can see adds its own line (see [How to keep this file current](#how-to-keep-this-file-current)).
 
-The root `README.md` is a separate, later piece of work. This page is the detailed list.
+The root [README](../../README.md) gives the short version of this page. This page is the detailed list.
 
 ## How to read this page
 

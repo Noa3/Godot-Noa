@@ -193,6 +193,31 @@ namespace UnityEngine
             if (typeof(Texture).IsAssignableFrom(t)) return res is Godot.Texture2D tt ? new Texture2D { native = tt, name = name } : null;
             if (t == typeof(AudioClip)) return res is Godot.AudioStream a ? new AudioClip { native = a, name = name } : null;
             if (t == typeof(Material)) return res is Godot.Material m ? new Material { native = m, name = name } : null;
+            if (t == typeof(Mesh))
+            {
+                // A mesh of a model file: the model's meshes in order; the file id (4300000 + 2 * index) picks one.
+                Godot.Mesh found = res as Godot.Mesh;
+                if (found == null && res is Godot.PackedScene ps)
+                {
+                    var inst = ps.Instantiate();
+                    var meshes = new List<Godot.MeshInstance3D>();
+                    var stack = new Stack<Godot.Node>();
+                    stack.Push(inst);
+                    while (stack.Count > 0)
+                    {
+                        var n = stack.Pop();
+                        if (n is Godot.MeshInstance3D mi && mi.Mesh != null) meshes.Add(mi);
+                        var kids = n.GetChildren();
+                        for (int i = kids.Count - 1; i >= 0; i--) stack.Push(kids[i]);
+                    }
+                    long fid = reference != null && reference.ContainsKey("id") ? (long)reference["id"] : 4300000;
+                    int index = (int)((fid - 4300000) / 2);
+                    if (index < 0 || index >= meshes.Count) index = 0;
+                    if (meshes.Count > 0) found = (Godot.Mesh)meshes[index].Mesh.Duplicate(true);
+                    inst.Free();
+                }
+                return found != null ? new Mesh { native = found, name = found.ResourceName } : null;
+            }
             if (t == typeof(UnityEngine.Audio.AudioMixerGroup))
             {
                 // A group of a mixer file: the group's bus is set on the converted audio sources already; the reference only needs to be non-null.

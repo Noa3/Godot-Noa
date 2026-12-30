@@ -17,9 +17,38 @@ namespace UnityEngine
                 {
                     tree = null;
                     foreach (var ch in gameObject.node.GetChildren()) if (ch is Godot.AnimationTree t) { tree = t; break; }
+                    if (tree != null && !traced && UnityTrace.Animator)
+                    {
+                        traced = true;
+                        inactiveAtFirstUse = !gameObject.activeInHierarchy;
+                        TraceRuntime("first use");
+                        if (tree.IsInsideTree()) tree.GetTree().CreateTimer(2.0).Timeout += () => TraceRuntime("after 2 s");
+                    }
                 }
                 return tree;
             }
+        }
+
+        readonly HashSet<string> scriptKeys = new HashSet<string>();
+        bool traced;
+        internal bool inactiveAtFirstUse;
+        internal bool controllerSetByScript;
+
+        // GODOTN_UNITY_TRACE=animator: the runtime side of the controller at first use and 2 s later (why a character does not play).
+        void TraceRuntime(string when)
+        {
+            var t = tree;
+            if (t == null || !Godot.GodotObject.IsInstanceValid(t)) { UnityTrace.Log($"[animator {when}] {UnityTrace.PathOf(this)}: no AnimationTree"); return; }
+            var player = t.GetNodeOrNull<Godot.AnimationPlayer>(t.AnimPlayer);
+            string root = t.TreeRoot?.GetType().Name ?? "null";
+            var pb = Playback();
+            string current;
+            try { current = pb == null ? "no playback" : "'" + pb.GetCurrentNode() + "' playing=" + pb.IsPlaying(); } catch (System.Exception e) { current = "error " + e.Message; }
+            string rootNode = player != null ? (player.GetNodeOrNull(player.RootNode) != null ? "yes" : "no") : "n/a";
+            UnityTrace.Log($"[animator {when}] {UnityTrace.PathOf(this)}: tree_root={root} active={t.Active} callback={t.CallbackModeProcess} in_tree={t.IsInsideTree()} " +
+                $"current={current} player_path={(player != null ? "yes" : "no")} animations={(player != null ? player.GetAnimationList().Length : -1)} player_root_resolves={rootNode} " +
+                $"player_playing={(player != null && player.IsPlaying())} enabled={enabled} speed={speed} controller_set_by_script={controllerSetByScript} " +
+                $"script_parameter_keys={scriptKeys.Count} inactive_at_first_use={inactiveAtFirstUse} active_now={gameObject.activeInHierarchy} layers={layerCount}");
         }
 
         public static int StringToHash(string name)
@@ -45,13 +74,13 @@ namespace UnityEngine
         Godot.AnimationPlayer Player => Tree != null ? Tree.GetNodeOrNull<Godot.AnimationPlayer>(Tree.AnimPlayer) : null;
 
         public bool HasParameter(string name) => Tree != null && Godot.Animators.HasParameter(Tree, name);
-        public void SetBool(string name, bool value) { if (Tree != null) Godot.Animators.SetBool(Tree, name, value); }
+        public void SetBool(string name, bool value) { scriptKeys.Add(name); if (Tree != null) Godot.Animators.SetBool(Tree, name, value); }
         public bool GetBool(string name) => Tree != null && Godot.Animators.GetBool(Tree, name);
-        public void SetFloat(string name, float value) { if (Tree != null) Godot.Animators.SetFloat(Tree, name, value); }
+        public void SetFloat(string name, float value) { scriptKeys.Add(name); if (Tree != null) Godot.Animators.SetFloat(Tree, name, value); }
         public float GetFloat(string name) => Tree != null ? (float)Godot.Animators.GetFloat(Tree, name) : 0f;
-        public void SetInteger(string name, int value) { if (Tree != null) Godot.Animators.SetInteger(Tree, name, value); }
+        public void SetInteger(string name, int value) { scriptKeys.Add(name); if (Tree != null) Godot.Animators.SetInteger(Tree, name, value); }
         public int GetInteger(string name) => Tree != null ? (int)Godot.Animators.GetInteger(Tree, name) : 0;
-        public void SetTrigger(string name) { if (Tree != null) Godot.Animators.SetTrigger(Tree, name); }
+        public void SetTrigger(string name) { scriptKeys.Add(name); if (Tree != null) Godot.Animators.SetTrigger(Tree, name); }
         public void ResetTrigger(string name) { if (Tree != null) Godot.Animators.ResetTrigger(Tree, name); }
 
         public void SetBool(int id, bool value) { var n = NameOf(id); if (n != null) SetBool(n, value); }

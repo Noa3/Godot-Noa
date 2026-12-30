@@ -73,11 +73,49 @@ namespace UnityEngine
                     for (Godot.Node p = n.GetParent(); p != null && layer == null; p = p.GetParent()) layer = p as Godot.CanvasLayer;
                     line.Append(layer != null ? $" canvas_layer={layer.Layer} (visible={layer.Visible})" : " canvas_layer=none");
                 }
-                else if (n is Godot.Node3D n3) line.Append($" visible={n3.Visible} in_tree={n3.IsVisibleInTree()} pos={n3.GlobalPosition}");
+                else if (n is Godot.Node3D n3)
+                {
+                    line.Append($" visible={n3.Visible} in_tree={n3.IsVisibleInTree()} pos={n3.GlobalPosition}");
+                    if (n is Godot.MeshInstance3D mi) MeshDetails(mi, line);
+                }
                 var vp = n.GetViewport();
                 line.Append($" viewport={(vp == null ? "none" : (vp is Godot.Window ? "window" : vp.Name.ToString()))}");
                 sb.AppendLine(line.ToString());
             }
+        }
+
+        // What decides whether a mesh shows up in a camera: mesh and surfaces, materials, render layers, skeleton and skin, and where
+        // its bounds are seen from the camera of its own viewport (inside the view or not).
+        static void MeshDetails(Godot.MeshInstance3D mi, StringBuilder line)
+        {
+            var mesh = mi.Mesh;
+            line.Append($" mesh={(mesh == null ? "none" : mesh.GetClass() + " surfaces=" + mesh.GetSurfaceCount())} layers={mi.Layers} cast_shadow={mi.CastShadow} skeleton={(mi.Skeleton.IsEmpty ? "none" : mi.Skeleton.ToString())} skin={(mi.Skin != null ? "set" : "none")}");
+            if (mesh != null)
+            {
+                int missing = 0;
+                for (int i = 0; i < mesh.GetSurfaceCount(); i++) if (mi.GetActiveMaterial(i) == null) missing++;
+                line.Append($" surfaces_without_material={missing}");
+                var aabb = mi.GlobalTransform * mesh.GetAabb();
+                line.Append($" aabb_center={aabb.GetCenter()} aabb_size={aabb.Size}");
+            }
+            // The overlay cameras of camera stacks: the viewport they render into must show the world of the mesh.
+            foreach (var n in All(mi.GetTree().Root))
+            {
+                if (n.GetClass() != "CameraStack") continue;
+                int count = n.Get("overlays").AsGodotArray().Count;
+                for (int i = 0; i < count; i++)
+                {
+                    var ovp = n.Call("get_overlay_viewport", i).AsGodotObject() as Godot.SubViewport;
+                    var ocam = ovp?.GetCamera3D();
+                    if (ocam == null) continue;
+                    line.Append($" overlay{i}(cam={ocam.Name} cull_mask={ocam.CullMask} layer_match={(mi.Layers & ocam.CullMask) != 0} in_view={!ocam.IsPositionBehind(mi.GlobalTransform.Origin)} same_world={ovp.World3D == mi.GetWorld3D()} own_world={ovp.OwnWorld3D})");
+                }
+            }
+            var vp = mi.GetViewport();
+            var cam = vp?.GetCamera3D();
+            if (cam == null) { line.Append(" camera=none"); return; }
+            var local = cam.GlobalTransform.AffineInverse() * mi.GlobalTransform.Origin;
+            line.Append($" camera={cam.Name} cull_mask={cam.CullMask} layer_match={(mi.Layers & cam.CullMask) != 0} in_front={local.Z < 0} in_view={!cam.IsPositionBehind(mi.GlobalTransform.Origin)} same_world={vp.World3D == mi.GetWorld3D()} cam_local={local}");
         }
 
         // overlaypng=DIR: the picture of every active overlay viewport of a camera stack, saved as DIR/overlay_<time>_<index>.png.

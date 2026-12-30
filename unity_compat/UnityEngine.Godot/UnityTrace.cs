@@ -44,6 +44,8 @@ namespace UnityEngine
         // GODOTN_UNITY_TRACE=refs: every object reference of a script field that could not be resolved, with the reason.
         internal static readonly bool Refs = types.Contains("refs");
         // GODOTN_UNITY_TRACE=camerastack: every change of a camera stack list and what the bridge made of it (engine node, entries, why one was left out).
+        // GODOTN_UNITY_TRACE=animator: the runtime state of every Animator at first use and after 2 s.
+        internal static readonly bool Animator = types.Contains("animator");
         internal static readonly bool CameraStack = types.Contains("camerastack");
         internal static void TextSet(Component c, string value, string target)
         {

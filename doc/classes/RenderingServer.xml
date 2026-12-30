@@ -1262,6 +1262,13 @@
 				Sets the [param size] of the directional light shadows in 3D. See also [member ProjectSettings.rendering/lights_and_shadows/directional_shadow/size]. This parameter is global and cannot be set on a per-viewport basis.
 			</description>
 		</method>
+		<method name="directional_shadow_set_max_distance_cap">
+			<return type="void" />
+			<param index="0" name="distance" type="float" />
+			<description>
+				Sets the longest distance, in meters, that the shadows of all [DirectionalLight3D]s are drawn to. [code]0[/code] (the default) means no limit. A light whose [member DirectionalLight3D.directional_shadow_max_distance] is shorter keeps its own distance; a light with the distance [code]0[/code] is limited to [param distance]. The shadow fades out at the end of the shortened distance like it does at the end of the light's own distance. Has no effect on orthogonal cameras. This parameter is global. The [RenderQuality] singleton sets it for the Low level.
+			</description>
+		</method>
 		<method name="directional_soft_shadow_filter_set_quality">
 			<return type="void" />
 			<param index="0" name="quality" type="int" enum="RenderingServer.ShadowQuality" />

@@ -70,6 +70,8 @@ public:
 		int positional_shadow_atlas_size = 4096;
 		int directional_shadow_size = 4096;
 		bool directional_shadow_16_bits = true;
+		// Longest distance the sun's shadows are drawn to, in meters; 0 = the lights decide (no cap).
+		float directional_shadow_max_distance = 0.0;
 		int directional_shadow_filter = 2; // RSE::ShadowQuality
 		int positional_shadow_filter = 2; // RSE::ShadowQuality
 		int ssao_quality = 2; // RSE::EnvironmentSSAOQuality
@@ -150,6 +152,9 @@ private:
 	static Preset _get_preset(Level p_level);
 	static Preset _get_project_preset();
 
+	// The cap on the sun's shadow distance in meters (0 = none). Every level sets it again.
+	float shadow_distance_cap = 0.0;
+
 	// BBLight time budget.
 	GIBudgetController gi_budget;
 	float gi_budget_ms = 0.0;
@@ -201,6 +206,9 @@ public:
 	// no script took control).
 	void reset_remembered_level();
 	bool is_auto_level_active() const { return auto_active; }
+
+	void set_shadow_distance_cap(float p_distance);
+	float get_shadow_distance_cap() const;
 
 	void set_gi_budget_ms(float p_budget_ms);
 	float get_gi_budget_ms() const;

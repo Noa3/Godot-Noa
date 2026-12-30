@@ -221,5 +221,14 @@ public:
 
 	virtual void directional_shadow_atlas_set_size(int p_size, bool p_16_bits = true) = 0;
 	virtual int get_directional_light_shadow_size(RID p_light_instance) = 0;
+
+	// Longest distance any directional light draws its shadow to (0 = no limit). A light with a shorter distance keeps
+	// its own. Set by RenderQuality for the Low level; the fade at the end of the shadow follows the shortened distance.
+	void directional_shadow_set_max_distance_cap(real_t p_distance) { directional_shadow_max_distance_cap = MAX(p_distance, (real_t)0.0); }
+	_FORCE_INLINE_ real_t get_directional_shadow_max_distance_cap() const { return directional_shadow_max_distance_cap; }
+
 	virtual void set_directional_shadow_count(int p_count) = 0;
+
+private:
+	real_t directional_shadow_max_distance_cap = 0.0;
 };

@@ -60,6 +60,16 @@ static constexpr real_t MAX_STEP_RATIO = 4.0;
 // Every cascade is at least this much longer than the previous one (ratio of its end to its start).
 static constexpr real_t MIN_STEP_RATIO = 1.6;
 
+// The distance a directional light draws its shadow to (its LIGHT_PARAM_SHADOW_MAX_DISTANCE, 0 = up to the camera far
+// plane) once the global cap (set for the Low quality level, 0 = none) is applied: a light with a shorter distance keeps
+// its own, a light with no distance gets the cap.
+inline real_t apply_distance_cap(real_t p_light_max_distance, real_t p_cap) {
+	if (p_cap <= 0.0) {
+		return p_light_max_distance;
+	}
+	return p_light_max_distance > 0.0 ? MIN(p_light_max_distance, p_cap) : p_cap;
+}
+
 inline bool is_automatic(RSE::LightDirectionalSplitMode p_mode) {
 	switch (p_mode) {
 		case RSE::LIGHT_DIRECTIONAL_SPLIT_MANUAL:

@@ -576,6 +576,7 @@ public:
 	FUNC3(shadow_atlas_set_quadrant_subdivision, RID, int, int)
 
 	FUNC2(directional_shadow_atlas_set_size, int, bool)
+	FUNC1(directional_shadow_set_max_distance_cap, float)
 
 	/* DECAL API */
 

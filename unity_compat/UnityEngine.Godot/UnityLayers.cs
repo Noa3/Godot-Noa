@@ -57,14 +57,58 @@ namespace UnityEngine
         // layer becomes the object's layer, their mask follows the matrix. A body that collides with nothing stays that way.
         internal static void Apply(Godot.Node node, int layer)
         {
+            ApplyBelow(node, layer);
             ApplyOne(node, layer);
+        }
+
+        // Helper nodes of the object (not objects of their own), at any depth, deepest first so that containers see the layers
+        // below them: physics layers only for direct children, render layers for all of them.
+        static void ApplyBelow(Godot.Node node, int layer, bool direct = true)
+        {
             foreach (var child in node.GetChildren())
-                if (!GameObject.IsGameObjectNode(child)) ApplyOne(child, layer);
+            {
+                if (GameObject.IsGameObjectNode(child)) continue;
+                ApplyBelow(child, layer, false);
+                if (direct) ApplyOne(child, layer);
+                else ApplyRender(child, layer);
+            }
+        }
+
+        // The render layer of an object is its layer number (a camera's culling mask picks what it draws). Godot has 20 render
+        // layers; canvas items that draw nothing themselves also carry the layers of everything below and above them in the
+        // tree, because Godot hides the children of a canvas item a camera does not see.
+        static void ApplyRender(Godot.Node n, int layer)
+        {
+            uint bit = layer >= 0 && layer < 20 ? 1u << layer : 1u;
+            if (n is Godot.VisualInstance3D vi) vi.Layers = bit;
+            if (n is Godot.CanvasItem ci)
+            {
+                string cls = ci.GetClass();
+                bool container = cls == "Node2D" || cls == "Control";
+                uint mask = bit;
+                if (container) foreach (var d in Descendants(n)) if (d is Godot.CanvasItem dc) mask |= dc.VisibilityLayer;
+                ci.VisibilityLayer = mask;
+                for (var p = n.GetParent(); p is Godot.CanvasItem pc; p = p.GetParent())
+                {
+                    string pcls = pc.GetClass();
+                    if (pcls == "Node2D" || pcls == "Control") pc.VisibilityLayer |= mask;
+                }
+            }
+        }
+
+        static IEnumerable<Godot.Node> Descendants(Godot.Node n)
+        {
+            foreach (var c in n.GetChildren())
+            {
+                yield return c;
+                foreach (var d in Descendants(c)) yield return d;
+            }
         }
 
         static void ApplyOne(Godot.Node n, int layer)
         {
             if (layer < 0 || layer > 31) return;
+            ApplyRender(n, layer);
             if (n is Godot.CollisionObject2D c2)
             {
                 if (c2.CollisionLayer != 0) c2.CollisionLayer = 1u << layer;

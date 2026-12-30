@@ -662,6 +662,10 @@ TEST_CASE("[SceneTree][Unity2D] The base camera gives the background, overlay an
 	CanvasLayer *layer = Object::cast_to<CanvasLayer>(background->get_parent());
 	REQUIRE(layer != nullptr);
 	CHECK(layer->get_layer() < 0);
+	// Every object is on its Unity layer (3 here) for the culling masks of cameras.
+	CanvasItem *sprite_item = Object::cast_to<CanvasItem>(root->find_child("Sprite", true, false));
+	REQUIRE(sprite_item != nullptr);
+	CHECK(sprite_item->get_visibility_layer() == (1u << 3));
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 	UnityImportReport::reset_for_tests();

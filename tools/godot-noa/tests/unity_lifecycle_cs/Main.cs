@@ -273,9 +273,18 @@ public partial class Main : Node3D
             var body = new RigidBody3D { Name = "LayerBody", CollisionLayer = 1, CollisionMask = 0xFFFFFFFF };
             body.SetMeta("unity_components", new Godot.Collections.Array {
                 new Godot.Collections.Dictionary { { "script", "res://Quiet.cs" }, { "id", 1 }, { "fields", new Godot.Collections.Dictionary() } } });
+            var layerMesh = new MeshInstance3D { Name = "LayerMesh" };
+            AddChild(layerMesh);
+            var layerLabel = new Node2D { Name = "LayerHolder" };
+            var layerSprite = new Sprite2D { Name = "LayerSprite" };
+            layerLabel.AddChild(layerSprite);
+            body.AddChild(layerLabel);
             AddChild(body);
             var go = UnityEngine.GameObject.FromNode(body);
             go.layer = 5;
+            UnityEngine.GameObject.FromNode(layerMesh).layer = 5;
+            Check("layers: a layer change sets the render layers of the object's visuals, 2D parents carry the layers below",
+                layerMesh.Layers == (1u << 5) && layerSprite.VisibilityLayer == (1u << 5) && layerLabel.VisibilityLayer == (1u << 5));
             bool moved = body.CollisionLayer == (1u << 5) && body.CollisionMask == 0xFFFFFFFF;
             UnityEngine.Physics.IgnoreLayerCollision(5, 6, true);
             bool ignored = UnityEngine.Physics.GetIgnoreLayerCollision(5, 6) && UnityEngine.Physics.GetIgnoreLayerCollision(6, 5) && (body.CollisionMask & (1u << 6)) == 0 && (body.CollisionMask & (1u << 7)) != 0;
@@ -286,6 +295,7 @@ public partial class Main : Node3D
             Check("layers: a layer change moves the collision layer and keeps the mask from the matrix", moved);
             Check("layers: Physics.IgnoreLayerCollision updates existing bodies and can be undone", ignored && restored);
             body.QueueFree();
+            layerMesh.QueueFree();
             // A camera that is not the scene's view (overlay or render texture camera) is only a node with recorded settings:
             // scripts still find the component and read them.
             var camNode = new Node3D { Name = "Lacto Camera Test" };

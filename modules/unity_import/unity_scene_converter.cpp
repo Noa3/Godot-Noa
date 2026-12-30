@@ -58,6 +58,7 @@
 #include "scene/3d/physics/rigid_body_3d.h"
 #include "scene/3d/physics/static_body_3d.h"
 #include "scene/3d/skeleton_3d.h"
+#include "scene/3d/visual_instance_3d.h"
 #include "scene/3d/world_environment.h"
 #include "scene/animation/animation_player.h"
 #include "scene/gui/control.h"
@@ -2587,6 +2588,48 @@ static bool _ancestors_visible(const Node *p_node) {
 	return true;
 }
 
+// Unity's layer of an object is also its render layer: a camera draws what its culling mask contains. Godot has 20 render layers
+// (bit = layer number, so layer 5 is bit 5). 2D parents that draw nothing themselves carry the layers of everything below
+// them, because Godot hides the children of a canvas item that a camera does not see, Unity does not.
+static uint32_t _apply_render_layers(Node *p_node, int p_layer) {
+	if (p_node->has_meta("unity_layer")) {
+		p_layer = (int)UnityYAML::to_int(p_node->get_meta("unity_layer"));
+	}
+	uint32_t own = 0;
+	if (p_layer >= 0 && p_layer < 20) {
+		own = 1u << p_layer;
+	} else if (p_layer >= 20) {
+		UnityImportReport::count("warning:layer " + itos(p_layer) + " is above the 20 render layers of GodotN, objects on it stay on layer 0 for cameras");
+		own = 1;
+	}
+	uint32_t below = 0;
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		below |= _apply_render_layers(p_node->get_child(i), p_layer);
+	}
+	if (own == 0) {
+		own = 1;
+	}
+	if (VisualInstance3D *vi = Object::cast_to<VisualInstance3D>(p_node)) {
+		vi->set_layer_mask(own);
+	}
+	if (CanvasItem *ci = Object::cast_to<CanvasItem>(p_node)) {
+		const String cls = ci->get_class();
+		const bool container = cls == "Node2D" || cls == "Control";
+		const uint32_t mask = container ? (own | below) : own;
+		ci->set_visibility_layer(mask);
+		return mask;
+	}
+	if (Camera3D *cam = Object::cast_to<Camera3D>(p_node)) {
+		if (cam->has_meta("unity_camera")) {
+			Dictionary d = cam->get_meta("unity_camera");
+			if (d.has("culling_mask")) {
+				cam->set_cull_mask((uint32_t)(UnityYAML::to_int(d["culling_mask"]) & 0xFFFFF));
+			}
+		}
+	}
+	return below | own;
+}
+
 static void _apply_ui_visibility(Node *p_node) {
 	CanvasLayer *layer = Object::cast_to<CanvasLayer>(p_node);
 	Control *control = Object::cast_to<Control>(p_node);
@@ -2879,6 +2922,7 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 			// The root itself was a UI object: it is no Node3D any more, nothing else is left to convert.
 			UnityImportReport::count("ui:file whose root is a UI object");
 			_apply_ui_visibility(converted);
+			_apply_render_layers(converted, 0);
 			_set_owner(converted, converted);
 			return converted;
 		}
@@ -2895,12 +2939,14 @@ Node *UnitySceneConverter::convert(const String &p_path, HashSet<String> *p_warn
 				memdelete(root);
 				root = nullptr;
 				_apply_ui_visibility(root2d);
+				_apply_render_layers(root2d, 0);
 				_set_owner(root2d, root2d);
 				return root2d;
 			}
 		}
 		UnityParticleConverter::apply_world_gravity(root);
 		_apply_ui_visibility(root);
+		_apply_render_layers(root, 0);
 		_set_owner(root, root);
 	}
 	return root;

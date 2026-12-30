@@ -94,6 +94,7 @@ static constexpr Entry ENTRIES[] = {
 	{ "AutoworkVSCodeDebugger", "autowork" },
 	{ "BBLightFieldsExportPlugin", "sdf_proxies" },
 	{ "BBMeshData", "bb_mesh" },
+	{ "BBMeshGPU", "bb_mesh" },
 	{ "BBMeshInstance", "bb_mesh" },
 	{ "BlaziumBigNum", "clickertools" },
 	{ "BlaziumFGDBaseClass", "trenchbroom" },

@@ -63,7 +63,7 @@ class GDScriptPrecompiled {
 
 public:
 	// Bump when the layout changes. Data written by another version is never read.
-	static constexpr uint32_t FORMAT_VERSION = 3;
+	static constexpr uint32_t FORMAT_VERSION = 4;
 	// File extension of a precompiled script, appended to the (remapped) path of the script, e.g. `player.gdc.gdpc`.
 	static constexpr const char *FILE_EXTENSION = "gdpc";
 

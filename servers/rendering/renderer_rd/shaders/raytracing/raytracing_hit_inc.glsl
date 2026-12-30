@@ -16,6 +16,23 @@ vec4 fetch_instance_field(GeometryData geom, uint primitive_id, uint shift, vec4
 	return vec4(data.v[0], data.v[1], data.v[2], data.v[3]);
 }
 
+// Bit 24 of instance_data_layout: the record starts with the row-major 3x4 instance transform (merged MultiMeshes whose
+// material reads MODEL_MATRIX). Identity otherwise.
+#define INSTANCE_DATA_HAS_TRANSFORM (1u << 24)
+mat4 fetch_instance_transform(GeometryData geom, uint primitive_id) {
+	if (geom.instance_data_address == 0ul || (geom.instance_data_layout & INSTANCE_DATA_HAS_TRANSFORM) == 0u) {
+		return mat4(1.0);
+	}
+	uint divisor = geom.instance_data_primitive_divisor;
+	uint instance = divisor == 0u ? 0u : primitive_id / divisor;
+	uint stride = geom.instance_data_layout & 0xffu;
+	FloatBuffer data = FloatBuffer(geom.instance_data_address + uint64_t(instance * stride) * 4ul);
+	return mat4(vec4(data.v[0], data.v[4], data.v[8], 0.0),
+			vec4(data.v[1], data.v[5], data.v[9], 0.0),
+			vec4(data.v[2], data.v[6], data.v[10], 0.0),
+			vec4(data.v[3], data.v[7], data.v[11], 1.0));
+}
+
 vec4 fetch_instance_color(GeometryData geom, uint primitive_id) {
 	return fetch_instance_field(geom, primitive_id, 8u, vec4(1.0));
 }
@@ -162,6 +179,42 @@ vec4 fetch_color(in GeometryData geom, uint i0, uint i1, uint i2, vec3 bary) {
 	vec4 col2 = unpackUnorm4x8(attr.v[i2 * stride_words + color_word_off]);
 
 	return bary.x * col0 + bary.y * col1 + bary.z * col2;
+}
+
+// ============================================================================
+// CUSTOM0..CUSTOM3 FETCHING (only run when a custom shader reads CUSTOMn)
+// ============================================================================
+vec4 fetch_custom_vertex(in GeometryData geom, uint entry, uint index) {
+	Uint32Buffer attr = Uint32Buffer(geom.attribute_address);
+	uint base = index * (geom.attribute_stride >> 2) + (entry & 0x1Fu);
+	uint fmt = entry >> 5;
+	switch (fmt) {
+		case 0u:
+			return unpackUnorm4x8(attr.v[base]);
+		case 1u:
+			return unpackSnorm4x8(attr.v[base]);
+		case 2u:
+			return vec4(unpackHalf2x16(attr.v[base]), 0.0, 0.0);
+		case 3u:
+			return vec4(unpackHalf2x16(attr.v[base]), unpackHalf2x16(attr.v[base + 1u]));
+		case 4u:
+			return vec4(uintBitsToFloat(attr.v[base]), 0.0, 0.0, 0.0);
+		case 5u:
+			return vec4(uintBitsToFloat(attr.v[base]), uintBitsToFloat(attr.v[base + 1u]), 0.0, 0.0);
+		case 6u:
+			return vec4(uintBitsToFloat(attr.v[base]), uintBitsToFloat(attr.v[base + 1u]), uintBitsToFloat(attr.v[base + 2u]), 0.0);
+		default:
+			return vec4(uintBitsToFloat(attr.v[base]), uintBitsToFloat(attr.v[base + 1u]), uintBitsToFloat(attr.v[base + 2u]), uintBitsToFloat(attr.v[base + 3u]));
+	}
+}
+
+// Interpolated CUSTOM<slot> of the hit triangle; zero when the mesh has no such stream.
+vec4 fetch_custom(in GeometryData geom, uint slot, uint i0, uint i1, uint i2, vec3 bary) {
+	uint entry = (geom.custom_layout >> (8u * slot)) & 0xFFu;
+	if (entry == 0xFFu || geom.attribute_address == 0ul) {
+		return vec4(0.0);
+	}
+	return bary.x * fetch_custom_vertex(geom, entry, i0) + bary.y * fetch_custom_vertex(geom, entry, i1) + bary.z * fetch_custom_vertex(geom, entry, i2);
 }
 
 // ============================================================================

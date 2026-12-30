@@ -29,6 +29,9 @@
 
 #include "justamcp_tilemap_access.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
+
+#ifdef MODULE_TILEMAP_ENABLED
 #ifdef TOOLS_ENABLED
 #include "justamcp_agent_policy.h"
 
@@ -252,3 +255,5 @@ int justamcp_tile_erase_cells(const JustAMCPTileTarget &p_target, const Vector<V
 	_commit_tile_edit(p_target, previous, next_cells);
 	return p_cells.size();
 }
+
+#endif // MODULE_TILEMAP_ENABLED

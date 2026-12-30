@@ -97,7 +97,8 @@ void OpenXRFoveatedInsetViewport::_notification(int p_what) {
 
 			// Apply our world origin
 			XRServer *xr_server = XRServer::get_singleton();
-			if (xr_server) {
+			// The origin only exists when the foveated inset extension was available when this node was created.
+			if (xr_server && xr_origin) {
 				xr_origin->set_transform(xr_server->get_world_origin());
 			}
 		} break;

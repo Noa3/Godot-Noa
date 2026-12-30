@@ -347,6 +347,10 @@ extern void CrashHandlerException(int signal) {
 		std::_Exit(0);
 	}
 
+	// The report file comes first (normally already written by the exception filter); what is printed below is appended to it.
+	crash_report_windows_write(nullptr, "signal");
+	crash_report_windows_begin_details();
+
 	String msg;
 	if (ProjectSettings::get_singleton()) {
 		msg = GLOBAL_GET("debug/settings/crash_handler/message");
@@ -418,6 +422,8 @@ extern void CrashHandlerException(int signal) {
 			print_error("================================================================");
 		}
 	}
+
+	crash_report_windows_end_details();
 }
 #endif
 
@@ -433,6 +439,8 @@ void CrashHandler::disable() {
 		return;
 	}
 
+	crash_report_windows_uninstall();
+
 #if defined(CRASH_HANDLER_EXCEPTION)
 	signal(SIGSEGV, nullptr);
 	signal(SIGFPE, nullptr);
@@ -443,6 +451,7 @@ void CrashHandler::disable() {
 }
 
 void CrashHandler::initialize() {
+	crash_report_windows_install();
 #if defined(CRASH_HANDLER_EXCEPTION)
 	signal(SIGSEGV, CrashHandlerException);
 	signal(SIGFPE, CrashHandlerException);

@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/file_access.h"
 #include "core/io/resource.h"
 #include "core/variant/typed_array.h"
 #include "core/variant/variant.h"
@@ -56,6 +57,13 @@ class OggPacketSequence : public Resource {
 
 	float sampling_rate = 0;
 	float length = 0;
+
+	// Godot-Noa: a file-backed sequence keeps its pages in a file (a copy of the Ogg file) and reads one page at a
+	// time while it plays. page_data stays empty; page_granule_positions are in memory. page_file_offsets holds two
+	// values per page: where to start reading (the first page that has bytes of the packets ending on this page)
+	// and where this page ends.
+	Ref<Resource> stream_file;
+	Vector<int64_t> page_file_offsets;
 
 protected:
 	static void _bind_methods();
@@ -86,6 +94,16 @@ public:
 
 	Ref<OggPacketSequencePlayback> instantiate_playback();
 
+	void set_stream_file(const Ref<Resource> &p_file);
+	Ref<Resource> get_stream_file() const;
+	void set_page_file_offsets(const PackedInt64Array &p_offsets);
+	PackedInt64Array get_page_file_offsets() const;
+	bool is_file_backed() const { return stream_file.is_valid() && page_data.is_empty(); }
+	// Number of pages that have packets, however they are stored.
+	int64_t get_page_count() const;
+	// Drops the packets from memory. Their pages are read from p_file (a copy of the Ogg file) at the given offsets.
+	void make_file_backed(const Ref<Resource> &p_file, const Vector<int64_t> &p_offsets);
+
 	OggPacketSequence() {}
 	virtual ~OggPacketSequence() {}
 };
@@ -105,6 +123,13 @@ class OggPacketSequencePlayback : public RefCounted {
 	uint64_t data_version = 0;
 
 	mutable int64_t packetno = 0;
+
+	// File-backed sequences: the file and the page that is loaded at the moment.
+	mutable Ref<FileAccess> file;
+	mutable int64_t loaded_page = -1;
+	mutable Vector<PackedByteArray> loaded_packets;
+	bool _load_page(int64_t p_page) const;
+	bool _page_has_packets(int64_t p_page) const;
 
 	// Recursive bisection search for the correct page.
 	uint32_t seek_page_internal(int64_t granule, uint32_t after_page_inclusive, uint32_t before_page_inclusive);

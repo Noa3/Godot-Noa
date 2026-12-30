@@ -282,4 +282,69 @@ TEST_CASE("[PackedScene] Recreate State") {
 	memdelete(scene);
 }
 
+TEST_CASE("[PackedScene] Damaged bundled scene data is rejected") {
+	Node *scene = memnew(Node);
+	scene->set_name("Root");
+	Node *child = memnew(Node);
+	child->set_name("Child");
+	child->add_to_group("group");
+	child->set_meta("meta", "value");
+	scene->add_child(child);
+	child->set_owner(scene);
+	scene->connect("ready", Callable(child, "get_name"), Object::CONNECT_PERSIST);
+
+	Ref<PackedScene> packed_scene;
+	packed_scene.instantiate();
+	REQUIRE(packed_scene->pack(scene) == OK);
+	const Dictionary original = packed_scene->get_state()->get_bundled_scene();
+	memdelete(scene);
+
+	// Sanity check: the untouched data still loads and instantiates.
+	{
+		Ref<PackedScene> loaded;
+		loaded.instantiate();
+		loaded->set("_bundled", original);
+		Node *instance = loaded->instantiate();
+		REQUIRE(instance != nullptr);
+		CHECK(instance->get_child_count() == 1);
+		memdelete(instance);
+	}
+
+	const auto try_load = [](const Dictionary &p_data) {
+		Ref<PackedScene> loaded;
+		loaded.instantiate();
+		ERR_PRINT_OFF;
+		loaded->set("_bundled", p_data);
+		// A damaged scene is either rejected or fails to instantiate, but never crashes.
+		Node *instance = loaded->instantiate();
+		ERR_PRINT_ON;
+		if (instance) {
+			memdelete(instance);
+		}
+	};
+
+	const char *keys[] = { "nodes", "conns" };
+	const int values[] = { -1, 0x7FFFFFFF, 1 << 30, 1000000, -1000000 };
+	for (const char *key : keys) {
+		PackedInt32Array array = original[key];
+		for (int offset = 0; offset < array.size(); offset++) {
+			for (int value : values) {
+				PackedInt32Array damaged_array = array;
+				damaged_array.write[offset] = value;
+				Dictionary damaged = original.duplicate(true);
+				damaged[key] = damaged_array;
+				try_load(damaged);
+			}
+		}
+		// Truncated arrays.
+		for (int length = 0; length < array.size(); length++) {
+			PackedInt32Array damaged_array = array;
+			damaged_array.resize(length);
+			Dictionary damaged = original.duplicate(true);
+			damaged[key] = damaged_array;
+			try_load(damaged);
+		}
+	}
+}
+
 } // namespace TestPackedScene

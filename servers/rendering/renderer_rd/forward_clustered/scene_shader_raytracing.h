@@ -34,6 +34,7 @@
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_capture.h"
 #include "servers/rendering/renderer_rd/pipeline_hash_map_rd.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h" // IWYU pragma: keep
+#include "servers/rendering/renderer_rd/shaders/raytracing/pt_noop_hit.glsl.gen.h"
 #include "servers/rendering/renderer_rd/shaders/raytracing/scene_raytracing_raygen.glsl.gen.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -85,6 +86,10 @@ public:
 		RT_FLAG_TIMING_ENABLED = (1 << 6),
 		RT_FLAG_VOLUMETRIC_FOG_ENABLED = (1 << 7),
 		RT_FLAG_DECALS_ENABLED = (1 << 8), // rendering/pathtracing/max_decals > 0.
+		RT_FLAG_LIGHT_REUSE_ENABLED = (1 << 9), // rendering/pathtracing/light_reuse: ReSTIR-style reuse of the light choice.
+		RT_FLAG_LIGHT_REUSE_SPATIAL = (1 << 10), // rendering/pathtracing/light_reuse_spatial: also reuse neighbours (faster, slightly darker).
+		RT_FLAG_RADIANCE_CACHE = (1 << 11), // rendering/pathtracing/radiance_cache/enabled: world-space hash grid of light, see RAYTRACING.md.
+		RT_FLAG_RADIANCE_CACHE_DEBUG = (1 << 12), // rendering/pathtracing/radiance_cache/debug_cells: paint primary hits with their cache cell.
 	};
 
 	// Sample count encoding (must match shader RT_SAMPLE_MODE_* defines).
@@ -106,7 +111,7 @@ public:
 
 	static_assert(RT_SAMPLE_MODE_SHIFT + 2 == RT_MAX_BOUNCES_SHIFT && RT_MAX_BOUNCES_SHIFT + 4 == 32, "Sample mode and bounces occupy the top 6 bits.");
 	static_assert(RT_MAX_BOUNCES_LIMIT <= RT_MAX_BOUNCES_MASK, "Bounce limit must fit the bounce field.");
-	static_assert(uint32_t(RT_FLAG_DECALS_ENABLED) < (1u << RT_SAMPLE_MODE_SHIFT), "Feature flags must stay below the sample mode field; update when adding flags.");
+	static_assert(uint32_t(RT_FLAG_RADIANCE_CACHE_DEBUG) < (1u << RT_SAMPLE_MODE_SHIFT), "Feature flags must stay below the sample mode field; update when adding flags.");
 
 	// RT pipeline limits (must match GLSL payload/hit attribute struct sizes).
 	// 1: primary/bounce from raygen
@@ -114,7 +119,7 @@ public:
 	constexpr static uint32_t RT_MAX_RECURSION_DEPTH = 2;
 
 	// Size of the float params buffer, injected into the RT shaders as RT_PARAM_COUNT.
-	static constexpr int RT_PARAM_COUNT = 24;
+	static constexpr int RT_PARAM_COUNT = 32;
 	static_assert(RT_PARAM_COUNT % 4 == 0, "rt_params is a std140 vec4 array.");
 
 	// Pathtracing parameter indices for the params buffer.
@@ -144,6 +149,11 @@ public:
 	static constexpr int RT_PARAM_MAX_TRANSPARENCY_LAYERS_INDIRECT = 20;
 	static constexpr int RT_PARAM_SELF_SHADOW_MASK = 21; // RTShadowGroupTable::self_shadow_bit.
 	static constexpr int RT_PARAM_VOLUMETRIC_FOG_SAMPLING = 22; // RSE::EnvironmentVolumetricFogSampling.
+	static constexpr int RT_PARAM_LIGHT_REUSE_PARITY = 23; // Frame parity of the light reservoir images.
+	static constexpr int RT_PARAM_BURLEY_ENERGY = 28; // 1 = rendering/shading/burley_diffuse/energy_conserving.
+	static constexpr int RT_PARAM_MAX_DIFFUSE_BOUNCES = 29; // rendering/pathtracing/max_diffuse_bounces.
+	static constexpr int RT_PARAM_DIFFUSE_TRANSMISSION = 30; // 1 = rendering/pathtracing/diffuse_transmission.
+	static constexpr int RT_PARAM_BACKGROUND_COLOR = 24; // rgb + a = 1 when the visible background is a plain colour (not the sky).
 	// Which path vertices receive decals (rendering/pathtracing/decals). Must match RT_DECAL_MODE_* in GLSL.
 	enum RTDecalMode {
 		RT_DECAL_MODE_ALL_HITS = 0,
@@ -425,6 +435,10 @@ public:
 	}
 
 	SceneRaytracingRaygenShaderRD raygen_shader;
+	// Closest hit that does nothing, for hit group slots without a shader (a library needs one real stage).
+	PtNoopHitShaderRD noop_hit_shader;
+	RID noop_hit_version;
+	RD::HitGroup _empty_hit_group();
 
 	struct TextureUniformInfo {
 		StringName name;
@@ -436,6 +450,7 @@ public:
 
 	// Preprocessed custom HG GLSL (templates filled per compile). One entry per slot, all variants.
 	struct CustomShaderEntry {
+		String label; // Godot shader path, for warnings.
 		String vertex_code;
 		String fragment_code;
 		String fragment_globals;
@@ -450,6 +465,10 @@ public:
 		bool needs_full_any_hit = false; // Blend-transparent or alpha: per-HG any-hit for peel/scissor evaluation
 		bool uses_scene_depth = false; // Reads SCENE_DEPTH; gates the rt_scene_depth imageLoad
 		bool uses_instance_custom = false; // Gates the MultiMesh custom-data buffer read.
+		bool uses_model_matrix = false; // Reads MODEL_MATRIX; merged MultiMeshes then bind their instance transforms.
+		uint32_t uses_custom_attrib_mask = 0; // Bit n: reads vertex stream CUSTOMn; gates the attribute fetch.
+		bool uses_strand_hair = false; // render_mode rt_strand_hair: direct lights use the strand hair lobe (see raytracing_strand_hair_inc.glsl).
+		HashSet<StringName> strand_hair_uniforms; // Float/bool uniforms of the strand hair parameter contract that the shader declares.
 		bool is_procedural = false; // Uses intersection shader instead of triangle geometry
 		uint32_t alpha_texture_buffer_offset = UINT32_MAX; // Byte offset of hint_alpha texture index in CustomMaterialUniforms UBO; UINT32_MAX if absent
 	};
@@ -524,6 +543,11 @@ public:
 	bool is_hg_ready_in_bundle(uint32_t p_slot_index, uint32_t p_rt_flags) const;
 	uint32_t get_ready_version() const { return ready_version; }
 	bool is_compiling();
+	// True when the pipeline variant for these flags can be used. Otherwise starts creating it (once) and returns false;
+	// the caller draws without path tracing meanwhile.
+	bool is_variant_ready(uint32_t p_rt_flags);
+	// Hit shaders that are known but not yet part of the live pipeline (largest over all pipeline variants).
+	uint32_t get_pending_shader_count();
 	void drain_completed_compiles();
 	void finalize_custom_shaders();
 
@@ -546,6 +570,23 @@ private:
 	// Bundle build / rebuild.
 	void _bundle_resize_for_slots(PipelineBundle &r_bundle);
 	bool _build_initial_bundle(uint32_t p_rt_flags, PipelineBundle &r_bundle);
+	// The first pipeline of a variant (default hit group only) takes seconds in the driver (14 s measured on an
+	// RTX 5090 with a cold cache). With async compilation it is created on a worker; the view keeps drawing normally
+	// until it exists (see is_variant_ready()). _finish_initial_bundle() does the cheap rest on the render thread.
+	struct BootJob {
+		uint32_t rt_flags = 0;
+		RID base_shader;
+		Vector<RD::PipelineSpecializationConstant> spec_constants;
+		RID pipeline;
+		WorkerThreadPool::TaskID worker_id = WorkerThreadPool::INVALID_TASK_ID;
+		SafeFlag done;
+		uint64_t start_ms = 0;
+	};
+	HashMap<uint32_t, BootJob *> boot_jobs;
+	static RID _create_initial_pipeline(uint32_t p_rt_flags, RID p_base_shader, const Vector<RD::PipelineSpecializationConstant> &p_spec_constants, const RD::HitGroup &p_empty_hg);
+	bool _finish_initial_bundle(uint32_t p_rt_flags, PipelineBundle &r_bundle, RID p_pipeline);
+	static void _boot_worker_static(void *p_userdata);
+	void _wait_boot_jobs();
 
 	// Compile lane / worker.
 	void _start_next_build_if_idle(); // Picks the next dirty bundle (if any) and starts building it.

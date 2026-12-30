@@ -42,6 +42,7 @@
 #include "core/version.h"
 #include "drivers/vulkan/rendering_device_driver_vulkan.h"
 #include "drivers/vulkan/vulkan_hooks.h"
+#include "servers/rendering/upscaler_plugin.h"
 
 #ifndef DEV_ENABLED
 #include "core/os/os.h"
@@ -469,6 +470,17 @@ Error RenderingContextDriverVulkan::_initialize_instance_extensions() {
 		_register_requested_instance_extension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, false);
 	}
 
+	// Upscaler packages (DLSS, ...) can ask for extra instance extensions. They are optional here:
+	// a package that cannot run without them reports itself as unavailable.
+	if (UpscalerRegistry *upscaler_registry = UpscalerRegistry::get_singleton()) {
+		for (const String &extension_name : upscaler_registry->collect_vulkan_instance_extensions()) {
+			const CharString extension_name_utf8 = extension_name.utf8();
+			if (!requested_instance_extensions.has(extension_name_utf8)) {
+				_register_requested_instance_extension(extension_name_utf8, false);
+			}
+		}
+	}
+
 	// Load instance extensions that are available.
 	uint32_t instance_extension_count = 0;
 	VkResult err = vkEnumerateInstanceExtensionProperties(nullptr, &instance_extension_count, nullptr);
@@ -725,7 +737,8 @@ Error RenderingContextDriverVulkan::_initialize_instance() {
 	VkApplicationInfo app_info = {};
 	app_info.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
 	app_info.pApplicationName = cs.get_data();
-	app_info.pEngineName = GODOT_VERSION_NAME;
+	// GodotN reports itself to the driver as "Godot Engine": drivers match their per-engine workarounds on that name.
+	app_info.pEngineName = "Godot Engine";
 	app_info.engineVersion = VK_MAKE_VERSION(GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH);
 	app_info.apiVersion = application_api_version;
 
@@ -884,6 +897,14 @@ Error RenderingContextDriverVulkan::_initialize_devices() {
 		driver_device.name = String::utf8(props.deviceName);
 		driver_device.vendor = props.vendorID;
 		driver_device.type = DeviceType(props.deviceType);
+
+		VkPhysicalDeviceMemoryProperties memory_properties = {};
+		vkGetPhysicalDeviceMemoryProperties(physical_devices[i], &memory_properties);
+		for (uint32_t j = 0; j < memory_properties.memoryHeapCount; j++) {
+			if (memory_properties.memoryHeaps[j].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+				driver_device.memory_size = MAX(driver_device.memory_size, (uint64_t)memory_properties.memoryHeaps[j].size);
+			}
+		}
 
 		uint32_t queue_family_properties_count = 0;
 		vkGetPhysicalDeviceQueueFamilyProperties(physical_devices[i], &queue_family_properties_count, nullptr);
@@ -1096,6 +1117,14 @@ bool RenderingContextDriverVulkan::is_colorspace_supported() const {
 
 VkInstance RenderingContextDriverVulkan::instance_get() const {
 	return instance;
+}
+
+Vector<String> RenderingContextDriverVulkan::enabled_instance_extensions_get() const {
+	Vector<String> ret;
+	for (const CharString &extension_name : enabled_instance_extension_names) {
+		ret.push_back(String::utf8(extension_name.get_data()));
+	}
+	return ret;
 }
 
 VkPhysicalDevice RenderingContextDriverVulkan::physical_device_get(uint32_t p_device_index) const {

@@ -32,9 +32,11 @@
 #include "../justamcp_cli_args.h"
 
 #include "core/config/engine.h"
+#include "core/debugger/engine_debugger.h"
 #include "core/config/project_settings.h"
 
 #ifdef TOOLS_ENABLED
+#include "core/os/os.h"
 #include "core/templates/hash_map.h"
 #include "editor/settings/editor_settings.h"
 #endif
@@ -62,6 +64,23 @@ static bool _justamcp_variant_as_bool(const Variant &p_value, bool p_default) {
 		return p_default;
 	}
 	return p_value.booleanize();
+}
+
+bool JustAMCPSettingsResolver::is_protected_setting_key(const String &p_key) {
+	const String key = p_key.strip_edges().to_lower();
+	if (key == "blazium/remote_control" || key.begins_with("blazium/remote_control/")) {
+		return true;
+	}
+	const String justamcp_prefix = "blazium/justamcp/";
+	if (!key.begins_with(justamcp_prefix)) {
+		return false;
+	}
+	const String name = key.substr(justamcp_prefix.length());
+	// Enable flags of the privileged remote_control_tools category (exec, eval, headless script).
+	if (name == "tools/remote_control_tools" || name.begins_with("tools/remote_control_tools/")) {
+		return true;
+	}
+	return name.begins_with("allow_") || name.contains("_allow_") || name.begins_with("bind_") || name.begins_with("oauth_") || name.contains("local_bearer") || name.begins_with("streamable_http_") || name == "runtime_token" || name == "override_editor_settings" || name == "client_id" || name == "client_secret" || name == "mcp_clients" || name == "session_starts_read_only";
 }
 
 static Variant _justamcp_read_setting(const String &p_path, bool *r_found) {
@@ -192,9 +211,25 @@ bool JustAMCPSettingsResolver::resolve_server_enabled() {
 	return resolve_bool("blazium/justamcp/server_enabled", false);
 }
 
+// A game started by an editor that runs with --enable-mcp-game-control gets JUSTAMCP_GAME_CONTROL=debugger in its
+// environment. Such a game answers the editor's commands over the debugger connection and opens no port of its own.
+// Only a game that the editor debugs honors it; an exported game ignores the variable.
+bool JustAMCPSettingsResolver::runtime_debugger_only() {
+	if (!EngineDebugger::is_active() || !OS::get_singleton()) {
+		return false;
+	}
+	if (OS::get_singleton()->get_environment("JUSTAMCP_GAME_CONTROL") != "debugger") {
+		return false;
+	}
+	return !JustAMCPCliArgs::enable_mcp_game_control() && !resolve_bool("blazium/justamcp/game_control_enabled", false);
+}
+
 bool JustAMCPSettingsResolver::resolve_runtime_enabled() {
 	if (JustAMCPCliArgs::disable_game_mcp() || resolve_bool("blazium/justamcp/disable_game_mcp", false)) {
 		return false;
+	}
+	if (runtime_debugger_only()) {
+		return true;
 	}
 	if (JustAMCPCliArgs::enable_mcp_game_control()) {
 		return true;

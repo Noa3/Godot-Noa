@@ -36,6 +36,7 @@
 #include "core/config/project_settings.h"
 #include "core/math/geometry_2d.h"
 #include "core/math/transform_interpolator.h"
+#include "drivers/gles3/rasterizer_scene_gles3.h"
 #include "drivers/gles3/rasterizer_util_gles3.h"
 #include "drivers/gles3/storage/config.h"
 #include "drivers/gles3/storage/mesh_storage.h"
@@ -479,7 +480,10 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
 						items[item_count++] = ci->canvas_group_owner;
 					}
 				} else if (!backbuffer_cleared) {
-					texture_storage->render_target_clear_back_buffer(p_to_render_target, Rect2i(), Color(0, 0, 0, 0));
+					// Only the group's own area is read back when the group is drawn, so only that area is cleared (not the whole screen).
+					// A margin covers the rounding of the rectangle to pixels.
+					Rect2i group_rect = Rect2(ci->canvas_group_owner->global_rect_cache).grow(2.0);
+					texture_storage->render_target_clear_back_buffer(p_to_render_target, group_rect, Color(0, 0, 0, 0));
 					backbuffer_cleared = true;
 				}
 
@@ -490,7 +494,10 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
 			ci->canvas_group_owner = nullptr; //must be cleared
 		}
 
-		if (canvas_group_owner == nullptr && ci->canvas_group != nullptr && ci->canvas_group->mode != RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
+		// A canvas group item is only a shape for its group's composite. Without an active group it has nothing to composite, and inside another
+		// group (a nested one) there is no second back buffer to composite it from: its children are drawn as part of the outer group and the
+		// shape is left out (drawn as an ordinary item it would be an opaque patch the size of the group's rectangle).
+		if (ci != canvas_group_owner && ci->canvas_group != nullptr && ci->canvas_group->mode != RSE::CANVAS_GROUP_MODE_CLIP_AND_DRAW) {
 			skip_item = true;
 		}
 
@@ -712,9 +719,26 @@ void RasterizerCanvasGLES3::_render_items(RID p_to_render_target, int p_item_cou
 
 		if (material_data) {
 			if (material_data->shader_data->version.is_valid() && material_data->shader_data->valid) {
-				// Bind uniform buffer and textures
-				material_data->bind_uniforms();
-				shader_version = material_data->shader_data->version;
+				bool material_ready = true;
+				if (unlikely(CanvasShaderGLES3::is_async_compile_enabled())) {
+					// A shader that is still compiling in the background is left out or replaced (see RSE::ShaderCompileMode).
+					const RSE::ShaderCompileMode compile_mode = RenderShaderCompile::resolve_mode(RSE::SHADER_COMPILE_MODE_DEFAULT);
+					if (compile_mode != RSE::SHADER_COMPILE_MODE_WAIT) {
+						material_ready = material_storage->shaders.canvas_shader.version_is_ready(material_data->shader_data->version);
+						if (!material_ready) {
+							RasterizerSceneGLES3::get_singleton()->note_async_hidden_surface();
+							RenderingServerDefault::redraw_request(); // Come back when the shader is done.
+							if (compile_mode == RSE::SHADER_COMPILE_MODE_HIDE) {
+								continue;
+							}
+						}
+					}
+				}
+				if (material_ready) {
+					// Bind uniform buffer and textures
+					material_data->bind_uniforms();
+					shader_version = material_data->shader_data->version;
+				}
 			}
 		}
 

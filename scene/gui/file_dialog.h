@@ -380,6 +380,13 @@ private:
 protected:
 	Ref<DirAccess> dir_access;
 
+	// Godot-Noa: the editor creates dozens of file dialogs at start, and most are never shown (or only as the native
+	// dialog). A dialog has about 160 nodes. `_detach_ui()` keeps them out of the scene tree until the dialog is
+	// shown; everything keeps working on the detached nodes. Called by EditorFileDialog.
+	bool ui_detached = false;
+	void _detach_ui();
+	void _attach_ui();
+
 	bool favorites_changed = false;
 	bool recents_changed = false;
 

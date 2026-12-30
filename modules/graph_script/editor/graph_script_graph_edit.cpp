@@ -91,10 +91,10 @@ PackedVector2Array GraphScriptGraphEdit::route(const Vector2 &p_from, const Vect
 	// Only what is near the wire matters.
 	const float left = MIN(x0, x1) - gap;
 	const float right = MAX(x0, x1) + gap;
-	Vector<Rect2> near;
+	Vector<Rect2> nearby;
 	for (const Rect2 &r : p_obstacles) {
 		if (r.position.x < right && r.position.x + r.size.x > left) {
-			near.push_back(r);
+			nearby.push_back(r);
 		}
 	}
 
@@ -109,7 +109,7 @@ PackedVector2Array GraphScriptGraphEdit::route(const Vector2 &p_from, const Vect
 			line.push_back(p_from);
 			line.push_back(p_to);
 		}
-		if (!path_hits(line, near, inset)) {
+		if (!path_hits(line, nearby, inset)) {
 			return PackedVector2Array();
 		}
 	}
@@ -120,7 +120,7 @@ PackedVector2Array GraphScriptGraphEdit::route(const Vector2 &p_from, const Vect
 	Vector<float> candidates;
 	candidates.push_back(p_from.y);
 	candidates.push_back(p_to.y);
-	for (const Rect2 &r : near) {
+	for (const Rect2 &r : nearby) {
 		candidates.push_back(r.position.y - gap - lane);
 		candidates.push_back(r.position.y + r.size.y + gap + lane);
 	}
@@ -135,7 +135,7 @@ PackedVector2Array GraphScriptGraphEdit::route(const Vector2 &p_from, const Vect
 		path.push_back(Vector2(x1, y));
 		path.push_back(Vector2(x1, p_to.y));
 		path.push_back(p_to);
-		if (path_hits(path, near, inset)) {
+		if (path_hits(path, nearby, inset)) {
 			continue;
 		}
 		const float cost = Math::abs(y - p_from.y) + Math::abs(y - p_to.y);
@@ -207,4 +207,13 @@ Rect2 GraphScriptGraphEdit::get_minimap_bounds() const {
 		return GraphEdit::get_minimap_bounds();
 	}
 	return compute_minimap_bounds(rects, Rect2(get_scroll_offset(), get_size()));
+}
+
+Color GraphScriptGraphEdit::get_minimap_node_color(const GraphElement *p_element) const {
+	if (p_element && p_element->has_meta("gs_header")) {
+		Color color = p_element->get_meta("gs_header");
+		GraphElement *element = const_cast<GraphElement *>(p_element); // is_selected() is not const.
+		return element->is_selected() ? color.lightened(0.25) : color;
+	}
+	return GraphEdit::get_minimap_node_color(p_element);
 }

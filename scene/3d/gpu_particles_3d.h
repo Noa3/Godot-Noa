@@ -68,6 +68,7 @@ private:
 	bool one_shot = false;
 	int amount = 0;
 	float amount_ratio = 1.0;
+	bool distance_reduction = false;
 	double lifetime = 0.0;
 	double pre_process_time = 0.0;
 	real_t explosiveness_ratio = 0.0;
@@ -123,6 +124,8 @@ protected:
 public:
 	AABB get_aabb() const override;
 
+	void apply_world_shift(const Vector3 &p_offset);
+
 	void set_emitting(bool p_emitting);
 	void set_amount(int p_amount);
 	void set_lifetime(double p_lifetime);
@@ -158,6 +161,10 @@ public:
 
 	void set_amount_ratio(float p_ratio);
 	float get_amount_ratio() const;
+
+	void set_distance_reduction(bool p_enable);
+	bool is_distance_reduction_enabled() const;
+	float get_applied_amount_ratio() const;
 
 	void set_fixed_fps(int p_count);
 	int get_fixed_fps() const;

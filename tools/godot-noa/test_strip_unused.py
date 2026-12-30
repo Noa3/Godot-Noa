@@ -9,11 +9,15 @@ compares them with what must be kept and what must be left out.
 """
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+# The export log is searched for English lines, so the editor must not pick up the language of the machine.
+os.environ.update(LC_ALL="C", LANG="C", LANGUAGE="en")
 
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE / "tests" / "strip_unused_project"

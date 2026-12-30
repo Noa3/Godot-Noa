@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ParticlePool" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reuses an effect scene with particle systems instead of creating and freeing it every time.
+	</brief_description>
+	<description>
+		[ParticlePool] keeps a number of instances of [member scene] ready. [method spawn] takes a free one, moves it to the given place and restarts its particle systems. This saves the allocation of new GPU particle buffers and materials that [method PackedScene.instantiate] and [method Node.queue_free] cause for every effect. It is the counterpart of an object pool for prefabs in Unity.
+		The instances are children of the pool and are hidden while they are free. An instance goes back to the pool by itself when all of its non-looping particle systems ([ParticleSystem3D] with [member ParticleSystem3D.looping] off, or [GPUParticles3D] and [CPUParticles3D] with [code]one_shot[/code]) have finished. For effects that never finish, use [method release] or [member auto_release_time].
+		[codeblock]
+		@onready var pool = $ExplosionPool # A ParticlePool with the explosion scene.
+
+		func explode(at: Vector3):
+		    pool.spawn(Transform3D(Basis(), at))
+		[/codeblock]
+		[b]Note:[/b] The pool must be in the scene tree to spawn. Spawned instances stay children of the pool, so their position is the position in the world as long as the pool itself is a plain [Node] or sits at the origin.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="fill">
+			<return type="void" />
+			<description>
+				Creates the instances up to [member size] now. This happens by itself when the pool enters the scene tree.
+			</description>
+		</method>
+		<method name="get_active_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many instances are playing now.
+			</description>
+		</method>
+		<method name="get_free_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many instances are ready to be spawned.
+			</description>
+		</method>
+		<method name="release">
+			<return type="void" />
+			<param index="0" name="node" type="Node3D" />
+			<description>
+				Stops [param node], an instance returned by [method spawn], and hides it. It is free again afterwards.
+			</description>
+		</method>
+		<method name="release_all">
+			<return type="void" />
+			<description>
+				Releases all instances.
+			</description>
+		</method>
+		<method name="spawn">
+			<return type="Node3D" />
+			<param index="0" name="transform" type="Transform3D" default="Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)" />
+			<description>
+				Plays the effect at [param transform] (global) and returns its root. If all instances are busy, a new one is created up to [member max_size]. After that, the oldest running instance is taken over if [member recycle_oldest] is on, otherwise [code]null[/code] is returned.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="auto_release_time" type="float" setter="set_auto_release_time" getter="get_auto_release_time" default="0.0">
+			If above [code]0[/code], a spawned instance is released after this many seconds, whether its particle systems have finished or not.
+		</member>
+		<member name="max_size" type="int" setter="set_max_size" getter="get_max_size" default="32">
+			The most instances the pool creates.
+		</member>
+		<member name="recycle_oldest" type="bool" setter="set_recycle_oldest" getter="is_recycle_oldest" default="true">
+			If [code]true[/code] and all instances are busy at [member max_size], [method spawn] restarts the oldest one.
+		</member>
+		<member name="scene" type="PackedScene" setter="set_scene" getter="get_scene">
+			The effect to play. Its root must be a [Node3D].
+		</member>
+		<member name="size" type="int" setter="set_size" getter="get_size" default="8">
+			How many instances are created ahead of time.
+		</member>
+	</members>
+</class>

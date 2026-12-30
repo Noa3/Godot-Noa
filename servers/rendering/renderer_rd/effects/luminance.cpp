@@ -30,6 +30,7 @@
 
 #include "luminance.h"
 
+#include "core/config/project_settings.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
@@ -83,14 +84,19 @@ void Luminance::LuminanceBuffers::set_prefer_raster_effects(bool p_prefer_raster
 	prefer_raster_effects = p_prefer_raster_effects;
 }
 
+void Luminance::LuminanceBuffers::set_whole_picture(bool p_whole_picture) {
+	whole_picture = p_whole_picture;
+}
+
 void Luminance::LuminanceBuffers::configure(RenderSceneBuffersRD *p_render_buffers) {
 	Size2i internal_size = p_render_buffers->get_internal_size();
 	int w = internal_size.x;
 	int h = internal_size.y;
+	const bool round_up = get_whole_picture();
 
 	while (true) {
-		w = MAX(w / 8, 1);
-		h = MAX(h / 8, 1);
+		w = MAX(round_up ? (w + 7) / 8 : w / 8, 1);
+		h = MAX(round_up ? (h + 7) / 8 : h / 8, 1);
 
 		RD::TextureFormat tf;
 		tf.format = RD::DATA_FORMAT_R32_SFLOAT;
@@ -140,6 +146,7 @@ Ref<Luminance::LuminanceBuffers> Luminance::get_luminance_buffers(Ref<RenderScen
 	Ref<LuminanceBuffers> buffers;
 	buffers.instantiate();
 	buffers->set_prefer_raster_effects(prefer_raster_effects);
+	buffers->set_whole_picture(GLOBAL_GET("rendering/camera/auto_exposure/measure_whole_picture"));
 	buffers->configure(p_render_buffers.ptr());
 
 	p_render_buffers->set_custom_data(RB_LUMINANCE_BUFFERS, buffers);
@@ -210,9 +217,18 @@ void Luminance::luminance_reduction(RID p_source_texture, const Size2i p_source_
 		push_constant.min_luminance = p_min_luminance;
 		push_constant.exposure_adjust = p_adjust;
 
+		const bool round_up = p_luminance_buffers->get_whole_picture();
+		int32_t level_scale = 1;
+
 		RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
 
 		for (int i = 0; i < p_luminance_buffers->reduce.size(); i++) {
+			// Each texel counts with the number of picture pixels it covers. Without rounding up every texel covers one
+			// source texel, which is the old behavior (a partial block is averaged over the texels it has).
+			push_constant.base_size[0] = round_up ? p_source_size.x : push_constant.source_size[0];
+			push_constant.base_size[1] = round_up ? p_source_size.y : push_constant.source_size[1];
+			push_constant.scale = round_up ? level_scale : 1;
+
 			RID shader;
 
 			if (i == 0) {
@@ -246,8 +262,9 @@ void Luminance::luminance_reduction(RID p_source_texture, const Size2i p_source_
 
 			RD::get_singleton()->compute_list_dispatch_threads(compute_list, push_constant.source_size[0], push_constant.source_size[1], 1);
 
-			push_constant.source_size[0] = MAX(push_constant.source_size[0] / 8, 1);
-			push_constant.source_size[1] = MAX(push_constant.source_size[1] / 8, 1);
+			push_constant.source_size[0] = MAX(round_up ? (push_constant.source_size[0] + 7) / 8 : push_constant.source_size[0] / 8, 1);
+			push_constant.source_size[1] = MAX(round_up ? (push_constant.source_size[1] + 7) / 8 : push_constant.source_size[1] / 8, 1);
+			level_scale *= 8;
 		}
 
 		RD::get_singleton()->compute_list_end();

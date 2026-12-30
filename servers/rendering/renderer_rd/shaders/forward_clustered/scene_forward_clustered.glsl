@@ -5,10 +5,9 @@
 #VERSION_DEFINES
 
 /* Include half precision types. */
+#include "../billboard_inc.glsl"
 #include "../half_inc.glsl"
 #include "scene_forward_clustered_inc.glsl"
-
-#include "../billboard_inc.glsl"
 
 #ifdef MODE_RT_CAPTURE
 #include "rt_capture_inc.glsl"
@@ -1024,6 +1023,9 @@ layout(set = MATERIAL_UNIFORM_SET, binding = 0, std140) uniform MaterialUniforms
 /* clang-format on */
 #endif
 
+// Godot-Noa: shadow lookups for spatial shaders (shadow_find_*, shadow_directional, shadow_omni, shadow_spot).
+#include "../scene_forward_shadow_probe_inc.glsl"
+
 #GLOBALS
 
 #ifdef MODE_RENDER_DEPTH
@@ -1076,10 +1078,9 @@ layout(location = 2) out vec2 motion_vector;
 #define SPECULAR_SCHLICK_GGX
 #endif
 
+#include "../material_inputs_inc.glsl"
 #include "../scene_forward_gi_inc.glsl"
 #include "../scene_forward_lights_inc.glsl"
-
-#include "../material_inputs_inc.glsl"
 
 #endif //!defined(MODE_RENDER_DEPTH) && !defined(MODE_UNSHADED)
 
@@ -1166,6 +1167,39 @@ vec3 encode24(vec3 v) {
 	return result;
 }
 #endif // MODE_RENDER_NORMAL_ROUGHNESS
+
+#if defined(LIGHT_BACKLIGHT_USED) && defined(TRANSLUCENT_AMBIENT) && !defined(MODE_UNSHADED)
+#define TRANSLUCENT_AMBIENT_USED
+// Godot-Noa: ambient light of the environment (colour or sky) that arrives from the direction p_normal points to. The back of a translucent surface
+// (BACKLIGHT) gets the ambient light of the other hemisphere, see rendering/shading/translucent_ambient/enabled.
+vec3 translucent_environment_ambient(in SceneData scene_data, vec3 p_normal) {
+	vec3 ambient = vec3(0.0);
+	if (bool(scene_data.flags & SCENE_DATA_FLAGS_USE_AMBIENT_LIGHT)) {
+		ambient = scene_data.ambient_light_color_energy.rgb;
+
+		if (bool(scene_data.flags & SCENE_DATA_FLAGS_USE_AMBIENT_CUBEMAP)) {
+			vec3 ambient_dir = scene_data.radiance_inverse_xform * p_normal;
+#ifdef USE_RADIANCE_OCTMAP_ARRAY
+			float ambient_lod = vec3_to_oct_lod(dFdx(ambient_dir), dFdy(ambient_dir), scene_data_block.data.radiance_pixel_size);
+			vec2 ambient_uv = vec3_to_oct_with_border(ambient_dir, vec2(scene_data_block.data.radiance_border_size, 1.0 - scene_data_block.data.radiance_border_size * 2.0));
+			vec3 cubemap_ambient = textureLod(sampler2DArray(radiance_octmap, DEFAULT_SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), vec3(ambient_uv, MAX_ROUGHNESS_LOD), ambient_lod).rgb;
+#else
+			vec2 ambient_uv = vec3_to_oct_with_border(ambient_dir, vec2(scene_data_block.data.radiance_border_size, 1.0 - scene_data_block.data.radiance_border_size * 2.0));
+			vec3 cubemap_ambient = textureLod(sampler2D(radiance_octmap, DEFAULT_SAMPLER_LINEAR_WITH_MIPMAPS_CLAMP), ambient_uv, MAX_ROUGHNESS_LOD).rgb;
+#endif // USE_RADIANCE_OCTMAP_ARRAY
+			cubemap_ambient *= scene_data.IBL_exposure_normalization;
+			ambient = mix(ambient, cubemap_ambient * scene_data.ambient_light_color_energy.a, scene_data.ambient_color_sky_mix);
+		}
+	}
+	return ambient;
+}
+
+// The part of the ambient light of the back that gets through: BACKLIGHT is the tint, and what the surface reflects is kept out so that reflected plus
+// transmitted light stays below the light that arrives (the caller multiplies by the albedo afterwards).
+vec3 translucent_ambient_transmit(vec3 p_backlight, vec3 p_albedo) {
+	return min(p_backlight, (vec3(1.0) - p_albedo) / max(p_albedo, vec3(0.001)));
+}
+#endif
 
 void fragment_shader(in SceneData scene_data) {
 	uint instance_index = sc_multimesh() ? draw_call.instance_index : instance_index_interp;
@@ -1693,6 +1727,12 @@ void fragment_shader(in SceneData scene_data) {
 	vec3 indirect_specular_light = vec3(0.0, 0.0, 0.0);
 	vec3 diffuse_light = vec3(0.0, 0.0, 0.0);
 	vec3 ambient_light = vec3(0.0, 0.0, 0.0);
+#ifdef TRANSLUCENT_AMBIENT_USED
+	vec3 ambient_back = vec3(0.0); // Godot-Noa: ambient and GI light that arrives at the back of the surface.
+#endif
+#ifdef SPECULAR_OCCLUSION_RELATIVE
+	float environment_ambient_luminance = 0.0; // Godot-Noa: ambient light of the environment before GI and occlusion.
+#endif
 #ifndef MODE_UNSHADED
 	// Used in regular draw pass and when drawing SDFs for SDFGI and materials for VoxelGI.
 	emission *= scene_data.emissive_exposure_normalization;
@@ -1777,8 +1817,17 @@ void fragment_shader(in SceneData scene_data) {
 		}
 	}
 #endif // USE_LIGHTMAP
+#ifdef TRANSLUCENT_AMBIENT_USED
+	ambient_back = translucent_environment_ambient(scene_data, -indirect_normal);
+#endif
 #if defined(CUSTOM_IRRADIANCE_USED)
 	ambient_light = mix(ambient_light, custom_irradiance.rgb, custom_irradiance.a);
+#ifdef TRANSLUCENT_AMBIENT_USED
+	ambient_back = mix(ambient_back, custom_irradiance.rgb, custom_irradiance.a);
+#endif
+#endif
+#ifdef SPECULAR_OCCLUSION_RELATIVE
+	environment_ambient_luminance = dot(ambient_light, vec3(0.3, 0.59, 0.11));
 #endif
 
 #ifdef LIGHT_CLEARCOAT_USED
@@ -1848,6 +1897,21 @@ void fragment_shader(in SceneData scene_data) {
 								 c[2] * lightmap_captures.data[index].sh[7].rgb * wnormal.x * wnormal.z +
 								 c[4] * lightmap_captures.data[index].sh[8].rgb * (wnormal.x * wnormal.x - wnormal.y * wnormal.y)) *
 				scene_data.IBL_exposure_normalization;
+#ifdef TRANSLUCENT_AMBIENT_USED
+		{
+			vec3 wnormal_back = -wnormal;
+			ambient_back += (c[0] * lightmap_captures.data[index].sh[0].rgb +
+									c[1] * lightmap_captures.data[index].sh[1].rgb * wnormal_back.y +
+									c[1] * lightmap_captures.data[index].sh[2].rgb * wnormal_back.z +
+									c[1] * lightmap_captures.data[index].sh[3].rgb * wnormal_back.x +
+									c[2] * lightmap_captures.data[index].sh[4].rgb * wnormal_back.x * wnormal_back.y +
+									c[2] * lightmap_captures.data[index].sh[5].rgb * wnormal_back.y * wnormal_back.z +
+									c[3] * lightmap_captures.data[index].sh[6].rgb * (3.0 * wnormal_back.z * wnormal_back.z - 1.0) +
+									c[2] * lightmap_captures.data[index].sh[7].rgb * wnormal_back.x * wnormal_back.z +
+									c[4] * lightmap_captures.data[index].sh[8].rgb * (wnormal_back.x * wnormal_back.x - wnormal_back.y * wnormal_back.y)) *
+					scene_data.IBL_exposure_normalization;
+		}
+#endif
 
 	} else if (bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_LIGHTMAP)) { // has actual lightmap
 		bool uses_sh = bool(instances.data[instance_index].flags & INSTANCE_FLAGS_USE_SH_LIGHTMAP);
@@ -1886,6 +1950,15 @@ void fragment_shader(in SceneData scene_data) {
 			sh_light += lm_light_l0 * lm_light_l1p1 * n.x * 4.0;
 			sh_light *= lightmaps.data[ofs].exposure_normalization;
 			ambient_light += sh_light;
+#ifdef TRANSLUCENT_AMBIENT_USED
+			{
+				vec3 sh_back = lm_light_l0;
+				sh_back -= lm_light_l0 * lm_light_l1n1 * n.y * 4.0;
+				sh_back -= lm_light_l0 * lm_light_l1_0 * n.z * 4.0;
+				sh_back -= lm_light_l0 * lm_light_l1p1 * n.x * 4.0;
+				ambient_back += max(sh_back, vec3(0.0)) * lightmaps.data[ofs].exposure_normalization;
+			}
+#endif
 
 			if (sc_use_lightmap_specular()) {
 				// fake specular light to create some direct light specular lobes for directional lightmaps.
@@ -2019,6 +2092,28 @@ void fragment_shader(in SceneData scene_data) {
 				}
 			}
 
+#ifdef TRANSLUCENT_AMBIENT_USED
+			{
+				// Godot-Noa: the same lookup for the other hemisphere (diffuse only).
+				vec3 back_normal = -cam_normal;
+				vec3 back_reflection = -cam_reflection;
+				vec3 diffuse_back, specular_back;
+				float blend_back;
+				sdfgi_process(cascade, cascade_pos, cam_pos, back_normal, back_reflection, false, roughness, diffuse_back, specular_back, blend_back);
+				if (blend_back > 0.0) {
+					if (cascade == sdfgi.max_cascades - 1) {
+						diffuse_back = mix(diffuse_back, ambient_back, blend_back);
+					} else {
+						vec3 diffuse_back2, specular_back2;
+						float blend_back2;
+						vec3 cascade_pos2 = (cam_pos - sdfgi.cascades[cascade + 1].position) * sdfgi.cascades[cascade + 1].to_probe;
+						sdfgi_process(cascade + 1, cascade_pos2, cam_pos, back_normal, back_reflection, false, roughness, diffuse_back2, specular_back2, blend_back2);
+						diffuse_back = mix(diffuse_back, diffuse_back2, blend_back);
+					}
+				}
+				ambient_back = diffuse_back;
+			}
+#endif
 			ambient_light = diffuse;
 			if (use_specular) {
 				indirect_specular_light = specular;
@@ -2039,6 +2134,26 @@ void fragment_shader(in SceneData scene_data) {
 		vec3 bitangent = normalize(cross(tangent, cam_normal));
 		mat3 normal_mat = mat3(tangent, bitangent, cam_normal);
 
+#ifdef TRANSLUCENT_AMBIENT_USED
+		{
+			// Godot-Noa: the diffuse cone lookup for the other hemisphere.
+			vec3 back_normal = -cam_normal;
+			vec3 back_tangent = normalize(cross(v0, back_normal));
+			vec3 back_bitangent = normalize(cross(back_tangent, back_normal));
+			mat3 back_normal_mat = mat3(back_tangent, back_bitangent, back_normal);
+			vec4 back_amb_accum = vec4(0.0);
+			vec4 back_spec_accum = vec4(0.0);
+			vec3 back_specular_unused = vec3(0.0);
+			voxel_gi_compute(index1, cam_pos, back_normal, -ref_vec, back_normal_mat, roughness * roughness, ambient_back, back_specular_unused, back_spec_accum, back_amb_accum);
+			uint back_index2 = instances.data[instance_index].gi_offset >> 16;
+			if (back_index2 != 0xFFFF) {
+				voxel_gi_compute(back_index2, cam_pos, back_normal, -ref_vec, back_normal_mat, roughness * roughness, ambient_back, back_specular_unused, back_spec_accum, back_amb_accum);
+			}
+			if (back_amb_accum.a > 0.0) {
+				ambient_back = back_amb_accum.rgb / back_amb_accum.a;
+			}
+		}
+#endif
 		vec4 amb_accum = vec4(0.0);
 		vec4 spec_accum = vec4(0.0);
 		voxel_gi_compute(index1, cam_pos, cam_normal, ref_vec, normal_mat, roughness * roughness, ambient_light, indirect_specular_light, spec_accum, amb_accum);
@@ -2103,6 +2218,15 @@ void fragment_shader(in SceneData scene_data) {
 #endif // USE_MULTIVIEW
 
 		ambient_light = mix(ambient_light, buffer_ambient.rgb, buffer_ambient.a);
+#ifdef TRANSLUCENT_AMBIENT_USED
+		// Godot-Noa: the GI pass also looked the light up for the flipped normal (gi.glsl). Where the GI covers the pixel, that stands in for the back, so that the sky does not shine into rooms.
+#ifdef USE_MULTIVIEW
+		vec4 buffer_ambient_back = textureLod(sampler2DArray(ambient_back_buffer, SAMPLER_LINEAR_CLAMP), vec3(coord, ViewIndex), 0.0);
+#else
+		vec4 buffer_ambient_back = textureLod(sampler2D(ambient_back_buffer, SAMPLER_LINEAR_CLAMP), coord, 0.0);
+#endif
+		ambient_back = mix(ambient_back, buffer_ambient_back.rgb, buffer_ambient_back.a);
+#endif
 		indirect_specular_light = mix(indirect_specular_light, buffer_reflection.rgb, buffer_reflection.a);
 	}
 #endif // !USE_LIGHTMAP
@@ -2214,6 +2338,9 @@ void fragment_shader(in SceneData scene_data) {
 #if !defined(USE_LIGHTMAP)
 		if (ambient_accum.a > 0.0) {
 			ambient_light = ambient_accum.rgb;
+#ifdef TRANSLUCENT_AMBIENT_USED
+			ambient_back = ambient_accum.rgb; // The probe only holds the front value; it stands in for the back so that the sky does not shine into interiors.
+#endif
 		}
 #endif
 	}
@@ -2268,6 +2395,12 @@ void fragment_shader(in SceneData scene_data) {
 		indirect_specular_light *= specular_occlusion;
 #else // BENT_NORMAL_MAP_USED
 		float specular_occlusion = (ambient_light.r * 0.3 + ambient_light.g * 0.59 + ambient_light.b * 0.11) * 2.0; // Luminance of ambient light.
+#ifdef SPECULAR_OCCLUSION_RELATIVE
+		if (environment_ambient_luminance > 0.001) {
+			// Measure it against the ambient light of the environment, so a dark environment does not hide reflections.
+			specular_occlusion = max(specular_occlusion, specular_occlusion / environment_ambient_luminance);
+		}
+#endif
 		specular_occlusion = min(specular_occlusion * 4.0, 1.0); // This multiplication preserves speculars on bright areas.
 
 		float reflective_f = (1.0 - roughness) * metallic;
@@ -2277,6 +2410,10 @@ void fragment_shader(in SceneData scene_data) {
 		indirect_specular_light *= specular_occlusion;
 #endif // BENT_NORMAL_MAP_USED
 #endif // SPECULAR_OCCLUSION_DISABLED
+#ifdef TRANSLUCENT_AMBIENT_USED
+		// Godot-Noa: ambient and GI light from behind, tinted by BACKLIGHT and the albedo (applied below), without the occlusion of the front.
+		ambient_light += ambient_back * translucent_ambient_transmit(vec3(backlight), albedo.rgb);
+#endif
 		ambient_light *= albedo.rgb;
 
 		if (bool(implementation_data.ss_effects_flags & SCREEN_SPACE_EFFECTS_FLAGS_USE_SSIL)) {
@@ -2452,6 +2589,17 @@ void fragment_shader(in SceneData scene_data) {
 						uint blend_count = 0;
 						const uint blend_max = directional_lights.data[i].blend_splits ? 2 : 1;
 
+						// Godot-Noa: With DIRECTIONAL_SHADOW_NARROW_BLEND the next split is only blended in over the last 10 % of a split, like in the hard shadow path
+						// and in the Mobile and Compatibility renderers. Before, the blend ran over the whole split, so a split's sharp shadows only held at its very start.
+						// The next split is also only sampled while it contributes.
+#ifdef DIRECTIONAL_SHADOW_NARROW_BLEND
+#define SOFT_BLEND_FROM(m_prev_split, m_split) ((m_split) * 0.9)
+#define SOFT_BLEND_NEEDED(m_split) (blend_count == 0 || depth_z > (m_split) * 0.9)
+#else
+#define SOFT_BLEND_FROM(m_prev_split, m_split) (m_prev_split)
+#define SOFT_BLEND_NEEDED(m_split) (true)
+#endif
+
 						if (depth_z < directional_lights.data[i].shadow_split_offsets.x) {
 							vec4 v = vec4(vertex, 1.0);
 
@@ -2468,7 +2616,7 @@ void fragment_shader(in SceneData scene_data) {
 							blend_count++;
 						}
 
-						if (blend_count < blend_max && depth_z < directional_lights.data[i].shadow_split_offsets.y) {
+						if (blend_count < blend_max && depth_z < directional_lights.data[i].shadow_split_offsets.y && SOFT_BLEND_NEEDED(directional_lights.data[i].shadow_split_offsets.x)) {
 							vec4 v = vec4(vertex, 1.0);
 
 							BIAS_FUNC(v, 1)
@@ -2486,14 +2634,14 @@ void fragment_shader(in SceneData scene_data) {
 								shadow = s;
 							} else {
 								//blend
-								float blend = smoothstep(0.0, directional_lights.data[i].shadow_split_offsets.x, depth_z);
+								float blend = smoothstep(SOFT_BLEND_FROM(0.0, directional_lights.data[i].shadow_split_offsets.x), directional_lights.data[i].shadow_split_offsets.x, depth_z);
 								shadow = mix(shadow, s, blend);
 							}
 
 							blend_count++;
 						}
 
-						if (blend_count < blend_max && depth_z < directional_lights.data[i].shadow_split_offsets.z) {
+						if (blend_count < blend_max && depth_z < directional_lights.data[i].shadow_split_offsets.z && SOFT_BLEND_NEEDED(directional_lights.data[i].shadow_split_offsets.y)) {
 							vec4 v = vec4(vertex, 1.0);
 
 							BIAS_FUNC(v, 2)
@@ -2511,14 +2659,14 @@ void fragment_shader(in SceneData scene_data) {
 								shadow = s;
 							} else {
 								//blend
-								float blend = smoothstep(directional_lights.data[i].shadow_split_offsets.x, directional_lights.data[i].shadow_split_offsets.y, depth_z);
+								float blend = smoothstep(SOFT_BLEND_FROM(directional_lights.data[i].shadow_split_offsets.x, directional_lights.data[i].shadow_split_offsets.y), directional_lights.data[i].shadow_split_offsets.y, depth_z);
 								shadow = mix(shadow, s, blend);
 							}
 
 							blend_count++;
 						}
 
-						if (blend_count < blend_max && depth_z < directional_lights.data[i].shadow_split_offsets.w) {
+						if (blend_count < blend_max && depth_z < directional_lights.data[i].shadow_split_offsets.w && SOFT_BLEND_NEEDED(directional_lights.data[i].shadow_split_offsets.z)) {
 							vec4 v = vec4(vertex, 1.0);
 
 							BIAS_FUNC(v, 3)
@@ -2536,11 +2684,13 @@ void fragment_shader(in SceneData scene_data) {
 								shadow = s;
 							} else {
 								//blend
-								float blend = smoothstep(directional_lights.data[i].shadow_split_offsets.y, directional_lights.data[i].shadow_split_offsets.z, depth_z);
+								float blend = smoothstep(SOFT_BLEND_FROM(directional_lights.data[i].shadow_split_offsets.y, directional_lights.data[i].shadow_split_offsets.z), directional_lights.data[i].shadow_split_offsets.z, depth_z);
 								shadow = mix(shadow, s, blend);
 							}
 						}
 
+#undef SOFT_BLEND_FROM
+#undef SOFT_BLEND_NEEDED
 					} else { //no soft shadows
 
 						vec4 pssm_coord;
@@ -2620,14 +2770,27 @@ void fragment_shader(in SceneData scene_data) {
 						}
 					}
 
+					// Godot-Noa: beyond the shadow map range, trace the SDFGI distance field instead of dropping the shadow (see sdfgi_far_shadow()).
+					float far_shadow = 1.0;
+					if (bool(implementation_data.ss_effects_flags & SCREEN_SPACE_EFFECTS_FLAGS_USE_SDF_FAR_SHADOWS) && smoothstep(directional_lights.data[i].fade_from, directional_lights.data[i].fade_to, vertex.z) > 0.0) {
+						vec3 far_pos = mat3(inv_view_matrix) * vertex;
+						vec3 far_dir = mat3(inv_view_matrix) * light_dir;
+						vec3 far_normal = mat3(inv_view_matrix) * geo_normal;
+						far_pos.y *= sdfgi.y_mult;
+						far_dir.y *= sdfgi.y_mult;
+						far_normal.y *= sdfgi.y_mult;
+						far_shadow = sdfgi_far_shadow(far_pos, normalize(far_dir), normalize(far_normal), implementation_data.sdf_far_shadow_max_distance, max(directional_lights.data[i].softshadow_angle, implementation_data.sdf_far_shadow_penumbra));
+						far_shadow = mix(1.0, far_shadow, directional_lights.data[i].shadow_opacity);
+					}
+
 #ifdef USE_LIGHTMAP
 					if (shadowmask_mode == LIGHTMAP_SHADOWMASK_MODE_REPLACE) {
 						shadow = mix(shadow, shadowmask, smoothstep(directional_lights.data[i].fade_from, directional_lights.data[i].fade_to, vertex.z)); //done with negative values for performance
 					} else if (shadowmask_mode == LIGHTMAP_SHADOWMASK_MODE_OVERLAY) {
-						shadow = shadowmask * mix(shadow, 1.0, smoothstep(directional_lights.data[i].fade_from, directional_lights.data[i].fade_to, vertex.z)); //done with negative values for performance
+						shadow = shadowmask * mix(shadow, far_shadow, smoothstep(directional_lights.data[i].fade_from, directional_lights.data[i].fade_to, vertex.z)); //done with negative values for performance
 					} else {
 #endif
-						shadow = mix(shadow, 1.0, smoothstep(directional_lights.data[i].fade_from, directional_lights.data[i].fade_to, vertex.z)); //done with negative values for performance
+						shadow = mix(shadow, far_shadow, smoothstep(directional_lights.data[i].fade_from, directional_lights.data[i].fade_to, vertex.z)); //done with negative values for performance
 #ifdef USE_LIGHTMAP
 					}
 #endif
@@ -2703,7 +2866,23 @@ void fragment_shader(in SceneData scene_data) {
 					shadow_z *= directional_lights.data[i].shadow_z_range.x;
 					float z = trans_coord.z * directional_lights.data[i].shadow_z_range.x;
 
+#ifdef SSS_EXACT_THICKNESS
+					transmittance_z = transmittance_thickness(shadow_z - z, directional_lights.data[i].shadow_transmittance_bias.x, dot(geo_normal, directional_lights.data[i].direction));
+#else
+#ifdef SSS_EXACT_THICKNESS
+					transmittance_z = transmittance_thickness(shadow_z - z, directional_lights.data[i].shadow_transmittance_bias.y, dot(geo_normal, directional_lights.data[i].direction));
+#else
+#ifdef SSS_EXACT_THICKNESS
+					transmittance_z = transmittance_thickness(shadow_z - z, directional_lights.data[i].shadow_transmittance_bias.z, dot(geo_normal, directional_lights.data[i].direction));
+#else
+#ifdef SSS_EXACT_THICKNESS
+					transmittance_z = transmittance_thickness(shadow_z - z, directional_lights.data[i].shadow_transmittance_bias.w, dot(geo_normal, directional_lights.data[i].direction));
+#else
 					transmittance_z = z - shadow_z;
+#endif
+#endif
+#endif
+#endif
 				} else if (depth_z < directional_lights.data[i].shadow_split_offsets.y) {
 					vec4 trans_vertex = vec4(vertex - geo_normal * directional_lights.data[i].shadow_transmittance_bias.y, 1.0);
 					vec4 trans_coord = directional_lights.data[i].shadow_matrix2 * trans_vertex;

@@ -57,6 +57,9 @@ public:
 		Vector<String> skipped_messages;
 	};
 
+	// All `.gd` files below `p_dir` (not hidden folders, not folders with `.gdignore`).
+	static void collect_scripts(const String &p_dir, Vector<String> &r_paths);
+
 	// Digest of the path and the content of every `.gd` file below `res://` (not hidden folders, not folders with `.gdignore`).
 	static String project_digest();
 

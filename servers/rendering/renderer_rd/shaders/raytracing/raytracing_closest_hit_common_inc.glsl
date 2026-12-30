@@ -289,6 +289,22 @@ MaterialProperties material_properties(vec3 p_albedo, float p_metallic, float p_
 	float dfg_y = rt_prefiltered_dfg(p_roughness, clamp(p_NdotV, 0.0001, 1.0)).y;
 	material.energyCompensation = 1.0 + f0 * (1.0 / dfg_y - 1.0);
 	material.backlight = p_backlight;
+	material.sssStrength = 0.0;
+	material.burleyEnergy = 0.0;
+	material.transmittanceColor = vec4(0.0);
+	material.transmittanceDepth = 0.1;
+	material.transmittanceBoost = 0.0;
+	material.transmittanceSkin = false;
+	material.clearcoat = 0.0;
+	material.clearcoatRoughness = 0.5;
+	material.geometricNormal = vec3(0.0, 0.0, 1.0);
+	material.rim = 0.0;
+	material.rimTint = 0.0;
+	material.glassIor = 0.0;
+	material.glassTint = vec3(1.0);
+	material.anisotropy = 0.0;
+	material.anisotropyTangent = vec3(1.0, 0.0, 0.0);
+	material.anisotropyBitangent = vec3(0.0, 1.0, 0.0);
 	material.diffuseMode = (p_mat_flags >> RT_MAT_DIFFUSE_MODE_SHIFT) & RT_MAT_SHADING_MODE_MASK;
 	material.specularMode = (p_mat_flags >> RT_MAT_SPECULAR_MODE_SHIFT) & RT_MAT_SHADING_MODE_MASK;
 	return material;
@@ -298,6 +314,44 @@ MaterialProperties material_properties_from_result(HitData h, MaterialResult m, 
 	MaterialProperties material = material_properties(m.albedo, m.metalness, m.roughness, m.specular, m.backlight,
 			rt_entry_material_flags(h.geometry_idx), dot(N, V));
 	material.emissive = m.emissive;
+#ifdef RT_STRAND_HAIR
+	material.hairStrand = true;
+	material.hairA = m.hair_a;
+	material.hairB = m.hair_b;
+	material.hairC = m.hair_c;
+	material.hairTangent = m.hair_tangent;
+#endif
+	material.sssStrength = max(m.sss_strength, 0.0);
+	material.burleyEnergy = get_rt_param(RT_PARAM_BURLEY_ENERGY);
+	material.transmittanceColor = m.transmittance_color;
+	material.transmittanceDepth = max(m.transmittance_depth, 1e-4);
+	material.transmittanceBoost = m.transmittance_boost;
+	material.transmittanceSkin = (rt_entry_material_flags(h.geometry_idx) & RT_MAT_FLAG_SSS_SKIN) != 0u;
+	material.clearcoat = clamp(m.clearcoat, 0.0, 1.0);
+	material.clearcoatRoughness = clamp(m.clearcoat_roughness, 0.0, 1.0);
+	material.geometricNormal = h.geometry_normal;
+	material.rim = max(m.rim, 0.0);
+	material.rimTint = clamp(m.rim_tint, 0.0, 1.0);
+	if (m.glass_ior > 0.0) {
+		// Glass has no diffuse; the albedo only tints the light that passes through.
+		material.glassIor = m.glass_ior;
+		material.glassTint = m.albedo;
+		material.baseColor = vec3(0.0);
+	}
+	if (m.anisotropy != 0.0) {
+		// Like raster: the flow rotates the vertex tangent frame (re-orthogonalised against the shading normal).
+		vec3 t = normalize(h.tangent - N * dot(N, h.tangent));
+		vec3 b = cross(N, t);
+		material.anisotropy = clamp(m.anisotropy, -1.0, 1.0);
+		material.anisotropyTangent = normalize(t * m.anisotropy_flow.x + b * m.anisotropy_flow.y);
+		material.anisotropyBitangent = normalize(-t * m.anisotropy_flow.y + b * m.anisotropy_flow.x);
+	}
+	if (material.clearcoat > 0.0) {
+		// The base layer sits below an IOR 1.5 coat: raster recomputes its F0 for that interface (f0_Clear_Coat_To_Surface()).
+		float f0 = material.dielectricF0;
+		float f0_under = clamp(f0 * (f0 * (0.941892 - 0.263008 * f0) + 0.346479) - 0.0285998, 0.0, 1.0);
+		material.dielectricF0 = mix(f0, f0_under, material.clearcoat);
+	}
 	return material;
 }
 
@@ -564,6 +618,13 @@ void debug_visualize(int vis_mode, MaterialDebugInputs dbg, float alpha) {
 // SHADE AND BOUNCE
 // ============================================================================
 
+// The baked AO of a material (AO output or AO texture) is applied once, at the hit the camera sees: a texture can hold cavities
+// the mesh does not have, which tracing cannot find, but where the mesh already has the cavity the occlusion is traced
+// and a second darkening would be too much. Bounce hits do not apply it.
+bool rt_ao_applies(bool p_is_indirect) {
+	return !p_is_indirect && get_total_bounces(payload.packed_bounces_flags) == 0u;
+}
+
 bool surface_is_unshaded(uint geometry_idx) {
 #ifdef MODE_UNSHADED
 	return true;
@@ -611,8 +672,130 @@ vec3 ambient_approx(vec3 N, vec3 V, MaterialResult m, MaterialProperties materia
 		}
 	}
 
-	return baseColorToDiffuseReflectance(material.baseColor, material.metalness) * ambient + specular;
+	float ao_factor = rt_ao_applies(false) ? m.ao : 1.0;
+	vec3 result_diffuse = baseColorToDiffuseReflectance(material.baseColor, material.metalness) * ambient * ao_factor;
+	if (material.clearcoat > 0.0 && (flags & (SCENE_DATA_FLAGS_USE_REFLECTION_CUBEMAP | SCENE_DATA_FLAGS_USE_REFLECTION_COLOR)) != 0u) {
+		// Clear coat like the rasterizer: the coat reflects the sky along the geometric normal with its Fresnel weight,
+		// the layers below get the rest.
+		float coat_rough = mix(0.001, 0.1, material.clearcoatRoughness);
+		vec3 Ng = material.geometricNormal;
+		float coat_fresnel = mix(0.04, 1.0, pow(1.0 - max(dot(Ng, V), 1e-4), 5.0)) * material.clearcoat;
+		vec3 coat_ref = normalize(mix(reflect(-V, Ng), Ng, coat_rough));
+		// A flat colour reflection source (colour background) reflects that colour, like the rasterizer.
+		vec3 coat_specular = (flags & SCENE_DATA_FLAGS_USE_REFLECTION_CUBEMAP) != 0u
+				? radiance_octmap_sample(rt_sky_oct_uv(coat_ref), sqrt(coat_rough)) * sky_scale
+				: scene_data_block.data.reflection_color;
+		return (result_diffuse + specular) * (1.0 - coat_fresnel) + coat_specular * coat_fresnel;
+	}
+	return result_diffuse + specular;
 }
+
+#ifdef RT_LIGHT_REUSE_ENABLED
+// Reuse of the light choice over time and space for primary hits (ReSTIR DI, Bitterli et al. 2020, written from the
+// paper). Each pixel keeps a reservoir: the light it picked, its contribution weight W and the number of candidates M
+// it stands for. A frame resamples its own candidates together with the reservoirs of the reprojected pixel and two
+// neighbours of the previous frame, so a light that worked for the neighbourhood is found again at once. The
+// target is the unshadowed light estimate of lights_selection_weight(); visibility is only traced for the final
+// choice. History is rejected on a different distance or normal. Temporal reuse alone is unbiased here; the spatial part (RT_LIGHT_REUSE_SPATIAL) is biased dark by a few percent because neighbours see different lights and no MIS weights are applied.
+vec2 rt_reuse_oct_encode(vec3 n) {
+	n /= (abs(n.x) + abs(n.y) + abs(n.z));
+	vec2 e = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+	return e;
+}
+
+vec3 rt_reuse_oct_decode(vec2 e) {
+	vec3 n = vec3(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
+	if (n.z < 0.0) {
+		n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+	}
+	return normalize(n);
+}
+
+vec3 lights_evaluate_direct_lighting_reuse(vec3 hit_pos, vec3 prev_hit_pos, float hit_t, vec3 N, vec3 V,
+		MaterialProperties material, inout uint rng_state, bool is_indirect_bounce, uint light_count,
+		uint instance_layers, uint p_receiver_shadow_mask) {
+	const uint reservoir_cap = 5u;
+#ifdef RT_LIGHT_REUSE_SPATIAL
+	const uint neighbour_count = 2u;
+#else
+	const uint neighbour_count = 0u;
+#endif
+	const float neighbour_radius = 8.0;
+
+	ivec2 pixel = ivec2(gl_LaunchIDEXT.xy);
+	ivec2 size = ivec2(gl_LaunchSizeEXT.xy);
+
+	// Fresh candidates of this frame: M_new of them, contribution weight 1 / pdf.
+	uint selected = 0u;
+	float selected_target = 0.0;
+	float w_sum = 0.0;
+	// A range that is visited in full counts as one candidate with weight sum / 1 (see lights_select()).
+	float m_new = light_count <= uint(RT_LIGHT_RESERVOIR_SIZE) ? 1.0 : float(RT_LIGHT_RESERVOIR_SIZE);
+	float m_sum = m_new;
+	uint fresh_idx;
+	float fresh_pdf;
+	if (lights_select(hit_pos, 0u, light_count, instance_layers, rng_state, fresh_idx, fresh_pdf)) {
+		float t = lights_selection_weight(hit_pos, lights_get(fresh_idx), instance_layers);
+		w_sum = t * m_new / max(fresh_pdf, 1e-10);
+		selected = fresh_idx;
+		selected_target = t;
+	}
+
+	// History of the previous frame: the reprojected pixel, then random neighbours around it.
+	vec2 prev_uv = project_uv(prev_hit_pos, prev_vp_unjittered);
+	ivec2 prev_pixel = ivec2(floor(prev_uv * vec2(size)));
+	for (uint i = 0u; i <= neighbour_count; i++) {
+		ivec2 q = prev_pixel;
+		if (i > 0u) {
+			q += ivec2(floor((rand2(rng_state) * 2.0 - 1.0) * neighbour_radius + 0.5));
+		}
+		if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) {
+			continue;
+		}
+		uvec4 r = rt_reservoir_load_prev(q);
+		uint r_count = r.x >> 24u;
+		uint r_idx;
+		if (r_count == 0u || !lights_find_by_id(r.x & 0x3FFFFu, (r.x >> 18u) & 0x3Fu, light_count, r_idx)) {
+			continue;
+		}
+		float r_depth = uintBitsToFloat(r.z);
+		vec3 r_normal = rt_reuse_oct_decode(unpackSnorm2x16(r.w));
+		if (abs(r_depth - hit_t) > 0.1 * hit_t || dot(r_normal, N) < 0.9) {
+			continue;
+		}
+		float t = lights_selection_weight(hit_pos, lights_get(r_idx), instance_layers);
+		float m = min(float(r_count), float(reservoir_cap) * m_new);
+		float w = t * uintBitsToFloat(r.y) * m;
+		m_sum += m;
+		w_sum += w;
+		if (w > 0.0 && rand(rng_state) * w_sum < w) {
+			selected = r_idx;
+			selected_target = t;
+		}
+	}
+
+	float contribution_weight = selected_target > 0.0 ? w_sum / (m_sum * selected_target) : 0.0;
+
+	// Store for the next frame.
+	if (contribution_weight > 0.0) {
+		uint stored_count = uint(min(m_sum, min(float(reservoir_cap) * m_new, 255.0)));
+		rt_reservoir_store_cur(pixel, uvec4((rt_light_buffer[selected].id & 0x3FFFFu) | ((selected & 0x3Fu) << 18u) | (max(stored_count, 1u) << 24u), floatBitsToUint(contribution_weight),
+				floatBitsToUint(hit_t), packSnorm2x16(rt_reuse_oct_encode(N))));
+	} else {
+		rt_reservoir_store_cur(pixel, uvec4(0u));
+		return vec3(0.0);
+	}
+
+	RTLightData light = lights_get(selected);
+	vec3 contribution;
+	if (light.type == RT_LIGHT_TYPE_DIRECTIONAL) {
+		contribution = lights_evaluate_directional(light, hit_pos, N, V, material, rng_state, is_indirect_bounce, p_receiver_shadow_mask);
+	} else {
+		contribution = lights_evaluate_positional(light, hit_pos, N, V, material, rng_state, is_indirect_bounce, p_receiver_shadow_mask);
+	}
+	return contribution * contribution_weight;
+}
+#endif // RT_LIGHT_REUSE_ENABLED
 
 // p_is_indirect: the path made a diffuse bounce, scaling lights by indirect_energy and emission by emission_indirect.
 vec3 shade_local_surface(HitData h, MaterialResult m, vec3 N, vec3 V, bool p_is_indirect, inout uint rng_state) {
@@ -620,22 +803,52 @@ vec3 shade_local_surface(HitData h, MaterialResult m, vec3 N, vec3 V, bool p_is_
 	if (surface_is_unshaded(h.geometry_idx)) {
 		return (m.albedo + m.emissive) * emission_weight;
 	}
+#ifdef RT_RADIANCE_CACHE_DEBUG
+	if (!p_is_indirect && get_total_bounces(payload.packed_bounces_flags) == 0u) {
+		// Each cell gets its own colour from its hash; a cell that the cache has stored something in is brighter.
+		ivec3 cell = rt_rc_cell(h.hit_pos);
+		uint cell_hash = rt_rc_hash(cell);
+		vec3 cell_color = vec3(float(cell_hash & 255u), float((cell_hash >> 8u) & 255u), float((cell_hash >> 16u) & 255u)) / 255.0;
+		uint used = rt_rc_cells[rt_rc_index(cell)].x != 0u ? 1u : 0u;
+		return cell_color * (0.5 + 0.5 * float(used));
+	}
+#endif
 	vec3 lit = m.emissive * emission_weight;
 	MaterialProperties material = material_properties_from_result(h, m, N, V);
 	uint light_count = uint(get_rt_param(RT_PARAM_LIGHT_COUNT));
 	vec3 hit_pos_offset = offset_ray_origin(h.hit_pos, h.geometry_normal);
 	uint layers = geometries[h.geometry_idx].layers;
 	uint shadow_mask = rt_receiver_shadow_mask(h.geometry_idx);
+	// Baked AO also darkens direct light by ao_light_affect (diffuse and specular), like raster. See rt_ao_applies().
+	float ao_direct = rt_ao_applies(p_is_indirect) ? mix(1.0, m.ao, m.ao_light_affect) : 1.0;
 	if (RT_GET_MAX_BOUNCES() == 0u) {
 		// Direct only: one ray per light group, plus the rasterizer's ambient.
-		lit += lights_evaluate_direct_lighting_per_group(hit_pos_offset, N, V, material,
+		lit += ao_direct * lights_evaluate_direct_lighting_per_group(hit_pos_offset, N, V, material,
 				rng_state, p_is_indirect, light_count, layers, shadow_mask);
 		lit += ambient_approx(N, V, m, material);
 	} else {
-		lit += lights_evaluate_direct_lighting(hit_pos_offset, N, V, material,
+#ifdef RT_LIGHT_REUSE_ENABLED
+		if (get_total_bounces(payload.packed_bounces_flags) == 0u && is_sample_zero(payload.packed_bounces_flags) &&
+				(payload.packed_bounces_flags & PEEL_RAY_FLAG) == 0u && !p_is_indirect && light_count > 0u) {
+			lit += ao_direct * lights_evaluate_direct_lighting_reuse(hit_pos_offset, h.hit_pos, gl_HitTEXT, N, V, material,
+					rng_state, p_is_indirect, light_count, layers, shadow_mask);
+			return lit;
+		}
+#endif
+		lit += ao_direct * lights_evaluate_direct_lighting(hit_pos_offset, N, V, material,
 				rng_state, p_is_indirect, light_count, layers, shadow_mask);
 	}
 	return lit;
+}
+
+// Cosine weighted direction in the hemisphere around p_axis.
+vec3 rt_transmission_hemisphere_direction(vec3 p_axis, vec2 u) {
+	float r = sqrt(u.x);
+	float phi = 6.28318530718 * u.y;
+	vec3 up = abs(p_axis.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+	vec3 t = normalize(cross(up, p_axis));
+	vec3 b = cross(p_axis, t);
+	return normalize(t * (r * cos(phi)) + b * (r * sin(phi)) + p_axis * sqrt(max(1.0 - u.x, 0.0)));
 }
 
 bool sample_surface_continuation(HitData h, MaterialResult m, vec3 N, vec3 V, inout PathState ps) {
@@ -644,15 +857,89 @@ bool sample_surface_continuation(HitData h, MaterialResult m, vec3 N, vec3 V, in
 	}
 	uint total_bounces = get_total_bounces(ps.packed_bounces_flags);
 	uint diffuse_bounces = get_diffuse_bounces(ps.packed_bounces_flags);
-	if (total_bounces >= RT_GET_MAX_BOUNCES() || diffuse_bounces >= MAX_DIFFUSE_BOUNCES) {
+	if (total_bounces >= RT_GET_MAX_BOUNCES() || diffuse_bounces >= min(uint(get_rt_param(RT_PARAM_MAX_DIFFUSE_BOUNCES)), MAX_DIFFUSE_BOUNCES_LIMIT)) {
 		return false;
 	}
 
 	MaterialProperties material = material_properties_from_result(h, m, N, V);
+	if (material.glassIor > 0.0) {
+		// Glass: a smooth dielectric. The path reflects with the Fresnel probability and otherwise refracts through
+		// the surface (total internal reflection reflects). Entering tints the light with the albedo, leaving does not,
+		// so a closed shape is tinted once; thin shells tint once per pass.
+		// Orient the normal against the ray: inside the glass the geometric normal points away from the ray.
+		vec3 incident = -V;
+		vec3 Ng = dot(h.geometry_normal, incident) < 0.0 ? h.geometry_normal : -h.geometry_normal;
+		bool entering = h.is_front_face;
+		float eta = entering ? 1.0 / material.glassIor : material.glassIor;
+		float cos_i = clamp(dot(Ng, V), 0.0, 1.0);
+		float f0g = (material.glassIor - 1.0) / (material.glassIor + 1.0);
+		f0g *= f0g;
+		float fresnel = f0g + (1.0 - f0g) * pow(1.0 - cos_i, 5.0);
+		vec3 refracted = refract(incident, Ng, eta);
+		bool reflect_path = dot(refracted, refracted) < 1e-6 || rand(ps.rng_state) < fresnel;
+		ps.packed_bounces_flags = inc_total_bounce(ps.packed_bounces_flags) & ~LAST_BOUNCE_DIFFUSE_FLAG;
+		if (reflect_path) {
+			ps.offset_normal = Ng;
+			ps.next_ray_dir = reflect(incident, Ng);
+		} else {
+			ps.offset_normal = -Ng;
+			ps.next_ray_dir = normalize(refracted);
+			if (entering) {
+				ps.throughput *= material.glassTint;
+			}
+		}
+		return true;
+	}
+	if (material.clearcoat > 0.0) {
+		// The coat reflects with weight F (its Fresnel term), the layers below get 1 - F. At normal incidence F is only
+		// 0.04, so choosing the coat by F alone leaves it a rare, noisy sample that the denoiser wipes out. The coat is
+		// chosen at least a quarter of the time (scaled by the coat strength) and the throughput is corrected by weight / probability. Like raster the
+		// coat mirrors around the geometric normal.
+		float f5 = pow(1.0 - max(dot(h.geometry_normal, V), 1e-4), 5.0);
+		float coat_fresnel = mix(0.04, 1.0, f5) * material.clearcoat;
+		float coat_pick = clamp(coat_fresnel, 0.25 * material.clearcoat, 0.75);
+		if (rand(ps.rng_state) < coat_pick) {
+			float a = mix(0.001, 0.1, material.clearcoatRoughness);
+			vec3 coat_dir = normalize(mix(reflect(-V, h.geometry_normal), h.geometry_normal, a));
+			ps.throughput *= coat_fresnel / coat_pick;
+			ps.packed_bounces_flags = inc_total_bounce(ps.packed_bounces_flags) & ~LAST_BOUNCE_DIFFUSE_FLAG;
+			ps.offset_normal = h.geometry_normal;
+			ps.next_ray_dir = coat_dir;
+			return true;
+		}
+		ps.throughput *= (1.0 - coat_fresnel) / (1.0 - coat_pick);
+	}
 	vec3 specular_f0 = baseColorToSpecularF0(material.baseColor, material.metalness, material.dielectricF0);
 	vec3 diffuse_reflectance = baseColorToDiffuseReflectance(material.baseColor, material.metalness);
 	float specular_lum = luminance(specular_f0);
 	float diffuse_lum = luminance(diffuse_reflectance);
+
+	// Diffuse transmission of indirect light (sky, bounced light) through a backlit or transmissive thin surface (leaf,
+	// grass, cloth, paper), tinted by its albedo. Direct lights get the same through the BACKLIGHT / transmittance terms of
+	// the BRDF; without this the underside of a leaf only sees what is behind it, not the light on its other side. The
+	// transmitted ray leaves cosine distributed into the hemisphere the camera ray did not come from. Off by default.
+	if (get_rt_param(RT_PARAM_DIFFUSE_TRANSMISSION) > 0.5 && !material.transmittanceSkin) {
+		vec3 transmission = material.baseColor * (1.0 - material.metalness) * max(material.backlight, vec3(0.0));
+		if (material.transmittanceColor.a > 0.0) {
+			// Thin sheet (thickness 0) and the average of the directional facing term over the back hemisphere.
+			transmission += lights_transmittance_profile(material, 0.0) * clamp(material.transmittanceBoost + 0.667, 0.0, 1.0) * material.baseColor * (1.0 - material.metalness);
+		}
+		float transmission_lum = luminance(min(transmission, vec3(1.0)));
+		if (transmission_lum > 1e-4) {
+			float transmit_probability = clamp(transmission_lum / (transmission_lum + diffuse_lum + specular_lum), 0.0, 0.5);
+			if (rand(ps.rng_state) < transmit_probability) {
+				// The side the camera ray arrived on; the continuation leaves on the other one.
+				vec3 side = dot(h.geometry_normal, V) >= 0.0 ? h.geometry_normal : -h.geometry_normal;
+				vec3 t_dir = rt_transmission_hemisphere_direction(-side, rand2(ps.rng_state));
+				ps.throughput *= min(transmission, vec3(1.0)) / transmit_probability;
+				ps.packed_bounces_flags = inc_diffuse_bounce(ps.packed_bounces_flags) | LAST_BOUNCE_DIFFUSE_FLAG | NON_SINGULAR_PATH_FLAG;
+				ps.offset_normal = -side;
+				ps.next_ray_dir = t_dir;
+				return true;
+			}
+			ps.throughput /= (1.0 - transmit_probability);
+		}
+	}
 
 	int brdf_type;
 	if (diffuse_lum < 0.0001) {
@@ -682,6 +969,10 @@ bool sample_surface_continuation(HitData h, MaterialResult m, vec3 N, vec3 V, in
 	}
 
 	ps.throughput *= brdf_weight;
+	if (brdf_type == DIFFUSE_TYPE && total_bounces == 0u) {
+		// Baked AO scales the diffuse light a camera-visible surface receives from the rest of the scene (raster: ambient *= ao).
+		ps.throughput *= m.ao;
+	}
 	ps.packed_bounces_flags = (brdf_type == DIFFUSE_TYPE)
 			? inc_diffuse_bounce(ps.packed_bounces_flags) | LAST_BOUNCE_DIFFUSE_FLAG
 			: inc_total_bounce(ps.packed_bounces_flags) & ~LAST_BOUNCE_DIFFUSE_FLAG;

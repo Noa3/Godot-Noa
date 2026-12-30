@@ -233,15 +233,21 @@ void test_justamcp_agent_gap_schemas() {
 	JustAMCPToolSchemaCache::invalidate();
 	const Array schemas = JustAMCPToolSchemaCache::get_schemas(false, false, false, true);
 	CHECK(_schema_has(schemas, "blazium_editor_run_scene"));
+#ifdef MODULE_TILEMAP_ENABLED
 	CHECK(_schema_has(schemas, "blazium_tilemap_configure_atlas"));
+#endif
+#ifdef MODULE_TILEMAP_ENABLED
 	CHECK(_schema_has(schemas, "blazium_tilemap_draw_h_line"));
+#endif
 	CHECK(_schema_has(schemas, "blazium_configure_sprite_frames"));
 	CHECK(_schema_has(schemas, "blazium_read_file"));
 	CHECK(_schema_has(schemas, "blazium_create_file"));
 	CHECK(_schema_has(schemas, "blazium_qa_start"));
 	CHECK(_schema_has(schemas, "blazium_get_node_warnings"));
 	CHECK(_schema_has(schemas, "blazium_validate_physics_setup"));
+#ifdef MODULE_TILEMAP_ENABLED
 	CHECK(_schema_has(schemas, "blazium_validate_tilemap_structure"));
+#endif
 	CHECK(_schema_has(schemas, "blazium_qa_act"));
 	CHECK(_schema_has(schemas, "blazium_qa_observe"));
 	CHECK(_schema_has(schemas, "blazium_qa_watch"));
@@ -277,9 +283,15 @@ void test_justamcp_agent_gap_schemas() {
 	CHECK(_schema_has(schemas, "blazium_edit_file"));
 	CHECK(_schema_has(schemas, "blazium_move_file"));
 	CHECK(_schema_has(schemas, "blazium_delete_file"));
+#ifdef MODULE_TILEMAP_ENABLED
 	CHECK(_schema_has(schemas, "blazium_tilemap_draw_v_line"));
+#endif
+#ifdef MODULE_TILEMAP_ENABLED
 	CHECK(_schema_has(schemas, "blazium_tilemap_draw_stairs"));
+#endif
+#ifdef MODULE_TILEMAP_ENABLED
 	CHECK(_schema_has(schemas, "blazium_tilemap_erase_rect"));
+#endif
 	CHECK(!_schema_has(schemas, "blazium_run_scene"));
 	CHECK(_schema_has(schemas, "blazium_open_in_blazium"));
 	CHECK(!_schema_has(schemas, "blazium_open_in_godot"));
@@ -306,6 +318,9 @@ void test_justamcp_agent_gap_schemas() {
 	CHECK(_schema_has(disabled_included, "blazium_debugger_summary"));
 	CHECK(_schema_has(disabled_included, "blazium_focus_window"));
 	CHECK(_schema_has(disabled_included, "blazium_remote_control_run_headless_script"));
+	const Dictionary headless_schema = _schema_named(disabled_included, "blazium_remote_control_run_headless_script");
+	CHECK(String(headless_schema.get("description", "")).findn("sandboxed") == -1);
+	CHECK(String(headless_schema.get("description", "")).findn("Disabled by default") != -1);
 #endif
 	CHECK(_schema_has(schemas, "blazium_asset_assign_uid"));
 	CHECK(_schema_has(schemas, "blazium_asset_update_uid"));
@@ -341,13 +356,17 @@ void test_justamcp_agent_gap_dispatch() {
 		{ "editor_tools", "qa_start" },
 		{ "editor_tools", "editor_run_scene" },
 		{ "scene_tools", "get_node_warnings" },
+#ifdef MODULE_TILEMAP_ENABLED
 		{ "tilemap_tools", "tilemap_configure_atlas" },
+#endif
 		{ "animation_tools", "configure_sprite_frames" },
 		{ "project_tools", "read_file" },
 		{ "physics_tools", "validate_physics_setup" },
 		{ "editor_tools", "scene_tree_dump" },
 		{ "project_tools", "project_get_input_actions" },
+#ifdef MODULE_TILEMAP_ENABLED
 		{ "tilemap_tools", "tilemap_get_info" },
+#endif
 		{ "analysis_tools", "project_state" },
 		{ "runtime_tools", "wait" },
 		{ "editor_tools", "logs_read" },
@@ -484,6 +503,7 @@ void test_justamcp_agent_gap_dispatch() {
 	JustAMCPToolExecutor::register_tool_settings();
 	CHECK(!JustAMCPSettingsResolver::is_tool_executable("remote_control_tools", "blazium_remote_control_exec"));
 	CHECK(!JustAMCPSettingsResolver::is_tool_executable("remote_control_tools", "blazium_remote_control_eval"));
+	CHECK(!JustAMCPSettingsResolver::is_tool_executable("remote_control_tools", "blazium_remote_control_run_headless_script"));
 
 	ProjectSettings *ps = ProjectSettings::get_singleton();
 	const String exec_path = "blazium/justamcp/tools/remote_control_tools/blazium_remote_control_exec";

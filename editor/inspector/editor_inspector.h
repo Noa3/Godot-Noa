@@ -75,6 +75,7 @@ class EditorProperty : public Container {
 protected:
 	struct ThemeCache {
 		Ref<Font> font;
+		Ref<Font> bold_font;
 
 		Ref<StyleBox> background;
 		Ref<StyleBox> background_selected;
@@ -100,6 +101,7 @@ protected:
 		Ref<Texture2D> help_icon;
 
 		int font_size = 0;
+		int bold_font_size = 0;
 		int font_offset = 0;
 		int horizontal_separation = 0;
 		int vertical_separation = 0;
@@ -128,6 +130,7 @@ public:
 		MENU_DELETE,
 		MENU_REVERT_VALUE,
 		MENU_OPEN_DOCUMENTATION,
+		MENU_APPLY_TO_PREFAB,
 	};
 
 	enum ColorationMode {
@@ -179,6 +182,7 @@ private:
 	bool delete_hover = false;
 
 	bool can_revert = false;
+	bool prefab_override = false; // Godot-Noa: Unity look, the value overrides the instanced scene.
 	bool can_pin = false;
 	bool pin_hidden = false;
 	bool pinned = false;

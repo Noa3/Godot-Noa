@@ -29,6 +29,8 @@
 
 #include "justamcp_physics_tools.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
+
 #include "justamcp_agent_policy.h"
 
 #include "core/object/class_db.h"
@@ -41,7 +43,9 @@
 #include "../justamcp_mcp_tool_macros.h"
 #include "justamcp_agent_helpers.h"
 #include "justamcp_scene_file_io.h"
+#ifdef MODULE_TILEMAP_ENABLED
 #include "justamcp_tilemap_access.h"
+#endif
 
 #include "scene/2d/physics/area_2d.h"
 #include "scene/2d/physics/character_body_2d.h"
@@ -725,6 +729,7 @@ Dictionary JustAMCPPhysicsTools::validate_physics_setup(const Dictionary &p_para
 		if (!node) {
 			continue;
 		}
+#ifdef MODULE_TILEMAP_ENABLED
 		JustAMCPTileTarget tiles = justamcp_tile_target_from_node(node, 0);
 		if (tiles.valid()) {
 			Ref<TileSet> tileset = justamcp_tile_get_tileset(tiles);
@@ -737,7 +742,9 @@ Dictionary JustAMCPPhysicsTools::validate_physics_setup(const Dictionary &p_para
 			} else {
 				platform_layers |= int(tileset->get_physics_layer_collision_layer(0));
 			}
-		} else if (ClassDB::has_property(node->get_class(), "collision_layer")) {
+		} else
+#endif
+		if (ClassDB::has_property(node->get_class(), "collision_layer")) {
 			platform_layers |= int(node->get("collision_layer"));
 		}
 	}

@@ -519,8 +519,13 @@ void NavMap2D::_update_rvo_simulation() {
 }
 
 void NavMap2D::compute_single_avoidance_step(uint32_t p_index, NavAgent2D **p_agent) {
+	// First phase: only reads the other agents.
 	(*(p_agent + p_index))->get_rvo_agent()->computeNeighbors(&rvo_simulation);
 	(*(p_agent + p_index))->get_rvo_agent()->computeNewVelocity(&rvo_simulation);
+}
+
+void NavMap2D::apply_single_avoidance_step(uint32_t p_index, NavAgent2D **p_agent) {
+	// Second phase: writes the agent itself, after all agents have been computed.
 	(*(p_agent + p_index))->get_rvo_agent()->update(&rvo_simulation);
 	(*(p_agent + p_index))->update();
 }
@@ -530,7 +535,10 @@ void NavMap2D::step(double p_delta_time) {
 
 	if (active_avoidance_agents.size() > 0) {
 		if (use_threads && avoidance_use_multiple_threads) {
+			// Two phases: while one agent computes, a neighbor must not already have moved or changed its velocity.
 			WorkerThreadPool::GroupID group_task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &NavMap2D::compute_single_avoidance_step, active_avoidance_agents.ptr(), active_avoidance_agents.size(), -1, true, SNAME("RVOAvoidanceAgents2D"));
+			WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group_task);
+			group_task = WorkerThreadPool::get_singleton()->add_template_group_task(this, &NavMap2D::apply_single_avoidance_step, active_avoidance_agents.ptr(), active_avoidance_agents.size(), -1, true, SNAME("RVOAvoidanceAgents2D"));
 			WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group_task);
 		} else {
 			for (NavAgent2D *agent : active_avoidance_agents) {

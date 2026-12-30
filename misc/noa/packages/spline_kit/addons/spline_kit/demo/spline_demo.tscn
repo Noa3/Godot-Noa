@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://addons/spline_kit/demo/spline_demo.gd" id="1"]
+
+[node name="SplineDemo" type="Node3D"]
+script = ExtResource("1")

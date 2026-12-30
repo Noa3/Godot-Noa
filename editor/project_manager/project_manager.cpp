@@ -46,10 +46,12 @@
 #include "editor/gui/editor_about.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
+#include "editor/gui/editor_support_menu.h"
 #include "editor/gui/editor_title_bar.h"
 #include "editor/gui/editor_version_button.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/project_manager/engine_update_label.h"
+#include "editor/project_manager/precision_editor.h"
 #include "editor/project_manager/project_compat_check.h"
 #include "editor/project_manager/project_dialog.h"
 #include "editor/project_manager/project_list.h"
@@ -59,6 +61,7 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme_manager.h"
+#include "main/boot_splash.h"
 #include "main/main.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/flow_container.h"
@@ -610,7 +613,9 @@ void ProjectManager::_run_project_confirm() {
 		args.push_back("--path");
 		args.push_back(path);
 
-		Error err = OS::get_singleton()->create_instance(args);
+		// Godot-Noa: run the project with the editor of the precision it was saved with, if that editor is next to this one.
+		const String matching_editor = PrecisionEditor::get_editor_for_project(path);
+		Error err = matching_editor.is_empty() ? OS::get_singleton()->create_instance(args) : OS::get_singleton()->create_process(matching_editor, args);
 		ERR_FAIL_COND(err);
 	}
 }
@@ -655,7 +660,12 @@ void ProjectManager::_open_selected_projects() {
 			args.push_back("--run-upgrade-tool");
 		}
 
-		Error err = OS::get_singleton()->create_instance(args);
+		// Godot-Noa: open the project with the editor of the precision it was saved with, if that editor is next to this one.
+		const String matching_editor = PrecisionEditor::get_editor_for_project(path);
+		if (!matching_editor.is_empty()) {
+			print_line("Opening with the editor of the project's precision: " + matching_editor);
+		}
+		Error err = matching_editor.is_empty() ? OS::get_singleton()->create_instance(args) : OS::get_singleton()->create_process(matching_editor, args);
 		if (err != OK) {
 			loading_label->hide();
 			_show_error(vformat(TTR("Can't open project at '%s'.\nFailed to start the editor."), path));
@@ -734,6 +744,18 @@ void ProjectManager::_open_selected_projects_check_warnings() {
 		_show_error(vformat(TTR("Can't open project \"%s\" at the following path:\n\n%s\n\nThe project settings were created by a newer engine version, whose settings are not compatible with this version."), project.project_name, project.path), popup_min_size);
 		return;
 	}
+	// Godot-Noa: a double precision project is opened by the double precision editor next to this one (see _open_selected_projects()).
+	bool double_editor_missing = false;
+	String double_editor_looked_for;
+	if (unsupported_features.has("Double Precision")) {
+		bool missing = false;
+		const String matching_editor = PrecisionEditor::get_editor_for_project(project.path, &missing, &double_editor_looked_for);
+		if (!matching_editor.is_empty()) {
+			unsupported_features.erase("Double Precision");
+		} else {
+			double_editor_missing = missing;
+		}
+	}
 	// Check if the project is using features not supported by this build of Godot.
 	if (!unsupported_features.is_empty()) {
 		String warning_message = "";
@@ -743,6 +765,9 @@ void ProjectManager::_open_selected_projects_check_warnings() {
 				ask_update_backup->set_pressed(true);
 				ask_update_backup->show();
 				warning_message += TTR("Warning: This project uses double precision floats, but this version of\nGodot uses single precision floats. Opening this project may cause data loss.\n\n");
+				if (double_editor_missing) {
+					warning_message += vformat(TTR("No double precision editor was found next to this one (looked for \"%s\"). Put it in the same folder, or set its path in Editor Settings > Project Manager > Godot Noa.\n\n"), double_editor_looked_for);
+				}
 				unsupported_features.remove_at(i);
 				i--;
 			} else if (feature == "C#") {
@@ -1601,7 +1626,13 @@ void ProjectManager::_titlebar_resized() {
 }
 
 void ProjectManager::_open_donate_page() {
-	OS::get_singleton()->shell_open("https://fund.godotengine.org/?ref=project_manager");
+	// Godot-Noa: The user chooses whom to support (Godot Engine or Godot-Noa).
+	if (!support_menu) {
+		support_menu = memnew(EditorSupportMenu);
+		support_menu->set_ref("project_manager");
+		add_child(support_menu);
+	}
+	support_menu->popup_below(donate_btn);
 }
 
 // Object methods.
@@ -1686,6 +1717,7 @@ ProjectManager::ProjectManager() {
 	EditorPropertyNameProcessor *epnp = memnew(EditorPropertyNameProcessor);
 	add_child(epnp);
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Initialize UI.
 	{
 		int pm_root_dir = EDITOR_GET("interface/editor/localization/ui_layout_direction");
@@ -1714,6 +1746,7 @@ ProjectManager::ProjectManager() {
 	main_vbox = memnew(VBoxContainer);
 	root_container->add_child(main_vbox);
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Title bar.
 	bool can_expand = bool(EDITOR_GET("interface/editor/appearance/expand_to_title")) && DisplayServer::get_singleton()->has_feature(DisplayServerEnums::FEATURE_EXTEND_TO_TITLE);
 
@@ -1740,7 +1773,7 @@ ProjectManager::ProjectManager() {
 
 		title_bar_logo = memnew(Button);
 		title_bar_logo->set_flat(true);
-		title_bar_logo->set_tooltip_text(TTR("About Godot"));
+		title_bar_logo->set_tooltip_text(TTR("About GodotN"));
 		left_hbox->add_child(title_bar_logo);
 		title_bar_logo->connect(SceneStringName(pressed), callable_mp(this, &ProjectManager::_show_about));
 
@@ -1817,6 +1850,7 @@ ProjectManager::ProjectManager() {
 	main_view_container->set_v_size_flags(Control::SIZE_EXPAND_FILL);
 	main_vbox->add_child(main_view_container);
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Project list view.
 	{
 		local_projects_vb = memnew(VBoxContainer);
@@ -2071,6 +2105,7 @@ ProjectManager::ProjectManager() {
 		asset_library_toggle->set_tooltip_text(TTRC("Asset Store not available (due to using Web editor, or because SSL support disabled)."));
 	}
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Footer bar.
 	{
 		HBoxContainer *footer_bar = memnew(HBoxContainer);
@@ -2090,6 +2125,7 @@ ProjectManager::ProjectManager() {
 		footer_bar->add_child(version_btn);
 	}
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Dialogs.
 	{
 		quick_settings_dialog = memnew(QuickSettingsDialog);
@@ -2327,13 +2363,14 @@ ProjectManager::ProjectManager() {
 		_set_new_tag_name("");
 	}
 
+	BootSplash::pump(); // Godot-Noa: keeps the animated splash moving while the project manager is built.
 	// Initialize project list.
 	{
 		project_list->load_project_list();
 
 		Ref<DirAccess> dir_access = DirAccess::create(DirAccess::AccessType::ACCESS_FILESYSTEM);
 
-		String default_project_path = EDITOR_GET("_default_project_path");
+		String default_project_path = EditorSettings::get_singleton()->has_setting("_default_project_path") ? String(EditorSettings::get_singleton()->get_setting("_default_project_path")) : String();
 		if (!default_project_path.is_empty() && !dir_access->dir_exists(default_project_path)) {
 			Error error = dir_access->make_dir_recursive(default_project_path);
 			if (error != OK) {

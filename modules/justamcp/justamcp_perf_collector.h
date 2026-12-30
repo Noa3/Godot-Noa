@@ -98,6 +98,7 @@ public:
 	static Dictionary stop_profiler_capture(const Dictionary &p_params = Dictionary());
 
 	static Dictionary compare_captures(const Dictionary &p_before, const Dictionary &p_after);
+	static bool is_runtime_perf_command(const String &p_command);
 	static Dictionary execute_runtime_perf_command(const String &p_command, const Dictionary &p_params);
 
 	static Dictionary get_last_crash_service_response();

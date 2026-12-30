@@ -35,9 +35,11 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/3d/audio_listener_3d.h"
+#include "scene/3d/audio_source_modifier_3d.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/velocity_tracker_3d.h"
 #include "scene/audio/audio_stream_player_internal.h"
+#include "scene/audio/audio_voice_limiter.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "servers/audio/audio_server.h"
@@ -57,42 +59,43 @@ private:
 		mutable real_t squared_gain = 0; // temporary
 	};
 
-	Vector<Speaker> speakers;
+	static constexpr unsigned int MAX_SPEAKERS = 7;
+	Speaker speakers[MAX_SPEAKERS];
+	unsigned int speaker_count = 0;
 
 public:
-	Spcap(unsigned int speaker_count, const Vector3 *speaker_directions) {
-		speakers.resize(speaker_count);
-		Speaker *w = speakers.ptrw();
+	Spcap(unsigned int p_speaker_count, const Vector3 *p_speaker_directions) {
+		speaker_count = MIN(p_speaker_count, MAX_SPEAKERS);
 		for (unsigned int speaker_num = 0; speaker_num < speaker_count; speaker_num++) {
-			w[speaker_num].direction = speaker_directions[speaker_num];
-			w[speaker_num].squared_gain = 0.0;
-			w[speaker_num].effective_number_of_speakers = 0.0;
+			speakers[speaker_num].direction = p_speaker_directions[speaker_num];
+			speakers[speaker_num].squared_gain = 0.0;
+			speakers[speaker_num].effective_number_of_speakers = 0.0;
 		}
 		for (unsigned int speaker_num = 0; speaker_num < speaker_count; speaker_num++) {
 			for (unsigned int other_speaker_num = 0; other_speaker_num < speaker_count; other_speaker_num++) {
-				w[speaker_num].effective_number_of_speakers += 0.5 * (1.0 + w[speaker_num].direction.dot(w[other_speaker_num].direction));
+				speakers[speaker_num].effective_number_of_speakers += 0.5 * (1.0 + speakers[speaker_num].direction.dot(speakers[other_speaker_num].direction));
 			}
 		}
 	}
 
 	unsigned int get_speaker_count() const {
-		return (unsigned int)speakers.size();
+		return speaker_count;
 	}
 
 	Vector3 get_speaker_direction(unsigned int index) const {
-		return speakers.ptr()[index].direction;
+		return speakers[index].direction;
 	}
 
 	void calculate(const Vector3 &source_direction, real_t tightness, unsigned int volume_count, real_t *volumes) const {
-		const Speaker *r = speakers.ptr();
+		const Speaker *r = speakers;
 		real_t sum_squared_gains = 0.0;
-		for (unsigned int speaker_num = 0; speaker_num < (unsigned int)speakers.size(); speaker_num++) {
+		for (unsigned int speaker_num = 0; speaker_num < speaker_count; speaker_num++) {
 			real_t initial_gain = 0.5 * Math::pow(static_cast<real_t>(1.0) + r[speaker_num].direction.dot(source_direction), tightness) / r[speaker_num].effective_number_of_speakers;
 			r[speaker_num].squared_gain = initial_gain * initial_gain;
 			sum_squared_gains += r[speaker_num].squared_gain;
 		}
 
-		for (unsigned int speaker_num = 0; speaker_num < MIN(volume_count, (unsigned int)speakers.size()); speaker_num++) {
+		for (unsigned int speaker_num = 0; speaker_num < MIN(volume_count, speaker_count); speaker_num++) {
 			volumes[speaker_num] = Math::sqrt(r[speaker_num].squared_gain / sum_squared_gains);
 		}
 	}
@@ -126,7 +129,14 @@ void AudioStreamPlayer3D::_calc_output_vol(const Vector3 &source_dir, real_t tig
 			break;
 	}
 
-	Spcap spcap(speaker_count, speaker_directions); //TODO: should only be created/recreated once the speaker mode / speaker positions changes
+	// The speaker directions are constant, so the table for each speaker count is built once.
+	static const Spcap spcaps[4] = {
+		Spcap(2, speaker_directions),
+		Spcap(3, speaker_directions),
+		Spcap(5, speaker_directions),
+		Spcap(7, speaker_directions),
+	};
+	const Spcap &spcap = spcaps[speaker_count == 2 ? 0 : (speaker_count == 3 ? 1 : (speaker_count == 5 ? 2 : 3))];
 	real_t volumes[7] = {};
 	spcap.calculate(source_dir, tightness, speaker_count, volumes);
 
@@ -272,12 +282,18 @@ void AudioStreamPlayer3D::_notification(int p_what) {
 
 		case NOTIFICATION_EXIT_TREE: {
 			AudioServer::get_singleton()->remove_listener_changed_callback(_listener_changed_cb, this);
+			AudioVoiceLimiter::forget_player(get_instance_id());
 		} break;
 
 		case NOTIFICATION_TRANSFORM_CHANGED: {
 			if (doppler_tracking != DOPPLER_TRACKING_DISABLED) {
 				velocity_tracker->update_position(get_global_transform().origin);
 			}
+		} break;
+
+		case NOTIFICATION_RESET_PHYSICS_INTERPOLATION: {
+			// Godot-Noa: a teleport (for example a shift of the world origin) must not count as speed for the Doppler effect.
+			velocity_tracker->reset(get_global_transform().origin);
 		} break;
 
 		case NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
@@ -380,6 +396,26 @@ static float _get_max_volume(const FixedVector<AudioFrame, AuSC::MAX_CHANNELS_PE
 	return max_vol;
 }
 
+static bool _bus_volumes_equal(const HashMap<StringName, Vector<AudioFrame>> &p_a, const HashMap<StringName, Vector<AudioFrame>> &p_b) {
+	if (p_a.size() != p_b.size()) {
+		return false;
+	}
+	for (const KeyValue<StringName, Vector<AudioFrame>> &kv : p_a) {
+		const HashMap<StringName, Vector<AudioFrame>>::ConstIterator other = p_b.find(kv.key);
+		if (other == p_b.end() || other->value.size() != kv.value.size()) {
+			return false;
+		}
+		const AudioFrame *a = kv.value.ptr();
+		const AudioFrame *b = other->value.ptr();
+		for (int64_t i = 0; i < kv.value.size(); i++) {
+			if (a[i].left != b[i].left || a[i].right != b[i].right) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 // Interacts with PhysicsServer3D, so can only be called during _physics_process.
 Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 	Vector<AudioFrame> output_volume_vector;
@@ -422,6 +458,11 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 	float pitch_scale_sum = 0.0F;
 	float pitch_scale_weight = 0.0F;
 
+	// Headphone mode: the delay and the filter for each ear come from the listener that hears this sound the loudest.
+	const bool want_binaural = AudioServer::get_singleton()->is_binaural_headphones() && AudioServer::get_singleton()->get_speaker_mode() == AuSE::SPEAKER_MODE_STEREO;
+	float binaural[5] = {}; // On, delay left, delay right, cutoff left, cutoff right.
+	float binaural_loudest = 0.0f;
+
 	bool has_any_listener_in_range = false;
 	linear_attenuation = 0;
 	for (Camera3D *camera : cameras) {
@@ -443,7 +484,30 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 			listener_node = listener;
 		}
 
-		Vector3 local_pos = listener_node->get_global_transform().orthonormalized().affine_inverse().xform(global_pos);
+		// By default the sound comes from the position of this node. A subclass can move it
+		// (for a sound along a line or inside a volume) and widen it, so that it comes from
+		// around the listener.
+		Vector3 source_pos = global_pos;
+		ListenerEmitter emitter;
+		float source_spread = 0.0f;
+		float extra_volume_linear = 1.0f;
+		float extra_filter_db = 0.0f;
+		if (_get_emitter_for_listener(listener_node->get_instance_id(), listener_node->get_global_transform().origin, emitter)) {
+			source_pos = emitter.position;
+			source_spread = CLAMP(emitter.spread, 0.0f, 1.0f);
+			extra_volume_linear = Math::db_to_linear(emitter.extra_volume_db);
+			extra_filter_db = emitter.extra_filter_db;
+		}
+
+		// Children that change how the sound is heard, for example walls in between.
+		for (AudioSourceModifier3D *modifier : source_modifiers) {
+			AudioSourceModifier3D::Adjustment adjustment;
+			modifier->modify(listener_node->get_instance_id(), listener_node->get_global_transform().origin, source_pos, adjustment);
+			extra_volume_linear *= Math::db_to_linear(adjustment.volume_db);
+			extra_filter_db += adjustment.filter_db;
+		}
+
+		Vector3 local_pos = listener_node->get_global_transform().orthonormalized().affine_inverse().xform(source_pos);
 
 		float dist = local_pos.length();
 
@@ -476,7 +540,8 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 			multiplier *= MAX(0, 1.0 - (dist / max_distance));
 		}
 
-		float db_att = (1.0 - MIN(1.0, multiplier)) * attenuation_filter_db;
+		float db_att = (1.0 - MIN(1.0, multiplier)) * attenuation_filter_db + extra_filter_db;
+		multiplier *= extra_volume_linear;
 
 		if (emission_angle_enabled) {
 			Vector3 listenertopos = global_pos - listener_node->get_global_transform().origin;
@@ -496,12 +561,34 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 		}
 
 		if (AudioServer::get_singleton()->get_speaker_mode() == AuSE::SPEAKER_MODE_STEREO) {
-			listener_volume_vector[0] = _calc_output_vol_stereo(local_pos, cached_global_panning_strength * panning_strength);
+			listener_volume_vector[0] = _calc_output_vol_stereo(local_pos, cached_global_panning_strength * panning_strength * (1.0f - source_spread));
+
+			if (want_binaural && multiplier > binaural_loudest && dist > CMP_EPSILON) {
+				// The sound reaches the ear that is turned away from it later (Woodworth) and duller, because the head is in the way.
+				// A sound from behind is duller on both ears, and a wide source (see spread) gets less of this.
+				binaural_loudest = multiplier;
+				const float amount = 1.0f - source_spread;
+				const Vector3 direction = local_pos / dist;
+				const float side = CLAMP(direction.x, -1.0f, 1.0f);
+				const float delay = (0.0875f / 343.0f) * (side + Math::asin(side)) * amount;
+				const float behind = MAX(direction.z, 0.0f) * amount;
+				const float near_cutoff = 20000.0f * Math::pow(0.4f, behind);
+				const float far_cutoff = near_cutoff * Math::pow(0.09f, Math::abs(side) * amount);
+				binaural[0] = 1.0f;
+				binaural[1] = delay > 0.0f ? delay : 0.0f;
+				binaural[2] = delay < 0.0f ? -delay : 0.0f;
+				// Under 16 kHz is dull enough to filter, above it nothing is heard of the filter.
+				binaural[3] = (side > 0.0f ? far_cutoff : near_cutoff) < 16000.0f ? (side > 0.0f ? far_cutoff : near_cutoff) : 0.0f;
+				binaural[4] = (side > 0.0f ? near_cutoff : far_cutoff) < 16000.0f ? (side > 0.0f ? near_cutoff : far_cutoff) : 0.0f;
+			}
 		} else {
 			// Bake in a constant factor here to allow the project setting defaults for 2d and 3d to be normalized to 1.0.
 			float tightness = cached_global_panning_strength * 2.0f;
-			tightness *= panning_strength;
+			tightness *= panning_strength * (1.0f - source_spread);
 			_calc_output_vol(local_pos.normalized(), tightness, listener_volume_vector);
+			// The center and LFE speakers can be turned down for this sound. Their volumes are in the second pair.
+			listener_volume_vector[1].left *= surround_center_level;
+			listener_volume_vector[1].right *= surround_lfe_level;
 		}
 
 		for (AudioFrame &frame : listener_volume_vector) {
@@ -552,8 +639,26 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 		actual_pitch_scale = pitch_scale_sum / pitch_scale_weight;
 	}
 
-	for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
-		AudioServer::get_singleton()->set_playback_highshelf_params(playback, linear_attenuation, attenuation_filter_cutoff_hz);
+	// A sound that is too quiet to hear is set to exactly zero, so that the audio server can leave it out (see audio/voices/virtual_loops).
+	{
+		const float inaudible = Math::db_to_linear(GLOBAL_GET_CACHED(float, "audio/voices/inaudible_threshold_db"));
+		float loudest = 0.0f;
+		for (const AudioFrame &frame : output_volume_vector) {
+			loudest = MAX(loudest, MAX(frame.left, frame.right));
+		}
+		for (const AudioFrame &frame : output_reverb_vector) {
+			loudest = MAX(loudest, MAX(frame.left, frame.right));
+		}
+		if (loudest < inaudible) {
+			output_volume_vector.fill(AudioFrame(0, 0));
+			output_reverb_vector.fill(AudioFrame(0, 0));
+		} else if (AudioVoiceLimiter::is_enabled()) {
+			// With a limit of voices, only the most important ones are real, the others are muted.
+			if (AudioVoiceLimiter::get_singleton()->report(get_instance_id(), internal->stream.ptr(), priority, loudest)) {
+				output_volume_vector.fill(AudioFrame(0, 0));
+				output_reverb_vector.fill(AudioFrame(0, 0));
+			}
+		}
 	}
 
 	bus_volumes.clear();
@@ -580,7 +685,37 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 	const bool skip_setting_volumes = !has_any_listener_in_range && was_further_than_max_distance_last_frame;
 	was_further_than_max_distance_last_frame = !has_any_listener_in_range;
 
-	if (!skip_setting_volumes) {
+	// Nothing to tell the audio server when nothing changed since the last update (a still listener and a still
+	// source, or a source out of range): every call allocates and is a point where the audio thread has to be waited for.
+	uint64_t playbacks_signature = internal->stream_playbacks.size();
+	for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+		playbacks_signature = playbacks_signature * 31 + (uint64_t)(uintptr_t)playback.ptr();
+	}
+	const bool unchanged = last_update_valid && playbacks_signature == last_playbacks_signature && actual_pitch_scale == last_pitch_scale && linear_attenuation == last_linear_attenuation && attenuation_filter_cutoff_hz == last_filter_cutoff && memcmp(binaural, last_binaural, sizeof(binaural)) == 0 && _bus_volumes_equal(bus_volumes, last_bus_volumes);
+
+	if (!skip_setting_volumes && !unchanged) {
+		last_update_valid = true;
+		last_playbacks_signature = playbacks_signature;
+		last_pitch_scale = actual_pitch_scale;
+		last_linear_attenuation = linear_attenuation;
+		last_filter_cutoff = attenuation_filter_cutoff_hz;
+		memcpy(last_binaural, binaural, sizeof(binaural));
+		last_bus_volumes = bus_volumes;
+
+		if (want_binaural || binaural_active_on_server) {
+			for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+				if (!AudioServer::get_singleton()->set_playback_binaural(playback, binaural[0] > 0.0f, binaural[1], binaural[2], binaural[3], binaural[4])) {
+					// The playback is only added to the audio server after this update when it just started: send it again next time.
+					last_update_valid = false;
+				}
+			}
+			binaural_active_on_server = binaural[0] > 0.0f;
+		}
+
+		for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
+			AudioServer::get_singleton()->set_playback_highshelf_params(playback, linear_attenuation, attenuation_filter_cutoff_hz);
+		}
+
 		for (const Ref<AudioStreamPlayback> &playback : internal->stream_playbacks) {
 			AudioServer::get_singleton()->set_playback_bus_volumes_linear(playback, bus_volumes);
 		}
@@ -826,6 +961,42 @@ int AudioStreamPlayer3D::get_max_polyphony() const {
 	return internal->max_polyphony;
 }
 
+void AudioStreamPlayer3D::_add_source_modifier(AudioSourceModifier3D *p_modifier) {
+	if (!source_modifiers.has(p_modifier)) {
+		source_modifiers.push_back(p_modifier);
+	}
+}
+
+void AudioStreamPlayer3D::_remove_source_modifier(AudioSourceModifier3D *p_modifier) {
+	source_modifiers.erase(p_modifier);
+}
+
+void AudioStreamPlayer3D::set_surround_center_level(float p_level) {
+	surround_center_level = CLAMP(p_level, 0.0f, 1.0f);
+	force_update_panning = true;
+}
+
+float AudioStreamPlayer3D::get_surround_center_level() const {
+	return surround_center_level;
+}
+
+void AudioStreamPlayer3D::set_surround_lfe_level(float p_level) {
+	surround_lfe_level = CLAMP(p_level, 0.0f, 1.0f);
+	force_update_panning = true;
+}
+
+float AudioStreamPlayer3D::get_surround_lfe_level() const {
+	return surround_lfe_level;
+}
+
+void AudioStreamPlayer3D::set_priority(int p_priority) {
+	priority = CLAMP(p_priority, 0, 255);
+}
+
+int AudioStreamPlayer3D::get_priority() const {
+	return priority;
+}
+
 void AudioStreamPlayer3D::set_panning_strength(float p_panning_strength) {
 	ERR_FAIL_COND_MSG(p_panning_strength < 0, "Panning strength must be a positive number.");
 	panning_strength = p_panning_strength;
@@ -922,6 +1093,12 @@ void AudioStreamPlayer3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_max_polyphony", "max_polyphony"), &AudioStreamPlayer3D::set_max_polyphony);
 	ClassDB::bind_method(D_METHOD("get_max_polyphony"), &AudioStreamPlayer3D::get_max_polyphony);
 
+	ClassDB::bind_method(D_METHOD("set_surround_center_level", "level"), &AudioStreamPlayer3D::set_surround_center_level);
+	ClassDB::bind_method(D_METHOD("get_surround_center_level"), &AudioStreamPlayer3D::get_surround_center_level);
+	ClassDB::bind_method(D_METHOD("set_surround_lfe_level", "level"), &AudioStreamPlayer3D::set_surround_lfe_level);
+	ClassDB::bind_method(D_METHOD("get_surround_lfe_level"), &AudioStreamPlayer3D::get_surround_lfe_level);
+	ClassDB::bind_method(D_METHOD("set_priority", "priority"), &AudioStreamPlayer3D::set_priority);
+	ClassDB::bind_method(D_METHOD("get_priority"), &AudioStreamPlayer3D::get_priority);
 	ClassDB::bind_method(D_METHOD("set_panning_strength", "panning_strength"), &AudioStreamPlayer3D::set_panning_strength);
 	ClassDB::bind_method(D_METHOD("get_panning_strength"), &AudioStreamPlayer3D::get_panning_strength);
 
@@ -944,6 +1121,11 @@ void AudioStreamPlayer3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_distance", PROPERTY_HINT_RANGE, "0,4096,0.01,or_greater,suffix:m"), "set_max_distance", "get_max_distance");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_polyphony", PROPERTY_HINT_NONE, ""), "set_max_polyphony", "get_max_polyphony");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "panning_strength", PROPERTY_HINT_RANGE, "0,3,0.01,or_greater"), "set_panning_strength", "get_panning_strength");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "priority", PROPERTY_HINT_RANGE, "0,255,1"), "set_priority", "get_priority");
+	ADD_GROUP("Surround", "surround_");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "surround_center_level", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_surround_center_level", "get_surround_center_level");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "surround_lfe_level", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_surround_lfe_level", "get_surround_lfe_level");
+	ADD_GROUP("", "");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "bus", PROPERTY_HINT_AUDIO_BUS), "set_bus", "get_bus");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "area_mask", PROPERTY_HINT_LAYERS_3D_PHYSICS), "set_area_mask", "get_area_mask");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "playback_type", PROPERTY_HINT_ENUM, "Default,Stream,Sample"), "set_playback_type", "get_playback_type");

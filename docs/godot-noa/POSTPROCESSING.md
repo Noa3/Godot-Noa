@@ -1,109 +1,56 @@
-# Postprocessing und visuelle Effekte: Konzept und Stand
+# Post-processing and visual effects
 
-Ziel: Effekte wie Vignette, Farbsaum oder Filmkorn lassen sich im Editor zusammenklicken und
-per Volume in der Szene mischen. Eigene Effekte, Shader und Partikel baut man in einem visuellen
-Editor. Alles, was ein Spiel nicht nutzt, kommt nicht in den Build.
+Goal: effects such as vignette, chromatic aberration or film grain can be clicked together in the editor and blended per volume in the scene. Custom effects, shaders and particles are built in a visual editor. Whatever a game does not use stays out of the build.
 
-Quellen: öffentliche Doku und Konzepte (Volumes, Shader Graph, VFX Graph) als Vorbild für Begriffe
-und Arbeitsablauf. Kein Unity- oder Unreal-Code, keine Assets.
+## What Godot has today (checked against the code, 4.9-dev)
 
-## Was es in Godot heute gibt (am Code geprüft, 4.9-dev)
-
-| Baustein | Stand |
+| Building block | State |
 |---|---|
-| `Environment`, `CameraAttributes` | Tonemapping, Glow, SSAO, SSIL, SSR, Tiefenunschärfe, Belichtung, Farbkorrektur. Tief im Renderer (`servers/rendering/renderer_rd/effects`). |
-| `CompositorEffect` | Skript-Hook auf den RenderingDevice (fünf Stellen im Frame), nur Forward+ und Mobile. Keine fertigen Effekte, kein Mischen mehrerer Quellen. |
-| `VisualShader` (`modules/visual_shader`) | Modi Spatial, CanvasItem, Particles, Sky, Fog. Kein Modus für Postprocessing. Der Editor ist schon ein brauchbarer Shader-Graph (Gruppen, Parameter, Varyings). |
-| Partikel | `GPUParticles2D/3D`, `CPUParticles`. Partikel-Knoten im VisualShader: Box-, Ring-, Kugel- und Mesh-Emitter, Kegel-Geschwindigkeit, Beschleunigung, Emit (Sub-Emitter), Zufall. |
-| Volumes | Gibt es nicht (nur `FogVolume`). |
+| `Environment`, `CameraAttributes` | Tonemapping, glow, SSAO, SSIL, SSR, depth of field, exposure, colour correction. Deep in the renderer (`servers/rendering/renderer_rd/effects`). |
+| `CompositorEffect` | Script hook on the RenderingDevice (five places in the frame), Forward+ and Mobile only. No ready-made effects, no blending of several sources. |
+| `VisualShader` (`modules/visual_shader`) | Modes Spatial, CanvasItem, Particles, Sky, Fog. No mode for post-processing. The editor is already a usable shader graph (groups, parameters, varyings). |
+| Particles | `GPUParticles2D/3D`, `CPUParticles`. Particle nodes in VisualShader: box, ring, sphere and mesh emitters, cone velocity, acceleration, emit (sub-emitter), random. |
+| Volumes | None (only `FogVolume`). |
 
-## Wo die Grenzen liegen
+## Where the boundaries lie
 
-| Schicht | Inhalt | Warum dort |
+| Layer | Content | Why there |
 |---|---|---|
-| **Kern der Engine** | Schnittstelle (`CompositorEffect`), Tonemapping, Kantenglättung, Upscaling, Belichtung, Glow, SSAO/SSR | Sitzt tief im Renderer und läuft in jedem Spiel mit 3D. Ein Modul dafür würde den Renderer zerschneiden. |
-| **Modul `post_process`** (abschaltbar) | Volumes, Profile, die eingebauten Effekte (Vignette, Farbsaum, Filmkorn, später mehr) | Spiele ohne diese Effekte bauen mit `module_post_process_enabled=no`: dann gibt es weder Klassen noch Shader im Export. |
-| **Vom Nutzer gebaut** | Eigene Effekte, Shader, Partikel-Systeme | Visueller Editor (Stufe 2 und 3), als Ressourcen im Projekt. Der Export enthält nur, was das Projekt benutzt. |
+| **Engine core** | Interface (`CompositorEffect`), tonemapping, anti-aliasing, upscaling, exposure, glow, SSAO/SSR | Sits deep in the renderer and runs in every 3D game. A module for it would cut the renderer apart. |
+| **Module `post_process`** (can be disabled) | Volumes, profiles, the built-in effects (vignette, chromatic aberration, film grain, more later) | Games without these effects build with `module_post_process_enabled=no`: then there are neither classes nor shaders in the export. |
+| **Built by the user** | Custom effects, shaders, particle systems | Visual editor, as resources in the project. The export contains only what the project uses. |
 
-Regel für neue Effekte: Was nur ein Bild nachbearbeitet und keine Renderer-Interna braucht, kommt ins
-Modul. Was den Renderer-Ablauf ändert (zum Beispiel ein neues Gebuffer), gehört in den Kern.
+Rule for new effects: what only post-processes an image and needs no renderer internals goes into the module. What changes the renderer's flow (for example a new G-buffer) belongs in the core.
 
-## Stufen
+## What the module provides
 
-1. **Modul `post_process`** (dieser PR): `PostProcessVolume3D` (global oder Box mit Überblendung,
-   Priorität, Gewicht), `PostProcessProfile` mit `PostProcessVignette`, `PostProcessChromaticAberration`
-   und `PostProcessFilmGrain` (später kam `PostProcessLocalExposure` dazu, siehe unten). Ein Compute-Durchlauf als `CompositorEffect` nach den transparenten Objekten,
-   vor dem Tonemapping. Singleton `PostProcess` zum An- und Ausschalten (Optionsmenü des Spiels).
-2. **Editor-Vorschau und Gizmo** (Stufe 2a, erledigt): Schalter „Post-Processing“ in der Werkzeugleiste der
-   3D-Ansicht (an oder aus, wird pro Projekt gemerkt). Die Volumes der bearbeiteten Szene wirken dann in den
-   3D-Ansichten des Editors, nicht nur im Spiel. `PostProcessVolume3D` zeigt ihre Box, den Auslaufbereich der
-   Überblendung und Griffe zum Ändern der Größe.
-3. **Eigene Effekte visuell bauen** (Stufe 2b, erledigt): `PostProcessShaderEffect` im Profil. Der Effekt ist ein
-   Shader der neuen Art `post_process` (VisualShader-Modus „PostProcess“ oder Text mit `shader_type post_process;`).
-   Er läuft als Compute-Durchlauf pro Pixel nach allem, auch nach Glas, Wasser und Partikeln, vor dem Tonemapping.
-   `COLOR` ist das Bild bisher (linear, HDR) und wird zurückgeschrieben. Lesbar sind außerdem `UV`, `SIZE`, `TIME`,
-   `DEPTH`, `LINEAR_DEPTH`, `VIEW_POSITION`, die Matrizen und `COLOR_TEXTURE`/`DEPTH_TEXTURE` (an beliebiger Stelle
-   abtastbar, für Unschärfe und Umrisse). Mehrere Effekte laufen nacheinander in der Reihenfolge des Profils und
-   sehen jeweils das Ergebnis des vorigen (Ping-Pong zwischen zwei Puffern). `intensity` blendet zwischen Bild vor
-   und nach dem Shader. Ein neuer Effekt im Editor enthält einen VisualShader, der `COLOR` durchreicht; der Nutzer
-   baut seinen Effekt zwischen „Color“-Eingang und „Color“-Ausgang. Parameter werden zwischen Volumes nach Gewicht
-   gemischt.
-   Warum eine neue Shader-Art: Der erste Versuch (Spatial-Shader als Vollbild-Quad) las die Bildkopie, die Godot
-   vor den transparenten Objekten anlegt. Glas, Wasser und Partikel wurden überschrieben, und mehrere Effekte
-   bauten nicht aufeinander auf (am Code und im Test bestätigt). Die Kern-Änderung ist klein und folgt dem
-   Vorbild `texture_blit`: ein Eintrag in den Shader-Listen, eine Zeile je Renderer-Tabelle, die Vorlage und der
-   Treiber liegen im Modul. Das Quad-Verfahren ist entfernt.
-4. **Partikel Richtung VFX Graph**: Lücken im Partikel-Graph schließen (Turbulenz und Rauschfelder,
-   Kollision, Trails, Kräfte-Knoten, Vorlagen für Feuer, Rauch, Funken).
-5. **Vorlagen und Qualitätsstufen**: Profile wie „Kino“, „Retro“, „Traum“ als herunterladbare Vorlagen;
-   `RenderQuality` schaltet teure Effekte auf niedriger Stufe ab; Vorschau im Editor-Viewport.
+1. **Volumes and built-in effects:** `PostProcessVolume3D` (global or box with blending, priority, weight), `PostProcessProfile` with `PostProcessVignette`, `PostProcessChromaticAberration` and `PostProcessFilmGrain` (plus `PostProcessLocalExposure`, see below). One compute pass as a `CompositorEffect` after the transparent objects, before tonemapping. A singleton `PostProcess` switches them on and off (a game's options menu).
+2. **Editor preview and gizmo:** a "Post-Processing" switch in the 3D view toolbar (on or off, remembered per project). The scene's volumes then act in the editor's 3D views, not only in the game. `PostProcessVolume3D` shows its box, the blend-out area and handles for resizing.
+3. **Custom effects built visually:** `PostProcessShaderEffect` in the profile. The effect is a shader of the new kind `post_process` (VisualShader mode "PostProcess" or text with `shader_type post_process;`). It runs as a per-pixel compute pass after everything, also after glass, water and particles, before tonemapping. `COLOR` is the image so far (linear, HDR) and is written back. Also readable: `UV`, `SIZE`, `TIME`, `DEPTH`, `LINEAR_DEPTH`, `VIEW_POSITION`, the matrices and `COLOR_TEXTURE`/`DEPTH_TEXTURE` (can be sampled anywhere, for blur and outlines). Several effects run one after the other in profile order and each sees the result of the previous one (ping-pong between two buffers). `intensity` blends between the image before and after the shader. A new effect in the editor contains a VisualShader that passes `COLOR` through; the user builds the effect between the "Color" input and the "Color" output. Parameters are blended between volumes by weight.
+   Why a new shader kind: the first attempt (a spatial shader as a full-screen quad) read the screen copy Godot makes before the transparent objects. Glass, water and particles were overwritten, and several effects did not build on each other (confirmed in code and test). The core change is small and follows the `texture_blit` example: one entry in the shader lists, one line per renderer table; the template and driver live in the module. The quad method was removed.
 
-Die visuelle Programmiersprache ist ein eigener Thread.
+Planned: more particle graph nodes (turbulence and noise fields, collision, trails, force nodes, templates for fire, smoke, sparks); downloadable profile templates ("Cinema", "Retro", "Dream"); `RenderQuality` switching expensive effects off at low levels.
 
-## Lokale Belichtung (`PostProcessLocalExposure`)
+## Local exposure (`PostProcessLocalExposure`)
 
-Für Bilder mit sehr großem Helligkeitsumfang (dunkler Raum neben sonniger Straße): helle Bereiche werden
-abgedunkelt, dunkle aufgehellt, je nachdem, wie hell ihre Umgebung im Vergleich zum Durchschnitt des ganzen Bildes
-ist. Das ist lokales Tonemapping, nur ohne Änderung am Renderer, daher im Modul.
+For images with a very large brightness range (dark room next to a sunny street): bright areas are darkened and dark ones brightened, depending on how bright their surroundings are compared with the average of the whole image. This is local tonemapping, only without changing the renderer, so it lives in the module.
 
-- Ablauf (alles Compute, vor dem Tonemapping, vor den anderen Effekten): 1) das Bild wird auf eine Karte der
-  Log2-Helligkeit verkleinert (ein Texel je 8×8 Pixel), 2) die Karte wird zweimal (waagerecht, senkrecht) unscharf
-  gerechnet, wobei Texel mit stark anderer Helligkeit weniger zählen (Kantenschutz gegen Lichthöfe), 3) ein
-  Referenzwert (Durchschnitt der Karte) wird gebildet, 4) jedes Pixel wird um
-  `-(lokal - Referenz) * Stärke` Blendenstufen belichtet, begrenzt auf `max_stops`.
-- Einstellungen: `shadows` (wie stark Dunkles aufgehellt wird), `highlights` (wie stark Helles abgedunkelt wird),
-  `max_stops`, `blur_radius` (Reichweite der „Umgebung“ als Anteil der Bildhöhe), `edge_preserve`. Die Standardwerte
-  sind mild. `intensity` blendet den Effekt ein und aus (und zwischen Volumes über).
-- Aus, solange kein Volume mit diesem Effekt die Kamera erreicht. Bestehende Projekte sehen unverändert aus.
-  Intensität 0 kostet nichts (es läuft kein Durchlauf).
-- Dunkler als 2^-7 (rund 0,008) zählt für den Durchschnitt nicht mehr mit, damit reines Schwarz (Himmel-Leere,
-  Letterbox) das Referenzbild nicht nach unten zieht.
-- Messung in der Cloud (lavapipe, 960×540, Testbild mit heller und dunkler Fläche, gleiches Streifenmuster):
-  Mittelwert hell/dunkel ohne Effekt 244/41, mit Standardwerten 226/60, mit `shadows`=`highlights`=1 und
-  `max_stops`=4 139/133. Bei diesen Extremwerten sieht man an der Kante einen Lichthof (ohne Kantenschutz breit,
-  mit `edge_preserve` 0,6 nur noch eine schmale Linie). Bildzeit nicht messbar (Software-Vulkan); auf dem PC zu messen.
-- Mobile-Renderer: geht mit PR 104 (Zwischenbilder, `luminance_multiplier`); die Belichtung liest und schreibt wie die
-  anderen Effekte in Farbpuffer-Einheiten (die Verstärkung kürzt sich heraus, nur die Helligkeitskarte rechnet hoch).
-  Geprüft auf Software-Vulkan, Testbild wie oben: Forward+ 226/60, Mobile 225/56 (Mobile hält keine Werte über 2,
-  sehr helle Flächen sind dort schon vor dem Effekt abgeschnitten; das ist der kleine Unterschied).
-- Flackern: Der Referenzwert ist der Mittelwert über jedes Texel der Karte (kein Raster, durch das ein kleiner heller
-  Fleck schlüpfen könnte). Messung: ein heller Fleck (0,4 Einheiten, Helligkeit 30) wandert in 120 Bildern durchs
-  Bild; ein fester Bildausschnitt ändert sich dabei höchstens um 0,01 Stufen (8 Bit) von Bild zu Bild, in Forward+
-  und Mobile. Eine zeitliche Glättung war deshalb nicht nötig.
-- Grenzen: Der Referenzwert ist der Durchschnitt des ganzen Bildes, nicht die Belichtung der Kamera
-  (`CameraAttributes`). Beides lässt sich kombinieren, die automatische Belichtung wirkt danach. Es gibt keine zeitliche
-  Glättung: bei einem Kameraschnitt wirkt der Effekt sofort (gewollt). Compatibility-Renderer: keine Compositor-Effekte,
-  der Effekt wird übersprungen.
+- Flow (all compute, before tonemapping, before the other effects): 1) the image is reduced to a map of log2 brightness (one texel per 8×8 pixels), 2) the map is blurred twice (horizontal, vertical), where texels of strongly different brightness count less (edge protection against halos), 3) a reference value (average of the map) is formed, 4) each pixel is exposed by `-(local - reference) * strength` stops, limited to `max_stops`. The map has only one texel per 8×8 pixels; when reading per pixel, the four nearest texels count by their similarity to the pixel's own brightness (bilateral upsampling with the unsmoothed map). So an edge between light and dark stays pixel-sharp, and no bright line 5 to 6 pixels wide appears along walls and roof edges. Measured on the test image (ratio with/without the effect along the edge): about 8 pixels of transition before, 0 now. `edge_preserve`=0 reads the map as a simple bilinear filter again.
+- Settings: `shadows` (how strongly dark areas are lifted), `highlights` (how strongly bright areas are darkened), `max_stops`, `blur_radius` (reach of the "surroundings" as a fraction of image height), `edge_preserve`. Defaults are mild. `intensity` fades the effect in and out (and across volumes).
+- Off while no volume with this effect reaches the camera. Existing projects look unchanged. Intensity 0 costs nothing (no pass runs).
+- Darker than 2^-7 (about 0.008) no longer counts towards the average, so pure black (empty sky, letterbox) does not pull the reference down.
+- Measured in the cloud (lavapipe, 960×540, test image with a bright and a dark area, same stripe pattern): mean bright/dark without the effect 244/41, with default values 226/60, with `shadows`=`highlights`=1 and `max_stops`=4 139/133. At these extremes a halo is visible at the edge (wide without edge protection, only a narrow line with `edge_preserve` 0.6). Frame time cannot be measured (software Vulkan); measure on a PC.
+- Mobile renderer: works (intermediate images, `luminance_multiplier`); the exposure reads and writes in colour-buffer units like the other effects (the gain cancels out; only the brightness map scales up). Checked on software Vulkan, test image as above: Forward+ 226/60, Mobile 225/56 (Mobile holds no values above 2, so very bright areas are already clipped before the effect; that is the small difference).
+- Flicker: the reference value is the mean over every texel of the map (no grid a small bright spot could slip through). Measured: a bright spot (0.4 units, brightness 30) travels through the image over 120 frames; a fixed image region changes by at most 0.01 stop (8 bit) from frame to frame, in Forward+ and Mobile. Temporal smoothing was therefore not needed.
+- Banding in Mobile: Mobile's colour buffer has 10 bit linear (Forward+: 16-bit float). In the dark its steps are about three 8-bit steps wide after the sRGB curve; when the effect lifts shadows they become visible (diamond pattern, especially at 2.5× brightening). The effect therefore adds noise of half a buffer step (triangular distribution, new each frame) before the gain, only in Mobile and only where it brightens; where nothing is brightened, the image is unchanged. This blurs the step edges (test gradient: 10 instead of 59 distinct values without noise against 50 with), but does not make the gradient as smooth as in Forward+ (36 values), because noise after quantisation can only hide the steps. A real fix needs a more precise colour buffer in Mobile (affects the whole engine, not part of this effect).
+- Limits: the reference value is the average of the whole image, not the camera's exposure (`CameraAttributes`). The two can be combined; automatic exposure acts afterwards. There is no temporal smoothing: at a camera cut the effect acts at once (intended). Compatibility renderer: no compositor effects, the effect is skipped.
 
-## So benutzt man es
+## How to use it
 
-1. Eine `PostProcessVolume3D` in die Szene legen, `profile` auf „Neues PostProcessProfile“ setzen.
-2. In `overrides` die gewünschten Effekte hinzufügen (jeder Effekt hat `active` und `intensity`).
-3. Eigener Effekt: in `overrides` ein `PostProcessShaderEffect` hinzufügen. Sein `material` zeigt einen VisualShader
-   (Modus PostProcess), der `COLOR` durchreicht; im Shader-Editor Knoten zwischen „Color“-Eingang und
-   „Color“-Ausgang einfügen. Als Text: `shader_type post_process; void process() { COLOR.rgb = 1.0 - COLOR.rgb; }`.
-4. Für einen Bereich statt der ganzen Szene `global` ausschalten, `size` und `blend_distance` setzen.
-   Die Kamera blendet am Rand über `blend_distance` weich ein. Überlappen Volumes, gewinnt die höhere `priority`.
+1. Put a `PostProcessVolume3D` in the scene and set `profile` to "New PostProcessProfile".
+2. Add the effects you want in `overrides` (every effect has `active` and `intensity`).
+3. Custom effect: add a `PostProcessShaderEffect` to `overrides`. Its `material` points to a VisualShader (mode PostProcess) that passes `COLOR` through; in the shader editor insert nodes between the "Color" input and the "Color" output. As text: `shader_type post_process; void process() { COLOR.rgb = 1.0 - COLOR.rgb; }`.
+4. For an area instead of the whole scene, turn `global` off and set `size` and `blend_distance`. The camera blends in softly at the edge over `blend_distance`. If volumes overlap, the higher `priority` wins.
 
 ```gdscript
 var volume := PostProcessVolume3D.new()
@@ -115,32 +62,30 @@ volume.profile = profile
 add_child(volume)
 ```
 
-Spieler-Option: `PostProcess.enabled = false`. Für das ganze Projekt: Projekteinstellung
-`rendering/post_process/enabled`.
+Player option: `PostProcess.enabled = false`. For the whole project: project setting `rendering/post_process/enabled`.
 
-## Grenzen von Stufe 1 (ehrlich)
+## Limits
 
-- Die eingebauten Effekte und `post_process`-Shader brauchen Forward+ oder Mobile (Compositor-Effekte gibt es im
-  Compatibility-Renderer nicht). Dort werden sie übersprungen, mit einer Warnung. Ein Ersatz für Compatibility
-  wäre ein eigener Weg über `canvas_item` und wird nicht versprochen.
-- Tiefe (`DEPTH`) ist die rohe Tiefenpuffer-Zahl, `LINEAR_DEPTH` der Abstand vor der Kamera. Transparente Objekte
-  schreiben keine Tiefe, dort gilt die Tiefe dahinter. Normalen stehen in Version 1 nicht zur Verfügung.
-- Vorschau im Editor nur in den 3D-Ansichten (nicht im 2D-Tab, nicht in Material-Vorschauen).
-- Die Effekte laufen vor dem Tonemapping (linear, HDR). Das passt für diese drei Effekte; Filmkorn nach dem
-  Tonemapping ist für Stufe 2 vorgemerkt.
-- Zusätzlich zu `Environment`-Effekten (Glow, DoF, Farbkorrektur) gibt es hier bewusst keine Dopplungen.
-- Der Mobile-Renderer legt seinen Farbpuffer absichtlich ohne Storage-Unterstützung an (das liegt nicht an der
-  Grafikkarte). Dort rechnen die Durchläufe deshalb in zwei eigenen Zwischenbildern und zeichnen das Ergebnis am Ende
-  per Raster-Kopie in den Farbpuffer zurück. Der Mobile-Renderer speichert die Farbe außerdem durch einen Faktor
-  geteilt (`luminance_multiplier`, meist 2, weil das Format keine Werte über 1 hält); die Shader rechnen beim Lesen
-  hoch und beim Schreiben herunter, `COLOR` ist also in beiden Renderern die echte Farbe. Geprüft auf Software-Vulkan:
-  gleiche Werte wie Forward+ (Unterschied höchstens 1/255).
-- XR/Multiview ist über Schleife je Ansicht vorgesehen, aber ungetestet.
+- The built-in effects and `post_process` shaders need Forward+ or Mobile (the Compatibility renderer has no compositor effects). There they are skipped, with a warning. A replacement for Compatibility would be a separate path through `canvas_item` and is not promised.
+- Depth (`DEPTH`) is the raw depth-buffer number, `LINEAR_DEPTH` the distance in front of the camera. Transparent objects write no depth; the depth behind them applies. Normals are not available in version 1.
+- Editor preview only in the 3D views (not in the 2D tab, not in material previews).
+- The effects run before tonemapping (linear, HDR). That suits these three effects; film grain after tonemapping is noted for later.
+- There are deliberately no duplicates of `Environment` effects (glow, DoF, colour correction).
+- The Mobile renderer deliberately creates its colour buffer without storage support (this is not due to the graphics card). The passes there therefore work in two own intermediate images and draw the result back into the colour buffer with a raster copy at the end. Mobile also stores colour divided by a factor (`luminance_multiplier`, usually 2, because the format holds no values above 1); the shaders scale up when reading and down when writing, so `COLOR` is the real colour in both renderers. Checked on software Vulkan: the same values as Forward+ (difference at most 1/255).
+- XR/multiview is planned through a per-view loop, but untested.
 
-## Abstimmung mit anderen Arbeiten
+## Interaction with other work
 
-- **Pfad- und Raytracing** (NVIDIA-Thread): Compositor-Effekte laufen auf dem fertigen Farbbild. Ein Denoiser
-  muss vor ihnen laufen, sonst rauscht das Filmkorn nicht, sondern wird verwischt.
-- **Qualitätsstufen** (`RenderQuality`): Stufe 4 hängt Effekte an die Stufen. Bis dahin steuert das Spiel es selbst.
-- **Slim Export**: Das Modul ist wie jedes andere abschaltbar. Ein Eintrag im Build-Profil (Erkennung „Projekt
-  benutzt keine Volumes“) kommt, wenn die Stufe-2-Klassen feststehen.
+- **Path and ray tracing:** compositor effects run on the finished colour image. A denoiser must run before them, otherwise film grain is not noise but gets smeared.
+- **Quality levels** (`RenderQuality`): effects are to be attached to the levels; until then the game controls it itself.
+- **Slim export:** the module can be disabled like any other. An entry in the build profile (detection "project uses no volumes") comes once the classes are fixed.
+
+## Ambient occlusion in a volume (`PostProcessAmbientOcclusion`)
+
+The occlusion itself stays in the renderer (SSAO and GTAO, `Environment.ssao_*`, Forward+ only); only the control moves into post-processing. A volume can then change method, radius, strength, power and direct-light share, for example tight, strong occlusion in a cave and none outdoors. Blending and priority as with the other overrides.
+
+- Mechanics: while a volume with this override reaches the camera, the camera renders with a copy of its `Environment` (from `Camera3D.environment`, otherwise from the world). In the copy, the occlusion values are shifted from the `Environment` value towards the override value by `intensity` times the volume's weight, volumes with low priority first. The copy is set directly on the RenderingServer (`camera_set_environment`); nothing changes on the camera node and nothing is saved. A volume with the override turns occlusion on if the `Environment` has it off. Changes to the `Environment` and a change of `Camera3D.environment` are followed.
+- The method is not blended: that of the volume with a share of 0.5 or more applies.
+- Without a volume reaching the camera, everything is as before; Mobile and Compatibility have no screen-space occlusion, so nothing happens there. Without an `Environment` (neither on the camera nor in the world) there is a warning and no effect.
+- Measured (Forward+, cloud, `tests/ao_volume`, white floor at a white wall, occlusion on the floor at 0.25 / 0.5 / 1.0 / 2.0 m from the wall): set directly on the `Environment` 0.659 / 0.781 / 0.921 / 0.991, a volume with the same values exactly equal, volume box outside the camera 1.000, camera with its own `Environment` 0.659 / … equal, `Environment` set to ambient energy 0.5: 0.330 / 0.389 / 0.460 / 0.491 (the copy follows, exactly half), volume removed again 1.000. With intensity 0.5 the values lie halfway (radius 1.5, power 1.25): 0.645 / 0.804 / 0.952 / 0.991.
+- Cost: one `Environment` copy per camera while the override acts, and six comparisons per frame; nothing extra is computed.

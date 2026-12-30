@@ -129,6 +129,8 @@ private:
 	AcceptDialog *dialog_error = nullptr;
 
 	bool is_origin_zip = false;
+	// A Unity project folder is never converted in place: it is copied to the destination first.
+	bool is_origin_unity = false;
 	String zip_title;
 
 	String default_destination_dir;
@@ -158,6 +160,7 @@ private:
 
 	void _project_name_changed();
 	void _origin_path_changed();
+	Error _copy_unity_with_progress(const String &p_origin, const String &p_destination, String &r_err_str);
 	void _destination_path_changed();
 
 	void _browse_origin_path();

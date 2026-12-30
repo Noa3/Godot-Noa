@@ -1,7 +1,7 @@
 {
 	"id": "fluid_kit",
 	"name": "Fluid Kit",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "Liquids that flow, splash, fill containers and push things around, in 3D and 2D, simulated on the graphics card (position based fluids): water, oil, blood, slime and lava presets, taps, drains, colliders, buoyancy for rigid bodies, a smooth ray-marched 3D surface with refraction and foam, 2D metaballs, quality levels and a particle budget. A slower script (CPU) solver covers the Compatibility renderer and servers. GDScript and compute shaders only.",
 	"install_to": "res://addons/fluid_kit",
 	"addon_dir": "addons/fluid_kit",

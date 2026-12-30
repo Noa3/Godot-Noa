@@ -996,7 +996,17 @@ static Error _debugger_capture_callback(void *p_user, const String &p_msg, const
 		}
 	}
 
-	Dictionary response = JustAMCPPerfCollector::execute_runtime_perf_command(command, params);
+	Dictionary response;
+	if (JustAMCPPerfCollector::is_runtime_perf_command(command)) {
+		response = JustAMCPPerfCollector::execute_runtime_perf_command(command, params);
+	} else if (JustAMCPRuntime::get_singleton() && JustAMCPRuntime::get_singleton()->is_enabled()) {
+		// Input, screenshots and the other runtime tools run here, in the game process.
+		response = JustAMCPRuntime::get_singleton()->execute_command(command, params);
+	} else {
+		response["ok"] = false;
+		response["type"] = "error";
+		response["message"] = "Game control is not enabled in the running game. Start the editor with --enable-mcp-game-control or set blazium/justamcp/game_control_enabled.";
+	}
 	if (EngineDebugger::is_active() && EngineDebugger::get_singleton()) {
 		Array reply;
 		reply.push_back(req_id);
@@ -1805,7 +1815,45 @@ Dictionary JustAMCPPerfCollector::compare_captures(const Dictionary &p_before, c
 	return res;
 }
 
+bool JustAMCPPerfCollector::is_runtime_perf_command(const String &p_command) {
+	return p_command == "performance" || p_command == "get_performance_monitors" || p_command == "blazium_performance" || p_command == "get_performance_metrics" ||
+			p_command == "feel_metrics" || p_command == "runtime_feel_metrics" ||
+			p_command == "perf_capture_start" || p_command == "perf_capture_poll" || p_command == "perf_capture_stop" ||
+			p_command == "profiler_capture_start" || p_command == "profiler_capture_poll" || p_command == "profiler_capture_stop";
+}
+
+// Blazium's engine loop called on_frame() every frame; this fork has no such hook in Main::iteration, so the
+// collector listens to the scene tree's process_frame signal instead (connected once, on the first perf command).
+static void _justamcp_frame_tick() {
+	static uint64_t last_usec = 0;
+	const uint64_t now = _now_usec();
+	const uint64_t frame_usec = last_usec > 0 ? now - last_usec : 0;
+	last_usec = now;
+	if (frame_usec == 0) {
+		return;
+	}
+	Performance *perf = Performance::get_singleton();
+	auto monitor_usec = [&](Performance::Monitor p_monitor) -> uint64_t {
+		return perf ? uint64_t(MAX(0.0, double(perf->get_monitor(p_monitor))) * 1000000.0) : 0;
+	};
+	JustAMCPPerfCollector::on_frame(frame_usec, monitor_usec(Performance::TIME_PROCESS), monitor_usec(Performance::TIME_PHYSICS_PROCESS), monitor_usec(Performance::TIME_NAVIGATION_PROCESS), 1.0 / 60.0);
+}
+
+static void _justamcp_ensure_frame_ticker() {
+	static bool connected = false;
+	if (connected) {
+		return;
+	}
+	SceneTree *tree = Object::cast_to<SceneTree>(OS::get_singleton()->get_main_loop());
+	if (!tree) {
+		return;
+	}
+	tree->connect("process_frame", callable_mp_static(&_justamcp_frame_tick));
+	connected = true;
+}
+
 Dictionary JustAMCPPerfCollector::execute_runtime_perf_command(const String &p_command, const Dictionary &p_params) {
+	_justamcp_ensure_frame_ticker();
 	if (p_command == "performance" || p_command == "get_performance_monitors" || p_command == "blazium_performance" || p_command == "get_performance_metrics") {
 		return build_performance_monitors_snapshot(p_params);
 	}

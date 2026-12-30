@@ -1,0 +1,5 @@
+.godot/
+packages.json
+packages/
+addons/steam_ext/
+*.uid

@@ -68,7 +68,13 @@ Whatever the format, every kept file is read for what it refers to:
 - The load of a path built from user data, a server or a save file cannot be seen at all. List such files in
   `Keep Files`.
 
-Not covered: C# files, and dead code inside kept scripts.
+C# files (`.cs`, .NET editor) are read as text like `.gd` files: every `"res://..."` string literal in them (also
+`@"..."` and `$"..."`) keeps its target, and every C# file is read, because a C# class that only other C# code uses
+is named by no scene. `GD.Load(x)` / `ResourceLoader.Load(x)` with a computed path is treated like `load(x)` in
+GDScript (see above). Paths that are not written with `res://` (relative paths, names put together at run time) are not
+followed, in C# as in GDScript: list them in `Keep Files`.
+
+Not covered: dead code inside kept scripts.
 
 ## What to expect
 

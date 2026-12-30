@@ -11,16 +11,17 @@ uniform vec3 u_focus = vec3(0.0);        // camera position
 uniform float u_span = 60.0;             // side of the square the tufts wrap in
 uniform float u_blade_height = 0.55;
 uniform float u_root_dark = 0.78;        // how much darker the blade foot is than the ground below
-uniform float u_near_cut = 0.0;          // metres around the camera where this patch fades out (the far patch)
 uniform vec3 u_tip : source_color = vec3(0.34, 0.58, 0.14);
 uniform vec3 u_dry : source_color = vec3(0.62, 0.58, 0.22);
 uniform vec4 u_walker = vec4(0.0, -1000.0, 0.0, 1.2); // xyz position, w radius: grass parts around it
-uniform float u_fade_start = 0.34;       // where the patch edge starts to fade, fraction of span
+uniform vec2 u_thin = vec2(0.15, 0.48);  // tufts thin out between these distances, as a fraction of span (random thresholds: density falls smoothly)
+uniform vec2 u_inner = vec2(0.0, 0.0);   // metres: tufts of this patch thin out again towards the camera (the far patch)
 
 varying vec3 v_world;
 varying float v_t;
 varying float v_light;
 varying vec3 v_paint;
+varying float v_across;
 
 void vertex() {
 	float yaw = INSTANCE_CUSTOM.x;
@@ -29,11 +30,15 @@ void vertex() {
 	vec2 rel = origin - u_focus.xz;
 	rel -= u_span * floor(rel / u_span + 0.5);
 	vec2 xz = u_focus.xz + rel;
-	float edge = 1.0 - smoothstep(u_fade_start * u_span, 0.5 * u_span, length(rel));
+	float r = length(rel);
+	float r01 = r / u_span;
+	// density falls with distance: every tuft has its own random threshold, so there is no visible ring
+	float rnd2 = fract(INSTANCE_CUSTOM.w * 7.31 + INSTANCE_CUSTOM.z * 3.7);
+	float density = (1.0 - smoothstep(u_thin.x, u_thin.y, r01)) * smoothstep(u_inner.x, u_inner.y + 0.001, r);
+	float taper = 1.0 - smoothstep(u_thin.y - 0.08, u_thin.y, r01); // and the last tufts shrink instead of popping
 	float cover = (1.0 - meadow_path(xz)) * (0.35 + 0.65 * smoothstep(0.25, 0.5, meadow_noise(xz * 0.07)));
-	// each instance has its own random density threshold so the thinning is spread evenly
-	float keep = step(INSTANCE_CUSTOM.w, cover + 0.15);
-	float scale = size * edge * keep * smoothstep(u_near_cut, u_near_cut * 1.7 + 0.001, length(rel));
+	float keep = step(rnd2, density) * step(INSTANCE_CUSTOM.w, cover + 0.15);
+	float scale = size * keep * mix(0.4, 1.0, taper);
 	float t = clamp(VERTEX.y / u_blade_height, 0.0, 1.0);
 
 	float c = cos(yaw), s = sin(yaw);
@@ -58,6 +63,7 @@ void vertex() {
 	vec3 world = base + local;
 	v_world = world;
 	v_t = t;
+	v_across = UV.x;
 	float lit = meadow_mask_lit(xz) * meadow_cloud_lit(xz);
 	v_light = lit * (0.5 + 0.5 * t) * (0.82 + 0.36 * gust);
 	float var = INSTANCE_CUSTOM.z;
@@ -71,7 +77,8 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 col = meadow_sunlit(v_paint, v_light + 0.18 * v_t);
+	float rib = 1.0 - abs(v_across * 2.0 - 1.0); // 1 on the midrib, 0 at the edges
+	vec3 col = meadow_sunlit(v_paint * (0.82 + 0.3 * rib), v_light + 0.18 * v_t + 0.08 * rib);
 	col = meadow_haze(col, v_world, INV_VIEW_MATRIX[3].xyz);
 	ALBEDO = meadow_out(col);
 }

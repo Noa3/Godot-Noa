@@ -51,7 +51,7 @@ float meadow_path(vec2 p) { // 1 on the dirt path, 0 in the grass
 // ---- ground colours (the grass blades start in the colour of the ground below them)
 uniform vec3 u_soil : source_color = vec3(0.10, 0.20, 0.07);
 uniform vec3 u_grass : source_color = vec3(0.17, 0.40, 0.10);
-uniform vec3 u_dirt : source_color = vec3(0.45, 0.33, 0.20);
+uniform vec3 u_dirt : source_color = vec3(0.40, 0.30, 0.20);
 uniform vec3 u_ground_moss : source_color = vec3(0.10, 0.30, 0.16);
 
 // ---- noise

@@ -31,9 +31,10 @@ void vertex() {
 void fragment() {
 	float across = 1.0 - abs(v_uv.x * 2.0 - 1.0);
 	float soft = smoothstep(0.0, 0.7, across);
-	float ends = smoothstep(0.0, 0.25, v_uv.y) * (1.0 - smoothstep(0.7, 1.0, v_uv.y));
+	float ends = smoothstep(0.0, 0.4, v_uv.y) * (1.0 - smoothstep(0.35, 0.95, v_uv.y));
+	float above_ground = smoothstep(0.0, 3.0, v_world.y - meadow_height(v_world.xz)); // no hard cut where it meets the ground
 	float streak = 0.65 + 0.35 * meadow_noise(vec2(v_uv.x * 5.0 + v_seed * 20.0, v_world.y * 0.4 + u_time * 0.15));
-	float a = soft * soft * ends * streak * v_strength * 0.16;
+	float a = soft * soft * soft * ends * above_ground * streak * v_strength * 0.11;
 	ALBEDO = meadow_out(meadow_dec(u_haze_sun) * 1.1);
 	ALPHA = clamp(a, 0.0, 1.0);
 }

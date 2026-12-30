@@ -39,6 +39,8 @@ signal built
 @export var rocks := true
 @export var hills := true
 @export var petals := true
+## Sun shafts, warm glow and richer colour as a post-process pass (module post_process, Forward+ and Mobile only; off in LOW).
+@export var veil := true
 ## Adds a DirectionalLight3D with the same direction (for your own objects) and a WorldEnvironment with the sky.
 @export var add_light_and_environment := true
 ## Grass parts around this node (for example the player).
@@ -52,6 +54,7 @@ var _materials: Array[ShaderMaterial] = []
 var _focus_materials: Array[ShaderMaterial] = []
 var _grass_mats: Array[ShaderMaterial] = []
 var _sky_mat: ShaderMaterial
+var _veil_mat: ShaderMaterial
 var _rng := RandomNumberGenerator.new()
 var _tree_spots: Array[Vector3] = [] # x, z, crown radius
 var _tree_crown: Array[float] = [] # height of the underside of the crown
@@ -62,7 +65,7 @@ var _time := 0.0
 
 const MOODS := {
 	Mood.DAY: {
-		"sun_tint": Color(1.0, 0.93, 0.72), "shade": Color(0.45, 0.62, 0.78), "haze": Color(0.72, 0.84, 0.95),
+		"sun_tint": Color(1.0, 0.9, 0.62), "shade": Color(0.32, 0.5, 0.74), "haze": Color(0.72, 0.84, 0.95),
 		"haze_sun": Color(1.0, 0.88, 0.62), "zenith": Color(0.16, 0.42, 0.88), "haze_density": 0.0042, "exposure": 1.0,
 	},
 	Mood.GOLDEN_HOUR: {
@@ -140,14 +143,14 @@ func rebuild() -> void:
 static func _settings(level: int) -> Dictionary:
 	match level:
 		Quality.LOW:
-			return {"grass": 2600, "close": 900, "blades": 4, "grass_span": 36.0, "far": 0, "flowers": 0, "trees": 6, "variants": 2, "cards": 34,
-				"petals": 0, "shafts": 0, "mask": 96, "hill_rings": 2, "shadows": false, "cloud_shadow": 0.0, "msaa": 0, "glow": false}
+			return {"grass": 2600, "close": 1300, "blades": 4, "grass_span": 36.0, "far": 0, "flowers": 0, "trees": 6, "variants": 2, "cards": 34,
+				"petals": 0, "shafts": 0, "veil": false, "mask": 96, "hill_rings": 2, "shadows": false, "cloud_shadow": 0.0, "msaa": 0, "glow": false}
 		Quality.MEDIUM:
-			return {"grass": 6500, "close": 2600, "blades": 5, "grass_span": 50.0, "far": 2800, "flowers": 700, "trees": 14, "variants": 3, "cards": 70,
-				"petals": 120, "shafts": 3, "mask": 160, "hill_rings": 3, "shadows": true, "cloud_shadow": 0.45, "msaa": 2, "glow": true}
+			return {"grass": 6500, "close": 3600, "blades": 5, "grass_span": 50.0, "far": 2800, "flowers": 700, "trees": 14, "variants": 3, "cards": 70,
+				"petals": 120, "shafts": 3, "veil": true, "mask": 160, "hill_rings": 3, "shadows": true, "cloud_shadow": 0.45, "msaa": 2, "glow": true}
 		_:
-			return {"grass": 11000, "close": 5200, "blades": 7, "grass_span": 64.0, "far": 9000, "flowers": 2400, "trees": 26, "variants": 4, "cards": 120,
-				"petals": 320, "shafts": 5, "mask": 256, "hill_rings": 3, "shadows": true, "cloud_shadow": 0.5, "msaa": 3, "glow": true}
+			return {"grass": 11000, "close": 7000, "blades": 7, "grass_span": 64.0, "far": 9000, "flowers": 2400, "trees": 26, "variants": 4, "cards": 120,
+				"petals": 320, "shafts": 5, "veil": true, "mask": 256, "hill_rings": 3, "shadows": true, "cloud_shadow": 0.5, "msaa": 3, "glow": true}
 
 
 func _shader_material(shader_name: String, follows_camera := false) -> ShaderMaterial:
@@ -200,6 +203,19 @@ func _make_environment(q: Dictionary) -> void:
 	sun.shadow_enabled = q["shadows"]
 	sun.directional_shadow_max_distance = 80.0
 	add_child(sun)
+	if veil and q["veil"] and ClassDB.class_exists("PostProcessVolume3D") and String(RenderingServer.get_current_rendering_method()) != "gl_compatibility":
+		_veil_mat = ShaderMaterial.new()
+		_veil_mat.shader = load(DIR + "shaders/meadow_veil.gdshader")
+		var effect: Object = ClassDB.instantiate("PostProcessShaderEffect")
+		effect.set("material", _veil_mat)
+		effect.set("intensity", 1.0)
+		var profile: Object = ClassDB.instantiate("PostProcessProfile")
+		profile.set("overrides", [effect])
+		var volume: Node = ClassDB.instantiate("PostProcessVolume3D")
+		volume.name = "Veil"
+		volume.set("profile", profile)
+		volume.set("global", true)
+		add_child(volume)
 	var vp := get_viewport()
 	if vp != null and q["msaa"] > 0:
 		vp.msaa_3d = q["msaa"]
@@ -263,6 +279,15 @@ func _process(delta: float) -> void:
 		m.set_shader_parameter("u_focus", focus)
 	for m in _grass_mats:
 		m.set_shader_parameter("u_walker", walker_pos)
+	if _veil_mat != null and cam != null:
+		var dir := sun_direction()
+		var far_point := cam.global_position + dir * 1000.0
+		var behind := cam.is_position_behind(far_point)
+		var size := get_viewport().get_visible_rect().size
+		var uv := cam.unproject_position(far_point) / size
+		_veil_mat.set_shader_parameter("sun_uv", uv)
+		_veil_mat.set_shader_parameter("sun_front", 0.0 if behind else 1.0)
+		_veil_mat.set_shader_parameter("sun_dir", dir)
 
 
 # ------------------------------------------------------------------ ground and hills
@@ -330,13 +355,14 @@ func _make_hills(q: Dictionary) -> void:
 
 static func _tuft_mesh(blades: int, height: float, rng: RandomNumberGenerator, wide := 1.0) -> ArrayMesh:
 	var verts := PackedVector3Array()
+	var uvs := PackedVector2Array()
 	var idx := PackedInt32Array()
 	var segs := 3
 	for b in blades:
 		var ang := rng.randf() * TAU
 		var dist := 0.16 * sqrt((float(b) + 0.35) / float(blades)) * (0.6 + 0.8 * rng.randf())
 		var h := height * (0.55 + 0.65 * rng.randf())
-		var w := 0.034 * wide * (0.8 + 0.5 * rng.randf())
+		var w := 0.026 * wide * (0.8 + 0.5 * rng.randf())
 		var lean := 0.16 + 0.22 * rng.randf()
 		var face := ang + 1.4 + rng.randf()
 		var fx := Vector3(cos(face), 0, sin(face))   # direction the blade leans
@@ -349,12 +375,15 @@ static func _tuft_mesh(blades: int, height: float, rng: RandomNumberGenerator, w
 			var p := root + fx * lean * t * t * h + Vector3.UP * h * t
 			verts.append(p - side * width)
 			verts.append(p + side * width)
+			uvs.append(Vector2(0.0, t))
+			uvs.append(Vector2(1.0, t))
 		for s in segs:
 			var i := base + s * 2
 			idx.append_array([i, i + 1, i + 2, i + 2, i + 1, i + 3])
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = idx
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -404,24 +433,25 @@ func _make_grass(q: Dictionary) -> void:
 	var near_mat := _shader_material("meadow_grass", true)
 	near_mat.set_shader_parameter("u_span", q["grass_span"])
 	near_mat.set_shader_parameter("u_blade_height", 0.55)
+	near_mat.set_shader_parameter("u_thin", Vector2(0.25, 0.48))
 	_grass_mats.append(near_mat)
 	var mm := _scatter_multimesh(_tuft_mesh(q["blades"], 0.55, _rng), q["grass"], q["grass_span"], 0.8, 1.3)
 	_multimesh_node(mm, near_mat, "GrassNear")
 	# dense, wider tufts right around the camera
 	var close_mat := _shader_material("meadow_grass", true)
-	close_mat.set_shader_parameter("u_span", 15.0)
+	close_mat.set_shader_parameter("u_span", 20.0)
 	close_mat.set_shader_parameter("u_blade_height", 0.55)
-	close_mat.set_shader_parameter("u_fade_start", 0.28)
+	close_mat.set_shader_parameter("u_thin", Vector2(0.1, 0.48)) # full density up to 2 m, none at 9.6 m
 	_grass_mats.append(close_mat)
-	var mm_close := _scatter_multimesh(_tuft_mesh(q["blades"], 0.55, _rng, 1.6), q["close"], 15.0, 0.9, 1.4)
+	var mm_close := _scatter_multimesh(_tuft_mesh(int(q["blades"]) + 3, 0.55, _rng, 0.85), q["close"], 20.0, 0.9, 1.4)
 	_multimesh_node(mm_close, close_mat, "GrassClose")
 	if q["far"] > 0:
 		var far_mat := _shader_material("meadow_grass", true)
 		var far_span := float(q["grass_span"]) * 3.2
 		far_mat.set_shader_parameter("u_span", far_span)
 		far_mat.set_shader_parameter("u_blade_height", 0.8)
-		far_mat.set_shader_parameter("u_fade_start", 0.3)
-		far_mat.set_shader_parameter("u_near_cut", float(q["grass_span"]) * 0.3)
+		far_mat.set_shader_parameter("u_thin", Vector2(0.2, 0.48))
+		far_mat.set_shader_parameter("u_inner", Vector2(float(q["grass_span"]) * 0.2, float(q["grass_span"]) * 0.5))
 		_grass_mats.append(far_mat)
 		var mm2 := _scatter_multimesh(_tuft_mesh(max(3, int(q["blades"]) - 1), 0.8, _rng), q["far"], far_span, 1.5, 2.4)
 		_multimesh_node(mm2, far_mat, "GrassFar")

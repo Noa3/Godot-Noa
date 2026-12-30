@@ -21,6 +21,7 @@ Open `addons/meadow_kit/demo/meadow_demo.tscn` to walk along the path.
 | Rocks | noise-pushed icospheres, flat shaded, moss on top faces |
 | Hills | rings of silhouette in the haze, nothing to load |
 | Sky | painted gradient, sun glow, noise clouds; the horizon colour equals the haze colour |
+| Veil (post pass) | HIGH and MEDIUM in Forward+ and Mobile, needs the `post_process` module: sun shafts past the crowns (from the sky mask towards the sun), warm glow towards the sun that grows with distance, richer colour in the darker parts. Skipped in Compatibility and LOW |
 | Light shafts | soft beams through the crowns (alpha blended quads along the sun direction, MEDIUM and HIGH) |
 | Light and shadow | painted sun/shade ramp, a baked shadow mask for trees and rocks, moving cloud shadows |
 | Petals and seeds | drift in a box around the camera, motion computed from time in the shader |
@@ -30,7 +31,7 @@ Open `addons/meadow_kit/demo/meadow_demo.tscn` to walk along the path.
 
 `quality` (AUTO, LOW, MEDIUM, HIGH), `mood` (DAY, GOLDEN_HOUR), `seed_value`, `extent` (metres), `wind_strength`,
 `wind_direction`, `sun_elevation`, `sun_azimuth`, switches for `grass`, `flowers`, `trees`, `rocks`, `hills`, `petals`,
-`add_light_and_environment` (WorldEnvironment with the sky, tone mapping, glow, and a DirectionalLight3D for your own
+`veil`, `add_light_and_environment` (WorldEnvironment with the sky, tone mapping, glow, and a DirectionalLight3D for your own
 objects), `walker`. After changing a setting call `meadow.rebuild()`.
 
 AUTO picks LOW on phones, MEDIUM in Compatibility and Mobile, HIGH in Forward+ (`Meadow.quality_for_this_device()`).
@@ -46,8 +47,8 @@ AUTO picks LOW on phones, MEDIUM in Compatibility and Mobile, HIGH in Forward+ (
 All Meadow shaders are `unshaded`: they compute the painted light themselves in linear colour and write the result
 once through `meadow_out()`, which encodes for Compatibility (see `docs/godot-noa/SHADERS_ALL_RENDERERS.md`). Measured
 mean picture colour of the five test views in Forward+, Mobile and Compatibility differs by at most 3 of 255.
-Not included: a depth-based colour veil and true volumetric shafts (anime-meadow does them in a post pass); the shafts here are
-simple beams. A post-process effect could be added later.
+The veil pass is Forward+/Mobile only (post_process shaders are skipped in Compatibility), so there the picture is a little flatter.
+Still short of the original: its shafts are raymarched through the crown masses and its veil uses cloud shadows and a scene-wide luminance curve; ours are simpler beams and a screen-space sky mask.
 
 ## Checking
 

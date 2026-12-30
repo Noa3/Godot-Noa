@@ -39,6 +39,18 @@ func _ready() -> void:
 
 
 func go_to(place: String) -> void:
+	if place == "crown":
+		# in front of the tree nearest to the middle, looking at its crown from the shady side of the sun
+		var spots := meadow.tree_spots()
+		if spots.is_empty():
+			return go_to("tree")
+		spots.sort_custom(func(a: Vector3, b: Vector3) -> bool: return Vector2(a.x, a.y).length() < Vector2(b.x, b.y).length())
+		var t := spots[0]
+		var from := Vector2(t.x, t.y) + Vector2(1.0, -0.6).normalized() * (t.z * 2.2 + 3.0)
+		camera.position = Vector3(from.x, Meadow.height_at(from.x, from.y) + 1.8, from.y)
+		camera.look_at(Vector3(t.x, Meadow.height_at(t.x, t.y) + 5.0, t.y))
+		_walker.global_position = camera.global_position + Vector3(0, -50, 0)
+		return
 	var p: Array = PLACES[place]
 	camera.position = p[0]
 	camera.look_at(p[1])

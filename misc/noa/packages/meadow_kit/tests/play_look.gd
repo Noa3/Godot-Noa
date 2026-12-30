@@ -13,7 +13,7 @@ func run(p) -> void:
 		demo.meadow.rebuild()
 		await p.step(5)
 	var shots := PackedStringArray()
-	for place in ["path", "grass", "tree", "hill", "sun"]:
+	for place in ["path", "grass", "tree", "hill", "sun", "crown"]:
 		demo.go_to(place)
 		await p.step(8)
 		var path: String = await p.screenshot(place)

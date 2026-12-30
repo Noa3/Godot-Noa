@@ -143,13 +143,13 @@ func rebuild() -> void:
 static func _settings(level: int) -> Dictionary:
 	match level:
 		Quality.LOW:
-			return {"grass": 2600, "close": 1300, "blades": 4, "grass_span": 36.0, "far": 0, "flowers": 0, "trees": 6, "variants": 2, "cards": 34,
+			return {"grass": 2600, "close": 1300, "blades": 4, "grass_span": 36.0, "far": 0, "flowers": 0, "trees": 6, "variants": 2, "cards": 46, "masses": 6,
 				"petals": 0, "shafts": 0, "veil": false, "mask": 96, "hill_rings": 2, "shadows": false, "cloud_shadow": 0.0, "msaa": 0, "glow": false}
 		Quality.MEDIUM:
-			return {"grass": 6500, "close": 3600, "blades": 5, "grass_span": 50.0, "far": 2800, "flowers": 700, "trees": 14, "variants": 3, "cards": 70,
+			return {"grass": 6500, "close": 3600, "blades": 5, "grass_span": 50.0, "far": 2800, "flowers": 700, "trees": 14, "variants": 3, "cards": 80, "masses": 9,
 				"petals": 120, "shafts": 3, "veil": true, "mask": 160, "hill_rings": 3, "shadows": true, "cloud_shadow": 0.45, "msaa": 2, "glow": true}
 		_:
-			return {"grass": 11000, "close": 7000, "blades": 7, "grass_span": 64.0, "far": 9000, "flowers": 2400, "trees": 26, "variants": 4, "cards": 120,
+			return {"grass": 11000, "close": 7000, "blades": 7, "grass_span": 64.0, "far": 9000, "flowers": 2400, "trees": 26, "variants": 4, "cards": 150, "masses": 12,
 				"petals": 320, "shafts": 5, "veil": true, "mask": 256, "hill_rings": 3, "shadows": true, "cloud_shadow": 0.5, "msaa": 3, "glow": true}
 
 
@@ -219,6 +219,11 @@ func _make_environment(q: Dictionary) -> void:
 	var vp := get_viewport()
 	if vp != null and q["msaa"] > 0:
 		vp.msaa_3d = q["msaa"]
+
+
+## Where the trees stand: x, z and the crown radius, in world metres.
+func tree_spots() -> Array[Vector3]:
+	return _tree_spots.duplicate()
 
 
 func sun_direction() -> Vector3:
@@ -581,66 +586,76 @@ class MeshBuilder:
 		return mesh
 
 
-func _tree_variant(cards_per_mass: int) -> Dictionary:
+func _tree_variant(cards_per_mass: int, mass_count: int) -> Dictionary:
 	var wood := MeshBuilder.new()
 	var leaves := MeshBuilder.new()
-	var h := _rng.randf_range(4.2, 6.5)
+	var h := _rng.randf_range(4.6, 6.8)
 	var bark := Color(0.40, 0.28, 0.20)
 	var trunk_pts: Array = []
 	var trunk_r: Array = []
-	var lean := Vector3(_rng.randf_range(-0.4, 0.4), 0, _rng.randf_range(-0.4, 0.4))
+	var lean := Vector3(_rng.randf_range(-0.5, 0.5), 0, _rng.randf_range(-0.5, 0.5))
 	for i in 7:
 		var t := float(i) / 6.0
 		trunk_pts.append(Vector3(0, h * t, 0) + lean * t * t * 1.4)
-		trunk_r.append(lerpf(0.42, 0.14, t) * (1.0 + (0.5 * pow(1.0 - t, 6.0))))
-	wood.tube(trunk_pts, trunk_r, 7, bark, _rng)
+		trunk_r.append(lerpf(0.5, 0.17, t) * (1.0 + (0.6 * pow(1.0 - t, 6.0))))
+	wood.tube(trunk_pts, trunk_r, 8, bark, _rng)
 	var masses: Array[Vector4] = [] # centre xyz + radius
 	var top: Vector3 = trunk_pts[6]
-	masses.append(Vector4(top.x, top.y + 0.9, top.z, _rng.randf_range(2.2, 2.7)))
-	var limbs := _rng.randi_range(3, 5)
-	for l in limbs:
+	masses.append(Vector4(top.x, top.y + 1.2, top.z, _rng.randf_range(2.6, 3.2)))
+	# a dome of overlapping masses on limbs: wide at the middle, a few higher up in the centre
+	for l in mass_count - 1:
+		var ang := TAU * (float(l) + _rng.randf() * 0.7) / float(mass_count - 1)
+		var level := _rng.randf()
 		var from: Vector3 = trunk_pts[_rng.randi_range(3, 5)]
-		var ang := TAU * (float(l) + _rng.randf() * 0.6) / float(limbs)
+		var reach := lerpf(2.4, 3.4, 1.0 - level * 0.6)
 		var out := Vector3(cos(ang), 0.0, sin(ang))
-		var len := _rng.randf_range(1.6, 2.8)
-		var end := from + out * len + Vector3.UP * _rng.randf_range(0.3, 1.1)
-		var mid := from.lerp(end, 0.5) + Vector3.UP * 0.25
-		wood.tube([from, mid, end], [0.13, 0.095, 0.05], 5, bark * 0.95, _rng)
-		masses.append(Vector4(end.x, end.y + 0.55, end.z, _rng.randf_range(1.5, 2.1)))
+		var end := from + out * reach + Vector3.UP * lerpf(0.4, 1.9, level)
+		var mid := from.lerp(end, 0.5) + Vector3.UP * 0.3
+		wood.tube([from, mid, end], [0.16, 0.11, 0.06], 5, bark * 0.95, _rng)
+		masses.append(Vector4(end.x, end.y + 0.8, end.z, _rng.randf_range(2.0, 2.9)))
 	var crown_top := 0.0
 	var crown_reach := 0.0
+	var crown_bottom := 100.0
 	for m in masses:
 		var c := Vector3(m.x, m.y, m.z)
 		var radius := m.w
 		crown_top = maxf(crown_top, c.y + radius)
+		crown_bottom = minf(crown_bottom, c.y - radius * 0.5)
 		crown_reach = maxf(crown_reach, Vector2(c.x, c.z).length() + radius)
+		# a mass is made of clumps: each clump is lit as a little ball of its own, which gives the lumpy
+		# light and dark of a painted crown
+		var clumps: Array[Vector3] = []
+		for k in 9:
+			var cd := Vector3(_rng.randfn(), _rng.randfn(), _rng.randfn()).normalized()
+			cd.y = lerpf(cd.y, absf(cd.y), 0.6)
+			clumps.append(cd.normalized())
 		for k in cards_per_mass:
-			var d := Vector3(_rng.randfn(), _rng.randfn(), _rng.randfn()).normalized()
-			d.y = lerpf(d.y, absf(d.y), 0.55) # fewer cards underneath
-			d = d.normalized()
-			var inside := _rng.randf() < 0.22
-			var depth := _rng.randf_range(0.2, 0.8) if inside else _rng.randf_range(0.82, 1.0)
+			var cd: Vector3 = clumps[_rng.randi() % clumps.size()]
+			var d := (cd + Vector3(_rng.randfn(), _rng.randfn(), _rng.randfn()) * 0.22).normalized()
+			var inside := _rng.randf() < 0.18
+			var depth := _rng.randf_range(0.2, 0.75) if inside else _rng.randf_range(0.85, 1.0)
 			var p := c + d * radius * depth
-			var size := radius * _rng.randf_range(0.30, 0.42)
+			var size := radius * _rng.randf_range(0.34, 0.5)
 			var roll := _rng.randf() * TAU
+			var n := (d * 0.55 + cd * 0.45).normalized() # light comes from the clump and the mass together
 			var tint := _rng.randf()
-			var paint := Color(0.22, 0.46, 0.12).lerp(Color(0.46, 0.66, 0.16), tint * tint)
+			var paint := Color(0.20, 0.44, 0.11).lerp(Color(0.48, 0.68, 0.16), tint * tint)
 			if _rng.randf() < 0.025:
 				paint = Color(0.62, 0.6, 0.2)
 			paint = Color(paint.r, paint.g, paint.b, depth)
 			var base := leaves.pos.size()
 			for corner in 4:
-				leaves.vertex(p, d, paint, Vector2(float(corner % 2), float(corner / 2)), Vector2(size, roll))
+				leaves.vertex(p, n, paint, Vector2(float(corner % 2), float(corner / 2)), Vector2(size, roll))
 			leaves.idx.append_array([base, base + 1, base + 2, base + 2, base + 1, base + 3])
 	var leaf_mesh := leaves.to_mesh()
 	leaf_mesh.custom_aabb = AABB(Vector3(-crown_reach - 2.0, -1.0, -crown_reach - 2.0), Vector3(2.0 * crown_reach + 4.0, crown_top + 4.0, 2.0 * crown_reach + 4.0))
-	return {"wood": wood.to_mesh(), "leaves": leaf_mesh, "radius": crown_reach, "height": crown_top}
+	return {"wood": wood.to_mesh(), "leaves": leaf_mesh, "radius": crown_reach, "height": crown_top, "bottom": crown_bottom}
 
 
 func _make_trees(q: Dictionary) -> void:
 	var variants: Array[Dictionary] = []
 	for v in q["variants"]:
-		variants.append(_tree_variant(q["cards"]))
+		variants.append(_tree_variant(q["cards"], q["masses"]))
 	var transforms: Array = []
 	for v in variants.size():
 		transforms.append([])
@@ -662,11 +677,11 @@ func _make_trees(q: Dictionary) -> void:
 		if tooclose:
 			continue
 		var vi := placed % variants.size()
-		var scale_ := _rng.randf_range(1.0, 1.8)
+		var scale_ := _rng.randf_range(0.95, 1.5)
 		var t := Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * scale_), Vector3(x, height_at(x, z) - 0.1, z))
 		transforms[vi].append(t)
 		_tree_spots.append(Vector3(x, z, float(variants[vi]["radius"]) * scale_))
-		_tree_crown.append(float(variants[vi]["height"]) * scale_ * 0.62)
+		_tree_crown.append(float(variants[vi]["bottom"]) * scale_)
 		placed += 1
 	var wood_mat := _shader_material("meadow_solid")
 	wood_mat.set_shader_parameter("u_stroke", 0.5)

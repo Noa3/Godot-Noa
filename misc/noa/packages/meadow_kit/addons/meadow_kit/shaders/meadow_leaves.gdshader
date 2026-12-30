@@ -36,7 +36,8 @@ void vertex() {
 	v_seed = roll;
 	v_paint = meadow_srgb(COLOR.rgb);
 	v_depth = COLOR.a;
-	float sunlight = smoothstep(-0.2, 0.85, dot(n, u_sun_dir));
+	float sunlight = smoothstep(-0.05, 0.8, dot(n, u_sun_dir));
+	sunlight *= mix(0.5, 1.0, smoothstep(-0.7, 0.4, n.y)); // the underside of a crown is in its own shade
 	// each card leans a little towards the sky: tops are lighter
 	sunlight += (UV2.y - 3.14159) * 0.02 + clamp(n.y, 0.0, 1.0) * 0.12;
 	v_light = clamp(sunlight, 0.0, 1.0) * mix(1.0, meadow_mask_lit(centre.xz), 0.0);
@@ -52,11 +53,11 @@ void fragment() {
 		discard;
 	}
 	float rim = smoothstep(0.35, edge, r);
-	float lit = v_light * (0.4 + 0.6 * v_depth) * (1.0 - 0.3 * rim * (1.0 - v_light)) * meadow_cloud_lit(v_world.xz);
+	float lit = pow(v_light, 1.25) * (0.35 + 0.65 * v_depth) * (1.0 - 0.3 * rim * (1.0 - v_light)) * meadow_cloud_lit(v_world.xz);
 	vec3 paint = v_paint * (0.85 + 0.3 * (1.0 - rim));
 	vec3 col = meadow_sunlit(paint, lit);
 	col *= mix(0.22, 1.0, pow(v_depth, 1.7)); // inside the crown is dark, the outside catches the light
-	col += paint * meadow_dec(u_sun_tint) * pow(v_light, 3.0) * (1.0 - rim) * 0.25; // warm highlight on the sun side
+	col += paint * meadow_dec(u_sun_tint) * pow(v_light, 2.5) * (1.0 - rim) * 0.35; // warm highlight on the sun side
 	col = meadow_haze(col, v_world, INV_VIEW_MATRIX[3].xyz);
 	ALBEDO = meadow_out(col);
 }

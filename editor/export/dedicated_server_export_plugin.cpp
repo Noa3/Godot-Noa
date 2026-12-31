@@ -780,9 +780,23 @@ void DedicatedServerExportPlugin::_write_docker_files(const String &p_export_pat
 		notify(EditorExportPlatform::EXPORT_MESSAGE_WARNING, TTR("The export has errors, so no image was built."));
 		p_build = false;
 	}
+	const bool server_exists = FileAccess::exists(dir.path_join(exe));
+	const DedicatedServerDocker::ElfInfo elf = server_exists ? DedicatedServerDocker::scan_elf_file(dir.path_join(exe)) : DedicatedServerDocker::ElfInfo();
 	settings.base_image = String(preset->get(DOCKER_BASE_OPTION)).strip_edges();
 	if (settings.base_image.is_empty()) {
-		settings.base_image = DedicatedServerDocker::get_default_base(settings.csharp);
+		// Automatic: the small default, or a newer distribution if the program (a template built on a rolling distribution) needs a newer glibc.
+		settings.base_image = DedicatedServerDocker::choose_base(elf, settings.csharp);
+		if (settings.base_image != DedicatedServerDocker::get_default_base(settings.csharp)) {
+			notify(EditorExportPlatform::EXPORT_MESSAGE_INFO, vformat(TTR("The server program needs glibc %d.%d, newer than the small default base image (%s). The image is based on %s instead (about 100 MB instead of 4 MB). To choose another base, set \"Server Docker Base\"."), elf.glibc_major, elf.glibc_minor, DedicatedServerDocker::get_default_base(settings.csharp), settings.base_image));
+		}
+	}
+	const String existing_dockerfile = dir.path_join("Dockerfile");
+	if (FileAccess::exists(existing_dockerfile)) {
+		// Files from an earlier export are never overwritten: tell if the one that stays uses another base than this export would.
+		const String old_base = DedicatedServerDocker::get_dockerfile_base(FileAccess::get_file_as_string(existing_dockerfile));
+		if (!old_base.is_empty() && old_base != settings.base_image) {
+			notify(EditorExportPlatform::EXPORT_MESSAGE_WARNING, vformat(TTR("The existing Dockerfile uses the base image %s, this export would use %s. Existing files are not overwritten: delete the Dockerfile to write a new one."), old_base, settings.base_image));
+		}
 	}
 
 	// Existing files are never overwritten: the developer may have changed them.
@@ -807,8 +821,7 @@ void DedicatedServerExportPlugin::_write_docker_files(const String &p_export_pat
 		write("server.cfg", "; Settings of the server. See the example files option. Remove the semicolon to use a line.\n[server]\n;port=7777\n;max_players=16\n");
 	}
 
-	const DedicatedServerDocker::ElfInfo elf = DedicatedServerDocker::scan_elf_file(dir.path_join(exe));
-	if (!FileAccess::exists(dir.path_join(exe))) {
+	if (!server_exists) {
 		if (p_build) {
 			notify(EditorExportPlatform::EXPORT_MESSAGE_WARNING, TTR("No server program was exported (pack only), so no image was built."));
 		}

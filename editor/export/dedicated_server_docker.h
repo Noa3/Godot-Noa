@@ -63,6 +63,8 @@ public:
 	static const char *DEFAULT_PORTS;
 	static const char *BASE_NATIVE;
 	static const char *BASE_CSHARP;
+	// Used instead of BASE_NATIVE when the program needs a newer glibc than BASE_NATIVE has (a template built on a rolling distribution).
+	static const char *BASE_NEWER_GLIBC;
 	// glibc of the default base images (Debian 13 / Ubuntu 24.04 are the oldest that may be used).
 	static const int BASE_NATIVE_GLIBC_MAJOR = 2;
 	static const int BASE_NATIVE_GLIBC_MINOR = 41;
@@ -81,6 +83,11 @@ public:
 	static String platform_for_arch(const String &p_arch);
 
 	static String get_default_base(bool p_csharp);
+	// The base image to use when the developer did not choose one: the small default, or BASE_NEWER_GLIBC if the
+	// program (C# excluded) needs a newer glibc than the small default has.
+	static String choose_base(const ElfInfo &p_elf, bool p_csharp);
+	// "FROM" image of the first stage of a Dockerfile text, empty if there is none.
+	static String get_dockerfile_base(const String &p_dockerfile);
 	// Empty if the program runs on the base image, else a sentence that tells why not and what to do.
 	static String check_glibc(const ElfInfo &p_elf, const Settings &p_settings);
 

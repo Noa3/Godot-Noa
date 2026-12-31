@@ -208,25 +208,21 @@ Ref<HairGroom> HairGroom::get_resampled(int p_points_per_strand) const {
 Ref<HairGroom> HairGroom::get_thinned(int p_max_strands) const {
 	ERR_FAIL_COND_V_MSG(p_max_strands < 1, Ref<HairGroom>(), "At least one strand must stay.");
 	ERR_FAIL_COND_V_MSG(!is_valid(), Ref<HairGroom>(), "The groom is not valid.");
-	const int strands = get_strand_count();
 	Ref<HairGroom> result;
 	result.instantiate();
-	if (p_max_strands >= strands) {
+	if (p_max_strands >= get_strand_count()) {
 		result->set_strand_offsets(strand_offsets);
 		result->set_points(points);
 		result->set_widths(widths);
 		return result;
 	}
-	// Every k-th strand at an even stride, so that the strands stay spread over the whole groom and the choice is the same every time.
+	const PackedInt32Array chosen = get_strand_selection(p_max_strands);
 	PackedInt32Array out_offsets;
 	PackedVector3Array out_points;
 	PackedFloat32Array out_widths;
 	out_offsets.push_back(0);
-	for (int k = 0; k < p_max_strands; k++) {
-		const int s = (int)((int64_t)k * strands / p_max_strands);
-		const int a = strand_offsets[s];
-		const int b = strand_offsets[s + 1];
-		for (int i = a; i < b; i++) {
+	for (const int s : chosen) {
+		for (int i = strand_offsets[s]; i < strand_offsets[s + 1]; i++) {
 			out_points.push_back(points[i]);
 			if (!widths.is_empty()) {
 				out_widths.push_back(widths[i]);
@@ -282,7 +278,7 @@ static _FORCE_INLINE_ uint64_t cell_key(const Vector3 &p_position, float p_inv_c
 // length in it) and from each point a short ray is followed away from the head center. The sum along the ray is the optical depth,
 // and 0.1^(depth / depth of the 95th percentile) is the light that is left: 1 at the surface, 0.1 at the deepest points. Real strand
 // shadows are far finer than any shadow map, so the shader uses this number (COLOR.a) for the darkening inside the hair.
-static void compute_occlusion(const Vector3 *p_points, const int *p_offsets, int p_strands, int p_point_count, const Vector3 &p_center, float p_cell, Vector<float> &r_alpha) {
+static void bake_occlusion(const Vector3 *p_points, const int *p_offsets, int p_strands, int p_point_count, const Vector3 &p_center, float p_cell, Vector<float> &r_alpha) {
 	const float inv_cell = 1.0f / p_cell;
 	HashMap<uint64_t, float> density;
 	for (int s = 0; s < p_strands; s++) {
@@ -325,33 +321,50 @@ static void compute_occlusion(const Vector3 *p_points, const int *p_offsets, int
 	}
 }
 
-Ref<ArrayMesh> HairGroom::build_ribbon_mesh_with(const MeshOptions &p_options) const {
+Ref<ArrayMesh> HairGroom::build_ribbon_mesh_with(const MeshOptions &p_options, const PackedInt32Array *p_strands, const PackedFloat32Array *p_occlusion) const {
 	ERR_FAIL_COND_V_MSG(!is_valid(), Ref<ArrayMesh>(), "The groom is not valid.");
 	const int strands = get_strand_count();
 	const int *offsets = strand_offsets.ptr();
 	const Vector3 *src = points.ptr();
+	ERR_FAIL_COND_V_MSG(p_occlusion && p_occlusion->size() != points.size(), Ref<ArrayMesh>(), "occlusion_values needs one value per point of the groom.");
+
+	// The strands that go into the mesh: the chosen ones, or all with two points or more.
+	LocalVector<int> list;
+	if (p_strands) {
+		for (const int s : *p_strands) {
+			ERR_FAIL_INDEX_V_MSG(s, strands, Ref<ArrayMesh>(), "A strand index is out of range.");
+			if (offsets[s + 1] - offsets[s] >= 2) {
+				list.push_back(s);
+			}
+		}
+	} else {
+		for (int s = 0; s < strands; s++) {
+			if (offsets[s + 1] - offsets[s] >= 2) {
+				list.push_back(s);
+			}
+		}
+	}
+	ERR_FAIL_COND_V_MSG(list.is_empty(), Ref<ArrayMesh>(), "There is no strand with two points to build.");
 
 	int64_t vertex_total = 0;
 	int64_t segment_total = 0;
-	Vector3 root_sum;
-	int used_strands = 0;
-	for (int s = 0; s < strands; s++) {
+	for (const int s : list) {
 		const int n = offsets[s + 1] - offsets[s];
-		if (n >= 2) {
-			vertex_total += 2 * (int64_t)n;
-			segment_total += n - 1;
-			root_sum += src[offsets[s]];
-			used_strands++;
-		}
+		vertex_total += 2 * (int64_t)n;
+		segment_total += n - 1;
 	}
-	ERR_FAIL_COND_V_MSG(used_strands == 0, Ref<ArrayMesh>(), "The groom has no strand with two points.");
 	ERR_FAIL_COND_V_MSG(vertex_total > 0x7FFFFFFF || segment_total * 6 > 0x7FFFFFFF, Ref<ArrayMesh>(), "The groom is too big for one mesh. Thin it out first (get_thinned).");
 
-	const Vector3 center = p_options.has_center ? p_options.center : root_sum / used_strands;
+	// The center is that of the whole groom, so that every level of detail faces the same way.
+	const Vector3 center = p_options.has_center ? p_options.center : get_root_center();
 
-	Vector<float> occlusion;
-	if (p_options.occlusion && p_options.occlusion_cell_size > CMP_EPSILON) {
-		compute_occlusion(src, offsets, strands, points.size(), center, p_options.occlusion_cell_size, occlusion);
+	Vector<float> occlusion_computed;
+	const float *occlusion = nullptr;
+	if (p_occlusion) {
+		occlusion = p_occlusion->ptr();
+	} else if (p_options.occlusion && p_options.occlusion_cell_size > CMP_EPSILON) {
+		bake_occlusion(src, offsets, strands, points.size(), center, p_options.occlusion_cell_size, occlusion_computed);
+		occlusion = occlusion_computed.ptr();
 	}
 
 	PackedVector3Array vertices;
@@ -380,23 +393,19 @@ Ref<ArrayMesh> HairGroom::build_ribbon_mesh_with(const MeshOptions &p_options) c
 	LocalVector<float> arc;
 	int vertex_at = 0;
 	int index_at = 0;
-	int used = 0;
 	AABB bounds;
 	bool bounds_started = false;
 
-	for (int s = 0; s < strands; s++) {
+	for (const int s : list) {
 		const int a = offsets[s];
 		const int n = offsets[s + 1] - a;
-		if (n < 2) {
-			continue;
-		}
 		arc.resize(n);
 		arc[0] = 0.0f;
 		for (int k = 1; k < n; k++) {
 			arc[k] = arc[k - 1] + src[a + k].distance_to(src[a + k - 1]);
 		}
 		const float total = arc[n - 1];
-		const float random = strand_random(used);
+		const float random = strand_random(s);
 		Vector3 previous_tangent(0, 1, 0);
 		Vector3 previous_normal;
 
@@ -431,7 +440,7 @@ Ref<ArrayMesh> HairGroom::build_ribbon_mesh_with(const MeshOptions &p_options) c
 				width = base * p_options.width_scale * Math::lerp(1.0f, p_options.tip_width_scale, v);
 			}
 			const Vector3 offset = side * (0.5f * width);
-			const float alpha = occlusion.is_empty() ? 1.0f : occlusion[a + k];
+			const float alpha = occlusion ? occlusion[a + k] : 1.0f;
 
 			for (int j = 0; j < 2; j++) {
 				const float sign = j == 0 ? 1.0f : -1.0f;
@@ -464,7 +473,6 @@ Ref<ArrayMesh> HairGroom::build_ribbon_mesh_with(const MeshOptions &p_options) c
 			}
 		}
 		vertex_at += 2 * n;
-		used++;
 	}
 
 	Array arrays;
@@ -484,6 +492,85 @@ Ref<ArrayMesh> HairGroom::build_ribbon_mesh_with(const MeshOptions &p_options) c
 	return mesh;
 }
 
+Vector3 HairGroom::get_root_center() const {
+	Vector3 sum;
+	int used = 0;
+	for (int s = 0; s + 1 < strand_offsets.size(); s++) {
+		if (strand_offsets[s + 1] - strand_offsets[s] >= 2) {
+			sum += points[strand_offsets[s]];
+			used++;
+		}
+	}
+	return used > 0 ? sum / used : Vector3();
+}
+
+PackedFloat32Array HairGroom::compute_occlusion(float p_cell_size, const Vector3 &p_center, bool p_use_center) const {
+	ERR_FAIL_COND_V_MSG(!is_valid(), PackedFloat32Array(), "The groom is not valid.");
+	ERR_FAIL_COND_V_MSG(points.is_empty() || p_cell_size <= CMP_EPSILON, PackedFloat32Array(), "The groom is empty or the cell size is not positive.");
+	Vector<float> alpha;
+	bake_occlusion(points.ptr(), strand_offsets.ptr(), get_strand_count(), points.size(), p_use_center ? p_center : get_root_center(), p_cell_size, alpha);
+	PackedFloat32Array result;
+	result.resize(alpha.size());
+	memcpy(result.ptrw(), alpha.ptr(), sizeof(float) * alpha.size());
+	return result;
+}
+
+// Strands in the order of a Morton code of their roots: neighbors on the head are neighbors in the list.
+static void spatial_order(const PackedVector3Array &p_points, const PackedInt32Array &p_offsets, int p_strands, LocalVector<int> &r_order) {
+	AABB box;
+	for (int s = 0; s < p_strands; s++) {
+		const Vector3 &p = p_points[p_offsets[s]];
+		if (s == 0) {
+			box.position = p;
+		} else {
+			box.expand_to(p);
+		}
+	}
+	const Vector3 size = box.size.max(Vector3(CMP_EPSILON, CMP_EPSILON, CMP_EPSILON));
+	LocalVector<Pair<uint64_t, int>> keys;
+	keys.resize(p_strands);
+	for (int s = 0; s < p_strands; s++) {
+		const Vector3 q = (p_points[p_offsets[s]] - box.position) / size;
+		const uint32_t x = CLAMP((uint32_t)(q.x * 1023.0f), 0u, 1023u);
+		const uint32_t y = CLAMP((uint32_t)(q.y * 1023.0f), 0u, 1023u);
+		const uint32_t z = CLAMP((uint32_t)(q.z * 1023.0f), 0u, 1023u);
+		uint64_t key = 0;
+		for (int bit = 0; bit < 10; bit++) {
+			key |= (uint64_t)((x >> bit) & 1) << (3 * bit);
+			key |= (uint64_t)((y >> bit) & 1) << (3 * bit + 1);
+			key |= (uint64_t)((z >> bit) & 1) << (3 * bit + 2);
+		}
+		keys[s] = Pair<uint64_t, int>(key, s);
+	}
+	keys.sort_custom<PairSort<uint64_t, int>>();
+	r_order.resize(p_strands);
+	for (int s = 0; s < p_strands; s++) {
+		r_order[s] = keys[s].second;
+	}
+}
+
+PackedInt32Array HairGroom::get_strand_selection(int p_count) const {
+	ERR_FAIL_COND_V_MSG(p_count < 1, PackedInt32Array(), "At least one strand must be chosen.");
+	ERR_FAIL_COND_V_MSG(!is_valid(), PackedInt32Array(), "The groom is not valid.");
+	const int strands = get_strand_count();
+	PackedInt32Array result;
+	if (p_count >= strands) {
+		result.resize(strands);
+		for (int s = 0; s < strands; s++) {
+			result.write[s] = s;
+		}
+		return result;
+	}
+	// Every k-th strand in the spatial order: the choice covers the whole groom evenly and is the same every time.
+	LocalVector<int> order;
+	spatial_order(points, strand_offsets, strands, order);
+	result.resize(p_count);
+	for (int k = 0; k < p_count; k++) {
+		result.write[k] = order[(int)((int64_t)k * strands / p_count)];
+	}
+	return result;
+}
+
 Ref<ArrayMesh> HairGroom::build_ribbon_mesh(const Dictionary &p_options) const {
 	MeshOptions options;
 	options.width = p_options.get("width", options.width);
@@ -494,6 +581,18 @@ Ref<ArrayMesh> HairGroom::build_ribbon_mesh(const Dictionary &p_options) const {
 	if (p_options.has("center")) {
 		options.has_center = true;
 		options.center = p_options["center"];
+	}
+	if (p_options.has("strands")) {
+		const PackedInt32Array chosen = p_options["strands"];
+		if (p_options.has("occlusion_values")) {
+			const PackedFloat32Array values = p_options["occlusion_values"];
+			return build_ribbon_mesh_with(options, &chosen, &values);
+		}
+		return build_ribbon_mesh_with(options, &chosen);
+	}
+	if (p_options.has("occlusion_values")) {
+		const PackedFloat32Array values = p_options["occlusion_values"];
+		return build_ribbon_mesh_with(options, nullptr, &values);
 	}
 	return build_ribbon_mesh_with(options);
 }
@@ -568,6 +667,9 @@ void HairGroom::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("get_resampled", "points_per_strand"), &HairGroom::get_resampled);
 	ClassDB::bind_method(D_METHOD("get_thinned", "max_strands"), &HairGroom::get_thinned);
+	ClassDB::bind_method(D_METHOD("get_strand_selection", "count"), &HairGroom::get_strand_selection);
+	ClassDB::bind_method(D_METHOD("compute_occlusion", "cell_size", "center"), &HairGroom::_compute_occlusion_bound, DEFVAL(0.003), DEFVAL(Variant()));
+	ClassDB::bind_method(D_METHOD("get_root_center"), &HairGroom::get_root_center);
 	ClassDB::bind_method(D_METHOD("get_transformed", "transform"), &HairGroom::get_transformed);
 	ClassDB::bind_method(D_METHOD("build_ribbon_mesh", "options"), &HairGroom::build_ribbon_mesh, DEFVAL(Dictionary()));
 

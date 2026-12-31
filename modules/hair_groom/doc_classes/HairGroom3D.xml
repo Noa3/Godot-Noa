@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="HairGroom3D" inherits="Node3D" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Draws a [HairGroom] with [StrandHairMaterial] and switches between levels of detail by distance.
+	</brief_description>
+	<description>
+		[HairGroom3D] turns a [HairGroom] into meshes and shows them. Near the camera the full groom is drawn; farther away the node switches (by visibility ranges) to levels with fewer strands. The strands of a level are spread evenly over the head and are wider by the ratio of the strands left out (at most 4 times), so the hair keeps about the same coverage, and they keep the occlusion that was baked for the whole groom and their strand numbers, so the look does not jump. Level [code]i[/code] has [code]strands * lod_strand_ratio^i[/code] strands and is shown from [code]lod_distance * 2^(i-1)[/code] to [code]lod_distance * 2^i[/code] meters (the first from 0, the last without an end).
+		The meshes are built once, when the node is ready and after a setting changed (at the end of the frame). For a groom of 100000 strands that takes a few seconds; call [method rebuild] at a loading screen, or thin the groom first. Without a [member material] a [StrandHairMaterial] is made with the width of the strands. Put the node where the head is, for a character under a [BoneAttachment3D] of the head bone. These are levels of strands, not hair cards with a texture, and there is no simulation.
+		[codeblock]
+		var hair := HairGroom3D.new()
+		hair.groom = load("res://hair/head.abc")
+		hair.lod_distance = 2.0
+		$Head.add_child(hair)
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_built_level_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of levels that are built.
+			</description>
+		</method>
+		<method name="get_level_instance" qualifiers="const">
+			<return type="MeshInstance3D" />
+			<param index="0" name="level" type="int" />
+			<description>
+				Returns the [MeshInstance3D] of a level (0 is the full groom). It is an internal child of the node; do not free it.
+			</description>
+		</method>
+		<method name="get_level_strand_counts" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<description>
+				Returns the number of strands of each built level.
+			</description>
+		</method>
+		<method name="rebuild">
+			<return type="void" />
+			<description>
+				Builds the meshes now instead of at the end of the frame.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="groom" type="HairGroom" setter="set_groom" getter="get_groom">
+			The groom to draw.
+		</member>
+		<member name="lod_distance" type="float" setter="set_lod_distance" getter="get_lod_distance" default="3.0">
+			Distance in meters at which the first level of detail takes over; each next level doubles it.
+		</member>
+		<member name="lod_fade_margin" type="float" setter="set_lod_fade_margin" getter="get_lod_fade_margin" default="0.0">
+			If above 0, the levels fade into each other over this many meters (visibility range fading) instead of switching at once. Costs a little more, since the two levels are drawn together while they fade.
+		</member>
+		<member name="lod_levels" type="int" setter="set_lod_levels" getter="get_lod_levels" default="3">
+			The number of levels, with the full groom as the first.
+		</member>
+		<member name="lod_strand_ratio" type="float" setter="set_lod_strand_ratio" getter="get_lod_strand_ratio" default="0.3">
+			The part of the strands that a level keeps of the one before it.
+		</member>
+		<member name="material" type="Material" setter="set_material" getter="get_material">
+			The material of all levels. If empty, a [StrandHairMaterial] is made with [member strand_width] and the occlusion setting. A material you set yourself needs its own [code skip-lint]strand_width[/code] shader parameter.
+		</member>
+		<member name="occlusion" type="bool" setter="set_occlusion" getter="has_occlusion" default="true">
+			Bake how deep each point lies in the hair, once for the whole groom, into the vertex alpha. A made material uses it with [code]occlusion_strength[/code] 1. See [method HairGroom.build_ribbon_mesh].
+		</member>
+		<member name="occlusion_cell_size" type="float" setter="set_occlusion_cell_size" getter="get_occlusion_cell_size" default="0.003">
+			The grid cell of the occlusion bake in meters.
+		</member>
+		<member name="shadow_casting" type="int" setter="set_shadow_casting" getter="get_shadow_casting" enum="HairGroom3D.ShadowCasting" default="0">
+			Whether the hair casts shadows. Off by default: ribbons of hair make coarse shadows; the darkening inside the hair comes from the occlusion bake.
+		</member>
+		<member name="strand_width" type="float" setter="set_strand_width" getter="get_strand_width" default="0.0">
+			The width of the ribbons in meters at the root. 0 takes the widths of the groom (or 0.00028 when it has none).
+		</member>
+		<member name="tip_width_scale" type="float" setter="set_tip_width_scale" getter="get_tip_width_scale" default="0.1">
+			The width at the tip relative to the root. Used with a [member strand_width] above 0 only; widths from a file have their own taper.
+		</member>
+	</members>
+	<constants>
+		<constant name="SHADOWS_OFF" value="0" enum="ShadowCasting">
+			No shadows from the hair.
+		</constant>
+		<constant name="SHADOWS_ON" value="1" enum="ShadowCasting">
+			The hair casts shadows.
+		</constant>
+	</constants>
+</class>

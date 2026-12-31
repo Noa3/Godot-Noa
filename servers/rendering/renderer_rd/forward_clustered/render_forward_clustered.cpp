@@ -846,6 +846,7 @@ uint32_t RenderForwardClustered::_setup_environment(const RenderDataRD *p_render
 
 	scene_state.ubo.gi_upscale_for_msaa = false;
 	scene_state.ubo.volumetric_fog_enabled = false;
+	scene_state.ubo.shadow_flags = bool(GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/directional_shadow/receiver_plane_bias")) ? SHADOW_FLAGS_RECEIVER_PLANE_BIAS : 0;
 
 	if (rd.is_valid()) {
 		if (rd->get_msaa_3d() != RSE::VIEWPORT_MSAA_DISABLED) {

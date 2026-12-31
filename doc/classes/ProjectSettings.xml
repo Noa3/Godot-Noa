@@ -3400,6 +3400,11 @@
 			Off by default, so that existing projects look the same as before. New projects turn it on.
 			[b]Note:[/b] Only affects the Forward+ renderer. Changing this setting requires a restart.
 		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/receiver_plane_bias" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the soft-shadow filter of [DirectionalLight3D] shadows compares every filter tap with the depth the receiving surface has at that tap, instead of the depth at the pixel's own position. A tilted surface then no longer shadows itself at the taps that lie below its plane, so much smaller shadow biases are enough: less acne on slopes and less gap between an object and its shadow.
+			The slope comes from the surface normal and the shadow cascade's matrix, so the cost is one extra multiply-add per filter tap and a few multiplications per pixel. Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Only affects the Forward+ renderer.
+		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/size" type="int" setter="" getter="" default="4096">
 			The directional shadow's size in pixels. Higher values will result in sharper shadows, at the cost of performance. The value is rounded up to the nearest power of 2.
 		</member>

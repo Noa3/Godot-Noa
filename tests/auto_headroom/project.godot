@@ -1,0 +1,14 @@
+config_version=5
+
+[application]
+config/name="headroom"
+run/main_scene="res://main.tscn"
+
+[rendering]
+quality/auto_level=true
+quality/auto_headroom=true
+renderer/rendering_method="forward_plus"
+
+[display]
+window/size/viewport_width=320
+window/size/viewport_height=240

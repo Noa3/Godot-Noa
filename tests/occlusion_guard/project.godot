@@ -1,0 +1,11 @@
+; Godot-Noa test project for the occlusion culling guard, see docs/godot-noa/OCCLUSION_GUARD.md
+config_version=5
+
+[application]
+
+config/name="occlusion_guard"
+run/main_scene="res://main.tscn"
+
+[rendering]
+
+occlusion_culling/use_occlusion_culling=true

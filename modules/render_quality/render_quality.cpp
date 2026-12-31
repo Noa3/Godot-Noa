@@ -84,11 +84,11 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 	Preset p;
 	switch (p_level) {
 		case LEVEL_LOW: {
-			// Weak GPUs and integrated graphics: render at 77 % and upscale, cheap shadows, no screen-space effects.
+			// Weak GPUs and integrated graphics: render at 67 % and upscale, cheap shadows, no screen-space effects.
 			p.msaa_3d = Viewport::MSAA_DISABLED;
 			p.screen_space_aa = Viewport::SCREEN_SPACE_AA_FXAA;
 			p.scaling_3d_mode = Viewport::SCALING_3D_MODE_FSR;
-			p.scaling_3d_scale = 0.77;
+			p.scaling_3d_scale = 0.67;
 			p.mesh_lod_threshold = 4.0;
 			p.anisotropic_filtering = Viewport::ANISOTROPY_2X;
 			p.positional_shadow_atlas_size = 2048;
@@ -106,6 +106,7 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.allow_ssao = false;
 			p.allow_ssil = false;
 			p.allow_ssr = false;
+			p.allow_contact_shadows = false;
 			p.allow_sdfgi = false;
 			p.allow_glow = false;
 			p.allow_volumetric_fog = false;
@@ -132,6 +133,7 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.allow_ssil = false;
 			p.allow_ssr = false;
 			p.allow_volumetric_fog = false;
+			p.allow_contact_shadows = false;
 		} break;
 		case LEVEL_HIGH: {
 			p.msaa_3d = Viewport::MSAA_2X;
@@ -166,10 +168,12 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.positional_shadow_filter = RSE::SHADOW_QUALITY_SOFT_HIGH;
 			p.ssao_quality = RSE::ENV_SSAO_QUALITY_HIGH;
 			p.ssao_half_size = false;
-			p.ssil_quality = RSE::ENV_SSIL_QUALITY_MEDIUM;
+			p.use_taa = true;
+			p.ssil_quality = RSE::ENV_SSIL_QUALITY_HIGH;
+			p.ssil_half_size = false;
 			p.ssr_half_size = false;
 			p.sss_quality = RSE::SUB_SURFACE_SCATTERING_QUALITY_HIGH;
-			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_32;
+			p.sdfgi_ray_count = RSE::ENV_SDFGI_RAY_COUNT_64; // Without the GI ladder; with it, the rung decides.
 			p.sdfgi_frames_to_converge = RSE::ENV_SDFGI_CONVERGE_IN_10_FRAMES;
 			p.gi_tier_cap = 4;
 			p.volumetric_fog_size = 96;
@@ -244,7 +248,8 @@ void RenderQuality::_apply_viewport_and_server_settings(const Preset &p_preset) 
 
 	root->set_msaa_3d(Viewport::MSAA(p_preset.msaa_3d));
 	root->set_screen_space_aa(Viewport::ScreenSpaceAA(p_preset.screen_space_aa));
-	root->set_use_taa(p_preset.use_taa);
+	// TAA exists in the Forward+ renderer only.
+	root->set_use_taa(p_preset.use_taa && method == "forward_plus");
 	root->set_mesh_lod_threshold(p_preset.mesh_lod_threshold);
 	root->set_anisotropic_filtering_level(Viewport::AnisotropicFiltering(p_preset.anisotropic_filtering));
 	root->set_positional_shadow_atlas_size(p_preset.positional_shadow_atlas_size);
@@ -258,6 +263,7 @@ void RenderQuality::_apply_viewport_and_server_settings(const Preset &p_preset) 
 	rs->directional_shadow_atlas_set_size(p_preset.directional_shadow_size, p_preset.directional_shadow_16_bits);
 	shadow_distance_cap = p_preset.directional_shadow_max_distance;
 	rs->directional_shadow_set_max_distance_cap(shadow_distance_cap);
+	rs->contact_shadows_set_allowed(p_preset.allow_contact_shadows);
 	rs->positional_soft_shadow_filter_set_quality(RSE::ShadowQuality(p_preset.positional_shadow_filter));
 	rs->directional_soft_shadow_filter_set_quality(RSE::ShadowQuality(p_preset.directional_shadow_filter));
 

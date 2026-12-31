@@ -52,7 +52,10 @@ struct GCHandleIntPtr {
 	_FORCE_INLINE_ bool operator==(const GCHandleIntPtr &p_other) { return value == p_other.value; }
 	_FORCE_INLINE_ bool operator!=(const GCHandleIntPtr &p_other) { return value != p_other.value; }
 
+	// C++20: a deleted default constructor makes the type a non-aggregate, so `{ nullptr }` needs a real constructor.
 	GCHandleIntPtr() = delete;
+	constexpr GCHandleIntPtr(void *p_value) :
+			value(p_value) {}
 };
 }
 

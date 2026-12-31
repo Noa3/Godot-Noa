@@ -1,5 +1,6 @@
 def can_build(env, platform):
-    return True
+    # The warm-up draws 3D objects, lights and cameras (Node3D, Camera3D, ...) and does not compile without them.
+    return not env["disable_3d"]
 
 
 def can_disable_if_unused():

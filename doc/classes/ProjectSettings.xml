@@ -3371,6 +3371,7 @@
 			[b]Note:[/b] Only objects visible on screen can cast screen-space contact shadows. Objects outside the viewport, occluded by other geometry, or using the [member GeometryInstance3D.cast_shadow] property set to [constant GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY] will not contribute.
 			[b]Note:[/b] Screen-space contact shadows are only supported in the Forward+ renderer, not Mobile or Compatibility.
 			[b]Note:[/b] Screen-space contact shadows only affect [DirectionalLight3D] nodes that have shadows enabled. The [DirectionalLight3D] node must also have [member Light3D.shadow_contact_shadows_allow] set to [code]true[/code].
+			[b]Note:[/b] The [RenderQuality] levels Low and Medium do not run contact shadows even when this is on, see [method RenderingServer.contact_shadows_set_allowed].
 		</member>
 		<member name="rendering/lights_and_shadows/contact_shadow/shadow_length" type="int" setter="" getter="" default="1">
 			Controls the maximum distance contact shadows can be cast from their caster. Higher settings sample further along the shadow ray, at a moderate performance cost. Note that the effective maximum distance depends on the distance between the camera and object, as well as the 3D rendering resolution (determined by the viewport resolution multiplied by [member rendering/scaling_3d/scale]).
@@ -3389,6 +3390,11 @@
 			If [code]true[/code], soft directional light shadows blend into the next shadow split only over the last 10% of a split, as the hard shadows and the Mobile and Compatibility renderers do. If [code]false[/code], the soft shadows of the Forward+ renderer blend over the whole split when [member DirectionalLight3D.directional_shadow_blend_splits] is enabled, so a split only has its sharp shadows at its very start. The narrow blend is also cheaper, because the next split is only sampled where it is blended in.
 			Off by default, so that existing projects look the same as before. New projects turn it on.
 			[b]Note:[/b] Only affects the Forward+ renderer. Changing this setting requires a restart.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/receiver_plane_bias" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the soft-shadow filter of [DirectionalLight3D] shadows compares every filter tap with the depth the receiving surface has at that tap, instead of the depth at the pixel's own position. A tilted surface then no longer shadows itself at the taps that lie below its plane, so much smaller shadow biases are enough: less acne on slopes and less gap between an object and its shadow.
+			The slope comes from the surface normal and the shadow cascade's matrix, so the cost is one extra multiply-add per filter tap and a few multiplications per pixel. Off by default, so that existing projects look the same as before. New projects turn it on.
+			[b]Note:[/b] Only affects the Forward+ renderer.
 		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/size" type="int" setter="" getter="" default="4096">
 			The directional shadow's size in pixels. Higher values will result in sharper shadows, at the cost of performance. The value is rounded up to the nearest power of 2.
@@ -3441,6 +3447,24 @@
 		</member>
 		<member name="rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality] on mobile devices, due to performance concerns or driver support.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/enabled" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], a [OmniLight3D] or [SpotLight3D] shadow that has to be redrawn every frame (because something moves inside the light's range) keeps the depth of the shadow casters that did not change for a while and only draws the moving ones on top. The result is the same as drawing everything. Costs video memory, see [member rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb]. Only used by the Forward+ and Mobile renderers. Changing this needs a restart.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/lod_max_age" type="int" setter="" getter="" default="0">
+			The kept shadow depth is made again whenever one of the static casters changes its level of detail, which keeps the image exactly the same as without the cache. A camera that moves through a scene with many meshes with levels of detail makes that happen often, and then the cache saves little. If this is above [code]0[/code], a copy may keep the levels of detail it was made with for this many frames, even if the camera moved on. Shadows then show slightly older levels of detail of the static casters, the same as a shadow that is not redrawn does without the cache. [code]0[/code] keeps the result exact.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb" type="int" setter="" getter="" default="64">
+			The most video memory in megabytes the kept shadow depth of all lights may use together. When it is used up, lights without a kept copy draw as usual.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb.mobile" type="int" setter="" getter="" default="16">
+			Lower-end override for [member rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb] on mobile devices.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters" type="int" setter="" getter="" default="8">
+			The static shadow cache is only used for a light shadow when at least this many shadow casters did not change and they are at least as many as the moving ones.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/min_static_frames" type="int" setter="" getter="" default="30">
+			How many frames a shadow caster must stay unchanged (position, mesh, material, visibility) before it counts as static for the static shadow cache.
 		</member>
 		<member name="rendering/lights_and_shadows/sdf_far_shadows/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], directional lights with shadows keep casting soft shadows beyond [member DirectionalLight3D.directional_shadow_max_distance]. The shadows are traced through the signed distance field that SDFGI builds, so they come from the large, static geometry that SDFGI sees (terrain, buildings, rocks) and are much softer and coarser than shadow maps. They fade in where the shadow maps fade out.
@@ -3524,6 +3548,20 @@
 		<member name="rendering/occlusion_culling/bvh_build_quality" type="int" setter="" getter="" default="1">
 			The [url=https://en.wikipedia.org/wiki/Bounding_volume_hierarchy]Bounding Volume Hierarchy[/url] quality to use when updating the acceleration structures on occluder changes. See also [member rendering/occlusion_culling/occlusion_rays_per_thread].
 			[b]Note:[/b] This property is only read when the project starts. To adjust the BVH build quality at runtime, use [method RenderingServer.viewport_set_occlusion_culling_build_quality].
+		</member>
+		<member name="rendering/occlusion_culling/guard/enabled" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], the engine watches what occlusion culling costs and what it saves in every viewport that uses it. When it costs more than it saves (for example in an open scene where little is hidden), or when it takes more than [member rendering/occlusion_culling/guard/max_cost_ms] per frame, occlusion culling is switched off for a while. After [member rendering/occlusion_culling/guard/retry_seconds] it is tried again, with longer and longer pauses while it stays unhelpful.
+			Pausing only means that fewer objects are skipped. It never hides an object that would be visible without the guard. A scene without [OccluderInstance3D] nodes costs nothing for occlusion culling, with or without the guard.
+			Use [method RenderingServer.viewport_get_occlusion_culling_info] to see what the guard measured.
+		</member>
+		<member name="rendering/occlusion_culling/guard/max_cost_ms" type="float" setter="" getter="" default="3.0">
+			If occlusion culling takes more than this many milliseconds per frame on the CPU, the guard pauses it, however many objects it hides.
+		</member>
+		<member name="rendering/occlusion_culling/guard/retry_seconds" type="float" setter="" getter="" default="5.0">
+			How long the guard waits before it tries occlusion culling again after pausing it. The wait doubles each time the trial run is not worth it again, up to 12 times this value.
+		</member>
+		<member name="rendering/occlusion_culling/guard/saved_cost_per_object_us" type="float" setter="" getter="" default="8.0">
+			The time in microseconds that the guard counts as saved for each object that occlusion culling hides. This is a rough value for draw call and GPU work. If your scene has expensive objects (heavy shaders, many triangles), a higher value keeps occlusion culling running longer. Occlusion culling is paused when the estimated saving is smaller than its cost.
 		</member>
 		<member name="rendering/occlusion_culling/jitter_projection" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the projection used for rendering the occlusion buffer will be jittered. This can help prevent objects being incorrectly culled when visible through small gaps.
@@ -3821,6 +3859,10 @@
 			If [code]true[/code], the Burley diffuse model ([constant BaseMaterial3D.DIFFUSE_BURLEY], the default of [StandardMaterial3D]) is scaled so that it no longer gives back more light than it receives. Without it a white, rough surface reflects up to 1.04 times the light head-on and up to 1.38 times at a grazing view (and 1.5 at the very edge), so that it glows at its silhouette. The factor depends on the roughness and the view angle only; where the Burley term is below 1 (smooth surfaces and grazing views of medium roughness) it stays as it was. Applies to direct light in Forward+, Mobile and Compatibility. Other diffuse modes and the indirect (ambient) light are not affected.
 			Off by default, so that existing projects look the same as before. New projects turn it on.
 			[b]Note:[/b] Changing this setting requires a restart.
+		</member>
+		<member name="rendering/shading/forward_mobile/use_fp16" type="bool" setter="" getter="" default="true">
+			[b]Godot-Noa only.[/b] If [code]true[/code], the Mobile renderer uses 16-bit floating point math in its lighting shaders on devices that support it (the behavior of upstream Godot). Set it to [code]false[/code] to run the 32-bit shaders on such a device, for example to measure the difference or to work around a driver that renders wrong with 16-bit math. On the AMD iGPU of the author's PC the difference was within the noise (about 1 %); phones were not measured. Changing it needs a restart. It has no effect on devices without 16-bit support or on the other renderers.
+			[b]Note:[/b] This setting is only effective when using the Mobile rendering method, not Forward+ and Compatibility.
 		</member>
 		<member name="rendering/shading/overrides/force_lambert_over_burley" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], uses faster but lower-quality Lambert material lighting model instead of Burley.

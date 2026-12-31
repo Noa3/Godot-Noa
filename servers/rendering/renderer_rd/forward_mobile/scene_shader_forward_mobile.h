@@ -314,6 +314,8 @@ public:
 
 		virtual void set_code(const String &p_Code);
 		virtual bool is_animated() const;
+		virtual bool has_custom_vertex() const override { return uses_vertex; }
+		virtual bool shadow_reads_textures() const override { return !uses_shared_shadow_material(); }
 		virtual bool casts_shadows() const;
 		virtual RenderingServerTypes::ShaderNativeSourceCode get_native_source_code() const;
 		virtual Pair<ShaderRD *, RID> get_native_shader_and_version() const;

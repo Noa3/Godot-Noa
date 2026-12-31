@@ -52,6 +52,7 @@
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
+#include "core/os/cpu_features.h"
 #include "core/os/crash_report.h"
 #include "core/os/os.h"
 #include "core/os/process_id.h"
@@ -124,6 +125,7 @@
 #ifdef TOOLS_ENABLED
 #include "editor/debugger/debug_adapter/debug_adapter_server.h"
 #include "editor/debugger/editor_debugger_node.h"
+#include "editor/doc/api_describe.h"
 #include "editor/doc/doc_data_class_path.gen.h"
 #include "editor/doc/doc_tools.h"
 #include "editor/doc/editor_help.h"
@@ -159,6 +161,7 @@
 #endif
 
 #ifdef MODULE_GDSCRIPT_ENABLED
+#include "main/check_project_script.h"
 #include "modules/gdscript/gdscript.h"
 #ifdef TOOLS_ENABLED
 #include "modules/gdscript/editor/gdscript_typing_report.h"
@@ -662,6 +665,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--debug-canvas-item-redraw", "Display a rectangle each time a canvas item requests a redraw (useful to troubleshoot low processor mode).\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
 	print_help_option("--debug-mute-audio", "Mute all audio output when running the scene.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
 #endif
+	print_help_option("--cpu-level <level>", "Limit the CPU instruction sets used by hand-tuned code paths [\"auto\", \"avx512\", \"avx2\", \"baseline\"]. The default is the best level the CPU supports. Also set by the environment variable GODOT_CPU_LEVEL. The results do not change with the level.\n");
 	print_help_option("--max-fps <fps>", "Set a maximum number of frames per second rendered (can be used to limit power usage). A value of 0 results in unlimited framerate.\n");
 	print_help_option("--frame-delay <ms>", "Simulate high CPU load (delay each frame by <ms> milliseconds). Do not use as a FPS limiter; use --max-fps instead.\n");
 	print_help_option("--time-scale <scale>", "Force time scale (higher values are faster, 1.0 is normal speed).\n");
@@ -684,6 +688,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("-s, --script <script>", "Run a script.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE);
 	print_help_option("--main-loop <main_loop_name>", "Run a MainLoop specified by its global class name.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE);
 	print_help_option("--check-only", "Only parse for errors and quit (use with --script).\n", CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE);
+	print_help_option("--check-project", "Check the whole project (all scripts, shaders, scenes, resources, project settings and the C# build) and print every error with file and line. Add --check-json for one JSON line, --check-no-shaders, --check-no-csharp. Exit code 1 if there is an error. Shaders need a renderer: not with --headless.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE);
 #endif // defined(OVERRIDE_PATH_ENABLED)
 #ifdef TOOLS_ENABLED
 	print_help_option("--import", "Starts the editor, waits for any resources to be imported, and then quits.\n", CLI_OPTION_AVAILABILITY_EDITOR);
@@ -706,6 +711,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("  [max_file_kb] [max_line_size]", "Shows what elements will be renamed when converting project from Godot 3.x to Godot 4.x.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #endif // DISABLE_DEPRECATED
 	print_help_option("--doctool [path]", "Dump the engine API reference to the given <path> (defaults to current directory) in XML format, merging if existing files are found.\n", CLI_OPTION_AVAILABILITY_EDITOR);
+	print_help_option("--describe <name>", "Print the API reference of a class (Node3D), a member (Node3D.look_at, Node.ProcessMode) or any member name (look_at, lerp) and quit. Add --describe-json for one JSON line. Exit code 1 if the name does not exist (similar names are printed). Needs no project.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--no-docbase", "Disallow dumping the base types (used with --doctool).\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--gdextension-docs", "Rather than dumping the engine API, generate API reference from all the GDExtensions loaded in the current project (used with --doctool).\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #ifdef MODULE_GDSCRIPT_ENABLED
@@ -901,6 +907,9 @@ void Main::test_cleanup() {
 	for (int i = 0; i < TextServerManager::get_singleton()->get_interface_count(); i++) {
 		TextServerManager::get_singleton()->get_interface(i)->cleanup();
 	}
+
+	// Like `Main::cleanup()`: release scripts that tests loaded through the script cache, before the languages are freed.
+	ScriptServer::finish_languages();
 
 	ResourceLoader::remove_custom_loaders();
 	ResourceSaver::remove_custom_savers();
@@ -1814,6 +1823,20 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				}
 			}
 #endif // DISABLE_DEPRECATED
+		} else if (arg == "--describe") {
+			// Handled in start(): a command line tool without window or sound, no project needed, and no banner in the
+			// output (a script reads it).
+			cmdline_tool = true;
+			Engine::get_singleton()->_print_header = false;
+			audio_driver = NULL_AUDIO_DRIVER;
+			display_driver = NULL_DISPLAY_DRIVER;
+			main_args.push_back(arg);
+			if (N) {
+				main_args.push_back(N->get());
+				N = N->next();
+			}
+		} else if (arg == "--describe-json") {
+			main_args.push_back(arg);
 		} else if (arg == "--doctool") {
 			// Actually handling is done in start().
 			cmdline_tool = true;
@@ -1926,6 +1949,21 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				goto error;
 			}
 #endif // DEBUG_ENABLED
+		} else if (arg == "--cpu-level") { // limit the CPU instruction sets of hand-tuned code paths
+
+			if (N) {
+				CPUFeatures::Level cpu_level;
+				if (!CPUFeatures::parse_level(N->get(), cpu_level)) {
+					OS::get_singleton()->print("Invalid CPU level argument, must be \"auto\", \"avx512\", \"avx2\" or \"baseline\", aborting.\n");
+					goto error;
+				}
+				CPUFeatures::set_max_level(cpu_level);
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Missing CPU level argument, aborting.\n");
+				goto error;
+			}
+
 		} else if (arg == "--max-fps") { // set maximum rendered FPS
 
 			if (N) {
@@ -3372,6 +3410,8 @@ Error Main::setup2(bool p_show_boot_logo) {
 	// Don't use rich formatting to prevent ANSI escape codes from being written to log files.
 	print_header(false);
 
+	print_verbose(vformat("CPU features: %s. Hand-tuned code paths run at level \"%s\".", CPUFeatures::get_description(), CPUFeatures::get_level_name(CPUFeatures::get_level())));
+
 #ifdef TOOLS_ENABLED
 	int accessibility_mode_editor = 0;
 	int tablet_driver_editor = -1;
@@ -4383,9 +4423,13 @@ int Main::start() {
 	String script;
 	String main_loop_type;
 	bool check_only = false;
+	bool check_project = false; // --check-project: check every script, shader, scene and the C# build of the project
 
 #ifdef TOOLS_ENABLED
 	String doc_tool_path;
+	String describe_query;
+	bool describe_json = false;
+	bool describe_requested = false;
 	bool doc_tool_implicit_cwd = false;
 	BitField<DocTools::GenerateFlags> gen_flags = {};
 	String _export_preset;
@@ -4415,7 +4459,16 @@ int Main::start() {
 		// Designed to override and pass arguments to the unit test handler.
 		if (E->get() == "--check-only") {
 			check_only = true;
+		} else if (E->get() == "--check-project") {
+			check_project = true;
 #ifdef TOOLS_ENABLED
+		} else if (E->get() == "--describe-json") {
+			describe_json = true;
+		} else if (E->get() == "--describe") {
+			describe_requested = true;
+			if (E->next()) {
+				describe_query = E->next()->get();
+			}
 		} else if (E->get() == "--no-docbase") {
 			gen_flags.set_flag(DocTools::GENERATE_FLAG_SKIP_BASIC_TYPES);
 		} else if (E->get() == "--gdextension-docs") {
@@ -4558,6 +4611,12 @@ int Main::start() {
 	if (Engine::get_singleton()->is_editor_hint()) {
 		minimum_time_msec = 0;
 	}
+
+#ifdef TOOLS_ENABLED
+	if (describe_requested) {
+		return ApiDescribe::run(describe_query, describe_json);
+	}
+#endif
 
 #ifdef TOOLS_ENABLED
 #ifdef MODULE_GDSCRIPT_ENABLED
@@ -4726,6 +4785,23 @@ int Main::start() {
 	main_loop_type = String();
 #endif // defined(OVERRIDE_PATH_ENABLED)
 
+#ifdef MODULE_GDSCRIPT_ENABLED
+	if (check_project && script.is_empty() && !editor) {
+		// The check is a GDScript (tools/godot-noa/check_project.gd) compiled into the binary. It is written to the cache
+		// folder and run like --script, so it behaves exactly like a script file (a script without a file does not get
+		// the engine's log callbacks).
+		String cache_dir = OS::get_singleton()->get_cache_path().path_join("godotn");
+		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+		da->make_dir_recursive(cache_dir);
+		String check_path = cache_dir.path_join("check_project.gd");
+		{
+			Ref<FileAccess> f = FileAccess::open(check_path, FileAccess::WRITE);
+			ERR_FAIL_COND_V_MSG(f.is_null(), EXIT_FAILURE, "--check-project: could not write the check script to " + check_path);
+			f->store_string(String::utf8(CHECK_PROJECT_SCRIPT));
+		}
+		script = check_path;
+	}
+#endif
 	if (script.is_empty() && game_path.is_empty()) {
 		const String main_scene = GLOBAL_GET("application/run/main_scene");
 		if (main_scene.begins_with("uid://")) {

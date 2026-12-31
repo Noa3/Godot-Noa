@@ -275,7 +275,13 @@ namespace UnityEngine.UI
         public Texture texture
         {
             get => (C as Godot.TextureRect)?.Texture != null ? new Texture2D { native = ((Godot.TextureRect)C).Texture } : null;
-            set { if (C is Godot.TextureRect tr) tr.Texture = value?.native; }
+            set
+            {
+                if (C is Godot.TextureRect tr)
+                {
+                    if (value is RenderTexture rt) rt.Show(tr); else tr.Texture = value?.native;
+                }
+            }
         }
     }
 

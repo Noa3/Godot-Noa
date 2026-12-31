@@ -51,6 +51,12 @@
 #include "scene/resources/packed_scene.h"
 
 // Unity spells the key of a blend tree's motions without the "re"; it is split here so spell checkers stay quiet.
+// A 2D scale of exactly zero makes the node's transform impossible to invert (the engine reports "det == 0" whenever something inverts it): the
+// importer keeps scene scales of zero as 0.0001 and animated scales are kept off zero the same way (invisible, and animated back later).
+static real_t _nonzero_scale(real_t p_value) {
+	return Math::abs(p_value) < 0.0001 ? (p_value < 0 ? -0.0001 : 0.0001) : p_value;
+}
+
 static const char *BLEND_CHILDREN_KEY = "m_Chi"
 										"lds";
 
@@ -332,7 +338,8 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 				b.unsupported("curve of a missing node");
 				continue;
 			}
-			b.add_value_track(path, "scale", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { Vector3 v = vec3(k); return Variant(Vector2(v.x, v.y)); });
+			const bool keep_off_zero = !Object::cast_to<Control>(path.is_empty() ? p_go : p_go->get_node_or_null(NodePath(path)));
+			b.add_value_track(path, "scale", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { Vector3 v = vec3(k); return Variant(keep_off_zero ? Vector2(_nonzero_scale(v.x), _nonzero_scale(v.y)) : Vector2(v.x, v.y)); });
 		}
 	}
 
@@ -373,7 +380,8 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 		} else if (class_id == 4 && (attr == "localEulerAnglesRaw.z" || attr == "m_LocalEulerAnglesHint.z")) {
 			b.add_value_track(path, "rotation", keys, false, [&](const Dictionary &k) { return Variant(-Math::deg_to_rad(value(k))); });
 		} else if (class_id == 4 && (attr == "m_LocalScale.x" || attr == "m_LocalScale.y")) {
-			b.add_value_track(path, String("scale:") + attr.right(1), keys, false, [&](const Dictionary &k) { return Variant(value(k)); });
+			const bool keep_off_zero = !Object::cast_to<Control>(path.is_empty() ? p_go : p_go->get_node_or_null(NodePath(path)));
+			b.add_value_track(path, String("scale:") + attr.right(1), keys, false, [&](const Dictionary &k) { return Variant(keep_off_zero ? _nonzero_scale(value(k)) : (real_t)value(k)); });
 		} else if (class_id == 4 && attr == "m_LocalScale.z") {
 			// 2D and UI objects have no depth scale: nothing to animate.
 		} else if (class_id == 225 && attr == "m_Alpha") {
@@ -462,16 +470,41 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 		}
 	}
 
-	// Events become method calls on the Animator's node (the scripts are not converted, so they find no method).
+	// Events become calls of UnityAnimationEvents.fire() on a child of the Animator's object; the compat layer, which knows the scripts, passes
+	// them on to the methods of that name (Unity: all scripts of the object, with the int, float or string parameter of the event).
 	Array events = d.get("m_Events", Array());
 	if (!events.is_empty()) {
+		NodePath event_target(".");
+		if (p_go && ClassDB::class_exists("UnityAnimationEvents")) {
+			Node *relay = const_cast<Node *>(p_go)->get_node_or_null(NodePath("UnityAnimationEvents"));
+			if (!relay) {
+				relay = Object::cast_to<Node>(ClassDB::instantiate("UnityAnimationEvents"));
+				if (relay) {
+					relay->set_name("UnityAnimationEvents");
+					const_cast<Node *>(p_go)->add_child(relay, true);
+				}
+			}
+			if (relay) {
+				event_target = NodePath("UnityAnimationEvents");
+			}
+		}
+		const bool relayed = event_target != NodePath(".");
 		const int track = b.anim->add_track(Animation::TYPE_METHOD);
-		b.anim->track_set_path(track, NodePath("."));
+		b.anim->track_set_path(track, event_target);
 		for (int i = 0; i < events.size(); i++) {
 			Dictionary ev = events[i];
 			Dictionary call;
-			call["method"] = StringName(String(ev.get("functionName", "")));
-			call["args"] = Array();
+			Array args;
+			if (relayed) {
+				call["method"] = StringName("fire");
+				args.push_back(String(ev.get("functionName", "")));
+				args.push_back((int)UnityYAML::to_int(ev.get("intParameter", 0)));
+				args.push_back((double)UnityYAML::to_float(ev.get("floatParameter", 0.0)));
+				args.push_back(String(ev.get("data", "")));
+			} else {
+				call["method"] = StringName(String(ev.get("functionName", "")));
+			}
+			call["args"] = args;
 			const real_t t = UnityYAML::to_float(ev.get("time", 0.0));
 			b.max_time = MAX(b.max_time, t);
 			b.anim->track_insert_key(track, t, call);
@@ -591,7 +624,25 @@ struct ControllerBuilder {
 		return n == 1 ? p_base : vformat("%s_%d", p_base, n);
 	}
 
+	// A state without a usable clip (an empty state, a clip that is missing) plays an empty animation: an animation node without an
+	// animation makes the whole tree invalid while it is blended in, and nothing of any layer is applied then.
 	Ref<AnimationNodeAnimation> clip_node(const Variant &p_original_ref) {
+		Ref<AnimationNodeAnimation> node = clip_node_inner(p_original_ref);
+		if (node->get_animation() == StringName()) {
+			const StringName empty_name("UnityEmptyClip");
+			if (!library->has_animation(empty_name)) {
+				Ref<Animation> empty;
+				empty.instantiate();
+				empty->set_length(1.0);
+				empty->set_loop_mode(Animation::LOOP_LINEAR);
+				library->add_animation(empty_name, empty);
+			}
+			node->set_animation(empty_name);
+		}
+		return node;
+	}
+
+	Ref<AnimationNodeAnimation> clip_node_inner(const Variant &p_original_ref) {
 		Ref<AnimationNodeAnimation> node;
 		node.instantiate();
 		if (p_original_ref.get_type() != Variant::DICTIONARY) {
@@ -723,12 +774,8 @@ struct ControllerBuilder {
 		}
 		// Direct blend trees and nested trees: the first clip stands in.
 		UnityImportReport::count("animation:direct blend tree (first clip used)");
-		Ref<AnimationNodeAnimation> n;
-		n.instantiate();
-		if (!children.is_empty()) {
-			n = clip_node(Dictionary(children[0]).get("m_Motion", Variant()));
-		}
-		return n;
+		// (with no children it still needs the empty animation: a node without one invalidates the tree)
+		return clip_node(children.is_empty() ? Variant() : Dictionary(children[0]).get("m_Motion", Variant()));
 	}
 };
 
@@ -883,8 +930,44 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 				if (node.is_null()) {
 					b.states_without_motion++;
 				}
-				if (!Math::is_equal_approx(UnityYAML::to_float(st->data.get("m_Speed", 1.0), 1.0), 1.0)) {
-					UnityImportReport::count("animation:state speed other than 1 (ignored)");
+				// Unity's state speed, speed parameter and time parameter (the float parameter is the normalized time of the motion: the state
+				// shows a pose and does not play). The motion goes into a small blend tree "Motion" -> "Speed" -> output; nodes that follow
+				// parameters (blend positions) get the extra path level.
+				const real_t state_speed = UnityYAML::to_float(st->data.get("m_Speed", 1.0), 1.0);
+				const bool speed_param = UnityYAML::to_int(st->data.get("m_SpeedParameterActive", 0), 0) != 0 && !String(st->data.get("m_SpeedParameter", "")).is_empty();
+				const bool time_param = UnityYAML::to_int(st->data.get("m_TimeParameterActive", 0), 0) != 0 && !String(st->data.get("m_TimeParameter", "")).is_empty();
+				if (node.is_valid() && (!Math::is_equal_approx(state_speed, 1.0) || speed_param || time_param)) {
+					if (ClassDB::class_exists("AnimationNodeUnityMotion")) {
+						Ref<AnimationNodeBlendTree> wrapper;
+						wrapper.instantiate();
+						Ref<AnimationNode> speed_node = Ref<AnimationNode>(Object::cast_to<AnimationNode>(ClassDB::instantiate("AnimationNodeUnityMotion")));
+						speed_node->set("speed", state_speed);
+						speed_node->set("length", length);
+						if (speed_param) {
+							speed_node->set("speed_parameter", String(st->data.get("m_SpeedParameter", "")));
+						}
+						if (time_param) {
+							speed_node->set("time_parameter", String(st->data.get("m_TimeParameter", "")));
+							UnityImportReport::count("animation:state driven by a time parameter (normalized time)");
+						}
+						wrapper->add_node("Motion", node, Vector2(-300, 0));
+						wrapper->add_node("Speed", speed_node, Vector2(0, 0));
+						wrapper->connect_node("Speed", 0, "Motion");
+						wrapper->connect_node("output", 0, "Speed");
+						const String old_path = "parameters/" + b.layer_prefix + name + "/";
+						for (int ti = 0; ti < b.blend_targets.size(); ti++) {
+							Dictionary target = b.blend_targets[ti];
+							const String tp = target["path"];
+							if (tp.begins_with(old_path)) {
+								target["path"] = old_path + "Motion/" + tp.substr(old_path.length());
+								b.blend_targets[ti] = target;
+							}
+						}
+						node = wrapper;
+						UnityImportReport::count("animation:state speed, speed parameter or time parameter");
+					} else {
+						UnityImportReport::count("animation:state speed other than 1 (ignored)");
+					}
 				}
 				Vector2 pos = UnityYAML::to_vector2(Dictionary(states[i]).get("m_Position", Variant()));
 				sm->add_node(StringName(name), node, pos);
@@ -1226,6 +1309,25 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 	p_go->add_child(player, true);
 	player->set_root_node(NodePath(".."));
 	player->add_animation_library(StringName(), b.library);
+	if (ClassDB::class_exists("UnityAnimationEvents") && !p_go->has_node(NodePath("UnityAnimationEvents"))) {
+		// A clip shared with another animator carries event tracks that point at this child: every animator that uses such a clip needs it.
+		bool needed = false;
+		LocalVector<StringName> clip_names;
+		b.library->get_animation_list(&clip_names);
+		for (const StringName &cn : clip_names) {
+			Ref<Animation> a = b.library->get_animation(cn);
+			for (int ti = 0; ti < a->get_track_count() && !needed; ti++) {
+				needed = a->track_get_type(ti) == Animation::TYPE_METHOD && a->track_get_path(ti) == NodePath("UnityAnimationEvents");
+			}
+		}
+		if (needed) {
+			Node *relay = Object::cast_to<Node>(ClassDB::instantiate("UnityAnimationEvents"));
+			if (relay) {
+				relay->set_name("UnityAnimationEvents");
+				const_cast<Node *>(static_cast<const Node *>(p_go))->add_child(relay, true);
+			}
+		}
+	}
 
 	AnimationTree *tree = memnew(AnimationTree);
 	tree->set_name("AnimationTree");
@@ -1233,6 +1335,14 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 	tree->set_animation_player(NodePath("../AnimationPlayer"));
 	tree->set_root_animation_node(root_node);
 	tree->set_active(true);
+	if (layers.size() > 1 && ClassDB::class_exists("UnityLayerFilter")) {
+		// Each layer overrides only what its current state animates (the filters follow the state).
+		Node *filter = Object::cast_to<Node>(ClassDB::instantiate("UnityLayerFilter"));
+		if (filter) {
+			filter->set_name("LayerFilter");
+			tree->add_child(filter, true);
+		}
+	}
 	if (!b.state_renames.is_empty()) {
 		// States whose Godot name differs from the one in Unity (sub state machine prefix, "Start"/"End", duplicates): scripts
 		// still call Play / IsName with the Unity name.

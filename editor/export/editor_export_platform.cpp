@@ -553,6 +553,7 @@ Vector<int64_t> EditorExportPlatform::_plan_chunks(const String &p_path, const V
 }
 
 EditorExportPlatform::TextureTransformEncoder EditorExportPlatform::texture_transform_encoder;
+bool EditorExportPlatform::pack_needs_version_5 = false;
 
 // Runs on a worker thread: fills stored/compressed of one pending file, from the cache if possible.
 void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_index) {
@@ -2982,7 +2983,7 @@ Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, b
 
 	pd.file_ofs.sort(); // Do sort, so we can do binary search later (where ?).
 
-	if (pd.any_compressed) {
+	if (pd.any_compressed || pack_needs_version_5) {
 		// The pack has compressed files: other engines must refuse it, so the version changes to 5 (same layout as
 		// 4), and the header says so too.
 		const uint64_t end_pos = f->get_position();
@@ -2996,6 +2997,8 @@ Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, b
 		}
 		f->store_32(pack_flags);
 		f->seek(end_pos);
+	}
+	if (pd.any_compressed) {
 		add_message(EXPORT_MESSAGE_INFO, TTR("Compress Files"), vformat(TTR("Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by GodotN."), pd.compress_count, pd.compress_cached, String::humanize_size(pd.compress_saved), String::humanize_size(pd.compress_before), String::humanize_size(pd.compress_before - pd.compress_saved)));
 	}
 

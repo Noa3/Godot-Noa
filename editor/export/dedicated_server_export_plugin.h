@@ -73,6 +73,9 @@ private:
 	bool _is_in_server_only_dir(const String &p_path) const;
 	void _server_only_error(const String &p_message) const;
 	void _write_example_files(const String &p_export_path) const;
+	void _write_docker_files(const String &p_export_path, bool p_build) const;
+	void _get_export_names(const String &p_export_path, String &r_exe, String &r_service_name, String &r_project, bool &r_windows) const;
+	bool _is_linux_export() const;
 
 protected:
 	String get_name() const override { return "DedicatedServer"; }

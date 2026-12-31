@@ -1914,6 +1914,10 @@ ProjectSettings::ProjectSettings() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "debug/settings/crash_handler/max_reports", PROPERTY_HINT_RANGE, "1,200,1"), 20);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/occlusion_culling/bvh_build_quality", PROPERTY_HINT_ENUM, "Low,Medium,High"), 1);
 	GLOBAL_DEF_RST("rendering/occlusion_culling/jitter_projection", true);
+	GLOBAL_DEF("rendering/occlusion_culling/guard/enabled", true);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/occlusion_culling/guard/max_cost_ms", PROPERTY_HINT_RANGE, "0.1,50,0.1,or_greater,suffix:ms"), 3.0f);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/occlusion_culling/guard/saved_cost_per_object_us", PROPERTY_HINT_RANGE, "0.1,500,0.1,or_greater,suffix:µs"), 8.0f);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/occlusion_culling/guard/retry_seconds", PROPERTY_HINT_RANGE, "0.5,300,0.5,or_greater,suffix:s"), 5.0f);
 
 	GLOBAL_DEF_RST("internationalization/rendering/force_right_to_left_layout_direction", false);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "internationalization/rendering/root_node_layout_direction", PROPERTY_HINT_ENUM, "Based on Application Locale,Left-to-Right,Right-to-Left,Based on System Locale"), 0);
@@ -1940,6 +1944,9 @@ ProjectSettings::ProjectSettings() {
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/rendering_device/staging_buffer/texture_download_region_size_px", PROPERTY_HINT_RANGE, "1,256,1,or_greater"), 64);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/rendering_device/acceleration_structure/max_scratch_buffer_size_mb", PROPERTY_HINT_RANGE, "1,4095,1"), 256);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/rendering_device/pipeline_cache/enable"), true);
+	// Godot-Noa: ubershaders on drivers that cannot build them (Adreno 6xx). Upstream (existing projects) only knows one compiler version, Auto (new projects) also turns them off on the Adreno 6xx family. Both react to what happened in earlier runs.
+	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/rendering_device/driver_quirks/ubershaders", PROPERTY_HINT_ENUM, "Upstream,On,Off,Auto"), 0);
+	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/rendering_device/driver_quirks/crash_guard"), true);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/rendering_device/pipeline_cache/save_chunk_size_mb", PROPERTY_HINT_RANGE, "0.000001,64.0,0.001,or_greater"), 3.0);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/rendering_device/pipeline_cache/max_size_mb", PROPERTY_HINT_RANGE, "1,2047,1"), 1024);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/rendering_device/vulkan/max_descriptors_per_pool", PROPERTY_HINT_RANGE, "1,256,1,or_greater"), 64);

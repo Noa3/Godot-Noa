@@ -15,6 +15,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 from collections import OrderedDict
 
 ABLATE = ["ssao", "ssil", "ssr", "sdfgi", "fog", "glow", "shadows", "taa"]
@@ -42,6 +43,46 @@ VARIANTS = ";".join([
     "panorama_sky=--sky_material=panorama",
     "sky_incremental=--sky_mode=incremental",
 ])
+
+
+# Lines of the engine's output that mean the test scene will never run (a script that does not parse, a missing
+# project). Waiting for the timeout after one of them only wastes time (it was 15 minutes per run).
+FATAL = re.compile(r"SCRIPT ERROR: Parse Error|Failed to load script|Could not find base class|Couldn't load project data")
+
+
+def run_engine(cmd, timeout, label):
+    """Runs the engine and returns its output. Stops at once when the script fails to load, and at the timeout."""
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    timed_out = []
+
+    def on_timeout():
+        timed_out.append(True)
+        proc.kill()
+
+    timer = threading.Timer(timeout, on_timeout)
+    timer.start()
+    lines = []
+    fatal = None
+    try:
+        for line in proc.stdout:
+            lines.append(line)
+            if FATAL.search(line):
+                fatal = line.strip()
+                proc.kill()
+                break
+    finally:
+        timer.cancel()
+        proc.stdout.close()
+        proc.wait()
+    out = "".join(lines)
+    if fatal is not None:
+        print(out[-2000:], file=sys.stderr)
+        raise SystemExit(f"run '{label}' stopped: the test scene cannot load ({fatal})")
+    if timed_out:
+        print(out[-2000:], file=sys.stderr)
+        raise SystemExit(f"run '{label}' timed out after {timeout} s")
+    return out
+
 
 
 def run_one(args, scene, motion, upscale, off, label, level="", extra=()):
@@ -86,13 +127,13 @@ def run_one(args, scene, motion, upscale, off, label, level="", extra=()):
         print(" ".join(cmd))
         return None
     print(f"[run] {label}", flush=True)
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=args.timeout)
+    output = run_engine(cmd, args.timeout, label)
     blocks = []
     cur = None
     summary = None
     spikes = []
     spike = None
-    for line in proc.stdout.splitlines():
+    for line in output.splitlines():
         m = SPIKE.search(line)
         if m:
             spike = {
@@ -128,7 +169,7 @@ def run_one(args, scene, motion, upscale, off, label, level="", extra=()):
         if m:
             summary = m.group(1)
     if summary is None:
-        print(proc.stdout[-2000:], file=sys.stderr)
+        print(output[-2000:], file=sys.stderr)
         raise SystemExit(f"run '{label}' did not finish")
     use = blocks[args.skip_blocks :] or blocks
     passes = OrderedDict()

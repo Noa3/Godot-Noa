@@ -33,8 +33,10 @@
 #include "core/object/message_queue.h"
 #include "core/object/ref_counted.h"
 #include "core/os/main_loop.h"
+#include "core/os/thread.h"
 #include "core/os/thread_safe.h"
 #include "core/templates/paged_allocator.h"
+#include "core/templates/safe_refcount.h"
 #include "core/templates/self_list.h"
 #include "scene/main/scene_tree_fti.h"
 
@@ -195,6 +197,13 @@ private:
 
 	List<ObjectID> delete_queue;
 
+	// Gradual freeing: detached node trees that are taken apart a few milliseconds per frame.
+	List<ObjectID> gradual_free_queue;
+	ObjectID gradual_free_cursor; // Node inside the front tree where the next step continues.
+	double gradual_free_budget_ms = 2.0;
+	bool gradual_scene_free = false;
+	void _process_gradual_free(bool p_all = false);
+
 	uint64_t accessibility_upd_per_sec = 0;
 	bool accessibility_force_update = true;
 	HashSet<ObjectID> accessibility_change_queue;
@@ -217,6 +226,13 @@ private:
 	Color debug_collision_contact_color;
 	Color debug_paths_color;
 	float debug_paths_width = 1.0f;
+	bool trim_after_scene_change = true; // Godot-Noa, see docs/godot-noa/MEMORY.md.
+#ifdef THREADS_ENABLED
+	Thread trim_thread;
+	SafeFlag trim_thread_done;
+	static void _trim_thread_func(void *p_self);
+#endif
+	void _trim_memory_in_background();
 	Ref<ArrayMesh> debug_contact_mesh;
 	Ref<Material> debug_paths_material;
 	Ref<Material> collision_material;
@@ -421,6 +437,12 @@ public:
 	int get_node_count() const;
 
 	void queue_delete(RequiredParam<Object> p_object);
+
+	void free_gradually(RequiredParam<Node> p_node, bool p_leave_tree_now = true);
+	int get_gradual_free_pending_count() const;
+	void flush_gradual_free();
+	void set_gradual_free_budget_ms(double p_ms);
+	double get_gradual_free_budget_ms() const;
 
 	Vector<Node *> get_nodes_in_group(const StringName &p_group);
 	Node *get_first_node_in_group(const StringName &p_group);

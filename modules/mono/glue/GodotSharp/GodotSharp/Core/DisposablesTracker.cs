@@ -22,8 +22,12 @@ namespace Godot
             }
         }
 
+        internal static volatile bool IsShuttingDown;
+
         private static void OnGodotShuttingDownImpl()
         {
+            IsShuttingDown = true;
+
             bool isStdoutVerbose;
 
             try

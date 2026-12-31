@@ -4,7 +4,7 @@ extends SceneTree
 ##
 ##   godot --headless --path <project> -s res://addons/puppeteer/editor/puppet_cli.gd -- <command> [arguments]
 ##
-## Commands: help, info, validate, import-layers, import-psd, presets, points, methods, call, check, render. `help` lists them with their arguments.
+## Commands: help, info, validate, import-layers, import-psd, coverage, clean-edges, presets, points, methods, call, check, render, vowels. `help` lists them with their arguments.
 ## The project must have been opened once (`godot --headless --editor --quit --path <project>`) so the classes of the addon are known.
 ## `render` needs a display: run it under a virtual one (`xvfb-run -a godot --rendering-driver opengl3 --rendering-method gl_compatibility ...`).
 ##
@@ -15,10 +15,18 @@ const HELP := """Puppeteer command line (godot --headless --path <project> -s re
   info <figure.puppet>                     what the figure has: sliders (range, default), layers as a tree with their roles, key shapes,
                                            chains, springs, expressions, motions
   validate <figure.puppet>                 checks the file against the format; one line per problem
-  import-layers <layers.json> <figure.puppet> [--density N]
-                                           makes (or updates, keeping the rig) a figure from a folder of PNG layers, see FORMAT.md "layers.json"
-  import-psd <art.psd> <figure.puppet> [--density N]
+  import-layers <layers.json> <figure.puppet> [--density N] [--clean-edges [RRGGBB]] [--edge-width N]
+                                           makes (or updates, keeping the rig) a figure from a folder of PNG layers, see FORMAT.md "layers.json".
+                                           With a "picture" in the layers.json the import also says how much of the character is in a layer.
+                                           --clean-edges removes the page colour (default ffffff) from the layer edges, up to --edge-width px (3)
+  import-psd <art.psd> <figure.puppet> [--density N] [--clean-edges [RRGGBB]] [--edge-width N]
                                            the same from a layered PSD
+  coverage <layers.json|art.psd> [picture.png] [--out overlay.png]
+                                           compares the layers with the picture they were cut from: the share of the character that is in a
+                                           layer, the biggest gaps, layers lying on plain background; --out writes a picture (gaps red)
+  clean-edges <layers.json> <out-folder|-> [--background RRGGBB] [--width N] [--preview file.png]
+                                           shows (--preview: before and after side by side) or writes (a folder) the layers with the page colour
+                                           taken off their edges; nothing is written for "-" and the original files are never changed
   presets <figure.puppet> [kind ...]       adds the starting rig the layer names allow (head turn, blink, mouth, breath, hair, ...); no kind = all
   points <figure.puppet> <node>            the points of a layer's mesh or of a lattice/curve (index, x, y) and its place in the figure,
                                            for key shapes that move single points (add_offsets)
@@ -28,10 +36,16 @@ const HELP := """Puppeteer command line (godot --headless --path <project> -s re
                                            call hero.puppet add_chain '["hair", [{"param":"angle_x","kind":"x"}], [], {"segments":4,"length":200,"bend":"hair_curve"}]'
   check <figure.puppet> [--json file] [--quick] [--no-motions]
                                            the deformation check (flipped, stretched, crushed, jittering triangles per layer and pose)
-  render <figure.puppet> <out.png> [--pose a=1,b=-0.5]... [--motion id@seconds]... [--size 512] [--physics] [--focus face|x,y,w,h]
+  render <figure.puppet> <out.png> [--pose a=1,b=-0.5]... [--motion id@seconds]... [--size 512] [--physics] [--focus face|x,y,w,h] [--same-frame]
                                            draws the figure into a picture; every --pose or --motion adds one tile next to the others;
                                            --physics plays the motion frame by frame so hair, skirts and springs swing;
-                                           --focus face (or a rectangle in figure units) draws a close-up, for judging eyes, mouth and nose
+                                           --focus face (or a rectangle in figure units) draws a close-up, for judging eyes, mouth and nose;
+                                           --same-frame uses one picture frame for all tiles (the box of all the poses together), so a
+                                           wing that opens looks like a wing that opens, not like a head that moves (only for --pose tiles)
+  vowels <sound.wav> [out.json] [--fps 50] [--profile japanese|european]
+                                           finds the vowels (a i u e o) in a voice and writes a vowel file for the speaker
+                                           (default: beside the sound, name.vowels.json); approximate, about 10 ms of work per frame;
+                                           "european" also finds the open e of German and English (as in "bed")
 """
 
 const _ALLOWED := ["add_", "set_", "remove_", "capture_", "apply_presets", "update_from_psd"]
@@ -52,12 +66,15 @@ func _initialize() -> void:
 		"validate": code = _validate(rest)
 		"import-layers": code = _import(rest, false)
 		"import-psd": code = _import(rest, true)
+		"coverage": code = _coverage(rest)
+		"clean-edges": code = _clean_edges(rest)
 		"presets": code = _presets(rest)
 		"points": code = _points(rest)
 		"methods": code = _methods()
 		"call": code = _call(rest)
 		"check": code = _check(rest)
 		"render": code = await _render(rest)
+		"vowels": code = _vowels(rest)
 		_:
 			print("ERROR: unknown command \"%s\". Run with the command `help` to see the list." % command)
 	quit(code)
@@ -167,17 +184,144 @@ func _validate(args: PackedStringArray) -> int:
 	return 1
 
 
+func _vowels(args: PackedStringArray) -> int:
+	var pos := _positional(args, ["--fps", "--profile"])
+	if pos.is_empty() or pos.size() > 2:
+		return _wrong("vowels needs a WAV file and, if you like, the file to write")
+	var bytes := FileAccess.get_file_as_bytes(pos[0])
+	if bytes.is_empty():
+		return _fail("%s cannot be read." % pos[0])
+	var stream := AudioStreamWAV.load_from_buffer(bytes)
+	if stream == null:
+		return _fail("%s is not a WAV file that can be read (8 or 16 bit PCM)." % pos[0])
+	var errors := []
+	var pcm := PuppeteerLipTrack.decode_wav(stream, errors)
+	if pcm.is_empty():
+		return _fail("%s: %s" % [pos[0], str(errors[0]) if not errors.is_empty() else "no sound in it"])
+	var options := {}
+	if _flag(args, "--fps") != "":
+		options["fps"] = float(_flag(args, "--fps"))
+	if _flag(args, "--profile") != "":
+		if not [PuppeteerVowelDetector.JAPANESE, PuppeteerVowelDetector.EUROPEAN].has(_flag(args, "--profile")):
+			return _wrong("--profile is japanese or european")
+		options["profile"] = _flag(args, "--profile")
+	var timeline := PuppeteerVowelDetector.analyze_pcm(pcm, float(stream.mix_rate), options)
+	var out := pos[1] if pos.size() == 2 else pos[0].get_basename() + ".vowels.json"
+	var file := FileAccess.open(out, FileAccess.WRITE)
+	if file == null:
+		return _fail("%s cannot be written." % out)
+	file.store_string(JSON.stringify(timeline))
+	file.close()
+	var counts := {}
+	for row: Array in timeline["w"]:
+		var k := -1
+		for i in 5:
+			if float(row[i]) > 0.0:
+				k = i
+		var letter := PuppeteerVowelDetector.VOWELS[k] if k >= 0 else "-"
+		counts[letter] = int(counts.get(letter, 0)) + 1
+	print("OK: wrote %s (%d frames at %d per second, %.1f s). Frames per vowel: %s" % [out, (timeline["w"] as Array).size(), int(timeline["rate"]), float(pcm.size()) / float(stream.mix_rate), JSON.stringify(counts)])
+	return 0
+
+
 func _import(args: PackedStringArray, psd: bool) -> int:
-	var pos := _positional(args, ["--density"])
+	var pos := _positional(args, ["--density", "--edge-width"])
+	var clean_at := args.find("--clean-edges")
+	if clean_at >= 0 and clean_at + 1 < args.size() and not args[clean_at + 1].begins_with("--") and args[clean_at + 1].is_valid_html_color():
+		pos = _positional(args, ["--density", "--edge-width", "--clean-edges"]) # a colour after the flag belongs to it
 	if pos.size() != 2:
 		return _wrong("%s needs the source and the figure file" % ("import-psd" if psd else "import-layers"))
 	var options := {}
 	if _flag(args, "--density") != "":
 		options["mesh_density"] = float(_flag(args, "--density"))
+	if clean_at >= 0:
+		var bg := Color.WHITE
+		if clean_at + 1 < args.size() and args[clean_at + 1].is_valid_html_color():
+			bg = Color.html(args[clean_at + 1])
+		options["clean_edges"] = {"background": bg, "width": int(_flag(args, "--edge-width", "3"))}
 	var report := PuppeteerRigBuilder.import_psd(pos[0], pos[1], options) if psd else PuppeteerRigBuilder.import_layers(pos[0], pos[1], options)
 	if not report.get("ok", false):
 		return _fail(String(report["error"]))
 	print(preload("psd_tools.gd").describe_report(report))
+	return 0
+
+
+func _coverage(args: PackedStringArray) -> int:
+	var pos := _positional(args, ["--out"])
+	if pos.is_empty() or pos.size() > 2:
+		return _wrong("coverage needs a layers.json or PSD and, unless the layers.json names one as \"picture\", the picture it was cut from")
+	var result := PuppeteerCoverage.from_files(pos[0], pos[1] if pos.size() > 1 else "")
+	if not result.get("ok", false):
+		return _fail(String(result["error"]))
+	print(PuppeteerCoverage.describe(result))
+	for note in PuppeteerCoverage.notes(result):
+		print("Warning: " + note)
+	var out := _flag(args, "--out")
+	if out != "":
+		var err := (result["overlay"] as Image).save_png(out)
+		if err != OK:
+			return _fail("cannot write %s (error %d)" % [out, err])
+		print("Wrote %s (the character that is in no layer is red, layers on plain background are blue)." % out)
+	return 0
+
+
+func _clean_edges(args: PackedStringArray) -> int:
+	var pos := _positional(args, ["--background", "--width", "--preview", "--tolerance"])
+	if pos.size() != 2:
+		return _wrong("clean-edges needs a layers.json and an output folder (or - to write nothing)")
+	var source := PuppeteerRigBuilder.read_layers(pos[0])
+	if String(source["error"]) != "":
+		return _fail(String(source["error"]))
+	var bg := Color.html(_flag(args, "--background", "ffffff"))
+	var width := int(_flag(args, "--width", "3"))
+	var tolerance := int(_flag(args, "--tolerance", "15"))
+	var before := (source["layers"] as Array).duplicate(true)
+	var totals := PuppeteerEdgeClean.clean_source(source, bg, width, tolerance)
+	print("Edge clean-up (background %s, up to %d px): %d layers changed, %d pixels made transparent, %d recoloured." % [bg.to_html(false), width, totals["layers"], totals["removed"], totals["recoloured"]])
+	var preview := _flag(args, "--preview")
+	if preview != "":
+		var w := int(source["width"])
+		var h := int(source["height"])
+		var a := Image.create(w, h, false, Image.FORMAT_RGBA8)
+		var b := Image.create(w, h, false, Image.FORMAT_RGBA8)
+		a.fill(Color(0.22, 0.22, 0.25))
+		b.fill(Color(0.22, 0.22, 0.25))
+		for i in (source["layers"] as Array).size():
+			var l: Dictionary = source["layers"][i]
+			if bool(l["is_group"]) or l["image"] == null:
+				continue
+			a.blend_rect(before[i]["image"], Rect2i(Vector2i.ZERO, (l["image"] as Image).get_size()), l["rect"].position)
+			b.blend_rect(l["image"], Rect2i(Vector2i.ZERO, (l["image"] as Image).get_size()), l["rect"].position)
+		var out := Image.create(w * 2 + 8, h, false, Image.FORMAT_RGBA8)
+		out.blit_rect(a, Rect2i(0, 0, w, h), Vector2i.ZERO)
+		out.blit_rect(b, Rect2i(0, 0, w, h), Vector2i(w + 8, 0))
+		if out.get_height() > 1400:
+			out.resize(roundi(out.get_width() * 1400.0 / out.get_height()), 1400, Image.INTERPOLATE_BILINEAR)
+		if out.save_png(preview) != OK:
+			return _fail("cannot write %s" % preview)
+		print("Wrote %s (original left, cleaned right)." % preview)
+	if pos[1] != "-":
+		DirAccess.make_dir_recursive_absolute(pos[1])
+		var spec: Variant = JSON.parse_string(FileAccess.get_file_as_string(pos[0]))
+		var by_path := {}
+		for l: Dictionary in source["layers"]:
+			if not bool(l["is_group"]):
+				by_path[String(l["path"])] = l
+		for entry: Dictionary in (spec as Dictionary)["layers"]:
+			var group := String(entry.get("group", "")).strip_edges().trim_prefix("/").trim_suffix("/")
+			var path := String(entry["name"]) if group == "" else group + "/" + String(entry["name"])
+			if by_path.has(path):
+				var err := (by_path[path]["image"] as Image).save_png(pos[1].path_join(String(entry["file"])))
+				if err != OK:
+					return _fail("cannot write %s (error %d)" % [entry["file"], err])
+		var f := FileAccess.open(pos[1].path_join("layers.json"), FileAccess.WRITE)
+		if f == null:
+			return _fail("cannot write layers.json in %s" % pos[1])
+		var out_spec: Dictionary = (spec as Dictionary).duplicate()
+		out_spec.erase("picture")
+		f.store_string(JSON.stringify(out_spec, "\t"))
+		f.close()
+		print("Wrote the cleaned layers and a layers.json to %s (the originals are unchanged)." % pos[1])
 	return 0
 
 
@@ -337,7 +481,7 @@ func _call(args: PackedStringArray) -> int:
 				return _fail("%s is a %s and takes %s, not \"%s\".%s" % [converted[0], node["type"], ", ".join(PackedStringArray(allowed)), converted[1], hint])
 	var before := doc.document.hash()
 	var result: Variant = doc.callv(method, converted)
-	if (result is bool and not result) or (result is String and result == "" and method.begins_with("add_") and info.get("return", {}).get("type", 0) == TYPE_STRING):
+	if (result is bool and not result) or (result is Array and result.is_empty() and method.begins_with("add_")) or (result is String and result == "" and method.begins_with("add_") and info.get("return", {}).get("type", 0) == TYPE_STRING):
 		return _fail("%s was refused: nothing was changed. Check the ids (run `info`) and the values." % method)
 	if result is Dictionary and result.has("ok") and not result["ok"]:
 		return _fail(String(result.get("error", "%s failed" % method)))
@@ -345,7 +489,12 @@ func _call(args: PackedStringArray) -> int:
 	if err != OK:
 		return _fail("cannot save %s (error %d)" % [args[0], err])
 	var changed := doc.document.hash() != before
-	print("OK: %s%s%s" % [method, "" if not (result is String and result != "") else " -> " + str(result), "" if changed else " (the figure did not change)"])
+	var made := ""
+	if result is String and result != "":
+		made = " -> " + str(result)
+	elif result is Array and not result.is_empty():
+		made = " -> " + ", ".join(PackedStringArray(result))
+	print("OK: %s%s%s" % [method, made, "" if changed else " (the figure did not change)"])
 	return 0
 
 
@@ -398,6 +547,8 @@ func _render(args: PackedStringArray) -> int:
 	for i in args.size():
 		if args[i] == "--motion" and i + 1 < args.size():
 			motions.append(args[i + 1])
+	if args.has("--same-frame") and not focus.has_area() and not poses.is_empty() and motions.is_empty():
+		focus = await _union_frame(doc, tile, poses)
 	var tiles := maxi(poses.size(), motions.size())
 	while poses.size() < tiles:
 		poses.append(poses[poses.size() - 1] if not poses.is_empty() else {})
@@ -456,6 +607,27 @@ func _render(args: PackedStringArray) -> int:
 		names.append("tile %d: %s" % [t + 1, _describe_pose(poses[t], motions[t] if t < motions.size() else "")])
 	print("OK: wrote %s (%dx%d). %s" % [pos[1], sheet.get_width(), sheet.get_height(), "; ".join(names)])
 	return 0
+
+
+## The box that holds the figure in every one of [param poses] (figure units), for `render --same-frame`.
+func _union_frame(doc: PuppeteerDocument, tile: int, poses: Array) -> Rect2:
+	var box := Rect2()
+	var first := true
+	for pose: Dictionary in poses:
+		var view := PuppeteerFramePicture.new(doc, Vector2i(tile, tile))
+		root.add_child(view)
+		for i in 2:
+			await process_frame
+		var rt := view.figure.get_backend() as PuppeteerRuntime
+		if rt != null:
+			view.set_pose(pose)
+			rt.advance(0.0)
+			var r := view.figure.get_figure_rect()
+			if r.has_area():
+				box = r if first else box.merge(r)
+				first = false
+		view.queue_free()
+	return box
 
 
 ## The rectangle of a close-up: "face" = the layers of the face (face, eyes, brows, nose, mouth), or "x,y,w,h" in figure units.

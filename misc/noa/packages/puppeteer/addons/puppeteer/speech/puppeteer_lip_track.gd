@@ -128,6 +128,22 @@ static func from_stream(stream: AudioStream, errors: Array = [], options := {}) 
 	return from_pcm(pcm, float((stream as AudioStreamWAV).mix_rate), options)
 
 
+## A track whose vowels are found in the sound itself ([PuppeteerVowelDetector]): the same as a vowel file made by an analysis,
+## but approximate, and it costs script time (about 10 ms per frame of 20 ms: a 10 s sound takes about 5 s). Do it once while
+## making the sound and keep the result ([method PuppeteerVowelDetector.analyze_pcm] returns the vowel file's data), or let
+## [PuppeteerSpeaker] do it on a worker thread. [param options] are those of [method from_pcm] and of
+## [method PuppeteerVowelDetector.analyze_pcm] ([code]fps[/code], [code]gain[/code], [code]profile[/code], [code]progress[/code]). null if the analysis was stopped.
+static func from_pcm_vowels(pcm: PackedFloat32Array, mix_rate: float, options := {}) -> PuppeteerLipTrack:
+	var timeline := PuppeteerVowelDetector.analyze_pcm(pcm, mix_rate, options)
+	if timeline.is_empty():
+		return null
+	var errors := []
+	var track := from_timeline(timeline, errors, options)
+	if track != null:
+		track.warnings.append("the vowels were estimated from the sound")
+	return track
+
+
 ## A track from samples (mono, -1..1) alone.
 static func from_pcm(pcm: PackedFloat32Array, mix_rate: float, options := {}) -> PuppeteerLipTrack:
 	var vol := loudness(pcm, mix_rate)

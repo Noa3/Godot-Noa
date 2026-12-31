@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="EditorExportPlatformExternalStub" inherits="EditorExportPlatformPC" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Export platform of the external platform template (a stub).
+	</brief_description>
+	<description>
+		Placeholder that shows how an external platform plugs into the export dialog. It cannot export: it reports that exporting is not implemented. A licensed developer replaces it with the exporter of their platform.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

@@ -48,6 +48,8 @@
 #include "scene/2d/light_2d.h"
 #include "scene/2d/light_occluder_2d.h"
 #include "scene/2d/physics/collision_object_2d.h"
+#include "scene/2d/physics/collision_polygon_2d.h"
+#include "scene/2d/physics/collision_shape_2d.h"
 #include "scene/2d/physics/physics_body_2d.h"
 #include "scene/2d/physics/rigid_body_2d.h"
 #include "scene/2d/remote_transform_2d.h"
@@ -320,10 +322,6 @@ struct Ctx {
 	bool has_global_light = false;
 	int point_lights = 0;
 	bool has_camera = false;
-	// The scene's own view: the base camera with the lowest depth gives the background (clear flags Skybox or Solid Color).
-	bool has_background = false;
-	float background_depth = 0.0f;
-	Color background;
 	bool linear_color_space = false;
 	// A Sorting Group on an ancestor: its members sort among themselves by layer, then order (dense ranks, used as relative Z);
 	// against the outside the group is one unit on its own layer and order.
@@ -1306,11 +1304,11 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 				const Dictionary info = p_node->get_meta("unity_camera");
 				cam->set_meta("unity_camera", info);
 				const int flags = info.get("clear_flags", 1);
-				const float depth = info.get("depth", 0.0);
-				if (!is_overlay && (flags == 1 || flags == 2) && info.has("background") && (bool)info.get("enabled", true) && (!p_ctx.has_background || depth < p_ctx.background_depth)) {
-					p_ctx.has_background = true;
-					p_ctx.background_depth = depth;
-					p_ctx.background = info["background"];
+				if (!is_overlay && (flags == 1 || flags == 2) && info.has("background")) {
+					// The screen is cleared with the camera's colour whenever this camera is the view (there is no sky in 2D).
+					cam->set_background_mode(Camera2D::BACKGROUND_COLOR);
+					cam->set_background_color(info["background"]);
+					UnityImportReport::count("converted:camera background colour (clear flags Skybox or Solid Color) -> Camera2D background colour");
 				}
 			}
 			if (cam3->get_projection() == Camera3D::PROJECTION_ORTHOGONAL) {
@@ -1446,6 +1444,20 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 } // namespace
 
 // A camera that followed a target in Unity (Cinemachine) gets a RemoteTransform2D on the target that moves it along (position only).
+// Nodes with a scale of (nearly) zero on one axis: the engine reports "det == 0" when something inverts their transform. The importer keeps zero as
+// 0.0001 (a zero-size Unity collider touches next to nothing, and an animation can scale it up again), and the report names the nodes (first 20).
+static void _report_flat_2d(Node2D *p_root, Node *p_node, int &r_count) {
+	if (Node2D *n2 = Object::cast_to<Node2D>(p_node)) {
+		if (MIN(Math::abs(n2->get_scale().x), Math::abs(n2->get_scale().y)) < 0.0005 && r_count < 20) {
+			r_count++;
+			UnityImportReport::count("warning:2D node with a scale of zero on one axis (kept as 0.0001): " + UnityImportReport::mark(String(p_root->get_path_to(p_node))) + " " + n2->get_class() + " scale " + String(Variant(n2->get_scale())));
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_report_flat_2d(p_root, p_node->get_child(i), r_count);
+	}
+}
+
 static void _attach_camera_follow(Node2D *p_root, Node *p_node) {
 	if (Camera2D *cam = Object::cast_to<Camera2D>(p_node)) {
 		if (cam->has_meta("unity_follow")) {
@@ -1541,22 +1553,6 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 		root->set_meta("unity_global_light", ctx.global_light);
 		UnityImportReport::count(ctx.has_global_light ? "warning:Global light in a prefab: no base brightness added (kept as meta unity_global_light)" : "warning:2D lights without a Global light in a prefab or a scene without camera: no black base added");
 	}
-	if (ctx.has_background && p_is_scene) {
-		// The camera's background colour (the screen is cleared with it before anything is drawn). A canvas layer behind everything,
-		// as large as the view, so it also covers what the camera sees outside the sprites.
-		CanvasLayer *layer = memnew(CanvasLayer);
-		layer->set_name("CameraBackground");
-		layer->set_layer(-128);
-		ColorRect *rect = memnew(ColorRect);
-		rect->set_name("Color");
-		rect->set_anchors_and_offsets_preset(Control::PRESET_FULL_RECT);
-		rect->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		rect->set_color(ctx.background);
-		layer->add_child(rect, true);
-		root->add_child(layer, true);
-		root->move_child(layer, 0);
-		UnityImportReport::count("converted:camera background colour (clear flags Skybox or Solid Color) -> a full-view colour behind everything");
-	}
 	// Animators last: their clips address nodes that must exist by now.
 	for (const Pair<Node *, Dictionary> &ua : ctx.ui_animators) {
 		UnityAnimationConverter::build_animator(ua.first, ua.second, p_host);
@@ -1570,7 +1566,13 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 			continue;
 		}
 		if (ps.body && ps.owner_node) {
-			ps.shape->set_transform(_global_of(ps.body).affine_inverse() * _global_of(ps.owner_node) * ps.shape->get_transform());
+			const Transform2D body_global = _global_of(ps.body);
+			if (Math::is_zero_approx(body_global.determinant())) {
+				// A body scaled to zero cannot be inverted; the shape keeps its own transform (a zero-size body draws and collides with nothing anyway).
+				UnityImportReport::count("physics:a Rigidbody2D with a scale of zero keeps its child collider's own transform");
+			} else {
+				ps.shape->set_transform(body_global.affine_inverse() * _global_of(ps.owner_node) * ps.shape->get_transform());
+			}
 			ps.body->add_child(ps.shape, true);
 		} else {
 			memdelete(ps.shape);
@@ -1585,5 +1587,7 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 		ctx.physics->finish_joint_2d(pj.info, pj.owner, connected, _global_of(pj.owner), connected ? _global_of(connected) : Transform2D());
 	}
 	_attach_camera_follow(root, root);
+	int singular = 0;
+	_report_flat_2d(root, root, singular);
 	return root;
 }

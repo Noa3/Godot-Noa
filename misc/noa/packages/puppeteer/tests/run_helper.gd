@@ -316,7 +316,7 @@ func test_revisions() -> void:
 	var rev := PuppeteerCommission.add_revision(dir, doc, "Please keep the style. ``` odd", {n1: pic}, "pomi")
 	check(rev["ok"] and rev["number"] == 1 and FileAccess.file_exists(dir + "/revision-1.md") and FileAccess.file_exists(dir + "/input/figure-r1.puppet"), "revision 1 is written: %s" % str(rev))
 	var text := FileAccess.get_file_as_string(dir + "/revision-1.md")
-	check(text.contains("Eye is too big") and not text.contains("Leaf is jagged"), "open notes only")
+	check(text.contains("Eye is too big") and not text.contains("## 2. open") and text.contains("## Notes that are fixed") and text.contains("Note 2: Leaf is jagged") and text.contains("Keep that result"), "open notes as requests, done notes as keep-it lines")
 	check(text.contains("Please keep the style. ``` odd") and text.contains("````"), "the person's words verbatim")
 	check(text.contains("input/figure-r1.puppet") and text.contains("takes/take-1/") and text.contains("`input/pictures-r1/note-1.png`"), "start figure, take number and picture named")
 	check(FileAccess.file_exists(dir + "/input/pictures-r1/note-1.png"), "the picture is written")
@@ -384,6 +384,26 @@ func test_frame_and_preview() -> void:
 	p.play("")
 	p.reset_sliders()
 	check(p.right.figure.get_parameter("tail") == 0.0 and p.left.figure.get_parameter("head_angle_z") == 0.0, "reset puts both back")
+	# compare two results: the left view can hold another take
+	var earlier := pomi()
+	earlier.add_expression("angry", 0.4)
+	earlier.set_expression_entry("angry", "cheek_blush", "add", 0.2)
+	var earlier_path := DIR + "/earlier_take.puppet"
+	check(earlier.save(earlier_path) == OK, "an earlier result is saved")
+	var q := PuppeteerTakePreview.new()
+	root.add_child(q)
+	q.setup(cur, made, "take-2", true, {"take-1": earlier_path, "take-0": DIR + "/missing.puppet"})
+	await process_frame
+	await process_frame
+	check(q._left_pick != null and q._left_pick.item_count == 3 and p._left_pick == null, "with other results there is a choice for the left view, without there is none")
+	q.set_parameter("head_angle_z", 10.0)
+	check(q.show_on_left(1) and q._left_title.text == "take-1" and q._left_pick.selected == 1, "an earlier result goes into the left view")
+	check(is_equal_approx(q.left.figure.get_parameter("head_angle_z"), 10.0), "it keeps the sliders")
+	q.set_expression("angry")
+	check(q.left.figure.expression == "angry" and q.right.figure.expression == "", "its own expression plays on the left only")
+	check(not q.show_on_left(2) and not q.show_on_left(7), "a result that cannot be read, or no such choice, is refused")
+	check(q.show_on_left(0) and q._left_title.text == "Current" and q.left.figure.get_parameter("head_angle_z") == 10.0, "and back to the current figure")
+	q.queue_free()
 	var got := [0]
 	p.accept_requested.connect(func() -> void: got[0] += 1)
 	p._accept.pressed.emit()

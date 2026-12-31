@@ -73,6 +73,10 @@ public:
 	};
 	static TextureTransformEncoder texture_transform_encoder;
 
+	// Set by an export plugin whose output only a GodotN build can read (the mesh codec): the pack then gets version 5
+	// like a pack with compressed files, so other engines refuse it with a clear message.
+	static bool pack_needs_version_5;
+
 	typedef Error (*SaveFileFunction)(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const SaveFileInfo &p_info, const Vector<uint8_t> &p_data);
 	typedef Error (*RemoveFileFunction)(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const String &p_path);
 	typedef Error (*SaveSharedObjectFunction)(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const SharedObject &p_so);

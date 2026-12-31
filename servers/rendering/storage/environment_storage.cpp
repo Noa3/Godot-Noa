@@ -139,6 +139,18 @@ Basis RendererEnvironmentStorage::environment_get_sky_orientation(RID p_env) con
 	return env->sky_orientation;
 }
 
+void RendererEnvironmentStorage::environment_set_bg_alpha(RID p_env, bool p_enabled) {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL(env);
+	env->bg_alpha = p_enabled;
+}
+
+bool RendererEnvironmentStorage::environment_get_bg_alpha(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, false);
+	return env->bg_alpha;
+}
+
 Color RendererEnvironmentStorage::environment_get_bg_color(RID p_env) const {
 	Environment *env = environment_owner.get_or_null(p_env);
 	ERR_FAIL_NULL_V(env, Color());

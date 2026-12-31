@@ -44,7 +44,7 @@ Die Grenzen gelten **oder**: eine reicht. Eine Regel ganz ohne Grenze startet ni
 
 | Reaktion | Wirkung |
 | --- | --- |
-| `ThermalReactionResolution` | 3D-Auflösung (`scaling_3d_scale`) mal `factor`, nie unter `minimum_scale`. Der größte Hebel gegen eine heiße GPU; mit FSR kaum sichtbar |
+| `ThermalReactionResolution` | 3D-Auflösung mal `factor`, nie unter `minimum_scale`. Der größte Hebel gegen eine heiße GPU; mit FSR kaum sichtbar. **Mit `DynamicResolution` (Modul des Forks):** ist sie an, schreibt die Reaktion nicht in `scaling_3d_scale`, sondern setzt `DynamicResolution.scale_cap` auf die Spieler-Auflösung mal `factor`; die dynamische Auflösung regelt dann unterhalb dieser Obergrenze weiter. Am Ende der Regel geht die Grenze auf 0 zurück. Ohne das Modul, oder wenn es aus ist, wird `scaling_3d_scale` des Hauptfensters direkt skaliert. Ein- oder Ausschalten der dynamischen Auflösung bei laufender Regel wird erkannt |
 | `ThermalReactionMaxFps` | Bildraten-Grenze (`Engine.max_fps`). Hilft in 2D und 3D. Eine niedrigere Grenze des Spiels bleibt |
 | `ThermalReactionQualityCap` | Qualitätsstufe (`RenderQuality`) höchstens auf `max_level`. Hebt nie an. Bei *Custom* wartet sie, außer `apply_when_custom` |
 | `ThermalReactionProperty` | eine beliebige Eigenschaft eines Knotens: setzen, mit Faktor malnehmen, nach oben oder unten begrenzen. Pfade mit Doppelpunkt wie im Inspector (`environment:glow_enabled`) |
@@ -64,7 +64,7 @@ Welche Quelle auf welcher Plattform antwortet, steht im Bericht (`governor.forma
 | Plattform | Quelle | Stand |
 | --- | --- | --- |
 | Android 10 und neuer | `ThermalSourceAndroid`: Wärmestatus des Systems und ab Android 11 die Reserve-Vorhersage (`PowerManager`), über das mitgelieferte AndroidRuntime-Plugin der Engine | **auf einem echten Handy noch nicht ausprobiert**; die Umrechnung ist mit einem Ersatz-PowerManager getestet |
-| Linux, Steam Deck | `ThermalSourceLinux`: `/sys/class/thermal`, `/sys/class/hwmon` (CPU, Grafikkarte), Drossel-Zähler der CPU | geprüft mit einem nachgebauten `/sys`; die Schwellen (80, 88, 95, 100 °C) sind einstellbar |
+| Linux, Steam Deck | `ThermalSourceLinux`: `/sys/class/thermal`, `/sys/class/hwmon` (CPU, Grafikkarte), Drossel-Zähler der CPU; die Dateien liest ein Worker-Thread, `poll()` gibt die Werte des letzten fertigen Lesens zurück (ein Intervall alt) | geprüft mit einem nachgebauten `/sys`; die Schwellen (80, 88, 95, 100 °C) sind einstellbar |
 | Android unter 10, Windows, macOS, iOS, Web | keine Wärmequelle in dieser Version | Ersatz: `ThermalSourceLoad` misst, wie viele Bilder die Bildrate verfehlen. Das ist **eine Schätzung, kein Sensor**; sie wird als solche gemeldet und nur benutzt, wenn kein echter Sensor antwortet (oder mit `frame_time_always`) |
 
 Warum nicht mehr: Windows hat keine allgemeine Wärme-Schnittstelle für Spiele, und für iOS und macOS (`ProcessInfo.thermalState`) braucht es ein kleines Stück Engine-Code in Objective-C, das hier nicht auf einem Gerät geprüft werden konnte. Das ist eine mögliche zweite Stufe.

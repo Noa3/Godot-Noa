@@ -38,7 +38,14 @@
 #include "scene/3d/visual_instance_3d.h"
 #include "scene/main/scene_tree.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_SURFACE_STATE_ENABLED.
+
+#ifdef MODULE_SURFACE_STATE_ENABLED
+#include "modules/surface_state/surface_state_map.h"
+#endif
+
 Ref<Shader> SurfaceWeather::shader;
+Ref<Shader> SurfaceWeather::shader_state;
 
 static const char *WEATHER_SHADER_CODE = R"(
 // Godot-Noa: overlay shader of SurfaceWeather (wet surfaces, puddles with ripples, snow cover).
@@ -53,6 +60,7 @@ uniform float wet_darkening = 0.7;
 uniform vec3 snow_color : source_color = vec3(0.93, 0.95, 1.0);
 uniform float snow_roughness = 0.75;
 uniform float noise_scale = 0.35;
+//@state_declarations
 
 float hash13(vec3 p) {
 	p = fract(p * 0.1031);
@@ -120,6 +128,7 @@ void fragment() {
 	float up = wn.y;
 	float n_large = fbm(wp * noise_scale);
 	float n_fine = fbm(wp * 3.0);
+//@state_sample
 
 	float snow_mask = 0.0;
 	if (snow > 0.001) {
@@ -128,7 +137,9 @@ void fragment() {
 		snow_mask = clamp(t, 0.0, 1.0) * patches;
 	}
 
+//@state_snow
 	float wet = wetness * (0.65 + 0.35 * smoothstep(-0.3, 0.8, up)) * (0.85 + 0.15 * n_fine);
+//@state_wet
 	float puddle = 0.0;
 	if (wetness > 0.35 && puddles > 0.0) {
 		float pn = fbm(vec3(wp.x, 0.0, wp.z) * 0.22 + vec3(5.0));
@@ -136,6 +147,7 @@ void fragment() {
 		puddle = smoothstep(threshold, threshold + 0.06, pn) * smoothstep(0.9, 0.98, up);
 	}
 	puddle *= 1.0 - snow_mask;
+//@state_puddle
 
 	if (puddle > 0.01 && ripples > 0.0) {
 		vec2 p = wp.xz;
@@ -146,28 +158,134 @@ void fragment() {
 	}
 
 	float wet_alpha = clamp(wet * wet_darkening + puddle * 0.85, 0.0, 0.95) * (1.0 - snow_mask);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// Compatibility blends in sRGB: a dark layer of alpha a would keep (1 - a)^2.2 of the ground instead of (1 - a). Bring the alpha into linear terms.
+	wet_alpha = 1.0 - pow(1.0 - wet_alpha, 1.0 / 2.2);
+#endif
 	ALBEDO = mix(vec3(0.02), snow_color * (0.96 + 0.04 * n_fine), snow_mask);
 	ALPHA = max(wet_alpha, snow_mask * 0.98);
 	ROUGHNESS = mix(mix(0.45, 0.03, puddle), snow_roughness, snow_mask);
 	SPECULAR = mix(mix(0.3, 0.6, puddle), 0.4, snow_mask);
 	METALLIC = 0.0;
+//@state_final
 }
 )";
 
+// Godot-Noa: the same shader, plus what a SurfaceStateMap knows about the ground (rain wetness, standing water, mud,
+// prints). It is only used while such a node is in the tree; the code above is used otherwise.
+static const char *STATE_SAMPLE_CODE = R"(
+	SurfaceState st = sample_surface_state(wp);
+	float sw = st.weight;
+)";
+
+static const char *STATE_SNOW_CODE = R"(
+	// A print pushes the snow down: the ground shows where the print is deeper than the snow was.
+	float snow_left = max(st.snow + min(st.displacement, 0.0), 0.0);
+	snow_mask = max(snow_mask, sw * smoothstep(0.003, 0.03, snow_left));
+	snow_mask *= 1.0 - 0.25 * sw * st.compaction;
+)";
+
+static const char *STATE_WET_CODE = R"(
+	wet = max(wet, surface_state_wetness(st));
+)";
+
+static const char *STATE_PUDDLE_CODE = R"(
+	puddle = max(puddle, sw * smoothstep(0.0005, 0.004, st.water) * smoothstep(0.9, 0.98, up) * (1.0 - snow_mask));
+)";
+
+static const char *STATE_FINAL_CODE = R"(
+	float mud = sw * st.mud * (1.0 - snow_mask);
+	float trodden = sw * st.compaction;
+	float dent = sw * smoothstep(0.0005, 0.01, -st.displacement);
+	ALBEDO = mix(ALBEDO, vec3(0.09, 0.065, 0.04), mud);
+	ROUGHNESS = mix(ROUGHNESS, 0.35, mud * 0.6);
+	ALPHA = max(ALPHA, clamp(mud * 0.85 + trodden * 0.2 + dent * 0.35, 0.0, 0.95) * (1.0 - snow_mask));
+	NORMAL = surface_state_normal(NORMAL, wp, st, VIEW_MATRIX);
+)";
+
+String SurfaceWeather::_build_state_shader_code() {
+	String code = WEATHER_SHADER_CODE;
+#ifdef MODULE_SURFACE_STATE_ENABLED
+	code = code.replace("//@state_declarations", SurfaceStateMap::get_shader_include_code());
+	code = code.replace("//@state_sample", STATE_SAMPLE_CODE);
+	code = code.replace("//@state_snow", STATE_SNOW_CODE);
+	code = code.replace("//@state_wet", STATE_WET_CODE);
+	code = code.replace("//@state_puddle", STATE_PUDDLE_CODE);
+	code = code.replace("//@state_final", STATE_FINAL_CODE);
+#endif
+	return code;
+}
+
 void SurfaceWeather::cleanup_shader() {
 	shader.unref();
+	shader_state.unref();
+}
+
+Ref<Shader> SurfaceWeather::_get_shader() {
+	if (state_map_id.is_valid()) {
+		if (shader_state.is_null()) {
+			shader_state.instantiate();
+			shader_state->set_code(_build_state_shader_code());
+		}
+		return shader_state;
+	}
+	if (shader.is_null()) {
+		shader.instantiate();
+		shader->set_code(WEATHER_SHADER_CODE);
+	}
+	return shader;
+}
+
+void SurfaceWeather::_update_state_map() {
+#ifdef MODULE_SURFACE_STATE_ENABLED
+	ObjectID found;
+	if (use_surface_state && is_inside_tree() && !Engine::get_singleton()->is_editor_hint()) {
+		const Vector<Node *> maps = get_tree()->get_nodes_in_group("surface_state_map");
+		for (int i = 0; i < maps.size(); i++) {
+			SurfaceStateMap *m = Object::cast_to<SurfaceStateMap>(maps[i]);
+			if (m && m->is_enabled() && m->is_inside_tree()) {
+				found = m->get_instance_id();
+				break;
+			}
+		}
+	}
+	if (found == state_map_id) {
+		return;
+	}
+	state_map_id = found;
+	if (material.is_valid()) {
+		material->set_shader(_get_shader());
+		_push_parameters();
+	}
+	_sync_rain();
+	_update_active();
+#endif
+}
+
+void SurfaceWeather::_sync_rain() {
+#ifdef MODULE_SURFACE_STATE_ENABLED
+	// A rain of 0 never overrides a rain the developer set on the map directly.
+	SurfaceStateMap *m = state_map_id.is_valid() ? Object::cast_to<SurfaceStateMap>(ObjectDB::get_instance(state_map_id)) : nullptr;
+	if (m && (rain > 0.0f || rain_sent)) {
+		m->set_rain(rain);
+		rain_sent = rain > 0.0f;
+	}
+	if (m && (snowfall > 0.0f || snowfall_sent)) {
+		m->set_snowfall(snowfall);
+		snowfall_sent = snowfall > 0.0f;
+	}
+	if (m && temperature_sent) {
+		m->set_temperature(temperature);
+	}
+#endif
 }
 
 void SurfaceWeather::_ensure_material() {
 	if (material.is_valid()) {
 		return;
 	}
-	if (shader.is_null()) {
-		shader.instantiate();
-		shader->set_code(WEATHER_SHADER_CODE);
-	}
 	material.instantiate();
-	material->set_shader(shader);
+	material->set_shader(_get_shader());
 	// Drawn after the overlays of the developer (for example a SurfaceLayerMaterial), so the weather lies on top of them.
 	material->set_render_priority(1);
 	_push_parameters();
@@ -368,8 +486,9 @@ void SurfaceWeather::_untrack_all() {
 }
 
 void SurfaceWeather::_update_active() {
-	// A dry sky costs nothing: without wetness and snow the overlay is taken off the meshes.
-	const bool should_be_active = enabled && is_inside_tree() && (wetness > 0.001f || snow > 0.001f);
+	// A dry sky costs nothing: without wetness and snow the overlay is taken off the meshes. With a SurfaceStateMap it stays
+	// on, because prints and mud show in dry weather too.
+	const bool should_be_active = enabled && is_inside_tree() && (wetness > 0.001f || snow > 0.001f || state_map_id.is_valid());
 	if (should_be_active == overlay_active) {
 		return;
 	}
@@ -387,9 +506,21 @@ void SurfaceWeather::_update_active() {
 
 void SurfaceWeather::_node_added(Node *p_node) {
 	_track(p_node);
+	if (p_node->is_in_group("surface_state_map") || p_node->is_class("SurfaceStateMap")) {
+		_update_state_map();
+	}
 }
 
 void SurfaceWeather::_node_removed(Node *p_node) {
+	if (state_map_id.is_valid() && p_node->get_instance_id() == state_map_id) {
+		state_map_id = ObjectID();
+		rain_sent = false;
+		if (material.is_valid()) {
+			material->set_shader(_get_shader());
+			_push_parameters();
+		}
+		_update_active();
+	}
 	if (tracked.has(p_node->get_instance_id())) {
 		_set_overlay(p_node, false);
 	}
@@ -404,6 +535,7 @@ void SurfaceWeather::refresh() {
 	if (root && enabled) {
 		_track_subtree(root);
 	}
+	_update_state_map();
 	_update_active();
 }
 
@@ -508,6 +640,43 @@ StringName SurfaceWeather::get_exempt_group() const {
 		return m_name; \
 	}
 
+void SurfaceWeather::set_use_surface_state(bool p_use) {
+	use_surface_state = p_use;
+	_update_state_map();
+}
+
+bool SurfaceWeather::is_using_surface_state() const {
+	return use_surface_state;
+}
+
+void SurfaceWeather::set_rain(float p_rain) {
+	rain = CLAMP(p_rain, 0.0f, 1.0f);
+	_sync_rain();
+}
+
+float SurfaceWeather::get_rain() const {
+	return rain;
+}
+
+void SurfaceWeather::set_snowfall(float p_snowfall) {
+	snowfall = CLAMP(p_snowfall, 0.0f, 1.0f);
+	_sync_rain();
+}
+
+float SurfaceWeather::get_snowfall() const {
+	return snowfall;
+}
+
+void SurfaceWeather::set_temperature(float p_temperature) {
+	temperature = CLAMP(p_temperature, -60.0f, 60.0f);
+	temperature_sent = true; // From the first call on the map follows this node.
+	_sync_rain();
+}
+
+float SurfaceWeather::get_temperature() const {
+	return temperature;
+}
+
 WEATHER_SETTER(wetness, float, CLAMP(p_value, 0.0f, 1.0f), _update_active())
 WEATHER_SETTER(snow, float, CLAMP(p_value, 0.0f, 1.0f), _update_active())
 WEATHER_SETTER(puddles, float, CLAMP(p_value, 0.0f, 1.0f), (void)0)
@@ -566,6 +735,14 @@ void SurfaceWeather::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_snow_color"), &SurfaceWeather::get_snow_color);
 	ClassDB::bind_method(D_METHOD("set_snow_roughness", "roughness"), &SurfaceWeather::set_snow_roughness);
 	ClassDB::bind_method(D_METHOD("get_snow_roughness"), &SurfaceWeather::get_snow_roughness);
+	ClassDB::bind_method(D_METHOD("set_use_surface_state", "use"), &SurfaceWeather::set_use_surface_state);
+	ClassDB::bind_method(D_METHOD("is_using_surface_state"), &SurfaceWeather::is_using_surface_state);
+	ClassDB::bind_method(D_METHOD("set_rain", "rain"), &SurfaceWeather::set_rain);
+	ClassDB::bind_method(D_METHOD("get_rain"), &SurfaceWeather::get_rain);
+	ClassDB::bind_method(D_METHOD("set_snowfall", "snowfall"), &SurfaceWeather::set_snowfall);
+	ClassDB::bind_method(D_METHOD("get_snowfall"), &SurfaceWeather::get_snowfall);
+	ClassDB::bind_method(D_METHOD("set_temperature", "temperature"), &SurfaceWeather::set_temperature);
+	ClassDB::bind_method(D_METHOD("get_temperature"), &SurfaceWeather::get_temperature);
 	ClassDB::bind_method(D_METHOD("set_noise_scale", "scale"), &SurfaceWeather::set_noise_scale);
 	ClassDB::bind_method(D_METHOD("get_noise_scale"), &SurfaceWeather::get_noise_scale);
 	ClassDB::bind_method(D_METHOD("transition_to", "wetness", "snow", "duration"), &SurfaceWeather::transition_to);
@@ -579,6 +756,10 @@ void SurfaceWeather::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "wetness", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_wetness", "get_wetness");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "snow", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_snow", "get_snow");
 
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "rain", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_rain", "get_rain");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "snowfall", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_snowfall", "get_snowfall");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "temperature", PROPERTY_HINT_RANGE, "-40,40,0.1,suffix:°C"), "set_temperature", "get_temperature");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_surface_state"), "set_use_surface_state", "is_using_surface_state");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "clouds", PROPERTY_HINT_RESOURCE_TYPE, "CloudLayer", PROPERTY_USAGE_DEFAULT), "set_clouds", "get_clouds");
 
 	ADD_GROUP("Wet Surfaces", "");

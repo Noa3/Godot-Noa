@@ -125,8 +125,11 @@ void fragment() {
 }
 
 void light() {
+	// Area lights only reach this function because of the LIGHT_AREA_* built-ins: their Lambert form factor replaces n_dot_l / PI, and the
+	// light's radiance times its solid angle is the intensity of the sheen term.
+	vec3 l = normalize(LIGHT);
+	float n_dot_l = clamp(dot(NORMAL, l), 0.0, 1.0);
 	// Diffuse: plain Lambert (cloth has no hard specular highlight).
-	float n_dot_l = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
 #if CURRENT_RENDERER == RENDERER_COMPATIBILITY
 	// Compatibility keeps colour uniforms in sRGB and converts only ALBEDO and EMISSION itself, so the sheen colour needs it done here.
 	vec3 sheen_srgb = sheen_color.rgb;
@@ -134,18 +137,18 @@ void light() {
 #else
 	vec3 sheen_rgb = sheen_color.rgb;
 #endif
-	DIFFUSE_LIGHT += n_dot_l * ATTENUATION * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += (LIGHT_IS_AREA ? LIGHT_AREA_DIFFUSE_MULTIPLIER : vec3(n_dot_l / PI)) * ATTENUATION * LIGHT_COLOR;
 
 	// Sheen: Charlie distribution with the Neubelt visibility term (the cloth model of the Filament renderer).
 	float n_dot_v = clamp(dot(NORMAL, VIEW), 0.001, 1.0);
-	vec3 h = normalize(LIGHT + VIEW);
+	vec3 h = normalize(l + VIEW);
 	float n_dot_h = clamp(dot(NORMAL, h), 0.0, 1.0);
 	float alpha = sheen_roughness * sheen_roughness;
 	float inv_alpha = 1.0 / alpha;
 	float sin2h = max(1.0 - n_dot_h * n_dot_h, 0.0078125);
 	float d = (2.0 + inv_alpha) * pow(sin2h, inv_alpha * 0.5) / (2.0 * PI);
 	float v = 1.0 / (4.0 * (n_dot_l + n_dot_v - n_dot_l * n_dot_v));
-	SPECULAR_LIGHT += sheen_rgb * sheen_strength * d * v * n_dot_l * ATTENUATION * LIGHT_COLOR;
+	SPECULAR_LIGHT += sheen_rgb * sheen_strength * d * v * n_dot_l * ATTENUATION * LIGHT_COLOR * (LIGHT_IS_AREA ? LIGHT_AREA_SOLID_ANGLE : 1.0);
 }
 )GDSHADER";
 
@@ -639,6 +642,10 @@ uniform float transmission_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
 uniform float secondary_strength : hint_range(0.0, 4.0, 0.01) = 1.0;
 uniform float diffuse_strength : hint_range(0.0, 2.0, 0.01) = 1.0;
 uniform float scatter : hint_range(0.0, 1.0, 0.01) = 0.5;
+// How much the soft body follows the ribbon's normal. 0: a strand gets the same diffuse light from every side, like a free cylinder (the old
+// look). 1: like a flat surface, light that comes from behind the ribbon (the side that faces away from the light) does not reach it. In a
+// hair mass the strands on the far side of the light are buried in the hair and in the head, which the direction-free occlusion cannot know.
+uniform float diffuse_facing : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform float shadow_leak : hint_range(0.0, 1.0, 0.01) = 0.0;
 
 group_uniforms strand_variation;
@@ -649,6 +656,11 @@ uniform float strand_variation : hint_range(0.0, 1.0, 0.01) = 0.0;
 // It darkens all strand lighting and the ambient light; real strand shadows are far too fine for a shadow map.
 uniform float occlusion_strength : hint_range(0.0, 1.0, 0.01) = 0.0;
 uniform float occlusion_power : hint_range(0.5, 4.0, 0.05) = 1.5;
+// Light hair is a see-through medium: the light that the strands in front take away from the direct light is scattered on to the strands
+// behind them (forward scattering and bounces between neighbors, the "multiple scattering" of dual scattering hair models). 0 darkens
+// the buried strands by the same factor for every hair colour (the old look); 1 lets the occlusion fade with the hair's scattering
+// albedo: white hair hardly darkens, dark hair darkens as before, and no strand ever gets more light than an unoccluded one.
+uniform float multiple_scattering : hint_range(0.0, 1.0, 0.01) = 0.0;
 
 group_uniforms strand_shape;
 uniform float strand_width = 0.00028;
@@ -661,6 +673,7 @@ varying float strand_t;
 varying float strand_coverage;
 varying float strand_id;
 varying float strand_occlusion;
+varying vec3 strand_transmit;
 
 void vertex() {
 	float t = tip_at_v_one ? UV.y : 1.0 - UV.y;
@@ -724,7 +737,21 @@ void fragment() {
 		base *= strand_brightness;
 	}
 	ALBEDO = base;
-	AO = strand_occlusion;
+	// Light that reaches a buried strand: the occlusion lifted by the hair's scattering albedo. occlusion^(1 - ms * w(albedo)) is the occlusion
+	// itself for dark hair (w = 0 below an albedo of 0.05), and one for light hair at multiple_scattering = 1 (w = 1 from an albedo of 0.6).
+	// It never exceeds one, so a strand never gets more light than an unoccluded one: the term cannot add energy.
+	strand_transmit = vec3(strand_occlusion);
+	if (multiple_scattering > 0.0 && strand_occlusion < 1.0) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+		// Compatibility works with the sRGB value of the albedo; one exponent from its luminance is enough there.
+		float albedo_lin = dot(pow(clamp(base, vec3(0.0), vec3(1.0)), vec3(2.2)), vec3(0.2126, 0.7152, 0.0722));
+		strand_transmit = vec3(pow(max(strand_occlusion, 1e-4), 1.0 - multiple_scattering * smoothstep(0.05, 0.6, albedo_lin)));
+#else
+		vec3 albedo_lin = clamp(base, vec3(0.0), vec3(1.0));
+		strand_transmit = pow(vec3(max(strand_occlusion, 1e-4)), vec3(1.0) - multiple_scattering * smoothstep(vec3(0.05), vec3(0.6), albedo_lin));
+#endif
+	}
+	AO = dot(strand_transmit, vec3(1.0 / 3.0));
 	AO_LIGHT_AFFECT = 0.0;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
@@ -764,6 +791,11 @@ void light() {
 	float cos_half_phi = sqrt(max(0.5 + 0.5 * cos_phi, 0.0));
 
 	float atten = shadow_leak > 0.0 ? mix(ATTENUATION, 1.0, shadow_leak) : ATTENUATION;
+	// Area lights call light() only because of the LIGHT_AREA_* built-ins used here. The lobes are evaluated towards the light's center, like
+	// for a point light, with the light's radiance times its solid angle as the intensity. The longitudinal lobes are widened by the light's
+	// angular size (a light spanning delta radians moves theta_h by about delta / 8), which is what averaging the lobes over the light gives.
+	float light_scale = LIGHT_IS_AREA ? LIGHT_AREA_SOLID_ANGLE : 1.0;
+	float area_sigma = LIGHT_IS_AREA ? 0.25 * sqrt(LIGHT_AREA_SOLID_ANGLE / PI) : 0.0;
 	float cos_i = sqrt(max(1.0 - sin_i * sin_i, 0.0)); // light across the strand
 
 	// Longitudinal widths and shifts: R is the shifted primary highlight, TT passes through the strand, TRT is the tinted secondary highlight.
@@ -773,9 +805,10 @@ void light() {
 		// Each strand tilts its cuticle a little differently, which moves its highlight along the strand.
 		alpha *= 1.0 + 1.2 * strand_variation * (fract(strand_id * 53.3 + 0.77) - 0.5);
 	}
-	float m_r = gaussian(beta, theta_h + 2.0 * alpha);
-	float m_tt = gaussian(0.5 * beta, theta_h - alpha);
-	float m_trt = gaussian(2.0 * beta, theta_h - 4.0 * alpha);
+	float sigma2 = area_sigma * area_sigma;
+	float m_r = gaussian(sqrt(beta * beta + sigma2), theta_h + 2.0 * alpha);
+	float m_tt = gaussian(sqrt(0.25 * beta * beta + sigma2), theta_h - alpha);
+	float m_trt = gaussian(sqrt(4.0 * beta * beta + sigma2), theta_h - 4.0 * alpha);
 
 	// Azimuth: closed form fits of the Marschner terms (Karis 2016).
 	float n_r = 0.25 * cos_half_phi;
@@ -793,12 +826,20 @@ void light() {
 	spec += a_tt * m_tt * n_tt * transmission_strength;
 	spec += a_trt * m_trt * n_trt * secondary_strength;
 	spec *= inv_cos2 * cos_i;
-	atten *= strand_occlusion;
-	SPECULAR_LIGHT += spec * LIGHT_COLOR * atten / PI;
+	// The light that reaches a buried strand is the open light times strand_transmit (the plain occlusion unless multiple_scattering lifts it);
+	// all lobes and the soft body see the same light.
+	SPECULAR_LIGHT += spec * LIGHT_COLOR * atten * strand_transmit * light_scale / PI;
 
 	// Soft body of the hair (multiple scattering between strands): Kajiya-Kay term lifted towards 1 by `scatter`, wrapped a little around the strand.
 	float kk = mix(cos_i, 1.0, scatter);
-	DIFFUSE_LIGHT += diffuse_strength * kk * LIGHT_COLOR * atten / PI;
+	float facing = 1.0;
+	if (diffuse_facing > 0.0) {
+		// A ribbon has two sides: the normal that counts is the one that faces the viewer, whichever way the mesh's winding turns NORMAL.
+		vec3 n = normalize(NORMAL);
+		n = dot(n, V) < 0.0 ? -n : n;
+		facing = mix(1.0, clamp((dot(n, L) + 0.25) / 1.25, 0.0, 1.0), diffuse_facing);
+	}
+	DIFFUSE_LIGHT += diffuse_strength * kk * facing * LIGHT_COLOR * atten * strand_transmit * light_scale / PI;
 }
 )GDSHADER";
 

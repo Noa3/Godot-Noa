@@ -123,6 +123,7 @@ public:
 	void environment_set_sky_custom_fov(RID p_env, float p_scale);
 	void environment_set_sky_orientation(RID p_env, const Basis &p_orientation);
 	void environment_set_bg_color(RID p_env, const Color &p_color);
+	void environment_set_bg_alpha(RID p_env, bool p_enabled);
 	void environment_set_bg_energy(RID p_env, float p_multiplier, float p_exposure_value);
 	void environment_set_canvas_max_layer(RID p_env, int p_max_layer);
 	void environment_set_ambient_light(RID p_env, const Color &p_color, RSE::EnvironmentAmbientSource p_ambient = RSE::ENV_AMBIENT_SOURCE_BG, float p_energy = 1.0, float p_sky_contribution = 0.0, RSE::EnvironmentReflectionSource p_reflection_source = RSE::ENV_REFLECTION_SOURCE_BG);
@@ -133,6 +134,7 @@ public:
 	float environment_get_sky_custom_fov(RID p_env) const;
 	Basis environment_get_sky_orientation(RID p_env) const;
 	Color environment_get_bg_color(RID p_env) const;
+	bool environment_get_bg_alpha(RID p_env) const;
 	float environment_get_bg_energy_multiplier(RID p_env) const;
 	float environment_get_bg_intensity(RID p_env) const;
 	int environment_get_canvas_max_layer(RID p_env) const;
@@ -308,6 +310,19 @@ public:
 		RID light;
 		int pass = 0;
 		PagedArray<RenderGeometryInstance *> instances;
+
+		// Static shadow cache (positional lights). With cache_mode != CACHE_NONE, `instances` holds only the casters
+		// that move and `static_instances` the ones that did not change for a while. Their depth is kept
+		// between frames under the id `cache_id`, `cache_extent` is the width of the kept square in pixels.
+		enum CacheMode : uint8_t {
+			CACHE_NONE,
+			CACHE_BUILD, // Draw the static casters, keep a copy, then draw the moving ones.
+			CACHE_REUSE, // Put the kept copy back, then draw the moving ones.
+		};
+		PagedArray<RenderGeometryInstance *> static_instances;
+		CacheMode cache_mode = CACHE_NONE;
+		uint64_t cache_id = 0;
+		uint32_t cache_extent = 0;
 	};
 
 	struct RenderSDFGIData {

@@ -37,12 +37,16 @@ describe them in `layers.json` (format in `FORMAT.md`, "layers.json"). Rules:
    head turns): give it a name with a role, for example `Hair front ribbon` moves with the bangs. A skirt or legs may stay without a role.
 2. **Draw each thing complete.** The back hair is a whole shape behind the head; the eye white is a whole ellipse under the iris; the
    mouth-open picture is a whole mouth. Parts that move must not leave holes when they move.
-3. **Eyes:** the iris must be fully inside the eye white at rest (the eye white masks it in the presets' blink). Lashes and upper lid are part of the eye layer. **Closed eyes:** if you also draw a layer for the shut eye (a lash line curving down, named `Eye closed L` / `Eye closed R`), the blink flattens the open eye and fades the drawn closed eye in at the end of the blink, which looks best. Without it the presets bend the upper lash line down onto the lower lid with a lattice (a thin line, thicker in the middle). Look at the eyes at 0.5 and 0 open in the close-ups.
+3. **Eyes:** the iris must be fully inside the eye white at rest (the presets clip it by the eye layer, so a half-closed eye shows a round iris behind the lid). Lashes and upper lid are part of the eye layer. **Closed eyes:** if you also draw a layer for the shut eye (a lash line curving down, named `Eye closed L` / `Eye closed R`), the blink brings the upper lid down onto the lower lid and switches to the drawn closed eye at about 12 % open (it starts flatter and grows into place), which looks best. Without it the presets generate a closed eye themselves: a tapered stroke along the lower contour of the eye in the colour and thickness of the upper lash (sampled from your art), with a lash tip on the outer side; it is a plain shape, so it follows the eye but has no hand-drawn character. A copy of the eye layer is drawn in front of the iris (multiply) so the lash line never disappears behind it. Look at the eyes at 0.5 and 0 open in the close-ups.
 4. **Hair and clothes that should swing** (a lock, a ponytail, a skirt, a ribbon) are **one layer per strand/piece, long and drawn straight down
    (vertical)**, not several short pieces. One strand = one mesh that a chain bends (section 5).
 5. Layers in a `group` become a part that moves as a whole: put everything that turns with the head in the group `Head`, and the body in `Body`.
    List layers back to front.
 6. Keep pictures at the size they are drawn at; about 1000 to 2000 px tall for the whole figure is plenty.
+7. **Cut the whole character.** If the layers were cut from one picture, name it in `layers.json` (`"picture": "art.png"`): the import then says how much
+   of the character is in a layer, and `... -- coverage layers.json --out gaps.png` draws the missing parts in red. A turn or a breath cannot move a part
+   that is in no layer. If cut-outs show a light rim, look at `clean-edges layers.json - --width 3 --preview rim.png` first; it only helps when the rim is page
+   colour (white on a white page), not when the layer's own pixels are white.
 
 ## 2. Import
 
@@ -85,8 +89,12 @@ PCLI call figures/hana.puppet set_key_value '["group","scale",["mouth_smile"],[1
   `add_lattice '[["head.hair_front"],3,3]'` prints the new id, `points figures/hana.puppet <id>` lists its points (index x y), and
   `add_offsets '["<id>",["ParamAngleX"],[30],[0,3,6],[[8,0],[8,0],[8,0]]]'` moves points 0, 3 and 6 by 8 px at ParamAngleX = 30.
   `add_curve '[["head.lock"],5,true]'` makes a vertical curve (a strand bends along it). `points` also lists a mesh's vertices.
+- To fan layers out about a point (feathers of a wing, the ribs of a fan, a tail of ribbons) use `add_fan`:
+  `add_fan '[["wing.f1","wing.f2","wing.f3"],[960,730],"ParamWing",10,-14,0.2,"Feather",true]'` makes one group per layer, all turning about the point (960, 730)
+  (with the last argument `true`: pixels of the picture the figure was made from; without it: figure units, 0,0 = middle of the canvas), 10 degrees at the
+  slider's minimum and -14 at its maximum (0 at its default), and every next layer turns 20 % more than the one before. A missing slider is made (-1 to 1).
 - The sliders the presets make have Live2D-style ids (`ParamAngleX`, `ParamAngleY`, `ParamAngleZ`, `ParamEyeLOpen`, `ParamEyeROpen`, `ParamEyeBallX`, `ParamEyeBallY`,
-  `ParamMouthOpenY`, `ParamBreath`, `ParamHairSway`); `info` shows them and the `standard` names that make blinking, breathing, looking at the mouse and lip sync
+  `ParamMouthOpenY`, `ParamMouthWidth`, `ParamBreath`, `ParamHairSway`); `info` shows them and the `standard` names that make blinking, breathing, looking at the mouse and lip sync
   work without code. Your own sliders can have any id.
 - A step that is refused says why when it can (unknown id, a property the node cannot take); otherwise check that the sliders exist and the values fit.
 
@@ -129,7 +137,8 @@ problem with the layer and the pose, for example `ERROR: head.hair_front: 14 of 
 - *travels ... of the figure's height*: a layer moves too far for the slider's range; lower the key's value.
 - *jumps in one frame during a motion*: a kink in the motion's keys or two key shapes that fight; smooth the keys (`set_curve_interp '["<motion>","<slider>","smooth"]'`).
 `render` writes the poses side by side (tile 1, 2, ...); `--motion idle@1.5` draws a motion at 1.5 s, and with `--physics` the motion is played frame by frame
-so hair, skirts and springs are swinging in the picture (`--motion` can be given several times for several tiles).
+so hair, skirts and springs are swinging in the picture (`--motion` can be given several times for several tiles). Every tile is framed on its own; add `--same-frame` to draw all `--pose` tiles in one frame (the box of
+all the poses), which you need to judge a wing or a tail that moves a long way.
 
 **A clean `check` does not mean the figure looks right. Always look at close-ups of the face at the extremes**, one sheet, and judge each tile:
 

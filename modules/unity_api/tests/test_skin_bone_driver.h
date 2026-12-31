@@ -221,4 +221,25 @@ TEST_CASE("[SceneTree][SkinBoneDriver] A rig below scaled parents keeps its shap
 	memdelete(holder);
 }
 
+TEST_CASE("[SceneTree][SkinBoneDriver] The pose the bone objects have when the scene is ready is the reference, not the first animated frame") {
+	Node3D *root = memnew(Node3D);
+	Node3D *n0 = memnew(Node3D);
+	root->add_child(n0);
+	Skeleton3D *sk = memnew(Skeleton3D);
+	root->add_child(sk);
+	sk->add_bone("a");
+	sk->set_bone_rest(0, Transform3D());
+	sk->reset_bone_poses();
+	SkinBoneDriver *driver = memnew(SkinBoneDriver);
+	sk->add_child(driver);
+	Array paths;
+	paths.push_back(driver->get_path_to(n0));
+	driver->set_bone_nodes(paths);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	n0->set_rotation(Vector3(0, 0, 0.5)); // What the first animation tick does, before the driver's first frame.
+	SceneTree::get_singleton()->process(0.016);
+	CHECK(sk->get_bone_pose_rotation(0).angle_to(Quaternion(Vector3(0, 0, 1), 0.5)) < 1e-3);
+	memdelete(root);
+}
+
 } // namespace TestSkinBoneDriver

@@ -116,6 +116,10 @@ Maße (Godot-4.8-Editor, ein Kern, ohne Fenster): ein projiziertes Decal zu setz
 - Das Spiel am Handy ist nicht auf einem Gerät geprüft, nur mit Software-Renderern.
 - Decals ändern die Durchsichtigkeit der Fläche darunter nicht (Grenze des Godot-`Decal`): auf durchscheinenden Materialien bleibt es durchscheinend.
 
+## Änderungen
+
+- 1.2.4: Reifenspuren und Ribbon-Streifen in Compatibility: die Abdunklung (Schlupf, Nässe, Tiefe) und die Deckkraft dunkler Spuren wirkten zu stark (eine schwarze Spur mit Deckkraft 0,7 ließ 7 % statt 30 % des Bodens durch). Jetzt wie in Forward+. Spuren sind in Compatibility heller als vorher. Forward+ und Mobile unverändert.
+
 ## Herkunft und Lizenz
 
 Eigene Arbeit für Godot-Noa, kein fremder Code und keine fremden Bilder. Die Beispieltexturen sind von `DecalTextures` selbst gezeichnet. Es gelten die Bedingungen der Noa-Ergänzungen, siehe `LICENSE-NOA.md` (liegt im Paket); das schließt under anderem das Training von KI-Modellen mit diesem Material aus.
@@ -123,3 +127,7 @@ Eigene Arbeit für Godot-Noa, kein fremder Code und keine fremden Bilder. Die Be
 ## Big worlds (FloatingOrigin)
 
 With the `FloatingOrigin` of the Godot-Noa module large_world, `DecalTrail3D` and `DecalRibbon3D` follow the shift of the world: footprints and tyre ribbons go on without a jump (a shift is not counted as a walk, ribbons that are being drawn move with the world). `DecalManager` already did this for the decals themselves. Without a FloatingOrigin nothing changes.
+
+## Mit der Bodenkarte (SurfaceStateMap)
+
+Steht in der Szene eine `SurfaceStateMap` (Engine-Modul `surface_state`) und liegt der Boden unter einem `DecalTrail3D` in ihrem Fenster, drückt der Trail den Fußabdruck oder die Reifenspur in die Karte, statt Decals zu setzen: echte Tiefe, Profil, Matsch, Wasser im Abdruck, Gras legt sich hin, und es kostet kein Decal-Budget. Wände, Hänge und Boden außerhalb des Fensters bekommen weiter Decals. Ohne Karte (oder ohne das Modul) ändert sich nichts. Einstellungen in der Gruppe **Surface state map**: `use_surface_state`, `state_depth`, `state_width`, `state_options`. Spuren mit Bändern (`use_ribbons`) gehen nicht in die Karte; dafür `use_ribbons` ausschalten. Signal `stamped_state(position)`.

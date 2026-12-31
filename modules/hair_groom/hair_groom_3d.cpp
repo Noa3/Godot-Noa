@@ -48,19 +48,24 @@ render_mode cull_disabled;
 
 uniform vec4 hair_color : source_color = vec4(0.45, 0.30, 0.18, 1.0);
 uniform sampler2D card_texture : source_color, filter_linear_mipmap, repeat_disable;
-// The mean of the strand shader's light term over all strand directions.
-uniform float light_amount : hint_range(0.0, 2.0, 0.01) = 1.1;
-// The strand shader's highlights (white, and tinted for the secondary one) averaged over all directions, as an untinted light term.
-uniform float highlight_amount : hint_range(0.0, 2.0, 0.01) = 0.022;
+// The mean of the strand shader's diffuse term over all strand directions.
+uniform float light_amount : hint_range(0.0, 2.0, 0.01) = 1.0;
+// The highlights of the strand shader (the shifted primary one and the tinted secondary one), computed from the direction of the
+// strand that the card stands for. 0 turns them off.
+uniform float highlight_strength : hint_range(0.0, 4.0, 0.01) = 0.5;
+uniform float highlight_roughness : hint_range(0.05, 1.0, 0.01) = 0.3;
+uniform float cuticle_tilt_degrees : hint_range(0.0, 10.0, 0.1) = 3.0;
 // Strands let some of what is behind them through; cards stacked in layers would hide it all. Each card layer is this opaque.
 uniform float opacity : hint_range(0.0, 1.0, 0.01) = 0.85;
 uniform float occlusion_strength : hint_range(0.0, 1.0, 0.01) = 1.0;
 uniform float occlusion_power : hint_range(0.5, 4.0, 0.05) = 1.5;
 
 varying float card_occlusion;
+varying vec3 strand_direction_view;
 
 void vertex() {
 	card_occlusion = pow(clamp(mix(1.0, COLOR.r, occlusion_strength), 0.0, 1.0), occlusion_power);
+	strand_direction_view = normalize((MODELVIEW_MATRIX * vec4(TANGENT, 0.0)).xyz);
 }
 
 void fragment() {
@@ -74,9 +79,54 @@ void fragment() {
 	SPECULAR = 0.0;
 }
 
+float gaussian(float width, float x) {
+	return exp(-0.5 * x * x / (width * width)) / (width * 2.5066283);
+}
+
+float schlick(float f0, float c) {
+	float m = 1.0 - clamp(c, 0.0, 1.0);
+	float m2 = m * m;
+	return f0 + (1.0 - f0) * m2 * m2 * m;
+}
+
 void light() {
-	DIFFUSE_LIGHT += light_amount * LIGHT_COLOR * ATTENUATION * card_occlusion / PI;
-	SPECULAR_LIGHT += highlight_amount * LIGHT_COLOR * ATTENUATION * card_occlusion / PI;
+	vec3 T = normalize(strand_direction_view);
+	vec3 L = normalize(LIGHT);
+	vec3 V = normalize(VIEW);
+	float atten = ATTENUATION * card_occlusion;
+	DIFFUSE_LIGHT += light_amount * LIGHT_COLOR * atten / PI;
+
+	if (highlight_strength > 0.0) {
+		// The same longitudinal and azimuthal terms as the strand shader (Marschner, closed form fits by Karis 2016), without the
+		// transmission lobe.
+		float sin_i = clamp(dot(L, T), -1.0, 1.0);
+		float sin_o = clamp(dot(V, T), -1.0, 1.0);
+		float theta_i = asin(sin_i);
+		float theta_o = asin(sin_o);
+		float theta_h = 0.5 * (theta_i + theta_o);
+		float cos_d = cos(0.5 * (theta_i - theta_o));
+		vec3 lp = L - T * sin_i;
+		vec3 vp = V - T * sin_o;
+		float cos_phi = dot(lp, vp) / max(length(lp) * length(vp), 1e-6);
+		float cos_half_phi = sqrt(max(0.5 + 0.5 * cos_phi, 0.0));
+		float cos_i = sqrt(max(1.0 - sin_i * sin_i, 0.0));
+
+		float beta = mix(0.035, 0.35, highlight_roughness);
+		float alpha = radians(cuticle_tilt_degrees);
+		float m_r = gaussian(beta, theta_h + 2.0 * alpha);
+		float m_trt = gaussian(2.0 * beta, theta_h - 4.0 * alpha);
+		float n_r = 0.25 * cos_half_phi;
+		float n_trt = exp(17.0 * cos_phi - 16.78);
+		float f_r = schlick(0.0465, cos_d * cos_half_phi);
+		vec3 trans = pow(max(ALBEDO, vec3(0.002)), vec3(0.8 / max(cos_d, 0.2)));
+		float f_in = schlick(0.0465, cos_d * 0.5);
+		vec3 a_trt = trans * trans * (1.0 - f_r) * (1.0 - f_r) * f_in;
+
+		float inv_cos2 = 1.0 / max(cos_d * cos_d, 0.05);
+		vec3 spec = vec3(f_r * m_r * n_r * 4.0) + a_trt * m_trt * n_trt;
+		spec *= inv_cos2 * cos_i * highlight_strength;
+		SPECULAR_LIGHT += spec * LIGHT_COLOR * atten / PI;
+	}
 }
 )GDSHADER";
 

@@ -59,7 +59,7 @@
 			The cards over each other: a base layer next to the scalp and layers with smaller cells above it (1 to 4).
 		</member>
 		<member name="card_material" type="Material" setter="set_card_material" getter="get_card_material">
-			The material of the cards. By default a shader is used that lights a card like the strand shader lights a strand, with the texture of [method HairGroom.make_card_image], alpha hash and no culling. The vertex color of a card is the occlusion as gray.
+			The material of the cards. By default a shader is used that lights a card like the strand shader lights a strand (including the highlights, from the direction of the strand the card stands for), with the texture of [method HairGroom.make_card_image], alpha hash and no culling. The vertex color of a card is the occlusion as gray.
 		</member>
 		<member name="card_points" type="int" setter="set_card_points" getter="get_card_points" default="8">
 			The points along a card.

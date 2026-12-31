@@ -23,7 +23,7 @@
 			<return type="ArrayMesh" />
 			<param index="0" name="options" type="Dictionary" default="{}" />
 			<description>
-				Builds hair cards for far distances: one flat strip for every group of strands whose roots are in the same cell of a grid, following the mean of those strands. The cards face away from the head center. [code]UV[/code] runs from 0 to 1 across the card and from the root to the tip, [code]UV2.x[/code] is a number per card, [code]UV2.y[/code] the layer (0 base, 1 top), the shading normals are bent around the head, and [code]COLOR[/code] holds the occlusion as gray (alpha is always 1). Meant to be drawn with a texture from [method make_card_image]. [param options] may hold:
+				Builds hair cards for far distances: one flat strip for every group of strands whose roots are in the same cell of a grid and that leave in about the same direction, following the mean of those strands (stretched to their mean length). The cards face away from the head center. [code]UV[/code] runs from 0 to 1 across the card and from the root to the tip, [code]UV2.x[/code] is a number per card, [code]UV2.y[/code] the layer (0 base, 1 top), the shading normals are bent around the head, and [code]COLOR[/code] holds the occlusion as gray (alpha is always 1). Meant to be drawn with a texture from [method make_card_image]. [param options] may hold:
 				[code]card_width[/code]: the grid cell in meters (default 0.02); a full card is 2.7 times as wide so that neighbors overlap.
 				[code]points_per_card[/code]: points along a card (default 8, at least 2).
 				[code]layers[/code]: cards over each other (default 3, 1 to 4): a base layer and layers with smaller cells above it.

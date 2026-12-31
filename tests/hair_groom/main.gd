@@ -465,14 +465,28 @@ func test_lod_node() -> void:
 func test_cards() -> void:
 	var g := HairGroom.load_from_file("res://data/hair.abc")
 	var strands := g.get_strand_count()
-	check(g.get_card_count(100.0, 1) == 1, "one huge cell: one card")
-	check(g.get_card_count(100.0, 3) == 3, "one huge cell in 3 layers: 3 cards")
+	# Strands that leave a cell in different directions get cards of their own, so the sample groom (strands in all directions) has
+	# several cards in one huge cell, but strands that fan out only a little share one.
+	var fan := HairGroom.new()
+	var fan_offsets := PackedInt32Array()
+	var fan_points := PackedVector3Array()
+	for i in 20:
+		fan_offsets.append(i * 8)
+		for k in 8:
+			fan_points.append(Vector3(i * 0.0005 + (i - 10) * 0.0006 * k, 0.02 * k, 0.0))
+	fan_offsets.append(160)
+	fan.strand_offsets = fan_offsets
+	fan.points = fan_points
+	check(fan.get_card_count(100.0, 1) == 1, "one huge cell, strands in one direction: one card")
+	check(fan.get_card_count(100.0, 3) == 3, "the same in 3 layers: 3 cards")
+	check(g.get_card_count(100.0, 1) > 1, "strands in all directions need several cards even in a huge cell (%d)" % g.get_card_count(100.0, 1))
 	check(g.get_card_count(0.0001, 1) == strands, "tiny cells: a card for every strand (%d)" % g.get_card_count(0.0001, 1))
 	check(g.get_card_count(0.05, 0) == 0 and g.get_card_count(0.05, 5) == 0, "0 or 5 layers are refused")
 	check(g.get_card_count(0.05, 3) > g.get_card_count(0.05, 1), "more layers, more cards")
 	var width := g.get_aabb().size.length() / 6.0
 	var cards := g.get_card_count(width)
-	check(cards > 1 and cards < strands, "a middle cell size groups the strands (%d cards)" % cards)
+	var one_layer_cards := g.get_card_count(width, 1)
+	check(one_layer_cards > 1 and one_layer_cards < strands, "a middle cell size groups the strands (%d cards in 1 layer)" % one_layer_cards)
 	var mesh := g.build_card_mesh({"card_width": width, "points_per_card": 6})
 	var one_layer := g.build_card_mesh({"card_width": width, "points_per_card": 6, "layers": 1})
 	check(one_layer.surface_get_array_len(0) == g.get_card_count(width, 1) * 12, "one layer: cards of layer 0 only")
@@ -509,11 +523,11 @@ func test_cards() -> void:
 		card_length += ((single[2 * k + 2] + single[2 * k + 3]) * 0.5).distance_to((single[2 * k] + single[2 * k + 1]) * 0.5)
 	check(near(card_length, g.get_strand_length(0), g.get_strand_length(0) * 0.03), "a one-strand card is as long as its strand (%f of %f)" % [card_length, g.get_strand_length(0)])
 	# Cards of strands that spread out are not shorter than the strands.
-	var wide: PackedVector3Array = g.build_card_mesh({"card_width": 100.0, "layers": 1, "points_per_card": 8}).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var wide: PackedVector3Array = fan.build_card_mesh({"card_width": 100.0, "layers": 1, "points_per_card": 8}).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	var wide_length := 0.0
 	for k in 7:
 		wide_length += ((wide[2 * k + 2] + wide[2 * k + 3]) * 0.5).distance_to((wide[2 * k] + wide[2 * k + 1]) * 0.5)
-	check(wide_length >= g.get_average_strand_length() * 0.99, "a card of all strands is as long as the average strand (%f of %f)" % [wide_length, g.get_average_strand_length()])
+	check(wide_length >= fan.get_average_strand_length() * 0.99, "a card of strands that fan out is as long as the average strand (%f of %f)" % [wide_length, fan.get_average_strand_length()])
 	# Shading normals are bent around the head: not all the same on one card.
 	var round_normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 	check(round_normals[0].distance_to(round_normals[1]) > 0.001, "the two sides of a card have different normals")

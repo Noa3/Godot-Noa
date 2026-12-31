@@ -45,7 +45,7 @@ class Node3D;
 // Two windows follow the target: a coarse one (default 1024 x 1024 cells of 4 cm) and a fine one (default 512 x 512 cells
 // of 1 cm) for the details of boots and tyres. Each holds two RGBA16F textures:
 //   A: displacement (m), moisture, standing water (m), snow (m)
-//   B: compaction, mud, plant stand, age (s)
+//   B: compaction, mud, plant stand, lean direction (radians)
 // The state is defined by a list of operations (stamp, wet, clear, step), run by compute shaders where the renderer has
 // them (Forward+, Mobile) and by the same operations on the CPU elsewhere (Compatibility).
 class SurfaceStateMap : public Node {
@@ -71,7 +71,7 @@ private:
 		int mode = OP_STAMP;
 		Vector2i rect_min;
 		Vector2i rect_size;
-		float p[16] = {};
+		float p[17] = {};
 	};
 
 	struct Level {
@@ -122,7 +122,8 @@ private:
 	float rain = 0.0f;
 	float rain_depth_rate = 0.0008f;
 	float dry_rate = 0.01f;
-	float evaporation = 0.0002f;
+	float evaporation = 0.00004f;
+	float infiltration = 0.0004f;
 	float flow = 0.2f;
 	float recover = 0.02f;
 	float regrow = 0.02f;
@@ -205,6 +206,8 @@ public:
 	float get_dry_rate() const;
 	void set_evaporation(float p_rate);
 	float get_evaporation() const;
+	void set_infiltration(float p_rate);
+	float get_infiltration() const;
 	void set_flow(float p_flow);
 	float get_flow() const;
 	void set_recover(float p_rate);

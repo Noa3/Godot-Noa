@@ -6,7 +6,7 @@
 	<description>
 		The node keeps two windows of cells around its [member target]: a coarse one (default 1024 x 1024 cells of 4 cm) and a fine one (default 512 x 512 cells of 1 cm) for the details of boots and tyres. Events change the cells ([method stamp], [method stamp_line], [method wet], rain); materials, terrain, weather and decals read them. Where the renderer has compute shaders (Forward+, Mobile) the events run on the GPU, elsewhere the same operations run on the CPU in smaller windows.
 		Materials read the map with the shader include from [method save_shader_include]. Without a [SurfaceStateMap] in the scene the include changes nothing, and nothing else in the engine depends on the node.
-		Every cell holds: displacement in metres (negative = pressed in), moisture, standing water in metres, snow in metres, compaction, mud, plant stand (1 = upright) and the age of the last print in seconds. The displacement is stored as 16 bit floats, which resolves well below a millimetre for prints up to a few centimetres deep.
+		Every cell holds: displacement in metres (negative = pressed in), moisture, standing water in metres, snow in metres, compaction, mud, plant stand (1 = upright) and the direction plants lie in (radians in the x-z plane, 0 = +x: the direction of the movement that flattened them). The displacement is stored as 16 bit floats, which resolves well below a millimetre for prints up to a few centimetres deep.
 		All events are plain values. With [member record_events] on, [method get_recorded_events] returns them in order; [method apply_event] plays them back, so a game can send them over the network or replay them.
 	</description>
 	<tutorials>
@@ -82,7 +82,7 @@
 			<param index="0" name="level" type="int" />
 			<param index="1" name="layer" type="int" />
 			<description>
-				Reads a level back as an [Image] of float RGBA (slow, meant for tests and tools). Layer 0 is displacement, moisture, water, snow; layer 1 is compaction, mud, plant stand, age. The image is indexed by cell number modulo the window size.
+				Reads a level back as an [Image] of float RGBA (slow, meant for tests and tools). Layer 0 is displacement, moisture (0 to 1 wet surface, 1 to 2 soil soaking full), water, snow; layer 1 is compaction, mud, plant stand, lean direction. The image is indexed by cell number modulo the window size.
 			</description>
 		</method>
 		<method name="is_ready" qualifiers="const">
@@ -108,7 +108,7 @@
 			<param index="5" name="pattern" type="int" enum="SurfaceStateMap.Pattern" default="0" />
 			<param index="6" name="options" type="Dictionary" default="{}" />
 			<description>
-				Presses a shape into the ground. [param yaw] turns the length axis in the x-z plane (0 = along +x). Options: [code]compaction[/code] (0.6), [code]mud[/code] (0, forms where the ground was wet), [code]flatten[/code] (0, plants lie down), [code]moisture[/code] (0), [code]lip[/code] (0.25, ridge pushed up around the print), [code]softness[/code] (0.12, edge), [code]tread_period[/code] (0.02 m), [code]tread_depth[/code] (0, share of the depth the tread bars are shallower by), [code]tread_phase[/code] (0, metres). Tread finer than two cells of a level is left out of that level.
+				Presses a shape into the ground. [param yaw] turns the length axis in the x-z plane (0 = along +x). Options: [code]compaction[/code] (0.6), [code]mud[/code] (0, forms where the ground was wet), [code]flatten[/code] (0, plants lie down), [code]moisture[/code] (0), [code]lip[/code] (0.25, ridge pushed up around the print), [code]softness[/code] (0.12, edge), [code]roughness[/code] (0.5 for [constant PATTERN_BOOT] and for lines, 0 otherwise: crumbling edge, rim and depth that vary along the print), [code]tread_period[/code] (0.02 m), [code]tread_depth[/code] (0, share of the depth the tread bars are shallower by), [code]tread_phase[/code] (0, metres). Tread finer than two cells of a level is left out of that level.
 			</description>
 		</method>
 		<method name="stamp_line">
@@ -119,7 +119,7 @@
 			<param index="3" name="depth" type="float" />
 			<param index="4" name="options" type="Dictionary" default="{}" />
 			<description>
-				Presses a track (a tyre) along a line, as a chain of overlapping rectangles. The tread phase follows the distance travelled so the pattern is continuous.
+				Presses a track (a tyre) along a line, as a chain of overlapping rectangles. The tread phase follows the distance travelled so the pattern is continuous. The track fades in and out over [code]fade[/code] metres (default: 0.4 of its length, at most 0.3 m, so many short lines make no beads; 0 turns it off). Options as for [method stamp]; [code]roughness[/code] is 0.5 here.
 			</description>
 		</method>
 		<method name="wet">
@@ -148,8 +148,11 @@
 		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
 			When off, nothing is kept and the global shader parameters are cleared.
 		</member>
-		<member name="evaporation" type="float" setter="set_evaporation" getter="get_evaporation" default="0.0002">
+		<member name="evaporation" type="float" setter="set_evaporation" getter="get_evaporation" default="0.00004">
 			Standing water lost per second, in metres.
+		</member>
+		<member name="infiltration" type="float" setter="set_infiltration" getter="get_infiltration" default="0.0004">
+			Metres of water per second that dry soil takes in. Standing water soaks the soil full (about 2 cm of water) and a full soil takes in nothing, so puddles on soaked ground stay; trodden ground (compaction) lets less through, so prints keep their water longest. One value for the whole map (sand takes in much more than clay); a terrain hook can change it per ground layer later.
 		</member>
 		<member name="fine_cell" type="float" setter="set_fine_cell" getter="get_fine_cell" default="0.01">
 			Size of a cell of the fine window in metres.

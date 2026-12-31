@@ -53,11 +53,16 @@ class SurfaceWeather : public Node {
 	Color snow_color = Color(0.93f, 0.95f, 1.0f);
 	float snow_roughness = 0.75f;
 	float noise_scale = 0.35f;
+	float rain = 0.0f;
+	bool use_surface_state = true;
+	ObjectID state_map_id; // The SurfaceStateMap this weather reads, if the scene has one.
+	bool rain_sent = false;
 
 	Ref<Resource> clouds; // A CloudLayer (atmosphere module) that follows the weather, set by name so the modules do not depend on each other.
 
 	Ref<ShaderMaterial> material;
 	static Ref<Shader> shader;
+	static Ref<Shader> shader_state;
 
 	HashSet<ObjectID> tracked;
 	// Meshes that have an overlay of their own (for example a SurfaceLayerMaterial). The developer's materials may be shared
@@ -80,6 +85,10 @@ class SurfaceWeather : public Node {
 	float to_wetness = 0.0f;
 	float to_snow = 0.0f;
 
+	static String _build_state_shader_code();
+	Ref<Shader> _get_shader();
+	void _update_state_map();
+	void _sync_rain();
 	void _ensure_material();
 	void _push_parameters();
 	void _push_material_parameters();
@@ -126,6 +135,11 @@ public:
 	Ref<Resource> get_clouds() const;
 	void set_noise_scale(float p_scale);
 	float get_noise_scale() const;
+
+	void set_use_surface_state(bool p_use);
+	bool is_using_surface_state() const;
+	void set_rain(float p_rain);
+	float get_rain() const;
 
 	void transition_to(float p_wetness, float p_snow, float p_duration);
 	void refresh();

@@ -86,15 +86,49 @@ export that does not use the class (`can_disable_if_unused`).
 - Backends: compute shaders on Forward+ and Mobile; the same operations run on the CPU (window up to 256 cells, same extent in metres for the coarse level) when the renderer has no compute (Compatibility). The CPU path is checked against the GPU path in the test.
 - Precision: RGBA16F stores displacement to 0.02 mm at 2 mm depth and 0.3 mm at 30 cm (test `unit`).
 
+## Stage 2a: SurfaceWeather reads the map
+
+`SurfaceWeather` (module `weather`) finds a `SurfaceStateMap` in the same scene by the group `surface_state_map` (set while the map is in the tree, not saved into scenes). Only then its overlay uses a second shader, built from the first one by inserting the map code at marked places; without a map (or with `use_surface_state = false`) the original shader runs and nothing changes. Taking the map out of the scene switches back.
+
+- The weather's `wetness` stays the floor; the map adds local wetness (rain, `wet()` events), standing water (puddles where rain collected, besides the noise puddles of the weather), mud (brown, glossy), trampled ground (slightly darker) and the pressed-in normal of prints. Snow: the map's snow depth and compaction (a trodden path in snow shows the ground). The map's snow channel is filled by stage 4.
+- `SurfaceWeather.rain` (0 to 1) is handed to the map. 0 never overrides a rain set on the map directly.
+- With a map in the scene the overlay stays on the meshes in dry weather (prints show in dry weather too). The overlay is a blended layer: dry prints show as darker, slightly shaped dents. Full relief needs the material to read the map itself (shader include).
+- Needs the module `surface_state` in the build (`#ifdef MODULE_SURFACE_STATE_ENABLED`); without it `SurfaceWeather` is the same as before. This PR is based on the stage 1 branch because the shader reads the globals registered there.
+
+## Natural prints (stage 2a follow-up)
+
+- Boot: one sole outline (narrow waist, wider heel and ball, rounded ends) instead of two ellipses; the arch is pressed in less than the heel (stepped), the heel a little deeper. Tread bars sit inside a solid border.
+- `roughness` option (0.5 for boots and lines, 0 for plain shapes): the edge crumbles (noise of the world position), the rim varies in height, the depth wanders by about +-25 % along a track. Only world-position noise is used, so the GPU and CPU backends and a replay agree.
+- `stamp_line` fades in and out (`fade`, default 0.4 of the length, at most 0.3 m, so many short lines make no beads).
+- The include blends the fine and coarse level at the edge of the fine window; the normal function now adds the print's slope to the material's own normal and flattens small bumps inside trodden ground.
+- Picture: `prints_dirt_dry_wet.jpg`, `prints_sand_dry_wet.jpg` (PR 571 dirt and sand, dry and wet, wide and near). The wet scene shows darker, glossier ground and mud in the prints; standing water in the prints needs longer rain than the test gives.
+
+## Standing water and soaking (water branch)
+
+- Moisture runs from 0 to 2: 0..1 is the wet surface, 1..2 is soil soaking full. New property `infiltration` (m/s, default 0.0004): standing water soaks in, trodden ground (compaction) lets 70 % less through, and soil that is full takes in nothing. So puddles in prints and tracks last, and soaked ground dries slowly (minutes after the rain, about an hour in the test).
+- `evaporation` default is 0.00004 m/s (it was 0.0002), so a few millimetres of water last minutes.
+- Standing water is drawn flat and mirror-like whatever lies under it (the include flattens the normal).
+- Wetness is not even: noise of the position, and `apply_surface_state(s, albedo, roughness, height01)` makes hollows wetter than tops when the material gives its height (0 low, 1 high). Soaked ground is wet everywhere.
+- Look of the water (follow-up): the include's water is the wet ground below it, darker with depth, roughness 0.03; materials set `SPECULAR = mix(0.5, 1.0, surface_state_water(s))` to get a real reflection (the test scene has a sky). Water thinner than about 6 mm reads as a wet film, so the walls and rim of a print stay above the water line; the flat normal fades in over a few millimetres. Ground within about 8 cm of standing water is wetter (`SurfaceState.halo`).
+- Pictures (v3 is the current one): `prints_dirt_dry_wet_v3.jpg`, `prints_sand_dry_wet_v3.jpg`, earlier `prints_dirt_dry_wet_v2.jpg`, `prints_sand_dry_wet_v2.jpg`: after 45 s of rain at 0.5, the prints and tyre tracks hold water, the flat ground does not.
+
+## Stage 3: decal_kit and wind_kit
+
+- `DecalTrail3D` (decal_kit): with a map in the scene and flat ground inside its window, footprints (boot stamp, `flatten`, tread) and track pieces (`stamp_line`) go into the map instead of decals: real depth, mud, water, no decal budget. Outside the window, on walls and slopes, with `use_surface_state = false`, in builds without the module, and for ribbon trails, nothing changes. Test: `misc/noa/packages/decal_kit/tests/state.gd` (needs the module build; the existing `tests/run.gd` still passes with the stock engine).
+- `wind_grass_trampled.gdshader` (wind_kit): like `wind_grass.gdshader`, plus blades lie down where the map's plant stand is low (each towards its own direction) and look paler. Prints and tracks set `flatten` (the trail hook does by default); plants stand up again with the map's `regrow`. Needs the include saved with `save_shader_include`. Test: `-- grass <out> <wind_kit dir>`.
+- Lane of trampled grass (follow-up): the map keeps the direction plants lie in (channel B.a, radians; it replaces the "age" channel, which nothing used). A stamp with `flatten` lays plants down over a wider area than the print (half bent at the edge, fully flat inside) towards the stamp's yaw, i.e. the walking direction. The shader scatters each blade a little around that direction and crushes lying plants shorter (`crush`), so the ground shows in the lane. Picture: `trampled_grass_v2.jpg` (eye height at an angle, and from above).
+- Not done: `DecalPuddles3D` still follows the weather scalar (the map's water would replace it, but its puddles are decals on fixed spots); foliage of the terrain module (stage 2b).
+
 ## Tests
 
 Build a template with the module (`scons target=template_debug disable_path_overrides=no module_surface_state_enabled=yes ...`), then in `modules/surface_state/tests/project`:
 
     godot --rendering-driver vulkan --path . -- unit            # checks, prints ok/FAIL lines
     godot --rendering-driver vulkan --path . -- picture /tmp/o  # boot prints and tyre tracks, fine and coarse
+    godot --rendering-driver vulkan --path . -- weather /tmp/o  # SurfaceWeather with and without a map (also needs module weather)
 
 On lavapipe (no GPU): `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a godot ...`.
 
 ## Not in stage 1 (next stages)
 
-Hooks in `SurfaceWeather`, terrain and foliage (stage 2), decal_kit trails and wind kit (stage 3), snow accumulation, melt and saving the map (stage 4); dirty tiles for the time step (it runs over the whole window now, at 4 Hz, 1.3 M cells); a compute-less test of the CPU backend under a real Compatibility renderer (it is only exercised here with `prefer_gpu = false` on Vulkan).
+Hooks in terrain and foliage (stage 2b; they live on branches that are not merged yet), decal_kit trails and wind kit snow accumulation, melt and saving the map (stage 4); dirty tiles for the time step (it runs over the whole window now, at 4 Hz, 1.3 M cells); a compute-less test of the CPU backend under a real Compatibility renderer (it is only exercised here with `prefer_gpu = false` on Vulkan).

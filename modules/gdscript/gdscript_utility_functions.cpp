@@ -31,10 +31,12 @@
 #include "gdscript_utility_functions.h"
 
 #include "gdscript.h"
+#include "gdscript_string_codec.h"
 
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
 #include "core/object/object.h"
+#include "core/os/mutex.h"
 #include "core/templates/a_hash_map.h"
 #include "core/templates/vector.h"
 #include "core/variant/typed_array.h"
@@ -505,6 +507,68 @@ struct GDScriptUtilityFunctionsDefinitions {
 		r_error.argument = 1;
 		r_error.expected = Variant::NIL;
 	}
+
+	// Build protection (export option `gdscript/obfuscate_strings`): give back a string literal
+	// that the export scrambled. The scrambled text is a constant of the script, so the very same
+	// String buffer arrives at every call from the same place in the code. The result is therefore
+	// cached by the address of that buffer (a pointer lookup, no hashing of the text): a literal
+	// inside a per-frame function costs one lookup per use, not a decode. The entry keeps its own
+	// reference to the buffer, so the address can never be reused by other text while it is cached.
+	enum ScrambledKind {
+		SCRAMBLED_STRING,
+		SCRAMBLED_STRING_NAME,
+		SCRAMBLED_NODE_PATH,
+		SCRAMBLED_KIND_MAX,
+	};
+	struct ScrambledEntry {
+		String keep_alive;
+		Variant value;
+	};
+	static inline Mutex scrambled_mutex;
+	static inline AHashMap<const void *, ScrambledEntry> scrambled_cache[SCRAMBLED_KIND_MAX];
+
+	static inline void _unscramble(Variant *r_ret, const Variant **p_args, int p_arg_count, Callable::CallError &r_error, ScrambledKind p_kind) {
+		DEBUG_VALIDATE_ARG_COUNT(1, 1);
+		DEBUG_VALIDATE_ARG_TYPE(0, Variant::STRING);
+		const String encoded = *p_args[0];
+		const void *key = encoded.ptr();
+		MutexLock lock(scrambled_mutex);
+		if (likely(key != nullptr)) {
+			const ScrambledEntry *cached = scrambled_cache[p_kind].getptr(key);
+			if (likely(cached != nullptr)) {
+				*r_ret = cached->value;
+				return;
+			}
+		}
+		String text;
+		VALIDATE_ARG_CUSTOM(0, Variant::STRING, !GDScriptStringCodec::decode(encoded, text), "Invalid scrambled string.");
+		Variant value;
+		switch (p_kind) {
+			case SCRAMBLED_STRING_NAME:
+				value = StringName(text);
+				break;
+			case SCRAMBLED_NODE_PATH:
+				value = NodePath(text);
+				break;
+			default:
+				value = text;
+				break;
+		}
+		scrambled_cache[p_kind].insert(key, { encoded, value });
+		*r_ret = value;
+	}
+
+	static inline void ___gdnoa_s(Variant *r_ret, const Variant **p_args, int p_arg_count, Callable::CallError &r_error) {
+		_unscramble(r_ret, p_args, p_arg_count, r_error, SCRAMBLED_STRING);
+	}
+
+	static inline void ___gdnoa_n(Variant *r_ret, const Variant **p_args, int p_arg_count, Callable::CallError &r_error) {
+		_unscramble(r_ret, p_args, p_arg_count, r_error, SCRAMBLED_STRING_NAME);
+	}
+
+	static inline void ___gdnoa_p(Variant *r_ret, const Variant **p_args, int p_arg_count, Callable::CallError &r_error) {
+		_unscramble(r_ret, p_args, p_arg_count, r_error, SCRAMBLED_NODE_PATH);
+	}
 };
 
 struct GDScriptUtilityFunctionInfo {
@@ -589,10 +653,18 @@ void GDScriptUtilityFunctions::register_functions() {
 	REGISTER_FUNC( get_stack,      false, RET(ARRAY),         NOARGS,                                  false, varray(     ));
 	REGISTER_FUNC( len,            true,  RET(INT),           ARGS( ARGVAR("var")                   ), false, varray(     ));
 	REGISTER_FUNC( is_instance_of, true,  RET(BOOL),          ARGS( ARGVAR("value"), ARGVAR("type") ), false, varray(     ));
+	// Hidden helpers of the export option `gdscript/obfuscate_strings` (not constant on purpose, so the
+	// analyzer never folds the scrambled text back into a plain constant; not shown in the editor).
+	REGISTER_FUNC( ___gdnoa_s,     false, RET(STRING),        ARGS( ARG("data", STRING)             ), false, varray(     ));
+	REGISTER_FUNC( ___gdnoa_n,     false, RET(STRING_NAME),   ARGS( ARG("data", STRING)             ), false, varray(     ));
+	REGISTER_FUNC( ___gdnoa_p,     false, RET(NODE_PATH),     ARGS( ARG("data", STRING)             ), false, varray(     ));
 	/* clang-format on */
 }
 
 void GDScriptUtilityFunctions::unregister_functions() {
+	for (int i = 0; i < GDScriptUtilityFunctionsDefinitions::SCRAMBLED_KIND_MAX; i++) {
+		GDScriptUtilityFunctionsDefinitions::scrambled_cache[i].clear();
+	}
 	utility_function_name_table.clear();
 	utility_function_table.clear();
 }
@@ -644,6 +716,10 @@ bool GDScriptUtilityFunctions::is_function_constant(const StringName &p_function
 	GDScriptUtilityFunctionInfo *info = utility_function_table.getptr(p_function);
 	ERR_FAIL_NULL_V(info, false);
 	return info->is_constant;
+}
+
+bool GDScriptUtilityFunctions::is_internal_function(const StringName &p_function) {
+	return String(p_function).begins_with("__gdnoa_");
 }
 
 bool GDScriptUtilityFunctions::function_exists(const StringName &p_function) {

@@ -599,6 +599,9 @@ void GDScriptLanguage::get_public_functions(List<MethodInfo> *r_functions) const
 	GDScriptUtilityFunctions::get_function_list(&functions);
 
 	for (const StringName &E : functions) {
+		if (GDScriptUtilityFunctions::is_internal_function(E)) {
+			continue;
+		}
 		r_functions->push_back(GDScriptUtilityFunctions::get_function_info(E));
 	}
 
@@ -1805,6 +1808,9 @@ static void _find_identifiers(const GDScriptParser::CompletionContext &p_context
 	GDScriptUtilityFunctions::get_function_list(&functions);
 
 	for (const StringName &E : functions) {
+		if (GDScriptUtilityFunctions::is_internal_function(E)) {
+			continue;
+		}
 		MethodInfo function = GDScriptUtilityFunctions::get_function_info(E);
 		EditorLanguage::CompletionOption option(String(E), EditorLanguage::CompletionKind::FUNCTION);
 		if (p_add_braces) {

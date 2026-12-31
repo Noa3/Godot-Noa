@@ -158,7 +158,7 @@ added when it is switched off. `calm_idle_amount` scales it.
 `PuppeteerFigure.random_seed` (0 by default = random, as before) makes the random blink times and the calm idle repeatable: two figures with the
 same non-zero seed blink and glance at the same moments, which is what you want for tests and recorded clips.
 
-The method follows layered-avatar-studio (MIT); the copyright notices and the licence text are in `THIRD_PARTY_NOTICES.md`.
+The speech code is our own. The vowel detector is a port with its own notice, see `THIRD_PARTY_NOTICES.md`.
 
 ## Building figures with an AI agent
 

@@ -936,7 +936,7 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 				const real_t state_speed = UnityYAML::to_float(st->data.get("m_Speed", 1.0), 1.0);
 				const bool speed_param = UnityYAML::to_int(st->data.get("m_SpeedParameterActive", 0), 0) != 0 && !String(st->data.get("m_SpeedParameter", "")).is_empty();
 				const bool time_param = UnityYAML::to_int(st->data.get("m_TimeParameterActive", 0), 0) != 0 && !String(st->data.get("m_TimeParameter", "")).is_empty();
-				if (node.is_valid() && (!Math::is_equal_approx(state_speed, 1.0) || speed_param || time_param)) {
+				if (node.is_valid() && (!Math::is_equal_approx((double)state_speed, 1.0) || speed_param || time_param)) {
 					if (ClassDB::class_exists("AnimationNodeUnityMotion")) {
 						Ref<AnimationNodeBlendTree> wrapper;
 						wrapper.instantiate();

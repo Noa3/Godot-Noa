@@ -30,10 +30,13 @@
 
 #include "bb_terrain.h"
 
+#include "bb_terrain_state.h"
+
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/3d/camera_3d.h"
+#include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/3d/world_3d.h"
 #include "servers/rendering/rendering_server.h"
@@ -48,6 +51,7 @@
 #endif
 
 Ref<Shader> BBTerrain::shader;
+Ref<Shader> BBTerrain::shader_state;
 
 // The terrain shader. The vertex stage reads the height map, so the same ring mesh serves every level.
 // Level L is drawn with cells 2^L times larger than the height map cells. The outer part of a ring morphs onto the
@@ -80,6 +84,7 @@ uniform int slope_layer = -1;
 uniform vec2 slope_range = vec2(35.0, 50.0);
 uniform float normal_strength = 1.0;
 uniform bool use_normals = false;
+//@state_declarations
 
 varying vec2 v_cell;
 varying flat float v_lod;
@@ -169,25 +174,106 @@ void fragment() {
 		macro = 1.0 + (n - 0.5) * macro_strength;
 	}
 
-	ALBEDO = albedo * macro;
-	ROUGHNESS = dot(w, layer_roughness);
+	vec3 final_albedo = albedo * macro;
+	float final_rough = dot(w, layer_roughness);
+//@state_apply
+	ALBEDO = final_albedo;
+	ROUGHNESS = final_rough;
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+//@state_normal
 }
 )";
 
-void BBTerrain::cleanup_static() {
-	shader.unref();
+// Godot-Noa: what a SurfaceStateMap knows about the ground (prints, wetness, mud, standing water, snow) on the
+// terrain. Only used while such a node is in the tree; the code above is used otherwise.
+static const char *TERRAIN_STATE_DECLARATIONS = R"(
+uniform vec3 state_snow_color : source_color = vec3(0.93, 0.95, 1.0);
+)";
+
+static const char *TERRAIN_STATE_APPLY = R"(
+	vec3 state_wp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	SurfaceState st = sample_surface_state(state_wp);
+	apply_surface_state(st, final_albedo, final_rough);
+	// Snow that is left after the prints pressed it down, on ground that faces up; trodden snow is a little thinner.
+	float snow_left = max(st.snow + min(st.displacement, 0.0), 0.0);
+	float snow_cover = st.weight * smoothstep(0.003, 0.03, snow_left) * smoothstep(0.5, 0.8, wn.y) * (1.0 - 0.25 * st.compaction);
+	final_albedo = mix(final_albedo, state_snow_color, snow_cover);
+	final_rough = mix(final_rough, 0.75, snow_cover);
+	SPECULAR = mix(0.5, 0.9, surface_state_water(st));
+)";
+
+static const char *TERRAIN_STATE_NORMAL = R"(
+	NORMAL = surface_state_normal(NORMAL, state_wp, st, VIEW_MATRIX);
+)";
+
+static String _terrain_state_shader_code() {
+	String code = TERRAIN_SHADER_CODE;
+	code = code.replace("//@state_declarations", BBTerrainState::include_code() + String(TERRAIN_STATE_DECLARATIONS));
+	code = code.replace("//@state_apply", TERRAIN_STATE_APPLY);
+	code = code.replace("//@state_normal", TERRAIN_STATE_NORMAL);
+	return code;
 }
 
-void BBTerrain::_ensure_material() {
+void BBTerrain::cleanup_static() {
+	shader.unref();
+	shader_state.unref();
+}
+
+Ref<Shader> BBTerrain::_get_shader() {
+	if (state_map_id.is_valid()) {
+		if (shader_state.is_null()) {
+			shader_state.instantiate();
+			shader_state->set_code(_terrain_state_shader_code());
+		}
+		return shader_state;
+	}
 	if (shader.is_null()) {
 		shader.instantiate();
 		shader->set_code(TERRAIN_SHADER_CODE);
 	}
+	return shader;
+}
+
+void BBTerrain::_ensure_material() {
 	if (material.is_null()) {
 		material.instantiate();
-		material->set_shader(shader);
+		material->set_shader(_get_shader());
 	}
+}
+
+// With a SurfaceStateMap in the scene the terrain uses the shader that reads it; without one, the original shader.
+void BBTerrain::_update_state_map() {
+	ObjectID found;
+	if (use_surface_state) {
+		found = BBTerrainState::find_map(this);
+	}
+	if (found == state_map_id) {
+		return;
+	}
+	state_map_id = found;
+	if (material.is_valid()) {
+		material->set_shader(_get_shader());
+	}
+}
+
+void BBTerrain::_node_added(Node *p_node) {
+	if (BBTerrainState::is_map(p_node)) {
+		callable_mp(this, &BBTerrain::_update_state_map).call_deferred();
+	}
+}
+
+void BBTerrain::_node_removed(Node *p_node) {
+	if (state_map_id.is_valid() && p_node->get_instance_id() == state_map_id) {
+		state_map_id = ObjectID();
+		if (material.is_valid()) {
+			material->set_shader(_get_shader());
+		}
+	}
+}
+
+void BBTerrain::set_use_surface_state(bool p_use) {
+	use_surface_state = p_use;
+	_update_state_map();
 }
 
 Ref<ArrayMesh> BBTerrain::_build_mesh(bool p_with_hole) {
@@ -515,6 +601,20 @@ void BBTerrain::_rebuild() {
 
 void BBTerrain::_notification(int p_what) {
 	switch (p_what) {
+		case NOTIFICATION_ENTER_TREE: {
+			get_tree()->connect("node_added", callable_mp(this, &BBTerrain::_node_added));
+			get_tree()->connect("node_removed", callable_mp(this, &BBTerrain::_node_removed));
+			_update_state_map();
+		} break;
+
+		case NOTIFICATION_EXIT_TREE: {
+			if (get_tree()->is_connected("node_added", callable_mp(this, &BBTerrain::_node_added))) {
+				get_tree()->disconnect("node_added", callable_mp(this, &BBTerrain::_node_added));
+				get_tree()->disconnect("node_removed", callable_mp(this, &BBTerrain::_node_removed));
+			}
+			state_map_id = ObjectID();
+		} break;
+
 		case NOTIFICATION_ENTER_WORLD: {
 			in_world = true;
 			set_notify_transform(true);
@@ -777,6 +877,8 @@ void BBTerrain::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_slope_end"), &BBTerrain::get_slope_end);
 	ClassDB::bind_method(D_METHOD("set_macro_variation", "amount"), &BBTerrain::set_macro_variation);
 	ClassDB::bind_method(D_METHOD("get_macro_variation"), &BBTerrain::get_macro_variation);
+	ClassDB::bind_method(D_METHOD("set_use_surface_state", "use"), &BBTerrain::set_use_surface_state);
+	ClassDB::bind_method(D_METHOD("is_using_surface_state"), &BBTerrain::is_using_surface_state);
 	ClassDB::bind_method(D_METHOD("set_normal_strength", "strength"), &BBTerrain::set_normal_strength);
 	ClassDB::bind_method(D_METHOD("get_normal_strength"), &BBTerrain::get_normal_strength);
 	ClassDB::bind_method(D_METHOD("set_shadow_mode", "mode"), &BBTerrain::set_shadow_mode);
@@ -816,6 +918,7 @@ void BBTerrain::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "slope_end", PROPERTY_HINT_RANGE, "0,90,0.5,suffix:\u00B0"), "set_slope_end", "get_slope_end");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "macro_variation", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_macro_variation", "get_macro_variation");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "normal_strength", PROPERTY_HINT_RANGE, "0,4,0.01,or_greater"), "set_normal_strength", "get_normal_strength");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_surface_state"), "set_use_surface_state", "is_using_surface_state");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "shadow_mode", PROPERTY_HINT_ENUM, "Off,On,Double-Sided,Shadows Only"), "set_shadow_mode", "get_shadow_mode");
 
 	ADD_GROUP("Collision", "collision_");

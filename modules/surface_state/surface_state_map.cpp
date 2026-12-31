@@ -421,29 +421,82 @@ void SurfaceStateMap::_queue(const Op &p_op) {
 	ops.push_back(p_op);
 }
 
-void SurfaceStateMap::_flush() {
-	if (ops.is_empty()) {
-		return;
-	}
-	if (gpu_state == GPU_PENDING) {
+// Hands queued operations to the GPU (or runs them on the CPU) in order, but at most `p_max_steps` time steps at once.
+// A long catch-up (a time skip, a replay, a save that is loaded) would otherwise put thousands of dispatches into one
+// frame, which a weak GPU does not survive (driver timeout, device lost). What is left stays queued for the next frame.
+void SurfaceStateMap::_flush_slice(int p_max_steps) {
+	if (ops.is_empty() || gpu_state == GPU_PENDING) {
 		return; // Kept until the device is ready.
+	}
+	int n = 0;
+	int steps = 0;
+	while (n < int(ops.size())) {
+		if (ops[n].mode == OP_STEP) {
+			if (steps >= p_max_steps) {
+				break;
+			}
+			steps++;
+		}
+		n++;
+	}
+	if (n == 0) {
+		return;
 	}
 	if (gpu_state == GPU_READY) {
 		{
 			MutexLock lock(render_mutex);
-			for (const Op &op : ops) {
-				render_ops.push_back(op);
+			for (int i = 0; i < n; i++) {
+				render_ops.push_back(ops[i]);
 			}
 		}
-		ops.clear();
 		RenderingServer::get_singleton()->call_on_render_thread(callable_mp(this, &SurfaceStateMap::_gpu_execute));
-		return;
+	} else {
+		for (int i = 0; i < n; i++) {
+			_cpu_execute(ops[i]);
+		}
 	}
-	for (const Op &op : ops) {
-		_cpu_execute(op);
+	if (n == int(ops.size())) {
+		ops.clear();
+	} else {
+		LocalVector<Op> rest;
+		for (int i = n; i < int(ops.size()); i++) {
+			rest.push_back(ops[i]);
+		}
+		ops = rest;
 	}
-	ops.clear();
-	_cpu_upload();
+	if (gpu_state != GPU_READY) {
+		_cpu_upload();
+	}
+}
+
+// The slice per frame. The CPU backend does the work on the main thread, so it gets a smaller one.
+void SurfaceStateMap::_flush() {
+	_flush_slice(gpu_state == GPU_READY ? MAX(catch_up_steps, 1) : MAX(catch_up_steps / 8, 1));
+}
+
+// Everything queued is done before this returns (for reading the state back): in slices, and on the GPU with a wait
+// between them so that the device never has more than one slice of work in front of it.
+void SurfaceStateMap::_flush_all() {
+	while (!ops.is_empty()) {
+		int before = ops.size();
+		if (gpu_state == GPU_READY) {
+			_flush_slice(MAX(catch_up_steps, 1));
+			if (!ops.is_empty()) {
+				// Reading a small texture back makes the device finish what it was given.
+				for (int i = LEVELS - 1; i >= 0; i--) {
+					if (levels[i].in_use && levels[i].tex_b.is_valid()) {
+						RenderingServer::get_singleton()->texture_2d_get(levels[i].tex_b->get_rid());
+						break;
+					}
+				}
+			}
+		} else {
+			_flush_slice(0x7fffffff);
+		}
+		if (int(ops.size()) == before) {
+			break; // Nothing moved (the device is not ready).
+		}
+	}
 }
 
 void SurfaceStateMap::_gpu_execute() {
@@ -1092,7 +1145,17 @@ void SurfaceStateMap::advance(float p_dt) {
 }
 
 void SurfaceStateMap::flush() {
-	_flush();
+	_flush_all();
+}
+
+int SurfaceStateMap::get_pending_steps() const {
+	int n = 0;
+	for (const Op &op : ops) {
+		if (op.mode == OP_STEP) {
+			n++;
+		}
+	}
+	return n;
 }
 
 void SurfaceStateMap::apply_event(const Dictionary &p_event) {
@@ -1142,7 +1205,7 @@ Ref<Image> SurfaceStateMap::_read_back(int p_level, int p_layer) {
 	ERR_FAIL_INDEX_V(p_level, LEVELS, Ref<Image>());
 	Level &l = levels[p_level];
 	ERR_FAIL_COND_V(!l.in_use, Ref<Image>());
-	_flush();
+	_flush_all();
 	if (gpu_state == GPU_READY) {
 		Ref<Texture2DRD> tex = p_layer == 0 ? l.tex_a[l.cur] : l.tex_b;
 		ERR_FAIL_COND_V(tex.is_null(), Ref<Image>());
@@ -1216,8 +1279,19 @@ void SurfaceStateMap::request_state_bytes() {
 	if (snapshot_pending) {
 		return;
 	}
+	snapshot_pending = true;
+	snapshot_deferred = true;
+	_try_begin_snapshot();
+}
+
+// The state is saved once everything queued has been done (a long catch-up is done a slice per frame, see _flush).
+void SurfaceStateMap::_try_begin_snapshot() {
 	_wait_snapshot();
 	_flush();
+	if (!ops.is_empty()) {
+		return;
+	}
+	snapshot_deferred = false;
 	snapshot_header = SnapshotHeader();
 	snapshot_expected = 0;
 	for (int i = 0; i < LEVELS; i++) {
@@ -1423,8 +1497,9 @@ Error SurfaceStateMap::restore_state_bytes(const PackedByteArray &p_bytes) {
 	int64_t got = Compression::decompress(raw.ptrw(), raw_size, d + o, packed_size, Compression::MODE_ZSTD);
 	ERR_FAIL_COND_V_MSG(got != int64_t(raw_size), ERR_FILE_CORRUPT, "SurfaceStateMap: the saved state is damaged.");
 
-	// What was queued before is done first, then the state is replaced.
-	_flush();
+	// Whatever was still queued belongs to the state that is replaced now.
+	ops.clear();
+	snapshot_deferred = false;
 	int64_t pos = 0;
 	for (int i = 0; i < LEVELS; i++) {
 		Level &l = levels[i];
@@ -1512,6 +1587,9 @@ void SurfaceStateMap::_notification(int p_what) {
 				advance(get_process_delta_time());
 			}
 			_flush();
+			if (snapshot_deferred) {
+				_try_begin_snapshot();
+			}
 			_publish();
 		} break;
 	}
@@ -1642,6 +1720,14 @@ float SurfaceStateMap::get_temperature() const {
 	return temperature;
 }
 
+void SurfaceStateMap::set_catch_up_steps(int p_steps) {
+	catch_up_steps = MAX(p_steps, 1);
+}
+
+int SurfaceStateMap::get_catch_up_steps() const {
+	return catch_up_steps;
+}
+
 void SurfaceStateMap::set_max_events(int p_count) {
 	max_events = MAX(p_count, 0);
 }
@@ -1719,6 +1805,9 @@ void SurfaceStateMap::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_melt_rate"), &SurfaceStateMap::get_melt_rate);
 	ClassDB::bind_method(D_METHOD("set_event_lifetime", "seconds"), &SurfaceStateMap::set_event_lifetime);
 	ClassDB::bind_method(D_METHOD("get_event_lifetime"), &SurfaceStateMap::get_event_lifetime);
+	ClassDB::bind_method(D_METHOD("get_pending_steps"), &SurfaceStateMap::get_pending_steps);
+	ClassDB::bind_method(D_METHOD("set_catch_up_steps", "steps"), &SurfaceStateMap::set_catch_up_steps);
+	ClassDB::bind_method(D_METHOD("get_catch_up_steps"), &SurfaceStateMap::get_catch_up_steps);
 	ClassDB::bind_method(D_METHOD("set_max_events", "count"), &SurfaceStateMap::set_max_events);
 	ClassDB::bind_method(D_METHOD("get_max_events"), &SurfaceStateMap::get_max_events);
 	ClassDB::bind_method(D_METHOD("compact_recorded_events"), &SurfaceStateMap::compact_recorded_events);
@@ -1768,6 +1857,7 @@ void SurfaceStateMap::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "event_lifetime", PROPERTY_HINT_RANGE, "0,36000,1,suffix:s"), "set_event_lifetime", "get_event_lifetime");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_events", PROPERTY_HINT_RANGE, "0,1000000,100"), "set_max_events", "get_max_events");
 	ADD_GROUP("Backend", "");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "catch_up_steps", PROPERTY_HINT_RANGE, "1,1024,1"), "set_catch_up_steps", "get_catch_up_steps");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "prefer_gpu"), "set_prefer_gpu", "get_prefer_gpu");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "record_events"), "set_record_events", "is_recording_events");
 

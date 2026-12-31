@@ -432,8 +432,8 @@ What was taken over (in GDScript, tested):
   3 s frame does not throw the head. Off by default; existing figures are unchanged.
 - `PuppeteerFigure.random_seed`: 0 (default) = random as before; any other value makes blink times and calm idle repeatable.
 
-`THIRD_PARTY_NOTICES.md` in the package keeps the copyright notices and the licence texts of
-mesh-avatar-studio (the origin of the cue format and of the ideas for the rig check and the skill; no code of it is in the package).
+The package has no `THIRD_PARTY_NOTICES.md` any more: no code of mesh-avatar-studio or Keshin2D is left (the cue layout, the vowel file
+layout and the kinds of measurement of the rig check are interface facts and ideas, which need no credit).
 `tests/run_speech.gd` has 97 checks. Not done: speaking is not in the Studio yet (preview with a sound), and Ogg or MP3 sounds
 need a vowel file with `vol` (only WAV can be measured).
 
@@ -531,7 +531,6 @@ key shapes that fight). A whole layer squashed to a line (an eye shutting) is no
   prints one line per finding and exits with 0 (no errors), 1 (errors) or 2 (file cannot be read). Open the project once with
   `godot --headless --editor --quit --path <project>` first.
 
-The kinds of measurement follow mesh-avatar-studio's `docs/quality.md` (MIT, see `THIRD_PARTY_NOTICES.md`).
 
 ## Building figures with an AI agent (0.17.0)
 

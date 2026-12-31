@@ -465,16 +465,22 @@ func test_lod_node() -> void:
 func test_cards() -> void:
 	var g := HairGroom.load_from_file("res://data/hair.abc")
 	var strands := g.get_strand_count()
-	check(g.get_card_count(100.0) == 1, "one huge cell: one card")
-	check(g.get_card_count(0.0001) == strands, "tiny cells: a card for every strand (%d)" % g.get_card_count(0.0001))
+	check(g.get_card_count(100.0, 1) == 1, "one huge cell: one card")
+	check(g.get_card_count(100.0, 3) == 3, "one huge cell in 3 layers: 3 cards")
+	check(g.get_card_count(0.0001, 1) == strands, "tiny cells: a card for every strand (%d)" % g.get_card_count(0.0001, 1))
+	check(g.get_card_count(0.05, 0) == 0 and g.get_card_count(0.05, 5) == 0, "0 or 5 layers are refused")
+	check(g.get_card_count(0.05, 3) > g.get_card_count(0.05, 1), "more layers, more cards")
 	var width := g.get_aabb().size.length() / 6.0
 	var cards := g.get_card_count(width)
 	check(cards > 1 and cards < strands, "a middle cell size groups the strands (%d cards)" % cards)
 	var mesh := g.build_card_mesh({"card_width": width, "points_per_card": 6})
+	var one_layer := g.build_card_mesh({"card_width": width, "points_per_card": 6, "layers": 1})
+	check(one_layer.surface_get_array_len(0) == g.get_card_count(width, 1) * 12, "one layer: cards of layer 0 only")
+	check(g.build_card_mesh({"layers": 0}) == null and g.build_card_mesh({"layers": 5}) == null, "0 or 5 layers are refused (mesh)")
 	check(mesh != null and mesh.surface_get_array_len(0) == cards * 12, "card mesh has 2 x 6 vertices per card")
 	var arrays := mesh.surface_get_arrays(0)
 	check(arrays[Mesh.ARRAY_INDEX].size() == cards * 5 * 6, "5 quads per card")
-	var box := g.get_aabb().grow(width)
+	var box := g.get_aabb().grow(width * 2.0)
 	var inside := true
 	for v: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
 		if not box.has_point(v):
@@ -496,6 +502,21 @@ func test_cards() -> void:
 	for k in range(0, v2.size(), 12):
 		side = side and n[k].dot(v2[k] - center) > -0.001
 	check(side, "cards face away from the head at their roots")
+	# A card of a single strand is as long as the strand (the mean of many strands would be shorter, and is stretched to the mean length).
+	var single: PackedVector3Array = g.build_card_mesh({"card_width": 0.0001, "layers": 1, "points_per_card": 8}).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var card_length := 0.0
+	for k in 7:
+		card_length += ((single[2 * k + 2] + single[2 * k + 3]) * 0.5).distance_to((single[2 * k] + single[2 * k + 1]) * 0.5)
+	check(near(card_length, g.get_strand_length(0), g.get_strand_length(0) * 0.03), "a one-strand card is as long as its strand (%f of %f)" % [card_length, g.get_strand_length(0)])
+	# Cards of strands that spread out are not shorter than the strands.
+	var wide: PackedVector3Array = g.build_card_mesh({"card_width": 100.0, "layers": 1, "points_per_card": 8}).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var wide_length := 0.0
+	for k in 7:
+		wide_length += ((wide[2 * k + 2] + wide[2 * k + 3]) * 0.5).distance_to((wide[2 * k] + wide[2 * k + 1]) * 0.5)
+	check(wide_length >= g.get_average_strand_length() * 0.99, "a card of all strands is as long as the average strand (%f of %f)" % [wide_length, g.get_average_strand_length()])
+	# Shading normals are bent around the head: not all the same on one card.
+	var round_normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	check(round_normals[0].distance_to(round_normals[1]) > 0.001, "the two sides of a card have different normals")
 	check(g.build_card_mesh({"card_width": 0.0}) == null, "a card width of 0 is refused")
 	check(g.build_card_mesh({"points_per_card": 1}) == null, "one point per card is refused")
 	var again := g.build_card_mesh({"card_width": width, "points_per_card": 6}).surface_get_arrays(0)
@@ -509,7 +530,16 @@ func test_cards() -> void:
 			if image.get_pixel(x, y).a > 0.5:
 				covered += 1
 	var share := covered / (64.0 * 128.0)
-	check(share > 0.15 and share < 0.75, "card texture is partly covered (%f)" % share)
+	check(share > 0.4 and share < 0.9, "card texture is partly covered (%f)" % share)
+	check(image.has_mipmaps(), "card texture has mipmaps")
+	var last := image.get_mipmap_count()
+	var data := image.get_data()
+	var alpha_first := 0.0
+	for i in range(3, 64 * 128 * 4, 4):
+		alpha_first += data[i]
+	alpha_first /= 64.0 * 128.0
+	var alpha_last := data[image.get_mipmap_offset(last) + 3]
+	check(absf(alpha_last - alpha_first) <= alpha_first * 0.03 + 1.0, "the smallest mip keeps the mean alpha (%f of %f)" % [alpha_last, alpha_first])
 	check(image.get_pixel(0, 64).a < 0.05 and image.get_pixel(32, 127).a < 0.05, "card texture is clear at the side edge and the tip")
 	check(HairGroom.make_card_image(2, 2) == null, "a tiny card texture is refused")
 
@@ -527,7 +557,7 @@ func test_cards() -> void:
 	check(node.get_level_instance(2).visibility_range_end == 8.0, "the last strand level ends where the cards begin")
 	var card_level := node.get_level_instance(3)
 	check(card_level.visibility_range_begin == 8.0 and card_level.visibility_range_end == 0.0, "cards go on to infinity")
-	check(card_level.material_override is StandardMaterial3D, "cards have their own material")
+	check(card_level.material_override is ShaderMaterial, "cards have their own material")
 	check(card_level.mesh.surface_get_array_len(0) == cards * 16, "card level mesh (8 points per card)")
 	node.card_enabled = false
 	node.rebuild()

@@ -67,6 +67,7 @@ private:
 	bool card_enabled = false;
 	float card_width = 0.02;
 	int card_points = 8;
+	int card_layers = 3;
 	Color card_color = Color(0.45, 0.30, 0.18); // The default hair_color of StrandHairMaterial.
 	Ref<Material> card_material;
 	int card_count = 0;
@@ -111,6 +112,8 @@ public:
 	float get_card_width() const { return card_width; }
 	void set_card_points(int p_points);
 	int get_card_points() const { return card_points; }
+	void set_card_layers(int p_layers);
+	int get_card_layers() const { return card_layers; }
 	void set_card_color(const Color &p_color);
 	Color get_card_color() const { return card_color; }
 	void set_card_material(const Ref<Material> &p_material);

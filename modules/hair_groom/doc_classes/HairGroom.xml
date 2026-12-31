@@ -23,10 +23,12 @@
 			<return type="ArrayMesh" />
 			<param index="0" name="options" type="Dictionary" default="{}" />
 			<description>
-				Builds hair cards for far distances: one flat strip for every group of strands whose roots are in the same cell of a grid, following the mean of those strands. The cards face away from the head center. [code]UV[/code] runs from 0 to 1 across the card and from the root to the tip, [code]UV2.x[/code] is a number per card, and [code]COLOR[/code] holds the occlusion as gray (alpha is always 1). Meant to be drawn with a texture from [method make_card_image]. [param options] may hold:
-				[code]card_width[/code]: the grid cell in meters (default 0.02); a full card is twice as wide so that neighbors overlap.
+				Builds hair cards for far distances: one flat strip for every group of strands whose roots are in the same cell of a grid, following the mean of those strands. The cards face away from the head center. [code]UV[/code] runs from 0 to 1 across the card and from the root to the tip, [code]UV2.x[/code] is a number per card, [code]UV2.y[/code] the layer (0 base, 1 top), the shading normals are bent around the head, and [code]COLOR[/code] holds the occlusion as gray (alpha is always 1). Meant to be drawn with a texture from [method make_card_image]. [param options] may hold:
+				[code]card_width[/code]: the grid cell in meters (default 0.02); a full card is 2.7 times as wide so that neighbors overlap.
 				[code]points_per_card[/code]: points along a card (default 8, at least 2).
-				[code]tip_width_scale[/code]: width at the tip relative to the root (default 0.5).
+				[code]layers[/code]: cards over each other (default 3, 1 to 4): a base layer and layers with smaller cells above it.
+				[code]layer_gap[/code]: meters between layers (default 4 % of [code]card_width[/code]).
+				[code]tip_width_scale[/code]: width at the tip relative to the root (default 0.8).
 				[code]occlusion[/code], [code]occlusion_cell_size[/code], [code]center[/code], [code]occlusion_values[/code]: as in [method build_ribbon_mesh].
 				Returns [code]null[/code] and prints an error when the groom is not valid or the options are out of range.
 			</description>
@@ -76,8 +78,9 @@
 		<method name="get_card_count" qualifiers="const">
 			<return type="int" />
 			<param index="0" name="card_width" type="float" />
+			<param index="1" name="layers" type="int" default="3" />
 			<description>
-				Returns how many cards [method build_card_mesh] makes with this [param card_width].
+				Returns how many cards [method build_card_mesh] makes with this [param card_width] and number of [param layers].
 			</description>
 		</method>
 		<method name="get_point_count" qualifiers="const">
@@ -177,7 +180,7 @@
 			<param index="1" name="height" type="int" default="256" />
 			<param index="2" name="strand_lines" type="int" default="24" />
 			<description>
-				Makes the texture of a hair card: fine wavy strand lines side by side, thinner toward the tip and soft at the side edges. Red, green and blue hold a gray that varies from line to line (multiply it with the hair color), alpha holds the shape. The same arguments always give the same image. Returns [code]null[/code] when it is smaller than 4x4 pixels or has no line.
+				Makes the texture of a hair card, with mipmaps: fine wavy strand lines side by side, thinner toward the tip and soft at the side edges. Red, green and blue hold a gray that varies from line to line (multiply it with the hair color), alpha holds the shape. The same arguments always give the same image. Returns [code]null[/code] when it is smaller than 4x4 pixels or has no line.
 			</description>
 		</method>
 	</methods>

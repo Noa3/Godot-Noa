@@ -72,7 +72,9 @@ public:
 	struct CardOptions {
 		float card_width = 0.02; // Meters: the edge of the grid cell whose strands share one card, and the width of a full card.
 		int points_per_card = 8;
-		float tip_width_scale = 0.5;
+		int layers = 3; // Cards over each other: a base layer and thinner, denser ones on top (1 to MAX_CARD_LAYERS).
+		float layer_gap = 0.0; // Meters between layers, 0 = a fraction of card_width.
+		float tip_width_scale = 0.8;
 		bool has_center = false;
 		Vector3 center;
 		bool occlusion = true;
@@ -81,6 +83,7 @@ public:
 
 	// The default of StrandHairMaterial.strand_width.
 	static constexpr float DEFAULT_WIDTH = 0.00028;
+	static constexpr int MAX_CARD_LAYERS = 4;
 
 private:
 	PackedInt32Array strand_offsets;
@@ -123,7 +126,7 @@ public:
 	// Flat cards for far distances: one strip per group of strands, textured with make_card_image(). COLOR holds the occlusion as gray.
 	Ref<ArrayMesh> build_card_mesh(const Dictionary &p_options = Dictionary()) const;
 	Ref<ArrayMesh> build_card_mesh_with(const CardOptions &p_options, const PackedFloat32Array *p_occlusion = nullptr) const;
-	int get_card_count(float p_card_width) const;
+	int get_card_count(float p_card_width, int p_layers = 3) const;
 	static Ref<Image> make_card_image(int p_width = 128, int p_height = 256, int p_strand_lines = 24);
 	Vector3 get_root_center() const;
 	// How open the hair is at each point (1 = open, 0.1 = deepest): what build_ribbon_mesh() puts in COLOR.a.

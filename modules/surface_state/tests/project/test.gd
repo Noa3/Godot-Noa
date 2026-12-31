@@ -4,6 +4,7 @@ extends Node3D
 ##   ... -- picture /tmp/out        (writes boot_fine.png, boot_coarse.png: a boot print and a tyre track, lit)
 ##   ... -- ground /tmp/out /tmp/textures dirt,sand   (prints on a material: <name>_albedo/_normal/_orm.png in the folder; writes dry and wet pictures)
 ##   ... -- grass /tmp/out misc/noa/packages/wind_kit/addons/wind_kit   (trampled grass of the wind kit; writes grass_*.png)
+##   ... -- terrain /tmp/out       (needs the terrain module too: BBTerrain and BBTerrainFoliage reading the map; writes terrain_*.png)
 ##   ... -- snow /tmp/out          (needs the weather module too: snow builds up, prints soften, melt wets the ground; writes snow_*.png)
 ##   ... -- weather /tmp/out        (needs the weather module too: SurfaceWeather reading the map; writes weather_*.png)
 ## `unit` prints ok/FAIL lines and "SURFACE STATE TESTS DONE, failures: N".
@@ -57,6 +58,8 @@ func _ready() -> void:
 		await ground(args[1], args[2], args[3] if args.size() > 3 else "dirt,sand")
 	elif mode == "grass":
 		await grass(args[1], args[2])
+	elif mode == "terrain":
+		await terrain(args[1] if args.size() > 1 else "/tmp/ss_out")
 	elif mode == "snow":
 		await snow_pictures(args[1] if args.size() > 1 else "/tmp/ss_out")
 	elif mode == "weather":
@@ -893,3 +896,134 @@ func snow_pictures(out_dir: String) -> void:
 	var im := read(m, 0)
 	print("snow depth in the open %.3f m, in the lane %.3f m after the thaw" % [at(m, im, 0, 0, 2.5, 2.5).a, at(m, im, 0, 0, 0.0, -0.58).a])
 	print("SURFACE STATE SNOW PICTURES DONE, failures: ", failures)
+
+
+func solid_texture(c: Color) -> ImageTexture:
+	var img := Image.create_empty(8, 8, false, Image.FORMAT_RGBA8)
+	img.fill(c)
+	return ImageTexture.create_from_image(img)
+
+## BBTerrain and BBTerrainFoliage with a map: prints, a trampled lane in the grass, wet ground and snow.
+func terrain(out_dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	if not ClassDB.class_exists("BBTerrain") or not ClassDB.class_exists("BBTerrainFoliage"):
+		check(false, "the terrain module is part of this build")
+		return
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.6, 0.7, 0.85)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.6, 0.65, 0.75)
+	env.ambient_light_energy = 0.55
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-30, 55, 0)
+	sun.light_energy = 1.7
+	add_child(sun)
+	var data: Object = ClassDB.instantiate("BBTerrainData")
+	data.call("create", 129, 0.5, 0.0)
+	data.call("fill_splat", 0)
+	var ter: Node3D = ClassDB.instantiate("BBTerrain")
+	ter.set("data", data)
+	ter.position = Vector3(-32, 0, -32)
+	ter.call("set_layer_albedo", 0, solid_texture(Color(0.4, 0.33, 0.24)))
+	ter.call("set_layer_tile_size", 0, 4.0)
+	ter.call("set_layer_roughness", 0, 0.9)
+	ter.set("macro_variation", 0.0)
+	add_child(ter)
+	var fol: Node3D = ClassDB.instantiate("BBTerrainFoliage")
+	var blade := QuadMesh.new()
+	blade.size = Vector2(0.04, 0.45)
+	blade.center_offset = Vector3(0, 0.225, 0)
+	fol.set("mesh", blade)
+	fol.set("albedo_color", Color(0.25, 0.42, 0.12))
+	fol.set("density", 14.0)
+	fol.set("wind_enabled", true)
+	fol.set("wind_strength", 0.0)
+	fol.set("wind_height", 0.45)
+	fol.set("draw_distance", 14.0)
+	fol.set("near_distance", 14.0)
+	fol.set("chunk_size", 8.0)
+	fol.set("shadow_mode", 0)
+	ter.add_child(fol)
+	var cam := Camera3D.new()
+	cam.fov = 50
+	add_child(cam)
+	cam.current = true
+	cam.position = Vector3(-1.6, 2.5, -2.6)
+	get_window().size = Vector2i(900, 560)
+	for i in 8:
+		await get_tree().process_frame
+	cam.look_at(Vector3(0.3, 0.0, 0.2))
+	for i in 12:
+		await get_tree().process_frame
+	check(int(fol.call("get_instance_count")) > 1000, "the foliage grows (%d plants)" % int(fol.call("get_instance_count")))
+	var no_map := await shot(cam, out_dir.path_join("terrain_no_map.png"))
+	# A map without events: the picture does not change.
+	var holder := Node3D.new()
+	add_child(holder)
+	var m := SurfaceStateMap.new()
+	m.auto_advance = false
+	m.step_rate = 1.0
+	m.snow_rate = 0.0005
+	m.infiltration = 0.0002
+	holder.add_child(m)
+	check(await wait_ready(m), "map ready")
+	for i in 4:
+		await get_tree().process_frame
+	var empty_map := await shot(cam, out_dir.path_join("terrain_empty_map.png"))
+	check(image_diff(no_map, empty_map) < 0.004, "an empty map changes nothing on the terrain and the plants (diff %f)" % image_diff(no_map, empty_map))
+	# Prints, a tyre track and a lane through the plants.
+	for i in 8:
+		var side := 1.0 if i % 2 == 0 else -1.0
+		m.stamp(Vector3(-1.2 + i * 0.34, 0, 1.0 + 0.1 * side), 0.0, 0.14, 0.055, 0.018, SurfaceStateMap.PATTERN_BOOT, {"tread_period": 0.02, "tread_depth": 0.8, "compaction": 0.8})
+	m.stamp_line(Vector3(-2.0, 0, -0.6), Vector3(2.4, 0, -0.45), 0.17, 0.02, {"tread_period": 0.04, "tread_depth": 0.55})
+	m.stamp_line(Vector3(-2.0, 0, 0.0), Vector3(2.4, 0, 0.15), 0.5, 0.01, {"flatten": 1.0, "fade": 0.0, "compaction": 0.3})
+	m.flush()
+	var prints := await shot(cam, out_dir.path_join("terrain_prints.png"))
+	check(image_diff(empty_map, prints) > 0.03, "prints, tracks and the trampled lane change the picture (diff %f)" % image_diff(empty_map, prints))
+	# Switched off on both nodes: the picture is the one without a map.
+	ter.set("use_surface_state", false)
+	fol.set("use_surface_state", false)
+	for i in 4:
+		await get_tree().process_frame
+	var off := await shot(cam, out_dir.path_join("terrain_off.png"))
+	check(image_diff(no_map, off) < 0.004, "use_surface_state off on both: the picture without a map (diff %f)" % image_diff(no_map, off))
+	# Plants alone: the ground stays plain, only the plants lie down.
+	fol.set("use_surface_state", true)
+	for i in 4:
+		await get_tree().process_frame
+	var plants_only := await shot(cam, out_dir.path_join("terrain_plants_only.png"))
+	check(image_diff(off, plants_only) > 0.005, "the plants alone lie down in the lane (diff %f)" % image_diff(off, plants_only))
+	ter.set("use_surface_state", true)
+	for i in 4:
+		await get_tree().process_frame
+	# Rain: wet ground and water in the prints.
+	m.rain = 0.6
+	for i in 45:
+		m.advance(1.0)
+	m.rain = 0.0
+	for i in 30:
+		m.advance(1.0)
+	m.flush()
+	var wet := await shot(cam, out_dir.path_join("terrain_wet.png"))
+	check(image_diff(prints, wet) > 0.03, "rain wets the terrain (diff %f)" % image_diff(prints, wet))
+	# Snow.
+	m.temperature = -4.0
+	m.snowfall = 1.0
+	for i in 80:
+		m.advance(1.0)
+	m.snowfall = 0.0
+	m.flush()
+	var snowy := await shot(cam, out_dir.path_join("terrain_snow.png"))
+	check(image_diff(wet, snowy) > 0.1, "snow covers the terrain (diff %f)" % image_diff(wet, snowy))
+	# The map goes: the terrain is the original again.
+	m.get_parent().remove_child(m)
+	m.free()
+	for i in 6:
+		await get_tree().process_frame
+	var gone := await shot(cam, out_dir.path_join("terrain_map_gone.png"))
+	check(image_diff(no_map, gone) < 0.004, "map removed: the picture without a map (diff %f)" % image_diff(no_map, gone))
+	print("SURFACE STATE TERRAIN TESTS DONE, failures: ", failures)

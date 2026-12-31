@@ -191,5 +191,8 @@
 		<member name="target" type="NodePath" setter="set_target" getter="get_target" default="NodePath(&quot;&quot;)">
 			A node that the detail follows instead of the camera, for example the player. Leave empty to follow the active camera.
 		</member>
+		<member name="use_surface_state" type="bool" setter="set_use_surface_state" getter="is_using_surface_state" default="true">
+			If [code]true[/code] and a [SurfaceStateMap] is in the scene, the terrain also shows what the map knows about the ground: wet ground (darker, glossier), standing water, mud, trodden ground, the dents of prints and tracks, and snow (its depth minus the depth of the prints in it, on ground that faces up). Without such a node, or without the module, the terrain looks exactly as before.
+		</member>
 	</members>
 </class>

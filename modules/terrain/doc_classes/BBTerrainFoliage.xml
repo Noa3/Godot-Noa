@@ -105,6 +105,9 @@
 		<member name="terrain_path" type="NodePath" setter="set_terrain_path" getter="get_terrain_path" default="NodePath(&quot;&quot;)">
 			The [BBTerrain] to grow on. Empty means the parent node.
 		</member>
+		<member name="use_surface_state" type="bool" setter="set_use_surface_state" getter="is_using_surface_state" default="true">
+			If [code]true[/code] and a [SurfaceStateMap] is in the scene, the plants of the built-in wind material (see [member wind_enabled]) lie down where the map says they were walked or driven over: towards the direction of the movement, crushed shorter, and they stand up again as the map lets them. Without such a node, without the module, or with your own [member material_override], nothing changes.
+		</member>
 		<member name="wind_enabled" type="bool" setter="set_wind_enabled" getter="is_wind_enabled" default="false">
 			Draws the plants with a built-in material that sways them in the wind (see [member albedo_texture]). The top of the plant moves most. Ignored if [member material_override] is set.
 		</member>

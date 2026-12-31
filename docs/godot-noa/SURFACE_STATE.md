@@ -115,7 +115,7 @@ export that does not use the class (`can_disable_if_unused`).
 - `DecalTrail3D` (decal_kit): with a map in the scene and flat ground inside its window, footprints (boot stamp, `flatten`, tread) and track pieces (`stamp_line`) go into the map instead of decals: real depth, mud, water, no decal budget. Outside the window, on walls and slopes, with `use_surface_state = false`, in builds without the module, and for ribbon trails, nothing changes. Test: `misc/noa/packages/decal_kit/tests/state.gd` (needs the module build; the existing `tests/run.gd` still passes with the stock engine).
 - `wind_grass_trampled.gdshader` (wind_kit): like `wind_grass.gdshader`, plus blades lie down where the map's plant stand is low (each towards its own direction) and look paler. Prints and tracks set `flatten` (the trail hook does by default); plants stand up again with the map's `regrow`. Needs the include saved with `save_shader_include`. Test: `-- grass <out> <wind_kit dir>`.
 - Lane of trampled grass (follow-up): the map keeps the direction plants lie in (channel B.a, radians; it replaces the "age" channel, which nothing used). A stamp with `flatten` lays plants down over a wider area than the print (half bent at the edge, fully flat inside) towards the stamp's yaw, i.e. the walking direction. The shader scatters each blade a little around that direction and crushes lying plants shorter (`crush`), so the ground shows in the lane. Picture: `trampled_grass_v2.jpg` (eye height at an angle, and from above).
-- Not done: `DecalPuddles3D` still follows the weather scalar (the map's water would replace it, but its puddles are decals on fixed spots); foliage of the terrain module (stage 2b).
+- Not done: `DecalPuddles3D` still follows the weather scalar (the map's water would replace it, but its puddles are decals on fixed spots); foliage of the terrain module (stage 2b, below).
 
 ## Stage 4: snow, temperature, saving
 
@@ -140,6 +140,15 @@ Snow lives in the A.a channel (metres of depth). All of it is part of the step s
 ### Recorded events stay short
 `record_events` keeps plain events (with `seq` and the map time `t`). While recording, the advance of every frame is merged into the previous event and a setting set twice in a row keeps the last value. `compact_recorded_events()` (also run by itself when the list is a quarter over `max_events`, default 20000) drops prints, lines and wet spots older than `event_lifetime` (default 1800 s: by then the ground has filled them, dried, or the plants stood up) and keeps the time that passed and the last rain, snowfall and temperature as leading events; over the limit the oldest prints go first. A long session therefore cannot grow the list without limit. A replay of old time runs in steps of half a second, so it costs one step per half second of game time (a 30 minute replay is about 3600 steps on both levels). What the compaction forgets: prints in compacted ground older than the lifetime stay in the byte dump but not in the replay.
 
+## Stage 2b: terrain and foliage read the map
+
+`BBTerrain` and `BBTerrainFoliage` (module terrain) look for a `SurfaceStateMap` in the group `surface_state_map` and, while one is enabled in the tree, switch to a second shader built from the normal one (marker comments `//@state_declarations`, `//@state_apply`, `//@state_normal`, `//@state_vertex`, the same way `SurfaceWeather` does it). They follow nodes entering and leaving the tree, so adding or removing the map takes effect at once. Without a map, in the editor, with `use_surface_state = false` on the node, or in a build without the surface_state module, the original shader runs and the picture is identical (the code is behind `MODULE_SURFACE_STATE_ENABLED`; the include is only compiled when the module is there).
+
+- Terrain: prints, tracks, mud and compaction darken and roughen the ground and push the normal (`surface_state_normal`), wet ground gets darker, standing water mirrors the sky and is shinier (`SPECULAR` up to 0.9), and snow covers flat ground by its depth (3 mm to 3 cm fade, steep slopes stay bare, trodden snow is thinner and greyer). `state_snow_color` is a uniform of the terrain material.
+- Foliage: the vertex shader bends each plant by the map's plant stand and lean direction at its root (`trample_lie_angle` 1.45 rad, `trample_crush` 0.75), with a small random scatter per plant. The wind sway keeps running on top.
+- Test: `-- terrain <dir>` in `modules/surface_state/tests/project` (needs modules terrain, surface_state and weather in the build). It checks that an empty map, `use_surface_state = false` on both nodes, and removing the map all give the very same picture as no map, and that prints/lane, plants alone, rain and snow change it. Pictures `terrain_*.png`.
+- Not done: a snow cover on the foliage (plants stay as they are), and terrain layers with their own roughness under wet ground use the same wetness curve as the rest.
+
 ## Tests
 
 Build a template with the module (`scons target=template_debug disable_path_overrides=no module_surface_state_enabled=yes ...`), then in `modules/surface_state/tests/project`:
@@ -148,9 +157,10 @@ Build a template with the module (`scons target=template_debug disable_path_over
     godot --rendering-driver vulkan --path . -- picture /tmp/o  # boot prints and tyre tracks, fine and coarse
     godot --rendering-driver vulkan --path . -- weather /tmp/o  # SurfaceWeather with and without a map (also needs module weather)
     godot --rendering-driver vulkan --path . -- snow /tmp/o     # snow builds up, prints soften, thaw (also needs module weather)
+    godot --rendering-driver vulkan --path . -- terrain /tmp/o  # BBTerrain and BBTerrainFoliage with a map (also needs module terrain)
 
 On lavapipe (no GPU): `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a godot ...`.
 
 ## Not in stage 1 (next stages)
 
-Hooks in terrain and foliage (stage 2b; they live on branches that are not merged yet), decal_kit trails and wind kit snow dirty tiles for the time step (it runs over the whole window now, at 4 Hz, 1.3 M cells); a compute-less test of the CPU backend under a real Compatibility renderer (it is only exercised here with `prefer_gpu = false` on Vulkan).
+Snow on foliage, dirty tiles for the time step (it runs over the whole window now, at 4 Hz, 1.3 M cells); a compute-less test of the CPU backend under a real Compatibility renderer (it is only exercised here with `prefer_gpu = false` on Vulkan).

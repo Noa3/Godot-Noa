@@ -144,7 +144,7 @@ Files: modules/assettags/*
  modules/semanticsearch/*
  modules/tiled_importer/*
  modules/trenchbroom/*
- modules/yaml/*
+ modules/yaml/editor/*
 Comment: Blazium Engine modules, taken from the Blazium blazium_4.8 branch
 Copyright: 2024-present, Blazium Engine contributors
  2014-present, Godot Engine contributors

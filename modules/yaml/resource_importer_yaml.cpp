@@ -2,10 +2,11 @@
 /*  resource_importer_yaml.cpp                                            */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -35,7 +36,6 @@
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_saver.h"
-#include "core/string/string_name.h"
 
 const ResourceImporterYAML::ProjectSetting ResourceImporterYAML::PROJECT_SETTINGS[] = {
 	{ "use_binary_resources", "storage" },
@@ -46,13 +46,13 @@ const ResourceImporterYAML::ProjectSetting ResourceImporterYAML::PROJECT_SETTING
 };
 const int ResourceImporterYAML::PROJECT_SETTING_COUNT = sizeof(ResourceImporterYAML::PROJECT_SETTINGS) / sizeof(ResourceImporterYAML::PROJECT_SETTINGS[0]);
 
+static const char *const PROJECT_DEFAULT = "project_default";
+
 void ResourceImporterYAML::register_project_settings() {
-	// Opt-in: bake imported YAML files into binary resources.
-	GLOBAL_DEF_BASIC(PropertyInfo(Variant::BOOL, "yaml/import/use_binary_resources"), false);
-	// The "game profile" for imported files. YAML.parse() stays standard YAML.
-	GLOBAL_DEF_BASIC(PropertyInfo(Variant::BOOL, "yaml/import/merge_keys"), false);
-	GLOBAL_DEF_BASIC(PropertyInfo(Variant::BOOL, "yaml/import/godot_tags"), false);
-	GLOBAL_DEF_BASIC(PropertyInfo(Variant::BOOL, "yaml/import/allow_duplicate_keys"), true);
+	GLOBAL_DEF_BASIC("yaml/import/use_binary_resources", false);
+	GLOBAL_DEF_BASIC("yaml/import/merge_keys", false);
+	GLOBAL_DEF_BASIC("yaml/import/godot_tags", false);
+	GLOBAL_DEF_BASIC("yaml/import/allow_duplicate_keys", true);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "yaml/import/unknown_tags", PROPERTY_HINT_ENUM, "ignore,wrap,error"), "ignore");
 }
 
@@ -61,7 +61,7 @@ Variant ResourceImporterYAML::get_project_setting(const String &p_name) {
 }
 
 bool ResourceImporterYAML::project_uses_binary() {
-	return get_project_setting("use_binary_resources");
+	return (bool)get_project_setting("use_binary_resources");
 }
 
 bool ResourceImporterYAML::resolve_binary_storage(const String &p_storage) {
@@ -96,146 +96,132 @@ String ResourceImporterYAML::get_resource_type() const {
 }
 
 int ResourceImporterYAML::get_import_order() const {
-	// After textures and other resources, so `!Res "res://..."` tags can load them.
-	return IMPORT_ORDER_SCENE;
+	return IMPORT_ORDER_DEFAULT;
 }
 
 int ResourceImporterYAML::get_format_version() const {
-	return 2;
+	return 10;
 }
 
 int ResourceImporterYAML::get_preset_count() const {
-	return 0;
+	return 1;
 }
 
 String ResourceImporterYAML::get_preset_name(int p_idx) const {
-	return String();
+	return "Default";
 }
 
 void ResourceImporterYAML::get_import_options(const String &p_path, List<ImportOption> *r_options, int p_preset) const {
-	// "project_default" follows the yaml/import/* Project Settings.
-	r_options->push_back(ImportOption(PropertyInfo(Variant::STRING, "storage", PROPERTY_HINT_ENUM, "project_default,binary,text"), "project_default"));
 	r_options->push_back(ImportOption(PropertyInfo(Variant::STRING, "schema", PROPERTY_HINT_ENUM, "core,json,failsafe"), "core"));
-	r_options->push_back(ImportOption(PropertyInfo(Variant::STRING, "merge_keys", PROPERTY_HINT_ENUM, "project_default,on,off"), "project_default"));
-	r_options->push_back(ImportOption(PropertyInfo(Variant::STRING, "godot_tags", PROPERTY_HINT_ENUM, "project_default,on,off"), "project_default"));
-	r_options->push_back(ImportOption(PropertyInfo(Variant::STRING, "allow_duplicate_keys", PROPERTY_HINT_ENUM, "project_default,on,off"), "project_default"));
-	r_options->push_back(ImportOption(PropertyInfo(Variant::STRING, "unknown_tags", PROPERTY_HINT_ENUM, "project_default,ignore,wrap,error"), "project_default"));
 	r_options->push_back(ImportOption(PropertyInfo(Variant::STRING, "multi_document", PROPERTY_HINT_ENUM, "first,all"), "first"));
+	r_options->push_back(ImportOption(PropertyInfo(Variant::STRING, "storage", PROPERTY_HINT_ENUM, "project_default,binary,text"), PROJECT_DEFAULT));
+	r_options->push_back(ImportOption(PropertyInfo(Variant::STRING, "merge_keys", PROPERTY_HINT_ENUM, "project_default,on,off"), PROJECT_DEFAULT));
+	r_options->push_back(ImportOption(PropertyInfo(Variant::STRING, "godot_tags", PROPERTY_HINT_ENUM, "project_default,on,off"), PROJECT_DEFAULT));
+	r_options->push_back(ImportOption(PropertyInfo(Variant::STRING, "allow_duplicate_keys", PROPERTY_HINT_ENUM, "project_default,on,off"), PROJECT_DEFAULT));
+	r_options->push_back(ImportOption(PropertyInfo(Variant::STRING, "unknown_tags", PROPERTY_HINT_ENUM, "project_default,ignore,wrap,error"), PROJECT_DEFAULT));
 }
 
 bool ResourceImporterYAML::get_option_visibility(const String &p_path, const String &p_option, const HashMap<StringName, Variant> &p_options) const {
 	return true;
 }
 
-static Variant _option(const HashMap<StringName, Variant> &p_options, const char *p_name, const Variant &p_default) {
-	const Variant *v = p_options.getptr(StringName(p_name));
-	return v ? *v : p_default;
+// The value an option gives a switch: "on" and "off" decide, anything else follows the project setting.
+static bool resolve_switch(const String &p_value, const String &p_setting) {
+	if (p_value == "on") {
+		return true;
+	}
+	if (p_value == "off") {
+		return false;
+	}
+	return (bool)ResourceImporterYAML::get_project_setting(p_setting);
 }
 
-// An import option's value, or the Project Setting when it is "project_default".
-// Records the settings that were followed in r_followed.
-static Variant _effective_option(const HashMap<StringName, Variant> &p_options, const String &p_option, const String &p_setting, Dictionary &r_followed) {
-	const String value = _option(p_options, p_option.utf8().get_data(), "project_default");
-	if (value != "project_default") {
-		if (value == "on") {
-			return true;
-		}
-		if (value == "off") {
-			return false;
-		}
-		return value;
+static String option_text(const HashMap<StringName, Variant> &p_options, const char *p_name, const String &p_default) {
+	const HashMap<StringName, Variant>::ConstIterator it = p_options.find(p_name);
+	if (it == p_options.end() || (it->value.get_type() != Variant::STRING && it->value.get_type() != Variant::STRING_NAME)) {
+		return p_default;
 	}
-	Variant v = ResourceImporterYAML::get_project_setting(p_setting);
-	r_followed[p_setting] = v;
-	return v;
+	return it->value;
 }
 
 Error ResourceImporterYAML::import(ResourceUID::ID p_source_id, const String &p_source_file, const String &p_save_path, const HashMap<StringName, Variant> &p_options, List<String> *r_platform_variants, List<String> *r_gen_files, Variant *r_metadata) {
-	Dictionary followed; // Project Settings this import depends on, with the values used.
-
-	const String storage = _option(p_options, "storage", "project_default");
-	const bool binary = resolve_binary_storage(storage);
-	if (storage != "binary" && storage != "text") {
-		followed["use_binary_resources"] = binary;
-	}
-
-	Dictionary parse_options;
-	parse_options["schema"] = _option(p_options, "schema", "core");
-	parse_options["merge_keys"] = _effective_option(p_options, "merge_keys", "merge_keys", followed);
-	parse_options["godot_tags"] = _effective_option(p_options, "godot_tags", "godot_tags", followed);
-	parse_options["allow_duplicate_keys"] = _effective_option(p_options, "allow_duplicate_keys", "allow_duplicate_keys", followed);
-	parse_options["unknown_tags"] = _effective_option(p_options, "unknown_tags", "unknown_tags", followed);
-	parse_options["multi_document"] = _option(p_options, "multi_document", "first");
-	parse_options["source_path"] = p_source_file;
-
 	Error err = OK;
-	String text = FileAccess::get_file_as_string(p_source_file, &err);
+	const String text = FileAccess::get_file_as_string(p_source_file, &err);
 	if (err != OK) {
-		ERR_PRINT(vformat("%s: can't read the YAML file (%s).", p_source_file, error_names[err]));
+		ERR_PRINT(vformat("YAML: can't read '%s'.", p_source_file));
 		return err;
 	}
 
-	// Always parse here, so a broken file fails the import in the editor
-	// (with file:line:column) instead of failing at runtime.
+	const String storage = option_text(p_options, "storage", PROJECT_DEFAULT);
+	const String multi_document = option_text(p_options, "multi_document", "first");
+
+	Dictionary parse_dictionary;
+	parse_dictionary["schema"] = option_text(p_options, "schema", "core");
+	parse_dictionary["merge_keys"] = resolve_switch(option_text(p_options, "merge_keys", PROJECT_DEFAULT), "merge_keys");
+	parse_dictionary["godot_tags"] = resolve_switch(option_text(p_options, "godot_tags", PROJECT_DEFAULT), "godot_tags");
+	parse_dictionary["allow_duplicate_keys"] = resolve_switch(option_text(p_options, "allow_duplicate_keys", PROJECT_DEFAULT), "allow_duplicate_keys");
+	String unknown_tags = option_text(p_options, "unknown_tags", PROJECT_DEFAULT);
+	if (unknown_tags == PROJECT_DEFAULT) {
+		unknown_tags = String(get_project_setting("unknown_tags"));
+	}
+	parse_dictionary["unknown_tags"] = unknown_tags;
+	parse_dictionary["source_path"] = p_source_file;
+
 	YAMLImpl::ParseOptions options;
 	String option_error;
-	if (!options.from_dictionary(parse_options, option_error)) {
-		ERR_PRINT(vformat("%s: %s", p_source_file, option_error));
+	if (!options.from_dictionary(parse_dictionary, option_error)) {
+		ERR_PRINT(vformat("YAML: %s: %s", p_source_file, option_error));
 		return ERR_INVALID_PARAMETER;
 	}
 	YAMLImpl::ParseOutput output;
 	YAMLImpl::parse(text, options, output);
 	if (!output.ok) {
-		ERR_PRINT("YAML import failed: " + YAMLImpl::format_error(p_source_file, output.error_line, output.error_column, output.error_message));
+		ERR_PRINT(YAMLImpl::format_error(p_source_file, output.error_line, output.error_column, output.error_message));
 		return ERR_PARSE_ERROR;
 	}
 
-	const bool keep_all = String(parse_options["multi_document"]) == "all";
-	Variant first = output.documents.is_empty() ? Variant() : output.documents[0];
-	Array documents = keep_all ? output.documents : Array();
+	const bool keep_all = multi_document == "all";
+	const Variant data = output.documents.is_empty() ? Variant() : output.documents[0];
 
-	Ref<YAMLResource> res;
-	res.instantiate();
-	if (binary) {
-		// Baked: only the parsed values are saved; no YAML text ships.
-		res->set_imported(first, documents, String(), Dictionary());
+	Ref<YAMLResource> resource;
+	resource.instantiate();
+	if (resolve_binary_storage(storage)) {
+		resource->set_imported(data, keep_all ? output.documents : Array(), String(), Dictionary());
 	} else {
-		// Text: keep the source; it is parsed again when the resource loads.
-		res->set_imported(first, documents, text, parse_options);
+		parse_dictionary["multi_document"] = keep_all ? "all" : "first";
+		resource->set_imported(data, keep_all ? output.documents : Array(), text, parse_dictionary);
 	}
 
-	const String save_path = p_save_path + "." + get_save_extension();
-	err = ResourceSaver::save(res, save_path);
-	if (err != OK) {
-		ERR_PRINT(vformat("%s: failed to save the imported YAML resource to '%s'.", p_source_file, save_path));
-		return err;
-	}
+	// Remember which project settings this file followed, so that a changed setting imports it again.
 	if (r_metadata) {
+		Dictionary followed;
+		for (int i = 0; i < PROJECT_SETTING_COUNT; i++) {
+			if (option_text(p_options, PROJECT_SETTINGS[i].option, PROJECT_DEFAULT) == PROJECT_DEFAULT) {
+				followed[PROJECT_SETTINGS[i].setting] = get_project_setting(PROJECT_SETTINGS[i].setting);
+			}
+		}
 		Dictionary meta;
-		meta["binary"] = binary;
-		meta["project_settings"] = followed;
+		meta["followed_settings"] = followed;
 		*r_metadata = meta;
 	}
-	return OK;
+
+	return ResourceSaver::save(resource, p_save_path + ".res");
 }
 
 bool ResourceImporterYAML::are_import_settings_valid(const String &p_path, const Dictionary &p_meta) const {
-	if (!p_meta.has("project_settings")) {
-		return false; // Imported by an older version of the importer.
+	if (!p_meta.has("followed_settings")) {
+		return true;
 	}
-	const Dictionary followed = p_meta["project_settings"];
-	for (const KeyValue<Variant, Variant> &kv : followed) {
-		if (get_project_setting(kv.key) != kv.value) {
-			return false; // A Project Setting this file follows has changed.
+	const Dictionary followed = p_meta["followed_settings"];
+	const Array names = followed.keys();
+	for (int i = 0; i < names.size(); i++) {
+		if (get_project_setting(names[i]) != followed[names[i]]) {
+			return false;
 		}
 	}
 	return true;
 }
 
 String ResourceImporterYAML::get_import_settings_string() const {
-	String s;
-	for (int i = 0; i < PROJECT_SETTING_COUNT; i++) {
-		s += String(PROJECT_SETTINGS[i].setting) + "=" + get_project_setting(PROJECT_SETTINGS[i].setting).stringify() + ";";
-	}
-	return s;
+	return String();
 }

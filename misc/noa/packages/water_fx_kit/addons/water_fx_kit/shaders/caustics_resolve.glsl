@@ -23,14 +23,12 @@ void main() {
 	float a = float(wavy[idx]) / FIXED;
 	float b = float(flat_sum[idx]) / FIXED;
 	// Light of the wavy surface relative to flat water. Cells that no flat beam reached have no reference.
-	float ratio = b > 0.05 ? min(a / b, P[12].z) : 0.0;
+	float ratio = b > 0.05 ? min(a / b, P[12].z) : 1.0;
 
-	// Light beyond what flat water would give; the lighting of the scene already provides the rest.
-	float extra = max(ratio - P[13].w, 0.0) * P[12].w;
-
-	// Fade out towards the window edge so the effect has no visible border.
+	// Fade to "no change" towards the window edge, so the effect has no visible border.
 	vec2 e = (vec2(c) + 0.5) / float(n);
 	float edge = smoothstep(0.0, 0.18, min(min(e.x, 1.0 - e.x), min(e.y, 1.0 - e.y)));
+	ratio = mix(1.0, ratio, edge);
 
-	imageStore(result, c, vec4(extra * edge, 0.0, 0.0, 0.0));
+	imageStore(result, c, vec4(ratio, 0.0, 0.0, 0.0));
 }

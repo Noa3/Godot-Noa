@@ -1,7 +1,7 @@
 {
 	"id": "water_fx_kit",
 	"name": "Water FX Kit",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Extra water effects for a BBWater node, on the graphics card: caustics (the moving bright lines the waves focus onto the floor), applied to the lit scene so shadows and floor colour are respected. Needs the Forward+ or Mobile renderer. GDScript and compute shaders only.",
 	"license": "Noa Additions, see LICENSE-NOA.md",
 	"install_to": "res://addons/water_fx_kit",
@@ -11,6 +11,6 @@
 		"After installing, add a WaterCaustics3D node below the BBWater node. A DirectionalLight3D in the scene is the sun.",
 		"Own work, based on the optics of light through a wavy surface. No third-party code or assets."
 	],
-	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/water_fx_kit-0.1.0.zip",
-	"sha256": "3524c5ab05330f3ddf30df1705208e084c80bec7d0de6893da1e94bff2573a66"
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/water_fx_kit-0.1.1.zip",
+	"sha256": "ee4e92c52cfd160478e1011fdb322440feac7926d9c946b83831393ca5db221c"
 }

@@ -14,8 +14,8 @@ extends Node3D
 enum Quality { LOW, MEDIUM, HIGH, ULTRA }
 
 ## Cells of the caustics map per side, floor map cells per side, frames between updates, floor rays per frame.
-const CELLS := [96, 160, 256, 384]
-const FLOOR_CELLS := [24, 32, 64, 96]
+const CELLS := [128, 192, 320, 512]
+const FLOOR_CELLS := [32, 32, 64, 128]
 const UPDATE_EVERY := [4, 3, 2, 1]
 const RAYS := [24, 48, 96, 192]
 ## Mean angular radius of the sun disc in radians. The map is soft on this scale.
@@ -28,20 +28,19 @@ const SUN_RADIUS := 0.0047
 ## What the window follows (its position). Empty: the current camera.
 @export var target: Node3D
 ## Width of the square area, in meters, that gets caustics around the target.
-@export_range(8.0, 400.0, 1.0, "or_greater") var window_size := 48.0
+@export_range(8.0, 400.0, 1.0, "or_greater") var window_size := 30.0
 @export var quality: Quality = Quality.HIGH:
 	set(value):
 		quality = value
 		if is_inside_tree():
 			rebuild()
-## How strongly the lines brighten the floor. 1 doubles the light where the waves focus it as much as flat water gets.
-@export_range(0.0, 8.0, 0.05, "or_greater") var strength := 1.0
-## Colour of the lines (multiplied with the colour of the sun).
+## How strongly the floor is modulated. 1 is the physical ratio to flat water: the lines are brighter and the floor
+## between them darker by the same amount, so the mean brightness does not change. 0 switches the effect off.
+@export_range(0.0, 4.0, 0.05, "or_greater") var strength := 1.0
+## Colour of the change (white: lines and the floor between them keep its colour; bluish: tinted lines).
 @export var tint := Color(0.9, 0.97, 1.0)
 ## Widens the sun's disc: 1 is the real sun (hair-thin lines), larger values give softer, calmer lines.
 @export_range(0.5, 12.0, 0.1) var softness := 3.0
-## Ratio to flat water below which nothing is added. Lower values brighten more of the floor.
-@export_range(0.0, 2.0, 0.01) var threshold := 0.8
 ## Depth in meters at which the lines have faded to a third.
 @export_range(0.5, 60.0, 0.5, "or_greater") var fade_depth := 8.0
 ## Depth of the floor where no ray finds one, in meters below the water.
@@ -78,6 +77,8 @@ var _floor_changed := false
 var _frame := 0
 var _attached_camera: Camera3D
 var _last_toward := Vector3.UP
+var _ripple_strength := 0.15
+var _ripple_scale := 2.0
 
 
 func _ready() -> void:
@@ -175,6 +176,8 @@ func _process(_delta: float) -> void:
 		return
 	status = "GPU"
 	_waves.read(w)
+	_ripple_strength = float(w.get("detail_strength"))
+	_ripple_scale = float(w.get("detail_scale"))
 	var toward := l.global_basis.z.normalized()
 	_last_toward = toward
 	var level := _waves.level
@@ -185,8 +188,7 @@ func _process(_delta: float) -> void:
 	_effect.sun_direction = toward
 	_effect.occlusion = occlusion
 	_effect.occlusion_reach = occlusion_reach
-	var lc := l.light_color
-	_effect.tint = Color(tint.r * lc.r, tint.g * lc.g, tint.b * lc.b, strength * l.light_energy * sun_up)
+	_effect.tint = Color(tint.r, tint.g, tint.b, strength * sun_up)
 	if not enabled or sun_up <= 0.0 or _frame % UPDATE_EVERY[quality] != 0:
 		return
 	_gpu.update(_build_params(toward, level), _take_floor())
@@ -206,8 +208,8 @@ func _build_params(toward: Vector3, level: float) -> PackedFloat32Array:
 	set_vec4(p, 9, start.x, start.y, float(FLOOR_CELLS[quality]), 0.0)
 	set_vec4(p, 10, toward.x, toward.y, toward.z, level)
 	set_vec4(p, 11, _waves.time, SUN_RADIUS * softness, 1.0 / 1.333, 0.02)
-	set_vec4(p, 12, level - default_floor_depth, fade_depth, 16.0, 1.0)
-	set_vec4(p, 13, 1.0, 1.0, 1.0, threshold)
+	set_vec4(p, 12, 0.0, fade_depth, 16.0, 0.0)
+	set_vec4(p, 13, _ripple_strength, _ripple_scale, 0.0, 0.0)
 	return p
 
 

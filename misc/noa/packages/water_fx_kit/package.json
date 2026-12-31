@@ -1,7 +1,7 @@
 {
 	"id": "water_fx_kit",
 	"name": "Water FX Kit",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Extra water effects for a BBWater node, on the graphics card: caustics (the moving bright lines the waves focus onto the floor), applied to the lit scene so shadows and floor colour are respected. Needs the Forward+ or Mobile renderer. GDScript and compute shaders only.",
 	"install_to": "res://addons/water_fx_kit",
 	"addon_dir": "addons/water_fx_kit",

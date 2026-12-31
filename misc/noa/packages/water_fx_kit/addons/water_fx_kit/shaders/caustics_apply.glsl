@@ -88,8 +88,12 @@ void main() {
 	float depth = level - p.y;
 	float in_water = smoothstep(0.0, 0.25, depth);
 	float absorb = exp(-max(depth, 0.0) / max(A.limits.x, 0.1));
-	float c = textureLod(caustic_map, uv, 0.0).r * sun_visibility(p, px, raster);
+	// Light is moved, not made: the floor is multiplied by the ratio to flat water, brighter in the lines and
+	// darker between them, so the mean brightness stays. Pattern strength falls with depth and in shadow.
+	float ratio = textureLod(caustic_map, uv, 0.0).r;
+	float reach = in_water * absorb * facing * sun_visibility(p, px, raster);
+	vec3 change = A.tint.rgb * (A.tint.w * (ratio - 1.0) * reach);
 	vec4 col = imageLoad(color_image, px);
-	col.rgb *= 1.0 + A.tint.rgb * (c * A.tint.w * in_water * absorb * facing);
+	col.rgb *= max(vec3(1.0) + change, vec3(0.0));
 	imageStore(color_image, px, col);
 }

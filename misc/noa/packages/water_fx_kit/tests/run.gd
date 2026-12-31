@@ -78,11 +78,13 @@ func make_scene(amplitude: float, quality: int) -> Dictionary:
 	water.set("size", Vector2(120, 120))
 	water.set("subdivisions", 128)
 	water.set("wave_amplitude", amplitude)
+	if amplitude == 0.0:
+		water.set("detail_strength", 0.0)
 	scene.add_child(water)
 	var caustics := WaterCaustics3D.new()
 	caustics.quality = quality
 	caustics.window_size = 40.0
-	caustics.threshold = 0.0
+	caustics.strength = 1.0
 	water.add_child(caustics)
 	return {"scene": scene, "water": water, "caustics": caustics, "cam": cam, "sun": sun}
 
@@ -205,10 +207,31 @@ func region_mean(img: Image, r: Rect2i) -> float:
 	return sum / n
 
 
+## Mean brightness on and off over a rectangle without the pixels that are clipped in either picture, and the
+## mean absolute change.
+func compare_region(on_img: Image, off_img: Image, r: Rect2i) -> Dictionary:
+	var sum_on := 0.0
+	var sum_off := 0.0
+	var diff := 0.0
+	var n := 0
+	for y in range(r.position.y, r.end.y):
+		for x in range(r.position.x, r.end.x):
+			var a := on_img.get_pixel(x, y)
+			var b := off_img.get_pixel(x, y)
+			if maxf(maxf(a.r, a.g), a.b) > 0.97 or maxf(maxf(b.r, b.g), b.b) > 0.97:
+				continue
+			var la := (a.r + a.g + a.b) / 3.0
+			var lb := (b.r + b.g + b.b) / 3.0
+			sum_on += la
+			sum_off += lb
+			diff += absf(la - lb)
+			n += 1
+	return {"on": sum_on / maxi(n, 1), "off": sum_off / maxi(n, 1), "diff": diff / maxi(n, 1), "n": n}
+
+
 func test_picture() -> void:
 	var s := make_scene(0.35, WaterCaustics3D.Quality.HIGH)
 	var c: WaterCaustics3D = s["caustics"]
-	c.strength = 3.0
 	for i in 60:
 		await process_frame
 	var eff := c.get_effect()
@@ -218,15 +241,15 @@ func test_picture() -> void:
 	var on_img := root.get_texture().get_image()
 	DirAccess.make_dir_recursive_absolute("/tmp/wfx")
 	on_img.save_png("/tmp/wfx/on.png")
-	var on := region_mean(on_img, area)
 	eff.enabled = false
-	for i in 4:
+	for i in 2:
 		await process_frame
 	var off_img := root.get_texture().get_image()
 	off_img.save_png("/tmp/wfx/off.png")
-	var off := region_mean(off_img, area)
-	check(on > off * 1.02, "the effect brightens the floor under the water (%.3f against %.3f)" % [on, off])
-	# Above the water nothing changes: the sky region.
+	var st := compare_region(on_img, off_img, area)
+	print("      floor under the water: mean %.4f on, %.4f off, mean change per pixel %.4f (%d pixels)" % [st["on"], st["off"], st["diff"], st["n"]])
+	check(absf(st["on"] / st["off"] - 1.0) < 0.06, "light is moved, not made: the mean brightness stays within 6%% (%.3f)" % (st["on"] / st["off"]))
+	check(st["diff"] > 0.008, "the pattern is visible (mean change %.4f)" % st["diff"])
 	var sky := Rect2i(0, 0, int(size.x), int(size.y * 0.12))
 	check(absf(region_mean(on_img, sky) - region_mean(off_img, sky)) < 0.01, "the sky is not touched")
 	(s["scene"] as Node).queue_free()
@@ -242,8 +265,7 @@ func ratio_at(on_img: Image, off_img: Image, cam: Camera3D, world: Vector3) -> f
 
 func diff_at(on_img: Image, off_img: Image, cam: Camera3D, world: Vector3) -> float:
 	var px := cam.unproject_position(world)
-	var r := Rect2i(int(px.x) - 10, int(px.y) - 10, 20, 20)
-	return region_mean(on_img, r) - region_mean(off_img, r)
+	return compare_region(on_img, off_img, Rect2i(int(px.x) - 10, int(px.y) - 10, 20, 20))["diff"]
 
 
 func test_place_and_shadow() -> void:
@@ -251,7 +273,6 @@ func test_place_and_shadow() -> void:
 	var c: WaterCaustics3D = s["caustics"]
 	var cam: Camera3D = s["cam"]
 	var sun: DirectionalLight3D = s["sun"]
-	c.strength = 3.0
 	c.window_size = 16.0
 	var anchor := Node3D.new()
 	(s["scene"] as Node).add_child(anchor)
@@ -267,7 +288,7 @@ func test_place_and_shadow() -> void:
 		await process_frame
 	var on_img := root.get_texture().get_image()
 	c.get_effect().enabled = false
-	for i in 4:
+	for i in 2:
 		await process_frame
 	var off_img := root.get_texture().get_image()
 	on_img.save_png("/tmp/wfx/shadow_on.png")
@@ -281,8 +302,8 @@ func test_place_and_shadow() -> void:
 	var lit_gain := diff_at(on_img, off_img, cam, lit_pt)
 	var outside_gain := diff_at(on_img, off_img, cam, outside_pt)
 	print("      gains: lit %.3f shadow %.3f outside the window %.3f" % [lit_gain, shadow_gain, outside_gain])
-	check(lit_gain > 0.03, "inside the window the lit floor is brightened (+%.3f)" % lit_gain)
-	check(absf(outside_gain) < 0.005, "outside the window nothing changes (%.4f)" % outside_gain)
+	check(lit_gain > 0.01, "inside the window the lit floor is brightened (+%.3f)" % lit_gain)
+	check(absf(outside_gain) < 0.004, "outside the window nothing changes (%.4f)" % outside_gain)
 	check(shadow_gain < lit_gain * 0.5, "the floor in the shadow of the platform gets far less (%.3f against %.3f)" % [shadow_gain, lit_gain])
 	(s["scene"] as Node).queue_free()
 	await process_frame

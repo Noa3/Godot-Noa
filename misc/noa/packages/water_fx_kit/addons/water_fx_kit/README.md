@@ -4,20 +4,21 @@ An optional package of GodotN: nothing is installed into a project until you pic
 
 ## Caustics: `WaterCaustics3D`
 
-Waves focus sunlight into bright, slowly moving lines on the floor under the water. Add a `WaterCaustics3D` node as a child of the `BBWater` node, and make sure there is a `DirectionalLight3D` (the sun) in the scene. Nothing else is needed: the node follows the camera, reads the waves and the sun, and adds the lines to the floor under the water.
+Waves focus sunlight into bright, slowly moving lines on the floor under the water. Add a `WaterCaustics3D` node as a child of the `BBWater` node, and make sure there is a `DirectionalLight3D` (the sun) in the scene. Nothing else is needed: the node follows the camera, reads the waves and the sun, and draws the light pattern on the floor under the water.
 
-**How it works.** Every few frames a compute shader follows beams from the sun: each beam is bent at the wave surface (Snell's law), falls to the floor and adds its light to the cells it lands in. The same beams through flat water give a reference, and the map holds the ratio of the two, so a sloped floor or the grid of beams leaves no pattern of its own. Where waves squeeze the beams together the ratio rises, where they spread them it falls. Floor heights come from a coarse grid of downward physics rays. A compositor effect then brightens the floor in the lit scene colour, below the water level, before the water copies the screen for its refraction, so the lines are also seen through the water.
+**How it works.** Every few frames a compute shader follows beams from the sun: each beam is bent at the wave surface (Snell's law), falls to the floor and adds its light to the cells it lands in. The same beams through flat water give a reference, and the map holds the ratio of the two, so a sloped floor or the grid of beams leaves no pattern of its own. Where waves squeeze the beams together the ratio rises, where they spread them it falls. Floor heights come from a coarse grid of downward physics rays. A compositor effect then multiplies the floor's lit colour by that ratio, below the water level, before the water copies the screen for its refraction, so the pattern is also seen through the water. The beams use the same normal that `BBWater` draws, including its small ripples, so the lines are as fine as the surface looks.
+
+Caustics only move light: the floor is brighter in the lines and darker between them, and the mean brightness stays the same (the tests check that it changes by less than 6 %). `strength` 1 is the physical ratio; the pattern fades with depth and in shadow.
 
 Because the effect multiplies the colour the scene has already lit, a dark floor shows weak lines and a floor in shadow stays dark. For objects in the way of the sun there is also a short test against the depth buffer (`occlusion`): the lines vanish where something on the screen is between the floor and the sun.
 
 | Property | Meaning |
 | --- | --- |
 | `water`, `sun`, `target` | The `BBWater` node, the light and what the window follows. Empty: parent, first `DirectionalLight3D`, current camera. |
-| `window_size` | Metres around the target that get caustics. Quality sets the map size, so a larger window means coarser lines. |
-| `quality` | Low to Ultra: map 96, 160, 256, 384 cells per side, an update every 4, 3, 2, 1 frames. |
-| `strength`, `tint` | How much the lines brighten the floor and their colour. |
+| `window_size` | Metres around the target that get caustics (default 30). Quality sets the map size, so a larger window means coarser lines: at 30 m a cell is 23 cm on Low, 16 cm on Medium, 9 cm on High and 6 cm on Ultra. |
+| `quality` | Low to Ultra: map 128, 192, 320, 512 cells per side, an update every 4, 3, 2, 1 frames. |
+| `strength`, `tint` | How much the floor is modulated (1 = physical, 0 = off) and the colour of the change. |
 | `softness` | Widens the sun's disc. 1 is the real sun (thin, flickering lines), 3 (default) is softer. |
-| `threshold` | Ratio to flat water below which nothing is added. |
 | `fade_depth` | Depth in metres at which the lines have faded to a third. |
 | `default_floor_depth`, `ground_mask` | Depth where no ray finds a floor, and the physics layers that count as floor. |
 | `occlusion`, `occlusion_reach` | Hides the lines under things the screen shows between floor and sun. |

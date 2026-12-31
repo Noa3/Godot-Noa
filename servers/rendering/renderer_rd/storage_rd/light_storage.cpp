@@ -81,10 +81,24 @@ LightStorage::LightStorage() {
 	static_shadow_cache_enabled = bool(GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/static_cache/enabled")) || bool(GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/cached_cascades/enabled"));
 	static_shadow_cache_lod_max_age = uint64_t(MAX(0, int(GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/static_cache/lod_max_age"))));
 	static_shadow_cache_budget = uint64_t(MAX(0, int(GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb")))) * 1024 * 1024;
+	shadow_map_consumer = memnew(ShadowMemoryConsumer(this, ShadowMemoryConsumer::KIND_MAPS));
+	MemoryBudget::register_consumer(shadow_map_consumer);
+	if (static_shadow_cache_enabled) {
+		shadow_cache_consumer = memnew(ShadowMemoryConsumer(this, ShadowMemoryConsumer::KIND_KEPT_COPIES));
+		MemoryBudget::register_consumer(shadow_cache_consumer);
+	}
 	static_shadow_cache_directional_budget = uint64_t(MAX(0, int(GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/cached_cascades/max_memory_mb")))) * 1024 * 1024;
 }
 
 LightStorage::~LightStorage() {
+	if (shadow_map_consumer) {
+		MemoryBudget::unregister_consumer(shadow_map_consumer);
+		memdelete(shadow_map_consumer);
+	}
+	if (shadow_cache_consumer) {
+		MemoryBudget::unregister_consumer(shadow_cache_consumer);
+		memdelete(shadow_cache_consumer);
+	}
 	free_reflection_data();
 	free_light_data();
 
@@ -2503,6 +2517,7 @@ void LightStorage::_update_shadow_atlas(ShadowAtlas *shadow_atlas) {
 		tf.usage_bits = get_shadow_atlas_depth_usage_bits();
 
 		shadow_atlas->depth = RD::get_singleton()->texture_create(tf, RD::TextureView());
+		_shadow_map_bytes_add(_depth_bytes(tf.width, tf.height, 1, tf.format));
 		Vector<RID> fb_tex;
 		fb_tex.push_back(shadow_atlas->depth);
 		shadow_atlas->fb = RD::get_singleton()->framebuffer_create(fb_tex);
@@ -2523,6 +2538,7 @@ void LightStorage::shadow_atlas_set_size(RID p_atlas, int p_size, bool p_16_bits
 	if (shadow_atlas->depth.is_valid()) {
 		RD::get_singleton()->free_rid(shadow_atlas->depth);
 		shadow_atlas->depth = RID();
+		_shadow_map_bytes_add(-int64_t(_depth_bytes(shadow_atlas->size, shadow_atlas->size, 1, get_shadow_atlas_depth_format(shadow_atlas->use_16_bits))));
 	}
 	for (int i = 0; i < 4; i++) {
 		//clear subdivisions
@@ -2909,6 +2925,7 @@ void LightStorage::update_directional_shadow_atlas() {
 		tf.usage_bits = get_shadow_atlas_depth_usage_bits();
 
 		directional_shadow.depth = RD::get_singleton()->texture_create(tf, RD::TextureView());
+		_shadow_map_bytes_add(_depth_bytes(tf.width, tf.height, 1, tf.format));
 		Vector<RID> fb_tex;
 		fb_tex.push_back(directional_shadow.depth);
 		directional_shadow.fb = RD::get_singleton()->framebuffer_create(fb_tex);
@@ -2921,12 +2938,15 @@ void LightStorage::directional_shadow_atlas_set_size(int p_size, bool p_16_bits)
 		return;
 	}
 
+	const int old_directional_size = directional_shadow.size;
+	const bool old_directional_16_bits = directional_shadow.use_16_bits;
 	directional_shadow.size = p_size;
 	directional_shadow.use_16_bits = p_16_bits;
 
 	if (directional_shadow.depth.is_valid()) {
 		RD::get_singleton()->free_rid(directional_shadow.depth);
 		directional_shadow.depth = RID();
+		_shadow_map_bytes_add(-int64_t(_depth_bytes(old_directional_size, old_directional_size, 1, get_shadow_atlas_depth_format(old_directional_16_bits))));
 		RendererSceneRenderRD::get_singleton()->base_uniforms_changed();
 	}
 }
@@ -2998,6 +3018,7 @@ LightStorage::ShadowCubemap *LightStorage::_get_shadow_cubemap(int p_size) {
 			tf.array_layers = 6;
 			tf.usage_bits = get_cubemap_depth_usage_bits();
 			sc.cubemap = RD::get_singleton()->texture_create(tf, RD::TextureView());
+			_shadow_map_bytes_add(_depth_bytes(tf.width, tf.height, tf.array_layers, tf.format));
 		}
 
 		for (int i = 0; i < 6; i++) {
@@ -3035,6 +3056,42 @@ uint32_t LightStorage::get_cubemap_depth_usage_bits() {
 		bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
 	}
 	return bits;
+}
+
+/* SHADOW MEMORY */
+
+uint64_t LightStorage::_depth_bytes(uint32_t p_width, uint32_t p_height, uint32_t p_layers, RD::DataFormat p_format) {
+	return uint64_t(p_width) * p_height * p_layers * (p_format == RD::DATA_FORMAT_D16_UNORM ? 2 : 4);
+}
+
+void LightStorage::_shadow_map_bytes_add(int64_t p_bytes) {
+	if (p_bytes >= 0) {
+		shadow_map_bytes.fetch_add(uint64_t(p_bytes), std::memory_order_relaxed);
+	} else {
+		const uint64_t sub = uint64_t(-p_bytes);
+		const uint64_t old = shadow_map_bytes.load(std::memory_order_relaxed);
+		shadow_map_bytes.store(old > sub ? old - sub : 0, std::memory_order_relaxed);
+	}
+}
+
+void LightStorage::_publish_static_cache_bytes() {
+	static_shadow_cache_published_bytes.store(static_shadow_cache_bytes + static_shadow_cache_directional_bytes, std::memory_order_relaxed);
+}
+
+MemoryBudget::Reclaim LightStorage::ShadowMemoryConsumer::reclaim(uint64_t p_wanted, MemoryBudget::Level p_level, uint64_t p_now_msec) {
+	MemoryBudget::Reclaim result;
+	if (kind != KIND_KEPT_COPIES || p_level != MemoryBudget::LEVEL_CACHE) {
+		return result; // The maps themselves are what the picture is made of.
+	}
+	// Runs on the main thread: only say how much to give back, the render thread frees the copies at its next sweep.
+	const uint64_t held = storage->static_shadow_cache_published_bytes.load(std::memory_order_relaxed);
+	const uint64_t already = storage->static_shadow_cache_reclaim_pending.load(std::memory_order_relaxed);
+	if (already >= held) {
+		return result;
+	}
+	result.promised = MIN(p_wanted, held - already);
+	storage->static_shadow_cache_reclaim_pending.fetch_add(result.promised, std::memory_order_relaxed);
+	return result;
 }
 
 /* STATIC SHADOW CACHE */
@@ -3085,6 +3142,10 @@ bool LightStorage::shadow_static_cache_can_store(RID p_light_instance, int p_pas
 		return true; // Reuses the memory it already has.
 	}
 	const uint64_t bytes = uint64_t(p_extent) * p_extent * 4; // Worst case: 32 bit depth.
+	const uint64_t vram_budget = MemoryBudget::get_budget_bytes(MemoryBudget::POOL_VRAM);
+	if (vram_budget > 0 && MemoryBudget::get_last_vram_used_bytes() + bytes > vram_budget) {
+		return false; // A copy is only a saving: none is made while the shared memory budget is used up.
+	}
 	return _static_shadow_cache_bytes_get(li) - copy.bytes + bytes <= _static_shadow_cache_budget_for(li);
 }
 
@@ -3106,6 +3167,7 @@ void LightStorage::shadow_static_cache_release(RID p_light_instance) {
 	}
 	if (had_copy) {
 		static_shadow_cache_lights.erase(p_light_instance);
+		_publish_static_cache_bytes();
 	}
 }
 
@@ -3133,6 +3195,42 @@ bool LightStorage::shadow_static_cache_lod_ok(RID p_light_instance, int p_pass, 
 void LightStorage::shadow_static_cache_sweep(uint64_t p_frame) {
 	// Copies that were not touched for ten seconds' worth of frames go away; the light is probably not redrawn anymore.
 	const uint64_t max_age = 600;
+
+	// The shared memory budget asked for memory back: free the copies that were used longest ago, until it is given.
+	uint64_t to_free = static_shadow_cache_reclaim_pending.exchange(0, std::memory_order_relaxed);
+	while (to_free > 0 && !static_shadow_cache_lights.is_empty()) {
+		RID oldest_light;
+		int oldest_pass = -1;
+		uint64_t oldest_frame = UINT64_MAX;
+		for (const RID &light : static_shadow_cache_lights) {
+			LightInstance *li = light_instance_owner.get_or_null(light);
+			for (int j = 0; li && j < 6; j++) {
+				if (li->static_shadow_copy[j].texture.is_valid() && li->static_shadow_copy[j].last_used_frame < oldest_frame) {
+					oldest_frame = li->static_shadow_copy[j].last_used_frame;
+					oldest_light = light;
+					oldest_pass = j;
+				}
+			}
+		}
+		if (oldest_pass < 0) {
+			break;
+		}
+		LightInstance *li = light_instance_owner.get_or_null(oldest_light);
+		LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[oldest_pass];
+		to_free -= MIN(to_free, copy.bytes);
+		RD::get_singleton()->free_rid(copy.texture);
+		uint64_t &cache_bytes = _static_shadow_cache_bytes_for(li);
+		cache_bytes -= MIN(cache_bytes, copy.bytes);
+		copy = LightInstance::StaticShadowCopy();
+		bool any_left = false;
+		for (int j = 0; j < 6; j++) {
+			any_left = any_left || li->static_shadow_copy[j].texture.is_valid();
+		}
+		if (!any_left) {
+			static_shadow_cache_lights.erase(oldest_light);
+		}
+	}
+	_publish_static_cache_bytes();
 	for (uint32_t i = 0; i < static_shadow_cache_lights.size();) {
 		const RID light = static_shadow_cache_lights[i];
 		LightInstance *li = light_instance_owner.get_or_null(light);
@@ -3166,6 +3264,7 @@ bool LightStorage::shadow_static_cache_restore(RID p_light_instance, int p_pass,
 		return false;
 	}
 	li->static_shadow_restores++;
+	static_shadow_cache_last_use_msec.store(OS::get_singleton()->get_ticks_msec(), std::memory_order_relaxed);
 	copy.last_used_frame = p_frame; // Keeps a copy that keeps being used from being swept.
 	return RD::get_singleton()->texture_copy(copy.texture, p_dst_texture, Vector3(), Vector3(p_dst_pos.x, p_dst_pos.y, 0), Vector3(p_extent, p_extent, 1), 0, 0, 0, p_dst_layer) == OK;
 }
@@ -3181,6 +3280,7 @@ bool LightStorage::shadow_static_cache_store(RID p_light_instance, int p_pass, u
 		RD::get_singleton()->free_rid(copy.texture);
 		uint64_t &old_bytes = _static_shadow_cache_bytes_for(li);
 		old_bytes -= MIN(old_bytes, copy.bytes);
+		_publish_static_cache_bytes();
 		copy.texture = RID();
 		copy.bytes = 0;
 	}
@@ -3201,6 +3301,7 @@ bool LightStorage::shadow_static_cache_store(RID p_light_instance, int p_pass, u
 		}
 		copy.bytes = uint64_t(p_extent) * p_extent * (tf.format == RD::DATA_FORMAT_D16_UNORM ? 2 : 4);
 		_static_shadow_cache_bytes_for(li) += copy.bytes;
+		_publish_static_cache_bytes();
 		if (!static_shadow_cache_lights.has(p_light_instance)) {
 			static_shadow_cache_lights.push_back(p_light_instance);
 		}

@@ -121,6 +121,8 @@ public:
 
 	static uint64_t get_used_bytes(Pool p_pool);
 	static uint64_t get_budget_bytes(Pool p_pool) { return budget_bytes[p_pool].load(std::memory_order_relaxed); }
+	// What the pools held at the last update (any thread, lock-free). 0 while no VRAM budget is set.
+	static uint64_t get_last_vram_used_bytes() { return others_vram_bytes.load(std::memory_order_relaxed); }
 
 	// Texture streaming (any thread, lock-free): publish what it holds, ask what it may hold.
 	// p_used_bytes: what it holds now. p_target_bytes: what it is shrinking to (equal to p_used_bytes when it is not shrinking).

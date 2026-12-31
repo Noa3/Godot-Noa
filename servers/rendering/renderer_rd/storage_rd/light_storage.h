@@ -36,6 +36,7 @@
 #include "servers/rendering/renderer_rd/environment/sky.h"
 #include "servers/rendering/renderer_rd/storage_rd/forward_id_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h"
+#include "servers/memory_budget.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/storage/light_storage.h"
 #include "servers/rendering/storage/utilities.h"
@@ -477,6 +478,40 @@ private:
 	uint64_t static_shadow_cache_budget = 0;
 	uint64_t static_shadow_cache_lod_max_age = 0; // Frames a copy may keep outdated levels of detail (0: never).
 	uint64_t static_shadow_cache_bytes = 0;
+	// What the shared memory budget (servers/memory_budget.h) sees of the shadows. The budget runs on the main thread, the
+	// storage on the render thread, so these are atomics: the bytes of the shadow maps and kept copies, and the bytes the
+	// budget asked to give back, which the next sweep frees (oldest copy first).
+	class ShadowMemoryConsumer : public MemoryBudget::Consumer {
+	public:
+		enum Kind {
+			KIND_MAPS, // Atlases and cube maps: counted, so that the others leave room for them, but not given back.
+			KIND_KEPT_COPIES, // The static shadow cache: rebuilt exactly when needed again.
+		};
+
+		virtual String get_name() const override { return kind == KIND_MAPS ? "shadow maps" : "shadow kept copies"; }
+		virtual MemoryBudget::Pool get_pool() const override { return MemoryBudget::POOL_VRAM; }
+		virtual uint64_t get_used_bytes() const override { return (kind == KIND_MAPS ? storage->shadow_map_bytes : storage->static_shadow_cache_published_bytes).load(std::memory_order_relaxed); }
+		virtual uint64_t get_last_use_msec() const override { return storage->static_shadow_cache_last_use_msec.load(std::memory_order_relaxed); }
+		virtual MemoryBudget::Reclaim reclaim(uint64_t p_wanted, MemoryBudget::Level p_level, uint64_t p_now_msec) override;
+
+		ShadowMemoryConsumer(LightStorage *p_storage, Kind p_kind) :
+				storage(p_storage), kind(p_kind) {}
+
+	private:
+		LightStorage *storage;
+		Kind kind;
+	};
+
+	std::atomic<uint64_t> shadow_map_bytes = 0;
+	std::atomic<uint64_t> static_shadow_cache_published_bytes = 0;
+	std::atomic<uint64_t> static_shadow_cache_reclaim_pending = 0;
+	std::atomic<uint64_t> static_shadow_cache_last_use_msec = 0;
+	ShadowMemoryConsumer *shadow_map_consumer = nullptr;
+	ShadowMemoryConsumer *shadow_cache_consumer = nullptr;
+	void _publish_static_cache_bytes();
+	void _shadow_map_bytes_add(int64_t p_bytes);
+	static uint64_t _depth_bytes(uint32_t p_width, uint32_t p_height, uint32_t p_layers, RD::DataFormat p_format);
+
 	// Sun cascades keep their copies under a budget of their own: a cascade is much larger than a positional light's map.
 	uint64_t static_shadow_cache_directional_budget = 0;
 	uint64_t static_shadow_cache_directional_bytes = 0;

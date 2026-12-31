@@ -31,7 +31,9 @@
 #include "blazium_goap_agent.h"
 
 #include "core/config/engine.h"
+#ifdef DEBUG_ENABLED
 #include "core/debugger/engine_debugger.h"
+#endif
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 
@@ -288,14 +290,23 @@ void BlaziumGoapAgent::debug_select() {
 }
 
 bool BlaziumGoapAgent::_debug_active() const {
+#ifdef DEBUG_ENABLED
 	return debug_enabled && EngineDebugger::is_active() && is_inside_tree();
+#else
+	return false; // the debugger does not exist in release builds
+#endif
 }
 
 void BlaziumGoapAgent::_debug_send(const String &p_what, const Array &p_data) const {
+#ifdef DEBUG_ENABLED
 	Array message;
 	message.push_back(String(get_path())); // the first entry is always this agent's id
 	message.append_array(p_data);
 	EngineDebugger::get_singleton()->send_message(debug_prefix + ":" + p_what, message);
+#else
+	(void)p_what;
+	(void)p_data;
+#endif
 }
 
 void BlaziumGoapAgent::_debug_send_registry() const {

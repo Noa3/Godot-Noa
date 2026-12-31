@@ -56,6 +56,8 @@ Without the DLLs the engine runs normally, DLSS is simply unavailable.
 
 ## Stage 4 (planned): hybrid ray tracing for weaker GPUs
 
+The current design is in `HYBRID_RAYTRACING.md` (it uses the scene request that exists since this table was written).
+
 Goal: the normal rasterizer plus ray-traced shadows, reflections and optionally ambient occlusion,
 vendor-neutral on `VK_KHR_ray_query` so it also runs on AMD and Intel. Not started. Starts only after
 the path tracer is verified on a GPU.

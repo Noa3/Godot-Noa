@@ -137,7 +137,6 @@ Files: modules/assettags/*
  modules/autowork/*
  modules/clickertools/*
  modules/dotcsv/*
- modules/dotini/*
  modules/dragonbones/*
  modules/goap/*
  modules/httpserver/*

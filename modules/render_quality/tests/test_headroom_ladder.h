@@ -95,4 +95,44 @@ TEST_CASE("[Headroom] One step changes only its own effect") {
 	CHECK(one.directional_shadow_filter >= base.directional_shadow_filter);
 }
 
+TEST_CASE("[Headroom] The battery ladder gives the render scale up first and the effects last") {
+	const PackedStringArray steps = RenderQuality::get_headroom_ladder(RenderQuality::LEVEL_HIGH, RenderQuality::HEADROOM_ALL, true);
+	CHECK(steps.size() > 0);
+	// Taking back goes from the end: the render scale steps are the last ones, so they go first.
+	CHECK(steps[steps.size() - 1] == "render_scale_100");
+	CHECK(has(steps, "shadow_filter"));
+	// The steps that spend memory or only exist for the PC are not part of it.
+	CHECK(!has(steps, "shadow_maps"));
+	CHECK(!has(steps, "render_scale"));
+	// Low has no level below it: only the render scale.
+	const PackedStringArray low = RenderQuality::get_headroom_ladder(RenderQuality::LEVEL_LOW, RenderQuality::HEADROOM_ALL, true);
+	for (const String &step : low) {
+		CHECK(step.begins_with("render_scale_"));
+	}
+	CHECK(RenderQuality::get_headroom_ladder(RenderQuality::LEVEL_CUSTOM, RenderQuality::HEADROOM_ALL, true).size() == 0);
+}
+
+TEST_CASE("[Headroom] The battery mode starts at the full level and gives steps back down to the level below") {
+	const int total = RenderQuality::get_headroom_ladder(RenderQuality::LEVEL_HIGH, RenderQuality::HEADROOM_ALL, true).size();
+	const RenderQuality::Preset full = RenderQuality::get_preset_with_headroom_steps(RenderQuality::LEVEL_HIGH, RenderQuality::HEADROOM_ALL, total, true);
+	const RenderQuality::Preset high = RenderQuality::get_preset_with_headroom_steps(RenderQuality::LEVEL_HIGH, 0, 0, false);
+	// Every step on is the level itself.
+	CHECK(full.directional_shadow_filter == high.directional_shadow_filter);
+	CHECK(full.ssao_quality == high.ssao_quality);
+	CHECK(full.scaling_3d_scale == doctest::Approx(high.scaling_3d_scale));
+	CHECK(full.directional_shadow_size == high.directional_shadow_size);
+	CHECK(full.directional_shadow_max_distance == doctest::Approx(high.directional_shadow_max_distance));
+	// No step on: the render scale is at its floor and the effects are those of the level below.
+	const RenderQuality::Preset none = RenderQuality::get_preset_with_headroom_steps(RenderQuality::LEVEL_HIGH, RenderQuality::HEADROOM_ALL, 0, true);
+	const RenderQuality::Preset medium = RenderQuality::get_preset_with_headroom_steps(RenderQuality::LEVEL_MEDIUM, 0, 0, false);
+	CHECK(none.scaling_3d_scale < high.scaling_3d_scale);
+	CHECK(none.scaling_3d_scale >= 0.5f);
+	CHECK(none.ssao_quality == medium.ssao_quality);
+	CHECK(none.directional_shadow_filter == medium.directional_shadow_filter);
+	// One step less than all: only the last step (the render scale) is given up.
+	const RenderQuality::Preset one_less = RenderQuality::get_preset_with_headroom_steps(RenderQuality::LEVEL_HIGH, RenderQuality::HEADROOM_ALL, total - 1, true);
+	CHECK(one_less.scaling_3d_scale < high.scaling_3d_scale);
+	CHECK(one_less.ssao_quality == high.ssao_quality);
+}
+
 } // namespace TestHeadroomLadder

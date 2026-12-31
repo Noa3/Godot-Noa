@@ -282,13 +282,16 @@ void main() {
 	vec3 view_pos = view_pos_from_depth(pixel, depth);
 	vec3 normal = normalize(nr.xyz * 2.0 - 1.0);
 
-	// Spatial filter: radius grows with roughness; neighbours must lie on the same surface (depth plane and normal).
-	int radius = roughness < 0.05 ? 0 : (roughness < 0.2 ? 1 : 2);
+	// Spatial filter: 7x7 taps whose spacing grows with roughness (smooth surfaces keep their detail); neighbours must
+	// lie on the same surface (depth plane and normal). Mirror-like pixels also compare the ray length, rough ones
+	// must not: most of their rays miss and a few hit, and blending those is the whole point.
+	int taps = roughness < 0.05 ? 0 : 3;
+	int spacing = clamp(int(roughness * 10.0), 1, 4);
 	vec3 sum = vec3(0.0);
 	float wsum = 0.0;
-	for (int y = -radius; y <= radius; y++) {
-		for (int x = -radius; x <= radius; x++) {
-			ivec2 q = pixel + ivec2(x, y);
+	for (int y = -taps; y <= taps; y++) {
+		for (int x = -taps; x <= taps; x++) {
+			ivec2 q = pixel + ivec2(x, y) * spacing;
 			if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, params.size))) {
 				continue;
 			}
@@ -301,8 +304,9 @@ void main() {
 			vec3 qp = view_pos_from_depth(q, qd);
 			float plane = abs(dot(normal, qp - view_pos));
 			float w = (plane < 0.02 * abs(view_pos.z) + 0.01 ? 1.0 : 0.0) * pow(max(dot(normal, qn), 0.0), 16.0);
-			// Rays that travelled a similar distance see the same thing: a long mirror ray must not blend with a short one.
-			w *= exp(-abs(log(s.a / center.a)) * 2.0);
+			if (roughness < 0.1) {
+				w *= exp(-abs(log(s.a / center.a)) * 2.0);
+			}
 			sum += s.rgb * w;
 			wsum += w;
 		}
@@ -321,8 +325,8 @@ void main() {
 			float lum_new = dot(filtered, vec3(0.2126, 0.7152, 0.0722));
 			float lum_old = dot(h.rgb, vec3(0.2126, 0.7152, 0.0722));
 			float diff = abs(lum_new - lum_old) / (max(lum_new, lum_old) + 0.05);
-			float keep = roughness < 0.05 ? 0.5 : 0.85;
-			keep *= 1.0 - smoothstep(0.35, 0.8, diff);
+			float keep = roughness < 0.05 ? 0.5 : 0.9;
+			keep *= 1.0 - smoothstep(0.35 + roughness * 3.0, 0.8 + roughness * 3.0, diff);
 			result = mix(filtered, h.rgb, keep);
 		}
 	}

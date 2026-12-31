@@ -223,6 +223,8 @@ public:
 protected:
 	virtual void setup_render_buffer_data(Ref<RenderSceneBuffersRD> p_render_buffers) override;
 
+	virtual bool directional_shadow_cache_supported() const override { return true; }
+
 	RID render_base_uniform_set;
 
 	uint64_t lightmap_texture_array_version = 0xFFFFFFFF;

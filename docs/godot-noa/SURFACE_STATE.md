@@ -1,8 +1,6 @@
 # SurfaceStateMap: one shared state map for tracks, footprints, rain and wetness
 
-Idea credit: Mapsynth (xirtus/mapsynth, MPL-2.0) shows that ground events work well as "state per texel + one small
-compute pass per event + a pure shading step". This design and all code are written from that behaviour description;
-no Mapsynth source, shader or number is used.
+Design: ground events as "state per texel + one small compute pass per event + a pure shading step". All code is our own.
 
 ## What exists today (read 2026-12-27)
 

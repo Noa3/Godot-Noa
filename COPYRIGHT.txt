@@ -151,8 +151,6 @@ Files: modules/assettags/*
  modules/tiled_importer/*
  modules/trenchbroom/*
  modules/yaml/editor/*
- modules/yaml/tests/data/*
- modules/yaml/tests/test_yaml.h
 Comment: Blazium Engine modules, taken from the Blazium blazium_4.8 branch
 Copyright: 2024-present, Blazium Engine contributors
  2014-present, Godot Engine contributors

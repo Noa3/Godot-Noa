@@ -30,5 +30,6 @@ void fragment() {
 	float light = clamp(dot(n, u_sun_dir) * 0.75 + 0.3, 0.0, 1.0) * mix(1.0, meadow_mask_lit(v_world.xz), 0.5) * meadow_cloud_lit(v_world.xz);
 	vec3 col = meadow_sunlit(paint, light);
 	col = meadow_haze(col, v_world, INV_VIEW_MATRIX[3].xyz);
+	col = meadow_grade(col, SCREEN_UV, 0.6);
 	ALBEDO = meadow_out(col);
 }

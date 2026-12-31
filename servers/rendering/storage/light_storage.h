@@ -119,6 +119,26 @@ public:
 	virtual bool light_instances_can_render_shadow_cube() const {
 		return true;
 	}
+
+	/* STATIC SHADOW CACHE */
+	// Keeps the depth of the shadow casters that did not change for a while, so a positional shadow that has to be
+	// redrawn only draws the casters that move. See docs/godot-noa/STATIC_SHADOW_CACHE.md.
+
+	virtual bool shadow_static_cache_available() const { return false; }
+	// Size in pixels of the square the cache holds for this light (0 if it has no slot in the atlas).
+	virtual uint32_t shadow_static_cache_extent(RID p_shadow_atlas, RID p_light_instance) { return 0; }
+	// True if the stored copy for this pass holds exactly this content.
+	virtual bool shadow_static_cache_matches(RID p_light_instance, int p_pass, uint64_t p_content_id, uint32_t p_extent) const { return false; }
+	// True if a copy of this size could be stored without going over the memory limit.
+	virtual bool shadow_static_cache_can_store(RID p_light_instance, int p_pass, uint32_t p_extent) const { return false; }
+	virtual void shadow_static_cache_release(RID p_light_instance) {}
+	// How often the light's copies were put back and how often they were made since the last call (then reset).
+	virtual void shadow_static_cache_take_stats(RID p_light_instance, uint32_t &r_restores, uint32_t &r_stores) {
+		r_restores = 0;
+		r_stores = 0;
+	}
+	// Frees copies that were not used for a long time.
+	virtual void shadow_static_cache_sweep(uint64_t p_frame) {}
 	virtual bool light_instance_is_shadow_visible_at_position(RID p_light, const Vector3 &p_position) const = 0;
 
 	/* PROBE API */
@@ -227,8 +247,14 @@ public:
 	void directional_shadow_set_max_distance_cap(real_t p_distance) { directional_shadow_max_distance_cap = MAX(p_distance, (real_t)0.0); }
 	_FORCE_INLINE_ real_t get_directional_shadow_max_distance_cap() const { return directional_shadow_max_distance_cap; }
 
+	// Whether screen-space contact shadows may run at all (the project setting rendering/lights_and_shadows/contact_shadow/enabled
+	// still has to be on). Set by RenderQuality: the Low and Medium levels turn them off, because they force a depth pre-pass.
+	void contact_shadows_set_allowed(bool p_allowed) { contact_shadows_allowed = p_allowed; }
+	_FORCE_INLINE_ bool get_contact_shadows_allowed() const { return contact_shadows_allowed; }
+
 	virtual void set_directional_shadow_count(int p_count) = 0;
 
 private:
 	real_t directional_shadow_max_distance_cap = 0.0;
+	bool contact_shadows_allowed = true;
 };

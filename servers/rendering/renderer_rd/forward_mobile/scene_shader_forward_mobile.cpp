@@ -596,7 +596,9 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
 
 	// Store whether the shader will prefer using the FP16 variant.
-	use_fp16 = RD::get_singleton()->has_feature(RD::SUPPORTS_HALF_FLOAT);
+	// Godot-Noa: the setting lets a project (or a test) run the 32-bit shaders on a device that could do 16-bit, to measure
+	// the difference or to work around a driver that miscompiles them.
+	use_fp16 = RD::get_singleton()->has_feature(RD::SUPPORTS_HALF_FLOAT) && bool(GLOBAL_DEF("rendering/shading/forward_mobile/use_fp16", true));
 
 	emulate_point_size = !RD::get_singleton()->has_feature(RD::SUPPORTS_POINT_SIZE);
 
@@ -780,6 +782,7 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 		actions.renames["LIGHT_IS_AREA"] = "is_area";
 		actions.renames["LIGHT_AREA_DIFFUSE_MULTIPLIER"] = "area_diffuse";
 		actions.renames["LIGHT_AREA_SPECULAR_MULTIPLIER"] = "area_specular";
+		actions.renames["LIGHT_AREA_SOLID_ANGLE"] = "area_solid_angle";
 		actions.renames["LIGHT"] = "light_highp";
 		actions.renames["ATTENUATION"] = "attenuation_highp";
 		actions.renames["DIFFUSE_LIGHT"] = "diffuse_light_highp";
@@ -817,6 +820,7 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 		actions.usage_defines["LIGHT_AREA_DIFFUSE_MULTIPLIER"] = "#define AREA_LIGHT_CODE_USED\n";
 		actions.usage_defines["LIGHT_AREA_SPECULAR_MULTIPLIER"] = "@LIGHT_AREA_DIFFUSE_MULTIPLIER";
 		actions.usage_defines["LIGHT_IS_AREA"] = "@LIGHT_AREA_DIFFUSE_MULTIPLIER";
+		actions.usage_defines["LIGHT_AREA_SOLID_ANGLE"] = "#define AREA_LIGHT_CODE_USED\n#define AREA_SOLID_ANGLE_USED\n";
 
 		actions.usage_defines["ALPHA_SCISSOR_THRESHOLD"] = "#define ALPHA_SCISSOR_USED\n";
 		actions.usage_defines["ALPHA_HASH_SCALE"] = "#define ALPHA_HASH_USED\n";

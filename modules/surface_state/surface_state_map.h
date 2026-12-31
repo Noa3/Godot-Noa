@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/object/worker_thread_pool.h"
 #include "core/os/mutex.h"
 #include "core/templates/local_vector.h"
 #include "scene/main/node.h"
@@ -45,7 +46,7 @@ class Node3D;
 // Two windows follow the target: a coarse one (default 1024 x 1024 cells of 4 cm) and a fine one (default 512 x 512 cells
 // of 1 cm) for the details of boots and tyres. Each holds two RGBA16F textures:
 //   A: displacement (m), moisture, standing water (m), snow (m)
-//   B: compaction, mud, plant stand, age (s)
+//   B: compaction, mud, plant stand, lean direction (radians)
 // The state is defined by a list of operations (stamp, wet, clear, step), run by compute shaders where the renderer has
 // them (Forward+, Mobile) and by the same operations on the CPU elsewhere (Compatibility).
 class SurfaceStateMap : public Node {
@@ -71,7 +72,7 @@ private:
 		int mode = OP_STAMP;
 		Vector2i rect_min;
 		Vector2i rect_size;
-		float p[16] = {};
+		float p[17] = {};
 	};
 
 	struct Level {
@@ -122,10 +123,20 @@ private:
 	float rain = 0.0f;
 	float rain_depth_rate = 0.0008f;
 	float dry_rate = 0.01f;
-	float evaporation = 0.0002f;
+	float evaporation = 0.00004f;
+	float infiltration = 0.0004f;
 	float flow = 0.2f;
 	float recover = 0.02f;
 	float regrow = 0.02f;
+	float snowfall = 0.0f;
+	float snow_rate = 0.00005f;
+	float temperature = 0.0f;
+	float melt_rate = 0.000003f;
+	float event_lifetime = 1800.0f;
+	int max_events = 20000;
+	int catch_up_steps = 64;
+	double map_time = 0.0;
+	uint32_t step_counter = 0;
 
 	Level levels[LEVELS];
 	LocalVector<Op> ops; // Waiting for the next flush (main thread).
@@ -158,12 +169,46 @@ private:
 
 	void _queue(const Op &p_op);
 	void _flush();
+	void _flush_slice(int p_max_steps);
+	void _flush_all();
+	void _try_begin_snapshot();
 	bool _level_rect(int p_level, const Vector2 &p_centre, float p_extent, Vector2i &r_min, Vector2i &r_size) const;
 	void _update_target();
 	void _place_level(int p_level, const Vector2i &p_centre);
 	void _clear_cells(int p_level, const Vector2i &p_min, const Vector2i &p_size);
 	void _step(float p_dt);
 	void _record(const Dictionary &p_event);
+	void _compact_events();
+	void _merge_events(Array &r_events) const;
+
+	// Saving the state: the textures are read back asynchronously (GPU) and packed on a worker thread.
+	struct SnapshotHeader {
+		bool in_use[LEVELS] = {};
+		int size[LEVELS] = {};
+		float cell[LEVELS] = {};
+		Vector2i centre[LEVELS];
+		float rain = 0.0f;
+		float snowfall = 0.0f;
+		float temperature = 0.0f;
+		double map_time = 0.0;
+	};
+	Mutex snapshot_mutex;
+	bool snapshot_pending = false;
+	bool snapshot_deferred = false;
+	int snapshot_expected = 0;
+	int snapshot_got = 0;
+	bool snapshot_failed = false;
+	SnapshotHeader snapshot_header;
+	Vector<uint8_t> snapshot_data[LEVELS][2]; // Raw RGBA16F, as read back.
+	WorkerThreadPool::TaskID snapshot_task = WorkerThreadPool::INVALID_TASK_ID;
+	Vector<uint8_t> upload_data[LEVELS][2]; // Raw RGBA16F, waiting for the render thread.
+	void _gpu_snapshot();
+	void _snapshot_part(const Vector<uint8_t> &p_data, int p_level, int p_layer);
+	void _snapshot_finish();
+	void _snapshot_compress();
+	void _snapshot_emit(const PackedByteArray &p_bytes);
+	void _gpu_upload();
+	void _wait_snapshot();
 	void since_event_reset() { idle_time = 0.0f; }
 	Node3D *_get_target() const;
 	Ref<Image> _read_back(int p_level, int p_layer);
@@ -205,12 +250,28 @@ public:
 	float get_dry_rate() const;
 	void set_evaporation(float p_rate);
 	float get_evaporation() const;
+	void set_infiltration(float p_rate);
+	float get_infiltration() const;
 	void set_flow(float p_flow);
 	float get_flow() const;
 	void set_recover(float p_rate);
 	float get_recover() const;
 	void set_regrow(float p_rate);
 	float get_regrow() const;
+	void set_snowfall(float p_snowfall);
+	float get_snowfall() const;
+	void set_snow_rate(float p_rate);
+	float get_snow_rate() const;
+	void set_temperature(float p_temperature);
+	float get_temperature() const;
+	void set_melt_rate(float p_rate);
+	float get_melt_rate() const;
+	void set_event_lifetime(float p_seconds);
+	float get_event_lifetime() const;
+	void set_catch_up_steps(int p_steps);
+	int get_catch_up_steps() const;
+	void set_max_events(int p_count);
+	int get_max_events() const;
 
 	String get_backend() const;
 	bool is_ready() const;
@@ -220,10 +281,15 @@ public:
 	void wet(const Vector3 &p_position, float p_radius, float p_amount);
 	void advance(float p_dt);
 	void flush();
+	int get_pending_steps() const;
 
 	void apply_event(const Dictionary &p_event);
 	Array get_recorded_events() const;
 	void clear_recorded_events();
+	void compact_recorded_events();
+
+	void request_state_bytes();
+	Error restore_state_bytes(const PackedByteArray &p_bytes);
 
 	Ref<Image> get_state_image(int p_level, int p_layer);
 	int get_level_size(int p_level) const;

@@ -375,24 +375,28 @@ void EditorExportPlatform::_unload_patches() {
 	patch_temp_dirs.clear();
 }
 
-Error EditorExportPlatform::_encrypt_and_store_data(Ref<FileAccess> p_fd, const Ref<EditorExportPreset> &p_preset, const String &p_path, const Vector<uint8_t> &p_data, bool &r_encrypt) {
-	r_encrypt = false;
-
+bool EditorExportPlatform::_is_encrypted_path(const Ref<EditorExportPreset> &p_preset, const String &p_path) {
+	bool encrypt = false;
 	if (p_preset->get_enc_pck()) {
 		for (const String &filter : p_preset->get_enc_in_filters()) {
 			if (p_path.matchn(filter) || p_path.trim_prefix("res://").matchn(filter)) {
-				r_encrypt = true;
+				encrypt = true;
 				break;
 			}
 		}
 
 		for (const String &filter : p_preset->get_enc_ex_filters()) {
 			if (p_path.matchn(filter) || p_path.trim_prefix("res://").matchn(filter)) {
-				r_encrypt = false;
+				encrypt = false;
 				break;
 			}
 		}
 	}
+	return encrypt;
+}
+
+Error EditorExportPlatform::_encrypt_and_store_data(Ref<FileAccess> p_fd, const Ref<EditorExportPreset> &p_preset, const String &p_path, const Vector<uint8_t> &p_data, bool &r_encrypt) {
+	r_encrypt = _is_encrypted_path(p_preset, p_path);
 
 	Ref<FileAccessEncrypted> fae;
 	Ref<FileAccess> ftmp = p_fd;
@@ -456,6 +460,42 @@ static String _load_order_file_of(const Ref<EditorExportPreset> &p_preset) {
 	bool valid = false;
 	const Variant v = p_preset->get("godot_noa/load_order_file", &valid);
 	return (valid && v.get_type() == Variant::STRING) ? String(v).strip_edges() : String();
+}
+
+// Godot-Noa: small files that share a Zstandard block (pack method 5, option godot_noa/compress_files_small_blocks).
+static constexpr int64_t BLOCK_MEMBER_MIN = 16; // Smaller files are not worth a reference.
+static constexpr int64_t BLOCK_MEMBER_MAX = 64 * 1024;
+static constexpr int64_t BLOCK_MAX_BYTES = 256 * 1024; // Unpacked size of one block: loading one file never unpacks more.
+static constexpr int BLOCK_REF_BYTES = PACK_COMPRESSED_HEADER_SIZE + PACK_BLOCK_REF_SIZE;
+
+// Only kinds that were measured to gain from sharing (scripts, scenes, resources, configuration, documents).
+static bool _is_block_kind(const String &p_path) {
+	static const char *const kinds[] = { "gd", "cs", "tscn", "tres", "json", "cfg", "import", "remap", "godot", "gdshader", "gdshaderinc", "shader", "md", "txt", "csv", "xml", "yml", "yaml", "ini", "uxml", "uss", "svg", "html", "js", "css", "translation", "po", "gdextension", "uid", nullptr };
+	const String ext = p_path.get_extension().to_lower();
+	for (int i = 0; kinds[i]; i++) {
+		if (ext == kinds[i]) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool EditorExportPlatform::_wants_small_block(const Ref<EditorExportPreset> &p_preset, const String &p_path, int64_t p_size) {
+	if (!bool(p_preset->get("godot_noa/compress_files")) || p_size < BLOCK_MEMBER_MIN || p_size > BLOCK_MEMBER_MAX) {
+		return false;
+	}
+	bool valid = false;
+	const Variant v = p_preset->get("godot_noa/compress_files_small_blocks", &valid);
+	if (!valid || !bool(v) || !_load_order_file_of(p_preset).is_empty() || !_is_block_kind(p_path)) {
+		return false;
+	}
+	for (const String &filter : String(p_preset->get("godot_noa/compress_files_exclude")).replace(",", "\n").split("\n", false)) {
+		const String pattern = filter.strip_edges();
+		if (!pattern.is_empty() && (p_path.matchn(pattern) || p_path.trim_prefix("res://").matchn(pattern))) {
+			return false;
+		}
+	}
+	return true;
 }
 
 bool EditorExportPlatform::_wants_compression(const Ref<EditorExportPreset> &p_preset, const String &p_path, int64_t p_size) {
@@ -553,6 +593,7 @@ Vector<int64_t> EditorExportPlatform::_plan_chunks(const String &p_path, const V
 }
 
 EditorExportPlatform::TextureTransformEncoder EditorExportPlatform::texture_transform_encoder;
+bool EditorExportPlatform::pack_needs_version_5 = false;
 
 // Runs on a worker thread: fills stored/compressed of one pending file, from the cache if possible.
 void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_index) {
@@ -806,6 +847,17 @@ void EditorExportPlatform::_report_pack_sizes(const PackData &p_pack_data) {
 		count_by_type[ext]++;
 		total += e.stored;
 	}
+	if (p_pack_data.block_stored > 0) {
+		// Method 5: the blocks that hold the small files (their own entries only hold a reference).
+		Entry e;
+		e.path = vformat("(%d shared blocks for %d small files)", p_pack_data.block_count, p_pack_data.block_files);
+		e.stored = p_pack_data.block_stored;
+		e.size = p_pack_data.block_stored;
+		entries.push_back(e);
+		by_type["blocks"] += e.stored;
+		count_by_type["blocks"] += p_pack_data.block_count;
+		total += e.stored;
+	}
 	if (entries.size() < 2 || total == 0) {
 		return;
 	}
@@ -846,13 +898,154 @@ Error EditorExportPlatform::_flush_pending_compression(const Ref<EditorExportPre
 	Vector<PackData::PendingFile> pending = pd->pending;
 	pd->pending.clear();
 	pd->pending_bytes = 0;
-	for (const PackData::PendingFile &pf : pending) {
-		if (pf.cached && pf.compressed) {
-			pd->compress_cached++;
+	return _write_shared_blocks(p_preset, pd, pending);
+}
+
+// Small files that share one block (pack method 5).
+struct EditorExportPlatform::BlockGroup {
+	Vector<int> members; // Indexes into the pending files, in order.
+	int64_t unpacked = 0;
+	int level = 19;
+	bool encrypted = false;
+	Vector<uint8_t> record; // The block record: magic, unpacked size, packed size, Zstandard frame.
+	uint32_t packed = 0;
+	bool accepted = false;
+	bool written = false;
+	uint64_t ofs = 0; // Where the block record starts in the pack.
+	const Vector<PackData::PendingFile> *pending = nullptr;
+};
+
+void EditorExportPlatform::_compress_block_group(void *p_userdata, uint32_t p_index) {
+	BlockGroup &g = ((BlockGroup *)p_userdata)[p_index];
+	Vector<uint8_t> joined;
+	joined.resize_uninitialized(g.unpacked);
+	int64_t pos = 0;
+	int64_t individual = 0; // What the members would take on their own.
+	for (const int i : g.members) {
+		const PackData::PendingFile &pf = (*g.pending)[i];
+		memcpy(joined.ptrw() + pos, pf.data.ptr(), pf.data.size());
+		pos += pf.data.size();
+		individual += pf.compressed ? pf.stored.size() : pf.data.size();
+	}
+	Vector<uint8_t> frame;
+	frame.resize(Compression::get_max_compressed_buffer_size(joined.size(), Compression::MODE_ZSTD));
+	const int64_t n = Compression::compress_zstd(frame.ptrw(), joined.ptr(), joined.size(), g.level);
+	if (n <= 0) {
+		return;
+	}
+	g.packed = (uint32_t)n;
+	g.record.resize(12 + n);
+	encode_uint32(PACK_BLOCK_MAGIC, g.record.ptrw());
+	encode_uint32((uint32_t)joined.size(), g.record.ptrw() + 4);
+	encode_uint32((uint32_t)n, g.record.ptrw() + 8);
+	memcpy(g.record.ptrw() + 12, frame.ptr(), n);
+	// Worth it when the block and the references together are clearly smaller than the files on their own.
+	g.accepted = g.members.size() >= 2 && (int64_t)g.record.size() + (int64_t)g.members.size() * BLOCK_REF_BYTES <= individual * 92 / 100;
+}
+
+// Writes the pending files in order. With small blocks on, runs of small text-like files are first gathered into blocks
+// (at most BLOCK_MAX_BYTES unpacked, one block per run of files with the same encryption setting); a block is written
+// right before its first file, and the other files of the block follow it. The rest is written as before.
+Error EditorExportPlatform::_write_shared_blocks(const Ref<EditorExportPreset> &p_preset, PackData *pd, Vector<PackData::PendingFile> &p_pending) {
+	Vector<BlockGroup> groups;
+	Vector<int> group_of; // Per pending file: index of its accepted group, -1 if none.
+	group_of.resize(p_pending.size());
+	for (int i = 0; i < p_pending.size(); i++) {
+		group_of.write[i] = -1;
+	}
+	{
+		BlockGroup cur;
+		auto close_group = [&]() {
+			if (cur.members.size() >= 2) {
+				groups.push_back(cur);
+			}
+			cur = BlockGroup();
+		};
+		for (int i = 0; i < p_pending.size(); i++) {
+			const PackData::PendingFile &pf = p_pending[i];
+			if (!pf.block_candidate || pd->use_sparse_pck) {
+				continue;
+			}
+			const bool enc = _is_encrypted_path(p_preset, pf.simplified_path);
+			if (!cur.members.is_empty() && (cur.unpacked + pf.data.size() > BLOCK_MAX_BYTES || enc != cur.encrypted)) {
+				close_group();
+			}
+			cur.members.push_back(i);
+			cur.unpacked += pf.data.size();
+			cur.encrypted = enc;
+			cur.level = pf.level;
 		}
-		Error err = _write_pack_entry(p_preset, pd, pf.info, pf.simplified_path, pf.data, pf.compressed ? &pf.stored : nullptr);
-		if (err != OK) {
-			return err;
+		close_group();
+	}
+	if (!groups.is_empty()) {
+		for (int gi = 0; gi < groups.size(); gi++) {
+			groups.write[gi].pending = &p_pending;
+		}
+		WorkerThreadPool::GroupID task = WorkerThreadPool::get_singleton()->add_native_group_task(&EditorExportPlatform::_compress_block_group, groups.ptrw(), groups.size(), -1, true, "GodotN: compress shared blocks");
+		WorkerThreadPool::get_singleton()->wait_for_group_task_completion(task);
+		for (int gi = 0; gi < groups.size(); gi++) {
+			if (groups[gi].accepted) {
+				for (const int i : groups[gi].members) {
+					group_of.write[i] = gi;
+				}
+			}
+		}
+	}
+
+	Vector<bool> done;
+	done.resize(p_pending.size());
+	for (int i = 0; i < done.size(); i++) {
+		done.write[i] = false;
+	}
+	for (int i = 0; i < p_pending.size(); i++) {
+		if (done[i]) {
+			continue;
+		}
+		const PackData::PendingFile &pf = p_pending[i];
+		if (group_of[i] < 0) {
+			if (pf.cached && pf.compressed) {
+				pd->compress_cached++;
+			}
+			Error err = _write_pack_entry(p_preset, pd, pf.info, pf.simplified_path, pf.data, pf.compressed ? &pf.stored : nullptr);
+			if (err != OK) {
+				return err;
+			}
+			continue;
+		}
+		BlockGroup &g = groups.write[group_of[i]];
+		// The block record first, as a file of its own (compressed before it is encrypted, like every file).
+		g.ofs = pd->f->get_position();
+		bool encrypted = false;
+		RETURN_IF_ERROR(_encrypt_and_store_data(pd->f, p_preset, pf.simplified_path, g.record, encrypted));
+		ERR_FAIL_COND_V(pd->f->get_position() - g.ofs < (uint64_t)g.record.size(), ERR_FILE_CANT_WRITE);
+		const int pad = _get_pad(PCK_PADDING, pd->f->get_position());
+		for (int k = 0; k < pad; k++) {
+			pd->f->store_8(0);
+		}
+		g.written = true;
+		pd->block_stored += pd->f->get_position() - g.ofs;
+		pd->block_count++;
+		pd->any_compressed = true;
+		pd->compress_saved -= MIN(pd->compress_saved, (uint64_t)(pd->f->get_position() - g.ofs));
+		// Then every file of the block, each with a reference to it.
+		uint32_t start = 0;
+		for (const int m : g.members) {
+			const PackData::PendingFile &mf = p_pending[m];
+			Vector<uint8_t> stored;
+			stored.resize(BLOCK_REF_BYTES);
+			uint8_t *w = stored.ptrw();
+			encode_uint32(PACK_COMPRESSED_MAGIC, w);
+			encode_uint32(PACK_COMPRESSED_METHOD_SHARED_BLOCK, w + 4);
+			encode_uint64(PACK_BLOCK_REF_SIZE, w + 8);
+			const uint64_t own = pd->f->get_position(); // Where this file's record starts: _write_pack_entry writes it right here.
+			encode_uint64((uint64_t)((int64_t)g.ofs - (int64_t)own), w + 16);
+			encode_uint32((uint32_t)g.unpacked, w + 24);
+			encode_uint32(g.packed, w + 28);
+			encode_uint32(start, w + 32);
+			start += mf.data.size();
+			RETURN_IF_ERROR(_write_pack_entry(p_preset, pd, mf.info, mf.simplified_path, mf.data, &stored));
+			pd->block_files++;
+			done.write[m] = true;
 		}
 	}
 	return OK;
@@ -900,11 +1093,14 @@ Error EditorExportPlatform::_save_pack_file(const Ref<EditorExportPreset> &p_pre
 
 	const String simplified_path = simplify_path(p_info.path);
 
-	if (!p_info.delta && !pd->use_sparse_pck && _wants_compression(p_preset, simplified_path, p_data.size())) {
+	const bool small_block = !p_info.delta && !pd->use_sparse_pck && _wants_small_block(p_preset, simplified_path, p_data.size());
+	if (small_block || (!p_info.delta && !pd->use_sparse_pck && _wants_compression(p_preset, simplified_path, p_data.size()))) {
 		PackData::PendingFile pf;
 		pf.info = p_info;
 		pf.simplified_path = simplified_path;
 		pf.data = p_data;
+		pf.block_candidate = small_block;
+		pf.skip = small_block && p_data.size() < COMPRESS_MIN_SIZE; // Too small to compress on its own.
 		pf.level = _compress_level_for_option(int(p_preset->get("godot_noa/compress_files_level")));
 		pf.transform = texture_transform_encoder.encode != nullptr && bool(p_preset->get("godot_noa/compress_files_texture_transform"));
 		if (bool(p_preset->get("godot_noa/compress_files_cache"))) {
@@ -2982,7 +3178,7 @@ Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, b
 
 	pd.file_ofs.sort(); // Do sort, so we can do binary search later (where ?).
 
-	if (pd.any_compressed) {
+	if (pd.any_compressed || pack_needs_version_5) {
 		// The pack has compressed files: other engines must refuse it, so the version changes to 5 (same layout as
 		// 4), and the header says so too.
 		const uint64_t end_pos = f->get_position();
@@ -2996,6 +3192,8 @@ Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, b
 		}
 		f->store_32(pack_flags);
 		f->seek(end_pos);
+	}
+	if (pd.any_compressed) {
 		add_message(EXPORT_MESSAGE_INFO, TTR("Compress Files"), vformat(TTR("Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by GodotN."), pd.compress_count, pd.compress_cached, String::humanize_size(pd.compress_saved), String::humanize_size(pd.compress_before), String::humanize_size(pd.compress_before - pd.compress_saved)));
 	}
 

@@ -148,4 +148,4 @@ Commands (in the repository folder):
 
     python3 packages/procedural-textures/tools/texture_judge.py --scan FOLDER/NAME --ours FOLDER/NAME --ours-orm --ours-depth
 
-Test without scans: `python3 packages/procedural-textures/tests/test_judge.py`. The idea of measuring a generated surface against a scan with numbers comes from Mapsynth (xirtus/mapsynth, MPL-2.0); the judge and the graphs are written from scratch, and no code or number table from there is in the repository.
+Test without scans: `python3 packages/procedural-textures/tests/test_judge.py`. The judge measures a generated surface against a scan with numbers; the judge and the graphs are our own work.

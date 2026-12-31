@@ -78,7 +78,7 @@ A motion drives sliders with curves and fades in and out over the sliders' own v
 
 ## chains
 
-`{"id", "segments": 1..8, "length", "stiffness": "soft"|"low"|"mid"|"high" or "frequency": Hz, "drag": 0..1, "wind": 0..1, "intensity": 0..2,
+`{"id", "segments": 1..8, "length", "stiffness": "soft"|"low"|"mid"|"high" or "frequency": Hz, "drag": 0..1, "damping": 0..2 (optional), "wind": 0..1, "intensity": 0..2,
 "reach", "tilt", "inputs": [{"param", "weight", "kind": "x"|"angle"}], "outputs": [{"segment": 0..n-1 | "tip", "param", "scale"}]}`.
 Optional (a figure without `chains` is not touched). A chain is a row of rods that hangs from a root and swings (long hair, a skirt, a
 tail), solved with position-based constraints. The root moves with the input sliders (normalised to -1..1 around the middle of their
@@ -103,8 +103,11 @@ single mesh with several rows under the curve bends smoothly, like a lock of hai
   {"name": "Hair back", "file": "hair_back.png", "x": 180, "y": 40},
   {"name": "Face", "file": "face.png", "x": 300, "y": 220, "group": "Head"},
   {"name": "Eye L", "file": "eye_l.png", "x": 380, "y": 420, "group": "Head", "visible": true, "opacity": 1.0}
-]}
+], "picture": "art.png"}
 ```
+
+`picture` is optional: the whole picture the layers were cut from (PNG, JPG or WebP, same size as the canvas, inside the folder). It is not part of
+the figure; the import uses it to say how much of the character is in a layer (`PuppeteerCoverage`).
 
 Layers are listed from the back-most to the front-most. `x`, `y` place the picture's top left corner on the canvas (default 0, 0); `group` is a
 path (`"Head"` or `"Head/Hair"`) and becomes a part; names (with the group) must be unique, because the names are how the figure is kept in step

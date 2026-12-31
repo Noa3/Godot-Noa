@@ -133,6 +133,25 @@ TEST_CASE("[Editor][DedicatedServerDocker] glibc check against the base image") 
 	CHECK(DedicatedServerDocker::check_glibc(elf, settings).is_empty());
 }
 
+TEST_CASE("[Editor][DedicatedServerDocker] Automatic base image") {
+	const String small_base = DedicatedServerDocker::get_default_base(false);
+	CHECK(DedicatedServerDocker::choose_base(DedicatedServerDocker::scan_elf(_fake_elf(62, "GLIBC_2.38")), false) == small_base);
+	CHECK(DedicatedServerDocker::choose_base(DedicatedServerDocker::scan_elf(_fake_elf(62, "GLIBC_2.41")), false) == small_base);
+	CHECK(DedicatedServerDocker::choose_base(DedicatedServerDocker::scan_elf(_fake_elf(62, "GLIBC_2.44")), false) == String(DedicatedServerDocker::BASE_NEWER_GLIBC));
+	// C# keeps its own base (the .NET runtime brings what it needs; a different distribution is the developer's choice).
+	CHECK(DedicatedServerDocker::choose_base(DedicatedServerDocker::scan_elf(_fake_elf(62, "GLIBC_2.44")), true) == DedicatedServerDocker::get_default_base(true));
+	// Not a program we can read: the default, the export reports the problem.
+	CHECK(DedicatedServerDocker::choose_base(DedicatedServerDocker::ElfInfo(), false) == small_base);
+	// What the generated Dockerfile says about its base.
+	DedicatedServerDocker::Settings settings;
+	settings.name = "game";
+	settings.image = "game";
+	settings.base_image = String(DedicatedServerDocker::BASE_NEWER_GLIBC);
+	CHECK(DedicatedServerDocker::get_dockerfile_base(DedicatedServerDocker::make_dockerfile(settings)) == "ubuntu:rolling");
+	CHECK(DedicatedServerDocker::get_dockerfile_base("# comment\nFROM --platform=linux/amd64 debian:stable-slim AS runtime\n") == "debian:stable-slim");
+	CHECK(DedicatedServerDocker::get_dockerfile_base("RUN true\n").is_empty());
+}
+
 TEST_CASE("[Editor][DedicatedServerDocker] Generated files") {
 	DedicatedServerDocker::Settings settings;
 	settings.project = "Arena";
@@ -168,7 +187,8 @@ TEST_CASE("[Editor][DedicatedServerDocker] Generated files") {
 	CHECK(compose.contains("      - \"7777:7777/udp\"\n"));
 	CHECK(compose.contains("      - \"8080:8080/tcp\"\n"));
 	CHECK(compose.contains("read_only: true"));
-	CHECK(compose.contains("./server.cfg:/app/server.cfg:ro"));
+	CHECK(compose.contains("# - ./server.cfg:/app/server.cfg:ro")); // Offered, but off: Docker Desktop refuses folders that are not shared.
+	CHECK_FALSE(compose.contains("\n      - ./server.cfg"));
 	CHECK(compose.contains("image: arena:1"));
 }
 

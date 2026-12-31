@@ -1,6 +1,8 @@
 #!/usr/bin/env python
 from misc.utility.scons_hints import *
 
+import methods
+
 Import("env")
 Import("env_modules")
 
@@ -12,4 +14,21 @@ if env.msvc:
 else:
     env_packed_math.Append(CCFLAGS=["-ffp-contract=off"])
 
-env_packed_math.add_source_files(env.modules_sources, "*.cpp")
+# The loops in kernels_*.cpp exist once per instruction set level; CPUFeatures picks one at run time. The AVX2 and AVX-512
+# files are built for x86-64 only, and each with its own flags. "-mno-fma" keeps the compiler from using fused multiply-add.
+sources = ["packed_math.cpp", "register_types.cpp", "kernels_baseline.cpp"]
+env_packed_math.add_source_files(env.modules_sources, sources)
+
+if env["arch"] == "x86_64":
+    env_packed_math.Append(CPPDEFINES=["PACKED_MATH_HAVE_AVX2", "PACKED_MATH_HAVE_AVX512"])
+
+    env_avx2 = env_packed_math.Clone()
+    env_avx512 = env_packed_math.Clone()
+    if env.msvc and not methods.using_clang(env):
+        env_avx2.Append(CCFLAGS=["/arch:AVX2"])
+        env_avx512.Append(CCFLAGS=["/arch:AVX512"])
+    else:
+        env_avx2.Append(CCFLAGS=["-mavx2", "-mno-fma"])
+        env_avx512.Append(CCFLAGS=["-mavx512f", "-mavx512vl", "-mavx512dq", "-mavx512bw", "-mno-fma", "-mprefer-vector-width=512"])
+    env_avx2.add_source_files(env.modules_sources, "kernels_avx2.cpp")
+    env_avx512.add_source_files(env.modules_sources, "kernels_avx512.cpp")

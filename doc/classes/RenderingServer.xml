@@ -1262,6 +1262,13 @@
 				Sets the [param size] of the directional light shadows in 3D. See also [member ProjectSettings.rendering/lights_and_shadows/directional_shadow/size]. This parameter is global and cannot be set on a per-viewport basis.
 			</description>
 		</method>
+		<method name="contact_shadows_set_allowed">
+			<return type="void" />
+			<param index="0" name="allowed" type="bool" />
+			<description>
+				Allows or forbids screen-space contact shadows for all lights ([code]true[/code] by default). Contact shadows only run when this is [code]true[/code] and [member ProjectSettings.rendering/lights_and_shadows/contact_shadow/enabled] is on. This parameter is global. The [RenderQuality] singleton sets it: the Low and Medium levels forbid them, because contact shadows force a depth pre-pass.
+			</description>
+		</method>
 		<method name="directional_shadow_set_max_distance_cap">
 			<return type="void" />
 			<param index="0" name="distance" type="float" />
@@ -4335,6 +4342,20 @@
 				Returns the GPU time taken to render the last frame in milliseconds. To get a complete readout of GPU time spent to render the scene, sum the render times of all viewports that are drawn every frame. Unlike [method Engine.get_frames_per_second], this method accurately reflects GPU utilization even if framerate is capped via V-Sync or [member Engine.max_fps]. See also [method viewport_get_measured_render_time_cpu].
 				[b]Note:[/b] Requires measurements to be enabled on the specified [param viewport] using [method viewport_set_measure_render_time]. Otherwise, this method returns [code]0.0[/code].
 				[b]Note:[/b] When GPU utilization is low enough during a certain period of time, GPUs will decrease their power state (which in turn decreases core and memory clock speeds). This can cause the reported GPU time to increase if GPU utilization is kept low enough by a framerate cap (compared to what it would be at the GPU's highest power state). Keep this in mind when benchmarking using [method viewport_get_measured_render_time_gpu]. This behavior can be overridden in the graphics driver settings at the cost of higher power usage.
+			</description>
+		</method>
+		<method name="viewport_get_occlusion_culling_info">
+			<return type="Dictionary" />
+			<param index="0" name="viewport" type="RID" />
+			<description>
+				Returns what the occlusion culling guard knows about the given [param viewport]. The guard measures what occlusion culling costs and what it saves, and switches it off for a while when it does not pay for itself. See [member ProjectSettings.rendering/occlusion_culling/guard/enabled].
+				The dictionary has these keys:
+				- [code]state[/code]: [code]"disabled"[/code] (occlusion culling is not used in this viewport), [code]"off"[/code] (the guard is turned off), [code]"active"[/code], [code]"paused"[/code] (the guard switched occlusion culling off for now) or [code]"no_occluders"[/code] (the scene has no [OccluderInstance3D], so nothing is computed).
+				- [code]pause_reason[/code]: [code]"none"[/code], [code]"too_expensive"[/code] or [code]"not_worth"[/code]. Why the last pause happened.
+				- [code]pause_count[/code]: How many times the guard paused occlusion culling in this viewport.
+				- [code]update_cost_us[/code]: Estimated cost per frame in microseconds, averaged over the last measured window.
+				- [code]estimated_saving_us[/code]: Estimated time saved per frame in microseconds, from the number of occluded objects.
+				- [code]tested_objects[/code] and [code]occluded_objects[/code]: Average number of objects per frame that were tested, and how many of them were occluded.
 			</description>
 		</method>
 		<method name="viewport_get_render_info">

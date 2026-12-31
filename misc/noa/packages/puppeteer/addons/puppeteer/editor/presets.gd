@@ -201,7 +201,7 @@ static func _deformers(doc: Dictionary, ids: Array, kind: String, make: Callable
 ## Adds the presets named in [param kinds] (see [constant KINDS]; empty = all). Returns {applied, skipped: [{kind, reason}], parameters}.
 ## A preset whose slider already exists is skipped: it has been applied (or the figure has its own).
 static func apply(doc: Dictionary, kinds: Array = [], images: Array = []) -> Dictionary:
-	var report := {"applied": [], "skipped": [], "parameters": [], "roles": {}}
+	var report := {"applied": [], "skipped": [], "parameters": [], "roles": {}, "notes": []}
 	var wanted: Array = KINDS if kinds.is_empty() else kinds
 	var roles := find_roles(doc)
 	for r: String in roles:
@@ -220,7 +220,41 @@ static func apply(doc: Dictionary, kinds: Array = [], images: Array = []) -> Dic
 		if not before.has(id):
 			(report["parameters"] as Array).append(id)
 	_fill_standard(doc)
+	report["notes"] = missing_notes(doc, roles, head)
 	return report
+
+
+## What the layer names leave out, in plain sentences (the presets run anyway, with less): missing brows, body, one-sided eyes or side
+## hair, and layers on the head that have no role and so stay where they are when the head turns.
+static func missing_notes(doc: Dictionary, roles: Dictionary, head: Rect2) -> Array:
+	var notes := []
+	if roles.is_empty():
+		return notes
+	if not roles.has("face") and _ids(roles, ["eye", "iris", "mouth"]).is_empty():
+		return notes
+	if not roles.has("brow"):
+		notes.append("No layer named Brow: the brows (if they are drawn on their own) will not move with the head or lift; brows painted into the face stay flat.")
+	if not roles.has("body"):
+		notes.append("No layer named Body, Torso or Chest: breathing has nothing to move and the head turn has no body to turn against.")
+	for pair: Array in [["eye_l", "eye_r", "Eye"], ["hair_side_l", "hair_side_r", "Hair side"], ["lid_l", "lid_r", "Eye closed"]]:
+		if roles.has(pair[0]) != roles.has(pair[1]) and (roles.has(pair[0]) or roles.has(pair[1])):
+			var have: String = pair[0] if roles.has(pair[0]) else pair[1]
+			var lack: String = pair[1] if roles.has(pair[0]) else pair[0]
+			notes.append("%s %s was found but not %s %s: the other side stays as it is." % [pair[2], have.right(1).to_upper(), pair[2], lack.right(1).to_upper()])
+	if head.size.x > 0.0 and head.size.y > 0.0:
+		var zone := head.grow_individual(head.size.x * 0.2, head.size.y * 0.2, head.size.x * 0.2, head.size.y * 0.2)
+		var left_behind := PackedStringArray()
+		for n: Dictionary in doc["nodes"]:
+			if String(n["type"]) != "mesh" or bool(n.get("hidden", false)) or bool(n.get("mask_only", false)) or role_of(n) != "":
+				continue
+			var box := _box(doc, [String(n["id"])])
+			if box.size.x > 0.0 and zone.has_point(box.get_center()) and box.size.x < head.size.x * 1.6 and box.size.y < head.size.y * 1.6:
+				left_behind.append(String(n.get("name", n["id"])))
+		if not left_behind.is_empty():
+			var shown := left_behind.slice(0, 8)
+			notes.append("%d layers on the head have no role and stay where they are when the head turns: %s%s. Give them a name with a role, for example Hair front ribbon moves with the bangs." % [
+					left_behind.size(), ", ".join(shown), " and more" if left_behind.size() > 8 else ""])
+	return notes
 
 
 static func _param_ids(doc: Dictionary) -> Array:
@@ -779,6 +813,8 @@ static func describe(report: Dictionary) -> String:
 			lines.append("  " + String(TITLES.get(k, k)))
 	for s: Dictionary in report["skipped"]:
 		lines.append("Not added: %s. %s" % [TITLES.get(s["kind"], s["kind"]), s["reason"]])
+	for note: String in report.get("notes", []):
+		lines.append("Note: " + note)
 	var roles: Dictionary = report["roles"]
 	if roles.is_empty():
 		lines.append("No layer has a role name. Name layers like Face, Eye L, Eye R, Iris L, Brow L, Nose, Mouth, Lip lower, Hair front, Hair back, Hair side L, Body.")

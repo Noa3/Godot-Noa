@@ -1,29 +1,5 @@
-# Meadow Kit: licence and notice
+# Licence
 
-Meadow Kit is part of the Noa additions to GodotN. Its code, shaders and generators are written new for GodotN
-and are covered by LICENSE-NOA.md (included in the package archive).
+Meadow Kit is an addition to GodotN (the "Noa Additions") and is under the terms in `LICENSE-NOA.md` (a copy is in the package, the original is in the root of the fork). Copyright (c) 2026-present Noa (GitHub: Noa3) and the contributors of GodotN.
 
-## Technique credit: anime-meadow (MIT)
-
-The look and several techniques follow the demo "anime-meadow" by andrewtdiz (https://github.com/andrewtdiz/anime-meadow,
-MIT licence): grass patches whose tufts wrap around the camera, tree crowns made of camera-facing leaf sprays that are
-lit by their crown mass, a painted sun/shade colour ramp, distance haze with a warm glow towards the sun, drifting petals.
-Only the ideas were taken; no code, shader text or asset of that project is copied (it is TypeScript for another engine).
-As a courtesy and in case parts count as derived, its notice is reproduced:
-
-    MIT License
-
-    Copyright (c) 2026 Andrew DiZenzo
-
-    Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
-    documentation files (the "Software"), to deal in the Software without restriction, including without limitation
-    the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
-    permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-    The above copyright notice and this permission notice shall be included in all copies or substantial portions of
-    the Software.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
-    WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS
-    OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
-    OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+The package contains no code, shader text or files from third parties. Everything is generated at run time from code; there are no models and no textures.

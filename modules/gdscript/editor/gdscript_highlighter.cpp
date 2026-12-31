@@ -841,6 +841,9 @@ void GDScriptSyntaxHighlighter::_update_cache() {
 	global_functions.insert(SNAME("assert"));
 	global_functions.insert(SNAME("preload"));
 	for (const StringName &E : global_function_list) {
+		if (GDScriptUtilityFunctions::is_internal_function(E)) {
+			continue;
+		}
 		global_functions.insert(E);
 	}
 

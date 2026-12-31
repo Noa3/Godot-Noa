@@ -141,6 +141,8 @@
 /docs/godot-noa/                              @godotengine/buildsystem
 /tools/godot-noa/                             @godotengine/buildsystem
 /misc/extension_api_validation/               @godotengine/gdextension @godotengine/dotnet
+/misc/external_platform_template/doc_classes/ @godotengine/buildsystem @godotengine/documentation
+/misc/external_platform_template/**/doc_classes/ @godotengine/buildsystem @godotengine/documentation
 
 # Modules
 
@@ -590,6 +592,8 @@
 /misc/noa/packages/**/*.sh                  @Noa3 @godotengine/tests @godotengine/editor @godotengine/buildsystem
 /misc/noa/packages/**/tests/*.py              @Noa3 @godotengine/tests @godotengine/editor @godotengine/buildsystem
 /misc/noa/packages/**/tests/*.sh              @Noa3 @godotengine/tests @godotengine/editor @godotengine/buildsystem
+/modules/terrain/                             @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/modules/water/                               @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /tests/editor/                                @Noa3 @godotengine/tests @godotengine/editor
 /drivers/aftermath/                           @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /drivers/streamline/                          @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor

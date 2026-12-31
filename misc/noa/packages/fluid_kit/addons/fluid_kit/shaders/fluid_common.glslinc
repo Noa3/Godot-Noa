@@ -1,0 +1,59 @@
+// Shared declarations of the Fluid Kit compute kernels (position based fluids).
+// Included with #include "res://addons/fluid_kit/shaders/fluid_common.glslinc" after the local_size line.
+
+layout(set = 0, binding = 0, std430) restrict readonly buffer ParamsBuffer {
+	vec4 grid_origin_cell; // xyz = origin of the cell grid, w = cell size (equals the kernel radius)
+	ivec4 grid_dim_cap; // xyz = cells per axis, w = particle slots per cell
+	vec4 bmin_dt; // xyz = domain minimum, w = time step of one substep
+	vec4 bmax_h; // xyz = domain maximum, w = kernel radius h
+	vec4 grav_vmax; // xyz = gravity, w = speed limit
+	vec4 f0; // x = rest density, y = particle mass, z = relaxation (CFM epsilon), w = tensile correction k
+	vec4 f1; // x = poly6 value at the tensile reference distance, y = viscosity, z = cohesion, w = damping
+	vec4 f2; // x = particle spacing, y = collision radius, z = wall friction, w = limit of one correction
+	ivec4 i0; // x = particle count (capacity), y = collider count, z = dimension (2 or 3), w = flags (bit 0: kill below the domain)
+	vec4 f3; // x = poly6 coefficient, y = spiky gradient coefficient, z = relaxation factor of a correction, w = neighbors at rest
+	vec4 f4; // x = voxel size of the surface field, y = field kernel radius, z = field normaliser, w = force scale
+	ivec4 i1; // xyz = voxels of the surface field
+	vec4 f5; // xyz = origin of the surface field
+}
+P;
+
+#define CAP (P.grid_dim_cap.w)
+
+float kernel_h() {
+	return P.bmax_h.w;
+}
+
+// Smoothing kernel for the density (normalized for 2D or 3D by the host).
+float poly6(float r2) {
+	float h = kernel_h();
+	float h2 = h * h;
+	if (r2 >= h2) {
+		return 0.0;
+	}
+	float d = h2 - r2;
+	return P.f3.x * d * d * d;
+}
+
+// Gradient of the spiky kernel with respect to the first particle; r = pi - pj, rr = |r|.
+vec3 spiky_grad(vec3 r, float rr) {
+	float h = kernel_h();
+	if (rr >= h || rr < 1e-7) {
+		return vec3(0.0);
+	}
+	float d = h - rr;
+	return (P.f3.y * d * d / rr) * r;
+}
+
+ivec3 cell_of(vec3 p) {
+	vec3 q = floor((p - P.grid_origin_cell.xyz) / P.grid_origin_cell.w);
+	return clamp(ivec3(q), ivec3(0), P.grid_dim_cap.xyz - 1);
+}
+
+uint cell_id(ivec3 c) {
+	return uint(c.x + P.grid_dim_cap.x * (c.y + P.grid_dim_cap.y * c.z));
+}
+
+bool cell_valid(ivec3 c) {
+	return all(greaterThanEqual(c, ivec3(0))) && all(lessThan(c, P.grid_dim_cap.xyz));
+}

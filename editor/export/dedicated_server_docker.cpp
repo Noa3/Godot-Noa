@@ -38,6 +38,7 @@
 const char *DedicatedServerDocker::DEFAULT_PORTS = "7777/udp";
 // Small images that have glibc (the program is built against it). Bump the tags here when the distributions move on.
 const char *DedicatedServerDocker::BASE_NATIVE = "busybox:stable-glibc";
+const char *DedicatedServerDocker::BASE_NEWER_GLIBC = "ubuntu:rolling";
 const char *DedicatedServerDocker::BASE_CSHARP = "mcr.microsoft.com/dotnet/runtime-deps:10.0-noble";
 
 Vector<DedicatedServerDocker::Port> DedicatedServerDocker::parse_ports(const String &p_text, String &r_error) {
@@ -213,6 +214,28 @@ String DedicatedServerDocker::get_default_base(bool p_csharp) {
 	return p_csharp ? String(BASE_CSHARP) : String(BASE_NATIVE);
 }
 
+String DedicatedServerDocker::choose_base(const ElfInfo &p_elf, bool p_csharp) {
+	if (!p_csharp && p_elf.valid && p_elf.glibc_major != 0 && (p_elf.glibc_major > BASE_NATIVE_GLIBC_MAJOR || (p_elf.glibc_major == BASE_NATIVE_GLIBC_MAJOR && p_elf.glibc_minor > BASE_NATIVE_GLIBC_MINOR))) {
+		return BASE_NEWER_GLIBC;
+	}
+	return get_default_base(p_csharp);
+}
+
+String DedicatedServerDocker::get_dockerfile_base(const String &p_dockerfile) {
+	for (const String &line : p_dockerfile.split("\n")) {
+		const String trimmed = line.strip_edges();
+		if (trimmed.to_upper().begins_with("FROM ")) {
+			const Vector<String> parts = trimmed.substr(5).strip_edges().split(" ", false);
+			for (const String &part : parts) {
+				if (!part.begins_with("--")) {
+					return part;
+				}
+			}
+		}
+	}
+	return String();
+}
+
 String DedicatedServerDocker::check_glibc(const ElfInfo &p_elf, const Settings &p_settings) {
 	if (!p_elf.valid || p_elf.glibc_major == 0) {
 		return String();
@@ -225,7 +248,7 @@ String DedicatedServerDocker::check_glibc(const ElfInfo &p_elf, const Settings &
 	if (p_elf.glibc_major < base_major || (p_elf.glibc_major == base_major && p_elf.glibc_minor <= base_minor)) {
 		return String();
 	}
-	return vformat(TTR("The server program needs glibc %d.%d, but the base image %s has %d.%d, so the program will not start in the image. Build the server template on an older Linux: python3 tools/godot-noa/build_slim_template.py --server --container (uses Docker, builds against glibc 2.35, runs on every system with that glibc or newer). Or set \"Server Docker Base\" to a newer distribution (for example ubuntu:rolling) that has glibc %d.%d or newer."), p_elf.glibc_major, p_elf.glibc_minor, p_settings.base_image, base_major, base_minor, p_elf.glibc_major, p_elf.glibc_minor);
+	return vformat(TTR("The server program needs glibc %d.%d, but the base image %s has %d.%d, so the program will not start in the image. Use an export template that was built on an older Linux (the templates of a release are), or, if you compile the engine yourself, build the server template in an older system: python3 tools/godot-noa/build_slim_template.py --server --container. Or set \"Server Docker Base\" to a newer distribution (for example ubuntu:rolling) that has glibc %d.%d or newer."), p_elf.glibc_major, p_elf.glibc_minor, p_settings.base_image, base_major, base_minor, p_elf.glibc_major, p_elf.glibc_minor);
 }
 
 static String _port_list(const Vector<DedicatedServerDocker::Port> &p_ports, const String &p_separator, bool p_publish) {
@@ -257,7 +280,7 @@ String DedicatedServerDocker::make_dockerfile(const Settings &p_settings) {
 	t += "# Or:     docker compose up -d     (docker-compose.yml next to this file)\n";
 	t += "#\n";
 	t += "# - The image holds the program and the game package only (see .dockerignore). Settings are SERVER_* environment variables\n";
-	t += "#   (SERVER_PORT, SERVER_MAX_PLAYERS, ...) or a server.cfg that you mount to /app/server.cfg. No password is baked into the image.\n";
+	t += "#   (SERVER_PORT, SERVER_MAX_PLAYERS, ...) or a server.cfg that you mount to /app/server.cfg (see docker-compose.yml). No password is baked into the image.\n";
 	t += "# - /data is the only place that is written: saves, and the health file. Logs go to stdout (docker logs).\n";
 	t += "# - The program runs as user " + itos(USER_ID) + ", not as root. For a bind mount instead of a volume: chown the folder to " + itos(USER_ID) + ".\n";
 	t += "# - Add -i to the run line to type server commands later with 'docker attach' (leave with Ctrl+P, Ctrl+Q).\n";
@@ -314,7 +337,9 @@ String DedicatedServerDocker::make_compose(const Settings &p_settings) {
 	t += "      # SERVER_PASSWORD: \"${SERVER_PASSWORD}\"\n";
 	t += "    volumes:\n";
 	t += "      - data:/data\n";
-	t += "      - ./server.cfg:/app/server.cfg:ro\n";
+	t += "      # Settings from a file instead of SERVER_* variables: remove the # in front of the next line. It is off by default because\n";
+	t += "      # Docker Desktop refuses to mount a folder that is not shared with it (Settings > Resources > File sharing).\n";
+	t += "      # - ./server.cfg:/app/server.cfg:ro\n";
 	t += "    read_only: true\n";
 	t += "    tmpfs:\n";
 	t += "      - /tmp\n";

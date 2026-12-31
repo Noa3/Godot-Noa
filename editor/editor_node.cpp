@@ -94,10 +94,10 @@
 #include "editor/gui/editor_background_tasks.h"
 #include "editor/gui/editor_background_tasks_panel.h"
 #include "editor/gui/editor_bottom_panel.h"
+#include "editor/gui/editor_crash_report_hint.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
 #include "editor/gui/editor_quick_open_dialog.h"
-#include "editor/gui/editor_crash_report_hint.h"
 #include "editor/gui/editor_stall_log.h"
 #include "editor/gui/editor_status_line.h"
 #include "editor/gui/editor_support_menu.h"
@@ -9014,6 +9014,7 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	// Contact shadows (Forward+ only; they force a depth pre-pass). The quality levels switch them off at Low and Medium.
 	settings["rendering/lights_and_shadows/contact_shadow/enabled"] = true;
 	// PHOTO_LOOK_END
+	settings["rendering/lights_and_shadows/directional_shadow/receiver_plane_bias"] = true;
 	settings["rendering/lights_and_shadows/multi_bounce_occlusion/enabled"] = true;
 	settings["rendering/lights_and_shadows/multiscatter_specular/enabled"] = true;
 	settings["rendering/lights_and_shadows/area_light/shadow_penumbra_from_size"] = true;
@@ -10329,7 +10330,7 @@ EditorNode::EditorNode() {
 
 	EditorExport::get_singleton()->add_export_plugin(godot_noa_texture_scale_plugin);
 
-	// Godot-Noa: option to store grey textures that materials read as linear data as one channel in the export.
+	// Godot-Noa: option to store gray textures that materials read as linear data as one channel in the export.
 	Ref<GodotNoaGreyTexturesPlugin> godot_noa_grey_textures_plugin;
 	godot_noa_grey_textures_plugin.instantiate();
 

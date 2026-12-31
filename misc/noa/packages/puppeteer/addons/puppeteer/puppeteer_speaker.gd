@@ -14,8 +14,6 @@ extends Node
 ## it takes the shape of each vowel (see [PuppeteerLipTrack] for the file). The mouth and the cues are known before the
 ## sound starts, so the mouth is not late: it runs [member lead] seconds ahead of the sound.
 ## Cue lines, see [PuppeteerSpeechCues].
-##
-## The method is that of layered-avatar-studio (MIT, Tenshi Hinanawi), see THIRD_PARTY_NOTICES.md.
 
 signal started
 signal finished

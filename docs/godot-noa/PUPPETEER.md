@@ -351,6 +351,13 @@ helper layer that should hide others without showing itself (a hidden layer, by 
 shape on the property `occlusion` in the Key shapes tab. Saved as `.iki`, an occluder that is hidden is reported: Iki saves it with opacity 0
 and so it covers nothing there.
 
+### Figures inside a CanvasGroup
+
+A figure (or a node that holds one) can sit inside a `CanvasGroup`, also inside two or three nested ones: since the engine supports
+nested groups (up to 4 levels, see `DIFFERENCES_FROM_GODOT_4_8.md`), the occlusion groups of the figure are drawn into the buffer of the
+group around them and come out the same as outside (`tests/run_occlusion.gd`, `test_in_canvas_groups`: 0, 1 and 2 levels). Beyond
+4 levels the engine warns and draws the deeper groups as part of the group around them.
+
 ## Motions preview
 
 **Pace and section (0.26.0, idea from Kanadeus' preview controls).** Next to Play the Motions tab has a speed (full, 1/2, 1/4), "Section from
@@ -414,6 +421,7 @@ this better. Compared with Puppeteer it does better: lip sync from a vowel analy
 an audio bus, live and a little late), cue files for speech (expression and motion at times), a calm idle, and chain physics.
 It does not apply to us: its Python toolkit and the AI-assisted rigging (we have the helper), the OBS output, and its sample model
 (Touhou fan art with its own licence, no redistribution, no AI training): **never copied**, only the MIT code is used.
+Since 0.28.1 the chain physics, speech cues, lip track and calm idle are our own code (rebuilt from the documented behaviour, the tests and published methods); nothing of layered-avatar-studio is left in `THIRD_PARTY_NOTICES.md` (option names and defaults are interface facts, ideas need no credit).
 
 What was taken over (in GDScript, tested):
 
@@ -431,7 +439,7 @@ What was taken over (in GDScript, tested):
   3 s frame does not throw the head. Off by default; existing figures are unchanged.
 - `PuppeteerFigure.random_seed`: 0 (default) = random as before; any other value makes blink times and calm idle repeatable.
 
-`THIRD_PARTY_NOTICES.md` in the package keeps the copyright notices and the licence texts of layered-avatar-studio, of
+`THIRD_PARTY_NOTICES.md` in the package keeps the copyright notices and the licence texts of
 mesh-avatar-studio (its base and the origin of the cue format) and of Keshin2D (the origin of the lip analysis).
 `tests/run_speech.gd` has 97 checks. Not done: speaking is not in the Studio yet (preview with a sound), and Ogg or MP3 sounds
 need a vowel file with `vol` (only WAV can be measured).
@@ -478,10 +486,13 @@ file (see FORMAT.md) adds a chain of 1 to 8 rods per entry, opt-in: a figure wit
 move exactly as before (one change: a frame longer than 0.1 s now counts as 0.1 s for them, so a loading hitch cannot throw a spring;
 nothing differs below that).
 
-- `PuppeteerChain` (own code, method of layered-avatar-studio's physics, MIT, notices in the package): position-based rods under gravity
+- `PuppeteerChain` (own code since 0.28.0, tunable, from published methods and our own numbers): Verlet particles with distance constraints, i.e. rods under gravity
   in the space of a root, driven by how the root shifts (`x` inputs) and tilts (`angle` inputs). Output per rod and at the tip, from -1 to 1
   (1 = 45 degrees), also relative to the rod before it (`"relative": true`, for parts that hang one from the other), written to
   sliders like the output of a spring, so key shapes (rotate, lattice) do the drawing.
+- Feel (0.28.1): everything that sets the feel is a number the figure can change, per chain: `stiffness` or `frequency` (Hz of a pendulum as long as the chain),
+  `drag` (or `damping`, a damping ratio 0..2, which wins over `drag`), `wind` and `intensity` (the size of the sway in the outputs, 0..2). A project that wants the
+  sway of 0.27 or earlier can lower `intensity` (about 0.8) or raise `drag`; nothing in the file format changed.
 - Frame rate: fixed step 1/120 s, the leftover time carried over and the output interpolated between the last two steps (smooth at
   144 fps), the root input interpolated across the frame (the same path at 30 or 144 fps), a frame is at most 0.1 s, and the root
   particle moves at most a quarter of the chain per step (a jump of the input slides instead of tearing the rods). Tested: 30 and
@@ -545,6 +556,39 @@ runs in the developer's own tools and account.
   updates the figure and keeps the rig, as with a PSD.
 - The editor's MCP server (`--enable-mcp`) needs nothing new: the skill uses it only to look at the editor (`wait_for_idle`, `editor_get_errors`,
   `reimport_files`, `editor_ui_screenshot`). Building runs on the command line, so no second interface and no code evaluation in the editor is needed.
+
+## When the layers are not enough (0.27.0)
+
+Found with a hard test figure (a winged character cut out of one picture, kept out of the repository): the rig and the tools worked on what
+they were given, but only about 40 % of the character was in a layer, and nothing said so. Three helps, all optional:
+
+- **Coverage check** (`editor/coverage.gd`, `PuppeteerCoverage`): compares the layers with the picture they were cut from and says how much of
+  the character is in a layer, where the biggest gaps are (as rectangles in canvas pixels), and how much of the layers lies on plain page
+  background (a halo, a fill that reached outside). The character is what differs from the page colour (the median of the picture's border)
+  or what is not transparent; page-coloured parts that an outline closes around (white feathers, a white dress) count as character, because
+  only background connected to the border is background. It works on a grid of at most 640 cells along the long side (about a second for a
+  2000 px picture). Where it appears: `layers.json` can name the picture (`"picture": "art.png"`, inside the folder); the import then adds a
+  warning when less than 90 % is covered or more than 3 % lies on background; the command `coverage <layers.json|art.psd> [picture] [--out
+  overlay.png]` prints the result and writes a picture (gaps red, layers on background blue); the Studio's Layers step has **Check the layers
+  against the picture** (asks for the picture when the layers.json names none; writes `<name>.coverage.png` next to the source). Not
+  possible without a picture; a PSD's own merged picture is not read yet.
+- **Notes in the preset report** (`PuppeteerPresets.missing_notes`): after the presets the report says what the layer names left out: no
+  brow layer, no body layer (breathing has nothing to move), only one eye or one side lock, and layers on the head that have no role and so
+  stay where they are when the head turns (listed by name with the advice to give them a role name).
+- **Edge clean-up** (`editor/edge_clean.gd`, `PuppeteerEdgeClean`), off unless asked, because it changes the artist's pixels: takes the page
+  colour out of partly transparent edge pixels and makes up to N pixels of rim that have the page colour and touch the edge transparent
+  (it stops at an outline of another colour). `clean-edges <layers.json> <folder|-> [--width N] [--background RRGGBB] [--preview file.png]` shows
+  original and result side by side or writes cleaned copies into a new folder (the originals are never changed), and `import-layers
+  --clean-edges [RRGGBB] [--edge-width N]` applies it while importing (the report says how many pixels changed). On the hard test figure it
+  was not the cure: the white band around the torso and feathers lay on the character's own white clothing, not on the page, and the clean-up
+  would have eaten real white; the coverage check said so (3 % of the layers on background). The preview is how a person finds that out.
+
+`tests/run_coverage.gd` (59 checks) draws its own picture in code (a round head, a body, a wing): full and partial coverage with the gap in
+the right place, a transparent page, a halo, the refusals, the layers.json key and the import report, the clean-up (rim, white inside kept,
+outline stops it, a pixel mixed with white), the notes, the three commands and the Studio button.
+
+Not done (ideas): a tool that extends a layer under its neighbours so a turn shows no gap, an AI-helper commission "paint the hidden part
+of layer X", and cutting missing parts from the picture with a segmentation tool.
 
 ## Not done yet
 

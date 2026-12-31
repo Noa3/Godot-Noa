@@ -86,6 +86,23 @@ vec3 meadow_sunlit(vec3 paint, float light) {
 	return paint * mix(meadow_dec(u_shade), meadow_dec(u_sun_tint) * 1.15, clamp(light, 0.0, 1.0));
 }
 
+// ---- the warm part of the veil, inside the materials (Compatibility has no post processing)
+// In Forward+ and Mobile the veil pass (meadow_veil.gdshader) adds sun shafts as warm light towards the sun. Compatibility
+// cannot run it, and a screen quad that reads the depth texture cost about 5 ms per frame on an iGPU at 1440p, so the
+// materials add the same warm light themselves, in linear light before meadow_out(): strongest near the sun on the screen,
+// scaled by `open`, a guess how much sky lies between the pixel and the sun (leaves: more on the sunlit side).
+uniform vec2 u_sun_uv = vec2(0.5, 0.3);   // sun position on screen (0..1), set every frame
+uniform float u_sun_front = 1.0;          // 1 when the sun is in front of the camera
+uniform float u_grade = 0.0;              // 0 = off (veil pass present, or LOW), else the strength
+uniform vec3 u_grade_warm : source_color = vec3(1.0, 0.78, 0.45);
+vec3 meadow_grade(vec3 col, vec2 screen_uv, float open) {
+	if (u_grade <= 0.0) {
+		return col;
+	}
+	float falloff = 1.0 - smoothstep(0.0, 1.1, length(u_sun_uv - screen_uv));
+	return col + meadow_dec(u_grade_warm) * (falloff * open * u_grade * u_sun_front);
+}
+
 // distance haze with height falloff and a warm glow towards the sun
 vec3 meadow_haze(vec3 col, vec3 world_pos, vec3 cam) {
 	vec3 v = world_pos - cam;

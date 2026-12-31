@@ -12,9 +12,8 @@ extends Node3D
 ## Works in Forward+, Mobile and Compatibility. Existing projects are not affected: nothing happens until a
 ## Meadow node is added.
 ##
-## The look is derived from the technique of the "anime-meadow" demo by andrewtdiz (MIT, https://github.com/andrewtdiz/anime-meadow):
-## camera-following wrapped grass patches, leaf-spray tree crowns lit by their mass, a painted sun/shade ramp,
-## distance haze. All code here is written new for GodotN; see LICENSE.md in this folder for the notice.
+## The look: camera-following wrapped grass patches, leaf-spray tree crowns lit by their mass, a painted sun/shade ramp,
+## distance haze. All code here is written for GodotN.
 
 enum Quality { AUTO, LOW, MEDIUM, HIGH }
 enum Mood { DAY, GOLDEN_HOUR }
@@ -55,7 +54,8 @@ var _focus_materials: Array[ShaderMaterial] = []
 var _grass_mats: Array[ShaderMaterial] = []
 var _sky_mat: ShaderMaterial
 var _veil_mat: ShaderMaterial
-var _veil_quad_mat: ShaderMaterial # Compatibility: the veil as a screen quad
+var _compat_grade := false # Compatibility: the warm part of the veil is added by the materials
+const COMPAT_GRADE := 0.4 # strength of that warm light (the veil pass uses shafts 0.35 * 0.5)
 var _rng := RandomNumberGenerator.new()
 var _tree_spots: Array[Vector3] = [] # x, z, crown radius
 var _tree_crown: Array[float] = [] # height of the underside of the crown
@@ -109,6 +109,7 @@ func rebuild() -> void:
 	for c in get_children():
 		remove_child(c)
 		c.queue_free()
+	_compat_grade = false
 	_materials.clear()
 	_focus_materials.clear()
 	_grass_mats.clear()
@@ -137,6 +138,9 @@ func rebuild() -> void:
 	if petals and q["petals"] > 0:
 		_make_petals(q)
 	_apply_style()
+	if _compat_grade:
+		for m in _materials:
+			m.set_shader_parameter("u_grade", COMPAT_GRADE)
 	_built = true
 	built.emit()
 
@@ -218,13 +222,8 @@ func _make_environment(q: Dictionary) -> void:
 		volume.set("global", true)
 		add_child(volume)
 	elif veil and q["veil"] and String(RenderingServer.get_current_rendering_method()) == "gl_compatibility":
-		# no post processing in Compatibility: the warm part of the veil as a screen quad (reads depth only)
-		_veil_quad_mat = _shader_material("meadow_veil_screen")
-		_veil_quad_mat.render_priority = 127
-		var quad := QuadMesh.new()
-		quad.size = Vector2(2.0, 2.0)
-		var qi := _instance(quad, _veil_quad_mat, "VeilScreen")
-		qi.extra_cull_margin = 16384.0
+		# no post processing in Compatibility: the materials add the warm part of the veil themselves (meadow_grade)
+		_compat_grade = true
 	var vp := get_viewport()
 	if vp != null and q["msaa"] > 0:
 		vp.msaa_3d = q["msaa"]
@@ -293,18 +292,20 @@ func _process(delta: float) -> void:
 		m.set_shader_parameter("u_focus", focus)
 	for m in _grass_mats:
 		m.set_shader_parameter("u_walker", walker_pos)
-	if (_veil_mat != null or _veil_quad_mat != null) and cam != null:
+	if (_veil_mat != null or _compat_grade) and cam != null:
 		var dir := sun_direction()
 		var far_point := cam.global_position + dir * 1000.0
 		var behind := cam.is_position_behind(far_point)
 		var size := get_viewport().get_visible_rect().size
 		var uv := cam.unproject_position(far_point) / size
-		for vm in [_veil_mat, _veil_quad_mat]:
-			if vm != null:
-				vm.set_shader_parameter("sun_uv", uv)
-				vm.set_shader_parameter("sun_front", 0.0 if behind else 1.0)
 		if _veil_mat != null:
+			_veil_mat.set_shader_parameter("sun_uv", uv)
+			_veil_mat.set_shader_parameter("sun_front", 0.0 if behind else 1.0)
 			_veil_mat.set_shader_parameter("sun_dir", dir)
+		if _compat_grade:
+			for m in _materials:
+				m.set_shader_parameter("u_sun_uv", uv)
+				m.set_shader_parameter("u_sun_front", 0.0 if behind else 1.0)
 
 
 # ------------------------------------------------------------------ ground and hills

@@ -72,6 +72,46 @@ block.level_mesh = wall
 add_child(block)
 ```
 
+## Modelling from a script
+
+`LevelModel` is a thin chain on top of `LevelShapes` and `LevelOps` (the same mesh the editor panel edits, no second way
+to model) for scripts and coding agents, which cannot click in the viewport. It adds picking faces and edges by what they
+are, and a check that says whether the result is a clean closed solid.
+
+```gdscript
+var wall := LevelModel.box(Vector3(6, 3, 0.4))
+wall.niche(0.5, 0.2, wall.front())                 # a recess in the front
+var tower := LevelModel.prism(Vector3(2, 6, 2), 8)
+tower.inset(0.25, tower.top()).extrude_out(0.5)    # no faces given: the faces the last call made
+var level := wall.append(tower, Vector3(4, 0, 0)).clean()
+print(level.report())                              # "OK: ... 2 shell(s), ..., watertight" or the list of problems
+add_child(level.to_block())                        # an editable LevelBlock3D; or level.to_array_mesh()
+```
+
+- **Faces are the last argument and optional**; left out, an operation works on `last_faces` (the moved faces of an
+  extrude, the inner faces of an inset). Pick faces with `top()`, `bottom()`, `front()` (+Z), `back()`, `left()`, `right()`,
+  `faces_facing(dir)`, `faces_at_height(y)`, `face_near(point)`, `largest_face()`; edges with `sharp_edges(angle)` and
+  `edges_of(faces)`. `faces_text()` lists every face with its normal, middle and area.
+- **Operations**: `extrude`, `extrude_out`, `inset`, `niche`, `subdivide`, `loop_cut`, `bevel`, `weld`, `flip`, `delete`,
+  `material`, `smooth`, `append` (a second model as another piece), `move`, `scale`, `rotate_y`, `ground`, `clean`.
+  There are no booleans: pieces stay separate shells.
+- **The check** (`LevelCheck.check(mesh)`, or `model.check()`) returns numbers: `ok`, `watertight`, `open_edges`,
+  `non_manifold_edges`, `inconsistent_edges` (a flipped face), `volume` (negative when inside out), `shells`, `aabb`,
+  `degenerate_faces`, `non_planar_faces`, `duplicate_vertices`, `unused_vertices`, `materials`, and `issues` as short sentences.
+  `check(false)` for a model that is meant to be open, such as a plane.
+
+From the command line, without a scene:
+
+```
+godotn --path <project> -s res://addons/level_kit/level_model_cli.gd -- --model=res://my_model.gd [--out=/tmp/model] [--json] [--faces] [--open]
+```
+
+`my_model.gd` has a `build()` that returns a `LevelModel` (see `demo/model_example.gd`). It prints the check (one JSON line
+with `--json`, the face list with `--faces`) and writes `front.png`, `right.png`, `top.png`, `iso.png` and `sheet.png` (all four
+with the edges drawn and a 1 m grid) to `--out` when there is a renderer; under `--headless` there is no picture and it says so.
+Exit code 0: clean, 1: the check found problems, 2: the script could not be used. `tools/godot-noa/test_level_model.sh <binary>`
+tests all of it.
+
 ## Demo and tests
 
 `demo/level_demo.tscn` builds a small hall from blocks only (arch, door, stairs, ramp, column, pillar with cut and bevel, platform with a niche). The key **B** bakes everything into ordinary nodes.

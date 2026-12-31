@@ -43,6 +43,10 @@ describe them in `layers.json` (format in `FORMAT.md`, "layers.json"). Rules:
 5. Layers in a `group` become a part that moves as a whole: put everything that turns with the head in the group `Head`, and the body in `Body`.
    List layers back to front.
 6. Keep pictures at the size they are drawn at; about 1000 to 2000 px tall for the whole figure is plenty.
+7. **Cut the whole character.** If the layers were cut from one picture, name it in `layers.json` (`"picture": "art.png"`): the import then says how much
+   of the character is in a layer, and `... -- coverage layers.json --out gaps.png` draws the missing parts in red. A turn or a breath cannot move a part
+   that is in no layer. If cut-outs show a light rim, look at `clean-edges layers.json - --width 3 --preview rim.png` first; it only helps when the rim is page
+   colour (white on a white page), not when the layer's own pixels are white.
 
 ## 2. Import
 

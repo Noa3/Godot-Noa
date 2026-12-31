@@ -178,7 +178,9 @@ def main():
                 and "unity_import_report.md" not in line
             ]
             if any(line.startswith("PACK:ERROR") for line in lines):
-                failures.append(f"engine could not load {[p.name for p in packs]}: {lines[0]}")
+                failures.append(
+                    f"engine could not load {[p.name for p in packs]}: {lines[0]}\n{(r.stdout + r.stderr)[-900:]}"
+                )
             return lines
 
         (work / "home" / "project.godot").write_text("config_version=5\n")
@@ -269,9 +271,7 @@ def main():
         )
         m3 = re.search(r"Compressed (\d+) files \((\d+) from the cache\)", log_nocache)
         check(m3 is not None and m3.group(2) == "0", "with the cache switched off nothing may come from the cache")
-        check(
-            "only be read by GodotN" in log_strong, "export log does not say that only GodotN can read the pack"
-        )
+        check("only be read by GodotN" in log_strong, "export log does not say that only GodotN can read the pack")
         check(
             "The biggest files:" in log_strong and "Size by file type:" in log_strong,
             "export log has no list of the biggest files",
@@ -297,7 +297,9 @@ def main():
 
         # 3b. Texture transform (method 4): chunks of whole blocks that went through the transform, read like all others.
         raw_x = xform.read_bytes()
-        methods_x = {p: (o, struct.unpack_from("<I", raw_x, o + 4)[0]) for p, o, _s, fl in measure.read_pack(raw_x) if fl & 0x100}
+        methods_x = {
+            p: (o, struct.unpack_from("<I", raw_x, o + 4)[0]) for p, o, _s, fl in measure.read_pack(raw_x) if fl & 0x100
+        }
         tex_x = [p for p in methods_x if p.startswith(".godot/imported/tex_") and p.endswith(".ctex")]
         kinds_used = set()
         for p in tex_x:
@@ -316,7 +318,9 @@ def main():
             all(m in (1, 2, 3, 4) for _o, m in methods_x.values()),
             "xform: unexpected pack method",
         )
-        check(xform.stat().st_size < strong.stat().st_size, "the texture transform made the pack larger than without it")
+        check(
+            xform.stat().st_size < strong.stat().st_size, "the texture transform made the pack larger than without it"
+        )
         lines_x = read(xform)
         check(lines_x == reference, f"xform: files differ from the plain pack: {set(lines_x) ^ set(reference)}")
         # A kind this build does not know (as in a build without the module) must be refused with a message, not crash.
@@ -329,7 +333,16 @@ def main():
                 break
         (work / "xform_unknown_kind.pck").write_bytes(bytes(broken))
         r = run(
-            [editor, "--headless", "--path", work / "home", "--script", HERE / "tests" / "check_compress.gd", "--", work / "xform_unknown_kind.pck"],
+            [
+                editor,
+                "--headless",
+                "--path",
+                work / "home",
+                "--script",
+                HERE / "tests" / "check_compress.gd",
+                "--",
+                work / "xform_unknown_kind.pck",
+            ],
             env=env,
         )
         check(
@@ -373,7 +386,205 @@ def main():
         )
         big.write_text(original_big)
 
-        print(f"\nSizes: plain {plain.stat().st_size}, fast {fast.stat().st_size}, strong {strong.stat().st_size}")
+        # 6. Small files in shared blocks (method 5): smaller, read the same, with encryption, damaged and patched.
+        blocks_edits = {
+            "compress_files_level=0": "compress_files_level=2",
+            "godot_noa/compress_files=true": "godot_noa/compress_files=true\ngodot_noa/compress_files_small_blocks=true",
+        }
+        blocks, log_blocks = export("blocks", blocks_edits)
+        raw_b = blocks.read_bytes()
+        if os.environ.get("KEEP_BLOCKS_PACK"):  # For fuzz_pack_reader.py.
+            Path(os.environ["KEEP_BLOCKS_PACK"]).write_bytes(raw_b)
+        entries_b = measure.read_pack(raw_b)
+        methods_b = {p: struct.unpack_from("<I", raw_b, o + 4)[0] for p, o, _s, fl in entries_b if fl & 0x100}
+        shared = [p for p, m in methods_b.items() if m == 5]
+        check(len(shared) >= 120, f"blocks: most of the 150 small files should be in shared blocks (got {len(shared)})")
+        check(
+            not any(p.endswith((".ctex", ".png", ".ogv", ".bin")) for p in shared),
+            f"blocks: only small text-like files may share blocks: {[p for p in shared if p.endswith(('.ctex', '.png', '.ogv', '.bin'))]}",
+        )
+        check(
+            all(
+                methods_b.get(p) != 5 for p in ("data/big.json", "data/large.json", "data/random.bin", "data/tiny.json")
+            ),
+            "blocks: big, random and tiny files must not be shared blocks",
+        )
+
+        def small_cost(raw, entries):
+            """Bytes the small/ files take in a pack: their own records plus the blocks they point to."""
+            total, blocks_seen = 0, {}
+            for p, o, size, fl in entries:
+                if not p.startswith("small/"):
+                    continue
+                if fl & 0x100:
+                    total += 16 + struct.unpack_from("<Q", raw, o + 8)[0]
+                    if struct.unpack_from("<I", raw, o + 4)[0] == 5:
+                        pos = o + struct.unpack_from("<q", raw, o + 16)[0]
+                        blocks_seen[pos] = 12 + struct.unpack_from("<I", raw, o + 28)[0]
+                else:
+                    total += size
+            return total + sum(blocks_seen.values())
+
+        raw_s = strong.read_bytes()
+        cost_alone, cost_blocks = small_cost(raw_s, measure.read_pack(raw_s)), small_cost(raw_b, entries_b)
+        print(f"small files: {cost_alone} bytes alone, {cost_blocks} bytes in shared blocks")
+        check(
+            cost_blocks < cost_alone * 0.8,
+            f"blocks: the small files should take at least 20% less in shared blocks ({cost_blocks} against {cost_alone})",
+        )
+        check(blocks.stat().st_size < strong.stat().st_size, "blocks: the pack is not smaller than without blocks")
+        check("shared blocks for" in log_blocks, "blocks: the export log does not name the shared blocks")
+        lines_b = read(blocks)
+        check(lines_b == reference, f"blocks: files differ from the plain pack: {set(lines_b) ^ set(reference)}")
+        enc_blocks, _ = export("enc_blocks", {**enc_edits, **blocks_edits}, key=True)
+        check(
+            enc_blocks.stat().st_size < enc_comp.stat().st_size,
+            "blocks: an encrypted pack with blocks is not smaller than one with compression only",
+        )
+        lines_eb = read(enc_blocks)
+        check(lines_eb == reference, f"enc_blocks: encrypted pack reads differently: {set(lines_eb) ^ set(reference)}")
+        # Encrypted data must not be recognisable: a block of text that is stored encrypted holds none of its words.
+        check(b"pickup" not in enc_blocks.read_bytes(), "enc_blocks: readable text found in an encrypted pack")
+        # A damaged reference or block must be refused with a message, never crash or serve wrong bytes.
+        member = next(p for p in sorted(shared) if p.endswith(".json"))
+        o_member = next(o for p, o, _s, fl in entries_b if p == member)
+        for what, mutate in (
+            ("distance", lambda b: struct.pack_into("<q", b, o_member + 16, 1 << 40)),
+            ("block size", lambda b: struct.pack_into("<I", b, o_member + 24, 0x7FFFFFFF)),
+            ("start", lambda b: struct.pack_into("<I", b, o_member + 32, 0x7FFFFFFF)),
+            (
+                "block data",
+                lambda b: b.__setitem__(
+                    slice(
+                        o_member + struct.unpack_from("<q", b, o_member + 16)[0] + 12 + 20,
+                        o_member + struct.unpack_from("<q", b, o_member + 16)[0] + 12 + 28,
+                    ),
+                    b"\xff" * 8,
+                ),
+            ),
+        ):
+            broken_b = bytearray(raw_b)
+            mutate(broken_b)
+            bad = work / f"blocks_bad_{what.replace(' ', '_')}.pck"
+            bad.write_bytes(bytes(broken_b))
+            r = run(
+                [
+                    editor,
+                    "--headless",
+                    "--path",
+                    work / "home",
+                    "--script",
+                    HERE / "tests" / "check_compress.gd",
+                    "--",
+                    bad,
+                ],
+                env=env,
+            )
+            out = r.stdout + r.stderr
+            check(
+                "Can't open pack-referenced file" in out
+                and "shared block" in out
+                or what == "block data"
+                and "Can't" in out,
+                f"blocks: a damaged {what} should give a clear message: {out[-400:]}",
+            )
+            check(r.returncode in (0, 1), f"blocks: a damaged {what} crashed the engine (exit {r.returncode})")
+        # A patch that replaces one small file of a pack with blocks.
+        item = project / "small" / "item_3.json"
+        original_item = item.read_text()
+        item.write_text(original_item.replace("item_3", "changed_3"))
+        patch_b, _ = export("patch_b", blocks_edits, patch_base=blocks)
+        lines_pb = read(blocks, patch_b)
+        changed_b = [line for line in lines_pb if line.startswith("FILE:res://small/item_3.json")]
+        check(
+            bool(changed_b)
+            and changed_b[0] != next(line for line in reference if line.startswith("FILE:res://small/item_3.json")),
+            "blocks: the patch does not replace the small file",
+        )
+        check(
+            [line for line in lines_pb if "small/item_3.json" not in line and line.startswith(("FILE:", "SEEK:"))]
+            == [line for line in reference if "small/item_3.json" not in line and line.startswith(("FILE:", "SEEK:"))],
+            "blocks: a patch changed small files it should not touch",
+        )
+        check(
+            patch_b.stat().st_size < blocks.stat().st_size / 4,
+            f"blocks: a patch with one small file should be small (got {patch_b.stat().st_size})",
+        )
+        item.write_text(original_item)
+
+        # 7. Patch and DLC packs on top of packs with shared blocks: new small files, a changed one and a removed one, plain
+        # and encrypted, with a base from before method 5 (strong) and a base with blocks; every combination must read
+        # exactly like the same packs made without compression.
+        enc_old, _ = export(
+            "enc_old", enc_edits, key=True
+        )  # Before the files change: the base of the encrypted patches.
+        extra = project / "small"
+        added = []
+        for i in range(25):
+            f = extra / f"dlc_{i}.json"
+            f.write_text(f'{{"dlc": {i}, "name": "bonus_{i}", "tags": ["dlc", "extra", "tier_{i % 4}"]}}\n' * 4)
+            added.append(f)
+        item.write_text(original_item.replace("item_5", "patched_5"))
+        removed = project / "small" / "item_7.json"
+        removed_text = removed.read_text()
+        removed.unlink()
+        later = time.time() + 20
+        for f in [*added, item]:
+            os.utime(f, (later, later))
+        run([editor, "--headless", "--path", project, "--import"], env=env)
+
+        def combos(kind, base_plain, base_old, base_blocks, edits_extra, key):
+            patch_plain, _ = export(f"{kind}_patch_plain", {**edits_extra, **off}, patch_base=base_plain, key=key)
+            patch_blocks, _ = export(
+                f"{kind}_patch_blocks", {**edits_extra, **blocks_edits}, patch_base=base_blocks, key=key
+            )
+            patch_old, _ = export(
+                f"{kind}_patch_old",
+                {**edits_extra, "compress_files_level=0": "compress_files_level=2"},
+                patch_base=base_old,
+                key=key,
+            )
+            expected = read(base_plain, patch_plain)
+            check(
+                any("dlc_3.json" in line for line in expected),
+                f"{kind}: the patch of the reference does not hold the new files",
+            )
+            for label, packs in (
+                ("blocks base + blocks patch", (base_blocks, patch_blocks)),
+                ("old base + blocks patch", (base_old, patch_blocks)),
+                ("blocks base + plain patch", (base_blocks, patch_plain)),
+                ("blocks base + method 1-4 patch", (base_blocks, patch_old)),
+            ):
+                lines = read(*packs)
+                check(
+                    lines == expected,
+                    f"{kind} {label}: reads differently from the plain packs: {set(lines) ^ set(expected)}",
+                )
+            if not key:
+                raw_p = patch_blocks.read_bytes()
+                shared_in_patch = [
+                    p
+                    for p, o, _s, fl in measure.read_pack(raw_p)
+                    if fl & 0x100 and struct.unpack_from("<I", raw_p, o + 4)[0] == 5
+                ]
+                check(
+                    len(shared_in_patch) >= 20,
+                    f"{kind}: the patch should group its 25 new small files (got {len(shared_in_patch)})",
+                )
+            return patch_blocks
+
+        combos("plain", plain, strong, blocks, {}, False)
+        combos("enc", enc_plain, enc_old, enc_blocks, enc_edits, True)
+        for f in added:
+            f.unlink()
+        item.write_text(original_item)
+        removed.write_text(removed_text)
+        if os.environ.get("KEEP_WORK"):  # For debugging a failure.
+            shutil.copytree(work, os.environ["KEEP_WORK"], dirs_exist_ok=True)
+
+        print(
+            f"\nSizes: plain {plain.stat().st_size}, fast {fast.stat().st_size}, strong {strong.stat().st_size}, blocks {blocks.stat().st_size}"
+        )
 
     if failures:
         print("\nFAILED:")

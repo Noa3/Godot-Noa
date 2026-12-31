@@ -35,6 +35,41 @@ Options: `batch_size`, `high_priority`, `description`, `reads`, `writes`, `exact
 
 `WorkerThreadPool` lets ordinary tasks use only about 30 % of the threads, so loading and importing keep going. A job over many items is made for all cores, so `collect`, `for_range` and `for_each` are high priority by default. `run` is an ordinary task by default. Both can be changed with `high_priority`.
 
+## When it pays off
+
+Splitting has a fixed cost (waking threads, joining) plus one call of the function per batch. PC measurement, 32 threads, tiny function per item: below about 3000 items a plain loop is faster; 100 000 items about 6x, 1 million about 6-11x. The more work an item is, the earlier it pays off. For plain arithmetic on arrays use `PackedMath` (module `packed_math`), which chooses by itself. The number of tasks is never larger than the number of batches.
+
+## Which tool for which loop
+
+Three tools do array work faster than a script loop. Pick the first row that fits:
+
+| The work per element is... | Use | Why |
+|---|---|---|
+| one of the `PackedMath` operations (add, scale, clamp, lerp, distance, transform, sum, ...) | `PackedMath` | One call, no function to write, same result on every machine and core count, chooses by itself whether threads pay off. |
+| your own formula, a few lines, numbers and packed arrays only | `@native` function, called in a loop | About 30 times faster than the script loop on one thread (see `NATIVE_FUNCTIONS.md`). No job needed below roughly 100 000 elements. |
+| your own formula that is heavy (many steps per element), or more than about 100 000 elements | `Parallel.collect` with a `@native` function as the body | The job adds a further factor of about 3 on 4 threads; measured together 88 times faster than the script loop (1 million elements, 20 steps each). |
+| your own formula that uses engine calls, nodes or objects | `Parallel.collect` / `for_range` with a normal script function | `@native` cannot call the engine. Declare what the job reads and writes, so conflicts are reported. |
+
+Example: a `@native` function as the job body. The function gets a range and returns the results for that range as a packed array; `collect` joins them in order, so the result is the same for any number of cores.
+
+```gdscript
+@native
+func heat(from: int, to: int, data: PackedFloat32Array) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(to - from)
+	for i in range(from, to):
+		var acc := 0.0
+		for k in range(20):
+			acc += data[i] * 0.001 * k - acc * 0.01
+		out[i - from] = acc
+	return out
+
+func update(data: PackedFloat32Array) -> PackedFloat32Array:
+	return Parallel.collect(data.size(), heat.bind(data)).wait()
+```
+
+With one multiplication per element the job gains little (7 to 9 ms for the script job and 1.2 to 1.7 ms for `@native` at 1 million elements, against 22 ms and 1.7 to 2.0 ms for the plain loops), because handing out batches and copying the result then costs as much as the work. Measure with `tools/godot-noa/bench/native-jobs`. A `@native` function that only uses its own arguments and local arrays shares no state with other calls, so it is safe on many threads; one that writes members of its object is not.
+
 ## Measuring
 
 `tools/godot-noa/bench/parallel` (use an optimised build). Container run on 4 cores with a debug build, small work per item: x2.6 at 10000 items, x3.4 at 1 million items.

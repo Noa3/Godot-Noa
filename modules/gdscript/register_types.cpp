@@ -44,6 +44,7 @@
 #include "editor/gdscript_identifier_obfuscator.h"
 #include "editor/gdscript_native_export.h"
 #include "editor/gdscript_precompiled_export.h"
+#include "editor/gdscript_string_obfuscator.h"
 #include "editor/gdscript_translation_parser_plugin.h"
 #include "editor/script/script_editor_plugin.h"
 
@@ -95,6 +96,7 @@ class GDScriptExportPlugin : public EditorExportPlugin {
 	static constexpr EditorExportPreset::ScriptExportMode DEFAULT_SCRIPT_MODE = EditorExportPreset::MODE_SCRIPT_BINARY_TOKENS_COMPRESSED;
 	static constexpr const char *OPTION_PRECOMPILED = "gdscript/precompiled_scripts";
 	static constexpr const char *OPTION_OBFUSCATE_LOCALS = "gdscript/obfuscate_local_names";
+	static constexpr const char *OPTION_OBFUSCATE_STRINGS = "gdscript/obfuscate_strings";
 	EditorExportPreset::ScriptExportMode script_mode = DEFAULT_SCRIPT_MODE;
 
 	// Build protection, step 3, level 1: off unless the export preset turns it on.
@@ -103,6 +105,17 @@ class GDScriptExportPlugin : public EditorExportPlugin {
 	int obfuscate_renamed_total = 0;
 	int obfuscate_skipped_total = 0;
 	Vector<String> obfuscate_mapping;
+
+	// Build protection: string literals. Off unless the export preset turns it on.
+	bool obfuscate_strings = false;
+	String strings_report_path;
+	int strings_files = 0;
+	int strings_files_changed = 0;
+	int strings_files_left_alone = 0;
+	int strings_total = 0;
+	int strings_hidden = 0;
+	HashMap<String, int> strings_kept_by_reason;
+	Vector<String> strings_report;
 
 	// Precompiled scripts: off unless the export preset turns it on.
 	bool precompile = false;
@@ -180,6 +193,17 @@ class GDScriptExportPlugin : public EditorExportPlugin {
 		print_line(vformat("GDScript native functions: %d function(s) for %s, %s (%s).", functions.size(), target.zig, from_cache ? "from the cache" : "newly compiled", compiler.id));
 	}
 
+	// Precompiled data is made from the script on disk, so it would carry the plain strings that
+	// `gdscript/obfuscate_strings` just hid. Such a script is exported without precompiled data.
+	bool _precompile_allowed(const String &p_path, bool p_strings_changed) {
+		if (!p_strings_changed) {
+			return true;
+		}
+		precompile_stats.skipped++;
+		precompile_stats.skipped_messages.push_back(vformat("%s: its strings are hidden (gdscript/obfuscate_strings), precompiled data would contain them in plain text", p_path));
+		return false;
+	}
+
 	void _precompile_script(const String &p_script_path, const String &p_exported_path, uint32_t p_source_hash) {
 		Vector<uint8_t> data;
 		bool from_cache = false;
@@ -199,6 +223,38 @@ class GDScriptExportPlugin : public EditorExportPlugin {
 		add_file(p_exported_path + "." + GDScriptPrecompiled::FILE_EXTENSION, data, false);
 	}
 
+	void _write_strings_report() {
+		const int kept = strings_total - strings_hidden;
+		const String summary = vformat("GDScript strings: %d of %d string literals hidden in %d of %d scripts (%d scripts left unchanged); %d stay readable.", strings_hidden, strings_total, strings_files_changed, strings_files, strings_files_left_alone, kept);
+		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+		da->make_dir_recursive(strings_report_path.get_base_dir());
+		Ref<FileAccess> f = FileAccess::open(strings_report_path, FileAccess::WRITE);
+		if (f.is_null()) {
+			print_line(summary + vformat(" The report could not be written to %s.", strings_report_path));
+			return;
+		}
+		f->store_line("Godot-Noa build protection: string literal report for this export. Never copy it next to the exported game.");
+		f->store_line("This is a hurdle against reading the exported file, not secrecy. A language model reads scrambled code more easily than a person does; secrets belong on a server.");
+		f->store_line("");
+		f->store_line(summary);
+		f->store_line("");
+		f->store_line("Why literals stayed readable (count):");
+		Vector<String> reasons;
+		for (const KeyValue<String, int> &kv : strings_kept_by_reason) {
+			reasons.push_back(vformat("%8d  %s", kv.value, kv.key));
+		}
+		reasons.sort();
+		for (const String &line : reasons) {
+			f->store_line(line);
+		}
+		f->store_line("");
+		f->store_line("Readable literals of 3 or more characters, per script:");
+		for (const String &line : strings_report) {
+			f->store_line(line);
+		}
+		print_line(summary + vformat(" Report: %s (outside the export folder on purpose).", strings_report_path));
+	}
+
 protected:
 	virtual void _get_export_options(const Ref<EditorExportPlatform> &p_export_platform, List<EditorExportPlatform::ExportOption> *r_options) const override {
 		// Precompiled scripts are loaded without parser, analyzer and compiler. Off by default; the project is never changed.
@@ -208,11 +264,16 @@ protected:
 		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, GDScriptNativeExport::OPTION_COMPILER, PROPERTY_HINT_GLOBAL_FILE, "*"), ""));
 		// Build protection, step 3, level 1 ("local names"). Off by default; see docs/godot-noa/BUILD_PROTECTION.md.
 		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_OBFUSCATE_LOCALS), false));
+		// Build protection: hide string literals inside function bodies. Off by default; see docs/godot-noa/BUILD_PROTECTION.md.
+		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_OBFUSCATE_STRINGS), false));
 	}
 
 	virtual String _get_export_option_warning(const Ref<EditorExportPlatform> &p_export_platform, const String &p_option_name) const override {
 		if (p_option_name == OPTION_OBFUSCATE_LOCALS) {
 			return TTR("Renames local variables, parameters, loop and match/pattern variables to short generated names, so the exported scripts are harder to read. Only names that can never be reached by a string (no local has a string-based lookup in GDScript) are renamed; member variables, functions and class names never change. A mapping file, needed to translate an error report back, is written to the editor's own data folder (never into the export folder itself, so it cannot be shipped by accident), one subfolder per export so an older export's mapping is never overwritten; its exact path is printed in the export log each time. This only makes the exported scripts harder to read, it does not encrypt or hide them.");
+		}
+		if (p_option_name == OPTION_OBFUSCATE_STRINGS) {
+			return TTR("Hides string literals inside function bodies in the exported scripts: the text is stored scrambled and turned back into exactly the same string when the game runs, so the game behaves the same. Strings the compiler needs as constants (const, match patterns, annotations, preload paths, class-level code) and strings passed to calls that look things up by name (call, get, connect, get_node, tr, play, input actions ...) stay readable. A report of what stayed readable is written to the editor's own data folder (never into the export folder); its path is printed in the export log. This is only a hurdle against reading the exported file, not secrecy: anyone who knows this method can undo it, and a language model reads scrambled code more easily than a person does. Truly secret data belongs on a server. A small cost is paid at run time (one lookup per string use).");
 		}
 		return String();
 	}
@@ -250,6 +311,16 @@ protected:
 		obfuscate_skipped_total = 0;
 		obfuscate_mapping.clear();
 
+		obfuscate_strings = bool(get_option(OPTION_OBFUSCATE_STRINGS));
+		strings_report_path = obfuscate_mapping_path.get_base_dir().path_join("strings_report.txt");
+		strings_files = 0;
+		strings_files_changed = 0;
+		strings_files_left_alone = 0;
+		strings_total = 0;
+		strings_hidden = 0;
+		strings_kept_by_reason.clear();
+		strings_report.clear();
+
 		precompile = false;
 		precompile_stats = GDScriptPrecompiledExport::Stats();
 		precompile_used_files.clear();
@@ -282,6 +353,11 @@ protected:
 			} else {
 				print_line(vformat("GDScript local names: %d renamed, but the mapping file could not be written to %s.", obfuscate_renamed_total, obfuscate_mapping_path));
 			}
+		}
+
+		if (obfuscate_strings) {
+			_write_strings_report();
+			obfuscate_strings = false;
 		}
 
 		if (!precompile) {
@@ -326,13 +402,38 @@ protected:
 			}
 		}
 
+		bool strings_changed = false;
+		if (obfuscate_strings) {
+			GDScriptStringObfuscator::Result result;
+			String skip_reason;
+			GDScriptStringObfuscator::obfuscate(p_path, source, result, skip_reason);
+			strings_files++;
+			strings_total += result.total_count;
+			for (const KeyValue<String, int> &kv : result.kept_by_reason) {
+				strings_kept_by_reason[kv.key] += kv.value;
+			}
+			if (!skip_reason.is_empty()) {
+				strings_files_left_alone++;
+				_tell(vformat("strings not hidden in %s: %s.", p_path, skip_reason));
+			} else if (result.hidden_count > 0) {
+				source = result.source;
+				source_changed = true;
+				strings_changed = true;
+				strings_files_changed++;
+				strings_hidden += result.hidden_count;
+			}
+			for (const String &line : result.kept_report) {
+				strings_report.push_back(p_path + ": " + line);
+			}
+		}
+
 		if (script_mode == EditorExportPreset::MODE_SCRIPT_TEXT) {
 			if (source_changed) {
 				// Otherwise the file is exported unchanged by the platform itself; here we are the
 				// ones replacing it, since the renamed text must reach the export, not just the hash below.
 				add_file(p_path, source.to_utf8_buffer(), true);
 			}
-			if (precompile) {
+			if (precompile && _precompile_allowed(p_path, strings_changed)) {
 				_precompile_script(p_path, p_path, GDScriptPrecompiled::hash_source(source, Vector<uint8_t>()));
 			}
 			return;
@@ -341,7 +442,7 @@ protected:
 		GDScriptTokenizerBuffer::CompressMode compress_mode = script_mode == EditorExportPreset::MODE_SCRIPT_BINARY_TOKENS_COMPRESSED ? GDScriptTokenizerBuffer::COMPRESS_ZSTD : GDScriptTokenizerBuffer::COMPRESS_NONE;
 		file = GDScriptTokenizerBuffer::parse_code_string(source, compress_mode);
 		if (file.is_empty()) {
-			if (precompile) {
+			if (precompile && _precompile_allowed(p_path, strings_changed)) {
 				_precompile_script(p_path, p_path, GDScriptPrecompiled::hash_source(source, Vector<uint8_t>()));
 			}
 			return;
@@ -349,7 +450,7 @@ protected:
 
 		const String exported_path = p_path.get_basename() + ".gdc";
 		add_file(exported_path, file, true);
-		if (precompile) {
+		if (precompile && _precompile_allowed(p_path, strings_changed)) {
 			// The game hashes the bytes of the `.gdc` file; the data is stored next to it.
 			_precompile_script(p_path, exported_path, GDScriptPrecompiled::hash_source(String(), file));
 		}

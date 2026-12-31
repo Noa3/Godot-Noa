@@ -19,7 +19,11 @@ Cloud container, one thread, 16-wide ray packets like the occlusion buffer, boxe
 | 20000 boxes, 230k rays | 80-90 ms | 62-64 ms |
 | Binary size | 58.06 MB | 61.77 MB (+3.7 MB) |
 
-Building the BVH takes the same time or up to 10% longer. Only occlusion culling and CPU light baking use these rays, so the gain on a frame is a fraction of the ray time. The test of this change (`[Raycast] Embree widest kernels agree with SSE2`, 20000 boxes and a million rays) shows 12% less time for build plus trace in a debug build.
+Building the BVH takes the same time or up to 10% longer. Only occlusion culling uses these rays here, so the gain on a frame is a fraction of the ray time. The test of this change (`[Raycast] Embree widest kernels agree with SSE2`, 20000 boxes and a million rays) shows 12% less time for build plus trace in a debug build.
+
+## Results differ slightly between CPUs
+
+The AVX2 kernels use fused multiply-add, so hit distances and normals differ from the SSE2 ones in the last bits (the PC run: the result hash of the AVX2 build differs from the SSE2 build in every scene, stable between runs, the hit counts match). A tool that compares ray results exactly between machines or builds must allow a small tolerance. In GodotN only occlusion culling uses these rays (light baking runs on the GPU), and occlusion culling is conservative, so the difference does not show in the picture. To get the same kernels on every machine, run with `--cpu-level baseline` (or `GODOT_CPU_LEVEL=baseline`): the Embree device is then created with `isa=sse2`. Without the AVX2 kernels in the binary (`embree_avx2=no`) the result is the SSE2 one as well.
 
 ## Result
 

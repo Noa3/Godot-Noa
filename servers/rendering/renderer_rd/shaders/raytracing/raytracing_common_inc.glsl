@@ -135,54 +135,79 @@ bool rt_rc_write_parity() {
 	return get_rt_param(RT_PARAM_LIGHT_REUSE_PARITY) > 0.5;
 }
 
-// Adds one radiance sample to the cell of p_world_pos in this frame's buffer. A cell that another key took first is skipped.
+#define RT_RC_PROBES 8u // slots tried per cell: the index, then the next ones (linear probing)
+
+// Adds one radiance sample to the cell of p_world_pos in this frame's buffer. A cell takes the first slot of its probe
+// sequence that is free or already has its key; a cell that finds RT_RC_PROBES slots taken by other keys is skipped.
 void rt_rc_insert(vec3 p_world_pos, vec3 p_radiance) {
 	if (any(isnan(p_radiance)) || any(isinf(p_radiance))) {
 		return;
 	}
 	ivec3 cell = rt_rc_cell(p_world_pos);
-	uint i = rt_rc_index(cell);
+	uint index = rt_rc_index(cell);
 	uint key = rt_rc_key(cell);
 	uvec3 fixed_rgb = uvec3(clamp(p_radiance, vec3(0.0), vec3(RT_RC_MAX_RADIANCE)) * RT_RC_FIXED);
-	if (rt_rc_write_parity()) {
-		uint old = atomicCompSwap(rt_rc_cells_1[2u * i].x, 0u, key);
-		if (old != 0u && old != key) {
-			return;
+	bool parity = rt_rc_write_parity();
+	for (uint probe = 0u; probe < RT_RC_PROBES; probe++) {
+		uint i = (index + probe) & (RT_RC_CELL_COUNT - 1u);
+		if (parity) {
+			uint old = atomicCompSwap(rt_rc_cells_1[2u * i].x, 0u, key);
+			if (old != 0u && old != key) {
+				continue;
+			}
+			atomicAdd(rt_rc_cells_1[2u * i].y, 1u);
+			atomicAdd(rt_rc_cells_1[2u * i + 1u].x, fixed_rgb.x);
+			atomicAdd(rt_rc_cells_1[2u * i + 1u].y, fixed_rgb.y);
+			atomicAdd(rt_rc_cells_1[2u * i + 1u].z, fixed_rgb.z);
+		} else {
+			uint old = atomicCompSwap(rt_rc_cells_0[2u * i].x, 0u, key);
+			if (old != 0u && old != key) {
+				continue;
+			}
+			atomicAdd(rt_rc_cells_0[2u * i].y, 1u);
+			atomicAdd(rt_rc_cells_0[2u * i + 1u].x, fixed_rgb.x);
+			atomicAdd(rt_rc_cells_0[2u * i + 1u].y, fixed_rgb.y);
+			atomicAdd(rt_rc_cells_0[2u * i + 1u].z, fixed_rgb.z);
 		}
-		atomicAdd(rt_rc_cells_1[2u * i].y, 1u);
-		atomicAdd(rt_rc_cells_1[2u * i + 1u].x, fixed_rgb.x);
-		atomicAdd(rt_rc_cells_1[2u * i + 1u].y, fixed_rgb.y);
-		atomicAdd(rt_rc_cells_1[2u * i + 1u].z, fixed_rgb.z);
-	} else {
-		uint old = atomicCompSwap(rt_rc_cells_0[2u * i].x, 0u, key);
-		if (old != 0u && old != key) {
-			return;
-		}
-		atomicAdd(rt_rc_cells_0[2u * i].y, 1u);
-		atomicAdd(rt_rc_cells_0[2u * i + 1u].x, fixed_rgb.x);
-		atomicAdd(rt_rc_cells_0[2u * i + 1u].y, fixed_rgb.y);
-		atomicAdd(rt_rc_cells_0[2u * i + 1u].z, fixed_rgb.z);
+		return;
 	}
 }
 
 // Average radiance of the cell of p_world_pos in the previous frame's buffer. w = 1 when the cell has samples, else 0.
-vec4 rt_rc_lookup_prev(vec3 p_world_pos) {
+// r_state: 0 found, 1 not found and a free slot ended the probe sequence (nothing was ever written for this cell),
+// 2 not found and every probed slot belongs to other cells (lost to collisions). Only the debug view uses it.
+vec4 rt_rc_lookup_prev_state(vec3 p_world_pos, out uint r_state) {
 	ivec3 cell = rt_rc_cell(p_world_pos);
-	uint i = rt_rc_index(cell);
+	uint index = rt_rc_index(cell);
 	uint key = rt_rc_key(cell);
-	uvec4 head;
-	uvec4 sum;
-	if (rt_rc_write_parity()) {
-		head = rt_rc_cells_0[2u * i];
-		sum = rt_rc_cells_0[2u * i + 1u];
-	} else {
-		head = rt_rc_cells_1[2u * i];
-		sum = rt_rc_cells_1[2u * i + 1u];
+	bool parity = rt_rc_write_parity();
+	r_state = 2u;
+	for (uint probe = 0u; probe < RT_RC_PROBES; probe++) {
+		uint i = (index + probe) & (RT_RC_CELL_COUNT - 1u);
+		uvec4 head;
+		uvec4 sum;
+		if (parity) {
+			head = rt_rc_cells_0[2u * i];
+			sum = rt_rc_cells_0[2u * i + 1u];
+		} else {
+			head = rt_rc_cells_1[2u * i];
+			sum = rt_rc_cells_1[2u * i + 1u];
+		}
+		if (head.x == key && head.y != 0u) {
+			r_state = 0u;
+			return vec4(vec3(sum.xyz) / (RT_RC_FIXED * float(head.y)), 1.0);
+		}
+		if (head.x == 0u) {
+			r_state = 1u;
+			return vec4(0.0);
+		}
 	}
-	if (head.x != key || head.y == 0u) {
-		return vec4(0.0);
-	}
-	return vec4(vec3(sum.xyz) / (RT_RC_FIXED * float(head.y)), 1.0);
+	return vec4(0.0);
+}
+
+vec4 rt_rc_lookup_prev(vec3 p_world_pos) {
+	uint state;
+	return rt_rc_lookup_prev_state(p_world_pos, state);
 }
 #endif
 

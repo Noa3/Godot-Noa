@@ -122,6 +122,7 @@ private:
 
 	OptionButton *vcs_metadata_selection = nullptr;
 	CheckBox *agent_guide_check_box = nullptr;
+	CheckBox *photo_look_check_box = nullptr;
 
 	CheckBox *edit_check_box = nullptr;
 

@@ -41,6 +41,7 @@
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/project_manager/project_agent_guide.h"
 #include "editor/project_manager/project_operations.h"
+#include "editor/project_manager/project_photo_look.h"
 #include "editor/project_manager/project_template_manager.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
@@ -399,6 +400,10 @@ void ProjectDialog::_renderer_selected() {
 		WARN_PRINT(vformat("Unknown renderer type: %s. Please report this as a bug on GitHub.", renderer_type));
 	}
 
+	if (photo_look_check_box) {
+		photo_look_check_box->set_disabled(renderer_type != "forward_plus");
+	}
+
 	rd_not_supported->set_visible(rd_error);
 	if (rd_error) {
 		// Needs to be set here since theme colors aren't available at startup.
@@ -682,6 +687,23 @@ void ProjectDialog::ok_pressed() {
 			}
 		}
 
+		// The photo look (docs/godot-noa/PHOTO_LOOK.md) adds to what a template sets and never replaces it. The environment comes from the
+		// template if it names one, otherwise from the editor.
+		const bool photo_look = photo_look_check_box->is_pressed() && renderer_type == "forward_plus";
+		bool photo_look_environment = false;
+		if (photo_look) {
+			const HashMap<String, Variant> photo_settings = ProjectPhotoLook::get_settings();
+			for (const KeyValue<String, Variant> &setting : photo_settings) {
+				if (!chosen_settings.has(setting.key)) {
+					chosen_settings[setting.key] = setting.value;
+				}
+			}
+			if (!chosen_settings.has(ProjectPhotoLook::get_environment_setting())) {
+				chosen_settings[ProjectPhotoLook::get_environment_setting()] = String("res://") + ProjectPhotoLook::get_environment_file();
+				photo_look_environment = true;
+			}
+		}
+
 		ProjectOperations::create_project(project_destination_path, chosen_settings, (EditorVCSInterface::VCSMetadata)vcs_metadata_selection->get_selected());
 
 		if (project_template) {
@@ -690,6 +712,12 @@ void ProjectDialog::ok_pressed() {
 				dialog_error->set_text(TTR("The project was created, but the template could not be added:") + "\n\n" + install_error);
 				dialog_error->popup_centered();
 			}
+		}
+
+		// After the template, so a file of the template is never replaced.
+		if (photo_look_environment && ProjectPhotoLook::write_environment(project_destination_path) != OK) {
+			dialog_error->set_text(TTR("The project was created, but the photo look environment (default_env.tres) could not be written."));
+			dialog_error->popup_centered();
 		}
 
 		// After the template, so a file of the template is never replaced.
@@ -1259,6 +1287,14 @@ ProjectDialog::ProjectDialog() {
 	agent_guide_check_box->set_text(TTRC("Add an agent guide (AGENTS.md)"));
 	agent_guide_check_box->set_tooltip_text(TTRC("Writes a short AGENTS.md for coding agents into the new project: the commands to check the project, look up the API and take a screenshot, and the mistakes that cost the most time. The engine does not read it and exports do not contain it."));
 	default_files_container->add_child(agent_guide_check_box);
+
+	// On by default only where the computer can carry it (its recommended quality level is High or better), because the editor
+	// itself draws the environment with SDFGI. Ticking it on any other machine is the person's choice. Only for Forward+.
+	photo_look_check_box = memnew(CheckBox);
+	photo_look_check_box->set_text(TTRC("Photo look (realistic 3D)"));
+	photo_look_check_box->set_tooltip_text(TTRC("Adds a default environment with sky light, SDFGI global illumination, GTAO, screen space reflections and the AgX tonemapper, and turns on the automatic quality level, so weaker devices get the cheaper levels by themselves. Forward+ only. It is ticked by default only if this computer can run it well. Existing projects are never changed."));
+	photo_look_check_box->set_pressed(ProjectPhotoLook::is_recommended_here());
+	default_files_container->add_child(photo_look_check_box);
 
 	Control *spacer = memnew(Control);
 	spacer->set_h_size_flags(Control::SIZE_EXPAND_FILL);

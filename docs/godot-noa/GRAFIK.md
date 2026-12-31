@@ -28,7 +28,7 @@ The levels also set anisotropic filtering (2x to 16x), the mesh LOD threshold an
   RenderQuality.set_level(RenderQuality.LEVEL_ULTRA)
   ```
 - An effect is on when the `Environment` wants it **and** the level allows it. What the developer set in the `Environment` is kept and returns when the level is raised again.
-- **`Custom` (the default) does nothing.** Existing and imported projects keep their look. Only projects made from the templates start with a level.
+- **`Custom` (the default) does nothing.** Existing and imported projects keep their look. Only projects made from the templates start with a level, and new Forward+ projects that keep the "Photo look" box ticked start with the automatic level ([PHOTO_LOOK.md](PHOTO_LOOK.md)).
 - Works in the running game only, not in the editor. The Compatibility renderer ignores what it cannot do.
 - The module can be left out (`module_render_quality_enabled=no`); the class is then missing in the game.
 - The levels are deliberately cautious (SDFGI only on Ultra unless the project sets `rendering/quality/gi_ladder_from_level`; measured in the `3d_high` example at 1280x720: Ultra costs about 1.2 ms on an RTX 5090 and about 3.1 ms on an RTX 3080, so there is room). The exact values are in `modules/render_quality/render_quality.cpp` and are easy to change there if measurements on other hardware show something different.

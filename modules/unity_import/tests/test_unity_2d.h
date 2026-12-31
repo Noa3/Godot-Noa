@@ -46,6 +46,7 @@
 #include "scene/2d/canvas_modulate.h"
 #include "scene/2d/light_2d.h"
 #include "scene/2d/light_occluder_2d.h"
+#include "scene/2d/physics/animatable_body_2d.h"
 #include "scene/2d/physics/collision_shape_2d.h"
 #include "scene/2d/physics/joints/damped_spring_joint_2d.h"
 #include "scene/2d/physics/joints/groove_joint_2d.h"
@@ -200,6 +201,33 @@ TEST_CASE("[SceneTree][Unity2D] Sprites, rigidbody, camera and sorting in a 2D s
 	REQUIRE(cam != nullptr);
 	const real_t view_h = GLOBAL_GET("display/window/size/viewport_height");
 	CHECK(cam->get_zoom().x == doctest::Approx(view_h / 1000.0));
+	memdelete(root);
+	Unity2DConverter::test_textures.clear();
+}
+
+TEST_CASE("[SceneTree][Unity2D] A child collider on another layer keeps its own layer and mask") {
+	prepare_sprite_sheet();
+	write_text("user://unity2d_test/ChildLayer.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					go_doc(10, "Parent", "  - component: {fileID: 11}\n  - component: {fileID: 13}\n  - component: {fileID: 14}\n") +
+					transform_doc(11, 10, "{x: 0, y: 0, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 0, "\n  - {fileID: 21}") +
+					"--- !u!50 &13\nRigidbody2D:\n  m_GameObject: {fileID: 10}\n  m_BodyType: 0\n  m_Mass: 1\n"
+					"--- !u!61 &14\nBoxCollider2D:\n  m_GameObject: {fileID: 10}\n  m_Enabled: 1\n  m_IsTrigger: 0\n  m_Size: {x: 1, y: 1}\n  m_Offset: {x: 0, y: 0}\n"
+					"--- !u!1 &20\nGameObject:\n  m_Component:\n  - component: {fileID: 21}\n  - component: {fileID: 22}\n  m_Layer: 13\n  m_Name: Tiny\n" +
+					transform_doc(21, 20, "{x: 0, y: 0.9, z: 0}", "{x: 0, y: 0, z: 0, w: 1}", "{x: 1, y: 1, z: 1}", 11, "[]") +
+					"--- !u!58 &22\nCircleCollider2D:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_IsTrigger: 0\n  m_Radius: 0.005\n  m_Offset: {x: 0, y: 0}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity2d_test/ChildLayer.unity", warnings);
+	REQUIRE(root != nullptr);
+	RigidBody2D *body = Object::cast_to<RigidBody2D>(root->find_child("Parent", true, false));
+	REQUIRE(body != nullptr);
+	AnimatableBody2D *own = Object::cast_to<AnimatableBody2D>(body->find_child("Tiny Collider", false, false));
+	REQUIRE(own != nullptr);
+	CHECK(own->get_collision_layer() == (1u << 13));
+	CHECK(own->get_collision_layer() != body->get_collision_layer());
+	CHECK(own->get_child_count() == 1);
+	CHECK(Object::cast_to<CollisionShape2D>(own->get_child(0)) != nullptr);
+	CHECK(Object::cast_to<CollisionShape2D>(own->get_child(0))->get_position().y == doctest::Approx(-90.0));
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 }

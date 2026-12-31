@@ -96,8 +96,12 @@ private:
 	struct PendingCompound {
 		Node3D *node = nullptr;
 		Vector<Node3D *> shapes;
+		uint32_t layer = 0;
+		uint32_t mask = 0;
 	};
 	LocalVector<PendingCompound> pending_compounds;
+	uint32_t loose_layer_out = 0;
+	uint32_t loose_mask_out = 0;
 	Vector<Node3D *> loose_shapes_out; // Set by _add_components() for the object that was just built.
 	UnityPhysicsConverter physics{ this };
 	bool _has_rigidbody_ancestor(const UnityYAML::Document &p_go) const;

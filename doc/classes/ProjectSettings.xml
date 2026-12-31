@@ -3846,6 +3846,10 @@
 			Off by default, so that existing projects look the same as before. New projects turn it on.
 			[b]Note:[/b] Changing this setting requires a restart.
 		</member>
+		<member name="rendering/shading/forward_mobile/use_fp16" type="bool" setter="" getter="" default="true">
+			[b]Godot-Noa only.[/b] If [code]true[/code], the Mobile renderer uses 16-bit floating point math in its lighting shaders on devices that support it (the behavior of upstream Godot). Set it to [code]false[/code] to run the 32-bit shaders on such a device, for example to measure the difference or to work around a driver that renders wrong with 16-bit math. On the AMD iGPU of the author's PC the difference was within the noise (about 1 %); phones were not measured. Changing it needs a restart. It has no effect on devices without 16-bit support or on the other renderers.
+			[b]Note:[/b] This setting is only effective when using the Mobile rendering method, not Forward+ and Compatibility.
+		</member>
 		<member name="rendering/shading/overrides/force_lambert_over_burley" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], uses faster but lower-quality Lambert material lighting model instead of Burley.
 		</member>

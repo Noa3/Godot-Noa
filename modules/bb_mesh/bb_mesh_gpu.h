@@ -62,6 +62,7 @@ public:
 		uint32_t instance_slot = 0;
 		bool frustum_culling = false;
 		bool cone_culling = false;
+		bool force_plain = false; // Benchmark switch: no frame gets a pyramid, the plain set is drawn.
 		bool occlusion_culling = false; // Two-pass Hi-Z: A holds what was visible last frame, resolve fills B.
 		Plane planes[6]; // Object space, normals pointing out of the frustum, unit length.
 	};
@@ -70,6 +71,7 @@ public:
 		SET_A,
 		SET_SHADOW,
 		SET_B,
+		SET_PLAIN, // All candidates with view culling (what set A is without occlusion culling); only written with it.
 	};
 
 private:
@@ -79,8 +81,8 @@ private:
 	Ref<BBMeshData> data;
 	int cluster_count = 0;
 	RID cluster_buffer; // Per cluster 16 floats/uints (64 bytes), see the shader.
-	RID command_buffer[3]; // cluster_count x DrawIndexedIndirectCommand (5 uints), see CommandSet.
-	RID count_buffer[3]; // One uint each.
+	RID command_buffer[4]; // cluster_count x DrawIndexedIndirectCommand (5 uints), see CommandSet.
+	RID count_buffer[4]; // One uint each.
 	RID visible_buffer; // One uint per cluster: 1 when it was drawn in the last frame (occlusion culling).
 	RID params_buffer;
 	RID default_pyramid;
@@ -128,6 +130,7 @@ public:
 	// ClusterDrawProvider (called by the clustered renderer).
 	virtual Vector3 get_cluster_camera_position() const override { return pending.camera_world; }
 	virtual bool wants_cluster_occlusion() const override { return pending.occlusion_culling && select_done; }
+	virtual bool forces_cluster_plain() const override { return pending.force_plain; }
 	virtual void resolve_cluster_draws(RID p_pyramid, const Projection &p_clip_from_world, const Size2i &p_pyramid_size, int p_mip_count) override;
 
 	// Scripting/test wrapper of select_view(): p_planes are the six frustum planes in object space (normals out).

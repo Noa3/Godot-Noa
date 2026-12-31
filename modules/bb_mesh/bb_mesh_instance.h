@@ -66,13 +66,14 @@ class BBMeshInstance : public MeshInstance3D {
 	// writes the draw commands every frame; see BBMeshGPU and the cluster draw hook in RenderForwardClustered.
 	Ref<BBMeshGPU> gpu;
 	bool gpu_active = false;
+	bool gpu_plain_set = false; // The renderer has the plain command set (occlusion culling on).
 	int cone_culling = 0; // 0 = automatic (from the material), 1 = on, 2 = off.
 	bool _gpu_wanted() const;
 	void _gpu_setup();
 	void _gpu_teardown();
 	void _gpu_update(float p_global_threshold);
 	bool _cones_valid_for_material() const;
-	static void _gpu_render_thread_set(Ref<BBMeshGPU> p_gpu, RID p_mesh);
+	static void _gpu_render_thread_set(Ref<BBMeshGPU> p_gpu, RID p_mesh, bool p_plain);
 	static void _gpu_render_thread_clear(RID p_mesh);
 #endif
 

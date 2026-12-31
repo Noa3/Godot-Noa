@@ -66,6 +66,7 @@ void initialize_bb_mesh_module(ModuleInitializationLevel p_level) {
 	// Two-pass occlusion culling on the GPU (needs rendering/bb_mesh/gpu, a depth pre-pass, no MSAA): what was
 	// visible last frame is drawn first, the rest is tested against the depth pyramid of that. Off until measured.
 	GLOBAL_DEF("rendering/bb_mesh/gpu_occlusion", false);
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/bb_mesh/gpu_occlusion_plain_only"), false); // Benchmark/debug: never build a pyramid, draw the plain set.
 	// Automatic use for large static meshes: prepared, off until the GPU test passes.
 	GLOBAL_DEF("rendering/bb_mesh/auto_apply", false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/bb_mesh/min_triangles", PROPERTY_HINT_RANGE, "1000,10000000,1000,or_greater"), 20000);

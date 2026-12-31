@@ -83,6 +83,14 @@ layout(set = 0, binding = 5, std430) restrict buffer Visible {
 	uint visible[];
 };
 
+layout(set = 0, binding = 7, std430) restrict writeonly buffer CommandsPlain {
+	Command commands_plain[];
+};
+
+layout(set = 0, binding = 8, std430) restrict buffer CountPlain {
+	uint count_plain;
+};
+
 layout(set = 0, binding = 6, std430) restrict readonly buffer ParamBlock {
 	vec4 planes[6]; // object space, normals point out of the frustum, unit length
 	mat4 clip_from_object; // pyramid view-projection * model, mode 1
@@ -197,8 +205,13 @@ void main() {
 			}
 			return;
 		}
-		if (hiz && visible[i] == 0u) {
-			return; // Tested by the resolve step after the depth pre-pass.
+		if (hiz) {
+			// The plain set (all candidates) serves frames in which the two-pass scheme cannot run.
+			uint plain_slot = atomicAdd(count_plain, 1u);
+			commands_plain[plain_slot] = Command(c.index_count, 1u, c.first_index, 0, params.misc.y);
+			if (visible[i] == 0u) {
+				return; // Tested by the resolve step after the depth pre-pass.
+			}
 		}
 		uint slot = atomicAdd(count, 1u);
 		commands[slot] = Command(c.index_count, 1u, c.first_index, 0, params.misc.y);
@@ -229,14 +242,14 @@ void BBMeshGPU::_free() {
 	if (rd == nullptr) {
 		return;
 	}
-	RID rids[] = { uniform_set_main, uniform_set_shadow, pipeline, shader, cluster_buffer, command_buffer[0], command_buffer[1], command_buffer[2], count_buffer[0], count_buffer[1], count_buffer[2], visible_buffer, params_buffer, default_pyramid, pyramid_sampler };
+	RID rids[] = { uniform_set_main, uniform_set_shadow, pipeline, shader, cluster_buffer, command_buffer[0], command_buffer[1], command_buffer[2], count_buffer[0], count_buffer[1], count_buffer[2], command_buffer[3], count_buffer[3], visible_buffer, params_buffer, default_pyramid, pyramid_sampler };
 	for (RID r : rids) {
 		if (r.is_valid()) {
 			rd->free_rid(r);
 		}
 	}
 	uniform_set_main = uniform_set_shadow = pipeline = shader = cluster_buffer = visible_buffer = params_buffer = default_pyramid = pyramid_sampler = RID();
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < 4; i++) {
 		command_buffer[i] = count_buffer[i] = RID();
 	}
 }
@@ -288,7 +301,7 @@ bool BBMeshGPU::create(const Ref<BBMeshData> &p_data) {
 	}
 	cluster_buffer = rd->storage_buffer_create(table.size(), table);
 
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < 4; i++) {
 		command_buffer[i] = rd->storage_buffer_create(cluster_count * COMMAND_STRIDE, Vector<uint8_t>(), RenderingDevice::STORAGE_BUFFER_USAGE_DISPATCH_INDIRECT);
 		count_buffer[i] = rd->storage_buffer_create(4, Vector<uint8_t>(), RenderingDevice::STORAGE_BUFFER_USAGE_DISPATCH_INDIRECT);
 	}
@@ -331,8 +344,8 @@ bool BBMeshGPU::create(const Ref<BBMeshData> &p_data) {
 	// Set 0 for the main passes writes set A and B; the one for the shadow set writes the shadow commands as "A".
 	for (int variant = 0; variant < 2; variant++) {
 		Vector<RenderingDevice::Uniform> uniforms;
-		const RID buffers[7] = { cluster_buffer, command_buffer[variant == 0 ? SET_A : SET_SHADOW], count_buffer[variant == 0 ? SET_A : SET_SHADOW], command_buffer[SET_B], count_buffer[SET_B], visible_buffer, params_buffer };
-		for (int b = 0; b < 7; b++) {
+		const RID buffers[9] = { cluster_buffer, command_buffer[variant == 0 ? SET_A : SET_SHADOW], count_buffer[variant == 0 ? SET_A : SET_SHADOW], command_buffer[SET_B], count_buffer[SET_B], visible_buffer, params_buffer, command_buffer[SET_PLAIN], count_buffer[SET_PLAIN] };
+		for (int b = 0; b < 9; b++) {
 			RenderingDevice::Uniform u;
 			u.uniform_type = RenderingDevice::UNIFORM_TYPE_STORAGE_BUFFER;
 			u.binding = b;
@@ -432,6 +445,10 @@ void BBMeshGPU::select_view(const SelectParams &p_params, bool p_shadow) {
 		// Set B is refilled by the resolve step; until then it is empty.
 		rd->buffer_clear(command_buffer[SET_B], 0, cluster_count * COMMAND_STRIDE);
 		rd->buffer_clear(count_buffer[SET_B], 0, 4);
+		if (p_params.occlusion_culling) {
+			rd->buffer_clear(command_buffer[SET_PLAIN], 0, cluster_count * COMMAND_STRIDE);
+			rd->buffer_clear(count_buffer[SET_PLAIN], 0, 4);
+		}
 		_dispatch(0, uniform_set_main, pyramid_set);
 		select_done = true;
 	} else {
@@ -497,7 +514,7 @@ void BBMeshGPU::select_culled(const Vector3 &p_camera_local, float p_pixel_facto
 
 int BBMeshGPU::read_back_command_count(int p_set) const {
 	ERR_FAIL_COND_V(!is_ready(), 0);
-	ERR_FAIL_INDEX_V(p_set, 3, 0);
+	ERR_FAIL_INDEX_V(p_set, 4, 0);
 	if (local_device) {
 		rd->submit();
 		rd->sync();

@@ -219,10 +219,10 @@ bool BBMeshInstance::_cones_valid_for_material() const {
 	return bm.is_valid() && bm->get_cull_mode() == BaseMaterial3D::CULL_BACK;
 }
 
-void BBMeshInstance::_gpu_render_thread_set(Ref<BBMeshGPU> p_gpu, RID p_mesh) {
+void BBMeshInstance::_gpu_render_thread_set(Ref<BBMeshGPU> p_gpu, RID p_mesh, bool p_plain) {
 	RendererRD::MeshStorage *ms = RendererRD::MeshStorage::get_singleton();
 	if (ms && p_gpu->is_ready()) {
-		ms->mesh_surface_set_cluster_draw(p_mesh, 0, p_gpu->get_command_buffer(BBMeshGPU::SET_A), p_gpu->get_count_buffer(BBMeshGPU::SET_A), p_gpu->get_command_buffer(BBMeshGPU::SET_SHADOW), p_gpu->get_count_buffer(BBMeshGPU::SET_SHADOW), p_gpu->get_max_draw_count(), p_gpu->get_command_buffer(BBMeshGPU::SET_B), p_gpu->get_count_buffer(BBMeshGPU::SET_B));
+		ms->mesh_surface_set_cluster_draw(p_mesh, 0, p_gpu->get_command_buffer(BBMeshGPU::SET_A), p_gpu->get_count_buffer(BBMeshGPU::SET_A), p_gpu->get_command_buffer(BBMeshGPU::SET_SHADOW), p_gpu->get_count_buffer(BBMeshGPU::SET_SHADOW), p_gpu->get_max_draw_count(), p_gpu->get_command_buffer(BBMeshGPU::SET_B), p_gpu->get_count_buffer(BBMeshGPU::SET_B), p_plain ? p_gpu->get_command_buffer(BBMeshGPU::SET_PLAIN) : RID(), p_plain ? p_gpu->get_count_buffer(BBMeshGPU::SET_PLAIN) : RID());
 	}
 }
 
@@ -259,7 +259,7 @@ void BBMeshInstance::_gpu_setup() {
 
 	gpu.instantiate();
 	RS::get_singleton()->call_on_render_thread(callable_mp(gpu.ptr(), &BBMeshGPU::create).bind(cluster_data));
-	RS::get_singleton()->call_on_render_thread(callable_mp_static(&BBMeshInstance::_gpu_render_thread_set).bind(gpu, dynamic_mesh->get_rid()));
+	RS::get_singleton()->call_on_render_thread(callable_mp_static(&BBMeshInstance::_gpu_render_thread_set).bind(gpu, dynamic_mesh->get_rid(), false));
 	gpu_active = true;
 }
 
@@ -317,6 +317,12 @@ void BBMeshInstance::_gpu_update(float p_global_threshold) {
 			params.occlusion_culling = (bool)GLOBAL_GET("rendering/bb_mesh/gpu_occlusion");
 			params.cone_culling = cam->get_projection() == Camera3D::PROJECTION_PERSPECTIVE && xf.basis.determinant() > 0.0f && _cones_valid_for_material();
 		}
+	}
+	params.force_plain = params.occlusion_culling && (bool)GLOBAL_GET("rendering/bb_mesh/gpu_occlusion_plain_only");
+	if (params.occlusion_culling != gpu_plain_set) {
+		// Frames without a depth pyramid draw the plain set; it exists only while occlusion culling is on.
+		gpu_plain_set = params.occlusion_culling;
+		RS::get_singleton()->call_on_render_thread(callable_mp_static(&BBMeshInstance::_gpu_render_thread_set).bind(gpu, dynamic_mesh->get_rid(), gpu_plain_set));
 	}
 	gpu->queue_select(params);
 	RS::get_singleton()->call_on_render_thread(callable_mp(gpu.ptr(), &BBMeshGPU::run_pending));

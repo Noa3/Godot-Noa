@@ -5,7 +5,7 @@ extends Node3D
 #   godot --path . -- --mode=bbmesh --view-budget=1500000 --out=bb_view.json
 #   godot --path . -- --mode=bbmesh --gpu=1 --gpu-culling=1 --out=bb_gpu.json   (Forward+, GPU cluster draw)
 # Options: --mode=normal|bbmesh  --budget=N (per instance)  --view-budget=N (whole view)
-#          --gpu=0|1 (cluster selection and draw on the GPU)  --gpu-culling=0|1 (frustum and normal cone culling)  --gpu-occlusion=0|1 (two-pass Hi-Z)
+#          --gpu=0|1 (cluster selection and draw on the GPU)  --gpu-culling=0|1 (frustum and normal cone culling)  --gpu-occlusion=0|1|2 (two-pass Hi-Z; 2 = fallback frames only)
 #          --threshold=PX  --instances=N  --warmup=N  --frames=N  --shots=DIR  --shot-every=N
 # Results are written as JSON (--out) and printed. Compare the shots of two modes
 # frame by frame to judge popping (tools: compare_shots.py).
@@ -84,7 +84,9 @@ func _ready() -> void:
 	gpu_culling = _arg("gpu-culling", "1") == "1"
 	ProjectSettings.set_setting("rendering/bb_mesh/gpu", use_gpu)
 	ProjectSettings.set_setting("rendering/bb_mesh/gpu_culling", gpu_culling)
-	gpu_occlusion = _arg("gpu-occlusion", "0") == "1"
+	gpu_occlusion = _arg("gpu-occlusion", "0") != "0"
+	# --gpu-occlusion=2: occlusion culling on, but every frame behaves as one without a depth pyramid (MSAA etc.).
+	ProjectSettings.set_setting("rendering/bb_mesh/gpu_occlusion_plain_only", _arg("gpu-occlusion", "0") == "2")
 	ProjectSettings.set_setting("rendering/bb_mesh/gpu_occlusion", gpu_occlusion)
 	if view_budget > 0:
 		ProjectSettings.set_setting("rendering/bb_mesh/view_triangle_budget", view_budget)

@@ -89,8 +89,10 @@ public:
 	struct ClusterDraw {
 		// [0] color/depth set A, [1] shadow set, [2] color/depth set B (clusters that turned visible in the
 		// occlusion resolve step of the frame, see ClusterDrawProvider).
-		RID commands[3];
-		RID counts[3];
+		// [3] (optional): all clusters of the cut with view culling, no occlusion state; used when the frame has no
+		// depth pyramid, so that nothing of the two-pass scheme has to run.
+		RID commands[4];
+		RID counts[4];
 		uint32_t max_draw_count = 0;
 	};
 
@@ -103,6 +105,8 @@ public:
 		// World position of the camera the sets were selected for.
 		virtual Vector3 get_cluster_camera_position() const = 0;
 		virtual bool wants_cluster_occlusion() const = 0;
+		// Debug/benchmark switch: behave as if the frame had no depth pyramid (draw the plain set).
+		virtual bool forces_cluster_plain() const { return false; }
 		virtual void resolve_cluster_draws(RID p_pyramid, const Projection &p_clip_from_world, const Size2i &p_pyramid_size, int p_mip_count) = 0;
 	};
 
@@ -653,7 +657,7 @@ public:
 		return s->cluster_draw.max_draw_count > 0 ? &s->cluster_draw : nullptr;
 	}
 	// The buffers belong to the caller (it frees them after clearing the setting). Pass an empty RID and 0 to clear.
-	void mesh_surface_set_cluster_draw(RID p_mesh, int p_surface, RID p_commands, RID p_count, RID p_shadow_commands, RID p_shadow_count, uint32_t p_max_draw_count, RID p_commands_b = RID(), RID p_count_b = RID());
+	void mesh_surface_set_cluster_draw(RID p_mesh, int p_surface, RID p_commands, RID p_count, RID p_shadow_commands, RID p_shadow_count, uint32_t p_max_draw_count, RID p_commands_b = RID(), RID p_count_b = RID(), RID p_commands_plain = RID(), RID p_count_plain = RID());
 
 	void cluster_draw_provider_add(ClusterDrawProvider *p_provider) { cluster_providers.push_back(p_provider); }
 	void cluster_draw_provider_remove(ClusterDrawProvider *p_provider) { cluster_providers.erase(p_provider); }

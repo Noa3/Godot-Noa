@@ -765,6 +765,10 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 								RD::get_singleton()->draw_list_draw_indirect_count(draw_list, indexed, cluster_draw->commands[1], 0, cluster_draw->counts[1], 0, cluster_draw->max_draw_count, stride);
 								break;
 							}
+							if (p_params->cluster_set == RenderListParameters::CLUSTER_SET_AUTO && cluster_plain && cluster_draw->commands[3].is_valid()) {
+								RD::get_singleton()->draw_list_draw_indirect_count(draw_list, indexed, cluster_draw->commands[3], 0, cluster_draw->counts[3], 0, cluster_draw->max_draw_count, stride);
+								break;
+							}
 							RD::get_singleton()->draw_list_draw_indirect_count(draw_list, indexed, cluster_draw->commands[0], 0, cluster_draw->counts[0], 0, cluster_draw->max_draw_count, stride);
 							if (p_params->cluster_set == RenderListParameters::CLUSTER_SET_AUTO && cluster_draw->commands[2].is_valid()) {
 								RD::get_singleton()->draw_list_draw_indirect_count(draw_list, indexed, cluster_draw->commands[2], 0, cluster_draw->counts[2], 0, cluster_draw->max_draw_count, stride);
@@ -2973,7 +2977,9 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	RenderListParameters::ClusterSet cluster_set_depth = RenderListParameters::CLUSTER_SET_AUTO;
 	bool cluster_hiz = false;
 	cluster_secondary = false;
+	cluster_plain = false;
 	Vector<RendererRD::MeshStorage::ClusterDrawProvider *> cluster_occlusion_providers;
+	bool cluster_force_plain = false;
 	{
 		RendererRD::MeshStorage *cluster_ms = RendererRD::MeshStorage::get_singleton();
 		const Vector<RendererRD::MeshStorage::ClusterDrawProvider *> &providers = cluster_ms->cluster_draw_providers();
@@ -2985,6 +2991,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 					primary = true;
 					if (provider->wants_cluster_occlusion()) {
 						cluster_occlusion_providers.push_back(provider);
+						cluster_force_plain = cluster_force_plain || provider->forces_cluster_plain();
 					}
 				}
 			}
@@ -2992,14 +2999,13 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			if (!primary) {
 				// Nothing to do here: the lists draw the set without view culling.
 			} else if (!cluster_occlusion_providers.is_empty()) {
-				cluster_hiz = depth_pre_pass && rb_data.is_valid() && !is_reflection_probe && rb->get_view_count() == 1 && !use_msaa;
+				cluster_hiz = depth_pre_pass && rb_data.is_valid() && !is_reflection_probe && rb->get_view_count() == 1 && !use_msaa && !cluster_force_plain;
 				if (cluster_hiz) {
 					cluster_set_depth = RenderListParameters::CLUSTER_SET_A_ONLY;
 				} else {
-					// No pyramid this frame: everything that was not in A is drawn.
-					for (RendererRD::MeshStorage::ClusterDrawProvider *provider : cluster_occlusion_providers) {
-						provider->resolve_cluster_draws(RID(), Projection(), Size2i(), 0);
-					}
+					// No pyramid this frame (MSAA, no pre-pass, multiview, reflection probe): the clusters draw their plain
+					// set, none of the two-pass work runs.
+					cluster_plain = true;
 				}
 			}
 		}

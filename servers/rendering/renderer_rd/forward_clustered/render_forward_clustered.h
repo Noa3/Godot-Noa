@@ -235,6 +235,7 @@ protected:
 
 	struct RenderListParameters;
 	struct GeometryInstanceSurfaceDataCache;
+	bool cluster_plain = false; // A frame without a depth pyramid: BBMesh clusters draw their plain set.
 	bool cluster_secondary = false; // Godot-Noa: this render is not from the camera BBMesh GPU clusters were selected for.
 
 	struct BestFitNormal {

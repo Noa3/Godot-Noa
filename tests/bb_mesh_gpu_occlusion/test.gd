@@ -143,5 +143,17 @@ func _initialize() -> void:
 	_mode(false, false)
 	var cut_cpu := await _shot()
 	check(_diff(cut_on, cut_cpu) < 0.003, "a camera cut shows everything")
+	# A frame without a pyramid (forced here; MSAA, reflection probes and multiview do the same): the plain set is
+	# drawn, nothing is left out, the picture is right, and no occlusion state is kept.
+	ProjectSettings.set_setting("rendering/bb_mesh/gpu_occlusion_plain_only", true)
+	cam.look_at_from_position(Vector3(0.0, 0.5, 9.0), Vector3(0, 0, 0))
+	_mode(true, true)
+	var plain_on := await _shot()
+	var plain_tris := _triangles_in(3)
+	check(plain_tris >= tris_plain * 0.95, "without a pyramid nothing is left out (%d of %d triangles)" % [plain_tris, tris_plain])
+	_mode(false, false)
+	var plain_cpu := await _shot()
+	check(_diff(plain_on, plain_cpu) < 0.002, "and the picture is right")
+	ProjectSettings.set_setting("rendering/bb_mesh/gpu_occlusion_plain_only", false)
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)

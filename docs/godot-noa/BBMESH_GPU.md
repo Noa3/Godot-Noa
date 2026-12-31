@@ -84,11 +84,11 @@ A visibility buffer (triangle id in a G-buffer, materials resolved in a later pa
   the depth pyramid (farthest depth) from that partial depth, then `BBMeshGPU::resolve_cluster_draws` re-evaluates every
   candidate cluster, tests its object-space bounding box against the pyramid, updates the visible bits, and writes the
   clusters that are not in A and not occluded into set B. A second depth pre-pass and the color pass draw A, then B.
-- Without a pyramid (no depth pre-pass, MSAA, multiview, reflection probes) set B is every candidate not in A, so
-  nothing is ever dropped. A camera cut or a first frame has an empty A and draws everything through B. Renders from
+- Without a pyramid (no depth pre-pass, MSAA, multiview, reflection probes) none of the two-pass work runs: the
+  select pass also writes a plain set (all candidates, view culled) and that is what such frames draw. A camera cut or a first frame has an empty A and draws everything through B. Renders from
   another camera than the one the clusters were selected for use the shadow set (no view culling). Shadows are never
   occlusion culled.
 - Test `tests/bb_mesh_gpu_occlusion` (lavapipe): a wall hides most of a sphere field, 6848 instead of 16462 triangles,
   picture identical to the CPU path while the camera moves and after a camera cut.
-- Not measured yet: real GPU timings (`run_gpu_compare.sh`, config `bbmesh_gpu_hiz`). MSAA fallback not tested on
-  lavapipe (it does not enable MSAA in the test).
+- Not measured yet: real GPU timings (`run_gpu_compare.sh`, config `bbmesh_gpu_hiz`). Fallback frames are tested with
+  `rendering/bb_mesh/gpu_occlusion_plain_only` (lavapipe does not enable MSAA).

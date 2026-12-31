@@ -687,12 +687,14 @@ void MeshStorage::mesh_surface_update_skin_region(RID p_mesh, int p_surface, int
 	mesh->surfaces[p_surface]->rt_invalidation_counter = _next_rt_invalidation_counter();
 }
 
-void RendererRD::MeshStorage::mesh_surface_set_cluster_draw(RID p_mesh, int p_surface, RID p_commands, RID p_count, RID p_shadow_commands, RID p_shadow_count, uint32_t p_max_draw_count, RID p_commands_b, RID p_count_b) {
+void RendererRD::MeshStorage::mesh_surface_set_cluster_draw(RID p_mesh, int p_surface, RID p_commands, RID p_count, RID p_shadow_commands, RID p_shadow_count, uint32_t p_max_draw_count, RID p_commands_b, RID p_count_b, RID p_commands_plain, RID p_count_plain) {
 	Mesh *mesh = mesh_owner.get_or_null(p_mesh);
 	ERR_FAIL_NULL(mesh);
 	ERR_FAIL_UNSIGNED_INDEX((uint32_t)p_surface, mesh->surface_count);
 	Mesh::Surface *s = mesh->surfaces[p_surface];
 	ERR_FAIL_NULL(s);
+	s->cluster_draw.commands[3] = p_commands_plain;
+	s->cluster_draw.counts[3] = p_count_plain;
 	s->cluster_draw.commands[0] = p_commands;
 	s->cluster_draw.counts[0] = p_count;
 	s->cluster_draw.commands[1] = p_shadow_commands.is_valid() ? p_shadow_commands : p_commands;

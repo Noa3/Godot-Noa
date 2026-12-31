@@ -823,7 +823,7 @@ void RenderForwardMobile::_pre_opaque_render(RenderDataRD *p_render_data) {
 
 		//render directional shadows
 		for (uint32_t i = 0; i < p_render_data->directional_shadows.size(); i++) {
-			_render_shadow_pass(p_render_data->render_shadows[p_render_data->directional_shadows[i]].light, p_render_data->shadow_atlas, p_render_data->render_shadows[p_render_data->directional_shadows[i]].pass, p_render_data->render_shadows[p_render_data->directional_shadows[i]].instances, lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, false, i == p_render_data->directional_shadows.size() - 1, false, p_render_data->render_info, p_render_data->scene_data->cam_transform);
+			_render_shadow_pass(p_render_data->render_shadows[p_render_data->directional_shadows[i]].light, p_render_data->shadow_atlas, p_render_data->render_shadows[p_render_data->directional_shadows[i]].pass, p_render_data->render_shadows[p_render_data->directional_shadows[i]].instances, lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, false, i == p_render_data->directional_shadows.size() - 1, false, p_render_data->render_info, p_render_data->scene_data->cam_transform, &p_render_data->render_shadows[p_render_data->directional_shadows[i]]);
 		}
 		//render positional shadows
 		for (uint32_t i = 0; i < p_render_data->shadows.size(); i++) {
@@ -1648,13 +1648,15 @@ void RenderForwardMobile::_render_shadow_pass(RID p_light, RID p_shadow_atlas, i
 			light_storage->light_instance_set_shadow_transform(p_light, Projection(), light_storage->light_instance_get_base_transform(p_light), zfar, 0, 0, 0);
 		}
 
-	} else if (use_cache && light_storage->light_get_type(base) != RSE::LIGHT_DIRECTIONAL) {
-		// Positional shadow in the atlas: the casters that did not change come from the kept copy (or are drawn and kept), then the moving ones.
+	} else if (use_cache) {
+		// Shadow in an atlas: the casters that did not change come from the kept copy (or are drawn and kept), then the moving ones.
+		// The sun draws into its own atlas, which is cleared for all cascades at once, so it never clears its region here.
+		const bool is_directional = light_storage->light_get_type(base) == RSE::LIGHT_DIRECTIONAL;
 		bool reuse = false;
 		ShadowCacheCopy before, after;
-		_shadow_cache_plan(*p_shadow_data, p_light, p_pass, light_storage->shadow_atlas_get_texture(p_shadow_atlas), atlas_rect.position, 0, atlas_rect.size.x, p_lod_distance_multiplier, p_screen_mesh_lod_threshold, p_main_cam_transform, reuse, before, after);
+		_shadow_cache_plan(*p_shadow_data, p_light, p_pass, is_directional ? light_storage->directional_shadow_get_texture() : light_storage->shadow_atlas_get_texture(p_shadow_atlas), atlas_rect.position, 0, atlas_rect.size.x, p_lod_distance_multiplier, p_screen_mesh_lod_threshold, p_main_cam_transform, reuse, before, after);
 		if (!reuse) {
-			_render_shadow_append(render_fb, p_shadow_data->static_instances, light_projection, light_transform, zfar, 0, 0, using_dual_paraboloid, using_dual_paraboloid_flip, use_pancake, p_lod_distance_multiplier, p_screen_mesh_lod_threshold, atlas_rect, flip_y, true, p_open_pass, p_close_pass, p_render_info, p_main_cam_transform);
+			_render_shadow_append(render_fb, p_shadow_data->static_instances, light_projection, light_transform, zfar, 0, 0, using_dual_paraboloid, using_dual_paraboloid_flip, use_pancake, p_lod_distance_multiplier, p_screen_mesh_lod_threshold, atlas_rect, flip_y, !is_directional, p_open_pass, p_close_pass, p_render_info, p_main_cam_transform);
 			scene_state.shadow_passes[scene_state.shadow_passes.size() - 1].cache_after = after;
 		}
 		_render_shadow_append(render_fb, p_instances, light_projection, light_transform, zfar, 0, 0, using_dual_paraboloid, using_dual_paraboloid_flip, use_pancake, p_lod_distance_multiplier, p_screen_mesh_lod_threshold, atlas_rect, flip_y, false, false, p_close_pass, p_render_info, p_main_cam_transform);

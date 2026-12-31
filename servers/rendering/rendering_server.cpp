@@ -3840,6 +3840,9 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/16_bits", true);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/directional_shadow/narrow_split_blend"), false);
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/automatic_splits", false);
+	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/directional_shadow/cached_cascades/enabled"), false);
+	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/directional_shadow/cached_cascades/margin", PROPERTY_HINT_RANGE, "0.05,1.0,0.01"), 0.2);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/directional_shadow/cached_cascades/max_memory_mb", PROPERTY_HINT_RANGE, "0,2048,1"), 256);
 
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multi_bounce_occlusion/enabled"), false);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multiscatter_specular/enabled"), false);

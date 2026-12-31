@@ -748,6 +748,15 @@ public:
 		uint64_t static_cache_disabled_until = 0;
 		bool static_cache_active = false; // For the current update.
 
+		// Cached sun cascades: the volume each cascade covers, fixed in the world until the camera comes close to its edge.
+		// Kept here and not recomputed so that the depth drawn into it can be reused (see _light_instance_setup_directional_shadow).
+		struct CascadeVolume {
+			bool valid = false;
+			Vector3 center; // In the light's own axes.
+			real_t half_size = 0.0;
+		} cascade_volume[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES];
+		Basis cascade_volume_basis;
+
 	private:
 		// Instead of a single dirty flag, we maintain a count
 		// so that we can detect lights that are being made dirty
@@ -945,6 +954,8 @@ public:
 
 		struct DirectionalShadow {
 			PagedArray<RenderGeometryInstance *> cascade_geometry_instances[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES];
+			// The same casters as instances, only filled for cached cascades (which sort them into static and moving ones).
+			PagedArray<Instance *> cascade_instances[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES];
 		} directional_shadows[RendererSceneRender::MAX_DIRECTIONAL_LIGHTS];
 
 		PagedArray<RenderGeometryInstance *> sdfgi_region_geometry_instances[SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE];
@@ -966,6 +977,7 @@ public:
 			for (int i = 0; i < RendererSceneRender::MAX_DIRECTIONAL_LIGHTS; i++) {
 				for (int j = 0; j < RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES; j++) {
 					directional_shadows[i].cascade_geometry_instances[j].clear();
+					directional_shadows[i].cascade_instances[j].clear();
 				}
 			}
 
@@ -994,6 +1006,7 @@ public:
 			for (int i = 0; i < RendererSceneRender::MAX_DIRECTIONAL_LIGHTS; i++) {
 				for (int j = 0; j < RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES; j++) {
 					directional_shadows[i].cascade_geometry_instances[j].reset();
+					directional_shadows[i].cascade_instances[j].reset();
 				}
 			}
 
@@ -1023,6 +1036,7 @@ public:
 			for (int i = 0; i < RendererSceneRender::MAX_DIRECTIONAL_LIGHTS; i++) {
 				for (int j = 0; j < RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES; j++) {
 					directional_shadows[i].cascade_geometry_instances[j].merge_unordered(p_cull_result.directional_shadows[i].cascade_geometry_instances[j]);
+					directional_shadows[i].cascade_instances[j].merge_unordered(p_cull_result.directional_shadows[i].cascade_instances[j]);
 				}
 			}
 
@@ -1051,6 +1065,7 @@ public:
 			for (int i = 0; i < RendererSceneRender::MAX_DIRECTIONAL_LIGHTS; i++) {
 				for (int j = 0; j < RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES; j++) {
 					directional_shadows[i].cascade_geometry_instances[j].set_page_pool(p_geometry_instance_pool);
+					directional_shadows[i].cascade_instances[j].set_page_pool(p_instance_pool);
 				}
 			}
 
@@ -1151,7 +1166,8 @@ public:
 	_FORCE_INLINE_ void _update_instance_lightmap_captures(Instance *p_instance) const;
 	void _unpair_instance(Instance *p_instance);
 
-	void _light_instance_setup_directional_shadow(int p_shadow_index, Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect, real_t p_ground_level, real_t p_fog_length);
+	void _light_instance_setup_directional_shadow(int p_shadow_index, Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect, real_t p_ground_level, real_t p_fog_length, bool p_allow_cached_cascades);
+	bool _directional_cascade_cached_volume(InstanceLightData *p_light, int p_cascade, const Vector3 &p_cam_origin, const Vector3 axes[3], real_t p_radius, real_t p_texture_size, real_t p_pancake_size, real_t p_soft_shadow_angle, Vector3 &r_center, real_t &r_half_size);
 
 	// Static shadow cache, see docs/godot-noa/STATIC_SHADOW_CACHE.md.
 	mutable uint64_t instance_revision_counter = 0;
@@ -1160,7 +1176,7 @@ public:
 	uint32_t shadow_static_cache_min_casters = 8;
 	void _shadow_static_cache_refresh_flags(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame);
 	bool _shadow_caster_is_static(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame);
-	void _shadow_collect_casters(Instance *p_light_instance, InstanceLightData *p_light, RendererSceneRender::RenderShadowData &r_shadow_data, int p_pass, uint32_t p_visible_layers, RID p_shadow_atlas, const Vector3 &p_camera_origin, bool &r_animated_material_found);
+	void _shadow_collect_casters(Instance *p_light_instance, InstanceLightData *p_light, RendererSceneRender::RenderShadowData &r_shadow_data, int p_pass, uint32_t p_visible_layers, RID p_shadow_atlas, const Vector3 &p_camera_origin, bool &r_animated_material_found, uint32_t p_extent_override = 0, uint64_t p_extra_key = 0);
 
 	_FORCE_INLINE_ bool _light_instance_update_shadow(Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect, RID p_shadow_atlas, Scenario *p_scenario, float p_screen_mesh_lod_threshold, uint32_t p_visible_layers = 0xFFFFFF);
 
@@ -1170,12 +1186,17 @@ public:
 	struct Cull {
 		struct Shadow {
 			RID light_instance;
+			Instance *light = nullptr;
 			uint32_t caster_mask;
 			struct Cascade {
 				Frustum frustum;
 
 				Projection projection;
 				Transform3D transform;
+				// Cached cascades cover a fixed volume and keep their casters from the camera's view: no culling by what the camera sees.
+				bool fixed_volume = false;
+				uint32_t cache_extent = 0; // Width of the cascade's map in texels when its static casters are kept; 0: not kept.
+				uint64_t cache_key = 0; // What the kept depth also depends on: the volume.
 				real_t zfar;
 				real_t split;
 				real_t shadow_texel_size;

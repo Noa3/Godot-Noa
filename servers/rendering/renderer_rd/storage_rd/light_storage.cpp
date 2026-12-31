@@ -77,9 +77,11 @@ LightStorage::LightStorage() {
 
 	lightmap_probe_capture_update_speed = GLOBAL_GET("rendering/lightmapping/probe_capture/update_speed");
 
-	static_shadow_cache_enabled = GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/static_cache/enabled");
+	// The copies of the sun's cascades use the same machinery, so it is also set up when only those are wanted.
+	static_shadow_cache_enabled = bool(GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/static_cache/enabled")) || bool(GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/cached_cascades/enabled"));
 	static_shadow_cache_lod_max_age = uint64_t(MAX(0, int(GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/static_cache/lod_max_age"))));
 	static_shadow_cache_budget = uint64_t(MAX(0, int(GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb")))) * 1024 * 1024;
+	static_shadow_cache_directional_budget = uint64_t(MAX(0, int(GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/cached_cascades/max_memory_mb")))) * 1024 * 1024;
 }
 
 LightStorage::~LightStorage() {
@@ -3083,7 +3085,7 @@ bool LightStorage::shadow_static_cache_can_store(RID p_light_instance, int p_pas
 		return true; // Reuses the memory it already has.
 	}
 	const uint64_t bytes = uint64_t(p_extent) * p_extent * 4; // Worst case: 32 bit depth.
-	return static_shadow_cache_bytes - copy.bytes + bytes <= static_shadow_cache_budget;
+	return _static_shadow_cache_bytes_get(li) - copy.bytes + bytes <= _static_shadow_cache_budget_for(li);
 }
 
 void LightStorage::shadow_static_cache_release(RID p_light_instance) {
@@ -3096,7 +3098,8 @@ void LightStorage::shadow_static_cache_release(RID p_light_instance) {
 		LightInstance::StaticShadowCopy &copy = li->static_shadow_copy[i];
 		if (copy.texture.is_valid()) {
 			RD::get_singleton()->free_rid(copy.texture);
-			static_shadow_cache_bytes -= MIN(static_shadow_cache_bytes, copy.bytes);
+			uint64_t &cache_bytes = _static_shadow_cache_bytes_for(li);
+			cache_bytes -= MIN(cache_bytes, copy.bytes);
 			copy = LightInstance::StaticShadowCopy();
 			had_copy = true;
 		}
@@ -3176,7 +3179,8 @@ bool LightStorage::shadow_static_cache_store(RID p_light_instance, int p_pass, u
 	copy.content_id = 0; // Not valid until the copy went through.
 	if (copy.texture.is_valid() && copy.extent != p_extent) {
 		RD::get_singleton()->free_rid(copy.texture);
-		static_shadow_cache_bytes -= MIN(static_shadow_cache_bytes, copy.bytes);
+		uint64_t &old_bytes = _static_shadow_cache_bytes_for(li);
+		old_bytes -= MIN(old_bytes, copy.bytes);
 		copy.texture = RID();
 		copy.bytes = 0;
 	}
@@ -3196,7 +3200,7 @@ bool LightStorage::shadow_static_cache_store(RID p_light_instance, int p_pass, u
 			return false;
 		}
 		copy.bytes = uint64_t(p_extent) * p_extent * (tf.format == RD::DATA_FORMAT_D16_UNORM ? 2 : 4);
-		static_shadow_cache_bytes += copy.bytes;
+		_static_shadow_cache_bytes_for(li) += copy.bytes;
 		if (!static_shadow_cache_lights.has(p_light_instance)) {
 			static_shadow_cache_lights.push_back(p_light_instance);
 		}

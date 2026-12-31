@@ -477,6 +477,12 @@ private:
 	uint64_t static_shadow_cache_budget = 0;
 	uint64_t static_shadow_cache_lod_max_age = 0; // Frames a copy may keep outdated levels of detail (0: never).
 	uint64_t static_shadow_cache_bytes = 0;
+	// Sun cascades keep their copies under a budget of their own: a cascade is much larger than a positional light's map.
+	uint64_t static_shadow_cache_directional_budget = 0;
+	uint64_t static_shadow_cache_directional_bytes = 0;
+	_FORCE_INLINE_ uint64_t &_static_shadow_cache_bytes_for(const LightInstance *p_light_instance) { return p_light_instance->light_type == RSE::LIGHT_DIRECTIONAL ? static_shadow_cache_directional_bytes : static_shadow_cache_bytes; }
+	_FORCE_INLINE_ uint64_t _static_shadow_cache_bytes_get(const LightInstance *p_light_instance) const { return p_light_instance->light_type == RSE::LIGHT_DIRECTIONAL ? static_shadow_cache_directional_bytes : static_shadow_cache_bytes; }
+	_FORCE_INLINE_ uint64_t _static_shadow_cache_budget_for(const LightInstance *p_light_instance) const { return p_light_instance->light_type == RSE::LIGHT_DIRECTIONAL ? static_shadow_cache_directional_budget : static_shadow_cache_budget; }
 	bool static_shadow_cache_failed = false; // Copying depth did not work on this device.
 	LocalVector<RID> static_shadow_cache_lights; // Lights that hold at least one copy.
 

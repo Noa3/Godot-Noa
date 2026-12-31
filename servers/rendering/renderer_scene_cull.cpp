@@ -35,6 +35,7 @@
 #include "core/math/geometry_3d.h"
 #include "core/object/callable_mp.h"
 #include "core/object/worker_thread_pool.h"
+#include "core/templates/hashfuncs.h"
 #include "servers/rendering/directional_shadow_splits.h"
 #include "servers/rendering/rendering_light_culler.h"
 #include "servers/rendering/rendering_server.h"
@@ -2317,7 +2318,7 @@ void RendererSceneCull::_update_instance_lightmap_captures(Instance *p_instance)
 	geom->geometry_instance->set_lightmap_capture(p_instance->lightmap_sh.ptr());
 }
 
-void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_index, Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect, real_t p_ground_level, real_t p_fog_length) {
+void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_index, Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect, real_t p_ground_level, real_t p_fog_length, bool p_allow_cached_cascades) {
 	// For later tight culling, the light culler needs to know the details of the directional light.
 	light_culler->prepare_directional_light_begin(p_instance, p_shadow_index);
 
@@ -2364,9 +2365,40 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 	bool overlap = DirectionalShadowSplits::uses_blending(split_mode, RSG::light_storage->light_directional_get_blend_splits(p_instance->base));
 	bool overlap_whole = RSG::light_storage->light_get_param(p_instance->base, RSE::LIGHT_PARAM_SIZE) > 0.0;
 
+	// Cached cascades (see _directional_cascade_cached_volume): the placement does not depend on where the camera looks,
+	// so the depth of the casters that do not move can be kept from one frame to the next.
+	const uint64_t cache_frame = RSG::rasterizer->get_frame_number();
+	const bool cached_cascades = p_allow_cached_cascades && !p_cam_orthogonal && GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/directional_shadow/cached_cascades/enabled") && RSG::light_storage->shadow_static_cache_available();
+	if (light->static_cache_active) {
+		// What the renderer did with the kept copies since this light was set up last.
+		uint32_t restores = 0;
+		uint32_t stores = 0;
+		RSG::light_storage->shadow_static_cache_take_stats(light->instance, restores, stores);
+		if (restores > 0) {
+			light->static_cache_build_streak = 0;
+		} else if (stores > 0) {
+			light->static_cache_build_streak++;
+			if (light->static_cache_build_streak >= 4) {
+				// The kept copies are never used (the light or the casters change all the time): stop paying for them for a while.
+				light->static_cache_disabled_until = cache_frame + 180;
+				light->static_cache_build_streak = 0;
+				RSG::light_storage->shadow_static_cache_release(light->instance);
+			}
+		}
+	}
+	light->static_cache_active = cached_cascades && cache_frame >= light->static_cache_disabled_until;
+	if (cached_cascades && light->cascade_volume_basis != light_transform.basis) {
+		// The light turned: the maps are turned with it and everything is drawn again.
+		light->cascade_volume_basis = light_transform.basis;
+		for (int i = 0; i < RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES; i++) {
+			light->cascade_volume[i].valid = false;
+		}
+	}
+
 	cull.shadow_count = p_shadow_index + 1;
 	cull.shadows[p_shadow_index].cascade_count = splits;
 	cull.shadows[p_shadow_index].light_instance = light->instance;
+	cull.shadows[p_shadow_index].light = p_instance;
 	cull.shadows[p_shadow_index].caster_mask = RSG::light_storage->light_get_shadow_caster_mask(p_instance->base);
 
 	for (int i = 0; i < splits; i++) {
@@ -2409,6 +2441,66 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 		Vector3 y_vec = transform.basis.get_column(Vector3::AXIS_Y).normalized();
 		Vector3 z_vec = transform.basis.get_column(Vector3::AXIS_Z).normalized();
 		//z_vec points against the camera, like in default opengl
+
+		if (cached_cascades) {
+			real_t camera_radius = 0.0;
+			for (int j = 0; j < 8; j++) {
+				camera_radius = MAX(camera_radius, endpoints[j].distance_to(p_cam_transform.origin));
+			}
+			const Vector3 axes[3] = { x_vec, y_vec, z_vec };
+			Vector3 volume_center;
+			real_t half_size = 0.0;
+			_directional_cascade_cached_volume(light, i, p_cam_transform.origin, axes, DirectionalShadowSplits::quantize_radius(camera_radius), texture_size, pancake_size, RSG::light_storage->light_get_param(p_instance->base, RSE::LIGHT_PARAM_SIZE), volume_center, half_size);
+
+			const real_t z_min_volume = volume_center.z - half_size;
+			const real_t z_max_volume = volume_center.z + half_size + pancake_size;
+
+			Vector<Plane> volume_planes;
+			volume_planes.resize(6);
+			volume_planes.write[0] = Plane(x_vec, volume_center.x + half_size);
+			volume_planes.write[1] = Plane(-x_vec, -(volume_center.x - half_size));
+			volume_planes.write[2] = Plane(y_vec, volume_center.y + half_size);
+			volume_planes.write[3] = Plane(-y_vec, -(volume_center.y - half_size));
+			// Casters between the volume and the light count, as with the other cascades.
+			volume_planes.write[4] = Plane(z_vec, z_max_volume + 1e6);
+			volume_planes.write[5] = Plane(-z_vec, -z_min_volume);
+
+			Projection volume_camera;
+			volume_camera.set_orthogonal(-half_size, half_size, -half_size, half_size, 0, z_max_volume - z_min_volume);
+
+			Transform3D volume_transform;
+			volume_transform.basis = transform.basis;
+			volume_transform.origin = x_vec * volume_center.x + y_vec * volume_center.y + z_vec * z_max_volume;
+
+			// What the kept depth depends on besides the casters: where the volume is and how it is turned.
+			uint32_t hash_a = hash_murmur3_one_real(volume_center.x, 1);
+			hash_a = hash_murmur3_one_real(volume_center.y, hash_a);
+			hash_a = hash_murmur3_one_real(volume_center.z, hash_a);
+			hash_a = hash_murmur3_one_real(half_size, hash_a);
+			uint32_t hash_b = 2;
+			for (int axis = 0; axis < 3; axis++) {
+				hash_b = hash_murmur3_one_real(axes[axis].x, hash_b);
+				hash_b = hash_murmur3_one_real(axes[axis].y, hash_b);
+				hash_b = hash_murmur3_one_real(axes[axis].z, hash_b);
+			}
+
+			Cull::Shadow::Cascade &volume_cascade = cull.shadows[p_shadow_index].cascades[i];
+			volume_cascade.frustum = Frustum(volume_planes);
+			volume_cascade.projection = volume_camera;
+			volume_cascade.transform = volume_transform;
+			volume_cascade.zfar = z_max_volume - z_min_volume;
+			volume_cascade.split = distances[i + 1];
+			volume_cascade.shadow_texel_size = half_size * 2.0 / texture_size;
+			volume_cascade.bias_scale = z_max_volume - z_min_volume;
+			volume_cascade.range_begin = z_max_volume - z_vec.dot(p_cam_transform.origin);
+			volume_cascade.uv_scale = Vector2(1.0 / (half_size * 2.0), 1.0 / (half_size * 2.0));
+			// Only a cascade whose depth is kept needs all the casters of its volume; otherwise what the camera cannot see is left out as usual.
+			volume_cascade.fixed_volume = light->static_cache_active;
+			// The kept depth is a square piece of the atlas: with two cascades they are not square.
+			volume_cascade.cache_extent = splits == 2 ? 0 : uint32_t(texture_size);
+			volume_cascade.cache_key = (uint64_t(hash_a) << 32) | hash_b;
+			continue;
+		}
 
 		real_t x_min = 0.f, x_max = 0.f;
 		real_t y_min = 0.f, y_max = 0.f;
@@ -2547,8 +2639,43 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 			cull.shadows[p_shadow_index].cascades[i].bias_scale = (z_max - z_min_cam);
 			cull.shadows[p_shadow_index].cascades[i].range_begin = z_max - z_vec.dot(p_cam_transform.origin);
 			cull.shadows[p_shadow_index].cascades[i].uv_scale = uv_scale;
+			cull.shadows[p_shadow_index].cascades[i].fixed_volume = false;
 		}
 	}
+}
+
+// The volume of one cascade of a sun with cached cascades: a box in the light's own axes that is as wide as everything the
+// cascade can show, which is the sphere around the camera that reaches the far end of its range, plus a margin. The box
+// stays where it is, on a grid of its own texels, until the camera comes closer than the margin to its edge; only then
+// it moves (by whole texels, so the shadows do not swim) and what was drawn into it has to be drawn again. Turning the
+// camera does not move it, and it does not shrink or grow with the view either (the radius only takes a few values).
+// Returns whether the box moved or changed its size.
+bool RendererSceneCull::_directional_cascade_cached_volume(InstanceLightData *p_light, int p_cascade, const Vector3 &p_cam_origin, const Vector3 p_axes[3], real_t p_radius, real_t p_texture_size, real_t p_pancake_size, real_t p_soft_shadow_angle, Vector3 &r_center, real_t &r_half_size) {
+	const real_t margin = p_radius * CLAMP(real_t(GLOBAL_GET_CACHED(float, "rendering/lights_and_shadows/directional_shadow/cached_cascades/margin")), real_t(0.05), real_t(1.0));
+
+	// A texel more on each side, for the filter.
+	real_t half_size = (p_radius + margin) * p_texture_size / (p_texture_size - 2.0);
+	if (p_soft_shadow_angle > 0.0) {
+		// The shadow of a soft light can start outside, as with the other cascades.
+		half_size += Math::tan(Math::deg_to_rad(p_soft_shadow_angle)) * (2.0 * half_size + p_pancake_size);
+	}
+	const real_t texel = half_size * 2.0 / p_texture_size;
+
+	const Vector3 camera(p_axes[0].dot(p_cam_origin), p_axes[1].dot(p_cam_origin), p_axes[2].dot(p_cam_origin));
+	InstanceLightData::CascadeVolume &volume = p_light->cascade_volume[p_cascade];
+
+	bool moved = !volume.valid || volume.half_size != half_size;
+	for (int axis = 0; axis < 3 && !moved; axis++) {
+		moved = Math::abs(camera[axis] - volume.center[axis]) > margin;
+	}
+	if (moved) {
+		volume.center = Vector3(Math::snapped(camera.x, texel), Math::snapped(camera.y, texel), Math::snapped(camera.z, texel));
+		volume.half_size = half_size;
+		volume.valid = true;
+	}
+	r_center = volume.center;
+	r_half_size = volume.half_size;
+	return moved;
 }
 
 bool RendererSceneCull::_light_instance_update_shadow(Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect, RID p_shadow_atlas, Scenario *p_scenario, float p_screen_mesh_lod_threshold, uint32_t p_visible_layers) {
@@ -2866,7 +2993,7 @@ bool RendererSceneCull::_shadow_caster_is_static(Instance *p_instance, InstanceG
 	return true;
 }
 
-void RendererSceneCull::_shadow_collect_casters(Instance *p_light_instance, InstanceLightData *p_light, RendererSceneRender::RenderShadowData &r_shadow_data, int p_pass, uint32_t p_visible_layers, RID p_shadow_atlas, const Vector3 &p_camera_origin, bool &r_animated_material_found) {
+void RendererSceneCull::_shadow_collect_casters(Instance *p_light_instance, InstanceLightData *p_light, RendererSceneRender::RenderShadowData &r_shadow_data, int p_pass, uint32_t p_visible_layers, RID p_shadow_atlas, const Vector3 &p_camera_origin, bool &r_animated_material_found, uint32_t p_extent_override, uint64_t p_extra_key) {
 	const uint32_t caster_mask = RSG::light_storage->light_get_shadow_caster_mask(p_light_instance->base);
 	const bool use_cache = p_light->static_cache_active;
 	const uint64_t frame = RSG::rasterizer->get_frame_number();
@@ -2908,12 +3035,12 @@ void RendererSceneCull::_shadow_collect_casters(Instance *p_light_instance, Inst
 
 	const uint32_t dynamic_count = r_shadow_data.instances.size();
 	RendererLightStorage *light_storage = RSG::light_storage;
-	const uint32_t extent = light_storage->shadow_static_cache_extent(p_shadow_atlas, p_light->instance);
+	const uint32_t extent = p_extent_override > 0 ? p_extent_override : light_storage->shadow_static_cache_extent(p_shadow_atlas, p_light->instance);
 	RendererSceneRender::RenderShadowData::CacheMode mode = RendererSceneRender::RenderShadowData::CACHE_NONE;
 
 	if (extent > 0 && static_count >= shadow_static_cache_min_casters && static_count >= dynamic_count) {
 		// What the copy has to hold: the casters (and their state), the light's own state, which pass of the light, the size.
-		key ^= (uint64_t(static_count) << 40) ^ (uint64_t(p_pass) << 56) ^ (uint64_t(extent) << 20) ^ (p_light_instance->shadow_revision * 0x9E3779B97F4A7C15ULL);
+		key ^= (uint64_t(static_count) << 40) ^ (uint64_t(p_pass) << 56) ^ (uint64_t(extent) << 20) ^ (p_light_instance->shadow_revision * 0x9E3779B97F4A7C15ULL) ^ (p_extra_key * 0xC2B2AE3D27D4EB4FULL);
 		key |= 1; // Never 0.
 
 		// Whether the casters' levels of detail still match is decided where they are chosen, when the pass is drawn.
@@ -3548,7 +3675,9 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 							if (!IN_FRUSTUM(cull_data.cull->shadows[j].cascades[k].frustum)) {
 								continue;
 							}
-							if (!light_culler->cull_directional_light(cull_data.scenario->instance_aabbs[i], j, k)) {
+							// A cached cascade covers a fixed volume whatever the camera sees, so what is kept for it does not depend on the camera.
+							const bool fixed_volume = cull_data.cull->shadows[j].cascades[k].fixed_volume;
+							if (!fixed_volume && !light_culler->cull_directional_light(cull_data.scenario->instance_aabbs[i], j, k)) {
 								continue;
 							}
 							if (cull_data.small_object_shadows && !(idata.flags & InstanceData::FLAG_IGNORE_SMALL_OBJECT_CULLING) && (base_type == RSE::INSTANCE_MESH || base_type == RSE::INSTANCE_MULTIMESH) &&
@@ -3556,7 +3685,11 @@ void RendererSceneCull::_scene_cull(CullData &cull_data, InstanceCullResult &cul
 								// Smaller than the pixel limit in shadow map texels: its shadow would not show.
 								continue;
 							}
-							cull_result.directional_shadows[j].cascade_geometry_instances[k].push_back(idata.instance_geometry);
+							if (fixed_volume) {
+								cull_result.directional_shadows[j].cascade_instances[k].push_back(idata.instance);
+							} else {
+								cull_result.directional_shadows[j].cascade_geometry_instances[k].push_back(idata.instance_geometry);
+							}
 							mesh_visible = true;
 						}
 					}
@@ -3774,7 +3907,7 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		real_t ground_level = scenario->indexers[Scenario::INDEXER_GEOMETRY].get_bounds().position.y;
 
 		for (int i = 0; i < lights_with_shadow.size(); i++) {
-			_light_instance_setup_directional_shadow(i, lights_with_shadow[i], p_camera_data->main_transform, p_camera_data->main_projection, p_camera_data->is_orthogonal, p_camera_data->vaspect, ground_level, fog_length);
+			_light_instance_setup_directional_shadow(i, lights_with_shadow[i], p_camera_data->main_transform, p_camera_data->main_projection, p_camera_data->is_orthogonal, p_camera_data->vaspect, ground_level, fog_length, p_reflection_probe.is_null());
 		}
 	}
 
@@ -3873,6 +4006,13 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 
 	if (p_using_shadows) { //setup shadow maps
 
+		// The kept copies (positional lights and the sun's cached cascades) are told static or moving by the same rules.
+		if (p_reflection_probe.is_null() && RSG::light_storage->shadow_static_cache_available()) {
+			shadow_static_cache_min_frames = MAX(1, GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_frames"));
+			shadow_static_cache_min_casters = MAX(1, GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters"));
+			RSG::light_storage->shadow_static_cache_sweep(RSG::rasterizer->get_frame_number());
+		}
+
 		// Directional Shadows
 
 		for (uint32_t i = 0; i < cull.shadow_count; i++) {
@@ -3885,7 +4025,15 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 				}
 				render_shadow_data[max_shadows_used].light = cull.shadows[i].light_instance;
 				render_shadow_data[max_shadows_used].pass = j;
-				render_shadow_data[max_shadows_used].instances.merge_unordered(scene_cull_result.directional_shadows[i].cascade_geometry_instances[j]);
+				if (c.fixed_volume) {
+					// Sorted into the casters that did not change for a while (their depth is kept) and the others.
+					instance_shadow_cull_result.clear();
+					instance_shadow_cull_result.merge_unordered(scene_cull_result.directional_shadows[i].cascade_instances[j]);
+					bool animated_material_found = false;
+					_shadow_collect_casters(cull.shadows[i].light, static_cast<InstanceLightData *>(cull.shadows[i].light->base_data), render_shadow_data[max_shadows_used], j, p_visible_layers, p_shadow_atlas, camera_position, animated_material_found, c.cache_extent, c.cache_key);
+				} else {
+					render_shadow_data[max_shadows_used].instances.merge_unordered(scene_cull_result.directional_shadows[i].cascade_geometry_instances[j]);
+				}
 				max_shadows_used++;
 			}
 		}
@@ -3893,11 +4041,6 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		// Positional Shadows
 
 		shadow_static_cache_allowed = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/positional_shadow/static_cache/enabled") && p_reflection_probe.is_null() && RSG::light_storage->shadow_static_cache_available();
-		if (shadow_static_cache_allowed) {
-			shadow_static_cache_min_frames = MAX(1, GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_frames"));
-			shadow_static_cache_min_casters = MAX(1, GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters"));
-			RSG::light_storage->shadow_static_cache_sweep(RSG::rasterizer->get_frame_number());
-		}
 
 		for (uint32_t i = 0; i < (uint32_t)scene_cull_result.lights.size(); i++) {
 			Instance *ins = scene_cull_result.lights[i];

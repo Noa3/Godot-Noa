@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bmfh5eu1nmcf4"
+path="res://.godot/imported/strand_solver.glsl-fa77faf5df5ae986a87cee229eec298c.res"
+
+[deps]
+
+source_file="res://gpu/strand_solver.glsl"
+dest_files=["res://.godot/imported/strand_solver.glsl-fa77faf5df5ae986a87cee229eec298c.res"]
+
+[params]
+

@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="StrandSolver" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Simulates many ropes, cables or hair strands that do not stretch like rubber.
+	</brief_description>
+	<description>
+		A strand is a chain of particles. [StrandSolver] keeps every segment at its rest length (and, with [member bending], resists folding) by solving all constraints of a strand at once with a banded direct solver, inside position based substeps. Tension from a heavy end reaches the pinned end in one step, so a long rope does not stretch under its own weight, which the usual iterative solvers need many sweeps for. The strands do not collide with each other; they collide with a ground plane and spheres, with Coulomb friction.
+		[codeblock]
+		var solver := StrandSolver.new()
+		var points := PackedVector3Array()
+		var inv_mass := PackedFloat32Array()
+		for i in 32:
+		    points.append(Vector3(0, 10 - i * 0.1, 0))
+		    inv_mass.append(0.0 if i == 0 else 1.0)  # inverse mass 0 pins the particle
+		solver.add_strand(points, inv_mass)
+		solver.step(1.0 / 60.0)
+		var new_points := solver.get_positions()
+		[/codeblock]
+		Strands run on the worker threads when [member threaded] is set and there is enough work. Positions are stored relative to the first particle of each strand, so strands far from the world origin keep their precision.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_grid">
+			<return type="int" />
+			<param index="0" name="positions" type="PackedVector3Array" />
+			<param index="1" name="inverse_masses" type="PackedFloat32Array" />
+			<param index="2" name="width" type="int" />
+			<param index="3" name="height" type="int" />
+			<description>
+				Adds a cloth or net of [code]width * height[/code] particles (row after row). Every column and every row is a strand (the warp and weft yarns); each is solved as a whole, the two directions alternate. Returns the index of the first strand.
+			</description>
+		</method>
+		<method name="add_strand">
+			<return type="int" />
+			<param index="0" name="positions" type="PackedVector3Array" />
+			<param index="1" name="inverse_masses" type="PackedFloat32Array" />
+			<description>
+				Adds a strand and returns its index. The rest lengths are taken from [param positions]. An inverse mass of 0 pins the particle; move it with [method set_position] before each [method step].
+			</description>
+		</method>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Removes all strands.
+			</description>
+		</method>
+		<method name="get_inverse_mass" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="particle" type="int" />
+			<description>
+			</description>
+		</method>
+		<method name="get_last_step_time_usec" qualifiers="const">
+			<return type="float" />
+			<description>
+				The time of the last [method step] in microseconds.
+			</description>
+		</method>
+		<method name="get_particle_count" qualifiers="const">
+			<return type="int" />
+			<description>
+			</description>
+		</method>
+		<method name="get_position" qualifiers="const">
+			<return type="Vector3" />
+			<param index="0" name="particle" type="int" />
+			<description>
+			</description>
+		</method>
+		<method name="get_positions" qualifiers="const">
+			<return type="PackedVector3Array" />
+			<description>
+				The positions of all particles, strand after strand.
+			</description>
+		</method>
+		<method name="get_strain" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				The largest ([code]max[/code]) and the mean ([code]mean[/code]) stretch of the segments, as [code]abs(length / rest length - 1)[/code].
+			</description>
+		</method>
+		<method name="get_strand_count" qualifiers="const">
+			<return type="int" />
+			<description>
+			</description>
+		</method>
+		<method name="get_strand_size" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="strand" type="int" />
+			<description>
+			</description>
+		</method>
+		<method name="get_strand_particles" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="strand" type="int" />
+			<description>
+				The indices of the strand's particles in [method get_positions], in order. A strand made with [method add_strand] gets consecutive indices in the order the strands were added.
+			</description>
+		</method>
+		<method name="get_velocities" qualifiers="const">
+			<return type="PackedVector3Array" />
+			<description>
+			</description>
+		</method>
+		<method name="set_inverse_mass">
+			<return type="void" />
+			<param index="0" name="particle" type="int" />
+			<param index="1" name="inverse_mass" type="float" />
+			<description>
+			</description>
+		</method>
+		<method name="set_capsules">
+			<return type="void" />
+			<param index="0" name="a" type="PackedVector3Array" />
+			<param index="1" name="b" type="PackedVector3Array" />
+			<param index="2" name="radii" type="PackedFloat32Array" />
+			<description>
+				Sets the capsule obstacles by the two ends of their axis and their radius, in world space. Call it every frame for capsules that move with a skeleton.
+			</description>
+		</method>
+		<method name="set_positions_at">
+			<return type="void" />
+			<param index="0" name="particles" type="PackedInt32Array" />
+			<param index="1" name="positions" type="PackedVector3Array" />
+			<description>
+				Moves several particles at once, for example the pinned roots of many strands.
+			</description>
+		</method>
+		<method name="set_wind">
+			<return type="void" />
+			<param index="0" name="wind" type="Vector3" />
+			<param index="1" name="drag" type="float" />
+			<description>
+				Sets the air velocity and how fast a particle's velocity follows it (per second).
+			</description>
+		</method>
+		<method name="set_obstacles">
+			<return type="void" />
+			<param index="0" name="has_ground" type="bool" />
+			<param index="1" name="ground_height" type="float" />
+			<param index="2" name="sphere_centers" type="PackedVector3Array" />
+			<param index="3" name="sphere_radii" type="PackedFloat32Array" />
+			<description>
+				Sets the obstacles: an optional ground plane (y up) and spheres. [member friction] and [member thickness] apply to both.
+			</description>
+		</method>
+		<method name="set_position">
+			<return type="void" />
+			<param index="0" name="particle" type="int" />
+			<param index="1" name="position" type="Vector3" />
+			<description>
+				Moves a particle. Use it for pinned particles that follow an object; the rest of the strand follows in the next [method step].
+			</description>
+		</method>
+		<method name="set_velocity">
+			<return type="void" />
+			<param index="0" name="particle" type="int" />
+			<param index="1" name="velocity" type="Vector3" />
+			<description>
+			</description>
+		</method>
+		<method name="step">
+			<return type="void" />
+			<param index="0" name="delta" type="float" />
+			<description>
+				Advances all strands by [param delta] seconds, in [member substeps] substeps.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="bend_compliance" type="float" setter="set_bend_compliance" getter="get_bend_compliance" default="0.0001">
+			Softness of the bend constraint (metres per newton). 0 is fully stiff.
+		</member>
+		<member name="bending" type="bool" setter="set_bending" getter="is_bending" default="false">
+			Adds a constraint between every particle and the one after the next, which resists folding.
+		</member>
+		<member name="damping" type="float" setter="set_damping" getter="get_damping" default="0.0">
+			Velocity damping per second.
+		</member>
+		<member name="friction" type="float" setter="set_friction" getter="get_friction" default="0.5">
+			Coulomb friction coefficient for contacts with the obstacles.
+		</member>
+		<member name="gravity" type="Vector3" setter="set_gravity" getter="get_gravity" default="Vector3(0, -9.81, 0)">
+		</member>
+		<member name="iterations" type="int" setter="set_iterations" getter="get_iterations" default="1">
+			Gauss-Seidel sweeps per substep, used by [constant SOLVER_ITERATIVE] only.
+		</member>
+		<member name="newton_passes" type="int" setter="set_newton_passes" getter="get_newton_passes" default="1">
+			How often the direct solver re-linearises the constraints per substep. More passes are stiffer for fast motion and cost one more solve each.
+		</member>
+		<member name="polish_sweeps" type="int" setter="set_polish_sweeps" getter="get_polish_sweeps" default="0">
+			Gauss-Seidel sweeps after the direct solve. They make fast swings with a heavy end much more robust and cost little.
+		</member>
+		<member name="solver" type="int" setter="set_solver" getter="get_solver" enum="StrandSolver.Solver" default="0">
+			[constant SOLVER_DIRECT] solves all constraints of a strand at once, [constant SOLVER_ITERATIVE] is the usual Gauss-Seidel solver, for comparison.
+		</member>
+		<member name="stretch_compliance" type="float" setter="set_stretch_compliance" getter="get_stretch_compliance" default="0.0">
+			Softness of the length constraint (metres per newton). 0 is inextensible.
+		</member>
+		<member name="substeps" type="int" setter="set_substeps" getter="get_substeps" default="4">
+			Substeps per [method step]. The direct solver is accurate as long as the fastest particle moves less than about half a segment per substep.
+		</member>
+		<member name="thickness" type="float" setter="set_thickness" getter="get_thickness" default="0.0">
+			Radius of a particle for collisions with the obstacles.
+		</member>
+		<member name="threaded" type="bool" setter="set_threaded" getter="is_threaded" default="true">
+			Runs the strands on the worker threads when there is enough work.
+		</member>
+	</members>
+	<constants>
+		<constant name="SOLVER_DIRECT" value="0" enum="Solver">
+		</constant>
+		<constant name="SOLVER_ITERATIVE" value="1" enum="Solver">
+		</constant>
+	</constants>
+</class>

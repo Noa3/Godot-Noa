@@ -54,7 +54,7 @@ bool _before_or_equal(int p_line_a, int p_column_a, int p_line_b, int p_column_b
 	return p_line_a < p_line_b || (p_line_a == p_line_b && p_column_a <= p_column_b);
 }
 
-struct Range {
+struct ObfRange {
 	int start_line = 0;
 	int start_column = 0;
 	int end_line = 0;
@@ -63,17 +63,17 @@ struct Range {
 	bool valid() const {
 		return start_line > 0 && _before_or_equal(start_line, start_column, end_line, end_column);
 	}
-	bool contains(const Range &p_inner) const {
+	bool contains(const ObfRange &p_inner) const {
 		return valid() && _before_or_equal(start_line, start_column, p_inner.start_line, p_inner.start_column) && _before_or_equal(p_inner.end_line, p_inner.end_column, end_line, end_column);
 	}
 };
 
-Range _range_of(const GDP::Node *p_node) {
+ObfRange _obf_range_of(const GDP::Node *p_node) {
 	return { p_node->start_line, p_node->start_column, p_node->end_line, p_node->end_column };
 }
 
-struct ForbiddenRange {
-	Range range;
+struct ObfForbiddenRange {
+	ObfRange range;
 	const char *reason = "";
 };
 
@@ -216,9 +216,9 @@ void GDScriptStringObfuscator::obfuscate(const String &p_path, const String &p_s
 	// Pass 1, over Godot's own flat node list: every string literal, and what tells us where a
 	// literal may or may not be replaced.
 	Vector<const GDP::LiteralNode *> literals;
-	Vector<Range> body_ranges; // Bodies of ordinary functions and lambdas.
-	Vector<Range> native_ranges; // Bodies of `@native` functions.
-	Vector<ForbiddenRange> forbidden_ranges;
+	Vector<ObfRange> body_ranges; // Bodies of ordinary functions and lambdas.
+	Vector<ObfRange> native_ranges; // Bodies of `@native` functions.
+	Vector<ObfForbiddenRange> forbidden_ranges;
 	HashSet<const void *> constant_context; // Literals the compiler needs to see as constants.
 	HashSet<const void *> name_lookup; // Literals passed straight to a by-name lookup call.
 	HashSet<const void *> bare_statement; // A string used as a statement (a comment).
@@ -238,27 +238,27 @@ void GDScriptStringObfuscator::obfuscate(const String &p_path, const String &p_s
 				const GDP::FunctionNode *function = static_cast<const GDP::FunctionNode *>(node);
 				if (function->body != nullptr && function->body->start_line > 0) {
 					if (function->is_native_requested) {
-						native_ranges.push_back(_range_of(function->body));
+						native_ranges.push_back(_obf_range_of(function->body));
 					} else {
-						body_ranges.push_back(_range_of(function->body));
+						body_ranges.push_back(_obf_range_of(function->body));
 					}
 				}
 			} break;
 			case GDP::Node::CONSTANT:
-				forbidden_ranges.push_back({ _range_of(node), "a constant declaration" });
+				forbidden_ranges.push_back({ _obf_range_of(node), "a constant declaration" });
 				break;
 			case GDP::Node::ANNOTATION: {
-				forbidden_ranges.push_back({ _range_of(node), "an annotation" });
+				forbidden_ranges.push_back({ _obf_range_of(node), "an annotation" });
 				const GDP::AnnotationNode *annotation = static_cast<const GDP::AnnotationNode *>(node);
 				for (const GDP::ExpressionNode *argument : annotation->arguments) {
 					constant_context.insert(argument);
 				}
 			} break;
 			case GDP::Node::PATTERN:
-				forbidden_ranges.push_back({ _range_of(node), "a match pattern" });
+				forbidden_ranges.push_back({ _obf_range_of(node), "a match pattern" });
 				break;
 			case GDP::Node::PRELOAD: {
-				forbidden_ranges.push_back({ _range_of(node), "a preload() path" });
+				forbidden_ranges.push_back({ _obf_range_of(node), "a preload() path" });
 				constant_context.insert(static_cast<const GDP::PreloadNode *>(node)->path);
 			} break;
 			case GDP::Node::DICTIONARY: {
@@ -312,24 +312,24 @@ void GDScriptStringObfuscator::obfuscate(const String &p_path, const String &p_s
 
 	for (int i = 0; i < literals.size(); i++) {
 		const GDP::LiteralNode *literal = literals[i];
-		const Range literal_range = _range_of(literal);
+		const ObfRange literal_range = _obf_range_of(literal);
 
 		bool in_body = false;
-		for (const Range &body : body_ranges) {
+		for (const ObfRange &body : body_ranges) {
 			if (body.contains(literal_range)) {
 				in_body = true;
 				break;
 			}
 		}
 		bool in_native = false;
-		for (const Range &native : native_ranges) {
+		for (const ObfRange &native : native_ranges) {
 			if (native.contains(literal_range)) {
 				in_native = true;
 				break;
 			}
 		}
 		const char *forbidden_reason = nullptr;
-		for (const ForbiddenRange &forbidden : forbidden_ranges) {
+		for (const ObfForbiddenRange &forbidden : forbidden_ranges) {
 			if (forbidden.range.contains(literal_range)) {
 				forbidden_reason = forbidden.reason;
 				break;

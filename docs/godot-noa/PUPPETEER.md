@@ -445,10 +445,11 @@ It is plain signal processing, no model: the frame (about 64 ms) is reduced to 8
 from noise and from a single tone by the periodicity of the waveform (60-450 Hz), a linear prediction envelope (order 10) gives the
 first two formants, and the vowel is the nearest prototype on the Bark scale (a few prototypes per vowel; the European profile adds the
 open "e"). A frame that is not a voiced sound (silence, noise, a pure tone, a hiss) gives no vowel; where a frame gives none, the
-last vowel is kept for 0.06 s. It needs 3-5 times less time than the former detector.
+last vowel is kept for 0.06 s (the former detector kept it 0.12 s: set the `hold` option, `PuppeteerSpeaker.vowel_hold` or
+`puppet_cli vowels --hold 0.12` to get that steadier mouth back). It needs 3-4 times less time than the former detector.
 
 - `PuppeteerVowelDetector.new().analyze(samples, rate)` -> `{level, vowel ("a","i","u","e","o" or ""), confidence}`, for live use.
-- `PuppeteerVowelDetector.analyze_pcm(pcm, rate, {fps, gain, progress})` -> a vowel file (version 1) for a whole sound;
+- `PuppeteerVowelDetector.analyze_pcm(pcm, rate, {fps, gain, profile, hold, progress})` -> a vowel file (version 1) for a whole sound;
   `PuppeteerLipTrack.from_pcm_vowels(...)` makes the track from it.
 - `PuppeteerSpeaker.detect_vowels` (off by default): without a vowel file, the analysis runs on a worker thread while the sound
   plays; the mouth follows the loudness until it is ready, then takes the vowel shapes.

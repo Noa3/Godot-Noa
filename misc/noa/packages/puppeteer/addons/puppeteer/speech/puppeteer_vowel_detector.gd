@@ -32,6 +32,9 @@ const VOWELS := "aiueo"
 const DEFAULT_FPS := 50.0
 ## A vowel is kept this many seconds after the last frame that found it, so a short dropout does not close the mouth.
 const HOLD := 0.06
+## The hold of the detector before 0.28.6. Pass it as the [code]hold[/code] option (or set [member PuppeteerSpeaker.vowel_hold]) to get
+## the older, steadier mouth back.
+const LEGACY_HOLD := 0.12
 
 ## Prototype formants F1, F2 in Hz of the five vowels: a few variants of each (voices differ), round numbers from the usual textbook
 ## averages and from vowels of Japanese. The nearest variant counts for its vowel.
@@ -131,7 +134,8 @@ func analyze(samples: PackedFloat32Array, sample_rate: float) -> Dictionary:
 
 ## A whole sound as a vowel file (version 1, see [PuppeteerLipTrack]): [code]{version, rate, vowels, w, vol}[/code].
 ## [param options]: [code]fps[/code] (frames per second, default 50), [code]gain[/code], [code]profile[/code]
-## ([constant JAPANESE] or [constant EUROPEAN]), [code]progress[/code] (a Callable that gets 0..1; return true from it to stop,
+## ([constant JAPANESE] or [constant EUROPEAN]), [code]hold[/code] (seconds a vowel is kept over a gap, 0..1, default [constant HOLD]),
+## [code]progress[/code] (a Callable that gets 0..1; return true from it to stop,
 ## the result is then empty). [code]w[/code] has one entry per frame: the weights of a, i, u, e, o (0 everywhere where no vowel
 ## is sounding).
 static func analyze_pcm(pcm: PackedFloat32Array, mix_rate: float, options := {}) -> Dictionary:
@@ -139,6 +143,10 @@ static func analyze_pcm(pcm: PackedFloat32Array, mix_rate: float, options := {})
 		return {}
 	var fps := clampf(float(options.get("fps", DEFAULT_FPS)), 5.0, 200.0)
 	var detector := PuppeteerVowelDetector.new(float(options.get("gain", 1.0)), String(options.get("profile", JAPANESE)))
+	var hold := 0.06
+	var hold_option: Variant = options.get("hold", HOLD)
+	if (hold_option is float or hold_option is int) and is_finite(float(hold_option)):
+		hold = clampf(float(hold_option), 0.0, 1.0)
 	var progress: Variant = options.get("progress")
 	var frames := int(ceil(float(pcm.size()) / mix_rate * fps - 1.0e-9))
 	var need := window_size(mix_rate)
@@ -164,7 +172,7 @@ static func analyze_pcm(pcm: PackedFloat32Array, mix_rate: float, options := {})
 		var k := VOWELS.find(String(result["vowel"])) if result["vowel"] != "" else -1
 		if k >= 0:
 			held = k
-			held_until = centre + HOLD
+			held_until = centre + hold
 			held_weight = clampf(0.4 + 0.6 * float(result["confidence"]), 0.0, 1.0)
 			row[k] = held_weight
 		elif held >= 0 and centre <= held_until:

@@ -221,9 +221,28 @@ func test_hard_input() -> void:
 		if float(row[0]) == 0.0:
 			gaps += 1
 	check(gaps <= 3, "a short pause inside a vowel is bridged (%d frames without)" % gaps)
+	var long_pause := PackedFloat32Array()
+	long_pause.append_array(voice("a", 150.0, rate, 0.3))
+	var gap := PackedFloat32Array()
+	gap.resize(int(0.12 * rate))
+	long_pause.append_array(gap)
+	long_pause.append_array(voice("a", 150.0, rate, 0.3, 2))
+	var short_hold := _empty_rows(PuppeteerVowelDetector.analyze_pcm(long_pause, rate, {"hold": 0.0}))
+	var default_hold := _empty_rows(PuppeteerVowelDetector.analyze_pcm(long_pause, rate))
+	var old_hold := _empty_rows(PuppeteerVowelDetector.analyze_pcm(long_pause, rate, {"hold": PuppeteerVowelDetector.LEGACY_HOLD}))
+	check(short_hold > default_hold and default_hold > old_hold, "the hold option sets how long a vowel is kept (%d, %d, %d frames without)" % [short_hold, default_hold, old_hold])
+	check(PuppeteerVowelDetector.analyze_pcm(long_pause, rate, {"hold": NAN}).hash() == PuppeteerVowelDetector.analyze_pcm(long_pause, rate).hash() and PuppeteerVowelDetector.analyze_pcm(long_pause, rate, {"hold": "x"}).hash() == PuppeteerVowelDetector.analyze_pcm(long_pause, rate).hash(), "a hold that is not a number is ignored")
 	check(PuppeteerVowelDetector.analyze_pcm(PackedFloat32Array(), rate).is_empty() and PuppeteerVowelDetector.analyze_pcm(out, 4000.0).is_empty(), "no sound or a rate under 8 kHz gives an empty result")
 	var odd_fps := PuppeteerVowelDetector.analyze_pcm(out, rate, {"fps": 1.0e9})
 	check((odd_fps["w"] as Array).size() <= int(ceil(float(out.size()) / rate * 200.0)) , "an absurd fps is limited")
+
+
+func _empty_rows(timeline: Dictionary) -> int:
+	var n := 0
+	for row: Array in timeline["w"]:
+		if float(row[0]) + float(row[1]) + float(row[2]) + float(row[3]) + float(row[4]) == 0.0:
+			n += 1
+	return n
 
 
 func sequence(rate: float) -> PackedFloat32Array:

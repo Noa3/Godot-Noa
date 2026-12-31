@@ -81,6 +81,46 @@ namespace UnityEngine
                         }
             }
             catch (System.Exception e) { UnityTrace.Log($"[animlive] failed: {e.Message}"); }
+            try { TraceLayers(); } catch (System.Exception e) { UnityTrace.Log($"[animlive] layers failed: {e.Message}"); }
+        }
+
+        // animlive, every layer: the state of the layer, what the state is (clip, blend space with its blend position, the closest point and the
+        // clips of all points), the play position, and the transitions out of the state with their conditions.
+        void TraceLayers()
+        {
+            for (int i = 0; i < layerCount; i++)
+            {
+                var machine = MachineOf(i);
+                var pb = PlaybackOf(i);
+                if (machine == null || pb == null) continue;
+                string cur = pb.GetCurrentNode();
+                if (string.IsNullOrEmpty(cur) || !machine.HasNode(cur)) { UnityTrace.Log($"[animlive layer {i}] state='{cur}' (not a node of the layer)"); continue; }
+                var node = machine.GetNode(cur);
+                string prefix = layerCount > 1 ? $"parameters/Layer{i}/" : "parameters/";
+                var sb = new System.Text.StringBuilder();
+                sb.Append($"[animlive layer {i}] state='{cur}' kind={node.GetType().Name} position={pb.GetCurrentPlayPosition():0.###}/{pb.GetCurrentLength():0.###}");
+                if (node is Godot.AnimationNodeAnimation an) sb.Append($" clip='{an.Animation}'");
+                else if (node is Godot.AnimationNodeBlendSpace2D bs2)
+                {
+                    var pos = Tree.Get(prefix + cur + "/blend_position").AsVector2();
+                    sb.Append($" blend_position={pos} points:");
+                    for (int k = 0; k < bs2.GetBlendPointCount(); k++)
+                        sb.Append($" [{k} at {bs2.GetBlendPointPosition(k)} {(bs2.GetBlendPointNode(k) as Godot.AnimationNodeAnimation)?.Animation}]");
+                }
+                else if (node is Godot.AnimationNodeBlendSpace1D bs1)
+                {
+                    sb.Append($" blend_position={Tree.Get(prefix + cur + "/blend_position")} points:");
+                    for (int k = 0; k < bs1.GetBlendPointCount(); k++)
+                        sb.Append($" [{k} at {bs1.GetBlendPointPosition(k)} {(bs1.GetBlendPointNode(k) as Godot.AnimationNodeAnimation)?.Animation}]");
+                }
+                UnityTrace.Log(sb.ToString());
+                for (int k = 0; k < machine.GetTransitionCount(); k++)
+                    if (machine.GetTransitionFrom(k) == cur)
+                    {
+                        var tr = machine.GetTransition(k);
+                        UnityTrace.Log($"[animlive layer {i}]   transition to '{machine.GetTransitionTo(k)}' condition='{tr.AdvanceExpression}' mode={tr.AdvanceMode} switch={tr.SwitchMode}");
+                    }
+            }
         }
 
         readonly HashSet<string> scriptKeys = new HashSet<string>();

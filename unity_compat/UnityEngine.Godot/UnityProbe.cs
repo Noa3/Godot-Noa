@@ -107,6 +107,18 @@ namespace UnityEngine
         {
             var start = root.GetNodeOrNull(path);
             if (start == null) { sb.AppendLine($"meshes: no node at {path}"); return; }
+            {
+                // What lights and exposes the meshes: the environment of the viewport (tone mapping, exposure, ambient) and every light with its energy and cull mask.
+                var vp0 = start.GetViewport();
+                var env = vp0?.GetCamera3D()?.Environment ?? vp0?.World3D?.Environment;
+                sb.AppendLine(env == null ? "  lighting: no environment" : $"  lighting: tonemap={env.TonemapMode} exposure={env.TonemapExposure} white={env.TonemapWhite} ambient_source={env.AmbientLightSource} ambient={env.AmbientLightColor} ambient_energy={env.AmbientLightEnergy} background={env.BackgroundMode}");
+                var cam0 = vp0?.GetCamera3D();
+                if (cam0 != null) sb.AppendLine($"  camera: cull_mask={cam0.CullMask} attributes={(cam0.Attributes != null ? cam0.Attributes.GetClass() : "none")} environment={(cam0.Environment != null ? "own" : "world")}");
+                int lights = 0;
+                foreach (var l in All(start.GetTree().Root))
+                    if (l is Godot.Light3D lt && lt.IsVisibleInTree() && lights++ < 12)
+                        sb.AppendLine($"  light {lt.GetPath()} {lt.GetClass()} energy={lt.LightEnergy} color={lt.LightColor} cull_mask={lt.LightCullMask} indirect={lt.LightIndirectEnergy} shadow={lt.ShadowEnabled}");
+            }
             foreach (var n in All(start))
             {
                 if (!(n is Godot.MeshInstance3D mi) || mi.Mesh == null) continue;
@@ -114,8 +126,19 @@ namespace UnityEngine
                 for (int i = 0; i < mi.Mesh.GetSurfaceCount(); i++)
                 {
                     var m = mi.GetActiveMaterial(i);
-                    if (m is Godot.ShaderMaterial sm) line.Append($" mat{i}=Shader({sm.Shader?.ResourcePath ?? sm.Shader?.GetClass()})");
-                    else if (m is Godot.BaseMaterial3D bm) line.Append($" mat{i}=Standard(unshaded={bm.ShadingMode == Godot.BaseMaterial3D.ShadingModeEnum.Unshaded} color={bm.AlbedoColor} texture={(bm.AlbedoTexture != null ? "yes" : "no")} transparency={bm.Transparency} cull={bm.CullMode})");
+                    if (m is Godot.ShaderMaterial sm) {
+                        line.Append($" mat{i}=Shader({sm.Shader?.ResourcePath ?? sm.Shader?.GetClass()}) params:");
+                        if (sm.Shader != null)
+                            foreach (var u in sm.Shader.GetShaderUniformList())
+                            {
+                                var ud = u.AsGodotDictionary(); string un = (string)ud["name"]; var val = sm.GetShaderParameter(un);
+                                string text = val.Obj is Godot.Texture2D tex ? $"texture({tex.GetSize()} '{tex.ResourcePath}')" : val.VariantType == Godot.Variant.Type.Nil ? "unset" : val.ToString();
+                                line.Append($" {un}={text}");
+                            }
+                    }
+                    else if (m is Godot.BaseMaterial3D bm) line.Append($" mat{i}=Standard(unshaded={bm.ShadingMode == Godot.BaseMaterial3D.ShadingModeEnum.Unshaded} color={bm.AlbedoColor} texture={(bm.AlbedoTexture != null ? "yes" : "no")} transparency={bm.Transparency} cull={bm.CullMode} " +
+                        $"texture_path='{bm.AlbedoTexture?.ResourcePath}' texture_size={(bm.AlbedoTexture != null ? bm.AlbedoTexture.GetSize().ToString() : "-")} emission={bm.EmissionEnabled}" + (bm.EmissionEnabled ? $" emission_color={bm.Emission} energy={bm.EmissionEnergyMultiplier} emission_texture={(bm.EmissionTexture != null ? "yes" : "no")}" : "") +
+                        $" metallic={bm.Metallic} roughness={bm.Roughness} specular={bm.MetallicSpecular} normal_map={(bm.NormalEnabled ? "yes" : "no")} vertex_color_as_albedo={bm.VertexColorUseAsAlbedo} fog_disabled={bm.DisableFog} no_depth_test={bm.NoDepthTest})");
                     else line.Append($" mat{i}={(m == null ? "none" : m.GetClass())}");
                 }
                 var cam = mi.GetViewport()?.GetCamera3D();

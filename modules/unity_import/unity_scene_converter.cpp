@@ -3333,6 +3333,7 @@ Node *UnitySceneConverter::convert_file(const String &p_path, Vector<String> &r_
 	HashSet<String> warnings;
 	UnitySceneConverter conv;
 	Node *result = conv.convert(p_path, &warnings, 0);
+	UnityAnimationConverter::add_reset_animations(result);
 	// Detach the tree from the converter's bookkeeping (nodes are owned by the tree).
 	for (const String &w : warnings) {
 		r_warnings.push_back(w);

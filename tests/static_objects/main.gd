@@ -2,8 +2,11 @@ extends Node3D
 ## Measures what plain, scriptless MeshInstance3D nodes cost.
 ## Arguments after `--`: --mode=cull|memory|shadow --n=2000 --kinds=8 --merge=0|1 --multimesh=0|1
 ## --lights=0 --movers=0 --sun=0|1 --frames=120 --range=40
+## Sun cascade cache: --cascades=0|1 (cached_cascades/enabled) --camwalk=0.05 (camera moves this far along x per frame)
+## --sunsize=2048 (directional shadow atlas size is set in project.godot) --sunyaw=0 (turns the sun by this many degrees per frame)
 
 var args := {}
+var sun_node: DirectionalLight3D
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -11,6 +14,10 @@ func _ready() -> void:
 			var kv := a.substr(2).split("=", true, 1)
 			args[kv[0]] = kv[1]
 	var mode: String = args.get("mode", "cull")
+	ProjectSettings.set_setting("rendering/lights_and_shadows/directional_shadow/cached_cascades/enabled", _i("cascades", 0) == 1)
+	if _i("nocache", 0) == 1:
+		# Same placement of the cascades, but everything drawn every frame (to compare the pictures).
+		ProjectSettings.set_setting("rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters", 100000)
 	Engine.max_fps = 0
 	if mode == "classes":
 		_class_sizes()
@@ -198,10 +205,10 @@ func _frame_test() -> void:
 			add_child(mi)
 
 	if _i("sun", 0) == 1:
-		var sun := DirectionalLight3D.new()
-		sun.shadow_enabled = true
-		sun.rotation_degrees = Vector3(-60, 30, 0)
-		add_child(sun)
+		sun_node = DirectionalLight3D.new()
+		sun_node.shadow_enabled = true
+		sun_node.rotation_degrees = Vector3(-60, 30, 0)
+		add_child(sun_node)
 	var ltype: String = args.get("lighttype", "cube")
 	for l in lights:
 		var pos := Vector3((l % 8) * 18.0 + 8.0, 8.0, (l / 8) * 18.0 + 10.0)
@@ -292,6 +299,10 @@ func _frame_test() -> void:
 					for x in 16:
 						tex_img.set_pixel(x, y, Color(1, 1, 1, 1.0 if (x / 4 + y / 4) % 2 == 0 else 0.0))
 				tex_res.update(tex_img)
+		if args.has("camwalk"):
+			cam.position.x += float(args["camwalk"])
+		if args.has("sunyaw") and sun_node != null:
+			sun_node.rotation_degrees.y += float(args["sunyaw"])
 		if _i("camorbit", 0) == 1:
 			# Slow dolly so that the levels of detail of the meshes change while the lights stay still.
 			cam.position = cam_base + (cam_base - cam_target).normalized() * (sin(f * 0.04) + 1.0) * float(_i("camrange", 60))

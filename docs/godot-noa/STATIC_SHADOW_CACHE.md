@@ -128,3 +128,41 @@ GPU times on real hardware are still missing.
 - `--lightmove=1`, `--allmove=1`, `--movers=0` cover the fall-back cases.
 - `--mode=memory` (cost per plain node) and `--mode=cull --merge=1|--multimesh=1` (what merging static meshes
   would save: 5.8 ms CPU at 17,750 visible objects in Forward+, but worse shadows and culling; not built).
+
+## Cached sun cascades
+
+`rendering/lights_and_shadows/directional_shadow/cached_cascades/enabled` (off, needs a restart) gives the sun the same
+treatment. A normal cascade is fitted to the part of the camera frustum it covers, so it moves whenever the camera
+moves or turns, and everything in it is drawn every frame. A cached cascade is fitted to the **sphere around the camera**
+that reaches the far end of its range (rotation does not change it), enlarged by `cached_cascades/margin` (20 % of the
+radius), and kept where it is, snapped to its own texel grid, until the camera comes closer than the margin to its
+edge. Only then it moves, by whole texels (no swimming), and what was drawn into it is drawn again. In between,
+the casters that did not change for a while (the rules of this cache, see above) come from a copy of the cascade and
+only the moving ones are drawn on top. The picture is the same as drawing everything into the same cascade (tested
+pixel for pixel).
+
+- Cost: one copy of the directional atlas (for a 4096 atlas with 16 bit depth 32 MB), limited by
+  `cached_cascades/max_memory_mb` (256), counted apart from the positional cache. Texels are about 1.4 times larger for
+  the same map size (sphere instead of frustum slice, plus the margin), so use a larger atlas where the copy makes it
+  affordable (Ultra).
+- Used for perspective cameras, 1 or 4 splits, in Forward+ and Mobile. Reflection probes, orthogonal cameras and the
+  two-split mode draw as before (the two-split tiles are not square). A light that turns every frame, or whose casters
+  change every frame, switches the copies off for 180 frames after four builds in a row without a reuse, the same as
+  positional lights. While it is off, casters that cannot cast on what the camera sees are culled as usual.
+- Two cameras that render the same sun in the same frame (split screen, viewports) take the volume from each other: it
+  is correct, but nothing is reused.
+- The cascade is kept per light, so the volume (position, size and the light's axes) is part of what the copy is keyed
+  on, together with the casters and the light's own state.
+
+Measured (software Vulkan, 2000 boxes, 2 moving casters, camera walking along x, 4096 atlas, `tests/static_objects`
+`--mode=shadow --sun=1 --movers=2 --cam=near --camwalk=0.04 --cascades=0|1`):
+
+| | draw calls | median frame | objects in frame | texture memory |
+| --- | --- | --- | --- | --- |
+| normal cascades | 29 | 13.4 ms | 549 | 34 MB |
+| cached cascades | 12 | 10.9 ms | 258 | 66 MB |
+| cached, sun turning 0.3 degrees per frame | 29 | 12.8 ms | 501 | |
+| cached, camera 36 units per second | 11 | 11.0 ms | 237 | |
+
+`--nocache=1` (same placement, nothing kept) against the cache gives the same picture byte for byte. Mobile runs it too
+(12 draw calls). Not measured: GPU time on a real card, many viewports, a light that moves slowly.

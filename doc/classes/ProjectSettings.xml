@@ -3385,6 +3385,16 @@
 			If [code]true[/code], [DirectionalLight3D] nodes whose [member DirectionalLight3D.directional_shadow_split_mode] is [constant DirectionalLight3D.SPLIT_MODE_PROJECT_DEFAULT] compute their shadow split distances (see [constant DirectionalLight3D.SPLIT_MODE_AUTOMATIC]). If [code]false[/code], they use the distances set by hand (see [constant DirectionalLight3D.SPLIT_MODE_MANUAL]).
 			Off by default, so that existing projects look the same as before. New projects turn it on.
 		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/cached_cascades/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the cascades of a [DirectionalLight3D] shadow (perspective cameras, 1 or 4 splits, Forward+ and Mobile) are placed around the camera, not around what it looks at, and each stays where it is until the camera comes close to its edge. Turning the camera then does not move the shadow maps, and the depth of the casters that did not change for a while is kept from frame to frame, so only the moving casters are drawn again. The look is nearly the same as without; the shadow texels are about 1.4 times larger for the same map size (use a larger [member rendering/lights_and_shadows/directional_shadow/size] to make up for it, which the kept copies make affordable). Costs video memory, see [member rendering/lights_and_shadows/directional_shadow/cached_cascades/max_memory_mb]. Changing this needs a restart.
+			Off by default, so that existing projects look the same as before.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/cached_cascades/margin" type="float" setter="" getter="" default="0.2">
+			How far the camera may move from the middle of a cached cascade before the cascade moves, as a fraction of its radius. A larger value moves the cascades less often (more frames reuse the kept depth) but makes their texels larger.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/cached_cascades/max_memory_mb" type="int" setter="" getter="" default="256">
+			The most video memory the kept depth of the cascades may use. A cascade that does not fit is drawn as without the cache. The kept depth has the size of the directional shadow atlas.
+		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/narrow_split_blend" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], soft directional light shadows blend into the next shadow split only over the last 10% of a split, as the hard shadows and the Mobile and Compatibility renderers do. If [code]false[/code], the soft shadows of the Forward+ renderer blend over the whole split when [member DirectionalLight3D.directional_shadow_blend_splits] is enabled, so a split only has its sharp shadows at its very start. The narrow blend is also cheaper, because the next split is only sampled where it is blended in.
 			Off by default, so that existing projects look the same as before. New projects turn it on.

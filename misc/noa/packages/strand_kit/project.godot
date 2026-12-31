@@ -1,0 +1,12 @@
+; Test and demo project of the Strand Kit (not shipped).
+
+config_version=5
+
+[application]
+
+config/name="Strand Kit"
+config/features=PackedStringArray("4.9", "Forward Plus")
+
+[physics]
+
+common/physics_ticks_per_second=60

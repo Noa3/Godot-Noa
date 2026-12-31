@@ -3847,6 +3847,14 @@ void RenderingServer::init() {
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multi_bounce_occlusion/enabled"), false);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multiscatter_specular/enabled"), false);
 	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/area_light/shadow_penumbra_from_size"), false);
+	// Godot-Noa: with more lights than the cluster or the shadow atlas can hold, keep the most important ones. Off keeps Godot's culling-order choice.
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/light_budget/prioritize_lights"), false);
+#ifdef LIGHT_BUDGET_ENABLED
+	// Light Budget (Forward+): bounded light cost per pixel with many lights. Off by default. Can be switched at run time.
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/light_budget/enabled"), false);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/light_budget/samples", PROPERTY_HINT_RANGE, "1,7,1"), 4);
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/light_budget/screen_space_shadows"), true);
+#endif
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality", PROPERTY_HINT_ENUM, "Hard (Fastest),Soft Very Low (Faster),Soft Low (Fast),Soft Medium (Average),Soft High (Slow),Soft Ultra (Slowest)"), 2);
 	GLOBAL_DEF("rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile", 0);

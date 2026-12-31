@@ -1,0 +1,12 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="many_lights benchmark"
+run/main_scene="res://main.tscn"
+
+[rendering]
+
+lights_and_shadows/positional_shadow/atlas_size=8192
+limits/cluster_builder/max_clustered_elements=8192

@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/templates/local_vector.h"
 #include "core/templates/paged_array.h"
 #include "core/templates/rid_owner.h"
 #include "servers/rendering/renderer_rd/cluster_builder_rd.h"
@@ -173,7 +174,7 @@ private:
 		float shadow_opacity;
 
 		float area_shadow_shape; // area lights: 1 = soft shadow kernel spans the rectangle
-		float pad;
+		float screen_shadow; // 1 when the light casts shadows but has no shadow map this frame (Light Budget screen space shadow).
 		float atlas_rect[4]; // in omni, used for atlas uv, in spot, used for projector uv
 		float shadow_matrix[16];
 		float shadow_bias;
@@ -191,10 +192,21 @@ private:
 		float depth;
 		LightInstance *light_instance;
 		Light *light;
+		// Only used when more lights are visible than the cluster can hold, see _select_most_important_lights().
+		float importance = 0.0f;
 		bool operator<(const LightInstanceDepthSort &p_sort) const {
 			return depth < p_sort.depth;
 		}
 	};
+
+	// Lights that did not fit into the cluster (more visible lights than max_clustered_elements).
+	LocalVector<LightInstanceDepthSort> omni_light_overflow;
+	LocalVector<LightInstanceDepthSort> spot_light_overflow;
+	LocalVector<LightInstanceDepthSort> area_light_overflow;
+	uint32_t light_overflow_dropped = 0;
+
+	float _light_importance(const Light *p_light, float p_distance) const;
+	void _select_most_important_lights(LightInstanceDepthSort *p_array, uint32_t &r_count, LocalVector<LightInstanceDepthSort> &r_overflow);
 
 	uint32_t max_lights;
 	uint32_t omni_light_count = 0;

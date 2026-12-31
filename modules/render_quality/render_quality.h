@@ -196,6 +196,7 @@ public:
 	// nothing changes unless the project setting rendering/quality/auto_level is on or a script uses the value.
 	Level get_recommended_level() const;
 	Dictionary get_hardware_summary() const;
+	Dictionary get_memory_budget() const;
 
 	// With auto_level on: lower the level when the frames stay below the target frame rate because of the GPU.
 	void set_auto_step_down(bool p_enabled);

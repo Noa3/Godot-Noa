@@ -2,10 +2,11 @@
 /*  socketio_packet.cpp                                                   */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -31,283 +32,240 @@
 
 #include "core/io/json.h"
 
-String SocketIOPacket::encode() const {
-	String result;
+namespace {
 
-	// 1. Packet type
-	result += String::num_int64(type);
-
-	// 2. Number of attachments (for binary packets)
-	if (type == PACKET_BINARY_EVENT || type == PACKET_BINARY_ACK) {
-		result += String::num_int64(num_attachments) + "-";
-	}
-
-	// 3. Namespace (only if not main namespace)
-	if (namespace_path != "/") {
-		result += namespace_path;
-		if (!data.is_empty()) {
-			result += ",";
-		}
-	}
-
-	// 4. Acknowledgment ID (optional)
-	if (ack_id >= 0) {
-		result += String::num_int64(ack_id);
-	}
-
-	// 5. Data payload (JSON)
-	if (type == PACKET_CONNECT || type == PACKET_CONNECT_ERROR || type == PACKET_EVENT ||
-			type == PACKET_ACK || type == PACKET_BINARY_EVENT || type == PACKET_BINARY_ACK) {
-		if (!data.is_empty()) {
-			Variant payload;
-			if (data.size() == 1 && (type == PACKET_CONNECT || type == PACKET_CONNECT_ERROR)) {
-				// For CONNECT/CONNECT_ERROR, use object directly
-				payload = data[0];
-			} else {
-				// For events/acks, use array
-				payload = data;
-			}
-			result += JSON::stringify(payload);
-		}
-	}
-
-	return result;
+bool is_ascii_digit_char(char32_t p_c) {
+	return p_c >= '0' && p_c <= '9';
 }
 
-SocketIOPacket SocketIOPacket::decode(const String &p_packet_str) {
-	SocketIOPacket packet;
-
-	if (p_packet_str.is_empty()) {
-		ERR_FAIL_V_MSG(packet, "Cannot decode empty packet string");
+Variant detach_bytes(const Variant &p_value, Vector<PackedByteArray> &r_out, int p_depth) {
+	if (p_depth > 64) {
+		return Variant();
 	}
-
-	int pos = 0;
-
-	// 1. Parse packet type
-	char32_t c = p_packet_str[pos];
-	if (c < '0' || c > '9') {
-		ERR_FAIL_V_MSG(packet, "Invalid packet: missing packet type");
-	}
-	packet.type = (PacketType)(c - '0');
-	pos++;
-
-	// 2. Parse number of attachments (for binary packets)
-	if (packet.type == PACKET_BINARY_EVENT || packet.type == PACKET_BINARY_ACK) {
-		String num_str;
-		while (pos < p_packet_str.length()) {
-			char32_t ch = p_packet_str[pos];
-			if (ch < '0' || ch > '9') {
-				break;
-			}
-			num_str += p_packet_str[pos];
-			pos++;
-		}
-		if (pos < p_packet_str.length() && p_packet_str[pos] == '-') {
-			packet.num_attachments = num_str.to_int();
-			pos++; // Skip '-'
-		}
-	}
-
-	// 3. Parse namespace (if present)
-	if (pos < p_packet_str.length() && p_packet_str[pos] == '/') {
-		int comma_pos = p_packet_str.find(",", pos);
-		if (comma_pos != -1) {
-			packet.namespace_path = p_packet_str.substr(pos, comma_pos - pos);
-			pos = comma_pos + 1; // Skip ','
-		} else {
-			// Namespace without comma - rest might be just namespace or namespace + JSON
-			// Check if there's JSON after the namespace
-			int json_start = pos;
-			while (json_start < p_packet_str.length() && p_packet_str[json_start] != '{' && p_packet_str[json_start] != '[') {
-				char32_t ch = p_packet_str[json_start];
-				if (ch >= '0' && ch <= '9') {
-					break;
-				}
-				json_start++;
-			}
-			if (json_start > pos) {
-				packet.namespace_path = p_packet_str.substr(pos, json_start - pos);
-				// Remove trailing comma if present
-				if (packet.namespace_path.ends_with(",")) {
-					packet.namespace_path = packet.namespace_path.substr(0, packet.namespace_path.length() - 1);
-				}
-				pos = json_start;
-			}
-		}
-	}
-
-	// 4. Parse acknowledgment ID (if present - digits before JSON)
-	if (pos < p_packet_str.length()) {
-		char32_t ch = p_packet_str[pos];
-		if (ch >= '0' && ch <= '9') {
-			String ack_str;
-			while (pos < p_packet_str.length()) {
-				char32_t ch2 = p_packet_str[pos];
-				if (ch2 < '0' || ch2 > '9') {
-					break;
-				}
-				ack_str += p_packet_str[pos];
-				pos++;
-			}
-			packet.ack_id = ack_str.to_int();
-		}
-	}
-
-	// 5. Parse data payload (JSON)
-	if (pos < p_packet_str.length()) {
-		String json_str = p_packet_str.substr(pos);
-		Ref<JSON> json;
-		json.instantiate();
-		Error err = json->parse(json_str);
-		if (err == OK) {
-			Variant parsed = json->get_data();
-			if (parsed.get_type() == Variant::ARRAY) {
-				packet.data = parsed;
-			} else {
-				// For non-array types (DICTIONARY, etc.), wrap in array
-				packet.data.push_back(parsed);
-			}
-		} else {
-			ERR_PRINT("Failed to parse JSON payload: " + json_str);
-		}
-	}
-
-	return packet;
-}
-
-bool SocketIOPacket::has_binary() const {
-	for (int i = 0; i < data.size(); i++) {
-		if (_contains_binary(data[i])) {
-			return true;
-		}
-	}
-	return false;
-}
-
-void SocketIOPacket::extract_binary_attachments() {
-	attachments.clear();
-	num_attachments = 0;
-
-	// Extract binary and replace with placeholders
-	Array new_data;
-	for (int i = 0; i < data.size(); i++) {
-		new_data.push_back(_extract_binary_recursive(data[i], attachments));
-	}
-	data = new_data;
-
-	num_attachments = attachments.size();
-
-	// Update packet type if we found binary
-	if (num_attachments > 0) {
-		if (type == PACKET_EVENT) {
-			type = PACKET_BINARY_EVENT;
-		} else if (type == PACKET_ACK) {
-			type = PACKET_BINARY_ACK;
-		}
-	}
-}
-
-void SocketIOPacket::reconstruct_binary_data() {
-	if (num_attachments == 0 || attachments.size() == 0) {
-		return;
-	}
-
-	Array new_data;
-	for (int i = 0; i < data.size(); i++) {
-		new_data.push_back(_reconstruct_binary_recursive(data[i], attachments));
-	}
-	data = new_data;
-}
-
-bool SocketIOPacket::_contains_binary(const Variant &p_data) {
-	switch (p_data.get_type()) {
-		case Variant::PACKED_BYTE_ARRAY:
-			return true;
-		case Variant::ARRAY: {
-			Array arr = p_data;
-			for (int i = 0; i < arr.size(); i++) {
-				if (_contains_binary(arr[i])) {
-					return true;
-				}
-			}
-			return false;
-		}
-		case Variant::DICTIONARY: {
-			Dictionary dict = p_data;
-			Array keys = dict.keys();
-			for (int i = 0; i < keys.size(); i++) {
-				if (_contains_binary(dict[keys[i]])) {
-					return true;
-				}
-			}
-			return false;
-		}
-		default:
-			return false;
-	}
-}
-
-Variant SocketIOPacket::_extract_binary_recursive(const Variant &p_data, Vector<PackedByteArray> &r_attachments) {
-	switch (p_data.get_type()) {
+	switch (p_value.get_type()) {
 		case Variant::PACKED_BYTE_ARRAY: {
-			// Replace with placeholder
 			Dictionary placeholder;
 			placeholder["_placeholder"] = true;
-			placeholder["num"] = r_attachments.size();
-			r_attachments.push_back(p_data);
+			placeholder["num"] = r_out.size();
+			r_out.push_back(p_value);
 			return placeholder;
 		}
 		case Variant::ARRAY: {
-			Array arr = p_data;
-			Array new_arr;
-			for (int i = 0; i < arr.size(); i++) {
-				new_arr.push_back(_extract_binary_recursive(arr[i], r_attachments));
+			const Array source = p_value;
+			Array out;
+			for (int i = 0; i < source.size(); i++) {
+				out.push_back(detach_bytes(source[i], r_out, p_depth + 1));
 			}
-			return new_arr;
+			return out;
 		}
 		case Variant::DICTIONARY: {
-			Dictionary dict = p_data;
-			Dictionary new_dict;
-			Array keys = dict.keys();
-			for (int i = 0; i < keys.size(); i++) {
-				new_dict[keys[i]] = _extract_binary_recursive(dict[keys[i]], r_attachments);
+			const Dictionary source = p_value;
+			Dictionary out;
+			for (const Variant &key : source.keys()) {
+				out[key] = detach_bytes(source[key], r_out, p_depth + 1);
 			}
-			return new_dict;
+			return out;
 		}
 		default:
-			return p_data;
+			return p_value;
 	}
 }
 
-Variant SocketIOPacket::_reconstruct_binary_recursive(const Variant &p_data, const Vector<PackedByteArray> &p_attachments) {
-	if (p_data.get_type() == Variant::DICTIONARY) {
-		Dictionary dict = p_data;
-		// Check if this is a placeholder
-		if (dict.has("_placeholder") && dict.has("num")) {
-			bool is_placeholder = dict["_placeholder"];
-			if (is_placeholder) {
-				int index = dict["num"];
-				if (index >= 0 && index < p_attachments.size()) {
-					return p_attachments[index];
+bool holds_bytes(const Variant &p_value, int p_depth) {
+	if (p_depth > 64) {
+		return false;
+	}
+	switch (p_value.get_type()) {
+		case Variant::PACKED_BYTE_ARRAY:
+			return true;
+		case Variant::ARRAY: {
+			const Array source = p_value;
+			for (int i = 0; i < source.size(); i++) {
+				if (holds_bytes(source[i], p_depth + 1)) {
+					return true;
 				}
 			}
+			return false;
 		}
+		case Variant::DICTIONARY: {
+			const Dictionary source = p_value;
+			for (const Variant &key : source.keys()) {
+				if (holds_bytes(source[key], p_depth + 1)) {
+					return true;
+				}
+			}
+			return false;
+		}
+		default:
+			return false;
+	}
+}
 
-		// Not a placeholder, recurse into dictionary
-		Dictionary new_dict;
-		Array keys = dict.keys();
-		for (int i = 0; i < keys.size(); i++) {
-			new_dict[keys[i]] = _reconstruct_binary_recursive(dict[keys[i]], p_attachments);
+Variant attach_bytes(const Variant &p_value, const Vector<PackedByteArray> &p_attachments, int p_depth, bool &r_ok) {
+	if (p_depth > 64) {
+		r_ok = false;
+		return Variant();
+	}
+	if (p_value.get_type() == Variant::DICTIONARY) {
+		const Dictionary source = p_value;
+		if (source.has("_placeholder") && source.has("num") && (bool)source["_placeholder"] == true && source.size() == 2) {
+			const Variant number = source["num"];
+			if (number.get_type() != Variant::INT && number.get_type() != Variant::FLOAT) {
+				r_ok = false;
+				return Variant();
+			}
+			const int index = number;
+			if (index < 0 || index >= p_attachments.size()) {
+				r_ok = false;
+				return Variant();
+			}
+			return p_attachments[index];
 		}
-		return new_dict;
-	} else if (p_data.get_type() == Variant::ARRAY) {
-		Array arr = p_data;
-		Array new_arr;
-		for (int i = 0; i < arr.size(); i++) {
-			new_arr.push_back(_reconstruct_binary_recursive(arr[i], p_attachments));
+		Dictionary out;
+		for (const Variant &key : source.keys()) {
+			out[key] = attach_bytes(source[key], p_attachments, p_depth + 1, r_ok);
 		}
-		return new_arr;
+		return out;
+	}
+	if (p_value.get_type() == Variant::ARRAY) {
+		const Array source = p_value;
+		Array out;
+		for (int i = 0; i < source.size(); i++) {
+			out.push_back(attach_bytes(source[i], p_attachments, p_depth + 1, r_ok));
+		}
+		return out;
+	}
+	return p_value;
+}
+
+} // namespace
+
+String SocketIOPacket::encode() {
+	if (type == PACKET_EVENT || type == PACKET_ACK || type == PACKET_BINARY_EVENT || type == PACKET_BINARY_ACK) {
+		attachments.clear();
+		const bool binary = holds_bytes(data, 0);
+		if (binary) {
+			data = detach_bytes(data, attachments, 0);
+			type = (type == PACKET_ACK || type == PACKET_BINARY_ACK) ? PACKET_BINARY_ACK : PACKET_BINARY_EVENT;
+		} else {
+			type = (type == PACKET_BINARY_ACK) ? PACKET_ACK : (type == PACKET_BINARY_EVENT ? PACKET_EVENT : type);
+		}
+		num_attachments = attachments.size();
+	}
+	String out = String::num_int64((int)type);
+	if (is_binary_type()) {
+		out += String::num_int64(num_attachments) + "-";
+	}
+	if (namespace_path != "/") {
+		out += namespace_path + ",";
+	}
+	if (ack_id >= 0) {
+		out += String::num_int64(ack_id);
+	}
+	if (type == PACKET_CONNECT || type == PACKET_CONNECT_ERROR) {
+		// one object, left out when there is nothing to say
+		if (data.size() > 0 && data[0].get_type() == Variant::DICTIONARY && !((Dictionary)data[0]).is_empty()) {
+			out += JSON::stringify(data[0]);
+		}
+	} else if (type != PACKET_DISCONNECT) {
+		out += JSON::stringify(data);
+	}
+	return out;
+}
+
+SocketIOPacket SocketIOPacket::decode(const String &p_text, bool &r_valid) {
+	r_valid = false;
+	SocketIOPacket packet;
+	if (p_text.is_empty() || p_text.length() > MAX_TEXT_BYTES) {
+		return packet;
+	}
+	int at = 0;
+	const int length = p_text.length();
+	if (!is_ascii_digit_char(p_text[0])) {
+		return packet;
+	}
+	const int type = p_text[0] - '0';
+	if (type > PACKET_BINARY_ACK) {
+		return packet;
+	}
+	packet.type = (PacketType)type;
+	at = 1;
+
+	if (packet.is_binary_type()) {
+		int count = 0;
+		int digits = 0;
+		while (at < length && is_ascii_digit_char(p_text[at])) {
+			count = count * 10 + (p_text[at] - '0');
+			at++;
+			digits++;
+			if (digits > 4) {
+				return packet;
+			}
+		}
+		if (digits == 0 || at >= length || p_text[at] != '-' || count > MAX_ATTACHMENTS) {
+			return packet;
+		}
+		at++;
+		packet.num_attachments = count;
 	}
 
-	return p_data;
+	if (at < length && p_text[at] == '/') {
+		const int comma = p_text.find_char(',', at);
+		if (comma < 0) {
+			// a namespace and nothing after it (a connect or disconnect packet)
+			packet.namespace_path = p_text.substr(at);
+			at = length;
+		} else {
+			packet.namespace_path = p_text.substr(at, comma - at);
+			at = comma + 1;
+		}
+	}
+
+	int ack = -1;
+	int digits = 0;
+	while (at < length && is_ascii_digit_char(p_text[at])) {
+		ack = (digits == 0 ? 0 : ack) * 10 + (p_text[at] - '0');
+		at++;
+		digits++;
+		if (digits > 9) {
+			return packet;
+		}
+	}
+	packet.ack_id = digits > 0 ? ack : -1;
+
+	if (at < length) {
+		Variant json;
+		{
+			JSON parser;
+			if (parser.parse(p_text.substr(at)) != OK) {
+				return packet;
+			}
+			json = parser.get_data();
+		}
+		if (packet.type == PACKET_CONNECT || packet.type == PACKET_CONNECT_ERROR) {
+			if (json.get_type() != Variant::DICTIONARY) {
+				return packet;
+			}
+			packet.data.push_back(json);
+		} else {
+			if (json.get_type() != Variant::ARRAY) {
+				return packet;
+			}
+			packet.data = json;
+		}
+	}
+	if ((packet.type == PACKET_EVENT || packet.type == PACKET_BINARY_EVENT) && (packet.data.is_empty() || packet.data[0].get_type() != Variant::STRING)) {
+		return packet; // an event starts with its name
+	}
+	if ((packet.type == PACKET_ACK || packet.type == PACKET_BINARY_ACK) && packet.ack_id < 0) {
+		return packet;
+	}
+	r_valid = true;
+	return packet;
+}
+
+bool SocketIOPacket::resolve_attachments() {
+	bool ok = true;
+	data = attach_bytes(data, attachments, 0, ok);
+	return ok;
 }

@@ -2347,6 +2347,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 			const int group_width = GLOBAL_GET("threading/worker_pool/max_group_tasks");
 			const int group_ramp_min_us = GLOBAL_GET("threading/worker_pool/group_wake_min_work_us");
 			WorkerThreadPool::get_singleton()->init(worker_threads, low_priority_ratio, group_width, group_ramp_min_us);
+			WorkerThreadPool::get_singleton()->set_sync_group_inline_us(MAX(0, (int)GLOBAL_GET("threading/worker_pool/sync_group_inline_us")));
 		}
 #else
 		WorkerThreadPool::get_singleton()->init(0, 0);

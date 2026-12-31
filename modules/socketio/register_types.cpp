@@ -2,10 +2,11 @@
 /*  register_types.cpp                                                    */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -35,26 +36,27 @@
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
 
-static SocketIOClient *socketio_client_singleton = nullptr;
+static SocketIOClient *client_instance = nullptr;
 
 void initialize_socketio_module(ModuleInitializationLevel p_level) {
-	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
-		// Register classes
-		GDREGISTER_CLASS(SocketIONamespace);
-		GDREGISTER_CLASS(SocketIOClient);
-
-		// Create and register singleton
-		socketio_client_singleton = memnew(SocketIOClient);
-		Engine::get_singleton()->add_singleton(Engine::Singleton("SocketIOClient", SocketIOClient::get_singleton()));
+	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+		return;
 	}
+	GDREGISTER_CLASS(SocketIONamespace);
+	GDREGISTER_CLASS(SocketIOClient);
+
+	// One client for the whole game, reachable from scripts as SocketIOClient.
+	client_instance = memnew(SocketIOClient);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("SocketIOClient", client_instance));
 }
 
 void uninitialize_socketio_module(ModuleInitializationLevel p_level) {
-	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
-		if (socketio_client_singleton) {
-			Engine::get_singleton()->remove_singleton("SocketIOClient");
-			memdelete(socketio_client_singleton);
-			socketio_client_singleton = nullptr;
-		}
+	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+		return;
+	}
+	if (client_instance != nullptr) {
+		Engine::get_singleton()->remove_singleton("SocketIOClient");
+		memdelete(client_instance);
+		client_instance = nullptr;
 	}
 }

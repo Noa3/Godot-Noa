@@ -33,6 +33,7 @@
 #include "../hardware_tier.h"
 #include "../render_quality.h"
 
+#include "servers/rendering/rendering_server.h"
 #include "tests/test_macros.h"
 
 namespace TestHardwareTier {
@@ -68,7 +69,7 @@ TEST_CASE("[HardwareTier] Integrated graphics start low, only the Mobile rendere
 	CHECK(H::recommend(make(H::METHOD_MOBILE, H::DEVICE_INTEGRATED, 42985, 65536, 32)) == H::LEVEL_MEDIUM);
 	CHECK(H::recommend(make(H::METHOD_MOBILE, H::DEVICE_INTEGRATED, 512, 16384, 4)) == H::LEVEL_LOW);
 	CHECK(H::recommend(make(H::METHOD_MOBILE, H::DEVICE_INTEGRATED, 512, 8192, 16)) == H::LEVEL_LOW);
-	// Compatibility renderer (Intel graphics recognised by name): Low.
+	// Compatibility renderer (Intel graphics recognized by name): Low.
 	CHECK(H::recommend(make(H::METHOD_COMPATIBILITY, H::DEVICE_INTEGRATED, 0, 32768, 16)) == H::LEVEL_LOW);
 }
 
@@ -119,6 +120,15 @@ TEST_CASE("[HardwareTier][RenderQuality] The singleton describes this device") {
 	CHECK(summary.has("cores"));
 	CHECK(int(summary["recommended_level"]) == int(level));
 	CHECK(!String(summary["reason"]).is_empty());
+#ifdef RD_ENABLED
+	if (RenderingServer::get_singleton()->get_rendering_device()) {
+		CHECK(summary.has("device_api"));
+		CHECK(summary.has("host_visible_video_memory"));
+		CHECK(summary.has("resizable_bar"));
+		CHECK(!String(summary["resizable_bar_reason"]).is_empty());
+		CHECK(summary.has("subgroup_size"));
+	}
+#endif
 }
 
 } // namespace TestHardwareTier

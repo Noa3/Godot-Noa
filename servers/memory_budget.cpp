@@ -32,6 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/templates/sort_array.h"
+#include "servers/rendering/rendering_device.h"
 
 BinaryMutex MemoryBudget::mutex;
 Vector<MemoryBudget::Consumer *> MemoryBudget::consumers;
@@ -48,6 +49,7 @@ void MemoryBudget::register_settings() {
 	GLOBAL_DEF("godot_noa/memory/budget/unload_idle", false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "godot_noa/memory/budget/idle_seconds", PROPERTY_HINT_RANGE, "1,3600,1,or_greater,suffix:s"), 30);
 	GLOBAL_DEF("godot_noa/memory/budget/allow_quality_loss", false);
+	GLOBAL_DEF("godot_noa/memory/budget/vram_from_driver", false);
 }
 
 MemoryBudget::Settings MemoryBudget::load_settings() {
@@ -57,7 +59,12 @@ MemoryBudget::Settings MemoryBudget::load_settings() {
 	s.unload_idle = GLOBAL_GET("godot_noa/memory/budget/unload_idle");
 	s.idle_seconds = uint32_t(MAX(int64_t(GLOBAL_GET("godot_noa/memory/budget/idle_seconds")), 1));
 	s.allow_quality_loss = GLOBAL_GET("godot_noa/memory/budget/allow_quality_loss");
+	s.vram_from_driver = GLOBAL_GET("godot_noa/memory/budget/vram_from_driver");
 	return s;
+}
+
+uint64_t MemoryBudget::get_vram_budget_from_driver(uint64_t p_driver_budget_bytes) {
+	return p_driver_budget_bytes / 100 * 85;
 }
 
 void MemoryBudget::register_consumer(Consumer *p_consumer) {
@@ -181,7 +188,16 @@ void MemoryBudget::update(uint64_t p_now_msec) {
 	}
 	last_update_msec = p_now_msec;
 
-	const Settings settings = load_settings();
+	Settings settings = load_settings();
+	if (settings.vram_from_driver && settings.budget_bytes[POOL_VRAM] == 0) {
+		// An explicit vram_mb wins. The driver's number changes while other programs use the GPU, so it is read every update.
+#ifdef RD_ENABLED // The RenderingDevice does not exist in the web export.
+		const RenderingDevice *rd = RenderingDevice::get_singleton();
+		if (rd != nullptr) {
+			settings.budget_bytes[POOL_VRAM] = get_vram_budget_from_driver(rd->get_device_memory_budget());
+		}
+#endif
+	}
 	for (int p = 0; p < POOL_MAX; p++) {
 		budget_bytes[p].store(settings.budget_bytes[p], std::memory_order_relaxed);
 	}

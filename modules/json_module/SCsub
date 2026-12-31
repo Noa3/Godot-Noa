@@ -6,5 +6,5 @@ Import("env_modules")
 
 env_json_module = env_modules.Clone()
 
-# Blazium source files
+# Module source files
 env_json_module.add_source_files(env.modules_sources, "*.cpp")

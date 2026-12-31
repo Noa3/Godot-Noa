@@ -10,7 +10,7 @@
 		var distances := PackedMath.vec3_distance_to(enemy_positions, player.global_position)
 		[/codeblock]
 		[b]Same result everywhere:[/b] the calculations are plain IEEE operations (no fused multiply-add, no fast-math), and sums are added in a fixed order. The result does not depend on the processor (also not on the instruction set level, see [member cpu_level]), the number of cores or [member parallel_threshold]. Methods that call a function of the engine ([method vec3_normalize], [method vec3_transform]) give the same value as the same call in a script.
-		[b]Threads:[/b] large arrays are split over the worker threads on their own, you do not have to do anything. From which size on depends on how much work one element is: an addition is limited by memory and only pays off with hundreds of thousands of elements, a transform much earlier. Smaller arrays are done on the calling thread, where waking and joining threads would cost more than it gains. [member parallel_threshold] changes this for tests and measurements.
+		[b]Threads:[/b] large arrays are split over the worker threads on their own, you do not have to do anything. This starts at 500000 elements (MultiMesh buffers at 1000000); sums and dot products stay on one thread, because they are limited by memory and did not gain in measurements. Smaller arrays are done on the calling thread, where waking and joining threads would cost more than it gains. [member parallel_threshold] changes this for tests and measurements.
 		[b]Types:[/b] [PackedFloat32Array] holds 32-bit floats. In a build with double precision the vector methods round their float results to 32 bits.
 		The module can be left out of a build with [code]module_packed_math_enabled=no[/code].
 	</description>

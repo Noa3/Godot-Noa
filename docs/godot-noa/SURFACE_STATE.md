@@ -115,7 +115,12 @@ export that does not use the class (`can_disable_if_unused`).
 - `DecalTrail3D` (decal_kit): with a map in the scene and flat ground inside its window, footprints (boot stamp, `flatten`, tread) and track pieces (`stamp_line`) go into the map instead of decals: real depth, mud, water, no decal budget. Outside the window, on walls and slopes, with `use_surface_state = false`, in builds without the module, and for ribbon trails, nothing changes. Test: `misc/noa/packages/decal_kit/tests/state.gd` (needs the module build; the existing `tests/run.gd` still passes with the stock engine).
 - `wind_grass_trampled.gdshader` (wind_kit): like `wind_grass.gdshader`, plus blades lie down where the map's plant stand is low (each towards its own direction) and look paler. Prints and tracks set `flatten` (the trail hook does by default); plants stand up again with the map's `regrow`. Needs the include saved with `save_shader_include`. Test: `-- grass <out> <wind_kit dir>`.
 - Lane of trampled grass (follow-up): the map keeps the direction plants lie in (channel B.a, radians; it replaces the "age" channel, which nothing used). A stamp with `flatten` lays plants down over a wider area than the print (half bent at the edge, fully flat inside) towards the stamp's yaw, i.e. the walking direction. The shader scatters each blade a little around that direction and crushes lying plants shorter (`crush`), so the ground shows in the lane. Picture: `trampled_grass_v2.jpg` (eye height at an angle, and from above).
-- Not done: `DecalPuddles3D` still follows the weather scalar (the map's water would replace it, but its puddles are decals on fixed spots); foliage of the terrain module (stage 2b, below).
+- `DecalPuddles3D` (decal_kit 1.2.6): with a map in the scene, each puddle inside the map's window is as full as the standing water the map holds at its spot (water >= 0.8 mm shows, 6 mm is full), asked with `request_samples` twice a second; puddles outside the window and builds without the module keep following the weather. For ground that does not read the map itself. Test: `misc/noa/packages/decal_kit/tests/puddles_state.gd`.
+- Not done: foliage of the terrain module (stage 2b, below).
+
+## Reading the map at points
+
+`request_samples(points)` answers what the ground is like at up to 1024 world points without reading whole textures: on the GPU each point is one cell, copied next to the others into a small texture that the device hands back a frame or two later (`samples_ready(points, data)`, five floats per point: covered, displacement, moisture, water, snow); the CPU backend reads its arrays. One request at a time. It sees what was handed to the device so far (a long catch-up still queued is not in it, `flush()` hands over everything). Use it for puddles, footstep sounds or gameplay that needs to know the ground. Test: `-- unit` (`sample_tests`).
 
 ## Stage 4: snow, temperature, saving
 
@@ -145,6 +150,7 @@ Snow lives in the A.a channel (metres of depth). All of it is part of the step s
 `BBTerrain` and `BBTerrainFoliage` (module terrain) look for a `SurfaceStateMap` in the group `surface_state_map` and, while one is enabled in the tree, switch to a second shader built from the normal one (marker comments `//@state_declarations`, `//@state_apply`, `//@state_normal`, `//@state_vertex`, the same way `SurfaceWeather` does it). They follow nodes entering and leaving the tree, so adding or removing the map takes effect at once. Without a map, in the editor, with `use_surface_state = false` on the node, or in a build without the surface_state module, the original shader runs and the picture is identical (the code is behind `MODULE_SURFACE_STATE_ENABLED`; the include is only compiled when the module is there).
 
 - Terrain: prints, tracks, mud and compaction darken and roughen the ground and push the normal (`surface_state_normal`), wet ground gets darker, standing water mirrors the sky and is shinier (`SPECULAR` up to 0.9), and snow covers flat ground by its depth (3 mm to 3 cm fade, steep slopes stay bare, trodden snow is thinner and greyer). `state_snow_color` is a uniform of the terrain material.
+- Damp ground is a little glossier than before: the wet roughness factor is 0.4 (was 0.5) and the terrain's `SPECULAR` rises from 0.5 to 0.62 with wetness (standing water stays 0.9). `-- showcase` renders the scene under a physical sky so that the shine has something to mirror.
 - Foliage: the vertex shader bends each plant by the map's plant stand and lean direction at its root (`trample_lie_angle` 1.45 rad, `trample_crush` 0.75), with a small random scatter per plant. The wind sway keeps running on top.
 - Test: `-- terrain <dir>` in `modules/surface_state/tests/project` (needs modules terrain, surface_state and weather in the build). It checks that an empty map, `use_surface_state = false` on both nodes, and removing the map all give the very same picture as no map, and that prints/lane, plants alone, rain and snow change it. Pictures `terrain_*.png`.
 - Not done: a snow cover on the foliage (plants stay as they are), and terrain layers with their own roughness under wet ground use the same wetness curve as the rest.
@@ -158,6 +164,7 @@ Build a template with the module (`scons target=template_debug disable_path_over
     godot --rendering-driver vulkan --path . -- weather /tmp/o  # SurfaceWeather with and without a map (also needs module weather)
     godot --rendering-driver vulkan --path . -- snow /tmp/o     # snow builds up, prints soften, thaw (also needs module weather)
     godot --rendering-driver vulkan --path . -- terrain /tmp/o  # BBTerrain and BBTerrainFoliage with a map (also needs module terrain)
+    godot --rendering-driver vulkan --path . -- showcase /tmp/o # the same under a real sky, with hollows that collect rain (pictures showcase_*.png)
 
 On lavapipe (no GPU): `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a godot ...`.
 

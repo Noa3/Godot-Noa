@@ -2,10 +2,11 @@
 /*  blazium_goap_world_state.h                                            */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -31,28 +32,31 @@
 
 #include "core/object/ref_counted.h"
 #include "core/string/string_name.h"
+#include "core/variant/dictionary.h"
 
+// The facts an agent knows: names mapped to values. Actions read them as preconditions and write them as effects.
 class BlaziumGoapWorldState : public RefCounted {
 	GDCLASS(BlaziumGoapWorldState, RefCounted);
 
-private:
-	Dictionary state;
+	Dictionary facts;
 
 protected:
 	static void _bind_methods();
 
 public:
+	// [{"name": key, "value": value}, ...], in the order the facts were added.
 	Array get_elements() const;
-	Variant get_state(const StringName &p_state_name, const Variant &p_default = Variant()) const;
-	void set_state(const StringName &p_state_name, const Variant &p_value);
-	void erase_state(const StringName &p_state_name);
+	Variant get_state(const StringName &p_name, const Variant &p_default = Variant()) const;
+	void set_state(const StringName &p_name, const Variant &p_value);
+	void erase_state(const StringName &p_name);
 	void clear_state();
 
-	const Dictionary &get_state_dictionary() const { return state; }
+	const Dictionary &get_state_dictionary() const { return facts; }
 	void set_state_dictionary(const Dictionary &p_state);
 
+	// Does a fact with this value meet a wanted value? Numbers meet by value whether int or float (5 meets 5.0),
+	// everything else must have the same type and be equal. A fact that does not exist is null and meets only null.
 	static bool is_satisfied(const Variant &p_blackboard_value, const Variant &p_desired_value);
-
-	BlaziumGoapWorldState();
-	~BlaziumGoapWorldState();
+	// Are all wanted entries met by the facts in p_blackboard?
+	static bool all_satisfied(const Dictionary &p_blackboard, const Dictionary &p_wanted);
 };

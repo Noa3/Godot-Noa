@@ -135,33 +135,20 @@ License: Expat
 
 Files: modules/assettags/*
  modules/autowork/*
- modules/clickertools/*
- modules/dotcsv/*
- modules/dotini/*
  modules/dragonbones/*
- modules/goap/*
+ modules/goap/editor/*
  modules/httpserver/*
- modules/json_module/*
  modules/justamcp/*
  modules/navimesh_export/*
- modules/rcon/*
  modules/remote_control/*
  modules/semanticsearch/*
- modules/socketio/*
  modules/tiled_importer/*
  modules/trenchbroom/*
- modules/yaml/*
+ modules/yaml/editor/*
 Comment: Blazium Engine modules, taken from the Blazium blazium_4.8 branch
 Copyright: 2024-present, Blazium Engine contributors
  2014-present, Godot Engine contributors
  2007-2014, Juan Linietsky, Ariel Manzur
-License: Expat
-
-Files: modules/dotenv/*
- modules/jwttool/*
-Comment: Blazium Engine modules dotenv and jwttool, taken from the Blazium blazium_4.8 branch
-Copyright: 2024-present, Blazium Engine contributors
- 2024, Dragos Daian, Randolph William Aarseth II
 License: Expat
 
 Files: modules/sqlite3/*
@@ -281,11 +268,6 @@ Files: thirdparty/basis_universal/*
 Comment: Basis Universal
 Copyright: 2019-2025, Binomial LLC.
 License: Apache-2.0
-
-Files: thirdparty/bignumpp/*
-Comment: BigNum++
-Copyright: 2025, Diego Garcia
-License: Expat
 
 Files: thirdparty/brotli/*
 Comment: Brotli

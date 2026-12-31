@@ -44,6 +44,7 @@
 #include "scene/main/window.h"
 #include "scene/resources/3d/world_3d.h"
 #include "scene/resources/environment.h"
+#include "servers/memory_budget.h"
 #include "servers/rendering/frame_timing.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
@@ -591,6 +592,22 @@ RenderQuality::Level RenderQuality::get_recommended_level() const {
 	return Level(HardwareTier::recommend(_get_hardware_info()));
 }
 
+Dictionary RenderQuality::get_memory_budget() const {
+	Dictionary d;
+	uint64_t driver_budget = 0;
+#ifdef RD_ENABLED
+	// The RenderingDevice only exists in builds with the Vulkan/Metal/D3D12 renderers (not in the web export).
+	const RenderingDevice *rd = RenderingDevice::get_singleton();
+	driver_budget = rd != nullptr ? rd->get_device_memory_budget() : 0;
+#endif
+	d["vram_from_driver_setting"] = bool(GLOBAL_GET("godot_noa/memory/budget/vram_from_driver"));
+	d["driver_budget_bytes"] = driver_budget;
+	d["driver_budget_share_bytes"] = MemoryBudget::get_vram_budget_from_driver(driver_budget);
+	d["vram_budget_bytes"] = MemoryBudget::get_budget_bytes(MemoryBudget::POOL_VRAM);
+	d["vram_used_bytes"] = MemoryBudget::get_used_bytes(MemoryBudget::POOL_VRAM);
+	return d;
+}
+
 Dictionary RenderQuality::get_hardware_summary() const {
 	Dictionary d;
 	if (!RenderingServer::get_singleton()) {
@@ -609,6 +626,39 @@ Dictionary RenderQuality::get_hardware_summary() const {
 	d["cores"] = info.cores;
 	d["recommended_level"] = level;
 	d["reason"] = reason;
+#ifdef RD_ENABLED
+	// What the device and driver offer beyond the level: for a log, a settings screen or a bug report. Nothing here changes the level.
+	RenderingDevice *rd = RenderingServer::get_singleton()->get_rendering_device();
+	if (rd) {
+		d["device_api"] = rd->get_device_api_name() + " " + rd->get_device_api_version();
+		// Memory the CPU can write directly that sits in video memory: Resizable BAR (Smart Access Memory) on a desktop card,
+		// or the one shared pool of an integrated GPU. The engine then writes buffers with initial data and dynamic buffers
+		// straight into it and saves a copy. Without it (BAR window of 256 MB) uploads go through a staging buffer.
+		const bool host_visible_video_memory = rd->has_feature(RenderingDevice::SUPPORTS_GPU_MAPPABLE_BUFFER);
+		d["host_visible_video_memory"] = host_visible_video_memory;
+		// Only a discrete card with such memory is Resizable BAR; on an integrated GPU it is just the shared memory.
+		d["resizable_bar"] = host_visible_video_memory && info.device == HardwareTier::DEVICE_DISCRETE;
+		String bar_reason;
+		if (info.device == HardwareTier::DEVICE_DISCRETE) {
+			if (host_visible_video_memory) {
+				bar_reason = "The driver offers video memory the CPU can write to directly, larger than the 256 MiB window of a card without Resizable BAR.";
+			} else {
+				bar_reason = "The driver offers no video memory the CPU can write to beyond the 256 MiB window, or none at all. Resizable BAR (Smart Access Memory) is off or not supported: check 'Above 4G Decoding' and 'Resizable BAR' in the BIOS, and that the driver and the operating system support it.";
+			}
+		} else if (info.device == HardwareTier::DEVICE_INTEGRATED) {
+			bar_reason = "Integrated GPU: it uses the shared system memory, so Resizable BAR does not apply.";
+		} else {
+			bar_reason = "Not a discrete card, so Resizable BAR does not apply.";
+		}
+		d["resizable_bar_reason"] = bar_reason;
+		d["shader_float16"] = rd->has_feature(RenderingDevice::SUPPORTS_HALF_FLOAT);
+		d["attachment_vrs"] = rd->has_feature(RenderingDevice::SUPPORTS_ATTACHMENT_VRS);
+		d["ray_query"] = rd->has_feature(RenderingDevice::SUPPORTS_RAY_QUERY);
+		d["ray_tracing_pipeline"] = rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_PIPELINE);
+		d["ray_reorder"] = rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_INVOCATION_REORDER);
+		d["subgroup_size"] = int64_t(rd->limit_get(RenderingDevice::LIMIT_SUBGROUP_SIZE));
+	}
+#endif
 	return d;
 }
 
@@ -815,6 +865,7 @@ void RenderQuality::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("sync_environments"), &RenderQuality::sync_environments);
 	ClassDB::bind_method(D_METHOD("get_recommended_level"), &RenderQuality::get_recommended_level);
 	ClassDB::bind_method(D_METHOD("get_hardware_summary"), &RenderQuality::get_hardware_summary);
+	ClassDB::bind_method(D_METHOD("get_memory_budget"), &RenderQuality::get_memory_budget);
 	ClassDB::bind_method(D_METHOD("set_auto_step_down", "enabled"), &RenderQuality::set_auto_step_down);
 	ClassDB::bind_method(D_METHOD("get_auto_step_down"), &RenderQuality::get_auto_step_down);
 	ClassDB::bind_method(D_METHOD("set_target_fps", "fps"), &RenderQuality::set_target_fps);

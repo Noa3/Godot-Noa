@@ -377,7 +377,9 @@ public:
 	// Cores without the SMT / hyper-threading siblings. Falls back to get_processor_count() where it is not known.
 	virtual int get_physical_processor_count() const { return get_processor_count(); }
 	virtual String get_processor_name() const;
-	virtual int get_default_thread_pool_size() const { return get_processor_count(); }
+	// Threads of the WorkerThreadPool: one per physical core (SMT siblings add nothing for the work the pool runs, and
+	// make every wake-up and lock hand-over dearer), but never fewer than 4 where the CPU has that many logical cores.
+	virtual int get_default_thread_pool_size() const;
 
 	virtual String get_unique_id() const;
 

@@ -376,6 +376,7 @@ void register_core_settings() {
 	GLOBAL_DEF("threading/worker_pool/low_priority_thread_ratio", 0.3);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "threading/worker_pool/max_group_tasks", PROPERTY_HINT_RANGE, "0,256,1,or_greater"), 0);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "threading/worker_pool/group_wake_min_work_us", PROPERTY_HINT_RANGE, "0,10000,1,or_greater,suffix:us"), 200);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "threading/worker_pool/sync_group_inline_us", PROPERTY_HINT_RANGE, "0,10000,1,or_greater,suffix:us"), 20);
 }
 
 void register_early_core_singletons() {

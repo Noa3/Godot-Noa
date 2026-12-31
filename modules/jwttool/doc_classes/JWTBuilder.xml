@@ -10,8 +10,6 @@
 		var str = b.sign('my_secret')
 		[/codeblock]
 	</description>
-	<tutorials>
-	</tutorials>
 	<methods>
 		<method name="add_claim">
 			<return type="JWTBuilder" />

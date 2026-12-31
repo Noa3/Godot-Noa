@@ -188,13 +188,18 @@ void _run_kernel(int p_count, bool p_parallel, const Fn &p_fn) {
 } // namespace
 
 // From how many elements an operation is split over the threads, by cost. Below that, one thread does it faster:
-// waking threads and joining them costs tens of microseconds, and cheap operations are limited by memory anyway.
-// Numbers from measurements on a 32-thread desktop processor; one table, so they can be set in one place.
+// waking threads and joining them costs tens of microseconds, and the operations are limited by memory anyway.
+// Numbers from the thread-count measurement on a 16-core, 32-thread desktop processor (best of runs, ratio of the time with
+// threads to the time on one thread): add 0.95 at 100k and 0.73 at 1M; vec3_distance_to 1.59 at 100k and 0.74 at 1M; vec3_transform
+// 3.03 at 100k and 0.71 at 1M; sum 1.00 at 100k and 1.01 at 1M (never gains). Nothing between 100k and 1M was measured, so the
+// limit is a safe one inside that range: the gain at 1M is about 27 %, the loss at 100k up to 3 times. One table, so they can be
+// set in one place.
 static const int AUTO_THREAD_THRESHOLD[] = {
-	300000, // COST_CHEAP
-	100000, // COST_MEDIUM
-	50000, // COST_HEAVY
+	500000, // COST_CHEAP
+	500000, // COST_MEDIUM
+	500000, // COST_HEAVY
 	1000000, // COST_BUFFER
+	INT_MAX, // COST_REDUCE: sums and dot products are limited by memory and never gained from threads
 };
 
 bool PackedMath::_use_threads(int p_count, Cost p_cost) const {
@@ -313,7 +318,7 @@ PackedFloat32Array PackedMath::sqrt(const PackedFloat32Array &p_a) const {
 double PackedMath::sum(const PackedFloat32Array &p_a) const {
 	const float *a = p_a.ptr();
 	const PackedMathKernels *k = _kernels();
-	return _reduce_sum(p_a.size(), _use_threads(p_a.size(), PackedMath::COST_CHEAP), [a, k](int p_begin, int p_count) { return k->sum_chunk(a + p_begin, p_count); });
+	return _reduce_sum(p_a.size(), _use_threads(p_a.size(), PackedMath::COST_REDUCE), [a, k](int p_begin, int p_count) { return k->sum_chunk(a + p_begin, p_count); });
 }
 
 double PackedMath::dot(const PackedFloat32Array &p_a, const PackedFloat32Array &p_b) const {
@@ -321,7 +326,7 @@ double PackedMath::dot(const PackedFloat32Array &p_a, const PackedFloat32Array &
 	const float *a = p_a.ptr();
 	const float *b = p_b.ptr();
 	const PackedMathKernels *k = _kernels();
-	return _reduce_sum(p_a.size(), _use_threads(p_a.size(), PackedMath::COST_CHEAP), [a, b, k](int p_begin, int p_count) { return k->dot_chunk(a + p_begin, b + p_begin, p_count); });
+	return _reduce_sum(p_a.size(), _use_threads(p_a.size(), PackedMath::COST_REDUCE), [a, b, k](int p_begin, int p_count) { return k->dot_chunk(a + p_begin, b + p_begin, p_count); });
 }
 
 float PackedMath::min_value(const PackedFloat32Array &p_a) const {

@@ -135,7 +135,7 @@ float surface_state_wetness(SurfaceState s) {
 void apply_surface_state(SurfaceState s, inout vec3 albedo, inout float roughness, float height01) {
 	float wet = surface_state_wetness(s, height01);
 	albedo *= mix(1.0, 0.56, wet);
-	roughness = mix(roughness, roughness * 0.5, wet);
+	roughness = mix(roughness, roughness * 0.4, wet);
 	float mud = s.weight * s.mud;
 	albedo = mix(albedo, albedo * vec3(0.55, 0.45, 0.35), mud);
 	roughness = mix(roughness, 0.35, mud * 0.6);

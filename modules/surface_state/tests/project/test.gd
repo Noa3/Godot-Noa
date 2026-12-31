@@ -60,6 +60,8 @@ func _ready() -> void:
 		await grass(args[1], args[2])
 	elif mode == "terrain":
 		await terrain(args[1] if args.size() > 1 else "/tmp/ss_out")
+	elif mode == "showcase":
+		await terrain(args[1] if args.size() > 1 else "/tmp/ss_out", true)
 	elif mode == "snow":
 		await snow_pictures(args[1] if args.size() > 1 else "/tmp/ss_out")
 	elif mode == "weather":
@@ -194,6 +196,7 @@ func unit() -> void:
 	check(scroll.get_level_centre(0).x > 25.0, "window followed the target")
 
 	await snow_tests()
+	await sample_tests()
 
 	print("SURFACE STATE TESTS DONE, failures: ", failures)
 
@@ -218,6 +221,39 @@ func save_bytes(m: SurfaceStateMap) -> Dictionary:
 		frames += 1
 	m.state_bytes_ready.disconnect(on_bytes)
 	return {"bytes": saved_bytes, "call_ms": call_ms, "frames": frames}
+
+func sample_tests() -> void:
+	for backend in ["gpu", "cpu"]:
+		var gpu: bool = backend == "gpu"
+		var tag: String = backend + ": "
+		var m := make_map(gpu)
+		await wait_ready(m)
+		m.step_rate = 1.0
+		m.snow_rate = 0.001
+		m.temperature = -5.0
+		m.snowfall = 1.0
+		m.infiltration = 0.0
+		m.flow = 0.0
+		for i in 50:
+			m.advance(1.0)
+		m.snowfall = 0.0
+		m.stamp(Vector3(1.0, 0, 1.0), 0.0, 0.1, 0.05, 0.02, SurfaceStateMap.PATTERN_ELLIPSE)
+		m.flush() # The answer holds what was handed to the device; flush() hands over everything queued.
+		var points := PackedVector3Array([Vector3(1.0, 0, 1.0), Vector3(10.0, 0, 10.0), Vector3(500.0, 0, 500.0)])
+		check(m.request_samples(points), tag + "a sample request is accepted")
+		check(not m.request_samples(points), tag + "a second request while one is out is refused")
+		var got: Array = await m.samples_ready
+		var d: PackedFloat32Array = got[1]
+		check(got[0].size() == 3 and d.size() == 15, tag + "the answer holds five floats per point (%d)" % d.size())
+		if d.size() == 15:
+			check(d[0] == 1.0 and absf(d[4] - 0.05) < 0.002, tag + "fine window: covered, snow %.4f m (expected 0.05)" % d[4])
+			check(d[1] < -0.005, tag + "the print is pressed in: displacement %.4f m" % d[1])
+			check(d[5] == 1.0 and absf(d[9] - 0.05) < 0.002, tag + "coarse window only: covered, snow %.4f m" % d[9])
+			check(d[10] == 0.0 and d[14] == 0.0, tag + "outside both windows: not covered, zeros")
+		check(not m.request_samples(PackedVector3Array()), tag + "no points: refused")
+		check(m.request_samples(PackedVector3Array([Vector3(1.0, 0, 1.0)])), tag + "a new request works after the answer")
+		var again: Array = await m.samples_ready
+		check(again[1].size() == 5, tag + "second answer arrives")
 
 func snow_tests() -> void:
 	for backend in ["gpu", "cpu"]:
@@ -904,23 +940,38 @@ func solid_texture(c: Color) -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 ## BBTerrain and BBTerrainFoliage with a map: prints, a trampled lane in the grass, wet ground and snow.
-func terrain(out_dir: String) -> void:
+func terrain(out_dir: String, showcase := false) -> void:
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	if not ClassDB.class_exists("BBTerrain") or not ClassDB.class_exists("BBTerrainFoliage"):
 		check(false, "the terrain module is part of this build")
 		return
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.6, 0.7, 0.85)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.6, 0.65, 0.75)
-	env.ambient_light_energy = 0.55
+	if showcase:
+		# A real sky: it lights the ground and is what wet ground and water mirror.
+		var sky_material := PhysicalSkyMaterial.new()
+		sky_material.rayleigh_coefficient = 2.0
+		sky_material.mie_coefficient = 0.006
+		sky_material.sun_disk_scale = 1.0
+		sky_material.energy_multiplier = 1.0
+		var sky := Sky.new()
+		sky.sky_material = sky_material
+		env.background_mode = Environment.BG_SKY
+		env.sky = sky
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+		env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	else:
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color(0.6, 0.7, 0.85)
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(0.6, 0.65, 0.75)
+		env.ambient_light_energy = 0.55
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-30, 55, 0)
-	sun.light_energy = 1.7
+	sun.rotation_degrees = Vector3(-32, 80, 0) if showcase else Vector3(-30, 55, 0)
+	sun.light_energy = 1.3 if showcase else 1.7
 	add_child(sun)
 	var data: Object = ClassDB.instantiate("BBTerrainData")
 	data.call("create", 129, 0.5, 0.0)
@@ -935,14 +986,14 @@ func terrain(out_dir: String) -> void:
 	add_child(ter)
 	var fol: Node3D = ClassDB.instantiate("BBTerrainFoliage")
 	var blade := QuadMesh.new()
-	blade.size = Vector2(0.04, 0.45)
-	blade.center_offset = Vector3(0, 0.225, 0)
+	blade.size = Vector2(0.015, 0.3) if showcase else Vector2(0.04, 0.45)
+	blade.center_offset = Vector3(0, 0.15, 0) if showcase else Vector3(0, 0.225, 0)
 	fol.set("mesh", blade)
 	fol.set("albedo_color", Color(0.25, 0.42, 0.12))
-	fol.set("density", 14.0)
+	fol.set("density", 7.0 if showcase else 14.0)
 	fol.set("wind_enabled", true)
 	fol.set("wind_strength", 0.0)
-	fol.set("wind_height", 0.45)
+	fol.set("wind_height", 0.3 if showcase else 0.45)
 	fol.set("draw_distance", 14.0)
 	fol.set("near_distance", 14.0)
 	fol.set("chunk_size", 8.0)
@@ -952,15 +1003,15 @@ func terrain(out_dir: String) -> void:
 	cam.fov = 50
 	add_child(cam)
 	cam.current = true
-	cam.position = Vector3(-1.6, 2.5, -2.6)
+	cam.position = Vector3(-1.8, 1.3, -3.4) if showcase else Vector3(-1.6, 2.5, -2.6)
 	get_window().size = Vector2i(900, 560)
 	for i in 8:
 		await get_tree().process_frame
-	cam.look_at(Vector3(0.3, 0.0, 0.2))
+	cam.look_at(Vector3(0.7, 0.0, 1.6) if showcase else Vector3(0.3, 0.0, 0.2))
 	for i in 12:
 		await get_tree().process_frame
 	check(int(fol.call("get_instance_count")) > 1000, "the foliage grows (%d plants)" % int(fol.call("get_instance_count")))
-	var no_map := await shot(cam, out_dir.path_join("terrain_no_map.png"))
+	var no_map := await shot(cam, out_dir.path_join(("showcase_" if showcase else "terrain_") + "no_map.png"))
 	# A map without events: the picture does not change.
 	var holder := Node3D.new()
 	add_child(holder)
@@ -973,7 +1024,7 @@ func terrain(out_dir: String) -> void:
 	check(await wait_ready(m), "map ready")
 	for i in 4:
 		await get_tree().process_frame
-	var empty_map := await shot(cam, out_dir.path_join("terrain_empty_map.png"))
+	var empty_map := await shot(cam, out_dir.path_join(("showcase_" if showcase else "terrain_") + "empty_map.png"))
 	check(image_diff(no_map, empty_map) < 0.004, "an empty map changes nothing on the terrain and the plants (diff %f)" % image_diff(no_map, empty_map))
 	# Prints, a tyre track and a lane through the plants.
 	for i in 8:
@@ -982,33 +1033,40 @@ func terrain(out_dir: String) -> void:
 	m.stamp_line(Vector3(-2.0, 0, -0.6), Vector3(2.4, 0, -0.45), 0.17, 0.02, {"tread_period": 0.04, "tread_depth": 0.55})
 	m.stamp_line(Vector3(-2.0, 0, 0.0), Vector3(2.4, 0, 0.15), 0.5, 0.01, {"flatten": 1.0, "fade": 0.0, "compaction": 0.3})
 	m.flush()
-	var prints := await shot(cam, out_dir.path_join("terrain_prints.png"))
+	var prints := await shot(cam, out_dir.path_join(("showcase_" if showcase else "terrain_") + "prints.png"))
 	check(image_diff(empty_map, prints) > 0.03, "prints, tracks and the trampled lane change the picture (diff %f)" % image_diff(empty_map, prints))
 	# Switched off on both nodes: the picture is the one without a map.
 	ter.set("use_surface_state", false)
 	fol.set("use_surface_state", false)
 	for i in 4:
 		await get_tree().process_frame
-	var off := await shot(cam, out_dir.path_join("terrain_off.png"))
+	var off := await shot(cam, out_dir.path_join(("showcase_" if showcase else "terrain_") + "off.png"))
 	check(image_diff(no_map, off) < 0.004, "use_surface_state off on both: the picture without a map (diff %f)" % image_diff(no_map, off))
 	# Plants alone: the ground stays plain, only the plants lie down.
 	fol.set("use_surface_state", true)
 	for i in 4:
 		await get_tree().process_frame
-	var plants_only := await shot(cam, out_dir.path_join("terrain_plants_only.png"))
+	var plants_only := await shot(cam, out_dir.path_join(("showcase_" if showcase else "terrain_") + "plants_only.png"))
 	check(image_diff(off, plants_only) > 0.005, "the plants alone lie down in the lane (diff %f)" % image_diff(off, plants_only))
 	ter.set("use_surface_state", true)
 	for i in 4:
 		await get_tree().process_frame
 	# Rain: wet ground and water in the prints.
+	if showcase:
+		# Shallow hollows in the ground: the rain that does not soak in collects in them.
+		var pits := [Vector3(0.0, 0, 2.2), Vector3(1.8, 0, 1.4), Vector3(-1.4, 0, 1.0), Vector3(0.6, 0, 3.4), Vector3(2.8, 0, 2.8)]
+		for k in pits.size():
+			m.stamp(pits[k], 0.6 * k, 0.5 + 0.12 * (k % 3), 0.4 + 0.1 * (k % 2), 0.035, SurfaceStateMap.PATTERN_ELLIPSE, {"fade": 1.0})
+		m.flush()
+		m.infiltration = 0.0012
 	m.rain = 0.6
-	for i in 45:
+	for i in (30 if showcase else 45):
 		m.advance(1.0)
 	m.rain = 0.0
-	for i in 30:
+	for i in (25 if showcase else 30):
 		m.advance(1.0)
 	m.flush()
-	var wet := await shot(cam, out_dir.path_join("terrain_wet.png"))
+	var wet := await shot(cam, out_dir.path_join(("showcase_" if showcase else "terrain_") + "wet.png"))
 	check(image_diff(prints, wet) > 0.03, "rain wets the terrain (diff %f)" % image_diff(prints, wet))
 	# Snow.
 	m.temperature = -4.0
@@ -1017,13 +1075,13 @@ func terrain(out_dir: String) -> void:
 		m.advance(1.0)
 	m.snowfall = 0.0
 	m.flush()
-	var snowy := await shot(cam, out_dir.path_join("terrain_snow.png"))
+	var snowy := await shot(cam, out_dir.path_join(("showcase_" if showcase else "terrain_") + "snow.png"))
 	check(image_diff(wet, snowy) > 0.1, "snow covers the terrain (diff %f)" % image_diff(wet, snowy))
 	# The map goes: the terrain is the original again.
 	m.get_parent().remove_child(m)
 	m.free()
 	for i in 6:
 		await get_tree().process_frame
-	var gone := await shot(cam, out_dir.path_join("terrain_map_gone.png"))
+	var gone := await shot(cam, out_dir.path_join(("showcase_" if showcase else "terrain_") + "map_gone.png"))
 	check(image_diff(no_map, gone) < 0.004, "map removed: the picture without a map (diff %f)" % image_diff(no_map, gone))
 	print("SURFACE STATE TERRAIN TESTS DONE, failures: ", failures)

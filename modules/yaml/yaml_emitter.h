@@ -2,10 +2,11 @@
 /*  yaml_emitter.h                                                        */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -38,18 +39,19 @@ namespace YAMLImpl {
 
 struct EmitOptions {
 	int indent = 2;
-	int flow_level = -1; // Collections nested this deep (0 = top level) use flow style. -1 = never.
+	int flow_level = -1; // Collections nested this deep (0 = top level) or deeper are written inline. -1: never.
 	bool sort_keys = false;
 	bool quote_always = false;
-	int line_width = 80; // Flow-style collections longer than this are written in block style.
+	int line_width = 80; // An inline collection longer than this is written in block style instead.
 
+	// Returns false and sets r_error for a wrong type or value. Unknown keys are ignored.
 	bool from_dictionary(const Dictionary &p_options, String &r_error);
 };
 
-// Writes one value as a YAML document (no "---" marker). Returns false on error.
+// Writes one value as a YAML document (without a "---" line). Returns false and sets r_error on failure.
 bool emit(const Variant &p_value, const EmitOptions &p_options, String &r_text, String &r_error);
 
-// Writes several documents separated by "---".
+// Writes several documents, each after a "---" line.
 bool emit_documents(const Array &p_documents, const EmitOptions &p_options, String &r_text, String &r_error);
 
 } // namespace YAMLImpl

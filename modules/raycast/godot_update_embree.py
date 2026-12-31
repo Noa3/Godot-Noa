@@ -75,6 +75,12 @@ cpp_files = [
     "kernels/bvh/bvh_intersector1_bvh4.cpp",
     "kernels/bvh/bvh_intersector_hybrid4_bvh4.cpp",
     "kernels/bvh/bvh_intersector_hybrid.cpp",
+    # Wider kernels, only built for x86_64 desktop (see the embree_avx2 option in modules/raycast/SCsub).
+    "kernels/bvh/bvh_intersector1_bvh8.cpp",
+    "kernels/bvh/bvh_intersector_hybrid4_bvh8.cpp",
+    "kernels/bvh/bvh_intersector_hybrid8_bvh4.cpp",
+    "kernels/bvh/bvh_intersector_hybrid8_bvh8.cpp",
+    "kernels/geometry/primitive8.cpp",
 ]
 
 config_files = [

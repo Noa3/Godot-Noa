@@ -2,10 +2,11 @@
 /*  blazium_goap_action_planner.h                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -35,43 +36,23 @@
 #include "core/object/ref_counted.h"
 #include "core/variant/typed_array.h"
 
-class BlaziumGoapActionPlanner;
-
-struct BlaziumGoapPlanStep {
-	Node *action;
-	Dictionary state;
-	Vector<BlaziumGoapPlanStep *> children;
-
-	~BlaziumGoapPlanStep() {
-		for (int i = 0; i < children.size(); i++) {
-			memdelete(children[i]);
-		}
-	}
-};
-
-struct BlaziumGoapPlanResult {
-	Array actions;
-	int cost;
-};
-
+// Finds the cheapest list of actions that turns a set of facts into a goal's desired state.
+// The search runs backwards from the goal: what is still missing, and which action would deliver it.
 class BlaziumGoapActionPlanner : public RefCounted {
 	GDCLASS(BlaziumGoapActionPlanner, RefCounted);
 
-private:
-	TypedArray<BlaziumGoapAction> actions;
+	Vector<ObjectID> actions; // ids, so an action that was freed meanwhile is skipped
 
-	Array _find_best_plan(BlaziumGoapGoal *p_goal, const Dictionary &p_desired_state, const Dictionary &p_blackboard);
-	Array _get_cheapest_plan(const Vector<BlaziumGoapPlanResult> &p_plans);
-	bool _build_plans(BlaziumGoapPlanStep *p_step, const Dictionary &p_blackboard);
-	void _transform_tree_into_array(BlaziumGoapPlanStep *p_step, const Dictionary &p_blackboard, Vector<BlaziumGoapPlanResult> &r_plans);
+	// Safety limits so a hopeless search ends.
+	static constexpr int MAX_EXPANSIONS = 5000;
+	static constexpr int MAX_NODES = 20000; // memory bound: every node holds a copy of the open needs
+	static constexpr int MAX_PLAN_LENGTH = 64;
 
 protected:
 	static void _bind_methods();
 
 public:
 	void set_actions(const TypedArray<BlaziumGoapAction> &p_actions);
-	Array get_plan(BlaziumGoapGoal *p_goal, const Dictionary &p_blackboard = Dictionary());
-
-	BlaziumGoapActionPlanner();
-	~BlaziumGoapActionPlanner();
+	// Actions in the order they are to be performed. Empty when the goal needs no action or cannot be reached.
+	TypedArray<BlaziumGoapAction> get_plan(BlaziumGoapGoal *p_goal, const Dictionary &p_blackboard = Dictionary());
 };

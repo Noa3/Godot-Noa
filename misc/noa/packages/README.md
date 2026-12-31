@@ -24,6 +24,7 @@ Packages for the GodotN package manager that do not ship with the editor. The de
 | `soft_body_kit` | Soft tissue for figures and objects: jiggle bones, soft regions on the mesh (painted in the editor, tissue types), free soft bodies (jelly, cushions, tyres), collision bodies, quality levels, sleeping and budget |
 | `terrain_layers` | A ground material with up to 12 physically based layers for any mesh: rules by height, slope and noise plus painted control maps, height blending, world-space projection without UVs, anti-tiling, far colours. Procedural layers for a start without downloads; a script builds the photo arrays from twelve CC0 scans (nothing is shipped) |
 | `level_kit` | Block out levels in the editor like Unity's ProBuilder: boxes, stairs, ramps, arches, doorways and cylinders as editable polygon meshes (select and drag points, edges and faces in the 3D viewport) with extrude, inset, bevel, loop cut, subdivide and weld, texture placement per face, collision and a bake into plain nodes with lightmap UVs. GDScript only, the game needs nothing from it. |
+| `precipitation_kit` | Rain and snowfall in a small volume around the camera (few GPU particles, faded at the edge and in front of the eyes), wind-aware, with a model of what has fallen (wet ground, snow cover, melting), a snow line from season or temperature and a deterministic weather schedule; follows SurfaceWeather and CloudLayer when present |
 
 ## Structure of a package
 

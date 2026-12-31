@@ -32,6 +32,7 @@
 
 #include "bb_terrain.h"
 #include "bb_terrain_data.h"
+#include "bb_terrain_foliage.h"
 
 #include "core/object/class_db.h"
 
@@ -52,6 +53,7 @@ void initialize_terrain_module(ModuleInitializationLevel p_level) {
 	}
 	GDREGISTER_CLASS(BBTerrainData);
 	GDREGISTER_CLASS(BBTerrain);
+	GDREGISTER_CLASS(BBTerrainFoliage);
 }
 
 void uninitialize_terrain_module(ModuleInitializationLevel p_level) {
@@ -59,4 +61,5 @@ void uninitialize_terrain_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	BBTerrain::cleanup_static();
+	BBTerrainFoliage::cleanup_static();
 }

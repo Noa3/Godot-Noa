@@ -729,6 +729,20 @@ void RenderQuality::_update_headroom() {
 	_get_vram_info(sample.vram_free, sample.vram_total);
 	sample.scene_change = headroom_scene_change_frames > 0;
 	sample.judged = FrameTiming::is_window_active() && !compiling;
+	// Testing aid for machines without a real GPU time (software Vulkan): GODOT_NOA_FAKE_HEADROOM="<gpu base ms>,
+	// <ms per step>,<cpu ms>" makes the frame take the base time plus the cost of every step that is on.
+	static const String fake_name = "GODOT_NOA_FAKE_HEADROOM";
+	const String fake = OS::get_singleton()->get_environment(fake_name);
+	if (!fake.is_empty()) {
+		const PackedStringArray parts = fake.split(",");
+		const float base = parts.size() > 0 ? parts[0].to_float() : 8.0f;
+		const float cost = parts.size() > 1 ? parts[1].to_float() : 2.0f;
+		const float cpu = parts.size() > 2 ? parts[2].to_float() : 3.0f;
+		sample.gpu_ms = base + cost * headroom.get_applied_count();
+		sample.cpu_ms = cpu;
+		sample.wall_ms = MAX(sample.gpu_ms, cpu);
+		sample.judged = true;
+	}
 	if (headroom_scene_change_frames > 0) {
 		headroom_scene_change_frames--;
 	}

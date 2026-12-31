@@ -455,6 +455,11 @@ int OS::get_processor_count() const {
 	return THREADING_NAMESPACE::thread::hardware_concurrency();
 }
 
+int OS::get_default_thread_pool_size() const {
+	const int logical = MAX(1, get_processor_count());
+	return CLAMP(get_physical_processor_count(), MIN(logical, 4), logical);
+}
+
 String OS::get_processor_name() const {
 	return "";
 }

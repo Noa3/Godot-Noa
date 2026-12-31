@@ -44,6 +44,17 @@ TEST_CASE("[OS] Physical processor count is at least one and at most the logical
 	CHECK(physical <= OS::get_singleton()->get_processor_count());
 }
 
+TEST_CASE("[OS] Default thread pool size is the physical core count, with a floor for small CPUs") {
+	const int logical = OS::get_singleton()->get_processor_count();
+	const int physical = OS::get_singleton()->get_physical_processor_count();
+	const int size = OS::get_singleton()->get_default_thread_pool_size();
+	CHECK(size >= 1);
+	CHECK(size <= logical);
+	CHECK(size >= physical);
+	CHECK(size >= MIN(logical, 4));
+	CHECK(size == MAX(physical, MIN(logical, 4)));
+}
+
 TEST_CASE("[OS] Windows processor information records are counted by relationship") {
 	// Records as GetLogicalProcessorInformationEx() returns them: {relationship, size, ...payload}. Three cores (0), one
 	// cache (2) and one package (3) of different sizes.

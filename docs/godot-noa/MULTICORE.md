@@ -116,3 +116,15 @@ it goes back to the pool at twice that, and an estimate that was too low (one hu
 keeps the next 60 calls on the pool so a step does not flip between the two. Results are identical; `0` turns the
 cutoff off. `--test --test-case="*Group task scaling*" --no-skip` prints `sync_hint_us_per_group` next to
 `sync_us_per_group`.
+
+## Pool size: physical cores
+
+The 32 thread PC (7950X3D, 16 cores) showed that SMT siblings add nothing for the work the pool runs: a big group
+scales 13x at 16 threads and 13x at 32; small and medium work gets slower with every thread added past 2 to 4
+because waking threads and handing over the pool lock cost more than they save (`pool_tasks` 0.39x at 32 threads,
+`pool_group_light` 0.67x at 16). So `OS::get_default_thread_pool_size()` is now the number of **physical** cores
+(`OS::get_physical_processor_count()`), but never fewer than `min(logical, 4)`, so a 2 core / 4 thread laptop still
+gets 4 and a phone or the web (which have no SMT, or report their own count) is unchanged. A project that wants every
+logical core back sets `threading/worker_pool/max_threads`. The editor uses the same default.
+Also checked: pinning to one chiplet gives nothing (the V-cache chiplet was 5 to 10 % slower at one thread), so the
+pool does not pin threads.

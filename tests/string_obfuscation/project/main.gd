@@ -24,6 +24,20 @@ func _thread_work() -> int:
 		total += "thread_literal_text".length() + (&"thread_name_text").length()
 	return total
 
+# Names that look like locals but are not references to them (for the local-name option).
+func shadow_cases() -> void:
+	var x := 5
+	var v := Vector2(1, 2)
+	v.x += x
+	line("attribute_not_local", v)
+	var lua_key := 9
+	var lua_dict := { lua_key = lua_key + 1 }
+	line("lua_key_stays_a_name", lua_dict.keys())
+	var lam := func(x: int) -> int: return x + 1
+	line("lambda_param_shadows_local", lam.call(10))
+	var get_class := "local_get_class_text"
+	line("super_callee", super.get_class() + "|" + get_class)
+
 func line(label: String, value) -> void:
 	print(label, " = ", value)
 
@@ -116,6 +130,8 @@ second line of many""")
 	line("tr", tr("TRANSLATION_KEY_TEXT"))
 	var typed_array: Array[String] = ["typed_array_one", "typed_array_two"]
 	line("typed_array", typed_array)
+
+	shadow_cases()
 
 	# --- a hot loop, to measure what a hidden literal costs (timing lines are not compared) ---
 	var t0 := Time.get_ticks_usec()

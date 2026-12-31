@@ -104,3 +104,15 @@ Two changes, both without a different result (only the order and the threads of 
 * **Gradual wake-up.** Such a group posts 2 tasks. Each task times its first few elements and wakes more (at most as many as are running, so 2, 4, 8, ...) only while every worker would get at least `threading/worker_pool/group_wake_min_work_us` (200) microseconds of the remaining work. A group of 8 cheap elements stays on one or two threads; a group of 2000 elements of 100 µs ramps up in a few steps. `0` wakes all at once as before.
 
 Cloud (4 logical cores, cannot show the 32 core effect): groups of 8 / 64 cheap elements 33 / 46 µs against 42 / 54 µs when all four tasks are posted at once, 1000 elements and 200000 elements unchanged (110 µs, 5.5 ms). Compare on the 32 core PC with `tools/godot-noa/bench/threads/run.py --threads 1,2,4,8,16,24,32 --repeat 3` for the new default, `--group-tasks 32 --wake-us 0` for the old behaviour, and `--group-tasks 8|16|32` or `--wake-us 50|200|1000` to find the best values. The microbenchmark `--test --test-case="*Group task scaling*" --no-skip` prints the automatic count as `auto` and with 1 or 2 start tasks.
+
+## Small synchronous groups run on the caller
+
+On the 32 thread PC even the synchronous group cost more than the work for small physics steps (the wake cascade
+needs 5 steps to bring 32 threads up). `run_native_group_task()` / `run_template_group_task()` therefore take an optional
+`WorkerThreadPool::GroupCostHint` that belongs to one call site (GodotPhysics 2D/3D keep one for constraint setup and
+one for the island solve). The hint stores the average cost of an element. When `elements x cost` is below
+`threading/worker_pool/sync_group_inline_us` (20 µs) the group runs on the calling thread alone and wakes nothing;
+it goes back to the pool at twice that, and an estimate that was too low (one huge island among many small ones)
+keeps the next 60 calls on the pool so a step does not flip between the two. Results are identical; `0` turns the
+cutoff off. `--test --test-case="*Group task scaling*" --no-skip` prints `sync_hint_us_per_group` next to
+`sync_us_per_group`.

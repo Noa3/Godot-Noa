@@ -54,8 +54,9 @@ WorkerThreadPool *WorkerThreadPool::singleton = nullptr;
 thread_local WorkerThreadPool::UnlockableLocks WorkerThreadPool::unlockable_locks[MAX_UNLOCKABLE_LOCKS];
 #endif
 
-bool WorkerThreadPool::_run_group_elements(Group *p_group, void (*p_native_func)(void *, uint32_t), void *p_native_userdata, BaseTemplateUserdata *p_template_userdata, const Callable &p_callable) {
+bool WorkerThreadPool::_run_group_elements(Group *p_group, void (*p_native_func)(void *, uint32_t), void *p_native_userdata, BaseTemplateUserdata *p_template_userdata, const Callable &p_callable, uint32_t *r_elements_run) {
 	bool do_post = false;
+	uint32_t elements_run = 0;
 	const uint32_t group_max = p_group->max;
 	uint32_t probe_batches_left = GROUP_PROBE_BATCHES;
 
@@ -106,10 +107,14 @@ bool WorkerThreadPool::_run_group_elements(Group *p_group, void (*p_native_func)
 
 		// This is the only way to ensure posting is done when all tasks are really complete.
 		uint32_t completed_amount = p_group->completed_index.add(last - first);
+		elements_run += last - first;
 
 		if (completed_amount == group_max) {
 			do_post = true;
 		}
+	}
+	if (r_elements_run) {
+		*r_elements_run = elements_run;
 	}
 	return do_post;
 }
@@ -926,13 +931,29 @@ void WorkerThreadPool::_cancel_unstarted_group_tasks(Group *p_group) {
 	}
 }
 
-void WorkerThreadPool::run_native_group_task(void (*p_func)(void *, uint32_t), void *p_userdata, int p_elements, int p_tasks, const String &p_description) {
+void WorkerThreadPool::run_native_group_task(void (*p_func)(void *, uint32_t), void *p_userdata, int p_elements, int p_tasks, const String &p_description, GroupCostHint *p_hint) {
 	ERR_FAIL_COND(p_elements < 0);
 	if (p_elements == 0) {
 		return;
 	}
+	const bool use_hint = p_hint && sync_group_inline_us > 0;
+	// Decide where to run from what the last call of this call site cost. The cost of an element is learned in both modes:
+	// alone on the calling thread it is measured over the whole group, in a parallel group over the elements the caller ran.
+	// Going parallel needs twice the work that going inline needs, and an estimate that was too low keeps the next calls parallel.
+	bool run_inline = false;
+	if (use_hint && p_hint->usec_per_element >= 0.0f) {
+		const float estimate = p_hint->usec_per_element * float(p_elements);
+		const float cutoff = float(sync_group_inline_us);
+		if (p_hint->parallel_hold > 0) {
+			p_hint->parallel_hold--;
+		} else if (p_hint->run_inline) {
+			run_inline = estimate <= cutoff * 2.0f;
+		} else {
+			run_inline = estimate < cutoff;
+		}
+	}
 #ifdef THREADS_ENABLED
-	if (p_elements > 1 && !threads.is_empty()) {
+	if (!run_inline && p_elements > 1 && !threads.is_empty()) {
 		Group *group = nullptr;
 		GroupID id = _add_group_task(Callable(), p_func, p_userdata, nullptr, p_elements, p_tasks, true, p_description, 1, &group);
 		if (id != INVALID_TASK_ID && group) {
@@ -940,7 +961,14 @@ void WorkerThreadPool::run_native_group_task(void (*p_func)(void *, uint32_t), v
 			if (this == singleton) {
 				_unlock_unlockable_mutexes();
 			}
-			bool do_post = _run_group_elements(group, p_func, p_userdata, nullptr, Callable());
+			const uint64_t start = use_hint ? OS::get_singleton()->get_ticks_usec() : 0;
+			uint32_t elements_run = 0;
+			bool do_post = _run_group_elements(group, p_func, p_userdata, nullptr, Callable(), &elements_run);
+			if (use_hint && elements_run > 0) {
+				const float measured = float(OS::get_singleton()->get_ticks_usec() - start) / float(elements_run);
+				p_hint->usec_per_element = p_hint->usec_per_element < 0.0f ? measured : (p_hint->usec_per_element + measured) * 0.5f;
+				p_hint->run_inline = false;
+			}
 			if (this == singleton) {
 				_lock_unlockable_mutexes();
 			}
@@ -954,6 +982,22 @@ void WorkerThreadPool::run_native_group_task(void (*p_func)(void *, uint32_t), v
 		}
 	}
 #endif
+	if (use_hint) {
+		const uint64_t start = OS::get_singleton()->get_ticks_usec();
+		for (int i = 0; i < p_elements; i++) {
+			p_func(p_userdata, i);
+		}
+		const float measured = float(OS::get_singleton()->get_ticks_usec() - start) / float(p_elements);
+		p_hint->usec_per_element = measured;
+		if (run_inline && measured * float(p_elements) > float(sync_group_inline_us) * 2.0f) {
+			// The estimate was too low: stay parallel for a while instead of flipping back every frame.
+			p_hint->parallel_hold = 60;
+			p_hint->run_inline = false;
+		} else {
+			p_hint->run_inline = true;
+		}
+		return;
+	}
 	for (int i = 0; i < p_elements; i++) {
 		p_func(p_userdata, i);
 	}

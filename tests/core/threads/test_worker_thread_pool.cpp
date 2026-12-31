@@ -327,6 +327,81 @@ TEST_CASE("[WorkerThreadPool] Synchronous group task next to other tasks") {
 	}
 }
 
+static Mutex hint_mutex;
+static HashSet<Thread::ID> hint_threads;
+static uint64_t hint_spin_usec = 0;
+static void static_hint_test(void *p_arg, uint32_t p_index) {
+	if (hint_spin_usec > 0) {
+		const uint64_t end = OS::get_singleton()->get_ticks_usec() + hint_spin_usec;
+		while (OS::get_singleton()->get_ticks_usec() < end) {
+		}
+	}
+	counter[p_index].increment();
+	MutexLock lock(hint_mutex);
+	hint_threads.insert(Thread::get_caller_id());
+}
+
+TEST_CASE("[WorkerThreadPool] Synchronous group with a cost hint runs small groups on the caller and big ones on the pool") {
+	WorkerThreadPool *pool = WorkerThreadPool::get_singleton();
+	pool->set_sync_group_inline_us(20);
+	WorkerThreadPool::GroupCostHint hint;
+
+	// Cheap elements: the first call learns the cost, the following calls stay on the calling thread.
+	hint_spin_usec = 0;
+	for (int round = 0; round < 20; round++) {
+		counter.clear();
+		counter.resize(8);
+		hint_threads.clear();
+		pool->run_native_group_task(static_hint_test, nullptr, 8, -1, String(), &hint);
+		int wrong = 0;
+		for (int i = 0; i < 8; i++) {
+			wrong += counter[i].get() != 1;
+		}
+		CHECK(wrong == 0);
+		if (round >= 2) {
+			CHECK_MESSAGE(hint_threads.size() == 1 && hint_threads.has(Thread::get_caller_id()), "A group below the cutoff left the calling thread.");
+		}
+	}
+	CHECK(hint.run_inline);
+
+	// Long elements: the estimate is far above the cutoff, so the group goes back to the pool and every element still runs once.
+	if (pool->get_thread_count() >= 2) {
+		hint_spin_usec = 200;
+		int rounds_on_pool = 0;
+		for (int round = 0; round < 200 && rounds_on_pool == 0; round++) {
+			counter.clear();
+			counter.resize(400);
+			hint_threads.clear();
+			pool->run_native_group_task(static_hint_test, nullptr, 400, -1, String(), &hint);
+			int wrong = 0;
+			for (int i = 0; i < 400; i++) {
+				wrong += counter[i].get() != 1;
+			}
+			CHECK(wrong == 0);
+			rounds_on_pool += hint_threads.size() > 1 ? 1 : 0;
+		}
+		CHECK_MESSAGE(rounds_on_pool > 0, "A group of 80 ms of work never used another thread.");
+		CHECK_FALSE(hint.run_inline);
+	}
+	hint_spin_usec = 0;
+
+	// Switched off: always the pool path, same result.
+	pool->set_sync_group_inline_us(0);
+	WorkerThreadPool::GroupCostHint off_hint;
+	for (int round = 0; round < 5; round++) {
+		counter.clear();
+		counter.resize(8);
+		pool->run_native_group_task(static_hint_test, nullptr, 8, -1, String(), &off_hint);
+		int wrong = 0;
+		for (int i = 0; i < 8; i++) {
+			wrong += counter[i].get() != 1;
+		}
+		CHECK(wrong == 0);
+	}
+	CHECK(off_hint.usec_per_element < 0.0f);
+	pool->set_sync_group_inline_us(20);
+}
+
 static LocalVector<uint32_t> bench_results;
 static void static_cheap_work(void *p_arg, uint32_t p_index) {
 	// Small element (a few dozen ns): arithmetic steps, written to its own slot so it can't be optimized away.
@@ -365,6 +440,13 @@ TEST_CASE("[WorkerThreadPool][.bench] Group task scaling with cheap elements") {
 				WorkerThreadPool::get_singleton()->run_native_group_task(static_cheap_work, nullptr, count, tasks <= 0 ? -1 : tasks);
 			}
 			uint64_t elapsed_sync = OS::get_singleton()->get_ticks_usec() - start;
+			WorkerThreadPool::GroupCostHint hint;
+			start = OS::get_singleton()->get_ticks_usec();
+			for (int r = 0; r < rounds; r++) {
+				WorkerThreadPool::get_singleton()->run_native_group_task(static_cheap_work, nullptr, count, tasks <= 0 ? -1 : tasks, String(), &hint);
+			}
+			uint64_t elapsed_hint = OS::get_singleton()->get_ticks_usec() - start;
+			print_line(vformat("BENCH elements=%d tasks=%s sync_hint_us_per_group=%.1f", count, tasks < 0 ? vformat("auto-start%d", -tasks) : (tasks == 0 ? String("auto") : itos(tasks)), (double)elapsed_hint / rounds));
 			print_line(vformat("BENCH elements=%d tasks=%s sync_us_per_group=%.1f", count, tasks < 0 ? vformat("auto-start%d", -tasks) : (tasks == 0 ? String("auto") : itos(tasks)), (double)elapsed_sync / rounds));
 		}
 	}

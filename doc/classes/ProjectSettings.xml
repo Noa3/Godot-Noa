@@ -4030,6 +4030,9 @@
 		<member name="threading/worker_pool/max_threads" type="int" setter="" getter="" default="-1">
 			Maximum number of threads to be used by [WorkerThreadPool]. On Web, a value of [code]-1[/code] means [code]1[/code]. On other platforms, it means all [i]logical[/i] CPU cores available (see [method OS.get_processor_count]).
 		</member>
+		<member name="threading/worker_pool/sync_group_inline_us" type="int" setter="" getter="" default="20">
+			[b]Godot-Noa only.[/b] Engine systems that run the same group of elements every frame and wait for it at once (the GodotPhysics 2D and 3D solvers) remember how long an element took. A group whose whole work is estimated below this many microseconds runs on the calling thread alone and wakes no other thread, because waking workers costs more than such a group brings, most on CPUs with many cores. A group that is estimated at twice this value or more runs on the pool again. [code]0[/code] always uses the pool. The result is the same either way; only the thread of the elements differs.
+		</member>
 		<member name="xr/openxr/application_name" type="String" setter="" getter="" default="&quot;&quot;">
 			The application name registered with OpenXR. If empty, [member application/config/name] will be used.
 			This is used by some OpenXR runtimes (for example, SteamVR) to associate settings with your application. Keeping it consistent after changing your application name ensures that users don't lose their settings.

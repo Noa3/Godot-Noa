@@ -594,8 +594,12 @@ RenderQuality::Level RenderQuality::get_recommended_level() const {
 
 Dictionary RenderQuality::get_memory_budget() const {
 	Dictionary d;
+	uint64_t driver_budget = 0;
+#ifdef RD_ENABLED
+	// The RenderingDevice only exists in builds with the Vulkan/Metal/D3D12 renderers (not in the web export).
 	const RenderingDevice *rd = RenderingDevice::get_singleton();
-	const uint64_t driver_budget = rd != nullptr ? rd->get_device_memory_budget() : 0;
+	driver_budget = rd != nullptr ? rd->get_device_memory_budget() : 0;
+#endif
 	d["vram_from_driver_setting"] = bool(GLOBAL_GET("godot_noa/memory/budget/vram_from_driver"));
 	d["driver_budget_bytes"] = driver_budget;
 	d["driver_budget_share_bytes"] = MemoryBudget::get_vram_budget_from_driver(driver_budget);

@@ -191,10 +191,12 @@ void MemoryBudget::update(uint64_t p_now_msec) {
 	Settings settings = load_settings();
 	if (settings.vram_from_driver && settings.budget_bytes[POOL_VRAM] == 0) {
 		// An explicit vram_mb wins. The driver's number changes while other programs use the GPU, so it is read every update.
+#ifdef RD_ENABLED // The RenderingDevice does not exist in the web export.
 		const RenderingDevice *rd = RenderingDevice::get_singleton();
 		if (rd != nullptr) {
 			settings.budget_bytes[POOL_VRAM] = get_vram_budget_from_driver(rd->get_device_memory_budget());
 		}
+#endif
 	}
 	for (int p = 0; p < POOL_MAX; p++) {
 		budget_bytes[p].store(settings.budget_bytes[p], std::memory_order_relaxed);

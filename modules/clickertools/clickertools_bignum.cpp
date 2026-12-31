@@ -46,7 +46,7 @@ constexpr int64_t EXP_MAX = std::numeric_limits<int64_t>::max();
 constexpr int64_t EXP_MIN = std::numeric_limits<int64_t>::min();
 constexpr double LOG10_E = 0.43429448190325182765;
 
-Value _nan() {
+Value _nan_value() {
 	Value v;
 	v.mantissa = std::numeric_limits<double>::quiet_NaN();
 	return v;
@@ -110,7 +110,7 @@ String _trim_zeros(const String &p_number) {
 BlaziumBigNum::Value BlaziumBigNum::make(double p_mantissa, int64_t p_exponent) {
 	Value v;
 	if (Math::is_nan(p_mantissa)) {
-		return _nan();
+		return _nan_value();
 	}
 	if (Math::is_inf(p_mantissa)) {
 		return _inf(p_mantissa < 0);
@@ -149,7 +149,7 @@ BlaziumBigNum::Value BlaziumBigNum::from_double(double p_value) {
 BlaziumBigNum::Value BlaziumBigNum::parse(const String &p_text) {
 	const String text = p_text.strip_edges().to_lower();
 	if (text == "nan") {
-		return _nan();
+		return _nan_value();
 	}
 	if (text == "inf" || text == "+inf" || text == "infinity" || text == "+infinity") {
 		return _inf(false);
@@ -196,7 +196,7 @@ BlaziumBigNum::Value BlaziumBigNum::parse(const String &p_text) {
 		}
 	}
 	if (!any_digit) {
-		return _nan();
+		return _nan_value();
 	}
 	int64_t exponent_part = 0;
 	bool exponent_saturated = false;
@@ -208,12 +208,12 @@ BlaziumBigNum::Value BlaziumBigNum::parse(const String &p_text) {
 			i++;
 		}
 		if (i >= length) {
-			return _nan();
+			return _nan_value();
 		}
 		for (; i < length; i++) {
 			const char32_t c = text[i];
 			if (c < '0' || c > '9') {
-				return _nan();
+				return _nan_value();
 			}
 			if (exponent_part > (EXP_MAX - (c - '0')) / 10) {
 				exponent_saturated = true;
@@ -226,7 +226,7 @@ BlaziumBigNum::Value BlaziumBigNum::parse(const String &p_text) {
 		}
 	}
 	if (i < length) {
-		return _nan();
+		return _nan_value();
 	}
 	if (digits.is_empty()) {
 		return Value(); // zero (the sign of zero is not kept)
@@ -246,11 +246,11 @@ BlaziumBigNum::Value BlaziumBigNum::parse(const String &p_text) {
 
 BlaziumBigNum::Value BlaziumBigNum::add_values(const Value &p_a, const Value &p_b) {
 	if (p_a.is_nan() || p_b.is_nan()) {
-		return _nan();
+		return _nan_value();
 	}
 	if (p_a.is_inf() || p_b.is_inf()) {
 		if (p_a.is_inf() && p_b.is_inf() && p_a.mantissa != p_b.mantissa) {
-			return _nan();
+			return _nan_value();
 		}
 		return p_a.is_inf() ? p_a : p_b;
 	}
@@ -272,11 +272,11 @@ BlaziumBigNum::Value BlaziumBigNum::add_values(const Value &p_a, const Value &p_
 
 BlaziumBigNum::Value BlaziumBigNum::multiply(const Value &p_a, const Value &p_b) {
 	if (p_a.is_nan() || p_b.is_nan()) {
-		return _nan();
+		return _nan_value();
 	}
 	if (p_a.is_inf() || p_b.is_inf()) {
 		if (p_a.is_zero() || p_b.is_zero()) {
-			return _nan();
+			return _nan_value();
 		}
 		return _inf(_negative(p_a) != _negative(p_b));
 	}
@@ -293,16 +293,16 @@ BlaziumBigNum::Value BlaziumBigNum::multiply(const Value &p_a, const Value &p_b)
 
 BlaziumBigNum::Value BlaziumBigNum::divide(const Value &p_a, const Value &p_b) {
 	if (p_a.is_nan() || p_b.is_nan()) {
-		return _nan();
+		return _nan_value();
 	}
 	if (p_a.is_inf()) {
-		return p_b.is_inf() ? _nan() : _inf(_negative(p_a) != _negative(p_b));
+		return p_b.is_inf() ? _nan_value() : _inf(_negative(p_a) != _negative(p_b));
 	}
 	if (p_b.is_inf()) {
 		return Value();
 	}
 	if (p_b.is_zero()) {
-		return p_a.is_zero() ? _nan() : _inf(_negative(p_a));
+		return p_a.is_zero() ? _nan_value() : _inf(_negative(p_a));
 	}
 	if (p_a.is_zero()) {
 		return Value();
@@ -371,7 +371,7 @@ double BlaziumBigNum::log10_of(const Value &p_value) {
 // 10^p_log10 for a log that can be huge.
 static Value _from_log10(long double p_log) {
 	if (std::isnan(p_log)) {
-		return _nan();
+		return _nan_value();
 	}
 	if (p_log >= 9.2e18L) {
 		return _inf(false);
@@ -389,7 +389,7 @@ BlaziumBigNum::Value BlaziumBigNum::power_int(const Value &p_base, int64_t p_pow
 		return make(1.0, 0);
 	}
 	if (p_base.is_nan()) {
-		return _nan();
+		return _nan_value();
 	}
 	const bool invert = p_power < 0;
 	uint64_t n = invert ? (uint64_t)0 - (uint64_t)p_power : (uint64_t)p_power;
@@ -412,7 +412,7 @@ BlaziumBigNum::Value BlaziumBigNum::power_int(const Value &p_base, int64_t p_pow
 
 BlaziumBigNum::Value BlaziumBigNum::power(const Value &p_base, double p_power) {
 	if (p_base.is_nan() || Math::is_nan(p_power)) {
-		return _nan();
+		return _nan_value();
 	}
 	if (p_power == 0.0) {
 		return make(1.0, 0);
@@ -423,12 +423,12 @@ BlaziumBigNum::Value BlaziumBigNum::power(const Value &p_base, double p_power) {
 	if (Math::is_inf(p_power)) {
 		const int order = compare(p_base, make(1.0, 0));
 		if (order == 0) {
-			return _nan();
+			return _nan_value();
 		}
 		return ((order > 0) == (p_power > 0)) ? _inf(false) : Value();
 	}
 	if (_negative(p_base) && !p_base.is_zero()) {
-		return _nan(); // a fractional power of a negative number
+		return _nan_value(); // a fractional power of a negative number
 	}
 	if (p_base.is_zero()) {
 		return p_power > 0 ? Value() : _inf(false);
@@ -442,7 +442,7 @@ BlaziumBigNum::Value BlaziumBigNum::power(const Value &p_base, double p_power) {
 
 BlaziumBigNum::Value BlaziumBigNum::root_of(const Value &p_value, int64_t p_n) {
 	if (p_n == 0 || p_value.is_nan()) {
-		return _nan();
+		return _nan_value();
 	}
 	if (p_n == 1) {
 		return p_value;
@@ -452,7 +452,7 @@ BlaziumBigNum::Value BlaziumBigNum::root_of(const Value &p_value, int64_t p_n) {
 	}
 	if (_negative(p_value) && !p_value.is_zero()) {
 		if (p_n % 2 == 0) {
-			return _nan();
+			return _nan_value();
 		}
 		Value positive = p_value;
 		positive.mantissa = -positive.mantissa;
@@ -526,7 +526,7 @@ Ref<BlaziumBigNum> BlaziumBigNum::_wrap(const Value &p_value) {
 }
 
 BlaziumBigNum::Value BlaziumBigNum::_of(const Ref<BlaziumBigNum> &p_other) {
-	ERR_FAIL_COND_V_MSG(p_other.is_null(), _nan(), "BlaziumBigNum: the other number is null.");
+	ERR_FAIL_COND_V_MSG(p_other.is_null(), _nan_value(), "BlaziumBigNum: the other number is null.");
 	return p_other->value;
 }
 
@@ -641,14 +641,14 @@ Ref<BlaziumBigNum> BlaziumBigNum::max_of(const Ref<BlaziumBigNum> &p_a, const Re
 	const Value a = _of(p_a);
 	const Value b = _of(p_b);
 	const int order = compare(a, b);
-	return _wrap(order == 2 ? _nan() : (order >= 0 ? a : b));
+	return _wrap(order == 2 ? _nan_value() : (order >= 0 ? a : b));
 }
 
 Ref<BlaziumBigNum> BlaziumBigNum::min_of(const Ref<BlaziumBigNum> &p_a, const Ref<BlaziumBigNum> &p_b) {
 	const Value a = _of(p_a);
 	const Value b = _of(p_b);
 	const int order = compare(a, b);
-	return _wrap(order == 2 ? _nan() : (order <= 0 ? a : b));
+	return _wrap(order == 2 ? _nan_value() : (order <= 0 ? a : b));
 }
 
 void BlaziumBigNum::parse_mantissa_exponent(double p_mantissa, int64_t p_exponent) {
@@ -684,7 +684,7 @@ Ref<BlaziumBigNum> BlaziumBigNum::get_inf() {
 }
 
 Ref<BlaziumBigNum> BlaziumBigNum::get_nan() {
-	return _wrap(_nan());
+	return _wrap(_nan_value());
 }
 
 Ref<BlaziumBigNum> BlaziumBigNum::get_max() {

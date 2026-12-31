@@ -359,7 +359,8 @@ TEST_CASE("[WorkerThreadPool] Synchronous group with a cost hint runs small grou
 		}
 		CHECK(wrong == 0);
 		if (round >= 2) {
-			CHECK_MESSAGE(hint_threads.size() == 1 && hint_threads.has(Thread::get_caller_id()), "A group below the cutoff left the calling thread.");
+			const bool only_caller = hint_threads.size() == 1 && hint_threads.has(Thread::get_caller_id());
+			CHECK_MESSAGE(only_caller, "A group below the cutoff left the calling thread.");
 		}
 	}
 	CHECK(hint.run_inline);

@@ -17,6 +17,7 @@ extends Node3D
 #   --noslope          switch the slope rule off
 #   --nomacro          switch the macro variation off
 #   --flat             flat terrain at height 10 (checks the clipmap borders)
+#   --brush            check the brush API (raise, lower, smooth, flatten, paint, region undo) and draw a hill and a painted patch onto the terrain
 #   --crack            magenta background, counts background pixels that show through the terrain (cracks) and prints them
 
 var out := "user://shot.png"
@@ -96,6 +97,7 @@ func _ready() -> void:
 	var crack := false
 	var noterrain := false
 	var lifecycle := false
+	var brush := false
 	var noshadow := false
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--out="):
@@ -134,6 +136,8 @@ func _ready() -> void:
 			noterrain = true
 		elif a == "--lifecycle":
 			lifecycle = true
+		elif a == "--brush":
+			brush = true
 		elif a == "--noshadow":
 			noshadow = true
 
@@ -255,6 +259,11 @@ func _ready() -> void:
 	if ray:
 		_check_ray(terrain, data, center)
 
+	if brush:
+		_check_brush(terrain, data, center)
+		for i in 6:
+			await get_tree().process_frame
+
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(out)
 	if crack:
@@ -305,3 +314,83 @@ func _count_magenta(img: Image) -> int:
 			if p.r > 0.9 and p.g < 0.1 and p.b > 0.9:
 				n += 1
 	return n
+
+
+func _check_brush(terrain: BBTerrain, main_data: BBTerrainData, center: Vector3) -> void:
+	var d := BBTerrainData.new()
+	d.create(65, 1.0, 10.0)
+	var ok := true
+	var c := Vector2(32.0, 32.0)
+	var original := d.heights.duplicate()
+
+	# Raise: full strength inside the hard core, nothing outside the radius.
+	var rect := d.apply_brush(BBTerrainData.BRUSH_RAISE, c, 8.0, 2.0, 0.5)
+	var raised_center := d.get_height(32, 32)
+	var outside := d.get_height(32 + 9, 32)
+	var edge := d.get_height(32 + 7, 32)
+	print("BRUSH raise: center=", raised_center, " edge(7 of 8 m)=", edge, " outside=", outside, " rect=", rect)
+	ok = ok and is_equal_approx(raised_center, 12.0) and is_equal_approx(outside, 10.0) and edge > 10.0 and edge < 12.0
+	ok = ok and rect.has_point(Vector2i(32, 32)) and rect.size.x <= 19
+
+	# Region undo: put the old values back, the grid must be identical to the start.
+	d.set_height_region(rect, _slice(original, 65, rect))
+	var same := true
+	for i in original.size():
+		if d.heights[i] != original[i]:
+			same = false
+	print("BRUSH region restore identical: ", same)
+	ok = ok and same
+
+	# Lower is the opposite of raise.
+	d.apply_brush(BBTerrainData.BRUSH_RAISE, c, 8.0, 2.0, 0.5)
+	d.apply_brush(BBTerrainData.BRUSH_LOWER, c, 8.0, 2.0, 0.5)
+	var back := true
+	for i in original.size():
+		if absf(d.heights[i] - original[i]) > 0.0001:
+			back = false
+	print("BRUSH raise then lower returns to the start: ", back)
+	ok = ok and back
+
+	# Smooth: a spike gets lower, the average of the neighbors stays.
+	d.set_height(32, 32, 30.0)
+	d.apply_brush(BBTerrainData.BRUSH_SMOOTH, c, 4.0, 1.0, 0.0)
+	var smoothed := d.get_height(32, 32)
+	print("BRUSH smooth: spike 30 -> ", smoothed)
+	ok = ok and smoothed < 15.0 and smoothed > 10.0
+
+	# Flatten: pulled toward the target.
+	d.apply_brush(BBTerrainData.BRUSH_FLATTEN, c, 6.0, 1.0, 0.0, 0, 20.0)
+	print("BRUSH flatten: ", d.get_height(32, 32), " ", d.get_height(30, 33))
+	ok = ok and is_equal_approx(d.get_height(32, 32), 20.0) and is_equal_approx(d.get_height(30, 33), 20.0)
+
+	# Paint: weights always add up to 255, layer 1 grows with each dab.
+	var w0 := d.get_splat(32, 32)
+	d.apply_brush(BBTerrainData.BRUSH_PAINT, c, 6.0, 0.4, 0.0, 1)
+	var w1 := d.get_splat(32, 32)
+	d.apply_brush(BBTerrainData.BRUSH_PAINT, c, 6.0, 0.4, 0.0, 1)
+	var w2 := d.get_splat(32, 32)
+	var sum := (w2.r + w2.g + w2.b + w2.a)
+	print("BRUSH paint: ", w0, " ", w1, " ", w2, " sum=", sum)
+	ok = ok and w1.g > w0.g and w2.g > w1.g and absf(sum - 1.0) < 0.02
+	var splat_before := d.get_splat_region(Rect2i(30, 30, 4, 4))
+	d.apply_brush(BBTerrainData.BRUSH_PAINT, c, 6.0, 1.0, 0.0, 3)
+	d.set_splat_region(Rect2i(30, 30, 4, 4), splat_before)
+	ok = ok and d.get_splat_region(Rect2i(30, 30, 4, 4)) == splat_before
+
+	# A dab outside of the terrain does nothing.
+	var none := d.apply_brush(BBTerrainData.BRUSH_RAISE, Vector2(500, 500), 5.0, 1.0, 0.5)
+	print("BRUSH outside: rect=", none)
+	ok = ok and none.size == Vector2i.ZERO
+
+	# On the visible terrain: a hill and a painted patch.
+	main_data.apply_brush(BBTerrainData.BRUSH_RAISE, Vector2(center.x + 100.0, center.z + 60.0), 60.0, 30.0, 0.8)
+	main_data.apply_brush(BBTerrainData.BRUSH_PAINT, Vector2(center.x - 60.0, center.z + 30.0), 50.0, 1.0, 0.4, 3)
+	main_data.apply_brush(BBTerrainData.BRUSH_PAINT, Vector2(center.x - 60.0, center.z + 30.0), 25.0, 1.0, 0.1, 1)
+	print("BRUSH ", "ok" if ok else "FAILED")
+
+func _slice(arr: PackedFloat32Array, res: int, r: Rect2i) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	for z in r.size.y:
+		for x in r.size.x:
+			out.append(arr[(r.position.y + z) * res + r.position.x + x])
+	return out

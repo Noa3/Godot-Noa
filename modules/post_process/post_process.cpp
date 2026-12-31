@@ -504,9 +504,19 @@ int PostProcess::_get_motion_blur_samples(int p_quality) const {
 	return SAMPLES[CLAMP(quality, 1, PostProcessMotionBlur::QUALITY_MAX - 1)];
 }
 
+// The mobile renderer cannot hand the resolved depth buffer to an effect while MSAA is on.
+bool PostProcess::_depth_unavailable(Camera3D *p_camera) const {
+	Viewport *viewport = p_camera->get_viewport();
+	return viewport != nullptr && viewport->get_msaa_3d() != Viewport::MSAA_DISABLED && RS::get_singleton()->get_current_rendering_method() == "mobile";
+}
+
 bool PostProcess::_update_motion_blur(Camera3D *p_camera, CameraState &p_state) {
 	Ref<PostProcessMotionBlur> override = p_state.blended->get_override(SNAME("PostProcessMotionBlur"));
-	const bool wanted = motion_blur_enabled && bool(GLOBAL_GET("rendering/post_process/motion_blur/enabled")) && override.is_valid() && override->get_intensity() > 0.001f && override->get_shutter_angle() > 0.5f && (override->is_camera_motion() || override->is_object_motion());
+	bool wanted = motion_blur_enabled && bool(GLOBAL_GET("rendering/post_process/motion_blur/enabled")) && override.is_valid() && override->get_intensity() > 0.001f && override->get_shutter_angle() > 0.5f && (override->is_camera_motion() || override->is_object_motion());
+	if (wanted && _depth_unavailable(p_camera)) {
+		WARN_PRINT_ONCE("Motion blur needs the resolved depth buffer, which the mobile renderer does not provide with MSAA. It is skipped.");
+		wanted = false;
+	}
 	if (!wanted) {
 		if (p_state.motion_blur.is_valid() && p_state.motion_blur_active) {
 			p_state.motion_blur->set_enabled(false);

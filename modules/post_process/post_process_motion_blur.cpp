@@ -108,13 +108,8 @@ void PostProcessMotionBlurEffect::_render(int p_effect_callback_type, const Rend
 	// Without a velocity buffer (the mobile renderer) only the camera's own movement can be blurred, from the depth buffer.
 	const bool has_velocity = rb->has_velocity_buffer(false);
 	const bool object_motion = s.object_motion && has_velocity;
-	if (!has_velocity && rb->get_msaa_3d() != RSE::VIEWPORT_MSAA_DISABLED) {
-		// The mobile renderer does not resolve the depth buffer for effects.
-		if (!warned_unsupported) {
-			warned_unsupported = true;
-			WARN_PRINT("Motion blur needs the resolved depth buffer, which the mobile renderer does not provide with MSAA. It is skipped.");
-		}
-		return;
+	if (RenderingServer::get_singleton()->get_current_rendering_method() == "mobile" && rb->get_msaa_3d() != RSE::VIEWPORT_MSAA_DISABLED) {
+		return; // PostProcess does not start the effect in this case (and says why); the viewport may have changed since.
 	}
 	if (!s.camera_motion && !object_motion) {
 		return;

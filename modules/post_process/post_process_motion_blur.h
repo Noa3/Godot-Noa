@@ -78,7 +78,6 @@ private:
 	Transform3D last_camera_transform;
 	Projection last_camera_projection;
 
-	bool warned_unsupported = false;
 
 	static void _free_buffers(const Array &p_buffers);
 	void _render(int p_effect_callback_type, const RenderData *p_render_data);

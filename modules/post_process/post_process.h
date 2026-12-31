@@ -105,6 +105,7 @@ class PostProcess : public Object {
 	// Returns true if the motion blur effect has to be part of the camera's compositor.
 	bool _update_motion_blur(Camera3D *p_camera, CameraState &p_state);
 	int _get_motion_blur_samples(int p_quality) const;
+	bool _depth_unavailable(Camera3D *p_camera) const;
 	void _source_environment_changed();
 	void _release_camera(CameraState &p_state);
 	void _release_all();

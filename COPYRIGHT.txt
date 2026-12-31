@@ -139,7 +139,7 @@ Files: modules/assettags/*
  modules/dotcsv/*
  modules/dotini/*
  modules/dragonbones/*
- modules/goap/*
+ modules/goap/editor/*
  modules/httpserver/*
  modules/json_module/*
  modules/justamcp/*

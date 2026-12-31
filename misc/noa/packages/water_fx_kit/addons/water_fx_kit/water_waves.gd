@@ -80,6 +80,25 @@ func height_at(world_xz: Vector2) -> float:
 	return level + displacement(p).y
 
 
+## Velocity of the water surface above a world position (the orbital motion of the Gerstner layers).
+func velocity_at(world_xz: Vector2) -> Vector3:
+	var x0 := world_xz
+	for i in 3:
+		var d := displacement(x0)
+		x0 = world_xz - Vector2(d.x, d.z)
+	var v := Vector3.ZERO
+	for i in waves.size():
+		var w := waves[i]
+		if w.w <= 0.0:
+			continue
+		var f := w.z * (w.x * x0.x + w.y * x0.y) - extra[i].x * time
+		var s := sin(f)
+		v.x += extra[i].y * w.w * extra[i].x * s * w.x
+		v.z += extra[i].y * w.w * extra[i].x * s * w.y
+		v.y -= w.w * extra[i].x * cos(f)
+	return v
+
+
 ## The wave constants as the first eight vec4 of the shader parameter block.
 func write_to(block: PackedFloat32Array) -> void:
 	for i in LAYERS:

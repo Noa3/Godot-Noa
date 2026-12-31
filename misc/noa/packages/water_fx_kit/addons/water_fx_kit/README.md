@@ -1,0 +1,48 @@
+# Water FX Kit
+
+An optional package of GodotN: nothing is installed into a project until you pick it in the package manager. Extra effects for the `BBWater` node (module water).
+
+## Caustics: `WaterCaustics3D`
+
+Waves focus sunlight into bright, slowly moving lines on the floor under the water. Add a `WaterCaustics3D` node as a child of the `BBWater` node, and make sure there is a `DirectionalLight3D` (the sun) in the scene. Nothing else is needed: the node follows the camera, reads the waves and the sun, and adds the lines to the floor under the water.
+
+**How it works.** Every few frames a compute shader follows beams from the sun: each beam is bent at the wave surface (Snell's law), falls to the floor and adds its light to the cells it lands in. The same beams through flat water give a reference, and the map holds the ratio of the two, so a sloped floor or the grid of beams leaves no pattern of its own. Where waves squeeze the beams together the ratio rises, where they spread them it falls. Floor heights come from a coarse grid of downward physics rays. A compositor effect then brightens the floor in the lit scene colour, below the water level, before the water copies the screen for its refraction, so the lines are also seen through the water.
+
+Because the effect multiplies the colour the scene has already lit, a dark floor shows weak lines and a floor in shadow stays dark. For objects in the way of the sun there is also a short test against the depth buffer (`occlusion`): the lines vanish where something on the screen is between the floor and the sun.
+
+| Property | Meaning |
+| --- | --- |
+| `water`, `sun`, `target` | The `BBWater` node, the light and what the window follows. Empty: parent, first `DirectionalLight3D`, current camera. |
+| `window_size` | Metres around the target that get caustics. Quality sets the map size, so a larger window means coarser lines. |
+| `quality` | Low to Ultra: map 96, 160, 256, 384 cells per side, an update every 4, 3, 2, 1 frames. |
+| `strength`, `tint` | How much the lines brighten the floor and their colour. |
+| `softness` | Widens the sun's disc. 1 is the real sun (thin, flickering lines), 3 (default) is softer. |
+| `threshold` | Ratio to flat water below which nothing is added. |
+| `fade_depth` | Depth in metres at which the lines have faded to a third. |
+| `default_floor_depth`, `ground_mask` | Depth where no ray finds a floor, and the physics layers that count as floor. |
+| `occlusion`, `occlusion_reach` | Hides the lines under things the screen shows between floor and sun. |
+| `attach_to_camera` | Adds the effect to the compositor of the current camera. Off: call `get_effect()` and place it yourself. |
+
+## Limits (version 0.1)
+
+- **Forward+ only.** The Compatibility renderer has no compute shaders and no compositor effects. The Mobile renderer keeps its colour buffer in a format that compute shaders cannot write. In both the node does nothing and `status` says why.
+- Floor height comes from physics rays, so the floor needs a collision shape. A roof, boat deck or bridge in the way of the ray counts as floor; use `ground_mask` to select only the ground.
+- One bounce only: no light reflected inside the water, no scattering, no lines on objects floating in the water. Only the floor window under the target gets lines.
+- The occlusion test sees what is on the screen. A shadow from something outside the screen is not removed.
+- The lines are added to the colour of lit surfaces, so a surface with strong emission also gets them.
+- Not measured on a real graphics card yet; the tests run on a software Vulkan driver.
+
+## Tests
+
+In the package folder (needs a build with `BBWater`):
+
+```
+godot --path . --rendering-method forward_plus --rendering-driver vulkan -s tests/run.gd
+godot --path . --rendering-method forward_plus -s tests/quit_midway.gd
+```
+
+`run.gd` checks that the wave table equals `BBWater.get_height_at()` (largest difference 0), that flat water gives a ratio of 1 everywhere, that waves keep the mean light (about 1.02) while the peak reaches 3 times flat water, that the pattern moves, that the effect brightens only the floor under the water inside the window, and that the floor in the shadow of a platform gets far less. `quit_midway.gd` closes the program while the effect is running.
+
+## Licence
+
+See `LICENSE.md`. The package contains no third-party code or assets.

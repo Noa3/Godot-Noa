@@ -1,0 +1,54 @@
+// Shared by the caustics kernels. One storage buffer of 16 vec4 holds every constant, so the CPU writes one block per update.
+//
+//  P[0..3]   gerstner waves: (dir.x, dir.y, k, amplitude)
+//  P[4..7]   per wave: (omega, steepness factor q, 0, 0)
+//  P[8]      floor window: (origin.x, origin.z, cell size, cells per side)
+//  P[9]      beam lattice origin on the water surface (x, z), floor texture cells per side, unused
+//  P[10]     direction to the sun (xyz), mean water level (w)
+//  P[11]     (wave time, sun radius, 1 / index of refraction, reflectance at normal incidence)
+//  P[12]     (floor height where no ray hit, fade depth, ratio limit, gain)
+//  P[13]     (tint rgb, threshold)
+
+layout(set = 0, binding = 0, std430) restrict readonly buffer ParamBuffer {
+	vec4 P[16];
+};
+
+const float FIXED = 4096.0;
+
+int cells_per_side() {
+	return int(P[8].w + 0.5);
+}
+
+// Surface point of the lattice position x0: displacement, slope of the drawn normal, and the area factor of the
+// horizontal displacement (1 for a sine wave, below 1 where crests squeeze together).
+vec3 surface_at(vec2 x0, out vec2 slope, out float area) {
+	vec3 d = vec3(0.0);
+	slope = vec2(0.0);
+	float m00 = 0.0;
+	float m01 = 0.0;
+	float m11 = 0.0;
+	for (int i = 0; i < 4; i++) {
+		vec2 dir = P[i].xy;
+		float k = P[i].z;
+		float a = P[i].w;
+		float f = k * dot(dir, x0) - P[4 + i].x * P[11].x;
+		float c = cos(f);
+		float s = sin(f);
+		float q = P[4 + i].y;
+		d.xz += q * a * dir * c;
+		d.y += a * s;
+		slope += dir * (k * a * c);
+		float t = q * a * k * s;
+		m00 += t * dir.x * dir.x;
+		m01 += t * dir.x * dir.y;
+		m11 += t * dir.y * dir.y;
+	}
+	area = max((1.0 - m00) * (1.0 - m11) - m01 * m01, 0.05);
+	return d;
+}
+
+float schlick(float cos_theta) {
+	float m = clamp(1.0 - cos_theta, 0.0, 1.0);
+	float m2 = m * m;
+	return P[11].w + (1.0 - P[11].w) * m2 * m2 * m;
+}

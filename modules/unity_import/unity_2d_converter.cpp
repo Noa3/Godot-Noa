@@ -30,6 +30,8 @@
 
 #include "unity_2d_converter.h"
 
+#include "scene/2d/physics/animatable_body_2d.h"
+
 #include "unity_animation_converter.h"
 #include "unity_import_report.h"
 #include "unity_meta_settings.h"
@@ -315,6 +317,8 @@ struct Ctx {
 		Node2D *shape = nullptr;
 		Node2D *owner_node = nullptr; // The object the shape belongs to.
 		Node2D *body = nullptr; // The Rigidbody2D node it has to be attached to.
+		uint32_t layer = 0; // The collision layer and mask of the object the shape came from.
+		uint32_t mask = 0;
 	};
 	Vector<PendingShape> pending_shapes;
 	// URP 2D lighting: lit sprites are the texture times the sum of all lights, and Global lights are an even base brightness.
@@ -1265,6 +1269,8 @@ Node2D *_convert_node(Ctx &p_ctx, const Node3D *p_node, Vector2 p_grid_cell, con
 			Ctx::PendingShape ps;
 			ps.shape = shape;
 			ps.body = p_body_ancestor;
+			ps.layer = r.loose_layer;
+			ps.mask = r.loose_mask;
 			p_ctx.pending_shapes.push_back(ps);
 		}
 	}
@@ -1561,6 +1567,7 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 		UnityAnimationConverter::build_animator(pa.node, pa.data, p_host);
 	}
 	// Shapes of child objects belong to the Rigidbody2D above them (Unity compound colliders).
+	HashMap<String, AnimatableBody2D *> own_bodies;
 	for (const Ctx::PendingShape &ps : ctx.pending_shapes) {
 		if (!ps.shape) {
 			continue;
@@ -1573,7 +1580,31 @@ Node2D *Unity2DConverter::flatten(const Node3D *p_root, UnityPhysicsConverter::H
 			} else {
 				ps.shape->set_transform(body_global.affine_inverse() * _global_of(ps.owner_node) * ps.shape->get_transform());
 			}
-			ps.body->add_child(ps.shape, true);
+			Node *parent = ps.body;
+			CollisionObject2D *co = Object::cast_to<CollisionObject2D>(ps.body);
+			if (co && co->get_collision_layer() == 0 && co->get_collision_mask() == 0) {
+				// A Rigidbody2D without shapes of its own takes the layer of its first child collider.
+				co->set_collision_layer(ps.layer);
+				co->set_collision_mask(ps.mask);
+			}
+			if (co && (ps.layer != co->get_collision_layer() || ps.mask != co->get_collision_mask())) {
+				// A child collider on another Unity layer than its Rigidbody keeps its own layer and mask: its shapes go to a kinematic body
+				// that moves with the Rigidbody (the shapes of one body have one layer and mask).
+				const String key = vformat("%d/%d/%d", (int64_t)ps.body->get_instance_id(), (int64_t)ps.layer, (int64_t)ps.mask);
+				AnimatableBody2D **found = own_bodies.getptr(key);
+				AnimatableBody2D *own = found ? *found : nullptr;
+				if (!own) {
+					own = memnew(AnimatableBody2D);
+					own->set_name(String(ps.owner_node->get_name()) + " Collider");
+					own->set_collision_layer(ps.layer);
+					own->set_collision_mask(ps.mask);
+					ps.body->add_child(own, true);
+					own_bodies[key] = own;
+					UnityImportReport::count("physics:child collider on another layer than its Rigidbody keeps its own layer and mask (kinematic child body)");
+				}
+				parent = own;
+			}
+			parent->add_child(ps.shape, true);
 		} else {
 			memdelete(ps.shape);
 		}

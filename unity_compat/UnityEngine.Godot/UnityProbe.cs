@@ -43,6 +43,7 @@ namespace UnityEngine
                 else if (part.StartsWith("meshes=")) Meshes(tree.Root, part.Substring(7), sb);
                 else if (part.StartsWith("overlaypng=")) OverlayPngs(tree.Root, part.Substring(11), sb);
             }
+            if (setting.Contains("lights")) Lights(tree.Root, sb);
             if (setting.Contains("particles")) Particles(tree.Root, sb);
             if (setting.Contains("skin")) Skins(tree.Root, sb);
             if (setting.Contains("blend")) BlendPositions(tree.Root, sb);
@@ -50,6 +51,24 @@ namespace UnityEngine
             if (setting.Contains("cameras")) Cameras(tree.Root, sb);
             Godot.GD.Print(sb.ToString());
         }
+
+        // lights: every environment, camera (cull mask, environment, exposure attributes) and light of the tree, to tell a washed out picture from a
+        // wrong material (exposure, tone mapping, ambient and light energy decide the brightness).
+        static void Lights(Godot.Node root, StringBuilder sb)
+        {
+            int count = 0;
+            foreach (var n in All(root))
+            {
+                if (n is Godot.WorldEnvironment we)
+                    sb.AppendLine($"worldenv {we.GetPath()} {EnvText(we.Environment)} attributes={AttrText(we.CameraAttributes)}");
+                else if (n is Godot.Camera3D cam)
+                    sb.AppendLine($"camera3d {cam.GetPath()} current={cam.Current} cull_mask={cam.CullMask} projection={cam.Projection} size={cam.Size} near={cam.Near} far={cam.Far} viewport={cam.GetViewport()?.GetPath()} environment={(cam.Environment != null ? EnvText(cam.Environment) : "none")} attributes={AttrText(cam.Attributes)}");
+                else if (n is Godot.Light3D lt && count++ < 60)
+                    sb.AppendLine($"light {lt.GetPath()} {lt.GetClass()} visible={lt.IsVisibleInTree()} energy={lt.LightEnergy} indirect={lt.LightIndirectEnergy} color={lt.LightColor} cull_mask={lt.LightCullMask} shadow={lt.ShadowEnabled} bake={lt.LightBakeMode}");
+            }
+        }
+        static string EnvText(Godot.Environment env) => env == null ? "none" : $"Environment(background={env.BackgroundMode} tonemap={env.TonemapMode} exposure={env.TonemapExposure} white={env.TonemapWhite} ambient_source={env.AmbientLightSource} ambient={env.AmbientLightColor} ambient_energy={env.AmbientLightEnergy} sky_contribution={env.AmbientLightSkyContribution} glow={env.GlowEnabled} adjustments={env.AdjustmentEnabled} brightness={env.AdjustmentBrightness} contrast={env.AdjustmentContrast} saturation={env.AdjustmentSaturation})";
+        static string AttrText(Godot.CameraAttributes a) => a == null ? "none" : $"{a.GetClass()}(exposure_multiplier={a.ExposureMultiplier} sensitivity={a.ExposureSensitivity} auto_exposure={a.AutoExposureEnabled})";
 
         // subtree=/root/Path: for every node below the path (and the node itself): class, visibility, the alpha it ends up with, render
         // layer, where it is, whether a picture is set, and the canvas layer and viewport it is drawn in. Separates "not drawn" from

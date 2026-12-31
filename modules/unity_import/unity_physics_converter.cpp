@@ -320,6 +320,8 @@ UnityPhysicsConverter::Result3D UnityPhysicsConverter::convert_3d(const Vector<c
 				result.loose_shapes.push_back(e.node);
 			}
 		}
+		result.loose_layer = layer_bits;
+		result.loose_mask = layer_mask;
 		result.body = area;
 		result.body_suffix = "Trigger";
 		return result;
@@ -1025,6 +1027,8 @@ UnityPhysicsConverter::Result2D UnityPhysicsConverter::convert_2d(const Vector<c
 				result.loose_shapes.push_back(e.node);
 			}
 		}
+		result.loose_layer = layer_bits;
+		result.loose_mask = layer_mask;
 		result.body = area;
 		result.body_suffix = "Trigger";
 		result.scale_baked = false;

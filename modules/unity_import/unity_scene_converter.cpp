@@ -30,6 +30,8 @@
 
 #include "unity_scene_converter.h"
 
+#include "scene/3d/physics/animatable_body_3d.h"
+
 #include "unity_2d_converter.h"
 #include "unity_animation_converter.h"
 #include "unity_asset.h"
@@ -1039,6 +1041,8 @@ Node3D *UnitySceneConverter::_build_game_object(const UnityYAML::Document &p_go)
 		PendingCompound pc;
 		pc.node = primary;
 		pc.shapes = loose_shapes_out;
+		pc.layer = loose_layer_out;
+		pc.mask = loose_mask_out;
 		pending_compounds.push_back(pc);
 		loose_shapes_out.clear();
 	}
@@ -1103,6 +1107,8 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 			_add_node(r_primary, phys.body, p_name, phys.body_suffix);
 		}
 		loose_shapes_out = phys.loose_shapes;
+		loose_layer_out = phys.loose_layer;
+		loose_mask_out = phys.loose_mask;
 		for (const UnityYAML::Document *c : p_components) {
 			if (c->class_id != UnityPhysicsConverter::CLASS_HINGE_JOINT) {
 				continue;
@@ -2139,9 +2145,25 @@ void UnitySceneConverter::_attach_compound_shapes() {
 		if (body) {
 			// Shapes keep their place in the world: body-local transform = inverse(body) * object * shape.
 			const Transform3D to_body = _global_transform(body).affine_inverse() * _global_transform(pc.node);
+			// A child collider on another Unity layer than the body keeps its own layer and mask: its shapes go to a kinematic body that moves
+			// with the Rigidbody (the shapes of one body can have one layer and mask only).
+			AnimatableBody3D *own = nullptr;
+			if (!pc.shapes.is_empty() && body->get_collision_layer() == 0 && body->get_collision_mask() == 0) {
+				// A Rigidbody without shapes of its own takes the layer of its first child collider.
+				body->set_collision_layer(pc.layer);
+				body->set_collision_mask(pc.mask);
+			}
+			if (!pc.shapes.is_empty() && (pc.layer != body->get_collision_layer() || pc.mask != body->get_collision_mask())) {
+				own = memnew(AnimatableBody3D);
+				own->set_name(String(pc.node->get_name()) + " Collider");
+				own->set_collision_layer(pc.layer);
+				own->set_collision_mask(pc.mask);
+				body->add_child(own, true);
+				UnityImportReport::count("physics:child collider on another layer than its Rigidbody keeps its own layer and mask (kinematic child body)");
+			}
 			for (Node3D *shape : pc.shapes) {
 				shape->set_transform(to_body * shape->get_transform());
-				body->add_child(shape, true);
+				(own ? static_cast<Node *>(own) : static_cast<Node *>(body))->add_child(shape, true);
 			}
 		} else {
 			// The Rigidbody lives in another file (or does not exist): the object keeps its own static body.

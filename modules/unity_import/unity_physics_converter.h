@@ -85,6 +85,9 @@ public:
 		// Compound mode: solid shapes of a child object. They are in the object's own space and
 		// must be added to the parent Rigidbody's node by the caller.
 		Vector<Node3D *> loose_shapes;
+		// The collision layer and mask of the object the loose shapes came from (Unity layers are per collider object).
+		uint32_t loose_layer = 0;
+		uint32_t loose_mask = 0;
 	};
 
 	struct Space2D {
@@ -96,6 +99,8 @@ public:
 		Node2D *body = nullptr; // RigidBody2D, StaticBody2D or Area2D, or null.
 		const char *body_suffix = "Body";
 		Vector<Node2D *> loose_shapes;
+		uint32_t loose_layer = 0;
+		uint32_t loose_mask = 0;
 		// RigidBody2D ignores its node's scale, so the scale was baked into the shapes.
 		// The caller has to set the node's scale to 1 in that case.
 		bool scale_baked = false;

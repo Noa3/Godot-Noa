@@ -615,6 +615,19 @@ Dictionary RenderQuality::get_hardware_summary() const {
 		d["host_visible_video_memory"] = host_visible_video_memory;
 		// Only a discrete card with such memory is Resizable BAR; on an integrated GPU it is just the shared memory.
 		d["resizable_bar"] = host_visible_video_memory && info.device == HardwareTier::DEVICE_DISCRETE;
+		String bar_reason;
+		if (info.device == HardwareTier::DEVICE_DISCRETE) {
+			if (host_visible_video_memory) {
+				bar_reason = "The driver offers video memory the CPU can write to directly, larger than the 256 MiB window of a card without Resizable BAR.";
+			} else {
+				bar_reason = "The driver offers no video memory the CPU can write to beyond the 256 MiB window, or none at all. Resizable BAR (Smart Access Memory) is off or not supported: check 'Above 4G Decoding' and 'Resizable BAR' in the BIOS, and that the driver and the operating system support it.";
+			}
+		} else if (info.device == HardwareTier::DEVICE_INTEGRATED) {
+			bar_reason = "Integrated GPU: it uses the shared system memory, so Resizable BAR does not apply.";
+		} else {
+			bar_reason = "Not a discrete card, so Resizable BAR does not apply.";
+		}
+		d["resizable_bar_reason"] = bar_reason;
 		d["shader_float16"] = rd->has_feature(RenderingDevice::SUPPORTS_HALF_FLOAT);
 		d["attachment_vrs"] = rd->has_feature(RenderingDevice::SUPPORTS_ATTACHMENT_VRS);
 		d["ray_query"] = rd->has_feature(RenderingDevice::SUPPORTS_RAY_QUERY);

@@ -125,6 +125,7 @@ TEST_CASE("[HardwareTier][RenderQuality] The singleton describes this device") {
 		CHECK(summary.has("device_api"));
 		CHECK(summary.has("host_visible_video_memory"));
 		CHECK(summary.has("resizable_bar"));
+		CHECK(!String(summary["resizable_bar_reason"]).is_empty());
 		CHECK(summary.has("subgroup_size"));
 	}
 #endif

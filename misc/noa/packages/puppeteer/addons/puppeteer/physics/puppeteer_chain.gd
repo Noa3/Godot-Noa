@@ -19,7 +19,8 @@ extends RefCounted
 ##
 ## Configuration (a [Dictionary]): [code]segments[/code] 1..8, [code]length[/code] (total, in the units of the figure),
 ## [code]stiffness[/code] ("soft", "low", "mid", "high") or [code]frequency[/code] (Hz of the whole chain), [code]drag[/code] 0..1,
-## [code]wind[/code] 0..1 (default 0), [code]intensity[/code] 0..2 (default 1).
+## [code]wind[/code] 0..1 (default 0), [code]intensity[/code] 0..2 (default 1), and optionally [code]damping[/code] (a damping ratio,
+## 0..2, which replaces the one that [code]drag[/code] gives). Everything that sets the feel can be changed while the chain runs.
 
 ## One angle unit of the output: 1.0 is 45 degrees.
 const NORM_45 := 4.0 / PI
@@ -43,9 +44,10 @@ var frequency := 1.8
 var drag := 0.4
 var wind := 0.0
 var intensity := 1.0
+## Damping ratio of the swing. Below 0 (the default) it follows [member drag]: 0.1 at drag 0 up to 0.9 at drag 1.
+var damping := -1.0
 
 var _rod := 100.0 # length of one rod
-var _gravity := 0.0 # units per second squared
 var _phase := 0.0
 var _x := PackedFloat64Array() # particle 0 is the root, particle k the end of rod k - 1
 var _y := PackedFloat64Array()
@@ -74,11 +76,10 @@ func _init(config := {}, phase := 0.0) -> void:
 	drag = clampf(_finite(float(config.get("drag", 0.4)), 0.4), 0.0, 1.0)
 	wind = clampf(_finite(float(config.get("wind", 0.0)), 0.0), 0.0, 1.0)
 	intensity = clampf(_finite(float(config.get("intensity", 1.0)), 1.0), 0.0, 2.0)
+	if config.has("damping") and is_finite(float(config["damping"])):
+		damping = clampf(float(config["damping"]), 0.0, 2.0)
 	_phase = _finite(phase, 0.0)
 	_rod = length / float(segments)
-	# a pendulum of length L swings at sqrt(g / L) / (2 pi); the chain gets the gravity of a pendulum as long as the whole chain
-	var omega := TAU * frequency
-	_gravity = omega * omega * length
 	for array: PackedFloat64Array in [_x, _y, _old_x, _old_y, _before_x, _before_y, _shown_x, _shown_y]:
 		array.resize(segments + 1)
 	reset()
@@ -191,12 +192,15 @@ func _advance(root_x: float, root_angle: float) -> void:
 	var to_go := root_x - _pin_x
 	_pin_x += clampf(to_go, -reach, reach)
 
-	# damping ratio from 0.1 (drag 0) to 0.9 (drag 1), as a loss of speed per step
-	var keep := exp(-2.0 * (0.1 + 0.8 * drag) * TAU * frequency * STEP)
-	var gx := sin(root_angle) * _gravity
-	var gy := cos(root_angle) * _gravity
+	# gravity of a pendulum as long as the whole chain (it swings at sqrt(g / L) / (2 pi)); damping ratio from 0.1 (drag 0) to 0.9 (drag 1), as a loss of speed per step
+	var omega := TAU * frequency
+	var gravity := omega * omega * length # units per second squared
+	var ratio := damping if damping >= 0.0 else 0.1 + 0.8 * drag
+	var keep := exp(-2.0 * ratio * omega * STEP)
+	var gx := sin(root_angle) * gravity
+	var gy := cos(root_angle) * gravity
 	if wind > 0.0:
-		gx += wind * _WIND_PUSH * _gravity * _wind_wave()
+		gx += wind * _WIND_PUSH * gravity * _wind_wave()
 	var dt2 := STEP * STEP
 	for i in range(1, segments + 1):
 		var vx := (_x[i] - _old_x[i]) * keep

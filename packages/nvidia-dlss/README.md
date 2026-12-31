@@ -63,7 +63,7 @@ with its value range (`UPSCALER DUMP` lines, see `docs/godot-noa/UPSCALER_PACKAG
 extensions against the enabled ones. `--validation` runs it with the Vulkan validation layers, `--dev-runtime` installs NVIDIA's
 development libraries (more logging, a debug overlay on Ctrl+Alt+F12).
 
-### Ray Reconstruction: what was tried (status 2026-12-29, stopped, picked up later)
+### Ray Reconstruction: what was tried (status 2026-12-31: search closed)
 
 Setup: RTX 5090, driver 620.85, NGX SDK 310.9.16 (Linux, Vulkan), path-traced test scene at 1280x720 -> 1920x1080. Result in every
 case below: NGX creates the feature without an error, `evaluate` returns success, and the output is **zeros** (the engine's output
@@ -114,6 +114,16 @@ What is new compared with the 17 variants of the earlier search:
 camera, 16-bit normals with a moving camera, and (only to tell which change mattered) the old 8-bit normals with a moving camera.
 The answer is the last line: `RESULT PASS` if one of the two 16-bit runs wrote a picture (the engine judges the output buffer, not the
 screen), else `RESULT FAIL`, and then the search is closed: Ray Reconstruction stays off and experimental.
+
+**Result of the retry (2026-12-31, RTX 5090, driver 620.85): `RESULT FAIL`.** All three runs (16-bit normals static, 16-bit normals with a
+moving camera, 8-bit normals with a moving camera as control) gave a black output (mean brightness 0.0012: only NVIDIA's dev overlay
+text). The feature was created (1280x720 to 1920x1080, quality 2, default preset, flags 0xb), the first evaluate returned 0x1, and every
+input looked right: colour mean 0.32 to 0.38 with maximum 3.5 to 3.9, depth, diffuse and specular albedo and normals in range, normals
+buffer format 96 (RGBA16F) in the 16-bit runs and 37 (SNORM8) in the control, no non-finite values, velocity zero when static and small
+when moving. So neither the normals format nor the lack of camera motion explains the black output. **The search is closed:** Ray
+Reconstruction stays off and experimental, with no default changed. Untried and not planned: linear depth instead of hardware depth,
+NVIDIA's own sample program, other GPUs (the RTX 3080 is excluded from tests). The setting `dlss_rr_normals_f16` stays as a debug switch
+(it removes a real format mismatch between shader and texture, but did not change the result).
 
 ### The debugging switches of the package
 

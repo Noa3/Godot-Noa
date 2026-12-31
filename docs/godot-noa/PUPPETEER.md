@@ -421,6 +421,7 @@ this better. Compared with Puppeteer it does better: lip sync from a vowel analy
 an audio bus, live and a little late), cue files for speech (expression and motion at times), a calm idle, and chain physics.
 It does not apply to us: its Python toolkit and the AI-assisted rigging (we have the helper), the OBS output, and its sample model
 (Touhou fan art with its own licence, no redistribution, no AI training): **never copied**, only the MIT code is used.
+Since 0.28.1 the chain physics, speech cues, lip track and calm idle are our own code (rebuilt from the documented behaviour, the tests and published methods); nothing of layered-avatar-studio is left in `THIRD_PARTY_NOTICES.md` (option names and defaults are interface facts, ideas need no credit).
 
 What was taken over (in GDScript, tested):
 
@@ -438,7 +439,7 @@ What was taken over (in GDScript, tested):
   3 s frame does not throw the head. Off by default; existing figures are unchanged.
 - `PuppeteerFigure.random_seed`: 0 (default) = random as before; any other value makes blink times and calm idle repeatable.
 
-`THIRD_PARTY_NOTICES.md` in the package keeps the copyright notices and the licence texts of layered-avatar-studio, of
+`THIRD_PARTY_NOTICES.md` in the package keeps the copyright notices and the licence texts of
 mesh-avatar-studio (its base and the origin of the cue format) and of Keshin2D (the origin of the lip analysis).
 `tests/run_speech.gd` has 97 checks. Not done: speaking is not in the Studio yet (preview with a sound), and Ogg or MP3 sounds
 need a vowel file with `vol` (only WAV can be measured).
@@ -485,10 +486,13 @@ file (see FORMAT.md) adds a chain of 1 to 8 rods per entry, opt-in: a figure wit
 move exactly as before (one change: a frame longer than 0.1 s now counts as 0.1 s for them, so a loading hitch cannot throw a spring;
 nothing differs below that).
 
-- `PuppeteerChain` (own code, method of layered-avatar-studio's physics, MIT, notices in the package): position-based rods under gravity
+- `PuppeteerChain` (own code since 0.28.0, tunable, from published methods and our own numbers): Verlet particles with distance constraints, i.e. rods under gravity
   in the space of a root, driven by how the root shifts (`x` inputs) and tilts (`angle` inputs). Output per rod and at the tip, from -1 to 1
   (1 = 45 degrees), also relative to the rod before it (`"relative": true`, for parts that hang one from the other), written to
   sliders like the output of a spring, so key shapes (rotate, lattice) do the drawing.
+- Feel (0.28.1): everything that sets the feel is a number the figure can change, per chain: `stiffness` or `frequency` (Hz of a pendulum as long as the chain),
+  `drag` (or `damping`, a damping ratio 0..2, which wins over `drag`), `wind` and `intensity` (the size of the sway in the outputs, 0..2). A project that wants the
+  sway of 0.27 or earlier can lower `intensity` (about 0.8) or raise `drag`; nothing in the file format changed.
 - Frame rate: fixed step 1/120 s, the leftover time carried over and the output interpolated between the last two steps (smooth at
   144 fps), the root input interpolated across the frame (the same path at 30 or 144 fps), a frame is at most 0.1 s, and the root
   particle moves at most a quarter of the chain per step (a jump of the input slides instead of tearing the rods). Tested: 30 and

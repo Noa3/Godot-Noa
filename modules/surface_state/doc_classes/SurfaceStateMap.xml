@@ -71,6 +71,12 @@
 				Number of cells along one side of the level's window, 0 when the level is not in use.
 			</description>
 		</method>
+		<method name="get_pending_steps" qualifiers="const">
+			<return type="int" />
+			<description>
+				How many time steps (counted per window) are still queued, which is more than zero while a catch-up runs over several frames, see [member catch_up_steps].
+			</description>
+		</method>
 		<method name="get_recorded_events" qualifiers="const">
 			<return type="Array" />
 			<description>
@@ -100,7 +106,7 @@
 		<method name="request_state_bytes">
 			<return type="void" />
 			<description>
-				Starts saving the state of the map into bytes (for the save system). Nothing waits: on the GPU the textures are read back by the device a frame or two later and packed (zstd) on a worker thread, and then [signal state_bytes_ready] is emitted with the bytes (empty if reading failed). The CPU backend only copies its arrays and packs them on a worker thread too. Only the two windows around the target are in the bytes; for a world that must remember more, save the recorded events instead ([method get_recorded_events]) and replay them with [method apply_event]. Replaying an old [code]advance[/code] is done in steps of half a second, so a long replay costs one step per half second of game time.
+				Starts saving the state of the map into bytes (for the save system). Nothing waits (if steps of a catch-up are still queued, see [member catch_up_steps], the save starts when they are done): on the GPU the textures are read back by the device a frame or two later and packed (zstd) on a worker thread, and then [signal state_bytes_ready] is emitted with the bytes (empty if reading failed). The CPU backend only copies its arrays and packs them on a worker thread too. Only the two windows around the target are in the bytes; for a world that must remember more, save the recorded events instead ([method get_recorded_events]) and replay them with [method apply_event]. Replaying an old [code]advance[/code] is done in steps of half a second, so a long replay costs one step per half second of game time.
 			</description>
 		</method>
 		<method name="restore_state_bytes">
@@ -154,6 +160,9 @@
 	<members>
 		<member name="auto_advance" type="bool" setter="set_auto_advance" getter="is_auto_advance" default="true">
 			Calls [method advance] every frame.
+		</member>
+		<member name="catch_up_steps" type="int" setter="set_catch_up_steps" getter="get_catch_up_steps" default="64">
+			The most time steps (rain, drying, snow, water flow; counted per window) that are given to the GPU in one frame. A long catch-up, like [method advance] with a large time, a replay of recorded events, or a time skip, would otherwise queue thousands of steps in a single frame, which a weak GPU does not survive (the driver gives up and the device is lost). The rest stays queued and is done over the next frames, so the map is a little behind during a catch-up. The CPU backend uses an eighth of this per frame. [method flush] and reading the state back still finish everything before they return, in slices that wait for the GPU in between.
 		</member>
 		<member name="coarse_cell" type="float" setter="set_coarse_cell" getter="get_coarse_cell" default="0.04">
 			Size of a cell of the coarse window in metres.

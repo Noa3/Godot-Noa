@@ -336,6 +336,7 @@ A fourth tested bundle (#786; Linux PC suite 2624/2624, cloud mono suite 2628/26
 
 - **Unity import.** The importers stay off in an ordinary Godot project and say so once, with an offer to turn them on (#748, #759). Object references set by prefab instances are kept (#761), 2D joints become Godot joints and work from C# (#756), the C# Input layer handles by-name keys, `anyKeyDown`, scroll delta and joystick names (#755), and API batch 2 adds platform symbols, checked on three public Unity projects (#762).
 - **Build protection** (**option**). Local names (variables, parameters, loop variables) can be renamed on export; local names are never reachable by a string, so no exclusion list is needed (#760). The same file now documents why renaming private functions was deliberately not built.
+- **Build protection: strings** (**option**). `gdscript/obfuscate_strings` hides string literals inside function bodies in exported scripts (scrambled text, same value at run time); constants, match patterns, annotations, class-level code and by-name lookups stay readable, and a report lists them. A hurdle against casual reading, not secrecy.
 - **Packages and editor.** Test Framework as an optional **package** (#425). Check Compatibility also finds deprecated names that have no dot in front (#767). The project manager finds an editor named `<name>-double` as well as `<name>.double` (#766).
 - **Benchmarks.** The physics/render benchmark timeout scales with the number of bodies (#764).
 
@@ -669,6 +670,7 @@ A twenty-seventh tested bundle (#1106; Linux PC suite 3 x 2806/2806, all builds 
 ## Merged on 2026-12-31 (test bundle 96)
 
 - Surface state and snow: a shared per-surface state map (wetness, snow depth) with GPU and CPU backends, off by default. Known limit: on weak GPUs a very long catch-up in one frame (1000+ `advance()` steps) can lose the Vulkan device; a fix that bounds the work per call follows.
+- Terrain and foliage read the surface state map: `BBTerrain` and `BBTerrainFoliage` show prints, wet ground, water and snow, and plants lie down in trodden lanes, when a `SurfaceStateMap` is in the scene (`use_surface_state` on both nodes, default on; no map or no module means the old shader and the same picture).
 - New optional packages: Precipitation Kit, Astronomy Kit, Water Flow Kit, Fluid Kit; Puppeteer 0.27.0, Meadow Kit 1.0.2; wind_kit 1.0.3 and decal_kit 1.2.5 follow the surface state changes.
 - Terrain and water improvements; Docker server template with a glibc fallback.
 
@@ -678,6 +680,13 @@ A twenty-seventh tested bundle (#1106; Linux PC suite 3 x 2806/2806, all builds 
 - Occlusion culling guard (pauses occlusion when it costs more than it saves), render lists built in parallel, path tracing radiance cache stage 2 (off by default).
 - Nested CanvasGroups (a back buffer per nesting level); mobile fp16 switch (default unchanged); Docker compose fixes; Meadow Kit 1.0.3; COPYRIGHT notices.
 - Known performance notes: the static shadow cache costs a little on integrated GPUs in light scenes, contact shadows are expensive at High on integrated GPUs.
+
+## Merged on 2026-12-31 (test bundle 98)
+
+- Surface state: `advance()` now bounds its GPU work (catch-up steps per frame, flush and read-back in slices), which fixes the Vulkan device-lost on integrated AMD GPUs during long catch-ups. BBTerrain and BBTerrainFoliage can read the surface state map (`use_surface_state`, default true; no map means the original shader).
+- Clang 23 editor builds with tests work again (casts in the Unity import module, doctest `__COUNTER__` only when tests=yes).
+- Export: pack method 5 puts small text-like files into shared blocks; optional GDScript string obfuscation (`gdscript/obfuscate_strings`).
+- Puppeteer 0.28.5: own chain physics, speech cues, lip track and calm idle.
 
 ## Known limits
 

@@ -19,6 +19,7 @@ func check(ok: bool, what: String) -> void:
 func _initialize() -> void:
 	await process_frame
 	test_solver()
+	test_tuning()
 	test_frame_rates()
 	test_robust()
 	test_validation()
@@ -88,6 +89,38 @@ func test_solver() -> void:
 	var one := PuppeteerChain.new({"segments": 1, "length": 100.0})
 	one.step(0.016, 20.0, 0.0)
 	check(is_equal_approx(one.tip(), one.angle(0)), "one segment: tip is the rod")
+
+
+## The feel can be dialled with frequency, drag, damping and intensity, also while the chain runs.
+func test_tuning() -> void:
+	var push := func(t: float) -> Vector2: return Vector2(60.0 if t > 1.0 else 0.0, 0.0)
+	var peak := func(cfg: Dictionary) -> float:
+		var lowest := 0.0
+		for e: Array in run_chain(cfg, 60, 8.0, push):
+			lowest = minf(lowest, e[1])
+		return lowest
+	var base := {"segments": 3, "length": 300.0, "stiffness": "mid", "drag": 0.4}
+	var plain: float = peak.call(base)
+	var damped: float = peak.call(base.merged({"damping": 1.5}))
+	check(damped > plain, "a higher damping swings less (%.3f against %.3f)" % [damped, plain])
+	var calm: float = peak.call(base.merged({"intensity": 0.5}))
+	check(absf(calm) < absf(plain) * 0.8, "a lower intensity scales the sway back")
+	var stiff: float = peak.call(base.merged({"frequency": 5.0}))
+	check(stiff > plain, "a higher frequency lags less")
+	check(PuppeteerChain.new({"damping": NAN}).damping < 0.0, "a damping that is not a number falls back to the drag")
+	check(PuppeteerChain.new({"damping": 9.0}).damping == 2.0, "damping is limited to 2")
+	# the values are read on every step: a chain set up differently later moves differently
+	var live := PuppeteerChain.new(base)
+	var fixed := PuppeteerChain.new(base)
+	live.damping = 1.5
+	live.frequency = 3.0
+	var diff := 0.0
+	for i in 240:
+		var rx := 60.0 if i > 30 else 0.0
+		live.step(1.0 / 60.0, rx, 0.0)
+		fixed.step(1.0 / 60.0, rx, 0.0)
+		diff = maxf(diff, absf(live.tip() - fixed.tip()))
+	check(diff > 0.05, "changing frequency and damping while it runs changes the motion")
 
 
 func test_frame_rates() -> void:

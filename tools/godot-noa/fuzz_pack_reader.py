@@ -8,6 +8,7 @@ Every run changes bytes inside the compressed files of the pack (chunk tables, f
 or cuts the pack off, and lets the engine read every file of the damaged pack. The engine may refuse files with an
 error message; it must not crash, hang or print a sanitizer report. Failures print the seed and the mutation.
 """
+
 import argparse
 import random
 import struct
@@ -31,7 +32,19 @@ def main():
     editor = Path(args.editor).resolve()
     original = Path(args.pack).read_bytes()
     # (path, offset, stored size = 16 byte header + packed size)
-    entries = [(p, o, 16 + struct.unpack_from("<Q", original, o + 8)[0]) for p, o, _s, fl in measure.read_pack(original) if fl & 0x100]
+    entries = [
+        (p, o, 16 + struct.unpack_from("<Q", original, o + 8)[0])
+        for p, o, _s, fl in measure.read_pack(original)
+        if fl & 0x100
+    ]
+    # Method 5: the shared block records are not in the directory; reach them through a file that refers to them
+    # (16 byte header + 20 byte reference: distance, unpacked size, packed size, start; the record is 12 + packed bytes).
+    blocks = {}
+    for p, o, _s, fl in measure.read_pack(original):
+        if fl & 0x100 and struct.unpack_from("<I", original, o + 4)[0] == 5:
+            pos = o + struct.unpack_from("<q", original, o + 16)[0]
+            blocks[pos] = (f"block@{pos}", pos, 12 + struct.unpack_from("<I", original, o + 28)[0])
+    entries += list(blocks.values())
     if not entries:
         sys.exit("The pack has no compressed files.")
     rng = random.Random(args.seed)
@@ -67,7 +80,16 @@ def main():
             f.write_bytes(bytes(data))
             try:
                 r = subprocess.run(
-                    [str(editor), "--headless", "--path", str(work / "home"), "--script", str(HERE / "tests" / "check_compress.gd"), "--", str(f)],
+                    [
+                        str(editor),
+                        "--headless",
+                        "--path",
+                        str(work / "home"),
+                        "--script",
+                        str(HERE / "tests" / "check_compress.gd"),
+                        "--",
+                        str(f),
+                    ],
                     text=True,
                     capture_output=True,
                     timeout=120,
@@ -80,7 +102,9 @@ def main():
                 out = "timeout"
             if crashed:
                 bad += 1
-                print(f"FAIL run {run} seed {args.seed}: {kind} on {path}: {what} -> {'timeout' if r is None else r.returncode}")
+                print(
+                    f"FAIL run {run} seed {args.seed}: {kind} on {path}: {what} -> {'timeout' if r is None else r.returncode}"
+                )
                 keep = Path(f"/tmp/fuzz_fail_{args.seed}_{run}.pck")
                 keep.write_bytes(bytes(data))
                 print(f"  damaged pack kept at {keep}")

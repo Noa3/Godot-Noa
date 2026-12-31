@@ -134,6 +134,7 @@ private:
 	float melt_rate = 0.000003f;
 	float event_lifetime = 1800.0f;
 	int max_events = 20000;
+	int catch_up_steps = 64;
 	double map_time = 0.0;
 	uint32_t step_counter = 0;
 
@@ -168,6 +169,9 @@ private:
 
 	void _queue(const Op &p_op);
 	void _flush();
+	void _flush_slice(int p_max_steps);
+	void _flush_all();
+	void _try_begin_snapshot();
 	bool _level_rect(int p_level, const Vector2 &p_centre, float p_extent, Vector2i &r_min, Vector2i &r_size) const;
 	void _update_target();
 	void _place_level(int p_level, const Vector2i &p_centre);
@@ -190,6 +194,7 @@ private:
 	};
 	Mutex snapshot_mutex;
 	bool snapshot_pending = false;
+	bool snapshot_deferred = false;
 	int snapshot_expected = 0;
 	int snapshot_got = 0;
 	bool snapshot_failed = false;
@@ -263,6 +268,8 @@ public:
 	float get_melt_rate() const;
 	void set_event_lifetime(float p_seconds);
 	float get_event_lifetime() const;
+	void set_catch_up_steps(int p_steps);
+	int get_catch_up_steps() const;
 	void set_max_events(int p_count);
 	int get_max_events() const;
 
@@ -274,6 +281,7 @@ public:
 	void wet(const Vector3 &p_position, float p_radius, float p_amount);
 	void advance(float p_dt);
 	void flush();
+	int get_pending_steps() const;
 
 	void apply_event(const Dictionary &p_event);
 	Array get_recorded_events() const;

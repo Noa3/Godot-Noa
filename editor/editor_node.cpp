@@ -81,6 +81,7 @@
 #include "editor/export/godot_noa_compress_files.h"
 #include "editor/export/godot_noa_grey_textures.h"
 #include "editor/export/godot_noa_hdr_hint.h"
+#include "editor/export/godot_noa_size_profile.h"
 #include "editor/export/godot_noa_strip_unused.h"
 #include "editor/export/godot_noa_texture_scale.h"
 #include "editor/export/godot_noa_texture_streaming.h"
@@ -94,10 +95,10 @@
 #include "editor/gui/editor_background_tasks.h"
 #include "editor/gui/editor_background_tasks_panel.h"
 #include "editor/gui/editor_bottom_panel.h"
+#include "editor/gui/editor_crash_report_hint.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_icon_manager.h"
 #include "editor/gui/editor_quick_open_dialog.h"
-#include "editor/gui/editor_crash_report_hint.h"
 #include "editor/gui/editor_stall_log.h"
 #include "editor/gui/editor_status_line.h"
 #include "editor/gui/editor_support_menu.h"
@@ -10312,6 +10313,12 @@ EditorNode::EditorNode() {
 	godot_noa_compress_files_plugin.instantiate();
 
 	EditorExport::get_singleton()->add_export_plugin(godot_noa_compress_files_plugin);
+
+	// Godot-Noa: one "Size Profile" choice (Custom, Small, Extra Small) that sets the size options below together.
+	Ref<GodotNoaSizeProfilePlugin> godot_noa_size_profile_plugin;
+	godot_noa_size_profile_plugin.instantiate();
+
+	EditorExport::get_singleton()->add_export_plugin(godot_noa_size_profile_plugin);
 
 	// Godot-Noa: option to store imported textures with fewer pixels in the export.
 	Ref<GodotNoaTextureScalePlugin> godot_noa_texture_scale_plugin;

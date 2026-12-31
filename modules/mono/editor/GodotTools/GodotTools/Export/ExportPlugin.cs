@@ -57,6 +57,27 @@ namespace GodotTools.Export
                 );
             }
 
+            if (IsDesktopPlatform(platform.GetOsName()))
+            {
+                // Size of the .NET part of a release export. Standard ships the whole self-contained runtime.
+                exportOptionList.Add
+                (
+                    new Godot.Collections.Dictionary()
+                    {
+                        {
+                            "option", new Godot.Collections.Dictionary()
+                            {
+                                { "name", "dotnet/size_mode" },
+                                { "type", (int)Variant.Type.Int },
+                                { "hint", (int)PropertyHint.Enum },
+                                { "hint_string", SizeModeHintString }
+                            }
+                        },
+                        { "default_value", (int)DotNetSizeMode.Standard }
+                    }
+                );
+            }
+
             exportOptionList.Add
             (
                 new Godot.Collections.Dictionary()
@@ -100,6 +121,75 @@ namespace GodotTools.Export
                 }
             );
             return exportOptionList;
+        }
+
+        private const string SizeModeHintString = "Standard,Trimmed,Native AOT (Experimental)";
+
+        // The values are the order of SizeModeHintString.
+        private enum DotNetSizeMode
+        {
+            Standard = 0,
+            Trimmed = 1,
+            NativeAot = 2,
+        }
+
+        // Takes the name of the export platform ("Linux", "Windows", "macOS") or the platform name used here ("linuxbsd").
+        private static bool IsDesktopPlatform(string osName)
+        {
+            if (!TryDeterminePlatformFromOSName(osName, out string? platform))
+                platform = osName.ToLowerInvariant();
+
+            return platform == OS.Platforms.Windows || platform == OS.Platforms.LinuxBSD || platform == OS.Platforms.MacOS;
+        }
+
+        // NativeAOT compiles for the machine it runs on: same operating system and same architecture.
+        private static bool NativeAotCanTarget(string platform, string arch)
+        {
+            bool sameOs = platform switch
+            {
+                OS.Platforms.Windows => System.OperatingSystem.IsWindows(),
+                OS.Platforms.MacOS => System.OperatingSystem.IsMacOS(),
+                OS.Platforms.LinuxBSD => System.OperatingSystem.IsLinux() || System.OperatingSystem.IsFreeBSD(),
+                _ => false,
+            };
+
+            string hostArch = System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture switch
+            {
+                System.Runtime.InteropServices.Architecture.X64 => "x86_64",
+                System.Runtime.InteropServices.Architecture.Arm64 => "arm64",
+                _ => string.Empty,
+            };
+
+            return sameOs && hostArch == arch;
+        }
+
+        // Returns the value of the MSBuild property GodotExportSizeMode (see Sdk/Desktop.props), or null for Standard.
+        private string? DetermineSizeMode(string platform, string arch, bool isDebug)
+        {
+            if (!IsDesktopPlatform(platform))
+                return null;
+
+            var mode = (DotNetSizeMode)(int)GetOption("dotnet/size_mode");
+
+            if (mode == DotNetSizeMode.Standard)
+                return null;
+
+            if (isDebug)
+            {
+                // The debugger needs the full runtime, and a debug build is not meant to be small.
+                GD.Print(".NET size mode is ignored in debug exports.");
+                return null;
+            }
+
+            if (mode == DotNetSizeMode.NativeAot && !NativeAotCanTarget(platform, arch))
+            {
+                GetExportPlatform().AddMessage(EditorExportPlatform.ExportMessageType.Warning, "Export .NET Project",
+                    $"Native AOT can only build for the operating system and architecture of this computer, not for '{platform}' '{arch}'. " +
+                    "Using Trimmed instead.");
+                mode = DotNetSizeMode.Trimmed;
+            }
+
+            return mode == DotNetSizeMode.NativeAot ? "NativeAot" : "Trimmed";
         }
 
         private void AddExceptionMessage(EditorExportPlatform platform, Exception exception)
@@ -300,8 +390,10 @@ namespace GodotTools.Export
                         Directory.CreateDirectory(publishOutputDir);
 
                     // Execute dotnet publish.
+                    string? sizeMode = DetermineSizeMode(platform, arch, buildConfig == "ExportDebug");
+
                     if (!BuildManager.PublishProjectBlocking(buildConfig, platform,
-                            runtimeIdentifier, publishOutputDir, includeDebugSymbols))
+                            runtimeIdentifier, publishOutputDir, includeDebugSymbols, sizeMode))
                     {
                         throw new InvalidOperationException("Failed to build project. Check MSBuild panel for details.");
                     }

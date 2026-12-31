@@ -322,11 +322,16 @@ namespace GodotTools.Build
             string platform,
             string runtimeIdentifier,
             string publishOutputDir,
-            bool includeDebugSymbols = true
+            bool includeDebugSymbols = true,
+            string? sizeMode = null
         )
         {
             var buildInfo = new BuildInfo(GodotSharpDirs.ProjectSlnPath, GodotSharpDirs.ProjectCsProjPath, configuration,
                 runtimeIdentifier, publishOutputDir, restore: true, rebuild: false, onlyClean: false);
+
+            // Read by Sdk/Desktop.props: "Trimmed" or "NativeAot". Not set for the standard self-contained runtime.
+            if (!string.IsNullOrEmpty(sizeMode))
+                buildInfo.CustomProperties.Add($"GodotExportSizeMode={sizeMode}");
 
             if (!includeDebugSymbols)
             {
@@ -358,9 +363,10 @@ namespace GodotTools.Build
             string platform,
             string runtimeIdentifier,
             string publishOutputDir,
-            bool includeDebugSymbols = true
+            bool includeDebugSymbols = true,
+            string? sizeMode = null
         ) => PublishProjectBlocking(CreatePublishBuildInfo(configuration,
-            platform, runtimeIdentifier, publishOutputDir, includeDebugSymbols));
+            platform, runtimeIdentifier, publishOutputDir, includeDebugSymbols, sizeMode));
 
         public static bool GenerateXCFrameworkBlocking(
             List<string> outputPaths,

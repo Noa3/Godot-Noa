@@ -51,5 +51,6 @@
   <!-- Platform-specific build targets. -->
   <Import Project="$(MSBuildThisFileDirectory)\iOS.targets" Condition=" '$(GodotTargetPlatform)' == 'ios' " />
   <Import Project="$(MSBuildThisFileDirectory)\Browser.targets" Condition=" '$(GodotTargetPlatform)' == 'web' " />
+  <Import Project="$(MSBuildThisFileDirectory)\Desktop.targets" Condition=" '$(GodotTargetPlatform)' == 'linuxbsd' or '$(GodotTargetPlatform)' == 'windows' or '$(GodotTargetPlatform)' == 'macos' " />
 
 </Project>

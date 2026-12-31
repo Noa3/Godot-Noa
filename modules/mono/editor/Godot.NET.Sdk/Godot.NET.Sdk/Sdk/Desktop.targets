@@ -1,0 +1,22 @@
+<Project>
+  <!-- NativeAOT: the engine finds script classes and their Godot base class by reflection (the static NativeName field of
+       the base class, attributes), and the AOT compiler only keeps that metadata for assemblies that are rooted. The same
+       is done for iOS. A trimmed GodotSharp with only the used classes is possible later, it needs the lookup to stop
+       using reflection. -->
+  <ItemGroup Condition=" '$(GodotExportSizeMode)' == 'NativeAot' ">
+    <TrimmerRootAssembly Include="GodotSharp" Condition=" '$(EnableGodotDotNetPreview)' != 'true' and '$(DisableImplicitGodotSharpReferences)' != 'true' " />
+    <TrimmerRootAssembly Include="Godot.Bindings" Condition=" '$(EnableGodotDotNetPreview)' == 'true' " />
+    <TrimmerRootAssembly Include="$(TargetName)" />
+  </ItemGroup>
+
+  <!-- Files of the self-contained runtime that a shipped game never needs: debugger and dump support, the optional
+       stand-alone garbage collectors (only loaded when DOTNET_GCName is set) and the LTTng trace provider. -->
+  <Target Name="GodotRemoveUnusedRuntimeFiles"
+          AfterTargets="Publish"
+          Condition=" '$(GodotExportSizeMode)' == 'Trimmed' and '$(Configuration)' == 'ExportRelease' ">
+    <ItemGroup>
+      <_GodotUnusedRuntimeFile Include="$(PublishDir)libmscordbi.*;$(PublishDir)libmscordaccore.*;$(PublishDir)mscordbi.dll;$(PublishDir)mscordaccore*.dll;$(PublishDir)createdump;$(PublishDir)createdump.exe;$(PublishDir)libclrgc.*;$(PublishDir)libclrgcexp.*;$(PublishDir)clrgc.dll;$(PublishDir)clrgcexp.dll;$(PublishDir)libcoreclrtraceptprovider.*" />
+    </ItemGroup>
+    <Delete Files="@(_GodotUnusedRuntimeFile)" />
+  </Target>
+</Project>

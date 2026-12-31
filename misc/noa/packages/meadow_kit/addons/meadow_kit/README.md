@@ -55,4 +55,4 @@ Still short of the original: its shafts are raymarched through the crown masses 
 `tools/godot-noa/test_meadow_kit.sh <godot binary>` looks at the meadow from five places in every renderer and quality step with
 the play test of the `test_framework` package, fails on any engine error or a black picture and writes a contact sheet.
 
-Notice: see `LICENSE.md` (technique credit and MIT notice for anime-meadow).
+Licence: see `LICENSE.md`.

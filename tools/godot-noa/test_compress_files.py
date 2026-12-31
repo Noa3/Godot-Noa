@@ -178,7 +178,9 @@ def main():
                 and "unity_import_report.md" not in line
             ]
             if any(line.startswith("PACK:ERROR") for line in lines):
-                failures.append(f"engine could not load {[p.name for p in packs]}: {lines[0]}")
+                failures.append(
+                    f"engine could not load {[p.name for p in packs]}: {lines[0]}\n{(r.stdout + r.stderr)[-900:]}"
+                )
             return lines
 
         (work / "home" / "project.godot").write_text("config_version=5\n")
@@ -509,6 +511,76 @@ def main():
             f"blocks: a patch with one small file should be small (got {patch_b.stat().st_size})",
         )
         item.write_text(original_item)
+
+        # 7. Patch and DLC packs on top of packs with shared blocks: new small files, a changed one and a removed one, plain
+        # and encrypted, with a base from before method 5 (strong) and a base with blocks; every combination must read
+        # exactly like the same packs made without compression.
+        enc_old, _ = export(
+            "enc_old", enc_edits, key=True
+        )  # Before the files change: the base of the encrypted patches.
+        extra = project / "small"
+        added = []
+        for i in range(25):
+            f = extra / f"dlc_{i}.json"
+            f.write_text(f'{{"dlc": {i}, "name": "bonus_{i}", "tags": ["dlc", "extra", "tier_{i % 4}"]}}\n' * 4)
+            added.append(f)
+        item.write_text(original_item.replace("item_5", "patched_5"))
+        removed = project / "small" / "item_7.json"
+        removed_text = removed.read_text()
+        removed.unlink()
+        later = time.time() + 20
+        for f in [*added, item]:
+            os.utime(f, (later, later))
+        run([editor, "--headless", "--path", project, "--import"], env=env)
+
+        def combos(kind, base_plain, base_old, base_blocks, edits_extra, key):
+            patch_plain, _ = export(f"{kind}_patch_plain", {**edits_extra, **off}, patch_base=base_plain, key=key)
+            patch_blocks, _ = export(
+                f"{kind}_patch_blocks", {**edits_extra, **blocks_edits}, patch_base=base_blocks, key=key
+            )
+            patch_old, _ = export(
+                f"{kind}_patch_old",
+                {**edits_extra, "compress_files_level=0": "compress_files_level=2"},
+                patch_base=base_old,
+                key=key,
+            )
+            expected = read(base_plain, patch_plain)
+            check(
+                any("dlc_3.json" in line for line in expected),
+                f"{kind}: the patch of the reference does not hold the new files",
+            )
+            for label, packs in (
+                ("blocks base + blocks patch", (base_blocks, patch_blocks)),
+                ("old base + blocks patch", (base_old, patch_blocks)),
+                ("blocks base + plain patch", (base_blocks, patch_plain)),
+                ("blocks base + method 1-4 patch", (base_blocks, patch_old)),
+            ):
+                lines = read(*packs)
+                check(
+                    lines == expected,
+                    f"{kind} {label}: reads differently from the plain packs: {set(lines) ^ set(expected)}",
+                )
+            if not key:
+                raw_p = patch_blocks.read_bytes()
+                shared_in_patch = [
+                    p
+                    for p, o, _s, fl in measure.read_pack(raw_p)
+                    if fl & 0x100 and struct.unpack_from("<I", raw_p, o + 4)[0] == 5
+                ]
+                check(
+                    len(shared_in_patch) >= 20,
+                    f"{kind}: the patch should group its 25 new small files (got {len(shared_in_patch)})",
+                )
+            return patch_blocks
+
+        combos("plain", plain, strong, blocks, {}, False)
+        combos("enc", enc_plain, enc_old, enc_blocks, enc_edits, True)
+        for f in added:
+            f.unlink()
+        item.write_text(original_item)
+        removed.write_text(removed_text)
+        if os.environ.get("KEEP_WORK"):  # For debugging a failure.
+            shutil.copytree(work, os.environ["KEEP_WORK"], dirs_exist_ok=True)
 
         print(
             f"\nSizes: plain {plain.stat().st_size}, fast {fast.stat().st_size}, strong {strong.stat().st_size}, blocks {blocks.stat().st_size}"

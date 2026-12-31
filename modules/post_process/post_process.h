@@ -38,6 +38,7 @@
 #include "core/object/object.h"
 #include "core/templates/hash_map.h"
 #include "scene/3d/camera_3d.h"
+#include "scene/resources/camera_attributes.h"
 #include "scene/resources/compositor.h"
 #include "scene/resources/environment.h"
 #include "scene/resources/material.h"
@@ -81,6 +82,12 @@ class PostProcess : public Object {
 		Ref<Environment> ao_user_environment; // What the camera itself has (may be null).
 		bool ao_attached = false;
 		bool ao_dirty = true;
+		// Depth of field override: a copy of the CameraAttributes the camera renders with, with the depth of field values changed.
+		Ref<CameraAttributes> dof_attributes;
+		Ref<CameraAttributes> dof_source; // The CameraAttributes the copy was made from (null: made from nothing).
+		Ref<CameraAttributes> dof_user_attributes; // What the camera itself has (may be null).
+		bool dof_attached = false;
+		bool dof_dirty = true;
 		HashMap<Shader *, ShaderEntry> shader_entries;
 		LocalVector<Shader *> shader_order; // The order the shaders run in.
 	};
@@ -102,10 +109,13 @@ class PostProcess : public Object {
 	void _release_shader_effects(CameraState &p_state);
 	void _update_ambient_occlusion(Camera3D *p_camera, CameraState &p_state, const LocalVector<PostProcessVolumeWeight> &p_weighted);
 	void _release_ambient_occlusion(CameraState &p_state);
+	void _update_depth_of_field(Camera3D *p_camera, CameraState &p_state);
+	void _release_depth_of_field(CameraState &p_state);
 	// Returns true if the motion blur effect has to be part of the camera's compositor.
 	bool _update_motion_blur(Camera3D *p_camera, CameraState &p_state);
 	int _get_motion_blur_samples(int p_quality) const;
 	void _source_environment_changed();
+	void _source_attributes_changed();
 	void _release_camera(CameraState &p_state);
 	void _release_all();
 	bool _renderer_supported();

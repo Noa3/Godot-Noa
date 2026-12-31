@@ -368,3 +368,197 @@ bool PostProcessMotionBlur::is_object_motion() const {
 PostProcessMotionBlur::PostProcessMotionBlur() {
 	set_intensity(1.0f);
 }
+
+/* Depth of field */
+
+void PostProcessDepthOfField::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_mode", "mode"), &PostProcessDepthOfField::set_mode);
+	ClassDB::bind_method(D_METHOD("get_mode"), &PostProcessDepthOfField::get_mode);
+	ClassDB::bind_method(D_METHOD("set_focus_distance", "distance"), &PostProcessDepthOfField::set_focus_distance);
+	ClassDB::bind_method(D_METHOD("get_focus_distance"), &PostProcessDepthOfField::get_focus_distance);
+	ClassDB::bind_method(D_METHOD("set_focal_length", "length"), &PostProcessDepthOfField::set_focal_length);
+	ClassDB::bind_method(D_METHOD("get_focal_length"), &PostProcessDepthOfField::get_focal_length);
+	ClassDB::bind_method(D_METHOD("set_aperture", "aperture"), &PostProcessDepthOfField::set_aperture);
+	ClassDB::bind_method(D_METHOD("get_aperture"), &PostProcessDepthOfField::get_aperture);
+	ClassDB::bind_method(D_METHOD("set_far_enabled", "enabled"), &PostProcessDepthOfField::set_far_enabled);
+	ClassDB::bind_method(D_METHOD("is_far_enabled"), &PostProcessDepthOfField::is_far_enabled);
+	ClassDB::bind_method(D_METHOD("set_far_distance", "distance"), &PostProcessDepthOfField::set_far_distance);
+	ClassDB::bind_method(D_METHOD("get_far_distance"), &PostProcessDepthOfField::get_far_distance);
+	ClassDB::bind_method(D_METHOD("set_far_transition", "distance"), &PostProcessDepthOfField::set_far_transition);
+	ClassDB::bind_method(D_METHOD("get_far_transition"), &PostProcessDepthOfField::get_far_transition);
+	ClassDB::bind_method(D_METHOD("set_near_enabled", "enabled"), &PostProcessDepthOfField::set_near_enabled);
+	ClassDB::bind_method(D_METHOD("is_near_enabled"), &PostProcessDepthOfField::is_near_enabled);
+	ClassDB::bind_method(D_METHOD("set_near_distance", "distance"), &PostProcessDepthOfField::set_near_distance);
+	ClassDB::bind_method(D_METHOD("get_near_distance"), &PostProcessDepthOfField::get_near_distance);
+	ClassDB::bind_method(D_METHOD("set_near_transition", "distance"), &PostProcessDepthOfField::set_near_transition);
+	ClassDB::bind_method(D_METHOD("get_near_transition"), &PostProcessDepthOfField::get_near_transition);
+	ClassDB::bind_method(D_METHOD("set_blur_amount", "amount"), &PostProcessDepthOfField::set_blur_amount);
+	ClassDB::bind_method(D_METHOD("get_blur_amount"), &PostProcessDepthOfField::get_blur_amount);
+
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "mode", PROPERTY_HINT_ENUM, "Physical,Range"), "set_mode", "get_mode");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "focus_distance", PROPERTY_HINT_RANGE, "0.05,1000,0.01,or_greater,exp,suffix:m"), "set_focus_distance", "get_focus_distance");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "focal_length", PROPERTY_HINT_RANGE, "10,600,0.1,or_greater,suffix:mm"), "set_focal_length", "get_focal_length");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "aperture", PROPERTY_HINT_RANGE, "0.7,64,0.1,or_greater,suffix:f-stop"), "set_aperture", "get_aperture");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "far_enabled"), "set_far_enabled", "is_far_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "far_distance", PROPERTY_HINT_RANGE, "0,4096,0.01,or_greater,exp,suffix:m"), "set_far_distance", "get_far_distance");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "far_transition", PROPERTY_HINT_RANGE, "0.01,4096,0.01,or_greater,exp,suffix:m"), "set_far_transition", "get_far_transition");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "near_enabled"), "set_near_enabled", "is_near_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "near_distance", PROPERTY_HINT_RANGE, "0,4096,0.01,or_greater,exp,suffix:m"), "set_near_distance", "get_near_distance");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "near_transition", PROPERTY_HINT_RANGE, "0.01,4096,0.01,or_greater,exp,suffix:m"), "set_near_transition", "get_near_transition");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "blur_amount", PROPERTY_HINT_RANGE, "0,1,0.001,or_greater"), "set_blur_amount", "get_blur_amount");
+
+	BIND_ENUM_CONSTANT(MODE_PHYSICAL);
+	BIND_ENUM_CONSTANT(MODE_RANGE);
+}
+
+void PostProcessDepthOfField::_validate_property(PropertyInfo &p_property) const {
+	// Only the values of the chosen mode are shown.
+	const bool physical_only = p_property.name == "focus_distance" || p_property.name == "focal_length" || p_property.name == "aperture";
+	const bool range_only = p_property.name.begins_with("far_") || p_property.name.begins_with("near_") || p_property.name == "blur_amount";
+	if ((physical_only && mode != MODE_PHYSICAL) || (range_only && mode != MODE_RANGE)) {
+		p_property.usage |= PROPERTY_USAGE_READ_ONLY;
+	}
+}
+
+void PostProcessDepthOfField::set_mode(Mode p_mode) {
+	mode = p_mode;
+	notify_property_list_changed();
+	emit_changed();
+}
+
+PostProcessDepthOfField::Mode PostProcessDepthOfField::get_mode() const {
+	return mode;
+}
+
+void PostProcessDepthOfField::set_focus_distance(float p_distance) {
+	focus_distance = MAX(p_distance, 0.05f);
+	emit_changed();
+}
+
+float PostProcessDepthOfField::get_focus_distance() const {
+	return focus_distance;
+}
+
+void PostProcessDepthOfField::set_focal_length(float p_length) {
+	focal_length = MAX(p_length, 1.0f);
+	emit_changed();
+}
+
+float PostProcessDepthOfField::get_focal_length() const {
+	return focal_length;
+}
+
+void PostProcessDepthOfField::set_aperture(float p_aperture) {
+	aperture = MAX(p_aperture, 0.1f);
+	emit_changed();
+}
+
+float PostProcessDepthOfField::get_aperture() const {
+	return aperture;
+}
+
+void PostProcessDepthOfField::set_far_enabled(bool p_enabled) {
+	far_enabled = p_enabled;
+	emit_changed();
+}
+
+bool PostProcessDepthOfField::is_far_enabled() const {
+	return far_enabled;
+}
+
+void PostProcessDepthOfField::set_far_distance(float p_distance) {
+	far_distance = MAX(p_distance, 0.0f);
+	emit_changed();
+}
+
+float PostProcessDepthOfField::get_far_distance() const {
+	return far_distance;
+}
+
+void PostProcessDepthOfField::set_far_transition(float p_distance) {
+	far_transition = MAX(p_distance, 0.01f);
+	emit_changed();
+}
+
+float PostProcessDepthOfField::get_far_transition() const {
+	return far_transition;
+}
+
+void PostProcessDepthOfField::set_near_enabled(bool p_enabled) {
+	near_enabled = p_enabled;
+	emit_changed();
+}
+
+bool PostProcessDepthOfField::is_near_enabled() const {
+	return near_enabled;
+}
+
+void PostProcessDepthOfField::set_near_distance(float p_distance) {
+	near_distance = MAX(p_distance, 0.0f);
+	emit_changed();
+}
+
+float PostProcessDepthOfField::get_near_distance() const {
+	return near_distance;
+}
+
+void PostProcessDepthOfField::set_near_transition(float p_distance) {
+	near_transition = MAX(p_distance, 0.01f);
+	emit_changed();
+}
+
+float PostProcessDepthOfField::get_near_transition() const {
+	return near_transition;
+}
+
+void PostProcessDepthOfField::set_blur_amount(float p_amount) {
+	blur_amount = MAX(p_amount, 0.0f);
+	emit_changed();
+}
+
+float PostProcessDepthOfField::get_blur_amount() const {
+	return blur_amount;
+}
+
+PostProcessDepthOfField::Result PostProcessDepthOfField::compute(Mode p_mode, float p_focus_distance, float p_focal_length, float p_aperture, bool p_far_enabled, float p_far_distance, float p_far_transition, bool p_near_enabled, float p_near_distance, float p_near_transition, float p_blur_amount, float p_intensity, float p_near, float p_far) {
+	Result r;
+	const float intensity = MAX(p_intensity, 0.0f);
+	if (p_mode == MODE_RANGE) {
+		r.far_enabled = p_far_enabled;
+		r.far_distance = p_far_distance;
+		r.far_transition = p_far_transition;
+		r.near_enabled = p_near_enabled;
+		r.near_distance = p_near_distance;
+		r.near_transition = p_near_transition;
+		r.amount = p_blur_amount * intensity;
+		return r;
+	}
+
+	// The same lens model as CameraAttributesPhysical (35 mm full frame sensor, circle of confusion of d/1500), so that a volume
+	// and a physical camera with the same numbers blur the same. The blur is only run where it is visible.
+	const float sensor_diagonal = Vector2(36.0f, 24.0f).length();
+	const float coc = sensor_diagonal / 1500.0f;
+	const float focal = MAX(p_focal_length, 1.0f);
+	const float u = MAX(p_focus_distance * 1000.0f, focal + 1.0f); // In mm, at least 1 mm from the lens.
+	const float hyperfocal = focal + (focal * focal) / (p_aperture * coc);
+	const float depth_near = ((hyperfocal * u) / (hyperfocal + (u - focal))) / 1000.0f; // In meters.
+	const float depth_far = ((hyperfocal * u) / (hyperfocal - (u - focal))) / 1000.0f;
+	const float scale = (focal / (u - focal)) * (focal / p_aperture);
+
+	r.far_enabled = depth_far < p_far && depth_far > 0.0f;
+	r.near_enabled = depth_near > p_near;
+	r.far_distance = u / 1000.0f;
+	r.near_distance = u / 1000.0f;
+	r.far_transition = -1.0f;
+	r.near_transition = -1.0f;
+	r.amount = scale / 5.0f * intensity; // The same arbitrary scale as CameraAttributesPhysical.
+	return r;
+}
+
+PostProcessDepthOfField::Result PostProcessDepthOfField::get_result(float p_near, float p_far) const {
+	return compute(mode, focus_distance, focal_length, aperture, far_enabled, far_distance, far_transition, near_enabled, near_distance, near_transition, blur_amount, get_intensity(), p_near, p_far);
+}
+
+PostProcessDepthOfField::PostProcessDepthOfField() {
+	set_intensity(1.0f);
+}

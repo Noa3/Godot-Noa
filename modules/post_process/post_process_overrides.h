@@ -210,3 +210,76 @@ public:
 };
 
 VARIANT_ENUM_CAST(PostProcessAmbientOcclusion::Method);
+
+// Depth of field of the camera, controlled per volume. The blur itself is the renderer's (CameraAttributes); while a volume with this
+// override reaches the camera, the camera renders with a copy of its CameraAttributes whose depth of field values are changed.
+class PostProcessDepthOfField : public PostProcessOverride {
+	GDCLASS(PostProcessDepthOfField, PostProcessOverride);
+
+public:
+	enum Mode {
+		MODE_PHYSICAL, // Focus distance, focal length and aperture of a real lens.
+		MODE_RANGE, // Distances where the blur starts and how fast it grows.
+	};
+
+	// What the renderer needs for one setting (see RenderingServer.camera_attributes_set_dof_blur).
+	struct Result {
+		bool far_enabled = false;
+		float far_distance = 0.0f;
+		float far_transition = 0.0f; // Negative: the renderer scales the blur like a real lens.
+		bool near_enabled = false;
+		float near_distance = 0.0f;
+		float near_transition = 0.0f;
+		float amount = 0.0f;
+	};
+
+private:
+	Mode mode = MODE_PHYSICAL;
+	float focus_distance = 10.0f;
+	float focal_length = 50.0f;
+	float aperture = 2.8f;
+	bool far_enabled = true;
+	float far_distance = 10.0f;
+	float far_transition = 5.0f;
+	bool near_enabled = false;
+	float near_distance = 2.0f;
+	float near_transition = 1.0f;
+	float blur_amount = 0.1f;
+
+protected:
+	static void _bind_methods();
+	void _validate_property(PropertyInfo &p_property) const;
+
+public:
+	void set_mode(Mode p_mode);
+	Mode get_mode() const;
+	void set_focus_distance(float p_distance);
+	float get_focus_distance() const;
+	void set_focal_length(float p_length);
+	float get_focal_length() const;
+	void set_aperture(float p_aperture);
+	float get_aperture() const;
+	void set_far_enabled(bool p_enabled);
+	bool is_far_enabled() const;
+	void set_far_distance(float p_distance);
+	float get_far_distance() const;
+	void set_far_transition(float p_distance);
+	float get_far_transition() const;
+	void set_near_enabled(bool p_enabled);
+	bool is_near_enabled() const;
+	void set_near_distance(float p_distance);
+	float get_near_distance() const;
+	void set_near_transition(float p_distance);
+	float get_near_transition() const;
+	void set_blur_amount(float p_amount);
+	float get_blur_amount() const;
+
+	// The values for the renderer. p_intensity scales the blur, p_near and p_far are the camera's clip distances (a far field
+	// beyond the far plane or a near field in front of the near plane has nothing to blur).
+	static Result compute(Mode p_mode, float p_focus_distance, float p_focal_length, float p_aperture, bool p_far_enabled, float p_far_distance, float p_far_transition, bool p_near_enabled, float p_near_distance, float p_near_transition, float p_blur_amount, float p_intensity, float p_near, float p_far);
+	Result get_result(float p_near, float p_far) const;
+
+	PostProcessDepthOfField();
+};
+
+VARIANT_ENUM_CAST(PostProcessDepthOfField::Mode);

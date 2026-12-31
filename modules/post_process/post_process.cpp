@@ -165,6 +165,7 @@ void PostProcess::_release_camera(CameraState &p_state) {
 	Camera3D *camera = ObjectDB::get_instance<Camera3D>(p_state.camera_id);
 	_release_shader_effects(p_state);
 	_release_ambient_occlusion(p_state);
+	_release_depth_of_field(p_state);
 	if (camera && p_state.attached) {
 		// Give the camera back what it had before.
 		Ref<Compositor> current = camera->get_compositor();
@@ -279,6 +280,96 @@ void PostProcess::_source_environment_changed() {
 			E.value.ao_dirty = true;
 		}
 	}
+}
+
+void PostProcess::_source_attributes_changed() {
+	for (KeyValue<ObjectID, CameraState> &E : cameras) {
+		if (E.value.dof_source.is_valid()) {
+			E.value.dof_dirty = true;
+		}
+	}
+}
+
+void PostProcess::_update_depth_of_field(Camera3D *p_camera, CameraState &p_state) {
+	Ref<PostProcessDepthOfField> override = p_state.blended->get_override(SNAME("PostProcessDepthOfField"));
+	// The Compatibility renderer has no depth of field blur.
+	const bool wanted = override.is_valid() && override->get_intensity() > 0.001f && RS::get_singleton()->get_current_rendering_method() != "gl_compatibility";
+	if (!wanted) {
+		if (p_state.dof_attached || p_state.dof_attributes.is_valid()) {
+			_release_depth_of_field(p_state);
+		}
+		return;
+	}
+
+	Ref<CameraAttributes> user_attributes = p_camera->get_attributes();
+	Ref<CameraAttributes> source = user_attributes;
+	if (source.is_null()) {
+		Ref<World3D> world = p_camera->get_world_3d();
+		if (world.is_valid()) {
+			source = world->get_camera_attributes();
+		}
+	}
+
+	// Make a new copy when the attributes were swapped or changed. Without any attributes the copy starts from the defaults.
+	if (p_state.dof_attributes.is_null() || p_state.dof_source != source || p_state.dof_dirty) {
+		if (p_state.dof_source != source && p_state.dof_source.is_valid()) {
+			_release_depth_of_field(p_state);
+		}
+		if (p_state.dof_source != source) {
+			p_state.dof_source = source;
+			if (source.is_valid()) {
+				const Callable changed_callable = callable_mp(this, &PostProcess::_source_attributes_changed);
+				if (!source->is_connected(CoreStringName(changed), changed_callable)) {
+					source->connect(CoreStringName(changed), changed_callable);
+				}
+			}
+		}
+		if (source.is_valid()) {
+			p_state.dof_attributes = Ref<CameraAttributes>(source->duplicate());
+		} else {
+			p_state.dof_attributes = Ref<CameraAttributes>(memnew(CameraAttributesPractical));
+		}
+		p_state.dof_dirty = false;
+		p_state.dof_attached = false;
+	}
+
+	// The values go straight to the rendering server: the copy's own depth of field properties are not used (a negative transition
+	// asks the renderer to scale the blur like a real lens, which the properties of CameraAttributesPractical do not allow).
+	const PostProcessDepthOfField::Result r = override->get_result(p_camera->get_near(), p_camera->get_far());
+	RS::get_singleton()->camera_attributes_set_dof_blur(p_state.dof_attributes->get_rid(), r.far_enabled, r.far_distance, r.far_transition, r.near_enabled, r.near_distance, r.near_transition, r.amount);
+
+	if (!p_state.dof_attached || user_attributes != p_state.dof_user_attributes) {
+		p_state.dof_user_attributes = user_attributes;
+		RS::get_singleton()->camera_set_camera_attributes(p_camera->get_camera(), p_state.dof_attributes->get_rid());
+		p_state.dof_attached = true;
+	}
+}
+
+void PostProcess::_release_depth_of_field(CameraState &p_state) {
+	if (p_state.dof_source.is_valid()) {
+		bool used_by_other = false;
+		for (const KeyValue<ObjectID, CameraState> &E : cameras) {
+			if (&E.value != &p_state && E.value.dof_source == p_state.dof_source) {
+				used_by_other = true;
+				break;
+			}
+		}
+		const Callable changed_callable = callable_mp(this, &PostProcess::_source_attributes_changed);
+		if (!used_by_other && p_state.dof_source->is_connected(CoreStringName(changed), changed_callable)) {
+			p_state.dof_source->disconnect(CoreStringName(changed), changed_callable);
+		}
+	}
+	Camera3D *camera = ObjectDB::get_instance<Camera3D>(p_state.camera_id);
+	if (camera && p_state.dof_attached) {
+		// Give the camera back the attributes it had.
+		Ref<CameraAttributes> current = camera->get_attributes();
+		RS::get_singleton()->camera_set_camera_attributes(camera->get_camera(), current.is_valid() ? current->get_rid() : RID());
+	}
+	p_state.dof_attached = false;
+	p_state.dof_dirty = true;
+	p_state.dof_attributes.unref();
+	p_state.dof_source.unref();
+	p_state.dof_user_attributes.unref();
 }
 
 void PostProcess::_release_ambient_occlusion(CameraState &p_state) {
@@ -433,6 +524,7 @@ void PostProcess::_update_camera(Camera3D *p_camera, const LocalVector<PostProce
 		state.blended->blend_towards(entry.volume->get_profile(), entry.weight);
 	}
 	_update_ambient_occlusion(p_camera, state, weighted);
+	_update_depth_of_field(p_camera, state);
 	const bool custom_visible = _update_shader_effects(state, weighted);
 	if (!rd_supported) {
 		return;

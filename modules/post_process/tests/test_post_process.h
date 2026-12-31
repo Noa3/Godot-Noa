@@ -212,6 +212,80 @@ TEST_CASE("[PostProcessMotionBlur] defaults, limits and blending") {
 	CHECK_FALSE(off->is_object_motion()); // ... and at the full weight it follows.
 }
 
+TEST_CASE("[PostProcessDepthOfField] lens model, range mode and blending") {
+	Ref<PostProcessDepthOfField> dof;
+	dof.instantiate();
+	CHECK(dof->get_intensity() == doctest::Approx(1.0f));
+	CHECK(dof->get_mode() == PostProcessDepthOfField::MODE_PHYSICAL);
+	dof->set_focus_distance(-4.0f);
+	CHECK(dof->get_focus_distance() == doctest::Approx(0.05f));
+	dof->set_aperture(0.0f);
+	CHECK(dof->get_aperture() == doctest::Approx(0.1f));
+
+	// Physical mode: the same numbers as CameraAttributesPhysical (85 mm, f/1.4, focused at 6 m, camera range 0.05 to 4000 m).
+	dof->set_focus_distance(6.0f);
+	dof->set_focal_length(85.0f);
+	dof->set_aperture(1.4f);
+	PostProcessDepthOfField::Result r = dof->get_result(0.05f, 4000.0f);
+	CHECK(r.far_enabled);
+	CHECK(r.near_enabled);
+	CHECK(r.far_distance == doctest::Approx(6.0f));
+	CHECK(r.far_transition < 0.0f); // The renderer scales the blur like a lens.
+	CHECK(r.amount > 0.0f);
+	// The blur grows with a wider aperture and shrinks with intensity.
+	dof->set_aperture(2.8f);
+	CHECK(dof->get_result(0.05f, 4000.0f).amount < r.amount);
+	dof->set_aperture(1.4f);
+	dof->set_intensity(0.5f);
+	CHECK(dof->get_result(0.05f, 4000.0f).amount == doctest::Approx(r.amount * 0.5f));
+	dof->set_intensity(0.0f);
+	CHECK(dof->get_result(0.05f, 4000.0f).amount == doctest::Approx(0.0f));
+	dof->set_intensity(1.0f);
+
+	// A far plane closer than the end of the sharp zone has nothing left to blur.
+	CHECK_FALSE(dof->get_result(0.05f, 5.0f).far_enabled);
+	// Focused far away (beyond the hyperfocal distance) everything behind is sharp.
+	dof->set_focus_distance(1000.0f);
+	dof->set_aperture(16.0f);
+	dof->set_focal_length(24.0f);
+	CHECK_FALSE(dof->get_result(0.05f, 4000.0f).far_enabled);
+
+	// Range mode hands the numbers over unchanged, blur scaled by intensity.
+	dof->set_mode(PostProcessDepthOfField::MODE_RANGE);
+	dof->set_far_distance(12.0f);
+	dof->set_far_transition(28.0f);
+	dof->set_near_enabled(true);
+	dof->set_near_distance(3.0f);
+	dof->set_near_transition(2.0f);
+	dof->set_blur_amount(0.2f);
+	dof->set_intensity(0.5f);
+	r = dof->get_result(0.05f, 4000.0f);
+	CHECK(r.far_enabled);
+	CHECK(r.far_distance == doctest::Approx(12.0f));
+	CHECK(r.far_transition == doctest::Approx(28.0f));
+	CHECK(r.near_enabled);
+	CHECK(r.near_distance == doctest::Approx(3.0f));
+	CHECK(r.amount == doctest::Approx(0.1f));
+
+	// Blending: numbers mix with the weight, the mode steps at half of it, a neutral profile has the effect switched off.
+	Ref<PostProcessProfile> neutral;
+	neutral.instantiate();
+	neutral->reset_to_neutral();
+	Ref<PostProcessDepthOfField> blended = neutral->get_override("PostProcessDepthOfField");
+	REQUIRE(blended.is_valid());
+	CHECK(blended->get_intensity() == 0.0f);
+	Ref<PostProcessProfile> source;
+	source.instantiate();
+	dof->set_intensity(1.0f);
+	source->add_override(dof);
+	neutral->blend_towards(source, 0.4f);
+	CHECK(blended->get_mode() == PostProcessDepthOfField::MODE_PHYSICAL); // Below half the weight the mode stays.
+	CHECK(blended->get_intensity() == doctest::Approx(0.4f));
+	CHECK(blended->get_far_distance() == doctest::Approx(Math::lerp(10.0f, 12.0f, 0.4f)));
+	neutral->blend_towards(source, 1.0f);
+	CHECK(blended->get_mode() == PostProcessDepthOfField::MODE_RANGE);
+}
+
 TEST_CASE("[PostProcessProfile] shader effects are not part of the neutral profile") {
 	Ref<PostProcessProfile> profile;
 	profile.instantiate();

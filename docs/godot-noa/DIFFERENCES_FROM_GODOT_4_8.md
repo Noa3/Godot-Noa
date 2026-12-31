@@ -112,7 +112,7 @@ The rule for everything below that changes how a picture looks: it is an **optio
 ![Sheen, iridescent, skin, hair and eye](images/changes/material-types.png)
 
 - **Translucent materials.** `TranslucentMaterial` presets with transmittance in centimetres, and a leaf preset that uses a back light instead of shadow-map thickness.
-- **Post-processing** (module `post_process`). Volumes and profiles with vignette, chromatic fringe, film grain, local exposure, motion blur (camera and per-object, Forward+ and Mobile) and the ambient-occlusion override, custom effects written as shaders with an editor preview, Forward+ and Mobile. Nothing is drawn unless a volume reaches the camera. [POSTPROCESSING.md](POSTPROCESSING.md)
+- **Post-processing** (module `post_process`). Volumes and profiles with vignette, chromatic fringe, film grain, local exposure, motion blur (camera and per-object, Forward+ and Mobile), a depth of field override and the ambient-occlusion override, custom effects written as shaders with an editor preview, Forward+ and Mobile. Nothing is drawn unless a volume reaches the camera. [POSTPROCESSING.md](POSTPROCESSING.md)
 
 ![Post-processing volumes](images/changes/post-process-volumes.jpg)
 
@@ -567,7 +567,7 @@ The names that are also **global singletons** (usable as `Name.method()` in ever
 - `particle_system`: `ParticleBurst`, `ParticlePool`, `ParticleSystem3D`
 - `physics_debugger`: `PhysicsDebugger`, `PhysicsDebuggerCanvas2D`
 - `platform_services`: `PlatformServices`, `PlatformServicesProvider`
-- `post_process`: `PostProcess`, `PostProcessAmbientOcclusion`, `PostProcessChromaticAberration`, `PostProcessCompositorEffect`, `PostProcessFilmGrain`, `PostProcessLocalExposure`, `PostProcessMotionBlur`, `PostProcessOverride`, `PostProcessProfile`, `PostProcessShaderEffect`, `PostProcessVignette`, `PostProcessVolume3D`
+- `post_process`: `PostProcess`, `PostProcessAmbientOcclusion`, `PostProcessChromaticAberration`, `PostProcessCompositorEffect`, `PostProcessDepthOfField`, `PostProcessFilmGrain`, `PostProcessLocalExposure`, `PostProcessMotionBlur`, `PostProcessOverride`, `PostProcessProfile`, `PostProcessShaderEffect`, `PostProcessVignette`, `PostProcessVolume3D`
 - `project_checker`: `ProjectCheckerDialog`
 - `rcon`: `RCONClient`, `RCONPacket`, `RCONServer`
 - `recorder`: `LiveRecorder`, `MovieCapture`

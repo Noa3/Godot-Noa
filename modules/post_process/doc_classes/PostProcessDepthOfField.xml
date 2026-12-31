@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PostProcessDepthOfField" inherits="PostProcessOverride" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Controls the depth of field of the camera inside a volume.
+	</brief_description>
+	<description>
+		Lets a [PostProcessVolume3D] set the depth of field, for example a shallow focus in a dialogue room and none outside. The blur itself is the renderer's own depth of field (see [member CameraAttributesPractical.dof_blur_far_enabled]); this only sets the values it uses. Like all post-processing overrides it blends between volumes by weight and priority, and [member PostProcessOverride.intensity] scales the blur. An intensity of 0 means no depth of field from this override.
+		While a volume with this override reaches the camera, the camera renders with a copy of its [CameraAttributes] (from [member Camera3D.attributes], or the world's) in which only the depth of field is changed. Exposure and everything else stay as they are, the original resource is not changed and nothing is saved. Without any attributes the copy starts from the defaults.
+		There are two ways to describe the blur. [constant MODE_PHYSICAL] uses a lens (focus distance, focal length, aperture) with the same model as [CameraAttributesPhysical], so the same numbers blur the same, but without changing the field of view or the exposure. [constant MODE_RANGE] uses distances like [CameraAttributesPractical].
+		The kind of blur (shape, quality, jitter) is still set in the project settings under [code]rendering/camera/depth_of_field[/code]. Forward+ and Mobile have a depth of field, the Compatibility renderer does not, so nothing happens there. Without a volume that reaches the camera the project looks the same as before.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="aperture" type="float" setter="set_aperture" getter="get_aperture" default="2.8">
+			The f-stop of the lens in [constant MODE_PHYSICAL]. A smaller number is a wider opening and blurs more.
+		</member>
+		<member name="blur_amount" type="float" setter="set_blur_amount" getter="get_blur_amount" default="0.1">
+			The strength of the blur in [constant MODE_RANGE], same as [member CameraAttributesPractical.dof_blur_amount].
+		</member>
+		<member name="far_distance" type="float" setter="set_far_distance" getter="get_far_distance" default="10.0">
+			In [constant MODE_RANGE], the distance in meters where the far blur starts.
+		</member>
+		<member name="far_enabled" type="bool" setter="set_far_enabled" getter="is_far_enabled" default="true">
+			In [constant MODE_RANGE], blurs what is behind [member far_distance].
+		</member>
+		<member name="far_transition" type="float" setter="set_far_transition" getter="get_far_transition" default="5.0">
+			In [constant MODE_RANGE], the distance in meters over which the far blur grows to its full strength.
+		</member>
+		<member name="focal_length" type="float" setter="set_focal_length" getter="get_focal_length" default="50.0">
+			The focal length of the lens in millimeters in [constant MODE_PHYSICAL] (on a 36 x 24 mm sensor). A longer lens blurs more. It does not change the field of view of the camera.
+		</member>
+		<member name="focus_distance" type="float" setter="set_focus_distance" getter="get_focus_distance" default="10.0">
+			The distance in meters that is sharp in [constant MODE_PHYSICAL].
+		</member>
+		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="PostProcessDepthOfField.Mode" default="0">
+			How the blur is described. Between volumes the mode of the one with the larger share wins instead of blending.
+		</member>
+		<member name="near_distance" type="float" setter="set_near_distance" getter="get_near_distance" default="2.0">
+			In [constant MODE_RANGE], the distance in meters where the near blur starts (closer to the camera than this is blurred).
+		</member>
+		<member name="near_enabled" type="bool" setter="set_near_enabled" getter="is_near_enabled" default="false">
+			In [constant MODE_RANGE], blurs what is closer than [member near_distance].
+		</member>
+		<member name="near_transition" type="float" setter="set_near_transition" getter="get_near_transition" default="1.0">
+			In [constant MODE_RANGE], the distance in meters over which the near blur grows to its full strength.
+		</member>
+	</members>
+	<constants>
+		<constant name="MODE_PHYSICAL" value="0" enum="Mode">
+			A real lens: [member focus_distance], [member focal_length] and [member aperture].
+		</constant>
+		<constant name="MODE_RANGE" value="1" enum="Mode">
+			Distances where the near and far blur start and how fast they grow.
+		</constant>
+	</constants>
+</class>

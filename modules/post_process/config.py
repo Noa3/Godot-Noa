@@ -16,6 +16,7 @@ def get_doc_classes():
     return [
         "PostProcess",
         "PostProcessAmbientOcclusion",
+        "PostProcessDepthOfField",
         "PostProcessChromaticAberration",
         "PostProcessFilmGrain",
         "PostProcessLocalExposure",

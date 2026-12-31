@@ -184,6 +184,32 @@ int UnityVolumeConverter::apply_profile(const String &p_profile_path, const Ref<
 		} else if (name == "DepthOfField") {
 			if (_param(d.data, "mode", v) && UnityYAML::to_int(v, 0) != 0) {
 				const bool bokeh = UnityYAML::to_int(v, 0) == 2;
+				// With the post_process module the effect stays a volume override (Unity's Volume can change it, so can ours).
+				Ref<Resource> ov = _add_override(r_post_profile, "PostProcessDepthOfField");
+				if (ov.is_valid()) {
+					if (bokeh) {
+						// Bokeh is a real lens: focus distance (m), focal length (mm) and aperture (f-stop).
+						ov->set("mode", 0);
+						ov->set("focus_distance", _param(d.data, "focusDistance", v) ? MAX(UnityYAML::to_float(v, 10.0), 0.05) : 10.0);
+						ov->set("focal_length", _param(d.data, "focalLength", v) ? MAX(UnityYAML::to_float(v, 50.0), 1.0) : 50.0);
+						ov->set("aperture", _param(d.data, "aperture", v) ? MAX(UnityYAML::to_float(v, 5.6), 0.1) : 5.6);
+						UnityImportReport::count("converted:Volume Depth Of Field (Bokeh) -> PostProcessDepthOfField (physical lens; blade count, curvature and rotation are not applied)");
+					} else {
+						// Gaussian blurs everything behind "start", fully at "end".
+						double start = _param(d.data, "gaussianStart", v) ? UnityYAML::to_float(v, 10.0) : 10.0;
+						double end = _param(d.data, "gaussianEnd", v) ? UnityYAML::to_float(v, 30.0) : 30.0;
+						double radius = _param(d.data, "gaussianMaxRadius", v) ? UnityYAML::to_float(v, 1.0) : 1.0;
+						ov->set("mode", 1);
+						ov->set("far_enabled", true);
+						ov->set("near_enabled", false);
+						ov->set("far_distance", MAX(start, 0.0));
+						ov->set("far_transition", MAX(end - start, 0.1));
+						ov->set("blur_amount", CLAMP(0.1 * radius, 0.01, 0.5));
+						UnityImportReport::count("converted:Volume Depth Of Field (Gaussian) -> PostProcessDepthOfField (range mode, far blur only)");
+					}
+					applied++;
+					continue;
+				}
 				if (r_attributes.is_null()) {
 					r_attributes.instantiate();
 				}

@@ -326,7 +326,8 @@ void BokehDOF::bokeh_dof_raster(const BokehBuffers &p_buffers, RID p_camera_attr
 
 	bokeh.push_constant.second_pass = false;
 	bokeh.push_constant.half_size = false;
-	bokeh.push_constant.blur_size = bokeh_size;
+	// A negative transition asks for the physically based blur of CameraAttributesPhysical (same as in the compute version).
+	bokeh.push_constant.blur_size = (dof_near_size < 0.0 && dof_far_size < 0.0) ? 32 : bokeh_size;
 
 	// setup our uniforms
 	RID default_sampler = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
@@ -345,13 +346,17 @@ void BokehDOF::bokeh_dof_raster(const BokehBuffers &p_buffers, RID p_camera_attr
 		if (dof_far) {
 			bokeh.push_constant.blur_far_active = true;
 			bokeh.push_constant.blur_far_begin = dof_far_begin;
-			bokeh.push_constant.blur_far_end = dof_far_begin + dof_far_size;
+			bokeh.push_constant.blur_far_end = dof_far_begin + dof_far_size; // Only used with non-physically-based.
+			bokeh.push_constant.use_physical_far = dof_far_size < 0.0;
+			bokeh.push_constant.blur_size_far = bokeh_size; // Only used with physically-based.
 		}
 
 		if (dof_near) {
 			bokeh.push_constant.blur_near_active = true;
 			bokeh.push_constant.blur_near_begin = dof_near_begin;
-			bokeh.push_constant.blur_near_end = dof_near_begin - dof_near_size;
+			bokeh.push_constant.blur_near_end = dof_near_begin - dof_near_size; // Only used with non-physically-based.
+			bokeh.push_constant.use_physical_near = dof_near_size < 0.0;
+			bokeh.push_constant.blur_size_near = bokeh_size; // Only used with physically-based.
 		}
 
 		{

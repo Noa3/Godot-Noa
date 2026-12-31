@@ -35,9 +35,10 @@
 #include "scene/resources/environment.h"
 
 // Volume profiles of Unity's Universal render pipeline as far as Godot has a counterpart: Bloom becomes glow, Tonemapping the
-// tone mapper, Color Adjustments exposure, contrast and saturation, Depth of Field (Gaussian, Bokeh) the far blur of the camera
-// attributes, and Motion Blur, Vignette, Chromatic Aberration and Film Grain the overrides of the post_process module (when that module is
-// built in; they go into a PostProcessProfile). The other effects have no counterpart and are counted in the import report.
+// tone mapper, Color Adjustments exposure, contrast and saturation, and Motion Blur, Depth of Field, Vignette, Chromatic Aberration
+// and Film Grain the overrides of the post_process module (when that module is built in; they go into a PostProcessProfile).
+// Without the module Depth of Field becomes the far blur of the camera attributes. The other effects have no counterpart and are
+// counted in the import report.
 class UnityVolumeConverter {
 public:
 	// Applies one profile file ("*.asset" with a VolumeProfile) to the environment. Depth of field goes into r_attributes (created

@@ -478,7 +478,7 @@ file (see FORMAT.md) adds a chain of 1 to 8 rods per entry, opt-in: a figure wit
 move exactly as before (one change: a frame longer than 0.1 s now counts as 0.1 s for them, so a loading hitch cannot throw a spring;
 nothing differs below that).
 
-- `PuppeteerChain` (own code, method of layered-avatar-studio's physics, MIT, notices in the package): position-based rods under gravity
+- `PuppeteerChain` (own code since 0.28.0, from published methods and our own numbers): Verlet particles with distance constraints, i.e. rods under gravity
   in the space of a root, driven by how the root shifts (`x` inputs) and tilts (`angle` inputs). Output per rod and at the tip, from -1 to 1
   (1 = 45 degrees), also relative to the rod before it (`"relative": true`, for parts that hang one from the other), written to
   sliders like the output of a spring, so key shapes (rotate, lattice) do the drawing.

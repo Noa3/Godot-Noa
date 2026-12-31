@@ -32,7 +32,7 @@ SCENARIOS = {
 }
 
 
-def prepare(threads, physics3d=None, group_tasks=None, wake_us=None):
+def prepare(threads, physics3d=None, group_tasks=None, wake_us=None, settings=()):
     d = tempfile.mkdtemp(prefix="thrbench_")
     for f in os.listdir(HERE):
         if f.endswith((".gd", ".tscn", ".godot")):
@@ -45,13 +45,16 @@ def prepare(threads, physics3d=None, group_tasks=None, wake_us=None):
         s += f"worker_pool/max_group_tasks={group_tasks}\n"
     if wake_us is not None:
         s += f"worker_pool/group_wake_min_work_us={wake_us}\n"
+    for item in settings:
+        key, value = item.split("=", 1)
+        s += f"{key.removeprefix('threading/worker_pool/')}={value}\n"
     open(p, "w").write(s)
     return d
 
 
-def run_one(godot, label, threads, pin, extra, physics3d=None, group_tasks=None, wake_us=None):
+def run_one(godot, label, threads, pin, extra, physics3d=None, group_tasks=None, wake_us=None, settings=()):
     scen, n, frames, work = SCENARIOS[label]
-    d = prepare(threads, physics3d, group_tasks, wake_us)
+    d = prepare(threads, physics3d, group_tasks, wake_us, settings)
     try:
         cmd = [os.path.abspath(godot), "--headless", "--fixed-fps", "60", "--path", d, *extra, "--",
                f"scenario={scen}", f"n={n}", f"frames={frames}", f"work={work}"]
@@ -79,6 +82,7 @@ def main():
     ap.add_argument("--godot-arg", action="append", default=[])
     ap.add_argument("--group-tasks", type=int, help="threading/worker_pool/max_group_tasks (0 = physical cores, the default)")
     ap.add_argument("--wake-us", type=int, help="threading/worker_pool/group_wake_min_work_us (0 = wake all workers at once, as before)")
+    ap.add_argument("--setting", action="append", default=[], help="another threading/worker_pool/ setting, e.g. sync_group_inline_us=0 (repeatable)")
     a = ap.parse_args()
     threads = [int(x) for x in a.threads.split(",")]
     results = {}
@@ -87,7 +91,7 @@ def main():
         for t in threads:
             best = None
             for _ in range(a.repeat):
-                r = run_one(a.godot, label, t, a.pin, a.godot_arg, a.physics3d, a.group_tasks, a.wake_us)
+                r = run_one(a.godot, label, t, a.pin, a.godot_arg, a.physics3d, a.group_tasks, a.wake_us, a.setting)
                 if r and (best is None or r["us_per_frame"] < best["us_per_frame"]):
                     best = r
             results[label][t] = best["us_per_frame"] if best else None

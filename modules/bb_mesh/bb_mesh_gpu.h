@@ -35,6 +35,8 @@
 #include "core/object/ref_counted.h"
 #include "servers/rendering/rendering_device.h"
 
+#ifdef RD_ENABLED
+
 // GPU side of BBMesh: cluster table and index data live in GPU buffers, and a compute shader selects
 // the clusters for a camera (same rule as BBMeshData::select_into) and writes one indexed indirect draw
 // command per selected cluster plus the command count. The draw is then issued with
@@ -82,3 +84,5 @@ public:
 
 	~BBMeshGPU();
 };
+
+#endif // RD_ENABLED

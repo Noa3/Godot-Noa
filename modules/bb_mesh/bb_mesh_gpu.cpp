@@ -33,6 +33,9 @@
 #include "core/object/class_db.h"
 #include "servers/rendering/rendering_server.h"
 
+#ifdef RD_ENABLED // The GPU path needs a RenderingDevice; the web template has none.
+
+
 static const char *bb_mesh_select_shader = R"(
 #version 450
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
@@ -255,3 +258,5 @@ void BBMeshGPU::_bind_methods() {
 BBMeshGPU::~BBMeshGPU() {
 	_free();
 }
+
+#endif // RD_ENABLED

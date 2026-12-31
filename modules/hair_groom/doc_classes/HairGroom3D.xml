@@ -22,6 +22,12 @@
 				Returns the number of levels that are built.
 			</description>
 		</method>
+		<method name="get_card_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of cards of the card level, or 0 when there are no cards.
+			</description>
+		</method>
 		<method name="get_level_instance" qualifiers="const">
 			<return type="MeshInstance3D" />
 			<param index="0" name="level" type="int" />
@@ -43,6 +49,21 @@
 		</method>
 	</methods>
 	<members>
+		<member name="card_color" type="Color" setter="set_card_color" getter="get_card_color" default="Color(0.45, 0.3, 0.18, 1)">
+			The color of the default card material, multiplied with the gray of the card texture. The default is the default hair color of [StrandHairMaterial]. Not used when [member card_material] is set.
+		</member>
+		<member name="card_enabled" type="bool" setter="set_card_enabled" getter="is_card_enabled" default="false">
+			If [code]true[/code], the last level of strands ends at [code]lod_distance * 2^lod_levels[/code] and a level of flat hair cards takes over from there. See [method HairGroom.build_card_mesh].
+		</member>
+		<member name="card_material" type="Material" setter="set_card_material" getter="get_card_material">
+			The material of the cards. By default a [StandardMaterial3D] with the texture of [method HairGroom.make_card_image], alpha hash and no culling is used. The vertex color of a card is the occlusion as gray.
+		</member>
+		<member name="card_points" type="int" setter="set_card_points" getter="get_card_points" default="8">
+			The points along a card.
+		</member>
+		<member name="card_width" type="float" setter="set_card_width" getter="get_card_width" default="0.02">
+			The grid cell in meters whose strands share one card. Smaller cells make more, narrower cards.
+		</member>
 		<member name="groom" type="HairGroom" setter="set_groom" getter="get_groom">
 			The groom to draw.
 		</member>
@@ -59,7 +80,7 @@
 			The part of the strands that a level keeps of the one before it.
 		</member>
 		<member name="material" type="Material" setter="set_material" getter="get_material">
-			The material of all levels. If empty, a [StrandHairMaterial] is made with [member strand_width] and the occlusion setting. A material you set yourself needs its own [code skip-lint]strand_width[/code] shader parameter.
+			The material of the levels of strands. If empty, a [StrandHairMaterial] is made with [member strand_width] and the occlusion setting. A material you set yourself needs its own [code skip-lint]strand_width[/code] shader parameter.
 		</member>
 		<member name="occlusion" type="bool" setter="set_occlusion" getter="has_occlusion" default="true">
 			Bake how deep each point lies in the hair, once for the whole groom, into the vertex alpha. A made material uses it with [code]occlusion_strength[/code] 1. See [method HairGroom.build_ribbon_mesh].

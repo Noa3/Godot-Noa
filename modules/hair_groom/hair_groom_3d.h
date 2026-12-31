@@ -38,7 +38,8 @@
 class MeshInstance3D;
 
 // Draws a HairGroom with StrandHairMaterial and switches between levels of detail by distance: the full groom near the camera,
-// then fewer and wider strands (spread evenly over the head, with the same baked occlusion) farther away.
+// then fewer and wider strands (spread evenly over the head, with the same baked occlusion) farther away. With cards on, a last
+// level of flat textured strips takes over where the last level of strands ends.
 class HairGroom3D : public Node3D {
 	GDCLASS(HairGroom3D, Node3D);
 
@@ -63,6 +64,12 @@ private:
 	float lod_strand_ratio = 0.3;
 	float lod_fade_margin = 0.0;
 	ShadowCasting shadow_casting = SHADOWS_OFF;
+	bool card_enabled = false;
+	float card_width = 0.02;
+	int card_points = 8;
+	Color card_color = Color(0.45, 0.30, 0.18); // The default hair_color of StrandHairMaterial.
+	Ref<Material> card_material;
+	int card_count = 0;
 
 	LocalVector<MeshInstance3D *> instances;
 	PackedInt32Array level_strand_counts;
@@ -71,6 +78,7 @@ private:
 	void _clear();
 	void _queue_rebuild();
 	void _on_groom_changed();
+	void _build_cards(const PackedFloat32Array &p_occlusion, float p_range_begin);
 
 protected:
 	static void _bind_methods();
@@ -97,6 +105,18 @@ public:
 	float get_lod_strand_ratio() const { return lod_strand_ratio; }
 	void set_lod_fade_margin(float p_margin);
 	float get_lod_fade_margin() const { return lod_fade_margin; }
+	void set_card_enabled(bool p_enabled);
+	bool is_card_enabled() const { return card_enabled; }
+	void set_card_width(float p_width);
+	float get_card_width() const { return card_width; }
+	void set_card_points(int p_points);
+	int get_card_points() const { return card_points; }
+	void set_card_color(const Color &p_color);
+	Color get_card_color() const { return card_color; }
+	void set_card_material(const Ref<Material> &p_material);
+	Ref<Material> get_card_material() const { return card_material; }
+	// The number of cards of the last level (0 when there are no cards).
+	int get_card_count() const { return card_count; }
 	void set_shadow_casting(ShadowCasting p_mode);
 	ShadowCasting get_shadow_casting() const { return shadow_casting; }
 

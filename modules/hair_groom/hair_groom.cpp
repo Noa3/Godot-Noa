@@ -672,6 +672,9 @@ void HairGroom::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_root_center"), &HairGroom::get_root_center);
 	ClassDB::bind_method(D_METHOD("get_transformed", "transform"), &HairGroom::get_transformed);
 	ClassDB::bind_method(D_METHOD("build_ribbon_mesh", "options"), &HairGroom::build_ribbon_mesh, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("build_card_mesh", "options"), &HairGroom::build_card_mesh, DEFVAL(Dictionary()));
+	ClassDB::bind_method(D_METHOD("get_card_count", "card_width"), &HairGroom::get_card_count);
+	ClassDB::bind_static_method("HairGroom", D_METHOD("make_card_image", "width", "height", "strand_lines"), &HairGroom::make_card_image, DEFVAL(128), DEFVAL(256), DEFVAL(24));
 
 	ClassDB::bind_static_method("HairGroom", D_METHOD("load_from_file", "path", "options"), &HairGroom::load_from_file, DEFVAL(Dictionary()));
 	ClassDB::bind_static_method("HairGroom", D_METHOD("get_supported_extensions"), &HairGroom::get_supported_extensions);

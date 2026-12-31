@@ -36,6 +36,7 @@
 #include "core/variant/typed_array.h"
 
 class ArrayMesh;
+class Image;
 
 // A groom: many hair strands, each a polyline from the root to the tip, in meters and in the groom's own space.
 // Made by a hair tool (Blender, Maya, Houdini, XGen, ...), read from Alembic (.abc, Ogawa) or USD (.usda), and turned into the
@@ -61,6 +62,17 @@ public:
 		float width = 0.0; // Meters at the root, 0 = use the widths of the groom, else DEFAULT_WIDTH.
 		float width_scale = 1.0;
 		float tip_width_scale = 0.1;
+		bool has_center = false;
+		Vector3 center;
+		bool occlusion = true;
+		float occlusion_cell_size = 0.003;
+	};
+
+	// Settings of build_card_mesh().
+	struct CardOptions {
+		float card_width = 0.02; // Meters: the edge of the grid cell whose strands share one card, and the width of a full card.
+		int points_per_card = 8;
+		float tip_width_scale = 0.5;
 		bool has_center = false;
 		Vector3 center;
 		bool occlusion = true;
@@ -108,6 +120,11 @@ public:
 	Ref<ArrayMesh> build_ribbon_mesh(const Dictionary &p_options = Dictionary()) const;
 	// p_strands: the strands to build (null = all). p_occlusion: one value per point of this groom (null = computed from the options).
 	Ref<ArrayMesh> build_ribbon_mesh_with(const MeshOptions &p_options, const PackedInt32Array *p_strands = nullptr, const PackedFloat32Array *p_occlusion = nullptr) const;
+	// Flat cards for far distances: one strip per group of strands, textured with make_card_image(). COLOR holds the occlusion as gray.
+	Ref<ArrayMesh> build_card_mesh(const Dictionary &p_options = Dictionary()) const;
+	Ref<ArrayMesh> build_card_mesh_with(const CardOptions &p_options, const PackedFloat32Array *p_occlusion = nullptr) const;
+	int get_card_count(float p_card_width) const;
+	static Ref<Image> make_card_image(int p_width = 128, int p_height = 256, int p_strand_lines = 24);
 	Vector3 get_root_center() const;
 	// How open the hair is at each point (1 = open, 0.1 = deepest): what build_ribbon_mesh() puts in COLOR.a.
 	PackedFloat32Array compute_occlusion(float p_cell_size, const Vector3 &p_center, bool p_use_center) const;

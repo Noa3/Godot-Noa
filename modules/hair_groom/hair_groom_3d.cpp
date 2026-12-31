@@ -30,9 +30,11 @@
 
 #include "hair_groom_3d.h"
 
+#include "core/io/image.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/3d/mesh_instance_3d.h"
+#include "scene/resources/image_texture.h"
 #include "scene/resources/material.h"
 #include "scene/resources/mesh.h"
 
@@ -43,6 +45,7 @@ void HairGroom3D::_clear() {
 	}
 	instances.clear();
 	level_strand_counts.clear();
+	card_count = 0;
 }
 
 void HairGroom3D::_queue_rebuild() {
@@ -96,7 +99,8 @@ void HairGroom3D::rebuild() {
 	for (int level = 0; level < levels; level++) {
 		const int level_count = MAX(1, (int)Math::round(count));
 		const bool last = level == levels - 1;
-		const float range_end = last ? 0.0f : lod_distance * Math::pow(2.0f, (float)level);
+		// With cards the last level of strands ends too, where the cards begin.
+		const float range_end = (last && !card_enabled) ? 0.0f : lod_distance * Math::pow(2.0f, (float)level);
 
 		options.width_scale = MIN(strands / (float)level_count, MAX_WIDTH_BOOST);
 		Ref<ArrayMesh> mesh;
@@ -117,7 +121,7 @@ void HairGroom3D::rebuild() {
 		mi->set_visibility_range_end(range_end);
 		if (lod_fade_margin > 0.0f) {
 			mi->set_visibility_range_begin_margin(level > 0 ? lod_fade_margin : 0.0f);
-			mi->set_visibility_range_end_margin(last ? 0.0f : lod_fade_margin);
+			mi->set_visibility_range_end_margin((last && !card_enabled) ? 0.0f : lod_fade_margin);
 			mi->set_visibility_range_fade_mode(GeometryInstance3D::VISIBILITY_RANGE_FADE_SELF);
 		}
 		add_child(mi, false, INTERNAL_MODE_BACK);
@@ -127,6 +131,48 @@ void HairGroom3D::rebuild() {
 		range_begin = range_end;
 		count *= lod_strand_ratio;
 	}
+
+	if (card_enabled && !instances.is_empty() && lod_levels > 0) {
+		_build_cards(occlusion_values, range_begin);
+	}
+}
+
+void HairGroom3D::_build_cards(const PackedFloat32Array &p_occlusion, float p_range_begin) {
+	HairGroom::CardOptions card_options;
+	card_options.card_width = card_width;
+	card_options.points_per_card = card_points;
+	card_options.occlusion = false;
+	Ref<ArrayMesh> mesh = groom->build_card_mesh_with(card_options, occlusion ? &p_occlusion : nullptr);
+	if (mesh.is_null()) {
+		return;
+	}
+	card_count = groom->get_card_count(card_width);
+
+	Ref<Material> used = card_material;
+	if (used.is_null()) {
+		Ref<StandardMaterial3D> standard;
+		standard.instantiate();
+		standard->set_albedo(card_color);
+		standard->set_texture(BaseMaterial3D::TEXTURE_ALBEDO, ImageTexture::create_from_image(HairGroom::make_card_image()));
+		standard->set_flag(BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR, true);
+		standard->set_transparency(BaseMaterial3D::TRANSPARENCY_ALPHA_HASH);
+		standard->set_cull_mode(BaseMaterial3D::CULL_DISABLED);
+		standard->set_roughness(0.6f);
+		standard->set_specular(0.3f);
+		used = standard;
+	}
+
+	MeshInstance3D *mi = memnew(MeshInstance3D);
+	mi->set_mesh(mesh);
+	mi->set_material_override(used);
+	mi->set_cast_shadows_setting(shadow_casting == SHADOWS_ON ? GeometryInstance3D::SHADOW_CASTING_SETTING_ON : GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
+	mi->set_visibility_range_begin(p_range_begin);
+	if (lod_fade_margin > 0.0f) {
+		mi->set_visibility_range_begin_margin(lod_fade_margin);
+		mi->set_visibility_range_fade_mode(GeometryInstance3D::VISIBILITY_RANGE_FADE_SELF);
+	}
+	add_child(mi, false, INTERNAL_MODE_BACK);
+	instances.push_back(mi);
 }
 
 void HairGroom3D::_notification(int p_what) {
@@ -174,6 +220,31 @@ void HairGroom3D::set_shadow_casting(ShadowCasting p_mode) {
 	for (MeshInstance3D *mi : instances) {
 		mi->set_cast_shadows_setting(p_mode == SHADOWS_ON ? GeometryInstance3D::SHADOW_CASTING_SETTING_ON : GeometryInstance3D::SHADOW_CASTING_SETTING_OFF);
 	}
+}
+
+void HairGroom3D::set_card_enabled(bool p_enabled) {
+	card_enabled = p_enabled;
+	_queue_rebuild();
+}
+
+void HairGroom3D::set_card_width(float p_width) {
+	card_width = MAX(p_width, 0.001f);
+	_queue_rebuild();
+}
+
+void HairGroom3D::set_card_points(int p_points) {
+	card_points = CLAMP(p_points, 2, 32);
+	_queue_rebuild();
+}
+
+void HairGroom3D::set_card_color(const Color &p_color) {
+	card_color = p_color;
+	_queue_rebuild();
+}
+
+void HairGroom3D::set_card_material(const Ref<Material> &p_material) {
+	card_material = p_material;
+	_queue_rebuild();
 }
 
 void HairGroom3D::set_strand_width(float p_width) {
@@ -234,6 +305,17 @@ void HairGroom3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_lod_fade_margin"), &HairGroom3D::get_lod_fade_margin);
 	ClassDB::bind_method(D_METHOD("set_shadow_casting", "mode"), &HairGroom3D::set_shadow_casting);
 	ClassDB::bind_method(D_METHOD("get_shadow_casting"), &HairGroom3D::get_shadow_casting);
+	ClassDB::bind_method(D_METHOD("set_card_enabled", "enabled"), &HairGroom3D::set_card_enabled);
+	ClassDB::bind_method(D_METHOD("is_card_enabled"), &HairGroom3D::is_card_enabled);
+	ClassDB::bind_method(D_METHOD("set_card_width", "width"), &HairGroom3D::set_card_width);
+	ClassDB::bind_method(D_METHOD("get_card_width"), &HairGroom3D::get_card_width);
+	ClassDB::bind_method(D_METHOD("set_card_points", "points"), &HairGroom3D::set_card_points);
+	ClassDB::bind_method(D_METHOD("get_card_points"), &HairGroom3D::get_card_points);
+	ClassDB::bind_method(D_METHOD("set_card_color", "color"), &HairGroom3D::set_card_color);
+	ClassDB::bind_method(D_METHOD("get_card_color"), &HairGroom3D::get_card_color);
+	ClassDB::bind_method(D_METHOD("set_card_material", "material"), &HairGroom3D::set_card_material);
+	ClassDB::bind_method(D_METHOD("get_card_material"), &HairGroom3D::get_card_material);
+	ClassDB::bind_method(D_METHOD("get_card_count"), &HairGroom3D::get_card_count);
 	ClassDB::bind_method(D_METHOD("rebuild"), &HairGroom3D::rebuild);
 	ClassDB::bind_method(D_METHOD("get_level_strand_counts"), &HairGroom3D::get_level_strand_counts);
 	ClassDB::bind_method(D_METHOD("get_built_level_count"), &HairGroom3D::get_built_level_count);
@@ -251,6 +333,12 @@ void HairGroom3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "lod_distance", PROPERTY_HINT_RANGE, "0.1,100,0.1,or_greater,suffix:m"), "set_lod_distance", "get_lod_distance");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "lod_strand_ratio", PROPERTY_HINT_RANGE, "0.01,0.9,0.01"), "set_lod_strand_ratio", "get_lod_strand_ratio");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "lod_fade_margin", PROPERTY_HINT_RANGE, "0,10,0.1,or_greater,suffix:m"), "set_lod_fade_margin", "get_lod_fade_margin");
+	ADD_GROUP("Cards", "card_");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "card_enabled"), "set_card_enabled", "is_card_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "card_width", PROPERTY_HINT_RANGE, "0.001,0.2,0.001,or_greater,suffix:m"), "set_card_width", "get_card_width");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "card_points", PROPERTY_HINT_RANGE, "2,32,1"), "set_card_points", "get_card_points");
+	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "card_color"), "set_card_color", "get_card_color");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "card_material", PROPERTY_HINT_RESOURCE_TYPE, "Material"), "set_card_material", "get_card_material");
 	ADD_GROUP("", "");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "shadow_casting", PROPERTY_HINT_ENUM, "Off,On"), "set_shadow_casting", "get_shadow_casting");
 

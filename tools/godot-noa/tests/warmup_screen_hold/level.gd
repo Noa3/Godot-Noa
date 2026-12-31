@@ -2,10 +2,12 @@ extends Node3D
 # Level of the test: 30 boxes with 5 different shaders, so the first frames need many pipelines (a software renderer needs seconds for each). It watches the loading screen
 # (ShaderWarmupScreen), which stays on top in the CanvasLayer "ShaderWarmupHold" while the level already runs.
 # User args: --stall (compile that never ends: the hold must end by its time limit), --pause (no frames are drawn for the
-# first seconds, like a covered window: the hold must end by its time limit as well).
+# first seconds, like a covered window: the hold must end by its time limit as well), --fast (with --stall: a tiny window, so many more than
+# 300 frames are drawn before the time limit; a frame limit instead of a time limit would end the hold too early).
 
 var stall := false
 var pause := false
+var fast := false
 var t0 := 0
 var frames := 0
 var hold_seen_at_ready := false
@@ -27,6 +29,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	stall = "--stall" in args
 	pause = "--pause" in args
+	fast = "--fast" in args
 	t0 = Time.get_ticks_msec()
 	hold_seen_at_ready = _hold() != null
 	var cam := Camera3D.new()
@@ -65,13 +68,15 @@ func _process(_delta: float) -> void:
 			RenderingServer.render_loop_enabled = true
 	if hold_gone_at >= 0 and t > hold_gone_at + 1500:
 		_finish()
-	elif t > 30000:
+	elif t > 70000:
 		_check(false, "the hold never ended (hang)")
 		_finish()
 
 func _finish() -> void:
 	_check(hold_seen_at_ready, "the screen is already on top when the level's _ready runs")
 	_check(frames_under_hold >= 1, "the level's _process runs under the screen (%d frames)" % frames_under_hold)
+	if fast:
+		_check(frames_under_hold > 300, "the test is meaningful: more than 300 frames passed under the screen (%d)" % frames_under_hold)
 	if stall or pause:
 		_check(hold_gone_at >= 2500 and hold_gone_at <= 8000, "the hold ends by its time limit (%d ms)" % hold_gone_at)
 	else:
@@ -79,6 +84,6 @@ func _finish() -> void:
 		_check(pending_at_hold_end == 0, "no placeholder is pending when the screen goes (%d)" % pending_at_hold_end)
 		_check(max_pending_under_hold > 0, "the test is meaningful: objects were pending under the screen (%d)" % max_pending_under_hold)
 		# The test gives the hold a long time limit, so it ends by readiness (a slow software renderer needs seconds per frame).
-		_check(hold_gone_at < 25000, "ended before the time limit (%d ms)" % hold_gone_at)
+		_check(hold_gone_at < 60000, "ended before the time limit (%d ms)" % hold_gone_at)
 	print("DONE")
 	get_tree().quit(1 if failed else 0)

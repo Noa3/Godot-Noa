@@ -32,48 +32,102 @@
 
 #include "animator_variables.h"
 
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/animation/animation_node_state_machine.h"
+#include "core/os/os.h"
 #include "scene/animation/animation_tree.h"
 #include "scene/main/scene_tree.h"
 
-// Resets a trigger after the animation tree had two frames to see it. Frees itself afterwards.
+// Unity keeps a trigger set until a transition uses it. The tree here sees a trigger as a plain condition, so it is reset once the state
+// machine has left the state it was in when the trigger was set (the transition took it), or after a long time as a safety net. Resetting after
+// a fixed couple of frames dropped triggers that were set while the object had just been activated and the tree had not started to run yet.
+// If the tree is not in the scene yet, the wait starts when it enters. Frees itself afterwards.
 class AnimatorTriggerReset : public Object {
 	GDCLASS(AnimatorTriggerReset, Object);
 
 	ObjectID tree_id;
 	StringName property;
-	int frames_left = 2;
+	String initial;
+	bool initial_known = false;
+	int frames = 0;
+	static constexpr int MAX_FRAMES = 600;
+
+	static String _snapshot(AnimationTree *p_tree) {
+		String r;
+		List<PropertyInfo> props;
+		p_tree->get_property_list(&props);
+		for (const PropertyInfo &pi : props) {
+			if (pi.name.ends_with("/playback")) {
+				Ref<AnimationNodeStateMachinePlayback> pb = p_tree->get(pi.name);
+				if (pb.is_valid()) {
+					r += String(pb->get_current_node()) + "|";
+				}
+			}
+		}
+		return r.replace("|", "").is_empty() ? String() : r;
+	}
+
+	void _finish(AnimationTree *p_tree, const char *p_why) {
+		if (p_tree) {
+			p_tree->set(property, false);
+			if (OS::get_singleton()->get_environment("GODOTN_UNITY_TRACE").contains("animator")) {
+				print_line(vformat("[unity trace] [trigger] %s: %s reset after %d frames (%s)", String(p_tree->get_path()), String(property), frames, p_why));
+			}
+			SceneTree *st = p_tree->get_tree();
+			if (st && st->is_connected("process_frame", Callable(this, "_tick"))) {
+				st->disconnect("process_frame", Callable(this, "_tick"));
+			}
+		}
+		memdelete(this);
+	}
 
 protected:
 	static void _bind_methods() {
 		ClassDB::bind_method(D_METHOD("_tick"), &AnimatorTriggerReset::_tick);
+		ClassDB::bind_method(D_METHOD("_entered"), &AnimatorTriggerReset::_entered);
 	}
 
 public:
 	void setup(AnimationTree *p_tree, const StringName &p_property) {
 		tree_id = p_tree->get_instance_id();
 		property = p_property;
-		SceneTree *st = p_tree->get_tree();
-		if (st) {
+		initial = _snapshot(p_tree);
+		initial_known = !initial.is_empty();
+		if (SceneTree *st = p_tree->get_tree()) {
 			st->connect("process_frame", Callable(this, "_tick"));
+		} else {
+			p_tree->connect("tree_entered", Callable(this, "_entered"), CONNECT_ONE_SHOT);
+		}
+	}
+
+	void _entered() {
+		AnimationTree *tree = ObjectDB::get_instance<AnimationTree>(tree_id);
+		if (tree && tree->get_tree()) {
+			tree->get_tree()->connect("process_frame", Callable(this, "_tick"));
 		} else {
 			memdelete(this);
 		}
 	}
 
 	void _tick() {
-		if (--frames_left > 0) {
+		AnimationTree *tree = ObjectDB::get_instance<AnimationTree>(tree_id);
+		if (!tree) {
+			memdelete(this);
 			return;
 		}
-		AnimationTree *tree = ObjectDB::get_instance<AnimationTree>(tree_id);
-		if (tree) {
-			tree->set(property, false);
-			SceneTree *st = tree->get_tree();
-			if (st) {
-				st->disconnect("process_frame", Callable(this, "_tick"));
-			}
+		frames++;
+		const String now = _snapshot(tree);
+		if (!initial_known) {
+			initial = now;
+			initial_known = !now.is_empty();
+		} else if (now != initial && !now.is_empty()) {
+			_finish(tree, "a transition took it");
+			return;
 		}
-		memdelete(this);
+		if (frames >= MAX_FRAMES) {
+			_finish(tree, "nothing took it");
+		}
 	}
 };
 

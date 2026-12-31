@@ -148,6 +148,48 @@ static func group(doc: Dictionary, ids: Array, base_id: String, display_name: St
 	return id
 
 
+## Fans [param ids] out about [param pivot] (a figure position) on the slider [param param]: every layer gets its own group that turns
+## about the pivot, [param deg_min] degrees at the slider's minimum and [param deg_max] at its maximum (0 at its default). Layer number
+## i (counted from 0 in the order of [param ids]) turns by (1 + i * [param spread]) times that, so with a spread of 0.15 the second layer
+## turns 15 % more than the first, the third 30 % more: feathers of a wing or the ribs of a fan open one after the other. A missing
+## slider is made (-1 to 1, default 0). Returns the ids of the groups, or [] if nothing was done (an id is not a layer, the layers have
+## no parent group they can be grouped in, the slider has no range).
+static func add_fan(doc: Dictionary, ids: Array, pivot: Vector2, param: String, deg_min: float, deg_max: float, spread := 0.0, display_name := "Fan") -> Array:
+	if ids.is_empty() or param.is_empty():
+		return []
+	for id: String in ids:
+		if _find(doc, id).is_empty():
+			return []
+	var def := {}
+	for p: Dictionary in doc.get("parameters", []):
+		if String(p["id"]) == param:
+			def = p
+	if def.is_empty():
+		def = {"id": param, "name": param, "group": "Fan", "min": -1.0, "max": 1.0, "default": 0.0}
+		(doc["parameters"] as Array).append(def)
+	var lo := float(def["min"])
+	var hi := float(def["max"])
+	var mid := float(def["default"])
+	if hi <= lo:
+		return []
+	var out := []
+	for i in ids.size():
+		var id := String(ids[i])
+		var parent := String(_find(doc, id).get("parent", ""))
+		var origin := world_matrix(doc, parent).affine_inverse() * pivot
+		var g := group(doc, [id], "fan", "%s %d" % [display_name, i + 1], origin)
+		if g == "":
+			return []
+		var f := 1.0 + float(i) * spread
+		var keys := [lo, hi] if mid <= lo or mid >= hi else [lo, mid, hi]
+		for k: float in keys:
+			PuppeteerKeyShapes.ensure_key(doc, g, "rotate", [param], [k])
+		PuppeteerKeyShapes.set_value(doc, g, "rotate", [param], [lo], deg_min * f if lo != mid else 0.0)
+		PuppeteerKeyShapes.set_value(doc, g, "rotate", [param], [hi], deg_max * f if hi != mid else 0.0)
+		out.append(g)
+	return out
+
+
 ## A lattice of [param cols] x [param rows] cells around [param ids]. Returns its id, or "" if that is not possible.
 static func add_lattice(doc: Dictionary, ids: Array, cols: int, rows: int, base_id := "lattice") -> String:
 	if cols < 1 or rows < 1 or cols > 32 or rows > 32 or not _usable(doc, ids):

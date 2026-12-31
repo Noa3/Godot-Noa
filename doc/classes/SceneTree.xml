@@ -192,6 +192,30 @@
 				Calls [method Object.notification] with the given [param notification] to all nodes inside this tree added to the [param group]. Use [param call_flags] to customize this method's behavior (see [enum GroupCallFlags]).
 			</description>
 		</method>
+		<method name="flush_gradual_free">
+			<return type="void" />
+			<description>
+				Frees everything that [method free_gradually] still waits for, right now. Use it at a point where a pause does not matter, for example behind a loading screen.
+			</description>
+		</method>
+		<method name="free_gradually">
+			<return type="void" />
+			<param index="0" name="node" type="Node" />
+			<param index="1" name="leave_tree_now" type="bool" default="true" />
+			<description>
+				Frees [param node] and all its children over several frames. Each frame takes apart nodes (children first) until about [member gradual_free_budget_ms] milliseconds are used, so freeing a big level does not cause one long frame. When all is freed, [signal gradual_free_finished] is emitted.
+				If [param leave_tree_now] is [code]true[/code], the node leaves the tree immediately, with [signal Node.tree_exiting], [method Node._exit_tree] and groups handled as with [method Node.queue_free]. Only taking the detached nodes apart is spread. Taking a node out of the tree can itself be slow for thousands of 2D or UI nodes.
+				If it is [code]false[/code], the node stays in the tree and its children leave it one by one, which also spreads that cost. Until then the subtree does not react: its [member Node.process_mode] is set to [constant Node.PROCESS_MODE_DISABLED] (which removes physics bodies from the space, see [member CollisionObject3D.disable_mode]) and, for [CanvasItem] and [Node3D], it is hidden. Its nodes still count as members of groups and [method Node.is_inside_tree] stays [code]true[/code] until they are freed. Sounds that are playing are not stopped.
+				In both cases the nodes remain valid objects (see [method @GlobalScope.is_instance_valid]) until they are freed, and [constant Object.NOTIFICATION_PREDELETE] reaches children before their parents. Do not keep using them.
+				Not using this function leaves the behavior exactly as before. The project setting [code]godot_noa/memory/gradual_free_on_scene_change[/code] (off by default) lets [method change_scene_to_packed] use it for the old scene.
+			</description>
+		</method>
+		<method name="get_gradual_free_pending_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many node trees passed to [method free_gradually] are not completely freed yet.
+			</description>
+		</method>
 		<method name="queue_delete">
 			<return type="void" />
 			<param index="0" name="obj" type="Object" />
@@ -255,6 +279,9 @@
 		</method>
 	</methods>
 	<members>
+		<member name="gradual_free_budget_ms" type="float" setter="set_gradual_free_budget_ms" getter="get_gradual_free_budget_ms">
+			How many milliseconds per frame [method free_gradually] may spend taking nodes apart. Starts with the project setting [code]godot_noa/memory/gradual_free_budget_ms[/code] (default 2.0). The check runs every 16 nodes, so a frame can take a little longer, and freeing a node whose script does a lot in [constant Object.NOTIFICATION_PREDELETE] takes as long as that script.
+		</member>
 		<member name="auto_accept_quit" type="bool" setter="set_auto_accept_quit" getter="is_auto_accept_quit" default="true">
 			If [code]true[/code], the application automatically accepts quitting requests.
 			For mobile platforms, see [member quit_on_go_back].
@@ -334,6 +361,11 @@
 		<signal name="process_frame">
 			<description>
 				Emitted immediately before [method Node._process] is called on every node in this tree.
+			</description>
+		</signal>
+		<signal name="gradual_free_finished">
+			<description>
+				Emitted when the last node tree given to [method free_gradually] is completely freed.
 			</description>
 		</signal>
 		<signal name="scene_changed">

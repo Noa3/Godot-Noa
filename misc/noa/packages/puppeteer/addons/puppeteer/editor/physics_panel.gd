@@ -93,13 +93,13 @@ func _show_selected() -> void:
 	var has := not p.is_empty()
 	for s: SpinBox in [_freq, _damping, _kick, _scale, _weight]:
 		s.editable = has
+	var keep := _selected_meta(_inputs)
 	_inputs.clear()
 	if has:
 		_freq.value = float(p["frequency"])
 		_damping.value = float(p["damping_ratio"])
 		_kick.value = float(p.get("kick", 0.0))
 		_scale.value = float(p["output"]["scale"])
-		var keep := _selected_meta(_inputs)
 		for i: Dictionary in p["inputs"]:
 			_inputs.add_item("%s   (weight %s)" % [i["param"], String.num(float(i["weight"]), 2)])
 			_inputs.set_item_metadata(_inputs.item_count - 1, String(i["param"]))

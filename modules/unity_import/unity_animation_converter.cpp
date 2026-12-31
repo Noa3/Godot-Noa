@@ -51,6 +51,12 @@
 #include "scene/resources/packed_scene.h"
 
 // Unity spells the key of a blend tree's motions without the "re"; it is split here so spell checkers stay quiet.
+// A 2D scale of exactly zero makes the node's transform impossible to invert (the engine reports "det == 0" whenever something inverts it): the
+// importer keeps scene scales of zero as 0.0001 and animated scales are kept off zero the same way (invisible, and animated back later).
+static real_t _nonzero_scale(real_t p_value) {
+	return Math::abs(p_value) < 0.0001 ? (p_value < 0 ? -0.0001 : 0.0001) : p_value;
+}
+
 static const char *BLEND_CHILDREN_KEY = "m_Chi"
 										"lds";
 
@@ -332,7 +338,8 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 				b.unsupported("curve of a missing node");
 				continue;
 			}
-			b.add_value_track(path, "scale", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { Vector3 v = vec3(k); return Variant(Vector2(v.x, v.y)); });
+			const bool keep_off_zero = !Object::cast_to<Control>(path.is_empty() ? p_go : p_go->get_node_or_null(NodePath(path)));
+			b.add_value_track(path, "scale", _keys_of(e.get("curve", Variant())), false, [&](const Dictionary &k) { Vector3 v = vec3(k); return Variant(keep_off_zero ? Vector2(_nonzero_scale(v.x), _nonzero_scale(v.y)) : Vector2(v.x, v.y)); });
 		}
 	}
 
@@ -373,7 +380,8 @@ Ref<Animation> UnityAnimationConverter::convert_clip(const String &p_path, const
 		} else if (class_id == 4 && (attr == "localEulerAnglesRaw.z" || attr == "m_LocalEulerAnglesHint.z")) {
 			b.add_value_track(path, "rotation", keys, false, [&](const Dictionary &k) { return Variant(-Math::deg_to_rad(value(k))); });
 		} else if (class_id == 4 && (attr == "m_LocalScale.x" || attr == "m_LocalScale.y")) {
-			b.add_value_track(path, String("scale:") + attr.right(1), keys, false, [&](const Dictionary &k) { return Variant(value(k)); });
+			const bool keep_off_zero = !Object::cast_to<Control>(path.is_empty() ? p_go : p_go->get_node_or_null(NodePath(path)));
+			b.add_value_track(path, String("scale:") + attr.right(1), keys, false, [&](const Dictionary &k) { return Variant(keep_off_zero ? _nonzero_scale(value(k)) : (real_t)value(k)); });
 		} else if (class_id == 4 && attr == "m_LocalScale.z") {
 			// 2D and UI objects have no depth scale: nothing to animate.
 		} else if (class_id == 225 && attr == "m_Alpha") {
@@ -922,8 +930,44 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 				if (node.is_null()) {
 					b.states_without_motion++;
 				}
-				if (!Math::is_equal_approx(UnityYAML::to_float(st->data.get("m_Speed", 1.0), 1.0), 1.0)) {
-					UnityImportReport::count("animation:state speed other than 1 (ignored)");
+				// Unity's state speed, speed parameter and time parameter (the float parameter is the normalized time of the motion: the state
+				// shows a pose and does not play). The motion goes into a small blend tree "Motion" -> "Speed" -> output; nodes that follow
+				// parameters (blend positions) get the extra path level.
+				const real_t state_speed = UnityYAML::to_float(st->data.get("m_Speed", 1.0), 1.0);
+				const bool speed_param = UnityYAML::to_int(st->data.get("m_SpeedParameterActive", 0), 0) != 0 && !String(st->data.get("m_SpeedParameter", "")).is_empty();
+				const bool time_param = UnityYAML::to_int(st->data.get("m_TimeParameterActive", 0), 0) != 0 && !String(st->data.get("m_TimeParameter", "")).is_empty();
+				if (node.is_valid() && (!Math::is_equal_approx(state_speed, 1.0) || speed_param || time_param)) {
+					if (ClassDB::class_exists("AnimationNodeUnityMotion")) {
+						Ref<AnimationNodeBlendTree> wrapper;
+						wrapper.instantiate();
+						Ref<AnimationNode> speed_node = Ref<AnimationNode>(Object::cast_to<AnimationNode>(ClassDB::instantiate("AnimationNodeUnityMotion")));
+						speed_node->set("speed", state_speed);
+						speed_node->set("length", length);
+						if (speed_param) {
+							speed_node->set("speed_parameter", String(st->data.get("m_SpeedParameter", "")));
+						}
+						if (time_param) {
+							speed_node->set("time_parameter", String(st->data.get("m_TimeParameter", "")));
+							UnityImportReport::count("animation:state driven by a time parameter (normalized time)");
+						}
+						wrapper->add_node("Motion", node, Vector2(-300, 0));
+						wrapper->add_node("Speed", speed_node, Vector2(0, 0));
+						wrapper->connect_node("Speed", 0, "Motion");
+						wrapper->connect_node("output", 0, "Speed");
+						const String old_path = "parameters/" + b.layer_prefix + name + "/";
+						for (int ti = 0; ti < b.blend_targets.size(); ti++) {
+							Dictionary target = b.blend_targets[ti];
+							const String tp = target["path"];
+							if (tp.begins_with(old_path)) {
+								target["path"] = old_path + "Motion/" + tp.substr(old_path.length());
+								b.blend_targets[ti] = target;
+							}
+						}
+						node = wrapper;
+						UnityImportReport::count("animation:state speed, speed parameter or time parameter");
+					} else {
+						UnityImportReport::count("animation:state speed other than 1 (ignored)");
+					}
 				}
 				Vector2 pos = UnityYAML::to_vector2(Dictionary(states[i]).get("m_Position", Variant()));
 				sm->add_node(StringName(name), node, pos);
@@ -1291,6 +1335,14 @@ void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_ani
 	tree->set_animation_player(NodePath("../AnimationPlayer"));
 	tree->set_root_animation_node(root_node);
 	tree->set_active(true);
+	if (layers.size() > 1 && ClassDB::class_exists("UnityLayerFilter")) {
+		// Each layer overrides only what its current state animates (the filters follow the state).
+		Node *filter = Object::cast_to<Node>(ClassDB::instantiate("UnityLayerFilter"));
+		if (filter) {
+			filter->set_name("LayerFilter");
+			tree->add_child(filter, true);
+		}
+	}
 	if (!b.state_renames.is_empty()) {
 		// States whose Godot name differs from the one in Unity (sub state machine prefix, "Start"/"End", duplicates): scripts
 		// still call Play / IsName with the Unity name.

@@ -12,6 +12,7 @@
 /modules/                                     @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /drivers/                                     @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /packages/                                    @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/start_page/                                 @Noa3 @godotengine/buildsystem @godotengine/documentation
 
 # Core
 

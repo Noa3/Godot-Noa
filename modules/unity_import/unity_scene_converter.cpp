@@ -42,6 +42,7 @@
 #include "unity_particle_converter.h"
 #include "unity_physics_converter.h"
 #include "unity_project.h"
+#include "unity_shader_graph.h"
 #include "unity_ugui_converter.h"
 #include "unity_ui_converter.h"
 #include "unity_volume_converter.h"
@@ -49,6 +50,7 @@
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
 #include "core/os/os.h"
+#include "scene/resources/material.h"
 #include "core/object/class_db.h"
 #include "scene/2d/physics/collision_object_2d.h"
 #include "scene/3d/audio_stream_player_3d.h"
@@ -59,6 +61,7 @@
 #include "scene/3d/physics/collision_shape_3d.h"
 #include "scene/3d/physics/rigid_body_3d.h"
 #include "scene/3d/physics/static_body_3d.h"
+#include "scene/3d/remote_transform_3d.h"
 #include "scene/3d/skeleton_3d.h"
 #include "scene/3d/visual_instance_3d.h"
 #include "scene/3d/world_environment.h"
@@ -454,6 +457,108 @@ Ref<Material> UnitySceneConverter::_convert_material(const String &p_mat_path) {
 				break;
 			}
 		}
+	}
+	// A Shader Graph: follow the graph from its outputs and write the same fragment function as a Godot shader. A node that cannot be translated
+	// keeps the single picture chosen above (and is reported), because stacking pictures without the graph's logic can look worse.
+	if (!shader_path.is_empty() && shader_path.get_extension().to_lower() == "shadergraph") {
+		// The keywords the material switched on (new files: m_ValidKeywords list, older ones: m_ShaderKeywords text) pick the branches of Keyword nodes,
+		// so the translation is cached per graph and keyword set.
+		HashSet<String> material_keywords;
+		Vector<String> keyword_list;
+		Variant valid = mat->data.get("m_ValidKeywords", Variant());
+		if (valid.get_type() == Variant::ARRAY) {
+			for (const Variant &kv : Array(valid)) {
+				keyword_list.push_back(String(kv));
+			}
+		}
+		Variant older = mat->data.get("m_ShaderKeywords", Variant());
+		if (older.get_type() == Variant::STRING) {
+			for (const String &kw : String(older).split(" ", false)) {
+				keyword_list.push_back(kw);
+			}
+		}
+		keyword_list.sort();
+		for (const String &kw : keyword_list) {
+			material_keywords.insert(kw);
+		}
+		const String cache_key = shader_path + "|" + String(",").join(keyword_list);
+		const bool first_read = !shader_graph_cache.has(cache_key);
+		if (first_read) {
+			shader_graph_cache[cache_key] = UnityShaderGraph::translate(shader_path, [](const String &p_guid) -> String { return UnityProject::get_path(p_guid); }, &material_keywords);
+		}
+		const UnityShaderGraph::Result &graph = shader_graph_cache[cache_key];
+		const bool first_graph_read = !shader_graph_reported.has(shader_path);
+		shader_graph_reported.insert(shader_path);
+		if (first_graph_read) {
+			for (const String &node_type : graph.node_types) {
+				UnityImportReport::count("shadergraph:node " + node_type);
+			}
+			if (!graph.ok) {
+				// Which graph is blocked by which nodes (the portrait graphs can be told apart by the file name).
+				Vector<String> blockers;
+				for (const String &node_type : graph.unsupported) {
+					blockers.push_back(node_type);
+				}
+				blockers.sort();
+				UnityImportReport::count("shadergraph:blocked " + shader_path.get_file() + " by " + String(", ").join(blockers));
+			}
+		}
+		if (graph.ok) {
+			Ref<Shader> shader;
+			shader.instantiate();
+			shader->set_code(graph.code);
+			Ref<ShaderMaterial> sm;
+			sm.instantiate();
+			sm->set_name(p_mat_path.get_file().get_basename());
+			sm->set_shader(shader);
+			for (const UnityShaderGraph::Uniform &u : graph.uniforms) {
+				if (u.type == "float") {
+					sm->set_shader_parameter(u.name, floats.has(u.reference) ? UnityYAML::to_float(floats[u.reference]) : (real_t)(double)u.default_value);
+				} else if (u.type == "sampler2D") {
+					Ref<Texture2D> t;
+					if (tex_envs.has(u.reference)) {
+						t = _load_texture(Dictionary(tex_envs[u.reference]).get("m_Texture", Variant()));
+					}
+					if (t.is_null() && !u.default_texture_guid.is_empty()) {
+						Dictionary ref;
+						ref["guid"] = u.default_texture_guid;
+						ref["fileID"] = 2800000;
+						t = _load_texture(ref);
+					}
+					sm->set_shader_parameter(u.name, t);
+				} else if (u.type == "color") {
+					sm->set_shader_parameter(u.name, colors.has(u.reference) ? UnityYAML::to_color(colors[u.reference]) : (Color)u.default_value);
+				} else {
+					Vector4 vec = u.default_value;
+					if (colors.has(u.reference)) {
+						const Color col = UnityYAML::to_color(colors[u.reference]);
+						vec = Vector4(col.r, col.g, col.b, col.a);
+					}
+					if (u.type == "vec2") {
+						sm->set_shader_parameter(u.name, Vector2(vec.x, vec.y));
+					} else if (u.type == "vec3") {
+						sm->set_shader_parameter(u.name, Vector3(vec.x, vec.y, vec.z));
+					} else {
+						sm->set_shader_parameter(u.name, vec);
+					}
+				}
+			}
+			for (const String &ignored : graph.ignored) {
+				UnityImportReport::count("shadergraph:output not used: " + ignored);
+			}
+			UnityImportReport::count("shadergraph:translated to a Godot shader");
+			material_cache[p_mat_path] = sm;
+			return sm;
+		}
+		if (first_graph_read && !graph.compile_error.is_empty()) {
+			UnityImportReport::count("shadergraph:generated shader rejected: " + graph.compile_error);
+		}
+		if (first_graph_read) {
+			for (const String &node_type : graph.unsupported) {
+				UnityImportReport::count("shadergraph:unsupported " + node_type);
+			}
+		}
+		UnityImportReport::count("shadergraph:not translated (one picture kept)");
 	}
 	if (OS::get_singleton()->get_environment("GODOTN_UNITY_TRACE").contains("materials")) {
 		String line = "material " + p_mat_path.get_file() + " shader " + (shader_path.is_empty() ? String("(built-in or unresolved)") : shader_path.get_file()) + ": ";
@@ -972,6 +1077,14 @@ Node3D *UnitySceneConverter::_build_game_object(const UnityYAML::Document &p_go)
 			transform_nodes[c->file_id] = primary;
 		}
 	}
+	if (trs.scale.x == 0.0 || trs.scale.y == 0.0 || trs.scale.z == 0.0) {
+		// Unity files hide parts by scaling them to zero (an animation scales them up again): kept as a meta for the probes and named in the report.
+		primary->set_meta("unity_file_scale", trs.scale);
+		static int reported = 0;
+		if (reported++ < 40) {
+			UnityImportReport::count("warning:3D object with a scale of zero in the scene file: " + UnityImportReport::mark(String(primary->get_name())) + " " + String(Variant(trs.scale)));
+		}
+	}
 	node_trs[primary] = trs;
 	_apply_trs(primary);
 	go_nodes[p_go.file_id] = primary;
@@ -1159,6 +1272,7 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 				}
 				const Variant target_texture = c->data.get("m_TargetTexture", Variant());
 				bool renders_to_texture = target_texture.get_type() == Variant::DICTIONARY && !_ref_guid(target_texture).is_empty();
+				cam_info["target_texture"] = target_texture.get_type() == Variant::DICTIONARY ? ("guid " + (_ref_guid(target_texture).is_empty() ? String("none") : _ref_guid(target_texture)) + ", file id " + itos(_ref_id(target_texture))) : String("not in the scene file");
 				bool overlay = false;
 				cam_info["file_id"] = (int64_t)c->file_id;
 				for (const UnityYAML::Document *other : p_components) {
@@ -1203,7 +1317,40 @@ void UnitySceneConverter::_add_components(const UnityYAML::Document &p_go, const
 					}
 				}
 				if (renders_to_texture) {
-					UnityImportReport::count("warning:camera renders into a texture (m_TargetTexture): not the view of the scene");
+					if (!overlay && ClassDB::class_exists("UnityRenderTextureLink")) {
+						// The camera draws into a SubViewport (tagged with the asset's guid, shown by the RawImages that use it); a RemoteTransform3D
+						// moves the real camera with this one. This node stays as the object and is never current.
+						const String rt_guid = _ref_guid(target_texture);
+						Vector2i rt_size(256, 256);
+						Vector<UnityYAML::Document> rt_docs;
+						const String rt_path = UnityProject::get_path(rt_guid);
+						if (!rt_path.is_empty() && UnityYAML::parse_file(rt_path, rt_docs) == OK) {
+							for (const UnityYAML::Document &rd : rt_docs) {
+								if (rd.data.has("m_Width") && rd.data.has("m_Height")) {
+									rt_size = Vector2i(MAX(1, (int)UnityYAML::to_int(rd.data["m_Width"], 256)), MAX(1, (int)UnityYAML::to_int(rd.data["m_Height"], 256)));
+									break;
+								}
+							}
+						}
+						SubViewport *rt_view = memnew(SubViewport);
+						rt_view->set_name("RenderTexture");
+						rt_view->set_size(rt_size);
+						rt_view->set_transparent_background(true);
+						rt_view->set_update_mode(SubViewport::UPDATE_ALWAYS);
+						rt_view->set_meta("unity_render_texture", rt_guid);
+						Camera3D *rt_cam = Object::cast_to<Camera3D>(cam->duplicate());
+						rt_cam->set_name("Camera");
+						rt_cam->set_current(true);
+						rt_view->add_child(rt_cam);
+						cam->add_child(rt_view, true);
+						RemoteTransform3D *link = memnew(RemoteTransform3D);
+						link->set_name("CameraLink");
+						cam->add_child(link, true);
+						link->set_remote_node(NodePath("../RenderTexture/Camera"));
+						UnityImportReport::count("converted:camera with a Render Texture -> SubViewport with the camera");
+					} else {
+						UnityImportReport::count("warning:camera renders into a texture (m_TargetTexture): not the view of the scene");
+					}
 				}
 				if (overlay && UnityYAML::to_int(c->data.get("m_Enabled", 1), 1) == 0) {
 					cam->set_visible(false); // A disabled overlay camera is off until a script enables it.

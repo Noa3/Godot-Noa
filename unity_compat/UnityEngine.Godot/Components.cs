@@ -332,7 +332,32 @@ namespace UnityEngine
                 return go.GetComponent<Camera>();
             }
         }
-        public RenderTexture targetTexture { get; set; }
+        RenderTexture target;
+        Godot.SubViewport targetView;
+        // Drawing into a texture: the camera node stays where it is but is no longer the view of the window; a copy of it inside a SubViewport (that
+        // follows it) draws the picture that RawImages and materials showing the texture receive.
+        public RenderTexture targetTexture
+        {
+            get => target;
+            set
+            {
+                if (value == target) return;
+                target = value;
+                if (cam == null) return;
+                if (targetView != null && Godot.GodotObject.IsInstanceValid(targetView)) { targetView.QueueFree(); targetView = null; cam.Current = true; }
+                if (value == null) return;
+                targetView = new Godot.SubViewport { Name = "RenderTexture", Size = new Godot.Vector2I(System.Math.Max(1, value.width), System.Math.Max(1, value.height)), TransparentBg = true, RenderTargetUpdateMode = Godot.SubViewport.UpdateMode.Always };
+                var inner = (Godot.Camera3D)cam.Duplicate();
+                inner.Name = "Camera";
+                targetView.AddChild(inner);
+                cam.AddChild(targetView);
+                inner.Current = true;
+                var link = new Godot.RemoteTransform3D { Name = "CameraLink", RemotePath = new Godot.NodePath("../RenderTexture/Camera") };
+                cam.AddChild(link);
+                cam.Current = false;
+                value.Attach(targetView);
+            }
+        }
         public Rect rect { get; set; } = new Rect(0, 0, 1, 1);
         public float depth { get => gameObject.node.GetMeta("unity_depth", 0f).AsSingle(); set => gameObject.node.SetMeta("unity_depth", value); }
         int detachedMask = int.MinValue;

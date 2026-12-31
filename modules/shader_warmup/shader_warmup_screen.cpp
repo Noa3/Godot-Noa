@@ -87,7 +87,6 @@ void ShaderWarmupScreen::_on_finished(bool p_skipped) {
 // placeholders (asynchronous shader compilation). Opening the scene and keeping this screen on top until they are gone
 // hides that. The level itself already runs underneath: its scripts, physics and animations see nothing unusual.
 static constexpr uint64_t HOLD_MIN_FRAMES = 2; // Objects become pending in the first drawn frame of the new scene.
-static constexpr uint64_t HOLD_MAX_FRAMES = 300;
 
 void ShaderWarmupScreen::_set_urgent(bool p_urgent) {
 	if (p_urgent == urgent_held) {
@@ -226,10 +225,11 @@ void ShaderWarmupScreen::_notification(int p_what) {
 				return;
 			}
 			// Only drawn frames advance the shaders, so a window that is not drawn (minimized, covered) is covered by the time limit.
+			// There is no frame limit: at a high frame rate any number of frames passes in a fraction of the time limit.
 			const uint64_t frames = Engine::get_singleton()->get_frames_drawn() - hold_start_frame;
 			const uint64_t elapsed = OS::get_singleton()->get_ticks_msec() - hold_start_msec;
 			const bool ready = frames >= HOLD_MIN_FRAMES && RenderingServer::get_singleton()->get_pending_shader_compilations() == 0;
-			if (ready || frames >= HOLD_MAX_FRAMES || elapsed >= (uint64_t)(hold_timeout * 1000.0f)) {
+			if (ready || elapsed >= (uint64_t)(hold_timeout * 1000.0f)) {
 				_end_hold();
 			}
 		} break;

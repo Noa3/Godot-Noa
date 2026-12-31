@@ -1,0 +1,14 @@
+{
+	"id": "level_kit",
+	"name": "Level Kit",
+	"version": "1.1.0",
+	"description": "Block out levels in the editor like Unity's ProBuilder: boxes, stairs, ramps, arches, doorways and cylinders as editable polygon meshes (selected and dragged in the 3D viewport) with extrude, inset, bevel, loop cut, subdivide and weld, texture placement per face, collision, and a bake step that turns the blocks into plain meshes with lightmap UVs so the game needs nothing of the package. GDScript only, runs in every build of Godot-Noa.",
+	"install_to": "res://addons/level_kit",
+	"addon_dir": "addons/level_kit",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager.",
+		"After installing, enable the plugin Level Kit in Project Settings > Plugins, then use Project > Tools > Level Kit to add a block, select it and use the Level Kit panel (keys 1, 2, 3 for vertices, edges, faces).",
+		"Own code in GDScript. Free projects with similar goals (Cyclops Level Builder, godot-ply, CSG Blockout, all MIT) were only looked at for features; none of their code or files is used."
+	]
+}

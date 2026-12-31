@@ -1081,7 +1081,20 @@ Ref<Material> Builder::make_draw_material(int p_render_mode, int p_tiles_x, int 
 						}
 					}
 				}
-				if (floats.has("_Mode")) {
+				if (floats.has("_Surface")) {
+					// URP particle shaders: _Surface 0 opaque, 1 transparent; _Blend (transparent only) 0 alpha, 1 premultiply, 2 additive, 3 multiply.
+					// A stale _Mode left over from another shader must not turn a transparent particle opaque.
+					if (UnityYAML::to_int(floats["_Surface"]) == 0) {
+						m->set_transparency(BaseMaterial3D::TRANSPARENCY_DISABLED);
+					} else {
+						const int blend = (int)UnityYAML::to_int(floats.get("_Blend", 0));
+						if (blend == 2) {
+							m->set_blend_mode(BaseMaterial3D::BLEND_MODE_ADD);
+						} else if (blend == 3) {
+							m->set_blend_mode(BaseMaterial3D::BLEND_MODE_MUL);
+						}
+					}
+				} else if (floats.has("_Mode")) {
 					const int mode = (int)UnityYAML::to_int(floats["_Mode"]);
 					if (mode == 0 || mode == 1) {
 						m->set_transparency(mode == 1 ? BaseMaterial3D::TRANSPARENCY_ALPHA_SCISSOR : BaseMaterial3D::TRANSPARENCY_DISABLED);

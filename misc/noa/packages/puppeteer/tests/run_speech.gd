@@ -27,6 +27,7 @@ func _initialize() -> void:
 	test_cues()
 	test_idle()
 	await test_figure()
+	await test_mouth_width()
 	await test_speaker()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures, " (%d checks)" % checks)
 	quit(0 if failures == 0 else 1)
@@ -337,6 +338,30 @@ func pomi_figure() -> PuppeteerFigure:
 func run_frames(f: PuppeteerFigure, n: int, dt := 1.0 / 60.0) -> void:
 	for i in n:
 		f._process(dt)
+
+
+func test_mouth_width() -> void:
+	var doc := PuppeteerDocument.load_file("res://addons/puppeteer/demo/pomi.puppet")
+	doc.add_parameter("mouth_wide", "Mouth width", "Mouth", -1.0, 1.0, 0.0)
+	doc.document["standard"]["mouth_width"] = "mouth_wide"
+	var f := PuppeteerFigure.new()
+	f.data = doc.make_figure_data()
+	f.look_at_mouse = false
+	f.auto_blink = false
+	f.auto_breath = false
+	var holder := Node2D.new()
+	root.add_child(holder)
+	holder.add_child(f)
+	await process_frame
+	f.set_voice(0.3, 1.0, 0.0)
+	run_frames(f, 2)
+	check(is_equal_approx(f.get_parameter("mouth_wide"), 1.0), "a wide vowel drives the standard mouth_width slider")
+	f.set_voice(0.3, -0.5, 0.0)
+	run_frames(f, 2)
+	check(is_equal_approx(f.get_parameter("mouth_wide"), -0.5), "a pursed one the other way")
+	f.clear_voice()
+	check(is_equal_approx(f.get_parameter("mouth_wide"), 0.0), "clear_voice gives the width back")
+	holder.queue_free()
 
 
 func test_figure() -> void:

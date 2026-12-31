@@ -4,7 +4,7 @@ extends SceneTree
 ##
 ##   godot --headless --path <project> -s res://addons/puppeteer/editor/puppet_cli.gd -- <command> [arguments]
 ##
-## Commands: help, info, validate, import-layers, import-psd, presets, points, methods, call, check, render. `help` lists them with their arguments.
+## Commands: help, info, validate, import-layers, import-psd, presets, points, methods, call, check, render, vowels. `help` lists them with their arguments.
 ## The project must have been opened once (`godot --headless --editor --quit --path <project>`) so the classes of the addon are known.
 ## `render` needs a display: run it under a virtual one (`xvfb-run -a godot --rendering-driver opengl3 --rendering-method gl_compatibility ...`).
 ##
@@ -28,10 +28,16 @@ const HELP := """Puppeteer command line (godot --headless --path <project> -s re
                                            call hero.puppet add_chain '["hair", [{"param":"angle_x","kind":"x"}], [], {"segments":4,"length":200,"bend":"hair_curve"}]'
   check <figure.puppet> [--json file] [--quick] [--no-motions]
                                            the deformation check (flipped, stretched, crushed, jittering triangles per layer and pose)
-  render <figure.puppet> <out.png> [--pose a=1,b=-0.5]... [--motion id@seconds]... [--size 512] [--physics] [--focus face|x,y,w,h]
+  render <figure.puppet> <out.png> [--pose a=1,b=-0.5]... [--motion id@seconds]... [--size 512] [--physics] [--focus face|x,y,w,h] [--same-frame]
                                            draws the figure into a picture; every --pose or --motion adds one tile next to the others;
                                            --physics plays the motion frame by frame so hair, skirts and springs swing;
-                                           --focus face (or a rectangle in figure units) draws a close-up, for judging eyes, mouth and nose
+                                           --focus face (or a rectangle in figure units) draws a close-up, for judging eyes, mouth and nose;
+                                           --same-frame uses one picture frame for all tiles (the box of all the poses together), so a
+                                           wing that opens looks like a wing that opens, not like a head that moves (only for --pose tiles)
+  vowels <sound.wav> [out.json] [--fps 50] [--profile japanese|european]
+                                           finds the vowels (a i u e o) in a voice and writes a vowel file for the speaker
+                                           (default: beside the sound, name.vowels.json); approximate, about 10 ms of work per frame;
+                                           "european" also finds the open e of German and English (as in "bed")
 """
 
 const _ALLOWED := ["add_", "set_", "remove_", "capture_", "apply_presets", "update_from_psd"]
@@ -58,6 +64,7 @@ func _initialize() -> void:
 		"call": code = _call(rest)
 		"check": code = _check(rest)
 		"render": code = await _render(rest)
+		"vowels": code = _vowels(rest)
 		_:
 			print("ERROR: unknown command \"%s\". Run with the command `help` to see the list." % command)
 	quit(code)
@@ -165,6 +172,46 @@ func _validate(args: PackedStringArray) -> int:
 	for e in errors:
 		print("ERROR: " + str(e))
 	return 1
+
+
+func _vowels(args: PackedStringArray) -> int:
+	var pos := _positional(args, ["--fps", "--profile"])
+	if pos.is_empty() or pos.size() > 2:
+		return _wrong("vowels needs a WAV file and, if you like, the file to write")
+	var bytes := FileAccess.get_file_as_bytes(pos[0])
+	if bytes.is_empty():
+		return _fail("%s cannot be read." % pos[0])
+	var stream := AudioStreamWAV.load_from_buffer(bytes)
+	if stream == null:
+		return _fail("%s is not a WAV file that can be read (8 or 16 bit PCM)." % pos[0])
+	var errors := []
+	var pcm := PuppeteerLipTrack.decode_wav(stream, errors)
+	if pcm.is_empty():
+		return _fail("%s: %s" % [pos[0], str(errors[0]) if not errors.is_empty() else "no sound in it"])
+	var options := {}
+	if _flag(args, "--fps") != "":
+		options["fps"] = float(_flag(args, "--fps"))
+	if _flag(args, "--profile") != "":
+		if not [PuppeteerVowelDetector.JAPANESE, PuppeteerVowelDetector.EUROPEAN].has(_flag(args, "--profile")):
+			return _wrong("--profile is japanese or european")
+		options["profile"] = _flag(args, "--profile")
+	var timeline := PuppeteerVowelDetector.analyze_pcm(pcm, float(stream.mix_rate), options)
+	var out := pos[1] if pos.size() == 2 else pos[0].get_basename() + ".vowels.json"
+	var file := FileAccess.open(out, FileAccess.WRITE)
+	if file == null:
+		return _fail("%s cannot be written." % out)
+	file.store_string(JSON.stringify(timeline))
+	file.close()
+	var counts := {}
+	for row: Array in timeline["w"]:
+		var k := -1
+		for i in 5:
+			if float(row[i]) > 0.0:
+				k = i
+		var letter := PuppeteerVowelDetector.VOWELS[k] if k >= 0 else "-"
+		counts[letter] = int(counts.get(letter, 0)) + 1
+	print("OK: wrote %s (%d frames at %d per second, %.1f s). Frames per vowel: %s" % [out, (timeline["w"] as Array).size(), int(timeline["rate"]), float(pcm.size()) / float(stream.mix_rate), JSON.stringify(counts)])
+	return 0
 
 
 func _import(args: PackedStringArray, psd: bool) -> int:
@@ -337,7 +384,7 @@ func _call(args: PackedStringArray) -> int:
 				return _fail("%s is a %s and takes %s, not \"%s\".%s" % [converted[0], node["type"], ", ".join(PackedStringArray(allowed)), converted[1], hint])
 	var before := doc.document.hash()
 	var result: Variant = doc.callv(method, converted)
-	if (result is bool and not result) or (result is String and result == "" and method.begins_with("add_") and info.get("return", {}).get("type", 0) == TYPE_STRING):
+	if (result is bool and not result) or (result is Array and result.is_empty() and method.begins_with("add_")) or (result is String and result == "" and method.begins_with("add_") and info.get("return", {}).get("type", 0) == TYPE_STRING):
 		return _fail("%s was refused: nothing was changed. Check the ids (run `info`) and the values." % method)
 	if result is Dictionary and result.has("ok") and not result["ok"]:
 		return _fail(String(result.get("error", "%s failed" % method)))
@@ -345,7 +392,12 @@ func _call(args: PackedStringArray) -> int:
 	if err != OK:
 		return _fail("cannot save %s (error %d)" % [args[0], err])
 	var changed := doc.document.hash() != before
-	print("OK: %s%s%s" % [method, "" if not (result is String and result != "") else " -> " + str(result), "" if changed else " (the figure did not change)"])
+	var made := ""
+	if result is String and result != "":
+		made = " -> " + str(result)
+	elif result is Array and not result.is_empty():
+		made = " -> " + ", ".join(PackedStringArray(result))
+	print("OK: %s%s%s" % [method, made, "" if changed else " (the figure did not change)"])
 	return 0
 
 
@@ -398,6 +450,8 @@ func _render(args: PackedStringArray) -> int:
 	for i in args.size():
 		if args[i] == "--motion" and i + 1 < args.size():
 			motions.append(args[i + 1])
+	if args.has("--same-frame") and not focus.has_area() and not poses.is_empty() and motions.is_empty():
+		focus = await _union_frame(doc, tile, poses)
 	var tiles := maxi(poses.size(), motions.size())
 	while poses.size() < tiles:
 		poses.append(poses[poses.size() - 1] if not poses.is_empty() else {})
@@ -456,6 +510,27 @@ func _render(args: PackedStringArray) -> int:
 		names.append("tile %d: %s" % [t + 1, _describe_pose(poses[t], motions[t] if t < motions.size() else "")])
 	print("OK: wrote %s (%dx%d). %s" % [pos[1], sheet.get_width(), sheet.get_height(), "; ".join(names)])
 	return 0
+
+
+## The box that holds the figure in every one of [param poses] (figure units), for `render --same-frame`.
+func _union_frame(doc: PuppeteerDocument, tile: int, poses: Array) -> Rect2:
+	var box := Rect2()
+	var first := true
+	for pose: Dictionary in poses:
+		var view := PuppeteerFramePicture.new(doc, Vector2i(tile, tile))
+		root.add_child(view)
+		for i in 2:
+			await process_frame
+		var rt := view.figure.get_backend() as PuppeteerRuntime
+		if rt != null:
+			view.set_pose(pose)
+			rt.advance(0.0)
+			var r := view.figure.get_figure_rect()
+			if r.has_area():
+				box = r if first else box.merge(r)
+				first = false
+		view.queue_free()
+	return box
 
 
 ## The rectangle of a close-up: "face" = the layers of the face (face, eyes, brows, nose, mouth), or "x,y,w,h" in figure units.

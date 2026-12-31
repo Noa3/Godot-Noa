@@ -71,13 +71,21 @@ namespace UnityEngine
                     float inherited = 1f;
                     for (Godot.Node p = n; p != null; p = p.GetParent()) if (p is Godot.CanvasItem pc) inherited *= pc.Modulate.A * (p == n ? pc.SelfModulate.A : 1f);
                     line.Append($" visible={ci.Visible} in_tree={ci.IsVisibleInTree()} alpha_own={ci.Modulate.A:0.##} alpha_total={inherited:0.##} layer_mask={ci.VisibilityLayer} z={ci.ZIndex}");
-                    if (n is Godot.Control c) line.Append($" rect={c.GetGlobalRect()}");
+                    if (n is Godot.Control c)
+                    {
+                        line.Append($" rect={c.GetGlobalRect()} modulate={ci.Modulate} self_modulate={ci.SelfModulate} clip_contents={c.ClipContents} mouse_filter={c.MouseFilter} material={(ci.Material == null ? "none" : ci.Material.GetClass())}");
+                        // The first ancestor that clips and does not contain this rectangle: the picture may be there but cut away.
+                        for (var anc = n.GetParent() as Godot.Control; anc != null; anc = anc.GetParent() as Godot.Control)
+                            if (anc.ClipContents && !anc.GetGlobalRect().Intersects(c.GetGlobalRect())) { line.Append($" clipped_away_by={anc.Name} (rect {anc.GetGlobalRect()})"); break; }
+                        var vr = c.GetViewportRect();
+                        if (!vr.Intersects(c.GetGlobalRect())) line.Append($" outside_viewport={vr}");
+                    }
                     else if (n is Godot.Node2D n2) line.Append($" pos={n2.GlobalPosition}");
                     if (n is Godot.Sprite2D sp) line.Append($" texture={(sp.Texture != null ? "set" : "none")}");
                     else if (n is Godot.TextureRect tr) line.Append($" texture={(tr.Texture != null ? "set" : "none")}");
                     Godot.CanvasLayer layer = null;
                     for (Godot.Node p = n.GetParent(); p != null && layer == null; p = p.GetParent()) layer = p as Godot.CanvasLayer;
-                    line.Append(layer != null ? $" canvas_layer={layer.Layer} (visible={layer.Visible})" : " canvas_layer=none");
+                    line.Append(layer != null ? $" canvas_layer={layer.Layer} (visible={layer.Visible}, offset={layer.Offset}, scale={layer.Scale}, follow_viewport={layer.FollowViewportEnabled})" : " canvas_layer=none");
                 }
                 else if (n is Godot.Node3D n3)
                 {
@@ -136,6 +144,39 @@ namespace UnityEngine
                         var weights = arrays[(int)Godot.Mesh.ArrayType.Weights].AsFloat32Array();
                         int per = bones.Length > 0 && verts.Length > 0 ? bones.Length / verts.Length : 0;
                         sb.AppendLine($"  skinned mesh: vertices={verts.Length} bone_slots_per_vertex={per} skin_binds={mi.Skin.GetBindCount()} skeleton_bones={sk.GetBoneCount()}");
+                        {
+                            // World rectangle of all skinned vertices in the current pose (the mesh's own AABB ignores the bones).
+                            var min = new Godot.Vector3(float.MaxValue, float.MaxValue, float.MaxValue); var max = -min; int used = 0;
+                            for (int v = 0; v < verts.Length; v++)
+                            {
+                                Godot.Vector3 now = Godot.Vector3.Zero; float sum = 0;
+                                for (int k = 0; k < per; k++)
+                                {
+                                    float w = weights[v * per + k]; int bi = bones[v * per + k];
+                                    if (w <= 0f || bi < 0 || bi >= mi.Skin.GetBindCount()) continue;
+                                    int bone = mi.Skin.GetBindBone(bi); if (bone < 0) bone = sk.FindBone(mi.Skin.GetBindName(bi));
+                                    if (bone < 0 || bone >= sk.GetBoneCount()) continue;
+                                    now += w * (sk.GetBoneGlobalPose(bone) * mi.Skin.GetBindPose(bi) * verts[v]); sum += w;
+                                }
+                                if (sum <= 0f) continue;
+                                var world = sk.GlobalTransform * now; used++;
+                                min = new Godot.Vector3(Math.Min(min.X, world.X), Math.Min(min.Y, world.Y), Math.Min(min.Z, world.Z));
+                                max = new Godot.Vector3(Math.Max(max.X, world.X), Math.Max(max.Y, world.Y), Math.Max(max.Z, world.Z));
+                            }
+                            string rect = "";
+                            if (used > 0 && cam != null && !cam.IsPositionBehind(min) && !cam.IsPositionBehind(max))
+                            {
+                                float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+                                for (int c = 0; c < 8; c++)
+                                {
+                                    var corner = new Godot.Vector3((c & 1) == 0 ? min.X : max.X, (c & 2) == 0 ? min.Y : max.Y, (c & 4) == 0 ? min.Z : max.Z);
+                                    var sp = cam.UnprojectPosition(corner);
+                                    x0 = Math.Min(x0, sp.X); y0 = Math.Min(y0, sp.Y); x1 = Math.Max(x1, sp.X); y1 = Math.Max(y1, sp.Y);
+                                }
+                                rect = $" screen=({x0:0},{y0:0})-({x1:0},{y1:0})";
+                            }
+                            sb.AppendLine($"  skinned bounds ({used} of {verts.Length} vertices): world min={min} max={max}{rect}");
+                        }
                         int step = Math.Max(1, verts.Length / 10);
                         for (int v = 0, shown = 0; v < verts.Length && shown < 10 && per > 0; v += step, shown++)
                         {
@@ -239,7 +280,117 @@ namespace UnityEngine
                     sb.AppendLine($"  bone {i} '{d["name"]}' driven={driven} rest={d["rest"]} pose_pos={d["pose_position"]} pose_rot={d["pose_rotation"]} pose_scale={d["pose_scale"]}" +
                         (driven ? $" object={d["object"]} object_world_scale={d["object_world_scale"]} object_local_scale={d["object_local_scale"]} axis_angle={d["axis_angle"]} object_world={d["applied_world"]}" : "") + $" bind={bind}");
                 }
+                // Bones whose scale is zero on an axis: who they are, their parents and what drives them. A skin that lies flat has these.
+                int zeroShown = 0;
+                for (int i = 0; i < sk.GetBoneCount() && zeroShown < 12; i++)
+                {
+                    var d = (Godot.Collections.Dictionary)n.Call("get_bone_debug", i);
+                    var sc = (Godot.Vector3)d["pose_scale"];
+                    if (Math.Abs(sc.X) > 1e-4f && Math.Abs(sc.Y) > 1e-4f && Math.Abs(sc.Z) > 1e-4f) continue;
+                    zeroShown++;
+                    var chain = new StringBuilder();
+                    for (int b = sk.GetBoneParent(i); b >= 0; b = sk.GetBoneParent(b)) chain.Append($" <- {sk.GetBoneName(b)}(scale {sk.GetBonePoseScale(b)}, rest scale {sk.GetBoneRest(b).Basis.Scale})");
+                    string driver = "";
+                    if ((bool)d["driven"])
+                    {
+                        driver = $" driven by {d["object"]} (local scale {d["object_local_scale"]}, world scale {d["object_world_scale"]})";
+                        var obj = sk.GetNodeOrNull((string)d["object"]) as Godot.Node3D ?? n.GetTree().Root.GetNodeOrNull((string)d["object"]) as Godot.Node3D;
+                        for (var up = obj?.GetParent() as Godot.Node3D; up != null; up = up.GetParent() as Godot.Node3D)
+                            driver += $" <- {up.Name}(scale {up.Scale}, rot {up.RotationDegrees})";
+                        if (obj != null) driver += (obj.HasMeta("unity_file_scale") ? $" scale_in_scene_file={obj.GetMeta("unity_file_scale")}" : " scale_in_scene_file=not zero") + ScaleWriters(obj);
+                    }
+                    sb.AppendLine($"  zero_scale_bone {i} '{d["name"]}' pose_scale={sc} rest={d["rest"]}{driver} parents:{chain}");
+                }
+                sb.AppendLine($"  skeleton rotation_degrees={sk.GlobalRotationDegrees} scale={sk.Scale}, parents: " + Chain(sk));
             }
+        }
+
+        // For every layer mix of the trees on this player: whether the layer is additive, its blend amount, whether the node's track path is in the
+        // mix's filter (the layer decides this node) and whether the layer's CURRENT state has a scale track for it. A filtered node whose current
+        // state has no track gets nothing from the lower layers (Godot blends them away), where Unity keeps the lower layers' value.
+        static string LayersFor(Godot.AnimationPlayer ap, Godot.Node n)
+        {
+            var sb = new StringBuilder();
+            var rootNode = ap.GetNodeOrNull(ap.RootNode);
+            if (rootNode == null) return "";
+            var path = new Godot.NodePath(rootNode.GetPathTo(n).ToString());
+            foreach (var node in All(ap.GetTree().Root))
+            {
+                if (!(node is Godot.AnimationTree tree) || tree.GetNodeOrNull(tree.AnimPlayer) != ap) continue;
+                if (!(tree.TreeRoot is Godot.AnimationNodeBlendTree bt)) continue;
+                for (int li = 1; li < 40; li++)
+                {
+                    if (!bt.HasNode($"Mix{li}")) break;
+                    var mix = bt.GetNode($"Mix{li}");
+                    bool additive = mix is Godot.AnimationNodeAdd2;
+                    var amount = tree.Get(additive ? $"parameters/Mix{li}/add_amount" : $"parameters/Mix{li}/blend_amount");
+                    bool filtered = mix.IsPathFiltered(path);
+                    string state = "?";
+                    string hasTrack = "?";
+                    var layerSm = bt.GetNode($"Layer{li}") as Godot.AnimationNodeStateMachine;
+                    var pb = tree.Get($"parameters/Layer{li}/playback").AsGodotObject() as Godot.AnimationNodeStateMachinePlayback;
+                    if (layerSm != null && pb != null)
+                    {
+                        state = pb.GetCurrentNode();
+                        if (state != "" && layerSm.HasNode(state) && layerSm.GetNode(state) is Godot.AnimationNodeAnimation an)
+                            hasTrack = ap.HasAnimation(an.Animation) ? (ap.GetAnimation(an.Animation).FindTrack(path, Godot.Animation.TrackType.Scale3D) >= 0 || ap.GetAnimation(an.Animation).FindTrack(path, Godot.Animation.TrackType.Value) >= 0 ? "yes" : "no") : "no clip";
+                        else hasTrack = "state is not a plain clip";
+                    }
+                    sb.Append($" layer{li}[{(additive ? "additive" : "override")} amount={amount} in_filter={filtered} state='{state}' state_has_track={hasTrack}]");
+                }
+            }
+            return sb.ToString();
+        }
+
+        // The animation trees that play a player's clips: whether active, the state of every state machine and the blend amounts (layer weights),
+        // so that "no clip writes this scale right now" can be told from "a clip writes it with weight 0".
+        static string TreesOf(Godot.AnimationPlayer ap)
+        {
+            var sb = new StringBuilder();
+            foreach (var node in All(ap.GetTree().Root))
+            {
+                if (!(node is Godot.AnimationTree tree) || tree.GetNodeOrNull(tree.AnimPlayer) != ap) continue;
+                sb.Append($" tree[{tree.GetPath()} active={tree.Active}");
+                int shown = 0;
+                foreach (var prop in tree.GetPropertyList())
+                {
+                    string name = (string)prop["name"];
+                    if (!name.StartsWith("parameters/") || shown >= 24) continue;
+                    if (name.EndsWith("/playback")) { var pb = tree.Get(name).AsGodotObject() as Godot.AnimationNodeStateMachinePlayback; sb.Append($" {name.Substring(11)}='{pb?.GetCurrentNode()}'"); shown++; }
+                    else if (name.EndsWith("blend_amount") || name.EndsWith("/scale") || name.EndsWith("/add_amount")) { sb.Append($" {name.Substring(11)}={tree.Get(name)}"); shown++; }
+                }
+                sb.Append("]");
+            }
+            return sb.ToString();
+        }
+
+        // The animation tracks that write the scale of a node (player, animation, number of keys, first and last key value): who makes it zero.
+        static string ScaleWriters(Godot.Node n)
+        {
+            var sb = new StringBuilder();
+            var seenPlayers = new HashSet<Godot.AnimationPlayer>();
+            int shown = 0;
+            foreach (var player in All(n.GetTree().Root))
+            {
+                if (!(player is Godot.AnimationPlayer ap)) continue;
+                var rootNode = ap.GetNodeOrNull(ap.RootNode);
+                if (rootNode == null) continue;
+                foreach (string animName in ap.GetAnimationList())
+                {
+                    var anim = ap.GetAnimation(animName);
+                    for (int t = 0; t < anim.GetTrackCount(); t++)
+                    {
+                        var tp = anim.TrackGetPath(t);
+                        bool isScale = tp.GetConcatenatedSubNames() == "scale" || anim.TrackGetType(t) == Godot.Animation.TrackType.Scale3D;
+                        if (!isScale || rootNode.GetNodeOrNull(new Godot.NodePath(tp.GetConcatenatedNames())) != n) continue;
+                        int keys = anim.TrackGetKeyCount(t);
+                        if (++shown > 6) return sb.ToString() + " ...";
+                        if (!seenPlayers.Contains(ap)) { seenPlayers.Add(ap); sb.Append(TreesOf(ap)); sb.Append(LayersFor(ap, n)); }
+                        sb.Append($" scale_written_by=[{rootNode.GetPath()}/{animName} keys={keys} enabled={anim.TrackIsEnabled(t)} first={(keys > 0 ? anim.TrackGetKeyValue(t, 0).ToString() : "-")} last={(keys > 0 ? anim.TrackGetKeyValue(t, keys - 1).ToString() : "-")}]");
+                    }
+                }
+            }
+            return shown == 0 ? " no_animation_writes_its_scale" : sb.ToString();
         }
 
         // For a hidden node: the animation tracks that write its "visible" (player, animation, number of keys, first key value) and the
@@ -351,7 +502,7 @@ namespace UnityEngine
         // its path, z index, sorting layer and the object it belongs to (finds the node of a picture whose origin is unknown).
         static void NodesAt(Godot.SceneTree tree, string text, StringBuilder sb)
         {
-            var xy = text.Split(':');
+            var xy = text.Split(':', ',');
             if (xy.Length != 2 || !float.TryParse(xy[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var x) ||
                 !float.TryParse(xy[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var y)) { sb.AppendLine("at: expected at=X:Y"); return; }
             var screen = new Godot.Vector2(x, y);
@@ -371,7 +522,38 @@ namespace UnityEngine
                 sb.AppendLine($"at {x}:{y}: {n.GetPath()} ({n.GetClass()}) {what} layer='{(n.Get("sorting_layer").AsString())}' object='{owner?.name}'");
                 if (++shown >= 40) { sb.AppendLine("at: more not listed"); break; }
             }
-            if (shown == 0) sb.AppendLine($"at {x}:{y}: nothing is drawn there (the screen is cleared with the background colour)");
+            // 3D things whose bounding box covers the point on the screen of the camera of their viewport (a flat square that is not a canvas item:
+            // a quad, a particle system, a sprite in the world). Several cover it when they overlap; the one that is not transparent decides.
+            int shown3d = 0;
+            foreach (var n in All(tree.Root))
+            {
+                if (!(n is Godot.VisualInstance3D vi) || !vi.IsVisibleInTree()) continue;
+                var cam = vi.GetViewport()?.GetCamera3D();
+                if (cam == null) continue;
+                if ((vi.Layers & cam.CullMask) == 0) continue;
+                var box = vi.GetAabb();
+                if (box.Size == Godot.Vector3.Zero && !(vi is Godot.GpuParticles3D)) continue;
+                float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+                bool behind = false;
+                for (int i = 0; i < 8; i++)
+                {
+                    var world3 = vi.GlobalTransform * box.GetEndpoint(i);
+                    if (cam.IsPositionBehind(world3)) { behind = true; continue; }
+                    var sp = cam.UnprojectPosition(world3);
+                    minX = System.Math.Min(minX, sp.X); minY = System.Math.Min(minY, sp.Y); maxX = System.Math.Max(maxX, sp.X); maxY = System.Math.Max(maxY, sp.Y);
+                }
+                if (minX > maxX || x < minX || x > maxX || y < minY || y > maxY) continue;
+                string mat = "";
+                if (vi is Godot.GeometryInstance3D gi)
+                {
+                    var m = gi.MaterialOverride ?? (vi is Godot.MeshInstance3D mi && mi.Mesh != null && mi.Mesh.GetSurfaceCount() > 0 ? mi.GetActiveMaterial(0) : null);
+                    mat = m == null ? " material=none" : m is Godot.StandardMaterial3D sm ? $" material=standard colour={sm.AlbedoColor.ToHtml()} texture={(sm.AlbedoTexture != null ? "yes" : "no")} unshaded={sm.ShadingMode == Godot.BaseMaterial3D.ShadingModeEnum.Unshaded} transparency={sm.Transparency}" : $" material={m.GetClass()}";
+                }
+                var owner3 = GameObject.OwnerOf(n);
+                sb.AppendLine($"at {x}:{y}: 3D {n.GetPath()} ({n.GetClass()}) screen rect=({minX:0},{minY:0})-({maxX:0},{maxY:0}) size={maxX - minX:0}x{maxY - minY:0} layers={vi.Layers} camera={cam.GetPath()} cull_mask={cam.CullMask}{mat}{(behind ? " (partly behind the camera)" : "")} object='{owner3?.name}'");
+                if (++shown3d >= 40) { sb.AppendLine("at: more 3D nodes not listed"); break; }
+            }
+            if (shown == 0 && shown3d == 0) sb.AppendLine($"at {x}:{y}: nothing is drawn there (the screen is cleared with the background colour)");
         }
 
         static IEnumerable<Godot.Node> All(Godot.Node n)
@@ -550,6 +732,14 @@ namespace UnityEngine
             if (tags.Count == 0) sb.AppendLine("tag: no node has a unity_tag");
         }
 
+        static string UnityCameraInfo(Godot.Node n)
+        {
+            var d = n.GetMeta("unity_camera").AsGodotDictionary();
+            var parts = new List<string>();
+            foreach (var k in d.Keys) parts.Add($"{k}={d[k]}");
+            return string.Join(" ", parts);
+        }
+
         static void Cameras(Godot.Node root, StringBuilder sb)
         {
             foreach (var b in UnityRuntime.AllBehaviours())
@@ -579,8 +769,13 @@ namespace UnityEngine
                         sb.AppendLine($"  overlay {i}: {ov[i]} active={active} camera={(cam == null ? "none" : cam.GetPath().ToString())}" + (cam is Godot.Camera3D oc ? $" cull_mask={oc.CullMask} current={oc.Current}" : ""));
                     }
                 }
-                if (n is Godot.Camera3D c3) sb.AppendLine($"camera3d {n.GetPath()}: current={c3.Current} cull_mask={c3.CullMask} at {c3.GlobalPosition}, {Chain(n)}");
-                else if (n is Godot.Camera2D c2) sb.AppendLine($"camera2d {n.GetPath()}: enabled={c2.Enabled} at {c2.GlobalPosition}, {Chain(n)}");
+                if (n is Godot.Camera3D c3)
+                {
+                    var vp = c3.GetViewport();
+                    string target = vp is Godot.SubViewport sv ? $"SubViewport {sv.Size} transparent_bg={sv.TransparentBg}" : vp is Godot.Window w ? $"window transparent_bg={w.TransparentBg}" : vp?.GetClass() ?? "none";
+                    sb.AppendLine($"camera3d {n.GetPath()}: current={c3.Current} cull_mask={c3.CullMask} at {c3.GlobalPosition}, background mode={c3.BackgroundMode} colour={c3.BackgroundColor}, renders into {target}, {Chain(n)}" + (n.HasMeta("unity_camera") ? $", unity_camera: {UnityCameraInfo(n)}" : ""));
+                }
+                else if (n is Godot.Camera2D c2) sb.AppendLine($"camera2d {n.GetPath()}: enabled={c2.Enabled} at {c2.GlobalPosition}, background mode={c2.BackgroundMode} colour={c2.BackgroundColor}, {Chain(n)}");
             }
         }
     }

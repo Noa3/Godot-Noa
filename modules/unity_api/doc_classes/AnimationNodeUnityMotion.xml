@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AnimationNodeUnityMotion" inherits="AnimationNode" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The motion of an imported Unity state with a speed, a speed parameter or a time parameter.
+	</brief_description>
+	<description>
+		Wraps one motion. [member speed] (times the value of [member speed_parameter] in the [AnimatorVariables] node of the tree) scales its playback. With a [member time_parameter] the motion does not play: the value of that parameter is the normalized time (0 to 1) and the node shows the pose at that time, like Unity's "Time" parameter of a state. Part of the optional [code]unity_api[/code] module.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="length" type="float" setter="set_length" getter="get_length" default="0.0">
+			Seconds of the motion, used to turn the normalized time into a position. 0 uses the length the motion reported last.
+		</member>
+		<member name="speed" type="float" setter="set_speed" getter="get_speed" default="1.0">
+			Playback speed factor.
+		</member>
+		<member name="speed_parameter" type="String" setter="set_speed_parameter" getter="get_speed_parameter" default="&quot;&quot;">
+			Name of a parameter that multiplies [member speed].
+		</member>
+		<member name="time_parameter" type="String" setter="set_time_parameter" getter="get_time_parameter" default="&quot;&quot;">
+			Name of a parameter whose value is the normalized time of the motion. Empty = plays normally.
+		</member>
+	</members>
+</class>

@@ -1,7 +1,8 @@
 extends Node3D
 
 # Motion blur test. Everything is unshaded black and white, so the blur can be measured on the picture.
-# Prints "MB <case> key=value ..." lines and "RESULT PASS" or "RESULT FAIL"; a GDScript error aborts a case, so grep for SCRIPT ERROR too.
+# Prints "MB <case> key=value ..." lines and "RESULT PASS" or "RESULT FAIL". Any engine or script error logged while the case runs
+# (a GDScript error aborts the case) ends the run at once with "RESULT FAIL" and exit code 1.
 #
 # User arguments (after "--"):
 #   --case=<name>   static    no movement: the picture must not change (width 0)
@@ -36,6 +37,23 @@ var use_taa := false
 var out_path := ""
 var failed := false
 
+# Catches every logged error, so that a failing script cannot end in "RESULT PASS".
+class ErrorCatcher extends Logger:
+	var on_error: Callable
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, _error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		on_error.call_deferred("%s:%d %s %s" % [file, line, code, rationale])
+
+var _error_catcher := ErrorCatcher.new()
+var _errored := false
+
+func _on_logged_error(message: String) -> void:
+	if _errored:
+		return
+	_errored = true
+	print("RESULT FAIL script error: ", message)
+	get_tree().quit(1)
+
 var cam: Camera3D
 var env: Environment
 var profile_override: PostProcessMotionBlur
@@ -43,6 +61,8 @@ var mover: Node3D
 var skeleton: Skeleton3D
 
 func _ready() -> void:
+	_error_catcher.on_error = _on_logged_error
+	OS.add_logger(_error_catcher)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--case="):
 			case_name = arg.substr(7)

@@ -293,7 +293,7 @@ bool BlaziumGoapAgent::_debug_active() const {
 #ifdef DEBUG_ENABLED
 	return debug_enabled && EngineDebugger::is_active() && is_inside_tree();
 #else
-	return false; // The debugger does not exist in release templates.
+	return false; // the debugger does not exist in release builds
 #endif
 }
 
@@ -303,6 +303,9 @@ void BlaziumGoapAgent::_debug_send(const String &p_what, const Array &p_data) co
 	message.push_back(String(get_path())); // the first entry is always this agent's id
 	message.append_array(p_data);
 	EngineDebugger::get_singleton()->send_message(debug_prefix + ":" + p_what, message);
+#else
+	(void)p_what;
+	(void)p_data;
 #endif
 }
 

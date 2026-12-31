@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Godot;
 using GodotTools.Internals;
@@ -25,6 +26,51 @@ namespace GodotTools.Build
         public static event Action<string?>? StdErrorReceived;
 
         public static DateTime LastValidBuildDateTime { get; private set; }
+
+        // Trim and AOT analysis warnings (IL2xxx, IL3xxx) of the last `dotnet publish`, one entry per source location.
+        // They tell the developer which code may break when a size mode removes unused code (see Sdk/Desktop.props).
+        private static readonly List<string> _lastPublishTrimWarnings = new();
+        private static readonly Regex _trimWarningRegex = new(
+            @"^(?<where>.+?):\s+(?:(?:Trim|AOT) analysis )?warning (?<code>IL\d{4}):\s*(?<msg>.*?)(?:\s+\[.*\.csproj\])?$",
+            RegexOptions.Compiled);
+
+        public static IReadOnlyList<string> LastPublishTrimWarnings => _lastPublishTrimWarnings;
+
+        private static void CollectTrimWarning(string? line)
+        {
+            if (line == null)
+                return;
+
+            var match = _trimWarningRegex.Match(line);
+
+            if (!match.Success)
+                return;
+
+            // The terminal logger prefixes lines with the project node ("1>").
+            string where = Regex.Replace(match.Groups["where"].Value, @"^\s*\d+>\s*", "").Trim();
+            string code = match.Groups["code"].Value;
+
+            // Warnings about the generated bindings are not actionable for a game developer. The per-assembly
+            // summaries (IL2104, IL3053) name the assembly; keep those only for assemblies other than GodotSharp.
+            if (where.Contains("GodotSharp", StringComparison.Ordinal) ||
+                match.Groups["msg"].Value.Contains("'GodotSharp'", StringComparison.Ordinal))
+                return;
+
+            // "Main.cs(16,33)" and "Main.cs(16)" are the same place, reported by the compiler and by the trimmer.
+            string place = Regex.Replace(where, @"\((\d+),\d+\)", "($1)");
+            string entry = $"{place}: {code}";
+
+            // ILLink and ILC lines repeat what the compiler already reported, with a method name instead of a location.
+            if (place.StartsWith("ILLink", StringComparison.Ordinal) || place.StartsWith("ILC", StringComparison.Ordinal) ||
+                _lastPublishTrimWarnings.Exists(e => e.StartsWith(entry, StringComparison.Ordinal)))
+                return;
+
+            string message = match.Groups["msg"].Value;
+            int cut = message.IndexOf(" can break functionality", StringComparison.Ordinal);
+            if (cut > 0)
+                message = message[..cut];
+            _lastPublishTrimWarnings.Add($"{entry} {message}");
+        }
 
         static BuildManager()
         {
@@ -218,7 +264,11 @@ namespace GodotTools.Build
 
                 try
                 {
-                    int exitCode = BuildSystem.Publish(buildInfo, StdOutputReceived, StdErrorReceived);
+                    _lastPublishTrimWarnings.Clear();
+
+                    int exitCode = BuildSystem.Publish(buildInfo,
+                        line => { CollectTrimWarning(line); StdOutputReceived?.Invoke(line); },
+                        line => { CollectTrimWarning(line); StdErrorReceived?.Invoke(line); });
 
                     if (exitCode != 0)
                     {
@@ -322,11 +372,16 @@ namespace GodotTools.Build
             string platform,
             string runtimeIdentifier,
             string publishOutputDir,
-            bool includeDebugSymbols = true
+            bool includeDebugSymbols = true,
+            string? sizeMode = null
         )
         {
             var buildInfo = new BuildInfo(GodotSharpDirs.ProjectSlnPath, GodotSharpDirs.ProjectCsProjPath, configuration,
                 runtimeIdentifier, publishOutputDir, restore: true, rebuild: false, onlyClean: false);
+
+            // Read by Sdk/Desktop.props: "Trimmed" or "NativeAot". Not set for the standard self-contained runtime.
+            if (!string.IsNullOrEmpty(sizeMode))
+                buildInfo.CustomProperties.Add($"GodotExportSizeMode={sizeMode}");
 
             if (!includeDebugSymbols)
             {
@@ -358,9 +413,10 @@ namespace GodotTools.Build
             string platform,
             string runtimeIdentifier,
             string publishOutputDir,
-            bool includeDebugSymbols = true
+            bool includeDebugSymbols = true,
+            string? sizeMode = null
         ) => PublishProjectBlocking(CreatePublishBuildInfo(configuration,
-            platform, runtimeIdentifier, publishOutputDir, includeDebugSymbols));
+            platform, runtimeIdentifier, publishOutputDir, includeDebugSymbols, sizeMode));
 
         public static bool GenerateXCFrameworkBlocking(
             List<string> outputPaths,

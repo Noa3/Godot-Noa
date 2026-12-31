@@ -1,0 +1,37 @@
+<Project>
+  <!--
+    Smaller desktop exports (Windows, Linux, macOS), chosen by the export preset option "dotnet/size_mode", which the
+    editor hands to `dotnet publish` as GodotExportSizeMode. Empty or "Standard" changes nothing.
+
+    Trimmed:   the self-contained .NET runtime is trimmed (ILLink). The game assembly and GodotSharp stay whole
+               (TrimMode=partial), only the framework libraries lose what nothing uses.
+    NativeAot: the game, GodotSharp and the parts of the framework they use are compiled ahead of time into one
+               native library; the runtime, the JIT and the framework assemblies are not shipped at all.
+  -->
+  <PropertyGroup Condition=" '$(GodotExportSizeMode)' == 'Trimmed' or '$(GodotExportSizeMode)' == 'NativeAot' ">
+    <!--
+      Trimming and AOT turn off reflection-based System.Text.Json serialization by default. Games commonly rely on it, so
+      keep it working unless the project says otherwise (types used with it must still be reachable from code).
+    -->
+    <JsonSerializerIsReflectionEnabledByDefault Condition=" '$(JsonSerializerIsReflectionEnabledByDefault)' == '' ">true</JsonSerializerIsReflectionEnabledByDefault>
+    <!-- One summary warning per assembly instead of hundreds of lines from GodotSharp. -->
+    <TrimmerSingleWarn Condition=" '$(TrimmerSingleWarn)' == '' ">true</TrimmerSingleWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition=" '$(GodotExportSizeMode)' == 'Trimmed' ">
+    <PublishTrimmed>true</PublishTrimmed>
+    <!-- Report code that uses reflection or code generation at compile time, with file and line. -->
+    <EnableTrimAnalyzer Condition=" '$(EnableTrimAnalyzer)' == '' ">true</EnableTrimAnalyzer>
+    <TrimMode Condition=" '$(TrimMode)' == '' ">partial</TrimMode>
+    <!-- Godot starts the runtime through hostfxr and gets its entry point as a function pointer. The trimmer switches
+         this off by default, and then hostfxr fails with 0x80131513 before any game code runs. -->
+    <_EnableConsumingManagedCodeFromNativeHosting>true</_EnableConsumingManagedCodeFromNativeHosting>
+  </PropertyGroup>
+
+  <PropertyGroup Condition=" '$(GodotExportSizeMode)' == 'NativeAot' ">
+    <PublishAot>true</PublishAot>
+    <!-- gd_mono.cpp loads <project>.so/.dll/.dylib and calls godotsharp_game_main_init (see GodotPluginsInitializerGenerator). -->
+    <NativeLib Condition=" '$(NativeLib)' == '' ">Shared</NativeLib>
+    <IlcOptimizationPreference Condition=" '$(IlcOptimizationPreference)' == '' ">Size</IlcOptimizationPreference>
+  </PropertyGroup>
+</Project>

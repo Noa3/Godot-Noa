@@ -48,6 +48,8 @@ var _save_btn: Button
 var _undo_btn: Button
 var _redo_btn: Button
 var _psd_btn: Button
+var _coverage_btn: Button
+var _coverage_dialog: FileDialog
 var _watch: CheckBox
 var _banner: PanelContainer
 var _banner_label: Label
@@ -441,6 +443,8 @@ func _make_layers_page() -> Control:
 	box.add_child(_layers_info)
 	_psd_btn = _button("Update from the source", "Read the PSD (or layers.json) the figure was made from again and merge it into the figure. You can undo it.", _on_update_psd, "Reload")
 	box.add_child(_psd_btn)
+	_coverage_btn = _button("Check the layers against the picture", "Compares the layers with the picture they were cut from: how much of the character is in a layer, where the gaps are (a missing body or wing), and whether layers lie on plain background. Writes a picture next to the figure with the gaps in red.", _on_check_coverage, "Search")
+	box.add_child(_coverage_btn)
 	_watch = CheckBox.new()
 	_watch.text = "Update by itself when the PSD is saved"
 	_watch.tooltip_text = "Update the figure when the painting program saves the PSD (unsaved changes are kept; the update merges into them)"
@@ -1080,6 +1084,7 @@ func _refresh_buttons() -> void:
 	_undo_btn.disabled = not has or not document.can_undo()
 	_redo_btn.disabled = not has or not document.can_redo()
 	_psd_btn.disabled = not has or document.get_psd_path() == ""
+	_coverage_btn.disabled = _psd_btn.disabled
 	if _start != null:
 		_start.visible = not has
 		_update_layout()
@@ -1130,6 +1135,52 @@ func _on_update_psd() -> void:
 	_psd_applied = _psd_time()
 	_psd_candidate = Vector2i.ZERO
 	_show_report(report)
+
+
+## The coverage check of the Layers step: uses the "picture" of the layers.json, otherwise asks for the picture the layers were cut from.
+func _on_check_coverage() -> void:
+	if document == null:
+		return
+	var source := document.get_psd_path()
+	if source == "" or not FileAccess.file_exists(source):
+		_show_text("This figure has no PSD or layers.json to compare: the check needs the layers and the picture they were cut from.")
+		return
+	var picture := ""
+	if source.get_extension().to_lower() == "json":
+		picture = String(PuppeteerRigBuilder.read_layers(source).get("picture", ""))
+	if picture != "" and FileAccess.file_exists(picture):
+		check_coverage(picture)
+		return
+	if _coverage_dialog == null:
+		_coverage_dialog = FileDialog.new()
+		_coverage_dialog.access = FileDialog.ACCESS_FILESYSTEM
+		_coverage_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		_coverage_dialog.title = "Choose the picture the layers were cut from"
+		_coverage_dialog.add_filter("*.png, *.jpg, *.jpeg, *.webp ; Pictures")
+		_coverage_dialog.file_selected.connect(check_coverage)
+		add_child(_coverage_dialog)
+	_coverage_dialog.popup_centered_ratio(0.6)
+
+
+## Runs the coverage check against [param picture_path], shows the result and writes `<figure>.coverage.png` next to the source.
+## Returns the result of [method PuppeteerCoverage.from_files].
+func check_coverage(picture_path: String) -> Dictionary:
+	if document == null:
+		return {"ok": false, "error": "No figure is open."}
+	var source := document.get_psd_path()
+	var result := PuppeteerCoverage.from_files(source, picture_path)
+	var lines := PackedStringArray([PuppeteerCoverage.describe(result)])
+	for note in PuppeteerCoverage.notes(result):
+		lines.append("")
+		lines.append(note)
+	if result.get("ok", false):
+		var out := source.get_base_dir().path_join(source.get_file().get_basename() + ".coverage.png")
+		if (result["overlay"] as Image).save_png(out) == OK:
+			lines.append("")
+			lines.append("A picture of it is saved as %s (the character that is in no layer is red, layers on plain background are blue)." % out)
+		_set_status("Coverage: %d %% of the character is in a layer." % roundi(float(result["covered"]) * 100.0))
+	_show_text("\n".join(lines))
+	return result
 
 
 func _show_text(text: String) -> void:

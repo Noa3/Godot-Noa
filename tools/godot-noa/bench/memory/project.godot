@@ -1,0 +1,14 @@
+config_version=5
+
+[application]
+
+config/name="MemoryBench"
+run/main_scene="res://main.tscn"
+
+[godot_noa]
+
+memory/trim_after_scene_change=false
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"

@@ -146,6 +146,10 @@ void fragment() {
 	}
 
 	float wet_alpha = clamp(wet * wet_darkening + puddle * 0.85, 0.0, 0.95) * (1.0 - snow_mask);
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	// Compatibility blends in sRGB: a dark layer of alpha a would keep (1 - a)^2.2 of the ground instead of (1 - a). Bring the alpha into linear terms.
+	wet_alpha = 1.0 - pow(1.0 - wet_alpha, 1.0 / 2.2);
+#endif
 	ALBEDO = mix(vec3(0.02), snow_color * (0.96 + 0.04 * n_fine), snow_mask);
 	ALPHA = max(wet_alpha, snow_mask * 0.98);
 	ROUGHNESS = mix(mix(0.45, 0.03, puddle), snow_roughness, snow_mask);

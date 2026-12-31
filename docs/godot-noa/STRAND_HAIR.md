@@ -33,6 +33,62 @@ Test `--scene=volume` (4000 strands in a block, front open, back occluded), Forw
 
 Old man (cloud, beard mask below, Cycles in brackets), occlusion baked by script (recipe above), `strand_variation` 0.6, `occlusion_strength` 1, `occlusion_power` 1.5, `min_width_pixels` 0.7: high-pass scatter 0.045 to 0.059 (0.101), 99th percentile 0.65 to 0.71 (0.91), mean at `hair_color` 0.75 too high (0.40 against 0.33), so take about 0.62. The veil turns into individual silver strands with depth. A run with even more gloss (`primary_strength` 2.5, `occlusion_power` 2) only got darker (mean 0.23) and not more contrasty. The remaining gap to Cycles lies in the mesh: with one sample per pixel, many widened, semi-transparent ribbons average out, and skin shows through at cheek and jaw; denser or wider strands there help more than further shader values.
 
+## Multiple scattering in hair: `multiple_scattering`
+
+Light hair is a translucent medium: what the strands in front take from the light, they scatter onto the ones behind (forward scattering and bounces between neighbours, the "multiple scattering" of the dual scattering hair models). The baked occlusion (`occlusion_*`) darkens every hair colour the same way, so light hair looked like dark, see-through smoke inside. `multiple_scattering` (0 to 1, default 0 = the old picture) lifts the occlusion with the scattering albedo of the hair:
+
+`light = occlusion ^ (1 - multiple_scattering * smoothstep(0.05; 0.6; albedo))`, per colour channel, with the albedo from hair colour, vertex colour, root and variation.
+
+- Dark hair (albedo below 0.05, linear) stays unchanged, medium hair is lifted partly, light hair (from 0.6) is lifted fully to the unoccluded light at 1. The factor is never larger than 1: no strand gets more light than an unoccluded one, no energy is added (white furnace: white hair keeps exactly 100 % of the unoccluded value at 1).
+- The factor applies to all lobes and the soft body, not only to the diffuse part. Compat computes it from the luminance of the albedo (one exponent instead of three).
+- Cost: one branch on a uniform and, in the fragment shader, three `pow` and three `smoothstep` (about 40 ALU instructions, once per fragment, not per light); one more multiplication per light. Off (0) costs nothing. GPU time cannot be measured in the cloud.
+
+Test `tests/hair_strands --scene=scatter` (block of the volume scene, occlusion on, share of the unoccluded light that is kept; hair_color as sRGB grey):
+
+| Hair colour | `multiple_scattering` 0 | 0.5 | 1 |
+|---|---|---|---|
+| 0.05 (almost black) | 0.480 | 0.480 | 0.480 |
+| 0.20 | 0.467 | 0.467 | 0.467 |
+| 0.40 | 0.463 | 0.469 | 0.475 |
+| 0.62 | 0.466 | 0.526 | 0.618 |
+| 0.85 | 0.583 | 0.734 | 1.000 |
+| 1.00 (white) | 0.678 | 0.824 | 1.000 |
+
+Forward+, Mobile and Compat agree within a few percent (Compat 0.45 instead of 0.47 at value 0 is the known blending in sRGB).
+
+Old man (project head b51a879a0a, Forward+, 700x880, area lights, linear; boxes beard x 267-467, y 640-733 and hairline x 253-453, y 213-267; Cycles in the same box: beard 0.329 with scatter 0.194, hairline 0.528). Cycles takes the vertex colour directly as the hair colour (mean 0.565 linear); in the engine this corresponds to `hair_color` 1.0:
+
+| `hair_color` | `multiple_scattering` | Beard (mean, scatter) | Hairline |
+|---|---|---|---|
+| 1.0 | 0 | 0.146 / 0.142 | 0.302 |
+| 1.0 | 0.5 | 0.197 / 0.161 | 0.302 |
+| 1.0 | 0.8 | 0.292 / 0.189 | 0.302 |
+| 1.0 | 1.0 | 0.473 / 0.303 | 0.302 |
+| 0.8 | 0 | 0.117 / 0.106 | 0.299 |
+| 0.8 | occlusion off | 0.401 / 0.249 | 0.300 |
+
+With 0.8 at `hair_color` 1.0 the beard matches the mean and contrast of Cycles (0.292 against 0.329, scatter 0.189 against 0.194) without raising `hair_color`. The hairline (0.30 against 0.53) does not depend on the occlusion and stays: strands are missing there (mesh), not scattering.
+
+## Light from behind: `diffuse_facing`
+
+The soft body of the hair (`diffuse_strength`, `scatter`) knows no side, like a free cylinder: every strand gets about the same diffuse light from every direction (factor 0.5 to 1). In a mass of hair that is wrong: strands on the side facing away from the light lie behind the hair and the head, and the direction-free baked occlusion cannot know that. Result in the old man test (three-quarter view, back light and key light): hair on the shadow side 0.31 and 0.56 (Cycles 0.01), with the diffuse term at 0 only 0.03 and 0.12; the specular lobes (TT too) were not to blame.
+
+`diffuse_facing` (0 to 1, default 0 = the old look) cuts the diffuse light with the ribbon normal, like a surface: factor `clamp((dot(N, L) + 0.25) / 1.25, 0, 1)`, mixed with 1 by the slider. N is the normal that points to the viewer (a ribbon has two sides, the winding of the mesh does not matter). The normal must point roughly outwards from the mass of hair; for hair cards that is the card normal, for free strands the slider is no use (leave it at 0).
+
+`tests/hair_strands --scene=facing` (block of ribbons, grey 0.62, diffuse light only, light from the front, from the side and from behind), share of the brightness with light from the front:
+
+| `diffuse_facing` | front | side (grazing) | behind |
+|---|---|---|---|
+| 0 | 0.520 | 1.00 | 1.00 |
+| 0.5 | 0.465 | 0.67 | 0.55 |
+| 1 | 0.414 | 0.25 | 0.00 |
+
+Forward+, Mobile and Compatibility give the same values (±0.5 %). At 1 the light from the front drops by 20 % (the normal rarely points exactly at the light); to keep the brightness of the lit side, raise `diffuse_strength` accordingly.
+
+## Area lights
+
+Under `AreaLight3D`, `light()` runs only with the `LIGHT_AREA_*` built-ins; the hair uses them (lobes towards the light centre, intensity radiance times solid angle, lengthwise width widened by the light size). See `AREA_LIGHTS_CUSTOM_SHADERS.md`.
+
 ## Measurements (cloud, software Vulkan, `tests/hair_strands`)
 
 `godot --path tests/hair_strands --rendering-method forward_plus -- --scene=lobes|rotate|thin [--frames=3] [--strands=N] [--widths=0,1.2]`

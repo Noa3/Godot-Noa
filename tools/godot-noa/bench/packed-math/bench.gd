@@ -64,7 +64,7 @@ func _bench(count: int) -> void:
 		var loop := _best(row[1])
 		PackedMath.parallel_threshold = -1
 		var one := _best(row[2])
-		PackedMath.parallel_threshold = 32768
+		PackedMath.parallel_threshold = 0
 		var all := _best(row[2])
 		print("%-18s loop %9.3f ms | PackedMath 1 thread %8.3f ms (x%.0f) | all threads %8.3f ms (x%.0f)" % [
 			row[0], loop, one, loop / maxf(one, 0.0001), all, loop / maxf(all, 0.0001)])

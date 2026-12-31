@@ -1,8 +1,8 @@
 {
 	"id": "level_kit",
 	"name": "Level Kit",
-	"version": "1.1.0",
-	"description": "Block out levels in the editor like Unity's ProBuilder: boxes, stairs, ramps, arches, doorways and cylinders as editable polygon meshes (selected and dragged in the 3D viewport) with extrude, inset, bevel, loop cut, subdivide and weld, texture placement per face, collision, and a bake step that turns the blocks into plain meshes with lightmap UVs so the game needs nothing of the package. GDScript only, runs in every build of Godot-Noa.",
+	"version": "1.2.0",
+	"description": "Block out levels in the editor like Unity's ProBuilder: boxes, stairs, ramps, arches, doorways and cylinders as editable polygon meshes (selected and dragged in the 3D viewport) with extrude, inset, bevel, loop cut, subdivide and weld, texture placement per face, collision, and a bake step that turns the blocks into plain meshes with lightmap UVs so the game needs nothing of the package. Also scriptable: LevelModel (chain of calls, faces picked by direction) with a closed-solid check and a command line tool that prints the check as JSON and takes pictures from four sides. GDScript only, runs in every build of Godot-Noa.",
 	"install_to": "res://addons/level_kit",
 	"addon_dir": "addons/level_kit",
 	"license": "Noa Additions, see LICENSE-NOA.md",

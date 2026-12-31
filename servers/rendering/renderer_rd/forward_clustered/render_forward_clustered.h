@@ -34,6 +34,7 @@
 #include "servers/rendering/multi_uma_buffer.h"
 #include "servers/rendering/render_list_sort.h"
 #include "servers/rendering/renderer_rd/cluster_builder_rd.h"
+#include "servers/rendering/renderer_rd/effects/depth_pyramid.h"
 #include "servers/rendering/renderer_rd/effects/dlss.h"
 #include "servers/rendering/renderer_rd/effects/fsr2.h"
 #ifndef FSR3_DISABLED
@@ -115,6 +116,9 @@ protected:
 
 public:
 	/* Framebuffer */
+
+	// Created on first use (when something calls RendererRD::DepthPyramid::request()).
+	RendererRD::DepthPyramid *depth_pyramid = nullptr;
 
 	class RenderBufferDataForwardClustered : public RenderBufferCustomDataRD {
 		GDCLASS(RenderBufferDataForwardClustered, RenderBufferCustomDataRD)

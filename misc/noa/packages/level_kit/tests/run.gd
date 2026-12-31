@@ -31,9 +31,65 @@ func _initialize() -> void:
 	_test_selection()
 	await _test_picking()
 	_test_session()
+	_test_model()
 	await _test_block_and_bake()
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)
+
+
+func _test_model() -> void:
+	var box := LevelModel.box(Vector3(2, 3, 4))
+	check(box.top().size() == 1 and box.bottom().size() == 1 and box.front().size() == 1 and box.back().size() == 1, "box: one face per side by direction")
+	check(box.mesh.face_normal(box.top()[0]).is_equal_approx(Vector3.UP), "top() faces up")
+	check(box.faces_at_height(3.0).size() == 1, "faces_at_height finds the top")
+	var report := box.check()
+	check(report["ok"] and report["watertight"] and report["shells"] == 1 and report["faces"] == 6, "clean box: ok, closed, one shell")
+	check(near(report["volume"], 24.0) and near(report["aabb"]["size"][2], 4.0), "report holds volume and size")
+	var parsed: Variant = JSON.parse_string(LevelCheck.to_json(report))
+	check(parsed is Dictionary and parsed["ok"] == true, "the report is valid JSON")
+	# niche: a recess in the front, still closed and clean
+	var wall := LevelModel.box(Vector3(6, 3, 0.4))
+	wall.niche(0.5, 0.2, wall.front())
+	check(wall.check()["ok"] and wall.mesh.faces.size() > 6, "niche keeps the wall closed")
+	var deepest := INF
+	for f in wall.mesh.faces.size():
+		deepest = minf(deepest, wall.mesh.face_center(f).z)
+	check(near(deepest, -0.2), "niche is 0.2 deep, got %f" % deepest)
+	# inset + extrude_out through last_faces makes a raised panel
+	var panel := LevelModel.box(Vector3(2, 1, 2))
+	panel.inset(0.3, panel.top()).extrude_out(0.5)
+	check(panel.check()["ok"] and near(panel.mesh.get_aabb().size.y, 1.5), "inset then extrude_out raises a panel")
+	# bevel every sharp edge of a box
+	var beveled := LevelModel.box(Vector3(2, 2, 2))
+	check(beveled.sharp_edges().size() == 12, "a box has 12 sharp edges")
+	beveled.bevel(0.1)
+	check(beveled.check()["ok"] and beveled.mesh.faces.size() > 6, "bevel of all sharp edges stays clean")
+	# two pieces: two shells, still fine; a mirrored one keeps outward faces
+	var two := LevelModel.box(Vector3(1, 1, 1)).append(LevelModel.box(Vector3(1, 1, 1)), Vector3(3, 0, 0))
+	check(two.check()["shells"] == 2 and two.check()["ok"], "append: two clean shells")
+	var mirrored := LevelModel.stairs(Vector3(2, 2, 4), 4).scale(Vector3(-1, 1, 1))
+	check(mirrored.mesh.signed_volume() > 0.0 and mirrored.check()["ok"], "a mirrored model still faces outwards")
+	# problems are found and explained
+	var holed := LevelModel.box(Vector3(2, 2, 2))
+	holed.delete(holed.top())
+	var holes := holed.check()
+	check(not holes["ok"] and holes["open_edges"] == 4 and not holed.report().is_empty(), "a deleted face is reported as 4 open edges")
+	check(holed.check(false)["open_edges"] == 4 and holed.check(false)["ok"], "an open mesh is fine when it is meant to be open")
+	var inside_out := LevelModel.box(Vector3(2, 2, 2))
+	inside_out.flip(inside_out.all_faces())
+	var flipped := inside_out.check()
+	check(not flipped["ok"] and flipped["volume"] < 0.0, "a model turned inside out is reported")
+	var one_flipped := LevelModel.box(Vector3(2, 2, 2))
+	one_flipped.flip([0])
+	check(one_flipped.check()["inconsistent_edges"] > 0, "one flipped face makes edges run twice in the same direction")
+	var dup := LevelModel.box(Vector3(1, 1, 1))
+	dup.mesh.add_vertex(dup.mesh.positions[0])
+	var dup_report := dup.check()
+	check(dup_report["duplicate_vertices"] == 1 and dup_report["unused_vertices"] == 1, "duplicate and unused vertex are counted")
+	dup.clean()
+	check(dup.check()["unused_vertices"] == 0, "clean removes unused vertices")
+	check(LevelModel.box(Vector3(1, 1, 1)).faces_text().split("\n").size() == 6, "faces_text has one line per face")
+	check(LevelModel.arch(Vector3(8, 5, 1), 12).check()["ok"] and LevelModel.cylinder(Vector3(2, 2, 2), 12).check()["ok"], "arch and cylinder are clean")
 
 
 func _test_shapes() -> void:

@@ -11,7 +11,8 @@ extends Resource
 ## [b]Event reactions[/b] return an empty key and do their own thing in [method apply], [method tick] and [method restore].
 ## To react with your own code, extend this class and override those three; or just connect to the governor's signals.
 
-## Key of the value this reaction controls. An empty key makes it an event reaction.
+## Key of the value this reaction controls. An empty key makes it an event reaction. The key is asked again at every poll;
+## it may change when the situation changes (the governor then gives the old value back and takes the new one).
 func get_key() -> String:
 	return ""
 
@@ -29,6 +30,18 @@ func read(_governor: Node) -> Variant:
 ## Value reactions: sets the value.
 func write(_governor: Node, _value: Variant) -> void:
 	pass
+
+
+## Like [method read], for the value that was registered under [param key]. The governor uses this when it gives a value back, because a
+## reaction whose key can change (see [ThermalReactionResolution]) has to read and write the old place, not the new one.
+## Reactions with a fixed key do not override it.
+func read_key(governor: Node, _key: String) -> Variant:
+	return read(governor)
+
+
+## Like [method write], for the value registered under [param key].
+func write_key(governor: Node, _key: String, value: Variant) -> void:
+	write(governor, value)
 
 
 ## Value reactions: what the value becomes while the rule is active, given the value from before.

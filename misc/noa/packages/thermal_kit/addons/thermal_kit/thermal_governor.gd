@@ -373,7 +373,7 @@ func _reconcile() -> void:
 
 
 func _apply_key(key: String, r: ThermalReaction) -> void:
-	var current: Variant = r.read(self)
+	var current: Variant = r.read_key(self, key)
 	if current == null:
 		_problems[key] = r.problem(self) if r.problem(self) != "" else "target not found"
 		if _applied.has(key):
@@ -387,7 +387,7 @@ func _apply_key(key: String, r: ThermalReaction) -> void:
 	state["reaction"] = r
 	var wanted: Variant = r.target_value(state["baseline"])
 	if wanted != null and not values_match(current, wanted):
-		r.write(self, wanted)
+		r.write_key(self, key, wanted)
 	state["set"] = wanted
 	_applied[key] = state
 	var p := r.problem(self)
@@ -398,9 +398,9 @@ func _apply_key(key: String, r: ThermalReaction) -> void:
 func _release_key(key: String) -> void:
 	var state: Dictionary = _applied[key]
 	var r: ThermalReaction = state["reaction"]
-	var current: Variant = r.read(self)
+	var current: Variant = r.read_key(self, key)
 	if current != null and state["set"] != null and values_match(current, state["set"]):
-		r.write(self, state["baseline"])
+		r.write_key(self, key, state["baseline"])
 	_applied.erase(key)
 
 

@@ -116,6 +116,10 @@ Maße (Godot-4.8-Editor, ein Kern, ohne Fenster): ein projiziertes Decal zu setz
 - Das Spiel am Handy ist nicht auf einem Gerät geprüft, nur mit Software-Renderern.
 - Decals ändern die Durchsichtigkeit der Fläche darunter nicht (Grenze des Godot-`Decal`): auf durchscheinenden Materialien bleibt es durchscheinend.
 
+## Änderungen
+
+- 1.2.4: Reifenspuren und Ribbon-Streifen in Compatibility: die Abdunklung (Schlupf, Nässe, Tiefe) und die Deckkraft dunkler Spuren wirkten zu stark (eine schwarze Spur mit Deckkraft 0,7 ließ 7 % statt 30 % des Bodens durch). Jetzt wie in Forward+. Spuren sind in Compatibility heller als vorher. Forward+ und Mobile unverändert.
+
 ## Herkunft und Lizenz
 
 Eigene Arbeit für Godot-Noa, kein fremder Code und keine fremden Bilder. Die Beispieltexturen sind von `DecalTextures` selbst gezeichnet. Es gelten die Bedingungen der Noa-Ergänzungen, siehe `LICENSE-NOA.md` (liegt im Paket); das schließt under anderem das Training von KI-Modellen mit diesem Material aus.

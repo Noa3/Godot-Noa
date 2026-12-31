@@ -11,7 +11,7 @@
 		- Event-based communication
 		- Acknowledgments with timeout
 		- Binary data transmission
-		- Automatic reconnection handling
+		- Heartbeat: the server's pings are answered, and a server that falls silent is detected (reason "ping timeout"); reconnecting is left to the game
 		- TLS/SSL secure connections (wss://)
 		[b]Important:[/b] You must call [method poll] regularly (e.g., in [code]_process[/code]) to process incoming messages and maintain the connection.
 		[codeblocks]
@@ -41,7 +41,6 @@
 		For more information about the Socket.IO protocol, see: https://socket.io/docs/v4/socket-io-protocol/
 	</description>
 	<tutorials>
-		<link title="Socket.IO Developer Examples">https://github.com/blazium-games/socketio_module_tests</link>
 	</tutorials>
 	<methods>
 		<method name="close">

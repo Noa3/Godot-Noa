@@ -143,7 +143,6 @@ Files: modules/assettags/*
  modules/navimesh_export/*
  modules/remote_control/*
  modules/semanticsearch/*
- modules/socketio/*
  modules/tiled_importer/*
  modules/trenchbroom/*
  modules/yaml/*

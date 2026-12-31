@@ -6,5 +6,4 @@ Import("env_modules")
 
 env_socketio = env_modules.Clone()
 
-# Blazium source files
 env_socketio.add_source_files(env.modules_sources, "*.cpp")

@@ -103,6 +103,13 @@
 				[code]true[/code] when the device is set up and the window has been placed.
 			</description>
 		</method>
+		<method name="request_samples">
+			<return type="bool" />
+			<param index="0" name="points" type="PackedVector3Array" />
+			<description>
+				Asks for the state of the ground at a few world points (at most 1024) without reading whole textures: every point is a single cell of the finest window that covers it, the device hands the cells back a frame or two later, and [signal samples_ready] is emitted. Use it where a script needs to know how wet or snowy the ground is at some places (puddles, footstep sounds, gameplay). The result reflects the map as of the last flush; steps of a long catch-up that are still queued ([method get_pending_steps]) are not in it. Returns [code]false[/code] if the previous request has not arrived yet, [param points] is empty, or the map is not ready.
+			</description>
+		</method>
 		<method name="request_state_bytes">
 			<return type="void" />
 			<description>
@@ -235,6 +242,13 @@
 		</member>
 	</members>
 	<signals>
+		<signal name="samples_ready">
+			<param index="0" name="points" type="PackedVector3Array" />
+			<param index="1" name="data" type="PackedFloat32Array" />
+			<description>
+				Emitted when [method request_samples] has its answer. [param data] holds five floats per point, in the order of [param points]: [code]covered[/code] (1 if a window covers the point, otherwise all five are 0), [code]displacement[/code] (m, negative = pressed in), [code]moisture[/code] (0..2), [code]water[/code] (standing water, m) and [code]snow[/code] (m). The array is empty if reading failed.
+			</description>
+		</signal>
 		<signal name="state_bytes_ready">
 			<param index="0" name="bytes" type="PackedByteArray" />
 			<description>

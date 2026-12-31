@@ -199,7 +199,8 @@ static const char *TERRAIN_STATE_APPLY = R"(
 	float snow_cover = st.weight * smoothstep(0.003, 0.03, snow_left) * smoothstep(0.5, 0.8, wn.y) * (1.0 - 0.25 * st.compaction);
 	final_albedo = mix(final_albedo, state_snow_color, snow_cover);
 	final_rough = mix(final_rough, 0.75, snow_cover);
-	SPECULAR = mix(0.5, 0.9, surface_state_water(st));
+	// Damp ground is a little glossier, standing water is a mirror.
+	SPECULAR = mix(mix(0.5, 0.62, surface_state_wetness(st)), 0.9, surface_state_water(st));
 )";
 
 static const char *TERRAIN_STATE_NORMAL = R"(

@@ -2917,8 +2917,9 @@ void RendererSceneCull::_shadow_collect_casters(Instance *p_light_instance, Inst
 
 	// Putting the copy back costs about as much as drawing a few ten thousand triangles into a map of this size (a fixed part
 	// and one that grows with the area), so a light whose static casters are cheaper to draw than to restore does not use it.
-	// The limit is per 512 x 512 pixels of shadow map.
-	const uint64_t min_cost = shadow_static_cache_min_cost * (uint64_t(extent) * extent) / (512 * 512);
+	// The limit is per 512 x 512 pixels of shadow map, more for bigger maps. Smaller maps do not lower it: most of what the
+	// copy costs on a weak GPU is a fixed part (measured on an integrated GPU: 0.2-0.55 ms for cheap casters at any count).
+	const uint64_t min_cost = shadow_static_cache_min_cost * MAX(uint64_t(1), (uint64_t(extent) * extent) / (512 * 512));
 
 	if (extent > 0 && static_count >= shadow_static_cache_min_casters && static_count >= dynamic_count && static_cost >= min_cost) {
 		// What the copy has to hold: the casters (and their state), the light's own state, which pass of the light, the size.

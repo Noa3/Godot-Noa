@@ -73,6 +73,16 @@ func _init() -> void:
 		repeated.append_array(block)
 	_write("res://data/repeat.bin", repeated)
 
+	# Many small text-like files of the kinds that share blocks (method 5): config-like json, scripts, scene-like text.
+	for i in 90:
+		var part := '{\n\t"id": %d,\n\t"kind": "pickup",\n\t"name": "item_%d",\n\t"stats": {"weight": %d, "value": %d},\n\t"tags": ["loot", "world", "tier_%d"]\n}\n' % [i, i, i % 9, 10 + i % 40, i % 5]
+		_write("res://small/item_%d.json" % i, (part + part.replace("pickup", "weapon")).to_utf8_buffer())
+	for i in 40:
+		var code := "extends Node\n\nvar speed := %d\n\nfunc _ready() -> void:\n\tprint(\"ready %d\")\n\nfunc _process(delta: float) -> void:\n\tposition.x += speed * delta\n" % [i, i]
+		_write("res://small/script_%d.gd" % i, (code + code.replace("_process", "_physics_process")).to_utf8_buffer())
+	for i in 20:
+		_write("res://small/scene_%d.tscn" % i, ('[gd_scene format=3]\n\n[node name="Root%d" type="Node2D"]\n\n[node name="Child" type="Sprite2D" parent="."]\nposition = Vector2(%d, %d)\n' % [i, i * 3, i * 7]).to_utf8_buffer())
+
 	var video := PackedByteArray()
 	video.resize(100000) # All zeros: would compress very well, but videos are excluded.
 	_write("res://video/clip.ogv", video)

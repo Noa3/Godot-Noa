@@ -43,6 +43,7 @@ void GodotNoaCompressFilesPlugin::_get_export_options(const Ref<EditorExportPlat
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_CACHE), true));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_EXCLUDE, PROPERTY_HINT_MULTILINE_TEXT), "*.ogv, *.webm, *.mp4, *.mkv, *.mov, *.audiodata"));
 	// Pack the files in the order a game run asked for them (made with `--record-load-order`). Empty: the usual order.
+	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, OPTION_SMALL_BLOCKS), false));
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, OPTION_LOAD_ORDER_FILE, PROPERTY_HINT_GLOBAL_FILE, "*.txt"), String()));
 	// Only in a build that has the texture transform (modules/texture_transform).
 	if (EditorExportPlatform::texture_transform_encoder.encode) {
@@ -61,6 +62,12 @@ String GodotNoaCompressFilesPlugin::_get_export_option_warning(const Ref<EditorE
 		const Ref<EditorExportPreset> preset = get_export_preset();
 		if (preset.is_valid() && !String(preset->get(OPTION_LOAD_ORDER_FILE)).strip_edges().is_empty()) {
 			return TTR("The files named in this text file are packed first, in this order; this helps a game that starts from a slow disk. Make it by running the game with --record-load-order <file>. Files that are not in the pack are skipped and the pack stays readable by every build.");
+		}
+	}
+	if (p_option == OPTION_SMALL_BLOCKS) {
+		const Ref<EditorExportPreset> preset = get_export_preset();
+		if (preset.is_valid() && bool(preset->get(OPTION_SMALL_BLOCKS))) {
+			return TTR("Small text-like files (scripts, scenes, resources, configuration, up to 64 KiB) are compressed together in blocks of up to 256 KiB: about a quarter smaller than compressing each file alone. Loading one such file unpacks its block (about 0.2 ms); the last blocks are kept for the next file. A pack made this way can only be read by a GodotN build that knows this option; older builds refuse those files with a message. Not used together with a load order file. Only has an effect when Compress Files is on.");
 		}
 	}
 	if (p_option == OPTION_TEXTURE_TRANSFORM) {

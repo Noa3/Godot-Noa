@@ -3427,6 +3427,18 @@
 		<member name="rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality] on mobile devices, due to performance concerns or driver support.
 		</member>
+		<member name="rendering/lights_and_shadows/light_budget/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the Forward+ renderer limits the light cost per pixel when many [OmniLight3D] and [SpotLight3D] overlap. A pixel then shades its 8 most important lights exactly and takes a few random samples of the others, so the cost no longer grows with the number of lights. The random samples make the lighting slightly noisy, which Temporal Anti-Aliasing (TAA) or an upscaler smooths out. [DirectionalLight3D] and [AreaLight3D] are not affected. Can be changed at run time with [method ProjectSettings.set_setting]. Only has an effect in Forward+ and when the engine was built with [code]light_budget=yes[/code] (the default). See [code]docs/godot-noa/LIGHT_BUDGET.md[/code].
+		</member>
+		<member name="rendering/lights_and_shadows/light_budget/screen_space_shadows" type="bool" setter="" getter="" default="true">
+			If [code]true[/code] and [member rendering/lights_and_shadows/light_budget/enabled] is on, an [OmniLight3D] or [SpotLight3D] that has shadows enabled but got no slot in the positional shadow atlas (because the atlas is full) is shadowed by tracing a short ray through the depth buffer of the previous frame. Only objects that were visible on screen cast these shadows, and only up to about 12 meters from the surface. Without it such lights cast no shadow. Needs one camera (no XR).
+		</member>
+		<member name="rendering/lights_and_shadows/light_budget/prioritize_lights" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], and there are more [OmniLight3D], [SpotLight3D] or [AreaLight3D] visible than [member rendering/limits/cluster_builder/max_clustered_elements] allows, the most important lights (by energy, color, range and distance to the camera) are kept instead of the ones that happen to come first. The same ordering decides which shadow casting lights get a slot in the positional shadow atlas when it is too small for all of them. This avoids lights popping in and out, but it changes which lights are drawn and which cast shadows compared to Godot, so it is off by default. It changes nothing while the limits are not exceeded. Works in Forward+ and Mobile (the cluster part is Forward+ and Mobile, the atlas part is every renderer that uses the positional shadow atlas). See [code]docs/godot-noa/LIGHT_BUDGET.md[/code].
+		</member>
+		<member name="rendering/lights_and_shadows/light_budget/samples" type="int" setter="" getter="" default="4">
+			Number of random light samples per pixel when [member rendering/lights_and_shadows/light_budget/enabled] is [code]true[/code]. More samples are less noisy and cost more.
+		</member>
 		<member name="rendering/lights_and_shadows/multi_bounce_occlusion/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], approximates local multi-bounce global illumination in ambient occlusion by integrating albedo information.
 			Supported in all rendering methods. [b]Note:[/b] Mobile and Compatibility only apply it from this version on, so a project that had it enabled there will look brighter in occluded places. Needs ambient occlusion from a texture ([member BaseMaterial3D.ao_enabled]) or from an Environment ambient occlusion effect (Forward+ only).

@@ -1113,6 +1113,19 @@ public:
 	real_t far_split_cache_max_shift = 0.04;
 	uint64_t far_split_cache_max_age = 16;
 
+	// Order in which positional lights ask for shadow atlas space (most important first), reused between frames.
+	struct ShadowLightOrder {
+		float importance;
+		uint32_t index;
+		bool operator<(const ShadowLightOrder &p_other) const {
+			if (importance != p_other.importance) {
+				return importance > p_other.importance;
+			}
+			return index < p_other.index;
+		}
+	};
+	LocalVector<ShadowLightOrder> shadow_light_order;
+
 	RendererSceneRender::RenderSDFGIData render_sdfgi_data[SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE];
 	RendererSceneRender::RenderSDFGIUpdateData sdfgi_update_data;
 

@@ -643,6 +643,18 @@ void LightStorage::light_instance_free(RID p_light) {
 		ForwardIDType forward_id_type = _light_type_to_forward_id_type(light_instance->light_type);
 		ForwardIDStorage::get_singleton()->free_forward_id(forward_id_type, light_instance->forward_id);
 	}
+	for (int i = 0; i < 4; i++) {
+		if (light_instance->far_split_copy[i].texture.is_valid()) {
+			RD::get_singleton()->free_rid(light_instance->far_split_copy[i].texture);
+		}
+	}
+	for (uint32_t i = 0; i < far_split_stores.size();) {
+		if (far_split_stores[i].light == p_light) {
+			far_split_stores.remove_at_unordered(i);
+		} else {
+			i++;
+		}
+	}
 	shadow_static_cache_release(p_light);
 	light_instance_owner.free(p_light);
 }
@@ -765,6 +777,53 @@ void LightStorage::set_max_lights(const uint32_t p_max_lights) {
 	directional_light_buffer = RD::get_singleton()->uniform_buffer_create(directional_light_buffer_size);
 }
 
+float LightStorage::_light_importance(const Light *p_light, float p_distance) const {
+	// Rough brightness of the light for the camera: its peak energy, softened by the distance relative to its range.
+	// Only used to decide which lights to keep when more are visible than the cluster can hold.
+	const float energy = Math::abs(p_light->param[RSE::LIGHT_PARAM_ENERGY]) * MAX(MAX(p_light->color.r, p_light->color.g), MAX(p_light->color.b, 0.01f));
+	const float range = MAX(p_light->param[RSE::LIGHT_PARAM_RANGE], 0.001f);
+	const float range_sq = range * range;
+	return energy * range_sq / (p_distance * p_distance + range_sq);
+}
+
+void LightStorage::_select_most_important_lights(LightInstanceDepthSort *p_array, uint32_t &r_count, LocalVector<LightInstanceDepthSort> &r_overflow) {
+	// Called when more lights are visible than the cluster has room for. Before, the lights that came first in
+	// the culling order won, which made lamps pop in and out at random. Now the most important ones win.
+	if (r_overflow.is_empty()) {
+		return;
+	}
+
+	LocalVector<LightInstanceDepthSort> all;
+	all.resize(r_count + r_overflow.size());
+	for (uint32_t i = 0; i < r_count; i++) {
+		all[i] = p_array[i];
+		all[i].importance = _light_importance(all[i].light, all[i].depth);
+	}
+	for (uint32_t i = 0; i < r_overflow.size(); i++) {
+		all[r_count + i] = r_overflow[i];
+	}
+
+	struct ImportanceGreater {
+		bool operator()(const LightInstanceDepthSort &p_a, const LightInstanceDepthSort &p_b) const {
+			if (p_a.importance != p_b.importance) {
+				return p_a.importance > p_b.importance;
+			}
+			// Stable tie-break so that the selection does not flicker between frames.
+			return p_a.light_instance < p_b.light_instance;
+		}
+	};
+
+	SortArray<LightInstanceDepthSort, ImportanceGreater> sorter;
+	sorter.nth_element(0, all.size(), max_lights, all.ptr());
+
+	light_overflow_dropped += all.size() - max_lights;
+	for (uint32_t i = 0; i < max_lights; i++) {
+		p_array[i] = all[i];
+	}
+	r_count = max_lights;
+	r_overflow.clear();
+}
+
 void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const PagedArray<RID> &p_lights, const Transform3D &p_camera_transform, RID p_shadow_atlas, bool p_using_shadows, uint32_t &r_directional_light_count, uint32_t &r_positional_light_count, bool &r_directional_light_soft_shadows) {
 	ForwardIDStorage *forward_id_storage = ForwardIDStorage::get_singleton();
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
@@ -777,6 +836,12 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 	omni_light_count = 0;
 	spot_light_count = 0;
 	area_light_count = 0;
+	omni_light_overflow.clear();
+	spot_light_overflow.clear();
+	area_light_overflow.clear();
+	light_overflow_dropped = 0;
+	// Off (the default for existing projects): when the cluster is full, the first lights in culling order win, as in Godot.
+	const bool prioritize_lights = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/light_budget/prioritize_lights");
 	uint32_t directional_contact_shadows_count = 0;
 
 	r_directional_light_soft_shadows = false;
@@ -924,10 +989,6 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				r_directional_light_count++;
 			} break;
 			case RSE::LIGHT_OMNI: {
-				if (omni_light_count >= max_lights) {
-					continue;
-				}
-
 				Transform3D light_transform = light_instance->transform;
 				const real_t distance = p_camera_transform.origin.distance_to(light_transform.origin);
 
@@ -941,6 +1002,19 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 							continue;
 						}
 					}
+				}
+
+				if (omni_light_count >= max_lights) {
+					if (prioritize_lights) {
+						// More lights than the cluster can hold: keep them aside and keep the most important ones later.
+						LightInstanceDepthSort overflow;
+						overflow.light_instance = light_instance;
+						overflow.light = light;
+						overflow.depth = distance;
+						overflow.importance = _light_importance(light, distance);
+						omni_light_overflow.push_back(overflow);
+					}
+					continue;
 				}
 
 				omni_light_sort[omni_light_count].light_instance = light_instance;
@@ -949,10 +1023,6 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				omni_light_count++;
 			} break;
 			case RSE::LIGHT_SPOT: {
-				if (spot_light_count >= max_lights) {
-					continue;
-				}
-
 				Transform3D light_transform = light_instance->transform;
 				const real_t distance = p_camera_transform.origin.distance_to(light_transform.origin);
 
@@ -968,16 +1038,25 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 					}
 				}
 
+				if (spot_light_count >= max_lights) {
+					if (prioritize_lights) {
+						// More lights than the cluster can hold: keep them aside and keep the most important ones later.
+						LightInstanceDepthSort overflow;
+						overflow.light_instance = light_instance;
+						overflow.light = light;
+						overflow.depth = distance;
+						overflow.importance = _light_importance(light, distance);
+						spot_light_overflow.push_back(overflow);
+					}
+					continue;
+				}
+
 				spot_light_sort[spot_light_count].light_instance = light_instance;
 				spot_light_sort[spot_light_count].light = light;
 				spot_light_sort[spot_light_count].depth = distance;
 				spot_light_count++;
 			} break;
 			case RSE::LIGHT_AREA: {
-				if (area_light_count >= max_lights) {
-					continue;
-				}
-
 				Transform3D light_transform = light_instance->transform;
 				const real_t distance = p_camera_transform.origin.distance_to(light_transform.origin);
 
@@ -993,6 +1072,18 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 					}
 				}
 
+				if (area_light_count >= max_lights) {
+					if (prioritize_lights) {
+						LightInstanceDepthSort overflow;
+						overflow.light_instance = light_instance;
+						overflow.light = light;
+						overflow.depth = distance;
+						overflow.importance = _light_importance(light, distance);
+						area_light_overflow.push_back(overflow);
+					}
+					continue;
+				}
+
 				area_light_sort[area_light_count].light_instance = light_instance;
 				area_light_sort[area_light_count].light = light;
 				area_light_sort[area_light_count].depth = distance;
@@ -1001,6 +1092,13 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		}
 
 		light_instance->last_pass = RSG::rasterizer->get_frame_number();
+	}
+
+	_select_most_important_lights(omni_light_sort, omni_light_count, omni_light_overflow);
+	_select_most_important_lights(spot_light_sort, spot_light_count, spot_light_overflow);
+	_select_most_important_lights(area_light_sort, area_light_count, area_light_overflow);
+	if (light_overflow_dropped > 0) {
+		WARN_PRINT_ONCE("More lights are visible than 'rendering/limits/cluster_builder/max_clustered_elements' allows. The most important lights are kept and the others are not drawn. Raise the limit, or use fewer lights.");
 	}
 
 	if (omni_light_count) {
@@ -1212,6 +1310,13 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 		}
 
 		const bool has_shadow = needs_shadow && in_shadow_range;
+
+		// Lights that cast shadows but got no shadow map (atlas full) can still be shadowed in screen space.
+		light_data.screen_shadow = 0.0f;
+		if (p_using_shadows && light_casts_shadow && !ray_query_shadow && !has_shadow && type != RSE::LIGHT_AREA) {
+			const bool in_range = !light->distance_fade || distance <= light->distance_fade_shadow + light->distance_fade_length;
+			light_data.screen_shadow = in_range ? 1.0f : 0.0f;
+		}
 		const bool has_projector = projector.is_valid();
 
 		Projection cm;
@@ -2899,12 +3004,23 @@ uint32_t LightStorage::get_shadow_atlas_depth_usage_bits() {
 /* DIRECTIONAL SHADOW */
 
 void LightStorage::update_directional_shadow_atlas() {
+	const bool can_copy = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/directional_shadow/reuse_far_splits/enabled");
+	if (directional_shadow.depth.is_valid() && directional_shadow.can_copy != can_copy) {
+		// The atlas has to be created with copy support (or without it again).
+		RD::get_singleton()->free_rid(directional_shadow.depth);
+		directional_shadow.depth = RID();
+		RendererSceneRenderRD::get_singleton()->base_uniforms_changed();
+	}
 	if (directional_shadow.depth.is_null() && directional_shadow.size > 0) {
 		RD::TextureFormat tf;
 		tf.format = get_shadow_atlas_depth_format(directional_shadow.use_16_bits);
 		tf.width = directional_shadow.size;
 		tf.height = directional_shadow.size;
 		tf.usage_bits = get_shadow_atlas_depth_usage_bits();
+		directional_shadow.can_copy = can_copy;
+		if (can_copy) {
+			tf.usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+		}
 
 		directional_shadow.depth = RD::get_singleton()->texture_create(tf, RD::TextureView());
 		Vector<RID> fb_tex;
@@ -2926,6 +3042,69 @@ void LightStorage::directional_shadow_atlas_set_size(int p_size, bool p_16_bits)
 		RD::get_singleton()->free_rid(directional_shadow.depth);
 		directional_shadow.depth = RID();
 		RendererSceneRenderRD::get_singleton()->base_uniforms_changed();
+	}
+}
+
+bool LightStorage::directional_shadow_copy_restore(RID p_light, int p_pass, uint64_t p_content_id, const Rect2i &p_rect) {
+	LightInstance *li = light_instance_owner.get_or_null(p_light);
+	ERR_FAIL_NULL_V(li, false);
+	ERR_FAIL_INDEX_V(p_pass, 4, false);
+	const LightInstance::FarSplitCopy &copy = li->far_split_copy[p_pass];
+	if (!directional_shadow.can_copy || directional_shadow.depth.is_null() || copy.texture.is_null() || copy.content_id != p_content_id || copy.size != p_rect.size) {
+		return false;
+	}
+	return RD::get_singleton()->texture_copy(copy.texture, directional_shadow.depth, Vector3(), Vector3(p_rect.position.x, p_rect.position.y, 0), Vector3(p_rect.size.x, p_rect.size.y, 1), 0, 0, 0, 0) == OK;
+}
+
+void LightStorage::directional_shadow_copy_queue_store(RID p_light, int p_pass, uint64_t p_content_id, const Rect2i &p_rect) {
+	if (!directional_shadow.can_copy) {
+		return;
+	}
+	FarSplitStore store;
+	store.light = p_light;
+	store.pass = p_pass;
+	store.content_id = p_content_id;
+	store.rect = p_rect;
+	far_split_stores.push_back(store);
+}
+
+void LightStorage::directional_shadow_copy_flush_stores() {
+	for (const FarSplitStore &store : far_split_stores) {
+		LightInstance *li = light_instance_owner.get_or_null(store.light);
+		if (!li || store.pass < 0 || store.pass >= 4 || directional_shadow.depth.is_null()) {
+			continue;
+		}
+		LightInstance::FarSplitCopy &copy = li->far_split_copy[store.pass];
+		if (copy.texture.is_valid() && copy.size != store.rect.size) {
+			RD::get_singleton()->free_rid(copy.texture);
+			copy.texture = RID();
+		}
+		if (copy.texture.is_null()) {
+			RD::TextureFormat tf;
+			tf.format = get_shadow_atlas_depth_format(directional_shadow.use_16_bits);
+			tf.width = store.rect.size.x;
+			tf.height = store.rect.size.y;
+			tf.usage_bits = RD::TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+			copy.texture = RD::get_singleton()->texture_create(tf, RD::TextureView());
+			copy.size = store.rect.size;
+		}
+		copy.content_id = 0;
+		if (copy.texture.is_valid() && RD::get_singleton()->texture_copy(directional_shadow.depth, copy.texture, Vector3(store.rect.position.x, store.rect.position.y, 0), Vector3(), Vector3(store.rect.size.x, store.rect.size.y, 1), 0, 0, 0, 0) == OK) {
+			copy.content_id = store.content_id;
+		}
+	}
+	far_split_stores.clear();
+}
+
+void LightStorage::directional_shadow_copy_release(RID p_light, int p_pass) {
+	LightInstance *li = light_instance_owner.get_or_null(p_light);
+	if (!li || p_pass < 0 || p_pass >= 4) {
+		return;
+	}
+	LightInstance::FarSplitCopy &copy = li->far_split_copy[p_pass];
+	if (copy.texture.is_valid()) {
+		RD::get_singleton()->free_rid(copy.texture);
+		copy = LightInstance::FarSplitCopy();
 	}
 }
 

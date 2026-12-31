@@ -335,6 +335,7 @@ static constexpr Entry ENTRIES[] = {
 	{ "PostProcessChromaticAberration", "post_process" },
 	{ "PostProcessCompositorEffect", "post_process" },
 	{ "PostProcessFilmGrain", "post_process" },
+	{ "PostProcessGodRays", "post_process" },
 	{ "PostProcessLocalExposure", "post_process" },
 	{ "PostProcessOverride", "post_process" },
 	{ "PostProcessProfile", "post_process" },

@@ -37,6 +37,7 @@
 #include "core/object/object.h"
 #include "core/templates/hash_map.h"
 #include "scene/3d/camera_3d.h"
+#include "scene/3d/light_3d.h"
 #include "scene/resources/compositor.h"
 #include "scene/resources/environment.h"
 #include "scene/resources/material.h"
@@ -72,6 +73,8 @@ class PostProcess : public Object {
 		bool seen = false;
 		bool attached = false;
 		bool enabled = false;
+		ObjectID sun_id; // The directional light the light shafts come from.
+		uint64_t sun_scan_frame = 0;
 		// Ambient occlusion override: a copy of the Environment the camera renders with, with the occlusion values changed.
 		Ref<Environment> ao_environment;
 		Ref<Environment> ao_source; // The Environment the copy was made from.
@@ -100,6 +103,8 @@ class PostProcess : public Object {
 	void _release_ambient_occlusion(CameraState &p_state);
 	void _source_environment_changed();
 	void _release_camera(CameraState &p_state);
+	DirectionalLight3D *_find_sun(Camera3D *p_camera, CameraState &p_state);
+	void _update_sun(Camera3D *p_camera, CameraState &p_state);
 	void _release_all();
 	bool _renderer_supported();
 

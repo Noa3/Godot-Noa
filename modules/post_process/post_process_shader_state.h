@@ -34,6 +34,7 @@
 
 #include "modules/post_process/post_process.glsl.gen.h"
 #include "modules/post_process/post_process_exposure.glsl.gen.h"
+#include "modules/post_process/post_process_god_rays.glsl.gen.h"
 
 // The compiled compute shader and pipelines of the built-in effects. Created on first use on the render
 // thread, freed (also on the render thread) when the module shuts down.
@@ -54,6 +55,13 @@ public:
 		EXPOSURE_MAX
 	};
 
+	// The passes of the light shafts (post_process_god_rays.glsl).
+	enum GodRaysMode {
+		GOD_RAYS_SHAFTS,
+		GOD_RAYS_APPLY,
+		GOD_RAYS_MAX
+	};
+
 private:
 	PostProcessShaderRD shader;
 	RID version;
@@ -61,6 +69,9 @@ private:
 	PostProcessExposureShaderRD exposure_shader;
 	RID exposure_version;
 	RID exposure_pipelines[EXPOSURE_MAX];
+	PostProcessGodRaysShaderRD god_rays_shader;
+	RID god_rays_version;
+	RID god_rays_pipelines[GOD_RAYS_MAX];
 
 	static PostProcessShaderState *singleton;
 
@@ -79,4 +90,6 @@ public:
 	RID get_pipeline(Mode p_mode) const { return pipelines[p_mode]; }
 	RID get_exposure_shader(ExposureMode p_mode) { return exposure_shader.version_get_shader(exposure_version, p_mode); }
 	RID get_exposure_pipeline(ExposureMode p_mode) const { return exposure_pipelines[p_mode]; }
+	RID get_god_rays_shader(GodRaysMode p_mode) { return god_rays_shader.version_get_shader(god_rays_version, p_mode); }
+	RID get_god_rays_pipeline(GodRaysMode p_mode) const { return god_rays_pipelines[p_mode]; }
 };

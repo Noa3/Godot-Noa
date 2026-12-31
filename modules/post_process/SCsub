@@ -12,6 +12,8 @@ if "RD_GLSL" in env["BUILDERS"]:
     env_post_process.Depends("post_process.glsl.gen.h", ["#glsl_builders.py"])
     env_post_process.RD_GLSL("post_process_exposure.glsl")
     env_post_process.Depends("post_process_exposure.glsl.gen.h", ["#glsl_builders.py"])
+    env_post_process.RD_GLSL("post_process_god_rays.glsl")
+    env_post_process.Depends("post_process_god_rays.glsl.gen.h", ["#glsl_builders.py"])
     # Template of the user-made "post_process" shader type.
     env_post_process.RD_GLSL("post_process_custom.glsl")
     env_post_process.Depends("post_process_custom.glsl.gen.h", ["#glsl_builders.py"])

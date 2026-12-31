@@ -193,4 +193,47 @@ TEST_CASE("[PostProcess] the template shader of an effect is a post_process shad
 	CHECK(shader->get_mode() == Shader::MODE_POST_PROCESS);
 }
 
+TEST_CASE("[PostProcessGodRays] neutral profile has it at intensity 0 and values are limited") {
+	Ref<PostProcessProfile> profile;
+	profile.instantiate();
+	profile->reset_to_neutral();
+	Ref<PostProcessGodRays> neutral = profile->get_override("PostProcessGodRays");
+	REQUIRE(neutral.is_valid());
+	CHECK(neutral->get_intensity() == 0.0f);
+	CHECK(neutral->get_use_directional_light());
+	CHECK(neutral->get_samples() == 48);
+
+	Ref<PostProcessGodRays> rays;
+	rays.instantiate();
+	CHECK(rays->get_intensity() == doctest::Approx(1.0f));
+	rays->set_samples(1000);
+	rays->set_spread(500.0f);
+	rays->set_reach(0.0f);
+	rays->set_strength(-1.0f);
+	CHECK(rays->get_samples() == 128);
+	CHECK(rays->get_spread() == doctest::Approx(90.0f));
+	CHECK(rays->get_reach() == doctest::Approx(0.1f));
+	CHECK(rays->get_strength() == doctest::Approx(0.0f));
+}
+
+TEST_CASE("[PostProcessGodRays] values are blended by the weight") {
+	Ref<PostProcessGodRays> rays;
+	rays.instantiate();
+	rays->set_strength(1.0f);
+	rays->set_tint(Color(1, 0, 0));
+	Ref<PostProcessProfile> source;
+	source.instantiate();
+	source->add_override(rays);
+
+	Ref<PostProcessProfile> result;
+	result.instantiate();
+	result->reset_to_neutral();
+	Ref<PostProcessGodRays> start = result->get_override("PostProcessGodRays");
+	const float default_strength = start->get_strength();
+	result->blend_towards(source, 0.5f);
+	Ref<PostProcessGodRays> out = result->get_override("PostProcessGodRays");
+	CHECK(out->get_intensity() == doctest::Approx(0.5f));
+	CHECK(out->get_strength() == doctest::Approx(Math::lerp(default_strength, 1.0f, 0.5f)));
+}
+
 } // namespace TestPostProcess

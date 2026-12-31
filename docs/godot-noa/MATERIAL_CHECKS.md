@@ -61,4 +61,4 @@ Rebuilding or refitting: the coefficients come from a fit to the DFG texture's t
 
 ## Area light with a texture (AreaLight3D)
 
-See `AREA_LIGHT_SURFACE.md`. Open (not fixed): the texture is read as one filtered point lookup; with high-contrast images the colour split on walls is not right, Forward+ blurs more than Mobile; for reflections on floors this also applies from roughness 0.15. Compatibility: the texture does not light, no shadows.
+See `AREA_LIGHT_SURFACE.md`. Fixed with the setting `rendering/lights_and_shadows/area_light/accurate_texture`: Forward+ and Mobile built the smaller picture levels with different blurs, and the texture was read as one point lookup (colour split inaccurate at high contrast). Compatibility: the texture does not light.

@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/templates/local_vector.h"
 #include "core/templates/paged_array.h"
 #include "core/templates/rid_owner.h"
 #include "servers/rendering/renderer_rd/cluster_builder_rd.h"
@@ -130,6 +131,13 @@ private:
 
 		Rect2 directional_rect;
 
+		// Copies of far directional splits that can be put back instead of drawing them again.
+		struct FarSplitCopy {
+			RID texture;
+			uint64_t content_id = 0;
+			Size2i size;
+		} far_split_copy[4];
+
 		HashSet<RID> shadow_atlases; //shadow atlases where this light is registered
 
 		ForwardID forward_id = -1;
@@ -173,7 +181,7 @@ private:
 		float shadow_opacity;
 
 		float area_shadow_shape; // area lights: 1 = soft shadow kernel spans the rectangle
-		float pad;
+		float screen_shadow; // 1 when the light casts shadows but has no shadow map this frame (Light Budget screen space shadow).
 		float atlas_rect[4]; // in omni, used for atlas uv, in spot, used for projector uv
 		float shadow_matrix[16];
 		float shadow_bias;
@@ -191,10 +199,21 @@ private:
 		float depth;
 		LightInstance *light_instance;
 		Light *light;
+		// Only used when more lights are visible than the cluster can hold, see _select_most_important_lights().
+		float importance = 0.0f;
 		bool operator<(const LightInstanceDepthSort &p_sort) const {
 			return depth < p_sort.depth;
 		}
 	};
+
+	// Lights that did not fit into the cluster (more visible lights than max_clustered_elements).
+	LocalVector<LightInstanceDepthSort> omni_light_overflow;
+	LocalVector<LightInstanceDepthSort> spot_light_overflow;
+	LocalVector<LightInstanceDepthSort> area_light_overflow;
+	uint32_t light_overflow_dropped = 0;
+
+	float _light_importance(const Light *p_light, float p_distance) const;
+	void _select_most_important_lights(LightInstanceDepthSort *p_array, uint32_t &r_count, LocalVector<LightInstanceDepthSort> &r_overflow);
 
 	uint32_t max_lights;
 	uint32_t omni_light_count = 0;
@@ -468,8 +487,17 @@ private:
 		int light_count = 0;
 		int size = 0;
 		bool use_16_bits = true;
+		bool can_copy = false; // Atlas can be copied from and to (far split reuse).
 		int current_light = 0;
 	} directional_shadow;
+
+	struct FarSplitStore {
+		RID light;
+		int pass;
+		uint64_t content_id;
+		Rect2i rect;
+	};
+	LocalVector<FarSplitStore> far_split_stores;
 
 	/* STATIC SHADOW CACHE */
 
@@ -1268,6 +1296,14 @@ public:
 
 	Rect2i get_directional_shadow_rect();
 	void update_directional_shadow_atlas();
+
+	// Far split reuse. restore() puts a stored copy back into the atlas and returns false if there is no
+	// matching copy. queue_store() remembers that the split must be copied out once it has been drawn,
+	// flush_stores() does the copies and has to be called after the shadow passes were recorded.
+	bool directional_shadow_copy_restore(RID p_light, int p_pass, uint64_t p_content_id, const Rect2i &p_rect);
+	void directional_shadow_copy_queue_store(RID p_light, int p_pass, uint64_t p_content_id, const Rect2i &p_rect);
+	void directional_shadow_copy_flush_stores();
+	void directional_shadow_copy_release(RID p_light, int p_pass);
 
 	_FORCE_INLINE_ RID directional_shadow_get_texture() {
 		return directional_shadow.depth;

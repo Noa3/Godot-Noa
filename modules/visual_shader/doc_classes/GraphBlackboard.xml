@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="GraphBlackboard" inherits="VBoxContainer" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A list of the named values of a graph, in sections.
+	</brief_description>
+	<description>
+		A list for graph editors, for example the parameters and varyings of a graph. It holds no graph data: the owner fills it with [method add_section] and [method add_entry] and reacts to its signals. Entries can be renamed with F2, removed with Delete, filtered with the search field and dragged into a graph; the drag carries a [Dictionary] with the keys [code]section[/code], [code]id[/code] and [code]name[/code], and its type is [method get_drag_type].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_entry">
+			<return type="void" />
+			<param index="0" name="section" type="StringName" />
+			<param index="1" name="id" type="int" />
+			<param index="2" name="name" type="String" />
+			<param index="3" name="icon" type="Texture2D" />
+			<param index="4" name="tooltip" type="String" default="&quot;&quot;" />
+			<param index="5" name="renamable" type="bool" default="true" />
+			<param index="6" name="removable" type="bool" default="true" />
+			<description>
+				Adds an entry to the section [param section]. [param id] is chosen by the owner and sent back in the signals. Call [method finish_update] after the last entry.
+			</description>
+		</method>
+		<method name="add_section">
+			<return type="void" />
+			<param index="0" name="section" type="StringName" />
+			<param index="1" name="title" type="String" />
+			<param index="2" name="can_add" type="bool" default="true" />
+			<description>
+				Adds a section with the heading [param title]. If [param can_add] is [code]true[/code], the section has a button that sends [signal add_requested].
+			</description>
+		</method>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Removes all sections and entries.
+			</description>
+		</method>
+		<method name="finish_update">
+			<return type="void" />
+			<description>
+				Call this after a series of [method add_section] and [method add_entry] calls to show the result.
+			</description>
+		</method>
+		<method name="get_drag_type" qualifiers="static">
+			<return type="String" />
+			<description>
+				Returns the value of the [code]type[/code] key in the [Dictionary] that a drag from the list carries.
+			</description>
+		</method>
+		<method name="select_entry">
+			<return type="void" />
+			<param index="0" name="section" type="StringName" />
+			<param index="1" name="id" type="int" />
+			<description>
+				Marks an entry as selected without sending [signal entry_selected].
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="add_requested">
+			<param index="0" name="section" type="StringName" />
+			<description>
+				Emitted when the button of a section is pressed.
+			</description>
+		</signal>
+		<signal name="entry_activated">
+			<param index="0" name="section" type="StringName" />
+			<param index="1" name="id" type="int" />
+			<description>
+				Emitted when an entry is double clicked.
+			</description>
+		</signal>
+		<signal name="entry_remove_requested">
+			<param index="0" name="section" type="StringName" />
+			<param index="1" name="id" type="int" />
+			<description>
+				Emitted when Delete is pressed on an entry that can be removed.
+			</description>
+		</signal>
+		<signal name="entry_renamed">
+			<param index="0" name="section" type="StringName" />
+			<param index="1" name="id" type="int" />
+			<param index="2" name="new_name" type="String" />
+			<description>
+				Emitted when an entry that can be renamed got a new name.
+			</description>
+		</signal>
+		<signal name="entry_selected">
+			<param index="0" name="section" type="StringName" />
+			<param index="1" name="id" type="int" />
+			<description>
+				Emitted when an entry is selected by the user.
+			</description>
+		</signal>
+	</signals>
+</class>

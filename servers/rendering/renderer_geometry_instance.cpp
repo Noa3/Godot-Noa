@@ -89,6 +89,29 @@ void RenderGeometryInstanceBase::set_lod_bias(float p_lod_bias) {
 	lod_bias = p_lod_bias;
 }
 
+static bool _is_explicit_async_mode(RSE::ShaderCompileMode p_mode) {
+	return p_mode == RSE::SHADER_COMPILE_MODE_HIDE || p_mode == RSE::SHADER_COMPILE_MODE_PLACEHOLDER;
+}
+
+RenderGeometryInstanceBase::~RenderGeometryInstanceBase() {
+	if (_is_explicit_async_mode(shader_compile_mode)) {
+		RenderShaderCompile::explicit_async_instances.decrement();
+	}
+}
+
+void RenderGeometryInstanceBase::set_shader_compile_mode(RSE::ShaderCompileMode p_mode) {
+	if (shader_compile_mode == p_mode) {
+		return;
+	}
+	if (_is_explicit_async_mode(p_mode) && !_is_explicit_async_mode(shader_compile_mode)) {
+		RenderShaderCompile::explicit_async_instances.increment();
+	} else if (!_is_explicit_async_mode(p_mode) && _is_explicit_async_mode(shader_compile_mode)) {
+		RenderShaderCompile::explicit_async_instances.decrement();
+	}
+	shader_compile_mode = p_mode;
+	_mark_dirty();
+}
+
 void RenderGeometryInstanceBase::set_layer_mask(uint32_t p_layer_mask) {
 	layer_mask = p_layer_mask;
 }

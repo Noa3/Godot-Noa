@@ -63,6 +63,20 @@ public:
 		bool delta = false;
 	};
 
+	// Set by modules/texture_transform when the build carries it (nullptr otherwise).
+	struct TextureTransformEncoder {
+		int (*kind_for_format)(int p_image_format) = nullptr; // 0 = this format is not transformed.
+		uint32_t (*block_bytes)(int p_kind) = nullptr;
+		// Encodes whole blocks into a chunk (first byte: 0 = plain Zstandard frame follows, 1 = transformed).
+		bool (*encode)(int p_kind, const uint8_t *p_in, size_t p_blocks, int p_zstd_level, Vector<uint8_t> &r_chunk) = nullptr;
+		int version = 0; // Part of the cache key.
+	};
+	static TextureTransformEncoder texture_transform_encoder;
+
+	// Set by an export plugin whose output only a GodotN build can read (the mesh codec): the pack then gets version 5
+	// like a pack with compressed files, so other engines refuse it with a clear message.
+	static bool pack_needs_version_5;
+
 	typedef Error (*SaveFileFunction)(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const SaveFileInfo &p_info, const Vector<uint8_t> &p_data);
 	typedef Error (*RemoveFileFunction)(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const String &p_path);
 	typedef Error (*SaveSharedObjectFunction)(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const SharedObject &p_so);
@@ -91,9 +105,11 @@ public:
 	struct SavedData {
 		uint64_t ofs = 0;
 		uint64_t size = 0;
+		uint64_t stored_size = 0; // Godot-Noa: bytes the file takes in the pack (smaller than size when compressed).
 		bool encrypted = false;
 		bool removal = false;
 		bool delta = false;
+		bool compressed = false;
 		Vector<uint8_t> md5;
 		CharString path_utf8;
 
@@ -110,9 +126,38 @@ public:
 		EditorProgress *ep = nullptr;
 		Vector<SharedObject> *so_files = nullptr;
 		bool use_sparse_pck = false;
+		bool any_compressed = false; // Godot-Noa: at least one file is stored compressed.
+		uint64_t compress_saved = 0; // Bytes saved by compression.
+		uint64_t compress_before = 0; // Size of the files that were compressed.
+		int compress_count = 0;
+		int compress_cached = 0; // How many of them came from the cache.
+		// Files waiting to be compressed together on several threads; written in order afterwards.
+		struct PendingFile {
+			SaveFileInfo info;
+			String simplified_path;
+			Vector<uint8_t> data;
+			Vector<uint8_t> stored; // Header + Zstandard data when compressed is true.
+			bool compressed = false;
+			bool cached = false;
+			bool transform = false; // Texture transform tier (method 4) wanted for this file.
+			bool skip = false; // Not compressed: only waits here so that the files stay in the order of the load order file.
+			int level = 19;
+			String cache_dir;
+		};
+		Vector<PendingFile> pending;
+		uint64_t pending_bytes = 0;
 	};
 
 	static bool _store_header(Ref<FileAccess> p_fd, bool p_enc, bool p_sparse, uint64_t &r_file_base_ofs, uint64_t &r_dir_base_ofs, const String &p_salt);
+	static bool _wants_compression(const Ref<EditorExportPreset> &p_preset, const String &p_path, int64_t p_size);
+	// Godot-Noa: the files of an export in the order they are written to the pack (see godot_noa/load_order_file).
+	Vector<String> _order_export_paths(const Ref<EditorExportPreset> &p_preset, const HashSet<String> &p_paths);
+	static void _compress_pending_file(void *p_userdata, uint32_t p_index);
+	static Vector<int64_t> _plan_chunks(const String &p_path, const Vector<uint8_t> &p_data, int p_kind = 0, Vector<uint8_t> *r_kinds = nullptr);
+	static Error _write_pack_entry(const Ref<EditorExportPreset> &p_preset, PackData *pd, const SaveFileInfo &p_info, const String &p_simplified_path, const Vector<uint8_t> &p_data, const Vector<uint8_t> *p_stored);
+	static Error _flush_pending_compression(const Ref<EditorExportPreset> &p_preset, PackData *pd);
+	void _report_pack_sizes(const PackData &p_pack_data);
+	static void _prune_compression_cache(const String &p_dir);
 	static bool _encrypt_and_store_directory(Ref<FileAccess> p_fd, PackData &p_pack_data, const Vector<uint8_t> &p_key, uint64_t p_seed, uint64_t p_file_base);
 	static Error _encrypt_and_store_data(Ref<FileAccess> p_fd, const Ref<EditorExportPreset> &p_preset, const String &p_path, const Vector<uint8_t> &p_data, bool &r_encrypt);
 
@@ -164,6 +209,7 @@ private:
 		uint64_t source_modified_time = 0;
 		String source_md5;
 		String saved_path;
+		Vector<String> plugin_data;
 		bool used = false;
 	};
 
@@ -178,12 +224,23 @@ private:
 protected:
 	struct ExportNotifier {
 		bool enabled = true;
+		// Godot-Noa: patch exports do not write the extra packs of plugins.
+		bool skip_extra_packs = false;
+		EditorExportPlatform *platform = nullptr;
+		Ref<EditorExportPreset> preset;
+		bool debug = false;
+		String path;
 
 		ExportNotifier(EditorExportPlatform &p_platform, const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags, bool p_enabled = true);
 		~ExportNotifier();
 	};
 
 	HashSet<String> get_features(const Ref<EditorExportPreset> &p_preset, bool p_debug) const;
+
+	// Godot-Noa: extra packs. While one is written, export_project_files() takes exactly the given files (and does not add the
+	// project settings, the UID cache and the like, which belong to the main pack).
+	String extra_pack_name;
+	HashSet<String> extra_pack_files;
 
 	Dictionary _find_export_template(const String &p_template_file_name) const {
 		Dictionary ret;
@@ -340,6 +397,10 @@ public:
 	Dictionary _save_zip_patch(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path);
 
 	Error save_pack(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, Vector<SharedObject> *p_so_files = nullptr, SaveFileFunction p_save_func = nullptr, RemoveFileFunction p_remove_func = nullptr, bool p_embed = false, int64_t *r_embedded_start = nullptr, int64_t *r_embedded_size = nullptr);
+	// Godot-Noa: writes a pack with exactly the given files (res:// source paths) next to the main export. Called by export plugins
+	// from _export_extra_packs(). Empty name = the main pack is being written.
+	Error save_extra_pack(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_name, const HashSet<String> &p_files, const String &p_path);
+	const String &get_current_extra_pack() const { return extra_pack_name; }
 	Error save_zip(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, Vector<SharedObject> *p_so_files = nullptr, SaveFileFunction p_save_func = nullptr);
 
 	Error save_pack_patch(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, Vector<SharedObject> *p_so_files = nullptr, bool p_embed = false, int64_t *r_embedded_start = nullptr, int64_t *r_embedded_size = nullptr);

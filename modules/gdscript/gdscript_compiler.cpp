@@ -416,8 +416,9 @@ GDScriptCodeGenerator::Address GDScriptCompiler::_parse_expression(CodeGen &code
 				// GLOBALS.
 				case GDScriptParser::IdentifierNode::NATIVE_CLASS:
 				case GDScriptParser::IdentifierNode::UNDEFINED_SOURCE: {
-					// Try globals.
-					if (GDScriptLanguage::get_singleton()->get_global_map().has(identifier)) {
+					// Try globals. Godot-Noa: the global map has an entry for every native class and engine singleton. A global
+					// script class with the name of a class that only GodotN has wins over it (an autoload overwrites the entry).
+					if (GDScriptLanguage::get_singleton()->get_global_map().has(identifier) && !(ClassDB::is_class_fork_added(identifier) && ScriptServer::is_global_class(identifier))) {
 						// If it's an autoload singleton, we postpone to load it at runtime.
 						// This is so one autoload doesn't try to load another before it's compiled.
 						HashMap<StringName, ProjectSettings::AutoloadInfo> autoloads(ProjectSettings::get_singleton()->get_autoload_list());
@@ -704,7 +705,7 @@ GDScriptCodeGenerator::Address GDScriptCompiler::_parse_expression(CodeGen &code
 									} else {
 										class_name = base.type.native_type == StringName() ? base.type.script_type->get_instance_base_type() : base.type.native_type;
 									}
-									if (GDScriptAnalyzer::class_exists(class_name) && ClassDB::has_method(class_name, call->function_name)) {
+									if (GDScriptAnalyzer::native_class_exists(class_name) && ClassDB::has_method(class_name, call->function_name)) {
 										const MethodBind *method = ClassDB::get_method(class_name, call->function_name);
 										if (_can_use_validate_call(method, arguments)) {
 											// Exact arguments, use validated call.
@@ -2776,7 +2777,8 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
 	p_script->_is_abstract = p_class->is_abstract;
 
 	if (p_script->local_name != StringName()) {
-		if (GDScriptAnalyzer::class_exists(p_script->local_name)) {
+		// Godot-Noa: a class that only GodotN has (not in upstream Godot) may share its name with a project class.
+		if (GDScriptAnalyzer::native_class_exists(p_script->local_name) && !ClassDB::is_class_fork_added(p_script->local_name)) {
 			_set_error(vformat(R"(The class "%s" shadows a native class)", p_script->local_name), p_class);
 			return ERR_ALREADY_EXISTS;
 		}
@@ -3316,6 +3318,10 @@ Error GDScriptCompiler::compile(const GDScriptParser *p_parser, GDScript *p_scri
 	HashMap<GDScriptFunction *, GDScriptFunction *> func_ptr_replacements;
 	_get_function_ptr_replacements(func_ptr_replacements, old_lambda_info, &new_lambda_info);
 	main_script->_recurse_replace_function_ptrs(func_ptr_replacements);
+
+	if (dry_run) {
+		return OK;
+	}
 
 	if (has_static_data && !root->annotated_static_unload) {
 		GDScriptCache::add_static_script(p_script);

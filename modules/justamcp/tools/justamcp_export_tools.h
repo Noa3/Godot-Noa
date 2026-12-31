@@ -2,10 +2,11 @@
 /*  justamcp_export_tools.h                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -43,8 +44,10 @@ private:
 
 	Dictionary _list_export_presets(const Dictionary &p_params);
 	Dictionary _export_project(const Dictionary &p_params);
+	Dictionary _run_engine_tests(const Dictionary &p_params);
 	Dictionary _export_smoke(const Dictionary &p_params);
 	Dictionary _get_export_info(const Dictionary &p_params);
+	Dictionary _inspect_build(const Dictionary &p_params);
 	Dictionary _list_android_devices(const Dictionary &p_params);
 	Dictionary _get_android_preset_info(const Dictionary &p_params);
 	Dictionary _deploy_to_android(const Dictionary &p_params);

@@ -56,8 +56,13 @@ class EditorExportPlatformWeb : public EditorExportPlatform {
 
 	Ref<EditorHTTPServer> server;
 
-	String _get_template_name(bool p_extension, bool p_thread_support, bool p_debug) const {
-		String name = "web";
+	// Godot-Noa: C# projects use their own template ("web_dotnet_..."), it contains the Mono runtime.
+	// Godot-Noa: A project whose web renderer is Mobile or Forward+ is exported with the WebGPU template ("web_webgpu_...").
+	String _get_template_name(bool p_extension, bool p_thread_support, bool p_debug, bool p_dotnet = false, bool p_webgpu = false) const {
+		String name = p_dotnet ? "web_dotnet" : "web";
+		if (p_webgpu) {
+			name += "_webgpu";
+		}
 		if (p_extension) {
 			name += "_dlink";
 		}
@@ -106,6 +111,8 @@ class EditorExportPlatformWeb : public EditorExportPlatform {
 	Error _add_manifest_icon(const Ref<EditorExportPreset> &p_preset, const String &p_path, const String &p_icon, int p_size, Array &r_arr);
 	Error _build_pwa(const Ref<EditorExportPreset> &p_preset, const String p_path, const Vector<SharedObject> &p_shared_objects);
 	Error _write_or_error(const uint8_t *p_content, int p_len, String p_path);
+	// Godot-Noa: replaces a file with its gzip-compressed version when that is smaller. Sets r_size to the final size.
+	Error _compress_download_file(const String &p_path, uint64_t &r_size);
 
 	Error _export_project(const Ref<EditorExportPreset> &p_preset, int p_debug_flags);
 	Error _launch_browser(const String &p_bind_host, uint16_t p_bind_port, bool p_use_tls);
@@ -116,6 +123,7 @@ public:
 	virtual void get_preset_features(const Ref<EditorExportPreset> &p_preset, List<String> *r_features) const override;
 
 	virtual void get_export_options(List<ExportOption> *r_options) const override;
+	virtual String get_export_option_warning(const EditorExportPreset *p_preset, const StringName &p_name) const override;
 	virtual bool get_export_option_visibility(const EditorExportPreset *p_preset, const String &p_option) const override;
 
 	virtual String get_name() const override;

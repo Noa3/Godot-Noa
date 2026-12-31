@@ -34,7 +34,67 @@ TEST_FORCE_LINK(test_os)
 
 #include "core/os/os.h"
 
+#include "platform/windows/cpu_topology.h"
+
 namespace TestOS {
+
+TEST_CASE("[OS] Physical processor count is at least one and at most the logical count") {
+	const int physical = OS::get_singleton()->get_physical_processor_count();
+	CHECK(physical >= 1);
+	CHECK(physical <= OS::get_singleton()->get_processor_count());
+}
+
+TEST_CASE("[OS] Windows processor information records are counted by relationship") {
+	// Records as GetLogicalProcessorInformationEx() returns them: {relationship, size, ...payload}. Three cores (0), one
+	// cache (2) and one package (3) of different sizes.
+	Vector<uint8_t> buffer;
+	const struct {
+		uint32_t relationship;
+		uint32_t size;
+	} records[] = { { 0, 48 }, { 0, 48 }, { 2, 56 }, { 0, 40 }, { 3, 64 } };
+	uint32_t total = 0;
+	for (const auto &r : records) {
+		total += r.size;
+	}
+	buffer.resize(total);
+	memset(buffer.ptrw(), 0, total);
+	uint32_t offset = 0;
+	for (const auto &r : records) {
+		memcpy(buffer.ptrw() + offset, &r.relationship, 4);
+		memcpy(buffer.ptrw() + offset + 4, &r.size, 4);
+		offset += r.size;
+	}
+	CHECK(WindowsCpuTopology::count_records(buffer.ptr(), total, WindowsCpuTopology::RELATION_PROCESSOR_CORE) == 3);
+	CHECK(WindowsCpuTopology::count_records(buffer.ptr(), total, 2) == 1);
+	CHECK(WindowsCpuTopology::count_records(buffer.ptr(), total, 7) == 0);
+	// An empty buffer, a buffer shorter than a header and a record that claims to be larger than the buffer.
+	CHECK(WindowsCpuTopology::count_records(buffer.ptr(), 0, 0) == 0);
+	CHECK(WindowsCpuTopology::count_records(buffer.ptr(), 7, 0) == 0);
+	CHECK(WindowsCpuTopology::count_records(buffer.ptr(), 100, 0) == 2); // The third record (a cache) ends at 152.
+	CHECK(WindowsCpuTopology::count_records(buffer.ptr(), 60, 0) == 1);
+	// A record with a size smaller than its header would loop forever without the check.
+	const uint32_t broken[4] = { 0, 0, 0, 0 };
+	CHECK(WindowsCpuTopology::count_records((const uint8_t *)broken, sizeof(broken), 0) == 0);
+}
+
+TEST_CASE("[OS] Minimum frame time from FPS limits") {
+	// No limit by default.
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 0, 0, false, false) == 0);
+	// Low processor mode (or a window that cannot draw) uses the sleep time.
+	CHECK(OS::get_min_frame_time_usec(true, 6900, 0, 0, false, false) == 6900);
+	// A lower FPS limit wins over the low processor sleep time.
+	CHECK(OS::get_min_frame_time_usec(true, 6900, 30, 0, false, false) == 33333);
+	// The unfocused limit only counts while unfocused, and never in the editor.
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 0, 10, false, false) == 0);
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 0, 10, true, false) == 100000);
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 0, 10, true, true) == 0);
+	// The stricter of the two limits applies.
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 5, 10, true, false) == 200000);
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 60, 10, false, false) == 16666);
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 60, 10, true, false) == 100000);
+	// Unfocused limit at 0 changes nothing.
+	CHECK(OS::get_min_frame_time_usec(false, 6900, 60, 0, true, false) == 16666);
+}
 
 TEST_CASE("[OS] Environment variables") {
 #ifdef WINDOWS_ENABLED

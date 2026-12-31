@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TextFit" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Picks the largest font size that fits the text into its parent's rectangle.
+	</brief_description>
+	<description>
+		Add it as a child of a [Label] or [RichTextLabel]. It sets the font size override of the parent to the largest size between [member min_size] and [member max_size] at which the text fits the parent's rectangle, and refits when the text or the rectangle changes. Part of the optional [code]unity_api[/code] module; the Unity importer adds it for text with Auto Size turned on.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="fit_now">
+			<return type="void" />
+			<description>
+				Refits immediately instead of at the end of the frame.
+			</description>
+		</method>
+		<method name="get_fitted_size" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the font size chosen by the last fit, or 0 if it did not run yet.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="max_size" type="int" setter="set_max_size" getter="get_max_size" default="72">
+			Largest font size to try.
+		</member>
+		<member name="min_size" type="int" setter="set_min_size" getter="get_min_size" default="18">
+			Smallest font size, used even if the text does not fit.
+		</member>
+	</members>
+</class>

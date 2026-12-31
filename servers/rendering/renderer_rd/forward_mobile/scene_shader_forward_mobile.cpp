@@ -391,6 +391,7 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
 	RD::PipelineRasterizationState raster_state;
 	raster_state.cull_mode = p_pipeline_key.cull_mode;
 	raster_state.wireframe = wireframe || p_pipeline_key.wireframe;
+	raster_state.enable_depth_clamp = p_pipeline_key.depth_clamp;
 
 	RD::PipelineMultisampleState multisample_state;
 	multisample_state.sample_count = RD::get_singleton()->framebuffer_format_get_texture_samples(p_pipeline_key.framebuffer_format_id, 0);
@@ -460,7 +461,15 @@ void SceneShaderForwardMobile::ShaderData::_create_pipeline(PipelineKey p_pipeli
 	RID shader_rid = get_shader_variant(p_pipeline_key.version, p_pipeline_key.ubershader);
 	ERR_FAIL_COND(shader_rid.is_null());
 
+	// Godot-Noa: let the device watch ubershader builds (crash marker, failure count), see RenderingDevice::ubershaders_disabled().
+	const bool watch_ubershader = p_pipeline_key.ubershader;
+	if (watch_ubershader) {
+		RD::get_singleton()->ubershader_compile_begin();
+	}
 	RID pipeline = RD::get_singleton()->render_pipeline_create(shader_rid, p_pipeline_key.framebuffer_format_id, p_pipeline_key.vertex_format_id, primitive_rd, raster_state, multisample_state, depth_stencil_state, blend_state, 0, p_pipeline_key.render_pass, specialization_constants);
+	if (watch_ubershader) {
+		RD::get_singleton()->ubershader_compile_end(pipeline.is_valid());
+	}
 
 	// Don't print error when it's expected.
 	if (unlikely(pipeline.is_null() && RD::get_singleton()->get_driver_workarounds().dont_print_on_render_pipeline_creation_failure)) {
@@ -587,7 +596,9 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
 
 	// Store whether the shader will prefer using the FP16 variant.
-	use_fp16 = RD::get_singleton()->has_feature(RD::SUPPORTS_HALF_FLOAT);
+	// Godot-Noa: the setting lets a project (or a test) run the 32-bit shaders on a device that could do 16-bit, to measure
+	// the difference or to work around a driver that miscompiles them.
+	use_fp16 = RD::get_singleton()->has_feature(RD::SUPPORTS_HALF_FLOAT) && bool(GLOBAL_DEF("rendering/shading/forward_mobile/use_fp16", true));
 
 	emulate_point_size = !RD::get_singleton()->has_feature(RD::SUPPORTS_POINT_SIZE);
 
@@ -611,6 +622,7 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 				int shader_group = fp16 ? SHADER_GROUP_FP16 : SHADER_GROUP_FP32;
 				int shader_group_multiview = fp16 ? SHADER_GROUP_FP16_MULTIVIEW : SHADER_GROUP_FP32_MULTIVIEW;
 				base_define += ubershader ? "\n#define UBERSHADER\n" : "";
+				base_define += bool(GLOBAL_GET("rendering/environment/subsurface_scattering/wrap_light")) ? "\n#define SSS_WRAP_LIGHT\n" : "";
 
 				bool default_enabled = (uint32_t(use_fp16) == fp16);
 				shader_versions.push_back(ShaderRD::VariantDefine(shader_group, base_define + "", default_enabled)); // SHADER_VERSION_COLOR_PASS
@@ -638,6 +650,17 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 		dynamic_buffers.push_back(ShaderRD::DynamicBuffer::encode(RenderForwardMobile::RENDER_PASS_UNIFORM_SET, 1));
 		shader.initialize(shader_versions, p_defines, immutable_samplers, dynamic_buffers);
 
+		// Godot-Noa: when ubershaders are off (Adreno 6xx phones, see docs/godot-noa/ADRENO.md) nothing asks for their variants,
+		// so they are not compiled either. That halves the shader code the phone has to turn into SPIR-V for every material.
+		// The variants are laid out as fp16 (outer), ubershader, version (inner), see get_shader_variant().
+		if (RD::get_singleton()->ubershaders_disabled()) {
+			for (uint32_t fp16 = 0; fp16 < 2; fp16++) {
+				for (uint32_t version = 0; version < SHADER_VERSION_MAX; version++) {
+					shader.set_variant_enabled((fp16 * 2 + 1) * SHADER_VERSION_MAX + version, false);
+				}
+			}
+		}
+
 		if (RendererCompositorRD::get_singleton()->is_xr_enabled()) {
 			enable_multiview_shader_group();
 		}
@@ -656,6 +679,12 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 		actions.renames["INV_VIEW_MATRIX"] = "inv_view_matrix";
 		actions.renames["PROJECTION_MATRIX"] = "projection_matrix";
 		actions.renames["INV_PROJECTION_MATRIX"] = "inv_projection_matrix";
+		actions.renames["shadow_find_directional"] = "shadow_find_directional";
+		actions.renames["shadow_find_omni"] = "shadow_find_omni";
+		actions.renames["shadow_find_spot"] = "shadow_find_spot";
+		actions.renames["shadow_directional"] = "shadow_directional";
+		actions.renames["shadow_omni"] = "shadow_omni";
+		actions.renames["shadow_spot"] = "shadow_spot";
 		actions.renames["MODELVIEW_MATRIX"] = "modelview";
 		actions.renames["MODELVIEW_NORMAL_MATRIX"] = "modelview_normal";
 		actions.renames["MAIN_CAM_INV_VIEW_MATRIX"] = "scene_data.main_cam_inv_view_matrix";
@@ -753,6 +782,7 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 		actions.renames["LIGHT_IS_AREA"] = "is_area";
 		actions.renames["LIGHT_AREA_DIFFUSE_MULTIPLIER"] = "area_diffuse";
 		actions.renames["LIGHT_AREA_SPECULAR_MULTIPLIER"] = "area_specular";
+		actions.renames["LIGHT_AREA_SOLID_ANGLE"] = "area_solid_angle";
 		actions.renames["LIGHT"] = "light_highp";
 		actions.renames["ATTENUATION"] = "attenuation_highp";
 		actions.renames["DIFFUSE_LIGHT"] = "diffuse_light_highp";
@@ -790,6 +820,7 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 		actions.usage_defines["LIGHT_AREA_DIFFUSE_MULTIPLIER"] = "#define AREA_LIGHT_CODE_USED\n";
 		actions.usage_defines["LIGHT_AREA_SPECULAR_MULTIPLIER"] = "@LIGHT_AREA_DIFFUSE_MULTIPLIER";
 		actions.usage_defines["LIGHT_IS_AREA"] = "@LIGHT_AREA_DIFFUSE_MULTIPLIER";
+		actions.usage_defines["LIGHT_AREA_SOLID_ANGLE"] = "#define AREA_LIGHT_CODE_USED\n#define AREA_SOLID_ANGLE_USED\n";
 
 		actions.usage_defines["ALPHA_SCISSOR_THRESHOLD"] = "#define ALPHA_SCISSOR_USED\n";
 		actions.usage_defines["ALPHA_HASH_SCALE"] = "#define ALPHA_HASH_USED\n";
@@ -873,7 +904,7 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 		actions.default_filter = ShaderLanguage::FILTER_LINEAR_MIPMAP;
 		actions.default_repeat = ShaderLanguage::REPEAT_ENABLE;
 		actions.global_buffer_array_variable = "global_shader_uniforms.data";
-		actions.instance_uniform_index_variable = "instances.data[draw_call.instance_index].instance_uniforms_ofs";
+		actions.instance_uniform_index_variable = "instances.data[instance_index_interp].instance_uniforms_ofs";
 
 		actions.apply_luminance_multiplier = true; // apply luminance multiplier to screen texture
 		actions.check_multiview_samplers = true;

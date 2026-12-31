@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TurnRules" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The rules of one turn based game, written by the game.
+	</brief_description>
+	<description>
+		Extend this class in a script and fill in the virtual methods. [TurnMatch] calls them to set a match up, to check and apply moves, and to decide what each player may see. The game state is a plain [Dictionary] that only your rules read and change; the engine never looks inside it.
+		A rules object must not keep match data in member variables, because one object can serve many matches. It must also be deterministic: use only the [RandomNumberGenerator] it is given (never [method @GlobalScope.randi], the clock or [method Array.shuffle]), so that a match can be replayed and checked. [method TurnMatch.shuffled] shuffles with the given generator.
+		[b]Events.[/b] [method _apply_move] returns what happened as an array of dictionaries. An event without a [code]"to"[/code] key is public. An event with [code]"to"[/code] (a player id or an array of ids) goes in full only to those players; everybody else gets the dictionary under [code]"public"[/code], or nothing if there is none. Example for drawing a card: [code]{"type": "draw", "player": p, "card": 7, "to": [p], "public": {"type": "draw", "player": p}}[/code].
+		[b]Hidden information.[/b] The server holds the whole state, but [method _get_view] decides what leaves it. Return only what [code]viewer[/code] may know: no other player's hand and no deck order.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="_apply_move" qualifiers="virtual">
+			<return type="Array" />
+			<param index="0" name="state" type="Dictionary" />
+			<param index="1" name="player" type="Variant" />
+			<param index="2" name="move" type="Dictionary" />
+			<param index="3" name="rng" type="RandomNumberGenerator" />
+			<description>
+				Changes [param state] in place for a move that [method _validate_move] has accepted, and returns the events (see above). Do not refuse the move here; everything that can fail belongs in [method _validate_move], because the state must not be left half changed.
+			</description>
+		</method>
+		<method name="_get_active_players" qualifiers="virtual const">
+			<return type="Array" />
+			<param index="0" name="state" type="Dictionary" />
+			<description>
+				Returns the players who may move now. One player for a normal turn, several for simultaneous turns. Without this method the array under [code]"active"[/code] in the state is used.
+			</description>
+		</method>
+		<method name="_get_result" qualifiers="virtual const">
+			<return type="Dictionary" />
+			<param index="0" name="state" type="Dictionary" />
+			<description>
+				Returns an empty dictionary while the match goes on and a dictionary describing the outcome (winner, scores, ...) once it is over. Without this method the dictionary under [code]"result"[/code] in the state is used.
+			</description>
+		</method>
+		<method name="_get_timeout_move" qualifiers="virtual const">
+			<return type="Dictionary" />
+			<param index="0" name="state" type="Dictionary" />
+			<param index="1" name="player" type="Variant" />
+			<description>
+				Called when [param player] ran out of time. Return a move to play for them (pass, a default card) or an empty dictionary to make them forfeit.
+			</description>
+		</method>
+		<method name="_get_view" qualifiers="virtual const">
+			<return type="Dictionary" />
+			<param index="0" name="state" type="Dictionary" />
+			<param index="1" name="viewer" type="Variant" />
+			<description>
+				Returns the state as [param viewer] may see it. [param viewer] is a player id or [constant TurnMatch.SPECTATOR]. This is what a client gets when it joins or comes back after a long absence. Without this method nothing is hidden and a copy of the whole state is sent, so every game with secrets must implement it.
+			</description>
+		</method>
+		<method name="_setup" qualifiers="virtual">
+			<return type="Dictionary" />
+			<param index="0" name="players" type="Array" />
+			<param index="1" name="options" type="Dictionary" />
+			<param index="2" name="rng" type="RandomNumberGenerator" />
+			<description>
+				Returns the starting state: deal the cards, shuffle the decks (with [param rng]), place the pieces.
+			</description>
+		</method>
+		<method name="_validate_move" qualifiers="virtual const">
+			<return type="String" />
+			<param index="0" name="state" type="Dictionary" />
+			<param index="1" name="player" type="Variant" />
+			<param index="2" name="move" type="Dictionary" />
+			<description>
+				Returns an empty string if [param player] may play [param move] now, otherwise a short reason. The move comes from a client and may contain anything: check every key and type. The player has already been checked to be active. Do not change [param state] here.
+			</description>
+		</method>
+	</methods>
+</class>

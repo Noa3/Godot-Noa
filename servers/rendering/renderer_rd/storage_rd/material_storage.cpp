@@ -36,6 +36,7 @@
 #include "core/io/resource_loader.h"
 #include "core/math/projection.h"
 #include "core/templates/local_vector.h"
+#include "servers/rendering/renderer_geometry_instance.h"
 #include "servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h"
 #include "servers/rendering/renderer_rd/forward_mobile/scene_shader_forward_mobile.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
@@ -48,6 +49,13 @@
 #endif
 
 using namespace RendererRD;
+
+// Defined below with the other UBO helpers.
+static void _fill_std140_variant_ubo_value(ShaderLanguage::DataType type, int p_array_size, const Variant &value, uint8_t *data, bool p_linear_color);
+
+void MaterialStorage::fill_std140_variant_ubo_value(ShaderLanguage::DataType p_type, int p_array_size, const Variant &p_value, uint8_t *r_data, bool p_linear_color) {
+	_fill_std140_variant_ubo_value(p_type, p_array_size, p_value, r_data, p_linear_color);
+}
 
 ///////////////////////////////////////////////////////////////////////////
 // UBI helper functions
@@ -999,6 +1007,7 @@ void MaterialStorage::MaterialData::update_textures(const HashMap<StringName, Va
 			for (int j = 0; j < textures.size(); j++) {
 				TextureStorage::Texture *tex = TextureStorage::get_singleton()->get_texture(textures[j]);
 				RID rd_texture;
+				used_texture_rids.push_back(textures[j]);
 
 				if (tex) {
 					rd_texture = (srgb && tex->rd_texture_srgb.is_valid()) ? tex->rd_texture_srgb : tex->rd_texture;
@@ -1218,6 +1227,7 @@ bool MaterialStorage::MaterialData::update_parameters_uniform_set(const HashMap<
 	if ((uint32_t)texture_cache.size() != tex_uniform_count || p_textures_dirty) {
 		texture_cache.resize(tex_uniform_count);
 		render_target_cache.clear();
+		used_texture_rids.clear();
 		p_textures_dirty = true;
 
 		//clear previous uniform set
@@ -1912,7 +1922,10 @@ void MaterialStorage::global_shader_parameter_set(const StringName &p_name, cons
 				Material *material = material_storage->get_material(E);
 				ERR_CONTINUE(!material);
 				material_storage->_material_queue_update(material, false, true);
+				// Ray tracing reads global textures when it captures a material, so it has to capture it again.
+				material_storage->_material_rt_invalidate(material);
 			}
+			material_storage->_global_shader_uniform_rt_invalidate_users(p_name);
 		}
 	}
 }
@@ -1944,7 +1957,9 @@ void MaterialStorage::global_shader_parameter_set_override(const StringName &p_n
 			Material *material = material_storage->get_material(E);
 			ERR_CONTINUE(!material);
 			material_storage->_material_queue_update(material, false, true);
+			material_storage->_material_rt_invalidate(material);
 		}
+		material_storage->_global_shader_uniform_rt_invalidate_users(p_name);
 	}
 }
 
@@ -2062,6 +2077,28 @@ void MaterialStorage::global_shader_parameters_clear() {
 
 RID MaterialStorage::global_shader_uniforms_get_storage_buffer() const {
 	return global_shader_uniforms.buffer;
+}
+
+void MaterialStorage::global_shader_uniform_rt_use(const StringName &p_name, RID p_material) {
+	global_shader_uniforms.rt_texture_users[p_name].insert(p_material);
+}
+
+void MaterialStorage::_global_shader_uniform_rt_invalidate_users(const StringName &p_name) {
+	HashMap<StringName, HashSet<RID>>::Iterator it = global_shader_uniforms.rt_texture_users.find(p_name);
+	if (it == global_shader_uniforms.rt_texture_users.end()) {
+		return;
+	}
+	for (HashSet<RID>::Iterator m = it->value.begin(); m != it->value.end();) {
+		Material *material = get_material(*m);
+		if (!material) {
+			HashSet<RID>::Iterator dead = m;
+			++m;
+			it->value.remove(dead);
+			continue;
+		}
+		_material_rt_invalidate(material);
+		++m;
+	}
 }
 
 RID MaterialStorage::global_shader_uniform_get_texture(const StringName &p_name) const {
@@ -2540,6 +2577,45 @@ void MaterialStorage::_material_queue_update(Material *material, bool p_uniform,
 	material_update_list.add(&material->update_element);
 }
 
+void MaterialStorage::_update_material_now(Material *p_material) {
+	bool uniforms_changed = false;
+
+	if (p_material->data) {
+		uniforms_changed = p_material->data->update_parameters(p_material->params, p_material->uniform_dirty, p_material->texture_dirty);
+	}
+	p_material->texture_dirty = false;
+	p_material->uniform_dirty = false;
+
+	if (uniforms_changed) {
+		//some implementations such as 3D renderer cache the material uniform set, so update is required
+		p_material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
+	}
+}
+
+void MaterialStorage::material_force_update(RID p_material) {
+	Material *material = material_owner.get_or_null(p_material);
+	if (!material) {
+		return;
+	}
+	{
+		MutexLock lock(material_update_list_mutex);
+		if (!material->update_element.in_list()) {
+			return;
+		}
+		material_update_list.remove(&material->update_element);
+	}
+	_update_material_now(material);
+}
+
+bool MaterialStorage::material_has_pending_update(RID p_material) {
+	Material *material = material_owner.get_or_null(p_material);
+	if (!material) {
+		return false;
+	}
+	MutexLock lock(material_update_list_mutex);
+	return material->update_element.in_list();
+}
+
 void MaterialStorage::_update_queued_materials() {
 	SelfList<Material>::List copy;
 	{
@@ -2551,21 +2627,20 @@ void MaterialStorage::_update_queued_materials() {
 		}
 	}
 
+	const bool async_possible = RenderShaderCompile::is_async_possible();
+
 	while (SelfList<Material> *E = copy.first()) {
 		Material *material = E->self();
 		copy.remove(E);
-		bool uniforms_changed = false;
 
-		if (material->data) {
-			uniforms_changed = material->data->update_parameters(material->params, material->uniform_dirty, material->texture_dirty);
+		if (async_possible && material->data && !material->data->is_shader_ready()) {
+			// The update would wait for the shader to compile. Try again next frame, the dirty flags stay set.
+			MutexLock lock(material_update_list_mutex);
+			material_update_list.add(&material->update_element);
+			continue;
 		}
-		material->texture_dirty = false;
-		material->uniform_dirty = false;
 
-		if (uniforms_changed) {
-			//some implementations such as 3D renderer cache the material uniform set, so update is required
-			material->dependency.changed_notify(Dependency::DEPENDENCY_CHANGED_MATERIAL);
-		}
+		_update_material_now(material);
 	}
 }
 
@@ -2766,6 +2841,32 @@ bool MaterialStorage::material_is_animated(RID p_material) {
 		}
 	}
 	return false; //by default nothing is animated
+}
+
+bool MaterialStorage::material_shadow_may_change(RID p_material) {
+	Material *material = material_owner.get_or_null(p_material);
+	ERR_FAIL_NULL_V(material, false);
+	if (material->data && material->data->render_target_cache.size() > 0) {
+		return true; // A texture that is drawn live (viewport) can change the shadow of alpha tested materials.
+	}
+	if (material->shader && material->shader->data) {
+		if (material->shader->data->is_animated() || material->shader->data->has_custom_vertex()) {
+			return true;
+		}
+		if (material->data && material->shader->data->shadow_reads_textures()) {
+			// An alpha tested shadow follows its texture; textures that were changed after creation can change it any time.
+			for (const RID &texture : material->data->used_texture_rids) {
+				TextureStorage::Texture *tex = TextureStorage::get_singleton()->get_texture(texture);
+				if (tex && tex->updated_at_runtime) {
+					return true;
+				}
+			}
+		}
+	}
+	if (material->next_pass.is_valid()) {
+		return material_shadow_may_change(material->next_pass);
+	}
+	return false;
 }
 
 bool MaterialStorage::material_casts_shadows(RID p_material) {

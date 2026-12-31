@@ -160,6 +160,14 @@ void idle_install() {
 
 } // namespace
 
+void LayerMatrix::remove_runtime_hook() {
+	// The hook is an Object; freeing it with the module keeps it out of the exit leak report and off the tree's signal.
+	if (hook) {
+		memdelete(hook);
+		hook = nullptr;
+	}
+}
+
 void LayerMatrix::install_runtime_hook() {
 	SceneTree::add_idle_callback(&idle_install);
 }

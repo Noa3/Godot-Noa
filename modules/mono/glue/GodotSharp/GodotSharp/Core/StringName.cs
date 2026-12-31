@@ -19,6 +19,17 @@ namespace Godot
 
         private WeakReference<IDisposable>? _weakReferenceToSelf;
 
+        private bool _shared;
+
+        // Instances kept by SharedNameCache ignore Dispose() until Godot shuts down.
+        internal void MarkShared() => _shared = true;
+
+        internal void DisposeShared()
+        {
+            _shared = false;
+            Dispose();
+        }
+
         ~StringName()
         {
             Dispose(false);
@@ -29,6 +40,9 @@ namespace Godot
         /// </summary>
         public void Dispose()
         {
+            if (_shared && !DisposablesTracker.IsShuttingDown)
+                return;
+
             Dispose(true);
             GC.SuppressFinalize(this);
         }
@@ -78,7 +92,7 @@ namespace Godot
         /// Converts a string to a <see cref="StringName"/>.
         /// </summary>
         /// <param name="from">The string to convert.</param>
-        public static implicit operator StringName(string from) => new StringName(from);
+        public static implicit operator StringName(string from) => SharedNameCache.GetStringName(from);
 
         /// <summary>
         /// Converts a <see cref="StringName"/> to a string.

@@ -1,0 +1,13 @@
+config_version=5
+
+[application]
+
+config/name="WarmupScreenHold"
+run/main_scene="res://warmup.tscn"
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+shader_compiler/async_compile/enabled=true
+shader_compiler/async_compile/mode=2
+shader_compiler/async_compile/timeout_seconds=60

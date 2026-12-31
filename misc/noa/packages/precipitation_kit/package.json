@@ -1,0 +1,14 @@
+{
+	"id": "precipitation_kit",
+	"name": "Precipitation Kit",
+	"version": "1.0.0",
+	"description": "Rain and snowfall in a small volume around the camera (few GPU particles, faded at the edge and in front of the eyes), wind-aware, with a model of what has fallen (wet ground, snow cover, melting), a snow line from season or temperature and a deterministic weather schedule. Follows the weather module (SurfaceWeather) and the atmosphere module (CloudLayer) when they are there. GDScript and shaders only, runs in every build of Godot-Noa.",
+	"install_to": "res://addons/precipitation_kit",
+	"addon_dir": "addons/precipitation_kit",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager. No plugin to enable.",
+		"Add a Precipitation node to the scene and set rain and snow (0 to 1). SurfaceWeather and CloudLayer are optional: assign them and the ground and the sky follow.",
+		"Taken from an own game of the author (rain and snow effect, snow line model), rewritten generically in GDScript. No third-party code or assets."
+	]
+}

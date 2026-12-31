@@ -53,9 +53,20 @@ class SurfaceWeather : public Node {
 	Color snow_color = Color(0.93f, 0.95f, 1.0f);
 	float snow_roughness = 0.75f;
 	float noise_scale = 0.35f;
+	float rain = 0.0f;
+	float snowfall = 0.0f;
+	float temperature = 0.0f;
+	bool snowfall_sent = false;
+	bool temperature_sent = false;
+	bool use_surface_state = true;
+	ObjectID state_map_id; // The SurfaceStateMap this weather reads, if the scene has one.
+	bool rain_sent = false;
+
+	Ref<Resource> clouds; // A CloudLayer (atmosphere module) that follows the weather, set by name so the modules do not depend on each other.
 
 	Ref<ShaderMaterial> material;
 	static Ref<Shader> shader;
+	static Ref<Shader> shader_state;
 
 	HashSet<ObjectID> tracked;
 	// Meshes that have an overlay of their own (for example a SurfaceLayerMaterial). The developer's materials may be shared
@@ -78,8 +89,13 @@ class SurfaceWeather : public Node {
 	float to_wetness = 0.0f;
 	float to_snow = 0.0f;
 
+	static String _build_state_shader_code();
+	Ref<Shader> _get_shader();
+	void _update_state_map();
+	void _sync_rain();
 	void _ensure_material();
 	void _push_parameters();
+	void _push_material_parameters();
 	bool _is_target_node(Node *p_node) const;
 	void _track(Node *p_node);
 	void _track_subtree(Node *p_node);
@@ -119,8 +135,19 @@ public:
 	Color get_snow_color() const;
 	void set_snow_roughness(float p_roughness);
 	float get_snow_roughness() const;
+	void set_clouds(const Ref<Resource> &p_clouds);
+	Ref<Resource> get_clouds() const;
 	void set_noise_scale(float p_scale);
 	float get_noise_scale() const;
+
+	void set_use_surface_state(bool p_use);
+	bool is_using_surface_state() const;
+	void set_rain(float p_rain);
+	float get_rain() const;
+	void set_snowfall(float p_snowfall);
+	float get_snowfall() const;
+	void set_temperature(float p_temperature);
+	float get_temperature() const;
 
 	void transition_to(float p_wetness, float p_snow, float p_duration);
 	void refresh();

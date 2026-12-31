@@ -52,3 +52,7 @@ Die Zeile `FARSHADOW` zeigt die Schatten-Zeichenaufrufe, die Bilder `/tmp/off_*.
 - Mehrere Viewports mit demselben Licht und anderer Kamera ersetzen sich gegenseitig die Kopie (richtig, aber ohne Gewinn).
 - Compatibility hat einen eigenen Schatten-Atlas; dafür müsste der Kopierschritt mit `glBlitFramebuffer` nachgebaut werden.
 - Eine Stufe, in der auch nur ein Skelett-Mesh steht, wird immer gezeichnet. Besser wäre, bewegte und unbewegte Objekte in zwei Karten zu trennen.
+
+## Zusammen mit dem Static Shadow Cache (Stand nach dem Abgleich mit master)
+
+Beide Verfahren laufen nebeneinander: der Static Shadow Cache (`docs/godot-noa/STATIC_SHADOW_CACHE.md`) gilt für Omni- und Spot-Lichter, die Fernstufen-Wiederverwendung nur für Sonnen-Stufen. Sie teilen sich `Instance::shadow_revision` (ändert sich bei jeder Aktualisierung eines Objekts) und die Übergabe `RenderShadowData`; die Felder der Fernstufen heißen dort `far_split_id` und `far_split_reuse` (der Cache nutzt `cache_id`/`cache_mode`). Geprüft (Cloud, Software-Vulkan, Forward+ und Mobile): Sonne mit 4 Stufen plus 3 Spot-Lichter mit Bewegern, jede Kombination von Wiederverwendung und Cache an/aus ergibt dasselbe Bild (größter Unterschied 0); `tests/far_shadow_reuse` spart weiter Schattenaufrufe (16 → 8,5 ohne Beweger, 12,2 mit fernem Beweger) bei pixelgleichem Bild.

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VirtualCamera2D" inherits="Node2D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A 2D camera position and zoom that a [CameraBrain2D] can switch to and blend to.
+	</brief_description>
+	<description>
+		A virtual camera is not rendered. A [CameraBrain2D] picks the active virtual camera with the highest [member priority] (among equals, the one activated last) and moves the real [Camera2D] there, blending when the choice changes. The virtual camera can follow a node with damping, a dead zone (the target may move freely inside it) and look-ahead, can be confined to a rectangle ([member confine_rect]) so that the view never shows what is outside it, and can shake. Where [member follow] is empty, the camera uses the node's own position.
+		The module can be left out of a build with [code]module_virtual_camera_enabled=no[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_shake_offset" qualifiers="const">
+			<return type="Vector2" />
+			<description>
+				Returns the extra movement of the shake and of the noise at this moment, in world units. The [CameraBrain2D] adds it to the position of the shown camera.
+			</description>
+		</method>
+		<method name="is_shaking" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a shake started with [method shake] runs.
+			</description>
+		</method>
+		<method name="shake">
+			<return type="void" />
+			<param index="0" name="strength" type="float" />
+			<param index="1" name="duration" type="float" />
+			<param index="2" name="frequency" type="float" default="15.0" />
+			<description>
+				Shakes the camera for [param duration] seconds. [param strength] is the movement in pixels at the start; it fades out. [param frequency] is how fast it shakes.
+			</description>
+		</method>
+		<method name="snap_to_target">
+			<return type="void" />
+			<description>
+				Forgets the smoothed position and jumps to the target on the next frame.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="active" type="bool" setter="set_active" getter="is_active" default="true">
+			If [code]false[/code], the brain ignores this camera. Turning it on again counts as a new activation.
+		</member>
+		<member name="blend_style" type="int" setter="set_blend_style" getter="get_blend_style" default="-1">
+			The blend curve used when the brain switches to this camera. [code]-1[/code] uses the brain's default. [code]0[/code] cut, [code]1[/code] linear, [code]2[/code] ease in, [code]3[/code] ease out, [code]4[/code] ease in-out.
+		</member>
+		<member name="blend_time" type="float" setter="set_blend_time" getter="get_blend_time" default="-1.0">
+			The blend time in seconds when the brain switches to this camera. [code]-1[/code] uses the brain's default.
+		</member>
+		<member name="confine_enabled" type="bool" setter="set_confine_enabled" getter="is_confine_enabled" default="false">
+			If [code]true[/code], the camera position is kept inside [member confine_rect] so that the view (the window size divided by [member zoom]) stays inside it.
+		</member>
+		<member name="confine_rect" type="Rect2" setter="set_confine_rect" getter="get_confine_rect" default="Rect2(-1000, -1000, 2000, 2000)">
+			The rectangle in world coordinates that the view may not leave. If the view is bigger than the rectangle on an axis, the camera sits in its middle on that axis.
+		</member>
+		<member name="dead_zone" type="Vector2" setter="set_dead_zone" getter="get_dead_zone" default="Vector2(0, 0)">
+			Half the width and half the height, in pixels, of the area around the camera in which the followed node can move without moving the camera.
+		</member>
+		<member name="follow" type="NodePath" setter="set_follow" getter="get_follow" default="NodePath(&quot;&quot;)">
+			The [Node2D] to follow. If empty, the camera stays where this node is.
+		</member>
+		<member name="follow_damping" type="float" setter="set_follow_damping" getter="get_follow_damping" default="0.0">
+			How many seconds the camera takes to close the distance to the followed node. [code]0[/code] follows at once. The result is the same at any frame rate.
+		</member>
+		<member name="follow_offset" type="Vector2" setter="set_follow_offset" getter="get_follow_offset" default="Vector2(0, 0)">
+			Offset from the followed node to the camera center, in pixels.
+		</member>
+		<member name="look_ahead_smoothing" type="float" setter="set_look_ahead_smoothing" getter="get_look_ahead_smoothing" default="0.3">
+			How many seconds the look-ahead takes to follow changes of speed, so that it does not jump.
+		</member>
+		<member name="look_ahead_time" type="float" setter="set_look_ahead_time" getter="get_look_ahead_time" default="0.0">
+			If above [code]0[/code], the camera aims this many seconds ahead of the followed node in its direction of movement.
+		</member>
+		<member name="noise_amplitude" type="float" setter="set_noise_amplitude" getter="get_noise_amplitude" default="0.0">
+			Strength in pixels of a constant gentle movement (hand-held feel). [code]0[/code] is off.
+		</member>
+		<member name="noise_frequency" type="float" setter="set_noise_frequency" getter="get_noise_frequency" default="1.0">
+			How fast the constant movement changes.
+		</member>
+		<member name="priority" type="int" setter="set_priority" getter="get_priority" default="10">
+			The brain shows the active camera with the highest priority.
+		</member>
+		<member name="zoom" type="float" setter="set_zoom" getter="get_zoom" default="1.0">
+			The zoom of the camera, like [member Camera2D.zoom] but as one number. Higher shows less of the world.
+		</member>
+	</members>
+</class>

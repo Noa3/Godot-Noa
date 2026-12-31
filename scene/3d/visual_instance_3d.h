@@ -127,6 +127,13 @@ public:
 		RT_BLAS_UPDATE_REBUILD = RSE::RT_BLAS_UPDATE_REBUILD,
 	};
 
+	enum ShaderCompileMode {
+		SHADER_COMPILE_MODE_DEFAULT = RSE::SHADER_COMPILE_MODE_DEFAULT,
+		SHADER_COMPILE_MODE_WAIT = RSE::SHADER_COMPILE_MODE_WAIT,
+		SHADER_COMPILE_MODE_HIDE = RSE::SHADER_COMPILE_MODE_HIDE,
+		SHADER_COMPILE_MODE_PLACEHOLDER = RSE::SHADER_COMPILE_MODE_PLACEHOLDER,
+	};
+
 private:
 	ShadowCastingSetting shadow_casting_setting = SHADOW_CASTING_SETTING_ON;
 	BitField<RSE::ShadowRenderer> shadow_renderers = RSE::SHADOW_RENDERER_ALL;
@@ -143,6 +150,7 @@ private:
 	float transparency = 0.0f;
 
 	float lod_bias = 1.0;
+	ShaderCompileMode shader_compile_mode = SHADER_COMPILE_MODE_DEFAULT;
 
 	mutable HashMap<StringName, Variant> instance_shader_parameters;
 	mutable HashMap<StringName, StringName> instance_shader_parameter_property_remap;
@@ -152,6 +160,9 @@ private:
 	float lightmap_texel_scale = 1.0f;
 	GIMode gi_mode = GI_MODE_STATIC;
 	bool ignore_occlusion_culling = false;
+	bool ignore_small_object_culling = false;
+	bool small_object_culling_exempt = false; // Set by subclasses whose size on screen does not depend on distance.
+	void _update_small_object_culling_flag();
 
 	const StringName *_instance_uniform_get_remap(const StringName &p_name) const;
 
@@ -162,6 +173,8 @@ protected:
 	bool _property_can_revert(const StringName &p_name) const;
 	bool _property_get_revert(const StringName &p_name, Variant &r_property) const;
 	void _validate_property(PropertyInfo &p_property) const;
+
+	void set_small_object_culling_exempt(bool p_exempt); // Godot-Noa
 
 	static void _bind_methods();
 
@@ -203,6 +216,8 @@ public:
 	float get_extra_cull_margin() const;
 
 	void set_lod_bias(float p_bias);
+	void set_shader_compile_mode(ShaderCompileMode p_mode);
+	ShaderCompileMode get_shader_compile_mode() const;
 	float get_lod_bias() const;
 
 	void set_gi_mode(GIMode p_mode);
@@ -225,6 +240,9 @@ public:
 	void set_ignore_occlusion_culling(bool p_enabled);
 	bool is_ignoring_occlusion_culling();
 
+	void set_ignore_small_object_culling(bool p_enabled);
+	bool is_ignoring_small_object_culling() const;
+
 	virtual Ref<TriangleMesh> generate_triangle_mesh() const;
 
 	PackedStringArray get_configuration_warnings() const override;
@@ -234,6 +252,7 @@ public:
 
 VARIANT_ENUM_CAST(GeometryInstance3D::ShadowCastingSetting);
 VARIANT_ENUM_CAST(GeometryInstance3D::RTBlasUpdate);
+VARIANT_ENUM_CAST(GeometryInstance3D::ShaderCompileMode);
 VARIANT_ENUM_CAST(GeometryInstance3D::GIMode);
 VARIANT_ENUM_CAST(GeometryInstance3D::LightmapScale);
 VARIANT_ENUM_CAST(GeometryInstance3D::VisibilityRangeFadeMode);

@@ -27,8 +27,11 @@
 		<member name="directional_shadow_pancake_size" type="float" setter="set_param" getter="get_param" default="20.0">
 			Sets the size of the directional shadow pancake. The pancake offsets the start of the shadow's camera frustum to provide a higher effective depth resolution for the shadow. However, a high pancake size can cause artifacts in the shadows of large objects that are close to the edge of the frustum. Reducing the pancake size can help. Setting the size to [code]0[/code] turns off the pancaking effect.
 		</member>
+		<member name="directional_shadow_split_mode" type="int" setter="set_split_mode" getter="get_split_mode" enum="DirectionalLight3D.SplitMode" default="0">
+			How the distances at which the shadow splits end are chosen. See [enum SplitMode].
+		</member>
 		<member name="directional_shadow_split_1" type="float" setter="set_param" getter="get_param" default="0.1">
-			The distance from camera to shadow split 1. Relative to [member directional_shadow_max_distance]. Only used when [member directional_shadow_mode] is [constant SHADOW_PARALLEL_2_SPLITS] or [constant SHADOW_PARALLEL_4_SPLITS].
+			The distance from camera to shadow split 1. Relative to [member directional_shadow_max_distance]. Only used when [member directional_shadow_mode] is [constant SHADOW_PARALLEL_2_SPLITS] or [constant SHADOW_PARALLEL_4_SPLITS], and when the distances are not computed (see [member directional_shadow_split_mode]).
 		</member>
 		<member name="directional_shadow_split_2" type="float" setter="set_param" getter="get_param" default="0.2">
 			The distance from shadow split 1 to split 2. Relative to [member directional_shadow_max_distance]. Only used when [member directional_shadow_mode] is [constant SHADOW_PARALLEL_4_SPLITS].
@@ -49,6 +52,16 @@
 		</constant>
 		<constant name="SHADOW_PARALLEL_4_SPLITS" value="2" enum="ShadowMode">
 			Splits the view frustum in 4 areas, each with its own shadow map. This is the slowest directional shadow mode.
+		</constant>
+		<constant name="SPLIT_MODE_PROJECT_DEFAULT" value="0" enum="SplitMode">
+			Uses [member ProjectSettings.rendering/lights_and_shadows/directional_shadow/automatic_splits] to decide between [constant SPLIT_MODE_MANUAL] and [constant SPLIT_MODE_AUTOMATIC]. Existing projects have that setting off and so keep their manual distances, new projects have it on.
+		</constant>
+		<constant name="SPLIT_MODE_MANUAL" value="1" enum="SplitMode">
+			The split distances are the fractions of [member directional_shadow_max_distance] set in [member directional_shadow_split_1], [member directional_shadow_split_2] and [member directional_shadow_split_3]. The right values depend on the scene and the camera.
+		</constant>
+		<constant name="SPLIT_MODE_AUTOMATIC" value="2" enum="SplitMode">
+			The split distances are computed from the camera's near plane, [member directional_shadow_max_distance] and the number of splits, so that shadow sharpness changes by the same amount from one split to the next. They only change when those values change, never while the camera moves, turns or zooms, so shadows do not jump or shimmer. The splits always blend into each other (as with [member directional_shadow_blend_splits]), which hides the edge between them. The values of [member directional_shadow_split_1] to [member directional_shadow_split_3] and [member directional_shadow_blend_splits] are ignored.
+			The split distances follow a geometric series that starts at 60 times the camera's near plane (3 m for the default near plane of 0.05 m), unless a very long [member directional_shadow_max_distance] makes it start later, and ends at [member directional_shadow_max_distance]. The first split also covers everything closer than the start. With the default values of 4 splits and 100 m this gives splits ending at about 7, 17, 42 and 100 m. With an orthogonal camera all splits have the same length.
 		</constant>
 		<constant name="SKY_MODE_LIGHT_AND_SKY" value="0" enum="SkyMode">
 			Makes the light visible in both scene lighting and sky rendering.

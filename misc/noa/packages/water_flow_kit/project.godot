@@ -1,0 +1,10 @@
+; Engine configuration file.
+; Test and demo project of the Water Flow Kit package. Only addons/water_flow_kit/ is shipped.
+
+config_version=5
+
+[application]
+
+config/name="Water Flow Kit"
+run/main_scene="res://addons/water_flow_kit/demo/flow_demo.tscn"
+config/features=PackedStringArray("4.8", "Forward Plus")

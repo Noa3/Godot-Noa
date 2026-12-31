@@ -33,6 +33,7 @@
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_data_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_scene_data_rd.h"
+#include "core/config/project_settings.h"
 #include "servers/rendering/renderer_compositor.h"
 #include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
 #include "servers/rendering/rendering_server_globals.h"
@@ -53,9 +54,10 @@ RenderRaytracingDenoiser::RenderRaytracingDenoiser() {
 	modes.push_back("\n#define MODE_LINEARIZE\n");
 	modes.push_back("\n#define MODE_TEMPORAL\n");
 	modes.push_back("\n#define MODE_ATROUS\n");
+	modes.push_back("\n#define MODE_TEMPORAL\n#define STABLE_HISTORY\n");
 	shader.initialize(modes);
 	shader_version = shader.version_create();
-	static const char *names[MODE_MAX] = { "Linearize", "Temporal", "A-trous" };
+	static const char *names[MODE_MAX] = { "Linearize", "Temporal", "A-trous", "Temporal Stable" };
 	for (int i = 0; i < MODE_MAX; i++) {
 		shader_rid[i] = shader.version_get_shader(shader_version, i);
 		pipeline[i] = RD::get_singleton()->compute_pipeline_create(shader_rid[i]);
@@ -96,6 +98,22 @@ void RenderRaytracingDenoiser::_ensure_buffers(RenderSceneBuffersRD *p_rb) {
 	}
 }
 
+// The short history of rendering/pathtracing/denoiser_stable_history, created when that setting is first used.
+void RenderRaytracingDenoiser::_ensure_short_history(RenderSceneBuffersRD *p_rb) {
+	if (p_rb->has_texture(RB_SCOPE_PT_DENOISE, _hist_name("hist_short", 0))) {
+		return;
+	}
+	const uint32_t usage = RD::TEXTURE_USAGE_STORAGE_BIT | RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+	for (uint32_t set = 0; set < 2; set++) {
+		RID tex = p_rb->create_texture(RB_SCOPE_PT_DENOISE, _hist_name("hist_short", set), RD::DATA_FORMAT_R16G16B16A16_SFLOAT, usage, RD::TEXTURE_SAMPLES_1);
+		RD::get_singleton()->texture_clear(tex, Color(0, 0, 0, 0), 0, 1, 0, 1);
+	}
+	// The long history was built without it: start both over so they agree.
+	for (uint32_t set = 0; set < 2; set++) {
+		RD::get_singleton()->texture_clear(p_rb->get_texture(RB_SCOPE_PT_DENOISE, _hist_name("hist_irr", set)), Color(0, 0, 0, 0), 0, 1, 0, 1);
+	}
+}
+
 RID RenderRaytracingDenoiser::process(RenderSceneBuffersRD *p_rb, const RenderDataRD *p_render_data, const Inputs &p_in) {
 	ERR_FAIL_NULL_V(p_rb, RID());
 	ERR_FAIL_NULL_V(p_render_data, RID());
@@ -109,6 +127,10 @@ RID RenderRaytracingDenoiser::process(RenderSceneBuffersRD *p_rb, const RenderDa
 	ERR_FAIL_NULL_V(material_storage, RID());
 
 	_ensure_buffers(p_rb);
+	const bool stable = GLOBAL_GET_CACHED(bool, "rendering/pathtracing/denoiser_stable_history");
+	if (stable) {
+		_ensure_short_history(p_rb);
+	}
 
 	const Size2i size = p_rb->get_internal_size();
 	const uint32_t cur = RSG::rasterizer->get_frame_number() & 1u;
@@ -168,6 +190,11 @@ RID RenderRaytracingDenoiser::process(RenderSceneBuffersRD *p_rb, const RenderDa
 	pc.luminance_sigma = 4.0f;
 	pc.spatial_strength = 1.0f;
 
+	// rendering/pathtracing/denoiser_quality: 0 low (2 passes of 3x3), 1 medium (3 passes of 3x3), 2 high (4 passes of 5x5).
+	const int quality = CLAMP(int(GLOBAL_GET_CACHED(int, "rendering/pathtracing/denoiser_quality")), 0, 2);
+	const int atrous_iterations = quality == 0 ? 2 : (quality == 1 ? 3 : 4);
+	pc.kernel_radius = quality == 2 ? 2 : 1;
+
 	RD::get_singleton()->draw_command_begin_label("PT Denoise");
 	RD::ComputeListID cl = RD::get_singleton()->compute_list_begin();
 
@@ -179,8 +206,15 @@ RID RenderRaytracingDenoiser::process(RenderSceneBuffersRD *p_rb, const RenderDa
 	RD::get_singleton()->compute_list_add_barrier(cl);
 
 	// 2. Temporal accumulation into ping, and the new history.
-	RD::get_singleton()->compute_list_bind_compute_pipeline(cl, pipeline[MODE_TEMPORAL]);
-	RD::get_singleton()->compute_list_bind_uniform_set(cl, cache->get_cache(shader_rid[MODE_TEMPORAL], 0, u_mats, tex(1, p_in.ndc_depth), tex(2, p_in.normal_roughness), tex(3, p_in.diffuse_albedo), tex(4, p_in.specular_albedo), tex(5, lin_depth), tex(6, p_in.noisy_color), tex(7, p_in.velocity), tex(8, p_in.specular_velocity), tex(9, hist_irr_prev), tex(10, hist_mom_prev), tex(11, hist_nrm_prev), tex(12, hist_depth_prev), img(13, ping), img(14, hist_irr_cur), img(15, hist_mom_cur), img(16, hist_nrm_cur), img(17, hist_depth_cur)), 0);
+	if (stable) {
+		RID hist_short_prev = p_rb->get_texture(RB_SCOPE_PT_DENOISE, _hist_name("hist_short", prev));
+		RID hist_short_cur = p_rb->get_texture(RB_SCOPE_PT_DENOISE, _hist_name("hist_short", cur));
+		RD::get_singleton()->compute_list_bind_compute_pipeline(cl, pipeline[MODE_TEMPORAL_STABLE]);
+		RD::get_singleton()->compute_list_bind_uniform_set(cl, cache->get_cache(shader_rid[MODE_TEMPORAL_STABLE], 0, u_mats, tex(1, p_in.ndc_depth), tex(2, p_in.normal_roughness), tex(3, p_in.diffuse_albedo), tex(4, p_in.specular_albedo), tex(5, lin_depth), tex(6, p_in.noisy_color), tex(7, p_in.velocity), tex(8, p_in.specular_velocity), tex(9, hist_irr_prev), tex(10, hist_mom_prev), tex(11, hist_nrm_prev), tex(12, hist_depth_prev), img(13, ping), img(14, hist_irr_cur), img(15, hist_mom_cur), img(16, hist_nrm_cur), img(17, hist_depth_cur), tex(18, hist_short_prev), img(19, hist_short_cur)), 0);
+	} else {
+		RD::get_singleton()->compute_list_bind_compute_pipeline(cl, pipeline[MODE_TEMPORAL]);
+		RD::get_singleton()->compute_list_bind_uniform_set(cl, cache->get_cache(shader_rid[MODE_TEMPORAL], 0, u_mats, tex(1, p_in.ndc_depth), tex(2, p_in.normal_roughness), tex(3, p_in.diffuse_albedo), tex(4, p_in.specular_albedo), tex(5, lin_depth), tex(6, p_in.noisy_color), tex(7, p_in.velocity), tex(8, p_in.specular_velocity), tex(9, hist_irr_prev), tex(10, hist_mom_prev), tex(11, hist_nrm_prev), tex(12, hist_depth_prev), img(13, ping), img(14, hist_irr_cur), img(15, hist_mom_cur), img(16, hist_nrm_cur), img(17, hist_depth_cur)), 0);
+	}
 	RD::get_singleton()->compute_list_set_push_constant(cl, &pc, sizeof(PushConstant));
 	RD::get_singleton()->compute_list_dispatch_threads(cl, size.x, size.y, 1);
 	RD::get_singleton()->compute_list_add_barrier(cl);
@@ -189,8 +223,8 @@ RID RenderRaytracingDenoiser::process(RenderSceneBuffersRD *p_rb, const RenderDa
 	RID src = ping;
 	RID dst = pong;
 	RD::get_singleton()->compute_list_bind_compute_pipeline(cl, pipeline[MODE_ATROUS]);
-	for (int i = 0; i < ATROUS_ITERATIONS; i++) {
-		const bool last = i == ATROUS_ITERATIONS - 1;
+	for (int i = 0; i < atrous_iterations; i++) {
+		const bool last = i == atrous_iterations - 1;
 		pc.step_size = 1 << i;
 		pc.final_pass = last ? 1 : 0;
 		RID out = last ? result : dst;

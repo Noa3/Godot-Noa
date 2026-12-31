@@ -30,6 +30,8 @@
 
 #include "scene_tree.h"
 
+#include "core/os/startup_timeline.h"
+
 STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 
 #include "core/config/engine.h"
@@ -46,6 +48,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "scene/audio/audio_stream_player.h"
 #include "scene/debugger/scene_debugger.h"
 #include "scene/gui/control.h"
+#include "scene/main/canvas_item.h"
 #include "scene/main/multiplayer_api.h"
 #include "scene/main/node.h"
 #include "scene/main/viewport.h"
@@ -58,6 +61,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "scene/resources/world_2d.h"
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
+#include "servers/memory_budget.h"
 #include "servers/rendering/rendering_server.h"
 
 #ifndef _3D_DISABLED
@@ -180,7 +184,10 @@ SceneTreeGroup *SceneTree::add_to_group(const StringName &p_group, Node *p_node)
 		E = group_map.insert(p_group, SceneTreeGroup());
 	}
 
+#ifdef DEBUG_ENABLED
+	// Linear search, so only in debug builds. Node::add_to_group() already refuses duplicates.
 	ERR_FAIL_COND_V_MSG(E->value.nodes.has(p_node), &E->value, "Already in group: " + p_group + ".");
+#endif
 	E->value.nodes.push_back(p_node);
 	E->value.changed = true;
 	return &E->value;
@@ -192,7 +199,11 @@ void SceneTree::remove_from_group(const StringName &p_group, Node *p_node) {
 	HashMap<StringName, SceneTreeGroup>::Iterator E = group_map.find(p_group);
 	ERR_FAIL_COND(!E);
 
-	E->value.nodes.erase(p_node);
+	// Search from both ends: nodes usually leave a group in the order they joined, or in reverse.
+	int64_t group_idx = E->value.nodes.span().find_from_ends(p_node);
+	if (group_idx >= 0) {
+		E->value.nodes.remove_at(group_idx);
+	}
 	if (E->value.nodes.is_empty()) {
 		group_map.remove(E);
 	}
@@ -588,6 +599,8 @@ void SceneTree::initialize() {
 	GodotProfileZone("SceneTree::initialize");
 	ERR_FAIL_NULL(root);
 	MainLoop::initialize();
+	StartupTimelineScope timeline_scope("SceneTree::initialize");
+	StartupTimeline::mark("scene_tree_initialize_begin");
 	root->_set_tree(this);
 }
 
@@ -687,6 +700,9 @@ void SceneTree::iteration_end() {
 }
 
 bool SceneTree::process(double p_time) {
+	// Godot-Noa: shared memory budget (does nothing while no budget is set).
+	MemoryBudget::update(OS::get_singleton()->get_ticks_msec());
+
 	// First pass of scene tree fixed timestep interpolation.
 	if (get_scene_tree_fti().is_enabled()) {
 		// Special, we need to ensure RenderingServer is up to date
@@ -713,11 +729,17 @@ bool SceneTree::process(double p_time) {
 
 	emit_signal(SNAME("process_frame"));
 
-	MessageQueue::get_singleton()->flush(); //small little hack
+	{
+		StartupTimelineScope scope("frame.deferred_calls");
+		MessageQueue::get_singleton()->flush(); //small little hack
+	}
 
 	flush_transform_notifications();
 
-	_process(false);
+	{
+		StartupTimelineScope scope("frame.process_nodes");
+		_process(false);
+	}
 
 	_flush_ugc();
 	MessageQueue::get_singleton()->flush(); //small little hack
@@ -734,6 +756,7 @@ bool SceneTree::process(double p_time) {
 
 	// This should happen last because any processing that deletes something beforehand might expect the object to be removed in the same frame.
 	_flush_delete_queue();
+	_process_gradual_free();
 
 	_flush_accessibility_changes();
 
@@ -795,6 +818,7 @@ void SceneTree::process_timers(double p_delta, bool p_physics_frame) {
 	_THREAD_SAFE_METHOD_
 	const List<Ref<SceneTreeTimer>>::Element *L = timers.back(); // Last element.
 	const double unscaled_delta = Engine::get_singleton()->get_process_step();
+	LocalVector<Ref<SceneTreeTimer>> expired;
 
 	for (List<Ref<SceneTreeTimer>>::Element *E = timers.front(); E;) {
 		List<Ref<SceneTreeTimer>>::Element *N = E->next();
@@ -813,13 +837,21 @@ void SceneTree::process_timers(double p_delta, bool p_physics_frame) {
 		timer->set_time_left(time_left);
 
 		if (time_left <= 0) {
-			E->get()->emit_signal(SNAME("timeout"));
+			// The timer leaves the list before its signal is sent. A handler can run the main loop again
+			// (for example by opening a progress dialog), and that loop must not find the timer a second time.
+			expired.push_back(timer);
 			timers.erase(E);
 		}
 		if (E == L) {
 			break; // Break on last, so if new timers were added during list traversal, ignore them.
 		}
 		E = N;
+	}
+
+	// The signals are sent after the traversal: a handler that runs the main loop can remove other
+	// timers from the list, which would leave the traversal above with a dangling element.
+	for (const Ref<SceneTreeTimer> &timer : expired) {
+		timer->emit_signal(SNAME("timeout"));
 	}
 }
 
@@ -855,6 +887,7 @@ void SceneTree::process_tweens(double p_delta, bool p_physics) {
 
 void SceneTree::finalize() {
 	_flush_delete_queue();
+	_process_gradual_free(true);
 
 	_flush_ugc();
 
@@ -1190,6 +1223,81 @@ bool SceneTree::is_suspended() const {
 	return suspended;
 }
 
+// Process lists keep a sorted prefix [0, sorted_count) and an unsorted tail of nodes added since the last sort.
+
+bool SceneTree::_erase_from_process_list(Vector<Node *> &r_nodes, uint32_t &r_sorted_count, Node *p_node) {
+	// Nodes leave in the order they were added (queue) or in reverse (freeing a parent), so searching
+	// from both ends is O(1) there. Searching from the front only made freeing big scenes quadratic.
+	int64_t idx = r_nodes.span().find_from_ends(p_node);
+	if (idx < 0) {
+		return false;
+	}
+	r_nodes.remove_at(idx);
+	if ((uint32_t)idx < r_sorted_count) {
+		r_sorted_count--;
+	}
+	return true;
+}
+
+template <typename Comparator>
+void SceneTree::_sort_process_list(Vector<Node *> &r_nodes, uint32_t &r_sorted_count) {
+	const uint32_t size = r_nodes.size();
+	uint32_t tail = size - r_sorted_count;
+	if (tail == 0) {
+		return;
+	}
+	Node **ptr = r_nodes.ptrw();
+	Comparator cmp;
+
+	// Few nodes were added to a big sorted list (spawners): sort only the new ones and merge them in.
+	// A full sort costs O(n log n) tree-order comparisons every time one node is added.
+	if (r_sorted_count < 64 || tail > r_sorted_count / 8) {
+		r_nodes.sort_custom<Comparator>();
+		r_sorted_count = size;
+		return;
+	}
+
+	SortArray<Node *, Comparator> sorter;
+	sorter.sort(ptr + r_sorted_count, tail);
+
+	// Insertion point of each new node: the first old node that is not before it.
+	LocalVector<uint32_t> positions;
+	positions.resize(tail);
+	uint32_t from = 0;
+	for (uint32_t i = 0; i < tail; i++) {
+		Node *n = ptr[r_sorted_count + i];
+		uint32_t lo = from;
+		uint32_t hi = r_sorted_count;
+		while (lo < hi) {
+			uint32_t mid = lo + (hi - lo) / 2;
+			if (cmp(ptr[mid], n)) {
+				lo = mid + 1;
+			} else {
+				hi = mid;
+			}
+		}
+		positions[i] = lo;
+		from = lo; // New nodes are sorted, so the next one goes at or after this one.
+	}
+
+	LocalVector<Node *> new_nodes;
+	new_nodes.resize(tail);
+	memcpy((void *)new_nodes.ptr(), (void *)(ptr + r_sorted_count), tail * sizeof(Node *));
+
+	// Move the old nodes up from the back and drop the new ones into the gaps.
+	uint32_t old_end = r_sorted_count;
+	for (uint32_t i = tail; i > 0; i--) {
+		uint32_t pos = positions[i - 1];
+		uint32_t count = old_end - pos;
+		if (count > 0) {
+			memmove((void *)(ptr + pos + i), (void *)(ptr + pos), count * sizeof(Node *));
+		}
+		ptr[pos + i - 1] = new_nodes[i - 1];
+		old_end = pos;
+	}
+	r_sorted_count = size;
+}
+
 void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 	// When reading this function, keep in mind that this code must work in a way where
 	// if any node is removed, this needs to continue working.
@@ -1203,12 +1311,12 @@ void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 
 	if (p_physics) {
 		if (p_group->physics_node_order_dirty) {
-			nodes.sort_custom<Node::ComparatorWithPhysicsPriority>();
+			_sort_process_list<Node::ComparatorWithPhysicsPriority>(nodes, p_group->physics_sorted_count);
 			p_group->physics_node_order_dirty = false;
 		}
 	} else {
 		if (p_group->node_order_dirty) {
-			nodes.sort_custom<Node::ComparatorWithPriority>();
+			_sort_process_list<Node::ComparatorWithPriority>(nodes, p_group->sorted_count);
 			p_group->node_order_dirty = false;
 		}
 	}
@@ -1237,6 +1345,23 @@ void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
 			}
 			if (n->is_physics_processing()) {
 				n->notification(Node::NOTIFICATION_PHYSICS_PROCESS);
+			}
+		} else if (StartupTimeline::is_enabled() && Thread::is_main_thread()) {
+			// Same as below, but says which node was slow (`--startup-timeline`).
+			const uint64_t timeline_start = OS::get_singleton()->get_ticks_usec();
+			const String timeline_name = n->get_class();
+			if (n->is_processing_internal()) {
+				n->notification(Node::NOTIFICATION_INTERNAL_PROCESS);
+			}
+			if (n->is_processing()) {
+				n->notification(Node::NOTIFICATION_PROCESS);
+			}
+			const uint64_t duration = OS::get_singleton()->get_ticks_usec() - timeline_start;
+			if (duration >= 1000) {
+				StartupTimeline::add("process." + timeline_name, duration, duration);
+				if (duration >= 20000) {
+					StartupTimeline::span("process " + timeline_name, timeline_start, duration);
+				}
 			}
 		} else {
 			if (n->is_processing_internal()) {
@@ -1418,12 +1543,12 @@ void SceneTree::_remove_node_from_process_group(Node *p_node, Node *p_owner) {
 	ProcessGroup *pg = p_owner ? (ProcessGroup *)p_owner->data.process_group : &default_process_group;
 
 	if (p_node->is_processing() || p_node->is_processing_internal()) {
-		bool found = pg->nodes.erase(p_node);
+		bool found = _erase_from_process_list(pg->nodes, pg->sorted_count, p_node);
 		ERR_FAIL_COND(!found);
 	}
 
 	if (p_node->is_physics_processing() || p_node->is_physics_processing_internal()) {
-		bool found = pg->physics_nodes.erase(p_node);
+		bool found = _erase_from_process_list(pg->physics_nodes, pg->physics_sorted_count, p_node);
 		ERR_FAIL_COND(!found);
 	}
 }
@@ -1660,6 +1785,100 @@ void SceneTree::queue_delete(RequiredParam<Object> p_object) {
 	delete_queue.push_back(object->get_instance_id());
 }
 
+void SceneTree::free_gradually(RequiredParam<Node> p_node, bool p_leave_tree_now) {
+	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "Nodes can only be freed gradually from the main thread.");
+	EXTRACT_PARAM_OR_FAIL(node, p_node);
+	ERR_FAIL_COND_MSG(node == root, "The root node can't be freed gradually.");
+	ERR_FAIL_COND_MSG(gradual_free_queue.find(node->get_instance_id()) != nullptr, "The node is already being freed gradually.");
+
+	// Leaving the tree happens now, exactly as with `queue_free()`, so signals, `_exit_tree()` and
+	// groups behave as usual. Only taking the detached nodes apart is spread over frames.
+	if (p_leave_tree_now || !node->is_inside_tree()) {
+		Node *parent = node->get_parent();
+		if (parent) {
+			parent->remove_child(node);
+		}
+	} else {
+		// Stay in the tree and leave it node by node. Until then the subtree must not react to anything:
+		// no processing or input (this also removes physics bodies from the space, see `Node.process_mode`)
+		// and nothing is drawn.
+		node->set_process_mode(Node::PROCESS_MODE_DISABLED);
+		if (CanvasItem *ci = Object::cast_to<CanvasItem>(node)) {
+			ci->set_visible(false);
+		}
+#ifndef _3D_DISABLED
+		if (Node3D *n3 = Object::cast_to<Node3D>(node)) {
+			n3->set_visible(false);
+		}
+#endif
+	}
+	node->_is_queued_for_deletion = true;
+	gradual_free_queue.push_back(node->get_instance_id());
+}
+
+int SceneTree::get_gradual_free_pending_count() const {
+	return gradual_free_queue.size();
+}
+
+void SceneTree::flush_gradual_free() {
+	_process_gradual_free(true);
+}
+
+void SceneTree::set_gradual_free_budget_ms(double p_ms) {
+	gradual_free_budget_ms = MAX(p_ms, 0.0);
+}
+
+double SceneTree::get_gradual_free_budget_ms() const {
+	return gradual_free_budget_ms;
+}
+
+void SceneTree::_process_gradual_free(bool p_all) {
+	if (gradual_free_queue.is_empty()) {
+		return;
+	}
+	const uint64_t start = OS::get_singleton()->get_ticks_usec();
+	const uint64_t budget_us = (uint64_t)(gradual_free_budget_ms * 1000.0);
+	uint32_t freed = 0;
+
+	while (!gradual_free_queue.is_empty()) {
+		Node *top = ObjectDB::get_instance<Node>(gradual_free_queue.front()->get());
+		if (!top) {
+			// Freed from a script in the meantime.
+			gradual_free_queue.pop_front();
+			gradual_free_cursor = ObjectID();
+			continue;
+		}
+		Node *cur = ObjectDB::get_instance<Node>(gradual_free_cursor);
+		if (!cur) {
+			cur = top;
+		}
+		// Go down to a leaf (last child first, the order in which `free()` removes children).
+		while (cur->get_child_count() > 0) {
+			cur = cur->get_child(cur->get_child_count() - 1);
+		}
+		Node *parent = cur->get_parent();
+		if (cur == top) {
+			gradual_free_queue.pop_front();
+			gradual_free_cursor = ObjectID();
+			memdelete(cur);
+			parent = nullptr;
+		} else {
+			parent->remove_child(cur);
+			gradual_free_cursor = parent->get_instance_id();
+			memdelete(cur);
+		}
+		freed++;
+
+		if (!p_all && (freed & 15) == 0 && OS::get_singleton()->get_ticks_usec() - start >= budget_us) {
+			break;
+		}
+	}
+	if (gradual_free_queue.is_empty()) {
+		gradual_free_cursor = ObjectID();
+		emit_signal(SNAME("gradual_free_finished"));
+	}
+}
+
 int SceneTree::get_node_count() const {
 	return nodes_in_tree_count;
 }
@@ -1688,12 +1907,49 @@ Node *SceneTree::get_current_scene() const {
 	return current_scene;
 }
 
+#ifdef THREADS_ENABLED
+void SceneTree::_trim_thread_func(void *p_self) {
+	SceneTree *tree = static_cast<SceneTree *>(p_self);
+	OS::get_singleton()->trim_memory();
+	tree->trim_thread_done.set();
+}
+#endif
+
+void SceneTree::_trim_memory_in_background() {
+#ifdef THREADS_ENABLED
+	// Giving memory back can take a few milliseconds on a big heap, so it runs on its own thread at low priority.
+	// If the last run is still going (quick successive scene changes), this change does not start another one.
+	if (trim_thread.is_started()) {
+		if (!trim_thread_done.is_set()) {
+			return;
+		}
+		trim_thread.wait_to_finish();
+	}
+	trim_thread_done.clear();
+	Thread::Settings settings;
+	settings.priority = Thread::PRIORITY_LOW;
+	trim_thread.start(_trim_thread_func, this, settings);
+#else
+	OS::get_singleton()->trim_memory();
+#endif
+}
+
 void SceneTree::_flush_scene_change() {
 	if (prev_scene_id.is_valid()) {
 		// Might have already been freed externally.
 		Node *prev_scene = ObjectDB::get_instance<Node>(prev_scene_id);
-		memdelete(prev_scene);
+		if (prev_scene && gradual_scene_free) {
+			// Already out of the tree (see `change_scene_to_node()`); only the taking apart is spread.
+			prev_scene->_is_queued_for_deletion = true;
+			gradual_free_queue.push_back(prev_scene_id);
+		} else {
+			memdelete(prev_scene);
+		}
 		prev_scene_id = ObjectID();
+		if (trim_after_scene_change) {
+			// Godot-Noa: the old scene is gone; give its freed memory back to the system.
+			_trim_memory_in_background();
+		}
 	}
 
 	DEV_ASSERT(pending_new_scene_id.is_valid());
@@ -1718,7 +1974,7 @@ void SceneTree::_flush_scene_change() {
 
 Error SceneTree::change_scene_to_file(const String &p_path) {
 	ERR_FAIL_COND_V_MSG(!Thread::is_main_thread(), ERR_INVALID_PARAMETER, "Changing scene can only be done from the main thread.");
-	Ref<PackedScene> new_scene = ResourceLoader::load(p_path);
+	Ref<PackedScene> new_scene = ResourceLoader::load_scene(p_path); // Godot-Noa: parallel when `application/run/parallel_scene_loading` is on.
 	if (new_scene.is_null()) {
 		return ERR_CANT_OPEN;
 	}
@@ -1951,6 +2207,11 @@ void SceneTree::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_physics_interpolation_enabled"), &SceneTree::is_physics_interpolation_enabled);
 
 	ClassDB::bind_method(D_METHOD("queue_delete", "obj"), &SceneTree::queue_delete);
+	ClassDB::bind_method(D_METHOD("free_gradually", "node", "leave_tree_now"), &SceneTree::free_gradually, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("get_gradual_free_pending_count"), &SceneTree::get_gradual_free_pending_count);
+	ClassDB::bind_method(D_METHOD("flush_gradual_free"), &SceneTree::flush_gradual_free);
+	ClassDB::bind_method(D_METHOD("set_gradual_free_budget_ms", "milliseconds"), &SceneTree::set_gradual_free_budget_ms);
+	ClassDB::bind_method(D_METHOD("get_gradual_free_budget_ms"), &SceneTree::get_gradual_free_budget_ms);
 
 	MethodInfo mi;
 	mi.name = "call_group_flags";
@@ -1998,6 +2259,7 @@ void SceneTree::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "debug_paths_hint"), "set_debug_paths_hint", "is_debugging_paths_hint");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "debug_navigation_hint"), "set_debug_navigation_hint", "is_debugging_navigation_hint");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "paused"), "set_pause", "is_paused");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "gradual_free_budget_ms", PROPERTY_HINT_RANGE, "0.1,50,0.1,or_greater,suffix:ms", PROPERTY_USAGE_NONE), "set_gradual_free_budget_ms", "get_gradual_free_budget_ms");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "edited_scene_root", PROPERTY_HINT_RESOURCE_TYPE, Node::get_class_static(), PROPERTY_USAGE_NONE), "set_edited_scene_root", "get_edited_scene_root");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "current_scene", PROPERTY_HINT_RESOURCE_TYPE, Node::get_class_static(), PROPERTY_USAGE_NONE), "set_current_scene", "get_current_scene");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "root", PROPERTY_HINT_RESOURCE_TYPE, Node::get_class_static(), PROPERTY_USAGE_NONE), "", "get_root");
@@ -2006,6 +2268,7 @@ void SceneTree::_bind_methods() {
 
 	ADD_SIGNAL(MethodInfo("tree_changed"));
 	ADD_SIGNAL(MethodInfo("scene_changed"));
+	ADD_SIGNAL(MethodInfo("gradual_free_finished"));
 	ADD_SIGNAL(MethodInfo("tree_process_mode_changed")); //editor only signal, but due to API hash it can't be removed in run-time
 	ADD_SIGNAL(MethodInfo("node_added", PropertyInfo(Variant::OBJECT, "node", PROPERTY_HINT_RESOURCE_TYPE, Node::get_class_static())));
 	ADD_SIGNAL(MethodInfo("node_removed", PropertyInfo(Variant::OBJECT, "node", PROPERTY_HINT_RESOURCE_TYPE, Node::get_class_static())));
@@ -2078,9 +2341,12 @@ SceneTree::SceneTree() {
 	if (singleton == nullptr) {
 		singleton = this;
 	}
+	gradual_free_budget_ms = GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "godot_noa/memory/gradual_free_budget_ms", PROPERTY_HINT_RANGE, "0.1,50,0.1,or_greater,suffix:ms"), 2.0);
+	gradual_scene_free = GLOBAL_DEF("godot_noa/memory/gradual_free_on_scene_change", false);
 	debug_collisions_color = GLOBAL_DEF("debug/shapes/collision/shape_color", Color(0.0, 0.6, 0.7, 0.42));
 	debug_collision_contact_color = GLOBAL_DEF("debug/shapes/collision/contact_color", Color(1.0, 0.2, 0.1, 0.8));
 	debug_paths_color = GLOBAL_DEF("debug/shapes/paths/geometry_color", Color(0.1, 1.0, 0.7, 0.4));
+	trim_after_scene_change = GLOBAL_DEF("godot_noa/memory/trim_after_scene_change", true);
 	debug_paths_width = GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "debug/shapes/paths/geometry_width", PROPERTY_HINT_RANGE, "0.01,10,0.001,or_greater"), 2.0);
 	collision_debug_contacts = GLOBAL_DEF(PropertyInfo(Variant::INT, "debug/shapes/collision/max_contacts_displayed", PROPERTY_HINT_RANGE, "0,20000,1"), 10000);
 	accessibility_upd_per_sec = GLOBAL_GET(SNAME("accessibility/general/updates_per_second"));
@@ -2259,6 +2525,11 @@ SceneTree::SceneTree() {
 }
 
 SceneTree::~SceneTree() {
+#ifdef THREADS_ENABLED
+	if (trim_thread.is_started()) {
+		trim_thread.wait_to_finish();
+	}
+#endif
 	if (prev_scene_id.is_valid()) {
 		Node *prev_scene = ObjectDB::get_instance<Node>(prev_scene_id);
 		memdelete(prev_scene);

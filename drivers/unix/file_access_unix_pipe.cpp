@@ -35,6 +35,7 @@
 #include "core/string/ustring.h"
 
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -170,11 +171,32 @@ bool FileAccessUnixPipe::store_buffer(const uint8_t *p_src, uint64_t p_length) {
 	ERR_FAIL_COND_V_MSG(fd[1] < 0, false, "Pipe must be opened before use.");
 	ERR_FAIL_COND_V(!p_src && p_length > 0, false);
 
+	// The pipe is not blocking, so a write can take only part of the data when the reader is slower (for example a video
+	// encoder). Write the rest after the reader made room, and give up when it does not read for 30 seconds or is gone.
 	sighandler_t sig_pipe = signal(SIGPIPE, SIG_IGN);
-	ssize_t ret = ::write(fd[1], p_src, p_length);
+	uint64_t written = 0;
+	bool ok = true;
+	while (written < p_length) {
+		ssize_t ret = ::write(fd[1], p_src + written, p_length - written);
+		if (ret > 0) {
+			written += ret;
+		} else if (ret < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+			struct pollfd pfd;
+			pfd.fd = fd[1];
+			pfd.events = POLLOUT;
+			pfd.revents = 0;
+			if (errno != EINTR && ::poll(&pfd, 1, 30000) <= 0) {
+				ok = false;
+				break;
+			}
+		} else {
+			ok = false;
+			break;
+		}
+	}
 	signal(SIGPIPE, sig_pipe);
 
-	if (ret != (ssize_t)p_length) {
+	if (!ok) {
 		last_error = ERR_FILE_CANT_WRITE;
 		return false;
 	} else {

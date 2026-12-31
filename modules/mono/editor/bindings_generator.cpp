@@ -123,7 +123,9 @@ StringBuilder &operator<<(StringBuilder &r_sb, const char *p_cstring) {
 
 // Types that will be ignored by the generator and won't be available in C#.
 // This must be kept in sync with `ignored_types` in csharp_script.cpp
-const Vector<String> ignored_types = {};
+// Mathf is the Unity-style helper class of the unity_api module (all static, GDScript). GodotSharp has its own
+// `Godot.Mathf`, so a generated class of the same name would clash with it.
+const Vector<String> ignored_types = { "Mathf" };
 
 // Special [code] keywords to wrap with <see langword="code"/> instead of <c>code</c>.
 // Don't check against all C# reserved words, as many cases are GDScript-specific.
@@ -3958,6 +3960,24 @@ bool BindingsGenerator::_populate_object_type_interfaces() {
 			iprop.setter = ClassDB::get_property_setter(type_cname, iprop.cname);
 			iprop.getter = ClassDB::get_property_getter(type_cname, iprop.cname);
 
+			// A property registered under a second name that turns into the same C# name (an alias such as `play_times`
+			// and `playTimes` with the same setter and getter) is the same C# property: keep the first one.
+			{
+				const String alias_proxy_name = escape_csharp_keyword(snake_to_pascal_case(iprop.cname));
+				bool is_alias = false;
+				for (const PropertyInterface &existing : itype.properties) {
+					if (existing.proxy_name == alias_proxy_name && existing.cname != iprop.cname && existing.setter == iprop.setter && existing.getter == iprop.getter) {
+						is_alias = true;
+						break;
+					}
+				}
+				if (is_alias) {
+					_log("Property '%s' of '%s' has the same C# name and accessors as an earlier property; it is skipped in C#.\n",
+							String(iprop.cname).utf8().get_data(), itype.name.utf8().get_data());
+					continue;
+				}
+			}
+
 			// If the property is internal hide it; otherwise, hide the getter and setter.
 			if (property.usage & PROPERTY_USAGE_INTERNAL) {
 				iprop.is_hidden = true;
@@ -4204,6 +4224,27 @@ bool BindingsGenerator::_populate_object_type_interfaces() {
 
 			ERR_FAIL_COND_V_MSG(itype.find_property_by_name(imethod.cname), false,
 					"Method name conflicts with property: '" + itype.name + "." + imethod.name + "'.");
+
+			// A method registered under a second name that turns into the same C# name (for example `fade_in` and
+			// the alias `fadeIn`) with an identical signature is the same C# method: keep the first one. Anything
+			// that differs (arguments, return type, static) is a real clash and still stops the generator below.
+			if (!imethod.is_compat) {
+				bool is_alias = false;
+				for (const MethodInterface &existing : itype.methods) {
+					if (existing.proxy_name == imethod.proxy_name && existing.cname != imethod.cname &&
+							existing.is_static == imethod.is_static && existing.is_vararg == imethod.is_vararg &&
+							existing.return_type.cname == imethod.return_type.cname &&
+							_method_has_conflicting_signature(imethod, existing)) {
+						is_alias = true;
+						break;
+					}
+				}
+				if (is_alias) {
+					_log("Method '%s' of '%s' has the same C# name and signature as an earlier method; it is skipped in C#.\n",
+							imethod.name.utf8().get_data(), itype.name.utf8().get_data());
+					continue;
+				}
+			}
 
 			// Compat methods aren't added to the type yet, they need to be checked for conflicts
 			// after all the non-compat methods have been added. The compat methods are added in
@@ -4521,13 +4562,22 @@ bool BindingsGenerator::_arg_default_value_from_variant(const Variant &p_val, Ar
 				r_iarg.default_argument = p_val.operator String();
 			}
 			break;
-		case Variant::FLOAT:
-			r_iarg.default_argument = p_val.operator String();
+		case Variant::FLOAT: {
+			const double value = p_val;
+			const String cs_float = r_iarg.type.cname == name_cache.type_float ? "float" : "double";
+			if (Math::is_inf(value)) {
+				// "inf" is not a C# literal.
+				r_iarg.default_argument = cs_float + (value < 0 ? ".NegativeInfinity" : ".PositiveInfinity");
+			} else if (Math::is_nan(value)) {
+				r_iarg.default_argument = cs_float + ".NaN";
+			} else {
+				r_iarg.default_argument = p_val.operator String();
 
-			if (r_iarg.type.cname == name_cache.type_float) {
-				r_iarg.default_argument += "f";
+				if (r_iarg.type.cname == name_cache.type_float) {
+					r_iarg.default_argument += "f";
+				}
 			}
-			break;
+		} break;
 		case Variant::STRING:
 		case Variant::STRING_NAME:
 		case Variant::NODE_PATH:

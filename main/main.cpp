@@ -46,13 +46,17 @@
 #include "core/io/file_access_zip.h"
 #include "core/io/image.h"
 #include "core/io/image_loader.h"
+#include "core/io/load_order_recorder.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
+#include "core/os/cpu_features.h"
+#include "core/os/crash_report.h"
 #include "core/os/os.h"
 #include "core/os/process_id.h"
+#include "core/os/startup_timeline.h"
 #include "core/os/time.h"
 #include "core/profiling/profiling.h"
 #include "core/register_core_types.h"
@@ -61,6 +65,7 @@
 #include "core/version.h"
 #include "drivers/register_driver_types.h"
 #include "main/app_icon.gen.h"
+#include "main/boot_splash.h"
 #include "main/main_timer_sync.h"
 #include "main/performance.h"
 #include "main/splash.gen.h"
@@ -120,10 +125,12 @@
 #ifdef TOOLS_ENABLED
 #include "editor/debugger/debug_adapter/debug_adapter_server.h"
 #include "editor/debugger/editor_debugger_node.h"
+#include "editor/doc/api_describe.h"
 #include "editor/doc/doc_data_class_path.gen.h"
 #include "editor/doc/doc_tools.h"
 #include "editor/doc/editor_help.h"
 #include "editor/editor_node.h"
+#include "editor/editor_string_names.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/gui/progress_dialog.h"
@@ -154,6 +161,7 @@
 #endif
 
 #ifdef MODULE_GDSCRIPT_ENABLED
+#include "main/check_project_script.h"
 #include "modules/gdscript/gdscript.h"
 #ifdef TOOLS_ENABLED
 #include "modules/gdscript/editor/gdscript_typing_report.h"
@@ -285,8 +293,25 @@ static int max_fps = -1;
 static int frame_delay = 0;
 static int audio_output_latency = 0;
 static bool disable_render_loop = false;
+static bool no_splash_animation = false; // Godot-Noa: --no-splash-animation (editor and project manager).
 static int fixed_fps = -1;
 static MovieWriter *movie_writer = nullptr;
+
+// --still: render a few frames, keep the last one as a single PNG and report errors through the exit code.
+static String still_path;
+static uint64_t still_error_count = 0;
+static uint32_t still_ready_frames = 0; // consecutive frames in which the renderer reported nothing pending
+static uint64_t still_extra_frames = 0; // frames rendered after --quit-after while waiting for shaders
+
+class StillErrorLogger : public Logger {
+public:
+	virtual void logv(const char *p_format, va_list p_list, bool p_err) override {}
+	virtual void log_error(const char *p_function, const char *p_file, int p_line, const char *p_code, const char *p_rationale, bool p_editor_notify = false, ErrorType p_type = ERR_ERROR, const Vector<Ref<ScriptBacktrace>> &p_script_backtraces = {}) override {
+		if (p_type != ERR_WARNING) {
+			still_error_count++;
+		}
+	}
+};
 static bool disable_vsync = false;
 static bool print_fps = false;
 #ifdef TOOLS_ENABLED
@@ -301,6 +326,7 @@ static bool check_project_compat = false;
 static String check_project_compat_path;
 #endif
 bool profile_gpu = false;
+float profile_gpu_spikes = 0.0;
 
 // Constants.
 
@@ -589,6 +615,8 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("", "--fixed-fps is forced when enabled, but it can be used to change movie FPS.\n");
 	print_help_option("", "--disable-vsync can speed up movie writing but makes interaction more difficult.\n");
 	print_help_option("", "--quit-after can be used to specify the number of frames to write.\n");
+	print_help_option("--still <file.png>", "Render a few frames, keep only the last one as <file.png> and exit with a non-zero code if any error was printed.\n");
+	print_help_option("", "Without --quit-after, 4 frames are rendered. Combine with --script, --resolution or a project's main script.\n");
 
 	print_help_title("Display options");
 	print_help_option("-f, --fullscreen", "Request fullscreen mode.\n");
@@ -615,6 +643,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--profiling", "Enable profiling in the script debugger.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
 #endif
 	print_help_option("--gpu-profile", "Show a GPU profile of the tasks that took the most time during frame rendering.\n");
+	print_help_option("--gpu-profile-spikes[=<factor>]", "Print the passes of every frame whose GPU time is <factor> times the running average (default 1.5), with GPU and CPU time per pass.\n");
 	print_help_option("--gpu-validation", "Enable graphics API validation layers for debugging.\n");
 	print_help_option("--raytracing-validation", "Enable NVIDIA ray tracing validation layer (Vulkan only, requires VK_NV_ray_tracing_validation).\n");
 #ifdef DEBUG_ENABLED
@@ -636,10 +665,12 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--debug-canvas-item-redraw", "Display a rectangle each time a canvas item requests a redraw (useful to troubleshoot low processor mode).\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
 	print_help_option("--debug-mute-audio", "Mute all audio output when running the scene.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
 #endif
+	print_help_option("--cpu-level <level>", "Limit the CPU instruction sets used by hand-tuned code paths [\"auto\", \"avx512\", \"avx2\", \"baseline\"]. The default is the best level the CPU supports. Also set by the environment variable GODOT_CPU_LEVEL. The results do not change with the level.\n");
 	print_help_option("--max-fps <fps>", "Set a maximum number of frames per second rendered (can be used to limit power usage). A value of 0 results in unlimited framerate.\n");
 	print_help_option("--frame-delay <ms>", "Simulate high CPU load (delay each frame by <ms> milliseconds). Do not use as a FPS limiter; use --max-fps instead.\n");
 	print_help_option("--time-scale <scale>", "Force time scale (higher values are faster, 1.0 is normal speed).\n");
 	print_help_option("--disable-vsync", "Forces disabling of vertical synchronization, even if enabled in the project settings. Does not override driver-level V-Sync enforcement.\n");
+	print_help_option("--no-splash-animation", "Do not animate the editor's and the project manager's splash screen (it is one still picture then).\n");
 	print_help_option("--disable-render-loop", "Disable render loop so rendering only occurs when called explicitly from script.\n");
 	print_help_option("--disable-crash-handler", "Disable crash handler when supported by the platform code.\n");
 	print_help_option("--fixed-fps <fps>", "Force a fixed number of frames per second. This setting disables real-time synchronization.\n");
@@ -657,6 +688,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("-s, --script <script>", "Run a script.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE);
 	print_help_option("--main-loop <main_loop_name>", "Run a MainLoop specified by its global class name.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE);
 	print_help_option("--check-only", "Only parse for errors and quit (use with --script).\n", CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE);
+	print_help_option("--check-project", "Check the whole project (all scripts, shaders, scenes, resources, project settings and the C# build) and print every error with file and line. Add --check-json for one JSON line, --check-no-shaders, --check-no-csharp. Exit code 1 if there is an error. Shaders need a renderer: not with --headless.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_UNSAFE);
 #endif // defined(OVERRIDE_PATH_ENABLED)
 #ifdef TOOLS_ENABLED
 	print_help_option("--import", "Starts the editor, waits for any resources to be imported, and then quits.\n", CLI_OPTION_AVAILABILITY_EDITOR);
@@ -668,6 +700,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--export-patch <preset> <path>", "Export pack with changed files only. See --export-pack description for other considerations.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--patches <paths>", "List of patches to use with --export-patch. The list is comma-separated.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--test-templates <id|all> <path>", "Download the project template <id> (or all templates) from the template source, check the checksums, install it into <path> and exit. Prints one TEMPLATE-TEST line per step and exits with code 1 on failure. Needs no window.\n", CLI_OPTION_AVAILABILITY_EDITOR);
+	print_help_option("--inspect-build=<file>", "List the biggest files of an exported build (.pck, .zip, .apk or an executable with an embedded pack) with hints on what could make it smaller. Needs a project (--path). Use --inspect-build-report=<json> to write the data as JSON, --inspect-build-top=<n> for the number of biggest files, --inspect-build-window=<file> to open the Build Size Inspector window.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--detect-build-profile <path>", "Scan the project for used engine classes and features, write the result as an engine build profile to <path> and exit. Use the profile with the `build_profile` SCons option to compile slim export templates (see tools/godot-noa/build_slim_template.py).\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--install-android-build-template", "Install the Android build template. Used in conjunction with --export-release or --export-debug.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #ifndef DISABLE_DEPRECATED
@@ -678,6 +711,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("  [max_file_kb] [max_line_size]", "Shows what elements will be renamed when converting project from Godot 3.x to Godot 4.x.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #endif // DISABLE_DEPRECATED
 	print_help_option("--doctool [path]", "Dump the engine API reference to the given <path> (defaults to current directory) in XML format, merging if existing files are found.\n", CLI_OPTION_AVAILABILITY_EDITOR);
+	print_help_option("--describe <name>", "Print the API reference of a class (Node3D), a member (Node3D.look_at, Node.ProcessMode) or any member name (look_at, lerp) and quit. Add --describe-json for one JSON line. Exit code 1 if the name does not exist (similar names are printed). Needs no project.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--no-docbase", "Disallow dumping the base types (used with --doctool).\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--gdextension-docs", "Rather than dumping the engine API, generate API reference from all the GDExtensions loaded in the current project (used with --doctool).\n", CLI_OPTION_AVAILABILITY_EDITOR);
 #ifdef MODULE_GDSCRIPT_ENABLED
@@ -694,6 +728,9 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--check-project-compat <path>", "Check an existing project folder for problems when opening it with this version (GDExtensions, missing classes, version). Does not modify the project. If errors are found, the exit code will be non-zero.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--benchmark", "Benchmark the run time and print it to console.\n", CLI_OPTION_AVAILABILITY_EDITOR);
 	print_help_option("--benchmark-file <path>", "Benchmark the run time and save it to a given file in JSON format. The path should be absolute.\n", CLI_OPTION_AVAILABILITY_EDITOR);
+	print_help_option("--startup-timeline <path>", "Record when the start-up steps happen and where the time goes, and save it as JSON when the program is idle. Also set by the GODOT_NOA_STARTUP_TIMELINE environment variable.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_RELEASE);
+	print_help_option("--record-load-order <path>", "Record the order in which the game asks for files and save it as a text file (one res:// path per line) when the program quits. An export preset can use the file to put the files in that order into the pack (Godot Noa > Load Order File).\n", CLI_OPTION_AVAILABILITY_TEMPLATE_RELEASE);
+	print_help_option("--startup-timeline-quit", "Quit once the start-up timeline has reported idle.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_RELEASE);
 #endif // TOOLS_ENABLED
 #ifdef TESTS_ENABLED
 	print_help_option("--test [--help]", "Run unit tests. Use --test --help for more information.\n");
@@ -871,6 +908,9 @@ void Main::test_cleanup() {
 		TextServerManager::get_singleton()->get_interface(i)->cleanup();
 	}
 
+	// Like `Main::cleanup()`: release scripts that tests loaded through the script cache, before the languages are freed.
+	ScriptServer::finish_languages();
+
 	ResourceLoader::remove_custom_loaders();
 	ResourceSaver::remove_custom_savers();
 	PropertyListHelper::clear_base_helpers();
@@ -1008,6 +1048,16 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	set_current_thread_safe_for_nodes(true);
 
 	OS::get_singleton()->initialize();
+
+	const uint64_t setup_begin_usec = OS::get_singleton()->get_ticks_usec();
+	{
+		const String timeline_env = OS::get_singleton()->get_environment("GODOT_NOA_STARTUP_TIMELINE");
+		if (!timeline_env.is_empty()) {
+			StartupTimeline::enable(timeline_env);
+			StartupTimeline::mark_at("process_main_begin", setup_begin_usec);
+			StartupTimeline::set_quit_when_idle(!OS::get_singleton()->get_environment("GODOT_NOA_STARTUP_TIMELINE_QUIT").is_empty());
+		}
+	}
 
 	CoreGlobals::print_ready = true;
 
@@ -1705,6 +1755,15 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				OS::get_singleton()->print("Missing project path after --check-project-compat, aborting.");
 				goto error;
 			}
+		} else if (arg == "--inspect-build" || arg.begins_with("--inspect-build=") || arg.begins_with("--inspect-build-")) {
+			// Godot-Noa: the Build Size Inspector runs in the editor. The plugin reads the option itself.
+			editor = true;
+			main_args.push_back(arg);
+			if (!arg.contains_char('=') && N && !N->get().begins_with("-")) {
+				// The space form: --inspect-build <file>.
+				main_args.push_back(N->get());
+				N = N->next();
+			}
 		} else if (arg == "--import") {
 			editor = true;
 			cmdline_tool = true;
@@ -1764,6 +1823,20 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				}
 			}
 #endif // DISABLE_DEPRECATED
+		} else if (arg == "--describe") {
+			// Handled in start(): a command line tool without window or sound, no project needed, and no banner in the
+			// output (a script reads it).
+			cmdline_tool = true;
+			Engine::get_singleton()->_print_header = false;
+			audio_driver = NULL_AUDIO_DRIVER;
+			display_driver = NULL_DISPLAY_DRIVER;
+			main_args.push_back(arg);
+			if (N) {
+				main_args.push_back(N->get());
+				N = N->next();
+			}
+		} else if (arg == "--describe-json") {
+			main_args.push_back(arg);
 		} else if (arg == "--doctool") {
 			// Actually handling is done in start().
 			cmdline_tool = true;
@@ -1876,6 +1949,21 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				goto error;
 			}
 #endif // DEBUG_ENABLED
+		} else if (arg == "--cpu-level") { // limit the CPU instruction sets of hand-tuned code paths
+
+			if (N) {
+				CPUFeatures::Level cpu_level;
+				if (!CPUFeatures::parse_level(N->get(), cpu_level)) {
+					OS::get_singleton()->print("Invalid CPU level argument, must be \"auto\", \"avx512\", \"avx2\" or \"baseline\", aborting.\n");
+					goto error;
+				}
+				CPUFeatures::set_max_level(cpu_level);
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Missing CPU level argument, aborting.\n");
+				goto error;
+			}
+
 		} else if (arg == "--max-fps") { // set maximum rendered FPS
 
 			if (N) {
@@ -2001,6 +2089,8 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				goto error;
 			}
 #endif // TOOLS_ENABLED
+		} else if (arg == "--no-splash-animation") {
+			no_splash_animation = true;
 		} else if (arg == "--disable-render-loop") {
 			disable_render_loop = true;
 		} else if (arg == "--fixed-fps") {
@@ -2009,6 +2099,24 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				N = N->next();
 			} else {
 				OS::get_singleton()->print("Missing fixed-fps argument, aborting.\n");
+				goto error;
+			}
+		} else if (arg == "--still") {
+			if (N) {
+				still_path = N->get();
+				N = N->next();
+				// The Movie Maker writes <base>00000000.png, ...; the last frame is renamed to the requested path on exit.
+				Engine::get_singleton()->set_write_movie_path(still_path.get_basename() + "_still_frame.png");
+				if (fixed_fps == -1) {
+					fixed_fps = 30;
+				}
+				if (quit_after == 0) {
+					quit_after = 4;
+				}
+				OS::get_singleton()->_writing_movie = true;
+				OS::get_singleton()->add_logger(memnew(StillErrorLogger));
+			} else {
+				OS::get_singleton()->print("Missing still argument, aborting.\n");
 				goto error;
 			}
 		} else if (arg == "--write-movie") {
@@ -2034,6 +2142,11 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 #endif // TOOLS_ENABLED
 		} else if (arg == "--gpu-profile") {
 			profile_gpu = true;
+		} else if (arg == "--gpu-profile-spikes" || arg.begins_with("--gpu-profile-spikes=")) {
+			profile_gpu_spikes = arg.contains_char('=') ? arg.get_slicec('=', 1).to_float() : 1.5f;
+			if (profile_gpu_spikes <= 1.0f) {
+				profile_gpu_spikes = 1.5f;
+			}
 		} else if (arg == "--disable-crash-handler") {
 			OS::get_singleton()->disable_crash_handler();
 #ifdef DEBUG_ENABLED
@@ -2062,6 +2175,25 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				goto error;
 			}
 #endif // XR_DISABLED
+		} else if (arg == "--startup-timeline") {
+			if (N) {
+				StartupTimeline::enable(N->get());
+				StartupTimeline::mark_at("process_main_begin", setup_begin_usec);
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Missing <path> argument for --startup-timeline <path>.\n");
+				goto error;
+			}
+		} else if (arg == "--record-load-order") {
+			if (N) {
+				LoadOrderRecorder::enable(N->get());
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Missing <path> argument for --record-load-order <path>.\n");
+				goto error;
+			}
+		} else if (arg == "--startup-timeline-quit") {
+			StartupTimeline::set_quit_when_idle(true);
 		} else if (arg == "--benchmark") {
 			OS::get_singleton()->set_use_benchmark(true);
 		} else if (arg == "--benchmark-file") {
@@ -2212,7 +2344,9 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		} else {
 			int worker_threads = GLOBAL_GET("threading/worker_pool/max_threads");
 			float low_priority_ratio = GLOBAL_GET("threading/worker_pool/low_priority_thread_ratio");
-			WorkerThreadPool::get_singleton()->init(worker_threads, low_priority_ratio);
+			const int group_width = GLOBAL_GET("threading/worker_pool/max_group_tasks");
+			const int group_ramp_min_us = GLOBAL_GET("threading/worker_pool/group_wake_min_work_us");
+			WorkerThreadPool::get_singleton()->init(worker_threads, low_priority_ratio, group_width, group_ramp_min_us);
 		}
 #else
 		WorkerThreadPool::get_singleton()->init(0, 0);
@@ -2317,17 +2451,28 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 #endif
 
 	OS::get_singleton()->set_cmdline(execpath, main_args, user_args);
+	CrashReport::update_system_info();
 
 	Engine::get_singleton()->set_physics_ticks_per_second(GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "physics/common/physics_ticks_per_second", PROPERTY_HINT_RANGE, "1,1000,1"), 60));
 	Engine::get_singleton()->set_max_physics_steps_per_frame(GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "physics/common/max_physics_steps_per_frame", PROPERTY_HINT_RANGE, "1,100,1"), 8));
 	Engine::get_singleton()->set_physics_jitter_fix(GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "physics/common/physics_jitter_fix", PROPERTY_HINT_RANGE, "0,2,0.001,or_greater"), 0.5));
 	Engine::get_singleton()->set_max_fps(GLOBAL_DEF(PropertyInfo(Variant::INT, "application/run/max_fps", PROPERTY_HINT_RANGE, "0,1000,1"), 0));
+	GLOBAL_DEF("application/run/parallel_scene_loading", false);
+	Engine::get_singleton()->set_max_fps_unfocused(GLOBAL_DEF(PropertyInfo(Variant::INT, "application/run/max_fps_unfocused", PROPERTY_HINT_RANGE, "0,1000,1"), 0));
 	if (max_fps >= 0) {
 		Engine::get_singleton()->set_max_fps(max_fps);
 	}
 
 	// Initialize user data dir.
 	OS::get_singleton()->ensure_user_data_dir();
+
+	// Crash reports: a game keeps them in its user data folder. The editor uses its own data folder (see EditorPaths).
+	CrashReport::set_enabled(GLOBAL_GET("debug/settings/crash_handler/write_report"));
+	CrashReport::set_max_reports(GLOBAL_GET("debug/settings/crash_handler/max_reports"));
+	CrashReport::set_user_message(GLOBAL_GET("debug/settings/crash_handler/message"));
+	if (!Engine::get_singleton()->is_editor_hint() && !Engine::get_singleton()->is_project_manager_hint()) {
+		CrashReport::set_report_directory(OS::get_singleton()->get_user_data_dir().path_join("crash_reports"));
+	}
 
 	OS::get_singleton()->set_low_processor_usage_mode(GLOBAL_DEF("application/run/low_processor_mode", false));
 	OS::get_singleton()->set_low_processor_usage_mode_sleep_usec(
@@ -2421,7 +2566,15 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		OS::get_singleton()->add_logger(memnew(RotatedFileLogger(base_path, max_files)));
 	}
 
-	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "") {
+	// Write files through a temporary file that replaces the target when closed, so that a crash or power loss
+	// while saving cannot leave a half-written save game. The log file above is opened before this on purpose,
+	// so it keeps being written in place and survives a crash. The editor has its own setting for this.
+	GLOBAL_DEF("application/config/safe_file_writes", false);
+	if (!editor && !project_manager && GLOBAL_GET("application/config/safe_file_writes")) {
+		FileAccess::set_backup_save(true);
+	}
+
+	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "" && String(GLOBAL_GET("application/run/main_script")) == "") {
 #ifdef TOOLS_ENABLED
 		if (!editor && !project_manager) {
 #endif
@@ -2474,10 +2627,14 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/rendering_device/driver.ios", PROPERTY_HINT_ENUM, "metal,vulkan"), "metal");
 		GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/rendering_device/driver.visionos", PROPERTY_HINT_ENUM, "metal"), "metal");
 		GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/rendering_device/driver.macos", PROPERTY_HINT_ENUM, "metal,vulkan"), "metal");
+		GLOBAL_DEF_RST(PropertyInfo(Variant::STRING, "rendering/rendering_device/driver.web", PROPERTY_HINT_ENUM, "webgpu"), "webgpu");
 
 		GLOBAL_DEF_RST("rendering/rendering_device/fallback_to_vulkan", true);
 		GLOBAL_DEF_RST("rendering/rendering_device/fallback_to_d3d12", true);
 		GLOBAL_DEF_RST("rendering/rendering_device/fallback_to_opengl3", true);
+#ifndef RAYTRACING_DISABLED
+		GLOBAL_DEF_RST("rendering/raytracing/use_vulkan_when_enabled", true);
+#endif
 	}
 
 	{
@@ -2699,6 +2856,9 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 #ifdef METAL_ENABLED
 			available_drivers.push_back("metal");
 #endif
+#ifdef WEBGPU_ENABLED
+			available_drivers.push_back("webgpu");
+#endif
 		}
 #endif // RD_ENABLED
 
@@ -2740,7 +2900,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	default_renderer = renderer_hints.get_slicec(',', 0);
 	GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::STRING, "rendering/renderer/rendering_method", PROPERTY_HINT_ENUM, renderer_hints), default_renderer);
 	GLOBAL_DEF_RST_BASIC("rendering/renderer/rendering_method.mobile", default_renderer_mobile);
-	GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::STRING, "rendering/renderer/rendering_method.web", PROPERTY_HINT_ENUM, "gl_compatibility"), "gl_compatibility"); // This is a bit of a hack until we have WebGPU support.
+	GLOBAL_DEF_RST_BASIC(PropertyInfo(Variant::STRING, "rendering/renderer/rendering_method.web", PROPERTY_HINT_ENUM, "forward_plus,mobile,gl_compatibility"), "gl_compatibility");
 
 	// Default to ProjectSettings default if nothing set on the command line.
 	if (rendering_method.is_empty()) {
@@ -2757,6 +2917,26 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		} else {
 			rendering_driver = GLOBAL_GET("rendering/rendering_device/driver");
 			rendering_driver_source = OS::RenderingSource::RENDERING_SOURCE_PROJECT_SETTING;
+
+#ifndef RAYTRACING_DISABLED
+			// Ray tracing and path tracing only exist in the Vulkan driver. New projects on Windows start with
+			// Direct3D 12, which would silently turn ray tracing off, so use Vulkan when the project asks for it.
+			// A driver given on the command line is never changed. If Vulkan can't start, the usual fallback
+			// to Direct3D 12 still applies (ray tracing is then off). A developer who wants to keep Direct3D 12
+			// turns off "rendering/raytracing/use_vulkan_when_enabled".
+			if (rendering_driver.to_lower() == "d3d12" && globals->has_setting("rendering/raytracing/enabled") && bool(globals->get_setting("rendering/raytracing/enabled"))) {
+#ifdef VULKAN_ENABLED
+				if (GLOBAL_GET("rendering/raytracing/use_vulkan_when_enabled")) {
+					print_line("Ray tracing is enabled in the project settings, but only the Vulkan driver supports it. Using Vulkan instead of Direct3D 12. To keep Direct3D 12 (ray tracing will be off), turn off Rendering > Raytracing > Use Vulkan When Enabled.");
+					rendering_driver = "vulkan";
+				} else {
+					WARN_PRINT("Ray tracing is enabled in the project settings, but the project uses Direct3D 12, which does not support it. Ray tracing will be off.");
+				}
+#else
+				WARN_PRINT("Ray tracing is enabled in the project settings, but only the Vulkan driver supports it, and this build has no Vulkan driver. Ray tracing will be off.");
+#endif
+			}
+#endif // RAYTRACING_DISABLED
 		}
 	}
 
@@ -3229,6 +3409,8 @@ Error Main::setup2(bool p_show_boot_logo) {
 
 	// Don't use rich formatting to prevent ANSI escape codes from being written to log files.
 	print_header(false);
+
+	print_verbose(vformat("CPU features: %s. Hand-tuned code paths run at level \"%s\".", CPUFeatures::get_description(), CPUFeatures::get_level_name(CPUFeatures::get_level())));
 
 #ifdef TOOLS_ENABLED
 	int accessibility_mode_editor = 0;
@@ -3723,6 +3905,9 @@ Error Main::setup2(bool p_show_boot_logo) {
 		if (profile_gpu || (!editor && bool(GLOBAL_GET("debug/settings/stdout/print_gpu_profile")))) {
 			rendering_server->set_print_gpu_profile(true);
 		}
+		if (profile_gpu_spikes > 0.0f) {
+			rendering_server->set_print_gpu_profile_spikes(profile_gpu_spikes);
+		}
 
 		OS::get_singleton()->benchmark_end_measure("Servers", "Rendering");
 	}
@@ -3793,7 +3978,10 @@ Error Main::setup2(bool p_show_boot_logo) {
 		RenderingServer::get_singleton()->set_default_clear_color(clear);
 
 		if (p_show_boot_logo) {
+			StartupTimeline::mark("boot_splash_begin");
 			setup_boot_logo();
+			// The boot image is drawn and presented inside the call above: this is the first picture the player sees.
+			StartupTimeline::mark("boot_splash_shown");
 		}
 
 		MAIN_PRINT("Main: Clear Color");
@@ -3827,6 +4015,17 @@ Error Main::setup2(bool p_show_boot_logo) {
 		}
 
 		OS::get_singleton()->benchmark_end_measure("Startup", "Setup Window and Boot");
+	}
+
+	{
+		// What the crash report should say about the graphics side.
+		String mode = Engine::get_singleton()->is_project_manager_hint() ? "project manager" : (Engine::get_singleton()->is_editor_hint() ? "editor" : "game");
+		if (DisplayServer::get_singleton()->get_name() == "headless") {
+			mode += ", headless";
+		}
+		CrashReport::set_project_info(GLOBAL_GET("application/config/name"), mode, DisplayServer::get_singleton()->get_name());
+		RenderingServer *rs = RenderingServer::get_singleton();
+		CrashReport::set_gpu_info(rs->get_video_adapter_name(), rs->get_video_adapter_vendor(), rs->get_current_rendering_driver_name(), rs->get_video_adapter_api_version(), rs->get_current_rendering_method());
 	}
 
 	MAIN_PRINT("Main: Load Translations and Remaps");
@@ -4083,7 +4282,35 @@ void Main::setup_boot_logo() {
 
 		const RSE::SplashStretchMode boot_stretch_mode = GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "application/boot_splash/stretch_mode", PROPERTY_HINT_ENUM, "Disabled,Keep,Keep Width,Keep Height,Cover,Ignore"), 1);
 		const bool boot_logo_filter = GLOBAL_DEF_BASIC("application/boot_splash/use_filter", true);
-		String boot_logo_path = GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "application/boot_splash/image", PROPERTY_HINT_FILE, "*.png"), String());
+		String boot_logo_path = GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "application/boot_splash/image", PROPERTY_HINT_FILE, "*.png,*.svg"), String());
+
+		// Godot-Noa: animated splash that stays up while the game loads. All off by default, so existing projects look exactly as before.
+		BootSplash::Settings splash_settings;
+		splash_settings.animation = (BootSplash::Animation)(int)GLOBAL_DEF_BASIC(PropertyInfo(Variant::INT, "application/boot_splash/animation", PROPERTY_HINT_ENUM, "None,Fade In,Pulse,Reveal,Shimmer"), 0);
+		splash_settings.progress_bar = GLOBAL_DEF_BASIC("application/boot_splash/progress_bar", false);
+		splash_settings.progress_bar_color = GLOBAL_DEF_BASIC("application/boot_splash/progress_bar_color", Color(1, 1, 1, 0.9));
+		splash_settings.fade_out_msec = GLOBAL_DEF(PropertyInfo(Variant::INT, "application/boot_splash/fade_out_time", PROPERTY_HINT_RANGE, "0,2000,10,or_greater,suffix:ms"), 0);
+		splash_settings.custom_script = GLOBAL_DEF(PropertyInfo(Variant::STRING, "application/boot_splash/custom_animation_script", PROPERTY_HINT_FILE, "*.gd,*.cs"), String());
+#ifdef TOOLS_ENABLED
+		if ((editor || project_manager) && !no_splash_animation) {
+			// The editor and the project manager show their splash with a light shimmer (the project's own
+			// animation settings are for the game). No progress bar, no fade-out: nothing delays the start.
+			splash_settings.animation = BootSplash::ANIMATION_SHIMMER;
+			splash_settings.progress_bar = false;
+			splash_settings.fade_out_msec = 0;
+			splash_settings.custom_script = String();
+		} else if (editor || project_manager) {
+			splash_settings.animation = BootSplash::ANIMATION_NONE;
+			splash_settings.progress_bar = false;
+			splash_settings.fade_out_msec = 0;
+			splash_settings.custom_script = String();
+		}
+#endif
+		splash_settings.use_filter = boot_logo_filter;
+		splash_settings.stretch_mode = boot_stretch_mode;
+		String boot_logo_svg_path;
+		bool boot_logo_is_final = false;
+		RSE::SplashStretchMode boot_stretch_override = boot_stretch_mode;
 
 		// If the UID cache is missing or invalid, it could be 'normal' for the UID to not exist in memory.
 		// It's too soon to scan the project files since the ResourceFormatImporter is not loaded yet,
@@ -4101,11 +4328,24 @@ void Main::setup_boot_logo() {
 
 		if (boot_logo_image) {
 			if (!boot_logo_path.is_empty()) {
-				boot_logo.instantiate();
-				Error load_err = ImageLoader::load_image(boot_logo_path, boot_logo);
-				if (load_err) {
-					String msg = (boot_logo_path.ends_with(".png") ? "" : "The only supported format is PNG.");
-					ERR_PRINT("Non-existing or invalid boot splash at '" + boot_logo_path + +"'. " + msg + " Loading default splash.");
+				if (boot_logo_path.get_extension().to_lower() == "svg") {
+					// Godot-Noa: an SVG is rasterized for the real window size, so it is sharp on every display.
+					boot_logo_svg_path = boot_logo_path;
+					RSE::SplashStretchMode svg_mode = boot_stretch_mode;
+					boot_logo = BootSplash::load_image(boot_logo_path, DisplayServer::get_singleton()->window_get_size(), svg_mode, boot_logo_filter);
+					boot_logo_is_final = svg_mode == RSE::SPLASH_STRETCH_MODE_DISABLED && boot_stretch_mode != RSE::SPLASH_STRETCH_MODE_DISABLED;
+					if (boot_logo.is_valid()) {
+						boot_stretch_override = svg_mode;
+					} else {
+						ERR_PRINT("Non-existing or invalid boot splash at '" + boot_logo_path + "'. Loading default splash.");
+					}
+				} else {
+					boot_logo.instantiate();
+					Error load_err = ImageLoader::load_image(boot_logo_path, boot_logo);
+					if (load_err) {
+						String msg = (boot_logo_path.ends_with(".png") ? "" : "The supported formats are PNG and SVG.");
+						ERR_PRINT("Non-existing or invalid boot splash at '" + boot_logo_path + +"'. " + msg + " Loading default splash.");
+					}
 				}
 			}
 		} else {
@@ -4120,8 +4360,16 @@ void Main::setup_boot_logo() {
 #if defined(TOOLS_ENABLED) && !defined(NO_EDITOR_SPLASH)
 		boot_bg_color = GLOBAL_DEF_BASIC("application/boot_splash/bg_color", (editor || project_manager) ? boot_splash_editor_bg_color : boot_splash_bg_color);
 #endif
+		splash_settings.bg_color = boot_bg_color;
+		splash_settings.window_is_opaque = boot_bg_color.a >= 1.0 || !OS::get_singleton()->is_layered_allowed();
+		bool boot_splash_live = false;
 		if (boot_logo.is_valid()) {
-			RenderingServer::get_singleton()->set_boot_image_with_stretch(boot_logo, boot_bg_color, boot_stretch_mode, boot_logo_filter);
+			// Godot-Noa: with an animation, progress bar or fade-out set, BootSplash draws the first picture itself
+			// (the animation's first state) and keeps the splash alive while the game loads.
+			boot_splash_live = boot_logo_image && BootSplash::begin(splash_settings, boot_logo, boot_logo_svg_path, boot_logo_is_final);
+			if (!boot_splash_live) {
+				RenderingServer::get_singleton()->set_boot_image_with_stretch(boot_logo, boot_bg_color, boot_stretch_override, boot_logo_filter);
+			}
 
 		} else {
 #ifndef NO_DEFAULT_BOOT_LOGO
@@ -4135,7 +4383,10 @@ void Main::setup_boot_logo() {
 			MAIN_PRINT("Main: ClearColor");
 			RenderingServer::get_singleton()->set_default_clear_color(boot_bg_color);
 			MAIN_PRINT("Main: Image");
-			RenderingServer::get_singleton()->set_boot_image_with_stretch(splash, boot_bg_color, RSE::SPLASH_STRETCH_MODE_DISABLED);
+			splash_settings.stretch_mode = RSE::SPLASH_STRETCH_MODE_DISABLED;
+			if (!BootSplash::begin(splash_settings, splash, String(), false)) {
+				RenderingServer::get_singleton()->set_boot_image_with_stretch(splash, boot_bg_color, RSE::SPLASH_STRETCH_MODE_DISABLED);
+			}
 #endif
 		}
 
@@ -4172,9 +4423,13 @@ int Main::start() {
 	String script;
 	String main_loop_type;
 	bool check_only = false;
+	bool check_project = false; // --check-project: check every script, shader, scene and the C# build of the project
 
 #ifdef TOOLS_ENABLED
 	String doc_tool_path;
+	String describe_query;
+	bool describe_json = false;
+	bool describe_requested = false;
 	bool doc_tool_implicit_cwd = false;
 	BitField<DocTools::GenerateFlags> gen_flags = {};
 	String _export_preset;
@@ -4204,7 +4459,16 @@ int Main::start() {
 		// Designed to override and pass arguments to the unit test handler.
 		if (E->get() == "--check-only") {
 			check_only = true;
+		} else if (E->get() == "--check-project") {
+			check_project = true;
 #ifdef TOOLS_ENABLED
+		} else if (E->get() == "--describe-json") {
+			describe_json = true;
+		} else if (E->get() == "--describe") {
+			describe_requested = true;
+			if (E->next()) {
+				describe_query = E->next()->get();
+			}
 		} else if (E->get() == "--no-docbase") {
 			gen_flags.set_flag(DocTools::GENERATE_FLAG_SKIP_BASIC_TYPES);
 		} else if (E->get() == "--gdextension-docs") {
@@ -4220,6 +4484,12 @@ int Main::start() {
 			editor = true;
 		} else if (E->get() == "-p" || E->get() == "--project-manager") {
 			project_manager = true;
+		} else if (E->get() == "--inspect-build" || E->get().begins_with("--inspect-build=") || E->get().begins_with("--inspect-build-")) {
+			// Godot-Noa: the Build Size Inspector runs in the editor and uses the project to find source files and users.
+			if (!found_project) {
+				ERR_FAIL_V_MSG(EXIT_FAILURE, "--inspect-build needs a project to find the source files of the files in the build. Please provide a valid project path with --path <project>, aborting.");
+			}
+			editor = true;
 		} else if (E->get() == "--recovery-mode") {
 			recovery_mode = true;
 		} else if (E->get() == "--install-android-build-template") {
@@ -4341,6 +4611,12 @@ int Main::start() {
 	if (Engine::get_singleton()->is_editor_hint()) {
 		minimum_time_msec = 0;
 	}
+
+#ifdef TOOLS_ENABLED
+	if (describe_requested) {
+		return ApiDescribe::run(describe_query, describe_json);
+	}
+#endif
 
 #ifdef TOOLS_ENABLED
 #ifdef MODULE_GDSCRIPT_ENABLED
@@ -4509,6 +4785,23 @@ int Main::start() {
 	main_loop_type = String();
 #endif // defined(OVERRIDE_PATH_ENABLED)
 
+#ifdef MODULE_GDSCRIPT_ENABLED
+	if (check_project && script.is_empty() && !editor) {
+		// The check is a GDScript (tools/godot-noa/check_project.gd) compiled into the binary. It is written to the cache
+		// folder and run like --script, so it behaves exactly like a script file (a script without a file does not get
+		// the engine's log callbacks).
+		String cache_dir = OS::get_singleton()->get_cache_path().path_join("godotn");
+		Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+		da->make_dir_recursive(cache_dir);
+		String check_path = cache_dir.path_join("check_project.gd");
+		{
+			Ref<FileAccess> f = FileAccess::open(check_path, FileAccess::WRITE);
+			ERR_FAIL_COND_V_MSG(f.is_null(), EXIT_FAILURE, "--check-project: could not write the check script to " + check_path);
+			f->store_string(String::utf8(CHECK_PROJECT_SCRIPT));
+		}
+		script = check_path;
+	}
+#endif
 	if (script.is_empty() && game_path.is_empty()) {
 		const String main_scene = GLOBAL_GET("application/run/main_scene");
 		if (main_scene.begins_with("uid://")) {
@@ -4520,6 +4813,10 @@ int Main::start() {
 			game_path = ResourceUID::get_singleton()->get_id_path(id);
 		} else {
 			game_path = main_scene;
+		}
+		if (game_path.is_empty() && !editor && !project_manager) {
+			// No main scene: run the main script as the main loop, like --script does.
+			script = GLOBAL_GET("application/run/main_script");
 		}
 	}
 
@@ -4678,6 +4975,19 @@ int Main::start() {
 				OS::get_singleton()->benchmark_begin_measure("Startup", "Load Autoloads");
 				HashMap<StringName, ProjectSettings::AutoloadInfo> autoloads(ProjectSettings::get_singleton()->get_autoload_list());
 
+				// Godot-Noa: with a live boot splash, load the autoloads and the main scene (and everything they
+				// reference) on worker threads while the splash keeps moving. The code below then finds them in the cache.
+				if (BootSplash::is_live()) {
+					Vector<String> preload_paths;
+					for (const KeyValue<StringName, ProjectSettings::AutoloadInfo> &E : autoloads) {
+						preload_paths.push_back(E.value.path);
+					}
+					if (script.is_empty() && game_path.begins_with("res://")) {
+						preload_paths.push_back(game_path);
+					}
+					BootSplash::load_in_background(preload_paths);
+				}
+
 				//first pass, add the constants so they exist before any script is loaded
 				for (const KeyValue<StringName, ProjectSettings::AutoloadInfo> &E : autoloads) {
 					const ProjectSettings::AutoloadInfo &info = E.value;
@@ -4741,6 +5051,14 @@ int Main::start() {
 					sml->get_root()->add_child(E);
 				}
 				OS::get_singleton()->benchmark_end_measure("Startup", "Load Autoloads");
+
+				// Godot-Noa: a dedicated server export starts its runtime (stop signals, console commands). Modules that are left out do nothing here.
+				// The check comes first: get_singleton_object() prints an error when the module is not in the build.
+				if (Engine::get_singleton()->has_singleton("ServerRuntime")) {
+					if (Object *server_runtime = Engine::get_singleton()->get_singleton_object("ServerRuntime")) {
+						server_runtime->call(SNAME("_on_main_started"));
+					}
+				}
 			}
 		}
 
@@ -4801,7 +5119,7 @@ int Main::start() {
 		if (editor) {
 			OS::get_singleton()->benchmark_begin_measure("Startup", "Editor");
 
-			sml->get_root()->set_translation_domain("godot.editor");
+			sml->get_root()->set_translation_domain(EditorStringName(godot_editor));
 			if (editor_pseudolocalization) {
 				translation_server->get_editor_domain()->set_pseudolocalization_enabled(true);
 			}
@@ -4962,7 +5280,7 @@ int Main::start() {
 
 			if (!game_path.is_empty()) {
 				Node *scene = nullptr;
-				Ref<PackedScene> scenedata = ResourceLoader::load(local_game_path);
+				Ref<PackedScene> scenedata = ResourceLoader::load_scene(local_game_path); // Godot-Noa: parallel when `application/run/parallel_scene_loading` is on.
 				if (scenedata.is_valid()) {
 					scene = scenedata->instantiate();
 				}
@@ -5010,7 +5328,7 @@ int Main::start() {
 			OS::get_singleton()->benchmark_begin_measure("Startup", "Project Manager");
 			Engine::get_singleton()->set_editor_hint(true);
 
-			sml->get_root()->set_translation_domain("godot.editor");
+			sml->get_root()->set_translation_domain(EditorStringName(godot_editor));
 			if (editor_pseudolocalization) {
 				translation_server->get_editor_domain()->set_pseudolocalization_enabled(true);
 			}
@@ -5098,8 +5416,14 @@ int Main::start() {
 	}
 #endif
 
+	// Godot-Noa: the game is ready; end the live boot splash (optional fade-out).
+	BootSplash::finish();
+
+	CrashReport::set_phase(CrashReport::PHASE_RUNNING);
+
 	OS::get_singleton()->benchmark_end_measure("Startup", "Main::Start");
 	OS::get_singleton()->benchmark_dump();
+	StartupTimeline::mark("start_done");
 
 	return EXIT_SUCCESS;
 }
@@ -5146,7 +5470,8 @@ bool Main::iteration() {
 	const uint64_t ticks = OS::get_singleton()->get_ticks_usec();
 	Engine::get_singleton()->_frame_ticks = ticks;
 	main_timer_sync.set_cpu_ticks_usec(ticks);
-	main_timer_sync.set_fixed_fps(fixed_fps);
+	// With several samples per movie frame, the loop runs faster than the movie (motion blur and antialiasing).
+	main_timer_sync.set_fixed_fps(movie_writer && fixed_fps > 0 ? fixed_fps * movie_writer->get_iteration_multiplier() : fixed_fps);
 
 	const uint64_t ticks_elapsed = ticks - last_ticks;
 
@@ -5297,6 +5622,7 @@ bool Main::iteration() {
 		Streamline::get_singleton()->emit_marker(STREAMLINE_MARKER_END_SIMULATION);
 	}
 
+	const uint64_t timeline_before_draw = StartupTimeline::is_enabled() ? OS::get_singleton()->get_ticks_usec() : 0;
 	GodotProfileZoneGrouped(_profile_zone, "RenderingServer::sync");
 	RenderingServer::get_singleton()->sync(); //sync if still drawing from previous frames.
 
@@ -5321,6 +5647,9 @@ bool Main::iteration() {
 			RenderingServer::get_singleton()->draw(wants_present, scaled_step); // flush visual commands
 			Engine::get_singleton()->increment_frames_drawn();
 			force_redraw_requested = false;
+			if (StartupTimeline::is_enabled() && Engine::get_singleton()->get_frames_drawn() == 1) {
+				StartupTimeline::mark("first_frame_drawn");
+			}
 		}
 	}
 
@@ -5346,6 +5675,15 @@ bool Main::iteration() {
 		EngineDebugger::get_singleton()->iteration(frame_time, process_ticks, physics_process_ticks, physics_step);
 	}
 #endif
+
+	if (StartupTimeline::is_enabled()) {
+		// The work of this frame, before the wait for the next one.
+		// Frame time, and how much of it was before the rendering server's sync and draw.
+		StartupTimeline::note_frame(ticks, OS::get_singleton()->get_ticks_usec() - ticks, timeline_before_draw - ticks);
+		if (StartupTimeline::should_quit()) {
+			exit = true;
+		}
+	}
 
 	frames++;
 	Engine::get_singleton()->_process_frames++;
@@ -5386,7 +5724,21 @@ bool Main::iteration() {
 #ifdef TOOLS_ENABLED
 	bool quit_after_timeout = false;
 #endif
-	if ((quit_after > 0) && (Engine::get_singleton()->_process_frames >= quit_after)) {
+	if (!still_path.is_empty()) {
+		// Pipelines and shaders can still be compiling after the first frames, which shows as missing materials.
+		// The last frame is kept only after the renderer has had nothing pending for 5 frames in a row.
+		const uint32_t not_ready = RenderingServer::get_singleton()->get_rendering_not_ready_reasons();
+		still_ready_frames = not_ready == 0 ? still_ready_frames + 1 : 0;
+	}
+	bool still_waiting = false;
+	if ((quit_after > 0) && (Engine::get_singleton()->_process_frames >= quit_after) && !still_path.is_empty() && still_ready_frames < 5) {
+		still_extra_frames++;
+		if (still_extra_frames == 1800) {
+			WARN_PRINT("--still: the renderer still reported pending shaders after 1800 extra frames, keeping the last frame anyway.");
+		}
+		still_waiting = still_extra_frames < 1800;
+	}
+	if ((quit_after > 0) && (Engine::get_singleton()->_process_frames >= quit_after) && !still_waiting) {
 #ifdef TOOLS_ENABLED
 		quit_after_timeout = true;
 #endif
@@ -5407,6 +5759,21 @@ bool Main::iteration() {
 	bool wake_for_events = scene_tree && scene_tree->is_accessibility_enabled();
 
 	GodotProfileZoneGrouped(_profile_zone, "OS::add_frame_delay");
+	{
+		// Only matters when `max_fps_unfocused` is set: no window of the game has the focus.
+		bool any_window_focused = false;
+		if (Engine::get_singleton()->get_max_fps_unfocused() > 0) {
+			for (const DisplayServerEnums::WindowID id : DisplayServer::get_singleton()->get_window_list()) {
+				if (DisplayServer::get_singleton()->window_is_focused(id)) {
+					any_window_focused = true;
+					break;
+				}
+			}
+		} else {
+			any_window_focused = true;
+		}
+		OS::get_singleton()->set_application_unfocused(!any_window_focused);
+	}
 	OS::get_singleton()->add_frame_delay(DisplayServer::get_singleton()->window_can_draw(), wake_for_events);
 
 #ifdef TOOLS_ENABLED
@@ -5450,7 +5817,11 @@ void Main::force_redraw() {
  * The order matters as some of those steps are linked with each other.
  */
 void Main::cleanup(bool p_force) {
+	StartupTimeline::write();
+	LoadOrderRecorder::write();
 	Thread::make_main_thread();
+
+	CrashReport::set_phase(CrashReport::PHASE_SHUTDOWN);
 
 	GodotProfileZone("cleanup");
 	OS::get_singleton()->benchmark_begin_measure("Shutdown", "Main::Cleanup");
@@ -5470,6 +5841,38 @@ void Main::cleanup(bool p_force) {
 	if (movie_writer) {
 		movie_writer->end();
 		movie_writer = nullptr;
+	}
+
+	if (!still_path.is_empty()) {
+		// Keep only the last written frame, under the requested name.
+		const String frame_base = still_path.get_basename() + "_still_frame";
+		String last_frame;
+		Ref<DirAccess> da = DirAccess::create_for_path(still_path);
+		for (int i = 0; i < 100000000; i++) {
+			const String frame = vformat("%s%08d.png", frame_base, i);
+			if (!FileAccess::exists(frame)) {
+				break;
+			}
+			if (!last_frame.is_empty()) {
+				da->remove(last_frame);
+			}
+			last_frame = frame;
+		}
+		if (last_frame.is_empty()) {
+			ERR_PRINT("--still: no frame was written to " + still_path);
+			still_error_count++;
+		} else {
+			da->remove(still_path);
+			if (da->rename(last_frame, still_path) != OK) {
+				ERR_PRINT("--still: could not write " + still_path);
+				still_error_count++;
+			}
+		}
+		da->remove(frame_base + ".wav");
+		if (still_error_count > 0) {
+			OS::get_singleton()->print("--still: %d error(s) were printed while rendering, exit code 1.\n", (int)still_error_count);
+			OS::get_singleton()->set_exit_code(EXIT_FAILURE);
+		}
 	}
 
 	GDExtensionManager::get_singleton()->shutdown();

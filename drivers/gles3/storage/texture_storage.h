@@ -406,6 +406,12 @@ struct RenderTarget {
 	GLuint backbuffer_fbo = 0;
 	GLuint backbuffer = 0;
 	GLuint backbuffer_depth = 0;
+	// The back buffers of canvas groups inside canvas groups (nesting level 1 and deeper; level 0 is the one above). Created when needed.
+	struct BackBufferLevel {
+		GLuint fbo = 0;
+		GLuint texture = 0;
+	};
+	LocalVector<BackBufferLevel> backbuffer_levels;
 	bool depth_has_stencil = true;
 
 	Size2i velocity_target_size;
@@ -591,6 +597,10 @@ private:
 	void _update_render_target_color(RenderTarget *rt);
 	void _update_render_target_velocity(RenderTarget *rt);
 	void _create_render_target_backbuffer(RenderTarget *rt);
+	void _allocate_backbuffer_textures(RenderTarget *rt, GLuint &r_fbo, GLuint &r_texture);
+	void _free_backbuffer_levels(RenderTarget *rt);
+	// Makes sure the back buffer of this nesting level exists and returns its framebuffer and texture.
+	void _get_backbuffer_level(RenderTarget *rt, int p_level, GLuint &r_fbo, GLuint &r_texture);
 	void _render_target_allocate_sdf(RenderTarget *rt);
 	void _render_target_clear_sdf(RenderTarget *rt);
 	Rect2i _render_target_get_sdf_rect(const RenderTarget *rt) const;
@@ -904,9 +914,13 @@ public:
 	virtual void render_target_mark_sdf_enabled(RID p_render_target, bool p_enabled) override;
 	bool render_target_is_sdf_enabled(RID p_render_target) const;
 
-	void render_target_copy_to_back_buffer(RID p_render_target, const Rect2i &p_region, bool p_gen_mipmaps);
-	void render_target_clear_back_buffer(RID p_render_target, const Rect2i &p_region, const Color &p_color);
-	void render_target_gen_back_buffer_mipmaps(RID p_render_target, const Rect2i &p_region);
+	// The level is the nesting level of the canvas group (0 for a group that is not inside another one). The back buffer of level L > 0 is
+	// copied from the back buffer of level L - 1, the one of level 0 from the render target.
+	void render_target_copy_to_back_buffer(RID p_render_target, const Rect2i &p_region, bool p_gen_mipmaps, int p_level = 0);
+	void render_target_clear_back_buffer(RID p_render_target, const Rect2i &p_region, const Color &p_color, int p_level = 0);
+	void render_target_gen_back_buffer_mipmaps(RID p_render_target, const Rect2i &p_region, int p_level = 0);
+	// Framebuffer and texture of the back buffer of a level; 0 if it does not exist (yet) and p_create is false.
+	void render_target_get_back_buffer_level(RID p_render_target, int p_level, bool p_create, GLuint &r_fbo, GLuint &r_texture);
 
 	virtual void render_target_set_vrs_mode(RID p_render_target, RSE::ViewportVRSMode p_mode) override {}
 	virtual RSE::ViewportVRSMode render_target_get_vrs_mode(RID p_render_target) const override { return RSE::VIEWPORT_VRS_DISABLED; }

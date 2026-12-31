@@ -34,18 +34,21 @@
 #include "core/config/project_settings.h"
 #include "core/crypto/crypto_core.h"
 #include "core/extension/gdextension.h"
+#include "core/io/compression.h"
 #include "core/io/delta_encoding.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access_encrypted.h"
 #include "core/io/file_access_pack.h" // PACK_HEADER_MAGIC, PACK_FORMAT_VERSION
 #include "core/io/image.h"
 #include "core/io/image_loader.h"
+#include "core/io/marshalls.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_uid.h"
 #include "core/io/zip_io.h"
 #include "core/math/random_pcg.h"
 #include "core/object/class_db.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "core/os/shared_object.h"
 #include "core/string/translation.h"
@@ -54,11 +57,14 @@
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
 #include "editor/export/editor_export_plugin.h"
+#include "editor/export/godot_noa_texture_streaming.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/file_system/editor_paths.h"
+#include "editor/gui/editor_stall_log.h"
 #include "editor/script/script_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "main/boot_splash.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/main/node.h"
 #include "scene/resources/packed_scene.h"
@@ -426,28 +432,314 @@ Error EditorExportPlatform::_encrypt_and_store_data(Ref<FileAccess> p_fd, const 
 	return OK;
 }
 
-Error EditorExportPlatform::_save_pack_file(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const SaveFileInfo &p_info, const Vector<uint8_t> &p_data) {
-	ERR_FAIL_COND_V_MSG(p_info.file_count < 1, ERR_PARAMETER_RANGE_ERROR, "Must select at least one file to export.");
+// Godot-Noa: "Compress Files" (export option, see docs/godot-noa/PCK_COMPRESSION.md).
+// Files that are worth compressing are collected and compressed together on several threads (and taken from a
+// cache in the editor's cache folder when the same content was compressed before), then written in order.
+// Compression always comes before encryption.
+static constexpr int64_t COMPRESS_MIN_SIZE = 1024;
+static constexpr int64_t COMPRESS_MAX_SIZE = 1024LL * 1024 * 1024; // The file is unpacked into memory when it is opened.
+static constexpr int64_t COMPRESS_CHUNKED_FROM = 1024 * 1024; // Files this big are stored in chunks (method 2).
+static constexpr int64_t COMPRESS_SINGLE_TRY_UP_TO = 32 * 1024 * 1024; // Files up to this size are also tried as one block (see _compress_pending_file).
+static constexpr int64_t COMPRESS_CHUNK_SIZE = 1024 * 1024; // Other files: independent chunks of this size (256 KiB lost 3 points against big chunks on VRAM textures).
+static constexpr int64_t COMPRESS_TEXTURE_CHUNK_SIZE = 4 * 1024 * 1024; // Textures: chunks of up to this size inside one mip level; every mip level starts a new chunk.
+static constexpr int64_t COMPRESS_MIP_CHUNK_MIN = 64 * 1024; // Mip levels smaller than this share a chunk with the levels after them.
+static constexpr uint64_t COMPRESS_BATCH_BYTES = 256ULL * 1024 * 1024;
+static constexpr uint64_t COMPRESS_CACHE_LIMIT = 4ULL * 1024 * 1024 * 1024;
 
+static int _compress_level_for_option(int p_choice) {
+	static const int levels[] = { 3, 9, 19, 22 }; // Fast, Balanced, Strong, Maximum.
+	return levels[CLAMP(p_choice, 0, 3)];
+}
+
+// Godot-Noa: the preset's load order file (godot_noa/load_order_file), empty when not set.
+static String _load_order_file_of(const Ref<EditorExportPreset> &p_preset) {
+	bool valid = false;
+	const Variant v = p_preset->get("godot_noa/load_order_file", &valid);
+	return (valid && v.get_type() == Variant::STRING) ? String(v).strip_edges() : String();
+}
+
+bool EditorExportPlatform::_wants_compression(const Ref<EditorExportPreset> &p_preset, const String &p_path, int64_t p_size) {
+	if (!bool(p_preset->get("godot_noa/compress_files")) || p_size < COMPRESS_MIN_SIZE || p_size > COMPRESS_MAX_SIZE) {
+		return false;
+	}
+	for (const String &filter : String(p_preset->get("godot_noa/compress_files_exclude")).replace(",", "\n").split("\n", false)) {
+		const String pattern = filter.strip_edges();
+		if (!pattern.is_empty() && (p_path.matchn(pattern) || p_path.trim_prefix("res://").matchn(pattern))) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Where the mip levels of a .ctex file with raw GPU-compressed data start (offsets into the file). Empty for anything else.
+static Vector<int64_t> _texture_mip_starts(const String &p_path, const Vector<uint8_t> &p_data, int *r_image_format = nullptr) {
+	Vector<int64_t> starts;
+	if (!p_path.ends_with(".ctex") || p_data.size() < 52 || p_data[0] != 'G' || p_data[1] != 'S' || p_data[2] != 'T' || p_data[3] != '2') {
+		return starts;
+	}
+	const uint8_t *d = p_data.ptr();
+	const uint32_t data_format = decode_uint32(d + 36);
+	const uint32_t w = decode_uint16(d + 40);
+	const uint32_t h = decode_uint16(d + 42);
+	const uint32_t mipmaps = decode_uint32(d + 44);
+	const uint32_t format = decode_uint32(d + 48);
+	if (data_format != 0 || format >= Image::FORMAT_MAX || w == 0 || h == 0 || mipmaps == 0) {
+		return starts;
+	}
+	const Image::Format fmt = Image::Format(format);
+	if (Image::get_image_data_size(w, h, fmt, true) + 52 != p_data.size()) {
+		return starts; // Not the layout we expect: no hints.
+	}
+	if (r_image_format) {
+		*r_image_format = int(fmt);
+	}
+	const int levels = Image::get_image_required_mipmaps(w, h, fmt) + 1;
+	for (int i = 0; i < levels; i++) {
+		starts.push_back(52 + Image::get_image_mipmap_offset(w, h, fmt, i));
+	}
+	return starts;
+}
+
+// Cuts a file into the chunks that are compressed on their own. Textures: a new chunk at the start of every mip level
+// that is big enough (a game that streams mip levels then unpacks nothing it does not need), chunks of up to
+// COMPRESS_TEXTURE_CHUNK_SIZE inside a level. Everything else: chunks of COMPRESS_CHUNK_SIZE.
+// With p_kind != 0 (a block texture layout of the texture transform) the header is a chunk of its own, and every other
+// chunk holds whole blocks; r_kinds then gets the kind of every chunk (0 for the header chunk).
+Vector<int64_t> EditorExportPlatform::_plan_chunks(const String &p_path, const Vector<uint8_t> &p_data, int p_kind, Vector<uint8_t> *r_kinds) {
+	const int64_t size = p_data.size();
+	Vector<int64_t> lengths;
+	const int64_t block = (p_kind != 0 && texture_transform_encoder.block_bytes) ? int64_t(texture_transform_encoder.block_bytes(p_kind)) : 0;
+	auto add_segment = [&](int64_t p_from, int64_t p_to, int64_t p_max, uint8_t p_chunk_kind) {
+		const int64_t len = p_to - p_from;
+		// Pieces are cut on block borders when the segment is transformed.
+		const int64_t unit = (block > 0 && p_chunk_kind != 0) ? block : 1;
+		const int64_t units = len / unit;
+		const int64_t pieces = MAX((int64_t)1, (len + p_max - 1) / p_max);
+		int64_t done = 0;
+		for (int64_t i = 0; i < pieces; i++) {
+			const int64_t b = (i + 1 == pieces) ? len : (units * (i + 1) / pieces) * unit;
+			lengths.push_back(b - done);
+			if (r_kinds) {
+				r_kinds->push_back(p_chunk_kind);
+			}
+			done = b;
+		}
+	};
+	int image_format = 0;
+	const Vector<int64_t> mips = _texture_mip_starts(p_path, p_data, &image_format);
+	if (mips.is_empty()) {
+		add_segment(0, size, COMPRESS_CHUNK_SIZE, 0);
+		return lengths;
+	}
+	const bool transformed = block > 0;
+	// Segment borders: the header goes with the first level (a chunk of its own when transformed), small levels go
+	// together with the ones after them.
+	Vector<int64_t> borders;
+	borders.push_back(transformed ? mips[0] : 0);
+	for (int i = 1; i < mips.size(); i++) {
+		const int64_t level_size = (i + 1 < mips.size() ? mips[i + 1] : size) - mips[i];
+		if (level_size >= COMPRESS_MIP_CHUNK_MIN) {
+			borders.push_back(mips[i]);
+		}
+	}
+	borders.push_back(size);
+	if (transformed) {
+		add_segment(0, mips[0], COMPRESS_CHUNK_SIZE, 0);
+	}
+	for (int i = 0; i + 1 < borders.size(); i++) {
+		add_segment(borders[i], borders[i + 1], COMPRESS_TEXTURE_CHUNK_SIZE, transformed ? uint8_t(p_kind) : 0);
+	}
+	return lengths;
+}
+
+EditorExportPlatform::TextureTransformEncoder EditorExportPlatform::texture_transform_encoder;
+bool EditorExportPlatform::pack_needs_version_5 = false;
+
+// Runs on a worker thread: fills stored/compressed of one pending file, from the cache if possible.
+void EditorExportPlatform::_compress_pending_file(void *p_userdata, uint32_t p_index) {
 	PackData *pd = (PackData *)p_userdata;
+	PackData::PendingFile &pf = pd->pending.write[p_index];
+	if (pf.skip) {
+		return;
+	}
+	const Vector<uint8_t> &data = pf.data;
 
-	const String simplified_path = simplify_path(p_info.path);
+	unsigned char hash[16];
+	CryptoCore::md5(data.ptr(), data.size(), hash);
+	String key;
+	for (int i = 0; i < 16; i++) {
+		key += String::num_int64(hash[i], 16, false).lpad(2, "0");
+	}
+	key += vformat("_%d_%d_c%d_%d_%d_s%d_v3", (int64_t)data.size(), pf.level, (int)(COMPRESS_CHUNKED_FROM / 1024), (int)(COMPRESS_CHUNK_SIZE / 1024), (int)(COMPRESS_TEXTURE_CHUNK_SIZE / 1024), (int)(COMPRESS_SINGLE_TRY_UP_TO / (1024 * 1024)));
+	if (pf.transform) {
+		key += vformat("_x%d", texture_transform_encoder.version);
+	}
+	const String cache_file = pf.cache_dir.path_join(key + ".gnz");
+	const String cache_raw = pf.cache_dir.path_join(key + ".raw"); // Remembers that the file is not worth compressing.
 
+	if (!pf.cache_dir.is_empty()) {
+		if (FileAccess::exists(cache_raw)) {
+			pf.cached = true;
+			return;
+		}
+		Ref<FileAccess> cf = FileAccess::open(cache_file, FileAccess::READ);
+		if (cf.is_valid() && cf->get_length() > PACK_COMPRESSED_HEADER_SIZE && cf->get_length() < (uint64_t)data.size()) {
+			Vector<uint8_t> blob = cf->get_buffer(cf->get_length());
+			if (decode_uint32(blob.ptr()) == PACK_COMPRESSED_MAGIC && (decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD || decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD_CHUNKED || decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD_CHUNKS || decode_uint32(blob.ptr() + 4) == PACK_COMPRESSED_METHOD_ZSTD_CHUNKS_TRANSFORMED) && decode_uint64(blob.ptr() + 8) == (uint64_t)blob.size() - PACK_COMPRESSED_HEADER_SIZE) {
+				pf.stored = blob;
+				pf.compressed = true;
+				pf.cached = true;
+				return;
+			}
+		}
+	}
+
+	// Less than 10% smaller: store as it is, which also loads faster.
+	auto is_worth = [&](int64_t p_total) {
+		return p_total > 0 && p_total * 10 <= int64_t(data.size()) * 9 - PACK_COMPRESSED_HEADER_SIZE * 10;
+	};
+
+	Vector<uint8_t> chunked; // Empty when not tried or not worth it.
+	if (data.size() >= COMPRESS_CHUNKED_FROM) {
+		// Independent chunks: a game unpacks only what it reads, and several chunks at the same time.
+		int transform_kind = 0;
+		if (pf.transform && texture_transform_encoder.kind_for_format && texture_transform_encoder.encode) {
+			int image_format = 0;
+			if (!_texture_mip_starts(pf.simplified_path, data, &image_format).is_empty()) {
+				transform_kind = texture_transform_encoder.kind_for_format(image_format);
+			}
+		}
+		Vector<uint8_t> kinds;
+		const Vector<int64_t> lengths = _plan_chunks(pf.simplified_path, data, transform_kind, &kinds);
+		const int64_t count = lengths.size();
+		Vector<Vector<uint8_t>> chunks;
+		chunks.resize(count);
+		int64_t total = 4 + count * 8;
+		bool failed = false;
+		bool any_transformed = false;
+		int64_t start = 0;
+		for (int64_t c = 0; c < count && !failed; c++) {
+			const int64_t len = lengths[c];
+			Vector<uint8_t> buf;
+			if (kinds[c] != 0) {
+				// A chunk of the texture transform: it keeps the plain Zstandard frame when that is smaller.
+				const uint32_t bb = texture_transform_encoder.block_bytes(kinds[c]);
+				if (bb == 0 || len % bb != 0 || !texture_transform_encoder.encode(kinds[c], data.ptr() + start, len / bb, pf.level, buf) || buf.is_empty()) {
+					failed = true;
+					break;
+				}
+				if (buf[0] == 0) {
+					kinds.write[c] = 0; // Plain frame: a normal chunk.
+					buf = buf.slice(1);
+				} else {
+					any_transformed = true;
+				}
+				start += len;
+				chunks.write[c] = buf;
+				total += buf.size();
+				continue;
+			}
+			buf.resize(Compression::get_max_compressed_buffer_size(len, Compression::MODE_ZSTD));
+			const int64_t n = Compression::compress_zstd(buf.ptrw(), data.ptr() + start, len, pf.level);
+			start += len;
+			if (n <= 0) {
+				failed = true;
+				break;
+			}
+			buf.resize(n);
+			chunks.write[c] = buf;
+			total += n;
+		}
+		if (!failed && is_worth(total)) {
+			chunked.resize(PACK_COMPRESSED_HEADER_SIZE + total);
+			uint8_t *dst = chunked.ptrw();
+			encode_uint32(PACK_COMPRESSED_MAGIC, dst);
+			// Method 3 unless a chunk really went through the transform: then packs stay readable by builds without it.
+			encode_uint32(any_transformed ? PACK_COMPRESSED_METHOD_ZSTD_CHUNKS_TRANSFORMED : PACK_COMPRESSED_METHOD_ZSTD_CHUNKS, dst + 4);
+			encode_uint64(total, dst + 8);
+			dst += PACK_COMPRESSED_HEADER_SIZE;
+			encode_uint32(count, dst);
+			dst += 4;
+			for (int64_t c = 0; c < count; c++) {
+				encode_uint32(uint32_t(lengths[c]) | (uint32_t(kinds[c]) << PACK_CHUNK_KIND_SHIFT), dst + c * 8);
+				encode_uint32(chunks[c].size(), dst + c * 8 + 4);
+			}
+			dst += count * 8;
+			for (int64_t c = 0; c < count; c++) {
+				memcpy(dst, chunks[c].ptr(), chunks[c].size());
+				dst += chunks[c].size();
+			}
+		}
+	}
+
+	// Chunks cost some size, most for data that repeats over long distances (samples, big tables). A file that is not
+	// huge is also tried as one block, and that wins when it is clearly smaller than the chunks (10%) or when the
+	// chunks were not worth it at all.
+	Vector<uint8_t> single;
+	// Textures are left out: a game streams their mip levels and unpacks them on several cores, which one block rules out.
+	const bool keep_chunks = !chunked.is_empty() && pf.simplified_path.ends_with(".ctex");
+	if (!keep_chunks && (data.size() < COMPRESS_CHUNKED_FROM || data.size() <= COMPRESS_SINGLE_TRY_UP_TO)) {
+		single.resize(PACK_COMPRESSED_HEADER_SIZE + Compression::get_max_compressed_buffer_size(data.size(), Compression::MODE_ZSTD));
+		const int64_t packed_size = Compression::compress_zstd(single.ptrw() + PACK_COMPRESSED_HEADER_SIZE, data.ptr(), data.size(), pf.level);
+		if (is_worth(packed_size)) {
+			uint8_t *dst = single.ptrw();
+			encode_uint32(PACK_COMPRESSED_MAGIC, dst);
+			encode_uint32(PACK_COMPRESSED_METHOD_ZSTD, dst + 4);
+			encode_uint64(packed_size, dst + 8);
+			single.resize(PACK_COMPRESSED_HEADER_SIZE + packed_size);
+		} else {
+			single.clear();
+		}
+	}
+
+	bool worth = false;
+	if (!chunked.is_empty() && !single.is_empty()) {
+		pf.stored = single.size() * 10 <= chunked.size() * 9 ? single : chunked;
+		worth = true;
+	} else if (!chunked.is_empty() || !single.is_empty()) {
+		pf.stored = chunked.is_empty() ? single : chunked;
+		worth = true;
+	}
+	pf.compressed = worth;
+
+	if (!pf.cache_dir.is_empty()) {
+		// Write to a temporary name first, so that a half written file is never taken from the cache.
+		const String target = worth ? cache_file : cache_raw;
+		const String tmp = target + "." + String::num_int64(Thread::get_caller_id()) + ".tmp";
+		Ref<FileAccess> wf = FileAccess::open(tmp, FileAccess::WRITE);
+		if (wf.is_valid()) {
+			if (worth) {
+				wf->store_buffer(pf.stored.ptr(), pf.stored.size());
+			}
+			wf.unref();
+			Ref<DirAccess> da = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+			if (da->rename(tmp, target) != OK) {
+				da->remove(tmp);
+			}
+		}
+	}
+}
+
+// Writes one file into the pack (stored is the compressed form, or null for the file itself).
+Error EditorExportPlatform::_write_pack_entry(const Ref<EditorExportPreset> &p_preset, PackData *pd, const SaveFileInfo &p_info, const String &p_simplified_path, const Vector<uint8_t> &p_data, const Vector<uint8_t> *p_stored) {
 	Ref<FileAccess> ftmp;
 	if (pd->use_sparse_pck) {
-		ftmp = FileAccess::open(pd->path.get_base_dir().path_join(simplified_path.trim_prefix("res://")), FileAccess::WRITE);
+		ftmp = FileAccess::open(pd->path.get_base_dir().path_join(p_simplified_path.trim_prefix("res://")), FileAccess::WRITE);
 	} else {
 		ftmp = pd->f;
 	}
 
 	SavedData sd;
-	sd.path_utf8 = simplified_path.trim_prefix("res://").utf8();
+	sd.path_utf8 = p_simplified_path.trim_prefix("res://").utf8();
 	sd.ofs = (pd->use_sparse_pck) ? 0 : pd->f->get_position();
-	sd.size = p_data.size();
+	sd.size = p_data.size(); // Always the size of the file itself, also when it is stored compressed.
 	sd.delta = p_info.delta;
-	RETURN_IF_ERROR(_encrypt_and_store_data(ftmp, p_preset, simplified_path, p_data, sd.encrypted));
+	sd.compressed = p_stored != nullptr;
+	const Vector<uint8_t> &to_store = p_stored ? *p_stored : p_data;
+	sd.stored_size = to_store.size();
+	RETURN_IF_ERROR(_encrypt_and_store_data(ftmp, p_preset, p_simplified_path, to_store, sd.encrypted));
 	if (!pd->use_sparse_pck) {
-		ERR_FAIL_COND_V(pd->f->get_position() - sd.ofs < (uint64_t)p_data.size(), ERR_FILE_CANT_WRITE);
+		ERR_FAIL_COND_V(pd->f->get_position() - sd.ofs < (uint64_t)to_store.size(), ERR_FILE_CANT_WRITE);
 	}
 
 	if (!pd->use_sparse_pck) {
@@ -469,12 +761,181 @@ Error EditorExportPlatform::_save_pack_file(const Ref<EditorExportPreset> &p_pre
 
 	pd->file_ofs.push_back(sd);
 
+	if (p_stored) {
+		pd->any_compressed = true;
+		pd->compress_count++;
+		pd->compress_before += p_data.size();
+		pd->compress_saved += p_data.size() - p_stored->size();
+	}
+
 	// TRANSLATORS: This is an editor progress label describing the storing of a file.
 	if (pd->ep->step(vformat(TTR("Storing File: %s"), p_info.path), 2 + p_info.file_index * 100 / p_info.file_count, false)) {
 		return ERR_SKIP;
 	}
 
 	return OK;
+}
+
+// Godot-Noa: tells the developer where the size of the pack is (biggest files and size per file type).
+void EditorExportPlatform::_report_pack_sizes(const PackData &p_pack_data) {
+	struct Entry {
+		String path;
+		uint64_t stored = 0;
+		uint64_t size = 0;
+		bool operator<(const Entry &p_other) const {
+			return stored > p_other.stored; // Biggest first.
+		}
+	};
+	Vector<Entry> entries;
+	HashMap<String, uint64_t> by_type;
+	HashMap<String, int> count_by_type;
+	uint64_t total = 0;
+	for (const SavedData &sd : p_pack_data.file_ofs) {
+		if (sd.removal) {
+			continue;
+		}
+		Entry e;
+		e.path = String::utf8(sd.path_utf8.get_data());
+		e.stored = sd.stored_size;
+		e.size = sd.size;
+		entries.push_back(e);
+		String ext = e.path.get_extension().to_lower();
+		if (ext.is_empty()) {
+			ext = "(none)";
+		}
+		by_type[ext] += e.stored;
+		count_by_type[ext]++;
+		total += e.stored;
+	}
+	if (entries.size() < 2 || total == 0) {
+		return;
+	}
+	entries.sort();
+
+	const int max_files = 10;
+	String text = vformat(TTR("%d files, %s in the pack. The biggest files:"), entries.size(), String::humanize_size(total));
+	for (int i = 0; i < MIN(max_files, entries.size()); i++) {
+		const Entry &e = entries[i];
+		String line = vformat("\n  %s (%.1f%%)  %s", String::humanize_size(e.stored), 100.0 * double(e.stored) / double(total), e.path);
+		if (e.stored < e.size) {
+			line += vformat(TTR("  [compressed from %s]"), String::humanize_size(e.size));
+		}
+		text += line;
+	}
+
+	Vector<Pair<uint64_t, String>> types;
+	for (const KeyValue<String, uint64_t> &kv : by_type) {
+		types.push_back(Pair<uint64_t, String>(kv.value, kv.key));
+	}
+	types.sort_custom<PairSort<uint64_t, String>>();
+	types.reverse();
+	text += "\n" + TTR("Size by file type:");
+	for (int i = 0; i < MIN(6, types.size()); i++) {
+		text += vformat("\n  .%s: %s (%.1f%%, %d files)", types[i].second, String::humanize_size(types[i].first), 100.0 * double(types[i].first) / double(total), count_by_type[types[i].second]);
+	}
+	add_message(EXPORT_MESSAGE_INFO, TTR("Export Size"), text);
+}
+
+Error EditorExportPlatform::_flush_pending_compression(const Ref<EditorExportPreset> &p_preset, PackData *pd) {
+	if (pd->pending.is_empty()) {
+		return OK;
+	}
+	pd->ep->step(TTR("Compressing files..."), 2, false);
+	WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_native_group_task(&EditorExportPlatform::_compress_pending_file, pd, pd->pending.size(), -1, true, "GodotN: compress files for the pack");
+	WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
+
+	Vector<PackData::PendingFile> pending = pd->pending;
+	pd->pending.clear();
+	pd->pending_bytes = 0;
+	for (const PackData::PendingFile &pf : pending) {
+		if (pf.cached && pf.compressed) {
+			pd->compress_cached++;
+		}
+		Error err = _write_pack_entry(p_preset, pd, pf.info, pf.simplified_path, pf.data, pf.compressed ? &pf.stored : nullptr);
+		if (err != OK) {
+			return err;
+		}
+	}
+	return OK;
+}
+
+void EditorExportPlatform::_prune_compression_cache(const String &p_dir) {
+	Ref<DirAccess> da = DirAccess::open(p_dir);
+	if (da.is_null()) {
+		return;
+	}
+	struct Entry {
+		String path;
+		uint64_t time;
+		uint64_t size;
+	};
+	Vector<Entry> entries;
+	uint64_t total = 0;
+	for (const String &name : da->get_files()) {
+		const String path = p_dir.path_join(name);
+		Ref<FileAccess> fa = FileAccess::open(path, FileAccess::READ);
+		const uint64_t size = fa.is_valid() ? fa->get_length() : 0;
+		entries.push_back({ path, FileAccess::get_modified_time(path), size });
+		total += size;
+	}
+	if (total <= COMPRESS_CACHE_LIMIT) {
+		return;
+	}
+	struct OldestFirst {
+		bool operator()(const Entry &a, const Entry &b) const { return a.time < b.time; }
+	};
+	entries.sort_custom<OldestFirst>();
+	for (const Entry &e : entries) {
+		if (total <= COMPRESS_CACHE_LIMIT * 3 / 4) {
+			break;
+		}
+		da->remove(e.path);
+		total -= MIN(total, e.size);
+	}
+}
+
+Error EditorExportPlatform::_save_pack_file(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const SaveFileInfo &p_info, const Vector<uint8_t> &p_data) {
+	ERR_FAIL_COND_V_MSG(p_info.file_count < 1, ERR_PARAMETER_RANGE_ERROR, "Must select at least one file to export.");
+
+	PackData *pd = (PackData *)p_userdata;
+
+	const String simplified_path = simplify_path(p_info.path);
+
+	if (!p_info.delta && !pd->use_sparse_pck && _wants_compression(p_preset, simplified_path, p_data.size())) {
+		PackData::PendingFile pf;
+		pf.info = p_info;
+		pf.simplified_path = simplified_path;
+		pf.data = p_data;
+		pf.level = _compress_level_for_option(int(p_preset->get("godot_noa/compress_files_level")));
+		pf.transform = texture_transform_encoder.encode != nullptr && bool(p_preset->get("godot_noa/compress_files_texture_transform"));
+		if (bool(p_preset->get("godot_noa/compress_files_cache"))) {
+			pf.cache_dir = EditorPaths::get_singleton()->get_cache_dir().path_join("godot_noa_pack_compression");
+			DirAccess::make_dir_recursive_absolute(pf.cache_dir);
+		}
+		pd->pending_bytes += p_data.size();
+		pd->pending.push_back(pf);
+		if (pd->pending_bytes >= COMPRESS_BATCH_BYTES) {
+			return _flush_pending_compression(p_preset, pd);
+		}
+		return OK;
+	}
+
+	if (!pd->pending.is_empty() && !pd->use_sparse_pck && !_load_order_file_of(p_preset).is_empty()) {
+		// A load order file is set: this file must not overtake the files that wait for compression.
+		PackData::PendingFile pf;
+		pf.info = p_info;
+		pf.simplified_path = simplified_path;
+		pf.data = p_data;
+		pf.skip = true;
+		pd->pending_bytes += p_data.size();
+		pd->pending.push_back(pf);
+		if (pd->pending_bytes >= COMPRESS_BATCH_BYTES) {
+			return _flush_pending_compression(p_preset, pd);
+		}
+		return OK;
+	}
+
+	return _write_pack_entry(p_preset, pd, p_info, simplified_path, p_data, nullptr);
 }
 
 Error EditorExportPlatform::_save_pack_patch_file(const Ref<EditorExportPreset> &p_preset, void *p_userdata, const SaveFileInfo &p_info, const Vector<uint8_t> &p_data) {
@@ -799,6 +1260,10 @@ EditorExportPlatform::ExportNotifier::ExportNotifier(EditorExportPlatform &p_pla
 	if (!enabled) {
 		return;
 	}
+	platform = &p_platform;
+	preset = p_preset;
+	debug = p_debug;
+	path = p_path;
 	HashSet<String> features = p_platform.get_features(p_preset, p_debug);
 	Vector<Ref<EditorExportPlugin>> export_plugins = EditorExport::get_singleton()->get_export_plugins();
 	//initial export plugin callback
@@ -821,6 +1286,21 @@ EditorExportPlatform::ExportNotifier::~ExportNotifier() {
 		return;
 	}
 	Vector<Ref<EditorExportPlugin>> export_plugins = EditorExport::get_singleton()->get_export_plugins();
+	// Godot-Noa: extra packs of plugins, only after a main export without errors.
+	if (platform && !skip_extra_packs && platform->extra_pack_name.is_empty()) {
+		bool has_error = false;
+		for (int i = 0; i < platform->get_message_count(); i++) {
+			if (platform->get_message(i).msg_type == EXPORT_MESSAGE_ERROR) {
+				has_error = true;
+				break;
+			}
+		}
+		if (!has_error) {
+			for (int i = 0; i < export_plugins.size(); i++) {
+				export_plugins.write[i]->_export_extra_packs(Ref<EditorExportPlatform>(platform), debug, path);
+			}
+		}
+	}
 	for (int i = 0; i < export_plugins.size(); i++) {
 		if (GDVIRTUAL_IS_OVERRIDDEN_PTR(export_plugins[i], _export_end)) {
 			export_plugins.write[i]->_export_end_script();
@@ -1022,19 +1502,30 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
 			// Destination file exists (was not erased) or not needed
 
 			uint64_t mod_time = FileAccess::get_modified_time(p_path);
-			if (fec.source_modified_time == mod_time) {
-				// Cached (modified time matches).
-				fec.used = true;
-				return fec.saved_path.is_empty() ? p_path : fec.saved_path;
+			bool cached = fec.source_modified_time == mod_time;
+			if (!cached) {
+				String md5 = FileAccess::get_md5(p_path);
+				if (FileAccess::exists(p_path + ".import")) {
+					md5 += FileAccess::get_md5(p_path + ".import");
+				}
+				cached = fec.source_md5 == md5;
 			}
 
-			String md5 = FileAccess::get_md5(p_path);
-			if (FileAccess::exists(p_path + ".import")) {
-				// Also consider the import file in the string
-				md5 += FileAccess::get_md5(p_path + ".import");
+			// The ordered plugin list is part of the export configuration hash. A missing
+			// field (e.g. an old cache) must still let a plugin request a fresh traversal.
+			if (cached) {
+				fec.plugin_data.resize(customize_resources_plugins.size());
+				for (uint32_t i = 0; i < customize_resources_plugins.size(); i++) {
+					if (!customize_resources_plugins[i]->_can_reuse_customized_file(p_path, fec.plugin_data[i])) {
+						cached = false;
+						break;
+					}
+				}
 			}
-			if (fec.source_md5 == md5) {
-				// Cached (md5 matches).
+			if (cached) {
+				for (uint32_t i = 0; i < customize_resources_plugins.size(); i++) {
+					customize_resources_plugins[i]->_reuse_customized_file(fec.plugin_data[i]);
+				}
 				fec.source_modified_time = mod_time;
 				fec.used = true;
 				return fec.saved_path.is_empty() ? p_path : fec.saved_path;
@@ -1053,6 +1544,11 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
 	}
 
 	fec.source_md5 = md5;
+
+	// One owner for scene nodes and nested resources whose own path may be empty.
+	for (Ref<EditorExportPlugin> &plugin : customize_resources_plugins) {
+		plugin->_begin_customize_file();
+	}
 
 	// Check if it should convert
 
@@ -1129,6 +1625,9 @@ String EditorExportPlatform::_export_customize(const String &p_path, LocalVector
 	}
 
 	fec.saved_path = save_path;
+	for (Ref<EditorExportPlugin> &plugin : customize_resources_plugins) {
+		fec.plugin_data.push_back(plugin->_end_customize_file(p_path));
+	}
 
 	export_cache[p_path] = fec;
 
@@ -1214,6 +1713,23 @@ Vector<String> EditorExportPlatform::get_forced_export_files(const Ref<EditorExp
 	if (!splash.is_empty() && FileAccess::exists(splash) && icon != splash) {
 		files.push_back(splash);
 	}
+	if (splash.get_extension().to_lower() == "svg" && FileAccess::exists(splash)) {
+		// Godot-Noa: an SVG splash is rasterized at the real window size at run time. Export templates built without
+		// the SVG module cannot do that, so a picture of it goes into the export as a fallback.
+		const String baked_path = BootSplash::get_baked_image_path();
+		const Vector<uint8_t> svg_bytes = FileAccess::get_file_as_bytes(splash);
+		const Size2 svg_size = BootSplash::get_svg_size(svg_bytes);
+		const float scale = (svg_size.x > 0 && svg_size.y > 0) ? 1280.0f / MAX(svg_size.x, svg_size.y) : 1.0f;
+		Ref<Image> baked;
+		baked.instantiate();
+		if (ImageLoader::load_image(splash, baked, Ref<FileAccess>(), ImageFormatLoader::FLAG_NONE, scale) == OK && !baked->is_empty()) {
+			const String baked_global = ProjectSettings::get_singleton()->globalize_path(baked_path);
+			DirAccess::make_dir_recursive_absolute(baked_global.get_base_dir());
+			if (baked->save_png(baked_global) == OK) {
+				files.push_back(baked_path);
+			}
+		}
+	}
 
 	String extension_list_config_file = GDExtension::get_extension_list_config_file();
 	if (FileAccess::exists(extension_list_config_file)) {
@@ -1297,12 +1813,62 @@ Error EditorExportPlatform::_export_project_files(const Ref<EditorExportPreset> 
 	return export_project_files(p_preset, p_debug, _script_save_file, nullptr, &data, _script_add_shared_object);
 }
 
+// Godot-Noa: with `godot_noa/load_order_file` set, the files named in it (one res:// path per line, as `--record-load-order`
+// writes it) come first in that order, then all other files in the order they always had. Without the option the order is
+// exactly the old one. The same file and the same project always give the same order, so the pack stays reproducible.
+Vector<String> EditorExportPlatform::_order_export_paths(const Ref<EditorExportPreset> &p_preset, const HashSet<String> &p_paths) {
+	Vector<String> ordered;
+	ordered.resize(p_paths.size());
+	const String order_file = _load_order_file_of(p_preset);
+	if (order_file.is_empty()) {
+		int i = 0;
+		for (const String &path : p_paths) {
+			ordered.write[i++] = path;
+		}
+		return ordered;
+	}
+	ordered.clear();
+
+	Ref<FileAccess> f = FileAccess::open(order_file, FileAccess::READ);
+	if (f.is_null()) {
+		add_message(EXPORT_MESSAGE_WARNING, TTR("Load Order File"), vformat(TTR("Can't read the load order file '%s'. The files are packed in the usual order."), order_file));
+		for (const String &path : p_paths) {
+			ordered.push_back(path);
+		}
+		return ordered;
+	}
+
+	HashSet<String> placed;
+	const String text = f->get_as_text();
+	for (const String &raw : text.split("\n", false)) {
+		const String line = raw.strip_edges();
+		if (line.is_empty() || line.begins_with("#") || !p_paths.has(line) || placed.has(line)) {
+			continue;
+		}
+		placed.insert(line);
+		ordered.push_back(line);
+	}
+	const int first = ordered.size();
+	for (const String &path : p_paths) {
+		if (!placed.has(path)) {
+			ordered.push_back(path);
+		}
+	}
+	add_message(EXPORT_MESSAGE_INFO, TTR("Load Order File"), vformat(TTR("%d of %d files are packed first, in the order the game asked for them (%s)."), first, ordered.size(), order_file));
+	return ordered;
+}
+
 Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &p_preset, bool p_debug, SaveFileFunction p_save_func, RemoveFileFunction p_remove_func, void *p_udata, SaveSharedObjectFunction p_so_func) {
+	EDITOR_STALL_SCOPE("EditorExportPlatform::export_project_files");
 	//figure out paths of files that will be exported
 	HashSet<String> paths;
 	Vector<String> path_remaps;
 
-	if (p_preset->get_export_filter() == EditorExportPreset::EXPORT_ALL_RESOURCES) {
+	const bool is_extra_pack = !extra_pack_name.is_empty(); // Godot-Noa: see save_extra_pack().
+
+	if (is_extra_pack) {
+		paths = extra_pack_files;
+	} else if (p_preset->get_export_filter() == EditorExportPreset::EXPORT_ALL_RESOURCES) {
 		//find stuff
 		_export_find_resources(EditorFileSystem::get_singleton()->get_filesystem(), paths);
 	} else if (p_preset->get_export_filter() == EditorExportPreset::EXCLUDE_SELECTED_RESOURCES) {
@@ -1344,15 +1910,55 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 		}
 	}
 
-	//add native icons to non-resource include list
-	_edit_filter_list(paths, String("*.icns"), false);
-	_edit_filter_list(paths, String("*.ico"), false);
+	if (!is_extra_pack) {
+		// Godot-Noa: audio imported with Load Mode "Streamed From Disk" is played from a file next to the imported
+		// resource (res://.godot/imported/*.audiodata). The resource lists it as a dependency, but only the export
+		// filters that follow dependencies would take it along, so add it for every imported file that needs one.
+		HashSet<String> stream_files;
+		for (const String &path : paths) {
+			if (!path.has_extension("mp3") && !path.has_extension("mp2") && !path.has_extension("mp1") && !path.has_extension("ogg")) {
+				continue;
+			}
+			int file_idx = 0;
+			EditorFileSystemDirectory *dir = EditorFileSystem::get_singleton()->find_file(path, &file_idx);
+			if (!dir) {
+				continue;
+			}
+			for (const String &dep : dir->get_file_deps(file_idx)) {
+				if (dep.begins_with("res://.godot/imported/") && dep.has_extension("audiodata")) {
+					stream_files.insert(dep);
+				}
+			}
+		}
+		for (const String &stream_file : stream_files) {
+			paths.insert(stream_file);
+		}
+	}
 
-	_edit_filter_list(paths, p_preset->get_include_filter(), false);
+	if (!is_extra_pack) {
+		//add native icons to non-resource include list
+		_edit_filter_list(paths, String("*.icns"), false);
+		_edit_filter_list(paths, String("*.ico"), false);
+
+		_edit_filter_list(paths, p_preset->get_include_filter(), false);
+	}
 	_edit_filter_list(paths, p_preset->get_exclude_filter(), true);
 
 	// Ignore import files, since these are automatically added to the jar later with the resources
 	_edit_filter_list(paths, String("*.import"), true);
+
+	// Metadata files of other tools that sit next to a file (e.g. "<file>.meta" from a Unity project) are never exported.
+	{
+		Vector<String> meta_files;
+		for (const String &path : paths) {
+			if (path.ends_with(".meta") && FileAccess::exists(path.trim_suffix(".meta"))) {
+				meta_files.push_back(path);
+			}
+		}
+		for (const String &path : meta_files) {
+			paths.erase(path);
+		}
+	}
 
 	EditorExportSaveProxy save_proxy(p_save_func, p_remove_func != nullptr);
 
@@ -1444,12 +2050,15 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 			String l = f->get_line();
 			while (l != String()) {
 				Vector<String> fields = l.split("::");
-				if (fields.size() == 4) {
+				if (fields.size() >= 4) {
 					FileExportCache fec;
 					const String &path = fields[0];
 					fec.source_md5 = fields[1].strip_edges();
 					fec.source_modified_time = fields[2].strip_edges().to_int();
 					fec.saved_path = fields[3];
+					for (int i = 4; i < fields.size(); i++) {
+						fec.plugin_data.push_back(fields[i].uri_decode());
+					}
 					fec.used = false; // Assume unused until used.
 					export_cache[path] = fec;
 				}
@@ -1472,14 +2081,24 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 	// We initialize index to -1 to allow us to increment the index at the beginning of the loop instead.
 	save_info.file_index = save_info.file_count > 0 ? -1 : 0;
 
-	for (const String &path : paths) {
+	const Vector<String> ordered_paths = _order_export_paths(p_preset, paths);
+	for (const String &path : ordered_paths) {
 		save_info.source_path = path;
 		save_info.file_index++;
+
+		Ref<ConfigFile> config;
+		// Godot-Noa: export plugins may change the bytes of an imported file (never the project file itself).
+		auto get_imported_bytes = [&](const String &p_imported_path) {
+			Vector<uint8_t> data = FileAccess::get_file_as_bytes(p_imported_path);
+			for (int i = 0; i < export_plugins.size(); i++) {
+				data = export_plugins.write[i]->_convert_imported_file(path, p_imported_path, config, data, features);
+			}
+			return data;
+		};
 
 		String type = ResourceLoader::get_resource_type(path);
 
 		bool has_import_file = FileAccess::exists(path + ".import");
-		Ref<ConfigFile> config;
 		if (has_import_file) {
 			config.instantiate();
 			err = config->load(path + ".import");
@@ -1621,13 +2240,13 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 					String remap = F;
 					if (remap == "path") {
 						save_info.path = config->get_value("remap", remap);
-						err = save_proxy.save_file(p_preset, p_udata, save_info, FileAccess::get_file_as_bytes(save_info.path));
+						err = save_proxy.save_file(p_preset, p_udata, save_info, get_imported_bytes(save_info.path));
 					} else if (remap.begins_with("path.")) {
 						String feature = remap.get_slicec('.', 1);
 
 						if (remap_features.has(feature)) {
 							save_info.path = config->get_value("remap", remap);
-							err = save_proxy.save_file(p_preset, p_udata, save_info, FileAccess::get_file_as_bytes(save_info.path));
+							err = save_proxy.save_file(p_preset, p_udata, save_info, get_imported_bytes(save_info.path));
 						} else {
 							// Remove paths if feature not enabled.
 							config->erase_section_key("remap", remap);
@@ -1697,6 +2316,13 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 			for (const KeyValue<String, FileExportCache> &E : export_cache) {
 				if (E.value.used) { // May be old, unused
 					String l = E.key + "::" + E.value.source_md5 + "::" + itos(E.value.source_modified_time) + "::" + E.value.saved_path;
+					int count = E.value.plugin_data.size();
+					while (count > 0 && E.value.plugin_data[count - 1].is_empty()) {
+						count--;
+					}
+					for (int i = 0; i < count; i++) {
+						l += "::" + E.value.plugin_data[i].uri_encode();
+					}
 					f->store_line(l);
 				}
 			}
@@ -1758,6 +2384,10 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 		}
 	}
 
+	if (is_extra_pack) {
+		return OK; // Settings, UID cache and class list live in the main pack.
+	}
+
 	const FilteredCache filtered_cache = _get_filtered_cache(paths);
 
 	Vector<String> forced_export = get_forced_export_files(p_preset);
@@ -1805,6 +2435,7 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 	String config_file = "project.binary";
 	String engine_cfb = EditorPaths::get_singleton()->get_temp_dir().path_join("tmp" + config_file);
 	ProjectSettings::CustomMap custom_map = get_custom_project_settings(p_preset);
+	GodotNoaTextureStreamingPlugin::apply_to_project_settings(p_preset, get_features(p_preset, p_debug), custom_map);
 	ProjectSettings::get_singleton()->save_custom(engine_cfb, custom_map, custom_list);
 	Vector<uint8_t> data = FileAccess::get_file_as_bytes(engine_cfb);
 	DirAccess::remove_file_or_error(engine_cfb);
@@ -2245,6 +2876,9 @@ bool EditorExportPlatform::_encrypt_and_store_directory(Ref<FileAccess> p_fd, Pa
 		if (p_pack_data.file_ofs[i].delta) {
 			flags |= PACK_FILE_DELTA;
 		}
+		if (p_pack_data.file_ofs[i].compressed) {
+			flags |= PACK_FILE_COMPRESSED;
+		}
 		fhead->store_32(flags);
 	}
 
@@ -2328,12 +2962,45 @@ Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, b
 		return err;
 	}
 
+	// Godot-Noa: compress what is still waiting (see _save_pack_file).
+	err = _flush_pending_compression(p_preset, &pd);
+	if (err != OK && err != ERR_SKIP) {
+		add_message(EXPORT_MESSAGE_ERROR, TTR("Save PCK"), TTR("Failed to export project files."));
+		return err;
+	}
+	if (pd.compress_count > 0 || bool(p_preset->get("godot_noa/compress_files"))) {
+		_prune_compression_cache(EditorPaths::get_singleton()->get_cache_dir().path_join("godot_noa_pack_compression"));
+	}
+
 	if (pd.file_ofs.is_empty()) {
 		add_message(EXPORT_MESSAGE_ERROR, TTR("Save PCK"), TTR("No files or changes to export."));
 		return FAILED;
 	}
 
+	if (!pd.use_sparse_pck) {
+		_report_pack_sizes(pd);
+	}
+
 	pd.file_ofs.sort(); // Do sort, so we can do binary search later (where ?).
+
+	if (pd.any_compressed || pack_needs_version_5) {
+		// The pack has compressed files: other engines must refuse it, so the version changes to 5 (same layout as
+		// 4), and the header says so too.
+		const uint64_t end_pos = f->get_position();
+		f->seek(pck_start_pos + 4);
+		f->store_32(PACK_FORMAT_VERSION_V5);
+		f->seek(pck_start_pos + 20);
+		// The flags written by _store_header() (the file is open for writing only, so they can't be read back).
+		uint32_t pack_flags = PACK_REL_FILEBASE | PACK_COMPRESSED_FILES;
+		if (p_preset->get_enc_pck() && p_preset->get_enc_directory()) {
+			pack_flags |= PACK_DIR_ENCRYPTED;
+		}
+		f->store_32(pack_flags);
+		f->seek(end_pos);
+	}
+	if (pd.any_compressed) {
+		add_message(EXPORT_MESSAGE_INFO, TTR("Compress Files"), vformat(TTR("Compressed %d files (%d from the cache): %s smaller (%s to %s). This pack can only be read by GodotN."), pd.compress_count, pd.compress_cached, String::humanize_size(pd.compress_saved), String::humanize_size(pd.compress_before), String::humanize_size(pd.compress_before - pd.compress_saved)));
+	}
 
 	int dir_padding = _get_pad(PCK_PADDING, f->get_position());
 	for (int i = 0; i < dir_padding; i++) {
@@ -2375,6 +3042,19 @@ Error EditorExportPlatform::save_pack(const Ref<EditorExportPreset> &p_preset, b
 	f->close();
 
 	return OK;
+}
+
+Error EditorExportPlatform::save_extra_pack(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_name, const HashSet<String> &p_files, const String &p_path) {
+	ERR_FAIL_COND_V_MSG(p_name.is_empty(), ERR_INVALID_PARAMETER, "An extra pack needs a name.");
+	ERR_FAIL_COND_V_MSG(!extra_pack_name.is_empty(), ERR_BUSY, "An extra pack is already being written.");
+	ERR_FAIL_COND_V_MSG(p_files.is_empty(), ERR_INVALID_PARAMETER, "An extra pack needs files.");
+	DirAccess::make_dir_recursive_absolute(p_path.get_base_dir());
+	extra_pack_name = p_name;
+	extra_pack_files = p_files;
+	Error err = save_pack(p_preset, p_debug, p_path);
+	extra_pack_name = String();
+	extra_pack_files.clear();
+	return err;
 }
 
 Error EditorExportPlatform::save_pack_patch(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, Vector<SharedObject> *p_so_files, bool p_embed, int64_t *r_embedded_start, int64_t *r_embedded_size) {
@@ -2442,6 +3122,7 @@ Error EditorExportPlatform::export_zip(const Ref<EditorExportPreset> &p_preset, 
 
 Error EditorExportPlatform::export_pack_patch(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, const Vector<String> &p_patches, BitField<EditorExportPlatform::DebugFlags> p_flags) {
 	ExportNotifier notifier(*this, p_preset, p_debug, p_path, p_flags);
+	notifier.skip_extra_packs = true;
 	RETURN_IF_ERROR(_load_patches(p_preset, p_patches.is_empty() ? p_preset->get_patches() : p_patches));
 	Error err = save_pack_patch(p_preset, p_debug, p_path);
 	_unload_patches();
@@ -2450,6 +3131,7 @@ Error EditorExportPlatform::export_pack_patch(const Ref<EditorExportPreset> &p_p
 
 Error EditorExportPlatform::export_zip_patch(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, const Vector<String> &p_patches, BitField<EditorExportPlatform::DebugFlags> p_flags) {
 	ExportNotifier notifier(*this, p_preset, p_debug, p_path, p_flags);
+	notifier.skip_extra_packs = true;
 	RETURN_IF_ERROR(_load_patches(p_preset, p_patches.is_empty() ? p_preset->get_patches() : p_patches));
 	Error err = save_zip_patch(p_preset, p_debug, p_path);
 	_unload_patches();

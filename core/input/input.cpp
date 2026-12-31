@@ -99,10 +99,6 @@ void (*Input::warp_mouse_func)(const Vector2 &p_position) = nullptr;
 Input::CursorShape (*Input::get_current_cursor_shape_func)() = nullptr;
 void (*Input::set_custom_mouse_cursor_func)(const Ref<Resource> &, Input::CursorShape, const Vector2 &) = nullptr;
 
-Input *Input::get_singleton() {
-	return singleton;
-}
-
 void Input::set_mouse_mode(MouseMode p_mode) {
 	ERR_FAIL_INDEX(p_mode, MouseMode::MOUSE_MODE_MAX);
 	set_mouse_mode_func(p_mode);
@@ -1631,6 +1627,10 @@ void Input::parse_input_event(RequiredParam<InputEvent> p_event) {
 
 	EXTRACT_PARAM_OR_FAIL(event, p_event);
 
+	if (event_filter_function && event_filter_function(event)) {
+		return;
+	}
+
 	if (OS::get_singleton() && event->get_device() != InputEvent::DEVICE_ID_INTERNAL) {
 		last_input_event_usec = OS::get_singleton()->get_ticks_usec();
 	}
@@ -1764,6 +1764,10 @@ void Input::release_pressed_events() {
 
 void Input::set_event_dispatch_function(EventDispatchFunc p_function) {
 	event_dispatch_function = p_function;
+}
+
+void Input::set_event_filter_function(EventFilterFunc p_function) {
+	event_filter_function = p_function;
 }
 
 void Input::joy_button(int p_device, JoyButton p_button, bool p_pressed) {

@@ -3,6 +3,7 @@
 linearize = "#define MODE_LINEARIZE";
 temporal = "#define MODE_TEMPORAL";
 atrous = "#define MODE_ATROUS";
+temporal_stable = "#define MODE_TEMPORAL\n#define STABLE_HISTORY";
 
 #[compute]
 
@@ -31,7 +32,7 @@ layout(push_constant, std430) uniform Params {
 	float max_history; // Frames of history at most.
 	float luminance_sigma;
 	float spatial_strength; // 0 disables the a-trous filter.
-	float pad0;
+	int kernel_radius; // A-trous footprint: 1 (3x3) or 2 (5x5).
 }
 params;
 
@@ -78,6 +79,15 @@ layout(rgba16f, set = 0, binding = 14) uniform restrict writeonly image2D out_hi
 layout(rg16f, set = 0, binding = 15) uniform restrict writeonly image2D out_hist_mom;
 layout(rgba16f, set = 0, binding = 16) uniform restrict writeonly image2D out_hist_nrm;
 layout(r32f, set = 0, binding = 17) uniform restrict writeonly image2D out_hist_depth;
+
+#ifdef STABLE_HISTORY
+// A second, short history (about 6 frames) of the irradiance. Where light arrives rarely, one sample per pixel is black
+// in most pixels, so a colour box built from the current frame alone is black as well and clamps the long history to
+// nothing. The box of the short history around the pixel holds many more samples and is the reference for the long one.
+layout(set = 0, binding = 18) uniform sampler2D hist_short_tex;
+layout(rgba16f, set = 0, binding = 19) uniform restrict writeonly image2D out_hist_short;
+const float SHORT_HISTORY = 4.0;
+#endif
 
 #else // MODE_ATROUS
 
@@ -127,6 +137,9 @@ void main() {
 		imageStore(out_hist_mom, p, vec4(0.0));
 		imageStore(out_hist_nrm, p, vec4(0.0));
 		imageStore(out_hist_depth, p, vec4(0.0));
+#ifdef STABLE_HISTORY
+		imageStore(out_hist_short, p, vec4(0.0));
+#endif
 		return;
 	}
 
@@ -178,6 +191,9 @@ void main() {
 	vec2 f = prev_px - vec2(base);
 
 	vec3 hist_irr = vec3(0.0);
+#ifdef STABLE_HISTORY
+	vec3 hist_short = vec3(0.0);
+#endif
 	vec2 hist_mom = vec2(0.0);
 	float hist_len = 0.0;
 	float wsum = 0.0;
@@ -201,6 +217,9 @@ void main() {
 			continue;
 		}
 		hist_irr += w * h.rgb;
+#ifdef STABLE_HISTORY
+		hist_short += w * texelFetch(hist_short_tex, q, 0).rgb;
+#endif
 		hist_mom += w * texelFetch(hist_mom_tex, q, 0).rg;
 		hist_len += w * h.a;
 		wsum += w;
@@ -208,14 +227,52 @@ void main() {
 
 	float len = 1.0;
 	vec3 irr = cur;
+#ifdef STABLE_HISTORY
+	vec3 short_irr = cur;
+#endif
 	vec2 mom = vec2(cur_l, cur_l * cur_l);
 	if (wsum > 0.05) {
 		hist_irr /= wsum;
+#ifdef STABLE_HISTORY
+		hist_short /= wsum;
+#endif
 		hist_mom /= wsum;
 		hist_len /= wsum;
 		// Stop old history from dragging colour the neighbourhood no longer has (lighting changes).
 		if (hist_len >= 4.0) {
+#ifdef STABLE_HISTORY
+			// Mean and spread of the short history of the 5x5 pixels around this one (the same surface only).
+			vec3 ssum = vec3(0.0);
+			vec3 ssum2 = vec3(0.0);
+			float scount = 0.0;
+			ivec2 pbase = ivec2(floor(prev_px + 0.5));
+			for (int y = -2; y <= 2; y++) {
+				for (int x = -2; x <= 2; x++) {
+					ivec2 q = pbase + ivec2(x, y);
+					if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, params.size))) {
+						continue;
+					}
+					if (texelFetch(hist_irr_tex, q, 0).a < 0.5) {
+						continue;
+					}
+					float qz = texelFetch(hist_depth_tex, q, 0).r;
+					if (abs(qz - expected_prev_z) > 0.03 * expected_prev_z + 0.02 || dot(texelFetch(hist_nrm_tex, q, 0).xyz, nr.xyz) < 0.85) {
+						continue;
+					}
+					vec3 sc = texelFetch(hist_short_tex, q, 0).rgb;
+					ssum += sc;
+					ssum2 += sc * sc;
+					scount += 1.0;
+				}
+			}
+			if (scount >= 6.0) {
+				vec3 smean = ssum / scount;
+				vec3 ssigma = sqrt(max(ssum2 / scount - smean * smean, vec3(0.0)));
+				hist_irr = clamp(hist_irr, smean - 2.0 * ssigma - 0.05 * smean, smean + 2.0 * ssigma + 0.05 * smean + 1e-4);
+			}
+#else
 			hist_irr = clamp(hist_irr, mean - 3.0 * sigma - 0.01, mean + 3.0 * sigma + 0.01);
+#endif
 		}
 		// A change the geometry does not explain (a moving shadow, a light that turned on): when this frame's
 		// luminance is far outside what the history and the neighbourhood predict, trust the history less.
@@ -227,6 +284,9 @@ void main() {
 		float alpha = 1.0 / len;
 		irr = mix(hist_irr, cur, alpha);
 		mom = mix(hist_mom, mom, alpha);
+#ifdef STABLE_HISTORY
+		short_irr = mix(hist_short, cur, 1.0 / (min(hist_len, SHORT_HISTORY - 1.0) + 1.0));
+#endif
 	}
 
 	float var_temporal = max(mom.y - mom.x * mom.x, 0.0);
@@ -238,6 +298,9 @@ void main() {
 	imageStore(out_hist_mom, p, vec4(mom, 0.0, 0.0));
 	imageStore(out_hist_nrm, p, vec4(nr.xyz, nr.w));
 	imageStore(out_hist_depth, p, vec4(z));
+#ifdef STABLE_HISTORY
+	imageStore(out_hist_short, p, vec4(short_irr, 1.0));
+#endif
 }
 
 #else // MODE_ATROUS
@@ -287,12 +350,16 @@ void main() {
 		float zy = texelFetch(linear_depth_tex, clamp(p + ivec2(0, 1), ivec2(0), params.size - 1), 0).r - texelFetch(linear_depth_tex, clamp(p - ivec2(0, 1), ivec2(0), params.size - 1), 0).r;
 		vec2 zgrad = 0.5 * vec2(zx, zy);
 
-		const float kernel[3] = float[](3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0);
-		vec3 sum = center.rgb * kernel[0] * kernel[0];
-		float var_sum = center.a * kernel[0] * kernel[0];
-		float wsum = kernel[0] * kernel[0];
-		for (int y = -2; y <= 2; y++) {
-			for (int x = -2; x <= 2; x++) {
+		// B3 spline: 5 taps for radius 2, the 3 tap binomial for radius 1.
+		const float kernel5[3] = float[](3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0);
+		const float kernel3[3] = float[](1.0 / 2.0, 1.0 / 4.0, 0.0);
+		const int radius = params.kernel_radius;
+		const float k0 = radius == 1 ? kernel3[0] : kernel5[0];
+		vec3 sum = center.rgb * k0 * k0;
+		float var_sum = center.a * k0 * k0;
+		float wsum = k0 * k0;
+		for (int y = -radius; y <= radius; y++) {
+			for (int x = -radius; x <= radius; x++) {
 				if (x == 0 && y == 0) {
 					continue;
 				}
@@ -311,7 +378,9 @@ void main() {
 				float w_n = pow(max(dot(nr.xyz, nq), 0.0), 64.0);
 				float w_z = exp(-abs(z - zq) / (abs(dot(zgrad, vec2(off))) * 3.0 + 0.003 * z + 1e-4));
 				float w_l = exp(-abs(l_c - luma(s.rgb)) / l_denom);
-				float w = kernel[abs(x)] * kernel[abs(y)] * w_n * w_z * w_l;
+				float kx = radius == 1 ? kernel3[abs(x)] : kernel5[abs(x)];
+				float ky = radius == 1 ? kernel3[abs(y)] : kernel5[abs(y)];
+				float w = kx * ky * w_n * w_z * w_l;
 				sum += w * s.rgb;
 				var_sum += w * w * s.a;
 				wsum += w;

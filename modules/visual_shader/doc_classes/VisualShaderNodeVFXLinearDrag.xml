@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VisualShaderNodeVFXLinearDrag" inherits="VisualShaderNodeVFXBlock" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Linear Drag: a block of Unity's VFX Graph as a node for particle shaders.
+	</brief_description>
+	<description>
+		Slows the particle down in proportion to its speed. While velocity is not connected, the velocity of the particle is used.
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

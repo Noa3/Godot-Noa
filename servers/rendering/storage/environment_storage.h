@@ -49,6 +49,13 @@ public:
 			float white_tonemapped;
 		};
 
+		// Neutral:
+		struct {
+			float neutral_start;
+			float neutral_shoulder;
+			float neutral_desaturation;
+		};
+
 		// AgX:
 		struct {
 			float awp_contrast;
@@ -72,6 +79,7 @@ private:
 		float sky_custom_fov = 0.0;
 		Basis sky_orientation;
 		Color bg_color;
+		bool bg_alpha = false; // Use the alpha of bg_color for the background of a transparent viewport (RSE::ENV_BG_COLOR).
 		float bg_energy_multiplier = 1.0;
 		float bg_intensity = 1.0; // Measured in nits or candela/m^2. Default to 1.0 so this doesn't impact rendering when Physical Light Units disabled.
 		int canvas_max_layer = 0;
@@ -150,6 +158,7 @@ private:
 		float ssao_detail = 0.5;
 		float ssao_horizon = 0.06;
 		float ssao_sharpness = 0.98;
+		RSE::EnvironmentSSAOMethod ssao_method = RSE::ENV_SSAO_METHOD_ASSAO;
 		float ssao_direct_light_affect = 0.0;
 		float ssao_ao_channel_affect = 0.0;
 
@@ -212,6 +221,7 @@ public:
 	void environment_set_sky_custom_fov(RID p_env, float p_scale);
 	void environment_set_sky_orientation(RID p_env, const Basis &p_orientation);
 	void environment_set_bg_color(RID p_env, const Color &p_color);
+	void environment_set_bg_alpha(RID p_env, bool p_enabled);
 	void environment_set_bg_energy(RID p_env, float p_multiplier, float p_exposure_value);
 	void environment_set_canvas_max_layer(RID p_env, int p_max_layer);
 	void environment_set_ambient_light(RID p_env, const Color &p_color, RSE::EnvironmentAmbientSource p_ambient = RSE::ENV_AMBIENT_SOURCE_BG, float p_energy = 1.0, float p_sky_contribution = 0.0, RSE::EnvironmentReflectionSource p_reflection_source = RSE::ENV_REFLECTION_SOURCE_BG);
@@ -223,6 +233,7 @@ public:
 	float environment_get_sky_custom_fov(RID p_env) const;
 	Basis environment_get_sky_orientation(RID p_env) const;
 	Color environment_get_bg_color(RID p_env) const;
+	bool environment_get_bg_alpha(RID p_env) const;
 	float environment_get_bg_energy_multiplier(RID p_env) const;
 	float environment_get_bg_intensity(RID p_env) const;
 	int environment_get_canvas_max_layer(RID p_env) const;
@@ -308,6 +319,8 @@ public:
 	float environment_get_ssao_detail(RID p_env) const;
 	float environment_get_ssao_horizon(RID p_env) const;
 	float environment_get_ssao_sharpness(RID p_env) const;
+	void environment_set_ssao_method(RID p_env, RSE::EnvironmentSSAOMethod p_method);
+	RSE::EnvironmentSSAOMethod environment_get_ssao_method(RID p_env) const;
 	float environment_get_ssao_direct_light_affect(RID p_env) const;
 	float environment_get_ssao_ao_channel_affect(RID p_env) const;
 

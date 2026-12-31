@@ -635,7 +635,7 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
 		int shadow_texture_size = 2048;
 
 		RID shadow_occluder_buffer;
-		uint32_t shadow_occluder_buffer_size;
+		uint32_t shadow_occluder_buffer_size = 0;
 		RID shadow_ocluder_uniform_set;
 
 		RID default_transforms_uniform_set;
@@ -659,7 +659,9 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
 	RSE::CanvasItemTextureFilter default_filter = RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR;
 	RSE::CanvasItemTextureRepeat default_repeat = RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED;
 
-	RID _create_base_uniform_set(RID p_to_render_target, bool p_backbuffer);
+	// p_backbuffer: the pass draws into a back buffer. p_screen_level: the back buffer level the screen texture shows (when the pass draws into a
+	// back buffer: only levels above 0 are used, 0 and less show the render target).
+	RID _create_base_uniform_set(RID p_to_render_target, bool p_backbuffer, int p_screen_level);
 
 	bool debug_redraw = false;
 	Color debug_redraw_color;
@@ -673,7 +675,7 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
 	};
 
 	inline RID _get_pipeline_specialization_or_ubershader(CanvasShaderData *p_shader_data, PipelineKey &r_pipeline_key, PushConstant &r_push_constant, RID p_mesh_instance = RID(), void *p_surface = nullptr, uint32_t p_surface_index = 0, RID *r_vertex_array = nullptr);
-	void _render_batch_items(RenderTarget p_to_render_target, int p_item_count, const Transform2D &p_canvas_transform_inverse, Light *p_lights, bool &r_sdf_used, bool p_to_backbuffer = false, RenderingServerTypes::RenderInfo *r_render_info = nullptr);
+	void _render_batch_items(RenderTarget p_to_render_target, int p_item_count, const Transform2D &p_canvas_transform_inverse, Light *p_lights, bool &r_sdf_used, int p_to_level = -1, int p_screen_level = 0, RenderingServerTypes::RenderInfo *r_render_info = nullptr);
 	void _record_item_commands(const Item *p_item, RenderTarget p_render_target, const Transform2D &p_base_transform, Item *&r_current_clip, Light *p_lights, bool &r_batch_broken, bool &r_sdf_used, Batch *&r_current_batch);
 	void _render_batch(RD::DrawListID p_draw_list, CanvasShaderData *p_shader_data, RenderingDevice::FramebufferFormatID p_framebuffer_format, Light *p_lights, const Batch *p_batch, RenderingServerTypes::RenderInfo *r_render_info = nullptr);
 	void _prepare_batch_texture_info(RID p_texture, TextureState &p_state, TextureInfo *p_info);

@@ -46,7 +46,29 @@ void JustAMCPNotificationBus::set_session_manager(MCPSessionManager *p_manager) 
 	session_manager = p_manager;
 }
 
-void JustAMCPNotificationBus::send_routed_json(const String &p_json_string, const String &p_session_id, int p_connection_id) const {
+// JSON::stringify leaves raw control characters (for example the ESC of colored process output) inside strings,
+// which makes the message invalid JSON for clients. Escape them before sending.
+static String _justamcp_json_safe(const String &p_json) {
+	bool dirty = false;
+	for (int i = 0; i < p_json.length(); i++) {
+		if (p_json[i] < 0x20) {
+			dirty = true;
+			break;
+		}
+	}
+	if (!dirty) {
+		return p_json;
+	}
+	String out;
+	for (int i = 0; i < p_json.length(); i++) {
+		const char32_t c = p_json[i];
+		out += c < 0x20 ? vformat("\\u%04x", (int)c) : String::chr(c);
+	}
+	return out;
+}
+
+void JustAMCPNotificationBus::send_routed_json(const String &p_json_raw, const String &p_session_id, int p_connection_id) const {
+	const String p_json_string = _justamcp_json_safe(p_json_raw);
 #if defined(MODULE_HTTPSERVER_ENABLED)
 	if (!HTTPServer::get_singleton()) {
 		return;
@@ -65,7 +87,8 @@ void JustAMCPNotificationBus::send_routed_json(const String &p_json_string, cons
 #endif
 }
 
-void JustAMCPNotificationBus::broadcast_json(const String &p_json_string) const {
+void JustAMCPNotificationBus::broadcast_json(const String &p_json_raw) const {
+	const String p_json_string = _justamcp_json_safe(p_json_raw);
 #if defined(MODULE_HTTPSERVER_ENABLED)
 	if (!HTTPServer::get_singleton()) {
 		return;

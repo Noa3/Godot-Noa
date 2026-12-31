@@ -131,6 +131,11 @@ private:
 		WorkerThreadPool::TaskID commit_task = WorkerThreadPool::INVALID_TASK_ID;
 		bool dirty = false;
 
+		// Number of geometries in the scene being built (pending) and in the scene that is currently used for raycasting.
+		// A scenario without geometry needs no camera rays, no raycast and no mip chain.
+		uint32_t pending_geometry_count = 0;
+		uint32_t geometry_count = 0;
+
 		RTCScene ebr_scene[2] = { nullptr, nullptr };
 		int current_scene_idx = 0;
 
@@ -140,7 +145,7 @@ private:
 		LocalVector<RID> removed_instances;
 
 		void _update_dirty_instance_thread(int p_idx, RID *p_instances);
-		void _update_dirty_instance(int p_idx, RID *p_instances);
+		void _update_dirty_instance(int p_idx, RID *p_instances, bool p_parallel);
 		void _transform_vertices_thread(uint32_t p_thread, TransformThreadData *p_data);
 		void _transform_vertices_range(const Vector3 *p_read, float *p_write, const Transform3D &p_xform, int p_from, int p_to);
 		static void _commit_scene(void *p_ud);

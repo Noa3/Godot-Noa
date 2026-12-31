@@ -95,8 +95,8 @@ Array JustAMCPRemoteControlTools::get_tool_schemas(bool p_register_only, bool p_
 			Vector<String>{}, Vector<String>{});
 	add_schema("focus_window", "Bring the editor or playtest window to the foreground.",
 			Vector<String>{}, Vector<String>{});
-	add_schema("remote_control_run_headless_script", "Runs one extends SceneTree script in a separate headless editor process sandboxed to the open project. execute_gdscript_snippet stays Expression-only.",
-			Vector<String>{ "script", "string", "path", "string", "source", "string", "timeout_ms", "number" }, Vector<String>{});
+	add_schema("remote_control_run_headless_script", "Privileged: runs one extends SceneTree script in a separate headless engine process with the rights of the editor. This is code execution, not a sandbox (the source filter is only a guard against mistakes). Disabled by default; needs blazium/justamcp/allow_eval and the tool switched on in the MCP tool settings. execute_gdscript_snippet stays Expression-only.",
+			Vector<String>{ "script", "string", "path", "string", "source", "string", "timeout_ms", "number" }, Vector<String>{}, false);
 
 	return tools;
 }

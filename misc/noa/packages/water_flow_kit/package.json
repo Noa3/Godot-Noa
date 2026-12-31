@@ -1,0 +1,14 @@
+{
+	"id": "water_flow_kit",
+	"name": "Water Flow Kit",
+	"version": "1.0.0",
+	"description": "How fast water runs: a Manning model (fall of the surface, bed roughness, amount of water, width) as pure functions, a FlowPath3D (a Path3D that knows speed, depth and white water at every point), velocity of the water at a world position for floating things, the speed for a scrolling water shader (also spline_kit's spline_water), and an undershot mill wheel. GDScript only, brings no water shader of its own.",
+	"install_to": "res://addons/water_flow_kit",
+	"addon_dir": "addons/water_flow_kit",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager. No plugin to enable.",
+		"Add a FlowPath3D node, draw its curve from the spring downstream, set width and discharge. Call apply_to_material() to drive the flow_speed of a water material (for example spline_kit's spline_water), velocity_at() for floating things.",
+		"Taken from an own game of the author (stream flow and mill race model), rewritten generically. No third-party code."
+	]
+}

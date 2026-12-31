@@ -257,7 +257,7 @@ String DedicatedServerDocker::make_dockerfile(const Settings &p_settings) {
 	t += "# Or:     docker compose up -d     (docker-compose.yml next to this file)\n";
 	t += "#\n";
 	t += "# - The image holds the program and the game package only (see .dockerignore). Settings are SERVER_* environment variables\n";
-	t += "#   (SERVER_PORT, SERVER_MAX_PLAYERS, ...) or a server.cfg that you mount to /app/server.cfg. No password is baked into the image.\n";
+	t += "#   (SERVER_PORT, SERVER_MAX_PLAYERS, ...) or a server.cfg that you mount to /app/server.cfg (see docker-compose.yml). No password is baked into the image.\n";
 	t += "# - /data is the only place that is written: saves, and the health file. Logs go to stdout (docker logs).\n";
 	t += "# - The program runs as user " + itos(USER_ID) + ", not as root. For a bind mount instead of a volume: chown the folder to " + itos(USER_ID) + ".\n";
 	t += "# - Add -i to the run line to type server commands later with 'docker attach' (leave with Ctrl+P, Ctrl+Q).\n";
@@ -314,7 +314,9 @@ String DedicatedServerDocker::make_compose(const Settings &p_settings) {
 	t += "      # SERVER_PASSWORD: \"${SERVER_PASSWORD}\"\n";
 	t += "    volumes:\n";
 	t += "      - data:/data\n";
-	t += "      - ./server.cfg:/app/server.cfg:ro\n";
+	t += "      # Settings from a file instead of SERVER_* variables: remove the # in front of the next line. It is off by default because\n";
+	t += "      # Docker Desktop refuses to mount a folder that is not shared with it (Settings > Resources > File sharing).\n";
+	t += "      # - ./server.cfg:/app/server.cfg:ro\n";
 	t += "    read_only: true\n";
 	t += "    tmpfs:\n";
 	t += "      - /tmp\n";

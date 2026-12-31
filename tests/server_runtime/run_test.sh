@@ -48,6 +48,7 @@ sleep 3
 kill -TERM $PID; wait $PID
 check "json log has our line" "grep -q '\"message\":\"test line\"' $OUT/server.log && grep -q '\"level\":\"info\"' $OUT/server.log"
 check "json log has engine output" "grep -q 'Server runtime ready' $OUT/server.log || grep -q 'Server is stopping' $OUT/server.log"
+check "no Unicode parsing error at start (sysfs files are not read as text)" "! grep -qs 'Unicode parsing error' $OUT/*.log"
 check "every log line is json" "python3 -c \"import json,sys; [json.loads(l) for l in open('$OUT/server.log')]\""
 "$GODOT" --headless --path "$DIR" -- --server --port=$PORT --server-log="$OUT/server.log" < /dev/null > "$OUT/1c.log" 2>&1 &
 PID=$!

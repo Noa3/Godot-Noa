@@ -2,11 +2,11 @@
 /*  register_types.cpp                                                    */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                            BLAZIUM ENGINE                              */
-/*                        https://blazium.app                             */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
-/* Copyright (c) 2024 Dragos Daian, Randolph William Aarseth II.          */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -35,19 +35,22 @@
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
 
-static ENV *env_singleton_global = nullptr;
+static ENV *env_singleton = nullptr;
 
 void initialize_dotenv_module(ModuleInitializationLevel p_level) {
-	if (p_level == MODULE_INITIALIZATION_LEVEL_CORE) {
-		env_singleton_global = memnew(ENV);
-		GDREGISTER_CLASS(ENV);
-		Engine::get_singleton()->add_singleton(Engine::Singleton("ENV", ENV::get_singleton()));
+	if (p_level != MODULE_INITIALIZATION_LEVEL_CORE) {
+		return;
 	}
+	GDREGISTER_CLASS(ENV);
+	env_singleton = memnew(ENV);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ENV", env_singleton));
 }
 
 void uninitialize_dotenv_module(ModuleInitializationLevel p_level) {
-	if (p_level == MODULE_INITIALIZATION_LEVEL_CORE) {
-		Engine::get_singleton()->remove_singleton("ENV");
-		memdelete(env_singleton_global);
+	if (p_level != MODULE_INITIALIZATION_LEVEL_CORE) {
+		return;
 	}
+	Engine::get_singleton()->remove_singleton("ENV");
+	memdelete(env_singleton);
+	env_singleton = nullptr;
 }

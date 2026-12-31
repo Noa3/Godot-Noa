@@ -69,18 +69,39 @@ layout(set = 0, binding = 2, std430) restrict buffer Count {
 	uint count;
 };
 
+// Second output set for the shadow passes: error selection only, no view culling.
+layout(set = 0, binding = 3, std430) restrict writeonly buffer ShadowCommands {
+	Command shadow_commands[];
+};
+
+layout(set = 0, binding = 4, std430) restrict buffer ShadowCount {
+	uint shadow_count;
+};
+
 layout(push_constant, std430) uniform Params {
 	vec3 camera; // object space
 	float k; // pixel_factor / threshold_px
 	uint cluster_count;
 	uint instance_slot;
-	uint flags; // 1: frustum culling, 2: back face (cone) culling
+	uint flags; // 1: frustum culling, 2: back face (cone) culling, 4: reset pass, 8: reset also clears the commands
 	uint pad;
 	vec4 planes[6]; // object space, normals point out of the frustum, unit length
 } params;
 
 void main() {
 	uint i = gl_GlobalInvocationID.x;
+	if ((params.flags & 4u) != 0u) {
+		// Reset pass: empties both outputs (and, for drivers without indirect count, zeroes all draws).
+		if (i == 0u) {
+			count = 0u;
+			shadow_count = 0u;
+		}
+		if ((params.flags & 8u) != 0u && i < params.cluster_count) {
+			commands[i] = Command(0u, 0u, 0u, 0, 0u);
+			shadow_commands[i] = Command(0u, 0u, 0u, 0, 0u);
+		}
+		return;
+	}
 	if (i >= params.cluster_count) {
 		return;
 	}
@@ -99,7 +120,10 @@ void main() {
 			return;
 		}
 	}
-	// Culling, only for the clusters that would be drawn.
+	Command cmd = Command(c.index_count, 1u, c.first_index, 0, params.instance_slot);
+	uint shadow_slot = atomicAdd(shadow_count, 1u);
+	shadow_commands[shadow_slot] = cmd;
+	// View culling, only for the clusters that would be drawn.
 	if ((params.flags & 1u) != 0u) {
 		for (int p = 0; p < 6; p++) {
 			if (dot(params.planes[p].xyz, c.self_sphere.xyz) - params.planes[p].w > c.self_sphere.w) {
@@ -114,7 +138,7 @@ void main() {
 		}
 	}
 	uint slot = atomicAdd(count, 1u);
-	commands[slot] = Command(c.index_count, 1u, c.first_index, 0, params.instance_slot);
+	commands[slot] = cmd;
 }
 )";
 
@@ -122,13 +146,13 @@ void BBMeshGPU::_free() {
 	if (rd == nullptr) {
 		return;
 	}
-	RID rids[] = { pipeline, shader, cluster_buffer, index_buffer, command_buffer, count_buffer, shadow_command_buffer, shadow_count_buffer };
+	RID rids[] = { uniform_set, pipeline, shader, cluster_buffer, index_buffer, command_buffer, count_buffer, shadow_command_buffer, shadow_count_buffer };
 	for (RID r : rids) {
 		if (r.is_valid()) {
 			rd->free_rid(r);
 		}
 	}
-	pipeline = shader = cluster_buffer = index_buffer = command_buffer = count_buffer = shadow_command_buffer = shadow_count_buffer = RID();
+	uniform_set = pipeline = shader = cluster_buffer = index_buffer = command_buffer = count_buffer = shadow_command_buffer = shadow_count_buffer = RID();
 }
 
 void BBMeshGPU::set_rendering_device(RenderingDevice *p_device) {
@@ -200,7 +224,19 @@ bool BBMeshGPU::create(const Ref<BBMeshData> &p_data) {
 	shader = rd->shader_create_from_spirv(stages, "BBMeshSelect");
 	ERR_FAIL_COND_V(!shader.is_valid(), false);
 	pipeline = rd->compute_pipeline_create(shader);
-	return pipeline.is_valid();
+	ERR_FAIL_COND_V(!pipeline.is_valid(), false);
+	// The buffers never change: one uniform set for the life of the instance.
+	Vector<RenderingDevice::Uniform> uniforms;
+	const RID buffers[5] = { cluster_buffer, command_buffer, count_buffer, shadow_command_buffer, shadow_count_buffer };
+	for (int b = 0; b < 5; b++) {
+		RenderingDevice::Uniform u;
+		u.uniform_type = RenderingDevice::UNIFORM_TYPE_STORAGE_BUFFER;
+		u.binding = b;
+		u.append_id(buffers[b]);
+		uniforms.push_back(u);
+	}
+	uniform_set = rd->uniform_set_create(uniforms, shader, 0);
+	return uniform_set.is_valid();
 }
 
 void BBMeshGPU::select(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px, uint32_t p_instance_slot) {
@@ -212,73 +248,94 @@ void BBMeshGPU::select(const Vector3 &p_camera_local, float p_pixel_factor, floa
 	select_view(params, false);
 }
 
-void BBMeshGPU::select_view(const SelectParams &p_params, bool p_shadow) {
-	ERR_FAIL_COND(!is_ready());
-	const RID commands = p_shadow ? shadow_command_buffer : command_buffer;
-	const RID counts = p_shadow ? shadow_count_buffer : count_buffer;
-	// Entries behind the count must be empty draws for drivers without indirect count.
-	rd->buffer_clear(commands, 0, cluster_count * COMMAND_STRIDE);
-	rd->buffer_clear(counts, 0, 4);
-
-	Vector<RenderingDevice::Uniform> uniforms;
-	const RID buffers[3] = { cluster_buffer, commands, counts };
-	for (int b = 0; b < 3; b++) {
-		RenderingDevice::Uniform u;
-		u.uniform_type = RenderingDevice::UNIFORM_TYPE_STORAGE_BUFFER;
-		u.binding = b;
-		u.append_id(buffers[b]);
-		uniforms.push_back(u);
-	}
-	RID set = rd->uniform_set_create(uniforms, shader, 0);
-
-	struct Params {
-		float camera[3];
-		float k;
-		uint32_t cluster_count;
-		uint32_t instance_slot;
-		uint32_t flags;
-		uint32_t pad;
-		float planes[6][4];
-	} params;
-	static_assert(sizeof(Params) == 128, "push constant size");
-	params.camera[0] = p_params.camera_local.x;
-	params.camera[1] = p_params.camera_local.y;
-	params.camera[2] = p_params.camera_local.z;
-	params.k = p_params.pixel_factor / MAX(p_params.threshold_px, 1e-6f);
-	params.cluster_count = cluster_count;
-	params.instance_slot = p_params.instance_slot;
-	params.pad = 0;
-	// Shadow selections must not be culled with the camera's view: casters outside the frustum or facing away
-	// from the camera still throw shadows into it.
-	params.flags = 0;
-	if (!p_shadow && p_params.frustum_culling) {
-		params.flags |= 1u;
-	}
-	if (!p_shadow && p_params.cone_culling) {
-		params.flags |= 2u;
-	}
+void BBMeshGPU::_fill_push_constant(const SelectParams &p_params, uint32_t p_flags, PushConstant &r_pc) const {
+	r_pc.camera[0] = p_params.camera_local.x;
+	r_pc.camera[1] = p_params.camera_local.y;
+	r_pc.camera[2] = p_params.camera_local.z;
+	r_pc.k = p_params.pixel_factor / MAX(p_params.threshold_px, 1e-6f);
+	r_pc.cluster_count = cluster_count;
+	r_pc.instance_slot = p_params.instance_slot;
+	r_pc.pad = 0;
+	r_pc.flags = p_flags;
 	for (int i = 0; i < 6; i++) {
-		params.planes[i][0] = p_params.planes[i].normal.x;
-		params.planes[i][1] = p_params.planes[i].normal.y;
-		params.planes[i][2] = p_params.planes[i].normal.z;
-		params.planes[i][3] = p_params.planes[i].d;
+		r_pc.planes[i][0] = p_params.planes[i].normal.x;
+		r_pc.planes[i][1] = p_params.planes[i].normal.y;
+		r_pc.planes[i][2] = p_params.planes[i].normal.z;
+		r_pc.planes[i][3] = p_params.planes[i].d;
 	}
-
-	RenderingDevice::ComputeListID cl = rd->compute_list_begin();
-	rd->compute_list_bind_compute_pipeline(cl, pipeline);
-	rd->compute_list_bind_uniform_set(cl, set, 0);
-	rd->compute_list_set_push_constant(cl, &params, sizeof(params));
-	rd->compute_list_dispatch(cl, (cluster_count + 63) / 64, 1, 1);
-	rd->compute_list_end();
-	rd->free_rid(set);
 }
 
-void BBMeshGPU::run_pending() {
-	if (!is_ready()) {
+uint32_t BBMeshGPU::_select_flags(const SelectParams &p_params) {
+	// The shadow set is written by the same pass and never view culled: casters outside the frustum or facing away
+	// from the camera still throw shadows into it.
+	uint32_t flags = 0;
+	if (p_params.frustum_culling) {
+		flags |= 1u;
+	}
+	if (p_params.cone_culling) {
+		flags |= 2u;
+	}
+	return flags;
+}
+
+bool BBMeshGPU::is_unchanged(const SelectParams &p_params) {
+	const bool same = has_last_params && last_params.camera_local == p_params.camera_local && last_params.pixel_factor == p_params.pixel_factor && last_params.threshold_px == p_params.threshold_px && last_params.instance_slot == p_params.instance_slot && last_params.frustum_culling == p_params.frustum_culling && last_params.cone_culling == p_params.cone_culling && (!p_params.frustum_culling || (last_params.planes[0] == p_params.planes[0] && last_params.planes[1] == p_params.planes[1] && last_params.planes[2] == p_params.planes[2] && last_params.planes[3] == p_params.planes[3] && last_params.planes[4] == p_params.planes[4] && last_params.planes[5] == p_params.planes[5]));
+	last_params = p_params;
+	has_last_params = true;
+	return same;
+}
+
+void BBMeshGPU::run_batch(const Vector<BatchEntry> &p_entries) {
+	if (p_entries.is_empty()) {
 		return;
 	}
-	select_view(pending, false);
-	select_view(pending, true);
+	// Two compute lists for the whole batch: reset every output, then select for every instance (the list end is
+	// the barrier between them). A draw list per instance would cost more CPU than the selection saves.
+	RenderingDevice *rd = nullptr;
+	for (const BatchEntry &e : p_entries) {
+		if (e.gpu->is_ready()) {
+			rd = e.gpu->rd;
+			break;
+		}
+	}
+	if (rd == nullptr) {
+		return;
+	}
+	// Entries behind the count must be empty draws for drivers without indirect count.
+	const uint32_t clear_flag = rd->has_feature(RenderingDevice::SUPPORTS_DRAW_INDIRECT_COUNT) ? 0u : 8u;
+	for (int pass = 0; pass < 2; pass++) {
+		RenderingDevice::ComputeListID cl = rd->compute_list_begin();
+		for (const BatchEntry &e : p_entries) {
+			BBMeshGPU *g = e.gpu.ptr();
+			if (!g->is_ready()) {
+				continue;
+			}
+			PushConstant pc;
+			g->_fill_push_constant(e.params, pass == 0 ? (4u | clear_flag) : _select_flags(e.params), pc);
+			rd->compute_list_bind_compute_pipeline(cl, g->pipeline);
+			rd->compute_list_bind_uniform_set(cl, g->uniform_set, 0);
+			rd->compute_list_set_push_constant(cl, &pc, sizeof(pc));
+			rd->compute_list_dispatch(cl, pass == 0 && clear_flag == 0 ? 1 : (g->cluster_count + 63) / 64, 1, 1);
+		}
+		rd->compute_list_end();
+	}
+}
+
+void BBMeshGPU::run_batch_ptr(uint64_t p_batch) {
+	Vector<BatchEntry> *batch = reinterpret_cast<Vector<BatchEntry> *>(p_batch);
+	run_batch(*batch);
+	memdelete(batch);
+}
+
+void BBMeshGPU::select_view(const SelectParams &p_params, bool p_shadow) {
+	ERR_FAIL_COND(!is_ready());
+	// Writes both command sets; p_shadow only says which one the caller is going to look at.
+	Vector<BatchEntry> one;
+	BatchEntry e;
+	e.gpu = Ref<BBMeshGPU>(this);
+	e.params = p_params;
+	one.push_back(e);
+	run_batch(one);
 }
 
 void BBMeshGPU::select_culled(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px, const TypedArray<Plane> &p_planes, bool p_frustum, bool p_cones, bool p_shadow) {

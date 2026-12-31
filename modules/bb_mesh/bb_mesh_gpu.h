@@ -69,7 +69,22 @@ private:
 	RID shadow_count_buffer;
 	RID shader;
 	RID pipeline;
-	SelectParams pending;
+	RID uniform_set;
+	SelectParams last_params;
+	bool has_last_params = false;
+
+	struct PushConstant {
+		float camera[3];
+		float k;
+		uint32_t cluster_count;
+		uint32_t instance_slot;
+		uint32_t flags;
+		uint32_t pad;
+		float planes[6][4];
+	};
+	static_assert(sizeof(PushConstant) == 128, "push constant size");
+	void _fill_push_constant(const SelectParams &p_params, uint32_t p_flags, PushConstant &r_pc) const;
+	static uint32_t _select_flags(const SelectParams &p_params);
 
 	void _free();
 
@@ -100,9 +115,18 @@ public:
 	RID get_index_buffer() const { return index_buffer; }
 	int get_max_draw_count() const { return cluster_count; }
 
-	// Main thread: remember the parameters; render thread: run the selection for both command sets (color and shadow).
-	void queue_select(const SelectParams &p_params) { pending = p_params; }
-	void run_pending();
+	// One selection of a batch: both command sets (color and shadow) of one instance.
+	// True when p_params equal the ones of the last call that returned false: the outputs are still valid, skip it.
+	bool is_unchanged(const SelectParams &p_params);
+
+	struct BatchEntry {
+		Ref<BBMeshGPU> gpu;
+		SelectParams params;
+	};
+	// Render thread: runs all entries in two compute lists. run_batch_ptr takes (and frees) a heap Vector<BatchEntry>
+	// so that it can be called through call_on_render_thread.
+	static void run_batch(const Vector<BatchEntry> &p_entries);
+	static void run_batch_ptr(uint64_t p_batch);
 
 	// Scripting/test wrapper of select_view(): p_planes are the six frustum planes in object space (normals out).
 	void select_culled(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px, const TypedArray<Plane> &p_planes, bool p_frustum, bool p_cones, bool p_shadow);

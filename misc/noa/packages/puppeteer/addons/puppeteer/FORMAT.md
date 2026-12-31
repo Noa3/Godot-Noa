@@ -78,7 +78,7 @@ A motion drives sliders with curves and fades in and out over the sliders' own v
 
 ## chains
 
-`{"id", "segments": 1..8, "length", "stiffness": "soft"|"low"|"mid"|"high" or "frequency": Hz, "drag": 0..1, "wind": 0..1, "intensity": 0..2,
+`{"id", "segments": 1..8, "length", "stiffness": "soft"|"low"|"mid"|"high" or "frequency": Hz, "drag": 0..1, "damping": 0..2 (optional), "wind": 0..1, "intensity": 0..2,
 "reach", "tilt", "inputs": [{"param", "weight", "kind": "x"|"angle"}], "outputs": [{"segment": 0..n-1 | "tip", "param", "scale"}]}`.
 Optional (a figure without `chains` is not touched). A chain is a row of rods that hangs from a root and swings (long hair, a skirt, a
 tail), solved with position-based constraints. The root moves with the input sliders (normalised to -1..1 around the middle of their

@@ -9,13 +9,14 @@ extends RefCounted
 ## time, not on frames, and moves on critically damped springs that are solved exactly: the same at 30 or 144 frames per
 ## second, and a long frame (a loading hitch) never overshoots.
 ##
-## The idea is that of layered-avatar-studio's "calm idle" (MIT, Tenshi Hinanawi), written again for Puppeteer: see
-## THIRD_PARTY_NOTICES.md in this folder's parent.
+## Our own design. Each action (a glance or a gesture) is written down as a short script of timed targets for the springs; the
+## clock plays the script and, when it has run out and the rest is over, draws the next action. The random numbers are drawn
+## only when an action is planned, never per frame, so the same seed gives the same idle at any frame rate.
 
 ## Rest after a pointer, a motion or a slider lets go, in seconds.
-const RESUME := 1.5
+const RESUME := 1.3
 ## The head starts to follow a glance this long after the eyes, in seconds.
-const HEAD_DELAY := 0.25
+const HEAD_DELAY := 0.3
 
 ## Seconds between two actions at rest: [min, max].
 var rest := Vector2(2.5, 6.0)
@@ -32,128 +33,177 @@ var head_x := 0.0
 var head_y := 0.0
 var head_z := 0.0
 
+# the five springs, in the order of the outputs above
+const _GAZE_X := 0
+const _GAZE_Y := 1
+const _HEAD_X := 2
+const _HEAD_Y := 3
+const _HEAD_Z := 4
+## Seconds a spring takes to settle (the eyes are quick, the head is slow).
+const _SETTLE := [0.5, 0.5, 0.9, 0.4, 0.55]
+## Biggest time that one call counts, so a hitch does not play a whole minute of script at once.
+const _MAX_STEP := 0.25
+## After a glance or gesture the springs get this long to come home before the rest is counted.
+const _SETTLE_AFTER := 0.6
+
 var _rng := RandomNumberGenerator.new()
-var _time := 0.0
-var _until := 0.0
-var _side := 0
-var _glances := 0
-var _head_at := -1.0
-var _head_target := Vector2.ZERO # x = turn, y = tilt
-var _shake: Array = [] # [time, value] steps still to come
-var _pulse: Array = [] # [time, axis ("y" or "z"), value]
-var _spring_pos := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0]) # gaze x, gaze y, head x, head y, head z
-var _spring_vel := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0])
-var _target := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0])
-var _speed := PackedFloat32Array([0.15, 0.15, 0.55, 0.4, 0.4]) # seconds to settle, per spring
+var _clock := 0.0
+var _next_action := 0.0 # the time the next action is planned
+var _script: Array = [] # steps still to play: [time, spring, target], in order of time
+var _last_side := 0
+var _acted := false # there has been a glance; gestures come only after it
+var _pos := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0])
+var _vel := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0])
+var _goal := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0])
 
 
 func _init(seed_value := 0) -> void:
-	if seed_value == 0:
-		_rng.randomize()
-	else:
-		_rng.seed = seed_value
-	_until = RESUME + _rng.randf_range(rest.x, rest.y) * 0.5
+	_rng.seed = seed_value
+	_next_action = _between(rest)
 
 
-## Moves time forward by [param delta] seconds. [param held] = something else moves the head or the eyes (the pointer, a
-## motion, a slider): everything goes back to the center and waits.
+## Moves on by [param delta] seconds. [param held] = something else drives the figure (the pointer, a motion): everything returns
+## to the center and nothing new starts until [constant RESUME] after it lets go.
 func step(delta: float, held := false) -> void:
-	delta = clampf(delta, 0.0, 10.0)
-	_time += delta
+	if not is_finite(delta) or delta <= 0.0:
+		return
+	delta = minf(delta, _MAX_STEP)
+	var end := _clock + delta
 	if held:
-		for k in 5:
-			_target[k] = 0.0
-		_head_at = -1.0
-		_shake.clear()
-		_pulse.clear()
-		_side = 0
-		_until = maxf(_until, _time + RESUME)
+		_script.clear()
+		_goal.fill(0.0)
+		_next_action = end + RESUME
+		_run_springs(delta)
+		_clock = end
 	else:
-		_schedule()
-	for k in 5:
-		_solve(k, delta)
-	gaze_x = _spring_pos[0] * amount
-	gaze_y = _spring_pos[1] * amount
-	head_x = _spring_pos[2] * amount
-	head_y = _spring_pos[3] * amount
-	head_z = _spring_pos[4] * amount
+		# play the frame in pieces that end at the moment of each step of the script, so that a step starts exactly on time
+		# whatever the frame rate
+		while true:
+			var due := end
+			var planning := false
+			if not _script.is_empty():
+				due = minf(end, maxf(_clock, float((_script[0] as Array)[0])))
+			elif _next_action < end:
+				due = maxf(_clock, _next_action)
+				planning = true
+			if due > _clock:
+				_run_springs(due - _clock)
+				_clock = due
+			if planning:
+				_plan()
+			elif not _script.is_empty() and float((_script[0] as Array)[0]) <= _clock:
+				var play: Array = _script.pop_front()
+				_goal[int(play[1])] = float(play[2])
+			else:
+				break
+	gaze_x = _out(_GAZE_X)
+	gaze_y = _out(_GAZE_Y)
+	head_x = _out(_HEAD_X)
+	head_y = _out(_HEAD_Y)
+	head_z = _out(_HEAD_Z)
 
 
-## True while nothing has left the center by more than a hair (the figure then writes nothing).
+## True while nothing moves: no action is playing and every spring is home.
 func is_at_rest() -> bool:
-	for k in 5:
-		if absf(_spring_pos[k]) > 0.002 or absf(_target[k]) > 0.0:
+	if not _script.is_empty():
+		return false
+	for i in 5:
+		if absf(_goal[i]) > 0.0 or absf(_pos[i]) > 0.002 or absf(_vel[i]) > 0.01:
 			return false
 	return true
 
 
-func _schedule() -> void:
-	if _head_at >= 0.0 and _time >= _head_at:
-		_target[2] = _head_target.x
-		_target[4] = _head_target.y
-		_head_at = -1.0
-	while not _shake.is_empty() and _time >= float((_shake[0] as Array)[0]):
-		_target[2] = float((_shake[0] as Array)[1])
-		_shake.pop_front()
-	while not _pulse.is_empty() and _time >= float((_pulse[0] as Array)[0]):
-		var p: Array = _pulse.pop_front()
-		_target[3 if p[1] == "y" else 4] = float(p[2])
-	if _time < _until:
-		return
-	# An action starts at its nominal time, not at the frame that notices it, so the sequence does not depend on the
-	# frame rate (a late frame must not push every later action back).
-	var at := _until
-	if _side == 0:
-		var gesture := gestures and _rng.randf() < (0.9 if _glances > 0 else 0.5)
-		if gesture:
-			_gesticulate(at)
-		else:
-			_look(1 if _rng.randf() < 0.5 else -1, at)
-			_glances += 1
-	else:
-		# after the hold: look back, or across to the other side now and then
-		_look(-_side if _rng.randf() < 0.3 else 0, at)
+func _between(range_: Vector2) -> float:
+	var low := minf(range_.x, range_.y)
+	var high := maxf(range_.x, range_.y)
+	return _rng.randf_range(maxf(0.0, low), maxf(0.0, high))
 
 
-func _look(side: int, at: float) -> void:
-	var size := 0.7 + 0.3 * _rng.randf() if side != 0 else 0.0
-	var cross := side != 0 and _side != 0
-	_target[0] = float(side) * size * 0.9
-	_target[1] = 0.0 if side == 0 else (_rng.randf() - 0.35) * 0.3
-	_speed[0] = 0.25 if cross else 0.15
-	_head_target = Vector2(float(side) * size * 0.4, float(side) * size * 0.12 * (1.0 if _rng.randf() < 0.5 else -1.0))
-	_head_at = at + HEAD_DELAY
-	_side = side
-	if side == 0:
-		_until = at + 1.0 + _rng.randf_range(rest.x, rest.y)
-	else:
-		_until = at + (1.4 if cross else 1.0) + _rng.randf_range(hold.x, hold.y)
+func _run_springs(dt: float) -> void:
+	for i in 5:
+		_advance(i, dt)
 
 
-func _gesticulate(at: float) -> void:
-	_glances = 0
-	var kind := _rng.randi() % 3
-	var dir := 1.0 if _rng.randf() < 0.5 else -1.0
-	match kind:
-		0: # tilt
-			_pulse = [[at, "z", dir * 0.45], [at + 1.1, "z", 0.0]]
-			_until = at + 1.8 + _rng.randf_range(rest.x, rest.y)
-		1: # nod
-			_pulse = [[at, "y", -0.4], [at + 0.35, "y", 0.1], [at + 0.7, "y", 0.0]]
-			_until = at + 1.2 + _rng.randf_range(rest.x, rest.y)
-		_: # small shake
-			_shake = [[at, dir * 0.3], [at + 0.3, -dir * 0.3], [at + 0.6, dir * 0.18], [at + 0.9, 0.0]]
-			_until = at + 1.4 + _rng.randf_range(rest.x, rest.y)
+func _out(i: int) -> float:
+	return clampf(_pos[i], -1.0, 1.0) if amount > 0.0 else 0.0
 
 
-## Critically damped spring, solved exactly for any step: no overshoot, no blow-up with a long frame.
-func _solve(k: int, dt: float) -> void:
-	if dt <= 0.0:
-		return
-	var w := 2.0 / maxf(0.01, _speed[k])
-	var x := _spring_pos[k] - _target[k]
-	var v := _spring_vel[k]
-	var e := exp(-w * dt)
-	var t := v + w * x
-	_spring_pos[k] = _target[k] + (x + t * dt) * e
-	_spring_vel[k] = (v - w * t * dt) * e
+## Plans the next action, from now, as a script.
+func _plan() -> void:
+	var glance := not _acted or not gestures or _rng.randf() < 0.55
+	var length := _plan_glance() if glance else _plan_gesture()
+	_acted = true
+	_next_action = _clock + length + _SETTLE_AFTER + _between(rest)
+
+
+## A glance to one side (mostly the other side than last time); the eyes go first, the head follows later and less far. Returns
+## how long the script runs.
+func _plan_glance() -> float:
+	var side := 1 if _rng.randf() < 0.5 else -1
+	if _last_side != 0 and _rng.randf() < 0.7:
+		side = -_last_side
+	_last_side = side
+	var scale := clampf(amount, 0.0, 1.0)
+	var eyes := side * _rng.randf_range(0.45, 0.9) * scale
+	var up := _rng.randf_range(-0.3, 0.25) * scale
+	var follow := _rng.randf_range(0.3, 0.55)
+	var tilt := side * _rng.randf_range(0.05, 0.25) * scale
+	var held_for := _between(hold)
+	var at := _clock
+	_put(at, _GAZE_X, eyes)
+	_put(at, _GAZE_Y, up)
+	_put(at + HEAD_DELAY, _HEAD_X, eyes * follow)
+	_put(at + HEAD_DELAY, _HEAD_Z, tilt)
+	var back := at + held_for
+	_put(back, _GAZE_X, 0.0)
+	_put(back, _GAZE_Y, 0.0)
+	_put(back + HEAD_DELAY, _HEAD_X, 0.0)
+	_put(back + HEAD_DELAY, _HEAD_Z, 0.0)
+	return held_for + HEAD_DELAY
+
+
+## A small gesture of the head only: a tilt, a nod or a shake. Returns how long the script runs.
+func _plan_gesture() -> float:
+	var scale := clampf(amount, 0.0, 1.0)
+	var kind := _rng.randi_range(0, 2)
+	var at := _clock
+	if kind == 0: # tilt and hold
+		var side := 1.0 if _rng.randf() < 0.5 else -1.0
+		var hold_for := _rng.randf_range(0.8, 1.6)
+		_put(at, _HEAD_Z, side * _rng.randf_range(0.3, 0.6) * scale)
+		_put(at + hold_for, _HEAD_Z, 0.0)
+		return hold_for
+	if kind == 1: # nod: down, up a little, down, home
+		var depth := _rng.randf_range(0.3, 0.5) * scale
+		var beat := _rng.randf_range(0.22, 0.34)
+		for n in 4:
+			_put(at + beat * float(n), _HEAD_Y, depth * (1.0 if n % 2 == 0 else 0.15))
+		_put(at + beat * 4.0, _HEAD_Y, 0.0)
+		return beat * 4.0
+	# shake: left and right, each a little less
+	var swing := _rng.randf_range(0.3, 0.5) * scale
+	var sign_ := 1.0 if _rng.randf() < 0.5 else -1.0
+	var gap := _rng.randf_range(0.26, 0.38)
+	for n in 4:
+		_put(at + gap * float(n), _HEAD_X, sign_ * swing * pow(0.75, n))
+		sign_ = -sign_
+	_put(at + gap * 4.0, _HEAD_X, 0.0)
+	return gap * 4.0
+
+
+## Adds a step to the script, keeping it in order of time (steps at the same time keep the order they were added).
+func _put(time: float, spring: int, target: float) -> void:
+	var at := _script.size()
+	while at > 0 and float((_script[at - 1] as Array)[0]) > time:
+		at -= 1
+	_script.insert(at, [time, spring, target])
+
+
+## One spring, solved exactly for a step of [param dt]: critically damped, so it never overshoots, whatever the step.
+func _advance(i: int, dt: float) -> void:
+	var omega := 6.0 / float(_SETTLE[i])
+	var offset := _pos[i] - _goal[i]
+	var carry := _vel[i] + omega * offset
+	var decay := exp(-omega * dt)
+	_pos[i] = _goal[i] + (offset + carry * dt) * decay
+	_vel[i] = (_vel[i] - omega * carry * dt) * decay

@@ -25,6 +25,8 @@ func _initialize() -> void:
 	test_wav()
 	test_timeline_and_stream()
 	test_cues()
+	test_lip_hard()
+	test_idle_hard()
 	test_idle()
 	await test_figure()
 	await test_mouth_width()
@@ -259,6 +261,160 @@ func test_cues() -> void:
 	var notlist := PuppeteerSpeechCues.parse({"t": 1})
 	check(notlist.expressions.is_empty() and notlist.warnings.size() == 1, "not a list: ignored with a warning")
 	check(PuppeteerSpeechCues.from_file("res://nope.json").warnings.size() == 1, "a missing cue file warns")
+	test_cues_hard()
+
+
+func test_cues_hard() -> void:
+	# cues at the same time keep the order of the file, the last one counts
+	var ties := PuppeteerSpeechCues.parse([{"t": 1.0, "expression": "a"}, {"t": 1.0, "expression": "b"}, {"t": 0.0, "expression": "c"}])
+	check(ties.expression_at(1.0) == "b" and ties.expression_at(0.5) == "c" and ties.expression_at(-3.0) == "", "ties keep the file order; before the first cue there is none")
+	# null takes the expression away, a number as time may be an int, NAN and INF are refused
+	var odd := PuppeteerSpeechCues.parse([{"t": 1, "expression": "a"}, {"t": 2, "expression": null}, {"t": NAN, "expression": "x"}, {"t": INF, "motion": "x"}, {"t": "1", "motion": "x"}, {"t": 3, "motion": ""}, {"t": 4, "motion": null}])
+	check(odd.expression_at(1.5) == "a" and odd.expression_at(2.5) == "" and odd.motions.is_empty() and odd.warnings.size() == 5, "null is neutral; NAN, INF, a text as time and empty motion names are dropped (%s)" % str(odd.warnings))
+	# a list of known names can be a PackedStringArray, an Array or a Dictionary
+	var names := PuppeteerSpeechCues.parse([{"t": 0, "expression": "a"}, {"t": 0, "motion": "m"}], ["a"], {"m": 1})
+	check(names.warnings.is_empty() and names.expressions.size() == 1 and names.motions.size() == 1, "known names as an Array and as a Dictionary")
+	var wrong := PuppeteerSpeechCues.parse([{"t": 0, "expression": "a"}], 5, 5)
+	check(wrong.expressions.is_empty() and wrong.warnings.size() == 1, "known names of an odd type accept nothing")
+	# very long lists are cut with one warning, and a thousand cues still sort and search
+	var many := []
+	for i in 30000:
+		many.append({"t": float(30000 - i), "expression": "e%d" % i})
+	var cut := PuppeteerSpeechCues.parse(many)
+	check(cut.expressions.size() == PuppeteerSpeechCues.MAX_ENTRIES and cut.warnings.size() == 1, "a list over the limit is cut")
+	check(float((cut.expressions[0] as Dictionary)["t"]) <= float((cut.expressions[1] as Dictionary)["t"]), "and sorted")
+	# files: bad JSON and a file over the limit
+	var path := "user://_cues_test.json"
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string("[{\"t\": 1,")
+	f.close()
+	var broken := PuppeteerSpeechCues.from_file(path)
+	check(broken.expressions.is_empty() and broken.warnings.size() == 1, "a file that is not JSON warns once")
+	f = FileAccess.open(path, FileAccess.WRITE)
+	f.store_string("[{\"t\": 1, \"expression\": \"a\"}]")
+	f.close()
+	check(PuppeteerSpeechCues.from_file(path).expression_at(2.0) == "a", "a good file is read")
+	f = FileAccess.open(path, FileAccess.WRITE)
+	f.store_buffer(PackedByteArray([32]).duplicate())
+	f.seek(PuppeteerSpeechCues.MAX_FILE_BYTES + 1)
+	f.store_8(32)
+	f.close()
+	check(PuppeteerSpeechCues.from_file(path).warnings.size() == 1, "a file over the size limit is ignored")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func test_lip_hard() -> void:
+	# a sound with NAN and INF in it, or only silence, or a single sample
+	var bad := pcm_of([[0.5, 0.5]])
+	bad[100] = NAN
+	bad[200] = INF
+	var vol := PuppeteerLipTrack.loudness(bad, 16000.0)
+	var finite := true
+	for v in vol:
+		finite = finite and is_finite(v) and v >= 0.0 and v <= 1.0
+	check(vol.size() == 50 and finite, "NAN and INF in the sound leave a sane loudness")
+	check(PuppeteerLipTrack.loudness(pcm_of([[1.0, 0.0]]), 16000.0).size() == 100 and PuppeteerLipTrack.loudness(pcm_of([[1.0, 0.0]]), 16000.0)[50] == 0.0, "only silence gives zeros")
+	check(PuppeteerLipTrack.loudness(PackedFloat32Array([0.5]), 16000.0).size() == 1, "one sample is one value")
+	check(PuppeteerLipTrack.loudness(pcm_of([[1.0, 0.5]]), 0.0).is_empty() and PuppeteerLipTrack.loudness(pcm_of([[1.0, 0.5]]), NAN).is_empty(), "a rate that is no rate gives nothing")
+	# the same speech at another volume gives the same loudness
+	var quiet := PuppeteerLipTrack.loudness(pcm_of([[1.0, 0.05]]), 16000.0)
+	var loud := PuppeteerLipTrack.loudness(pcm_of([[1.0, 0.9]]), 16000.0)
+	check(absf(quiet[50] - loud[50]) < 0.02, "loudness does not depend on the volume of the recording")
+	# a very fast or very long vowel file is refused, odd weights are tolerated
+	var fast := vowel_file([[0.2, 0]])
+	fast["rate"] = 1.0e9
+	check(PuppeteerLipTrack.validate_timeline(fast).contains("rate"), "an absurd rate is refused")
+	var odd := vowel_file([[0.5, 0]])
+	(odd["w"] as Array)[3] = [-5.0, 1.0e9, 0.0, 0.0, 0.0]
+	var t := PuppeteerLipTrack.from_timeline(odd)
+	var m := t.sample(0.3)
+	check(t != null and is_finite(m.x) and m.x >= 0.0 and m.x <= 1.0 and absf(m.y) <= 1.0 and m.z >= 0.0 and m.z <= 1.0, "negative and huge weights keep the mouth in range")
+	check(t.sample(NAN) == Vector3.ZERO, "NAN time: shut mouth")
+	# no smoothing: the mouth follows the file step by step, and a negative window counts as none
+	var hard := PuppeteerLipTrack.from_timeline(vowel_file([[0.4, -1], [0.4, 0], [0.4, -1]]), [], {"smooth": -1.0, "lead": 0.0})
+	check(hard.sample(0.37).x < 0.01 and hard.sample(0.43).x > 0.8 and hard.sample(0.43).x - hard.sample(0.37).x > 0.7, "smooth 0 gives sharp edges")
+	# a vowel file keeps its length while the loudness fades out after a sound (the fade is undone)
+	var fading := vowel_file([[0.4, 0], [0.4, -1]])
+	var vols: Array = fading["vol"]
+	for i in range(20, 40):
+		vols[i] = 0.9 * pow(0.78, i - 19)
+	var faded := PuppeteerLipTrack.from_timeline(fading, [], {"lead": 0.0})
+	check(faded.sample(0.6).x < 0.05, "the tail of a fading loudness does not hold the mouth open (%f)" % faded.sample(0.6).x)
+	# a WAV that stops in the middle of a sample frame, and one with no data
+	var cut := wav_of(pcm_of([[0.2, 0.5]]), 16000, true)
+	cut.data = cut.data.slice(0, cut.data.size() - 1)
+	var errors := []
+	check(PuppeteerLipTrack.decode_wav(cut, errors).size() == 3199, "a cut-off last frame is dropped")
+	var none := AudioStreamWAV.new()
+	errors.clear()
+	check(PuppeteerLipTrack.decode_wav(none, errors).is_empty() and errors.size() == 1, "a WAV without samples says so")
+	# a vowel file that is far too short for the sound warns
+	var sound := wav_of(pcm_of([[3.0, 0.5]]))
+	var short := PuppeteerLipTrack.from_timeline_and_stream(vowel_file([[0.5, 0]]), sound)
+	check(short != null and short.warnings.size() == 1 and short.warnings[0].contains("shorter"), "a much shorter file warns")
+
+
+func test_idle_hard() -> void:
+	# a step starts on time whatever the frame rate: 30 and 144 fps agree closely
+	var worst := 0.0
+	var a := PuppeteerCalmIdle.new(99)
+	var b := PuppeteerCalmIdle.new(99)
+	for k in 600: # every sixth of a second both have run the same time
+		for i in 5:
+			a.step(1.0 / 30.0)
+		for i in 24:
+			b.step(1.0 / 144.0)
+		worst = maxf(worst, maxf(absf(a.gaze_x - b.gaze_x), absf(a.head_z - b.head_z)))
+	check(worst < 0.02, "30 and 144 fps agree at the same moments (%f)" % worst)
+	# nothing moves while it is at rest, something moves while an action plays, and bad frame times are ignored
+	var idle := PuppeteerCalmIdle.new(3)
+	idle.step(NAN)
+	idle.step(-1.0)
+	idle.step(INF)
+	check(idle.is_at_rest() and idle.gaze_x == 0.0, "bad frame times change nothing")
+	var seen_motion := false
+	var seen_rest_after := false
+	for i in 3000:
+		idle.step(0.02)
+		if not idle.is_at_rest():
+			seen_motion = true
+		elif seen_motion:
+			seen_rest_after = true
+	check(seen_motion and seen_rest_after, "it moves and comes to rest again")
+	# without gestures the nod axis never moves
+	var plain := PuppeteerCalmIdle.new(11)
+	plain.gestures = false
+	var nod := 0.0
+	var turn := 0.0
+	for i in 6000:
+		plain.step(0.02)
+		nod = maxf(nod, absf(plain.head_y))
+		turn = maxf(turn, absf(plain.head_x))
+	check(nod == 0.0 and turn > 0.05, "no gestures: glances only (nod %f, turn %f)" % [nod, turn])
+	# with gestures all three kinds turn up over a long time
+	var full := PuppeteerCalmIdle.new(11)
+	var tilt_seen := false
+	var nod_seen := false
+	for i in 30000:
+		full.step(0.02)
+		nod_seen = nod_seen or absf(full.head_y) > 0.1
+		tilt_seen = tilt_seen or absf(full.head_z) > 0.2
+	check(nod_seen and tilt_seen, "gestures happen between the glances")
+	# a half amount stays within half
+	var half := PuppeteerCalmIdle.new(11)
+	half.amount = 0.5
+	var biggest := 0.0
+	for i in 6000:
+		half.step(0.02)
+		biggest = maxf(biggest, maxf(absf(half.gaze_x), absf(half.head_x)))
+	check(biggest <= 0.5, "amount 0.5 keeps the values within 0.5 (%f)" % biggest)
+	# swapped ranges and zero ranges do not hang
+	var odd := PuppeteerCalmIdle.new(2)
+	odd.rest = Vector2(0.0, 0.0)
+	odd.hold = Vector2(5.0, 1.0)
+	for i in 3000:
+		odd.step(0.02)
+	check(is_finite(odd.gaze_x), "swapped and empty ranges are fine")
 
 
 func test_idle() -> void:

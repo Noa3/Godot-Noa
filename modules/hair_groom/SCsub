@@ -1,0 +1,13 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_hair_groom = env_modules.Clone()
+
+# Godot source files
+env_hair_groom.add_source_files(env.modules_sources, "*.cpp")
+
+if env.editor_build:
+    env_hair_groom.add_source_files(env.modules_sources, "editor/*.cpp")

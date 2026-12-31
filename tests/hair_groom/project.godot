@@ -1,0 +1,7 @@
+; Godot-Noa test project for HairGroom (groom import from Alembic and USD, ribbon mesh), see docs/godot-noa/HAIR_GROOM.md
+config_version=5
+
+[application]
+
+config/name="hair_groom"
+run/main_script="res://main.gd"

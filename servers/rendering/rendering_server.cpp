@@ -4062,6 +4062,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/pathtracing/light_reuse_spatial", false); // Also reuse neighboring pixels: less noise per frame, but about 5 % darker on average (no MIS); leave off for accumulated pictures.
 	GLOBAL_DEF("rendering/pathtracing/radiance_cache/enabled", false); // Work in progress (stage 1: grid and debug view only, no lighting yet).
 	GLOBAL_DEF("rendering/pathtracing/radiance_cache/debug_cells", false); // Paint the first hit with its cache cell, to check the grid.
+	GLOBAL_DEF("rendering/pathtracing/shadow_rays_hardware_opaque", false); // Shadow rays let the hardware commit solid geometry instead of calling the shader for every triangle. Needs a restart.
 	GLOBAL_DEF("rendering/pathtracing/light_reuse", true); // ReSTIR-style reuse of the light choice for primary hits: fewer lamps missed per frame; costs two small images.
 	// Seconds to wait for a running ray tracing shader compile when the game closes; after that the process ends (games only, not the editor). 0 (default) waits for it.
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/shutdown_wait_seconds", PROPERTY_HINT_RANGE, "0,600,0.5,or_greater,suffix:s"), 0.0);

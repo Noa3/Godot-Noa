@@ -1035,6 +1035,11 @@ void main() {
 	if (!transparent && !alpha_scissor) {
 		return; // Ordinary opaque shadow candidate: accept immediately.
 	}
+	if (transparent && !alpha_scissor && !is_shadow_ray(payload.packed_bounces_flags)) {
+		// Blended geometry is flagged non-opaque for the shadow rays (RT_FLAG_SHADOW_HW_OPAQUE). Other rays never ran this
+		// shader for it, so they accept the hit as before.
+		return;
+	}
 
 	uint i0, i1, i2;
 	get_triangle_indices(geom, i0, i1, i2);

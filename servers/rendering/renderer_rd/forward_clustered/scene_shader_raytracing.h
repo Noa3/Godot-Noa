@@ -87,9 +87,10 @@ public:
 		RT_FLAG_VOLUMETRIC_FOG_ENABLED = (1 << 7),
 		RT_FLAG_DECALS_ENABLED = (1 << 8), // rendering/pathtracing/max_decals > 0.
 		RT_FLAG_LIGHT_REUSE_ENABLED = (1 << 9), // rendering/pathtracing/light_reuse: ReSTIR-style reuse of the light choice.
-		RT_FLAG_LIGHT_REUSE_SPATIAL = (1 << 10), // rendering/pathtracing/light_reuse_spatial: also reuse neighbours (faster, slightly darker).
+		RT_FLAG_LIGHT_REUSE_SPATIAL = (1 << 10), // rendering/pathtracing/light_reuse_spatial: also reuse neighbors (faster, slightly darker).
 		RT_FLAG_RADIANCE_CACHE = (1 << 11), // rendering/pathtracing/radiance_cache/enabled: world-space hash grid of light, see RAYTRACING.md.
 		RT_FLAG_RADIANCE_CACHE_DEBUG = (1 << 12), // rendering/pathtracing/radiance_cache/debug_cells: paint primary hits with their cache cell.
+		RT_FLAG_SHADOW_HW_OPAQUE = (1 << 13), // rendering/pathtracing/shadow_rays_hardware_opaque: shadow rays let the hardware commit solid geometry.
 	};
 
 	// Sample count encoding (must match shader RT_SAMPLE_MODE_* defines).
@@ -466,7 +467,7 @@ public:
 		bool uses_scene_depth = false; // Reads SCENE_DEPTH; gates the rt_scene_depth imageLoad
 		bool uses_instance_custom = false; // Gates the MultiMesh custom-data buffer read.
 		bool uses_model_matrix = false; // Reads MODEL_MATRIX; merged MultiMeshes then bind their instance transforms.
-		uint32_t uses_custom_attrib_mask = 0; // Bit n: reads vertex stream CUSTOMn; gates the attribute fetch.
+		uint32_t uses_custom_attrib_mask = 0; // Bit n: reads vertex stream custom; gates the attribute fetch.
 		bool uses_strand_hair = false; // render_mode rt_strand_hair: direct lights use the strand hair lobe (see raytracing_strand_hair_inc.glsl).
 		HashSet<StringName> strand_hair_uniforms; // Float/bool uniforms of the strand hair parameter contract that the shader declares.
 		bool is_procedural = false; // Uses intersection shader instead of triangle geometry

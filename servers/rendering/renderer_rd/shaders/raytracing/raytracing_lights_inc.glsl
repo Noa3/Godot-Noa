@@ -31,7 +31,7 @@ struct RTLightPacked {
 	uint energy; // fp16 specular, indirect.
 	uint masks; // cull_mask : 20, type : 2, unused : 2, shadow_ray_mask : 8.
 	uint attenuation_shadow; // fp16 attenuation, shadow opacity.
-	uint spot; // fp16 1 - cos(spot angle), 1 / spot attenuation; for area lights the width and height in metres.
+	uint spot; // fp16 1 - cos(spot angle), 1 / spot attenuation; for area lights the width and height in meters.
 	uint orientation_xy; // snorm16 quaternion x, y.
 	uint orientation_zw; // snorm16 quaternion z, w.
 	uint projector_texture; // index : 24, unused : 8.
@@ -53,7 +53,7 @@ struct RTLightData {
 	float shadow_opacity; // 0 skips the shadow ray; otherwise blends traced transmittance towards 1.
 	float one_minus_cos_spot; // 1 - cosine of the spot cone half-angle.
 	float inv_spot_attenuation; // Spot cone softness.
-	vec2 area_size; // Area lights: width (local X) and height (local Y) in metres.
+	vec2 area_size; // Area lights: width (local X) and height (local Y) in meters.
 	uint light_masks; // Bits 0-19: light_cull_mask (lighting test). Bits 24-31: TLAS shadow-ray mask.
 	uint projector_texture; // Bindless sRGB index, RT_LIGHT_NO_PROJECTOR when unset.
 	vec4 orientation; // Unit rotation quaternion (omni/spot); the spot cone points along local -Z.
@@ -272,7 +272,7 @@ vec3 lights_trace_shadow_ray(vec3 origin, vec3 direction, float max_dist, uint p
 
 	hitObjectEXT hitObject;
 	hitObjectTraceRayEXT(hitObject, tlas,
-			gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT | gl_RayFlagsNoOpaqueEXT,
+			gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT | RT_SHADOW_RAY_FLAGS,
 			p_shadow_mask, 0, 0, 0,
 			origin, 0.001, direction, max_dist - 0.001, 0);
 
@@ -297,7 +297,7 @@ vec3 lights_trace_shadow_ray(vec3 origin, vec3 direction, float max_dist, uint p
 	path_pack(payload, shadow_ps);
 
 	traceRayEXT(tlas,
-			gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT | gl_RayFlagsNoOpaqueEXT,
+			gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsSkipClosestHitShaderEXT | RT_SHADOW_RAY_FLAGS,
 			p_shadow_mask, 0, 0, 0,
 			origin, 0.001, direction, max_dist - 0.001, 0);
 
@@ -471,11 +471,11 @@ vec3 lights_transmittance_profile(MaterialProperties material, float t) {
 	float dd = -d * d;
 	if (material.transmittanceSkin) {
 		return (vec3(0.233, 0.455, 0.649) * exp(dd / 0.0064) +
-				       vec3(0.1, 0.336, 0.344) * exp(dd / 0.0484) +
-				       vec3(0.118, 0.198, 0.0) * exp(dd / 0.187) +
-				       vec3(0.113, 0.007, 0.007) * exp(dd / 0.567) +
-				       vec3(0.358, 0.004, 0.0) * exp(dd / 1.99) +
-				       vec3(0.078, 0.0, 0.0) * exp(dd / 7.41)) *
+					   vec3(0.1, 0.336, 0.344) * exp(dd / 0.0484) +
+					   vec3(0.118, 0.198, 0.0) * exp(dd / 0.187) +
+					   vec3(0.113, 0.007, 0.007) * exp(dd / 0.567) +
+					   vec3(0.358, 0.004, 0.0) * exp(dd / 1.99) +
+					   vec3(0.078, 0.0, 0.0) * exp(dd / 7.41)) *
 				material.transmittanceColor.a;
 	}
 	return exp(dd) * material.transmittanceColor.rgb * material.transmittanceColor.a;

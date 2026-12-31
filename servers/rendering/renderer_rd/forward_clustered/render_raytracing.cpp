@@ -5249,6 +5249,11 @@ void RTTlasBuilder::_fill_surface_key(const ShaderData *p_shader, const RTMateri
 	r_key.tlas_mask = p_tlas_mask;
 	r_key.opaque = !alpha_scissor;
 	r_material_flags = _rt_surface_mat_flags(p_shader, p_blend_class);
+	if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/shadow_rays_hardware_opaque") && (r_material_flags & RT_MAT_FLAG_TRANSPARENT)) {
+		// Shadow rays no longer force every triangle through the shader, so blended geometry (tinted shadows) has to say that
+		// it needs the any-hit shader, like cut-out geometry does.
+		r_key.opaque = false;
+	}
 	if (alpha_scissor) {
 		r_material_flags |= RT_MAT_FLAG_ALPHA_SCISSOR;
 	}

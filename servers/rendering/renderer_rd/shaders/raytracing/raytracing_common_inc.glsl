@@ -11,6 +11,7 @@ layout(constant_id = 0) const uint RT_FLAGS = 0u;
 #define RT_FLAG_FOG_ENABLED (1u << 2)
 #define RT_FLAG_DEPTH_COMPOSITE_ENABLED (1u << 5)
 #define RT_FLAG_VOLUMETRIC_FOG_ENABLED (1u << 7)
+#define RT_FLAG_SHADOW_HW_OPAQUE (1u << 13)
 
 // Unified TLAS masks: bit 0 = opaque camera lane, bit 1 = transparent camera
 // lane, bits 2-7 = shadow-caster groups.
@@ -24,7 +25,7 @@ layout(constant_id = 0) const uint RT_FLAGS = 0u;
 #define RT_SAMPLE_MODE_DYNAMIC 3u
 #define RT_GET_SAMPLE_MODE() ((RT_FLAGS >> RT_SAMPLE_MODE_SHIFT) & RT_SAMPLE_MODE_MASK)
 #define RT_GET_SAMPLE_COUNT() (RT_GET_SAMPLE_MODE() == RT_SAMPLE_MODE_DYNAMIC \
-				? max(1u, uint(get_rt_param(RT_PARAM_SAMPLE_COUNT)))          \
+				? max(1u, uint(get_rt_param(RT_PARAM_SAMPLE_COUNT))) \
 				: (1u << RT_GET_SAMPLE_MODE()))
 
 #define RT_MAX_BOUNCES_SHIFT 28u
@@ -33,6 +34,11 @@ layout(constant_id = 0) const uint RT_FLAGS = 0u;
 
 // Cull back faces by default; double-sided instances override via CULL_DISABLE flag.
 #define RT_RAY_FLAGS gl_RayFlagsCullBackFacingTrianglesEXT
+
+// Shadow and occlusion rays. They normally treat all geometry as non-opaque, so the shader sees every triangle, also solid ones.
+// With RT_FLAG_SHADOW_HW_OPAQUE the geometry's own opaque flag counts: solid geometry is committed by the hardware, and only
+// cut-out and blended geometry (flagged non-opaque on the CPU side) reaches the any-hit shader or the candidate loop.
+#define RT_SHADOW_RAY_FLAGS ((RT_FLAGS & RT_FLAG_SHADOW_HW_OPAQUE) != 0u ? 0u : uint(gl_RayFlagsNoOpaqueEXT))
 
 layout(set = 0, binding = 2, std140) uniform SceneDataBlock {
 	SceneData data;
@@ -87,7 +93,7 @@ float rt_ndc_depth(vec3 p_world_pos) {
 
 #ifdef RT_RADIANCE_CACHE
 // World-space radiance cache, stage 1: a hash grid of cells with a stored key and four counters, no lighting yet.
-// The cell is a cube of RT_RC_CELL_SIZE metres; RT_RC_CELL_COUNT (power of two) must match RC_CELL_COUNT in render_raytracing.cpp.
+// The cell is a cube of RT_RC_CELL_SIZE meters; RT_RC_CELL_COUNT (power of two) must match RC_CELL_COUNT in render_raytracing.cpp.
 #define RT_RC_CELL_SIZE 0.5
 #define RT_RC_CELL_COUNT 1048576u
 layout(set = 0, binding = 44, std430) buffer RTRadianceCache {

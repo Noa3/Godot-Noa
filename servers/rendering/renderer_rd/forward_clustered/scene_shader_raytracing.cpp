@@ -867,6 +867,10 @@ uint32_t SceneShaderRaytracing::compute_rt_flags(RID p_environment, bool p_fog_e
 		}
 	}
 
+	if (GLOBAL_GET_CACHED(bool, "rendering/pathtracing/shadow_rays_hardware_opaque")) {
+		flags |= RT_FLAG_SHADOW_HW_OPAQUE;
+	}
+
 	if (GLOBAL_GET("rendering/pathtracing/use_shader_execution_reordering") && RD::get_singleton()->has_feature(RD::SUPPORTS_RAYTRACING_INVOCATION_REORDER)) {
 		flags |= RT_FLAG_SER_ENABLED;
 	}

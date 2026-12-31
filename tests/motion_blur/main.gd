@@ -37,11 +37,13 @@ var use_taa := false
 var out_path := ""
 var failed := false
 
-# Catches every logged error, so that a failing script cannot end in "RESULT PASS".
+# Catches every logged error (not warnings), so that a failing script cannot end in "RESULT PASS".
 class ErrorCatcher extends Logger:
 	var on_error: Callable
 
-	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, _error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			return # Warnings are expected in some cases (an effect that cannot run says so).
 		on_error.call_deferred("%s:%d %s %s" % [file, line, code, rationale])
 
 var _error_catcher := ErrorCatcher.new()
@@ -198,6 +200,10 @@ func _blob_shape(img: Image) -> Dictionary:
 	return {"angle": rad_to_deg(0.5 * atan2(2.0 * cxy, cxx - cyy)), "sum": sum, "sx": sqrt(cxx), "sy": sqrt(cyy), "mx": mx, "my": my}
 
 # Only Forward+ has motion vectors for objects; the mobile renderer blurs the camera's movement only.
+# The mobile renderer cannot hand the depth buffer to an effect when MSAA is on: no blur at all, and no error.
+func _depth_unavailable() -> bool:
+	return RenderingServer.get_current_rendering_method() == "mobile" and get_viewport().msaa_3d != Viewport.MSAA_DISABLED
+
 func _has_object_motion() -> bool:
 	return RenderingServer.get_current_rendering_method() == "forward_plus"
 
@@ -236,6 +242,8 @@ func _run() -> void:
 				img.save_png(out_path)
 			if case_name == "off":
 				_check("width", width <= 2, "width=%d" % width)
+			elif _depth_unavailable():
+				_check("skipped_without_depth", width <= 2, "width=%d (no resolved depth with MSAA in the mobile renderer)" % width)
 			else:
 				# The kernel reaches about the whole blur length; allow a wide margin for the tails and the 3 percent limits.
 				_check("width", width >= expected * 0.6 and width <= expected * 1.25 + 2.0, "width=%d expected=%.1f" % [width, expected])

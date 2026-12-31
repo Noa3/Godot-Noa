@@ -64,6 +64,8 @@ void RenderSceneBuffersRD::_bind_methods() {
 	// Access to some core buffers so users don't need to know their names.
 	ClassDB::bind_method(D_METHOD("get_color_texture", "msaa"), &RenderSceneBuffersRD::_get_color_texture, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("get_color_layer", "layer", "msaa"), &RenderSceneBuffersRD::_get_color_layer, DEFVAL(false));
+	ClassDB::bind_method(D_METHOD("get_post_upscale_color_layer", "layer"), &RenderSceneBuffersRD::_get_post_upscale_color_layer);
+	ClassDB::bind_method(D_METHOD("get_post_upscale_size"), &RenderSceneBuffersRD::get_post_upscale_size);
 	ClassDB::bind_method(D_METHOD("get_depth_texture", "msaa"), &RenderSceneBuffersRD::_get_depth_texture, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("get_depth_layer", "layer", "msaa"), &RenderSceneBuffersRD::_get_depth_layer, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("get_velocity_texture", "msaa"), &RenderSceneBuffersRD::_get_velocity_texture, DEFVAL(false));
@@ -736,6 +738,30 @@ void RenderSceneBuffersRD::ensure_upscaled() {
 #endif // DEBUG_ENABLED
 		create_texture(RB_SCOPE_BUFFERS, RB_TEX_COLOR_UPSCALED, get_base_data_format(), usage_bits, RD::TEXTURE_SAMPLES_1, target_size);
 	}
+}
+
+bool RenderSceneBuffersRD::uses_upscaled_color_for_output() const {
+	if (!has_upscaled_texture()) {
+		return false;
+	}
+	switch (scaling_3d_mode) {
+		case RSE::VIEWPORT_SCALING_3D_MODE_FSR2:
+		case RSE::VIEWPORT_SCALING_3D_MODE_FSR3:
+		case RSE::VIEWPORT_SCALING_3D_MODE_METALFX_TEMPORAL:
+		case RSE::VIEWPORT_SCALING_3D_MODE_DLSS:
+		case RSE::VIEWPORT_SCALING_3D_MODE_PLUGIN:
+			return true;
+		default:
+			return false;
+	}
+}
+
+RID RenderSceneBuffersRD::get_post_upscale_color(const uint32_t p_layer) {
+	return uses_upscaled_color_for_output() ? get_upscaled_texture(p_layer) : get_internal_texture(p_layer);
+}
+
+Size2i RenderSceneBuffersRD::get_post_upscale_size() const {
+	return uses_upscaled_color_for_output() ? target_size : internal_size;
 }
 
 // Velocity texture.

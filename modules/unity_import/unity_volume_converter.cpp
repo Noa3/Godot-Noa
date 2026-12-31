@@ -214,7 +214,27 @@ int UnityVolumeConverter::apply_profile(const String &p_profile_path, const Ref<
 				UnityImportReport::count(bokeh ? "converted:Volume Depth Of Field (Bokeh) -> far blur of the camera attributes (approximation)" : "converted:Volume Depth Of Field (Gaussian) -> far blur of the camera attributes");
 				applied++;
 			}
-		} else if (name == "MotionBlur" || name == "LensDistortion" || name == "PaniniProjection" || name == "WhiteBalance" || name == "LiftGammaGain" || name == "ChannelMixer" || name == "ColorCurves" || name == "SplitToning" || name == "ShadowsMidtonesHighlights" || name == "ColorLookup" || name == "ScreenSpaceLensFlare") {
+		} else if (name == "MotionBlur") {
+			if (_param(d.data, "intensity", v) && UnityYAML::to_float(v, 0.0) > 0.0) {
+				Ref<Resource> ov = _add_override(r_post_profile, "PostProcessMotionBlur");
+				if (ov.is_valid()) {
+					// Unity scales the whole velocity by the intensity, so the shutter is fully open here and the intensity does the rest.
+					ov->set("intensity", CLAMP(UnityYAML::to_float(v, 0.0), 0.0, 1.0));
+					ov->set("shutter_angle", 360.0);
+					// Mode 0 is "Camera Only" (the default), 1 "Camera And Objects".
+					ov->set("object_motion", _param(d.data, "mode", v) && UnityYAML::to_int(v, 0) == 1);
+					// Quality 0, 1, 2 (Low, Medium, High; Low is the default) are the qualities 1, 2, 3 here.
+					ov->set("quality", _param(d.data, "quality", v) ? CLAMP((int)UnityYAML::to_int(v, 0), 0, 2) + 1 : 1);
+					if (_param(d.data, "clamp", v)) {
+						ov->set("max_blur_length", CLAMP(UnityYAML::to_float(v, 0.05), 0.005, 0.2));
+					}
+					UnityImportReport::count("converted:Volume Motion Blur -> PostProcessMotionBlur (the blur strength is an approximation of Unity's)");
+					applied++;
+					continue;
+				}
+				UnityImportReport::count("component:Volume effect MotionBlur (post_process module not built in, not applied)");
+			}
+		} else if (name == "LensDistortion" || name == "PaniniProjection" || name == "WhiteBalance" || name == "LiftGammaGain" || name == "ChannelMixer" || name == "ColorCurves" || name == "SplitToning" || name == "ShadowsMidtonesHighlights" || name == "ColorLookup" || name == "ScreenSpaceLensFlare") {
 			UnityImportReport::count("component:Volume effect " + name + " (no Godot counterpart, not applied)");
 		}
 	}

@@ -21,10 +21,19 @@
 				Returns a new profile with the values of all volumes in the scene blended for a camera at [param position] (global position).
 			</description>
 		</method>
+		<method name="reset_motion_blur">
+			<return type="void" />
+			<description>
+				Skips motion blur for the next image and starts it again from the one after. Call it when a camera or the whole scene jumps (teleport, cut to another shot): the movement between two unrelated positions is not a movement the viewer could have seen. A change of the current camera and a new camera are detected without this call.
+			</description>
+		</method>
 	</methods>
 	<members>
 		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
 			If [code]false[/code], no post-processing volume has an effect.
+		</member>
+		<member name="motion_blur_enabled" type="bool" setter="set_motion_blur_enabled" getter="is_motion_blur_enabled" default="true">
+			The player's switch for motion blur. A volume with a [PostProcessMotionBlur] override can ask for it, this decides whether it is drawn. Turning it off also stops the renderer from writing motion vectors for it. Other effects are not affected.
 		</member>
 	</members>
 </class>

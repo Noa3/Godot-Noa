@@ -692,6 +692,9 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 		_render_3d_upscaling(p_render_data, scale_type, using_taa, time_step, dlss_rr_guides);
 	}
 
+	RENDER_TIMESTAMP("Process Post Upscale Compositor Effects");
+	_process_compositor_effects(RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_UPSCALE, p_render_data);
+
 	_debug_draw_cluster(rb);
 
 	RENDER_TIMESTAMP("Tonemap");

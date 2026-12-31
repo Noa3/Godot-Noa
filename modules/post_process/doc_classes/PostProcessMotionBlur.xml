@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PostProcessMotionBlur" inherits="PostProcessOverride" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Blurs what moves while the camera's shutter is open.
+	</brief_description>
+	<description>
+		Camera movement and, where the renderer provides motion vectors, the movement of objects (skinned meshes and particles included) are smeared along their path, the way a film camera records them. Pixels of a sharp object keep their edge against a blurred background, and a blurred object spreads over a sharp one.
+		The effect runs after temporal anti-aliasing and upscaling (TAA, FSR 2/3, DLSS) and before glow, depth of field and tone mapping, in linear colour. Blurring before an upscaler would feed it a smeared image it cannot reconstruct.
+		It is off unless a [PostProcessVolume3D] with a profile that contains this override reaches the camera, and the player can switch it off with [member PostProcess.motion_blur_enabled]. The project setting [code]rendering/post_process/motion_blur/enabled[/code] switches it off for the whole project.
+		[b]Renderers:[/b] Forward+ blurs camera and object movement. The mobile renderer has no motion vectors, so there only the camera's own movement is blurred (from the depth buffer), and with MSAA turned on nothing is blurred there. The Compatibility renderer has no compositor effects, so nothing is blurred.
+		[b]Camera cuts:[/b] The image is not blurred when the camera jumps: when another camera becomes current, when a camera is new, or after [method PostProcess.reset_motion_blur]. Call that method when you teleport a camera or object through the picture.
+		The blur length is the movement during one frame times the shutter fraction, so it gets shorter at higher frame rates.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="camera_motion" type="bool" setter="set_camera_motion" getter="is_camera_motion" default="true">
+			Blur the movement of the camera itself.
+		</member>
+		<member name="max_blur_length" type="float" setter="set_max_blur_length" getter="get_max_blur_length" default="0.05">
+			The longest blur, as a fraction of the image height. Fast movement is cut off at this length. The renderer limits it to 64 pixels of the internal resolution.
+		</member>
+		<member name="object_motion" type="bool" setter="set_object_motion" getter="is_object_motion" default="true">
+			Blur the movement of objects. Needs motion vectors (Forward+); without them only [member camera_motion] has an effect. Turn it off to get the "camera only" mode of other engines, which is cheaper because the renderer then does not have to write motion vectors.
+		</member>
+		<member name="quality" type="int" setter="set_quality" getter="get_quality" enum="PostProcessMotionBlur.Quality" default="0">
+			How many samples are taken along the blur: 6 (low), 10 (medium), 16 (high), 24 (ultra). [constant QUALITY_AUTOMATIC] follows the level of the [RenderQuality] singleton (medium when that is Custom or not built in).
+		</member>
+		<member name="shutter_angle" type="float" setter="set_shutter_angle" getter="get_shutter_angle" default="180.0">
+			How long the shutter is open, as a fraction of the frame in degrees: [code]180[/code] is the usual film look (half the movement of a frame), [code]360[/code] the full movement. [member PostProcessOverride.intensity] scales it further.
+		</member>
+	</members>
+	<constants>
+		<constant name="QUALITY_AUTOMATIC" value="0" enum="Quality">
+			Follow the quality level of the game.
+		</constant>
+		<constant name="QUALITY_LOW" value="1" enum="Quality">
+			6 samples.
+		</constant>
+		<constant name="QUALITY_MEDIUM" value="2" enum="Quality">
+			10 samples.
+		</constant>
+		<constant name="QUALITY_HIGH" value="3" enum="Quality">
+			16 samples.
+		</constant>
+		<constant name="QUALITY_ULTRA" value="4" enum="Quality">
+			24 samples.
+		</constant>
+	</constants>
+</class>

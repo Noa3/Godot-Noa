@@ -330,6 +330,13 @@ public:
 		return get_texture_slice(RB_SCOPE_BUFFERS, RB_TEX_COLOR_UPSCALED, p_layer, 0);
 	}
 
+	// The colour image the tonemapper reads next, after temporal anti-aliasing and upscaling: the upscaler's output when
+	// a temporal upscaler produced one (at the target size), otherwise the internal colour buffer (at the internal size;
+	// a spatial upscaler or a bilinear scale happens inside the tonemapper).
+	bool uses_upscaled_color_for_output() const;
+	RID get_post_upscale_color(const uint32_t p_layer);
+	Size2i get_post_upscale_size() const;
+
 	// Velocity, currently only used by TAA (Clustered) but we'll be using this in other places soon too.
 
 	void ensure_velocity();
@@ -428,6 +435,10 @@ private:
 		} else {
 			return RID();
 		}
+	}
+
+	RID _get_post_upscale_color_layer(const uint32_t p_layer) {
+		return has_internal_texture() ? get_post_upscale_color(p_layer) : RID();
 	}
 
 	RID _get_depth_texture(bool p_msaa = false) {

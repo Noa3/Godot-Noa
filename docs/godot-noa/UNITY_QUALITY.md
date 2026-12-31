@@ -23,7 +23,7 @@ the same scene opened in both, which only the PC can do.
 | Light probe groups | mapped | Each probe position becomes a `LightmapProbe` node (Z flipped). Baked Unity lightmaps and probe data (`LightingData.asset`, `Lightmap-*.exr`) are not read; a scene looks flatter until it is baked again. |
 | Reflection probes | missing | Straightforward to map to ReflectionProbe (size, intensity, box projection); not done yet. |
 | Skybox, ambient (RenderSettings) | approximated | Ambient color becomes a procedural sky and ambient color; the skybox material, ambient gradient/probe, fog and reflection source are missing. |
-| Fog, post-processing (Volume profiles, built-in Post-Processing v3 profiles) | missing | Tonemapping, bloom, vignette, color grading, SSAO, DOF, motion blur have Godot environment counterparts or the postprocessing work in this fork. Plan: read the Volume profile `.asset` and write an Environment/CameraAttributes. |
+| Fog, post-processing (Volume profiles, built-in Post-Processing v3 profiles) | missing | Tonemapping, bloom, vignette, color grading, SSAO, DOF have Godot environment counterparts, vignette, chromatic aberration, film grain and motion blur the post_process module. Plan: read the Volume profile `.asset` and write an Environment/CameraAttributes. |
 | Tonemapping | missing | Unity URP/HDRP default is None/neutral/ACES per volume; Godot defaults to Linear. Map `Tonemapping` override to `Environment.tonemap_mode`. |
 | Camera: FOV, clip planes, orthographic | mapped | Physical camera, HDR, MSAA, culling mask: missing. |
 | Quality settings (shadow distance, cascades, MSAA, anisotropic) | missing | Not read. |

@@ -129,6 +129,49 @@ public:
 	PostProcessLocalExposure();
 };
 
+// Blurs what moves while the shutter is open: the camera's own movement and, where the renderer provides motion vectors
+// (Forward+), the movement of objects, skinned meshes included. Runs after anti-aliasing and upscaling, before tone
+// mapping. Off unless a volume with this override reaches the camera.
+class PostProcessMotionBlur : public PostProcessOverride {
+	GDCLASS(PostProcessMotionBlur, PostProcessOverride);
+
+public:
+	enum Quality {
+		QUALITY_AUTOMATIC,
+		QUALITY_LOW,
+		QUALITY_MEDIUM,
+		QUALITY_HIGH,
+		QUALITY_ULTRA,
+		QUALITY_MAX,
+	};
+
+private:
+	float shutter_angle = 180.0f;
+	float max_blur_length = 0.05f;
+	Quality quality = QUALITY_AUTOMATIC;
+	bool camera_motion = true;
+	bool object_motion = true;
+
+protected:
+	static void _bind_methods();
+
+public:
+	void set_shutter_angle(float p_shutter_angle);
+	float get_shutter_angle() const;
+	void set_max_blur_length(float p_max_blur_length);
+	float get_max_blur_length() const;
+	void set_quality(Quality p_quality);
+	Quality get_quality() const;
+	void set_camera_motion(bool p_camera_motion);
+	bool is_camera_motion() const;
+	void set_object_motion(bool p_object_motion);
+	bool is_object_motion() const;
+
+	PostProcessMotionBlur();
+};
+
+VARIANT_ENUM_CAST(PostProcessMotionBlur::Quality);
+
 // Changes the screen-space ambient occlusion of the camera's Environment inside the volume (Forward+ only). The
 // calculation stays in the renderer, this only sets the values it uses. Every value is blended from the values of
 // the Environment towards the values here by the intensity and the weight of the volume.

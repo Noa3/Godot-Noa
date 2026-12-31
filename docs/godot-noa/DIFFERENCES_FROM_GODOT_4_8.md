@@ -648,6 +648,17 @@ A twenty-sixth tested bundle (#1097; Linux PC suite 3 x 2794/2794, all builds in
 - **Tools and tests.** `core/object/fork_classes.h` regenerated; tests for the new-project defaults and the agent guide.
 - **Known, not blocking:** Compatibility trees of the Meadow Kit are darker than in Forward+ (fix in #1096); the warm-up hold ends early at very high frame rates.
 
+## Merged on 2026-12-31 (test bundle 94)
+
+A twenty-seventh tested bundle (#1106; Linux PC suite 3 x 2806/2806, all builds including `disable_3d` and the C# editor exit 0, `check_slim_build.py`, Unity 159 and a second real Unity project without script errors).
+
+- **Unity import and runtime line up to level 159** (#1090). Import errors are back at the pre-158 level and the collider change that was wrong in 158 is removed.
+- **Puppeteer 0.26.1** (#1094, contains #1088, #1077, #1071, #1072): 23 test suites, mouth width presets, notes, motion preview, comparison window; only the newest ZIP is shipped.
+- **Project Checker** (#1078, 14 cases), **terrain_layers** (#1074, checked in all renderers), **Level Kit 1.1.0**, **Meadow Kit 1.0.1** (#1096: Compatibility trees as bright as Forward+; the veil costs about 5 ms per frame in Compatibility on an AMD iGPU at 2560x1440).
+- **Memory cleanup** (#461, C# part checked with the PlayerPrefs and lifecycle scripts), **community batch 6** (#1073), **start page source** (#1069).
+- **Warm-up hold** ends at its time limit (about 3000 ms) at high frame rates too (#1099).
+- **Not tested:** Docker container run, Windows and macOS, Adreno phones, gamepad, package install by click, the Forward+ veil cost.
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

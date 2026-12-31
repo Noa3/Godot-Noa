@@ -48,6 +48,35 @@ Renaming method names with a leading underscore would be different: method names
 
 **Decision (2026-12-28): not built.** The gain (obscuring a few underscore names) is out of proportion to the risk of a game that silently breaks at run time. This section stays as the rationale so nobody starts it again without this background.
 
+## Step 3b: hide string literals
+
+New export option `gdscript/obfuscate_strings` (default: **off**), implemented in `modules/gdscript/editor/gdscript_string_obfuscator.h/.cpp` and hooked into `GDScriptExportPlugin::_export_file()` right after the local-name step, for all three script export modes. It can be combined with `gdscript/obfuscate_local_names`.
+
+What it does: a string literal inside a function body, for example `"Game over"`, is written into the exported script as `__gdnoa_s("...")`, where the argument is scrambled text. When the game runs, the engine turns it back into exactly the same value (`GDScriptStringCodec`, `modules/gdscript/gdscript_string_codec.*`). `&"name"` becomes `__gdnoa_n(...)` and `^"path"` becomes `__gdnoa_p(...)`. The three helpers are ordinary GDScript utility functions, registered but hidden from code completion and syntax highlighting. They are deliberately **not** marked constant, so the analyzer never folds the scrambled text back into a plain constant. Each scrambled text is decoded once and then looked up in a cache (thread-safe), so a literal inside a per-frame function costs one hash lookup per use, not a decode.
+
+**Behaviour never changes**, by construction:
+- Facts come from Godot's own parser (the flat node list `GDScriptParser::list`, like the local-name step), not from a walker of our own.
+- Every literal is tokenized **again** from the source text at the position the parser reports and must give back the same value; otherwise it stays as it is.
+- Only literals inside function and lambda **bodies**. Class-level code is never touched (`@export` defaults, enum values, `const`, signal declarations, member initializers).
+- Never where the compiler needs a constant: local `const`, `match` patterns, annotation arguments (including `@warning_ignore("...")`), `preload()` paths, Lua-style dictionary keys, and a bare string used as a comment.
+- Never inside a function marked `@native` (its code is translated from the original file).
+- Strings passed straight to calls that look something up **by name** stay readable (`call`, `get`, `set`, `connect`, `emit_signal`, `has_method`, `get_node`, `find_child`, `tr`, `play`, `is_action_pressed`, group and meta functions, theme lookups, `Callable`/`Signal` constructors, ...). At run time a scrambled string would give the same value, so this is a deliberate safety margin, not a technical need; it also means the common `dict.get("key")` stays readable, because the parser cannot tell a Dictionary from an Object there.
+- Strings shorter than 3 characters are not touched.
+- After the change the script is parsed and analyzed again. A replacement the analyzer objects to is dropped, and if it still objects, the **whole script is left unchanged**.
+- Line numbers never change (only single-line literals), so error messages still point at the right line.
+
+**Report:** `strings_report.txt` in the same data-folder subfolder as the local-name mapping (`EditorPaths::get_data_dir()/build_protection_reports/<project>/<preset>_<version>_<export time>/`), never in the export folder. It lists how many literals were hidden, how many stayed readable and why (counts per reason), and every readable literal of 3 or more characters with its script and line, so a developer can review the risky cases. The summary also appears in the export log.
+
+**Precompiled scripts:** precompiled data (`gdscript/precompiled_scripts`) is made from the script on disk and would contain the plain strings, so a script whose strings were hidden is exported **without** precompiled data (the export log says so).
+
+**Honest limits, please read:**
+- This is a hurdle, **not secrecy**. The method is in the open source of this fork: anyone who knows it can undo it with a few lines of code, and the engine itself must decode every string while the game runs, so a memory dump or a debugger shows them in the clear.
+- A large language model usually handles scrambled code **better** than a human does: it can recognise the `__gdnoa_s(...)` pattern, or simply run the game and watch. Do not count on this against an AI-assisted analysis.
+- It hides text from `strings`, from a casual look into the `.pck` and from search tools. It does not hide logic, structure, function names or the order of operations. For real secrecy (keys, anti-cheat decisions, paid content), keep the logic on a server or in a native extension.
+- A fraction of the strings always stays readable (see the report); in a typical script that is class-level text, dictionary `get()` keys, signal and node names, and very short strings.
+
+Tested with `tests/string_obfuscation/run.sh <editor binary>`: a small project covering dictionary keys, `match` patterns and guards, node paths and `$` paths, printed and formatted text, `==` comparisons, non-ASCII text, escapes, raw and triple-quoted strings, `StringName` and `NodePath` literals, signals and calls by name, autoloads, constants, defaults, getters, statics, lambdas, annotations, a hot loop and threads. It exports with and without the option in all three script export modes, runs both packs and requires **identical output**, and checks that the hidden strings are no longer found in the pack while the strings that must stay readable are.
+
 ## Step 4: tamper detection for the PCK
 
 The same marker principle as Step 1, but for a 32-byte SHA-256 instead of the key: `core/io/pck_integrity_markers.h` defines its own markers, and `core/core_builders.py` places a zero-filled 32-byte field (`pck_integrity_hash`) between them at build time.

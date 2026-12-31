@@ -11,7 +11,7 @@ Export preset: platform **Linux**, "Export as dedicated server" (see `SERVER_EXP
 | **Server Docker** | `Off` (default), `Write Files`, or `Write Files and Build Image` (runs `docker build` after the export, `podman` if there is no Docker). Off keeps an export exactly as it was: presets saved before this option write no new files (the simple example Dockerfile of the example files stays). |
 | Server Docker Image | Name (and tag) of the image. Empty: named after the program. |
 | Server Docker Ports | Ports the server listens on, for example `7777/udp, 8080/tcp`. A number alone is UDP. First port becomes `SERVER_PORT`. |
-| Server Docker Base | Own base image. Empty: `busybox:stable-glibc` (C# games: `mcr.microsoft.com/dotnet/runtime-deps:10.0-noble`). |
+| Server Docker Base | Own base image. Empty (automatic): `busybox:stable-glibc`, or `ubuntu:rolling` if the program needs a newer glibc than that (see below); C# games: `mcr.microsoft.com/dotnet/runtime-deps:10.0-noble`. |
 
 Set the option to `Write Files` (or `Write Files and Build Image`). Next to the program the export writes `Dockerfile`, `.dockerignore`, `docker-compose.yml` and (if missing) `server.cfg`. Existing files are never overwritten, so changes to them stay.
 
@@ -35,11 +35,17 @@ Without Compose: the `Run:` line at the top of the Dockerfile.
 
 ## Check before the build (glibc)
 
-The program is dynamically linked against the glibc of the computer that built the export template. The image has glibc 2.41. A template built on a newer system (for example a rolling distribution) needs a newer glibc and **does not start in the image**. The export reads the version the program needs and warns before the build. After a build it starts the program once with `--version` inside the image, so such a problem shows up at export time with the real message from the loader. Remedies: build the template on an older Linux. The script does that in a container, with nothing installed on your computer:
+The program is dynamically linked against the glibc of the computer that built the export template. The small default image has glibc 2.41. The export reads the version the program needs:
+
+- **Automatic (Server Docker Base empty):** a program that needs more than 2.41 (a template built on a rolling distribution such as Arch or CachyOS, glibc 2.44 in December 2026) gets `ubuntu:rolling` as base. The export says so (INFO message); the image is about 130 MB instead of 34 MB (measured with the test game). Cloud check: `ubuntu:rolling`, `fedora:latest` and `archlinux:latest` had glibc 2.44, `debian:testing-slim` 2.43.
+- **Own base or C# game:** the export warns before the build if the known default base is too old, and after a build it starts the program once with `--version` inside the image, so a mismatch shows up at export time with the real message from the loader.
+- An existing `Dockerfile` is never overwritten. If its base differs from what this export would use, the export warns and tells you to delete it.
+
+A smaller image needs a template built on an older Linux: the templates of a release are (Ubuntu 24.04, glibc 2.39 or older). If you compile the engine yourself, the script builds in a container, with nothing installed on your computer:
 
     python3 tools/godot-noa/build_slim_template.py --editor <editor> --project <game> --server --container
 
-The build then runs in `ubuntu:22.04` (glibc 2.35; `--container-base` changes it, the source is copied into a Docker volume that later builds reuse) and the script prints which glibc the result needs (tested in the cloud: the template built in `ubuntu:22.04` needs glibc 2.34, the same game exports and runs in the image with all 30 checks passing; the first build of the builder image and the engine takes about 8 minutes). The builder image installs SCons and `zstandard` with pip, so it needs network access the first time. Such a template runs in the image and on every server with that glibc or newer. The other way is to set **Server Docker Base** to a newer distribution (`ubuntu:rolling`, `debian:testing-slim`; they need a `/bin/sh` with `date` and `stat` for the health check).
+The build then runs in `ubuntu:22.04` (glibc 2.35; `--container-base` changes it, the source is copied into a Docker volume that later builds reuse) and the script prints which glibc the result needs (tested in the cloud: the template built in `ubuntu:22.04` needs glibc 2.34, the same game exports and runs in the image with all 30 checks passing; the first build of the builder image and the engine takes about 8 minutes). The builder image installs SCons and `zstandard` with pip, so it needs network access the first time. Such a template runs in the image and on every server with that glibc or newer. A base you set yourself needs a `/bin/sh` with `date` and `stat` for the health check.
 
 ## C# games
 

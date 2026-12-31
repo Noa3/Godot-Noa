@@ -84,6 +84,12 @@ static Vector3 layer_origin(const Vector3 &p_lowest, float p_cell, int p_layer) 
 
 typedef LocalVector<LocalVector<int>> CardGroups;
 
+// Three bins for a component of a direction: below -1/3, in the middle (so that straight up, down and sideways are inside a bin, not on
+// the border of two), above 1/3.
+static _FORCE_INLINE_ uint64_t direction_bin(float p_component) {
+	return p_component < -0.3333f ? 0 : (p_component > 0.3333f ? 2 : 1);
+}
+
 // Strands in the cells of the grid by their roots, in the order the cells are first met (the same every time).
 static void group_strands(const PackedVector3Array &p_points, const PackedInt32Array &p_offsets, float p_cell, const Vector3 &p_origin, CardGroups &r_groups) {
 	HashMap<uint64_t, int> cell_to_group;
@@ -92,7 +98,11 @@ static void group_strands(const PackedVector3Array &p_points, const PackedInt32A
 		if (p_offsets[s + 1] - p_offsets[s] < 2) {
 			continue;
 		}
-		const uint64_t key = card_cell(p_points[p_offsets[s]] - p_origin, inv_cell);
+		// Strands that start in one cell but leave in different directions (at the crown) would average into a short stub: they get cards
+		// of their own, by the sector of the direction from root to tip.
+		const Vector3 dir = (p_points[p_offsets[s + 1] - 1] - p_points[p_offsets[s]]).normalized();
+		const uint64_t sector = direction_bin(dir.x) | (direction_bin(dir.y) << 2) | (direction_bin(dir.z) << 4);
+		const uint64_t key = card_cell(p_points[p_offsets[s]] - p_origin, inv_cell) * 1000003ULL + sector;
 		HashMap<uint64_t, int>::Iterator it = cell_to_group.find(key);
 		if (!it) {
 			it = cell_to_group.insert(key, r_groups.size());

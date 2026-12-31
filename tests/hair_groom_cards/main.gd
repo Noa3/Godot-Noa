@@ -73,9 +73,10 @@ func shoot(show_head: bool, show_strands: bool, show_cards: bool) -> Image:
 		await process_frame
 	return root.get_texture().get_image()
 
-# How much of the head shows through the hair at a pixel: 1 for pure head color, 0 for hair (the head is magenta, hair is brown, so blue tells).
+# How much of the head shows through the hair at a pixel: 1 for pure head color (magenta: red and blue high, green low), 0 for hair
+# (brown, or white at a highlight).
 func show_through(c: Color) -> float:
-	return clampf((c.b - 0.4) / 0.6, 0.0, 1.0)
+	return clampf(minf(c.r, c.b) - c.g, 0.0, 1.0)
 
 # Pixel numbers of one picture: [non-background, magenta, mean color of non-background non-magenta pixels, count of those]
 func count(img: Image) -> Dictionary:

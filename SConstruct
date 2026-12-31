@@ -1398,6 +1398,10 @@ if env.editor_build:
 SConscript("drivers/SCsub")
 
 SConscript("platform/SCsub")
+if env["tests"]:
+    # doctest 2.5.3 numbers its anonymous test objects with __LINE__ for clang 22 and newer, which collides when two test headers put a
+    # TEST_CASE on the same line number of the one translation unit that includes them all.
+    env.Append(CPPDEFINES=[("DOCTEST_COUNTER", "__COUNTER__")])
 SConscript("modules/SCsub")
 if env["tests"]:
     SConscript("tests/SCsub")

@@ -222,7 +222,7 @@ static bool _newer_than_running(const String &p_recorded) {
 	if (parts.size() < 3) {
 		return false;
 	}
-	const int rec[3] = { parts[0].to_int(), parts[1].to_int(), parts[2].to_int() };
+	const int rec[3] = { static_cast<int>(parts[0].to_int()), static_cast<int>(parts[1].to_int()), static_cast<int>(parts[2].to_int()) };
 	const int cur[3] = { GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH };
 	for (int i = 0; i < 3; i++) {
 		if (rec[i] != cur[i]) {

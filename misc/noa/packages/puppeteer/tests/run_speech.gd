@@ -259,6 +259,46 @@ func test_cues() -> void:
 	var notlist := PuppeteerSpeechCues.parse({"t": 1})
 	check(notlist.expressions.is_empty() and notlist.warnings.size() == 1, "not a list: ignored with a warning")
 	check(PuppeteerSpeechCues.from_file("res://nope.json").warnings.size() == 1, "a missing cue file warns")
+	test_cues_hard()
+
+
+func test_cues_hard() -> void:
+	# cues at the same time keep the order of the file, the last one counts
+	var ties := PuppeteerSpeechCues.parse([{"t": 1.0, "expression": "a"}, {"t": 1.0, "expression": "b"}, {"t": 0.0, "expression": "c"}])
+	check(ties.expression_at(1.0) == "b" and ties.expression_at(0.5) == "c" and ties.expression_at(-3.0) == "", "ties keep the file order; before the first cue there is none")
+	# null takes the expression away, a number as time may be an int, NAN and INF are refused
+	var odd := PuppeteerSpeechCues.parse([{"t": 1, "expression": "a"}, {"t": 2, "expression": null}, {"t": NAN, "expression": "x"}, {"t": INF, "motion": "x"}, {"t": "1", "motion": "x"}, {"t": 3, "motion": ""}, {"t": 4, "motion": null}])
+	check(odd.expression_at(1.5) == "a" and odd.expression_at(2.5) == "" and odd.motions.is_empty() and odd.warnings.size() == 5, "null is neutral; NAN, INF, a text as time and empty motion names are dropped (%s)" % str(odd.warnings))
+	# a list of known names can be a PackedStringArray, an Array or a Dictionary
+	var names := PuppeteerSpeechCues.parse([{"t": 0, "expression": "a"}, {"t": 0, "motion": "m"}], ["a"], {"m": 1})
+	check(names.warnings.is_empty() and names.expressions.size() == 1 and names.motions.size() == 1, "known names as an Array and as a Dictionary")
+	var wrong := PuppeteerSpeechCues.parse([{"t": 0, "expression": "a"}], 5, 5)
+	check(wrong.expressions.is_empty() and wrong.warnings.size() == 1, "known names of an odd type accept nothing")
+	# very long lists are cut with one warning, and a thousand cues still sort and search
+	var many := []
+	for i in 30000:
+		many.append({"t": float(30000 - i), "expression": "e%d" % i})
+	var cut := PuppeteerSpeechCues.parse(many)
+	check(cut.expressions.size() == PuppeteerSpeechCues.MAX_ENTRIES and cut.warnings.size() == 1, "a list over the limit is cut")
+	check(float((cut.expressions[0] as Dictionary)["t"]) <= float((cut.expressions[1] as Dictionary)["t"]), "and sorted")
+	# files: bad JSON and a file over the limit
+	var path := "user://_cues_test.json"
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string("[{\"t\": 1,")
+	f.close()
+	var broken := PuppeteerSpeechCues.from_file(path)
+	check(broken.expressions.is_empty() and broken.warnings.size() == 1, "a file that is not JSON warns once")
+	f = FileAccess.open(path, FileAccess.WRITE)
+	f.store_string("[{\"t\": 1, \"expression\": \"a\"}]")
+	f.close()
+	check(PuppeteerSpeechCues.from_file(path).expression_at(2.0) == "a", "a good file is read")
+	f = FileAccess.open(path, FileAccess.WRITE)
+	f.store_buffer(PackedByteArray([32]).duplicate())
+	f.seek(PuppeteerSpeechCues.MAX_FILE_BYTES + 1)
+	f.store_8(32)
+	f.close()
+	check(PuppeteerSpeechCues.from_file(path).warnings.size() == 1, "a file over the size limit is ignored")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
 func test_idle() -> void:

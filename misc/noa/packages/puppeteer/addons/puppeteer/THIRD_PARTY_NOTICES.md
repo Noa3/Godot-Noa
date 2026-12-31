@@ -5,12 +5,11 @@ licensed under the MIT License. Their copyright notices and the licence text are
 
 ## layered-avatar-studio (the speech and idle parts)
 
-`speech/puppeteer_lip_track.gd`, `speech/puppeteer_speech_cues.gd`, `speech/puppeteer_calm_idle.gd` and
+`speech/puppeteer_lip_track.gd`, `speech/puppeteer_calm_idle.gd` and
 `puppeteer_speaker.gd` are written in GDScript after the TypeScript of layered-avatar-studio
 (https://github.com/ushifuton/layered-avatar-studio): `src/engine/lipsync.ts` (vowel shapes, the contrast and release
 constants, the centred raised-cosine smoothing averaged by loudness, close marks, the lead), `src/engine/talk.ts` (the
-loudness measure with its 100 frames per second, the 95th percentile and the 0.877 decay; the cue file format and
-how bad entries are handled) and the idea of `src/engine/calm-idle.ts` (glances where the eyes lead and the head follows
+loudness measure with its 100 frames per second, the 95th percentile and the 0.877 decay) and the idea of `src/engine/calm-idle.ts` (glances where the eyes lead and the head follows
 later, gestures between them).
 The constants and the algorithms are taken over; the code is new.
 

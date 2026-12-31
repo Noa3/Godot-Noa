@@ -1,7 +1,7 @@
 {
 	"id": "puppeteer",
 	"name": "Puppeteer",
-	"version": "0.28.1",
+	"version": "0.28.2",
 	"description": "Animated 2D figures like Live2D, with an open format: layered art on meshes, sliders (parameters) with key shapes that blend, deformers, masks, draw order, spring physics for hair and leaves, expressions and motions. The Inspector shows every slider of a figure with its real range and group; scripts and the AnimationPlayer set the same values. GDScript only (uses the PackedMath module of Godot-Noa), needs no third-party software.",
 	"install_to": "res://addons/puppeteer",
 	"addon_dir": "addons/puppeteer",

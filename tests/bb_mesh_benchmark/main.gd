@@ -5,7 +5,7 @@ extends Node3D
 #   godot --path . -- --mode=bbmesh --view-budget=1500000 --out=bb_view.json
 #   godot --path . -- --mode=bbmesh --gpu=1 --gpu-culling=1 --out=bb_gpu.json   (Forward+, GPU cluster draw)
 # Options: --mode=normal|bbmesh  --budget=N (per instance)  --view-budget=N (whole view)
-#          --gpu=0|1 (cluster selection and draw on the GPU)  --gpu-culling=0|1 (frustum and normal cone culling)  --gpu-occlusion=0|1 (two-pass Hi-Z)
+#          --gpu=0|1 (cluster selection and draw on the GPU)  --gpu-culling=0|1 (frustum and normal cone culling)  --gpu-occlusion=0|1 (two-pass Hi-Z)  --scene=open|occluded (occluded: a row of walls hides a dense block of meshes)
 #          --threshold=PX  --instances=N  --warmup=N  --frames=N  --shots=DIR  --shot-every=N
 # Results are written as JSON (--out) and printed. Compare the shots of two modes
 # frame by frame to judge popping (tools: compare_shots.py).
@@ -23,6 +23,7 @@ var out_path := ""
 var use_gpu := false
 var gpu_culling := true
 var gpu_occlusion := false
+var scene_kind := "open"
 var gpu_cluster_instances: Array[BBMeshInstance] = []
 
 var cam: Camera3D
@@ -85,6 +86,7 @@ func _ready() -> void:
 	ProjectSettings.set_setting("rendering/bb_mesh/gpu", use_gpu)
 	ProjectSettings.set_setting("rendering/bb_mesh/gpu_culling", gpu_culling)
 	gpu_occlusion = _arg("gpu-occlusion", "0") == "1"
+	scene_kind = _arg("scene", "open")
 	ProjectSettings.set_setting("rendering/bb_mesh/gpu_occlusion", gpu_occlusion)
 	if view_budget > 0:
 		ProjectSettings.set_setting("rendering/bb_mesh/view_triangle_budget", view_budget)
@@ -113,10 +115,30 @@ func _ready() -> void:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(0.8, 0.75, 0.7)
 	var total_tris := 0
+	if scene_kind == "occluded":
+		# Five overlapping wall slabs at z=-40, 60 m wide, 40 m tall: from the camera path nothing behind them is visible.
+		var wall_mat := StandardMaterial3D.new()
+		wall_mat.albedo_color = Color(0.4, 0.4, 0.45)
+		for wx in 5:
+			var wall := MeshInstance3D.new()
+			var box := BoxMesh.new()
+			box.size = Vector3(30, 40, 2)
+			box.material = wall_mat
+			wall.mesh = box
+			wall.position = Vector3(-60 + wx * 30, 18, -40)
+			add_child(wall)
 	for i in instance_count:
 		var k := i % meshes.size()
+		if scene_kind == "occluded":
+			# Compact meshes only: occlusion tests use the cluster bounding sphere, a big flat heightfield is too loose.
+			k = i % (meshes.size() - 1)
 		var pos := Vector3(rng.randf_range(-60, 60), rng.randf_range(0.0, 6.0), rng.randf_range(-250, 10))
+		if scene_kind == "occluded":
+			# All meshes sit in a block behind the walls (z -130 .. -90, so even the widest mesh stays behind the walls at z -40).
+			pos = Vector3(rng.randf_range(-40, 40), rng.randf_range(0.0, 6.0), rng.randf_range(-130, -90))
 		var scale := rng.randf_range(2.0, 6.0)
+		if scene_kind == "occluded":
+			scale = rng.randf_range(1.5, 3.0)
 		var node: Node3D
 		if mode == "bbmesh":
 			var b := BBMeshInstance.new()
@@ -148,6 +170,10 @@ func _process(_dt: float) -> void:
 	var z := lerpf(20.0, -230.0, 0.5 - 0.5 * cos(t * TAU))
 	cam.position = Vector3(sin(t * TAU * 2.0) * 25.0, 4.0 + 3.0 * sin(t * TAU * 3.0), z)
 	cam.look_at(Vector3(0, 3, z - 30.0))
+	if scene_kind == "occluded":
+		# Stay in front of the walls and sweep sideways so the hidden block keeps changing under the frustum.
+		cam.position = Vector3(sin(t * TAU * 2.0) * 40.0, 4.0 + 3.0 * sin(t * TAU * 3.0), 10.0)
+		cam.look_at(Vector3(sin(t * TAU) * 30.0, 6, -100.0))
 	if frame > warmup:
 		cpu_ms.append((now - last_ticks) / 1000.0)
 		gpu_ms.append(RenderingServer.viewport_get_measured_render_time_gpu(vp_rid))
@@ -176,16 +202,20 @@ func _stat(a: Array[float]) -> Dictionary:
 func _finish() -> void:
 	var gpu_triangles := 0
 	var gpu_active := 0
+	var tris_a := 0
+	var tris_b := 0
 	for b in gpu_cluster_instances:
 		if b.is_gpu_active():
 			gpu_active += 1
+			tris_a += b.get_gpu_triangle_count(0)
+			tris_b += b.get_gpu_triangle_count(2)
 			gpu_triangles += b.get_gpu_triangle_count() # Last frame's selection (stalls the GPU, once).
 	var result := {
 		"mode": mode, "budget": budget, "view_budget": view_budget, "threshold": threshold,
 		"instances": instance_count, "frames_measured": cpu_ms.size(),
 		"frame_ms": _stat(cpu_ms), "bbmesh_cpu_ms": _stat(sched_ms), "gpu_ms": _stat(gpu_ms), "primitives": _stat(prims), "bbmesh_selected_triangles": _stat(view_tris),
-		"gpu": RenderingServer.get_video_adapter_name(), "gpu_path": use_gpu, "gpu_culling": gpu_culling, "gpu_occlusion": gpu_occlusion,
-		"gpu_active_instances": gpu_active, "gpu_triangles_last_frame": gpu_triangles,
+		"gpu": RenderingServer.get_video_adapter_name(), "gpu_path": use_gpu, "gpu_culling": gpu_culling, "gpu_occlusion": gpu_occlusion, "scene": scene_kind,
+		"gpu_active_instances": gpu_active, "gpu_triangles_last_frame": gpu_triangles, "gpu_triangles_set_a": tris_a, "gpu_triangles_set_b": tris_b,
 	}
 	var text := JSON.stringify(result, "  ")
 	print(text)

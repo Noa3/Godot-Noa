@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="FaceExpression" inherits="Resource" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A named set of face shape weights, such as a smile or a frown.
+	</brief_description>
+	<description>
+		A [FaceExpression] stores how strongly each face shape is pulled for one expression: "happy" is mouthSmileLeft 0.75, mouthSmileRight 0.75, cheekSquintLeft 0.45, and so on. A [FaceRig3D] blends between them.
+		Shape names are the 52 ARKit names ([code]jawOpen[/code], [code]eyeBlinkLeft[/code], ...). Any spelling a modeling tool might have used is accepted when you set or read a weight ([code]"mouthSmile_L"[/code] is stored as [code]"mouthSmileLeft"[/code]). A name that is not an ARKit channel is applied to a mesh blend shape of exactly that name.
+		[codeblock]
+		var wink := FaceExpression.new()
+		wink.set_weight("eyeBlinkLeft", 1.0)
+		wink.set_weight("mouthSmileLeft", 0.4)
+		$FaceRig.expressions = {&amp;"wink": wink}
+		$FaceRig.blend_to_expression(&amp;"wink", 1.0, 0.2)
+		[/codeblock]
+		Built-in presets are neutral, happy, sad, angry, surprised, disgusted, fearful, contempt, smirk and thinking: [method create_preset] returns one as a resource you can change.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="blend_with" qualifiers="const">
+			<return type="FaceExpression" />
+			<param index="0" name="other" type="FaceExpression" />
+			<param index="1" name="amount" type="float" />
+			<description>
+				Returns a new expression: this one scaled by [code]1 - amount[/code] plus [param other] scaled by [param amount].
+			</description>
+		</method>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Removes all weights.
+			</description>
+		</method>
+		<method name="create_preset" qualifiers="static">
+			<return type="FaceExpression" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns a built-in expression by name (see [method get_preset_names]), or [code]null[/code] and an error for an unknown name.
+			</description>
+		</method>
+		<method name="erase_shape">
+			<return type="void" />
+			<param index="0" name="shape" type="String" />
+			<description>
+				Removes [param shape] from the expression.
+			</description>
+		</method>
+		<method name="get_mirrored" qualifiers="const">
+			<return type="FaceExpression" />
+			<description>
+				Returns a copy with left and right swapped: a smirk to the left becomes a smirk to the right. Shapes without a side (such as [code]jawOpen[/code]) stay as they are.
+			</description>
+		</method>
+		<method name="get_preset_names" qualifiers="static">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of the built-in expressions.
+			</description>
+		</method>
+		<method name="get_shape_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of all shapes this expression sets.
+			</description>
+		</method>
+		<method name="get_weight" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="shape" type="String" />
+			<description>
+				Returns the weight of [param shape], or [code]0[/code] if the expression does not set it.
+			</description>
+		</method>
+		<method name="has_shape" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="shape" type="String" />
+			<description>
+				Returns [code]true[/code] if the expression sets [param shape].
+			</description>
+		</method>
+		<method name="set_weight">
+			<return type="void" />
+			<param index="0" name="shape" type="String" />
+			<param index="1" name="weight" type="float" />
+			<description>
+				Sets the weight of [param shape]. A weight of [code]0[/code] removes the shape.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="weights" type="Dictionary" setter="set_weights" getter="get_weights" default="{}">
+			The weights, as a dictionary from shape name to float. Prefer [method set_weight], which also canonicalises the name.
+		</member>
+	</members>
+</class>

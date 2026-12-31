@@ -609,6 +609,39 @@ Dictionary RenderQuality::get_hardware_summary() const {
 	d["cores"] = info.cores;
 	d["recommended_level"] = level;
 	d["reason"] = reason;
+#ifdef RD_ENABLED
+	// What the device and driver offer beyond the level: for a log, a settings screen or a bug report. Nothing here changes the level.
+	RenderingDevice *rd = RenderingServer::get_singleton()->get_rendering_device();
+	if (rd) {
+		d["device_api"] = rd->get_device_api_name() + " " + rd->get_device_api_version();
+		// Memory the CPU can write directly that sits in video memory: Resizable BAR (Smart Access Memory) on a desktop card,
+		// or the one shared pool of an integrated GPU. The engine then writes buffers with initial data and dynamic buffers
+		// straight into it and saves a copy. Without it (BAR window of 256 MB) uploads go through a staging buffer.
+		const bool host_visible_video_memory = rd->has_feature(RenderingDevice::SUPPORTS_GPU_MAPPABLE_BUFFER);
+		d["host_visible_video_memory"] = host_visible_video_memory;
+		// Only a discrete card with such memory is Resizable BAR; on an integrated GPU it is just the shared memory.
+		d["resizable_bar"] = host_visible_video_memory && info.device == HardwareTier::DEVICE_DISCRETE;
+		String bar_reason;
+		if (info.device == HardwareTier::DEVICE_DISCRETE) {
+			if (host_visible_video_memory) {
+				bar_reason = "The driver offers video memory the CPU can write to directly, larger than the 256 MiB window of a card without Resizable BAR.";
+			} else {
+				bar_reason = "The driver offers no video memory the CPU can write to beyond the 256 MiB window, or none at all. Resizable BAR (Smart Access Memory) is off or not supported: check 'Above 4G Decoding' and 'Resizable BAR' in the BIOS, and that the driver and the operating system support it.";
+			}
+		} else if (info.device == HardwareTier::DEVICE_INTEGRATED) {
+			bar_reason = "Integrated GPU: it uses the shared system memory, so Resizable BAR does not apply.";
+		} else {
+			bar_reason = "Not a discrete card, so Resizable BAR does not apply.";
+		}
+		d["resizable_bar_reason"] = bar_reason;
+		d["shader_float16"] = rd->has_feature(RenderingDevice::SUPPORTS_HALF_FLOAT);
+		d["attachment_vrs"] = rd->has_feature(RenderingDevice::SUPPORTS_ATTACHMENT_VRS);
+		d["ray_query"] = rd->has_feature(RenderingDevice::SUPPORTS_RAY_QUERY);
+		d["ray_tracing_pipeline"] = rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_PIPELINE);
+		d["ray_reorder"] = rd->has_feature(RenderingDevice::SUPPORTS_RAYTRACING_INVOCATION_REORDER);
+		d["subgroup_size"] = int64_t(rd->limit_get(RenderingDevice::LIMIT_SUBGROUP_SIZE));
+	}
+#endif
 	return d;
 }
 

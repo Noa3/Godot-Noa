@@ -19,7 +19,7 @@ The measured numbers are in the linked documents; numbers that do not exist yet 
 
 ## Automatic level
 
-`RenderQuality.get_recommended_level()` returns a level from what the engine knows about the device. It changes nothing by itself. The project setting `rendering/quality/auto_level` (off by default) applies it once at start; a script that calls `RenderQuality.set_level()` before the first frame (for example from a saved player choice) wins. `RenderQuality.get_hardware_summary()` returns the inputs and the reason as a dictionary for a log or a settings screen.
+`RenderQuality.get_recommended_level()` returns a level from what the engine knows about the device. It changes nothing by itself. The project setting `rendering/quality/auto_level` (off by default) applies it once at start; a script that calls `RenderQuality.set_level()` before the first frame (for example from a saved player choice) wins. `RenderQuality.get_hardware_summary()` returns the inputs and the reason as a dictionary for a log or a settings screen. On builds with a rendering device it also lists what the driver offers: `host_visible_video_memory` (Resizable BAR / Smart Access Memory on a desktop card, or the shared memory of an integrated GPU), `resizable_bar` (only a discrete card with such memory; an integrated GPU reports `false`), `shader_float16`, `attachment_vrs`, `ray_query`, `ray_tracing_pipeline`, `ray_reorder`, `subgroup_size` and `device_api`. These keys do not change the recommended level.
 
 | Device | Level |
 |---|---|

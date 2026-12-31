@@ -3,7 +3,9 @@ extends Node3D
 #   godot --path . -- --mode=normal --out=normal.json --shots=shots_normal
 #   godot --path . -- --mode=bbmesh --out=bb.json --shots=shots_bb
 #   godot --path . -- --mode=bbmesh --view-budget=1500000 --out=bb_view.json
+#   godot --path . -- --mode=bbmesh --gpu=1 --gpu-culling=1 --out=bb_gpu.json   (Forward+, GPU cluster draw)
 # Options: --mode=normal|bbmesh  --budget=N (per instance)  --view-budget=N (whole view)
+#          --gpu=0|1 (cluster selection and draw on the GPU)  --gpu-culling=0|1 (frustum and normal cone culling)
 #          --threshold=PX  --instances=N  --warmup=N  --frames=N  --shots=DIR  --shot-every=N
 # Results are written as JSON (--out) and printed. Compare the shots of two modes
 # frame by frame to judge popping (tools: compare_shots.py).
@@ -18,6 +20,9 @@ var frames := 600
 var shots_dir := ""
 var shot_every := 4
 var out_path := ""
+var use_gpu := false
+var gpu_culling := true
+var gpu_cluster_instances: Array[BBMeshInstance] = []
 
 var cam: Camera3D
 var frame := 0
@@ -74,6 +79,10 @@ func _ready() -> void:
 	shots_dir = _arg("shots", "")
 	shot_every = int(_arg("shot-every", str(shot_every)))
 	out_path = _arg("out", "")
+	use_gpu = _arg("gpu", "0") == "1"
+	gpu_culling = _arg("gpu-culling", "1") == "1"
+	ProjectSettings.set_setting("rendering/bb_mesh/gpu", use_gpu)
+	ProjectSettings.set_setting("rendering/bb_mesh/gpu_culling", gpu_culling)
 	if view_budget > 0:
 		ProjectSettings.set_setting("rendering/bb_mesh/view_triangle_budget", view_budget)
 
@@ -113,6 +122,7 @@ func _ready() -> void:
 			b.triangle_budget = budget
 			b.update_interval = 0.0
 			b.material_override = mat
+			gpu_cluster_instances.append(b)
 			node = b
 		else:
 			var mi := MeshInstance3D.new()
@@ -161,11 +171,18 @@ func _stat(a: Array[float]) -> Dictionary:
 	return {"mean": sum / s.size(), "p50": s[s.size() / 2], "p95": s[int(s.size() * 0.95)], "p99": s[int(s.size() * 0.99)], "max": s[s.size() - 1]}
 
 func _finish() -> void:
+	var gpu_triangles := 0
+	var gpu_active := 0
+	for b in gpu_cluster_instances:
+		if b.is_gpu_active():
+			gpu_active += 1
+			gpu_triangles += b.get_gpu_triangle_count() # Last frame's selection (stalls the GPU, once).
 	var result := {
 		"mode": mode, "budget": budget, "view_budget": view_budget, "threshold": threshold,
 		"instances": instance_count, "frames_measured": cpu_ms.size(),
 		"frame_ms": _stat(cpu_ms), "bbmesh_cpu_ms": _stat(sched_ms), "gpu_ms": _stat(gpu_ms), "primitives": _stat(prims), "bbmesh_selected_triangles": _stat(view_tris),
-		"gpu": RenderingServer.get_video_adapter_name(),
+		"gpu": RenderingServer.get_video_adapter_name(), "gpu_path": use_gpu, "gpu_culling": gpu_culling,
+		"gpu_active_instances": gpu_active, "gpu_triangles_last_frame": gpu_triangles,
 	}
 	var text := JSON.stringify(result, "  ")
 	print(text)

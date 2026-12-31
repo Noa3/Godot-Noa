@@ -127,6 +127,9 @@ func _frame_test() -> void:
 	var movers := _i("movers", 0)
 	var frames := _i("frames", 120)
 	var light_range := float(args.get("range", "40"))
+	if args.has("cache_cost"):
+		# Works at run time (the setting is read every frame); "enabled" needs a restart, see sweep.sh.
+		ProjectSettings.set_setting("rendering/lights_and_shadows/positional_shadow/static_cache/min_static_cost", _i("cache_cost", 100000))
 	var mats := _make_materials(kinds)
 	var box: Mesh = BoxMesh.new()
 	box.size = Vector3(1, 2, 1)
@@ -141,6 +144,13 @@ func _frame_test() -> void:
 		im.generate_lods(25.0, 25.0, [])
 		print("RESULT lod_count=%d" % im.get_surface_lod_count(0))
 		box = im.get_mesh()
+	if _i("sphere", 0) > 0 and _i("lod", 0) != 1:
+		# Casters with a chosen number of triangles: radial segments * rings * 2 (--sphere=16 is 256 triangles).
+		var sp := SphereMesh.new()
+		sp.radial_segments = _i("sphere", 0)
+		sp.rings = maxi(2, _i("sphere", 0) / 2)
+		sp.height = 2.0
+		box = sp
 	var side := int(ceil(sqrt(float(n))))
 	var spacing := 3.0
 
@@ -260,6 +270,7 @@ func _frame_test() -> void:
 	var vp := get_viewport().get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp, true)
 	var cpu_times: Array[float] = []
+	var gpu_times: Array[float] = []
 	var static_nodes: Array[MeshInstance3D] = []
 	for c in get_children():
 		if c is MeshInstance3D and c.mesh == box:
@@ -309,6 +320,7 @@ func _frame_test() -> void:
 		if f >= 30:
 			times.append(dt)
 			cpu_times.append(RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu())
+			gpu_times.append(RenderingServer.viewport_get_measured_render_time_gpu(vp))
 		calls = int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
 		objs = int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME))
 	if args.has("shot"):
@@ -316,9 +328,10 @@ func _frame_test() -> void:
 		get_viewport().get_texture().get_image().save_png(args["shot"])
 	times.sort()
 	cpu_times.sort()
+	gpu_times.sort()
 	var med := times[times.size() / 2]
 	var best := times[0]
 	var rd := RenderingServer.get_rendering_device()
 	var tex_mb := (rd.get_memory_usage(RenderingDevice.MEMORY_TEXTURES) / 1048576.0) if rd else 0.0
 	print("RESULT tex_mem_mb=%.1f" % tex_mb)
-	print("RESULT %s n=%d kinds=%d merge=%d mm=%d lights=%d movers=%d sun=%d median_ms=%.2f best_ms=%.2f cpu_render_ms=%.2f draw_calls=%d objects=%d" % [mode, n, kinds, int(merge), int(mm), lights, movers, _i("sun", 0), med, best, cpu_times[cpu_times.size() / 2], calls, objs])
+	print("RESULT %s n=%d kinds=%d merge=%d mm=%d lights=%d movers=%d sun=%d median_ms=%.2f best_ms=%.2f cpu_render_ms=%.2f gpu_ms=%.3f draw_calls=%d objects=%d" % [mode, n, kinds, int(merge), int(mm), lights, movers, _i("sun", 0), med, best, cpu_times[cpu_times.size() / 2], gpu_times[gpu_times.size() / 2], calls, objs])

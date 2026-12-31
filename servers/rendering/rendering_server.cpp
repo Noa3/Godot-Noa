@@ -3868,6 +3868,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb.mobile", 16);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_frames", PROPERTY_HINT_RANGE, "1,600,1"), 30);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters", PROPERTY_HINT_RANGE, "1,1000,1"), 8);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_cost", PROPERTY_HINT_RANGE, "0,100000000,1000,or_greater,suffix:triangles"), 100000);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/positional_shadow/static_cache/lod_max_age", PROPERTY_HINT_RANGE, "0,3600,1,or_greater,suffix:frames"), 0);
 
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/2d/shadow_atlas/size", PROPERTY_HINT_RANGE, "128,16384"), 2048);

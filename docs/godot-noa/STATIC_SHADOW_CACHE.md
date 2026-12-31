@@ -41,6 +41,7 @@ made again only when a caster really changes level. The image is the same as wit
 - Copies that were not used for 600 frames are freed. Total video memory is capped by
   `static_cache/max_memory_mb` (64, mobile 16); lights that do not fit draw as before.
 - Not used for reflection probes, the sun, or in Compatibility.
+- Only if drawing the static casters costs more than putting the copy back (see "Cost gate" below).
 
 ## Texture changes and levels of detail
 
@@ -128,3 +129,45 @@ GPU times on real hardware are still missing.
 - `--lightmove=1`, `--allmove=1`, `--movers=0` cover the fall-back cases.
 - `--mode=memory` (cost per plain node) and `--mode=cull --merge=1|--multimesh=1` (what merging static meshes
   would save: 5.8 ms CPU at 17,750 visible objects in Forward+, but worse shadows and culling; not built).
+
+## Cost gate (GPU-bound devices)
+
+Putting the kept depth back is a copy of the whole shadow map (plus a barrier), whatever the scene holds. On the
+PC tests the cache dropped draw calls as designed (cube 143 -> 21, spot 36 -> 11) but cost 0.4-0.7 ms (+7-25 %)
+on the AMD integrated GPU with about 250 casters in range, because drawing 250 simple objects into a 512 x 512
+map is cheaper than the copy; on the RTX 5090 the difference was 0.01-0.05 ms. The CPU saved about 0.5 ms.
+
+So a light only uses the cache when its static casters are expensive enough to draw:
+
+- Per caster the cull estimates the cost in triangles (`mesh_get_shadow_draw_cost`: the mesh's triangles, the
+  middle level of detail for surfaces that have them, plus 16 per surface for the draw itself). It is kept with the
+  other shadow flags and refreshed with them.
+- The sum over the static casters of a pass must reach `static_cache/min_static_cost` (default 100,000
+  triangles) for a 512 x 512 map and proportionally more for bigger maps (cost x extent^2 / 512^2); smaller maps use the same limit, because most of what the copy costs is a fixed part.
+- If it does not, the light draws everything together as before (and the 3-redraws / 8-casters rules are not
+  what decides, this one is). Nothing is stored for it.
+
+The default is an estimate from the integrated-GPU numbers above (0.17 ms per copy is about 85,000 triangles at
+a few hundred million triangles per second), not a measurement of the break-even point. `tests/static_objects/sweep.sh`
+measures it: it runs the shadow scene with the cache off, always on (`min_static_cost=0`) and with the default
+gate for 250 to 15,000 casters in range (boxes, and spheres with 576 and 4,096 triangles) and prints the GPU time
+of the driver. Where "always on" starts to beat "off" is the value for that GPU class; set the default to the
+highest break-even of the GPUs that matter (weak ones), and a quality level may raise it.
+
+A software rasteriser (llvmpipe) is not a guide here: it draws triangles on the CPU and copies are cheap, so it
+shows the cache winning even at 250 casters. Only counts are comparable.
+
+### PC measurement (integrated AMD GPU and RTX 5090, Forward+ and Mobile, sweep.sh, 150-frame median GPU time)
+
+- The cache copy costs a flat 0.2-0.55 ms for cheap casters, independent of how many there are. Boxes never win on the
+  integrated GPU (always-on loses 5-12 % at every count); 4096-triangle spheres win from 250 casters (-0.9 ms, 11-17 %),
+  -1.4 ms by 1000; 576-triangle spheres are about break-even.
+- The scene's casters in light range saturate (the 15,000 run has the same casters in range as the 4,000 run), so the
+  numbers above are per light range, not per scene. In the gate's units (static cost summed per pass, average over the
+  passes of the sweep scene): boxes 1k-10k, 576-triangle spheres 29k (250) / 110k (1000) / 233k (4000), 4096-triangle
+  spheres 194k (250). The default limit 100,000 per pass picked the better setting in every cell of the integrated GPU
+  within 0.03 ms (the exception: 576 triangles at 15,000, where it stays off and gives up 0.1 ms). On the RTX 5090 on and off
+  differ by at most 0.18 ms of 3.5 ms, so nothing there depends on the limit.
+- The Low quality level makes shadow maps smaller; the limit does not shrink with them (floor of one 512 x 512 limit),
+  so weak devices keep leaning towards off unless the casters are really heavy. No extra Low setting was added:
+  raising the limit for Low would switch off the 4096-triangle case, which is the one that wins.

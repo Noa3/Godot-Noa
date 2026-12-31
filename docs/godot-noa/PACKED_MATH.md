@@ -41,3 +41,7 @@ C++ code of the editor calls `WorkerThreadPool` directly; `PackedMath` is the sc
 ## Measuring
 
 `tools/godot-noa/bench/packed-math` (use an optimised build; a debug build also makes the native code slow). Container run, 4 cores, unoptimised build: `add` 40x faster than the loop, `sum` 28x, `vec3_distance_to` 5x on one thread and 18x with all four threads at 1 million items.
+
+## When PackedMath is not enough
+
+If your formula is not one of these operations, write it as a `@native` function and, for large or heavy arrays, run it with `Parallel.collect`. `PARALLEL.md` ("Which tool for which loop") has the rule of thumb and an example.

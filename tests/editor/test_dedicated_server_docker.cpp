@@ -187,7 +187,8 @@ TEST_CASE("[Editor][DedicatedServerDocker] Generated files") {
 	CHECK(compose.contains("      - \"7777:7777/udp\"\n"));
 	CHECK(compose.contains("      - \"8080:8080/tcp\"\n"));
 	CHECK(compose.contains("read_only: true"));
-	CHECK(compose.contains("./server.cfg:/app/server.cfg:ro"));
+	CHECK(compose.contains("# - ./server.cfg:/app/server.cfg:ro")); // Offered, but off: Docker Desktop refuses folders that are not shared.
+	CHECK_FALSE(compose.contains("\n      - ./server.cfg"));
 	CHECK(compose.contains("image: arena:1"));
 }
 

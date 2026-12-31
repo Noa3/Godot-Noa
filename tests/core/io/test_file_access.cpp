@@ -339,4 +339,26 @@ TEST_CASE("[FileAccess] Safe write keeps the old file until the new one is close
 	DirAccess::remove_file_or_error(path);
 }
 
+#ifdef LINUXBSD_ENABLED
+TEST_CASE("[FileAccess] Files that are shorter than their reported size") {
+	// Files in /sys report a size of 4096 and hold a few bytes. The rest of the buffer is not file content.
+	const String path = "/sys/devices/system/cpu/online";
+	if (!FileAccess::exists(path)) {
+		return;
+	}
+	Ref<FileAccess> f = FileAccess::open(path, FileAccess::READ);
+	REQUIRE(f.is_valid());
+	f.unref();
+
+	const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(path);
+	REQUIRE(bytes.size() > 0);
+	CHECK(bytes.size() < 256);
+	CHECK(bytes[bytes.size() - 1] == '\n');
+
+	const String text = FileAccess::get_file_as_string(path);
+	CHECK(text.length() == bytes.size());
+	CHECK(text.strip_edges().length() == bytes.size() - 1);
+}
+#endif
+
 } // namespace TestFileAccess

@@ -237,7 +237,7 @@ class AlembicReader {
 			h.name = r.read_string(name_size);
 			if (((info >> 20) & 0xFF) == 0xFF) {
 				const uint32_t meta_size = r.read_hinted(hint);
-				r.read_string(meta_size);
+				[[maybe_unused]] const String skipped = r.read_string(meta_size);
 			}
 			if (!r.ok) {
 				return false;

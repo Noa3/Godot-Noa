@@ -106,7 +106,16 @@ public:
 	Ref<HairGroom> get_transformed(const Transform3D &p_transform) const;
 
 	Ref<ArrayMesh> build_ribbon_mesh(const Dictionary &p_options = Dictionary()) const;
-	Ref<ArrayMesh> build_ribbon_mesh_with(const MeshOptions &p_options) const;
+	// p_strands: the strands to build (null = all). p_occlusion: one value per point of this groom (null = computed from the options).
+	Ref<ArrayMesh> build_ribbon_mesh_with(const MeshOptions &p_options, const PackedInt32Array *p_strands = nullptr, const PackedFloat32Array *p_occlusion = nullptr) const;
+	Vector3 get_root_center() const;
+	// How open the hair is at each point (1 = open, 0.1 = deepest): what build_ribbon_mesh() puts in COLOR.a.
+	PackedFloat32Array compute_occlusion(float p_cell_size, const Vector3 &p_center, bool p_use_center) const;
+	PackedFloat32Array _compute_occlusion_bound(float p_cell_size, const Variant &p_center) const {
+		return compute_occlusion(p_cell_size, p_center.get_type() == Variant::VECTOR3 ? (Vector3)p_center : Vector3(), p_center.get_type() == Variant::VECTOR3);
+	}
+	// Strands spread evenly over the groom (by the positions of their roots), for thinning and levels of detail.
+	PackedInt32Array get_strand_selection(int p_count) const;
 
 	static Ref<HairGroom> load_from_file(const String &p_path, const Dictionary &p_options = Dictionary());
 	static Ref<HairGroom> load_from_file_with(const String &p_path, const LoadOptions &p_options, Error *r_error = nullptr);

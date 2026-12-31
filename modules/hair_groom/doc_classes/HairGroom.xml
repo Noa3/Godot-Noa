@@ -30,7 +30,17 @@
 				[code]center[/code]: the point the ribbons face away from, normally the middle of the head. By default the mean of the root points.
 				[code]occlusion[/code]: bake how deep each vertex lies in the hair into [code]COLOR.a[/code] (default [code]true[/code]).
 				[code]occlusion_cell_size[/code]: the grid cell of that bake in meters (default 0.003).
+				[code]occlusion_values[/code]: a [PackedFloat32Array] with one value per point of the groom (from [method compute_occlusion]) to use in [code]COLOR.a[/code] instead of baking again.
+				[code]strands[/code]: a [PackedInt32Array] of the strand indices to build (from [method get_strand_selection]); by default all. Strand numbers and the center stay those of the whole groom.
 				Set the [code]strand_width[/code] parameter of [StrandHairMaterial] to the width used here, and use it with [code]occlusion_strength[/code] above 0 to see the baked occlusion. Returns [code]null[/code] and prints an error when the groom is not valid or too big for one mesh.
+			</description>
+		</method>
+		<method name="compute_occlusion" qualifiers="const">
+			<return type="PackedFloat32Array" />
+			<param index="0" name="cell_size" type="float" default="0.003" />
+			<param index="1" name="center" type="Variant" default="null" />
+			<description>
+				Returns how open the hair is at each point (1 is open, 0.1 is the deepest), the numbers [method build_ribbon_mesh] puts in [code]COLOR.a[/code]. [param cell_size] is the grid cell of the bake in meters; [param center] is the point the rays run away from, by default [method get_root_center]. Hand the result to [method build_ribbon_mesh] as [code]occlusion_values[/code] when you build several meshes of the same groom, so that they agree.
 			</description>
 		</method>
 		<method name="get_aabb" qualifiers="const">
@@ -64,6 +74,12 @@
 				Returns a copy in which every strand has exactly [param points_per_strand] points (at least 2), evenly spaced along the strand and smoothed with a Catmull-Rom curve. Root and tip stay where they are.
 			</description>
 		</method>
+		<method name="get_root_center" qualifiers="const">
+			<return type="Vector3" />
+			<description>
+				Returns the mean of the root points of all strands: the middle of the head, when the roots lie on the scalp.
+			</description>
+		</method>
 		<method name="get_strand_count" qualifiers="const">
 			<return type="int" />
 			<description>
@@ -89,6 +105,13 @@
 			<param index="0" name="strand" type="int" />
 			<description>
 				Returns the points of one strand, from the root to the tip.
+			</description>
+		</method>
+		<method name="get_strand_selection" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Returns the indices of [param count] strands that are spread evenly over the groom (by the position of their roots) and the same every time. [method get_thinned] keeps these strands; hand them to [method build_ribbon_mesh] as [code]strands[/code] to build a mesh of only these.
 			</description>
 		</method>
 		<method name="get_supported_extensions" qualifiers="static">

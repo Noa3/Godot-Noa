@@ -31,6 +31,7 @@
 #include "register_types.h"
 
 #include "hair_groom.h"
+#include "hair_groom_3d.h"
 
 #include "core/object/class_db.h"
 
@@ -51,6 +52,7 @@ static void _editor_init() {
 void initialize_hair_groom_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		GDREGISTER_CLASS(HairGroom);
+		GDREGISTER_CLASS(HairGroom3D);
 	}
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {

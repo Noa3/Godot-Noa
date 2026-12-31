@@ -44,6 +44,7 @@ func _run() -> void:
 	test_bad_files()
 	test_editing()
 	test_ribbon_mesh()
+	test_lod_node()
 	test_resource_and_importer()
 	print("%d checks, %d failed" % [checks, failures])
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL")
@@ -233,12 +234,20 @@ func test_editing() -> void:
 	var t := g.get_thinned(10)
 	check(t.get_strand_count() == 10 and t.get_point_count() == 80, "thinned to 10 strands")
 	check(t.get_thinned(10).points == t.points, "thinning is repeatable")
-	var spread := t.get_strand_points(9)[0]
-	var found := false
+	var full_box := AABB(g.get_strand_points(0)[0], Vector3.ZERO)
+	var thin_box := AABB(t.get_strand_points(0)[0], Vector3.ZERO)
 	for s in 60:
-		if g.get_strand_points(s)[0].is_equal_approx(spread):
-			found = s >= 45
-	check(found, "thinned strands are spread over the whole groom")
+		full_box = full_box.expand(g.get_strand_points(s)[0])
+	for s in 10:
+		thin_box = thin_box.expand(t.get_strand_points(s)[0])
+	check(thin_box.size.x > 0.7 * full_box.size.x and thin_box.size.z > 0.7 * full_box.size.z, "thinned strands are spread over the whole groom (roots cover %s of %s)" % [thin_box.size, full_box.size])
+	var selection := g.get_strand_selection(10)
+	check(selection.size() == 10 and selection == g.get_strand_selection(10), "strand selection is repeatable")
+	var seen := {}
+	for i in selection:
+		seen[i] = true
+	check(seen.size() == 10 and selection.size() == seen.size(), "strand selection has no duplicates")
+	check(g.get_strand_selection(1000).size() == 60, "selection of more than there is returns all")
 	check(g.get_thinned(1000).get_strand_count() == 60, "thinning to more than there is keeps all")
 
 	var moved := g.get_transformed(Transform3D(Basis.from_scale(Vector3(2, 2, 2)), Vector3(1, 0, 0)))
@@ -400,6 +409,60 @@ func test_ribbon_mesh() -> void:
 	var ms := Time.get_ticks_msec() - started
 	check(big_mesh != null and big_mesh.surface_get_array_len(0) == 20000 * 40, "20000 strands make a mesh")
 	print("info: 20000 strands x 20 points -> ribbon mesh with occlusion in %d ms" % ms)
+
+func test_lod_node() -> void:
+	var g := HairGroom.load_from_file("res://data/hair.abc")
+	# Occlusion computed once and handed to a mesh of selected strands: the same values as in the full mesh.
+	var occ := g.compute_occlusion(0.003)
+	check(occ.size() == g.get_point_count(), "one occlusion value per point")
+	var chosen := g.get_strand_selection(12)
+	var part := g.build_ribbon_mesh({"strands": chosen, "occlusion_values": occ}).surface_get_arrays(0)
+	check(part[Mesh.ARRAY_VERTEX].size() == 12 * 16, "a mesh of 12 chosen strands")
+	var same := true
+	for k in 12:
+		for p in 8:
+			if absf(part[Mesh.ARRAY_COLOR][k * 16 + 2 * p].a - occ[chosen[k] * 8 + p]) > 0.01:
+				same = false
+	check(same, "chosen strands keep the occlusion of the full groom")
+	check(g.build_ribbon_mesh({"strands": PackedInt32Array([999])}) == null, "a strand index out of range is refused")
+	check(g.build_ribbon_mesh({"occlusion_values": PackedFloat32Array([1.0])}) == null, "wrong number of occlusion values is refused")
+	# Strand numbers (UV.x) are those of the groom, so a level keeps the look of its strands.
+	var full := g.build_ribbon_mesh().surface_get_arrays(0)
+	check(part[Mesh.ARRAY_TEX_UV][0].x == full[Mesh.ARRAY_TEX_UV][chosen[0] * 16].x, "strand numbers survive the selection")
+
+	var node := HairGroom3D.new()
+	node.groom = g
+	node.lod_levels = 3
+	node.lod_distance = 2.0
+	node.lod_strand_ratio = 0.5
+	root.add_child(node)
+	check(node.get_built_level_count() == 3, "three levels built (%d)" % node.get_built_level_count())
+	check(node.get_level_strand_counts() == PackedInt32Array([60, 30, 15]), "strand counts of the levels %s" % node.get_level_strand_counts())
+	var l0 := node.get_level_instance(0)
+	var l1 := node.get_level_instance(1)
+	var l2 := node.get_level_instance(2)
+	check(l0.visibility_range_begin == 0.0 and l0.visibility_range_end == 2.0, "level 0 range")
+	check(l1.visibility_range_begin == 2.0 and l1.visibility_range_end == 4.0, "level 1 range")
+	check(l2.visibility_range_begin == 4.0 and l2.visibility_range_end == 0.0, "last level goes on to infinity")
+	check(l1.mesh.surface_get_array_len(0) == 30 * 16, "level 1 mesh has 30 strands")
+	# Levels with fewer strands are wider, so the coverage stays.
+	var v0: PackedVector3Array = l0.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var v1: PackedVector3Array = l1.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	check(near(v1[0].distance_to(v1[1]) / v0[0].distance_to(v0[1]), 2.0, 0.01), "level 1 is twice as wide")
+	check(l0.material_override != null or not ClassDB.class_exists("StrandHairMaterial"), "a strand material is used by default")
+	check(l0.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "hair casts no shadows by default")
+	node.lod_levels = 1
+	await_rebuild(node)
+	check(node.get_built_level_count() == 1 and node.get_level_strand_counts() == PackedInt32Array([60]), "one level: all strands, no range")
+	check(node.get_level_instance(0).visibility_range_end == 0.0, "a single level is always visible")
+	node.free()
+	var empty := HairGroom3D.new()
+	root.add_child(empty)
+	check(empty.get_built_level_count() == 0, "no groom, no meshes")
+	empty.free()
+
+func await_rebuild(node: HairGroom3D) -> void:
+	node.rebuild()
 
 func test_resource_and_importer() -> void:
 	var g := HairGroom.load_from_file("res://data/hair.usda")

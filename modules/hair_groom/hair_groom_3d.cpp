@@ -183,6 +183,7 @@ void HairGroom3D::rebuild() {
 	options.width = strand_width;
 	options.tip_width_scale = tip_width_scale;
 	options.occlusion = false;
+	options.dynamic = dynamic_mesh;
 
 	const int strands = groom->get_strand_count();
 	const int levels = CLAMP(lod_levels, 1, 6);
@@ -227,6 +228,7 @@ void HairGroom3D::rebuild() {
 	if (card_enabled && !instances.is_empty() && lod_levels > 0) {
 		_build_cards(occlusion_values, range_begin);
 	}
+	emit_signal(SNAME("rebuilt"));
 }
 
 void HairGroom3D::_build_cards(const PackedFloat32Array &p_occlusion, float p_range_begin) {
@@ -305,6 +307,14 @@ void HairGroom3D::set_material(const Ref<Material> &p_material) {
 
 void HairGroom3D::set_occlusion(bool p_enabled) {
 	occlusion = p_enabled;
+	_queue_rebuild();
+}
+
+void HairGroom3D::set_dynamic_mesh(bool p_dynamic) {
+	if (dynamic_mesh == p_dynamic) {
+		return;
+	}
+	dynamic_mesh = p_dynamic;
 	_queue_rebuild();
 }
 
@@ -416,6 +426,8 @@ void HairGroom3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_card_material", "material"), &HairGroom3D::set_card_material);
 	ClassDB::bind_method(D_METHOD("get_card_material"), &HairGroom3D::get_card_material);
 	ClassDB::bind_method(D_METHOD("get_card_count"), &HairGroom3D::get_card_count);
+	ClassDB::bind_method(D_METHOD("set_dynamic_mesh", "dynamic"), &HairGroom3D::set_dynamic_mesh);
+	ClassDB::bind_method(D_METHOD("is_dynamic_mesh"), &HairGroom3D::is_dynamic_mesh);
 	ClassDB::bind_method(D_METHOD("rebuild"), &HairGroom3D::rebuild);
 	ClassDB::bind_method(D_METHOD("get_level_strand_counts"), &HairGroom3D::get_level_strand_counts);
 	ClassDB::bind_method(D_METHOD("get_built_level_count"), &HairGroom3D::get_built_level_count);
@@ -442,6 +454,8 @@ void HairGroom3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "card_material", PROPERTY_HINT_RESOURCE_TYPE, "Material"), "set_card_material", "get_card_material");
 	ADD_GROUP("", "");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "shadow_casting", PROPERTY_HINT_ENUM, "Off,On"), "set_shadow_casting", "get_shadow_casting");
+
+	ADD_SIGNAL(MethodInfo("rebuilt"));
 
 	BIND_ENUM_CONSTANT(SHADOWS_OFF);
 	BIND_ENUM_CONSTANT(SHADOWS_ON);

@@ -64,6 +64,7 @@ private:
 	float lod_strand_ratio = 0.3;
 	float lod_fade_margin = 0.0;
 	ShadowCasting shadow_casting = SHADOWS_OFF;
+	bool dynamic_mesh = false;
 	bool card_enabled = false;
 	float card_width = 0.02;
 	int card_points = 8;
@@ -120,6 +121,9 @@ public:
 	Ref<Material> get_card_material() const { return card_material; }
 	// The number of cards of the last level (0 when there are no cards).
 	int get_card_count() const { return card_count; }
+	// The vertex buffers of the strand levels are updated by the rendering server later (HairGroomSimulation turns this on).
+	void set_dynamic_mesh(bool p_dynamic);
+	bool is_dynamic_mesh() const { return dynamic_mesh; }
 	void set_shadow_casting(ShadowCasting p_mode);
 	ShadowCasting get_shadow_casting() const { return shadow_casting; }
 

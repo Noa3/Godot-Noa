@@ -1,0 +1,7 @@
+; Checks of HairGroomSimulation (needs the strand_solver module in the build): godot --headless --path tests/hair_groom_sim
+config_version=5
+
+[application]
+
+config/name="hair_groom_sim"
+run/main_script="res://main.gd"

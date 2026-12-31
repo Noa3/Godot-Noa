@@ -16,6 +16,7 @@ def get_doc_classes():
     return [
         "HairGroom",
         "HairGroom3D",
+        "HairGroomSimulation",
     ]
 
 

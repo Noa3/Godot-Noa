@@ -41,10 +41,23 @@
 				Returns the number of strands of each built level.
 			</description>
 		</method>
+		<method name="is_dynamic_mesh" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the level meshes are made so that their vertex positions can be updated every frame. See [method set_dynamic_mesh].
+			</description>
+		</method>
 		<method name="rebuild">
 			<return type="void" />
 			<description>
 				Builds the meshes now instead of at the end of the frame.
+			</description>
+		</method>
+		<method name="set_dynamic_mesh">
+			<return type="void" />
+			<param index="0" name="dynamic" type="bool" />
+			<description>
+				If [code]true[/code], the meshes are made so that the vertex positions of the first level can be updated every frame. [HairGroomSimulation] turns this on by itself. The meshes are made again after a change.
 			</description>
 		</method>
 	</methods>
@@ -101,6 +114,13 @@
 			The width at the tip relative to the root. Used with a [member strand_width] above 0 only; widths from a file have their own taper.
 		</member>
 	</members>
+	<signals>
+		<signal name="rebuilt">
+			<description>
+				Emitted when the meshes were made (again). It is not emitted when the groom is empty or invalid.
+			</description>
+		</signal>
+	</signals>
 	<constants>
 		<constant name="SHADOWS_OFF" value="0" enum="ShadowCasting">
 			No shadows from the hair.

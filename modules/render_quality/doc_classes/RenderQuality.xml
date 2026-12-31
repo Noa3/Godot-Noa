@@ -52,12 +52,32 @@
 				[b]Godot-Noa only.[/b] Deletes the level that was saved after a step down ([code]user://godot_noa_auto_quality.cfg[/code]) and, if the level is still automatic, goes back to the recommended level and starts measuring again. Use it for a "reset graphics" button or after a driver or hardware change that the saved key does not notice.
 			</description>
 		</method>
+		<method name="get_frame_target" qualifiers="const">
+			<return type="float" />
+			<description>
+				[b]Godot-Noa only.[/b] The frame rate the battery mode of [member auto_headroom] really aims for (see [member efficient_target_fps]), or [code]0[/code] when that mode is not active.
+			</description>
+		</method>
+		<method name="is_on_battery" qualifiers="const">
+			<return type="bool" />
+			<description>
+				[b]Godot-Noa only.[/b] Whether the computer is taken to run on its battery. Read by itself on Linux and Windows (unless [method set_on_battery] was called), [code]false[/code] elsewhere.
+			</description>
+		</method>
+		<method name="set_on_battery">
+			<return type="void" />
+			<param index="0" name="on_battery" type="bool" />
+			<description>
+				[b]Godot-Noa only.[/b] Tells the battery mode that the computer runs on its battery, for platforms where the engine cannot read it (macOS, a console). A script that calls this takes over from the automatic reading. Only used when [member power_mode] is [constant POWER_MODE_AUTO].
+			</description>
+		</method>
 		<method name="get_headroom_ladder" qualifiers="static">
 			<return type="PackedStringArray" />
 			<param index="0" name="level" type="int" enum="RenderQuality.Level" />
 			<param index="1" name="effects" type="int" default="1023" />
+			<param index="2" name="efficient" type="bool" default="false" />
 			<description>
-				[b]Godot-Noa only.[/b] The steps that [member auto_headroom] can raise on top of [param level], in the order they are tried: for example [code]shadow_filter[/code], [code]texture_filter[/code], [code]mesh_detail[/code], [code]screen_space_ao_il[/code], [code]render_scale[/code], [code]shadow_maps[/code]. [param effects] is a set of the bits of [member headroom_effects]. Empty for [constant LEVEL_ULTRA] and [constant LEVEL_CUSTOM].
+				[b]Godot-Noa only.[/b] The steps that [member auto_headroom] can raise on top of [param level], in the order they are tried: for example [code]shadow_filter[/code], [code]texture_filter[/code], [code]mesh_detail[/code], [code]screen_space_ao_il[/code], [code]render_scale[/code], [code]shadow_maps[/code]. [param effects] is a set of the bits of [member headroom_effects]. With [param efficient] the ladder of the battery mode: the steps between the level below and [param level], with the render scale steps last (they are given up first). Empty for [constant LEVEL_ULTRA] and [constant LEVEL_CUSTOM].
 			</description>
 		</method>
 		<method name="get_headroom_steps" qualifiers="const">
@@ -91,9 +111,12 @@
 			The steps are raised one at a time, in a fixed order, and only after the room has lasted for several seconds (8 at first). A step that pushes the frame over its limit is undone at once and the next try waits twice as long. Taking back is quick, but there is a band between "room" and "over the limit" in which nothing happens, so nothing flickers. Only the steps of the resource that is under pressure are taken back, the latest first. Nothing is raised while more than 2 % of the frames of the last ten seconds missed the target, however good the average is: a steady frame rate comes before quality. Steps that cause a hitch (switching on an effect, a bigger shadow map, a new render scale) wait for a scene change (see [method notify_scene_change]). A step that costs video memory only counts when about 15 % of the memory (at least 1 GiB) stays free for other programs; this needs a card with its own memory, on integrated graphics and without a known memory size no memory step is raised. Without a GPU time from the driver, room on the GPU can only be seen when the game is not held at the display's refresh rate (no vsync or frame limit at the target).
 			The wanted frame time comes from [member target_fps] (or a lower [member Engine.max_fps]). A script that calls [method set_level] ends the automatic level and with it this option.
 		</member>
+		<member name="efficient_target_fps" type="float" setter="set_efficient_target_fps" getter="get_efficient_target_fps" default="30.0">
+			[b]Godot-Noa only.[/b] The frame rate the battery mode of [member auto_headroom] aims for, usually 30, 40 or 60. A rate that does not divide the display's refresh rate gives uneven frame times, so the value is moved to the nearest one that does (60 Hz: 60 or 30; 90 Hz: 90, 45 or 30; 120 Hz: 120, 60, 40 or 30; 144 Hz: 144, 72, 48 or 36), the lower one on a tie. Without a known refresh rate it is 30 or 60. Project setting [code]rendering/quality/efficient_target_fps[/code]. See [method get_frame_target].
+		</member>
 		<member name="auto_step_down" type="bool" setter="set_auto_step_down" getter="get_auto_step_down" default="false">
 			[b]Godot-Noa only.[/b] With [code]rendering/quality/auto_level[/code] on, lowers the level by one step (Ultra, High, Medium, Low; never up) when the frames stay below [member target_fps] for about 2 seconds because of the GPU. The project setting is [code]rendering/quality/auto_level_step_down[/code] (off by default). At most 3 steps; the first 3 seconds after the start and after each step, frames of a window that is not in front, frames in which shaders were compiled and hitches over 250 ms are not judged.
-			Wall time alone cannot tell a slow GPU from slow game code, and lowering the graphics does not help a game limited by its CPU. With a GPU time from the driver, that time is compared with the target. Without one (RADV on integrated graphics), the frame time is compared and the step is made only when the CPU time of the frame (process, physics and render setup) is less than half of it. The CPU time is rounded up, so the doubt goes towards "no step". A frame limit ([member Engine.max_fps]) below [member target_fps] lowers the frame time that is wanted, so a game capped at 30 fps is not lowered for running at 30.
+			Wall time alone cannot tell a slow GPU from slow game code, and lowering the graphics does not help a game limited by its CPU. With a GPU time from the driver, that time is compared with the target. Without one (some drivers; RADV on integrated graphics reported none in one measurement and a GPU time in another), the frame time is compared and the step is made only when the CPU time of the frame (process, physics and render setup) is less than half of it. The CPU time is rounded up, so the doubt goes towards "no step". A frame limit ([member Engine.max_fps]) below [member target_fps] lowers the frame time that is wanted, so a game capped at 30 fps is not lowered for running at 30.
 			The result is saved in [code]user://godot_noa_auto_quality.cfg[/code] for the adapter, driver, renderer and engine version (project setting [code]rendering/quality/auto_level_remember[/code], on by default) and used at the next start. See [method reset_remembered_level]. A script that calls [method set_level] takes control and ends the automatic level.
 			The same frame time judgement (and the same CPU check) replaces the GPU time for the BBLight time budget ([member gi_budget_ms]) when the driver gives none; the ladder then holds while the frames meet the target and goes down only when the GPU limits them.
 		</member>
@@ -102,6 +125,10 @@
 		</member>
 		<member name="headroom_max_steps" type="int" setter="set_headroom_max_steps" getter="get_headroom_max_steps" default="-1">
 			[b]Godot-Noa only.[/b] The most steps of [member auto_headroom] that may be on at once. [code]-1[/code] is no limit, [code]0[/code] keeps the chosen level as it is. A lower value keeps a PC quiet and cool, and a game can lower it from a heat or battery signal; steps above the limit are taken back one by one. Project setting [code]rendering/quality/auto_headroom_max_steps[/code].
+		</member>
+		<member name="power_mode" type="int" setter="set_power_mode" getter="get_power_mode" enum="RenderQuality.PowerMode" default="0">
+			[b]Godot-Noa only.[/b] What [member auto_headroom] optimises for. [constant POWER_MODE_AUTO] uses the battery mode on a phone or tablet and on a computer that runs on its battery, and the spare-power mode otherwise. A game can let the player choose. Project setting [code]rendering/quality/power_mode[/code].
+			The battery mode is for less heat and longer battery life, not for the highest quality: the game is held at the frame target ([member efficient_target_fps]; the game's own [member Engine.max_fps] stays if it is lower, and is given back afterwards), starts with the full chosen level and gives steps back when the frames miss the target: the render scale first (in three steps down to 0.6 of the level's scale, never under 0.5), then the effects of the level above the one below it. Steps come back only slowly (after 20 seconds with 30 % of the frame time to spare, on probation) and nothing beyond the chosen level is ever raised. [member headroom_max_steps] lowers the quality further, for example from a heat signal (the [code]ThermalGovernor[/code] of the Thermal Kit package can set it).
 		</member>
 		<member name="gi_budget_ms" type="float" setter="set_gi_budget_ms" getter="get_gi_budget_ms" default="0.0">
 			[b]Godot-Noa only.[/b] BBLight time budget in milliseconds of GPU time per frame, [code]0[/code] for off. The project setting is [code]rendering/global_illumination/bblight/time_budget_ms[/code].
@@ -143,6 +170,15 @@
 		</signal>
 	</signals>
 	<constants>
+		<constant name="POWER_MODE_AUTO" value="0" enum="PowerMode">
+			The battery mode on a phone, tablet or computer on battery; the spare-power mode otherwise.
+		</constant>
+		<constant name="POWER_MODE_PERFORMANCE" value="1" enum="PowerMode">
+			Always the spare-power mode.
+		</constant>
+		<constant name="POWER_MODE_EFFICIENT" value="2" enum="PowerMode">
+			Always the battery mode.
+		</constant>
 		<constant name="LEVEL_CUSTOM" value="0" enum="Level">
 			Does nothing. The individual project settings (anti-aliasing, shadows, SSAO and so on) are used as they are.
 		</constant>

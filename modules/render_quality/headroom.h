@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  gi_budget.h                                                           */
+/*  headroom.h                                                            */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -99,6 +99,10 @@ public:
 		float far_over_factor = 1.4f;
 		float settle = 2.5f; // Seconds after any change in which nothing is judged.
 		float hitch_ms = 250.0f; // Frames longer than this are not judged.
+		// Phones and laptops on battery: the game is held at a frame target, so the frame time cannot show GPU room
+		// without a GPU time. With this on a step is tried anyway (after the long delay, on probation): if the frames
+		// miss the target afterwards it is undone and the next try waits twice as long.
+		bool trial_when_gpu_time_unknown = false;
 	};
 
 	struct Sample {
@@ -188,7 +192,7 @@ private:
 					return gpu_avg < config.target_ms * (1.0f - config.reserve);
 				}
 				// Only a game that is not held at its refresh rate shows room in the frame time.
-				return wall_avg < config.target_ms * (1.0f - config.reserve);
+				return config.trial_when_gpu_time_unknown || wall_avg < config.target_ms * (1.0f - config.reserve);
 			case RESOURCE_CPU:
 				return cpu_avg < config.target_ms * config.cpu_raise_fraction;
 			case RESOURCE_VRAM:
@@ -259,6 +263,14 @@ public:
 		slow_share = 0.0f;
 		wall_avg = cpu_avg = gpu_avg = 0.0f;
 		vram_free_last = vram_total_last = -1;
+	}
+
+	// Every rung on (the quality the level has in full). Used by the battery mode, which starts there and gives steps
+	// back when the frames miss the target.
+	void apply_all() {
+		for (uint32_t i = 0; i < applied.size(); i++) {
+			applied[i] = true;
+		}
 	}
 
 	bool is_applied(int p_rung) const { return p_rung >= 0 && p_rung < int(applied.size()) && applied[p_rung]; }

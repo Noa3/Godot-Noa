@@ -32,6 +32,7 @@ func _initialize() -> void:
 	test_two_rules_same_key()
 	test_property_and_group()
 	test_quality_cap()
+	test_headroom_reaction()
 	test_event_reaction()
 	test_report_and_unavailable()
 	test_profile_resource_roundtrip()
@@ -551,6 +552,32 @@ func test_quality_cap() -> void:
 	run_for(g, 10)
 	check(int(rq.get("level")) == 0, "and goes back to Custom")
 	rq.set("level", 0)
+	g.queue_free()
+	await process_frame
+
+
+func test_headroom_reaction() -> void:
+	var reaction := ThermalReactionHeadroom.new()
+	reaction.max_steps = 1
+	check(reaction.target_value(-1) == 1, "no limit becomes the rule's limit")
+	check(reaction.target_value(5) == 1, "a higher limit is lowered")
+	check(reaction.target_value(0) == 0, "a lower limit of the game stays")
+	if not Engine.has_singleton("RenderQuality"):
+		check(reaction.problem(root) != "" and reaction.read(root) == null, "without the module the reaction reports it and does nothing")
+		print("note: no RenderQuality module in this build, skipping the headroom property test")
+		return
+	var rq := Engine.get_singleton("RenderQuality")
+	rq.set("headroom_max_steps", -1)
+	rq.set("auto_headroom", false)
+	check(reaction.problem(root) != "", "with auto_headroom off the report says there is nothing to limit")
+	var p := profile_with([rule(3, 0.0, 0.0, [reaction])])
+	var g := make_governor(p)
+	g.simulate(3)
+	run_for(g, 2)
+	check(int(rq.get("headroom_max_steps")) == 1, "the limit is set while the rule is active (is %d)" % int(rq.get("headroom_max_steps")))
+	g.simulate(0)
+	run_for(g, 10)
+	check(int(rq.get("headroom_max_steps")) == -1, "and the game's value comes back (is %d)" % int(rq.get("headroom_max_steps")))
 	g.queue_free()
 	await process_frame
 

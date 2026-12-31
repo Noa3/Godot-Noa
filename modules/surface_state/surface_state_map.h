@@ -202,6 +202,14 @@ private:
 	Vector<uint8_t> snapshot_data[LEVELS][2]; // Raw RGBA16F, as read back.
 	WorkerThreadPool::TaskID snapshot_task = WorkerThreadPool::INVALID_TASK_ID;
 	Vector<uint8_t> upload_data[LEVELS][2]; // Raw RGBA16F, waiting for the render thread.
+	// Point samples (request_samples).
+	static constexpr int MAX_SAMPLES = 1024;
+	bool samples_pending = false;
+	PackedVector3Array sample_points;
+	RID sample_staging; // Render thread: MAX_SAMPLES x 1 RGBA16F, filled by copies of single cells.
+	void _gpu_sample(const Vector<int32_t> &p_cells);
+	void _samples_part_covered(const Vector<uint8_t> &p_data, const PackedInt32Array &p_covered);
+	void _samples_finish(const PackedFloat32Array &p_data);
 	void _gpu_snapshot();
 	void _snapshot_part(const Vector<uint8_t> &p_data, int p_level, int p_layer);
 	void _snapshot_finish();
@@ -288,6 +296,7 @@ public:
 	void clear_recorded_events();
 	void compact_recorded_events();
 
+	bool request_samples(const PackedVector3Array &p_points);
 	void request_state_bytes();
 	Error restore_state_bytes(const PackedByteArray &p_bytes);
 

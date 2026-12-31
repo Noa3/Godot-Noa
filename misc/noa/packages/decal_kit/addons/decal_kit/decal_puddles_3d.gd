@@ -7,6 +7,12 @@ extends Node3D
 ## wet-surface overlay uses, so wet ground and puddles arrive together.
 ##
 ## Ground that cannot hold puddles is left out: only flat ground (see [member max_slope]) gets one.
+##
+## With a SurfaceStateMap (engine module surface_state) in the scene, each puddle inside the map's window is as full as
+## the standing water the map holds at its spot: water that rain left, that ran together in hollows, soaked in and
+## evaporated, or that sits in a footprint. Puddles outside the window, and builds without the module, keep following
+## the weather. Use it for ground that does not read the map itself (roads, props, ground of other materials); the
+## module's terrain and [SurfaceWeather] already show the map's water on their own.
 
 @export var style: DecalStyle
 ## Area on the ground that is covered, centered on this node. The box is [member extents] in x and z.
@@ -28,15 +34,28 @@ extends Node3D
 ## Wetness below which there are no puddles at all, and the wetness at which all are full.
 @export_range(0.0, 1.0, 0.01) var first_at := 0.35
 @export_range(0.0, 1.0, 0.01) var all_at := 0.95
+@export_group("Surface state map")
+## Follow the water of a SurfaceStateMap where the scene has one and the puddle is inside its window.
+@export var use_surface_state := true
+## Standing water (meters) at which a puddle starts to show, and at which it is full.
+@export_range(0.0, 0.05, 0.0001, "suffix:m") var water_first_at := 0.0008
+@export_range(0.0, 0.05, 0.0001, "suffix:m") var water_full_at := 0.006
+## How often the map is asked for the water at the puddles, in seconds.
+@export_range(0.1, 10.0, 0.05, "suffix:s") var state_interval := 0.5
 
 class Puddle:
 	extends RefCounted
 	var decal: Decal
 	var threshold := 0.5
 	var size := Vector3.ONE
+	## From the surface state map: -1 = not covered by a window (follow the weather), otherwise the fill 0..1.
+	var state_fill := -1.0
 
 var _puddles: Array[Puddle] = []
 var _timer := 0.0
+var _state_timer := 0.0
+var _map: Node = null
+var _asked := PackedVector3Array()
 
 
 func _ready() -> void:
@@ -106,6 +125,7 @@ func get_puddle_count() -> int:
 
 
 func _process(delta: float) -> void:
+	_poll_state(delta)
 	_timer += delta
 	if _timer < 0.25 or not follow_weather:
 		return
@@ -115,11 +135,65 @@ func _process(delta: float) -> void:
 		wetness = manager.wetness
 
 
+# Asks the surface state map for the standing water at the puddles. The answer comes a frame or two later.
+func _poll_state(delta: float) -> void:
+	if _puddles.is_empty():
+		return
+	if not use_surface_state or not ClassDB.class_exists(&"SurfaceStateMap"):
+		_forget_state()
+		return
+	_state_timer += delta
+	if _state_timer < state_interval:
+		return
+	_state_timer = 0.0
+	if not is_instance_valid(_map) or not _map.is_inside_tree():
+		_forget_state()
+		_map = null
+		for map in get_tree().get_nodes_in_group(&"surface_state_map"):
+			if map.is_class("SurfaceStateMap") and map.call(&"is_enabled"):
+				_map = map
+				map.connect(&"samples_ready", _on_samples_ready)
+				break
+	if _map == null or not _map.call(&"is_ready"):
+		return
+	var points := PackedVector3Array()
+	for puddle in _puddles:
+		points.append(puddle.decal.global_position if is_instance_valid(puddle.decal) else Vector3.ZERO)
+	if _map.call(&"request_samples", points):
+		_asked = points
+
+
+func _on_samples_ready(points: PackedVector3Array, data: PackedFloat32Array) -> void:
+	# Another node may have asked: only take the answer to our own question.
+	if points != _asked or data.size() != points.size() * 5:
+		return
+	_asked = PackedVector3Array()
+	for i in range(_puddles.size()):
+		var puddle := _puddles[i]
+		if data[i * 5] < 0.5:
+			puddle.state_fill = -1.0
+		else:
+			puddle.state_fill = smoothstep(water_first_at, maxf(water_full_at, water_first_at + 0.0001), data[i * 5 + 3])
+	_refresh()
+
+
+func _forget_state() -> void:
+	var changed := false
+	for puddle in _puddles:
+		if puddle.state_fill >= 0.0:
+			puddle.state_fill = -1.0
+			changed = true
+	if changed:
+		_refresh()
+
+
 func _refresh() -> void:
 	for puddle in _puddles:
 		if not is_instance_valid(puddle.decal):
 			continue
 		var fill := smoothstep(puddle.threshold - 0.15, puddle.threshold + 0.1, wetness)
+		if puddle.state_fill >= 0.0:
+			fill = puddle.state_fill
 		puddle.decal.visible = fill > 0.01
 		puddle.decal.size = Vector3(puddle.size.x * lerpf(0.4, 1.0, fill), puddle.size.y, puddle.size.z * lerpf(0.4, 1.0, fill))
 		puddle.decal.modulate = Color(1.0, 1.0, 1.0, fill)

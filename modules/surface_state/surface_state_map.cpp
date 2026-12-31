@@ -367,6 +367,10 @@ void SurfaceStateMap::_gpu_free() {
 			l.rd_b = RID();
 		}
 	}
+	if (sample_staging.is_valid()) {
+		rd->free_rid(sample_staging);
+		sample_staging = RID();
+	}
 	if (pipeline_event.is_valid()) {
 		rd->free_rid(pipeline_event);
 		pipeline_event = RID();
@@ -1274,6 +1278,143 @@ void SurfaceStateMap::_wait_snapshot() {
 	}
 }
 
+// Reads the state at a few points without reading whole textures: every point is a single cell, and the cells are
+// copied next to each other into a small texture that the device hands back a frame or two later.
+bool SurfaceStateMap::request_samples(const PackedVector3Array &p_points) {
+	ERR_FAIL_COND_V_MSG(!active || gpu_state == GPU_PENDING, false, "SurfaceStateMap: the map is not ready yet.");
+	ERR_FAIL_COND_V_MSG(p_points.size() > MAX_SAMPLES, false, vformat("SurfaceStateMap: at most %d points per request.", MAX_SAMPLES));
+	if (samples_pending || p_points.is_empty()) {
+		return false;
+	}
+	_flush();
+	Vector<int32_t> cells; // Per point: level (-1 = outside both windows), texel x, texel y.
+	cells.resize(p_points.size() * 3);
+	int32_t *w = cells.ptrw();
+	for (int p = 0; p < p_points.size(); p++) {
+		w[p * 3] = -1;
+		w[p * 3 + 1] = 0;
+		w[p * 3 + 2] = 0;
+		// The finest level that covers the point.
+		for (int i = LEVELS - 1; i >= 0; i--) {
+			const Level &l = levels[i];
+			if (!l.in_use || !l.placed) {
+				continue;
+			}
+			int half = l.size / 2;
+			Vector2i c(int(Math::floor(p_points[p].x / l.cell)), int(Math::floor(p_points[p].z / l.cell)));
+			Vector2i win_min = l.centre_cell - Vector2i(half, half);
+			if (c.x >= win_min.x && c.y >= win_min.y && c.x < win_min.x + l.size && c.y < win_min.y + l.size) {
+				w[p * 3] = i;
+				w[p * 3 + 1] = wrap_int(c.x, l.size);
+				w[p * 3 + 2] = wrap_int(c.y, l.size);
+				break;
+			}
+		}
+	}
+	samples_pending = true;
+	sample_points = p_points;
+	if (gpu_state == GPU_READY) {
+		RenderingServer::get_singleton()->call_on_render_thread(callable_mp(this, &SurfaceStateMap::_gpu_sample).bind(cells));
+		return true;
+	}
+	PackedFloat32Array out;
+	out.resize(p_points.size() * 5);
+	float *o = out.ptrw();
+	for (int p = 0; p < p_points.size(); p++) {
+		for (int k = 0; k < 5; k++) {
+			o[p * 5 + k] = 0.0f;
+		}
+		int level = cells[p * 3];
+		if (level < 0) {
+			continue;
+		}
+		const Level &l = levels[level];
+		if (l.cpu_a.is_empty()) {
+			continue;
+		}
+		int i = (cells[p * 3 + 2] * l.size + cells[p * 3 + 1]) * 4;
+		o[p * 5] = 1.0f;
+		for (int k = 0; k < 4; k++) {
+			o[p * 5 + 1 + k] = l.cpu_a[i + k];
+		}
+	}
+	callable_mp(this, &SurfaceStateMap::_samples_finish).call_deferred(out);
+	return true;
+}
+
+void SurfaceStateMap::_gpu_sample(const Vector<int32_t> &p_cells) {
+	RenderingDevice *rd = RenderingDevice::get_singleton();
+	int count = p_cells.size() / 3;
+	if (!rd) {
+		callable_mp(this, &SurfaceStateMap::_samples_finish).call_deferred(PackedFloat32Array());
+		return;
+	}
+	if (sample_staging.is_null()) {
+		RD::TextureFormat tf;
+		tf.format = RD::DATA_FORMAT_R16G16B16A16_SFLOAT;
+		tf.width = MAX_SAMPLES;
+		tf.height = 1;
+		tf.texture_type = RD::TEXTURE_TYPE_2D;
+		tf.usage_bits = RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+		sample_staging = rd->texture_create(tf, RD::TextureView());
+	}
+	Error err = sample_staging.is_valid() ? OK : ERR_CANT_CREATE;
+	if (err == OK) {
+		for (int p = 0; p < count; p++) {
+			int level = p_cells[p * 3];
+			if (level < 0 || levels[level].rd_a[levels[level].cur].is_null()) {
+				continue;
+			}
+			const Level &l = levels[level];
+			err = rd->texture_copy(l.rd_a[l.cur], sample_staging, Vector3(p_cells[p * 3 + 1], p_cells[p * 3 + 2], 0), Vector3(p, 0, 0), Vector3(1, 1, 1), 0, 0, 0, 0);
+			if (err != OK) {
+				break;
+			}
+		}
+	}
+	if (err == OK) {
+		// Which points were outside the windows is kept here: the read-back only holds cells.
+		PackedInt32Array covered;
+		covered.resize(count);
+		for (int p = 0; p < count; p++) {
+			covered.write[p] = p_cells[p * 3] >= 0 ? 1 : 0;
+		}
+		err = rd->texture_get_data_async(sample_staging, 0, callable_mp(this, &SurfaceStateMap::_samples_part_covered).bind(covered));
+	}
+	if (err != OK) {
+		callable_mp(this, &SurfaceStateMap::_samples_finish).call_deferred(PackedFloat32Array());
+	}
+}
+
+// Called by the device (render thread).
+void SurfaceStateMap::_samples_part_covered(const Vector<uint8_t> &p_data, const PackedInt32Array &p_covered) {
+	int count = p_covered.size();
+	PackedFloat32Array out;
+	out.resize(count * 5);
+	float *o = out.ptrw();
+	const uint16_t *h = reinterpret_cast<const uint16_t *>(p_data.ptr());
+	bool enough = p_data.size() >= count * 8;
+	for (int p = 0; p < count; p++) {
+		o[p * 5] = (p_covered[p] && enough) ? 1.0f : 0.0f;
+		for (int k = 0; k < 4; k++) {
+			o[p * 5 + 1 + k] = (p_covered[p] && enough) ? Math::half_to_float(h[p * 4 + k]) : 0.0f;
+		}
+	}
+	callable_mp(this, &SurfaceStateMap::_samples_finish).call_deferred(out);
+}
+
+void SurfaceStateMap::_samples_finish(const PackedFloat32Array &p_data) {
+	samples_pending = false;
+	PackedVector3Array points = sample_points;
+	sample_points.clear();
+	if (p_data.size() != points.size() * 5) {
+		ERR_PRINT("SurfaceStateMap: reading the samples back failed.");
+		emit_signal(SNAME("samples_ready"), points, PackedFloat32Array());
+		return;
+	}
+	emit_signal(SNAME("samples_ready"), points, p_data);
+}
+
 void SurfaceStateMap::request_state_bytes() {
 	ERR_FAIL_COND_MSG(!active || gpu_state == GPU_PENDING, "SurfaceStateMap: the map is not ready yet, there is nothing to save.");
 	if (snapshot_pending) {
@@ -1811,6 +1952,7 @@ void SurfaceStateMap::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_max_events", "count"), &SurfaceStateMap::set_max_events);
 	ClassDB::bind_method(D_METHOD("get_max_events"), &SurfaceStateMap::get_max_events);
 	ClassDB::bind_method(D_METHOD("compact_recorded_events"), &SurfaceStateMap::compact_recorded_events);
+	ClassDB::bind_method(D_METHOD("request_samples", "points"), &SurfaceStateMap::request_samples);
 	ClassDB::bind_method(D_METHOD("request_state_bytes"), &SurfaceStateMap::request_state_bytes);
 	ClassDB::bind_method(D_METHOD("restore_state_bytes", "bytes"), &SurfaceStateMap::restore_state_bytes);
 
@@ -1861,6 +2003,7 @@ void SurfaceStateMap::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "prefer_gpu"), "set_prefer_gpu", "get_prefer_gpu");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "record_events"), "set_record_events", "is_recording_events");
 
+	ADD_SIGNAL(MethodInfo("samples_ready", PropertyInfo(Variant::PACKED_VECTOR3_ARRAY, "points"), PropertyInfo(Variant::PACKED_FLOAT32_ARRAY, "data")));
 	ADD_SIGNAL(MethodInfo("state_bytes_ready", PropertyInfo(Variant::PACKED_BYTE_ARRAY, "bytes")));
 
 	BIND_ENUM_CONSTANT(PATTERN_ELLIPSE);

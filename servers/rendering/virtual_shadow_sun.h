@@ -35,6 +35,7 @@
 #include "core/math/vector2.h"
 #include "core/templates/local_vector.h"
 #include "servers/rendering/virtual_shadow_pages.h"
+#include "servers/rendering/virtual_shadow_static.h"
 
 // Godot-Noa: what the renderer needs to know about the virtual shadow map of one sun for one frame (design:
 // docs/godot-noa/VIRTUAL_SHADOW_MAPS.md). It is made by VirtualShadowSun on the cull side and read by the light storage of
@@ -63,6 +64,9 @@ struct VirtualShadowFrame {
 	// What the depth buffer marking has to know to be read back later: marks are only good for the same placement of the levels.
 	uint64_t marks_key = 0;
 	bool mark_from_depth = false; // The renderer is asked to mark the pages the depth buffer shows (VirtualShadowSun::Marks).
+	// The static layer (stage 6): slots of PAGE_TEXELS squares in rows of static_grid_width, 0 slots: none.
+	uint32_t static_slots = 0;
+	uint32_t static_grid_width = 1;
 	uint64_t table_version = 0; // Changes with the table.
 	uint64_t configuration = 0; // Changes when the pool has to be made again.
 };
@@ -79,6 +83,7 @@ public:
 		real_t depth_margin = 0.15; // Part of a level's depth range that is requested from its neighbors too.
 		real_t pancake = 20.0; // Distance towards the light that casters are still drawn from.
 		bool depth_marking = true; // Ask the renderer for marks from the depth buffer, and use them.
+		bool static_layer = true; // Keep the still casters of pages that also hold moving ones (a part of the pool's size).
 	};
 
 	// The pages the screen showed some frames ago, from the depth buffer (stage 5): one bit per page of the level's window,
@@ -101,6 +106,7 @@ public:
 
 private:
 	VirtualShadowPages pages;
+	VirtualShadowStaticLayer static_layer;
 	Settings settings;
 	Basis light_basis;
 	bool has_basis = false;
@@ -142,6 +148,7 @@ public:
 	bool is_using_marks() const { return use_marks; }
 	uint32_t get_marks_filtered() const { return marks_filtered; }
 
+	VirtualShadowStaticLayer &get_static_layer() { return static_layer; }
 	VirtualShadowPages &get_pages() { return pages; }
 	const VirtualShadowPages &get_pages() const { return pages; }
 	int32_t get_level_count() const { return level_count; }

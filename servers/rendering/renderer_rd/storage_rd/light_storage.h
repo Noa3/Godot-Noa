@@ -481,6 +481,9 @@ private:
 		RID framebuffer;
 		RID buffer;
 		RID default_buffer;
+		RID layer_texture; // Stage 6: slots for the still casters of pages that also hold moving ones.
+		uint64_t layer_bytes = 0;
+		uint32_t layer_slots = 0;
 		uint32_t pool_pages = 0;
 		uint32_t grid_width = 0;
 		uint32_t level_count = 0;
@@ -1358,6 +1361,7 @@ public:
 	RID virtual_shadow_get_texture() const;
 	RID virtual_shadow_get_buffer();
 	RID virtual_shadow_get_framebuffer() const { return virtual_shadow.framebuffer; }
+	RID virtual_shadow_get_layer_texture() const { return virtual_shadow.layer_texture; }
 	// Stage 5: true if the scene about to be rendered should be marked from its depth buffer; then clear and fill the mark
 	// buffer (VirtualShadowMark) and call virtual_shadow_end_marking().
 	bool virtual_shadow_begin_marking(RID &r_header_buffer, RID &r_mark_buffer);

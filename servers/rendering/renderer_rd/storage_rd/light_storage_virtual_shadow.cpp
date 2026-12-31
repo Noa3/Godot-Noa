@@ -54,6 +54,13 @@ void LightStorage::_virtual_shadow_free() {
 	if (virtual_shadow.framebuffer.is_valid()) {
 		rd->free_rid(virtual_shadow.framebuffer);
 	}
+	if (virtual_shadow.layer_texture.is_valid()) {
+		rd->free_rid(virtual_shadow.layer_texture);
+		_shadow_map_bytes_add(-int64_t(virtual_shadow.layer_bytes));
+	}
+	virtual_shadow.layer_texture = RID();
+	virtual_shadow.layer_bytes = 0;
+	virtual_shadow.layer_slots = 0;
 	if (virtual_shadow.texture.is_valid()) {
 		rd->free_rid(virtual_shadow.texture);
 		_shadow_map_bytes_add(-int64_t(virtual_shadow.texture_bytes));
@@ -105,7 +112,23 @@ void LightStorage::light_instance_set_virtual_shadow(RID p_light_instance, const
 		tf.width = texture_width;
 		tf.height = texture_height;
 		tf.usage_bits = get_shadow_atlas_depth_usage_bits();
+		if (p_frame->static_slots > 0) {
+			tf.usage_bits |= RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+		}
 		virtual_shadow.texture = rd->texture_create(tf, RD::TextureView());
+
+		if (p_frame->static_slots > 0) {
+			// The static layer: the same kind of texture, with one slot per page in rows.
+			RD::TextureFormat layer_format = tf;
+			layer_format.width = p_frame->static_grid_width * uint32_t(VirtualShadowPages::PAGE_TEXELS);
+			layer_format.height = ((p_frame->static_slots + p_frame->static_grid_width - 1) / p_frame->static_grid_width) * uint32_t(VirtualShadowPages::PAGE_TEXELS);
+			virtual_shadow.layer_texture = rd->texture_create(layer_format, RD::TextureView());
+			if (virtual_shadow.layer_texture.is_valid()) {
+				virtual_shadow.layer_bytes = _depth_bytes(layer_format.width, layer_format.height, 1, layer_format.format);
+				virtual_shadow.layer_slots = p_frame->static_slots;
+				_shadow_map_bytes_add(int64_t(virtual_shadow.layer_bytes));
+			}
+		}
 		virtual_shadow.texture_bytes = _depth_bytes(tf.width, tf.height, 1, tf.format);
 		_shadow_map_bytes_add(int64_t(virtual_shadow.texture_bytes));
 		Vector<RID> fb_tex;

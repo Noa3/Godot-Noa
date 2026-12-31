@@ -46,6 +46,7 @@ struct VirtualShadowCaster {
 	Vector3 min; // Light space.
 	Vector3 max;
 	uint64_t hash = 0;
+	bool is_static = false; // Did not change for a while: it goes into the static layer of a page.
 };
 
 _FORCE_INLINE_ uint64_t virtual_shadow_mix(uint64_t p_a, uint64_t p_b) {
@@ -61,6 +62,9 @@ _FORCE_INLINE_ uint64_t virtual_shadow_mix(uint64_t p_a, uint64_t p_b) {
 struct VirtualShadowWork {
 	VirtualShadowPages::Page page;
 	uint64_t key = 0;
+	uint64_t static_key = 0; // Of the still casters alone (with the level's key).
+	uint32_t static_count = 0;
+	uint32_t dynamic_count = 0;
 	bool is_new = false;
 };
 
@@ -105,6 +109,7 @@ bool RendererSceneCull::_virtual_shadow_plan(Instance *p_light, const Transform3
 	light_transform.orthonormalize();
 
 	settings.depth_marking = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/directional_shadow/virtual/depth_marking");
+	settings.static_layer = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/directional_shadow/virtual/static_layer");
 	VirtualShadowSun::Marks marks;
 	if (settings.depth_marking && RSG::light_storage->light_instance_get_virtual_shadow_marks(light->instance, marks.words, marks.level_count, marks.key)) {
 		light->virtual_shadow->update(++virtual_shadow_serial, light_transform.basis, camera, settings, &marks);
@@ -141,6 +146,12 @@ void RendererSceneCull::_virtual_shadow_emit(Instance *p_light, uint32_t p_visib
 
 	LocalVector<VirtualShadowCaster> level_casters[VirtualShadowPages::MAX_LEVELS];
 	LocalVector<VirtualShadowWork> work;
+	LocalVector<VirtualShadowWork> page_work; // The pages of one level.
+	LocalVector<int32_t> page_slot; // The page of page_work at a table index of the level, -1: none.
+	page_slot.resize(VirtualShadowPages::LEVEL_PAGES * VirtualShadowPages::LEVEL_PAGES);
+	for (uint32_t i = 0; i < page_slot.size(); i++) {
+		page_slot[i] = -1;
+	}
 	uint32_t resident_needed = 0;
 
 	for (int32_t level = 0; level < level_count; level++) {
@@ -207,25 +218,66 @@ void RendererSceneCull::_virtual_shadow_emit(Instance *p_light, uint32_t p_visib
 				}
 			}
 			// What a caster is made of for the pages: a moving or animated one counts as new every frame.
-			caster.hash = _shadow_caster_is_static(instance, geom, frame) ? virtual_shadow_mix(uint64_t(reinterpret_cast<uintptr_t>(instance)), instance->shadow_revision) : virtual_shadow_mix(uint64_t(reinterpret_cast<uintptr_t>(instance)), virtual_shadow_serial);
+			caster.is_static = _shadow_caster_is_static(instance, geom, frame);
+			caster.hash = caster.is_static ? virtual_shadow_mix(uint64_t(reinterpret_cast<uintptr_t>(instance)), instance->shadow_revision) : virtual_shadow_mix(uint64_t(reinterpret_cast<uintptr_t>(instance)), virtual_shadow_serial);
 			casters.push_back(caster);
 		}
 
+		// The key of each page: the casters that overlap it, each added where it lands (the pages a caster covers, not the
+		// casters a page covers, so a scene with many casters and pages costs by what overlaps).
 		const uint64_t level_key = sun.get_level_key(level);
+		int32_t first_x = INT32_MAX;
+		int32_t first_y = INT32_MAX;
+		int32_t last_x = INT32_MIN;
+		int32_t last_y = INT32_MIN;
 		for (const VirtualShadowPages::Page &page : by_level[level]) {
-			const Vector2 origin = pages.get_page_origin(level, page.x, page.y);
-			uint64_t key = level_key;
-			for (const VirtualShadowCaster &caster : casters) {
-				if (caster.max.x < origin.x || caster.min.x > origin.x + page_size || caster.max.y < origin.y || caster.min.y > origin.y + page_size || caster.max.z < z_bottom) {
-					continue;
-				}
-				key += caster.hash;
+			first_x = MIN(first_x, page.x);
+			first_y = MIN(first_y, page.y);
+			last_x = MAX(last_x, page.x);
+			last_y = MAX(last_y, page.y);
+		}
+		const int32_t level_pages = VirtualShadowPages::LEVEL_PAGES;
+		page_slot.resize(level_pages * level_pages);
+		for (const VirtualShadowPages::Page &page : by_level[level]) {
+			page_slot[VirtualShadowPages::get_table_index(page.x, page.y)] = int32_t(&page - by_level[level].ptr());
+		}
+		page_work.resize(by_level[level].size());
+		for (uint32_t p = 0; p < page_work.size(); p++) {
+			page_work[p] = VirtualShadowWork();
+			page_work[p].page = by_level[level][p];
+			page_work[p].key = level_key;
+			page_work[p].static_key = level_key;
+		}
+		for (const VirtualShadowCaster &caster : casters) {
+			if (caster.max.z < z_bottom) {
+				continue;
 			}
-			if (!pages.is_current(level, page.x, page.y, key)) {
-				VirtualShadowWork item;
-				item.page = page;
-				item.key = key;
-				item.is_new = !pages.is_valid(level, page.x, page.y);
+			const int32_t x0 = MAX(first_x, int32_t(Math::floor(caster.min.x / page_size)));
+			const int32_t x1 = MIN(last_x, int32_t(Math::floor(caster.max.x / page_size)));
+			const int32_t y0 = MAX(first_y, int32_t(Math::floor(caster.min.y / page_size)));
+			const int32_t y1 = MIN(last_y, int32_t(Math::floor(caster.max.y / page_size)));
+			for (int32_t py = y0; py <= y1; py++) {
+				for (int32_t px = x0; px <= x1; px++) {
+					const int32_t at = page_slot[VirtualShadowPages::get_table_index(px, py)];
+					if (at < 0 || uint32_t(at) >= page_work.size() || page_work[at].page.x != px || page_work[at].page.y != py) {
+						continue;
+					}
+					VirtualShadowWork &item = page_work[at];
+					item.key += caster.hash;
+					if (caster.is_static) {
+						item.static_key += caster.hash;
+						item.static_count++;
+					} else {
+						item.dynamic_count++;
+					}
+				}
+			}
+		}
+		for (uint32_t p = 0; p < page_work.size(); p++) {
+			VirtualShadowWork &item = page_work[p];
+			page_slot[VirtualShadowPages::get_table_index(item.page.x, item.page.y)] = -1;
+			if (!pages.is_current(level, item.page.x, item.page.y, item.key)) {
+				item.is_new = !pages.is_valid(level, item.page.x, item.page.y);
 				work.push_back(item);
 			}
 		}
@@ -248,6 +300,9 @@ void RendererSceneCull::_virtual_shadow_emit(Instance *p_light, uint32_t p_visib
 	bool mesh_instances = false;
 	uint32_t caster_count = 0;
 
+	VirtualShadowStaticLayer &layer = sun.get_static_layer();
+	uint32_t composite_count = 0;
+
 	for (uint32_t i = 0; i < draw_count; i++) {
 		const VirtualShadowWork &item = work[i];
 		const int32_t level = item.page.level;
@@ -257,28 +312,67 @@ void RendererSceneCull::_virtual_shadow_emit(Instance *p_light, uint32_t p_visib
 		const Vector2 origin = pages.get_page_origin(level, item.page.x, item.page.y);
 		const Vector2 center = origin + Vector2(page_size, page_size) * 0.5;
 		const real_t half = page_size * 0.5;
+		const int32_t physical = pages.get_physical(level, item.page.x, item.page.y);
+		const Vector2i texel = pages.get_pool_texel(physical);
 
-		RendererSceneRender::RenderShadowData &shadow_data = render_shadow_data[r_max_shadows_used++];
-		shadow_data.light = light->instance;
-		shadow_data.pass = 0;
-		shadow_data.virtual_page = true;
-		shadow_data.page_projection.set_orthogonal(-half, half, -half, half, 0, sun.get_level_zfar(level));
-		shadow_data.page_transform.basis = basis;
-		shadow_data.page_transform.origin = x_vec * center.x + y_vec * center.y + z_vec * z_top;
-		shadow_data.page_zfar = float(sun.get_level_zfar(level));
-		const Vector2i texel = pages.get_pool_texel(pages.get_physical(level, item.page.x, item.page.y));
-		shadow_data.page_rect = Rect2i(texel, Vector2i(VirtualShadowPages::PAGE_TEXELS, VirtualShadowPages::PAGE_TEXELS));
+		// A page of still and moving casters keeps the still ones in a slot of the static layer, if there is one for it.
+		int32_t slot = VirtualShadowStaticLayer::NO_SLOT;
+		bool slot_has_content = false;
+		if (item.static_count > 0 && item.dynamic_count > 0 && r_max_shadows_used + 2 <= uint32_t(MAX_UPDATE_SHADOWS)) {
+			slot = layer.acquire(physical, level, item.page.x, item.page.y, item.static_key, frame, slot_has_content);
+		}
 
-		for (const VirtualShadowCaster &caster : level_casters[level]) {
-			if (caster.max.x < origin.x || caster.min.x > origin.x + page_size || caster.max.y < origin.y || caster.min.y > origin.y + page_size || caster.max.z < z_bottom) {
-				continue;
+		const auto begin_entry = [&]() -> RendererSceneRender::RenderShadowData & {
+			RendererSceneRender::RenderShadowData &shadow_data = render_shadow_data[r_max_shadows_used++];
+			shadow_data.light = light->instance;
+			shadow_data.pass = 0;
+			shadow_data.virtual_page = true;
+			shadow_data.page_clear = true;
+			shadow_data.page_layer_copy = RendererSceneRender::RenderShadowData::PAGE_LAYER_NONE;
+			shadow_data.page_projection.set_orthogonal(-half, half, -half, half, 0, sun.get_level_zfar(level));
+			shadow_data.page_transform.basis = basis;
+			shadow_data.page_transform.origin = x_vec * center.x + y_vec * center.y + z_vec * z_top;
+			shadow_data.page_zfar = float(sun.get_level_zfar(level));
+			shadow_data.page_rect = Rect2i(texel, Vector2i(VirtualShadowPages::PAGE_TEXELS, VirtualShadowPages::PAGE_TEXELS));
+			return shadow_data;
+		};
+		const auto add_casters = [&](RendererSceneRender::RenderShadowData &r_data, int p_which) {
+			// p_which: 0 all, 1 the still ones, 2 the moving ones.
+			for (const VirtualShadowCaster &caster : level_casters[level]) {
+				if ((p_which == 1 && !caster.is_static) || (p_which == 2 && caster.is_static)) {
+					continue;
+				}
+				if (caster.max.x < origin.x || caster.min.x > origin.x + page_size || caster.max.y < origin.y || caster.min.y > origin.y + page_size || caster.max.z < z_bottom) {
+					continue;
+				}
+				if (caster.instance->mesh_instance.is_valid()) {
+					RSG::mesh_storage->mesh_instance_check_for_update(caster.instance->mesh_instance);
+					mesh_instances = true;
+				}
+				r_data.instances.push_back(caster.geometry);
+				caster_count++;
 			}
-			if (caster.instance->mesh_instance.is_valid()) {
-				RSG::mesh_storage->mesh_instance_check_for_update(caster.instance->mesh_instance);
-				mesh_instances = true;
+		};
+
+		if (slot == VirtualShadowStaticLayer::NO_SLOT) {
+			add_casters(begin_entry(), 0);
+		} else {
+			composite_count++;
+			const Rect2i layer_rect(layer.get_texel(slot), Vector2i(VirtualShadowPages::PAGE_TEXELS, VirtualShadowPages::PAGE_TEXELS));
+			if (!slot_has_content) {
+				RendererSceneRender::RenderShadowData &still = begin_entry();
+				add_casters(still, 1);
+				still.page_layer_copy = RendererSceneRender::RenderShadowData::PAGE_LAYER_STORE_AFTER;
+				still.page_layer_rect = layer_rect;
+				layer.set_content(slot, item.static_key);
 			}
-			shadow_data.instances.push_back(caster.geometry);
-			caster_count++;
+			RendererSceneRender::RenderShadowData &moving = begin_entry();
+			moving.page_clear = false;
+			if (slot_has_content) {
+				moving.page_layer_copy = RendererSceneRender::RenderShadowData::PAGE_LAYER_RESTORE_BEFORE;
+				moving.page_layer_rect = layer_rect;
+			}
+			add_casters(moving, 2);
 		}
 		pages.mark_rendered(item.page, item.key);
 	}
@@ -290,6 +384,6 @@ void RendererSceneCull::_virtual_shadow_emit(Instance *p_light, uint32_t p_visib
 
 	if (frame % 120 == 0) {
 		const VirtualShadowPages::Stats &stats = pages.get_stats();
-		print_verbose(vformat("Virtual shadow map: %d levels, %d pages needed (%d without memory), %d of %d pool pages resident, %d pages drawn this frame (%d waiting), %d casters, depth marks %s (%d pages of the view left out).", level_count, resident_needed, stats.failed, stats.resident, stats.pool_pages, draw_count, work.size() - draw_count, caster_count, sun.is_using_marks() ? "used" : "not used", sun.get_marks_filtered()));
+		print_verbose(vformat("Virtual shadow map: %d levels, %d pages needed (%d without memory), %d of %d pool pages resident, %d pages drawn this frame (%d waiting), %d casters, %d pages with a static layer (%d of %d slots used), depth marks %s (%d pages of the view left out).", level_count, resident_needed, stats.failed, stats.resident, stats.pool_pages, draw_count, work.size() - draw_count, caster_count, composite_count, layer.get_used(), layer.get_slot_count(), sun.is_using_marks() ? "used" : "not used", sun.get_marks_filtered()));
 	}
 }

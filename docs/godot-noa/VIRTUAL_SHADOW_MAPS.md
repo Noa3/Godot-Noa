@@ -88,7 +88,7 @@ Every stage is its own PR, has a result you can measure, is off for existing pro
 | 3 | `VirtualShadowMap` core in its own files: level placement, toroidal page table, pool allocator with LRU, budget to pool size; unit tests, no GPU | Tested allocator and addressing | medium |
 | 4 | Sun clip levels drawn into the pool (frustum marking, CPU per page, per-frame page budget), sampling in Forward+, cascade fallback | Visible: about one texel per pixel at all distances; memory table measured | large |
 | 5 | Depth buffer marking (compute) with asynchronous readback, built | Fewer pages for the same picture, pool of 1/3 to 1/5 | medium |
-| 6 | Static layer and invalidation by moved casters | Moving characters do not redraw static pages | medium |
+| 6 | Static layer and invalidation by moved casters, built | Moving characters do not redraw static pages | medium |
 | 7 | Local lights on the pool; GPU culling through BBMesh | Many lights with fine shadows | large, later |
 
 Merge cost: stages 3 to 6 live in new files (`servers/rendering/renderer_rd/shadow/virtual_shadow_map.*`, one shader include). The hooks in files that Godot updates touch are small: pool creation and page passes in `RenderForwardClustered` (about 40 lines), the page plan in `RendererSceneCull` (about 30 lines), one include and one branch in `scene_forward_clustered.glsl`, project settings. Mobile and Compatibility never run it.
@@ -134,6 +134,22 @@ Measured on lavapipe, `tests/virtual_shadow_map`, pictures identical with and wi
 | Far view (up to 80 m) | 822 | 326 |
 | Near view (slats) | 488 | 298 |
 | Far view, camera walking: pages in the pool / drawn per frame | 1874 / 19 | 937 / 3 |
+
+### Stage 6: static layer and keys by caster
+
+Two changes in how a page is kept up to date:
+
+1. **Keys from the casters' side.** Stage 4 compared each page with every caster of its level (pages x casters). Now each caster adds its hash to the pages it covers (casters x pages they cover, limited to the requested pages), keeping one key for the still casters and one for the moving ones. A caster counts as still when it did not change for `shadow_static_cache_min_frames` frames and cannot change without being updated (the same test as the static shadow cache of PR 1114); everything else counts as moving and makes its pages new each frame.
+2. **Static layer** (`virtual/static_layer`, on, restart). A page with still and moving casters used to be drawn from scratch each frame, so a character walking past a building redrew the building. Now such a page owns a slot in a second depth texture (an eighth of the pool, at least 16 slots, same page size; `VirtualShadowStaticLayer`, CPU only and tested). The first time, the still casters are drawn into the page and copied to the slot; afterwards the slot is copied back (a 128 x 128 texture copy) and only the moving casters are drawn over it. A slot is tied to the pool page and to the key of the still casters, so a changed still caster, a moved level or an evicted page makes the slot stale; the slot used longest ago is taken when none is free, and a page without a slot is drawn the old way. The copies run in the shadow pass list (`cache_before` / `cache_after`, the mechanism of the positional static cache).
+
+Measured on lavapipe, `tests/virtual_shadow_map --mover=1` (81 static slats and one moving box), pictures identical with and without the layer:
+
+| Scene | Casters drawn per frame, no layer | with layer | Draw calls | Video memory |
+| --- | --- | --- | --- | --- |
+| Near view, box walking through the slats | 53 | 3 | 222 -> 172 | +8 MB |
+| Far view, camera walking, box moving | 86 | 7 | 128 -> 49 | +8 MB |
+
+Not done: skinned or morphing meshes still count as moving even when they stand still (a still skeleton would need its own revision counter); the layer is not shared between lights because only one sun has a map.
 
 ## 7. Effort and gain on a strong and a weak card
 

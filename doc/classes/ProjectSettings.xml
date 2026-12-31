@@ -3440,6 +3440,9 @@
 		<member name="rendering/lights_and_shadows/directional_shadow/virtual/resolution_bias" type="float" setter="" getter="" default="0.0">
 			Shifts which clip level is used at a distance, in powers of two. [code]0[/code] gives one shadow texel per screen pixel. [code]1[/code] uses texels twice as large (fewer pages, softer shadows), [code]-1[/code] uses texels half as large.
 		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/virtual/static_layer" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], a page of the virtual shadow map that holds casters that stand still and casters that move (a character walking past a building) keeps the still ones in a second texture and only the moving ones are drawn again each frame. Costs an eighth of the page pool's video memory more, at least 16 pages. If [code]false[/code], such a page is drawn from scratch each frame. Changing this needs a restart.
+		</member>
 		<member name="rendering/lights_and_shadows/multi_bounce_occlusion/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], approximates local multi-bounce global illumination in ambient occlusion by integrating albedo information.
 			Supported in all rendering methods. [b]Note:[/b] Mobile and Compatibility only apply it from this version on, so a project that had it enabled there will look brighter in occluded places. Needs ambient occlusion from a texture ([member BaseMaterial3D.ao_enabled]) or from an Environment ambient occlusion effect (Forward+ only).

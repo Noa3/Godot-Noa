@@ -250,4 +250,46 @@ TEST_CASE("[VirtualShadowSun] Marks of the same levels keep only the pages they 
 	CHECK(sun.get_requested_pages().size() == all);
 }
 
+TEST_CASE("[VirtualShadowStaticLayer] A page keeps its slot and the content, another page takes the oldest slot") {
+	VirtualShadowStaticLayer layer;
+	layer.configure(100, 2);
+	CHECK(layer.get_slot_count() == 2);
+	CHECK(layer.get_grid_width() == 2);
+
+	bool has_content = true;
+	const int32_t a = layer.acquire(10, 0, 3, 4, 111, 1, has_content);
+	CHECK(a != VirtualShadowStaticLayer::NO_SLOT);
+	CHECK_FALSE(has_content);
+	layer.set_content(a, 111);
+	const int32_t b = layer.acquire(11, 0, 5, 4, 222, 1, has_content);
+	CHECK(b != VirtualShadowStaticLayer::NO_SLOT);
+	CHECK(b != a);
+	layer.set_content(b, 222);
+
+	// The same page next frame: same slot, content valid for the same key only.
+	CHECK(layer.acquire(10, 0, 3, 4, 111, 2, has_content) == a);
+	CHECK(has_content);
+	CHECK(layer.acquire(10, 0, 3, 4, 999, 2, has_content) == a);
+	CHECK_FALSE(has_content);
+	layer.set_content(a, 999);
+
+	// All slots taken and used this frame: nothing for a third page. Next frame it takes the one used longest ago (b).
+	CHECK(layer.acquire(12, 1, 0, 0, 5, 2, has_content) == b);
+	// b was last used in frame 1, so it was free to take in frame 2.
+	CHECK_FALSE(has_content);
+	layer.set_content(b, 5);
+	CHECK(layer.acquire(13, 1, 1, 0, 6, 2, has_content) == VirtualShadowStaticLayer::NO_SLOT);
+
+	// The old owner of b has to take a slot again and finds no stale content (it takes the one used longest ago, a).
+	const int32_t again = layer.acquire(11, 0, 5, 4, 222, 3, has_content);
+	CHECK(again == a);
+	CHECK_FALSE(has_content);
+	layer.set_content(again, 222);
+
+	layer.invalidate_all();
+	CHECK(layer.acquire(11, 0, 5, 4, 222, 4, has_content) == again);
+	CHECK_FALSE(has_content);
+	CHECK(layer.get_texel(1) == Vector2i(VirtualShadowPages::PAGE_TEXELS, 0));
+}
+
 } // namespace TestVirtualShadowSun

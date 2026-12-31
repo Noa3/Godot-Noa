@@ -2106,6 +2106,12 @@ void RendererSceneRenderRD::_run_shadow_cache_copy(const ShadowCacheCopy &p_copy
 	if (!p_copy.valid) {
 		return;
 	}
+	if (p_copy.direct) {
+		if (p_copy.source.is_valid() && p_copy.texture.is_valid()) {
+			RD::get_singleton()->texture_copy(p_copy.source, p_copy.texture, Vector3(p_copy.source_position.x, p_copy.source_position.y, 0), Vector3(p_copy.position.x, p_copy.position.y, 0), Vector3(p_copy.extent, p_copy.extent, 1), 0, 0, 0, 0);
+		}
+		return;
+	}
 	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
 	if (p_copy.restore) {
 		light_storage->shadow_static_cache_restore(p_copy.light, p_copy.pass, p_copy.id, p_copy.lod_signature, p_copy.extent, p_copy.texture, p_copy.position, p_copy.layer, RSG::rasterizer->get_frame_number());

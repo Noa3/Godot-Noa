@@ -64,6 +64,9 @@ protected:
 	struct ShadowCacheCopy {
 		bool restore = false; // Else store.
 		bool valid = false;
+		bool direct = false; // A copy of a texture region to another (virtual shadow map layer), not the static cache of a light.
+		RID source; // For a direct copy.
+		Vector2i source_position;
 		RID light;
 		int pass = 0;
 		uint64_t id = 0;

@@ -206,6 +206,8 @@ void VirtualShadowSun::update(uint64_t p_frame, const Basis &p_light_basis, cons
 		texel0 = new_texel0;
 		pool_pages = new_pool;
 		pages.configure(level_count, texel0 * real_t(VirtualShadowPages::LEVEL_TEXELS), pool_pages);
+		// An eighth of the pool for the still parts of pages that move.
+		static_layer.configure(pool_pages, settings.static_layer ? MAX(pool_pages / 8, 16u) : 0u);
 		configuration++;
 		has_basis = false;
 	}
@@ -214,6 +216,7 @@ void VirtualShadowSun::update(uint64_t p_frame, const Basis &p_light_basis, cons
 	// A turned sun changes every page.
 	if (has_basis && (light_basis.get_column(0).dot(p_light_basis.get_column(0)) < 0.999999 || light_basis.get_column(1).dot(p_light_basis.get_column(1)) < 0.999999 || light_basis.get_column(2).dot(p_light_basis.get_column(2)) < 0.999999)) {
 		pages.invalidate_all();
+		static_layer.invalidate_all();
 	}
 	light_basis = p_light_basis;
 	has_basis = true;
@@ -282,5 +285,7 @@ const VirtualShadowFrame &VirtualShadowSun::finish_frame() {
 	frame_data.configuration = configuration;
 	frame_data.marks_key = marks_key;
 	frame_data.mark_from_depth = settings.depth_marking;
+	frame_data.static_slots = static_layer.get_slot_count();
+	frame_data.static_grid_width = static_layer.get_grid_width();
 	return frame_data;
 }

@@ -3246,7 +3246,27 @@ void RenderForwardClustered::_render_shadow_pass(RID p_light, RID p_shadow_atlas
 	if (p_shadow_data && p_shadow_data->virtual_page) {
 		// Godot-Noa: a page of the sun's virtual shadow map, drawn into the page pool with its own projection. Casters
 		// between the page and the light are flattened onto its near plane (depth clamp), so large ones still shade it.
-		_render_shadow_append(light_storage->virtual_shadow_get_framebuffer(), p_instances, p_shadow_data->page_projection, p_shadow_data->page_transform, p_shadow_data->page_zfar, 0, 0, light_storage->light_get_reverse_cull_face_mode(base), false, false, true, p_lod_distance_multiplier, p_screen_mesh_lod_threshold, p_shadow_data->page_rect, true, true, true, true, p_render_info, p_viewport_size, p_main_cam_transform);
+		_render_shadow_append(light_storage->virtual_shadow_get_framebuffer(), p_instances, p_shadow_data->page_projection, p_shadow_data->page_transform, p_shadow_data->page_zfar, 0, 0, light_storage->light_get_reverse_cull_face_mode(base), false, false, true, p_lod_distance_multiplier, p_screen_mesh_lod_threshold, p_shadow_data->page_rect, true, p_shadow_data->page_clear, p_shadow_data->page_clear, true, p_render_info, p_viewport_size, p_main_cam_transform);
+		if (p_shadow_data->page_layer_copy != RenderShadowData::PAGE_LAYER_NONE && !scene_state.shadow_passes.is_empty()) {
+			// The static layer: the still casters of the page are kept in a slot (stage 6): put them back before the moving ones are
+			// drawn, or keep what was just drawn of them.
+			const bool restore = p_shadow_data->page_layer_copy == RenderShadowData::PAGE_LAYER_RESTORE_BEFORE;
+			ShadowCacheCopy copy;
+			copy.valid = true;
+			copy.direct = true;
+			copy.restore = restore;
+			copy.source = restore ? light_storage->virtual_shadow_get_layer_texture() : light_storage->virtual_shadow_get_texture();
+			copy.source_position = restore ? p_shadow_data->page_layer_rect.position : p_shadow_data->page_rect.position;
+			copy.texture = restore ? light_storage->virtual_shadow_get_texture() : light_storage->virtual_shadow_get_layer_texture();
+			copy.position = restore ? p_shadow_data->page_rect.position : p_shadow_data->page_layer_rect.position;
+			copy.extent = uint32_t(p_shadow_data->page_rect.size.x);
+			SceneState::ShadowPass &pass = scene_state.shadow_passes[scene_state.shadow_passes.size() - 1];
+			if (restore) {
+				pass.cache_before = copy;
+			} else {
+				pass.cache_after = copy;
+			}
+		}
 		return;
 	}
 

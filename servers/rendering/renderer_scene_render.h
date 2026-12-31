@@ -327,6 +327,15 @@ public:
 		// Godot-Noa: a page of the sun's virtual shadow map (virtual_shadow_sun.h). It is drawn into the page pool of
 		// the light storage, with its own projection, not into an atlas.
 		bool virtual_page = false;
+		bool page_clear = true; // Clear the page's region first, else draw over what is there.
+		// Static layer (stage 6): a copy between the pool page and a slot of the layer texture, before or after this pass.
+		enum PageLayerCopy : uint8_t {
+			PAGE_LAYER_NONE,
+			PAGE_LAYER_RESTORE_BEFORE, // Slot -> page, then draw.
+			PAGE_LAYER_STORE_AFTER, // Draw, then page -> slot.
+		};
+		PageLayerCopy page_layer_copy = PAGE_LAYER_NONE;
+		Rect2i page_layer_rect; // The slot in the layer texture, in texels.
 		Rect2i page_rect; // In the pool, in texels.
 		Projection page_projection;
 		Transform3D page_transform;

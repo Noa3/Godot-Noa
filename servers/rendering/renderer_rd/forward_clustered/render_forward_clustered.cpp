@@ -880,7 +880,7 @@ uint32_t RenderForwardClustered::_setup_environment(const RenderDataRD *p_render
 		if (p_opaque_render_buffers) {
 			ss_flags |= environment_get_ssao_enabled(p_render_data->environment) ? SCREEN_SPACE_EFFECTS_FLAGS_USE_SSAO : 0;
 			ss_flags |= environment_get_ssil_enabled(p_render_data->environment) ? SCREEN_SPACE_EFFECTS_FLAGS_USE_SSIL : 0;
-			ss_flags |= environment_get_ssr_enabled(p_render_data->environment) ? SCREEN_SPACE_EFFECTS_FLAGS_USE_SSR : 0;
+			ss_flags |= (environment_get_ssr_enabled(p_render_data->environment) || _hybrid_reflections_wanted(p_render_data)) ? SCREEN_SPACE_EFFECTS_FLAGS_USE_SSR : 0;
 			ss_flags |= bool(GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/contact_shadow/enabled")) ? SCREEN_SPACE_EFFECTS_FLAGS_USE_SSCS : 0;
 
 			if (rd.is_valid()) {
@@ -1888,7 +1888,16 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
 		}
 
 		if (p_use_ssr) {
-			_process_ssr(rb, p_render_data->environment, p_normal_roughness_slices, p_render_data->scene_data->view_projection, p_render_data->scene_data->view_eye_offset, p_render_data->scene_data->cam_transform);
+			const bool hybrid_reflections = _hybrid_reflections_wanted(p_render_data);
+			const bool run_ssr = !hybrid_reflections || environment_get_ssr_enabled(p_render_data->environment);
+			if (run_ssr) {
+				_process_ssr(rb, p_render_data->environment, p_normal_roughness_slices, p_render_data->scene_data->view_projection, p_render_data->scene_data->view_eye_offset, p_render_data->scene_data->cam_transform);
+			} else if (rb_data.is_valid()) {
+				ss_effects->ssr_allocate_buffers(rb, rb_data->ss_effects_data.ssr, rb->get_base_data_format());
+			}
+			if (hybrid_reflections) {
+				_hybrid_reflections_process(p_render_data, p_normal_roughness_slices, run_ssr);
+			}
 		}
 	}
 
@@ -2498,7 +2507,7 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 			if (environment_get_sdfgi_enabled(p_render_data->environment) && get_debug_draw_mode() != RSE::VIEWPORT_DEBUG_DRAW_UNSHADED) {
 				using_sdfgi = true;
 			}
-			if (environment_get_ssr_enabled(p_render_data->environment)) {
+			if (environment_get_ssr_enabled(p_render_data->environment) || _hybrid_reflections_wanted(p_render_data)) {
 				if (!p_render_data->transparent_bg) {
 					using_ssr = true;
 				} else {

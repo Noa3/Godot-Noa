@@ -33,6 +33,7 @@ if RenderingServer.is_raytracing_available():
 - `RAYTRACING_MODE_OFF`: plain rasterization.
 - `RAYTRACING_MODE_RAYTRACED` (**preview**): the path tracer with one sample per pixel and at most one bounce. This is not a real hybrid renderer, see stage 4 below.
 - `RAYTRACING_MODE_PATHTRACED`: uses the sample and bounce counts of the `Environment`.
+- `RAYTRACING_MODE_HYBRID`: the normal renderer with ray-traced reflections (shadows follow), see `HYBRID_RAYTRACING.md`. Needs only ray queries.
 
 
 ## AMD and Intel GPUs
@@ -55,6 +56,8 @@ python tools/godot-noa/fetch_streamline_runtime.py --zip Streamline-SDK.zip --de
 Without the DLLs the engine runs normally, DLSS is simply unavailable.
 
 ## Stage 4 (planned): hybrid ray tracing for weaker GPUs
+
+The current design is in `HYBRID_RAYTRACING.md` (it uses the scene request that exists since this table was written).
 
 Goal: the normal rasterizer plus ray-traced shadows, reflections and optionally ambient occlusion,
 vendor-neutral on `VK_KHR_ray_query` so it also runs on AMD and Intel. Not started. Starts only after

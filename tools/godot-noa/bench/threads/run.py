@@ -8,7 +8,14 @@ The pool size is set per run through a copy of the project (threading/worker_poo
 32 core PC behaves like a 2 core PC (without it, other cores stay free for the OS and the main thread).
 Numbers are best of --repeat runs. Everything is headless, so GPU work is not measured.
 """
-import argparse, json, os, re, shutil, subprocess, sys, tempfile
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -56,8 +63,20 @@ def run_one(godot, label, threads, pin, extra, physics3d=None, group_tasks=None,
     scen, n, frames, work = SCENARIOS[label]
     d = prepare(threads, physics3d, group_tasks, wake_us, settings)
     try:
-        cmd = [os.path.abspath(godot), "--headless", "--fixed-fps", "60", "--path", d, *extra, "--",
-               f"scenario={scen}", f"n={n}", f"frames={frames}", f"work={work}"]
+        cmd = [
+            os.path.abspath(godot),
+            "--headless",
+            "--fixed-fps",
+            "60",
+            "--path",
+            d,
+            *extra,
+            "--",
+            f"scenario={scen}",
+            f"n={n}",
+            f"frames={frames}",
+            f"work={work}",
+        ]
         if pin:
             cmd = ["taskset", "-c", f"0-{max(threads, 1) - 1}"] + cmd
         pr = subprocess.run(cmd, capture_output=True, text=True, timeout=900, cwd=d)
@@ -78,11 +97,25 @@ def main():
     ap.add_argument("--repeat", type=int, default=3)
     ap.add_argument("--pin", action="store_true")
     ap.add_argument("--out")
-    ap.add_argument("--physics3d", help='3D physics engine for the physics_3d_* scenarios, e.g. "Jolt Physics" (default GodotPhysics3D)')
+    ap.add_argument(
+        "--physics3d",
+        help='3D physics engine for the physics_3d_* scenarios, e.g. "Jolt Physics" (default GodotPhysics3D)',
+    )
     ap.add_argument("--godot-arg", action="append", default=[])
-    ap.add_argument("--group-tasks", type=int, help="threading/worker_pool/max_group_tasks (0 = physical cores, the default)")
-    ap.add_argument("--wake-us", type=int, help="threading/worker_pool/group_wake_min_work_us (0 = wake all workers at once, as before)")
-    ap.add_argument("--setting", action="append", default=[], help="another threading/worker_pool/ setting, e.g. sync_group_inline_us=0 (repeatable)")
+    ap.add_argument(
+        "--group-tasks", type=int, help="threading/worker_pool/max_group_tasks (0 = physical cores, the default)"
+    )
+    ap.add_argument(
+        "--wake-us",
+        type=int,
+        help="threading/worker_pool/group_wake_min_work_us (0 = wake all workers at once, as before)",
+    )
+    ap.add_argument(
+        "--setting",
+        action="append",
+        default=[],
+        help="another threading/worker_pool/ setting, e.g. sync_group_inline_us=0 (repeatable)",
+    )
     a = ap.parse_args()
     threads = [int(x) for x in a.threads.split(",")]
     results = {}

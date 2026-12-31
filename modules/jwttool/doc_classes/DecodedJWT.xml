@@ -11,8 +11,6 @@
 		    var roles = t.get_claim_as_array('roles')
 		[/codeblock]
 	</description>
-	<tutorials>
-	</tutorials>
 	<methods>
 		<method name="get_algorithm" qualifiers="const">
 			<return type="String" />

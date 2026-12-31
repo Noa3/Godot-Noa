@@ -11,8 +11,6 @@
 		print(JWT.parse(token).get_claim_as_string('user'))
 		[/codeblock]
 	</description>
-	<tutorials>
-	</tutorials>
 	<methods>
 		<method name="base64url_decode">
 			<return type="String" />

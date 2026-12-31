@@ -222,6 +222,20 @@ public:
 		MODE_RANGE, // Distances where the blur starts and how fast it grows.
 	};
 
+	enum Method {
+		METHOD_RENDERER, // The depth of field of the renderer (CameraAttributes).
+		METHOD_LAYERED, // A near and a far field gathered separately, a larger radius, true lens sizes.
+	};
+
+	// Same numbers as PostProcessMotionBlur::Quality.
+	enum Quality {
+		QUALITY_AUTOMATIC,
+		QUALITY_LOW,
+		QUALITY_MEDIUM,
+		QUALITY_HIGH,
+		QUALITY_ULTRA,
+	};
+
 	// What the renderer needs for one setting (see RenderingServer.camera_attributes_set_dof_blur).
 	struct Result {
 		bool far_enabled = false;
@@ -245,12 +259,21 @@ private:
 	float near_distance = 2.0f;
 	float near_transition = 1.0f;
 	float blur_amount = 0.1f;
+	Method method = METHOD_RENDERER;
+	float max_blur_radius = 0.025f;
+	Quality quality = QUALITY_AUTOMATIC;
 
 protected:
 	static void _bind_methods();
 	void _validate_property(PropertyInfo &p_property) const;
 
 public:
+	void set_method(Method p_method);
+	Method get_method() const;
+	void set_max_blur_radius(float p_radius);
+	float get_max_blur_radius() const;
+	void set_quality(Quality p_quality);
+	Quality get_quality() const;
 	void set_mode(Mode p_mode);
 	Mode get_mode() const;
 	void set_focus_distance(float p_distance);
@@ -283,3 +306,5 @@ public:
 };
 
 VARIANT_ENUM_CAST(PostProcessDepthOfField::Mode);
+VARIANT_ENUM_CAST(PostProcessDepthOfField::Method);
+VARIANT_ENUM_CAST(PostProcessDepthOfField::Quality);

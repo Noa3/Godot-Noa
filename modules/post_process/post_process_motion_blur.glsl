@@ -37,6 +37,20 @@ vec2 derive_camera_velocity(vec2 uv, float depth) {
 	return 0.5 + (previous_pos_ndc.xy / previous_pos_ndc.w) * 0.5 - uv;
 }
 
+// The tiles keep the longest blur vector.
+#define TILE_EDGE frame.config.y
+#define TILE_ZERO vec2(0.0)
+
+vec2 tile_fetch(sampler2D p_source, ivec2 p_pos) {
+	return texelFetch(p_source, p_pos, 0).xy;
+}
+
+vec2 tile_reduce(vec2 a, vec2 b) {
+	return dot(b, b) > dot(a, a) ? b : a;
+}
+
+#include "post_process_tiles_inc.glsl"
+
 #if defined(MODE_PREPARE) || defined(MODE_PREPARE_CAMERA)
 
 layout(set = 0, binding = 0) uniform sampler2D depth_texture;
@@ -90,59 +104,6 @@ void main() {
 		blur_vector *= frame.blur.y / length_px;
 	}
 	imageStore(dest_prepared, pos, vec4(blur_vector, distance_to_camera, 0.0));
-}
-
-#elif defined(MODE_TILE_HORIZONTAL) || defined(MODE_TILE_VERTICAL) || defined(MODE_NEIGHBOR)
-
-layout(set = 0, binding = 0) uniform sampler2D source_vectors;
-layout(rgba16f, set = 1, binding = 0) uniform restrict writeonly image2D dest_vectors;
-
-// Keeps the longer of two blur vectors.
-void keep_longest(vec2 candidate, inout vec2 longest, inout float longest_squared) {
-	float candidate_squared = dot(candidate, candidate);
-	if (candidate_squared > longest_squared) {
-		longest = candidate;
-		longest_squared = candidate_squared;
-	}
-}
-
-void main() {
-	ivec2 pos = ivec2(gl_GlobalInvocationID.xy);
-	ivec2 dest_size = imageSize(dest_vectors);
-	if (any(greaterThanEqual(pos, dest_size))) {
-		return;
-	}
-	ivec2 source_size = textureSize(source_vectors, 0);
-	int tile = frame.config.y;
-
-	vec2 longest = vec2(0.0);
-	float longest_squared = 0.0;
-
-#if defined(MODE_TILE_HORIZONTAL)
-	for (int i = 0; i < tile; i++) {
-		int x = pos.x * tile + i;
-		if (x < source_size.x) {
-			keep_longest(texelFetch(source_vectors, ivec2(x, pos.y), 0).xy, longest, longest_squared);
-		}
-	}
-#elif defined(MODE_TILE_VERTICAL)
-	for (int i = 0; i < tile; i++) {
-		int y = pos.y * tile + i;
-		if (y < source_size.y) {
-			keep_longest(texelFetch(source_vectors, ivec2(pos.x, y), 0).xy, longest, longest_squared);
-		}
-	}
-#else
-	for (int y = -1; y <= 1; y++) {
-		for (int x = -1; x <= 1; x++) {
-			ivec2 neighbor = pos + ivec2(x, y);
-			if (all(greaterThanEqual(neighbor, ivec2(0))) && all(lessThan(neighbor, source_size))) {
-				keep_longest(texelFetch(source_vectors, neighbor, 0).xy, longest, longest_squared);
-			}
-		}
-	}
-#endif
-	imageStore(dest_vectors, pos, vec4(longest, 0.0, 0.0));
 }
 
 #elif defined(MODE_GATHER)

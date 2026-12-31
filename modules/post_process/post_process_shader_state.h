@@ -33,6 +33,7 @@
 #include "servers/rendering/rendering_device.h"
 
 #include "modules/post_process/post_process.glsl.gen.h"
+#include "modules/post_process/post_process_depth_of_field.glsl.gen.h"
 #include "modules/post_process/post_process_exposure.glsl.gen.h"
 #include "modules/post_process/post_process_motion_blur.glsl.gen.h"
 
@@ -67,6 +68,18 @@ public:
 		MOTION_BLUR_MAX
 	};
 
+	// The passes of the layered depth of field (post_process_depth_of_field.glsl).
+	enum DepthOfFieldMode {
+		DEPTH_OF_FIELD_PREPARE,
+		DEPTH_OF_FIELD_TILE_HORIZONTAL,
+		DEPTH_OF_FIELD_TILE_VERTICAL,
+		DEPTH_OF_FIELD_NEIGHBOR,
+		DEPTH_OF_FIELD_GATHER,
+		DEPTH_OF_FIELD_COMPOSITE,
+		DEPTH_OF_FIELD_COPY,
+		DEPTH_OF_FIELD_MAX
+	};
+
 private:
 	PostProcessShaderRD shader;
 	RID version;
@@ -77,11 +90,15 @@ private:
 	PostProcessMotionBlurShaderRD motion_blur_shader;
 	RID motion_blur_version;
 	RID motion_blur_pipelines[MOTION_BLUR_MAX];
+	PostProcessDepthOfFieldShaderRD depth_of_field_shader;
+	RID depth_of_field_version;
+	RID depth_of_field_pipelines[DEPTH_OF_FIELD_MAX];
 
 	static PostProcessShaderState *singleton;
 
 	static void _free_on_render_thread();
 	void _ensure_motion_blur();
+	void _ensure_depth_of_field();
 
 public:
 	PostProcessShaderState();
@@ -103,5 +120,13 @@ public:
 	RID get_motion_blur_pipeline(MotionBlurMode p_mode) {
 		_ensure_motion_blur();
 		return motion_blur_pipelines[p_mode];
+	}
+	RID get_depth_of_field_shader(DepthOfFieldMode p_mode) {
+		_ensure_depth_of_field();
+		return depth_of_field_shader.version_get_shader(depth_of_field_version, p_mode);
+	}
+	RID get_depth_of_field_pipeline(DepthOfFieldMode p_mode) {
+		_ensure_depth_of_field();
+		return depth_of_field_pipelines[p_mode];
 	}
 };

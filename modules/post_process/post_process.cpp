@@ -178,6 +178,10 @@ void PostProcess::_release_camera(CameraState &p_state) {
 		p_state.motion_blur->set_enabled(false);
 	}
 	p_state.motion_blur_active = false;
+	if (p_state.depth_of_field.is_valid()) {
+		p_state.depth_of_field->set_enabled(false);
+	}
+	p_state.depth_of_field_active = false;
 	p_state.attached = false;
 }
 
@@ -335,7 +339,11 @@ void PostProcess::_update_depth_of_field(Camera3D *p_camera, CameraState &p_stat
 
 	// The values go straight to the rendering server: the copy's own depth of field properties are not used (a negative transition
 	// asks the renderer to scale the blur like a real lens, which the properties of CameraAttributesPractical do not allow).
-	const PostProcessDepthOfField::Result r = override->get_result(p_camera->get_near(), p_camera->get_far());
+	// With the layered method the renderer's own blur is switched off (it would blur twice).
+	PostProcessDepthOfField::Result r;
+	if (override->get_method() == PostProcessDepthOfField::METHOD_RENDERER) {
+		r = override->get_result(p_camera->get_near(), p_camera->get_far());
+	}
 	RS::get_singleton()->camera_attributes_set_dof_blur(p_state.dof_attributes->get_rid(), r.far_enabled, r.far_distance, r.far_transition, r.near_enabled, r.near_distance, r.near_transition, r.amount);
 
 	if (!p_state.dof_attached || user_attributes != p_state.dof_user_attributes) {
@@ -561,6 +569,10 @@ void PostProcess::_update_camera(Camera3D *p_camera, const LocalVector<PostProce
 		desired = base->get_compositor_effects();
 	}
 	desired.push_back(state.effect);
+	// The depth of field comes before the motion blur: a camera's lens focuses first, the shutter then smears the picture.
+	if (_update_layered_depth_of_field(p_camera, state)) {
+		desired.push_back(state.depth_of_field);
+	}
 	if (_update_motion_blur(p_camera, state)) {
 		desired.push_back(state.motion_blur);
 	}
@@ -577,23 +589,75 @@ void PostProcess::_update_camera(Camera3D *p_camera, const LocalVector<PostProce
 	}
 }
 
-int PostProcess::_get_motion_blur_samples(int p_quality) const {
-	// Samples along the blur, by quality (Automatic is not an entry: it is resolved below).
-	static const int SAMPLES[PostProcessMotionBlur::QUALITY_MAX] = { 10, 6, 10, 16, 24 };
-	int quality = p_quality;
-	if (quality == PostProcessMotionBlur::QUALITY_AUTOMATIC) {
-		// Follow the quality level of the game (the RenderQuality singleton, when that module is built in). Its levels
-		// 1 to 4 (Low to Ultra) are the same numbers as the qualities here; "Custom" (0) keeps the middle one.
-		quality = PostProcessMotionBlur::QUALITY_MEDIUM;
-		Object *render_quality = Engine::get_singleton()->get_singleton_object("RenderQuality");
-		if (render_quality) {
-			const int level = render_quality->call("get_level");
-			if (level >= PostProcessMotionBlur::QUALITY_LOW && level <= PostProcessMotionBlur::QUALITY_ULTRA) {
-				quality = level;
-			}
+int PostProcess::_resolve_quality_level(int p_quality) const {
+	if (p_quality != PostProcessMotionBlur::QUALITY_AUTOMATIC) {
+		return CLAMP(p_quality, int(PostProcessMotionBlur::QUALITY_LOW), int(PostProcessMotionBlur::QUALITY_ULTRA));
+	}
+	// Follow the quality level of the game (the RenderQuality singleton, when that module is built in). Its levels 1 to 4
+	// (Low to Ultra) are the same numbers as the qualities of the effects; "Custom" (0) keeps the middle one.
+	int quality = PostProcessMotionBlur::QUALITY_MEDIUM;
+	Object *render_quality = Engine::get_singleton()->get_singleton_object("RenderQuality");
+	if (render_quality) {
+		const int level = render_quality->call("get_level");
+		if (level >= PostProcessMotionBlur::QUALITY_LOW && level <= PostProcessMotionBlur::QUALITY_ULTRA) {
+			quality = level;
 		}
 	}
-	return SAMPLES[CLAMP(quality, 1, PostProcessMotionBlur::QUALITY_MAX - 1)];
+	return quality;
+}
+
+int PostProcess::_get_motion_blur_samples(int p_quality) const {
+	// Samples along the blur, by quality level (Low to Ultra).
+	static const int SAMPLES[] = { 0, 6, 10, 16, 24 };
+	return SAMPLES[_resolve_quality_level(p_quality)];
+}
+
+bool PostProcess::_update_layered_depth_of_field(Camera3D *p_camera, CameraState &p_state) {
+	Ref<PostProcessDepthOfField> override = p_state.blended->get_override(SNAME("PostProcessDepthOfField"));
+	bool wanted = rd_supported && override.is_valid() && override->get_method() == PostProcessDepthOfField::METHOD_LAYERED && override->get_intensity() > 0.001f;
+	if (wanted && _depth_unavailable(p_camera)) {
+		WARN_PRINT_ONCE("The layered depth of field needs the resolved depth buffer, which the mobile renderer does not provide with MSAA. It is skipped.");
+		wanted = false;
+	}
+	if (!wanted) {
+		if (p_state.depth_of_field.is_valid() && p_state.depth_of_field_active) {
+			p_state.depth_of_field->set_enabled(false);
+		}
+		p_state.depth_of_field_active = false;
+		return false;
+	}
+
+	if (p_state.depth_of_field.is_null()) {
+		p_state.depth_of_field.instantiate();
+		// The distance of every pixel is needed (and resolved when MSAA is on).
+		p_state.depth_of_field->set_access_resolved_depth(true);
+	}
+
+	PostProcessDepthOfFieldEffect::Settings settings;
+	settings.range_mode = override->get_mode() == PostProcessDepthOfField::MODE_RANGE;
+	settings.focus_distance = override->get_focus_distance();
+	settings.focal_length = override->get_focal_length();
+	settings.aperture = override->get_aperture();
+	settings.far_enabled = override->is_far_enabled();
+	settings.near_enabled = override->is_near_enabled();
+	settings.far_start = override->get_far_distance();
+	settings.far_end = override->get_far_distance() + override->get_far_transition();
+	settings.near_start = override->get_near_distance();
+	settings.near_end = override->get_near_distance() - override->get_near_transition();
+	// The range mode's amount, which the renderer's blur counts in 64 pixel steps, is a fraction of the width here.
+	settings.range_radius = override->get_blur_amount() * 64.0f / 1920.0f;
+	settings.intensity = override->get_intensity();
+	settings.max_radius = override->get_max_blur_radius();
+	// Samples of each field, by quality level (Low to Ultra).
+	static const int SAMPLES[] = { 0, 20, 32, 48, 80 };
+	settings.samples = SAMPLES[_resolve_quality_level(override->get_quality())];
+	p_state.depth_of_field->set_settings(settings);
+
+	if (!p_state.depth_of_field_active) {
+		p_state.depth_of_field->set_enabled(true);
+		p_state.depth_of_field_active = true;
+	}
+	return true;
 }
 
 // The mobile renderer cannot hand the resolved depth buffer to an effect while MSAA is on.

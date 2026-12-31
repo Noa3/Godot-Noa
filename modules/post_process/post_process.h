@@ -31,6 +31,7 @@
 #pragma once
 
 #include "post_process_compositor.h"
+#include "post_process_depth_of_field.h"
 #include "post_process_motion_blur.h"
 #include "post_process_profile.h"
 #include "post_process_volume.h"
@@ -72,6 +73,8 @@ class PostProcess : public Object {
 		Ref<PostProcessProfile> blended;
 		Ref<PostProcessMotionBlurEffect> motion_blur; // Created when a volume first asks for motion blur.
 		bool motion_blur_active = false;
+		Ref<PostProcessDepthOfFieldEffect> depth_of_field; // Created when a volume first asks for the layered depth of field.
+		bool depth_of_field_active = false;
 		Ref<Compositor> user_compositor; // What the camera used before (may be null).
 		bool seen = false;
 		bool attached = false;
@@ -114,6 +117,10 @@ class PostProcess : public Object {
 	// Returns true if the motion blur effect has to be part of the camera's compositor.
 	bool _update_motion_blur(Camera3D *p_camera, CameraState &p_state);
 	int _get_motion_blur_samples(int p_quality) const;
+	// Returns true if the layered depth of field effect has to be part of the camera's compositor.
+	bool _update_layered_depth_of_field(Camera3D *p_camera, CameraState &p_state);
+	// The quality level (1 to 4, Low to Ultra) an effect with the quality setting "Automatic" or a fixed one works at.
+	int _resolve_quality_level(int p_quality) const;
 	bool _depth_unavailable(Camera3D *p_camera) const;
 	void _source_environment_changed();
 	void _source_attributes_changed();

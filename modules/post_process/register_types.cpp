@@ -33,6 +33,7 @@
 #include "post_process.h"
 #include "post_process_compositor.h"
 #include "post_process_custom_shader.h"
+#include "post_process_depth_of_field.h"
 #include "post_process_motion_blur.h"
 #include "post_process_overrides.h"
 #include "post_process_profile.h"
@@ -75,6 +76,7 @@ void initialize_post_process_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(PostProcess);
 	GDREGISTER_INTERNAL_CLASS(PostProcessCompositorEffect);
 	GDREGISTER_INTERNAL_CLASS(PostProcessMotionBlurEffect);
+	GDREGISTER_INTERNAL_CLASS(PostProcessDepthOfFieldEffect);
 
 	GLOBAL_DEF_BASIC("rendering/post_process/enabled", true);
 	// Whether a volume may switch motion blur on at all. The player-facing switch is PostProcess.motion_blur_enabled.

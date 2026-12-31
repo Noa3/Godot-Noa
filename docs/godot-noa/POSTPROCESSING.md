@@ -122,4 +122,19 @@ The blur is still the renderer's own depth of field; the override only moves its
 - `intensity` scales the blur; blending between volumes is as for all overrides (numbers mix, the mode steps at half the weight).
 - Forward+ and Mobile. The Mobile renderer ignored the physically based blur until now (its raster path never read the lens values); that is fixed together with this override. Compatibility has no depth of field.
 - Unity import: a URP Depth Of Field override becomes this override (Bokeh = physical, Gaussian = range with a far blur). Blade count, curvature and rotation are not applied.
-- The blur size of the physical mode keeps the renderer's scale (the same arbitrary factor as `CameraAttributesPhysical`), so discs are small. A cinematic look needs the layered method that follows.
+- The blur size of the physical mode keeps the renderer's scale (the same arbitrary factor as `CameraAttributesPhysical`), so discs are small. For a cinematic look choose the layered method below.
+
+### Layered method (`method = LAYERED`)
+
+`method` is `RENDERER` by default, so existing projects and imports look as before. `LAYERED` replaces the renderer's blur with one done by the post-processing module (the renderer's own depth of field is switched off for that camera, so nothing blurs twice).
+
+| Property | Meaning |
+|---|---|
+| `max_blur_radius` | Largest radius as a fraction of the image width (default 0.025, 48 px at 1920). The renderer stops at 64 px (32 with a physical lens). |
+| `quality` | Samples per pixel: Low 20, Medium 32, High 48, Ultra 80. `AUTOMATIC` follows `RenderQuality` like motion blur does. |
+
+- **Near and far field:** the image is reduced to half resolution with a signed circle of confusion (CoC) in alpha. Tile passes find the largest far and near radius around each pixel (the same tile and neighbour passes as motion blur, shared in `post_process_tiles_inc.glsl`). A gather pass blurs each field on its own: far samples are weighted by their own CoC so a sharp object in front does not bleed into the background, near samples spread over what is behind them and leave a soft coverage value. The composite puts far, then the sharp image, then near on top, at full resolution, so a sharp object keeps its edge. Pixels with a CoC below about two pixels get only a small blur, which keeps the in-focus area clean.
+- **Physical mode** uses the real circle size: `0.5 * f² / (N * (s - f))` on the 36 mm sensor, scaled to the image width. A wide-open 85 mm lens therefore blurs clearly more than the renderer's scaled-down version. Range mode maps `blur_amount` to the same pixel scale as the renderer.
+- **Order in the frame:** after upscaling (TAA, FSR, DLSS), before motion blur (the lens focuses first, the shutter smears), glow and tonemapping. A new `CompositorEffect` base class (`PostProcessScreenEffect`) carries the callback and the per-frame buffer handling that motion blur and this effect share.
+- **Mobile:** works (the effect gathers from depth). With MSAA it is skipped with a warning, because the Mobile renderer gives effects no depth then; the renderer's own method still works there. **Compatibility:** no effect, no compositor.
+- **Limits:** half-resolution gather, so very thin sharp structures in the blurred field can lose a pixel of detail. Bright highlights do not spread into discs, and the opening is a circle (no blades); both are planned as the next step. Transparent objects have no depth, so they take the blur of what is behind them. XR is untested. The cost was not measured on a real GPU (the cloud has only software Vulkan); the PC test list covers it.

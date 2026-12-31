@@ -30,19 +30,16 @@
 
 #pragma once
 
-#include "core/os/mutex.h"
-#include "core/templates/local_vector.h"
-#include "core/templates/safe_refcount.h"
-#include "scene/resources/compositor.h"
+#include "post_process_screen_effect.h"
 
-class PostProcessShaderState;
-class UniformSetCacheRD;
+#include "core/os/mutex.h"
+#include "core/templates/safe_refcount.h"
 
 // Motion blur as a compositor effect after anti-aliasing and upscaling (before tone mapping), see
 // post_process_motion_blur.glsl for the method. Internal: PostProcess creates one per camera while a volume asks for
 // motion blur, and feeds it the blended settings every frame.
-class PostProcessMotionBlurEffect : public CompositorEffect {
-	GDCLASS(PostProcessMotionBlurEffect, CompositorEffect);
+class PostProcessMotionBlurEffect : public PostProcessScreenEffect {
+	GDCLASS(PostProcessMotionBlurEffect, PostProcessScreenEffect);
 
 public:
 	struct Settings {
@@ -68,7 +65,6 @@ private:
 	Mutex mutex; // The settings are set on the main thread and read on the render thread.
 	Settings settings;
 	SafeFlag cut_requested;
-	LocalVector<RID> frame_buffers; // Render thread. One uniform buffer per view.
 
 	// What the camera did last frame as this effect saw it; a mismatch with what the renderer reports as the previous
 	// frame means the motion vectors do not describe the step from the last image to this one (a camera cut).
@@ -78,13 +74,9 @@ private:
 	Transform3D last_camera_transform;
 	Projection last_camera_projection;
 
-
-	static void _free_buffers(const Array &p_buffers);
-	void _render(int p_effect_callback_type, const RenderData *p_render_data);
-
 protected:
 	static void _bind_methods();
-	void _validate_property(PropertyInfo &p_property) const;
+	virtual void _render_frame(const FrameContext &p_frame) override;
 
 public:
 	void set_settings(const Settings &p_settings);
@@ -92,5 +84,4 @@ public:
 	void request_cut();
 
 	PostProcessMotionBlurEffect();
-	~PostProcessMotionBlurEffect();
 };

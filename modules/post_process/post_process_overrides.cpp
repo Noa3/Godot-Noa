@@ -395,6 +395,14 @@ void PostProcessDepthOfField::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_blur_amount", "amount"), &PostProcessDepthOfField::set_blur_amount);
 	ClassDB::bind_method(D_METHOD("get_blur_amount"), &PostProcessDepthOfField::get_blur_amount);
 
+	ClassDB::bind_method(D_METHOD("set_method", "method"), &PostProcessDepthOfField::set_method);
+	ClassDB::bind_method(D_METHOD("get_method"), &PostProcessDepthOfField::get_method);
+	ClassDB::bind_method(D_METHOD("set_max_blur_radius", "radius"), &PostProcessDepthOfField::set_max_blur_radius);
+	ClassDB::bind_method(D_METHOD("get_max_blur_radius"), &PostProcessDepthOfField::get_max_blur_radius);
+	ClassDB::bind_method(D_METHOD("set_quality", "quality"), &PostProcessDepthOfField::set_quality);
+	ClassDB::bind_method(D_METHOD("get_quality"), &PostProcessDepthOfField::get_quality);
+
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "method", PROPERTY_HINT_ENUM, "Renderer,Layered"), "set_method", "get_method");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "mode", PROPERTY_HINT_ENUM, "Physical,Range"), "set_mode", "get_mode");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "focus_distance", PROPERTY_HINT_RANGE, "0.05,1000,0.01,or_greater,exp,suffix:m"), "set_focus_distance", "get_focus_distance");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "focal_length", PROPERTY_HINT_RANGE, "10,600,0.1,or_greater,suffix:mm"), "set_focal_length", "get_focal_length");
@@ -406,9 +414,18 @@ void PostProcessDepthOfField::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "near_distance", PROPERTY_HINT_RANGE, "0,4096,0.01,or_greater,exp,suffix:m"), "set_near_distance", "get_near_distance");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "near_transition", PROPERTY_HINT_RANGE, "0.01,4096,0.01,or_greater,exp,suffix:m"), "set_near_transition", "get_near_transition");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "blur_amount", PROPERTY_HINT_RANGE, "0,1,0.001,or_greater"), "set_blur_amount", "get_blur_amount");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_blur_radius", PROPERTY_HINT_RANGE, "0.002,0.1,0.001"), "set_max_blur_radius", "get_max_blur_radius");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "quality", PROPERTY_HINT_ENUM, "Automatic,Low,Medium,High,Ultra"), "set_quality", "get_quality");
 
 	BIND_ENUM_CONSTANT(MODE_PHYSICAL);
 	BIND_ENUM_CONSTANT(MODE_RANGE);
+	BIND_ENUM_CONSTANT(METHOD_RENDERER);
+	BIND_ENUM_CONSTANT(METHOD_LAYERED);
+	BIND_ENUM_CONSTANT(QUALITY_AUTOMATIC);
+	BIND_ENUM_CONSTANT(QUALITY_LOW);
+	BIND_ENUM_CONSTANT(QUALITY_MEDIUM);
+	BIND_ENUM_CONSTANT(QUALITY_HIGH);
+	BIND_ENUM_CONSTANT(QUALITY_ULTRA);
 }
 
 void PostProcessDepthOfField::_validate_property(PropertyInfo &p_property) const {
@@ -418,6 +435,37 @@ void PostProcessDepthOfField::_validate_property(PropertyInfo &p_property) const
 	if ((physical_only && mode != MODE_PHYSICAL) || (range_only && mode != MODE_RANGE)) {
 		p_property.usage |= PROPERTY_USAGE_READ_ONLY;
 	}
+	if ((p_property.name == "max_blur_radius" || p_property.name == "quality") && method != METHOD_LAYERED) {
+		p_property.usage |= PROPERTY_USAGE_READ_ONLY;
+	}
+}
+
+void PostProcessDepthOfField::set_method(Method p_method) {
+	method = p_method;
+	notify_property_list_changed();
+	emit_changed();
+}
+
+PostProcessDepthOfField::Method PostProcessDepthOfField::get_method() const {
+	return method;
+}
+
+void PostProcessDepthOfField::set_max_blur_radius(float p_radius) {
+	max_blur_radius = CLAMP(p_radius, 0.002f, 0.1f);
+	emit_changed();
+}
+
+float PostProcessDepthOfField::get_max_blur_radius() const {
+	return max_blur_radius;
+}
+
+void PostProcessDepthOfField::set_quality(Quality p_quality) {
+	quality = p_quality;
+	emit_changed();
+}
+
+PostProcessDepthOfField::Quality PostProcessDepthOfField::get_quality() const {
+	return quality;
 }
 
 void PostProcessDepthOfField::set_mode(Mode p_mode) {

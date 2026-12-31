@@ -140,7 +140,6 @@ Files: modules/assettags/*
  modules/dragonbones/*
  modules/goap/*
  modules/httpserver/*
- modules/json_module/*
  modules/justamcp/*
  modules/navimesh_export/*
  modules/rcon/*

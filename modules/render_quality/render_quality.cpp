@@ -106,6 +106,7 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.allow_ssao = false;
 			p.allow_ssil = false;
 			p.allow_ssr = false;
+			p.allow_contact_shadows = false;
 			p.allow_sdfgi = false;
 			p.allow_glow = false;
 			p.allow_volumetric_fog = false;
@@ -132,6 +133,7 @@ RenderQuality::Preset RenderQuality::_get_preset(Level p_level) {
 			p.allow_ssil = false;
 			p.allow_ssr = false;
 			p.allow_volumetric_fog = false;
+			p.allow_contact_shadows = false;
 		} break;
 		case LEVEL_HIGH: {
 			p.msaa_3d = Viewport::MSAA_2X;
@@ -261,6 +263,7 @@ void RenderQuality::_apply_viewport_and_server_settings(const Preset &p_preset) 
 	rs->directional_shadow_atlas_set_size(p_preset.directional_shadow_size, p_preset.directional_shadow_16_bits);
 	shadow_distance_cap = p_preset.directional_shadow_max_distance;
 	rs->directional_shadow_set_max_distance_cap(shadow_distance_cap);
+	rs->contact_shadows_set_allowed(p_preset.allow_contact_shadows);
 	rs->positional_soft_shadow_filter_set_quality(RSE::ShadowQuality(p_preset.positional_shadow_filter));
 	rs->directional_soft_shadow_filter_set_quality(RSE::ShadowQuality(p_preset.directional_shadow_filter));
 

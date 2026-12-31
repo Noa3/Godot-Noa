@@ -227,8 +227,14 @@ public:
 	void directional_shadow_set_max_distance_cap(real_t p_distance) { directional_shadow_max_distance_cap = MAX(p_distance, (real_t)0.0); }
 	_FORCE_INLINE_ real_t get_directional_shadow_max_distance_cap() const { return directional_shadow_max_distance_cap; }
 
+	// Whether screen-space contact shadows may run at all (the project setting rendering/lights_and_shadows/contact_shadow/enabled
+	// still has to be on). Set by RenderQuality: the Low and Medium levels turn them off, because they force a depth pre-pass.
+	void contact_shadows_set_allowed(bool p_allowed) { contact_shadows_allowed = p_allowed; }
+	_FORCE_INLINE_ bool get_contact_shadows_allowed() const { return contact_shadows_allowed; }
+
 	virtual void set_directional_shadow_count(int p_count) = 0;
 
 private:
 	real_t directional_shadow_max_distance_cap = 0.0;
+	bool contact_shadows_allowed = true;
 };

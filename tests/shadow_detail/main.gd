@@ -18,6 +18,7 @@ extends Node3D
 #   --angle=<deg>    sun angular distance, 0 = hard shadows (default 0)
 #   --contact=0|1    screen space contact shadows (default 0)
 #   --dist=<m>       height of the top-down camera for the gap measurement; the shadow cascade is picked by this distance (default 4)
+#   --level=<0..4>   RenderQuality level (0 = custom, none applied; 1 Low, 2 Medium, 3 High, 4 Ultra); Low and Medium forbid contact shadows
 #   --slope=<deg>    tilt of the extra receiver slab toward the sun (default 20)
 #   --out=<prefix>   save <prefix>_ground.png, <prefix>_top.png and <prefix>_slope.png
 #   --frames=<n>     frames to wait per view (default 12)
@@ -33,6 +34,7 @@ var angle := 0.0
 var contact := false
 var slope_deg := 20.0
 var dist := 4.0
+var level := 0
 var out := ""
 var frames := 12
 
@@ -59,6 +61,8 @@ func _ready() -> void:
 			contact = a.substr(10) == "1"
 		elif a.begins_with("--dist="):
 			dist = float(a.substr(7))
+		elif a.begins_with("--level="):
+			level = int(a.substr(8))
 		elif a.begins_with("--slope="):
 			slope_deg = float(a.substr(8))
 		elif a.begins_with("--out="):
@@ -69,6 +73,8 @@ func _ready() -> void:
 	ProjectSettings.set_setting("rendering/lights_and_shadows/directional_shadow/receiver_plane_bias", plane)
 	ProjectSettings.set_setting("rendering/lights_and_shadows/contact_shadow/enabled", contact)
 	RenderingServer.directional_soft_shadow_filter_set_quality(filter_quality)
+	if level > 0:
+		Engine.get_singleton("RenderQuality").set_level(level)
 
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
@@ -154,7 +160,7 @@ func _ready() -> void:
 	if out != "":
 		get_viewport().get_texture().get_image().save_png(out + "_top.png")
 
-	print("SHADOW_DETAIL plane=%d bias=%s nbias=%s elev=%s filter=%d angle=%s contact=%d dist=%s acne=%.4f slope_acne=%.4f gap_cm=%.1f" % [int(plane), bias, nbias, elev, filter_quality, angle, int(contact), dist, acne, slope_acne, gap])
+	print("SHADOW_DETAIL plane=%d bias=%s nbias=%s elev=%s filter=%d angle=%s contact=%d level=%d dist=%s acne=%.4f slope_acne=%.4f gap_cm=%.1f" % [int(plane), bias, nbias, elev, filter_quality, angle, int(contact), level, dist, acne, slope_acne, gap])
 	get_tree().quit()
 
 func _wait() -> void:

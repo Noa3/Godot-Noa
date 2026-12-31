@@ -1262,6 +1262,13 @@
 				Sets the [param size] of the directional light shadows in 3D. See also [member ProjectSettings.rendering/lights_and_shadows/directional_shadow/size]. This parameter is global and cannot be set on a per-viewport basis.
 			</description>
 		</method>
+		<method name="contact_shadows_set_allowed">
+			<return type="void" />
+			<param index="0" name="allowed" type="bool" />
+			<description>
+				Allows or forbids screen-space contact shadows for all lights ([code]true[/code] by default). Contact shadows only run when this is [code]true[/code] and [member ProjectSettings.rendering/lights_and_shadows/contact_shadow/enabled] is on. This parameter is global. The [RenderQuality] singleton sets it: the Low and Medium levels forbid them, because contact shadows force a depth pre-pass.
+			</description>
+		</method>
 		<method name="directional_shadow_set_max_distance_cap">
 			<return type="void" />
 			<param index="0" name="distance" type="float" />

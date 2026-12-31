@@ -147,7 +147,6 @@ Files: modules/assettags/*
  modules/rcon/*
  modules/remote_control/*
  modules/semanticsearch/*
- modules/socketio/*
  modules/tiled_importer/*
  modules/trenchbroom/*
  modules/yaml/*

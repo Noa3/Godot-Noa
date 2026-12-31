@@ -120,6 +120,8 @@ public:
 	// Godot-Noa: the sun's virtual shadow map for the scene about to be rendered (nullptr: there is none). Only the
 	// Forward+ light storage does anything with it.
 	virtual void light_instance_set_virtual_shadow(RID p_light_instance, const VirtualShadowFrame *p_frame) {}
+	// The pages that the depth buffer showed in the last frames (VirtualShadowSun::Marks), if the light has some for its current levels.
+	virtual bool light_instance_get_virtual_shadow_marks(RID p_light_instance, const uint32_t *&r_words, uint32_t &r_level_count, uint64_t &r_key) { return false; }
 	virtual void light_instance_mark_visible(RID p_light_instance) = 0;
 	virtual bool light_instances_can_render_shadow_cube() const {
 		return true;

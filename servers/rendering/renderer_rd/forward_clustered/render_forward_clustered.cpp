@@ -2839,6 +2839,16 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	}
 	_pre_opaque_render(p_render_data, using_ssao, using_ssil, using_ssr, using_sscs, using_sdfgi || using_voxelgi, normal_roughness_views, voxel_gi_views);
 
+	// Godot-Noa: the pages of the sun's virtual shadow map that this depth buffer shows (read back a few frames later).
+	if (depth_pre_pass && !is_reflection_probe && !use_msaa && rb->get_view_count() == 1 && !p_render_data->render_region.has_area()) {
+		RID header_buffer;
+		RID mark_buffer;
+		if (light_storage->virtual_shadow_begin_marking(header_buffer, mark_buffer)) {
+			virtual_shadow_mark->mark(rb->get_depth_texture(0), header_buffer, mark_buffer, p_render_data->scene_data->get_cam_projection().inverse(), rb->get_internal_size());
+			light_storage->virtual_shadow_end_marking();
+		}
+	}
+
 	if (current_cluster_builder) {
 		base_specialization.cluster_has_area_light = current_cluster_builder->get_cluster_count_by_type(ClusterBuilderRD::ELEMENT_TYPE_AREA_LIGHT) != 0;
 	}
@@ -6644,6 +6654,7 @@ RenderForwardClustered::RenderForwardClustered() {
 	plugin_upscaler_effect = memnew(RendererRD::UpscalerPluginEffect);
 	ss_effects = memnew(RendererRD::SSEffects);
 	motion_vectors_store = memnew(RendererRD::MotionVectorsStore);
+	virtual_shadow_mark = memnew(RendererRD::VirtualShadowMark);
 #ifdef METAL_MFXTEMPORAL_ENABLED
 	mfx_temporal_effect = memnew(RendererRD::MFXTemporalEffect);
 #endif
@@ -6678,6 +6689,10 @@ RenderForwardClustered::~RenderForwardClustered() {
 	}
 #endif // FSR3_DISABLED
 
+	if (virtual_shadow_mark) {
+		memdelete(virtual_shadow_mark);
+		virtual_shadow_mark = nullptr;
+	}
 	if (motion_vectors_store) {
 		memdelete(motion_vectors_store);
 		motion_vectors_store = nullptr;

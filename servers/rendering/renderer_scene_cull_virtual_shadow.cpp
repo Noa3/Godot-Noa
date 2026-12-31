@@ -104,7 +104,13 @@ bool RendererSceneCull::_virtual_shadow_plan(Instance *p_light, const Transform3
 	Transform3D light_transform = p_light->transform;
 	light_transform.orthonormalize();
 
-	light->virtual_shadow->update(++virtual_shadow_serial, light_transform.basis, camera, settings);
+	settings.depth_marking = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/directional_shadow/virtual/depth_marking");
+	VirtualShadowSun::Marks marks;
+	if (settings.depth_marking && RSG::light_storage->light_instance_get_virtual_shadow_marks(light->instance, marks.words, marks.level_count, marks.key)) {
+		light->virtual_shadow->update(++virtual_shadow_serial, light_transform.basis, camera, settings, &marks);
+	} else {
+		light->virtual_shadow->update(++virtual_shadow_serial, light_transform.basis, camera, settings);
+	}
 	return true;
 }
 
@@ -284,6 +290,6 @@ void RendererSceneCull::_virtual_shadow_emit(Instance *p_light, uint32_t p_visib
 
 	if (frame % 120 == 0) {
 		const VirtualShadowPages::Stats &stats = pages.get_stats();
-		print_verbose(vformat("Virtual shadow map: %d levels, %d pages needed (%d without memory), %d of %d pool pages resident, %d pages drawn this frame (%d waiting), %d casters.", level_count, resident_needed, stats.failed, stats.resident, stats.pool_pages, draw_count, work.size() - draw_count, caster_count));
+		print_verbose(vformat("Virtual shadow map: %d levels, %d pages needed (%d without memory), %d of %d pool pages resident, %d pages drawn this frame (%d waiting), %d casters, depth marks %s (%d pages of the view left out).", level_count, resident_needed, stats.failed, stats.resident, stats.pool_pages, draw_count, work.size() - draw_count, caster_count, sun.is_using_marks() ? "used" : "not used", sun.get_marks_filtered()));
 	}
 }

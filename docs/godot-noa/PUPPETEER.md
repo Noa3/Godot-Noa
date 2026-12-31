@@ -433,18 +433,19 @@ What was taken over (in GDScript, tested):
 - `PuppeteerFigure.random_seed`: 0 (default) = random as before; any other value makes blink times and calm idle repeatable.
 
 `THIRD_PARTY_NOTICES.md` in the package keeps the copyright notices and the licence texts of
-mesh-avatar-studio (its base and the origin of the cue format) and of Keshin2D (the origin of the lip analysis).
+mesh-avatar-studio (the origin of the cue format and of the ideas for the rig check and the skill; no code of it is in the package).
 `tests/run_speech.gd` has 97 checks. Not done: speaking is not in the Studio yet (preview with a sound), and Ogg or MP3 sounds
 need a vowel file with `vol` (only WAV can be measured).
 
 ### Vowel detector (0.21.0)
 
 A voice without a vowel file gets its vowels from the sound itself: `speech/puppeteer_vowel_detector.gd`
-(`PuppeteerVowelDetector`) is a GDScript port of the vowel detector of mesh-avatar-studio (MIT, Yuki Shindo; notice in
-`THIRD_PARTY_NOTICES.md`). It is plain signal processing, no model: the frame (about 64 ms) is reduced to ~8 kHz, a pitch is
-looked for (normalised autocorrelation, 55-425 Hz), a smooth envelope is made by linear prediction (order 10), and the formant
-peaks and the energy in a few bands, scaled to the speaker's pitch, are compared with the thresholds of the original. A frame that is
-not a voiced sound (silence, noise, a pure tone, a hiss) gives no vowel; where a frame gives none, the last vowel is kept for 0.12 s.
+(`PuppeteerVowelDetector`) is our own design (rebuilt in 0.28.6 from textbook phonetics; the former port and its notice are gone).
+It is plain signal processing, no model: the frame (about 64 ms) is reduced to 8 kHz with a windowed-sinc filter, a voiced sound is told
+from noise and from a single tone by the periodicity of the waveform (60-450 Hz), a linear prediction envelope (order 10) gives the
+first two formants, and the vowel is the nearest prototype on the Bark scale (a few prototypes per vowel; the European profile adds the
+open "e"). A frame that is not a voiced sound (silence, noise, a pure tone, a hiss) gives no vowel; where a frame gives none, the
+last vowel is kept for 0.06 s. It needs 3-5 times less time than the former detector.
 
 - `PuppeteerVowelDetector.new().analyze(samples, rate)` -> `{level, vowel ("a","i","u","e","o" or ""), confidence}`, for live use.
 - `PuppeteerVowelDetector.analyze_pcm(pcm, rate, {fps, gain, progress})` -> a vowel file (version 1) for a whole sound;

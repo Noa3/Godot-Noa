@@ -887,7 +887,7 @@ float RenderQuality::get_efficient_target_fps() const {
 }
 
 float RenderQuality::get_frame_target() const {
-	return _get_active_target_fps();
+	return headroom_efficient ? efficient_target_active : 0.0f;
 }
 
 void RenderQuality::_get_vram_info(int64_t &r_free, int64_t &r_total) const {

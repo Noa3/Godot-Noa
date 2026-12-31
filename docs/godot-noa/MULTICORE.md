@@ -82,3 +82,15 @@ Two changes, both without a different result (only the order and the threads of 
 * **Gradual wake-up.** Such a group posts 2 tasks. Each task times its first few elements and wakes more (at most as many as are running, so 2, 4, 8, ...) only while every worker would get at least `threading/worker_pool/group_wake_min_work_us` (200) microseconds of the remaining work. A group of 8 cheap elements stays on one or two threads; a group of 2000 elements of 100 µs ramps up in a few steps. `0` wakes all at once as before.
 
 Cloud (4 logical cores, cannot show the 32 core effect): groups of 8 / 64 cheap elements 33 / 46 µs against 42 / 54 µs when all four tasks are posted at once, 1000 elements and 200000 elements unchanged (110 µs, 5.5 ms). Compare on the 32 core PC with `tools/godot-noa/bench/threads/run.py --threads 1,2,4,8,16,24,32 --repeat 3` for the new default, `--group-tasks 32 --wake-us 0` for the old behaviour, and `--group-tasks 8|16|32` or `--wake-us 50|200|1000` to find the best values. The microbenchmark `--test --test-case="*Group task scaling*" --no-skip` prints the automatic count as `auto` and with 1 or 2 start tasks.
+
+## Pool size: physical cores
+
+The 32 thread PC (7950X3D, 16 cores) showed that SMT siblings add nothing for the work the pool runs: a big group
+scales 13x at 16 threads and 13x at 32; small and medium work gets slower with every thread added past 2 to 4
+because waking threads and handing over the pool lock cost more than they save (`pool_tasks` 0.39x at 32 threads,
+`pool_group_light` 0.67x at 16). So `OS::get_default_thread_pool_size()` is now the number of **physical** cores
+(`OS::get_physical_processor_count()`), but never fewer than `min(logical, 4)`, so a 2 core / 4 thread laptop still
+gets 4 and a phone or the web (which have no SMT, or report their own count) is unchanged. A project that wants every
+logical core back sets `threading/worker_pool/max_threads`. The editor uses the same default.
+Also checked: pinning to one chiplet gives nothing (the V-cache chiplet was 5 to 10 % slower at one thread), so the
+pool does not pin threads.

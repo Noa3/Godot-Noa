@@ -4028,7 +4028,7 @@
 			[b]Godot-Noa only.[/b] The most tasks a [WorkerThreadPool] group task gets when it is started with the automatic number of tasks ([code]tasks_needed = -1[/code]). [code]0[/code] means the number of physical CPU cores (without SMT siblings; on platforms that cannot tell, all logical cores), at most [member threading/worker_pool/max_threads]. A group that passes its own task count is not limited.
 		</member>
 		<member name="threading/worker_pool/max_threads" type="int" setter="" getter="" default="-1">
-			Maximum number of threads to be used by [WorkerThreadPool]. On Web, a value of [code]-1[/code] means [code]1[/code]. On other platforms, it means all [i]logical[/i] CPU cores available (see [method OS.get_processor_count]).
+			Maximum number of threads to be used by [WorkerThreadPool]. On Web, a value of [code]-1[/code] means [code]1[/code]. On other platforms, it means the number of [i]physical[/i] CPU cores (without SMT siblings; where the platform cannot tell, all logical cores), but at least 4 if the CPU has that many logical cores (see [method OS.get_processor_count]). Cores that only share a physical core through SMT / HyperThreading do not add speed for the work the pool runs, and make waking threads and handing over locks dearer. [b]Godot-Noa:[/b] earlier versions used all logical cores; set a value here to get that back.
 		</member>
 		<member name="xr/openxr/application_name" type="String" setter="" getter="" default="&quot;&quot;">
 			The application name registered with OpenXR. If empty, [member application/config/name] will be used.

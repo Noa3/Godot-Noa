@@ -891,4 +891,64 @@ TEST_CASE("[SceneTree][Unity3D][Animation] 3D Animator with two layers, an addit
 	Unity2DConverter::test_guid_paths.clear();
 }
 
+TEST_CASE("[SceneTree][Unity] A property no playing clip writes keeps the scene file value (RESET animation)") {
+	Node3D *root = memnew(Node3D);
+	Node3D *bone = memnew(Node3D);
+	bone->set_name("Bone");
+	bone->set_scale(Vector3(2, 2, 2));
+	bone->set_visible(true);
+	root->add_child(bone);
+	AnimationPlayer *player = memnew(AnimationPlayer);
+	player->set_name("AnimationPlayer");
+	root->add_child(player);
+	player->set_root_node(NodePath(".."));
+	Ref<AnimationLibrary> lib;
+	lib.instantiate();
+	Ref<Animation> grow;
+	grow.instantiate();
+	grow->set_length(1.0);
+	int t = grow->add_track(Animation::TYPE_VALUE);
+	grow->track_set_path(t, NodePath("Bone:scale"));
+	grow->track_insert_key(t, 0.0, Vector3(3, 3, 3));
+	t = grow->add_track(Animation::TYPE_VALUE);
+	grow->track_set_path(t, NodePath("Bone:visible"));
+	grow->track_insert_key(t, 0.0, true);
+	Ref<Animation> idle;
+	idle.instantiate();
+	idle->set_length(1.0);
+	lib->add_animation("Grow", grow);
+	lib->add_animation("Idle", idle);
+	player->add_animation_library(StringName(), lib);
+	AnimationTree *tree = memnew(AnimationTree);
+	tree->set_name("AnimationTree");
+	root->add_child(tree);
+	tree->set_animation_player(NodePath("../AnimationPlayer"));
+	Ref<AnimationNodeStateMachine> sm;
+	sm.instantiate();
+	Ref<AnimationNodeAnimation> idle_node;
+	idle_node.instantiate();
+	idle_node->set_animation("Idle");
+	sm->add_node("Idle", idle_node);
+	sm->set_graph_offset(Vector2());
+	tree->set_root_animation_node(sm);
+
+	UnityAnimationConverter::add_reset_animations(root);
+	Ref<Animation> reset = lib->get_animation("RESET");
+	REQUIRE(reset.is_valid());
+	const int rs = reset->find_track(NodePath("Bone:scale"), Animation::TYPE_VALUE);
+	REQUIRE(rs >= 0);
+	CHECK(Vector3(reset->track_get_key_value(rs, 0)).is_equal_approx(Vector3(2, 2, 2)));
+	CHECK(reset->find_track(NodePath("Bone:visible"), Animation::TYPE_VALUE) >= 0);
+
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	tree->set_active(true);
+	tree->advance(0.1);
+	tree->advance(0.1);
+	// The state plays a clip without these tracks: the bone keeps the file's scale and stays visible.
+	CHECK(bone->get_scale().is_equal_approx(Vector3(2, 2, 2)));
+	CHECK(bone->is_visible());
+	SceneTree::get_singleton()->get_root()->remove_child(root);
+	memdelete(root);
+}
+
 } // namespace TestUnityAnimation

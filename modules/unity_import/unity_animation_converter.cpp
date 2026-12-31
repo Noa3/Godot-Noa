@@ -781,6 +781,70 @@ struct ControllerBuilder {
 
 } // namespace
 
+static void _collect_players(Node *p_node, LocalVector<AnimationPlayer *> &r_players) {
+	if (AnimationPlayer *ap = Object::cast_to<AnimationPlayer>(p_node)) {
+		r_players.push_back(ap);
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_collect_players(p_node->get_child(i), r_players);
+	}
+}
+
+void UnityAnimationConverter::add_reset_animations(Node *p_root) {
+	if (!p_root) {
+		return;
+	}
+	LocalVector<AnimationPlayer *> players;
+	_collect_players(p_root, players);
+	int added = 0;
+	for (AnimationPlayer *player : players) {
+		Ref<AnimationLibrary> lib = player->get_animation_library(StringName());
+		Node *root = player->get_node_or_null(player->get_root_node());
+		if (lib.is_null() || !root || lib->has_animation(SNAME("RESET"))) {
+			continue;
+		}
+		Ref<Animation> reset;
+		reset.instantiate();
+		reset->set_length(0.001);
+		HashSet<String> seen;
+		LocalVector<StringName> names;
+		lib->get_animation_list(&names);
+		for (const StringName &name : names) {
+			Ref<Animation> a = lib->get_animation(name);
+			for (int t = 0; t < a->get_track_count(); t++) {
+				if (a->track_get_type(t) != Animation::TYPE_VALUE) {
+					continue;
+				}
+				const NodePath tp = a->track_get_path(t);
+				const String key = String(tp);
+				if (seen.has(key)) {
+					continue;
+				}
+				seen.insert(key);
+				Node *target = root->get_node_or_null(NodePath(tp.get_concatenated_names()));
+				if (!target || tp.get_subname_count() == 0) {
+					continue;
+				}
+				bool valid = false;
+				Variant value = target->get_indexed(tp.get_subnames(), &valid);
+				if (!valid) {
+					continue;
+				}
+				const int rt = reset->add_track(Animation::TYPE_VALUE);
+				reset->track_set_path(rt, tp);
+				reset->track_insert_key(rt, 0.0, value);
+				added++;
+			}
+		}
+		if (reset->get_track_count() > 0) {
+			lib->add_animation(SNAME("RESET"), reset);
+		}
+	}
+	if (added > 0) {
+		UnityImportReport::count("animation:RESET animation tracks (scene file value of every animated property)");
+	}
+}
+
 void UnityAnimationConverter::build_animator(Node *p_go, const Dictionary &p_animator, UnityPhysicsConverter::Host *p_host) {
 	Variant ctrl_ref = p_animator.get("m_Controller", Variant());
 	if (ctrl_ref.get_type() != Variant::DICTIONARY) {

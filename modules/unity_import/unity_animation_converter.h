@@ -53,6 +53,12 @@ public:
 	// Adds "AnimationPlayer" (all clips of the controller) and "AnimationTree" (the state machine) to p_go.
 	static void build_animator(Node *p_go, const Dictionary &p_animator, UnityPhysicsConverter::Host *p_host);
 
+	// Godot blends every animated property from an "init" value, which is ZERO unless the player has a RESET animation: a property that no
+	// playing clip writes (the clip of the current state does not animate it) then becomes 0 (scale 0, visible false, colour transparent).
+	// Unity keeps such a property at the value of the scene file. This adds a RESET animation to every player of the converted tree with the
+	// current (scene file) value of every property any of its clips animates. Called once on the finished tree.
+	static void add_reset_animations(Node *p_root);
+
 	// 3D scenes: every Node3D with a stashed Animator gets its AnimationPlayer and AnimationTree (transform and
 	// visibility curves, state machines, layers with weights, blending modes and transform masks).
 	static void build_animators_3d(Node *p_root, UnityPhysicsConverter::Host *p_host);

@@ -6,16 +6,25 @@
 # leaves become solid quads and the alpha test disappears from the rays. The picture is wrong then; the time difference is
 # the most that opacity micromaps (or any other way of resolving alpha in hardware) could save in this scene.
 #
-#   godot --rendering-driver vulkan --path tools/godot-noa/bench/pt_alpha -s pt_alpha_bench.gd
-#   godot --rendering-driver vulkan --path tools/godot-noa/bench/pt_alpha -s pt_alpha_bench.gd -- ignore_alpha
+#   godot --rendering-driver vulkan --resolution 1920x1080 --path tools/godot-noa/bench/pt_alpha -s pt_alpha_bench.gd
+#   godot --rendering-driver vulkan --resolution 1920x1080 --path tools/godot-noa/bench/pt_alpha -s pt_alpha_bench.gd -- ignore_alpha
 #
-# Options after `--`: bushes=N (default 400), frames=N (default 120), size=WxH (default 1920x1080).
-# Prints one line: PT_ALPHA ignore_alpha=<bool> bushes=<n> frame_ms=<avg wall time> gpu_ms=<avg GPU time, 0 when the driver has no timestamps>.
+# Give the window size with --resolution too (a script cannot resize the first window reliably); the size= option only labels
+# the run and is checked against the real size. Dense foliage: bushes=1500 quads=6. 4K: --resolution 3840x2160 size=3840x2160.
+# Options after `--`: bushes=N (default 400), quads=N crossed quads per bush (default 3), frames=N (default 120), size=WxH (default 1920x1080).
+# The script first measures the plain rasterized frame, then switches path tracing on and waits until the GPU time has settled
+# (the hit shaders and acceleration structures are built while it changes), then averages `frames` frames.
+# Prints one line: PT_ALPHA ignore_alpha=<bool> bushes=<n> quads=<n> size=<real window size> raster_gpu_ms=<..> gpu_ms=<avg GPU time, 0 when
+# the driver has no timestamps> frame_ms=<avg wall time> pt_active=<true when gpu_ms is at least 3x the raster time> settle_s=<seconds waited>.
 extends SceneTree
 
-const SETTLE_FRAMES := 90
+const RASTER_FRAMES := 30
+const MIN_SETTLE_FRAMES := 60
+const MAX_SETTLE_SECONDS := 180.0
+const STABLE_WINDOW := 30 # frames in a row whose GPU time stays within 3 % of the window average
 
 var _bushes := 400
+var _quads := 3
 var _frames := 120
 var _size := Vector2i(1920, 1080)
 var _ignore_alpha := false
@@ -23,6 +32,13 @@ var _frame := 0
 var _t0 := 0
 var _gpu_sum := 0.0
 var _gpu_n := 0
+var _phase := 0 # 0 raster baseline, 1 waiting for the shaders, 2 measuring
+var _raster_sum := 0.0
+var _raster_n := 0
+var _window: Array[float] = []
+var _phase_start_frame := 0
+var _settle_start_usec := 0
+var _settle_s := 0.0
 
 func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
@@ -30,6 +46,8 @@ func _initialize() -> void:
 			_ignore_alpha = true
 		elif arg.begins_with("bushes="):
 			_bushes = int(arg.get_slice("=", 1))
+		elif arg.begins_with("quads="):
+			_quads = maxi(int(arg.get_slice("=", 1)), 1)
 		elif arg.begins_with("frames="):
 			_frames = int(arg.get_slice("=", 1))
 		elif arg.begins_with("size="):
@@ -38,12 +56,14 @@ func _initialize() -> void:
 				_size = Vector2i(int(parts[0]), int(parts[1]))
 	# Read when the first acceleration structure is built, so it has to be set before the first frame.
 	ProjectSettings.set_setting("rendering/pathtracing/debug/ignore_alpha_clip", _ignore_alpha)
+	DisplayServer.window_set_size(_size)
 	root.size = _size
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	_build_scene()
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
-	RenderingServer.set_raytracing_mode(2)
-	print("raytracing available=", RenderingServer.is_raytracing_available())
+	print("raytracing available=", RenderingServer.is_raytracing_available(), " window=", DisplayServer.window_get_size(), " viewport=", root.size)
+	if root.size != _size:
+		print("WARNING: the window is ", root.size, ", not ", _size, ". Start with --resolution ", _size.x, "x", _size.y, ".")
 
 func _leaf_texture() -> ImageTexture:
 	var rng := RandomNumberGenerator.new()
@@ -86,11 +106,11 @@ func _build_scene() -> void:
 	rng.seed = 7
 	for i in _bushes:
 		var base := Vector3(rng.randf_range(-35, 35), 1.0, rng.randf_range(-45, -3))
-		for k in 3:
+		for k in _quads:
 			var mi := MeshInstance3D.new()
 			mi.mesh = quad
 			mi.position = base
-			mi.rotation_degrees = Vector3(0, k * 60.0 + rng.randf_range(0, 40), 0)
+			mi.rotation_degrees = Vector3(0, k * (180.0 / _quads) + rng.randf_range(0, 40), 0)
 			root.add_child(mi)
 
 	var sun := DirectionalLight3D.new()
@@ -112,13 +132,47 @@ func _build_scene() -> void:
 
 func _process(_delta: float) -> bool:
 	_frame += 1
-	if _frame == SETTLE_FRAMES:
-		_t0 = Time.get_ticks_usec()
-	elif _frame > SETTLE_FRAMES:
-		_gpu_sum += RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid())
-		_gpu_n += 1
-		if _frame - SETTLE_FRAMES >= _frames:
-			var wall := (Time.get_ticks_usec() - _t0) / 1000.0 / _frames
-			print("PT_ALPHA ignore_alpha=%s bushes=%d frame_ms=%.2f gpu_ms=%.2f" % [_ignore_alpha, _bushes, wall, _gpu_sum / maxi(_gpu_n, 1)])
-			quit()
+	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid())
+	match _phase:
+		0:
+			# The plain frame, so that "path tracing is on" can be told from the GPU time (not from a flag).
+			if _frame > 10:
+				_raster_sum += gpu
+				_raster_n += 1
+			if _raster_n >= RASTER_FRAMES:
+				RenderingServer.set_raytracing_mode(2)
+				_phase = 1
+				_phase_start_frame = _frame
+				_settle_start_usec = Time.get_ticks_usec()
+		1:
+			# Shaders are compiled in the background while frames are drawn: wait until the GPU time stops changing.
+			_window.append(gpu)
+			if _window.size() > STABLE_WINDOW:
+				_window.pop_front()
+			_settle_s = (Time.get_ticks_usec() - _settle_start_usec) / 1000000.0
+			var stable := false
+			if _frame - _phase_start_frame >= MIN_SETTLE_FRAMES and _window.size() == STABLE_WINDOW:
+				var avg := 0.0
+				for v in _window:
+					avg += v
+				avg /= STABLE_WINDOW
+				stable = avg > 0.0
+				for v in _window:
+					if absf(v - avg) > avg * 0.03:
+						stable = false
+						break
+			# Without GPU timestamps (gpu is 0) the wall time of the wait has to do.
+			if stable or _settle_s >= MAX_SETTLE_SECONDS or (_raster_sum <= 0.0 and _frame - _phase_start_frame >= 600):
+				_phase = 2
+				_t0 = Time.get_ticks_usec()
+				_frame = 0
+		2:
+			_gpu_sum += gpu
+			_gpu_n += 1
+			if _frame >= _frames:
+				var wall := (Time.get_ticks_usec() - _t0) / 1000.0 / _frames
+				var raster := _raster_sum / maxi(_raster_n, 1)
+				var gpu_avg := _gpu_sum / maxi(_gpu_n, 1)
+				print("PT_ALPHA ignore_alpha=%s bushes=%d quads=%d size=%dx%d raster_gpu_ms=%.2f gpu_ms=%.2f frame_ms=%.2f pt_active=%s settle_s=%.0f" % [_ignore_alpha, _bushes, _quads, root.size.x, root.size.y, raster, gpu_avg, wall, gpu_avg >= raster * 3.0, _settle_s])
+				quit()
 	return false

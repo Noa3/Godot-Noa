@@ -19,8 +19,10 @@ Dedicated transfer queue with transfer workers, shader execution reordering in t
 Opacity Micromaps (NVIDIA RTX 40 and 50 in hardware) let the ray tracing unit decide alpha-clipped leaves and fences without running a shader. NVIDIA published 55% less time in one path-traced pass of a foliage scene. Whether GodotN gains anything is measured first, with an upper bound:
 
 ```
-godot --rendering-driver vulkan --path tools/godot-noa/bench/pt_alpha -s pt_alpha_bench.gd
-godot --rendering-driver vulkan --path tools/godot-noa/bench/pt_alpha -s pt_alpha_bench.gd -- ignore_alpha
+godot --rendering-driver vulkan --resolution 1920x1080 --path tools/godot-noa/bench/pt_alpha -s pt_alpha_bench.gd
+godot --rendering-driver vulkan --resolution 1920x1080 --path tools/godot-noa/bench/pt_alpha -s pt_alpha_bench.gd -- ignore_alpha
 ```
 
-The second run sets `rendering/pathtracing/debug/ignore_alpha_clip`: leaves become solid quads and the alpha test leaves the rays. The picture is wrong; the time difference is the most micromaps could save in that scene. Only build them if the difference is large (say 20% of the frame or more). The script was not run in the cloud (software Vulkan needs minutes just to start); its first run is on the PC.
+The second run sets `rendering/pathtracing/debug/ignore_alpha_clip`: leaves become solid quads and the alpha test leaves the rays. The picture is wrong; the time difference is the most micromaps could save in that scene. Only build them if the difference is large (say 20% of the frame or more). Give the window size with `--resolution` (a script cannot resize the first window). Dense foliage: `-- bushes=1500 quads=6`; 4K: `--resolution 3840x2160` and `size=3840x2160`. The script waits until the GPU time stops changing after path tracing is switched on (the hit shaders compile in the background), and prints `pt_active` from the GPU time, not from a flag.
+
+First PC run (RTX 5090, path traced, 1080p, 400 bushes, three alternating rounds): normal 1.19 / 1.18 / 1.25 ms, `ignore_alpha` 0.89 / 0.88 / 0.89 ms. The alpha test costs about 0.32 ms, 26 % of the traced frame in that scene: the most opacity micromaps could save there. That run also showed that a fixed number of settle frames is too few (the hit shaders were still compiling), which is why the script now waits for a steady GPU time.

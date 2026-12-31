@@ -414,7 +414,7 @@ this better. Compared with Puppeteer it does better: lip sync from a vowel analy
 an audio bus, live and a little late), cue files for speech (expression and motion at times), a calm idle, and chain physics.
 It does not apply to us: its Python toolkit and the AI-assisted rigging (we have the helper), the OBS output, and its sample model
 (Touhou fan art with its own licence, no redistribution, no AI training): **never copied**, only the MIT code is used.
-Since 0.28.1 the chain physics, speech cues, lip track and calm idle are our own code (rebuilt from the documented behaviour, the tests and published methods); what is left of layered-avatar-studio in `THIRD_PARTY_NOTICES.md` is two ideas and the names and defaults of the lip track options `smooth` and `lead`.
+Since 0.28.1 the chain physics, speech cues, lip track and calm idle are our own code (rebuilt from the documented behaviour, the tests and published methods); nothing of layered-avatar-studio is left in `THIRD_PARTY_NOTICES.md` (option names and defaults are interface facts, ideas need no credit).
 
 What was taken over (in GDScript, tested):
 
@@ -432,7 +432,7 @@ What was taken over (in GDScript, tested):
   3 s frame does not throw the head. Off by default; existing figures are unchanged.
 - `PuppeteerFigure.random_seed`: 0 (default) = random as before; any other value makes blink times and calm idle repeatable.
 
-`THIRD_PARTY_NOTICES.md` in the package keeps the copyright notices and the licence texts of layered-avatar-studio, of
+`THIRD_PARTY_NOTICES.md` in the package keeps the copyright notices and the licence texts of
 mesh-avatar-studio (its base and the origin of the cue format) and of Keshin2D (the origin of the lip analysis).
 `tests/run_speech.gd` has 97 checks. Not done: speaking is not in the Studio yet (preview with a sound), and Ogg or MP3 sounds
 need a vowel file with `vol` (only WAV can be measured).

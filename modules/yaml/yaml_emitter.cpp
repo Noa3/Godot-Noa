@@ -2,10 +2,11 @@
 /*  yaml_emitter.cpp                                                      */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -29,6 +30,8 @@
 
 #include "yaml_emitter.h"
 
+#include "yaml_scalar.h"
+
 #include "core/crypto/crypto_core.h"
 #include "core/io/resource.h"
 #include "core/math/color.h"
@@ -40,608 +43,690 @@
 #include "core/math/vector3i.h"
 #include "core/math/vector4.h"
 #include "core/math/vector4i.h"
-#include "core/object/object.h"
 #include "core/string/node_path.h"
-#include "core/string/string_name.h"
+#include "core/templates/local_vector.h"
+
+#include <stdio.h>
+#include <stdlib.h>
 
 namespace YAMLImpl {
 
-static const int MAX_EMIT_DEPTH = 512;
+namespace {
 
-bool EmitOptions::from_dictionary(const Dictionary &p_options, String &r_error) {
-	for (const KeyValue<Variant, Variant> &kv : p_options) {
-		String key = kv.key;
-		const Variant &v = kv.value;
-		if (key == "indent") {
-			indent = CLAMP((int)v, 1, 9);
-		} else if (key == "flow_level") {
-			flow_level = (int)v;
-		} else if (key == "sort_keys") {
-			sort_keys = v;
-		} else if (key == "quote_strings") {
-			String s = String(v).to_lower();
-			if (s == "auto") {
-				quote_always = false;
-			} else if (s == "always") {
-				quote_always = true;
-			} else {
-				r_error = vformat("invalid option quote_strings = '%s' (expected \"auto\" or \"always\")", String(v));
-				return false;
-			}
-		} else if (key == "line_width") {
-			line_width = MAX(1, (int)v);
+constexpr int MAX_EMIT_DEPTH = 512;
+constexpr int MAX_IMPLICIT_KEY = 1000;
+
+String format_double(double p_value, bool p_single) {
+	if (Math::is_nan(p_value)) {
+		return ".nan";
+	}
+	if (Math::is_inf(p_value)) {
+		return p_value > 0 ? ".inf" : "-.inf";
+	}
+	char buffer[48];
+	for (int precision = 1; precision <= 17; precision++) {
+		snprintf(buffer, sizeof(buffer), "%.*g", precision, p_value);
+		const double back = strtod(buffer, nullptr);
+		if (p_single ? ((float)back == (float)p_value) : (back == p_value)) {
+			break;
 		}
 	}
-	return true;
+	String text = buffer;
+	if (!text.contains_char('.') && !text.contains_char('e') && !text.contains_char('E')) {
+		text += ".0";
+	}
+	return text;
 }
 
-class Emitter {
-	const EmitOptions &opts;
+String format_real(double p_value) {
+#ifdef REAL_T_IS_DOUBLE
+	return format_double(p_value, false);
+#else
+	return format_double(p_value, true);
+#endif
+}
 
-public:
-	String error;
+String format_float32(float p_value) {
+	return format_double(p_value, true);
+}
 
-	explicit Emitter(const EmitOptions &p_options) :
-			opts(p_options) {}
-
-	static String spaces(int p_count) {
-		return String(" ").repeat(MAX(0, p_count));
+bool must_escape(char32_t p_c) {
+	if (p_c < 0x20 || p_c == 0x7F) {
+		return true;
 	}
-
-	static String format_float(double p_value, bool p_single_precision = false) {
-		if (Math::is_nan(p_value)) {
-			return ".nan";
-		}
-		if (Math::is_inf(p_value)) {
-			return p_value > 0 ? ".inf" : "-.inf";
-		}
-		// Shortest text that reads back to the same value.
-		String s = p_single_precision ? String::num_scientific((float)p_value) : String::num_scientific(p_value);
-		if (s.find_char('.') < 0 && s.find_char('e') < 0 && s.find_char('E') < 0) {
-			s += ".0";
-		}
-		return s;
+	if (p_c >= 0x80 && p_c <= 0x9F) {
+		return true;
 	}
+	return p_c == 0x2028 || p_c == 0x2029 || p_c == 0xFEFF || p_c == 0xFFFE || p_c == 0xFFFF || (p_c >= 0xD800 && p_c <= 0xDFFF);
+}
 
-	static bool looks_like_non_string(const String &p_s) {
-		// Values a YAML 1.2 (or 1.1) reader would not read back as text.
-		String l = p_s.to_lower();
-		if (l == "~" || l == "null" || l == "true" || l == "false" || l == "yes" || l == "no" || l == "on" || l == "off" || l == "y" || l == "n" || l == "<<" || l == "=") {
-			return true;
-		}
-		if (l == ".inf" || l == "-.inf" || l == "+.inf" || l == ".nan") {
-			return true;
-		}
-		char32_t c = p_s[0];
-		if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.') {
-			// Anything number-like (including 1_000, 0b101, 1e3, 12:30) is quoted.
-			bool number_chars = true;
-			for (int i = 0; i < p_s.length(); i++) {
-				char32_t d = p_s[i];
-				if (!((d >= '0' && d <= '9') || d == '.' || d == '-' || d == '+' || d == '_' || d == ':' || d == 'e' || d == 'E' || d == 'x' || d == 'X' || d == 'o' || d == 'b' || (d >= 'a' && d <= 'f') || (d >= 'A' && d <= 'F'))) {
-					number_chars = false;
-					break;
-				}
-			}
-			if (number_chars) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	static bool needs_double_quotes(const String &p_s) {
-		for (int i = 0; i < p_s.length(); i++) {
-			char32_t c = p_s[i];
-			// Anything YAML doesn't allow unescaped (control characters, C1
-			// controls, surrogates, U+FFFE/U+FFFF), plus line separators.
-			const bool printable = c == 0x09 || (c >= 0x20 && c <= 0x7E) || (c >= 0xA0 && c <= 0xD7FF) || (c >= 0xE000 && c <= 0xFFFD) || (c >= 0x10000 && c <= 0x10FFFF);
-			if (!printable || c == 0x2028 || c == 0x2029 || c == 0xFEFF) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	static bool plain_is_safe(const String &p_s) {
-		int n = p_s.length();
-		if (n == 0) {
-			return false;
-		}
-		if (looks_like_non_string(p_s)) {
-			return false;
-		}
-		char32_t first = p_s[0];
-		switch (first) {
-			case '-':
-			case '?':
-			case ':':
-			case ',':
-			case '[':
-			case ']':
-			case '{':
-			case '}':
-			case '#':
-			case '&':
-			case '*':
-			case '!':
-			case '|':
-			case '>':
-			case '\'':
+String quote(const String &p_text) {
+	String out = "\"";
+	for (int i = 0; i < p_text.length(); i++) {
+		const char32_t c = p_text[i];
+		switch (c) {
 			case '"':
-			case '%':
-			case '@':
-			case '`':
-			case ' ':
+				out += "\\\"";
+				break;
+			case '\\':
+				out += "\\\\";
+				break;
+			case '\n':
+				out += "\\n";
+				break;
 			case '\t':
-				return false;
+				out += "\\t";
+				break;
+			case '\r':
+				out += "\\r";
+				break;
+			case 7:
+				out += "\\a";
+				break;
+			case 8:
+				out += "\\b";
+				break;
+			case 11:
+				out += "\\v";
+				break;
+			case 12:
+				out += "\\f";
+				break;
+			case 27:
+				out += "\\e";
+				break;
 			default:
+				if (must_escape(c)) {
+					if (c <= 0xFF) {
+						out += vformat("\\x%02X", (int)c);
+					} else {
+						out += vformat("\\u%04X", (int)c);
+					}
+				} else {
+					out += c;
+				}
 				break;
 		}
-		char32_t last = p_s[n - 1];
-		if (last == ' ' || last == '\t' || last == ':') {
+	}
+	out += '"';
+	return out;
+}
+
+bool is_indicator_start(char32_t p_c) {
+	switch (p_c) {
+		case ',':
+		case '[':
+		case ']':
+		case '{':
+		case '}':
+		case '#':
+		case '&':
+		case '*':
+		case '!':
+		case '|':
+		case '>':
+		case '\'':
+		case '"':
+		case '%':
+		case '@':
+		case '`':
+			return true;
+		default:
+			return false;
+	}
+}
+
+// Can this text be written without quotes and still read back as the same string?
+bool is_plain_safe(const String &p_text, bool p_in_flow) {
+	const int n = p_text.length();
+	if (n == 0) {
+		return false;
+	}
+	const char32_t first = p_text[0];
+	if (first == ' ' || p_text[n - 1] == ' ' || is_indicator_start(first)) {
+		return false;
+	}
+	// Text that starts like a list item, a key or a value marker is quoted even when it would read back as text.
+	if (first == '-' || first == '?' || first == ':' || p_text == "=") {
+		return false;
+	}
+	if (p_text.begins_with("---") || p_text.begins_with("...") || p_text == "<<") {
+		return false;
+	}
+	for (int i = 0; i < n; i++) {
+		const char32_t c = p_text[i];
+		if (must_escape(c) || c == '\t') {
 			return false;
 		}
-		for (int i = 0; i < n; i++) {
-			char32_t c = p_s[i];
-			if (c == ',' || c == '[' || c == ']' || c == '{' || c == '}' || c == '\t') {
-				return false;
-			}
-			if (c == ':' && i + 1 < n && p_s[i + 1] == ' ') {
-				return false;
-			}
-			if (c == '#' && i > 0 && p_s[i - 1] == ' ') {
-				return false;
-			}
-		}
-		if (p_s.begins_with("...") || p_s.begins_with("---")) {
+		if (c == ':' && (p_in_flow || i == n - 1 || p_text[i + 1] == ' ')) {
 			return false;
 		}
-		return !needs_double_quotes(p_s);
+		if (c == '#' && i > 0 && p_text[i - 1] == ' ') {
+			return false;
+		}
+		// Flow indicators are quoted everywhere, so the text stays safe if it is moved into [ ] or { }.
+		if (c == ',' || c == '[' || c == ']' || c == '{' || c == '}') {
+			return false;
+		}
+	}
+	return !string_needs_quotes_as_scalar(p_text);
+}
+
+struct KeyLess {
+	static int rank(const Variant &p_value) {
+		switch (p_value.get_type()) {
+			case Variant::NIL:
+				return 0;
+			case Variant::BOOL:
+				return 1;
+			case Variant::INT:
+			case Variant::FLOAT:
+				return 2;
+			case Variant::STRING:
+			case Variant::STRING_NAME:
+				return 3;
+			default:
+				return 4 + (int)p_value.get_type();
+		}
+	}
+	bool operator()(const Variant &p_a, const Variant &p_b) const {
+		const int ra = rank(p_a);
+		const int rb = rank(p_b);
+		if (ra != rb) {
+			return ra < rb;
+		}
+		switch (ra) {
+			case 1:
+				return (int)(bool)p_a < (int)(bool)p_b;
+			case 2:
+				return (double)p_a < (double)p_b;
+			case 3:
+				return String(p_a) < String(p_b);
+			default:
+				return String(p_a) < String(p_b);
+		}
+	}
+};
+
+enum Context {
+	CONTEXT_ROOT,
+	CONTEXT_KEY,
+	CONTEXT_ITEM,
+};
+
+class Emitter {
+	const EmitOptions &options;
+	String out;
+	String error;
+	const int step;
+
+public:
+	Emitter(const EmitOptions &p_options) :
+			options(p_options), step(CLAMP(p_options.indent, 1, 9)) {}
+
+	const String &get_error() const { return error; }
+	String &text() { return out; }
+
+	bool fail(const String &p_message) {
+		if (error.is_empty()) {
+			error = p_message;
+		}
+		return false;
 	}
 
-	static String double_quoted(const String &p_s) {
-		String out = "\"";
-		for (int i = 0; i < p_s.length(); i++) {
-			char32_t c = p_s[i];
-			switch (c) {
-				case '"':
-					out += "\\\"";
-					break;
-				case '\\':
-					out += "\\\\";
-					break;
-				case '\n':
-					out += "\\n";
-					break;
-				case '\t':
-					out += "\\t";
-					break;
-				case '\r':
-					out += "\\r";
-					break;
-				case 0x85:
-					out += "\\N";
-					break;
-				case 0x2028:
-					out += "\\L";
-					break;
-				case 0x2029:
-					out += "\\P";
-					break;
-				default:
-					if (c < 32 || (c >= 127 && c <= 0x9F)) {
-						out += vformat("\\x%02X", (int)c);
-					} else if (c == 0xFEFF || c == 0xFFFE || c == 0xFFFF || (c >= 0xD800 && c <= 0xDFFF)) {
-						out += vformat("\\u%04X", (int)c);
-					} else {
-						out += c;
-					}
-					break;
+	static Variant normalize(const Variant &p_value) {
+		switch (p_value.get_type()) {
+			case Variant::PACKED_INT32_ARRAY: {
+				Array a;
+				for (const int32_t v : PackedInt32Array(p_value)) {
+					a.push_back(v);
+				}
+				return a;
 			}
+			case Variant::PACKED_INT64_ARRAY: {
+				Array a;
+				for (const int64_t v : PackedInt64Array(p_value)) {
+					a.push_back(v);
+				}
+				return a;
+			}
+			case Variant::PACKED_FLOAT32_ARRAY: {
+				Array a;
+				for (const float v : PackedFloat32Array(p_value)) {
+					a.push_back((double)v);
+				}
+				return a;
+			}
+			case Variant::PACKED_FLOAT64_ARRAY: {
+				Array a;
+				for (const double v : PackedFloat64Array(p_value)) {
+					a.push_back(v);
+				}
+				return a;
+			}
+			case Variant::PACKED_STRING_ARRAY: {
+				Array a;
+				for (const String &v : PackedStringArray(p_value)) {
+					a.push_back(v);
+				}
+				return a;
+			}
+			default:
+				return p_value;
 		}
-		out += "\"";
-		return out;
 	}
 
-	String scalar_string(const String &p_s) const {
-		if (!opts.quote_always && plain_is_safe(p_s)) {
-			return p_s;
-		}
-		return double_quoted(p_s);
+	static bool is_collection(const Variant &p_value) {
+		return p_value.get_type() == Variant::ARRAY || p_value.get_type() == Variant::DICTIONARY;
 	}
 
-	static bool use_literal_block(const String &p_s) {
-		if (p_s.find_char('\n') < 0) {
+	static bool is_empty_collection(const Variant &p_value) {
+		if (p_value.get_type() == Variant::ARRAY) {
+			return Array(p_value).is_empty();
+		}
+		return p_value.get_type() == Variant::DICTIONARY && Dictionary(p_value).is_empty();
+	}
+
+	String string_text(const String &p_text, bool p_in_flow) const {
+		if (options.quote_always || !is_plain_safe(p_text, p_in_flow)) {
+			return quote(p_text);
+		}
+		return p_text;
+	}
+
+	// The value as one line of text, when it is a scalar or a Godot type. Collections are handled by the callers.
+	bool scalar_text(const Variant &p_value, bool p_in_flow, String &r_text) {
+		switch (p_value.get_type()) {
+			case Variant::NIL:
+				r_text = "null";
+				return true;
+			case Variant::BOOL:
+				r_text = (bool)p_value ? "true" : "false";
+				return true;
+			case Variant::INT:
+				r_text = itos((int64_t)p_value);
+				return true;
+			case Variant::FLOAT:
+				r_text = format_double((double)p_value, false);
+				return true;
+			case Variant::STRING:
+				r_text = string_text(p_value, p_in_flow);
+				return true;
+			case Variant::STRING_NAME:
+				r_text = "!StringName " + string_text(String(p_value), p_in_flow);
+				return true;
+			case Variant::NODE_PATH:
+				r_text = "!NodePath " + quote(String(p_value));
+				return true;
+			case Variant::VECTOR2: {
+				const Vector2 v = p_value;
+				r_text = vformat("!Vector2 [%s, %s]", format_real(v.x), format_real(v.y));
+				return true;
+			}
+			case Variant::VECTOR2I: {
+				const Vector2i v = p_value;
+				r_text = vformat("!Vector2i [%d, %d]", v.x, v.y);
+				return true;
+			}
+			case Variant::VECTOR3: {
+				const Vector3 v = p_value;
+				r_text = vformat("!Vector3 [%s, %s, %s]", format_real(v.x), format_real(v.y), format_real(v.z));
+				return true;
+			}
+			case Variant::VECTOR3I: {
+				const Vector3i v = p_value;
+				r_text = vformat("!Vector3i [%d, %d, %d]", v.x, v.y, v.z);
+				return true;
+			}
+			case Variant::VECTOR4: {
+				const Vector4 v = p_value;
+				r_text = vformat("!Vector4 [%s, %s, %s, %s]", format_real(v.x), format_real(v.y), format_real(v.z), format_real(v.w));
+				return true;
+			}
+			case Variant::VECTOR4I: {
+				const Vector4i v = p_value;
+				r_text = vformat("!Vector4i [%d, %d, %d, %d]", v.x, v.y, v.z, v.w);
+				return true;
+			}
+			case Variant::RECT2: {
+				const Rect2 v = p_value;
+				r_text = vformat("!Rect2 [%s, %s, %s, %s]", format_real(v.position.x), format_real(v.position.y), format_real(v.size.x), format_real(v.size.y));
+				return true;
+			}
+			case Variant::RECT2I: {
+				const Rect2i v = p_value;
+				r_text = vformat("!Rect2i [%d, %d, %d, %d]", v.position.x, v.position.y, v.size.x, v.size.y);
+				return true;
+			}
+			case Variant::COLOR: {
+				const Color c = p_value;
+				r_text = vformat("!Color [%s, %s, %s, %s]", format_float32(c.r), format_float32(c.g), format_float32(c.b), format_float32(c.a));
+				return true;
+			}
+			case Variant::PACKED_BYTE_ARRAY: {
+				const PackedByteArray bytes = p_value;
+				r_text = "!!binary " + quote(bytes.is_empty() ? String() : CryptoCore::b64_encode_str(bytes.ptr(), bytes.size()));
+				return true;
+			}
+			case Variant::OBJECT: {
+				Object *object = p_value;
+				if (!object) {
+					r_text = "null";
+					return true;
+				}
+				Resource *resource = Object::cast_to<Resource>(object);
+				if (resource && !resource->is_built_in() && resource->get_path().begins_with("res://")) {
+					r_text = "!Res " + quote(resource->get_path());
+					return true;
+				}
+				if (resource) {
+					return fail("can't write a Resource that isn't saved to its own file in the project (save it first, or write its values instead)");
+				}
+				return fail(vformat("can't write an object of type %s as YAML", object->get_class()));
+			}
+			default:
+				return fail(vformat("can't write a value of type %s as YAML", Variant::get_type_name(p_value.get_type())));
+		}
+	}
+
+	bool flow_text(const Variant &p_raw, int p_depth, String &r_text) {
+		if (p_depth > MAX_EMIT_DEPTH) {
+			return fail("the data is nested too deeply to write (or contains itself)");
+		}
+		const Variant value = normalize(p_raw);
+		if (value.get_type() == Variant::ARRAY) {
+			const Array array = value;
+			r_text = "[";
+			for (int i = 0; i < array.size(); i++) {
+				String item;
+				if (!flow_text(array[i], p_depth + 1, item)) {
+					return false;
+				}
+				if (i > 0) {
+					r_text += ", ";
+				}
+				r_text += item;
+			}
+			r_text += "]";
+			return true;
+		}
+		if (value.get_type() == Variant::DICTIONARY) {
+			const Dictionary dictionary = value;
+			const LocalVector<Variant> keys = ordered_keys(dictionary);
+			r_text = "{";
+			for (uint32_t i = 0; i < keys.size(); i++) {
+				String key;
+				String item;
+				if (!flow_text(keys[i], p_depth + 1, key) || !flow_text(dictionary[keys[i]], p_depth + 1, item)) {
+					return false;
+				}
+				if (i > 0) {
+					r_text += ", ";
+				}
+				r_text += key + ": " + item;
+			}
+			r_text += "}";
+			return true;
+		}
+		String text;
+		if (!scalar_text(value, true, text)) {
 			return false;
 		}
-		if (needs_double_quotes(p_s.replace("\n", "").replace("\t", ""))) {
-			return false; // Other control characters need escapes.
-		}
-		// Only line breaks: keep it simple and quote.
-		String stripped = p_s.replace("\n", "");
-		if (stripped.is_empty()) {
-			return false;
-		}
-		// Lines ending in spaces before the end are fine in literal style, but a
-		// string starting with a newline or with leading spaces needs an
-		// indentation indicator, which we add below.
+		r_text = text;
 		return true;
 	}
 
-	String literal_block(const String &p_s, int p_content_col, int p_indicator) const {
-		int trailing = 0;
-		int n = p_s.length();
-		while (trailing < n && p_s[n - 1 - trailing] == '\n') {
-			trailing++;
+	LocalVector<Variant> ordered_keys(const Dictionary &p_dictionary) const {
+		LocalVector<Variant> keys;
+		const Array raw = p_dictionary.keys();
+		keys.reserve(raw.size());
+		for (int i = 0; i < raw.size(); i++) {
+			keys.push_back(raw[i]);
 		}
-		String body = p_s.substr(0, n - trailing);
-		Vector<String> lines = body.split("\n");
-		String header = "|";
-		bool needs_indicator = false;
-		for (int i = 0; i < lines.size(); i++) {
-			if (!lines[i].is_empty()) {
-				needs_indicator = lines[i][0] == ' ';
-				break;
-			}
-		}
-		if (needs_indicator) {
-			header += itos(p_indicator);
-		}
-		if (trailing == 0) {
-			header += "-";
-		} else if (trailing > 1) {
-			header += "+";
-		}
-		String out = header + "\n";
-		String pad = spaces(p_content_col);
-		for (int i = 0; i < lines.size(); i++) {
-			if (lines[i].is_empty()) {
-				out += "\n";
-			} else {
-				out += pad + lines[i] + "\n";
-			}
-		}
-		for (int i = 1; i < trailing; i++) {
-			out += "\n";
-		}
-		return out;
-	}
-
-	bool is_collection(const Variant &p_value) const {
-		switch (p_value.get_type()) {
-			case Variant::DICTIONARY:
-			case Variant::ARRAY:
-			case Variant::PACKED_INT32_ARRAY:
-			case Variant::PACKED_INT64_ARRAY:
-			case Variant::PACKED_FLOAT32_ARRAY:
-			case Variant::PACKED_FLOAT64_ARRAY:
-			case Variant::PACKED_STRING_ARRAY:
-			case Variant::PACKED_VECTOR2_ARRAY:
-			case Variant::PACKED_VECTOR3_ARRAY:
-			case Variant::PACKED_COLOR_ARRAY:
-			case Variant::PACKED_VECTOR4_ARRAY:
-				return true;
-			default:
-				return false;
-		}
-	}
-
-	static Array as_array(const Variant &p_value) {
-		// Packed arrays convert to a plain Array of their elements.
-		Array a = p_value;
-		return a;
-	}
-
-	bool collection_empty(const Variant &p_value) const {
-		if (p_value.get_type() == Variant::DICTIONARY) {
-			return ((Dictionary)p_value).is_empty();
-		}
-		return as_array(p_value).is_empty();
-	}
-
-	Array sorted_keys(const Dictionary &p_dict) const {
-		Array keys = p_dict.keys();
-		if (opts.sort_keys) {
-			keys.sort();
+		if (options.sort_keys) {
+			keys.sort_custom<KeyLess>();
 		}
 		return keys;
 	}
 
-	String number_list(const double *p_values, int p_count, bool p_ints, bool p_single_precision = sizeof(real_t) == 4) const {
-		String out = "[";
-		for (int i = 0; i < p_count; i++) {
-			if (i > 0) {
-				out += ", ";
-			}
-			out += p_ints ? itos((int64_t)p_values[i]) : format_float(p_values[i], p_single_precision);
-		}
-		return out + "]";
-	}
-
-	// Inline (flow-safe) representation of any value.
-	String inline_value(const Variant &p_value, int p_depth) {
-		if (p_depth > MAX_EMIT_DEPTH) {
-			error = "the value is nested too deeply to write as YAML (or it contains itself)";
-			return String();
-		}
-		switch (p_value.get_type()) {
-			case Variant::NIL:
-				return "null";
-			case Variant::BOOL:
-				return (bool)p_value ? "true" : "false";
-			case Variant::INT:
-				return itos((int64_t)p_value);
-			case Variant::FLOAT:
-				return format_float((double)p_value);
-			case Variant::STRING:
-				return scalar_string(p_value);
-			case Variant::STRING_NAME:
-				return "!StringName " + double_quoted(String(p_value));
-			case Variant::NODE_PATH:
-				return "!NodePath " + double_quoted(String(p_value));
-			case Variant::VECTOR2: {
-				Vector2 v = p_value;
-				double d[2] = { v.x, v.y };
-				return "!Vector2 " + number_list(d, 2, false);
-			}
-			case Variant::VECTOR2I: {
-				Vector2i v = p_value;
-				double d[2] = { (double)v.x, (double)v.y };
-				return "!Vector2i " + number_list(d, 2, true);
-			}
-			case Variant::VECTOR3: {
-				Vector3 v = p_value;
-				double d[3] = { v.x, v.y, v.z };
-				return "!Vector3 " + number_list(d, 3, false);
-			}
-			case Variant::VECTOR3I: {
-				Vector3i v = p_value;
-				double d[3] = { (double)v.x, (double)v.y, (double)v.z };
-				return "!Vector3i " + number_list(d, 3, true);
-			}
-			case Variant::VECTOR4: {
-				Vector4 v = p_value;
-				double d[4] = { v.x, v.y, v.z, v.w };
-				return "!Vector4 " + number_list(d, 4, false);
-			}
-			case Variant::VECTOR4I: {
-				Vector4i v = p_value;
-				double d[4] = { (double)v.x, (double)v.y, (double)v.z, (double)v.w };
-				return "!Vector4i " + number_list(d, 4, true);
-			}
-			case Variant::RECT2: {
-				Rect2 r = p_value;
-				double d[4] = { r.position.x, r.position.y, r.size.x, r.size.y };
-				return "!Rect2 " + number_list(d, 4, false);
-			}
-			case Variant::RECT2I: {
-				Rect2i r = p_value;
-				double d[4] = { (double)r.position.x, (double)r.position.y, (double)r.size.x, (double)r.size.y };
-				return "!Rect2i " + number_list(d, 4, true);
-			}
-			case Variant::COLOR: {
-				Color c = p_value;
-				double d[4] = { c.r, c.g, c.b, c.a };
-				return "!Color " + number_list(d, 4, false, true);
-			}
-			case Variant::PACKED_BYTE_ARRAY: {
-				PackedByteArray bytes = p_value;
-				if (bytes.is_empty()) {
-					return "!!binary \"\"";
-				}
-				return "!!binary " + CryptoCore::b64_encode_str(bytes.ptr(), bytes.size());
-			}
-			case Variant::OBJECT: {
-				Object *obj = p_value;
-				if (!obj) {
-					return "null";
-				}
-				Resource *res = Object::cast_to<Resource>(obj);
-				if (res && !res->get_path().is_empty() && !res->get_path().contains("::")) {
-					return "!Res " + double_quoted(res->get_path());
-				}
-				error = vformat("can't write a %s as YAML (only resources saved to their own file can be written, as !Res \"path\")", obj->get_class());
-				return String();
-			}
-			case Variant::DICTIONARY: {
-				Dictionary d = p_value;
-				if (d.is_empty()) {
-					return "{}";
-				}
-				String out = "{";
-				Array keys = sorted_keys(d);
-				for (int i = 0; i < keys.size(); i++) {
-					if (i > 0) {
-						out += ", ";
-					}
-					String k = inline_value(keys[i], p_depth + 1);
-					if (!error.is_empty()) {
-						return String();
-					}
-					String v = inline_value(d[keys[i]], p_depth + 1);
-					if (!error.is_empty()) {
-						return String();
-					}
-					out += k + ": " + v;
-				}
-				return out + "}";
-			}
-			default:
-				break;
-		}
-		if (is_collection(p_value)) {
-			Array a = as_array(p_value);
-			if (a.is_empty()) {
-				return "[]";
-			}
-			String out = "[";
-			for (int i = 0; i < a.size(); i++) {
-				if (i > 0) {
-					out += ", ";
-				}
-				out += inline_value(a[i], p_depth + 1);
-				if (!error.is_empty()) {
-					return String();
-				}
-			}
-			return out + "]";
-		}
-		error = vformat("can't write a value of type %s as YAML", Variant::get_type_name(p_value.get_type()));
-		return String();
-	}
-
-	String key_text(const Variant &p_key, int p_depth) {
-		String k = inline_value(p_key, p_depth + 1);
-		if (!error.is_empty()) {
-			return String();
-		}
-		if (k.length() > 1000) {
-			error = "a mapping key is too long to write as YAML (keys must be under 1024 characters)";
-			return String();
-		}
-		return k;
-	}
-
-	bool use_flow(const Variant &p_value, int p_depth, String &r_flow) {
-		if (opts.flow_level < 0 || p_depth < opts.flow_level) {
+	// Literal block scalar for a multi-line string; returns false when it has to be quoted instead.
+	bool literal_block(const String &p_text, String &r_header, Vector<String> &r_lines) const {
+		if (options.quote_always || !p_text.contains_char('\n')) {
 			return false;
 		}
-		r_flow = inline_value(p_value, p_depth);
-		return error.is_empty() && r_flow.length() <= opts.line_width;
+		bool has_content = false;
+		const Vector<String> parts = p_text.split("\n", true);
+		for (int i = 0; i < p_text.length(); i++) {
+			if (must_escape(p_text[i]) && p_text[i] != '\n') {
+				return false;
+			}
+		}
+		int trailing = 0;
+		for (int i = p_text.length() - 1; i >= 0 && p_text[i] == '\n'; i--) {
+			trailing++;
+		}
+		const int line_count = parts.size() - (trailing > 0 ? 1 : 0);
+		for (int i = 0; i < line_count; i++) {
+			const String &line = parts[i];
+			bool only_blanks = !line.is_empty();
+			for (int k = 0; k < line.length(); k++) {
+				if (line[k] != ' ' && line[k] != '\t') {
+					only_blanks = false;
+					has_content = true;
+					break;
+				}
+			}
+			if (only_blanks) {
+				return false;
+			}
+		}
+		if (!has_content) {
+			return false;
+		}
+		bool starts_with_space = false;
+		for (int i = 0; i < line_count; i++) {
+			if (!parts[i].is_empty()) {
+				starts_with_space = parts[i][0] == ' ';
+				break;
+			}
+		}
+		r_header = "|";
+		if (starts_with_space) {
+			r_header += itos(step);
+		}
+		if (trailing == 0) {
+			r_header += "-";
+		} else if (trailing > 1) {
+			r_header += "+";
+		}
+		r_lines.clear();
+		for (int i = 0; i < line_count; i++) {
+			r_lines.push_back(parts[i]);
+		}
+		return true;
 	}
 
-	// Writes the value that follows "key:" or "-" (already written to r_out).
-	// p_col is the column of that key or dash.
-	void emit_after_prefix(const Variant &p_value, int p_col, bool p_after_dash, int p_depth, String &r_out) {
-		if (p_depth > MAX_EMIT_DEPTH) {
-			error = "the value is nested too deeply to write as YAML (or it contains itself)";
-			return;
+	bool want_flow(int p_level) const {
+		return options.flow_level >= 0 && p_level >= options.flow_level;
+	}
+
+	// Writes what follows "key:" or "-" (or the whole document) and ends the line.
+	// p_parent: column of the parent mapping or list (-1 at the root), p_column: where the text would start.
+	bool node(const Variant &p_raw, int p_parent, int p_level, Context p_context, int p_column) {
+		if (p_level > MAX_EMIT_DEPTH) {
+			return fail("the data is nested too deeply to write (or contains itself)");
 		}
-		if (p_value.get_type() == Variant::STRING && !opts.quote_always && use_literal_block(p_value)) {
-			int content_col = p_col + opts.indent;
-			r_out += " " + literal_block(p_value, content_col, opts.indent);
-			return;
-		}
-		if (!is_collection(p_value) || collection_empty(p_value)) {
-			String v = inline_value(p_value, p_depth);
-			if (!error.is_empty()) {
-				return;
+		const Variant value = normalize(p_raw);
+		const String sep = p_context == CONTEXT_ROOT ? String() : String(" ");
+		if (is_collection(value)) {
+			if (is_empty_collection(value)) {
+				out += sep + (value.get_type() == Variant::ARRAY ? "[]" : "{}") + "\n";
+				return true;
 			}
-			r_out += " " + v + "\n";
-			return;
+			if (want_flow(p_level)) {
+				String text;
+				if (!flow_text(value, p_level, text)) {
+					return false;
+				}
+				if (p_column + (int)sep.length() + text.length() <= options.line_width) {
+					out += sep + text + "\n";
+					return true;
+				}
+			}
+			const bool is_array = value.get_type() == Variant::ARRAY;
+			switch (p_context) {
+				case CONTEXT_ROOT:
+					return is_array ? sequence(value, 0, p_level, false) : mapping(value, 0, p_level, false);
+				case CONTEXT_KEY:
+					out += "\n";
+					return is_array ? sequence(value, p_parent + step, p_level, false) : mapping(value, p_parent + step, p_level, false);
+				default:
+					out += " ";
+					return is_array ? sequence(value, p_parent + 2, p_level, true) : mapping(value, p_parent + 2, p_level, true);
+			}
 		}
-		String flow;
-		if (use_flow(p_value, p_depth, flow)) {
-			r_out += " " + flow + "\n";
-			return;
+		if (value.get_type() == Variant::STRING) {
+			String header;
+			Vector<String> lines;
+			if (literal_block(value, header, lines)) {
+				out += sep + header + "\n";
+				const String indent = String(" ").repeat(MAX(p_parent, 0) + step);
+				for (const String &line : lines) {
+					if (line.is_empty()) {
+						out += "\n";
+					} else {
+						out += indent + line + "\n";
+					}
+				}
+				return true;
+			}
 		}
-		if (!error.is_empty()) {
-			return;
+		String text;
+		if (!scalar_text(value, false, text)) {
+			return false;
 		}
-		if (p_value.get_type() == Variant::DICTIONARY) {
-			if (p_after_dash) {
-				r_out += " ";
-				emit_mapping(p_value, p_col + 2, true, p_depth, r_out);
+		out += sep + text + "\n";
+		return true;
+	}
+
+	bool key_text(const Variant &p_key, String &r_text) {
+		if (is_collection(normalize(p_key))) {
+			return flow_text(p_key, 0, r_text);
+		}
+		return scalar_text(normalize(p_key), false, r_text);
+	}
+
+	bool mapping(const Dictionary &p_dictionary, int p_column, int p_level, bool p_compact) {
+		const LocalVector<Variant> keys = ordered_keys(p_dictionary);
+		const String indent = String(" ").repeat(p_column);
+		for (uint32_t i = 0; i < keys.size(); i++) {
+			if (!(p_compact && i == 0)) {
+				out += indent;
+			}
+			String key;
+			if (!key_text(keys[i], key)) {
+				return false;
+			}
+			int column;
+			if (key.length() > MAX_IMPLICIT_KEY) {
+				out += "? " + key + "\n" + indent + ":";
+				column = p_column + 1;
 			} else {
-				r_out += "\n";
-				emit_mapping(p_value, p_col + opts.indent, false, p_depth, r_out);
+				out += key + ":";
+				column = p_column + key.length() + 1;
 			}
-		} else {
-			Array a = as_array(p_value);
-			if (p_after_dash) {
-				r_out += " ";
-				emit_sequence(a, p_col + 2, true, p_depth, r_out);
-			} else {
-				r_out += "\n";
-				emit_sequence(a, p_col + opts.indent, false, p_depth, r_out);
+			if (!node(p_dictionary[keys[i]], p_column, p_level + 1, CONTEXT_KEY, column)) {
+				return false;
 			}
 		}
+		return true;
 	}
 
-	void emit_mapping(const Dictionary &p_dict, int p_col, bool p_first_inline, int p_depth, String &r_out) {
-		Array keys = sorted_keys(p_dict);
-		String pad = spaces(p_col);
-		for (int i = 0; i < keys.size(); i++) {
-			if (i > 0 || !p_first_inline) {
-				r_out += pad;
-			}
-			String k = key_text(keys[i], p_depth);
-			if (!error.is_empty()) {
-				return;
-			}
-			r_out += k + ":";
-			emit_after_prefix(p_dict[keys[i]], p_col, false, p_depth + 1, r_out);
-			if (!error.is_empty()) {
-				return;
-			}
-		}
-	}
-
-	void emit_sequence(const Array &p_array, int p_col, bool p_first_inline, int p_depth, String &r_out) {
-		String pad = spaces(p_col);
+	bool sequence(const Array &p_array, int p_column, int p_level, bool p_compact) {
+		const String indent = String(" ").repeat(p_column);
 		for (int i = 0; i < p_array.size(); i++) {
-			if (i > 0 || !p_first_inline) {
-				r_out += pad;
+			if (!(p_compact && i == 0)) {
+				out += indent;
 			}
-			r_out += "-";
-			emit_after_prefix(p_array[i], p_col, true, p_depth + 1, r_out);
-			if (!error.is_empty()) {
-				return;
+			out += "-";
+			if (!node(p_array[i], p_column, p_level + 1, CONTEXT_ITEM, p_column + 1)) {
+				return false;
 			}
 		}
-	}
-
-	String emit_document(const Variant &p_value) {
-		String out;
-		if (p_value.get_type() == Variant::STRING && !opts.quote_always && use_literal_block(p_value)) {
-			return literal_block(p_value, opts.indent, opts.indent + 1);
-		}
-		if (!is_collection(p_value) || collection_empty(p_value)) {
-			String v = inline_value(p_value, 0);
-			return error.is_empty() ? v + "\n" : String();
-		}
-		String flow;
-		if (use_flow(p_value, 0, flow)) {
-			return flow + "\n";
-		}
-		if (!error.is_empty()) {
-			return String();
-		}
-		if (p_value.get_type() == Variant::DICTIONARY) {
-			emit_mapping(p_value, 0, false, 0, out);
-		} else {
-			emit_sequence(as_array(p_value), 0, false, 0, out);
-		}
-		return out;
+		return true;
 	}
 };
 
+} // namespace
+
+bool EmitOptions::from_dictionary(const Dictionary &p_options, String &r_error) {
+	if (p_options.has("indent")) {
+		const Variant v = p_options["indent"];
+		if (v.get_type() != Variant::INT || (int64_t)v < 1 || (int64_t)v > 9) {
+			r_error = "the option 'indent' must be an integer from 1 to 9";
+			return false;
+		}
+		indent = v;
+	}
+	if (p_options.has("flow_level")) {
+		const Variant v = p_options["flow_level"];
+		if (v.get_type() != Variant::INT || (int64_t)v < -1) {
+			r_error = "the option 'flow_level' must be an integer of at least -1";
+			return false;
+		}
+		flow_level = (int)MIN((int64_t)v, (int64_t)100000);
+	}
+	if (p_options.has("sort_keys")) {
+		const Variant v = p_options["sort_keys"];
+		if (v.get_type() != Variant::BOOL) {
+			r_error = "the option 'sort_keys' must be true or false";
+			return false;
+		}
+		sort_keys = v;
+	}
+	if (p_options.has("quote_strings")) {
+		const Variant v = p_options["quote_strings"];
+		const String mode = v.get_type() == Variant::STRING || v.get_type() == Variant::STRING_NAME ? String(v) : String();
+		if (mode == "always") {
+			quote_always = true;
+		} else if (mode == "auto") {
+			quote_always = false;
+		} else {
+			r_error = "the option 'quote_strings' must be \"auto\" or \"always\"";
+			return false;
+		}
+	}
+	if (p_options.has("line_width")) {
+		const Variant v = p_options["line_width"];
+		if (v.get_type() != Variant::INT || (int64_t)v < 0) {
+			r_error = "the option 'line_width' must be an integer of at least 0";
+			return false;
+		}
+		line_width = (int)MIN((int64_t)v, (int64_t)1000000);
+	}
+	return true;
+}
+
 bool emit(const Variant &p_value, const EmitOptions &p_options, String &r_text, String &r_error) {
 	Emitter emitter(p_options);
-	String text = emitter.emit_document(p_value);
-	if (!emitter.error.is_empty()) {
-		r_error = emitter.error;
-		r_text = String();
+	if (!emitter.node(p_value, -1, 0, CONTEXT_ROOT, 0)) {
+		r_error = emitter.get_error();
 		return false;
 	}
-	r_text = text;
+	r_text = emitter.text();
 	return true;
 }
 
 bool emit_documents(const Array &p_documents, const EmitOptions &p_options, String &r_text, String &r_error) {
-	String out;
+	Emitter emitter(p_options);
 	for (int i = 0; i < p_documents.size(); i++) {
-		String doc;
-		if (!emit(p_documents[i], p_options, doc, r_error)) {
+		emitter.text() += "---\n";
+		if (!emitter.node(p_documents[i], -1, 0, CONTEXT_ROOT, 0)) {
+			r_error = emitter.get_error();
 			return false;
 		}
-		if (i > 0 || p_documents.size() > 1) {
-			out += "---\n";
-		}
-		out += doc;
 	}
-	r_text = out;
+	r_text = emitter.text();
 	return true;
 }
 

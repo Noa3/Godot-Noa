@@ -2,10 +2,11 @@
 /*  yaml_parser.h                                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -30,19 +31,13 @@
 #pragma once
 
 #include "core/string/ustring.h"
-#include "core/templates/hash_map.h"
-#include "core/templates/local_vector.h"
 #include "core/variant/array.h"
 #include "core/variant/dictionary.h"
 #include "core/variant/variant.h"
 
-// Self-contained YAML 1.2 parser. No exceptions, no recursion without a depth
-// limit, and every failure is reported with a 1-based line and column.
-//
-// Pipeline: YAMLScanner (characters -> tokens), YAMLParser (tokens -> node
-// tree, one per document), then construction (node tree -> Variant), which
-// resolves tags, the selected schema, anchors/aliases and merge keys.
-
+// YAML 1.2 reader. It never throws and never crashes on bad input: every failure comes back
+// with a 1-based line and column. Two steps: yaml_syntax.cpp splits the text into documents and
+// nodes, yaml_build.cpp turns the nodes into Variants (schema, tags, anchors, merge keys).
 namespace YAMLImpl {
 
 enum Schema {
@@ -57,10 +52,13 @@ enum UnknownTags {
 	UNKNOWN_TAGS_ERROR,
 };
 
+// The deepest nesting a caller may ask for; deeper requests are lowered to this value.
+constexpr int MAX_DEPTH_LIMIT = 2000;
+
 struct ParseOptions {
 	Schema schema = SCHEMA_CORE;
-	// Defaults are standard YAML 1.2. The "game profile" turns on merge_keys and
-	// godot_tags and turns off allow_duplicate_keys.
+	// The defaults are plain YAML 1.2. The "game profile" turns on merge_keys and godot_tags
+	// and turns off allow_duplicate_keys.
 	bool allow_duplicate_keys = true;
 	bool merge_keys = false;
 	bool godot_tags = false;
@@ -69,7 +67,7 @@ struct ParseOptions {
 	int64_t max_alias_expansion = 100000;
 	String source_path;
 
-	// Returns false and sets r_error when an option has an invalid value.
+	// Returns false and sets r_error when an option has a wrong type or value. Unknown keys are ignored.
 	bool from_dictionary(const Dictionary &p_options, String &r_error);
 	Dictionary to_dictionary() const;
 };
@@ -78,14 +76,14 @@ struct ParseOutput {
 	bool ok = true;
 	Array documents;
 	String error_message;
-	int error_line = 0; // 1-based, 0 when unknown.
-	int error_column = 0; // 1-based, 0 when unknown.
+	int error_line = 0; // 1-based, 0 when unknown
+	int error_column = 0; // 1-based, 0 when unknown
 };
 
 // Parses every document in p_text.
 void parse(const String &p_text, const ParseOptions &p_options, ParseOutput &r_output);
 
-// Formats "path:line:column: message" (path and position omitted when unknown).
+// "path:line:column: message"; the path and the position are left out when unknown.
 String format_error(const String &p_source_path, int p_line, int p_column, const String &p_message);
 
 } // namespace YAMLImpl

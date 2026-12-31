@@ -2115,6 +2115,8 @@ public:
 	RenderingDeviceEnums::DeviceType get_device_type() const;
 	// Size of the largest device-local memory heap in bytes, 0 when the driver does not report it.
 	uint64_t get_device_memory_size() const;
+	// What the driver lets this process use of the largest device-local heap. 0 = unknown (not Vulkan, or `godot_noa/memory/budget/vram_from_driver` is off).
+	uint64_t get_device_memory_budget() const;
 	String get_device_api_name() const;
 	String get_device_api_version() const;
 	String get_device_pipeline_cache_uuid() const;

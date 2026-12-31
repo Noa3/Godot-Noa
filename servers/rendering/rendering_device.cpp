@@ -8748,6 +8748,10 @@ uint64_t RenderingDevice::get_device_memory_size() const {
 	return device.memory_size;
 }
 
+uint64_t RenderingDevice::get_device_memory_budget() const {
+	return driver != nullptr ? driver->get_device_memory_budget() : 0;
+}
+
 String RenderingDevice::get_device_api_name() const {
 	return driver->get_api_name();
 }

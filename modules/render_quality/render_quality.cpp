@@ -44,6 +44,7 @@
 #include "scene/main/window.h"
 #include "scene/resources/3d/world_3d.h"
 #include "scene/resources/environment.h"
+#include "servers/memory_budget.h"
 #include "servers/rendering/frame_timing.h"
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
@@ -591,6 +592,18 @@ RenderQuality::Level RenderQuality::get_recommended_level() const {
 	return Level(HardwareTier::recommend(_get_hardware_info()));
 }
 
+Dictionary RenderQuality::get_memory_budget() const {
+	Dictionary d;
+	const RenderingDevice *rd = RenderingDevice::get_singleton();
+	const uint64_t driver_budget = rd != nullptr ? rd->get_device_memory_budget() : 0;
+	d["vram_from_driver_setting"] = bool(GLOBAL_GET("godot_noa/memory/budget/vram_from_driver"));
+	d["driver_budget_bytes"] = driver_budget;
+	d["driver_budget_share_bytes"] = MemoryBudget::get_vram_budget_from_driver(driver_budget);
+	d["vram_budget_bytes"] = MemoryBudget::get_budget_bytes(MemoryBudget::POOL_VRAM);
+	d["vram_used_bytes"] = MemoryBudget::get_used_bytes(MemoryBudget::POOL_VRAM);
+	return d;
+}
+
 Dictionary RenderQuality::get_hardware_summary() const {
 	Dictionary d;
 	if (!RenderingServer::get_singleton()) {
@@ -848,6 +861,7 @@ void RenderQuality::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("sync_environments"), &RenderQuality::sync_environments);
 	ClassDB::bind_method(D_METHOD("get_recommended_level"), &RenderQuality::get_recommended_level);
 	ClassDB::bind_method(D_METHOD("get_hardware_summary"), &RenderQuality::get_hardware_summary);
+	ClassDB::bind_method(D_METHOD("get_memory_budget"), &RenderQuality::get_memory_budget);
 	ClassDB::bind_method(D_METHOD("set_auto_step_down", "enabled"), &RenderQuality::set_auto_step_down);
 	ClassDB::bind_method(D_METHOD("get_auto_step_down"), &RenderQuality::get_auto_step_down);
 	ClassDB::bind_method(D_METHOD("set_target_fps", "fps"), &RenderQuality::set_target_fps);

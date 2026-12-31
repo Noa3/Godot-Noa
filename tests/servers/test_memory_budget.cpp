@@ -229,3 +229,29 @@ TEST_CASE("[MemoryBudget] Texture streaming keeps half of the VRAM budget and ge
 }
 
 } //namespace TestMemoryBudget
+
+TEST_CASE("[MemoryBudget] The driver budget is only used when asked for and keeps a safety margin") {
+	const uint64_t gb = 1024ull * 1024ull * 1024ull;
+	CHECK_EQ(MemoryBudget::get_vram_budget_from_driver(0), 0);
+	CHECK_EQ(MemoryBudget::get_vram_budget_from_driver(10 * gb), 10 * gb / 100 * 85);
+
+	// Off by default: nothing is set, even though the setting exists.
+	CHECK_FALSE(bool(ProjectSettings::get_singleton()->get_setting("godot_noa/memory/budget/vram_from_driver")));
+	MemoryBudget::update(600000);
+	CHECK_EQ(MemoryBudget::get_budget_bytes(MemoryBudget::POOL_VRAM), 0);
+
+	// On, but no GPU device here (tests run without a rendering device): still no budget, and no crash.
+	ProjectSettings::get_singleton()->set_setting("godot_noa/memory/budget/vram_from_driver", true);
+	MemoryBudget::update(700000);
+	CHECK_EQ(MemoryBudget::get_budget_bytes(MemoryBudget::POOL_VRAM), 0);
+
+	// An explicit vram_mb wins over the driver.
+	ProjectSettings::get_singleton()->set_setting("godot_noa/memory/budget/vram_mb", 64);
+	MemoryBudget::update(800000);
+	CHECK_EQ(MemoryBudget::get_budget_bytes(MemoryBudget::POOL_VRAM), 64ull * 1024ull * 1024ull);
+
+	ProjectSettings::get_singleton()->set_setting("godot_noa/memory/budget/vram_mb", 0);
+	ProjectSettings::get_singleton()->set_setting("godot_noa/memory/budget/vram_from_driver", false);
+	MemoryBudget::update(900000);
+	CHECK_EQ(MemoryBudget::get_budget_bytes(MemoryBudget::POOL_VRAM), 0);
+}

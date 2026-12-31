@@ -23,6 +23,7 @@ Background and ranking: [MEMORY.md](MEMORY.md).
 | `unload_idle` | off | Allow level `IDLE`. |
 | `idle_seconds` | 30 | How long a resource must be unused for `IDLE`. |
 | `allow_quality_loss` | off | Allow level `QUALITY`. |
+| `vram_from_driver` | off | While `vram_mb` is 0, take the VRAM budget from the graphics driver instead of a typed number (Vulkan only, see below). |
 
 ## Who takes part
 
@@ -41,3 +42,13 @@ Background and ranking: [MEMORY.md](MEMORY.md).
 - Level `IDLE` and `QUALITY` consumers (an idle BBMesh instance freeing its GPU mesh, audio, idle textures beyond streaming's own decay). The registry and the settings are ready for them.
 - Prefetch from camera movement (a consumer would publish what it is about to need).
 - A measurement on a real GPU and on Noa's PC, and of the cost of rebuilding the BBMesh cache for very large meshes.
+
+## VRAM budget from the driver (`vram_from_driver`)
+
+Off by default. When it is on and `vram_mb` is 0 (an explicit `vram_mb` always wins), the Vulkan driver is created with the optional `VK_EXT_memory_budget` extension and the memory allocator reads, every update, how many bytes the operating system lets this process use of the largest device-local heap. 85 % of that number is the VRAM budget; the rest stays free for what is not tracked here (swapchain, render targets, driver internals). The number follows what other programs on the GPU use, so the budget shrinks when another game or a browser takes video memory and grows back afterwards. Streaming and the other consumers react through the same paths as with a typed `vram_mb`, so lower mips follow (see "Texture streaming" above).
+
+- The driver number is what is currently available to this process, not the card's size. When other programs hold video memory (a browser, another game) a discrete card can report much less than its total, and the budget is 85 % of that smaller number. A game started next to other GPU programs therefore gets a smaller texture budget, and it grows back when they close. `RenderQuality.get_memory_budget()` returns the driver number, the 85 % share, the budget in force and the bytes in use, so a script can check them.
+- Without the extension (older drivers, MoltenVK), on other APIs (D3D12, Metal, WebGPU, OpenGL) or without a rendering device, the driver reports nothing and no budget is set. Nothing breaks; it behaves as if the setting were off.
+- On an integrated GPU the largest device-local heap is shared system memory, so the number includes what the CPU side uses: the budget is the OS's number for the whole process.
+- With the setting off the extension is not enabled and the allocator is created exactly as before.
+- Not measured on real hardware yet: the 85 % margin is a guess, and nobody has checked how fast the driver's number moves.

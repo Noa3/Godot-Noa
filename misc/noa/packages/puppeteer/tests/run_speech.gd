@@ -25,6 +25,7 @@ func _initialize() -> void:
 	test_wav()
 	test_timeline_and_stream()
 	test_cues()
+	test_lip_hard()
 	test_idle()
 	await test_figure()
 	await test_mouth_width()
@@ -299,6 +300,57 @@ func test_cues_hard() -> void:
 	f.close()
 	check(PuppeteerSpeechCues.from_file(path).warnings.size() == 1, "a file over the size limit is ignored")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+func test_lip_hard() -> void:
+	# a sound with NAN and INF in it, or only silence, or a single sample
+	var bad := pcm_of([[0.5, 0.5]])
+	bad[100] = NAN
+	bad[200] = INF
+	var vol := PuppeteerLipTrack.loudness(bad, 16000.0)
+	var finite := true
+	for v in vol:
+		finite = finite and is_finite(v) and v >= 0.0 and v <= 1.0
+	check(vol.size() == 50 and finite, "NAN and INF in the sound leave a sane loudness")
+	check(PuppeteerLipTrack.loudness(pcm_of([[1.0, 0.0]]), 16000.0).size() == 100 and PuppeteerLipTrack.loudness(pcm_of([[1.0, 0.0]]), 16000.0)[50] == 0.0, "only silence gives zeros")
+	check(PuppeteerLipTrack.loudness(PackedFloat32Array([0.5]), 16000.0).size() == 1, "one sample is one value")
+	check(PuppeteerLipTrack.loudness(pcm_of([[1.0, 0.5]]), 0.0).is_empty() and PuppeteerLipTrack.loudness(pcm_of([[1.0, 0.5]]), NAN).is_empty(), "a rate that is no rate gives nothing")
+	# the same speech at another volume gives the same loudness
+	var quiet := PuppeteerLipTrack.loudness(pcm_of([[1.0, 0.05]]), 16000.0)
+	var loud := PuppeteerLipTrack.loudness(pcm_of([[1.0, 0.9]]), 16000.0)
+	check(absf(quiet[50] - loud[50]) < 0.02, "loudness does not depend on the volume of the recording")
+	# a very fast or very long vowel file is refused, odd weights are tolerated
+	var fast := vowel_file([[0.2, 0]])
+	fast["rate"] = 1.0e9
+	check(PuppeteerLipTrack.validate_timeline(fast).contains("rate"), "an absurd rate is refused")
+	var odd := vowel_file([[0.5, 0]])
+	(odd["w"] as Array)[3] = [-5.0, 1.0e9, 0.0, 0.0, 0.0]
+	var t := PuppeteerLipTrack.from_timeline(odd)
+	var m := t.sample(0.3)
+	check(t != null and is_finite(m.x) and m.x >= 0.0 and m.x <= 1.0 and absf(m.y) <= 1.0 and m.z >= 0.0 and m.z <= 1.0, "negative and huge weights keep the mouth in range")
+	check(t.sample(NAN) == Vector3.ZERO, "NAN time: shut mouth")
+	# no smoothing: the mouth follows the file step by step, and a negative window counts as none
+	var hard := PuppeteerLipTrack.from_timeline(vowel_file([[0.4, -1], [0.4, 0], [0.4, -1]]), [], {"smooth": -1.0, "lead": 0.0})
+	check(hard.sample(0.37).x < 0.01 and hard.sample(0.43).x > 0.8 and hard.sample(0.43).x - hard.sample(0.37).x > 0.7, "smooth 0 gives sharp edges")
+	# a vowel file keeps its length while the loudness fades out after a sound (the fade is undone)
+	var fading := vowel_file([[0.4, 0], [0.4, -1]])
+	var vols: Array = fading["vol"]
+	for i in range(20, 40):
+		vols[i] = 0.9 * pow(0.78, i - 19)
+	var faded := PuppeteerLipTrack.from_timeline(fading, [], {"lead": 0.0})
+	check(faded.sample(0.6).x < 0.05, "the tail of a fading loudness does not hold the mouth open (%f)" % faded.sample(0.6).x)
+	# a WAV that stops in the middle of a sample frame, and one with no data
+	var cut := wav_of(pcm_of([[0.2, 0.5]]), 16000, true)
+	cut.data = cut.data.slice(0, cut.data.size() - 1)
+	var errors := []
+	check(PuppeteerLipTrack.decode_wav(cut, errors).size() == 3199, "a cut-off last frame is dropped")
+	var none := AudioStreamWAV.new()
+	errors.clear()
+	check(PuppeteerLipTrack.decode_wav(none, errors).is_empty() and errors.size() == 1, "a WAV without samples says so")
+	# a vowel file that is far too short for the sound warns
+	var sound := wav_of(pcm_of([[3.0, 0.5]]))
+	var short := PuppeteerLipTrack.from_timeline_and_stream(vowel_file([[0.5, 0]]), sound)
+	check(short != null and short.warnings.size() == 1 and short.warnings[0].contains("shorter"), "a much shorter file warns")
 
 
 func test_idle() -> void:

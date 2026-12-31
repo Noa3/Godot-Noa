@@ -214,6 +214,9 @@ layout(set = 0, binding = 2) uniform sampler shadow_sampler;
 #define SCREEN_SPACE_EFFECTS_FLAGS_USE_SSCS (1 << 4)
 #define SCREEN_SPACE_EFFECTS_FLAGS_USE_SDF_FAR_SHADOWS (1 << 5)
 
+// Godot-Noa: bits of ImplementationData.shadow_flags.
+#define SHADOW_FLAGS_RECEIVER_PLANE_BIAS (1 << 0)
+
 layout(set = 0, binding = 3, std430) restrict readonly buffer OmniLights {
 	LightData data[];
 }
@@ -361,7 +364,7 @@ struct ImplementationData {
 	bool volumetric_fog_enabled;
 	float volumetric_fog_inv_length;
 	float volumetric_fog_detail_spread;
-	uint volumetric_fog_pad;
+	uint shadow_flags;
 };
 
 layout(set = 1, binding = 1, std140) uniform ImplementationDataBlock {

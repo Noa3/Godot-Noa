@@ -3840,6 +3840,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/16_bits", true);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/directional_shadow/narrow_split_blend"), false);
 	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/automatic_splits", false);
+	GLOBAL_DEF("rendering/lights_and_shadows/directional_shadow/receiver_plane_bias", false);
 
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multi_bounce_occlusion/enabled"), false);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/multiscatter_specular/enabled"), false);

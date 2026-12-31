@@ -9011,6 +9011,8 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["rendering/lights_and_shadows/sdf_far_shadows/enabled"] = true;
 	settings["rendering/global_illumination/bblight/enabled"] = true;
 	settings["rendering/quality/gi_ladder_from_level"] = 3;
+	// Contact shadows (Forward+ only; they force a depth pre-pass). The quality levels switch them off at Low and Medium.
+	settings["rendering/lights_and_shadows/contact_shadow/enabled"] = true;
 	// PHOTO_LOOK_END
 	settings["rendering/lights_and_shadows/multi_bounce_occlusion/enabled"] = true;
 	settings["rendering/lights_and_shadows/multiscatter_specular/enabled"] = true;

@@ -73,12 +73,13 @@ TEST_CASE("[Editor][ProjectManager] New projects get the GPU driver quirk and as
 	CHECK_FALSE(compat->has_section_key("rendering", "rendering_device/driver_quirks/ubershaders"));
 }
 
-TEST_CASE("[Editor][ProjectManager] Every new project gets far shadows, BBLight and the GI ladder, and none gets the photo look by itself") {
+TEST_CASE("[Editor][ProjectManager] Every new project gets far shadows, BBLight, contact shadows and the GI ladder, and none gets the photo look by itself") {
 	for (const String renderer : { "forward_plus", "mobile", "gl_compatibility" }) {
 		Ref<ConfigFile> cf = _create("photo_base_" + renderer, renderer);
 		CHECK(bool(cf->get_value("rendering", "lights_and_shadows/sdf_far_shadows/enabled", false)));
 		CHECK(bool(cf->get_value("rendering", "global_illumination/bblight/enabled", false)));
 		CHECK(int(cf->get_value("rendering", "quality/gi_ladder_from_level", -1)) == 3);
+		CHECK(bool(cf->get_value("rendering", "lights_and_shadows/contact_shadow/enabled", false)));
 		// The photo look is a choice in the dialog: nothing of it in a plain project.
 		CHECK_FALSE(cf->has_section_key("rendering", "quality/auto_level"));
 		CHECK_FALSE(cf->has_section_key("rendering", "environment/defaults/default_environment"));

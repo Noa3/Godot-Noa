@@ -10,12 +10,13 @@ There are two parts, both written when the project is created.
 
 ### 1. Every new project (`EditorNode::get_initial_settings`)
 
-The mechanism that already gives new projects automatic sun cascades, multi-bounce occlusion and the other new-project defaults. Three more settings:
+The mechanism that already gives new projects automatic sun cascades, multi-bounce occlusion and the other new-project defaults. Four more settings:
 
 | Setting | Value | Why |
 |---|---|---|
 | `rendering/lights_and_shadows/sdf_far_shadows/enabled` | on | The sun's shadow map ends at `directional_shadow_max_distance`; far shadows carry on from the SDFGI distance field. Draws only where the `Environment` turns SDFGI on, and only for pixels beyond the shadow distance, so it costs nothing in 2D, Mobile, Compatibility or a scene without SDFGI. See [BILDQUALITAET.md](BILDQUALITAET.md). |
 | `rendering/global_illumination/bblight/enabled` | on | BBLight's probe visibility test: less light leaking through thin walls. Only acts with SDFGI. See [BBLIGHT.md](BBLIGHT.md). |
+| `rendering/lights_and_shadows/contact_shadow/enabled` | on | Screen-space contact shadows for small occluders the shadow maps miss (Forward+ only, forces a depth pre-pass). The default was agreed with the contact shadow work (PR 1113), whose quality levels switch contact shadows off at Low and Medium and keep them at High, Ultra and Custom. Until that PR is merged the levels do not switch them off. |
 | `rendering/quality/gi_ladder_from_level` | High | With a quality level set, Low and Medium draw no SDFGI (and with it no far shadows and no BBLight); High and Ultra draw it with the GI cost ladder. While the level is `Custom` (the default) this does nothing. |
 
 ### 2. The "Photo look" box in the New Project dialog (Forward+ only)
@@ -55,5 +56,5 @@ Runs: `default` (the new-project settings before the photo look), `preset` (ever
 ## Switching it off
 
 - For a single project: untick the box when creating it, or remove `rendering/quality/auto_level` and `rendering/environment/defaults/default_environment` from the project settings.
-- The three settings of part 1 can be turned off in the project settings under Rendering > Lights and Shadows > SDF Far Shadows, Global Illumination > BBLight and Quality.
+- The four settings of part 1 can be turned off in the project settings under Rendering > Lights and Shadows > SDF Far Shadows, Contact Shadow, Global Illumination > BBLight and Quality.
 - At build time: `scons bblight=no` leaves BBLight out, `module_render_quality_enabled=no` leaves out the levels.

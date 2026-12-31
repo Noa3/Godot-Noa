@@ -52,7 +52,17 @@ GPU_INDEX=<index of the iGPU> MODES="default preset" FORCE_LEVEL=3 REFERENCE=~/p
 
 The runs need a window (on a box without a display use `xvfb-run -s "-screen 0 1280x720x24"`, with Mesa's software Vulkan only for a function check: its times and pictures are not comparable to a real GPU).
 
-The Cycles reference needs about 3 minutes on 4 CPU cores with 256 samples. `REFERENCE=<png>` reuses one.
+The Cycles reference needs about 2 minutes on 4 CPU cores with 256 samples (measured: 1 min 44 s). `REFERENCE=<png>` reuses one.
+
+### Without Blender and without a download
+
+A finished 256-sample reference and the textures (with their licenses) are kept outside the repository, in `/mnt/project-files/photo-room/` (`reference.png`, `assets/`). It is valid for the `scene.json` and `SUN_UNITS` of the same commit; render a new one after changing either. With these, only Python with numpy and Pillow is needed:
+
+```
+W=<work folder>; mkdir -p $W && cp -r /mnt/project-files/photo-room/assets $W/assets
+REFERENCE=/mnt/project-files/photo-room/reference.png MODES="default preset pt" GPU_INDEX=<n> \
+  ./run_photo_room.sh <path to the GodotN editor> $W
+```
 
 ## Reading the result
 

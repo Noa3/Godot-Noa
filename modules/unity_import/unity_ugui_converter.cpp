@@ -566,9 +566,8 @@ Control *_make_text(Ctx &p_ctx, const UnityYAML::Document &p_doc, bool p_tmp) {
 		}
 		_text_alignment(label, nullptr, h, v);
 		label->set_mouse_filter(Control::MOUSE_FILTER_IGNORE);
-		if (line_spacing != 0) {
-			label->add_theme_constant_override("line_spacing", (int)Math::round(line_spacing * 0.01 * size));
-		}
+		// Godot's label adds 3 px between lines by default; Unity's text has the font's line height and only the spacing set in the file.
+		label->add_theme_constant_override("line_spacing", (int)Math::round(line_spacing * 0.01 * size));
 		result = label;
 	}
 	if (p_tmp) {

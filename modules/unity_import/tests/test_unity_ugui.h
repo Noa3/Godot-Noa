@@ -525,6 +525,27 @@ TEST_CASE("[SceneTree][UnityUGUI] A URP camera stack becomes a CameraStack, a ca
 	UnityImportReport::reset_for_tests();
 }
 
+TEST_CASE("[SceneTree][UnityUGUI] A TextMeshPro text without line spacing has no extra line spacing") {
+	UnityImportReport::reset_for_tests();
+	DirAccess::make_dir_recursive_absolute("user://unity_tmp_test");
+	TestUnity2D::write_text("user://unity_tmp_test/Plain.unity",
+			String("%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n") +
+					TestUnity2D::go_doc(10, "Canvas", "  - component: {fileID: 11}\n  - component: {fileID: 12}\n") +
+					rect_doc(11, 10, "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0, y: 0}", 0, "\n  - {fileID: 21}") +
+					"--- !u!223 &12\nCanvas:\n  m_GameObject: {fileID: 10}\n  m_RenderMode: 0\n  m_SortingOrder: 1\n" +
+					TestUnity2D::go_doc(20, "Line", "  - component: {fileID: 21}\n  - component: {fileID: 22}\n") +
+					rect_doc(21, 20, "{x: 0, y: 0}", "{x: 1, y: 1}", "{x: 0, y: 0}", "{x: 0, y: 0}", "{x: 0.5, y: 0.5}", 11, "[]") +
+					"--- !u!114 &22\nMonoBehaviour:\n  m_GameObject: {fileID: 20}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: f4688fdb7df04437aeb418b961361dc5, type: 3}\n"
+					"  m_text: Hello\n  m_fontSize: 42\n  m_fontColor: {r: 1, g: 1, b: 1, a: 1}\n");
+	Vector<String> warnings;
+	Node *root = UnitySceneConverter::convert_file("user://unity_tmp_test/Plain.unity", warnings);
+	REQUIRE(root != nullptr);
+	Label *line = Object::cast_to<Label>(root->find_child("Line", true, false));
+	REQUIRE(line != nullptr);
+	CHECK(line->get_theme_constant("line_spacing") == 0); // Godot's default of 3 px per line is not Unity's.
+	memdelete(root);
+}
+
 TEST_CASE("[SceneTree][UnityUGUI] TextMeshPro style, overflow, margins, spacing, material look and auto sizing") {
 	UnityImportReport::reset_for_tests();
 	DirAccess::make_dir_recursive_absolute("user://unity_tmp_test");

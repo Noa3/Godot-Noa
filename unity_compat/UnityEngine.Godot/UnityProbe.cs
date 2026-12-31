@@ -52,6 +52,42 @@ namespace UnityEngine
             Godot.GD.Print(sb.ToString());
         }
 
+        // The mean colour of a texture (a 16x16 resize of its image): a base colour texture that is white or empty shows here.
+        static string TextureStats(Godot.Texture2D tex)
+        {
+            try
+            {
+                var img = tex.GetImage();
+                if (img == null) return " [no image]";
+                if (img.IsCompressed()) img.Decompress();
+                int w = img.GetWidth(), h = img.GetHeight();
+                string fmt = img.GetFormat().ToString();
+                img.Resize(16, 16, Godot.Image.Interpolation.Bilinear);
+                float r = 0, g = 0, b = 0, a = 0;
+                for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) { var c = img.GetPixel(x, y); r += c.R; g += c.G; b += c.B; a += c.A; }
+                return $" [{w}x{h} {fmt} mean_rgba=({r / 256:0.###},{g / 256:0.###},{b / 256:0.###},{a / 256:0.###}) first_pixel={img.GetPixel(0, 0)}]";
+            }
+            catch (Exception e) { return $" [stats failed: {e.Message}]"; }
+        }
+
+        // The structure of a generated shader: its modes and the lines that write the outputs or sample textures.
+        static string ShaderSummary(Godot.Shader shader)
+        {
+            if (shader == null) return "";
+            var sb = new StringBuilder(" code:");
+            int shown = 0;
+            foreach (var raw in shader.Code.Split('\n'))
+            {
+                var l = raw.Trim();
+                if (l.StartsWith("render_mode") || l.StartsWith("shader_type") || l.Contains("ALBEDO") || l.Contains("EMISSION") || l.Contains("ALPHA") || l.Contains("texture(") || l.Contains("textureLod("))
+                {
+                    if (shown++ >= 14) { sb.Append(" ..."); break; }
+                    sb.Append(" | ").Append(l.Length > 220 ? l.Substring(0, 220) + "..." : l);
+                }
+            }
+            return sb.ToString();
+        }
+
         // lights: every environment, camera (cull mask, environment, exposure attributes) and light of the tree, to tell a washed out picture from a
         // wrong material (exposure, tone mapping, ambient and light energy decide the brightness).
         static void Lights(Godot.Node root, StringBuilder sb)
@@ -153,13 +189,30 @@ namespace UnityEngine
                                 var ud = u.AsGodotDictionary(); string un = (string)ud["name"]; var val = sm.GetShaderParameter(un);
                                 string text = val.Obj is Godot.Texture2D tex ? $"texture({tex.GetSize()} '{tex.ResourcePath}')" : val.VariantType == Godot.Variant.Type.Nil ? "unset" : val.ToString();
                                 line.Append($" {un}={text}");
+                                if (val.Obj is Godot.Texture2D tex2) line.Append(TextureStats(tex2));
                             }
+                        line.Append(ShaderSummary(sm.Shader));
                     }
                     else if (m is Godot.BaseMaterial3D bm) line.Append($" mat{i}=Standard(unshaded={bm.ShadingMode == Godot.BaseMaterial3D.ShadingModeEnum.Unshaded} color={bm.AlbedoColor} texture={(bm.AlbedoTexture != null ? "yes" : "no")} transparency={bm.Transparency} cull={bm.CullMode} " +
                         $"texture_path='{bm.AlbedoTexture?.ResourcePath}' texture_size={(bm.AlbedoTexture != null ? bm.AlbedoTexture.GetSize().ToString() : "-")} emission={bm.EmissionEnabled}" + (bm.EmissionEnabled ? $" emission_color={bm.Emission} energy={bm.EmissionEnergyMultiplier} emission_texture={(bm.EmissionTexture != null ? "yes" : "no")}" : "") +
                         $" metallic={bm.Metallic} roughness={bm.Roughness} specular={bm.MetallicSpecular} normal_map={(bm.NormalEnabled ? "yes" : "no")} vertex_color_as_albedo={bm.VertexColorUseAsAlbedo} fog_disabled={bm.DisableFog} no_depth_test={bm.NoDepthTest})");
                     else line.Append($" mat{i}={(m == null ? "none" : m.GetClass())}");
                 }
+                if (mi.Mesh is Godot.ArrayMesh uvMesh)
+                    for (int i = 0; i < uvMesh.GetSurfaceCount() && i < 3; i++)
+                    {
+                        try
+                        {
+                            var arr = uvMesh.SurfaceGetArrays(i);
+                            var uv = arr[(int)Godot.Mesh.ArrayType.TexUV].AsVector2Array();
+                            var uv2 = arr[(int)Godot.Mesh.ArrayType.TexUV2].AsVector2Array();
+                            if (uv.Length == 0) { line.Append($" surface{i}_uv=none"); continue; }
+                            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+                            foreach (var t in uv) { x0 = Math.Min(x0, t.X); y0 = Math.Min(y0, t.Y); x1 = Math.Max(x1, t.X); y1 = Math.Max(y1, t.Y); }
+                            line.Append($" surface{i}_uv=({x0:0.###},{y0:0.###})-({x1:0.###},{y1:0.###}) uv2={(uv2.Length > 0 ? "yes" : "no")} colors={(arr[(int)Godot.Mesh.ArrayType.Color].VariantType != Godot.Variant.Type.Nil ? "yes" : "no")}");
+                        }
+                        catch (Exception) { }
+                    }
                 var cam = mi.GetViewport()?.GetCamera3D();
                 if (cam != null)
                 {

@@ -824,6 +824,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				light_data.specular = light->param[RSE::LIGHT_PARAM_SPECULAR];
 				light_data.volumetric_fog_energy = light->param[RSE::LIGHT_PARAM_VOLUMETRIC_FOG_ENERGY];
 				light_data.mask = light->cull_mask;
+				light_data.rt_shadow = light_instance->rt_shadow_channel;
 
 				float size = light->param[RSE::LIGHT_PARAM_SIZE];
 
@@ -1148,6 +1149,7 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 			}
 		}
 		light_data.mask = light->cull_mask;
+		light_data.rt_shadow = light_instance->rt_shadow_channel;
 		light_data.area_shadow_shape = 0.0;
 
 		light_data.atlas_rect[0] = 0;

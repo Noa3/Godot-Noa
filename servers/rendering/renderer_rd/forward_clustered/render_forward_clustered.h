@@ -955,6 +955,12 @@ protected:
 	// Hybrid ray tracing hooks (RAYTRACING_MODE_HYBRID); the ray tracing subclass overrides them.
 	virtual bool _hybrid_reflections_wanted(const RenderDataRD *p_render_data) const { return false; }
 	virtual void _hybrid_reflections_process(RenderDataRD *p_render_data, const RID *p_normal_roughness_slices, bool p_ssr_ran) {}
+	// Hybrid ray-traced shadows: the lights that get one are picked before the shadow passes are built, so a ray-traced light
+	// can skip its shadow map pass (_light_uses_rt_shadows is valid from _hybrid_shadows_select until the end of the frame).
+	virtual bool _hybrid_shadows_wanted(const RenderDataRD *p_render_data) const { return false; }
+	virtual void _hybrid_shadows_select(RenderDataRD *p_render_data) {}
+	virtual void _hybrid_shadows_process(RenderDataRD *p_render_data, const RID *p_normal_roughness_slices) {}
+	virtual bool _hybrid_shadows_keep_raster_pass(const RenderDataRD *p_render_data) const { return false; }
 
 	void _process_ssr(Ref<RenderSceneBuffersRD> p_render_buffers, RID p_environment, const RID *p_normal_slices, const Projection *p_projections, const Vector3 *p_eye_offsets, const Transform3D &p_transform);
 	void _process_sscs(Ref<RenderSceneBuffersRD> p_render_buffers, const Projection *p_projections, const Transform3D &p_transform, const LocalVector<int> &p_contact_shadows, const RenderShadowData *p_render_shadows, float p_taa_frame_count);

@@ -126,6 +126,7 @@ private:
 		uint64_t last_scene_shadow_pass = 0;
 		uint64_t last_pass = 0;
 		uint32_t cull_mask = 0;
+		uint32_t rt_shadow_channel = 0; // Godot-Noa: hybrid ray-traced shadows, 0 = off, 1..4 = channel plus one
 		uint32_t light_directional_index = 0;
 
 		Rect2 directional_rect;
@@ -160,7 +161,7 @@ private:
 		float shadow_opacity;
 
 		float area_shadow_shape; // area lights: 1 = soft shadow kernel spans the rectangle
-		float pad;
+		uint32_t rt_shadow; // Godot-Noa: 0 = shadow map, 1..4 = channel of the ray-traced shadow texture plus one
 		float atlas_rect[4]; // in omni, used for atlas uv, in spot, used for projector uv
 		float shadow_matrix[16];
 		float shadow_bias;
@@ -215,7 +216,7 @@ private:
 		float fade_from;
 		float fade_to;
 		uint32_t sscs_index;
-		uint32_t pad;
+		uint32_t rt_shadow; // Godot-Noa: 0 = shadow map, 1..4 = channel of the ray-traced shadow texture plus one
 		uint32_t bake_mode;
 		float volumetric_fog_energy;
 		float shadow_bias[4];
@@ -706,6 +707,18 @@ public:
 		}
 
 		return true;
+	}
+
+	_FORCE_INLINE_ void light_instance_set_rt_shadow_channel(RID p_light_instance, uint32_t p_channel) {
+		LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+		if (li) {
+			li->rt_shadow_channel = p_channel;
+		}
+	}
+
+	_FORCE_INLINE_ uint32_t light_instance_get_rt_shadow_channel(RID p_light_instance) {
+		LightInstance *li = light_instance_owner.get_or_null(p_light_instance);
+		return li ? li->rt_shadow_channel : 0;
 	}
 
 	_FORCE_INLINE_ RID light_instance_get_base_light(RID p_light_instance) {

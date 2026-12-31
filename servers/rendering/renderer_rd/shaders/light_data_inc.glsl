@@ -21,7 +21,7 @@ struct LightData { //this structure needs to be as packed as possible
 	float specular_amount;
 	float shadow_opacity;
 	float area_shadow_shape; // area lights: 1 = soft shadow kernel spans the rectangle
-	float pad;
+	uint rt_shadow; // Godot-Noa: 0 = shadow map, 1..4 = channel of the ray-traced shadow texture plus one
 
 	vec4 atlas_rect; // rect in the shadow atlas
 	mat4 shadow_matrix;
@@ -74,7 +74,7 @@ struct DirectionalLightData {
 	float fade_from;
 	float fade_to;
 	uint sscs_index;
-	uint pad;
+	uint rt_shadow; // Godot-Noa: 0 = shadow map, 1..4 = channel of the ray-traced shadow texture plus one
 	uint bake_mode;
 	float volumetric_fog_energy;
 	vec4 shadow_bias;

@@ -893,6 +893,17 @@ void main() {
 #include "../half_inc.glsl"
 #include "scene_forward_clustered_inc.glsl"
 
+// Godot-Noa: hybrid ray tracing. One channel per ray-traced light, written at the size of the render target.
+#define RT_SHADOWS_SUPPORTED
+float rt_shadow_visibility(uint p_channel) {
+#ifdef USE_MULTIVIEW
+	vec4 v = texelFetch(sampler2DArray(rt_shadow_buffer, SAMPLER_NEAREST_CLAMP), ivec3(ivec2(gl_FragCoord.xy), int(ViewIndex)), 0);
+#else
+	vec4 v = texelFetch(sampler2D(rt_shadow_buffer, SAMPLER_NEAREST_CLAMP), ivec2(gl_FragCoord.xy), 0);
+#endif
+	return v[p_channel];
+}
+
 /* Varyings */
 
 #if defined(TEXTURE_STREAMING) && !defined(MODE_RENDER_DEPTH) && (defined(UV_USED) || defined(STREAMING_LOD_USED))
@@ -2573,7 +2584,10 @@ void fragment_shader(in SceneData scene_data) {
 
 				float shadow = 1.0;
 
-				if (directional_lights.data[i].shadow_opacity > 0.001) {
+				if (directional_lights.data[i].rt_shadow != 0u) {
+					// Godot-Noa: hybrid ray tracing. The visibility texture replaces the cascades, the far shadow and the contact shadow.
+					shadow = rt_shadow_visibility(directional_lights.data[i].rt_shadow - 1u);
+				} else if (directional_lights.data[i].shadow_opacity > 0.001) {
 					float depth_z = -vertex.z;
 					vec3 light_dir = directional_lights.data[i].direction;
 					vec3 base_normal_bias = geo_normal * (1.0 - max(0.0, dot(light_dir, -geo_normal)));
@@ -2854,7 +2868,7 @@ void fragment_shader(in SceneData scene_data) {
 #ifdef LIGHT_TRANSMITTANCE_USED
 			float transmittance_z = transmittance_depth;
 #ifndef SHADOWS_DISABLED
-			if (directional_lights.data[i].shadow_opacity > 0.001) {
+			if (directional_lights.data[i].rt_shadow == 0u && directional_lights.data[i].shadow_opacity > 0.001) {
 				float depth_z = -vertex.z;
 
 				if (depth_z < directional_lights.data[i].shadow_split_offsets.x) {

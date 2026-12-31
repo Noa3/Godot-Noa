@@ -4077,6 +4077,8 @@ void RenderingServer::init() {
 	// Hybrid mode (RAYTRACING_MODE_HYBRID): the rasterizer with ray-traced effects. Nothing here applies in the other modes.
 	GLOBAL_DEF("rendering/raytracing/hybrid/reflections", true);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/raytracing/hybrid/reflection_max_roughness", PROPERTY_HINT_RANGE, "0.05,1.0,0.01"), 0.4);
+	GLOBAL_DEF("rendering/raytracing/hybrid/shadows", true);
+	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/raytracing/hybrid/shadow_max_lights", PROPERTY_HINT_RANGE, "1,4,1"), 4);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/debug_heatmap_max_ticks", PROPERTY_HINT_RANGE, "1,10000000,1,or_greater"), 100000.0);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/pathtracing/debug_heatmap_opacity", PROPERTY_HINT_RANGE, "0,1,0.01"), 0.35);
 	// Transparency budgets are live UBO parameters.

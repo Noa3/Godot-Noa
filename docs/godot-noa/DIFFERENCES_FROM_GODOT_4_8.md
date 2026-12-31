@@ -659,6 +659,13 @@ A twenty-seventh tested bundle (#1106; Linux PC suite 3 x 2806/2806, all builds 
 - **Warm-up hold** ends at its time limit (about 3000 ms) at high frame rates too (#1099).
 - **Not tested:** Docker container run, Windows and macOS, Adreno phones, gamepad, package install by click, the Forward+ veil cost.
 
+## Merged on 2026-12-31 (test bundle 95)
+
+- C++20 is now the default language standard (`cpp_standard=20`); `cpp_standard=17` remains as a fallback. Verified with GCC; clang 23 editor builds are not supported yet.
+- Level Kit 1.2.0 (scripted modelling), thermal_kit 1.1.3, community batch 7 (VehicleWheel, glTF MultiMesh, Metal), test-run cleanup fix.
+- Compatibility renderer: sRGB fixes (weather, decals, night sky, surface layers); strand hair: area lights and multiple scattering; raytracing fallback look.
+- Mesh export codec, memory work (trim after scene change), packed_math per-operation thresholds, CPU feature levels (`--cpu-level`), VRAM compression for mobile export, BBMesh GPU select (desktop only), external platform template.
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

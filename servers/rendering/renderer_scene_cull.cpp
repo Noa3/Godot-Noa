@@ -2823,6 +2823,7 @@ void RendererSceneCull::_shadow_static_cache_refresh_flags(Instance *p_instance,
 	p_geom->shadow_flags_frame = p_frame;
 	p_geom->shadow_flags_epoch = RSG::texture_storage->texture_runtime_update_epoch();
 	p_geom->shadow_may_change = false;
+	p_geom->shadow_draw_cost = p_instance->base.is_valid() && p_instance->base_type == RSE::INSTANCE_MESH ? RSG::mesh_storage->mesh_get_shadow_draw_cost(p_instance->base) : 0;
 
 	if (p_instance->base_type != RSE::INSTANCE_MESH) {
 		p_geom->shadow_may_change = true;
@@ -2873,6 +2874,7 @@ void RendererSceneCull::_shadow_collect_casters(Instance *p_light_instance, Inst
 	const uint64_t frame = RSG::rasterizer->get_frame_number();
 	uint64_t key = 0;
 	uint32_t static_count = 0;
+	uint64_t static_cost = 0;
 
 	for (int j = 0; j < (int)instance_shadow_cull_result.size(); j++) {
 		Instance *instance = instance_shadow_cull_result[j];
@@ -2898,6 +2900,7 @@ void RendererSceneCull::_shadow_collect_casters(Instance *p_light_instance, Inst
 			h ^= h >> 33;
 			key += h;
 			static_count++;
+			static_cost += geom->shadow_draw_cost;
 		} else {
 			r_shadow_data.instances.push_back(geom->geometry_instance);
 		}
@@ -2912,7 +2915,12 @@ void RendererSceneCull::_shadow_collect_casters(Instance *p_light_instance, Inst
 	const uint32_t extent = light_storage->shadow_static_cache_extent(p_shadow_atlas, p_light->instance);
 	RendererSceneRender::RenderShadowData::CacheMode mode = RendererSceneRender::RenderShadowData::CACHE_NONE;
 
-	if (extent > 0 && static_count >= shadow_static_cache_min_casters && static_count >= dynamic_count) {
+	// Putting the copy back costs about as much as drawing a few ten thousand triangles into a map of this size (a fixed part
+	// and one that grows with the area), so a light whose static casters are cheaper to draw than to restore does not use it.
+	// The limit is per 512 x 512 pixels of shadow map.
+	const uint64_t min_cost = shadow_static_cache_min_cost * (uint64_t(extent) * extent) / (512 * 512);
+
+	if (extent > 0 && static_count >= shadow_static_cache_min_casters && static_count >= dynamic_count && static_cost >= min_cost) {
 		// What the copy has to hold: the casters (and their state), the light's own state, which pass of the light, the size.
 		key ^= (uint64_t(static_count) << 40) ^ (uint64_t(p_pass) << 56) ^ (uint64_t(extent) << 20) ^ (p_light_instance->shadow_revision * 0x9E3779B97F4A7C15ULL);
 		key |= 1; // Never 0.
@@ -3919,6 +3927,7 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		if (shadow_static_cache_allowed) {
 			shadow_static_cache_min_frames = MAX(1, GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_frames"));
 			shadow_static_cache_min_casters = MAX(1, GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters"));
+			shadow_static_cache_min_cost = MAX(0, GLOBAL_GET_CACHED(int, "rendering/lights_and_shadows/positional_shadow/static_cache/min_static_cost"));
 			RSG::light_storage->shadow_static_cache_sweep(RSG::rasterizer->get_frame_number());
 		}
 

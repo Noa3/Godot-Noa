@@ -3463,6 +3463,9 @@
 		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters" type="int" setter="" getter="" default="8">
 			The static shadow cache is only used for a light shadow when at least this many shadow casters did not change and they are at least as many as the moving ones.
 		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/min_static_cost" type="int" setter="" getter="" default="100000">
+			Putting the kept shadow depth back costs the graphics card a copy of the whole shadow map, which on a weak card can cost more than drawing a few hundred simple objects. A light only uses the cache if drawing its static casters into the shadow map would cost more than that: the triangles of the casters (plus a small amount per surface) must reach this number for a shadow map of 512 x 512 pixels, and proportionally more for larger ones. Raise it if frames get slower with the cache on a weak GPU, set it to [code]0[/code] to use the cache for every light that has enough static casters (see [member rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters]).
+		</member>
 		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/min_static_frames" type="int" setter="" getter="" default="30">
 			How many frames a shadow caster must stay unchanged (position, mesh, material, visibility) before it counts as static for the static shadow cache.
 		</member>

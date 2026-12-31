@@ -41,6 +41,7 @@ made again only when a caster really changes level. The image is the same as wit
 - Copies that were not used for 600 frames are freed. Total video memory is capped by
   `static_cache/max_memory_mb` (64, mobile 16); lights that do not fit draw as before.
 - Not used for reflection probes, the sun, or in Compatibility.
+- Only if drawing the static casters costs more than putting the copy back (see "Cost gate" below).
 
 ## Texture changes and levels of detail
 
@@ -128,3 +129,30 @@ GPU times on real hardware are still missing.
 - `--lightmove=1`, `--allmove=1`, `--movers=0` cover the fall-back cases.
 - `--mode=memory` (cost per plain node) and `--mode=cull --merge=1|--multimesh=1` (what merging static meshes
   would save: 5.8 ms CPU at 17,750 visible objects in Forward+, but worse shadows and culling; not built).
+
+## Cost gate (GPU-bound devices)
+
+Putting the kept depth back is a copy of the whole shadow map (plus a barrier), whatever the scene holds. On the
+PC tests the cache dropped draw calls as designed (cube 143 -> 21, spot 36 -> 11) but cost 0.4-0.7 ms (+7-25 %)
+on the AMD integrated GPU with about 250 casters in range, because drawing 250 simple objects into a 512 x 512
+map is cheaper than the copy; on the RTX 5090 the difference was 0.01-0.05 ms. The CPU saved about 0.5 ms.
+
+So a light only uses the cache when its static casters are expensive enough to draw:
+
+- Per caster the cull estimates the cost in triangles (`mesh_get_shadow_draw_cost`: the mesh's triangles, the
+  middle level of detail for surfaces that have them, plus 16 per surface for the draw itself). It is kept with the
+  other shadow flags and refreshed with them.
+- The sum over the static casters of a pass must reach `static_cache/min_static_cost` (default 100,000
+  triangles) for a 512 x 512 map and proportionally more for bigger maps (cost x extent^2 / 512^2).
+- If it does not, the light draws everything together as before (and the 3-redraws / 8-casters rules are not
+  what decides, this one is). Nothing is stored for it.
+
+The default is an estimate from the integrated-GPU numbers above (0.17 ms per copy is about 85,000 triangles at
+a few hundred million triangles per second), not a measurement of the break-even point. `tests/static_objects/sweep.sh`
+measures it: it runs the shadow scene with the cache off, always on (`min_static_cost=0`) and with the default
+gate for 250 to 15,000 casters in range (boxes, and spheres with 576 and 4,096 triangles) and prints the GPU time
+of the driver. Where "always on" starts to beat "off" is the value for that GPU class; set the default to the
+highest break-even of the GPUs that matter (weak ones), and a quality level may raise it.
+
+A software rasteriser (llvmpipe) is not a guide here: it draws triangles on the CPU and copies are cheap, so it
+shows the cache winning even at 250 casters. Only counts are comparable.

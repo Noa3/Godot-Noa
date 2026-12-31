@@ -3,14 +3,14 @@
 Puppeteer's own code is under `LICENSE-NOA.md`. The parts below were written after the work of other projects, which are
 licensed under the MIT License. Their copyright notices and the licence text are kept here, as the licence asks.
 
-## layered-avatar-studio (the speech and idle parts)
+## layered-avatar-studio (ideas, and the option names and defaults of the lip track)
 
-`speech/puppeteer_calm_idle.gd` and `puppeteer_speaker.gd` are written in GDScript after the TypeScript of layered-avatar-studio
-(https://github.com/ushifuton/layered-avatar-studio): the idea of `src/engine/calm-idle.ts` (glances where the eyes lead and the head
-follows later, gestures between them) and the way a speaking figure is driven. The lip track (`speech/puppeteer_lip_track.gd`) is
-our own design since 0.28.3 and is no longer part of this notice; the vowel files it reads are a plain list of numbers, described in
-the addon README.
-The constants and the algorithms are taken over; the code is new.
+Puppeteer's chain physics, speech cues, lip track and calm idle are our own code (since 0.28.1 to 0.28.4) and take nothing from
+layered-avatar-studio (https://github.com/ushifuton/layered-avatar-studio) except what is listed here: the idea of computing the
+mouth of a whole sound in advance with windows centred on each moment, so that it can run ahead of the sound; the names and
+default values of the two options `smooth` (0.08 s) and `lead` (0.02 s) of `speech/puppeteer_lip_track.gd` and
+`puppeteer_speaker.gd`; and the idea of a calm idle in which the eyes lead and the head follows (`speech/puppeteer_calm_idle.gd`).
+The licence of that project is kept here because of these:
 
 ```text
 MIT License
@@ -36,7 +36,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-Only the code is used. The sample model that comes with layered-avatar-studio has its own licence (no redistribution, no
+The sample model that comes with layered-avatar-studio has its own licence (no redistribution, no
 AI training) and is **not** part of Puppeteer and was never copied.
 
 ## mesh-avatar-studio

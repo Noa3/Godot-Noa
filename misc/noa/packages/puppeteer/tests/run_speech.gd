@@ -26,6 +26,7 @@ func _initialize() -> void:
 	test_timeline_and_stream()
 	test_cues()
 	test_lip_hard()
+	test_idle_hard()
 	test_idle()
 	await test_figure()
 	await test_mouth_width()
@@ -351,6 +352,69 @@ func test_lip_hard() -> void:
 	var sound := wav_of(pcm_of([[3.0, 0.5]]))
 	var short := PuppeteerLipTrack.from_timeline_and_stream(vowel_file([[0.5, 0]]), sound)
 	check(short != null and short.warnings.size() == 1 and short.warnings[0].contains("shorter"), "a much shorter file warns")
+
+
+func test_idle_hard() -> void:
+	# a step starts on time whatever the frame rate: 30 and 144 fps agree closely
+	var worst := 0.0
+	var a := PuppeteerCalmIdle.new(99)
+	var b := PuppeteerCalmIdle.new(99)
+	for k in 600: # every sixth of a second both have run the same time
+		for i in 5:
+			a.step(1.0 / 30.0)
+		for i in 24:
+			b.step(1.0 / 144.0)
+		worst = maxf(worst, maxf(absf(a.gaze_x - b.gaze_x), absf(a.head_z - b.head_z)))
+	check(worst < 0.02, "30 and 144 fps agree at the same moments (%f)" % worst)
+	# nothing moves while it is at rest, something moves while an action plays, and bad frame times are ignored
+	var idle := PuppeteerCalmIdle.new(3)
+	idle.step(NAN)
+	idle.step(-1.0)
+	idle.step(INF)
+	check(idle.is_at_rest() and idle.gaze_x == 0.0, "bad frame times change nothing")
+	var seen_motion := false
+	var seen_rest_after := false
+	for i in 3000:
+		idle.step(0.02)
+		if not idle.is_at_rest():
+			seen_motion = true
+		elif seen_motion:
+			seen_rest_after = true
+	check(seen_motion and seen_rest_after, "it moves and comes to rest again")
+	# without gestures the nod axis never moves
+	var plain := PuppeteerCalmIdle.new(11)
+	plain.gestures = false
+	var nod := 0.0
+	var turn := 0.0
+	for i in 6000:
+		plain.step(0.02)
+		nod = maxf(nod, absf(plain.head_y))
+		turn = maxf(turn, absf(plain.head_x))
+	check(nod == 0.0 and turn > 0.05, "no gestures: glances only (nod %f, turn %f)" % [nod, turn])
+	# with gestures all three kinds turn up over a long time
+	var full := PuppeteerCalmIdle.new(11)
+	var tilt_seen := false
+	var nod_seen := false
+	for i in 30000:
+		full.step(0.02)
+		nod_seen = nod_seen or absf(full.head_y) > 0.1
+		tilt_seen = tilt_seen or absf(full.head_z) > 0.2
+	check(nod_seen and tilt_seen, "gestures happen between the glances")
+	# a half amount stays within half
+	var half := PuppeteerCalmIdle.new(11)
+	half.amount = 0.5
+	var biggest := 0.0
+	for i in 6000:
+		half.step(0.02)
+		biggest = maxf(biggest, maxf(absf(half.gaze_x), absf(half.head_x)))
+	check(biggest <= 0.5, "amount 0.5 keeps the values within 0.5 (%f)" % biggest)
+	# swapped ranges and zero ranges do not hang
+	var odd := PuppeteerCalmIdle.new(2)
+	odd.rest = Vector2(0.0, 0.0)
+	odd.hold = Vector2(5.0, 1.0)
+	for i in 3000:
+		odd.step(0.02)
+	check(is_finite(odd.gaze_x), "swapped and empty ranges are fine")
 
 
 func test_idle() -> void:

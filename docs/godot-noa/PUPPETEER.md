@@ -414,6 +414,7 @@ this better. Compared with Puppeteer it does better: lip sync from a vowel analy
 an audio bus, live and a little late), cue files for speech (expression and motion at times), a calm idle, and chain physics.
 It does not apply to us: its Python toolkit and the AI-assisted rigging (we have the helper), the OBS output, and its sample model
 (Touhou fan art with its own licence, no redistribution, no AI training): **never copied**, only the MIT code is used.
+Since 0.28.1 the chain physics, speech cues, lip track and calm idle are our own code (rebuilt from the documented behaviour, the tests and published methods); what is left of layered-avatar-studio in `THIRD_PARTY_NOTICES.md` is two ideas and the names and defaults of the lip track options `smooth` and `lead`.
 
 What was taken over (in GDScript, tested):
 

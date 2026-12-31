@@ -18,7 +18,7 @@ extends RefCounted
 ##
 ## Editor code: it is not part of an exported game.
 
-const TOOL_LABEL := "puppeteer@0.28.3"
+const TOOL_LABEL := "puppeteer@0.28.4"
 const MAX_VERTICES := 65536
 const PROCEDURAL := ["ParamEyeLOpen", "ParamEyeROpen", "ParamBreath", "ParamAmbientSway"]
 const CURVE_LATTICE_COLS := 4

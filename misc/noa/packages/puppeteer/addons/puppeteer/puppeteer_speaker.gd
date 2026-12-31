@@ -15,7 +15,8 @@ extends Node
 ## sound starts, so the mouth is not late: it runs [member lead] seconds ahead of the sound.
 ## Cue lines, see [PuppeteerSpeechCues].
 ##
-## The method is that of layered-avatar-studio (MIT, Tenshi Hinanawi), see THIRD_PARTY_NOTICES.md.
+## The idea (the mouth is known before the sound starts and runs a little ahead of it) is that of layered-avatar-studio (MIT, Tenshi
+## Hinanawi); the code is our own, see THIRD_PARTY_NOTICES.md.
 
 signal started
 signal finished

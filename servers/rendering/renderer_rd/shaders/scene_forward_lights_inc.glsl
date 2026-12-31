@@ -565,6 +565,12 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	half shadow = half(1.0);
 #ifndef SHADOWS_DISABLED
 	// Omni light shadow.
+#ifdef RT_SHADOWS_SUPPORTED
+	if (omni_lights.data[idx].rt_shadow != 0u) {
+		// Godot-Noa: hybrid ray tracing replaces the shadow map.
+		shadow = mix(half(1.0), half(rt_shadow_visibility(omni_lights.data[idx].rt_shadow - 1u)), half(omni_lights.data[idx].shadow_opacity));
+	} else
+#endif
 	if (omni_attenuation > HALF_FLT_MIN && omni_lights.data[idx].shadow_opacity > 0.001) {
 		// there is a shadowmap
 		vec2 texel_size = scene_data_block.data.shadow_atlas_pixel_size;
@@ -703,7 +709,7 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	half transmittance_z = transmittance_depth; //no transmittance by default
 	transmittance_color.a *= omni_attenuation;
 #if !defined(SHADOWS_DISABLED) && !defined(SHADOW_ATLAS_RAW_DEPTH_DISABLED)
-	if (omni_lights.data[idx].shadow_opacity > 0.001) {
+	if (omni_lights.data[idx].rt_shadow == 0u && omni_lights.data[idx].shadow_opacity > 0.001) {
 		// Redo shadowmapping, but shrink the model a bit to avoid artifacts.
 		vec2 texel_size = scene_data_block.data.shadow_atlas_pixel_size;
 		vec4 uv_rect = omni_lights.data[idx].atlas_rect;
@@ -882,6 +888,12 @@ void light_process_spot(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	half shadow = half(1.0);
 #ifndef SHADOWS_DISABLED
 	// Spot light shadow.
+#ifdef RT_SHADOWS_SUPPORTED
+	if (spot_lights.data[idx].rt_shadow != 0u) {
+		// Godot-Noa: hybrid ray tracing replaces the shadow map.
+		shadow = mix(half(1.0), half(rt_shadow_visibility(spot_lights.data[idx].rt_shadow - 1u)), half(spot_lights.data[idx].shadow_opacity));
+	} else
+#endif
 	if (spot_attenuation > HALF_FLT_MIN && spot_lights.data[idx].shadow_opacity > 0.001) {
 		vec3 normal_bias = vec3(normal) * light_length * spot_lights.data[idx].shadow_normal_bias * (1.0 - abs(dot(normal, light_rel_vec_norm)));
 
@@ -964,7 +976,7 @@ void light_process_spot(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	half transmittance_z = transmittance_depth;
 	transmittance_color.a *= spot_attenuation;
 #if !defined(SHADOWS_DISABLED) && !defined(SHADOW_ATLAS_RAW_DEPTH_DISABLED)
-	if (spot_lights.data[idx].shadow_opacity > 0.001) {
+	if (spot_lights.data[idx].rt_shadow == 0u && spot_lights.data[idx].shadow_opacity > 0.001) {
 		vec4 splane = (spot_lights.data[idx].shadow_matrix * vec4(vertex - vec3(normal) * spot_lights.data[idx].transmittance_bias, 1.0));
 		splane /= splane.w;
 

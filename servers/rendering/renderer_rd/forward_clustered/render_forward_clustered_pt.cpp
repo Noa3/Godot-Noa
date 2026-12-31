@@ -158,15 +158,21 @@ void RenderForwardClusteredPT::_render_scene(RenderDataRD *p_render_data, const 
 		// Nothing to build for the path tracer while its first pipeline is being created: hit shaders only start
 		// compiling once it exists.
 		if (!is_reflection_probe && !rt_boot_wait) {
-			if (_hybrid_reflections_enabled(p_render_data) && _setup_rt()) {
-				// The hybrid reflections trace against the same structure other passes request. Hair and particles must
-				// be reflected too, so the request does not drop instances that have no GI.
+			const bool hybrid_reflections_on = _hybrid_reflections_enabled(p_render_data);
+			const bool hybrid_shadows_on = _hybrid_shadows_enabled(p_render_data);
+			if ((hybrid_reflections_on || hybrid_shadows_on) && _setup_rt()) {
+				// The hybrid passes trace against the same structure other passes request. Hair and particles must
+				// be reflected and cast shadows too, so the request does not drop instances that have no GI.
 				RTSceneRequest hybrid_request;
 				hybrid_request.gi_only = false;
 				scene_requests.request(HYBRID_REQUEST_OWNER, hybrid_request, RSG::rasterizer->get_frame_number());
-				if (!hybrid_reflections) {
+				if (hybrid_reflections_on && !hybrid_reflections) {
 					hybrid_reflections = memnew(RTHybridReflections);
 					hybrid_reflections->initialize();
+				}
+				if (hybrid_shadows_on && !hybrid_shadows) {
+					hybrid_shadows = memnew(RTHybridShadows);
+					hybrid_shadows->initialize();
 				}
 			}
 			_build_requested_scene(p_render_data, p_default_bg_color, warming_up);
@@ -836,6 +842,138 @@ void RenderForwardClusteredPT::_hybrid_reflections_process(RenderDataRD *p_rende
 	hybrid_reflections->process(in);
 }
 
+bool RenderForwardClusteredPT::_hybrid_shadows_enabled(const RenderDataRD *p_render_data) const {
+	if (p_render_data->reflection_probe.is_valid()) {
+		return false;
+	}
+	if (RS::get_singleton()->get_effective_raytracing_mode() != RSE::RAYTRACING_MODE_HYBRID || !GLOBAL_GET_CACHED(bool, "rendering/raytracing/hybrid/shadows")) {
+		return false;
+	}
+	if (p_render_data->viewport.is_valid() && !RSG::viewport->viewport_get_use_pathtracing(p_render_data->viewport)) {
+		return false;
+	}
+	// One view: the visibility texture has the size of one internal buffer.
+	if (p_render_data->scene_data->view_count != 1) {
+		return false;
+	}
+	return RTHybridShadows::is_supported();
+}
+
+bool RenderForwardClusteredPT::_hybrid_shadows_wanted(const RenderDataRD *p_render_data) const {
+	if (!hybrid_shadows || !hybrid_shadows->is_ready() || !_hybrid_shadows_enabled(p_render_data)) {
+		return false;
+	}
+	// The structure of this frame was built before the rasterizer's passes.
+	RTSceneInfo info;
+	if (!scene_requests.get_info(info) || info.frame != RSG::rasterizer->get_frame_number()) {
+		return false;
+	}
+	return info.valid && info.tlas.is_valid() && info.bindless_block && info.bindless_block->is_initialized();
+}
+
+bool RenderForwardClusteredPT::_hybrid_shadows_keep_raster_pass(const RenderDataRD *p_render_data) const {
+	// The volumetric fog reads the shadow maps of the lights it scatters: keep drawing them then.
+	return p_render_data->environment.is_valid() && environment_get_volumetric_fog_enabled(p_render_data->environment);
+}
+
+void RenderForwardClusteredPT::_hybrid_shadows_select(RenderDataRD *p_render_data) {
+	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
+	hybrid_shadow_lights.clear();
+	if (!p_render_data->lights) {
+		return;
+	}
+	// Every light starts the frame with its shadow map.
+	for (uint32_t i = 0; i < p_render_data->lights->size(); i++) {
+		light_storage->light_instance_set_rt_shadow_channel((*p_render_data->lights)[i], 0);
+	}
+	if (!_hybrid_shadows_wanted(p_render_data)) {
+		return;
+	}
+
+	struct Candidate {
+		RID light_instance;
+		bool directional = false;
+		float score = 0.0f;
+		bool operator<(const Candidate &p_other) const { return score > p_other.score; }
+	};
+	LocalVector<Candidate> candidates;
+	const Vector3 cam_position = p_render_data->scene_data->cam_transform.origin;
+	for (uint32_t i = 0; i < p_render_data->lights->size(); i++) {
+		RID light_instance = (*p_render_data->lights)[i];
+		RID base = light_storage->light_instance_get_base_light(light_instance);
+		const RSE::LightType type = light_storage->light_get_type(base);
+		if (type != RSE::LIGHT_DIRECTIONAL && type != RSE::LIGHT_OMNI && type != RSE::LIGHT_SPOT) {
+			continue; // Area lights keep their shadow maps in this version.
+		}
+		if (!light_storage->light_has_shadow(base) || light_storage->light_get_param(base, RSE::LIGHT_PARAM_SHADOW_OPACITY) <= 0.001f) {
+			continue;
+		}
+		const float energy = light_storage->light_get_param(base, RSE::LIGHT_PARAM_ENERGY);
+		if (energy <= 0.0f) {
+			continue;
+		}
+		if (type == RSE::LIGHT_DIRECTIONAL && light_storage->light_directional_get_sky_mode(base) == RSE::LIGHT_DIRECTIONAL_SKY_MODE_SKY_ONLY) {
+			continue;
+		}
+		Candidate c;
+		c.light_instance = light_instance;
+		c.directional = type == RSE::LIGHT_DIRECTIONAL;
+		if (c.directional) {
+			c.score = 1e9f + energy; // The sun comes first.
+		} else {
+			const float range = MAX(light_storage->light_get_param(base, RSE::LIGHT_PARAM_RANGE), 0.01f);
+			const float dist = light_storage->light_instance_get_base_transform(light_instance).origin.distance_to(cam_position);
+			c.score = energy * range * range / (range * range + dist * dist);
+		}
+		candidates.push_back(c);
+	}
+	candidates.sort();
+	const int max_lights = CLAMP(int(GLOBAL_GET_CACHED(int, "rendering/raytracing/hybrid/shadow_max_lights")), 1, RTHybridShadows::MAX_LIGHTS);
+	for (uint32_t i = 0; i < candidates.size() && int(hybrid_shadow_lights.size()) < max_lights; i++) {
+		hybrid_shadow_lights.push_back(candidates[i].light_instance);
+		light_storage->light_instance_set_rt_shadow_channel(candidates[i].light_instance, uint32_t(hybrid_shadow_lights.size())); // Channel plus one.
+	}
+}
+
+void RenderForwardClusteredPT::_hybrid_shadows_process(RenderDataRD *p_render_data, const RID *p_normal_roughness_slices) {
+	if (hybrid_shadow_lights.is_empty() || !hybrid_shadows) {
+		return;
+	}
+	RTHybridShadows::Inputs in;
+	if (!scene_requests.get_info(in.scene)) {
+		return;
+	}
+	in.render_buffers = p_render_data->render_buffers;
+	in.normal_roughness = p_normal_roughness_slices[0];
+	in.cam_transform = p_render_data->scene_data->cam_transform;
+	Projection correction;
+	correction.set_depth_correction(true);
+	in.projection = correction * p_render_data->scene_data->view_projection[0];
+	in.frame = RSG::rasterizer->get_frame_number();
+
+	RendererRD::LightStorage *light_storage = RendererRD::LightStorage::get_singleton();
+	for (const RID &light_instance : hybrid_shadow_lights) {
+		RID base = light_storage->light_instance_get_base_light(light_instance);
+		const Transform3D transform = light_storage->light_instance_get_base_transform(light_instance);
+		RTHybridShadows::Light l;
+		l.directional = light_storage->light_get_type(base) == RSE::LIGHT_DIRECTIONAL;
+		const float size = light_storage->light_get_param(base, RSE::LIGHT_PARAM_SIZE);
+		if (l.directional) {
+			l.position_or_direction = transform.basis.xform(Vector3(0, 0, 1)).normalized();
+			l.size = Math::tan(Math::deg_to_rad(CLAMP(size, 0.0f, 45.0f)));
+		} else {
+			l.position_or_direction = transform.origin;
+			l.size = MAX(size, 0.0f);
+			l.range = light_storage->light_get_param(base, RSE::LIGHT_PARAM_RANGE);
+		}
+		in.lights.push_back(l);
+	}
+	if (!hybrid_shadows->process(in)) {
+		// Nothing was written: the lights fall back to the shadow maps in the next frame; this frame they read a lit texture.
+		hybrid_shadow_lights.clear();
+	}
+}
+
 bool RenderForwardClusteredPT::_setup_rt() {
 	if (!RD::get_singleton()->has_feature(RD::SUPPORTS_RAYTRACING_PIPELINE)) {
 		WARN_PRINT_ONCE("Raytracing not supported on this device.");
@@ -1203,6 +1341,10 @@ RenderForwardClusteredPT::~RenderForwardClusteredPT() {
 	if (hybrid_reflections) {
 		memdelete(hybrid_reflections);
 		hybrid_reflections = nullptr;
+	}
+	if (hybrid_shadows) {
+		memdelete(hybrid_shadows);
+		hybrid_shadows = nullptr;
 	}
 	if (fog_shadows) {
 		memdelete(fog_shadows);

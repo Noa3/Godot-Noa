@@ -34,6 +34,7 @@
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_fog_shadows.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_hybrid.h"
+#include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_hybrid_shadows.h"
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing_scene_request.h"
 
 namespace RendererSceneRenderImplementation {
@@ -56,6 +57,15 @@ class RenderForwardClusteredPT : public RenderForwardClustered {
 	bool _hybrid_reflections_enabled(const RenderDataRD *p_render_data) const;
 	virtual bool _hybrid_reflections_wanted(const RenderDataRD *p_render_data) const override;
 	virtual void _hybrid_reflections_process(RenderDataRD *p_render_data, const RID *p_normal_roughness_slices, bool p_ssr_ran) override;
+
+	// Ray-traced shadows of the hybrid mode. The lights picked each frame keep their order: index = channel of the visibility texture.
+	RTHybridShadows *hybrid_shadows = nullptr;
+	LocalVector<RID> hybrid_shadow_lights;
+	bool _hybrid_shadows_enabled(const RenderDataRD *p_render_data) const;
+	virtual bool _hybrid_shadows_wanted(const RenderDataRD *p_render_data) const override;
+	virtual void _hybrid_shadows_select(RenderDataRD *p_render_data) override;
+	virtual void _hybrid_shadows_process(RenderDataRD *p_render_data, const RID *p_normal_roughness_slices) override;
+	virtual bool _hybrid_shadows_keep_raster_pass(const RenderDataRD *p_render_data) const override;
 
 	RID rt_capture_framebuffer;
 	LocalVector<RTCaptureRequest> rt_capture_requests;

@@ -13,6 +13,7 @@ extends Node3D
 #   --view=near|far   (default near)
 #   --pool=<MB>       size of the page pool (default 64)
 #   --marking=0|1     find the pages in the depth buffer (default 1)
+#   --layer=0|1       keep the still casters of pages that also hold moving ones (default 1)
 #   --frames=<n>      frames to wait before the measurement (default 90)
 #   --move=<m>        the camera walks this far sideways per frame (default 0)
 #   --mover=0|1       a box moves through the near view all the time (default 0)
@@ -24,6 +25,7 @@ var vsm := false
 var view := "near"
 var pool_mb := 64
 var marking := true
+var layer := true
 var frames := 90
 var move := 0.0
 var mover := false
@@ -44,6 +46,8 @@ func _ready() -> void:
 			pool_mb = int(a.substr(7))
 		elif a.begins_with("--marking="):
 			marking = a.substr(10) == "1"
+		elif a.begins_with("--layer="):
+			layer = a.substr(8) == "1"
 		elif a.begins_with("--frames="):
 			frames = int(a.substr(9))
 		elif a.begins_with("--move="):
@@ -57,6 +61,7 @@ func _ready() -> void:
 	ProjectSettings.set_setting("rendering/lights_and_shadows/directional_shadow/virtual/enabled", vsm)
 	ProjectSettings.set_setting("rendering/lights_and_shadows/directional_shadow/virtual/pool_size_mb", pool_mb)
 	ProjectSettings.set_setting("rendering/lights_and_shadows/directional_shadow/virtual/depth_marking", marking)
+	ProjectSettings.set_setting("rendering/lights_and_shadows/directional_shadow/virtual/static_layer", layer)
 	_build()
 	await _run()
 	get_tree().quit()

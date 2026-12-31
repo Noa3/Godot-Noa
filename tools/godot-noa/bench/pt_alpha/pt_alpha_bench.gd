@@ -11,7 +11,8 @@
 #
 # Give the window size with --resolution too (a script cannot resize the first window reliably); the size= option only labels
 # the run and is checked against the real size. Dense foliage: bushes=1500 quads=6. 4K: --resolution 3840x2160 size=3840x2160.
-# Options after `--`: bushes=N (default 400), quads=N crossed quads per bush (default 3), frames=N (default 120), size=WxH (default 1920x1080).
+# Options after `--`: solid=N (N x N solid boxes of 1000 triangles each added to the scene, default 0), hw_opaque (sets
+# rendering/pathtracing/shadow_rays_hardware_opaque, the switch of the shadow ray flag), bushes=N (default 400), quads=N crossed quads per bush (default 3), frames=N (default 120), size=WxH (default 1920x1080).
 # The script first measures the plain rasterized frame, then switches path tracing on and waits until the GPU time has settled
 # (the hit shaders and acceleration structures are built while it changes), then averages `frames` frames.
 # Prints one line: PT_ALPHA ignore_alpha=<bool> bushes=<n> quads=<n> size=<real window size> raster_gpu_ms=<..> gpu_ms=<avg GPU time, 0 when
@@ -25,6 +26,8 @@ const STABLE_WINDOW := 30 # frames in a row whose GPU time stays within 3 % of t
 
 var _bushes := 400
 var _quads := 3
+var _solid := 0
+var _hw_opaque := false
 var _frames := 120
 var _size := Vector2i(1920, 1080)
 var _ignore_alpha := false
@@ -46,6 +49,10 @@ func _initialize() -> void:
 			_ignore_alpha = true
 		elif arg.begins_with("bushes="):
 			_bushes = int(arg.get_slice("=", 1))
+		elif arg == "hw_opaque":
+			_hw_opaque = true
+		elif arg.begins_with("solid="):
+			_solid = maxi(int(arg.get_slice("=", 1)), 0)
 		elif arg.begins_with("quads="):
 			_quads = maxi(int(arg.get_slice("=", 1)), 1)
 		elif arg.begins_with("frames="):
@@ -56,6 +63,7 @@ func _initialize() -> void:
 				_size = Vector2i(int(parts[0]), int(parts[1]))
 	# Read when the first acceleration structure is built, so it has to be set before the first frame.
 	ProjectSettings.set_setting("rendering/pathtracing/debug/ignore_alpha_clip", _ignore_alpha)
+	ProjectSettings.set_setting("rendering/pathtracing/shadow_rays_hardware_opaque", _hw_opaque)
 	DisplayServer.window_set_size(_size)
 	root.size = _size
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
@@ -68,7 +76,7 @@ func _initialize() -> void:
 func _leaf_texture() -> ImageTexture:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 99
-	var img := Image.create(256, 256, false, Image.FORMAT_RGBA8)
+	var img := Image.create_empty(256, 256, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.1, 0.35, 0.08, 0.0))
 	# Many small round leaves: about half of the texture is empty, with edges everywhere, like foliage.
 	for i in 220:
@@ -112,6 +120,24 @@ func _build_scene() -> void:
 			mi.position = base
 			mi.rotation_degrees = Vector3(0, k * (180.0 / _quads) + rng.randf_range(0, 40), 0)
 			root.add_child(mi)
+
+	# Solid geometry: a grid of spheres (about 1000 triangles each) behind and between the bushes. Shadow rays pass through
+	# a lot of it, which is where letting the hardware commit solid hits helps.
+	if _solid > 0:
+		var ball := SphereMesh.new()
+		ball.radius = 0.6
+		ball.height = 1.2
+		ball.radial_segments = 32
+		ball.rings = 16
+		var ball_mat := StandardMaterial3D.new()
+		ball_mat.albedo_color = Color(0.55, 0.5, 0.6)
+		for i in _solid:
+			for j in _solid:
+				var b := MeshInstance3D.new()
+				b.mesh = ball
+				b.material_override = ball_mat
+				b.position = Vector3(-38.0 + 76.0 * float(i) / float(maxi(_solid - 1, 1)), 0.6, -2.0 - 44.0 * float(j) / float(maxi(_solid - 1, 1)))
+				root.add_child(b)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50, 25, 0)
@@ -173,6 +199,6 @@ func _process(_delta: float) -> bool:
 				var wall := (Time.get_ticks_usec() - _t0) / 1000.0 / _frames
 				var raster := _raster_sum / maxi(_raster_n, 1)
 				var gpu_avg := _gpu_sum / maxi(_gpu_n, 1)
-				print("PT_ALPHA ignore_alpha=%s bushes=%d quads=%d size=%dx%d raster_gpu_ms=%.2f gpu_ms=%.2f frame_ms=%.2f pt_active=%s settle_s=%.0f" % [_ignore_alpha, _bushes, _quads, root.size.x, root.size.y, raster, gpu_avg, wall, gpu_avg >= raster * 3.0, _settle_s])
+				print("PT_ALPHA ignore_alpha=%s hw_opaque=%s solid=%d bushes=%d quads=%d size=%dx%d raster_gpu_ms=%.2f gpu_ms=%.2f frame_ms=%.2f pt_active=%s settle_s=%.0f" % [_ignore_alpha, _hw_opaque, _solid, _bushes, _quads, root.size.x, root.size.y, raster, gpu_avg, wall, gpu_avg >= raster * 3.0, _settle_s])
 				quit()
 	return false

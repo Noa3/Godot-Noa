@@ -89,6 +89,9 @@ void PostProcessShaderState::_ensure_depth_of_field() {
 	modes.push_back("\n#define MODE_TILE_VERTICAL\n");
 	modes.push_back("\n#define MODE_NEIGHBOR\n");
 	modes.push_back("\n#define MODE_GATHER\n");
+	modes.push_back("\n#define MODE_EXTRACT\n");
+	modes.push_back("\n#define MODE_SPLAT\n");
+	modes.push_back("\n#define MODE_RESOLVE\n");
 	modes.push_back("\n#define MODE_COMPOSITE\n");
 	modes.push_back("\n#define MODE_COPY\n");
 	depth_of_field_shader.initialize(modes);

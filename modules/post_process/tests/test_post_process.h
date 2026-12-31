@@ -224,6 +224,24 @@ TEST_CASE("[PostProcessDepthOfField] lens model, range mode and blending") {
 	dof->set_max_blur_radius(5.0f);
 	CHECK(dof->get_max_blur_radius() == doctest::Approx(0.1f));
 	dof->set_max_blur_radius(0.025f);
+	// A round opening with highlight discs by default; the values are limited.
+	CHECK(dof->get_blade_count() == 0);
+	CHECK(dof->get_blade_curvature() == doctest::Approx(0.0f));
+	CHECK(dof->get_blade_rotation() == doctest::Approx(0.0f));
+	CHECK(dof->has_highlight_discs());
+	dof->set_blade_count(40);
+	CHECK(dof->get_blade_count() == 16);
+	dof->set_blade_count(-3);
+	CHECK(dof->get_blade_count() == 0);
+	dof->set_blade_curvature(2.0f);
+	CHECK(dof->get_blade_curvature() == doctest::Approx(1.0f));
+	dof->set_blade_curvature(0.0f);
+	dof->set_highlight_threshold(0.0f);
+	CHECK(dof->get_highlight_threshold() == doctest::Approx(1.0f));
+	dof->set_highlight_threshold(4.0f);
+	dof->set_highlight_intensity(-1.0f);
+	CHECK(dof->get_highlight_intensity() == doctest::Approx(0.0f));
+	dof->set_highlight_intensity(1.0f);
 	dof->set_focus_distance(-4.0f);
 	CHECK(dof->get_focus_distance() == doctest::Approx(0.05f));
 	dof->set_aperture(0.0f);
@@ -297,12 +315,16 @@ TEST_CASE("[PostProcessDepthOfField] lens model, range mode and blending") {
 	dof->set_method(PostProcessDepthOfField::METHOD_LAYERED);
 	dof->set_quality(PostProcessDepthOfField::QUALITY_HIGH);
 	dof->set_max_blur_radius(0.05f);
+	dof->set_blade_count(8);
+	dof->set_blade_rotation(20.0f);
 	neutral->blend_towards(source, 0.3f);
 	CHECK(blended->get_method() == PostProcessDepthOfField::METHOD_RENDERER);
 	neutral->blend_towards(source, 1.0f);
 	CHECK(blended->get_method() == PostProcessDepthOfField::METHOD_LAYERED);
 	CHECK(blended->get_quality() == PostProcessDepthOfField::QUALITY_HIGH);
 	CHECK(blended->get_max_blur_radius() == doctest::Approx(0.05f));
+	CHECK(blended->get_blade_count() == 8);
+	CHECK(blended->get_blade_rotation() == doctest::Approx(20.0f));
 }
 
 TEST_CASE("[PostProcessProfile] shader effects are not part of the neutral profile") {

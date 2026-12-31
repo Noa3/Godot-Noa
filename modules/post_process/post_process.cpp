@@ -650,7 +650,16 @@ bool PostProcess::_update_layered_depth_of_field(Camera3D *p_camera, CameraState
 	settings.max_radius = override->get_max_blur_radius();
 	// Samples of each field, by quality level (Low to Ultra).
 	static const int SAMPLES[] = { 0, 20, 32, 48, 80 };
-	settings.samples = SAMPLES[_resolve_quality_level(override->get_quality())];
+	const int level = _resolve_quality_level(override->get_quality());
+	settings.samples = SAMPLES[level];
+	// Blades need enough samples to draw the corners: below High the opening is a circle of the same area.
+	settings.blade_count = (level >= PostProcessDepthOfField::QUALITY_HIGH && override->get_blade_count() >= 4) ? override->get_blade_count() : 0;
+	settings.blade_curvature = override->get_blade_curvature();
+	settings.blade_rotation = Math::deg_to_rad(override->get_blade_rotation());
+	static const int SPRITES[] = { 0, 256, 512, 1024, 2048 };
+	settings.max_highlights = override->has_highlight_discs() ? SPRITES[level] : 0;
+	settings.highlight_threshold = override->get_highlight_threshold();
+	settings.highlight_intensity = override->get_highlight_intensity();
 	p_state.depth_of_field->set_settings(settings);
 
 	if (!p_state.depth_of_field_active) {

@@ -77,12 +77,18 @@ protected:
 	// One compute pass. Set 0: the inputs as sampled textures from binding 0 on (those whose bit is set in p_linear_mask are
 	// filtered, the others nearest), set 1: the outputs as storage images from binding 0 on, set 2: the view's uniform buffer.
 	// p_size is the size of the output in pixels; the shader has a work group of 8 x 8.
-	void _run_pass(RID p_shader, RID p_pipeline, const Vector<RID> &p_inputs, uint32_t p_linear_mask, const Vector<RID> &p_outputs, RID p_frame_buffer, const Size2i &p_size);
+	// p_buffers are storage buffers in set 3 from binding 0 on (left out when the shader has none), p_groups_x_override a
+	// dispatch of that many groups in x and one in y instead of one for every output pixel (for passes that work on a list).
+	void _run_pass(RID p_shader, RID p_pipeline, const Vector<RID> &p_inputs, uint32_t p_linear_mask, const Vector<RID> &p_outputs, RID p_frame_buffer, const Size2i &p_size, const Vector<RID> &p_buffers = Vector<RID>(), int p_groups_x_override = 0);
 
 	// True when the colour buffer cannot be written by a compute shader (the Mobile renderer): then results are drawn back.
 	bool _needs_write_back(const Ref<RenderSceneBuffersRD> &p_buffers) const;
 	// Draws p_source into the colour buffer p_color with a raster copy (the way back when _needs_write_back is true).
 	void _draw_back(RID p_source, RID p_color);
+	// A storage buffer of p_size bytes that starts out zeroed (render thread).
+	static RID _create_zeroed_storage_buffer(uint32_t p_size);
+	// Frees buffers an effect made for itself, on the render thread (an effect is freed on the main thread).
+	static void _free_later(const LocalVector<RID> &p_buffers);
 
 public:
 	PostProcessScreenEffect();

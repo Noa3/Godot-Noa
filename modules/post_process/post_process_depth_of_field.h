@@ -59,6 +59,16 @@ public:
 		// The largest blur radius as a fraction of the image width, and the samples of each field.
 		float max_radius = 0.025f;
 		int samples = 32;
+		// The opening of the lens: 0 (or less than 4) blades is a circle. The shape has the area of the circle, so the blur
+		// keeps its strength.
+		int blade_count = 0;
+		float blade_curvature = 0.0f; // 0 straight blades, 1 round.
+		float blade_rotation = 0.0f; // Radians.
+		// Small bright spots are spread as discs of their own (see the glsl): the most of them per frame, how bright a pixel has
+		// to be, and a factor on the light of the disc.
+		int max_highlights = 0;
+		float highlight_threshold = 4.0f;
+		float highlight_intensity = 1.0f;
 	};
 
 private:
@@ -70,7 +80,19 @@ private:
 		float ranges[4];
 		float limits[4];
 		int32_t config[4];
+		float shape[4];
+		float highlights[4];
 	};
+
+	// The most sprites there is room for (the buffers are made for this many; a quality sets how many are used).
+	static constexpr int MAX_HIGHLIGHTS = 2048;
+
+	// Render thread, one of each per view. The list of sprites of a frame (see the glsl) and the accumulation buffer of the discs.
+	LocalVector<RID> sprite_buffers;
+	LocalVector<RID> accumulation_buffers;
+	Size2i accumulation_size;
+
+	void _ensure_highlight_buffers(uint32_t p_view_count, const Size2i &p_half_size);
 
 	Mutex mutex; // The settings are set on the main thread and read on the render thread.
 	Settings settings;
@@ -83,4 +105,5 @@ public:
 	void set_settings(const Settings &p_settings);
 
 	PostProcessDepthOfFieldEffect();
+	~PostProcessDepthOfFieldEffect();
 };

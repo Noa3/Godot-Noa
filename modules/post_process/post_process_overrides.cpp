@@ -402,6 +402,19 @@ void PostProcessDepthOfField::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_quality", "quality"), &PostProcessDepthOfField::set_quality);
 	ClassDB::bind_method(D_METHOD("get_quality"), &PostProcessDepthOfField::get_quality);
 
+	ClassDB::bind_method(D_METHOD("set_blade_count", "count"), &PostProcessDepthOfField::set_blade_count);
+	ClassDB::bind_method(D_METHOD("get_blade_count"), &PostProcessDepthOfField::get_blade_count);
+	ClassDB::bind_method(D_METHOD("set_blade_curvature", "curvature"), &PostProcessDepthOfField::set_blade_curvature);
+	ClassDB::bind_method(D_METHOD("get_blade_curvature"), &PostProcessDepthOfField::get_blade_curvature);
+	ClassDB::bind_method(D_METHOD("set_blade_rotation", "degrees"), &PostProcessDepthOfField::set_blade_rotation);
+	ClassDB::bind_method(D_METHOD("get_blade_rotation"), &PostProcessDepthOfField::get_blade_rotation);
+	ClassDB::bind_method(D_METHOD("set_highlight_discs", "enabled"), &PostProcessDepthOfField::set_highlight_discs);
+	ClassDB::bind_method(D_METHOD("has_highlight_discs"), &PostProcessDepthOfField::has_highlight_discs);
+	ClassDB::bind_method(D_METHOD("set_highlight_threshold", "threshold"), &PostProcessDepthOfField::set_highlight_threshold);
+	ClassDB::bind_method(D_METHOD("get_highlight_threshold"), &PostProcessDepthOfField::get_highlight_threshold);
+	ClassDB::bind_method(D_METHOD("set_highlight_intensity", "intensity"), &PostProcessDepthOfField::set_highlight_intensity);
+	ClassDB::bind_method(D_METHOD("get_highlight_intensity"), &PostProcessDepthOfField::get_highlight_intensity);
+
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "method", PROPERTY_HINT_ENUM, "Renderer,Layered"), "set_method", "get_method");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "mode", PROPERTY_HINT_ENUM, "Physical,Range"), "set_mode", "get_mode");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "focus_distance", PROPERTY_HINT_RANGE, "0.05,1000,0.01,or_greater,exp,suffix:m"), "set_focus_distance", "get_focus_distance");
@@ -416,6 +429,12 @@ void PostProcessDepthOfField::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "blur_amount", PROPERTY_HINT_RANGE, "0,1,0.001,or_greater"), "set_blur_amount", "get_blur_amount");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_blur_radius", PROPERTY_HINT_RANGE, "0.002,0.1,0.001"), "set_max_blur_radius", "get_max_blur_radius");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "quality", PROPERTY_HINT_ENUM, "Automatic,Low,Medium,High,Ultra"), "set_quality", "get_quality");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "blade_count", PROPERTY_HINT_RANGE, "0,16,1"), "set_blade_count", "get_blade_count");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "blade_curvature", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_blade_curvature", "get_blade_curvature");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "blade_rotation", PROPERTY_HINT_RANGE, "-180,180,0.1,degrees"), "set_blade_rotation", "get_blade_rotation");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "highlight_discs"), "set_highlight_discs", "has_highlight_discs");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "highlight_threshold", PROPERTY_HINT_RANGE, "1,100,0.1,or_greater"), "set_highlight_threshold", "get_highlight_threshold");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "highlight_intensity", PROPERTY_HINT_RANGE, "0,8,0.01,or_greater"), "set_highlight_intensity", "get_highlight_intensity");
 
 	BIND_ENUM_CONSTANT(MODE_PHYSICAL);
 	BIND_ENUM_CONSTANT(MODE_RANGE);
@@ -435,9 +454,68 @@ void PostProcessDepthOfField::_validate_property(PropertyInfo &p_property) const
 	if ((physical_only && mode != MODE_PHYSICAL) || (range_only && mode != MODE_RANGE)) {
 		p_property.usage |= PROPERTY_USAGE_READ_ONLY;
 	}
-	if ((p_property.name == "max_blur_radius" || p_property.name == "quality") && method != METHOD_LAYERED) {
+	const bool layered_only = p_property.name == "max_blur_radius" || p_property.name == "quality" || p_property.name.begins_with("blade_") || p_property.name.begins_with("highlight_");
+	if (layered_only && method != METHOD_LAYERED) {
 		p_property.usage |= PROPERTY_USAGE_READ_ONLY;
 	}
+	if ((p_property.name == "highlight_threshold" || p_property.name == "highlight_intensity") && !highlight_discs) {
+		p_property.usage |= PROPERTY_USAGE_READ_ONLY;
+	}
+}
+
+void PostProcessDepthOfField::set_blade_count(int p_count) {
+	blade_count = CLAMP(p_count, 0, 16);
+	emit_changed();
+}
+
+int PostProcessDepthOfField::get_blade_count() const {
+	return blade_count;
+}
+
+void PostProcessDepthOfField::set_blade_curvature(float p_curvature) {
+	blade_curvature = CLAMP(p_curvature, 0.0f, 1.0f);
+	emit_changed();
+}
+
+float PostProcessDepthOfField::get_blade_curvature() const {
+	return blade_curvature;
+}
+
+void PostProcessDepthOfField::set_blade_rotation(float p_degrees) {
+	blade_rotation = CLAMP(p_degrees, -180.0f, 180.0f);
+	emit_changed();
+}
+
+float PostProcessDepthOfField::get_blade_rotation() const {
+	return blade_rotation;
+}
+
+void PostProcessDepthOfField::set_highlight_discs(bool p_enabled) {
+	highlight_discs = p_enabled;
+	notify_property_list_changed();
+	emit_changed();
+}
+
+bool PostProcessDepthOfField::has_highlight_discs() const {
+	return highlight_discs;
+}
+
+void PostProcessDepthOfField::set_highlight_threshold(float p_threshold) {
+	highlight_threshold = MAX(p_threshold, 1.0f);
+	emit_changed();
+}
+
+float PostProcessDepthOfField::get_highlight_threshold() const {
+	return highlight_threshold;
+}
+
+void PostProcessDepthOfField::set_highlight_intensity(float p_intensity) {
+	highlight_intensity = MAX(p_intensity, 0.0f);
+	emit_changed();
+}
+
+float PostProcessDepthOfField::get_highlight_intensity() const {
+	return highlight_intensity;
 }
 
 void PostProcessDepthOfField::set_method(Method p_method) {

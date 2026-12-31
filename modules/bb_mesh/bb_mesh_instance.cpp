@@ -308,7 +308,9 @@ void BBMeshInstance::_gpu_update(float p_global_threshold) {
 					params.planes[i] = Plane(n / len, d / len);
 				}
 			}
-			params.cone_culling = xf.basis.determinant() > 0.0f && _cones_valid_for_material();
+			// The cone test assumes view rays from the camera position: not valid for an orthogonal camera
+			// (parallel rays) and not for mirrored transforms (front faces turn around).
+			params.cone_culling = cam->get_projection() == Camera3D::PROJECTION_PERSPECTIVE && xf.basis.determinant() > 0.0f && _cones_valid_for_material();
 		}
 	}
 	gpu->queue_select(params);

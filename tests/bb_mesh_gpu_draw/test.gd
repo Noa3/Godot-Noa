@@ -127,5 +127,40 @@ func _initialize() -> void:
 	cam.look_at_from_position(Vector3(0.0, 0.8, 4.0), Vector3(0, 0, 0))
 	await _frames(3)
 	check(inst.get_gpu_cluster_count() > 0, "and they are back when it is in view")
+	# --- transforms and cameras where cone (and view) culling must not remove visible clusters
+	var ref_shot := await _shot()
+	for variant in ["mirrored", "non-uniform", "rotated", "orthogonal"]:
+		inst.transform = Transform3D.IDENTITY
+		cam.projection = Camera3D.PROJECTION_PERSPECTIVE
+		match variant:
+			"mirrored":
+				inst.scale = Vector3(-1, 1, 1)
+			"non-uniform":
+				inst.scale = Vector3(1.6, 0.7, 1.0)
+			"rotated":
+				inst.rotation_degrees = Vector3(30, 50, 10)
+			"orthogonal":
+				cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+				cam.size = 7.0
+				inst.position = Vector3(2.2, 0, 0) # Off-axis: radial view rays and parallel ones differ here.
+		ProjectSettings.set_setting("rendering/bb_mesh/gpu", true)
+		inst.cone_culling = 0
+		var on_shot := await _shot()
+		check(inst.is_gpu_active(), variant + ": GPU path active")
+		var auto_tris := inst.get_gpu_triangle_count()
+		inst.cone_culling = 2
+		await _frames(3)
+		var off_tris := inst.get_gpu_triangle_count()
+		inst.cone_culling = 0
+		if variant == "rotated":
+			check(auto_tris < off_tris, "rotated: cone culling still works (%d < %d triangles)" % [auto_tris, off_tris])
+		else:
+			check(auto_tris == off_tris, "%s: cone culling is switched off for this transform or camera (%d = %d triangles)" % [variant, auto_tris, off_tris])
+		ProjectSettings.set_setting("rendering/bb_mesh/gpu", false)
+		var cpu_shot := await _shot()
+		var dv := _diff(on_shot, cpu_shot)
+		print("%s: pixels that differ between GPU (culling on) and CPU path: %.4f" % [variant, dv])
+		check(dv < 0.01, variant + ": nothing visible is culled away")
+		ProjectSettings.set_setting("rendering/bb_mesh/gpu", true)
 	print("RESULT: ", "PASS" if failures == 0 else "FAIL (%d)" % failures)
 	quit(0 if failures == 0 else 1)

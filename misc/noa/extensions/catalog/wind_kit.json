@@ -1,7 +1,7 @@
 {
 	"id": "wind_kit",
 	"name": "Wind Kit",
-	"version": "1.0.2",
+	"version": "1.0.3",
 	"description": "One wind for grass, trees, particles and water: a wind model with travelling gust bands, shared shader parameters (global uniforms), ready-made grass and tree shaders and a demo scene. GDScript and shaders only, runs in every build of Godot-Noa.",
 	"license": "Noa Additions, see LICENSE-NOA.md",
 	"install_to": "res://addons/wind_kit",
@@ -10,6 +10,6 @@
 		"After installing, enable the plugin Wind Kit in Project Settings > Plugins once (it declares the shader parameters), then add a WindSystem node to the scene.",
 		"Taken from an own game of the author (shared wind model), rewritten in GDScript. No third-party code or assets."
 	],
-	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/wind_kit-1.0.2.zip",
-	"sha256": "aecf59133efb3e88782c8d2463cb83a5a9fb43b6c25839ad2243b4a510fa1f15"
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/wind_kit-1.0.3.zip",
+	"sha256": "3090f0e7eea17348623fcc093f90628a97d229592c1dd9aa48935d104727c1c2"
 }

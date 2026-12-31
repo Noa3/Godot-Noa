@@ -127,3 +127,7 @@ Eigene Arbeit für Godot-Noa, kein fremder Code und keine fremden Bilder. Die Be
 ## Big worlds (FloatingOrigin)
 
 With the `FloatingOrigin` of the Godot-Noa module large_world, `DecalTrail3D` and `DecalRibbon3D` follow the shift of the world: footprints and tyre ribbons go on without a jump (a shift is not counted as a walk, ribbons that are being drawn move with the world). `DecalManager` already did this for the decals themselves. Without a FloatingOrigin nothing changes.
+
+## Mit der Bodenkarte (SurfaceStateMap)
+
+Steht in der Szene eine `SurfaceStateMap` (Engine-Modul `surface_state`) und liegt der Boden unter einem `DecalTrail3D` in ihrem Fenster, drückt der Trail den Fußabdruck oder die Reifenspur in die Karte, statt Decals zu setzen: echte Tiefe, Profil, Matsch, Wasser im Abdruck, Gras legt sich hin, und es kostet kein Decal-Budget. Wände, Hänge und Boden außerhalb des Fensters bekommen weiter Decals. Ohne Karte (oder ohne das Modul) ändert sich nichts. Einstellungen in der Gruppe **Surface state map**: `use_surface_state`, `state_depth`, `state_width`, `state_options`. Spuren mit Bändern (`use_ribbons`) gehen nicht in die Karte; dafür `use_ribbons` ausschalten. Signal `stamped_state(position)`.

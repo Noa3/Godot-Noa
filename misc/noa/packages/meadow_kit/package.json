@@ -1,7 +1,7 @@
 {
 	"id": "meadow_kit",
 	"name": "Meadow Kit",
-	"version": "1.0.1",
+	"version": "1.0.2",
 	"description": "A stylised meadow from code: rolling ground with a path, grass that follows the camera and parts around a walker, flowers, trees from leaf-card crowns, rocks, far hills, painted sky, haze, cloud and tree shadows, drifting petals. One Meadow node, three quality steps (low for phones and Compatibility, medium, high), the same look in Forward+, Mobile and Compatibility. GDScript and shaders only, no textures.",
 	"install_to": "res://addons/meadow_kit",
 	"addon_dir": "addons/meadow_kit",

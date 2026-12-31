@@ -59,5 +59,6 @@ void fragment() {
 	col *= mix(0.22, 1.0, pow(v_depth, 1.7)); // inside the crown is dark, the outside catches the light
 	col += paint * meadow_dec(u_sun_tint) * pow(v_light, 2.5) * (1.0 - rim) * 0.35; // warm highlight on the sun side
 	col = meadow_haze(col, v_world, INV_VIEW_MATRIX[3].xyz);
+	col = meadow_grade(col, SCREEN_UV, mix(0.5, 1.0, v_light));
 	ALBEDO = meadow_out(col);
 }

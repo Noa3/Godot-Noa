@@ -546,6 +546,39 @@ runs in the developer's own tools and account.
 - The editor's MCP server (`--enable-mcp`) needs nothing new: the skill uses it only to look at the editor (`wait_for_idle`, `editor_get_errors`,
   `reimport_files`, `editor_ui_screenshot`). Building runs on the command line, so no second interface and no code evaluation in the editor is needed.
 
+## When the layers are not enough (0.27.0)
+
+Found with a hard test figure (a winged character cut out of one picture, kept out of the repository): the rig and the tools worked on what
+they were given, but only about 40 % of the character was in a layer, and nothing said so. Three helps, all optional:
+
+- **Coverage check** (`editor/coverage.gd`, `PuppeteerCoverage`): compares the layers with the picture they were cut from and says how much of
+  the character is in a layer, where the biggest gaps are (as rectangles in canvas pixels), and how much of the layers lies on plain page
+  background (a halo, a fill that reached outside). The character is what differs from the page colour (the median of the picture's border)
+  or what is not transparent; page-coloured parts that an outline closes around (white feathers, a white dress) count as character, because
+  only background connected to the border is background. It works on a grid of at most 640 cells along the long side (about a second for a
+  2000 px picture). Where it appears: `layers.json` can name the picture (`"picture": "art.png"`, inside the folder); the import then adds a
+  warning when less than 90 % is covered or more than 3 % lies on background; the command `coverage <layers.json|art.psd> [picture] [--out
+  overlay.png]` prints the result and writes a picture (gaps red, layers on background blue); the Studio's Layers step has **Check the layers
+  against the picture** (asks for the picture when the layers.json names none; writes `<name>.coverage.png` next to the source). Not
+  possible without a picture; a PSD's own merged picture is not read yet.
+- **Notes in the preset report** (`PuppeteerPresets.missing_notes`): after the presets the report says what the layer names left out: no
+  brow layer, no body layer (breathing has nothing to move), only one eye or one side lock, and layers on the head that have no role and so
+  stay where they are when the head turns (listed by name with the advice to give them a role name).
+- **Edge clean-up** (`editor/edge_clean.gd`, `PuppeteerEdgeClean`), off unless asked, because it changes the artist's pixels: takes the page
+  colour out of partly transparent edge pixels and makes up to N pixels of rim that have the page colour and touch the edge transparent
+  (it stops at an outline of another colour). `clean-edges <layers.json> <folder|-> [--width N] [--background RRGGBB] [--preview file.png]` shows
+  original and result side by side or writes cleaned copies into a new folder (the originals are never changed), and `import-layers
+  --clean-edges [RRGGBB] [--edge-width N]` applies it while importing (the report says how many pixels changed). On the hard test figure it
+  was not the cure: the white band around the torso and feathers lay on the character's own white clothing, not on the page, and the clean-up
+  would have eaten real white; the coverage check said so (3 % of the layers on background). The preview is how a person finds that out.
+
+`tests/run_coverage.gd` (59 checks) draws its own picture in code (a round head, a body, a wing): full and partial coverage with the gap in
+the right place, a transparent page, a halo, the refusals, the layers.json key and the import report, the clean-up (rim, white inside kept,
+outline stops it, a pixel mixed with white), the notes, the three commands and the Studio button.
+
+Not done (ideas): a tool that extends a layer under its neighbours so a turn shows no gap, an AI-helper commission "paint the hidden part
+of layer X", and cutting missing parts from the picture with a segmentation tool.
+
 ## Not done yet
 
 Chain physics from `.iki` (only if a real figure uses them or hair and tails clearly gain over the springs we have; none of the example models does), `.inp` import, an MCP route for the AI helper, moving a pin by dragging.

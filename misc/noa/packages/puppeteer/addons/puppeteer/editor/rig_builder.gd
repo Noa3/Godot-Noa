@@ -48,6 +48,12 @@ static func import_layers(json_path: String, puppet_path: String, options := {})
 	return _import(psd, json_path, puppet_path, options, report)
 
 
+## Compares the layers of [param source_path] (layers.json or PSD) with the picture they were cut from and returns the result of
+## [method PuppeteerCoverage.analyze]; see there. [param picture_path] "" = the "picture" of the layers.json.
+static func check_coverage(source_path: String, picture_path := "") -> Dictionary:
+	return PuppeteerCoverage.from_files(source_path, picture_path)
+
+
 ## Reads the pictures of a PSD or of a layers.json (by its extension) in the form [method build_document] takes.
 static func read_source(path: String) -> Dictionary:
 	if path.get_extension().to_lower() == "json":
@@ -119,11 +125,21 @@ static func read_layers(json_path: String) -> Dictionary:
 		order += 1
 	if not problems.is_empty():
 		return fail.call("%s: %s" % [json_path, " ".join(problems)])
-	return {"error": "", "width": width, "height": height, "layers": layers, "warnings": warnings}
+	var picture := String(spec.get("picture", ""))
+	if picture != "" and (picture.is_absolute_path() or picture.contains("..")):
+		warnings.append("\"picture\" must be a path inside the folder of the layer list (%s); it is ignored." % picture)
+		picture = ""
+	return {"error": "", "width": width, "height": height, "layers": layers, "warnings": warnings,
+			"picture": "" if picture == "" else dir.path_join(picture)}
 
 
 static func _import(psd: Dictionary, source_path: String, puppet_path: String, options: Dictionary, report: Dictionary) -> Dictionary:
 	report["warnings"].append_array(psd["warnings"])
+	var clean: Variant = options.get("clean_edges", null)
+	if clean is Dictionary:
+		var t := PuppeteerEdgeClean.clean_source(psd, clean.get("background", Color.WHITE), int(clean.get("width", 3)), int(clean.get("tolerance", 15)))
+		report["warnings"].append("Edge clean-up (background %s, up to %d px): %d layers changed, %d pixels made transparent, %d recoloured." % [
+				(clean.get("background", Color.WHITE) as Color).to_html(false), int(clean.get("width", 3)), t["layers"], t["removed"], t["recoloured"]])
 	var existing := {}
 	if FileAccess.file_exists(puppet_path):
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(puppet_path))
@@ -162,6 +178,14 @@ static func _import(psd: Dictionary, source_path: String, puppet_path: String, o
 	var rep: Dictionary = built["report"]
 	rep["ok"] = true
 	rep["warnings"].append_array(report["warnings"])
+	if String(psd.get("picture", "")) != "":
+		var picture := PuppeteerCoverage.load_picture(String(psd["picture"]))
+		var cov := PuppeteerCoverage.analyze(psd, picture) if picture != null else {"ok": false, "error": "Cannot read the picture %s." % psd["picture"]}
+		rep["coverage"] = cov
+		if cov["ok"]:
+			rep["warnings"].append_array(PuppeteerCoverage.notes(cov))
+		else:
+			rep["warnings"].append("Coverage check skipped: %s" % cov["error"])
 	rep["created"] = existing.is_empty()
 	return rep
 

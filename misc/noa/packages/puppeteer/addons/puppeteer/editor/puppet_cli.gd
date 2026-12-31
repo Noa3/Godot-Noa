@@ -4,7 +4,7 @@ extends SceneTree
 ##
 ##   godot --headless --path <project> -s res://addons/puppeteer/editor/puppet_cli.gd -- <command> [arguments]
 ##
-## Commands: help, info, validate, import-layers, import-psd, presets, points, methods, call, check, render, vowels. `help` lists them with their arguments.
+## Commands: help, info, validate, import-layers, import-psd, coverage, clean-edges, presets, points, methods, call, check, render, vowels. `help` lists them with their arguments.
 ## The project must have been opened once (`godot --headless --editor --quit --path <project>`) so the classes of the addon are known.
 ## `render` needs a display: run it under a virtual one (`xvfb-run -a godot --rendering-driver opengl3 --rendering-method gl_compatibility ...`).
 ##
@@ -15,10 +15,18 @@ const HELP := """Puppeteer command line (godot --headless --path <project> -s re
   info <figure.puppet>                     what the figure has: sliders (range, default), layers as a tree with their roles, key shapes,
                                            chains, springs, expressions, motions
   validate <figure.puppet>                 checks the file against the format; one line per problem
-  import-layers <layers.json> <figure.puppet> [--density N]
-                                           makes (or updates, keeping the rig) a figure from a folder of PNG layers, see FORMAT.md "layers.json"
-  import-psd <art.psd> <figure.puppet> [--density N]
+  import-layers <layers.json> <figure.puppet> [--density N] [--clean-edges [RRGGBB]] [--edge-width N]
+                                           makes (or updates, keeping the rig) a figure from a folder of PNG layers, see FORMAT.md "layers.json".
+                                           With a "picture" in the layers.json the import also says how much of the character is in a layer.
+                                           --clean-edges removes the page colour (default ffffff) from the layer edges, up to --edge-width px (3)
+  import-psd <art.psd> <figure.puppet> [--density N] [--clean-edges [RRGGBB]] [--edge-width N]
                                            the same from a layered PSD
+  coverage <layers.json|art.psd> [picture.png] [--out overlay.png]
+                                           compares the layers with the picture they were cut from: the share of the character that is in a
+                                           layer, the biggest gaps, layers lying on plain background; --out writes a picture (gaps red)
+  clean-edges <layers.json> <out-folder|-> [--background RRGGBB] [--width N] [--preview file.png]
+                                           shows (--preview: before and after side by side) or writes (a folder) the layers with the page colour
+                                           taken off their edges; nothing is written for "-" and the original files are never changed
   presets <figure.puppet> [kind ...]       adds the starting rig the layer names allow (head turn, blink, mouth, breath, hair, ...); no kind = all
   points <figure.puppet> <node>            the points of a layer's mesh or of a lattice/curve (index, x, y) and its place in the figure,
                                            for key shapes that move single points (add_offsets)
@@ -58,6 +66,8 @@ func _initialize() -> void:
 		"validate": code = _validate(rest)
 		"import-layers": code = _import(rest, false)
 		"import-psd": code = _import(rest, true)
+		"coverage": code = _coverage(rest)
+		"clean-edges": code = _clean_edges(rest)
 		"presets": code = _presets(rest)
 		"points": code = _points(rest)
 		"methods": code = _methods()
@@ -215,16 +225,103 @@ func _vowels(args: PackedStringArray) -> int:
 
 
 func _import(args: PackedStringArray, psd: bool) -> int:
-	var pos := _positional(args, ["--density"])
+	var pos := _positional(args, ["--density", "--edge-width"])
+	var clean_at := args.find("--clean-edges")
+	if clean_at >= 0 and clean_at + 1 < args.size() and not args[clean_at + 1].begins_with("--") and args[clean_at + 1].is_valid_html_color():
+		pos = _positional(args, ["--density", "--edge-width", "--clean-edges"]) # a colour after the flag belongs to it
 	if pos.size() != 2:
 		return _wrong("%s needs the source and the figure file" % ("import-psd" if psd else "import-layers"))
 	var options := {}
 	if _flag(args, "--density") != "":
 		options["mesh_density"] = float(_flag(args, "--density"))
+	if clean_at >= 0:
+		var bg := Color.WHITE
+		if clean_at + 1 < args.size() and args[clean_at + 1].is_valid_html_color():
+			bg = Color.html(args[clean_at + 1])
+		options["clean_edges"] = {"background": bg, "width": int(_flag(args, "--edge-width", "3"))}
 	var report := PuppeteerRigBuilder.import_psd(pos[0], pos[1], options) if psd else PuppeteerRigBuilder.import_layers(pos[0], pos[1], options)
 	if not report.get("ok", false):
 		return _fail(String(report["error"]))
 	print(preload("psd_tools.gd").describe_report(report))
+	return 0
+
+
+func _coverage(args: PackedStringArray) -> int:
+	var pos := _positional(args, ["--out"])
+	if pos.is_empty() or pos.size() > 2:
+		return _wrong("coverage needs a layers.json or PSD and, unless the layers.json names one as \"picture\", the picture it was cut from")
+	var result := PuppeteerCoverage.from_files(pos[0], pos[1] if pos.size() > 1 else "")
+	if not result.get("ok", false):
+		return _fail(String(result["error"]))
+	print(PuppeteerCoverage.describe(result))
+	for note in PuppeteerCoverage.notes(result):
+		print("Warning: " + note)
+	var out := _flag(args, "--out")
+	if out != "":
+		var err := (result["overlay"] as Image).save_png(out)
+		if err != OK:
+			return _fail("cannot write %s (error %d)" % [out, err])
+		print("Wrote %s (the character that is in no layer is red, layers on plain background are blue)." % out)
+	return 0
+
+
+func _clean_edges(args: PackedStringArray) -> int:
+	var pos := _positional(args, ["--background", "--width", "--preview", "--tolerance"])
+	if pos.size() != 2:
+		return _wrong("clean-edges needs a layers.json and an output folder (or - to write nothing)")
+	var source := PuppeteerRigBuilder.read_layers(pos[0])
+	if String(source["error"]) != "":
+		return _fail(String(source["error"]))
+	var bg := Color.html(_flag(args, "--background", "ffffff"))
+	var width := int(_flag(args, "--width", "3"))
+	var tolerance := int(_flag(args, "--tolerance", "15"))
+	var before := (source["layers"] as Array).duplicate(true)
+	var totals := PuppeteerEdgeClean.clean_source(source, bg, width, tolerance)
+	print("Edge clean-up (background %s, up to %d px): %d layers changed, %d pixels made transparent, %d recoloured." % [bg.to_html(false), width, totals["layers"], totals["removed"], totals["recoloured"]])
+	var preview := _flag(args, "--preview")
+	if preview != "":
+		var w := int(source["width"])
+		var h := int(source["height"])
+		var a := Image.create(w, h, false, Image.FORMAT_RGBA8)
+		var b := Image.create(w, h, false, Image.FORMAT_RGBA8)
+		a.fill(Color(0.22, 0.22, 0.25))
+		b.fill(Color(0.22, 0.22, 0.25))
+		for i in (source["layers"] as Array).size():
+			var l: Dictionary = source["layers"][i]
+			if bool(l["is_group"]) or l["image"] == null:
+				continue
+			a.blend_rect(before[i]["image"], Rect2i(Vector2i.ZERO, (l["image"] as Image).get_size()), l["rect"].position)
+			b.blend_rect(l["image"], Rect2i(Vector2i.ZERO, (l["image"] as Image).get_size()), l["rect"].position)
+		var out := Image.create(w * 2 + 8, h, false, Image.FORMAT_RGBA8)
+		out.blit_rect(a, Rect2i(0, 0, w, h), Vector2i.ZERO)
+		out.blit_rect(b, Rect2i(0, 0, w, h), Vector2i(w + 8, 0))
+		if out.get_height() > 1400:
+			out.resize(roundi(out.get_width() * 1400.0 / out.get_height()), 1400, Image.INTERPOLATE_BILINEAR)
+		if out.save_png(preview) != OK:
+			return _fail("cannot write %s" % preview)
+		print("Wrote %s (original left, cleaned right)." % preview)
+	if pos[1] != "-":
+		DirAccess.make_dir_recursive_absolute(pos[1])
+		var spec: Variant = JSON.parse_string(FileAccess.get_file_as_string(pos[0]))
+		var by_path := {}
+		for l: Dictionary in source["layers"]:
+			if not bool(l["is_group"]):
+				by_path[String(l["path"])] = l
+		for entry: Dictionary in (spec as Dictionary)["layers"]:
+			var group := String(entry.get("group", "")).strip_edges().trim_prefix("/").trim_suffix("/")
+			var path := String(entry["name"]) if group == "" else group + "/" + String(entry["name"])
+			if by_path.has(path):
+				var err := (by_path[path]["image"] as Image).save_png(pos[1].path_join(String(entry["file"])))
+				if err != OK:
+					return _fail("cannot write %s (error %d)" % [entry["file"], err])
+		var f := FileAccess.open(pos[1].path_join("layers.json"), FileAccess.WRITE)
+		if f == null:
+			return _fail("cannot write layers.json in %s" % pos[1])
+		var out_spec: Dictionary = (spec as Dictionary).duplicate()
+		out_spec.erase("picture")
+		f.store_string(JSON.stringify(out_spec, "\t"))
+		f.close()
+		print("Wrote the cleaned layers and a layers.json to %s (the originals are unchanged)." % pos[1])
 	return 0
 
 

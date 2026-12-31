@@ -174,6 +174,70 @@ void GDScriptIdentifierObfuscator::obfuscate(const String &p_path, const String 
 		return; // Nothing in this file qualifies; leave it exactly as it was.
 	}
 
+	// Identifier nodes that are not references to a local, even though the parser (see
+	// `GDScriptParser::parse_identifier`) tags every identifier whose name matches a local in scope
+	// as that local: the attribute after a dot (`v.x += x`, `v.x` is not the parameter `x`), the
+	// callee of `super.name()`, the key of a Lua-style dictionary (`{ name = 1 }` is the string
+	// "name"), type names, and declarations (handled through their own declaration entry above).
+	// Renaming any of them would change what the game does.
+	HashSet<const void *> not_references;
+	for (GDP::Node *node = parser.list; node != nullptr; node = node->next) {
+		if (node->start_line == -1) {
+			continue;
+		}
+		switch (node->type) {
+			case GDP::Node::SUBSCRIPT: {
+				const GDP::SubscriptNode *subscript = static_cast<const GDP::SubscriptNode *>(node);
+				if (subscript->is_attribute) {
+					not_references.insert(subscript->attribute);
+				}
+			} break;
+			case GDP::Node::CALL: {
+				const GDP::CallNode *call = static_cast<const GDP::CallNode *>(node);
+				if (call->is_super && call->callee != nullptr) {
+					not_references.insert(call->callee);
+				}
+			} break;
+			case GDP::Node::DICTIONARY: {
+				const GDP::DictionaryNode *dictionary = static_cast<const GDP::DictionaryNode *>(node);
+				if (dictionary->style == GDP::DictionaryNode::LUA_TABLE) {
+					for (uint32_t i = 0; i < dictionary->elements.size(); i++) {
+						not_references.insert(dictionary->elements[i].key);
+					}
+				}
+			} break;
+			case GDP::Node::TYPE: {
+				const GDP::TypeNode *type = static_cast<const GDP::TypeNode *>(node);
+				for (const GDP::IdentifierNode *element : type->type_chain) {
+					not_references.insert(element);
+				}
+			} break;
+			case GDP::Node::PARAMETER:
+				not_references.insert(static_cast<const GDP::ParameterNode *>(node)->identifier);
+				break;
+			case GDP::Node::VARIABLE:
+				not_references.insert(static_cast<const GDP::VariableNode *>(node)->identifier);
+				break;
+			case GDP::Node::CONSTANT:
+				not_references.insert(static_cast<const GDP::ConstantNode *>(node)->identifier);
+				break;
+			case GDP::Node::FOR:
+				not_references.insert(static_cast<const GDP::ForNode *>(node)->variable);
+				break;
+			case GDP::Node::PATTERN: {
+				const GDP::PatternNode *pattern = static_cast<const GDP::PatternNode *>(node);
+				if (pattern->pattern_type == GDP::PatternNode::PT_BIND) {
+					not_references.insert(pattern->bind);
+				}
+			} break;
+			case GDP::Node::FUNCTION:
+				not_references.insert(static_cast<const GDP::FunctionNode *>(node)->identifier);
+				break;
+			default:
+				break;
+		}
+	}
+
 	// Pass 2: every reference. A key that pass 1 did not register (an excluded `@native` local, or
 	// simply none found) is left alone here too, so neither its declaration nor any of its
 	// occurrences gets renamed.
@@ -182,7 +246,7 @@ void GDScriptIdentifierObfuscator::obfuscate(const String &p_path, const String 
 			continue;
 		}
 		const GDP::IdentifierNode *id = static_cast<const GDP::IdentifierNode *>(node);
-		if (!_is_target_source(id->source)) {
+		if (!_is_target_source(id->source) || not_references.has(id)) {
 			continue;
 		}
 		const void *key = nullptr;

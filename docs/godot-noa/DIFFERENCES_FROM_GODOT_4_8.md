@@ -336,6 +336,7 @@ A fourth tested bundle (#786; Linux PC suite 2624/2624, cloud mono suite 2628/26
 
 - **Unity import.** The importers stay off in an ordinary Godot project and say so once, with an offer to turn them on (#748, #759). Object references set by prefab instances are kept (#761), 2D joints become Godot joints and work from C# (#756), the C# Input layer handles by-name keys, `anyKeyDown`, scroll delta and joystick names (#755), and API batch 2 adds platform symbols, checked on three public Unity projects (#762).
 - **Build protection** (**option**). Local names (variables, parameters, loop variables) can be renamed on export; local names are never reachable by a string, so no exclusion list is needed (#760). The same file now documents why renaming private functions was deliberately not built.
+- **Build protection: strings** (**option**). `gdscript/obfuscate_strings` hides string literals inside function bodies in exported scripts (scrambled text, same value at run time); constants, match patterns, annotations, class-level code and by-name lookups stay readable, and a report lists them. A hurdle against casual reading, not secrecy.
 - **Packages and editor.** Test Framework as an optional **package** (#425). Check Compatibility also finds deprecated names that have no dot in front (#767). The project manager finds an editor named `<name>-double` as well as `<name>.double` (#766).
 - **Benchmarks.** The physics/render benchmark timeout scales with the number of bodies (#764).
 

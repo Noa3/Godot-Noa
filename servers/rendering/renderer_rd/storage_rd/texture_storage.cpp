@@ -1652,13 +1652,25 @@ void TextureStorage::_texture_2d_update(RID p_texture, const Ref<Image> &p_image
 	RD::get_singleton()->texture_update(tex->rd_texture, p_layer, validated->get_data());
 }
 
+void TextureStorage::texture_mark_updated_at_runtime(Texture *p_texture) {
+	if (!p_texture->updated_at_runtime) {
+		p_texture->updated_at_runtime = true;
+		runtime_update_epoch++;
+	}
+}
+
 void TextureStorage::texture_2d_update(RID p_texture, const Ref<Image> &p_image, int p_layer) {
 	_texture_2d_update(p_texture, p_image, p_layer, false);
+	Texture *tex = texture_owner.get_or_null(p_texture);
+	if (tex) {
+		texture_mark_updated_at_runtime(tex);
+	}
 }
 
 void TextureStorage::texture_3d_update(RID p_texture, const Vector<Ref<Image>> &p_data) {
 	Texture *tex = texture_owner.get_or_null(p_texture);
 	ERR_FAIL_NULL(tex);
+	texture_mark_updated_at_runtime(tex);
 	ERR_FAIL_COND(tex->type != TextureStorage::TYPE_3D);
 
 	Image::Image3DValidateError verr = Image::validate_3d_image(tex->format, tex->width, tex->height, tex->depth, tex->mipmaps > 1, p_data);
@@ -1700,6 +1712,7 @@ void TextureStorage::texture_external_update(RID p_texture, int p_width, int p_h
 void TextureStorage::texture_proxy_update(RID p_texture, RID p_proxy_to) {
 	Texture *tex = texture_owner.get_or_null(p_texture);
 	ERR_FAIL_NULL(tex);
+	texture_mark_updated_at_runtime(tex);
 	ERR_FAIL_COND(!tex->is_proxy);
 	Texture *proxy_to = texture_owner.get_or_null(p_proxy_to);
 	ERR_FAIL_NULL(proxy_to);
@@ -2053,6 +2066,7 @@ RID TextureStorage::texture_drawable_get_default_material() const {
 void TextureStorage::texture_replace(RID p_texture, RID p_by_texture) {
 	Texture *tex = texture_owner.get_or_null(p_texture);
 	ERR_FAIL_NULL(tex);
+	texture_mark_updated_at_runtime(tex);
 	ERR_FAIL_COND(tex->proxy_to.is_valid()); //can't replace proxy
 	Texture *by_tex = texture_owner.get_or_null(p_by_texture);
 	ERR_FAIL_NULL(by_tex);
@@ -2123,6 +2137,7 @@ void TextureStorage::rd_texture_replacements_take(LocalVector<Pair<RID, RID>> &r
 void TextureStorage::texture_replace_compatible(RID p_texture, RID p_by_texture) {
 	Texture *tex = texture_owner.get_or_null(p_texture);
 	ERR_FAIL_NULL(tex);
+	texture_mark_updated_at_runtime(tex);
 	ERR_FAIL_COND(tex->proxy_to.is_valid()); //can't replace proxy
 	Texture *by_tex = texture_owner.get_or_null(p_by_texture);
 	ERR_FAIL_NULL(by_tex);

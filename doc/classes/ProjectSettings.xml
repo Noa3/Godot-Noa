@@ -3442,6 +3442,24 @@
 		<member name="rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality] on mobile devices, due to performance concerns or driver support.
 		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/enabled" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], a [OmniLight3D] or [SpotLight3D] shadow that has to be redrawn every frame (because something moves inside the light's range) keeps the depth of the shadow casters that did not change for a while and only draws the moving ones on top. The result is the same as drawing everything. Costs video memory, see [member rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb]. Only used by the Forward+ and Mobile renderers. Changing this needs a restart.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/lod_max_age" type="int" setter="" getter="" default="0">
+			The kept shadow depth is made again whenever one of the static casters changes its level of detail, which keeps the image exactly the same as without the cache. A camera that moves through a scene with many meshes with levels of detail makes that happen often, and then the cache saves little. If this is above [code]0[/code], a copy may keep the levels of detail it was made with for this many frames, even if the camera moved on. Shadows then show slightly older levels of detail of the static casters, the same as a shadow that is not redrawn does without the cache. [code]0[/code] keeps the result exact.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb" type="int" setter="" getter="" default="64">
+			The most video memory in megabytes the kept shadow depth of all lights may use together. When it is used up, lights without a kept copy draw as usual.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb.mobile" type="int" setter="" getter="" default="16">
+			Lower-end override for [member rendering/lights_and_shadows/positional_shadow/static_cache/max_memory_mb] on mobile devices.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters" type="int" setter="" getter="" default="8">
+			The static shadow cache is only used for a light shadow when at least this many shadow casters did not change and they are at least as many as the moving ones.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/min_static_frames" type="int" setter="" getter="" default="30">
+			How many frames a shadow caster must stay unchanged (position, mesh, material, visibility) before it counts as static for the static shadow cache.
+		</member>
 		<member name="rendering/lights_and_shadows/sdf_far_shadows/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], directional lights with shadows keep casting soft shadows beyond [member DirectionalLight3D.directional_shadow_max_distance]. The shadows are traced through the signed distance field that SDFGI builds, so they come from the large, static geometry that SDFGI sees (terrain, buildings, rocks) and are much softer and coarser than shadow maps. They fade in where the shadow maps fade out.
 			[b]Note:[/b] Only works in the Forward+ renderer, and only while [member Environment.sdfgi_enabled] is [code]true[/code] for the active [Environment]. Shadows can only come from geometry inside the SDFGI cascades, see [member Environment.sdfgi_max_distance].

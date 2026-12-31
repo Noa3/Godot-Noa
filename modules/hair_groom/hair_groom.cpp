@@ -487,7 +487,7 @@ Ref<ArrayMesh> HairGroom::build_ribbon_mesh_with(const MeshOptions &p_options, c
 
 	Ref<ArrayMesh> mesh;
 	mesh.instantiate();
-	mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
+	mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays, Array(), Dictionary(), p_options.dynamic ? Mesh::ARRAY_FLAG_USE_DYNAMIC_UPDATE : 0);
 	mesh->set_custom_aabb(bounds);
 	return mesh;
 }

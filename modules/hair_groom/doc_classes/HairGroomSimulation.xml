@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="HairGroomSimulation" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Moves the strands of a [HairGroom3D] with gravity, wind and collision, using the [StrandSolver].
+	</brief_description>
+	<description>
+		[HairGroomSimulation] simulates a few guide strands and lets all other strands of the full hair (level 0 of [HairGroom3D]) follow them. [member guide_count] strands, spread evenly over the head, are put into a [StrandSolver] with their roots pinned to the head. Each other strand follows its three nearest guides: it takes their displacement from the rest pose, weighted by the distance of the roots, so a strand keeps its own shape and moves like its neighbors. The new vertex positions are written into the mesh every physics frame, on worker threads for the strands and as one upload.
+		Make it a child of the [HairGroom3D] (or set [member hair_path]). It needs the [StrandSolver] class, which the module [code]strand_solver[/code] provides; without it the node does nothing and the hair stays at rest. It does nothing in the editor.
+		[b]Limits.[/b] Only the first level moves: the levels with fewer strands and the cards stay at rest, so use a [member HairGroom3D.lod_distance] large enough, or turn the simulation off for far characters. Normals and tangents stay at rest, so the hair is shaded as at rest and the pixel-width widening of the strand shader uses the rest direction. The bending of the solver resists from a straight pose, so curly hair is pulled straighter by [member bending]; turn it off for curls. The settings are the same for every strand.
+		[codeblock]
+		var simulation := HairGroomSimulation.new()
+		simulation.collision_shapes = [$"../Head/HeadSphere".get_path()]
+		$Hair.add_child(simulation)
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_deform_time_usec" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the time in microseconds that the last step took to move all strands and upload the vertices.
+			</description>
+		</method>
+		<method name="get_moved_vertices" qualifiers="const">
+			<return type="PackedVector3Array" />
+			<description>
+				Returns the vertex positions of the first level as they were last sent to the graphics card, or an empty array when the simulation is not active. For tests and tools.
+			</description>
+		</method>
+		<method name="get_simulated_strand_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of guide strands that the solver simulates.
+			</description>
+		</method>
+		<method name="get_step_time_usec" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the time in microseconds that the solver took in the last step.
+			</description>
+		</method>
+		<method name="is_active" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if the simulation is set up: there is a groom, the solver exists and the mesh can be updated.
+			</description>
+		</method>
+		<method name="reset">
+			<return type="void" />
+			<description>
+				Sets the simulation up again from the rest pose of the groom.
+			</description>
+		</method>
+		<method name="step">
+			<return type="void" />
+			<param index="0" name="delta" type="float" />
+			<description>
+				Does one step by hand. Done by the node itself every physics frame while [member enabled] is [code]true[/code]. A [param delta] above 1/30 s is cut to 1/30 s.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="bend_compliance" type="float" setter="set_bend_compliance" getter="get_bend_compliance" default="0.0001">
+			How soft the bending is. 0 is stiff, larger values are softer. Only used with [member bending].
+		</member>
+		<member name="bending" type="bool" setter="set_bending" getter="is_bending" default="true">
+			If [code]true[/code], the guide strands resist bending (from a straight pose). If [code]false[/code], they are chains that only keep their length.
+		</member>
+		<member name="collision_shapes" type="NodePath[]" setter="set_collision_shapes" getter="get_collision_shapes" default="[]">
+			Paths of [CollisionShape3D] nodes that the hair does not enter. [SphereShape3D] and [CapsuleShape3D] are used (with the scale of the node); other shapes are ignored. Put them on the head, neck and shoulders.
+		</member>
+		<member name="damping" type="float" setter="set_damping" getter="get_damping" default="4.0">
+			How fast the guide strands lose speed, per second. Larger values make the hair settle sooner.
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], the hair is not stepped and stays where it is.
+		</member>
+		<member name="gravity" type="Vector3" setter="set_gravity" getter="get_gravity" default="Vector3(0, -9.81, 0)">
+			The gravity in world space, in meters per second squared.
+		</member>
+		<member name="guide_count" type="int" setter="set_guide_count" getter="get_guide_count" default="1500">
+			The number of strands that are simulated. More guides follow the hair more closely and cost time in the solver; the other strands only cost time for following.
+		</member>
+		<member name="hair_path" type="NodePath" setter="set_hair_path" getter="get_hair_path" default="NodePath(&quot;&quot;)">
+			The [HairGroom3D] to move. If empty, the parent is used.
+		</member>
+		<member name="substeps" type="int" setter="set_substeps" getter="get_substeps" default="4">
+			The substeps of the solver per physics frame (at least 4).
+		</member>
+		<member name="wind" type="Vector3" setter="set_wind" getter="get_wind" default="Vector3(0, 0, 0)">
+			The speed of the wind in world space, in meters per second.
+		</member>
+		<member name="wind_drag" type="float" setter="set_wind_drag" getter="get_wind_drag" default="1.0">
+			How strongly the wind pushes the strands.
+		</member>
+	</members>
+</class>

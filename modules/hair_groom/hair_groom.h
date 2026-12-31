@@ -66,6 +66,7 @@ public:
 		Vector3 center;
 		bool occlusion = true;
 		float occlusion_cell_size = 0.003;
+		bool dynamic = false; // The vertices will be updated by the rendering server later (hair simulation).
 	};
 
 	// Settings of build_card_mesh().

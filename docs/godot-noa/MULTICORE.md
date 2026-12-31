@@ -70,6 +70,28 @@ crossing between the two chiplets: on one chiplet with 16 threads `pool_group_li
 `pool_group_light` 5999 but `pool_group_big` 27071, so the big groups lose what they gain from 16 threads. No cap is
 set by default.
 
+## Synchronous group tasks (`run_native_group_task`)
+
+Physics steps add a group, then wait for it at once. The waiting thread used to sleep on a semaphore
+while every pool thread was woken one by one (one system call each, all from the calling thread).
+`WorkerThreadPool::run_template_group_task()` / `run_native_group_task()` do the same work, but:
+
+* the calling thread takes part in claiming elements, so it never sleeps while work is left;
+* only one pool thread is woken by the caller, and every thread that picks up a task wakes two more while
+  tasks are waiting (`unnotified_tasks`, doubling per step: 32 threads are up after 5 steps instead of 31
+  system calls from the main thread);
+* tasks nobody has started yet are taken out of the queue when the caller has claimed the last element,
+  so small groups cost no wake-ups at all.
+
+Elements also run on the calling thread, with that thread's state (it is not a pool thread: no `Node`
+thread guards are reset), so the call is only for plain computation. Used by GodotPhysics 2D and 3D
+(constraint setup, island solve). Not used where elements touch scene nodes (`SceneTree` thread groups)
+or where the caller must not block (`add_group_task` for scripts).
+
+Cloud, 4 cores (microseconds per group, async / synchronous): 2 elements 24 / 13, 1000 elements on 4 tasks
+77 / 47, 200000 elements on 4 tasks 1533 / 1274. GodotPhysics 3D pile of 600 boxes on 4 pool threads:
+1075 to 885 µs per frame; 1000 independent islands 357 to 308; 2D 2000 islands 550 to 492.
+
 See the pull requests for the step by step changes and the measured tables.
 
 ## Group width and gradual wake-up (32 logical cores)
@@ -82,3 +104,15 @@ Two changes, both without a different result (only the order and the threads of 
 * **Gradual wake-up.** Such a group posts 2 tasks. Each task times its first few elements and wakes more (at most as many as are running, so 2, 4, 8, ...) only while every worker would get at least `threading/worker_pool/group_wake_min_work_us` (200) microseconds of the remaining work. A group of 8 cheap elements stays on one or two threads; a group of 2000 elements of 100 µs ramps up in a few steps. `0` wakes all at once as before.
 
 Cloud (4 logical cores, cannot show the 32 core effect): groups of 8 / 64 cheap elements 33 / 46 µs against 42 / 54 µs when all four tasks are posted at once, 1000 elements and 200000 elements unchanged (110 µs, 5.5 ms). Compare on the 32 core PC with `tools/godot-noa/bench/threads/run.py --threads 1,2,4,8,16,24,32 --repeat 3` for the new default, `--group-tasks 32 --wake-us 0` for the old behaviour, and `--group-tasks 8|16|32` or `--wake-us 50|200|1000` to find the best values. The microbenchmark `--test --test-case="*Group task scaling*" --no-skip` prints the automatic count as `auto` and with 1 or 2 start tasks.
+
+## Small synchronous groups run on the caller
+
+On the 32 thread PC even the synchronous group cost more than the work for small physics steps (the wake cascade
+needs 5 steps to bring 32 threads up). `run_native_group_task()` / `run_template_group_task()` therefore take an optional
+`WorkerThreadPool::GroupCostHint` that belongs to one call site (GodotPhysics 2D/3D keep one for constraint setup and
+one for the island solve). The hint stores the average cost of an element. When `elements x cost` is below
+`threading/worker_pool/sync_group_inline_us` (20 µs) the group runs on the calling thread alone and wakes nothing;
+it goes back to the pool at twice that, and an estimate that was too low (one huge island among many small ones)
+keeps the next 60 calls on the pool so a step does not flip between the two. Results are identical; `0` turns the
+cutoff off. `--test --test-case="*Group task scaling*" --no-skip` prints `sync_hint_us_per_group` next to
+`sync_us_per_group`.

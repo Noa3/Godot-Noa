@@ -65,6 +65,8 @@ private:
 	// group can block for good (documented in WorkerThreadPool.xml).
 	static const uint32_t GROUP_BATCHES_PER_WORKER = 16;
 	static const uint32_t GROUP_MAX_BATCH = 1024;
+	// How many more threads a thread wakes when it takes a task and more are waiting (run_native_group_task()).
+	static const uint32_t CASCADE_FAN_OUT = 2;
 
 	// Groups that ask for the automatic number of tasks (add_*_group_task with tasks = -1) start with a few tasks and
 	// wake more only when the work that is left is worth the wake-up (see _group_ramp_up). GROUP_PROBE_BATCH is the
@@ -195,6 +197,10 @@ private:
 	uint32_t max_low_priority_threads = 0;
 	uint32_t low_priority_threads_used = 0;
 	uint32_t notify_index = 0; // For rotating across threads, no help distributing load.
+	// Tasks that sit in the queue without any thread having been woken for them (see run_native_group_task()).
+	// Threads that pick up a task wake further threads while this is not zero, so the poster does not
+	// have to make one system call per thread.
+	uint32_t unnotified_tasks = 0;
 
 	uint64_t last_task = 1;
 	int pump_task_count = 0;
@@ -208,6 +214,7 @@ private:
 	uint32_t group_width = 0; // Tasks of a group with the automatic task count, at most.
 	uint32_t group_ramp_min_us = 200; // Work per worker (microseconds) that justifies waking another one; 0 = wake all at once.
 	uint32_t group_start_tasks = 2; // Tasks of the first wave of a group with the automatic task count.
+	uint32_t sync_group_inline_us = 20; // See GroupCostHint.
 	uint32_t _group_get_final_users(Group *p_group);
 	void _group_test_delay();
 	void _group_check_final_users(Group *p_group, uint32_t p_max_users);
@@ -215,7 +222,10 @@ private:
 	SafeNumeric<uint32_t> group_accounting_errors; // Only ever raised if the accounting that frees groups is broken.
 	void _group_ramp_up(Group *p_group, uint32_t p_remaining_elements, uint64_t p_probe_usec, uint32_t p_probe_elements);
 
-	void _post_tasks(Task **p_tasks, uint32_t p_count, bool p_high_priority, MutexLock<BinaryMutex> &p_lock, bool p_pump_task);
+	void _post_tasks(Task **p_tasks, uint32_t p_count, bool p_high_priority, MutexLock<BinaryMutex> &p_lock, bool p_pump_task, uint32_t p_notify_limit = UINT32_MAX);
+	void _cascade_wake(const ThreadData *p_current_thread_data);
+	bool _run_group_elements(Group *p_group, void (*p_native_func)(void *, uint32_t), void *p_native_userdata, BaseTemplateUserdata *p_template_userdata, const Callable &p_callable, uint32_t *r_elements_run = nullptr);
+	void _cancel_unstarted_group_tasks(Group *p_group);
 	void _notify_threads(const ThreadData *p_current_thread_data, uint32_t p_process_count, uint32_t p_promote_count);
 
 	bool _try_promote_low_priority_task();
@@ -232,7 +242,7 @@ private:
 #endif
 
 	TaskID _add_task(const Callable &p_callable, void (*p_func)(void *), void *p_userdata, BaseTemplateUserdata *p_template_userdata, bool p_high_priority, const String &p_description, bool p_pump_task = false);
-	GroupID _add_group_task(const Callable &p_callable, void (*p_func)(void *, uint32_t), void *p_userdata, BaseTemplateUserdata *p_template_userdata, int p_elements, int p_tasks, bool p_high_priority, const String &p_description);
+	GroupID _add_group_task(const Callable &p_callable, void (*p_func)(void *, uint32_t), void *p_userdata, BaseTemplateUserdata *p_template_userdata, int p_elements, int p_tasks, bool p_high_priority, const String &p_description, uint32_t p_notify_limit = UINT32_MAX, Group **r_group = nullptr);
 
 	template <typename C, typename M, typename U>
 	struct TaskUserData : public BaseTemplateUserdata {
@@ -299,6 +309,37 @@ public:
 		return _add_group_task(Callable(), nullptr, nullptr, ud, p_elements, p_tasks, p_high_priority, p_description);
 	}
 	GroupID add_native_group_task(void (*p_func)(void *, uint32_t), void *p_userdata, int p_elements, int p_tasks = -1, bool p_high_priority = false, const String &p_description = String());
+
+	// Runs `p_elements` calls of `p_func(p_userdata, index)` and returns when all are done. Same as adding a
+	// high priority group task and waiting for it right away, but the calling thread takes part in the work
+	// and only one pool thread is woken by the caller (it wakes the next ones if there is enough left to do),
+	// so a small group is finished by the caller alone without a round trip through other threads.
+	// Only for plain computation: elements run on the calling thread too, with that thread's state.
+	//
+	// A caller that runs the same kind of group again and again (a physics step does every frame) can pass a
+	// GroupCostHint that belongs to that call site. The pool remembers how long an element took last time and
+	// runs a group whose whole work is below `sync_group_inline_us` on the calling thread alone, without waking
+	// any other thread: on a many core machine even the cheapest wake-up costs more than the work. The hint
+	// only decides where elements run, never whether they run. One hint per call site, one caller at a time.
+	struct GroupCostHint {
+		float usec_per_element = -1.0f; // Average cost of an element the last time, negative while unknown.
+		uint32_t parallel_hold = 0; // Calls that stay parallel after an estimate turned out too low.
+		bool run_inline = false; // The last call ran on the calling thread alone.
+	};
+	void run_native_group_task(void (*p_func)(void *, uint32_t), void *p_userdata, int p_elements, int p_tasks = -1, const String &p_description = String(), GroupCostHint *p_hint = nullptr);
+	template <typename C, typename M, typename U>
+	void run_template_group_task(C *p_instance, M p_method, U p_userdata, int p_elements, int p_tasks = -1, const String &p_description = String(), GroupCostHint *p_hint = nullptr) {
+		struct Call {
+			C *instance;
+			M method;
+			U userdata;
+			static void run(void *p_call, uint32_t p_index) {
+				Call *call = static_cast<Call *>(p_call);
+				(call->instance->*call->method)(p_index, call->userdata);
+			}
+		} call = { p_instance, p_method, p_userdata };
+		run_native_group_task(&Call::run, &call, p_elements, p_tasks, p_description, p_hint);
+	}
 	GroupID add_group_task(const Callable &p_action, int p_elements, int p_tasks = -1, bool p_high_priority = false, const String &p_description = String());
 	uint32_t get_group_processed_element_count(GroupID p_group) const;
 	bool is_group_task_completed(GroupID p_group) const;
@@ -345,6 +386,8 @@ public:
 	uint32_t get_group_accounting_errors() const { return group_accounting_errors.get(); }
 	void set_group_test_delay(uint32_t p_usec) { group_test_delay_usec.set(p_usec); }
 	void set_group_tuning(int p_group_width, int p_group_ramp_min_us, int p_group_start_tasks = 2);
+	// Work (microseconds) below which a synchronous group with a GroupCostHint runs on the caller alone; 0 = never.
+	void set_sync_group_inline_us(uint32_t p_usec) { sync_group_inline_us = p_usec; }
 	void exit_languages_threads();
 	void finish();
 	WorkerThreadPool(bool p_singleton = true);

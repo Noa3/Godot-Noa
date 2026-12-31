@@ -54,6 +54,71 @@ WorkerThreadPool *WorkerThreadPool::singleton = nullptr;
 thread_local WorkerThreadPool::UnlockableLocks WorkerThreadPool::unlockable_locks[MAX_UNLOCKABLE_LOCKS];
 #endif
 
+bool WorkerThreadPool::_run_group_elements(Group *p_group, void (*p_native_func)(void *, uint32_t), void *p_native_userdata, BaseTemplateUserdata *p_template_userdata, const Callable &p_callable, uint32_t *r_elements_run) {
+	bool do_post = false;
+	uint32_t elements_run = 0;
+	const uint32_t group_max = p_group->max;
+	uint32_t probe_batches_left = GROUP_PROBE_BATCHES;
+
+	while (true) {
+		// Claim a batch of elements per atomic operation instead of one. Batches start large and shrink
+		// towards the end of the group (guided scheduling), so cheap elements don't pay one contended
+		// atomic each, while the tail of the group is still handed out one element at a time.
+		uint32_t claimed = p_group->index.get();
+		if (claimed >= group_max) {
+			break;
+		}
+		const uint32_t group_workers = MAX(1u, p_group->tasks_used.get());
+		uint32_t batch = CLAMP((group_max - claimed) / (group_workers * GROUP_BATCHES_PER_WORKER), 1u, GROUP_MAX_BATCH);
+		// While the group has tasks it has not posted, the first batches are small and timed: they tell how long
+		// an element takes, and with that whether more workers are worth waking.
+		const bool ramping = p_group->ramp_pending.get() > 0;
+		uint64_t probe_start = 0;
+		if (ramping && probe_batches_left > 0) {
+			batch = MIN(batch, CLAMP(group_max / 16, 1u, GROUP_PROBE_BATCH));
+			probe_batches_left--;
+		}
+		uint32_t first = p_group->index.postadd(batch);
+		if (first >= group_max) {
+			break;
+		}
+		uint32_t last = MIN(first + batch, group_max);
+		if (ramping) {
+			probe_start = OS::get_singleton()->get_ticks_usec();
+		}
+
+		for (uint32_t work_index = first; work_index < last; work_index++) {
+			if (p_native_func) {
+				p_native_func(p_native_userdata, work_index);
+			} else if (p_template_userdata) {
+				p_template_userdata->callback_indexed(work_index);
+			} else {
+				p_callable.call(work_index);
+			}
+		}
+
+		// More workers are woken before this batch is reported as done, so the group cannot complete (and be
+		// freed) while it still posts tasks.
+		if (ramping && p_group->ramp_pending.get() > 0) {
+			const uint64_t now = OS::get_singleton()->get_ticks_usec();
+			const uint32_t next = p_group->index.get();
+			_group_ramp_up(p_group, next >= group_max ? 0 : group_max - next, now - probe_start, last - first);
+		}
+
+		// This is the only way to ensure posting is done when all tasks are really complete.
+		uint32_t completed_amount = p_group->completed_index.add(last - first);
+		elements_run += last - first;
+
+		if (completed_amount == group_max) {
+			do_post = true;
+		}
+	}
+	if (r_elements_run) {
+		*r_elements_run = elements_run;
+	}
+	return do_post;
+}
+
 void WorkerThreadPool::_process_task(Task *p_task) {
 #ifdef THREADS_ENABLED
 	int pool_thread_index = thread_ids[Thread::get_caller_id()];
@@ -92,64 +157,7 @@ void WorkerThreadPool::_process_task(Task *p_task) {
 
 	if (p_task->group) {
 		// Handling a group
-		bool do_post = false;
-
-		Group *group = p_task->group;
-		const uint32_t group_max = group->max;
-		uint32_t probe_batches_left = GROUP_PROBE_BATCHES;
-
-		while (true) {
-			// Claim a batch of elements per atomic operation instead of one. Batches start large and shrink
-			// towards the end of the group (guided scheduling), so cheap elements don't pay one contended
-			// atomic each, while the tail of the group is still handed out one element at a time.
-			uint32_t claimed = group->index.get();
-			if (claimed >= group_max) {
-				break;
-			}
-			const uint32_t group_workers = MAX(1u, group->tasks_used.get());
-			uint32_t batch = CLAMP((group_max - claimed) / (group_workers * GROUP_BATCHES_PER_WORKER), 1u, GROUP_MAX_BATCH);
-			// While the group has tasks it has not posted, the first batches are small and timed: they tell how long
-			// an element takes, and with that whether more workers are worth waking.
-			const bool ramping = group->ramp_pending.get() > 0;
-			uint64_t probe_start = 0;
-			if (ramping && probe_batches_left > 0) {
-				batch = MIN(batch, CLAMP(group_max / 16, 1u, GROUP_PROBE_BATCH));
-				probe_batches_left--;
-			}
-			uint32_t first = group->index.postadd(batch);
-			if (first >= group_max) {
-				break;
-			}
-			uint32_t last = MIN(first + batch, group_max);
-			if (ramping) {
-				probe_start = OS::get_singleton()->get_ticks_usec();
-			}
-
-			for (uint32_t work_index = first; work_index < last; work_index++) {
-				if (p_task->native_group_func) {
-					p_task->native_group_func(p_task->native_func_userdata, work_index);
-				} else if (p_task->template_userdata) {
-					p_task->template_userdata->callback_indexed(work_index);
-				} else {
-					p_task->callable.call(work_index);
-				}
-			}
-
-			// More workers are woken before this batch is reported as done, so the group cannot complete (and be
-			// freed) while it still posts tasks.
-			if (ramping && group->ramp_pending.get() > 0) {
-				const uint64_t now = OS::get_singleton()->get_ticks_usec();
-				const uint32_t next = group->index.get();
-				_group_ramp_up(group, next >= group_max ? 0 : group_max - next, now - probe_start, last - first);
-			}
-
-			// This is the only way to ensure posting is done when all tasks are really complete.
-			uint32_t completed_amount = group->completed_index.add(last - first);
-
-			if (completed_amount == group_max) {
-				do_post = true;
-			}
-		}
+		bool do_post = _run_group_elements(p_task->group, p_task->native_group_func, p_task->native_func_userdata, p_task->template_userdata, p_task->callable);
 
 		if (do_post && p_task->template_userdata) {
 			memdelete(p_task->template_userdata); // This is no longer needed at this point, so get rid of it.
@@ -262,6 +270,7 @@ void WorkerThreadPool::_thread_function(void *p_user) {
 				// Got a task to process! Remove it from the queue, then break into the task handling section.
 				task_to_process = thread_data->pool->task_queue.first()->self();
 				thread_data->pool->task_queue.remove(thread_data->pool->task_queue.first());
+				thread_data->pool->_cascade_wake(thread_data);
 				break;
 			}
 		}
@@ -271,7 +280,7 @@ void WorkerThreadPool::_thread_function(void *p_user) {
 	}
 }
 
-void WorkerThreadPool::_post_tasks(Task **p_tasks, uint32_t p_count, bool p_high_priority, MutexLock<BinaryMutex> &p_lock, bool p_pump_task) {
+void WorkerThreadPool::_post_tasks(Task **p_tasks, uint32_t p_count, bool p_high_priority, MutexLock<BinaryMutex> &p_lock, bool p_pump_task, uint32_t p_notify_limit) {
 	// Fall back to processing on the calling thread if there are no worker threads.
 	// Separated into its own variable to make it easier to extend this logic
 	// in custom builds.
@@ -311,7 +320,28 @@ void WorkerThreadPool::_post_tasks(Task **p_tasks, uint32_t p_count, bool p_high
 		}
 	}
 
+	if (to_process > p_notify_limit) {
+		// Only wake some threads. Each of them wakes more when it finds tasks still waiting.
+		unnotified_tasks += to_process - p_notify_limit;
+		to_process = p_notify_limit;
+	}
+
 	_notify_threads(caller_pool_thread, to_process, to_promote);
+}
+
+void WorkerThreadPool::_cascade_wake(const ThreadData *p_current_thread_data) {
+	// Called with the task mutex held by a thread that has just taken a task from the queue.
+	if (unnotified_tasks == 0) {
+		return;
+	}
+	if (!task_queue.first()) {
+		unnotified_tasks = 0;
+		return;
+	}
+	// Wake two more threads: the number of awake threads doubles per step, so all of them are up after log2(n) steps.
+	uint32_t wake = MIN(unnotified_tasks, CASCADE_FAN_OUT);
+	unnotified_tasks -= wake;
+	_notify_threads(p_current_thread_data, wake, 0);
 }
 
 void WorkerThreadPool::_notify_threads(const ThreadData *p_current_thread_data, uint32_t p_process_count, uint32_t p_promote_count) {
@@ -615,6 +645,7 @@ void WorkerThreadPool::_wait_collaboratively(ThreadData *p_caller_pool_thread, T
 					_notify_threads(p_caller_pool_thread, 1, 0);
 				} else {
 					task_queue.remove(task_queue.first());
+					_cascade_wake(p_caller_pool_thread);
 				}
 			}
 
@@ -802,7 +833,7 @@ void WorkerThreadPool::_group_ramp_up(Group *p_group, uint32_t p_remaining_eleme
 	_post_tasks(tasks_posted, add, p_group->high_priority, lock, false);
 }
 
-WorkerThreadPool::GroupID WorkerThreadPool::_add_group_task(const Callable &p_callable, void (*p_func)(void *, uint32_t), void *p_userdata, BaseTemplateUserdata *p_template_userdata, int p_elements, int p_tasks, bool p_high_priority, const String &p_description) {
+WorkerThreadPool::GroupID WorkerThreadPool::_add_group_task(const Callable &p_callable, void (*p_func)(void *, uint32_t), void *p_userdata, BaseTemplateUserdata *p_template_userdata, int p_elements, int p_tasks, bool p_high_priority, const String &p_description, uint32_t p_notify_limit, Group **r_group) {
 	ERR_FAIL_COND_V(p_elements < 0, INVALID_TASK_ID);
 	// The automatic count: as many tasks as there are cores that do real work. SMT siblings share a core with a task that
 	// already runs, and with a busy machine the extra tasks only wait for each other.
@@ -814,9 +845,10 @@ WorkerThreadPool::GroupID WorkerThreadPool::_add_group_task(const Callable &p_ca
 		// More tasks than elements would only wake threads that find nothing to do.
 		p_tasks = p_elements;
 	}
-	// Only the first tasks are posted at once; the rest follow when the elements take long enough.
+	// Only the first tasks are posted at once; the rest follow when the elements take long enough. A synchronous
+	// group (p_notify_limit set, the caller runs elements and wakes threads gradually itself) does not ramp.
 	int ramp_pending = 0;
-	if (automatic && group_ramp_min_us > 0 && p_tasks > (int)group_start_tasks && p_elements > (int)group_start_tasks) {
+	if (automatic && p_notify_limit == UINT32_MAX && group_ramp_min_us > 0 && p_tasks > (int)group_start_tasks && p_elements > (int)group_start_tasks) {
 		ramp_pending = p_tasks - group_start_tasks;
 		p_tasks = group_start_tasks;
 	}
@@ -863,14 +895,112 @@ WorkerThreadPool::GroupID WorkerThreadPool::_add_group_task(const Callable &p_ca
 	}
 
 	groups[id] = group;
+	if (r_group) {
+		*r_group = group;
+	}
 
-	_post_tasks(tasks_posted, p_tasks, p_high_priority, lock, false);
+	_post_tasks(tasks_posted, p_tasks, p_high_priority, lock, false, p_notify_limit);
 
 	return id;
 }
 
 WorkerThreadPool::GroupID WorkerThreadPool::add_native_group_task(void (*p_func)(void *, uint32_t), void *p_userdata, int p_elements, int p_tasks, bool p_high_priority, const String &p_description) {
 	return _add_group_task(Callable(), p_func, p_userdata, nullptr, p_elements, p_tasks, p_high_priority, p_description);
+}
+
+void WorkerThreadPool::_cancel_unstarted_group_tasks(Group *p_group) {
+	// Tasks of the group that no thread has picked up yet have nothing left to do once all elements are
+	// claimed. Take them out of the queue instead of waking threads just to find that out.
+	MutexLock lock(task_mutex);
+	uint32_t removed = 0;
+	SelfList<Task> *elem = task_queue.first();
+	while (elem) {
+		SelfList<Task> *next = elem->next();
+		Task *task = elem->self();
+		if (task->group == p_group) {
+			task_queue.remove(elem);
+			task_allocator.free(task);
+			removed++;
+		}
+		elem = next;
+	}
+	if (removed) {
+		unnotified_tasks -= MIN(unnotified_tasks, removed);
+		// These tasks count as finished users of the group. The waiting thread has not left yet, so the group stays alive.
+		p_group->finished.add(removed);
+	}
+}
+
+void WorkerThreadPool::run_native_group_task(void (*p_func)(void *, uint32_t), void *p_userdata, int p_elements, int p_tasks, const String &p_description, GroupCostHint *p_hint) {
+	ERR_FAIL_COND(p_elements < 0);
+	if (p_elements == 0) {
+		return;
+	}
+	const bool use_hint = p_hint && sync_group_inline_us > 0;
+	// Decide where to run from what the last call of this call site cost. The cost of an element is learned in both modes:
+	// alone on the calling thread it is measured over the whole group, in a parallel group over the elements the caller ran.
+	// Going parallel needs twice the work that going inline needs, and an estimate that was too low keeps the next calls parallel.
+	bool run_inline = false;
+	if (use_hint && p_hint->usec_per_element >= 0.0f) {
+		const float estimate = p_hint->usec_per_element * float(p_elements);
+		const float cutoff = float(sync_group_inline_us);
+		if (p_hint->parallel_hold > 0) {
+			p_hint->parallel_hold--;
+		} else if (p_hint->run_inline) {
+			run_inline = estimate <= cutoff * 2.0f;
+		} else {
+			run_inline = estimate < cutoff;
+		}
+	}
+#ifdef THREADS_ENABLED
+	if (!run_inline && p_elements > 1 && !threads.is_empty()) {
+		Group *group = nullptr;
+		GroupID id = _add_group_task(Callable(), p_func, p_userdata, nullptr, p_elements, p_tasks, true, p_description, 1, &group);
+		if (id != INVALID_TASK_ID && group) {
+			// The group stays alive until we have waited for it below.
+			if (this == singleton) {
+				_unlock_unlockable_mutexes();
+			}
+			const uint64_t start = use_hint ? OS::get_singleton()->get_ticks_usec() : 0;
+			uint32_t elements_run = 0;
+			bool do_post = _run_group_elements(group, p_func, p_userdata, nullptr, Callable(), &elements_run);
+			if (use_hint && elements_run > 0) {
+				const float measured = float(OS::get_singleton()->get_ticks_usec() - start) / float(elements_run);
+				p_hint->usec_per_element = p_hint->usec_per_element < 0.0f ? measured : (p_hint->usec_per_element + measured) * 0.5f;
+				p_hint->run_inline = false;
+			}
+			if (this == singleton) {
+				_lock_unlockable_mutexes();
+			}
+			if (do_post) {
+				group->done_semaphore.post();
+				group->completed.set_to(true);
+			}
+			_cancel_unstarted_group_tasks(group);
+			wait_for_group_task_completion(id);
+			return;
+		}
+	}
+#endif
+	if (use_hint) {
+		const uint64_t start = OS::get_singleton()->get_ticks_usec();
+		for (int i = 0; i < p_elements; i++) {
+			p_func(p_userdata, i);
+		}
+		const float measured = float(OS::get_singleton()->get_ticks_usec() - start) / float(p_elements);
+		p_hint->usec_per_element = measured;
+		if (run_inline && measured * float(p_elements) > float(sync_group_inline_us) * 2.0f) {
+			// The estimate was too low: stay parallel for a while instead of flipping back every frame.
+			p_hint->parallel_hold = 60;
+			p_hint->run_inline = false;
+		} else {
+			p_hint->run_inline = true;
+		}
+		return;
+	}
+	for (int i = 0; i < p_elements; i++) {
+		p_func(p_userdata, i);
+	}
 }
 
 WorkerThreadPool::GroupID WorkerThreadPool::add_group_task(const Callable &p_action, int p_elements, int p_tasks, bool p_high_priority, const String &p_description) {

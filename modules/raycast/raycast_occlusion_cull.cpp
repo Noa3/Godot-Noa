@@ -34,6 +34,7 @@
 #include "core/config/project_settings.h"
 #include "core/math/projection.h"
 #include "core/object/worker_thread_pool.h"
+#include "core/os/cpu_features.h"
 
 #if defined(_MSC_VER) && !defined(__SSE2__) && (defined(_M_IX86) || (defined(_M_X64) && !defined(_M_ARM64EC)))
 #define __SSE2__ // Define __SSE2__ to correctly set up FTZ/DAZ below; MSVC does not do it for us but we always have it available
@@ -679,6 +680,10 @@ void RaycastOcclusionCull::_init_embree() {
 	// Ideally we'd run Embree on WTP but it does not have a separate threading API, so this is a workaround to reduce oversubscription.
 	int threads = MAX(1, WorkerThreadPool::get_singleton()->get_thread_count() / 2);
 	String settings = vformat("threads=%d", threads);
+	// `--cpu-level baseline` (or GODOT_CPU_LEVEL=baseline) keeps Embree on its SSE2 kernels, the same ones on every machine.
+	if (CPUFeatures::get_level() == CPUFeatures::LEVEL_BASELINE) {
+		settings += ",isa=sse2";
+	}
 	ebr_device = rtcNewDevice(settings.utf8().ptr());
 }
 

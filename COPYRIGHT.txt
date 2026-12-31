@@ -141,7 +141,6 @@ Files: modules/assettags/*
  modules/httpserver/*
  modules/justamcp/*
  modules/navimesh_export/*
- modules/rcon/*
  modules/remote_control/*
  modules/semanticsearch/*
  modules/socketio/*

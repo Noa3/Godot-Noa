@@ -681,6 +681,13 @@ A twenty-seventh tested bundle (#1106; Linux PC suite 3 x 2806/2806, all builds 
 - Nested CanvasGroups (a back buffer per nesting level); mobile fp16 switch (default unchanged); Docker compose fixes; Meadow Kit 1.0.3; COPYRIGHT notices.
 - Known performance notes: the static shadow cache costs a little on integrated GPUs in light scenes, contact shadows are expensive at High on integrated GPUs.
 
+## Merged on 2026-12-31 (test bundle 98)
+
+- Surface state: `advance()` now bounds its GPU work (catch-up steps per frame, flush and read-back in slices), which fixes the Vulkan device-lost on integrated AMD GPUs during long catch-ups. BBTerrain and BBTerrainFoliage can read the surface state map (`use_surface_state`, default true; no map means the original shader).
+- Clang 23 editor builds with tests work again (casts in the Unity import module, doctest `__COUNTER__` only when tests=yes).
+- Export: pack method 5 puts small text-like files into shared blocks; optional GDScript string obfuscation (`gdscript/obfuscate_strings`).
+- Puppeteer 0.28.5: own chain physics, speech cues, lip track and calm idle.
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

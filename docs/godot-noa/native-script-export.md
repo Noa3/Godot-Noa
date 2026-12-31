@@ -1,56 +1,42 @@
-# Skripte beim Export in nativen Code übersetzen
+# Translating scripts to native code at export
 
-Stand: 2026-12-25. Stufe 1 ist gebaut, Stufe 2 (Benchmark) wartet auf einen Lauf auf Noas PC, Stufe 3 ist nur geplant.
+Status: stage 1 is built, stage 2 (benchmark) is waiting for a run on a PC, stage 3 is only planned.
 
-## Ziel
+## Goal
 
-Die Wahl der Skriptsprache soll für die Leistung des fertigen Spiels möglichst egal sein. Ganz erreichbar ist das nicht:
-Dynamisch getypter Code läuft weiter über `Variant`, und bei den meisten Spielen dominieren Rendering, Physik und Engine-Aufrufe (Godots eigenes C++).
+The choice of scripting language should matter as little as possible for the performance of the finished game. This cannot be fully reached: dynamically typed code keeps running through `Variant`, and in most games rendering, physics and engine calls (Godot's own C++) dominate.
 
-## Stufe 1: Typisierungs-Bericht (gebaut)
+## Stage 1: typing report (built)
 
 ```
-godot --headless --path <Projektordner> --gdscript-typing-report <Projektordner>
+godot --headless --path <project folder> --gdscript-typing-report <project folder>
 ```
 
-Gibt pro `.gd`-Datei aus, wie viele Variablen, Parameter, Rückgabetypen und Ausdrücke statisch getypt sind und wie viele
-dynamische Aufrufe und Eigenschaftszugriffe (Basis vom Typ `Variant`) es gibt, dazu eine Summe. Je höher der Anteil,
-desto mehr gewinnt das Skript durch die VM-Schnellpfade und später durch nativen Code. Der Bericht liest nur den
-analysierten Syntaxbaum und verändert nichts. Code: `modules/gdscript/editor/gdscript_typing_report.*` (nur Editor-Build).
+Prints per `.gd` file how many variables, parameters, return types and expressions are statically typed and how many dynamic calls and property accesses (base of type `Variant`) there are, plus a total. The higher the share, the more a script gains from the VM fast paths and later from native code. The report only reads the analysed syntax tree and changes nothing. Code: `modules/gdscript/editor/gdscript_typing_report.*` (editor build only).
 
-Noch offen: eine Anzeige im Editor (Panel mit denselben Zahlen).
+Still open: a display in the editor (a panel with the same numbers).
 
-## Stufe 2: Benchmark (Projekt liegt bereit)
+## Stage 2: benchmark (project ready)
 
-Projekt: `tools/godot-noa/bench/native-script/`. Es misst gleiche Arbeit getypt, ungetypt und engine-lastig.
+Project: `tools/godot-noa/bench/native-script/`. It measures the same work typed, untyped and engine-heavy.
 
-1. Lizenz jedes Kandidaten (Grit, GDNC, gdpp) selbst prüfen, bevor etwas gebaut oder übernommen wird. Die Lizenz von Grit
-   und GDNC war aus der Ferne nicht lesbar. Nur MIT-kompatible Lizenzen (MIT, BSD, Apache-2.0, zlib, MPL-2.0 als eigene
-   Datei) kommen in Frage. Nicht übernehmen, wenn keine Lizenz im Repo liegt.
-2. Referenzlauf mit der normalen VM: `godot --headless --path tools/godot-noa/bench/native-script -s bench.gd`.
-   Ausgabe speichern (pro Test `name: ms` plus eine JSON-Zeile).
-3. Pro Kandidat dasselbe Projekt mit dessen Compiler exportieren/kompilieren und den Lauf wiederholen. Ablauf und
-   Ergebnis (Zeiten, Fehler, Build-Dauer, Binärgröße) in dieser Datei unter "Ergebnisse" ergänzen.
-4. Für jedes Skript im eigenen Projekt zusätzlich den Typisierungs-Bericht laufen lassen.
+1. Check the licence of every candidate (Grit, GDNC, gdpp) yourself before anything is built or adopted. Only MIT-compatible licences (MIT, BSD, Apache-2.0, zlib, MPL-2.0 as a separate file) qualify. Do not adopt anything if there is no licence in the repository.
+2. Reference run with the normal VM: `godot --headless --path tools/godot-noa/bench/native-script -s bench.gd`. Save the output (per test `name: ms` plus a JSON line).
+3. Per candidate, export/compile the same project with its compiler and repeat the run. Add the procedure and results (times, errors, build duration, binary size) to this file under "Results".
+4. For every script in your own project, also run the typing report.
 
-Entscheidungsregel: nur weiterbauen, wenn ein Kandidat die rechenlastigen Tests (`typed_math`, `typed_vector`,
-`typed_array`, `particles`) deutlich beschleunigt, `engine_calls` nicht verschlechtert, alle Tests korrekt bleiben und die
-Lizenz passt.
+Decision rule: continue only if a candidate clearly speeds up the compute-heavy tests (`typed_math`, `typed_vector`, `typed_array`, `particles`), does not make `engine_calls` worse, all tests stay correct and the licence fits.
 
-## Stufe 3: Export-Modul (nur Entwurf, erst nach dem Benchmark)
+## Stage 3: export module (design only, after the benchmark)
 
-- Optional, standardmäßig aus, pro Projekt schaltbar (Export-Voreinstellung). Wenn aus, ist nichts davon im Build.
-- Ein `EditorExportPlugin` übersetzt beim Export die getypten Skripte in C++/GDExtension und baut sie für die Zielplattform.
-  Skripte oder Funktionen, die der Compiler nicht kann, laufen unverändert in der VM.
-- Die Originaldateien des Projekts werden nie verändert. Alles Erzeugte liegt in einem Cache-Ordner
-  (`.godot/native_cache/`, steht bereits nicht in der Versionsverwaltung).
-- Cache-Schlüssel: Hash aus Skriptquelle, Skriptabhängigkeiten, Compiler-Version, Zielplattform und Architektur,
-  Build-Variante und Godot-Version. Unverändertes führt beim zweiten Export zu einem Treffer ohne Neubau.
-- Nicht unterstützt (bleibt VM): zur Laufzeit erzeugte Skripte, `@tool`-Skripte, Hot Reload, ungetypter Code.
-- Voraussetzung ist ein C++-Compiler beim Exportieren (für Web, Android und iOS jeweils die passende Toolchain).
-- Gemeinsame Vorarbeit mit der Rust-Unterstützung: beide nutzen GDExtension (Build-Knopf, Toolchain-Erkennung,
-  Einbinden der Bibliothek in den Export).
+- Optional, off by default, switchable per project (export preset). When off, none of it is in the build.
+- An `EditorExportPlugin` translates the typed scripts to C++/GDExtension at export and builds them for the target platform. Scripts or functions the compiler cannot handle run unchanged in the VM.
+- The project's original files are never changed. Everything generated lies in a cache folder (`.godot/native_cache/`, already excluded from version control).
+- Cache key: hash of script source, script dependencies, compiler version, target platform and architecture, build variant and Godot version. Unchanged input gives a hit on the second export without a rebuild.
+- Not supported (stays VM): scripts created at run time, `@tool` scripts, hot reload, untyped code.
+- Needs a C++ compiler at export time (for web, Android and iOS the matching toolchain each).
+- Shared groundwork with the Rust support: both use GDExtension (build button, toolchain detection, including the library in the export).
 
-## Ergebnisse
+## Results
 
-Noch keine.
+None yet.

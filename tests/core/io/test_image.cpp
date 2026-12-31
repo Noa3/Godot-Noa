@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_image)
 
 #include "core/io/file_access.h"
 #include "core/io/image.h"
+#include "core/io/marshalls.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For bmp, jpg, svg, webp, tga, exr.
@@ -585,5 +586,62 @@ TEST_CASE("[Image] Generate mipmaps preserving alpha test coverage is flip-symme
 		}
 	}
 }
+
+#ifdef MODULE_BMP_ENABLED
+// Builds a BMP file with a valid structure, only the info header values are chosen by the caller.
+static Vector<uint8_t> make_bmp(uint16_t p_bits, uint32_t p_width, uint32_t p_height) {
+	const uint32_t palette_bytes = p_bits <= 8 ? (1u << p_bits) * 4 : 0;
+	const uint32_t offset = 14 + 40 + palette_bytes;
+	const uint64_t row_bytes = ((uint64_t(p_width) * p_bits + 7) / 8 + 3) & ~uint64_t(3);
+	const uint32_t pixel_bytes = uint32_t(MIN<uint64_t>(row_bytes * p_height, 1024));
+	Vector<uint8_t> bmp;
+	bmp.resize(offset + pixel_bytes);
+	bmp.fill(0x55);
+	uint8_t *w = bmp.ptrw();
+	auto put16 = [&](int p_pos, uint16_t p_value) { encode_uint16(p_value, w + p_pos); };
+	auto put32 = [&](int p_pos, uint32_t p_value) { encode_uint32(p_value, w + p_pos); };
+	w[0] = 'B';
+	w[1] = 'M';
+	put32(2, offset + pixel_bytes);
+	put32(6, 0);
+	put32(10, offset);
+	put32(14, 40);
+	put32(18, p_width);
+	put32(22, p_height);
+	put16(26, 1);
+	put16(28, p_bits);
+	for (int i = 30; i < 54; i += 4) {
+		put32(i, 0);
+	}
+	return bmp;
+}
+
+TEST_CASE("[Image][BMP] Damaged BMP files are rejected without reading out of bounds") {
+	// A depth that is not decoded left the pixel data uninitialized, and its values then indexed the palette.
+	ERR_PRINT_OFF;
+	for (int bits : { 0, 3, 5, 6, 7, 9, 15, 17, 23, 31, 33 }) {
+		Ref<Image> image;
+		image.instantiate();
+		CHECK_MESSAGE(image->load_bmp_from_buffer(make_bmp(bits, 2, 2)) != OK, vformat("%d bits per pixel", bits));
+	}
+	// Dimensions that overflow the size computations, or are empty.
+	for (const Vector2i &size : { Vector2i(0x7FFFFFFF, 1), Vector2i(0x40000000, 0x40000000), Vector2i(0, 4), Vector2i(4, 0), Vector2i(-1, -1) }) {
+		for (int bits : { 8, 24, 32 }) {
+			Ref<Image> image;
+			image.instantiate();
+			CHECK_MESSAGE(image->load_bmp_from_buffer(make_bmp(bits, size.x, size.y)) != OK, vformat("%s at %d bits", size, bits));
+		}
+	}
+	ERR_PRINT_ON;
+
+	// Valid files still load.
+	for (int bits : { 1, 2, 4, 8, 16, 24, 32 }) {
+		Ref<Image> image;
+		image.instantiate();
+		CHECK_MESSAGE(image->load_bmp_from_buffer(make_bmp(bits, 2, 2)) == OK, vformat("%d bits per pixel", bits));
+		CHECK(image->get_size() == Vector2i(2, 2));
+	}
+}
+#endif // MODULE_BMP_ENABLED
 
 } // namespace TestImage

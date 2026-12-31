@@ -46,6 +46,9 @@ namespace RendererRD {
 
 class MaterialStorage : public RendererMaterialStorage {
 public:
+	// Writes one uniform (a single value or an array, std140 layout) the way the raster pipeline fills its material UBO.
+	static void fill_std140_variant_ubo_value(ShaderLanguage::DataType p_type, int p_array_size, const Variant &p_value, uint8_t *r_data, bool p_linear_color);
+
 	enum ShaderType {
 		SHADER_TYPE_2D,
 		SHADER_TYPE_3D,
@@ -87,6 +90,10 @@ public:
 		// classification flags.
 		virtual void set_code_rt(const String &p_code_rt) {}
 		virtual bool is_animated() const = 0;
+		// True if the shader has its own vertex code (that can read global uniforms and move the shadow without a TIME use).
+		virtual bool has_custom_vertex() const { return false; }
+		// True if the shadow pass of this shader reads textures (alpha tested, hashed or custom).
+		virtual bool shadow_reads_textures() const { return false; }
 		virtual bool casts_shadows() const = 0;
 		virtual RenderingServerTypes::ShaderNativeSourceCode get_native_source_code() const = 0;
 		virtual Pair<ShaderRD *, RID> get_native_shader_and_version() const = 0;
@@ -99,6 +106,7 @@ public:
 
 	struct MaterialData {
 		Vector<RendererRD::TextureStorage::RenderTarget *> render_target_cache;
+		Vector<RID> used_texture_rids; // Textures the material reads, for the static shadow cache.
 		void update_uniform_buffer(const HashMap<StringName, ShaderLanguage::ShaderNode::Uniform> &p_uniforms, const uint32_t *p_uniform_offsets, const HashMap<StringName, Variant> &p_parameters, uint8_t *p_buffer, uint32_t p_buffer_size, bool p_use_linear_color);
 		void update_textures(const HashMap<StringName, Variant> &p_parameters, const HashMap<StringName, HashMap<int, RID>> &p_default_textures, const Vector<ShaderCompiler::GeneratedCode::Texture> &p_texture_uniforms, RID *p_textures, bool p_use_linear_color, bool p_3d_material);
 		void set_as_used();
@@ -107,6 +115,8 @@ public:
 		virtual void set_render_priority(int p_priority) = 0;
 		virtual void set_next_pass(RID p_pass) = 0;
 		virtual bool update_parameters(const HashMap<StringName, Variant> &p_parameters, bool p_uniform_dirty, bool p_textures_dirty) = 0;
+		// Whether update_parameters() can run without waiting for the shader to compile. Only asked while asynchronous shader compilation is in use.
+		virtual bool is_shader_ready() const { return true; }
 		virtual ~MaterialData();
 
 		//to be used internally by update_parameters, in the most common configuration of material parameters
@@ -259,6 +269,9 @@ private:
 		uint32_t buffer_size;
 
 		bool must_update_texture_materials = false;
+		// Materials that ray tracing captured with a global texture, by global name. Filled by the ray tracing renderer itself, so a
+		// change of the global reaches it even when the raster side never registered the material (see global_shader_uniform_rt_use()).
+		HashMap<StringName, HashSet<RID>> rt_texture_users;
 		bool must_update_buffer_materials = false;
 
 		HashMap<RID, int32_t> instance_buffer_pos;
@@ -337,6 +350,7 @@ private:
 
 	uint64_t material_rt_version = 0;
 	void _material_rt_invalidate(Material *p_material);
+	void _global_shader_uniform_rt_invalidate_users(const StringName &p_name);
 
 	static void _material_uniform_set_erased(void *p_material);
 
@@ -483,6 +497,9 @@ public:
 	RID global_shader_uniforms_get_storage_buffer() const;
 	// Returns the override (or value) RID for a global texture parameter, or RID() if not found.
 	RID global_shader_uniform_get_texture(const StringName &p_name) const;
+	// Called by the ray tracing renderer when it reads the global texture p_name for p_material: a later change of the global
+	// invalidates the material's ray tracing state.
+	void global_shader_uniform_rt_use(const StringName &p_name, RID p_material);
 	// Returns the buffer index for a scalar/vector global shader parameter, or -1 if not found.
 	int32_t global_shader_uniform_get_buffer_index(const StringName &p_name) const;
 
@@ -518,6 +535,11 @@ public:
 
 	void _material_queue_update(Material *material, bool p_uniform, bool p_texture);
 	void _update_queued_materials();
+	void _update_material_now(Material *p_material);
+	// Runs a queued parameter update of the material right away, waiting for its shader if necessary.
+	void material_force_update(RID p_material);
+	// True while a parameter update of the material is queued, so its uniform set may be missing or outdated.
+	bool material_has_pending_update(RID p_material);
 
 	virtual RID material_allocate() override;
 	virtual void material_initialize(RID p_material) override;
@@ -541,6 +563,7 @@ public:
 
 	virtual bool material_is_animated(RID p_material) override;
 	virtual bool material_casts_shadows(RID p_material) override;
+	virtual bool material_shadow_may_change(RID p_material) override;
 	virtual RSE::CullMode material_get_cull_mode(RID p_material) const override;
 
 	virtual void material_get_instance_shader_parameters(RID p_material, List<InstanceShaderParam> *r_parameters) override;

@@ -379,6 +379,9 @@ public:
 
 	static uint32_t get_color_usage_bits(bool p_resolve, bool p_msaa, bool p_storage);
 	static RD::DataFormat get_depth_format(bool p_resolve, bool p_msaa, bool p_storage);
+	// Godot-Noa: Mobile draws into a 24 bit integer depth buffer unless this is set (rendering/forward_mobile/float_depth_buffer).
+	// A 32 bit float buffer, together with the reversed depth range of the projection, keeps the depth precision independent of near.
+	static inline bool prefer_float_depth = false;
 	static RSE::ViewportMSAA get_nearest_supported_msaa(RSE::ViewportMSAA p_msaa, RD::DataFormat p_format, uint32_t p_usage_bits);
 	static RSE::ViewportMSAA get_nearest_supported_msaa_3d(RSE::ViewportMSAA p_msaa, bool p_storage);
 	static uint32_t get_depth_usage_bits(bool p_resolve, bool p_msaa, bool p_storage);

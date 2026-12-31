@@ -68,7 +68,13 @@ Whatever the format, every kept file is read for what it refers to:
 - The load of a path built from user data, a server or a save file cannot be seen at all. List such files in
   `Keep Files`.
 
-Not covered: C# files, and dead code inside kept scripts.
+C# files (`.cs`, .NET editor) are read as text like `.gd` files: every `"res://..."` string literal in them (also
+`@"..."` and `$"..."`) keeps its target, and every C# file is read, because a C# class that only other C# code uses
+is named by no scene. `GD.Load(x)` / `ResourceLoader.Load(x)` with a computed path is treated like `load(x)` in
+GDScript (see above). Paths that are not written with `res://` (relative paths, names put together at run time) are not
+followed, in C# as in GDScript: list them in `Keep Files`.
+
+Not covered: dead code inside kept scripts.
 
 ## What to expect
 
@@ -100,3 +106,14 @@ template such as `res://world/cell_{x}_{y}_{z}.tscn`, files named in `server.cfg
 dedicated server export (a player export leaves them out, as before). Files that no file names are left out.
 Not covered by the test: imported Unity scenes (they are scenes like any other once imported) and the terrain system
 (not in this branch).
+
+## Paths kept in a variable
+
+`load(path)` with a variable (`load(items[i].path)`, `load(background_path)`) does not stop "Leave Out" any more, as long as
+the variable is not a parameter of the function around it and no script lists folders (`DirAccess`, `list_dir_begin`,
+`HTTPRequest`, ...). The value of such a variable is written somewhere as text (in a script, a scene, a resource), and all
+text paths are followed anyway; the export log lists these scripts as information. A parameter (`func load_plugin(name):
+return load(name)`), a call, a concatenation or code that lists folders still counts as "computed", as before: then the
+export only reports (unless Force is on) and the folder of the loader is kept.
+
+Found with the `material_testers` demo, whose `tester.gd` loads `backgrounds[index].path`.

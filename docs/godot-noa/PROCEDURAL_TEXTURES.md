@@ -1,279 +1,151 @@
-# Prozedurale Texturen (Paket `noa_textures`)
+# Procedural textures (package `noa_textures`)
 
-Ziel: Entwickler bauen Texturen als Graph (wie in Substance Designer oder Material Maker) und liefern im Spiel
-nur das **Rezept** aus. Die Texturen entstehen beim Laden auf dem Rechner des Spielers. Das macht Spiele sehr klein
-(Zahlen unten). Das Paket ist optional: Ohne es ist nichts davon im Editor oder im Spiel.
+Goal: developers build textures as a graph (as in Substance Designer or Material Maker) and ship only the **recipe** with the game. The textures are generated at load time on the player's machine. This makes games very small (numbers below). The package is optional: without it, none of this is in the editor or the game.
 
-Ort im Repository: `packages/procedural-textures/` (ein Godot-Projekt, das zugleich das Test-Projekt ist; das
-Plug-in liegt in `addons/noa_textures`). Installieren: den Ordner `addons/noa_textures` ins Projekt kopieren und
-das Plug-in aktivieren (es trägt die Autoloads ein).
+Location in the repository: `packages/procedural-textures/` (a Godot project that is also the test project; the plug-in is in `addons/noa_textures`). To install, copy the folder `addons/noa_textures` into your project and enable the plug-in (it registers the autoloads).
 
-## Entscheidung: Material Maker als Grundlage, nicht der VisualShader
+## Decision: Material Maker as the base, not VisualShader
 
-Geprüft am Code von Material Maker (MIT, Stand 2026-12-24) und am VisualShader dieses Forks:
+Checked against the Material Maker code (MIT, as of 2026-12-24) and this fork's VisualShader:
 
 | | VisualShader | Material Maker |
 |---|---|---|
-| Datenfluss | Wert-Fluss: jeder Knoten bekommt fertige Zwischenwerte | **Funktions-Eingänge**: ein Knoten bekommt seinen Eingang als Funktion `in(uv)` und darf ihn an beliebigen Stellen neu auswerten |
-| Blur, Warp, Tiler, Kantenabnutzung | geht nicht ohne Puffer | geht direkt, auflösungsfrei, ohne Zwischentextur |
-| Mehrere Durchgänge (Distanz, Mehrfach-Blur) | kein Konzept | Puffer-Knoten und Iterations-Puffer, eigene Compute-Läufe |
-| Ausgabe | ein Shader pro Modus | mehrere Kanäle (Albedo, ORM, Normal, Höhe, Emission, ...) aus einem Graph |
-| Bestand | im Fork | 385 fertige Knoten und Beispielgraphen der Community (`.ptex`) |
+| Data flow | Value flow: every node gets finished intermediate values | **Function inputs**: a node gets its input as a function `in(uv)` and may re-evaluate it at any position |
+| Blur, warp, tiler, edge wear | not possible without buffers | works directly, resolution-independent, without an intermediate texture |
+| Multiple passes (distance, multi-blur) | no concept | buffer nodes and iteration buffers, own compute runs |
+| Output | one shader per mode | several channels (albedo, ORM, normal, height, emission, ...) from one graph |
+| Library | in the fork | 385 ready-made nodes and example graphs from the community (`.ptex`) |
 
-Der VisualShader müsste dafür im Kern umgebaut werden (neue Port-Art, Code je Knoten als Funktion). Das kollidiert
-mit dem Editor-Thread und bringt nichts, was Material Maker nicht schon hat. Darum: Datenmodell und Erzeugung aus
-Material Maker (Lizenz MIT, Hinweis bleibt), die Oberfläche später auf den allgemeinen Klassen des Graph-Editors
-(`ShaderGraphBlackboard`, `ShaderGraphInspector`, schwebende Felder), damit beides wie ein Editor wirkt.
-Vorhandene `.ptex`-Dateien aus Material Maker laufen unverändert.
+VisualShader would have to be rebuilt in its core for this (a new port kind, code per node as a function). That collides with the editor work and brings nothing Material Maker does not already have. Hence: data model and generation from Material Maker (MIT licence, notice kept), with the user interface later on the general classes of the graph editor (`ShaderGraphBlackboard`, `ShaderGraphInspector`, floating panels) so both feel like one editor. Existing `.ptex` files from Material Maker run unchanged.
 
-## Aufbau
+## Layout
 
 ```
 packages/procedural-textures/addons/noa_textures/
-  plugin.gd, plugin.cfg   Editor: Autoloads, Export-Filter, Inspector-Knöpfe (nur im Editor)
-  editor/                 Export-Plugin, Inspector-Plugin, Minifier (nicht im Spiel)
-  runtime/                TextureGraph (Resource), TextureGraphs (Autoload, Warteschlange), Cache, Ergebnis
-  engine/ types/ parser/  Material-Maker-Erzeugung (gekürzt, siehe CHANGES-FROM-MATERIAL-MAKER.md)
-  nodes/                  385 Knoten (.mmg); im Export nur die benutzten
-  examples/               10 Beispielgraphen (Ziegel, Stein, Holz, Lava, Marmor, ...)
+  plugin.gd, plugin.cfg   Editor: autoloads, export filter, inspector buttons (editor only)
+  editor/                 Export plugin, inspector plugin, minifier (not in the game)
+  runtime/                TextureGraph (resource), TextureGraphs (autoload, queue), cache, result
+  engine/ types/ parser/  Material Maker generation (shortened, see CHANGES-FROM-MATERIAL-MAKER.md)
+  nodes/                  385 nodes (.mmg); only the used ones in the export
+  examples/               14 example graphs (brick, wood, lava, marble, rock, dirt, cobblestone, bark, sand, ...)
 ```
 
-## Drei Wege, vom Entwickler pro Graph gewählt
+## Three ways, chosen by the developer per graph
 
-1. **Beim Export backen** (`TextureGraph.bake_to_files(prefix)` oder der Knopf „Bake to files“ im Inspector):
-   schreibt normale Bilddateien (`_albedo.png`, `_orm.png`, `_normal.png`, `_height.exr`, ...). Der Editor
-   importiert sie wie jede Textur (VRAM-Kompression, Mipmaps). Mit `baked_folder` am Graph lädt das Spiel diese
-   Dateien statt zu erzeugen; Rezept, Knoten und Erzeuger kommen dann nicht in den Export. Der einzige Weg für den
-   Compatibility-Renderer und Web.
-2. **Beim Spielstart erzeugen**: `var result := await graph.generate()` (etwa im Ladebildschirm, vor oder zusammen
-   mit dem Shader-Warm-up). `result.create_material()` oder `result.apply_to(material)` füllt ein
-   `StandardMaterial3D`; die einzelnen Texturen stehen in `result.textures["albedo"|"orm"|"emission"|"normal"|"height"|"sss"]`.
-3. **Im Spiel nachladen** über die Warteschlange: `var r := TextureGraphs.request(graph, priority)`;
-   `await r.wait()` oder `r.completed`. Höhere Priorität zuerst, `r.cancel()` bricht ab, solange es nicht läuft,
-   `TextureGraphs.paused = true` hält die Schlange an (Cutscenes). Die GPU-Arbeit läuft auf einem eigenen
-   RenderingDevice in einem eigenen Thread, Mipmaps und Formatumwandlung im Worker-Thread-Pool. Der Hauptthread
-   erzeugt nur die fertigen `ImageTexture` (ein Ergebnis pro Bild). Ein laufender Durchgang lässt sich auf der GPU
-   nicht mehr abbrechen, sein Ergebnis wird dann verworfen.
+1. **Bake at export** (`TextureGraph.bake_to_files(prefix)` or the "Bake to files" button in the inspector): writes normal image files (`_albedo.png`, `_orm.png`, `_normal.png`, `_height.exr`, ...). The editor imports them like any texture (VRAM compression, mipmaps). With `baked_folder` set on the graph, the game loads these files instead of generating; recipe, nodes and generator then do not enter the export. The only way for the Compatibility renderer and web.
+2. **Generate at game start**: `var result := await graph.generate()` (for example on the loading screen, before or together with the shader warm-up). `result.create_material()` or `result.apply_to(material)` fills a `StandardMaterial3D`; the individual textures are in `result.textures["albedo"|"orm"|"emission"|"normal"|"height"|"sss"]`.
+3. **Load during the game** through the queue: `var r := TextureGraphs.request(graph, priority)`; `await r.wait()` or `r.completed`. Higher priority first, `r.cancel()` cancels while it is not running, `TextureGraphs.paused = true` holds the queue (cutscenes). The GPU work runs on its own RenderingDevice in its own thread, mipmaps and format conversion in the worker thread pool. The main thread only creates the finished `ImageTexture` (one result per image). A running pass can no longer be cancelled on the GPU; its result is then discarded.
 
-Dazu kommt ein **Cache** unter `user://noa_texture_cache/` (Rezept, Größe, Seed und Parameter bestimmen den
-Schlüssel): der zweite Start braucht 2 ms statt Sekunden (Test: 4191 ms, danach 2 ms). 16-Bit-Höhe und Mipmaps
-bleiben darin erhalten.
+There is also a **cache** under `user://noa_texture_cache/` (recipe, size, seed and parameters form the key): the second start takes 2 ms instead of seconds (test: 4191 ms, then 2 ms). 16-bit height and mipmaps are preserved in it.
 
-## Qualität
+## Quality
 
-- Zwischenstufen sind 16 Bit Gleitkomma (RGBA16F); Höhe bleibt als 16-Bit-Textur (R16F), Albedo, ORM, Normal und
-  Emission werden zum Schluss 8 Bit. Backen schreibt Höhe als EXR (16 Bit).
-- Normal: Ausgabe des Material-Knotens in Godots Ausrichtung; Mipmaps der Normal-Karte werden normalisiert.
-- ORM (Occlusion, Roughness, Metallic in einer Textur) spart zwei Texturen je Material; `apply_to` stellt die
-  Kanäle am `StandardMaterial3D` ein.
-- Nahtlos: Albedo und Normal beider Richtungen jedes Beispiels; der Schritt über den Rand darf nicht größer sein als
-  das 1,5-fache der größten Schritte im Bild (und mindestens 0,012 über drei Kanäle), siehe `tests/run_tests.gd`
-  `tiling`. Die erste Messung (nur 3 Spalten, nur Albedo) meldete bei `tiles` einen Fehlalarm (Randlinie, ein Pixel
-  Versatz); bei `wooden_floor` lag eine Brettfuge genau auf dem Rand, das Beispiel ist jetzt verschoben.
-- Mipmaps: Standard an.
+- Intermediate stages are 16-bit float (RGBA16F); height stays a 16-bit texture (R16F); albedo, ORM, normal and emission become 8 bit at the end. Baking writes height as EXR (16 bit).
+- Normal: output of the material node in Godot's orientation; mipmaps of the normal map are normalised.
+- ORM (occlusion, roughness, metallic in one texture) saves two textures per material; `apply_to` sets the channels on the `StandardMaterial3D`.
+- Seamless: albedo and normal in both directions of each example; the step across the edge must not exceed 1.5 times the largest steps in the image (and at least 0.012 across three channels), see `tests/run_tests.gd` `tiling`.
+- Mipmaps: on by default.
 
-## Zahlen (lavapipe in der Cloud-Sandbox, ohne GPU; auf Noas PC wird es deutlich schneller sein, das ist ungemessen)
+## Numbers (lavapipe in the cloud sandbox, no GPU; a real PC will be considerably faster, unmeasured)
 
-Zehn Beispiel-Materialien bei 1024 × 1024, jeweils alle Kanäle:
+Ten example materials at 1024 × 1024, all channels each:
 
-| | Größe |
+| | Size |
 |---|---|
-| Rezepte (JSON, roh) | 95 KB (4 bis 35 KB je Material) |
-| Dieselben Texturen als PNG/EXR | 28,5 MB |
-| Dieselben Texturen als importierte, VRAM-komprimierte Texturen (BPTC/S3TC, mit Mipmaps) | **27,0 MB** |
+| Recipes (JSON, raw) | 95 KB (4 to 35 KB per material) |
+| The same textures as PNG/EXR | 28.5 MB |
+| The same textures as imported, VRAM-compressed textures (BPTC/S3TC, with mipmaps) | **27.0 MB** |
 
-Das Spiel liefert also rund 0,35 % davon aus. Dazu kommt einmalig der Erzeuger: Quelltext von Engine und Laufzeit
-433 KB (zstd etwa 67 KB), und je Rezept die benutzten Knoten (nach dem Verkleinern im Export 15 bis 57 KB,
-zstd 4 bis 11 KB). Beispiel Ziegel: Rezept 16 KB + 11 Knoten gegenüber 3,4 MB Texturen.
+The game therefore ships about 0.35 % of that. In addition there is the one-time generator: source of engine and runtime 433 KB (about 67 KB with zstd), and per recipe the nodes it uses (after minification in the export 15 to 57 KB, zstd 4 to 11 KB). Example brick: recipe 16 KB + 11 nodes against 3.4 MB of textures.
 
-Erzeugungszeit (lavapipe, CPU-Emulation einer GPU, 1024², alle Kanäle): Ziegel 4,4 s, Stein 1,9 s, Holz 2,2 s,
-Lava 3,0 s, Marmor 8,6 s. Das sagt nur etwas über die Größenordnung; eine echte GPU rechnet diese Läufe in
-Millisekunden bis wenigen Zehntel-Sekunden (Messung auf dem PC steht aus).
+Generation time (lavapipe, a CPU emulation of a GPU, 1024², all channels): brick 4.4 s, stone 1.9 s, wood 2.2 s, lava 3.0 s, marble 8.6 s. This says only something about the order of magnitude; a real GPU computes these runs in milliseconds to a few tenths of a second (measurement on a PC is pending).
 
-Startkosten eines Spiels, das das Paket enthält, aber beim Start keine Textur erzeugt: Thread, Renderinggerät,
-Knotenbibliothek und Generator-Skripte laden erst bei der ersten Anfrage. Die sieben Autoload-Skripte selbst kosten
-trotzdem Startzeit: gemessen auf der langsamen Cloud-Maschine (Quelltext, kein Export) 0,65 s ohne Paket und etwa
-0,85 s mit Paket (Schwankung ±50 ms, im Export sind die Skripte vorübersetzt, daher dort weniger; nicht gemessen).
-Wer ausschließlich gebackene Dateien lädt, schaltet das Plug-in vor dem Export ab (dann verschwinden die Autoloads) und
-hat keine Startkosten.
+Start-up cost of a game that includes the package but generates no texture at start: thread, rendering device, node library and generator scripts load only on the first request. The seven autoload scripts themselves still cost start time: measured on the slow cloud machine (source, no export) 0.65 s without the package and about 0.85 s with it (variation ±50 ms; in an export the scripts are precompiled, so less there; not measured). If you load only baked files, disable the plug-in before export (the autoloads then disappear) and there is no start cost.
 
-## Vorhandene Normal Maps und Bilder des Projekts als Eingang
+## Existing normal maps and images of the project as input
 
-Der Knoten **Texture Input** liest ein Bild aus dem Projekt (Normal Map, Höhenkarte, Farbe, Maske) in den Graphen.
-Er liest die Quelldatei, nicht die importierte Textur, damit die Import-Kompression (VRAM) das Bild nicht verändert.
-Beliebige Größe, auch eine andere als der Graph.
+The **Texture Input** node reads an image from the project (normal map, height map, colour, mask) into the graph. It reads the source file, not the imported texture, so import compression (VRAM) does not alter the image. Any size, also different from the graph.
 
-- **Art** (`kind`): 0 Farbe/Daten, 1 Normal Map OpenGL (Godot, Y+), 2 Normal Map DirectX (grün gespiegelt, Unity/Unreal).
-  Zweikanalige Normal Maps (blau fehlt) erkennt der Knoten und baut Z neu. Passt der Dateiname nicht zur Art
-  (`_dx` gelesen als OpenGL und umgekehrt), zeigt `get_hint()` einen Hinweis; die Art wird nie heimlich geändert.
-- **Intern** nutzt Material Maker für Normal Maps (1−r, g, 1−b) einer OpenGL-Karte, die flache Normale ist
-  `(0.5, 0.5, 0.0)`. Texture Input und der Material-Ausgang rechnen das hin und zurück (Test: Hin- und
-  Rückweg ist bis 0,003 identisch, DirectX ebenso).
-- **Normal → Normal**: `normal_strength` (Stärke, danach normalisiert), `normal_rotate` (dreht mit dem Bild, Test:
-  gleich wie die Höhe vorher drehen), `normal_blend2` (Detail-Normal darüber, reoriented normal mapping; flache
-  Ebene oder Deckkraft 0 ändert nichts, getestet), `normal_map_convert` (OpenGL ↔ DirectX).
-  Kachelbar machen: die Knoten „Make Tileable“ aus der Bibliothek, dann Normal Map neu bilden.
-- **Normal → anderes**: `normal2height` (Höhe aus der Normal Map, vorhanden; Test: Korrelation 1,00 mit der
-  Ursprungshöhe auf glattem Rauschen. Es ist eine Schätzung, weil die Normal Map nur die Steigung kennt; bei
-  harten Kanten und nicht kachelnden Bildern ungenauer), `normal_curvature` (Krümmung, getrennt Kanten und
-  Mulden; Test: Korrelation 0,99 mit der negativen Laplace der Höhe), `normal_to_ao` (Verdeckung über die
-  Höhe), `normal_roughness` (Rauheit aus feinem Detail). Aus Höhe oder Farbe eine Normal Map: `normal_map` (vorhanden).
-- Beispiel `normal_worn`: eigene Normal Map hinein, abgenutzte Farbe über Metall heraus (Kanten blank, Schmutz in den Mulden).
-- **Export**: Wird ein Graph beim Start oder im Spiel erzeugt, gehören seine Eingangsbilder ins Spiel; das Export-Plugin
-  legt sie unverändert dazu und zählt sie in der Größenzeile mit. Nutzt ein Spiel das Bild sonst nirgends, liegt es
-  zusätzlich als importierte Textur im Paket (Godot importiert jedes Bild); dann in der Import-Einstellung des Bildes
-  „Keep File (exported as is)“ wählen, um die doppelte Größe zu sparen. Gebackene Graphen bringen nur die Ergebnisse mit.
-  Der Zwischenspeicher-Schlüssel enthält die Eingangsbilder (SHA-256): ein geändertes Bild gibt ein neues Ergebnis.
-  Der Export selbst ist in der Cloud nicht geprüft (keine Export-Vorlagen); der Editor lädt das Plugin ohne Fehler.
+- **Kind** (`kind`): 0 colour/data, 1 normal map OpenGL (Godot, Y+), 2 normal map DirectX (green flipped). Two-channel normal maps (blue missing) are detected and Z is rebuilt. If the file name does not match the kind (`_dx` read as OpenGL or vice versa), `get_hint()` shows a hint; the kind is never changed silently.
+- **Internally** Material Maker stores normal maps as (1−r, g, 1−b) of an OpenGL map; the flat normal is `(0.5, 0.5, 0.0)`. Texture Input and the material output convert there and back (test: the round trip is identical to 0.003, DirectX likewise).
+- **Normal → normal**: `normal_strength` (strength, then normalised), `normal_rotate` (rotates with the image; test: same as rotating the height first), `normal_blend2` (detail normal on top, reoriented normal mapping; a flat plane or opacity 0 changes nothing, tested), `normal_map_convert` (OpenGL ↔ DirectX). To make tileable: the "Make Tileable" nodes from the library, then rebuild the normal map.
+- **Normal → other**: `normal2height` (height from the normal map; test: correlation 1.00 with the original height on smooth noise. It is an estimate, because a normal map only knows the slope; less exact for hard edges and non-tiling images), `normal_curvature` (curvature, edges and hollows separately; test: correlation 0.99 with the negative Laplacian of the height), `normal_to_ao` (occlusion from the height), `normal_roughness` (roughness from fine detail). Normal map from height or colour: `normal_map`.
+- Example `normal_worn`: your own normal map in, worn colour over metal out (bare edges, dirt in the hollows).
+- **Export**: if a graph is generated at start or in the game, its input images belong in the game; the export plugin adds them unchanged and counts them in the size line. If a game uses the image nowhere else, it is also in the package as an imported texture (Godot imports every image); in that case choose "Keep File (exported as is)" in the image's import settings to avoid the doubled size. Baked graphs ship only the results. The cache key contains the input images (SHA-256): a changed image gives a new result. The export itself is not checked in the cloud (no export templates); the editor loads the plugin without errors.
 
 ## Export
 
-Das Export-Plugin nimmt nur auf, was die `TextureGraph`-Ressourcen des Projekts brauchen: die Rezepte (verkleinert),
-die Knoten-Dateien, die sie direkt oder über andere Knoten benutzen, ohne die Export-Vorlagen des Material-Knotens.
-Beispiele, Editor-Skripte und alle anderen Knoten bleiben draußen. Graphen mit `baked_folder` und vorhandenen
-Dateien bringen nichts davon mit. Die verkleinerten Dateien erzeugen Bild für Bild dasselbe Ergebnis (Test `minified`).
-Ein „fertiger Shader statt Erzeuger“ (Rezept im Editor zu GLSL-Passes übersetzen, im Spiel nur den Shader laufen
-lassen) ist die nächste Stufe, siehe unten.
+The export plugin takes only what the project's `TextureGraph` resources need: the recipes (minified), the node files they use directly or through other nodes, without the material node's export templates. Examples, editor scripts and all other nodes stay out. Graphs with `baked_folder` and existing files bring none of this. The minified files produce the same result pixel for pixel (test `minified`). A "finished shader instead of generator" (translate a recipe into GLSL passes in the editor, run only the shader in the game) is the next stage, see below.
 
-## Lizenz
+## Licence
 
-- Material Maker: MIT, Copyright 2018-present Rodolphe Suescun and contributors. Die Datei
-  `addons/noa_textures/LICENSE-MATERIAL-MAKER.md` muss mit ausgeliefert werden; `COPYRIGHT.txt` führt die Dateien.
-- Knotenbibliothek geprüft (zweite, genauere Suche nach Shadertoy, Quilez, Copyright, License, Links in allen
-  Knoten, Beispielen und `shader_functions.tres`; die erste Fassung dieser Doku behauptete fälschlich, es gebe
-  keine Hinweise). Ergebnis:
-  - **Mit eigener Lizenzzeile, MIT oder BSD-2, bleiben** (23 Knoten: Quilez, Hoskins, Gunnell, fiveko, Morrone);
-    ihre Hinweise stehen in den Knoten und in `THIRD-PARTY-NOTICES.md`, die mit ausgeliefert werden muss.
-  - **Entfernt** (11 Knoten): `skewed_bricks` (CC BY-SA 3.0, Share-Alike) und `skewed_uneven_bricks` (bindet ihn ein), `shard_fbm`, `voronoi_triangle`, `runes`,
-    `scratches`, `scratches2`, `splines`, `sdf3d_fbm`, `sdf3d_fbm2`, `hbao` (Quelle genannt, keine Lizenz).
-  - Alle übrigen Knoten tragen keinen Fremdhinweis; für sie gilt Material Makers MIT-Erklärung. Das ist keine
-    Zusicherung, dass jede Funktion neu erfunden wurde: viele SDF-Formeln folgen öffentlich bekannten Entwürfen
-    (z. B. Quilez' Distanzfunktionen), Rauschfunktionen und `rgb2hsv`/`hsv2rgb` stehen in vielen Projekten.
-    Jurist:in fragen, wenn das für ein Produkt wichtig ist.
-- Bilder: keine Texturen von Material Makers Website, keine Bild-Knoten mit eingebetteten Bildern in den Beispielen
-  (geprüft). Nichts von Substance, nichts von Unity oder Unreal.
+- Material Maker: MIT, copyright 2018-present Rodolphe Suescun and contributors. The file `addons/noa_textures/LICENSE-MATERIAL-MAKER.md` must ship with it; `COPYRIGHT.txt` lists the files.
+- Node library checked (a second, more careful search for Shadertoy, Quilez, copyright, licence, links in all nodes, examples and `shader_functions.tres`). Result:
+  - **With their own licence line, MIT or BSD-2, kept** (23 nodes: Quilez, Hoskins, Gunnell, fiveko, Morrone); their notices are in the nodes and in `THIRD-PARTY-NOTICES.md`, which must ship with it.
+  - **Removed** (11 nodes): `skewed_bricks` (CC BY-SA 3.0, share-alike) and `skewed_uneven_bricks` (includes it), `shard_fbm`, `voronoi_triangle`, `runes`, `scratches`, `scratches2`, `splines`, `sdf3d_fbm`, `sdf3d_fbm2`, `hbao` (source named, no licence).
+  - All other nodes carry no third-party notice; Material Maker's MIT statement applies to them. This is no assurance that every function was invented anew: many SDF formulas follow publicly known designs (for example Quilez's distance functions), noise functions and `rgb2hsv`/`hsv2rgb` appear in many projects. Ask a lawyer if this matters for a product.
+- Images: no textures from Material Maker's website, no image nodes with embedded images in the examples (checked). Nothing from Substance, Unity or Unreal.
 
-## Graph-Editor (Hauptansicht „Textures“)
+## Graph editor (main view "Textures")
 
-Das Paket bringt einen eigenen Editor für `.ptex`-Graphen (EditorPlugin `noa_textures`, Hauptansicht „Textures“, ein
-`GraphEdit` des Pakets, keine Änderung an der Engine). Er arbeitet auf demselben Graphen, den der Generator im Spiel
-benutzt: was im Editor zu sehen ist, erzeugt das Spiel.
+The package brings its own editor for `.ptex` graphs (EditorPlugin `noa_textures`, main view "Textures", a `GraphEdit` of the package, no engine change). It works on the same graph the generator uses in the game: what you see in the editor is what the game generates.
 
-- **Knoten** mit kleiner Vorschau je Knoten (64/128/256 px), Drähte nach Port-Typ gefärbt, Knoten ziehen, löschen
-  (Entf), „Arrange“ ordnet in Spalten von den Quellen zum Material (wird beim Öffnen automatisch einmal angewendet,
-  wenn sich Knoten überdecken, z. B. bei Rezepten aus Material Maker), die Ansicht passt sich beim Öffnen ein.
-- **Suche**: Leertaste, „Add Node“ oder einen Draht in leeren Raum ziehen. 297 Einträge mit Kategorien und
-  Material-Maker-Aliasen (`tools/build_catalog.py` baut den Katalog aus Material Makers Knotenliste, MIT, plus die
-  Knoten dieses Pakets). Ältere Knotenversionen (z. B. `blend`, `bricks`) laden noch, werden aber nicht angeboten.
-- **Parameter** des gewählten Knotens im Inspector: Zahlen, Auswahl, Größe, Schalter, Farbe, Verlauf, Kurve, Text, und
-  für Texture Input die Bilddatei. Polygone, Splines und Pixel-Editoren lassen sich noch nicht bearbeiten.
-- **Material-Knoten** („Material (output)“) ist der Ausgang; mehrere Ausgänge (Albedo, ORM, Normal, Höhe ...) laufen
-  über seine Eingänge.
-- Vorschauen laufen über die Hintergrund-Warteschlange des Generators, der Editor wird nicht blockiert; wer schneller
-  tippt, als gerendert wird, bricht die laufende Vorschau ab und startet sie neu.
-- **Gemeinsame Klassen**: Hat der Editor `GraphFloatingPanel`, `GraphInspector`, `GraphBlackboard` und `GraphSearchPopup`
-  (Fork, Modul `visual_shader`), schweben Inspector und Knotenliste wie im Shader-Graph-Editor über dem Graphen
-  (Lage wird im Projekt gemerkt), und die Suche ist dasselbe Fenster. Ohne sie benutzt das Paket den normalen
-  `EditorInspector`, ein einfaches Suchfenster und ein geteiltes Fenster; alles funktioniert gleich.
-- **Test ohne Bedienung**: `NOA_TEXTURES_SELFTEST="edit|<bild.png>"` startet den Editor, baut einen Graphen über die
-  Funktionen des Editors (Knoten anlegen, verbinden, Parameter setzen, Bilddatei wählen), speichert, öffnet neu,
-  prüft die Suche und macht ein Bild. `NOA_TEXTURES_SELFTEST="<rezept.ptex>|<bild.png>"` öffnet ein Rezept.
-  Getestet mit Godot 4.8 (Standard) und mit einem Fork-Build aus PR 250 unter lavapipe; nicht mit der Maus bedient,
-  nicht auf einer echten Grafikkarte.
-  Einfacher und ohne Hänger: `python3 packages/procedural-textures/tests/run_editor_selftest.py <test> --godot <godot>`
-  mit `edit`, `undo`, `preview`, `nodes`, `params` (oder einem `.ptex`). Das Skript macht ein kleines Projekt mit
-  eingeschaltetem Plugin, importiert, startet den Editor und meldet klar: Exit 0 bestanden, 1 durchgefallen, 2 der
-  Editor hat den Test nicht gestartet (Plugin nicht geladen, unbekannter Test), 3 Zeit überschritten (`--timeout`,
-  Standard 300 s; der Editor bricht selbst ab und sagt, wo er stand).
-- **Rückgängig/Wiederholen** für jede Änderung (Knoten anlegen und löschen, Drähte, Verschieben, Anordnen, jeder Parameter):
-  Knöpfe „Undo“/„Redo“, Strg+Z, Strg+Y oder Strg+Umschalt+Z über dem Editor, und die Schritte stehen im History-Dock des
-  Editors (Undo-Manager des Editors, globale Historie). Änderungen an der Struktur speichern den ganzen Graphen davor und
-  danach (ein Graph hat wenige Kilobyte), darum ist Rückgängig genau; Verschieben und Parameter sind kleine Schritte,
-  ein Regler ziehen ist ein Schritt. Schritte einer anderen geöffneten Datei werden ignoriert.
-- **Parameter an einem Ort**: In der Werkzeugleiste „Parameters“ wählt, ob die Parameter des gewählten Knotens im Fenster
-  des Editors (schwebendes Panel oder Seitenleiste) oder im Inspector-Dock des Editors stehen; es ist immer nur einer
-  davon sichtbar. Die Wahl wird im Projekt gemerkt. Die Zoom-Knöpfe sind in der Werkzeugleiste (die von GraphEdit
-  verdeckten den ersten Knoten).
-- **Große 3D-Vorschau** („3D Preview“ in der Werkzeugleiste, schwebendes Fenster „Material“): das fertige Material auf
-  Kugel, Würfel oder gekachelter Fläche (Auswahl, Größe 128–1024 px, Kachelzahl). Mit der Maus drehen, mit dem
-  Mausrad zoomen. Nach jeder Änderung wartet sie 0,8 s und rechnet dann im Hintergrund über die Warteschlange mit
-  niedriger Priorität; kommen unterwegs weitere Änderungen, wird nur der neueste Stand gerechnet. Der Editor
-  wartet nie darauf. Lage und Größe des Fensters merkt sich das Projekt. Ohne die gemeinsamen Panel-Klassen
-  steht die Vorschau in der Seitenleiste.
-- **Kopieren, Ausschneiden, Einfügen, Duplizieren** (Strg+C / X / V / D, Strg+A wählt alles, Entf löscht): kopiert werden
-  die gewählten Knoten und die Drähte zwischen ihnen (nicht die Material-Ausgabe, die es nur einmal gibt). Die Zwischenablage
-  ist JSON-Text, man kann also auch in ein anderes Graph-Fenster einfügen. Eingefügte Knoten bekommen neue Namen und
-  sind danach gewählt. Alles ist rückgängig zu machen. Beim Tippen in einem Titel- oder Notizfeld gehören die Tasten dem Textfeld.
-- **Gruppen und Notizen** („Group“ / Strg+G, „Note“): eine Gruppe ist ein Rahmen um die gewählten Knoten, mit Titel und Farbe;
-  zieht man den Rahmen, ziehen die Knoten mit. Eine Notiz ist ein Rahmen mit freiem Text. Beides ist das „Comment“ von
-  Material Maker und steht in der Rezeptdatei (Titel, Text, Farbe, Größe); „Arrange“ lässt sie, wo sie sind.
-- **Eigene Parameter des Graphen** („Graph Parameters“): man wählt Knoten und Parameter (Zahl, Auswahl, Schalter, Farbe, Größe)
-  und gibt ihnen ein Etikett, zum Beispiel „Rost“. Das Spiel setzt den Wert über die Ressource, ohne das Rezept zu ändern:
-  `texture_graph.parameters = { "Rost": 0.7 }` (das Etikett, oder `"knoten/parameter"`). Ein Wert gleich dem Standard ändert
-  nichts, die Werte gehören zum Cache-Schlüssel. Im Editor erscheinen sie im Inspector, solange kein Knoten gewählt ist; alles
-  ist rückgängig zu machen und steht in der `.ptex` (Material Makers „Parameters“-Knoten, der im Graphen nicht als Knoten
-  gezeichnet wird). Eigene Eingänge für Bilder von außen gibt es noch nicht (dafür dient der Texture-Input-Knoten).
+- **Nodes** with a small preview each (64/128/256 px), wires coloured by port type, drag nodes, delete (Del), "Arrange" orders them in columns from the sources to the material (applied once automatically on open if nodes overlap, e.g. for recipes from Material Maker), the view fits on open.
+- **Search**: space bar, "Add Node" or dragging a wire into empty space. 297 entries with categories and Material Maker aliases (`tools/build_catalog.py` builds the catalog from Material Maker's node list, MIT, plus this package's nodes). Older node versions (e.g. `blend`, `bricks`) still load but are not offered.
+- **Parameters** of the selected node in the inspector: numbers, choice, size, switch, colour, gradient, curve, text, and for Texture Input the image file. Polygons, splines and pixel editors cannot be edited yet.
+- **Material node** ("Material (output)") is the output; several outputs (albedo, ORM, normal, height ...) go through its inputs.
+- Previews run through the generator's background queue; the editor is not blocked; if you type faster than it renders, the running preview is cancelled and restarted.
+- **Shared classes**: if the editor has `GraphFloatingPanel`, `GraphInspector`, `GraphBlackboard` and `GraphSearchPopup` (fork, module `visual_shader`), inspector and node list float over the graph as in the shader graph editor (position remembered in the project), and the search is the same window. Without them the package uses the normal `EditorInspector`, a simple search window and a split window; everything works the same.
+- **Test without operation**: `NOA_TEXTURES_SELFTEST="edit|<image.png>"` starts the editor, builds a graph through the editor's functions (create nodes, connect, set parameters, choose an image file), saves, reopens, checks the search and takes a picture. `NOA_TEXTURES_SELFTEST="<recipe.ptex>|<image.png>"` opens a recipe. Simpler and without hangs: `python3 packages/procedural-textures/tests/run_editor_selftest.py <test> --godot <godot>` with `edit`, `undo`, `preview`, `nodes`, `params` (or a `.ptex`). The script makes a small project with the plugin enabled, imports, starts the editor and reports clearly: exit 0 passed, 1 failed, 2 the editor did not start the test (plugin not loaded, unknown test), 3 timeout (`--timeout`, default 300 s; the editor aborts itself and says where it was). Tested with Godot 4.8 (standard) and with a fork build under lavapipe; not operated with the mouse, not on a real graphics card.
+- **Undo/redo** for every change (create and delete nodes, wires, move, arrange, every parameter): "Undo"/"Redo" buttons, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z over the editor, and the steps appear in the editor's History dock (the editor's undo manager, global history). Structural changes save the whole graph before and after (a graph is a few kilobytes), so undo is exact; moves and parameters are small steps, dragging a slider is one step. Steps of another open file are ignored.
+- **Parameters in one place**: in the toolbar, "Parameters" chooses whether the selected node's parameters appear in the editor's window (floating panel or sidebar) or in the editor's inspector dock; only one of them is visible at a time. The choice is remembered in the project. The zoom buttons are in the toolbar (those of GraphEdit covered the first node).
+- **Large 3D preview** ("3D Preview" in the toolbar, floating window "Material"): the finished material on a sphere, cube or tiled plane (choice, size 128–1024 px, tile count). Rotate with the mouse, zoom with the wheel. After every change it waits 0.8 s and then computes in the background through the queue with low priority; if more changes come in the meantime, only the newest state is computed. The editor never waits for it. Position and size of the window are remembered by the project. Without the shared panel classes the preview is in the sidebar.
+- **Copy, cut, paste, duplicate** (Ctrl+C / X / V / D, Ctrl+A selects all, Del deletes): the selected nodes and the wires between them are copied (not the material output, which exists only once). The clipboard is JSON text, so you can also paste into another graph window. Pasted nodes get new names and are selected afterwards. Everything is undoable. While typing in a title or note field, the keys belong to the text field.
+- **Groups and notes** ("Group" / Ctrl+G, "Note"): a group is a frame around the selected nodes, with title and colour; dragging the frame drags the nodes along. A note is a frame with free text. Both are Material Maker's "Comment" and are stored in the recipe file (title, text, colour, size); "Arrange" leaves them where they are.
+- **Graph parameters** ("Graph Parameters"): you pick nodes and parameters (number, choice, switch, colour, size) and give them a label, for example "Rust". The game sets the value through the resource without changing the recipe: `texture_graph.parameters = { "Rust": 0.7 }` (the label, or `"node/parameter"`). A value equal to the default changes nothing; the values are part of the cache key. In the editor they appear in the inspector while no node is selected; everything is undoable and is stored in the `.ptex` (Material Maker's "Parameters" node, which is not drawn as a node in the graph). Custom inputs for outside images do not exist yet (the Texture Input node serves that).
 
-## Beenden und volle Grafikkarte
+## Shutdown and a full graphics card
 
-- **Beenden**: Das Paket erzeugt ein eigenes lokales `RenderingDevice` auf seinem Render-Thread. Ein lokales
-  Gerät ist ein `Object` ohne Referenzzählung, niemand außer dem Paket gibt es frei. Beim Beenden gibt das
-  Paket es jetzt selbst frei, und zwar auf dem Thread, der es erzeugt hat (`TextureGraphs.shutdown()`).
-  Ein Spiel, das einfach beendet, braucht nichts zu tun: der Autoload ruft es beim Verlassen des Baums auf
-  (`_exit_tree` von `TextureGraphs` und `mm_renderer`). Wer warten will, ruft `await TextureGraphs.shutdown()`
-  vor `get_tree().quit()` auf; ein zweiter Aufruf ist harmlos. Danach liefern `generate_now()` und
-  `request()` still `null`; schon fertige `ImageTexture`-Ergebnisse bleiben gültig.
-- Test: `shutdown` läuft am Ende jedes Testlaufs. Mit dem Schalter `noshutdown` (`-- nodes noshutdown`) lässt
-  das Paket das Gerät wie früher liegen, zum Vergleich der Exit-Codes.
-- Die Meldung „N RIDs ... were leaked“ beim Freigeben kommt von Generatoren, die beim Beenden noch leben; die
-  Engine räumt sie dabei auf. Sie ist harmlos.
-- **Volle Grafikkarte**: Kann das Paket eine Textur oder einen Puffer nicht anlegen, merkt es sich den ersten
-  Fehler, bricht dieses Bild ab und gibt `null` zurück. Es gibt dann eine klare Fehlermeldung („the texture
-  is skipped, the game keeps running ... out of memory“) und nicht eine pro Puffer. Das nächste Bild wird
-  normal versucht (Test `oom`).
+- **Shutdown**: the package creates its own local `RenderingDevice` on its render thread. A local device is an `Object` without reference counting, and nobody except the package frees it. At exit the package now frees it itself, on the thread that created it (`TextureGraphs.shutdown()`). A game that simply quits needs to do nothing: the autoload calls it when it leaves the tree (`_exit_tree` of `TextureGraphs` and `mm_renderer`). If you want to wait, call `await TextureGraphs.shutdown()` before `get_tree().quit()`; a second call is harmless. Afterwards `generate_now()` and `request()` silently return `null`; finished `ImageTexture` results stay valid.
+- Test: `shutdown` runs at the end of every test run. With the switch `noshutdown` (`-- nodes noshutdown`) the package leaves the device as before, to compare exit codes.
+- The message "N RIDs ... were leaked" when freeing comes from generators still alive at exit; the engine cleans them up. It is harmless.
+- **Full graphics card**: if the package cannot create a texture or buffer, it remembers the first error, aborts that image and returns `null`. There is then one clear error message ("the texture is skipped, the game keeps running ... out of memory") instead of one per buffer. The next image is tried normally (test `oom`).
 
-## Grenzen (ehrlich)
+## Limits
 
-- **Renderer**: Erzeugen braucht ein RenderingDevice (Forward+ oder Mobile). Compatibility und Web: Backen.
-  Dann kommt aus `generate()` eine Fehlermeldung, wenn keine gebackenen Dateien da sind.
-- **Gleiche Bilder auf verschiedenen Grafikkarten**: Auf demselben Rechner und Treiber ist das Ergebnis
-  Bit für Bit gleich (Test `determinism`, lavapipe). Zwischen Grafikkarten ist es nicht garantiert: Material Makers
-  Zufallsfunktionen (`rand`, `rand2`, `rand3`) benutzen `fract(cos(...) * 43758.5)`, und `cos` ist auf GPUs nicht
-  bitgenau festgelegt. Muster mit Zufall (Flecken, Risse) können von Grafikkarte zu Grafikkarte leicht anders
-  aussehen; die Struktur bleibt gleich. Wer es bitgleich braucht, backt. Messung zwischen RTX 5090 und lavapipe
-  steht aus (`tests/compare_folders.py`).
-- **Knoten, die allein nichts rendern**: `fast_blur_shader` (Hilfsknoten, nur in `fast_blur`), `twist` und
-  `sdf3d_bend` (brauchen Körper davor und Raymarcher dahinter; im Test `contexts` so geprüft). 7 Knoten
-  rendern nur mit verbundenen Eingängen, 7 haben keine Bildausgabe (Material-Knoten). `bricks_nontileable`,
-  `mesh_3d` und `brush_triplanar` sind entfernt (ihre Voraussetzungen fehlen im Paket).
-- Graphen mit Text-, SDF-, Mesh-Map-, Webcam- oder Pinsel-Knoten laden nicht (nicht übernommen).
-- **Noch nicht da**: Graphen lassen sich auch in
-  Material Maker bauen und als `.ptex` ins Projekt legen. Die Inspector-Knöpfe „Preview“ und „Bake to files“ gibt es auch. GPU-Kompression beim Erzeugen (`Image.compress` rechnet auf der
-  CPU und ist langsam, darum nicht Standard). Übersetzen eines Rezepts in fertige Shader (kleinster Export).
-  Mehrere Rezepte in einem Durchgang (Atlas). `.ptex` über den Import-Dialog als eigene Ressource.
-- Nur mit Godot 4.8 (Standard-Build) und lavapipe in der Cloud getestet, nicht mit dem Fork-Build, nicht auf einer
-  echten GPU, nicht im exportierten Spiel (der Export-Filter ist ungeprüft, es gibt in der Cloud keine Export-Vorlagen).
+- **Renderer**: generating needs a RenderingDevice (Forward+ or Mobile). Compatibility and web: bake. `generate()` then returns an error if no baked files exist.
+- **Same images on different graphics cards**: on the same machine and driver the result is bit-for-bit equal (test `determinism`, lavapipe). Between graphics cards it is not guaranteed: Material Maker's random functions (`rand`, `rand2`, `rand3`) use `fract(cos(...) * 43758.5)`, and `cos` is not specified bit-exactly on GPUs. Patterns with randomness (spots, cracks) can look slightly different from card to card; the structure stays the same. If you need bit-identical, bake. A measurement between an RTX 5090 and lavapipe is pending (`tests/compare_folders.py`).
+- **Nodes that render nothing alone**: `fast_blur_shader` (helper node, only in `fast_blur`), `twist` and `sdf3d_bend` (need a body before and a raymarcher after; checked that way in test `contexts`). 7 nodes render only with connected inputs, 7 have no image output (material nodes). `bricks_nontileable`, `mesh_3d` and `brush_triplanar` are removed (their prerequisites are missing in the package).
+- Graphs with text, SDF, mesh map, webcam or brush nodes do not load (not taken over).
+- **Not there yet**: GPU compression when generating (`Image.compress` runs on the CPU and is slow, so not the default). Translating a recipe into finished shaders (smallest export). Several recipes in one pass (atlas). `.ptex` as a resource of its own through the import dialog. Graphs can also be built in Material Maker and placed in the project as `.ptex`; the inspector buttons "Preview" and "Bake to files" exist.
+- Tested only with Godot 4.8 (standard build) and lavapipe in the cloud, not with the fork build, not on a real GPU, not in an exported game (the export filter is unchecked; there are no export templates in the cloud).
 
 ## Tests
 
-Kommandos (im Ordner des Repos):
+Commands (in the repository folder):
 
     godot --path packages/procedural-textures -- nodes examples queue cache determinism tiling minified contexts normals oom
 
-- `nodes`: rendert jeden Knoten einmal (64²) und meldet, was nicht übersetzt.
-- `examples`: erzeugt die 10 Beispiele (256²).
-- `queue`: Priorität (2, 1, 0) und Abbrechen.
-- `cache`: zweiter Aufruf kommt aus dem Cache.
-- `determinism`: zweimal erzeugen, Bild bitgleich.
-- `tiling`: Naht-Messung über den Rand.
-- `contexts`: Knoten, die Nachbarn brauchen (`twist`, `sdf3d_bend`), in einer Kette gerendert.
-- `normals`: Texture Input (OpenGL, DirectX, zweikanalig), Stärke, Drehen, Blenden, Krümmung, Normal→Höhe, Eingangsbilder und Zwischenspeicher-Schlüssel.
-- `oom`: Textur-Anlegen schlägt nach drei Texturen fehl (volle Karte): ein Fehler, `null`, danach geht es wieder.
-- `minified`: verkleinerte Knoten- und Rezeptdateien geben dasselbe Bild.
-- Vorschau: `godot --path packages/procedural-textures res://tests/preview.tscn -- <Ordner> <Größe als Zweierpotenz> [Namen]`
-  rendert jedes Beispiel als beleuchtete Kugel und Wand (braucht ein Fenster, `xvfb-run` geht);
-  `tests/montage.py <Ordner> <Bild.png>` setzt sie zu einem Blatt zusammen. Die Beispiele `rusted_metal` und `marble`
-  entstehen aus `tools/build_examples.py`.
-- Messung: `godot --path packages/procedural-textures res://tests/measure.tscn -- <Ordner> <Größe als Zweierpotenz>`
-  schreibt alle Beispiele als Dateien und gibt die Zeit aus; `tests/compare_folders.py` vergleicht zwei Ordner
-  (zwei Grafikkarten).
+- `nodes`: renders every node once (64²) and reports what does not translate.
+- `examples`: generates all examples (256²).
+- `queue`: priority (2, 1, 0) and cancelling.
+- `cache`: the second call comes from the cache.
+- `determinism`: generate twice, image bit-identical.
+- `tiling`: seam measurement across the edge.
+- `contexts`: nodes that need neighbours (`twist`, `sdf3d_bend`) rendered in a chain.
+- `normals`: Texture Input (OpenGL, DirectX, two-channel), strength, rotate, blend, curvature, normal→height, input images and cache key.
+- `oom`: creating a texture fails after three textures (full card): one error, `null`, then it works again.
+- `minified`: minified node and recipe files give the same image.
+- Preview: `godot --path packages/procedural-textures res://tests/preview.tscn -- <folder> <size as power of two> [names]` renders each example as a lit sphere and wall (needs a window, `xvfb-run` works); `tests/montage.py <folder> <image.png>` assembles them into a sheet. The examples `rusted_metal` and `marble` come from `tools/build_examples.py`.
+- Time of the five surfaces (warmed up, mean of 5 runs, 1024² and 2048²): `godot --path packages/procedural-textures res://tests/time_surfaces.tscn` (append names: `-- rock sand`).
+- Measurement: `godot --path packages/procedural-textures res://tests/measure.tscn -- <folder> <size as power of two>` writes all examples as files and prints the time; `tests/compare_folders.py` compares two folders (two graphics cards).
+
+## Natural surfaces and the judge
+
+`rock`, `dirt`, `cobble`, `bark` and `sand` are built for this package (`tools/build_surfaces.py`, library nodes only) and tuned against CC0 scans from Poly Haven (cliff_side, dirt_floor, cobblestone_floor_01, bark_brown_02, coast_sand_01). Only the colour stops of the gradients (brightness percentiles) and the measured numbers come from the scans; no pixels. To be honest: `dirt`, `cobble` and `bark` come close to the scans; `rock` (layered slabs with cracks) and `sand` (light pebbles) are stylised, not scan-like. All five have the same layers as real surfaces: structure at several scales (a height field whose slope energy is equal in every octave), colour that follows height, rubble or bark pieces on top, and a normal strength that matches the measured slope.
+
+`tools/texture_judge.py` compares a generated surface with a scan and says on which line it deviates: colour, slope, brightness and slope energy per octave, grain, layering (does brightness follow height?), rubble (skew and kurtosis of brightness). Call:
+
+    python3 packages/procedural-textures/tools/texture_judge.py --scan FOLDER/NAME --ours FOLDER/NAME --ours-orm --ours-depth
+
+Test without scans: `python3 packages/procedural-textures/tests/test_judge.py`. The judge measures a generated surface against a scan with numbers; the judge and the graphs are our own work.

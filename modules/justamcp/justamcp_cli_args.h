@@ -23,6 +23,10 @@ public:
 	static String mcp_token_file();
 	static bool enable_mcp();
 	static bool enable_mcp_game_control();
+	// Editor only: when game control was requested, games started from this editor inherit
+	// JUSTAMCP_GAME_CONTROL=debugger and answer over the debugger connection (no own network listener).
+	// Returns whether the variable was set.
+	static bool export_game_control_to_games(bool p_requested);
 	static bool disable_game_mcp();
 	static bool is_headless();
 	static bool is_unit_test();

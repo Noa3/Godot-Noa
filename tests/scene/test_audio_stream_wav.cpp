@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_audio_stream_wav)
 #include "core/math/math_defs.h"
 #include "core/math/math_funcs.h"
 #include "scene/resources/audio/audio_stream_wav.h"
+#include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
 namespace TestAudioStreamWAV {
@@ -180,6 +181,48 @@ TEST_CASE("[Audio][AudioStreamWAV] Stereo PCM16 format") {
 
 TEST_CASE("[Audio][AudioStreamWAV] Alternate mix rate") {
 	run_test("test_pcm16_stereo_38000Hz.wav", AudioStreamWAV::FORMAT_16_BITS, true, 38000, 38000);
+}
+
+TEST_CASE("[Audio][AudioStreamWAV] Loading a WAV file prints no warning") {
+	// The chunk loop used to stop one byte before the end of the buffer, run once more and print
+	// "Reading less data than requested" twice for every file.
+	String save_path = TestUtils::get_temp_path("test_wav_no_warning.wav");
+	Ref<AudioStreamWAV> stream = memnew(AudioStreamWAV);
+	stream->set_format(AudioStreamWAV::FORMAT_16_BITS);
+	stream->set_data(gen_pcm16_test(WAV_RATE, 1000, false));
+	REQUIRE(stream->save_to_wav(save_path) == OK);
+
+	Dictionary options;
+	{
+		ErrorDetector detector;
+		Ref<AudioStreamWAV> loaded = AudioStreamWAV::load_from_file(save_path, options);
+		CHECK(loaded.is_valid());
+		CHECK_FALSE(detector.has_error);
+	}
+
+	SUBCASE("A chunk of odd size after the audio data, with and without its padding byte") {
+		Vector<uint8_t> buffer = FileAccess::get_file_as_bytes(save_path);
+		REQUIRE(buffer.size() > 44);
+		const uint8_t extra[] = { 'a', 'b', 'c', 'd', 3, 0, 0, 0, 'x', 'y', 'z' }; // Unknown chunk, 3 bytes.
+		for (int with_padding = 0; with_padding < 2; with_padding++) {
+			Vector<uint8_t> longer = buffer;
+			const int extra_size = with_padding ? 12 : 11;
+			const int old_size = longer.size();
+			longer.resize(old_size + extra_size);
+			memcpy(longer.ptrw() + old_size, extra, 11);
+			if (with_padding) {
+				longer.write[old_size + 11] = 0;
+			}
+			// Keep the RIFF size in the header in step with the data, so that no unrelated warning is printed.
+			encode_uint32(longer.size() - 8, longer.ptrw() + 4);
+
+			ErrorDetector detector;
+			Ref<AudioStreamWAV> loaded = AudioStreamWAV::load_from_buffer(longer, options);
+			CHECK(loaded.is_valid());
+			CHECK_FALSE(detector.has_error);
+			CHECK(loaded->get_data() == stream->get_data());
+		}
+	}
 }
 
 TEST_CASE("[Audio][AudioStreamWAV] save_to_wav() adds '.wav' file extension automatically") {

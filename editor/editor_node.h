@@ -78,6 +78,7 @@ class DependencyErrorDialog;
 class DockSplitContainer;
 class DynamicFontImportSettingsDialog;
 class EditorAbout;
+class EditorSupportMenu;
 class EditorBuildProfileManager;
 class EditorBottomPanel;
 class EditorCommandPalette;
@@ -89,6 +90,7 @@ class EditorFileDialog;
 class EditorIconManager;
 class EditorFolding;
 class EditorLayoutsDialog;
+class NoaLayoutMenu;
 class EditorLog;
 class EditorMainScreen;
 class EditorNativeShaderSourceVisualizer;
@@ -96,6 +98,7 @@ class EditorPluginList;
 class EditorResourcePreview;
 class EditorResourceConversionPlugin;
 class EditorRunBar;
+class EditorSceneRecovery;
 class EditorSceneTabs;
 class EditorSelectionHistory;
 class EditorSettingsDialog;
@@ -105,6 +108,7 @@ class EditorQuickOpenDialog;
 class FBXImporterManager;
 class FileSystemDock;
 class HistoryDock;
+class GodotNoaStreamingConvertDialog;
 class OrphanResourcesDialog;
 class ProgressDialog;
 class ProjectExportDialog;
@@ -204,6 +208,7 @@ public:
 		TOOLS_BUILD_PROFILE_MANAGER,
 		TOOLS_PROJECT_UPGRADE,
 		TOOLS_CLEAR_PROJECT_CACHE,
+		TOOLS_STREAMING_CONVERT,
 		TOOLS_CUSTOM,
 
 		VCS_METADATA,
@@ -216,6 +221,7 @@ public:
 		EDITOR_TOGGLE_FULLSCREEN,
 		EDITOR_OPEN_DATA_FOLDER,
 		EDITOR_OPEN_CONFIG_FOLDER,
+		EDITOR_OPEN_CRASH_REPORTS_FOLDER,
 		EDITOR_MANAGE_FEATURE_PROFILES,
 		EDITOR_MANAGE_EXPORT_TEMPLATES,
 		EDITOR_CONFIGURE_FBX_IMPORTER,
@@ -266,7 +272,9 @@ public:
 	};
 
 private:
+	friend class EditorSceneRecovery;
 	friend class EditorSceneTabs;
+	friend class NoaLayoutMenu;
 
 	enum {
 		MAX_INIT_CALLBACKS = 128,
@@ -346,6 +354,7 @@ private:
 
 	// Main tabs.
 	EditorSceneTabs *scene_tabs = nullptr;
+	EditorSceneRecovery *scene_recovery = nullptr; // Godot-Noa: restores unsaved scenes after a crash.
 
 	int tab_closing_idx = 0;
 	List<String> tabs_to_close;
@@ -424,6 +433,7 @@ private:
 	Button *select_current_scene_button = nullptr;
 	AcceptDialog *save_accept = nullptr;
 	EditorAbout *about = nullptr;
+	EditorSupportMenu *support_menu = nullptr;
 	AcceptDialog *warning = nullptr;
 	EditorPlugin *plugin_to_save = nullptr;
 
@@ -461,6 +471,7 @@ private:
 	DependencyErrorDialog *dependency_error = nullptr;
 	HashMap<String, HashSet<String>> dependency_errors;
 	OrphanResourcesDialog *orphan_resources = nullptr;
+	GodotNoaStreamingConvertDialog *streaming_convert_dialog = nullptr;
 	ConfirmationDialog *open_imported = nullptr;
 	Button *new_inherited_button = nullptr;
 	String open_import_request;
@@ -491,6 +502,12 @@ private:
 	bool unsaved_cache = false;
 
 	bool requested_first_scan = false;
+	// Frames to wait before the first scan starts, so the editor is drawn once before the modal progress dialog.
+	int first_scan_delay_frames = 0;
+
+	// Big dialogs that are created at start but enter the scene tree on first use (see `ensure_dialog_in_tree`).
+	Vector<Window *> lazy_dialogs;
+	void _add_lazy_dialog(Window *p_dialog);
 	bool waiting_for_first_scan = true;
 	bool load_editor_layout_done = false;
 	bool resource_counter_queued = false;
@@ -606,6 +623,7 @@ private:
 	void _check_system_theme_changed();
 
 	void _tool_menu_option(int p_idx);
+	void _streaming_convert_auto_pass();
 	void _export_as_menu_option(int p_idx);
 	void _update_file_menu_opened();
 	void _palette_quick_open_dialog();
@@ -673,6 +691,7 @@ private:
 
 	void _update_vsync_mode();
 	void _update_from_settings();
+	void _apply_ui_mode();
 	void _gdextensions_reloaded();
 	void _update_translations();
 	void _translation_resources_changed();
@@ -726,6 +745,8 @@ private:
 
 	void _update_layouts_menu();
 	void _layout_menu_option(int p_id);
+	void _load_named_layout(const String &p_name);
+	NoaLayoutMenu *noa_layout_menu = nullptr; // Unity UI mode only.
 
 	void _update_addon_config();
 
@@ -807,6 +828,9 @@ public:
 	bool is_editor_ready() const { return is_inside_tree() && !waiting_for_first_scan; }
 
 	static EditorNode *get_singleton() { return singleton; }
+
+	// Puts a dialog that was created without entering the tree (`_add_lazy_dialog`) into the tree. Call it before the dialog is used.
+	void ensure_dialog_in_tree(Window *p_dialog);
 
 	static EditorLog *get_log() { return singleton->log; }
 	static EditorData &get_editor_data() { return singleton->editor_data; }

@@ -208,6 +208,8 @@ public:
 			uint32_t render_pass = 0;
 			uint32_t wireframe = false;
 			uint32_t ubershader = false;
+			// Clamp depth to the viewport range instead of clipping (directional shadow pancaking).
+			uint32_t depth_clamp = false;
 
 			uint32_t hash() const {
 				uint32_t h = hash_murmur3_one_32(vertex_format_id);
@@ -221,6 +223,7 @@ public:
 				h = hash_murmur3_one_32(render_pass, h);
 				h = hash_murmur3_one_32(wireframe, h);
 				h = hash_murmur3_one_32(ubershader, h);
+				h = hash_murmur3_one_32(depth_clamp, h);
 				return hash_fmix32(h);
 			}
 		};
@@ -311,6 +314,8 @@ public:
 
 		virtual void set_code(const String &p_Code);
 		virtual bool is_animated() const;
+		virtual bool has_custom_vertex() const override { return uses_vertex; }
+		virtual bool shadow_reads_textures() const override { return !uses_shared_shadow_material(); }
 		virtual bool casts_shadows() const;
 		virtual RenderingServerTypes::ShaderNativeSourceCode get_native_source_code() const;
 		virtual Pair<ShaderRD *, RID> get_native_shader_and_version() const;

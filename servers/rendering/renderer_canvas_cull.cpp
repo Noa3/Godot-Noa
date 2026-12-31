@@ -68,6 +68,21 @@ void RendererCanvasCull::_dependency_deleted(const RID &p_dependency, Dependency
 	_canvas_cull_singleton->_item_queue_update(item, true);
 }
 
+// Children are marked as needing a sort whenever one is added, but a new child normally lands at the end,
+// so the list is mostly still in order. Checking that costs O(n) and sorting O(n log n) every frame.
+template <typename T, typename Comparator>
+static void _sort_unless_sorted(Vector<T> &r_items) {
+	const int count = r_items.size();
+	const T *ptr = r_items.ptr();
+	Comparator cmp;
+	for (int i = 1; i < count; i++) {
+		if (cmp(ptr[i], ptr[i - 1])) {
+			r_items.template sort_custom<Comparator>();
+			return;
+		}
+	}
+}
+
 void RendererCanvasCull::_render_canvas_item_tree(RID p_to_render_target, Canvas::ChildItem *p_child_items, int p_child_item_count, const Transform2D &p_transform, const Rect2 &p_clip_rect, const Color &p_modulate, RendererCanvasRender::Light *p_lights, RendererCanvasRender::Light *p_directional_lights, RSE::CanvasItemTextureFilter p_default_filter, RSE::CanvasItemTextureRepeat p_default_repeat, bool p_snap_2d_vertices_to_pixel, uint32_t p_canvas_cull_mask, RenderingServerTypes::RenderInfo *r_render_info) {
 	RENDER_TIMESTAMP("Cull CanvasItem Tree");
 
@@ -194,6 +209,8 @@ void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item *
 		ci->copy_back_buffer->screen_rect = p_transform.xform(ci->copy_back_buffer->rect).intersection(p_clip_rect);
 	}
 
+	ci->canvas_group_next_owner = nullptr; // Set again below if this item is a group that begins with the same item as a group inside it.
+
 	if (p_use_canvas_group) {
 		int zidx = p_z - RSE::CANVAS_ITEM_Z_MIN;
 		if (r_canvas_group_from == nullptr) {
@@ -253,6 +270,8 @@ void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item *
 
 			// Very important that this is cleared after used in RendererCanvasRender to avoid
 			// potential crashes.
+			// A group inside this one that begins with the same item is already attached: chain it behind this (outer) one.
+			ci->canvas_group_next_owner = r_canvas_group_from->canvas_group_owner;
 			r_canvas_group_from->canvas_group_owner = ci;
 		}
 	}
@@ -285,6 +304,7 @@ void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item *
 			ci->z_final = p_z;
 
 			ci->next = nullptr;
+			ci->canvas_group_owner = nullptr; // Groups that begin with this item attach to it after it is in the list.
 		}
 
 		if (ci->visibility_notifier) {
@@ -313,7 +333,7 @@ void RendererCanvasCull::_cull_canvas_item(Item *p_canvas_item, const Transform2
 	}
 
 	if (ci->children_order_dirty) {
-		ci->child_items.sort_custom<ItemIndexSort>();
+		_sort_unless_sorted<Item *, ItemIndexSort>(ci->child_items);
 		ci->children_order_dirty = false;
 	}
 
@@ -497,7 +517,7 @@ void RendererCanvasCull::render_canvas(RID p_render_target, Canvas *p_canvas, co
 	snapping_2d_transforms_to_pixel = p_snap_2d_transforms_to_pixel;
 
 	if (p_canvas->children_order_dirty) {
-		p_canvas->child_items.sort();
+		_sort_unless_sorted<Canvas::ChildItem, Comparator<Canvas::ChildItem>>(p_canvas->child_items);
 		p_canvas->children_order_dirty = false;
 	}
 
@@ -583,7 +603,11 @@ void RendererCanvasCull::canvas_item_set_parent(RID p_item, RID p_parent) {
 			canvas->erase_item(canvas_item);
 		} else if (canvas_item_owner.owns(canvas_item->parent)) {
 			Item *item_owner = canvas_item_owner.get_or_null(canvas_item->parent);
-			item_owner->child_items.erase(canvas_item);
+			// Items usually leave in the order they were added, or in reverse, so search from both ends.
+			int64_t child_idx = item_owner->child_items.span().find_from_ends(canvas_item);
+			if (child_idx >= 0) {
+				item_owner->child_items.remove_at(child_idx);
+			}
 
 			if (item_owner->sort_y) {
 				_mark_ysort_dirty(item_owner);

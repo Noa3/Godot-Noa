@@ -57,6 +57,15 @@
 // Files of 1 MiB and more: split (256 KiB each) into independent Zstandard frames, unpacked on demand and in parallel. After the
 // header: chunk size (uint32), chunk count (uint32), the packed size of every chunk (uint32 each), the chunks.
 #define PACK_COMPRESSED_METHOD_ZSTD_CHUNKED 2
+// Like method 2, but the chunks have different sizes (textures: one chunk run per mip level). After the header:
+// chunk count (uint32), then for every chunk its unpacked size and packed size (uint32 each), then the chunks.
+#define PACK_COMPRESSED_METHOD_ZSTD_CHUNKS 3
+// Like method 3, and the chunk table says in the top 4 bits of the unpacked size which transform a chunk went through
+// before Zstandard (0 = none; 1..7 = a block texture layout, see modules/texture_transform). A build without the module
+// refuses such a file with a clear message. Chunks of a transformed texture hold whole blocks.
+#define PACK_COMPRESSED_METHOD_ZSTD_CHUNKS_TRANSFORMED 4
+#define PACK_CHUNK_KIND_SHIFT 28
+#define PACK_CHUNK_LENGTH_MASK 0x0FFFFFFF
 #define PACK_COMPRESSED_HEADER_SIZE 16
 
 enum PackFlags {
@@ -72,6 +81,10 @@ enum PackFileFlags {
 	PACK_FILE_DELTA = 1 << 2,
 	PACK_FILE_COMPRESSED = 1 << 8, // Godot-Noa: stored with Zstandard; the directory size is the unpacked size.
 };
+
+// Godot-Noa: optional PCK tamper-detection hash, all zero unless the export
+// step patched it in; see core/io/pck_integrity_markers.h.
+extern uint8_t *pck_integrity_hash;
 
 class PackSource;
 
@@ -163,6 +176,7 @@ public:
 
 	_FORCE_INLINE_ Ref<FileAccess> try_open_path(const String &p_path, const Vector<uint8_t> &p_decryption_key = Vector<uint8_t>());
 	_FORCE_INLINE_ bool has_path(const String &p_path);
+	_FORCE_INLINE_ bool is_file_encrypted(const String &p_path); // Godot-Noa: a read decrypts the whole file into memory.
 
 	_FORCE_INLINE_ int64_t get_size(const String &p_path);
 
@@ -209,12 +223,25 @@ class FileAccessPack : public FileAccess {
 	bool in_memory = false;
 	// A big compressed file is read in chunks: only the chunks a read touches are unpacked.
 	bool chunked = false;
-	uint32_t chunk_size = 0;
+	uint32_t chunk_size = 0; // Method 2 only; method 3 fills chunk_start/chunk_length instead.
+	Vector<uint64_t> chunk_start; // Where every chunk starts in the unpacked file.
+	Vector<uint32_t> chunk_length; // Unpacked size of every chunk.
 	Vector<uint32_t> chunk_packed; // Packed size of every chunk.
 	Vector<uint64_t> chunk_offset; // Where every chunk starts, counted from chunk_data_base in the (decrypted) pack file.
 	uint64_t chunk_data_base = 0;
+	Vector<uint8_t> chunk_kind; // Transform of every chunk (method 4), empty for the other methods.
 	mutable Vector<uint8_t> chunk_cache; // The last chunk that was unpacked for a partial read.
 	mutable int64_t cached_chunk = -1;
+public:
+	// Set by modules/texture_transform when the build carries it (nullptr otherwise): the size of one block of a kind
+	// (0 if the build does not know it), and the unpacking of a whole chunk. decode may run on any thread.
+	struct TextureTransform {
+		uint32_t (*block_bytes)(int p_kind) = nullptr;
+		bool (*decode)(int p_kind, const uint8_t *p_chunk, size_t p_size, size_t p_blocks, uint8_t *r_out) = nullptr;
+	};
+	static TextureTransform texture_transform;
+
+private:
 	String _open_compressed(); // Empty if it worked, otherwise what went wrong.
 	bool _read_chunked(uint8_t *p_dst, uint64_t p_start, uint64_t p_length) const;
 	virtual Error open_internal(const String &p_path, int p_mode_flags) override;
@@ -281,6 +308,11 @@ Ref<FileAccess> PackedData::try_open_path(const String &p_path, const Vector<uin
 
 bool PackedData::has_path(const String &p_path) {
 	return files.has(_get_simplified_path(p_path));
+}
+
+bool PackedData::is_file_encrypted(const String &p_path) {
+	HashMap<PathMD5, PackedFile, PathMD5>::Iterator E = files.find(_get_simplified_path(p_path));
+	return E && E->value.encrypted;
 }
 
 bool PackedData::has_directory(const String &p_path) {

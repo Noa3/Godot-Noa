@@ -36,8 +36,13 @@
 #include "core/io/resource_importer.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "editor/export/dedicated_server_docker.h"
 
 static const char *EXAMPLE_FILES_OPTION = "godot_noa/server_example_files";
+static const char *DOCKER_OPTION = "godot_noa/server_docker"; // 0 = off, 1 = write the files, 2 = also build the image
+static const char *DOCKER_IMAGE_OPTION = "godot_noa/server_docker_image";
+static const char *DOCKER_PORTS_OPTION = "godot_noa/server_docker_ports";
+static const char *DOCKER_BASE_OPTION = "godot_noa/server_docker_base";
 
 EditorExportPreset::FileExportMode DedicatedServerExportPlugin::_get_export_mode_for_path(const String &p_path) {
 	Ref<EditorExportPreset> preset = get_export_preset();
@@ -607,57 +612,93 @@ String DedicatedServerExportPlugin::_build_report() const {
 
 void DedicatedServerExportPlugin::_export_end() {
 	Ref<EditorExportPreset> preset = get_export_preset();
-	if (preset.is_null() || preset->get_export_filter() != EditorExportPreset::EXPORT_CUSTOMIZED) {
+	if (preset.is_null()) {
 		return;
 	}
-	const String text = _build_report();
-	print_line(text);
-	for (const String &w : scan_warnings) {
-		WARN_PRINT("Dedicated server export: " + w);
-	}
-	if (!report_path.is_empty()) {
-		Ref<FileAccess> f = FileAccess::open(report_path + ".server-report.txt", FileAccess::WRITE);
-		if (f.is_valid()) {
-			f->store_string(text);
+	if (preset->get_export_filter() == EditorExportPreset::EXPORT_CUSTOMIZED) {
+		const String text = _build_report();
+		print_line(text);
+		for (const String &w : scan_warnings) {
+			WARN_PRINT("Dedicated server export: " + w);
 		}
+		if (!report_path.is_empty()) {
+			Ref<FileAccess> f = FileAccess::open(report_path + ".server-report.txt", FileAccess::WRITE);
+			if (f.is_valid()) {
+				f->store_string(text);
+			}
+		}
+		if (bool(preset->get(EXAMPLE_FILES_OPTION))) {
+			_write_example_files(report_path);
+		}
+		scanned = false;
 	}
-	if (bool(preset->get(EXAMPLE_FILES_OPTION))) {
-		_write_example_files(report_path);
+	if (preset->is_dedicated_server() && _is_linux_export() && int(preset->get(DOCKER_OPTION)) > 0) {
+		_write_docker_files(report_path, int(preset->get(DOCKER_OPTION)) >= 2);
 	}
-	scanned = false;
 }
 
 void DedicatedServerExportPlugin::_get_export_options(const Ref<EditorExportPlatform> &p_platform, List<EditorExportPlatform::ExportOption> *r_options) const {
 	r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::BOOL, EXAMPLE_FILES_OPTION), true));
+	if (p_platform.is_valid() && p_platform->get_os_name() == "Linux") {
+		// Docker image for the server (Linux programs only). Off by default: presets from before this option stay as they were.
+		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::INT, DOCKER_OPTION, PROPERTY_HINT_ENUM, "Off,Write Files,Write Files and Build Image"), 0));
+		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, DOCKER_IMAGE_OPTION), ""));
+		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, DOCKER_PORTS_OPTION), DedicatedServerDocker::DEFAULT_PORTS));
+		r_options->push_back(EditorExportPlatform::ExportOption(PropertyInfo(Variant::STRING, DOCKER_BASE_OPTION), ""));
+	}
 }
 
 bool DedicatedServerExportPlugin::_get_export_option_visibility(const Ref<EditorExportPlatform> &p_platform, const String &p_option_name) const {
-	if (p_option_name == EXAMPLE_FILES_OPTION) {
+	if (p_option_name == EXAMPLE_FILES_OPTION || p_option_name == DOCKER_OPTION || p_option_name == DOCKER_IMAGE_OPTION || p_option_name == DOCKER_PORTS_OPTION || p_option_name == DOCKER_BASE_OPTION) {
 		Ref<EditorExportPreset> preset = get_export_preset();
 		return preset.is_valid() && preset->is_dedicated_server();
 	}
 	return true;
 }
 
-void DedicatedServerExportPlugin::_write_example_files(const String &p_export_path) const {
-	if (p_export_path.is_empty()) {
-		return;
-	}
+bool DedicatedServerExportPlugin::_is_linux_export() const {
 	Ref<EditorExportPlatform> platform = get_export_platform();
-	const bool windows = platform.is_valid() && platform->get_os_name() == "Windows";
-	const String dir = p_export_path.get_base_dir();
+	return platform.is_valid() && platform->get_os_name() == "Linux";
+}
+
+// The program name next to the pack, the lower case name for services and containers, and the project name.
+void DedicatedServerExportPlugin::_get_export_names(const String &p_export_path, String &r_exe, String &r_service_name, String &r_project, bool &r_windows) const {
+	Ref<EditorExportPlatform> platform = get_export_platform();
+	r_windows = platform.is_valid() && platform->get_os_name() == "Windows";
 	String exe = p_export_path.get_file();
 	String project = String(GLOBAL_GET("application/config/name")).strip_edges();
 	if (project.is_empty()) {
 		project = "game";
 	}
 	if (exe.get_extension().to_lower() == "pck" || exe.get_extension().to_lower() == "zip") {
-		exe = exe.get_basename() + (windows ? ".exe" : ".x86_64");
+		// Linux exports are named after the processor type (like the Linux export itself does).
+		String arch = "x86_64";
+		Ref<EditorExportPreset> arch_preset = get_export_preset();
+		if (arch_preset.is_valid() && platform.is_valid() && platform->get_os_name() == "Linux" && arch_preset->has("binary_format/architecture")) {
+			const String preset_arch = arch_preset->get("binary_format/architecture");
+			if (!preset_arch.is_empty()) {
+				arch = preset_arch;
+			}
+		}
+		exe = exe.get_basename() + (r_windows ? ".exe" : "." + arch);
 	}
 	String service_name = exe.get_basename().to_lower().replace(" ", "-");
 	if (service_name.is_empty()) {
 		service_name = "game-server";
 	}
+	r_exe = exe;
+	r_service_name = service_name;
+	r_project = project;
+}
+
+void DedicatedServerExportPlugin::_write_example_files(const String &p_export_path) const {
+	if (p_export_path.is_empty()) {
+		return;
+	}
+	const String dir = p_export_path.get_base_dir();
+	String exe, service_name, project;
+	bool windows = false;
+	_get_export_names(p_export_path, exe, service_name, project, windows);
 
 	// Existing files are never overwritten: the developer may have changed them.
 	auto write = [&](const String &p_name, const String &p_text) {
@@ -679,5 +720,135 @@ void DedicatedServerExportPlugin::_write_example_files(const String &p_export_pa
 	}
 	write("start-server.sh", "#!/bin/sh\n# Starts the dedicated server of " + project + ". Options after -- are read by the game (see server.cfg).\ncd \"$(dirname \"$0\")\" || exit 1\nexec ./" + exe + " -- --server \"$@\"\n");
 	write(service_name + ".service", "# systemd unit. Copy the folder to /opt/" + service_name + ", then:\n#   sudo cp " + service_name + ".service /etc/systemd/system/ && sudo systemctl enable --now " + service_name + "\n# Stopping sends SIGTERM; the game gets time to save (see ServerRuntime.shutdown_requested).\n[Unit]\nDescription=" + project + " dedicated server\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nUser=gameserver\nWorkingDirectory=/opt/" + service_name + "\nExecStart=/opt/" + service_name + "/" + exe + " -- --server --config=/opt/" + service_name + "/server.cfg\nRestart=on-failure\nKillSignal=SIGTERM\nTimeoutStopSec=45\nStandardInput=null\nNoNewPrivileges=true\nProtectSystem=strict\nReadWritePaths=/opt/" + service_name + "\n\n[Install]\nWantedBy=multi-user.target\n");
-	write("Dockerfile", "# Build:  docker build -t " + service_name + " .\n# Run:    docker run -d -i --name " + service_name + " -p 7777:7777/udp " + service_name + "\n# (-i keeps the terminal commands of ServerRuntime working, docker stop sends SIGTERM)\nFROM debian:stable-slim\nRUN useradd --create-home gameserver\nWORKDIR /srv/game\nCOPY --chown=gameserver:gameserver . /srv/game\nRUN chmod +x /srv/game/" + exe + "\nUSER gameserver\nEXPOSE 7777/udp\nSTOPSIGNAL SIGTERM\nENTRYPOINT [\"/srv/game/" + exe + "\", \"--\", \"--server\"]\n");
+	// Presets that do not use the Docker option keep the simple example Dockerfile from before. With the option the full set is written instead (see _write_docker_files).
+	Ref<EditorExportPreset> docker_preset = get_export_preset();
+	if (docker_preset.is_null() || int(docker_preset->get(DOCKER_OPTION)) == 0) {
+		write("Dockerfile", "# Build:  docker build -t " + service_name + " .\n# Run:    docker run -d -i --name " + service_name + " -p 7777:7777/udp " + service_name + "\n# (-i keeps the terminal commands of ServerRuntime working, docker stop sends SIGTERM)\nFROM debian:stable-slim\nRUN useradd --create-home gameserver\nWORKDIR /srv/game\nCOPY --chown=gameserver:gameserver . /srv/game\nRUN chmod +x /srv/game/" + exe + "\nUSER gameserver\nEXPOSE 7777/udp\nSTOPSIGNAL SIGTERM\nENTRYPOINT [\"/srv/game/" + exe + "\", \"--\", \"--server\"]\n");
+	}
+}
+
+void DedicatedServerExportPlugin::_write_docker_files(const String &p_export_path, bool p_build) const {
+	if (p_export_path.is_empty()) {
+		return;
+	}
+	Ref<EditorExportPlatform> platform = get_export_platform();
+	Ref<EditorExportPreset> preset = get_export_preset();
+	ERR_FAIL_COND(platform.is_null() || preset.is_null());
+	const String dir = p_export_path.get_base_dir();
+	String exe, service_name, project;
+	bool windows = false;
+	_get_export_names(p_export_path, exe, service_name, project, windows);
+	const String category = "Server Docker";
+	// The export dialog shows the messages; a command-line export prints them.
+	auto notify = [&](EditorExportPlatform::ExportMessageType p_type, const String &p_text) {
+		platform->add_message(p_type, category, p_text);
+	};
+
+	DedicatedServerDocker::Settings settings;
+	settings.project = project;
+	settings.exe = exe;
+	settings.name = DedicatedServerDocker::sanitize_image(service_name, "game-server");
+	settings.image = DedicatedServerDocker::sanitize_image(String(preset->get(DOCKER_IMAGE_OPTION)), settings.name);
+	String port_error;
+	settings.ports = DedicatedServerDocker::parse_ports(String(preset->get(DOCKER_PORTS_OPTION)), port_error);
+	if (settings.ports.is_empty()) {
+		notify(EditorExportPlatform::EXPORT_MESSAGE_WARNING, port_error + " " + vformat(TTR("Using %s."), DedicatedServerDocker::DEFAULT_PORTS));
+		settings.ports = DedicatedServerDocker::parse_ports(DedicatedServerDocker::DEFAULT_PORTS, port_error);
+	}
+	// A "data_*" folder next to the program holds the .NET runtime of a C# game.
+	{
+		Ref<DirAccess> da = DirAccess::open(dir);
+		if (da.is_valid()) {
+			da->list_dir_begin();
+			String entry = da->get_next();
+			while (!entry.is_empty()) {
+				if (da->current_is_dir() && entry.begins_with("data_")) {
+					settings.csharp = true;
+				}
+				entry = da->get_next();
+			}
+			da->list_dir_end();
+		}
+	}
+	const bool csharp_project = ProjectSettings::get_singleton()->has_setting("dotnet/project/assembly_name") && !String(GLOBAL_GET("dotnet/project/assembly_name")).strip_edges().is_empty();
+	if (csharp_project && !settings.csharp) {
+		// The C# export failed (the build of the project, for example): there is no .NET runtime next to the program.
+		notify(EditorExportPlatform::EXPORT_MESSAGE_ERROR, TTR("The project uses C#, but the export has no data_* folder with the .NET runtime (the C# build probably failed, see the messages above). No Docker files were written and no image was built."));
+		return;
+	}
+	if (p_build && platform->get_worst_message_type() == EditorExportPlatform::EXPORT_MESSAGE_ERROR) {
+		notify(EditorExportPlatform::EXPORT_MESSAGE_WARNING, TTR("The export has errors, so no image was built."));
+		p_build = false;
+	}
+	const bool server_exists = FileAccess::exists(dir.path_join(exe));
+	const DedicatedServerDocker::ElfInfo elf = server_exists ? DedicatedServerDocker::scan_elf_file(dir.path_join(exe)) : DedicatedServerDocker::ElfInfo();
+	settings.base_image = String(preset->get(DOCKER_BASE_OPTION)).strip_edges();
+	if (settings.base_image.is_empty()) {
+		// Automatic: the small default, or a newer distribution if the program (a template built on a rolling distribution) needs a newer glibc.
+		settings.base_image = DedicatedServerDocker::choose_base(elf, settings.csharp);
+		if (settings.base_image != DedicatedServerDocker::get_default_base(settings.csharp)) {
+			notify(EditorExportPlatform::EXPORT_MESSAGE_INFO, vformat(TTR("The server program needs glibc %d.%d, newer than the small default base image (%s). The image is based on %s instead (about 100 MB instead of 4 MB). To choose another base, set \"Server Docker Base\"."), elf.glibc_major, elf.glibc_minor, DedicatedServerDocker::get_default_base(settings.csharp), settings.base_image));
+		}
+	}
+	const String existing_dockerfile = dir.path_join("Dockerfile");
+	if (FileAccess::exists(existing_dockerfile)) {
+		// Files from an earlier export are never overwritten: tell if the one that stays uses another base than this export would.
+		const String old_base = DedicatedServerDocker::get_dockerfile_base(FileAccess::get_file_as_string(existing_dockerfile));
+		if (!old_base.is_empty() && old_base != settings.base_image) {
+			notify(EditorExportPlatform::EXPORT_MESSAGE_WARNING, vformat(TTR("The existing Dockerfile uses the base image %s, this export would use %s. Existing files are not overwritten: delete the Dockerfile to write a new one."), old_base, settings.base_image));
+		}
+	}
+
+	// Existing files are never overwritten: the developer may have changed them.
+	auto write = [&](const String &p_name, const String &p_text) {
+		const String path = dir.path_join(p_name);
+		if (FileAccess::exists(path)) {
+			return;
+		}
+		Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
+		if (f.is_valid()) {
+			f->store_string(p_text);
+			print_line("Dedicated server export: wrote " + path);
+		} else {
+			notify(EditorExportPlatform::EXPORT_MESSAGE_WARNING, vformat(TTR("Could not write %s."), path));
+		}
+	};
+	write("Dockerfile", DedicatedServerDocker::make_dockerfile(settings));
+	write(".dockerignore", DedicatedServerDocker::make_dockerignore(settings));
+	write("docker-compose.yml", DedicatedServerDocker::make_compose(settings));
+	if (!FileAccess::exists(dir.path_join("server.cfg"))) {
+		// The compose file mounts server.cfg; a missing file would become an empty folder.
+		write("server.cfg", "; Settings of the server. See the example files option. Remove the semicolon to use a line.\n[server]\n;port=7777\n;max_players=16\n");
+	}
+
+	if (!server_exists) {
+		if (p_build) {
+			notify(EditorExportPlatform::EXPORT_MESSAGE_WARNING, TTR("No server program was exported (pack only), so no image was built."));
+		}
+		return;
+	}
+	if (!elf.valid) {
+		notify(EditorExportPlatform::EXPORT_MESSAGE_WARNING, TTR("The server program is not a 64-bit Linux program for x86_64 or arm64, so it cannot run in this kind of image."));
+		return;
+	}
+	const String glibc_problem = DedicatedServerDocker::check_glibc(elf, settings);
+	if (!glibc_problem.is_empty()) {
+		notify(EditorExportPlatform::EXPORT_MESSAGE_WARNING, glibc_problem);
+	}
+	if (!p_build) {
+		return;
+	}
+	String problem;
+	const String tool = DedicatedServerDocker::find_tool(problem);
+	if (tool.is_empty()) {
+		notify(EditorExportPlatform::EXPORT_MESSAGE_WARNING, problem);
+		return;
+	}
+	String log;
+	const String error = DedicatedServerDocker::build_image(tool, dir, settings, elf, log);
+	if (!error.is_empty()) {
+		notify(EditorExportPlatform::EXPORT_MESSAGE_ERROR, error);
+		return;
+	}
+	notify(EditorExportPlatform::EXPORT_MESSAGE_INFO, vformat(TTR("Image %s was built with %s. Nothing was pushed anywhere; to run it: docker compose up -d (in the export folder)."), settings.image, tool));
 }

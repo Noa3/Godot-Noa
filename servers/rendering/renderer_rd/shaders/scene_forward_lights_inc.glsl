@@ -219,6 +219,7 @@ void light_compute(hvec3 N, hvec3 L, hvec3 V, half A, hvec3 light_color, bool is
 	vec3 area_specular = vec3(1.0);
 	vec3 area_diffuse_tex_color = vec3(1.0);
 	vec3 area_specular_tex_color = vec3(1.0);
+	float area_solid_angle = 0.0;
 
 #CODE : LIGHT
 
@@ -375,7 +376,28 @@ float quick_hash(vec2 pos) {
 	return fract(magic.z * fract(dot(pos, magic.xy)));
 }
 
-half sample_directional_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec4 coord, float taa_frame_count) {
+// Godot-Noa: slope of the receiver's depth in the cascade's texture space (depth change per texture coordinate unit).
+// With it every tap of the filter compares the depth the receiver plane has at the tap, not the depth at the center.
+// Without it a tilted receiver shadows itself at the taps that lie "below" the plane, which is what the shadow bias and
+// the normal bias are for, and a large bias detaches the shadow from its caster.
+// p_shadow_matrix is the cascade's affine orthographic matrix (rows: u, v, depth, each the light axis scaled by its range),
+// p_normal the geometric normal in the space the matrix takes. Returns 0 for a receiver facing the light head-on.
+vec2 directional_shadow_receiver_slope(mat4 p_shadow_matrix, vec3 p_normal) {
+	vec3 row_u = vec3(p_shadow_matrix[0][0], p_shadow_matrix[1][0], p_shadow_matrix[2][0]);
+	vec3 row_v = vec3(p_shadow_matrix[0][1], p_shadow_matrix[1][1], p_shadow_matrix[2][1]);
+	vec3 row_z = vec3(p_shadow_matrix[0][2], p_shadow_matrix[1][2], p_shadow_matrix[2][2]);
+	float inv_scale_u = inversesqrt(max(dot(row_u, row_u), 1e-20));
+	float inv_scale_v = inversesqrt(max(dot(row_v, row_v), 1e-20));
+	float inv_scale_z = inversesqrt(max(dot(row_z, row_z), 1e-20));
+	// The normal in the light's axes (unit length): across the shadow map (u, v) and along the light (z).
+	vec3 n_light = vec3(dot(row_u, p_normal) * inv_scale_u, dot(row_v, p_normal) * inv_scale_v, dot(row_z, p_normal) * inv_scale_z);
+	// A receiver seen edge-on by the light (about 85 degrees and more) is clamped, its plane would reach for ever.
+	float n_z = abs(n_light.z) < 0.08 ? (n_light.z < 0.0 ? -0.08 : 0.08) : n_light.z;
+	// Plane: n_light . (du / inv_u, dv / inv_v, dz / inv_z) = 0.
+	return -vec2(n_light.x * inv_scale_u, n_light.y * inv_scale_v) / (n_z * inv_scale_z);
+}
+
+half sample_directional_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec4 coord, float taa_frame_count, vec2 receiver_slope) {
 	vec2 pos = coord.xy;
 	float depth = coord.z;
 
@@ -396,7 +418,8 @@ half sample_directional_pcf_shadow(texture2D shadow, vec2 shadow_pixel_size, vec
 
 	SPEC_CONSTANT_LOOP_ANNOTATION
 	for (uint i = 0; i < sc_directional_soft_shadow_samples(); i++) {
-		avg += textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(pos + shadow_pixel_size * (disk_rotation * scene_data_block.data.directional_soft_shadow_kernel[i].xy), depth, 1.0));
+		vec2 offset = shadow_pixel_size * (disk_rotation * scene_data_block.data.directional_soft_shadow_kernel[i].xy);
+		avg += textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(pos + offset, depth + dot(offset, receiver_slope), 1.0));
 	}
 
 	return half(avg * (1.0 / float(sc_directional_soft_shadow_samples())));
@@ -473,7 +496,7 @@ half sample_omni_pcf_shadow(texture2D shadow, float blur_scale, vec2 coord, vec4
 	return half(avg * (1.0 / float(sc_soft_shadow_samples())));
 }
 
-half sample_directional_soft_shadow(texture2D shadow, vec3 pssm_coord, vec2 tex_scale, float taa_frame_count) {
+half sample_directional_soft_shadow(texture2D shadow, vec3 pssm_coord, vec2 tex_scale, float taa_frame_count, vec2 receiver_slope) {
 	//find blocker
 	float blocker_count = 0.0;
 	float blocker_average = 0.0;
@@ -490,7 +513,7 @@ half sample_directional_soft_shadow(texture2D shadow, vec3 pssm_coord, vec2 tex_
 	for (uint i = 0; i < sc_directional_penumbra_shadow_samples(); i++) {
 		vec2 suv = pssm_coord.xy + (disk_rotation * scene_data_block.data.directional_penumbra_shadow_kernel[i].xy) * tex_scale;
 		float d = textureLod(sampler2D(shadow, SAMPLER_LINEAR_CLAMP), suv, 0.0).r;
-		if (d > pssm_coord.z) {
+		if (d > pssm_coord.z + dot(suv - pssm_coord.xy, receiver_slope)) {
 			blocker_average += d;
 			blocker_count += 1.0;
 		}
@@ -507,7 +530,7 @@ half sample_directional_soft_shadow(texture2D shadow, vec3 pssm_coord, vec2 tex_
 		SPEC_CONSTANT_LOOP_ANNOTATION
 		for (uint i = 0; i < sc_directional_penumbra_shadow_samples(); i++) {
 			vec2 suv = pssm_coord.xy + (disk_rotation * scene_data_block.data.directional_penumbra_shadow_kernel[i].xy) * tex_scale;
-			s += textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(suv, pssm_coord.z, 1.0));
+			s += textureProj(sampler2DShadow(shadow, shadow_sampler), vec4(suv, pssm_coord.z + dot(suv - pssm_coord.xy, receiver_slope), 1.0));
 		}
 
 		return half(s / float(sc_directional_penumbra_shadow_samples()));
@@ -583,6 +606,7 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 		vec3 local_normal = normalize(mat3(omni_lights.data[idx].shadow_matrix) * vec3(normal));
 		vec3 normal_bias = local_normal * omni_lights.data[idx].shadow_normal_bias * (1.0 - abs(dot(local_normal, shadow_dir)));
 
+#ifndef SHADOW_ATLAS_RAW_DEPTH_DISABLED
 		if (sc_use_light_soft_shadows() && omni_lights.data[idx].soft_shadow_size > 0.0) {
 			//soft shadow
 
@@ -675,7 +699,9 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 				//no blockers found, so no shadow
 				shadow = half(1.0);
 			}
-		} else {
+		} else
+#endif // !SHADOW_ATLAS_RAW_DEPTH_DISABLED
+		{
 			vec4 uv_rect = base_uv_rect;
 
 			vec3 shadow_sample = normalize(shadow_dir + normal_bias);
@@ -699,7 +725,7 @@ void light_process_omni(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 #ifdef LIGHT_TRANSMITTANCE_USED
 	half transmittance_z = transmittance_depth; //no transmittance by default
 	transmittance_color.a *= omni_attenuation;
-#ifndef SHADOWS_DISABLED
+#if !defined(SHADOWS_DISABLED) && !defined(SHADOW_ATLAS_RAW_DEPTH_DISABLED)
 	if (omni_lights.data[idx].shadow_opacity > 0.001) {
 		// Redo shadowmapping, but shrink the model a bit to avoid artifacts.
 		vec2 texel_size = scene_data_block.data.shadow_atlas_pixel_size;
@@ -889,6 +915,7 @@ void light_process_spot(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 		splane.z += spot_lights.data[idx].shadow_bias;
 		splane /= splane.w;
 
+#ifndef SHADOW_ATLAS_RAW_DEPTH_DISABLED
 		if (sc_use_light_soft_shadows() && spot_lights.data[idx].soft_shadow_size > 0.0) {
 			//soft shadow
 
@@ -944,7 +971,9 @@ void light_process_spot(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 				//no blockers found, so no shadow
 				shadow = half(1.0);
 			}
-		} else {
+		} else
+#endif // !SHADOW_ATLAS_RAW_DEPTH_DISABLED
+		{
 			//hard shadow
 			vec3 shadow_uv = vec3(splane.xy * spot_lights.data[idx].atlas_rect.zw + spot_lights.data[idx].atlas_rect.xy, splane.z);
 			shadow = mix(half(1.0), sample_pcf_shadow(shadow_atlas, spot_lights.data[idx].soft_shadow_scale * scene_data_block.data.shadow_atlas_pixel_size, shadow_uv, taa_frame_count), half(spot_lights.data[idx].shadow_opacity));
@@ -957,7 +986,7 @@ void light_process_spot(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 #ifdef LIGHT_TRANSMITTANCE_USED
 	half transmittance_z = transmittance_depth;
 	transmittance_color.a *= spot_attenuation;
-#ifndef SHADOWS_DISABLED
+#if !defined(SHADOWS_DISABLED) && !defined(SHADOW_ATLAS_RAW_DEPTH_DISABLED)
 	if (spot_lights.data[idx].shadow_opacity > 0.001) {
 		vec4 splane = (spot_lights.data[idx].shadow_matrix * vec4(vertex - vec3(normal) * spot_lights.data[idx].transmittance_bias, 1.0));
 		splane /= splane.w;
@@ -1094,6 +1123,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 
 		float inv_center_range = area_lights.data[idx].cone_attenuation;
 
+#ifndef SHADOW_ATLAS_RAW_DEPTH_DISABLED
 		if (sc_use_light_soft_shadows() && area_lights.data[idx].soft_shadow_size > 0.0) {
 			//soft shadow
 
@@ -1111,13 +1141,26 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 			}
 
 			vec3 basis_normal = shadow_dir;
-			vec3 v0 = abs(basis_normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
-			vec3 tangent = normalize(cross(v0, basis_normal));
-			vec3 bitangent = normalize(cross(tangent, basis_normal));
+			vec3 tangent;
+			vec3 bitangent;
 			float z_norm = 1.0 - shadow_len * inv_center_range;
 
-			tangent *= area_lights.data[idx].soft_shadow_size * area_lights.data[idx].soft_shadow_scale;
-			bitangent *= area_lights.data[idx].soft_shadow_size * area_lights.data[idx].soft_shadow_scale;
+			if (area_lights.data[idx].area_shadow_shape > 0.5) {
+				// Kernel spans the rectangle: its half axes, seen from the receiver (perpendicular to the ray).
+				mat3 to_light = mat3(area_lights.data[idx].shadow_matrix);
+				tangent = to_light * vec3(area_lights.data[idx].area_width) * 0.5641896; // half axis x sqrt(4 / pi): a disc of the same area as the rectangle
+				bitangent = to_light * vec3(area_lights.data[idx].area_height) * 0.5641896;
+				tangent -= basis_normal * dot(tangent, basis_normal);
+				bitangent -= basis_normal * dot(bitangent, basis_normal);
+				tangent *= area_lights.data[idx].soft_shadow_scale;
+				bitangent *= area_lights.data[idx].soft_shadow_scale;
+			} else {
+				vec3 v0 = abs(basis_normal.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+				tangent = normalize(cross(v0, basis_normal));
+				bitangent = normalize(cross(tangent, basis_normal));
+				tangent *= area_lights.data[idx].soft_shadow_size * area_lights.data[idx].soft_shadow_scale;
+				bitangent *= area_lights.data[idx].soft_shadow_size * area_lights.data[idx].soft_shadow_scale;
+			}
 
 			SPEC_CONSTANT_LOOP_ANNOTATION
 			for (uint i = 0; i < sc_penumbra_shadow_samples(); i++) {
@@ -1178,7 +1221,9 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 				//no blockers found, so no shadow
 				shadow = half(1.0);
 			}
-		} else {
+		} else
+#endif // !SHADOW_ATLAS_RAW_DEPTH_DISABLED
+		{
 			vec4 uv_rect = base_uv_rect;
 
 			vec3 shadow_sample = normalize(shadow_dir + normal_bias);
@@ -1267,6 +1312,11 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	bool is_area = true;
 	vec3 area_diffuse = ltc_diffuse * ltc_diffuse_tex_color;
 	vec3 area_specular = ltc_specular * vec3(fresnel_color) * ltc_specular_tex_color;
+#ifdef AREA_SOLID_ANGLE_USED
+	float area_solid_angle = quad_solid_angle(points);
+#else
+	float area_solid_angle = 0.0;
+#endif
 
 #CODE : LIGHT
 
@@ -1293,7 +1343,7 @@ void light_process_area(uint idx, vec3 vertex, hvec3 eye_vec, hvec3 normal, vec3
 	{
 		half transmittance_z = transmittance_depth;
 		transmittance_color.a *= light_attenuation_raw; // not including shadows or ltc falloff
-#ifndef SHADOWS_DISABLED
+#if !defined(SHADOWS_DISABLED) && !defined(SHADOW_ATLAS_RAW_DEPTH_DISABLED)
 		if (area_lights.data[idx].shadow_opacity > 0.001) {
 			// Redo shadowmapping, but shrink the model a bit to avoid artifacts.
 			vec2 texel_size = scene_data_block.data.shadow_atlas_pixel_size;

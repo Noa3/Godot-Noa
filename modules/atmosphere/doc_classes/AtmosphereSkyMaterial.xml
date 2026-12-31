@@ -7,6 +7,7 @@
 		Draws a sky by marching through an atmosphere made of air (Rayleigh scattering), haze (Mie scattering) and ozone, following the model of Hillaire (2020). Two small lookup tables (light that reaches a point from the sun, and light scattered several times) are computed on the CPU, so the shader is cheap and runs in Forward+, Mobile and Compatibility.
 		The sun comes from the first [DirectionalLight3D] of the scene. The sky changes with the height of the sun: blue at noon, orange at sunset, a dark blue band at dusk. Because it is an ordinary sky shader, the sky also lights the scene through the [Sky] radiance, reflections and, if enabled, the path tracer.
 		Use [method apply_to_light] to give the sunlight the colour the atmosphere leaves of it at the current sun height. For distant objects, enable aerial perspective in the fog of the [Environment].
+		Assign a [CloudLayer] to [member clouds] to add volumetric clouds.
 		This material is part of an optional module. It does not change existing projects unless you assign it to a [Sky].
 	</description>
 	<tutorials>
@@ -39,6 +40,9 @@
 	<members>
 		<member name="atmosphere_height" type="float" setter="set_atmosphere_height" getter="get_atmosphere_height" default="100.0">
 			Thickness of the atmosphere in kilometers. Above it there is no air.
+		</member>
+		<member name="clouds" type="CloudLayer" setter="set_clouds" getter="get_clouds" default="null">
+			A layer of clouds drawn over the sky. [code]null[/code] means no clouds, and then the sky is drawn exactly as without this property. The clouds are lit by the sun and the sky of this material, are hidden in the haze at a distance, and show up in the reflections of the sky. Use [CloudShadows3D] for their shadows on the ground.
 		</member>
 		<member name="energy_multiplier" type="float" setter="set_energy_multiplier" getter="get_energy_multiplier" default="1.0">
 			Overall brightness multiplier of the sky.

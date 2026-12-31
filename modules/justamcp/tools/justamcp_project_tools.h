@@ -57,6 +57,7 @@ public:
 	Dictionary set_input_action(const Dictionary &p_args);
 	Dictionary remove_input_action(const Dictionary &p_args);
 	Dictionary get_project_info(const Dictionary &p_args);
+	Dictionary run_project_script(const Dictionary &p_args);
 	Dictionary set_project_setting(const Dictionary &p_args);
 	Dictionary get_filesystem_tree(const Dictionary &p_args);
 	Dictionary search_files(const Dictionary &p_args);

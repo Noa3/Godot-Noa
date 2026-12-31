@@ -48,6 +48,7 @@ sleep 3
 kill -TERM $PID; wait $PID
 check "json log has our line" "grep -q '\"message\":\"test line\"' $OUT/server.log && grep -q '\"level\":\"info\"' $OUT/server.log"
 check "json log has engine output" "grep -q 'Server runtime ready' $OUT/server.log || grep -q 'Server is stopping' $OUT/server.log"
+check "no Unicode parsing error at start (sysfs files are not read as text)" "! grep -qs 'Unicode parsing error' $OUT/*.log"
 check "every log line is json" "python3 -c \"import json,sys; [json.loads(l) for l in open('$OUT/server.log')]\""
 "$GODOT" --headless --path "$DIR" -- --server --port=$PORT --server-log="$OUT/server.log" < /dev/null > "$OUT/1c.log" 2>&1 &
 PID=$!
@@ -110,6 +111,18 @@ printf '# the settings go here\n[server]\n# port=7777\n# max_players=16\n' > "$O
 timeout 4 "$GODOT" --headless --path "$DIR" -- --server --port=$PORT --config="$OUT/comments.cfg" < /dev/null > "$OUT/7.log" 2>&1
 check "comment-only server.cfg is read" "grep -q 'TEST running=true' $OUT/7.log"
 check "comment-only server.cfg prints no error" "! grep -qi 'nonexistent section\|ERROR' $OUT/7.log"
+
+# 7. Health file (container health checks) and live output: a pipe or file must not hold the lines back until the end.
+"$GODOT" --headless --path "$DIR" -- --server --port=$PORT --health-file="$OUT/health" < /dev/null > "$OUT/8.log" 2>&1 &
+PID=$!
+sleep 3
+check "output is flushed while the server runs" "grep -q 'TEST running=true' $OUT/8.log"
+check "health file is written" "grep -Eq '^[0-9]+ players=0$' $OUT/health"
+T1=$(stat -c %Y "$OUT/health")
+sleep 6
+T2=$(stat -c %Y "$OUT/health")
+check "health file is renewed" "[ $T2 -gt $T1 ]"
+kill -TERM $PID; wait $PID
 
 echo "logs in $OUT"
 exit $FAIL

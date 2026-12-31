@@ -27,6 +27,9 @@ KEY = "0" * 64  # The editor binary is built with an all-zero key, so it can rea
 sys.path.insert(0, str(HERE))
 import measure_pck_compression as measure  # noqa: E402
 
+# The export log is searched for English lines, so the editor must not pick up the language of the machine.
+os.environ.update(LC_ALL="C", LANG="C", LANGUAGE="en")
+
 
 def run(cmd, env=None, **kw):
     print("+", " ".join(str(c) for c in cmd), flush=True)
@@ -45,6 +48,33 @@ def pack_header(pack):
     return version, flags
 
 
+def mip_starts(ctex):
+    """Offsets of the mip levels inside a .ctex with raw GPU-compressed data (payload starts at byte 52)."""
+    d = ctex.read_bytes()
+    w, h = struct.unpack_from("<HH", d, 40)
+    fmt = struct.unpack_from("<I", d, 48)[0]
+    block = {17: 8, 20: 8, 18: 16, 19: 16, 21: 16, 22: 16}[fmt]
+    starts, ofs = [], 52
+    while True:
+        starts.append(ofs)
+        ofs += ((w + 3) // 4) * ((h + 3) // 4) * block
+        if w == 1 and h == 1:
+            break
+        w, h = max(1, w // 2), max(1, h // 2)
+    return starts, ofs
+
+
+def chunk_starts(raw, ofs):
+    """Where the chunks of a method 3 file start in the unpacked file, from its chunk table."""
+    count = struct.unpack_from("<I", raw, ofs + 16)[0]
+    starts, pos = [], 0
+    for i in range(count):
+        n = struct.unpack_from("<I", raw, ofs + 20 + i * 8)[0]
+        starts.append(pos)
+        pos += n
+    return starts, pos
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--editor", required=True, help="Godot-Noa editor binary.")
@@ -55,6 +85,17 @@ def main():
     def check(cond, message):
         if not cond:
             failures.append(message)
+
+    def check_mip_chunks(pack_name, raw, ofs, source):
+        mips, size = mip_starts(source)
+        starts, total = chunk_starts(raw, ofs)
+        check(total == size, f"{pack_name}: the chunks of {source.name} add up to {total}, the file has {size} bytes")
+        big = [m for i, m in enumerate(mips[1:], 1) if (mips[i + 1] if i + 1 < len(mips) else size) - m >= 64 * 1024]
+        check(
+            all(m in starts for m in big),
+            f"{pack_name}: every mip level of {source.name} of 64 KiB and more should start a chunk (levels {big}, chunks {starts})",
+        )
+        check(len(starts) >= 2, f"{pack_name}: {source.name} should have several chunks")
 
     with tempfile.TemporaryDirectory(prefix="godot-noa-compress-") as tmp:
         work = Path(tmp)
@@ -72,7 +113,7 @@ def main():
             sys.exit("Test setup error: fixtures were not made.")
         run([editor, "--headless", "--path", project, "--import"], env=env)
         # Textures in VRAM mode (where compression pays off most), and one as lossy WebP (which never shrinks).
-        for name in ("tex_a", "tex_b", "tex_c"):
+        for name in ("tex_a", "tex_b", "tex_c", "tex_d"):
             imp = project / f"{name}.png.import"
             mode = "compress/mode=1" if name == "tex_c" else "compress/mode=2"
             text = (
@@ -89,7 +130,7 @@ def main():
             for old in (project / ".godot" / "imported").glob(f"{name}.png-*"):
                 old.unlink()
         run([editor, "--headless", "--path", project, "--import"], env=env)
-        for name in ("tex_a", "tex_b"):
+        for name in ("tex_a", "tex_b", "tex_d"):
             if "path.s3tc" not in (project / f"{name}.png.import").read_text():
                 sys.exit(f"Test setup error: {name}.png was not reimported as a VRAM compressed texture.")
 
@@ -133,6 +174,8 @@ def main():
                 line
                 for line in r.stdout.splitlines()
                 if line.startswith(("FILE:", "SEEK:", "TEX:", "PACK:", "STREAM:", "THREAD:"))
+                # The Unity importer rewrites this report on every editor run, so its content differs per export.
+                and "unity_import_report.md" not in line
             ]
             if any(line.startswith("PACK:ERROR") for line in lines):
                 failures.append(f"engine could not load {[p.name for p in packs]}: {lines[0]}")
@@ -152,6 +195,12 @@ def main():
                 "compress_files_cache=true": "compress_files_cache=false",
             },
         )
+
+        xform_edits = {
+            "compress_files_level=0": "compress_files_level=2",
+            "godot_noa/compress_files=true": "godot_noa/compress_files=true\ngodot_noa/compress_files_texture_transform=true",
+        }
+        xform, log_xform = export("xform", xform_edits)
 
         # 1. Format: plain packs keep version 4; compressed ones are version 5 and only the right files are compressed.
         v, flags = pack_header(plain)
@@ -173,9 +222,17 @@ def main():
                     p: struct.unpack_from("<I", raw, o + 4)[0] for p, o, _s, fl in measure.read_pack(raw) if fl & 0x100
                 }
                 check(
-                    methods.get("data/large.json") == 2,
-                    f"{pack.name}: data/large.json (1 MiB and more) should be stored in chunks (method 2)",
+                    methods.get("data/large.json") == 3,
+                    f"{pack.name}: data/large.json (1 MiB and more) should be stored in chunks (method 3)",
                 )
+                big_tex = [p for p in files if p.startswith(".godot/imported/tex_d.png-") and p.endswith(".ctex")]
+                check(
+                    bool(big_tex) and all(methods.get(p) == 3 for p in big_tex),
+                    f"{pack.name}: the big texture (tex_d .ctex) should be stored in chunks (method 3)",
+                )
+                for p, o, _s, fl in measure.read_pack(raw):
+                    if p in big_tex and fl & 0x100 and methods.get(p) == 3:
+                        check_mip_chunks(pack.name, raw, o, project / p)
                 check(methods.get("data/big.json") == 1, f"{pack.name}: data/big.json should be one block (method 1)")
                 check(
                     methods.get("data/repeat.bin") == 1,
@@ -213,7 +270,7 @@ def main():
         m3 = re.search(r"Compressed (\d+) files \((\d+) from the cache\)", log_nocache)
         check(m3 is not None and m3.group(2) == "0", "with the cache switched off nothing may come from the cache")
         check(
-            "only be read by Godot-Noa" in log_strong, "export log does not say that only Godot-Noa can read the pack"
+            "only be read by GodotN" in log_strong, "export log does not say that only GodotN can read the pack"
         )
         check(
             "The biggest files:" in log_strong and "Size by file type:" in log_strong,
@@ -230,12 +287,55 @@ def main():
             "reference read shows no data/big.json",
         )
         check(
-            any(line.startswith("TEX:res://tex_a.png:256x256") for line in reference),
+            any(line.startswith("TEX:res://tex_a.png:256x256") for line in reference)
+            and any(line.startswith("TEX:res://tex_d.png:2048x1024") for line in reference),
             "reference read cannot load the texture",
         )
         for pack in (fast, strong, strong2, nocache):
             lines = read(pack)
             check(lines == reference, f"{pack.name}: files differ from the plain pack: {set(lines) ^ set(reference)}")
+
+        # 3b. Texture transform (method 4): chunks of whole blocks that went through the transform, read like all others.
+        raw_x = xform.read_bytes()
+        methods_x = {p: (o, struct.unpack_from("<I", raw_x, o + 4)[0]) for p, o, _s, fl in measure.read_pack(raw_x) if fl & 0x100}
+        tex_x = [p for p in methods_x if p.startswith(".godot/imported/tex_") and p.endswith(".ctex")]
+        kinds_used = set()
+        for p in tex_x:
+            o, m = methods_x[p]
+            if m != 4:
+                continue
+            count = struct.unpack_from("<I", raw_x, o + 16)[0]
+            for i in range(count):
+                kinds_used.add(struct.unpack_from("<I", raw_x, o + 20 + i * 8)[0] >> 28)
+        check(
+            any(methods_x[p][1] == 4 for p in tex_x) and kinds_used - {0},
+            f"xform: at least one texture should use method 4 with a transformed chunk (methods {[methods_x[p][1] for p in tex_x]}, kinds {kinds_used})",
+        )
+        # Method 4 appears only where a chunk really went through the transform; everything else stays method 3 or 1.
+        check(
+            all(m in (1, 2, 3, 4) for _o, m in methods_x.values()),
+            "xform: unexpected pack method",
+        )
+        check(xform.stat().st_size < strong.stat().st_size, "the texture transform made the pack larger than without it")
+        lines_x = read(xform)
+        check(lines_x == reference, f"xform: files differ from the plain pack: {set(lines_x) ^ set(reference)}")
+        # A kind this build does not know (as in a build without the module) must be refused with a message, not crash.
+        broken = bytearray(raw_x)
+        for p in tex_x:
+            o, m = methods_x[p]
+            if m == 4:
+                v = struct.unpack_from("<I", broken, o + 20 + 8 * 1)[0]
+                struct.pack_into("<I", broken, o + 20 + 8 * 1, (v & 0x0FFFFFFF) | (9 << 28))
+                break
+        (work / "xform_unknown_kind.pck").write_bytes(bytes(broken))
+        r = run(
+            [editor, "--headless", "--path", work / "home", "--script", HERE / "tests" / "check_compress.gd", "--", work / "xform_unknown_kind.pck"],
+            env=env,
+        )
+        check(
+            "texture transform that this build does not contain" in r.stdout + r.stderr,
+            "a chunk with an unknown transform kind should be refused with a clear message",
+        )
 
         # 4. Encryption: compression first, encryption on the result.
         enc_edits = {

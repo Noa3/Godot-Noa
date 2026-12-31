@@ -43,8 +43,23 @@ enum Mode {
 @export_range(0.0, 20.0, 0.01, "suffix:m/s") var min_speed := 0.05
 ## Extra options for every spawn (tint, lifetime, priority ...), see [method DecalManager.spawn].
 @export var spawn_options: Dictionary = {}
+@export_group("Surface state map")
+## Where the scene has a SurfaceStateMap (engine module surface_state) and the ground below is inside its window,
+## press the print or track into the map instead of spawning decals: real depth, tread, mud, water in the print,
+## and no decal budget. Ground outside the window, walls and slopes still get decals. Without such a node (or
+## without the module) nothing changes.
+@export var use_surface_state := true
+## Depth of a footprint (STEPS) or a track (STRIP) pressed into the map, in meters.
+@export_range(0.0005, 0.3, 0.0005, "or_greater", "suffix:m") var state_depth := 0.012
+## STRIP: width of one track in the map, in meters (STEPS: the foot is sized by [member size_scale]).
+@export_range(0.02, 2.0, 0.01, "or_greater", "suffix:m") var state_width := 0.2
+## More options for [code]SurfaceStateMap.stamp[/code] (compaction, mud, tread_period, tread_depth, roughness ...).
+## By default plants lie down under the print ([code]flatten[/code]) and the sole has a tread.
+@export var state_options: Dictionary = {}
 
 signal stamped(decal: Node3D)
+## A print or a track piece was pressed into the surface state map instead of spawning a decal.
+signal stamped_state(position: Vector3)
 
 var _last_position := Vector3.ZERO
 var _has_last := false
@@ -165,9 +180,13 @@ func _place(position: Vector3, direction: Vector3) -> Node3D:
 	var right := direction.cross(Vector3.UP).normalized()
 	var point: Vector3 = hit["position"]
 	var result: Node3D = null
+	var state_map := _find_state_map(point, hit["normal"])
 	if mode == Mode.STEPS:
 		_side = -_side
 		point += right * side_offset * (_side if alternate else 1.0)
+		if state_map != null:
+			_stamp_step(state_map, point, direction)
+			return null
 		if alternate:
 			# Style variant 0 is the right foot, variant 1 the left one (when the style has two).
 			options["variant"] = 0 if _side > 0.0 else 1
@@ -177,8 +196,44 @@ func _place(position: Vector3, direction: Vector3) -> Node3D:
 		options["length"] = spacing * 1.08
 		var middle: Vector3 = point - direction * spacing * 0.5
 		var gaps := [0.0] if track_width <= 0.0 else [-track_width * 0.5, track_width * 0.5]
+		if state_map != null:
+			for gap in gaps:
+				_stamp_track(state_map, middle + right * gap, direction)
+			return null
 		for gap in gaps:
 			result = _manager.spawn(kind, middle + right * gap, hit["normal"], options)
 	if result != null:
 		stamped.emit(result)
 	return result
+
+
+# The surface state map that covers [param point], or null (no module, no map, outside its window, not flat ground).
+func _find_state_map(point: Vector3, normal: Vector3) -> Node:
+	if not use_surface_state or normal.y < 0.7 or not ClassDB.class_exists(&"SurfaceStateMap") or not is_inside_tree():
+		return null
+	for map in get_tree().get_nodes_in_group(&"surface_state_map"):
+		if not map.call(&"is_ready"):
+			continue
+		# The finest level that is in use must cover the point, with a margin for the fading edge.
+		var level := 1 if int(map.call(&"get_level_size", 1)) > 0 else 0
+		var centre: Vector2 = map.call(&"get_level_centre", level)
+		var half := 0.5 * float(map.call(&"get_level_size", level)) * float(map.call(&"get_level_cell", level)) * 0.8
+		if absf(point.x - centre.x) < half and absf(point.z - centre.y) < half:
+			return map
+	return null
+
+
+func _stamp_step(map: Node, point: Vector3, direction: Vector3) -> void:
+	var options := {"flatten": 0.9, "tread_period": 0.02, "tread_depth": 0.7, "compaction": 0.8}
+	options.merge(state_options, true)
+	# 2 = SurfaceStateMap.PATTERN_BOOT. The foot is 28 cm long at size_scale 1.
+	map.call(&"stamp", point, atan2(direction.z, direction.x), 0.14 * size_scale, 0.055 * size_scale, state_depth, 2, options)
+	stamped_state.emit(point)
+
+
+func _stamp_track(map: Node, middle: Vector3, direction: Vector3) -> void:
+	var options := {"flatten": 0.9, "tread_period": 0.04, "tread_depth": 0.55, "compaction": 0.8, "fade": 0.0}
+	options.merge(state_options, true)
+	var half := direction * spacing * 0.54
+	map.call(&"stamp_line", middle - half, middle + half, state_width * size_scale, state_depth, options)
+	stamped_state.emit(middle)

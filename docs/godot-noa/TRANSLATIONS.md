@@ -1,4 +1,4 @@
-# Godot-Noa: own editor translations
+# GodotN: own editor translations
 
 Texts that the fork adds live in `editor/translations/godot_noa/` and never touch upstream's `.po` files, so upstream merges stay conflict free.
 

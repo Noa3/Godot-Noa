@@ -1,0 +1,53 @@
+// Colliders: eight vec4 per collider.
+//  0: x = type (0 sphere, 1 box, 2 capsule, 3 plane, 4 cylinder), y = flags (1 inverted, 2 drain), z = unused, w = unused
+//  1: xyz = center, w = radius
+//  2: xyz = half extents (box), x = half height (capsule, cylinder), xyz + w = normal and offset (plane)
+//  3..5: rows of the world-to-local rotation
+//  6: xyz = linear velocity
+//  7: xyz = angular velocity
+// A particle is pushed out of the collider's surface (or into it when inverted). A drain kills the particle instead.
+
+float collider_sdf(uint k, vec3 p) {
+	uint b = k * 8u;
+	int type = int(colliders[b].x);
+	vec3 c = colliders[b + 1u].xyz;
+	float r = colliders[b + 1u].w;
+	vec4 e = colliders[b + 2u];
+	if (type == 3) {
+		return dot(p, e.xyz) - e.w;
+	}
+	vec3 d = p - c;
+	vec3 l = vec3(dot(colliders[b + 3u].xyz, d), dot(colliders[b + 4u].xyz, d), dot(colliders[b + 5u].xyz, d));
+	if (type == 0) {
+		return length(l) - r;
+	} else if (type == 1) {
+		vec3 q = abs(l) - e.xyz;
+		return length(max(q, vec3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
+	} else if (type == 2) {
+		float y = clamp(l.y, -e.x, e.x);
+		return length(l - vec3(0.0, y, 0.0)) - r;
+	} else {
+		vec2 q = vec2(length(l.xz) - r, abs(l.y) - e.x);
+		return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0)));
+	}
+}
+
+float collider_signed(uint k, vec3 p) {
+	float d = collider_sdf(k, p);
+	return (int(colliders[k * 8u].y) & 1) != 0 ? -d : d;
+}
+
+vec3 collider_normal(uint k, vec3 p) {
+	float e = 0.02 * kernel_h();
+	vec2 o = vec2(e, 0.0);
+	vec3 n = vec3(collider_signed(k, p + o.xyy) - collider_signed(k, p - o.xyy),
+			collider_signed(k, p + o.yxy) - collider_signed(k, p - o.yxy),
+			collider_signed(k, p + o.yyx) - collider_signed(k, p - o.yyx));
+	float len = length(n);
+	return len > 1e-9 ? n / len : vec3(0.0, 1.0, 0.0);
+}
+
+vec3 collider_velocity_at(uint k, vec3 p) {
+	uint b = k * 8u;
+	return colliders[b + 6u].xyz + cross(colliders[b + 7u].xyz, p - colliders[b + 1u].xyz);
+}

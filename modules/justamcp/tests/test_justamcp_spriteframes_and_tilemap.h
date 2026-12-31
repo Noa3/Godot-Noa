@@ -39,9 +39,13 @@
 #include "scene/resources/sprite_frames.h"
 #include "tests/test_macros.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
+
+#ifdef MODULE_TILEMAP_ENABLED
 #include "modules/tilemap/tile_map.h"
 #include "modules/tilemap/tile_map_layer.h"
 #include "modules/tilemap/tile_set.h"
+#endif
 
 namespace TestJustAMCPSpriteFramesAndTileMap {
 
@@ -86,6 +90,7 @@ TEST_CASE("[SceneTree][JustAMCP] SpriteFrames and AnimatedSprite tools manage an
 	memdelete(root);
 }
 
+#ifdef MODULE_TILEMAP_ENABLED
 TEST_CASE("[SceneTree][JustAMCP] TileSet terrain/pattern and legacy TileMap conversion work on scene nodes") {
 	Node *root = memnew(Node);
 	root->set_name("World");
@@ -127,6 +132,7 @@ TEST_CASE("[SceneTree][JustAMCP] TileSet terrain/pattern and legacy TileMap conv
 	JustAMCPToolExecutor::set_test_scene_root(nullptr);
 	memdelete(root);
 }
+#endif // MODULE_TILEMAP_ENABLED
 
 } // namespace TestJustAMCPSpriteFramesAndTileMap
 

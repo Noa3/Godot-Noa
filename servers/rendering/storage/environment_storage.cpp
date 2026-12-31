@@ -139,6 +139,18 @@ Basis RendererEnvironmentStorage::environment_get_sky_orientation(RID p_env) con
 	return env->sky_orientation;
 }
 
+void RendererEnvironmentStorage::environment_set_bg_alpha(RID p_env, bool p_enabled) {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL(env);
+	env->bg_alpha = p_enabled;
+}
+
+bool RendererEnvironmentStorage::environment_get_bg_alpha(RID p_env) const {
+	Environment *env = environment_owner.get_or_null(p_env);
+	ERR_FAIL_NULL_V(env, false);
+	return env->bg_alpha;
+}
+
 Color RendererEnvironmentStorage::environment_get_bg_color(RID p_env) const {
 	Environment *env = environment_owner.get_or_null(p_env);
 	ERR_FAIL_NULL_V(env, Color());
@@ -233,7 +245,8 @@ float RendererEnvironmentStorage::environment_get_white(RID p_env, bool p_limit_
 
 	// Glow with screen blend mode does not work when white < 1.0, so make sure
 	// it is at least 1.0 for all tonemappers:
-	if (env->tone_mapper == RSE::ENV_TONE_MAPPER_LINEAR) {
+	if (env->tone_mapper == RSE::ENV_TONE_MAPPER_LINEAR || env->tone_mapper == RSE::ENV_TONE_MAPPER_NEUTRAL) {
+		// Neutral has no white point: it leaves everything below the shoulder as it is.
 		return p_output_max_value;
 	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_FILMIC || env->tone_mapper == RSE::ENV_TONE_MAPPER_ACES) {
 		// Filmic and ACES only support SDR; their white is stable regardless
@@ -310,6 +323,13 @@ RendererEnvironmentStorage::TonemapParameters RendererEnvironmentStorage::enviro
 		white *= exposure_bias;
 		float white_tonemapped = (white * (white + A) - B) / (white * (C * white + D) + E);
 		tonemap_parameters.white_tonemapped = white_tonemapped;
+	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_NEUTRAL) {
+		// These constants must match the meaning in the shader code (tonemap_neutral).
+		// The shoulder starts at 80 % of the output range and compresses the rest into the last 20 %.
+		const float shoulder_start = 0.8f * p_output_max_value;
+		tonemap_parameters.neutral_start = shoulder_start;
+		tonemap_parameters.neutral_shoulder = p_output_max_value - shoulder_start;
+		tonemap_parameters.neutral_desaturation = 0.15f;
 	} else if (env->tone_mapper == RSE::ENV_TONE_MAPPER_AGX) {
 		// Calculate allenwp tonemapping curve parameters on the CPU to improve shader performance.
 		// Source and details: https://allenwp.com/blog/2025/05/29/allenwp-tonemapping-curve/

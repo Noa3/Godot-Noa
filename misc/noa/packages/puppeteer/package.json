@@ -1,0 +1,14 @@
+{
+	"id": "puppeteer",
+	"name": "Puppeteer",
+	"version": "0.27.0",
+	"description": "Animated 2D figures like Live2D, with an open format: layered art on meshes, sliders (parameters) with key shapes that blend, deformers, masks, draw order, spring physics for hair and leaves, expressions and motions. The Inspector shows every slider of a figure with its real range and group; scripts and the AnimationPlayer set the same values. GDScript only (uses the PackedMath module of Godot-Noa), needs no third-party software.",
+	"install_to": "res://addons/puppeteer",
+	"addon_dir": "addons/puppeteer",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager.",
+		"After installing, enable the plugin Puppeteer in Project Settings > Plugins once. Dragging a .puppet file into the project then makes a scene with a PuppeteerFigure that can be dropped into the 2D editor.",
+		"Own code only. The demo figure Pomi is an original design painted by code (demo/make_pomi.gd). No Live2D code, no Live2D files and no third-party art."
+	]
+}

@@ -15,6 +15,7 @@ Size by file type:
 - Imported assets are listed by their imported file (`.godot/imported/...`), because that is what the pack holds.
 - Nothing is changed or switched on by this; it only reports. Use it to see where Lower Texture Resolution, Compress
   Files or Strip Unused Files pay off.
-- Content packs (extra packs) and ZIP exports are not covered yet.
+- Content packs (extra packs) and ZIP exports are not covered by this log message. The Build Size Inspector
+  (`BUILD_INSPECTOR.md`) reads every kind of finished build and lists all files, with sources, users and advice.
 
-This is Godot-Noa's counterpart of Unity's build report (see `STRIP_VS_UNITY.md`).
+This is GodotN's counterpart of Unity's build report (see `STRIP_VS_UNITY.md`).

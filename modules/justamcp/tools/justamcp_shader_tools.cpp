@@ -31,6 +31,8 @@
 
 #include "justamcp_shader_tools.h"
 
+#include "modules/modules_enabled.gen.h" // For MODULE_VISUAL_SHADER_ENABLED.
+
 #include "../justamcp_editor_filesystem.h"
 #include "../justamcp_editor_scene_access.h"
 #include "../justamcp_mcp_tool_macros.h"
@@ -50,7 +52,9 @@
 #include "servers/rendering/shader_preprocessor.h"
 #include "servers/rendering/shader_types.h"
 
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 #include "modules/visual_shader/visual_shader.h"
+#endif
 
 static bool _justamcp_is_shader_path(const String &p_path) {
 	return p_path.get_extension().to_lower() == "gdshader" || p_path.get_extension().to_lower() == "gdshaderinc";
@@ -95,9 +99,11 @@ Dictionary JustAMCPShaderTools::execute_tool(const String &p_tool_name, const Di
 	if (p_tool_name == "validate_shader") {
 		return validate_shader(p_args);
 	}
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 	if (p_tool_name == "visual_shader_edit") {
 		return visual_shader_edit(p_args);
 	}
+#endif
 
 	return Dictionary();
 }
@@ -456,6 +462,7 @@ static RSE::ShaderMode _shader_mode_from_string(const String &p_type) {
 	return RSE::SHADER_SPATIAL;
 }
 
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 static VisualShader::Type _visual_shader_type_from_string(const String &p_type) {
 	const String t = p_type.to_lower().strip_edges();
 	if (t == "vertex") {
@@ -487,6 +494,8 @@ static VisualShader::Type _visual_shader_type_from_string(const String &p_type) 
 	}
 	return VisualShader::TYPE_FRAGMENT;
 }
+#endif // MODULE_VISUAL_SHADER_ENABLED
+
 
 bool JustAMCPShaderTools::validate_shader_code(const String &p_code, bool p_is_include, String &r_error_text, int &r_error_line) {
 	r_error_text = "";
@@ -598,6 +607,7 @@ Dictionary JustAMCPShaderTools::validate_shader(const Dictionary &p_params) {
 	return res;
 }
 
+#ifdef MODULE_VISUAL_SHADER_ENABLED
 Dictionary JustAMCPShaderTools::visual_shader_edit(const Dictionary &p_params) {
 	const String path = String(p_params.get("path", ""));
 	if (path.is_empty() || (!path.ends_with(".tres") && !path.ends_with(".res"))) {
@@ -724,5 +734,6 @@ Dictionary JustAMCPShaderTools::visual_shader_edit(const Dictionary &p_params) {
 	res["written"] = true;
 	return MCP_SUCCESS(res);
 }
+#endif // MODULE_VISUAL_SHADER_ENABLED
 
 #endif

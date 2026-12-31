@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="UnityRenderTextureLink" inherits="Node" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Shows the image of an imported Unity Render Texture in its parent [TextureRect].
+	</brief_description>
+	<description>
+		The importer turns a camera that renders into a Unity Render Texture into a [SubViewport] tagged with the asset's guid (meta [code]unity_render_texture[/code]). This node, placed under a [TextureRect] that shows the asset, gives the parent the texture of that viewport as soon as both are in the tree. Part of the optional [code]unity_api[/code] module.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="is_linked" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when the parent shows the viewport's texture.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="guid" type="String" setter="set_guid" getter="get_guid" default="&quot;&quot;">
+			Guid of the Unity Render Texture asset.
+		</member>
+	</members>
+</class>

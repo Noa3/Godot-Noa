@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ConsoleSimulator" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Runs a game as if it were on a console, on a PC.
+	</brief_description>
+	<description>
+		A development tool, only in editor builds. A profile says what is enforced: controller-only input (the keyboard can drive a simulated controller), a memory limit, suspend and resume, several users, a safe area, fixed resolutions and frame rates, denied permissions and save limits. It uses [PlatformServices] with its own provider, so the game's console code paths run without any console.
+		Start it with the command line argument [code]--console-profile=home_like[/code] (or a path to a [code].cfg[/code] file) or with the project setting [code]console_simulator/profile[/code]. It does nothing in the editor itself and does not exist in export templates.
+		See [code]docs/godot-noa/CONSOLES.md[/code] for the profile file format, the hotkeys and the keyboard-to-controller table. The built-in profiles are examples for testing, not the specification of any device.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="cycle_display_mode">
+			<return type="void" />
+			<description>
+				Switches to the next display mode of the profile (window size and frame rate limit).
+			</description>
+		</method>
+		<method name="disconnect_controller">
+			<return type="void" />
+			<description>
+				Unplugs the controller of the active user. With the virtual controller this is complete; with a physical pad the services and the game see it leave, but the driver keeps sending input.
+			</description>
+		</method>
+		<method name="get_builtin_profiles" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of the built-in profiles.
+			</description>
+		</method>
+		<method name="get_profile" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns the running profile as a [Dictionary].
+			</description>
+		</method>
+		<method name="get_profile_name" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the name of the running profile.
+			</description>
+		</method>
+		<method name="get_status" qualifiers="const">
+			<return type="Dictionary" />
+			<description>
+				Returns [code]active[/code] and, while running, [code]profile[/code], [code]suspended[/code], [code]memory_mb[/code], [code]memory_limit_mb[/code], [code]active_user[/code], [code]controller_device[/code], [code]controller_unplugged[/code], [code]display_mode_index[/code].
+			</description>
+		</method>
+		<method name="is_active" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a profile runs.
+			</description>
+		</method>
+		<method name="is_suspended" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while the simulated device is suspended.
+			</description>
+		</method>
+		<method name="reconnect_controller">
+			<return type="void" />
+			<description>
+				Plugs the controller in again.
+			</description>
+		</method>
+		<method name="resume">
+			<return type="void" />
+			<description>
+				Continues after [method suspend].
+			</description>
+		</method>
+		<method name="sign_out_current_user">
+			<return type="void" />
+			<description>
+				Signs the active user out. The game should go back to its title screen.
+			</description>
+		</method>
+		<method name="start">
+			<return type="int" />
+			<param index="0" name="profile" type="String" />
+			<description>
+				Starts the simulation with a built-in profile name or the path of a [code].cfg[/code] profile file. Returns an [enum Error]. The simulator starts by itself when the project setting [code]console_simulator/profile[/code] or the command line argument [code]--console-profile=NAME[/code] is set.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<description>
+				Ends the simulation and gives the window, the frame rate limit and the platform services back.
+			</description>
+		</method>
+		<method name="suspend">
+			<return type="void" />
+			<description>
+				Simulates a suspend: [method PlatformServices.notify_suspend] (autosave first), [constant MainLoop.NOTIFICATION_APPLICATION_PAUSED], the game tree is paused and all input is dropped.
+			</description>
+		</method>
+		<method name="switch_user">
+			<return type="void" />
+			<description>
+				Signs in the next simulated user if needed and gives the controller to that user.
+			</description>
+		</method>
+		<method name="trigger_memory_warning">
+			<return type="void" />
+			<description>
+				Sends [constant MainLoop.NOTIFICATION_OS_MEMORY_WARNING] to the game.
+			</description>
+		</method>
+	</methods>
+</class>

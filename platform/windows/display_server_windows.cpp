@@ -228,6 +228,21 @@ Vector2i _logical_to_physical(const Vector2i &p_point) {
 	return Vector2i(p1.x, p1.y);
 }
 
+Vector2i DisplayServerWindows::_get_window_expand_offset(const WindowData &p_wd, int p_screen) const {
+	if (p_wd.multiwindow_fs) {
+		return _get_screen_expand_offset(p_screen);
+	}
+	if (!p_wd.fullscreen && p_wd.borderless && p_wd.maximized) {
+		// A borderless maximized window only covers the whole screen when there is no taskbar or other reserved area.
+		// Otherwise it is kept at exactly the usable area (see WM_WINDOWPOSCHANGED) and has no expand border.
+		if (screen_get_usable_rect(p_screen) != Rect2i(screen_get_position(p_screen), screen_get_size(p_screen))) {
+			return Vector2i();
+		}
+		return _get_screen_expand_offset(p_screen);
+	}
+	return Vector2i();
+}
+
 Vector2i DisplayServerWindows::_get_screen_expand_offset(int p_screen) const {
 	constexpr int FS_TRANSP_BORDER = 2;
 
@@ -284,7 +299,7 @@ void DisplayServerWindows::_set_mouse_mode_impl(DisplayServerEnums::MouseMode p_
 
 		WindowData &wd = windows[window_id];
 
-		Vector2i off = (wd.multiwindow_fs || (!wd.fullscreen && wd.borderless && wd.maximized)) ? _get_screen_expand_offset(window_get_current_screen(window_id)) : Vector2i();
+		Vector2i off = _get_window_expand_offset(wd, window_get_current_screen(window_id));
 
 		RECT clipRect;
 		GetClientRect(wd.hWnd, &clipRect);
@@ -2230,7 +2245,7 @@ void DisplayServerWindows::gl_window_make_current(DisplayServerEnums::WindowID p
 	}
 	if (windows.has(p_window_id)) {
 		WindowData &wd = windows[p_window_id];
-		Vector2i off = (wd.multiwindow_fs || (!wd.fullscreen && wd.borderless && wd.maximized)) ? _get_screen_expand_offset(window_get_current_screen(p_window_id)) : Vector2i();
+		Vector2i off = _get_window_expand_offset(wd, window_get_current_screen(p_window_id));
 		RasterizerGLES3::set_screen_y_offset(off.y);
 	} else {
 		RasterizerGLES3::set_screen_y_offset(0);
@@ -2470,13 +2485,13 @@ void DisplayServerWindows::window_set_current_screen(int p_screen, DisplayServer
 	if (wd.fullscreen) {
 		Point2 pos = screen_get_position(p_screen) + _get_screens_origin();
 		Size2 size = screen_get_size(p_screen);
-		Vector2i off = (wd.multiwindow_fs || (!wd.fullscreen && wd.borderless && wd.maximized)) ? _get_screen_expand_offset(p_screen) : Vector2i();
+		Vector2i off = _get_window_expand_offset(wd, p_screen);
 
 		MoveWindow(wd.hWnd, pos.x, pos.y, size.width + off.x, size.height + off.y, TRUE);
 	} else if (wd.maximized) {
 		Point2 pos = screen_get_position(p_screen) + _get_screens_origin();
 		Size2 size = screen_get_size(p_screen);
-		Vector2i off = (wd.multiwindow_fs || (!wd.fullscreen && wd.borderless && wd.maximized)) ? _get_screen_expand_offset(p_screen) : Vector2i();
+		Vector2i off = _get_window_expand_offset(wd, p_screen);
 
 		ShowWindow(wd.hWnd, SW_RESTORE);
 		MoveWindow(wd.hWnd, pos.x, pos.y, size.width + off.x, size.height + off.y, TRUE);
@@ -2728,7 +2743,7 @@ Size2i DisplayServerWindows::window_get_size(DisplayServerEnums::WindowID p_wind
 
 	RECT r;
 	if (GetClientRect(wd.hWnd, &r)) { // Retrieves area inside of window border, including decoration.
-		Vector2i off = (wd.multiwindow_fs || (!wd.fullscreen && wd.borderless && wd.maximized)) ? _get_screen_expand_offset(window_get_current_screen(p_window)) : Vector2i();
+		Vector2i off = _get_window_expand_offset(wd, window_get_current_screen(p_window));
 		return Size2(r.right - r.left - off.x, r.bottom - r.top - off.y);
 	}
 	return Size2();
@@ -2747,7 +2762,7 @@ Size2i DisplayServerWindows::window_get_size_with_decorations(DisplayServerEnums
 
 	RECT r;
 	if (GetWindowRect(wd.hWnd, &r)) { // Retrieves area inside of window border, including decoration.
-		Vector2i off = (wd.multiwindow_fs || (!wd.fullscreen && wd.borderless && wd.maximized)) ? _get_screen_expand_offset(window_get_current_screen(p_window)) : Vector2i();
+		Vector2i off = _get_window_expand_offset(wd, window_get_current_screen(p_window));
 		return Size2(r.right - r.left - off.x, r.bottom - r.top - off.y);
 	}
 	return Size2();
@@ -2877,10 +2892,28 @@ void DisplayServerWindows::_update_window_style(DisplayServerEnums::WindowID p_w
 	SetWindowPos(wd.hWnd, _is_always_on_top_recursive(p_window) ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | ((wd.no_focus || wd.is_popup) ? SWP_NOACTIVATE : 0));
 
 	if (p_repaint) {
-		RECT rect;
-		GetWindowRect(wd.hWnd, &rect);
-		Vector2i off = (wd.multiwindow_fs || (!wd.fullscreen && wd.borderless && wd.maximized)) ? _get_screen_expand_offset(window_get_current_screen(p_window)) : Vector2i();
-		MoveWindow(wd.hWnd, rect.left, rect.top, rect.right - rect.left + off.x, rect.bottom - rect.top - off.y, TRUE);
+		// Re-apply the window rect so the new style takes effect. This must be idempotent: it is called for every
+		// flag change, and adding or subtracting the fullscreen expand offset to the current rect each time made a
+		// fullscreen window shrink (or grow) by the offset (2 px) with every call.
+		if (wd.fullscreen && wd.multiwindow_fs) {
+			int cs = window_get_current_screen(p_window);
+			Point2 pos = screen_get_position(cs) + _get_screens_origin();
+			Size2 size = screen_get_size(cs);
+			Vector2i off = _get_screen_expand_offset(cs);
+			MoveWindow(wd.hWnd, pos.x, pos.y, size.width + off.x, size.height + off.y, TRUE);
+		} else if (!wd.fullscreen && wd.borderless && wd.maximized) {
+			// Borderless maximized window: usable area plus the expand border. The old code added the offset to the
+			// current rect, so this case drifted by the offset on every call as well.
+			int cs = window_get_current_screen(p_window);
+			Rect2i usable = screen_get_usable_rect(cs);
+			Point2 pos = usable.position + _get_screens_origin();
+			Vector2i off = _get_window_expand_offset(wd, cs);
+			MoveWindow(wd.hWnd, pos.x, pos.y, usable.size.width + off.x, usable.size.height + off.y, TRUE);
+		} else {
+			RECT rect;
+			GetWindowRect(wd.hWnd, &rect);
+			MoveWindow(wd.hWnd, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, TRUE);
+		}
 	}
 }
 
@@ -3029,7 +3062,7 @@ void DisplayServerWindows::window_set_mode(DisplayServerEnums::WindowMode p_mode
 
 		_update_window_style(p_window, false);
 
-		Vector2i off = (wd.multiwindow_fs || (!wd.fullscreen && wd.borderless && wd.maximized)) ? _get_screen_expand_offset(cs) : Vector2i();
+		Vector2i off = _get_window_expand_offset(wd, cs);
 		MoveWindow(wd.hWnd, pos.x, pos.y, size.width + off.x, size.height + off.y, TRUE);
 
 		// If the user has mouse trails enabled in windows, then sometimes the cursor disappears in fullscreen mode.
@@ -3108,6 +3141,10 @@ void DisplayServerWindows::window_set_flag(DisplayServerEnums::WindowFlags p_fla
 			ERR_FAIL_COND_MSG(wd.transient_parent != DisplayServerEnums::INVALID_WINDOW_ID && p_enabled, "Transient windows can't become on top.");
 			if (p_enabled && wd.parent_hwnd) {
 				print_line("Embedded window can't become on top.");
+				return;
+			}
+			if (wd.always_on_top == p_enabled) {
+				// Nothing changes; skip the style and rect update.
 				return;
 			}
 			wd.always_on_top = p_enabled;
@@ -6884,7 +6921,7 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 		case WM_WINDOWPOSCHANGING: {
 			WindowData &window = windows[window_id];
 			WINDOWPOS *window_pos_params = (WINDOWPOS *)lParam;
-			bool need_off = (window.multiwindow_fs || (!window.fullscreen && window.borderless && window.maximized));
+			bool need_off = _get_window_expand_offset(window, window_get_current_screen(window_id)) != Vector2i();
 			if (need_off && !(window_pos_params->flags & SWP_NOSIZE)) {
 				Rect2i new_window_rect = Rect2i(window_pos_params->x, window_pos_params->y, window_pos_params->cx, window_pos_params->cy);
 				new_window_rect.position -= _get_screens_origin();
@@ -6926,7 +6963,7 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 		case WM_WINDOWPOSCHANGED: {
 			WindowData &window = windows[window_id];
 
-			Vector2i off = (window.multiwindow_fs || (!window.fullscreen && window.borderless && window.maximized)) ? _get_screen_expand_offset(window_get_current_screen(window_id)) : Vector2i();
+			Vector2i off = _get_window_expand_offset(window, window_get_current_screen(window_id));
 			Rect2i window_client_rect;
 			Rect2i window_rect;
 			{
@@ -7813,7 +7850,7 @@ Error DisplayServerWindows::_create_rendering_context_window(DisplayServerEnums:
 	Error err = rendering_context->window_create(p_window_id, &wpd);
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Failed to create %s window.", p_rendering_driver));
 
-	Vector2i off = (wd.multiwindow_fs || (!wd.fullscreen && wd.borderless && wd.maximized)) ? _get_screen_expand_offset(window_get_current_screen(p_window_id)) : Vector2i();
+	Vector2i off = _get_window_expand_offset(wd, window_get_current_screen(p_window_id));
 	rendering_context->window_set_size(p_window_id, wd.width + off.x, wd.height + off.y);
 	wd.rendering_context_window_created = true;
 

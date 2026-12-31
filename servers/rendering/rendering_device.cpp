@@ -33,6 +33,7 @@
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/io/config_file.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
@@ -105,6 +106,7 @@ static String _get_device_type_name(const RenderingContextDriver::Device &p_devi
 }
 
 static uint32_t _get_device_type_score(const RenderingContextDriver::Device &p_device) {
+	// Same ranking as RenderingContextDriver::pick_best_device(), used to tell whether a skipped GPU is at least as capable.
 	static const bool prefer_integrated = OS::get_singleton()->get_user_prefers_integrated_gpu();
 	switch (p_device.type) {
 		case RenderingContextDriver::DEVICE_TYPE_INTEGRATED_GPU:
@@ -187,10 +189,6 @@ void RenderingDevice::_configure_draw_graph_flags() {
 #endif
 
 RenderingDevice *RenderingDevice::singleton = nullptr;
-
-RenderingDevice *RenderingDevice::get_singleton() {
-	return singleton;
-}
 
 /***************************/
 /**** ID INFRASTRUCTURE ****/
@@ -1879,12 +1877,12 @@ uint8_t *RenderingDevice::buffer_persistent_map_advance(RID p_buffer) {
 	return driver->buffer_persistent_map_advance(buffer->driver_id, frames_drawn);
 }
 
-void RenderingDevice::buffer_flush(RID p_buffer) {
+void RenderingDevice::buffer_flush(RID p_buffer, uint32_t p_used_size) {
 	ERR_RENDER_THREAD_GUARD();
 
 	Buffer *buffer = _get_buffer_from_owner(p_buffer);
 	ERR_FAIL_NULL_MSG(buffer, "Buffer argument is not a valid buffer of any type.");
-	driver->buffer_flush(buffer->driver_id);
+	driver->buffer_flush(buffer->driver_id, p_used_size);
 }
 
 RID RenderingDevice::storage_buffer_create(uint32_t p_size_bytes, Span<uint8_t> p_data, BitField<StorageBufferUsage> p_usage, BitField<BufferCreationBits> p_creation_bits) {
@@ -1988,6 +1986,13 @@ RID RenderingDevice::texture_buffer_create(uint32_t p_size_elements, DataFormat 
 RID RenderingDevice::texture_create(const TextureFormat &p_format, const TextureView &p_view, const Vector<Vector<uint8_t>> &p_data) {
 	// Some adjustments will happen.
 	TextureFormat format = p_format;
+
+#ifdef DEBUG_ENABLED
+	if (observer != nullptr && format.samples == TEXTURE_SAMPLES_1 && !format.is_discardable && (format.usage_bits & (TEXTURE_USAGE_COLOR_ATTACHMENT_BIT | TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT))) {
+		// Debug builds only: lets the Frame Debugger show what a render target holds after a pass.
+		format.usage_bits |= TEXTURE_USAGE_CAN_COPY_FROM_BIT;
+	}
+#endif
 
 	if (format.shareable_formats.size()) {
 		ERR_FAIL_COND_V_MSG(!format.shareable_formats.has(format.format), RID(),
@@ -3003,8 +3008,15 @@ void RenderingDevice::_texture_create_reinterpret_buffer(Texture *p_texture) {
 	uint64_t row_pitch_step = driver->api_trait_get(RDD::API_TRAIT_TEXTURE_DATA_ROW_PITCH_STEP);
 	uint64_t transfer_alignment = driver->api_trait_get(RDD::API_TRAIT_TEXTURE_TRANSFER_ALIGNMENT);
 	uint32_t pixel_bytes = get_image_format_pixel_size(p_texture->format);
-	uint32_t row_pitch = STEPIFY(p_texture->width * pixel_bytes, row_pitch_step);
-	uint64_t buffer_size = STEPIFY(pixel_bytes * row_pitch * p_texture->height * p_texture->depth, transfer_alignment);
+
+	// Must hold every mipmap of every layer. See _texture_copy_shared().
+	uint64_t buffer_size = 0;
+	for (uint32_t i = 0; i < p_texture->mipmaps; i++) {
+		uint64_t row_pitch = STEPIFY(uint64_t(MAX(1U, p_texture->width >> i)) * pixel_bytes, row_pitch_step);
+		buffer_size += STEPIFY(row_pitch * MAX(1U, p_texture->height >> i) * MAX(1U, p_texture->depth >> i), transfer_alignment);
+	}
+	buffer_size *= p_texture->layers;
+
 	p_texture->shared_fallback->buffer = driver->buffer_create(buffer_size, RDD::BUFFER_USAGE_TRANSFER_FROM_BIT | RDD::BUFFER_USAGE_TRANSFER_TO_BIT, RDD::MEMORY_ALLOCATION_TYPE_GPU, frames_drawn);
 	buffer_memory.add(driver->buffer_get_allocation_size(p_texture->shared_fallback->buffer));
 
@@ -5535,6 +5547,13 @@ bool RenderingDevice::render_pipeline_is_valid(RID p_pipeline) {
 	return render_pipeline_owner.owns(p_pipeline);
 }
 
+bool RenderingDevice::render_pipeline_is_ready(RID p_pipeline) {
+	const RenderPipeline *pipeline = render_pipeline_owner.get_or_null(p_pipeline);
+	ERR_FAIL_NULL_V(pipeline, false);
+
+	return driver->render_pipeline_is_ready(pipeline->driver_id);
+}
+
 RID RenderingDevice::compute_pipeline_create(RID p_shader, const Vector<PipelineSpecializationConstant> &p_specialization_constants) {
 	Shader *shader;
 
@@ -5847,7 +5866,9 @@ RID RenderingDevice::raytracing_pipeline_create(Span<PipelineShader> p_raygen_sh
 		_THREAD_SAFE_METHOD_
 
 		if (pipeline_cache_enabled) {
-			update_pipeline_cache();
+			// A ray tracing pipeline is expensive and built rarely: save its driver cache now (in the background),
+			// not only at a clean exit, so the next start can skip the driver compile.
+			update_pipeline_cache(false, true);
 		}
 
 		id = raytracing_pipeline_owner.make_rid(pipeline);
@@ -6076,6 +6097,14 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin_for_screen(DisplayS
 	draw_graph.add_draw_list_set_viewport(viewport);
 	draw_graph.add_draw_list_set_scissor(viewport);
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		RenderingDeviceObserver::DrawListInfo info;
+		info.region = viewport;
+		observer->draw_list_begin(this, info);
+	}
+#endif
+
 	return int64_t(ID_TYPE_DRAW_LIST) << ID_BASE_SHIFT;
 }
 
@@ -6205,8 +6234,88 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_begin(RID p_framebuffer, 
 	draw_graph.add_draw_list_set_viewport(viewport_rect);
 	draw_graph.add_draw_list_set_scissor(viewport_rect);
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		_observer_draw_list_begin(framebuffer, p_draw_flags, viewport_rect);
+	}
+#endif
+
 	return int64_t(ID_TYPE_DRAW_LIST) << ID_BASE_SHIFT;
 }
+
+#ifdef DEBUG_ENABLED
+void RenderingDevice::_observer_draw_list_begin(const Framebuffer *p_framebuffer, BitField<DrawFlags> p_draw_flags, const Rect2i &p_region) {
+	RenderingDeviceObserver::DrawListInfo info;
+	info.region = p_region;
+	uint32_t color_index = 0;
+	for (int i = 0; i < p_framebuffer->texture_ids.size(); i++) {
+		const Texture *texture = texture_owner.get_or_null(p_framebuffer->texture_ids[i]);
+		if (texture == nullptr) {
+			continue;
+		}
+		RenderingDeviceObserver::Attachment attachment;
+		attachment.texture = p_framebuffer->texture_ids[i];
+		attachment.format = texture->format;
+		attachment.format_name = texture->format < DATA_FORMAT_MAX ? FORMAT_NAMES[texture->format] : "";
+		attachment.samples = texture->samples;
+		attachment.width = texture->width;
+		attachment.height = texture->height;
+		if (texture->usage_flags & TEXTURE_USAGE_COLOR_ATTACHMENT_BIT) {
+			attachment.is_color = true;
+			attachment.cleared = color_index < 8 && p_draw_flags.has_flag(DrawFlags(DRAW_CLEAR_COLOR_0 << color_index));
+			color_index++;
+		} else if (texture->usage_flags & (TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | TEXTURE_USAGE_DEPTH_RESOLVE_ATTACHMENT_BIT)) {
+			attachment.is_depth_stencil = true;
+			attachment.cleared = p_draw_flags.has_flag(DRAW_CLEAR_DEPTH);
+		}
+		info.attachments.push_back(attachment);
+	}
+	observer->draw_list_begin(this, info);
+}
+
+bool RenderingDevice::_observer_draw(bool p_use_indices, uint32_t p_instances, uint32_t p_procedural_vertices, bool p_indirect) {
+	RenderingDeviceObserver::DrawInfo info;
+	info.pipeline = draw_list.state.pipeline;
+	info.shader = draw_list.state.pipeline_shader;
+	info.vertex_array = draw_list.state.vertex_array;
+	info.index_array = draw_list.state.index_array;
+	info.set_count = MIN(draw_list.state.set_count, RenderingDeviceObserver::MAX_SETS);
+	for (uint32_t i = 0; i < info.set_count; i++) {
+		if (draw_list.state.sets[i].pipeline_expected_format != 0) {
+			info.sets[i] = draw_list.state.sets[i].uniform_set;
+		}
+	}
+	info.vertex_count = p_procedural_vertices > 0 ? p_procedural_vertices : draw_list.validation.vertex_array_size;
+	info.index_count = p_use_indices ? draw_list.validation.index_array_count : 0;
+	info.instances = p_instances;
+	info.indexed = p_use_indices;
+	info.indirect = p_indirect;
+	info.primitive_divisor = MAX(draw_list.validation.pipeline_primitive_divisor, 1u);
+	info.viewport = draw_list.viewport;
+	return observer->draw_list_draw(this, info);
+}
+
+void RenderingDevice::_observer_compute_dispatch(uint32_t p_x_groups, uint32_t p_y_groups, uint32_t p_z_groups) {
+	RenderingDeviceObserver::ComputeInfo info;
+	info.pipeline = compute_list.state.pipeline;
+	info.shader = compute_list.state.pipeline_shader;
+	info.set_count = MIN(compute_list.state.set_count, RenderingDeviceObserver::MAX_SETS);
+	for (uint32_t i = 0; i < info.set_count; i++) {
+		if (compute_list.state.sets[i].pipeline_expected_format != 0) {
+			info.sets[i] = compute_list.state.sets[i].uniform_set;
+		}
+	}
+	info.groups[0] = p_x_groups;
+	info.groups[1] = p_y_groups;
+	info.groups[2] = p_z_groups;
+	observer->compute_list_dispatch(this, info);
+}
+
+String RenderingDevice::get_shader_debug_name(RID p_shader) {
+	const Shader *shader = shader_owner.get_or_null(p_shader);
+	return shader ? shader->name : String();
+}
+#endif
 
 #ifndef DISABLE_DEPRECATED
 Error RenderingDevice::draw_list_begin_split(RID p_framebuffer, uint32_t p_splits, DrawListID *r_split_ids, InitialAction p_initial_color_action, FinalAction p_final_color_action, InitialAction p_initial_depth_action, FinalAction p_final_depth_action, const Vector<Color> &p_clear_color_values, float p_clear_depth, uint32_t p_clear_stencil, const Rect2 &p_region, const Vector<RID> &p_storage_textures) {
@@ -6526,6 +6635,9 @@ void RenderingDevice::draw_list_set_push_constant(DrawListID p_list, const void 
 
 #ifdef DEBUG_ENABLED
 	draw_list.validation.pipeline_push_constant_supplied = true;
+	if (unlikely(observer_recording)) {
+		observer->draw_list_set_push_constant(p_data, p_data_size);
+	}
 #endif
 }
 
@@ -6575,6 +6687,11 @@ void RenderingDevice::draw_list_draw(DrawListID p_list, bool p_use_indices, uint
 				ERR_FAIL_MSG(vformat("Uniforms supplied for set (%d, which was just freed) are not the same format as required by the pipeline shader. Pipeline shader requires the following bindings:\n%s", i, _shader_uniform_debug(draw_list.state.pipeline_shader)));
 			}
 		}
+	}
+#endif
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording) && !_observer_draw(p_use_indices, p_instances, p_procedural_vertices, false)) {
+		return; // The Frame Debugger asked to leave this draw call out.
 	}
 #endif
 	thread_local LocalVector<RDD::UniformSetID> valid_descriptor_ids;
@@ -6764,6 +6881,12 @@ void RenderingDevice::_draw_list_draw_indirect_internal(DrawListID p_list, bool 
 	}
 #endif
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording) && !_observer_draw(p_use_indices, 1, 0, true)) {
+		return; // The Frame Debugger asked to leave this draw call out.
+	}
+#endif
+
 	// Prepare descriptor sets if the API doesn't use pipeline barriers.
 	if (!driver->api_trait_get(RDD::API_TRAIT_HONORS_PIPELINE_BARRIERS)) {
 		for (uint32_t i = 0; i < draw_list.state.set_count; i++) {
@@ -6846,6 +6969,11 @@ void RenderingDevice::draw_list_set_viewport(DrawListID p_list, const Rect2i &p_
 
 	draw_list.viewport = p_rect;
 	draw_graph.add_draw_list_set_viewport(p_rect);
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->draw_list_set_viewport(p_rect);
+	}
+#endif
 }
 
 void RenderingDevice::draw_list_enable_scissor(DrawListID p_list, const Rect2 &p_rect) {
@@ -6863,6 +6991,11 @@ void RenderingDevice::draw_list_enable_scissor(DrawListID p_list, const Rect2 &p
 	}
 
 	draw_graph.add_draw_list_set_scissor(rect);
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->draw_list_set_scissor(rect);
+	}
+#endif
 }
 
 void RenderingDevice::draw_list_disable_scissor(DrawListID p_list) {
@@ -6871,6 +7004,11 @@ void RenderingDevice::draw_list_disable_scissor(DrawListID p_list) {
 	ERR_FAIL_COND(!draw_list.active);
 
 	draw_graph.add_draw_list_set_scissor(draw_list.viewport);
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->draw_list_set_scissor(draw_list.viewport);
+	}
+#endif
 }
 
 uint32_t RenderingDevice::draw_list_get_current_pass() {
@@ -6893,6 +7031,11 @@ RenderingDevice::DrawListID RenderingDevice::draw_list_switch_to_next_pass() {
 	draw_graph.add_draw_list_next_subpass(RDD::COMMAND_BUFFER_TYPE_PRIMARY);
 
 	_draw_list_start(viewport);
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->draw_list_next_subpass();
+	}
+#endif
 
 	return int64_t(ID_TYPE_DRAW_LIST) << ID_BASE_SHIFT;
 }
@@ -6940,6 +7083,12 @@ void RenderingDevice::draw_list_end() {
 	}
 
 	draw_list_bound_textures.clear();
+
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->draw_list_end(this);
+	}
+#endif
 }
 
 /***************************/
@@ -7233,6 +7382,12 @@ RenderingDevice::ComputeListID RenderingDevice::compute_list_begin() {
 
 	draw_graph.add_compute_list_begin();
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->compute_list_begin();
+	}
+#endif
+
 	return ID_TYPE_COMPUTE_LIST;
 }
 
@@ -7498,6 +7653,11 @@ void RenderingDevice::compute_list_dispatch(ComputeListID p_list, uint32_t p_x_g
 	}
 	draw_graph.add_compute_list_dispatch(p_x_groups, p_y_groups, p_z_groups);
 	compute_list.state.dispatch_count++;
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		_observer_compute_dispatch(p_x_groups, p_y_groups, p_z_groups);
+	}
+#endif
 }
 
 void RenderingDevice::compute_list_dispatch_threads(ComputeListID p_list, uint32_t p_x_threads, uint32_t p_y_threads, uint32_t p_z_threads) {
@@ -7636,6 +7796,11 @@ void RenderingDevice::compute_list_dispatch_indirect(ComputeListID p_list, RID p
 
 	draw_graph.add_compute_list_dispatch_indirect(buffer->driver_id, p_offset);
 	compute_list.state.dispatch_count++;
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		_observer_compute_dispatch(0, 0, 0); // The group count lives in the GPU buffer.
+	}
+#endif
 
 	if (buffer->draw_tracker != nullptr) {
 		draw_graph.add_compute_list_usage(buffer->draw_tracker, RDG::RESOURCE_USAGE_INDIRECT_BUFFER_READ);
@@ -7672,6 +7837,12 @@ void RenderingDevice::compute_list_end() {
 	ERR_FAIL_COND(!compute_list.active);
 
 	draw_graph.add_compute_list_end();
+
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->compute_list_end();
+	}
+#endif
 
 	compute_list = ComputeList();
 }
@@ -8515,6 +8686,12 @@ void RenderingDevice::_draw_command_begin_label(String p_label_name, const Color
 void RenderingDevice::draw_command_begin_label(const Span<char> p_label_name, const Color &p_color) {
 	ERR_RENDER_THREAD_GUARD();
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->label_begin(p_label_name);
+	}
+#endif
+
 	if (!context->is_debug_utils_enabled()) {
 		if (Engine::get_singleton() && Engine::get_singleton()->is_gpu_markers_enabled()) {
 			WARN_PRINT_ONCE("GPU markers are unavailable for this rendering driver or build.");
@@ -8540,6 +8717,12 @@ void RenderingDevice::draw_command_insert_label(String p_label_name, const Color
 void RenderingDevice::draw_command_end_label() {
 	ERR_RENDER_THREAD_GUARD();
 
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->label_end();
+	}
+#endif
+
 	draw_graph.end_label();
 }
 
@@ -8561,6 +8744,10 @@ RenderingDeviceEnums::DeviceType RenderingDevice::get_device_type() const {
 	return RenderingDeviceEnums::DeviceType(device.type);
 }
 
+uint64_t RenderingDevice::get_device_memory_size() const {
+	return device.memory_size;
+}
+
 String RenderingDevice::get_device_api_name() const {
 	return driver->get_api_name();
 }
@@ -8577,12 +8764,172 @@ String RenderingDevice::get_device_pipeline_cache_uuid() const {
 	return driver->get_pipeline_cache_uuid();
 }
 
+// Godot-Noa: ubershader safety net.
+//
+// Three layers, active in the Upstream and Auto modes (not when the project forces On or Off):
+// 1. The Vulkan driver turns ubershaders off for known bad drivers (driver_workarounds.disable_ubershaders), Auto also for
+//    the whole Adreno 6xx family.
+// 2. A build that fails over and over (GpuQuirks::UbershaderHealth) turns them off for the rest of the run and for later
+//    runs.
+// 3. On Qualcomm GPUs a small marker file exists while an ubershader pipeline is being built. If the app ended inside a
+//    build at GpuQuirks::DEATH_LIMIT starts in a row, ubershaders stay off for that driver. A run that finishes its
+//    builds resets the count. On Adreno 6xx the builds never happen (layer 1), so this layer is for other Qualcomm GPUs.
+// A verdict is kept per GPU, driver and engine build, and for GpuQuirks::BROKEN_RETRY_SECONDS only.
+// The file also takes a player-side override of the project setting: section [override], key ubershaders (0 Upstream, 1 On, 2 Off, 3 Auto).
+static const char *UBERSHADER_QUIRKS_FILE = "user://godot_noa_gpu_quirks.cfg";
+static const char *UBERSHADER_GUARD_FILE = "user://godot_noa_ubershader_guard";
+
+void RenderingDevice::_ubershader_quirks_initialize() {
+	Ref<ConfigFile> quirks;
+	quirks.instantiate();
+	quirks->load(UBERSHADER_QUIRKS_FILE); // A missing file is fine.
+
+	int mode = GLOBAL_GET("rendering/rendering_device/driver_quirks/ubershaders");
+	if (quirks->has_section_key("override", "ubershaders")) {
+		mode = CLAMP(int(quirks->get_value("override", "ubershaders")), 0, 3);
+		print_line(vformat("GodotN: ubershader mode %d comes from %s.", mode, UBERSHADER_QUIRKS_FILE));
+	}
+	ubershaders_forced_on = mode == GpuQuirks::UBERSHADERS_ON;
+	ubershaders_off_by_driver = GpuQuirks::ubershaders_off_by_mode(mode, driver->get_driver_workarounds().disable_ubershaders, device.vendor == RenderingContextDriver::Vendor::VENDOR_QUALCOMM, device.name);
+	if (mode == GpuQuirks::UBERSHADERS_ON || mode == GpuQuirks::UBERSHADERS_OFF) {
+		return; // Forced: no safety nets.
+	}
+
+	ubershader_quirks_key = GpuQuirks::quirks_key(device.name, driver->get_pipeline_cache_uuid(), String(Engine::get_singleton()->get_version_info()["hash"]));
+	const bool is_qualcomm = device.vendor == RenderingContextDriver::Vendor::VENDOR_QUALCOMM;
+	ubershader_guard_enabled = bool(GLOBAL_GET("rendering/rendering_device/driver_quirks/crash_guard")) && is_qualcomm;
+	const int64_t now = int64_t(OS::get_singleton()->get_unix_time());
+
+	// An earlier run found this driver broken, and the verdict is not too old.
+	if (quirks->has_section(ubershader_quirks_key) &&
+			GpuQuirks::broken_verdict_active(quirks->get_value(ubershader_quirks_key, "ubershaders_broken", false), int64_t(quirks->get_value(ubershader_quirks_key, "broken_at", 0)), now)) {
+		ubershaders_off_at_runtime.set();
+		print_line(vformat("GodotN: ubershaders are off for \"%s\" (an earlier run failed with them; delete %s or set rendering/rendering_device/driver_quirks/ubershaders to On to try again).", device.name, UBERSHADER_QUIRKS_FILE));
+	}
+
+	// The last run ended while an ubershader pipeline was being built. One such run proves nothing.
+	if (ubershader_guard_enabled && FileAccess::exists(UBERSHADER_GUARD_FILE)) {
+		String stale_key = FileAccess::get_file_as_string(UBERSHADER_GUARD_FILE).strip_edges();
+		DirAccess::remove_absolute(UBERSHADER_GUARD_FILE);
+		if (stale_key == ubershader_quirks_key && !ubershaders_off_at_runtime.is_set()) {
+			bool give_up = false;
+			const int deaths = GpuQuirks::count_death(quirks->get_value(ubershader_quirks_key, "deaths", 0), give_up);
+			if (give_up) {
+				ubershaders_off_at_runtime.set();
+				_ubershader_remember_broken(vformat("the app ended during an ubershader build %d starts in a row", deaths));
+			} else {
+				quirks->set_value(ubershader_quirks_key, "deaths", deaths);
+				quirks->save(UBERSHADER_QUIRKS_FILE);
+				ubershader_deaths_recorded = true;
+				print_line(vformat("GodotN: the last run ended during an ubershader build (%d of %d before they are turned off).", deaths, GpuQuirks::DEATH_LIMIT));
+			}
+		}
+	} else if (quirks->has_section_key(ubershader_quirks_key, "deaths")) {
+		ubershader_deaths_recorded = true;
+	}
+
+	if (ubershaders_disabled()) {
+		print_line(vformat("GodotN: ubershaders are off on \"%s\". Materials may hitch the first time they are used.", device.name));
+	}
+}
+
+void RenderingDevice::_ubershader_remember_broken(const String &p_reason) {
+	if (ubershader_quirks_key.is_empty()) {
+		return;
+	}
+	WARN_PRINT(vformat("GodotN: turning ubershaders off for \"%s\": %s.", device.name, p_reason));
+	MutexLock lock(ubershader_guard_mutex);
+	Ref<ConfigFile> quirks;
+	quirks.instantiate();
+	quirks->load(UBERSHADER_QUIRKS_FILE); // A missing file is fine.
+	quirks->set_value(ubershader_quirks_key, "ubershaders_broken", true);
+	quirks->set_value(ubershader_quirks_key, "broken_at", int64_t(OS::get_singleton()->get_unix_time()));
+	quirks->set_value(ubershader_quirks_key, "reason", p_reason);
+	quirks->set_value(ubershader_quirks_key, "deaths", 0);
+	quirks->save(UBERSHADER_QUIRKS_FILE);
+	ubershader_deaths_recorded = false;
+}
+
+void RenderingDevice::_ubershader_deaths_reset() {
+	// The builds of this run finished: the earlier runs that ended during a build were not the driver's fault.
+	if (!ubershader_deaths_recorded || ubershader_quirks_key.is_empty()) {
+		return;
+	}
+	Ref<ConfigFile> quirks;
+	quirks.instantiate();
+	if (quirks->load(UBERSHADER_QUIRKS_FILE) == OK && quirks->has_section_key(ubershader_quirks_key, "deaths")) {
+		quirks->set_value(ubershader_quirks_key, "deaths", 0);
+		quirks->save(UBERSHADER_QUIRKS_FILE);
+	}
+	ubershader_deaths_recorded = false;
+}
+
+void RenderingDevice::ubershader_compile_begin() {
+	if (ubershader_compiles_in_flight.increment() == 1 && ubershader_guard_enabled) {
+		MutexLock lock(ubershader_guard_mutex);
+		if (!ubershader_guard_file_written) {
+			Ref<FileAccess> f = FileAccess::open(UBERSHADER_GUARD_FILE, FileAccess::WRITE);
+			if (f.is_valid()) {
+				f->store_string(ubershader_quirks_key);
+				f->flush();
+				ubershader_guard_file_written = true;
+			}
+		}
+	}
+}
+
+void RenderingDevice::ubershader_compile_end(bool p_ok) {
+	ubershader_last_compile_end_msec.set(OS::get_singleton()->get_ticks_msec());
+	ubershader_compiles_in_flight.decrement();
+
+	if (p_ok || ubershaders_forced_on || ubershader_quirks_key.is_empty()) {
+		return; // The safety nets are off when the project forces a mode.
+	}
+	bool give_up = false;
+	{
+		MutexLock lock(ubershader_guard_mutex);
+		give_up = ubershader_health.record(false);
+	}
+	if (give_up) {
+		ubershaders_off_at_runtime.set();
+		_ubershader_remember_broken(vformat("%d ubershader pipelines failed to build", GpuQuirks::UbershaderHealth::FAILURE_LIMIT));
+	}
+}
+
+void RenderingDevice::_ubershader_guard_tick() {
+	// Called once per frame. Keep the marker while builds are running, remove it one second after the last one.
+	if (!ubershader_guard_file_written) {
+		return;
+	}
+	if (ubershader_compiles_in_flight.get() == 0 && OS::get_singleton()->get_ticks_msec() - ubershader_last_compile_end_msec.get() > 1000) {
+		_ubershader_guard_remove();
+		_ubershader_deaths_reset();
+	}
+}
+
+void RenderingDevice::_ubershader_guard_remove() {
+	MutexLock lock(ubershader_guard_mutex);
+	if (ubershader_guard_file_written) {
+		DirAccess::remove_absolute(UBERSHADER_GUARD_FILE);
+		ubershader_guard_file_written = false;
+	}
+}
+
 RenderingDevice::DriverWorkarounds RenderingDevice::get_driver_workarounds() const {
 	return driver->get_driver_workarounds();
 }
 
 void RenderingDevice::swap_buffers(bool p_present) {
 	ERR_RENDER_THREAD_GUARD();
+
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer_recording)) {
+		observer->frame_end(this);
+		observer_recording = false;
+	}
+#endif
+
+	_ubershader_guard_tick();
 
 	GodotProfileZoneGroupedFirst(_profile_zone, "_end_frame");
 	_end_frame();
@@ -8595,6 +8942,12 @@ void RenderingDevice::swap_buffers(bool p_present) {
 
 	GodotProfileZoneGrouped(_profile_zone, "_begin_frame");
 	_begin_frame(true);
+
+#ifdef DEBUG_ENABLED
+	if (unlikely(observer != nullptr) && is_main_instance) {
+		observer_recording = observer->frame_begin();
+	}
+#endif
 }
 
 void RenderingDevice::submit() {
@@ -9035,6 +9388,30 @@ void RenderingDevice::_flush_and_stall_for_all_frames(bool p_begin_frame) {
 	}
 }
 
+static void _warn_about_skipped_devices(RenderingContextDriver *context, int32_t p_chosen_index, RenderingContextDriver::SurfaceID p_surface) {
+	// A GPU that can't present to the window is silently skipped. When it is at least as capable as the one that is
+	// used, say so: on a Linux desktop with two GPUs this is what happens when the game runs in an X11 window
+	// (XWayland) and the GPU the monitors are connected to only works with a Wayland window.
+	const uint32_t chosen_score = _get_device_type_score(context->device_get(p_chosen_index));
+	const uint32_t device_count = context->device_get_count();
+	for (uint32_t i = 0; i < device_count; i++) {
+		if (int32_t(i) == p_chosen_index) {
+			continue;
+		}
+		RenderingContextDriver::Device skipped = context->device_get(i);
+		if (_get_device_type_score(skipped) < chosen_score || context->device_supports_present(i, p_surface)) {
+			continue;
+		}
+		String hint;
+#ifdef LINUXBSD_ENABLED
+		if (!OS::get_singleton()->get_environment("WAYLAND_DISPLAY").is_empty()) {
+			hint = " This looks like a Wayland session where the game runs in an X11 window (XWayland). Set \"display/display_server/driver.linuxbsd\" in the project settings to \"wayland\", or start with \"--display-driver wayland\", to be able to use it.";
+		}
+#endif
+		WARN_PRINT(vformat("GPU #%d (%s %s) can't present to the game window and is not used. Using GPU #%d (%s) instead.%s", i, _get_device_vendor_name(skipped), skipped.name, p_chosen_index, context->device_get(p_chosen_index).name, hint));
+	}
+}
+
 Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServerEnums::WindowID p_main_window) {
 	ERR_RENDER_THREAD_GUARD_V(ERR_UNAVAILABLE);
 
@@ -9060,26 +9437,31 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
 		WARN_PRINT(vformat("The specified GPU index %d is out of range on this system (0-%d). Falling back to automatic device selection.", device_index, device_count - 1));
 	}
 
-	uint32_t device_type_score = 0;
+	Vector<RenderingContextDriver::Device> device_options;
+	Vector<bool> device_usable;
 	for (uint32_t i = 0; i < device_count; i++) {
 		RenderingContextDriver::Device device_option = context->device_get(i);
 		String name = device_option.name;
 		String vendor = _get_device_vendor_name(device_option);
 		String type = _get_device_type_name(device_option);
 		bool present_supported = main_surface != 0 ? context->device_supports_present(i, main_surface) : false;
-		print_verbose("  #" + itos(i) + ": " + vendor + " " + name + " - " + (present_supported ? "Supported" : "Unsupported") + ", " + type);
-		if (detect_device && (present_supported || main_surface == 0)) {
-			// If a window was specified, present must be supported by the device to be available as an option.
-			// Assign a score for each type of device and prefer the device with the higher score.
-			uint32_t option_score = _get_device_type_score(device_option);
-			if (option_score > device_type_score) {
-				device_index = i;
-				device_type_score = option_score;
-			}
-		}
+		print_verbose("  #" + itos(i) + ": " + vendor + " " + name + " - " + (present_supported ? "Supported" : "Unsupported") + ", " + type + (device_option.memory_size > 0 ? vformat(", %d MiB device memory", (int64_t)(device_option.memory_size / (1024 * 1024))) : String()));
+		device_options.push_back(device_option);
+		// If a window was specified, present must be supported by the device to be available as an option.
+		device_usable.push_back(present_supported || main_surface == 0);
+	}
+
+	if (detect_device) {
+		// Prefer discrete GPUs over integrated ones, and between devices of the same type the one with more
+		// device-local memory. A device index given with --gpu-index skips this entirely.
+		device_index = RenderingContextDriver::pick_best_device(device_options, device_usable, OS::get_singleton()->get_user_prefers_integrated_gpu());
 	}
 
 	ERR_FAIL_COND_V_MSG((device_index < 0) || (device_index >= int32_t(device_count)), ERR_CANT_CREATE, "None of the devices supports both graphics and present queues.");
+
+	if (is_main_instance && main_surface != 0 && detect_device) {
+		_warn_about_skipped_devices(context, device_index, main_surface);
+	}
 
 	uint32_t frame_count = 1;
 	if (main_surface != 0) {
@@ -9330,6 +9712,10 @@ Error RenderingDevice::initialize(RenderingContextDriver *p_context, DisplayServ
 		}
 	}
 
+	if (is_main_instance) {
+		_ubershader_quirks_initialize();
+	}
+
 	// Find the best method available for VRS on the current hardware.
 	_vrs_detect_method();
 
@@ -9357,7 +9743,7 @@ Vector<uint8_t> RenderingDevice::_load_pipeline_cache() {
 	}
 }
 
-void RenderingDevice::update_pipeline_cache(bool p_closing) {
+void RenderingDevice::update_pipeline_cache(bool p_closing, bool p_force) {
 	ERR_FAIL_COND(!pipeline_cache_enabled);
 
 	_THREAD_SAFE_METHOD_
@@ -9392,7 +9778,7 @@ void RenderingDevice::update_pipeline_cache(bool p_closing) {
 
 		bool must_save = false;
 
-		if (p_closing) {
+		if (p_closing || p_force) {
 			must_save = difference > 0;
 		} else {
 			float save_interval = GLOBAL_GET("rendering/rendering_device/pipeline_cache/save_chunk_size_mb");
@@ -9617,6 +10003,12 @@ uint64_t RenderingDevice::limit_get(Limit p_limit) const {
 
 void RenderingDevice::finalize() {
 	ERR_RENDER_THREAD_GUARD();
+
+	// A clean shutdown is not a crash during a pipeline build.
+	_ubershader_guard_remove();
+	if (ubershader_compiles_in_flight.get() == 0) {
+		_ubershader_deaths_reset();
+	}
 
 	if (!frames.is_empty()) {
 		// Wait for all frames to have finished rendering.
@@ -10545,6 +10937,7 @@ void RenderingDevice::_bind_methods() {
 	BIND_ENUM_CONSTANT(SUPPORTS_SHADER_DEVICE_CLOCK);
 	BIND_ENUM_CONSTANT(SUPPORTS_VERTEX_PIPELINE_STORES);
 	BIND_ENUM_CONSTANT(SUPPORTS_RAYTRACING_INVOCATION_REORDER);
+	BIND_ENUM_CONSTANT(SUPPORTS_DEPTH_CLAMP);
 	BIND_ENUM_CONSTANT(SUPPORTS_DRAW_INDIRECT_COUNT);
 
 	BIND_ENUM_CONSTANT(LIMIT_MAX_BOUND_UNIFORM_SETS);

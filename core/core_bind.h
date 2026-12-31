@@ -270,6 +270,7 @@ public:
 	uint64_t get_static_memory_usage() const;
 	uint64_t get_static_memory_peak_usage() const;
 	Dictionary get_memory_info() const;
+	bool trim_memory();
 
 	void delay_usec(int p_usec) const;
 	void delay_msec(int p_msec) const;
@@ -334,7 +335,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	static Geometry2D *get_singleton();
+	static Geometry2D *get_singleton() { return singleton; }
 	Variant segment_intersects_segment(const Vector2 &p_from_a, const Vector2 &p_to_a, const Vector2 &p_from_b, const Vector2 &p_to_b);
 	Variant line_intersects_line(const Vector2 &p_from_a, const Vector2 &p_dir_a, const Vector2 &p_from_b, const Vector2 &p_dir_b);
 	Vector<Vector2> get_closest_points_between_segments(const Vector2 &p_p1, const Vector2 &p_q1, const Vector2 &p_p2, const Vector2 &p_q2);
@@ -400,7 +401,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	static Geometry3D *get_singleton();
+	static Geometry3D *get_singleton() { return singleton; }
 	Vector<Vector3> compute_convex_mesh_points(const TypedArray<Plane> &p_planes);
 	TypedArray<Plane> build_box_planes(const Vector3 &p_extents);
 	TypedArray<Plane> build_cylinder_planes(float p_radius, float p_height, int p_sides, Vector3::Axis p_axis = Vector3::AXIS_Z);
@@ -431,7 +432,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	static Marshalls *get_singleton();
+	static Marshalls *get_singleton() { return singleton; }
 
 	String variant_to_base64(const Variant &p_var, bool p_full_objects = false);
 	Variant base64_to_variant(const String &p_str, bool p_allow_objects = false);
@@ -592,11 +593,15 @@ public:
 	void set_max_fps(int p_fps);
 	int get_max_fps() const;
 
+	void set_max_fps_unfocused(int p_fps);
+	int get_max_fps_unfocused() const;
+
 	double get_frames_per_second() const;
 	uint64_t get_physics_frames() const;
 	uint64_t get_process_frames() const;
 
 	int get_frames_drawn();
+	void mark_startup_event(const String &p_name);
 
 	void set_time_scale(double p_scale);
 	double get_time_scale();

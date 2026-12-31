@@ -32,8 +32,10 @@
 
 #include "core/math/projection.h"
 #include "core/templates/paged_array.h"
+#include "core/variant/typed_array.h"
 #include "servers/rendering/renderer_geometry_instance.h"
 #include "servers/rendering/rendering_server_types.h"
+#include "servers/rendering/rt_scene_request.h"
 #include "servers/rendering/storage/compositor_storage.h"
 #include "servers/rendering/storage/environment_storage.h"
 #include "servers/rendering/storage/render_scene_buffers.h"
@@ -65,10 +67,13 @@ public:
 	virtual void mesh_generate_pipelines(RID p_mesh, bool p_background_compilation) = 0;
 	virtual uint32_t get_pipeline_compilations(RSE::PipelineSource p_source) = 0;
 	virtual BitField<RSE::RenderingNotReadyReason> get_not_ready_reasons() { return 0; }
+	virtual uint32_t get_raytracing_pending_shader_count() { return 0; }
+	// Why geometry instances still wait for shaders (asynchronous shader compilation), one dictionary per instance.
+	virtual TypedArray<Dictionary> get_pending_shader_info() { return TypedArray<Dictionary>(); }
 
 	/* SDFGI UPDATE */
 
-	virtual void sdfgi_update(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, const Vector3 &p_world_position) = 0;
+	virtual void sdfgi_update(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, const Vector3 &p_world_position, RID p_viewport) = 0;
 	virtual int sdfgi_get_pending_region_count(const Ref<RenderSceneBuffers> &p_render_buffers) const = 0;
 	virtual AABB sdfgi_get_pending_region_bounds(const Ref<RenderSceneBuffers> &p_render_buffers, int p_region) const = 0;
 	virtual uint32_t sdfgi_get_pending_region_cascade(const Ref<RenderSceneBuffers> &p_render_buffers, int p_region) const = 0;
@@ -118,6 +123,7 @@ public:
 	void environment_set_sky_custom_fov(RID p_env, float p_scale);
 	void environment_set_sky_orientation(RID p_env, const Basis &p_orientation);
 	void environment_set_bg_color(RID p_env, const Color &p_color);
+	void environment_set_bg_alpha(RID p_env, bool p_enabled);
 	void environment_set_bg_energy(RID p_env, float p_multiplier, float p_exposure_value);
 	void environment_set_canvas_max_layer(RID p_env, int p_max_layer);
 	void environment_set_ambient_light(RID p_env, const Color &p_color, RSE::EnvironmentAmbientSource p_ambient = RSE::ENV_AMBIENT_SOURCE_BG, float p_energy = 1.0, float p_sky_contribution = 0.0, RSE::EnvironmentReflectionSource p_reflection_source = RSE::ENV_REFLECTION_SOURCE_BG);
@@ -128,6 +134,7 @@ public:
 	float environment_get_sky_custom_fov(RID p_env) const;
 	Basis environment_get_sky_orientation(RID p_env) const;
 	Color environment_get_bg_color(RID p_env) const;
+	bool environment_get_bg_alpha(RID p_env) const;
 	float environment_get_bg_energy_multiplier(RID p_env) const;
 	float environment_get_bg_intensity(RID p_env) const;
 	int environment_get_canvas_max_layer(RID p_env) const;
@@ -267,6 +274,11 @@ public:
 	RSE::PathtracingDenoiser environment_get_pathtracing_denoiser(RID p_env) const;
 	virtual bool pathtracing_is_used(RID p_env, RID p_viewport) const { return false; }
 
+	// Scene acceleration structure for other passes (see rt_scene_request.h). Answers nothing without raytracing.
+	virtual void rt_scene_request(uint64_t p_owner, const RTSceneRequest &p_request) {}
+	virtual bool rt_scene_get_info(RTSceneInfo &r_info) { return false; }
+	virtual bool rt_scene_requested(RID p_viewport) const { return false; }
+
 	// Adjustment
 	void environment_set_adjustment(RID p_env, bool p_enable, float p_brightness, float p_contrast, float p_saturation, bool p_use_1d_color_correction, RID p_color_correction);
 	bool environment_get_adjustments_enabled(RID p_env) const;
@@ -298,6 +310,19 @@ public:
 		RID light;
 		int pass = 0;
 		PagedArray<RenderGeometryInstance *> instances;
+
+		// Static shadow cache (positional lights). With cache_mode != CACHE_NONE, `instances` holds only the casters
+		// that move and `static_instances` the ones that did not change for a while. Their depth is kept
+		// between frames under the id `cache_id`, `cache_extent` is the width of the kept square in pixels.
+		enum CacheMode : uint8_t {
+			CACHE_NONE,
+			CACHE_BUILD, // Draw the static casters, keep a copy, then draw the moving ones.
+			CACHE_REUSE, // Put the kept copy back, then draw the moving ones.
+		};
+		PagedArray<RenderGeometryInstance *> static_instances;
+		CacheMode cache_mode = CACHE_NONE;
+		uint64_t cache_id = 0;
+		uint32_t cache_extent = 0;
 	};
 
 	struct RenderSDFGIData {

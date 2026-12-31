@@ -307,7 +307,12 @@ Variant parse_flow(const String &p_s, int &p_i, bool p_in_flow) {
 				p_i++;
 				continue;
 			}
+			const int before = p_i;
 			a.push_back(parse_flow(p_s, p_i, true));
+			if (p_i == before) {
+				// A stray closing bracket of another kind ends the plain scalar without consuming it.
+				p_i++;
+			}
 		}
 		return a;
 	}
@@ -356,7 +361,7 @@ bool quote_is_closed(const String &p_text) {
 }
 
 // Parses the inline part of a value. Quoted scalars that continue over several lines are joined.
-Variant parse_value_text(Vector<Line> &p_lines, int &p_pos, const String &p_value) {
+Variant parse_value_text(Vector<Line> &p_lines, int &p_pos, const String &p_value, int p_parent_indent) {
 	String v = p_value;
 	if (v.begins_with("\"") || v.begins_with("'")) {
 		while (!quote_is_closed(v) && p_pos < p_lines.size()) {
@@ -371,8 +376,34 @@ Variant parse_value_text(Vector<Line> &p_lines, int &p_pos, const String &p_valu
 		return v;
 	}
 	if (v.begins_with("{") || v.begins_with("[")) {
+		// A long flow collection can continue on the next lines until its brackets are balanced.
+		auto balance = [](const String &p_text) {
+			int depth = 0;
+			bool in_quote = false;
+			for (int c = 0; c < p_text.length(); c++) {
+				const char32_t ch = p_text[c];
+				if (ch == '"') {
+					in_quote = !in_quote;
+				} else if (!in_quote && (ch == '{' || ch == '[')) {
+					depth++;
+				} else if (!in_quote && (ch == '}' || ch == ']')) {
+					depth--;
+				}
+			}
+			return depth;
+		};
+		while (balance(v) > 0 && p_pos < p_lines.size() && p_lines[p_pos].indent > p_parent_indent) {
+			v += " " + p_lines[p_pos].text;
+			p_pos++;
+		}
 		int i = 0;
 		return parse_flow(v, i, false);
+	}
+	// A long plain scalar continues on the following, more indented lines (Unity wraps long strings); they are joined with a space.
+	// Without this the continuation lines would end the enclosing block and everything after them would be lost.
+	while (p_pos < p_lines.size() && p_lines[p_pos].indent > p_parent_indent && !p_value.is_empty()) {
+		v += " " + p_lines[p_pos].text;
+		p_pos++;
 	}
 	return scalar_from_plain(v);
 }
@@ -402,7 +433,7 @@ Variant parse_sequence(Vector<Line> &p_lines, int &p_pos, int p_indent) {
 			result.push_back(parse_block(p_lines, p_pos, p_indent + offset));
 		} else {
 			p_pos++;
-			result.push_back(parse_value_text(p_lines, p_pos, rest));
+			result.push_back(parse_value_text(p_lines, p_pos, rest, p_indent));
 		}
 	}
 	return result;
@@ -441,7 +472,7 @@ Variant parse_map(Vector<Line> &p_lines, int &p_pos, int p_indent) {
 			}
 			value = out;
 		} else {
-			value = parse_value_text(p_lines, p_pos, rest);
+			value = parse_value_text(p_lines, p_pos, rest, p_indent);
 		}
 		result[key] = value;
 	}
@@ -460,17 +491,21 @@ Variant parse_block(Vector<Line> &p_lines, int &p_pos, int p_indent) {
 	}
 	const String text = p_lines[p_pos].text;
 	p_pos++;
-	return parse_value_text(p_lines, p_pos, text);
+	return parse_value_text(p_lines, p_pos, text, p_indent - 1);
 }
 
-Variant parse_body(const String &p_body) {
+Variant parse_body(const String &p_body, int *r_unparsed = nullptr) {
 	Vector<Line> lines;
 	split_lines(p_body, lines);
 	if (lines.is_empty()) {
 		return Dictionary();
 	}
 	int pos = 0;
-	return parse_block(lines, pos, lines[0].indent);
+	Variant v = parse_block(lines, pos, lines[0].indent);
+	if (r_unparsed) {
+		*r_unparsed = lines.size() - pos;
+	}
+	return v;
 }
 
 } // namespace
@@ -543,7 +578,9 @@ Error UnityYAML::parse_documents(const String &p_text, Vector<Document> &r_docs)
 
 	for (const Pending &p : pending) {
 		Document doc = p.doc;
-		Variant top = parse_body(p.body);
+		int unparsed = 0;
+		Variant top = parse_body(p.body, &unparsed);
+		doc.unparsed_lines = unparsed;
 		if (top.get_type() == Variant::DICTIONARY) {
 			Dictionary d = top;
 			if (p.has_header && d.size() == 1) {

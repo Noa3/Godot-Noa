@@ -43,6 +43,9 @@
 #include "core/os/time.h"
 #include "scene/main/http_request.h"
 
+static constexpr int64_t MAX_DOWNLOAD_BYTES = 1024LL * 1024 * 1024;
+static constexpr double DOWNLOAD_TIMEOUT_SECONDS = 1800.0; // The timer covers the whole download.
+
 void PackageRestorer::start() {
 	ERR_FAIL_COND(running);
 	running = true;
@@ -106,6 +109,10 @@ void PackageRestorer::_next() {
 	}
 	download_path = OS::get_singleton()->get_cache_path().path_join("godot_noa_restore_" + itos(Time::get_singleton()->get_ticks_usec()) + ".zip");
 	http->set_download_file(download_path);
+	// Same cap as the catalog dialog; the size in the entry (if known) is allowed with a margin.
+	const int64_t entry_size = entry.get("size_bytes", int64_t(-1));
+	http->set_body_size_limit(int(entry_size > 0 && entry_size < MAX_DOWNLOAD_BYTES / 2 ? entry_size * 2 + 1024 * 1024 : MAX_DOWNLOAD_BYTES));
+	http->set_timeout(DOWNLOAD_TIMEOUT_SECONDS);
 	if (http->request(entry["download_url"]) != OK) {
 		failures += String(entry["name"]) + ": could not start the download.\n";
 		queue.remove_at(0);

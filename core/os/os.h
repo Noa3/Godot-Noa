@@ -82,6 +82,7 @@ private:
 	List<String> _user_args;
 	bool _keep_screen_on = true; // set default value to true, because this had been true before godot 2.0.
 	bool low_processor_usage_mode = false;
+	bool application_unfocused = false;
 	int low_processor_usage_mode_sleep_usec = 10000;
 	bool _delta_smoothing_enabled = false;
 	bool _verbose_stdout = false;
@@ -147,7 +148,7 @@ protected:
 	virtual bool _check_internal_feature_support(const String &p_feature) = 0;
 
 public:
-	static OS *get_singleton();
+	static OS *get_singleton() { return singleton; }
 
 	static bool prefer_meta_over_ctrl();
 
@@ -208,6 +209,13 @@ public:
 	virtual bool is_in_low_processor_usage_mode() const;
 	virtual void set_low_processor_usage_mode_sleep_usec(int p_usec);
 	virtual int get_low_processor_usage_mode_sleep_usec() const;
+
+	// Set by the main loop each frame: true when no window of the game has the focus.
+	void set_application_unfocused(bool p_unfocused) { application_unfocused = p_unfocused; }
+	bool is_application_unfocused() const { return application_unfocused; }
+
+	// Microseconds one frame should take at least because of low processor mode and the FPS limits (0: no limit).
+	static uint64_t get_min_frame_time_usec(bool p_low_processor_or_cannot_draw, uint64_t p_low_processor_sleep_usec, int p_max_fps, int p_max_fps_unfocused, bool p_unfocused, bool p_editor_hint);
 
 	void set_delta_smoothing(bool p_enabled);
 	bool is_delta_smoothing_enabled() const;
@@ -312,6 +320,9 @@ public:
 	virtual uint64_t get_static_memory_usage() const;
 	virtual uint64_t get_static_memory_peak_usage() const;
 	virtual Dictionary get_memory_info() const;
+	// Godot-Noa: gives memory that was freed by the engine back to the operating system (see docs/godot-noa/MEMORY.md).
+	// It never changes what the game does or shows; it only lowers the process memory. Returns false if the platform has no way to do it.
+	virtual bool trim_memory() { return false; }
 
 	bool is_separate_thread_rendering_enabled() const { return _separate_thread_render; }
 
@@ -363,6 +374,8 @@ public:
 	virtual void set_exit_code(int p_code);
 
 	virtual int get_processor_count() const;
+	// Cores without the SMT / hyper-threading siblings. Falls back to get_processor_count() where it is not known.
+	virtual int get_physical_processor_count() const { return get_processor_count(); }
 	virtual String get_processor_name() const;
 	virtual int get_default_thread_pool_size() const { return get_processor_count(); }
 

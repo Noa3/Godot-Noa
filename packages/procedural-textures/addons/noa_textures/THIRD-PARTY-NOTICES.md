@@ -68,4 +68,6 @@ mathematics, no code was copied from them.
 
 `examples/rusted_metal.ptex` and `examples/marble.ptex` are graphs written for this package
 (`tools/build_examples.py`) and use only nodes of the library. The other examples are Material Maker's
-demo graphs (MIT) with colours changed for this package.
+demo graphs (MIT) with colours changed for this package. `rock`, `dirt`, `cobble`, `bark` and `sand` were written for
+this package (`tools/build_surfaces.py`); their colour stops come from brightness percentiles of CC0 scans from Poly Haven
+(cliff_side, dirt_floor, cobblestone_floor_01, bark_brown_02, coast_sand_01); no scan pixels are included.

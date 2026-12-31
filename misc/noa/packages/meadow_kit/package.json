@@ -1,0 +1,28 @@
+{
+	"id": "meadow_kit",
+	"name": "Meadow Kit",
+	"version": "1.0.3",
+	"description": "A stylised meadow from code: rolling ground with a path, grass that follows the camera and parts around a walker, flowers, trees from leaf-card crowns, rocks, far hills, painted sky, haze, cloud and tree shadows, drifting petals. One Meadow node, three quality steps (low for phones and Compatibility, medium, high), the same look in Forward+, Mobile and Compatibility. GDScript and shaders only, no textures.",
+	"install_to": "res://addons/meadow_kit",
+	"addon_dir": "addons/meadow_kit",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"category": "Examples",
+	"tags": [
+		"meadow",
+		"grass",
+		"trees",
+		"stylised",
+		"landscape",
+		"demo"
+	],
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager.",
+		"No plugin to enable. Add a Meadow node (or Meadow.new() in a script) and a camera; open the demo scene addons/meadow_kit/demo/meadow_demo.tscn to see it. In a project that was never opened in the editor use preload(\"res://addons/meadow_kit/meadow.gd\") instead of the global class.",
+		"Own code, no third-party code or files."
+	],
+	"renderers": [
+		"forward_plus",
+		"mobile",
+		"gl_compatibility"
+	]
+}

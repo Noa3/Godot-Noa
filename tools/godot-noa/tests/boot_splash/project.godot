@@ -1,0 +1,22 @@
+; Godot-Noa test project for the animated boot splash (see docs/godot-noa/BOOT_SPLASH.md)
+config_version=5
+
+[application]
+
+config/name="Boot splash test"
+run/main_scene="res://main.tscn"
+boot_splash/bg_color=Color(0.93, 0.93, 0.95, 1)
+boot_splash/image="res://logo.svg"
+boot_splash/stretch_mode=2
+boot_splash/animation=4
+boot_splash/progress_bar=true
+boot_splash/progress_bar_color=Color(0.9, 0.62, 0.1, 1)
+
+[autoload]
+
+Probe="*res://probe.gd"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540

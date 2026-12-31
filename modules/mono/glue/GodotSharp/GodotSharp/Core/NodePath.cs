@@ -48,6 +48,17 @@ namespace Godot
 
         private WeakReference<IDisposable>? _weakReferenceToSelf;
 
+        private bool _shared;
+
+        // Instances kept by SharedNameCache ignore Dispose() until Godot shuts down.
+        internal void MarkShared() => _shared = true;
+
+        internal void DisposeShared()
+        {
+            _shared = false;
+            Dispose();
+        }
+
         ~NodePath()
         {
             Dispose(false);
@@ -58,6 +69,9 @@ namespace Godot
         /// </summary>
         public void Dispose()
         {
+            if (_shared && !DisposablesTracker.IsShuttingDown)
+                return;
+
             Dispose(true);
             GC.SuppressFinalize(this);
         }
@@ -132,7 +146,7 @@ namespace Godot
         /// Converts a string to a <see cref="NodePath"/>.
         /// </summary>
         /// <param name="from">The string to convert.</param>
-        public static implicit operator NodePath(string from) => new NodePath(from);
+        public static implicit operator NodePath(string from) => SharedNameCache.GetNodePath(from);
 
         /// <summary>
         /// Converts this <see cref="NodePath"/> to a string.

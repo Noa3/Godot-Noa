@@ -30,6 +30,14 @@ jobs:
             scons-flags: debug_symbols=no
             bin: ./bin/godot.macos.template_release.universal
 
+          # GodotN: the template that C# games need (the C# libraries come from the editor).
+          - name: Template w/ Mono (target=template_release, module_mono_enabled=yes)
+            cache-name: macos-template-mono
+            target: template_release
+            scons-flags: debug_symbols=no module_mono_enabled=yes
+            suffix: .mono
+            bin: ./bin/godot.macos.template_release.universal.mono
+
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -101,8 +109,8 @@ jobs:
 
       - name: Prepare artifact
         run: |
-          lipo -create ./bin/godot.macos.${{ matrix.target }}.x86_64 ./bin/godot.macos.${{ matrix.target }}.arm64 -output ./bin/godot.macos.${{ matrix.target }}.universal
-          rm ./bin/godot.macos.${{ matrix.target }}.x86_64 ./bin/godot.macos.${{ matrix.target }}.arm64
+          lipo -create ./bin/godot.macos.${{ matrix.target }}.x86_64${{ matrix.suffix }} ./bin/godot.macos.${{ matrix.target }}.arm64${{ matrix.suffix }} -output ./bin/godot.macos.${{ matrix.target }}.universal${{ matrix.suffix }}
+          rm ./bin/godot.macos.${{ matrix.target }}.x86_64${{ matrix.suffix }} ./bin/godot.macos.${{ matrix.target }}.arm64${{ matrix.suffix }}
           rm -rf ./bin/build_deps
           strip bin/godot.*
           chmod +x bin/godot.*

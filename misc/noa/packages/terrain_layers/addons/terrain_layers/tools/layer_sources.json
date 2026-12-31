@@ -1,0 +1,17 @@
+{
+  "comment": "Twelve CC0 ground scans, one per layer. Layer order is the contract with terrain_layers.gdshader. tile_m = metres of ground per repeat of the texture.",
+  "layers": [
+    {"name": "meadow", "provider": "ambientcg", "id": "Grass004", "tile_m": 4.0},
+    {"name": "forest_floor", "provider": "polyhaven", "id": "forest_leaves_02", "tile_m": 3.0},
+    {"name": "path", "provider": "polyhaven", "id": "brown_mud", "tile_m": 3.0},
+    {"name": "gravel", "provider": "polyhaven", "id": "river_small_rocks", "tile_m": 2.5},
+    {"name": "rock", "provider": "polyhaven", "id": "mossy_rock", "tile_m": 3.0},
+    {"name": "scree", "provider": "polyhaven", "id": "gray_rocks", "tile_m": 3.0},
+    {"name": "snow", "provider": "polyhaven", "id": "snow_02", "tile_m": 4.0},
+    {"name": "trodden", "provider": "ambientcg", "id": "Ground037", "tile_m": 3.0},
+    {"name": "limestone_cliff", "provider": "ambientcg", "id": "Rock022", "tile_m": 6.0},
+    {"name": "alpine_turf", "provider": "polyhaven", "id": "rocky_terrain_02", "tile_m": 8.0},
+    {"name": "needle_litter", "provider": "polyhaven", "id": "forrest_ground_03", "tile_m": 3.0},
+    {"name": "moss", "provider": "ambientcg", "id": "Moss001", "tile_m": 2.0}
+  ]
+}

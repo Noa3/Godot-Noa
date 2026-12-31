@@ -32,6 +32,8 @@
 
 #include "core/config/project_settings.h"
 #include "core/math/geometry_3d.h"
+#include "core/os/os.h"
+#include "servers/rendering/renderer_rd/bindless_block.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #include "servers/rendering/renderer_rd/renderer_scene_render_rd.h"
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
@@ -39,6 +41,13 @@
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
 #include "servers/rendering/rendering_server_globals.h"
+#include "servers/rendering/sdf_proxy_registry.h"
+
+#ifndef BBLIGHT_DISABLED
+// Probe rays with BBLight on (bits of sdfgi_integrate.glsl's bblight_flags, shifted down by one): a hit counts one cell before the surface, so a
+// ray cannot slip into a wall that is only a cell or two thick, and the face of the hit that counts is the one that looks at the ray.
+static const uint32_t BBLIGHT_PROBE_RAY_DEFAULTS = 4u | 32u;
+#endif
 
 using namespace RendererRD;
 
@@ -1147,7 +1156,27 @@ GI::SDFGI::~SDFGI() {
 		RD::get_singleton()->free_rid(c.lightprobe_history_tex);
 		RD::get_singleton()->free_rid(c.lightprobe_average_tex);
 		RD::get_singleton()->free_rid(c.lights_buffer);
+#ifndef BBLIGHT_DISABLED
+		if (c.bblight_light_backup.is_valid()) {
+			RD::get_singleton()->free_rid(c.bblight_light_backup);
+			RD::get_singleton()->free_rid(c.bblight_aniso0_backup);
+			RD::get_singleton()->free_rid(c.bblight_aniso1_backup);
+		}
+		if (c.sdf_backup_tex.is_valid()) {
+			RD::get_singleton()->free_rid(c.sdf_backup_tex);
+		}
+#endif
 	}
+#ifndef BBLIGHT_DISABLED
+	if (bblight_proxy_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(bblight_proxy_buffer);
+	}
+#endif
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+	if (bblight_rt_lights_buffer.is_valid()) {
+		RD::get_singleton()->free_rid(bblight_rt_lights_buffer);
+	}
+#endif
 
 	RD::get_singleton()->free_rid(render_albedo);
 	RD::get_singleton()->free_rid(render_emission);
@@ -1199,6 +1228,7 @@ void GI::SDFGI::update(RID p_env, const Vector3 &p_world_position) {
 	reads_sky = RendererSceneRenderRD::get_singleton()->environment_get_sdfgi_read_sky_light(p_env);
 
 	int32_t drag_margin = (cascade_size / SDFGI::PROBE_DIVISOR) / 2;
+	bool scrolled_this_frame = false;
 
 	for (SDFGI::Cascade &cascade : cascades) {
 		cascade.dirty_regions = Vector3i();
@@ -1209,6 +1239,20 @@ void GI::SDFGI::update(RID p_env, const Vector3 &p_world_position) {
 		Vector3 world_position = p_world_position;
 		world_position.y *= y_mult;
 		Vector3i pos_in_cascade = Vector3i((world_position + probe_half_size) / cascade.cell_size);
+
+		if (gi->sdfgi_stagger_scroll && scrolled_this_frame) {
+			// A finer cascade already scrolled this frame. Let this one wait for a later frame so that the scrolls
+			// do not add up in one frame, unless the camera is already far past the drag margin (fast movement or a
+			// teleport); then it scrolls now. The position it reaches is the same as without waiting, because the
+			// loop below only depends on the camera position and the current cascade position.
+			int32_t offset = 0;
+			for (int j = 0; j < 3; j++) {
+				offset = MAX(offset, int32_t(Math::abs(pos_in_cascade[j] - cascade.position[j])));
+			}
+			if (offset > drag_margin && offset <= drag_margin + drag_margin / 2) {
+				continue;
+			}
+		}
 
 		for (int j = 0; j < 3; j++) {
 			if (pos_in_cascade[j] < cascade.position[j]) {
@@ -1244,6 +1288,10 @@ void GI::SDFGI::update(RID p_env, const Vector3 &p_world_position) {
 				//more than half the volume is dirty, make all dirty so its only rendered once
 				cascade.dirty_regions = SDFGI::Cascade::DIRTY_ALL;
 			}
+		}
+
+		if (cascade.dirty_regions != Vector3i()) {
+			scrolled_this_frame = true;
 		}
 	}
 }
@@ -1310,6 +1358,103 @@ void GI::SDFGI::update_light() {
 	RD::get_singleton()->draw_command_end_label();
 }
 
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+bool GI::SDFGI::bblight_rt_prepare(RID &r_scene_set, RID &r_bindless_set, bool &r_direct, uint32_t &r_light_count) {
+	// 0 Off, 1 Auto (hardware ray tracing only), 2 On (also on software renderers, for tests).
+	const int mode = GLOBAL_GET("rendering/global_illumination/bblight/rt_probes");
+	if (mode <= 0) {
+		return false;
+	}
+	RenderingDevice *rd = RD::get_singleton();
+	if (!rd->has_feature(RD::SUPPORTS_RAY_QUERY)) {
+		return false;
+	}
+	if (mode == 1 && rd->get_device_type() == RenderingDeviceEnums::DEVICE_TYPE_CPU) {
+		return false;
+	}
+
+	// The structure is built from the request of the last frames, so the first frames after switching on use the SDF path.
+	RTSceneRequest request;
+	request.gi_only = true;
+	const bool direct = int(GLOBAL_GET("rendering/global_illumination/bblight/rt_probes_shading")) == 1;
+	request.needs_materials = direct;
+	request.max_dynamic_update_interval = CLAMP(int(GLOBAL_GET("rendering/global_illumination/bblight/rt_probes_dynamic_interval")), 1, 16);
+	RendererSceneRenderRD *scene = RendererSceneRenderRD::get_singleton();
+	scene->rt_scene_request(uint64_t(reinterpret_cast<uintptr_t>(this)), request);
+
+	RTSceneInfo info;
+	if (!scene->rt_scene_get_info(info) || !info.valid || info.tlas.is_null() || info.geometry_buffer.is_null() || info.material_buffer.is_null() || info.bindless_block == nullptr || !info.bindless_block->is_initialized()) {
+		return false;
+	}
+	if (info.frame + 1 < RSG::rasterizer->get_frame_number()) {
+		return false; // Stale: nobody built it this frame.
+	}
+
+	SDFGIShader &s = gi->sdfgi_shader;
+	if (!s.integrate_rt_tried) {
+		s.integrate_rt_tried = true;
+		Vector<String> modes;
+		modes.push_back("\n#define MODE_PROCESS\n#define BBLIGHT_RT\n");
+		s.integrate_rt.initialize(modes, s.integrate_rt_defines);
+		s.integrate_rt_shader = s.integrate_rt.version_create();
+		RID shader = s.integrate_rt.version_get_shader(s.integrate_rt_shader, 0);
+		if (shader.is_null()) {
+			ERR_PRINT("BBLight: the RT probe shader did not compile, the SDF probe rays stay in use.");
+			s.integrate_rt.version_free(s.integrate_rt_shader);
+			s.integrate_rt_shader = RID();
+			return false;
+		}
+		s.integrate_rt_pipeline.create_compute_pipeline(shader);
+	}
+	if (s.integrate_rt_shader.is_null()) {
+		return false;
+	}
+
+	// All lights that reach the outermost cascade, whatever their maximum cascade is (the light lists of the cascades leave out the lights that only matter
+	// in the finer ones, so with four cascades, the default, the list of the last one holds no positional light at all).
+	const RID lights_buffer = bblight_rt_lights_buffer;
+	if (lights_buffer.is_null()) {
+		return false;
+	}
+	RID shader_rid = s.integrate_rt.version_get_shader(s.integrate_rt_shader, 0);
+	const bool set_valid = s.integrate_rt_set.is_valid() && rd->uniform_set_is_valid(s.integrate_rt_set);
+	if (!set_valid || s.integrate_rt_set_tlas != info.tlas || s.integrate_rt_set_geometry != info.geometry_buffer || s.integrate_rt_set_materials != info.material_buffer || s.integrate_rt_set_lights != lights_buffer) {
+		if (set_valid) {
+			rd->free_rid(s.integrate_rt_set);
+		}
+		Vector<RD::Uniform> uniforms;
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_ACCELERATION_STRUCTURE, 0, info.tlas));
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 1, info.geometry_buffer));
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 2, info.material_buffer));
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 3, RendererRD::MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_ENABLED)));
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 4, lights_buffer));
+		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 5, RendererRD::TextureStorage::get_singleton()->area_light_atlas_get_texture()));
+		s.integrate_rt_set = rd->uniform_set_create(uniforms, shader_rid, 2);
+		s.integrate_rt_set_tlas = info.tlas;
+		s.integrate_rt_set_geometry = info.geometry_buffer;
+		s.integrate_rt_set_materials = info.material_buffer;
+		s.integrate_rt_set_lights = lights_buffer;
+	}
+	const bool bindless_valid = s.integrate_rt_bindless_set.is_valid() && rd->uniform_set_is_valid(s.integrate_rt_bindless_set);
+	if (!bindless_valid || s.integrate_rt_bindless_version != info.bindless_block->get_version()) {
+		if (bindless_valid) {
+			rd->free_rid(s.integrate_rt_bindless_set);
+		}
+		s.integrate_rt_bindless_set = info.bindless_block->create_uniform_set(shader_rid, 3);
+		s.integrate_rt_bindless_version = info.bindless_block->get_version();
+	}
+	r_scene_set = s.integrate_rt_set;
+	r_bindless_set = s.integrate_rt_bindless_set;
+	r_direct = direct;
+	r_light_count = bblight_rt_light_count;
+	if (r_scene_set.is_valid() && !bblight_rt_reported) {
+		bblight_rt_reported = true;
+		print_verbose("BBLight: the SDFGI probe rays are traced against the scene acceleration structure.");
+	}
+	return r_scene_set.is_valid() && r_bindless_set.is_valid();
+}
+#endif
+
 void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 	RD::get_singleton()->draw_command_begin_label("SDFGI Update Probes");
 
@@ -1327,6 +1472,24 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 	push_constant.image_size[0] = probe_axis_count * probe_axis_count;
 	push_constant.image_size[1] = probe_axis_count;
 	push_constant.store_ambient_texture = RendererSceneRenderRD::get_singleton()->environment_get_volumetric_fog_enabled(p_env);
+	push_constant.bblight_flags = 0;
+#ifndef BBLIGHT_DISABLED
+	if (GLOBAL_GET("rendering/global_illumination/bblight/enabled")) {
+		push_constant.bblight_flags |= 1; // Probes inside geometry see nothing.
+		push_constant.bblight_flags |= BBLIGHT_PROBE_RAY_DEFAULTS << 1;
+#ifdef DEBUG_ENABLED
+		// Experiments with the probe rays, chosen per run: each bit of BBLIGHT_VARIANT switches that setting from its default to the opposite (see the
+		// comment at bblight_flags in sdfgi_integrate.glsl).
+		static const uint32_t variant = uint32_t(OS::get_singleton()->get_environment("BBLIGHT_VARIANT").to_int());
+		push_constant.bblight_flags ^= (variant & 0x3Fu) << 1;
+#endif
+	}
+#endif
+#ifdef DEBUG_ENABLED
+	if (!OS::get_singleton()->get_environment("BBLIGHT_EMU").is_empty()) {
+		push_constant.bblight_flags |= 128u;
+	}
+#endif
 
 	const float sky_irradiance_border_size = p_sky != nullptr ? p_sky->uv_border_size : 0.0f;
 	push_constant.sky_irradiance_border_size[0] = sky_irradiance_border_size;
@@ -1392,8 +1555,37 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 
 	render_pass++;
 
+	RID probe_pipeline = gi->sdfgi_shader.integrate_pipeline[SDFGIShader::INTEGRATE_MODE_PROCESS].get_rid();
+	RID rt_scene_set;
+	RID rt_bindless_set;
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+	bool rt_direct = false;
+	uint32_t rt_light_count = 0;
+	if (GLOBAL_GET("rendering/global_illumination/bblight/enabled") && bblight_rt_prepare(rt_scene_set, rt_bindless_set, rt_direct, rt_light_count)) {
+		probe_pipeline = gi->sdfgi_shader.integrate_rt_pipeline.get_rid();
+		// How far inside the surface the RT hit reads the light cache, in 1/16 cells (the scroll field is unused by this pass).
+		int32_t offset_16 = 8;
+#ifdef DEBUG_ENABLED
+		const String offset_env = OS::get_singleton()->get_environment("BBLIGHT_RT_OFFSET");
+		if (!offset_env.is_empty()) {
+			offset_16 = int32_t(offset_env.to_float() * 16.0);
+		}
+#endif
+		push_constant.scroll[0] = offset_16;
+		push_constant.scroll[2] = int32_t(rt_light_count);
+		if (rt_direct) {
+			push_constant.bblight_flags |= 256u;
+			if (RendererSceneRenderRD::get_singleton()->is_using_physical_light_units()) {
+				push_constant.bblight_flags |= 512u; // Area lights: the light buffer holds energy / 2 pi already.
+			}
+			// Bounce feedback for the directly shaded hits, times 1000 (0 = none); the light cache has its own, applied to cached hits.
+			push_constant.scroll[1] = int32_t(CLAMP(bounce_feedback, 0.0f, 2.0f) * 1000.0f);
+		}
+	}
+#endif
+
 	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
-	RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, gi->sdfgi_shader.integrate_pipeline[SDFGIShader::INTEGRATE_MODE_PROCESS].get_rid());
+	RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, probe_pipeline);
 
 	int32_t probe_divisor = cascade_size / SDFGI::PROBE_DIVISOR;
 	for (uint32_t i = 0; i < cascades.size(); i++) {
@@ -1404,6 +1596,10 @@ void GI::SDFGI::update_probes(RID p_env, SkyRD::Sky *p_sky) {
 
 		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, cascades[i].integrate_uniform_set, 0);
 		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, sky_uniform_set, 1);
+		if (rt_scene_set.is_valid()) {
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, rt_scene_set, 2);
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, rt_bindless_set, 3);
+		}
 
 		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(SDFGIShader::IntegratePushConstant));
 		RD::get_singleton()->compute_list_dispatch_threads(compute_list, probe_axis_count * probe_axis_count, probe_axis_count, 1);
@@ -1430,6 +1626,7 @@ void GI::SDFGI::store_probes() {
 	push_constant.image_size[0] = probe_axis_count * probe_axis_count;
 	push_constant.image_size[1] = probe_axis_count;
 	push_constant.store_ambient_texture = false;
+	push_constant.bblight_flags = 0;
 
 	push_constant.sky_flags = 0;
 	push_constant.y_mult = y_mult;
@@ -1533,6 +1730,890 @@ void GI::SDFGI::update_cascades() {
 
 	RD::get_singleton()->buffer_update(cascades_ubo, 0, sizeof(SDFGI::Cascade::UBO) * SDFGI::MAX_CASCADES, cascade_data);
 }
+
+#ifndef BBLIGHT_DISABLED
+int GI::bblight_field_slot(uint32_t p_field_id) {
+	HashMap<uint32_t, uint32_t>::Iterator it = bblight_field_slots.find(p_field_id);
+	if (it) {
+		bblight_slot_used[it->value] = bblight_field_frame;
+		return int(it->value);
+	}
+
+	// A free slot, or the least recently used one that was not needed for a while (never one used in the last frames).
+	static const uint64_t REUSE_AFTER_FRAMES = 120;
+	int slot = -1;
+	for (uint32_t i = 0; i < BBLIGHT_ATLAS_SLOTS; i++) {
+		if (bblight_slot_field[i] == 0) {
+			slot = int(i);
+			break;
+		}
+		if (bblight_field_frame - bblight_slot_used[i] > REUSE_AFTER_FRAMES && (slot < 0 || bblight_slot_used[i] < bblight_slot_used[slot])) {
+			slot = int(i);
+		}
+	}
+	if (slot < 0) {
+		print_verbose(vformat("BBLight: no free atlas slot for mesh field %d, its object keeps the box.", p_field_id));
+		return -1;
+	}
+
+	SDFProxyRegistry::Field field;
+	if (!SDFProxyRegistry::get_singleton()->get_field(p_field_id, field) || field.size != 32 || field.data.size() != 32 * 32 * 32) {
+		return -1;
+	}
+	if (bblight_field_atlas.is_null()) {
+		RD::TextureFormat tf;
+		tf.format = RD::DATA_FORMAT_R8_UNORM;
+		tf.width = tf.height = tf.depth = 32 * BBLIGHT_ATLAS_CELLS;
+		tf.texture_type = RD::TEXTURE_TYPE_3D;
+		tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT;
+		bblight_field_atlas = RD::get_singleton()->texture_create(tf, RD::TextureView());
+		RD::get_singleton()->set_resource_name(bblight_field_atlas, "BBLight Mesh Field Atlas");
+	}
+
+	// Upload through a small texture and copy it into the slot.
+	RD::TextureFormat tf;
+	tf.format = RD::DATA_FORMAT_R8_UNORM;
+	tf.width = tf.height = tf.depth = 32;
+	tf.texture_type = RD::TEXTURE_TYPE_3D;
+	tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
+	Vector<Vector<uint8_t>> data;
+	data.push_back(field.data);
+	RID source = RD::get_singleton()->texture_create(tf, RD::TextureView(), data);
+	const uint32_t s = uint32_t(slot);
+	const Vector3 origin = Vector3(s % BBLIGHT_ATLAS_CELLS, (s / BBLIGHT_ATLAS_CELLS) % BBLIGHT_ATLAS_CELLS, s / (BBLIGHT_ATLAS_CELLS * BBLIGHT_ATLAS_CELLS)) * 32.0;
+	RD::get_singleton()->texture_copy(source, bblight_field_atlas, Vector3(), origin, Vector3(32, 32, 32), 0, 0, 0, 0);
+	RD::get_singleton()->free_rid(source);
+
+	if (bblight_slot_field[s] != 0) {
+		bblight_field_slots.erase(bblight_slot_field[s]);
+	}
+	bblight_slot_field[s] = p_field_id;
+	bblight_slot_used[s] = bblight_field_frame;
+	bblight_field_slots[p_field_id] = s;
+	print_verbose(vformat("BBLight: mesh field %d now in atlas slot %d.", p_field_id, slot));
+	return slot;
+}
+
+void GI::bblight_prune_field_slots() {
+	// Called once per stamp pass: counts the frames and frees the slots of fields that are gone.
+	bblight_field_frame++;
+	for (uint32_t i = 0; i < BBLIGHT_ATLAS_SLOTS; i++) {
+		if (bblight_slot_field[i] != 0 && !SDFProxyRegistry::get_singleton()->has_field(bblight_slot_field[i])) {
+			bblight_field_slots.erase(bblight_slot_field[i]);
+			bblight_slot_field[i] = 0;
+		}
+	}
+}
+#endif
+
+#ifndef BBLIGHT_DISABLED
+void GI::SDFGI::bblight_restore_dynamic() {
+	for (Cascade &c : cascades) {
+		if (c.bblight_stamped) {
+			// Put the static field back before it is updated, so the stamped objects of the last frame do not stay in it.
+			RD::get_singleton()->texture_copy(c.sdf_backup_tex, c.sdf_tex, Vector3(), Vector3(), Vector3(cascade_size, cascade_size, cascade_size), 0, 0, 0, 0);
+			c.bblight_stamped = false;
+		}
+		if (c.bblight_light_stamped) {
+			// The same for the light the objects threw back.
+			const Vector3 size = Vector3(cascade_size, cascade_size, cascade_size);
+			RD::get_singleton()->texture_copy(c.bblight_light_backup, c.light_data, Vector3(), Vector3(), size, 0, 0, 0, 0);
+			RD::get_singleton()->texture_copy(c.bblight_aniso0_backup, c.light_aniso_0_tex, Vector3(), Vector3(), size, 0, 0, 0, 0);
+			RD::get_singleton()->texture_copy(c.bblight_aniso1_backup, c.light_aniso_1_tex, Vector3(), Vector3(), size, 0, 0, 0, 0);
+			c.bblight_light_stamped = false;
+		}
+	}
+}
+
+void GI::SDFGI::bblight_stamp_dynamic(const Vector3 &p_camera) {
+	bblight_frame_cascades = 0; // Nothing for bblight_light_dynamic() unless this function gets to the end.
+	if (!bool(GLOBAL_GET("rendering/global_illumination/bblight/enabled")) || !bool(GLOBAL_GET("rendering/global_illumination/bblight/dynamic_objects"))) {
+		return;
+	}
+	SDFProxyRegistry *registry = SDFProxyRegistry::get_singleton();
+	if (registry == nullptr || registry->get_count() == 0) {
+		return;
+	}
+
+	// The quality level decides how many proxies and how many (fine) cascades are written: this is what the time budget controls.
+	const int quality = CLAMP(int(GLOBAL_GET("rendering/global_illumination/bblight/quality")), 0, 3);
+	static const uint32_t max_proxies_by_quality[4] = { 4, 8, 16, SDFProxyRegistry::MAX_PROXIES };
+	static const uint32_t max_cascades_by_quality[4] = { 2, 3, 4, SDFGI::MAX_CASCADES };
+	const uint32_t max_proxies = max_proxies_by_quality[quality];
+	const uint32_t max_cascades = MIN(max_cascades_by_quality[quality], (uint32_t)cascades.size());
+
+	LocalVector<SDFProxyRegistry::Proxy> all;
+	registry->get_proxies(all);
+
+	// Keep the nearest proxies to the camera.
+	LocalVector<SDFProxyRegistry::Proxy> proxies;
+	{
+		LocalVector<bool> taken;
+		taken.resize(all.size());
+		for (uint32_t i = 0; i < taken.size(); i++) {
+			taken[i] = false;
+		}
+		while (proxies.size() < max_proxies && proxies.size() < all.size()) {
+			int best = -1;
+			real_t best_distance = 0;
+			for (uint32_t i = 0; i < all.size(); i++) {
+				if (taken[i]) {
+					continue;
+				}
+				// Hysteresis: a proxy that was written last frame counts as 25 % nearer, so objects at the edge of the limit do not
+				// swap in and out from frame to frame (that would make the light flicker).
+				const real_t distance = p_camera.distance_squared_to(all[i].transform.origin) * (bblight_selected.has(all[i].handle) ? 0.5625 : 1.0);
+				if (best < 0 || distance < best_distance) {
+					best = int(i);
+					best_distance = distance;
+				}
+			}
+			taken[best] = true;
+			proxies.push_back(all[best]);
+		}
+	}
+	bblight_selected.clear();
+	for (const SDFProxyRegistry::Proxy &proxy : proxies) {
+		bblight_selected.insert(proxy.handle);
+	}
+	if (proxies.is_empty()) {
+		return;
+	}
+
+	// Mesh fields: each field that is used has a slot in the atlas, and keeps it. A field without a slot is drawn as its box.
+	gi->bblight_prune_field_slots();
+	LocalVector<int> field_slot;
+	field_slot.resize(proxies.size());
+	for (uint32_t i = 0; i < proxies.size(); i++) {
+		field_slot[i] = 0;
+		if (proxies[i].shape != SDFProxyRegistry::SHAPE_FIELD) {
+			continue;
+		}
+		const int slot = gi->bblight_field_slot(proxies[i].field);
+		if (slot < 0) {
+			proxies[i].shape = SDFProxyRegistry::SHAPE_BOX;
+		} else {
+			field_slot[i] = slot;
+		}
+	}
+
+	const uint32_t slots = SDFProxyRegistry::MAX_PROXIES;
+	LocalVector<float> data; // Six vec4 per proxy, 'slots' proxies per cascade.
+	data.resize(max_cascades * slots * 24);
+	uint32_t counts[SDFGI::MAX_CASCADES] = {};
+
+	const int32_t half = int32_t(cascade_size >> 1);
+	for (uint32_t ci = 0; ci < max_cascades; ci++) {
+		const Cascade &c = cascades[ci];
+		const double cs = c.cell_size;
+		const double scale[3] = { cs, cs / y_mult, cs };
+		const double lo[3] = { (c.position.x - half) * scale[0], (c.position.y - half) * scale[1], (c.position.z - half) * scale[2] };
+		const double hi[3] = { lo[0] + cascade_size * scale[0], lo[1] + cascade_size * scale[1], lo[2] + cascade_size * scale[2] };
+
+		for (uint32_t proxy_index = 0; proxy_index < proxies.size(); proxy_index++) {
+			const SDFProxyRegistry::Proxy &proxy = proxies[proxy_index];
+			// Bounding radius of the shape in meters.
+			double radius = proxy.size.length();
+			if (proxy.shape == SDFProxyRegistry::SHAPE_SPHERE) {
+				radius = proxy.size.x;
+			} else if (proxy.shape == SDFProxyRegistry::SHAPE_CAPSULE) {
+				radius = double(proxy.size.x) + double(proxy.size.y);
+			}
+			// Too small to show in this cascade, or too far away to matter for rays that start inside it.
+			if (radius < cs * 0.35) {
+				continue;
+			}
+			double outside = 0.0;
+			for (int a = 0; a < 3; a++) {
+				const double o = proxy.transform.origin[a];
+				const double d = MAX(MAX(lo[a] - o, o - hi[a]), 0.0);
+				outside += d * d;
+			}
+			if (Math::sqrt(outside) > radius + 32.0 * cs) {
+				continue;
+			}
+			if (counts[ci] >= slots) {
+				break;
+			}
+
+			// Voxel index + 0.5 -> local position of the proxy in meters: local = R^T * (scale * (index + position - half) - origin).
+			const Basis &b = proxy.transform.basis;
+			float *entry = data.ptr() + (ci * slots + counts[ci]) * 24;
+			for (int row = 0; row < 3; row++) {
+				double t = 0.0;
+				for (int col = 0; col < 3; col++) {
+					const double inv = b[col][row]; // Transposed basis is the inverse (orthonormal).
+					entry[row * 4 + col] = float(inv * scale[col]);
+					t += inv * (scale[col] * double(c.position[col] - half) - double(proxy.transform.origin[col]));
+				}
+				entry[row * 4 + 3] = float(t);
+			}
+			float *shape = entry + 12;
+			shape[0] = float(proxy.shape);
+			shape[1] = proxy.size.x;
+			shape[2] = proxy.size.y;
+			shape[3] = proxy.size.z; // Box: half extents. Sphere: radius in y. Capsule: radius in y, half length in z. Field: half extents of its box.
+			float *extra = entry + 16;
+			extra[0] = float(field_slot[proxy_index]);
+			extra[1] = proxy.field_scale;
+			extra[2] = 0;
+			extra[3] = 0;
+			float *albedo = entry + 20;
+			albedo[0] = proxy.albedo.r;
+			albedo[1] = proxy.albedo.g;
+			albedo[2] = proxy.albedo.b;
+			albedo[3] = 1.0;
+			counts[ci]++;
+		}
+	}
+
+	bool any = false;
+	for (uint32_t ci = 0; ci < max_cascades; ci++) {
+		any = any || counts[ci] > 0;
+	}
+	if (!any) {
+		return;
+	}
+
+	if (bblight_proxy_buffer.is_null()) {
+		bblight_proxy_buffer = RD::get_singleton()->storage_buffer_create(SDFGI::MAX_CASCADES * slots * 24 * sizeof(float));
+		RD::get_singleton()->set_resource_name(bblight_proxy_buffer, "BBLight SDF Proxies");
+	}
+	RD::get_singleton()->buffer_update(bblight_proxy_buffer, 0, data.size() * sizeof(float), data.ptr());
+
+	// The light pass (after the direct light pass of SDFGI) needs the same proxies, so what this frame has written is kept.
+	const bool bounce_setting = bool(GLOBAL_GET("rendering/global_illumination/bblight/bounce_light"));
+	bblight_frame_cascades = max_cascades;
+	for (uint32_t ci = 0; ci < SDFGI::MAX_CASCADES; ci++) {
+		bblight_frame_counts[ci] = ci < max_cascades ? counts[ci] : 0;
+		bblight_frame_bounce[ci] = bounce_setting && ci < max_cascades && counts[ci] > 0 && cascade_dynamic_light_count[ci] > 0;
+	}
+
+	// Back up the static field of every cascade that gets stamped.
+	for (uint32_t ci = 0; ci < max_cascades; ci++) {
+		if (counts[ci] == 0) {
+			continue;
+		}
+		Cascade &c = cascades[ci];
+		if (c.sdf_backup_tex.is_null()) {
+			RD::TextureFormat tf;
+			tf.format = RD::DATA_FORMAT_R8_UNORM;
+			tf.width = cascade_size;
+			tf.height = cascade_size;
+			tf.depth = cascade_size;
+			tf.texture_type = RD::TEXTURE_TYPE_3D;
+			tf.usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_CAN_COPY_TO_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
+			c.sdf_backup_tex = RD::get_singleton()->texture_create(tf, RD::TextureView());
+			RD::get_singleton()->set_resource_name(c.sdf_backup_tex, "BBLight SDF Backup Texture");
+		}
+		RD::get_singleton()->texture_copy(c.sdf_tex, c.sdf_backup_tex, Vector3(), Vector3(), Vector3(cascade_size, cascade_size, cascade_size), 0, 0, 0, 0);
+	}
+
+	RD::get_singleton()->draw_command_begin_label("BBLight Stamp Dynamic Objects");
+	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
+	for (uint32_t ci = 0; ci < max_cascades; ci++) {
+		if (counts[ci] == 0) {
+			continue;
+		}
+		Cascade &c = cascades[ci];
+		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, gi->sdfgi_shader.bblight_stamp_pipeline.get_rid());
+		const uint64_t signature = gi->bblight_field_atlas.get_id();
+		if (c.bblight_stamp_uniform_set.is_null() || !RD::get_singleton()->uniform_set_is_valid(c.bblight_stamp_uniform_set) || c.bblight_stamp_signature != signature) {
+			if (c.bblight_stamp_uniform_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(c.bblight_stamp_uniform_set)) {
+				RD::get_singleton()->free_rid(c.bblight_stamp_uniform_set);
+			}
+			c.bblight_stamp_signature = signature;
+			Vector<RD::Uniform> uniforms;
+			{
+				RD::Uniform u;
+				u.binding = 0;
+				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+				u.append_id(c.sdf_tex);
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 1;
+				u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+				u.append_id(bblight_proxy_buffer);
+				uniforms.push_back(u);
+			}
+			{
+				RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
+				RD::Uniform u;
+				u.binding = 2;
+				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+				u.append_id(gi->bblight_field_atlas.is_valid() ? gi->bblight_field_atlas : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 3;
+				u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
+				u.append_id(RendererRD::MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
+				uniforms.push_back(u);
+			}
+			c.bblight_stamp_uniform_set = RD::get_singleton()->uniform_set_create(uniforms, gi->sdfgi_shader.bblight_stamp_shader_version, 0);
+		}
+
+		SDFGIShader::BBLightStampPushConstant push_constant;
+		push_constant.first_proxy = ci * slots;
+		push_constant.proxy_count = counts[ci];
+		push_constant.grid_size = cascade_size;
+		push_constant.meters_to_cells = MIN(1.0f, y_mult) / c.cell_size;
+		push_constant.cascade_offset[0] = float(c.position.x - half) * c.cell_size;
+		push_constant.cascade_offset[1] = float(c.position.y - half) * c.cell_size;
+		push_constant.cascade_offset[2] = float(c.position.z - half) * c.cell_size;
+		push_constant.light_count = 0;
+		push_constant.cell_size = c.cell_size;
+		push_constant.bounce_feedback = bounce_feedback;
+		push_constant.probe_axis_size = probe_axis_count;
+		push_constant.cascade = ci;
+
+		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, c.bblight_stamp_uniform_set, 0);
+		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(SDFGIShader::BBLightStampPushConstant));
+		RD::get_singleton()->compute_list_dispatch_threads(compute_list, cascade_size, cascade_size, cascade_size);
+		c.bblight_stamped = true;
+	}
+
+	RD::get_singleton()->compute_list_end();
+	RD::get_singleton()->draw_command_end_label();
+}
+
+#ifdef DEBUG_ENABLED
+void GI::SDFGI::bblight_debug_dump() {
+	// Diagnostic for comparisons between machines: with the environment variable BBLIGHT_PROBE_DUMP set, the red/green/blue sums of the SDFGI
+	// probe irradiance of the three finest cascades are printed once, at the 80th frame. Reads the textures back, so it stalls that frame.
+	// The sums also contain probes inside objects.
+	static int frame = 0;
+	if (++frame != 80 || OS::get_singleton()->get_environment("BBLIGHT_PROBE_DUMP").is_empty()) {
+		return;
+	}
+	{
+		// The static signed distance field of the finest cascade as the GPU voxelized it: the raw bytes (0 = solid, else distance in cells + 1)
+		// along a line across the room of tests/bblight (x from -4 to 4 m at the height 1.5 m, z = 0) and along a vertical line (y from 0 to 4.4 m at x = 0, z = 0),
+		// and a picture of the horizontal slice. Compare the lines of two machines: where do the thin walls hold, where do they have holes?
+		Vector<uint8_t> sd = RD::get_singleton()->texture_get_data(cascades[0].sdf_tex, 0);
+		const int S = cascade_size;
+		const float cs = cascades[0].cell_size;
+		const Vector3i org = cascades[0].position - Vector3i(1, 1, 1) * int32_t(S >> 1);
+		auto idx_of = [&](float p_x, float p_y, float p_z) {
+			const int ix = CLAMP(int(Math::floor(p_x / cs)) - org.x, 0, S - 1);
+			const int iy = CLAMP(int(Math::floor(p_y * y_mult / cs)) - org.y, 0, S - 1);
+			const int iz = CLAMP(int(Math::floor(p_z / cs)) - org.z, 0, S - 1);
+			return size_t(ix) + size_t(iy) * S + size_t(iz) * S * S;
+		};
+		String row = "BBSDFROW x=-4..4 step 0.2:";
+		for (int i = 0; i < 40; i++) {
+			row += vformat(" %d", sd[idx_of(-4.0f + 0.2f * i + 0.1f, 1.5f, 0.1f)]);
+		}
+		print_line(row);
+		String col = "BBSDFCOL y=0..4.4 step 0.2:";
+		for (int i = 0; i < 22; i++) {
+			col += vformat(" %d", sd[idx_of(0.1f, 0.2f * i + 0.1f, 0.1f)]);
+		}
+		print_line(col);
+		// The door of the test (z = 3.15): the field around the L-shaped object (x from -1 to 2 m at 0.2 m and at 1.5 m height, and up at x = 0.2 m).
+		for (const float y : { 0.2f, 1.5f }) {
+			String door_row = vformat("BBSDFDOOR y=%.1f x=-1..2 step 0.1:", y);
+			for (int i = 0; i < 31; i++) {
+				door_row += vformat(" %d", sd[idx_of(-1.0f + 0.1f * i, y, 3.15f)]);
+			}
+			print_line(door_row);
+		}
+		String door_col = "BBSDFDOORCOL x=0.2 y=0..2.4 step 0.1:";
+		for (int i = 0; i < 25; i++) {
+			door_col += vformat(" %d", sd[idx_of(0.2f, 0.1f * i, 3.15f)]);
+		}
+		print_line(door_col);
+		{
+			// The ray marching of the probes (sdfgi_integrate.glsl) done on the CPU in full float precision on the same field, for the probes of the
+			// row z = 0 at the height of 1.07 m: how many of 512 rays per probe leave the finest cascade, hit something, and where do the first
+			// escaping rays cross the walls? If the probe is bright on the GPU and this says "no rays escape", the GPU marches differently.
+			auto sample = [&](const Vector3 &p_g) {
+				const Vector3 q = p_g - Vector3(0.5, 0.5, 0.5);
+				const int x0 = Math::floor(q.x), y0 = Math::floor(q.y), z0 = Math::floor(q.z);
+				const float fx = q.x - x0, fy = q.y - y0, fz = q.z - z0;
+				float acc = 0.0f;
+				for (int k = 0; k < 8; k++) {
+					const int dx = k & 1, dy = (k >> 1) & 1, dz = (k >> 2) & 1;
+					const int ix = CLAMP(x0 + dx, 0, S - 1), iy = CLAMP(y0 + dy, 0, S - 1), iz = CLAMP(z0 + dz, 0, S - 1);
+					const float w = (dx ? fx : 1.0f - fx) * (dy ? fy : 1.0f - fy) * (dz ? fz : 1.0f - fz);
+					acc += w * float(sd[size_t(ix) + size_t(iy) * S + size_t(iz) * S * S]);
+				}
+				return acc - 1.0f;
+			};
+			const int probe_cells = S / (probe_axis_count - 1);
+			const int py = CLAMP(int(Math::round((1.5f * y_mult / cs - org.y) / float(probe_cells))), 0, probe_axis_count - 1);
+			for (int pxi = 0; pxi < probe_axis_count; pxi++) {
+				const float wx = (org.x + pxi * probe_cells) * cs;
+				if (Math::abs(wx) > 4.0f) {
+					continue;
+				}
+				const int pzi = CLAMP(int(Math::round((0.0f / cs - org.z) / float(probe_cells))), 0, probe_axis_count - 1);
+				const Vector3 probe = Vector3(pxi * probe_cells, py * probe_cells, pzi * probe_cells);
+				const int N = 512;
+				int escaped = 0, hit = 0;
+				String where;
+				for (int i = 0; i < N; i++) {
+					// Fibonacci sphere.
+					const float yy = 1.0f - 2.0f * (i + 0.5f) / N;
+					const float r = Math::sqrt(MAX(0.0f, 1.0f - yy * yy));
+					const float th = i * 2.39996323f;
+					Vector3 dir(r * Math::cos(th), yy, r * Math::sin(th));
+					dir.y *= y_mult;
+					dir.normalize();
+					const Vector3 inv = Vector3(1.0f / dir.x, 1.0f / dir.y, 1.0f / dir.z);
+					const float bias_cells = probe_bias / MAX(Math::abs(dir.x), MAX(Math::abs(dir.y), Math::abs(dir.z)));
+					const Vector3 start = probe + dir * bias_cells;
+					const Vector3 t0 = -start * inv, t1 = (Vector3(S, S, S) - start) * inv;
+					const Vector3 tmax = Vector3(MAX(t0.x, t1.x), MAX(t0.y, t1.y), MAX(t0.z, t1.z));
+					const float max_advance = MIN(tmax.x, MIN(tmax.y, tmax.z));
+					float advance = 0.0f;
+					bool hit_it = false;
+					int guard = 0;
+					while (advance < max_advance && guard++ < 2000) {
+						const float d = sample(start + dir * advance + Vector3(0, 0, 0));
+						if (d < 0.05f) {
+							hit_it = true;
+							break;
+						}
+						advance += d;
+					}
+					if (hit_it) {
+						hit++;
+					} else {
+						escaped++;
+						if (escaped <= 3) {
+							where += vformat(" (%.1f,%.1f,%.1f)->(%.1f,%.1f,%.1f)", probe.x, probe.y, probe.z, dir.x, dir.y, dir.z);
+						}
+					}
+				}
+				print_line(vformat("BBRAYS probe x=%.1f y=%.2f z=%.1f: %d of %d rays leave the cascade, %d hit.%s", wx, (org.y + py * probe_cells) * cs / y_mult, (org.z + pzi * probe_cells) * cs, escaped, N, hit, where));
+			}
+		}
+		{
+			// A few single rays of the probe in the middle of the room (x = 0, z = 0): the same ray marched by the GPU (MODE_RAYLOG of
+			// sdfgi_integrate.glsl, with the real sampler and texture format) and by the CPU in float on the bytes read back. One line per ray:
+			// where it ends, and every step as cascade:advance:position(cells):distance read. If the lines differ, the GPU reads the field differently.
+			const int probe_cells = S / (probe_axis_count - 1);
+			const int py = CLAMP(int(Math::round((1.5f * y_mult / cs - org.y) / float(probe_cells))), 0, probe_axis_count - 1);
+			const int pxi = CLAMP(int(Math::round((0.0f / cs - org.x) / float(probe_cells))), 0, probe_axis_count - 1);
+			const int pzi = CLAMP(int(Math::round((0.0f / cs - org.z) / float(probe_cells))), 0, probe_axis_count - 1);
+			const uint32_t variant = BBLIGHT_PROBE_RAY_DEFAULTS ^ uint32_t(OS::get_singleton()->get_environment("BBLIGHT_VARIANT").to_int());
+			const float hit_distance = (variant & 32u) ? 1.0f : ((variant & 1u) ? 0.5f : 0.05f);
+			const float step_scale = (variant & 2u) ? 0.5f : 1.0f;
+			const Vector3 probe_cell = Vector3(pxi, py, pzi);
+			const Vector3 probe = probe_cell * probe_cells;
+
+			RID log_buffer = RD::get_singleton()->storage_buffer_create(sizeof(float) * (8 + 48 * 6));
+			Vector<RD::Uniform> uniforms;
+			{
+				RD::Uniform u;
+				u.binding = 1;
+				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+				for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
+					u.append_id(j < cascades.size() ? cascades[j].sdf_tex : RendererRD::TextureStorage::get_singleton()->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+				}
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 6;
+				u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
+				u.append_id(RendererRD::MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 7;
+				u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
+				u.append_id(cascades_ubo);
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 15;
+				u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+				u.append_id(log_buffer);
+				uniforms.push_back(u);
+			}
+			RID log_set = RD::get_singleton()->uniform_set_create(uniforms, gi->sdfgi_shader.integrate.version_get_shader(gi->sdfgi_shader.integrate_shader, SDFGIShader::INTEGRATE_MODE_RAYLOG), 0);
+
+			const Vector3 dirs[] = { Vector3(0, 1, 0), Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1), Vector3(0, -1, 0), Vector3(1, 1, 1), Vector3(-1, 0.5, -1) };
+			for (const Vector3 &d0 : dirs) {
+				Vector3 dir = d0;
+				dir.y *= y_mult;
+				dir.normalize();
+				SDFGIShader::IntegratePushConstant pc = {};
+				pc.grid_size[0] = pc.grid_size[1] = pc.grid_size[2] = S;
+				pc.max_cascades = cascades.size();
+				pc.probe_axis_size = probe_axis_count;
+				pc.cascade = 0;
+				pc.ray_bias = probe_bias;
+				pc.image_size[0] = probe_axis_count * probe_axis_count;
+				pc.image_size[1] = probe_axis_count;
+				pc.scroll[0] = pxi;
+				pc.scroll[1] = py;
+				pc.scroll[2] = pzi;
+				pc.sky_color_or_orientation[0] = dir.x;
+				pc.sky_color_or_orientation[1] = dir.y;
+				pc.sky_color_or_orientation[2] = dir.z;
+				pc.y_mult = y_mult;
+				pc.bblight_flags = 1 | (variant << 1) | (OS::get_singleton()->get_environment("BBLIGHT_EMU").is_empty() ? 0u : 128u);
+				RD::get_singleton()->buffer_clear(log_buffer, 0, sizeof(float) * (8 + 48 * 6));
+				RD::ComputeListID cl = RD::get_singleton()->compute_list_begin();
+				RD::get_singleton()->compute_list_bind_compute_pipeline(cl, gi->sdfgi_shader.integrate_pipeline[SDFGIShader::INTEGRATE_MODE_RAYLOG].get_rid());
+				RD::get_singleton()->compute_list_bind_uniform_set(cl, log_set, 0);
+				RD::get_singleton()->compute_list_set_push_constant(cl, &pc, sizeof(pc));
+				RD::get_singleton()->compute_list_dispatch_threads(cl, 8, 8, 1);
+				RD::get_singleton()->compute_list_end();
+				Vector<uint8_t> bytes = RD::get_singleton()->buffer_get_data(log_buffer);
+				const float *g = (const float *)bytes.ptr();
+				const int gpu_steps = int(g[0]);
+				String gline = vformat("BBRAYLOG gpu dir=(%.2f,%.2f,%.2f) steps=%d hit=%d cascade=%d:", dir.x, dir.y, dir.z, gpu_steps, int(g[1]), int(g[2]));
+				for (int i = 0; i < MIN(gpu_steps, 48); i++) {
+					const float *e = g + 8 + i * 6;
+					gline += vformat(" %d:%.2f:(%.2f,%.2f,%.2f):%.3f", int(e[0]), e[1], e[2], e[3], e[4], e[5]);
+				}
+
+				// The same on the CPU, cascade 0 only (a ray that leaves it goes on in the coarser cascades on the GPU).
+				auto sample = [&](const Vector3 &p_g) {
+					const Vector3 q = p_g - Vector3(0.5, 0.5, 0.5);
+					const int x0 = Math::floor(q.x), y0 = Math::floor(q.y), z0 = Math::floor(q.z);
+					const float fx = q.x - x0, fy = q.y - y0, fz = q.z - z0;
+					float acc = 0.0f;
+					for (int k = 0; k < 8; k++) {
+						const int dx = k & 1, dy = (k >> 1) & 1, dz = (k >> 2) & 1;
+						const int ix = CLAMP(x0 + dx, 0, S - 1), iy2 = CLAMP(y0 + dy, 0, S - 1), iz = CLAMP(z0 + dz, 0, S - 1);
+						const float w = (dx ? fx : 1.0f - fx) * (dy ? fy : 1.0f - fy) * (dz ? fz : 1.0f - fz);
+						acc += w * float(sd[size_t(ix) + size_t(iy2) * S + size_t(iz) * S * S]);
+					}
+					return acc - 1.0f;
+				};
+				// For every position the GPU read: what the CPU gets there with linear and with nearest filtering.
+				String gline2 = "BBRAYLOG gpu-vs-cpu-at-gpu-positions (gpu/linear/nearest):";
+				for (int i = 0; i < MIN(gpu_steps, 48); i++) {
+					const float *e = g + 8 + i * 6;
+					const Vector3 at(e[2], e[3], e[4]);
+					const int nx = CLAMP(int(Math::floor(at.x)), 0, S - 1), ny = CLAMP(int(Math::floor(at.y)), 0, S - 1), nz = CLAMP(int(Math::floor(at.z)), 0, S - 1);
+					gline2 += vformat(" %.3f/%.3f/%d", e[5], sample(at), int(sd[size_t(nx) + size_t(ny) * S + size_t(nz) * S * S]) - 1);
+				}
+				print_line(gline);
+				print_line(gline2);
+
+				const Vector3 inv = Vector3(1.0f / dir.x, 1.0f / dir.y, 1.0f / dir.z);
+				const float bias_cells = probe_bias / MAX(Math::abs(dir.x), MAX(Math::abs(dir.y), Math::abs(dir.z)));
+				const Vector3 start = probe + dir * bias_cells;
+				const Vector3 t0 = -start * inv, t1 = (Vector3(S, S, S) - start) * inv;
+				const Vector3 tmax = Vector3(MAX(t0.x, t1.x), MAX(t0.y, t1.y), MAX(t0.z, t1.z));
+				const float max_advance = MIN(tmax.x, MIN(tmax.y, tmax.z));
+				float advance = 0.0f;
+				bool hit_it = false;
+				int n = 0;
+				String cline;
+				while (advance < max_advance && n < 400) {
+					const Vector3 at = start + dir * advance;
+					const float dist = sample(at);
+					if (n < 48) {
+						cline += vformat(" 0:%.2f:(%.2f,%.2f,%.2f):%.3f", advance, at.x, at.y, at.z, dist);
+					}
+					n++;
+					if (dist < hit_distance) {
+						hit_it = true;
+						break;
+					}
+					advance += dist * step_scale;
+				}
+				print_line(vformat("BBRAYLOG cpu dir=(%.2f,%.2f,%.2f) steps=%d hit=%d:", dir.x, dir.y, dir.z, n, hit_it ? 1 : 0) + cline);
+			}
+			RD::get_singleton()->free_rid(log_set);
+			RD::get_singleton()->free_rid(log_buffer);
+		}
+		Vector<uint8_t> pic;
+		pic.resize(S * S);
+		const int iy = CLAMP(int(Math::floor(1.5f * y_mult / cs)) - org.y, 0, S - 1);
+		for (int z = 0; z < S; z++) {
+			for (int x = 0; x < S; x++) {
+				const uint8_t v = sd[size_t(x) + size_t(iy) * S + size_t(z) * S * S];
+				pic.write[x + z * S] = v == 0 ? 255 : (v < 10 ? v * 12 : 120);
+			}
+		}
+		Ref<Image> img = Image::create_from_data(S, S, false, Image::FORMAT_L8, pic);
+		img->resize(S * 4, S * 4, Image::INTERPOLATE_NEAREST);
+		img->save_png("user://bblight_sdf_slice.png");
+		print_line(vformat("BBSDFSLICE written to %s (cascade 0 origin %s, cell %f)", OS::get_singleton()->get_user_data_dir() + "/bblight_sdf_slice.png", String(Vector3(org)), cs));
+	}
+	{
+		// The light that the room of tests/bblight sees, stage by stage, so that one run on a machine shows where two machines start to differ:
+		// 1. the light of the voxels (direct light pass of SDFGI) along the same line as BBSDFROW: red x 1000, weight of the +x and -x face (0 to 9);
+		// 2. the light of all voxels in the room (|x|, |z| < 3 m, 0.1 to 2.9 m high), on its walls, and outside of it (within 8 m);
+		// 3. the irradiance of the probes (mean of all texels of the octahedral map, red+green+blue / 3 x 1000) as a map of the layers at the heights of the room.
+		const int S = cascade_size;
+		const float cs = cascades[0].cell_size;
+		const Vector3i org = cascades[0].position - Vector3i(1, 1, 1) * int32_t(S >> 1);
+		Vector<uint8_t> ld = RD::get_singleton()->texture_get_data(cascades[0].light_data, 0);
+		Vector<uint8_t> a0 = RD::get_singleton()->texture_get_data(cascades[0].light_aniso_0_tex, 0);
+		const uint32_t *lp = (const uint32_t *)ld.ptr();
+		const uint8_t *q0 = a0.ptr();
+		auto decode = [](uint32_t v, double &r_r, double &r_g, double &r_b) {
+			const double m = Math::pow(2.0, double(v >> 27) - 24.0);
+			r_r = double(v & 0x1FF) * m;
+			r_g = double((v >> 9) & 0x1FF) * m;
+			r_b = double((v >> 18) & 0x1FF) * m;
+		};
+		String row = "BBLIGHTROW x=-4..4 step 0.2 (red*1000/+x/-x):";
+		for (int i = 0; i < 40; i++) {
+			const int ix = CLAMP(int(Math::floor((-4.0f + 0.2f * i + 0.1f) / cs)) - org.x, 0, S - 1);
+			const int iy = CLAMP(int(Math::floor(1.5f * y_mult / cs)) - org.y, 0, S - 1);
+			const int iz = CLAMP(int(Math::floor(0.1f / cs)) - org.z, 0, S - 1);
+			const size_t idx = size_t(ix) + size_t(iy) * S + size_t(iz) * S * S;
+			double r, g, b;
+			decode(lp[idx], r, g, b);
+			row += vformat(" %d/%d/%d", (int)Math::round(r * 1000.0), (int)Math::round(q0[idx * 4 + 0] / 255.0 * 9.0), (int)Math::round(q0[idx * 4 + 3] / 255.0 * 9.0));
+		}
+		print_line(row);
+		double sums[3][3] = {};
+		int counts[3] = {};
+		for (int z = 0; z < S; z++) {
+			for (int y = 0; y < S; y++) {
+				for (int x = 0; x < S; x++) {
+					const uint32_t v = lp[size_t(x) + size_t(y) * S + size_t(z) * S * S];
+					if (v == 0) {
+						continue;
+					}
+					const float wx = (org.x + x + 0.5f) * cs, wy = (org.y + y + 0.5f) * cs / y_mult, wz = (org.z + z + 0.5f) * cs;
+					if (Math::abs(wx) > 8 || Math::abs(wz) > 8 || wy < -1 || wy > 6) {
+						continue;
+					}
+					const bool inside = Math::abs(wx) < 3.0f && Math::abs(wz) < 3.0f && wy > 0.1f && wy < 2.9f;
+					const bool wall = !inside && Math::abs(wx) < 3.5f && Math::abs(wz) < 3.5f && wy > -0.1f && wy < 3.5f;
+					const int k = inside ? 0 : (wall ? 1 : 2);
+					double r, g, b;
+					decode(v, r, g, b);
+					sums[k][0] += r;
+					sums[k][1] += g;
+					sums[k][2] += b;
+					counts[k]++;
+				}
+			}
+		}
+		const char *names[3] = { "room interior", "walls", "outside" };
+		for (int k = 0; k < 3; k++) {
+			print_line(vformat("BBLIGHTSUM %s: %d lit voxels, sum R %f G %f B %f", names[k], counts[k], sums[k][0], sums[k][1], sums[k][2]));
+		}
+
+		Vector<uint8_t> pd = RD::get_singleton()->texture_get_data(lightprobe_data, 0);
+		const uint32_t *pp = (const uint32_t *)pd.ptr();
+		const int osz = SDFGI::LIGHTPROBE_OCT_SIZE + 2;
+		const int axis = probe_axis_count;
+		const int width = axis * axis * osz;
+		const float spacing = float(S) / float(axis - 1) * cs;
+		const Vector3 poff = Vector3(org) * cs;
+		const int py0 = CLAMP(int(Math::round((1.5f * y_mult - poff.y) / spacing)), 0, axis - 1);
+		for (int py = MAX(py0 - 1, 0); py <= MIN(py0 + 1, axis - 1); py++) {
+			print_line(vformat("BBPROBEMAP layer y(world)=%f: rows z=-4.8..4.8, columns x=-4.8..4.8 (probe spacing %f m), mean irradiance x 1000", (poff.y + py * spacing) / y_mult, spacing / 1.0));
+			for (int pz = 0; pz < axis; pz++) {
+				const float wz = poff.z + pz * spacing;
+				if (Math::abs(wz) > 5.0f) {
+					continue;
+				}
+				String line = vformat("z=%.1f:", wz);
+				for (int px = 0; px < axis; px++) {
+					const float wx = poff.x + px * spacing;
+					if (Math::abs(wx) > 5.0f) {
+						continue;
+					}
+					double sum = 0;
+					for (int oy = 0; oy < osz; oy++) {
+						for (int ox = 0; ox < osz; ox++) {
+							const int X = (px + pz * axis) * osz + ox;
+							const int Y = py * osz + oy;
+							double r, g, b;
+							decode(pp[size_t(X) + size_t(Y) * width], r, g, b);
+							sum += (r + g + b) / 3.0;
+						}
+					}
+					line += vformat(" %d@x%.1f", (int)Math::round(sum / (osz * osz) * 1000.0), wx);
+				}
+				print_line(line);
+			}
+		}
+	}
+	for (uint32_t ci = 0; ci < MIN<uint32_t>(cascades.size(), 3); ci++) {
+		Vector<uint8_t> d = RD::get_singleton()->texture_get_data(lightprobe_data, ci);
+		const uint32_t *p = (const uint32_t *)d.ptr();
+		const size_t n = d.size() / 4;
+		double r = 0, g = 0, b = 0;
+		for (size_t i = 0; i < n; i++) {
+			const uint32_t v = p[i];
+			if (v == 0) {
+				continue;
+			}
+			const double m = Math::pow(2.0, double(v >> 27) - 24.0);
+			r += double(v & 0x1FF) * m;
+			g += double((v >> 9) & 0x1FF) * m;
+			b += double((v >> 18) & 0x1FF) * m;
+		}
+		print_line(vformat("BBPROBE cascade %d sumR %f sumG %f sumB %f redness %f", (int)ci, r, g, b, r - g));
+	}
+}
+#endif
+
+void GI::SDFGI::bblight_light_dynamic() {
+	// The objects throw light back: after the direct light pass of SDFGI, the surfaces of the objects write the light they receive
+	// into the light textures of the cascade, where the probe rays that hit the object read it.
+	bool any = false;
+	for (uint32_t ci = 0; ci < bblight_frame_cascades; ci++) {
+		any = any || bblight_frame_bounce[ci];
+	}
+	if (!any || bblight_proxy_buffer.is_null()) {
+		return;
+	}
+	const int32_t half = int32_t(cascade_size >> 1);
+	const uint32_t slots = SDFProxyRegistry::MAX_PROXIES;
+
+	RD::get_singleton()->draw_command_begin_label("BBLight Light Of Dynamic Objects");
+	for (uint32_t ci = 0; ci < bblight_frame_cascades; ci++) {
+		if (!bblight_frame_bounce[ci]) {
+			continue;
+		}
+		Cascade &c = cascades[ci];
+		// The light textures as they are now (the direct light of this frame is in), so the objects can be taken out again.
+		if (c.bblight_light_backup.is_null()) {
+			RD::TextureFormat tf;
+			tf.width = cascade_size;
+			tf.height = cascade_size;
+			tf.depth = cascade_size;
+			tf.texture_type = RD::TEXTURE_TYPE_3D;
+			tf.usage_bits = RD::TEXTURE_USAGE_CAN_COPY_TO_BIT | RD::TEXTURE_USAGE_CAN_COPY_FROM_BIT;
+			tf.format = RD::DATA_FORMAT_R32_UINT;
+			c.bblight_light_backup = RD::get_singleton()->texture_create(tf, RD::TextureView());
+			RD::get_singleton()->set_resource_name(c.bblight_light_backup, "BBLight Light Backup Texture");
+			tf.format = RD::DATA_FORMAT_R8G8B8A8_UNORM;
+			c.bblight_aniso0_backup = RD::get_singleton()->texture_create(tf, RD::TextureView());
+			RD::get_singleton()->set_resource_name(c.bblight_aniso0_backup, "BBLight Aniso 0 Backup Texture");
+			tf.format = RD::DATA_FORMAT_R8G8_UNORM;
+			c.bblight_aniso1_backup = RD::get_singleton()->texture_create(tf, RD::TextureView());
+			RD::get_singleton()->set_resource_name(c.bblight_aniso1_backup, "BBLight Aniso 1 Backup Texture");
+		}
+		const Vector3 size = Vector3(cascade_size, cascade_size, cascade_size);
+		RD::get_singleton()->texture_copy(c.light_data, c.bblight_light_backup, Vector3(), Vector3(), size, 0, 0, 0, 0);
+		RD::get_singleton()->texture_copy(c.light_aniso_0_tex, c.bblight_aniso0_backup, Vector3(), Vector3(), size, 0, 0, 0, 0);
+		RD::get_singleton()->texture_copy(c.light_aniso_1_tex, c.bblight_aniso1_backup, Vector3(), Vector3(), size, 0, 0, 0, 0);
+	}
+
+	RD::ComputeListID compute_list = RD::get_singleton()->compute_list_begin();
+	RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, gi->sdfgi_shader.bblight_bounce_pipeline.get_rid());
+	for (uint32_t ci = 0; ci < bblight_frame_cascades; ci++) {
+		if (!bblight_frame_bounce[ci]) {
+			continue;
+		}
+		Cascade &c = cascades[ci];
+		const uint64_t signature = gi->bblight_field_atlas.get_id();
+		if (c.bblight_bounce_uniform_set.is_null() || !RD::get_singleton()->uniform_set_is_valid(c.bblight_bounce_uniform_set) || c.bblight_bounce_signature != signature) {
+			if (c.bblight_bounce_uniform_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(c.bblight_bounce_uniform_set)) {
+				RD::get_singleton()->free_rid(c.bblight_bounce_uniform_set);
+			}
+			c.bblight_bounce_signature = signature;
+			Vector<RD::Uniform> uniforms;
+			{
+				RD::Uniform u;
+				u.binding = 1;
+				u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+				u.append_id(bblight_proxy_buffer);
+				uniforms.push_back(u);
+			}
+			{
+				RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
+				RD::Uniform u;
+				u.binding = 2;
+				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+				u.append_id(gi->bblight_field_atlas.is_valid() ? gi->bblight_field_atlas : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 3;
+				u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
+				u.append_id(RendererRD::MaterialStorage::get_singleton()->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 4;
+				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+				u.append_id(c.sdf_tex);
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 5;
+				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+				u.append_id(c.light_data);
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 6;
+				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+				u.append_id(c.light_aniso_0_tex);
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 7;
+				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+				u.append_id(c.light_aniso_1_tex);
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 8;
+				u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+				u.append_id(c.lights_buffer);
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 9;
+				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+				u.append_id(lightprobe_texture);
+				uniforms.push_back(u);
+			}
+			{
+				RD::Uniform u;
+				u.binding = 10;
+				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+				u.append_id(c.sdf_backup_tex);
+				uniforms.push_back(u);
+			}
+			c.bblight_bounce_uniform_set = RD::get_singleton()->uniform_set_create(uniforms, gi->sdfgi_shader.bblight_bounce_shader_version, 0);
+		}
+
+		SDFGIShader::BBLightStampPushConstant push_constant;
+		push_constant.first_proxy = ci * slots;
+		push_constant.proxy_count = bblight_frame_counts[ci];
+		push_constant.grid_size = cascade_size;
+		push_constant.meters_to_cells = MIN(1.0f, y_mult) / c.cell_size;
+		push_constant.cascade_offset[0] = float(c.position.x - half) * c.cell_size;
+		push_constant.cascade_offset[1] = float(c.position.y - half) * c.cell_size;
+		push_constant.cascade_offset[2] = float(c.position.z - half) * c.cell_size;
+		push_constant.light_count = cascade_dynamic_light_count[ci];
+		push_constant.cell_size = c.cell_size;
+		push_constant.bounce_feedback = bounce_feedback;
+		push_constant.probe_axis_size = probe_axis_count;
+		push_constant.cascade = ci;
+
+		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, c.bblight_bounce_uniform_set, 0);
+		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(SDFGIShader::BBLightStampPushConstant));
+		RD::get_singleton()->compute_list_dispatch_threads(compute_list, cascade_size, cascade_size, cascade_size);
+		c.bblight_light_stamped = true;
+	}
+	RD::get_singleton()->compute_list_end();
+	RD::get_singleton()->draw_command_end_label();
+}
+#endif
 
 void GI::SDFGI::debug_draw(uint32_t p_view_count, const Projection *p_projections, const Transform3D &p_transform, int p_width, int p_height, RID p_render_target, RID p_texture, const Vector<RID> &p_texture_views) {
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
@@ -1907,158 +2988,182 @@ void GI::SDFGI::pre_process_gi(const Transform3D &p_transform, RenderDataRD *p_r
 	RD::get_singleton()->buffer_update(gi->sdfgi_ubo, 0, sizeof(SDFGIData), &sdfgi_data);
 
 	/* Update dynamic lights in SDFGI cascades */
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+	if (!bblight_rt_lights_buffer.is_valid()) {
+		bblight_rt_lights_buffer = RD::get_singleton()->storage_buffer_create(sizeof(SDFGIShader::Light) * SDFGI::MAX_DYNAMIC_LIGHTS);
+	}
+#endif
 
 	for (uint32_t i = 0; i < cascades.size(); i++) {
 		SDFGI::Cascade &cascade = cascades[i];
 
-		SDFGIShader::Light lights[SDFGI::MAX_DYNAMIC_LIGHTS];
-		uint32_t idx = 0;
-		for (uint32_t j = 0; j < (uint32_t)p_render_data->sdfgi_update_data->directional_lights->size(); j++) {
-			if (idx == SDFGI::MAX_DYNAMIC_LIGHTS) {
-				break;
-			}
-
-			RID light_instance = p_render_data->sdfgi_update_data->directional_lights->get(j);
-			ERR_CONTINUE(!light_storage->owns_light_instance(light_instance));
-
-			RID light = light_storage->light_instance_get_base_light(light_instance);
-			Transform3D light_transform = light_storage->light_instance_get_base_transform(light_instance);
-
-			if (RSG::light_storage->light_directional_get_sky_mode(light) == RSE::LIGHT_DIRECTIONAL_SKY_MODE_SKY_ONLY) {
-				continue;
-			}
-
-			Vector3 dir = -light_transform.basis.get_column(Vector3::AXIS_Z);
-			dir.y *= y_mult;
-			dir.normalize();
-			lights[idx].direction[0] = dir.x;
-			lights[idx].direction[1] = dir.y;
-			lights[idx].direction[2] = dir.z;
-			Color color = RSG::light_storage->light_get_color(light);
-			color = color.srgb_to_linear();
-			lights[idx].color[0] = color.r;
-			lights[idx].color[1] = color.g;
-			lights[idx].color[2] = color.b;
-			lights[idx].type = RSE::LIGHT_DIRECTIONAL;
-			lights[idx].energy = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_ENERGY) * RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
-			if (RendererSceneRenderRD::get_singleton()->is_using_physical_light_units()) {
-				lights[idx].energy *= RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INTENSITY);
-			}
-
-			if (p_render_data->camera_attributes.is_valid()) {
-				lights[idx].energy *= RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
-			}
-
-			lights[idx].has_shadow = RSG::light_storage->light_has_shadow(light);
-
-			idx++;
-		}
-
-		AABB cascade_aabb;
-		cascade_aabb.position = Vector3((Vector3i(1, 1, 1) * -int32_t(cascade_size >> 1) + cascade.position)) * cascade.cell_size;
-		cascade_aabb.size = Vector3(1, 1, 1) * cascade_size * cascade.cell_size;
-
-		for (uint32_t j = 0; j < p_render_data->sdfgi_update_data->positional_light_count; j++) {
-			if (idx == SDFGI::MAX_DYNAMIC_LIGHTS) {
-				break;
-			}
-
-			RID light_instance = p_render_data->sdfgi_update_data->positional_light_instances[j];
-			ERR_CONTINUE(!light_storage->owns_light_instance(light_instance));
-
-			RID light = light_storage->light_instance_get_base_light(light_instance);
-			AABB light_aabb = light_storage->light_instance_get_base_aabb(light_instance);
-			Transform3D light_transform = light_storage->light_instance_get_base_transform(light_instance);
-
-			uint32_t max_sdfgi_cascade = RSG::light_storage->light_get_max_sdfgi_cascade(light);
-			if (i > max_sdfgi_cascade) {
-				continue;
-			}
-
-			if (!cascade_aabb.intersects(light_aabb)) {
-				continue;
-			}
-
-			Vector3 dir = -light_transform.basis.get_column(Vector3::AXIS_Z);
-			Vector2 area_size = RSG::light_storage->light_area_get_size(light);
-			//faster to not do this here
-			//dir.y *= y_mult;
-			//dir.normalize();
-			lights[idx].direction[0] = dir.x;
-			lights[idx].direction[1] = dir.y;
-			lights[idx].direction[2] = dir.z;
-			Vector3 pos = light_transform.origin;
-			pos.y *= y_mult;
-			lights[idx].position[0] = pos.x;
-			lights[idx].position[1] = pos.y;
-			lights[idx].position[2] = pos.z;
-			Color color = RSG::light_storage->light_get_color(light);
-			color = color.srgb_to_linear();
-			lights[idx].color[0] = color.r;
-			lights[idx].color[1] = color.g;
-			lights[idx].color[2] = color.b;
-			lights[idx].type = RSG::light_storage->light_get_type(light);
-
-			lights[idx].energy = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_ENERGY) * RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
-			if (RendererSceneRenderRD::get_singleton()->is_using_physical_light_units()) {
-				lights[idx].energy *= RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INTENSITY);
-
-				// Convert from Luminous Power to Luminous Intensity
-				if (lights[idx].type == RSE::LIGHT_OMNI) {
-					lights[idx].energy *= 1.0 / (Math::PI * 4.0);
-				} else if (lights[idx].type == RSE::LIGHT_AREA) {
-					lights[idx].energy *= 1.0 / (Math::PI * 2.0);
-				} else if (lights[idx].type == RSE::LIGHT_SPOT) {
-					// Spot Lights are not physically accurate, Luminous Intensity should change in relation to the cone angle.
-					// We make this assumption to keep them easy to control.
-					lights[idx].energy *= 1.0 / Math::PI;
+		// Pass 0 fills the light list of the cascade; for the outermost cascade pass 1 fills the list of the RT probe rays.
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+		const int pass_count = (i + 1 == cascades.size()) ? 2 : 1;
+#else
+		const int pass_count = 1;
+#endif
+		for (int pass = 0; pass < pass_count; pass++) {
+			SDFGIShader::Light lights[SDFGI::MAX_DYNAMIC_LIGHTS];
+			uint32_t idx = 0;
+			for (uint32_t j = 0; j < (uint32_t)p_render_data->sdfgi_update_data->directional_lights->size(); j++) {
+				if (idx == SDFGI::MAX_DYNAMIC_LIGHTS) {
+					break;
 				}
-			}
 
-			if (p_render_data->camera_attributes.is_valid()) {
-				lights[idx].energy *= RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
-			}
+				RID light_instance = p_render_data->sdfgi_update_data->directional_lights->get(j);
+				ERR_CONTINUE(!light_storage->owns_light_instance(light_instance));
 
-			lights[idx].has_shadow = RSG::light_storage->light_has_shadow(light);
-			lights[idx].attenuation = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_ATTENUATION);
-			lights[idx].radius = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_RANGE);
-			lights[idx].cos_spot_angle = Math::cos(Math::deg_to_rad(RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_SPOT_ANGLE)));
-			lights[idx].inv_spot_attenuation = 1.0f / RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_SPOT_ATTENUATION);
+				RID light = light_storage->light_instance_get_base_light(light_instance);
+				Transform3D light_transform = light_storage->light_instance_get_base_transform(light_instance);
 
-			if (lights[idx].type == RSE::LIGHT_AREA) {
-				Vector3 area_vec_a = light_transform.basis.get_column(0).normalized() * area_size.x;
-				Vector3 area_vec_b = light_transform.basis.get_column(1).normalized() * area_size.y;
-				Rect2 proj_rect = texture_storage->area_light_atlas_get_texture_rect(RSG::light_storage->light_area_get_texture(light));
-				lights[idx].area_width[0] = area_vec_a.x;
-				lights[idx].area_width[1] = area_vec_a.y;
-				lights[idx].area_width[2] = area_vec_a.z;
-				lights[idx].area_height[0] = area_vec_b.x;
-				lights[idx].area_height[1] = area_vec_b.y;
-				lights[idx].area_height[2] = area_vec_b.z;
-				lights[idx].area_projector_rect[0] = proj_rect.position.x;
-				lights[idx].area_projector_rect[1] = proj_rect.position.y;
-				lights[idx].area_projector_rect[2] = proj_rect.size.x;
-				lights[idx].area_projector_rect[3] = proj_rect.size.y;
-
-				Size2i texture_size = proj_rect.size * texture_storage->area_light_atlas_get_size();
-				lights[idx].cos_spot_angle = MIN(Math::floor(Math::log2(MAX(MIN(texture_size.x, texture_size.y), 1.0f))), texture_storage->area_light_atlas_get_mipmaps()) - 1.0f; // max mipmaps
-				lights[idx].inv_spot_attenuation = 1.0f / (lights[idx].radius + area_size.length() / 2.0f); // center range
-
-				if (RSG::light_storage->light_area_get_normalize_energy(light)) {
-					// normalization to make larger lights output same amount of light as smaller lights with same energy
-					float surface_area = area_size.x * area_size.y;
-					lights[idx].energy /= surface_area;
+				if (RSG::light_storage->light_directional_get_sky_mode(light) == RSE::LIGHT_DIRECTIONAL_SKY_MODE_SKY_ONLY) {
+					continue;
 				}
+
+				Vector3 dir = -light_transform.basis.get_column(Vector3::AXIS_Z);
+				dir.y *= y_mult;
+				dir.normalize();
+				lights[idx].direction[0] = dir.x;
+				lights[idx].direction[1] = dir.y;
+				lights[idx].direction[2] = dir.z;
+				Color color = RSG::light_storage->light_get_color(light);
+				color = color.srgb_to_linear();
+				lights[idx].color[0] = color.r;
+				lights[idx].color[1] = color.g;
+				lights[idx].color[2] = color.b;
+				lights[idx].type = RSE::LIGHT_DIRECTIONAL;
+				lights[idx].energy = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_ENERGY) * RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
+				if (RendererSceneRenderRD::get_singleton()->is_using_physical_light_units()) {
+					lights[idx].energy *= RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INTENSITY);
+				}
+
+				if (p_render_data->camera_attributes.is_valid()) {
+					lights[idx].energy *= RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
+				}
+
+				lights[idx].has_shadow = RSG::light_storage->light_has_shadow(light);
+
+				idx++;
 			}
 
-			idx++;
-		}
+			AABB cascade_aabb;
+			cascade_aabb.position = Vector3((Vector3i(1, 1, 1) * -int32_t(cascade_size >> 1) + cascade.position)) * cascade.cell_size;
+			cascade_aabb.size = Vector3(1, 1, 1) * cascade_size * cascade.cell_size;
 
-		if (idx > 0) {
-			RD::get_singleton()->buffer_update(cascade.lights_buffer, 0, idx * sizeof(SDFGIShader::Light), lights);
-		}
+			for (uint32_t j = 0; j < p_render_data->sdfgi_update_data->positional_light_count; j++) {
+				if (idx == SDFGI::MAX_DYNAMIC_LIGHTS) {
+					break;
+				}
 
-		cascade_dynamic_light_count[i] = idx;
+				RID light_instance = p_render_data->sdfgi_update_data->positional_light_instances[j];
+				ERR_CONTINUE(!light_storage->owns_light_instance(light_instance));
+
+				RID light = light_storage->light_instance_get_base_light(light_instance);
+				AABB light_aabb = light_storage->light_instance_get_base_aabb(light_instance);
+				Transform3D light_transform = light_storage->light_instance_get_base_transform(light_instance);
+
+				uint32_t max_sdfgi_cascade = RSG::light_storage->light_get_max_sdfgi_cascade(light);
+				if (pass == 0 && i > max_sdfgi_cascade) {
+					continue;
+				}
+
+				if (!cascade_aabb.intersects(light_aabb)) {
+					continue;
+				}
+
+				Vector3 dir = -light_transform.basis.get_column(Vector3::AXIS_Z);
+				Vector2 area_size = RSG::light_storage->light_area_get_size(light);
+				//faster to not do this here
+				//dir.y *= y_mult;
+				//dir.normalize();
+				lights[idx].direction[0] = dir.x;
+				lights[idx].direction[1] = dir.y;
+				lights[idx].direction[2] = dir.z;
+				Vector3 pos = light_transform.origin;
+				pos.y *= y_mult;
+				lights[idx].position[0] = pos.x;
+				lights[idx].position[1] = pos.y;
+				lights[idx].position[2] = pos.z;
+				Color color = RSG::light_storage->light_get_color(light);
+				color = color.srgb_to_linear();
+				lights[idx].color[0] = color.r;
+				lights[idx].color[1] = color.g;
+				lights[idx].color[2] = color.b;
+				lights[idx].type = RSG::light_storage->light_get_type(light);
+
+				lights[idx].energy = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_ENERGY) * RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INDIRECT_ENERGY);
+				if (RendererSceneRenderRD::get_singleton()->is_using_physical_light_units()) {
+					lights[idx].energy *= RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_INTENSITY);
+
+					// Convert from Luminous Power to Luminous Intensity
+					if (lights[idx].type == RSE::LIGHT_OMNI) {
+						lights[idx].energy *= 1.0 / (Math::PI * 4.0);
+					} else if (lights[idx].type == RSE::LIGHT_AREA) {
+						lights[idx].energy *= 1.0 / (Math::PI * 2.0);
+					} else if (lights[idx].type == RSE::LIGHT_SPOT) {
+						// Spot Lights are not physically accurate, Luminous Intensity should change in relation to the cone angle.
+						// We make this assumption to keep them easy to control.
+						lights[idx].energy *= 1.0 / Math::PI;
+					}
+				}
+
+				if (p_render_data->camera_attributes.is_valid()) {
+					lights[idx].energy *= RSG::camera_attributes->camera_attributes_get_exposure_normalization_factor(p_render_data->camera_attributes);
+				}
+
+				lights[idx].has_shadow = RSG::light_storage->light_has_shadow(light);
+				lights[idx].attenuation = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_ATTENUATION);
+				lights[idx].radius = RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_RANGE);
+				lights[idx].cos_spot_angle = Math::cos(Math::deg_to_rad(RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_SPOT_ANGLE)));
+				lights[idx].inv_spot_attenuation = 1.0f / RSG::light_storage->light_get_param(light, RSE::LIGHT_PARAM_SPOT_ATTENUATION);
+
+				if (lights[idx].type == RSE::LIGHT_AREA) {
+					Vector3 area_vec_a = light_transform.basis.get_column(0).normalized() * area_size.x;
+					Vector3 area_vec_b = light_transform.basis.get_column(1).normalized() * area_size.y;
+					Rect2 proj_rect = texture_storage->area_light_atlas_get_texture_rect(RSG::light_storage->light_area_get_texture(light));
+					lights[idx].area_width[0] = area_vec_a.x;
+					lights[idx].area_width[1] = area_vec_a.y;
+					lights[idx].area_width[2] = area_vec_a.z;
+					lights[idx].area_height[0] = area_vec_b.x;
+					lights[idx].area_height[1] = area_vec_b.y;
+					lights[idx].area_height[2] = area_vec_b.z;
+					lights[idx].area_projector_rect[0] = proj_rect.position.x;
+					lights[idx].area_projector_rect[1] = proj_rect.position.y;
+					lights[idx].area_projector_rect[2] = proj_rect.size.x;
+					lights[idx].area_projector_rect[3] = proj_rect.size.y;
+
+					Size2i texture_size = proj_rect.size * texture_storage->area_light_atlas_get_size();
+					lights[idx].cos_spot_angle = MIN(Math::floor(Math::log2(MAX(MIN(texture_size.x, texture_size.y), 1.0f))), texture_storage->area_light_atlas_get_mipmaps()) - 1.0f; // max mipmaps
+					lights[idx].inv_spot_attenuation = 1.0f / (lights[idx].radius + area_size.length() / 2.0f); // center range
+
+					if (RSG::light_storage->light_area_get_normalize_energy(light)) {
+						// normalization to make larger lights output same amount of light as smaller lights with same energy
+						float surface_area = area_size.x * area_size.y;
+						lights[idx].energy /= surface_area;
+					}
+				}
+
+				idx++;
+			}
+
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+			if (pass == 1) {
+				// The list of the RT probe rays: every light that reaches the outermost cascade, whatever its maximum cascade is (a light cache of
+				// the coarsest cascade does not need a light that only matters up close, direct shading of an RT hit does).
+				if (idx > 0) {
+					RD::get_singleton()->buffer_update(bblight_rt_lights_buffer, 0, idx * sizeof(SDFGIShader::Light), lights);
+				}
+				bblight_rt_light_count = idx;
+				continue;
+			}
+#endif
+			if (idx > 0) {
+				RD::get_singleton()->buffer_update(cascade.lights_buffer, 0, idx * sizeof(SDFGIShader::Light), lights);
+			}
+
+			cascade_dynamic_light_count[i] = idx;
+		}
 	}
 }
 
@@ -2164,6 +3269,7 @@ void GI::SDFGI::render_region(Ref<RenderSceneBuffersRD> p_render_buffers, int p_
 				ipush_constant.sky_color_or_orientation[2] = 0;
 				ipush_constant.y_mult = y_mult;
 				ipush_constant.store_ambient_texture = false;
+				ipush_constant.bblight_flags = 0;
 
 				ipush_constant.image_size[0] = probe_axis_count * probe_axis_count;
 				ipush_constant.image_size[1] = probe_axis_count;
@@ -3521,6 +4627,7 @@ GI::GI() {
 	sdfgi_ray_count = RSE::EnvironmentSDFGIRayCount(CLAMP(int32_t(GLOBAL_GET("rendering/global_illumination/sdfgi/probe_ray_count")), 0, int32_t(RSE::ENV_SDFGI_RAY_COUNT_MAX - 1)));
 	sdfgi_frames_to_converge = RSE::EnvironmentSDFGIFramesToConverge(CLAMP(int32_t(GLOBAL_GET("rendering/global_illumination/sdfgi/frames_to_converge")), 0, int32_t(RSE::ENV_SDFGI_CONVERGE_MAX - 1)));
 	sdfgi_frames_to_update_light = RSE::EnvironmentSDFGIFramesToUpdateLight(CLAMP(int32_t(GLOBAL_GET("rendering/global_illumination/sdfgi/frames_to_update_lights")), 0, int32_t(RSE::ENV_SDFGI_UPDATE_LIGHT_MAX - 1)));
+	sdfgi_stagger_scroll = GLOBAL_GET("rendering/global_illumination/sdfgi/stagger_cascade_scroll");
 }
 
 GI::~GI() {
@@ -3531,6 +4638,16 @@ GI::~GI() {
 	}
 
 	sdfgi_shader.debug_pipeline.free();
+#ifndef BBLIGHT_DISABLED
+	if (bblight_field_atlas.is_valid()) {
+		RD::get_singleton()->free_rid(bblight_field_atlas);
+	}
+	sdfgi_shader.bblight_stamp_pipeline.free();
+	sdfgi_shader.bblight_bounce_pipeline.free();
+	if (sdfgi_shader.bblight_stamp_shader.is_valid()) {
+		sdfgi_shader.bblight_stamp.version_free(sdfgi_shader.bblight_stamp_shader);
+	}
+#endif
 
 	for (int i = 0; i < SDFGIShader::DIRECT_LIGHT_MODE_MAX; i++) {
 		sdfgi_shader.direct_light_pipeline[i].free();
@@ -3539,6 +4656,15 @@ GI::~GI() {
 	for (int i = 0; i < SDFGIShader::INTEGRATE_MODE_MAX; i++) {
 		sdfgi_shader.integrate_pipeline[i].free();
 	}
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+	sdfgi_shader.integrate_rt_pipeline.free();
+	if (sdfgi_shader.integrate_rt_set.is_valid() && RD::get_singleton()->uniform_set_is_valid(sdfgi_shader.integrate_rt_set)) {
+		RD::get_singleton()->free_rid(sdfgi_shader.integrate_rt_set);
+	}
+	if (sdfgi_shader.integrate_rt_shader.is_valid()) {
+		sdfgi_shader.integrate_rt.version_free(sdfgi_shader.integrate_rt_shader);
+	}
+#endif
 
 	for (int i = 0; i < SDFGIShader::PRE_PROCESS_MAX; i++) {
 		sdfgi_shader.preprocess_pipeline[i].free();
@@ -3681,6 +4807,15 @@ void GI::init(SkyRD *p_sky) {
 		integrate_modes.push_back("\n#define MODE_STORE\n");
 		integrate_modes.push_back("\n#define MODE_SCROLL\n");
 		integrate_modes.push_back("\n#define MODE_SCROLL_STORE\n");
+#ifdef DEBUG_ENABLED
+		integrate_modes.push_back("\n#define MODE_RAYLOG\n");
+#endif
+#ifdef DEBUG_ENABLED
+		defines += "\n#define BBLIGHT_EMU_FILTER\n";
+#endif
+#if !defined(BBLIGHT_DISABLED) && !defined(RAYTRACING_DISABLED)
+		sdfgi_shader.integrate_rt_defines = defines;
+#endif
 		sdfgi_shader.integrate.initialize(integrate_modes, defines);
 		sdfgi_shader.integrate_shader = sdfgi_shader.integrate.version_create();
 
@@ -3718,6 +4853,12 @@ void GI::init(SkyRD *p_sky) {
 	{
 		//calculate tables
 		String defines = "\n#define SDFGI_OCT_SIZE " + itos(SDFGI::LIGHTPROBE_OCT_SIZE) + "\n";
+#ifndef BBLIGHT_DISABLED
+		defines += "\n#define BBLIGHT_VISIBILITY\n";
+#ifdef DEBUG_ENABLED
+		defines += "\n#define BBLIGHT_EMU_FILTER\n";
+#endif
+#endif
 
 		Vector<ShaderRD::VariantDefine> variants;
 		for (uint32_t vrs = 0; vrs < 2; vrs++) {
@@ -3780,6 +4921,19 @@ void GI::init(SkyRD *p_sky) {
 		sdfgi_shader.debug_shader_version = sdfgi_shader.debug.version_get_shader(sdfgi_shader.debug_shader, 0);
 		sdfgi_shader.debug_pipeline.create_compute_pipeline(sdfgi_shader.debug_shader_version);
 	}
+#ifndef BBLIGHT_DISABLED
+	{
+		Vector<String> stamp_modes;
+		stamp_modes.push_back("");
+		stamp_modes.push_back("\n#define MODE_BOUNCE\n");
+		sdfgi_shader.bblight_stamp.initialize(stamp_modes, "\n#define OCT_SIZE " + itos(SDFGI::LIGHTPROBE_OCT_SIZE) + "\n");
+		sdfgi_shader.bblight_stamp_shader = sdfgi_shader.bblight_stamp.version_create();
+		sdfgi_shader.bblight_stamp_shader_version = sdfgi_shader.bblight_stamp.version_get_shader(sdfgi_shader.bblight_stamp_shader, 0);
+		sdfgi_shader.bblight_stamp_pipeline.create_compute_pipeline(sdfgi_shader.bblight_stamp_shader_version);
+		sdfgi_shader.bblight_bounce_shader_version = sdfgi_shader.bblight_stamp.version_get_shader(sdfgi_shader.bblight_stamp_shader, 1);
+		sdfgi_shader.bblight_bounce_pipeline.create_compute_pipeline(sdfgi_shader.bblight_bounce_shader_version);
+	}
+#endif
 	{
 		String defines = "\n#define OCT_SIZE " + itos(SDFGI::LIGHTPROBE_OCT_SIZE) + "\n";
 
@@ -3964,6 +5118,10 @@ void GI::RenderBuffersGI::free_data() {
 			RD::get_singleton()->free_rid(uniform_set[v]);
 		}
 		uniform_set[v] = RID();
+		if (RD::get_singleton()->uniform_set_is_valid(uniform_set_back[v])) {
+			RD::get_singleton()->free_rid(uniform_set_back[v]);
+		}
+		uniform_set_back[v] = RID();
 	}
 
 	if (scene_data_ubo.is_valid()) {
@@ -3977,7 +5135,7 @@ void GI::RenderBuffersGI::free_data() {
 	}
 }
 
-void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_normal_roughness_slices, const RID *p_voxel_gi_buffer_slices, RID p_environment, uint32_t p_view_count, const Projection *p_projections, const Vector3 *p_eye_offsets, const Transform3D &p_cam_transform, const PagedArray<RID> &p_voxel_gi_instances) {
+void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_normal_roughness_slices, const RID *p_voxel_gi_buffer_slices, RID p_environment, uint32_t p_view_count, const Projection *p_projections, const Vector3 *p_eye_offsets, const Transform3D &p_cam_transform, const PagedArray<RID> &p_voxel_gi_instances, bool p_back_ambient) {
 	RendererRD::TextureStorage *texture_storage = RendererRD::TextureStorage::get_singleton();
 	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
 
@@ -4009,6 +5167,16 @@ void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_nor
 		p_render_buffers->create_texture(RB_SCOPE_GI, RB_TEX_REFLECTION, RD::DATA_FORMAT_R16G16B16A16_SFLOAT, usage_bits, RD::TEXTURE_SAMPLES_1, size);
 
 		rbgi->using_half_size_gi = half_resolution;
+	}
+
+	if (p_back_ambient && !p_render_buffers->has_texture(RB_SCOPE_GI, RB_TEX_AMBIENT_BACK)) {
+		// Godot-Noa: the ambient light for the other hemisphere of each pixel, for translucent surfaces (rendering/shading/translucent_ambient/enabled).
+		Size2i size = internal_size;
+		if (half_resolution) {
+			size.x >>= 1;
+			size.y >>= 1;
+		}
+		p_render_buffers->create_texture(RB_SCOPE_GI, RB_TEX_AMBIENT_BACK, RD::DATA_FORMAT_R16G16B16A16_SFLOAT, RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_STORAGE_BIT, RD::TEXTURE_SAMPLES_1, size);
 	}
 
 	// Setup our scene data
@@ -4068,6 +5236,28 @@ void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_nor
 	bool use_sdfgi = p_render_buffers->has_custom_data(RB_SCOPE_SDFGI);
 	bool use_voxel_gi_instances = push_constant.max_voxel_gi_instances > 0;
 
+	push_constant.bblight_steps = 0;
+	push_constant.bblight_strength = 0.0f;
+#ifndef BBLIGHT_DISABLED
+	if (use_sdfgi && GLOBAL_GET("rendering/global_illumination/bblight/enabled")) {
+		// Quality: Low, Medium, High, Ultra. More steps catch thinner walls and longer probe distances.
+		static const uint32_t steps_by_quality[4] = { 6, 10, 16, 24 };
+		int quality = CLAMP(int(GLOBAL_GET("rendering/global_illumination/bblight/quality")), 0, 3);
+		push_constant.bblight_steps = steps_by_quality[quality];
+#ifdef DEBUG_ENABLED
+		// Debug views of the probe visibility, see gi.glsl: BBLIGHT_DEBUG_VIEW=1 or 2.
+		static const int debug_view = OS::get_singleton()->get_environment("BBLIGHT_DEBUG_VIEW").to_int();
+		push_constant.bblight_steps |= uint32_t(debug_view) << 8;
+#endif
+		push_constant.bblight_strength = CLAMP(float(GLOBAL_GET("rendering/global_illumination/bblight/strength")), 0.0f, 1.0f);
+	}
+#endif
+#ifdef DEBUG_ENABLED
+	if (!OS::get_singleton()->get_environment("BBLIGHT_EMU").is_empty()) {
+		push_constant.bblight_steps |= 0x80000000u; // Filter the SDF by hand, see gi.glsl.
+	}
+#endif
+
 	Ref<SDFGI> sdfgi;
 	if (use_sdfgi) {
 		sdfgi = p_render_buffers->get_custom_data(RB_SCOPE_SDFGI);
@@ -4094,190 +5284,199 @@ void GI::process_gi(Ref<RenderSceneBuffersRD> p_render_buffers, const RID *p_nor
 		mode = MODE_VOXEL_GI;
 	}
 
+	const int pass_count = (p_back_ambient && p_render_buffers->has_texture(RB_SCOPE_GI, RB_TEX_AMBIENT_BACK)) ? 2 : 1;
+	const uint32_t bblight_steps_front = push_constant.bblight_steps;
+
 	for (uint32_t v = 0; v < p_view_count; v++) {
 		push_constant.view_index = v;
 
-		// setup our uniform set
-		if (rbgi->uniform_set[v].is_null() || !RD::get_singleton()->uniform_set_is_valid(rbgi->uniform_set[v])) {
-			Vector<RD::Uniform> uniforms;
-			{
-				RD::Uniform u;
-				u.binding = 1;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
-					if (use_sdfgi && j < sdfgi->cascades.size()) {
-						u.append_id(sdfgi->cascades[j].sdf_tex);
+		for (int pass = 0; pass < pass_count; pass++) {
+			// Pass 1 (Godot-Noa): the same lookup for the flipped normal into the back buffer; the shader leaves the reflection buffer alone (bit 30).
+			push_constant.bblight_steps = pass == 0 ? bblight_steps_front : (bblight_steps_front | 0x40000000u);
+			RID &current_set = pass == 0 ? rbgi->uniform_set[v] : rbgi->uniform_set_back[v];
+
+			// setup our uniform set
+			if (current_set.is_null() || !RD::get_singleton()->uniform_set_is_valid(current_set)) {
+				Vector<RD::Uniform> uniforms;
+				{
+					RD::Uniform u;
+					u.binding = 1;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
+						if (use_sdfgi && j < sdfgi->cascades.size()) {
+							u.append_id(sdfgi->cascades[j].sdf_tex);
+						} else {
+							u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+						}
+					}
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.binding = 2;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
+						if (use_sdfgi && j < sdfgi->cascades.size()) {
+							u.append_id(sdfgi->cascades[j].light_tex);
+						} else {
+							u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+						}
+					}
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.binding = 3;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
+						if (use_sdfgi && j < sdfgi->cascades.size()) {
+							u.append_id(sdfgi->cascades[j].light_aniso_0_tex);
+						} else {
+							u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+						}
+					}
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.binding = 4;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
+						if (use_sdfgi && j < sdfgi->cascades.size()) {
+							u.append_id(sdfgi->cascades[j].light_aniso_1_tex);
+						} else {
+							u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+						}
+					}
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 5;
+					if (use_sdfgi) {
+						u.append_id(sdfgi->occlusion_texture);
 					} else {
 						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
 					}
+					uniforms.push_back(u);
 				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.binding = 2;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
-					if (use_sdfgi && j < sdfgi->cascades.size()) {
-						u.append_id(sdfgi->cascades[j].light_tex);
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
+					u.binding = 6;
+					u.append_id(material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
+					u.binding = 7;
+					u.append_id(material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+					u.binding = 9;
+					u.append_id(p_render_buffers->get_texture_slice(RB_SCOPE_GI, pass == 0 ? RB_TEX_AMBIENT : RB_TEX_AMBIENT_BACK, v, 0));
+					uniforms.push_back(u);
+				}
+
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+					u.binding = 10;
+					u.append_id(p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_REFLECTION, v, 0));
+					uniforms.push_back(u);
+				}
+
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 11;
+					if (use_sdfgi) {
+						u.append_id(sdfgi->lightprobe_texture);
 					} else {
-						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_WHITE));
 					}
+					uniforms.push_back(u);
 				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.binding = 3;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
-					if (use_sdfgi && j < sdfgi->cascades.size()) {
-						u.append_id(sdfgi->cascades[j].light_aniso_0_tex);
-					} else {
-						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 12;
+					u.append_id(p_render_buffers->get_depth_texture(v));
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 13;
+					u.append_id(p_normal_roughness_slices[v]);
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 14;
+					RID buffer = p_voxel_gi_buffer_slices[v].is_valid() ? p_voxel_gi_buffer_slices[v] : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
+					u.append_id(buffer);
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
+					u.binding = 15;
+					u.append_id(sdfgi_ubo);
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
+					u.binding = 16;
+					u.append_id(rbgi->get_voxel_gi_buffer());
+					uniforms.push_back(u);
+				}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+					u.binding = 17;
+					for (int i = 0; i < MAX_VOXEL_GI_INSTANCES; i++) {
+						u.append_id(rbgi->voxel_gi_textures[i]);
 					}
+					uniforms.push_back(u);
 				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.binding = 4;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				for (uint32_t j = 0; j < SDFGI::MAX_CASCADES; j++) {
-					if (use_sdfgi && j < sdfgi->cascades.size()) {
-						u.append_id(sdfgi->cascades[j].light_aniso_1_tex);
-					} else {
-						u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
-					}
+				{
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
+					u.binding = 18;
+					u.append_id(rbgi->scene_data_ubo);
+					uniforms.push_back(u);
 				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 5;
-				if (use_sdfgi) {
-					u.append_id(sdfgi->occlusion_texture);
-				} else {
-					u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE));
+				if (RendererSceneRenderRD::get_singleton()->is_vrs_supported()) {
+					RD::Uniform u;
+					u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
+					u.binding = 19;
+					RID buffer = has_vrs_texture ? p_render_buffers->get_texture_slice(RB_SCOPE_VRS, RB_TEXTURE, v, 0) : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_VRS);
+					u.append_id(buffer);
+					uniforms.push_back(u);
 				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
-				u.binding = 6;
-				u.append_id(material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_SAMPLER;
-				u.binding = 7;
-				u.append_id(material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR_WITH_MIPMAPS, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED));
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
-				u.binding = 9;
-				u.append_id(p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_AMBIENT, v, 0));
-				uniforms.push_back(u);
+
+				bool vrs_supported = RendererSceneRenderRD::get_singleton()->is_vrs_supported();
+				int variant_base = vrs_supported ? MODE_MAX : 0;
+				current_set = RD::get_singleton()->uniform_set_create(uniforms, shader.version_get_shader(shader_version, variant_base), 0);
 			}
 
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
-				u.binding = 10;
-				u.append_id(p_render_buffers->get_texture_slice(RB_SCOPE_GI, RB_TEX_REFLECTION, v, 0));
-				uniforms.push_back(u);
-			}
+			RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, pipelines[pipeline_specialization][mode].get_rid());
+			RD::get_singleton()->compute_list_bind_uniform_set(compute_list, current_set, 0);
+			RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(PushConstant));
 
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 11;
-				if (use_sdfgi) {
-					u.append_id(sdfgi->lightprobe_texture);
-				} else {
-					u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_2D_ARRAY_WHITE));
-				}
-				uniforms.push_back(u);
+			if (rbgi->using_half_size_gi) {
+				RD::get_singleton()->compute_list_dispatch_threads(compute_list, internal_size.x >> 1, internal_size.y >> 1, 1);
+			} else {
+				RD::get_singleton()->compute_list_dispatch_threads(compute_list, internal_size.x, internal_size.y, 1);
 			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 12;
-				u.append_id(p_render_buffers->get_depth_texture(v));
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 13;
-				u.append_id(p_normal_roughness_slices[v]);
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 14;
-				RID buffer = p_voxel_gi_buffer_slices[v].is_valid() ? p_voxel_gi_buffer_slices[v] : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK);
-				u.append_id(buffer);
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
-				u.binding = 15;
-				u.append_id(sdfgi_ubo);
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
-				u.binding = 16;
-				u.append_id(rbgi->get_voxel_gi_buffer());
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-				u.binding = 17;
-				for (int i = 0; i < MAX_VOXEL_GI_INSTANCES; i++) {
-					u.append_id(rbgi->voxel_gi_textures[i]);
-				}
-				uniforms.push_back(u);
-			}
-			{
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_UNIFORM_BUFFER;
-				u.binding = 18;
-				u.append_id(rbgi->scene_data_ubo);
-				uniforms.push_back(u);
-			}
-			if (RendererSceneRenderRD::get_singleton()->is_vrs_supported()) {
-				RD::Uniform u;
-				u.uniform_type = RD::UNIFORM_TYPE_IMAGE;
-				u.binding = 19;
-				RID buffer = has_vrs_texture ? p_render_buffers->get_texture_slice(RB_SCOPE_VRS, RB_TEXTURE, v, 0) : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_VRS);
-				u.append_id(buffer);
-				uniforms.push_back(u);
-			}
-
-			bool vrs_supported = RendererSceneRenderRD::get_singleton()->is_vrs_supported();
-			int variant_base = vrs_supported ? MODE_MAX : 0;
-			rbgi->uniform_set[v] = RD::get_singleton()->uniform_set_create(uniforms, shader.version_get_shader(shader_version, variant_base), 0);
-		}
-
-		RD::get_singleton()->compute_list_bind_compute_pipeline(compute_list, pipelines[pipeline_specialization][mode].get_rid());
-		RD::get_singleton()->compute_list_bind_uniform_set(compute_list, rbgi->uniform_set[v], 0);
-		RD::get_singleton()->compute_list_set_push_constant(compute_list, &push_constant, sizeof(PushConstant));
-
-		if (rbgi->using_half_size_gi) {
-			RD::get_singleton()->compute_list_dispatch_threads(compute_list, internal_size.x >> 1, internal_size.y >> 1, 1);
-		} else {
-			RD::get_singleton()->compute_list_dispatch_threads(compute_list, internal_size.x, internal_size.y, 1);
 		}
 	}
 

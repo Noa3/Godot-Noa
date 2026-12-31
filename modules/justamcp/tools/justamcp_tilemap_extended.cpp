@@ -30,6 +30,10 @@
 #ifdef TOOLS_ENABLED
 
 #include "../justamcp_editor_filesystem.h"
+
+#include "modules/modules_enabled.gen.h" // For MODULE_TILEMAP_ENABLED.
+
+#ifdef MODULE_TILEMAP_ENABLED
 #include "../justamcp_editor_scene_access.h"
 #include "../justamcp_mcp_tool_macros.h"
 #include "justamcp_agent_helpers.h"
@@ -732,3 +736,5 @@ Dictionary JustAMCPTileMapTools::tilemap_convert_legacy(const Dictionary &p_para
 }
 
 #endif
+
+#endif // MODULE_TILEMAP_ENABLED

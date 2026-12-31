@@ -1,64 +1,64 @@
-# Materialien, Schatten und Reflexionen: Prüfung und Rangliste
+# Materials, shadows and reflections: review and ranking
 
-Stand: Quellcode von Godot 4.9-dev (master des Forks). Alles hier ist am Code gelesen. Zahlen sind mit kleinen Python-Rechnungen (Monte-Carlo-Integration der Beleuchtungsformeln) und, wo vermerkt, mit Testbildern belegt. Die Rangliste ist nach Nutzen für das Bild geordnet, nicht nach Aufwand.
+Based on the source of Godot 4.9-dev (the fork's master). Everything here was read in the code. Numbers are backed by small Python calculations (Monte Carlo integration of the lighting formulas) and, where noted, by test images. The ranking is ordered by benefit for the image, not by effort.
 
-Regel für alles hier: Ein Fix, der das Bild verändert, ist eine **Einstellung**, die für bestehende Projekte **aus** ist und für neue Projekte **an**, wo es sinnvoll ist (Liste `EditorNode::get_initial_settings()`).
+Rule for everything here: a fix that changes the image is a **setting** that is **off** for existing projects and **on** for new projects where sensible (list `EditorNode::get_initial_settings()`).
 
-## Was schon gut ist (nicht anfassen)
+## What is already good (do not touch)
 
-- Forward+ gleicht Mehrfachstreuung aus (DFG-Textur, `get_energy_compensation`), hat Spekular-Verdeckung, Clearcoat, Anisotropie, Roughness-Limiter gegen Glitzern (er sieht auch die Normal-Map).
-- Der Import erzeugt auf Wunsch Rauheits-Mipmaps aus der Normal-Map (`Image::generate_mipmap_roughness`, Toksvig-artig) und erhält die Alpha-Abdeckung in Mipmaps.
-- Normal-Maps werden mit unnormalisierter TBN nach MikkTSpace angewendet.
+- Forward+ compensates multiple scattering (DFG texture, `get_energy_compensation`), and has specular occlusion, clear coat, anisotropy and a roughness limiter against sparkle (which also sees the normal map).
+- The import optionally creates roughness mipmaps from the normal map (`Image::generate_mipmap_roughness`, Toksvig-like) and preserves alpha coverage in mipmaps.
+- Normal maps are applied with an unnormalised TBN according to MikkTSpace.
 
-## Rangliste
+## Ranking
 
-| # | Befund | Stelle im Code | Wirkung | Aufwand | Risiko |
+| # | Finding | Place in the code | Effect | Effort | Risk |
 |---|---|---|---|---|---|
-| 1 | **Mobile und Compatibility haben keine Mehrfachstreuung.** Raue Metalle sind dort zu dunkel, in Forward+ nicht. Der Unterschied zwischen den drei Renderern ist sichtbar. | `scene_forward_mobile.glsl` (`light_compute(..., hvec3(1.0), ...)`), `drivers/gles3/shaders/scene.glsl` (`light_compute`, kein `energy_compensation`) | Weißer-Ofen-Test: eine weiße Metallkugel müsste überall 1,0 zeigen. Ohne Ausgleich fällt sie bei Rauheit 1,0 auf etwa 0,3 bis 0,45. | S | niedrig (Einstellung, aus für alte Projekte) |
-| 2 | **Weiche Direktionallicht-Schatten mischen über die ganze Kaskade**, nicht nur am Ende. Die Kaskade 1 liefert nur am Anfang scharfe Schatten, am Ende gilt schon die gröbere Kaskade 2. Alle anderen Pfade (harte Schatten, Mobile, Compatibility) mischen nur auf den letzten 10 %. | `scene_forward_clustered.glsl`, Zweig `sc_use_directional_soft_shadows() && softshadow_angle > 0`, `blend = smoothstep(0.0, split_offsets.x, depth_z)` | mittlere Entfernungen bekommen unnötig unscharfe und flimmernde Schatten, sobald `blend_splits` an ist | S | niedrig |
-| 3 | **Spekular-Verdeckung hängt an der Helligkeit des Umgebungslichts**, nicht an der Verdeckung. Ist das Umgebungslicht dunkel (Nacht, kleine Ambient-Energie), verschwinden Reflexionen von Himmel und Probes auch bei AO = 1. | `scene_forward_clustered.glsl` und `scene_forward_mobile.glsl`, Zweig ohne `BENT_NORMAL_MAP_USED`, "Luminance of ambient light" mit Zauberzahl 10 | Reflexionen auf nicht-metallischen Flächen fehlen in dunkel beleuchteten Szenen. Absichtlich für Innenräume mit GI, falsch für Himmelslicht. | M | mittel (ändert Bild, braucht Einstellung) |
-| 4 | **Triplanar-Normal-Maps sind falsch ausgerichtet.** Die drei Projektionen werden in der Tangentenebene des Netzes gemischt, nicht in der Ebene der Projektion. Auf Klippen, CSG und Gelände zeigen Beulen in falsche Richtungen. | `scene/resources/material.cpp`: `triplanar_texture()` und `NORMAL_MAP = triplanar_texture(texture_normal, ...)` | falsche Beleuchtung aller Triplanar-Materialien mit Normal-Map | M | mittel (ändert Bild) |
-| 5 | **Detail-Normal-Map ersetzt die Haupt-Normal-Map**, statt sich daraufzulegen (`mix` der kodierten Normalen). Wo das Detail deckt, ist die Grundform weg. | `material.cpp`, `detail_norm = mix(NORMAL_MAP, detail_norm_tex.rgb, detail_tex.a)` | Details wirken flach oder zerstören die Form der Grund-Normal-Map | S | mittel (ändert Bild); `MaterialKey` hat kaum freie Bits, daher Projekteinstellung |
-| 6 | **DFG-Textur und direktes Licht passen nicht zusammen.** Die Textur nutzt eine einfache Schlick-GGX-Verdeckung mit k = α/2, das direkte Licht die höhenkorrelierte. Die Albedo E weicht bei Rauheit 1 um bis zu 27 % ab (0,56 statt 0,76 bei streifendem Blick), der Ausgleich ist dort zu stark. | `integrate_dfg.glsl` (`geometry_schlick_ggx`) | raue Metalle an streifenden Kanten zu hell | S | niedrig bis mittel (ändert Forward+-Bild leicht) |
-| 7 | **Burley-Diffus erzeugt Energie.** Die Standardmethode (`DIFFUSE_BURLEY`) ist nicht renormalisiert: bei Rauheit 1 ist die Albedo 1,04 frontal und 1,38 bei streifendem Blick. | `scene_forward_lights_inc.glsl`, `DIFFUSE_BURLEY` | weiße raue Flächen leuchten an Rändern zu hell | S | mittel (jedes Material ändert sich, Künstler sind es gewohnt). **Umgesetzt** als Einstellung (aus für alte, an für neue Projekte): [BURLEY_DIFFUSE.md](BURLEY_DIFFUSE.md) |
-| 8 | **Mobile und Compatibility haben keine Mehrfach-Aufprall-Verdeckung** (`multi_bounce_occlusion` gilt nur in Forward+, so steht es auch in der Doku). Helle Wände wirken in Ecken zu dunkel. | `scene_forward_mobile.glsl` und `scene.glsl`, `ambient_light *= ao` | helle Innenräume auf Mobile | S | niedrig (Einstellung existiert schon) |
-| 9 | **Reflexions-Probes: Box-Projektion ohne Rauheit.** Auch raue Flächen bekommen die scharfe Box-Projektion, dadurch wandern verwaschene Reflexionen. | `scene_forward_lights_inc.glsl`, `reflection_process` | schwach, nur in Innenräumen mit Box-Probes | M | niedrig. **Nachgemessen, nicht bestätigt:** siehe [REFLECTION_PROBE_ROUGHNESS.md](REFLECTION_PROBE_ROUGHNESS.md) |
-| 10 | **Mobile: Division durch Rauheit** in der Verdeckung mit Bent-Normal (`/ roughness`), bei Rauheit 0 sind NaN möglich. | `scene_forward_mobile.glsl`, `BENT_NORMAL_MAP_USED` | selten, nur mit Bent-Normal-Map | XS | niedrig |
+| 1 | **Mobile and Compatibility have no multiple scattering.** Rough metals are too dark there, not in Forward+. The difference between the three renderers is visible. | `scene_forward_mobile.glsl` (`light_compute(..., hvec3(1.0), ...)`), `drivers/gles3/shaders/scene.glsl` (`light_compute`, no `energy_compensation`) | White-furnace test: a white metal sphere should show 1.0 everywhere. Without compensation it falls to about 0.3 to 0.45 at roughness 1.0. | S | low (setting, off for old projects) |
+| 2 | **Soft directional-light shadows blend across the whole cascade**, not only at the end. Cascade 1 gives sharp shadows only at the start; at the end the coarser cascade 2 already applies. All other paths (hard shadows, Mobile, Compatibility) blend only over the last 10 %. | `scene_forward_clustered.glsl`, branch `sc_use_directional_soft_shadows() && softshadow_angle > 0`, `blend = smoothstep(0.0, split_offsets.x, depth_z)` | mid distances get needlessly blurry and flickering shadows once `blend_splits` is on | S | low |
+| 3 | **Specular occlusion depends on the brightness of the ambient light**, not on occlusion. If ambient light is dark (night, small ambient energy), reflections of sky and probes vanish even at AO = 1. | `scene_forward_clustered.glsl` and `scene_forward_mobile.glsl`, branch without `BENT_NORMAL_MAP_USED`, "Luminance of ambient light" with magic number 10 | Reflections on non-metallic surfaces are missing in dimly lit scenes. Intended for interiors with GI, wrong for sky light. | M | medium (changes the image, needs a setting) |
+| 4 | **Triplanar normal maps are misaligned.** The three projections are blended in the mesh's tangent plane, not in the projection's plane. On cliffs, CSG and terrain, bumps point in the wrong directions. | `scene/resources/material.cpp`: `triplanar_texture()` and `NORMAL_MAP = triplanar_texture(texture_normal, ...)` | wrong lighting on all triplanar materials with a normal map | M | medium (changes the image). **Implemented:** [TRIPLANAR_NORMALS.md](TRIPLANAR_NORMALS.md) |
+| 5 | **Detail normal map replaces the main normal map** instead of lying on top of it (`mix` of the encoded normals). Where the detail covers, the base shape is gone. | `material.cpp`, `detail_norm = mix(NORMAL_MAP, detail_norm_tex.rgb, detail_tex.a)` | details look flat or destroy the base normal map's shape | S | medium (changes the image); `MaterialKey` has hardly any free bits, hence a project setting |
+| 6 | **The DFG texture and direct light do not match.** The texture uses a simple Schlick-GGX occlusion with k = α/2, direct light the height-correlated one. The albedo E deviates at roughness 1 by up to 27 % (0.56 instead of 0.76 at a grazing view), so the compensation is too strong there. | `integrate_dfg.glsl` (`geometry_schlick_ggx`) | rough metals too bright at grazing edges | S | low to medium (changes the Forward+ image slightly) |
+| 7 | **Burley diffuse creates energy.** The default method (`DIFFUSE_BURLEY`) is not renormalised: at roughness 1 the albedo is 1.04 head-on and 1.38 at a grazing view. | `scene_forward_lights_inc.glsl`, `DIFFUSE_BURLEY` | white rough surfaces glow too bright at the edges | S | medium (every material changes; artists are used to it). **Implemented** as a setting (off for old, on for new projects): [BURLEY_DIFFUSE.md](BURLEY_DIFFUSE.md) |
+| 8 | **Mobile and Compatibility have no multi-bounce occlusion** (`multi_bounce_occlusion` applies only in Forward+, as the docs also say). Bright walls look too dark in corners. | `scene_forward_mobile.glsl` and `scene.glsl`, `ambient_light *= ao` | bright interiors on Mobile | S | low (the setting already exists) |
+| 9 | **Reflection probes: box projection without roughness.** Rough surfaces also get the sharp box projection, so blurred reflections swim. | `scene_forward_lights_inc.glsl`, `reflection_process` | weak, only indoors with box probes | M | low. **Re-measured, not confirmed:** see [REFLECTION_PROBE_ROUGHNESS.md](REFLECTION_PROBE_ROUGHNESS.md) |
+| 10 | **Mobile: division by roughness** in the occlusion with bent normal (`/ roughness`); at roughness 0 NaNs are possible. | `scene_forward_mobile.glsl`, `BENT_NORMAL_MAP_USED` | rare, only with a bent normal map | XS | low |
 
-Noch nicht geprüft und deshalb nicht in der Liste: SSR-Rauschen und Lücken (der Rauheits-Abfall bei 0,6 bis 0,7 ist fest), Schatten-Bias für Omni und Spot, Texturkompressions-Qualität im Import.
+Not yet checked and therefore not in the list: SSR noise and gaps (the roughness falloff at 0.6 to 0.7 is fixed), shadow bias for omni and spot, texture compression quality in the import.
 
-## Punkt 1: Mehrfachstreuung für Mobile und Compatibility
+## Item 1: multiple scattering for Mobile and Compatibility
 
-Projekteinstellung `rendering/lights_and_shadows/multiscatter_specular/enabled`. Standard **aus**, in neuen Projekten **an**. Forward+ macht es immer, die Einstellung hat dort keine Wirkung.
+Project setting `rendering/lights_and_shadows/multiscatter_specular/enabled`. Default **off**, in new projects **on**. Forward+ always does it; the setting has no effect there.
 
-- Beide Renderer haben keine DFG-Textur. Sie bekommen deshalb eine Polynom-Anpassung (15 Koeffizienten) an dieselbe Richtungs-Albedo, die `integrate_dfg.glsl` berechnet. Der mittlere Fehler des Ausgleichsfaktors liegt unter 2 %, im schlechtesten Fall (streifender Blick bei mittlerer Rauheit) bei etwa 10 %.
-- Der Faktor ist wie in Forward+ `1 + f0 * (1 / E - 1)` (Filament). Er gilt für direktes Licht (alle Lichtarten) und für das indirekte Spekular-Licht.
-- Kosten: etwa 25 Rechenbefehle je Pixel, nur wenn die Einstellung an ist.
-- Test: `tests/multiscatter_specular` (Weißer-Ofen-Test). Gemessen mit Software-Vulkan (lavapipe) und Software-OpenGL (llvmpipe), mittlere Helligkeit der zehn Kugeln (Rauheit 0,1 bis 1,0) im Verhältnis zur Welt. Ideal ist überall 1,000.
+- Neither renderer has a DFG texture. They therefore get a polynomial fit (15 coefficients) to the same directional albedo that `integrate_dfg.glsl` computes. The mean error of the compensation factor is under 2 %, in the worst case (grazing view at medium roughness) about 10 %.
+- As in Forward+, the factor is `1 + f0 * (1 / E - 1)` (Filament). It applies to direct light (all light types) and to indirect specular light.
+- Cost: about 25 arithmetic instructions per pixel, only when the setting is on.
+- Test: `tests/multiscatter_specular` (white-furnace test). Measured with software Vulkan (lavapipe) and software OpenGL (llvmpipe), mean brightness of the ten spheres (roughness 0.1 to 1.0) relative to the world. Ideal is 1.000 everywhere.
 
-| Renderer, Einstellung | Rauheit 0,1 | 0,3 | 0,5 | 0,7 | 0,9 | 1,0 |
+| Renderer, setting | Roughness 0.1 | 0.3 | 0.5 | 0.7 | 0.9 | 1.0 |
 |---|---|---|---|---|---|---|
-| Forward+ (immer an) | 0,988 | 0,988 | 0,988 | 0,988 | 0,988 | 0,988 |
-| Mobile, aus | 0,921 | 0,820 | 0,718 | 0,555 | 0,497 | 0,444 |
-| Mobile, an | 1,000 | 1,000 | 1,000 | 1,000 | 1,000 | 1,000 |
-| Compatibility, aus | 0,950 | 0,839 | 0,722 | 0,566 | 0,507 | 0,452 |
-| Compatibility, an | 1,000 | 1,000 | 1,000 | 1,000 | 1,000 | 1,000 |
+| Forward+ (always on) | 0.988 | 0.988 | 0.988 | 0.988 | 0.988 | 0.988 |
+| Mobile, off | 0.921 | 0.820 | 0.718 | 0.555 | 0.497 | 0.444 |
+| Mobile, on | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| Compatibility, off | 0.950 | 0.839 | 0.722 | 0.566 | 0.507 | 0.452 |
+| Compatibility, on | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
 
-Nur direktes Licht (Sonne, schwarze Welt, Option `--light`), Helligkeit der Kugeln:
+Direct light only (sun, black world, option `--light`), brightness of the spheres:
 
-| Renderer, Einstellung | 0,1 | 0,3 | 0,5 | 0,7 | 0,9 | 1,0 |
+| Renderer, setting | 0.1 | 0.3 | 0.5 | 0.7 | 0.9 | 1.0 |
 |---|---|---|---|---|---|---|
-| Forward+ | 0,051 | 0,259 | 0,524 | 0,739 | 0,918 | 0,973 |
-| Mobile, aus | 0,050 | 0,255 | 0,489 | 0,583 | 0,441 | 0,375 |
-| Mobile, an | 0,050 | 0,256 | 0,523 | 0,736 | 0,910 | 0,971 |
-| Compatibility, aus | 0,030 | 0,241 | 0,483 | 0,584 | 0,445 | 0,376 |
-| Compatibility, an | 0,030 | 0,242 | 0,516 | 0,731 | 0,908 | 0,972 |
+| Forward+ | 0.051 | 0.259 | 0.524 | 0.739 | 0.918 | 0.973 |
+| Mobile, off | 0.050 | 0.255 | 0.489 | 0.583 | 0.441 | 0.375 |
+| Mobile, on | 0.050 | 0.256 | 0.523 | 0.736 | 0.910 | 0.971 |
+| Compatibility, off | 0.030 | 0.241 | 0.483 | 0.584 | 0.445 | 0.376 |
+| Compatibility, on | 0.030 | 0.242 | 0.516 | 0.731 | 0.908 | 0.972 |
 
-Bild: `/mnt/project-files/materialien/weisser-ofen-drei-renderer.png`. Mobile liegt mit der Einstellung innerhalb von 1 % bei Forward+. Compatibility ist bei kleiner Rauheit dunkler, weil ihr Glanzlicht anders geformt ist (nicht Teil dieses PR).
-- Test starten: `godot --path tests/multiscatter_specular --rendering-method mobile -- --frames=20 [--light] [--out=bild.png]`. Die Einstellung steht in `project.godot` des Testprojekts.
+With the setting, Mobile is within 1 % of Forward+. Compatibility is darker at small roughness because its highlight is shaped differently (not part of this fix).
+- Run the test: `godot --path tests/multiscatter_specular --rendering-method mobile -- --frames=20 [--light] [--out=image.png]`. The setting is in the test project's `project.godot`.
 
-Neu bauen oder neu fitten: die Koeffizienten stammen aus einer Anpassung an die Tabelle der DFG-Textur. Wer `integrate_dfg.glsl` ändert (Punkt 6), muss sie neu anpassen.
+Rebuilding or refitting: the coefficients come from a fit to the DFG texture's table. Whoever changes `integrate_dfg.glsl` (item 6) must refit them.
 
-## Flächenlicht mit Textur (AreaLight3D)
+## Area light with a texture (AreaLight3D)
 
-Siehe `AREA_LIGHT_SURFACE.md`. Behoben mit Einstellung `rendering/lights_and_shadows/area_light/accurate_texture`: Forward+ und Mobile erzeugten die kleineren Bildstufen mit verschiedenen Weichzeichnern, und die Textur wurde als ein Punktzugriff gelesen (Farbaufteilung bei starkem Kontrast ungenau). Offen: Compatibility beleuchtet nicht mit dem Bild und hat keine Schatten.
+See `AREA_LIGHT_SURFACE.md`. Fixed with the setting `rendering/lights_and_shadows/area_light/accurate_texture`: Forward+ and Mobile built the smaller picture levels with different blurs, and the texture was read as one point lookup (colour split inaccurate at high contrast). Compatibility: the texture does not light.

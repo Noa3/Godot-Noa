@@ -592,6 +592,27 @@ bool DirectionalLight3D::is_blend_splits_enabled() const {
 	return blend_splits;
 }
 
+void DirectionalLight3D::set_split_mode(SplitMode p_mode) {
+	split_mode = p_mode;
+	RS::get_singleton()->light_directional_set_split_mode(light, RSE::LightDirectionalSplitMode(p_mode));
+	notify_property_list_changed();
+}
+
+DirectionalLight3D::SplitMode DirectionalLight3D::get_split_mode() const {
+	return split_mode;
+}
+
+bool DirectionalLight3D::_uses_automatic_splits() const {
+	switch (split_mode) {
+		case SPLIT_MODE_MANUAL:
+			return false;
+		case SPLIT_MODE_AUTOMATIC:
+			return true;
+		default:
+			return GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/automatic_splits");
+	}
+}
+
 void DirectionalLight3D::set_sky_mode(SkyMode p_mode) {
 	sky_mode = p_mode;
 	RS::get_singleton()->light_directional_set_sky_mode(light, RSE::LightDirectionalSkyMode(p_mode));
@@ -603,6 +624,11 @@ DirectionalLight3D::SkyMode DirectionalLight3D::get_sky_mode() const {
 
 void DirectionalLight3D::_validate_property(PropertyInfo &p_property) const {
 	if (Engine::get_singleton()->is_editor_hint()) {
+		if (_uses_automatic_splits() && (p_property.name == "directional_shadow_split_1" || p_property.name == "directional_shadow_split_2" || p_property.name == "directional_shadow_split_3" || p_property.name == "directional_shadow_blend_splits")) {
+			// The distances are computed and the cascades always blend, so these have no effect.
+			p_property.usage = PROPERTY_USAGE_NO_EDITOR;
+		}
+
 		if (shadow_mode == SHADOW_ORTHOGONAL && (p_property.name == "directional_shadow_split_1" || p_property.name == "directional_shadow_blend_splits")) {
 			// Split 2 and split blending are only used with the PSSM 2 Splits and PSSM 4 Splits shadow modes.
 			p_property.usage = PROPERTY_USAGE_NO_EDITOR;
@@ -630,6 +656,9 @@ void DirectionalLight3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_blend_splits", "enabled"), &DirectionalLight3D::set_blend_splits);
 	ClassDB::bind_method(D_METHOD("is_blend_splits_enabled"), &DirectionalLight3D::is_blend_splits_enabled);
 
+	ClassDB::bind_method(D_METHOD("set_split_mode", "mode"), &DirectionalLight3D::set_split_mode);
+	ClassDB::bind_method(D_METHOD("get_split_mode"), &DirectionalLight3D::get_split_mode);
+
 	ClassDB::bind_method(D_METHOD("set_sky_mode", "mode"), &DirectionalLight3D::set_sky_mode);
 	ClassDB::bind_method(D_METHOD("get_sky_mode"), &DirectionalLight3D::get_sky_mode);
 
@@ -637,6 +666,7 @@ void DirectionalLight3D::_bind_methods() {
 
 	ADD_GROUP("Directional Shadow", "directional_shadow_");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "directional_shadow_mode", PROPERTY_HINT_ENUM, "Orthogonal (Fast),PSSM 2 Splits (Average),PSSM 4 Splits (Slow)"), "set_shadow_mode", "get_shadow_mode");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "directional_shadow_split_mode", PROPERTY_HINT_ENUM, "Project Default,Manual,Automatic"), "set_split_mode", "get_split_mode");
 	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "directional_shadow_split_1", PROPERTY_HINT_RANGE, "0,1,0.001"), "set_param", "get_param", PARAM_SHADOW_SPLIT_1_OFFSET);
 	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "directional_shadow_split_2", PROPERTY_HINT_RANGE, "0,1,0.001"), "set_param", "get_param", PARAM_SHADOW_SPLIT_2_OFFSET);
 	ADD_PROPERTYI(PropertyInfo(Variant::FLOAT, "directional_shadow_split_3", PROPERTY_HINT_RANGE, "0,1,0.001"), "set_param", "get_param", PARAM_SHADOW_SPLIT_3_OFFSET);
@@ -648,6 +678,10 @@ void DirectionalLight3D::_bind_methods() {
 	BIND_ENUM_CONSTANT(SHADOW_ORTHOGONAL);
 	BIND_ENUM_CONSTANT(SHADOW_PARALLEL_2_SPLITS);
 	BIND_ENUM_CONSTANT(SHADOW_PARALLEL_4_SPLITS);
+
+	BIND_ENUM_CONSTANT(SPLIT_MODE_PROJECT_DEFAULT);
+	BIND_ENUM_CONSTANT(SPLIT_MODE_MANUAL);
+	BIND_ENUM_CONSTANT(SPLIT_MODE_AUTOMATIC);
 
 	BIND_ENUM_CONSTANT(SKY_MODE_LIGHT_AND_SKY);
 	BIND_ENUM_CONSTANT(SKY_MODE_LIGHT_ONLY);

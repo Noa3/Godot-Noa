@@ -178,6 +178,9 @@ String GDScriptWarning::get_message() const {
 			return vformat(R"*(Implicit conversion from "%s" to "%s" causes a copy, rather than passing by reference. Changes to one value will not be reflected in the other.)*", symbols[0], symbols[1]);
 		case RPC_NOT_ON_NODE:
 			return R"(Annotation "@rpc" must be used on "Node" derived classes. Attempting to use an RPC call on this function may generate a runtime error.)";
+		case SHADOWED_FORK_CLASS:
+			CHECK_SYMBOLS(2);
+			return vformat(R"*(The %s "%s" has the same name as a class that only GodotN has (it is not in upstream Godot). In scripts the name now means this project's declaration, not the engine class. Scenes and "ClassDB.instantiate()" still create the engine class. Rename it to use the engine class by name.)*", symbols[0], symbols[1]);
 #ifndef DISABLE_DEPRECATED
 		// Never produced. These warnings migrated from 3.x by mistake.
 		case PROPERTY_USED_AS_FUNCTION: // There is already an error.
@@ -259,6 +262,7 @@ String GDScriptWarning::get_name_from_code(Code p_code) {
 		PNAME("ONREADY_WITH_CAST"),
 		PNAME("IMPLICIT_CONVERSION_CAUSES_COPY"),
 		PNAME("RPC_NOT_ON_NODE"),
+		PNAME("SHADOWED_FORK_CLASS"),
 #ifndef DISABLE_DEPRECATED
 		"PROPERTY_USED_AS_FUNCTION",
 		"CONSTANT_USED_AS_FUNCTION",

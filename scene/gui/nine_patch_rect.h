@@ -43,6 +43,7 @@ public:
 	};
 
 	bool draw_center = true;
+	bool shrink_to_fit = false;
 	int margin[4] = {};
 	Rect2 region_rect;
 	Ref<Texture2D> texture;
@@ -68,6 +69,8 @@ public:
 	void set_region_rect(const Rect2 &p_region_rect);
 	Rect2 get_region_rect() const;
 
+	void set_shrink_to_fit(bool p_enabled);
+	bool is_shrink_to_fit_enabled() const;
 	void set_draw_center(bool p_enabled);
 	bool is_draw_center_enabled() const;
 

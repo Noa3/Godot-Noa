@@ -3,12 +3,12 @@
 	"kind": "tool",
 	"name": "zig (C compiler for @native)",
 	"version": "0.17.1",
-	"description": "The zig toolchain (MIT). Godot-Noa uses it to turn functions marked @native into machine code when a game is exported; one download compiles for Windows and Linux (x86_64 and arm64) from any of these systems. Without it the functions run in the GDScript VM with the same result.",
+	"description": "The zig toolchain (MIT). GodotN uses it to turn functions marked @native into machine code when a game is exported; one download compiles for Windows and Linux (x86_64 and arm64) from any of these systems. Without it the functions run in the GDScript VM with the same result.",
 	"license": "MIT",
 	"homepage": "https://ziglang.org",
 	"source": "https://codeberg.org/ziglang/zig-pypi",
 	"notes": [
-		"The files are the official 'ziglang' wheels that the zig project publishes on PyPI (a wheel is a zip file): version 0.17.1, one per computer type. Nothing of it is stored in the Godot-Noa repository.",
+		"The files are the official 'ziglang' wheels that the zig project publishes on PyPI (a wheel is a zip file): version 0.17.1, one per computer type. Nothing of it is stored in the GodotN repository.",
 		"The sha256 of every file is the digest PyPI reports for it (pypi.org/pypi/ziglang/0.17.1/json); the Linux and Windows x86_64 files were downloaded and the hash was computed again. The wheel holds the folder ziglang/ (the program and its lib folder) and a dist-info folder; only ziglang/ is unpacked.",
 		"Size: about 100 MB to download and about 360 MB on disk (zig carries the C library headers and sources it needs for cross compiling).",
 		"Installed once for the editor (editor data folder, tools/zig/0.17.1), not into a project, never exported with a game."

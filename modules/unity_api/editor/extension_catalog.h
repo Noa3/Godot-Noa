@@ -116,9 +116,11 @@ public:
 	static String get_tools_dir();
 	// The download of a tool entry for a computer, {url, sha256, strip, executables}; empty if there is none.
 	static Dictionary get_tool_download(const Dictionary &p_entry, const String &p_host_key);
-	// Checks the hash of the zip file and unpacks the tool. p_consent must be true if the entry asks for consent.
+	// Checks the hash of the downloaded file and unpacks the tool (a .zip or a .tar.gz; links in a tar.gz become copies). p_consent must be true if the entry asks for consent.
 	static Dictionary install_tool_archive(const Dictionary &p_entry, const String &p_zip_path, bool p_consent, const String &p_host_key, const String &p_tools_dir);
 	static Dictionary remove_tool(const String &p_id, const String &p_tools_dir);
+	// The file p_relative_path inside the newest installed version of tool p_id, or an empty string.
+	static String find_tool_file(const String &p_id, const String &p_relative_path, const String &p_tools_dir);
 	// Installed tools: id, version, path (the folder).
 	static Array list_tools(const String &p_tools_dir);
 };

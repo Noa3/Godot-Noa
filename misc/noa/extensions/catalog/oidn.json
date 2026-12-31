@@ -1,0 +1,54 @@
+{
+	"id": "oidn",
+	"kind": "tool",
+	"name": "Intel Open Image Denoise (lightmap denoiser)",
+	"version": "2.5.1",
+	"description": "Intel's AI denoiser (Apache 2.0). The Lighting window and LightmapGI use it to remove the noise from baked lightmaps (the RTLightmap filter); it is cleaner than the built-in JNLM denoiser, especially with few rays, and can use the graphics card (CUDA, HIP, Metal) or the processor. Without it the built-in denoiser is used.",
+	"license": "Apache-2.0",
+	"homepage": "https://www.openimagedenoise.org",
+	"source": "https://github.com/RenderKit/oidn",
+	"notes": [
+		"The files are the official release archives of the Open Image Denoise project on GitHub (version 2.5.1): .tar.gz for Linux and macOS, .zip for Windows. Nothing of it is stored in the GodotN repository.",
+		"The sha256 of every file was computed from the downloaded file. Not offered for Linux on arm64 (the project publishes no archive for it); there set the path of an own build in the editor settings (filesystem/tools/oidn/oidn_denoise_path).",
+		"Size: about 51 to 67 MB to download and 83 to 107 MB on disk (the neural network weights and the CPU, CUDA, HIP and SYCL or Metal back ends). Linux and macOS archives contain symbolic links; they are unpacked as copies.",
+		"Installed once for the editor (editor data folder, tools/oidn/2.5.1), not into a project, never exported with a game. Used only while baking lightmaps, when the project setting rendering/lightmapping/denoising/denoiser is set to OIDN."
+	],
+	"requires_user_consent": {
+		"title": "Install OIDN (lightmap denoiser)",
+		"text": "Intel Open Image Denoise is a free denoiser (Apache 2.0 license, openimagedenoise.org). It is downloaded from the official releases on github.com (about 50 to 70 MB, 80 to 110 MB on disk) and installed once for the editor, not into your project. It is only used while you bake lightmaps with the OIDN denoiser selected, and nothing of it is added to your game. The download also contains third-party parts such as Intel oneTBB under their own licenses (listed in doc/third-party-programs.txt in the install folder). Without OIDN, lightmaps are denoised with the built-in JNLM filter."
+	},
+	"downloads": {
+		"linuxbsd.x86_64": {
+			"url": "https://github.com/RenderKit/oidn/releases/download/v2.5.1/oidn-2.5.1.x86_64.linux.tar.gz",
+			"sha256": "743c3e2aff8c220d5d70fe6cb970fb3d36f2702d2693c61d1d148e404cf37cd6",
+			"strip": "oidn-2.5.1.x86_64.linux/",
+			"executables": [
+				"bin/oidnDenoise"
+			]
+		},
+		"windows.x86_64": {
+			"url": "https://github.com/RenderKit/oidn/releases/download/v2.5.1/oidn-2.5.1.x64.windows.zip",
+			"sha256": "f11f91bc072a5e3a564515724cb72ab8fcfbc445c84a84c197ff9b16cc01396f",
+			"strip": "oidn-2.5.1.x64.windows/",
+			"executables": [
+				"bin/oidnDenoise.exe"
+			]
+		},
+		"macos.arm64": {
+			"url": "https://github.com/RenderKit/oidn/releases/download/v2.5.1/oidn-2.5.1.arm64.macos.tar.gz",
+			"sha256": "98e0aca8e7ab69e9f4f0191582a500fd8b0d9085d68662f18ab6469e934a6efd",
+			"strip": "oidn-2.5.1.arm64.macos/",
+			"executables": [
+				"bin/oidnDenoise"
+			]
+		},
+		"macos.x86_64": {
+			"url": "https://github.com/RenderKit/oidn/releases/download/v2.5.1/oidn-2.5.1.x86_64.macos.tar.gz",
+			"sha256": "a4341639005a33ce0d944bd7c771ce34de1465be7eb3189b7c3b5b0064429832",
+			"strip": "oidn-2.5.1.x86_64.macos/",
+			"executables": [
+				"bin/oidnDenoise"
+			]
+		}
+	}
+}

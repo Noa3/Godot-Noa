@@ -35,6 +35,7 @@
 #include "core/core_bind.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/load_order_recorder.h"
 #include "core/io/resource_importer.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
@@ -43,6 +44,7 @@
 #include "core/os/condition_variable.h"
 #include "core/os/os.h"
 #include "core/os/safe_binary_mutex.h"
+#include "core/os/startup_timeline.h"
 #include "core/string/print_string.h"
 #include "core/string/translation_server.h"
 #include "core/templates/rb_set.h"
@@ -286,7 +288,10 @@ Ref<Resource> ResourceLoader::_load(const String &p_path, const String &p_origin
 			continue;
 		}
 		found = true;
-		res = loader[i]->load(p_path, original_path, r_error, p_use_sub_threads, r_progress, p_cache_mode);
+		{
+			StartupTimelineScope timeline_scope(StartupTimeline::is_enabled() ? vformat("load.%s", p_path.get_extension().to_lower()) : String());
+			res = loader[i]->load(p_path, original_path, r_error, p_use_sub_threads, r_progress, p_cache_mode);
+		}
 		if (res.is_valid()) {
 			break;
 		}
@@ -330,6 +335,12 @@ Ref<Resource> ResourceLoader::_load(const String &p_path, const String &p_origin
 		*r_error = ERR_FILE_UNRECOGNIZED;
 	}
 	ERR_FAIL_V_MSG(Ref<Resource>(), vformat("No loader found for resource: %s (expected type: %s)", p_path, !p_type_hint.is_empty() ? p_type_hint : "unknown"));
+}
+
+void ResourceLoader::_run_load_task_in_pool(void *p_userdata) {
+	_run_load_task(p_userdata);
+	// The load task may be gone from here on.
+	pool_tasks_pending.decrement();
 }
 
 // This implementation must allow re-entrancy for a task that started awaiting in a deeper stack frame.
@@ -489,7 +500,10 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 				// This is not the most optimal thing to do, but it is safe. Either the
 				// dependency will complete soon, or will block soon when we can safely
 				// yield.
-				OS::get_singleton()->delay_usec(1000);
+				// While sleeping, let go of locks this thread may give up (like the GDScript cache
+				// lock during script analysis). The task we wait for may need them, and nothing
+				// else would release them here.
+				WorkerThreadPool::thread_sleep_unlocking_allowance_zones(1000);
 			}
 		} while (wait && status == THREAD_LOAD_IN_PROGRESS && !cleaning_tasks);
 
@@ -747,11 +761,48 @@ Ref<Resource> ResourceLoader::load(const String &p_path, const String &p_type_hi
 	return res;
 }
 
-Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path, const String &p_type_hint, LoadThreadMode p_thread_mode, CacheMode p_cache_mode, bool p_for_user) {
+Ref<Resource> ResourceLoader::load_parallel(const String &p_path, const String &p_type_hint, CacheMode p_cache_mode, Error *r_error) {
+	if (r_error) {
+		*r_error = OK;
+	}
+	Ref<LoadToken> load_token = _load_start(p_path, p_type_hint, LOAD_THREAD_DISTRIBUTE, p_cache_mode, false, true);
+	if (load_token.is_null()) {
+		if (r_error) {
+			*r_error = FAILED;
+		}
+		return Ref<Resource>();
+	}
+	return _load_complete(*load_token.ptr(), r_error);
+}
+
+Ref<Resource> ResourceLoader::load_scene(const String &p_path, Error *r_error) {
+	if (GLOBAL_GET("application/run/parallel_scene_loading")) {
+		return load_parallel(p_path, "", CACHE_MODE_REUSE, r_error);
+	}
+	return load(p_path, "", CACHE_MODE_REUSE, r_error);
+}
+
+Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path, const String &p_type_hint, LoadThreadMode p_thread_mode, CacheMode p_cache_mode, bool p_for_user, bool p_urgent) {
 	String local_path = _validate_local_path(p_path);
 	ERR_FAIL_COND_V(local_path.is_empty(), Ref<ResourceLoader::LoadToken>());
 
+	if (LoadOrderRecorder::is_recording()) {
+		LoadOrderRecorder::note(local_path);
+	}
+
 	bool ignoring_cache = p_cache_mode == CACHE_MODE_IGNORE || p_cache_mode == CACHE_MODE_IGNORE_DEEP;
+
+	if (ignoring_cache) {
+		// A load that ignores the cache never joins a task that is already loading the same path, so
+		// a resource that (indirectly) references itself would start new loads of itself forever until
+		// the stack runs out. Refuse it like a cyclic load with the cache on, which also finds no result.
+		for (const ThreadLoadTask *E = curr_load_task; E; E = E->parent_task) {
+			if (E->local_path == local_path) {
+				WARN_PRINT(vformat("Cyclic resource dependency: '%s' is already being loaded and the cache is ignored, so it is not loaded again.", local_path));
+				return Ref<ResourceLoader::LoadToken>();
+			}
+		}
+	}
 
 	Ref<LoadToken> load_token;
 	bool must_not_register = false;
@@ -797,6 +848,8 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path,
 			load_task.type_hint = p_type_hint;
 			load_task.cache_mode = p_cache_mode;
 			load_task.use_sub_threads = p_thread_mode == LOAD_THREAD_DISTRIBUTE;
+			// Godot-Noa: what an urgent load loads is urgent too.
+			load_task.urgent = p_urgent || (curr_load_task && curr_load_task->urgent);
 			if (p_cache_mode == CACHE_MODE_REUSE) {
 				Ref<Resource> existing = ResourceCache::get_ref(local_path);
 				if (existing.is_valid()) {
@@ -842,7 +895,8 @@ Ref<ResourceLoader::LoadToken> ResourceLoader::_load_start(const String &p_path,
 				load_task_ptr->thread_id = Thread::get_caller_id();
 			}
 		} else {
-			load_task_ptr->task_id = WorkerThreadPool::get_singleton()->add_native_task(&ResourceLoader::_run_load_task, load_task_ptr);
+			pool_tasks_pending.increment();
+			load_task_ptr->task_id = WorkerThreadPool::get_singleton()->add_native_task(&ResourceLoader::_run_load_task_in_pool, load_task_ptr, load_task_ptr->urgent);
 		}
 	} // MutexLock(thread_load_mutex).
 
@@ -1604,7 +1658,9 @@ void ResourceLoader::clear_thread_load_tasks() {
 				}
 			}
 		}
-		if (none_running) {
+		// A pool task may still be queued, or may be waiting for a load that is already done. It only returns after
+		// it saw `cleaning_tasks`, and it points at its load task until then, so the tasks cannot be freed yet.
+		if (none_running && pool_tasks_pending.get() == 0) {
 			break;
 		}
 
@@ -1796,6 +1852,7 @@ HashMap<int, String> ResourceLoader::thread_waiting_on;
 LocalVector<int> ResourceLoader::yielders;
 
 bool ResourceLoader::cleaning_tasks = false;
+SafeNumeric<int> ResourceLoader::pool_tasks_pending;
 
 HashMap<String, ResourceLoader::LoadToken *> ResourceLoader::user_load_tokens;
 

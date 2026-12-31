@@ -128,6 +128,7 @@ public:
 	virtual void camera_set_camera_attributes(RID p_camera, RID p_attributes);
 	virtual void camera_set_compositor(RID p_camera, RID p_compositor);
 	virtual void camera_set_use_vertical_aspect(RID p_camera, bool p_enable);
+	virtual RID camera_get_environment(RID p_camera) const;
 	virtual bool is_camera(RID p_camera) const;
 #ifndef XR_DISABLED
 	virtual bool is_xr_camera(RID p_camera) const;
@@ -291,6 +292,10 @@ public:
 			FLAG_VISIBILITY_DEPENDENCY_FADE_CHILDREN = (1 << 22),
 			FLAG_GEOM_PROJECTOR_SOFTSHADOW_DIRTY = (1 << 23),
 			FLAG_IGNORE_ALL_CULLING = (1 << 24),
+			FLAG_CULL_HIDDEN = (1 << 25),
+			FLAG_CULL_HIDDEN_SHADOWS = (1 << 26),
+			FLAG_IGNORE_SMALL_OBJECT_CULLING = (1 << 27), // Godot-Noa
+			FLAG_SMALL_OBJECT_CULLED = (1 << 28), // Godot-Noa: state of the last culling pass, for hysteresis.
 		};
 
 		uint32_t flags = 0;
@@ -427,10 +432,19 @@ public:
 		Transform3D transform;
 		bool teleported = false;
 
+		// Static shadow cache: frame of the last update (transform, mesh, materials, ...), and an id
+		// that changes with every update.
+		uint64_t last_change_frame = 0;
+		uint64_t shadow_revision = 0;
+
 		float lod_bias;
+		RSE::ShaderCompileMode shader_compile_mode = RSE::SHADER_COMPILE_MODE_DEFAULT;
 
 		bool ignore_occlusion_culling;
+		bool ignore_small_object_culling;
 		bool ignore_all_culling;
+		bool cull_hidden;
+		bool cull_hidden_shadows;
 
 		Vector<RID> materials;
 
@@ -595,7 +609,10 @@ public:
 			lightmap_cull_index = 0;
 			lod_bias = 1.0;
 			ignore_occlusion_culling = false;
+			ignore_small_object_culling = false;
 			ignore_all_culling = false;
+			cull_hidden = false;
+			cull_hidden_shadows = false;
 
 			scenario = nullptr;
 
@@ -639,6 +656,10 @@ public:
 		HashSet<Instance *> lights;
 		bool can_cast_shadows;
 		bool material_is_animated;
+		// Static shadow cache: whether the shadow can change without the instance being updated, rechecked from time to time.
+		bool shadow_may_change = true;
+		uint64_t shadow_flags_frame = UINT64_MAX;
+		uint64_t shadow_flags_epoch = 0;
 		uint32_t projector_count = 0;
 		uint32_t softshadow_count = 0;
 
@@ -719,6 +740,13 @@ public:
 		RSE::LightBakeMode bake_mode;
 		uint32_t max_sdfgi_cascade = 2;
 		uint32_t cull_mask = 0xFFFFFFFF;
+
+		// Static shadow cache bookkeeping.
+		uint64_t static_cache_last_redraw_frame = 0;
+		uint32_t static_cache_hot = 0; // Consecutive redraws of the shadow.
+		uint32_t static_cache_build_streak = 0; // Builds in a row that were never reused.
+		uint64_t static_cache_disabled_until = 0;
+		bool static_cache_active = false; // For the current update.
 
 	private:
 		// Instead of a single dirty flag, we maintain a count
@@ -1082,6 +1110,7 @@ public:
 	virtual void instance_set_visibility_parent(RID p_instance, RID p_parent_instance);
 
 	virtual void instance_set_ignore_culling(RID p_instance, bool p_enabled);
+	virtual void instance_set_cull_hidden(RID p_instance, bool p_hidden, bool p_keep_shadows);
 
 	bool _update_instance_visibility_depth(Instance *p_instance);
 	void _update_instance_visibility_dependencies(Instance *p_instance) const;
@@ -1103,6 +1132,7 @@ public:
 
 	virtual void instance_geometry_set_lightmap(RID p_instance, RID p_lightmap, const Rect2 &p_lightmap_uv_scale, int p_slice_index);
 	virtual void instance_geometry_set_lod_bias(RID p_instance, float p_lod_bias);
+	virtual void instance_geometry_set_shader_compile_mode(RID p_instance, RSE::ShaderCompileMode p_mode);
 
 	virtual void instance_geometry_set_shader_parameter(RID p_instance, const StringName &p_parameter, const Variant &p_value);
 	virtual void instance_geometry_get_shader_parameter_list(RID p_instance, List<PropertyInfo> *p_parameters) const;
@@ -1112,6 +1142,8 @@ public:
 	virtual void mesh_generate_pipelines(RID p_mesh, bool p_background_compilation);
 	virtual uint32_t get_pipeline_compilations(RSE::PipelineSource p_source);
 	virtual BitField<RSE::RenderingNotReadyReason> get_not_ready_reasons();
+	virtual uint32_t get_raytracing_pending_shader_count();
+	virtual TypedArray<Dictionary> get_pending_shader_info();
 
 	_FORCE_INLINE_ void _update_instance(Instance *p_instance) const;
 	_FORCE_INLINE_ void _update_instance_aabb(Instance *p_instance) const;
@@ -1120,6 +1152,15 @@ public:
 	void _unpair_instance(Instance *p_instance);
 
 	void _light_instance_setup_directional_shadow(int p_shadow_index, Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect, real_t p_ground_level, real_t p_fog_length);
+
+	// Static shadow cache, see docs/godot-noa/STATIC_SHADOW_CACHE.md.
+	mutable uint64_t instance_revision_counter = 0;
+	bool shadow_static_cache_allowed = false;
+	uint32_t shadow_static_cache_min_frames = 30;
+	uint32_t shadow_static_cache_min_casters = 8;
+	void _shadow_static_cache_refresh_flags(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame);
+	bool _shadow_caster_is_static(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame);
+	void _shadow_collect_casters(Instance *p_light_instance, InstanceLightData *p_light, RendererSceneRender::RenderShadowData &r_shadow_data, int p_pass, uint32_t p_visible_layers, RID p_shadow_atlas, const Vector3 &p_camera_origin, bool &r_animated_material_found);
 
 	_FORCE_INLINE_ bool _light_instance_update_shadow(Instance *p_instance, const Transform3D p_cam_transform, const Projection &p_cam_projection, bool p_cam_orthogonal, bool p_cam_vaspect, RID p_shadow_atlas, Scenario *p_scenario, float p_screen_mesh_lod_threshold, uint32_t p_visible_layers = 0xFFFFFF);
 
@@ -1166,6 +1207,7 @@ public:
 
 		// Raytracing: wider AABB cull volume for TLAS and light gathering.
 		bool rt_enabled = false;
+		bool rt_gather = false; // rt_enabled, or another pass requested the scene acceleration structure.
 		AABB rt_aabb;
 	} cull;
 
@@ -1192,21 +1234,34 @@ public:
 		const RendererSceneOcclusionCull::HZBuffer *occlusion_buffer;
 		const Projection *camera_matrix;
 		uint64_t visibility_viewport_mask;
+
+		// Godot-Noa: small object culling. Off when small_object_pixels is 0 (also always off in reflection probes).
+		float small_object_pixels = 0.0f; // Threshold in render pixels.
+		float small_object_scale = 0.0f; // Projection y scale times render height: pixels per unit at depth 1 (orthogonal: per unit).
+		bool small_object_ortho = false;
+		bool small_object_shadows = false;
+		Vector3 cam_forward;
 	};
+
+	// Godot-Noa: small object culling, see _scene_cull.
+	static bool _is_small_object_culled(const CullData &p_cull_data, InstanceData &r_idata, const InstanceBounds &p_bounds);
+	static _FORCE_INLINE_ float _bounds_diagonal(const InstanceBounds &p_bounds) {
+		return Vector3(p_bounds.bounds[3] - p_bounds.bounds[0], p_bounds.bounds[4] - p_bounds.bounds[1], p_bounds.bounds[5] - p_bounds.bounds[2]).length();
+	}
 
 	void _scene_cull_threaded(uint32_t p_thread, CullData *cull_data);
 	void _scene_cull(CullData &cull_data, InstanceCullResult &cull_result, uint64_t p_from, uint64_t p_to);
-	static void _scene_particles_set_view_axis(RID p_particles, const Vector3 &p_axis, const Vector3 &p_up_axis);
+	static void _scene_particles_set_view_axis(RID p_particles, const Vector3 &p_axis, const Vector3 &p_up_axis, float p_distance);
 	// Requests simulation and view sorting for a visible particle system. Returns false when it is inactive.
-	bool _scene_particles_request_process(CullData &p_cull_data, RID p_particles);
+	bool _scene_particles_request_process(CullData &p_cull_data, RID p_particles, const AABB &p_aabb);
 	_FORCE_INLINE_ bool _visibility_parent_check(const CullData &p_cull_data, const InstanceData &p_instance_data);
 
 	bool _render_reflection_probe_step(Instance *p_instance, int p_step);
 
-	void _render_scene(const RendererSceneRender::CameraData *p_camera_data, const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, RID p_force_camera_attributes, RID p_compositor, uint32_t p_visible_layers, RID p_scenario, RID p_viewport, RID p_shadow_atlas, RID p_reflection_probe, int p_reflection_probe_pass, float p_screen_mesh_lod_threshold, float p_window_output_max_value, bool p_using_shadows = true, RenderingServerTypes::RenderInfo *r_render_info = nullptr);
+	void _render_scene(const RendererSceneRender::CameraData *p_camera_data, const Ref<RenderSceneBuffers> &p_render_buffers, RID p_environment, RID p_force_camera_attributes, RID p_compositor, uint32_t p_visible_layers, RID p_scenario, RID p_viewport, RID p_shadow_atlas, RID p_reflection_probe, int p_reflection_probe_pass, float p_screen_mesh_lod_threshold, float p_window_output_max_value, bool p_using_shadows = true, RenderingServerTypes::RenderInfo *r_render_info = nullptr, float p_small_object_pixels = 0.0f, Size2 p_render_size = Size2(), bool p_small_object_shadows = false);
 	void render_empty_scene(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_scenario, RID p_shadow_atlas, float p_window_output_max_value);
 
-	void render_camera(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_camera, RID p_scenario, RID p_viewport, Size2 p_viewport_size, uint32_t p_jitter_phase_count, float p_screen_mesh_lod_threshold, RID p_shadow_atlas, float p_window_output_max_value, RenderingServerTypes::RenderInfo *r_render_info = nullptr);
+	void render_camera(const Ref<RenderSceneBuffers> &p_render_buffers, RID p_camera, RID p_scenario, RID p_viewport, Size2 p_viewport_size, uint32_t p_jitter_phase_count, float p_screen_mesh_lod_threshold, RID p_shadow_atlas, float p_window_output_max_value, RenderingServerTypes::RenderInfo *r_render_info = nullptr, float p_small_object_pixels = 0.0f, bool p_small_object_shadows = false);
 	void update_dirty_instances() const;
 
 	void render_particle_colliders();
@@ -1270,6 +1325,7 @@ public:
 	PASS2(environment_set_sky_custom_fov, RID, float)
 	PASS2(environment_set_sky_orientation, RID, const Basis &)
 	PASS2(environment_set_bg_color, RID, const Color &)
+	PASS2(environment_set_bg_alpha, RID, bool)
 	PASS3(environment_set_bg_energy, RID, float, float)
 	PASS2(environment_set_canvas_max_layer, RID, int)
 	PASS6(environment_set_ambient_light, RID, const Color &, RSE::EnvironmentAmbientSource, float, float, RSE::EnvironmentReflectionSource)

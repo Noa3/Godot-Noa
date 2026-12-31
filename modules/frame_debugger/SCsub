@@ -1,0 +1,19 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_frame_debugger = env_modules.Clone()
+
+module_obj = []
+
+# Only include in editor and debug builds. A release game never contains the Frame Debugger.
+if env_frame_debugger.debug_features:
+    env_frame_debugger.add_source_files(module_obj, "*.cpp")
+
+    # Only the editor needs the panel, don't include it in the game.
+    if env.editor_build:
+        env_frame_debugger.add_source_files(module_obj, "editor/*.cpp")
+
+env.modules_sources += module_obj

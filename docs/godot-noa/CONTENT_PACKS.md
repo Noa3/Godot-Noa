@@ -1,6 +1,6 @@
 # Content Packs: load parts of a game when they are needed
 
-Godot-Noa's answer to Unity's Addressables. The first download of a game stays small, content that changes
+GodotN's answer to Unity's Addressables. The first download of a game stays small, content that changes
 (weekly events, new characters, levels) is delivered as packs from the developer's own server, and the game
 can switch to a new version without a reinstall.
 
@@ -62,7 +62,7 @@ disappear; assets that are already loaded keep their old data until loaded again
 
 ## Coming from Unity Addressables
 
-**Import the setup.** Open the Unity project in the Godot-Noa editor (the project folder becomes the Godot project),
+**Import the setup.** Open the Unity project in the GodotN editor (the project folder becomes the Godot project),
 then use **Project > Tools > Content Packs: Import Unity Addressables**. It reads
 `Assets/AddressableAssetsData` and makes a content groups file:
 
@@ -140,7 +140,7 @@ background `URLSession`); there the download runs while the game runs.
 The folder `tools/godot-noa/content_packs_android_demo` makes a tiny game with a 12 MB Remote pack and three buttons.
 
 1. **Make and export the game.** `python3 tools/godot-noa/content_packs_android_demo/make_demo.py ~/phone-test`, open that
-   folder in the Godot-Noa editor, add an Android export preset (Internet permission on), set *Content Packs > Base Url*
+   folder in the GodotN editor, add an Android export preset (Internet permission on), set *Content Packs > Base Url*
    to `http://<address of your PC>:8000` and export the APK. Install it on the phone.
 2. **Serve the pack from your PC.** In the folder `<export name>.content-server` that the export made, run
    `python3 -m http.server 8000` (phone and PC in the same network). Nothing is uploaded anywhere.
@@ -202,7 +202,7 @@ it is not a safe choice for Google Play or the App Store, and this document is n
   keep Local groups in the main pack (Remote works everywhere with HTTP).
 - References from C# code or from computed paths in scripts are not seen by the analysis: put such files into
   a group or into `keep_in_main_pack`.
-- Unity's own asset bundles cannot be read; a Unity project is exported again from the Godot-Noa editor (see "Coming from Unity Addressables").
+- Unity's own asset bundles cannot be read; a Unity project is exported again from the GodotN editor (see "Coming from Unity Addressables").
 - Nothing is uploaded by the editor.
 
 ## Test

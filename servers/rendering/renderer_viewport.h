@@ -52,6 +52,12 @@ public:
 		Size2i internal_size;
 		Size2i size;
 		uint32_t view_count;
+		// A resize of a viewport that already has buffers waits here until the viewport is drawn, so that a size
+		// that is set and set back within one frame frees nothing. `size` and `view_count` above are what the
+		// render target has now.
+		bool size_pending = false;
+		Size2i pending_size;
+		uint32_t pending_view_count = 0;
 		RID camera;
 		RID scenario;
 
@@ -116,6 +122,8 @@ public:
 		RSE::ViewportDebugDraw debug_draw = RSE::VIEWPORT_DEBUG_DRAW_DISABLED;
 
 		RSE::ViewportClearMode clear_mode = RSE::VIEWPORT_CLEAR_ALWAYS;
+		bool clear_color_override_enabled = false;
+		Color clear_color_override;
 
 		RSE::CanvasItemTextureFilter texture_filter = RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR;
 		RSE::CanvasItemTextureRepeat texture_repeat = RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED;
@@ -211,6 +219,8 @@ public:
 private:
 	Vector<Viewport *> _sort_active_viewports();
 	void _viewport_set_size(Viewport *p_viewport, int p_width, int p_height, uint32_t p_view_count);
+	void _viewport_apply_size(Viewport *p_viewport, const Size2i &p_size, uint32_t p_view_count);
+	void _viewport_apply_pending_size(Viewport *p_viewport);
 	bool _viewport_requires_motion_vectors(Viewport *p_viewport);
 	void _viewport_set_force_motion_vectors(Viewport *p_viewport, bool p_force_motion_vectors);
 	void _configure_3d_render_buffers(Viewport *p_viewport);
@@ -250,6 +260,7 @@ public:
 	void viewport_set_vflip(RID p_viewport, bool p_enable);
 
 	void viewport_set_clear_mode(RID p_viewport, RSE::ViewportClearMode p_clear_mode);
+	void viewport_set_clear_color_override(RID p_viewport, bool p_enabled, const Color &p_color);
 
 	RID viewport_get_render_target(RID p_viewport) const;
 	RID viewport_get_texture(RID p_viewport) const;
@@ -296,6 +307,7 @@ public:
 	void viewport_set_mesh_lod_threshold(RID p_viewport, float p_pixels);
 
 	virtual int viewport_get_render_info(RID p_viewport, RSE::ViewportRenderInfoType p_type, RSE::ViewportRenderInfo p_info);
+	Dictionary viewport_get_occlusion_culling_info(RID p_viewport);
 	virtual void viewport_set_debug_draw(RID p_viewport, RSE::ViewportDebugDraw p_draw);
 
 	void viewport_set_measure_render_time(RID p_viewport, bool p_enable);

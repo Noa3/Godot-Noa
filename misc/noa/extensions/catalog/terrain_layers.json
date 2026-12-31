@@ -1,0 +1,15 @@
+{
+	"id": "terrain_layers",
+	"name": "Terrain Layers",
+	"version": "1.0.0",
+	"description": "A ground material with up to 12 physically based layers for any mesh: rules by height, slope and noise plus painted control maps, height blending, no UVs (world space), anti-tiling, far colours. Procedural layers for a start without downloads, a script that builds the photo arrays from twelve CC0 scans. GDScript and shaders only, runs in Forward+, Mobile and Compatibility.",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"install_to": "res://addons/terrain_layers",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager. No plugin to enable.",
+		"No photo textures are shipped: ProceduralLayers.make() works at once; tools/build_layer_arrays.py downloads the CC0 scans (Poly Haven, ambientCG) and builds the arrays when the developer runs it.",
+		"Taken from an own game of the author (terrain shader and texture list), rewritten generically. No third-party code."
+	],
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/terrain_layers-1.0.0.zip",
+	"sha256": "ee7cc67cd8c02028dd4dce16801766629e46c7654a7c55c32f29460cf94866c8"
+}

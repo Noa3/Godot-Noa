@@ -40,6 +40,15 @@ func _init() -> void:
 			return
 	var files := []
 	_walk("res://", files)
+	# The imported textures live in a hidden folder; read them too (whole, seeks, streams, threads).
+	var imported := DirAccess.open("res://.godot/imported")
+	if imported:
+		imported.list_dir_begin()
+		var iname := imported.get_next()
+		while iname != "":
+			if iname.ends_with(".ctex"):
+				files.append("res://.godot/imported/" + iname)
+			iname = imported.get_next()
 	files.sort()
 	for path in files:
 		if path.ends_with(".remap") or path.ends_with(".import"):
@@ -73,7 +82,9 @@ func _init() -> void:
 				f.seek(start)
 				mix.update(f.get_buffer(length))
 			f.seek(0)
-			while not f.eof_reached():
+			var guard := 0
+			while not f.eof_reached() and guard < whole.size() / 100000 + 2:
+				guard += 1
 				var piece := f.get_buffer(100000)
 				mix.update(piece)
 				if piece.size() < 100000:
@@ -82,7 +93,7 @@ func _init() -> void:
 		f.close()
 	# Loading on worker threads at the same time must not deadlock and must give the same data.
 	for path in files:
-		if path.ends_with("large.json") or path.ends_with("big.json") or path.ends_with("repeat.bin"):
+		if path.ends_with("large.json") or path.ends_with("big.json") or path.ends_with("repeat.bin") or path.ends_with(".ctex"):
 			jobs.append(path)
 	results.resize(jobs.size() * 4)
 	var group := WorkerThreadPool.add_group_task(_hash_job, results.size())
@@ -92,11 +103,11 @@ func _init() -> void:
 			print("THREAD:MISMATCH ", jobs[i % jobs.size()])
 	for i in jobs.size():
 		print("THREAD:", jobs[i], ":", results[i])
-	for path in ["res://tex_a.png", "res://tex_b.png", "res://tex_c.png"]:
+	for path in ["res://tex_a.png", "res://tex_b.png", "res://tex_c.png", "res://tex_d.png"]:
 		var tex = load(path)
 		if tex is Texture2D:
 			var img: Image = tex.get_image()
-			print("TEX:", path, ":", tex.get_width(), "x", tex.get_height(), ":", img.get_format() if img else -1)
+			print("TEX:", path, ":", tex.get_width(), "x", tex.get_height(), ":", img.get_format() if img else -1, ":", _md5(img.get_data()) if img else "")
 		else:
 			print("TEX:", path, ":NOT LOADED")
 	quit(0)

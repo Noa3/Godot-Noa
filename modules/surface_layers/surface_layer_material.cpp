@@ -32,6 +32,7 @@
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "servers/rendering/rendering_server.h"
 
 Mutex SurfaceLayerMaterial::shader_mutex;
@@ -137,7 +138,9 @@ void fragment() {
 	float align = dot(wn, normalize(direction));
 	float threshold = 1.0 - coverage * 2.0;
 	float noise = fbm(v_world_pos * noise_scale) - 0.5;
-	float height_tex = dot(tex.rgb, vec3(0.299, 0.587, 0.114)) - 0.5;
+	vec3 tex_linear = tex.rgb;
+	//SRGB_FIXUP//
+	float height_tex = dot(tex_linear, vec3(0.299, 0.587, 0.114)) - 0.5;
 	float mask = clamp((align + noise * noise_strength * 2.0 + height_tex * height_blend - threshold) * sharpness, 0.0, 1.0);
 
 	if (height_mode == 1) {
@@ -177,7 +180,13 @@ static String _surface_layer_code(const StringName &p_origin_parameter) {
 	} else {
 		declaration = vformat("global uniform vec3 %s;\nvec3 noa_origin() { return %s; }", p_origin_parameter, p_origin_parameter);
 	}
-	return String(surface_layer_shader_code).replace("//NOA_ORIGIN//", declaration);
+	// The shader goes to the renderer as it is (no preprocessor), so the Compatibility difference is decided here: its albedo texture holds
+	// sRGB values, while the brightness that shapes the mask is meant in linear light.
+	String srgb_fixup;
+	if (OS::get_singleton()->get_current_rendering_method() == "gl_compatibility") {
+		srgb_fixup = "tex_linear = pow(tex_linear, vec3(2.2));";
+	}
+	return String(surface_layer_shader_code).replace("//NOA_ORIGIN//", declaration).replace("//SRGB_FIXUP//", srgb_fixup);
 }
 
 HashMap<StringName, RID> SurfaceLayerMaterial::origin_shaders;

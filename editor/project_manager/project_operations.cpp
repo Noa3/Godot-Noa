@@ -246,6 +246,24 @@ bool ProjectOperations::is_destination_inside_origin(const String &p_destination
 	return is_subdirectory_or_equal;
 }
 
+// A template can set its own values.
+static void _set_async_shader_defaults(ProjectSettings::CustomMap &r_settings) {
+	if (!r_settings.has("rendering/shader_compiler/async_compile/enabled")) {
+		r_settings["rendering/shader_compiler/async_compile/enabled"] = true;
+	}
+	if (!r_settings.has("rendering/shader_compiler/async_compile/mode")) {
+		r_settings["rendering/shader_compiler/async_compile/mode"] = 2; // Placeholder Until Ready.
+	}
+}
+
+// New Forward+ and Mobile projects turn ubershaders off on Adreno 6xx phones, where they make 3D scenes load very slowly
+// (docs/godot-noa/ADRENO.md). Existing projects keep the upstream rule. A template can set its own value.
+static void _set_driver_quirk_defaults(ProjectSettings::CustomMap &r_settings) {
+	if (!r_settings.has("rendering/rendering_device/driver_quirks/ubershaders")) {
+		r_settings["rendering/rendering_device/driver_quirks/ubershaders"] = 3; // Auto.
+	}
+}
+
 Error ProjectOperations::create_project(const String &p_path, const HashMap<String, Variant> &p_settings, EditorVCSInterface::VCSMetadata p_vcs_metadata) {
 	PackedStringArray project_features = ProjectSettings::get_required_features();
 	ProjectSettings::CustomMap initial_settings;
@@ -255,12 +273,29 @@ Error ProjectOperations::create_project(const String &p_path, const HashMap<Stri
 	Variant renderer_type = initial_settings["rendering/renderer/rendering_method"];
 	if (renderer_type == "forward_plus") {
 		project_features.push_back("Forward Plus");
+		// New projects get the denoiser history that keeps rarely lit surfaces from going dark. Existing projects keep the old look.
+		initial_settings["rendering/pathtracing/denoiser_stable_history"] = true;
+		// New projects do not stall on shader compilation, objects show a plain placeholder until their shader is ready. Existing projects keep waiting.
+		_set_async_shader_defaults(initial_settings);
+		_set_driver_quirk_defaults(initial_settings);
+		// New projects can show 16 lightmaps at once; the engine default stays at 8 like Godot 4.8. A template can set its own value.
+		if (!initial_settings.has("rendering/lightmapping/lightmap_gi/max_visible_lightmaps")) {
+			initial_settings["rendering/lightmapping/lightmap_gi/max_visible_lightmaps"] = 16;
+		}
 	} else if (renderer_type == "mobile") {
 		project_features.push_back("Mobile");
+		_set_driver_quirk_defaults(initial_settings);
+		if (!initial_settings.has("rendering/lightmapping/lightmap_gi/max_visible_lightmaps")) {
+			initial_settings["rendering/lightmapping/lightmap_gi/max_visible_lightmaps"] = 16;
+		}
 	} else if (renderer_type == "gl_compatibility") {
 		project_features.push_back("GL Compatibility");
 		// Also change the default renderer for the mobile override.
 		initial_settings["rendering/renderer/rendering_method.mobile"] = "gl_compatibility";
+		// New Compatibility projects get the HDR look (seven glow levels, floating point sky light). Existing projects keep the old look.
+		initial_settings["rendering/gl_compatibility/hdr_look"] = true;
+		// Same for Compatibility: shaders compile in parallel and objects show a placeholder until theirs is ready. Existing projects keep waiting.
+		_set_async_shader_defaults(initial_settings);
 	} else {
 		WARN_PRINT(vformat("Unknown renderer type: %s. Please report this as a bug on GitHub.", renderer_type));
 	}
@@ -309,6 +344,139 @@ Error ProjectOperations::duplicate_project(const String &p_origin_path, const St
 		return FAILED;
 	}
 	return dir->copy_dir(".", p_destination_path, -1, true);
+}
+
+bool ProjectOperations::is_unity_copy_skipped(const String &p_top_level_name) {
+	static const char *skipped[] = { "Library", "Temp", "Logs", "obj", "Builds", "Build", ".git", ".vs", nullptr };
+	for (int i = 0; skipped[i]; i++) {
+		if (p_top_level_name == skipped[i]) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void _measure_dir(const String &p_dir, bool p_top, int64_t &r_bytes, int &r_files) {
+	Ref<DirAccess> d = DirAccess::open(p_dir);
+	if (d.is_null()) {
+		return;
+	}
+	d->set_include_hidden(true);
+	d->list_dir_begin();
+	String n = d->get_next();
+	while (!n.is_empty()) {
+		if (n != "." && n != "..") {
+			const String path = p_dir.path_join(n);
+			if (d->current_is_dir()) {
+				if (!(p_top && ProjectOperations::is_unity_copy_skipped(n)) && !d->is_link(n)) {
+					_measure_dir(path, false, r_bytes, r_files);
+				}
+			} else if (!(p_top && ProjectOperations::is_unity_copy_skipped(n))) {
+				r_bytes += (int64_t)FileAccess::get_size(path);
+				r_files++;
+			}
+		}
+		n = d->get_next();
+	}
+	d->list_dir_end();
+}
+
+Error ProjectOperations::measure_unity_project(const String &p_origin_path, int64_t &r_bytes, int &r_files) {
+	r_bytes = 0;
+	r_files = 0;
+	ERR_FAIL_COND_V(!DirAccess::dir_exists_absolute(p_origin_path), ERR_FILE_NOT_FOUND);
+	_measure_dir(p_origin_path, true, r_bytes, r_files);
+	return OK;
+}
+
+static Error _copy_dir_filtered(const String &p_from, const String &p_to, bool p_top, ProjectOperations::UnityCopyProgress *p_progress) {
+	Error err = DirAccess::make_dir_recursive_absolute(p_to);
+	if (err != OK && err != ERR_ALREADY_EXISTS) {
+		return err;
+	}
+	Ref<DirAccess> d = DirAccess::open(p_from);
+	ERR_FAIL_COND_V(d.is_null(), ERR_CANT_OPEN);
+	d->set_include_hidden(true);
+	Vector<String> dirs;
+	Vector<String> files;
+	d->list_dir_begin();
+	String n = d->get_next();
+	while (!n.is_empty()) {
+		if (n != "." && n != ".." && !(p_top && ProjectOperations::is_unity_copy_skipped(n))) {
+			if (d->current_is_dir()) {
+				if (!d->is_link(n)) {
+					dirs.push_back(n);
+				}
+			} else {
+				files.push_back(n);
+			}
+		}
+		n = d->get_next();
+	}
+	d->list_dir_end();
+	Ref<DirAccess> target = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	for (const String &f : files) {
+		if (p_progress && p_progress->cancel.is_set()) {
+			return ERR_SKIP;
+		}
+		const String src = p_from.path_join(f);
+		err = target->copy(src, p_to.path_join(f));
+		if (err != OK) {
+			return err;
+		}
+		if (p_progress) {
+			p_progress->bytes_done.add((int64_t)FileAccess::get_size(src));
+			p_progress->files_done.increment();
+		}
+	}
+	for (const String &sub : dirs) {
+		err = _copy_dir_filtered(p_from.path_join(sub), p_to.path_join(sub), false, p_progress);
+		if (err != OK) {
+			return err;
+		}
+	}
+	return OK;
+}
+
+Error ProjectOperations::copy_unity_project(const String &p_origin_path, const String &p_destination_path, UnityCopyProgress *p_progress, String &r_err_str) {
+	const String origin = p_origin_path.simplify_path().rstrip("/\\");
+	const String destination = p_destination_path.simplify_path().rstrip("/\\");
+	if (origin.is_empty() || destination.is_empty() || destination == origin || is_destination_inside_origin(destination, origin)) {
+		r_err_str = TTRC("A Unity project is always copied; choose a destination outside of the Unity folder.");
+		return ERR_INVALID_PARAMETER;
+	}
+	int64_t bytes = 0;
+	int files = 0;
+	Error err = measure_unity_project(origin, bytes, files);
+	if (err != OK) {
+		r_err_str = TTRC("The Unity folder could not be read.");
+		return err;
+	}
+	if (p_progress) {
+		p_progress->bytes_total.set(bytes);
+	}
+	err = DirAccess::make_dir_recursive_absolute(destination);
+	if (err != OK && err != ERR_ALREADY_EXISTS) {
+		r_err_str = TTRC("The destination folder could not be created.");
+		return err;
+	}
+	Ref<DirAccess> dest_dir = DirAccess::open(destination);
+	if (dest_dir.is_valid()) {
+		const int64_t space = (int64_t)dest_dir->get_space_left();
+		// Some room for the generated project files and the import cache stays free.
+		const int64_t needed = bytes + 256 * 1024 * 1024;
+		if (space > 0 && space < needed) {
+			r_err_str = vformat(TTR("Not enough free space at the destination: %d MB are needed, %d MB are free."), (int)(needed / (1024 * 1024)), (int)(space / (1024 * 1024)));
+			return ERR_OUT_OF_MEMORY;
+		}
+	}
+	err = _copy_dir_filtered(origin, destination, true, p_progress);
+	if (err == ERR_SKIP) {
+		r_err_str = TTRC("Copying was cancelled.");
+	} else if (err != OK) {
+		r_err_str = TTRC("Copying the Unity project failed.");
+	}
+	return err;
 }
 
 Error ProjectOperations::install_zip_project(const String &p_origin_path, const String &p_destination_path, const String &p_root_path, Vector<String> &r_failed_files) {
@@ -424,7 +592,8 @@ Error ProjectOperations::edit_existing_project_settings(const HashMap<String, Va
 }
 
 String ProjectOperations::get_default_project_path() {
-	const String path = EDITOR_GET("_default_project_path");
+	// The setting only exists once the user has created a project, so a fresh settings folder has none.
+	const String path = EditorSettings::get_singleton()->has_setting("_default_project_path") ? String(EditorSettings::get_singleton()->get_setting("_default_project_path")) : String();
 	if (path.is_empty()) {
 		return OS::get_singleton()->has_environment("HOME") ? OS::get_singleton()->get_environment("HOME") : OS::get_singleton()->get_system_dir(OS::SYSTEM_DIR_DOCUMENTS);
 	}

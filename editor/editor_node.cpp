@@ -9004,6 +9004,16 @@ HashMap<String, Variant> EditorNode::get_initial_settings() {
 	settings["rendering/rendering_device/driver.windows"] = "d3d12";
 	settings["rendering/lights_and_shadows/directional_shadow/automatic_splits"] = true;
 	settings["rendering/lights_and_shadows/directional_shadow/narrow_split_blend"] = true;
+	// PHOTO_LOOK_BEGIN (tools/godot-noa/photo_room/make_project.py reads the settings between the markers)
+	// Far shadows and BBLight's visibility test draw only where an Environment turns SDFGI on, so they cost nothing elsewhere.
+	// The GI ladder from High means the quality levels Low and Medium (and the automatic level on a weak device) draw no SDFGI.
+	// It does nothing while the project's level is Custom. See docs/godot-noa/PHOTO_LOOK.md.
+	settings["rendering/lights_and_shadows/sdf_far_shadows/enabled"] = true;
+	settings["rendering/global_illumination/bblight/enabled"] = true;
+	settings["rendering/quality/gi_ladder_from_level"] = 3;
+	// Contact shadows (Forward+ only; they force a depth pre-pass). The quality levels switch them off at Low and Medium.
+	settings["rendering/lights_and_shadows/contact_shadow/enabled"] = true;
+	// PHOTO_LOOK_END
 	settings["rendering/lights_and_shadows/directional_shadow/receiver_plane_bias"] = true;
 	settings["rendering/lights_and_shadows/multi_bounce_occlusion/enabled"] = true;
 	settings["rendering/lights_and_shadows/multiscatter_specular/enabled"] = true;

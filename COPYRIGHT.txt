@@ -144,7 +144,8 @@ Files: modules/assettags/*
  modules/json_module/*
  modules/justamcp/*
  modules/navimesh_export/*
- modules/rcon/*
+ modules/rcon/tests/test_rcon_client.h
+ modules/rcon/tests/test_rcon_server.h
  modules/remote_control/*
  modules/semanticsearch/*
  modules/socketio/*

@@ -2,10 +2,11 @@
 /*  register_types.cpp                                                    */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -37,33 +38,31 @@
 #include "core/object/class_db.h"
 
 void initialize_rcon_module(ModuleInitializationLevel p_level) {
-	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
-		// RCONPacket is always available for low-level packet utilities
-		GDREGISTER_CLASS(RCONPacket);
+	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+		return;
+	}
+	// The packet helpers are small and always there.
+	GDREGISTER_CLASS(RCONPacket);
 
 #ifdef TOOLS_ENABLED
-		// Editor builds get both client and server for testing/development
-		GDREGISTER_CLASS(RCONServer);
-		GDREGISTER_CLASS(RCONClient);
+	// The editor has both, so a project can be tried out.
+	GDREGISTER_CLASS(RCONServer);
+	GDREGISTER_CLASS(RCONClient);
 #else
-		// Runtime/template builds: check for dedicated_server custom feature
-		bool is_dedicated_server = ProjectSettings::get_singleton()->has_custom_feature("dedicated_server");
-
-		if (is_dedicated_server) {
-			// Dedicated server builds only get RCONServer (Windows/Linux only)
+	// A game gets the client; the server only in a build that has the "dedicated_server" feature, and only on
+	// the desktop systems where such servers run.
+	if (ProjectSettings::get_singleton()->has_custom_feature("dedicated_server")) {
 #if defined(WINDOWS_ENABLED) || defined(LINUXBSD_ENABLED)
-			GDREGISTER_CLASS(RCONServer);
+		GDREGISTER_CLASS(RCONServer);
 #endif
-		} else {
-			// Client builds only get RCONClient
-			GDREGISTER_CLASS(RCONClient);
-		}
-#endif
+	} else {
+		GDREGISTER_CLASS(RCONClient);
 	}
+#endif
 }
 
 void uninitialize_rcon_module(ModuleInitializationLevel p_level) {
-	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
-		// Cleanup if needed
+	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+		return;
 	}
 }

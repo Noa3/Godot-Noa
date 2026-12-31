@@ -3,7 +3,7 @@ extends Node3D
 ## Arguments after `--`: --mode=cull|memory|shadow --n=2000 --kinds=8 --merge=0|1 --multimesh=0|1
 ## --lights=0 --movers=0 --sun=0|1 --frames=120 --range=40
 ## Sun cascade cache: --cascades=0|1 (cached_cascades/enabled) --camwalk=0.05 (camera moves this far along x per frame)
-## --sunsize=2048 (directional shadow atlas size is set in project.godot) --sunyaw=0 (turns the sun by this many degrees per frame)
+## --vrambudget=1 (godot_noa/memory/budget/vram_mb) --budgetframe=100 (set it at this frame) --sunyaw=0 (turns the sun by this many degrees per frame)
 
 var args := {}
 var sun_node: DirectionalLight3D
@@ -15,6 +15,9 @@ func _ready() -> void:
 			args[kv[0]] = kv[1]
 	var mode: String = args.get("mode", "cull")
 	ProjectSettings.set_setting("rendering/lights_and_shadows/directional_shadow/cached_cascades/enabled", _i("cascades", 0) == 1)
+	if args.has("vrambudget") and not args.has("budgetframe"):
+		# Shared memory budget in MB (the kept shadow copies are the first thing it asks to give back).
+		ProjectSettings.set_setting("godot_noa/memory/budget/vram_mb", _i("vrambudget", 0))
 	if _i("nocache", 0) == 1:
 		# Same placement of the cascades, but everything drawn every frame (to compare the pictures).
 		ProjectSettings.set_setting("rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters", 100000)
@@ -299,6 +302,9 @@ func _frame_test() -> void:
 					for x in 16:
 						tex_img.set_pixel(x, y, Color(1, 1, 1, 1.0 if (x / 4 + y / 4) % 2 == 0 else 0.0))
 				tex_res.update(tex_img)
+		if args.has("budgetframe") and f == _i("budgetframe", 0):
+			# The budget shrinks while the game runs: the kept copies must go.
+			ProjectSettings.set_setting("godot_noa/memory/budget/vram_mb", _i("vrambudget", 0))
 		if args.has("camwalk"):
 			cam.position.x += float(args["camwalk"])
 		if args.has("sunyaw") and sun_node != null:

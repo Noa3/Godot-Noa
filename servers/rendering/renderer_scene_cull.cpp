@@ -2386,7 +2386,8 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 			}
 		}
 	}
-	light->static_cache_active = cached_cascades && cache_frame >= light->static_cache_disabled_until;
+	// Without room for a copy nothing is kept, and then there is no reason to keep the casters of the whole volume either.
+	light->static_cache_active = cached_cascades && cache_frame >= light->static_cache_disabled_until && RSG::light_storage->shadow_static_cache_can_store(light->instance, 0, uint32_t(texture_size));
 	if (cached_cascades && light->cascade_volume_basis != light_transform.basis) {
 		// The light turned: the maps are turned with it and everything is drawn again.
 		light->cascade_volume_basis = light_transform.basis;

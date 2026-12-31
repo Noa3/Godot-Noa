@@ -90,7 +90,7 @@ export that does not use the class (`can_disable_if_unused`).
 
 `SurfaceWeather` (module `weather`) finds a `SurfaceStateMap` in the same scene by the group `surface_state_map` (set while the map is in the tree, not saved into scenes). Only then its overlay uses a second shader, built from the first one by inserting the map code at marked places; without a map (or with `use_surface_state = false`) the original shader runs and nothing changes. Taking the map out of the scene switches back.
 
-- The weather's `wetness` stays the floor; the map adds local wetness (rain, `wet()` events), standing water (puddles where rain collected, besides the noise puddles of the weather), mud (brown, glossy), trampled ground (slightly darker) and the pressed-in normal of prints. Snow: the map's snow depth and compaction (a trodden path in snow shows the ground). The map's snow channel is filled by stage 4.
+- The weather's `wetness` stays the floor; the map adds local wetness (rain, `wet()` events), standing water (puddles where rain collected, besides the noise puddles of the weather), mud (brown, glossy), trampled ground (slightly darker) and the pressed-in normal of prints. Snow: the map's snow depth and compaction (a trodden path in snow shows the ground). The map's snow channel is filled by stage 4 (see below). Snow that is left on the ground is its depth minus the depth of the print: the ground shows where a print is deeper than the snow was.
 - `SurfaceWeather.rain` (0 to 1) is handed to the map. 0 never overrides a rain set on the map directly.
 - With a map in the scene the overlay stays on the meshes in dry weather (prints show in dry weather too). The overlay is a blended layer: dry prints show as darker, slightly shaped dents. Full relief needs the material to read the map itself (shader include).
 - Needs the module `surface_state` in the build (`#ifdef MODULE_SURFACE_STATE_ENABLED`); without it `SurfaceWeather` is the same as before. This PR is based on the stage 1 branch because the shader reads the globals registered there.
@@ -119,6 +119,26 @@ export that does not use the class (`can_disable_if_unused`).
 - Lane of trampled grass (follow-up): the map keeps the direction plants lie in (channel B.a, radians; it replaces the "age" channel, which nothing used). A stamp with `flatten` lays plants down over a wider area than the print (half bent at the edge, fully flat inside) towards the stamp's yaw, i.e. the walking direction. The shader scatters each blade a little around that direction and crushes lying plants shorter (`crush`), so the ground shows in the lane. Picture: `trampled_grass_v2.jpg` (eye height at an angle, and from above).
 - Not done: `DecalPuddles3D` still follows the weather scalar (the map's water would replace it, but its puddles are decals on fixed spots); foliage of the terrain module (stage 2b).
 
+## Stage 4: snow, temperature, saving
+
+Snow lives in the A.a channel (metres of depth). All of it is part of the step shader, so it costs nothing extra, and with the new settings at their defaults (`snowfall` 0) nothing changes.
+
+- `snowfall` (0..1) times `snow_rate` (default 0.00005 m/s = 18 cm per hour) is the depth that settles per second. It settles where the air is cold (`temperature` below 2 degrees, fading in from 0), not on ground under water (rain on wet ground melts it), and trodden snow takes 30 % less.
+- Above 0 degrees snow melts by `melt_rate` (default 0.000003 m/s per degree), trodden snow 40 % slower. A quarter of the melted depth becomes standing water, which wets the ground, fills hollows and then runs, soaks in and evaporates as usual.
+- New snow softens prints in it: 30 % of their depth per centimetre of fresh snow.
+- `SurfaceWeather.snowfall` and `SurfaceWeather.temperature` pass the two values to the map (zero never overrides a value you set on the map yourself; the temperature follows the weather only after you have set it once). `SurfaceWeather.snow` stays the static noise cover of the overlay.
+- Precision: a half float keeps 11 bits, so a step of 0.0025 mm would round away once the snow is a few millimetres deep. The shader rounds the snow depth up or down to the two neighbouring half floats with the chance that keeps the average right, so slow snowfall keeps building (test: 0.01 m after 1000 s at 0.01 mm/s, GPU and CPU).
+- Picture: `snow_sequence.jpg` (trodden snow, 1 cm more snow softening the prints, melting, thaw). Test mode `-- snow <dir>`.
+
+### Saving
+- `request_state_bytes()` starts a save and returns at once. On the GPU the four textures are read back by the device a few frames later (`texture_get_data_async`), then packed with zstd on a worker thread, and `state_bytes_ready(bytes)` is emitted. Nothing waits and no frame stalls (measured: the call takes under a millisecond, the bytes arrive 6 to 8 frames later). The CPU backend copies its arrays (a few milliseconds) and packs on a worker thread too.
+- `restore_state_bytes(bytes)` puts both windows, their position, rain, snowfall, temperature and the time back. It unpacks on the calling thread (a few tens of milliseconds), so call it while loading. It refuses bytes that are not a saved state, are cut, or come from a map with other window sizes.
+- Format: `SSM1`, version, per level in_use/size/cell/centre, settings, raw size, packed size, zstd of the raw RGBA16F of A and B per level. An empty window packs to a few hundred bytes; a full map to a few MB.
+- Only the two windows are in the bytes. A world that must remember what lies outside them saves the recorded events instead and replays them with `apply_event`.
+
+### Recorded events stay short
+`record_events` keeps plain events (with `seq` and the map time `t`). While recording, the advance of every frame is merged into the previous event and a setting set twice in a row keeps the last value. `compact_recorded_events()` (also run by itself when the list is a quarter over `max_events`, default 20000) drops prints, lines and wet spots older than `event_lifetime` (default 1800 s: by then the ground has filled them, dried, or the plants stood up) and keeps the time that passed and the last rain, snowfall and temperature as leading events; over the limit the oldest prints go first. A long session therefore cannot grow the list without limit. A replay of old time runs in steps of half a second, so it costs one step per half second of game time (a 30 minute replay is about 3600 steps on both levels). What the compaction forgets: prints in compacted ground older than the lifetime stay in the byte dump but not in the replay.
+
 ## Tests
 
 Build a template with the module (`scons target=template_debug disable_path_overrides=no module_surface_state_enabled=yes ...`), then in `modules/surface_state/tests/project`:
@@ -126,9 +146,10 @@ Build a template with the module (`scons target=template_debug disable_path_over
     godot --rendering-driver vulkan --path . -- unit            # checks, prints ok/FAIL lines
     godot --rendering-driver vulkan --path . -- picture /tmp/o  # boot prints and tyre tracks, fine and coarse
     godot --rendering-driver vulkan --path . -- weather /tmp/o  # SurfaceWeather with and without a map (also needs module weather)
+    godot --rendering-driver vulkan --path . -- snow /tmp/o     # snow builds up, prints soften, thaw (also needs module weather)
 
 On lavapipe (no GPU): `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a godot ...`.
 
 ## Not in stage 1 (next stages)
 
-Hooks in terrain and foliage (stage 2b; they live on branches that are not merged yet), decal_kit trails and wind kit snow accumulation, melt and saving the map (stage 4); dirty tiles for the time step (it runs over the whole window now, at 4 Hz, 1.3 M cells); a compute-less test of the CPU backend under a real Compatibility renderer (it is only exercised here with `prefer_gpu = false` on Vulkan).
+Hooks in terrain and foliage (stage 2b; they live on branches that are not merged yet), decal_kit trails and wind kit snow dirty tiles for the time step (it runs over the whole window now, at 4 Hz, 1.3 M cells); a compute-less test of the CPU backend under a real Compatibility renderer (it is only exercised here with `prefer_gpu = false` on Vulkan).

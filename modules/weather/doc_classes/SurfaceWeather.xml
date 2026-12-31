@@ -47,6 +47,12 @@
 		<member name="rain" type="float" setter="set_rain" getter="get_rain" default="0.0">
 			How hard it rains, from [code]0.0[/code] to [code]1.0[/code]. It is passed to the [SurfaceStateMap] of the scene (if there is one), where it soaks the ground and fills hollows with water; the ground stays wet by itself afterwards and dries when the rain stops. Without a map it does nothing. A value of [code]0.0[/code] never changes a rain you set on the map yourself.
 		</member>
+		<member name="snowfall" type="float" setter="set_snowfall" getter="get_snowfall" default="0.0">
+			How hard it snows, from [code]0.0[/code] to [code]1.0[/code]. It is passed to the [SurfaceStateMap] of the scene (if there is one), where snow builds up as depth, prints in it get softer while it snows, and trodden snow takes less new snow. It only settles where the air is cold ([member temperature] below [code]2[/code] degrees). This is separate from [member snow], which is the static snow cover of the overlay. Without a map it does nothing. A value of [code]0.0[/code] never changes a snowfall you set on the map yourself.
+		</member>
+		<member name="temperature" type="float" setter="set_temperature" getter="get_temperature" default="0.0">
+			Air temperature in degrees Celsius for the [SurfaceStateMap] of the scene. Above [code]0[/code] the snow in the map melts into water (more slowly where it was trodden), which wets and floods the ground. The map only follows this value once you have set it; before that the map's own temperature is kept.
+		</member>
 		<member name="ripples" type="float" setter="set_ripples" getter="get_ripples" default="1.0">
 			Strength of the rain ripples in puddles. [code]0.0[/code] turns them off.
 		</member>

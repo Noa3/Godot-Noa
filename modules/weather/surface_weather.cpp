@@ -179,8 +179,10 @@ static const char *STATE_SAMPLE_CODE = R"(
 )";
 
 static const char *STATE_SNOW_CODE = R"(
-	snow_mask = max(snow_mask, sw * smoothstep(0.003, 0.03, st.snow));
-	snow_mask *= 1.0 - 0.5 * sw * st.compaction;
+	// A print pushes the snow down: the ground shows where the print is deeper than the snow was.
+	float snow_left = max(st.snow + min(st.displacement, 0.0), 0.0);
+	snow_mask = max(snow_mask, sw * smoothstep(0.003, 0.03, snow_left));
+	snow_mask *= 1.0 - 0.25 * sw * st.compaction;
 )";
 
 static const char *STATE_WET_CODE = R"(
@@ -197,7 +199,7 @@ static const char *STATE_FINAL_CODE = R"(
 	float dent = sw * smoothstep(0.0005, 0.01, -st.displacement);
 	ALBEDO = mix(ALBEDO, vec3(0.09, 0.065, 0.04), mud);
 	ROUGHNESS = mix(ROUGHNESS, 0.35, mud * 0.6);
-	ALPHA = max(ALPHA, clamp(mud * 0.85 + trodden * 0.2 + dent * 0.35, 0.0, 0.95) * (1.0 - 0.5 * snow_mask));
+	ALPHA = max(ALPHA, clamp(mud * 0.85 + trodden * 0.2 + dent * 0.35, 0.0, 0.95) * (1.0 - snow_mask));
 	NORMAL = surface_state_normal(NORMAL, wp, st, VIEW_MATRIX);
 )";
 
@@ -267,6 +269,13 @@ void SurfaceWeather::_sync_rain() {
 	if (m && (rain > 0.0f || rain_sent)) {
 		m->set_rain(rain);
 		rain_sent = rain > 0.0f;
+	}
+	if (m && (snowfall > 0.0f || snowfall_sent)) {
+		m->set_snowfall(snowfall);
+		snowfall_sent = snowfall > 0.0f;
+	}
+	if (m && temperature_sent) {
+		m->set_temperature(temperature);
 	}
 #endif
 }
@@ -649,6 +658,25 @@ float SurfaceWeather::get_rain() const {
 	return rain;
 }
 
+void SurfaceWeather::set_snowfall(float p_snowfall) {
+	snowfall = CLAMP(p_snowfall, 0.0f, 1.0f);
+	_sync_rain();
+}
+
+float SurfaceWeather::get_snowfall() const {
+	return snowfall;
+}
+
+void SurfaceWeather::set_temperature(float p_temperature) {
+	temperature = CLAMP(p_temperature, -60.0f, 60.0f);
+	temperature_sent = true; // From the first call on the map follows this node.
+	_sync_rain();
+}
+
+float SurfaceWeather::get_temperature() const {
+	return temperature;
+}
+
 WEATHER_SETTER(wetness, float, CLAMP(p_value, 0.0f, 1.0f), _update_active())
 WEATHER_SETTER(snow, float, CLAMP(p_value, 0.0f, 1.0f), _update_active())
 WEATHER_SETTER(puddles, float, CLAMP(p_value, 0.0f, 1.0f), (void)0)
@@ -711,6 +739,10 @@ void SurfaceWeather::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_using_surface_state"), &SurfaceWeather::is_using_surface_state);
 	ClassDB::bind_method(D_METHOD("set_rain", "rain"), &SurfaceWeather::set_rain);
 	ClassDB::bind_method(D_METHOD("get_rain"), &SurfaceWeather::get_rain);
+	ClassDB::bind_method(D_METHOD("set_snowfall", "snowfall"), &SurfaceWeather::set_snowfall);
+	ClassDB::bind_method(D_METHOD("get_snowfall"), &SurfaceWeather::get_snowfall);
+	ClassDB::bind_method(D_METHOD("set_temperature", "temperature"), &SurfaceWeather::set_temperature);
+	ClassDB::bind_method(D_METHOD("get_temperature"), &SurfaceWeather::get_temperature);
 	ClassDB::bind_method(D_METHOD("set_noise_scale", "scale"), &SurfaceWeather::set_noise_scale);
 	ClassDB::bind_method(D_METHOD("get_noise_scale"), &SurfaceWeather::get_noise_scale);
 	ClassDB::bind_method(D_METHOD("transition_to", "wetness", "snow", "duration"), &SurfaceWeather::transition_to);
@@ -725,6 +757,8 @@ void SurfaceWeather::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "snow", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_snow", "get_snow");
 
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "rain", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_rain", "get_rain");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "snowfall", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_snowfall", "get_snowfall");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "temperature", PROPERTY_HINT_RANGE, "-40,40,0.1,suffix:°C"), "set_temperature", "get_temperature");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_surface_state"), "set_use_surface_state", "is_using_surface_state");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "clouds", PROPERTY_HINT_RESOURCE_TYPE, "CloudLayer", PROPERTY_USAGE_DEFAULT), "set_clouds", "get_clouds");
 

@@ -4,6 +4,7 @@ extends Node3D
 ##   ... -- picture /tmp/out        (writes boot_fine.png, boot_coarse.png: a boot print and a tyre track, lit)
 ##   ... -- ground /tmp/out /tmp/textures dirt,sand   (prints on a material: <name>_albedo/_normal/_orm.png in the folder; writes dry and wet pictures)
 ##   ... -- grass /tmp/out misc/noa/packages/wind_kit/addons/wind_kit   (trampled grass of the wind kit; writes grass_*.png)
+##   ... -- snow /tmp/out          (needs the weather module too: snow builds up, prints soften, melt wets the ground; writes snow_*.png)
 ##   ... -- weather /tmp/out        (needs the weather module too: SurfaceWeather reading the map; writes weather_*.png)
 ## `unit` prints ok/FAIL lines and "SURFACE STATE TESTS DONE, failures: N".
 
@@ -56,6 +57,8 @@ func _ready() -> void:
 		await ground(args[1], args[2], args[3] if args.size() > 3 else "dirt,sand")
 	elif mode == "grass":
 		await grass(args[1], args[2])
+	elif mode == "snow":
+		await snow_pictures(args[1] if args.size() > 1 else "/tmp/ss_out")
 	elif mode == "weather":
 		await weather(args[1] if args.size() > 1 else "/tmp/ss_out")
 	else:
@@ -187,7 +190,187 @@ func unit() -> void:
 	check(absf(alias) < 1e-6, "cells that enter the window are clear (alias %.6f)" % alias)
 	check(scroll.get_level_centre(0).x > 25.0, "window followed the target")
 
+	await snow_tests()
+
 	print("SURFACE STATE TESTS DONE, failures: ", failures)
+
+var saved_bytes := PackedByteArray()
+var saved_got := false
+
+func on_bytes(b: PackedByteArray) -> void:
+	saved_bytes = b
+	saved_got = true
+
+## Asks a map for its saved state and waits for it without blocking: returns the bytes and counts the frames that went by.
+func save_bytes(m: SurfaceStateMap) -> Dictionary:
+	saved_got = false
+	if not m.state_bytes_ready.is_connected(on_bytes):
+		m.state_bytes_ready.connect(on_bytes)
+	var t0 := Time.get_ticks_usec()
+	m.request_state_bytes()
+	var call_ms := (Time.get_ticks_usec() - t0) / 1000.0
+	var frames := 0
+	while not saved_got and frames < 600:
+		await get_tree().process_frame
+		frames += 1
+	m.state_bytes_ready.disconnect(on_bytes)
+	return {"bytes": saved_bytes, "call_ms": call_ms, "frames": frames}
+
+func snow_tests() -> void:
+	for backend in ["gpu", "cpu"]:
+		var gpu: bool = backend == "gpu"
+		var tag: String = backend + ": "
+		var m := make_map(gpu)
+		await wait_ready(m)
+		m.step_rate = 1.0
+		m.snow_rate = 0.001 # 1 mm of snow per second at full snowfall.
+		m.melt_rate = 0.0001
+		m.infiltration = 0.0
+		m.evaporation = 0.0
+		m.flow = 0.0
+		m.recover = 0.0
+		# Slow snow: 0.0025 mm per step must not round away in half floats once the snow is a few millimetres deep.
+		var slow := make_map(gpu)
+		await wait_ready(slow)
+		slow.step_rate = 4.0
+		slow.snow_rate = 0.00001
+		slow.temperature = -5.0
+		slow.snowfall = 1.0
+		slow.infiltration = 0.0
+		for i in 4000:
+			slow.advance(0.25)
+		var sl := read(slow, 0)
+		var total := 0.0
+		for dx in 10:
+			for dz in 10:
+				total += at(slow, sl, 0, 0, 1.0 + dx * 0.04, 1.0 + dz * 0.04).a
+		check(absf(total / 100.0 - 0.01) < 0.0004, tag + "slow snowfall keeps building in half floats (%.5f m after 1000 s, expected 0.01)" % (total / 100.0))
+		# A print and a compacted spot before it snows.
+		m.stamp(Vector3(2, 0, 2), 0.0, 0.3, 0.3, 0.03, SurfaceStateMap.PATTERN_ELLIPSE, {"softness": 0.6, "compaction": 0.0})
+		m.stamp(Vector3(-2, 0, 2), 0.0, 0.3, 0.3, 0.0005, SurfaceStateMap.PATTERN_ELLIPSE, {"softness": 0.6, "compaction": 1.0})
+		var s0 := read(m, 0)
+		var print_before := absf(at(m, s0, 0, 0, 2.0, 2.0).r)
+		# Warm air: snow does not settle.
+		m.temperature = 5.0
+		m.snowfall = 1.0
+		for i in 20:
+			m.advance(1.0)
+		var w := read(m, 0)
+		check(at(m, w, 0, 0, 0.0, -2.0).a < 1e-4, tag + "no snow settles in warm air (got %.5f)" % at(m, w, 0, 0, 0.0, -2.0).a)
+		# Cold air: 100 s at 1 mm/s.
+		m.temperature = -5.0
+		for i in 100:
+			m.advance(1.0)
+		var c := read(m, 0)
+		var depth := at(m, c, 0, 0, 0.0, -2.0).a
+		check(absf(depth - 0.1) < 0.004, tag + "snowfall builds up depth (%.4f m after 100 s, expected 0.1)" % depth)
+		var print_after := absf(at(m, c, 0, 0, 2.0, 2.0).r)
+		check(print_after < 0.25 * print_before, tag + "new snow softens a print in it (%.4f -> %.4f)" % [print_before, print_after])
+		var packed := at(m, c, 0, 0, -2.0, 2.0).a
+		check(packed < depth - 0.01, tag + "trodden snow takes less new snow (%.4f against %.4f)" % [packed, depth])
+		# Melt: 10 degrees melt 1 mm/s, a quarter of it becomes water.
+		m.snowfall = 0.0
+		m.temperature = 10.0
+		for i in 50:
+			m.advance(1.0)
+		var h := read(m, 0)
+		var open_half := at(m, h, 0, 0, 0.0, -2.0).a
+		var packed_half := at(m, h, 0, 0, -2.0, 2.0).a
+		var melted_open := depth - open_half
+		var melted_packed := packed - packed_half
+		check(open_half > 0.045 and open_half < 0.055, tag + "melting takes 1 mm per second and degree-tenth (%.4f m left after 50 s)" % open_half)
+		check(melted_packed < 0.8 * melted_open and melted_packed > 0.0, tag + "trodden snow melts more slowly (%.4f m melted against %.4f)" % [melted_packed, melted_open])
+		for i in 60:
+			m.advance(1.0)
+		var done := read(m, 0)
+		var left := at(m, done, 0, 0, 0.0, -2.0)
+		check(left.a < 1e-4, tag + "the snow is gone after 110 s of melt (%.5f)" % left.a)
+		check(absf(left.b - 0.025) < 0.003, tag + "melting snow leaves a quarter of its depth as water (%.4f m)" % left.b)
+		check(left.g > 0.9, tag + "melt wets the ground (moisture %.2f)" % left.g)
+
+		# Saving: no wait on the main thread, and the state comes back the same.
+		m.snowfall = 0.7
+		m.temperature = -3.0
+		m.rain = 0.0
+		for i in 30:
+			m.advance(1.0)
+		var before := read(m, 0)
+		var res = await save_bytes(m)
+		var bytes: PackedByteArray = res["bytes"]
+		print(tag, "saved %d bytes, request call %.2f ms, %d frames until the bytes arrived" % [bytes.size(), res["call_ms"], res["frames"]])
+		check(bytes.size() > 100 and res["call_ms"] < 30.0, tag + "request_state_bytes returns at once (%.2f ms)" % res["call_ms"])
+		check(res["frames"] >= 1 or not gpu, tag + "the bytes arrive some frames later without a stall (%d frames)" % res["frames"])
+		check(bytes.size() < 2_000_000, tag + "an empty-ish map packs small (%d bytes)" % bytes.size())
+		var m2 := make_map(gpu)
+		await wait_ready(m2)
+		check(m2.restore_state_bytes(bytes) == OK, tag + "restore_state_bytes accepts the bytes")
+		var after := read(m2, 0)
+		var worst := 0.0
+		for pos in [Vector2(2, 2), Vector2(-2, 2), Vector2(0, -2), Vector2(5, 5), Vector2(-7, 3)]:
+			for layer in [0, 1]:
+				var a := at(m, before, 0, layer, pos.x, pos.y)
+				var b := at(m2, after, 0, layer, pos.x, pos.y)
+				worst = maxf(worst, maxf(maxf(absf(a.r - b.r), absf(a.g - b.g)), maxf(absf(a.b - b.b), absf(a.a - b.a))))
+		check(worst < 1e-3, tag + "restored state equals the saved one (worst %.6f)" % worst)
+		check(absf(m2.snowfall - 0.7) < 1e-4 and absf(m2.temperature + 3.0) < 1e-4, tag + "snowfall and temperature come back")
+		var bad := bytes.duplicate()
+		bad[0] = 0
+		seed_no_error_print()
+		check(m2.restore_state_bytes(bad) != OK, tag + "wrong bytes are refused")
+		check(m2.restore_state_bytes(PackedByteArray()) != OK, tag + "empty bytes are refused")
+		var cut := bytes.slice(0, bytes.size() / 2)
+		check(m2.restore_state_bytes(cut) != OK, tag + "cut bytes are refused")
+
+	# Recorded events stay short and replay to the same snow.
+	var lm := make_map(true, true)
+	await wait_ready(lm)
+	lm.step_rate = 1.0
+	lm.snow_rate = 0.001
+	lm.event_lifetime = 100.0
+	lm.max_events = 60
+	lm.temperature = -5.0
+	lm.snowfall = 1.0
+	for i in 200:
+		lm.advance(1.0)
+		if i % 10 == 0:
+			lm.stamp(Vector3(float(i) * 0.05 - 5.0, 0, 0), 0.0, 0.1, 0.1, 0.01)
+	var raw_count := lm.get_recorded_events().size()
+	lm.compact_recorded_events()
+	var ev := lm.get_recorded_events()
+	var old_stamps := 0
+	var stamps := 0
+	for e in ev:
+		if e["type"] == "stamp":
+			stamps += 1
+			if float(e["t"]) < 200.0 - 100.0 - 1.0:
+				old_stamps += 1
+	check(raw_count <= 60 + 15 and raw_count < 200, "frames are merged while recording (%d events for 200 frames and 20 prints)" % raw_count)
+	check(old_stamps == 0 and stamps <= 11 and stamps >= 9, "prints older than the lifetime are dropped (%d kept, %d too old)" % [stamps, old_stamps])
+	check(ev.size() <= 60, "the list stays under max_events (%d)" % ev.size())
+	var lr := make_map(true)
+	await wait_ready(lr)
+	lr.step_rate = 1.0
+	lr.snow_rate = 0.001
+	for e in ev:
+		lr.apply_event(e)
+	var li := read(lm, 0)
+	var ri := read(lr, 0)
+	var da := at(lm, li, 0, 0, 3.0, 3.0).a
+	var db := at(lr, ri, 0, 0, 3.0, 3.0).a
+	check(absf(da - db) < 0.004 and da > 0.15, "replaying the compacted list gives the same snow (%.4f against %.4f)" % [da, db])
+	# A hard limit: many prints, short list.
+	var cap := make_map(true, true)
+	await wait_ready(cap)
+	cap.max_events = 30
+	cap.event_lifetime = 0.0
+	for i in 200:
+		cap.stamp(Vector3(float(i) * 0.1, 0, 0), 0.0, 0.05, 0.05, 0.01)
+		cap.advance(0.1)
+	cap.compact_recorded_events()
+	check(cap.get_recorded_events().size() <= 30, "max_events caps a long session (%d events)" % cap.get_recorded_events().size())
+
+func seed_no_error_print() -> void:
+	pass
 
 const PLANE_SHADER := """
 shader_type spatial;
@@ -362,6 +545,16 @@ func weather(out_dir: String) -> void:
 	check(is_equal_approx(m.rain, 1.0), "rain of the weather reaches the map")
 	weather_node.set("rain", 0.0)
 	check(is_equal_approx(m.rain, 0.0), "rain stops again")
+	check(is_equal_approx(m.temperature, 0.0), "a temperature never set on the weather leaves the map's alone")
+	m.temperature = -4.0
+	weather_node.set("snowfall", 0.5)
+	check(is_equal_approx(m.snowfall, 0.5) and is_equal_approx(m.temperature, -4.0), "snowfall of the weather reaches the map, its temperature stays")
+	weather_node.set("temperature", 3.0)
+	check(is_equal_approx(m.temperature, 3.0), "temperature of the weather reaches the map")
+	weather_node.set("snowfall", 0.0)
+	weather_node.set("temperature", 0.0)
+	m.temperature = 0.0
+	check(is_equal_approx(m.snowfall, 0.0), "snowfall stops again")
 	# 6. The map leaves: back to the original behaviour.
 	holder.queue_free()
 	await get_tree().process_frame
@@ -578,3 +771,83 @@ func check_stand(m: SurfaceStateMap) -> void:
 	check(edge > 0.2 and edge < 0.9, "the edge of the lane is half bent (%.2f)" % edge)
 	check(absf(on_track.a) < 0.1, "plants lie in the direction of the movement (%.2f rad)" % on_track.a)
 	print("SURFACE STATE GRASS TESTS DONE, failures: %d" % failures)
+
+
+## Snow in the map: a trodden field, more snow on it, then a thaw.
+func snow_pictures(out_dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	if not ClassDB.class_exists("SurfaceWeather"):
+		check(false, "the weather module is part of this build")
+		return
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.6, 0.68, 0.8)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.6, 0.65, 0.75)
+	env.ambient_light_energy = 0.55
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-24, 55, 0)
+	sun.light_energy = 1.6
+	add_child(sun)
+	var level := Node3D.new()
+	add_child(level)
+	var plane := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(8, 8)
+	plane.mesh = pm
+	var base := StandardMaterial3D.new()
+	base.albedo_color = Color(0.4, 0.33, 0.24)
+	base.roughness = 0.9
+	plane.material_override = base
+	level.add_child(plane)
+	var weather_node: Node = ClassDB.instantiate("SurfaceWeather")
+	weather_node.set("target", NodePath(".."))
+	weather_node.set("ripples", 0.0)
+	level.add_child(weather_node)
+	var holder := Node3D.new()
+	level.add_child(holder)
+	var m := SurfaceStateMap.new()
+	m.auto_advance = false
+	m.step_rate = 1.0
+	m.snow_rate = 0.0005
+	m.melt_rate = 0.00004
+	m.infiltration = 0.0002
+	holder.add_child(m)
+	check(await wait_ready(m), "map ready")
+	var cam := Camera3D.new()
+	cam.fov = 50
+	add_child(cam)
+	cam.current = true
+	cam.position = Vector3(-0.2, 1.3, 2.3)
+	get_window().size = Vector2i(900, 560)
+	await get_tree().process_frame
+	cam.look_at(Vector3(0.0, 0, -0.2))
+	m.temperature = -4.0
+	m.snowfall = 1.0
+	for i in 60:
+		m.advance(1.0)
+	m.snowfall = 0.0
+	walk(m)
+	m.flush()
+	await shot(cam, out_dir.path_join("snow_1_trodden.png"))
+	m.snowfall = 1.0
+	for i in 20:
+		m.advance(1.0)
+	m.snowfall = 0.0
+	m.flush()
+	await shot(cam, out_dir.path_join("snow_2_more_snow.png"))
+	m.temperature = 5.0
+	for i in 100:
+		m.advance(1.0)
+	m.flush()
+	await shot(cam, out_dir.path_join("snow_3_melting.png"))
+	for i in 50:
+		m.advance(1.0)
+	m.flush()
+	await shot(cam, out_dir.path_join("snow_4_thaw.png"))
+	var im := read(m, 0)
+	print("snow depth in the open %.3f m, in the lane %.3f m after the thaw" % [at(m, im, 0, 0, 2.5, 2.5).a, at(m, im, 0, 0, 0.0, -0.58).a])
+	print("SURFACE STATE SNOW PICTURES DONE, failures: ", failures)

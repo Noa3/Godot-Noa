@@ -33,6 +33,7 @@ if RenderingServer.is_raytracing_available():
 - `RAYTRACING_MODE_OFF`: plain rasterization.
 - `RAYTRACING_MODE_RAYTRACED` (**preview**): the path tracer with one sample per pixel and at most one bounce. This is not a real hybrid renderer, see stage 4 below.
 - `RAYTRACING_MODE_PATHTRACED`: uses the sample and bounce counts of the `Environment`.
+- `RAYTRACING_MODE_HYBRID`: the normal renderer with ray-traced reflections (shadows follow), see `HYBRID_RAYTRACING.md`. Needs only ray queries.
 
 
 ## AMD and Intel GPUs

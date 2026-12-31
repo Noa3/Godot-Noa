@@ -1,6 +1,6 @@
 # Hybrid ray tracing (design)
 
-Status: design, 2026-12-31. Ray-traced reflections come first (own PR), ray-traced shadows second (own PR).
+Status 2026-12-31: reflections implemented (version 1, below), shadows not started.
 Replaces the "Stage 4 (planned)" table in `RAYTRACING.md`, which listed the parts before the scene request existed.
 
 ## Goal
@@ -95,3 +95,22 @@ keeps the forward lighting code almost untouched.
   object (SSR cannot show it, hybrid must), and checks that with the mode Off the picture is identical to before.
   Compile checks with the glslang harness do not cover compute shaders, the engine build does.
 - PC: frame time of the passes on the 5090 and an AMD GPU, TLAS build time, the picture with moving objects.
+
+## Reflections, version 1: what is in and what is not
+
+In: `RAYTRACING_MODE_HYBRID`, `rendering/raytracing/hybrid/reflections` (default true, only active in mode Hybrid) and
+`reflection_max_roughness` (0.4); one ray per pixel for smooth surfaces; GGX sampling above roughness 0.03; hit shading
+with the first directional light (shadow ray), ambient (colour or sky) and emission, metals reflect the sky; miss =
+environment radiance; spatial filter (7x7 taps, spacing grows with roughness) plus temporal accumulation; full and half
+size SSR textures; SSR still runs when the Environment has it on and keeps the pixels this pass does not trace.
+The scene request is made with `gi_only = false` (owner 3); a viewport with `use_pathtracing` off is skipped; views with more
+than one view (XR) are skipped.
+
+Not in yet (each is a known limit, not a surprise): positional lights at the hit (only the sun), transparent surfaces
+(rays pass through blended materials), custom shader materials (shaded from their material table entry), normal maps
+at the hit, clear coat, reflection of the reflecting surface itself (one bounce only), second lights, a fixed `ray
+distance` limit, hit shaders of custom materials compile because the scene request builds them (first use stalls
+nothing, the pass shows the table entry meanwhile).
+
+Check: `tools/godot-noa/raytracing_hybrid_reflection_check.gd` (mirror floor, red sphere above the picture; PASS when
+the mirrored sphere is red in Hybrid and not in Off; `--roughness=0.25` for a glossy floor).

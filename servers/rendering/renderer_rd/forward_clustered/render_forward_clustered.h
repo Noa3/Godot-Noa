@@ -235,6 +235,7 @@ protected:
 
 	struct RenderListParameters;
 	struct GeometryInstanceSurfaceDataCache;
+	bool cluster_secondary = false; // Godot-Noa: this render is not from the camera BBMesh GPU clusters were selected for.
 
 	struct BestFitNormal {
 		BestFitNormalShaderRD shader;
@@ -306,6 +307,14 @@ protected:
 		SceneShaderForwardClustered::ShaderSpecialization base_specialization = {};
 		bool use_material_feedback = false;
 		bool use_depth_clamp = false;
+		// Godot-Noa, BBMesh GPU clusters: which command sets of such surfaces this list draws.
+		enum ClusterSet {
+			CLUSTER_SET_AUTO, // A and B: everything selected and not occluded (color pass).
+			CLUSTER_SET_A_ONLY, // What was visible last frame (first depth pre-pass).
+			CLUSTER_SET_B_ONLY, // What turned visible, and only these surfaces (second depth pre-pass).
+			CLUSTER_SET_SHADOW, // The set without view culling (a camera other than the one it was selected for).
+		};
+		ClusterSet cluster_set = CLUSTER_SET_AUTO;
 
 		RenderListParameters(GeometryInstanceSurfaceDataCache **p_elements, RenderElementInfo *p_element_info, int p_element_count, bool p_reverse_cull, PassMode p_pass_mode, uint32_t p_color_pass_flags, bool p_no_gi, bool p_use_directional_soft_shadows, RID p_render_pass_uniform_set, bool p_force_wireframe = false, const Vector2 &p_uv_offset = Vector2(), float p_lod_distance_multiplier = 0.0, float p_screen_mesh_lod_threshold = 0.0, uint32_t p_view_count = 1, uint32_t p_element_offset = 0, SceneShaderForwardClustered::ShaderSpecialization p_base_specialization = {}, bool p_use_material_feedback = false) {
 			elements = p_elements;

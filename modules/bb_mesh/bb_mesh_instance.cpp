@@ -222,7 +222,7 @@ bool BBMeshInstance::_cones_valid_for_material() const {
 void BBMeshInstance::_gpu_render_thread_set(Ref<BBMeshGPU> p_gpu, RID p_mesh) {
 	RendererRD::MeshStorage *ms = RendererRD::MeshStorage::get_singleton();
 	if (ms && p_gpu->is_ready()) {
-		ms->mesh_surface_set_cluster_draw(p_mesh, 0, p_gpu->get_command_buffer(), p_gpu->get_count_buffer(), p_gpu->get_shadow_command_buffer(), p_gpu->get_shadow_count_buffer(), p_gpu->get_max_draw_count());
+		ms->mesh_surface_set_cluster_draw(p_mesh, 0, p_gpu->get_command_buffer(BBMeshGPU::SET_A), p_gpu->get_count_buffer(BBMeshGPU::SET_A), p_gpu->get_command_buffer(BBMeshGPU::SET_SHADOW), p_gpu->get_count_buffer(BBMeshGPU::SET_SHADOW), p_gpu->get_max_draw_count(), p_gpu->get_command_buffer(BBMeshGPU::SET_B), p_gpu->get_count_buffer(BBMeshGPU::SET_B));
 	}
 }
 
@@ -291,6 +291,8 @@ void BBMeshInstance::_gpu_update(float p_global_threshold) {
 	params.camera_local = view.local;
 	params.pixel_factor = view.factor;
 	params.threshold_px = MAX(error_threshold_px, p_global_threshold);
+	params.camera_world = cam ? cam->get_global_transform().origin : Vector3();
+	params.model = xf;
 	if ((bool)GLOBAL_GET("rendering/bb_mesh/gpu_culling")) {
 		// Culling in object space needs a uniform scale and no mirroring (the planes and the normal cones are
 		// not valid otherwise); everything is then simply drawn.
@@ -310,6 +312,9 @@ void BBMeshInstance::_gpu_update(float p_global_threshold) {
 			}
 			// The cone test assumes view rays from the camera position: not valid for an orthogonal camera
 			// (parallel rays) and not for mirrored transforms (front faces turn around).
+			// Occlusion culling (two-pass Hi-Z) projects the cluster boxes with the model matrix: any transform works,
+			// but it needs a camera and the frustum planes' scale rules do not apply.
+			params.occlusion_culling = (bool)GLOBAL_GET("rendering/bb_mesh/gpu_occlusion");
 			params.cone_culling = cam->get_projection() == Camera3D::PROJECTION_PERSPECTIVE && xf.basis.determinant() > 0.0f && _cones_valid_for_material();
 		}
 	}
@@ -317,19 +322,25 @@ void BBMeshInstance::_gpu_update(float p_global_threshold) {
 	RS::get_singleton()->call_on_render_thread(callable_mp(gpu.ptr(), &BBMeshGPU::run_pending));
 }
 
-int BBMeshInstance::get_gpu_cluster_count() const {
-	return gpu.is_valid() && gpu->is_ready() ? gpu->read_back_command_count() : 0;
+int BBMeshInstance::get_gpu_cluster_count(int p_set) const {
+	if (!gpu.is_valid() || !gpu->is_ready()) {
+		return 0;
+	}
+	return p_set >= 0 ? gpu->read_back_command_count(p_set) : gpu->read_back_command_count(BBMeshGPU::SET_A) + gpu->read_back_command_count(BBMeshGPU::SET_B);
 }
 
-int BBMeshInstance::get_gpu_triangle_count() const {
-	return gpu.is_valid() && gpu->is_ready() ? gpu->read_back_index_count() / 3 : 0;
+int BBMeshInstance::get_gpu_triangle_count(int p_set) const {
+	if (!gpu.is_valid() || !gpu->is_ready()) {
+		return 0;
+	}
+	return p_set >= 0 ? gpu->read_back_index_count(p_set) / 3 : (gpu->read_back_index_count(BBMeshGPU::SET_A) + gpu->read_back_index_count(BBMeshGPU::SET_B)) / 3;
 }
 #else
-int BBMeshInstance::get_gpu_cluster_count() const {
+int BBMeshInstance::get_gpu_cluster_count(int p_set) const {
 	return 0;
 }
 
-int BBMeshInstance::get_gpu_triangle_count() const {
+int BBMeshInstance::get_gpu_triangle_count(int p_set) const {
 	return 0;
 }
 #endif
@@ -432,8 +443,8 @@ void BBMeshInstance::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_update_interval"), &BBMeshInstance::get_update_interval);
 	ClassDB::bind_method(D_METHOD("get_selected_triangle_count"), &BBMeshInstance::get_selected_triangle_count);
 	ClassDB::bind_method(D_METHOD("is_gpu_active"), &BBMeshInstance::is_gpu_active);
-	ClassDB::bind_method(D_METHOD("get_gpu_cluster_count"), &BBMeshInstance::get_gpu_cluster_count);
-	ClassDB::bind_method(D_METHOD("get_gpu_triangle_count"), &BBMeshInstance::get_gpu_triangle_count);
+	ClassDB::bind_method(D_METHOD("get_gpu_cluster_count", "set"), &BBMeshInstance::get_gpu_cluster_count, DEFVAL(-1));
+	ClassDB::bind_method(D_METHOD("get_gpu_triangle_count", "set"), &BBMeshInstance::get_gpu_triangle_count, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("set_cone_culling", "mode"), &BBMeshInstance::set_cone_culling);
 	ClassDB::bind_method(D_METHOD("get_cone_culling"), &BBMeshInstance::get_cone_culling);
 	ClassDB::bind_method(D_METHOD("update_now", "camera_world", "pixel_factor"), &BBMeshInstance::update_now);

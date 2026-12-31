@@ -124,8 +124,8 @@ public:
 #endif
 	}
 	// Stalls the GPU: number of clusters / triangles the last GPU selection drew in the color pass (tests).
-	int get_gpu_cluster_count() const;
-	int get_gpu_triangle_count() const;
+	int get_gpu_cluster_count(int p_set = -1) const; // -1: sets A and B, 0: A (drawn first), 2: B (turned visible).
+	int get_gpu_triangle_count(int p_set = -1) const;
 	void set_cone_culling(int p_mode) { cone_culling = CLAMP(p_mode, 0, 2); }
 	int get_cone_culling() const { return cone_culling; }
 	static int get_view_triangle_count();

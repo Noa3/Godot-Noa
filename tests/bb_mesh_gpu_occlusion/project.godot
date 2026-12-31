@@ -1,0 +1,11 @@
+config_version=5
+
+[application]
+
+config/name="BBMesh GPU occlusion test"
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+bb_mesh/gpu=true
+bb_mesh/gpu_occlusion=true

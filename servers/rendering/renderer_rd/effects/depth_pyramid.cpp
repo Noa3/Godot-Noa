@@ -122,13 +122,13 @@ Ref<DepthPyramid::Buffers> DepthPyramid::_get_buffers(Ref<RenderSceneBuffersRD> 
 	return buffers;
 }
 
-void DepthPyramid::build(Ref<RenderSceneBuffersRD> p_render_buffers, const Projection *p_view_projections, uint32_t p_view_count) {
+void DepthPyramid::build(Ref<RenderSceneBuffersRD> p_render_buffers, const Projection *p_view_projections, uint32_t p_view_count, uint32_t p_force_mask) {
 	ERR_FAIL_COND(p_render_buffers.is_null());
 	ERR_FAIL_COND(p_view_count == 0 || p_view_count > MAX_VIEWS);
 
 	bool any = false;
 	for (int k = 0; k < KIND_MAX; k++) {
-		any = any || is_requested(Kind(k));
+		any = any || is_requested(Kind(k)) || ((p_force_mask >> k) & 1u);
 	}
 	if (!any) {
 		return;
@@ -148,7 +148,7 @@ void DepthPyramid::build(Ref<RenderSceneBuffersRD> p_render_buffers, const Proje
 	RD::get_singleton()->draw_command_begin_label("Depth Pyramid");
 
 	for (int k = 0; k < KIND_MAX; k++) {
-		if (!is_requested(Kind(k))) {
+		if (!is_requested(Kind(k)) && !((p_force_mask >> k) & 1u)) {
 			continue;
 		}
 		if (buffers->created[k] && (buffers->size != size || buffers->view_count != p_view_count || buffers->mip_count != mips)) {

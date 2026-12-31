@@ -507,6 +507,10 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 			continue;
 		}
 
+		if (p_params->cluster_set == RenderListParameters::CLUSTER_SET_B_ONLY && !mesh_storage->mesh_surface_get_cluster_draw(mesh_surface)) {
+			continue; // The second depth pre-pass only draws the clusters that turned visible.
+		}
+
 		//request a redraw if one of the shaders uses TIME
 		if (shader->uses_time) {
 			should_request_redraw = true;
@@ -742,8 +746,32 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
 				RD::get_singleton()->draw_list_draw_indirect(draw_list, index_array_rd.is_valid(), mesh_storage->_multimesh_get_command_buffer_rd_rid(surf->owner->data->base), surf->surface_index * sizeof(uint32_t) * mesh_storage->INDIRECT_MULTIMESH_COMMAND_STRIDE, 1, 0);
 			} else if (const RendererRD::MeshStorage::ClusterDraw *cluster_draw = mesh_storage->mesh_surface_get_cluster_draw(mesh_surface)) {
 				// Godot-Noa, BBMesh GPU path: the clusters were selected and culled by a compute shader.
-				const int set = (p_pass_mode == PASS_MODE_SHADOW || p_pass_mode == PASS_MODE_SHADOW_DP) ? 1 : 0;
-				RD::get_singleton()->draw_list_draw_indirect_count(draw_list, index_array_rd.is_valid(), cluster_draw->commands[set], 0, cluster_draw->counts[set], 0, cluster_draw->max_draw_count, sizeof(uint32_t) * 5);
+				const uint32_t stride = sizeof(uint32_t) * 5;
+				const bool indexed = index_array_rd.is_valid();
+				if constexpr (p_pass_mode == PASS_MODE_SHADOW || p_pass_mode == PASS_MODE_SHADOW_DP) {
+					RD::get_singleton()->draw_list_draw_indirect_count(draw_list, indexed, cluster_draw->commands[1], 0, cluster_draw->counts[1], 0, cluster_draw->max_draw_count, stride);
+				} else {
+					switch (p_params->cluster_set) {
+						case RenderListParameters::CLUSTER_SET_SHADOW: {
+							RD::get_singleton()->draw_list_draw_indirect_count(draw_list, indexed, cluster_draw->commands[1], 0, cluster_draw->counts[1], 0, cluster_draw->max_draw_count, stride);
+						} break;
+						case RenderListParameters::CLUSTER_SET_B_ONLY: {
+							if (cluster_draw->commands[2].is_valid()) {
+								RD::get_singleton()->draw_list_draw_indirect_count(draw_list, indexed, cluster_draw->commands[2], 0, cluster_draw->counts[2], 0, cluster_draw->max_draw_count, stride);
+							}
+						} break;
+						default: {
+							if (p_params->cluster_set == RenderListParameters::CLUSTER_SET_AUTO && cluster_secondary) {
+								RD::get_singleton()->draw_list_draw_indirect_count(draw_list, indexed, cluster_draw->commands[1], 0, cluster_draw->counts[1], 0, cluster_draw->max_draw_count, stride);
+								break;
+							}
+							RD::get_singleton()->draw_list_draw_indirect_count(draw_list, indexed, cluster_draw->commands[0], 0, cluster_draw->counts[0], 0, cluster_draw->max_draw_count, stride);
+							if (p_params->cluster_set == RenderListParameters::CLUSTER_SET_AUTO && cluster_draw->commands[2].is_valid()) {
+								RD::get_singleton()->draw_list_draw_indirect_count(draw_list, indexed, cluster_draw->commands[2], 0, cluster_draw->counts[2], 0, cluster_draw->max_draw_count, stride);
+							}
+						} break;
+					}
+				}
 			} else if (living_only_commands.is_valid()) {
 				RD::get_singleton()->draw_list_draw_indirect(draw_list, index_array_rd.is_valid(), living_only_commands, surf->surface_index * sizeof(uint32_t) * mesh_storage->INDIRECT_MULTIMESH_COMMAND_STRIDE, 1, 0);
 			} else {
@@ -2938,6 +2966,45 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 	base_specialization.use_depth_fog = p_render_data->environment.is_valid() && environment_get_fog_mode(p_render_data->environment) == RSE::EnvironmentFogMode::ENV_FOG_MODE_DEPTH;
 	base_specialization.material_debug_mode = p_render_data->environment.is_valid() ? SceneShaderForwardClustered::material_debug_mode_from_environment(environment_get_pathtracing_debug_mode(p_render_data->environment)) : 0u;
 
+	// Godot-Noa, BBMesh GPU clusters: set A is drawn by the first depth pre-pass, the pyramid of its depth tests the
+	// rest (set B), which a second pre-pass and the color pass draw. Without a pre-pass or pyramid set B is everything
+	// not in A. A render from another camera than the one the clusters were selected for draws the set without view
+	// culling.
+	RenderListParameters::ClusterSet cluster_set_depth = RenderListParameters::CLUSTER_SET_AUTO;
+	bool cluster_hiz = false;
+	cluster_secondary = false;
+	Vector<RendererRD::MeshStorage::ClusterDrawProvider *> cluster_occlusion_providers;
+	{
+		RendererRD::MeshStorage *cluster_ms = RendererRD::MeshStorage::get_singleton();
+		const Vector<RendererRD::MeshStorage::ClusterDrawProvider *> &providers = cluster_ms->cluster_draw_providers();
+		if (providers.size() > 0) {
+			const Vector3 cam_origin = p_render_data->scene_data->cam_transform.origin;
+			bool primary = false;
+			for (RendererRD::MeshStorage::ClusterDrawProvider *provider : providers) {
+				if (provider->get_cluster_camera_position().distance_to(cam_origin) <= 1e-3f * (1.0f + cam_origin.length())) {
+					primary = true;
+					if (provider->wants_cluster_occlusion()) {
+						cluster_occlusion_providers.push_back(provider);
+					}
+				}
+			}
+			cluster_secondary = !primary;
+			if (!primary) {
+				// Nothing to do here: the lists draw the set without view culling.
+			} else if (!cluster_occlusion_providers.is_empty()) {
+				cluster_hiz = depth_pre_pass && rb_data.is_valid() && !is_reflection_probe && rb->get_view_count() == 1 && !use_msaa;
+				if (cluster_hiz) {
+					cluster_set_depth = RenderListParameters::CLUSTER_SET_A_ONLY;
+				} else {
+					// No pyramid this frame: everything that was not in A is drawn.
+					for (RendererRD::MeshStorage::ClusterDrawProvider *provider : cluster_occlusion_providers) {
+						provider->resolve_cluster_draws(RID(), Projection(), Size2i(), 0);
+					}
+				}
+			}
+		}
+	}
+
 	if (depth_pre_pass) { //depth pre pass
 		bool needs_pre_resolve = _needs_post_prepass_render(p_render_data, using_sdfgi || using_voxelgi);
 		if (needs_pre_resolve) {
@@ -2959,7 +3026,34 @@ void RenderForwardClustered::_render_scene(RenderDataRD *p_render_data, const Co
 
 		bool finish_depth = using_ssao || using_ssil || using_sscs || using_sdfgi || using_voxelgi || ce_pre_opaque_resolved_depth || ce_post_opaque_resolved_depth;
 		RenderListParameters render_list_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, depth_pass_mode, 0, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization, !is_reflection_probe);
+		render_list_params.cluster_set = cluster_set_depth;
 		_render_list_with_draw_list(&render_list_params, depth_framebuffer, RD::DrawFlags(needs_pre_resolve ? RD::DRAW_DEFAULT_ALL : RD::DRAW_CLEAR_ALL), depth_pass_clear, 0.0f, 0u, p_render_data->render_region);
+
+		if (cluster_hiz) {
+			// Pyramid of the depth drawn so far, test the other clusters against it, draw those that are visible.
+			RD::get_singleton()->draw_command_begin_label("BBMesh Occlusion Resolve");
+			if (depth_pyramid == nullptr) {
+				depth_pyramid = memnew(RendererRD::DepthPyramid);
+			}
+			Projection correction;
+			correction.set_depth_correction(true);
+			const Projection world_to_view = Projection(p_render_data->scene_data->cam_transform.affine_inverse());
+			const Projection clip_from_world = correction * p_render_data->scene_data->view_projection[0] * world_to_view;
+			depth_pyramid->build(rb, &clip_from_world, 1, 1u << RendererRD::DepthPyramid::KIND_FARTHEST);
+			RID pyramid = depth_pyramid->get_texture(rb, RendererRD::DepthPyramid::KIND_FARTHEST);
+			const Size2i pyramid_size = depth_pyramid->get_size(rb);
+			const int pyramid_mips = depth_pyramid->get_mip_count(rb);
+			for (RendererRD::MeshStorage::ClusterDrawProvider *provider : cluster_occlusion_providers) {
+				provider->resolve_cluster_draws(pyramid, clip_from_world, pyramid_size, pyramid_mips);
+			}
+			RD::get_singleton()->draw_command_end_label();
+
+			RenderListParameters second_params(render_list[RENDER_LIST_OPAQUE].elements.ptr(), render_list[RENDER_LIST_OPAQUE].element_info.ptr(), render_list[RENDER_LIST_OPAQUE].elements.size(), reverse_cull, depth_pass_mode, 0, rb_data.is_null(), p_render_data->directional_light_soft_shadows, rp_uniform_set, get_debug_draw_mode() == RSE::VIEWPORT_DEBUG_DRAW_WIREFRAME, Vector2(), p_render_data->scene_data->lod_distance_multiplier, p_render_data->scene_data->screen_mesh_lod_threshold, p_render_data->scene_data->view_count, 0, base_specialization, !is_reflection_probe);
+			second_params.cluster_set = RenderListParameters::CLUSTER_SET_B_ONLY;
+			RD::get_singleton()->draw_command_begin_label("Render Depth Pre-Pass (BBMesh clusters)");
+			_render_list_with_draw_list(&second_params, depth_framebuffer, RD::DRAW_DEFAULT_ALL, depth_pass_clear, 0.0f, 0u, p_render_data->render_region);
+			RD::get_singleton()->draw_command_end_label();
+		}
 
 		RD::get_singleton()->draw_command_end_label();
 

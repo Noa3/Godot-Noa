@@ -5,7 +5,7 @@ extends Node3D
 #   godot --path . -- --mode=bbmesh --view-budget=1500000 --out=bb_view.json
 #   godot --path . -- --mode=bbmesh --gpu=1 --gpu-culling=1 --out=bb_gpu.json   (Forward+, GPU cluster draw)
 # Options: --mode=normal|bbmesh  --budget=N (per instance)  --view-budget=N (whole view)
-#          --gpu=0|1 (cluster selection and draw on the GPU)  --gpu-culling=0|1 (frustum and normal cone culling)
+#          --gpu=0|1 (cluster selection and draw on the GPU)  --gpu-culling=0|1 (frustum and normal cone culling)  --gpu-occlusion=0|1 (two-pass Hi-Z)
 #          --threshold=PX  --instances=N  --warmup=N  --frames=N  --shots=DIR  --shot-every=N
 # Results are written as JSON (--out) and printed. Compare the shots of two modes
 # frame by frame to judge popping (tools: compare_shots.py).
@@ -22,6 +22,7 @@ var shot_every := 4
 var out_path := ""
 var use_gpu := false
 var gpu_culling := true
+var gpu_occlusion := false
 var gpu_cluster_instances: Array[BBMeshInstance] = []
 
 var cam: Camera3D
@@ -83,6 +84,8 @@ func _ready() -> void:
 	gpu_culling = _arg("gpu-culling", "1") == "1"
 	ProjectSettings.set_setting("rendering/bb_mesh/gpu", use_gpu)
 	ProjectSettings.set_setting("rendering/bb_mesh/gpu_culling", gpu_culling)
+	gpu_occlusion = _arg("gpu-occlusion", "0") == "1"
+	ProjectSettings.set_setting("rendering/bb_mesh/gpu_occlusion", gpu_occlusion)
 	if view_budget > 0:
 		ProjectSettings.set_setting("rendering/bb_mesh/view_triangle_budget", view_budget)
 
@@ -181,7 +184,7 @@ func _finish() -> void:
 		"mode": mode, "budget": budget, "view_budget": view_budget, "threshold": threshold,
 		"instances": instance_count, "frames_measured": cpu_ms.size(),
 		"frame_ms": _stat(cpu_ms), "bbmesh_cpu_ms": _stat(sched_ms), "gpu_ms": _stat(gpu_ms), "primitives": _stat(prims), "bbmesh_selected_triangles": _stat(view_tris),
-		"gpu": RenderingServer.get_video_adapter_name(), "gpu_path": use_gpu, "gpu_culling": gpu_culling,
+		"gpu": RenderingServer.get_video_adapter_name(), "gpu_path": use_gpu, "gpu_culling": gpu_culling, "gpu_occlusion": gpu_occlusion,
 		"gpu_active_instances": gpu_active, "gpu_triangles_last_frame": gpu_triangles,
 	}
 	var text := JSON.stringify(result, "  ")

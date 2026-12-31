@@ -1,6 +1,6 @@
 #!/bin/sh
-# Frame time and GPU time of the BBMesh benchmark scene in four configurations: plain meshes, BBMesh on the CPU,
-# BBMesh on the GPU without and with culling (frustum + normal cones). Run on a machine with a real GPU, in a
+# Frame time and GPU time of the BBMesh benchmark scene in five configurations: plain meshes, BBMesh on the CPU,
+# BBMesh on the GPU without culling, with frustum + normal cone culling, and with two-pass Hi-Z on top. Run on a machine with a real GPU, in a
 # release/template build (dev builds are about 6x slower on the CPU side), from this folder:
 #   GODOT=/path/to/godot ./run_gpu_compare.sh [instances]
 # Writes bench_*.json and prints one line per configuration.
@@ -27,3 +27,4 @@ run normal --mode=normal
 run bbmesh_cpu --mode=bbmesh
 run bbmesh_gpu_nocull --mode=bbmesh --gpu=1 --gpu-culling=0
 run bbmesh_gpu_cull --mode=bbmesh --gpu=1 --gpu-culling=1
+run bbmesh_gpu_hiz --mode=bbmesh --gpu=1 --gpu-culling=1 --gpu-occlusion=1

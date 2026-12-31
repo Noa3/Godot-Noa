@@ -87,12 +87,28 @@ public:
 	// count draw. [0] is used by the color and depth passes, [1] by the shadow passes (they must not be
 	// frustum or back face culled with the camera's view).
 	struct ClusterDraw {
-		RID commands[2];
-		RID counts[2];
+		// [0] color/depth set A, [1] shadow set, [2] color/depth set B (clusters that turned visible in the
+		// occlusion resolve step of the frame, see ClusterDrawProvider).
+		RID commands[3];
+		RID counts[3];
 		uint32_t max_draw_count = 0;
 	};
 
+	// Godot-Noa: the GPU cluster selection (BBMesh) takes part in the frame of the clustered renderer: after the
+	// depth pre-pass drew set A, resolve() tests the remaining clusters against the depth pyramid of that pass
+	// and writes set B. p_pyramid is empty when no pyramid could be built (everything not in A is then drawn).
+	class ClusterDrawProvider {
+	public:
+		virtual ~ClusterDrawProvider() {}
+		// World position of the camera the sets were selected for.
+		virtual Vector3 get_cluster_camera_position() const = 0;
+		virtual bool wants_cluster_occlusion() const = 0;
+		virtual void resolve_cluster_draws(RID p_pyramid, const Projection &p_clip_from_world, const Size2i &p_pyramid_size, int p_mip_count) = 0;
+	};
+
 private:
+	Vector<ClusterDrawProvider *> cluster_providers;
+
 	struct Mesh {
 		struct Surface {
 			RSE::PrimitiveType primitive = RSE::PRIMITIVE_POINTS;
@@ -637,7 +653,11 @@ public:
 		return s->cluster_draw.max_draw_count > 0 ? &s->cluster_draw : nullptr;
 	}
 	// The buffers belong to the caller (it frees them after clearing the setting). Pass an empty RID and 0 to clear.
-	void mesh_surface_set_cluster_draw(RID p_mesh, int p_surface, RID p_commands, RID p_count, RID p_shadow_commands, RID p_shadow_count, uint32_t p_max_draw_count);
+	void mesh_surface_set_cluster_draw(RID p_mesh, int p_surface, RID p_commands, RID p_count, RID p_shadow_commands, RID p_shadow_count, uint32_t p_max_draw_count, RID p_commands_b = RID(), RID p_count_b = RID());
+
+	void cluster_draw_provider_add(ClusterDrawProvider *p_provider) { cluster_providers.push_back(p_provider); }
+	void cluster_draw_provider_remove(ClusterDrawProvider *p_provider) { cluster_providers.erase(p_provider); }
+	const Vector<ClusterDrawProvider *> &cluster_draw_providers() const { return cluster_providers; }
 
 	_FORCE_INLINE_ uint32_t mesh_surface_get_rt_invalidation_counter(void *p_surface) const {
 		Mesh::Surface *s = reinterpret_cast<Mesh::Surface *>(p_surface);

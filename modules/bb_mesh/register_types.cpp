@@ -63,6 +63,9 @@ void initialize_bb_mesh_module(ModuleInitializationLevel p_level) {
 	// cone) culling of clusters; shadows are never culled with the camera's view.
 	GLOBAL_DEF("rendering/bb_mesh/gpu", false);
 	GLOBAL_DEF("rendering/bb_mesh/gpu_culling", true);
+	// Two-pass occlusion culling on the GPU (needs rendering/bb_mesh/gpu, a depth pre-pass, no MSAA): what was
+	// visible last frame is drawn first, the rest is tested against the depth pyramid of that. Off until measured.
+	GLOBAL_DEF("rendering/bb_mesh/gpu_occlusion", false);
 	// Automatic use for large static meshes: prepared, off until the GPU test passes.
 	GLOBAL_DEF("rendering/bb_mesh/auto_apply", false);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/bb_mesh/min_triangles", PROPERTY_HINT_RANGE, "1000,10000000,1000,or_greater"), 20000);

@@ -33,45 +33,69 @@
 #include "bb_mesh_data.h"
 
 #include "core/math/plane.h"
+#include "core/math/transform_3d.h"
 #include "core/object/ref_counted.h"
 #include "servers/rendering/rendering_device.h"
 
 #ifdef RD_ENABLED
 
-// GPU side of BBMesh: cluster table and index data live in GPU buffers, and a compute shader selects
-// the clusters for a camera (same rule as BBMeshData::select_into) and writes one indexed indirect draw
-// command per selected cluster plus the command count. The draw is then issued with
+#include "servers/rendering/renderer_rd/storage_rd/mesh_storage.h"
+
+// GPU side of BBMesh: cluster table in GPU buffers, and a compute shader that selects the clusters for a camera
+// (same rule as BBMeshData::select_into), culls them (frustum, normal cones) and writes one indexed indirect draw
+// command per cluster plus the command count. The draw is issued by the clustered renderer with
 // RenderingDevice::draw_list_draw_indirect_count(), so the CPU never touches clusters.
-class BBMeshGPU : public RefCounted {
+//
+// Command sets: A (what the color and depth passes draw; with occlusion culling only the clusters that were visible
+// in the last frame), B (clusters that turned visible, written by resolve_cluster_draws() after the renderer drew A
+// into the depth buffer and built the depth pyramid from it) and the shadow set (error selection only).
+class BBMeshGPU : public RefCounted, public RendererRD::MeshStorage::ClusterDrawProvider {
 	GDCLASS(BBMeshGPU, RefCounted);
 
 public:
 	struct SelectParams {
 		Vector3 camera_local;
+		Vector3 camera_world;
+		Transform3D model; // Object to world.
 		float pixel_factor = 0.0f;
 		float threshold_px = 1.0f;
 		uint32_t instance_slot = 0;
 		bool frustum_culling = false;
 		bool cone_culling = false;
+		bool occlusion_culling = false; // Two-pass Hi-Z: A holds what was visible last frame, resolve fills B.
 		Plane planes[6]; // Object space, normals pointing out of the frustum, unit length.
+	};
+
+	enum CommandSet {
+		SET_A,
+		SET_SHADOW,
+		SET_B,
 	};
 
 private:
 	RenderingDevice *rd = nullptr;
 	bool local_device = false;
+	bool registered = false;
 	Ref<BBMeshData> data;
 	int cluster_count = 0;
-	RID cluster_buffer; // Per cluster 12 floats/uints (48 bytes), see the shader.
-	RID index_buffer; // All indices of all clusters, 32 bit.
-	RID command_buffer; // cluster_count x DrawIndexedIndirectCommand (5 uints).
-	RID count_buffer; // One uint.
-	RID shadow_command_buffer; // Same, for the shadow passes: no frustum or back face culling.
-	RID shadow_count_buffer;
+	RID cluster_buffer; // Per cluster 16 floats/uints (64 bytes), see the shader.
+	RID command_buffer[3]; // cluster_count x DrawIndexedIndirectCommand (5 uints), see CommandSet.
+	RID count_buffer[3]; // One uint each.
+	RID visible_buffer; // One uint per cluster: 1 when it was drawn in the last frame (occlusion culling).
+	RID params_buffer;
+	RID default_pyramid;
+	RID pyramid_sampler;
+	RID uniform_set_main; // Writes set A and B.
+	RID uniform_set_shadow; // Writes the shadow set.
 	RID shader;
 	RID pipeline;
 	SelectParams pending;
+	bool select_done = false;
+	uint32_t last_flags = 0;
 
 	void _free();
+	void _write_params(const SelectParams &p_params, uint32_t p_flags);
+	void _dispatch(uint32_t p_mode, RID p_uniform_set, RID p_pyramid_set);
 
 protected:
 	static void _bind_methods();
@@ -93,24 +117,27 @@ public:
 	// Runs the selection. p_instance_slot is written to firstInstance of every command.
 	void select(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px, uint32_t p_instance_slot = 0);
 
-	RID get_command_buffer() const { return command_buffer; }
-	RID get_count_buffer() const { return count_buffer; }
-	RID get_shadow_command_buffer() const { return shadow_command_buffer; }
-	RID get_shadow_count_buffer() const { return shadow_count_buffer; }
-	RID get_index_buffer() const { return index_buffer; }
+	RID get_command_buffer(CommandSet p_set = SET_A) const { return command_buffer[p_set]; }
+	RID get_count_buffer(CommandSet p_set = SET_A) const { return count_buffer[p_set]; }
 	int get_max_draw_count() const { return cluster_count; }
 
-	// Main thread: remember the parameters; render thread: run the selection for both command sets (color and shadow).
+	// Main thread: remember the parameters; render thread: run the selection for the color and the shadow set.
 	void queue_select(const SelectParams &p_params) { pending = p_params; }
 	void run_pending();
+
+	// ClusterDrawProvider (called by the clustered renderer).
+	virtual Vector3 get_cluster_camera_position() const override { return pending.camera_world; }
+	virtual bool wants_cluster_occlusion() const override { return pending.occlusion_culling && select_done; }
+	virtual void resolve_cluster_draws(RID p_pyramid, const Projection &p_clip_from_world, const Size2i &p_pyramid_size, int p_mip_count) override;
 
 	// Scripting/test wrapper of select_view(): p_planes are the six frustum planes in object space (normals out).
 	void select_culled(const Vector3 &p_camera_local, float p_pixel_factor, float p_threshold_px, const TypedArray<Plane> &p_planes, bool p_frustum, bool p_cones, bool p_shadow);
 
-	// Testing helpers (stall the GPU): number of commands and number of indices the last select() produced.
-	int read_back_command_count(bool p_shadow = false) const;
-	int read_back_index_count(bool p_shadow = false) const;
+	// Testing helpers (stall the GPU): number of commands and number of indices of a command set.
+	int read_back_command_count(int p_set = 0) const;
+	int read_back_index_count(int p_set = 0) const;
 
+	BBMeshGPU() {}
 	~BBMeshGPU();
 };
 

@@ -112,7 +112,9 @@ public:
 
 	// Builds the requested kinds from the (resolved) opaque depth. p_view_projections: one matrix per view,
 	// the camera's view-projection used to render that depth.
-	void build(Ref<RenderSceneBuffersRD> p_render_buffers, const Projection *p_view_projections, uint32_t p_view_count);
+	// p_force_mask: bit k builds kind k even when nobody requested it (a pass that needs the pyramid of the depth
+	// drawn so far in this frame builds it itself; the end of frame build then replaces it).
+	void build(Ref<RenderSceneBuffersRD> p_render_buffers, const Projection *p_view_projections, uint32_t p_view_count, uint32_t p_force_mask = 0);
 
 	bool is_valid(Ref<RenderSceneBuffersRD> p_render_buffers, Kind p_kind) const;
 	RID get_texture(Ref<RenderSceneBuffersRD> p_render_buffers, Kind p_kind) const; // All layers and mips.

@@ -217,6 +217,13 @@ TEST_CASE("[PostProcessDepthOfField] lens model, range mode and blending") {
 	dof.instantiate();
 	CHECK(dof->get_intensity() == doctest::Approx(1.0f));
 	CHECK(dof->get_mode() == PostProcessDepthOfField::MODE_PHYSICAL);
+	// Existing projects keep the renderer's depth of field; the layered one is a choice.
+	CHECK(dof->get_method() == PostProcessDepthOfField::METHOD_RENDERER);
+	CHECK(dof->get_quality() == PostProcessDepthOfField::QUALITY_AUTOMATIC);
+	CHECK(dof->get_max_blur_radius() == doctest::Approx(0.025f));
+	dof->set_max_blur_radius(5.0f);
+	CHECK(dof->get_max_blur_radius() == doctest::Approx(0.1f));
+	dof->set_max_blur_radius(0.025f);
 	dof->set_focus_distance(-4.0f);
 	CHECK(dof->get_focus_distance() == doctest::Approx(0.05f));
 	dof->set_aperture(0.0f);
@@ -284,6 +291,18 @@ TEST_CASE("[PostProcessDepthOfField] lens model, range mode and blending") {
 	CHECK(blended->get_far_distance() == doctest::Approx(Math::lerp(10.0f, 12.0f, 0.4f)));
 	neutral->blend_towards(source, 1.0f);
 	CHECK(blended->get_mode() == PostProcessDepthOfField::MODE_RANGE);
+
+	// The method and the quality step like the mode, the radius mixes.
+	CHECK(blended->get_method() == PostProcessDepthOfField::METHOD_RENDERER);
+	dof->set_method(PostProcessDepthOfField::METHOD_LAYERED);
+	dof->set_quality(PostProcessDepthOfField::QUALITY_HIGH);
+	dof->set_max_blur_radius(0.05f);
+	neutral->blend_towards(source, 0.3f);
+	CHECK(blended->get_method() == PostProcessDepthOfField::METHOD_RENDERER);
+	neutral->blend_towards(source, 1.0f);
+	CHECK(blended->get_method() == PostProcessDepthOfField::METHOD_LAYERED);
+	CHECK(blended->get_quality() == PostProcessDepthOfField::QUALITY_HIGH);
+	CHECK(blended->get_max_blur_radius() == doctest::Approx(0.05f));
 }
 
 TEST_CASE("[PostProcessProfile] shader effects are not part of the neutral profile") {

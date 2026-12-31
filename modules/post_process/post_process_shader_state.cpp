@@ -78,11 +78,34 @@ void PostProcessShaderState::_ensure_motion_blur() {
 	}
 }
 
+// Likewise the depth of field shaders.
+void PostProcessShaderState::_ensure_depth_of_field() {
+	if (depth_of_field_version.is_valid()) {
+		return;
+	}
+	Vector<String> modes;
+	modes.push_back("\n#define MODE_PREPARE\n");
+	modes.push_back("\n#define MODE_TILE_HORIZONTAL\n");
+	modes.push_back("\n#define MODE_TILE_VERTICAL\n");
+	modes.push_back("\n#define MODE_NEIGHBOR\n");
+	modes.push_back("\n#define MODE_GATHER\n");
+	modes.push_back("\n#define MODE_COMPOSITE\n");
+	modes.push_back("\n#define MODE_COPY\n");
+	depth_of_field_shader.initialize(modes);
+	depth_of_field_version = depth_of_field_shader.version_create();
+	for (int i = 0; i < DEPTH_OF_FIELD_MAX; i++) {
+		depth_of_field_pipelines[i] = RD::get_singleton()->compute_pipeline_create(depth_of_field_shader.version_get_shader(depth_of_field_version, i));
+	}
+}
+
 PostProcessShaderState::~PostProcessShaderState() {
 	shader.version_free(version);
 	exposure_shader.version_free(exposure_version);
 	if (motion_blur_version.is_valid()) {
 		motion_blur_shader.version_free(motion_blur_version);
+	}
+	if (depth_of_field_version.is_valid()) {
+		depth_of_field_shader.version_free(depth_of_field_version);
 	}
 }
 

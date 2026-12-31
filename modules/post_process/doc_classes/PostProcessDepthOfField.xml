@@ -4,10 +4,10 @@
 		Controls the depth of field of the camera inside a volume.
 	</brief_description>
 	<description>
-		Lets a [PostProcessVolume3D] set the depth of field, for example a shallow focus in a dialogue room and none outside. The blur itself is the renderer's own depth of field (see [member CameraAttributesPractical.dof_blur_far_enabled]); this only sets the values it uses. Like all post-processing overrides it blends between volumes by weight and priority, and [member PostProcessOverride.intensity] scales the blur. An intensity of 0 means no depth of field from this override.
+		Lets a [PostProcessVolume3D] set the depth of field, for example a shallow focus in a dialogue room and none outside. With [constant METHOD_RENDERER] the blur is the renderer's own depth of field (see [member CameraAttributesPractical.dof_blur_far_enabled]) and this only sets the values it uses. With [constant METHOD_LAYERED] the blur is done by this module, see [member method]. Like all post-processing overrides it blends between volumes by weight and priority, and [member PostProcessOverride.intensity] scales the blur. An intensity of 0 means no depth of field from this override.
 		While a volume with this override reaches the camera, the camera renders with a copy of its [CameraAttributes] (from [member Camera3D.attributes], or the world's) in which only the depth of field is changed. Exposure and everything else stay as they are, the original resource is not changed and nothing is saved. Without any attributes the copy starts from the defaults.
 		There are two ways to describe the blur. [constant MODE_PHYSICAL] uses a lens (focus distance, focal length, aperture) with the same model as [CameraAttributesPhysical], so the same numbers blur the same, but without changing the field of view or the exposure. [constant MODE_RANGE] uses distances like [CameraAttributesPractical].
-		The kind of blur (shape, quality, jitter) is still set in the project settings under [code]rendering/camera/depth_of_field[/code]. Forward+ and Mobile have a depth of field, the Compatibility renderer does not, so nothing happens there. Without a volume that reaches the camera the project looks the same as before.
+		With [constant METHOD_RENDERER] the kind of blur (shape, quality, jitter) is still set in the project settings under [code]rendering/camera/depth_of_field[/code]. Forward+ and Mobile have a depth of field, the Compatibility renderer does not, so nothing happens there. [constant METHOD_LAYERED] needs a compositor, so it works in Forward+ and Mobile (not in Compatibility, and not in Mobile with MSAA, where the renderer gives no depth to effects; it warns once and does nothing). Without a volume that reaches the camera, or with the default method, the project looks the same as before.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -33,8 +33,17 @@
 		<member name="focus_distance" type="float" setter="set_focus_distance" getter="get_focus_distance" default="10.0">
 			The distance in meters that is sharp in [constant MODE_PHYSICAL].
 		</member>
+		<member name="max_blur_radius" type="float" setter="set_max_blur_radius" getter="get_max_blur_radius" default="0.025">
+			With [constant METHOD_LAYERED], the largest blur radius as a fraction of the image width ([code]0.025[/code] is 48 pixels on a 1920 pixel wide image). Larger blur is cut off. The renderer's own depth of field stops at 64 pixels of a 1920 pixel wide image and 32 with a physical lens.
+		</member>
+		<member name="method" type="int" setter="set_method" getter="get_method" enum="PostProcessDepthOfField.Method" default="0">
+			Which depth of field does the blur.
+		</member>
 		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="PostProcessDepthOfField.Mode" default="0">
 			How the blur is described. Between volumes the mode of the one with the larger share wins instead of blending.
+		</member>
+		<member name="quality" type="int" setter="set_quality" getter="get_quality" enum="PostProcessDepthOfField.Quality" default="0">
+			With [constant METHOD_LAYERED], how many samples each pixel gathers: 20 (low), 32 (medium), 48 (high), 80 (ultra). [constant QUALITY_AUTOMATIC] follows the level of the [RenderQuality] singleton (medium when that is Custom or not built in).
 		</member>
 		<member name="near_distance" type="float" setter="set_near_distance" getter="get_near_distance" default="2.0">
 			In [constant MODE_RANGE], the distance in meters where the near blur starts (closer to the camera than this is blurred).
@@ -47,6 +56,27 @@
 		</member>
 	</members>
 	<constants>
+		<constant name="METHOD_RENDERER" value="0" enum="Method">
+			The depth of field of the renderer (one blurred layer; same look as a [CameraAttributes] depth of field). The default, so existing projects look as before.
+		</constant>
+		<constant name="METHOD_LAYERED" value="1" enum="Method">
+			A near and a far field are blurred apart from each other in half resolution and put on the sharp image again: a sharp object keeps its edge in front of a blurred background, a blurred object in front spreads over what is behind it, and the radius can be larger. In [constant MODE_PHYSICAL] the circle of confusion has the size the lens would make on the sensor (a wide-open 85 mm lens blurs more than the renderer's scaled version). It runs after upscaling and before motion blur, glow and tone mapping.
+		</constant>
+		<constant name="QUALITY_AUTOMATIC" value="0" enum="Quality">
+			Follow the quality level of the game.
+		</constant>
+		<constant name="QUALITY_LOW" value="1" enum="Quality">
+			20 samples.
+		</constant>
+		<constant name="QUALITY_MEDIUM" value="2" enum="Quality">
+			32 samples.
+		</constant>
+		<constant name="QUALITY_HIGH" value="3" enum="Quality">
+			48 samples.
+		</constant>
+		<constant name="QUALITY_ULTRA" value="4" enum="Quality">
+			80 samples.
+		</constant>
 		<constant name="MODE_PHYSICAL" value="0" enum="Mode">
 			A real lens: [member focus_distance], [member focal_length] and [member aperture].
 		</constant>

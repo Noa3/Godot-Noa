@@ -32,13 +32,8 @@
 
 #include "post_process_shader_state.h"
 
-#include "core/config/engine.h"
-#include "core/object/callable_mp.h"
 #include "servers/rendering/renderer_rd/effects/copy_effects.h"
-#include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
-#include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_data_rd.h"
-#include "servers/rendering/renderer_rd/uniform_set_cache_rd.h"
 #include "servers/rendering/rendering_server.h"
 
 namespace {
@@ -60,13 +55,6 @@ constexpr float MIN_BLUR_PIXELS = 0.5f;
 void PostProcessMotionBlurEffect::_bind_methods() {
 }
 
-void PostProcessMotionBlurEffect::_validate_property(PropertyInfo &p_property) const {
-	// The callback type is fixed (after anti-aliasing and upscaling, before tone mapping).
-	if (p_property.name == "effect_callback_type") {
-		p_property.usage = PROPERTY_USAGE_NONE;
-	}
-}
-
 void PostProcessMotionBlurEffect::set_settings(const Settings &p_settings) {
 	MutexLock lock(mutex);
 	settings = p_settings;
@@ -76,23 +64,19 @@ void PostProcessMotionBlurEffect::request_cut() {
 	cut_requested.set();
 }
 
-void PostProcessMotionBlurEffect::_render(int p_effect_callback_type, const RenderData *p_render_data) {
+void PostProcessMotionBlurEffect::_render_frame(const FrameContext &p_frame) {
 	Settings s;
 	{
 		MutexLock lock(mutex);
 		s = settings;
 	}
 
-	RenderDataRD *render_data = Object::cast_to<RenderDataRD>(const_cast<RenderData *>(p_render_data));
-	ERR_FAIL_NULL(render_data);
-	Ref<RenderSceneBuffersRD> rb = render_data->render_buffers;
-	ERR_FAIL_COND(rb.is_null());
-	RenderSceneDataRD *scene_data = Object::cast_to<RenderSceneDataRD>(render_data->get_render_scene_data());
-	ERR_FAIL_NULL(scene_data);
+	Ref<RenderSceneBuffersRD> rb = p_frame.buffers;
+	RenderSceneDataRD *scene_data = p_frame.scene_data;
 
 	// A camera cut: the renderer's "previous frame" is not the image this effect saw last, or the game said so. Without
 	// this the motion vectors of a cut would smear the whole picture across the screen for one frame.
-	const uint64_t frame_number = Engine::get_singleton()->get_frames_drawn();
+	const uint64_t frame_number = p_frame.frame_number;
 	if (frame_number != last_frame) {
 		last_frame = frame_number;
 		last_frame_was_cut = cut_requested.is_set() || !has_last_camera || last_camera_transform != scene_data->prev_cam_transform || last_camera_projection != scene_data->prev_cam_projection;
@@ -116,9 +100,8 @@ void PostProcessMotionBlurEffect::_render(int p_effect_callback_type, const Rend
 	}
 
 	// The mobile renderer makes its colour buffer without storage support: the blurred image is drawn back instead.
-	const bool write_back = !rb->get_can_be_storage();
-	RendererRD::CopyEffects *copy_effects = RendererRD::CopyEffects::get_singleton();
-	if (write_back && copy_effects == nullptr) {
+	const bool write_back = _needs_write_back(rb);
+	if (write_back && RendererRD::CopyEffects::get_singleton() == nullptr) {
 		return;
 	}
 
@@ -126,10 +109,6 @@ void PostProcessMotionBlurEffect::_render(int p_effect_callback_type, const Rend
 	ERR_FAIL_NULL(rd);
 	PostProcessShaderState *state = PostProcessShaderState::get_or_create();
 	ERR_FAIL_NULL(state);
-	UniformSetCacheRD *uniform_set_cache = UniformSetCacheRD::get_singleton();
-	ERR_FAIL_NULL(uniform_set_cache);
-	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
-	ERR_FAIL_NULL(material_storage);
 
 	const Size2i color_size = rb->get_post_upscale_size();
 	const Size2i prepared_size = rb->get_internal_size();
@@ -172,9 +151,7 @@ void PostProcessMotionBlurEffect::_render(int p_effect_callback_type, const Rend
 	const Projection reprojection = (correction * scene_data->prev_cam_projection) * scene_data->prev_cam_transform.affine_inverse() * scene_data->cam_transform * (correction * scene_data->cam_projection).inverse();
 
 	// One uniform buffer per view, filled before any compute list starts.
-	while (frame_buffers.size() < view_count) {
-		frame_buffers.push_back(rd->uniform_buffer_create(sizeof(FrameData)));
-	}
+	_ensure_frame_buffers(view_count);
 	for (uint32_t view = 0; view < view_count; view++) {
 		const Projection inv_projection = scene_data->get_view_projection(view).inverse();
 		FrameData data;
@@ -196,11 +173,8 @@ void PostProcessMotionBlurEffect::_render(int p_effect_callback_type, const Rend
 		data.config[1] = tile_edge;
 		data.config[2] = (s.camera_motion ? FLAG_CAMERA_MOTION : 0) | (object_motion ? FLAG_OBJECT_MOTION : 0);
 		data.config[3] = int32_t(frame_number % 4096);
-		rd->buffer_update(frame_buffers[view], 0, sizeof(FrameData), &data);
+		_update_frame_buffer(view, &data);
 	}
-
-	RID nearest = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_NEAREST, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
-	RID linear = material_storage->sampler_rd_get_default(RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR, RSE::CANVAS_ITEM_TEXTURE_REPEAT_DISABLED);
 
 	for (uint32_t view = 0; view < view_count; view++) {
 		RID color = rb->get_post_upscale_color(view);
@@ -210,24 +184,10 @@ void PostProcessMotionBlurEffect::_render(int p_effect_callback_type, const Rend
 		RID tile = rb->get_texture_slice(context, tile_name, view, 0);
 		RID neighbor = rb->get_texture_slice(context, neighbor_name, view, 0);
 		RID depth = rb->get_depth_texture(view);
-		RD::Uniform u_frame(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 0, frame_buffers[view]);
+		const RID frame_buffer = _get_frame_buffer(view);
 
-		// One compute pass: p_inputs are sampled from binding 0 on (the first with the linear sampler if p_linear_first).
-		auto run = [&](PostProcessShaderState::MotionBlurMode p_mode, const Vector<RID> &p_inputs, bool p_linear_first, RID p_output, const Size2i &p_out_size) {
-			RID shader = state->get_motion_blur_shader(p_mode);
-			LocalVector<RD::Uniform> inputs;
-			for (int i = 0; i < p_inputs.size(); i++) {
-				inputs.push_back(RD::Uniform(RD::UNIFORM_TYPE_SAMPLER_WITH_TEXTURE, i, Vector<RID>({ (i == 0 && p_linear_first) ? linear : nearest, p_inputs[i] })));
-			}
-			RD::Uniform u_output(RD::UNIFORM_TYPE_IMAGE, 0, p_output);
-
-			RD::ComputeListID list = rd->compute_list_begin();
-			rd->compute_list_bind_compute_pipeline(list, state->get_motion_blur_pipeline(p_mode));
-			rd->compute_list_bind_uniform_set(list, uniform_set_cache->get_cache_vec(shader, 0, inputs), 0);
-			rd->compute_list_bind_uniform_set(list, uniform_set_cache->get_cache(shader, 1, u_output), 1);
-			rd->compute_list_bind_uniform_set(list, uniform_set_cache->get_cache(shader, 2, u_frame), 2);
-			rd->compute_list_dispatch(list, (p_out_size.x + 7) / 8, (p_out_size.y + 7) / 8, 1);
-			rd->compute_list_end();
+		auto run = [&](PostProcessShaderState::MotionBlurMode p_mode, const Vector<RID> &p_inputs, bool p_filter_first, RID p_output, const Size2i &p_out_size) {
+			_run_pass(state->get_motion_blur_shader(p_mode), state->get_motion_blur_pipeline(p_mode), p_inputs, p_filter_first ? 1u : 0u, Vector<RID>({ p_output }), frame_buffer, p_out_size);
 		};
 
 		rd->draw_command_begin_label("Motion Blur");
@@ -241,7 +201,7 @@ void PostProcessMotionBlurEffect::_render(int p_effect_callback_type, const Rend
 		run(PostProcessShaderState::MOTION_BLUR_NEIGHBOR, Vector<RID>({ tile }), false, neighbor, tile_size);
 		run(PostProcessShaderState::MOTION_BLUR_GATHER, Vector<RID>({ color, prepared, neighbor }), true, scratch, color_size);
 		if (write_back) {
-			copy_effects->copy_raster(scratch, FramebufferCacheRD::get_singleton()->get_cache(color));
+			_draw_back(scratch, color);
 		} else {
 			run(PostProcessShaderState::MOTION_BLUR_COPY, Vector<RID>({ scratch }), false, color, color_size);
 		}
@@ -249,31 +209,6 @@ void PostProcessMotionBlurEffect::_render(int p_effect_callback_type, const Rend
 	}
 }
 
-void PostProcessMotionBlurEffect::_free_buffers(const Array &p_buffers) {
-	RD *rd = RD::get_singleton();
-	if (!rd) {
-		return;
-	}
-	for (int i = 0; i < p_buffers.size(); i++) {
-		rd->free_rid(p_buffers[i]);
-	}
-}
-
-PostProcessMotionBlurEffect::~PostProcessMotionBlurEffect() {
-	RenderingServer *rs = RenderingServer::get_singleton();
-	if (rs && !frame_buffers.is_empty()) {
-		Array buffers;
-		for (const RID &buffer : frame_buffers) {
-			buffers.push_back(buffer);
-		}
-		rs->call_on_render_thread(callable_mp_static(&PostProcessMotionBlurEffect::_free_buffers).bind(buffers));
-	}
-}
-
 PostProcessMotionBlurEffect::PostProcessMotionBlurEffect() {
-	RenderingServer *rs = RenderingServer::get_singleton();
-	if (rs != nullptr && get_rid().is_valid()) {
-		// Replaces the script callback of the base class with the native one.
-		rs->compositor_effect_set_callback(get_rid(), RSE::COMPOSITOR_EFFECT_CALLBACK_TYPE_POST_UPSCALE, callable_mp(this, &PostProcessMotionBlurEffect::_render));
-	}
+	_set_frame_data_size(sizeof(FrameData));
 }

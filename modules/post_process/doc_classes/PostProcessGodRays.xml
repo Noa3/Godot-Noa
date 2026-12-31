@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PostProcessGodRays" inherits="PostProcessOverride" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Light shafts ("god rays") from the sun, as a screen-space effect.
+	</brief_description>
+	<description>
+		Draws shafts of light that fan out from the sun past trees, buildings and other objects that stand between the sun and the camera. For every pixel the effect looks toward the sun on the screen and adds up how much sky near the sun can be seen on the way; anything that blocks the sky also blocks the shafts. The shafts are added to the image before tone mapping, tinted by the sun colour and [member tint].
+		The effect needs no volumetric fog and no shadow maps, so it costs the same however many lights the scene has. The price is one pass at half the screen size ([member samples] texture reads per pixel) plus one full-size pass. The sun must be in front of the camera: when the camera turns away, the shafts fade out.
+		By default the sun is the strongest visible [DirectionalLight3D] in the world of the camera; its energy (up to [code]1[/code]) dims the shafts, so an evening or night light dims them too. Set [member use_directional_light] to [code]false[/code] and [member sun_direction] to use a direction of your own.
+		The effect is off unless a [PostProcessVolume3D] with a profile that contains it reaches the camera, so existing projects look the same. It needs the Forward+ or Mobile renderer, like the other post-processing effects.
+		[b]Note:[/b] This effect works on the picture. It does not light fog in the air, and it does not know the shape of clouds. For shafts that fall through a window into a dusty room, use the volumetric fog of [Environment] together with a shadow-casting light.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="fade_distance" type="float" setter="set_fade_distance" getter="get_fade_distance" default="20.0">
+			Surfaces closer than this (roughly) get fewer shafts, because there is little air between them and the camera. [code]0[/code] turns the fade off, so shafts lie on near and far surfaces alike.
+		</member>
+		<member name="reach" type="float" setter="set_reach" getter="get_reach" default="0.8">
+			How far toward the sun a pixel looks, as a fraction of its distance to the sun on the screen. Higher values make longer shafts and cost nothing extra, but need more [member samples] to stay smooth.
+		</member>
+		<member name="samples" type="int" setter="set_samples" getter="get_samples" default="48">
+			Number of steps toward the sun per pixel. Fewer steps are faster and show banding in long shafts; more steps are smoother.
+		</member>
+		<member name="spread" type="float" setter="set_spread" getter="get_spread" default="40.0">
+			The angle around the sun, in degrees, at which the light fades out completely. A small angle gives a tight glow around the sun, a large angle lights the whole sky side.
+		</member>
+		<member name="strength" type="float" setter="set_strength" getter="get_strength" default="0.4">
+			Brightness of the shafts, in the same units as the scene colour before tone mapping.
+		</member>
+		<member name="sun_direction" type="Vector3" setter="set_sun_direction" getter="get_sun_direction" default="Vector3(0.3, 0.6, 0.7)">
+			The direction [i]toward[/i] the sun in world space. Only used when [member use_directional_light] is [code]false[/code].
+		</member>
+		<member name="tint" type="Color" setter="set_tint" getter="get_tint" default="Color(1, 0.95, 0.85, 1)">
+			Colour of the shafts. It is multiplied with the colour of the sun.
+		</member>
+		<member name="use_directional_light" type="bool" setter="set_use_directional_light" getter="get_use_directional_light" default="true">
+			If [code]true[/code], the shafts come from the strongest visible [DirectionalLight3D]. If [code]false[/code], [member sun_direction] is used.
+		</member>
+	</members>
+</class>

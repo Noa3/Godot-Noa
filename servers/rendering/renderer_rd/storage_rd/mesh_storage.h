@@ -423,6 +423,8 @@ public:
 	virtual RID mesh_surface_get_index_buffer_rd_rid(RID p_mesh, int p_surface) const override;
 
 	virtual int mesh_get_surface_count(RID p_mesh) const override;
+	virtual uint32_t mesh_get_shadow_draw_cost(RID p_mesh) const override;
+	static constexpr uint32_t SHADOW_DRAW_COST_PER_SURFACE = 16; // In triangles.
 
 	virtual void mesh_set_custom_aabb(RID p_mesh, const AABB &p_aabb) override;
 	virtual AABB mesh_get_custom_aabb(RID p_mesh) const override;

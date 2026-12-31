@@ -803,6 +803,26 @@ int MeshStorage::mesh_get_surface_count(RID p_mesh) const {
 	return mesh->surface_count;
 }
 
+uint32_t MeshStorage::mesh_get_shadow_draw_cost(RID p_mesh) const {
+	Mesh *mesh = mesh_owner.get_or_null(p_mesh);
+	ERR_FAIL_NULL_V(mesh, 0);
+	uint64_t cost = 0;
+	for (uint32_t i = 0; i < mesh->surface_count; i++) {
+		const Mesh::Surface *s = mesh->surfaces[i];
+		if (!s) {
+			continue;
+		}
+		uint32_t vertices = s->index_count ? s->index_count : s->vertex_count;
+		if (s->lod_count > 0) {
+			// Casters are spread over distances: take the middle level of detail.
+			const Mesh::Surface::LOD &lod = s->lods[(s->lod_count - 1) / 2];
+			vertices = lod.index_count ? lod.index_count : vertices;
+		}
+		cost += vertices / 3 + SHADOW_DRAW_COST_PER_SURFACE;
+	}
+	return (uint32_t)MIN<uint64_t>(cost, UINT32_MAX);
+}
+
 void MeshStorage::mesh_set_custom_aabb(RID p_mesh, const AABB &p_aabb) {
 	Mesh *mesh = mesh_owner.get_or_null(p_mesh);
 	ERR_FAIL_NULL(mesh);

@@ -3362,6 +3362,11 @@
 			The framerate-independent update speed when representing dynamic object lighting from [LightmapProbe]s. Higher values make dynamic object lighting update faster. Higher values can prevent fast-moving objects from having "outdated" indirect lighting displayed on them, at the cost of possible flickering when an object moves from a bright area to a shaded area.
 			[b]Note:[/b] This property is only read when the project starts. To adjust the BVH build quality at runtime, use [method RenderingServer.lightmap_set_probe_capture_update_speed].
 		</member>
+		<member name="rendering/lights_and_shadows/area_light/accurate_texture" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the picture of an [AreaLight3D] ([member AreaLight3D.area_texture]) lights the scene more accurately in Forward+ and Mobile. The smaller versions of the picture that the light reads are made with a box filter, so that both renderers give the same result (without it Forward+ blurs them much more than Mobile), and the light reads the picture at 4 x 4 points spread over its visible part, each weighted by how much it contributes (cosine over distance squared), instead of at one point. A picture with strong contrast (for example half red, half blue) then splits its colour on a wall and in a reflection about as a numerical integral does. Costs 16 picture lookups per pixel and area light with a picture, instead of one.
+			Off by default, so that existing projects look the same as before. New projects turn it on. Compatibility does not light with the picture and is not affected.
+			[b]Note:[/b] Changing this setting requires a restart.
+		</member>
 		<member name="rendering/lights_and_shadows/area_light/shadow_penumbra_from_size" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the soft shadows of an [AreaLight3D] get the shape and size of its rectangle: the penumbra widens with the distance between occluder and receiver in proportion to [member AreaLight3D.area_size], wider along the longer side. If [code]false[/code], the penumbra only follows [member Light3D.light_size] (zero by default, so the shadow stays sharp however large the area is).
 			[b]Note:[/b] Only has an effect if [member Light3D.shadow_blur] is above zero and the positional shadow filter quality is a soft one ([member rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality]). Forward+ and Mobile only (the Compatibility renderer draws no area light shadows at all).
@@ -3381,6 +3386,18 @@
 		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/16_bits" type="bool" setter="" getter="" default="true">
 			Use 16 bits for the directional shadow depth map. Enabling this results in shadows having less precision and may result in shadow acne, but can lead to performance improvements on some devices.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/reuse_far_splits/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the far splits of [DirectionalLight3D] shadows are not drawn every frame. A copy of the finished split is kept and put back while the camera stays close to where the copy was made and none of the shadow casters in the split changed. Only works with the Forward+ and Mobile renderers. Costs one extra shadow map per reused split. Splits that contain skinned meshes, blend shapes, animated materials, visibility ranges or instance shader parameters are always drawn. The picture stays the same as without this setting; while the camera moves between two replacements, a few pixels at the very edge of a split can differ slightly.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/reuse_far_splits/first_split" type="int" setter="" getter="" default="2">
+			The first split that may be reused. [code]0[/code] is the closest split, so the default [code]2[/code] reuses the third and fourth split of a 4-split light. Only has an effect for [member rendering/lights_and_shadows/directional_shadow/reuse_far_splits/enabled].
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/reuse_far_splits/max_age_frames" type="int" setter="" getter="" default="16">
+			A reused split is drawn again at the latest after this many frames, even if nothing seems to have changed. This also limits how long changes that cannot be detected (for example a global shader parameter that bends vertices) stay wrong.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/reuse_far_splits/max_camera_shift" type="float" setter="" getter="" default="0.04">
+			How far the camera may move (as a fraction of the width of the split) before the copy of a split is replaced by a new one. Small values replace it more often, large values leave uncovered strips at the edge of the split.
 		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/automatic_splits" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], [DirectionalLight3D] nodes whose [member DirectionalLight3D.directional_shadow_split_mode] is [constant DirectionalLight3D.SPLIT_MODE_PROJECT_DEFAULT] compute their shadow split distances (see [constant DirectionalLight3D.SPLIT_MODE_AUTOMATIC]). If [code]false[/code], they use the distances set by hand (see [constant DirectionalLight3D.SPLIT_MODE_MANUAL]).
@@ -3409,6 +3426,18 @@
 		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality] on mobile devices, due to performance concerns or driver support.
+		</member>
+		<member name="rendering/lights_and_shadows/light_budget/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the Forward+ renderer limits the light cost per pixel when many [OmniLight3D] and [SpotLight3D] overlap. A pixel then shades its 8 most important lights exactly and takes a few random samples of the others, so the cost no longer grows with the number of lights. The random samples make the lighting slightly noisy, which Temporal Anti-Aliasing (TAA) or an upscaler smooths out. [DirectionalLight3D] and [AreaLight3D] are not affected. Can be changed at run time with [method ProjectSettings.set_setting]. Only has an effect in Forward+ and when the engine was built with [code]light_budget=yes[/code] (the default). See [code]docs/godot-noa/LIGHT_BUDGET.md[/code].
+		</member>
+		<member name="rendering/lights_and_shadows/light_budget/screen_space_shadows" type="bool" setter="" getter="" default="true">
+			If [code]true[/code] and [member rendering/lights_and_shadows/light_budget/enabled] is on, an [OmniLight3D] or [SpotLight3D] that has shadows enabled but got no slot in the positional shadow atlas (because the atlas is full) is shadowed by tracing a short ray through the depth buffer of the previous frame. Only objects that were visible on screen cast these shadows, and only up to about 12 meters from the surface. Without it such lights cast no shadow. Needs one camera (no XR).
+		</member>
+		<member name="rendering/lights_and_shadows/light_budget/prioritize_lights" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], and there are more [OmniLight3D], [SpotLight3D] or [AreaLight3D] visible than [member rendering/limits/cluster_builder/max_clustered_elements] allows, the most important lights (by energy, color, range and distance to the camera) are kept instead of the ones that happen to come first. The same ordering decides which shadow casting lights get a slot in the positional shadow atlas when it is too small for all of them. This avoids lights popping in and out, but it changes which lights are drawn and which cast shadows compared to Godot, so it is off by default. It changes nothing while the limits are not exceeded. Works in Forward+ and Mobile (the cluster part is Forward+ and Mobile, the atlas part is every renderer that uses the positional shadow atlas). See [code]docs/godot-noa/LIGHT_BUDGET.md[/code].
+		</member>
+		<member name="rendering/lights_and_shadows/light_budget/samples" type="int" setter="" getter="" default="4">
+			Number of random light samples per pixel when [member rendering/lights_and_shadows/light_budget/enabled] is [code]true[/code]. More samples are less noisy and cost more.
 		</member>
 		<member name="rendering/lights_and_shadows/multi_bounce_occlusion/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], approximates local multi-bounce global illumination in ambient occlusion by integrating albedo information.
@@ -3462,6 +3491,9 @@
 		</member>
 		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters" type="int" setter="" getter="" default="8">
 			The static shadow cache is only used for a light shadow when at least this many shadow casters did not change and they are at least as many as the moving ones.
+		</member>
+		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/min_static_cost" type="int" setter="" getter="" default="100000">
+			Putting the kept shadow depth back costs the graphics card a copy of the whole shadow map, which on a weak card can cost more than drawing a few hundred simple objects. A light only uses the cache if drawing its static casters into the shadow map would cost more than that: the triangles of the casters (plus a small amount per surface) must reach this number for a shadow map of 512 x 512 pixels, and proportionally more for larger ones. Raise it if frames get slower with the cache on a weak GPU, set it to [code]0[/code] to use the cache for every light that has enough static casters (see [member rendering/lights_and_shadows/positional_shadow/static_cache/min_static_casters]).
 		</member>
 		<member name="rendering/lights_and_shadows/positional_shadow/static_cache/min_static_frames" type="int" setter="" getter="" default="30">
 			How many frames a shadow caster must stay unchanged (position, mesh, material, visibility) before it counts as static for the static shadow cache.

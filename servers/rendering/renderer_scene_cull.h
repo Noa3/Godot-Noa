@@ -433,7 +433,7 @@ public:
 		bool teleported = false;
 
 		// Static shadow cache: frame of the last update (transform, mesh, materials, ...), and an id
-		// that changes with every update.
+		// that changes with every update. The far directional split reuse uses the id as well.
 		uint64_t last_change_frame = 0;
 		uint64_t shadow_revision = 0;
 
@@ -660,6 +660,7 @@ public:
 		bool shadow_may_change = true;
 		uint64_t shadow_flags_frame = UINT64_MAX;
 		uint64_t shadow_flags_epoch = 0;
+		uint32_t shadow_draw_cost = 0; // What drawing it into a shadow map costs, in triangles.
 		uint32_t projector_count = 0;
 		uint32_t softshadow_count = 0;
 
@@ -725,10 +726,36 @@ public:
 	SpinLock visible_notifier_list_lock;
 	SelfList<InstanceVisibilityNotifierData>::List visible_notifier_list;
 
+	// State of one far directional shadow split whose content is kept between frames.
+	struct FarSplitCache {
+		bool valid = false;
+		Frustum frustum;
+		Projection projection;
+		Transform3D transform;
+		real_t zfar = 0;
+		real_t split = 0;
+		real_t shadow_texel_size = 0;
+		real_t bias_scale = 0;
+		Vector2 uv_scale;
+		// The part of the view the copy has to be right for (slightly larger than the split), used to cull casters.
+		Vector<Plane> receiver_planes;
+		Vector3 receiver_points[8];
+		real_t receiver_floor = 0;
+		// The same for the current frame, becomes the stored data when the copy is drawn again.
+		Vector<Plane> pending_receiver_planes;
+		Vector3 pending_receiver_points[8];
+		real_t pending_receiver_floor = 0;
+		uint64_t key = 0; // Identifies the shadow casters (and their state) that were drawn into the copy.
+		uint64_t content_id = 0;
+		uint64_t last_render_frame = 0;
+	};
+
 	struct InstanceLightData : public InstanceBaseData {
 		RID instance;
 		uint64_t last_version;
 		List<Instance *>::Element *D; // directional light in scenario
+
+		FarSplitCache far_split_cache[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES];
 
 		bool uses_projector = false;
 		bool uses_softshadow = false;
@@ -945,6 +972,10 @@ public:
 
 		struct DirectionalShadow {
 			PagedArray<RenderGeometryInstance *> cascade_geometry_instances[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES];
+			// Only filled for splits that may be reused: sum of hashes of all casters, and whether
+			// a caster was found whose shadow can change without the instance being updated.
+			uint64_t cascade_cache_key[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES] = {};
+			bool cascade_cache_blocked[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES] = {};
 		} directional_shadows[RendererSceneRender::MAX_DIRECTIONAL_LIGHTS];
 
 		PagedArray<RenderGeometryInstance *> sdfgi_region_geometry_instances[SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE];
@@ -966,6 +997,8 @@ public:
 			for (int i = 0; i < RendererSceneRender::MAX_DIRECTIONAL_LIGHTS; i++) {
 				for (int j = 0; j < RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES; j++) {
 					directional_shadows[i].cascade_geometry_instances[j].clear();
+					directional_shadows[i].cascade_cache_key[j] = 0;
+					directional_shadows[i].cascade_cache_blocked[j] = false;
 				}
 			}
 
@@ -994,6 +1027,8 @@ public:
 			for (int i = 0; i < RendererSceneRender::MAX_DIRECTIONAL_LIGHTS; i++) {
 				for (int j = 0; j < RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES; j++) {
 					directional_shadows[i].cascade_geometry_instances[j].reset();
+					directional_shadows[i].cascade_cache_key[j] = 0;
+					directional_shadows[i].cascade_cache_blocked[j] = false;
 				}
 			}
 
@@ -1023,6 +1058,8 @@ public:
 			for (int i = 0; i < RendererSceneRender::MAX_DIRECTIONAL_LIGHTS; i++) {
 				for (int j = 0; j < RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES; j++) {
 					directional_shadows[i].cascade_geometry_instances[j].merge_unordered(p_cull_result.directional_shadows[i].cascade_geometry_instances[j]);
+					directional_shadows[i].cascade_cache_key[j] += p_cull_result.directional_shadows[i].cascade_cache_key[j];
+					directional_shadows[i].cascade_cache_blocked[j] = directional_shadows[i].cascade_cache_blocked[j] || p_cull_result.directional_shadows[i].cascade_cache_blocked[j];
 				}
 			}
 
@@ -1069,6 +1106,26 @@ public:
 
 	RendererSceneRender::RenderShadowData render_shadow_data[MAX_UPDATE_SHADOWS];
 	uint32_t max_shadows_used = 0;
+
+	uint64_t far_split_cache_content_counter = 0;
+	// Settings of the far directional split reuse, read once per rendered scene.
+	bool far_split_cache_allowed = false;
+	int far_split_cache_first_split = 2;
+	real_t far_split_cache_max_shift = 0.04;
+	uint64_t far_split_cache_max_age = 16;
+
+	// Order in which positional lights ask for shadow atlas space (most important first), reused between frames.
+	struct ShadowLightOrder {
+		float importance;
+		uint32_t index;
+		bool operator<(const ShadowLightOrder &p_other) const {
+			if (importance != p_other.importance) {
+				return importance > p_other.importance;
+			}
+			return index < p_other.index;
+		}
+	};
+	LocalVector<ShadowLightOrder> shadow_light_order;
 
 	RendererSceneRender::RenderSDFGIData render_sdfgi_data[SDFGI_MAX_CASCADES * SDFGI_MAX_REGIONS_PER_CASCADE];
 	RendererSceneRender::RenderSDFGIUpdateData sdfgi_update_data;
@@ -1158,6 +1215,7 @@ public:
 	bool shadow_static_cache_allowed = false;
 	uint32_t shadow_static_cache_min_frames = 30;
 	uint32_t shadow_static_cache_min_casters = 8;
+	uint64_t shadow_static_cache_min_cost = 100000;
 	void _shadow_static_cache_refresh_flags(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame);
 	bool _shadow_caster_is_static(Instance *p_instance, InstanceGeometryData *p_geom, uint64_t p_frame);
 	void _shadow_collect_casters(Instance *p_light_instance, InstanceLightData *p_light, RendererSceneRender::RenderShadowData &r_shadow_data, int p_pass, uint32_t p_visible_layers, RID p_shadow_atlas, const Vector3 &p_camera_origin, bool &r_animated_material_found);
@@ -1185,6 +1243,11 @@ public:
 
 			} cascades[RendererSceneRender::MAX_DIRECTIONAL_LIGHT_CASCADES]; //max 4 cascades
 			uint32_t cascade_count;
+
+			// Far split reuse: bit set for splits that take part, and for those that kept the geometry of the stored copy.
+			InstanceLightData *light_data = nullptr;
+			uint32_t cache_mask = 0;
+			uint32_t cache_geometry_reused = 0;
 
 		} shadows[RendererSceneRender::MAX_DIRECTIONAL_LIGHTS];
 

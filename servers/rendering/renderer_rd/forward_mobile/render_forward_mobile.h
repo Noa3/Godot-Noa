@@ -102,6 +102,8 @@ private:
 
 	virtual void setup_render_buffer_data(Ref<RenderSceneBuffersRD> p_render_buffers) override;
 
+	virtual bool directional_shadow_cache_supported() const override { return true; }
+
 	struct LTC {
 		RID lut1_texture;
 		RID lut2_texture;

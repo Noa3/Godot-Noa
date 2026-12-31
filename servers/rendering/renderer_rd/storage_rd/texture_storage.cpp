@@ -31,6 +31,7 @@
 #include "texture_storage.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/os/os.h"
 #include "servers/rendering/renderer_rd/effects/copy_effects.h"
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
@@ -3547,6 +3548,7 @@ void TextureStorage::update_area_light_atlas() {
 	}
 
 	int border = 1 << (area_light_atlas.mipmaps - 1);
+	const bool area_light_atlas_box_filter = GLOBAL_GET("rendering/lights_and_shadows/area_light/accurate_texture");
 
 	if (area_light_atlas.textures.size()) {
 		//generate atlas
@@ -3755,7 +3757,16 @@ void TextureStorage::update_area_light_atlas() {
 						const AreaLightAtlas::MipMap &mm = area_light_atlas.texture_mipmaps[i];
 						Rect2i copy_rect = Rect2i(Vector2i(0, 0), mip_tex_size);
 
-						if (RendererSceneRenderRD::get_singleton()->_render_buffers_can_be_storage()) {
+						if (area_light_atlas_box_filter) {
+							// Box filter: a bilinear 2x downsample from the previous level, the same result on every renderer.
+							RID shared_tex = RD::get_singleton()->texture_create_shared_from_slice(RD::TextureView(), blur_tex, 0, 0);
+							Vector<RID> fb_vec;
+							fb_vec.push_back(shared_tex);
+							RID fb = RD::get_singleton()->framebuffer_create(fb_vec);
+							RD::DrawListID box_draw_list = RD::get_singleton()->draw_list_begin(fb, RD::DRAW_CLEAR_ALL, cc);
+							copy_effects->copy_to_atlas_fb(prev_blur_texture, fb, Rect2(Vector2(0.0, 0.0), Vector2(1.0, 1.0)), box_draw_list);
+							RD::get_singleton()->draw_list_end();
+						} else if (RendererSceneRenderRD::get_singleton()->_render_buffers_can_be_storage()) {
 							copy_effects->gaussian_blur(prev_blur_texture, blur_tex, copy_rect, mip_tex_size, true);
 						} else {
 							copy_effects->gaussian_blur_raster(prev_blur_texture, blur_tex, copy_rect, mip_tex_size);

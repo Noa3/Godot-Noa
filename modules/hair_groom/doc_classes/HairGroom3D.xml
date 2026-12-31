@@ -50,13 +50,16 @@
 	</methods>
 	<members>
 		<member name="card_color" type="Color" setter="set_card_color" getter="get_card_color" default="Color(0.45, 0.3, 0.18, 1)">
-			The color of the default card material, multiplied with the gray of the card texture. The default is the default hair color of [StrandHairMaterial]. Not used when [member card_material] is set.
+			The hair color of the default card material, multiplied with the gray of the card texture. The default is the default hair color of [StrandHairMaterial]. Not used when [member card_material] is set.
 		</member>
 		<member name="card_enabled" type="bool" setter="set_card_enabled" getter="is_card_enabled" default="false">
 			If [code]true[/code], the last level of strands ends at [code]lod_distance * 2^lod_levels[/code] and a level of flat hair cards takes over from there. See [method HairGroom.build_card_mesh].
 		</member>
+		<member name="card_layers" type="int" setter="set_card_layers" getter="get_card_layers" default="3">
+			The cards over each other: a base layer next to the scalp and layers with smaller cells above it (1 to 4).
+		</member>
 		<member name="card_material" type="Material" setter="set_card_material" getter="get_card_material">
-			The material of the cards. By default a [StandardMaterial3D] with the texture of [method HairGroom.make_card_image], alpha hash and no culling is used. The vertex color of a card is the occlusion as gray.
+			The material of the cards. By default a shader is used that lights a card like the strand shader lights a strand, with the texture of [method HairGroom.make_card_image], alpha hash and no culling. The vertex color of a card is the occlusion as gray.
 		</member>
 		<member name="card_points" type="int" setter="set_card_points" getter="get_card_points" default="8">
 			The points along a card.

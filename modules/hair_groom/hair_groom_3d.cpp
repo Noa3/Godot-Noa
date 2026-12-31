@@ -37,6 +37,48 @@
 #include "scene/resources/image_texture.h"
 #include "scene/resources/material.h"
 #include "scene/resources/mesh.h"
+#include "scene/resources/shader.h"
+
+// The shader of the default cards. The strand shader of StrandHairMaterial lights a strand by its direction only (Kajiya-Kay, lifted by
+// scatter), not by a surface normal, and a flat card must light up the same way to look like the strands it stands for: the light that
+// hits the card does not depend on which way the card faces. The occlusion is used like the strand shader does (power 1.5).
+static const char CARD_SHADER_CODE[] = R"GDSHADER(
+shader_type spatial;
+render_mode cull_disabled;
+
+uniform vec4 hair_color : source_color = vec4(0.45, 0.30, 0.18, 1.0);
+uniform sampler2D card_texture : source_color, filter_linear_mipmap, repeat_disable;
+// The mean of the strand shader's light term over all strand directions.
+uniform float light_amount : hint_range(0.0, 2.0, 0.01) = 1.1;
+// The strand shader's highlights (white, and tinted for the secondary one) averaged over all directions, as an untinted light term.
+uniform float highlight_amount : hint_range(0.0, 2.0, 0.01) = 0.022;
+// Strands let some of what is behind them through; cards stacked in layers would hide it all. Each card layer is this opaque.
+uniform float opacity : hint_range(0.0, 1.0, 0.01) = 0.85;
+uniform float occlusion_strength : hint_range(0.0, 1.0, 0.01) = 1.0;
+uniform float occlusion_power : hint_range(0.5, 4.0, 0.05) = 1.5;
+
+varying float card_occlusion;
+
+void vertex() {
+	card_occlusion = pow(clamp(mix(1.0, COLOR.r, occlusion_strength), 0.0, 1.0), occlusion_power);
+}
+
+void fragment() {
+	vec4 texel = texture(card_texture, UV);
+	ALBEDO = hair_color.rgb * texel.rgb;
+	ALPHA = texel.a * opacity;
+	ALPHA_HASH_SCALE = 1.0;
+	AO = card_occlusion;
+	AO_LIGHT_AFFECT = 0.0;
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.0;
+}
+
+void light() {
+	DIFFUSE_LIGHT += light_amount * LIGHT_COLOR * ATTENUATION * card_occlusion / PI;
+	SPECULAR_LIGHT += highlight_amount * LIGHT_COLOR * ATTENUATION * card_occlusion / PI;
+}
+)GDSHADER";
 
 void HairGroom3D::_clear() {
 	for (MeshInstance3D *mi : instances) {
@@ -141,25 +183,26 @@ void HairGroom3D::_build_cards(const PackedFloat32Array &p_occlusion, float p_ra
 	HairGroom::CardOptions card_options;
 	card_options.card_width = card_width;
 	card_options.points_per_card = card_points;
+	card_options.layers = card_layers;
 	card_options.occlusion = false;
 	Ref<ArrayMesh> mesh = groom->build_card_mesh_with(card_options, occlusion ? &p_occlusion : nullptr);
 	if (mesh.is_null()) {
 		return;
 	}
-	card_count = groom->get_card_count(card_width);
+	card_count = groom->get_card_count(card_width, card_layers);
 
 	Ref<Material> used = card_material;
 	if (used.is_null()) {
-		Ref<StandardMaterial3D> standard;
-		standard.instantiate();
-		standard->set_albedo(card_color);
-		standard->set_texture(BaseMaterial3D::TEXTURE_ALBEDO, ImageTexture::create_from_image(HairGroom::make_card_image()));
-		standard->set_flag(BaseMaterial3D::FLAG_ALBEDO_FROM_VERTEX_COLOR, true);
-		standard->set_transparency(BaseMaterial3D::TRANSPARENCY_ALPHA_HASH);
-		standard->set_cull_mode(BaseMaterial3D::CULL_DISABLED);
-		standard->set_roughness(0.6f);
-		standard->set_specular(0.3f);
-		used = standard;
+		Ref<Shader> shader;
+		shader.instantiate();
+		shader->set_code(CARD_SHADER_CODE);
+		Ref<ShaderMaterial> card;
+		card.instantiate();
+		card->set_shader(shader);
+		card->set_shader_parameter("hair_color", card_color);
+		card->set_shader_parameter("card_texture", ImageTexture::create_from_image(HairGroom::make_card_image()));
+		card->set_shader_parameter("occlusion_strength", occlusion ? 1.0f : 0.0f);
+		used = card;
 	}
 
 	MeshInstance3D *mi = memnew(MeshInstance3D);
@@ -237,6 +280,11 @@ void HairGroom3D::set_card_points(int p_points) {
 	_queue_rebuild();
 }
 
+void HairGroom3D::set_card_layers(int p_layers) {
+	card_layers = CLAMP(p_layers, 1, HairGroom::MAX_CARD_LAYERS);
+	_queue_rebuild();
+}
+
 void HairGroom3D::set_card_color(const Color &p_color) {
 	card_color = p_color;
 	_queue_rebuild();
@@ -311,6 +359,8 @@ void HairGroom3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_card_width"), &HairGroom3D::get_card_width);
 	ClassDB::bind_method(D_METHOD("set_card_points", "points"), &HairGroom3D::set_card_points);
 	ClassDB::bind_method(D_METHOD("get_card_points"), &HairGroom3D::get_card_points);
+	ClassDB::bind_method(D_METHOD("set_card_layers", "layers"), &HairGroom3D::set_card_layers);
+	ClassDB::bind_method(D_METHOD("get_card_layers"), &HairGroom3D::get_card_layers);
 	ClassDB::bind_method(D_METHOD("set_card_color", "color"), &HairGroom3D::set_card_color);
 	ClassDB::bind_method(D_METHOD("get_card_color"), &HairGroom3D::get_card_color);
 	ClassDB::bind_method(D_METHOD("set_card_material", "material"), &HairGroom3D::set_card_material);
@@ -337,6 +387,7 @@ void HairGroom3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "card_enabled"), "set_card_enabled", "is_card_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "card_width", PROPERTY_HINT_RANGE, "0.001,0.2,0.001,or_greater,suffix:m"), "set_card_width", "get_card_width");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "card_points", PROPERTY_HINT_RANGE, "2,32,1"), "set_card_points", "get_card_points");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "card_layers", PROPERTY_HINT_RANGE, "1,4,1"), "set_card_layers", "get_card_layers");
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "card_color"), "set_card_color", "get_card_color");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "card_material", PROPERTY_HINT_RESOURCE_TYPE, "Material"), "set_card_material", "get_card_material");
 	ADD_GROUP("", "");

@@ -1,0 +1,12 @@
+; Compares hair cards with strands on screen (needs a window or xvfb-run with a Vulkan driver):
+;   godot --path tests/hair_groom_cards -- [--strands=20000] [--out=/tmp/cards]
+config_version=5
+
+[application]
+
+config/name="hair_groom_cards"
+run/main_script="res://main.gd"
+
+[rendering]
+
+renderer/rendering_method="forward_plus"

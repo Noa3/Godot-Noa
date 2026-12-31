@@ -610,6 +610,7 @@
 /modules/rule_tiles/                          @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/virtual_camera/                      @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/packed_math/                         @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
+/modules/strand_solver/                       @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/parallel/                            @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/sprite_atlas/                         @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor
 /modules/yaml/                                @Noa3 @godotengine/buildsystem @godotengine/documentation @godotengine/tests @godotengine/editor

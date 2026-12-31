@@ -1,0 +1,10 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="Strand solver tests"
+
+[physics]
+
+common/physics_ticks_per_second=60

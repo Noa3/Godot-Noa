@@ -93,6 +93,30 @@ Every stage is its own PR, has a result you can measure, is off for existing pro
 
 Merge cost: stages 3 to 6 live in new files (`servers/rendering/renderer_rd/shadow/virtual_shadow_map.*`, one shader include). The hooks in files that Godot updates touch are small: pool creation and page passes in `RenderForwardClustered` (about 40 lines), the page plan in `RendererSceneCull` (about 30 lines), one include and one branch in `scene_forward_clustered.glsl`, project settings. Mobile and Compatibility never run it.
 
+### Stage 4: what is built
+
+Switch: `rendering/lights_and_shadows/directional_shadow/virtual/enabled` (off, needs a restart), plus `pool_size_mb` (64), `16_bits` (true), `max_pages_per_frame` (64) and `resolution_bias` (0). Files: `virtual_shadow_pages.*` (page table and pool, stage 3), `virtual_shadow_sun.*` (clip levels and page marking, no GPU), `renderer_scene_cull_virtual_shadow.cpp` (casters and draw list per page), `renderer_rd/storage_rd/light_storage_virtual_shadow.cpp` (pool texture and page table buffer), `scene_forward_virtual_shadow_inc.glsl` (lookup).
+
+How it runs each frame:
+
+1. The brightest shadow-casting `DirectionalLight3D` of the view owns the pool (one light only). Its clip levels are squares in the light's x/y plane, each twice as wide as the one before, placed so that one texel is about one screen pixel at the distance the level serves.
+2. Pages are marked from the camera frustum slice of each level (the depth buffer takes over in stage 5, see limits).
+3. A page is drawn when it is new or when a caster inside it changed (key = casters, their shadow revision, and the level placement). New pages go first, coarse to fine, then stale ones, at most `max_pages_per_frame` per frame. A page that is stale but valid keeps being sampled until its redraw.
+4. The fragment shader picks the level from the view depth, reads the page table (a storage buffer, binding 45) and the pool texture (binding 46), and filters with the cascades' PCF kernel. Where the page is missing it tries up to three coarser levels, then the cascades.
+
+The cascades are still drawn, as before: they are the fallback, and fog, contact shadows and other effects keep using them. So stage 4 costs memory and time on top of the cascades; the saving comes with stage 5 and 6.
+
+Limits of this stage: Forward+ only; perspective cameras only; one light; no reflection probes; no PCSS (the filter is the soft PCF of the cascades, `shadow_blur` has no distance-to-caster effect); frustum marking over-estimates the pages (about 1300 pages for a vertical sun and 100 m, about 3200 for a low oblique sun, so a 2048 page pool fills over a few frames and falls back to the cascades where it is full); the directional light's `pad` field is not used (the light index sits in the page table header), because the ray tracing thread owns that field.
+
+Measured on lavapipe (software Vulkan, so only the direction counts), `tests/virtual_shadow_map`, 960 x 540:
+
+| Scene | Cascades only | Virtual shadow map |
+| --- | --- | --- |
+| Slats of 8 mm, stripe contrast (0 = none, 1 = full) | 0.28 | 0.60 |
+| Far view up to 80 m, picture | | same as cascades |
+| Texture memory (whole process) | 43.6 MB | 108.3 MB (64 MB pool) |
+| Pool of 2 MB (64 pages) | | far view unchanged, cascades fill in |
+
 ## 7. Effort and gain on a strong and a weak card
 
 | | Strong card (RTX 5090, 32 GB) | Weak card (iGPU, shared memory) |

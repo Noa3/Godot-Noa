@@ -666,6 +666,12 @@ A twenty-seventh tested bundle (#1106; Linux PC suite 3 x 2806/2806, all builds 
 - Compatibility renderer: sRGB fixes (weather, decals, night sky, surface layers); strand hair: area lights and multiple scattering; raytracing fallback look.
 - Mesh export codec, memory work (trim after scene change), packed_math per-operation thresholds, CPU feature levels (`--cpu-level`), VRAM compression for mobile export, BBMesh GPU select (desktop only), external platform template.
 
+## Merged on 2026-12-31 (test bundle 96)
+
+- Surface state and snow: a shared per-surface state map (wetness, snow depth) with GPU and CPU backends, off by default. Known limit: on weak GPUs a very long catch-up in one frame (1000+ `advance()` steps) can lose the Vulkan device; a fix that bounds the work per call follows.
+- New optional packages: Precipitation Kit, Astronomy Kit, Water Flow Kit, Fluid Kit; Puppeteer 0.27.0, Meadow Kit 1.0.2; wind_kit 1.0.3 and decal_kit 1.2.5 follow the surface state changes.
+- Terrain and water improvements; Docker server template with a glibc fallback.
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

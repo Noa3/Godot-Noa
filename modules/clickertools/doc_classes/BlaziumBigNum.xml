@@ -1,14 +1,12 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="BlaziumBigNum" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
-		Number representation up to [code]1e(2^64)[/code], useful for incremental games.
+		Number representation up to about [code]1e(2^63)[/code], useful for incremental games.
 	</brief_description>
 	<description>
-		Number representation up to [code]1e(2^64)[/code], useful for incremental games.
+		Number representation up to about [code]1e(2^63)[/code], useful for incremental games.
 	</description>
 	<tutorials>
-		<link title="Clicker Tools Module Tests">https://github.com/blazium-games/clickertools_module_tests</link>
-		<link title="BigNum++">https://github.com/AmmoniumX/BigNumPlusPlus</link>
 	</tutorials>
 	<methods>
 		<method name="abs_num" qualifiers="const">

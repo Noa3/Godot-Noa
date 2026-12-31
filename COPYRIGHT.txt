@@ -135,7 +135,6 @@ License: Expat
 
 Files: modules/assettags/*
  modules/autowork/*
- modules/clickertools/*
  modules/dotcsv/*
  modules/dotini/*
  modules/dragonbones/*
@@ -281,11 +280,6 @@ Files: thirdparty/basis_universal/*
 Comment: Basis Universal
 Copyright: 2019-2025, Binomial LLC.
 License: Apache-2.0
-
-Files: thirdparty/bignumpp/*
-Comment: BigNum++
-Copyright: 2025, Diego Garcia
-License: Expat
 
 Files: thirdparty/brotli/*
 Comment: Brotli

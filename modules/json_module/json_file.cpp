@@ -448,40 +448,55 @@ void JSONFile::_bind_methods() {
 
 // ---------------------------------------------------------------------------------------------------------------
 
-static bool _is_extended_extension(const String &p_extension) {
-	return p_extension == "jsonc" || p_extension == "jsonl";
+namespace {
+
+enum class TextKind {
+	NONE,
+	JSONC,
+	JSONL,
+};
+
+TextKind _kind_of(const String &p_path) {
+	const String extension = p_path.get_extension().to_lower();
+	if (extension == "jsonc") {
+		return TextKind::JSONC;
+	}
+	if (extension == "jsonl") {
+		return TextKind::JSONL;
+	}
+	return TextKind::NONE;
 }
 
+} // namespace
+
 Ref<Resource> ResourceFormatLoaderJSONExtended::load(const String &p_path, const String &p_original_path, Error *r_error, bool p_use_sub_threads, float *r_progress, CacheMode p_cache_mode) {
-	if (r_error) {
-		*r_error = ERR_FILE_CANT_OPEN;
-	}
-	Error err = OK;
-	const String text = FileAccess::get_file_as_string(p_path, &err);
-	if (err != OK) {
-		if (r_error) {
-			*r_error = err;
+	Error status = OK;
+	Ref<Resource> result;
+	do {
+		Ref<FileAccess> source = FileAccess::open(p_path, FileAccess::READ, &status);
+		if (status != OK || source.is_null()) {
+			status = status != OK ? status : ERR_FILE_CANT_OPEN;
+			break;
 		}
-		return Ref<Resource>();
-	}
-	const bool jsonl = p_path.get_extension().to_lower() == "jsonl";
-	Variant parsed;
-	int line = 0;
-	String message;
-	if (JSONFile::parse_into(text, !jsonl, jsonl, parsed, line, message) != OK) {
-		ERR_PRINT(vformat("Cannot parse '%s' (line %d): %s", p_path, line, message));
-		if (r_error) {
-			*r_error = ERR_PARSE_ERROR;
+		const String text = source->get_as_text();
+		Variant data;
+		int bad_line = 0;
+		String reason;
+		const bool lines = _kind_of(p_path) == TextKind::JSONL;
+		if (JSONFile::parse_into(text, !lines, lines, data, bad_line, reason) != OK) {
+			ERR_PRINT(vformat("Cannot parse '%s' (line %d): %s", p_path, bad_line, reason));
+			status = ERR_PARSE_ERROR;
+			break;
 		}
-		return Ref<Resource>();
-	}
-	Ref<JSON> json;
-	json.instantiate();
-	json->set_data(parsed);
+		Ref<JSON> resource;
+		resource.instantiate();
+		resource->set_data(data);
+		result = resource;
+	} while (false);
 	if (r_error) {
-		*r_error = OK;
+		*r_error = status;
 	}
-	return json;
+	return result;
 }
 
 void ResourceFormatLoaderJSONExtended::get_recognized_extensions(List<String> *p_extensions) const {
@@ -494,39 +509,41 @@ bool ResourceFormatLoaderJSONExtended::handles_type(const String &p_type) const 
 }
 
 String ResourceFormatLoaderJSONExtended::get_resource_type(const String &p_path) const {
-	return _is_extended_extension(p_path.get_extension().to_lower()) ? "JSON" : "";
+	return _kind_of(p_path) == TextKind::NONE ? String() : String("JSON");
 }
 
 void ResourceFormatLoaderJSONExtended::get_classes_used(const String &p_path, HashSet<StringName> *r_classes) {
-	if (_is_extended_extension(p_path.get_extension().to_lower())) {
+	if (_kind_of(p_path) != TextKind::NONE) {
 		r_classes->insert("JSONFile");
 	}
 }
 
 Error ResourceFormatSaverJSONExtended::save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags) {
-	Ref<JSON> json = p_resource;
+	const Ref<JSON> json = p_resource;
 	ERR_FAIL_COND_V(json.is_null(), ERR_INVALID_PARAMETER);
-	const bool jsonl = p_path.get_extension().to_lower() == "jsonl";
-	String text;
-	if (!jsonl && !json->get_parsed_text().is_empty()) {
-		text = json->get_parsed_text();
-	} else {
-		text = JSONFile::write_text(json->get_data(), jsonl, "\t", false);
+	const bool lines = _kind_of(p_path) == TextKind::JSONL;
+	// Keep the text the resource was read from, unless it has to be turned into lines.
+	const String original = json->get_parsed_text();
+	const String output = (!lines && !original.is_empty()) ? original : JSONFile::write_text(json->get_data(), lines, "\t", false);
+
+	Error status = OK;
+	const Ref<FileAccess> target = FileAccess::open(p_path, FileAccess::WRITE, &status);
+	if (status != OK || target.is_null()) {
+		ERR_PRINT(vformat("Cannot save '%s'.", p_path));
+		return status != OK ? status : ERR_CANT_CREATE;
 	}
-	Error err = OK;
-	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
-	ERR_FAIL_COND_V_MSG(err != OK || file.is_null(), err != OK ? err : ERR_CANT_CREATE, vformat("Cannot save '%s'.", p_path));
-	file->store_string(text);
-	return OK;
+	target->store_string(output);
+	return target->get_error();
 }
 
 void ResourceFormatSaverJSONExtended::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
-	if (Object::cast_to<JSON>(p_resource.ptr())) {
-		p_extensions->push_back("jsonc");
-		p_extensions->push_back("jsonl");
+	if (!recognize(p_resource)) {
+		return;
 	}
+	p_extensions->push_back("jsonc");
+	p_extensions->push_back("jsonl");
 }
 
 bool ResourceFormatSaverJSONExtended::recognize(const Ref<Resource> &p_resource) const {
-	return p_resource->get_class_name() == "JSON";
+	return p_resource.is_valid() && p_resource->get_class() == "JSON";
 }

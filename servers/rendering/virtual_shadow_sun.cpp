@@ -145,11 +145,48 @@ void VirtualShadowSun::_request_level(int32_t p_level, const Camera &p_camera, c
 	LocalVector<Vector2i> touched;
 	get_pages_touched(points, page_size, touched);
 	for (const Vector2i &page : touched) {
+		if (use_marks && !_is_marked(p_level, page.x, page.y)) {
+			marks_filtered++;
+			continue;
+		}
 		pages.request(p_level, page.x, page.y);
 	}
 }
 
-void VirtualShadowSun::update(uint64_t p_frame, const Basis &p_light_basis, const Camera &p_camera, const Settings &p_settings) {
+bool VirtualShadowSun::_is_marked(int32_t p_level, int32_t p_x, int32_t p_y) const {
+	// The page or one next to it: the marks are some frames old, and the view moved since.
+	const uint32_t *level_words = mark_words + p_level * Marks::WORDS_PER_LEVEL;
+	for (int32_t dy = -1; dy <= 1; dy++) {
+		for (int32_t dx = -1; dx <= 1; dx++) {
+			const int32_t index = VirtualShadowPages::get_table_index(p_x + dx, p_y + dy);
+			if (level_words[index >> 5] & (1u << (index & 31))) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+uint64_t VirtualShadowSun::make_marks_key(const Basis &p_light_basis, float p_level_scale, uint32_t p_level_count, float p_first_page_size) {
+	uint64_t hash = 14695981039346656037ULL;
+	const auto mix = [&hash](float p_value) {
+		uint32_t bits;
+		memcpy(&bits, &p_value, sizeof(bits));
+		hash = (hash ^ bits) * 1099511628211ULL;
+	};
+	for (int32_t c = 0; c < 3; c++) {
+		const Vector3 column = p_light_basis.get_column(c);
+		mix(float(column.x));
+		mix(float(column.y));
+		mix(float(column.z));
+	}
+	mix(p_level_scale);
+	mix(float(p_level_count));
+	mix(p_first_page_size);
+	return hash;
+}
+
+void VirtualShadowSun::update(uint64_t p_frame, const Basis &p_light_basis, const Camera &p_camera, const Settings &p_settings, const Marks *p_marks) {
 	settings = p_settings;
 	frame = p_frame;
 
@@ -192,6 +229,11 @@ void VirtualShadowSun::update(uint64_t p_frame, const Basis &p_light_basis, cons
 		z_unit[l] = MAX(reach * 0.5, real_t(0.01));
 		z_index[l] = int64_t(Math::floor(camera_light.z / z_unit[l]));
 	}
+
+	marks_key = make_marks_key(light_basis, float(level_scale), uint32_t(level_count), float(pages.get_page_size(0)));
+	use_marks = p_marks && p_marks->words && p_marks->key == marks_key && p_marks->level_count == uint32_t(level_count);
+	mark_words = use_marks ? p_marks->words : nullptr;
+	marks_filtered = 0;
 
 	pages.begin_frame(frame, Vector2(camera_light.x, camera_light.y));
 	for (int32_t l = 0; l < level_count; l++) {
@@ -238,5 +280,7 @@ const VirtualShadowFrame &VirtualShadowSun::finish_frame() {
 	frame_data.table_words = uint32_t(table.size());
 	frame_data.table_version = table_version;
 	frame_data.configuration = configuration;
+	frame_data.marks_key = marks_key;
+	frame_data.mark_from_depth = settings.depth_marking;
 	return frame_data;
 }

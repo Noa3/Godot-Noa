@@ -87,7 +87,7 @@ Every stage is its own PR, has a result you can measure, is off for existing pro
 | 2 | Shadow memory report and budget: kept copies are `MemoryBudget` consumers, `auto` sizing of the atlas from the VRAM budget | Bytes per level shown; memory follows the card | small |
 | 3 | `VirtualShadowMap` core in its own files: level placement, toroidal page table, pool allocator with LRU, budget to pool size; unit tests, no GPU | Tested allocator and addressing | medium |
 | 4 | Sun clip levels drawn into the pool (frustum marking, CPU per page, per-frame page budget), sampling in Forward+, cascade fallback | Visible: about one texel per pixel at all distances; memory table measured | large |
-| 5 | Depth buffer marking (compute) with asynchronous readback | Fewer pages for the same picture, pool of 1/3 to 1/5 | medium |
+| 5 | Depth buffer marking (compute) with asynchronous readback, built | Fewer pages for the same picture, pool of 1/3 to 1/5 | medium |
 | 6 | Static layer and invalidation by moved casters | Moving characters do not redraw static pages | medium |
 | 7 | Local lights on the pool; GPU culling through BBMesh | Many lights with fine shadows | large, later |
 
@@ -116,6 +116,24 @@ Measured on lavapipe (software Vulkan, so only the direction counts), `tests/vir
 | Far view up to 80 m, picture | | same as cascades |
 | Texture memory (whole process) | 43.6 MB | 108.3 MB (64 MB pool) |
 | Pool of 2 MB (64 pages) | | far view unchanged, cascades fill in |
+
+### Stage 5: pages from the depth buffer
+
+Stage 4 asked for every page that the view frustum touches, which is about two to four times what the picture shows. Stage 5 (`virtual/depth_marking`, on) finds the pages that visible surfaces use:
+
+1. After the depth pre-pass, a compute pass (`virtual_shadow_mark.glsl`, class `RendererRD::VirtualShadowMark`) looks at one pixel in every 4 x 4, rebuilds its view position from the depth, picks the level and page exactly as the lookup in `scene_forward_virtual_shadow_inc.glsl` does, and sets one bit per page (64 x 64 bits per level, at the page's table index) in a small storage buffer.
+2. `LightStorage` reads the buffer back asynchronously (`buffer_get_data_async`), keeps the last four readbacks and ORs them. They are only kept while the levels stand where they stood when the marks were made (a key over the sun's basis, level scale, level count and first page size), so a turning sun or a new pool throws them away.
+3. `VirtualShadowSun::update()` still computes the frustum pages, but asks for a page only if the marks show it or one of its eight neighbours. The neighbours cover what the view uncovered since the readback (about 3 frames of latency); a page that is still missing falls back to the cascades for that long.
+
+So the frustum estimate stays as the upper bound and the first frames, and the depth buffer cuts it down. Needs the depth pre-pass (on by default), no MSAA, one view and the whole render target; otherwise stage 4 behaviour. Transparent surfaces do not mark, they use whatever pages are there.
+
+Measured on lavapipe, `tests/virtual_shadow_map`, pictures identical with and without marking:
+
+| Scene | Pages asked for, frustum | Pages asked for, depth marking |
+| --- | --- | --- |
+| Far view (up to 80 m) | 822 | 326 |
+| Near view (slats) | 488 | 298 |
+| Far view, camera walking: pages in the pool / drawn per frame | 1874 / 19 | 937 / 3 |
 
 ## 7. Effort and gain on a strong and a weak card
 

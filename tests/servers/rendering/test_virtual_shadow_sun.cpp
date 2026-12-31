@@ -194,4 +194,60 @@ TEST_CASE("[VirtualShadowSun] The depth range of a level moves in steps and its 
 	CHECK(sun.get_level_z_top(3) - sun.get_level_zfar(3) < 400.0);
 }
 
+TEST_CASE("[VirtualShadowSun] Marks of the same levels keep only the pages they show, marks of other levels are ignored") {
+	VirtualShadowSun sun;
+	VirtualShadowSun::Settings settings;
+	settings.max_distance = 100.0;
+	const VirtualShadowSun::Camera camera = make_camera(Vector3(3.0, 1.7, 2.0));
+
+	sun.update(1, down_basis(), camera, settings);
+	const uint32_t all = sun.get_requested_pages().size();
+	REQUIRE(all > 100);
+	CHECK_FALSE(sun.is_using_marks());
+	const int32_t levels = sun.get_level_count();
+	const uint64_t key = sun.finish_frame().marks_key;
+
+	// Mark only page (x, y) of level 2 for the pages it asked for there.
+	LocalVector<VirtualShadowPages::Page> level2;
+	for (const VirtualShadowPages::Page &page : sun.get_requested_pages()) {
+		if (page.level == 2) {
+			level2.push_back(page);
+		}
+	}
+	REQUIRE(level2.size() > 20);
+	LocalVector<uint32_t> words;
+	words.resize(uint32_t(levels * VirtualShadowSun::Marks::WORDS_PER_LEVEL));
+	for (uint32_t i = 0; i < words.size(); i++) {
+		words[i] = 0;
+	}
+	const VirtualShadowPages::Page shown = level2[0];
+	const int32_t index = VirtualShadowPages::get_table_index(shown.x, shown.y);
+	words[2 * VirtualShadowSun::Marks::WORDS_PER_LEVEL + (index >> 5)] |= 1u << (index & 31);
+
+	VirtualShadowSun::Marks marks;
+	marks.words = words.ptr();
+	marks.level_count = uint32_t(levels);
+	marks.key = key;
+	sun.update(2, down_basis(), camera, settings, &marks);
+	CHECK(sun.is_using_marks());
+	// Level 2 keeps the shown page and its neighbors that the view needed (at most 9), the other levels nothing.
+	uint32_t kept = 0;
+	bool has_shown = false;
+	for (const VirtualShadowPages::Page &page : sun.get_requested_pages()) {
+		CHECK(page.level == 2);
+		kept++;
+		has_shown = has_shown || (page.x == shown.x && page.y == shown.y);
+	}
+	CHECK(has_shown);
+	CHECK(kept >= 1);
+	CHECK(kept <= 9);
+	CHECK(sun.get_marks_filtered() > 0);
+
+	// Marks made for another sun direction do not count.
+	marks.key = key ^ 1;
+	sun.update(3, down_basis(), camera, settings, &marks);
+	CHECK_FALSE(sun.is_using_marks());
+	CHECK(sun.get_requested_pages().size() == all);
+}
+
 } // namespace TestVirtualShadowSun

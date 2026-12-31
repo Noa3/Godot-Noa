@@ -28,6 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "core/object/callable_mp.h"
 #include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
 
 // Godot-Noa: the graphics side of the sun's virtual shadow map (design: docs/godot-noa/VIRTUAL_SHADOW_MAPS.md). The pool of
@@ -60,6 +61,10 @@ void LightStorage::_virtual_shadow_free() {
 	if (virtual_shadow.buffer.is_valid()) {
 		rd->free_rid(virtual_shadow.buffer);
 	}
+	if (virtual_shadow.mark_buffer.is_valid()) {
+		rd->free_rid(virtual_shadow.mark_buffer);
+		virtual_shadow.mark_buffer = RID();
+	}
 	virtual_shadow.framebuffer = RID();
 	virtual_shadow.texture = RID();
 	virtual_shadow.buffer = RID();
@@ -68,6 +73,12 @@ void LightStorage::_virtual_shadow_free() {
 	virtual_shadow.pool_pages = 0;
 	virtual_shadow.table_version = UINT64_MAX;
 	virtual_shadow.configuration = 0;
+	virtual_shadow.header_ready = false;
+	// Marks of the old pool and levels are of no use.
+	virtual_shadow.mark_ring_count = 0;
+	virtual_shadow.mark_ring_next = 0;
+	virtual_shadow.marks.clear();
+	virtual_shadow.marks_key = 0;
 }
 
 void LightStorage::light_instance_set_virtual_shadow(RID p_light_instance, const VirtualShadowFrame *p_frame) {
@@ -114,6 +125,9 @@ void LightStorage::light_instance_set_virtual_shadow(RID p_light_instance, const
 		virtual_shadow.texture_size = Vector2i(int32_t(texture_width), int32_t(texture_height));
 	}
 	virtual_shadow.level_count = p_frame->level_count;
+	virtual_shadow.header_ready = false;
+	virtual_shadow.mark_from_depth = p_frame->mark_from_depth;
+	virtual_shadow.frame_marks_key = p_frame->marks_key;
 	virtual_shadow.level_scale = p_frame->level_scale;
 	virtual_shadow.light_basis = p_frame->light_basis;
 	for (uint32_t l = 0; l < p_frame->level_count; l++) {
@@ -183,5 +197,76 @@ bool LightStorage::virtual_shadow_setup_light(RID p_light_instance, uint32_t p_d
 		}
 	}
 	RD::get_singleton()->buffer_update(virtual_shadow.buffer, 0, sizeof(VirtualShadowHeader), &header);
+	virtual_shadow.header_ready = true;
+	return true;
+}
+
+bool LightStorage::virtual_shadow_begin_marking(RID &r_header_buffer, RID &r_mark_buffer) {
+	if (!virtual_shadow.active || !virtual_shadow.header_ready || !virtual_shadow.mark_from_depth || virtual_shadow.buffer.is_null()) {
+		return false;
+	}
+	RD *rd = RD::get_singleton();
+	const uint32_t bytes = uint32_t(VirtualShadowFrame::MAX_LEVELS * VirtualShadowSun::Marks::WORDS_PER_LEVEL * sizeof(uint32_t));
+	if (virtual_shadow.mark_buffer.is_null()) {
+		virtual_shadow.mark_buffer = rd->storage_buffer_create(bytes);
+	}
+	rd->buffer_clear(virtual_shadow.mark_buffer, 0, bytes);
+	r_header_buffer = virtual_shadow.buffer;
+	r_mark_buffer = virtual_shadow.mark_buffer;
+	return true;
+}
+
+void LightStorage::virtual_shadow_end_marking() {
+	const uint32_t bytes = virtual_shadow.level_count * uint32_t(VirtualShadowSun::Marks::WORDS_PER_LEVEL * sizeof(uint32_t));
+	RD::get_singleton()->buffer_get_data_async(virtual_shadow.mark_buffer, callable_mp_static(&LightStorage::_virtual_shadow_marks_received).bind(virtual_shadow.frame_marks_key, virtual_shadow.level_count), 0, bytes);
+}
+
+void LightStorage::_virtual_shadow_marks_received(const PackedByteArray &p_data, uint64_t p_key, uint32_t p_level_count) {
+	// The light storage lives as long as the renderer, so the callback finds it (a readback can come after the last frame).
+	LightStorage *storage = get_singleton();
+	if (storage == nullptr) {
+		return;
+	}
+	storage->_virtual_shadow_apply_marks(p_data, p_key, p_level_count);
+}
+
+void LightStorage::_virtual_shadow_apply_marks(const PackedByteArray &p_data, uint64_t p_key, uint32_t p_level_count) {
+	const uint32_t words = p_level_count * uint32_t(VirtualShadowSun::Marks::WORDS_PER_LEVEL);
+	if (p_level_count == 0 || uint64_t(p_data.size()) < uint64_t(words) * sizeof(uint32_t)) {
+		return;
+	}
+	if (p_key != virtual_shadow.marks_key || p_level_count != virtual_shadow.marks_level_count) {
+		// The levels moved: older marks do not tell where the pages are now.
+		virtual_shadow.mark_ring_count = 0;
+		virtual_shadow.mark_ring_next = 0;
+		virtual_shadow.marks_key = p_key;
+		virtual_shadow.marks_level_count = p_level_count;
+	}
+	LocalVector<uint32_t> &slot = virtual_shadow.mark_ring[virtual_shadow.mark_ring_next];
+	slot.resize(words);
+	memcpy(slot.ptr(), p_data.ptr(), size_t(words) * sizeof(uint32_t));
+	virtual_shadow.mark_ring_next = (virtual_shadow.mark_ring_next + 1) % uint32_t(VirtualShadow::MARK_RING);
+	virtual_shadow.mark_ring_count = MIN(virtual_shadow.mark_ring_count + 1, uint32_t(VirtualShadow::MARK_RING));
+
+	virtual_shadow.marks.resize(words);
+	for (uint32_t i = 0; i < words; i++) {
+		virtual_shadow.marks[i] = 0;
+	}
+	for (uint32_t s = 0; s < virtual_shadow.mark_ring_count; s++) {
+		const LocalVector<uint32_t> &old = virtual_shadow.mark_ring[s];
+		for (uint32_t i = 0; i < words; i++) {
+			virtual_shadow.marks[i] |= old[i];
+		}
+	}
+}
+
+bool LightStorage::light_instance_get_virtual_shadow_marks(RID p_light_instance, const uint32_t *&r_words, uint32_t &r_level_count, uint64_t &r_key) {
+	// Two readbacks at least, so that one frame's sampling gaps do not decide.
+	if (virtual_shadow.owner != p_light_instance || virtual_shadow.mark_ring_count < 2 || virtual_shadow.marks.is_empty()) {
+		return false;
+	}
+	r_words = virtual_shadow.marks.ptr();
+	r_level_count = virtual_shadow.marks_level_count;
+	r_key = virtual_shadow.marks_key;
 	return true;
 }

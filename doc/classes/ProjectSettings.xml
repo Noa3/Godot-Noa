@@ -3422,6 +3422,10 @@
 		<member name="rendering/lights_and_shadows/directional_shadow/virtual/16_bits" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], the pages of the virtual shadow map use a 16-bit depth format (32 KB per page of 128 × 128 texels), otherwise 32 bits (64 KB per page). Changing this needs a restart.
 		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/virtual/depth_marking" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], the pages of the virtual shadow map that the screen needs are found in the depth buffer (a compute pass that is read back a few frames later), so that only the pages of visible surfaces are drawn and kept. This needs about half the pages of the view-frustum estimate, and the pool can be smaller for the same picture. If [code]false[/code], or while no marks are there yet (the first frames, a turning sun), every page the view frustum touches is asked for.
+			[b]Note:[/b] Marking runs when the depth pre-pass is on, MSAA is off and the camera has one view. Otherwise the frustum estimate is used.
+		</member>
 		<member name="rendering/lights_and_shadows/directional_shadow/virtual/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], the brightest shadow-casting [DirectionalLight3D] of the view gets a virtual shadow map next to its cascades: the shadow is split into about 10 clip levels around the camera, each level is cut into pages of 128 × 128 texels, and only the pages the camera can see are kept in a pool of fixed size and drawn. Close to the camera a shadow texel is then as small as a screen pixel, however large the shadow distance is. Where a page is missing (pool full, page not drawn yet), the cascades are used.
 			[b]Note:[/b] Only in the Forward+ renderer, only for perspective cameras, only one light at a time, and not in reflection probes. The shadow filter is the same as for the cascades, but [member DirectionalLight3D.shadow_blur] does not make the shadow softer with distance to the caster (no PCSS). Changing this needs a restart.

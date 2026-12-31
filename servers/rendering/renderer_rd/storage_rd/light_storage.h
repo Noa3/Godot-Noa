@@ -494,7 +494,23 @@ private:
 		float levels[VirtualShadowFrame::MAX_LEVELS][4];
 		Basis light_basis;
 		Vector2i texture_size;
+		// Stage 5: marks from the depth buffer. The buffer is filled by VirtualShadowMark for one scene, then read back
+		// asynchronously; the last few readbacks of the same level placement are kept and put together.
+		static constexpr int32_t MARK_RING = 4;
+		RID mark_buffer;
+		bool header_ready = false; // The header holds the scene about to be rendered.
+		bool mark_from_depth = false;
+		uint64_t frame_marks_key = 0;
+		uint64_t marks_key = 0;
+		uint32_t marks_level_count = 0;
+		LocalVector<uint32_t> mark_ring[MARK_RING];
+		uint32_t mark_ring_count = 0;
+		uint32_t mark_ring_next = 0;
+		LocalVector<uint32_t> marks; // The union of the ring.
 	} virtual_shadow;
+
+	static void _virtual_shadow_marks_received(const PackedByteArray &p_data, uint64_t p_key, uint32_t p_level_count);
+	void _virtual_shadow_apply_marks(const PackedByteArray &p_data, uint64_t p_key, uint32_t p_level_count);
 
 	void _virtual_shadow_free();
 
@@ -1342,6 +1358,11 @@ public:
 	RID virtual_shadow_get_texture() const;
 	RID virtual_shadow_get_buffer();
 	RID virtual_shadow_get_framebuffer() const { return virtual_shadow.framebuffer; }
+	// Stage 5: true if the scene about to be rendered should be marked from its depth buffer; then clear and fill the mark
+	// buffer (VirtualShadowMark) and call virtual_shadow_end_marking().
+	bool virtual_shadow_begin_marking(RID &r_header_buffer, RID &r_mark_buffer);
+	void virtual_shadow_end_marking();
+	virtual bool light_instance_get_virtual_shadow_marks(RID p_light_instance, const uint32_t *&r_words, uint32_t &r_level_count, uint64_t &r_key) override;
 	// Fills the header of the buffer for one scene (the camera decides how view space maps to light space) if the light has the map.
 	bool virtual_shadow_setup_light(RID p_light_instance, uint32_t p_directional_index, const Transform3D &p_camera_transform, float p_bias, float p_normal_bias);
 

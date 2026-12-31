@@ -60,6 +60,9 @@ struct VirtualShadowFrame {
 	// Page table: two words per page, LEVEL_PAGES * LEVEL_PAGES pages per level (VirtualShadowPages::pack_entry()).
 	const uint32_t *table = nullptr;
 	uint32_t table_words = 0;
+	// What the depth buffer marking has to know to be read back later: marks are only good for the same placement of the levels.
+	uint64_t marks_key = 0;
+	bool mark_from_depth = false; // The renderer is asked to mark the pages the depth buffer shows (VirtualShadowSun::Marks).
 	uint64_t table_version = 0; // Changes with the table.
 	uint64_t configuration = 0; // Changes when the pool has to be made again.
 };
@@ -75,6 +78,17 @@ public:
 		bool depth_16_bits = true;
 		real_t depth_margin = 0.15; // Part of a level's depth range that is requested from its neighbors too.
 		real_t pancake = 20.0; // Distance towards the light that casters are still drawn from.
+		bool depth_marking = true; // Ask the renderer for marks from the depth buffer, and use them.
+	};
+
+	// The pages the screen showed some frames ago, from the depth buffer (stage 5): one bit per page of the level's window,
+	// at the page's table index (VirtualShadowPages::get_table_index()), MARK_WORDS per level. Only good while the levels stand
+	// where they did when the marks were made, which the key tells.
+	struct Marks {
+		static constexpr int32_t WORDS_PER_LEVEL = VirtualShadowPages::LEVEL_PAGES * VirtualShadowPages::LEVEL_PAGES / 32;
+		const uint32_t *words = nullptr;
+		uint32_t level_count = 0;
+		uint64_t key = 0;
 	};
 
 	struct Camera {
@@ -102,19 +116,31 @@ private:
 	LocalVector<uint32_t> table;
 	uint64_t table_hash = 0;
 	uint64_t table_version = 0;
+	uint64_t marks_key = 0;
 	uint64_t frame = 0;
 	VirtualShadowFrame frame_data;
 
+	bool use_marks = false;
+	const uint32_t *mark_words = nullptr;
+	uint32_t marks_filtered = 0; // Pages of the view that the marks took out this frame.
+
 	void _request_level(int32_t p_level, const Camera &p_camera, const Vector3 &p_camera_light_space);
+	bool _is_marked(int32_t p_level, int32_t p_x, int32_t p_y) const;
 
 public:
 	// Projects the points on a plane's x/y and gives the pages of the level that the convex hull of the points touches.
 	// Public for the tests.
 	static void get_pages_touched(const Vector<Vector2> &p_points, real_t p_page_size, LocalVector<Vector2i> &r_pages);
+	// The key of marks: the same for the same sun direction and the same placement of the levels (what the shader that makes the
+	// marks used), different otherwise.
+	static uint64_t make_marks_key(const Basis &p_light_basis, float p_level_scale, uint32_t p_level_count, float p_first_page_size);
 
 	// A new frame: where the levels are for this camera and sun, and the pages the screen needs (resolved: they have a
-	// physical page, or none if the pool is full).
-	void update(uint64_t p_frame, const Basis &p_light_basis, const Camera &p_camera, const Settings &p_settings);
+	// physical page, or none if the pool is full). Without marks (or with marks of other levels) the pages come from the view
+	// frustum; with them, only the pages of the frustum that the marks or their neighbors show are asked for.
+	void update(uint64_t p_frame, const Basis &p_light_basis, const Camera &p_camera, const Settings &p_settings, const Marks *p_marks = nullptr);
+	bool is_using_marks() const { return use_marks; }
+	uint32_t get_marks_filtered() const { return marks_filtered; }
 
 	VirtualShadowPages &get_pages() { return pages; }
 	const VirtualShadowPages &get_pages() const { return pages; }

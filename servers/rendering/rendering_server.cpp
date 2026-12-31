@@ -3848,6 +3848,7 @@ void RenderingServer::init() {
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/directional_shadow/virtual/enabled"), false);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/directional_shadow/virtual/pool_size_mb", PROPERTY_HINT_RANGE, "2,1024,1,suffix:MB"), 64);
 	GLOBAL_DEF_RST(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/directional_shadow/virtual/16_bits"), true);
+	GLOBAL_DEF(PropertyInfo(Variant::BOOL, "rendering/lights_and_shadows/directional_shadow/virtual/depth_marking"), true);
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "rendering/lights_and_shadows/directional_shadow/virtual/max_pages_per_frame", PROPERTY_HINT_RANGE, "1,256,1"), 64);
 	GLOBAL_DEF(PropertyInfo(Variant::FLOAT, "rendering/lights_and_shadows/directional_shadow/virtual/resolution_bias", PROPERTY_HINT_RANGE, "-2,4,0.25"), 0.0);
 

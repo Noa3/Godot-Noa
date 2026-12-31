@@ -43,6 +43,7 @@
 #include "servers/rendering/renderer_rd/effects/ss_effects.h"
 #include "servers/rendering/renderer_rd/effects/taa.h"
 #include "servers/rendering/renderer_rd/effects/upscaler_plugin_effect.h"
+#include "servers/rendering/renderer_rd/effects/virtual_shadow_mark.h"
 #include "servers/rendering/renderer_rd/environment/fog.h"
 #ifndef RAYTRACING_DISABLED
 #include "servers/rendering/renderer_rd/forward_clustered/render_raytracing.h"
@@ -936,6 +937,7 @@ protected:
 	RendererRD::MFXTemporalEffect *mfx_temporal_effect = nullptr;
 #endif
 	RendererRD::MotionVectorsStore *motion_vectors_store = nullptr;
+	RendererRD::VirtualShadowMark *virtual_shadow_mark = nullptr; // Godot-Noa: pages of the sun's virtual shadow map from the depth buffer.
 
 	/* Cluster builder */
 

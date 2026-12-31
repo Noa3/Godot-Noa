@@ -1,0 +1,17 @@
+{
+	"id": "strand_kit",
+	"name": "Strand Kit",
+	"version": "0.1.0",
+	"description": "Ropes, cables and cloth on the StrandSolver module: stretch and bending of a whole rope or yarn are solved at once, so a heavy end does not stretch the rope. Rope and cable node with a tube mesh, cloth for flags and curtains, collision with spheres and capsules, wind. GDScript on top of the optional strand_solver module.",
+	"license": "Noa Additions, see LICENSE-NOA.md",
+	"install_to": "res://addons/strand_kit",
+	"notes": [
+		"Optional package: nothing is installed into a project until the developer picks it in the package manager.",
+		"Needs an editor and export template that contain the strand_solver module (on by default in Godot-Noa; module_strand_solver_enabled=no removes it).",
+		"StrandRope3D and StrandCloth3D are global classes, no plugin is needed.",
+		"Experimental: no twist, no strand-against-strand contact, collision with spheres and capsules only.",
+		"Own work, no third-party code or assets."
+	],
+	"download_url": "https://raw.githubusercontent.com/Noa3/Godot-Noa/master/misc/noa/extensions/packages/strand_kit-0.1.0.zip",
+	"sha256": "377460976d92e891f26a4bd437c8db1c1296c581eb16d865da36b8988892df9a"
+}

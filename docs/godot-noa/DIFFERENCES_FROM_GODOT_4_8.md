@@ -672,6 +672,13 @@ A twenty-seventh tested bundle (#1106; Linux PC suite 3 x 2806/2806, all builds 
 - New optional packages: Precipitation Kit, Astronomy Kit, Water Flow Kit, Fluid Kit; Puppeteer 0.27.0, Meadow Kit 1.0.2; wind_kit 1.0.3 and decal_kit 1.2.5 follow the surface state changes.
 - Terrain and water improvements; Docker server template with a glibc fallback.
 
+## Merged on 2026-12-31 (test bundle 97)
+
+- Sun shadows: optional receiver plane bias (off for existing projects), contact shadows per quality level (not at Medium), and an optional static shadow cache for lights and casters that do not move.
+- Occlusion culling guard (pauses occlusion when it costs more than it saves), render lists built in parallel, path tracing radiance cache stage 2 (off by default).
+- Nested CanvasGroups (a back buffer per nesting level); mobile fp16 switch (default unchanged); Docker compose fixes; Meadow Kit 1.0.3; COPYRIGHT notices.
+- Known performance notes: the static shadow cache costs a little on integrated GPUs in light scenes, contact shadows are expensive at High on integrated GPUs.
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

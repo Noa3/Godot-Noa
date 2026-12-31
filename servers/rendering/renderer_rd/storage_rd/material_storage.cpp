@@ -1007,6 +1007,7 @@ void MaterialStorage::MaterialData::update_textures(const HashMap<StringName, Va
 			for (int j = 0; j < textures.size(); j++) {
 				TextureStorage::Texture *tex = TextureStorage::get_singleton()->get_texture(textures[j]);
 				RID rd_texture;
+				used_texture_rids.push_back(textures[j]);
 
 				if (tex) {
 					rd_texture = (srgb && tex->rd_texture_srgb.is_valid()) ? tex->rd_texture_srgb : tex->rd_texture;
@@ -1226,6 +1227,7 @@ bool MaterialStorage::MaterialData::update_parameters_uniform_set(const HashMap<
 	if ((uint32_t)texture_cache.size() != tex_uniform_count || p_textures_dirty) {
 		texture_cache.resize(tex_uniform_count);
 		render_target_cache.clear();
+		used_texture_rids.clear();
 		p_textures_dirty = true;
 
 		//clear previous uniform set
@@ -2839,6 +2841,32 @@ bool MaterialStorage::material_is_animated(RID p_material) {
 		}
 	}
 	return false; //by default nothing is animated
+}
+
+bool MaterialStorage::material_shadow_may_change(RID p_material) {
+	Material *material = material_owner.get_or_null(p_material);
+	ERR_FAIL_NULL_V(material, false);
+	if (material->data && material->data->render_target_cache.size() > 0) {
+		return true; // A texture that is drawn live (viewport) can change the shadow of alpha tested materials.
+	}
+	if (material->shader && material->shader->data) {
+		if (material->shader->data->is_animated() || material->shader->data->has_custom_vertex()) {
+			return true;
+		}
+		if (material->data && material->shader->data->shadow_reads_textures()) {
+			// An alpha tested shadow follows its texture; textures that were changed after creation can change it any time.
+			for (const RID &texture : material->data->used_texture_rids) {
+				TextureStorage::Texture *tex = TextureStorage::get_singleton()->get_texture(texture);
+				if (tex && tex->updated_at_runtime) {
+					return true;
+				}
+			}
+		}
+	}
+	if (material->next_pass.is_valid()) {
+		return material_shadow_may_change(material->next_pass);
+	}
+	return false;
 }
 
 bool MaterialStorage::material_casts_shadows(RID p_material) {

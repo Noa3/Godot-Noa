@@ -831,10 +831,10 @@ String FileAccess::get_pascal_string() {
 	uint32_t sl = get_32();
 	CharString cs;
 	cs.resize_uninitialized(sl + 1);
-	get_buffer((uint8_t *)cs.ptr(), sl);
-	cs[sl] = 0;
+	const uint64_t read_length = get_buffer((uint8_t *)cs.ptr(), sl);
+	cs[read_length] = 0;
 
-	return String::utf8(cs.ptr(), sl);
+	return String::utf8(cs.ptr(), read_length);
 }
 
 bool FileAccess::store_line(const String &p_line) {
@@ -909,7 +909,11 @@ Vector<uint8_t> FileAccess::get_file_as_bytes(const String &p_path, Error *r_err
 	Vector<uint8_t> data;
 	data.reserve_exact(f->get_length());
 	data.resize(f->get_length());
-	f->get_buffer(data.ptrw(), data.size());
+	const uint64_t read_length = f->get_buffer(data.ptrw(), data.size());
+	if (read_length < (uint64_t)data.size()) {
+		// Files of the system (/sys on Linux, for one) report a size that is bigger than their content: the unread rest of the buffer is not file data.
+		data.resize(read_length);
+	}
 	return data;
 }
 

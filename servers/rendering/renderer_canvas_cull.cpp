@@ -209,6 +209,8 @@ void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item *
 		ci->copy_back_buffer->screen_rect = p_transform.xform(ci->copy_back_buffer->rect).intersection(p_clip_rect);
 	}
 
+	ci->canvas_group_next_owner = nullptr; // Set again below if this item is a group that begins with the same item as a group inside it.
+
 	if (p_use_canvas_group) {
 		int zidx = p_z - RSE::CANVAS_ITEM_Z_MIN;
 		if (r_canvas_group_from == nullptr) {
@@ -268,6 +270,8 @@ void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item *
 
 			// Very important that this is cleared after used in RendererCanvasRender to avoid
 			// potential crashes.
+			// A group inside this one that begins with the same item is already attached: chain it behind this (outer) one.
+			ci->canvas_group_next_owner = r_canvas_group_from->canvas_group_owner;
 			r_canvas_group_from->canvas_group_owner = ci;
 		}
 	}
@@ -300,6 +304,7 @@ void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item *
 			ci->z_final = p_z;
 
 			ci->next = nullptr;
+			ci->canvas_group_owner = nullptr; // Groups that begin with this item attach to it after it is in the list.
 		}
 
 		if (ci->visibility_notifier) {

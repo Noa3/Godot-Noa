@@ -577,6 +577,7 @@ public:
 
 	FUNC2(directional_shadow_atlas_set_size, int, bool)
 	FUNC1(directional_shadow_set_max_distance_cap, float)
+	FUNC1(contact_shadows_set_allowed, bool)
 
 	/* DECAL API */
 
@@ -837,6 +838,7 @@ public:
 	FUNC2(viewport_set_mesh_lod_threshold, RID, float)
 
 	FUNC3R(int, viewport_get_render_info, RID, RSE::ViewportRenderInfoType, RSE::ViewportRenderInfo)
+	FUNC1R(Dictionary, viewport_get_occlusion_culling_info, RID)
 	FUNC2(viewport_set_debug_draw, RID, RSE::ViewportDebugDraw)
 
 	FUNC2(viewport_set_measure_render_time, RID, bool)

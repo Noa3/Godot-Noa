@@ -3504,6 +3504,65 @@ void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
 	ERR_FAIL_COND_MSG(rt->size.x <= 0 || rt->size.y <= 0, "Cannot allocate RenderTarget backbuffer: invalid size.");
 	ERR_FAIL_COND(rt->direct_to_screen);
 
+	_allocate_backbuffer_textures(rt, rt->backbuffer_fbo, rt->backbuffer);
+}
+
+void TextureStorage::_get_backbuffer_level(RenderTarget *rt, int p_level, GLuint &r_fbo, GLuint &r_texture) {
+	if (p_level <= 0) {
+		if (rt->backbuffer_fbo == 0) {
+			_create_render_target_backbuffer(rt);
+		}
+		r_fbo = rt->backbuffer_fbo;
+		r_texture = rt->backbuffer;
+		return;
+	}
+	ERR_FAIL_COND(rt->direct_to_screen);
+	ERR_FAIL_COND(rt->size.x <= 0 || rt->size.y <= 0);
+	if ((int)rt->backbuffer_levels.size() < p_level) {
+		rt->backbuffer_levels.resize(p_level);
+	}
+	RenderTarget::BackBufferLevel &level = rt->backbuffer_levels[p_level - 1];
+	if (level.fbo == 0) {
+		_allocate_backbuffer_textures(rt, level.fbo, level.texture);
+	}
+	r_fbo = level.fbo;
+	r_texture = level.texture;
+}
+
+void TextureStorage::_free_backbuffer_levels(RenderTarget *rt) {
+	for (RenderTarget::BackBufferLevel &level : rt->backbuffer_levels) {
+		if (level.fbo != 0) {
+			glDeleteFramebuffers(1, &level.fbo);
+			level.fbo = 0;
+		}
+		if (level.texture != 0) {
+			GLES3::Utilities::get_singleton()->texture_free_data(level.texture);
+			level.texture = 0;
+		}
+	}
+	rt->backbuffer_levels.clear();
+}
+
+void TextureStorage::render_target_get_back_buffer_level(RID p_render_target, int p_level, bool p_create, GLuint &r_fbo, GLuint &r_texture) {
+	r_fbo = 0;
+	r_texture = 0;
+	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
+	ERR_FAIL_NULL(rt);
+	if (p_level <= 0) {
+		if (rt->backbuffer_fbo == 0 && p_create) {
+			_create_render_target_backbuffer(rt);
+		}
+		r_fbo = rt->backbuffer_fbo;
+		r_texture = rt->backbuffer;
+	} else if (p_create) {
+		_get_backbuffer_level(rt, p_level, r_fbo, r_texture);
+	} else if ((int)rt->backbuffer_levels.size() >= p_level) {
+		r_fbo = rt->backbuffer_levels[p_level - 1].fbo;
+		r_texture = rt->backbuffer_levels[p_level - 1].texture;
+	}
+}
+
+void TextureStorage::_allocate_backbuffer_textures(RenderTarget *rt, GLuint &r_fbo, GLuint &r_texture) {
 	// Allocate mipmap chains for full screen blur
 	// Limit mipmaps so smallest is 32x32 to avoid unnecessary framebuffer switches
 	int count = MAX(1, Image::get_image_required_mipmaps(rt->size.x, rt->size.y, Image::FORMAT_RGBA8) - 4);
@@ -3512,8 +3571,8 @@ void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
 
 	rt->mipmap_count = count;
 
-	glGenTextures(1, &rt->backbuffer);
-	glBindTexture(GL_TEXTURE_2D, rt->backbuffer);
+	glGenTextures(1, &r_texture);
+	glBindTexture(GL_TEXTURE_2D, r_texture);
 	uint32_t texture_size_bytes = 0;
 
 	// The render target's own format (RGB10_A2) has only 2 bits of alpha. The back buffer also holds the contents of transparent canvas
@@ -3537,10 +3596,10 @@ void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, count - 1);
 
-	glGenFramebuffers(1, &rt->backbuffer_fbo);
-	glBindFramebuffer(GL_FRAMEBUFFER, rt->backbuffer_fbo);
+	glGenFramebuffers(1, &r_fbo);
+	glBindFramebuffer(GL_FRAMEBUFFER, r_fbo);
 
-	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, rt->backbuffer, 0);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r_texture, 0);
 
 	GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
 	if (status != GL_FRAMEBUFFER_COMPLETE) {
@@ -3548,16 +3607,16 @@ void TextureStorage::_create_render_target_backbuffer(RenderTarget *rt) {
 		glBindFramebuffer(GL_FRAMEBUFFER, system_fbo);
 		return;
 	}
-	GLES3::Utilities::get_singleton()->texture_allocated_data(rt->backbuffer, texture_size_bytes, "Render target backbuffer color texture");
+	GLES3::Utilities::get_singleton()->texture_allocated_data(r_texture, texture_size_bytes, "Render target backbuffer color texture");
 
 	// Initialize all levels to clear black.
 	for (int j = 0; j < count; j++) {
-		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, rt->backbuffer, j);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r_texture, j);
 		glClearColor(0.0, 0.0, 0.0, 0.0);
 		glClear(GL_COLOR_BUFFER_BIT);
 	}
 
-	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, rt->backbuffer, 0);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, r_texture, 0);
 
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
@@ -3643,6 +3702,7 @@ void TextureStorage::_clear_render_target(RenderTarget *rt) {
 		GLES3::Utilities::get_singleton()->texture_free_data(rt->backbuffer_depth);
 		rt->backbuffer_depth = 0;
 	}
+	_free_backbuffer_levels(rt);
 	_render_target_clear_sdf(rt);
 }
 
@@ -4405,13 +4465,20 @@ void TextureStorage::render_target_sdf_process(RID p_render_target) {
 	glDisable(GL_SCISSOR_TEST);
 }
 
-void TextureStorage::render_target_copy_to_back_buffer(RID p_render_target, const Rect2i &p_region, bool p_gen_mipmaps) {
+void TextureStorage::render_target_copy_to_back_buffer(RID p_render_target, const Rect2i &p_region, bool p_gen_mipmaps, int p_level) {
 	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL(rt);
 	ERR_FAIL_COND(rt->direct_to_screen);
 
-	if (rt->backbuffer_fbo == 0) {
-		_create_render_target_backbuffer(rt);
+	GLuint backbuffer_fbo = 0;
+	GLuint backbuffer_texture = 0;
+	_get_backbuffer_level(rt, p_level, backbuffer_fbo, backbuffer_texture);
+
+	// The group's content is copied from what is below it: the render target, or the back buffer of the group around it.
+	GLuint source_texture = rt->color;
+	if (p_level > 0) {
+		GLuint source_fbo = 0;
+		_get_backbuffer_level(rt, p_level - 1, source_fbo, source_texture);
 	}
 
 	Rect2i region;
@@ -4426,35 +4493,39 @@ void TextureStorage::render_target_copy_to_back_buffer(RID p_render_target, cons
 
 	glDisable(GL_BLEND);
 	// Single texture copy for backbuffer.
-	glBindFramebuffer(GL_FRAMEBUFFER, rt->backbuffer_fbo);
+	glBindFramebuffer(GL_FRAMEBUFFER, backbuffer_fbo);
 	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(GL_TEXTURE_2D, rt->color);
+	glBindTexture(GL_TEXTURE_2D, source_texture);
+	if (p_level > 0) {
+		// The source is a back buffer with mipmaps: read only the base level.
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+	}
 	Rect2 normalized_region = region;
 	normalized_region.position = normalized_region.position / Size2(rt->size);
 	normalized_region.size = normalized_region.size / Size2(rt->size);
 	GLES3::CopyEffects::get_singleton()->copy_to_and_from_rect(normalized_region);
 
 	if (p_gen_mipmaps) {
-		GLES3::CopyEffects::get_singleton()->gaussian_blur(rt->backbuffer, rt->mipmap_count, region, rt->size);
-		glBindFramebuffer(GL_FRAMEBUFFER, rt->backbuffer_fbo);
+		GLES3::CopyEffects::get_singleton()->gaussian_blur(backbuffer_texture, rt->mipmap_count, region, rt->size);
+		glBindFramebuffer(GL_FRAMEBUFFER, backbuffer_fbo);
 	}
 
 	glEnable(GL_BLEND); // 2D starts with blend enabled.
 }
 
-void TextureStorage::render_target_clear_back_buffer(RID p_render_target, const Rect2i &p_region, const Color &p_color) {
+void TextureStorage::render_target_clear_back_buffer(RID p_render_target, const Rect2i &p_region, const Color &p_color, int p_level) {
 	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL(rt);
 	ERR_FAIL_COND(rt->direct_to_screen);
 
-	if (rt->backbuffer_fbo == 0) {
-		_create_render_target_backbuffer(rt);
-	}
+	GLuint backbuffer_fbo = 0;
+	GLuint backbuffer_texture = 0;
+	_get_backbuffer_level(rt, p_level, backbuffer_fbo, backbuffer_texture);
 
 	Rect2i region;
 	if (p_region == Rect2i()) {
 		// Just do a full screen clear;
-		glBindFramebuffer(GL_FRAMEBUFFER, rt->backbuffer_fbo);
+		glBindFramebuffer(GL_FRAMEBUFFER, backbuffer_fbo);
 		glClearColor(p_color.r, p_color.g, p_color.b, p_color.a);
 		glClear(GL_COLOR_BUFFER_BIT);
 	} else {
@@ -4462,7 +4533,7 @@ void TextureStorage::render_target_clear_back_buffer(RID p_render_target, const 
 		if (region.size == Size2i()) {
 			return; //nothing to do
 		}
-		glBindFramebuffer(GL_FRAMEBUFFER, rt->backbuffer_fbo);
+		glBindFramebuffer(GL_FRAMEBUFFER, backbuffer_fbo);
 		glDisable(GL_BLEND); // Replace the contents, do not blend with them.
 		Rect2 normalized_region = region;
 		normalized_region.position = normalized_region.position / Size2(rt->size);
@@ -4472,13 +4543,13 @@ void TextureStorage::render_target_clear_back_buffer(RID p_render_target, const 
 	}
 }
 
-void TextureStorage::render_target_gen_back_buffer_mipmaps(RID p_render_target, const Rect2i &p_region) {
+void TextureStorage::render_target_gen_back_buffer_mipmaps(RID p_render_target, const Rect2i &p_region, int p_level) {
 	RenderTarget *rt = render_target_owner.get_or_null(p_render_target);
 	ERR_FAIL_NULL(rt);
 
-	if (rt->backbuffer_fbo == 0) {
-		_create_render_target_backbuffer(rt);
-	}
+	GLuint backbuffer_fbo = 0;
+	GLuint backbuffer_texture = 0;
+	_get_backbuffer_level(rt, p_level, backbuffer_fbo, backbuffer_texture);
 
 	Rect2i region;
 	if (p_region == Rect2i()) {
@@ -4490,10 +4561,10 @@ void TextureStorage::render_target_gen_back_buffer_mipmaps(RID p_render_target, 
 		}
 	}
 	glDisable(GL_BLEND);
-	GLES3::CopyEffects::get_singleton()->gaussian_blur(rt->backbuffer, rt->mipmap_count, region, rt->size);
+	GLES3::CopyEffects::get_singleton()->gaussian_blur(backbuffer_texture, rt->mipmap_count, region, rt->size);
 	glEnable(GL_BLEND); // 2D starts with blend enabled.
 
-	glBindFramebuffer(GL_FRAMEBUFFER, rt->backbuffer_fbo);
+	glBindFramebuffer(GL_FRAMEBUFFER, backbuffer_fbo);
 }
 
 #endif // GLES3_ENABLED

@@ -596,7 +596,9 @@ void SceneShaderForwardMobile::init(const String p_defines) {
 	RendererRD::MaterialStorage *material_storage = RendererRD::MaterialStorage::get_singleton();
 
 	// Store whether the shader will prefer using the FP16 variant.
-	use_fp16 = RD::get_singleton()->has_feature(RD::SUPPORTS_HALF_FLOAT);
+	// Godot-Noa: the setting lets a project (or a test) run the 32-bit shaders on a device that could do 16-bit, to measure
+	// the difference or to work around a driver that miscompiles them.
+	use_fp16 = RD::get_singleton()->has_feature(RD::SUPPORTS_HALF_FLOAT) && bool(GLOBAL_DEF("rendering/shading/forward_mobile/use_fp16", true));
 
 	emulate_point_size = !RD::get_singleton()->has_feature(RD::SUPPORTS_POINT_SIZE);
 

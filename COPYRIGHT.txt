@@ -135,7 +135,6 @@ License: Expat
 
 Files: modules/assettags/*
  modules/autowork/*
- modules/dotcsv/*
  modules/dragonbones/*
  modules/goap/editor/*
  modules/httpserver/*

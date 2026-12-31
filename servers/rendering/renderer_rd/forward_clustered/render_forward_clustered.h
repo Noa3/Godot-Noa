@@ -368,6 +368,11 @@ protected:
 		SCREEN_SPACE_EFFECTS_FLAGS_USE_SDF_FAR_SHADOWS = (1 << 5),
 	};
 
+	// Godot-Noa: bits of UBO::shadow_flags, must match SHADOW_FLAGS_* in scene_forward_clustered_inc.glsl.
+	enum {
+		SHADOW_FLAGS_RECEIVER_PLANE_BIAS = (1 << 0),
+	};
+
 	// Godot-Noa: shapes of moving objects for the SDF far shadows (SDFProxyRegistry), read by the scene shader.
 	RID sdf_proxy_buffer;
 	void _update_sdf_proxy_buffer(const RenderDataRD *p_render_data, bool p_enabled);
@@ -396,7 +401,7 @@ protected:
 			uint32_t volumetric_fog_enabled;
 			float volumetric_fog_inv_length;
 			float volumetric_fog_detail_spread;
-			uint32_t volumetric_fog_pad;
+			uint32_t shadow_flags;
 		};
 
 		struct PushConstantUbershader {

@@ -1,0 +1,16 @@
+; Godot-Noa test project for the sun shadow detail work (see docs/godot-noa/SHADOW_DETAIL.md)
+config_version=5
+
+[application]
+
+config/name="Shadow detail test"
+run/main_scene="res://main.tscn"
+
+[display]
+
+window/size/viewport_width=800
+window/size/viewport_height=600
+
+[rendering]
+
+lights_and_shadows/directional_shadow/automatic_splits=true

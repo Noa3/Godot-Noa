@@ -20,6 +20,8 @@
 
   <PropertyGroup Condition=" '$(GodotExportSizeMode)' == 'Trimmed' ">
     <PublishTrimmed>true</PublishTrimmed>
+    <!-- Report code that uses reflection or code generation at compile time, with file and line. -->
+    <EnableTrimAnalyzer Condition=" '$(EnableTrimAnalyzer)' == '' ">true</EnableTrimAnalyzer>
     <TrimMode Condition=" '$(TrimMode)' == '' ">partial</TrimMode>
     <!-- Godot starts the runtime through hostfxr and gets its entry point as a function pointer. The trimmer switches
          this off by default, and then hostfxr fails with 0x80131513 before any game code runs. -->

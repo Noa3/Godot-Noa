@@ -58,9 +58,25 @@ For comparison the same project in GDScript has no .NET part at all. The engine 
   than Trimmed today; a version that keeps only the Godot classes the game uses needs the script lookup to stop using
   reflection first (see "Next").
 * Both modes apply to **release** exports only. A debug export keeps the full runtime so that the debugger works.
-* Trimming can remove code that is only reached through reflection in the framework. The game's own code is never
-  trimmed. If a trimmed game fails, the log of `dotnet publish` lists the trim warnings; add
+* **Reflection warnings.** Trimming and Native AOT can break code that finds types or members by name at run time
+  (serializers, plugin loading, `Type.GetType`, `Activator`). The export lists the places in the game code that the
+  compiler flagged (`IL2026`, `IL3050`, with file and line) as one "Export .NET Project" warning, or says that none
+  were found and that the game still has to be tested. The game's own assembly is never trimmed; add
   `<TrimmerRootAssembly Include="Name" />` to the `.csproj` for a library that needs to stay whole.
+* **Reflection test** (Linux, same project, one script that uses `Activator`, `Type.GetType` on a generic type,
+  reflection over the game's own types and `MethodInfo.Invoke`, `Assembly.Load`, `System.Text.Json` with a game
+  class and with a `Dictionary<string, int>`, `XmlSerializer`, `Enum.GetValues`, compiled expression trees and
+  `ClassDB.Instantiate`):
+
+  | Mode | Result |
+  | --- | --- |
+  | Standard | all work |
+  | Trimmed | all work. The export warned about 3 places (`System.Text.Json`, `XmlSerializer`) that happened to work |
+  | Native AOT | all work except `System.Text.Json` with `Dictionary<string, int>` (`NotSupportedException`); the export warned about 7 places, including that one |
+
+  So the warnings are a list of places to test, not a list of places that fail. With Native AOT a game that
+  deserializes generic collections through reflection should use a `JsonSerializerContext` (source generation) or stay
+  in Trimmed mode.
 * The properties live in the SDK (`modules/mono/editor/Godot.NET.Sdk/.../Desktop.props` and `Desktop.targets`), driven
   by the MSBuild property `GodotExportSizeMode` that the editor passes to `dotnet publish`.
 
@@ -72,9 +88,15 @@ Measured on the same Linux x86_64 machine, GodotN `d3391fb397` templates unless 
 | --- | --- | --- |
 | Engine binary, stock release template with C# (`linux_release.x86_64`) | 103.7 MB (xz 29.3 MB) | stripped; 2D and 3D, all renderers, all GodotN modules |
 | Engine binary, slim 2D template without C#, `optimize=size`, no LTO | 41.2 MB (xz 12.3 MB) | `build_slim_template.py`, current master; 3D, physics, navigation, XR, ray tracing left out |
-| The same slim binary packed with UPX (LZMA) | 12.3 MB | start-up +0.85 s on a loaded 4-core machine; see below |
+| The same slim binary packed with UPX (LZMA) | 12.3 MB | start-up +0.85 s on a loaded 4-core machine; a separate choice, see "Packing the executable" |
 | .NET part | see the table above | |
 | Pack | depends on the game | demos measured earlier: textures are 86 to 98 % of the pack (`PCK_COMPRESSION.md`), meshes 2 to 36 % |
+
+Other languages, same kind of minimal game (a node that moves): GDScript adds no runtime at all (scripts are text in
+the pack); C# adds the .NET part above (88 MB standard, 24 MB trimmed, 19 MB Native AOT); a Rust GDExtension
+(`gdext`, `opt-level = "z"`, LTO, `panic = "abort"`, stripped) is one 1.8 MB library per platform. Converting code to
+another language before the build would therefore only help for C#, and it changes behaviour, so it is not part of the
+profile; for C# the size mode above gets most of it.
 
 The engine is the biggest single part of a small game, so the largest steps are, in this order: a slim template
 (about 60 MB), then the .NET trimming for C# games (about 66 MB), then the pack options for asset-heavy games.
@@ -83,9 +105,23 @@ The engine is the biggest single part of a small game, so the largest steps are,
 
 * GodotSharp that keeps only the Godot classes a game uses (Native AOT image of about 8 MB in a first trial, which broke
   the script lookup because `GetField("NativeName")` needs reflection metadata).
-* Packing the executable (UPX style), as an option, with its costs written next to it (start-up time, memory that is
-  not shared, virus scanners that flag packed Windows programs).
+* Packing the executable, see below. Not in the Size Profile.
 * Identical files stored once in the pack (the directory has explicit offsets, so no loader change).
 * Audio re-encoding, with a visible limit like `vram_compress`.
 * Prebuilt slim templates in a few sizes, so that the slim template does not need the engine source on the
   developer's computer.
+
+## Packing the executable (separate choice, not in the Size Profile)
+
+An executable packer such as UPX unpacks the whole engine into memory at every start. It shrinks the 41 MB slim engine
+to 12 MB, but it is not part of "Small" or "Extra Small" because:
+
+* Virus scanners flag packed Windows programs often.
+* A program that is signed must be packed before it is signed, otherwise the signature breaks.
+* It is not allowed or not useful on iOS, Android and the web.
+* The packed program needs its full unpacked size in memory, and every start pays the unpacking time (about 0.85 s
+  on a loaded 4-core machine in our measurement).
+* UPX is GPL with an exception for the packed program. It is never shipped inside the editor; if this option is built,
+  it calls a `upx` the developer installed themselves.
+
+If it is built, it is its own export option with these notes next to it, off by default, desktop only.

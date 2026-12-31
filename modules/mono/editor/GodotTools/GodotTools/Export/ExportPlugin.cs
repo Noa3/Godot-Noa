@@ -163,6 +163,37 @@ namespace GodotTools.Export
             return sameOs && hostArch == arch;
         }
 
+        // Trimming and Native AOT remove code that nothing reaches statically. Code that finds types by name or through
+        // reflection can break, so list what the compiler flagged and tell the developer to test the exported game.
+        private void ReportTrimWarnings(string sizeMode)
+        {
+            var warnings = BuildManager.LastPublishTrimWarnings;
+            string modeName = sizeMode == "NativeAot" ? "Native AOT" : "Trimmed";
+
+            if (warnings.Count == 0)
+            {
+                GetExportPlatform().AddMessage(EditorExportPlatform.ExportMessageType.Info, "Export .NET Project",
+                    $"C# size mode {modeName}: the build reported no trim or AOT warnings for the game code. " +
+                    "Code that loads types by name at run time can still break, so test the exported game.");
+                return;
+            }
+
+            const int maxShown = 10;
+            var text = new StringBuilder();
+            text.Append($"C# size mode {modeName}: {warnings.Count} place(s) in the game code may break because " +
+                        "they use reflection or code generation at run time. Test the exported game, or use the " +
+                        "Standard size mode.\n");
+
+            for (int i = 0; i < warnings.Count && i < maxShown; i++)
+                text.Append("  ").Append(warnings[i]).Append('\n');
+
+            if (warnings.Count > maxShown)
+                text.Append($"  ... and {warnings.Count - maxShown} more (see the MSBuild panel or run dotnet publish).");
+
+            GetExportPlatform().AddMessage(EditorExportPlatform.ExportMessageType.Warning, "Export .NET Project",
+                text.ToString().TrimEnd());
+        }
+
         // Returns the value of the MSBuild property GodotExportSizeMode (see Sdk/Desktop.props), or null for Standard.
         private string? DetermineSizeMode(string platform, string arch, bool isDebug)
         {
@@ -397,6 +428,9 @@ namespace GodotTools.Export
                     {
                         throw new InvalidOperationException("Failed to build project. Check MSBuild panel for details.");
                     }
+
+                    if (sizeMode != null)
+                        ReportTrimWarnings(sizeMode);
 
                     string soExt = ridOS switch
                     {

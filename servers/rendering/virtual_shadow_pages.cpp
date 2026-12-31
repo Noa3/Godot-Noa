@@ -294,9 +294,21 @@ void VirtualShadowPages::get_pages_to_render(uint32_t p_max, LocalVector<Page> &
 	}
 }
 
-void VirtualShadowPages::mark_rendered(const Page &p_page) {
+void VirtualShadowPages::mark_rendered(const Page &p_page, uint64_t p_content_key) {
 	if (get_physical(p_page.level, p_page.x, p_page.y) != INVALID_PAGE) {
-		table[_index(p_page.level, p_page.x, p_page.y)].flags |= FLAG_VALID;
+		Entry &entry = table[_index(p_page.level, p_page.x, p_page.y)];
+		entry.flags |= FLAG_VALID;
+		entry.content_key = p_content_key;
+	}
+}
+
+bool VirtualShadowPages::is_current(int32_t p_level, int32_t p_x, int32_t p_y, uint64_t p_content_key) const {
+	return is_valid(p_level, p_x, p_y) && table[_index(p_level, p_x, p_y)].content_key == p_content_key;
+}
+
+void VirtualShadowPages::invalidate_page(int32_t p_level, int32_t p_x, int32_t p_y) {
+	if (get_physical(p_level, p_x, p_y) != INVALID_PAGE) {
+		table[_index(p_level, p_x, p_y)].flags &= ~FLAG_VALID;
 	}
 }
 

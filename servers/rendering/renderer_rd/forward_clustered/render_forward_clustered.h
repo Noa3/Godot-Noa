@@ -1033,6 +1033,9 @@ protected:
 public:
 	static RenderForwardClustered *get_singleton() { return singleton; }
 
+	// Godot-Noa: the sun's virtual shadow map is drawn and read here (see virtual_shadow_sun.h).
+	virtual bool is_virtual_shadow_supported() const override { return true; }
+
 	// True when FRONT_FACING follows the mesh winding on mirrored instances instead of the screen winding.
 	bool is_front_facing_preserved_when_mirrored() const { return preserve_front_facing_when_mirrored; }
 

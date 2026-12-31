@@ -413,6 +413,14 @@ layout(set = 1, binding = 5) uniform texture2D shadow_atlas;
 
 layout(set = 1, binding = 6) uniform texture2D directional_shadow_atlas;
 
+// Godot-Noa: the sun's virtual shadow map (scene_forward_virtual_shadow_inc.glsl): a header and the page table, and the pool of pages.
+layout(set = 1, binding = 45, std430) buffer restrict readonly VirtualShadowBuffer {
+	vec4 virtual_shadow_header[21];
+	uvec2 virtual_shadow_table[];
+};
+
+layout(set = 1, binding = 46) uniform texture2D virtual_shadow_pool;
+
 layout(set = 1, binding = 7) uniform texture2DArray lightmap_textures[MAX_LIGHTMAP_TEXTURES * 2];
 
 layout(set = 1, binding = 8) uniform texture3D voxel_gi_textures[MAX_VOXEL_GI_INSTANCES];

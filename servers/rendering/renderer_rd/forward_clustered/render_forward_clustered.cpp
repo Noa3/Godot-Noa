@@ -1788,7 +1788,10 @@ void RenderForwardClustered::_pre_opaque_render(RenderDataRD *p_render_data, boo
 			RID li = p_render_data->render_shadows[i].light;
 			RID base = light_storage->light_instance_get_base_light(li);
 
-			if (light_storage->light_get_type(base) == RSE::LIGHT_DIRECTIONAL) {
+			if (p_render_data->render_shadows[i].virtual_page) {
+				// Godot-Noa: a page of the sun's virtual shadow map, it has its own framebuffer (see _render_shadow_pass()).
+				p_render_data->shadows.push_back(i);
+			} else if (light_storage->light_get_type(base) == RSE::LIGHT_DIRECTIONAL) {
 				p_render_data->directional_shadows.push_back(i);
 
 				if (rb_data.is_valid() && ss_effects) {
@@ -3230,6 +3233,13 @@ void RenderForwardClustered::_render_shadow_pass(RID p_light, RID p_shadow_atlas
 
 	RID base = light_storage->light_instance_get_base_light(p_light);
 
+	if (p_shadow_data && p_shadow_data->virtual_page) {
+		// Godot-Noa: a page of the sun's virtual shadow map, drawn into the page pool with its own projection. Casters
+		// between the page and the light are flattened onto its near plane (depth clamp), so large ones still shade it.
+		_render_shadow_append(light_storage->virtual_shadow_get_framebuffer(), p_instances, p_shadow_data->page_projection, p_shadow_data->page_transform, p_shadow_data->page_zfar, 0, 0, light_storage->light_get_reverse_cull_face_mode(base), false, false, true, p_lod_distance_multiplier, p_screen_mesh_lod_threshold, p_shadow_data->page_rect, true, true, true, true, p_render_info, p_viewport_size, p_main_cam_transform);
+		return;
+	}
+
 	Rect2i atlas_rect;
 	uint32_t atlas_size = 1;
 	RID atlas_fb;
@@ -4433,6 +4443,22 @@ RID RenderForwardClustered::_setup_render_pass_uniform_set(RenderListType p_rend
 			u.append_id(t.is_valid() ? t : default_sdf);
 		}
 		uniforms.push_back(u);
+	}
+	{
+		// Godot-Noa: the sun's virtual shadow map, page table and pool (a placeholder until a pass reads them, and in the
+		// passes that draw into the pool).
+		const bool use_virtual_shadow = p_use_directional_shadow_atlas && RendererRD::LightStorage::get_singleton()->virtual_shadow_is_active();
+		RD::Uniform table_uniform;
+		table_uniform.binding = 45;
+		table_uniform.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+		table_uniform.append_id(RendererRD::LightStorage::get_singleton()->virtual_shadow_get_buffer());
+		uniforms.push_back(table_uniform);
+
+		RD::Uniform pool_uniform;
+		pool_uniform.binding = 46;
+		pool_uniform.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
+		pool_uniform.append_id(use_virtual_shadow ? RendererRD::LightStorage::get_singleton()->virtual_shadow_get_texture() : texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_DEPTH));
+		uniforms.push_back(pool_uniform);
 	}
 #ifdef MODULE_TEXTURE_STREAMING_ENABLED
 	{

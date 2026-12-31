@@ -3419,6 +3419,23 @@
 		<member name="rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile" type="int" setter="" getter="" default="0">
 			Lower-end override for [member rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality] on mobile devices, due to performance concerns or driver support.
 		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/virtual/16_bits" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], the pages of the virtual shadow map use a 16-bit depth format (32 KB per page of 128 × 128 texels), otherwise 32 bits (64 KB per page). Changing this needs a restart.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/virtual/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the brightest shadow-casting [DirectionalLight3D] of the view gets a virtual shadow map next to its cascades: the shadow is split into about 10 clip levels around the camera, each level is cut into pages of 128 × 128 texels, and only the pages the camera can see are kept in a pool of fixed size and drawn. Close to the camera a shadow texel is then as small as a screen pixel, however large the shadow distance is. Where a page is missing (pool full, page not drawn yet), the cascades are used.
+			[b]Note:[/b] Only in the Forward+ renderer, only for perspective cameras, only one light at a time, and not in reflection probes. The shadow filter is the same as for the cascades, but [member DirectionalLight3D.shadow_blur] does not make the shadow softer with distance to the caster (no PCSS). Changing this needs a restart.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/virtual/max_pages_per_frame" type="int" setter="" getter="" default="64">
+			The most pages of the virtual shadow map that are drawn per frame. Pages that were not drawn yet use the cascades until they are. Lower values keep the frame time even when the camera or the sun moves a lot.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/virtual/pool_size_mb" type="int" setter="" getter="" default="64">
+			The video memory of the page pool in megabytes. With 16 bits, 64 MB hold 2048 pages. When more pages are needed than fit, the pages farthest from the camera use the cascades.
+			Changing this needs a restart.
+		</member>
+		<member name="rendering/lights_and_shadows/directional_shadow/virtual/resolution_bias" type="float" setter="" getter="" default="0.0">
+			Shifts which clip level is used at a distance, in powers of two. [code]0[/code] gives one shadow texel per screen pixel. [code]1[/code] uses texels twice as large (fewer pages, softer shadows), [code]-1[/code] uses texels half as large.
+		</member>
 		<member name="rendering/lights_and_shadows/multi_bounce_occlusion/enabled" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], approximates local multi-bounce global illumination in ambient occlusion by integrating albedo information.
 			Supported in all rendering methods. [b]Note:[/b] Mobile and Compatibility only apply it from this version on, so a project that had it enabled there will look brighter in occluded places. Needs ambient occlusion from a texture ([member BaseMaterial3D.ao_enabled]) or from an Environment ambient occlusion effect (Forward+ only).

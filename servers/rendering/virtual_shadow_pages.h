@@ -89,6 +89,7 @@ private:
 		int32_t physical = INVALID_PAGE;
 		uint8_t flags = 0;
 		uint64_t requested_frame = 0; // Last frame this page was asked for (frame numbers start at 1).
+		uint64_t content_key = 0; // What the page was drawn from (see mark_rendered()).
 	};
 
 	// The table entry that holds a physical page, -1: the physical page is free.
@@ -158,7 +159,13 @@ public:
 
 	// The pages that were requested this frame, have memory and no valid content, at most p_max, coarse levels first.
 	void get_pages_to_render(uint32_t p_max, LocalVector<Page> &r_pages) const;
-	void mark_rendered(const Page &p_page);
+	// p_content_key identifies what the page was drawn from (the casters in it); the renderer compares it with the
+	// key of the casters now to find pages whose casters changed (is_current()).
+	void mark_rendered(const Page &p_page, uint64_t p_content_key = 0);
+	// True if the page has valid content that was drawn from p_content_key.
+	bool is_current(int32_t p_level, int32_t p_x, int32_t p_y, uint64_t p_content_key) const;
+	// Throws away the content of one page, it is drawn again by the next get_pages_to_render().
+	void invalidate_page(int32_t p_level, int32_t p_x, int32_t p_y);
 
 	// The casters in a rectangle of the light's x/y (world units) changed: the pages it touches have to be drawn again.
 	// p_first_level / p_last_level limit the levels (a caster that is smaller than a texel of a coarse level still
@@ -174,4 +181,6 @@ public:
 	static int32_t get_table_index(int32_t p_x, int32_t p_y) { return _wrap(p_y) * LEVEL_PAGES + _wrap(p_x); }
 
 	const Stats &get_stats() const { return stats; }
+	// The pages asked for since begin_frame(), each once.
+	const LocalVector<Page> &get_requested_pages() const { return requested_pages; }
 };

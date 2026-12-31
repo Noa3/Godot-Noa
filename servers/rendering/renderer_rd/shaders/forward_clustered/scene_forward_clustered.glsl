@@ -1081,6 +1081,7 @@ layout(location = 2) out vec2 motion_vector;
 #include "../material_inputs_inc.glsl"
 #include "../scene_forward_gi_inc.glsl"
 #include "../scene_forward_lights_inc.glsl"
+#include "scene_forward_virtual_shadow_inc.glsl"
 
 #endif //!defined(MODE_RENDER_DEPTH) && !defined(MODE_UNSHADED)
 
@@ -2587,8 +2588,16 @@ void fragment_shader(in SceneData scene_data) {
 // Godot-Noa: depth slope of the receiver plane in the cascade's texture space, only when the project setting asks for it.
 #define RECEIVER_SLOPE(m_matrix) (bool(implementation_data.shadow_flags & SHADOW_FLAGS_RECEIVER_PLANE_BIAS) ? directional_shadow_receiver_slope(m_matrix, geo_normal) : vec2(0.0))
 
+					// Godot-Noa: the sun's virtual shadow map holds the shadow of this light; the cascades are the fallback where it has no page.
+					bool virtual_shadow_found = false;
+					if (uint(virtual_shadow_header[4].w) == i + 1u) {
+						shadow = virtual_shadow_directional(i, vertex, geo_normal, light_dir, depth_z, scene_data.taa_frame_count, virtual_shadow_found);
+					}
+
 					//version with soft shadows, more expensive
-					if (sc_use_directional_soft_shadows() && directional_lights.data[i].softshadow_angle > 0) {
+					if (virtual_shadow_found) {
+						// Done above.
+					} else if (sc_use_directional_soft_shadows() && directional_lights.data[i].softshadow_angle > 0) {
 						uint blend_count = 0;
 						const uint blend_max = directional_lights.data[i].blend_splits ? 2 : 1;
 

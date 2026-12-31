@@ -32,14 +32,15 @@
 
 #include "core/templates/paged_array.h"
 #include "core/templates/rid_owner.h"
+#include "servers/memory_budget.h"
 #include "servers/rendering/renderer_rd/cluster_builder_rd.h"
 #include "servers/rendering/renderer_rd/environment/sky.h"
 #include "servers/rendering/renderer_rd/storage_rd/forward_id_storage.h"
 #include "servers/rendering/renderer_rd/storage_rd/render_scene_buffers_rd.h"
-#include "servers/memory_budget.h"
 #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
 #include "servers/rendering/storage/light_storage.h"
 #include "servers/rendering/storage/utilities.h"
+#include "servers/rendering/virtual_shadow_sun.h"
 
 class RenderDataRD;
 
@@ -471,6 +472,31 @@ private:
 		bool use_16_bits = true;
 		int current_light = 0;
 	} directional_shadow;
+
+	// Godot-Noa: the sun's virtual shadow map (light_storage_virtual_shadow.cpp): the pool of pages as one depth texture, and a
+	// storage buffer with a header (how to find the page) and the page table.
+	struct VirtualShadow {
+		RID owner; // The light instance that has the pool.
+		RID texture;
+		RID framebuffer;
+		RID buffer;
+		RID default_buffer;
+		uint32_t pool_pages = 0;
+		uint32_t grid_width = 0;
+		uint32_t level_count = 0;
+		bool use_16_bits = true;
+		bool active = false; // Set by the cull for the scene about to be rendered.
+		uint64_t configuration = 0;
+		uint64_t table_version = UINT64_MAX;
+		uint64_t texture_bytes = 0;
+		uint64_t buffer_bytes = 0;
+		float level_scale = 0.0;
+		float levels[VirtualShadowFrame::MAX_LEVELS][4];
+		Basis light_basis;
+		Vector2i texture_size;
+	} virtual_shadow;
+
+	void _virtual_shadow_free();
 
 	/* STATIC SHADOW CACHE */
 
@@ -1309,6 +1335,15 @@ public:
 
 	Rect2i get_directional_shadow_rect();
 	void update_directional_shadow_atlas();
+
+	// Godot-Noa: the sun's virtual shadow map. The texture and the buffer are valid (placeholders if there is none).
+	virtual void light_instance_set_virtual_shadow(RID p_light_instance, const VirtualShadowFrame *p_frame) override;
+	bool virtual_shadow_is_active() const { return virtual_shadow.active; }
+	RID virtual_shadow_get_texture() const;
+	RID virtual_shadow_get_buffer();
+	RID virtual_shadow_get_framebuffer() const { return virtual_shadow.framebuffer; }
+	// Fills the header of the buffer for one scene (the camera decides how view space maps to light space) if the light has the map.
+	bool virtual_shadow_setup_light(RID p_light_instance, uint32_t p_directional_index, const Transform3D &p_camera_transform, float p_bias, float p_normal_bias);
 
 	_FORCE_INLINE_ RID directional_shadow_get_texture() {
 		return directional_shadow.depth;

@@ -3907,8 +3907,11 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		real_t fog_length = scene_render->is_environment(p_environment) && scene_render->environment_get_volumetric_fog_enabled(p_environment) ? scene_render->environment_get_volumetric_fog_length(p_environment) : 0.0f;
 		real_t ground_level = scenario->indexers[Scenario::INDEXER_GEOMETRY].get_bounds().position.y;
 
+		bool virtual_shadow_taken = false; // Godot-Noa: only one sun has the page pool.
 		for (int i = 0; i < lights_with_shadow.size(); i++) {
 			_light_instance_setup_directional_shadow(i, lights_with_shadow[i], p_camera_data->main_transform, p_camera_data->main_projection, p_camera_data->is_orthogonal, p_camera_data->vaspect, ground_level, fog_length, p_reflection_probe.is_null());
+			cull.shadows[i].virtual_shadow = !virtual_shadow_taken && _virtual_shadow_plan(lights_with_shadow[i], p_camera_data->main_transform, p_camera_data->main_projection, p_camera_data->is_orthogonal, p_render_size, p_reflection_probe.is_null());
+			virtual_shadow_taken = virtual_shadow_taken || cull.shadows[i].virtual_shadow;
 		}
 	}
 
@@ -4016,6 +4019,7 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 
 		// Directional Shadows
 
+		const bool virtual_shadows_enabled = p_reflection_probe.is_null() && scene_render->is_virtual_shadow_supported() && GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/directional_shadow/virtual/enabled");
 		for (uint32_t i = 0; i < cull.shadow_count; i++) {
 			for (uint32_t j = 0; j < cull.shadows[i].cascade_count; j++) {
 				const Cull::Shadow::Cascade &c = cull.shadows[i].cascades[j];
@@ -4036,6 +4040,9 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 					render_shadow_data[max_shadows_used].instances.merge_unordered(scene_cull_result.directional_shadows[i].cascade_geometry_instances[j]);
 				}
 				max_shadows_used++;
+			}
+			if (virtual_shadows_enabled) {
+				_virtual_shadow_emit(cull.shadows[i].light, p_visible_layers, scenario, cull.shadows[i].virtual_shadow, max_shadows_used);
 			}
 		}
 
@@ -4276,6 +4283,7 @@ void RendererSceneCull::_render_scene(const RendererSceneRender::CameraData *p_c
 		render_shadow_data[i].cache_mode = RendererSceneRender::RenderShadowData::CACHE_NONE;
 		render_shadow_data[i].cache_id = 0;
 		render_shadow_data[i].cache_extent = 0;
+		render_shadow_data[i].virtual_page = false;
 	}
 	max_shadows_used = 0;
 

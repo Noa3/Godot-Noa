@@ -323,7 +323,18 @@ public:
 		CacheMode cache_mode = CACHE_NONE;
 		uint64_t cache_id = 0;
 		uint32_t cache_extent = 0;
+
+		// Godot-Noa: a page of the sun's virtual shadow map (virtual_shadow_sun.h). It is drawn into the page pool of
+		// the light storage, with its own projection, not into an atlas.
+		bool virtual_page = false;
+		Rect2i page_rect; // In the pool, in texels.
+		Projection page_projection;
+		Transform3D page_transform;
+		float page_zfar = 0.0;
 	};
+
+	// Godot-Noa: true if the renderer can draw and use the sun's virtual shadow map (Forward+ only).
+	virtual bool is_virtual_shadow_supported() const { return false; }
 
 	struct RenderSDFGIData {
 		int region = 0;

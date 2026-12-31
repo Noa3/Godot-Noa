@@ -47,5 +47,6 @@ void fragment() {
 	}
 	vec3 col = meadow_sunlit(v_paint, 1.0) * 1.15;
 	col = meadow_haze(col, v_world, INV_VIEW_MATRIX[3].xyz);
+	col = meadow_grade(col, SCREEN_UV, 0.6);
 	ALBEDO = meadow_out(col);
 }

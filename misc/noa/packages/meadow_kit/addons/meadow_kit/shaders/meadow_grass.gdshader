@@ -80,5 +80,6 @@ void fragment() {
 	float rib = 1.0 - abs(v_across * 2.0 - 1.0); // 1 on the midrib, 0 at the edges
 	vec3 col = meadow_sunlit(v_paint * (0.82 + 0.3 * rib), v_light + 0.18 * v_t + 0.08 * rib);
 	col = meadow_haze(col, v_world, INV_VIEW_MATRIX[3].xyz);
+	col = meadow_grade(col, SCREEN_UV, 0.6);
 	ALBEDO = meadow_out(col);
 }

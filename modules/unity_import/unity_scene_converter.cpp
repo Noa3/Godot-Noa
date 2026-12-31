@@ -2159,6 +2159,10 @@ void UnitySceneConverter::_attach_compound_shapes() {
 				own->set_collision_layer(pc.layer);
 				own->set_collision_mask(pc.mask);
 				body->add_child(own, true);
+				if (Node *ignore = Object::cast_to<Node>(ClassDB::instantiate("UnityCollisionIgnore"))) {
+					// Unity ignores contacts between the colliders of one Rigidbody.
+					own->add_child(ignore, true);
+				}
 				UnityImportReport::count("physics:child collider on another layer than its Rigidbody keeps its own layer and mask (kinematic child body)");
 			}
 			for (Node3D *shape : pc.shapes) {

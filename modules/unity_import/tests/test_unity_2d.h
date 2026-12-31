@@ -47,6 +47,8 @@
 #include "scene/2d/light_2d.h"
 #include "scene/2d/light_occluder_2d.h"
 #include "scene/2d/physics/animatable_body_2d.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "scene/2d/physics/collision_shape_2d.h"
 #include "scene/2d/physics/joints/damped_spring_joint_2d.h"
 #include "scene/2d/physics/joints/groove_joint_2d.h"
@@ -225,9 +227,20 @@ TEST_CASE("[SceneTree][Unity2D] A child collider on another layer keeps its own 
 	REQUIRE(own != nullptr);
 	CHECK(own->get_collision_layer() == (1u << 13));
 	CHECK(own->get_collision_layer() != body->get_collision_layer());
-	CHECK(own->get_child_count() == 1);
-	CHECK(Object::cast_to<CollisionShape2D>(own->get_child(0)) != nullptr);
-	CHECK(Object::cast_to<CollisionShape2D>(own->get_child(0))->get_position().y == doctest::Approx(-90.0));
+	CollisionShape2D *tiny = nullptr;
+	for (int i = 0; i < own->get_child_count(); i++) {
+		if (!tiny) {
+			tiny = Object::cast_to<CollisionShape2D>(own->get_child(i));
+		}
+	}
+	REQUIRE(tiny != nullptr);
+	CHECK(tiny->get_position().y == doctest::Approx(-90.0));
+	// Contacts within one Rigidbody do not exist in Unity: the kinematic child body and the Rigidbody ignore each other once they are in the tree.
+	CHECK(own->has_node(NodePath("UnityCollisionIgnore")));
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	// (The test runs with the dummy physics server, which keeps no exception list: the node reports that it applied them.)
+	CHECK(bool(own->get_node(NodePath("UnityCollisionIgnore"))->get_meta("applied", false)));
+	SceneTree::get_singleton()->get_root()->remove_child(root);
 	memdelete(root);
 	Unity2DConverter::test_textures.clear();
 }

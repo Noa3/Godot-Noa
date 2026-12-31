@@ -6615,6 +6615,10 @@ RenderForwardClustered::RenderForwardClustered() {
 			defines += "\n#define DIFFUSE_BURLEY_ENERGY\n";
 		}
 
+		if (bool(GLOBAL_GET("rendering/lights_and_shadows/area_light/accurate_texture"))) {
+			defines += "\n#define AREA_TEX_TAPS 4\n";
+		}
+
 		if (bool(GLOBAL_GET("rendering/shading/translucent_ambient/enabled"))) {
 			defines += "\n#define TRANSLUCENT_AMBIENT\n";
 		}

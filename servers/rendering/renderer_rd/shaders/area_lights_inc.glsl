@@ -93,7 +93,38 @@ float integrate_edge(vec3 p_proj0, vec3 p_proj1, vec3 p0, vec3 p1) {
 	}
 }
 
+// AREA_TEX_TAPS (project setting rendering/lights_and_shadows/area_light/accurate_texture): lookups per side, 0 = a single lookup.
+#ifndef AREA_TEX_TAPS
+#define AREA_TEX_TAPS 0
+#endif
+
+#if AREA_TEX_TAPS > 0
+// Multi-tap lookup: N x N filtered lookups spread over the light, weighted by cos / r^2 of the tap position (the weight the diffuse
+// integral gives each part of the light), so a picture with a strong contrast splits its colour like the integral does.
+vec3 fetch_ltc_multi_tap_texture(vec4 texture_rect, vec3 L[4], float max_mipmap, texture2D area_light_atlas, sampler texture_sampler) {
+	const int N = AREA_TEX_TAPS;
+	vec3 lx = L[1] - L[0];
+	vec3 ly = L[3] - L[0];
+	float lod = max(max_mipmap + 1.0 - log2(float(N)), 0.0);
+	vec3 acc = vec3(0.0);
+	float wsum = 0.0;
+	for (int iy = 0; iy < N; iy++) {
+		for (int ix = 0; ix < N; ix++) {
+			vec2 uv = (vec2(float(ix), float(iy)) + 0.5) / float(N);
+			vec3 P = L[0] + lx * uv.x + ly * uv.y;
+			float w = max(P.y, 0.0) / max(pow(dot(P, P), 1.5), 1e-12);
+			acc += w * fetch_ltc_lod(vec2(1.0) - uv, texture_rect, lod, max_mipmap, area_light_atlas, texture_sampler);
+			wsum += w;
+		}
+	}
+	return wsum > 1e-20 ? acc / wsum : vec3(1.0);
+}
+#endif
+
 vec3 fetch_ltc_filtered_texture_with_form_factor(vec4 texture_rect, vec3 L[4], float max_mipmap, texture2D area_light_atlas, sampler texture_sampler) {
+#if AREA_TEX_TAPS > 0
+	return fetch_ltc_multi_tap_texture(texture_rect, L, max_mipmap, area_light_atlas, texture_sampler);
+#endif
 	vec3 L0 = normalize(L[0]);
 	vec3 L1 = normalize(L[1]);
 	vec3 L2 = normalize(L[2]);

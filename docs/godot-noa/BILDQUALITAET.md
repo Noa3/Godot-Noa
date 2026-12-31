@@ -41,7 +41,7 @@ Checked against the source code and the documentation files of this repository, 
 | Lighting | area lights (LTC), SDFGI, VoxelGI, LightmapGI, reflection probes, multi-scatter, specular occlusion, bent normals, multi-bounce AO, SSAO, SSIL, SSR | real dynamic GI/reflections (path tracing and BBLight in progress), IES profiles, animated light functions, planar reflections |
 | Sky/atmosphere | `PhysicalSkyMaterial` (Rayleigh/Mie), volumetric fog, FogVolume, simple "aerial perspective" in fog | multiple scattering with LUTs, atmosphere on geometry, volumetric clouds and cloud shadows |
 | Materials | clearcoat, anisotropy, rim, backlight, subsurface (screen space), refraction, height mapping | sheen (cloth), iridescence/thin film, hair, eye and skin shaders, layered materials |
-| Camera/post | glow, auto exposure, DoF (bokeh), AgX/ACES/Filmic, physical camera, TAA, FSR2, SMAA, compositor effects | motion blur, lens effects (vignette, chromatic aberration, film grain, flare, dirt), local exposure, histogram exposure |
+| Camera/post | glow, auto exposure, DoF (bokeh), AgX/ACES/Filmic, physical camera, TAA, FSR2, SMAA, compositor effects, motion blur (post_process volume) | lens effects (vignette, chromatic aberration, film grain, flare, dirt), local exposure, histogram exposure |
 | World | decals, GridMap, terrain only as an add-on | water, terrain with layer blending, vegetation tools (wind, impostors) |
 | Geometry | mesh LOD, BBMesh (cluster LOD) | Nanite-like streaming geometry in full form |
 
@@ -54,7 +54,7 @@ Gain: ★ small to ★★★★★ very large. Costs are GPU time per frame. "We
 | 1 | **Far shadows through the SDFGI distance field** | Unreal distance field shadows | ★★★ in open worlds | low, only for pixels beyond the shadow distance | small | no, Forward+ and SDFGI needed | **built** |
 | 2 | **Atmosphere with multiple scattering** (LUT sky, aerial perspective on geometry, time of day, sun disc) | Frostbite 2016/2020, Unreal Sky Atmosphere | ★★★★ outdoors | very low (small LUTs) | medium | **yes**, the Mobile renderer is also possible | next candidate |
 | 3 | **Material types**: sheen (cloth), iridescence, later hair/eye/skin | Unity HDRP, Filament | ★★★ for figures and cloth | low | medium | yes | easy to split, one type at a time |
-| 4 | **Camera/lens look**: motion blur (the velocity buffer already exists), vignette, chromatic aberration, film grain, flare, local exposure | all three | ★★★ for a "photo/film" impression | low | small to medium | yes | belongs to post-processing |
+| 4 | **Camera/lens look**: motion blur (done), vignette, chromatic aberration, film grain, flare, local exposure | all three | ★★★ for a "photo/film" impression | low | small to medium | yes | belongs to post-processing |
 | 5 | **Volumetric clouds** and cloud shadows | Frostbite 2016, HDRP, Unreal | ★★★★ outdoors | medium to high (ray marching, half resolution, temporal) | medium to large | only as flat cloud layers | after atmosphere |
 | 6 | **Contact shadows for point and spot lights**, capsule shadows for figures | HDRP, Unreal | ★★ | low to medium | medium | partly | |
 | 7 | **Shadow map caching** and staggered cascade updates | HDRP | ★ directly, but saves time for higher resolution | saves time | medium | yes, helps exactly there | |

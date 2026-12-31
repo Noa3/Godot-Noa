@@ -48,9 +48,13 @@ PostProcess *PostProcess::singleton = nullptr;
 void PostProcess::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_enabled", "enabled"), &PostProcess::set_enabled);
 	ClassDB::bind_method(D_METHOD("is_enabled"), &PostProcess::is_enabled);
+	ClassDB::bind_method(D_METHOD("set_motion_blur_enabled", "enabled"), &PostProcess::set_motion_blur_enabled);
+	ClassDB::bind_method(D_METHOD("is_motion_blur_enabled"), &PostProcess::is_motion_blur_enabled);
+	ClassDB::bind_method(D_METHOD("reset_motion_blur"), &PostProcess::reset_motion_blur);
 	ClassDB::bind_method(D_METHOD("get_blended_profile", "position"), &PostProcess::get_blended_profile);
 
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enabled"), "set_enabled", "is_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "motion_blur_enabled"), "set_motion_blur_enabled", "is_motion_blur_enabled");
 }
 
 void PostProcess::register_volume(PostProcessVolume3D *p_volume) {
@@ -71,6 +75,22 @@ void PostProcess::set_enabled(bool p_enabled) {
 
 bool PostProcess::is_enabled() const {
 	return enabled;
+}
+
+void PostProcess::set_motion_blur_enabled(bool p_enabled) {
+	motion_blur_enabled = p_enabled;
+}
+
+bool PostProcess::is_motion_blur_enabled() const {
+	return motion_blur_enabled;
+}
+
+void PostProcess::reset_motion_blur() {
+	for (KeyValue<ObjectID, CameraState> &E : cameras) {
+		if (E.value.motion_blur.is_valid()) {
+			E.value.motion_blur->request_cut();
+		}
+	}
 }
 
 struct _VolumeWeightComparator {
@@ -153,6 +173,10 @@ void PostProcess::_release_camera(CameraState &p_state) {
 	if (p_state.effect.is_valid()) {
 		p_state.effect->set_enabled(false);
 	}
+	if (p_state.motion_blur.is_valid()) {
+		p_state.motion_blur->set_enabled(false);
+	}
+	p_state.motion_blur_active = false;
 	p_state.attached = false;
 }
 
@@ -445,6 +469,9 @@ void PostProcess::_update_camera(Camera3D *p_camera, const LocalVector<PostProce
 		desired = base->get_compositor_effects();
 	}
 	desired.push_back(state.effect);
+	if (_update_motion_blur(p_camera, state)) {
+		desired.push_back(state.motion_blur);
+	}
 	if (state.compositor->get_compositor_effects() != desired) {
 		state.compositor->set_compositor_effects(desired);
 	}
@@ -456,6 +483,63 @@ void PostProcess::_update_camera(Camera3D *p_camera, const LocalVector<PostProce
 		RS::get_singleton()->camera_set_compositor(p_camera->get_camera(), state.compositor->get_rid());
 		state.attached = true;
 	}
+}
+
+int PostProcess::_get_motion_blur_samples(int p_quality) const {
+	// Samples along the blur, by quality (Automatic is not an entry: it is resolved below).
+	static const int SAMPLES[PostProcessMotionBlur::QUALITY_MAX] = { 10, 6, 10, 16, 24 };
+	int quality = p_quality;
+	if (quality == PostProcessMotionBlur::QUALITY_AUTOMATIC) {
+		// Follow the quality level of the game (the RenderQuality singleton, when that module is built in). Its levels
+		// 1 to 4 (Low to Ultra) are the same numbers as the qualities here; "Custom" (0) keeps the middle one.
+		quality = PostProcessMotionBlur::QUALITY_MEDIUM;
+		Object *render_quality = Engine::get_singleton()->get_singleton_object("RenderQuality");
+		if (render_quality) {
+			const int level = render_quality->call("get_level");
+			if (level >= PostProcessMotionBlur::QUALITY_LOW && level <= PostProcessMotionBlur::QUALITY_ULTRA) {
+				quality = level;
+			}
+		}
+	}
+	return SAMPLES[CLAMP(quality, 1, PostProcessMotionBlur::QUALITY_MAX - 1)];
+}
+
+bool PostProcess::_update_motion_blur(Camera3D *p_camera, CameraState &p_state) {
+	Ref<PostProcessMotionBlur> override = p_state.blended->get_override(SNAME("PostProcessMotionBlur"));
+	const bool wanted = motion_blur_enabled && bool(GLOBAL_GET("rendering/post_process/motion_blur/enabled")) && override.is_valid() && override->get_intensity() > 0.001f && override->get_shutter_angle() > 0.5f && (override->is_camera_motion() || override->is_object_motion());
+	if (!wanted) {
+		if (p_state.motion_blur.is_valid() && p_state.motion_blur_active) {
+			p_state.motion_blur->set_enabled(false);
+		}
+		p_state.motion_blur_active = false;
+		return false;
+	}
+
+	if (p_state.motion_blur.is_null()) {
+		p_state.motion_blur.instantiate();
+		// Depth is needed for the camera's movement (and resolved when MSAA is on).
+		p_state.motion_blur->set_access_resolved_depth(true);
+	}
+
+	PostProcessMotionBlurEffect::Settings settings;
+	settings.scale = CLAMP(override->get_shutter_angle() / 360.0f * override->get_intensity(), 0.0f, 2.0f);
+	settings.max_blur_length = override->get_max_blur_length();
+	settings.samples = _get_motion_blur_samples(override->get_quality());
+	settings.camera_motion = override->is_camera_motion();
+	settings.object_motion = override->is_object_motion();
+	p_state.motion_blur->set_settings(settings);
+
+	// Motion vectors for objects only exist in the Forward+ renderer, and only cost something while an effect asks for them.
+	const bool forward_plus = RenderingServer::get_singleton()->get_current_rendering_method() == "forward_plus";
+	const bool needs_vectors = forward_plus && settings.object_motion;
+	if (p_state.motion_blur->get_needs_motion_vectors() != needs_vectors) {
+		p_state.motion_blur->set_needs_motion_vectors(needs_vectors);
+	}
+	if (!p_state.motion_blur_active) {
+		p_state.motion_blur->set_enabled(true);
+		p_state.motion_blur_active = true;
+	}
+	return true;
 }
 
 bool PostProcess::_update_shader_effects(CameraState &p_state, const LocalVector<PostProcessVolumeWeight> &p_weighted) {

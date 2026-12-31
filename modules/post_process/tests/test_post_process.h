@@ -168,6 +168,50 @@ TEST_CASE("[PostProcessProfile] blend_values mixes numbers and colors and steps 
 	CHECK(int(PostProcessProfile::blend_values(1.0f, 2, 0.9f)) == 2); // Different types: no mixing.
 }
 
+TEST_CASE("[PostProcessMotionBlur] defaults, limits and blending") {
+	Ref<PostProcessMotionBlur> blur;
+	blur.instantiate();
+	CHECK(blur->get_intensity() == doctest::Approx(1.0f));
+	CHECK(blur->get_shutter_angle() == doctest::Approx(180.0f));
+	CHECK(blur->get_max_blur_length() == doctest::Approx(0.05f));
+	CHECK(blur->get_quality() == PostProcessMotionBlur::QUALITY_AUTOMATIC);
+	CHECK(blur->is_camera_motion());
+	CHECK(blur->is_object_motion());
+
+	blur->set_shutter_angle(900.0f);
+	CHECK(blur->get_shutter_angle() == doctest::Approx(360.0f));
+	blur->set_shutter_angle(-3.0f);
+	CHECK(blur->get_shutter_angle() == doctest::Approx(0.0f));
+	blur->set_max_blur_length(5.0f);
+	CHECK(blur->get_max_blur_length() == doctest::Approx(0.2f));
+	blur->set_max_blur_length(0.0f);
+	CHECK(blur->get_max_blur_length() == doctest::Approx(0.005f));
+
+	// A neutral profile has the effect, switched off (intensity 0), with the defaults.
+	Ref<PostProcessProfile> neutral;
+	neutral.instantiate();
+	neutral->reset_to_neutral();
+	Ref<PostProcessMotionBlur> off = neutral->get_override("PostProcessMotionBlur");
+	REQUIRE(off.is_valid());
+	CHECK(off->get_intensity() == 0.0f);
+	CHECK(off->get_shutter_angle() == doctest::Approx(180.0f));
+
+	// Partly inside a volume with a longer shutter: numbers are mixed, the switches step at half the weight.
+	Ref<PostProcessMotionBlur> strong;
+	strong.instantiate();
+	strong->set_shutter_angle(360.0f);
+	strong->set_object_motion(false);
+	Ref<PostProcessProfile> source;
+	source.instantiate();
+	source->add_override(strong);
+	neutral->blend_towards(source, 0.4f);
+	CHECK(off->get_intensity() == doctest::Approx(0.4f));
+	CHECK(off->get_shutter_angle() == doctest::Approx(252.0f));
+	CHECK(off->is_object_motion()); // Below half the weight the switch stays as it was ...
+	neutral->blend_towards(source, 1.0f);
+	CHECK_FALSE(off->is_object_motion()); // ... and at the full weight it follows.
+}
+
 TEST_CASE("[PostProcessProfile] shader effects are not part of the neutral profile") {
 	Ref<PostProcessProfile> profile;
 	profile.instantiate();

@@ -89,7 +89,10 @@
 		<constant name="EFFECT_CALLBACK_TYPE_POST_TRANSPARENT" value="4" enum="EffectCallbackType">
 			The callback is called after our transparent rendering pass, but before any built-in post-processing effects and output to our render target.
 		</constant>
-		<constant name="EFFECT_CALLBACK_TYPE_MAX" value="5" enum="EffectCallbackType">
+		<constant name="EFFECT_CALLBACK_TYPE_POST_UPSCALE" value="5" enum="EffectCallbackType">
+			The callback is called after temporal anti-aliasing and upscaling (TAA, FSR 2/3, DLSS, MetalFX temporal), right before the built-in tonemapping. Effects that must not run before an upscaler, such as motion blur, belong here. When a temporal upscaler is active, the image is the upscaler's output at the size of the viewport: read it with [method RenderSceneBuffersRD.get_post_upscale_color_layer] and its size with [method RenderSceneBuffersRD.get_post_upscale_size], not with [method RenderSceneBuffersRD.get_color_layer]. Colour and depth are always resolved here. The mobile renderer has no temporal upscaler, so this is called right after [constant EFFECT_CALLBACK_TYPE_POST_TRANSPARENT].
+		</constant>
+		<constant name="EFFECT_CALLBACK_TYPE_MAX" value="6" enum="EffectCallbackType">
 			Represents the size of the [enum EffectCallbackType] enum.
 		</constant>
 	</constants>

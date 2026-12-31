@@ -58,9 +58,32 @@ PostProcessShaderState::PostProcessShaderState() {
 	}
 }
 
+// The motion blur shaders are only compiled when a camera really uses motion blur.
+void PostProcessShaderState::_ensure_motion_blur() {
+	if (motion_blur_version.is_valid()) {
+		return;
+	}
+	Vector<String> motion_blur_modes;
+	motion_blur_modes.push_back("\n#define MODE_PREPARE\n");
+	motion_blur_modes.push_back("\n#define MODE_PREPARE_CAMERA\n");
+	motion_blur_modes.push_back("\n#define MODE_TILE_HORIZONTAL\n");
+	motion_blur_modes.push_back("\n#define MODE_TILE_VERTICAL\n");
+	motion_blur_modes.push_back("\n#define MODE_NEIGHBOR\n");
+	motion_blur_modes.push_back("\n#define MODE_GATHER\n");
+	motion_blur_modes.push_back("\n#define MODE_COPY\n");
+	motion_blur_shader.initialize(motion_blur_modes);
+	motion_blur_version = motion_blur_shader.version_create();
+	for (int i = 0; i < MOTION_BLUR_MAX; i++) {
+		motion_blur_pipelines[i] = RD::get_singleton()->compute_pipeline_create(motion_blur_shader.version_get_shader(motion_blur_version, i));
+	}
+}
+
 PostProcessShaderState::~PostProcessShaderState() {
 	shader.version_free(version);
 	exposure_shader.version_free(exposure_version);
+	if (motion_blur_version.is_valid()) {
+		motion_blur_shader.version_free(motion_blur_version);
+	}
 }
 
 PostProcessShaderState *PostProcessShaderState::get_or_create() {

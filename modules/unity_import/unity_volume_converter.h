@@ -36,7 +36,7 @@
 
 // Volume profiles of Unity's Universal render pipeline as far as Godot has a counterpart: Bloom becomes glow, Tonemapping the
 // tone mapper, Color Adjustments exposure, contrast and saturation, Depth of Field (Gaussian, Bokeh) the far blur of the camera
-// attributes, and Vignette, Chromatic Aberration and Film Grain the overrides of the post_process module (when that module is
+// attributes, and Motion Blur, Vignette, Chromatic Aberration and Film Grain the overrides of the post_process module (when that module is
 // built in; they go into a PostProcessProfile). The other effects have no counterpart and are counted in the import report.
 class UnityVolumeConverter {
 public:

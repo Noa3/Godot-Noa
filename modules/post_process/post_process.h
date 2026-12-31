@@ -31,6 +31,7 @@
 #pragma once
 
 #include "post_process_compositor.h"
+#include "post_process_motion_blur.h"
 #include "post_process_profile.h"
 #include "post_process_volume.h"
 
@@ -68,6 +69,8 @@ class PostProcess : public Object {
 		Ref<Compositor> compositor; // Ours: the camera's own effects plus the post-processing effect.
 		Ref<PostProcessCompositorEffect> effect;
 		Ref<PostProcessProfile> blended;
+		Ref<PostProcessMotionBlurEffect> motion_blur; // Created when a volume first asks for motion blur.
+		bool motion_blur_active = false;
 		Ref<Compositor> user_compositor; // What the camera used before (may be null).
 		bool seen = false;
 		bool attached = false;
@@ -83,6 +86,7 @@ class PostProcess : public Object {
 	};
 
 	bool enabled = true;
+	bool motion_blur_enabled = true;
 	bool warned_renderer = false;
 	bool warned_environment = false;
 	bool editor_preview = true;
@@ -98,6 +102,9 @@ class PostProcess : public Object {
 	void _release_shader_effects(CameraState &p_state);
 	void _update_ambient_occlusion(Camera3D *p_camera, CameraState &p_state, const LocalVector<PostProcessVolumeWeight> &p_weighted);
 	void _release_ambient_occlusion(CameraState &p_state);
+	// Returns true if the motion blur effect has to be part of the camera's compositor.
+	bool _update_motion_blur(Camera3D *p_camera, CameraState &p_state);
+	int _get_motion_blur_samples(int p_quality) const;
 	void _source_environment_changed();
 	void _release_camera(CameraState &p_state);
 	void _release_all();
@@ -121,6 +128,12 @@ public:
 
 	void set_enabled(bool p_enabled);
 	bool is_enabled() const;
+
+	// The player's switch for motion blur: volumes can ask for it, the player decides whether it is drawn.
+	void set_motion_blur_enabled(bool p_enabled);
+	bool is_motion_blur_enabled() const;
+	// Skips the blur for one image: call it when the camera jumps (teleport, cut to another shot).
+	void reset_motion_blur();
 
 	// Blends p_volumes at p_position into p_result (which is reset first).
 	static void blend_volumes(const LocalVector<PostProcessVolume3D *> &p_volumes, const Vector3 &p_position, const Ref<PostProcessProfile> &p_result);

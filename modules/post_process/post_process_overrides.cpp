@@ -291,3 +291,80 @@ float PostProcessAmbientOcclusion::get_direct_light_affect() const {
 PostProcessAmbientOcclusion::PostProcessAmbientOcclusion() {
 	set_intensity(1.0f);
 }
+
+/* Motion blur */
+
+void PostProcessMotionBlur::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_shutter_angle", "shutter_angle"), &PostProcessMotionBlur::set_shutter_angle);
+	ClassDB::bind_method(D_METHOD("get_shutter_angle"), &PostProcessMotionBlur::get_shutter_angle);
+	ClassDB::bind_method(D_METHOD("set_max_blur_length", "max_blur_length"), &PostProcessMotionBlur::set_max_blur_length);
+	ClassDB::bind_method(D_METHOD("get_max_blur_length"), &PostProcessMotionBlur::get_max_blur_length);
+	ClassDB::bind_method(D_METHOD("set_quality", "quality"), &PostProcessMotionBlur::set_quality);
+	ClassDB::bind_method(D_METHOD("get_quality"), &PostProcessMotionBlur::get_quality);
+	ClassDB::bind_method(D_METHOD("set_camera_motion", "camera_motion"), &PostProcessMotionBlur::set_camera_motion);
+	ClassDB::bind_method(D_METHOD("is_camera_motion"), &PostProcessMotionBlur::is_camera_motion);
+	ClassDB::bind_method(D_METHOD("set_object_motion", "object_motion"), &PostProcessMotionBlur::set_object_motion);
+	ClassDB::bind_method(D_METHOD("is_object_motion"), &PostProcessMotionBlur::is_object_motion);
+
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "shutter_angle", PROPERTY_HINT_RANGE, "0,360,1,degrees"), "set_shutter_angle", "get_shutter_angle");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_blur_length", PROPERTY_HINT_RANGE, "0.005,0.2,0.001"), "set_max_blur_length", "get_max_blur_length");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "quality", PROPERTY_HINT_ENUM, "Automatic,Low,Medium,High,Ultra"), "set_quality", "get_quality");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "camera_motion"), "set_camera_motion", "is_camera_motion");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "object_motion"), "set_object_motion", "is_object_motion");
+
+	BIND_ENUM_CONSTANT(QUALITY_AUTOMATIC);
+	BIND_ENUM_CONSTANT(QUALITY_LOW);
+	BIND_ENUM_CONSTANT(QUALITY_MEDIUM);
+	BIND_ENUM_CONSTANT(QUALITY_HIGH);
+	BIND_ENUM_CONSTANT(QUALITY_ULTRA);
+}
+
+void PostProcessMotionBlur::set_shutter_angle(float p_shutter_angle) {
+	shutter_angle = CLAMP(p_shutter_angle, 0.0f, 360.0f);
+	emit_changed();
+}
+
+float PostProcessMotionBlur::get_shutter_angle() const {
+	return shutter_angle;
+}
+
+void PostProcessMotionBlur::set_max_blur_length(float p_max_blur_length) {
+	max_blur_length = CLAMP(p_max_blur_length, 0.005f, 0.2f);
+	emit_changed();
+}
+
+float PostProcessMotionBlur::get_max_blur_length() const {
+	return max_blur_length;
+}
+
+void PostProcessMotionBlur::set_quality(Quality p_quality) {
+	ERR_FAIL_INDEX(p_quality, QUALITY_MAX);
+	quality = p_quality;
+	emit_changed();
+}
+
+PostProcessMotionBlur::Quality PostProcessMotionBlur::get_quality() const {
+	return quality;
+}
+
+void PostProcessMotionBlur::set_camera_motion(bool p_camera_motion) {
+	camera_motion = p_camera_motion;
+	emit_changed();
+}
+
+bool PostProcessMotionBlur::is_camera_motion() const {
+	return camera_motion;
+}
+
+void PostProcessMotionBlur::set_object_motion(bool p_object_motion) {
+	object_motion = p_object_motion;
+	emit_changed();
+}
+
+bool PostProcessMotionBlur::is_object_motion() const {
+	return object_motion;
+}
+
+PostProcessMotionBlur::PostProcessMotionBlur() {
+	set_intensity(1.0f);
+}

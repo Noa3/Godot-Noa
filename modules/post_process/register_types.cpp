@@ -33,6 +33,7 @@
 #include "post_process.h"
 #include "post_process_compositor.h"
 #include "post_process_custom_shader.h"
+#include "post_process_motion_blur.h"
 #include "post_process_overrides.h"
 #include "post_process_profile.h"
 #include "post_process_shader_effect.h"
@@ -66,13 +67,17 @@ void initialize_post_process_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(PostProcessFilmGrain);
 	GDREGISTER_CLASS(PostProcessLocalExposure);
 	GDREGISTER_CLASS(PostProcessAmbientOcclusion);
+	GDREGISTER_CLASS(PostProcessMotionBlur);
 	GDREGISTER_CLASS(PostProcessShaderEffect);
 	GDREGISTER_CLASS(PostProcessProfile);
 	GDREGISTER_CLASS(PostProcessVolume3D);
 	GDREGISTER_CLASS(PostProcess);
 	GDREGISTER_INTERNAL_CLASS(PostProcessCompositorEffect);
+	GDREGISTER_INTERNAL_CLASS(PostProcessMotionBlurEffect);
 
 	GLOBAL_DEF_BASIC("rendering/post_process/enabled", true);
+	// Whether a volume may switch motion blur on at all. The player-facing switch is PostProcess.motion_blur_enabled.
+	GLOBAL_DEF("rendering/post_process/motion_blur/enabled", true);
 
 	// Lets materials with a post_process shader compile on the RenderingDevice renderers.
 	PostProcessCustomRD::create();

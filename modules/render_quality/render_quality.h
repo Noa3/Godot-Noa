@@ -32,6 +32,7 @@
 
 #include "gi_budget.h"
 #include "hardware_tier.h"
+#include "headroom.h"
 
 #include "core/object/object.h"
 #include "core/templates/hash_map.h"
@@ -103,6 +104,22 @@ public:
 		bool allow_volumetric_fog = true;
 	};
 
+	// Effects the headroom option may raise (see below). Bits of the project setting rendering/quality/auto_headroom_effects.
+	enum HeadroomEffect {
+		HEADROOM_SHADOW_FILTER = 1 << 0,
+		HEADROOM_SCREEN_SPACE = 1 << 1, // SSAO, SSIL
+		HEADROOM_REFLECTIONS_AND_GLOW = 1 << 2, // SSR, glow
+		HEADROOM_FOG = 1 << 3,
+		HEADROOM_GLOBAL_ILLUMINATION = 1 << 4, // SDFGI switched on by the level
+		HEADROOM_TEXTURE_FILTER = 1 << 5,
+		HEADROOM_MESH_DETAIL = 1 << 6,
+		HEADROOM_ANTI_ALIASING = 1 << 7,
+		HEADROOM_RENDER_SCALE = 1 << 8,
+		HEADROOM_SHADOW_MAPS = 1 << 9, // video memory, causes a hitch
+		HEADROOM_ALL = (1 << 10) - 1,
+	};
+	struct HeadroomRungDef;
+
 private:
 	static RenderQuality *singleton;
 
@@ -172,7 +189,27 @@ private:
 	void _restart_gi_budget();
 	void _update_gi_budget();
 
-	void _apply_viewport_and_server_settings(const Preset &p_preset);
+	// Spending what the machine has left (rendering/quality/auto_headroom, only with the automatic level): single
+	// effects of the chosen level are raised to the values of the next level while the GPU, the video memory and the
+	// frame have measured room (see headroom.h), and taken back in the opposite order when they do not.
+	bool headroom_enabled = false;
+	int headroom_effects = HEADROOM_ALL;
+	int headroom_max_steps = -1;
+	HeadroomController headroom;
+	HeadroomController::Config headroom_config;
+	LocalVector<const HeadroomRungDef *> headroom_defs; // The ladder, parallel to the controller's rungs.
+	bool headroom_measuring = false;
+	uint64_t headroom_last_ticks = 0;
+	uint64_t headroom_last_compilations = 0;
+	int headroom_scene_change_frames = 0;
+	ObjectID headroom_last_scene;
+	Preset _get_effective_preset(int p_toggle_rung = -1) const;
+	static void _build_headroom_ladder(Level p_level, int p_effects, LocalVector<const HeadroomRungDef *> &r_defs, LocalVector<HeadroomController::Rung> &r_rungs);
+	void _rebuild_headroom();
+	void _update_headroom();
+	void _get_vram_info(int64_t &r_free, int64_t &r_total) const;
+
+	void _apply_viewport_and_server_settings(const Preset &p_preset, const Preset *p_previous = nullptr);
 	void _sync_environment(Environment *p_environment, const Preset &p_preset);
 	void _sync_environments(const Preset &p_preset);
 	void _restore_environments();
@@ -209,6 +246,24 @@ public:
 
 	void set_shadow_distance_cap(float p_distance);
 	float get_shadow_distance_cap() const;
+
+	void set_auto_headroom(bool p_enabled);
+	bool get_auto_headroom() const;
+	void set_headroom_effects(int p_effects);
+	int get_headroom_effects() const;
+	// The most headroom steps that may be on at once (-1 = no limit, 0 = none). For a quiet, cool PC, or a thermal or
+	// battery limit.
+	void set_headroom_max_steps(int p_steps);
+	int get_headroom_max_steps() const;
+	// The names of the steps that are on now, in the order they were raised.
+	PackedStringArray get_headroom_steps() const;
+	// The steps the headroom option can raise on top of a level, in ladder order, and the settings of the level with its
+	// first p_count steps on (for tests and for showing the developer what the option can change).
+	static PackedStringArray get_headroom_ladder(Level p_level, int p_effects = HEADROOM_ALL);
+	static Preset get_preset_with_headroom_steps(Level p_level, int p_effects, int p_count);
+	// Tells the controller that a good moment for changes that hitch has come (the game's own loading screen).
+	// A change of the current scene counts by itself.
+	void notify_scene_change();
 
 	void set_gi_budget_ms(float p_budget_ms);
 	float get_gi_budget_ms() const;

@@ -52,6 +52,26 @@
 				[b]Godot-Noa only.[/b] Deletes the level that was saved after a step down ([code]user://godot_noa_auto_quality.cfg[/code]) and, if the level is still automatic, goes back to the recommended level and starts measuring again. Use it for a "reset graphics" button or after a driver or hardware change that the saved key does not notice.
 			</description>
 		</method>
+		<method name="get_headroom_ladder" qualifiers="static">
+			<return type="PackedStringArray" />
+			<param index="0" name="level" type="int" enum="RenderQuality.Level" />
+			<param index="1" name="effects" type="int" default="1023" />
+			<description>
+				[b]Godot-Noa only.[/b] The steps that [member auto_headroom] can raise on top of [param level], in the order they are tried: for example [code]shadow_filter[/code], [code]texture_filter[/code], [code]mesh_detail[/code], [code]screen_space_ao_il[/code], [code]render_scale[/code], [code]shadow_maps[/code]. [param effects] is a set of the bits of [member headroom_effects]. Empty for [constant LEVEL_ULTRA] and [constant LEVEL_CUSTOM].
+			</description>
+		</method>
+		<method name="get_headroom_steps" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				[b]Godot-Noa only.[/b] The names of the steps of [member auto_headroom] that are on now, in the order they were raised.
+			</description>
+		</method>
+		<method name="notify_scene_change">
+			<return type="void" />
+			<description>
+				[b]Godot-Noa only.[/b] Tells [member auto_headroom] that a good moment for changes that cause a short hitch has come (a loading screen of the game's own). A change of the current scene counts by itself. Steps that hitch (switching on an effect, a bigger shadow map, a new render scale) are only raised in the 2 seconds after such a moment; taking a step back is allowed at any time.
+			</description>
+		</method>
 		<method name="get_gi_tier" qualifiers="const">
 			<return type="int" />
 			<description>
@@ -66,11 +86,22 @@
 		</method>
 	</methods>
 	<members>
+		<member name="auto_headroom" type="bool" setter="set_auto_headroom" getter="get_auto_headroom" default="false">
+			[b]Godot-Noa only.[/b] With [code]rendering/quality/auto_level[/code] on, spends what the machine has left: single effects of the chosen level are raised to the values of the next level while the GPU time, the video memory or the CPU time have measured room, and are taken back again when they do not. The project setting is [code]rendering/quality/auto_headroom[/code] (off by default; existing projects are not changed). Which effects may change is chosen with [member headroom_effects].
+			The steps are raised one at a time, in a fixed order, and only after the room has lasted for several seconds (8 at first). A step that pushes the frame over its limit is undone at once and the next try waits twice as long. Taking back is quick, but there is a band between "room" and "over the limit" in which nothing happens, so nothing flickers. Only the steps of the resource that is under pressure are taken back, the latest first. Nothing is raised while more than 2 % of the frames of the last ten seconds missed the target, however good the average is: a steady frame rate comes before quality. Steps that cause a hitch (switching on an effect, a bigger shadow map, a new render scale) wait for a scene change (see [method notify_scene_change]). A step that costs video memory only counts when about 15 % of the memory (at least 1 GiB) stays free for other programs; this needs a card with its own memory, on integrated graphics and without a known memory size no memory step is raised. Without a GPU time from the driver, room on the GPU can only be seen when the game is not held at the display's refresh rate (no vsync or frame limit at the target).
+			The wanted frame time comes from [member target_fps] (or a lower [member Engine.max_fps]). A script that calls [method set_level] ends the automatic level and with it this option.
+		</member>
 		<member name="auto_step_down" type="bool" setter="set_auto_step_down" getter="get_auto_step_down" default="false">
 			[b]Godot-Noa only.[/b] With [code]rendering/quality/auto_level[/code] on, lowers the level by one step (Ultra, High, Medium, Low; never up) when the frames stay below [member target_fps] for about 2 seconds because of the GPU. The project setting is [code]rendering/quality/auto_level_step_down[/code] (off by default). At most 3 steps; the first 3 seconds after the start and after each step, frames of a window that is not in front, frames in which shaders were compiled and hitches over 250 ms are not judged.
 			Wall time alone cannot tell a slow GPU from slow game code, and lowering the graphics does not help a game limited by its CPU. With a GPU time from the driver, that time is compared with the target. Without one (RADV on integrated graphics), the frame time is compared and the step is made only when the CPU time of the frame (process, physics and render setup) is less than half of it. The CPU time is rounded up, so the doubt goes towards "no step". A frame limit ([member Engine.max_fps]) below [member target_fps] lowers the frame time that is wanted, so a game capped at 30 fps is not lowered for running at 30.
 			The result is saved in [code]user://godot_noa_auto_quality.cfg[/code] for the adapter, driver, renderer and engine version (project setting [code]rendering/quality/auto_level_remember[/code], on by default) and used at the next start. See [method reset_remembered_level]. A script that calls [method set_level] takes control and ends the automatic level.
 			The same frame time judgement (and the same CPU check) replaces the GPU time for the BBLight time budget ([member gi_budget_ms]) when the driver gives none; the ladder then holds while the frames meet the target and goes down only when the GPU limits them.
+		</member>
+		<member name="headroom_effects" type="int" setter="set_headroom_effects" getter="get_headroom_effects" default="1023">
+			[b]Godot-Noa only.[/b] Which effects [member auto_headroom] may change, as bits: shadow filtering, SSAO and SSIL, reflections and glow, volumetric fog, global illumination, texture filtering, mesh detail, anti-aliasing, render scale, shadow map size. All on by default. Project setting [code]rendering/quality/auto_headroom_effects[/code].
+		</member>
+		<member name="headroom_max_steps" type="int" setter="set_headroom_max_steps" getter="get_headroom_max_steps" default="-1">
+			[b]Godot-Noa only.[/b] The most steps of [member auto_headroom] that may be on at once. [code]-1[/code] is no limit, [code]0[/code] keeps the chosen level as it is. A lower value keeps a PC quiet and cool, and a game can lower it from a heat or battery signal; steps above the limit are taken back one by one. Project setting [code]rendering/quality/auto_headroom_max_steps[/code].
 		</member>
 		<member name="gi_budget_ms" type="float" setter="set_gi_budget_ms" getter="get_gi_budget_ms" default="0.0">
 			[b]Godot-Noa only.[/b] BBLight time budget in milliseconds of GPU time per frame, [code]0[/code] for off. The project setting is [code]rendering/global_illumination/bblight/time_budget_ms[/code].
@@ -95,6 +126,13 @@
 			<param index="0" name="tier" type="int" />
 			<description>
 				Emitted when the rung of the global illumination ladder changes, by a new level or by the time budget. See [member gi_budget_ms].
+			</description>
+		</signal>
+		<signal name="headroom_changed">
+			<param index="0" name="step" type="String" />
+			<param index="1" name="raised" type="bool" />
+			<description>
+				Emitted when [member auto_headroom] raises a step or takes it back.
 			</description>
 		</signal>
 		<signal name="level_changed">

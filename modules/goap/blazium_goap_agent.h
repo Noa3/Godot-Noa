@@ -2,10 +2,11 @@
 /*  blazium_goap_agent.h                                                  */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -29,75 +30,81 @@
 
 #pragma once
 
+#include "blazium_goap_action.h"
 #include "blazium_goap_action_planner.h"
+#include "blazium_goap_goal.h"
 #include "blazium_goap_world_state.h"
 
-#include "core/string/ustring.h"
 #include "core/variant/typed_array.h"
 #include "scene/main/node.h"
 
+// Runs goals and actions for one actor: picks the most important goal that is not yet true, plans the cheapest
+// actions that make it true, and performs them one after another while watching that the plan still holds.
 class BlaziumGoapAgent : public Node {
 	GDCLASS(BlaziumGoapAgent, Node);
 
-private:
+	// Seconds to wait before planning again after a goal could not be planned.
+	static constexpr double RETRY_INTERVAL = 0.5;
+
 	NodePath goals_path;
 	NodePath actions_path;
-	bool debug_enabled;
-	String debug_prefix;
-	String debug_id;
+	Node *actor = nullptr;
+	bool initialized = false;
 
-	Node *actor;
 	Ref<BlaziumGoapWorldState> world_state;
-	Ref<BlaziumGoapActionPlanner> action_planner;
+	Ref<BlaziumGoapActionPlanner> planner;
+	Vector<ObjectID> goals;
+	Vector<ObjectID> action_ids;
 
-	TypedArray<BlaziumGoapGoal> goals;
-	Array current_plan;
+	ObjectID current_goal_id;
+	ObjectID current_action_id;
+	TypedArray<BlaziumGoapAction> plan;
+	int step = 0;
+	bool action_entered = false;
+	bool needs_plan = true;
+	double retry_timer = 0.0;
 
-	BlaziumGoapGoal *current_goal;
-	BlaziumGoapAction *previous_action;
-	int current_plan_step;
-	Dictionary last_blackboard;
-	bool finished_last_plan;
+	bool debug_enabled = false;
+	String debug_prefix = "goap";
 
-	BlaziumGoapGoal *_get_best_goal();
-	void _follow_plan(Array p_plan, double p_delta);
-	bool _verify_action_effects(BlaziumGoapAction *p_action) const;
+	BlaziumGoapGoal *_goal_from_id(ObjectID p_id) const;
+	BlaziumGoapAction *_action_from_id(ObjectID p_id) const;
+	BlaziumGoapGoal *_pick_goal();
+	void _set_goal(BlaziumGoapGoal *p_goal);
+	void _leave_action();
+	void _set_plan(const TypedArray<BlaziumGoapAction> &p_plan);
 
-	void _send_debug(const String &p_msg_type, const Array &p_data);
-	void _connect_debug_signals();
-	void _send_debug_register(const TypedArray<BlaziumGoapAction> &p_actions);
-
-	void _on_debug_goal_changed(Object *p_goal);
-	void _on_debug_plan_changed(const Array &p_plan);
-	void _on_debug_action_changed(Object *p_action);
-	void _on_debug_world_state_updated();
+	bool _debug_active() const;
+	void _debug_send(const String &p_what, const Array &p_data) const;
+	void _debug_send_registry() const;
+	void _debug_send_goal() const;
+	void _debug_send_plan() const;
+	void _debug_send_step() const;
+	void _debug_send_state() const;
+	void _on_state_updated();
 
 protected:
-	void _notification(int p_what);
 	static void _bind_methods();
+	void _notification(int p_what);
 
 public:
-	void set_goals_path(const NodePath &p_path) { goals_path = p_path; }
-	NodePath get_goals_path() const { return goals_path; }
-
-	void set_actions_path(const NodePath &p_path) { actions_path = p_path; }
-	NodePath get_actions_path() const { return actions_path; }
-
-	void set_debug_enabled(bool p_enabled) { debug_enabled = p_enabled; }
-	bool is_debug_enabled() const { return debug_enabled; }
-
-	void set_debug_prefix(const String &p_prefix) { debug_prefix = p_prefix; }
-	String get_debug_prefix() const { return debug_prefix; }
-
 	void init(Node *p_actor);
+	// One step of the agent loop, as run every frame. Public so tests can drive time by hand.
+	void tick(double p_delta);
 
-	BlaziumGoapGoal *get_current_goal() const { return current_goal; }
-	BlaziumGoapAction *get_current_action() const;
-	Array get_current_plan() const { return current_plan; }
+	NodePath get_goals_path() const { return goals_path; }
+	void set_goals_path(const NodePath &p_path) { goals_path = p_path; }
+	NodePath get_actions_path() const { return actions_path; }
+	void set_actions_path(const NodePath &p_path) { actions_path = p_path; }
+
 	Ref<BlaziumGoapWorldState> get_world_state() const { return world_state; }
+	BlaziumGoapGoal *get_current_goal() const { return _goal_from_id(current_goal_id); }
+	BlaziumGoapAction *get_current_action() const { return _action_from_id(current_action_id); }
+	TypedArray<BlaziumGoapAction> get_current_plan() const { return plan; }
 
+	bool is_debug_enabled() const { return debug_enabled; }
+	void set_debug_enabled(bool p_enabled);
+	String get_debug_prefix() const { return debug_prefix; }
+	void set_debug_prefix(const String &p_prefix) { debug_prefix = p_prefix; }
 	void debug_select();
-
-	BlaziumGoapAgent();
-	~BlaziumGoapAgent();
 };

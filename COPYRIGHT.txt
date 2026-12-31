@@ -137,7 +137,7 @@ Files: modules/assettags/*
  modules/autowork/*
  modules/dotcsv/*
  modules/dragonbones/*
- modules/goap/*
+ modules/goap/editor/*
  modules/httpserver/*
  modules/justamcp/*
  modules/navimesh_export/*

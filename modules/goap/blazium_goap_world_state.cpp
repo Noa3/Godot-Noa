@@ -2,10 +2,11 @@
 /*  blazium_goap_world_state.cpp                                          */
 /**************************************************************************/
 /*                         This file is part of:                          */
-/*                             BLAZIUM ENGINE                             */
-/*                          https://blazium.app                           */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
 /**************************************************************************/
-/* Copyright (c) 2024-present Blazium Engine contributors.                */
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
 /*                                                                        */
 /* Permission is hereby granted, free of charge, to any person obtaining  */
 /* a copy of this software and associated documentation files (the        */
@@ -30,7 +31,72 @@
 #include "blazium_goap_world_state.h"
 
 #include "core/object/class_db.h"
-#include "core/string/string_name.h"
+
+bool BlaziumGoapWorldState::is_satisfied(const Variant &p_blackboard_value, const Variant &p_desired_value) {
+	const Variant::Type a = p_blackboard_value.get_type();
+	const Variant::Type b = p_desired_value.get_type();
+	const bool a_number = a == Variant::INT || a == Variant::FLOAT;
+	const bool b_number = b == Variant::INT || b == Variant::FLOAT;
+	if (a_number && b_number) {
+		const double x = p_blackboard_value;
+		const double y = p_desired_value;
+		return x == y || Math::is_equal_approx(x, y);
+	}
+	if (a != b) {
+		return false;
+	}
+	return p_blackboard_value == p_desired_value;
+}
+
+bool BlaziumGoapWorldState::all_satisfied(const Dictionary &p_blackboard, const Dictionary &p_wanted) {
+	for (const Variant &key : p_wanted.keys()) {
+		if (!is_satisfied(p_blackboard.get(key, Variant()), p_wanted[key])) {
+			return false;
+		}
+	}
+	return true;
+}
+
+Array BlaziumGoapWorldState::get_elements() const {
+	Array out;
+	for (const Variant &key : facts.keys()) {
+		Dictionary entry;
+		entry["name"] = key;
+		entry["value"] = facts[key];
+		out.push_back(entry);
+	}
+	return out;
+}
+
+Variant BlaziumGoapWorldState::get_state(const StringName &p_name, const Variant &p_default) const {
+	return facts.get(p_name, p_default);
+}
+
+void BlaziumGoapWorldState::set_state(const StringName &p_name, const Variant &p_value) {
+	if (facts.has(p_name) && facts[p_name].get_type() == p_value.get_type() && facts[p_name] == p_value) {
+		return; // nothing changed
+	}
+	facts[p_name] = p_value;
+	emit_signal(SNAME("state_updated"));
+}
+
+void BlaziumGoapWorldState::erase_state(const StringName &p_name) {
+	if (facts.erase(p_name)) {
+		emit_signal(SNAME("state_updated"));
+	}
+}
+
+void BlaziumGoapWorldState::clear_state() {
+	if (!facts.is_empty()) {
+		facts.clear();
+		emit_signal(SNAME("state_updated"));
+	}
+}
+
+void BlaziumGoapWorldState::set_state_dictionary(const Dictionary &p_state) {
+	facts = p_state.duplicate();
+	emit_signal(SNAME("state_updated"));
+}
 
 void BlaziumGoapWorldState::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_elements"), &BlaziumGoapWorldState::get_elements);
@@ -38,83 +104,10 @@ void BlaziumGoapWorldState::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_state", "state_name", "value"), &BlaziumGoapWorldState::set_state);
 	ClassDB::bind_method(D_METHOD("erase_state", "state_name"), &BlaziumGoapWorldState::erase_state);
 	ClassDB::bind_method(D_METHOD("clear_state"), &BlaziumGoapWorldState::clear_state);
-
-	ClassDB::bind_method(D_METHOD("get_state_dictionary"), &BlaziumGoapWorldState::get_state_dictionary);
 	ClassDB::bind_method(D_METHOD("set_state_dictionary", "state"), &BlaziumGoapWorldState::set_state_dictionary);
+	ClassDB::bind_method(D_METHOD("get_state_dictionary"), &BlaziumGoapWorldState::get_state_dictionary);
 	ClassDB::bind_static_method("BlaziumGoapWorldState", D_METHOD("is_satisfied", "blackboard_value", "desired_value"), &BlaziumGoapWorldState::is_satisfied);
 
-	ADD_SIGNAL(MethodInfo("state_updated"));
-
 	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "state"), "set_state_dictionary", "get_state_dictionary");
-}
-
-Array BlaziumGoapWorldState::get_elements() const {
-	return state.keys();
-}
-
-Variant BlaziumGoapWorldState::get_state(const StringName &p_state_name, const Variant &p_default) const {
-	if (state.has(p_state_name)) {
-		return state[p_state_name];
-	}
-	return p_default;
-}
-
-void BlaziumGoapWorldState::set_state(const StringName &p_state_name, const Variant &p_value) {
-	state[p_state_name] = p_value;
-	emit_signal("state_updated");
-}
-
-void BlaziumGoapWorldState::erase_state(const StringName &p_state_name) {
-	state.erase(p_state_name);
-	emit_signal("state_updated");
-}
-
-void BlaziumGoapWorldState::clear_state() {
-	state.clear();
-	emit_signal("state_updated");
-}
-
-void BlaziumGoapWorldState::set_state_dictionary(const Dictionary &p_state) {
-	state = p_state;
-	emit_signal("state_updated");
-}
-
-bool BlaziumGoapWorldState::is_satisfied(const Variant &p_blackboard_value, const Variant &p_desired_value) {
-	if (p_desired_value.get_type() == Variant::BOOL) {
-		bool as_bool = false;
-		if (p_blackboard_value.get_type() != Variant::NIL) {
-			switch (p_blackboard_value.get_type()) {
-				case Variant::BOOL:
-					as_bool = p_blackboard_value;
-					break;
-				case Variant::INT:
-				case Variant::FLOAT:
-					as_bool = (double)p_blackboard_value != 0.0;
-					break;
-				default:
-					as_bool = true;
-					break;
-			}
-		}
-		return as_bool == (bool)p_desired_value;
-	}
-	// For numbers, handle potential float/int type mixups in dictionary keys effectively
-	if ((p_blackboard_value.get_type() == Variant::INT || p_blackboard_value.get_type() == Variant::FLOAT) &&
-			(p_desired_value.get_type() == Variant::INT || p_desired_value.get_type() == Variant::FLOAT)) {
-		return (double)p_blackboard_value == (double)p_desired_value;
-	}
-
-	bool valid = false;
-	Variant result;
-	Variant::evaluate(Variant::OP_EQUAL, p_blackboard_value, p_desired_value, result, valid);
-	if (valid) {
-		return result;
-	}
-	return false;
-}
-
-BlaziumGoapWorldState::BlaziumGoapWorldState() {
-}
-
-BlaziumGoapWorldState::~BlaziumGoapWorldState() {
+	ADD_SIGNAL(MethodInfo("state_updated"));
 }

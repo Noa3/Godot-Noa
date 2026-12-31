@@ -696,6 +696,14 @@ A twenty-seventh tested bundle (#1106; Linux PC suite 3 x 2806/2806, all builds 
 - Light budget for many lights (off by default; at hundreds of small-range lights it can cost time on real GPUs), area light texture filter setting `accurate_texture`, God Rays and ambient occlusion post-process effects.
 - Radiance cache probes up to 8 slots, which removes the empty cells seen on integrated GPUs.
 
+## Merged on 2026-12-31 (test bundle 100)
+
+- Clean-room rebuilds with their own tests replace the Blazium code of the bignum (clickertools), json_module, dotenv, jwttool, dotini, rcon, socketio, goap runtime, dotcsv and yaml modules; class names and interfaces are kept. DotCSV now reads numbers strictly, strips a BOM and writes null as an empty field. The goap editor debugger panel stays credited.
+- CPU: the worker pool defaults to the number of physical cores (never fewer than min(logical, 4); `threading/worker_pool/max_threads` restores every logical core), small synchronous groups run on the calling thread (`threading/worker_pool/sync_group_inline_us`), PackedMath thresholds are set per operation class (sum/dot never thread on their own).
+- Embree is built with AVX2 where the CPU supports it (+3.65 MB, 20 to 26 percent faster occlusion tracing; results of ISA levels can differ in the last bits, `GODOT_CPU_LEVEL=baseline` pins SSE2).
+- Hardware: RenderQuality hardware summary (with `resizable_bar_reason`), `RenderQuality.get_memory_budget()` and a pipeline variant counter (`rendering/rendering_device/pipeline_cache/log_variant_stats`).
+- Surface state: decal puddles read water from the map, a per-point wetness/snow query, a showcase scene; wet ground is slightly glossier only where a map exists. decal_kit 1.2.6. Opt-in photo preset with a photo room demo.
+
 ## Known limits
 
 - **Platforms.** Most work was built and checked on Linux (x86_64) with Vulkan, in a cloud container with software Vulkan (lavapipe) and on one Linux PC with an RTX 5090, an RTX 3080 and an AMD iGPU. Windows, macOS, Android, iOS and Web are mostly untested for the fork's own features; entries that say otherwise name their platform. ARM64 builds are not in `master`, and there is no console port, only the neutral layer described under [Platform services and console preparation](#platform-services-and-console-preparation).

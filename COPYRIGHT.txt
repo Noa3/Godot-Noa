@@ -155,12 +155,6 @@ Copyright: 2024-present, Blazium Engine contributors
  2007-2014, Juan Linietsky, Ariel Manzur
 License: Expat
 
-Files: modules/jwttool/*
-Comment: Blazium Engine module jwttool, taken from the Blazium blazium_4.8 branch
-Copyright: 2024-present, Blazium Engine contributors
- 2024, Dragos Daian, Randolph William Aarseth II
-License: Expat
-
 Files: modules/sqlite3/*
 Comment: Godot SQLite module (godot-sqlite), via Blazium
 Copyright: 2024-present, Blazium Engine contributors
